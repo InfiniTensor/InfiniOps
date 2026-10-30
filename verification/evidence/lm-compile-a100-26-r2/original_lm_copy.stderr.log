@@ -1,0 +1,32 @@
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc: In member function 'infinilm::runtime::Tensor infinilm::runtime::TensorImpl::contiguous(infinilm::runtime::Runtime&) const':
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:216:50: error: 'Copy' is not a member of 'infini::ops'
+  216 |         infinilm::execution::submit<infini::ops::Copy>(
+      |                                                  ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:217:35: error: 'infini::ops::Copy' has not been declared
+  217 |             runtime, infini::ops::Copy::DefaultConfig(runtime.device().type()),
+      |                                   ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc: In member function 'void infinilm::runtime::TensorImpl::copy_from(infinilm::runtime::Runtime&, infinilm::runtime::Tensor)':
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:254:58: error: 'Copy' is not a member of 'infini::ops'
+  254 |                 infinilm::execution::submit<infini::ops::Copy>(
+      |                                                          ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:255:43: error: 'infini::ops::Copy' has not been declared
+  255 |                     runtime, infini::ops::Copy::DefaultConfig(runtime.device().type()),
+      |                                           ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:281:54: error: 'Copy' is not a member of 'infini::ops'
+  281 |             infinilm::execution::submit<infini::ops::Copy>(
+      |                                                      ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:282:39: error: 'infini::ops::Copy' has not been declared
+  282 |                 runtime, infini::ops::Copy::DefaultConfig(runtime.device().type()),
+      |                                       ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:327:58: error: 'Copy' is not a member of 'infini::ops'
+  327 |                 infinilm::execution::submit<infini::ops::Copy>(
+      |                                                          ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:328:43: error: 'infini::ops::Copy' has not been declared
+  328 |                     runtime, infini::ops::Copy::DefaultConfig(runtime.device().type()),
+      |                                           ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:348:54: error: 'Copy' is not a member of 'infini::ops'
+  348 |             infinilm::execution::submit<infini::ops::Copy>(
+      |                                                      ^~~~
+/home/whj/infiniops-validation-20261031/source-r3/InfiniOps-conformance/.cache/sources/InfiniLM/csrc/runtime/tensor/copy.cc:349:39: error: 'infini::ops::Copy' has not been declared
+  349 |                 runtime, infini::ops::Copy::DefaultConfig(runtime.device().type()),
+      |                                       ^~~~

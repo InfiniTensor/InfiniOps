@@ -1,0 +1,12 @@
+InfiniOps development SDK third-party notices
+
+InfiniRT
+  Source: https://github.com/InfiniTensor/InfiniRT
+  Required revision: cd1d48258f0a6b8d9f66111d5d6cb1664205e78d
+  License: MIT (distributed with the separate InfiniRT SDK)
+  The current CPU provider uses InfiniRT public types and links to its library.
+
+This SDK currently contains the CPU binary-broadcast validation implementation.
+Vendor, DSL, quantization and third-party computational providers require their
+own source notices and redistribution inventories when they are incorporated.
+The complete InfiniLM dependency notices are not established by this file.

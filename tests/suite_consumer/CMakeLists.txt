@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.18)
+project(InstalledPublicSuite LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+if(NOT EXISTS "${SUITE_SOURCE}")
+  message(FATAL_ERROR "Pass the generated public suite source")
+endif()
+add_executable(installed_public_suite "${SUITE_SOURCE}")
+target_link_libraries(installed_public_suite PRIVATE InfiniOps::infiniops)

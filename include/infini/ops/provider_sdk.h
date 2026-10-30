@@ -1,6 +1,7 @@
 #pragma once
-#include <algorithm>
 #include <infini/ops/runtime.h>
+
+#include <algorithm>
 #include <map>
 #include <stdexcept>
 #include <typeindex>
@@ -32,11 +33,15 @@ template <class Contract> struct Provider {
 struct ProviderBase {
   virtual ~ProviderBase() = default;
   virtual std::type_index contract_type() const = 0;
+  virtual std::string contract_key() const = 0;
+  virtual std::string contract_hash() const = 0;
 };
 
 template <class Contract> struct ProviderHolder final : ProviderBase {
   explicit ProviderHolder(Provider<Contract> value) : value(std::move(value)) {}
   std::type_index contract_type() const override { return typeid(Contract); }
+  std::string contract_key() const override { return Contract::key; }
+  std::string contract_hash() const override { return Contract::hash; }
   Provider<Contract> value;
 };
 
@@ -119,18 +124,52 @@ public:
       throw std::invalid_argument("provider contract fingerprint mismatch");
     if (providers_.count(provider.id))
       throw std::invalid_argument("duplicate provider ID: " + provider.id);
+    for (const auto &entry : providers_) {
+      if (entry.second->contract_key() == Contract::key &&
+          (entry.second->contract_type() != std::type_index(typeid(Contract)) ||
+           entry.second->contract_hash() != Contract::hash))
+        throw std::invalid_argument("conflicting public contract identity");
+    }
     const auto id = provider.id;
     providers_.emplace(
         id, std::make_shared<ProviderHolder<Contract>>(std::move(provider)));
   }
   template <class Contract> void set_default(std::string provider_id) {
-    require_mutable();
-    const auto provider = lookup<Contract>(provider_id);
-    (void)provider;
-    defaults_[std::type_index(typeid(Contract))] = std::move(provider_id);
+    set_default(Contract::key, std::move(provider_id));
   }
-  void freeze() { frozen_ = true; }
+  void set_default(const std::string &contract_key, std::string provider_id) {
+    require_mutable();
+    const auto found = providers_.find(provider_id);
+    if (found == providers_.end() ||
+        found->second->contract_key() != contract_key)
+      throw std::invalid_argument(
+          "default provider does not implement contract");
+    if (defaults_.count(contract_key))
+      throw std::invalid_argument("duplicate default policy for contract");
+    defaults_[contract_key] = std::move(provider_id);
+  }
+  void freeze() {
+    require_mutable();
+    std::map<std::string, std::vector<std::string>> candidates;
+    for (const auto &entry : providers_)
+      candidates[entry.second->contract_key()].push_back(entry.first);
+    auto resolved = defaults_;
+    for (const auto &entry : candidates) {
+      if (resolved.count(entry.first))
+        continue;
+      if (entry.second.size() != 1)
+        throw std::invalid_argument(
+            "ambiguous providers require an explicit default: " + entry.first);
+      resolved.emplace(entry.first, entry.second.front());
+    }
+    defaults_ = std::move(resolved);
+    frozen_ = true;
+  }
   bool frozen() const { return frozen_; }
+  std::size_t registered_provider_count() const {
+    require_frozen();
+    return providers_.size();
+  }
   template <class Contract> std::vector<std::string> provider_ids() const {
     require_frozen();
     std::vector<std::string> result;
@@ -200,14 +239,14 @@ private:
   select(const Policy &policy) const {
     if (!policy.provider_id.empty())
       return lookup<Contract>(policy.provider_id);
-    auto it = defaults_.find(std::type_index(typeid(Contract)));
+    auto it = defaults_.find(Contract::key);
     if (it == defaults_.end())
       throw std::invalid_argument("no explicit default provider");
     return lookup<Contract>(it->second);
   }
   bool frozen_ = false;
   std::map<std::string, std::shared_ptr<const ProviderBase>> providers_;
-  std::map<std::type_index, std::string> defaults_;
+  std::map<std::string, std::string> defaults_;
 };
 
 // The assembly owns one immutable registry. Providers never own another

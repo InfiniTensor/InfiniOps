@@ -1,0 +1,19 @@
+{
+  "contract": "example.mul@1:Tensor.Tensor.out",
+  "cases": [
+    {
+      "name": "signed",
+      "input": {"values": [1, -2, 3], "shape": [3]},
+      "other": {"values": [4, 5, -6], "shape": [3]},
+      "out": {"values": [0, 0, 0], "shape": [3], "expected": [4, -10, -18]},
+      "attributes": {}
+    },
+    {
+      "name": "broadcast_strided",
+      "input": {"values": [2, 3, 99, 4, 5], "shape": [2, 2], "strides": [3, 1]},
+      "other": {"values": [10, 20], "shape": [2]},
+      "out": {"values": [-9, -9, -9, -9, -9], "shape": [2, 2], "strides": [3, 1], "expected": [20, 60, -9, 40, 100]},
+      "attributes": {}
+    }
+  ]
+}

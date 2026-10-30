@@ -1,5 +1,6 @@
 #include <infini/ops.h>
 #include <infini/ops/testing/add_suite.h>
+
 #include <iostream>
 
 int main() {

@@ -1,0 +1,147 @@
+                 w _ITM_deregisterTMCloneTable
+                 w _ITM_registerTMCloneTable
+                 U _Unwind_Resume@GCC_3.0
+                 U infini::rt::TensorView::data()
+000000000000d6d4 W infini::rt::detail::ShapeStridesStorage<unsigned long, long, 8ul>::ReleaseStorage()
+                 U infini::ops::TensorMetadata::TensorMetadata(infini::rt::TensorView const&)
+000000000001c0ec W infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>::~ProviderHolder()
+000000000001c0ae W infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>::~ProviderHolder()
+000000000001c0ae W infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>::~ProviderHolder()
+                 U infini::ops::sdk::global_registry()
+000000000001c4c3 T infini::ops::sdk::register_assembled_providers(infini::ops::sdk::Registry&)
+000000000000f66c W infini::ops::sdk::Plan<infini::ops::contracts::Add>::run(infini::ops::Context const&, infini::ops::contracts::Add::Args const&)
+0000000000007404 W infini::ops::sdk::Plan<infini::ops::contracts::Add>::~Plan()
+0000000000007404 W infini::ops::sdk::Plan<infini::ops::contracts::Add>::~Plan()
+0000000000019b74 W infini::ops::sdk::Provider<infini::ops::contracts::Add>::~Provider()
+0000000000019b74 W infini::ops::sdk::Provider<infini::ops::contracts::Add>::~Provider()
+0000000000019d3c W void infini::ops::sdk::Registry::add<infini::ops::contracts::Add>(infini::ops::sdk::Provider<infini::ops::contracts::Add>)
+0000000000006c8a W infini::ops::sdk::Registry::freeze()
+                 U infini::ops::detail::validate_binary_broadcast_f32(infini::ops::Context const&, infini::rt::TensorView const&, infini::rt::TensorView const&, infini::rt::TensorView const&, double, bool)
+000000000000737c W infini::ops::contracts::Add::Args::~Args()
+000000000000737c W infini::ops::contracts::Add::Args::~Args()
+                 U infini::rt::TensorView::data() const
+000000000001c30c W infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>::contract_key[abi:cxx11]() const
+000000000001c3b6 W infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>::contract_hash[abi:cxx11]() const
+000000000001c2bc W infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>::contract_type() const
+000000000001c460 W infini::ops::sdk::Kernel<infini::ops::contracts::Add>::capture_safe() const
+000000000001a866 W infini::ops::sdk::Kernel<infini::ops::contracts::Add>::workspace_size_in_bytes() const
+000000000000c0aa W infini::ops::sdk::Plan<infini::ops::contracts::Add> infini::ops::sdk::Registry::prepare<infini::ops::contracts::Add>(infini::ops::Context const&, infini::ops::contracts::Add::Args const&, infini::ops::contracts::Add::Attrs const&, infini::ops::Policy const&) const
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::get_allocator() const@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::data() const@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::size() const@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::c_str() const@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::empty() const@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_data() const@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::compare(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) const@GLIBCXX_3.4.21
+                 U std::ostream::operator<<(std::ostream& (*)(std::ostream&))@GLIBCXX_3.4
+                 U std::ostream::operator<<(unsigned long)@GLIBCXX_3.4
+                 U std::logic_error::logic_error(char const*)@GLIBCXX_3.4.21
+                 U std::logic_error::~logic_error()@GLIBCXX_3.4
+                 U std::runtime_error::runtime_error(char const*)@GLIBCXX_3.4.21
+                 U std::runtime_error::~runtime_error()@GLIBCXX_3.4
+0000000000019bc4 W std::_Sp_counted_base<(__gnu_cxx::_Lock_policy)2>::_M_destroy()
+0000000000006682 W std::_Sp_counted_base<(__gnu_cxx::_Lock_policy)2>::_M_release()
+000000000000b0dc W std::_Sp_counted_base<(__gnu_cxx::_Lock_policy)2>::_M_release_last_use_cold()
+                 U std::invalid_argument::invalid_argument(char const*)@GLIBCXX_3.4.21
+                 U std::invalid_argument::invalid_argument(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)@GLIBCXX_3.4.21
+                 U std::invalid_argument::~invalid_argument()@GLIBCXX_3.4
+000000000001c1c6 W std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>::_M_destroy()
+000000000001c17a W std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>::_M_dispose()
+000000000001c256 W std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>::_M_get_deleter(std::type_info const&)
+000000000001c14a W std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>::~_Sp_counted_ptr_inplace()
+000000000001c11c W std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>::~_Sp_counted_ptr_inplace()
+000000000001c11c W std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>::~_Sp_counted_ptr_inplace()
+000000000000e49c W void std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >::_M_realloc_insert<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&>(__gnu_cxx::__normal_iterator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+000000000000bf22 W std::vector<long, std::allocator<long> >::~vector()
+000000000000bf22 W std::vector<long, std::allocator<long> >::~vector()
+000000000000bec8 W std::vector<unsigned long, std::allocator<unsigned long> >::~vector()
+000000000000bec8 W std::vector<unsigned long, std::allocator<unsigned long> >::~vector()
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_dispose()@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_capacity(unsigned long)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_Alloc_hider::_Alloc_hider(char*, std::allocator<char> const&)@GLIBCXX_3.4.21
+000000000000d3ec W void std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_construct<char const*>(char const*, char const*, std::forward_iterator_tag)
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_local_data()@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_set_length(unsigned long)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy_chars(char*, char const*, char const*)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append(char const*, unsigned long)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_data(char*)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::reserve(unsigned long)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_create(unsigned long&, unsigned long)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&&)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(std::allocator<char> const&)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)@GLIBCXX_3.4.21
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string()@GLIBCXX_3.4.21
+000000000000d26a W std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string<std::allocator<char> >(char const*, std::allocator<char> const&)
+000000000000d26a W std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string<std::allocator<char> >(char const*, std::allocator<char> const&)
+                 U std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::~basic_string()@GLIBCXX_3.4.21
+00000000000121a2 W std::_Rb_tree_iterator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > std::_Rb_tree<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::_Select1st<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >::_M_emplace_hint_unique<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&>(std::_Rb_tree_const_iterator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+000000000001233c W std::_Rb_tree<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::_Select1st<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >::_M_get_insert_unique_pos(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+0000000000011298 W std::_Rb_tree<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::_Select1st<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >::_M_get_insert_hint_unique_pos(std::_Rb_tree_const_iterator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+000000000001ab42 W std::_Rb_tree_iterator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > > std::_Rb_tree<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> >, std::_Select1st<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > > >::_M_emplace_hint_unique<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::shared_ptr<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add> > >(std::_Rb_tree_const_iterator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::shared_ptr<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add> >&&)
+000000000001ad16 W std::_Rb_tree<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> >, std::_Select1st<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > > >::_M_get_insert_unique_pos(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+000000000001b0d4 W std::_Rb_tree<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> >, std::_Select1st<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > > >::_M_get_insert_hint_unique_pos(std::_Rb_tree_const_iterator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::shared_ptr<infini::ops::sdk::ProviderBase const> > >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+0000000000014700 W std::_Rb_tree<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::_Select1st<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > > >::_M_get_insert_unique_pos(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+00000000000118f2 W std::_Rb_tree<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::_Select1st<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > > >::_M_get_insert_hint_unique_pos(std::_Rb_tree_const_iterator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+                 U std::__throw_bad_alloc()@GLIBCXX_3.4
+                 U std::_Rb_tree_decrement(std::_Rb_tree_node_base*)@GLIBCXX_3.4
+                 U std::_Rb_tree_increment(std::_Rb_tree_node_base*)@GLIBCXX_3.4
+                 U std::__throw_logic_error(char const*)@GLIBCXX_3.4
+                 U std::__throw_length_error(char const*)@GLIBCXX_3.4
+                 U std::ios_base_library_init()@GLIBCXX_3.4.32
+                 U std::__throw_bad_function_call()@GLIBCXX_3.4.14
+                 U std::__throw_bad_array_new_length()@GLIBCXX_3.4.29
+                 U std::_Rb_tree_insert_and_rebalance(bool, std::_Rb_tree_node_base*, std::_Rb_tree_node_base*, std::_Rb_tree_node_base&)@GLIBCXX_3.4
+000000000002a1a0 B std::cerr@GLIBCXX_3.4
+000000000002a080 B std::cout@GLIBCXX_3.4
+                 U std::basic_ostream<char, std::char_traits<char> >& std::endl<char, std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&)@GLIBCXX_3.4
+                 U std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char const*)@GLIBCXX_3.4
+                 U std::basic_ostream<char, std::char_traits<char> >& std::operator<< <char, std::char_traits<char>, std::allocator<char> >(std::basic_ostream<char, std::char_traits<char> >&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)@GLIBCXX_3.4.21
+000000000000bb1b W std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > std::operator+<char, std::char_traits<char>, std::allocator<char> >(char const*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+0000000000029a08 V typeinfo for infini::ops::sdk::ProviderBase
+00000000000299f0 V typeinfo for infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>
+0000000000029b20 V typeinfo for infini::ops::sdk::Kernel<infini::ops::contracts::Add>
+0000000000029b10 V typeinfo for infini::ops::contracts::Add
+0000000000029b58 V typeinfo for std::_Mutex_base<(__gnu_cxx::_Lock_policy)2>
+00000000000299a0 V typeinfo for std::logic_error@GLIBCXX_3.4
+00000000000299d8 V typeinfo for std::runtime_error@GLIBCXX_3.4
+0000000000029b30 V typeinfo for std::_Sp_counted_base<(__gnu_cxx::_Lock_policy)2>
+00000000000299c0 V typeinfo for std::invalid_argument@GLIBCXX_3.4
+0000000000029ac0 V typeinfo for std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>
+                 U typeinfo for std::exception@GLIBCXX_3.4
+000000000001db20 V typeinfo name for infini::ops::sdk::ProviderBase
+000000000001dae0 V typeinfo name for infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>
+000000000001e2c0 V typeinfo name for infini::ops::sdk::Kernel<infini::ops::contracts::Add>
+000000000001e2a0 V typeinfo name for infini::ops::contracts::Add
+000000000001e360 V typeinfo name for std::_Mutex_base<(__gnu_cxx::_Lock_policy)2>
+000000000001e300 V typeinfo name for std::_Sp_counted_base<(__gnu_cxx::_Lock_policy)2>
+000000000001e340 V typeinfo name for std::_Sp_make_shared_tag
+000000000001e220 V typeinfo name for std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>
+                 U vtable for __cxxabiv1::__class_type_info@CXXABI_1.3
+                 U vtable for __cxxabiv1::__si_class_type_info@CXXABI_1.3
+00000000000296e8 V vtable for infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>
+00000000000296b0 V vtable for std::_Sp_counted_ptr_inplace<infini::ops::sdk::ProviderHolder<infini::ops::contracts::Add>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>
+000000000001e1f8 u std::_Sp_make_shared_tag::_S_ti()::__tag
+                 U operator delete(void*)@GLIBCXX_3.4
+                 U operator delete(void*, unsigned long)@CXXABI_1.3.9
+                 U operator new(unsigned long)@GLIBCXX_3.4
+                 U __assert_fail@GLIBC_2.2.5
+                 U __cxa_allocate_exception@CXXABI_1.3
+                 U __cxa_begin_catch@CXXABI_1.3
+                 U __cxa_end_catch@CXXABI_1.3
+                 w __cxa_finalize@GLIBC_2.2.5
+                 U __cxa_free_exception@CXXABI_1.3
+                 w __cxa_pure_virtual@CXXABI_1.3
+                 U __cxa_rethrow@CXXABI_1.3
+                 U __cxa_throw@CXXABI_1.3
+                 U __cxa_throw_bad_array_new_length@CXXABI_1.3.8
+                 U __dynamic_cast@CXXABI_1.3
+                 w __gmon_start__
+                 U __gxx_personality_v0@CXXABI_1.3
+000000000002a040 B __libc_single_threaded@GLIBC_2.32
+                 U __libc_start_main@GLIBC_2.34
+                 U __stack_chk_fail@GLIBC_2.4
+                 U abort@GLIBC_2.2.5
+                 U memcmp@GLIBC_2.2.5
+                 U memmove@GLIBC_2.2.5
+                 U strcmp@GLIBC_2.2.5
+                 U strlen@GLIBC_2.2.5

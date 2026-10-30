@@ -1,7 +1,9 @@
-#include "add_suite.h"
 #include <infini/ops.h>
+
 #include <limits>
 #include <type_traits>
+
+#include "add_suite.h"
 
 using namespace infini::ops;
 using testing::require;
@@ -71,7 +73,9 @@ public:
       : counts_(std::move(counts)) {}
   std::unique_ptr<Handle> Clone() const override {
     ++counts_->clone;
-    return std::make_unique<AllocatingHandle>(*this);
+    // Match fixed InfiniLM RuntimeWorkspaceHandle exactly: Clone keeps only
+    // submission fields, intentionally dropping the Runtime allocator callback.
+    return std::make_unique<Handle>(*this);
   }
   WorkspaceLease acquire_workspace(std::size_t bytes) const override {
     ++counts_->acquire;
@@ -92,7 +96,7 @@ int main() {
   try {
     const auto &registry = sdk::global_registry();
     auto providers = registry.provider_ids<Contract>();
-    require(providers.size() == EXPECTED_PROVIDER_COUNT,
+    require(registry.registered_provider_count() == EXPECTED_PROVIDER_COUNT,
             "assembled provider count mismatch");
     std::size_t shared_cases = 0;
     for (const auto &provider : providers)
@@ -174,6 +178,23 @@ int main() {
             "unsupported provider prepared");
     require(counts->prepare == 0 && counts->execute == 0,
             "support rejection caused side effects");
+
+    sdk::Registry unique;
+    unique.add(counting_provider("only", counts));
+    unique.freeze();
+    require(unique.prepare<Contract>(ctx, args, {}).provider_id() == "only",
+            "unique provider did not become the default");
+    sdk::Registry ambiguous;
+    ambiguous.add(counting_provider("first", counts));
+    ambiguous.add(counting_provider("second", counts));
+    rejects([&] { ambiguous.freeze(); },
+            "ambiguous default selected by load order");
+    require(!ambiguous.frozen(), "failed freeze partially published registry");
+    ambiguous.set_default<Contract>("second");
+    ambiguous.freeze();
+    require(ambiguous.prepare<Contract>(ctx, args, {}).provider_id() ==
+                "second",
+            "explicit package default ignored");
 
     // An execution failure after mutation never retries another provider.
     auto failed = std::make_shared<Counters>(),

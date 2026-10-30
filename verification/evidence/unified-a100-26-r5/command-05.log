@@ -1,0 +1,314 @@
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter
+-- Configuring done (1.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/base
+[0/2] Re-checking globbed directories...
+[1/11] Building CXX object CMakeFiles/infiniops.dir/generated/provider_assembly.cc.o
+[2/11] Building CXX object CMakeFiles/infiniops.dir/src/runtime.cc.o
+[3/11] Building CXX object CMakeFiles/infiniops.dir/src/registry.cc.o
+[4/11] Building CXX object CMakeFiles/infiniops.dir/generated/catalog.cc.o
+[5/11] Building CXX object CMakeFiles/infiniops.dir/src/legacy.cc.o
+[6/11] Building CXX object CMakeFiles/infiniops.dir/providers/cpu/add.cc.o
+[7/11] Linking CXX shared library libinfiniops.so
+[8/11] Building CXX object CMakeFiles/infiniops_runtime_tests.dir/tests/test_runtime.cc.o
+[9/11] Linking CXX executable infiniops_runtime_tests
+[10/11] Building CXX object CMakeFiles/infiniops_shared_suites.dir/generated/shared_suites.cc.o
+[11/11] Linking CXX executable infiniops_shared_suites
+provider=builtin.cpu.add.f32 shared_cases=4 shared_negative_cases=2
+PASS shared_cases=4 boundary_groups=7 legacy=true
+PASS public_suites=1 cases=2
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.027s
+
+OK
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.008s
+
+OK
+-- Install configuration: "Release"
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib/libinfiniops.so
+-- Set non-toolchain portion of runtime path of "/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib/libinfiniops.so" to ""
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/export.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/functional.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/legacy.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/provider_sdk.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/runtime.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/testing
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/testing/binary_suite.h
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/contracts
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/contracts/add.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/contracts/add.contract.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/contracts/all.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/contracts/.generated-files.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/contracts
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/contracts/add.contract.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include/infini/ops/testing/add_suite.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/suites
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/suites/add.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/suites/.generated-files.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/licenses/InfiniOps/LICENSE
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/licenses/InfiniOps/THIRD_PARTY.txt
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/tools/generate_contracts.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/tools/assemble_providers.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/tools/generate_suites.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib/cmake/InfiniOps/InfiniOpsTargets.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib/cmake/InfiniOps/InfiniOpsTargets-release.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib/cmake/InfiniOps/InfiniOpsConfig.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib/cmake/InfiniOps/InfiniOpsConfigVersion.cmake
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (0.3s)
+-- Generating done (0.0s)
+CMake Warning:
+  Manually-specified variables were not used by the project:
+
+    CMAKE_INSTALL_LIBDIR
+    Python3_EXECUTABLE
+
+
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/consumer
+[1/2] Building CXX object CMakeFiles/installed_consumer.dir/main.cc.o
+[2/2] Linking CXX executable installed_consumer
+provider=builtin.cpu.add.f32 shared_cases=4 shared_negative_cases=2
+PASS installed consumer legacy+functional
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter
+-- Configuring done (0.7s)
+-- Generating done (0.0s)
+CMake Warning:
+  Manually-specified variables were not used by the project:
+
+    CMAKE_INSTALL_LIBDIR
+
+
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/provider-consumer
+[1/4] Building CXX object CMakeFiles/provider_consumer.dir/assembly.cc.o
+[2/4] Building CXX object CMakeFiles/provider_consumer.dir/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/external-package/add_reverse.cc.o
+[3/4] Building CXX object CMakeFiles/provider_consumer.dir/main.cc.o
+[4/4] Linking CXX executable provider_consumer
+provider=external.cpu.add.reverse shared_cases=4 shared_negative_cases=2
+PASS installed provider SDK shared suite
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter
+-- Configuring done (1.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/extended
+[0/2] Re-checking globbed directories...
+[1/12] Building CXX object CMakeFiles/infiniops.dir/generated/provider_assembly.cc.o
+[2/12] Building CXX object CMakeFiles/infiniops.dir/src/registry.cc.o
+[3/12] Building CXX object CMakeFiles/infiniops.dir/src/runtime.cc.o
+[4/12] Building CXX object CMakeFiles/infiniops.dir/generated/catalog.cc.o
+[5/12] Building CXX object CMakeFiles/infiniops.dir/src/legacy.cc.o
+[6/12] Building CXX object CMakeFiles/infiniops.dir/providers/cpu/add.cc.o
+[7/12] Building CXX object CMakeFiles/infiniops.dir/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/external-package/add_reverse.cc.o
+[8/12] Linking CXX shared library libinfiniops.so
+[9/12] Building CXX object CMakeFiles/infiniops_runtime_tests.dir/tests/test_runtime.cc.o
+[10/12] Building CXX object CMakeFiles/infiniops_shared_suites.dir/generated/shared_suites.cc.o
+[11/12] Linking CXX executable infiniops_shared_suites
+[12/12] Linking CXX executable infiniops_runtime_tests
+provider=builtin.cpu.add.f32 shared_cases=4 shared_negative_cases=2
+provider=external.cpu.add.reverse shared_cases=4 shared_negative_cases=2
+PASS shared_cases=8 boundary_groups=7 legacy=true
+PASS public_suites=1 cases=2
+-- Configuring done (0.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/extended
+[0/2] Re-checking globbed directories...
+[1/5] Building CXX object CMakeFiles/infiniops.dir/generated/provider_assembly.cc.o
+[2/5] Building CXX object CMakeFiles/infiniops_runtime_tests.dir/tests/test_runtime.cc.o
+[3/5] Linking CXX shared library libinfiniops.so
+[4/5] Linking CXX executable infiniops_shared_suites
+[5/5] Linking CXX executable infiniops_runtime_tests
+provider=builtin.cpu.add.f32 shared_cases=4 shared_negative_cases=2
+PASS shared_cases=4 boundary_groups=7 legacy=true
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter
+-- Configuring done (1.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-build
+[0/2] Re-checking globbed directories...
+[1/12] Building CXX object CMakeFiles/infiniops.dir/generated/provider_assembly.cc.o
+[2/12] Building CXX object CMakeFiles/infiniops.dir/src/runtime.cc.o
+[3/12] Building CXX object CMakeFiles/infiniops.dir/src/registry.cc.o
+[4/12] Building CXX object CMakeFiles/infiniops.dir/generated/catalog.cc.o
+[5/12] Building CXX object CMakeFiles/infiniops.dir/src/legacy.cc.o
+[6/12] Building CXX object CMakeFiles/infiniops.dir/providers/cpu/mul.cc.o
+[7/12] Building CXX object CMakeFiles/infiniops.dir/providers/cpu/add.cc.o
+[8/12] Linking CXX shared library libinfiniops.so
+[9/12] Building CXX object CMakeFiles/infiniops_runtime_tests.dir/tests/test_runtime.cc.o
+[10/12] Linking CXX executable infiniops_runtime_tests
+[11/12] Building CXX object CMakeFiles/infiniops_shared_suites.dir/generated/shared_suites.cc.o
+[12/12] Linking CXX executable infiniops_shared_suites
+PASS public_suites=2 cases=4
+provider=builtin.cpu.add.f32 shared_cases=4 shared_negative_cases=2
+PASS shared_cases=4 boundary_groups=7 legacy=true
+-- Install configuration: "Release"
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/lib/libinfiniops.so
+-- Set non-toolchain portion of runtime path of "/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/lib/libinfiniops.so" to ""
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/export.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/functional.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/legacy.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/provider_sdk.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/runtime.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/testing
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/testing/binary_suite.h
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/contracts
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/contracts/add.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/contracts/add.contract.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/contracts/mul.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/contracts/mul.contract.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/contracts/all.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/contracts/.generated-files.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/contracts
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/contracts/add.contract.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/contracts/mul.contract.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/include/infini/ops/testing/add_suite.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/suites
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/suites/add.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/suites/mul.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/suites/.generated-files.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/licenses/InfiniOps/LICENSE
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/licenses/InfiniOps/THIRD_PARTY.txt
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/tools/generate_contracts.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/tools/assemble_providers.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/share/InfiniOps/tools/generate_suites.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/lib/cmake/InfiniOps/InfiniOpsTargets.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/lib/cmake/InfiniOps/InfiniOpsTargets-release.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/lib/cmake/InfiniOps/InfiniOpsConfig.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-sdk/lib/cmake/InfiniOps/InfiniOpsConfigVersion.cmake
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (0.4s)
+-- Generating done (0.0s)
+CMake Warning:
+  Manually-specified variables were not used by the project:
+
+    CMAKE_INSTALL_LIBDIR
+    Python3_EXECUTABLE
+
+
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-installed-suites
+[1/2] Building CXX object CMakeFiles/installed_public_suite.dir/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-operator-build/generated/shared_suites.cc.o
+[2/2] Linking CXX executable installed_public_suite
+PASS public_suites=2 cases=4
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter
+-- Configuring done (1.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-contract-build
+[0/2] Re-checking globbed directories...
+[1/13] Building CXX object CMakeFiles/infiniops.dir/generated/provider_assembly.cc.o
+[2/13] Building CXX object CMakeFiles/infiniops.dir/src/registry.cc.o
+[3/13] Building CXX object CMakeFiles/infiniops.dir/src/runtime.cc.o
+[4/13] Building CXX object CMakeFiles/infiniops.dir/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-contract-package/providers/helper.cc.o
+[5/13] Building CXX object CMakeFiles/infiniops.dir/generated/catalog.cc.o
+[6/13] Building CXX object CMakeFiles/infiniops.dir/src/legacy.cc.o
+[7/13] Building CXX object CMakeFiles/infiniops.dir/providers/cpu/add.cc.o
+[8/13] Building CXX object CMakeFiles/infiniops.dir/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-contract-package/providers/mul.cc.o
+[9/13] Linking CXX shared library libinfiniops.so
+[10/13] Building CXX object CMakeFiles/infiniops_runtime_tests.dir/tests/test_runtime.cc.o
+[11/13] Linking CXX executable infiniops_runtime_tests
+[12/13] Building CXX object CMakeFiles/infiniops_shared_suites.dir/generated/shared_suites.cc.o
+[13/13] Linking CXX executable infiniops_shared_suites
+PASS public_suites=2 cases=4
+provider=builtin.cpu.add.f32 shared_cases=4 shared_negative_cases=2
+PASS shared_cases=4 boundary_groups=7 legacy=true
+-- Configuring done (0.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/new-contract-build
+[0/2] Re-checking globbed directories...
+[1/6] Building CXX object CMakeFiles/infiniops.dir/generated/provider_assembly.cc.o
+[2/6] Linking CXX shared library libinfiniops.so
+[3/6] Building CXX object CMakeFiles/infiniops_runtime_tests.dir/tests/test_runtime.cc.o
+[4/6] Building CXX object CMakeFiles/infiniops_shared_suites.dir/generated/shared_suites.cc.o
+[5/6] Linking CXX executable infiniops_runtime_tests
+[6/6] Linking CXX executable infiniops_shared_suites
+PASS public_suites=1 cases=2
+-- Install configuration: "Release"
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/lib/libinfiniops.so
+-- Set non-toolchain portion of runtime path of "/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/lib/libinfiniops.so" to ""
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/export.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/functional.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/legacy.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/provider_sdk.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/runtime.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/testing
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/testing/binary_suite.h
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini
+-- Up-to-date: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/contracts
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/contracts/add.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/contracts/add.contract.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/contracts/all.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/contracts/.generated-files.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/InfiniOps/contracts
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/InfiniOps/contracts/add.contract.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/include/infini/ops/testing/add_suite.h
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/InfiniOps/suites
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/InfiniOps/suites/add.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/InfiniOps/suites/.generated-files.json
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/licenses/InfiniOps/LICENSE
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/licenses/InfiniOps/THIRD_PARTY.txt
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/InfiniOps/tools/generate_contracts.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/InfiniOps/tools/assemble_providers.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/share/InfiniOps/tools/generate_suites.py
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/lib/cmake/InfiniOps/InfiniOpsTargets.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/lib/cmake/InfiniOps/InfiniOpsTargets-release.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/lib/cmake/InfiniOps/InfiniOpsConfig.cmake
+-- Installing: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/removed-contract-sdk/lib/cmake/InfiniOps/InfiniOpsConfigVersion.cmake
+PASS reproducible SDK integration: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration.json

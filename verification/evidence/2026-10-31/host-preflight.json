@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "kind": "host-preflight",
+  "time_utc": "2026-10-30T19:09:29.133972+00:00",
+  "hostname": "app-5fe95161c7d2451c953cdb82d51dfc99-66d9b5d4cb-zwccr",
+  "platform": "Linux-5.14.0-284.25.1.el9_2.x86_64-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "cuda_visible_devices": null,
+  "gpus": [
+    {
+      "index": 0,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "uuid": "GPU-67725543-9a9a-8e33-f091-6c6dbef5f188",
+      "pci_bus_id": "00000000:26:00.0",
+      "memory_total_mib": 40960,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "driver": "595.71.05",
+      "mig": "Disabled"
+    },
+    {
+      "index": 1,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "uuid": "GPU-bfe9346f-064a-e5b6-ae3e-f1da13ea537a",
+      "pci_bus_id": "00000000:2C:00.0",
+      "memory_total_mib": 40960,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "driver": "595.71.05",
+      "mig": "Disabled"
+    },
+    {
+      "index": 2,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "uuid": "GPU-b19174d1-1f1a-687f-5ba2-ee5670912b24",
+      "pci_bus_id": "00000000:65:00.0",
+      "memory_total_mib": 40960,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "driver": "595.71.05",
+      "mig": "Disabled"
+    },
+    {
+      "index": 3,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "uuid": "GPU-6d30d647-6190-a995-9ad6-4452c4e0b30b",
+      "pci_bus_id": "00000000:6A:00.0",
+      "memory_total_mib": 40960,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "driver": "595.71.05",
+      "mig": "Disabled"
+    },
+    {
+      "index": 4,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "uuid": "GPU-037ee7ad-687a-3165-48f8-4fe7015a6f04",
+      "pci_bus_id": "00000000:A3:00.0",
+      "memory_total_mib": 40960,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "driver": "595.71.05",
+      "mig": "Disabled"
+    },
+    {
+      "index": 5,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "uuid": "GPU-ee9a3ffe-e046-6fc7-652d-809727b75a21",
+      "pci_bus_id": "00000000:A8:00.0",
+      "memory_total_mib": 40960,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "driver": "595.71.05",
+      "mig": "Disabled"
+    },
+    {
+      "index": 6,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "uuid": "GPU-4b5a7442-1151-082b-1270-577303713696",
+      "pci_bus_id": "00000000:E1:00.0",
+      "memory_total_mib": 40960,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "driver": "595.71.05",
+      "mig": "Disabled"
+    },
+    {
+      "index": 7,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "uuid": "GPU-449e62f5-833b-4ace-45a7-5c6a5bbd1b07",
+      "pci_bus_id": "00000000:E7:00.0",
+      "memory_total_mib": 40960,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "driver": "595.71.05",
+      "mig": "Disabled"
+    }
+  ],
+  "gpu_query": {
+    "command": [
+      "nvidia-smi",
+      "--query-gpu=index,name,uuid,pci.bus_id,memory.total,memory.used,utilization.gpu,driver_version,mig.mode.current",
+      "--format=csv,noheader,nounits"
+    ],
+    "returncode": 0,
+    "stdout": "0, NVIDIA A100-SXM4-40GB, GPU-67725543-9a9a-8e33-f091-6c6dbef5f188, 00000000:26:00.0, 40960, 0, 0, 595.71.05, Disabled\n1, NVIDIA A100-SXM4-40GB, GPU-bfe9346f-064a-e5b6-ae3e-f1da13ea537a, 00000000:2C:00.0, 40960, 0, 0, 595.71.05, Disabled\n2, NVIDIA A100-SXM4-40GB, GPU-b19174d1-1f1a-687f-5ba2-ee5670912b24, 00000000:65:00.0, 40960, 0, 0, 595.71.05, Disabled\n3, NVIDIA A100-SXM4-40GB, GPU-6d30d647-6190-a995-9ad6-4452c4e0b30b, 00000000:6A:00.0, 40960, 0, 0, 595.71.05, Disabled\n4, NVIDIA A100-SXM4-40GB, GPU-037ee7ad-687a-3165-48f8-4fe7015a6f04, 00000000:A3:00.0, 40960, 0, 0, 595.71.05, Disabled\n5, NVIDIA A100-SXM4-40GB, GPU-ee9a3ffe-e046-6fc7-652d-809727b75a21, 00000000:A8:00.0, 40960, 0, 0, 595.71.05, Disabled\n6, NVIDIA A100-SXM4-40GB, GPU-4b5a7442-1151-082b-1270-577303713696, 00000000:E1:00.0, 40960, 0, 0, 595.71.05, Disabled\n7, NVIDIA A100-SXM4-40GB, GPU-449e62f5-833b-4ace-45a7-5c6a5bbd1b07, 00000000:E7:00.0, 40960, 0, 0, 595.71.05, Disabled\n",
+    "stderr": ""
+  },
+  "tools": {
+    "cmake": {
+      "path": "/usr/local/bin/cmake",
+      "probe": {
+        "command": [
+          "/usr/local/bin/cmake",
+          "--version"
+        ],
+        "returncode": 0,
+        "stdout": "cmake version 3.31.6\n\nCMake suite maintained and supported by Kitware (kitware.com/cmake).\n",
+        "stderr": ""
+      }
+    },
+    "ninja": {
+      "path": "/usr/local/bin/ninja",
+      "probe": {
+        "command": [
+          "/usr/local/bin/ninja",
+          "--version"
+        ],
+        "returncode": 0,
+        "stdout": "1.11.1.git.kitware.jobserver-1\n",
+        "stderr": ""
+      }
+    },
+    "nvcc": {
+      "path": "/usr/local/cuda/bin/nvcc",
+      "probe": {
+        "command": [
+          "/usr/local/cuda/bin/nvcc",
+          "--version"
+        ],
+        "returncode": 0,
+        "stdout": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Tue_May_27_02:21:03_PDT_2025\nCuda compilation tools, release 12.9, V12.9.86\nBuild cuda_12.9.r12.9/compiler.36037853_0\n",
+        "stderr": ""
+      }
+    },
+    "g++": {
+      "path": "/usr/bin/g++",
+      "probe": {
+        "command": [
+          "/usr/bin/g++",
+          "--version"
+        ],
+        "returncode": 0,
+        "stdout": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+        "stderr": ""
+      }
+    },
+    "git": {
+      "path": "/usr/bin/git",
+      "probe": {
+        "command": [
+          "/usr/bin/git",
+          "--version"
+        ],
+        "returncode": 0,
+        "stdout": "git version 2.43.0\n",
+        "stderr": ""
+      }
+    },
+    "xmake": {
+      "path": "/home/whj/infiniops-validation-20261031/xmake",
+      "probe": {
+        "command": [
+          "/home/whj/infiniops-validation-20261031/xmake",
+          "--version"
+        ],
+        "returncode": 0,
+        "stdout": "\u001b[0m\u001b[1mxmake v2.9.9+HEAD.40815a0, A cross-platform build utility based on Lua\u001b[0m\u001b[0m\n\u001b[0mCopyright (C) 2015-present Ruki Wang, \u001b[4mtboox.org\u001b[0m, \u001b[4mxmake.io\u001b[0m\u001b[0m\n\u001b[0m\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m_\n\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m_\u001b[1;38;5;41m_\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m_\u001b[1;38;5;41m_\u001b[1;38;5;41m_\u001b[1;38;5;41m \u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m \u001b[1;38;5;42m_\u001b[1;38;5;42m|\u001b[1;38;5;42m \u001b[1;38;5;42m|\u001b[1;38;5;42m \u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m_\n\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m\\\u001b[1;38;5;41m \u001b[1;38;5;41m\\\u001b[1;38;5;41m/\u001b[1;38;5;41m \u001b[1;38;5;41m/\u001b[1;38;5;41m \u001b[1;38;5;41m|\u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m\\\u001b[1;38;5;42m/\u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m|\u001b[1;38;5;42m/\u001b[1;38;5;42m \u001b[1;38;5;42m_\u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m|\u001b[1;38;5;42m \u001b[1;38;5;42m|\u001b[1;38;5;42m/\u001b[1;38;5;42m \u001b[1;38;5;42m/\u001b[1;38;5;42m \u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m \u001b[1;38;5;42m\\\n\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m>\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m<\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m|\u001b[1;38;5;42m \u001b[1;38;5;42m\\\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m/\u001b[1;38;5;42m \u001b[1;38;5;42m|\u001b[1;38;5;42m \u001b[1;38;5;42m/\u001b[1;38;5;42m_\u001b[1;38;5;42m|\u001b[1;38;5;42m \u001b[1;38;5;42m|\u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m<\u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m/\n\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m/\u001b[1;38;5;41m_\u001b[1;38;5;41m/\u001b[1;38;5;41m\\\u001b[1;38;5;41m_\u001b[1;38;5;41m\\\u001b[1;38;5;41m_\u001b[1;38;5;41m|\u001b[1;38;5;42m_\u001b[1;38;5;42m|\u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m|\u001b[1;38;5;42m_\u001b[1;38;5;42m|\u001b[1;38;5;42m\\\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m \u001b[1;38;5;42m\\\u001b[1;38;5;42m|\u001b[1;38;5;42m_\u001b[1;38;5;42m|\u001b[1;38;5;42m\\\u001b[1;38;5;42m_\u001b[1;38;5;42m\\\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m_\u001b[1;38;5;42m|\n\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42m \u001b[1;38;5;42mb\u001b[1;38;5;42my\u001b[1;38;5;42m \u001b[1;38;5;42mr\u001b[1;38;5;42mu\u001b[1;38;5;42mk\u001b[1;38;5;42mi\u001b[1;38;5;42m,\u001b[1;38;5;42m \u001b[1;38;5;42mx\u001b[1;38;5;42mm\u001b[1;38;5;42ma\u001b[1;38;5;42mk\u001b[1;38;5;42me\u001b[1;38;5;42m.\u001b[1;38;5;42mi\u001b[1;38;5;42mo\n\u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[1;38;5;41m \u001b[0m\n\u001b[0m    \ud83d\udc49  \u001b[1mManual\u001b[0m: \u001b[4mhttps://xmake.io/#/getting_started\u001b[0m\n    \ud83d\ude4f  \u001b[1mDonate\u001b[0m: \u001b[4mhttps://xmake.io/#/sponsor\u001b[0m\n    \u001b[0m\n",
+        "stderr": ""
+      }
+    },
+    "readelf": {
+      "path": "/usr/bin/readelf",
+      "probe": {
+        "command": [
+          "/usr/bin/readelf",
+          "--version"
+        ],
+        "returncode": 0,
+        "stdout": "GNU readelf (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) any later version.\nThis program has absolutely no warranty.\n",
+        "stderr": ""
+      }
+    },
+    "patch": {
+      "path": "/usr/bin/patch",
+      "probe": {
+        "command": [
+          "/usr/bin/patch",
+          "--version"
+        ],
+        "returncode": 0,
+        "stdout": "GNU patch 2.7.6\nCopyright (C) 2003, 2009-2012 Free Software Foundation, Inc.\nCopyright (C) 1988 Larry Wall\n\nLicense GPLv3+: GNU GPL version 3 or later <http://gnu.org/licenses/gpl.html>.\nThis is free software: you are free to change and redistribute it.\nThere is NO WARRANTY, to the extent permitted by law.\n\nWritten by Larry Wall and Paul Eggert\n",
+        "stderr": ""
+      }
+    }
+  },
+  "topology": {
+    "command": [
+      "nvidia-smi",
+      "topo",
+      "-m"
+    ],
+    "returncode": 0,
+    "stdout": "\t\u001b[4mGPU0\tGPU1\tGPU2\tGPU3\tGPU4\tGPU5\tGPU6\tGPU7\tNIC0\tNIC1\tNIC2\tCPU Affinity\tNUMA Affinity\tGPU NUMA ID\u001b[0m\nGPU0\t X \tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\tPXB\tSYS\tSYS\t32-47,160-175\t2\t\tN/A\nGPU1\tNV12\t X \tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\tPXB\tSYS\tSYS\t32-47,160-175\t2\t\tN/A\nGPU2\tNV12\tNV12\t X \tNV12\tNV12\tNV12\tNV12\tNV12\tSYS\tSYS\tSYS\t0-15,128-143\t0\t\tN/A\nGPU3\tNV12\tNV12\tNV12\t X \tNV12\tNV12\tNV12\tNV12\tSYS\tSYS\tSYS\t0-15,128-143\t0\t\tN/A\nGPU4\tNV12\tNV12\tNV12\tNV12\t X \tNV12\tNV12\tNV12\tSYS\tSYS\tSYS\t96-111,224-239\t6\t\tN/A\nGPU5\tNV12\tNV12\tNV12\tNV12\tNV12\t X \tNV12\tNV12\tSYS\tSYS\tSYS\t96-111,224-239\t6\t\tN/A\nGPU6\tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\t X \tNV12\tSYS\tPXB\tPXB\t64-79,192-207\t4\t\tN/A\nGPU7\tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\tNV12\t X \tSYS\tPXB\tPXB\t64-79,192-207\t4\t\tN/A\nNIC0\tPXB\tPXB\tSYS\tSYS\tSYS\tSYS\tSYS\tSYS\t X \tSYS\tSYS\t\t\t\t\nNIC1\tSYS\tSYS\tSYS\tSYS\tSYS\tSYS\tPXB\tPXB\tSYS\t X \tPIX\t\t\t\t\nNIC2\tSYS\tSYS\tSYS\tSYS\tSYS\tSYS\tPXB\tPXB\tSYS\tPIX\t X \t\t\t\t\n\nLegend:\n\n  X    = Self\n  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)\n  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node\n  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)\n  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)\n  PIX  = Connection traversing at most a single PCIe bridge\n  NV#  = Connection traversing a bonded set of # NVLinks\n\nNIC Legend:\n\n  NIC0: mlx5_0\n  NIC1: mlx5_1\n  NIC2: mlx5_bond_0\n\n",
+    "stderr": ""
+  },
+  "compute_processes": {
+    "command": [
+      "nvidia-smi",
+      "--query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory",
+      "--format=csv,noheader,nounits"
+    ],
+    "returncode": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "busy_gpu_indices": [],
+  "status": "READY_FOR_BASELINE",
+  "problems": [],
+  "sdk_qualified": false
+}

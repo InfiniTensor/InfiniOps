@@ -1,0 +1,71 @@
+{
+  "scope": "Existing r5 SDK unchanged; newly built consumer only",
+  "work": "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc",
+  "sdk_sha256": "a90b6538188d34b4987b8d6cd4878fae9d0306aed82d11e195bd3fb938c4cd1d",
+  "reproduced": true,
+  "commands": [
+    {
+      "name": "generate",
+      "command": [
+        "python3",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/share/InfiniOps/tools/assemble_providers.py",
+        "--output",
+        "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/assembly.cc",
+        "/home/whj/infiniops-validation-20261031/unified-source-r5/examples/external_provider/add_reverse.cc"
+      ],
+      "exit_code": 0,
+      "log": "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/generate.log"
+    },
+    {
+      "name": "compile",
+      "command": [
+        "g++",
+        "-std=c++17",
+        "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/main.cc",
+        "/home/whj/infiniops-validation-20261031/unified-source-r5/examples/external_provider/add_reverse.cc",
+        "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/assembly.cc",
+        "-I/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/include",
+        "-I/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-prefix/include",
+        "-L/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib",
+        "-L/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-prefix/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib:/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-prefix/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/repro"
+      ],
+      "exit_code": 0,
+      "log": "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/compile.log"
+    },
+    {
+      "name": "mixed-custom-global",
+      "command": [
+        "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/repro"
+      ],
+      "exit_code": 1,
+      "log": "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/mixed-custom-global.log"
+    },
+    {
+      "name": "host-symbols",
+      "command": [
+        "nm",
+        "-D",
+        "-C",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/sdk/lib/libinfiniops.so"
+      ],
+      "exit_code": 0,
+      "log": "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/host-symbols.log"
+    },
+    {
+      "name": "consumer-symbols",
+      "command": [
+        "nm",
+        "-D",
+        "-C",
+        "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/repro"
+      ],
+      "exit_code": 0,
+      "log": "/home/whj/infiniops-validation-20261031/elf-r5-repro-oxx5_0yc/consumer-symbols.log"
+    }
+  ]
+}

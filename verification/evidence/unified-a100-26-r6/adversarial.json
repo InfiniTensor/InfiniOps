@@ -1,0 +1,234 @@
+{
+  "cases": [
+    {
+      "mode": "control",
+      "probe_returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "mode": "wrong_result",
+      "probe_returncode": 1,
+      "status": "PASS"
+    },
+    {
+      "mode": "nan",
+      "probe_returncode": 1,
+      "status": "PASS"
+    },
+    {
+      "mode": "input_mutation",
+      "probe_returncode": 1,
+      "status": "PASS"
+    }
+  ],
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk/share/InfiniOps/tools/assemble_providers.py",
+        "--output",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/control/assembly.cc",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/control/good.cc",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/control/fault.cc"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/control",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/control/build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "-- The CXX compiler identification is GNU 13.3.0\n-- Detecting CXX compiler ABI info\n-- Detecting CXX compiler ABI info - done\n-- Check for working CXX compiler: /usr/bin/g++ - skipped\n-- Detecting CXX compile features\n-- Detecting CXX compile features - done\n-- Configuring done (0.4s)\n-- Generating done (0.0s)\n-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/control/build\n"
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/control/build",
+        "--parallel",
+        "2"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "[1/5] Building CXX object CMakeFiles/probe.dir/good.cc.o\n[2/5] Building CXX object CMakeFiles/probe.dir/main.cc.o\n[3/5] Building CXX object CMakeFiles/probe.dir/fault.cc.o\n[4/5] Building CXX object CMakeFiles/probe.dir/assembly.cc.o\n[5/5] Linking CXX executable probe\n"
+    },
+    {
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/control/build/probe"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "BEGIN provider=external.cpu.add.reverse\nprovider=external.cpu.add.reverse shared_cases=4 shared_negative_cases=2\nBEGIN provider=verification.bad.add\nprovider=verification.bad.add shared_cases=4 shared_negative_cases=2\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk/share/InfiniOps/tools/assemble_providers.py",
+        "--output",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/wrong_result/assembly.cc",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/wrong_result/good.cc",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/wrong_result/fault.cc"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/wrong_result",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/wrong_result/build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "-- The CXX compiler identification is GNU 13.3.0\n-- Detecting CXX compiler ABI info\n-- Detecting CXX compiler ABI info - done\n-- Check for working CXX compiler: /usr/bin/g++ - skipped\n-- Detecting CXX compile features\n-- Detecting CXX compile features - done\n-- Configuring done (0.4s)\n-- Generating done (0.0s)\n-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/wrong_result/build\n"
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/wrong_result/build",
+        "--parallel",
+        "2"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "[1/5] Building CXX object CMakeFiles/probe.dir/good.cc.o\n[2/5] Building CXX object CMakeFiles/probe.dir/main.cc.o\n[3/5] Building CXX object CMakeFiles/probe.dir/fault.cc.o\n[4/5] Building CXX object CMakeFiles/probe.dir/assembly.cc.o\n[5/5] Linking CXX executable probe\n"
+    },
+    {
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/wrong_result/build/probe"
+      ],
+      "returncode": 1,
+      "stderr": "independent Add golden mismatch\n",
+      "stdout": "BEGIN provider=external.cpu.add.reverse\nprovider=external.cpu.add.reverse shared_cases=4 shared_negative_cases=2\nBEGIN provider=verification.bad.add\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk/share/InfiniOps/tools/assemble_providers.py",
+        "--output",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/nan/assembly.cc",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/nan/good.cc",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/nan/fault.cc"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/nan",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/nan/build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "-- The CXX compiler identification is GNU 13.3.0\n-- Detecting CXX compiler ABI info\n-- Detecting CXX compiler ABI info - done\n-- Check for working CXX compiler: /usr/bin/g++ - skipped\n-- Detecting CXX compile features\n-- Detecting CXX compile features - done\n-- Configuring done (0.4s)\n-- Generating done (0.0s)\n-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/nan/build\n"
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/nan/build",
+        "--parallel",
+        "2"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "[1/5] Building CXX object CMakeFiles/probe.dir/good.cc.o\n[2/5] Building CXX object CMakeFiles/probe.dir/main.cc.o\n[3/5] Building CXX object CMakeFiles/probe.dir/fault.cc.o\n[4/5] Building CXX object CMakeFiles/probe.dir/assembly.cc.o\n[5/5] Linking CXX executable probe\n"
+    },
+    {
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/nan/build/probe"
+      ],
+      "returncode": 1,
+      "stderr": "independent Add golden mismatch\n",
+      "stdout": "BEGIN provider=external.cpu.add.reverse\nprovider=external.cpu.add.reverse shared_cases=4 shared_negative_cases=2\nBEGIN provider=verification.bad.add\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk/share/InfiniOps/tools/assemble_providers.py",
+        "--output",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/input_mutation/assembly.cc",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/input_mutation/good.cc",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/input_mutation/fault.cc"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/input_mutation",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/input_mutation/build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "-- The CXX compiler identification is GNU 13.3.0\n-- Detecting CXX compiler ABI info\n-- Detecting CXX compiler ABI info - done\n-- Check for working CXX compiler: /usr/bin/g++ - skipped\n-- Detecting CXX compile features\n-- Detecting CXX compile features - done\n-- Configuring done (0.4s)\n-- Generating done (0.0s)\n-- Build files have been written to: /home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/input_mutation/build\n"
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/input_mutation/build",
+        "--parallel",
+        "2"
+      ],
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "[1/5] Building CXX object CMakeFiles/probe.dir/good.cc.o\n[2/5] Building CXX object CMakeFiles/probe.dir/main.cc.o\n[3/5] Building CXX object CMakeFiles/probe.dir/fault.cc.o\n[4/5] Building CXX object CMakeFiles/probe.dir/assembly.cc.o\n[5/5] Linking CXX executable probe\n"
+    },
+    {
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/adversarial/input_mutation/build/probe"
+      ],
+      "returncode": 1,
+      "stderr": "Add mutated an input\n",
+      "stdout": "BEGIN provider=external.cpu.add.reverse\nprovider=external.cpu.add.reverse shared_cases=4 shared_negative_cases=2\nBEGIN provider=verification.bad.add\n"
+    }
+  ],
+  "example_sha256": "a61328e6430f8e707233b8195407922597d6f6bc975e182dc55da453fc74c4d3",
+  "scope": "CPU Add shared-suite fault injection only",
+  "sdk_qualified": false,
+  "status": "PASS"
+}

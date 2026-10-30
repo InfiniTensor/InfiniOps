@@ -1,0 +1,111 @@
+{
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "log": "command-00.log",
+      "log_sha256": "0ab76fe1507642525fc807177ff97407c20dae64765ac4c0a5d28358cd53db64",
+      "returncode": 0
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "log": "command-01.log",
+      "log_sha256": "d9e6ec0c69f5c3fe5b7b5f295ffff5d54e278f46e892d21f9244bf38a1700fe8",
+      "returncode": 0
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-source",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DWITH_CPU=ON",
+        "-DWITH_NVIDIA=OFF",
+        "-DAUTO_DETECT_DEVICES=OFF",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_INSTALL_PREFIX=/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-prefix"
+      ],
+      "log": "command-02.log",
+      "log_sha256": "50a86f543e16a54d0a2111f91cde08d9f16f1204fe4cf015a82e7872b12302bf",
+      "returncode": 0
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-build",
+        "--parallel",
+        "4"
+      ],
+      "log": "command-03.log",
+      "log_sha256": "a4fd16bde65063e265c082b6ccae9fa40d6f97d32e2dd137fc1152d2da2b0452",
+      "returncode": 0
+    },
+    {
+      "argv": [
+        "/usr/local/bin/cmake",
+        "--install",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-build"
+      ],
+      "log": "command-04.log",
+      "log_sha256": "565133120a961736abe0758790ca4bba53f3917abe9085f01d5720a40be576a7",
+      "returncode": 0
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/unified-source-r5/tools/verify_sdk.py",
+        "--cmake",
+        "/usr/local/bin/cmake",
+        "--ninja",
+        "/usr/local/bin/ninja",
+        "--compiler",
+        "/usr/bin/g++",
+        "--rt-prefix",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/rt-prefix",
+        "--rt-source",
+        "/home/whj/infiniops-validation-20261031/unified-source-r5/verification/.cache/sources/InfiniRT",
+        "--rt-source-manifest",
+        "/home/whj/infiniops-validation-20261031/unified-source-r5/verification/baseline/stack.lock.json",
+        "--work",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration",
+        "--report",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration.json"
+      ],
+      "log": "command-05.log",
+      "log_sha256": "8864b2b8db802e5091e67bc3461492e2c2be1d1e6a72d90415adaa6760d8dd34",
+      "returncode": 0
+    }
+  ],
+  "schema_version": 1,
+  "scope": "Linux CPU foundation only",
+  "sdk_qualified": false,
+  "source_lock_sha256": "e6aecae860254c8f8adf4470534aa58c80764dfcd3669e5efe5ba8bffa724d25",
+  "status": "PASS"
+}

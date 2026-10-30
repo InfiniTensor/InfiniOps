@@ -1,0 +1,78 @@
+test_all_success_is_build_only_with_logs_and_source_protection (test_baseline_build.BaselineBuildTests.test_all_success_is_build_only_with_logs_and_source_protection) ... ok
+test_artifact_change_after_commands_invalidates_build (test_baseline_build.BaselineBuildTests.test_artifact_change_after_commands_invalidates_build) ... ok
+test_dry_run_validates_without_writes_and_preserves_order (test_baseline_build.BaselineBuildTests.test_dry_run_validates_without_writes_and_preserves_order) ... ok
+test_existing_output_and_overlap_rejected (test_baseline_build.BaselineBuildTests.test_existing_output_and_overlap_rejected) ... ok
+test_failed_command_stops_and_reports_failure (test_baseline_build.BaselineBuildTests.test_failed_command_stops_and_reports_failure) ... ok
+test_input_source_mutation_invalidates_otherwise_successful_build (test_baseline_build.BaselineBuildTests.test_input_source_mutation_invalidates_otherwise_successful_build) ... ok
+test_manifest_traversal_and_malformed_config_rejected (test_baseline_build.BaselineBuildTests.test_manifest_traversal_and_malformed_config_rejected) ... ok
+test_non_linux_execution_rejected_without_creating_output (test_baseline_build.BaselineBuildTests.test_non_linux_execution_rejected_without_creating_output) ... ok
+test_rehashed_wrong_binary_or_metadata_is_rejected (test_baseline_build.BaselineBuildTests.test_rehashed_wrong_binary_or_metadata_is_rejected) ... ok
+test_rehashed_wrong_package_metadata_is_rejected (test_baseline_build.BaselineBuildTests.test_rehashed_wrong_package_metadata_is_rejected) ... ok
+test_source_and_artifact_tampering_prevents_commands (test_baseline_build.BaselineBuildTests.test_source_and_artifact_tampering_prevents_commands) ... ok
+test_work_copy_generated_files_are_allowed (test_baseline_build.BaselineBuildTests.test_work_copy_generated_files_are_allowed) ... ok
+test_wrong_tool_version_or_missing_installed_file_cannot_pass (test_baseline_build.BaselineBuildTests.test_wrong_tool_version_or_missing_installed_file_cannot_pass) ... ok
+test_evaluation_cannot_approve_its_own_fingerprint (test_cli.CLITests.test_evaluation_cannot_approve_its_own_fingerprint) ... ok
+test_malformed_json_does_not_create_passing_report (test_cli.CLITests.test_malformed_json_does_not_create_passing_report) ... ok
+test_nonobject_json_has_structured_error (test_cli.CLITests.test_nonobject_json_has_structured_error) ... ok
+test_report_cannot_pollute_verified_source_inputs (test_cli.CLITests.test_report_cannot_pollute_verified_source_inputs) ... ok
+test_source_mismatch_is_nonzero (test_cli.CLITests.test_source_mismatch_is_nonzero) ... ok
+test_model_registration_macro_token_and_direct_string (test_inventory.InventoryTests.test_model_registration_macro_token_and_direct_string) ... ok
+test_operator_declarations_do_not_treat_config_as_operator (test_inventory.InventoryTests.test_operator_declarations_do_not_treat_config_as_operator) ... ok
+test_operator_types_calls_and_lines_are_discovered_not_counted_as_one (test_inventory.InventoryTests.test_operator_types_calls_and_lines_are_discovered_not_counted_as_one) ... ok
+test_profile_preserves_slots_and_api_only_without_runtime_pass (test_inventory.InventoryTests.test_profile_preserves_slots_and_api_only_without_runtime_pass) ... ok
+test_checked_in_inventory_records_source_evidence_not_runtime_qualification (test_inventory.PinnedInventoryTests.test_checked_in_inventory_records_source_evidence_not_runtime_qualification) ... ok
+test_local_pinned_source_rescan_matches_baseline_when_available (test_inventory.PinnedInventoryTests.test_local_pinned_source_rescan_matches_baseline_when_available) ... FAIL
+test_duplicate_nonfinite_and_overwrite_rejected (test_io.IOTests.test_duplicate_nonfinite_and_overwrite_rejected) ... ok
+test_artifacts_fingerprint_epsilon_and_reused_aa_rejected (test_performance.PerformanceTests.test_artifacts_fingerprint_epsilon_and_reused_aa_rejected) ... ok
+test_calibration_and_equal_or_improved_candidate_pass (test_performance.PerformanceTests.test_calibration_and_equal_or_improved_candidate_pass) ... ok
+test_confirmed_large_and_tiny_regressions_fail (test_performance.PerformanceTests.test_confirmed_large_and_tiny_regressions_fail) ... ok
+test_family_adjustment_and_complete_family_required (test_performance.PerformanceTests.test_family_adjustment_and_complete_family_required) ... ok
+test_higher_is_better_uses_same_regression_sign (test_performance.PerformanceTests.test_higher_is_better_uses_same_regression_sign) ... ok
+test_malformed_schema_and_unsupported_model_rejected (test_performance.PerformanceTests.test_malformed_schema_and_unsupported_model_rejected) ... ok
+test_missing_metric_duplicate_run_and_session_mismatch_rejected (test_performance.PerformanceTests.test_missing_metric_duplicate_run_and_session_mismatch_rejected) ... ok
+test_noise_caps_and_aa_drift_block_freezing (test_performance.PerformanceTests.test_noise_caps_and_aa_drift_block_freezing) ... ok
+test_nonfinite_zero_negative_and_boolean_measurements_rejected (test_performance.PerformanceTests.test_nonfinite_zero_negative_and_boolean_measurements_rejected) ... ok
+test_one_regression_cannot_be_offset_by_other_metric (test_performance.PerformanceTests.test_one_regression_cannot_be_offset_by_other_metric) ... ok
+test_sampling_plan_cannot_change_after_calibration (test_performance.PerformanceTests.test_sampling_plan_cannot_change_after_calibration) ... ok
+test_student_t_quantiles_not_normal_shortcut (test_performance.PerformanceTests.test_student_t_quantiles_not_normal_shortcut) ... ok
+test_uncertain_result_is_not_a_pass (test_performance.PerformanceTests.test_uncertain_result_is_not_a_pass) ... ok
+test_busy_gpu_is_reported_without_claiming_exclusive_access (test_preflight.PreflightTests.test_busy_gpu_is_reported_without_claiming_exclusive_access) ... ok
+test_duplicate_gpu_and_wrong_card_fail (test_preflight.PreflightTests.test_duplicate_gpu_and_wrong_card_fail) ... ok
+test_eight_cards_only_marks_ready_not_qualified (test_preflight.PreflightTests.test_eight_cards_only_marks_ready_not_qualified) ... ok
+test_tool_failure_and_malformed_query_fail (test_preflight.PreflightTests.test_tool_failure_and_malformed_query_fail) ... ok
+test_all_records_required_and_failure_not_offset (test_qualification.QualificationTests.test_all_records_required_and_failure_not_offset) ... ok
+test_summary_cannot_approve_modified_manifest_or_qualify_sdk (test_qualification.QualificationTests.test_summary_cannot_approve_modified_manifest_or_qualify_sdk) ... ok
+test_wrong_artifact_duplicate_and_unknown_rejected (test_qualification.QualificationTests.test_wrong_artifact_duplicate_and_unknown_rejected) ... ok
+test_zero_or_missing_cases_never_pass (test_qualification.QualificationTests.test_zero_or_missing_cases_never_pass) ... ok
+test_added_removed_and_changed_are_reported (test_sources.SourcesTests.test_added_removed_and_changed_are_reported) ... ok
+test_archive_links_and_devices_rejected (test_sources.SourcesTests.test_archive_links_and_devices_rejected) ... ok
+test_archive_mismatch_prevents_lock_creation (test_sources.SourcesTests.test_archive_mismatch_prevents_lock_creation) ... ok
+test_case_colliding_archive_rejected (test_sources.SourcesTests.test_case_colliding_archive_rejected) ... ok
+test_changed_cached_archive_rejected (test_sources.SourcesTests.test_changed_cached_archive_rejected) ... ok
+test_cli_fetch_missing_lock_returns_invalid_without_output (test_sources.SourcesTests.test_cli_fetch_missing_lock_returns_invalid_without_output) ... ok
+test_existing_lock_and_output_are_never_overwritten (test_sources.SourcesTests.test_existing_lock_and_output_are_never_overwritten) ... ok
+test_expanded_limit_and_wrong_archive_root_fail_closed (test_sources.SourcesTests.test_expanded_limit_and_wrong_archive_root_fail_closed) ... ok
+test_failed_download_publishes_neither_archive_snapshot_nor_lock (test_sources.SourcesTests.test_failed_download_publishes_neither_archive_snapshot_nor_lock) ... ok
+test_fetch_missing_lock_cannot_capture_or_touch_cache (test_sources.SourcesTests.test_fetch_missing_lock_cannot_capture_or_touch_cache) ... ok
+test_known_archive_digest_checked_before_extraction (test_sources.SourcesTests.test_known_archive_digest_checked_before_extraction) ... ok
+test_modified_existing_snapshot_is_never_replaced (test_sources.SourcesTests.test_modified_existing_snapshot_is_never_replaced) ... ok
+test_offline_cached_archive_extraction_and_check (test_sources.SourcesTests.test_offline_cached_archive_extraction_and_check) ... ok
+test_offline_missing_archive_fails_without_network (test_sources.SourcesTests.test_offline_missing_archive_fails_without_network) ... ok
+test_real_archive_and_raw_byte_manifest_roundtrip (test_sources.SourcesTests.test_real_archive_and_raw_byte_manifest_roundtrip) ... ok
+test_symlink_entry_or_ancestor_is_rejected_before_reading (test_sources.SourcesTests.test_symlink_entry_or_ancestor_is_rejected_before_reading) ... ok
+test_tampered_manifest_and_duplicate_json_keys_rejected (test_sources.SourcesTests.test_tampered_manifest_and_duplicate_json_keys_rejected) ... ok
+test_traversal_absolute_backslash_and_windows_aliases_rejected (test_sources.SourcesTests.test_traversal_absolute_backslash_and_windows_aliases_rejected) ... ok
+
+======================================================================
+FAIL: test_local_pinned_source_rescan_matches_baseline_when_available (test_inventory.PinnedInventoryTests.test_local_pinned_source_rescan_matches_baseline_when_available)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/whj/infiniops-validation-20261031/source-r2/InfiniOps-conformance/tests/test_inventory.py", line 155, in test_local_pinned_source_rescan_matches_baseline_when_available
+    self.assertEqual(report, json.loads(baseline.read_text(encoding="utf-8")))
+AssertionError: {'format_version': 1, 'kind': 'infiniops-lm[1054167 chars]e.']} != {'call_forms': [{'form': 'DefaultConfig', '[1054167 chars] []}}
+Diff is 1780994 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 64 tests in 4.116s
+
+FAILED (failures=1)

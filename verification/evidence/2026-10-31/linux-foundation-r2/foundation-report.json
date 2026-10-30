@@ -1,0 +1,25 @@
+{
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "log": "command-00.log",
+      "log_sha256": "7ee2ddda94394fcee0dd5979bc75529aa2cbee89ecdacce5d63763cf0e024286",
+      "returncode": 1
+    }
+  ],
+  "error": "Command failed; see /home/whj/infiniops-validation-20261031/linux-foundation-r2/command-00.log",
+  "schema_version": 1,
+  "scope": "Linux CPU foundation only",
+  "sdk_qualified": false,
+  "source_lock_sha256": "e6aecae860254c8f8adf4470534aa58c80764dfcd3669e5efe5ba8bffa724d25",
+  "status": "FAIL"
+}

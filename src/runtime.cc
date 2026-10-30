@@ -1,7 +1,8 @@
+#include <infini/ops/runtime.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <infini/ops/runtime.h>
 #include <limits>
 #include <stdexcept>
 

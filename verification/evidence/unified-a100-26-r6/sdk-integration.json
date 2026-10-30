@@ -1,0 +1,572 @@
+{
+  "base_shared_cases": 4,
+  "commands": [
+    {
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/verification/.cache/sources/InfiniRT/scripts/generate_public_headers.py",
+        "--runtime-header",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/verification/.cache/sources/InfiniRT/src/runtime.h",
+        "--output-dir",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/expected-rt-headers",
+        "--source-output",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/expected-rt-dispatch.cc",
+        "--devices",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "log": "command-000.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/base",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DCMAKE_INSTALL_PREFIX=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-001.log",
+      "log_sha256": "80132cd23de96b46721bf89d9e915ca1244d49d054e63bc763fc1f136d931cd3"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/base",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-002.log",
+      "log_sha256": "66becfd0f08a346f57550b80e2bc913a6f04722afbacb3f0bdade9aa68909444"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/base/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-003.log",
+      "log_sha256": "68575ba581d7eddbc32a2ea4ccb5a2d78c4421cd317128323f472d28594bc9f1"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/base/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-004.log",
+      "log_sha256": "b70f83a380e889307b5914bbc71b7f8fca6c9958fdb25b4d5ccd0efe5c73c4e8"
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/tests/test_codegen.py"
+      ],
+      "exit_code": 0,
+      "log": "command-005.log",
+      "log_sha256": "c57e833f026773c218c965cc8726b7bfb3b9b889adb427cb6bf285f303c799de"
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/tests/test_verify_sdk.py"
+      ],
+      "exit_code": 0,
+      "log": "command-006.log",
+      "log_sha256": "322e9bec5d6bbde47d6476008f309469c1e42048ed96320a3bae52af8811e27a"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--install",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/base"
+      ],
+      "exit_code": 0,
+      "log": "command-007.log",
+      "log_sha256": "3cf97d00cb52070527c3aa14e05fbcbba07c47e914dc4537ae80d046e4daf134"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/tests/installed_consumer",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/consumer",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix"
+      ],
+      "exit_code": 0,
+      "log": "command-008.log",
+      "log_sha256": "c6c232d61f93dc4b6c701ebeddd703db94787ce9a6ca45d2318f433793145528"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/consumer",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-009.log",
+      "log_sha256": "45aa8da3cdabf00f3f5d1b0e3e62bee724e0bb9041544599ad25f3d7bb70fa7a"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/consumer/installed_consumer"
+      ],
+      "exit_code": 0,
+      "log": "command-010.log",
+      "log_sha256": "8bf8a58729467231336fbb42396f5404b806bcbe778e718a73ec918ff34d4e1c"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/tests/provider_consumer",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/provider-consumer",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DPROVIDER_SOURCE=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/external-package/add_reverse.cc"
+      ],
+      "exit_code": 0,
+      "log": "command-011.log",
+      "log_sha256": "5f9a39906624c93f439d4f3d36aa1478d1023004c5684367bb6da524ab391242"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/provider-consumer",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-012.log",
+      "log_sha256": "6c60b06348970cea5bfebc8c82c9b3c07ff5bc41a86aa0bed31a2e9fe9ec1a50"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/provider-consumer/provider_consumer"
+      ],
+      "exit_code": 0,
+      "log": "command-013.log",
+      "log_sha256": "c367acd23dbe0d41ac3bfc1c5d4888af3522f79b5c879b6c694114eb0abeab13"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/extended",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_PROVIDER_PATHS=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/external-package",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-014.log",
+      "log_sha256": "1844a983ceade469e2a78bb63e2b936046cd3f3d4167e65999cf99cabff9954a"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/extended",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-015.log",
+      "log_sha256": "7212761cbffb812018e7201743bdb0af3a1eee8ab5e22a233305c1d57e95fcdc"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/extended/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-016.log",
+      "log_sha256": "8cf15b171b011a89b6124b0a650af18f359ca151a117ca550aa6331935b0059b"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/extended/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-017.log",
+      "log_sha256": "b70f83a380e889307b5914bbc71b7f8fca6c9958fdb25b4d5ccd0efe5c73c4e8"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/extended",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_PROVIDER_PATHS=",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-018.log",
+      "log_sha256": "663cdf2c1a280808893baf032816cc411d9c501856a450a3c991887e456aa25c"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/extended",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-019.log",
+      "log_sha256": "d013d9ee8a7921a23f15838b3841eaa581ffc92b85c746567ce35100a475d04c"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/extended/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-020.log",
+      "log_sha256": "68575ba581d7eddbc32a2ea4ccb5a2d78c4421cd317128323f472d28594bc9f1"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-source",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DCMAKE_INSTALL_PREFIX=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-sdk",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-021.log",
+      "log_sha256": "40181dda916eea2cdb3784a97c27fe9a7c681f0e917b1a7e54d55b6627b1e7ce"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-build",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-022.log",
+      "log_sha256": "ce61a0c44520f996014e0221375b8b640a7b900e1aa1d6dd1763e1313b11063c"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-build/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-023.log",
+      "log_sha256": "fc1e80bc36c89860980d2921c06b9977810bd6100e9a24cfa684abe78245c120"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-build/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-024.log",
+      "log_sha256": "68575ba581d7eddbc32a2ea4ccb5a2d78c4421cd317128323f472d28594bc9f1"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--install",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-build"
+      ],
+      "exit_code": 0,
+      "log": "command-025.log",
+      "log_sha256": "b0d367f4f46d685d22228aaed01c737cf32a4b256bc8a67dcd8e5136de66ad93"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/tests/suite_consumer",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-installed-suites",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DSUITE_SOURCE=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-operator-build/generated/shared_suites.cc"
+      ],
+      "exit_code": 0,
+      "log": "command-026.log",
+      "log_sha256": "dc01263e45cd13ee811dadc160000b118aebf8b7b6615d1bc8d92e279f7ddfd7"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-installed-suites",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-027.log",
+      "log_sha256": "9fc25549dad7da5a34c96599c0e928105c3827f76ae10dd7d618d95a7cb18e71"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-installed-suites/installed_public_suite"
+      ],
+      "exit_code": 0,
+      "log": "command-028.log",
+      "log_sha256": "fc1e80bc36c89860980d2921c06b9977810bd6100e9a24cfa684abe78245c120"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_PACKAGE_PATHS=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-package",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-029.log",
+      "log_sha256": "7932f193ecfbc86e88667618db0fc91f5c9980cafade936232b70ab3f16d07ab"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-build",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-030.log",
+      "log_sha256": "ed37e4f32361f93a6e083e15010eef3475b8bc9dbd25425f0f2fed4a2ab56375"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-build/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-031.log",
+      "log_sha256": "fc1e80bc36c89860980d2921c06b9977810bd6100e9a24cfa684abe78245c120"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-build/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-032.log",
+      "log_sha256": "68575ba581d7eddbc32a2ea4ccb5a2d78c4421cd317128323f472d28594bc9f1"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_PACKAGE_PATHS=/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-package",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-033.log",
+      "log_sha256": "2798587cc896b4c5239edab2c561812b47314e4dbda995ca83348499294a1e87"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-build",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-034.log",
+      "log_sha256": "f9c08834ad12f2d3892badc818aae0182b69cd49dd4d0e6100b8c80bfcaab937"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-build/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-035.log",
+      "log_sha256": "b70f83a380e889307b5914bbc71b7f8fca6c9958fdb25b4d5ccd0efe5c73c4e8"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--install",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/new-contract-build",
+        "--prefix",
+        "/home/whj/infiniops-validation-20261031/linux-unified-r6/sdk-integration/removed-contract-sdk"
+      ],
+      "exit_code": 0,
+      "log": "command-036.log",
+      "log_sha256": "efdcfb605319ff9b4a8b4205710f8a9326a0a52278a038f12070c8c044c19123"
+    }
+  ],
+  "compiler": "/usr/bin/g++",
+  "core_edits": 0,
+  "extended_shared_cases": 8,
+  "external_new_contract_multi_tu": true,
+  "external_package_files": [
+    "add_reverse.cc"
+  ],
+  "infini_rt_prefix": "/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+  "new_operator_authoring_files": [
+    "contracts/mul.json",
+    "providers/cpu/mul.cc",
+    "tests/suites/mul.json"
+  ],
+  "new_operator_core_edits": 0,
+  "removed_provider_and_contract_reconfigure": true,
+  "rt_provenance": {
+    "actual_installed_binary_sha256": {
+      "lib/libinfinirt.so": "0a84e9f3f594f7637146532bb57d7b0a14022b0a14db9e879fae36bd903e802a"
+    },
+    "binary_source_build_verified_by_this_tool": false,
+    "note": "The enclosing build report must establish the source-to-binary build chain.",
+    "required_rt_revision": "cd1d48258f0a6b8d9f66111d5d6cb1664205e78d",
+    "source_lock_sha256": "e6aecae860254c8f8adf4470534aa58c80764dfcd3669e5efe5ba8bffa724d25",
+    "verification_level": "locked_source_and_installed_headers_match; installed_binaries_identified_only",
+    "verified_installed_header_sha256": {
+      "infini/rt.h": "17efc5eb4d6fc1e3f6ca3c919f40cacc14d2dff8cb249dc986cc8370cb177991",
+      "infini/rt/cpu/data_type_.h": "3057fe866824012c3edd7438b1dbb16c8414a084c0c860785592a350691dc19e",
+      "infini/rt/cpu/device_.h": "5e9e22c6fba65d4ef5f647817b7c191fa3e827aeb6ae79e3abd071e7c3257c47",
+      "infini/rt/cpu/runtime_.h": "e89e16713b7be9f4d706b013dc63f6b8d7d054b92a52251ca113a56610f9be2a",
+      "infini/rt/detail/common/constexpr_map.h": "9c228c7c716c724fa92c92e36f6db2d17dfde4e114f35cbc72bd0378f4f3b471",
+      "infini/rt/detail/common/metadata_view.h": "d818c5952323a193ef837e924ffd8705a10341306f1460a8e5af4e91f979b501",
+      "infini/rt/detail/common/shape_strides_storage.h": "324d72757914f481f8e3037d2117738f46dbdb69134347b53c587f8aefc687fc",
+      "infini/rt/detail/common/small_vector.h": "9c6024f96f91876aff773576902838b84dec648b98b7da9020f50e9f817b578d",
+      "infini/rt/detail/common/traits.h": "08e53a61e09da291c601074c498aaec1b1b3ced8a3e5a859b9e7cbbf756cc934",
+      "infini/rt/detail/data_type.h": "02e1f3e4a69794c8e1353890bf38c45f4552aab19f472916ca21b78f790d0c63",
+      "infini/rt/detail/device.h": "dfb1fc229d82ea9e7c5794ba10f4a6be2d28a24a260a4473510ff4e47cf4b7d7",
+      "infini/rt/detail/dispatcher.h": "089536e163a6cd461520519e90e6d6c62c1ed97e3071b6b50b92bf89020a729a",
+      "infini/rt/detail/driver.h": "cb804cd381350fc372116c2456a8f64799f294cfda36142dd0e37428329be8e9",
+      "infini/rt/detail/hash.h": "d29b3fa31432fe824d6f5837fb5f79a5a226ebf6112600cd6968f01a1f348f93",
+      "infini/rt/detail/native/cpu/data_type_.h": "61b538ed6006f945f7de16eb7020758d45c113fe370a275caa807209cbdd7795",
+      "infini/rt/detail/native/cpu/device_.h": "3efe9719dec2d83c1334ac75669e3e99bd6cc95f7d13fe156a6be0ad04c11c45",
+      "infini/rt/detail/native/cpu/runtime_.h": "75a26fd9f6695f90e51cfff2000523457dd833f29a9bc1947b570cbeadca7e5b",
+      "infini/rt/detail/runtime.h": "b1f6e05bfa9f5ea8a1e6143daf4d3aaae9214480333edaff38d01a8233b31de2",
+      "infini/rt/detail/tensor_view.h": "bd2b1b42ad04beed4ecc753487b7c3e514ad74fcd53d0bf1fa03557454b085e5",
+      "infini/rt/device_guard.h": "06b1ad7ec4920e906c0bace4b17b67e579139cd016bf7d50e16e05d5f3ba5712",
+      "infini/rt/generated.h": "6832aeaecd080a1fcffecaf7f2fe0612a9c882b2002af468117a9e182dd5b4f0",
+      "infini/rt/reusable_memory_pool.h": "9a11965d7d2c3a0414607d86897eb32ad5046cdc9b1d2357e2a329036207c67f"
+    },
+    "verified_source_manifest_sha256": "05e2c8774d11850cb8726238955c921c981f2735e1f7f564ddd814bf429e1a96"
+  },
+  "scope": "CPU float32 binary contract foundation and Add legacy slice; not LM replacement",
+  "source_sha256": {
+    "CMakeLists.txt": "dcc33ac2e3bc376f8b760db2864a4cf1dcd456a210329509340f1aeeaf177813",
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "THIRD_PARTY.txt": "c2eace89be18dc29a156e26e6c15dd030c7569ccce35f534da838df5800caed0",
+    "cmake/DiscoverPackages.cmake": "6ab0e63bad87870c2619958ca1772df8c83827b25d52257e3a8353390983441c",
+    "cmake/InfiniOpsConfig.cmake.in": "c4960c95bec8ccb16c30e2c6d4261f83e8bcb10b9e87d8927c9cc1a1eb6a00a4",
+    "contracts/add.json": "1f810226c39be93e1ea885781cede6679a86fb27756fdda5883d1159e1af590e",
+    "examples/external_provider/add_reverse.cc": "a61328e6430f8e707233b8195407922597d6f6bc975e182dc55da453fc74c4d3",
+    "include/infini/ops.h": "2f5a55b8975c5fe003ed1e5e2d89a0d60fa6e0db65f4d1d0928fe3bccc23882b",
+    "include/infini/ops/export.h": "f16a6b1330d6ce444bc38b21af759ab31ae383a58c8509a8d0685609d3b77fcb",
+    "include/infini/ops/functional.h": "9afa27d86119afde569d3954fbdcacde8680fe17d265494aedcfd49a6a157adb",
+    "include/infini/ops/legacy.h": "0aa3450a4455a11642db43bb8e95706861f3dcdb290f7511f7065d868064cfa9",
+    "include/infini/ops/provider_sdk.h": "12e8d8739bf3a7cdf64ea9e45c8969cd913133eb4bf15e333682408f14a53888",
+    "include/infini/ops/runtime.h": "5d008c809eb9153012970b961fa480465d547b9ebef04098df65c967742e1810",
+    "include/infini/ops/testing/binary_suite.h": "adcbffb9bbccb56ec55b5248276a53e3a665736b6ec044fd80a49e762f4e5e53",
+    "package.json": "1e902d39f4aa00982dd8939d6b14cb6368189afb5223eaa9cac26301c274ed83",
+    "providers/cpu/add.cc": "9b877049bba991079a795896e906cb81e17ff92448aaa90d038ce027e37e92e6",
+    "src/legacy.cc": "779c356c383db5f6a67ad5a0e10b55ad92be8b317603a986a1cb134c4247283a",
+    "src/registry.cc": "8c519e9ef5d6503e9ce393672c35da46b1939d000880bb9292049f9074e1404d",
+    "src/runtime.cc": "9deeb3ccf62fc444b0b41205386e95148f819c0f415f6aef1cbb27ccb268997d",
+    "tests/add_suite.h": "13da1b8681ef3dbdac4d1093dabbb4b02415073a170102d008539e684344b580",
+    "tests/fixtures/new_operator/mul.cc": "44d80a119bc6783b1d740a072d86e065c5f1adc1f844f164362240c5c55f6cb3",
+    "tests/fixtures/new_operator/mul.json": "59cadc591b3b9dc9d85c45d55837443fb3cafb50e4d2d5f09d60d8dca2ba8d34",
+    "tests/fixtures/new_operator/mul_suite.json": "9752113a7dca8146da8c3a26edb0e65f47274aaf47034be7576884c70993c7e4",
+    "tests/installed_consumer/CMakeLists.txt": "cc899daa4293b018b9512715b1ad6d0d0fa8de81d055bc6e3aa42f5e7edc77cd",
+    "tests/installed_consumer/main.cc": "6cc73cfa0e783e47302bac5e038ccb0ad372855a2b3639e954beb7002a7bd159",
+    "tests/provider_consumer/CMakeLists.txt": "aea0434e7b85552ce8962b390e02ac8e12f87184ec1b9aef99990052b72a19ac",
+    "tests/provider_consumer/main.cc": "dc707718acb25f4c00ee8439e99e287206d1bfdc7ecf3dae2d014c70a3b28c6d",
+    "tests/suite_consumer/CMakeLists.txt": "59278e8f0c88be980b006ba52140d0ac995f461675076c0591e01d3e92507aad",
+    "tests/suites/add.json": "f2d42ba1c78726723f3f405f9bf9681723bc88dd1139dbfe0533c73a75950cbe",
+    "tests/test_codegen.py": "4fbb4f331045a44c80dd9ac91374b067bba0d69a9c788498dc81d4f889b81cec",
+    "tests/test_runtime.cc": "e3097317758dcc7b74f0d66c3cbbd2f3fa818e08cb1d44a3daa7709f0e71e0df",
+    "tests/test_verify_sdk.py": "a9a25a15b15ebb3742ae7448b2d753e2cb3bd68f68f193ab8891fcf78da2722c",
+    "tools/assemble_providers.py": "8a4b4a9959556b4008feaf55716d31b5a449b4e8abe51d12df3d43ad1d477dad",
+    "tools/generate_contracts.py": "fea0eecfd8a841362a9de070205ac649d92703670b5156858a2b9c96261a349a",
+    "tools/generate_suites.py": "d4f36d857811c51d4ba8fcac8873dfc6cea5834ec7ead5b37bfb1fbe1c4f6887",
+    "tools/rt_provenance.py": "8a18fdacbc992e97ec88a5085aa76ed1d2ee9496dc6dc1109388a427ae344c39",
+    "tools/verify_sdk.py": "6ff49422113d51a6a48c50dc18caa1706741fefcc21628ebb37d7ad572b6ea20"
+  },
+  "status": "passed"
+}

@@ -1,5 +1,6 @@
 #pragma once
 #include <infini/ops/contracts/add.h>
+
 #include <limits>
 #include <optional>
 
@@ -103,6 +104,8 @@ protected:
 class Add : public Operator<Add> {};
 
 namespace detail {
+// Submission-only context: its allocator borrows handle and must not outlive
+// it. Prepared Plans do not retain this context or its allocator.
 INFINIOPS_API Context context_from_handle(const Handle &, Device);
-}
+} // namespace detail
 } // namespace infini::ops

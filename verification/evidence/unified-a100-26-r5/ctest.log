@@ -1,0 +1,16 @@
+Internal ctest changing into directory: /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/base
+Test project /home/whj/infiniops-validation-20261031/linux-unified-r5/sdk-integration/base
+    Start 1: runtime_contract_provider_legacy
+1/5 Test #1: runtime_contract_provider_legacy ...   Passed    0.00 sec
+    Start 2: contract_codegen_boundaries
+2/5 Test #2: contract_codegen_boundaries ........   Passed    0.08 sec
+    Start 3: sdk_verification_boundaries
+3/5 Test #3: sdk_verification_boundaries ........   Passed    0.07 sec
+    Start 4: public_shared_suites
+4/5 Test #4: public_shared_suites ...............   Passed    0.00 sec
+    Start 5: verification_unit_tests
+5/5 Test #5: verification_unit_tests ............   Passed    3.63 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =   3.79 sec

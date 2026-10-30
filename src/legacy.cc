@@ -41,8 +41,11 @@ Context context_from_handle(const Handle &handle, Device device) {
   ctx.stream = owner->stream();
   ctx.workspace = owner->workspace();
   ctx.workspace_size_in_bytes = owner->workspace_size_in_bytes();
-  ctx.acquire_workspace = [owner](std::size_t bytes) {
-    return owner->acquire_workspace(bytes);
+  // Fixed LM deliberately slices Clone() to a plain Handle: cached execution
+  // fields must not retain its Runtime callback. Allocate from the original
+  // submission handle, which remains alive for this synchronous host call.
+  ctx.acquire_workspace = [&handle](std::size_t bytes) {
+    return handle.acquire_workspace(bytes);
   };
   return ctx;
 }

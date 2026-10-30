@@ -1,0 +1,20 @@
+{
+  "id": "example.mul",
+  "version": 1,
+  "cpp_name": "Mul",
+  "functional_name": "mul",
+  "overload": "Tensor.Tensor.out",
+  "tensors": [
+    {"name": "input", "access": "read"},
+    {"name": "other", "access": "read"},
+    {"name": "out", "access": "write"}
+  ],
+  "attributes": [],
+  "rule": "binary_broadcast",
+  "dtypes": ["float32"],
+  "devices": ["cpu"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "out = input * other; trailing-dimension broadcasting; inputs read-only",
+  "limits": "Foundation CPU float32 binary-broadcast subset"
+}

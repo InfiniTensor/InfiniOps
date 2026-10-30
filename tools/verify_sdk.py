@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -117,7 +118,10 @@ def perform(args, evidence):
         run([args.cmake, "--build", build, "--parallel", "4"])
 
     def fingerprint():
-        selected = [source / "CMakeLists.txt"]
+        selected = [
+            source / name
+            for name in ("CMakeLists.txt", "package.json", "LICENSE", "THIRD_PARTY.txt")
+        ]
         for folder in (
             "include",
             "src",
@@ -151,9 +155,19 @@ def perform(args, evidence):
     output = run([base / ("infiniops_runtime_tests" + suffix)], [base])
     if "PASS shared_cases=4 " not in output:
         raise RuntimeError("base shared suite did not fully execute")
+    run([base / ("infiniops_shared_suites" + suffix)], [base])
     run([sys.executable, "-B", source / "tests/test_codegen.py"])
     run([sys.executable, "-B", source / "tests/test_verify_sdk.py"])
     run([args.cmake, "--install", base])
+    for notice in ("LICENSE", "THIRD_PARTY.txt"):
+        installed = sdk / "share/licenses/InfiniOps" / notice
+        if (
+            not installed.is_file()
+            or installed.read_bytes() != (source / notice).read_bytes()
+        ):
+            raise RuntimeError(
+                f"Missing or changed SDK redistribution notice: {notice}"
+            )
     consumer = work / "consumer"
     configure(source / "tests/installed_consumer", consumer, [sdk, rt])
     run([consumer / ("installed_consumer" + suffix)], [sdk / "bin", sdk / "lib"])
@@ -183,6 +197,144 @@ def perform(args, evidence):
     output = run([extended / ("infiniops_runtime_tests" + suffix)], [extended])
     if "PASS shared_cases=8 " not in output or "external.cpu.add.reverse" not in output:
         raise RuntimeError("both providers did not execute the complete shared suite")
+    run([extended / ("infiniops_shared_suites" + suffix)], [extended])
+
+    # Remove an external provider and reconfigure the SAME build. No stale
+    # registration/object/default may remain in the resulting host library.
+    provider.unlink()
+    configure(
+        source, extended, [rt], ["-DINFINIOPS_PROVIDER_PATHS=", "-DBUILD_TESTING=ON"]
+    )
+    removed_output = run([extended / ("infiniops_runtime_tests" + suffix)], [extended])
+    if (
+        "PASS shared_cases=4 " not in removed_output
+        or "external.cpu.add.reverse" in removed_output
+    ):
+        raise RuntimeError("removed external provider survived reconfiguration")
+
+    # Genuine three-file new-op integration: edit only a disposable source copy.
+    copied = work / "new-operator-source"
+    copied.mkdir()
+    folders = (
+        "include",
+        "src",
+        "contracts",
+        "providers",
+        "tools",
+        "tests",
+        "examples",
+        "cmake",
+    )
+    for folder in folders:
+        shutil.copytree(
+            source / folder,
+            copied / folder,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+    for filename in ("CMakeLists.txt", "package.json", "LICENSE", "THIRD_PARTY.txt"):
+        shutil.copyfile(source / filename, copied / filename)
+
+    def tree_fingerprint(root):
+        return {
+            p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts
+        }
+
+    old_copy = tree_fingerprint(copied)
+    fixture = source / "tests/fixtures/new_operator"
+    additions = {
+        "contracts/mul.json": "mul.json",
+        "providers/cpu/mul.cc": "mul.cc",
+        "tests/suites/mul.json": "mul_suite.json",
+    }
+    for destination, filename in additions.items():
+        shutil.copyfile(fixture / filename, copied / destination)
+    new_copy = tree_fingerprint(copied)
+    if set(new_copy) - set(old_copy) != set(additions) or any(
+        new_copy[k] != v for k, v in old_copy.items()
+    ):
+        raise RuntimeError("new operator required more than its three authoring files")
+    new_build = work / "new-operator-build"
+    new_sdk = work / "new-operator-sdk"
+    configure(
+        copied,
+        new_build,
+        [rt],
+        [f"-DCMAKE_INSTALL_PREFIX={new_sdk.as_posix()}", "-DBUILD_TESTING=ON"],
+    )
+    new_output = run([new_build / ("infiniops_shared_suites" + suffix)], [new_build])
+    if "PASS public_suites=2 cases=4" not in new_output:
+        raise RuntimeError(
+            "new contract did not execute its public suite and functional API"
+        )
+    run([new_build / ("infiniops_runtime_tests" + suffix)], [new_build])
+    run([args.cmake, "--install", new_build])
+    installed_suites = work / "new-installed-suites"
+    configure(
+        source / "tests/suite_consumer",
+        installed_suites,
+        [new_sdk, rt],
+        [f"-DSUITE_SOURCE={(new_build / 'generated/shared_suites.cc').as_posix()}"],
+    )
+    run(
+        [installed_suites / ("installed_public_suite" + suffix)],
+        [new_sdk / "bin", new_sdk / "lib"],
+    )
+
+    # The same new contract lives entirely out of tree. A helper TU has no
+    # registration anchor; it is still compiled and required at link time.
+    external_new = work / "new-contract-package"
+    for folder in ("contracts", "providers", "suites"):
+        (external_new / folder).mkdir(parents=True)
+    shutil.copyfile(fixture / "mul.json", external_new / "contracts/mul.json")
+    shutil.copyfile(fixture / "mul_suite.json", external_new / "suites/mul.json")
+    text = (fixture / "mul.cc").read_text()
+    text, replacements = re.subn(
+        r"left\s*\*\s*right", "external_multiply(left, right)", text
+    )
+    if replacements != 1:
+        raise RuntimeError("external multi-TU fixture has changed")
+    (external_new / "providers/mul.cc").write_text(
+        "float external_multiply(float, float);\n" + text
+    )
+    (external_new / "providers/helper.cc").write_text(
+        "float external_multiply(float a, float b) { return a*b; }\n"
+    )
+    external_build = work / "new-contract-build"
+    configure(
+        source,
+        external_build,
+        [rt],
+        [f"-DINFINIOPS_PACKAGE_PATHS={external_new.as_posix()}", "-DBUILD_TESTING=ON"],
+    )
+    external_output = run(
+        [external_build / ("infiniops_shared_suites" + suffix)], [external_build]
+    )
+    if "PASS public_suites=2 cases=4" not in external_output:
+        raise RuntimeError("external new-contract/helper package did not execute")
+    run([external_build / ("infiniops_runtime_tests" + suffix)], [external_build])
+    for relative in (
+        "contracts/mul.json",
+        "suites/mul.json",
+        "providers/mul.cc",
+        "providers/helper.cc",
+    ):
+        (external_new / relative).unlink()
+    configure(
+        source,
+        external_build,
+        [rt],
+        [f"-DINFINIOPS_PACKAGE_PATHS={external_new.as_posix()}", "-DBUILD_TESTING=ON"],
+    )
+    headers = external_build / "generated/include/infini/ops/contracts"
+    if (headers / "mul.h").exists() or (headers / "mul.contract.json").exists():
+        raise RuntimeError("deleted external contract left generated public artifacts")
+    run([external_build / ("infiniops_shared_suites" + suffix)], [external_build])
+    removed_sdk = work / "removed-contract-sdk"
+    run([args.cmake, "--install", external_build, "--prefix", removed_sdk])
+    if (removed_sdk / "include/infini/ops/contracts/mul.h").exists():
+        raise RuntimeError("deleted contract was still installed")
     after = fingerprint()
     if before != after:
         raise RuntimeError(
@@ -193,13 +345,17 @@ def perform(args, evidence):
         raise RuntimeError("installed RT binary changed during verification")
     return {
         "status": "passed",
-        "scope": "S1 CPU float32 Add only; not LM replacement",
+        "scope": "CPU float32 binary contract foundation and Add legacy slice; not LM replacement",
         "rt_provenance": provenance,
         "infini_rt_prefix": str(rt),
         "compiler": args.compiler,
         "base_shared_cases": 4,
         "extended_shared_cases": 8,
         "external_package_files": ["add_reverse.cc"],
+        "new_operator_authoring_files": sorted(additions),
+        "new_operator_core_edits": 0,
+        "external_new_contract_multi_tu": True,
+        "removed_provider_and_contract_reconfigure": True,
         "core_edits": 0,
         "source_sha256": after,
         "commands": evidence,

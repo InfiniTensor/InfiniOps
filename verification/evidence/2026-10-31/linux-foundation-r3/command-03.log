@@ -1,0 +1,5 @@
+[0/2] Re-checking globbed directories...
+[1/4] Building CXX object src/CMakeFiles/infinirt.dir/__/generated/src/runtime_dispatch.cc.o
+[2/4] Building CXX object src/CMakeFiles/infinirt.dir/tensor_view.cc.o
+[3/4] Building CXX object src/CMakeFiles/infinirt.dir/reusable_memory_pool.cc.o
+[4/4] Linking CXX shared library src/libinfinirt.so

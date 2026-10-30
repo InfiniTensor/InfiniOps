@@ -1,0 +1,83 @@
+{
+  "status": "NOT_COMPATIBLE",
+  "scope": "CPU installed-SDK syntax/template/source compilation only",
+  "sdk_qualified": false,
+  "probes": [
+    {
+      "name": "fixed_lm_add_submit",
+      "exit_code": 0,
+      "timed_out": false,
+      "missing_symbol_diagnostic_hints": []
+    },
+    {
+      "name": "required_lm_symbols",
+      "exit_code": 1,
+      "timed_out": false,
+      "missing_symbol_diagnostic_hints": [
+        "Argmax",
+        "Cast",
+        "Cat",
+        "CausalConv1d",
+        "ChunkGatedDeltaRule",
+        "Convolution",
+        "Copy",
+        "DeepseekMoe",
+        "Embedding",
+        "Fill",
+        "FlashAttnVarlenFunc",
+        "FlashAttnWithKvcache",
+        "FlashAttnWithKvcacheConfig",
+        "FusedAddRmsNorm",
+        "FusedGatedDeltaNetGating",
+        "Gelu",
+        "Gemm",
+        "GemmConfig",
+        "I8Gemm",
+        "LayerNorm",
+        "MambaSelectiveScan",
+        "MoeAlignBlockSize",
+        "MoeFusedDense",
+        "MoeFusedGate",
+        "Mrope",
+        "Mul",
+        "Pad",
+        "PerChannelQuantI8",
+        "PerTensorDequantI8",
+        "PerTensorQuantI8",
+        "QuickGelu",
+        "RecurrentGatedDeltaRule",
+        "Relu",
+        "ReshapeAndCacheFlash",
+        "RmsNorm",
+        "RotaryEmbedding",
+        "RowL2Normalize",
+        "SeparateTableRope",
+        "Sigmoid",
+        "Silu",
+        "SiluAndMul",
+        "Softmax",
+        "Sum",
+        "Take",
+        "TopKTopPSamplingFromLogits",
+        "TopkSigmoid",
+        "TopkSoftmax",
+        "TopkSoftmaxConfig",
+        "Tril",
+        "Triu",
+        "UpsampleBicubic2d",
+        "UpsampleBilinear2d",
+        "W4MarlinGemm",
+        "W4MarlinParameters",
+        "W4MarlinRepack"
+      ]
+    },
+    {
+      "name": "original_lm_copy",
+      "exit_code": 1,
+      "timed_out": false,
+      "missing_symbol_diagnostic_hints": [
+        "Copy"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 #pragma once
-#include <cmath>
 #include <infini/ops/contracts/add.h>
+
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <vector>

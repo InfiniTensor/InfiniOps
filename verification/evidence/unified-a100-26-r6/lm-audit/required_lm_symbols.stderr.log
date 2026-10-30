@@ -1,0 +1,166 @@
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:4:47: error: 'Argmax' in namespace 'infini::ops' does not name a type
+    4 | using required_operator_Argmax = infini::ops::Argmax;
+      |                                               ^~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:5:45: error: 'Cast' in namespace 'infini::ops' does not name a type
+    5 | using required_operator_Cast = infini::ops::Cast;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:6:44: error: 'Cat' in namespace 'infini::ops' does not name a type
+    6 | using required_operator_Cat = infini::ops::Cat;
+      |                                            ^~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:7:53: error: 'CausalConv1d' in namespace 'infini::ops' does not name a type
+    7 | using required_operator_CausalConv1d = infini::ops::CausalConv1d;
+      |                                                     ^~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:8:60: error: 'ChunkGatedDeltaRule' in namespace 'infini::ops' does not name a type
+    8 | using required_operator_ChunkGatedDeltaRule = infini::ops::ChunkGatedDeltaRule;
+      |                                                            ^~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:9:52: error: 'Convolution' in namespace 'infini::ops' does not name a type
+    9 | using required_operator_Convolution = infini::ops::Convolution;
+      |                                                    ^~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:10:45: error: 'Copy' in namespace 'infini::ops' does not name a type
+   10 | using required_operator_Copy = infini::ops::Copy;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:11:52: error: 'DeepseekMoe' in namespace 'infini::ops' does not name a type
+   11 | using required_operator_DeepseekMoe = infini::ops::DeepseekMoe;
+      |                                                    ^~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:12:50: error: 'Embedding' in namespace 'infini::ops' does not name a type
+   12 | using required_operator_Embedding = infini::ops::Embedding;
+      |                                                  ^~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:13:45: error: 'Fill' in namespace 'infini::ops' does not name a type
+   13 | using required_operator_Fill = infini::ops::Fill;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:14:60: error: 'FlashAttnVarlenFunc' in namespace 'infini::ops' does not name a type
+   14 | using required_operator_FlashAttnVarlenFunc = infini::ops::FlashAttnVarlenFunc;
+      |                                                            ^~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:15:61: error: 'FlashAttnWithKvcache' in namespace 'infini::ops' does not name a type
+   15 | using required_operator_FlashAttnWithKvcache = infini::ops::FlashAttnWithKvcache;
+      |                                                             ^~~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:16:56: error: 'FusedAddRmsNorm' in namespace 'infini::ops' does not name a type
+   16 | using required_operator_FusedAddRmsNorm = infini::ops::FusedAddRmsNorm;
+      |                                                        ^~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:17:65: error: 'FusedGatedDeltaNetGating' in namespace 'infini::ops' does not name a type
+   17 | using required_operator_FusedGatedDeltaNetGating = infini::ops::FusedGatedDeltaNetGating;
+      |                                                                 ^~~~~~~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:18:45: error: 'Gelu' in namespace 'infini::ops' does not name a type
+   18 | using required_operator_Gelu = infini::ops::Gelu;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:19:45: error: 'Gemm' in namespace 'infini::ops' does not name a type
+   19 | using required_operator_Gemm = infini::ops::Gemm;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:20:47: error: 'I8Gemm' in namespace 'infini::ops' does not name a type
+   20 | using required_operator_I8Gemm = infini::ops::I8Gemm;
+      |                                               ^~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:21:50: error: 'LayerNorm' in namespace 'infini::ops' does not name a type
+   21 | using required_operator_LayerNorm = infini::ops::LayerNorm;
+      |                                                  ^~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:22:59: error: 'MambaSelectiveScan' in namespace 'infini::ops' does not name a type
+   22 | using required_operator_MambaSelectiveScan = infini::ops::MambaSelectiveScan;
+      |                                                           ^~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:23:58: error: 'MoeAlignBlockSize' in namespace 'infini::ops' does not name a type
+   23 | using required_operator_MoeAlignBlockSize = infini::ops::MoeAlignBlockSize;
+      |                                                          ^~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:24:54: error: 'MoeFusedDense' in namespace 'infini::ops' does not name a type
+   24 | using required_operator_MoeFusedDense = infini::ops::MoeFusedDense;
+      |                                                      ^~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:25:53: error: 'MoeFusedGate' in namespace 'infini::ops' does not name a type
+   25 | using required_operator_MoeFusedGate = infini::ops::MoeFusedGate;
+      |                                                     ^~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:26:46: error: 'Mrope' in namespace 'infini::ops' does not name a type
+   26 | using required_operator_Mrope = infini::ops::Mrope;
+      |                                              ^~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:27:44: error: 'Mul' in namespace 'infini::ops' does not name a type
+   27 | using required_operator_Mul = infini::ops::Mul;
+      |                                            ^~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:28:44: error: 'Pad' in namespace 'infini::ops' does not name a type
+   28 | using required_operator_Pad = infini::ops::Pad;
+      |                                            ^~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:29:58: error: 'PerChannelQuantI8' in namespace 'infini::ops' does not name a type
+   29 | using required_operator_PerChannelQuantI8 = infini::ops::PerChannelQuantI8;
+      |                                                          ^~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:30:59: error: 'PerTensorDequantI8' in namespace 'infini::ops' does not name a type
+   30 | using required_operator_PerTensorDequantI8 = infini::ops::PerTensorDequantI8;
+      |                                                           ^~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:31:57: error: 'PerTensorQuantI8' in namespace 'infini::ops' does not name a type
+   31 | using required_operator_PerTensorQuantI8 = infini::ops::PerTensorQuantI8;
+      |                                                         ^~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:32:50: error: 'QuickGelu' in namespace 'infini::ops' does not name a type
+   32 | using required_operator_QuickGelu = infini::ops::QuickGelu;
+      |                                                  ^~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:33:64: error: 'RecurrentGatedDeltaRule' in namespace 'infini::ops' does not name a type
+   33 | using required_operator_RecurrentGatedDeltaRule = infini::ops::RecurrentGatedDeltaRule;
+      |                                                                ^~~~~~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:34:45: error: 'Relu' in namespace 'infini::ops' does not name a type
+   34 | using required_operator_Relu = infini::ops::Relu;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:35:61: error: 'ReshapeAndCacheFlash' in namespace 'infini::ops' does not name a type
+   35 | using required_operator_ReshapeAndCacheFlash = infini::ops::ReshapeAndCacheFlash;
+      |                                                             ^~~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:36:48: error: 'RmsNorm' in namespace 'infini::ops' does not name a type
+   36 | using required_operator_RmsNorm = infini::ops::RmsNorm;
+      |                                                ^~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:37:56: error: 'RotaryEmbedding' in namespace 'infini::ops' does not name a type
+   37 | using required_operator_RotaryEmbedding = infini::ops::RotaryEmbedding;
+      |                                                        ^~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:38:55: error: 'RowL2Normalize' in namespace 'infini::ops' does not name a type
+   38 | using required_operator_RowL2Normalize = infini::ops::RowL2Normalize;
+      |                                                       ^~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:39:58: error: 'SeparateTableRope' in namespace 'infini::ops' does not name a type
+   39 | using required_operator_SeparateTableRope = infini::ops::SeparateTableRope;
+      |                                                          ^~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:40:48: error: 'Sigmoid' in namespace 'infini::ops' does not name a type
+   40 | using required_operator_Sigmoid = infini::ops::Sigmoid;
+      |                                                ^~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:41:45: error: 'Silu' in namespace 'infini::ops' does not name a type
+   41 | using required_operator_Silu = infini::ops::Silu;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:42:51: error: 'SiluAndMul' in namespace 'infini::ops' does not name a type
+   42 | using required_operator_SiluAndMul = infini::ops::SiluAndMul;
+      |                                                   ^~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:43:48: error: 'Softmax' in namespace 'infini::ops' does not name a type
+   43 | using required_operator_Softmax = infini::ops::Softmax;
+      |                                                ^~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:44:44: error: 'Sum' in namespace 'infini::ops' does not name a type
+   44 | using required_operator_Sum = infini::ops::Sum;
+      |                                            ^~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:45:45: error: 'Take' in namespace 'infini::ops' does not name a type
+   45 | using required_operator_Take = infini::ops::Take;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:46:67: error: 'TopKTopPSamplingFromLogits' in namespace 'infini::ops' does not name a type
+   46 | using required_operator_TopKTopPSamplingFromLogits = infini::ops::TopKTopPSamplingFromLogits;
+      |                                                                   ^~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:47:52: error: 'TopkSigmoid' in namespace 'infini::ops' does not name a type
+   47 | using required_operator_TopkSigmoid = infini::ops::TopkSigmoid;
+      |                                                    ^~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:48:52: error: 'TopkSoftmax' in namespace 'infini::ops' does not name a type
+   48 | using required_operator_TopkSoftmax = infini::ops::TopkSoftmax;
+      |                                                    ^~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:49:45: error: 'Tril' in namespace 'infini::ops' does not name a type
+   49 | using required_operator_Tril = infini::ops::Tril;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:50:45: error: 'Triu' in namespace 'infini::ops' does not name a type
+   50 | using required_operator_Triu = infini::ops::Triu;
+      |                                             ^~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:51:58: error: 'UpsampleBicubic2d' in namespace 'infini::ops' does not name a type
+   51 | using required_operator_UpsampleBicubic2d = infini::ops::UpsampleBicubic2d;
+      |                                                          ^~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:52:59: error: 'UpsampleBilinear2d' in namespace 'infini::ops' does not name a type
+   52 | using required_operator_UpsampleBilinear2d = infini::ops::UpsampleBilinear2d;
+      |                                                           ^~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:53:53: error: 'W4MarlinGemm' in namespace 'infini::ops' does not name a type
+   53 | using required_operator_W4MarlinGemm = infini::ops::W4MarlinGemm;
+      |                                                     ^~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:54:59: error: 'W4MarlinParameters' in namespace 'infini::ops' does not name a type
+   54 | using required_operator_W4MarlinParameters = infini::ops::W4MarlinParameters;
+      |                                                           ^~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:55:55: error: 'W4MarlinRepack' in namespace 'infini::ops' does not name a type
+   55 | using required_operator_W4MarlinRepack = infini::ops::W4MarlinRepack;
+      |                                                       ^~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:57:65: error: 'FlashAttnWithKvcacheConfig' in namespace 'infini::ops' does not name a type
+   57 | using required_config_FlashAttnWithKvcacheConfig = infini::ops::FlashAttnWithKvcacheConfig;
+      |                                                                 ^~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:58:49: error: 'GemmConfig' in namespace 'infini::ops' does not name a type; did you mean 'Config'?
+   58 | using required_config_GemmConfig = infini::ops::GemmConfig;
+      |                                                 ^~~~~~~~~~
+      |                                                 Config
+/home/whj/infiniops-validation-20261031/linux-unified-r6/lm-audit/required_lm_symbols.cc:59:56: error: 'TopkSoftmaxConfig' in namespace 'infini::ops' does not name a type
+   59 | using required_config_TopkSoftmaxConfig = infini::ops::TopkSoftmaxConfig;
+      |                                                        ^~~~~~~~~~~~~~~~~
