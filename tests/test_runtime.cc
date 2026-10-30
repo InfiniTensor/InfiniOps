@@ -1,0 +1,254 @@
+#include "add_suite.h"
+#include <infini/ops.h>
+#include <limits>
+#include <type_traits>
+
+using namespace infini::ops;
+using testing::require;
+using testing::tensor;
+using Contract = contracts::Add;
+static_assert(std::is_same<Tensor, infini::rt::TensorView>::value,
+              "must use the real InfiniRT TensorView");
+
+template <class F> void rejects(F operation, const char *message) {
+  bool threw = false;
+  try {
+    operation();
+  } catch (const std::exception &) {
+    threw = true;
+  }
+  require(threw, message);
+}
+
+struct Counters {
+  int support = 0;
+  int prepare = 0;
+  int execute = 0;
+  int clone = 0;
+  int acquire = 0;
+  int release = 0;
+};
+class CountingKernel final : public sdk::Kernel<Contract> {
+public:
+  CountingKernel(std::shared_ptr<Counters> counts, bool fail, std::size_t bytes)
+      : counts_(std::move(counts)), fail_(fail), bytes_(bytes) {}
+  std::size_t workspace_size_in_bytes() const override { return bytes_; }
+  void execute(const Context &, const Contract::Args &args,
+               const Contract::Attrs &) override {
+    ++counts_->execute;
+    auto out = args.out;
+    static_cast<float *>(out.data())[0] = 123;
+    if (fail_)
+      throw std::runtime_error("provider failed after a visible write");
+  }
+
+private:
+  std::shared_ptr<Counters> counts_;
+  bool fail_;
+  std::size_t bytes_;
+};
+sdk::Provider<Contract> counting_provider(std::string id,
+                                          std::shared_ptr<Counters> counts,
+                                          bool support = true,
+                                          bool fail = false,
+                                          std::size_t bytes = 0) {
+  return {std::move(id), Contract::hash,
+          [counts, support](const Context &, const Contract::Args &,
+                            const Contract::Attrs &) {
+            ++counts->support;
+            return support ? Support::Yes()
+                           : Support::No("test provider rejects capability");
+          },
+          [counts, fail, bytes](const Context &, const Contract::Args &,
+                                const Contract::Attrs &) {
+            ++counts->prepare;
+            return std::make_unique<CountingKernel>(counts, fail, bytes);
+          }};
+}
+class AllocatingHandle final : public Handle {
+public:
+  explicit AllocatingHandle(std::shared_ptr<Counters> counts)
+      : counts_(std::move(counts)) {}
+  std::unique_ptr<Handle> Clone() const override {
+    ++counts_->clone;
+    return std::make_unique<AllocatingHandle>(*this);
+  }
+  WorkspaceLease acquire_workspace(std::size_t bytes) const override {
+    ++counts_->acquire;
+    auto counts = counts_;
+    return {std::shared_ptr<void>(new char[bytes],
+                                  [counts](void *p) {
+                                    delete[] static_cast<char *>(p);
+                                    ++counts->release;
+                                  }),
+            bytes};
+  }
+
+private:
+  std::shared_ptr<Counters> counts_;
+};
+
+int main() {
+  try {
+    const auto &registry = sdk::global_registry();
+    auto providers = registry.provider_ids<Contract>();
+    require(providers.size() == EXPECTED_PROVIDER_COUNT,
+            "assembled provider count mismatch");
+    std::size_t shared_cases = 0;
+    for (const auto &provider : providers)
+      shared_cases += testing::run_add_suite(registry, provider);
+    Context ctx(Device(Device::Type::kCpu));
+    std::vector<float> a{1, 2, 3}, b{4, 5, 6}, out(3, -1);
+    auto av = tensor(a, {3}, {1}), bv = tensor(b, {3}, {1}),
+         ov = tensor(out, {3}, {1});
+    Contract::Args args{av, bv, ov};
+
+    // Address-free planning and dynamic address rebinding.
+    auto null_a = av, null_b = bv, null_out = ov;
+    null_a.data() = nullptr;
+    null_b.data() = nullptr;
+    null_out.data() = nullptr;
+    auto plan =
+        registry.prepare<Contract>(ctx, {null_a, null_b, null_out}, {2});
+    require(plan.provider_id() == "builtin.cpu.add.f32",
+            "default changed due to extra providers");
+    plan.run(ctx, args);
+    testing::equal_values(out, {9, 12, 15});
+    std::vector<float> a2{10, 20, 30}, b2{-1, -2, -3}, out2(3);
+    auto a2v = tensor(a2, {3}, {1}), b2v = tensor(b2, {3}, {1}),
+         o2v = tensor(out2, {3}, {1});
+    plan.run(ctx, {a2v, b2v, o2v});
+    testing::equal_values(out2, {8, 16, 24});
+    auto wrong_shape = tensor(a2, {1, 3}, {3, 1});
+    rejects([&] { plan.run(ctx, {wrong_shape, b2v, o2v}); },
+            "metadata change was accepted");
+    auto wrong_stride = tensor(a2, {3}, {0});
+    rejects([&] { plan.run(ctx, {wrong_stride, b2v, o2v}); },
+            "stride change was accepted");
+    rejects([&] { plan.run(ctx, args, {3}); }, "attribute change was accepted");
+    rejects([&] { plan.run(ctx, {null_a, bv, ov}); },
+            "null storage execution was accepted");
+    require(!registry.can_prepare<Contract>(ctx, {av, bv, av}, {}),
+            "output alias accepted");
+    auto broadcast_out = tensor(out, {3}, {0});
+    require(!registry.can_prepare<Contract>(ctx, {av, bv, broadcast_out}, {}),
+            "overlapping output accepted");
+    auto negative = tensor(a, {3}, {-1});
+    require(!registry.can_prepare<Contract>(ctx, {negative, bv, ov}, {}),
+            "negative stride accepted");
+    auto bad_dtype =
+        Tensor(a.data(), Tensor::Shape{3}, DataType::kInt32, ctx.device);
+    require(!registry.can_prepare<Contract>(ctx, {bad_dtype, bv, ov}, {}),
+            "unsupported dtype accepted");
+    require(!registry.can_prepare<Contract>(
+                ctx, args, {std::numeric_limits<double>::infinity()}),
+            "nonfinite alpha accepted");
+    require(!registry.can_prepare<Contract>(ctx, args, {}, Policy{"missing"}),
+            "unknown provider accepted");
+    auto wrong_device = Context(Device(Device::Type::kCpu, 1));
+    rejects([&] { plan.run(wrong_device, args); },
+            "device changed after preparation");
+
+    // Registration and support gates are real boundaries, not advisory
+    // metadata.
+    auto counts = std::make_shared<Counters>();
+    sdk::Registry local;
+    local.add(counting_provider("test.reject", counts, false));
+    rejects([&] { local.add(counting_provider("test.reject", counts)); },
+            "duplicate provider accepted");
+    auto mismatched = counting_provider("test.hash", counts);
+    mismatched.contract_hash = "wrong";
+    rejects([&] { local.add(std::move(mismatched)); },
+            "contract hash mismatch accepted");
+    rejects([&] { local.prepare<Contract>(ctx, args, {}); },
+            "unfrozen registry used");
+    local.set_default<Contract>("test.reject");
+    local.freeze();
+    rejects([&] { local.add(counting_provider("late", counts)); },
+            "late registration accepted");
+    rejects([&] { local.set_default<Contract>("test.reject"); },
+            "late default change accepted");
+    require(!local.can_prepare<Contract>(ctx, args, {}),
+            "unsupported provider accepted");
+    rejects([&] { local.prepare<Contract>(ctx, args, {}); },
+            "unsupported provider prepared");
+    require(counts->prepare == 0 && counts->execute == 0,
+            "support rejection caused side effects");
+
+    // An execution failure after mutation never retries another provider.
+    auto failed = std::make_shared<Counters>(),
+         alternative = std::make_shared<Counters>();
+    sdk::Registry failures;
+    failures.add(counting_provider("fails", failed, true, true));
+    failures.add(counting_provider("other", alternative));
+    failures.set_default<Contract>("fails");
+    failures.freeze();
+    auto failing = failures.prepare<Contract>(ctx, args, {});
+    rejects([&] { failing.run(ctx, args); }, "execution failure hidden");
+    require(out[0] == 123 && failed->execute == 1 &&
+                alternative->execute == 0 && alternative->prepare == 0,
+            "failed execution was retried");
+    auto selected = failures.prepare<Contract>(ctx, args, {}, Policy{"other"});
+    require(selected.provider_id() == "other",
+            "explicit provider selection ignored");
+
+    // Handle Clone preserves the host allocator; direct plans do not allocate.
+    auto resources = std::make_shared<Counters>();
+    sdk::Registry workspace_registry;
+    workspace_registry.add(
+        counting_provider("workspace", resources, true, false, 64));
+    workspace_registry.set_default<Contract>("workspace");
+    workspace_registry.freeze();
+    AllocatingHandle handle(resources);
+    auto host_context = detail::context_from_handle(handle, ctx.device);
+    auto workspace_plan =
+        workspace_registry.prepare<Contract>(host_context, args, {});
+    rejects([&] { workspace_plan.run(host_context, args); },
+            "direct run allocated hidden workspace");
+    require(resources->acquire == 0, "direct run called allocator");
+    workspace_plan.call(host_context, args);
+    require(resources->clone == 1 && resources->acquire == 1 &&
+                resources->release == 1,
+            "workspace lease or Clone protocol broken");
+    char explicit_storage[64];
+    host_context.workspace = explicit_storage;
+    host_context.workspace_size_in_bytes = sizeof(explicit_storage);
+    workspace_plan.call(host_context, args);
+    require(resources->acquire == 1,
+            "explicit workspace did not take precedence");
+    host_context.workspace_size_in_bytes = 1;
+    rejects([&] { workspace_plan.call(host_context, args); },
+            "short workspace silently replaced");
+
+    // Actual old spelling and new spelling share the same assembled registry.
+    const auto config = Add::DefaultConfig(Device::Type::kCpu);
+    require(Add::CanMake(config, av, bv, 2.0, ov), "legacy CanMake failed");
+    Add::Call(handle, config, av, bv, 2.0, ov);
+    testing::equal_values(out, {9, 12, 15});
+    std::unique_ptr<Operator<Add>> legacy =
+        Add::Make(config, null_a, null_b, 2.0, null_out);
+    require(legacy->workspace_size_in_bytes() == 0 && !legacy->capture_safe(),
+            "legacy metadata wrong");
+    (*legacy)(handle, av, bv, 2.0, ov);
+    testing::equal_values(out, {9, 12, 15});
+    rejects([&] { (*legacy)(handle, av, bv, 1.0, ov); },
+            "legacy prepared alpha mutation accepted");
+    Add::Call(av, bv, ov);
+    testing::equal_values(out, {5, 7, 9});
+    functional::add(ctx, av, bv, ov, {2});
+    testing::equal_values(out, {9, 12, 15});
+    Config missing;
+    missing.set_implementation_index(9);
+    require(!Add::CanMake(missing, av, bv, ov),
+            "unimplemented legacy slot accepted");
+    require(Add::active_implementation_indices(Device::Type::kCpu) ==
+                std::vector<std::size_t>{0},
+            "external providers changed legacy indices");
+    std::cout << "PASS shared_cases=" << shared_cases
+              << " boundary_groups=7 legacy=true\n";
+    return 0;
+  } catch (const std::exception &error) {
+    std::cerr << "FAIL " << error.what() << '\n';
+    return 1;
+  }
+}

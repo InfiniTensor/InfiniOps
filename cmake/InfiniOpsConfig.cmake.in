@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+set(InfiniOps_PROVIDER_ASSEMBLER "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_DATADIR@/InfiniOps/tools/assemble_providers.py")
+set(InfiniOps_CONTRACT_DIR "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_DATADIR@/InfiniOps/contracts")
+include(CMakeFindDependencyMacro)
+find_dependency(InfiniRT CONFIG)
+include("${CMAKE_CURRENT_LIST_DIR}/InfiniOpsTargets.cmake")
+set(InfiniOps_REQUIRED_RT_REVISION "@INFINIOPS_RT_REVISION@")
+set(InfiniOps_SDK_SCOPE "S1 CPU float32 Add; source providers; no binary plugin ABI")
+check_required_components(InfiniOps)

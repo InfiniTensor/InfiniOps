@@ -1,0 +1,20 @@
+{
+  "id": "infini.add",
+  "version": 1,
+  "cpp_name": "Add",
+  "functional_name": "add",
+  "overload": "Tensor.Tensor.alpha.out",
+  "tensors": [
+    {"name": "input", "access": "read"},
+    {"name": "other", "access": "read"},
+    {"name": "out", "access": "write"}
+  ],
+  "attributes": [{"name": "alpha", "type": "double", "default": 1.0}],
+  "rule": "binary_broadcast",
+  "dtypes": ["float32"],
+  "devices": ["cpu"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "out = input + float32(alpha) * other; trailing-dimension broadcasting; float32 arithmetic; inputs are read-only",
+  "limits": "S1: alpha within finite float32 range; injective positive-stride output; no returning or Scalar overload; no GPU"
+}

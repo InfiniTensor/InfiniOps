@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(InstalledInfiniOpsConsumer LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(installed_consumer main.cc)
+target_link_libraries(installed_consumer PRIVATE InfiniOps::infiniops)

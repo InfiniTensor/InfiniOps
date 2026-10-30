@@ -1,0 +1,9 @@
+.build/
+build/
+build-*/
+.cache/
+reports/
+.venv/
+.ruff_cache/
+__pycache__/
+*.pyc
