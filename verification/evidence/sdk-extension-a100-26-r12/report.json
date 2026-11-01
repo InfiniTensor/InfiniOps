@@ -1,0 +1,829 @@
+{
+  "base_shared_cases": 4,
+  "commands": [
+    {
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/verification/.cache/sources/InfiniRT/scripts/generate_public_headers.py",
+        "--runtime-header",
+        "/home/whj/infiniops-validation-20261031/unified-source-r6/verification/.cache/sources/InfiniRT/src/runtime.h",
+        "--output-dir",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/expected-rt-headers",
+        "--source-output",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/expected-rt-dispatch.cc",
+        "--devices",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "log": "command-000.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/base",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DCMAKE_INSTALL_PREFIX=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/sdk",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-001.log",
+      "log_sha256": "78dae2b71ff91ead0c024f544bb77b3f1a94635c79266bbec5c280e2498be394"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/base",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-002.log",
+      "log_sha256": "a8ec38385f8be927bd1dc8aa7405feef98ed823e8e8bdae57b8f94e76f1b0650"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/base/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-003.log",
+      "log_sha256": "68575ba581d7eddbc32a2ea4ccb5a2d78c4421cd317128323f472d28594bc9f1"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/base/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-004.log",
+      "log_sha256": "b70f83a380e889307b5914bbc71b7f8fca6c9958fdb25b4d5ccd0efe5c73c4e8"
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next/tests/test_codegen.py"
+      ],
+      "exit_code": 0,
+      "log": "command-005.log",
+      "log_sha256": "6ff8cb6673e52248481ba0fa0eca3657ce430b443dbc93e93c7a3e25938b7877"
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next/tests/test_verify_sdk.py"
+      ],
+      "exit_code": 0,
+      "log": "command-006.log",
+      "log_sha256": "35649ccb7621214ac024bd31428022d326fb76b6926043ad7d6527b41cd3c0f8"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--install",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/base"
+      ],
+      "exit_code": 0,
+      "log": "command-007.log",
+      "log_sha256": "63ebe5f2a9190f5c1fa75d974161d607c8230d63b137395774335ffbcc578492"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next/tests/installed_consumer",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/consumer",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix"
+      ],
+      "exit_code": 0,
+      "log": "command-008.log",
+      "log_sha256": "f4b86e9292eab24a5b03f12ea40c385f8e8dd75ed863120a2d640c256d480272"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/consumer",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-009.log",
+      "log_sha256": "45aa8da3cdabf00f3f5d1b0e3e62bee724e0bb9041544599ad25f3d7bb70fa7a"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/consumer/installed_consumer"
+      ],
+      "exit_code": 0,
+      "log": "command-010.log",
+      "log_sha256": "8bf8a58729467231336fbb42396f5404b806bcbe778e718a73ec918ff34d4e1c"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next/tests/installed_consumer",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/mode-regression-consumer",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/mode-regression-sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_EXPECT_LM_COMPAT_MODE=0"
+      ],
+      "exit_code": 0,
+      "log": "command-011.log",
+      "log_sha256": "52dbf5c5a3d4437212b30d269c26973247e6224d3d9e01c287aaa7a361014a0d"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/mode-regression-consumer",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-012.log",
+      "log_sha256": "45aa8da3cdabf00f3f5d1b0e3e62bee724e0bb9041544599ad25f3d7bb70fa7a"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/mode-regression-consumer/installed_consumer"
+      ],
+      "exit_code": 0,
+      "log": "command-013.log",
+      "log_sha256": "8bf8a58729467231336fbb42396f5404b806bcbe778e718a73ec918ff34d4e1c"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next/tests/provider_consumer",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/provider-consumer",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DPROVIDER_SOURCE=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/external-package/add_reverse.cc"
+      ],
+      "exit_code": 0,
+      "log": "command-014.log",
+      "log_sha256": "f6750138bb81a38630d1998c4883792687d85e6f3f0bcc582621a6d903f9fdda"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/provider-consumer",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-015.log",
+      "log_sha256": "5db4e9300d590b162037edbb53127d6ac565902d9c09c915587c9c7e29cad0f3"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/provider-consumer/provider_consumer"
+      ],
+      "exit_code": 0,
+      "log": "command-016.log",
+      "log_sha256": "c367acd23dbe0d41ac3bfc1c5d4888af3522f79b5c879b6c694114eb0abeab13"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/extended",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_PROVIDER_PATHS=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/external-package",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-017.log",
+      "log_sha256": "92e750843d915d21ffee2b2a0af5ecff113c330676608175add3b2865dd697a9"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/extended",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-018.log",
+      "log_sha256": "06e4bc0615e7ad948b6daa5bc63ee2b1b4e51426da02c42882f208e735ddc7f3"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/extended/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-019.log",
+      "log_sha256": "8cf15b171b011a89b6124b0a650af18f359ca151a117ca550aa6331935b0059b"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/extended/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-020.log",
+      "log_sha256": "b70f83a380e889307b5914bbc71b7f8fca6c9958fdb25b4d5ccd0efe5c73c4e8"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/extended",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_PROVIDER_PATHS=",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-021.log",
+      "log_sha256": "0eb57c5c23d926163d44b325145f801f878717056db6dcae88bfebabe33b3a21"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/extended",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-022.log",
+      "log_sha256": "d013d9ee8a7921a23f15838b3841eaa581ffc92b85c746567ce35100a475d04c"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/extended/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-023.log",
+      "log_sha256": "68575ba581d7eddbc32a2ea4ccb5a2d78c4421cd317128323f472d28594bc9f1"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-source",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DCMAKE_INSTALL_PREFIX=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-sdk",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-024.log",
+      "log_sha256": "c41048d9b7d1593af954a7f701eb2d27c9968177fd952deeca3bfc857a869422"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-build",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-025.log",
+      "log_sha256": "87956d0cf6ef75e037c422d0d11a9dc4637ecd0fd99de766eafd70529edc91b3"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-build/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-026.log",
+      "log_sha256": "fc1e80bc36c89860980d2921c06b9977810bd6100e9a24cfa684abe78245c120"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-build/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-027.log",
+      "log_sha256": "68575ba581d7eddbc32a2ea4ccb5a2d78c4421cd317128323f472d28594bc9f1"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--install",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-build"
+      ],
+      "exit_code": 0,
+      "log": "command-028.log",
+      "log_sha256": "bbd7a61ca042d981290905ea01e73d761d29da2d6c839b4e6947d7f0dcca279d"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next/tests/suite_consumer",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-installed-suites",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-sdk;/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DSUITE_SOURCE=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-operator-build/generated/shared_suites.cc"
+      ],
+      "exit_code": 0,
+      "log": "command-029.log",
+      "log_sha256": "359c84de5e2f33a8153d2d9a97c30178fb578c9cdbbd34974e6a212a863c440f"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-installed-suites",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-030.log",
+      "log_sha256": "e432bbd6db21a3d86947a66079edfa760bfb0246d9c83a1b23e0fd1b43225fd2"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-installed-suites/installed_public_suite"
+      ],
+      "exit_code": 0,
+      "log": "command-031.log",
+      "log_sha256": "fc1e80bc36c89860980d2921c06b9977810bd6100e9a24cfa684abe78245c120"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_PACKAGE_PATHS=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-package",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-032.log",
+      "log_sha256": "a74a199246848fca85e131a4eaf9c5ebbbeced34e951a8329d905dd764725b20"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-build",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-033.log",
+      "log_sha256": "320d3fd92e9513388bc77a55f0987b48c0387508436952d7238f9edd9bd87308"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-build/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-034.log",
+      "log_sha256": "fc1e80bc36c89860980d2921c06b9977810bd6100e9a24cfa684abe78245c120"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-build/infiniops_runtime_tests"
+      ],
+      "exit_code": 0,
+      "log": "command-035.log",
+      "log_sha256": "68575ba581d7eddbc32a2ea4ccb5a2d78c4421cd317128323f472d28594bc9f1"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DPython3_EXECUTABLE=/usr/bin/python3",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+        "-DINFINIOPS_PACKAGE_PATHS=/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-package",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "log": "command-036.log",
+      "log_sha256": "23fbd93289051e4a2b01398f7c900352d32f42ef37dfec98fe286294914dd124"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-build",
+        "--parallel",
+        "4"
+      ],
+      "exit_code": 0,
+      "log": "command-037.log",
+      "log_sha256": "ed6f63363e919f2e8156ea392c5fcdf7b6e042d466c706a0483658c79f7d17cb"
+    },
+    {
+      "command": [
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-build/infiniops_shared_suites"
+      ],
+      "exit_code": 0,
+      "log": "command-038.log",
+      "log_sha256": "b70f83a380e889307b5914bbc71b7f8fca6c9958fdb25b4d5ccd0efe5c73c4e8"
+    },
+    {
+      "command": [
+        "/usr/local/bin/cmake",
+        "--install",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/new-contract-build",
+        "--prefix",
+        "/home/whj/infiniops-validation-20261031/sdk-extension-r12/work/removed-contract-sdk"
+      ],
+      "exit_code": 0,
+      "log": "command-039.log",
+      "log_sha256": "dcdad4df6111e42eb57af8b91d11315839b83d7b3c158186b3e4e84953a98696"
+    }
+  ],
+  "compiler": "/usr/bin/g++",
+  "core_edits": 0,
+  "extended_shared_cases": 8,
+  "external_new_contract_multi_tu": true,
+  "external_package_files": [
+    "add_reverse.cc"
+  ],
+  "infini_rt_prefix": "/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+  "installed_mode_ignores_stale_compat_marker": true,
+  "new_operator_authoring_files": [
+    "contracts/mul.json",
+    "providers/cpu/mul.cc",
+    "tests/suites/mul.json"
+  ],
+  "new_operator_core_edits": 0,
+  "removed_provider_and_contract_reconfigure": true,
+  "rt_provenance": {
+    "actual_installed_binary_sha256": {
+      "lib/libinfinirt.so": "0a84e9f3f594f7637146532bb57d7b0a14022b0a14db9e879fae36bd903e802a"
+    },
+    "binary_source_build_verified_by_this_tool": false,
+    "note": "The enclosing build report must establish the source-to-binary build chain.",
+    "required_rt_revision": "cd1d48258f0a6b8d9f66111d5d6cb1664205e78d",
+    "source_lock_sha256": "e6aecae860254c8f8adf4470534aa58c80764dfcd3669e5efe5ba8bffa724d25",
+    "verification_level": "locked_source_and_installed_headers_match; installed_binaries_identified_only",
+    "verified_installed_header_sha256": {
+      "infini/rt.h": "17efc5eb4d6fc1e3f6ca3c919f40cacc14d2dff8cb249dc986cc8370cb177991",
+      "infini/rt/cpu/data_type_.h": "3057fe866824012c3edd7438b1dbb16c8414a084c0c860785592a350691dc19e",
+      "infini/rt/cpu/device_.h": "5e9e22c6fba65d4ef5f647817b7c191fa3e827aeb6ae79e3abd071e7c3257c47",
+      "infini/rt/cpu/runtime_.h": "e89e16713b7be9f4d706b013dc63f6b8d7d054b92a52251ca113a56610f9be2a",
+      "infini/rt/detail/common/constexpr_map.h": "9c228c7c716c724fa92c92e36f6db2d17dfde4e114f35cbc72bd0378f4f3b471",
+      "infini/rt/detail/common/metadata_view.h": "d818c5952323a193ef837e924ffd8705a10341306f1460a8e5af4e91f979b501",
+      "infini/rt/detail/common/shape_strides_storage.h": "324d72757914f481f8e3037d2117738f46dbdb69134347b53c587f8aefc687fc",
+      "infini/rt/detail/common/small_vector.h": "9c6024f96f91876aff773576902838b84dec648b98b7da9020f50e9f817b578d",
+      "infini/rt/detail/common/traits.h": "08e53a61e09da291c601074c498aaec1b1b3ced8a3e5a859b9e7cbbf756cc934",
+      "infini/rt/detail/data_type.h": "02e1f3e4a69794c8e1353890bf38c45f4552aab19f472916ca21b78f790d0c63",
+      "infini/rt/detail/device.h": "dfb1fc229d82ea9e7c5794ba10f4a6be2d28a24a260a4473510ff4e47cf4b7d7",
+      "infini/rt/detail/dispatcher.h": "089536e163a6cd461520519e90e6d6c62c1ed97e3071b6b50b92bf89020a729a",
+      "infini/rt/detail/driver.h": "cb804cd381350fc372116c2456a8f64799f294cfda36142dd0e37428329be8e9",
+      "infini/rt/detail/hash.h": "d29b3fa31432fe824d6f5837fb5f79a5a226ebf6112600cd6968f01a1f348f93",
+      "infini/rt/detail/native/cpu/data_type_.h": "61b538ed6006f945f7de16eb7020758d45c113fe370a275caa807209cbdd7795",
+      "infini/rt/detail/native/cpu/device_.h": "3efe9719dec2d83c1334ac75669e3e99bd6cc95f7d13fe156a6be0ad04c11c45",
+      "infini/rt/detail/native/cpu/runtime_.h": "75a26fd9f6695f90e51cfff2000523457dd833f29a9bc1947b570cbeadca7e5b",
+      "infini/rt/detail/runtime.h": "b1f6e05bfa9f5ea8a1e6143daf4d3aaae9214480333edaff38d01a8233b31de2",
+      "infini/rt/detail/tensor_view.h": "bd2b1b42ad04beed4ecc753487b7c3e514ad74fcd53d0bf1fa03557454b085e5",
+      "infini/rt/device_guard.h": "06b1ad7ec4920e906c0bace4b17b67e579139cd016bf7d50e16e05d5f3ba5712",
+      "infini/rt/generated.h": "6832aeaecd080a1fcffecaf7f2fe0612a9c882b2002af468117a9e182dd5b4f0",
+      "infini/rt/reusable_memory_pool.h": "9a11965d7d2c3a0414607d86897eb32ad5046cdc9b1d2357e2a329036207c67f"
+    },
+    "verified_source_manifest_sha256": "05e2c8774d11850cb8726238955c921c981f2735e1f7f564ddd814bf429e1a96"
+  },
+  "scope": "CPU float32 binary contract foundation and Add legacy slice; not LM replacement",
+  "source_sha256": {
+    "CMakeLists.txt": "a64e48eea925e5e5312f369e2a84b74390c1046f1ac4ea925958a34a2d1c9731",
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "THIRD_PARTY.txt": "8fd0c29daa3a4249492a0d1ca6930fe7d86a922c8918eba99a0fb2013bd1b670",
+    "cmake/BuildConfig.h.in": "26e86a9b8c20f686de824110150e845eec51b01223ccc2de00e42649779eaabd",
+    "cmake/DiscoverPackages.cmake": "fdd68f0ff2fc31c2138df41de32edf0babc0e2d1da18053d1bc278b2e8e50946",
+    "cmake/InfiniOpsConfig.cmake.in": "c4960c95bec8ccb16c30e2c6d4261f83e8bcb10b9e87d8927c9cc1a1eb6a00a4",
+    "cmake/LmCompatibility.cmake": "7e80e34a86389a25094a2586b07d55957138100d06f356c3f577c9e3f89e888b",
+    "cmake/NvidiaFlash.cmake": "f7fabb94de9d68219770c7fc5c64b274cebf0d87899ded07935033d5d39757f9",
+    "cmake/NvidiaMarlin.cmake": "959a003c224bc8a21470739b04f727aa636afc64feaade3303920fcb68dd9f33",
+    "cmake/NvidiaProviders.cmake": "5391958e3944350fa0dee5180e027dd997573ced66f9c795605ab5a2218ed6c4",
+    "contracts/add.json": "1f810226c39be93e1ea885781cede6679a86fb27756fdda5883d1159e1af590e",
+    "examples/external_provider/add_reverse.cc": "a61328e6430f8e707233b8195407922597d6f6bc975e182dc55da453fc74c4d3",
+    "include/infini/ops.h": "2f5a55b8975c5fe003ed1e5e2d89a0d60fa6e0db65f4d1d0928fe3bccc23882b",
+    "include/infini/ops/compat/contract.h": "219ecb4824b1b698bf0ac13245c9abb65caf1cafb16a2e1b9c5187a736f1b6e7",
+    "include/infini/ops/compat/operator.h": "20c8465cc8193021e25f06c732fb296b3acdfc26a1188cc3ffdaf2f5a62698b3",
+    "include/infini/ops/compat/provider.h": "8737f7ea0378c6e84ec481aa90394e72d03a5b936aa45a3ee2bbadeba0fe57ae",
+    "include/infini/ops/export.h": "f16a6b1330d6ce444bc38b21af759ab31ae383a58c8509a8d0685609d3b77fcb",
+    "include/infini/ops/functional.h": "9afa27d86119afde569d3954fbdcacde8680fe17d265494aedcfd49a6a157adb",
+    "include/infini/ops/legacy.h": "030a2cebbc4e4d4ae874db39617884c6f4b27a1cff0e97620fe4813da43e8daf",
+    "include/infini/ops/provider_sdk.h": "e0265acd8894ae4bb382dd23e727ca229d2ed888734cb7e6960b5c30a5936cf3",
+    "include/infini/ops/runtime.h": "5d008c809eb9153012970b961fa480465d547b9ebef04098df65c967742e1810",
+    "include/infini/ops/testing/binary_suite.h": "adcbffb9bbccb56ec55b5248276a53e3a665736b6ec044fd80a49e762f4e5e53",
+    "package.json": "1e902d39f4aa00982dd8939d6b14cb6368189afb5223eaa9cac26301c274ed83",
+    "providers/cpu/add.cc": "9b877049bba991079a795896e906cb81e17ff92448aaa90d038ce027e37e92e6",
+    "providers/lm_native/LICENSES/Apache-2.0-components.txt": "4d9b96f619f9be54bd9449ed3a7252e4c6dd350cc58864d4200f007eab2bfad6",
+    "providers/lm_native/LICENSES/CUTLASS-BSD-3-Clause.txt": "7bc733829f16663593865344541c6dcc433beb6b6b555c8f86a43e9b399993cf",
+    "providers/lm_native/LICENSES/FasterTransformer-BSD-3-Clause.txt": "a356219f0272a02a91b915f0430670f356ae0f7a2ab2404899da79c470602b9b",
+    "providers/lm_native/LICENSES/FlashInfer-0.6.7/NOTICE.txt": "90bb9e1dec06f26a34f8f8ce98c53ded10b4fd8e1a9e91e2360e6be354e81db3",
+    "providers/lm_native/LICENSES/InfiniCore-MIT.txt": "aa87e0f6ee3319a25f7986b65879e59a3449611ae2a483bd29133f3ea59f721a",
+    "providers/lm_native/LICENSES/TVM-FFI-0.1.10/LICENSE.libbacktrace.txt": "769d83cbbb817ba4e25d1f166238426aa45519981eca116011e4113087c7b7b3",
+    "providers/lm_native/LICENSES/TVM-FFI-0.1.10/NOTICE.txt": "5181189219b74687e08884d813b8f98c874d0e4ba84eb7afc4bb350d22502c24",
+    "providers/lm_native/THIRD_PARTY.txt": "3f9d1de8d9ec4792cdd5d1ee23a22cbc9ebd9aa0db5d8edcd5d5fa62094a11fa",
+    "providers/lm_native/cmake/FlashAttentionSource.cmake": "363adbebc6c58de20219d970714fc9541dc9dd571fc8043cf9cf75ed99b95fee",
+    "providers/lm_native/cmake/MarlinSource.cmake": "8b085da65fbc912ea76bab432b5c70625f48a845d47202fb2ab720c42a112270",
+    "providers/lm_native/patches/flash-attention/inference.patch": "bb265d51febea467532f734f6946188d5eafeb7c377d2ce168059b2143159e87",
+    "providers/lm_native/patches/marlin/w4a16.patch": "305b7e85ac0547014cf6e0ef8001b5166a958dca6234c8b21128b8a7c8319edb",
+    "providers/lm_native/scripts/configs/infiniops_ops_nvidia_dense_sampling_torch_free.json": "0bbd41f359b549d68d5eefe51f76c33d9eec608664599621400fc1367e5ce5a1",
+    "providers/lm_native/scripts/prepare_flash_attention_inference.py": "e31cea98107ae57c6723635d466673069999b6cf2f524e3063e6de4f79e11a51",
+    "providers/lm_native/scripts/prepare_marlin.py": "cec90bb973343f24aee47eec944593dee76a07c603920295b3e35ad02a58d351",
+    "providers/lm_native/source-manifest.json": "859fec7b6c6503d71bf1e8f262dce01a47872caef5b777e0e4196ee72ce14c75",
+    "providers/lm_native/src/caster.h": "ae4bee61bdaff3deb129bdf60e2eedb613d5b363ad67073c4d777282f142edde",
+    "providers/lm_native/src/common/generic_utils.h": "f28625cee0edc0474dce69bc78308e1de864b3687e52b9ccdac59428713616c1",
+    "providers/lm_native/src/common/traits.h": "61832b19ce1c9fbe92400a16894e8ade3aecc9cdeb59229671560dc02ef756ae",
+    "providers/lm_native/src/data_type.h": "023fc976a06d5a0e09b8f64fef80c7e8b86744da28948a441ad790740dc4188a",
+    "providers/lm_native/src/device.h": "fdb14e8887ad178d67284b2c602f32aee80a5d6a7280cb0b60a1099f7d0970a5",
+    "providers/lm_native/src/dispatcher.h": "4a90e50d4931daed533e0f3ce2228f04d34af22c0f3a1704995194a0b191719b",
+    "providers/lm_native/src/host_range_profiler.h": "8992bca36371c70b96cc4ea2c237eee648606880c70b967968f5291510b331af",
+    "providers/lm_native/src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.cu": "56ebb1acce021b4af94adb281bada0ad1bf740a57ed33bd35768fa9c40e5c3b0",
+    "providers/lm_native/src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.h": "862df64054d409bee9f7c6cee950e8d215c3471933de10b2ebaf662be00a3e5d",
+    "providers/lm_native/src/native/cpu/caster_.h": "f66f5dc4a20d608da31f214b46a0787618d39c991e3dd4328f57d87d29073fad",
+    "providers/lm_native/src/native/cpu/dense_view.h": "1171d415013171ea5b8cfdd7509990ccd90f17adfa6f4e3285f92c026fe79cfe",
+    "providers/lm_native/src/native/cpu/ops/add/add.h": "ac6cc81bf7d8048b49eec3fde82b4b8aaa47e30eb0c2171d5943797d933b56e1",
+    "providers/lm_native/src/native/cpu/ops/cast/cast.h": "0a52c3e2a620092b06b9afec1e1bf8793e0c47c18a80440d57c0d941b8f8538e",
+    "providers/lm_native/src/native/cpu/ops/cat/cat.h": "da9bea7d841242a2878ca76316ec580e8f26a69ce837aef2bf499b58bde364ae",
+    "providers/lm_native/src/native/cpu/ops/embedding/kernel.h": "c9f36d1e19a6c7d8da90038b6d4dcf86370b2e0a72f5b90bcf0e27cd65ed17a4",
+    "providers/lm_native/src/native/cpu/ops/fill/fill.h": "a83738236af80473b2a83fc117daef86304534f9b89782788d62611d9c904705",
+    "providers/lm_native/src/native/cpu/ops/gemm/gemm.h": "22a6fbc60dd9186442d51b5ba1dfd9ee543148d037068462d3ccc1b14bb1d587",
+    "providers/lm_native/src/native/cpu/ops/mul/mul.h": "a52ffafab5524e33b88d4680dee6fd659efe821ee7d0648d493a86dc7fc2515a",
+    "providers/lm_native/src/native/cpu/ops/mul/scalar.h": "835d0545c06494464fdfe85908aff44a58b7c904c35e872056df0c4142b9c801",
+    "providers/lm_native/src/native/cpu/ops/relu/relu.h": "b4f1293f8b8a606543ea53cdde055a59fb08fd53ab640461b686637565a97b3c",
+    "providers/lm_native/src/native/cpu/ops/rms_norm/rms_norm.h": "9539bd330d86eb119996726ef4861588b1d788cc288cc71f589eed2875572c0d",
+    "providers/lm_native/src/native/cpu/ops/row_l2_normalize/row_l2_normalize.h": "5f598a5092a9ba25fb9b88e2ec426ad4af07899e4d77395b882803e166b1efb4",
+    "providers/lm_native/src/native/cpu/ops/separate_table_rope/kernel.h": "f5879b75ed75036823014472d12164b442dee8c0f7b6dec8d7a6304a790214fb",
+    "providers/lm_native/src/native/cpu/ops/separate_table_rope/math.h": "9a07fcf7410f7a3b27a567303dd71862354b777a823c0ad151a48b8190be2b7e",
+    "providers/lm_native/src/native/cpu/ops/silu/silu.h": "40785e591a447dc0240086b7cb82019eb84cd3ebe18ee45cc32f86d7fae6190c",
+    "providers/lm_native/src/native/cpu/ops/silu_and_mul/silu_and_mul.h": "655679a748928058a07bcefe02691f660904a0c4c83d79b30bde047e3bfcf439",
+    "providers/lm_native/src/native/cuda/blas.h": "e9adf0b97b550530bcb1eaafec8a1f3cf8629cfcaa7ff30e6f5faf47d6051b85",
+    "providers/lm_native/src/native/cuda/blas_utils.h": "550a02504a550c4717b9565dc124d6e35a77bb40a3fc48c10be04f5d8191bf1d",
+    "providers/lm_native/src/native/cuda/caster.cuh": "fc3bbcb57e68b433361708b3117a1cfcf3a6a19c59998d2c4e00517248d44d64",
+    "providers/lm_native/src/native/cuda/device_buffer.h": "2bbbe6e434c0ee8aa61635fb5ec9d4cf000b07be7bc6dd68b11d1154aa005f78",
+    "providers/lm_native/src/native/cuda/kernel_commons.cuh": "f77f33725fc6bcbecdcc77e59b818c44b5467a84bd80b7b58c2f68681c6e6426",
+    "providers/lm_native/src/native/cuda/nvidia/blas.h": "2e6527d3df5e222f3771813bbc53aef8b15187f0ba703e9171510206b8201389",
+    "providers/lm_native/src/native/cuda/nvidia/blas_utils.h": "f950347e4b11744e5ad90fcccd4db557b92b3907726785d183b104ae6de7f563",
+    "providers/lm_native/src/native/cuda/nvidia/caster.cuh": "ad7eb31188b11d8ce7d910de5eab6ac62a4ebf5d797f142d241bc92c10930b11",
+    "providers/lm_native/src/native/cuda/nvidia/data_type_.h": "f6892293f7208c91d8c869bd27bffeda675d17585eeab371a077c855e382c5d6",
+    "providers/lm_native/src/native/cuda/nvidia/device_property.h": "8a6b6fa033b719b4292d3cef2aa4731d790810493844b3ae462ca2d28f0efc01",
+    "providers/lm_native/src/native/cuda/nvidia/ops/add/kernel.h": "d9a16414fd660a31d3bfb88602bc29982d77d1009deb614423a8747d0342a772",
+    "providers/lm_native/src/native/cuda/nvidia/ops/argmax/kernel.cuh": "5f647bd32dec98efb86d579574b03d30e41e3c96c71f9ea47fcae0cce1a80e53",
+    "providers/lm_native/src/native/cuda/nvidia/ops/argmax/kernel.h": "d8c64e88987a26c88378bb4a7f2ea52c165ebcc7e6fcaf38b145ffc0003a9f9e",
+    "providers/lm_native/src/native/cuda/nvidia/ops/binary_view_capture.h": "54d3020ae7faa2a9fada9c6eea2958835c49bc00a1707626e9c023e253f4b4fb",
+    "providers/lm_native/src/native/cuda/nvidia/ops/cast/kernel.h": "2eaf7793c5b99621eb622b239c2b971b4a61e578cb0a6f5d5cd7b8f642a8b3e2",
+    "providers/lm_native/src/native/cuda/nvidia/ops/cat/kernel.cu": "332cfce302ee8e4cf332759dbf478c9c559116830bb813f83ca2246e8930fc52",
+    "providers/lm_native/src/native/cuda/nvidia/ops/cat/kernel.h": "87f5e17e66ae61b5e7a14043a6657ed994bbba8f7b58e23cb5dbd332a2b02468",
+    "providers/lm_native/src/native/cuda/nvidia/ops/causal_conv1d/kernel.h": "011154fb8315e74e6f7690d8e60d0bb15c6cef5d0393db87dc88b493d33a1ff5",
+    "providers/lm_native/src/native/cuda/nvidia/ops/chunk_gated_delta_rule/chunk_gated_delta_rule_legacy_kernel.cuh": "72d7d7fd6de9647e675c06b14e4a6a15b95964b464dbc289317a396d67d54c11",
+    "providers/lm_native/src/native/cuda/nvidia/ops/chunk_gated_delta_rule/kernel.h": "b3c29e277fbb9d78a5281b8153d3c7a7b46efe51e04f8f97900afaa1dd394f20",
+    "providers/lm_native/src/native/cuda/nvidia/ops/convolution/kernel.h": "b79b49e6888c3d00605e929b444205b27fffeed4c05d9f824aed784fc596e31a",
+    "providers/lm_native/src/native/cuda/nvidia/ops/copy/kernel.h": "3674aa16ef06982290425844e4de49a21d7b2405b0b79207180f994b9838220c",
+    "providers/lm_native/src/native/cuda/nvidia/ops/deepseek_moe/kernel.cu": "8bc4d563c6023fc35deede661e346c27496cbe9fcf243e0452d00f396a5b1638",
+    "providers/lm_native/src/native/cuda/nvidia/ops/deepseek_moe/kernel.h": "6bd0c65b043a8d0f68705edae6ecda062707956373f971fa12bde7981379a866",
+    "providers/lm_native/src/native/cuda/nvidia/ops/embedding/kernel.h": "11b7da5a2dc15d49c42291e83b200a6862062bf1137d96b9a8958dea97932e50",
+    "providers/lm_native/src/native/cuda/nvidia/ops/fill/kernel.h": "42331ada5cb3c8e0c9ac6b11c3fc42fc796359b66389fad42c0857b507350e89",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.cc": "63cb1e666a46ac54d6b138cc4331ef8ff0e40f9e7f37be6c4d081be339e9d7d4",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.h": "afc4d0bf63956ed937edb723a4e2a79caf23b57610cb04464a819a0ddf7f4e56",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_attn_varlen_func/launch.cu.in": "f23f68581cb872a969a3d408a698235fae6f0c00f6365565e3269a337b5fb89f",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.cc": "f9416c08a39c3634967a3d973206e24194bbacd1abc543f9a29f1d225cabbe68",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.h": "f548085f64ed190817d9a1e8672263f5907f192af11758a6084b2ca8c08572f2",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_attn_with_kvcache/launch.cu.in": "2b9181bf8b54d5f3b1ef82d9788588e4065f33f65016916f02eafa91f5cd0b0c",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_common.cc": "08c6e09a51b464082b655d7867840e328125a90ffa2dd7c461f3bac4393ef11b",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_common.h": "65e9070154fbfaa60216e1702bcfdfcbbdf9b88762e15a29af1fb6aba1093995",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_head_dim.h": "9e02d082149ae94c7d1a36a3fe43b437dc20e781d6eaa4e41a6dca34a6671580",
+    "providers/lm_native/src/native/cuda/nvidia/ops/flash_workspace.h": "212ed2d7157e80fc9098fa68efcc5d73d07f3a88af7d16a88b1c666d76b61fa8",
+    "providers/lm_native/src/native/cuda/nvidia/ops/fused_add_rms_norm/kernel.h": "a31112c63d2776dcca0899582fa80ba89602962e6302c54290c10d47cb690007",
+    "providers/lm_native/src/native/cuda/nvidia/ops/fused_gated_delta_net_gating/kernel.h": "ba6e416c093fc1e0e1f578079ad907133b5b26c24d45c6b2503db9b7f351d5c3",
+    "providers/lm_native/src/native/cuda/nvidia/ops/gelu/kernel.h": "79c8af3a40b6396cf50a4488a78be0790e2eb3ea2b16d1c02324b5f21928cdda",
+    "providers/lm_native/src/native/cuda/nvidia/ops/gemm/cublas.h": "5868a1a1b8216adcdb50d4ee4018f11580be0eb3a203cc181a79f838cda1b639",
+    "providers/lm_native/src/native/cuda/nvidia/ops/gemm/handle_owner.h": "376daffbf1646ef910feff906376a313b794b9c7e662e04370c0044f9563c649",
+    "providers/lm_native/src/native/cuda/nvidia/ops/i8_gemm/kernel.cu": "d5d0296f12adcc41dbb66d76293a1db3f770855cda4c91dc1e082fa133b5847f",
+    "providers/lm_native/src/native/cuda/nvidia/ops/i8_gemm/kernel.h": "80f36b2ee0994f87aa7e71aa8b7c05a6a62d67cf73f184f2d4c9d2bfe20f6312",
+    "providers/lm_native/src/native/cuda/nvidia/ops/infini_flash_cuda.h": "d27e42e3198e80e67f276e2a04a220a6ff806616cc2282cec47ce106cacef211",
+    "providers/lm_native/src/native/cuda/nvidia/ops/layer_norm/kernel.cu": "8e53947aadd8812dd1eae852bad937f97e78b2d5b9b45728480ef908738fefcd",
+    "providers/lm_native/src/native/cuda/nvidia/ops/layer_norm/kernel.h": "4d7f10b4651eab7fc949afe3d246327a5ca18cfc544c6778397c0dfa6ed29484",
+    "providers/lm_native/src/native/cuda/nvidia/ops/mamba_selective_scan/kernel.h": "b6b1e86b65b8687ab62d4d6d3af8074c5eef99f3657141d933b8391b0a6c5d40",
+    "providers/lm_native/src/native/cuda/nvidia/ops/moe_align_block_size/kernel.cu": "83b712ad0688b15d09f6f54e0fc68688e7284474617982345fa82661c82c7c31",
+    "providers/lm_native/src/native/cuda/nvidia/ops/moe_align_block_size/kernel.cuh": "23c62582c94cba988de438ef8875741c4ad60947eb61569241a4a1a0b8a28158",
+    "providers/lm_native/src/native/cuda/nvidia/ops/moe_align_block_size/kernel.h": "0017373496890f15af834f3018a589e4edba63d9b3a54e4673048321630b1c71",
+    "providers/lm_native/src/native/cuda/nvidia/ops/moe_fused_dense/kernel.cu": "69e3c2b3519baed69b1af77e23a46ef6cbddce07e004df4bd7eee378a6b49a33",
+    "providers/lm_native/src/native/cuda/nvidia/ops/moe_fused_dense/kernel.h": "f3d2c4ef06426762e8836c9b4aaf349abcb8eabadb5e266b19b039539905f42f",
+    "providers/lm_native/src/native/cuda/nvidia/ops/moe_fused_gate/device_guard.cuh": "c62c69bf6e2654cc58bb16418aa916b08ca3311ac80c06a97b0cb0430577aeac",
+    "providers/lm_native/src/native/cuda/nvidia/ops/moe_fused_gate/kernel.cu": "e38298b5a5783dcaa3bf99f91f0a61bb2732901b5fc2e10ff73a74dbbbce9492",
+    "providers/lm_native/src/native/cuda/nvidia/ops/moe_fused_gate/kernel.h": "bf777c1f0ffc18cad6b6c14b9e01692d60475e369d1024b9e0a5d49ca3e5df43",
+    "providers/lm_native/src/native/cuda/nvidia/ops/mrope/kernel.h": "55dbd6702d617c524b1f01fe4caa103ed6aa4e95e50a5ab991df6d0dcfcd3dac",
+    "providers/lm_native/src/native/cuda/nvidia/ops/mul/kernel.h": "e386dbcc89ffe153a05f177550c43b27f88aea0a2de1f75519ebdef9b0b57273",
+    "providers/lm_native/src/native/cuda/nvidia/ops/mul/scalar.cu": "a86f8475e1f59d1313cf82849965d1ef4385a04313692bb2e3a02c0f0266e678",
+    "providers/lm_native/src/native/cuda/nvidia/ops/mul/scalar.h": "fd2ffdec0caee4f984bf4e318e4b197b007193ec1a0fe3e59bf52b2969438bf4",
+    "providers/lm_native/src/native/cuda/nvidia/ops/pad/kernel.cu": "eab4620d27a840d6217e56decb61b02381afcfe6ac6e18e965f400013127b86d",
+    "providers/lm_native/src/native/cuda/nvidia/ops/pad/kernel.h": "4a8c188b2147f95396edb73d1e27fae4290c1ea37478b8bc4c964c7af69fa7a4",
+    "providers/lm_native/src/native/cuda/nvidia/ops/per_channel_quant_i8/kernel.cu": "c96fd4a4d2a4c9976d3128735792084192cbb9d5f698095ec75179b8f386bfb1",
+    "providers/lm_native/src/native/cuda/nvidia/ops/per_channel_quant_i8/kernel.h": "fb7b19a8ef8b7a37ba505eca206a41b7ba69b997affa03e4b969bf486d40958a",
+    "providers/lm_native/src/native/cuda/nvidia/ops/per_tensor_i8/kernel.cu": "1ef9ca196b73b2f9b72277dda2b1af0978f30f2ff04762bd5e3b5b6f53e15abd",
+    "providers/lm_native/src/native/cuda/nvidia/ops/per_tensor_i8/kernel.h": "f5faabbb626686f596a78319e059584e8da2c77bc06eca38759541e0c8475412",
+    "providers/lm_native/src/native/cuda/nvidia/ops/quick_gelu/kernel.cu": "78d556fb0a20d0880d98877acb637bb78c05bff8db8cc208ee3ef7468fc0197e",
+    "providers/lm_native/src/native/cuda/nvidia/ops/quick_gelu/kernel.h": "e9f772b8f22837ce8f9628dcd859ee1bb8f2147f3c9170fdaf75ff6ff8cf88c4",
+    "providers/lm_native/src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/kernel.h": "e7794f4de1883b57a49c47f19261f2eeb19feba1d2bb956943ff324544bdff83",
+    "providers/lm_native/src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/recurrent_delta_rule_common.cuh": "753029d4a5957736ebbd76fc66e910d4184f15d47594f5c10ae7caab03d2eeb5",
+    "providers/lm_native/src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/recurrent_gated_delta_rule_legacy_kernel.cuh": "36df96c900b2975f4c8ca2ac9646bf8fc47cc0a87119f2d2c36c8b261ae71d01",
+    "providers/lm_native/src/native/cuda/nvidia/ops/relu/kernel.h": "e9ffd352deea01d86b8af0b3dd45f752047a7ba42d8de220e36079a127f2ebde",
+    "providers/lm_native/src/native/cuda/nvidia/ops/reshape_and_cache_flash/kernel.h": "30c274f3927f2506425c7bb87067e30ca513dc42f44dc56311a4db59b929ec2b",
+    "providers/lm_native/src/native/cuda/nvidia/ops/rms_norm/kernel.h": "e742e47639a758bbf26ef4253ba68413ac0cd55b99db04df05762c37d3326e1c",
+    "providers/lm_native/src/native/cuda/nvidia/ops/rotary_embedding/kernel.h": "243ee35b7632876ebac9c17029607349b9a155cb82b74644b6008c5e57372d84",
+    "providers/lm_native/src/native/cuda/nvidia/ops/separate_table_rope/kernel.h": "85bdfd6e9fba5b29c7ef4120795f64cfe3fc5b84b3404f12852e4a25adce81d1",
+    "providers/lm_native/src/native/cuda/nvidia/ops/sigmoid/kernel.h": "1542e293fc89134dbc8470ebac849ec665d03c9d959d609643037cbfa28b6c7c",
+    "providers/lm_native/src/native/cuda/nvidia/ops/silu/kernel.h": "0d8dc3a217df28e5dc40c222e908d7fd825d64747002ec021521ba70f644e844",
+    "providers/lm_native/src/native/cuda/nvidia/ops/silu_and_mul/kernel.h": "bf502cd02ca139635a97a77e2f5c1f2de0b4cd9b1df0373caab827c33ed3e597",
+    "providers/lm_native/src/native/cuda/nvidia/ops/softmax/kernel.h": "0d5a6938d43c8427916c341cf37cb3a5fdee251816d0c885f059c6cc6db4b778",
+    "providers/lm_native/src/native/cuda/nvidia/ops/sum/kernel.cu": "b31ad719f65b55b85494fe11d6e2049e72afd6e9f9c591467cace2b59428d0da",
+    "providers/lm_native/src/native/cuda/nvidia/ops/sum/kernel.h": "ca10906592f3fc32e6b7cb0e4cda3c784b63b0f79aaebf6629518eda398260f7",
+    "providers/lm_native/src/native/cuda/nvidia/ops/take/kernel.cu": "b5a1cd2eb33e8fff8bab934bdb2d9d7624396a5e0a6dd6d43b255b5260d1f561",
+    "providers/lm_native/src/native/cuda/nvidia/ops/take/kernel.h": "672ff08f77e4374fd3d2868aedc95236d2094f9ee063a7e640c3795f9750e0e9",
+    "providers/lm_native/src/native/cuda/nvidia/ops/topk_sigmoid/kernel.cu": "01c6a948bb9c3e6009d6e4d3f85ad9b93895dbd618972bed2dfc6f61ee54ca9f",
+    "providers/lm_native/src/native/cuda/nvidia/ops/topk_sigmoid/kernel.cuh": "61f05812266bb25ab8ac9aba980a45c1fe340d04ac3afa3a3ccc672fc7788853",
+    "providers/lm_native/src/native/cuda/nvidia/ops/topk_sigmoid/kernel.h": "cbbc8e47086f7609729ce0e88c6fae83b66f5e8a92c813a0451ce556f30b73c2",
+    "providers/lm_native/src/native/cuda/nvidia/ops/topk_softmax/kernel.cu": "1e1100517b0d38e7ae09591bcf4a8d27edcf6e22eb9eed6c719c5087d893b3ee",
+    "providers/lm_native/src/native/cuda/nvidia/ops/topk_softmax/kernel.h": "0fda7bbc93250b8aebcb2a35a5e6dbaa0ce3b4d5882e8c09202fbeeea77558cc",
+    "providers/lm_native/src/native/cuda/nvidia/ops/tril/kernel.h": "197150c0603e314f8cc1e84e4e60a6807f436c8da4da02be9d4aeaf5d855745d",
+    "providers/lm_native/src/native/cuda/nvidia/ops/triu/kernel.h": "743cce0f615116f8669a4756c18510f06cf10c57ada80611ff58ea83e1012c7d",
+    "providers/lm_native/src/native/cuda/nvidia/ops/upsample_bilinear2d/kernel.cu": "5075e1e6e642ecea7357a04fe1ee0633131feb3b289f705c41170c9c000a371f",
+    "providers/lm_native/src/native/cuda/nvidia/ops/upsample_bilinear2d/kernel.h": "6a13b0130ffc5c6eb8eac43de1de36a83d0e9687ab375a8438b29dc742ab79a5",
+    "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/gemm.cu": "a126f2d2e3d885e33c0ac993754925b869291ba9fc6271de99fe26747c557467",
+    "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/kernel.h": "3daabbbff5641907d4ba9615db40857b9e4c1529cab9f70f8d8d1ebe1dbe5d24",
+    "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/launch.h": "c7e6e99a7fc6e491dcc2b0693e9edec501230feebb415b612dbc58a265704b3d",
+    "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/marlin_check.h": "ea8402088b15973dacc7eff2175d730603aa067bc0be6807ff9f84f0c23989bb",
+    "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/parameters.cu": "3a0a7b96dd1d31146ce7e019b481b41fcbcd1fa9d72e6218fce74f567b6b67fd",
+    "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/repack.cc": "dd7cf246bc97a70fc6cbdd204b799617f2cf7da730a982b7214975127e78a3ea",
+    "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/repack_awq.cu": "0ae46f4c5d58e7b1f8d2a698223a40d423e18da47af06af69601c43afb69c063",
+    "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/repack_gptq.cu": "dcebd255da8b6a99da10a7bb0001c5336d5b8d4a906830349e6e69b303619600",
+    "providers/lm_native/src/native/cuda/nvidia/runtime_.h": "0f8f39aebbecf1ceec1fb6042412e1546e2223305608335cfbb6e3f6718e8ff7",
+    "providers/lm_native/src/native/cuda/nvidia/runtime_utils.h": "bdfcb939897475a9e37d5f049703faecb78a2ec96a3e029ea161805538eaa9a4",
+    "providers/lm_native/src/native/cuda/ops/add/kernel.cuh": "db2788f80fcf4eb22cbfff8a2f65d8dde45a3d16cbbe871f1573f4957a7fea18",
+    "providers/lm_native/src/native/cuda/ops/add/kernel.h": "f516901ecaa85f323689c745a8122df44b61be2a13ba0af235d8b934949d66a8",
+    "providers/lm_native/src/native/cuda/ops/convolution/kernel.cuh": "e399ff4b4cdfdbe843ac59299941f7f36a60554052ade5222b8e6976c7776e45",
+    "providers/lm_native/src/native/cuda/ops/convolution/kernel.h": "c70ce5c9e024ea09aaf427636582e88e6e3fc660275a0d532881c9748c6f0d94",
+    "providers/lm_native/src/native/cuda/ops/copy/kernel.cuh": "0da2d3ac9569fd00a206ed653428e639a9a0adaf931aeec4312115699e468d75",
+    "providers/lm_native/src/native/cuda/ops/copy/kernel.h": "add8f72afe60215dd86f52d08bfd8930d67829f384eb56e0d9f244e210f0d898",
+    "providers/lm_native/src/native/cuda/ops/embedding/kernel.cuh": "0722f5b6ae6d2636a2c67ae9c62d2d455a6e9ace054f8f2efeb6024cff50d7a1",
+    "providers/lm_native/src/native/cuda/ops/embedding/kernel.h": "efa8008c765ebdd3969718074a3b9e2714a14bb62a5c17f0e19434274009c48d",
+    "providers/lm_native/src/native/cuda/ops/fill/kernel.cuh": "c563d3bebf9033654b5a2f0655cd06e76a92d726a7071e455aff6ca796f064b0",
+    "providers/lm_native/src/native/cuda/ops/fill/kernel.h": "6c2863382336fdb98eb3eb7f3959348e868fdeb4ddc12b6e38969d3aeef941eb",
+    "providers/lm_native/src/native/cuda/ops/fused_add_rms_norm/kernel.cuh": "d2d19c89bbe9b7dd8fdb65792a2d6a589d3b1fd5824b515e5f1afff2ae4af84b",
+    "providers/lm_native/src/native/cuda/ops/fused_add_rms_norm/kernel.h": "cded9edb788fd12010af6bc0681e61da4a74594850b8b3e38a82c0e79d31fc2c",
+    "providers/lm_native/src/native/cuda/ops/gelu/kernel.h": "cf7e04b162d5c70f3b35a1fff286cbc5cd85aac6acbd0ea883af81ce74e8bc34",
+    "providers/lm_native/src/native/cuda/ops/gelu_infinilm/kernel.cuh": "47aab5a75216e9edc4377c3ef057ea3ee1ea7d7785b22c06e30554f9338f07b2",
+    "providers/lm_native/src/native/cuda/ops/gelutanh_infinilm/kernel.cuh": "0647f41a6ac7faf8df66dee3613d05c8fb5d24a85a16fb74bb4909bd1381c107",
+    "providers/lm_native/src/native/cuda/ops/gemm/blas.h": "9d9e424fc6e890fe6dad857e44c44cc072b0e2f7bc9fa635023c1a5aa20012a4",
+    "providers/lm_native/src/native/cuda/ops/mamba_selective_scan/kernel.h": "b6e7b0a4e4562eaf49f66764bc12580b456d0c62f81ec3ca53af3a3e12136d19",
+    "providers/lm_native/src/native/cuda/ops/mrope/kernel.cuh": "15434f0b9108901d7944f0b7fee98eac6056b70c32eb62fb2cd670a7929961b7",
+    "providers/lm_native/src/native/cuda/ops/mrope/kernel.h": "1eda5d0aba3bf4972ace5eaa5b5bd1151119dae7c761dd7753b90781a05eb267",
+    "providers/lm_native/src/native/cuda/ops/mul/kernel.cuh": "13cf84da7e70980008e9663dd55f4ac10eec2523018a5c795e466c188b364935",
+    "providers/lm_native/src/native/cuda/ops/mul/kernel.h": "4ccd8a3ec332dd2048c4cc5c3fe9056ee09b816d67d539b7316553754139e64d",
+    "providers/lm_native/src/native/cuda/ops/relu/kernel.cuh": "cd3450fa9395126a462cb52c29dd6dd81c7986f37a3843e6dd0fd9561b079794",
+    "providers/lm_native/src/native/cuda/ops/relu/kernel.h": "063c0deedc9d279bc18f50f6cde35ce1e156dac9fa03b9d1ca9bac753bfcc23f",
+    "providers/lm_native/src/native/cuda/ops/reshape_and_cache_flash/kernel.cuh": "71c4508c399080f36651768ac92a04075d6585b888615287399fcd02fb58ce1f",
+    "providers/lm_native/src/native/cuda/ops/reshape_and_cache_flash/kernel.h": "cffc6680280061f3ca2913bc107ecdd8edc698ee81ba517f7a6570b98bd05bfb",
+    "providers/lm_native/src/native/cuda/ops/rms_norm/kernel.cuh": "9402d9af0fe27a8c708b32ffc298e655ebd73d6cf4c6cf747b857916e7fde746",
+    "providers/lm_native/src/native/cuda/ops/rms_norm/kernel.h": "3794a16b8d72a97522051488043455e5effedb352b19d29d49a04744b704971e",
+    "providers/lm_native/src/native/cuda/ops/rotary_embedding/kernel.cuh": "c65e69e03820bf04e79e5dd76585b829ca4490103ca64f0200e1cc3dec524b74",
+    "providers/lm_native/src/native/cuda/ops/rotary_embedding/kernel.h": "c0812f02b1f7bb534597b4f30ef3ee5c74902b3522d6cf8815f5d2f93994e0f2",
+    "providers/lm_native/src/native/cuda/ops/rotary_embedding_infinilm/kernel.cuh": "0121d2e6429f58eb13e75b87c473c267c0bda28ca71dc2c97e642c5e0c783f9e",
+    "providers/lm_native/src/native/cuda/ops/rotary_embedding_infinilm/kernel.h": "2d500dfdf140c58582b87f380bd1058e102a27591e2be64c799f052c9759362e",
+    "providers/lm_native/src/native/cuda/ops/separate_table_rope/kernel.h": "472d2c70ebaaea8f69700092718f69eeb1bca41129a1b1d6f8106d5978dea5d7",
+    "providers/lm_native/src/native/cuda/ops/separate_table_rope/layout.h": "95c273abdc3162097723ca5fd0b37dc0aafb340df00e08801d31919451a075cc",
+    "providers/lm_native/src/native/cuda/ops/sigmoid/kernel.h": "7d00419e60236b8e74c38929bd6da4823b59b5966b3c683f6ddb0ccabb331d9a",
+    "providers/lm_native/src/native/cuda/ops/sigmoid_infinilm/kernel.cuh": "a4fe0e767828d1623bc9be970fe3e293737b6a2a52a459044e7413f92c1cec26",
+    "providers/lm_native/src/native/cuda/ops/silu/kernel.cuh": "f50767e5319849cfde7b89968c74bc0ba49acb71ae93edff8cbbb96ec6e663b6",
+    "providers/lm_native/src/native/cuda/ops/silu/kernel.h": "999e4816d92220571256c25c58d3ab60ceaca1da3e0009d00d6c1851d40b99b9",
+    "providers/lm_native/src/native/cuda/ops/silu_and_mul/kernel.cuh": "d54a84fc0953ee9cb0582b259c0dd8ecc3257935a71e10c0a8f874c558b45c63",
+    "providers/lm_native/src/native/cuda/ops/silu_and_mul/kernel.h": "aed57e29b545ee7a48a1a973b994e9e32903cf51b0e24d9f6970b03ace8b1235",
+    "providers/lm_native/src/native/cuda/ops/softmax/kernel.h": "e8fb72ec1eb228468c494fbb26ae44c445d34f19bd5304f4878abd888106fa12",
+    "providers/lm_native/src/native/cuda/ops/softmax_infinilm/kernel.cuh": "7feda666285aa378c66dd71b1ea7e6e52475eb58e5060f813fc7b96389ea59bd",
+    "providers/lm_native/src/native/cuda/ops/sum/kernel.cuh": "e2438cbac70e86f19b1fc87a67d1178162d1fd1e267149e75a32239b8e93cae7",
+    "providers/lm_native/src/native/cuda/ops/topk_softmax/kernel.cuh": "08ec102797f6e66cc503fa242192442cffb8f8e574a666ac666e0d1a6eaa5b55",
+    "providers/lm_native/src/native/cuda/ops/triangular/kernel.cuh": "7c2e595d52fe36f71ca903644f83bf6a9bd0e1a68e4db47786e3ba372908d5bb",
+    "providers/lm_native/src/native/cuda/ops/triangular/kernel.h": "ef99b0a527ed085bbabd4fbb5ad7463a2bb45bd3124a492763322a635cdb89ea",
+    "providers/lm_native/src/native/cuda/ops/upsample_bilinear2d/kernel.cuh": "4d8c8b903b8a2d191d829d83806ced1cb30426488aee447a05e5cad2f7658df6",
+    "providers/lm_native/src/native/cuda/runtime_utils.h": "3f86e419d8e38c2d102140d6d3390787f6e53d7bd93ab8c727806bd453cac58e",
+    "providers/lm_native/src/runtime.h": "ac5c18f0bb8ba03bca69b205cadda2853e670213b71bf6816cc6f8e7e7b92b9e",
+    "providers/lm_native/src/tensor.h": "ec2bce6417104112d1a1d5ba0c02a61888338a10785c8648a6e872829057b049",
+    "src/legacy.cc": "e59b29713db71c3dddf0ad58aacbeb7b55b5fefdc9faee124cd86699f1b9b0cc",
+    "src/registry.cc": "710b593c41e2d81229eebb6da52d0eb86625105df0c09f5a400919ac0833d8bd",
+    "src/runtime.cc": "9deeb3ccf62fc444b0b41205386e95148f819c0f415f6aef1cbb27ccb268997d",
+    "tests/add_suite.h": "13da1b8681ef3dbdac4d1093dabbb4b02415073a170102d008539e684344b580",
+    "tests/bench_lm_call.cc": "6e78b3d7cac4a1c082d5f8ed70e820cc7a8151925a4663e70606edfb0b6a4371",
+    "tests/fixtures/new_operator/mul.cc": "44d80a119bc6783b1d740a072d86e065c5f1adc1f844f164362240c5c55f6cb3",
+    "tests/fixtures/new_operator/mul.json": "59cadc591b3b9dc9d85c45d55837443fb3cafb50e4d2d5f09d60d8dca2ba8d34",
+    "tests/fixtures/new_operator/mul_suite.json": "9752113a7dca8146da8c3a26edb0e65f47274aaf47034be7576884c70993c7e4",
+    "tests/installed_consumer/CMakeLists.txt": "cb25fd70a9b7ba741c57112ad9f1f9dc8168dd8bb14f593fd68d2fbba1002b9f",
+    "tests/installed_consumer/main.cc": "fbfb49a941edc5735ee18514488b5f0053859ebc26aa63b5b9da885d6aa07911",
+    "tests/lm_nvidia_fixture.h": "0c3faae21e164d2dd014ef00b5fc40ee9f7f800f37ab51412e03ac980ea7275f",
+    "tests/provider_consumer/CMakeLists.txt": "aea0434e7b85552ce8962b390e02ac8e12f87184ec1b9aef99990052b72a19ac",
+    "tests/provider_consumer/main.cc": "dc707718acb25f4c00ee8439e99e287206d1bfdc7ecf3dae2d014c70a3b28c6d",
+    "tests/suite_consumer/CMakeLists.txt": "59278e8f0c88be980b006ba52140d0ac995f461675076c0591e01d3e92507aad",
+    "tests/suites/add.json": "f2d42ba1c78726723f3f405f9bf9681723bc88dd1139dbfe0533c73a75950cbe",
+    "tests/test_codegen.py": "4fbb4f331045a44c80dd9ac91374b067bba0d69a9c788498dc81d4f889b81cec",
+    "tests/test_compat_codegen.py": "48112f89991dd3c239bff15a8e291208f8b4879087a39b866c2c5f2f3ae18a55",
+    "tests/test_compat_runtime.cc": "7e12aded3e19e13211d208ddc3fba4f617c2af0e58b6ef1607ea335ee5d0cc8a",
+    "tests/test_lm_native_attention_sampling.cc": "8c881334edba0cbfda590961677849392aaa591df5fa3aaf7b367eb69fb9f954",
+    "tests/test_lm_native_cpu.cc": "6eaa4c2723519932c66eb032903a34fdf7c491eea145c622694096cc6038f4a5",
+    "tests/test_lm_native_nvidia.cc": "01065f7bf32647ba96a9dc75fa4a5a92f53956f4b445868b37c2af8694d333c3",
+    "tests/test_lm_native_state.cc": "9c55a826ecf01dcf4374053d037dcd95d8776b4b53d642b263d0cb5470be21ed",
+    "tests/test_lm_native_w4.cc": "a0a465c9d563db083e2b60b523f9bda1fbfe155158915106d4e8250ddaec846d",
+    "tests/test_native_migration.py": "a8938b1e15ce5fb3dc94dd428e7e5a9cb1f64aede7f9d2a0bfdc2243c25cb3c6",
+    "tests/test_runtime.cc": "e3097317758dcc7b74f0d66c3cbbd2f3fa818e08cb1d44a3daa7709f0e71e0df",
+    "tests/test_verify_sdk.py": "a9a25a15b15ebb3742ae7448b2d753e2cb3bd68f68f193ab8891fcf78da2722c",
+    "tools/assemble_providers.py": "8a4b4a9959556b4008feaf55716d31b5a449b4e8abe51d12df3d43ad1d477dad",
+    "tools/generate_compat.py": "5d8366e75cf181b7b3efad8f75410eabf9b9aa4a8054317c1915dac1c196ca13",
+    "tools/generate_contracts.py": "fea0eecfd8a841362a9de070205ac649d92703670b5156858a2b9c96261a349a",
+    "tools/generate_native_registration.py": "b6f9e9106b1840da11e317978968b100a5fb1ba11629d61df869299076903a50",
+    "tools/generate_suites.py": "d4f36d857811c51d4ba8fcac8873dfc6cea5834ec7ead5b37bfb1fbe1c4f6887",
+    "tools/migrate_native_sources.py": "2b0361b3086849f3a7861aaea968c83455df919a27c545f41f240169282fa7df",
+    "tools/rt_provenance.py": "8a18fdacbc992e97ec88a5085aa76ed1d2ee9496dc6dc1109388a427ae344c39",
+    "tools/verify_native_inputs.py": "39adad445075be113999dbccb98a44269214d4c83fde9f7b86d8c156673951c3",
+    "tools/verify_sdk.py": "c84a62e0b270936617c98a4f9c9d827826323107b9b11d341c3fa3b744861da1"
+  },
+  "status": "passed"
+}

@@ -1,0 +1,34 @@
+{
+  "artifact": {
+    "archive": ".cache/resource-protocol-old-r2-evidence.tar.gz",
+    "bytes": 46023,
+    "extracted": ".cache/resource-protocol-old-r2-evidence",
+    "files": 15,
+    "manifest_sha256": "17598efa82dc972a7508b24d9c960f3946ff5c4ced1d4adddd6c12476c34ce34",
+    "remote_archive": "/home/whj/infiniops-validation-20261031/resource-protocol-old-r2-evidence.tar.gz",
+    "sha256": "baba5fa7603f408e0781db69edf1a097d630f580a050eb24b6660c53d60d1491"
+  },
+  "fixture_sha256": "f4bb7519f636c3953a876d23f07a62ff20b79dc6cc6f1dec269f48dafd0d4d44",
+  "format_version": 1,
+  "legacy_ops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+  "legacy_passed_cases": [
+    "add_manual_fields_graph",
+    "add_set_handle_only_graph",
+    "add_fields_after_handle_graph",
+    "i8_manual_fields_const_no_handle",
+    "i8_null_workspace_reject_and_recover",
+    "i8_short_workspace_reject_and_recover",
+    "i8_unaligned_workspace_reject_and_recover",
+    "i8_output_workspace_alias_reject_and_recover",
+    "i8_bias_workspace_alias_reject_and_recover",
+    "default_config_disabled_device_error",
+    "default_config_enabled_device_without_provider_error"
+  ],
+  "legacy_report_sha256": "b4d219da82492be5ac93d8d26aed7187050d5e4f4b79c7d5e3d53b40d30e43cd",
+  "prior_failure": "resource-protocol-old-r1 retained: test fixture assigned non-assignable TensorView optional; replaced only with emplace; no oracle/SDK changes.",
+  "scope": "Same-source fixed CPU/NVIDIA profile GPU resource protocol and cold DefaultConfig errors; candidate not yet executed; no performance or whole SDK qualification.",
+  "sdk_qualified": false,
+  "source_path": "tests/test_lm_native_resource_protocol.cc",
+  "source_sha256": "62e84c6780076e40dba352cd8d28576d211fb9850b4f24df3e1b1ad9a0f7fb81",
+  "status": "ORIGINAL_PUBLIC_RESOURCE_PROTOCOL_OBSERVED"
+}

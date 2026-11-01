@@ -1,4 +1,8 @@
 #pragma once
+#include <infini/ops/build_config.h>
+#if INFINIOPS_ENABLE_LM_COMPAT
+#include <infini/ops/compat/generated.h>
+#else
 #include <infini/ops/contracts/add.h>
 
 #include <limits>
@@ -109,3 +113,4 @@ namespace detail {
 INFINIOPS_API Context context_from_handle(const Handle &, Device);
 } // namespace detail
 } // namespace infini::ops
+#endif

@@ -1,0 +1,8 @@
+{
+  "argv": [
+    "lscpu"
+  ],
+  "elapsed_seconds": 0.0632467269897461,
+  "exit_code": 0,
+  "started_unix": 1793478964.7655697
+}

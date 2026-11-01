@@ -6,7 +6,25 @@ InfiniRT
   License: MIT (distributed with the separate InfiniRT SDK)
   The current CPU provider uses InfiniRT public types and links to its library.
 
-This SDK currently contains the CPU binary-broadcast validation implementation.
-Vendor, DSL, quantization and third-party computational providers require their
-own source notices and redistribution inventories when they are incorporated.
-The complete InfiniLM dependency notices are not established by this file.
+Pinned InfiniOps native migration package (optional LM recipe)
+  Direct source: https://github.com/InfiniTensor/InfiniOps
+  Revision: 1ca4777610d77e9063fffdb975ab35da8466104d
+  License: Apache-2.0, with original component notices retained.
+  providers/lm_native/source-manifest.json records every imported source byte.
+  compatibility/infiniops-1ca4777/public-inputs.json records public declaration inputs.
+  providers/lm_native/THIRD_PARTY.txt retains the donor's detailed upstream
+  attribution, including InfiniCore, Marlin, FlashAttention and state/MoE ports.
+  Its LICENSES directory is installed with the SDK without removing original notices.
+
+NVIDIA LM recipe
+  FlashAttention, its private CUTLASS and vLLM/Marlin sources are pinned by the
+  imported source-acquisition CMake files. Preparation patches are applied only
+  in the build directory; original numerical compilation options are retained.
+  Native sampling consumes the fixed FlashInfer sampling.so and libtvm_ffi.so.
+  Source/binary provenance and actual artifact hashes are recorded under
+  verification/baseline/a100-sdk-build-inputs.lock.json. That record explicitly
+  distinguishes verified deployed binary inputs from original wheel archives.
+  Packaging includes the original third-party attribution and component notices.
+
+DSL AOT providers and further third-party packages are not implemented by this
+migration recipe and require their own notices when incorporated.

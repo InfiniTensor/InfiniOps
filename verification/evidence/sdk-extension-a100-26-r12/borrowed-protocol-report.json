@@ -1,0 +1,43 @@
+{
+  "command": [
+    "C:/Software/Perl/c/bin/g++.exe",
+    "-std=c++17",
+    "-O1",
+    "-fopenmp",
+    "-DWITH_CPU=1",
+    "-DINFINIOPS_BUILDING_LIBRARY=1",
+    "-IC:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\include",
+    "-IC:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\include",
+    "-IC:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\providers\\lm_native\\src",
+    "-IC:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\rt-prefix\\include",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\tests\\test_compat_runtime.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\src\\runtime.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\src\\compat_add.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\src\\compat_gemm.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\src\\compat_copy.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\src\\compat_cast.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\src\\compat_fill.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\src\\compat_cat.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\src\\compat_topk_softmax.cc",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\src\\compat_row_l2_normalize.cc",
+    "-LC:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\rt-prefix\\lib",
+    "-linfinirt",
+    "-o",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\compat-borrowed-stability\\test.exe"
+  ],
+  "source_sha256_before": {
+    "include/infini/ops/compat/contract.h": "219ecb4824b1b698bf0ac13245c9abb65caf1cafb16a2e1b9c5187a736f1b6e7",
+    "include/infini/ops/provider_sdk.h": "e0265acd8894ae4bb382dd23e727ca229d2ed888734cb7e6960b5c30a5936cf3",
+    "tests/test_compat_runtime.cc": "7e12aded3e19e13211d208ddc3fba4f617c2af0e58b6ef1607ea335ee5d0cc8a",
+    "tools/generate_compat.py": "5d8366e75cf181b7b3efad8f75410eabf9b9aa4a8054317c1915dac1c196ca13"
+  },
+  "compile_returncode": 0,
+  "execute_returncode": 0,
+  "source_sha256_after": {
+    "include/infini/ops/compat/contract.h": "219ecb4824b1b698bf0ac13245c9abb65caf1cafb16a2e1b9c5187a736f1b6e7",
+    "include/infini/ops/provider_sdk.h": "e0265acd8894ae4bb382dd23e727ca229d2ed888734cb7e6960b5c30a5936cf3",
+    "tests/test_compat_runtime.cc": "7e12aded3e19e13211d208ddc3fba4f617c2af0e58b6ef1607ea335ee5d0cc8a",
+    "tools/generate_compat.py": "5d8366e75cf181b7b3efad8f75410eabf9b9aa4a8054317c1915dac1c196ca13"
+  },
+  "source_unchanged": true
+}

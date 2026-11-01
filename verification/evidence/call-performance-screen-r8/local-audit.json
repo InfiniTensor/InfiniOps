@@ -1,0 +1,10 @@
+{
+  "status": "LOCAL_HASHES_VERIFIED",
+  "sdk_qualified": false,
+  "files_verified": 706,
+  "archive_sha256": "6142f24a861788443645517af494feeee8ce1898920611d7254ae9ad44737d32",
+  "archive_bytes": 1006192,
+  "candidate_ops_sha256": "47c7f07fe0dc9cc98c7102a64e6f5761ff95d35fc5120f5aa5e1ae2843f45125",
+  "candidate_source_sha256": "ea869d94df3b45304e0b14aa2779056ea888f6f8e5340bd2adfa8dfacfce2ca5",
+  "preserved_harness_failure": "postflight/report.json compares build/install hashes before CMake RPATH rewrite; corrected in postflight-r2 without altering the artifact"
+}

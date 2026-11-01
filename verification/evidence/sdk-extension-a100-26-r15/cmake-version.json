@@ -1,0 +1,14 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "--version"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 0.1642930619418621,
+  "exit_code": 0,
+  "expected_rejection": null,
+  "expected_result_observed": true,
+  "label": "cmake-version",
+  "log": "cmake-version.log",
+  "log_sha256": "f6e81c2559f3ce00c5fdad01d7b226c301f5d6b07ee04f65db6dbfdc1cc5970b"
+}

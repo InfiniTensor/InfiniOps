@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "ldd",
+    "/home/whj/infiniops-validation-20261031/call-performance-cpu-r3/legacy/bench_lm_call"
+  ],
+  "elapsed_seconds": 0.005136728286743164,
+  "exit_code": 0,
+  "started_unix": 1793475899.9398189
+}

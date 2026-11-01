@@ -1,0 +1,11 @@
+RUN gpu_live_config_full_short_rejection_and_restore
+PASS gpu_live_config_full_short_rejection_and_restore
+RUN gpu_setter_uses_clone_dynamic_value_and_owns_it
+PASS gpu_setter_uses_clone_dynamic_value_and_owns_it
+RUN gpu_throwing_setter_preserves_full_and_null_restores_default
+PASS gpu_throwing_setter_preserves_full_and_null_restores_default
+RUN gpu_make_qualifies_source_then_clones_once
+PASS gpu_make_qualifies_source_then_clones_once
+RUN gpu_instance_setter_does_not_modify_other_instance_or_call
+PASS gpu_instance_setter_does_not_modify_other_instance_or_call
+{"status":"PASS","device":"gpu","passed":5,"failed":0,"performance_qualified":false}

@@ -1,5 +1,9 @@
 # 独立架构验收审核
 
+> 第1–10节保留2026-10-31早期快照及历史发现。当前实施已经迁入完整固定LM配方；
+> 请同时阅读第11节和STATUS.md，不能将早期“缺52个入口”作为当前状态，亦不能
+> 因接口迁入而推定完整替换资格已取得。
+
 审查日期：2026-10-31。审查者：稳定性与验收智能体。范围：新增算子、out-of-tree
 源码实现、共享测试、运行时对象协议以及真实 LM 接入的前置条件。
 
@@ -164,3 +168,125 @@ B01 的修复不得把原 Handle 的借用上下文缓存到超出提交生命�
   防止放宽公共device域后把GPU Tensor交给CPU实现。
 - 本轮发现Linux ELF内部组装函数可被外部消费者同名符号抢占，r5实测混用失败。
   内部符号隔离及custom/global混用回归进入r6；公开SDK导出及RTTI不作全局隐藏。
+
+## 11. 2026-11-01固定LM完整接入及性能复审
+
+三个独立专家分别负责公共接口/插件、稳定性/验收和构建/实机接入。迁移与试验代码
+均在当前单仓库；verification保持安装后黑盒消费边界。原生产checkout和旧SDK不变。
+
+### 已实际关闭或推进的缺口
+
+- B01/B02：r12扩展验证40条实际命令通过，安装消费、三文件新契约、外部provider、
+  helper TU及删除重配完整执行。借用Args不被Plan保存，元数据和Config独立拥有；
+  运行supports、重入、异常恢复、active clear有独立C++探针。限CPU二元扩展域。
+- B03：完整CPU13/NVIDIA51原实现条目迁入；Attention/采样/I8/W4/MoE/循环状态及
+  GPU Graph基础fixture实际执行。原生源码和编译输入由192文件hash锁保护。
+- B04编译/打包：53类63正式重载生成桥；139/139原LM生产TU零修改编译、严格链接、
+  wheel和隔离加载通过。新SDK的RT/CCL/SAM/TVM与旧版相同，Ops来自新构建，无旧DSO回退。
+- B04代表执行：Qwen3-14B TP1/TP2×eager/Graph四组各8步，32份完整logits逐位相同；
+  仅rank0有Graph公开观测。不代表所有模型/并行/状态/服务矩阵已通过。
+- 构建闭环：独立原SDK可重建；完整旧SDK压缩包和wheel已保存，隔离解包逐文件一致并加载。
+
+证据参见verification/baseline中的SDK/LM构建、模型对照与恢复报告，以及
+verification/evidence/sdk-extension-a100-26-r12/。原失败报告和r6证据不覆盖重写。
+
+### 架构判断和未解决的边界
+
+当前兼容路径已经满足“公共声明与实现分离、唯一Registry/Plan、稳定旧slot、
+Call和Make共用选择、不回调旧调度器”。准备实例按类型执行，不逐次字符串查找。
+导入原核和厂商调用不等于导入旧调度系统，源码清单/配置增量负例对此作了实际检查。
+
+固定头文件迁移前端支持复杂重载、optional/list、多输出和typed Config，但它是
+过渡兼容输入。现代JSON语义契约仍限二元规则，旧头不可长期当成最终语义规范。
+普通三文件证明也仍限该规则，不能扩大为任意GPU/DSL/状态算子。最终契约收敛、
+LM模式外部GPU包、DSL AOT、组合provider及Python仍需单独闭环。
+
+### 性能阻断
+
+r1在相同Add64新旧配对中存在明确固定host开销；r2借用Args及无分配metadata匹配
+减少开销后，CPU Call仍约+13.9%、准备实例约+36.8%。GPU提交有小幅变慢信号。
+当前禁止交付。后续候选继续消除缓存的6次shape/stride vector分配和重复native Handle
+Clone，不能删除逐次元数据、supports、workspace校验来换取表面性能。
+
+这些10对初筛用于定位问题，没有正式A/A基线和完整多重比较性能资格。原r1模型结果
+不能自动用于修复后的DSO；最终制品仍须重构LM、重新模型对照，再完成正式性能和长稳。
+B05保持阻断，不能将目前可执行视为最终可替换。
+
+## 12. 2026-11-01对象协议修复与最终r7复验
+
+后续独立旧/新同源检查发现两类真实差异，已完成修复，而不是调整测试去容忍差异。
+
+1. 准备/执行重载不是同一个域。旧Add允许live alpha且full→short回到1.0；
+   RmsNorm/Gemm的short执行使用实例保存值；Fill在不同平台的动态value行为不同。
+   r3曾错误冻结全部参数及重载。生成执行族复用同一个原生实例，CanMake仍只判断
+   构造能力，不作为跨重载执行判断。39项旧规则矩阵在原SDK与r7通过；r4的精确
+   异常文本失败证据仍保存。未获迁移资格的provider继续使用严格同重载路径。
+2. 旧Handle快照与stream/workspace字段独立，set_handle不应同步后两者。
+   r5曾破坏无Handle调用的stream，导致Graph捕获节点数改变。r7按原字段与Clone
+   生命周期绑定；同源11项原/新测试涵盖Graph节点1/0/1、poison/replay、I8
+   4,194,560字节workspace及短/空/错位/别名拒绝和恢复，全部通过。
+
+这些差异表明“使用了统一Context”不能代替兼容对象协议。新增InvocationState与
+类型化执行族属于唯一Plan的兼容执行绑定，不做重新选择、重复prepare、第二套
+缓存或失败换实现。现代typed路径仍执行完整预算和元数据校验。
+
+r7实际完成16/16 CTest、原LM 139 TU全量重编（缓存命中0）、原构建脚本打包及
+隔离加载。该制品上的Qwen四组32份、MoE16份、Mamba16份完整logits与旧版逐位
+一致；GatedDelta两会话16个token一致，但没有完整logits证据。证据与制品身份见
+`verification/baseline/lm-candidate-r7-functional-result.json`。这些小型用例和一个
+本地公开模型权重集不能自动证明25个模型目录、量化模型、视觉、多卡/服务全矩阵。
+
+最终r7的直接新旧Add64配对仍显示CPU Call约+6.5%、prepared约+16.3%，两项
+10/10对更慢；GPU批量host提交亦有额外开销。调查阈值不是允许退化的额度。
+功能结果没有解除B05，原生产SDK没有被替换。
+
+独立Add执行ABI实验只改变provider私有的执行参数视图：prepare继续拥有全部
+元数据，execute同步借用，原数学体和设备kernel不变；六次正确性运行通过。
+复核1183份证据hash和实际r7/control/borrowed三组各60段设备指令，字节一致。
+相对同构控制组CPU约快9–11%，GPU提交约快2–3%。最小DSO也有2–3%CPU差异，
+所以只同意在另一个完整候选限定Add适配，再做全量旧/新对照。实验不是r7修复，
+不得据此批量改写64个provider或宣布性能通过。
+
+## 13. r9固定现有能力闭环与最终独立审核
+
+最终源为r20归档 `a8628dcccc9b120750aa79556da3a931d8564d6ef6d213992dfc1c9d8b27b96d`，
+安装Ops为 `50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822`。
+原192个native与65个公共输入保持精确字节，原生产checkout和旧SDK未切换。
+
+### 本轮实际完成
+
+- 23/23 CTest；独立安装Add CPU/GPU各164、配置CPU9/GPU6、支持域50通过。
+  配置的选择零Clone、构造后唯一Clone、setter即时所有权、旧投影缓存及strict隔离
+  闭环。卷积内部Conv1d继承触发的无执行族编译错误已按PlanState边界修复，新增
+  无公开契约辅助类回归；r19失败及r20成功均保留。
+- 原LM源码/构建脚本零修改，139个生产TU实际编译、缓存命中0、严格链接、wheel
+  和源码外隔离加载。RT/CCL/sampling/TVM字节不变，新Ops实际来自r9产物。
+- 36个成功配置和4个原拒绝完成同源对照：496份完整logits、48个token-only值、
+  16份Eagle真实target hidden逐字节一致。25目录全部分类，24至少一种有效机制
+  执行；Kimi3固定源码本身无条件抛SiTU错误，保留该拒绝而不改变激活来冒充支持。
+- 独立稳定性智能体直接重验原始tar、wheel native payload、139条编译命令及实际
+  `.npy`数据，并从fixture model_type重新映射25目录；没有仅采纳构建智能体的汇总。
+  SDK证据722份payload逐hash相符，old/r7/r9的180个设备段逐字节复核一致。
+
+模型原始大包含1655份payload与1份manifest。结果及全部身份见
+`verification/baseline/lm-candidate-r9-functional-result.json`，逐目录界限见
+`docs/LM-COVERAGE.md`。Qwen仅每配置一个8步请求，reset属于小型用例；W4 CPU
+post-load字节、循环模型全logits、完整视觉/视频与speculative调度不计为通过。
+
+### 性能与保留边界
+
+r9 Add64直接旧/新十对：CPU Call/prepared配对中位比约0.924/0.953，几何均值比约
+0.92425/0.94984；两项十对均更快。
+GPU区间均跨1，部分上界大于1%分辨率；prepared逐次同步上界1.07165，仍是证据
+不足。不能宣称正式无回退或用CPU收益抵消GPU不确定性。本轮保持核心冻结，没有
+再混入移除虚调用、改变所有权或删除校验的优化。
+
+最后接口/插件专家未发现固定64实现及受保护LM调用域的新阻断，保留一项查询
+边界：选择与Registry校验仍会重复查询supports；接入契约要求能力查询纯且幂等，
+不承诺非幂等自定义回调的调用次数与旧一致。普通新provider不自动获得pinned
+资格，混合AUTO域、opaque属性、legacy setter后strict拒绝均明确区分。若后续消除
+重复查询，应使用同一核心的已验证选择证据，另作协议和冷路径性能验收。
+
+本轮完成固定LM现有能力所需的实现迁入与安装/全编/模型对照；B05及正式S4/S5
+仍未解除。长上下文、多卡/PP完整矩阵、服务/KV/RNG状态、性能、长稳与恢复门槛
+依然适用。不得把本节或任何局部通过替代最终架构和发布验收。

@@ -1,0 +1,98 @@
+{
+  "artifacts": {
+    "candidate": {
+      "binary_sha256": "48041174830b6d950bd052081b90e63fd03458934411f072567c859214f9cace",
+      "infiniops_sha256": "a85289fdfdf68080add7c017b12929e8a4c70a63178766796b29d4ec26212f9f",
+      "rows": [
+        {
+          "case": "add_alpha_1_to_2",
+          "error": "prepared tensor metadata changed",
+          "status": "REJECTED"
+        },
+        {
+          "case": "rms_norm_eps_0_25_to_1_25",
+          "error": "prepared tensor metadata changed",
+          "status": "REJECTED"
+        },
+        {
+          "case": "gemm_alpha_1_to_2",
+          "error": "prepared tensor metadata changed",
+          "status": "REJECTED"
+        },
+        {
+          "case": "gemm_beta_0_to_3_original_ignored",
+          "error": "prepared tensor metadata changed",
+          "status": "REJECTED"
+        },
+        {
+          "case": "gemm_trans_a_square_0_to_1",
+          "error": "prepared tensor metadata changed",
+          "status": "REJECTED"
+        },
+        {
+          "case": "fill_value_1_to_2_expected_original_rejection",
+          "error": "prepared tensor metadata changed",
+          "status": "REJECTED"
+        }
+      ]
+    },
+    "legacy": {
+      "binary_sha256": "e5b73e89dcdd7b662f93a28d96f632ba3a871b86b1f8397b4051cd305aa2a458",
+      "infiniops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+      "rows": [
+        {
+          "case": "add_alpha_1_to_2",
+          "golden_verified": true,
+          "output": [
+            5,
+            11
+          ],
+          "status": "ACCEPTED"
+        },
+        {
+          "case": "rms_norm_eps_0_25_to_1_25",
+          "golden_verified": true,
+          "output": [
+            0.4,
+            1.2
+          ],
+          "status": "ACCEPTED"
+        },
+        {
+          "case": "gemm_alpha_1_to_2",
+          "golden_verified": true,
+          "output": [
+            12
+          ],
+          "status": "ACCEPTED"
+        },
+        {
+          "case": "gemm_beta_0_to_3_original_ignored",
+          "golden_verified": true,
+          "output": [
+            6
+          ],
+          "status": "ACCEPTED"
+        },
+        {
+          "case": "gemm_trans_a_square_0_to_1",
+          "golden_verified": true,
+          "output": [
+            26,
+            30,
+            38,
+            44
+          ],
+          "status": "ACCEPTED"
+        },
+        {
+          "case": "fill_value_1_to_2_expected_original_rejection",
+          "error": "CPU Fill metadata/value changed after Make",
+          "status": "REJECTED"
+        }
+      ]
+    }
+  },
+  "purpose": "same-source public prepared scalar compatibility probe",
+  "source_sha256": "2ed805e805de6a9729a82af588568cf0d5d904664f74f5ef1cb9824ea6cdf14b"
+}

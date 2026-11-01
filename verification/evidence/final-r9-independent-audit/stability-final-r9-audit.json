@@ -1,0 +1,463 @@
+{
+  "reviewer": "stability_expert",
+  "sdk_qualified": false,
+  "model_archive": {
+    "sha256": "1278e0c956c2a8a5e5e04eb8cb681abcdab7ff4868c2508b6b95591f9b107f47",
+    "payload_files_independently_checked_in_tar_and_extracted": 1655,
+    "manifest_separately_checked": true,
+    "total_regular_files": 1656
+  },
+  "build": {
+    "actual_unique_compile_commands": {
+      "infinilm_runtime": 12,
+      "_infinilm": 127
+    },
+    "cache_hits": 0,
+    "native_payloads_checked_from_actual_wheel": {
+      "_infinilm.cpython-312-x86_64-linux-gnu.so": "16740c8d4f1289980cbf9c0585825eca6b513becc819360d5a0dcf5bcfa467eb",
+      "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+      "infinilm/_lib/libinfinilm_runtime.so": "82d2bb8457b5793c5eff2f3860b8397c5aab0fe0ab684d1bb373544dc45e1f2f",
+      "infinilm/_lib/libinfiniops.so": "50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822",
+      "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+      "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+      "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+    },
+    "wheel_sha256": "bc44efbfbedc8025127c0af561ad97a3b2541943b56a6cc18905708774fc7af3"
+  },
+  "functional": {
+    "counts_independent": {
+      "full_logits": 496,
+      "successful_configurations": 36,
+      "token_only_configurations": 3,
+      "token_only_values": 48,
+      "target_hidden_pairs": 16
+    },
+    "rejections": [
+      {
+        "candidate": "lm-coverage-candidate-r9\\qwen3_kv_i8-original-rejection-r2\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\qwen3_kv_i8\\report.json",
+        "error": "KV tensors and scales must belong to Runtime device",
+        "stage": "forward_after_load"
+      },
+      {
+        "candidate": "lm-coverage-candidate-r9\\kimi3_mla_dense-original-rejection-r9\\report.json",
+        "baseline": "lm-coverage-extension-r9\\runs\\kimi3_mla_dense\\report.json",
+        "error": "requested operator implementation does not support these parameters",
+        "stage": "forward_after_load"
+      },
+      {
+        "candidate": "lm-coverage-candidate-r9\\kimi3_mla_dense-original-rejection-r10\\report.json",
+        "baseline": "lm-coverage-extension-r10\\runs\\kimi3_mla_dense\\report.json",
+        "error": "SiTU activation requires an InfiniOps implementation",
+        "stage": "forward_after_load"
+      },
+      {
+        "candidate": "lm-final-r9-preparation\\extension-deepseek-v2-nonzero-qlora-constructor-rejection.log",
+        "baseline": "lm-coverage-extension-r5\\logs\\prepare-deepseek_v2_mla.log",
+        "error": "DeepseekV2MLAAttention: q_lora_rank is not supported yet",
+        "stage": "constructor"
+      }
+    ],
+    "successful_model_directories": [
+      "baichuan",
+      "chatglm",
+      "deepseek",
+      "deepseek_v2",
+      "ernie4_5_vl",
+      "fm9g",
+      "glm4",
+      "gpt2",
+      "internlm3",
+      "kimi_k25",
+      "llama",
+      "mamba",
+      "minicpm4",
+      "minicpm_eagle",
+      "minicpmv",
+      "mistral",
+      "qwen2",
+      "qwen3",
+      "qwen3_5",
+      "qwen3_5_moe",
+      "qwen3_moe",
+      "qwen3_next",
+      "qwen3_vl",
+      "videonsa"
+    ],
+    "compiled_model_directories": [
+      "baichuan",
+      "chatglm",
+      "deepseek",
+      "deepseek_v2",
+      "ernie4_5_vl",
+      "fm9g",
+      "glm4",
+      "gpt2",
+      "internlm3",
+      "kimi_k25",
+      "kimi_k3",
+      "llama",
+      "mamba",
+      "minicpm4",
+      "minicpm_eagle",
+      "minicpmv",
+      "mistral",
+      "qwen2",
+      "qwen3",
+      "qwen3_5",
+      "qwen3_5_moe",
+      "qwen3_moe",
+      "qwen3_next",
+      "qwen3_vl",
+      "videonsa"
+    ],
+    "configurations": [
+      {
+        "category": "qwen",
+        "candidate": "model-candidate-tp1-eager-r9\\report.json",
+        "baseline": "model-legacy-tp1-eager-r2\\report.json"
+      },
+      {
+        "category": "qwen",
+        "candidate": "model-candidate-tp1-graph-r9\\report.json",
+        "baseline": "model-legacy-tp1-graph-r2\\report.json"
+      },
+      {
+        "category": "qwen",
+        "candidate": "model-candidate-tp2-eager-r9\\report.json",
+        "baseline": "model-legacy-tp2-eager-r2\\report.json"
+      },
+      {
+        "category": "qwen",
+        "candidate": "model-candidate-tp2-graph-r9\\report.json",
+        "baseline": "model-legacy-tp2-graph-r2\\report.json"
+      },
+      {
+        "category": "synthetic",
+        "candidate": "small-fixture-candidate-r9\\moe\\report.json",
+        "baseline": "small-fixture-legacy-r5\\moe\\report.json"
+      },
+      {
+        "category": "synthetic",
+        "candidate": "small-fixture-candidate-r9\\gated_delta\\report.json",
+        "baseline": "small-fixture-legacy-r5\\gated_delta\\report.json"
+      },
+      {
+        "category": "synthetic",
+        "candidate": "small-fixture-candidate-r9\\mamba\\report.json",
+        "baseline": "small-fixture-legacy-r5\\mamba\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\mistral_window\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\mistral_window\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\gpt2\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\gpt2\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen3_paged\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\qwen3_paged\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen3_flash\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\qwen3_flash\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen3_i8\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\qwen3_i8\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen3_awq\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\qwen3_awq\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen3_gptq\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\qwen3_gptq\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen3_vl_text\\report.json",
+        "baseline": "lm-coverage-extension-r2\\old\\qwen3_vl_text\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\minicpmv_pixels\\report.json",
+        "baseline": "lm-coverage-extension-r3\\old\\minicpmv_pixels\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\llama\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\llama\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen2_bias\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\qwen2_bias\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\internlm3\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\internlm3\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\fm9g_mup\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\fm9g_mup\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\minicpm4_mup\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\minicpm4_mup\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\baichuan_fused\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\baichuan_fused\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\glm4_fused\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\glm4_fused\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\chatglm_fused\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\chatglm_fused\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\deepseek_dense\\report.json",
+        "baseline": "lm-coverage-extension-r4\\old\\deepseek_dense\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen3_fp32\\report.json",
+        "baseline": "lm-coverage-extension-r5\\old\\qwen3_fp32\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\deepseek_v2_attention\\report.json",
+        "baseline": "lm-coverage-extension-r5\\old\\deepseek_v2_attention\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\moe_sigmoid\\report.json",
+        "baseline": "lm-coverage-extension-r5\\old\\moe_sigmoid\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\moe_fused_gate\\report.json",
+        "baseline": "lm-coverage-extension-r5\\old\\moe_fused_gate\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\deepseek_v2_mla\\report.json",
+        "baseline": "lm-coverage-extension-r6\\old\\deepseek_v2_mla\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen35_text\\report.json",
+        "baseline": "lm-coverage-extension-r7\\old\\qwen35_text\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\qwen35_moe_text\\report.json",
+        "baseline": "lm-coverage-extension-r7\\old\\qwen35_moe_text\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\ernie_text_dense\\report.json",
+        "baseline": "lm-coverage-extension-r9\\runs\\ernie_text_dense\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\kimi25_text_dense\\report.json",
+        "baseline": "lm-coverage-extension-r9\\runs\\kimi25_text_dense\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\videonsa_static\\report.json",
+        "baseline": "lm-coverage-extension-r10\\runs\\videonsa_static\\report.json"
+      },
+      {
+        "category": "extended",
+        "candidate": "lm-coverage-candidate-r9\\minicpm_eagle_target\\report.json",
+        "baseline": "lm-coverage-extension-r10\\runs\\minicpm_eagle_target\\report.json"
+      }
+    ],
+    "raw_checkpoint_tensor_hashes_checked": 1171,
+    "qwen_requests": {
+      "configurations": [
+        [
+          1,
+          false
+        ],
+        [
+          1,
+          true
+        ],
+        [
+          2,
+          false
+        ],
+        [
+          2,
+          true
+        ]
+      ],
+      "steps_per_single_request": 8,
+      "reset_observed": false
+    }
+  },
+  "sdk": {
+    "raw_payload_hashes_checked": 722,
+    "current_core_test_build_inputs_matching_overlay": 330,
+    "ctest_passed": 23,
+    "installed_configuration_cases": {
+      "cpu": 9,
+      "gpu": 6
+    },
+    "installed_add_cases_per_device": 164,
+    "capability_checks_without_execution": 50,
+    "old_r7_r9_add_sm80_device_sections_directly_byte_compared": 60,
+    "postflight_commands": 13,
+    "private_add_adapter_symbols_not_exported": true
+  },
+  "performance": {
+    "cpu": {
+      "qualification": "NOT_EVALUATED",
+      "metrics": {
+        "cpu/call/cpu_complete/completed_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 0.924250284839388,
+          "slower_pairs": 0,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9158358637563483,
+            0.9338110691324951
+          ]
+        },
+        "cpu/call/cpu_complete/host_loop_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 0.9242502932033253,
+          "slower_pairs": 0,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9158359149979374,
+            0.9338111220997758
+          ]
+        },
+        "cpu/prepared/cpu_complete/completed_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 0.9498448839615974,
+          "slower_pairs": 0,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9401080441092184,
+            0.959337070328164
+          ]
+        },
+        "cpu/prepared/cpu_complete/host_loop_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 0.9498448617672446,
+          "slower_pairs": 0,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9401081337055196,
+            0.9593369620943683
+          ]
+        }
+      }
+    },
+    "gpu": {
+      "qualification": "NOT_EVALUATED",
+      "metrics": {
+        "gpu/call/batch/completed_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 1.0058030358928918,
+          "slower_pairs": 4,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9901924130498566,
+            1.0295569775250464
+          ]
+        },
+        "gpu/call/batch/host_loop_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 1.0058023990386966,
+          "slower_pairs": 4,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9901779670428822,
+            1.029569760018927
+          ]
+        },
+        "gpu/prepared/batch/completed_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 1.0030231786143586,
+          "slower_pairs": 7,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9990698376427718,
+            1.0076392838863522
+          ]
+        },
+        "gpu/prepared/batch/host_loop_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 1.003160280826473,
+          "slower_pairs": 7,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9990404735626738,
+            1.0078989199016097
+          ]
+        },
+        "gpu/call/per_call_sync/completed_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 1.0021953249914126,
+          "slower_pairs": 7,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.9985588072569389,
+            1.0056197922203842
+          ]
+        },
+        "gpu/call/per_call_sync/host_loop_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 1.00219099809275,
+          "slower_pairs": 7,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.998557776961524,
+            1.0056146260067305
+          ]
+        },
+        "gpu/prepared/per_call_sync/completed_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 1.0248452517812963,
+          "slower_pairs": 8,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.999781829610626,
+            1.071645810587634
+          ]
+        },
+        "gpu/prepared/per_call_sync/host_loop_ns_per_op": {
+          "pairs": 10,
+          "geometric_mean_ratio_recomputed": 1.0248486643205934,
+          "slower_pairs": 8,
+          "reported_exploratory_bootstrap_95_ci": [
+            0.999782351670268,
+            1.0716546389147392
+          ]
+        }
+      }
+    }
+  },
+  "limitations": [
+    "Read-only independent audit of recorded runs and archived bytes; no new hardware execution.",
+    "36 selected successful configurations plus 4 matching original rejections do not qualify full support domain.",
+    "Qwen four configurations are single eight-step requests; no Qwen reset or per-rank independent Graph observation.",
+    "Token-only recurrent cases do not prove full logits equality; Eagle does not test speculative scheduler.",
+    "Ten-pair exploratory Add performance screens are not frozen AA/noninferiority qualification. All GPU intervals cross 1."
+  ],
+  "status": "INDEPENDENT_ARCHIVE_AND_SELECTED_FUNCTIONAL_AUDIT_PASSED_NO_FORMAL_QUALIFICATION",
+  "audit_script_sha256": "a5c7c369628069f53158b3fedc05a536e71634a1afbd71826f104e7fe987b347"
+}

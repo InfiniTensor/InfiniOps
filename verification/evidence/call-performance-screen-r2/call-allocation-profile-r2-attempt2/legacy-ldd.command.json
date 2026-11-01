@@ -1,0 +1,7 @@
+{
+  "argv": [
+    "ldd",
+    "/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy"
+  ],
+  "returncode": 0
+}

@@ -1,0 +1,103 @@
+{
+  "commands": [
+    {
+      "label": "configure",
+      "argv": [
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\verification\\.cache\\tools\\cmake\\data\\bin\\cmake.exe",
+        "-S",
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next",
+        "-B",
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build",
+        "-G",
+        "MinGW Makefiles",
+        "-DCMAKE_MAKE_PROGRAM=C:/Software/Perl/c/bin/gmake.exe",
+        "-DCMAKE_CXX_COMPILER=C:/Software/Perl/c/bin/g++.exe",
+        "-DCMAKE_PREFIX_PATH=C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\rt-prefix",
+        "-DINFINIOPS_ENABLE_LM_COMPAT=ON",
+        "-DINFINIOPS_ENABLE_NVIDIA=OFF",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_TESTING=ON"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 1.5000240802764893,
+      "log_sha256": "fbd9a48c8c629f5446e8acb8618f391d1c82936a8d3778d692df517b5c381175"
+    },
+    {
+      "label": "build",
+      "argv": [
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\verification\\.cache\\tools\\cmake\\data\\bin\\cmake.exe",
+        "--build",
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build",
+        "--target",
+        "infiniops_lm_config_protocol_tests",
+        "infiniops_legacy_configuration_tests",
+        "infiniops_compat_protocol_tests",
+        "infiniops_legacy_binding_tests",
+        "-j",
+        "4"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 68.49220609664917,
+      "log_sha256": "654112de6728fea6c5f29a60e28a472dc279ec3c28f74814f4c7515f72106c2e"
+    },
+    {
+      "label": "infiniops_lm_config_protocol_tests",
+      "argv": [
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\infiniops_lm_config_protocol_tests.exe",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.028383970260620117,
+      "log_sha256": "03904eab7b97c0248cc8dcdeaf827bd0c66aa319aecb67d3f44418786e4e012d"
+    },
+    {
+      "label": "infiniops_legacy_configuration_tests",
+      "argv": [
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\infiniops_legacy_configuration_tests.exe"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.037034034729003906,
+      "log_sha256": "229803e92ff77d9ea81dfc0574131b7eda22be163164357a3718a899e0b58d1d"
+    },
+    {
+      "label": "infiniops_compat_protocol_tests",
+      "argv": [
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\infiniops_compat_protocol_tests.exe"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.05311703681945801,
+      "log_sha256": "db85e4da539e9fc375fad8bcb429153ee46fcb44fcab2bce581409a761a4deca"
+    },
+    {
+      "label": "infiniops_legacy_binding_tests",
+      "argv": [
+        "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\infiniops_legacy_binding_tests.exe"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.03630256652832031,
+      "log_sha256": "6070aeb08e3e95ef305310abb9e5c1893a50bc7a725f946d9310662e1f7ab93b"
+    }
+  ],
+  "source_sha256_before": {
+    "include/infini/ops/provider_sdk.h": "821f41837cfa1e27ad61e78250e3a2834d824e4c7413a3dd2abe5d3d3763ab60",
+    "include/infini/ops/compat/operator.h": "d684c59f2b6a9a3429fc31e399078fe7296cbaf4237cdd93eb40c7e48a0a4614",
+    "include/infini/ops/compat/contract.h": "817b8d4063e7c0bf633b0f504fee1d0517fd6a31a19b4983ad24d9ea1c0d8dfe",
+    "include/infini/ops/compat/provider.h": "60a4bc4a3f3876846d2570270108ca04fd43de62b5f3cc680e47e55cf4176166",
+    "tools/generate_compat.py": "844d466c668a2db2fe4729119daed047d4c4e0de86bf4b048dff34ae86e2f52c",
+    "tests/test_legacy_configuration.cc": "61d6214cf8dcde369d8b23c48eb8a98734ed3b26595aa95aed91ee8b4f732fa5",
+    "tests/test_lm_config_protocol.cc": "51d5517192ac4e4ab18199b1c788f712ad3444dcab3435b775d5061a519bf6ee",
+    "CMakeLists.txt": "24bf26a62830fb9286eed8b2860717ea67b8edad58596857c93bf2f889760590"
+  },
+  "source_sha256_after": {
+    "include/infini/ops/provider_sdk.h": "821f41837cfa1e27ad61e78250e3a2834d824e4c7413a3dd2abe5d3d3763ab60",
+    "include/infini/ops/compat/operator.h": "d684c59f2b6a9a3429fc31e399078fe7296cbaf4237cdd93eb40c7e48a0a4614",
+    "include/infini/ops/compat/contract.h": "817b8d4063e7c0bf633b0f504fee1d0517fd6a31a19b4983ad24d9ea1c0d8dfe",
+    "include/infini/ops/compat/provider.h": "60a4bc4a3f3876846d2570270108ca04fd43de62b5f3cc680e47e55cf4176166",
+    "tools/generate_compat.py": "844d466c668a2db2fe4729119daed047d4c4e0de86bf4b048dff34ae86e2f52c",
+    "tests/test_legacy_configuration.cc": "61d6214cf8dcde369d8b23c48eb8a98734ed3b26595aa95aed91ee8b4f732fa5",
+    "tests/test_lm_config_protocol.cc": "51d5517192ac4e4ab18199b1c788f712ad3444dcab3435b775d5061a519bf6ee",
+    "CMakeLists.txt": "24bf26a62830fb9286eed8b2860717ea67b8edad58596857c93bf2f889760590"
+  },
+  "source_unchanged": true,
+  "passed": true
+}

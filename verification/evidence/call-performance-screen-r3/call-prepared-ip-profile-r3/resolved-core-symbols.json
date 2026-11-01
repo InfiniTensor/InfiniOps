@@ -1,0 +1,108 @@
+{
+  "legacy": {
+    "purpose": "statistical diagnostic, not exact component timing",
+    "core_samples": 2892,
+    "unresolved_core_samples": 4,
+    "all_samples": 6613,
+    "resolved_core_symbols": [
+      {
+        "symbol": "void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]",
+        "samples": 2673,
+        "share_of_all_samples": 0.4042038409194012,
+        "approx_ns_per_invocation_from_sampling": 268.65787652222895
+      },
+      {
+        "symbol": "auto infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::operator()(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const::{lambda(auto:1)#1}::operator()<infini::ops::TypeTag<float> >(infini::ops::TypeTag<float>) const [clone .isra.0]",
+        "samples": 182,
+        "share_of_all_samples": 0.027521548465144412,
+        "approx_ns_per_invocation_from_sampling": 18.292455490851353
+      },
+      {
+        "symbol": "infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::operator()(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const",
+        "samples": 33,
+        "share_of_all_samples": 0.004990170875548163,
+        "approx_ns_per_invocation_from_sampling": 3.3167639076818385
+      }
+    ]
+  },
+  "candidate": {
+    "purpose": "statistical diagnostic, not exact component timing",
+    "core_samples": 4756,
+    "unresolved_core_samples": 76,
+    "all_samples": 8403,
+    "resolved_core_symbols": [
+      {
+        "symbol": "void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]",
+        "samples": 3423,
+        "share_of_all_samples": 0.4073545162441985,
+        "approx_ns_per_invocation_from_sampling": 343.72959515455193
+      },
+      {
+        "symbol": "infini::rt::detail::ShapeStridesStorage<unsigned long, long, 8ul>::ShapeStridesStorage(infini::rt::detail::ShapeStridesStorage<unsigned long, long, 8ul> const&)",
+        "samples": 363,
+        "share_of_all_samples": 0.043198857550874686,
+        "approx_ns_per_invocation_from_sampling": 36.45160474469832
+      },
+      {
+        "symbol": "infini::ops::compat::TensorSnapshot::matches(infini::rt::TensorView const&) const",
+        "samples": 261,
+        "share_of_all_samples": 0.031060335594430562,
+        "approx_ns_per_invocation_from_sampling": 26.209005064369865
+      },
+      {
+        "symbol": "auto infini::ops::compat::execute_native<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0, true>(infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul> const&, infini::ops::compat::AddOverload0::Args const&)::{lambda((auto:1 const&)...)#1}::operator()<infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView>(infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&) const [clone .isra.0]",
+        "samples": 224,
+        "share_of_all_samples": 0.026657146257289065,
+        "approx_ns_per_invocation_from_sampling": 22.49355223915268
+      },
+      {
+        "symbol": "infini::ops::compat::Binding<infini::ops::Add>::invoke(infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)10, 0ul> const&, infini::ops::Handle const&, infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&)",
+        "samples": 146,
+        "share_of_all_samples": 0.017374747114125906,
+        "approx_ns_per_invocation_from_sampling": 14.660976013019159
+      },
+      {
+        "symbol": "infini::ops::sdk::Plan<infini::ops::compat::AddOverload0>::run(infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&)",
+        "samples": 139,
+        "share_of_all_samples": 0.016541711293585625,
+        "approx_ns_per_invocation_from_sampling": 13.958052505545638
+      },
+      {
+        "symbol": "std::_Function_handler<infini::ops::Support (infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&), infini::ops::compat::add_overload<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0, true>(infini::ops::sdk::Registry&, std::string const&, std::string const&, infini::rt::Device::Type, unsigned long, std::function<infini::ops::Support (infini::ops::Context const&, infini::ops::compat::AddOverload0::Args const&, infini::ops::compat::AddOverload0::Attrs const&)>)::{lambda(infini::ops::Context const&, auto:1 const&, auto:2 const&)#1}>::_M_invoke(std::_Any_data const&, infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&)",
+        "samples": 36,
+        "share_of_all_samples": 0.004284184219921457,
+        "approx_ns_per_invocation_from_sampling": 3.6150351812923955
+      },
+      {
+        "symbol": "infini::ops::compat::ImportedKernel<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0, true>::execute(infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&)",
+        "samples": 33,
+        "share_of_all_samples": 0.003927168868261335,
+        "approx_ns_per_invocation_from_sampling": 3.313782249518029
+      },
+      {
+        "symbol": "infini::rt::Device infini::ops::compat::arguments_device<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&>(std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&)",
+        "samples": 19,
+        "share_of_all_samples": 0.0022610972271807687,
+        "approx_ns_per_invocation_from_sampling": 1.9079352345709863
+      },
+      {
+        "symbol": "std::_Function_handler<infini::ops::WorkspaceLease (unsigned long), infini::ops::compat::context(infini::ops::Handle const&, infini::rt::Device)::{lambda(unsigned long)#1}>::_M_manager(std::_Any_data&, std::_Any_data const&, std::_Manager_operation)",
+        "samples": 15,
+        "share_of_all_samples": 0.001785076758300607,
+        "approx_ns_per_invocation_from_sampling": 1.5062646588718314
+      },
+      {
+        "symbol": "std::_Function_handler<infini::ops::Support (infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&), infini::ops::compat::add_overload<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0>(infini::ops::sdk::Registry&, std::string const&, std::string const&, infini::rt::Device::Type, unsigned long, infini::ops::compat::LegacyInterfaceOnly)::{lambda(infini::ops::Context const&, auto:1 const&, auto:2 const&)#1}>::_M_invoke(std::_Any_data const&, infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&)",
+        "samples": 11,
+        "share_of_all_samples": 0.0013090562894204451,
+        "approx_ns_per_invocation_from_sampling": 1.1045940831726764
+      },
+      {
+        "symbol": "infini::ops::compat::ImportedKernel<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0, true>::workspace_size_in_bytes() const",
+        "samples": 10,
+        "share_of_all_samples": 0.0011900511722004047,
+        "approx_ns_per_invocation_from_sampling": 1.0041764392478876
+      }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "allocation_and_views_ns": 2135,
+    "can_make_ns": 912896,
+    "device": "cpu",
+    "kind": "initialization",
+    "prepare_ns": 20308,
+    "workspace_bytes": 0
+  },
+  {
+    "checksum": -12.75,
+    "completed_ns": 73088642,
+    "completed_ns_per_op": 1461.77284,
+    "completion": "cpu_complete",
+    "device": "cpu",
+    "elements": 64,
+    "host_loop_ns": 73088612,
+    "host_loop_ns_per_op": 1461.77224,
+    "iterations": 50000,
+    "kind": "measurement",
+    "output_verified": true,
+    "path": "call",
+    "warmup_iterations": 2000,
+    "warmup_ns": 2984314
+  },
+  {
+    "checksum": -12.75,
+    "completed_ns": 53855987,
+    "completed_ns_per_op": 1077.11974,
+    "completion": "cpu_complete",
+    "device": "cpu",
+    "elements": 64,
+    "host_loop_ns": 53855957,
+    "host_loop_ns_per_op": 1077.11914,
+    "iterations": 50000,
+    "kind": "measurement",
+    "output_verified": true,
+    "path": "prepared",
+    "warmup_iterations": 2000,
+    "warmup_ns": 2144797
+  }
+]

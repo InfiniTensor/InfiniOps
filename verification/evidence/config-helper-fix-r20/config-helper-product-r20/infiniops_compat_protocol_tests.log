@@ -1,0 +1,1 @@
+PASS compat registry Copy/Cast/Fill/Cat + typed optional multi-output + owning Add/Gemm returns + retained Handle + borrowed arguments and owning metadata + per-Key cache epochs

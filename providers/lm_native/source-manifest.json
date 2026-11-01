@@ -1,0 +1,1813 @@
+{
+  "capabilities": [
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "add",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "argmax",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "cast",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "cat",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "causal_conv1d",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "chunk_gated_delta_rule",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "convolution",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "copy",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "deepseek_moe",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "embedding",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "fill",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "flash_attn_varlen_func",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "flash_attn_with_kvcache",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "fused_add_rms_norm",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "fused_gated_delta_net_gating",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "gelu",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "gemm",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "i8_gemm",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "layer_norm",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "mamba_selective_scan",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "moe_align_block_size",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "moe_fused_dense",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "moe_fused_gate",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "mrope",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "mul",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "pad",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "per_channel_quant_i8",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "per_tensor_dequant_i8",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "per_tensor_quant_i8",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "quick_gelu",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "recurrent_gated_delta_rule",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "relu",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "reshape_and_cache_flash",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "rms_norm",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "rotary_embedding",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu"
+      ],
+      "operator": "row_l2_normalize",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "separate_table_rope",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "sigmoid",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "silu",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "silu_and_mul",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "softmax",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "sum",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "take",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "top_k_top_p_sampling_from_logits",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "topk_sigmoid",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "topk_softmax",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "tril",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "triu",
+      "public_api_only": false
+    },
+    {
+      "devices": [],
+      "operator": "upsample_bicubic2d",
+      "public_api_only": true
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "upsample_bilinear2d",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "w4_marlin_gemm",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "w4_marlin_parameters",
+      "public_api_only": false
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "w4_marlin_repack",
+      "public_api_only": false
+    }
+  ],
+  "external_quoted_includes": [
+    "awq_marlin_repack.cu",
+    "core/scalar_type.hpp",
+    "cublas_v2.h",
+    "flash.h",
+    "flash_fwd_launch_template.h",
+    "gptq_marlin_repack.cu",
+    "marlin.cuh",
+    "num_splits.h"
+  ],
+  "files": [
+    {
+      "destination": "src/caster.h",
+      "sha256": "ae4bee61bdaff3deb129bdf60e2eedb613d5b363ad67073c4d777282f142edde",
+      "source": "src/caster.h"
+    },
+    {
+      "destination": "src/common/generic_utils.h",
+      "sha256": "f28625cee0edc0474dce69bc78308e1de864b3687e52b9ccdac59428713616c1",
+      "source": "src/common/generic_utils.h"
+    },
+    {
+      "destination": "src/common/traits.h",
+      "sha256": "61832b19ce1c9fbe92400a16894e8ade3aecc9cdeb59229671560dc02ef756ae",
+      "source": "src/common/traits.h"
+    },
+    {
+      "destination": "src/data_type.h",
+      "sha256": "023fc976a06d5a0e09b8f64fef80c7e8b86744da28948a441ad790740dc4188a",
+      "source": "src/data_type.h"
+    },
+    {
+      "destination": "src/device.h",
+      "sha256": "fdb14e8887ad178d67284b2c602f32aee80a5d6a7280cb0b60a1099f7d0970a5",
+      "source": "src/device.h"
+    },
+    {
+      "destination": "src/dispatcher.h",
+      "sha256": "4a90e50d4931daed533e0f3ce2228f04d34af22c0f3a1704995194a0b191719b",
+      "source": "src/dispatcher.h"
+    },
+    {
+      "destination": "src/host_range_profiler.h",
+      "sha256": "8992bca36371c70b96cc4ea2c237eee648606880c70b967968f5291510b331af",
+      "source": "src/host_range_profiler.h"
+    },
+    {
+      "destination": "src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.cu",
+      "sha256": "56ebb1acce021b4af94adb281bada0ad1bf740a57ed33bd35768fa9c40e5c3b0",
+      "source": "src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.cu"
+    },
+    {
+      "destination": "src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.h",
+      "sha256": "862df64054d409bee9f7c6cee950e8d215c3471933de10b2ebaf662be00a3e5d",
+      "source": "src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.h"
+    },
+    {
+      "destination": "src/native/cpu/caster_.h",
+      "sha256": "f66f5dc4a20d608da31f214b46a0787618d39c991e3dd4328f57d87d29073fad",
+      "source": "src/native/cpu/caster_.h"
+    },
+    {
+      "destination": "src/native/cpu/dense_view.h",
+      "sha256": "1171d415013171ea5b8cfdd7509990ccd90f17adfa6f4e3285f92c026fe79cfe",
+      "source": "src/native/cpu/dense_view.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/add/add.h",
+      "sha256": "ac6cc81bf7d8048b49eec3fde82b4b8aaa47e30eb0c2171d5943797d933b56e1",
+      "source": "src/native/cpu/ops/add/add.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/cast/cast.h",
+      "sha256": "0a52c3e2a620092b06b9afec1e1bf8793e0c47c18a80440d57c0d941b8f8538e",
+      "source": "src/native/cpu/ops/cast/cast.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/cat/cat.h",
+      "sha256": "da9bea7d841242a2878ca76316ec580e8f26a69ce837aef2bf499b58bde364ae",
+      "source": "src/native/cpu/ops/cat/cat.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/embedding/kernel.h",
+      "sha256": "c9f36d1e19a6c7d8da90038b6d4dcf86370b2e0a72f5b90bcf0e27cd65ed17a4",
+      "source": "src/native/cpu/ops/embedding/kernel.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/fill/fill.h",
+      "sha256": "a83738236af80473b2a83fc117daef86304534f9b89782788d62611d9c904705",
+      "source": "src/native/cpu/ops/fill/fill.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/gemm/gemm.h",
+      "sha256": "22a6fbc60dd9186442d51b5ba1dfd9ee543148d037068462d3ccc1b14bb1d587",
+      "source": "src/native/cpu/ops/gemm/gemm.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/mul/mul.h",
+      "sha256": "a52ffafab5524e33b88d4680dee6fd659efe821ee7d0648d493a86dc7fc2515a",
+      "source": "src/native/cpu/ops/mul/mul.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/mul/scalar.h",
+      "sha256": "835d0545c06494464fdfe85908aff44a58b7c904c35e872056df0c4142b9c801",
+      "source": "src/native/cpu/ops/mul/scalar.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/relu/relu.h",
+      "sha256": "b4f1293f8b8a606543ea53cdde055a59fb08fd53ab640461b686637565a97b3c",
+      "source": "src/native/cpu/ops/relu/relu.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/rms_norm/rms_norm.h",
+      "sha256": "9539bd330d86eb119996726ef4861588b1d788cc288cc71f589eed2875572c0d",
+      "source": "src/native/cpu/ops/rms_norm/rms_norm.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/row_l2_normalize/row_l2_normalize.h",
+      "sha256": "5f598a5092a9ba25fb9b88e2ec426ad4af07899e4d77395b882803e166b1efb4",
+      "source": "src/native/cpu/ops/row_l2_normalize/row_l2_normalize.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/separate_table_rope/kernel.h",
+      "sha256": "f5879b75ed75036823014472d12164b442dee8c0f7b6dec8d7a6304a790214fb",
+      "source": "src/native/cpu/ops/separate_table_rope/kernel.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/separate_table_rope/math.h",
+      "sha256": "9a07fcf7410f7a3b27a567303dd71862354b777a823c0ad151a48b8190be2b7e",
+      "source": "src/native/cpu/ops/separate_table_rope/math.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/silu/silu.h",
+      "sha256": "40785e591a447dc0240086b7cb82019eb84cd3ebe18ee45cc32f86d7fae6190c",
+      "source": "src/native/cpu/ops/silu/silu.h"
+    },
+    {
+      "destination": "src/native/cpu/ops/silu_and_mul/silu_and_mul.h",
+      "sha256": "655679a748928058a07bcefe02691f660904a0c4c83d79b30bde047e3bfcf439",
+      "source": "src/native/cpu/ops/silu_and_mul/silu_and_mul.h"
+    },
+    {
+      "destination": "src/native/cuda/blas.h",
+      "sha256": "e9adf0b97b550530bcb1eaafec8a1f3cf8629cfcaa7ff30e6f5faf47d6051b85",
+      "source": "src/native/cuda/blas.h"
+    },
+    {
+      "destination": "src/native/cuda/blas_utils.h",
+      "sha256": "550a02504a550c4717b9565dc124d6e35a77bb40a3fc48c10be04f5d8191bf1d",
+      "source": "src/native/cuda/blas_utils.h"
+    },
+    {
+      "destination": "src/native/cuda/caster.cuh",
+      "sha256": "fc3bbcb57e68b433361708b3117a1cfcf3a6a19c59998d2c4e00517248d44d64",
+      "source": "src/native/cuda/caster.cuh"
+    },
+    {
+      "destination": "src/native/cuda/device_buffer.h",
+      "sha256": "2bbbe6e434c0ee8aa61635fb5ec9d4cf000b07be7bc6dd68b11d1154aa005f78",
+      "source": "src/native/cuda/device_buffer.h"
+    },
+    {
+      "destination": "src/native/cuda/kernel_commons.cuh",
+      "sha256": "f77f33725fc6bcbecdcc77e59b818c44b5467a84bd80b7b58c2f68681c6e6426",
+      "source": "src/native/cuda/kernel_commons.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/blas.h",
+      "sha256": "2e6527d3df5e222f3771813bbc53aef8b15187f0ba703e9171510206b8201389",
+      "source": "src/native/cuda/nvidia/blas.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/blas_utils.h",
+      "sha256": "f950347e4b11744e5ad90fcccd4db557b92b3907726785d183b104ae6de7f563",
+      "source": "src/native/cuda/nvidia/blas_utils.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/caster.cuh",
+      "sha256": "ad7eb31188b11d8ce7d910de5eab6ac62a4ebf5d797f142d241bc92c10930b11",
+      "source": "src/native/cuda/nvidia/caster.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/data_type_.h",
+      "sha256": "f6892293f7208c91d8c869bd27bffeda675d17585eeab371a077c855e382c5d6",
+      "source": "src/native/cuda/nvidia/data_type_.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/device_property.h",
+      "sha256": "8a6b6fa033b719b4292d3cef2aa4731d790810493844b3ae462ca2d28f0efc01",
+      "source": "src/native/cuda/nvidia/device_property.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/add/kernel.h",
+      "sha256": "d9a16414fd660a31d3bfb88602bc29982d77d1009deb614423a8747d0342a772",
+      "source": "src/native/cuda/nvidia/ops/add/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/argmax/kernel.cuh",
+      "sha256": "5f647bd32dec98efb86d579574b03d30e41e3c96c71f9ea47fcae0cce1a80e53",
+      "source": "src/native/cuda/nvidia/ops/argmax/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/argmax/kernel.h",
+      "sha256": "d8c64e88987a26c88378bb4a7f2ea52c165ebcc7e6fcaf38b145ffc0003a9f9e",
+      "source": "src/native/cuda/nvidia/ops/argmax/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/binary_view_capture.h",
+      "sha256": "54d3020ae7faa2a9fada9c6eea2958835c49bc00a1707626e9c023e253f4b4fb",
+      "source": "src/native/cuda/nvidia/ops/binary_view_capture.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/cast/kernel.h",
+      "sha256": "2eaf7793c5b99621eb622b239c2b971b4a61e578cb0a6f5d5cd7b8f642a8b3e2",
+      "source": "src/native/cuda/nvidia/ops/cast/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/cat/kernel.cu",
+      "sha256": "332cfce302ee8e4cf332759dbf478c9c559116830bb813f83ca2246e8930fc52",
+      "source": "src/native/cuda/nvidia/ops/cat/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/cat/kernel.h",
+      "sha256": "87f5e17e66ae61b5e7a14043a6657ed994bbba8f7b58e23cb5dbd332a2b02468",
+      "source": "src/native/cuda/nvidia/ops/cat/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/causal_conv1d/kernel.h",
+      "sha256": "011154fb8315e74e6f7690d8e60d0bb15c6cef5d0393db87dc88b493d33a1ff5",
+      "source": "src/native/cuda/nvidia/ops/causal_conv1d/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/chunk_gated_delta_rule/chunk_gated_delta_rule_legacy_kernel.cuh",
+      "sha256": "72d7d7fd6de9647e675c06b14e4a6a15b95964b464dbc289317a396d67d54c11",
+      "source": "src/native/cuda/nvidia/ops/chunk_gated_delta_rule/chunk_gated_delta_rule_legacy_kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/chunk_gated_delta_rule/kernel.h",
+      "sha256": "b3c29e277fbb9d78a5281b8153d3c7a7b46efe51e04f8f97900afaa1dd394f20",
+      "source": "src/native/cuda/nvidia/ops/chunk_gated_delta_rule/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/convolution/kernel.h",
+      "sha256": "b79b49e6888c3d00605e929b444205b27fffeed4c05d9f824aed784fc596e31a",
+      "source": "src/native/cuda/nvidia/ops/convolution/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/copy/kernel.h",
+      "sha256": "3674aa16ef06982290425844e4de49a21d7b2405b0b79207180f994b9838220c",
+      "source": "src/native/cuda/nvidia/ops/copy/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/deepseek_moe/kernel.cu",
+      "sha256": "8bc4d563c6023fc35deede661e346c27496cbe9fcf243e0452d00f396a5b1638",
+      "source": "src/native/cuda/nvidia/ops/deepseek_moe/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/deepseek_moe/kernel.h",
+      "sha256": "6bd0c65b043a8d0f68705edae6ecda062707956373f971fa12bde7981379a866",
+      "source": "src/native/cuda/nvidia/ops/deepseek_moe/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/embedding/kernel.h",
+      "sha256": "11b7da5a2dc15d49c42291e83b200a6862062bf1137d96b9a8958dea97932e50",
+      "source": "src/native/cuda/nvidia/ops/embedding/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/fill/kernel.h",
+      "sha256": "42331ada5cb3c8e0c9ac6b11c3fc42fc796359b66389fad42c0857b507350e89",
+      "source": "src/native/cuda/nvidia/ops/fill/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.cc",
+      "sha256": "63cb1e666a46ac54d6b138cc4331ef8ff0e40f9e7f37be6c4d081be339e9d7d4",
+      "source": "src/native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.cc"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.h",
+      "sha256": "afc4d0bf63956ed937edb723a4e2a79caf23b57610cb04464a819a0ddf7f4e56",
+      "source": "src/native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_attn_varlen_func/launch.cu.in",
+      "sha256": "f23f68581cb872a969a3d408a698235fae6f0c00f6365565e3269a337b5fb89f",
+      "source": "src/native/cuda/nvidia/ops/flash_attn_varlen_func/launch.cu.in"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.cc",
+      "sha256": "f9416c08a39c3634967a3d973206e24194bbacd1abc543f9a29f1d225cabbe68",
+      "source": "src/native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.cc"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.h",
+      "sha256": "f548085f64ed190817d9a1e8672263f5907f192af11758a6084b2ca8c08572f2",
+      "source": "src/native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_attn_with_kvcache/launch.cu.in",
+      "sha256": "2b9181bf8b54d5f3b1ef82d9788588e4065f33f65016916f02eafa91f5cd0b0c",
+      "source": "src/native/cuda/nvidia/ops/flash_attn_with_kvcache/launch.cu.in"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_common.cc",
+      "sha256": "08c6e09a51b464082b655d7867840e328125a90ffa2dd7c461f3bac4393ef11b",
+      "source": "src/native/cuda/nvidia/ops/flash_common.cc"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_common.h",
+      "sha256": "65e9070154fbfaa60216e1702bcfdfcbbdf9b88762e15a29af1fb6aba1093995",
+      "source": "src/native/cuda/nvidia/ops/flash_common.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_head_dim.h",
+      "sha256": "9e02d082149ae94c7d1a36a3fe43b437dc20e781d6eaa4e41a6dca34a6671580",
+      "source": "src/native/cuda/nvidia/ops/flash_head_dim.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/flash_workspace.h",
+      "sha256": "212ed2d7157e80fc9098fa68efcc5d73d07f3a88af7d16a88b1c666d76b61fa8",
+      "source": "src/native/cuda/nvidia/ops/flash_workspace.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/fused_add_rms_norm/kernel.h",
+      "sha256": "a31112c63d2776dcca0899582fa80ba89602962e6302c54290c10d47cb690007",
+      "source": "src/native/cuda/nvidia/ops/fused_add_rms_norm/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/fused_gated_delta_net_gating/kernel.h",
+      "sha256": "ba6e416c093fc1e0e1f578079ad907133b5b26c24d45c6b2503db9b7f351d5c3",
+      "source": "src/native/cuda/nvidia/ops/fused_gated_delta_net_gating/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/gelu/kernel.h",
+      "sha256": "79c8af3a40b6396cf50a4488a78be0790e2eb3ea2b16d1c02324b5f21928cdda",
+      "source": "src/native/cuda/nvidia/ops/gelu/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/gemm/cublas.h",
+      "sha256": "5868a1a1b8216adcdb50d4ee4018f11580be0eb3a203cc181a79f838cda1b639",
+      "source": "src/native/cuda/nvidia/ops/gemm/cublas.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/gemm/handle_owner.h",
+      "sha256": "376daffbf1646ef910feff906376a313b794b9c7e662e04370c0044f9563c649",
+      "source": "src/native/cuda/nvidia/ops/gemm/handle_owner.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/i8_gemm/kernel.cu",
+      "sha256": "d5d0296f12adcc41dbb66d76293a1db3f770855cda4c91dc1e082fa133b5847f",
+      "source": "src/native/cuda/nvidia/ops/i8_gemm/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/i8_gemm/kernel.h",
+      "sha256": "80f36b2ee0994f87aa7e71aa8b7c05a6a62d67cf73f184f2d4c9d2bfe20f6312",
+      "source": "src/native/cuda/nvidia/ops/i8_gemm/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/infini_flash_cuda.h",
+      "sha256": "d27e42e3198e80e67f276e2a04a220a6ff806616cc2282cec47ce106cacef211",
+      "source": "src/native/cuda/nvidia/ops/infini_flash_cuda.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/layer_norm/kernel.cu",
+      "sha256": "8e53947aadd8812dd1eae852bad937f97e78b2d5b9b45728480ef908738fefcd",
+      "source": "src/native/cuda/nvidia/ops/layer_norm/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/layer_norm/kernel.h",
+      "sha256": "4d7f10b4651eab7fc949afe3d246327a5ca18cfc544c6778397c0dfa6ed29484",
+      "source": "src/native/cuda/nvidia/ops/layer_norm/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/mamba_selective_scan/kernel.h",
+      "sha256": "b6b1e86b65b8687ab62d4d6d3af8074c5eef99f3657141d933b8391b0a6c5d40",
+      "source": "src/native/cuda/nvidia/ops/mamba_selective_scan/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/moe_align_block_size/kernel.cu",
+      "sha256": "83b712ad0688b15d09f6f54e0fc68688e7284474617982345fa82661c82c7c31",
+      "source": "src/native/cuda/nvidia/ops/moe_align_block_size/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/moe_align_block_size/kernel.cuh",
+      "sha256": "23c62582c94cba988de438ef8875741c4ad60947eb61569241a4a1a0b8a28158",
+      "source": "src/native/cuda/nvidia/ops/moe_align_block_size/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/moe_align_block_size/kernel.h",
+      "sha256": "0017373496890f15af834f3018a589e4edba63d9b3a54e4673048321630b1c71",
+      "source": "src/native/cuda/nvidia/ops/moe_align_block_size/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/moe_fused_dense/kernel.cu",
+      "sha256": "69e3c2b3519baed69b1af77e23a46ef6cbddce07e004df4bd7eee378a6b49a33",
+      "source": "src/native/cuda/nvidia/ops/moe_fused_dense/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/moe_fused_dense/kernel.h",
+      "sha256": "f3d2c4ef06426762e8836c9b4aaf349abcb8eabadb5e266b19b039539905f42f",
+      "source": "src/native/cuda/nvidia/ops/moe_fused_dense/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/moe_fused_gate/device_guard.cuh",
+      "sha256": "c62c69bf6e2654cc58bb16418aa916b08ca3311ac80c06a97b0cb0430577aeac",
+      "source": "src/native/cuda/nvidia/ops/moe_fused_gate/device_guard.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/moe_fused_gate/kernel.cu",
+      "sha256": "e38298b5a5783dcaa3bf99f91f0a61bb2732901b5fc2e10ff73a74dbbbce9492",
+      "source": "src/native/cuda/nvidia/ops/moe_fused_gate/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/moe_fused_gate/kernel.h",
+      "sha256": "bf777c1f0ffc18cad6b6c14b9e01692d60475e369d1024b9e0a5d49ca3e5df43",
+      "source": "src/native/cuda/nvidia/ops/moe_fused_gate/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/mrope/kernel.h",
+      "sha256": "55dbd6702d617c524b1f01fe4caa103ed6aa4e95e50a5ab991df6d0dcfcd3dac",
+      "source": "src/native/cuda/nvidia/ops/mrope/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/mul/kernel.h",
+      "sha256": "e386dbcc89ffe153a05f177550c43b27f88aea0a2de1f75519ebdef9b0b57273",
+      "source": "src/native/cuda/nvidia/ops/mul/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/mul/scalar.cu",
+      "sha256": "a86f8475e1f59d1313cf82849965d1ef4385a04313692bb2e3a02c0f0266e678",
+      "source": "src/native/cuda/nvidia/ops/mul/scalar.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/mul/scalar.h",
+      "sha256": "fd2ffdec0caee4f984bf4e318e4b197b007193ec1a0fe3e59bf52b2969438bf4",
+      "source": "src/native/cuda/nvidia/ops/mul/scalar.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/pad/kernel.cu",
+      "sha256": "eab4620d27a840d6217e56decb61b02381afcfe6ac6e18e965f400013127b86d",
+      "source": "src/native/cuda/nvidia/ops/pad/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/pad/kernel.h",
+      "sha256": "4a8c188b2147f95396edb73d1e27fae4290c1ea37478b8bc4c964c7af69fa7a4",
+      "source": "src/native/cuda/nvidia/ops/pad/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/per_channel_quant_i8/kernel.cu",
+      "sha256": "c96fd4a4d2a4c9976d3128735792084192cbb9d5f698095ec75179b8f386bfb1",
+      "source": "src/native/cuda/nvidia/ops/per_channel_quant_i8/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/per_channel_quant_i8/kernel.h",
+      "sha256": "fb7b19a8ef8b7a37ba505eca206a41b7ba69b997affa03e4b969bf486d40958a",
+      "source": "src/native/cuda/nvidia/ops/per_channel_quant_i8/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/per_tensor_i8/kernel.cu",
+      "sha256": "1ef9ca196b73b2f9b72277dda2b1af0978f30f2ff04762bd5e3b5b6f53e15abd",
+      "source": "src/native/cuda/nvidia/ops/per_tensor_i8/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/per_tensor_i8/kernel.h",
+      "sha256": "f5faabbb626686f596a78319e059584e8da2c77bc06eca38759541e0c8475412",
+      "source": "src/native/cuda/nvidia/ops/per_tensor_i8/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/quick_gelu/kernel.cu",
+      "sha256": "78d556fb0a20d0880d98877acb637bb78c05bff8db8cc208ee3ef7468fc0197e",
+      "source": "src/native/cuda/nvidia/ops/quick_gelu/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/quick_gelu/kernel.h",
+      "sha256": "e9f772b8f22837ce8f9628dcd859ee1bb8f2147f3c9170fdaf75ff6ff8cf88c4",
+      "source": "src/native/cuda/nvidia/ops/quick_gelu/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/kernel.h",
+      "sha256": "e7794f4de1883b57a49c47f19261f2eeb19feba1d2bb956943ff324544bdff83",
+      "source": "src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/recurrent_delta_rule_common.cuh",
+      "sha256": "753029d4a5957736ebbd76fc66e910d4184f15d47594f5c10ae7caab03d2eeb5",
+      "source": "src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/recurrent_delta_rule_common.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/recurrent_gated_delta_rule_legacy_kernel.cuh",
+      "sha256": "36df96c900b2975f4c8ca2ac9646bf8fc47cc0a87119f2d2c36c8b261ae71d01",
+      "source": "src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/recurrent_gated_delta_rule_legacy_kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/relu/kernel.h",
+      "sha256": "e9ffd352deea01d86b8af0b3dd45f752047a7ba42d8de220e36079a127f2ebde",
+      "source": "src/native/cuda/nvidia/ops/relu/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/reshape_and_cache_flash/kernel.h",
+      "sha256": "30c274f3927f2506425c7bb87067e30ca513dc42f44dc56311a4db59b929ec2b",
+      "source": "src/native/cuda/nvidia/ops/reshape_and_cache_flash/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/rms_norm/kernel.h",
+      "sha256": "e742e47639a758bbf26ef4253ba68413ac0cd55b99db04df05762c37d3326e1c",
+      "source": "src/native/cuda/nvidia/ops/rms_norm/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/rotary_embedding/kernel.h",
+      "sha256": "243ee35b7632876ebac9c17029607349b9a155cb82b74644b6008c5e57372d84",
+      "source": "src/native/cuda/nvidia/ops/rotary_embedding/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/separate_table_rope/kernel.h",
+      "sha256": "85bdfd6e9fba5b29c7ef4120795f64cfe3fc5b84b3404f12852e4a25adce81d1",
+      "source": "src/native/cuda/nvidia/ops/separate_table_rope/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/sigmoid/kernel.h",
+      "sha256": "1542e293fc89134dbc8470ebac849ec665d03c9d959d609643037cbfa28b6c7c",
+      "source": "src/native/cuda/nvidia/ops/sigmoid/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/silu/kernel.h",
+      "sha256": "0d8dc3a217df28e5dc40c222e908d7fd825d64747002ec021521ba70f644e844",
+      "source": "src/native/cuda/nvidia/ops/silu/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/silu_and_mul/kernel.h",
+      "sha256": "bf502cd02ca139635a97a77e2f5c1f2de0b4cd9b1df0373caab827c33ed3e597",
+      "source": "src/native/cuda/nvidia/ops/silu_and_mul/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/softmax/kernel.h",
+      "sha256": "0d5a6938d43c8427916c341cf37cb3a5fdee251816d0c885f059c6cc6db4b778",
+      "source": "src/native/cuda/nvidia/ops/softmax/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/sum/kernel.cu",
+      "sha256": "b31ad719f65b55b85494fe11d6e2049e72afd6e9f9c591467cace2b59428d0da",
+      "source": "src/native/cuda/nvidia/ops/sum/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/sum/kernel.h",
+      "sha256": "ca10906592f3fc32e6b7cb0e4cda3c784b63b0f79aaebf6629518eda398260f7",
+      "source": "src/native/cuda/nvidia/ops/sum/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/take/kernel.cu",
+      "sha256": "b5a1cd2eb33e8fff8bab934bdb2d9d7624396a5e0a6dd6d43b255b5260d1f561",
+      "source": "src/native/cuda/nvidia/ops/take/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/take/kernel.h",
+      "sha256": "672ff08f77e4374fd3d2868aedc95236d2094f9ee063a7e640c3795f9750e0e9",
+      "source": "src/native/cuda/nvidia/ops/take/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/topk_sigmoid/kernel.cu",
+      "sha256": "01c6a948bb9c3e6009d6e4d3f85ad9b93895dbd618972bed2dfc6f61ee54ca9f",
+      "source": "src/native/cuda/nvidia/ops/topk_sigmoid/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/topk_sigmoid/kernel.cuh",
+      "sha256": "61f05812266bb25ab8ac9aba980a45c1fe340d04ac3afa3a3ccc672fc7788853",
+      "source": "src/native/cuda/nvidia/ops/topk_sigmoid/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/topk_sigmoid/kernel.h",
+      "sha256": "cbbc8e47086f7609729ce0e88c6fae83b66f5e8a92c813a0451ce556f30b73c2",
+      "source": "src/native/cuda/nvidia/ops/topk_sigmoid/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/topk_softmax/kernel.cu",
+      "sha256": "1e1100517b0d38e7ae09591bcf4a8d27edcf6e22eb9eed6c719c5087d893b3ee",
+      "source": "src/native/cuda/nvidia/ops/topk_softmax/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/topk_softmax/kernel.h",
+      "sha256": "0fda7bbc93250b8aebcb2a35a5e6dbaa0ce3b4d5882e8c09202fbeeea77558cc",
+      "source": "src/native/cuda/nvidia/ops/topk_softmax/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/tril/kernel.h",
+      "sha256": "197150c0603e314f8cc1e84e4e60a6807f436c8da4da02be9d4aeaf5d855745d",
+      "source": "src/native/cuda/nvidia/ops/tril/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/triu/kernel.h",
+      "sha256": "743cce0f615116f8669a4756c18510f06cf10c57ada80611ff58ea83e1012c7d",
+      "source": "src/native/cuda/nvidia/ops/triu/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/upsample_bilinear2d/kernel.cu",
+      "sha256": "5075e1e6e642ecea7357a04fe1ee0633131feb3b289f705c41170c9c000a371f",
+      "source": "src/native/cuda/nvidia/ops/upsample_bilinear2d/kernel.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/upsample_bilinear2d/kernel.h",
+      "sha256": "6a13b0130ffc5c6eb8eac43de1de36a83d0e9687ab375a8438b29dc742ab79a5",
+      "source": "src/native/cuda/nvidia/ops/upsample_bilinear2d/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/w4_marlin/gemm.cu",
+      "sha256": "a126f2d2e3d885e33c0ac993754925b869291ba9fc6271de99fe26747c557467",
+      "source": "src/native/cuda/nvidia/ops/w4_marlin/gemm.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/w4_marlin/kernel.h",
+      "sha256": "3daabbbff5641907d4ba9615db40857b9e4c1529cab9f70f8d8d1ebe1dbe5d24",
+      "source": "src/native/cuda/nvidia/ops/w4_marlin/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/w4_marlin/launch.h",
+      "sha256": "c7e6e99a7fc6e491dcc2b0693e9edec501230feebb415b612dbc58a265704b3d",
+      "source": "src/native/cuda/nvidia/ops/w4_marlin/launch.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/w4_marlin/marlin_check.h",
+      "sha256": "ea8402088b15973dacc7eff2175d730603aa067bc0be6807ff9f84f0c23989bb",
+      "source": "src/native/cuda/nvidia/ops/w4_marlin/marlin_check.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/w4_marlin/parameters.cu",
+      "sha256": "3a0a7b96dd1d31146ce7e019b481b41fcbcd1fa9d72e6218fce74f567b6b67fd",
+      "source": "src/native/cuda/nvidia/ops/w4_marlin/parameters.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/w4_marlin/repack.cc",
+      "sha256": "dd7cf246bc97a70fc6cbdd204b799617f2cf7da730a982b7214975127e78a3ea",
+      "source": "src/native/cuda/nvidia/ops/w4_marlin/repack.cc"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/w4_marlin/repack_awq.cu",
+      "sha256": "0ae46f4c5d58e7b1f8d2a698223a40d423e18da47af06af69601c43afb69c063",
+      "source": "src/native/cuda/nvidia/ops/w4_marlin/repack_awq.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/ops/w4_marlin/repack_gptq.cu",
+      "sha256": "dcebd255da8b6a99da10a7bb0001c5336d5b8d4a906830349e6e69b303619600",
+      "source": "src/native/cuda/nvidia/ops/w4_marlin/repack_gptq.cu"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/runtime_.h",
+      "sha256": "0f8f39aebbecf1ceec1fb6042412e1546e2223305608335cfbb6e3f6718e8ff7",
+      "source": "src/native/cuda/nvidia/runtime_.h"
+    },
+    {
+      "destination": "src/native/cuda/nvidia/runtime_utils.h",
+      "sha256": "bdfcb939897475a9e37d5f049703faecb78a2ec96a3e029ea161805538eaa9a4",
+      "source": "src/native/cuda/nvidia/runtime_utils.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/add/kernel.cuh",
+      "sha256": "db2788f80fcf4eb22cbfff8a2f65d8dde45a3d16cbbe871f1573f4957a7fea18",
+      "source": "src/native/cuda/ops/add/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/add/kernel.h",
+      "sha256": "f516901ecaa85f323689c745a8122df44b61be2a13ba0af235d8b934949d66a8",
+      "source": "src/native/cuda/ops/add/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/convolution/kernel.cuh",
+      "sha256": "e399ff4b4cdfdbe843ac59299941f7f36a60554052ade5222b8e6976c7776e45",
+      "source": "src/native/cuda/ops/convolution/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/convolution/kernel.h",
+      "sha256": "c70ce5c9e024ea09aaf427636582e88e6e3fc660275a0d532881c9748c6f0d94",
+      "source": "src/native/cuda/ops/convolution/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/copy/kernel.cuh",
+      "sha256": "0da2d3ac9569fd00a206ed653428e639a9a0adaf931aeec4312115699e468d75",
+      "source": "src/native/cuda/ops/copy/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/copy/kernel.h",
+      "sha256": "add8f72afe60215dd86f52d08bfd8930d67829f384eb56e0d9f244e210f0d898",
+      "source": "src/native/cuda/ops/copy/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/embedding/kernel.cuh",
+      "sha256": "0722f5b6ae6d2636a2c67ae9c62d2d455a6e9ace054f8f2efeb6024cff50d7a1",
+      "source": "src/native/cuda/ops/embedding/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/embedding/kernel.h",
+      "sha256": "efa8008c765ebdd3969718074a3b9e2714a14bb62a5c17f0e19434274009c48d",
+      "source": "src/native/cuda/ops/embedding/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/fill/kernel.cuh",
+      "sha256": "c563d3bebf9033654b5a2f0655cd06e76a92d726a7071e455aff6ca796f064b0",
+      "source": "src/native/cuda/ops/fill/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/fill/kernel.h",
+      "sha256": "6c2863382336fdb98eb3eb7f3959348e868fdeb4ddc12b6e38969d3aeef941eb",
+      "source": "src/native/cuda/ops/fill/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/fused_add_rms_norm/kernel.cuh",
+      "sha256": "d2d19c89bbe9b7dd8fdb65792a2d6a589d3b1fd5824b515e5f1afff2ae4af84b",
+      "source": "src/native/cuda/ops/fused_add_rms_norm/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/fused_add_rms_norm/kernel.h",
+      "sha256": "cded9edb788fd12010af6bc0681e61da4a74594850b8b3e38a82c0e79d31fc2c",
+      "source": "src/native/cuda/ops/fused_add_rms_norm/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/gelu/kernel.h",
+      "sha256": "cf7e04b162d5c70f3b35a1fff286cbc5cd85aac6acbd0ea883af81ce74e8bc34",
+      "source": "src/native/cuda/ops/gelu/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/gelu_infinilm/kernel.cuh",
+      "sha256": "47aab5a75216e9edc4377c3ef057ea3ee1ea7d7785b22c06e30554f9338f07b2",
+      "source": "src/native/cuda/ops/gelu_infinilm/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/gelutanh_infinilm/kernel.cuh",
+      "sha256": "0647f41a6ac7faf8df66dee3613d05c8fb5d24a85a16fb74bb4909bd1381c107",
+      "source": "src/native/cuda/ops/gelutanh_infinilm/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/gemm/blas.h",
+      "sha256": "9d9e424fc6e890fe6dad857e44c44cc072b0e2f7bc9fa635023c1a5aa20012a4",
+      "source": "src/native/cuda/ops/gemm/blas.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/mamba_selective_scan/kernel.h",
+      "sha256": "b6e7b0a4e4562eaf49f66764bc12580b456d0c62f81ec3ca53af3a3e12136d19",
+      "source": "src/native/cuda/ops/mamba_selective_scan/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/mrope/kernel.cuh",
+      "sha256": "15434f0b9108901d7944f0b7fee98eac6056b70c32eb62fb2cd670a7929961b7",
+      "source": "src/native/cuda/ops/mrope/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/mrope/kernel.h",
+      "sha256": "1eda5d0aba3bf4972ace5eaa5b5bd1151119dae7c761dd7753b90781a05eb267",
+      "source": "src/native/cuda/ops/mrope/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/mul/kernel.cuh",
+      "sha256": "13cf84da7e70980008e9663dd55f4ac10eec2523018a5c795e466c188b364935",
+      "source": "src/native/cuda/ops/mul/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/mul/kernel.h",
+      "sha256": "4ccd8a3ec332dd2048c4cc5c3fe9056ee09b816d67d539b7316553754139e64d",
+      "source": "src/native/cuda/ops/mul/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/relu/kernel.cuh",
+      "sha256": "cd3450fa9395126a462cb52c29dd6dd81c7986f37a3843e6dd0fd9561b079794",
+      "source": "src/native/cuda/ops/relu/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/relu/kernel.h",
+      "sha256": "063c0deedc9d279bc18f50f6cde35ce1e156dac9fa03b9d1ca9bac753bfcc23f",
+      "source": "src/native/cuda/ops/relu/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/reshape_and_cache_flash/kernel.cuh",
+      "sha256": "71c4508c399080f36651768ac92a04075d6585b888615287399fcd02fb58ce1f",
+      "source": "src/native/cuda/ops/reshape_and_cache_flash/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/reshape_and_cache_flash/kernel.h",
+      "sha256": "cffc6680280061f3ca2913bc107ecdd8edc698ee81ba517f7a6570b98bd05bfb",
+      "source": "src/native/cuda/ops/reshape_and_cache_flash/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/rms_norm/kernel.cuh",
+      "sha256": "9402d9af0fe27a8c708b32ffc298e655ebd73d6cf4c6cf747b857916e7fde746",
+      "source": "src/native/cuda/ops/rms_norm/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/rms_norm/kernel.h",
+      "sha256": "3794a16b8d72a97522051488043455e5effedb352b19d29d49a04744b704971e",
+      "source": "src/native/cuda/ops/rms_norm/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/rotary_embedding/kernel.cuh",
+      "sha256": "c65e69e03820bf04e79e5dd76585b829ca4490103ca64f0200e1cc3dec524b74",
+      "source": "src/native/cuda/ops/rotary_embedding/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/rotary_embedding/kernel.h",
+      "sha256": "c0812f02b1f7bb534597b4f30ef3ee5c74902b3522d6cf8815f5d2f93994e0f2",
+      "source": "src/native/cuda/ops/rotary_embedding/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/rotary_embedding_infinilm/kernel.cuh",
+      "sha256": "0121d2e6429f58eb13e75b87c473c267c0bda28ca71dc2c97e642c5e0c783f9e",
+      "source": "src/native/cuda/ops/rotary_embedding_infinilm/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/rotary_embedding_infinilm/kernel.h",
+      "sha256": "2d500dfdf140c58582b87f380bd1058e102a27591e2be64c799f052c9759362e",
+      "source": "src/native/cuda/ops/rotary_embedding_infinilm/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/separate_table_rope/kernel.h",
+      "sha256": "472d2c70ebaaea8f69700092718f69eeb1bca41129a1b1d6f8106d5978dea5d7",
+      "source": "src/native/cuda/ops/separate_table_rope/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/separate_table_rope/layout.h",
+      "sha256": "95c273abdc3162097723ca5fd0b37dc0aafb340df00e08801d31919451a075cc",
+      "source": "src/native/cuda/ops/separate_table_rope/layout.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/sigmoid/kernel.h",
+      "sha256": "7d00419e60236b8e74c38929bd6da4823b59b5966b3c683f6ddb0ccabb331d9a",
+      "source": "src/native/cuda/ops/sigmoid/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/sigmoid_infinilm/kernel.cuh",
+      "sha256": "a4fe0e767828d1623bc9be970fe3e293737b6a2a52a459044e7413f92c1cec26",
+      "source": "src/native/cuda/ops/sigmoid_infinilm/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/silu/kernel.cuh",
+      "sha256": "f50767e5319849cfde7b89968c74bc0ba49acb71ae93edff8cbbb96ec6e663b6",
+      "source": "src/native/cuda/ops/silu/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/silu/kernel.h",
+      "sha256": "999e4816d92220571256c25c58d3ab60ceaca1da3e0009d00d6c1851d40b99b9",
+      "source": "src/native/cuda/ops/silu/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/silu_and_mul/kernel.cuh",
+      "sha256": "d54a84fc0953ee9cb0582b259c0dd8ecc3257935a71e10c0a8f874c558b45c63",
+      "source": "src/native/cuda/ops/silu_and_mul/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/silu_and_mul/kernel.h",
+      "sha256": "aed57e29b545ee7a48a1a973b994e9e32903cf51b0e24d9f6970b03ace8b1235",
+      "source": "src/native/cuda/ops/silu_and_mul/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/softmax/kernel.h",
+      "sha256": "e8fb72ec1eb228468c494fbb26ae44c445d34f19bd5304f4878abd888106fa12",
+      "source": "src/native/cuda/ops/softmax/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/softmax_infinilm/kernel.cuh",
+      "sha256": "7feda666285aa378c66dd71b1ea7e6e52475eb58e5060f813fc7b96389ea59bd",
+      "source": "src/native/cuda/ops/softmax_infinilm/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/sum/kernel.cuh",
+      "sha256": "e2438cbac70e86f19b1fc87a67d1178162d1fd1e267149e75a32239b8e93cae7",
+      "source": "src/native/cuda/ops/sum/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/topk_softmax/kernel.cuh",
+      "sha256": "08ec102797f6e66cc503fa242192442cffb8f8e574a666ac666e0d1a6eaa5b55",
+      "source": "src/native/cuda/ops/topk_softmax/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/triangular/kernel.cuh",
+      "sha256": "7c2e595d52fe36f71ca903644f83bf6a9bd0e1a68e4db47786e3ba372908d5bb",
+      "source": "src/native/cuda/ops/triangular/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/ops/triangular/kernel.h",
+      "sha256": "ef99b0a527ed085bbabd4fbb5ad7463a2bb45bd3124a492763322a635cdb89ea",
+      "source": "src/native/cuda/ops/triangular/kernel.h"
+    },
+    {
+      "destination": "src/native/cuda/ops/upsample_bilinear2d/kernel.cuh",
+      "sha256": "4d8c8b903b8a2d191d829d83806ced1cb30426488aee447a05e5cad2f7658df6",
+      "source": "src/native/cuda/ops/upsample_bilinear2d/kernel.cuh"
+    },
+    {
+      "destination": "src/native/cuda/runtime_utils.h",
+      "sha256": "3f86e419d8e38c2d102140d6d3390787f6e53d7bd93ab8c727806bd453cac58e",
+      "source": "src/native/cuda/runtime_utils.h"
+    },
+    {
+      "destination": "src/runtime.h",
+      "sha256": "ac5c18f0bb8ba03bca69b205cadda2853e670213b71bf6816cc6f8e7e7b92b9e",
+      "source": "src/runtime.h"
+    },
+    {
+      "destination": "src/tensor.h",
+      "sha256": "ec2bce6417104112d1a1d5ba0c02a61888338a10785c8648a6e872829057b049",
+      "source": "src/tensor.h"
+    },
+    {
+      "destination": "scripts/prepare_flash_attention_inference.py",
+      "sha256": "e31cea98107ae57c6723635d466673069999b6cf2f524e3063e6de4f79e11a51",
+      "source": "scripts/prepare_flash_attention_inference.py"
+    },
+    {
+      "destination": "scripts/prepare_marlin.py",
+      "sha256": "cec90bb973343f24aee47eec944593dee76a07c603920295b3e35ad02a58d351",
+      "source": "scripts/prepare_marlin.py"
+    },
+    {
+      "destination": "patches/flash-attention/inference.patch",
+      "sha256": "bb265d51febea467532f734f6946188d5eafeb7c377d2ce168059b2143159e87",
+      "source": "patches/flash-attention/inference.patch"
+    },
+    {
+      "destination": "patches/marlin/w4a16.patch",
+      "sha256": "305b7e85ac0547014cf6e0ef8001b5166a958dca6234c8b21128b8a7c8319edb",
+      "source": "patches/marlin/w4a16.patch"
+    },
+    {
+      "destination": "cmake/FlashAttentionSource.cmake",
+      "sha256": "363adbebc6c58de20219d970714fc9541dc9dd571fc8043cf9cf75ed99b95fee",
+      "source": "cmake/FlashAttentionSource.cmake"
+    },
+    {
+      "destination": "cmake/MarlinSource.cmake",
+      "sha256": "8b085da65fbc912ea76bab432b5c70625f48a845d47202fb2ab720c42a112270",
+      "source": "cmake/MarlinSource.cmake"
+    },
+    {
+      "destination": "THIRD_PARTY.txt",
+      "sha256": "3f9d1de8d9ec4792cdd5d1ee23a22cbc9ebd9aa0db5d8edcd5d5fa62094a11fa",
+      "source": "THIRD_PARTY.txt"
+    },
+    {
+      "destination": "scripts/configs/infiniops_ops_nvidia_dense_sampling_torch_free.json",
+      "sha256": "0bbd41f359b549d68d5eefe51f76c33d9eec608664599621400fc1367e5ce5a1",
+      "source": "scripts/configs/infiniops_ops_nvidia_dense_sampling_torch_free.json"
+    },
+    {
+      "destination": "LICENSES/Apache-2.0-components.txt",
+      "sha256": "4d9b96f619f9be54bd9449ed3a7252e4c6dd350cc58864d4200f007eab2bfad6",
+      "source": "LICENSES/Apache-2.0-components.txt"
+    },
+    {
+      "destination": "LICENSES/CUTLASS-BSD-3-Clause.txt",
+      "sha256": "7bc733829f16663593865344541c6dcc433beb6b6b555c8f86a43e9b399993cf",
+      "source": "LICENSES/CUTLASS-BSD-3-Clause.txt"
+    },
+    {
+      "destination": "LICENSES/FasterTransformer-BSD-3-Clause.txt",
+      "sha256": "a356219f0272a02a91b915f0430670f356ae0f7a2ab2404899da79c470602b9b",
+      "source": "LICENSES/FasterTransformer-BSD-3-Clause.txt"
+    },
+    {
+      "destination": "LICENSES/FlashInfer-0.6.7/NOTICE.txt",
+      "sha256": "90bb9e1dec06f26a34f8f8ce98c53ded10b4fd8e1a9e91e2360e6be354e81db3",
+      "source": "LICENSES/FlashInfer-0.6.7/NOTICE.txt"
+    },
+    {
+      "destination": "LICENSES/InfiniCore-MIT.txt",
+      "sha256": "aa87e0f6ee3319a25f7986b65879e59a3449611ae2a483bd29133f3ea59f721a",
+      "source": "LICENSES/InfiniCore-MIT.txt"
+    },
+    {
+      "destination": "LICENSES/TVM-FFI-0.1.10/LICENSE.libbacktrace.txt",
+      "sha256": "769d83cbbb817ba4e25d1f166238426aa45519981eca116011e4113087c7b7b3",
+      "source": "LICENSES/TVM-FFI-0.1.10/LICENSE.libbacktrace.txt"
+    },
+    {
+      "destination": "LICENSES/TVM-FFI-0.1.10/NOTICE.txt",
+      "sha256": "5181189219b74687e08884d813b8f98c874d0e4ba84eb7afc4bb350d22502c24",
+      "source": "LICENSES/TVM-FFI-0.1.10/NOTICE.txt"
+    }
+  ],
+  "format_version": 1,
+  "old_dispatch_imported": false,
+  "profile": "scripts/configs/infiniops_ops_nvidia_dense_sampling_torch_free.json",
+  "providers": [
+    {
+      "cpp_name": "Add",
+      "device": "cpu",
+      "header": "native/cpu/ops/add/add.h",
+      "operator": "add",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Add",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/add/kernel.h",
+      "operator": "add",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Argmax",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/argmax/kernel.h",
+      "operator": "argmax",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Cast",
+      "device": "cpu",
+      "header": "native/cpu/ops/cast/cast.h",
+      "operator": "cast",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Cast",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/cast/kernel.h",
+      "operator": "cast",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Cat",
+      "device": "cpu",
+      "header": "native/cpu/ops/cat/cat.h",
+      "operator": "cat",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Cat",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/cat/kernel.h",
+      "operator": "cat",
+      "slot": 0
+    },
+    {
+      "cpp_name": "CausalConv1d",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/causal_conv1d/kernel.h",
+      "operator": "causal_conv1d",
+      "slot": 0
+    },
+    {
+      "cpp_name": "ChunkGatedDeltaRule",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/chunk_gated_delta_rule/kernel.h",
+      "operator": "chunk_gated_delta_rule",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Convolution",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/convolution/kernel.h",
+      "operator": "convolution",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Copy",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/copy/kernel.h",
+      "operator": "copy",
+      "slot": 0
+    },
+    {
+      "cpp_name": "DeepseekMoe",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/deepseek_moe/kernel.h",
+      "operator": "deepseek_moe",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Embedding",
+      "device": "cpu",
+      "header": "native/cpu/ops/embedding/kernel.h",
+      "operator": "embedding",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Embedding",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/embedding/kernel.h",
+      "operator": "embedding",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Fill",
+      "device": "cpu",
+      "header": "native/cpu/ops/fill/fill.h",
+      "operator": "fill",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Fill",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/fill/kernel.h",
+      "operator": "fill",
+      "slot": 0
+    },
+    {
+      "cpp_name": "FlashAttnVarlenFunc",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.h",
+      "operator": "flash_attn_varlen_func",
+      "slot": 0
+    },
+    {
+      "cpp_name": "FlashAttnWithKvcache",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.h",
+      "operator": "flash_attn_with_kvcache",
+      "slot": 0
+    },
+    {
+      "cpp_name": "FusedAddRmsNorm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/fused_add_rms_norm/kernel.h",
+      "operator": "fused_add_rms_norm",
+      "slot": 0
+    },
+    {
+      "cpp_name": "FusedGatedDeltaNetGating",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/fused_gated_delta_net_gating/kernel.h",
+      "operator": "fused_gated_delta_net_gating",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Gelu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/gelu/kernel.h",
+      "operator": "gelu",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Gemm",
+      "device": "cpu",
+      "header": "native/cpu/ops/gemm/gemm.h",
+      "operator": "gemm",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Gemm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/gemm/cublas.h",
+      "operator": "gemm",
+      "slot": 0
+    },
+    {
+      "cpp_name": "I8Gemm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/i8_gemm/kernel.h",
+      "operator": "i8_gemm",
+      "slot": 0
+    },
+    {
+      "cpp_name": "LayerNorm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/layer_norm/kernel.h",
+      "operator": "layer_norm",
+      "slot": 0
+    },
+    {
+      "cpp_name": "MambaSelectiveScan",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/mamba_selective_scan/kernel.h",
+      "operator": "mamba_selective_scan",
+      "slot": 0
+    },
+    {
+      "cpp_name": "MoeAlignBlockSize",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/moe_align_block_size/kernel.h",
+      "operator": "moe_align_block_size",
+      "slot": 0
+    },
+    {
+      "cpp_name": "MoeFusedDense",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/moe_fused_dense/kernel.h",
+      "operator": "moe_fused_dense",
+      "slot": 0
+    },
+    {
+      "cpp_name": "MoeFusedGate",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/moe_fused_gate/kernel.h",
+      "operator": "moe_fused_gate",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Mrope",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/mrope/kernel.h",
+      "operator": "mrope",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Mul",
+      "device": "cpu",
+      "header": "native/cpu/ops/mul/mul.h",
+      "operator": "mul",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Mul",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/mul/kernel.h",
+      "operator": "mul",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Pad",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/pad/kernel.h",
+      "operator": "pad",
+      "slot": 0
+    },
+    {
+      "cpp_name": "PerChannelQuantI8",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/per_channel_quant_i8/kernel.h",
+      "operator": "per_channel_quant_i8",
+      "slot": 0
+    },
+    {
+      "cpp_name": "PerTensorDequantI8",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/per_tensor_i8/kernel.h",
+      "operator": "per_tensor_dequant_i8",
+      "slot": 0
+    },
+    {
+      "cpp_name": "PerTensorQuantI8",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/per_tensor_i8/kernel.h",
+      "operator": "per_tensor_quant_i8",
+      "slot": 0
+    },
+    {
+      "cpp_name": "QuickGelu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/quick_gelu/kernel.h",
+      "operator": "quick_gelu",
+      "slot": 0
+    },
+    {
+      "cpp_name": "RecurrentGatedDeltaRule",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/recurrent_gated_delta_rule/kernel.h",
+      "operator": "recurrent_gated_delta_rule",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Relu",
+      "device": "cpu",
+      "header": "native/cpu/ops/relu/relu.h",
+      "operator": "relu",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Relu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/relu/kernel.h",
+      "operator": "relu",
+      "slot": 0
+    },
+    {
+      "cpp_name": "ReshapeAndCacheFlash",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/reshape_and_cache_flash/kernel.h",
+      "operator": "reshape_and_cache_flash",
+      "slot": 0
+    },
+    {
+      "cpp_name": "RmsNorm",
+      "device": "cpu",
+      "header": "native/cpu/ops/rms_norm/rms_norm.h",
+      "operator": "rms_norm",
+      "slot": 0
+    },
+    {
+      "cpp_name": "RmsNorm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/rms_norm/kernel.h",
+      "operator": "rms_norm",
+      "slot": 0
+    },
+    {
+      "cpp_name": "RotaryEmbedding",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/rotary_embedding/kernel.h",
+      "operator": "rotary_embedding",
+      "slot": 0
+    },
+    {
+      "cpp_name": "RowL2Normalize",
+      "device": "cpu",
+      "header": "native/cpu/ops/row_l2_normalize/row_l2_normalize.h",
+      "operator": "row_l2_normalize",
+      "slot": 0
+    },
+    {
+      "cpp_name": "SeparateTableRope",
+      "device": "cpu",
+      "header": "native/cpu/ops/separate_table_rope/kernel.h",
+      "operator": "separate_table_rope",
+      "slot": 0
+    },
+    {
+      "cpp_name": "SeparateTableRope",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/separate_table_rope/kernel.h",
+      "operator": "separate_table_rope",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Sigmoid",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/sigmoid/kernel.h",
+      "operator": "sigmoid",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Silu",
+      "device": "cpu",
+      "header": "native/cpu/ops/silu/silu.h",
+      "operator": "silu",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Silu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/silu/kernel.h",
+      "operator": "silu",
+      "slot": 0
+    },
+    {
+      "cpp_name": "SiluAndMul",
+      "device": "cpu",
+      "header": "native/cpu/ops/silu_and_mul/silu_and_mul.h",
+      "operator": "silu_and_mul",
+      "slot": 0
+    },
+    {
+      "cpp_name": "SiluAndMul",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/silu_and_mul/kernel.h",
+      "operator": "silu_and_mul",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Softmax",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/softmax/kernel.h",
+      "operator": "softmax",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Sum",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/sum/kernel.h",
+      "operator": "sum",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Take",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/take/kernel.h",
+      "operator": "take",
+      "slot": 0
+    },
+    {
+      "cpp_name": "TopKTopPSamplingFromLogits",
+      "device": "nvidia",
+      "header": "linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.h",
+      "operator": "top_k_top_p_sampling_from_logits",
+      "slot": 16
+    },
+    {
+      "cpp_name": "TopkSigmoid",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/topk_sigmoid/kernel.h",
+      "operator": "topk_sigmoid",
+      "slot": 0
+    },
+    {
+      "cpp_name": "TopkSoftmax",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/topk_softmax/kernel.h",
+      "operator": "topk_softmax",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Tril",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/tril/kernel.h",
+      "operator": "tril",
+      "slot": 0
+    },
+    {
+      "cpp_name": "Triu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/triu/kernel.h",
+      "operator": "triu",
+      "slot": 0
+    },
+    {
+      "cpp_name": "UpsampleBilinear2d",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/upsample_bilinear2d/kernel.h",
+      "operator": "upsample_bilinear2d",
+      "slot": 0
+    },
+    {
+      "cpp_name": "W4MarlinGemm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/w4_marlin/kernel.h",
+      "operator": "w4_marlin_gemm",
+      "slot": 0
+    },
+    {
+      "cpp_name": "W4MarlinParameters",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/w4_marlin/kernel.h",
+      "operator": "w4_marlin_parameters",
+      "slot": 0
+    },
+    {
+      "cpp_name": "W4MarlinRepack",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/w4_marlin/kernel.h",
+      "operator": "w4_marlin_repack",
+      "slot": 0
+    }
+  ],
+  "repository": "InfiniTensor/InfiniOps",
+  "revision": "1ca4777610d77e9063fffdb975ab35da8466104d",
+  "sdk_qualified": false
+}

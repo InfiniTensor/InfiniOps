@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "nvidia-smi",
+    "--query-gpu=index,name,uuid,driver_version,pstate,clocks.sm,clocks.mem,utilization.gpu,power.draw,temperature.gpu",
+    "--format=csv,noheader"
+  ],
+  "elapsed_seconds": 0.10114645957946777,
+  "exit_code": 0,
+  "started_unix": 1793478973.8762195
+}

@@ -1,0 +1,15 @@
+{
+  "status": "ARCHIVED_HISTORICAL_OLD_SDK_PROBE",
+  "qualification": "NOT_EVALUATED",
+  "scope": "Metadata-only old SDK CanMake behavior; no allocation or GPU execution. Exact historical compiler argv and binary were not retained in this local probe directory, so this is not a complete artifact provenance report. The independent shared old/new capability test is the final validation boundary.",
+  "files": {
+    "compile-withcuda.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "probe.cc": "8b6ccbb82fef2d70f12f424acf89c7fe0582c3075d570cf4391ecee2dc41a347",
+    "run.log": "cc1b829bedb6b615482ee502a234512e82d6514a9dd6eeadf0242be71c971df6"
+  },
+  "source_confirmation": {
+    "path": "compatibility/infiniops-1ca4777/src/device.h",
+    "sha256": "fdb14e8887ad178d67284b2c602f32aee80a5d6a7280cb0b60a1099f7d0970a5",
+    "finding": "ActiveDevicesImpl ignores its template argument and filters only RT DeviceEnabled; no per-Key source specialization was found."
+  }
+}

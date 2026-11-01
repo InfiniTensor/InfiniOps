@@ -15,6 +15,9 @@ foreach(_root IN LISTS _package_roots)
   file(GLOB_RECURSE _contracts CONFIGURE_DEPENDS "${_root}/contracts/*.json")
   file(GLOB_RECURSE _providers CONFIGURE_DEPENDS
     "${_root}/providers/*.cc" "${_root}/providers/*.cpp" "${_root}/providers/*.cxx")
+  # The pinned migration package has platform/toolchain-specific targets.
+  # Its helpers must not be compiled by the generic C++ source-package path.
+  list(FILTER _providers EXCLUDE REGEX "/providers/lm_native/")
   file(GLOB_RECURSE _suites CONFIGURE_DEPENDS
     "${_root}/suites/*.json" "${_root}/tests/suites/*.json")
   file(GLOB _defaults CONFIGURE_DEPENDS "${_root}/package.json")

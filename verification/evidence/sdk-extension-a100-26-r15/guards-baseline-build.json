@@ -1,0 +1,17 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "--build",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-build",
+    "--parallel",
+    "2"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 130.97660216037184,
+  "exit_code": 0,
+  "expected_rejection": null,
+  "expected_result_observed": true,
+  "label": "guards-baseline-build",
+  "log": "guards-baseline-build.log",
+  "log_sha256": "cd5167a1bf48c2f9f7aa3113024e678e885bb9ad5237df5e2599c1c54f9ba146"
+}

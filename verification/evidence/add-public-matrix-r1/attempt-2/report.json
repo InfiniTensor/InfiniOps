@@ -1,0 +1,82 @@
+{
+  "qualification": "NOT_EVALUATED",
+  "source_sha256": "4151445304a86fc7b2912d543d798522f0e0c35c58de2f479f7537a992a8c938",
+  "source": "/home/whj/infiniops-validation-20261031/test_add_public_matrix-r2.cc",
+  "commands": [
+    {
+      "label": "old-compile",
+      "argv": [
+        "/usr/bin/g++",
+        "-std=c++17",
+        "-O3",
+        "-DNDEBUG",
+        "-fopenmp",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-DINFINIOPS_TEST_CUDA=1",
+        "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/test_add_public_matrix-r2.cc",
+        "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r2/old-matrix"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 10.076180445030332,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "old-ldd",
+      "argv": [
+        "ldd",
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r2/old-matrix"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.007827024906873703,
+      "log_sha256": "622368ab3f50f2ac9cfbf1501d7946938d5201b41c0a2fafd578e71d5fe39034"
+    },
+    {
+      "label": "old-cpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r2/old-matrix",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.06373156234622002,
+      "log_sha256": "c21ac720754ff3c2646d6b59ef1243ad71e96727adb7d86f0cc1fa804d00a9c0"
+    },
+    {
+      "label": "old-gpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r2/old-matrix",
+        "gpu"
+      ],
+      "exit_code": 1,
+      "elapsed_seconds": 0.6646998478099704,
+      "log_sha256": "666a2db9349db0f15c6d5c9696f59241d50202b7779d29d056688db1bf47267b"
+    }
+  ],
+  "artifacts": {
+    "old": {
+      "prefix": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk",
+      "before": {
+        "ops": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      },
+      "cpu": {
+        "status": "PASS",
+        "device": "cpu",
+        "dtypes": 12,
+        "cases": 164,
+        "partial_overlap_qualified": false,
+        "performance_qualified": false
+      }
+    }
+  },
+  "status": "FAIL",
+  "error": "PASS i8/prepared-0-0\nPASS i8/prepared-0-1\nPASS i8/prepared-1-0\nPASS i8/prepared-1-1\nPASS i8/call-0\nPASS i8/call-1\nPASS i8/exact-alias-0-0\nPASS i8/exact-alias-0-1\nPASS i8/exact-alias-1-0\nPASS i8/exact-alias-1-1\nPASS i8/owning-rank10-and-address-rebind\nPASS i8/empty\nPASS i8/rank0-scalar\nPASS u8/prepared-0-0\nPASS u8/prepared-0-1\nPASS u8/prepared-1-0\nPASS u8/prepared-1-1\nPASS u8/call-0\nPASS u8/call-1\nPASS u8/exact-alias-0-0\nPASS u8/exact-alias-0-1\nPASS u8/exact-alias-1-0\nPASS u8/exact-alias-1-1\nPASS u8/owning-rank10-and-address-rebind\nPASS u8/empty\nPASS u8/rank0-scalar\nPASS i16/prepared-0-0\nPASS i16/prepared-0-1\nPASS i16/prepared-1-0\nPASS i16/prepared-1-1\nPASS i16/call-0\nPASS i16/call-1\nPASS i16/exact-alias-0-0\nPASS i16/exact-alias-0-1\nPASS i16/exact-alias-1-0\nPASS i16/exact-alias-1-1\nPASS i16/owning-rank10-and-address-rebind\nPASS i16/empty\nPASS i16/rank0-scalar\nPASS u16/prepared-0-0\nPASS u16/prepared-0-1\nPASS u16/prepared-1-0\nPASS u16/prepared-1-1\nPASS u16/call-0\nPASS u16/call-1\nPASS u16/exact-alias-0-0\nPASS u16/exact-alias-0-1\nPASS u16/exact-alias-1-0\nPASS u16/exact-alias-1-1\nPASS u16/owning-rank10-and-address-rebind\nPASS u16/empty\nPASS u16/rank0-scalar\nPASS i32/prepared-0-0\nPASS i32/prepared-0-1\nPASS i32/prepared-1-0\nPASS i32/prepared-1-1\nPASS i32/call-0\nPASS i32/call-1\nPASS i32/exact-alias-0-0\nPASS i32/exact-alias-0-1\nPASS i32/exact-alias-1-0\nPASS i32/exact-alias-1-1\nPASS i32/owning-rank10-and-address-rebind\nPASS i32/empty\nPASS i32/rank0-scalar\nPASS u32/prepared-0-0\nPASS u32/prepared-0-1\nPASS u32/prepared-1-0\nPASS u32/prepared-1-1\nPASS u32/call-0\nPASS u32/call-1\nPASS u32/exact-alias-0-0\nPASS u32/exact-alias-0-1\nPASS u32/exact-alias-1-0\nPASS u32/exact-alias-1-1\nPASS u32/owning-rank10-and-address-rebind\nPASS u32/empty\nPASS u32/rank0-scalar\nPASS i64/prepared-0-0\nPASS i64/prepared-0-1\nPASS i64/prepared-1-0\nPASS i64/prepared-1-1\nPASS i64/call-0\nPASS i64/call-1\nPASS i64/exact-alias-0-0\nPASS i64/exact-alias-0-1\nPASS i64/exact-alias-1-0\nPASS i64/exact-alias-1-1\nPASS i64/owning-rank10-and-address-rebind\nPASS i64/empty\nPASS i64/rank0-scalar\nPASS i64/above-double-integer-precision\nPASS u64/prepared-0-0\nPASS u64/prepared-0-1\nPASS u64/prepared-1-0\nPASS u64/prepared-1-1\nPASS u64/call-0\nPASS u64/call-1\nPASS u64/exact-alias-0-0\nPASS u64/exact-alias-0-1\nPASS u64/exact-alias-1-0\nPASS u64/exact-alias-1-1\nPASS u64/owning-rank10-and-address-rebind\nPASS u64/empty\nPASS u64/rank0-scalar\nPASS u64/above-double-integer-precision\nPASS f16/prepared-0-0\nPASS f16/prepared-0-1\nPASS f16/prepared-1-0\nPASS f16/prepared-1-1\nPASS f16/call-0\nPASS f16/call-1\nPASS f16/exact-alias-0-0\nPASS f16/exact-alias-0-1\nPASS f16/exact-alias-1-0\nPASS f16/exact-alias-1-1\nPASS f16/owning-rank10-and-address-rebind\nPASS f16/empty\nPASS f16/rank0-scalar\nPASS f16/floating-rounding-and-specials\nPASS bf16/prepared-0-0\nPASS bf16/prepared-0-1\nPASS bf16/prepared-1-0\nPASS bf16/prepared-1-1\nPASS bf16/call-0\nPASS bf16/call-1\nPASS bf16/exact-alias-0-0\nPASS bf16/exact-alias-0-1\nPASS bf16/exact-alias-1-0\nPASS bf16/exact-alias-1-1\nPASS bf16/owning-rank10-and-address-rebind\nPASS bf16/empty\nPASS bf16/rank0-scalar\nPASS bf16/floating-rounding-and-specials\nPASS f32/prepared-0-0\nPASS f32/prepared-0-1\nPASS f32/prepared-1-0\nPASS f32/prepared-1-1\nPASS f32/call-0\nPASS f32/call-1\nPASS f32/exact-alias-0-0\nPASS f32/exact-alias-0-1\nPASS f32/exact-alias-1-0\nPASS f32/exact-alias-1-1\nPASS f32/owning-rank10-and-address-rebind\nPASS f32/empty\nPASS f32/rank0-scalar\nPASS f32/floating-rounding-and-specials\nPASS f64/prepared-0-0\nPASS f64/prepared-0-1\nPASS f64/prepared-1-0\nPASS f64/prepared-1-1\nPASS f64/call-0\nPASS f64/call-1\nPASS f64/exact-alias-0-0\nPASS f64/exact-alias-0-1\nPASS f64/exact-alias-1-0\nPASS f64/exact-alias-1-1\nPASS f64/owning-rank10-and-address-rebind\nPASS f64/empty\nPASS f64/rank0-scalar\nf64/floating-rounding-and-specials: floating precision/classification: element 5\n"
+}

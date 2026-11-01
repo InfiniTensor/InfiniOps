@@ -1,0 +1,40 @@
+MODE call SAMPLES 4
+ALLOCATION 0 BYTES 160
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(operator new(unsigned long)+0xb5)[0x55f3e375f355]
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so(void std::vector<infini::rt::TensorView, std::allocator<infini::rt::TensorView> >::_M_realloc_insert<infini::rt::TensorView const&>(__gnu_cxx::__normal_iterator<infini::rt::TensorView*, std::vector<infini::rt::TensorView, std::allocator<infini::rt::TensorView> > >, infini::rt::TensorView const&)+0x357)[0x7f5ff9bb2a57]
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so(void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)10, 0ul>::Call<infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView>(infini::ops::Handle const&, infini::ops::Config const&, infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&)+0x805)[0x7f5ff9cacff5]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(main+0x600)[0x55f3e375ea40]
+/lib/x86_64-linux-gnu/libc.so.6(+0x2a1ca)[0x7f5ff92e81ca]
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x8b)[0x7f5ff92e828b]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(_start+0x25)[0x55f3e375f195]
+ALLOCATION 1 BYTES 320
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(operator new(unsigned long)+0xb5)[0x55f3e375f355]
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so(void std::vector<infini::rt::TensorView, std::allocator<infini::rt::TensorView> >::_M_realloc_insert<infini::rt::TensorView const&>(__gnu_cxx::__normal_iterator<infini::rt::TensorView*, std::vector<infini::rt::TensorView, std::allocator<infini::rt::TensorView> > >, infini::rt::TensorView const&)+0x357)[0x7f5ff9bb2a57]
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so(void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)10, 0ul>::Call<infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView>(infini::ops::Handle const&, infini::ops::Config const&, infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&)+0x7e9)[0x7f5ff9cacfd9]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(main+0x600)[0x55f3e375ea40]
+/lib/x86_64-linux-gnu/libc.so.6(+0x2a1ca)[0x7f5ff92e81ca]
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x8b)[0x7f5ff92e828b]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(_start+0x25)[0x55f3e375f195]
+ALLOCATION 2 BYTES 640
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(operator new(unsigned long)+0xb5)[0x55f3e375f355]
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so(void std::vector<infini::rt::TensorView, std::allocator<infini::rt::TensorView> >::_M_realloc_insert<infini::rt::TensorView const&>(__gnu_cxx::__normal_iterator<infini::rt::TensorView*, std::vector<infini::rt::TensorView, std::allocator<infini::rt::TensorView> > >, infini::rt::TensorView const&)+0x357)[0x7f5ff9bb2a57]
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so(void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)10, 0ul>::Call<infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView>(infini::ops::Handle const&, infini::ops::Config const&, infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&)+0x70d)[0x7f5ff9cacefd]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(main+0x600)[0x55f3e375ea40]
+/lib/x86_64-linux-gnu/libc.so.6(+0x2a1ca)[0x7f5ff92e81ca]
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x8b)[0x7f5ff92e828b]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(_start+0x25)[0x55f3e375f195]
+ALLOCATION 3 BYTES 32
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(operator new(unsigned long)+0xb5)[0x55f3e375f355]
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so(infini::ops::OperatorBase::set_handle(infini::ops::Handle const&)+0x3c)[0x7f5ff9c5cffc]
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so(void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)10, 0ul>::Call<infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView>(infini::ops::Handle const&, infini::ops::Config const&, infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&)+0x4c5)[0x7f5ff9caccb5]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(main+0x600)[0x55f3e375ea40]
+/lib/x86_64-linux-gnu/libc.so.6(+0x2a1ca)[0x7f5ff92e81ca]
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x8b)[0x7f5ff92e828b]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(_start+0x25)[0x55f3e375f195]
+MODE prepared SAMPLES 1
+ALLOCATION 0 BYTES 32
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(operator new(unsigned long)+0xb5)[0x55f3e375f355]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(main+0xa04)[0x55f3e375ee44]
+/lib/x86_64-linux-gnu/libc.so.6(+0x2a1ca)[0x7f5ff92e81ca]
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x8b)[0x7f5ff92e828b]
+/home/whj/infiniops-validation-20261031/call-allocation-profile-r2-attempt2/legacy(_start+0x25)[0x55f3e375f195]

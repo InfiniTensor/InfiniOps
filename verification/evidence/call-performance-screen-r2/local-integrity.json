@@ -1,0 +1,24 @@
+{
+  "status": "EVIDENCE_CHECKED",
+  "qualification": "NOT_EVALUATED",
+  "verified_measurements": 120,
+  "screens": {
+    "cpu": {
+      "source_and_binary_hashes_match": true,
+      "pairs": 10,
+      "infiniops": {
+        "candidate": "1f4c70d9f14de51ac2c1b63644bb75b02c993ce214fba93983ceb7f4e4c2ed19",
+        "legacy": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+      }
+    },
+    "gpu": {
+      "source_and_binary_hashes_match": true,
+      "pairs": 10,
+      "infiniops": {
+        "candidate": "1f4c70d9f14de51ac2c1b63644bb75b02c993ce214fba93983ceb7f4e4c2ed19",
+        "legacy": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+      }
+    }
+  },
+  "allocation_diagnostic_hashes_match": true
+}

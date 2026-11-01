@@ -1,0 +1,516 @@
+{
+  "artifact": {
+    "archive": ".cache/lm-final-r5-evidence.tar.gz",
+    "bytes": 26663278,
+    "extracted": ".cache/lm-final-r5-evidence",
+    "files": 257,
+    "manifest_sha256": "b0cdcaf388b645c1e0c8ea629e774aacb56fb096bef856f124bb82fd82ed30cc",
+    "remote_archive": "/home/whj/infiniops-validation-20261031/lm-final-r5-evidence.tar.gz",
+    "sha256": "031e0e7abc20109bb008b61e7971ce514fbacdaa69a8f8f53f1a0009270d8ebf",
+    "summary_path": ".cache/lm-final-r5-evidence/lm-final-r5-result.json",
+    "summary_sha256": "5b0e51c3bd1f6f1e4428e2ae58be165740d5e644133689047ff30ea687969d2d"
+  },
+  "build": {
+    "builder_sha256": "ba6095657f0f9039e5207d3152075e357ff7228ca0839e88005b61e895e20d4b",
+    "candidate_ops_sha256": "b16e53d27be8976ac2cd05f9a773f54bc6820df3a47a450386fdef0a371516a7",
+    "environment_unchanged": true,
+    "extension_compile_units": 127,
+    "native_files": {
+      "_infinilm.cpython-312-x86_64-linux-gnu.so": "3e279e71e8b4b1c8dd2daf4aa28b7e7db6f07e6beaf33fce59ac0c7135af7bf7",
+      "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+      "infinilm/_lib/libinfinilm_runtime.so": "53c41e2cf473d4ecdea12b02b3951d2d7327e09117b9b88dbb64017a957313a9",
+      "infinilm/_lib/libinfiniops.so": "b16e53d27be8976ac2cd05f9a773f54bc6820df3a47a450386fdef0a371516a7",
+      "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+      "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+      "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+    },
+    "report_path": "lm-candidate-build-r5/report.json",
+    "report_sha256": "65f947c5fc52a5034fc52d1ce035aecc156d98a413deeb3c5a8bc383e5494474",
+    "runtime_compile_units": 12,
+    "sdk_prefix": "/home/whj/infiniops-validation-20261031/lm-native-a100-r5/sdk",
+    "sdk_unchanged": true,
+    "source_inputs_unchanged": true,
+    "wheel_bytes": 149162703,
+    "wheel_path": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r5/dist/infinilm-0.1.0-cp312-cp312-linux_x86_64.whl",
+    "wheel_sha256": "36b7a04369ceb71a42ed5b353145ac2e5ee47e409cedc81c2c1a3dad31e59b5b"
+  },
+  "execution_runners": {
+    "build": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/build_lm_next.py",
+      "sha256": "ba6095657f0f9039e5207d3152075e357ff7228ca0839e88005b61e895e20d4b"
+    },
+    "compare_qwen": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/compare_lm_model.py",
+      "sha256": "72798603aa2ba98692a12ab3d865df39b213882e14fdfcf2276c9634622e08ca"
+    },
+    "compare_small": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/compare_small_lm.py",
+      "sha256": "f03aafb51987052c5afd89a69f2a69f5bf19364a7ee9569d91bee14247c9e978"
+    },
+    "qwen": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/run_lm_model_r2.py",
+      "sha256": "8a798210329bf6a540c08f121c5edaa240481099a86d59d033af3a57818d4a9a"
+    },
+    "small": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/run_small_lm.py",
+      "sha256": "e3806434e7c657e70310f5724d7666a21cb46854d23a3978436513c68ea31aed"
+    }
+  },
+  "format_version": 1,
+  "limitations": [
+    "Direct Operator.set_stream/no-Handle invocation Graph gap is tracked separately; these fixed LM paths do not exercise it.",
+    "Qwen Graph prefill is eager; decode Graph evidence is rank 0 public report after all workers complete, not independently observed per-rank graphs.",
+    "GatedDelta provides greedy token evidence only; full logits and native execution report are unavailable through the selected fixed public API.",
+    "Synthetic MoE/GatedDelta/Mamba do not establish production model quality, TP2/Graph coverage, quantization, multimodal, or full model-family coverage.",
+    "No formal performance, 24-hour stability, or non-A100 platform qualification."
+  ],
+  "qwen": [
+    {
+      "baseline_report_sha256": "cd17ce7d5521db3c9138f078abf1dd3300aa1729eba0cf31a0488ac2caf54bd9",
+      "candidate_report_sha256": "226eb309ae8cf657ba36a7f5eb3ec75ce73f785c3d6f518c4b574855a43c3c01",
+      "comparison_path": "model-candidate-r5-comparison/model-candidate-tp1-eager-r5.json",
+      "comparison_sha256": "776eacc6900925fa31d8b91782397484add9c8fcb8acdc2a904821c6ad54310d",
+      "decode_execution_reports": [
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        }
+      ],
+      "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "graph": false,
+      "hardware_graph_observed_for_all_decode": false,
+      "logits_compared": 8,
+      "status": "REPRESENTATIVE_BITWISE_EQUAL",
+      "tensor_parallel_size": 1
+    },
+    {
+      "baseline_report_sha256": "615cd1d967a90ce9170b235924b31b921b59bc3ad697ba57bd2d6c43a805cdc4",
+      "candidate_report_sha256": "6f7e945489665dc4236973ebb7438b957a773bcf895eb2b5afd0b8089ceacaff",
+      "comparison_path": "model-candidate-r5-comparison/model-candidate-tp1-graph-r5.json",
+      "comparison_sha256": "4a004c4a94eee8d54101026a698963587956f22524b55c017696655daefd695d",
+      "decode_execution_reports": [
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        }
+      ],
+      "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "graph": true,
+      "hardware_graph_observed_for_all_decode": true,
+      "logits_compared": 8,
+      "status": "REPRESENTATIVE_BITWISE_EQUAL",
+      "tensor_parallel_size": 1
+    },
+    {
+      "baseline_report_sha256": "4ef786a7303e8e97d9d0eb289617e8900bf98396e510016a6cf5a2565df80834",
+      "candidate_report_sha256": "11ae9bc933d8e6972501b8c541913a2a8aa683fdf6e0f1376a991479f456e112",
+      "comparison_path": "model-candidate-r5-comparison/model-candidate-tp2-eager-r5.json",
+      "comparison_sha256": "258918f60af0ca85f4fd88c6938070ecb76a360e2cffc03685d8d1f89df730dc",
+      "decode_execution_reports": [
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        }
+      ],
+      "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "graph": false,
+      "hardware_graph_observed_for_all_decode": false,
+      "logits_compared": 8,
+      "status": "REPRESENTATIVE_BITWISE_EQUAL",
+      "tensor_parallel_size": 2
+    },
+    {
+      "baseline_report_sha256": "20bfeacd554e6ef0c7b3e00883791d01a3bc818e3068bac2baf276ea22b70bd2",
+      "candidate_report_sha256": "267ce865e3f2e221e7524129c0c417b7f95d6885277341c2618e4a45f9bc6682",
+      "comparison_path": "model-candidate-r5-comparison/model-candidate-tp2-graph-r5.json",
+      "comparison_sha256": "d68a634ffac38516c6adb4450ed7dc990b428bfd3cb6de8bc2099205526771dd",
+      "decode_execution_reports": [
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        }
+      ],
+      "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "graph": true,
+      "hardware_graph_observed_for_all_decode": true,
+      "logits_compared": 8,
+      "status": "REPRESENTATIVE_BITWISE_EQUAL",
+      "tensor_parallel_size": 2
+    }
+  ],
+  "scope": "Fixed unmodified LM source and scripts; 139 real compile units; four selected Qwen3-14B configurations; three selected synthetic TP1 eager mechanisms. No performance or whole-SDK qualification.",
+  "sdk_qualified": false,
+  "status": "FIXED_LM_BUILD_AND_SELECTED_FUNCTIONAL_COMPARISONS_COMPLETED",
+  "synthetic": [
+    {
+      "baseline_report_sha256": "63a37991599e5703c2fdca9d14045c25d023b430b23779b51a20cfef8cc5dcba",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_ops_sha256": "b16e53d27be8976ac2cd05f9a773f54bc6820df3a47a450386fdef0a371516a7",
+      "candidate_report_sha256": "f6bb0726539489bf874a3844b7ace8ec507d1df99ab62ff8f777716c8223d5b9",
+      "comparison_path": "model-candidate-r5-comparison/small-moe.json",
+      "comparison_sha256": "5d3af60c04fb3caed66a806b3cd56cc74f24d0c28afc00b0d71cc86c6c288c44",
+      "cpu_verified_native_weight_count": 45,
+      "family": "moe",
+      "fixture_manifest": {
+        "lock_sha256": "5a388151b09d7128ab6a296eb57d2b8b5731adfad95e8839407482c5cb28b174",
+        "manifest_sha256": "0e4c7b696227aabcf4e75ead00b2e3bf88a7b2c845a2cacc88b0e924b871c1eb"
+      },
+      "format_version": 1,
+      "generated_token_ids_per_session": [
+        [
+          450,
+          383,
+          39,
+          473,
+          385,
+          248,
+          456,
+          389
+        ],
+        [
+          450,
+          383,
+          39,
+          473,
+          385,
+          248,
+          456,
+          389
+        ]
+      ],
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "scope": "Selected synthetic TP1 eager mechanism only; GatedDelta has no logits observation; no performance or whole-SDK qualification",
+      "sdk_qualified": false,
+      "shared_runtime_sha256": {
+        "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+        "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+        "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+        "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      },
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "tokens_equal": true
+    },
+    {
+      "baseline_report_sha256": "a03ab23c2c14910a2342a22b3a1d9a980ed86d6060382e8619efde7ed582d5ee",
+      "cache_reset_logits_bitwise_equal": null,
+      "cache_reset_token_ids_equal": true,
+      "candidate_ops_sha256": "b16e53d27be8976ac2cd05f9a773f54bc6820df3a47a450386fdef0a371516a7",
+      "candidate_report_sha256": "1162a96c19c9151edc6f2a3dd340cdb6c01dcae4b553da719186a7a4db8a6b46",
+      "comparison_path": "model-candidate-r5-comparison/small-gated_delta.json",
+      "comparison_sha256": "e0b5185674d25bbe830ebcd1b4667da73118f30fcc0a47b02928d141b0ede285",
+      "cpu_verified_native_weight_count": 58,
+      "family": "gated_delta",
+      "fixture_manifest": {
+        "lock_sha256": "c3f753fd2273849f935b999fd2ba80b82794ad7845ee5212c0760ecce7c9cbda",
+        "manifest_sha256": "ef7cb52a6c2075de3ddba6521ae1629640ae220e670b99614e8d73a916e6fb9b"
+      },
+      "format_version": 1,
+      "generated_token_ids_per_session": [
+        [
+          6,
+          367,
+          445,
+          38,
+          337,
+          111,
+          426,
+          205
+        ],
+        [
+          6,
+          367,
+          445,
+          38,
+          337,
+          111,
+          426,
+          205
+        ]
+      ],
+      "logits_bitwise_equal": null,
+      "logits_compared": 0,
+      "scope": "Selected synthetic TP1 eager mechanism only; GatedDelta has no logits observation; no performance or whole-SDK qualification",
+      "sdk_qualified": false,
+      "shared_runtime_sha256": {
+        "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+        "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+        "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+        "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      },
+      "status": "SYNTHETIC_TOKEN_IDS_EQUAL",
+      "tokens_equal": true
+    },
+    {
+      "baseline_report_sha256": "caf7899c78282091272c2354c92cd89098207dfeaf0c3c562d319a9f7e065c4d",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_ops_sha256": "b16e53d27be8976ac2cd05f9a773f54bc6820df3a47a450386fdef0a371516a7",
+      "candidate_report_sha256": "4f976a24822aeb57bce11659989ad03a633242ad49c4ddfada3ad8d362abd415",
+      "comparison_path": "model-candidate-r5-comparison/small-mamba.json",
+      "comparison_sha256": "3d5a264bd6557dc80ff194e99a2b23e50c4cb91e1620bf4ffc41a707d958c9c8",
+      "cpu_verified_native_weight_count": 23,
+      "family": "mamba",
+      "fixture_manifest": {
+        "lock_sha256": "38682ca63db71b9cadcc8552aec806198e4cfc1e5e85af19ce28784f7f3842e2",
+        "manifest_sha256": "f80714bc2730ac177d93ab7e8eeaf54cef19feaa8b2aaac2856315f1cd872283"
+      },
+      "format_version": 1,
+      "generated_token_ids_per_session": [
+        [
+          287,
+          214,
+          391,
+          5,
+          106,
+          194,
+          111,
+          435
+        ],
+        [
+          287,
+          214,
+          391,
+          5,
+          106,
+          194,
+          111,
+          435
+        ]
+      ],
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "scope": "Selected synthetic TP1 eager mechanism only; GatedDelta has no logits observation; no performance or whole-SDK qualification",
+      "sdk_qualified": false,
+      "shared_runtime_sha256": {
+        "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+        "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+        "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+        "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      },
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "tokens_equal": true
+    }
+  ]
+}

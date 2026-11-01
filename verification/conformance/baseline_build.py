@@ -8,7 +8,7 @@ cuda_root}. Every path is absolute. output_root must not exist.
 
 Artifact manifest: {schema_version:1, components:{NAME:{path:RELATIVE_DIRECTORY,
 files:{RELATIVE_FILE:SHA256}, manifest_sha256:SHA256}}}. Required components are
-cutlass, flash_attention, flash_attention_cutlass, marlin, sampling, tvm_ffi,
+cutlass, flash_attention, flash_attention_cutlass, marlin, nlohmann_json, sampling, tvm_ffi,
 nccl. Each is a complete, separately staged tree of regular files, no links.
 sampling/tvm_ffi roots are site-packages layouts including original dist-info.
 nccl contains include/nccl.h and lib/libnccl.so (resolved regular library).
@@ -54,6 +54,7 @@ COMPONENTS = {
     "sampling",
     "tvm_ffi",
     "nccl",
+    "nlohmann_json",
 }
 SOURCE_PROJECTS = ("InfiniRT", "InfiniOps", "InfiniCCL")
 TOOLS = {"cmake", "python", "cc", "cxx", "nvcc", "ninja", "patch", "cuda_root"}
@@ -294,13 +295,17 @@ def _commands(config, output):
             f"-DFETCHCONTENT_SOURCE_DIR_FLASH_ATTENTION={dependencies / 'flash_attention'}",
             f"-DFETCHCONTENT_SOURCE_DIR_FLASH_ATTENTION_CUTLASS={dependencies / 'flash_attention_cutlass'}",
             f"-DFETCHCONTENT_SOURCE_DIR_VLLM_MARLIN={dependencies / 'marlin'}",
+            f"-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON={dependencies / 'nlohmann_json'}",
+            "-DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON",
         ],
         "InfiniCCL": [
             "-DWITH_NCCL=ON",
             "-DWITH_OMPI=OFF",
             "-DWITH_MPICH=OFF",
             "-DBUILD_EXAMPLES=OFF",
-            f"-DNCCL_INC={prefix / 'include'}",
+            # A whole SDK include root contains flat RT/Ops headers such as
+            # data_type.h and runtime.h that shadow CCL's own private headers.
+            f"-DNCCL_INC={dependencies / 'nccl/include'}",
             f"-DNCCL_LIB={prefix / 'lib/libnccl.so'}",
         ],
     }
@@ -443,7 +448,7 @@ def _stage(config, plan):
         shutil.copytree(source_root / name, target)
         if tree_manifest(target) != lock["projects"][name]["files"]:
             raise BuildError(f"Staged source copy mismatch: {name}")
-    for name in ("cutlass", "flash_attention", "flash_attention_cutlass", "marlin"):
+    for name in ("cutlass", "flash_attention", "flash_attention_cutlass", "marlin", "nlohmann_json"):
         record = plan["artifacts_before"]["components"][name]
         target = output / "dependencies" / name
         shutil.copytree(record["path"], target)
@@ -469,6 +474,9 @@ def _stage(config, plan):
         shutil.copy2(installed_library, prefix / "lib" / Path(LIBRARY_PATHS[name]).name)
     nccl = Path(plan["artifacts_before"]["components"]["nccl"]["path"])
     shutil.copy2(nccl / "include/nccl.h", prefix / "include/nccl.h")
+    isolated_nccl = output / "dependencies/nccl/include"
+    isolated_nccl.mkdir(parents=True)
+    shutil.copy2(nccl / "include/nccl.h", isolated_nccl / "nccl.h")
     for filename in ("libnccl.so", "libnccl.so.2"):
         shutil.copy2(nccl / "lib/libnccl.so", prefix / "lib" / filename)
 

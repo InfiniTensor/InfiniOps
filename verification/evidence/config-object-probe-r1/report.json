@@ -1,0 +1,89 @@
+{
+  "qualification": "NOT_EVALUATED",
+  "source_sha256": "87688e164cdb5b0a99f4e3b08b92b7892a536d659e3c30b02d167dcd32be5470",
+  "commands": [
+    {
+      "argv": [
+        "g++",
+        "-std=c++17",
+        "-O2",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/config-protocol-probe-r1/probe.cc",
+        "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/config-protocol-probe-r1/old"
+      ],
+      "exit_code": 0,
+      "label": "old-compile"
+    },
+    {
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/config-protocol-probe-r1/old",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "label": "old-cpu"
+    },
+    {
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/config-protocol-probe-r1/old",
+        "gpu"
+      ],
+      "exit_code": 0,
+      "label": "old-gpu"
+    },
+    {
+      "argv": [
+        "g++",
+        "-std=c++17",
+        "-O2",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/config-protocol-probe-r1/probe.cc",
+        "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/config-protocol-probe-r1/r7"
+      ],
+      "exit_code": 0,
+      "label": "r7-compile"
+    },
+    {
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/config-protocol-probe-r1/r7",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "label": "r7-cpu"
+    },
+    {
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/config-protocol-probe-r1/r7",
+        "gpu"
+      ],
+      "exit_code": 0,
+      "label": "r7-gpu"
+    }
+  ],
+  "old": {
+    "binary_sha256": "5322ab8b13793099935826f109deb73835fefce16e66c49e97c51606fbeae86a",
+    "sdk_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+  },
+  "r7": {
+    "binary_sha256": "84f9c77526c2805287498a1f2976a612a025c83405040be818f9d03b5048fad7",
+    "sdk_sha256": "ed94c43e52a60e4e16698afe4ec5e3a00ee7f553b142dcabdb5f51c0aa622eab"
+  },
+  "status": "PROBED"
+}

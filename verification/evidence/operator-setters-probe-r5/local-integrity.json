@@ -1,0 +1,9 @@
+{
+  "status": "INTEGRITY_VERIFIED_DIFFERENCE_CONFIRMED",
+  "qualification": "NOT_EVALUATED",
+  "archive_sha256": "3abb28dd7a7f74e12cec8af93ceab3e07a766b8c2614590d08772802c7e82206",
+  "source_sha256": "7fc8515bb0c40c09a31a5ef1d51787a22cf86497a737c6dc15f6428a8aeb8fe9",
+  "six_processes_compile_and_run_successful": true,
+  "lm_scan_exit": 0,
+  "lm_submit_source_sha256": "c7180346e4c583cacf79b491ecd4601c73a73bd248383c3ecb12944aec922ee0"
+}

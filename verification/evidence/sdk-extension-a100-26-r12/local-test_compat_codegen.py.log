@@ -1,0 +1,10 @@
+test_cache_removal_preserves_typed_configuration (test_compat_codegen.CompatibilityGenerationTests.test_cache_removal_preserves_typed_configuration) ... ok
+test_fixed_53_generate_once_without_legacy_dispatch (test_compat_codegen.CompatibilityGenerationTests.test_fixed_53_generate_once_without_legacy_dispatch) ... ok
+test_generated_bridge_incremental_stability_and_owned_cleanup (test_compat_codegen.CompatibilityGenerationTests.test_generated_bridge_incremental_stability_and_owned_cleanup) ... ok
+test_optional_list_and_defaults_preserve_formal_types (test_compat_codegen.CompatibilityGenerationTests.test_optional_list_and_defaults_preserve_formal_types) ... ok
+test_unknown_type_and_missing_signatures_fail (test_compat_codegen.CompatibilityGenerationTests.test_unknown_type_and_missing_signatures_fail) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.308s
+
+OK

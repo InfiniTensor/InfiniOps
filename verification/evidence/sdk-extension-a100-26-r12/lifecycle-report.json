@@ -1,0 +1,25 @@
+{
+  "scope": "Synchronous CPU-only independent lifecycle/cache probe; no GPU/performance qualification",
+  "compile_command": [
+    "C:/Software/Perl/c/bin/g++.exe",
+    "-std=c++17",
+    "-O1",
+    "-DINFINIOPS_BUILDING_LIBRARY=1",
+    "-IC:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\include",
+    "-IC:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\rt-prefix\\include",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\verification\\evidence\\sdk-extension-a100-26-r12\\lifecycle-probe.cc",
+    "-LC:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\rt-prefix\\lib",
+    "-linfinirt",
+    "-o",
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\lifecycle-review\\evidence-probe.exe"
+  ],
+  "compile_returncode": 0,
+  "source_sha256": {
+    "include\\infini\\ops\\provider_sdk.h": "e0265acd8894ae4bb382dd23e727ca229d2ed888734cb7e6960b5c30a5936cf3",
+    "verification\\evidence\\sdk-extension-a100-26-r12\\lifecycle-probe.cc": "b80e64bb8eec195b9773de872fcf9bfd7f3cf6c6f60545834a788000c0650e8f"
+  },
+  "run_command": [
+    "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\lifecycle-review\\evidence-probe.exe"
+  ],
+  "run_returncode": 0
+}

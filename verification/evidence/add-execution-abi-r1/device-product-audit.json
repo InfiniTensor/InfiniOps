@@ -1,0 +1,10 @@
+{
+  "archive_sha256": "0eb13fdb2a42975f42ef08f6537923de27dff61cc095636ed3ce8269a433008b",
+  "verified_actual_add_instruction_sections_per_library": 60,
+  "artifacts": [
+    "product_r7",
+    "control",
+    "borrowed"
+  ],
+  "qualification": "NOT_EVALUATED"
+}

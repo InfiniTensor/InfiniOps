@@ -1,0 +1,1939 @@
+{
+  "artifact": {
+    "archive": ".cache/lm-final-r9-evidence.tar.gz",
+    "bytes": 279975007,
+    "extracted": ".cache/lm-final-r9-evidence",
+    "files": 1656,
+    "includes_candidate_wheel": true,
+    "manifest_sha256": "442cc864333966d3eb31c70369dc2822f7a56e6d5941211a9928df6de569c7ca",
+    "remote_archive": "/home/whj/infiniops-validation-20261031/lm-final-r9-evidence.tar.gz",
+    "sha256": "1278e0c956c2a8a5e5e04eb8cb681abcdab7ff4868c2508b6b95591f9b107f47",
+    "summary_path": ".cache/lm-final-r9-evidence/lm-final-r9-result.json",
+    "summary_sha256": "ef6e9af474f9b952883b110f61c1b0b83da2ed88685de0d8ec707fcc1aeaa4b7",
+    "verified_file_count": 1656
+  },
+  "build": {
+    "builder_sha256": "ba6095657f0f9039e5207d3152075e357ff7228ca0839e88005b61e895e20d4b",
+    "candidate_ops_sha256": "50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822",
+    "compile_cache": {
+      "sdk_qualified": false,
+      "status": "NO_COMPILE_CACHE_REUSED",
+      "targets": {
+        "_infinilm": {
+          "log_sha256": "2f10a7104d005e4437dacc3b27dd7e770d0305af8db961ede7f0b68f19a0f5ad",
+          "stats": {
+            "cache hit": 0,
+            "cache miss": 127,
+            "compile fallback count": 0,
+            "new cached files": 127,
+            "preprocess failed": 0,
+            "remote cache hit": 0
+          }
+        },
+        "infinilm_runtime": {
+          "log_sha256": "a02d02b96f9bd2a10facf4c4efa448a2b34836abf4aac5fa26065de1dd4da176",
+          "stats": {
+            "cache hit": 0,
+            "cache miss": 12,
+            "compile fallback count": 0,
+            "new cached files": 12,
+            "preprocess failed": 0,
+            "remote cache hit": 0
+          }
+        }
+      }
+    },
+    "environment_unchanged": true,
+    "extension_compile_units": 127,
+    "native_files": {
+      "_infinilm.cpython-312-x86_64-linux-gnu.so": "16740c8d4f1289980cbf9c0585825eca6b513becc819360d5a0dcf5bcfa467eb",
+      "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+      "infinilm/_lib/libinfinilm_runtime.so": "82d2bb8457b5793c5eff2f3860b8397c5aab0fe0ab684d1bb373544dc45e1f2f",
+      "infinilm/_lib/libinfiniops.so": "50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822",
+      "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+      "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+      "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+    },
+    "report_path": "lm-candidate-build-r9/report.json",
+    "report_sha256": "cd4faa6a487c7362d0d250467bf508ffd322516fd6876fc995c42d4ce9d970b5",
+    "runtime_compile_units": 12,
+    "sdk_prefix": "/home/whj/infiniops-validation-20261031/lm-native-a100-r9/sdk",
+    "sdk_unchanged": true,
+    "source_inputs_unchanged": true,
+    "wheel_bytes": 149328047,
+    "wheel_path": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/dist/infinilm-0.1.0-cp312-cp312-linux_x86_64.whl",
+    "wheel_sha256": "bc44efbfbedc8025127c0af561ad97a3b2541943b56a6cc18905708774fc7af3"
+  },
+  "counts": {
+    "eagle_hidden_states_bitwise_compared": 16,
+    "full_logits_bitwise_compared": 496,
+    "model_directories_classified": 25,
+    "model_directories_with_selected_success": 24,
+    "original_rejection_configurations": 4,
+    "successful_configurations": 36,
+    "token_only_configurations": 3,
+    "token_only_values_compared": 48
+  },
+  "execution_runners": {
+    "build": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/build_lm_next.py",
+      "sha256": "ba6095657f0f9039e5207d3152075e357ff7228ca0839e88005b61e895e20d4b"
+    },
+    "compare_qwen": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/compare_lm_model.py",
+      "sha256": "72798603aa2ba98692a12ab3d865df39b213882e14fdfcf2276c9634622e08ca"
+    },
+    "compare_small": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/compare_small_lm.py",
+      "sha256": "f03aafb51987052c5afd89a69f2a69f5bf19364a7ee9569d91bee14247c9e978"
+    },
+    "qwen": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/run_lm_model_r2.py",
+      "sha256": "8a798210329bf6a540c08f121c5edaa240481099a86d59d033af3a57818d4a9a"
+    },
+    "small": {
+      "path": "/home/whj/infiniops-validation-20261031/baseline-tools-r2/tools/run_small_lm.py",
+      "sha256": "e3806434e7c657e70310f5724d7666a21cb46854d23a3978436513c68ea31aed"
+    }
+  },
+  "extended": [
+    {
+      "baseline_report_path": "lm-coverage-extension-r2/old/mistral_window/report.json",
+      "baseline_report_sha256": "97aae03469506bcc319f892c6ae9e3bb732575007b4320a298db3bdcd49248f8",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/mistral_window/report.json",
+      "candidate_report_sha256": "8ca58bf6d51309c561febcfd1bfb107e277a3483dab1c4c6b32d3adaddf247f7",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/mistral_window.json",
+      "comparison_sha256": "6a5982ea114ff68fc67d10f775729a78b7edddb93b5a3884dbeb6c7fcf35e29b",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 21,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "mistral_window",
+      "fixture_manifest": {
+        "lock_sha256": "2e19c40e2478825dfb29eb7af584c752d8908b29540554b0d0e1ff7db4a65818",
+        "manifest_sha256": "a3e2bf8a8859ede8c8edcd72f343e581446396ae1aff1533018478555cdf6872"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r2/old/gpt2/report.json",
+      "baseline_report_sha256": "2738323508beec50075f794945e2e0a013d9c017f94370002ce2e16cf9f29568",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/gpt2/report.json",
+      "candidate_report_sha256": "41a673d3d480cabd37453bcc33ab878781973e335a989eaac76b80219047c552",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/gpt2.json",
+      "comparison_sha256": "2d64f59775fd55a4c2bcd5e3a144eeea9298f6db78d4c36da4197fbad763ea4a",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 37,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "gpt2",
+      "fixture_manifest": {
+        "lock_sha256": "732e2ea945090d1296c15749d724031755f0505520af0fedb23c50d4df6aac4a",
+        "manifest_sha256": "2d070b12b771c35196cb7b0064f803bc8c6b8ab2d61622264257bc89780d3e7b"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r2/old/qwen3_paged/report.json",
+      "baseline_report_sha256": "08e27cbb0589f1f2b5da4dbb13b510bab511a4605071e9dfe5d4bec1c06be5a1",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen3_paged/report.json",
+      "candidate_report_sha256": "a2692a032f012f57e5e18422ba64ec1d1a50d0adb27c79cfd717ad41154e209e",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen3_paged.json",
+      "comparison_sha256": "bc3887a14b42cc6b0d69adb41a5ada15969af6bd054a92a7bd83e04308dcee57",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 25,
+      "execution": {
+        "attention_backend": "paged-attn",
+        "cache": "paged",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen3_paged",
+      "fixture_manifest": {
+        "lock_sha256": "dd5465e4f20098259d5b4dfa1cbd00a7d94ac862ad8cdb0ee307d60a9d81edb8",
+        "manifest_sha256": "9b4240fcb9f180628da41735b6daecc073ebcd69234812b56016c2d8fe1c49a2"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r2/old/qwen3_flash/report.json",
+      "baseline_report_sha256": "e820a94968da341758672a4b185e5d222e00d4a1b470791ba7418aa459a2857a",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen3_flash/report.json",
+      "candidate_report_sha256": "b5792a8158f0a9cb8c3f3f0340ef4b27007bb1f5314b643c6632d0b72dbd6ef6",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen3_flash.json",
+      "comparison_sha256": "b7bc582037747f72263732449b8d2d04c0dd887f15ad693f5d3e5441254e980d",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 25,
+      "execution": {
+        "attention_backend": "flash-attn",
+        "cache": "paged",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen3_flash",
+      "fixture_manifest": {
+        "lock_sha256": "03c6063be2ca85dc2926be9e69cddbb65bf99f8f2ce4ed4ea73d51ccb4cbdad0",
+        "manifest_sha256": "c92aa4d50b9db2d6cc784c91b71711ce16c26be2e2f165c922e4ca916549fdc2"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r2/old/qwen3_i8/report.json",
+      "baseline_report_sha256": "aa1ad718cfb46e08e0bf0278ad27f7b21f78c67bcf669311473e35b308fe5f9c",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen3_i8/report.json",
+      "candidate_report_sha256": "e61654188d9e80dcfad3077ebcb8ccc0a17d10ed6f8f1517041a3e5c0bfe6e98",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen3_i8.json",
+      "comparison_sha256": "a03a5d7251abeb07e4e2568e8a659b3ad098cc632ea441214320326495b62e14",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 39,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen3_i8",
+      "fixture_manifest": {
+        "lock_sha256": "f7d5fc5f95ab67d475f89eb6590d77511ab9c583afeb347d3f2c878a5d3689fc",
+        "manifest_sha256": "bcacf0fc55dd61b8f67a7da92bf25378055e4ede7a0383e32399bd853946fe42"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r2/old/qwen3_awq/report.json",
+      "baseline_report_sha256": "cbc6baeeae33a4d957a4dd6d75e52131670682ba4cf1c6d219e8d2c39a59a2fe",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen3_awq/report.json",
+      "candidate_report_sha256": "d8986468e9f2e9758af3cbb3c238f5c709665bf59c1ef7578c664f886246c49e",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen3_awq.json",
+      "comparison_sha256": "64606490624830e55f9f5053e939fa2a2928903acf08be34241e6dfbd49cf302",
+      "cpu_post_load_byte_audit_limitation": "Not verified: original public to_numpy requests worker-owned contiguous execution for strided W4 parameters. No pointer or private-thread access attempted.",
+      "cpu_verified_native_weight_count": null,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "raw_checkpoint_bytes_and_public_load_metadata_before_gpu_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen3_awq",
+      "fixture_manifest": {
+        "lock_sha256": "d252ed5802da367d0da176b31ec0e7ff9f9a26d06990ddc6ea246fd8b563fab5",
+        "manifest_sha256": "d871fede26eb199f6e83505782930d266dc567d54248294a8c9e6e1dd0952d00"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r2/old/qwen3_gptq/report.json",
+      "baseline_report_sha256": "b52bfb22d6bf7e99e529ac73a2d7b51ef30182d62f4c8fbfed3b465c6a2217c4",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen3_gptq/report.json",
+      "candidate_report_sha256": "706ecd11523ac702ff562b662d09f31b568fd1e4acbfd93d79822df2cb05cff1",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen3_gptq.json",
+      "comparison_sha256": "737148d9175c4039311658fb79f66677fd06216f693a043ae4886c6cbcd1dfc7",
+      "cpu_post_load_byte_audit_limitation": "Not verified: original public to_numpy requests worker-owned contiguous execution for strided W4 parameters. No pointer or private-thread access attempted.",
+      "cpu_verified_native_weight_count": null,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "raw_checkpoint_bytes_and_public_load_metadata_before_gpu_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen3_gptq",
+      "fixture_manifest": {
+        "lock_sha256": "33a75d1a20c108098a6b5b0fc7722062f2b8ec6408ac97a83e34fbc0976f59bd",
+        "manifest_sha256": "9cf7895f78ca77ebb64405f802e1d318d72d5c023e44c549cb915a8729c9284e"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r2/old/qwen3_vl_text/report.json",
+      "baseline_report_sha256": "87d7341615a7c44270519475f57b789e5a519df11fb3cbe85d045f0996ff648e",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen3_vl_text/report.json",
+      "candidate_report_sha256": "114b6f0c5654921322382052a6a3031574d8a255a776ba919d33ec3c96d83b0c",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen3_vl_text.json",
+      "comparison_sha256": "f74b0f7ce8dd3ad347b433631e34f4b698e7d7eb6bacf15516f36278cadebe0b",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 25,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen3_vl_text",
+      "fixture_manifest": {
+        "lock_sha256": "8dbe478fb0f97e303aaba7c2239294b259ea509489359cbae68dfeeaa57377cc",
+        "manifest_sha256": "892ae1309095e6c0e47e0c57263e374d33cfb45033659262f3d189b47fe7f83a"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r3/old/minicpmv_pixels/report.json",
+      "baseline_report_sha256": "258511fd1a2d8b4ac9346e14cad04c317f4adbcacf05307eaf6748c557c35aa2",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/minicpmv_pixels/report.json",
+      "candidate_report_sha256": "cf1ad6272669729077bdd5c951ee232d785a137e28a5ca33387ebbc6c2a80bb0",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/minicpmv_pixels.json",
+      "comparison_sha256": "c089fc4a0f7382011f19641763460f22e6b01c49df97f65a85b56f189db421b5",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 55,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "minicpmv_pixels_prefill",
+        "tensor_parallel_size": 1
+      },
+      "family": "minicpmv_pixels",
+      "fixture_manifest": {
+        "lock_sha256": "b81c6081c6eebdf99a94202794bd03d4d083bd1bf0eb238846192631b631d435",
+        "manifest_sha256": "deed256474ab220735cf00f18782488a21482338ad4aacafd374e66d1f86b521"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/llama/report.json",
+      "baseline_report_sha256": "7d7e0497bef70afb1b15d9c58a699b6e9280214fe6e427bf9a6b372464043ae2",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/llama/report.json",
+      "candidate_report_sha256": "63eb290fe47fdfc1b3c71bb5212d414ec34d917d2a00ab6e49304b1a0d6f773e",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/llama.json",
+      "comparison_sha256": "9016725d988cf0ef8509a59d0016cc265dc3fa4c811a1a9c04775d1706bfaa91",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 21,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "llama",
+      "fixture_manifest": {
+        "lock_sha256": "127f2f9d17ec3c5da7eef9b6d4413e43fcfdc6d17bb29aa61836025fa16b343f",
+        "manifest_sha256": "6ea53461edf70b7282c2ef424502a85aed885b46a2a0747c1ed04efc8923de42"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/qwen2_bias/report.json",
+      "baseline_report_sha256": "feff53c9f902f0eb45c633bd179053e7ea93a2e2996bd64905d8faa82321bea0",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen2_bias/report.json",
+      "candidate_report_sha256": "7444b31e4148284dd93af5fded901a42f74408ce28d11725c5ae52bcf7390754",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen2_bias.json",
+      "comparison_sha256": "f2cfaaa0fcc3b4085339c62c7b7dc2c09e01b8f971d5b1725f6ae40c6bfba951",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 27,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen2_bias",
+      "fixture_manifest": {
+        "lock_sha256": "d181bd4cee538ec9249dcea82a1dd92172400fa9d5f6497eaf78e3a407c432d1",
+        "manifest_sha256": "e519f4f2c24ec24a62f16a5a7f29db7c25beff4bf217628725d29da8b212cbf5"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/internlm3/report.json",
+      "baseline_report_sha256": "f4ef3cb27ecdaa2715cae36b064183cde993bf980fe47e2d6382fc85e8561f0f",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/internlm3/report.json",
+      "candidate_report_sha256": "a0786323ad53d17e26778e8a340ea7a22f3659b1211e58488595c79a64f82ab9",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/internlm3.json",
+      "comparison_sha256": "59867563dd1ce9e22a52506c01004ca29b38d4251cfcbbdd554e28cf1b94576a",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 21,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "internlm3",
+      "fixture_manifest": {
+        "lock_sha256": "7ac9fef8bd279126bbaa297d1f3445a79f5336b7bf9ba08da3bb3e114dfe9f5c",
+        "manifest_sha256": "e309f0e6b4e8ef8a91696eac30cca74ee9b8c3f5efaeb37a809940dad724391f"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/fm9g_mup/report.json",
+      "baseline_report_sha256": "150930fc6ca2bcf77ef3f52d0f0036c67c9f65c1ed01281e04634627263ebe15",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/fm9g_mup/report.json",
+      "candidate_report_sha256": "db6e779e82dfc120fd2cdeb4b4bbff5a46e6a4bc8652f93ba27c13048bc7fb17",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/fm9g_mup.json",
+      "comparison_sha256": "02c99f65c86ec623382ce84e634d2088987ce60a86c153bc11a84366fd6245ac",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 21,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "fm9g_mup",
+      "fixture_manifest": {
+        "lock_sha256": "8af72641e94223ce418db2c80bec62dd39199044f2af5fc7c8ece764eab43a73",
+        "manifest_sha256": "c465319b0977400d35a27688927d989c16a7d264e06155ca9e09ea3bff1bfc77"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/minicpm4_mup/report.json",
+      "baseline_report_sha256": "55998ec54b4d1ec337a806a1a9c39378b02a5470480683cf8ff72364ae361402",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/minicpm4_mup/report.json",
+      "candidate_report_sha256": "1c5ed7c8b207c64b41692a0b3e4f5ed65a954eb108633d302adef1a4df31f086",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/minicpm4_mup.json",
+      "comparison_sha256": "468311803b271b949f468aab17291abb085ce440b0594d0ee80b6c56e36f5430",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 21,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "minicpm4_mup",
+      "fixture_manifest": {
+        "lock_sha256": "5e66df4bed065d080a9a88c79af0f211830b260096c800553b1341c92d5f24e8",
+        "manifest_sha256": "ad323e96c5761f2fb1f52a7903ed8886c4294a1a34c39b84fd707f6d6776c7ab"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/baichuan_fused/report.json",
+      "baseline_report_sha256": "1cdf9e0f4f2371c36df6af1cfa0070567a503557142bd146ba77ffbd270e427c",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/baichuan_fused/report.json",
+      "candidate_report_sha256": "5b5fb54b7bae57bc64c202d548a0d1eaa432cdf21cd1be7ed202df52fd94fecd",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/baichuan_fused.json",
+      "comparison_sha256": "7053c3320a7c99d314a96fae0d35abf6daafe2832f96a2a518fc00d88fc818bf",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 21,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "baichuan_fused",
+      "fixture_manifest": {
+        "lock_sha256": "b2b6d8cc5b658119ea9e511eddcbfcc39e47d3f2d24e2cdfc6f8f07e4835205b",
+        "manifest_sha256": "810bd55ff9894f68dbed3a35c6562ced75f1e5551e86ea7e80609d4b0512fb0d"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/glm4_fused/report.json",
+      "baseline_report_sha256": "89258e0637d8b95068614f58d4e2b6f16a66194aa08225bd5ecdd5f7e92470bf",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/glm4_fused/report.json",
+      "candidate_report_sha256": "b95f3d4ceb482bb1c6a96be804c978c8b374a2b5ed08e004783222b589320a5a",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/glm4_fused.json",
+      "comparison_sha256": "957c82b3139699e38e81d2323c338f6375d3bc8cd1dfbc44354fdf40a9fb7651",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 31,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "glm4_fused",
+      "fixture_manifest": {
+        "lock_sha256": "8fd30f11188fb41dc6946e6cec0393d3faec99275c4aa48fb504dec21f7f9f4e",
+        "manifest_sha256": "0bea3bc6efbf45a104fe77f371088df05642825d5f5036d508e7e5af6911628d"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/chatglm_fused/report.json",
+      "baseline_report_sha256": "b031f1e1ef113f8d6acf019d3761e30c25f385c0563efa904553437037c15b52",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/chatglm_fused/report.json",
+      "candidate_report_sha256": "6cda2bbf73f359fe2b4ad4eb7f5436af32b12b7d4e8f7f3db6b7f23ce3b7ceb2",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/chatglm_fused.json",
+      "comparison_sha256": "c8f295dcb395fbea3ca30907b3714faf103f277e95619dc6cf850008aa2bf872",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 27,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "chatglm_fused",
+      "fixture_manifest": {
+        "lock_sha256": "a00a300dd2211ac41d1d8b815dc0d48aa4215e5dc7b38a5a3e697c9c7aa158be",
+        "manifest_sha256": "47979926b0cbb7ca6a0673a1cc3f42dc3e8bbda969d348c0e4b2212e5013fa6d"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r4/old/deepseek_dense/report.json",
+      "baseline_report_sha256": "7621dcaa3eb166267d00f955eec1904ded35192e11893c27c96994019a05cdc2",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/deepseek_dense/report.json",
+      "candidate_report_sha256": "fa1d38b41e93726d75d6df0090d37650545f222482f87ec2040f89d5b8d8a209",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/deepseek_dense.json",
+      "comparison_sha256": "77c4752a545e4ba8f4a04b10085d76daf696ebc66950f858b1464f59d7707f76",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 21,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "deepseek_dense",
+      "fixture_manifest": {
+        "lock_sha256": "09846a261197ec40286bef218a17d92ff7e2999739f4c67ef6c75425ee079533",
+        "manifest_sha256": "96b3dbd6723179832d3f820e03af48a2704be9344a1279630df98ca584694ec1"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "1c5b44cc43d4ea5e1fcf64941aa6b34a722c3d24a9d42619eab7089ad4928c82",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r5/old/qwen3_fp32/report.json",
+      "baseline_report_sha256": "b360ea8d599a8f5984b8224e4fd855ce8d2d8acfdfbfd84be5d04c577b1d7f2f",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen3_fp32/report.json",
+      "candidate_report_sha256": "44b8ecf30b5007a2431810e34441d105638b1da38d7ae05de3206baaa06c7b5c",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen3_fp32.json",
+      "comparison_sha256": "559786a4089d9621c57a94a724bcb4d23129a40ee6d3f856860b6d5168cd7ab6",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 25,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen3_fp32",
+      "fixture_manifest": {
+        "lock_sha256": "fa6ee56d2ca6cc536532161c58bbc5ba82a23d050077e5aabc0afca9f9501f5a",
+        "manifest_sha256": "b7f0ce5e0d80e5555780f1714d766ad8dcc32825570f139fbbf93f7a30bf0535"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "cd5d56b50783eacc176e02499625b4703860a3737a1dc3dd889714ac05db7582",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r5/old/deepseek_v2_attention/report.json",
+      "baseline_report_sha256": "ad837402768e27da4c66040c059b5cb5191a7bc32357d721f2c7e00a77020bb7",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/deepseek_v2_attention/report.json",
+      "candidate_report_sha256": "9bb7b91df90efc2d72eb10d3ead8b92b8dcec66f7fe84cec4e1140473127e795",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/deepseek_v2_attention.json",
+      "comparison_sha256": "3db921040a90a9315a6c576292a88c53b29300f92a31c7ddb5b9df8db37a8154",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 23,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1,
+        "use_mla": false
+      },
+      "family": "deepseek_v2_attention",
+      "fixture_manifest": {
+        "lock_sha256": "f8ad7415e705d631c312b7e89a5b5dc4eb7a590e421e03fa5950bb40692afab4",
+        "manifest_sha256": "bc60295fe80bea005fd5390ffb91ecd2db74402060e06426cddeb83d1ec80b75"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "cd5d56b50783eacc176e02499625b4703860a3737a1dc3dd889714ac05db7582",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r5/old/moe_sigmoid/report.json",
+      "baseline_report_sha256": "fcc669550578c8fefadb24f0f9d28a1b194d9cb979964115eb9f3fdafe478246",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/moe_sigmoid/report.json",
+      "candidate_report_sha256": "1a4234e342adb99d250e6b59bd1dcca3a96a5089bc9a8f2147744bb698126cd4",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/moe_sigmoid.json",
+      "comparison_sha256": "c65c9116bd2e81a74605ceafe61ad52d8eccbdf3b922a9f8f8baf0509da661bd",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 45,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "moe_sigmoid",
+      "fixture_manifest": {
+        "lock_sha256": "9d1ea959ad39a47892f8873e4812920d9bc5f1fd111c78c8259c3c961c643fd9",
+        "manifest_sha256": "d4dd708dcbeb17ee03847543a1432ea15dc650b53d913438522266a96a83f35e"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "cd5d56b50783eacc176e02499625b4703860a3737a1dc3dd889714ac05db7582",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r5/old/moe_fused_gate/report.json",
+      "baseline_report_sha256": "b2d81b332cff949eb189a9d9c75f610c56577bcbe83074ceeebeebb9cbf14d9b",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/moe_fused_gate/report.json",
+      "candidate_report_sha256": "1f0b64829c43ff9a892323554ce033cb97a125e721cfd97fcead2a69811ff153",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/moe_fused_gate.json",
+      "comparison_sha256": "9228598361b5d9459a40b1f7eba70f6496732cb4dfd817a61e884b89790d94d7",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 45,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "moe_fused_gate",
+      "fixture_manifest": {
+        "lock_sha256": "869d93bd24390a0ac5ea57801601014cd58e067a1e62d695050c937189de0389",
+        "manifest_sha256": "32be02d23ed822496e34e59e2c511f1a9a1ff800bb16bb74ccbf661d39dffe6d"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "cd5d56b50783eacc176e02499625b4703860a3737a1dc3dd889714ac05db7582",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r6/old/deepseek_v2_mla/report.json",
+      "baseline_report_sha256": "5f2f2a57a27c614aef9e7db17ba960a18cc629e2aa42eac403dd3f35c1d465d5",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/deepseek_v2_mla/report.json",
+      "candidate_report_sha256": "d275921d58d3712c73846fdc0679de6d9a21dd3c4068544abf91bc2264af411f",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/deepseek_v2_mla.json",
+      "comparison_sha256": "f62c07c3eeccca38def8fe38c01eca3a25760308e7b3b327a7a46725a27470c6",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 23,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1,
+        "use_mla": true
+      },
+      "family": "deepseek_v2_mla",
+      "fixture_manifest": {
+        "lock_sha256": "eee705a0840ed6e30fab92576d530110497d67931c9c504690bd1b6d0385ce40",
+        "manifest_sha256": "6e0a5a165ea70ec688059bad91945619ac39a68d9091f63173d4d4be9e6e1ad3"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "cd5d56b50783eacc176e02499625b4703860a3737a1dc3dd889714ac05db7582",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r7/old/qwen35_text/report.json",
+      "baseline_report_sha256": "12a84f242e654c0ffda34c7a9fb864ae09ceb651b671fd9b5aa8e63a926923ee",
+      "cache_reset_logits_bitwise_equal": null,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen35_text/report.json",
+      "candidate_report_sha256": "ea623ac828b7788693fbc808a1d6080f00fa469d8f68c05b112ce13bb309b611",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen35_text.json",
+      "comparison_sha256": "ba9f6c24b6d0ea17e637cdba3f7a1189111a49fd0b92b9a9b3543962b67e65b3",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 30,
+      "execution": {
+        "attention_backend": "paged-attn",
+        "cache": "paged",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": false,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": true,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen35_text",
+      "fixture_manifest": {
+        "lock_sha256": "97110ff33459101e4b14aec22e5fe87b343eb275c0dd78a37e1a4b923551f66b",
+        "manifest_sha256": "b47adab7c00506e031bbc74f37bff2f195b01b9deb5960703f29fb4610ade7ef"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": null,
+      "logits_compared": 0,
+      "runner_sha256": "050e55726b23ce9c749a79434ac2852a341e9247479729b40295c0a80ec3758e",
+      "status": "SYNTHETIC_TOKEN_IDS_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r7/old/qwen35_moe_text/report.json",
+      "baseline_report_sha256": "1fc76f8ed3924ff71cf9077efb0705d2e2cfb63b9060aac163eca9fdc1cdf1d3",
+      "cache_reset_logits_bitwise_equal": null,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/qwen35_moe_text/report.json",
+      "candidate_report_sha256": "5c0778c61c78f24b25d03bb5c2b4ab66ca19b05e2a81daa176fe3fb8ba57cac1",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/qwen35_moe_text.json",
+      "comparison_sha256": "ad00bd9a59b37caecfad2d5bcf2236bdf6bb9ca78f26c736eb8f86c8ec843e32",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 58,
+      "execution": {
+        "attention_backend": "paged-attn",
+        "cache": "paged",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": false,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": true,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "qwen35_moe_text",
+      "fixture_manifest": {
+        "lock_sha256": "b2258314cb96423549987f7548ba2937f138483801d6fa45d747dbb621de735d",
+        "manifest_sha256": "2a192d00b4be481d84475327dc73825b00a1f08e64f1bf91536ebbf3e5b3e42e"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": null,
+      "logits_compared": 0,
+      "runner_sha256": "050e55726b23ce9c749a79434ac2852a341e9247479729b40295c0a80ec3758e",
+      "status": "SYNTHETIC_TOKEN_IDS_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r9/runs/ernie_text_dense/report.json",
+      "baseline_report_sha256": "24d57747ecaaf426ac08fd4071087aaa9e0bbf9917f060521f7ce4bd41c3f613",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/ernie_text_dense/report.json",
+      "candidate_report_sha256": "379c536d8920f5ede42fa032a3b3d87e5182bed1496d8981be8f2017625d0f3b",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/ernie_text_dense.json",
+      "comparison_sha256": "f50782e7fbb2fef69c8581668e678e3bb5d1c1ffb78388e38f65d2bc678d822e",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 21,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "ernie_text_dense",
+      "fixture_manifest": {
+        "lock_sha256": "fd5d9a2a5169cff35534ac6411ba2e6be6f3ca3361ad7539d6d3ad6175d1216d",
+        "manifest_sha256": "7b1e652d0163a5198391ec343f04c413211078b945b8a81b574a5095e83da72f"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "06e454265bb01bce2b8ecb375d7094d141b48db2ed2270cd8809bf6d2f6e5cde",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r9/runs/kimi25_text_dense/report.json",
+      "baseline_report_sha256": "0646a38cc42eca4064fd9503a7f5c4a614d807056f3b274ce4ba648112c968de",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/kimi25_text_dense/report.json",
+      "candidate_report_sha256": "f3fb09a6277767dbaf863338e51a5479e776e02ee58b83d699bfea506b16cb2c",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/kimi25_text_dense.json",
+      "comparison_sha256": "0a3bf7042a57aa0738838c6d637d45cbca74a0a519a5c377f307804d07bd3b8b",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 50,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "kimi25_text_dense",
+      "fixture_manifest": {
+        "lock_sha256": "137d529e07b2972131bd2286d432f71516afd3faf796a72f2af780784daa0994",
+        "manifest_sha256": "7fa1a23fdfe8087ce95c598739ef0a9ff286366e073d9b3d425de2b6802a7b33"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "06e454265bb01bce2b8ecb375d7094d141b48db2ed2270cd8809bf6d2f6e5cde",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r10/runs/videonsa_static/report.json",
+      "baseline_report_sha256": "26d1e089af805c8ac8117cec72f7c3a5daabf8ce251c1c3f183a68cfcb8b9a6d",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/videonsa_static/report.json",
+      "candidate_report_sha256": "b1bb4d587baa44437355f550c89dea951c4fdf1f3d26cf2e18e136d06bce6931",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/videonsa_static.json",
+      "comparison_sha256": "29ccb2cf45cf101984ffc4fc3440bc048751816dd9a965fa592c288880440a74",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 48,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "videonsa_static",
+      "fixture_manifest": {
+        "lock_sha256": "e65da1f4442cdd2a5c1fb52bfdd97ec60981474294fa2cf9cf0dee27eac98bee",
+        "manifest_sha256": "ceb97baa99ebf8d73f6680b5ec7b42d3c588fa04cb92cd08825807762a847d05"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "3d81d1a0bb5450f3e5f8af96d0ce17b7713234413a9c9b73804e5a1c2a2d06f7",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": null,
+      "target_hidden_states_compared": 0,
+      "target_model": null,
+      "token_ids_compared": 16
+    },
+    {
+      "baseline_report_path": "lm-coverage-extension-r10/runs/minicpm_eagle_target/report.json",
+      "baseline_report_sha256": "705c48f07ba40dc8893e92546519d1d4aa54fd88a01d61ee709090eeea6cb3ad",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_report_path": "lm-coverage-candidate-r9/minicpm_eagle_target/report.json",
+      "candidate_report_sha256": "7cf60af67ba852f1b6abecef9681f5c9f1dad0e56b54eb9ea7e21363db6f183b",
+      "comparison_path": "lm-coverage-candidate-r9/comparisons/minicpm_eagle_target.json",
+      "comparison_sha256": "5a86fedf40b4b3bea2d329e55edb176b2cc8ac558f7712ba7463ab11955ea5a8",
+      "cpu_post_load_byte_audit_limitation": null,
+      "cpu_verified_native_weight_count": 24,
+      "execution": {
+        "attention_backend": "default",
+        "cache": "static",
+        "cpu_weight_audit": "original_loader_and_finalize",
+        "full_logits": true,
+        "graph": false,
+        "kv_cache_dtype": null,
+        "mamba_state_indices": false,
+        "media": "none_text_only",
+        "tensor_parallel_size": 1
+      },
+      "family": "minicpm_eagle_target",
+      "fixture_manifest": {
+        "lock_sha256": "6a2adc59b31c9ee8f99dd608cd96378908a800147ae8d648fb269dd33b5b14c5",
+        "manifest_sha256": "39ec9e52416838d5aeafbf331c3897c9e0bba3bcd753d7143e51f679b256c07e"
+      },
+      "gpu_original_loader_and_finalizer_completed": true,
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "runner_sha256": "3d81d1a0bb5450f3e5f8af96d0ce17b7713234413a9c9b73804e5a1c2a2d06f7",
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "target_hidden_states_bitwise_equal": true,
+      "target_hidden_states_compared": 16,
+      "target_model": {
+        "cache_reset_hidden_states_bitwise_equal": true,
+        "cpu_post_load_native_weights_verified": {
+          "lm_head.weight": "8ae8cfb12e6e10d3dbd4838339d30044b6a1791fcd28c14ee8e1bdc84a869c3c",
+          "model.embed_tokens.weight": "095fd86b49be0fcd71560dfc94f7b98de679222b4b1a36e6adab38170da2e60b",
+          "model.layers.0.input_layernorm.weight": "b52f1a391580ca061d258dac1af97a7a9c494c68059238948fc2f98f3d4e5028",
+          "model.layers.0.mlp.down_proj.weight": "9f8dd8f1b518c3abb8cf156bbf0738d23a0848fb64a81dd9b52e1611a82585ba",
+          "model.layers.0.mlp.gate_proj.weight": "43028ca1eb727e0d6c816f07ae5362d551918d0550633b231eeb27109becbdc5",
+          "model.layers.0.mlp.up_proj.weight": "8ee4913520db350b8df7b54c62d91af24b2a2f3daa52c3360a8314a40972146d",
+          "model.layers.0.post_attention_layernorm.weight": "b52f1a391580ca061d258dac1af97a7a9c494c68059238948fc2f98f3d4e5028",
+          "model.layers.0.self_attn.k_proj.weight": "2d517edec94ff1e46fbb6022595670298ba37bd12c77fb34026e74c9ab0501f8",
+          "model.layers.0.self_attn.o_proj.weight": "3485e8c94df807310d43605078069e64c8e7d95091174ed0c9a790e09496fbe1",
+          "model.layers.0.self_attn.q_proj.weight": "7fbcf8f600e2cf12502c8a07598e544a358ddb90481fdd73238140eac224e9ae",
+          "model.layers.0.self_attn.v_proj.weight": "4fcb410f4cfca449b4f5d61cf066cec644ab29a9f4d9c72a51d89d72be4291c2",
+          "model.layers.1.input_layernorm.weight": "b52f1a391580ca061d258dac1af97a7a9c494c68059238948fc2f98f3d4e5028",
+          "model.layers.1.mlp.down_proj.weight": "9f37458337ba384e47dc160904f19d9e4218a4963b4def28a7443ce306389f0e",
+          "model.layers.1.mlp.gate_proj.weight": "8296293493dac195ffa934a39fdb5552d3338eefdb01089b96a909f7597c7add",
+          "model.layers.1.mlp.up_proj.weight": "fea1c49ef13d28530a7999d53c4fbbf5b6257f97562533cd6eef1ebf4f651e3c",
+          "model.layers.1.post_attention_layernorm.weight": "b52f1a391580ca061d258dac1af97a7a9c494c68059238948fc2f98f3d4e5028",
+          "model.layers.1.self_attn.k_proj.weight": "739b1c927876cfc48326ee203b78335c5e43c14efb664c6df06dc1b93e86ff73",
+          "model.layers.1.self_attn.o_proj.weight": "35779979fe32acfabfcf2b3ea20b7041201de6034588da4a77a706c858e3a347",
+          "model.layers.1.self_attn.q_proj.weight": "e368fb74ff790595de239057f42dac55aef6c8634981e96d357a49eeeee5c942",
+          "model.layers.1.self_attn.v_proj.weight": "b18458e5b113aa962437d734965a6df7f51f01d771c0fca974ec7164d34370ce",
+          "model.norm.weight": "b52f1a391580ca061d258dac1af97a7a9c494c68059238948fc2f98f3d4e5028"
+        },
+        "family": "minicpm4_mup",
+        "fixture": "/home/whj/infiniops-validation-20261031/lm-coverage-extension-r10/assets/minicpm_eagle_target/target-model",
+        "fixture_after": {
+          "lock_sha256": "9a56bd233f711733cbfee3679ef6abb0b902d405d3e564fcfdba2c8620e13755",
+          "manifest_sha256": "70739e3f66316107d8ae25544fc273b8f868a8238bdbeb423788f325f4702c5e"
+        },
+        "fixture_before": {
+          "lock_sha256": "9a56bd233f711733cbfee3679ef6abb0b902d405d3e564fcfdba2c8620e13755",
+          "manifest_sha256": "70739e3f66316107d8ae25544fc273b8f868a8238bdbeb423788f325f4702c5e"
+        },
+        "gpu_original_loader_and_finalizer_completed": true,
+        "native_key_audit": {
+          "checkpoint_native_keys": [
+            "lm_head.weight",
+            "model.embed_tokens.weight",
+            "model.layers.0.input_layernorm.weight",
+            "model.layers.0.mlp.down_proj.weight",
+            "model.layers.0.mlp.gate_proj.weight",
+            "model.layers.0.mlp.up_proj.weight",
+            "model.layers.0.post_attention_layernorm.weight",
+            "model.layers.0.self_attn.k_proj.weight",
+            "model.layers.0.self_attn.o_proj.weight",
+            "model.layers.0.self_attn.q_proj.weight",
+            "model.layers.0.self_attn.v_proj.weight",
+            "model.layers.1.input_layernorm.weight",
+            "model.layers.1.mlp.down_proj.weight",
+            "model.layers.1.mlp.gate_proj.weight",
+            "model.layers.1.mlp.up_proj.weight",
+            "model.layers.1.post_attention_layernorm.weight",
+            "model.layers.1.self_attn.k_proj.weight",
+            "model.layers.1.self_attn.o_proj.weight",
+            "model.layers.1.self_attn.q_proj.weight",
+            "model.layers.1.self_attn.v_proj.weight",
+            "model.norm.weight"
+          ],
+          "derived_keys": []
+        },
+        "scope": "Public target forward_raw hidden_states conditions Eagle; not speculative scheduling or acceptance"
+      },
+      "token_ids_compared": 16
+    }
+  ],
+  "format_version": 1,
+  "independent_local_audit": {
+    "audit_script_sha256": "31da2d6c3badb44a050bc574fa2b6b665c8fe3c3261752f96bf630563bb0cffb",
+    "counts": {
+      "full_logits": 496,
+      "hidden": 16,
+      "success": 36,
+      "token_only_configs": 3,
+      "token_only_values": 48
+    },
+    "matched_original_rejections": 4,
+    "originally_rejected_model_directories": [
+      "kimi_k3"
+    ],
+    "report_path": ".cache/lm-final-r9-local-audit.json",
+    "report_sha256": "ca2724481e0666c9b116f545c15d2cf3d208b0b7168f7507c2b2934239abe9a4",
+    "script_path": ".cache/audit-lm-r9-local.py",
+    "sdk_qualified": false,
+    "status": "LOCAL_EVIDENCE_COUNTS_AND_BYTES_REVERIFIED",
+    "successful_model_directories": [
+      "baichuan",
+      "chatglm",
+      "deepseek",
+      "deepseek_v2",
+      "ernie4_5_vl",
+      "fm9g",
+      "glm4",
+      "gpt2",
+      "internlm3",
+      "kimi_k25",
+      "llama",
+      "mamba",
+      "minicpm4",
+      "minicpm_eagle",
+      "minicpmv",
+      "mistral",
+      "qwen2",
+      "qwen3",
+      "qwen3_5",
+      "qwen3_5_moe",
+      "qwen3_moe",
+      "qwen3_next",
+      "qwen3_vl",
+      "videonsa"
+    ],
+    "summary_sha256": "ef6e9af474f9b952883b110f61c1b0b83da2ed88685de0d8ec707fcc1aeaa4b7"
+  },
+  "limitations": [
+    "Public resource and DefaultConfig protocols are checked separately by same-source tests; these selected model paths do not establish their general coverage.",
+    "Qwen configurations each execute one eight-step request, with no request-reset test. Graph prefill is eager; decode evidence is the rank 0 public report after all workers complete, not independently observed per-rank graphs.",
+    "GatedDelta provides greedy token evidence only; full logits and native execution report are unavailable through the selected fixed public API.",
+    "Synthetic fixtures cover selected production mechanisms only, not pretrained quality or arbitrary dtype/batch/cache/TP/EP/Graph combinations.",
+    "W4 raw checkpoint bytes and public metadata are verified; post-load CPU parameter bytes remain explicitly unverified.",
+    "Ernie/Kimi2.5/Qwen3.5/Qwen3VL are text-only cases; MiniCPMV alone has actual pixels. VideoNSA covers the original static dense-composed path, not full sparse/video semantics.",
+    "Eagle uses actual MiniCPM4 target hidden states but does not validate speculative accept/reject scheduling.",
+    "Kimi3 SiTU, unequal-value-head, KV-int8 and nonzero qLoRA preserve original rejection; they are not successful model execution.",
+    "No formal performance, 24-hour stability, or non-A100 platform qualification."
+  ],
+  "original_rejections": [
+    {
+      "candidate_report_sha256": "62d125d4470951728b50c35d02f233bfb3f64fd612ba530c0e7429698713e8f4",
+      "command": {
+        "argv": [
+          "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment/venv/bin/python",
+          "-I",
+          "-B",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-extension-r2/tools/run_small_lm.py",
+          "--fixture",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-extension-r2/assets/qwen3_kv_i8",
+          "--wheel-root",
+          "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/wheel-extracted",
+          "--wheel-report",
+          "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/report.json",
+          "--output",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-candidate-r9/qwen3_kv_i8-original-rejection-r2",
+          "--label",
+          "candidate"
+        ],
+        "environment": {
+          "CUDA_VISIBLE_DEVICES": "0",
+          "HF_HUB_OFFLINE": "1",
+          "HOME": "/home/whj/infiniops-validation-20261031/lm-coverage-candidate-r9/home",
+          "LANG": "C.UTF-8",
+          "LD_LIBRARY_PATH": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/external-runtime:/usr/local/cuda-12.9/lib64",
+          "PATH": "/usr/bin:/bin",
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "PYTHONNOUSERSITE": "1",
+          "TRANSFORMERS_OFFLINE": "1"
+        },
+        "log": "/home/whj/infiniops-validation-20261031/lm-final-r9-preparation/extension-qwen3_kv_i8-original-rejection-r2.log",
+        "log_sha256": "9750de840b83e04b01c0d17b78c2bfb91c6dab51e7d766184e2e742ef8be5117",
+        "returncode": 1
+      },
+      "error": "KV tensors and scales must belong to Runtime device",
+      "expected": "original_rejection",
+      "family": "qwen3_kv_i8",
+      "fixture_after": {
+        "lock_sha256": "e9a974ecf68ec3a8eea03453a601e9b921f9fa8087ccb3076a072f52d96ad956",
+        "manifest_sha256": "1bca8faff78fb67c936561e87c6151be5d26bbb2eeda930da0f0750cd68a8077"
+      },
+      "fixture_before": {
+        "lock_sha256": "e9a974ecf68ec3a8eea03453a601e9b921f9fa8087ccb3076a072f52d96ad956",
+        "manifest_sha256": "1bca8faff78fb67c936561e87c6151be5d26bbb2eeda930da0f0750cd68a8077"
+      },
+      "scope": "Same selected original rejection after complete loading; not executable model acceptance",
+      "status": "MATCHED_ORIGINAL_FORWARD_REJECTION"
+    },
+    {
+      "candidate_report_sha256": "1f1b92d6328a5fb2786a03bca606201b7ed3d40bd35f08a81e3ece8bb8562f2a",
+      "command": {
+        "argv": [
+          "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment/venv/bin/python",
+          "-I",
+          "-B",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-extension-r9/tools/run_small_lm.py",
+          "--fixture",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-extension-r9/assets/kimi3_mla_dense",
+          "--wheel-root",
+          "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/wheel-extracted",
+          "--wheel-report",
+          "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/report.json",
+          "--output",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-candidate-r9/kimi3_mla_dense-original-rejection-r9",
+          "--label",
+          "candidate"
+        ],
+        "environment": {
+          "CUDA_VISIBLE_DEVICES": "0",
+          "HF_HUB_OFFLINE": "1",
+          "HOME": "/home/whj/infiniops-validation-20261031/lm-coverage-candidate-r9/home",
+          "LANG": "C.UTF-8",
+          "LD_LIBRARY_PATH": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/external-runtime:/usr/local/cuda-12.9/lib64",
+          "PATH": "/usr/bin:/bin",
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "PYTHONNOUSERSITE": "1",
+          "TRANSFORMERS_OFFLINE": "1"
+        },
+        "log": "/home/whj/infiniops-validation-20261031/lm-final-r9-preparation/extension-kimi3_mla_dense-original-rejection-r9.log",
+        "log_sha256": "8d11bc6a5f1113907617c51c62e0604c8032b58e5623d9542704f4fa7b053b31",
+        "returncode": 1
+      },
+      "error": "requested operator implementation does not support these parameters",
+      "expected": "original_rejection",
+      "family": "kimi3_mla_dense",
+      "fixture_after": {
+        "lock_sha256": "1c8fb6fe92885eb9de2a61a8e83382a0e6c478a711ecde30d51dd1bd1ee42c90",
+        "manifest_sha256": "858fe770f2722a045b0bc8ba23548495814a3a4dc92fb1917376d7a86e0256a4"
+      },
+      "fixture_before": {
+        "lock_sha256": "1c8fb6fe92885eb9de2a61a8e83382a0e6c478a711ecde30d51dd1bd1ee42c90",
+        "manifest_sha256": "858fe770f2722a045b0bc8ba23548495814a3a4dc92fb1917376d7a86e0256a4"
+      },
+      "scope": "Same selected original rejection after complete loading; not executable model acceptance",
+      "status": "MATCHED_ORIGINAL_FORWARD_REJECTION"
+    },
+    {
+      "candidate_report_sha256": "137a83136898fbd4b341f68d09454108a64ae07ad135ebe196d5325aecd81884",
+      "command": {
+        "argv": [
+          "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment/venv/bin/python",
+          "-I",
+          "-B",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-extension-r10/tools/run_small_lm.py",
+          "--fixture",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-extension-r10/assets/kimi3_mla_dense",
+          "--wheel-root",
+          "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/wheel-extracted",
+          "--wheel-report",
+          "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/report.json",
+          "--output",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-candidate-r9/kimi3_mla_dense-original-rejection-r10",
+          "--label",
+          "candidate"
+        ],
+        "environment": {
+          "CUDA_VISIBLE_DEVICES": "0",
+          "HF_HUB_OFFLINE": "1",
+          "HOME": "/home/whj/infiniops-validation-20261031/lm-coverage-candidate-r9/home",
+          "LANG": "C.UTF-8",
+          "LD_LIBRARY_PATH": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/external-runtime:/usr/local/cuda-12.9/lib64",
+          "PATH": "/usr/bin:/bin",
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "PYTHONNOUSERSITE": "1",
+          "TRANSFORMERS_OFFLINE": "1"
+        },
+        "log": "/home/whj/infiniops-validation-20261031/lm-final-r9-preparation/extension-kimi3_mla_dense-original-rejection-r10.log",
+        "log_sha256": "422df622d72e2458f0c1888ca6ac9cbea3b99c0821ed469304ca8540d9551595",
+        "returncode": 1
+      },
+      "error": "SiTU activation requires an InfiniOps implementation",
+      "expected": "original_rejection",
+      "family": "kimi3_mla_dense",
+      "fixture_after": {
+        "lock_sha256": "5785839fb52b2bd840c3c81b5fc4200541a5ff2096ae4b9205a836151fd77af7",
+        "manifest_sha256": "2bdfb8d0a4885a70f03041442e9088f67bf3995e7fd2a07ac0ef7e2ac8cd5960"
+      },
+      "fixture_before": {
+        "lock_sha256": "5785839fb52b2bd840c3c81b5fc4200541a5ff2096ae4b9205a836151fd77af7",
+        "manifest_sha256": "2bdfb8d0a4885a70f03041442e9088f67bf3995e7fd2a07ac0ef7e2ac8cd5960"
+      },
+      "scope": "Same selected original rejection after complete loading; not executable model acceptance",
+      "status": "MATCHED_ORIGINAL_FORWARD_REJECTION"
+    },
+    {
+      "command": {
+        "argv": [
+          "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment/venv/bin/python",
+          "-I",
+          "-B",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-extension-r5/tools/small_lm_fixtures.py",
+          "--family",
+          "deepseek_v2_mla",
+          "--output",
+          "/home/whj/infiniops-validation-20261031/lm-coverage-candidate-r9/deepseek-v2-nonzero-qlora-constructor-rejection",
+          "--wheel-root",
+          "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/wheel-extracted"
+        ],
+        "environment": {
+          "CUDA_VISIBLE_DEVICES": "",
+          "HF_HUB_OFFLINE": "1",
+          "HOME": "/home/whj/infiniops-validation-20261031/lm-coverage-candidate-r9/home",
+          "LANG": "C.UTF-8",
+          "LD_LIBRARY_PATH": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r9/external-runtime:/usr/local/cuda-12.9/lib64",
+          "PATH": "/usr/bin:/bin",
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "PYTHONNOUSERSITE": "1",
+          "TRANSFORMERS_OFFLINE": "1"
+        },
+        "log": "/home/whj/infiniops-validation-20261031/lm-final-r9-preparation/extension-deepseek-v2-nonzero-qlora-constructor-rejection.log",
+        "log_sha256": "60e44b08f2de6c7b77c1067ee6f799dc45a5de5dce936975a41b0be5bb052c53",
+        "returncode": 1
+      },
+      "error": "DeepseekV2MLAAttention: q_lora_rank is not supported yet",
+      "expected": "constructor_rejection",
+      "family": "deepseek_v2_mla",
+      "scope": "Original constructor rejects nonzero qLoRA; not execution acceptance",
+      "status": "MATCHED_ORIGINAL_CONSTRUCTOR_REJECTION"
+    }
+  ],
+  "postbuild_controller": {
+    "errors": [],
+    "report_path": ".cache/lm-r9-postbuild-final.json",
+    "report_sha256": "fec9dcfbcb2d3b6add02505b4c0d59dfe498817e19bed8b4b90202db3a2005f0",
+    "status": "36_SUCCESS_CONFIGS_AND_4_REJECTIONS_AUDITED_AND_ARCHIVED"
+  },
+  "qwen": [
+    {
+      "baseline_report_sha256": "cd17ce7d5521db3c9138f078abf1dd3300aa1729eba0cf31a0488ac2caf54bd9",
+      "candidate_report_sha256": "f21680267d4732d3b40d9332dffeead7d6198d37c50cbfd2796a21024ad5ab01",
+      "comparison_path": "model-candidate-r9-comparison/model-candidate-tp1-eager-r9.json",
+      "comparison_sha256": "a238925411bb69f164c3e34d9d3117c3125eb5d97bf4c864feb82bb06ce02b70",
+      "decode_execution_reports": [
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        }
+      ],
+      "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "graph": false,
+      "hardware_graph_observed_for_all_decode": false,
+      "logits_compared": 8,
+      "status": "REPRESENTATIVE_BITWISE_EQUAL",
+      "tensor_parallel_size": 1
+    },
+    {
+      "baseline_report_sha256": "615cd1d967a90ce9170b235924b31b921b59bc3ad697ba57bd2d6c43a805cdc4",
+      "candidate_report_sha256": "5acde2041bb795ff016c0eeedd2460d0a42d47c423ad4b0bcfafb77514ee598d",
+      "comparison_path": "model-candidate-r9-comparison/model-candidate-tp1-graph-r9.json",
+      "comparison_sha256": "cd14329d362580200ad0bb063639c99600aa746f7af837ad258337e495c6e109",
+      "decode_execution_reports": [
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 563
+        }
+      ],
+      "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "graph": true,
+      "hardware_graph_observed_for_all_decode": true,
+      "logits_compared": 8,
+      "status": "REPRESENTATIVE_BITWISE_EQUAL",
+      "tensor_parallel_size": 1
+    },
+    {
+      "baseline_report_sha256": "4ef786a7303e8e97d9d0eb289617e8900bf98396e510016a6cf5a2565df80834",
+      "candidate_report_sha256": "d7adcc30dad4bab328ab74685ea20486af8d9d072af03da18954e8c1a775d3be",
+      "comparison_path": "model-candidate-r9-comparison/model-candidate-tp2-eager-r9.json",
+      "comparison_sha256": "240c56a353220a32247c3c8e50f46c7ce14b2806430c76d886b2b2365e2c7b51",
+      "decode_execution_reports": [
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        },
+        {
+          "device_graph_segments": 0,
+          "fallback_reason": "graphs_disabled",
+          "host_segments": 0,
+          "mode": "eager",
+          "operator_count": 0
+        }
+      ],
+      "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "graph": false,
+      "hardware_graph_observed_for_all_decode": false,
+      "logits_compared": 8,
+      "status": "REPRESENTATIVE_BITWISE_EQUAL",
+      "tensor_parallel_size": 2
+    },
+    {
+      "baseline_report_sha256": "20bfeacd554e6ef0c7b3e00883791d01a3bc818e3068bac2baf276ea22b70bd2",
+      "candidate_report_sha256": "ce1c29cbba455ec33dbd3c0711803b41a36cb5fcd408c60bf4421438ae27cc7d",
+      "comparison_path": "model-candidate-r9-comparison/model-candidate-tp2-graph-r9.json",
+      "comparison_sha256": "8dc5d70184c667e76f84db47ccb3912f38631e32c9690b34b9ed2275272d53dc",
+      "decode_execution_reports": [
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        },
+        {
+          "device_graph_segments": 1,
+          "fallback_reason": "",
+          "host_segments": 0,
+          "mode": "device_graph",
+          "operator_count": 643
+        }
+      ],
+      "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "graph": true,
+      "hardware_graph_observed_for_all_decode": true,
+      "logits_compared": 8,
+      "status": "REPRESENTATIVE_BITWISE_EQUAL",
+      "tensor_parallel_size": 2
+    }
+  ],
+  "scope": "Fixed unmodified LM source and scripts; 139 real compile units; 36 successful selected configurations and four matched original rejections across all 25 model directories. No performance or whole-SDK qualification.",
+  "sdk_provenance": {
+    "assembly_report_sha256": "576da0710a351058542522b3ab10613fd1b776d02a97312f2c9cd81fd57dae1d",
+    "installed_sdk_preflight_sha256": "e833ea838d09c3fbb6bb4034102830b583630f303c9b46b859ee78c236b0d74f",
+    "source_archive_sha256": "a8628dcccc9b120750aa79556da3a931d8564d6ef6d213992dfc1c9d8b27b96d",
+    "source_attempt": "lm-native-a100-r9/attempt-r20"
+  },
+  "sdk_qualified": false,
+  "status": "FIXED_LM_BUILD_AND_SELECTED_FUNCTIONAL_COMPARISONS_COMPLETED",
+  "synthetic": [
+    {
+      "baseline_report_sha256": "63a37991599e5703c2fdca9d14045c25d023b430b23779b51a20cfef8cc5dcba",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_ops_sha256": "50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822",
+      "candidate_report_sha256": "6278e0889b15a0b5166262ef5eb676d21f84cb2d5e3e3e94f067b827e50ab0a1",
+      "comparison_path": "model-candidate-r9-comparison/small-moe.json",
+      "comparison_sha256": "8d960571248ea459aaa4a5d90585ffbdcfb693eafb11ff792332658623ba1c09",
+      "cpu_verified_native_weight_count": 45,
+      "family": "moe",
+      "fixture_manifest": {
+        "lock_sha256": "5a388151b09d7128ab6a296eb57d2b8b5731adfad95e8839407482c5cb28b174",
+        "manifest_sha256": "0e4c7b696227aabcf4e75ead00b2e3bf88a7b2c845a2cacc88b0e924b871c1eb"
+      },
+      "format_version": 1,
+      "generated_token_ids_per_session": [
+        [
+          450,
+          383,
+          39,
+          473,
+          385,
+          248,
+          456,
+          389
+        ],
+        [
+          450,
+          383,
+          39,
+          473,
+          385,
+          248,
+          456,
+          389
+        ]
+      ],
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "scope": "Selected synthetic TP1 eager mechanism only; GatedDelta has no logits observation; no performance or whole-SDK qualification",
+      "sdk_qualified": false,
+      "shared_runtime_sha256": {
+        "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+        "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+        "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+        "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      },
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "tokens_equal": true
+    },
+    {
+      "baseline_report_sha256": "a03ab23c2c14910a2342a22b3a1d9a980ed86d6060382e8619efde7ed582d5ee",
+      "cache_reset_logits_bitwise_equal": null,
+      "cache_reset_token_ids_equal": true,
+      "candidate_ops_sha256": "50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822",
+      "candidate_report_sha256": "c2d21fd86d33b4268a2d56f0d6562a554a3c24a57dbf279fd6ab71b01692747e",
+      "comparison_path": "model-candidate-r9-comparison/small-gated_delta.json",
+      "comparison_sha256": "6855f4b1f654e9744cdf435d50f2f3de9a670c1a74815dd50628f7c4107d82a4",
+      "cpu_verified_native_weight_count": 58,
+      "family": "gated_delta",
+      "fixture_manifest": {
+        "lock_sha256": "c3f753fd2273849f935b999fd2ba80b82794ad7845ee5212c0760ecce7c9cbda",
+        "manifest_sha256": "ef7cb52a6c2075de3ddba6521ae1629640ae220e670b99614e8d73a916e6fb9b"
+      },
+      "format_version": 1,
+      "generated_token_ids_per_session": [
+        [
+          6,
+          367,
+          445,
+          38,
+          337,
+          111,
+          426,
+          205
+        ],
+        [
+          6,
+          367,
+          445,
+          38,
+          337,
+          111,
+          426,
+          205
+        ]
+      ],
+      "logits_bitwise_equal": null,
+      "logits_compared": 0,
+      "scope": "Selected synthetic TP1 eager mechanism only; GatedDelta has no logits observation; no performance or whole-SDK qualification",
+      "sdk_qualified": false,
+      "shared_runtime_sha256": {
+        "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+        "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+        "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+        "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      },
+      "status": "SYNTHETIC_TOKEN_IDS_EQUAL",
+      "tokens_equal": true
+    },
+    {
+      "baseline_report_sha256": "caf7899c78282091272c2354c92cd89098207dfeaf0c3c562d319a9f7e065c4d",
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "candidate_ops_sha256": "50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822",
+      "candidate_report_sha256": "fefe9a9b6208d51aa04fc28a27be3212bd4c0433aafdd4830febbadcf9069a8c",
+      "comparison_path": "model-candidate-r9-comparison/small-mamba.json",
+      "comparison_sha256": "680b2683e47bbf8b8af494f6681f91ce0e1a32ebff7c1d4db8f765370b3e9f40",
+      "cpu_verified_native_weight_count": 23,
+      "family": "mamba",
+      "fixture_manifest": {
+        "lock_sha256": "38682ca63db71b9cadcc8552aec806198e4cfc1e5e85af19ce28784f7f3842e2",
+        "manifest_sha256": "f80714bc2730ac177d93ab7e8eeaf54cef19feaa8b2aaac2856315f1cd872283"
+      },
+      "format_version": 1,
+      "generated_token_ids_per_session": [
+        [
+          287,
+          214,
+          391,
+          5,
+          106,
+          194,
+          111,
+          435
+        ],
+        [
+          287,
+          214,
+          391,
+          5,
+          106,
+          194,
+          111,
+          435
+        ]
+      ],
+      "logits_bitwise_equal": true,
+      "logits_compared": 16,
+      "scope": "Selected synthetic TP1 eager mechanism only; GatedDelta has no logits observation; no performance or whole-SDK qualification",
+      "sdk_qualified": false,
+      "shared_runtime_sha256": {
+        "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+        "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+        "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+        "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      },
+      "status": "SYNTHETIC_LOGITS_BITWISE_EQUAL",
+      "tokens_equal": true
+    }
+  ]
+}

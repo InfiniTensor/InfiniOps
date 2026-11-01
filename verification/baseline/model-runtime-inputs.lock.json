@@ -1,0 +1,172 @@
+{
+  "format_version": 1,
+  "manifest_sha256": "03757c037db01d4624d9ad7dd0d6827634d64fdcee64cb3580c3143daa765ee4",
+  "packages": [
+    {
+      "name": "annotated-doc",
+      "version": "0.0.5"
+    },
+    {
+      "name": "anyio",
+      "version": "4.15.1"
+    },
+    {
+      "name": "apache-tvm-ffi",
+      "version": "0.1.10"
+    },
+    {
+      "name": "click",
+      "version": "8.5.0"
+    },
+    {
+      "name": "filelock",
+      "version": "4.1.1"
+    },
+    {
+      "name": "flashinfer-jit-cache",
+      "version": "0.6.7+cu128"
+    },
+    {
+      "name": "fsspec",
+      "version": "2026.9.0"
+    },
+    {
+      "name": "h11",
+      "version": "0.16.0"
+    },
+    {
+      "name": "hf-xet",
+      "version": "1.7.0"
+    },
+    {
+      "name": "httpcore2",
+      "version": "2.13.1"
+    },
+    {
+      "name": "httpx2",
+      "version": "2.13.1"
+    },
+    {
+      "name": "huggingface_hub",
+      "version": "2.2.0"
+    },
+    {
+      "name": "idna",
+      "version": "3.20"
+    },
+    {
+      "name": "janus",
+      "version": "2.0.0"
+    },
+    {
+      "name": "Jinja2",
+      "version": "3.1.6"
+    },
+    {
+      "name": "markdown-it-py",
+      "version": "4.2.0"
+    },
+    {
+      "name": "MarkupSafe",
+      "version": "3.0.4"
+    },
+    {
+      "name": "mdurl",
+      "version": "0.1.2"
+    },
+    {
+      "name": "numpy",
+      "version": "2.5.4"
+    },
+    {
+      "name": "packaging",
+      "version": "26.3"
+    },
+    {
+      "name": "pillow",
+      "version": "12.3.0"
+    },
+    {
+      "name": "pip",
+      "version": "26.2.1"
+    },
+    {
+      "name": "pybind11",
+      "version": "3.0.4"
+    },
+    {
+      "name": "Pygments",
+      "version": "2.21.0"
+    },
+    {
+      "name": "PyYAML",
+      "version": "6.0.3"
+    },
+    {
+      "name": "regex",
+      "version": "2026.9.29"
+    },
+    {
+      "name": "rich",
+      "version": "15.0.0"
+    },
+    {
+      "name": "safetensors",
+      "version": "0.8.0"
+    },
+    {
+      "name": "setuptools",
+      "version": "84.0.0"
+    },
+    {
+      "name": "shellingham",
+      "version": "1.5.4"
+    },
+    {
+      "name": "tokenizers",
+      "version": "0.23.3"
+    },
+    {
+      "name": "tqdm",
+      "version": "4.70.1"
+    },
+    {
+      "name": "transformers",
+      "version": "5.19.0"
+    },
+    {
+      "name": "truststore",
+      "version": "0.10.5"
+    },
+    {
+      "name": "typer",
+      "version": "0.27.3"
+    },
+    {
+      "name": "typing_extensions",
+      "version": "4.16.0"
+    },
+    {
+      "name": "wheel",
+      "version": "0.48.0"
+    },
+    {
+      "name": "xxhash",
+      "version": "4.0.1"
+    }
+  ],
+  "python": "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment/venv/bin/python",
+  "python_sha256": "6bcd758cce71c048f2a5f69cf36a6af6f3038211807f2d5509bad71abaa5dbfe",
+  "scope": "By-value copied installed Python dependency tree; original wheel archives not verified",
+  "site": "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment/venv/lib/python3.12/site-packages",
+  "source_site": "/home/whj/infinilm-validation-next108-20261015-r1/venv/lib/python3.12/site-packages",
+  "file_count": 6715,
+  "full_file_lock": {
+    "remote_path": "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment.lock.json",
+    "sha256": "8a09960abf13696e0e8650392ba5ad302ebe89d5a7d28b34227aed5791aaa938"
+  },
+  "local_evidence_archive": {
+    "path": ".cache/recovery-model-inputs-r1-evidence.tar.gz",
+    "sha256": "aefc9611087d54c4e83d5ce709312ac152968e6e800aa7cbb0ef098e6ea458e3"
+  }
+}

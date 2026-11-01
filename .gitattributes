@@ -1,3 +1,10 @@
 * text=auto eol=lf
 verification/evidence/** -text -whitespace
-verification/baseline/*.json -text
+verification/baseline/*.json -text -whitespace
+# Imported inputs are byte-locked, including patch context whitespace.
+compatibility/infiniops-1ca4777/src/** -text
+providers/lm_native/src/** -text
+providers/lm_native/scripts/** -text
+providers/lm_native/cmake/** -text
+providers/lm_native/LICENSES/** -text
+providers/lm_native/patches/** -text -whitespace

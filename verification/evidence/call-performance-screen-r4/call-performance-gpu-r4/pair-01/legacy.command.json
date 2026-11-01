@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "/home/whj/infiniops-validation-20261031/call-performance-gpu-r4/legacy/bench_lm_call",
+    "--device",
+    "gpu"
+  ],
+  "elapsed_seconds": 0.6836097240447998,
+  "exit_code": 0,
+  "started_unix": 1793479001.5711215
+}

@@ -1,0 +1,13 @@
+test_dot_segments_and_reports_inside_inputs_rejected (test_verify_sdk.EvidenceTests.test_dot_segments_and_reports_inside_inputs_rejected) ... ok
+test_existing_report_rejected (test_verify_sdk.EvidenceTests.test_existing_report_rejected) ... ok
+test_existing_work_rejected (test_verify_sdk.EvidenceTests.test_existing_work_rejected) ... ok
+test_failure_retains_report_and_log (test_verify_sdk.EvidenceTests.test_failure_retains_report_and_log) ... ok
+test_installed_header_corruption_rejected (test_verify_sdk.EvidenceTests.test_installed_header_corruption_rejected) ... ok
+test_linux_shared_library_identity_path (test_verify_sdk.EvidenceTests.test_linux_shared_library_identity_path) ... ok
+test_nested_report_rejected (test_verify_sdk.EvidenceTests.test_nested_report_rejected) ... ok
+test_publish_exclusive (test_verify_sdk.EvidenceTests.test_publish_exclusive) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.044s
+
+OK

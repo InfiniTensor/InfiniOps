@@ -1,0 +1,126 @@
+--- legacy
+
++++ candidate
+
+@@ -7,7 +7,7 @@
+
+ push   %rbx
+ sub    $0x88,%rsp
+ mov    (%rdi),%rbx
+-mov    0x38(%rbx),%rbp
++mov    0x40(%rbx),%rbp
+ test   %rbp,%rbp
+ je relative+0x294
+ mov    %rdi,%r14
+@@ -29,52 +29,52 @@
+
+ mov    0x20(%r14),%rax
+ pxor   %xmm1,%xmm1
+ mov    0x28(%r14),%r15
+-movzbl 0x228(%rbx),%r13d
+-movzbl 0x229(%rbx),%r12d
++movzbl 0x230(%rbx),%r13d
++movzbl 0x231(%rbx),%r12d
+ mov    %rax,0x68(%rsp)
+ mov    0x18(%r14),%rax
+-movzbl 0x22a(%rbx),%ebp
++movzbl 0x232(%rbx),%ebp
+ mov    %rax,0x70(%rsp)
+ mov    0x10(%r14),%rax
+ mov    %rax,0x78(%rsp)
+-mov    0x180(%rbx),%rax
++mov    0x188(%rbx),%rax
+ mov    %rax,0x30(%rsp)
+-mov    0x90(%rbx),%rax
++mov    0x98(%rbx),%rax
+ mov    %rax,0x28(%rsp)
+-mov    0x1d0(%rbx),%rax
++mov    0x1d8(%rbx),%rax
+ mov    %rax,0x20(%rsp)
+-mov    0xe0(%rbx),%rax
++mov    0xe8(%rbx),%rax
+ mov    %rax,0x18(%rsp)
+-mov    0x220(%rbx),%rax
++mov    0x228(%rbx),%rax
+ mov    %rax,0x8(%rsp)
+-mov    0x130(%rbx),%rax
++mov    0x138(%rbx),%rax
+ mov    %rax,0x10(%rsp)
+ mov    0x8(%r14),%rax
+ cvtsd2ss (%rax),%xmm1
+-lea    0x138(%rbx),%rax
++lea    0x140(%rbx),%rax
+ mov    %rax,0x38(%rsp)
+-lea    0x48(%rbx),%rax
++lea    0x50(%rbx),%rax
+ mov    %rax,0x40(%rsp)
+-lea    0x188(%rbx),%rax
++lea    0x190(%rbx),%rax
+ mov    %rax,0x48(%rsp)
+-lea    0x98(%rbx),%rax
++lea    0xa0(%rbx),%rax
+ mov    %rax,0x50(%rsp)
+-lea    0x1d8(%rbx),%rax
++lea    0x1e0(%rbx),%rax
+ mov    %rax,0x58(%rsp)
+-lea    0xe8(%rbx),%rax
++lea    0xf0(%rbx),%rax
+ mov    %rax,0x60(%rsp)
+ cmpq   $0x8,0x30(%rsp)
+ mov    0x38(%rsp),%r9
+ jbe relative+0x144
+-mov    0x138(%rbx),%r9
++mov    0x140(%rbx),%r9
+ cmpq   $0x8,0x28(%rsp)
+ mov    0x40(%rsp),%rsi
+ jbe relative+0x155
+-mov    0x48(%rbx),%rsi
++mov    0x50(%rbx),%rsi
+ test   %r13b,%r13b
+ jne relative+0x2d0
+ mov    (%r15),%rax
+-mov    0x30(%rax),%rax
++mov    0x38(%rax),%rax
+ lea    -0x1(%rax),%rcx
+ test   %rax,%rax
+ je relative+0x2e0
+@@ -92,15 +92,15 @@
+
+ cmpq   $0x8,0x20(%rsp)
+ mov    0x48(%rsp),%r9
+ jbe relative+0x1b1
+-mov    0x188(%rbx),%r9
++mov    0x190(%rbx),%r9
+ cmpq   $0x8,0x18(%rsp)
+ mov    0x50(%rsp),%rsi
+ jbe relative+0x1c5
+-mov    0x98(%rbx),%rsi
++mov    0xa0(%rbx),%rsi
+ test   %r12b,%r12b
+ jne relative+0x2c0
+ mov    (%r15),%rax
+-mov    0x30(%rax),%rax
++mov    0x38(%rax),%rax
+ lea    -0x1(%rax),%rcx
+ test   %rax,%rax
+ je relative+0x310
+@@ -118,15 +118,15 @@
+
+ cmpq   $0x8,0x8(%rsp)
+ mov    0x58(%rsp),%r9
+ jbe relative+0x221
+-mov    0x1d8(%rbx),%r9
++mov    0x1e0(%rbx),%r9
+ cmpq   $0x8,0x10(%rsp)
+ mov    0x60(%rsp),%rsi
+ jbe relative+0x235
+-mov    0xe8(%rbx),%rsi
++mov    0xf0(%rbx),%rsi
+ test   %bpl,%bpl
+ jne relative+0x2b0
+ mov    (%r15),%rax
+-mov    0x30(%rax),%rax
++mov    0x38(%rax),%rax
+ lea    -0x1(%rax),%rcx
+ test   %rax,%rax
+ je relative+0x300

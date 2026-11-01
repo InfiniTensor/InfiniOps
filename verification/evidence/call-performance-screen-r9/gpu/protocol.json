@@ -1,0 +1,37 @@
+{
+  "controlled_environment": {
+    "CUDA_VISIBLE_DEVICES": "0",
+    "OMP_DYNAMIC": "FALSE",
+    "OMP_MAX_ACTIVE_LEVELS": "1",
+    "OMP_NUM_THREADS": "1"
+  },
+  "cpu_affinity": [
+    0
+  ],
+  "device": "gpu",
+  "iterations": {
+    "cpu": 50000,
+    "gpu_batch": 4000,
+    "gpu_sync": 1000
+  },
+  "metrics": [
+    "CPU Call/prepared completed ns/op",
+    "GPU Call/prepared batch host submission ns/op",
+    "GPU Call/prepared batch completed ns/op",
+    "GPU Call/prepared per-call-sync completed ns/op"
+  ],
+  "pair_order": "legacy,candidate for even pair; candidate,legacy for odd pair",
+  "pairs": 10,
+  "platform": "Linux-5.14.0-284.25.1.el9_2.x86_64-x86_64-with-glibc2.39",
+  "purpose": "screen only; no functional/performance qualification PASS",
+  "python": "3.12.3 (main, Feb  4 2025, 14:48:35) [GCC 13.3.0]",
+  "runner_sha256": "c3bef764fc706b4415e455672dd47001b03ee0570113ec02ab0d380b6a3d3208",
+  "source": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next/tests/bench_lm_call.cc",
+  "source_sha256": "6e78b3d7cac4a1c082d5f8ed70e820cc7a8151925a4663e70606edfb0b6a4371",
+  "triage_rule": "median paired ratio >1.10 AND bootstrap95 lower bound >1.05; absence never means PASS",
+  "utc": "2026-11-01T00:53:15.408626+00:00",
+  "warmup_iterations": {
+    "cpu": 2000,
+    "gpu": 200
+  }
+}

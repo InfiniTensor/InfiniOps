@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "ldd",
+    "/home/whj/infiniops-validation-20261031/call-performance-gpu-r7/legacy/bench_lm_call"
+  ],
+  "elapsed_seconds": 0.005425214767456055,
+  "exit_code": 0,
+  "started_unix": 1793486586.3453908
+}

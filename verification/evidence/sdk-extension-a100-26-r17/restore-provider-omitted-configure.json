@@ -1,0 +1,28 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "-S",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r17/guard-source",
+    "-B",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r17/guard-build",
+    "-G",
+    "Ninja",
+    "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+    "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+    "-DPython3_EXECUTABLE=/usr/bin/python3",
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DCMAKE_INSTALL_LIBDIR=lib",
+    "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+    "-DINFINIOPS_ENABLE_LM_COMPAT=ON",
+    "-DINFINIOPS_ENABLE_NVIDIA=OFF",
+    "-DBUILD_TESTING=OFF"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 0.9149309359490871,
+  "exit_code": 0,
+  "expected_rejection": null,
+  "expected_result_observed": true,
+  "label": "restore-provider-omitted-configure",
+  "log": "restore-provider-omitted-configure.log",
+  "log_sha256": "13e02e05a276e7a27a37d2a4011f3c0e81aea3f6ff6d14d378ce7431135be87d"
+}

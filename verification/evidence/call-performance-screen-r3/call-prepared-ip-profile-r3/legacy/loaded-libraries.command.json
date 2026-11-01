@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "ldd",
+    "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/legacy/prepared_ip"
+  ],
+  "elapsed_seconds": 0.005336761474609375,
+  "exit_code": 0,
+  "started_unix": 1793476081.8492074
+}

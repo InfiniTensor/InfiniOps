@@ -1,0 +1,854 @@
+{
+  "candidate_install_manifest_sha256": "8cb39638997a830db3de3ef2640b2dcfe0f439eab3daefbb39d98a3aac9f1caa",
+  "candidate_prefix": "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk",
+  "commands": [
+    {
+      "returncode": 0,
+      "seconds": 0.16541985236108303
+    },
+    {
+      "returncode": 0,
+      "seconds": 0.004357572644948959
+    }
+  ],
+  "errors": [],
+  "files": {
+    "bin/icclrun": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "048b73fa76917e046d3d5aa432a9d0f63d0e69c3ace40a1f6a658b2a8d101388",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/bin/icclrun",
+      "source_component": "InfiniCCL"
+    },
+    "include/base/add.h": {
+      "sha256": "385aa3600c586f687b3ce46d6791fc8bac99e64066fe68fe155d36bd8d4298f5",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/argmax.h": {
+      "sha256": "679a3f442ab057c25db7be24439c58730a5fbe48730fc59703b459aa99bec48e",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/cast.h": {
+      "sha256": "abb9d38b8844f46ca6ac216084e09e4c9d5ba05eac8f17e48de94997a4dbb277",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/cat.h": {
+      "sha256": "4cd5a8a5a61c6477ad24cca7046a7e330fea637ade22e63d1ee9a7effadda6c6",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/causal_conv1d.h": {
+      "sha256": "112ab72c71df027670422963b8d1c9cf640257b26b9ea6e3747ba3f530f3627b",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/chunk_gated_delta_rule.h": {
+      "sha256": "932c5b68c85ebe435aca916afef539a31c77cfedf39aef1b5e95f59baf7588cf",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/conv1d.h": {
+      "sha256": "5430d43a27c76d68a6935cce5ee95520529726673c00921ce8bedbf97d9f38cb",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/conv2d.h": {
+      "sha256": "7879e072d3652e13b4fd86acebdf101648d4950e50a60649fe5906f42bc30008",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/conv3d.h": {
+      "sha256": "49c89a3325f8d944a9de16ae1a9b22369cc0a6111e620ec6512f61bc6659957b",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/convolution.h": {
+      "sha256": "72ff9f7645cb4f3a39119fb5324ec2599212822e6f5c75c8b9bedb2eb9b9197a",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/copy.h": {
+      "sha256": "71e866102188c40982422543cd8aa8984cc5bddd07fe296d76b1a6624dbdd911",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/deepseek_moe.h": {
+      "sha256": "a319c8cf0dbc939e9e0093f1192331a1450243807fe5e7ac66f07a33fb9e410b",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/embedding.h": {
+      "sha256": "e92dae26f62024ff4313da629808b5715d1e2d3636ba64256127b26c904faff7",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/fill.h": {
+      "sha256": "c40e5a2d78c417efbe567eb204ff90e5206036a0363c218bd98c0829a48a461d",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/flash_attn_varlen_func.h": {
+      "sha256": "cbbf8ed958f09d5c99d855641d585a48b73fd6f5c54fd26cefb81b2bbabd7f2e",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/flash_attn_with_kvcache.h": {
+      "sha256": "b1047c5173cd5f9c973f632ff9caaf09a955276b21bb30ec9c07487893eb00d5",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/fused_add_rms_norm.h": {
+      "sha256": "b2abf2c0c0726fdbce3c09cf16696f7fc59db2af6bc850909aaa1f0a0386dae7",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/fused_gated_delta_net_gating.h": {
+      "sha256": "89d88481264f76c3ccbfc3a6e275872e75389ec87a28f45b020863c88dc04154",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/gelu.h": {
+      "sha256": "57705c201b3dbd89949389de06fd81b4bc6bb7727bc64bbae234cc39cc8b4a08",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/gemm.h": {
+      "sha256": "39b12c46d3db0ae819cc27cb6e9192a270245be71e813635268e1e3336157100",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/i8_gemm.h": {
+      "sha256": "e76b1151742086502fb127f7d7634015b2862c9a153a913c941cc6d3d2f74ac0",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/layer_norm.h": {
+      "sha256": "3be2be116a57d1cbe45c8daf7e1ac0fa32a954fc9869be66672e7fdd995e67c6",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/mamba_selective_scan.h": {
+      "sha256": "e2ee9506ea8ed62a6f563cd825df2c4bc9ae6f16a27dc33ec3d742baad9cf057",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/moe_align_block_size.h": {
+      "sha256": "5509797dd48d8de9ba21d4da1aceec72dbf867eaf5eef678efb09b6f9e89b548",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/moe_compute_common.h": {
+      "sha256": "473a82ec57a0e949f94994c339accae8d1cc46229568774d03ad123150728d2e",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/moe_fused_dense.h": {
+      "sha256": "97a2c265e47cc0cffb9868f4a27261f729b9e768a77f1891c87d2aa3cee5139f",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/moe_fused_gate.h": {
+      "sha256": "e662a046a34dccd288517b08e5487cd1c8100776eb4d32157b85e3349a2fcd56",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/mrope.h": {
+      "sha256": "1216d35e5697e66d26238196f7da20ea44d82de5ed56dab2aae6d990cab734b5",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/mul.h": {
+      "sha256": "688c4774f8405bc1af12b7e06ed4ac07e4ec9076d7cc15c7b4112f16899337ab",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/pad.h": {
+      "sha256": "eb791f894f549bdece0a0ae20e6be53a9231e1ce03df0ace43967c580286d217",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/per_channel_quant_i8.h": {
+      "sha256": "7a245ce7c8cafef9b7a7a862879229feaa57d0c6bfb29cad21da39e85d8d1fb0",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/per_tensor_dequant_i8.h": {
+      "sha256": "56f7b1bb92d6374880e361c76a1f9d7e2dc0a50b78d5e543463f66c067493e5a",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/per_tensor_quant_i8.h": {
+      "sha256": "a96fa99dabd264d8e15aa0d325dfef17bd17c9083f8e043679a30dc32d9bc5bb",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/quick_gelu.h": {
+      "sha256": "ad546d43665411f6f6a573d5e517c9a0e73372015ef05432d34af9bba4a0baf1",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/recurrent_gated_delta_rule.h": {
+      "sha256": "1fffe3402506cf68bf609e85c98a542f669671c72d4f6defdb28c87485faefdb",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/relu.h": {
+      "sha256": "aa3b0f34970add7e129a7ffb8be83e91de116cf073a9837e6047ac9a19025771",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/reshape_and_cache_flash.h": {
+      "sha256": "0febf8b6cedd62c286119241df668c122157bb0710ecc9054b36be6ead321914",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/rms_norm.h": {
+      "sha256": "6ef9321cbd200836a7f51f96f233be147ea4ecb136e45d49c07d9a30e2e05d15",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/rotary_embedding.h": {
+      "sha256": "8c686fecb4d38c11f00a91286ef3050ce5b8232d26c76890f82a8017fd7e9cfe",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/rotary_embedding_infinilm.h": {
+      "sha256": "9861494ada06f685ec664c438190293a915a96b36b24ac686f562acb16ed02e8",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/row_l2_normalize.h": {
+      "sha256": "ca6b5a86dfec8c2fbe5ce0c844dec1cdd76575c2cfb85a413b3cf03a57ed31b7",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/separate_table_rope.h": {
+      "sha256": "2fd72d046bf407406b535f17072fbf2cfdcf9c2aa218af6a724f1430e88cae5a",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/sigmoid.h": {
+      "sha256": "fa25ad079e6484a7e08eb8f1a4d5da1e76266912677c0bfeec9c09ec271d001b",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/silu.h": {
+      "sha256": "fadf65e085204c479e9a3f6ec918ac794892462f8fc988b4fad0bddcd401043c",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/silu_and_mul.h": {
+      "sha256": "a6658536bab4c246c977456480e0ced9d79443b8549820ce418be097c2c3be01",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/softmax.h": {
+      "sha256": "7ccbf9f93f5306525e075f3b1a3d124892eba09317c748568a09ddd87642c80d",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/sum.h": {
+      "sha256": "12f9e911c7b1ce8534d682505730f2ea674aa782dc9a6338be6a0a8d42b6b209",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/take.h": {
+      "sha256": "0a3c35ca8fb1b06ad04cd0fd54f4b090ff15e77165dee8eb60057fb9c6eacf6f",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/top_k_top_p_sampling_from_logits.h": {
+      "sha256": "a59d6f7405d58d5cf973a9d9271e06654f31c32f3fc6a03e7c99e801245f6b67",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/topk_sigmoid.h": {
+      "sha256": "215a67d434a7778ef0778d0a0af01909435c9372015970929e84eede85f8ab18",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/topk_softmax.h": {
+      "sha256": "227fb5bb4910a76c91f4e1093ca5f7a19e138be35e92f402b7d1ef7be6bca21d",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/tril.h": {
+      "sha256": "4d9765703de1e6f33a54f4043e07bee79e202014a8058ca75de0ca7c2fa81fa3",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/triu.h": {
+      "sha256": "09a0c9ca49a68a392ada8fd5bf1232eb7b5db912a4ee95bf17936c69ef930f6e",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/upsample_bicubic2d.h": {
+      "sha256": "49e76032c33f5034017b1cdbdf3214614bdeb7bcb2042a3266359c693ac0d8ed",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/upsample_bilinear2d.h": {
+      "sha256": "715c92c5e73d926bbf0ea1d32059233ed1b708043575530df1faf6a0e4a37e7a",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/w4_marlin_common.h": {
+      "sha256": "35a42bf89f7074e4dffee3e8ba9635b779f707dce8833a520ec5062b2fdbb65c",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/w4_marlin_gemm.h": {
+      "sha256": "3d8c47c8e94914bbfde0bcc59a243c8283f942ad6bd3dcc0f507c956c9479d39",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/w4_marlin_parameters.h": {
+      "sha256": "54d5cf2293198a836c70365ff90560ddaca7c302c2de3bcaa2b963338230c32d",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/base/w4_marlin_repack.h": {
+      "sha256": "bd8f330332ba2c71008d2dea7784c384325db692c77cada392bf5ff9424a73f3",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/common/op_utils/conv.h": {
+      "sha256": "51a11084529db1b2bcb65a28c4bea1c101cb655386195a3e4a44a80e610f63ed",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/common/traits.h": {
+      "sha256": "61832b19ce1c9fbe92400a16894e8ade3aecc9cdeb59229671560dc02ef756ae",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/compat-catalog.json": {
+      "sha256": "7908f9d4bc1296df820bc9904604e3acaa0163682337ea0272c7fc51b79e2316",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/data_type.h": {
+      "sha256": "023fc976a06d5a0e09b8f64fef80c7e8b86744da28948a441ad790740dc4188a",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/device.h": {
+      "sha256": "fdb14e8887ad178d67284b2c602f32aee80a5d6a7280cb0b60a1099f7d0970a5",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/dispatcher.h": {
+      "sha256": "4a90e50d4931daed533e0f3ce2228f04d34af22c0f3a1704995194a0b191719b",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops.h": {
+      "sha256": "2f5a55b8975c5fe003ed1e5e2d89a0d60fa6e0db65f4d1d0928fe3bccc23882b",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/build_config.h": {
+      "sha256": "57bea76b6020ac65c7ebae799218d894eae2fe99440e15d3eb18cc942a9a9f58",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/compat/contract.h": {
+      "sha256": "e2d4486af4906f03bae5b5235dfed28f89d5c845d52f86c8e26b4091546736ad",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/compat/generated.h": {
+      "sha256": "1c8eda6e229f339425fd4754b25a08176c13d36813b1635eae635821618b0f79",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/compat/native_execute.h": {
+      "sha256": "63fdfc764bba439e58cce37de5aed0eb3d44270edeb5ea3c13443ab2db850eab",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/compat/operator.h": {
+      "sha256": "2f6e74263975335416b3a2aa518687d4c0e0223ef5f0d849b4495b87f7d411ac",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/compat/provider.h": {
+      "sha256": "f625a9c472e25e0ae483b2c484348f7fb50fdd19b7fca453787210e2c8fce67c",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/contracts/.generated-files.json": {
+      "sha256": "f243f01b73595efa27df218f9d64589166b68b3ee8dc88a60f7396ce19e7f260",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/contracts/add.contract.json": {
+      "sha256": "458ef3bec35d535522fdcb08eaf4dc0125c1d3cac6920d51621fe1ab3da0e407",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/contracts/add.h": {
+      "sha256": "4a9228ea971ebd67f15e4693567e66816ee86355c58cfe557c7cc92916ded766",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/contracts/all.h": {
+      "sha256": "507f62be2707593e5ec572e1930c060031813e8755ed16d488e5bb6cf3bfc447",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/export.h": {
+      "sha256": "f16a6b1330d6ce444bc38b21af759ab31ae383a58c8509a8d0685609d3b77fcb",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/functional.h": {
+      "sha256": "9afa27d86119afde569d3954fbdcacde8680fe17d265494aedcfd49a6a157adb",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/legacy.h": {
+      "sha256": "030a2cebbc4e4d4ae874db39617884c6f4b27a1cff0e97620fe4813da43e8daf",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/provider_sdk.h": {
+      "sha256": "f2a57215280be188450cc46a970e12f5793f7e80d5906e57786174e2648eb943",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/runtime.h": {
+      "sha256": "5d008c809eb9153012970b961fa480465d547b9ebef04098df65c967742e1810",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/testing/add_suite.h": {
+      "sha256": "13da1b8681ef3dbdac4d1093dabbb4b02415073a170102d008539e684344b580",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/ops/testing/binary_suite.h": {
+      "sha256": "adcbffb9bbccb56ec55b5248276a53e3a665736b6ec044fd80a49e762f4e5e53",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/infini/rt.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "17efc5eb4d6fc1e3f6ca3c919f40cacc14d2dff8cb249dc986cc8370cb177991",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/cpu/data_type_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "3057fe866824012c3edd7438b1dbb16c8414a084c0c860785592a350691dc19e",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/cpu/data_type_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/cpu/device_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "5e9e22c6fba65d4ef5f647817b7c191fa3e827aeb6ae79e3abd071e7c3257c47",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/cpu/device_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/cpu/runtime_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "e89e16713b7be9f4d706b013dc63f6b8d7d054b92a52251ca113a56610f9be2a",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/cpu/runtime_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/common/constexpr_map.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "9c228c7c716c724fa92c92e36f6db2d17dfde4e114f35cbc72bd0378f4f3b471",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/common/constexpr_map.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/common/metadata_view.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "d818c5952323a193ef837e924ffd8705a10341306f1460a8e5af4e91f979b501",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/common/metadata_view.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/common/shape_strides_storage.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "324d72757914f481f8e3037d2117738f46dbdb69134347b53c587f8aefc687fc",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/common/shape_strides_storage.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/common/small_vector.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "9c6024f96f91876aff773576902838b84dec648b98b7da9020f50e9f817b578d",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/common/small_vector.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/common/traits.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "08e53a61e09da291c601074c498aaec1b1b3ced8a3e5a859b9e7cbbf756cc934",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/common/traits.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/data_type.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "02e1f3e4a69794c8e1353890bf38c45f4552aab19f472916ca21b78f790d0c63",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/data_type.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/device.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "dfb1fc229d82ea9e7c5794ba10f4a6be2d28a24a260a4473510ff4e47cf4b7d7",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/device.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/dispatcher.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "089536e163a6cd461520519e90e6d6c62c1ed97e3071b6b50b92bf89020a729a",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/dispatcher.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/driver.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "cb804cd381350fc372116c2456a8f64799f294cfda36142dd0e37428329be8e9",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/driver.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/hash.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "d29b3fa31432fe824d6f5837fb5f79a5a226ebf6112600cd6968f01a1f348f93",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/hash.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cpu/data_type_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "61b538ed6006f945f7de16eb7020758d45c113fe370a275caa807209cbdd7795",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cpu/data_type_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cpu/device_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "3efe9719dec2d83c1334ac75669e3e99bd6cc95f7d13fe156a6be0ad04c11c45",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cpu/device_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cpu/runtime_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "75a26fd9f6695f90e51cfff2000523457dd833f29a9bc1947b570cbeadca7e5b",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cpu/runtime_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cuda/driver_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "ad77dc151308a3b1d97b84b30d851cf52201544620af8bac015877a5c48a93b3",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cuda/driver_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cuda/nvidia/data_type_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "cf77e383f33b222a5ecc9affd0c1679f70fa1f4db2d4dcc27c85d48dbbe9439a",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cuda/nvidia/data_type_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cuda/nvidia/device_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "59c8e18d1b6f41312e84147ec8c0cee6332ed533bd1e4fad48469f896092ad7e",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cuda/nvidia/device_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cuda/nvidia/driver_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "193d6448b0257e6885ce32825670d427dbe7c97e0c5283ef5b8da6dfc164ac44",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cuda/nvidia/driver_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cuda/nvidia/runtime_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "f33dbee57d5d0dbf629c764620b95826540cd463a017051726d1ca07deb0f2b5",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cuda/nvidia/runtime_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/native/cuda/runtime_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "129ece5ad1c66d748342b1587b3611c466b5d2435fc443b1c1a299c3544fc9fa",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cuda/runtime_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/runtime.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "b1f6e05bfa9f5ea8a1e6143daf4d3aaae9214480333edaff38d01a8233b31de2",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/runtime.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/detail/tensor_view.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "bd2b1b42ad04beed4ecc753487b7c3e514ad74fcd53d0bf1fa03557454b085e5",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/tensor_view.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/device_guard.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "06b1ad7ec4920e906c0bace4b17b67e579139cd016bf7d50e16e05d5f3ba5712",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/device_guard.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/generated.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "41c223798de513b935eaf11182435ecd04d0a9b35fe15373c4083d54eda289f1",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/generated.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/nvidia/data_type_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "36df27116a870caa2af785a94f180acab4fbbe4e83957130bbc9f9c61d1e8ff1",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/nvidia/data_type_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/nvidia/device_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "b2560b2400b66ba18592c0258cd149caa343d83247abe98560816f5a0f97dc7d",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/nvidia/device_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/nvidia/driver_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "6abbe117dda1026abcffa6b957848a30f249be8deca790f5aab18bcedeaa7a4f",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/nvidia/driver_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/nvidia/runtime_.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "dc672d8add2cc3966fbe8c8dd6400738bad15c834d80a39d66d6a280f041c291",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/nvidia/runtime_.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infini/rt/reusable_memory_pool.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "9a11965d7d2c3a0414607d86897eb32ad5046cdc9b1d2357e2a329036207c67f",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/reusable_memory_pool.h",
+      "source_component": "InfiniRT"
+    },
+    "include/infiniccl/comm.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "a25554fcb3d1c20ce3720ad7df384198aaa2a83b2b86af7d063ed016d50ca40f",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infiniccl/comm.h",
+      "source_component": "InfiniCCL"
+    },
+    "include/infiniccl/data_type.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "ee4a266b36f45a18ae63df1aa81d623e1c4ec6efac788768ca2ff01bd70495b2",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infiniccl/data_type.h",
+      "source_component": "InfiniCCL"
+    },
+    "include/infiniccl/infiniccl.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "a31add8a867408bc9ba79f093b2ad931d6121710a1748d246d86ffc6e75437e3",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infiniccl/infiniccl.h",
+      "source_component": "InfiniCCL"
+    },
+    "include/infiniccl/return_status.h": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "c4185a1279176e9fcfaa6403b2440b8552f3dbd11887e7f0bc640e85d79d1b96",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infiniccl/return_status.h",
+      "source_component": "InfiniCCL"
+    },
+    "include/operator.h": {
+      "sha256": "65d860f8ef834b10ca64f213d29a17abe02d45b1a20105c84c20040ffe4e0a27",
+      "source_component": "candidate_Ops_install"
+    },
+    "include/tensor.h": {
+      "sha256": "ec2bce6417104112d1a1d5ba0c02a61888338a10785c8648a6e872829057b049",
+      "source_component": "candidate_Ops_install"
+    },
+    "lib/cmake/InfiniCCL/InfiniCCLConfig.cmake": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "82c97e2696bcc24b10ff5e2b6616e5bd9d786fe3a13fc1dbc19dd81e6ed49af7",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/cmake/InfiniCCL/InfiniCCLConfig.cmake",
+      "source_component": "InfiniCCL"
+    },
+    "lib/cmake/InfiniCCL/InfiniCCLConfigVersion.cmake": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "4440cdfab7c7e4e4fffcf0d81d698fcd80290c4f2a8d32c4f8242993b0af951d",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/cmake/InfiniCCL/InfiniCCLConfigVersion.cmake",
+      "source_component": "InfiniCCL"
+    },
+    "lib/cmake/InfiniCCL/InfiniCCLTargets-release.cmake": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "6d8fb46182caeafa50e96692f859232f7e61ea77f88d71b0798050023e7087c9",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/cmake/InfiniCCL/InfiniCCLTargets-release.cmake",
+      "source_component": "InfiniCCL"
+    },
+    "lib/cmake/InfiniCCL/InfiniCCLTargets.cmake": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "8f64144a0189dbda5939003f8260de94a2071dcceb6e1818b0b9657da509940c",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/cmake/InfiniCCL/InfiniCCLTargets.cmake",
+      "source_component": "InfiniCCL"
+    },
+    "lib/cmake/InfiniOps/InfiniOpsConfig.cmake": {
+      "sha256": "e8964db0d020176edcf830b3c22dd8d319feeed73075426611d1f7fc880f6211",
+      "source_component": "candidate_Ops_install"
+    },
+    "lib/cmake/InfiniOps/InfiniOpsConfigVersion.cmake": {
+      "sha256": "4440cdfab7c7e4e4fffcf0d81d698fcd80290c4f2a8d32c4f8242993b0af951d",
+      "source_component": "candidate_Ops_install"
+    },
+    "lib/cmake/InfiniOps/InfiniOpsTargets-release.cmake": {
+      "sha256": "7bed25a4224c415d312613f33fa28b8c4632b90b01fbd1265287cc5db87ee8cf",
+      "source_component": "candidate_Ops_install"
+    },
+    "lib/cmake/InfiniOps/InfiniOpsTargets.cmake": {
+      "sha256": "3435e851ee5bfdcbc931338c49f61ac65a159fb6109a542bad53266dfc4d8974",
+      "source_component": "candidate_Ops_install"
+    },
+    "lib/cmake/InfiniRT/InfiniRTConfig.cmake": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "859ab54b3789e2ef0fc7c714f1e574bd34db45d40ab2f7123e99f0f0cbaa9a69",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/cmake/InfiniRT/InfiniRTConfig.cmake",
+      "source_component": "InfiniRT"
+    },
+    "lib/cmake/InfiniRT/InfiniRTConfigVersion.cmake": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "6cecb804c170b7d5262a13684a8949f8d1c01a5d72898b1cd64f9e3ebfe448dd",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/cmake/InfiniRT/InfiniRTConfigVersion.cmake",
+      "source_component": "InfiniRT"
+    },
+    "lib/cmake/InfiniRT/InfiniRTTargets-release.cmake": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "7cde2245c392b912d38dccb0c4f1d23ca178770f70ecc0fbb014a11ac8d9fcde",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/cmake/InfiniRT/InfiniRTTargets-release.cmake",
+      "source_component": "InfiniRT"
+    },
+    "lib/cmake/InfiniRT/InfiniRTTargets.cmake": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "ae6d54794a71f6e1ea0170219068018712a87c0fd11cc5c21e3c47cdb4a8f8c3",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/cmake/InfiniRT/InfiniRTTargets.cmake",
+      "source_component": "InfiniRT"
+    },
+    "lib/infiniccl/backends/mpi_base.py": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "8a736d006d4e86b67738c5d4d51f9682ff1a622708e91aba41803ea1772e9a71",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/infiniccl/backends/mpi_base.py",
+      "source_component": "InfiniCCL"
+    },
+    "lib/infiniccl/backends/mpich.py": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "564f5b1b314149b930a107bba7b15acbd881f3ce0ec118286fb847da25029c69",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/infiniccl/backends/mpich.py",
+      "source_component": "InfiniCCL"
+    },
+    "lib/infiniccl/backends/ompi.py": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "bb16338137272ab3bbeb175052c6aa60429fc6c477b373ebca1bd86a9553c531",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/infiniccl/backends/ompi.py",
+      "source_component": "InfiniCCL"
+    },
+    "lib/infiniccl/icclrun_logic.py": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "9fc37005b5f814e4e73285a62520fc9de8970802391033842dd38a448fa5ce01",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/infiniccl/icclrun_logic.py",
+      "source_component": "InfiniCCL"
+    },
+    "lib/libinfiniccl.so": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniCCL/install_manifest.txt",
+      "install_manifest_sha256": "a01a67681eb6914d34beb1227292d34d60ba3ea069dbf0b0550e6069b523c3fc",
+      "sha256": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniccl.so",
+      "source_component": "InfiniCCL"
+    },
+    "lib/libinfiniops.so": {
+      "sha256": "ed94c43e52a60e4e16698afe4ec5e3a00ee7f553b142dcabdb5f51c0aa622eab",
+      "source_component": "candidate_Ops_install"
+    },
+    "lib/libinfinirt.so": {
+      "install_manifest": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/build/InfiniRT/install_manifest.txt",
+      "install_manifest_sha256": "b9bac6f984804eabf9f79996dcd77daa4e06404d6a0ab874a2c96038bb9ab10a",
+      "sha256": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfinirt.so",
+      "source_component": "InfiniRT"
+    },
+    "lib/libnccl.so": {
+      "sha256": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libnccl.so",
+      "source_component": "fixed_external_NCCL"
+    },
+    "lib/libnccl.so.2": {
+      "sha256": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+      "source": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libnccl.so.2",
+      "source_component": "fixed_external_NCCL"
+    },
+    "lib/libtvm_ffi.so": {
+      "sha256": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+      "source_component": "candidate_Ops_install"
+    },
+    "lib/sampling.so": {
+      "sha256": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/InfiniOps/contracts/add.contract.json": {
+      "sha256": "458ef3bec35d535522fdcb08eaf4dc0125c1d3cac6920d51621fe1ab3da0e407",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/InfiniOps/suites/.generated-files.json": {
+      "sha256": "581314f902aeb0028d24f059081ed97bedf0b3a5f7796facaa354198acdae441",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/InfiniOps/suites/add.json": {
+      "sha256": "386c95649ab223054ae9674b1263aa76e1008193138661656097b3d3b1c47ec4",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/InfiniOps/tools/assemble_providers.py": {
+      "sha256": "8a4b4a9959556b4008feaf55716d31b5a449b4e8abe51d12df3d43ad1d477dad",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/InfiniOps/tools/generate_contracts.py": {
+      "sha256": "fea0eecfd8a841362a9de070205ac649d92703670b5156858a2b9c96261a349a",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/InfiniOps/tools/generate_suites.py": {
+      "sha256": "d4f36d857811c51d4ba8fcac8873dfc6cea5834ec7ead5b37bfb1fbe1c4f6887",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/Apache-2.0-components.txt": {
+      "sha256": "4d9b96f619f9be54bd9449ed3a7252e4c6dd350cc58864d4200f007eab2bfad6",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/CUTLASS-BSD-3-Clause.txt": {
+      "sha256": "7bc733829f16663593865344541c6dcc433beb6b6b555c8f86a43e9b399993cf",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/FasterTransformer-BSD-3-Clause.txt": {
+      "sha256": "a356219f0272a02a91b915f0430670f356ae0f7a2ab2404899da79c470602b9b",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/FlashAttention-AUTHORS": {
+      "sha256": "f3bf4144826a62841b7f9aebc5057f75da2d32a652a573edc67250ec94a377a7",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/FlashAttention-CUTLASS-LICENSE.txt": {
+      "sha256": "80a7a18b73d41f64dd9ca881af35938f8de88b18c728703251f4c94d1299884d",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/FlashAttention-LICENSE": {
+      "sha256": "8c9ccb96c065e706135b6cbad279b721da6156e51f3a5f27c6b3329af9416d73",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/FlashInfer-0.6.7/NOTICE.txt": {
+      "sha256": "90bb9e1dec06f26a34f8f8ce98c53ded10b4fd8e1a9e91e2360e6be354e81db3",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/InfiniCore-MIT.txt": {
+      "sha256": "aa87e0f6ee3319a25f7986b65879e59a3449611ae2a483bd29133f3ea59f721a",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/LICENSE": {
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/Marlin-LICENSE.txt": {
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/Pinned-InfiniOps-THIRD_PARTY.txt": {
+      "sha256": "3f9d1de8d9ec4792cdd5d1ee23a22cbc9ebd9aa0db5d8edcd5d5fa62094a11fa",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/THIRD_PARTY.txt": {
+      "sha256": "8fd0c29daa3a4249492a0d1ca6930fe7d86a922c8918eba99a0fb2013bd1b670",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/TVM-FFI-0.1.10/LICENSE.libbacktrace.txt": {
+      "sha256": "769d83cbbb817ba4e25d1f166238426aa45519981eca116011e4113087c7b7b3",
+      "source_component": "candidate_Ops_install"
+    },
+    "share/licenses/InfiniOps/TVM-FFI-0.1.10/NOTICE.txt": {
+      "sha256": "5181189219b74687e08884d813b8f98c874d0e4ba84eb7afc4bb350d22502c24",
+      "source_component": "candidate_Ops_install"
+    }
+  },
+  "format_version": 1,
+  "legacy_manifest_sha256": "232021f4d0ef9301766b644045138de0b7516708b531b32a1a29440f522a8311",
+  "legacy_prefix": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk",
+  "manifest_sha256": "ec40714724034b7498a0214a0fe084b123d1ebe199e9385ab440363ab2fbe173",
+  "needed": [
+    "libinfinirt.so",
+    "libcudart.so.12",
+    "libcublas.so.12",
+    "libcuda.so.1",
+    "libtvm_ffi.so",
+    "sampling.so",
+    "libgomp.so.1",
+    "libstdc++.so.6",
+    "libm.so.6",
+    "libgcc_s.so.1",
+    "libc.so.6",
+    "ld-linux-x86-64.so.2"
+  ],
+  "scope": "Fresh candidate Ops + exact manifest RT/CCL + fixed external NCCL; no legacy Ops overlay",
+  "sdk_qualified": false,
+  "status": "ASSEMBLED_AND_AUDITED",
+  "tool_sha256": "344e787f2ac41a79d16b473732e251a49662a04a1f5d6f7a5ef8550f2a068caf"
+}

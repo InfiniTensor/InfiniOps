@@ -1,0 +1,28 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "-S",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r17/guard-source",
+    "-B",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r17/guard-build",
+    "-G",
+    "Ninja",
+    "-DCMAKE_MAKE_PROGRAM=/usr/local/bin/ninja",
+    "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+    "-DPython3_EXECUTABLE=/usr/bin/python3",
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DCMAKE_INSTALL_LIBDIR=lib",
+    "-DCMAKE_PREFIX_PATH=/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+    "-DINFINIOPS_ENABLE_LM_COMPAT=ON",
+    "-DINFINIOPS_ENABLE_NVIDIA=OFF",
+    "-DBUILD_TESTING=OFF"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 1.8663243716582656,
+  "exit_code": 0,
+  "expected_rejection": null,
+  "expected_result_observed": true,
+  "label": "guards-baseline-configure",
+  "log": "guards-baseline-configure.log",
+  "log_sha256": "cde8be56092773839daf45ba991b314d031974c8432751f7b5b0217252b2fa6e"
+}

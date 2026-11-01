@@ -1,0 +1,4 @@
+[1/4] Building CXX object CMakeFiles/provider_consumer.dir/assembly.cc.o
+[2/4] Building CXX object CMakeFiles/provider_consumer.dir/home/whj/infiniops-validation-20261031/sdk-extension-r15/work/external-package/add_reverse.cc.o
+[3/4] Building CXX object CMakeFiles/provider_consumer.dir/main.cc.o
+[4/4] Linking CXX executable provider_consumer

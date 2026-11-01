@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "ldd",
+    "/home/whj/infiniops-validation-20261031/prepared-scalar-compatibility-r3/candidate/probe"
+  ],
+  "elapsed_seconds": 0.0064907073974609375,
+  "exit_code": 0,
+  "started_unix": 1793476851.3287218
+}

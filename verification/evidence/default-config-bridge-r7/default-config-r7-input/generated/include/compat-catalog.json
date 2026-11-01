@@ -1,0 +1,127 @@
+[
+  {
+    "operator": "add",
+    "class_name": "Add",
+    "key": "infini.compat.add@1:(Tensor, Tensor, double, Tensor)",
+    "hash": "9f832035dced3f7c43c8b0ea76baec3e39c1a337a3364d39444eeb18931b37bf",
+    "source_sha256": "d09638a1b2033e052a053e6106dab6e431ecd16dc768054fb37b85a6824e1c9b",
+    "arguments": [
+      {
+        "type": "Tensor",
+        "name": "input",
+        "default": ""
+      },
+      {
+        "type": "Tensor",
+        "name": "other",
+        "default": ""
+      },
+      {
+        "type": "double",
+        "name": "alpha",
+        "default": ""
+      },
+      {
+        "type": "Tensor",
+        "name": "out",
+        "default": ""
+      }
+    ],
+    "dynamic_arguments": [],
+    "execution_family": {
+      "cpp_type": "compat::ExecutionFamily<Add>",
+      "protocol_version": 1,
+      "invocation_state_cpp_type": "compat::InvocationState",
+      "invocation_state_protocol_version": 1,
+      "overload_index": 0,
+      "qualification_source": "provider_source_manifest",
+      "requires_pinned_qualification": true,
+      "qualification_granted": false
+    }
+  },
+  {
+    "operator": "add",
+    "class_name": "Add",
+    "key": "infini.compat.add@1:(Tensor, Tensor, Tensor)",
+    "hash": "794bca0a33e6608aaf5d55ade189f52dc2b10ec9b15366a8d418984fe9a0fd07",
+    "source_sha256": "d09638a1b2033e052a053e6106dab6e431ecd16dc768054fb37b85a6824e1c9b",
+    "arguments": [
+      {
+        "type": "Tensor",
+        "name": "input",
+        "default": ""
+      },
+      {
+        "type": "Tensor",
+        "name": "other",
+        "default": ""
+      },
+      {
+        "type": "Tensor",
+        "name": "out",
+        "default": ""
+      }
+    ],
+    "dynamic_arguments": [],
+    "execution_family": {
+      "cpp_type": "compat::ExecutionFamily<Add>",
+      "protocol_version": 1,
+      "invocation_state_cpp_type": "compat::InvocationState",
+      "invocation_state_protocol_version": 1,
+      "overload_index": 1,
+      "qualification_source": "provider_source_manifest",
+      "requires_pinned_qualification": true,
+      "qualification_granted": false
+    }
+  },
+  {
+    "operator": "upsample_bicubic2d",
+    "class_name": "UpsampleBicubic2d",
+    "key": "infini.compat.upsample_bicubic2d@1:(Tensor, std::vector<int64_t>, bool, std::optional<double>, std::optional<double>, Tensor)",
+    "hash": "09d38045007ee159b4e76ed2c6a3b726d0d7361658e8af9fc57e2f8c9b3e424e",
+    "source_sha256": "4bd78db02ad1299d8a8b6623bfb7ddf31b30ac752aca07dae5d1b714a78f079e",
+    "arguments": [
+      {
+        "type": "Tensor",
+        "name": "input",
+        "default": ""
+      },
+      {
+        "type": "std::vector<int64_t>",
+        "name": "output_size",
+        "default": ""
+      },
+      {
+        "type": "bool",
+        "name": "align_corners",
+        "default": ""
+      },
+      {
+        "type": "std::optional<double>",
+        "name": "scales_h",
+        "default": ""
+      },
+      {
+        "type": "std::optional<double>",
+        "name": "scales_w",
+        "default": ""
+      },
+      {
+        "type": "Tensor",
+        "name": "out",
+        "default": ""
+      }
+    ],
+    "dynamic_arguments": [],
+    "execution_family": {
+      "cpp_type": "compat::ExecutionFamily<UpsampleBicubic2d>",
+      "protocol_version": 1,
+      "invocation_state_cpp_type": "compat::InvocationState",
+      "invocation_state_protocol_version": 1,
+      "overload_index": 0,
+      "qualification_source": "provider_source_manifest",
+      "requires_pinned_qualification": true,
+      "qualification_granted": false
+    }
+  }
+]

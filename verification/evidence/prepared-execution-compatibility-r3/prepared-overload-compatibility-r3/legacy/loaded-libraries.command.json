@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "ldd",
+    "/home/whj/infiniops-validation-20261031/prepared-overload-compatibility-r3/legacy/probe"
+  ],
+  "elapsed_seconds": 0.006547689437866211,
+  "exit_code": 0,
+  "started_unix": 1793476992.1209908
+}

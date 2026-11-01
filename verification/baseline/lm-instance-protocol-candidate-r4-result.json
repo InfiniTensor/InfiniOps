@@ -1,0 +1,66 @@
+{
+  "archive": {
+    "bytes": 552484,
+    "path": ".cache/instance-protocol-matrix-r1-evidence.tar.gz",
+    "sha256": "c73525e0e78fff9976133e91f26418a75b8612d82a9645ced12998d20896498b"
+  },
+  "candidate_expectations_modified": false,
+  "candidate_matrix": {
+    "allowed_numerically_verified": 15,
+    "native_rejections_with_exact_reason_and_no_write": 8,
+    "unsupported_make_diagnostic_differences": 4
+  },
+  "candidate_ops_sha256": "ecf7dc5f1c0152bbe3c3afad4b0db8c49400ca2dc2587bca8c2a0b3036539888",
+  "candidate_rule_checks": {
+    "expected": 39,
+    "failed": 4,
+    "passed": 35,
+    "returncode": 1
+  },
+  "failures": [
+    {
+      "actual_diagnostic": "wrong Make rejection: provider rejected metadata",
+      "expected_diagnostic": "requested operator implementation does not support these parameters",
+      "expected_status": "MAKE_UNSUPPORTED_NOT_EXECUTED",
+      "id": "Fill.tensor_to_scalar"
+    },
+    {
+      "actual_diagnostic": "wrong Make rejection: legacy overload has no provider",
+      "expected_diagnostic": "no active operator implementation supports these parameters",
+      "expected_status": "MAKE_UNSUPPORTED_NOT_EXECUTED",
+      "id": "FlashAttnVarlen.short_to_full"
+    },
+    {
+      "actual_diagnostic": "wrong Make rejection: no legacy provider supports these parameters",
+      "expected_diagnostic": "no active operator implementation supports these parameters",
+      "expected_status": "MAKE_UNSUPPORTED_NOT_EXECUTED",
+      "id": "FlashAttnWithKvcache.scalar_to_short"
+    },
+    {
+      "actual_diagnostic": "wrong Make rejection: no legacy provider supports these parameters",
+      "expected_diagnostic": "no active operator implementation supports these parameters",
+      "expected_status": "MAKE_UNSUPPORTED_NOT_EXECUTED",
+      "id": "FlashAttnWithKvcache.scalar_to_tensor"
+    }
+  ],
+  "fixture_sha256": "f4bb7519f636c3953a876d23f07a62ff20b79dc6cc6f1dec269f48dafd0d4d44",
+  "format_version": 1,
+  "notes": [
+    "Successful count includes negative protocol rule checks; rejected or unsupported operators are not numeric execution passes",
+    "All 23 emitted candidate matrix classifications exactly match corresponding old records",
+    "Original12 scalar/state tests also pass; only4 unsupported-construction diagnostic expectations differ"
+  ],
+  "old_ops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+  "old_rule_checks": {
+    "expected": 39,
+    "failed": 0,
+    "passed": 39,
+    "returncode": 0
+  },
+  "remote_candidate": "/home/whj/infiniops-validation-20261031/instance-protocol-candidate-r4",
+  "scope": "Same-source installed old/new SDK instance protocol and selected overload matrix; no model or performance conclusion",
+  "sdk_qualified": false,
+  "shared_rt_identical": true,
+  "source_sha256": "ebfad58a83e971dee4e7b1ff535d03d2e27950dbcee8f684db6ae15d76233f92",
+  "status": "PROTOCOL_DIAGNOSTIC_DIFFERENCES_FOUND"
+}

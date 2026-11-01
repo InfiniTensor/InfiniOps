@@ -1,0 +1,6 @@
+{"case":"add_alpha_1_to_2","status":"REJECTED","error":"prepared tensor metadata changed"}
+{"case":"rms_norm_eps_0_25_to_1_25","status":"REJECTED","error":"prepared tensor metadata changed"}
+{"case":"gemm_alpha_1_to_2","status":"REJECTED","error":"prepared tensor metadata changed"}
+{"case":"gemm_beta_0_to_3_original_ignored","status":"REJECTED","error":"prepared tensor metadata changed"}
+{"case":"gemm_trans_a_square_0_to_1","status":"REJECTED","error":"prepared tensor metadata changed"}
+{"case":"fill_value_1_to_2_expected_original_rejection","status":"REJECTED","error":"prepared tensor metadata changed"}

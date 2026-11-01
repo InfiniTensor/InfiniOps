@@ -1,0 +1,13 @@
+In file included from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/nvidia/runtime_.h:4,
+                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/generated.h:16,
+                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt.h:4,
+                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/data_type.h:4,
+                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/dispatcher.h:10,
+                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:23,
+                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/operator_call_instantiations.h:10,
+                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/ops.h:5,
+                 from /home/whj/infiniops-validation-20261031/call-profile-r2-input/probe.cc:2:
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/rt/detail/native/cuda/nvidia/runtime_.h:7:10: fatal error: cuda_runtime.h: No such file or directory
+    7 | #include <cuda_runtime.h>
+      |          ^~~~~~~~~~~~~~~~
+compilation terminated.

@@ -1,0 +1,41 @@
+{
+  "artifact_manifest_sha256": "76ff3d26f11ab7e203f5ed1ce3e252923b5c4331c056e0f24d1277d01fcc80ff",
+  "completion": "CCL uses a directory containing only pinned nccl.h, preventing flat SDK headers from shadowing CCL headers",
+  "evidence": {
+    "completion_report_sha256": "87473ecafeb2b0b72d2c9944146fb56ec343e0cc9f29748cee0bfef5c3435bb6",
+    "initial_report_sha256": "60c34014464e459753c2b88205f03007b2a053b568354e34f91db54942496e61",
+    "local_directory": ".cache/legacy-sdk-r2-evidence",
+    "remote_directory": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2"
+  },
+  "format_version": 1,
+  "initial_failure": [
+    "BuildError: Command failed: InfiniCCL-build"
+  ],
+  "installed_files": {
+    "include/infini/ops.h": "0793bdf2fd35b079a928524dbca440f905457ec63364d40bf9927cfcf974e282",
+    "include/infini/rt.h": "17efc5eb4d6fc1e3f6ca3c919f40cacc14d2dff8cb249dc986cc8370cb177991",
+    "include/infiniccl/comm.h": "a25554fcb3d1c20ce3720ad7df384198aaa2a83b2b86af7d063ed016d50ca40f",
+    "lib/cmake/InfiniCCL/InfiniCCLConfig.cmake": "82c97e2696bcc24b10ff5e2b6616e5bd9d786fe3a13fc1dbc19dd81e6ed49af7",
+    "lib/cmake/InfiniOps/InfiniOpsConfig.cmake": "fded58775e08a017310832a2aa7136f79a5281644dbb194bd2058a64be24c080",
+    "lib/cmake/InfiniRT/InfiniRTConfig.cmake": "859ab54b3789e2ef0fc7c714f1e574bd34db45d40ab2f7123e99f0f0cbaa9a69",
+    "lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+    "lib/libinfiniops.so": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+    "lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+    "lib/libnccl.so": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+    "lib/libnccl.so.2": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+    "lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+    "lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77",
+    "share/licenses/InfiniOps/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "share/licenses/InfiniOps/THIRD_PARTY.txt": "3f9d1de8d9ec4792cdd5d1ee23a22cbc9ebd9aa0db5d8edcd5d5fa62094a11fa"
+  },
+  "kind": "legacy-a100-sdk-build-result",
+  "preserved_rt_ops": {
+    "libinfiniops.so": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+    "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+  },
+  "scope": "Real fixed-source RT/Ops/CCL SDK build only; no LM model or performance qualification",
+  "sdk_built": true,
+  "sdk_qualified": false,
+  "source_lock_sha256": "e6aecae860254c8f8adf4470534aa58c80764dfcd3669e5efe5ba8bffa724d25",
+  "status": "BUILT"
+}

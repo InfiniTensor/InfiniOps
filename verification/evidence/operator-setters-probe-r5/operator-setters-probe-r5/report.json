@@ -1,0 +1,86 @@
+{
+  "purpose": "same-source public prepared object setter semantics; not performance qualification",
+  "source_sha256": "7fc8515bb0c40c09a31a5ef1d51787a22cf86497a737c6dc15f6428a8aeb8fe9",
+  "artifacts": {
+    "legacy": {
+      "compile_command": [
+        "g++",
+        "-std=c++17",
+        "-O2",
+        "-DNDEBUG",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/operator-setters-r5-input/probe.cc",
+        "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/operator-setters-probe-r5/legacy/probe"
+      ],
+      "compile_exit": 0,
+      "infiniops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+      "binary_sha256": "60b1e641915b2af5c7324e35f53a10f59fc1c09ea3902d263381982b7b41e108",
+      "modes": {
+        "fields": {
+          "exit": 0,
+          "output": "{\"mode\":\"fields\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":1,\"before_replay\":[-77,-77],\"after_replay\":[5,11],\"golden_after\":true}",
+          "error": ""
+        },
+        "handle_only": {
+          "exit": 0,
+          "output": "{\"mode\":\"handle_only\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":0,\"before_replay\":[5,11],\"after_replay\":[5,11],\"golden_after\":true}",
+          "error": ""
+        },
+        "after_handle": {
+          "exit": 0,
+          "output": "{\"mode\":\"after_handle\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":1,\"before_replay\":[-77,-77],\"after_replay\":[5,11],\"golden_after\":true}",
+          "error": ""
+        }
+      }
+    },
+    "candidate": {
+      "compile_command": [
+        "g++",
+        "-std=c++17",
+        "-O2",
+        "-DNDEBUG",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r5/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/operator-setters-r5-input/probe.cc",
+        "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r5/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r5/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/operator-setters-probe-r5/candidate/probe"
+      ],
+      "compile_exit": 0,
+      "infiniops_sha256": "b16e53d27be8976ac2cd05f9a773f54bc6820df3a47a450386fdef0a371516a7",
+      "binary_sha256": "59cff7e43bfc4ce6cbda941a773da056982ef2b7cde0f38a5d5ebbfdf06183d9",
+      "modes": {
+        "fields": {
+          "exit": 0,
+          "output": "{\"mode\":\"fields\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":0,\"before_replay\":[5,11],\"after_replay\":[5,11],\"golden_after\":true}",
+          "error": ""
+        },
+        "handle_only": {
+          "exit": 0,
+          "output": "{\"mode\":\"handle_only\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":1,\"before_replay\":[-77,-77],\"after_replay\":[5,11],\"golden_after\":true}",
+          "error": ""
+        },
+        "after_handle": {
+          "exit": 0,
+          "output": "{\"mode\":\"after_handle\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":0,\"before_replay\":[5,11],\"after_replay\":[5,11],\"golden_after\":true}",
+          "error": ""
+        }
+      }
+    }
+  }
+}

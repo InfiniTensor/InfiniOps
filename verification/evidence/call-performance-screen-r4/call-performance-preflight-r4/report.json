@@ -1,0 +1,45 @@
+{
+  "artifacts": {
+    "candidate": {
+      "all_outputs_verified": true,
+      "binary_sha256": "b49e10570917c7b789c1cbd9edb0a607a60ceb43b7795bb0dabc8b559516b778",
+      "infiniops_sha256": "ecf7dc5f1c0152bbe3c3afad4b0db8c49400ca2dc2587bca8c2a0b3036539888",
+      "metrics": {
+        "cpu/call/cpu_complete/completed_ns_per_op": 1119.64468,
+        "cpu/call/cpu_complete/host_loop_ns_per_op": 1119.64366,
+        "cpu/prepared/cpu_complete/completed_ns_per_op": 811.89144,
+        "cpu/prepared/cpu_complete/host_loop_ns_per_op": 811.89084,
+        "gpu/call/batch/completed_ns_per_op": 3610.97925,
+        "gpu/call/batch/host_loop_ns_per_op": 3608.89775,
+        "gpu/call/per_call_sync/completed_ns_per_op": 11682.584,
+        "gpu/call/per_call_sync/host_loop_ns_per_op": 11680.59,
+        "gpu/prepared/batch/completed_ns_per_op": 3290.7935,
+        "gpu/prepared/batch/host_loop_ns_per_op": 3288.79975,
+        "gpu/prepared/per_call_sync/completed_ns_per_op": 11375.253,
+        "gpu/prepared/per_call_sync/host_loop_ns_per_op": 11373.289
+      }
+    },
+    "legacy": {
+      "all_outputs_verified": true,
+      "binary_sha256": "c58e72bec42cbf6e8331111e03edacf378ffb02fd672ad2d09923f26bce01d71",
+      "infiniops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+      "metrics": {
+        "cpu/call/cpu_complete/completed_ns_per_op": 995.47222,
+        "cpu/call/cpu_complete/host_loop_ns_per_op": 995.47142,
+        "cpu/prepared/cpu_complete/completed_ns_per_op": 623.7262,
+        "cpu/prepared/cpu_complete/host_loop_ns_per_op": 623.7256,
+        "gpu/call/batch/completed_ns_per_op": 3472.78775,
+        "gpu/call/batch/host_loop_ns_per_op": 3470.67625,
+        "gpu/call/per_call_sync/completed_ns_per_op": 11491.663,
+        "gpu/call/per_call_sync/host_loop_ns_per_op": 11489.589,
+        "gpu/prepared/batch/completed_ns_per_op": 3046.2285,
+        "gpu/prepared/batch/host_loop_ns_per_op": 3043.8165,
+        "gpu/prepared/per_call_sync/completed_ns_per_op": 11120.551,
+        "gpu/prepared/per_call_sync/host_loop_ns_per_op": 11118.577
+      }
+    }
+  },
+  "purpose": "independent first-pair preflight; not part of ten-pair screen",
+  "qualification": "NOT_EVALUATED",
+  "source_sha256": "6e78b3d7cac4a1c082d5f8ed70e820cc7a8151925a4663e70606edfb0b6a4371"
+}

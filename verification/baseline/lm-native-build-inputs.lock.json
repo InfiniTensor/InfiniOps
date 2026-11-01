@@ -1,0 +1,1077 @@
+{
+  "configuration": {
+    "cxx11_abi": 0,
+    "lm_source_and_build_scripts_modified": false,
+    "mode": "release",
+    "python_include": "/usr/include/python3.12",
+    "xmake_policies": [
+      "package.precompiled:n",
+      "network.mode:private"
+    ]
+  },
+  "format_version": 1,
+  "gitlink_lock_sha256": "4c79ce462742638f0854bd57e6d2fccd8e8160fc494e4ed39e9df1596b71014b",
+  "kind": "fixed-lm-native-build-inputs",
+  "python_development": {
+    "dpkg_verify": "missing     /usr/share/man/man1/x86_64-linux-gnu-python3.12-config.1.gz\n",
+    "headers": {
+      "Python.h": {
+        "sha256": "729ef157f6026e6e1b3104593f87dddc597c3b83b60c7c2965878c62a56c6f7d",
+        "source": "/usr/include/python3.12/Python.h"
+      },
+      "abstract.h": {
+        "sha256": "8f0b27427f4e16b4295b2ab1a7bb499bf86748fafbd1959e220c506ed59f774f",
+        "source": "/usr/include/python3.12/abstract.h"
+      },
+      "bltinmodule.h": {
+        "sha256": "1b5101b4b85409fd910032713906800bbb83580503036469c2a60ac8e80b8f72",
+        "source": "/usr/include/python3.12/bltinmodule.h"
+      },
+      "boolobject.h": {
+        "sha256": "84289d5b1a1b7ed6c547f4f081fba70e90a9d60dfa2d2b3155c33cdd2af41340",
+        "source": "/usr/include/python3.12/boolobject.h"
+      },
+      "bytearrayobject.h": {
+        "sha256": "0e93963caf43a057fb293ae5183d1b8bb45c9f57926ce8308f67a0f452843e85",
+        "source": "/usr/include/python3.12/bytearrayobject.h"
+      },
+      "bytesobject.h": {
+        "sha256": "de8551db9323e7dc463717a624f2d35dacd17cdf0c7a7f6299128dd06348cf30",
+        "source": "/usr/include/python3.12/bytesobject.h"
+      },
+      "ceval.h": {
+        "sha256": "9531cce1b80e804d46a9ef31bd22605f54d0ae0609dc3470946a4d8d4270af3a",
+        "source": "/usr/include/python3.12/ceval.h"
+      },
+      "codecs.h": {
+        "sha256": "0ca3c6e55e7ff62872b47aeeb7379d784b03ebfc61bbd029b67485fe783baac5",
+        "source": "/usr/include/python3.12/codecs.h"
+      },
+      "compile.h": {
+        "sha256": "1f10c818b29007e6a4446505a1140dd77ca6618ad81e87b502f4e22f4b274406",
+        "source": "/usr/include/python3.12/compile.h"
+      },
+      "complexobject.h": {
+        "sha256": "9356805a24503256cd8914d7b7700357e01f471c211f9241c81981d89d6c3af8",
+        "source": "/usr/include/python3.12/complexobject.h"
+      },
+      "cpython/abstract.h": {
+        "sha256": "07d8b3b9c7db77e30adef4c4d9c7a4453b8eb1f48341ed5394bd5eebe239c9fd",
+        "source": "/usr/include/python3.12/cpython/abstract.h"
+      },
+      "cpython/bytearrayobject.h": {
+        "sha256": "ae5e099856657f3b8606701df312866eaa88992f6cfd9f8567456e1588efceb1",
+        "source": "/usr/include/python3.12/cpython/bytearrayobject.h"
+      },
+      "cpython/bytesobject.h": {
+        "sha256": "a7535615c2637b60e53c32355b489f49c6bc979be3a58adae5b0049231b43a6c",
+        "source": "/usr/include/python3.12/cpython/bytesobject.h"
+      },
+      "cpython/cellobject.h": {
+        "sha256": "844f06178bbce2e9377a46ccc80e2aae85a73750932576a6cc4de934cc508cea",
+        "source": "/usr/include/python3.12/cpython/cellobject.h"
+      },
+      "cpython/ceval.h": {
+        "sha256": "b08c549971f1006e681267dd8a88481353ce4bd89b9d859f81b72cf9bf867895",
+        "source": "/usr/include/python3.12/cpython/ceval.h"
+      },
+      "cpython/classobject.h": {
+        "sha256": "b38a0ecdebeae2a4d28dfe8a5f2833f676d38be9561ca4bdfdf5087bbe2f9332",
+        "source": "/usr/include/python3.12/cpython/classobject.h"
+      },
+      "cpython/code.h": {
+        "sha256": "cb01a969c69fec0fc0c58fe6e674d392282b96639e2523d3e69100c771ed0bbd",
+        "source": "/usr/include/python3.12/cpython/code.h"
+      },
+      "cpython/compile.h": {
+        "sha256": "32d7397c6fa5478feb2a4101641fca6dba3ac77abe4deed5c0f713a6cd6564f5",
+        "source": "/usr/include/python3.12/cpython/compile.h"
+      },
+      "cpython/complexobject.h": {
+        "sha256": "a4c110008e4d791a4577ce6ebee33bc512ec3e3db918bd2c296f00dd79379fcb",
+        "source": "/usr/include/python3.12/cpython/complexobject.h"
+      },
+      "cpython/context.h": {
+        "sha256": "9e34d54a789cbf0d78d5ebb126e8384342c08dd81d944d10e3d8f0de0bbba10a",
+        "source": "/usr/include/python3.12/cpython/context.h"
+      },
+      "cpython/descrobject.h": {
+        "sha256": "a1ee0124142fe91204d0c5e85169b55341b2167111a1447e3a8ed50f9bd5a12f",
+        "source": "/usr/include/python3.12/cpython/descrobject.h"
+      },
+      "cpython/dictobject.h": {
+        "sha256": "5ac16d73f22038b12bd06904cf02a14bbdd723234d1d899354f1a041e8659505",
+        "source": "/usr/include/python3.12/cpython/dictobject.h"
+      },
+      "cpython/fileobject.h": {
+        "sha256": "16ab872cbe2bb3351ce3090873440903b1460c1d68aed483c70c31edc4140ba2",
+        "source": "/usr/include/python3.12/cpython/fileobject.h"
+      },
+      "cpython/fileutils.h": {
+        "sha256": "d7a2f703c6fba2efabd0b1cc916ad36074363a27a000987cfad17e21f04d44f1",
+        "source": "/usr/include/python3.12/cpython/fileutils.h"
+      },
+      "cpython/floatobject.h": {
+        "sha256": "f1c53f5b87f221db66004b836aa2fc9462aa46c2fbe46b417a8ddc803ce2f585",
+        "source": "/usr/include/python3.12/cpython/floatobject.h"
+      },
+      "cpython/frameobject.h": {
+        "sha256": "e1421b58c6a25efb56f423a749c313e3f5392f58cc0c7f4f09b0412217a4a734",
+        "source": "/usr/include/python3.12/cpython/frameobject.h"
+      },
+      "cpython/funcobject.h": {
+        "sha256": "744cd5bc453de548ec454f1fb26e58efa581f3a51dee2b09872cb45bc3a5f981",
+        "source": "/usr/include/python3.12/cpython/funcobject.h"
+      },
+      "cpython/genobject.h": {
+        "sha256": "24f9bd2f19341dc73c7deebca17117ea3a94fd89865c0c6548e1bf5882f51d95",
+        "source": "/usr/include/python3.12/cpython/genobject.h"
+      },
+      "cpython/import.h": {
+        "sha256": "f3a6cb7ea774d2ffcb64c834dffaf008e8f9f3f10b23600d5522d82176cb241c",
+        "source": "/usr/include/python3.12/cpython/import.h"
+      },
+      "cpython/initconfig.h": {
+        "sha256": "86e3b9d1de6f310415912e2cdfdc276e311c026ec7fdf6190893f6313cd860a3",
+        "source": "/usr/include/python3.12/cpython/initconfig.h"
+      },
+      "cpython/interpreteridobject.h": {
+        "sha256": "8fc79784d556245d7b7f382063ef3797e3aebd0a6b375a95027dd63a5dfa30b6",
+        "source": "/usr/include/python3.12/cpython/interpreteridobject.h"
+      },
+      "cpython/listobject.h": {
+        "sha256": "0ccca44b405add7a8c19d7a5e7701e06ab904cce5c430016b50f7968aef296fe",
+        "source": "/usr/include/python3.12/cpython/listobject.h"
+      },
+      "cpython/longintrepr.h": {
+        "sha256": "e2acf37f668089278081539473eeedc8537b848fcd2eb91f53172701c014b9c3",
+        "source": "/usr/include/python3.12/cpython/longintrepr.h"
+      },
+      "cpython/longobject.h": {
+        "sha256": "b443782d6b69a2cfd141ac13ac8b7a8d69e47bfdae9df984de4991b2d248b8b8",
+        "source": "/usr/include/python3.12/cpython/longobject.h"
+      },
+      "cpython/memoryobject.h": {
+        "sha256": "62f414f21611a31f453af7c8326b309aad8f79166087a951844921c50cc84dc7",
+        "source": "/usr/include/python3.12/cpython/memoryobject.h"
+      },
+      "cpython/methodobject.h": {
+        "sha256": "5beb9f3b68ac72efe403a1b0a3fbbb14a5606a49a2840b9c7e9ff243d82d79b9",
+        "source": "/usr/include/python3.12/cpython/methodobject.h"
+      },
+      "cpython/modsupport.h": {
+        "sha256": "a8d08132874d9d642ade82e62e87a510577b7bd4ab0685a90b044cc3b005232d",
+        "source": "/usr/include/python3.12/cpython/modsupport.h"
+      },
+      "cpython/object.h": {
+        "sha256": "f412fd84202ef228e6bf239c9a5a408b8d8623481a15452f8f3331dfc6342134",
+        "source": "/usr/include/python3.12/cpython/object.h"
+      },
+      "cpython/objimpl.h": {
+        "sha256": "d99f0cff4297590a49f6616dbf1b04a06c745bed0a280ae35acc56fb3c47f2f3",
+        "source": "/usr/include/python3.12/cpython/objimpl.h"
+      },
+      "cpython/odictobject.h": {
+        "sha256": "97dc6296e890463fc6994247e885df65cd4024dc1b05facfdc984c37d646b919",
+        "source": "/usr/include/python3.12/cpython/odictobject.h"
+      },
+      "cpython/picklebufobject.h": {
+        "sha256": "7040fb48462296c903f2f0d24d2b54e0de63cf7512dcf8d3048a0cadf7d94fd0",
+        "source": "/usr/include/python3.12/cpython/picklebufobject.h"
+      },
+      "cpython/pthread_stubs.h": {
+        "sha256": "0f3108e0430ee937098c86352d2ced6e3ec7f5cb5bc7e06eebee58cf779fcd89",
+        "source": "/usr/include/python3.12/cpython/pthread_stubs.h"
+      },
+      "cpython/pyctype.h": {
+        "sha256": "10b5ccbc210fd2832e9c34849a3952e8db75f0016add89188358b1da6a8f3dbb",
+        "source": "/usr/include/python3.12/cpython/pyctype.h"
+      },
+      "cpython/pydebug.h": {
+        "sha256": "83d72e867b4fc9ac87efdfcb41c3d30ec20fa239fe6a74d1b85aa92e1f8d9506",
+        "source": "/usr/include/python3.12/cpython/pydebug.h"
+      },
+      "cpython/pyerrors.h": {
+        "sha256": "1f5070d787263e3aa8845dc90b38aaeb0945be83ef2ba993a40b4af926daacad",
+        "source": "/usr/include/python3.12/cpython/pyerrors.h"
+      },
+      "cpython/pyfpe.h": {
+        "sha256": "ea7bfa7d891a0b5372d8b40a57d1b466b7824296e5c3f8d50b1a7cde084429b7",
+        "source": "/usr/include/python3.12/cpython/pyfpe.h"
+      },
+      "cpython/pyframe.h": {
+        "sha256": "0c7ea17874b967892de6f6623aa426d5eaf267a56e6bbb84b3fefa40e59ec1b8",
+        "source": "/usr/include/python3.12/cpython/pyframe.h"
+      },
+      "cpython/pylifecycle.h": {
+        "sha256": "02505815b8bc3e33fe31a11f4f7f960826aa1dce2c4cee6d62d2a0394470c9bf",
+        "source": "/usr/include/python3.12/cpython/pylifecycle.h"
+      },
+      "cpython/pymem.h": {
+        "sha256": "8a3795a9350b10548e8ad6d37dad69be2abd3870a751e67faa32a19a090608db",
+        "source": "/usr/include/python3.12/cpython/pymem.h"
+      },
+      "cpython/pystate.h": {
+        "sha256": "11494795dd1d6945fbf8036af5ccf247463e94d405a760924a1c78f78ebfc4ec",
+        "source": "/usr/include/python3.12/cpython/pystate.h"
+      },
+      "cpython/pythonrun.h": {
+        "sha256": "3290ea064e7450aaf43320a5fcac22d9b36acfab43d1d2c3381ade4b726ced8f",
+        "source": "/usr/include/python3.12/cpython/pythonrun.h"
+      },
+      "cpython/pythread.h": {
+        "sha256": "7239113064e41ba5a678b665af17bee1f878d51076f6d82f89d5d52151ebf573",
+        "source": "/usr/include/python3.12/cpython/pythread.h"
+      },
+      "cpython/pytime.h": {
+        "sha256": "64b70f16b9e6845e0378f2f9108952731ca5bd43b33609781dccd5af70d60204",
+        "source": "/usr/include/python3.12/cpython/pytime.h"
+      },
+      "cpython/setobject.h": {
+        "sha256": "c965bf093325e20c319af5183a8e5723d4d0b373cb6d1b8781df8c1e588963c0",
+        "source": "/usr/include/python3.12/cpython/setobject.h"
+      },
+      "cpython/sysmodule.h": {
+        "sha256": "d4936db24692cccadb19c11accda260787f95e5658f88cfc752d9a49344ee051",
+        "source": "/usr/include/python3.12/cpython/sysmodule.h"
+      },
+      "cpython/traceback.h": {
+        "sha256": "7898a3c168973e1119fb3b57f144be627c1468082ab0b91d001dd876dd1dbcb6",
+        "source": "/usr/include/python3.12/cpython/traceback.h"
+      },
+      "cpython/tupleobject.h": {
+        "sha256": "301c0720038f50d8e9087b38cf1392524abf9e28262b677d841fc1a7e172c3f3",
+        "source": "/usr/include/python3.12/cpython/tupleobject.h"
+      },
+      "cpython/unicodeobject.h": {
+        "sha256": "1fece91b6ddd3b131e4c2783973b9226f1efe6e53a2530da21bb75f18ebad6c5",
+        "source": "/usr/include/python3.12/cpython/unicodeobject.h"
+      },
+      "cpython/warnings.h": {
+        "sha256": "b758a2e42b0c497ea811464f579603d14fc30b50bd6ebe064d8d2a7df7e2bd76",
+        "source": "/usr/include/python3.12/cpython/warnings.h"
+      },
+      "cpython/weakrefobject.h": {
+        "sha256": "be0ab05169da7efcd13aba0ddc58604a80328d4e60349df6d4efdd1bf363e1a2",
+        "source": "/usr/include/python3.12/cpython/weakrefobject.h"
+      },
+      "datetime.h": {
+        "sha256": "f3d8192cada0f490a67233e615e5974f062501b2876147118ddb042ee4a7f988",
+        "source": "/usr/include/python3.12/datetime.h"
+      },
+      "descrobject.h": {
+        "sha256": "2956a488f4c4c61341e361dac949cfa4a217e0fbd0097892513b02363c9570a7",
+        "source": "/usr/include/python3.12/descrobject.h"
+      },
+      "dictobject.h": {
+        "sha256": "08f92e2a4421d3e81fa0fa1b60cbe97f2d69897226368481b0ffc41eeb202356",
+        "source": "/usr/include/python3.12/dictobject.h"
+      },
+      "dynamic_annotations.h": {
+        "sha256": "3e4366f7d082835049730358d277a5ad7a60e16d1601f5622f0a045a37c152ac",
+        "source": "/usr/include/python3.12/dynamic_annotations.h"
+      },
+      "enumobject.h": {
+        "sha256": "2244fe250db9995068fe74dce0e23fd70c12b03fd94751d98b773be8f64896b6",
+        "source": "/usr/include/python3.12/enumobject.h"
+      },
+      "errcode.h": {
+        "sha256": "e09ffcbb80580103d52992eb5fd8fd01b9930fda5e8f3874bfb9ee7aa2fe99fa",
+        "source": "/usr/include/python3.12/errcode.h"
+      },
+      "exports.h": {
+        "sha256": "d02e9937f747660b218062bcdab504b706cad264b4df993f749d9118f2f7b65c",
+        "source": "/usr/include/python3.12/exports.h"
+      },
+      "fileobject.h": {
+        "sha256": "133e57cf705cbdaa79a0c115b27e748cc24dedb51ea17b441ff65d05df28a674",
+        "source": "/usr/include/python3.12/fileobject.h"
+      },
+      "fileutils.h": {
+        "sha256": "51ae1c2ca70a8005206f653121d1ba3247f59421c96399739845d687980e9b01",
+        "source": "/usr/include/python3.12/fileutils.h"
+      },
+      "floatobject.h": {
+        "sha256": "2da72b48fa342e53f72848d468c3c11a9d5b62922f2bd71c286331f54f2364a1",
+        "source": "/usr/include/python3.12/floatobject.h"
+      },
+      "frameobject.h": {
+        "sha256": "969cd93065ce79b81bbc67a65d31b742e23f30bf79d6e44a306963d552ed0c35",
+        "source": "/usr/include/python3.12/frameobject.h"
+      },
+      "genericaliasobject.h": {
+        "sha256": "0e53a0b18c114be68eccea9ffd1dd577e204b1f0ada4d3aedc8e7ee0c80fc7f8",
+        "source": "/usr/include/python3.12/genericaliasobject.h"
+      },
+      "import.h": {
+        "sha256": "4113e1b6afa760c3decce2bb765835adda19861394974cfe301e1ccb482e2b94",
+        "source": "/usr/include/python3.12/import.h"
+      },
+      "internal/pycore_abstract.h": {
+        "sha256": "75ecd34cdcd06fc64fcfa550f66975d755619e7cf06fdae8ecbe2de6ec49ce39",
+        "source": "/usr/include/python3.12/internal/pycore_abstract.h"
+      },
+      "internal/pycore_asdl.h": {
+        "sha256": "b29dace0f84849c4a24bc3745523a36911cd192bad7ec6fb48aba8facff51d3e",
+        "source": "/usr/include/python3.12/internal/pycore_asdl.h"
+      },
+      "internal/pycore_ast.h": {
+        "sha256": "064b6778fa758fb2580fb8770f77dd0d1eb19323df0e345373788c75754910cf",
+        "source": "/usr/include/python3.12/internal/pycore_ast.h"
+      },
+      "internal/pycore_ast_state.h": {
+        "sha256": "1d76a7b5207c653a86dec97aab5ba1fcc5c75e94333662792a692cb68e5b26c6",
+        "source": "/usr/include/python3.12/internal/pycore_ast_state.h"
+      },
+      "internal/pycore_atexit.h": {
+        "sha256": "8c5c88b8452894cf8a5f243ceb9021060f0fe8f5689cbc3e705c19c5edc0798a",
+        "source": "/usr/include/python3.12/internal/pycore_atexit.h"
+      },
+      "internal/pycore_atomic.h": {
+        "sha256": "95e7118e799ad3faafc8e58a29b2d1f1a4bb94e1aac3273e042f379f8e12d4e6",
+        "source": "/usr/include/python3.12/internal/pycore_atomic.h"
+      },
+      "internal/pycore_atomic_funcs.h": {
+        "sha256": "9d5cfa13ad863a0cc1b0ab06861c1f8cfbdc7d730b9c4603e5777a608263d399",
+        "source": "/usr/include/python3.12/internal/pycore_atomic_funcs.h"
+      },
+      "internal/pycore_bitutils.h": {
+        "sha256": "86628b9cbefe4ff000e1190cd36f37b70a2dad6a4e9231cc2466a84579cc2139",
+        "source": "/usr/include/python3.12/internal/pycore_bitutils.h"
+      },
+      "internal/pycore_blocks_output_buffer.h": {
+        "sha256": "03fed5054d0d78e3711e73995e484fefb81495c063a5b9ef555c0395d7fc1ebc",
+        "source": "/usr/include/python3.12/internal/pycore_blocks_output_buffer.h"
+      },
+      "internal/pycore_bytes_methods.h": {
+        "sha256": "1534326dbf027e9bb472be5ccf8b82fab48f3282cc7f6a61629b801fc80afc00",
+        "source": "/usr/include/python3.12/internal/pycore_bytes_methods.h"
+      },
+      "internal/pycore_bytesobject.h": {
+        "sha256": "d3ecf25cf0f0e9815ac24f496e5ccbbf8d57a10e570da81e84f2b5f6e95b59b8",
+        "source": "/usr/include/python3.12/internal/pycore_bytesobject.h"
+      },
+      "internal/pycore_call.h": {
+        "sha256": "5e780aed2dc991455a0e528fc7baca8df61d2e4bec4e137d7e788668b5750ec5",
+        "source": "/usr/include/python3.12/internal/pycore_call.h"
+      },
+      "internal/pycore_ceval.h": {
+        "sha256": "1af22b50c9ececfc4c3a5f37ecb70cc1c0eefad5a2656e6e22fc088cae54e226",
+        "source": "/usr/include/python3.12/internal/pycore_ceval.h"
+      },
+      "internal/pycore_ceval_state.h": {
+        "sha256": "f29e3d6dcac96b0067a17845df8483013230805db10c6f3c5ecd02b9134640e7",
+        "source": "/usr/include/python3.12/internal/pycore_ceval_state.h"
+      },
+      "internal/pycore_code.h": {
+        "sha256": "48e78dd1a12e6afa6e54e26f8e7c4f56e20689b84189d503507c7f6c36819092",
+        "source": "/usr/include/python3.12/internal/pycore_code.h"
+      },
+      "internal/pycore_compile.h": {
+        "sha256": "4d386629f5e0ea801a01122833f11363cf9f1584aef6e9692ffd0b95eda37cbc",
+        "source": "/usr/include/python3.12/internal/pycore_compile.h"
+      },
+      "internal/pycore_condvar.h": {
+        "sha256": "89a5d9c366c2e1c312e1ace5067d184380242c944deb698b6a4f53b51abd5826",
+        "source": "/usr/include/python3.12/internal/pycore_condvar.h"
+      },
+      "internal/pycore_context.h": {
+        "sha256": "974d6bafbe0164d60dd1bc4f09b5eac9bcc9e2d9066924ba2a2ba6d502f115b5",
+        "source": "/usr/include/python3.12/internal/pycore_context.h"
+      },
+      "internal/pycore_descrobject.h": {
+        "sha256": "d9be424b5c2d109b51338016acab6132f299c0640fc069fb0e1d48575089574e",
+        "source": "/usr/include/python3.12/internal/pycore_descrobject.h"
+      },
+      "internal/pycore_dict.h": {
+        "sha256": "4d51e7184d50a5f8785a1cbdc9f6eb36b86201158ae6e3527884ce2b5dd504bf",
+        "source": "/usr/include/python3.12/internal/pycore_dict.h"
+      },
+      "internal/pycore_dict_state.h": {
+        "sha256": "5a15c2bb4020ce4a1d7a4c651e0f98b4becd910f89cd7c4089c80a0419ec4f1c",
+        "source": "/usr/include/python3.12/internal/pycore_dict_state.h"
+      },
+      "internal/pycore_dtoa.h": {
+        "sha256": "a67261c7187a02a6d2ef7fef8207acb85ce5906f4ee970f4f06822f695f489ad",
+        "source": "/usr/include/python3.12/internal/pycore_dtoa.h"
+      },
+      "internal/pycore_emscripten_signal.h": {
+        "sha256": "1acd47a1c09e365be8c7fa51db31307021cc2e471471fc199e26f317df58c4b8",
+        "source": "/usr/include/python3.12/internal/pycore_emscripten_signal.h"
+      },
+      "internal/pycore_exceptions.h": {
+        "sha256": "4590af737d53afcbd7d559434190d2d8ff4f5cd0e923837721aea5ebb000ef68",
+        "source": "/usr/include/python3.12/internal/pycore_exceptions.h"
+      },
+      "internal/pycore_faulthandler.h": {
+        "sha256": "6444dce1924eae011d27385183ad1a5de6908501cedce2e1531abd834c68cae7",
+        "source": "/usr/include/python3.12/internal/pycore_faulthandler.h"
+      },
+      "internal/pycore_fileutils.h": {
+        "sha256": "ea9cac693c87dc049f199cecd2844592ee08d0283dc0b059c4caab517932af73",
+        "source": "/usr/include/python3.12/internal/pycore_fileutils.h"
+      },
+      "internal/pycore_fileutils_windows.h": {
+        "sha256": "9e976ea0f3457c8b40db0a3b2cfea9e9684737f75282400ec0040ae0df1e6385",
+        "source": "/usr/include/python3.12/internal/pycore_fileutils_windows.h"
+      },
+      "internal/pycore_floatobject.h": {
+        "sha256": "021fef24c4b7e7390c793af7ccf12ddd94b1871e27d26997b37eb3093d5380b5",
+        "source": "/usr/include/python3.12/internal/pycore_floatobject.h"
+      },
+      "internal/pycore_flowgraph.h": {
+        "sha256": "c58cdc30ce8c853404f55881813ec69d6dbf921f2769ec9e289b5155b7a349db",
+        "source": "/usr/include/python3.12/internal/pycore_flowgraph.h"
+      },
+      "internal/pycore_format.h": {
+        "sha256": "253cc77e6d11ba20d297813e064650fa965b3653f150bd85f805b94db5f3a98d",
+        "source": "/usr/include/python3.12/internal/pycore_format.h"
+      },
+      "internal/pycore_frame.h": {
+        "sha256": "97c7e2722af4c30c240b8b3c867a54b2fe49a4207d2e566c6a19a9d190fd0f8a",
+        "source": "/usr/include/python3.12/internal/pycore_frame.h"
+      },
+      "internal/pycore_function.h": {
+        "sha256": "8fad970bd3f31347aed72b92acd17270dbb6ec5333ab5ed6fe43dc9cf2527841",
+        "source": "/usr/include/python3.12/internal/pycore_function.h"
+      },
+      "internal/pycore_gc.h": {
+        "sha256": "d0349a94dafb16ec4c05ba5a94d3b9e6cec53fe7b5e0d74216ea31996546f9a3",
+        "source": "/usr/include/python3.12/internal/pycore_gc.h"
+      },
+      "internal/pycore_genobject.h": {
+        "sha256": "a940f41da1e8d9d12c9c438ea0b4f24e72abc494447bcecd9423b76f54e3402a",
+        "source": "/usr/include/python3.12/internal/pycore_genobject.h"
+      },
+      "internal/pycore_getopt.h": {
+        "sha256": "e93393067b66b557b0300e05c10ee904d4be54cadfb214c5328a9225ad199452",
+        "source": "/usr/include/python3.12/internal/pycore_getopt.h"
+      },
+      "internal/pycore_gil.h": {
+        "sha256": "cf455aacd5651e5b43547ebe69bb324eab84238d92665df53c1df32434bd0d9b",
+        "source": "/usr/include/python3.12/internal/pycore_gil.h"
+      },
+      "internal/pycore_global_objects.h": {
+        "sha256": "ce857a319514b1682eb054bf4a017974b0bf211092819b25f23e877a228090df",
+        "source": "/usr/include/python3.12/internal/pycore_global_objects.h"
+      },
+      "internal/pycore_global_objects_fini_generated.h": {
+        "sha256": "79fd2e366a02d8b39181f7466a32af1b1c69ec5566bf301b3d9943c552cf9206",
+        "source": "/usr/include/python3.12/internal/pycore_global_objects_fini_generated.h"
+      },
+      "internal/pycore_global_strings.h": {
+        "sha256": "7991d72ba2c0d8c4cc58575bc29a53fb2a61a89f03335e60320df097d58f1adb",
+        "source": "/usr/include/python3.12/internal/pycore_global_strings.h"
+      },
+      "internal/pycore_hamt.h": {
+        "sha256": "074b31c2f5701cac43d8dc3e4ede40b2befc6dddfcaa2862cfc8f76234c30ae8",
+        "source": "/usr/include/python3.12/internal/pycore_hamt.h"
+      },
+      "internal/pycore_hashtable.h": {
+        "sha256": "690488a7e50ad743e1bb685702fbcfac866ace89d2417a247c1171afdc222261",
+        "source": "/usr/include/python3.12/internal/pycore_hashtable.h"
+      },
+      "internal/pycore_import.h": {
+        "sha256": "e5b179692f05707e7fb182b908ed46f9a75f4a751b20501a74de2a440c387e1d",
+        "source": "/usr/include/python3.12/internal/pycore_import.h"
+      },
+      "internal/pycore_initconfig.h": {
+        "sha256": "caf13e2c290ae8375636d0e1f3b1851a90396b3747da650d058c282b8743b558",
+        "source": "/usr/include/python3.12/internal/pycore_initconfig.h"
+      },
+      "internal/pycore_instruments.h": {
+        "sha256": "dcdb0593cfa908c036d6661f1a776db48642c0fedd243da88161f45ff3c3e3fa",
+        "source": "/usr/include/python3.12/internal/pycore_instruments.h"
+      },
+      "internal/pycore_interp.h": {
+        "sha256": "23f5d7884f9e0b212fe79879bbcdc5a2c23c22283db38cadbac6f108bf0f1b75",
+        "source": "/usr/include/python3.12/internal/pycore_interp.h"
+      },
+      "internal/pycore_intrinsics.h": {
+        "sha256": "e6d6d1eae51b508196615094a4c17189e9822eacb5c0e94102e78aa7136dd9a8",
+        "source": "/usr/include/python3.12/internal/pycore_intrinsics.h"
+      },
+      "internal/pycore_list.h": {
+        "sha256": "470a62bb98b383b85ec738a6577424e6cdd51ae235f4e5ea06c5afdedb6e1652",
+        "source": "/usr/include/python3.12/internal/pycore_list.h"
+      },
+      "internal/pycore_long.h": {
+        "sha256": "84c0c7bd7ba0c2fbbfb106561e32328e478d8350afe756af6a4862c95d921a06",
+        "source": "/usr/include/python3.12/internal/pycore_long.h"
+      },
+      "internal/pycore_memoryobject.h": {
+        "sha256": "c845bb546019ed9999403018740ee5b26f83f8d888c5288895897cb2bd1b5eec",
+        "source": "/usr/include/python3.12/internal/pycore_memoryobject.h"
+      },
+      "internal/pycore_moduleobject.h": {
+        "sha256": "55a8f42968545a349d8e0b43cd1822b22ae2cf9fa0fb098c6bb843e7af76e165",
+        "source": "/usr/include/python3.12/internal/pycore_moduleobject.h"
+      },
+      "internal/pycore_namespace.h": {
+        "sha256": "466fe0e3f48e954d8bfe9e0c73fc9378cf79ca37710778ba6698e1c365304956",
+        "source": "/usr/include/python3.12/internal/pycore_namespace.h"
+      },
+      "internal/pycore_object.h": {
+        "sha256": "ce41bd5e4720ffe713fd4f36798c92ec23ca966799805a0e2d4607dfc1d9dc2e",
+        "source": "/usr/include/python3.12/internal/pycore_object.h"
+      },
+      "internal/pycore_object_state.h": {
+        "sha256": "3f8950c793e7121629508d4472c6b020f51d9eb583e317383b67da7f931c03ee",
+        "source": "/usr/include/python3.12/internal/pycore_object_state.h"
+      },
+      "internal/pycore_obmalloc.h": {
+        "sha256": "d8738004c5dbb5520f401919ed55181a48a9e64a3b51930309fc99fb9d219576",
+        "source": "/usr/include/python3.12/internal/pycore_obmalloc.h"
+      },
+      "internal/pycore_obmalloc_init.h": {
+        "sha256": "33853ff5ffac15a8622ff6920ff2bd0bf83d1df7ea6d1563916d05992b3203fb",
+        "source": "/usr/include/python3.12/internal/pycore_obmalloc_init.h"
+      },
+      "internal/pycore_opcode.h": {
+        "sha256": "432e30c6145dff72096325d17192d0eff9895b367d4590f782e2d8b9d5f78cd6",
+        "source": "/usr/include/python3.12/internal/pycore_opcode.h"
+      },
+      "internal/pycore_opcode_utils.h": {
+        "sha256": "98dfb250812d554278dedee98a2e9cb05b2583b22d2af8ba1aeda6b130a21b40",
+        "source": "/usr/include/python3.12/internal/pycore_opcode_utils.h"
+      },
+      "internal/pycore_parser.h": {
+        "sha256": "91189a016020eb7de0b1ab8ae38145dbec6b561ae5c75cea15980cb76255ba5b",
+        "source": "/usr/include/python3.12/internal/pycore_parser.h"
+      },
+      "internal/pycore_pathconfig.h": {
+        "sha256": "ff96c74aae60eba62bec8c6d52f34471caf07792186bc16d76e7a783f61aa0ed",
+        "source": "/usr/include/python3.12/internal/pycore_pathconfig.h"
+      },
+      "internal/pycore_pyarena.h": {
+        "sha256": "d4f4e513bae78ff985f51ca48fb7d1a4d57055c59393a1eb661e55e6ec3ba61f",
+        "source": "/usr/include/python3.12/internal/pycore_pyarena.h"
+      },
+      "internal/pycore_pyerrors.h": {
+        "sha256": "6668d80af8838faf87ff2e37a536c2586e1588d1b23a08f04992c58f6c0630a3",
+        "source": "/usr/include/python3.12/internal/pycore_pyerrors.h"
+      },
+      "internal/pycore_pyhash.h": {
+        "sha256": "7c631d06afad90fa9c2ddc8dc04b7c2855ee5aa6e7ece0b22d0a966a702abf73",
+        "source": "/usr/include/python3.12/internal/pycore_pyhash.h"
+      },
+      "internal/pycore_pylifecycle.h": {
+        "sha256": "f6a91e690b8e5d3dca52dcdff63d36a6ad9ad85b7ee1edfc14215cc0483059fa",
+        "source": "/usr/include/python3.12/internal/pycore_pylifecycle.h"
+      },
+      "internal/pycore_pymath.h": {
+        "sha256": "6dd3ea0f9a84bfa3a2eb0a2b7fa1af1dc8aadad3e74305e13f194a1586815376",
+        "source": "/usr/include/python3.12/internal/pycore_pymath.h"
+      },
+      "internal/pycore_pymem.h": {
+        "sha256": "ad0b35bbf5e665e90223499f8954bfcf36448b1634d54501b0c84d08680323ca",
+        "source": "/usr/include/python3.12/internal/pycore_pymem.h"
+      },
+      "internal/pycore_pymem_init.h": {
+        "sha256": "82a1418ee1867e5e9a2717e8a1acfec2e2ff3ef07225e30be7c8cd8f6e29a7ba",
+        "source": "/usr/include/python3.12/internal/pycore_pymem_init.h"
+      },
+      "internal/pycore_pystate.h": {
+        "sha256": "c06823811bf5dd3d84f40d6a087452da5915e3ad277afef2202c9e86e833ce00",
+        "source": "/usr/include/python3.12/internal/pycore_pystate.h"
+      },
+      "internal/pycore_pythread.h": {
+        "sha256": "ba04eed4d18d6110982cc58800fda11f3899c61fed644ff9e52a4adedb7b750a",
+        "source": "/usr/include/python3.12/internal/pycore_pythread.h"
+      },
+      "internal/pycore_range.h": {
+        "sha256": "824c5023a85a9c1c2dd50fecf442d12c7b2966e0e71a2d291f6f17f7fd8c29bc",
+        "source": "/usr/include/python3.12/internal/pycore_range.h"
+      },
+      "internal/pycore_runtime.h": {
+        "sha256": "d47fe4de4c245e2f90ce73792337565cae6ce95d8e2cd08bcda43ec92832b1ac",
+        "source": "/usr/include/python3.12/internal/pycore_runtime.h"
+      },
+      "internal/pycore_runtime_init.h": {
+        "sha256": "60d97c6edbd7eaf3841ce88d3f33794b4c3dfead870914f021e1425e11670321",
+        "source": "/usr/include/python3.12/internal/pycore_runtime_init.h"
+      },
+      "internal/pycore_runtime_init_generated.h": {
+        "sha256": "0c209438a3b41fbbfaffc76669325328d074be692d96c99eea255366689e4055",
+        "source": "/usr/include/python3.12/internal/pycore_runtime_init_generated.h"
+      },
+      "internal/pycore_signal.h": {
+        "sha256": "186835a8702a10bb1f3f63185d50874f24885716707717f620d3ffd0a2039679",
+        "source": "/usr/include/python3.12/internal/pycore_signal.h"
+      },
+      "internal/pycore_sliceobject.h": {
+        "sha256": "e8b9ba794081a75bf73f0eb64089a766b5bd04b076d4368a14a83ff43ce909be",
+        "source": "/usr/include/python3.12/internal/pycore_sliceobject.h"
+      },
+      "internal/pycore_strhex.h": {
+        "sha256": "45783d1137fc33a8d9e457692227e8395a93b27c76205f50ad7bd8f00fe7aefb",
+        "source": "/usr/include/python3.12/internal/pycore_strhex.h"
+      },
+      "internal/pycore_structseq.h": {
+        "sha256": "e1c1be3681fec8c1146d5a084869c1bbabcbe68223382cdab8536c8b88958891",
+        "source": "/usr/include/python3.12/internal/pycore_structseq.h"
+      },
+      "internal/pycore_symtable.h": {
+        "sha256": "2f532ac82c3415dbc048f35451760a8203a67ca513b85e220fc38f5c10655db5",
+        "source": "/usr/include/python3.12/internal/pycore_symtable.h"
+      },
+      "internal/pycore_sysmodule.h": {
+        "sha256": "2c22c3f98c917dee3d954957f36713e2ddd96a27b076e05f7360c629f37e983d",
+        "source": "/usr/include/python3.12/internal/pycore_sysmodule.h"
+      },
+      "internal/pycore_time.h": {
+        "sha256": "6838118a537e71edaf76290da15cbf2da19499df1ee4e30b15f35bb4b9257b70",
+        "source": "/usr/include/python3.12/internal/pycore_time.h"
+      },
+      "internal/pycore_token.h": {
+        "sha256": "91c75ef718b8e8be2383fdcea502c1e63ebfa6d681afd45672e379ea7e5d3668",
+        "source": "/usr/include/python3.12/internal/pycore_token.h"
+      },
+      "internal/pycore_traceback.h": {
+        "sha256": "3f9dfb009dc161f2d979f5af76d660611264b5d0b1b4adeeae10d30ee0999ede",
+        "source": "/usr/include/python3.12/internal/pycore_traceback.h"
+      },
+      "internal/pycore_tracemalloc.h": {
+        "sha256": "61ac9b846ae579c667d20034c9c4004a07ab3ff039848ddeeec8d9c39ff1331a",
+        "source": "/usr/include/python3.12/internal/pycore_tracemalloc.h"
+      },
+      "internal/pycore_tuple.h": {
+        "sha256": "de5677ac0809abf2744ebdd94768b6974e75ea62cc2cee44c4f433e2b818f953",
+        "source": "/usr/include/python3.12/internal/pycore_tuple.h"
+      },
+      "internal/pycore_typeobject.h": {
+        "sha256": "9af7c474e699753e6830949962176eab1f2e3ffa9616a24ab395001fc75db90b",
+        "source": "/usr/include/python3.12/internal/pycore_typeobject.h"
+      },
+      "internal/pycore_typevarobject.h": {
+        "sha256": "b925204918e577bfb667a64f5f56e410cba0bc518207ed8535d1fcf1bdd6ab00",
+        "source": "/usr/include/python3.12/internal/pycore_typevarobject.h"
+      },
+      "internal/pycore_ucnhash.h": {
+        "sha256": "6d9077e875703e5db7daf293a6c7ea3d43d1ee84dec137a950f17a26e9348eb5",
+        "source": "/usr/include/python3.12/internal/pycore_ucnhash.h"
+      },
+      "internal/pycore_unicodeobject.h": {
+        "sha256": "916e12522af51502be463a9e722e1e5017827e1d8da62ac68a03887185c1c278",
+        "source": "/usr/include/python3.12/internal/pycore_unicodeobject.h"
+      },
+      "internal/pycore_unicodeobject_generated.h": {
+        "sha256": "40f9a9c1b38fff0c3b512dd518c8df9a34493775b3c2ffe14f5e854dc4660e06",
+        "source": "/usr/include/python3.12/internal/pycore_unicodeobject_generated.h"
+      },
+      "internal/pycore_unionobject.h": {
+        "sha256": "f1c5bbdf5660e54872ff1555c179cf6c80f8e04cac41e974b7964e21f82be18c",
+        "source": "/usr/include/python3.12/internal/pycore_unionobject.h"
+      },
+      "internal/pycore_warnings.h": {
+        "sha256": "3229b207245cb9442f09991df7084c8e4cb87cb073a14a2d520bd92634371fcb",
+        "source": "/usr/include/python3.12/internal/pycore_warnings.h"
+      },
+      "interpreteridobject.h": {
+        "sha256": "b497c869333bdf1f79a580a36e9a0ed64fee226daa1d2d45bdfe16c01e52d73c",
+        "source": "/usr/include/python3.12/interpreteridobject.h"
+      },
+      "intrcheck.h": {
+        "sha256": "696fe17618c579a8cbaad9b86175f60d43ea0b9e8aaaa1d65ad256d53dc163c1",
+        "source": "/usr/include/python3.12/intrcheck.h"
+      },
+      "iterobject.h": {
+        "sha256": "6b16711d2bb6cee55e4288f84142d592eebf07321e32998a5abe2c06deeb77b0",
+        "source": "/usr/include/python3.12/iterobject.h"
+      },
+      "listobject.h": {
+        "sha256": "f4cad9a1f48d27a9a7f56702ab0fe785013eb336ea919197600d86a6e54fa5bf",
+        "source": "/usr/include/python3.12/listobject.h"
+      },
+      "longobject.h": {
+        "sha256": "0567b258763af5e6cb0ecba02135b41b012425a673d4da8c87db1333ac638901",
+        "source": "/usr/include/python3.12/longobject.h"
+      },
+      "marshal.h": {
+        "sha256": "d7f5760ef6496776cee99aca5491789f6ab261a78b156b5758538ea15e1827e5",
+        "source": "/usr/include/python3.12/marshal.h"
+      },
+      "memoryobject.h": {
+        "sha256": "efb734845a1366d77f6351cbb954c08681d4acfe6a53e41e82dd45fa881e0090",
+        "source": "/usr/include/python3.12/memoryobject.h"
+      },
+      "methodobject.h": {
+        "sha256": "059e19bd8d418c8bf1481e301340f989317ba7b56de94729a19aae26fee3da62",
+        "source": "/usr/include/python3.12/methodobject.h"
+      },
+      "modsupport.h": {
+        "sha256": "064d1440d862d08f296c1cbe868e417af12b34f770be515461211f5beade04ff",
+        "source": "/usr/include/python3.12/modsupport.h"
+      },
+      "moduleobject.h": {
+        "sha256": "5eb48f5d99322d7912a5c6f2b3a974e283c7a6045f79a503d7e09f3ac15b42ec",
+        "source": "/usr/include/python3.12/moduleobject.h"
+      },
+      "object.h": {
+        "sha256": "68b97095c521fcb3fab7193e166870b0c040c8f19ac50efb42088364862503a7",
+        "source": "/usr/include/python3.12/object.h"
+      },
+      "objimpl.h": {
+        "sha256": "8828a8db3e9f14b5ca2d59b1d8c05f6bf54fae26736ae039b7420c886142dba2",
+        "source": "/usr/include/python3.12/objimpl.h"
+      },
+      "opcode.h": {
+        "sha256": "4e8c6eee859813845b3a9dfe9e08ca4cc607a7f884048f5a6cebef6bdcc5d33d",
+        "source": "/usr/include/python3.12/opcode.h"
+      },
+      "osdefs.h": {
+        "sha256": "8372e9c507949a88ed3cad5fd0a830190d60a1655e9a3f59ef4d0832c06a041c",
+        "source": "/usr/include/python3.12/osdefs.h"
+      },
+      "osmodule.h": {
+        "sha256": "c013935b48f48ca8ce249a4d482c55e3fb6f1cfe786c5a32a57969bb74a779d9",
+        "source": "/usr/include/python3.12/osmodule.h"
+      },
+      "patchlevel.h": {
+        "sha256": "f2f4800f05108bef77f6164484aba437b86b81e34744cbb5378f7bb2ccc69414",
+        "source": "/usr/include/python3.12/patchlevel.h"
+      },
+      "py_curses.h": {
+        "sha256": "1aa826cacb9f07611155906d711403a7675ce573d61c888786178bb574dc3087",
+        "source": "/usr/include/python3.12/py_curses.h"
+      },
+      "pybind11-global/pybind11/attr.h": {
+        "sha256": "40f8c7ec17e12fc405c071e4ac36a4f2034e2cc95bd62b403b97e86e37682e9f",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/attr.h"
+      },
+      "pybind11-global/pybind11/buffer_info.h": {
+        "sha256": "fc57108aca9da6985f59729e08636fdc6ab98afcb5cfea85dddd4da1eb5e6a89",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/buffer_info.h"
+      },
+      "pybind11-global/pybind11/cast.h": {
+        "sha256": "f202786389dcf37772ab5d82b94ee2adc02f015d47a0464456bd14c9f78b40d0",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/cast.h"
+      },
+      "pybind11-global/pybind11/chrono.h": {
+        "sha256": "036de769e968aa7fb534a5400013ac26d1d4f55cfc95fbeb0080ae2e4fbba813",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/chrono.h"
+      },
+      "pybind11-global/pybind11/common.h": {
+        "sha256": "01383d06dd69c05f2a9cdb88d3ce9fa6b3380944ddad9764fe0d875c4d527fa0",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/common.h"
+      },
+      "pybind11-global/pybind11/complex.h": {
+        "sha256": "01a0d9fab1262b8b456ae7be2bd3f9cb74f1c6769017a27067fe8b03391d2d02",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/complex.h"
+      },
+      "pybind11-global/pybind11/detail/class.h": {
+        "sha256": "0639372bac40320c313cd4ca7e293b482e58db8c202acf0ecf9563bc5772d240",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/class.h"
+      },
+      "pybind11-global/pybind11/detail/common.h": {
+        "sha256": "bb114c558296f3b60f6d4cfc328ef4c6856ba4ad83d4dce1292c250e9c2b271a",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/common.h"
+      },
+      "pybind11-global/pybind11/detail/cpp_conduit.h": {
+        "sha256": "05bc79ef6f17cefc822f681f5bb906eaf80396d4b9f95e60b6435014f15ebd78",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/cpp_conduit.h"
+      },
+      "pybind11-global/pybind11/detail/descr.h": {
+        "sha256": "0fade9207b05de5b8efe0e750a36c953c5a5f553a285c8845d0857bdf460f919",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/descr.h"
+      },
+      "pybind11-global/pybind11/detail/exception_translation.h": {
+        "sha256": "7ccd49d7dcf4d00b83968cc7b74b2ba4226bfb5b965b8923fdf2dd4890db758f",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/exception_translation.h"
+      },
+      "pybind11-global/pybind11/detail/init.h": {
+        "sha256": "49bd5490f79c0b997dc63e676982dd50ceea2112d5a5eeb5e07f45aefca0f318",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/init.h"
+      },
+      "pybind11-global/pybind11/detail/internals.h": {
+        "sha256": "c6cf88ec9749002c71ee025fd761c12e32f4d3b8d15dc01f7cf0ec774a13aeae",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/internals.h"
+      },
+      "pybind11-global/pybind11/detail/type_caster_base.h": {
+        "sha256": "99d819f85224c5d49284c3cf7baf445f18ef7757900c30555fcdf907b5ea08da",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/type_caster_base.h"
+      },
+      "pybind11-global/pybind11/detail/typeid.h": {
+        "sha256": "8f0e69afd9bbdaf903b25a13f2fc65f708f5ed52467047570f2ce2065b7cf49b",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/typeid.h"
+      },
+      "pybind11-global/pybind11/detail/value_and_holder.h": {
+        "sha256": "87035896ac63521954aa2870323afab372e184a9598932da59112d42b80e0244",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/detail/value_and_holder.h"
+      },
+      "pybind11-global/pybind11/eigen.h": {
+        "sha256": "f87992035920c0243e18752decf1ed4c473ebf1ab0f71011a45f0f1d6262a76f",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/eigen.h"
+      },
+      "pybind11-global/pybind11/eigen/common.h": {
+        "sha256": "7487aa98aec8cd6e4ae24da56ab3e703503ceb7ac3a77f14f586cd230888c989",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/eigen/common.h"
+      },
+      "pybind11-global/pybind11/eigen/matrix.h": {
+        "sha256": "56309fc7c33601c0f79bc4c751b204622749c880a568dc3d8cc6ddfc5cdfa35b",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/eigen/matrix.h"
+      },
+      "pybind11-global/pybind11/eigen/tensor.h": {
+        "sha256": "72c137fcdf72cbef64d125903c9b80c66bfc269ffe945aeb3dd54ec8c57cfa07",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/eigen/tensor.h"
+      },
+      "pybind11-global/pybind11/embed.h": {
+        "sha256": "17725088e5a72c64ae67436e1320561611f255d7330fc0ffebb92b894e107ec6",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/embed.h"
+      },
+      "pybind11-global/pybind11/eval.h": {
+        "sha256": "eeb7be3b6128af5c83d10fca805907223283d7b7a3cc823af3b62cce5f7f29f1",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/eval.h"
+      },
+      "pybind11-global/pybind11/functional.h": {
+        "sha256": "88ec98b8d99b23e2b7ce073520c0f07b888710e3b717cbf065b552bdb831150e",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/functional.h"
+      },
+      "pybind11-global/pybind11/gil.h": {
+        "sha256": "86c263eb3d625ea968e5cedf3c2804bcaffe79e0e82999bb3ca3f03cd09d555a",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/gil.h"
+      },
+      "pybind11-global/pybind11/gil_safe_call_once.h": {
+        "sha256": "28a732f5681cfcc258f94e56a4265e372cd6ee85660be77ac979207a9859ef3b",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/gil_safe_call_once.h"
+      },
+      "pybind11-global/pybind11/iostream.h": {
+        "sha256": "2b9acf5e8098377db9af53e9b5c2422213e182d46d4c942332bedbbd420ec319",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/iostream.h"
+      },
+      "pybind11-global/pybind11/numpy.h": {
+        "sha256": "c511217f27144c238f17c085f945917682d7d01db757a61646206a7914449598",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/numpy.h"
+      },
+      "pybind11-global/pybind11/operators.h": {
+        "sha256": "db6e11a005dcbf595ae0d358f6b437683fc0782f12f592b1dc754ad4ef01e0c5",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/operators.h"
+      },
+      "pybind11-global/pybind11/options.h": {
+        "sha256": "a97be69e3fbef5f652a79e8d61e7e70775b9575ee9a47958d52ae0a370cd069c",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/options.h"
+      },
+      "pybind11-global/pybind11/pybind11.h": {
+        "sha256": "85bcd71d1081216eddc2dc1a2a35ca3c2d0d9753061d9e7e0631ac3251372ee5",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/pybind11.h"
+      },
+      "pybind11-global/pybind11/pytypes.h": {
+        "sha256": "045f31e12e5fb00cd67fe77da6ef3752caa3c11468d2b6a01cfcbdb033a952f9",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/pytypes.h"
+      },
+      "pybind11-global/pybind11/stl.h": {
+        "sha256": "68c8b53820b0d996fe2112d2940b50109247b56b112622d3f5d283307493d487",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/stl.h"
+      },
+      "pybind11-global/pybind11/stl/filesystem.h": {
+        "sha256": "95c6110b0340f177f87b81516de621dfa480c108f12a0c935d776b82e47880ce",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/stl/filesystem.h"
+      },
+      "pybind11-global/pybind11/stl_bind.h": {
+        "sha256": "079b7c13403865d826dac17427c43f508d94e6ea84050f53b0909e96c278ab41",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/stl_bind.h"
+      },
+      "pybind11-global/pybind11/type_caster_pyobject_ptr.h": {
+        "sha256": "1fba4a0584ef52589b88940470a99e024ca0490c280a4b88cae90d483995abe5",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/type_caster_pyobject_ptr.h"
+      },
+      "pybind11-global/pybind11/typing.h": {
+        "sha256": "3c88d914d37363f2acae41d03e583456ddb88e54e2ea44e174e95d1098dc86d6",
+        "source": "/usr/include/python3.12/pybind11-global/pybind11/typing.h"
+      },
+      "pybuffer.h": {
+        "sha256": "c95edd830772e922f60f976ac0d98470b48a443ba198b0866a4096003c0740a4",
+        "source": "/usr/include/python3.12/pybuffer.h"
+      },
+      "pycapsule.h": {
+        "sha256": "6929a47483ea5bb1a7b9b490a876b21beefed11061c94b2963b2608b7f542728",
+        "source": "/usr/include/python3.12/pycapsule.h"
+      },
+      "pyconfig.h": {
+        "sha256": "dcda0cfa3f4971db195817881c58025db6c76f19ae45f26d3dda0a43001253e8",
+        "source": "/usr/include/python3.12/pyconfig.h"
+      },
+      "pydtrace.h": {
+        "sha256": "7ac591e56e12936a32e3b0b85dae803f8f00bdc91abe01799ca2e4ce69548555",
+        "source": "/usr/include/python3.12/pydtrace.h"
+      },
+      "pyerrors.h": {
+        "sha256": "59bf06c7ba877ec76d09a41aac75e385a2723545388b105864f48f295e2524e0",
+        "source": "/usr/include/python3.12/pyerrors.h"
+      },
+      "pyexpat.h": {
+        "sha256": "24eb6f486b4eec69bcd84ec6cc17833040095aabba7a0c4ebe491bb5de02879e",
+        "source": "/usr/include/python3.12/pyexpat.h"
+      },
+      "pyframe.h": {
+        "sha256": "58513e7017805ee5c49a329a552f72a6be6d88ce2bcfa344f5130582fa75ecb6",
+        "source": "/usr/include/python3.12/pyframe.h"
+      },
+      "pyhash.h": {
+        "sha256": "a6ea755ff42ec955feaf49b1d234a5c2935899309ea59925d1d30f3e62fed67d",
+        "source": "/usr/include/python3.12/pyhash.h"
+      },
+      "pylifecycle.h": {
+        "sha256": "d313c5f3fe805606061ea78982ca5d5a9f09e687210c8b0fbcb50db596106691",
+        "source": "/usr/include/python3.12/pylifecycle.h"
+      },
+      "pymacconfig.h": {
+        "sha256": "5dcd4fa505975be42c35a4707ab7cb5b6ddf2e896bb8fbb8c1fd9047e5183a3d",
+        "source": "/usr/include/python3.12/pymacconfig.h"
+      },
+      "pymacro.h": {
+        "sha256": "30af4b1a8deb972e716f24d32985b79deadb7f638d0b576a46214962ac4055fa",
+        "source": "/usr/include/python3.12/pymacro.h"
+      },
+      "pymath.h": {
+        "sha256": "eeea8396e1acd271ba83a568ba572ead47493e492ce998756fe1256bf917b3f9",
+        "source": "/usr/include/python3.12/pymath.h"
+      },
+      "pymem.h": {
+        "sha256": "54a5315d7861e989c5099f168d946f5a421337efcd5d44896201016e92a81348",
+        "source": "/usr/include/python3.12/pymem.h"
+      },
+      "pyport.h": {
+        "sha256": "fb25010bf4b52df6157e29bb4c0bbdc4797b417df0346c7258294f501667ec5e",
+        "source": "/usr/include/python3.12/pyport.h"
+      },
+      "pystate.h": {
+        "sha256": "065426aaa5fada90d61a17757fbc2e8ce3fb9cc203992990c4ca3cee7f9f80be",
+        "source": "/usr/include/python3.12/pystate.h"
+      },
+      "pystats.h": {
+        "sha256": "b93db83e29f09ff06b15bf39a21e53de82858ba92cbf48332d1ada1ac028d6f8",
+        "source": "/usr/include/python3.12/pystats.h"
+      },
+      "pystrcmp.h": {
+        "sha256": "f401d8338fb6ecf5f12768ee95cd09c262f880b2ee522ca344b890dbdcde4c88",
+        "source": "/usr/include/python3.12/pystrcmp.h"
+      },
+      "pystrtod.h": {
+        "sha256": "8c8e9d1d279216f1c08f0aedac5de49a9b8852a3f838f21e298300e969474ef4",
+        "source": "/usr/include/python3.12/pystrtod.h"
+      },
+      "pythonrun.h": {
+        "sha256": "4749ef95e910632a1d04b912c4f1d615c9d10567cbaf52a2ab2c68c7c3a38d94",
+        "source": "/usr/include/python3.12/pythonrun.h"
+      },
+      "pythread.h": {
+        "sha256": "cd063073710988ea21b54588473542e5f3b2be06f637dc5a028aefd5a7949144",
+        "source": "/usr/include/python3.12/pythread.h"
+      },
+      "pytypedefs.h": {
+        "sha256": "26d09a78c44998e8c0a74ed2d14e5346e4b922892eb79288049b7ac5b6a1e751",
+        "source": "/usr/include/python3.12/pytypedefs.h"
+      },
+      "rangeobject.h": {
+        "sha256": "36547ab5862e82b09cbed7b786a4cfc86af1dec5a3778c50825bb266c9a6aec9",
+        "source": "/usr/include/python3.12/rangeobject.h"
+      },
+      "setobject.h": {
+        "sha256": "7ff1b984647598b19ff593b0fa40d44cf5d7bc37d386dd9fac059e560f4a31ca",
+        "source": "/usr/include/python3.12/setobject.h"
+      },
+      "sliceobject.h": {
+        "sha256": "527719b92e4fa9d5b371c30bc87bc0304ec20099b18c446ad1aa49fd61e5e387",
+        "source": "/usr/include/python3.12/sliceobject.h"
+      },
+      "structmember.h": {
+        "sha256": "9d4c39dee96e228f60cc8a6960b9e7049875ddbee15541a75629c07777916342",
+        "source": "/usr/include/python3.12/structmember.h"
+      },
+      "structseq.h": {
+        "sha256": "067f8663a922eb142a3fd12ff18eaa756553bef8a68eaa863f80419dbb8d1ffe",
+        "source": "/usr/include/python3.12/structseq.h"
+      },
+      "sysmodule.h": {
+        "sha256": "09b6f415d4054fee4eb8375a94a724e102bc9a40633d16a437960671b1a9a1b4",
+        "source": "/usr/include/python3.12/sysmodule.h"
+      },
+      "traceback.h": {
+        "sha256": "ea59d511687f7f8643c7b8b0996e26f2c92bcc954639c6f98d08f6564b61d06d",
+        "source": "/usr/include/python3.12/traceback.h"
+      },
+      "tracemalloc.h": {
+        "sha256": "296084c2140af69ee39e672feab2027411c7b0397a5719aa513802cd6a849d93",
+        "source": "/usr/include/python3.12/tracemalloc.h"
+      },
+      "tupleobject.h": {
+        "sha256": "d8de8d64e4b5c466c3bdd04f5664f0eba64a9198b30b5a29409d74a5b5f1def7",
+        "source": "/usr/include/python3.12/tupleobject.h"
+      },
+      "typeslots.h": {
+        "sha256": "77fe4a71f5e5974c40fd3485d3c9aeb8b7ccf33969cd26feb58c64eda5f86f1d",
+        "source": "/usr/include/python3.12/typeslots.h"
+      },
+      "unicodeobject.h": {
+        "sha256": "5cc1350da2b00f5187065004a1f5d66764e86a0f20f8faba7d0eadf913297d93",
+        "source": "/usr/include/python3.12/unicodeobject.h"
+      },
+      "warnings.h": {
+        "sha256": "18fde34b12247460de805fc259ea7f14305fce4779d244c0a7bdc7c73b8f6b51",
+        "source": "/usr/include/python3.12/warnings.h"
+      },
+      "weakrefobject.h": {
+        "sha256": "031b4bc091cf442b4305f7c5ac9713f32101a5e40617f3cb56c632cb7b15fb5b",
+        "source": "/usr/include/python3.12/weakrefobject.h"
+      }
+    },
+    "library": {
+      "path": "/usr/lib/x86_64-linux-gnu/libpython3.12.so.1.0",
+      "sha256": "cc413b1ef77a8b92e4944a69e756ff6623bbf006beb47206bad8d391f479e1cb"
+    },
+    "packages": [
+      "libpython3.12-dev 3.12.3-1ubuntu0.5",
+      "python3.12 3.12.3-1ubuntu0.5",
+      "python3.12-dev 3.12.3-1ubuntu0.5"
+    ],
+    "python_executable": "/usr/bin/python3.12",
+    "python_executable_sha256": "6bcd758cce71c048f2a5f69cf36a6af6f3038211807f2d5509bad71abaa5dbfe",
+    "scope": "installed fixed build-input subset; original Debian archives not acquired"
+  },
+  "python_wheels": {
+    "format_version": 1,
+    "packages": [
+      {
+        "filename": "pybind11-3.0.4-py3-none-any.whl",
+        "name": "pybind11",
+        "sha256": "961720ee652da51d531b7b2451a6bd2bc042b0106e6d9baa48ecb7d58034ce63",
+        "url": "https://files.pythonhosted.org/packages/b3/06/c3a23c9a0263b136c519f033a58d4641e73065fefc7754e9667ec206d992/pybind11-3.0.4-py3-none-any.whl",
+        "version": "3.0.4"
+      },
+      {
+        "filename": "setuptools-80.9.0-py3-none-any.whl",
+        "name": "setuptools",
+        "sha256": "062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922",
+        "url": "https://files.pythonhosted.org/packages/a3/dc/17031897dae0efacfea57dfd3a82fdd2a2aeb58e0ff71b77b87e44edc772/setuptools-80.9.0-py3-none-any.whl",
+        "version": "80.9.0"
+      },
+      {
+        "filename": "wheel-0.45.1-py3-none-any.whl",
+        "name": "wheel",
+        "sha256": "708e7481cc80179af0e556bbf0cc00b8444c7321e2700b8d8580231d13017248",
+        "url": "https://files.pythonhosted.org/packages/0b/2c/87f3254fd8ffd29e4c02732eee68a83a1d3c346ae39bc6822dcbcb697f2b/wheel-0.45.1-py3-none-any.whl",
+        "version": "0.45.1"
+      },
+      {
+        "filename": "packaging-25.0-py3-none-any.whl",
+        "name": "packaging",
+        "sha256": "29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484",
+        "url": "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl",
+        "version": "25.0"
+      }
+    ],
+    "scope": "fixed LM native build environment only; model Python dependencies excluded"
+  },
+  "scope": "Native compile/link, wheel packaging and root extension import; full model Python requirements, model/GPU/multi-card/performance validation excluded",
+  "sdk_qualified": false,
+  "source_lock_sha256": "e6aecae860254c8f8adf4470534aa58c80764dfcd3669e5efe5ba8bffa724d25",
+  "xmake": {
+    "digest_source": "GitHub official release asset digest",
+    "release": "https://github.com/xmake-io/xmake/releases/tag/v3.1.2",
+    "sha256": "ac216aa71f4954cc1129aabf1099571d618211c1ef8db8fba871377ec5fb47cd",
+    "size_in_bytes": 2838816,
+    "url": "https://github.com/xmake-io/xmake/releases/download/v3.1.2/xmake-bundle-v3.1.2.linux.x86_64",
+    "version": "3.1.2"
+  }
+}

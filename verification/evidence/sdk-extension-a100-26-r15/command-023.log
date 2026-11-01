@@ -1,0 +1,2 @@
+provider=builtin.cpu.add.f32 shared_cases=4 shared_negative_cases=2
+PASS shared_cases=4 boundary_groups=7 legacy=true

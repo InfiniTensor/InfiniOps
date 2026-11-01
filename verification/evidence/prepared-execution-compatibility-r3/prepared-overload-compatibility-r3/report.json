@@ -1,0 +1,59 @@
+{
+  "artifacts": {
+    "candidate": {
+      "binary_sha256": "54e67527852a94392175cf4ea1645d1f70f8337c4edee946c3d373acb4909fba",
+      "infiniops_sha256": "a85289fdfdf68080add7c017b12929e8a4c70a63178766796b29d4ec26212f9f",
+      "rows": [
+        {
+          "case": "add_full_make_alpha2_then_short_execute_uses1",
+          "error": "prepared overload differs from invocation",
+          "status": "REJECTED"
+        },
+        {
+          "case": "rms_full_make_eps025_then_short_execute_retains025",
+          "error": "prepared overload differs from invocation",
+          "status": "REJECTED"
+        },
+        {
+          "case": "gemm_full_make_alpha2_then_short_execute_retains2",
+          "error": "prepared overload differs from invocation",
+          "status": "REJECTED"
+        }
+      ]
+    },
+    "legacy": {
+      "binary_sha256": "0709565956858d3461a4b5899b4c467c040f3c4e9b19a4be4058af180c4b5ed5",
+      "infiniops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+      "rows": [
+        {
+          "case": "add_full_make_alpha2_then_short_execute_uses1",
+          "golden_verified": true,
+          "output": [
+            3,
+            7
+          ],
+          "status": "ACCEPTED"
+        },
+        {
+          "case": "rms_full_make_eps025_then_short_execute_retains025",
+          "golden_verified": true,
+          "output": [
+            0.436436,
+            1.30931
+          ],
+          "status": "ACCEPTED"
+        },
+        {
+          "case": "gemm_full_make_alpha2_then_short_execute_retains2",
+          "golden_verified": true,
+          "output": [
+            12
+          ],
+          "status": "ACCEPTED"
+        }
+      ]
+    }
+  },
+  "purpose": "same-source public prepared scalar compatibility probe",
+  "source_sha256": "fdf2b00c507055277085a90e9e598e3ac0f84b2a1a72c5646d21e7fc77ac0147"
+}

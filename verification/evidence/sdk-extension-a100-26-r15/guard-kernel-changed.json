@@ -1,0 +1,17 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "--build",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-build",
+    "--parallel",
+    "2"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 0.7647948712110519,
+  "exit_code": 1,
+  "expected_rejection": "Native input differs from the fixed source",
+  "expected_result_observed": true,
+  "label": "guard-kernel-changed",
+  "log": "guard-kernel-changed.log",
+  "log_sha256": "793f5ec73d8c6341f766569341d12c00d884173e4a2d49b96e2dc653ceff6346"
+}

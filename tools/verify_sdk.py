@@ -171,6 +171,17 @@ def perform(args, evidence):
     consumer = work / "consumer"
     configure(source / "tests/installed_consumer", consumer, [sdk, rt])
     run([consumer / ("installed_consumer" + suffix)], [sdk / "bin", sdk / "lib"])
+    # Reproduce the old ON -> OFF install residue without modifying the
+    # deliverable SDK. A leftover marker must not switch the installed ABI.
+    mode_sdk = work / "mode-regression-sdk"
+    shutil.copytree(sdk, mode_sdk)
+    marker = mode_sdk / "include/infini/ops/compat/enabled.h"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("#pragma once\n#define INFINIOPS_ENABLE_LM_COMPAT 1\n", encoding="utf-8")
+    mode_consumer = work / "mode-regression-consumer"
+    configure(source / "tests/installed_consumer", mode_consumer, [mode_sdk, rt],
+              ["-DINFINIOPS_EXPECT_LM_COMPAT_MODE=0"])
+    run([mode_consumer / ("installed_consumer" + suffix)], [mode_sdk / "bin", mode_sdk / "lib"])
     package = work / "external-package"
     package.mkdir()
     provider = package / "add_reverse.cc"
@@ -224,6 +235,7 @@ def perform(args, evidence):
         "tests",
         "examples",
         "cmake",
+        "compatibility",
     )
     for folder in folders:
         shutil.copytree(
@@ -231,6 +243,7 @@ def perform(args, evidence):
             copied / folder,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
+    shutil.copytree(source / "verification/baseline", copied / "verification/baseline")
     for filename in ("CMakeLists.txt", "package.json", "LICENSE", "THIRD_PARTY.txt"):
         shutil.copyfile(source / filename, copied / filename)
 
@@ -356,6 +369,7 @@ def perform(args, evidence):
         "new_operator_core_edits": 0,
         "external_new_contract_multi_tu": True,
         "removed_provider_and_contract_reconfigure": True,
+        "installed_mode_ignores_stale_compat_marker": True,
         "core_edits": 0,
         "source_sha256": after,
         "commands": evidence,

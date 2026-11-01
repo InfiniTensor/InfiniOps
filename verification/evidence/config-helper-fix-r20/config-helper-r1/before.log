@@ -1,0 +1,41 @@
+In file included from include/infini/ops/compat/provider.h:2,
+                 from .build/config-product-r1/build/generated/compat/include/infini/ops/compat/generated.h:4,
+                 from include/infini/ops/legacy.h:4,
+                 from include/infini/ops.h:3,
+                 from tests/test_legacy_configuration.cc:1:
+include/infini/ops/compat/contract.h: In instantiation of 'struct infini::ops::compat::StoredExecution<infini::ops::compat::ExecutionFamily<infini::ops::configuration_test::InternalKey> >':
+include/infini/ops/compat/operator.h:328:33:   required from 'bool infini::ops::Operator<Key, Dev, Slot>::on_config_replacement(std::unique_ptr<infini::ops::Config>&) [with Key = infini::ops::configuration_test::InternalKey; infini::rt::Device::Type Dev = (infini::rt::Device::Type)10; long long unsigned int Slot = 0]'
+include/infini/ops/compat/operator.h:326:8:   required from here
+include/infini/ops/compat/contract.h:401:16: error: invalid use of incomplete type 'struct infini::ops::compat::ExecutionFamily<infini::ops::configuration_test::InternalKey>'
+   virtual void update_configuration(typename Family::ConfigurationUpdate) {
+                ^~~~~~~~~~~~~~~~~~~~
+In file included from include/infini/ops/compat/contract.h:4,
+                 from include/infini/ops/compat/provider.h:2,
+                 from .build/config-product-r1/build/generated/compat/include/infini/ops/compat/generated.h:4,
+                 from include/infini/ops/legacy.h:4,
+                 from include/infini/ops.h:3,
+                 from tests/test_legacy_configuration.cc:1:
+include/infini/ops/compat/operator.h:97:29: note: declaration of 'struct infini::ops::compat::ExecutionFamily<infini::ops::configuration_test::InternalKey>'
+ template <class Key> struct ExecutionFamily;
+                             ^~~~~~~~~~~~~~~
+In file included from include/infini/ops/compat/provider.h:2,
+                 from .build/config-product-r1/build/generated/compat/include/infini/ops/compat/generated.h:4,
+                 from include/infini/ops/legacy.h:4,
+                 from include/infini/ops.h:3,
+                 from tests/test_legacy_configuration.cc:1:
+include/infini/ops/compat/contract.h:405:16: error: invalid use of incomplete type 'struct infini::ops::compat::ExecutionFamily<infini::ops::configuration_test::InternalKey>'
+   virtual void run_binding(const Context &, const typename Family::Args &,
+                ^~~~~~~~~~~
+In file included from include/infini/ops/compat/contract.h:4,
+                 from include/infini/ops/compat/provider.h:2,
+                 from .build/config-product-r1/build/generated/compat/include/infini/ops/compat/generated.h:4,
+                 from include/infini/ops/legacy.h:4,
+                 from include/infini/ops.h:3,
+                 from tests/test_legacy_configuration.cc:1:
+include/infini/ops/compat/operator.h:97:29: note: declaration of 'struct infini::ops::compat::ExecutionFamily<infini::ops::configuration_test::InternalKey>'
+ template <class Key> struct ExecutionFamily;
+                             ^~~~~~~~~~~~~~~
+include/infini/ops/compat/operator.h: In instantiation of 'bool infini::ops::Operator<Key, Dev, Slot>::on_config_replacement(std::unique_ptr<infini::ops::Config>&) [with Key = infini::ops::configuration_test::InternalKey; infini::rt::Device::Type Dev = (infini::rt::Device::Type)10; long long unsigned int Slot = 0]':
+include/infini/ops/compat/operator.h:326:8:   required from here
+include/infini/ops/compat/operator.h:331:28: error: 'struct infini::ops::compat::StoredExecution<infini::ops::compat::ExecutionFamily<infini::ops::configuration_test::InternalKey> >' has no member named 'update_configuration'
+       prepared_execution().update_configuration(std::move(replacement));

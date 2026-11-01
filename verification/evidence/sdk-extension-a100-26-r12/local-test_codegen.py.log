@@ -1,0 +1,13 @@
+test_catalog_duplicate_and_stale_owned_outputs (test_codegen.ContractTests.test_catalog_duplicate_and_stale_owned_outputs) ... ok
+test_duplicate_fields_unknown_fields_types_and_keywords (test_codegen.ContractTests.test_duplicate_fields_unknown_fields_types_and_keywords) ... ok
+test_duplicate_registration_anchor_rejected (test_codegen.ContractTests.test_duplicate_registration_anchor_rejected) ... ok
+test_helper_translation_unit_needs_no_anchor (test_codegen.ContractTests.test_helper_translation_unit_needs_no_anchor) ... ok
+test_missing_suite_is_failure (test_codegen.ContractTests.test_missing_suite_is_failure) ... ok
+test_single_source_defaults_and_hash (test_codegen.ContractTests.test_single_source_defaults_and_hash) ... ok
+test_unknown_contract_rule_is_rejected (test_codegen.ContractTests.test_unknown_contract_rule_is_rejected) ... ok
+test_zero_attribute_contract (test_codegen.ContractTests.test_zero_attribute_contract) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.084s
+
+OK

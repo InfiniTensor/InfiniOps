@@ -1,0 +1,41 @@
+{"argv": ["/usr/bin/readelf", "-d", "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib/libinfiniops.so"], "cwd": "/home/whj/infiniops-validation-20261031/candidate-sdk-assembly-r7"}
+
+Dynamic section at offset 0x11fca130 contains 37 entries:
+  Tag        Type                         Name/Value
+ 0x0000000000000001 (NEEDED)             Shared library: [libinfinirt.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libcudart.so.12]
+ 0x0000000000000001 (NEEDED)             Shared library: [libcublas.so.12]
+ 0x0000000000000001 (NEEDED)             Shared library: [libcuda.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libtvm_ffi.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [sampling.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgomp.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]
+ 0x000000000000000e (SONAME)             Library soname: [libinfiniops.so]
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN]
+ 0x000000000000000c (INIT)               0x28b000
+ 0x000000000000000d (FINI)               0xc3bbe4
+ 0x0000000000000019 (INIT_ARRAY)         0x11fbc7c0
+ 0x000000000000001b (INIT_ARRAYSZ)       1544 (bytes)
+ 0x000000000000001a (FINI_ARRAY)         0x11fbcdc8
+ 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)
+ 0x000000006ffffef5 (GNU_HASH)           0x328
+ 0x0000000000000005 (STRTAB)             0x5d128
+ 0x0000000000000006 (SYMTAB)             0x15e48
+ 0x000000000000000a (STRSZ)              1920929 (bytes)
+ 0x000000000000000b (SYMENT)             24 (bytes)
+ 0x0000000000000003 (PLTGOT)             0x11fd4fe8
+ 0x0000000000000002 (PLTRELSZ)           55824 (bytes)
+ 0x0000000000000014 (PLTREL)             RELA
+ 0x0000000000000017 (JMPREL)             0x27cf28
+ 0x0000000000000007 (RELA)               0x238198
+ 0x0000000000000008 (RELASZ)             282000 (bytes)
+ 0x0000000000000009 (RELAENT)            24 (bytes)
+ 0x000000006ffffffe (VERNEED)            0x237fb8
+ 0x000000006fffffff (VERNEEDNUM)         8
+ 0x000000006ffffff0 (VERSYM)             0x2320ca
+ 0x000000006ffffff9 (RELACOUNT)          394
+ 0x0000000000000000 (NULL)               0x0

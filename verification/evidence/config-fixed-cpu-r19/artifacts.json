@@ -1,0 +1,25 @@
+{
+  "qualification": "CPU_CONFIG_PROTOCOL_ONLY_NOT_RELEASE",
+  "artifacts": [
+    {
+      "path": "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\libinfiniops.dll",
+      "sha256": "662d5c5b5819182a5a293bb392a17122f7b4e8daa83036aaf32f6f5347a616c8"
+    },
+    {
+      "path": "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\infiniops_lm_config_protocol_tests.exe",
+      "sha256": "3af1ce88ba4b54f023f3e9ee1b0913371fcb54c37da437b30c494f468589b8b4"
+    },
+    {
+      "path": "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\infiniops_legacy_configuration_tests.exe",
+      "sha256": "bc04968d95f6cbf4fc6698027dd93fc2a93209a571a488ecf7c8eb6608a41e00"
+    },
+    {
+      "path": "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\infiniops_compat_protocol_tests.exe",
+      "sha256": "f38b07f072b7ad63d9d77368dbca9836b8aa5e6edf256267681f20b2357ce220"
+    },
+    {
+      "path": "C:\\Users\\WangHaojie\\Documents\\ChatGPT\\InfiniCore\\InfiniOps-next\\.build\\config-product-r1\\build\\infiniops_legacy_binding_tests.exe",
+      "sha256": "d0b66d9722f3f64472b681489e4bdcf8f832195885287e9d145baad003fa19f7"
+    }
+  ]
+}

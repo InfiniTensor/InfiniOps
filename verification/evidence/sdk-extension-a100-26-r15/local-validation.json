@@ -1,0 +1,23 @@
+{
+  "all_original_file_hashes_match": true,
+  "all_rejections_match_expected_reason": true,
+  "all_rejections_preserve_prior_library": true,
+  "all_sdk_command_log_hashes_match": true,
+  "all_top_level_command_log_hashes_match": true,
+  "archive_sha256": "806808a7a34e7432b7cf0d7761fb15891955f32aa330227352887dc9cd0fadb9",
+  "current_local_full_snapshot_differences": {
+    "docs/STATUS.md": "changed"
+  },
+  "current_local_sdk_input_differences": {},
+  "migration_guard_count": 5,
+  "original_manifest_file_count": 87,
+  "remote_full_source_file_count": 2625,
+  "remote_source_before_after_overlay_match": true,
+  "root_python_tests": 28,
+  "sdk_command_count": 40,
+  "sdk_input_file_count": 256,
+  "sdk_qualified": false,
+  "status": "passed",
+  "top_level_command_count": 21,
+  "validated_at_utc": "2026-10-31T21:10:46.243586+00:00"
+}

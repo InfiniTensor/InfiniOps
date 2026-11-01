@@ -1,0 +1,121 @@
+[
+  {
+    "demangled": "unknown",
+    "module": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so",
+    "samples": 2859,
+    "share": 0.43233025858158175,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "unknown",
+    "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+    "samples": 2016,
+    "share": 0.30485407530621506,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "unknown",
+    "module": "/lib/x86_64-linux-gnu/libc.so.6",
+    "samples": 864,
+    "share": 0.13065174655980644,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "main",
+    "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/legacy/prepared_ip",
+    "samples": 358,
+    "share": 0.054135793134734614,
+    "symbol": "main"
+  },
+  {
+    "demangled": "infini::rt::detail::ShapeStridesStorage<unsigned long, long, 8ul>::ShapeStridesStorage(infini::rt::detail::ShapeStridesStorage<unsigned long, long, 8ul> const&)",
+    "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/legacy/prepared_ip",
+    "samples": 138,
+    "share": 0.020867987297746863,
+    "symbol": "_ZN6infini2rt6detail19ShapeStridesStorageImlLm8EEC2ERKS3_"
+  },
+  {
+    "demangled": "__libc_free",
+    "module": "/lib/x86_64-linux-gnu/libc.so.6",
+    "samples": 109,
+    "share": 0.01648268561923484,
+    "symbol": "__libc_free"
+  },
+  {
+    "demangled": "malloc",
+    "module": "/lib/x86_64-linux-gnu/libc.so.6",
+    "samples": 88,
+    "share": 0.0133071223347951,
+    "symbol": "malloc"
+  },
+  {
+    "demangled": "GOMP_parallel",
+    "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+    "samples": 81,
+    "share": 0.012248601239981853,
+    "symbol": "GOMP_parallel"
+  },
+  {
+    "demangled": "infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::operator()(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const",
+    "module": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so",
+    "samples": 33,
+    "share": 0.004990170875548163,
+    "symbol": "_ZNK6infini3ops8OperatorINS0_3AddELNS_2rt6Device4TypeE0ELm0EEclENS3_10TensorViewES7_dS7_"
+  },
+  {
+    "demangled": "operator new(unsigned long)",
+    "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "samples": 15,
+    "share": 0.0022682594888855283,
+    "symbol": "_Znwm"
+  },
+  {
+    "demangled": "unknown",
+    "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "samples": 15,
+    "share": 0.0022682594888855283,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "memalign",
+    "module": "/lib/x86_64-linux-gnu/libc.so.6",
+    "samples": 14,
+    "share": 0.0021170421896264933,
+    "symbol": "memalign"
+  },
+  {
+    "demangled": "unknown",
+    "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/legacy/prepared_ip",
+    "samples": 9,
+    "share": 0.0013609556933313171,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "infini::rt::TensorView::data()",
+    "module": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfinirt.so",
+    "samples": 7,
+    "share": 0.0010585210948132466,
+    "symbol": "_ZN6infini2rt10TensorView4dataEv"
+  },
+  {
+    "demangled": "omp_get_num_threads",
+    "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+    "samples": 3,
+    "share": 0.0004536518977771057,
+    "symbol": "omp_get_num_threads"
+  },
+  {
+    "demangled": "infini::rt::TensorView::data() const",
+    "module": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfinirt.so",
+    "samples": 2,
+    "share": 0.00030243459851807047,
+    "symbol": "_ZNK6infini2rt10TensorView4dataEv"
+  },
+  {
+    "demangled": "omp_get_thread_num",
+    "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+    "samples": 2,
+    "share": 0.00030243459851807047,
+    "symbol": "omp_get_thread_num"
+  }
+]

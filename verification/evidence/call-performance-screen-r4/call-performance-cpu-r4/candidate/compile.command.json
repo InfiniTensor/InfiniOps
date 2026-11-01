@@ -1,0 +1,23 @@
+{
+  "argv": [
+    "g++",
+    "-std=c++17",
+    "-O3",
+    "-DNDEBUG",
+    "-D_GLIBCXX_USE_CXX11_ABI=0",
+    "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r4/sdk/include",
+    "-I/usr/local/cuda-12.9/include",
+    "/home/whj/infiniops-validation-20261031/call-screen-input-r1/bench_lm_call.cc",
+    "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r4/sdk/lib",
+    "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r4/sdk/lib",
+    "-linfiniops",
+    "-linfinirt",
+    "-L/usr/local/cuda-12.9/lib64",
+    "-lcudart",
+    "-o",
+    "/home/whj/infiniops-validation-20261031/call-performance-cpu-r4/candidate/bench_lm_call"
+  ],
+  "elapsed_seconds": 2.216954469680786,
+  "exit_code": 0,
+  "started_unix": 1793478966.8044395
+}

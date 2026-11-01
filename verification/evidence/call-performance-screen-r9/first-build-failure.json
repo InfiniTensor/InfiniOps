@@ -1,0 +1,54 @@
+{
+  "status": "FAILED",
+  "sdk_qualified": false,
+  "commands": [
+    {
+      "name": "overlay",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/whj/infiniops-validation-20261031/apply_source_overlay_r19.py",
+        "/home/whj/infiniops-validation-20261031/unified-source-r19.tar.gz",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "05fba810dd4c37700b514fa40a8a902d9ac31d52f902321418260a9d547298ab"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 1.3159546852111816,
+      "log_sha256": "142526e1585e17236368a547a97bfeecabbd5679aef2695e3d05cd4d9e78d111"
+    },
+    {
+      "name": "configure",
+      "argv": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/build",
+        "-DINFINIOPS_ENABLE_LM_COMPAT=ON",
+        "-DINFINIOPS_ENABLE_NVIDIA=ON",
+        "-DINFINIOPS_LM_BORROWED_ADD=ON",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_CUDA_ARCHITECTURES=80",
+        "-DCMAKE_INSTALL_PREFIX=/home/whj/infiniops-validation-20261031/lm-native-a100-r9/sdk"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 1.81620454788208,
+      "log_sha256": "6c637427dbdde6286be4e473dffcde47514ca916dbda764fdef6c94b51ed481e"
+    },
+    {
+      "name": "build",
+      "argv": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/build",
+        "--parallel",
+        "16"
+      ],
+      "returncode": 1,
+      "elapsed_seconds": 18.137866497039795,
+      "log_sha256": "4cc9de0827af375367a6c1cab78eed69041d11ce90926bd65d47814451ac33e4"
+    }
+  ],
+  "errors": [
+    "RuntimeError('build failed')"
+  ]
+}

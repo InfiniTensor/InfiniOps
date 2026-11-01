@@ -1,0 +1,2 @@
+Add/Cambricon	operator device is not enabled	MATCH
+UpsampleBicubic2d/NVIDIA	operator has no active implementation for this device	MATCH

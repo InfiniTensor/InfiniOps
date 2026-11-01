@@ -1,4 +1,5 @@
 #include <infini/ops/legacy.h>
+#if !INFINIOPS_ENABLE_LM_COMPAT
 
 namespace infini::ops {
 namespace {
@@ -85,3 +86,4 @@ void Operator<Add>::Call(const Handle &handle, const Config &config, Tensor a,
   functional::add(context, a, b, out, {alpha}, legacy_policy(config));
 }
 } // namespace infini::ops
+#endif

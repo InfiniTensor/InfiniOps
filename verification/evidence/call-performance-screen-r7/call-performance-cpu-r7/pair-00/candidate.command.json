@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "/home/whj/infiniops-validation-20261031/call-performance-cpu-r7/candidate/bench_lm_call",
+    "--device",
+    "cpu"
+  ],
+  "elapsed_seconds": 0.14825892448425293,
+  "exit_code": 0,
+  "started_unix": 1793486550.3638546
+}

@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "g++",
+    "-std=c++17",
+    "-O3",
+    "-g",
+    "-DNDEBUG",
+    "-rdynamic",
+    "-D_GLIBCXX_USE_CXX11_ABI=0",
+    "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+    "/home/whj/infiniops-validation-20261031/call-profile-r2-input/probe.cc",
+    "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+    "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+    "-linfiniops",
+    "-linfinirt",
+    "-o",
+    "/home/whj/infiniops-validation-20261031/call-allocation-profile-r2/legacy"
+  ],
+  "returncode": 1
+}

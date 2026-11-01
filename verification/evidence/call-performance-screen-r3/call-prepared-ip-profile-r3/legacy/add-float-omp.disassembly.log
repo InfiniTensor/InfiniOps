@@ -1,0 +1,195 @@
+
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000004c7510 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]>:
+  4c7510:	f3 0f 1e fa          	endbr64
+  4c7514:	41 57                	push   %r15
+  4c7516:	41 56                	push   %r14
+  4c7518:	41 55                	push   %r13
+  4c751a:	41 54                	push   %r12
+  4c751c:	55                   	push   %rbp
+  4c751d:	53                   	push   %rbx
+  4c751e:	48 81 ec 88 00 00 00 	sub    $0x88,%rsp
+  4c7525:	48 8b 1f             	mov    (%rdi),%rbx
+  4c7528:	48 8b 6b 38          	mov    0x38(%rbx),%rbp
+  4c752c:	48 85 ed             	test   %rbp,%rbp
+  4c752f:	0f 84 6f 02 00 00    	je     4c77a4 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x294>
+  4c7535:	49 89 fe             	mov    %rdi,%r14
+  4c7538:	e8 c3 f0 c7 ff       	call   146600 <omp_get_num_threads@plt>
+  4c753d:	41 89 c4             	mov    %eax,%r12d
+  4c7540:	e8 6b e4 c7 ff       	call   1459b0 <omp_get_thread_num@plt>
+  4c7545:	49 63 f4             	movslq %r12d,%rsi
+  4c7548:	31 d2                	xor    %edx,%edx
+  4c754a:	48 63 c8             	movslq %eax,%rcx
+  4c754d:	48 89 e8             	mov    %rbp,%rax
+  4c7550:	48 f7 f6             	div    %rsi
+  4c7553:	48 39 d1             	cmp    %rdx,%rcx
+  4c7556:	0f 82 a4 02 00 00    	jb     4c7800 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x2f0>
+  4c755c:	48 0f af c8          	imul   %rax,%rcx
+  4c7560:	4c 8d 04 11          	lea    (%rcx,%rdx,1),%r8
+  4c7564:	4e 8d 14 00          	lea    (%rax,%r8,1),%r10
+  4c7568:	4d 39 d0             	cmp    %r10,%r8
+  4c756b:	0f 83 33 02 00 00    	jae    4c77a4 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x294>
+  4c7571:	49 8b 46 20          	mov    0x20(%r14),%rax
+  4c7575:	66 0f ef c9          	pxor   %xmm1,%xmm1
+  4c7579:	4d 8b 7e 28          	mov    0x28(%r14),%r15
+  4c757d:	44 0f b6 ab 28 02 00 	movzbl 0x228(%rbx),%r13d
+  4c7584:	00 
+  4c7585:	44 0f b6 a3 29 02 00 	movzbl 0x229(%rbx),%r12d
+  4c758c:	00 
+  4c758d:	48 89 44 24 68       	mov    %rax,0x68(%rsp)
+  4c7592:	49 8b 46 18          	mov    0x18(%r14),%rax
+  4c7596:	0f b6 ab 2a 02 00 00 	movzbl 0x22a(%rbx),%ebp
+  4c759d:	48 89 44 24 70       	mov    %rax,0x70(%rsp)
+  4c75a2:	49 8b 46 10          	mov    0x10(%r14),%rax
+  4c75a6:	48 89 44 24 78       	mov    %rax,0x78(%rsp)
+  4c75ab:	48 8b 83 80 01 00 00 	mov    0x180(%rbx),%rax
+  4c75b2:	48 89 44 24 30       	mov    %rax,0x30(%rsp)
+  4c75b7:	48 8b 83 90 00 00 00 	mov    0x90(%rbx),%rax
+  4c75be:	48 89 44 24 28       	mov    %rax,0x28(%rsp)
+  4c75c3:	48 8b 83 d0 01 00 00 	mov    0x1d0(%rbx),%rax
+  4c75ca:	48 89 44 24 20       	mov    %rax,0x20(%rsp)
+  4c75cf:	48 8b 83 e0 00 00 00 	mov    0xe0(%rbx),%rax
+  4c75d6:	48 89 44 24 18       	mov    %rax,0x18(%rsp)
+  4c75db:	48 8b 83 20 02 00 00 	mov    0x220(%rbx),%rax
+  4c75e2:	48 89 44 24 08       	mov    %rax,0x8(%rsp)
+  4c75e7:	48 8b 83 30 01 00 00 	mov    0x130(%rbx),%rax
+  4c75ee:	48 89 44 24 10       	mov    %rax,0x10(%rsp)
+  4c75f3:	49 8b 46 08          	mov    0x8(%r14),%rax
+  4c75f7:	f2 0f 5a 08          	cvtsd2ss (%rax),%xmm1
+  4c75fb:	48 8d 83 38 01 00 00 	lea    0x138(%rbx),%rax
+  4c7602:	48 89 44 24 38       	mov    %rax,0x38(%rsp)
+  4c7607:	48 8d 43 48          	lea    0x48(%rbx),%rax
+  4c760b:	48 89 44 24 40       	mov    %rax,0x40(%rsp)
+  4c7610:	48 8d 83 88 01 00 00 	lea    0x188(%rbx),%rax
+  4c7617:	48 89 44 24 48       	mov    %rax,0x48(%rsp)
+  4c761c:	48 8d 83 98 00 00 00 	lea    0x98(%rbx),%rax
+  4c7623:	48 89 44 24 50       	mov    %rax,0x50(%rsp)
+  4c7628:	48 8d 83 d8 01 00 00 	lea    0x1d8(%rbx),%rax
+  4c762f:	48 89 44 24 58       	mov    %rax,0x58(%rsp)
+  4c7634:	48 8d 83 e8 00 00 00 	lea    0xe8(%rbx),%rax
+  4c763b:	48 89 44 24 60       	mov    %rax,0x60(%rsp)
+  4c7640:	48 83 7c 24 30 08    	cmpq   $0x8,0x30(%rsp)
+  4c7646:	4c 8b 4c 24 38       	mov    0x38(%rsp),%r9
+  4c764b:	76 07                	jbe    4c7654 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x144>
+  4c764d:	4c 8b 8b 38 01 00 00 	mov    0x138(%rbx),%r9
+  4c7654:	48 83 7c 24 28 08    	cmpq   $0x8,0x28(%rsp)
+  4c765a:	48 8b 74 24 40       	mov    0x40(%rsp),%rsi
+  4c765f:	76 04                	jbe    4c7665 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x155>
+  4c7661:	48 8b 73 48          	mov    0x48(%rbx),%rsi
+  4c7665:	45 84 ed             	test   %r13b,%r13b
+  4c7668:	0f 85 72 01 00 00    	jne    4c77e0 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x2d0>
+  4c766e:	49 8b 07             	mov    (%r15),%rax
+  4c7671:	48 8b 40 30          	mov    0x30(%rax),%rax
+  4c7675:	48 8d 48 ff          	lea    -0x1(%rax),%rcx
+  4c7679:	48 85 c0             	test   %rax,%rax
+  4c767c:	0f 84 6e 01 00 00    	je     4c77f0 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x2e0>
+  4c7682:	4c 89 c0             	mov    %r8,%rax
+  4c7685:	31 ff                	xor    %edi,%edi
+  4c7687:	66 0f 1f 84 00 00 00 	nopw   0x0(%rax,%rax,1)
+  4c768e:	00 00 
+  4c7690:	31 d2                	xor    %edx,%edx
+  4c7692:	48 f7 34 ce          	divq   (%rsi,%rcx,8)
+  4c7696:	49 0f af 14 c9       	imul   (%r9,%rcx,8),%rdx
+  4c769b:	48 01 d7             	add    %rdx,%rdi
+  4c769e:	48 83 e9 01          	sub    $0x1,%rcx
+  4c76a2:	73 ec                	jae    4c7690 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x180>
+  4c76a4:	48 8b 44 24 78       	mov    0x78(%rsp),%rax
+  4c76a9:	4c 8d 1c b8          	lea    (%rax,%rdi,4),%r11
+  4c76ad:	48 83 7c 24 20 08    	cmpq   $0x8,0x20(%rsp)
+  4c76b3:	4c 8b 4c 24 48       	mov    0x48(%rsp),%r9
+  4c76b8:	76 07                	jbe    4c76c1 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x1b1>
+  4c76ba:	4c 8b 8b 88 01 00 00 	mov    0x188(%rbx),%r9
+  4c76c1:	48 83 7c 24 18 08    	cmpq   $0x8,0x18(%rsp)
+  4c76c7:	48 8b 74 24 50       	mov    0x50(%rsp),%rsi
+  4c76cc:	76 07                	jbe    4c76d5 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x1c5>
+  4c76ce:	48 8b b3 98 00 00 00 	mov    0x98(%rbx),%rsi
+  4c76d5:	45 84 e4             	test   %r12b,%r12b
+  4c76d8:	0f 85 f2 00 00 00    	jne    4c77d0 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x2c0>
+  4c76de:	49 8b 07             	mov    (%r15),%rax
+  4c76e1:	48 8b 40 30          	mov    0x30(%rax),%rax
+  4c76e5:	48 8d 48 ff          	lea    -0x1(%rax),%rcx
+  4c76e9:	48 85 c0             	test   %rax,%rax
+  4c76ec:	0f 84 2e 01 00 00    	je     4c7820 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x310>
+  4c76f2:	4c 89 c0             	mov    %r8,%rax
+  4c76f5:	31 ff                	xor    %edi,%edi
+  4c76f7:	66 0f 1f 84 00 00 00 	nopw   0x0(%rax,%rax,1)
+  4c76fe:	00 00 
+  4c7700:	31 d2                	xor    %edx,%edx
+  4c7702:	48 f7 34 ce          	divq   (%rsi,%rcx,8)
+  4c7706:	49 0f af 14 c9       	imul   (%r9,%rcx,8),%rdx
+  4c770b:	48 01 d7             	add    %rdx,%rdi
+  4c770e:	48 83 e9 01          	sub    $0x1,%rcx
+  4c7712:	73 ec                	jae    4c7700 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x1f0>
+  4c7714:	48 8b 44 24 70       	mov    0x70(%rsp),%rax
+  4c7719:	4c 8d 34 b8          	lea    (%rax,%rdi,4),%r14
+  4c771d:	48 83 7c 24 08 08    	cmpq   $0x8,0x8(%rsp)
+  4c7723:	4c 8b 4c 24 58       	mov    0x58(%rsp),%r9
+  4c7728:	76 07                	jbe    4c7731 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x221>
+  4c772a:	4c 8b 8b d8 01 00 00 	mov    0x1d8(%rbx),%r9
+  4c7731:	48 83 7c 24 10 08    	cmpq   $0x8,0x10(%rsp)
+  4c7737:	48 8b 74 24 60       	mov    0x60(%rsp),%rsi
+  4c773c:	76 07                	jbe    4c7745 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x235>
+  4c773e:	48 8b b3 e8 00 00 00 	mov    0xe8(%rbx),%rsi
+  4c7745:	40 84 ed             	test   %bpl,%bpl
+  4c7748:	75 76                	jne    4c77c0 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x2b0>
+  4c774a:	49 8b 07             	mov    (%r15),%rax
+  4c774d:	48 8b 40 30          	mov    0x30(%rax),%rax
+  4c7751:	48 8d 48 ff          	lea    -0x1(%rax),%rcx
+  4c7755:	48 85 c0             	test   %rax,%rax
+  4c7758:	0f 84 b2 00 00 00    	je     4c7810 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x300>
+  4c775e:	4c 89 c0             	mov    %r8,%rax
+  4c7761:	31 ff                	xor    %edi,%edi
+  4c7763:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+  4c7768:	31 d2                	xor    %edx,%edx
+  4c776a:	48 f7 34 ce          	divq   (%rsi,%rcx,8)
+  4c776e:	49 0f af 14 c9       	imul   (%r9,%rcx,8),%rdx
+  4c7773:	48 01 d7             	add    %rdx,%rdi
+  4c7776:	48 83 e9 01          	sub    $0x1,%rcx
+  4c777a:	73 ec                	jae    4c7768 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x258>
+  4c777c:	48 8b 44 24 68       	mov    0x68(%rsp),%rax
+  4c7781:	48 8d 04 b8          	lea    (%rax,%rdi,4),%rax
+  4c7785:	f3 41 0f 10 06       	movss  (%r14),%xmm0
+  4c778a:	49 83 c0 01          	add    $0x1,%r8
+  4c778e:	f3 0f 59 c1          	mulss  %xmm1,%xmm0
+  4c7792:	f3 41 0f 58 03       	addss  (%r11),%xmm0
+  4c7797:	f3 0f 11 00          	movss  %xmm0,(%rax)
+  4c779b:	4d 39 c2             	cmp    %r8,%r10
+  4c779e:	0f 85 9c fe ff ff    	jne    4c7640 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x130>
+  4c77a4:	48 81 c4 88 00 00 00 	add    $0x88,%rsp
+  4c77ab:	5b                   	pop    %rbx
+  4c77ac:	5d                   	pop    %rbp
+  4c77ad:	41 5c                	pop    %r12
+  4c77af:	41 5d                	pop    %r13
+  4c77b1:	41 5e                	pop    %r14
+  4c77b3:	41 5f                	pop    %r15
+  4c77b5:	c3                   	ret
+  4c77b6:	66 2e 0f 1f 84 00 00 	cs nopw 0x0(%rax,%rax,1)
+  4c77bd:	00 00 00 
+  4c77c0:	48 8b 44 24 68       	mov    0x68(%rsp),%rax
+  4c77c5:	4a 8d 04 80          	lea    (%rax,%r8,4),%rax
+  4c77c9:	eb ba                	jmp    4c7785 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x275>
+  4c77cb:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+  4c77d0:	48 8b 44 24 70       	mov    0x70(%rsp),%rax
+  4c77d5:	4e 8d 34 80          	lea    (%rax,%r8,4),%r14
+  4c77d9:	e9 3f ff ff ff       	jmp    4c771d <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x20d>
+  4c77de:	66 90                	xchg   %ax,%ax
+  4c77e0:	48 8b 44 24 78       	mov    0x78(%rsp),%rax
+  4c77e5:	4e 8d 1c 80          	lea    (%rax,%r8,4),%r11
+  4c77e9:	e9 bf fe ff ff       	jmp    4c76ad <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x19d>
+  4c77ee:	66 90                	xchg   %ax,%ax
+  4c77f0:	4c 8b 5c 24 78       	mov    0x78(%rsp),%r11
+  4c77f5:	e9 b3 fe ff ff       	jmp    4c76ad <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x19d>
+  4c77fa:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+  4c7800:	48 83 c0 01          	add    $0x1,%rax
+  4c7804:	31 d2                	xor    %edx,%edx
+  4c7806:	e9 51 fd ff ff       	jmp    4c755c <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x4c>
+  4c780b:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+  4c7810:	48 8b 44 24 68       	mov    0x68(%rsp),%rax
+  4c7815:	e9 6b ff ff ff       	jmp    4c7785 <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x275>
+  4c781a:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+  4c7820:	4c 8b 74 24 70       	mov    0x70(%rsp),%r14
+  4c7825:	e9 f3 fe ff ff       	jmp    4c771d <void infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>::Compute<float>(infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView) const [clone ._omp_fn.0]+0x20d>

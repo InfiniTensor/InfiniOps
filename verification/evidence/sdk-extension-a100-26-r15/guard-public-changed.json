@@ -1,0 +1,17 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "--build",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-build",
+    "--parallel",
+    "2"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 0.8148662690073252,
+  "exit_code": 1,
+  "expected_rejection": "Public declaration differs from the fixed source",
+  "expected_result_observed": true,
+  "label": "guard-public-changed",
+  "log": "guard-public-changed.log",
+  "log_sha256": "f7f8dad0c1c7cb9a16f9e4698cc2d29ab71bb6b2e77250f882d0028b7dc59444"
+}

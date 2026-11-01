@@ -1,0 +1,172 @@
+{
+  "devices": [
+    "cpu",
+    "nvidia"
+  ],
+  "enabled": true,
+  "generated": {
+    "lm_add_cpu.h": {
+      "generated_sha256": "20e9ca7faf507ca4140c0e45ed94e6eb9818c6dd0384b24d061ea92d9aa5e632",
+      "preserved_body_sha256": {
+        "void Compute": "b64318a0a5fd3305f2e0da33c11abe79f3504872afba84b749763d002907c5ec",
+        "void operator": "0dd05de31cbeadd598fda42338901cbe5ff6cc76d9c76f83cc57c02344668de7"
+      },
+      "source_sha256": "ac6cc81bf7d8048b49eec3fde82b4b8aaa47e30eb0c2171d5943797d933b56e1",
+      "transformations": [
+        {
+          "after": "INFINI_OPS_PRIVATE_LMADDCPUADAPTER_H_",
+          "before": "INFINI_OPS_CPU_ADD_ADD_H_",
+          "count": 2,
+          "label": "private guard"
+        },
+        {
+          "after": "class INFINIOPS_INTERNAL LmAddCpuAdapter",
+          "before": "template <>\nclass Operator<Add, Device::Type::kCpu>",
+          "count": 1,
+          "label": "private concrete declaration"
+        },
+        {
+          "after": "  LmAddCpuAdapter(const Tensor input, const Tensor other, const double alpha,",
+          "before": "  Operator(const Tensor input, const Tensor other, const double alpha,",
+          "count": 1,
+          "label": "owning full constructor name"
+        },
+        {
+          "after": "  LmAddCpuAdapter(const Tensor input, const Tensor other, Tensor out)",
+          "before": "  Operator(const Tensor input, const Tensor other, Tensor out)",
+          "count": 1,
+          "label": "owning short constructor name"
+        },
+        {
+          "after": ": LmAddCpuAdapter{input, other, 1.0, out}",
+          "before": ": Operator{input, other, 1.0, out}",
+          "count": 1,
+          "label": "constructor delegation"
+        },
+        {
+          "after": " public:\n  using Input = lm_add::BorrowedTensor;\n",
+          "before": " public:\n",
+          "count": 1,
+          "label": "private execution type alias"
+        },
+        {
+          "after": "  void Compute(const Input input, const Input other, const double alpha,\n               Input out) const {",
+          "before": "  void Compute(const Tensor input, const Tensor other, const double alpha,\n               Tensor out) const {",
+          "count": 1,
+          "label": "Compute execution parameters"
+        },
+        {
+          "after": "  void operator()(const Tensor input, const Tensor other, const double alpha,\n                  Tensor out) const override {\n    run(Input(input), Input(other), alpha, Input(out));\n  }\n\n  void run(const Input input, const Input other, const double alpha,\n           Input out) const {",
+          "before": "  void operator()(const Tensor input, const Tensor other, const double alpha,\n                  Tensor out) const override {",
+          "count": 1,
+          "label": "private execution ABI; original public override"
+        }
+      ]
+    },
+    "lm_add_cuda.h": {
+      "generated_sha256": "c742ec3a3fec689f1a64fb9ba8ccdbda527df387d0177b371f380d4c4c61b0be",
+      "preserved_body_sha256": {
+        "void operator": "eaf214531c381ae9ecea4fa841b6f82fabe6db9b464293adff6b963d971125a7"
+      },
+      "source_sha256": "f516901ecaa85f323689c745a8122df44b61be2a13ba0af235d8b934949d66a8",
+      "transformations": [
+        {
+          "after": "INFINI_OPS_PRIVATE_LMADDCUDAADAPTER_H_",
+          "before": "INFINI_OPS_CUDA_ADD_KERNEL_H_",
+          "count": 2,
+          "label": "private guard"
+        },
+        {
+          "after": "template <typename Backend, typename Input>\nclass INFINIOPS_INTERNAL LmAddCudaAdapter",
+          "before": "template <typename Backend>\nclass CudaAdd",
+          "count": 1,
+          "label": "private concrete declaration"
+        },
+        {
+          "after": "  LmAddCudaAdapter(const Tensor input, const Tensor other, const double alpha,",
+          "before": "  CudaAdd(const Tensor input, const Tensor other, const double alpha,",
+          "count": 1,
+          "label": "owning full constructor name"
+        },
+        {
+          "after": "  LmAddCudaAdapter(const Tensor input, const Tensor other, Tensor out)",
+          "before": "  CudaAdd(const Tensor input, const Tensor other, Tensor out)",
+          "count": 1,
+          "label": "owning short constructor name"
+        },
+        {
+          "after": ": LmAddCudaAdapter{input, other, 1.0, out}",
+          "before": ": CudaAdd{input, other, 1.0, out}",
+          "count": 1,
+          "label": "constructor delegation"
+        },
+        {
+          "after": "  void operator()(const Tensor input, const Tensor other, const double alpha,\n                  Tensor out) const override {\n    run(Input(input), Input(other), alpha, Input(out));\n  }\n\n  void run(const Input input, const Input other, const double alpha,\n           Input out) const {",
+          "before": "  void operator()(const Tensor input, const Tensor other, const double alpha,\n                  Tensor out) const override {",
+          "count": 1,
+          "label": "private execution ABI; original public override"
+        }
+      ]
+    },
+    "lm_add_nvidia.h": {
+      "generated_sha256": "6e3fa44f91eabd80a51912b23e7b19f0e86c2d521dda94b225fba28f6f15d7f8",
+      "preserved_body_sha256": {
+        "bool capture_safe": "b48df3a0d50249a5a6977b8a461d1f0e024d031643d2223a4f834663b2690762"
+      },
+      "source_sha256": "d9a16414fd660a31d3bfb88602bc29982d77d1009deb614423a8747d0342a772",
+      "transformations": [
+        {
+          "after": "INFINI_OPS_PRIVATE_LM_ADD_NVIDIA_H_",
+          "before": "INFINI_OPS_NVIDIA_ADD_KERNEL_H_",
+          "count": 2,
+          "label": "private guard"
+        },
+        {
+          "after": "\"lm_add_cuda.h\"",
+          "before": "\"native/cuda/ops/add/kernel.h\"",
+          "count": 1,
+          "label": "derived parent include"
+        },
+        {
+          "after": "class INFINIOPS_INTERNAL LmAddNvidiaAdapter",
+          "before": "template <>\nclass Operator<Add, Device::Type::kNvidia>",
+          "count": 1,
+          "label": "private concrete type"
+        },
+        {
+          "after": "LmAddCudaAdapter<Runtime<Device::Type::kNvidia>, lm_add::BorrowedTensor>",
+          "before": "CudaAdd<Runtime<Device::Type::kNvidia>>",
+          "count": 2,
+          "label": "private parent"
+        },
+        {
+          "after": "::LmAddCudaAdapter;",
+          "before": "::CudaAdd;",
+          "count": 1,
+          "label": "constructor inheritance"
+        }
+      ]
+    }
+  },
+  "generator_sha256": "b29aa3c1c44aa831041bd584fb61f22c374c0e5a52a0e98da84ce6a6aeb94117",
+  "operator": "Add",
+  "original_inputs": {
+    "src/base/add.h": "d09638a1b2033e052a053e6106dab6e431ecd16dc768054fb37b85a6824e1c9b",
+    "src/native/cpu/ops/add/add.h": "ac6cc81bf7d8048b49eec3fde82b4b8aaa47e30eb0c2171d5943797d933b56e1",
+    "src/native/cuda/nvidia/ops/add/kernel.h": "d9a16414fd660a31d3bfb88602bc29982d77d1009deb614423a8747d0342a772",
+    "src/native/cuda/ops/add/kernel.cuh": "db2788f80fcf4eb22cbfff8a2f65d8dde45a3d16cbbe871f1573f4957a7fea18",
+    "src/native/cuda/ops/add/kernel.h": "f516901ecaa85f323689c745a8122df44b61be2a13ba0af235d8b934949d66a8"
+  },
+  "original_manifest_sha256": "859fec7b6c6503d71bf1e8f262dce01a47872caef5b777e0e4196ee72ce14c75",
+  "private_helpers": {
+    "borrowed_tensor.h": "8e2e5e1c01a8dfafb2934cfc906c0db36a7fb28d2f60cc14bf85061ebcad2409",
+    "cpu_provider.h": "47cc65f526ae312b619844533909cfd76507e2596844dfb6ff83664ee572d7c7",
+    "nvidia_provider.h": "d59c0c273c50d42b9f71837fc6a1a09d6e3fe7a894467abebb4ab91499dd0644"
+  },
+  "qualified_full_overload_hash": "9f832035dced3f7c43c8b0ea76baec3e39c1a337a3364d39444eeb18931b37bf",
+  "recipe_sha256": "18555c85acf7567a2d3eed8ac29733fffb6529364344e272f3790fda9e4078f8",
+  "revision": "1ca4777610d77e9063fffdb975ab35da8466104d",
+  "short_overload": "unchanged Key default and virtual call",
+  "transformation_version": 1,
+  "version": 1
+}

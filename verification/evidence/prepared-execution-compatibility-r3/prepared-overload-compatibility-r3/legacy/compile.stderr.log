@@ -1,0 +1,5 @@
+In file included from /home/whj/infiniops-validation-20261031/prepared-scalar-r3-input/overloads.cc:2:
+/home/whj/infiniops-validation-20261031/prepared-scalar-r3-input/probe.cc: In function ‘int scalar_probe_main()’:
+/home/whj/infiniops-validation-20261031/prepared-scalar-r3-input/probe.cc:79:1: warning: no return statement in function returning non-void [-Wreturn-type]
+   79 | }
+      | ^

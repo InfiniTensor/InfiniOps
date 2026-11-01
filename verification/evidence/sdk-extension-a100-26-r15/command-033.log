@@ -1,0 +1,14 @@
+[0/2] Re-checking globbed directories...
+[1/13] Building CXX object CMakeFiles/infiniops.dir/generated/provider_assembly.cc.o
+[2/13] Building CXX object CMakeFiles/infiniops.dir/src/runtime.cc.o
+[3/13] Building CXX object CMakeFiles/infiniops.dir/src/registry.cc.o
+[4/13] Building CXX object CMakeFiles/infiniops.dir/home/whj/infiniops-validation-20261031/sdk-extension-r15/work/new-contract-package/providers/helper.cc.o
+[5/13] Building CXX object CMakeFiles/infiniops.dir/generated/catalog.cc.o
+[6/13] Building CXX object CMakeFiles/infiniops.dir/src/legacy.cc.o
+[7/13] Building CXX object CMakeFiles/infiniops.dir/providers/cpu/add.cc.o
+[8/13] Building CXX object CMakeFiles/infiniops.dir/home/whj/infiniops-validation-20261031/sdk-extension-r15/work/new-contract-package/providers/mul.cc.o
+[9/13] Linking CXX shared library libinfiniops.so
+[10/13] Building CXX object CMakeFiles/infiniops_runtime_tests.dir/tests/test_runtime.cc.o
+[11/13] Linking CXX executable infiniops_runtime_tests
+[12/13] Building CXX object CMakeFiles/infiniops_shared_suites.dir/generated/shared_suites.cc.o
+[13/13] Linking CXX executable infiniops_shared_suites

@@ -1,0 +1,174 @@
+{
+  "qualification": "NOT_EVALUATED",
+  "source_sha256": {
+    "test_lm_config_protocol.cc": "b43987b797c3f3377a1ce80e981b65cbc7f1319933c3b3cbd6984d1214744404",
+    "lm_nvidia_fixture.h": "f4bb7519f636c3953a876d23f07a62ff20b79dc6cc6f1dec269f48dafd0d4d44"
+  },
+  "commands": [
+    {
+      "label": "old-compile",
+      "argv": [
+        "/usr/bin/g++",
+        "-std=c++17",
+        "-O3",
+        "-DNDEBUG",
+        "-fopenmp",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-DINFINIOPS_TEST_CUDA=1",
+        "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4-input/test_lm_config_protocol.cc",
+        "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4/old-protocol"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 2.868101648055017,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "old-ldd",
+      "argv": [
+        "ldd",
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4/old-protocol"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.007860256358981133,
+      "log_sha256": "1e4f964cdd698a0ec3ec0fbbc0c60df8bb610ba27aa0cccf94e3dc7df1d5dd44"
+    },
+    {
+      "label": "old-cpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4/old-protocol",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.06375674903392792,
+      "log_sha256": "dbbfbda9c911041db05ca3c75300439aa977af8735a708687be9870b0a57545f"
+    },
+    {
+      "label": "old-gpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4/old-protocol",
+        "gpu"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.7647101758047938,
+      "log_sha256": "d97d1c3511530035022763b2f07d2b6f554dd22f3c29aa689a3becb237c69627"
+    },
+    {
+      "label": "r7-compile",
+      "argv": [
+        "/usr/bin/g++",
+        "-std=c++17",
+        "-O3",
+        "-DNDEBUG",
+        "-fopenmp",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-DINFINIOPS_TEST_CUDA=1",
+        "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4-input/test_lm_config_protocol.cc",
+        "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4/r7-protocol"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 3.618302651681006,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "r7-ldd",
+      "argv": [
+        "ldd",
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4/r7-protocol"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.007961908355355263,
+      "log_sha256": "5c294afa48d9e7347c95b0628db51754480598276194af56405937dc8e275878"
+    },
+    {
+      "label": "r7-cpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4/r7-protocol",
+        "cpu"
+      ],
+      "exit_code": 1,
+      "elapsed_seconds": 0.06373251415789127,
+      "log_sha256": "746bd72c69fcbfabcf3cab4616bbbee0226a5e45129c59a0cc2886026ddfba2b"
+    },
+    {
+      "label": "r7-gpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/config-public-protocol-r4/r7-protocol",
+        "gpu"
+      ],
+      "exit_code": 1,
+      "elapsed_seconds": 0.7646334413439035,
+      "log_sha256": "b052e87018bf26c70fe4683a21484a1c0f77f682f5975e3b42c98fac1394f18b"
+    }
+  ],
+  "artifacts": {
+    "old": {
+      "prefix": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk",
+      "before": {
+        "ops": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      },
+      "cpu": {
+        "status": "PASS",
+        "device": "cpu",
+        "passed": 9,
+        "failed": 0,
+        "performance_qualified": false
+      },
+      "gpu": {
+        "status": "PASS",
+        "device": "gpu",
+        "passed": 6,
+        "failed": 0,
+        "performance_qualified": false
+      },
+      "after": {
+        "ops": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      }
+    },
+    "r7": {
+      "prefix": "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk",
+      "before": {
+        "ops": "ed94c43e52a60e4e16698afe4ec5e3a00ee7f553b142dcabdb5f51c0aa622eab",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      },
+      "cpu": {
+        "status": "FAIL",
+        "device": "cpu",
+        "passed": 3,
+        "failed": 6,
+        "performance_qualified": false
+      },
+      "gpu": {
+        "status": "FAIL",
+        "device": "gpu",
+        "passed": 0,
+        "failed": 6,
+        "performance_qualified": false
+      },
+      "after": {
+        "ops": "ed94c43e52a60e4e16698afe4ec5e3a00ee7f553b142dcabdb5f51c0aa622eab",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      }
+    }
+  },
+  "status": "OLD_ORACLE_CALIBRATED_WITH_R7_COMPARISON"
+}

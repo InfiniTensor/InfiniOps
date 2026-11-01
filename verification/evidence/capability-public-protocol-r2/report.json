@@ -1,0 +1,87 @@
+{
+  "status": "OLD_AND_R9_CAPABILITY_PROTOCOL_MATCHED",
+  "sdk_qualified": false,
+  "source_sha256": "5bfeb84f93263ca3746c22f80ade1383899db755599aa5e37ed83d67dab9354a",
+  "commands": [
+    {
+      "side": "old",
+      "label": "compile",
+      "argv": [
+        "g++",
+        "-std=c++17",
+        "-O3",
+        "-DNDEBUG",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/test_lm_capability_domains_r2.cc",
+        "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/capability-public-protocol-r2/old/capability"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "side": "old",
+      "label": "run",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/capability-public-protocol-r2/old/capability"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "27e23b1aa1b5346389952d7e4a825fecae7219884460743d03fa65f726ae40db",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "side": "r9",
+      "label": "compile",
+      "argv": [
+        "g++",
+        "-std=c++17",
+        "-O3",
+        "-DNDEBUG",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r9/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/test_lm_capability_domains_r2.cc",
+        "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r9/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r9/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/capability-public-protocol-r2/r9/capability"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "side": "r9",
+      "label": "run",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/capability-public-protocol-r2/r9/capability"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "27e23b1aa1b5346389952d7e4a825fecae7219884460743d03fa65f726ae40db",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "old": {
+    "ops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+    "binary_sha256": "c2555835e89a26fcc97c93af5c2399a6bd29236f0a2652f515dab765236a325b"
+  },
+  "r9": {
+    "ops_sha256": "50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822",
+    "binary_sha256": "89801765b2a11475a97ff3067cfa23a00ba5c43e4a2c2da1a2810c18f4d4ad88"
+  },
+  "source_sha256_after": "5bfeb84f93263ca3746c22f80ade1383899db755599aa5e37ed83d67dab9354a",
+  "driver_sha256": "4c3e332560e2d13fe20fb2f3e7cfcf41861626cf860e4bc8914e241a73a5dc73"
+}

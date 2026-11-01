@@ -1,0 +1,94 @@
+{
+  "purpose": "DefaultConfig rejection equivalence; new generated bridges are a temporary executable overlay, not an installed SDK qualification",
+  "source_sha256": "a9738bb62cc5da4842e0223f57f2a57f746ccda46497ffe40a816506bb3d72ee",
+  "cases": {
+    "legacy_sdk": {
+      "command": [
+        "g++",
+        "-std=c++17",
+        "-O1",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/default-config-r7-input/probe.cc",
+        "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/default-config-bridge-r7/legacy_sdk/probe"
+      ],
+      "compile_exit": 0,
+      "expected_run_exit": 0,
+      "infiniops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+      "bridge_sha256": {},
+      "binary_sha256": "a28eaa42c883c1f4704ee86c4df4e2181a13c2960cc317dcea03e0405203a799",
+      "run_exit": 0,
+      "stdout": "Add/Cambricon\toperator device is not enabled\tMATCH\nUpsampleBicubic2d/NVIDIA\toperator has no active implementation for this device\tMATCH\n",
+      "stderr": ""
+    },
+    "frozen_r6_sdk": {
+      "command": [
+        "g++",
+        "-std=c++17",
+        "-O1",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r6/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/default-config-r7-input/probe.cc",
+        "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r6/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r6/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/default-config-bridge-r7/frozen_r6_sdk/probe"
+      ],
+      "compile_exit": 0,
+      "expected_run_exit": 1,
+      "infiniops_sha256": "9a2cde33efa202db457ec0aa6402e19633f67c8a4c198bfb00c4640b54fa1d4d",
+      "bridge_sha256": {},
+      "binary_sha256": "40fd00a975da4df5870cd0e3f35b5ff80dcf5ac671fefbb42d6e550f78860019",
+      "run_exit": 1,
+      "stdout": "Add/Cambricon\tno active legacy provider for Add\tMISMATCH\nUpsampleBicubic2d/NVIDIA\tno active legacy provider for UpsampleBicubic2d\tMISMATCH\n",
+      "stderr": ""
+    },
+    "fresh_generated_bridges": {
+      "command": [
+        "g++",
+        "-std=c++17",
+        "-O1",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-I/home/whj/infiniops-validation-20261031/default-config-r7-input/generated/include",
+        "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r6/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/default-config-r7-input/probe.cc",
+        "/home/whj/infiniops-validation-20261031/default-config-r7-input/generated/src/compat_add.cc",
+        "/home/whj/infiniops-validation-20261031/default-config-r7-input/generated/src/compat_upsample_bicubic2d.cc",
+        "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r6/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r6/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/default-config-bridge-r7/fresh_generated_bridges/probe"
+      ],
+      "compile_exit": 0,
+      "expected_run_exit": 0,
+      "infiniops_sha256": "9a2cde33efa202db457ec0aa6402e19633f67c8a4c198bfb00c4640b54fa1d4d",
+      "bridge_sha256": {
+        "compat_add.cc": "b83e6fb15d8dfdb09feb6c43b6cdf0c33d5d3519dea4886757aedbc4ae256143",
+        "compat_upsample_bicubic2d.cc": "c1031574ae87a0ede66a6ff15b7f5b29f8a9211bff3b3024906d05e8ebacce2f"
+      },
+      "binary_sha256": "b3b9037e17a40669ea72d939caa6e029703472ee6edfa189d05d0de57312b667",
+      "run_exit": 0,
+      "stdout": "Add/Cambricon\toperator device is not enabled\tMATCH\nUpsampleBicubic2d/NVIDIA\toperator has no active implementation for this device\tMATCH\n",
+      "stderr": ""
+    }
+  },
+  "expected_results_matched": true
+}

@@ -1,0 +1,7 @@
+initial_fast=OK:6
+after_full=OK:6
+setter_throw=clone failed
+after_throw=OK:6
+after_null=OK:6
+after_clone_changes_precision=OK:6
+restored_fast=OK:6

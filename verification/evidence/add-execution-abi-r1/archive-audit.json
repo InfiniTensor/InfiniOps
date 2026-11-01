@@ -1,0 +1,21 @@
+{
+  "sha256": "fd87c9e5dead80c02211ae51fa6da0f260d716cf3de49c2ea56f6d1b4d0543a5",
+  "symlinks_not_extracted": [
+    {
+      "path": "build/control/sdk/lib/libinfinirt.so",
+      "target": "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib/libinfinirt.so"
+    },
+    {
+      "path": "build/control/sdk/include",
+      "target": "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/include"
+    },
+    {
+      "path": "build/borrowed/sdk/lib/libinfinirt.so",
+      "target": "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib/libinfinirt.so"
+    },
+    {
+      "path": "build/borrowed/sdk/include",
+      "target": "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/include"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+RUN can_make_never_clones_configuration
+PASS can_make_never_clones_configuration
+RUN make_clones_once_and_execution_does_not_clone
+PASS make_clones_once_and_execution_does_not_clone
+RUN make_clone_failure_has_no_retry
+PASS make_clone_failure_has_no_retry
+RUN set_config_releases_previous_owner_immediately
+PASS set_config_releases_previous_owner_immediately
+RUN throwing_set_config_preserves_previous_owner
+PASS throwing_set_config_preserves_previous_owner
+RUN null_set_config_clears_previous_owner
+PASS null_set_config_clears_previous_owner
+RUN set_config_does_not_reselect_or_requalify_provider
+PASS set_config_does_not_reselect_or_requalify_provider
+RUN static_call_clones_on_miss_only
+PASS static_call_clones_on_miss_only
+{"status":"PASS","device":"cpu","passed":8,"failed":0,"performance_qualified":false}

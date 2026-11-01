@@ -169,6 +169,7 @@ class BaselineBuildTests(unittest.TestCase):
             "FLASH_ATTENTION",
             "FLASH_ATTENTION_CUTLASS",
             "VLLM_MARLIN",
+            "NLOHMANN_JSON",
         ):
             self.assertTrue(
                 any(
@@ -177,6 +178,17 @@ class BaselineBuildTests(unittest.TestCase):
                 )
             )
         self.assertIn("-DBUILD_NVIDIA_W4_MARLIN=ON", ops)
+        self.assertIn("-DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON", ops)
+        ccl = next(c["argv"] for c in plan["commands"] if c["id"] == "InfiniCCL-configure")
+        self.assertIn(f"-DNCCL_INC={self.output / 'dependencies/nccl/include'}", ccl)
+        self.assertNotIn(f"-DNCCL_INC={self.output / 'sdk/include'}", ccl)
+
+    def test_missing_json_closure_is_rejected_before_configure(self):
+        manifest = json.loads(self.manifest.read_text())
+        manifest["components"].pop("nlohmann_json")
+        self.manifest.write_text(json.dumps(manifest))
+        self.assertEqual(builder.build_sdk(self.config)["status"], "INVALID")
+        self.assertFalse(self.output.exists())
 
     def test_existing_output_and_overlap_rejected(self):
         self.output.mkdir()

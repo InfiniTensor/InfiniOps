@@ -1,0 +1,7 @@
+initial_fast=OK:6
+after_full=ERROR:FullFp32 GEMM requires float32 A, B, and output
+setter_throw=clone failed
+after_throw=ERROR:FullFp32 GEMM requires float32 A, B, and output
+after_null=OK:6
+after_clone_changes_precision=ERROR:FullFp32 GEMM requires float32 A, B, and output
+restored_fast=OK:6

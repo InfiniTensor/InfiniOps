@@ -1,0 +1,3472 @@
+{
+  "elapsed_ns": 8438094619,
+  "iterations": 10000000,
+  "offsets": [
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 13252,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 13280,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15770,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15778,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15782,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15811,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15816,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15820,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15844,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15849,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15857,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15860,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15884,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15896,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15899,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15904,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 15908,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 22160,
+      "samples": 16
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 22164,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 23056,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 23060,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 23061,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 23068,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 23071,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 23073,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 23082,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "offset": 23083,
+      "samples": 40
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2397280,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2398224,
+      "samples": 10
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2400736,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2400740,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2405136,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2405140,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2411060,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2418048,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2420368,
+      "samples": 18
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2420372,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2422672,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2423584,
+      "samples": 12
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2424752,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764496,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764502,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764504,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764506,
+      "samples": 26
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764509,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764512,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764513,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764540,
+      "samples": 13
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764543,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764549,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764558,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764571,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764639,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764645,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764650,
+      "samples": 13
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764684,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764688,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764689,
+      "samples": 16
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764692,
+      "samples": 14
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764696,
+      "samples": 23
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764698,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764720,
+      "samples": 38
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764723,
+      "samples": 14
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764727,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764731,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764737,
+      "samples": 30
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764795,
+      "samples": 10
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764799,
+      "samples": 16
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764803,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764814,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764822,
+      "samples": 71
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 2764832,
+      "samples": 16
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246448,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246462,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246476,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246515,
+      "samples": 34
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246518,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246536,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246539,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246545,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246589,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246634,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246679,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246683,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246723,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246772,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246778,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246789,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246792,
+      "samples": 183
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246867,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246881,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246887,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246892,
+      "samples": 199
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246901,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246979,
+      "samples": 218
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246993,
+      "samples": 222
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5246999,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247004,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247013,
+      "samples": 180
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247082,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247090,
+      "samples": 1007
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247095,
+      "samples": 222
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247099,
+      "samples": 606
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247115,
+      "samples": 32
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247116,
+      "samples": 19
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247119,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247123,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247141,
+      "samples": 190
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247145,
+      "samples": 198
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247157,
+      "samples": 10
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247161,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247173,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5247177,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5259391,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5259400,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5262736,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5262740,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5262773,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5262798,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5262807,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5262818,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5265056,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5265060,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5265082,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5265087,
+      "samples": 16
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5265098,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5265113,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5265128,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282560,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282562,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282564,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282569,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282578,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282589,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282616,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282624,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282645,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282650,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282685,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282694,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282719,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282728,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282750,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282766,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282770,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282778,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282783,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282790,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282804,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282837,
+      "samples": 12
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282848,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282893,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282914,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282946,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282951,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282980,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5282996,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283012,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283017,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283031,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283046,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283063,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283084,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283089,
+      "samples": 15
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283107,
+      "samples": 13
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283112,
+      "samples": 9
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283115,
+      "samples": 9
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283137,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283158,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283166,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283174,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283206,
+      "samples": 10
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283245,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283253,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283255,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283287,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283297,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283305,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283329,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283371,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283379,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283388,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283394,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283405,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5283409,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5288176,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5288180,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5288199,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5288207,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5288234,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5288246,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5288278,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 5288297,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185888,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185894,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185895,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185896,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185915,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185924,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185932,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185939,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185946,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185965,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9185998,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186018,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186023,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186032,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186037,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186042,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186058,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186063,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186069,
+      "samples": 58
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186089,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186102,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186113,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186130,
+      "samples": 11
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186138,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186147,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186149,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186158,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9186160,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9187744,
+      "samples": 13
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9187768,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9187771,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191104,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191110,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191113,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191122,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191123,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191124,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191134,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191150,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191181,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191192,
+      "samples": 22
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191223,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191228,
+      "samples": 52
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191231,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191235,
+      "samples": 6
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191240,
+      "samples": 24
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191243,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191251,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191254,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191257,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191261,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191273,
+      "samples": 12
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191282,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191292,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191297,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191320,
+      "samples": 24
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191328,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191333,
+      "samples": 26
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191342,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191360,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191372,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191378,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191393,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191433,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9191441,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9197524,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9197528,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9197537,
+      "samples": 16
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9201956,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9201978,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202005,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202180,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202183,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202198,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202209,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202227,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202245,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202257,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202266,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202282,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202294,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202373,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202385,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202406,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202410,
+      "samples": 11
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202412,
+      "samples": 9
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202461,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202477,
+      "samples": 12
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202483,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202522,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202525,
+      "samples": 7
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202529,
+      "samples": 16
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202538,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202550,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202555,
+      "samples": 1
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202562,
+      "samples": 8
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202571,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202576,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202585,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202599,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202605,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202610,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202613,
+      "samples": 3
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202617,
+      "samples": 2
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "offset": 9202624,
+      "samples": 4
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "offset": 63584,
+      "samples": 9
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "offset": 63600,
+      "samples": 15
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "offset": 63607,
+      "samples": 19
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "offset": 63616,
+      "samples": 21
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "offset": 63620,
+      "samples": 5
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "offset": 63632,
+      "samples": 27
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "offset": 63636,
+      "samples": 9
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "offset": 63643,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 692720,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 692726,
+      "samples": 13
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699137,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699142,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699148,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699162,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699166,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699175,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699177,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699181,
+      "samples": 10
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699201,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699205,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699209,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699240,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699828,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699832,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 699843,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700305,
+      "samples": 52
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700312,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700321,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700351,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700357,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700369,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700393,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700407,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700453,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700457,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700559,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700563,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700567,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700610,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700672,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700676,
+      "samples": 12
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700683,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700686,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700785,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700788,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700796,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700804,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700807,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700820,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700849,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700865,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700869,
+      "samples": 19
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700874,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700891,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700898,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700905,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700913,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 700924,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701090,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701094,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701108,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701110,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701128,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701136,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701140,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701263,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701270,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701285,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701289,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701297,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701808,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701816,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701821,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701838,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701873,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 701876,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 702188,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 702293,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 702308,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 702323,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 702328,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703214,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703223,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703229,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703233,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703237,
+      "samples": 16
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703241,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703245,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703652,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703665,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703668,
+      "samples": 14
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703687,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703708,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 703716,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 704284,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 704289,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 704299,
+      "samples": 9
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 704307,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 704389,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 704393,
+      "samples": 9
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 704418,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 705747,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 705758,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 705790,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 705799,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 705814,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709072,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709073,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709080,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709085,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709116,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709142,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709146,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709167,
+      "samples": 72
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709170,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709343,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709371,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709448,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709452,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709456,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709460,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709461,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709510,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709606,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 709614,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710224,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710229,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710236,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710251,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710257,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710260,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710298,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710303,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710557,
+      "samples": 50
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710566,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 710600,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711025,
+      "samples": 28
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711032,
+      "samples": 9
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711068,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711074,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711087,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711099,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711109,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711152,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711323,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711328,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711332,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711354,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711370,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711520,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711523,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711530,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711541,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711544,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711550,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711984,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 711998,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712010,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712025,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712029,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712045,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712105,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712110,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712114,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712123,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 712124,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 714320,
+      "samples": 27
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 714331,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 714333,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1606304,
+      "samples": 21
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1606308,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1606312,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607043,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607047,
+      "samples": 15
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607059,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607065,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607069,
+      "samples": 47
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607073,
+      "samples": 37
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607075,
+      "samples": 63
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607080,
+      "samples": 19
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1607086,
+      "samples": 36
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1608048,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1608052,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1608059,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1608243,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1608325,
+      "samples": 111
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1608331,
+      "samples": 47
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "offset": 1608336,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 46960,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 47952,
+      "samples": 10
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 47956,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 58676,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 58696,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 58705,
+      "samples": 9
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 58714,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100080,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100085,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100092,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100104,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100109,
+      "samples": 15
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100144,
+      "samples": 23
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100222,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100224,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100235,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100656,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100661,
+      "samples": 10
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100671,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100673,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100689,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100722,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100727,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100734,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100739,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100760,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100764,
+      "samples": 18
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 100766,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 101508,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 101520,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 101525,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 101532,
+      "samples": 10
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 101540,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 101551,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111775,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111779,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111787,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111795,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111802,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111807,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111822,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111834,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111853,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111883,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111890,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111895,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111900,
+      "samples": 18
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 111909,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141268,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141269,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141276,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141289,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141290,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141295,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141306,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141312,
+      "samples": 10
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141347,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141352,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141393,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141455,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141511,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141518,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141566,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141581,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141585,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141596,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141599,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141624,
+      "samples": 9
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141646,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141653,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141658,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141662,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141665,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141672,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141677,
+      "samples": 19
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141682,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141686,
+      "samples": 9
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141808,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141813,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141825,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141827,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141864,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141873,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141890,
+      "samples": 15
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141905,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141911,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141918,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141934,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141941,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141952,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141967,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 141991,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142004,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142017,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142030,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142085,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142096,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142103,
+      "samples": 12
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142109,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142119,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142132,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142139,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142146,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142149,
+      "samples": 13
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142177,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142198,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142205,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142221,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142240,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142246,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142253,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142260,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142264,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142271,
+      "samples": 40
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 142285,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 143210,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 143212,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 147877,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 147893,
+      "samples": 7
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 147927,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 147941,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 147946,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 147956,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 148003,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 148015,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 148044,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 148124,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 148134,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 148137,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 149120,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 149131,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 149141,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 149170,
+      "samples": 19
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 149172,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 149173,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 149288,
+      "samples": 11
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 149312,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153642,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153658,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153799,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153804,
+      "samples": 22
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153808,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153812,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153954,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153967,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 153973,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 154000,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 154005,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 154016,
+      "samples": 1287
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 154020,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 154135,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 154143,
+      "samples": 15
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "offset": 154145,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 664080,
+      "samples": 13
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 664084,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 666724,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 759968,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 759988,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760078,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760080,
+      "samples": 2
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760085,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760103,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760109,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760112,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760122,
+      "samples": 10
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760163,
+      "samples": 27
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760167,
+      "samples": 8
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760273,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760300,
+      "samples": 6
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 760323,
+      "samples": 5
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 768224,
+      "samples": 4
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 768229,
+      "samples": 1
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 768238,
+      "samples": 3
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "offset": 768260,
+      "samples": 2
+    }
+  ],
+  "output_verified": true,
+  "purpose": "SIGPROF RIP diagnostic; no timing qualification",
+  "requested_interval_us": 1000,
+  "samples": 8403,
+  "symbols": [
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "samples": 70,
+      "symbol": "_ZN6infini2rt6detail19ShapeStridesStorageImlLm8EE14ReleaseStorageEv"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "samples": 18,
+      "symbol": "_ZNK6infini3ops6Config30requires_config_aware_providerEv"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "samples": 44,
+      "symbol": "main"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+      "samples": 3,
+      "symbol": "unknown"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 363,
+      "symbol": "_ZN6infini2rt6detail19ShapeStridesStorageImlLm8EEC2ERKS3_"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 139,
+      "symbol": "_ZN6infini3ops3sdk4PlanINS0_6compat12AddOverload0EE3runERKNS0_7ContextERKSt5tupleIJRKNS_2rt10TensorViewESD_RKdSD_EE"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 33,
+      "symbol": "_ZN6infini3ops6compat14ImportedKernelINS0_3AddENS0_8OperatorIS3_LNS_2rt6Device4TypeE0ELm0EEENS1_12AddOverload0ELb1EE7executeERKNS0_7ContextERKSt5tupleIJRKNS5_10TensorViewESH_RKdSH_EERKNS1_13ConfigurationE"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 19,
+      "symbol": "_ZN6infini3ops6compat16arguments_deviceIJRKNS_2rt10TensorViewES6_RKdS6_EEENS3_6DeviceERKSt5tupleIJDpT_EE"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 146,
+      "symbol": "_ZN6infini3ops6compat7BindingINS0_3AddEE6invokeERKNS0_8OperatorIS3_LNS_2rt6Device4TypeE10ELm0EEERKNS0_6HandleERKNS6_10TensorViewESH_RKdSH_"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 10,
+      "symbol": "_ZNK6infini3ops6compat14ImportedKernelINS0_3AddENS0_8OperatorIS3_LNS_2rt6Device4TypeE0ELm0EEENS1_12AddOverload0ELb1EE23workspace_size_in_bytesEv"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 261,
+      "symbol": "_ZNK6infini3ops6compat14TensorSnapshot7matchesERKNS_2rt10TensorViewE"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 15,
+      "symbol": "_ZNSt17_Function_handlerIFN6infini3ops14WorkspaceLeaseEmEZNS1_6compat7contextERKNS1_6HandleENS0_2rt6DeviceEEUlmE_E10_M_managerERSt9_Any_dataRKSC_St18_Manager_operation"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 11,
+      "symbol": "_ZNSt17_Function_handlerIFN6infini3ops7SupportERKNS1_7ContextERKSt5tupleIJRKNS0_2rt10TensorViewESA_RKdSA_EERKNS1_6compat13ConfigurationEEZNSG_12add_overloadINS1_3AddENS1_8OperatorISM_LNS7_6Device4TypeE0ELm0EEENSG_12AddOverload0EEEvRNS1_3sdk8RegistryERKSsSW_SP_mNSG_19LegacyInterfaceOnlyEEUlS5_RKT_RKT0_E_E9_M_invokeERKSt9_Any_dataS5_SF_SJ_"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 36,
+      "symbol": "_ZNSt17_Function_handlerIFN6infini3ops7SupportERKNS1_7ContextERKSt5tupleIJRKNS0_2rt10TensorViewESA_RKdSA_EERKNS1_6compat13ConfigurationEEZNSG_12add_overloadINS1_3AddENS1_8OperatorISM_LNS7_6Device4TypeE0ELm0EEENSG_12AddOverload0ELb1EEEvRNS1_3sdk8RegistryERKSsSW_SP_mSt8functionIFS2_S5_RKNT1_4ArgsERKNSY_5AttrsEEEEUlS5_RKT_RKT0_E_E9_M_invokeERKSt9_Any_dataS5_SF_SJ_"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+      "samples": 3723,
+      "symbol": "unknown"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "samples": 9,
+      "symbol": "_ZN6infini2rt10TensorView4dataEv"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "samples": 34,
+      "symbol": "_ZNK6infini2rt10TensorView4dataEv"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "samples": 26,
+      "symbol": "_ZNK6infini2rt10TensorView5dtypeEv"
+    },
+    {
+      "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+      "samples": 39,
+      "symbol": "_ZNK6infini2rt10TensorView6deviceEv"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "samples": 49,
+      "symbol": "__libc_free"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "samples": 98,
+      "symbol": "malloc"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "samples": 37,
+      "symbol": "memalign"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libc.so.6",
+      "samples": 1131,
+      "symbol": "unknown"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "samples": 64,
+      "symbol": "GOMP_parallel"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "samples": 16,
+      "symbol": "omp_get_num_threads"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "samples": 3,
+      "symbol": "omp_get_thread_num"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+      "samples": 1897,
+      "symbol": "unknown"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "samples": 3,
+      "symbol": "_ZdlPv"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "samples": 1,
+      "symbol": "_ZdlPvm"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "samples": 10,
+      "symbol": "_Znwm"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "samples": 75,
+      "symbol": "__dynamic_cast"
+    },
+    {
+      "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "samples": 20,
+      "symbol": "unknown"
+    }
+  ]
+}

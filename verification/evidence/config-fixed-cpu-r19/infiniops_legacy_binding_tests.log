@@ -1,0 +1,1 @@
+PASS legacy execution binding: live scalar, cross-overload, single native ownership, context/workspace/device boundaries, no retry and strict ordinary-provider fallback

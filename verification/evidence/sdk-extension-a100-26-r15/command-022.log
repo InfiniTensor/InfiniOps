@@ -1,0 +1,6 @@
+[0/2] Re-checking globbed directories...
+[1/5] Building CXX object CMakeFiles/infiniops.dir/generated/provider_assembly.cc.o
+[2/5] Linking CXX shared library libinfiniops.so
+[3/5] Linking CXX executable infiniops_shared_suites
+[4/5] Building CXX object CMakeFiles/infiniops_runtime_tests.dir/tests/test_runtime.cc.o
+[5/5] Linking CXX executable infiniops_runtime_tests

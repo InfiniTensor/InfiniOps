@@ -1,0 +1,8 @@
+ENABLED cpu=1 nvidia=1 moore=0
+row_nvidia_fixed0 THROW invalid_argument requested operator implementation is not active
+row_nvidia_automatic RETURN false
+copy_cpu_fixed0 THROW invalid_argument requested operator implementation is not active
+copy_cpu_automatic RETURN false
+row_moore_fixed0 RETURN false
+row_moore_automatic RETURN false
+copy_nvidia_fixed0 RETURN true

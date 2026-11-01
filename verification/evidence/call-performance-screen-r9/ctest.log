@@ -1,0 +1,56 @@
+[OUTPUT] 
+Internal ctest changing into directory: /home/whj/infiniops-validation-20261031/lm-native-a100-r1/build
+
+[HANDLER_OUTPUT] 
+Test project /home/whj/infiniops-validation-20261031/lm-native-a100-r1/build
+
+      Start  1: lm_native_cpu_public_api
+ 1/23 Test  #1: lm_native_cpu_public_api ............   Passed    0.05 sec
+      Start  2: add_public_matrix_nvidia
+ 2/23 Test  #2: add_public_matrix_nvidia ............   Passed    0.61 sec
+      Start  3: add_public_matrix_cpu
+ 3/23 Test  #3: add_public_matrix_cpu ...............   Passed    0.05 sec
+      Start  4: lm_config_protocol_cpu
+ 4/23 Test  #4: lm_config_protocol_cpu ..............   Passed    0.05 sec
+      Start  5: lm_capability_domains
+ 5/23 Test  #5: lm_capability_domains ...............   Passed    0.05 sec
+      Start  6: lm_config_protocol_nvidia
+ 6/23 Test  #6: lm_config_protocol_nvidia ...........   Passed    0.70 sec
+      Start  7: lm_compatibility_protocol
+ 7/23 Test  #7: lm_compatibility_protocol ...........   Passed    0.00 sec
+      Start  8: legacy_prepared_execution_binding
+ 8/23 Test  #8: legacy_prepared_execution_binding ...   Passed    0.00 sec
+      Start  9: legacy_configuration_ownership
+ 9/23 Test  #9: legacy_configuration_ownership ......   Passed    0.00 sec
+      Start 10: pinned_native_execution_overloads
+10/23 Test #10: pinned_native_execution_overloads ...   Passed    0.00 sec
+      Start 11: contract_codegen_boundaries
+11/23 Test #11: contract_codegen_boundaries .........   Passed    0.06 sec
+      Start 12: compatibility_codegen_boundaries
+12/23 Test #12: compatibility_codegen_boundaries ....   Passed    0.19 sec
+      Start 13: native_migration_boundaries
+13/23 Test #13: native_migration_boundaries .........   Passed    0.08 sec
+      Start 14: private_add_adaptation_boundaries
+14/23 Test #14: private_add_adaptation_boundaries ...   Passed    0.18 sec
+      Start 15: sdk_verification_boundaries
+15/23 Test #15: sdk_verification_boundaries .........   Passed    0.06 sec
+      Start 16: test_lm_native_attention_sampling
+16/23 Test #16: test_lm_native_attention_sampling ...   Passed    0.59 sec
+      Start 17: test_lm_native_nvidia
+17/23 Test #17: test_lm_native_nvidia ...............   Passed    0.62 sec
+      Start 18: test_lm_native_resource_protocol
+18/23 Test #18: test_lm_native_resource_protocol ....   Passed    0.59 sec
+      Start 19: test_lm_native_state
+19/23 Test #19: test_lm_native_state ................   Passed    0.62 sec
+      Start 20: test_lm_native_w4
+20/23 Test #20: test_lm_native_w4 ...................   Passed    0.57 sec
+      Start 21: lm_instance_protocol
+21/23 Test #21: lm_instance_protocol ................   Passed    0.57 sec
+      Start 22: public_shared_suites
+22/23 Test #22: public_shared_suites ................   Passed    0.05 sec
+      Start 23: verification_unit_tests
+23/23 Test #23: verification_unit_tests .............   Passed    1.25 sec
+
+100% tests passed, 0 tests failed out of 23
+
+Total Test time (real) =   6.96 sec

@@ -1,0 +1,8 @@
+[
+  "objdump",
+  "-d",
+  "-C",
+  "--start-address=5246448",
+  "--stop-address=5247242",
+  "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so"
+]

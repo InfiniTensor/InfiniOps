@@ -1,0 +1,176 @@
+{
+  "qualification": "NOT_EVALUATED",
+  "source_sha256": "bc1e6ea0a2a6d31d55f8bbc7cd92232f84bc832df29bab4a300b164a386a8a65",
+  "source": "/home/whj/infiniops-validation-20261031/test_add_public_matrix-r3.cc",
+  "commands": [
+    {
+      "label": "old-compile",
+      "argv": [
+        "/usr/bin/g++",
+        "-std=c++17",
+        "-O3",
+        "-DNDEBUG",
+        "-fopenmp",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-DINFINIOPS_TEST_CUDA=1",
+        "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/test_add_public_matrix-r3.cc",
+        "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r3/old-matrix"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 10.226561847142875,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "old-ldd",
+      "argv": [
+        "ldd",
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r3/old-matrix"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.007833937183022499,
+      "log_sha256": "e50b21f8edfa6eceb818dd2a98c85999c4bee06d438dd46ebe6cc8df8b95940f"
+    },
+    {
+      "label": "old-cpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r3/old-matrix",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.0638433126732707,
+      "log_sha256": "c21ac720754ff3c2646d6b59ef1243ad71e96727adb7d86f0cc1fa804d00a9c0"
+    },
+    {
+      "label": "old-gpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r3/old-matrix",
+        "gpu"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.6145757315680385,
+      "log_sha256": "04a8450658c009b76aee7a605262a422875419647f977ae4c9ccdba9d4f1787c"
+    },
+    {
+      "label": "r7-compile",
+      "argv": [
+        "/usr/bin/g++",
+        "-std=c++17",
+        "-O3",
+        "-DNDEBUG",
+        "-fopenmp",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-DINFINIOPS_TEST_CUDA=1",
+        "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/test_add_public_matrix-r3.cc",
+        "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r3/r7-matrix"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 11.127814932726324,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "r7-ldd",
+      "argv": [
+        "ldd",
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r3/r7-matrix"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.007911213673651218,
+      "log_sha256": "da4ade7bef815c9f7119ea68411810c995a77652446b6c493bd9a132373db54e"
+    },
+    {
+      "label": "r7-cpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r3/r7-matrix",
+        "cpu"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.06371979974210262,
+      "log_sha256": "c21ac720754ff3c2646d6b59ef1243ad71e96727adb7d86f0cc1fa804d00a9c0"
+    },
+    {
+      "label": "r7-gpu",
+      "argv": [
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r3/r7-matrix",
+        "gpu"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.6646057302132249,
+      "log_sha256": "04a8450658c009b76aee7a605262a422875419647f977ae4c9ccdba9d4f1787c"
+    }
+  ],
+  "artifacts": {
+    "old": {
+      "prefix": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk",
+      "before": {
+        "ops": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      },
+      "cpu": {
+        "status": "PASS",
+        "device": "cpu",
+        "dtypes": 12,
+        "cases": 164,
+        "partial_overlap_qualified": false,
+        "performance_qualified": false
+      },
+      "gpu": {
+        "status": "PASS",
+        "device": "gpu",
+        "dtypes": 12,
+        "cases": 164,
+        "partial_overlap_qualified": false,
+        "performance_qualified": false
+      },
+      "after": {
+        "ops": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      }
+    },
+    "r7": {
+      "prefix": "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk",
+      "before": {
+        "ops": "ed94c43e52a60e4e16698afe4ec5e3a00ee7f553b142dcabdb5f51c0aa622eab",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      },
+      "cpu": {
+        "status": "PASS",
+        "device": "cpu",
+        "dtypes": 12,
+        "cases": 164,
+        "partial_overlap_qualified": false,
+        "performance_qualified": false
+      },
+      "gpu": {
+        "status": "PASS",
+        "device": "gpu",
+        "dtypes": 12,
+        "cases": 164,
+        "partial_overlap_qualified": false,
+        "performance_qualified": false
+      },
+      "after": {
+        "ops": "ed94c43e52a60e4e16698afe4ec5e3a00ee7f553b142dcabdb5f51c0aa622eab",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      }
+    }
+  },
+  "status": "PASS"
+}

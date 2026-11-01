@@ -1,0 +1,60 @@
+{
+  "candidate": {
+    "binary_sha256": "18168a54c847faa4b290b643f14f73f8a48e186273226dbec636348b5414a8b4",
+    "libraries": {
+      "libinfiniops.so": {
+        "path": "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/sdk/lib/libinfiniops.so",
+        "sha256": "892e5d266405d1279c297dcf4deab476dfe6cf2fc38e509c67a03a954c0092c3"
+      },
+      "libinfinirt.so": {
+        "path": "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/sdk/lib/libinfinirt.so",
+        "sha256": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      },
+      "libtvm_ffi.so": {
+        "path": "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/sdk/lib/libtvm_ffi.so",
+        "sha256": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be"
+      },
+      "sampling.so": {
+        "path": "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/sdk/lib/sampling.so",
+        "sha256": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      }
+    },
+    "run_environment": {
+      "CUDA_VISIBLE_DEVICES": "0",
+      "LD_LIBRARY_PATH": "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/sdk/lib:/usr/local/cuda-12.9/lib64",
+      "OMP_DYNAMIC": "FALSE",
+      "OMP_MAX_ACTIVE_LEVELS": "1",
+      "OMP_NUM_THREADS": "1"
+    },
+    "sdk": "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/sdk"
+  },
+  "legacy": {
+    "binary_sha256": "c58e72bec42cbf6e8331111e03edacf378ffb02fd672ad2d09923f26bce01d71",
+    "libraries": {
+      "libinfiniops.so": {
+        "path": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfiniops.so",
+        "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+      },
+      "libinfinirt.so": {
+        "path": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libinfinirt.so",
+        "sha256": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      },
+      "libtvm_ffi.so": {
+        "path": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libtvm_ffi.so",
+        "sha256": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be"
+      },
+      "sampling.so": {
+        "path": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/sampling.so",
+        "sha256": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      }
+    },
+    "run_environment": {
+      "CUDA_VISIBLE_DEVICES": "0",
+      "LD_LIBRARY_PATH": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib:/usr/local/cuda-12.9/lib64",
+      "OMP_DYNAMIC": "FALSE",
+      "OMP_MAX_ACTIVE_LEVELS": "1",
+      "OMP_NUM_THREADS": "1"
+    },
+    "sdk": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk"
+  }
+}

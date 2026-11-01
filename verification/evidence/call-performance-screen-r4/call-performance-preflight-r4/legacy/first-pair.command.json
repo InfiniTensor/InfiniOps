@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "/home/whj/infiniops-validation-20261031/call-performance-preflight-r4/legacy/bench_lm_call",
+    "--device",
+    "all"
+  ],
+  "elapsed_seconds": 0.809788703918457,
+  "exit_code": 0,
+  "started_unix": 1793478940.630726
+}

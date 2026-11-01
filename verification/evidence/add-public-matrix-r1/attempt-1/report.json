@@ -1,0 +1,44 @@
+{
+  "qualification": "NOT_EVALUATED",
+  "source_sha256": "b58ed4f81f48771bb5ca7d07d95b14e32448ad231b83d75147bfb4d54de198a7",
+  "source": "/home/whj/infiniops-validation-20261031/test_add_public_matrix-r1.cc",
+  "commands": [
+    {
+      "label": "old-compile",
+      "argv": [
+        "/usr/bin/g++",
+        "-std=c++17",
+        "-O3",
+        "-DNDEBUG",
+        "-fopenmp",
+        "-D_GLIBCXX_USE_CXX11_ABI=0",
+        "-DINFINIOPS_TEST_CUDA=1",
+        "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+        "-I/usr/local/cuda-12.9/include",
+        "/home/whj/infiniops-validation-20261031/test_add_public_matrix-r1.cc",
+        "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+        "-linfiniops",
+        "-linfinirt",
+        "-L/usr/local/cuda-12.9/lib64",
+        "-lcudart",
+        "-o",
+        "/home/whj/infiniops-validation-20261031/add-public-matrix-r1/old-matrix"
+      ],
+      "exit_code": 1,
+      "elapsed_seconds": 1.4159220745787024,
+      "log_sha256": "88675c516d6cc7219872bbcbf35a1551b1ef4d0b0b829fa44ebf9daf550a368a"
+    }
+  ],
+  "artifacts": {
+    "old": {
+      "prefix": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk",
+      "before": {
+        "ops": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+        "rt": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a"
+      }
+    }
+  },
+  "status": "FAIL",
+  "error": "/home/whj/infiniops-validation-20261031/test_add_public_matrix-r1.cc: In lambda function:\n/home/whj/infiniops-validation-20261031/test_add_public_matrix-r1.cc:521:14: warning: ISO C++ says that these are ambiguous, even though the worst conversion for the first is better than the worst conversion for the second:\n  521 |       (*plan)(handle, a, b, 2.0, result);\n      |       ~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~\nIn file included from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/operator_call_instantiations.h:10,\n                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/ops.h:5,\n                 from /home/whj/infiniops-validation-20261031/test_add_public_matrix-r1.cc:4:\n/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:416:8: note: candidate 1: \u2018void infini::ops::Operator<Key, device_type, implementation_index>::operator()(const Args& ...) const [with Args = {{anonymous}::OwnedHandle, infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView}; Key = infini::ops::Add; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]\u2019\n  416 |   void operator()(const Args&... args) const {\n      |        ^~~~~~~~\n/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:406:8: note: candidate 2: \u2018void infini::ops::Operator<Key, device_type, implementation_index>::operator()(const infini::ops::Handle&, const Args& ...) [with Args = {infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView}; Key = infini::ops::Add; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]\u2019\n  406 |   void operator()(const Handle& handle, const Args&... args) {\n      |        ^~~~~~~~\n/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h: In instantiation of \u2018void infini::ops::Operator<Key, device_type, implementation_index>::operator()(const Args& ...) const [with Args = {{anonymous}::OwnedHandle, infini::rt::TensorView, infini::rt::TensorView, double, infini::rt::TensorView}; Key = infini::ops::Add; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]\u2019:\n/home/whj/infiniops-validation-20261031/test_add_public_matrix-r1.cc:521:14:   required from here\n/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:417:44: error: no match for call to \u2018(const infini::ops::Add) (const {anonymous}::OwnedHandle&, const infini::rt::TensorView&, const infini::rt::TensorView&, const double&, const infini::rt::TensorView&)\u2019\n  417 |     return (*static_cast<const Key*>(this))(args...);\n      |            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~\nIn file included from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/operator_call_instantiations.h:12:\n/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/base/add.h:51:16: note: candidate: \u2018virtual void infini::ops::Add::operator()(infini::ops::Tensor, infini::ops::Tensor, double, infini::ops::Tensor) const\u2019\n   51 |   virtual void operator()(const Tensor input, const Tensor other,\n      |                ^~~~~~~~\n/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/base/add.h:51:16: note:   candidate expects 4 arguments, 5 provided\n/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/base/add.h:54:8: note: candidate: \u2018void infini::ops::Add::operator()(infini::ops::Tensor, infini::ops::Tensor, infini::ops::Tensor) const\u2019\n   54 |   void operator()(const Tensor input, const Tensor other, Tensor out) const {\n      |        ^~~~~~~~\n/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/base/add.h:54:8: note:   candidate expects 3 arguments, 5 provided\n"
+}

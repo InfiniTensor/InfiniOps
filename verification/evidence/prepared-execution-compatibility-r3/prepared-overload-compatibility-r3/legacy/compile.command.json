@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "g++",
+    "-std=c++17",
+    "-O2",
+    "-D_GLIBCXX_USE_CXX11_ABI=0",
+    "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+    "-I/usr/local/cuda-12.9/include",
+    "/home/whj/infiniops-validation-20261031/prepared-scalar-r3-input/overloads.cc",
+    "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+    "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+    "-linfiniops",
+    "-linfinirt",
+    "-o",
+    "/home/whj/infiniops-validation-20261031/prepared-overload-compatibility-r3/legacy/probe"
+  ],
+  "elapsed_seconds": 1.8281970024108887,
+  "exit_code": 0,
+  "started_unix": 1793476990.2926583
+}

@@ -1,0 +1,7 @@
+#pragma once
+// The installed SDK owns its compatibility protocol. Do not infer it from
+// leftover headers or another SDK's include directories.
+#ifdef INFINIOPS_ENABLE_LM_COMPAT
+#undef INFINIOPS_ENABLE_LM_COMPAT
+#endif
+#cmakedefine01 INFINIOPS_ENABLE_LM_COMPAT

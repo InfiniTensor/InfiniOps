@@ -1,0 +1,10 @@
+{
+  "status": "LOCAL_HASHES_VERIFIED",
+  "sdk_qualified": false,
+  "files_verified": 722,
+  "archive_sha256": "d8a8ed4c64b07e39467d770a7dd5f40de0bc7b986e413315dc288065ae72f1fe",
+  "archive_bytes": 1100632,
+  "candidate_ops_sha256": "50017bee6384d3c82c545ecb128539ff98f6972ce1bea9d4280542d64baea822",
+  "candidate_source_sha256": "a8628dcccc9b120750aa79556da3a931d8564d6ef6d213992dfc1c9d8b27b96d",
+  "preserved_failure": "first r19 build: non-catalog Conv1d inherited configuration hook required incomplete ExecutionFamily; r20 fixed generic PlanState transfer and added regression"
+}

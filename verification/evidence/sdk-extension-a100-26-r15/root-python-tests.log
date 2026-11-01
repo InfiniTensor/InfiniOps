@@ -1,0 +1,33 @@
+test_catalog_duplicate_and_stale_owned_outputs (test_codegen.ContractTests.test_catalog_duplicate_and_stale_owned_outputs) ... ok
+test_duplicate_fields_unknown_fields_types_and_keywords (test_codegen.ContractTests.test_duplicate_fields_unknown_fields_types_and_keywords) ... ok
+test_duplicate_registration_anchor_rejected (test_codegen.ContractTests.test_duplicate_registration_anchor_rejected) ... ok
+test_helper_translation_unit_needs_no_anchor (test_codegen.ContractTests.test_helper_translation_unit_needs_no_anchor) ... ok
+test_missing_suite_is_failure (test_codegen.ContractTests.test_missing_suite_is_failure) ... ok
+test_single_source_defaults_and_hash (test_codegen.ContractTests.test_single_source_defaults_and_hash) ... ok
+test_unknown_contract_rule_is_rejected (test_codegen.ContractTests.test_unknown_contract_rule_is_rejected) ... ok
+test_zero_attribute_contract (test_codegen.ContractTests.test_zero_attribute_contract) ... ok
+test_cache_removal_preserves_typed_configuration (test_compat_codegen.CompatibilityGenerationTests.test_cache_removal_preserves_typed_configuration) ... ok
+test_fixed_53_generate_once_without_legacy_dispatch (test_compat_codegen.CompatibilityGenerationTests.test_fixed_53_generate_once_without_legacy_dispatch) ... ok
+test_generated_bridge_incremental_stability_and_owned_cleanup (test_compat_codegen.CompatibilityGenerationTests.test_generated_bridge_incremental_stability_and_owned_cleanup) ... ok
+test_optional_list_and_defaults_preserve_formal_types (test_compat_codegen.CompatibilityGenerationTests.test_optional_list_and_defaults_preserve_formal_types) ... ok
+test_unknown_type_and_missing_signatures_fail (test_compat_codegen.CompatibilityGenerationTests.test_unknown_type_and_missing_signatures_fail) ... ok
+test_changed_native_and_public_bytes_rejected (test_native_migration.NativeMigrationTests.test_changed_native_and_public_bytes_rejected) ... ok
+test_dispatch_cannot_be_declared_an_ordinary_source (test_native_migration.NativeMigrationTests.test_dispatch_cannot_be_declared_an_ordinary_source) ... ok
+test_duplicate_registration_rejected (test_native_migration.NativeMigrationTests.test_duplicate_registration_rejected) ... ok
+test_integrity_and_extra_old_dispatch_rejected (test_native_migration.NativeMigrationTests.test_integrity_and_extra_old_dispatch_rejected) ... ok
+test_omitted_provider_and_changed_capabilities_rejected (test_native_migration.NativeMigrationTests.test_omitted_provider_and_changed_capabilities_rejected) ... ok
+test_path_escape_and_symlink_inputs_rejected (test_native_migration.NativeMigrationTests.test_path_escape_and_symlink_inputs_rejected) ... ok
+test_registration_platform_prelude_stale_cleanup_and_incremental (test_native_migration.NativeMigrationTests.test_registration_platform_prelude_stale_cleanup_and_incremental) ... ok
+test_dot_segments_and_reports_inside_inputs_rejected (test_verify_sdk.EvidenceTests.test_dot_segments_and_reports_inside_inputs_rejected) ... ok
+test_existing_report_rejected (test_verify_sdk.EvidenceTests.test_existing_report_rejected) ... ok
+test_existing_work_rejected (test_verify_sdk.EvidenceTests.test_existing_work_rejected) ... ok
+test_failure_retains_report_and_log (test_verify_sdk.EvidenceTests.test_failure_retains_report_and_log) ... ok
+test_installed_header_corruption_rejected (test_verify_sdk.EvidenceTests.test_installed_header_corruption_rejected) ... ok
+test_linux_shared_library_identity_path (test_verify_sdk.EvidenceTests.test_linux_shared_library_identity_path) ... ok
+test_nested_report_rejected (test_verify_sdk.EvidenceTests.test_nested_report_rejected) ... ok
+test_publish_exclusive (test_verify_sdk.EvidenceTests.test_publish_exclusive) ... ok
+
+----------------------------------------------------------------------
+Ran 28 tests in 0.163s
+
+OK

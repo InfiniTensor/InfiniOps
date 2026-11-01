@@ -1,0 +1,6 @@
+PASS copy_cpu checks=10 config_clones=0
+PASS row_l2_nvidia checks=10 config_clones=0
+PASS bicubic_cpu_api_only checks=10 config_clones=0
+PASS bicubic_nvidia_api_only checks=10 config_clones=0
+PASS add_absent_other_device checks=10 config_clones=0
+PASS capability_protocol_checks=50 executed_kernels=0 sdk_qualified=false

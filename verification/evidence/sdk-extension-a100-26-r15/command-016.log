@@ -1,0 +1,4 @@
+provider=external.cpu.add.reverse shared_cases=4 shared_negative_cases=2
+provider=external.cpu.add.reverse shared_cases=4 shared_negative_cases=2
+PASS installed provider SDK mixed custom+global registry
+PASS installed provider SDK shared suite

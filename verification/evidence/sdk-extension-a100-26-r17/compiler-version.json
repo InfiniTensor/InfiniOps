@@ -1,0 +1,14 @@
+{
+  "command": [
+    "/usr/bin/g++",
+    "--version"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 0.0016377363353967667,
+  "exit_code": 0,
+  "expected_rejection": null,
+  "expected_result_observed": true,
+  "label": "compiler-version",
+  "log": "compiler-version.log",
+  "log_sha256": "78b5d66fa8e53c3cfadb14889dfb5936f1c58888ad49c019e15d3dc59fc64e30"
+}

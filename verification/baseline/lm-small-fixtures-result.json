@@ -1,0 +1,158 @@
+{
+  "artifact": {
+    "archive": ".cache/small-fixture-legacy-r5-evidence.tar.gz",
+    "bytes": 10153737,
+    "files": 196,
+    "remote_archive": "/home/whj/infiniops-validation-20261031/small-fixture-legacy-r5-evidence.tar.gz",
+    "sha256": "78aa91368ad349143f566b90c32575b8b53eb103b13f8d42b1439d4463ae1cf0"
+  },
+  "cases": [
+    {
+      "cache": {
+        "max_cache_len": 256,
+        "type": "static"
+      },
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "checkpoint_sha256": "e53beb12e100c535014a3141e73da974563352336e0ed3430d54b2af0dad8e40",
+      "config_sha256": "2e6d28098de8cfe1610cd97a158dbbfd8f2bd0303b0e2f9baf4e8e2511c3d288",
+      "cpu_verified_native_weight_count": 45,
+      "derived_weight_count": 4,
+      "family": "moe",
+      "fixture_manifest_sha256": "0e4c7b696227aabcf4e75ead00b2e3bf88a7b2c845a2cacc88b0e924b871c1eb",
+      "generated_token_ids": [
+        450,
+        383,
+        39,
+        473,
+        385,
+        248,
+        456,
+        389
+      ],
+      "graph": false,
+      "lock_sha256": "5a388151b09d7128ab6a296eb57d2b8b5731adfad95e8839407482c5cb28b174",
+      "model_type": "qwen3_moe",
+      "new_tokens_per_session": 8,
+      "output_evidence": "Full logits, greedy token IDs and native execution report",
+      "raw_weight_count": 45,
+      "report_path": ".cache/small-fixture-legacy-r5-evidence/small-fixture-legacy-r5/moe/report.json",
+      "report_sha256": "63a37991599e5703c2fdca9d14045c25d023b430b23779b51a20cfef8cc5dcba",
+      "schema_path": ".cache/small-fixture-legacy-r5-evidence/small-fixture-assets-r1/moe/fixture-schema.json",
+      "schema_sha256": "38a928fef5452522eba84e28fbdbe59ea64fd5fa2ed2722eba86e835b3af75e1",
+      "seed": 20261101,
+      "sessions": 2,
+      "tensor_parallel_size": 1
+    },
+    {
+      "cache": {
+        "block_size": 256,
+        "num_blocks": 8,
+        "state_row": 1,
+        "type": "paged"
+      },
+      "cache_reset_logits_bitwise_equal": null,
+      "cache_reset_token_ids_equal": true,
+      "checkpoint_sha256": "0954d98e4f6b1aac3004c90093fe1683775122bf7de2d96a888b25460988fbbb",
+      "config_sha256": "3ee5696d2faaf9a2a368c2b105230bedd095e0f760a8aa05aa10bf7d33ad4f2b",
+      "cpu_verified_native_weight_count": 58,
+      "derived_weight_count": 4,
+      "family": "gated_delta",
+      "fixture_manifest_sha256": "ef7cb52a6c2075de3ddba6521ae1629640ae220e670b99614e8d73a916e6fb9b",
+      "generated_token_ids": [
+        6,
+        367,
+        445,
+        38,
+        337,
+        111,
+        426,
+        205
+      ],
+      "graph": false,
+      "lock_sha256": "c3f753fd2273849f935b999fd2ba80b82794ad7845ee5212c0760ecce7c9cbda",
+      "model_type": "qwen3_next",
+      "new_tokens_per_session": 8,
+      "output_evidence": "Token IDs only: fixed public forward_raw lacks mamba state indices; public forward discards logits/report",
+      "raw_weight_count": 54,
+      "report_path": ".cache/small-fixture-legacy-r5-evidence/small-fixture-legacy-r5/gated_delta/report.json",
+      "report_sha256": "a03ab23c2c14910a2342a22b3a1d9a980ed86d6060382e8619efde7ed582d5ee",
+      "schema_path": ".cache/small-fixture-legacy-r5-evidence/small-fixture-assets-r1/gated_delta/fixture-schema.json",
+      "schema_sha256": "359fa20833654ebe3b3871726797e72512dfd88520249d2e4cbc23db7aec4309",
+      "seed": 20261101,
+      "sessions": 2,
+      "tensor_parallel_size": 1
+    },
+    {
+      "cache": {
+        "max_cache_len": 256,
+        "type": "static"
+      },
+      "cache_reset_logits_bitwise_equal": true,
+      "cache_reset_token_ids_equal": true,
+      "checkpoint_sha256": "2985464990df46d9d3eb39836e2cb8accd17f6cda78815f9da16ea699b5fa7a3",
+      "config_sha256": "8aac7f34f95f9677e0ca6eebec7c551f4a11e076db76762c92bef30ab37342ae",
+      "cpu_verified_native_weight_count": 23,
+      "derived_weight_count": 0,
+      "family": "mamba",
+      "fixture_manifest_sha256": "f80714bc2730ac177d93ab7e8eeaf54cef19feaa8b2aaac2856315f1cd872283",
+      "generated_token_ids": [
+        287,
+        214,
+        391,
+        5,
+        106,
+        194,
+        111,
+        435
+      ],
+      "graph": false,
+      "lock_sha256": "38682ca63db71b9cadcc8552aec806198e4cfc1e5e85af19ce28784f7f3842e2",
+      "model_type": "mamba",
+      "new_tokens_per_session": 8,
+      "output_evidence": "Full logits, greedy token IDs and native execution report",
+      "raw_weight_count": 23,
+      "report_path": ".cache/small-fixture-legacy-r5-evidence/small-fixture-legacy-r5/mamba/report.json",
+      "report_sha256": "caf7899c78282091272c2354c92cd89098207dfeaf0c3c562d319a9f7e065c4d",
+      "schema_path": ".cache/small-fixture-legacy-r5-evidence/small-fixture-assets-r1/mamba/fixture-schema.json",
+      "schema_sha256": "3d861e4bca649e11f7c4cb41fa89f6896da9a6a7b664b59da6414a67058485a8",
+      "seed": 20261101,
+      "sessions": 2,
+      "tensor_parallel_size": 1
+    }
+  ],
+  "coverage_gaps": [
+    "Synthetic TP1 eager only; TP2 and Graph for these mechanisms remain untested",
+    "GatedDelta logits and native execution_report unavailable through fixed public forward; token-only evidence",
+    "Quantized AWQ/GPTQ checkpoints have not run",
+    "Real multimodal visual input has not run",
+    "qwen3_vl is text-only in this fixed LM: conditional model constructs language_model without a visual branch",
+    "Candidate fixture comparison pending authorized candidate wheel"
+  ],
+  "failures_retained": [
+    "r1: worker-owned GPU weight readback denied",
+    "r2: missing recurrent indices in runner",
+    "r3: CPU audit incorrectly selected paged cache",
+    "r4: fixed public forward_raw lacks recurrent-index arguments"
+  ],
+  "format_version": 1,
+  "lm_revision": "1b005e15ad3a0f965935a645d46f3b69abe12314",
+  "method": [
+    "Native CPU parameter layouts define deterministic PCG64 real safetensors checkpoint",
+    "Original CPU loader plus native finalizer and every required native tensor SHA verified; derived expert backing aliases excluded from raw checkpoint",
+    "Original GPU loader plus native finalizer and genuine public forward execution",
+    "Whole frozen wheel archive and extracted Python/native file tree verified before and after",
+    "Repeated request after original reset_cache; full logits for MoE/Mamba and token IDs only for GatedDelta"
+  ],
+  "qwen3_vl_source_evidence": "InfiniLM/csrc/models/qwen3_vl/qwen3_vl_for_conditional_generation.cpp:14-33",
+  "scope": "Old installed LM wheel only; synthetic production mechanisms, no pretrained quality, performance, general model acceptance or candidate comparison",
+  "sdk_qualified": false,
+  "skip_load": false,
+  "source_and_scripts_modified": false,
+  "status": "SYNTHETIC_MECHANISM_BASELINES_RECORDED",
+  "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+  "wheel_tree": {
+    "file_count": 102,
+    "manifest_sha256": "da2d0b8e2688f213eade48d814b5fb0baf5a9e24e26a01fbf9769d1e8da0f85b"
+  }
+}

@@ -1,0 +1,259 @@
+{
+  "artifact_manifest": {
+    "local_evidence": ".cache/legacy-sdk-r2-evidence/artifacts.lock.json",
+    "remote_evidence": "/home/whj/infiniops-validation-20261031/baseline-inputs-r2/artifacts.lock.json",
+    "sha256": "76ff3d26f11ab7e203f5ed1ce3e252923b5c4331c056e0f24d1277d01fcc80ff"
+  },
+  "build_parameters": {
+    "build_type": "Release",
+    "cmake_version": "3.31.6",
+    "cuda_architectures": [
+      80
+    ],
+    "cuda_version": "12.9",
+    "gcc_version": "13.3",
+    "glibcxx_cxx11_abi": 0,
+    "linked": true,
+    "native_flash_attention": true,
+    "native_marlin": true,
+    "operator_call_instantiations": true,
+    "profile": "scripts/configs/infiniops_ops_nvidia_dense_sampling_torch_free.json",
+    "torch": false
+  },
+  "components": {
+    "cutlass": {
+      "file_count": 6880,
+      "provenance": {
+        "filename": "087c84df83d254b5fb295a7a408f1a1d554085cf.tar.gz",
+        "repository": "NVIDIA/cutlass",
+        "revision": "087c84df83d254b5fb295a7a408f1a1d554085cf",
+        "sha256": "99340f7a8c87f5295b91aecf8295df6693ad954807672c3869a7fb3d0084f709",
+        "size_in_bytes": 39277663,
+        "url": "https://codeload.github.com/NVIDIA/cutlass/tar.gz/087c84df83d254b5fb295a7a408f1a1d554085cf"
+      },
+      "source_manifest_sha256": "4e3b9f5cd06f3e35f7d1da3ca2115361ba57769ef6ffc83f40d217e85b093513"
+    },
+    "flash_attention": {
+      "file_count": 970,
+      "provenance": {
+        "filename": "060c9188beec3a8b62b33a3bfa6d5d2d44975fab.tar.gz",
+        "repository": "Dao-AILab/flash-attention",
+        "revision": "060c9188beec3a8b62b33a3bfa6d5d2d44975fab",
+        "sha256": "64391cfec73fc5a25932b2c0c2fb3b4d9f97af001164e5220af21049fc17e04e",
+        "size_in_bytes": 5969185,
+        "url": "https://codeload.github.com/Dao-AILab/flash-attention/tar.gz/060c9188beec3a8b62b33a3bfa6d5d2d44975fab"
+      },
+      "source_manifest_sha256": "3c2708523b7c00a9a8a3b859ce2e2c8aa868056a07d2c921c2fcc8337be390a0"
+    },
+    "flash_attention_cutlass": {
+      "file_count": 6506,
+      "provenance": {
+        "filename": "dc4817921edda44a549197ff3a9dcf5df0636e7b.tar.gz",
+        "repository": "NVIDIA/cutlass",
+        "revision": "dc4817921edda44a549197ff3a9dcf5df0636e7b",
+        "sha256": "f2a3a9df5e6f010c8b02716aa2644a6f071827fafa606fac5f5241cab6a1ab56",
+        "size_in_bytes": 32964549,
+        "url": "https://codeload.github.com/NVIDIA/cutlass/tar.gz/dc4817921edda44a549197ff3a9dcf5df0636e7b"
+      },
+      "source_manifest_sha256": "d0ab7f7a48b8175b65d9370658b8512a1655591df8382a229e33ba3112e852a3"
+    },
+    "marlin": {
+      "file_count": 6113,
+      "provenance": {
+        "filename": "ffc4f08c8ee130d4ea6347c1bf31ffd4f8af28ab.tar.gz",
+        "repository": "vllm-project/vllm",
+        "revision": "ffc4f08c8ee130d4ea6347c1bf31ffd4f8af28ab",
+        "sha256": "d8f3d663347dff35ea8123d3eb570f67d2dd6c4258ee8b8a8ec2996c42ada678",
+        "size_in_bytes": 38412123,
+        "url": "https://codeload.github.com/vllm-project/vllm/tar.gz/ffc4f08c8ee130d4ea6347c1bf31ffd4f8af28ab"
+      },
+      "source_manifest_sha256": "c14e995810bafe1b115ac537184a2aa880c48d5711325c9253f876c3d2d3b477"
+    },
+    "nccl": {
+      "file_count": 4,
+      "provenance": {
+        "complete_debian_package_verified": false,
+        "excluded_package_files": [
+          {
+            "path": "/usr/lib/x86_64-linux-gnu/libnccl_static.a",
+            "staged": false,
+            "status": "missing-unused-static-library"
+          }
+        ],
+        "files": {
+          "include/nccl.h": {
+            "sha256": "6be13b3dc8db2873ea41fb832a34f932df5f0f1c2fdf62cd2293ad272c41bfde",
+            "source": "/usr/include/nccl.h"
+          },
+          "lib/libnccl.so": {
+            "sha256": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+            "source": "/usr/lib/x86_64-linux-gnu/libnccl.so.2.27.3"
+          },
+          "licenses/libnccl-dev.copyright": {
+            "sha256": "0f0174a6b4e0b33ac26375bf729533075b32f4c51a5b6802a3d742d7dcdc9a76",
+            "source": "/usr/share/doc/libnccl-dev/copyright"
+          },
+          "licenses/libnccl2.copyright": {
+            "sha256": "0f0174a6b4e0b33ac26375bf729533075b32f4c51a5b6802a3d742d7dcdc9a76",
+            "source": "/usr/share/doc/libnccl2/copyright"
+          }
+        },
+        "packages": [
+          "libnccl-dev 2.27.3-1+cuda12.9",
+          "libnccl2 2.27.3-1+cuda12.9"
+        ],
+        "qualification": "deployment-input-only; no communication test",
+        "source": "installed Debian package subset; consumed files match dpkg metadata"
+      },
+      "source_manifest_sha256": "53fbeed5b5ccbf5d28b43b210d8ec7f9835679cf5947de3b72b5880eeef91162"
+    },
+    "nlohmann_json": {
+      "file_count": 54,
+      "provenance": {
+        "archive_root": "json",
+        "filename": "json-3.12.0.tar.xz",
+        "sha256": "42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa",
+        "size_in_bytes": 114576,
+        "url": "https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz"
+      },
+      "source_manifest_sha256": "4f79016b30d43f1670b068315199219df4d8a41286efc93ec463c52b55103d78"
+    },
+    "sampling": {
+      "file_count": 441,
+      "provenance": {
+        "archive_sha256_verified": false,
+        "installed_site": "/home/whj/infinilm-validation-next108-20261015-r1/venv/lib/python3.12/site-packages",
+        "original_wheel_archive": "not-acquired-by-this-reuse-path",
+        "record_sha256": "293d330035b6d88bf70f269a7be28db206693e2a8b6fb05639ee5b22e2d2a5a1",
+        "record_verified_native_entries": 441,
+        "runtime_sha256": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77",
+        "source": "deployed-fixed-binary-tree",
+        "unhashed_record_entries": [
+          "flashinfer_jit_cache-0.6.7+cu128.dist-info/RECORD",
+          "flashinfer_jit_cache/__pycache__/__init__.cpython-312.pyc",
+          "flashinfer_jit_cache/__pycache__/_build_meta.cpython-312.pyc"
+        ],
+        "verified_external_scripts_not_required_for_native_build": [],
+        "version": "0.6.7+cu128"
+      },
+      "source_manifest_sha256": "1aad6a922f58b8fbdd6b132391987c187c63c9baa23259792eba7790b5e38b73"
+    },
+    "tvm_ffi": {
+      "file_count": 266,
+      "provenance": {
+        "archive_sha256_verified": false,
+        "installed_site": "/home/whj/infinilm-validation-next108-20261015-r1/venv/lib/python3.12/site-packages",
+        "original_wheel_archive": "not-acquired-by-this-reuse-path",
+        "record_sha256": "0cccc2bfd428f62eaf4b657e166f8142703134fe24dd580aebf2c32793d04e9d",
+        "record_verified_native_entries": 266,
+        "runtime_sha256": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+        "source": "deployed-fixed-binary-tree",
+        "unhashed_record_entries": [
+          "apache_tvm_ffi-0.1.10.dist-info/RECORD",
+          "tvm_ffi/__pycache__/__init__.cpython-312.pyc",
+          "tvm_ffi/__pycache__/_convert.cpython-312.pyc",
+          "tvm_ffi/__pycache__/_dtype.cpython-312.pyc",
+          "tvm_ffi/__pycache__/_ffi_api.cpython-312.pyc",
+          "tvm_ffi/__pycache__/_optional_torch_c_dlpack.cpython-312.pyc",
+          "tvm_ffi/__pycache__/_tensor.cpython-312.pyc",
+          "tvm_ffi/__pycache__/_version.cpython-312.pyc",
+          "tvm_ffi/__pycache__/access_path.cpython-312.pyc",
+          "tvm_ffi/__pycache__/config.cpython-312.pyc",
+          "tvm_ffi/__pycache__/container.cpython-312.pyc",
+          "tvm_ffi/__pycache__/error.cpython-312.pyc",
+          "tvm_ffi/__pycache__/libinfo.cpython-312.pyc",
+          "tvm_ffi/__pycache__/module.cpython-312.pyc",
+          "tvm_ffi/__pycache__/registry.cpython-312.pyc",
+          "tvm_ffi/__pycache__/serialization.cpython-312.pyc",
+          "tvm_ffi/__pycache__/stream.cpython-312.pyc",
+          "tvm_ffi/__pycache__/structural.cpython-312.pyc",
+          "tvm_ffi/cpp/__pycache__/__init__.cpython-312.pyc",
+          "tvm_ffi/cpp/__pycache__/dtype.cpython-312.pyc",
+          "tvm_ffi/cpp/__pycache__/extension.cpython-312.pyc",
+          "tvm_ffi/cpp/__pycache__/nvrtc.cpython-312.pyc",
+          "tvm_ffi/dataclasses/__pycache__/__init__.cpython-312.pyc",
+          "tvm_ffi/dataclasses/__pycache__/c_class.cpython-312.pyc",
+          "tvm_ffi/dataclasses/__pycache__/field.cpython-312.pyc",
+          "tvm_ffi/dataclasses/__pycache__/py_class.cpython-312.pyc",
+          "tvm_ffi/stub/__pycache__/__init__.cpython-312.pyc",
+          "tvm_ffi/stub/__pycache__/cli.cpython-312.pyc",
+          "tvm_ffi/stub/__pycache__/codegen.cpython-312.pyc",
+          "tvm_ffi/stub/__pycache__/consts.cpython-312.pyc",
+          "tvm_ffi/stub/__pycache__/file_utils.cpython-312.pyc",
+          "tvm_ffi/stub/__pycache__/lib_state.cpython-312.pyc",
+          "tvm_ffi/stub/__pycache__/utils.cpython-312.pyc",
+          "tvm_ffi/testing/__pycache__/__init__.cpython-312.pyc",
+          "tvm_ffi/testing/__pycache__/_ffi_api.cpython-312.pyc",
+          "tvm_ffi/testing/__pycache__/testing.cpython-312.pyc",
+          "tvm_ffi/utils/__pycache__/__init__.cpython-312.pyc",
+          "tvm_ffi/utils/__pycache__/_build_optional_torch_c_dlpack.cpython-312.pyc",
+          "tvm_ffi/utils/__pycache__/embed_cubin.cpython-312.pyc",
+          "tvm_ffi/utils/__pycache__/kwargs_wrapper.cpython-312.pyc",
+          "tvm_ffi/utils/__pycache__/lockfile.cpython-312.pyc"
+        ],
+        "verified_external_scripts_not_required_for_native_build": [
+          {
+            "path": "../../../bin/tvm-ffi-config",
+            "record_hash_verified": false,
+            "staged": false,
+            "status": "missing-external-console-script-not-consumed"
+          },
+          {
+            "path": "../../../bin/tvm-ffi-stubgen",
+            "record_hash_verified": false,
+            "staged": false,
+            "status": "missing-external-console-script-not-consumed"
+          }
+        ],
+        "version": "0.1.10"
+      },
+      "source_manifest_sha256": "b2b8c88e06bd758c1e19de75f1d1ce31db3c73c4c8d70beb1aca25c21b7b574b"
+    }
+  },
+  "format_version": 1,
+  "generator_wheels": {
+    "format_version": 1,
+    "packages": [
+      {
+        "filename": "libclang-18.1.1-py2.py3-none-manylinux2010_x86_64.whl",
+        "name": "libclang",
+        "sha256": "c533091d8a3bbf7460a00cb6c1a71da93bffe148f172c7d03b1c31fbf8aa2a0b",
+        "url": "https://files.pythonhosted.org/packages/1d/fc/716c1e62e512ef1c160e7984a73a5fc7df45166f2ff3f254e71c58076f7c/libclang-18.1.1-py2.py3-none-manylinux2010_x86_64.whl",
+        "version": "18.1.1"
+      },
+      {
+        "filename": "packaging-25.0-py3-none-any.whl",
+        "name": "packaging",
+        "sha256": "29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484",
+        "url": "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl",
+        "version": "25.0"
+      },
+      {
+        "filename": "pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "name": "PyYAML",
+        "sha256": "ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc",
+        "url": "https://files.pythonhosted.org/packages/8b/9d/b3589d3877982d4f2329302ef98a8026e7f4443c765c46cfecc8858c6b4b/pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "version": "6.0.3"
+      },
+      {
+        "filename": "jinja2-3.1.6-py3-none-any.whl",
+        "name": "Jinja2",
+        "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+        "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+        "version": "3.1.6"
+      },
+      {
+        "filename": "markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "name": "MarkupSafe",
+        "sha256": "d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d",
+        "url": "https://files.pythonhosted.org/packages/3c/2e/8d0c2ab90a8c1d9a24f0399058ab8519a3279d1bd4289511d74e909f060e/markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "version": "3.0.3"
+      }
+    ],
+    "scope": "isolated legacy SDK build-time Python generators, not runtime/wheel qualification"
+  },
+  "kind": "legacy-a100-sdk-build-inputs",
+  "scope": "Fixed inputs for RT/Ops/CCL SDK build only; not LM, collective, model, or performance qualification",
+  "sdk_qualified": false,
+  "source_lock_sha256": "e6aecae860254c8f8adf4470534aa58c80764dfcd3669e5efe5ba8bffa724d25"
+}

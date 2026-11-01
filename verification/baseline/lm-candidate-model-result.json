@@ -1,0 +1,540 @@
+{
+  "format_version": 1,
+  "status": "REPRESENTATIVE_MODEL_BITWISE_EQUAL",
+  "sdk_qualified": false,
+  "scope": "Qwen3-14B one fixed prompt, 8 greedy tokens, BF16 static KV256, TP1/TP2 eager and Graph only; no performance/full-SDK/service qualification",
+  "cases": [
+    {
+      "name": "model-candidate-tp1-eager-r1",
+      "comparison": {
+        "baseline_report": "/home/whj/infiniops-validation-20261031/model-legacy-tp1-eager-r2/report.json",
+        "baseline_report_sha256": "cd17ce7d5521db3c9138f078abf1dd3300aa1729eba0cf31a0488ac2caf54bd9",
+        "candidate_report": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1/report.json",
+        "candidate_report_sha256": "237e5bfe140b79484a4c43e3cddc4e8ecf708f4e44c97f33c2772141a4576dd6",
+        "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+        "format_version": 1,
+        "generated_tokens_equal": true,
+        "graph": false,
+        "scope": "One locked representative model/configuration; no performance or general SDK qualification",
+        "sdk_qualified": false,
+        "shared_runtime_sha256": {
+          "libcublas.so.12.9.1.4": "d63456d94f1b8e2408a8a9538c8740eb474c9eba48a84f420b15e2e10fbcd048",
+          "libcublasLt.so.12.9.1.4": "96ddf4891ca4f4ed1475966783a9185df2abd64a81c3cc713b96d036696fc541",
+          "libcuda.so.595.71.05": "76e0d9678d41cf6b6ae71d18549d88a963d3d434f08108baa12457eb53ca88d6",
+          "libcudart.so.12.9.79": "256e6409e4f06f618e1fb53d4844a6b81cdded1013afa8ade40c22f99eb133b7",
+          "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+          "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+          "libnccl.so.2": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+          "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+          "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+        },
+        "status": "REPRESENTATIVE_BITWISE_EQUAL",
+        "steps": [
+          {
+            "baseline_sha256": "e753476e02bf89b23e4546a41a2b73d0ac9a380af8875a50389c7052508b28e6",
+            "bitwise_equal": true,
+            "candidate_sha256": "e753476e02bf89b23e4546a41a2b73d0ac9a380af8875a50389c7052508b28e6",
+            "index": 0
+          },
+          {
+            "baseline_sha256": "f6ca54a3802d2ba2a5417055676b62fbe44f049834a599110166908882de0ab2",
+            "bitwise_equal": true,
+            "candidate_sha256": "f6ca54a3802d2ba2a5417055676b62fbe44f049834a599110166908882de0ab2",
+            "index": 1
+          },
+          {
+            "baseline_sha256": "d1cffe25f4b2caa69b1845004dffdeeb60f3daa03245ad9557f3188b4072d313",
+            "bitwise_equal": true,
+            "candidate_sha256": "d1cffe25f4b2caa69b1845004dffdeeb60f3daa03245ad9557f3188b4072d313",
+            "index": 2
+          },
+          {
+            "baseline_sha256": "e17327d9af505369d321a391be82e8ab211b800d6732d48750e312e96f548dda",
+            "bitwise_equal": true,
+            "candidate_sha256": "e17327d9af505369d321a391be82e8ab211b800d6732d48750e312e96f548dda",
+            "index": 3
+          },
+          {
+            "baseline_sha256": "b6cc333b050e5b0613d8f8d474bd25d7783939c6a8a149ae54888b863dea0ee1",
+            "bitwise_equal": true,
+            "candidate_sha256": "b6cc333b050e5b0613d8f8d474bd25d7783939c6a8a149ae54888b863dea0ee1",
+            "index": 4
+          },
+          {
+            "baseline_sha256": "413f9e25716df4a658e3bf414b19dce35f0592eeb7eaa793ef83daba53c8b16c",
+            "bitwise_equal": true,
+            "candidate_sha256": "413f9e25716df4a658e3bf414b19dce35f0592eeb7eaa793ef83daba53c8b16c",
+            "index": 5
+          },
+          {
+            "baseline_sha256": "549e950ea2f05834d120c3cd23a35b6f9844584e8266d96c755ab24a52d60a8f",
+            "bitwise_equal": true,
+            "candidate_sha256": "549e950ea2f05834d120c3cd23a35b6f9844584e8266d96c755ab24a52d60a8f",
+            "index": 6
+          },
+          {
+            "baseline_sha256": "b47589db4fc5f26d2909e1a800af6e3da55f7ced7a5ba6875a8f10c97bdcac77",
+            "bitwise_equal": true,
+            "candidate_sha256": "b47589db4fc5f26d2909e1a800af6e3da55f7ced7a5ba6875a8f10c97bdcac77",
+            "index": 7
+          }
+        ],
+        "tensor_parallel_size": 1
+      },
+      "candidate_config": {
+        "cuda_root": "/usr/local/cuda-12.9",
+        "environment_lock": "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment.lock.json",
+        "graph": false,
+        "label": "candidate",
+        "max_cache_len": 256,
+        "model_lock": "/home/whj/infiniops-validation-20261031/model-inputs-r1/model.lock.json",
+        "nccl_library": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libnccl.so.2",
+        "nccl_sha256": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+        "new_tokens": 8,
+        "output_root": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1",
+        "prompt": "The capital of France is",
+        "tensor_parallel_size": 1,
+        "visible_devices": "0",
+        "wheel": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r1/dist/infinilm-0.1.0-cp312-cp312-linux_x86_64.whl",
+        "wheel_sha256": "3f228ef61cb6b61d0d0b637394cdf15b556cb2dea342152c260894dd7a13b81d"
+      },
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "generated_text": " Paris. What is the capital of the",
+      "candidate_decode_execution": {
+        "device_graph_segments": 0,
+        "fallback_reason": "graphs_disabled",
+        "host_segments": 0,
+        "mode": "eager",
+        "operator_count": 0
+      },
+      "baseline_decode_execution": {
+        "device_graph_segments": 0,
+        "fallback_reason": "graphs_disabled",
+        "host_segments": 0,
+        "mode": "eager",
+        "operator_count": 0
+      },
+      "candidate_project_library_paths": {
+        "_infinilm.cpython-312-x86_64-linux-gnu.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1/wheel-extracted/_infinilm.cpython-312-x86_64-linux-gnu.so",
+        "infinilm/_lib/libinfiniccl.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1/wheel-extracted/infinilm/_lib/libinfiniccl.so",
+        "infinilm/_lib/libinfinilm_runtime.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1/wheel-extracted/infinilm/_lib/libinfinilm_runtime.so",
+        "infinilm/_lib/libinfiniops.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1/wheel-extracted/infinilm/_lib/libinfiniops.so",
+        "infinilm/_lib/libinfinirt.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1/wheel-extracted/infinilm/_lib/libinfinirt.so",
+        "infinilm/_lib/libtvm_ffi.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1/wheel-extracted/infinilm/_lib/libtvm_ffi.so",
+        "infinilm/_lib/sampling.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-eager-r1/wheel-extracted/infinilm/_lib/sampling.so"
+      },
+      "model_and_environment_unchanged": true
+    },
+    {
+      "name": "model-candidate-tp1-graph-r1",
+      "comparison": {
+        "baseline_report": "/home/whj/infiniops-validation-20261031/model-legacy-tp1-graph-r2/report.json",
+        "baseline_report_sha256": "615cd1d967a90ce9170b235924b31b921b59bc3ad697ba57bd2d6c43a805cdc4",
+        "candidate_report": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1/report.json",
+        "candidate_report_sha256": "17eaae3ae0e60c442e56834bf56f82870b7b3608d7bdb9a0e89a7bf5640f7db8",
+        "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+        "format_version": 1,
+        "generated_tokens_equal": true,
+        "graph": true,
+        "scope": "One locked representative model/configuration; no performance or general SDK qualification",
+        "sdk_qualified": false,
+        "shared_runtime_sha256": {
+          "libcublas.so.12.9.1.4": "d63456d94f1b8e2408a8a9538c8740eb474c9eba48a84f420b15e2e10fbcd048",
+          "libcublasLt.so.12.9.1.4": "96ddf4891ca4f4ed1475966783a9185df2abd64a81c3cc713b96d036696fc541",
+          "libcuda.so.595.71.05": "76e0d9678d41cf6b6ae71d18549d88a963d3d434f08108baa12457eb53ca88d6",
+          "libcudart.so.12.9.79": "256e6409e4f06f618e1fb53d4844a6b81cdded1013afa8ade40c22f99eb133b7",
+          "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+          "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+          "libnccl.so.2": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+          "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+          "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+        },
+        "status": "REPRESENTATIVE_BITWISE_EQUAL",
+        "steps": [
+          {
+            "baseline_sha256": "e753476e02bf89b23e4546a41a2b73d0ac9a380af8875a50389c7052508b28e6",
+            "bitwise_equal": true,
+            "candidate_sha256": "e753476e02bf89b23e4546a41a2b73d0ac9a380af8875a50389c7052508b28e6",
+            "index": 0
+          },
+          {
+            "baseline_sha256": "f6ca54a3802d2ba2a5417055676b62fbe44f049834a599110166908882de0ab2",
+            "bitwise_equal": true,
+            "candidate_sha256": "f6ca54a3802d2ba2a5417055676b62fbe44f049834a599110166908882de0ab2",
+            "index": 1
+          },
+          {
+            "baseline_sha256": "d1cffe25f4b2caa69b1845004dffdeeb60f3daa03245ad9557f3188b4072d313",
+            "bitwise_equal": true,
+            "candidate_sha256": "d1cffe25f4b2caa69b1845004dffdeeb60f3daa03245ad9557f3188b4072d313",
+            "index": 2
+          },
+          {
+            "baseline_sha256": "e17327d9af505369d321a391be82e8ab211b800d6732d48750e312e96f548dda",
+            "bitwise_equal": true,
+            "candidate_sha256": "e17327d9af505369d321a391be82e8ab211b800d6732d48750e312e96f548dda",
+            "index": 3
+          },
+          {
+            "baseline_sha256": "b6cc333b050e5b0613d8f8d474bd25d7783939c6a8a149ae54888b863dea0ee1",
+            "bitwise_equal": true,
+            "candidate_sha256": "b6cc333b050e5b0613d8f8d474bd25d7783939c6a8a149ae54888b863dea0ee1",
+            "index": 4
+          },
+          {
+            "baseline_sha256": "413f9e25716df4a658e3bf414b19dce35f0592eeb7eaa793ef83daba53c8b16c",
+            "bitwise_equal": true,
+            "candidate_sha256": "413f9e25716df4a658e3bf414b19dce35f0592eeb7eaa793ef83daba53c8b16c",
+            "index": 5
+          },
+          {
+            "baseline_sha256": "549e950ea2f05834d120c3cd23a35b6f9844584e8266d96c755ab24a52d60a8f",
+            "bitwise_equal": true,
+            "candidate_sha256": "549e950ea2f05834d120c3cd23a35b6f9844584e8266d96c755ab24a52d60a8f",
+            "index": 6
+          },
+          {
+            "baseline_sha256": "b47589db4fc5f26d2909e1a800af6e3da55f7ced7a5ba6875a8f10c97bdcac77",
+            "bitwise_equal": true,
+            "candidate_sha256": "b47589db4fc5f26d2909e1a800af6e3da55f7ced7a5ba6875a8f10c97bdcac77",
+            "index": 7
+          }
+        ],
+        "tensor_parallel_size": 1
+      },
+      "candidate_config": {
+        "cuda_root": "/usr/local/cuda-12.9",
+        "environment_lock": "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment.lock.json",
+        "graph": true,
+        "label": "candidate",
+        "max_cache_len": 256,
+        "model_lock": "/home/whj/infiniops-validation-20261031/model-inputs-r1/model.lock.json",
+        "nccl_library": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libnccl.so.2",
+        "nccl_sha256": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+        "new_tokens": 8,
+        "output_root": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1",
+        "prompt": "The capital of France is",
+        "tensor_parallel_size": 1,
+        "visible_devices": "0",
+        "wheel": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r1/dist/infinilm-0.1.0-cp312-cp312-linux_x86_64.whl",
+        "wheel_sha256": "3f228ef61cb6b61d0d0b637394cdf15b556cb2dea342152c260894dd7a13b81d"
+      },
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "generated_text": " Paris. What is the capital of the",
+      "candidate_decode_execution": {
+        "device_graph_segments": 1,
+        "fallback_reason": "",
+        "host_segments": 0,
+        "mode": "device_graph",
+        "operator_count": 563
+      },
+      "baseline_decode_execution": {
+        "device_graph_segments": 1,
+        "fallback_reason": "",
+        "host_segments": 0,
+        "mode": "device_graph",
+        "operator_count": 563
+      },
+      "candidate_project_library_paths": {
+        "_infinilm.cpython-312-x86_64-linux-gnu.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1/wheel-extracted/_infinilm.cpython-312-x86_64-linux-gnu.so",
+        "infinilm/_lib/libinfiniccl.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1/wheel-extracted/infinilm/_lib/libinfiniccl.so",
+        "infinilm/_lib/libinfinilm_runtime.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1/wheel-extracted/infinilm/_lib/libinfinilm_runtime.so",
+        "infinilm/_lib/libinfiniops.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1/wheel-extracted/infinilm/_lib/libinfiniops.so",
+        "infinilm/_lib/libinfinirt.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1/wheel-extracted/infinilm/_lib/libinfinirt.so",
+        "infinilm/_lib/libtvm_ffi.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1/wheel-extracted/infinilm/_lib/libtvm_ffi.so",
+        "infinilm/_lib/sampling.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp1-graph-r1/wheel-extracted/infinilm/_lib/sampling.so"
+      },
+      "model_and_environment_unchanged": true
+    },
+    {
+      "name": "model-candidate-tp2-eager-r1",
+      "comparison": {
+        "baseline_report": "/home/whj/infiniops-validation-20261031/model-legacy-tp2-eager-r2/report.json",
+        "baseline_report_sha256": "4ef786a7303e8e97d9d0eb289617e8900bf98396e510016a6cf5a2565df80834",
+        "candidate_report": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1/report.json",
+        "candidate_report_sha256": "fc92c4bf454dc238753761e8bbdf2a529b44e2b1bb9914ed0b60866b68b3e016",
+        "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+        "format_version": 1,
+        "generated_tokens_equal": true,
+        "graph": false,
+        "scope": "One locked representative model/configuration; no performance or general SDK qualification",
+        "sdk_qualified": false,
+        "shared_runtime_sha256": {
+          "libcublas.so.12.9.1.4": "d63456d94f1b8e2408a8a9538c8740eb474c9eba48a84f420b15e2e10fbcd048",
+          "libcublasLt.so.12.9.1.4": "96ddf4891ca4f4ed1475966783a9185df2abd64a81c3cc713b96d036696fc541",
+          "libcuda.so.595.71.05": "76e0d9678d41cf6b6ae71d18549d88a963d3d434f08108baa12457eb53ca88d6",
+          "libcudart.so.12.9.79": "256e6409e4f06f618e1fb53d4844a6b81cdded1013afa8ade40c22f99eb133b7",
+          "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+          "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+          "libnccl-net.so.0.0.0": "e8c9de7aaab13234b2d8bae675a98d530383b3800f9bbe9824ae46f597595cfd",
+          "libnccl.so.2": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+          "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+          "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+        },
+        "status": "REPRESENTATIVE_BITWISE_EQUAL",
+        "steps": [
+          {
+            "baseline_sha256": "92b78ed6812e4f0b8ca6a0881bfab33210528c762eb1ccaa7f366513e0bb3252",
+            "bitwise_equal": true,
+            "candidate_sha256": "92b78ed6812e4f0b8ca6a0881bfab33210528c762eb1ccaa7f366513e0bb3252",
+            "index": 0
+          },
+          {
+            "baseline_sha256": "7b77e7691b5614a4939ce2e10ac068d0708c2e0da89e68f1a4494a867ad8171b",
+            "bitwise_equal": true,
+            "candidate_sha256": "7b77e7691b5614a4939ce2e10ac068d0708c2e0da89e68f1a4494a867ad8171b",
+            "index": 1
+          },
+          {
+            "baseline_sha256": "ec1b80813cb6bc2a3724101b83ce35a3c6939bf093703c581336466aaa36548f",
+            "bitwise_equal": true,
+            "candidate_sha256": "ec1b80813cb6bc2a3724101b83ce35a3c6939bf093703c581336466aaa36548f",
+            "index": 2
+          },
+          {
+            "baseline_sha256": "e74f2ac398bd1e17fc0be37fe10410c898ae2d75b1a0bef5a54170eae3793a0d",
+            "bitwise_equal": true,
+            "candidate_sha256": "e74f2ac398bd1e17fc0be37fe10410c898ae2d75b1a0bef5a54170eae3793a0d",
+            "index": 3
+          },
+          {
+            "baseline_sha256": "cad68f68c369e1be284156d7f7ff395f6769c1aa3d6ae134d2ee363b706cfb40",
+            "bitwise_equal": true,
+            "candidate_sha256": "cad68f68c369e1be284156d7f7ff395f6769c1aa3d6ae134d2ee363b706cfb40",
+            "index": 4
+          },
+          {
+            "baseline_sha256": "465a94d2c3cd749396b4375a5cfd4a3a5462ceaf1b636a2431a8ba479ab960a4",
+            "bitwise_equal": true,
+            "candidate_sha256": "465a94d2c3cd749396b4375a5cfd4a3a5462ceaf1b636a2431a8ba479ab960a4",
+            "index": 5
+          },
+          {
+            "baseline_sha256": "d8226cc2796ca71a8eff038751a1a553d0c2f3a64874c2f1022d1881ac750aa4",
+            "bitwise_equal": true,
+            "candidate_sha256": "d8226cc2796ca71a8eff038751a1a553d0c2f3a64874c2f1022d1881ac750aa4",
+            "index": 6
+          },
+          {
+            "baseline_sha256": "c6a236a5daacb99f8401a7283f453f276ca63ab3dcf1da6cfd65a96ed156e796",
+            "bitwise_equal": true,
+            "candidate_sha256": "c6a236a5daacb99f8401a7283f453f276ca63ab3dcf1da6cfd65a96ed156e796",
+            "index": 7
+          }
+        ],
+        "tensor_parallel_size": 2
+      },
+      "candidate_config": {
+        "cuda_root": "/usr/local/cuda-12.9",
+        "environment_lock": "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment.lock.json",
+        "graph": false,
+        "label": "candidate",
+        "max_cache_len": 256,
+        "model_lock": "/home/whj/infiniops-validation-20261031/model-inputs-r1/model.lock.json",
+        "nccl_library": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libnccl.so.2",
+        "nccl_sha256": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+        "new_tokens": 8,
+        "output_root": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1",
+        "prompt": "The capital of France is",
+        "tensor_parallel_size": 2,
+        "visible_devices": "0,1",
+        "wheel": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r1/dist/infinilm-0.1.0-cp312-cp312-linux_x86_64.whl",
+        "wheel_sha256": "3f228ef61cb6b61d0d0b637394cdf15b556cb2dea342152c260894dd7a13b81d"
+      },
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "generated_text": " Paris. What is the capital of the",
+      "candidate_decode_execution": {
+        "device_graph_segments": 0,
+        "fallback_reason": "graphs_disabled",
+        "host_segments": 0,
+        "mode": "eager",
+        "operator_count": 0
+      },
+      "baseline_decode_execution": {
+        "device_graph_segments": 0,
+        "fallback_reason": "graphs_disabled",
+        "host_segments": 0,
+        "mode": "eager",
+        "operator_count": 0
+      },
+      "candidate_project_library_paths": {
+        "_infinilm.cpython-312-x86_64-linux-gnu.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1/wheel-extracted/_infinilm.cpython-312-x86_64-linux-gnu.so",
+        "infinilm/_lib/libinfiniccl.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1/wheel-extracted/infinilm/_lib/libinfiniccl.so",
+        "infinilm/_lib/libinfinilm_runtime.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1/wheel-extracted/infinilm/_lib/libinfinilm_runtime.so",
+        "infinilm/_lib/libinfiniops.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1/wheel-extracted/infinilm/_lib/libinfiniops.so",
+        "infinilm/_lib/libinfinirt.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1/wheel-extracted/infinilm/_lib/libinfinirt.so",
+        "infinilm/_lib/libtvm_ffi.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1/wheel-extracted/infinilm/_lib/libtvm_ffi.so",
+        "infinilm/_lib/sampling.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-eager-r1/wheel-extracted/infinilm/_lib/sampling.so"
+      },
+      "model_and_environment_unchanged": true
+    },
+    {
+      "name": "model-candidate-tp2-graph-r1",
+      "comparison": {
+        "baseline_report": "/home/whj/infiniops-validation-20261031/model-legacy-tp2-graph-r2/report.json",
+        "baseline_report_sha256": "20bfeacd554e6ef0c7b3e00883791d01a3bc818e3068bac2baf276ea22b70bd2",
+        "candidate_report": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1/report.json",
+        "candidate_report_sha256": "a9b32e113e0f710f29e26fc4893b946d6f8c1c3a2fe19ba5c807532abe04882a",
+        "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+        "format_version": 1,
+        "generated_tokens_equal": true,
+        "graph": true,
+        "scope": "One locked representative model/configuration; no performance or general SDK qualification",
+        "sdk_qualified": false,
+        "shared_runtime_sha256": {
+          "libcublas.so.12.9.1.4": "d63456d94f1b8e2408a8a9538c8740eb474c9eba48a84f420b15e2e10fbcd048",
+          "libcublasLt.so.12.9.1.4": "96ddf4891ca4f4ed1475966783a9185df2abd64a81c3cc713b96d036696fc541",
+          "libcuda.so.595.71.05": "76e0d9678d41cf6b6ae71d18549d88a963d3d434f08108baa12457eb53ca88d6",
+          "libcudart.so.12.9.79": "256e6409e4f06f618e1fb53d4844a6b81cdded1013afa8ade40c22f99eb133b7",
+          "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+          "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+          "libnccl-net.so.0.0.0": "e8c9de7aaab13234b2d8bae675a98d530383b3800f9bbe9824ae46f597595cfd",
+          "libnccl.so.2": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+          "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+          "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+        },
+        "status": "REPRESENTATIVE_BITWISE_EQUAL",
+        "steps": [
+          {
+            "baseline_sha256": "92b78ed6812e4f0b8ca6a0881bfab33210528c762eb1ccaa7f366513e0bb3252",
+            "bitwise_equal": true,
+            "candidate_sha256": "92b78ed6812e4f0b8ca6a0881bfab33210528c762eb1ccaa7f366513e0bb3252",
+            "index": 0
+          },
+          {
+            "baseline_sha256": "7b77e7691b5614a4939ce2e10ac068d0708c2e0da89e68f1a4494a867ad8171b",
+            "bitwise_equal": true,
+            "candidate_sha256": "7b77e7691b5614a4939ce2e10ac068d0708c2e0da89e68f1a4494a867ad8171b",
+            "index": 1
+          },
+          {
+            "baseline_sha256": "ec1b80813cb6bc2a3724101b83ce35a3c6939bf093703c581336466aaa36548f",
+            "bitwise_equal": true,
+            "candidate_sha256": "ec1b80813cb6bc2a3724101b83ce35a3c6939bf093703c581336466aaa36548f",
+            "index": 2
+          },
+          {
+            "baseline_sha256": "e74f2ac398bd1e17fc0be37fe10410c898ae2d75b1a0bef5a54170eae3793a0d",
+            "bitwise_equal": true,
+            "candidate_sha256": "e74f2ac398bd1e17fc0be37fe10410c898ae2d75b1a0bef5a54170eae3793a0d",
+            "index": 3
+          },
+          {
+            "baseline_sha256": "cad68f68c369e1be284156d7f7ff395f6769c1aa3d6ae134d2ee363b706cfb40",
+            "bitwise_equal": true,
+            "candidate_sha256": "cad68f68c369e1be284156d7f7ff395f6769c1aa3d6ae134d2ee363b706cfb40",
+            "index": 4
+          },
+          {
+            "baseline_sha256": "465a94d2c3cd749396b4375a5cfd4a3a5462ceaf1b636a2431a8ba479ab960a4",
+            "bitwise_equal": true,
+            "candidate_sha256": "465a94d2c3cd749396b4375a5cfd4a3a5462ceaf1b636a2431a8ba479ab960a4",
+            "index": 5
+          },
+          {
+            "baseline_sha256": "d8226cc2796ca71a8eff038751a1a553d0c2f3a64874c2f1022d1881ac750aa4",
+            "bitwise_equal": true,
+            "candidate_sha256": "d8226cc2796ca71a8eff038751a1a553d0c2f3a64874c2f1022d1881ac750aa4",
+            "index": 6
+          },
+          {
+            "baseline_sha256": "c6a236a5daacb99f8401a7283f453f276ca63ab3dcf1da6cfd65a96ed156e796",
+            "bitwise_equal": true,
+            "candidate_sha256": "c6a236a5daacb99f8401a7283f453f276ca63ab3dcf1da6cfd65a96ed156e796",
+            "index": 7
+          }
+        ],
+        "tensor_parallel_size": 2
+      },
+      "candidate_config": {
+        "cuda_root": "/usr/local/cuda-12.9",
+        "environment_lock": "/home/whj/infiniops-validation-20261031/model-inputs-r1/environment.lock.json",
+        "graph": true,
+        "label": "candidate",
+        "max_cache_len": 256,
+        "model_lock": "/home/whj/infiniops-validation-20261031/model-inputs-r1/model.lock.json",
+        "nccl_library": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib/libnccl.so.2",
+        "nccl_sha256": "ba0a0652c6c8e49e267c29824a9d514650ff0692168601fc807e0ac3fe0c59d7",
+        "new_tokens": 8,
+        "output_root": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1",
+        "prompt": "The capital of France is",
+        "tensor_parallel_size": 2,
+        "visible_devices": "0,1",
+        "wheel": "/home/whj/infiniops-validation-20261031/lm-candidate-build-r1/dist/infinilm-0.1.0-cp312-cp312-linux_x86_64.whl",
+        "wheel_sha256": "3f228ef61cb6b61d0d0b637394cdf15b556cb2dea342152c260894dd7a13b81d"
+      },
+      "generated_token_ids": [
+        12095,
+        13,
+        3555,
+        374,
+        279,
+        6722,
+        315,
+        279
+      ],
+      "generated_text": " Paris. What is the capital of the",
+      "candidate_decode_execution": {
+        "device_graph_segments": 1,
+        "fallback_reason": "",
+        "host_segments": 0,
+        "mode": "device_graph",
+        "operator_count": 643
+      },
+      "baseline_decode_execution": {
+        "device_graph_segments": 1,
+        "fallback_reason": "",
+        "host_segments": 0,
+        "mode": "device_graph",
+        "operator_count": 643
+      },
+      "candidate_project_library_paths": {
+        "_infinilm.cpython-312-x86_64-linux-gnu.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1/wheel-extracted/_infinilm.cpython-312-x86_64-linux-gnu.so",
+        "infinilm/_lib/libinfiniccl.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1/wheel-extracted/infinilm/_lib/libinfiniccl.so",
+        "infinilm/_lib/libinfinilm_runtime.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1/wheel-extracted/infinilm/_lib/libinfinilm_runtime.so",
+        "infinilm/_lib/libinfiniops.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1/wheel-extracted/infinilm/_lib/libinfiniops.so",
+        "infinilm/_lib/libinfinirt.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1/wheel-extracted/infinilm/_lib/libinfinirt.so",
+        "infinilm/_lib/libtvm_ffi.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1/wheel-extracted/infinilm/_lib/libtvm_ffi.so",
+        "infinilm/_lib/sampling.so": "/home/whj/infiniops-validation-20261031/model-candidate-tp2-graph-r1/wheel-extracted/infinilm/_lib/sampling.so"
+      },
+      "model_and_environment_unchanged": true
+    }
+  ],
+  "all_32_logits_files_bitwise_equal": true,
+  "upstream_model_revision": null,
+  "execution_report_scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation",
+  "comparator_sha256": "72798603aa2ba98692a12ab3d865df39b213882e14fdfcf2276c9634622e08ca",
+  "evidence": {
+    "archive_local": ".cache/model-candidate-r1-evidence.tar.gz",
+    "archive_sha256": "6b045b653559ad4fc650b2d8f48616150b6ff323ae99d537784383c757bba2c0",
+    "archive_bytes": 8257317,
+    "remote_directory": "/home/whj/infiniops-validation-20261031/model-candidate-r1-comparison"
+  }
+}

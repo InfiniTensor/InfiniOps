@@ -1,0 +1,17 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "--build",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-build",
+    "--parallel",
+    "2"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 0.8150912337005138,
+  "exit_code": 1,
+  "expected_rejection": "Native provider inventory differs from the fixed profile/source",
+  "expected_result_observed": true,
+  "label": "guard-provider-omitted",
+  "log": "guard-provider-omitted.log",
+  "log_sha256": "0364c5cf6b2b3011e6e1abe31ec37ce13ef394bc1fecd1e52948a573c8a2291e"
+}

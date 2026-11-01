@@ -1,0 +1,13 @@
+RUN gpu_live_config_full_short_rejection_and_restore
+FAIL gpu_live_config_full_short_rejection_and_restore: live FullFp32 configuration was ignored
+RUN gpu_setter_uses_clone_dynamic_value_and_owns_it
+FAIL gpu_setter_uses_clone_dynamic_value_and_owns_it: live FullFp32 configuration was ignored
+RUN gpu_throwing_setter_preserves_full_and_null_restores_default
+FAIL gpu_throwing_setter_preserves_full_and_null_restores_default: live FullFp32 configuration was ignored
+RUN gpu_make_qualifies_source_then_clones_once
+FAIL gpu_make_qualifies_source_then_clones_once: CanMake must qualify the source configuration
+RUN gpu_instance_setter_does_not_modify_other_instance_or_call
+FAIL gpu_instance_setter_does_not_modify_other_instance_or_call: live FullFp32 configuration was ignored
+RUN gpu_constructor_config_is_not_replaced_by_clone_or_setter
+FAIL gpu_constructor_config_is_not_replaced_by_clone_or_setter: constructor-owned softcap: element 0 actual=0.507756 expected=0.731059
+{"status":"FAIL","device":"gpu","passed":0,"failed":6,"performance_qualified":false}

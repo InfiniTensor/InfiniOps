@@ -1,0 +1,6 @@
+{"case":"add_alpha_1_to_2","status":"ACCEPTED","output":[5,11],"golden_verified":true}
+{"case":"rms_norm_eps_0_25_to_1_25","status":"ACCEPTED","output":[0.4,1.2],"golden_verified":true}
+{"case":"gemm_alpha_1_to_2","status":"ACCEPTED","output":[12],"golden_verified":true}
+{"case":"gemm_beta_0_to_3_original_ignored","status":"ACCEPTED","output":[6],"golden_verified":true}
+{"case":"gemm_trans_a_square_0_to_1","status":"ACCEPTED","output":[26,30,38,44],"golden_verified":true}
+{"case":"fill_value_1_to_2_expected_original_rejection","status":"REJECTED","error":"CPU Fill metadata/value changed after Make"}

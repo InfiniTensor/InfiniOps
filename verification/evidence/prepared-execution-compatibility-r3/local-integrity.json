@@ -1,0 +1,17 @@
+{
+  "status": "EVIDENCE_CHECKED",
+  "qualification": "REGRESSION_CONFIRMED",
+  "probes": {
+    "prepared-scalar-compatibility-r3": {
+      "source_sha256": "2ed805e805de6a9729a82af588568cf0d5d904664f74f5ef1cb9824ea6cdf14b",
+      "cases_per_sdk": 6,
+      "source_and_binary_hashes_match": true
+    },
+    "prepared-overload-compatibility-r3": {
+      "source_sha256": "fdf2b00c507055277085a90e9e598e3ac0f84b2a1a72c5646d21e7fc77ac0147",
+      "cases_per_sdk": 3,
+      "source_and_binary_hashes_match": true
+    }
+  },
+  "included_probe_source_sha256": "2ed805e805de6a9729a82af588568cf0d5d904664f74f5ef1cb9824ea6cdf14b"
+}

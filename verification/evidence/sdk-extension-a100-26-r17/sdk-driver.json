@@ -1,0 +1,31 @@
+{
+  "command": [
+    "/usr/bin/python3",
+    "-B",
+    "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next/tools/verify_sdk.py",
+    "--cmake",
+    "/usr/local/bin/cmake",
+    "--ninja",
+    "/usr/local/bin/ninja",
+    "--compiler",
+    "/usr/bin/g++",
+    "--rt-prefix",
+    "/home/whj/infiniops-validation-20261031/linux-unified-r6/rt-prefix",
+    "--rt-source",
+    "/home/whj/infiniops-validation-20261031/unified-source-r6/verification/.cache/sources/InfiniRT",
+    "--rt-source-manifest",
+    "/home/whj/infiniops-validation-20261031/unified-source-r6/verification/baseline/stack.lock.json",
+    "--work",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r17/work",
+    "--report",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r17/report.json"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 50.133543603122234,
+  "exit_code": 0,
+  "expected_rejection": null,
+  "expected_result_observed": true,
+  "label": "sdk-driver",
+  "log": "sdk-driver.log",
+  "log_sha256": "ee03933be72c6be0e92cd97b8a6d3973b5ecadff9aa4499495b618a1fbd4dccf"
+}

@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "g++",
+    "--version"
+  ],
+  "elapsed_seconds": 0.002275228500366211,
+  "exit_code": 0,
+  "started_unix": 1793481037.5582955
+}

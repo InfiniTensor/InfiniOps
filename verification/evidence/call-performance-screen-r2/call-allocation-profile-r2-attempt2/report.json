@@ -1,0 +1,48 @@
+{
+  "purpose": "allocation diagnostic, no timing qualification",
+  "source_sha256": "e8fce4aac36e280b04a06ee3d7eb152d16a0366229d5fa81b10784b680e2271d",
+  "artifacts": {
+    "legacy": {
+      "binary_sha256": "95a08525912b3e6abde28adc11374944563bd1b4a6d8b0ee9fb9cb19ef666a73",
+      "infiniops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+      "rows": [
+        {
+          "mode": "call",
+          "invocations": 100,
+          "allocations": 400,
+          "bytes": 115200
+        },
+        {
+          "mode": "prepared",
+          "invocations": 100,
+          "allocations": 100,
+          "bytes": 3200
+        },
+        {
+          "output_verified": true
+        }
+      ]
+    },
+    "candidate": {
+      "binary_sha256": "76594980f321d84eb5d49053d808890720aabf7942dc8192bdc627cac0857891",
+      "infiniops_sha256": "1f4c70d9f14de51ac2c1b63644bb75b02c993ce214fba93983ceb7f4e4c2ed19",
+      "rows": [
+        {
+          "mode": "call",
+          "invocations": 100,
+          "allocations": 700,
+          "bytes": 8000
+        },
+        {
+          "mode": "prepared",
+          "invocations": 100,
+          "allocations": 200,
+          "bytes": 6400
+        },
+        {
+          "output_verified": true
+        }
+      ]
+    }
+  }
+}

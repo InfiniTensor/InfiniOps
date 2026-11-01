@@ -1,0 +1,56 @@
+{
+  "status": "BUILT_NOT_YET_TESTED",
+  "sdk_qualified": false,
+  "commands": [
+    {
+      "name": "overlay",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/whj/infiniops-validation-20261031/apply_source_overlay_r18.py",
+        "/home/whj/infiniops-validation-20261031/unified-source-r18.tar.gz",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "ea869d94df3b45304e0b14aa2779056ea888f6f8e5340bd2adfa8dfacfce2ca5"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 1.3156230449676514,
+      "log_sha256": "73ef5790da2917d00d15c34956c18aa9a0bb224911972e5b6ba9935938ca5511"
+    },
+    {
+      "name": "configure",
+      "argv": [
+        "/usr/local/bin/cmake",
+        "-S",
+        "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+        "-B",
+        "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/build",
+        "-DINFINIOPS_ENABLE_LM_COMPAT=ON",
+        "-DINFINIOPS_ENABLE_NVIDIA=ON",
+        "-DINFINIOPS_LM_BORROWED_ADD=ON",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_CUDA_ARCHITECTURES=80",
+        "-DCMAKE_INSTALL_PREFIX=/home/whj/infiniops-validation-20261031/lm-native-a100-r8/sdk"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 1.8160369396209717,
+      "log_sha256": "6c637427dbdde6286be4e473dffcde47514ca916dbda764fdef6c94b51ed481e"
+    },
+    {
+      "name": "build",
+      "argv": [
+        "/usr/local/bin/cmake",
+        "--build",
+        "/home/whj/infiniops-validation-20261031/lm-native-a100-r1/build",
+        "--parallel",
+        "16"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 96.06059050559998,
+      "log_sha256": "cf9ce658fbf8fdecdf498ff2242c599d9f2510c6cb05df57d8d95757328ee1d8"
+    }
+  ],
+  "errors": [],
+  "archive_sha256": "ea869d94df3b45304e0b14aa2779056ea888f6f8e5340bd2adfa8dfacfce2ca5",
+  "candidate_build_ops_sha256": "79050388ccd378dd8dfa3a44c0a1f3e892fd5a3d5d137d373b243aabeda83072",
+  "frozen_r7_ops_sha256": "ed94c43e52a60e4e16698afe4ec5e3a00ee7f553b142dcabdb5f51c0aa622eab",
+  "driver_sha256": "49fafb404a2d12768f21bc8bd9eaa424f9340b0b85e0146445034164037153e8"
+}

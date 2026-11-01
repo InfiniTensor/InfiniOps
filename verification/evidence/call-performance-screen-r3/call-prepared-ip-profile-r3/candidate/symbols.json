@@ -1,0 +1,226 @@
+[
+  {
+    "demangled": "unknown",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 3723,
+    "share": 0.44305605141021065,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "unknown",
+    "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+    "samples": 1897,
+    "share": 0.22575270736641675,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "unknown",
+    "module": "/lib/x86_64-linux-gnu/libc.so.6",
+    "samples": 1131,
+    "share": 0.13459478757586577,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "infini::rt::detail::ShapeStridesStorage<unsigned long, long, 8ul>::ShapeStridesStorage(infini::rt::detail::ShapeStridesStorage<unsigned long, long, 8ul> const&)",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 363,
+    "share": 0.043198857550874686,
+    "symbol": "_ZN6infini2rt6detail19ShapeStridesStorageImlLm8EEC2ERKS3_"
+  },
+  {
+    "demangled": "infini::ops::compat::TensorSnapshot::matches(infini::rt::TensorView const&) const",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 261,
+    "share": 0.031060335594430562,
+    "symbol": "_ZNK6infini3ops6compat14TensorSnapshot7matchesERKNS_2rt10TensorViewE"
+  },
+  {
+    "demangled": "infini::ops::compat::Binding<infini::ops::Add>::invoke(infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)10, 0ul> const&, infini::ops::Handle const&, infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&)",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 146,
+    "share": 0.017374747114125906,
+    "symbol": "_ZN6infini3ops6compat7BindingINS0_3AddEE6invokeERKNS0_8OperatorIS3_LNS_2rt6Device4TypeE10ELm0EEERKNS0_6HandleERKNS6_10TensorViewESH_RKdSH_"
+  },
+  {
+    "demangled": "infini::ops::sdk::Plan<infini::ops::compat::AddOverload0>::run(infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&)",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 139,
+    "share": 0.016541711293585625,
+    "symbol": "_ZN6infini3ops3sdk4PlanINS0_6compat12AddOverload0EE3runERKNS0_7ContextERKSt5tupleIJRKNS_2rt10TensorViewESD_RKdSD_EE"
+  },
+  {
+    "demangled": "malloc",
+    "module": "/lib/x86_64-linux-gnu/libc.so.6",
+    "samples": 98,
+    "share": 0.011662501487563965,
+    "symbol": "malloc"
+  },
+  {
+    "demangled": "__dynamic_cast",
+    "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "samples": 75,
+    "share": 0.008925383791503035,
+    "symbol": "__dynamic_cast"
+  },
+  {
+    "demangled": "infini::rt::detail::ShapeStridesStorage<unsigned long, long, 8ul>::ReleaseStorage()",
+    "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+    "samples": 70,
+    "share": 0.008330358205402833,
+    "symbol": "_ZN6infini2rt6detail19ShapeStridesStorageImlLm8EE14ReleaseStorageEv"
+  },
+  {
+    "demangled": "GOMP_parallel",
+    "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+    "samples": 64,
+    "share": 0.00761632750208259,
+    "symbol": "GOMP_parallel"
+  },
+  {
+    "demangled": "__libc_free",
+    "module": "/lib/x86_64-linux-gnu/libc.so.6",
+    "samples": 49,
+    "share": 0.005831250743781983,
+    "symbol": "__libc_free"
+  },
+  {
+    "demangled": "main",
+    "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+    "samples": 44,
+    "share": 0.0052362251576817806,
+    "symbol": "main"
+  },
+  {
+    "demangled": "infini::rt::TensorView::device() const",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+    "samples": 39,
+    "share": 0.0046411995715815784,
+    "symbol": "_ZNK6infini2rt10TensorView6deviceEv"
+  },
+  {
+    "demangled": "memalign",
+    "module": "/lib/x86_64-linux-gnu/libc.so.6",
+    "samples": 37,
+    "share": 0.004403189337141497,
+    "symbol": "memalign"
+  },
+  {
+    "demangled": "std::_Function_handler<infini::ops::Support (infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&), infini::ops::compat::add_overload<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0, true>(infini::ops::sdk::Registry&, std::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, infini::rt::Device::Type, unsigned long, std::function<infini::ops::Support (infini::ops::Context const&, infini::ops::compat::AddOverload0::Args const&, infini::ops::compat::AddOverload0::Attrs const&)>)::{lambda(infini::ops::Context const&, auto:1 const&, auto:2 const&)#1}>::_M_invoke(std::_Any_data const&, infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&)",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 36,
+    "share": 0.004284184219921457,
+    "symbol": "_ZNSt17_Function_handlerIFN6infini3ops7SupportERKNS1_7ContextERKSt5tupleIJRKNS0_2rt10TensorViewESA_RKdSA_EERKNS1_6compat13ConfigurationEEZNSG_12add_overloadINS1_3AddENS1_8OperatorISM_LNS7_6Device4TypeE0ELm0EEENSG_12AddOverload0ELb1EEEvRNS1_3sdk8RegistryERKSsSW_SP_mSt8functionIFS2_S5_RKNT1_4ArgsERKNSY_5AttrsEEEEUlS5_RKT_RKT0_E_E9_M_invokeERKSt9_Any_dataS5_SF_SJ_"
+  },
+  {
+    "demangled": "infini::rt::TensorView::data() const",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+    "samples": 34,
+    "share": 0.0040461739854813755,
+    "symbol": "_ZNK6infini2rt10TensorView4dataEv"
+  },
+  {
+    "demangled": "infini::ops::compat::ImportedKernel<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0, true>::execute(infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&)",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 33,
+    "share": 0.003927168868261335,
+    "symbol": "_ZN6infini3ops6compat14ImportedKernelINS0_3AddENS0_8OperatorIS3_LNS_2rt6Device4TypeE0ELm0EEENS1_12AddOverload0ELb1EE7executeERKNS0_7ContextERKSt5tupleIJRKNS5_10TensorViewESH_RKdSH_EERKNS1_13ConfigurationE"
+  },
+  {
+    "demangled": "infini::rt::TensorView::dtype() const",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+    "samples": 26,
+    "share": 0.003094133047721052,
+    "symbol": "_ZNK6infini2rt10TensorView5dtypeEv"
+  },
+  {
+    "demangled": "unknown",
+    "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "samples": 20,
+    "share": 0.0023801023444008093,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "infini::rt::Device infini::ops::compat::arguments_device<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&>(std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&)",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 19,
+    "share": 0.0022610972271807687,
+    "symbol": "_ZN6infini3ops6compat16arguments_deviceIJRKNS_2rt10TensorViewES6_RKdS6_EEENS3_6DeviceERKSt5tupleIJDpT_EE"
+  },
+  {
+    "demangled": "infini::ops::Config::requires_config_aware_provider() const",
+    "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+    "samples": 18,
+    "share": 0.0021420921099607284,
+    "symbol": "_ZNK6infini3ops6Config30requires_config_aware_providerEv"
+  },
+  {
+    "demangled": "omp_get_num_threads",
+    "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+    "samples": 16,
+    "share": 0.0019040818755206475,
+    "symbol": "omp_get_num_threads"
+  },
+  {
+    "demangled": "std::_Function_handler<infini::ops::WorkspaceLease (unsigned long), infini::ops::compat::context(infini::ops::Handle const&, infini::rt::Device)::{lambda(unsigned long)#1}>::_M_manager(std::_Any_data&, std::_Any_data const&, std::_Manager_operation)",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 15,
+    "share": 0.001785076758300607,
+    "symbol": "_ZNSt17_Function_handlerIFN6infini3ops14WorkspaceLeaseEmEZNS1_6compat7contextERKNS1_6HandleENS0_2rt6DeviceEEUlmE_E10_M_managerERSt9_Any_dataRKSC_St18_Manager_operation"
+  },
+  {
+    "demangled": "std::_Function_handler<infini::ops::Support (infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&), infini::ops::compat::add_overload<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0>(infini::ops::sdk::Registry&, std::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, infini::rt::Device::Type, unsigned long, infini::ops::compat::LegacyInterfaceOnly)::{lambda(infini::ops::Context const&, auto:1 const&, auto:2 const&)#1}>::_M_invoke(std::_Any_data const&, infini::ops::Context const&, std::tuple<infini::rt::TensorView const&, infini::rt::TensorView const&, double const&, infini::rt::TensorView const&> const&, infini::ops::compat::Configuration const&)",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 11,
+    "share": 0.0013090562894204451,
+    "symbol": "_ZNSt17_Function_handlerIFN6infini3ops7SupportERKNS1_7ContextERKSt5tupleIJRKNS0_2rt10TensorViewESA_RKdSA_EERKNS1_6compat13ConfigurationEEZNSG_12add_overloadINS1_3AddENS1_8OperatorISM_LNS7_6Device4TypeE0ELm0EEENSG_12AddOverload0EEEvRNS1_3sdk8RegistryERKSsSW_SP_mNSG_19LegacyInterfaceOnlyEEUlS5_RKT_RKT0_E_E9_M_invokeERKSt9_Any_dataS5_SF_SJ_"
+  },
+  {
+    "demangled": "infini::ops::compat::ImportedKernel<infini::ops::Add, infini::ops::Operator<infini::ops::Add, (infini::rt::Device::Type)0, 0ul>, infini::ops::compat::AddOverload0, true>::workspace_size_in_bytes() const",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfiniops.so",
+    "samples": 10,
+    "share": 0.0011900511722004047,
+    "symbol": "_ZNK6infini3ops6compat14ImportedKernelINS0_3AddENS0_8OperatorIS3_LNS_2rt6Device4TypeE0ELm0EEENS1_12AddOverload0ELb1EE23workspace_size_in_bytesEv"
+  },
+  {
+    "demangled": "operator new(unsigned long)",
+    "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "samples": 10,
+    "share": 0.0011900511722004047,
+    "symbol": "_Znwm"
+  },
+  {
+    "demangled": "infini::rt::TensorView::data()",
+    "module": "/home/whj/infiniops-validation-20261031/lm-native-a100-r3/sdk/lib/libinfinirt.so",
+    "samples": 9,
+    "share": 0.0010710460549803642,
+    "symbol": "_ZN6infini2rt10TensorView4dataEv"
+  },
+  {
+    "demangled": "unknown",
+    "module": "/home/whj/infiniops-validation-20261031/call-prepared-ip-profile-r3/candidate/prepared_ip",
+    "samples": 3,
+    "share": 0.0003570153516601214,
+    "symbol": "unknown"
+  },
+  {
+    "demangled": "omp_get_thread_num",
+    "module": "/lib/x86_64-linux-gnu/libgomp.so.1",
+    "samples": 3,
+    "share": 0.0003570153516601214,
+    "symbol": "omp_get_thread_num"
+  },
+  {
+    "demangled": "operator delete(void*)",
+    "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "samples": 3,
+    "share": 0.0003570153516601214,
+    "symbol": "_ZdlPv"
+  },
+  {
+    "demangled": "operator delete(void*, unsigned long)",
+    "module": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "samples": 1,
+    "share": 0.00011900511722004047,
+    "symbol": "_ZdlPvm"
+  }
+]

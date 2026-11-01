@@ -1,0 +1,17 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "--build",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-build",
+    "--parallel",
+    "2"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 0.7148786867037416,
+  "exit_code": 1,
+  "expected_rejection": "Missing migration input: src/native/cpu/ops/add/add.h",
+  "expected_result_observed": true,
+  "label": "guard-provider-source-deleted",
+  "log": "guard-provider-source-deleted.log",
+  "log_sha256": "09e735985a7d251c67c602d07d08cfe57ed0dc7a41f2e0315a92f6ae008bcaef"
+}

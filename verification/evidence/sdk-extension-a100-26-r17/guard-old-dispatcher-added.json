@@ -1,0 +1,17 @@
+{
+  "command": [
+    "/usr/local/bin/cmake",
+    "--build",
+    "/home/whj/infiniops-validation-20261031/sdk-extension-r17/guard-build",
+    "--parallel",
+    "2"
+  ],
+  "cwd": "/home/whj/infiniops-validation-20261031/unified-source-r9/InfiniOps-next",
+  "elapsed_seconds": 0.7648624116554856,
+  "exit_code": 1,
+  "expected_rejection": "Unexpected or missing imported native source",
+  "expected_result_observed": true,
+  "label": "guard-old-dispatcher-added",
+  "log": "guard-old-dispatcher-added.log",
+  "log_sha256": "ecec49777085d32c7cc362d611e4ad6dd9f8bfe6c687b8479e8bc21e716d40a5"
+}

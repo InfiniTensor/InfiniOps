@@ -2,6 +2,10 @@
 #include <infini/ops/testing/add_suite.h>
 
 #include <iostream>
+#if defined(INFINIOPS_EXPECT_LM_COMPAT_MODE)
+static_assert(INFINIOPS_ENABLE_LM_COMPAT == INFINIOPS_EXPECT_LM_COMPAT_MODE,
+              "Installed compatibility protocol differs from the built SDK");
+#endif
 
 int main() {
   try {

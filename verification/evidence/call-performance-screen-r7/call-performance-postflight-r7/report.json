@@ -1,0 +1,188 @@
+{
+  "purpose": "same-source installed SDK checks for the observed setter/Graph and DefaultConfig differences; not release qualification",
+  "source_sha256": {
+    "setter_probe.cc": "7fc8515bb0c40c09a31a5ef1d51787a22cf86497a737c6dc15f6428a8aeb8fe9",
+    "default_config_probe.cc": "a9738bb62cc5da4842e0223f57f2a57f746ccda46497ffe40a816506bb3d72ee"
+  },
+  "artifacts": {
+    "legacy": {
+      "sdk": "/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk",
+      "infiniops_sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+      "fixtures": {
+        "setter": {
+          "compile_command": [
+            "g++",
+            "-std=c++17",
+            "-O2",
+            "-DNDEBUG",
+            "-D_GLIBCXX_USE_CXX11_ABI=0",
+            "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+            "-I/usr/local/cuda-12.9/include",
+            "/home/whj/infiniops-validation-20261031/call-screen-r7-input/setter_probe.cc",
+            "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+            "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+            "-linfiniops",
+            "-linfinirt",
+            "-L/usr/local/cuda-12.9/lib64",
+            "-lcudart",
+            "-o",
+            "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/legacy/setter/probe"
+          ],
+          "compile_exit": 0,
+          "runs": {
+            "fields": {
+              "argv": [
+                "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/legacy/setter/probe",
+                "fields"
+              ],
+              "exit": 0,
+              "stdout": "{\"mode\":\"fields\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":1,\"before_replay\":[-77,-77],\"after_replay\":[5,11],\"golden_after\":true}\n",
+              "stderr": ""
+            },
+            "handle_only": {
+              "argv": [
+                "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/legacy/setter/probe",
+                "handle_only"
+              ],
+              "exit": 0,
+              "stdout": "{\"mode\":\"handle_only\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":0,\"before_replay\":[5,11],\"after_replay\":[5,11],\"golden_after\":true}\n",
+              "stderr": ""
+            },
+            "after_handle": {
+              "argv": [
+                "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/legacy/setter/probe",
+                "after_handle"
+              ],
+              "exit": 0,
+              "stdout": "{\"mode\":\"after_handle\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":1,\"before_replay\":[-77,-77],\"after_replay\":[5,11],\"golden_after\":true}\n",
+              "stderr": ""
+            }
+          },
+          "binary_sha256": "004a2bbb7a8df900db406dad75de8fc459c6ffe1f777be1140299a3629b4568b"
+        },
+        "default_config": {
+          "compile_command": [
+            "g++",
+            "-std=c++17",
+            "-O2",
+            "-DNDEBUG",
+            "-D_GLIBCXX_USE_CXX11_ABI=0",
+            "-I/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include",
+            "-I/usr/local/cuda-12.9/include",
+            "/home/whj/infiniops-validation-20261031/call-screen-r7-input/default_config_probe.cc",
+            "-L/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+            "-Wl,-rpath,/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/lib",
+            "-linfiniops",
+            "-linfinirt",
+            "-L/usr/local/cuda-12.9/lib64",
+            "-lcudart",
+            "-o",
+            "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/legacy/default_config/probe"
+          ],
+          "compile_exit": 0,
+          "runs": {
+            "default": {
+              "argv": [
+                "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/legacy/default_config/probe"
+              ],
+              "exit": 0,
+              "stdout": "Add/Cambricon\toperator device is not enabled\tMATCH\nUpsampleBicubic2d/NVIDIA\toperator has no active implementation for this device\tMATCH\n",
+              "stderr": ""
+            }
+          },
+          "binary_sha256": "f6b3b6e2636e0b41026bab40778b892f63956a3d59f57dd6d3b11e7e898bfc02"
+        }
+      }
+    },
+    "candidate": {
+      "sdk": "/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk",
+      "infiniops_sha256": "ed94c43e52a60e4e16698afe4ec5e3a00ee7f553b142dcabdb5f51c0aa622eab",
+      "fixtures": {
+        "setter": {
+          "compile_command": [
+            "g++",
+            "-std=c++17",
+            "-O2",
+            "-DNDEBUG",
+            "-D_GLIBCXX_USE_CXX11_ABI=0",
+            "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/include",
+            "-I/usr/local/cuda-12.9/include",
+            "/home/whj/infiniops-validation-20261031/call-screen-r7-input/setter_probe.cc",
+            "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+            "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+            "-linfiniops",
+            "-linfinirt",
+            "-L/usr/local/cuda-12.9/lib64",
+            "-lcudart",
+            "-o",
+            "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/candidate/setter/probe"
+          ],
+          "compile_exit": 0,
+          "runs": {
+            "fields": {
+              "argv": [
+                "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/candidate/setter/probe",
+                "fields"
+              ],
+              "exit": 0,
+              "stdout": "{\"mode\":\"fields\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":1,\"before_replay\":[-77,-77],\"after_replay\":[5,11],\"golden_after\":true}\n",
+              "stderr": ""
+            },
+            "handle_only": {
+              "argv": [
+                "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/candidate/setter/probe",
+                "handle_only"
+              ],
+              "exit": 0,
+              "stdout": "{\"mode\":\"handle_only\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":0,\"before_replay\":[5,11],\"after_replay\":[5,11],\"golden_after\":true}\n",
+              "stderr": ""
+            },
+            "after_handle": {
+              "argv": [
+                "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/candidate/setter/probe",
+                "after_handle"
+              ],
+              "exit": 0,
+              "stdout": "{\"mode\":\"after_handle\",\"launch_error\":0,\"capture_end_error\":0,\"nodes\":1,\"before_replay\":[-77,-77],\"after_replay\":[5,11],\"golden_after\":true}\n",
+              "stderr": ""
+            }
+          },
+          "binary_sha256": "d098f87812183204e3d57e736297eb9c13b07921f8c73b436ea1568d9378ef4e"
+        },
+        "default_config": {
+          "compile_command": [
+            "g++",
+            "-std=c++17",
+            "-O2",
+            "-DNDEBUG",
+            "-D_GLIBCXX_USE_CXX11_ABI=0",
+            "-I/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/include",
+            "-I/usr/local/cuda-12.9/include",
+            "/home/whj/infiniops-validation-20261031/call-screen-r7-input/default_config_probe.cc",
+            "-L/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+            "-Wl,-rpath,/home/whj/infiniops-validation-20261031/lm-native-a100-r7/sdk/lib",
+            "-linfiniops",
+            "-linfinirt",
+            "-L/usr/local/cuda-12.9/lib64",
+            "-lcudart",
+            "-o",
+            "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/candidate/default_config/probe"
+          ],
+          "compile_exit": 0,
+          "runs": {
+            "default": {
+              "argv": [
+                "/home/whj/infiniops-validation-20261031/call-performance-postflight-r7/candidate/default_config/probe"
+              ],
+              "exit": 0,
+              "stdout": "Add/Cambricon\toperator device is not enabled\tMATCH\nUpsampleBicubic2d/NVIDIA\toperator has no active implementation for this device\tMATCH\n",
+              "stderr": ""
+            }
+          },
+          "binary_sha256": "12ada112f8cce003f82fe92671c83a38864191b26b22b23c6b8e94bf6baddfaf"
+        }
+      }
+    }
+  },
+  "status": "OBSERVED_DIFFERENCES_RESOLVED_IN_INSTALLED_R7"
+}

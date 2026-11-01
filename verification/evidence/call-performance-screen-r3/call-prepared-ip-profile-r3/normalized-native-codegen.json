@@ -1,0 +1,110 @@
+{
+  "purpose": "normalized actual native instructions; diagnostic only",
+  "instruction_counts": {
+    "legacy": 183,
+    "candidate": 183
+  },
+  "all_changes_are_member_offsets_plus_eight": true,
+  "differences": [
+    {
+      "legacy": "mov    0x38(%rbx),%rbp",
+      "candidate": "mov    0x40(%rbx),%rbp"
+    },
+    {
+      "legacy": "movzbl 0x228(%rbx),%r13d",
+      "candidate": "movzbl 0x230(%rbx),%r13d"
+    },
+    {
+      "legacy": "movzbl 0x229(%rbx),%r12d",
+      "candidate": "movzbl 0x231(%rbx),%r12d"
+    },
+    {
+      "legacy": "movzbl 0x22a(%rbx),%ebp",
+      "candidate": "movzbl 0x232(%rbx),%ebp"
+    },
+    {
+      "legacy": "mov    0x180(%rbx),%rax",
+      "candidate": "mov    0x188(%rbx),%rax"
+    },
+    {
+      "legacy": "mov    0x90(%rbx),%rax",
+      "candidate": "mov    0x98(%rbx),%rax"
+    },
+    {
+      "legacy": "mov    0x1d0(%rbx),%rax",
+      "candidate": "mov    0x1d8(%rbx),%rax"
+    },
+    {
+      "legacy": "mov    0xe0(%rbx),%rax",
+      "candidate": "mov    0xe8(%rbx),%rax"
+    },
+    {
+      "legacy": "mov    0x220(%rbx),%rax",
+      "candidate": "mov    0x228(%rbx),%rax"
+    },
+    {
+      "legacy": "mov    0x130(%rbx),%rax",
+      "candidate": "mov    0x138(%rbx),%rax"
+    },
+    {
+      "legacy": "lea    0x138(%rbx),%rax",
+      "candidate": "lea    0x140(%rbx),%rax"
+    },
+    {
+      "legacy": "lea    0x48(%rbx),%rax",
+      "candidate": "lea    0x50(%rbx),%rax"
+    },
+    {
+      "legacy": "lea    0x188(%rbx),%rax",
+      "candidate": "lea    0x190(%rbx),%rax"
+    },
+    {
+      "legacy": "lea    0x98(%rbx),%rax",
+      "candidate": "lea    0xa0(%rbx),%rax"
+    },
+    {
+      "legacy": "lea    0x1d8(%rbx),%rax",
+      "candidate": "lea    0x1e0(%rbx),%rax"
+    },
+    {
+      "legacy": "lea    0xe8(%rbx),%rax",
+      "candidate": "lea    0xf0(%rbx),%rax"
+    },
+    {
+      "legacy": "mov    0x138(%rbx),%r9",
+      "candidate": "mov    0x140(%rbx),%r9"
+    },
+    {
+      "legacy": "mov    0x48(%rbx),%rsi",
+      "candidate": "mov    0x50(%rbx),%rsi"
+    },
+    {
+      "legacy": "mov    0x30(%rax),%rax",
+      "candidate": "mov    0x38(%rax),%rax"
+    },
+    {
+      "legacy": "mov    0x188(%rbx),%r9",
+      "candidate": "mov    0x190(%rbx),%r9"
+    },
+    {
+      "legacy": "mov    0x98(%rbx),%rsi",
+      "candidate": "mov    0xa0(%rbx),%rsi"
+    },
+    {
+      "legacy": "mov    0x30(%rax),%rax",
+      "candidate": "mov    0x38(%rax),%rax"
+    },
+    {
+      "legacy": "mov    0x1d8(%rbx),%r9",
+      "candidate": "mov    0x1e0(%rbx),%r9"
+    },
+    {
+      "legacy": "mov    0xe8(%rbx),%rsi",
+      "candidate": "mov    0xf0(%rbx),%rsi"
+    },
+    {
+      "legacy": "mov    0x30(%rax),%rax",
+      "candidate": "mov    0x38(%rax),%rax"
+    }
+  ]
+}

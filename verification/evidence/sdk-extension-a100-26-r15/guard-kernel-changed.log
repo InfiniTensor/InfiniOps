@@ -1,0 +1,19 @@
+[0/2] Re-checking globbed directories...
+[1/2] Re-running CMake...
+Traceback (most recent call last):
+  File "/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-source/tools/verify_native_inputs.py", line 118, in <module>
+    print(json.dumps(verify(args.native, args.declarations, args.lock)))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-source/tools/verify_native_inputs.py", line 92, in verify
+    raise ValueError(f"Native input differs from the fixed source: {destination}")
+ValueError: Native input differs from the fixed source: src/native/cpu/ops/add/add.h
+CMake Error at cmake/LmCompatibility.cmake:13 (message):
+  Native/public migration input integrity verification failed
+Call Stack (most recent call first):
+  CMakeLists.txt:23 (infiniops_prepare_lm_compat)
+
+
+-- Configuring incomplete, errors occurred!
+FAILED: build.ninja 
+/usr/local/lib/python3.12/dist-packages/cmake/data/bin/cmake --regenerate-during-build -S/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-source -B/home/whj/infiniops-validation-20261031/sdk-extension-r15/guard-build
+ninja: error: rebuilding 'build.ninja': subcommand failed

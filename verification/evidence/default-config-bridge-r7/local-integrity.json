@@ -1,0 +1,9 @@
+{
+  "status": "INTEGRITY_VERIFIED",
+  "qualification": "BRIDGE_MECHANISM_ONLY_NOT_INSTALLED_R7_SDK",
+  "archive_sha256": "d03e3ffb0f89631449fe89f5bc221dc02cfa4a7480eb8ef12ac43ba83f9c0913",
+  "source_sha256": "a9738bb62cc5da4842e0223f57f2a57f746ccda46497ffe40a816506bb3d72ee",
+  "generated_files_equal_to_local": 14,
+  "generator_sha256": "3033640e73c6cc4c0d504afb394bbc351d04f490953ae244ad69a5160bfd1826",
+  "test_codegen_sha256": "5c1e9f3dad556d2c7e05ba3857d7ec23ca9edcb56dc60dc3a3ebcd9ec17328d4"
+}

@@ -1,0 +1,5 @@
+{"status": "VERIFIED", "revision": "1ca4777610d77e9063fffdb975ab35da8466104d", "native_files": 192, "public_input_files": 65, "sdk_qualified": false}
+13
+-- Configuring done (0.7s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/whj/infiniops-validation-20261031/sdk-extension-r17/guard-build

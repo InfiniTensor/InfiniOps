@@ -1,0 +1,19 @@
+RUN can_make_never_clones_configuration
+FAIL can_make_never_clones_configuration: config Clone sentinel
+RUN can_make_propagates_configuration_query_exception
+FAIL can_make_propagates_configuration_query_exception: CanMake swallowed configuration query exception
+RUN make_clones_once_and_execution_does_not_clone
+FAIL make_clones_once_and_execution_does_not_clone: Make must call Clone exactly once
+RUN make_clone_failure_has_no_retry
+PASS make_clone_failure_has_no_retry
+RUN set_config_releases_previous_owner_immediately
+FAIL set_config_releases_previous_owner_immediately: setter retained the previous native config
+RUN throwing_set_config_preserves_previous_owner
+PASS throwing_set_config_preserves_previous_owner
+RUN null_set_config_clears_previous_owner
+FAIL null_set_config_clears_previous_owner: null Clone must clear the previous native owner immediately
+RUN set_config_does_not_reselect_or_requalify_provider
+PASS set_config_does_not_reselect_or_requalify_provider
+RUN static_call_clones_on_miss_only
+FAIL static_call_clones_on_miss_only: cold Call must clone configuration exactly once
+{"status":"FAIL","device":"cpu","passed":3,"failed":6,"performance_qualified":false}

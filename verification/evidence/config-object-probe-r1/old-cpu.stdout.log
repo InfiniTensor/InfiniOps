@@ -1,0 +1,8 @@
+can=1,clones_after_can=0
+clones_after_make=1
+owner_alive_after_make=1
+setter_throw=clone failed
+owner_alive_after_throw=1
+owner_alive_after_replacement=0
+output=5
+owner_alive_after_destroy=0

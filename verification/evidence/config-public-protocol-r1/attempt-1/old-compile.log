@@ -1,0 +1,52 @@
+/home/whj/infiniops-validation-20261031/config-public-protocol-r1-input/test_lm_config_protocol.cc: In lambda function:
+/home/whj/infiniops-validation-20261031/config-public-protocol-r1-input/test_lm_config_protocol.cc:353:15: error: no matching function for call to ‘infini::ops::Gemm::Call(infini::ops::Handle&, infini::ops::Tensor&, infini::ops::Tensor&, infini::ops::Tensor&)’
+  353 |     Gemm::Call(values.handle, values.x, values.y, values.z);
+      |     ~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/operator_call_instantiations.h:10,
+                 from /home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/infini/ops.h:5,
+                 from /home/whj/infiniops-validation-20261031/config-public-protocol-r1-input/test_lm_config_protocol.cc:4:
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:382:15: note: candidate: ‘template<class ... Args> static void infini::ops::Operator<Key, device_type, implementation_index>::Call(const infini::ops::Handle&, const infini::ops::Config&, const Args& ...) [with Args = {Args ...}; Key = infini::ops::Gemm; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]’
+  382 |   static void Call(const Handle& handle, const Config& config,
+      |               ^~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:382:15: note:   template argument deduction/substitution failed:
+/home/whj/infiniops-validation-20261031/config-public-protocol-r1-input/test_lm_config_protocol.cc:353:38: note:   cannot convert ‘values.{anonymous}::HalfGemm::x’ (type ‘infini::ops::Tensor’ {aka ‘infini::rt::TensorView’}) to type ‘const infini::ops::Config&’
+  353 |     Gemm::Call(values.handle, values.x, values.y, values.z);
+      |                               ~~~~~~~^
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:388:15: note: candidate: ‘template<class ... Args> static void infini::ops::Operator<Key, device_type, implementation_index>::Call(infini::ops::Tensor, const Args& ...) [with Args = {Args ...}; Key = infini::ops::Gemm; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]’
+  388 |   static void Call(const Tensor tensor, const Args&... args) {
+      |               ^~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:388:15: note:   template argument deduction/substitution failed:
+/home/whj/infiniops-validation-20261031/config-public-protocol-r1-input/test_lm_config_protocol.cc:353:23: note:   cannot convert ‘values.{anonymous}::HalfGemm::handle’ (type ‘infini::ops::Handle’) to type ‘infini::ops::Tensor’ {aka ‘infini::rt::TensorView’}
+  353 |     Gemm::Call(values.handle, values.x, values.y, values.z);
+      |                ~~~~~~~^~~~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:396:15: note: candidate: ‘template<class TensorLike, class ... Args, typename std::enable_if<infini::ops::detail::HasMakeReturnValue<infini::ops::Gemm, TensorLike, Args ...>::value, int>::type <anonymous> > static auto infini::ops::Operator<Key, device_type, implementation_index>::Call(const TensorLike&, const Args& ...) [with Args = TensorLike; typename std::enable_if<infini::ops::detail::HasMakeReturnValue<Key, TensorLike, Args ...>::value, int>::type <anonymous> = {Args ...}; Key = infini::ops::Gemm; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]’
+  396 |   static auto Call(const TensorLike& tensor, const Args&... args) {
+      |               ^~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:396:15: note:   template argument deduction/substitution failed:
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:395:79: error: no type named ‘type’ in ‘struct std::enable_if<false, int>’
+  395 |           detail::HasMakeReturnValue<Key, TensorLike, Args...>::value, int> = 0>
+      |                                                                               ^
+/home/whj/infiniops-validation-20261031/config-public-protocol-r1-input/test_lm_config_protocol.cc:361:15: error: no matching function for call to ‘infini::ops::Gemm::Call(infini::ops::Handle&, infini::ops::Tensor&, infini::ops::Tensor&, infini::ops::Tensor&)’
+  361 |     Gemm::Call(values.handle, values.x, values.y, values.z);
+      |     ~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:382:15: note: candidate: ‘template<class ... Args> static void infini::ops::Operator<Key, device_type, implementation_index>::Call(const infini::ops::Handle&, const infini::ops::Config&, const Args& ...) [with Args = {Args ...}; Key = infini::ops::Gemm; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]’
+  382 |   static void Call(const Handle& handle, const Config& config,
+      |               ^~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:382:15: note:   template argument deduction/substitution failed:
+/home/whj/infiniops-validation-20261031/config-public-protocol-r1-input/test_lm_config_protocol.cc:361:38: note:   cannot convert ‘values.{anonymous}::HalfGemm::x’ (type ‘infini::ops::Tensor’ {aka ‘infini::rt::TensorView’}) to type ‘const infini::ops::Config&’
+  361 |     Gemm::Call(values.handle, values.x, values.y, values.z);
+      |                               ~~~~~~~^
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:388:15: note: candidate: ‘template<class ... Args> static void infini::ops::Operator<Key, device_type, implementation_index>::Call(infini::ops::Tensor, const Args& ...) [with Args = {Args ...}; Key = infini::ops::Gemm; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]’
+  388 |   static void Call(const Tensor tensor, const Args&... args) {
+      |               ^~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:388:15: note:   template argument deduction/substitution failed:
+/home/whj/infiniops-validation-20261031/config-public-protocol-r1-input/test_lm_config_protocol.cc:361:23: note:   cannot convert ‘values.{anonymous}::HalfGemm::handle’ (type ‘infini::ops::Handle’) to type ‘infini::ops::Tensor’ {aka ‘infini::rt::TensorView’}
+  361 |     Gemm::Call(values.handle, values.x, values.y, values.z);
+      |                ~~~~~~~^~~~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:396:15: note: candidate: ‘template<class TensorLike, class ... Args, typename std::enable_if<infini::ops::detail::HasMakeReturnValue<infini::ops::Gemm, TensorLike, Args ...>::value, int>::type <anonymous> > static auto infini::ops::Operator<Key, device_type, implementation_index>::Call(const TensorLike&, const Args& ...) [with Args = TensorLike; typename std::enable_if<infini::ops::detail::HasMakeReturnValue<Key, TensorLike, Args ...>::value, int>::type <anonymous> = {Args ...}; Key = infini::ops::Gemm; infini::rt::Device::Type device_type = infini::rt::Device::Type::kCount; long unsigned int implementation_index = 0]’
+  396 |   static auto Call(const TensorLike& tensor, const Args&... args) {
+      |               ^~~~
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:396:15: note:   template argument deduction/substitution failed:
+/home/whj/infiniops-validation-20261031/legacy-sdk-r2/sdk/include/operator.h:395:79: error: no type named ‘type’ in ‘struct std::enable_if<false, int>’
+  395 |           detail::HasMakeReturnValue<Key, TensorLike, Args...>::value, int> = 0>
+      |                                                                               ^

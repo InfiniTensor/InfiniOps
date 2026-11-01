@@ -54,7 +54,7 @@ Python 绑定，使用源码中的完整 NVIDIA inference profile；CCL 启用 N
 vLLM/Marlin；NCCL 的确切部署版本和来源另行保存。不能对未知来源的目录现场
 生成一份 hash 后就宣称验证了来源。
 
-`artifact_root` 下必须有七个互不重叠的目录，名称可由 manifest 的 `path` 指定：
+`artifact_root` 下必须有八个互不重叠的目录，名称可由 manifest 的 `path` 指定：
 
 | 组件键 | 内容 |
 | --- | --- |
@@ -62,6 +62,7 @@ vLLM/Marlin；NCCL 的确切部署版本和来源另行保存。不能对未知�
 | `flash_attention` | 固定 FlashAttention 源码 |
 | `flash_attention_cutlass` | FA 私有 CUTLASS 源码 |
 | `marlin` | 固定 vLLM/Marlin 源码 |
+| `nlohmann_json` | 3.12.0 官方 release 源码，归档 SHA256 `42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa` |
 | `sampling` | site-packages 布局，含 `flashinfer_jit_cache` 及完整 `.dist-info` |
 | `tvm_ffi` | site-packages 布局，含 `tvm_ffi` 及完整 `.dist-info` |
 | `nccl` | `include/nccl.h` 和 `lib/libnccl.so`，以及来源所需其他内容 |
@@ -85,8 +86,8 @@ vLLM/Marlin；NCCL 的确切部署版本和来源另行保存。不能对未知�
 }
 ```
 
-上面是结构示意，缺少六个组件和真实 hash，不能作为合格输入。对**已完成来源
-校验且冻结**的七个目录，可用以下 Python 片段采集实际字节清单并独占写入新锁：
+上面是结构示意，缺少七个组件和真实 hash，不能作为合格输入。对**已完成来源
+校验且冻结**的八个目录，可用以下 Python 片段采集实际字节清单并独占写入新锁：
 
 ```python
 from pathlib import Path
