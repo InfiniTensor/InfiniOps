@@ -1,0 +1,122 @@
+// Kunlun XPU silu_and_mul: contiguous packed fast path + full n-d strided variant.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// Full n-d strided variant: idx decomposed by out_shape (right-aligned).
+// in_strides refer to the input element grid; the caller passes strides
+// computed for a [gate,up] pair grid where up sits at gate + cols*gate_stride.
+template <typename T, int kTag>
+__global__ void SiluAndMulKernelNd(T* out, const T* in,
+                                   const unsigned long long* out_shape,
+                                   const long long* out_strides,
+                                   const long long* in_strides,
+                                   unsigned long long ndim,
+                                   unsigned long long cols) {
+  const std::size_t thread_id = cluster_id() * 64 + core_id();
+  const std::size_t nthreads = cluster_num() * 64;
+  std::size_t total = 1;
+  for (std::size_t i = 0; i < ndim; ++i) total *= out_shape[i];
+  // Decompose idx by the OUTPUT's outer dims (ndim-1 dims); the last dim
+  // (cols) is folded into `inner`. The input's layout: for outer coords the
+  // caller passes in_strides[0..ndim-2] (in element units); within a row the
+  // gate sits at inner*2 and up at inner*2+cols (pairs packed, stride 1).
+  // When the last input dim is NOT packed (caller guarantees packed pairs,
+  // see wrapper), the gate stride within the pair is 1.
+  for (std::size_t idx = thread_id; idx < total; idx += nthreads) {
+    std::size_t out_off = 0;
+    std::size_t in_off = 0;
+    std::size_t rem = idx / cols;
+    for (std::size_t i = ndim - 1; i-- > 0;) {
+      const std::size_t coord = rem % out_shape[i];
+      rem /= out_shape[i];
+      out_off += coord * static_cast<std::size_t>(out_strides[i]);
+      in_off += coord * static_cast<std::size_t>(in_strides[i]);
+    }
+    const std::size_t inner = idx % cols;
+    out_off += inner * static_cast<std::size_t>(out_strides[ndim - 1]);
+    // gate/up pair packed in the input's last dim (caller guarantees the
+    // pair stride is 1): gate at inner, up at inner + cols — matching
+    // torch's input[..., :cols] / input[..., cols:] views.
+    in_off += inner;
+    const T g = in[in_off];
+    const T u = in[in_off + cols];
+    out[out_off] = ApplyBinary<MulF, kTag>(ApplyUnary<SiluF, kTag>(g), u);
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchSiluAndMul(int tag, void* out, const void* in,
+                      unsigned long long rows, unsigned long long cols,
+                      long long in_row_stride, long long out_row_stride,
+                      bool in_c, bool out_c, void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  if (in_c && out_c && (cols & 3) == 0 && (tag == kTagBF16 || tag == kTagF16)) {
+    if (tag == kTagBF16) {
+      SiluAndMulPackedKernel<kTagBF16>
+          <<<kClusters, kCores, s>>>(
+              reinterpret_cast<unsigned long long*>(out),
+              reinterpret_cast<const unsigned long long*>(in), rows, cols / 4);
+    } else {
+      SiluAndMulPackedKernel<kTagF16>
+          <<<kClusters, kCores, s>>>(
+              reinterpret_cast<unsigned long long*>(out),
+              reinterpret_cast<const unsigned long long*>(in), rows, cols / 4);
+    }
+    return;
+  }
+  if (tag == kTagF32) {
+    SiluAndMulKernel<float, kTagF32>
+        <<<kClusters, kCores, s>>>(
+            static_cast<float*>(out), static_cast<const float*>(in), rows, cols,
+            in_row_stride, out_row_stride, in_c, out_c);
+  } else if (tag == kTagF16) {
+    SiluAndMulKernel<unsigned short, kTagF16>
+        <<<kClusters, kCores, s>>>(
+            reinterpret_cast<unsigned short*>(out),
+            reinterpret_cast<const unsigned short*>(in), rows, cols,
+            in_row_stride, out_row_stride, in_c, out_c);
+  } else if (tag == kTagBF16) {
+    SiluAndMulKernel<unsigned short, kTagBF16>
+        <<<kClusters, kCores, s>>>(
+            reinterpret_cast<unsigned short*>(out),
+            reinterpret_cast<const unsigned short*>(in), rows, cols,
+            in_row_stride, out_row_stride, in_c, out_c);
+  } else {
+    // Unreachable: wrappers gate dtypes/paths before launching.
+    return;
+  }
+}
+
+void LaunchSiluAndMulNd(int tag, void* out, const void* in,
+                        const unsigned long long* out_shape,
+                        const long long* out_strides,
+                        const long long* in_strides, unsigned long long ndim,
+                        unsigned long long cols, void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  if (tag == kTagF32) {
+    SiluAndMulKernelNd<float, kTagF32>
+        <<<kClusters, kCores, s>>>(
+            static_cast<float*>(out), static_cast<const float*>(in), out_shape,
+            out_strides, in_strides, ndim, cols);
+  } else if (tag == kTagF16) {
+    SiluAndMulKernelNd<unsigned short, kTagF16>
+        <<<kClusters, kCores, s>>>(
+            reinterpret_cast<unsigned short*>(out),
+            reinterpret_cast<const unsigned short*>(in), out_shape, out_strides,
+            in_strides, ndim, cols);
+  } else if (tag == kTagBF16) {
+    SiluAndMulKernelNd<unsigned short, kTagBF16>
+        <<<kClusters, kCores, s>>>(
+            reinterpret_cast<unsigned short*>(out),
+            reinterpret_cast<const unsigned short*>(in), out_shape, out_strides,
+            in_strides, ndim, cols);
+  } else {
+    // Unreachable: wrappers gate dtypes/paths before launching.
+    return;
+  }
+}
+
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

@@ -1,0 +1,117 @@
+// Kunlun XPU SeparateTableRope kernel + launcher.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// Causal prefill attention over a paged KV cache with GQA, one fused kernel.
+// Replaces the vendor `flash_attention_context_vllm` (reads only KV-cache
+// head 0 — GQA unsupported — and deadlocks/overruns at multi-head shapes).
+// Payload conventions as other kernels: bf16/fp16 as unsigned short with
+// explicit bit conversion; fp32 accumulation.
+//
+//   q:   [tokens, H, D], token stride q_tok_stride, head stride D
+//   kc:  [blocks, PAGE, KVH, D] contiguous; block bt[b*bt_stride + k/PAGE]
+//   out: [tokens, H, D]
+//   qlod/kvlod: int32 [batch+1] device prefix sums
+// One cluster = one (token, head) pair; cores split over keys (passes 1-2)
+// then over dims (pass 3, sequential keys — reuses per-key scores? recomputed).
+// ===========================================================================
+
+template <int kTag, bool kInterleaved>
+__global__ void RopeKernel(
+    typename Dt<kTag>::Storage* y, const typename Dt<kTag>::Storage* x,
+    const long long* pos, const typename Dt<kTag>::Storage* sin_t,
+    const typename Dt<kTag>::Storage* cos_t, int half, long long x_stride_seq,
+    long long x_stride_head, long long y_stride_seq, long long y_stride_head,
+    unsigned long long seq, unsigned long long heads, unsigned long long batch,
+    long long x_stride_batch, long long y_stride_batch, bool batched_pos) {
+  const unsigned long long pairs = seq * heads;
+  const unsigned long long total = batch * pairs;
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+
+  for (unsigned long long t = tid; t < total; t += nth) {
+    const unsigned long long h = t % heads;
+    const unsigned long long s = (t / heads) % seq;
+    const unsigned long long b = t / pairs;
+
+    const long long p =
+        pos[batched_pos ? (long long)(b * seq + s) : (long long)s];
+    const unsigned long long table_row = (unsigned long long)p;
+
+    const unsigned long long x_base =
+        batched_input_offset_(b, batched_pos, x_stride_batch) +
+        s * (unsigned long long)x_stride_seq +
+        h * (unsigned long long)x_stride_head;
+    const unsigned long long y_base =
+        batched_input_offset_(b, batched_pos, y_stride_batch) +
+        s * (unsigned long long)y_stride_seq +
+        h * (unsigned long long)y_stride_head;
+
+    for (int i = 0; i < half; ++i) {
+      const float s_v =
+          Dt<kTag>::ToFloat(sin_t[table_row * (unsigned long long)half + i]);
+      const float c_v =
+          Dt<kTag>::ToFloat(cos_t[table_row * (unsigned long long)half + i]);
+      const int a = kInterleaved ? 2 * i : i;
+      const int z = kInterleaved ? 2 * i + 1 : i + half;
+      // Both pair members read before either write (in-place safe).
+      const float x0 = Dt<kTag>::ToFloat(x[x_base + a]);
+      const float x1 = Dt<kTag>::ToFloat(x[x_base + z]);
+      y[y_base + a] = Dt<kTag>::FromFloat(x0 * c_v - x1 * s_v);
+      y[y_base + z] = Dt<kTag>::FromFloat(x0 * s_v + x1 * c_v);
+    }
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchRope(int tag, bool interleaved, void* out, const void* in,
+                const void* positions, const void* sin_table,
+                const void* cos_table, int half, long long x_stride_seq,
+                long long x_stride_head, long long y_stride_seq,
+                long long y_stride_head, unsigned long long seq,
+                unsigned long long heads, unsigned long long batch,
+                long long x_stride_batch, long long y_stride_batch,
+                bool batched_pos, void* stream) {
+  if (seq == 0 || heads == 0 || half == 0 || batch == 0) return;
+  auto* s = static_cast<XPUStream>(stream);
+  auto* o = static_cast<unsigned short*>(out);
+  auto* i = static_cast<const unsigned short*>(in);
+  auto* p = static_cast<const long long*>(positions);
+  auto* st = static_cast<const unsigned short*>(sin_table);
+  auto* ct = static_cast<const unsigned short*>(cos_table);
+#define KL_ROPE(TAG, IL, O, I, ST, CT)                                  \
+  RopeKernel<TAG, IL><<<kClusters, kCores, s>>>(                   \
+      O, I, p, ST, CT, half, x_stride_seq, x_stride_head, y_stride_seq, \
+      y_stride_head, seq, heads, batch, x_stride_batch, y_stride_batch, \
+      batched_pos)
+  if (tag == kTagF32) {
+    auto* of = static_cast<float*>(out);
+    auto* inf = static_cast<const float*>(in);
+    auto* stf = static_cast<const float*>(sin_table);
+    auto* ctf = static_cast<const float*>(cos_table);
+    if (interleaved) {
+      KL_ROPE(kTagF32, true, of, inf, stf, ctf);
+    } else {
+      KL_ROPE(kTagF32, false, of, inf, stf, ctf);
+    }
+  } else if (tag == kTagF16) {
+    if (interleaved) {
+      KL_ROPE(kTagF16, true, o, i, st, ct);
+    } else {
+      KL_ROPE(kTagF16, false, o, i, st, ct);
+    }
+  } else {
+    if (interleaved) {
+      KL_ROPE(kTagBF16, true, o, i, st, ct);
+    } else {
+      KL_ROPE(kTagBF16, false, o, i, st, ct);
+    }
+  }
+#undef KL_ROPE
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

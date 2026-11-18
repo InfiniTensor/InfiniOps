@@ -1,0 +1,178 @@
+// Kunlun XPU fused_add_rms_norm kernels + launcher (scalar + packed).
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 2b. FusedAddRmsNorm: one cluster per row.
+//     residual = input + residual (in place); input = norm(residual) * w.
+//     input row stride may differ from `dim` (fused-QKV split views).
+//     The grid is clamped to 255 clusters (the driver rejects larger
+//     launches: "invalid nclusters"); clusters stride over rows inside
+//     the kernel.
+// ===========================================================================
+
+constexpr unsigned int kRowClusters = 255;
+
+template <int kTag>
+__global__ void FusedAddRmsNormKernel(typename Dt<kTag>::Storage* in_out,
+                                      typename Dt<kTag>::Storage* residual,
+                                      const typename Dt<kTag>::Storage* w,
+                                      int dim, float eps,
+                                      long long in_row_stride,
+                                      long long residual_row_stride,
+                                      int rows) {
+  for (int row = cluster_id(); row < rows; row += cluster_num()) {
+  const unsigned long long x_base =
+      (unsigned long long)row * (unsigned long long)in_row_stride;
+  const unsigned long long r_base =
+      (unsigned long long)row * (unsigned long long)residual_row_stride;
+
+  // Pass 1 only accumulates the sum of squares — `in_out` and `residual`
+  // stay untouched, so pass 2 never reads memory written by another core
+  // (global read-after-write across cores within a cluster is not safely
+  // visible with mfence+sync_cluster alone).
+  float local = 0.0f;
+  for (int i = core_id(); i < dim; i += kCores) {
+    float xi = Dt<kTag>::ToFloat(in_out[x_base + i]);
+    float ri = Dt<kTag>::ToFloat(residual[r_base + i]);
+    local += (xi + ri) * (xi + ri);
+  }
+  __shared__ float red[kCores];
+  red[core_id()] = local;
+  sync_cluster();
+  if (core_id() == 0) {
+    float ss = 0.0f;
+    for (int i = 0; i < kCores; ++i) ss += red[i];
+    red[0] = rsqrt(ss / (float)dim + eps);
+  }
+  sync_cluster();
+  const float rms = red[0];
+  for (int i = core_id(); i < dim; i += kCores) {
+    float xi = Dt<kTag>::ToFloat(in_out[x_base + i]);
+    float ri = Dt<kTag>::ToFloat(residual[r_base + i]);
+    const float sum = xi + ri;
+    residual[r_base + i] = Dt<kTag>::FromFloat(sum);
+    in_out[x_base + i] =
+        Dt<kTag>::FromFloat(sum * Dt<kTag>::ToFloat(w[i]) * rms);
+  }
+  sync_cluster();
+  }
+}
+
+template <int kTag>
+__global__ void FusedAddRmsNormPackedKernel(unsigned long long* in_out,
+                                            unsigned long long* residual,
+                                            const unsigned long long* w,
+                                            int words, float eps,
+                                            long long in_row_wstride,
+                                            long long residual_row_wstride,
+                                            int rows) {
+  // Word-typed twin of FusedAddRmsNormKernel: rows of dim/4 64-bit words
+  // (4 bf16/f16 elems each). Scalar u16 loops run ~5x slower for the same
+  // bytes on XPU. Same two-pass structure: pass 1 only accumulates.
+  for (int row = cluster_id(); row < rows; row += cluster_num()) {
+  const unsigned long long x_base =
+      (unsigned long long)row * (unsigned long long)in_row_wstride;
+  const unsigned long long r_base =
+      (unsigned long long)row * (unsigned long long)residual_row_wstride;
+  float local = 0.0f;
+  for (int i = core_id(); i < words; i += kCores) {
+    const unsigned long long iw = in_out[x_base + i];
+    const unsigned long long rw = residual[r_base + i];
+#pragma unroll
+    for (int e = 0; e < 4; e++) {
+      const unsigned short x16 = (unsigned short)((iw >> (e * 16)) & 0xffffu);
+      const unsigned short r16 = (unsigned short)((rw >> (e * 16)) & 0xffffu);
+      const float xi = Dt<kTag>::ToFloat(x16);
+      const float ri = Dt<kTag>::ToFloat(r16);
+      local += (xi + ri) * (xi + ri);
+    }
+  }
+  __shared__ float red[kCores];
+  red[core_id()] = local;
+  sync_cluster();
+  if (core_id() == 0) {
+    float ss = 0.0f;
+    for (int i = 0; i < kCores; ++i) ss += red[i];
+    red[0] = rsqrt(ss / (float)(words * 4) + eps);
+  }
+  sync_cluster();
+  const float rms = red[0];
+  for (int i = core_id(); i < words; i += kCores) {
+    const unsigned long long iw = in_out[x_base + i];
+    const unsigned long long rw = residual[r_base + i];
+    const unsigned long long ww = w[i];
+    unsigned long long out_r = 0;
+    unsigned long long out_x = 0;
+#pragma unroll
+    for (int e = 0; e < 4; e++) {
+      const unsigned short x16 = (unsigned short)((iw >> (e * 16)) & 0xffffu);
+      const unsigned short r16 = (unsigned short)((rw >> (e * 16)) & 0xffffu);
+      const unsigned short w16 = (unsigned short)((ww >> (e * 16)) & 0xffffu);
+      const float xi = Dt<kTag>::ToFloat(x16);
+      const float ri = Dt<kTag>::ToFloat(r16);
+      const float sum = xi + ri;
+      out_r |= (unsigned long long)(unsigned short)Dt<kTag>::FromFloat(sum)
+               << (e * 16);
+      out_x |= (unsigned long long)(unsigned short)Dt<kTag>::FromFloat(
+                   sum * Dt<kTag>::ToFloat(w16) * rms)
+               << (e * 16);
+    }
+    in_out[x_base + i] = out_x;
+    residual[r_base + i] = out_r;
+  }
+  sync_cluster();
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchFusedAddRmsNorm(int tag, void* in_out, void* residual, const void* w,
+                           unsigned int rows, int dim, float eps,
+                           long long in_row_stride,
+                           long long residual_row_stride, void* stream) {
+  if (rows == 0 || dim == 0) return;
+  const unsigned int grid = rows < kRowClusters ? rows : kRowClusters;
+  auto* s = static_cast<XPUStream>(stream);
+  auto* io = static_cast<unsigned short*>(in_out);
+  auto* r = static_cast<unsigned short*>(residual);
+  if ((tag == kTagBF16 || tag == kTagF16) && (dim % 4 == 0) &&
+      (in_row_stride % 4 == 0) && (residual_row_stride % 4 == 0)) {
+    const int words = dim / 4;
+    const long long io_wstride = in_row_stride / 4;
+    const long long r_wstride = residual_row_stride / 4;
+    if (tag == kTagBF16) {
+      FusedAddRmsNormPackedKernel<kTagBF16>
+          <<<grid, kCores, s>>>(reinterpret_cast<unsigned long long*>(in_out),
+                                reinterpret_cast<unsigned long long*>(residual),
+                                reinterpret_cast<const unsigned long long*>(w),
+                                words, eps, io_wstride, r_wstride, (int)rows);
+    } else {
+      FusedAddRmsNormPackedKernel<kTagF16>
+          <<<grid, kCores, s>>>(reinterpret_cast<unsigned long long*>(in_out),
+                                reinterpret_cast<unsigned long long*>(residual),
+                                reinterpret_cast<const unsigned long long*>(w),
+                                words, eps, io_wstride, r_wstride, (int)rows);
+    }
+    return;
+  }
+  if (tag == kTagF32) {
+    FusedAddRmsNormKernel<kTagF32><<<grid, kCores, s>>>(
+        static_cast<float*>(in_out), static_cast<float*>(residual),
+        static_cast<const float*>(w), dim, eps, in_row_stride,
+        residual_row_stride, (int)rows);
+  } else if (tag == kTagF16) {
+    FusedAddRmsNormKernel<kTagF16>
+        <<<grid, kCores, s>>>(io, r, static_cast<const unsigned short*>(w), dim,
+                              eps, in_row_stride, residual_row_stride,
+                              (int)rows);
+  } else {
+    FusedAddRmsNormKernel<kTagBF16>
+        <<<grid, kCores, s>>>(io, r, static_cast<const unsigned short*>(w), dim,
+                              eps, in_row_stride, residual_row_stride,
+                              (int)rows);
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops
