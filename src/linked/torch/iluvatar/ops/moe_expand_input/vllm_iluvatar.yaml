@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::perf::expand_moe_input_with_inv_pos(at::Tensor&, std::optional<at::Tensor>, at::Tensor const&, at::Tensor const&, long, long, long)

@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::perf::argsort_bincount_with_inv_pos(at::Tensor const&, at::Tensor&, at::Tensor&, at::Tensor&, long)

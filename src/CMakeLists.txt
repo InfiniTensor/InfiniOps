@@ -272,13 +272,18 @@ if(WITH_ILUVATAR)
     list(FILTER ILUVATAR_SOURCES EXCLUDE REGEX
         ".*/native/cuda/(hygon|mars|metax|moore|nvidia|thead)/.*")
 
+    set(ILUVATAR_KERNEL_SOURCES ${ILUVATAR_SOURCES})
+    list(FILTER ILUVATAR_KERNEL_SOURCES INCLUDE REGEX "\\.cu$")
+    list(FILTER ILUVATAR_SOURCES EXCLUDE REGEX "\\.cu$")
+
     target_compile_definitions(infiniops PUBLIC WITH_ILUVATAR=1)
     target_sources(infiniops PRIVATE ${ILUVATAR_SOURCES})
 
     find_package(CUDAToolkit REQUIRED)
     # CoreX does not provide FindCUDAToolkit's CUDA::cuda_driver target. The
     # Iluvatar backend uses the runtime and BLAS APIs directly.
-    target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas)
+    target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas
+                           "${CUDAToolkit_LIBRARY_DIR}/libcuda.so")
 
     list(APPEND DEVICE_LIST "iluvatar")
 endif()
@@ -1458,6 +1463,44 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
                 "-D_GLIBCXX_USE_CXX11_ABI=${TORCH_CXX11_ABI}")
         endif()
 
+        if(ILUVATAR_KERNEL_SOURCES)
+            set(_iluvatar_kernel_object_dir
+                "${CMAKE_CURRENT_BINARY_DIR}/iluvatar_kernel_objs")
+            set(ILUVATAR_KERNEL_OBJECTS)
+            foreach(_src IN LISTS ILUVATAR_KERNEL_SOURCES)
+                file(RELATIVE_PATH _rel "${CMAKE_CURRENT_SOURCE_DIR}" "${_src}")
+                string(REPLACE "/" "_" _unique "${_rel}")
+                string(REGEX REPLACE "\\.cu$" "" _name "${_unique}")
+                get_filename_component(_dir "${_src}" DIRECTORY)
+                set(_obj "${_iluvatar_kernel_object_dir}/${_name}.o")
+                set(_dep "${_obj}.d")
+                set(_depfile_arg)
+                if(CMAKE_GENERATOR MATCHES "Ninja")
+                    set(_depfile_arg DEPFILE "${_dep}")
+                endif()
+                add_custom_command(
+                    OUTPUT "${_obj}"
+                    COMMAND ${CMAKE_COMMAND} -E make_directory
+                        "${_iluvatar_kernel_object_dir}"
+                    COMMAND ${ILUVATAR_CUDA_COMPILER}
+                        ${_iluvatar_call_instantiation_defs}
+                        ${_iluvatar_call_instantiation_include_flags}
+                        -I"${_dir}"
+                        ${ILUVATAR_CUDA_FLAGS}
+                        -MMD -MF "${_dep}"
+                        -c "${_src}" -o "${_obj}"
+                    DEPENDS "${_src}"
+                    ${_depfile_arg}
+                    COMMENT "Compiling ${_name}.cu with CoreX clang++"
+                    VERBATIM
+                )
+                list(APPEND ILUVATAR_KERNEL_OBJECTS "${_obj}")
+            endforeach()
+            set_source_files_properties(${ILUVATAR_KERNEL_OBJECTS}
+                PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+            target_sources(infiniops PRIVATE ${ILUVATAR_KERNEL_OBJECTS})
+        endif()
+
         set(ILUVATAR_CALL_INSTANTIATION_OBJECTS)
         set(_iluvatar_call_instantiation_object_dir
             "${CMAKE_CURRENT_BINARY_DIR}/iluvatar_call_instantiation_objs")
@@ -1886,6 +1929,13 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/base/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/base
     FILES_MATCHING PATTERN "*.h"
 )
+if(WITH_ILUVATAR)
+    install(FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/iluvatar/ops/grouped_topk/kernel.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/iluvatar/ops/grouped_topk/kernel.cuh
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/native/cuda/iluvatar/ops/grouped_topk
+    )
+endif()
 
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/common/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/common
