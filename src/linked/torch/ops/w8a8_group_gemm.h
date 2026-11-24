@@ -38,6 +38,14 @@ class TorchW8a8GroupGemm : public ::infini::ops::W8a8GroupGemm {
 
  private:
   at::Tensor ToAten(const Tensor tensor, const Tensor metadata) const {
+    // Host tensors (e.g. prefill `tokens_per_experts` / `sorted_token_ids`)
+    // must stay CPU at::Tensors; wrapping them as device tensors would make the
+    // provider read host memory through a device pointer.
+    if (tensor.device().type() == Device::Type::kCpu) {
+      return ToAtenTensor<Device::Type::kCpu>(
+          const_cast<void*>(tensor.data()), metadata.shape(), metadata.strides(),
+          metadata.dtype(), 0);
+    }
     return ToAtenTensor<Backend::kDeviceType>(
         const_cast<void*>(tensor.data()), metadata.shape(), metadata.strides(),
         metadata.dtype(), device_index_);
