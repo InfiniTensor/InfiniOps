@@ -1,0 +1,3 @@
+library: ixtriturbo
+required_symbols:
+  - pyinfer::perf::flash_mla_sparse_v2(at::Tensor&, at::Tensor&, at::Tensor&, at::Tensor&, at::Tensor&, float, std::optional<at::Tensor> const&)

@@ -108,6 +108,9 @@ class W8a8GroupGemm : public Operator<W8a8GroupGemm> {
     assert(weight.ndim() == 3 && weight.dtype() == DataType::kInt8 &&
            weight.IsContiguous() &&
            "`W8a8GroupGemm` requires a contiguous int8 3D `weight`");
+    // `tokens_per_experts` may live on the host: the provider reads expert
+    // counts on CPU for the prefill (non-packed) layout and on the device for
+    // the packed decode layout.
     assert(tokens_per_experts.ndim() == 1 &&
                tokens_per_experts.dtype() == DataType::kInt32 &&
                tokens_per_experts.numel() == weight.size(0) &&
@@ -125,14 +128,13 @@ class W8a8GroupGemm : public Operator<W8a8GroupGemm> {
              "`W8a8GroupGemm` requires int32 `sorted_token_ids`");
     }
     if (bias) {
-      assert(bias->numel() == out.size(1) && bias->dtype() == out.dtype() &&
-             "`W8a8GroupGemm` requires `bias` of shape `[out]` matching the "
-             "output dtype");
+      assert(bias->ndim() == 2 && bias->size(0) == weight.size(0) &&
+             bias->size(1) == out.size(1) && bias->dtype() == out.dtype() &&
+             "`W8a8GroupGemm` requires per-expert `bias` of shape "
+             "`[num_experts, out]` matching the output dtype");
     }
     assert(SameDevice(out, input) && SameDevice(out, weight) &&
            SameDevice(out, input_scale) && SameDevice(out, weight_scale) &&
-           SameDevice(out, tokens_per_experts) &&
-           (!sorted_token_ids || SameDevice(out, *sorted_token_ids)) &&
            (!bias || SameDevice(out, *bias)) &&
            "`W8a8GroupGemm` requires all tensors on the same device");
   }

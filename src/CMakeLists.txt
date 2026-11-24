@@ -1323,13 +1323,18 @@ if(TORCH_SOURCES)
     endif()
 endif()
 
-set(_INFINI_OPS_LINKED_INSTALL_RPATH "$ORIGIN")
+# Linked provider DSOs are searched before `$ORIGIN`: a provider DSO can share
+# its basename with this project's own Python extension (e.g. ixtriturbo's
+# `ops.cpython-*.so`), and `$ORIGIN` would otherwise resolve the dependency to
+# the extension itself.
+set(_INFINI_OPS_LINKED_INSTALL_RPATH "")
 if(WITH_LINKED)
     if(_infini_ops_linked_uses_torch)
         list(APPEND _INFINI_OPS_LINKED_INSTALL_RPATH ${TORCH_RUNTIME_DIRS})
     endif()
     list(APPEND _INFINI_OPS_LINKED_INSTALL_RPATH
         ${INFINI_OPS_LINKED_RUNTIME_DIRS})
+    list(APPEND _INFINI_OPS_LINKED_INSTALL_RPATH "$ORIGIN")
     list(REMOVE_DUPLICATES _INFINI_OPS_LINKED_INSTALL_RPATH)
 endif()
 

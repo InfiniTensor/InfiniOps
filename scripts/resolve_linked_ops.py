@@ -555,14 +555,31 @@ def _demangle_symbols(symbols, cxxfilt):
 
 
 def _inspect_dynamic_symbols(library_path, nm, readelf, cxxfilt):
-    nm_output = _run_symbol_tool([nm, "-D", "--defined-only", "-C"], library_path)
+    # Demangle both symbol sets with the same cxxfilt so typedef-like
+    # spellings (`std::string` vs `std::basic_string<char, ...>`) compare
+    # identically. GNU `nm -C` abbreviates `std::basic_string` to `std::string`,
+    # which can never equal the full cxxfilt spelling required for readelf.
+    nm_output = _run_symbol_tool([nm, "-D", "--defined-only"], library_path)
     readelf_output = _run_symbol_tool([readelf, "--dyn-syms", "--wide"], library_path)
-    readelf_symbols = _parse_readelf_symbols(readelf_output)
-    return _parse_nm_symbols(nm_output), _demangle_symbols(readelf_symbols, cxxfilt)
+    nm_symbols = _demangle_symbols(_parse_nm_symbols(nm_output), cxxfilt)
+    readelf_symbols = _demangle_symbols(_parse_readelf_symbols(readelf_output), cxxfilt)
+    return nm_symbols, readelf_symbols
+
+
+# Demanglers disagree on library typedef spellings: GNU/LLVM cxxfilt print
+# `std::string`, while some tools expand `std::basic_string<char, ...>`.
+_STRING_TYPE_RE = re.compile(
+    r"std::(?:__cxx11::)?basic_string<char, std::char_traits<char>, "
+    r"std::allocator<char> >"
+)
+
+
+def _normalize_symbol(symbol):
+    return _STRING_TYPE_RE.sub("std::string", symbol)
 
 
 def _matches_required_symbol(exported, required):
-    return exported == required
+    return _normalize_symbol(exported) == _normalize_symbol(required)
 
 
 def _verify_required_symbols(config, library_path, nm_symbols, readelf_symbols):

@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::perf::select_prefill_topk_block_indices(at::Tensor const&, at::Tensor const&, at::Tensor const&, at::Tensor&)
