@@ -6,6 +6,7 @@
 
 #include "base/deepseek_v4_route.h"
 #include "kernel.cuh"
+#include "compatible_route.cuh"
 
 namespace infini::ops {
 
@@ -67,8 +68,21 @@ class Operator<DeepseekV4Route, Device::Type::kHygon> : public DeepseekV4Route {
       const char* image = std::getenv("INFINIOPS_DSV4_ROUTE_IMAGE_PROBABILITY");
       if (image && image[0] == '1' && image[1] == '\0')
         wave(std::true_type{});
-      else
-        wave(std::false_type{});
+      else if (x.size(0) <= 128) {
+        v4_route_compat::RouteExpertParallel
+            <<<static_cast<unsigned>(x.size(0)), 256, 0,
+               static_cast<cudaStream_t>(stream_)>>>(
+                static_cast<const float*>(x.data()),
+                b ? static_cast<const float*>(b->data()) : nullptr, float(s),
+                static_cast<float*>(w.data()), static_cast<int64_t*>(i.data()), x.size(0));
+      } else {
+        v4_route_compat::RouteWave64
+            <<<static_cast<unsigned>(std::min<size_t>((x.size(0)-1)/4+1,65535)),
+               256, 0, static_cast<cudaStream_t>(stream_)>>>(
+                static_cast<const float*>(x.data()),
+                b ? static_cast<const float*>(b->data()) : nullptr, float(s),
+                static_cast<float*>(w.data()), static_cast<int64_t*>(i.data()), x.size(0));
+      }
     } else if (t && t->dtype() == DataType::kInt32)
       launch(int32_t{});
     else

@@ -30,8 +30,8 @@ namespace gfx93::decode::sparse_fp8 {
 
 static constexpr float MAX_INIT_VAL = -1e30;    // Prevent (-inf) - (-inf) = nan
 
-template<ModelType MODEL_TYPE, int NUM_HEADS>
-__device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_splitkv_sparse_mla_fp8(const SparseAttnDecodeParams &params, const DecodingSchedMeta& sched_meta, int batch_idx)
+template<ModelType MODEL_TYPE, int NUM_HEADS, bool PREDECODED>
+__device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS, PREDECODED>::compute_attn_1rowblock_splitkv_sparse_mla_fp8(const SparseAttnDecodeParams &params, const DecodingSchedMeta& sched_meta, int batch_idx)
 {
     using Element = cutlass::bfloat16_t;
     using index_t = int64_t;
@@ -329,7 +329,7 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
 
         args.start_block_idx = batch_idx == sched_meta.begin_req_idx ? sched_meta.begin_block_idx : 0;
         args.end_block_idx = batch_idx == sched_meta.end_req_idx ? sched_meta.end_block_idx : total_topk_padded / TOPK_BLOCK_SIZE;
-        args.is_no_split = batch_idx == sched_meta.begin_req_idx ? !sched_meta.is_first_req_splitted : (batch_idx == sched_meta.end_req_idx ? !sched_meta.is_last_req_splitted : true);
+        args.is_no_split = PREDECODED || (batch_idx == sched_meta.begin_req_idx ? !sched_meta.is_first_req_splitted : (batch_idx == sched_meta.end_req_idx ? !sched_meta.is_last_req_splitted : true));
 
         return args;
     };
@@ -377,8 +377,10 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
         int rel_idx_in_block = (uint32_t)token_index % (uint32_t)page_block_size;   // NOTE When token_index is -1 (UINT_MAX), UINT_MAX%page_block_size < page_block_size, so there will be no illegal-memory-access error
         const index_t offset_k = (index_t)(block_index) * k_block_stride;
         uint8_t* gK_base;
-        float scales[NUM_SCALES];
-        if constexpr (MODEL_TYPE == ModelType::V32) {
+        float scales[NUM_SCALES]{};
+        if constexpr (PREDECODED) {
+            gK_base = k_ptr + static_cast<index_t>(max(token_index, 0)) * 1024;
+        } else if constexpr (MODEL_TYPE == ModelType::V32) {
             gK_base = k_ptr + offset_k + rel_idx_in_block * k_row_stride;
             float* scale_ptr = (float*)(gK_base + HEAD_DIM_NOPE);
             static_assert(NUM_SCALES == 4);
@@ -480,7 +482,13 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
         //     params.kv 
         //     );
         // }
-        auto dequant_to_bf16 = [&](const Fp8_storage& data0, const float& kv_scale, int idx) -> std::tuple<Element, Element, Element, Element> {
+        auto dequant_to_bf16 = [&](const Fp8_storage& data0, const float& kv_scale, int idx, int tile) -> std::tuple<Element, Element, Element, Element> {
+            if constexpr (PREDECODED) {
+                if (token_index == -1) return {Element(0), Element(0), Element(0), Element(0)};
+                const auto* values = reinterpret_cast<const Element*>(gK_base) + tile * 64 + col_idx * 16 + idx;
+                const auto packed = *reinterpret_cast<const cutlass::Array<Element, 4>*>(values);
+                return {packed[0], packed[1], packed[2], packed[3]};
+            } else {
             #if defined(__gfx938__)
             auto res1 =  __builtin_amdgcn_cvt_pk_f32_fp8(data0.fp8_array[idx/4], false);
             auto res2 =  __builtin_amdgcn_cvt_pk_f32_fp8(data0.fp8_array[idx/4], true);
@@ -509,13 +517,15 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
             auto rst3 = convert_(f4);
 
             return {rst0, rst1, rst2, rst3};
+            }
         };
         if constexpr (MODEL_TYPE == ModelType::V32)
         {
-            Fp8_storage data[4];
+            Fp8_storage data[4]{};
             for (int k_idx = 4; k_idx < 8; k_idx++) 
             {
-                if (token_index == -1) {
+                if constexpr (PREDECODED) {
+                } else if (token_index == -1) {
                     data[k_idx - 4].data_128 = {0};
                 } else {
                     data[k_idx - 4].data_128 = *((__fp16x8_t*)(gK_base + col_idx * 16 + k_idx * 64));
@@ -524,7 +534,7 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
             for (int k_idx = 4; k_idx < 8; k_idx++)
             {
                 for (int j = 0; j < 16; j+=4) {
-                    auto [rst0, rst1, rst2, rst3] = dequant_to_bf16(data[k_idx - 4], scales[k_idx / 2], j);
+                    auto [rst0, rst1, rst2, rst3] = dequant_to_bf16(data[k_idx - 4], scales[k_idx / 2], j, k_idx);
                     
                     tSrK(j, 0, k_idx) = rst0;
                     tSrK(j + 1, 0, k_idx) = rst1;
@@ -550,10 +560,11 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
         }
         else
         {
-            Fp8_storage data[3];
+            Fp8_storage data[3]{};
             for (int k_idx = 4; k_idx < 7; k_idx++) 
             {
-                if (token_index == -1) {
+                if constexpr (PREDECODED) {
+                } else if (token_index == -1) {
                     data[k_idx - 4].data_128 = {0};
                 } else {
                     data[k_idx - 4].data_128 = *((__fp16x8_t*)(gK_base + col_idx * 16 + k_idx * 64));
@@ -562,7 +573,7 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
             for (int k_idx = 4; k_idx < 7; k_idx++)
             {
                 for (int j = 0; j < 16; j+=4) {
-                    auto [rst0, rst1, rst2, rst3] = dequant_to_bf16(data[k_idx - 4], scales[k_idx], j);
+                    auto [rst0, rst1, rst2, rst3] = dequant_to_bf16(data[k_idx - 4], scales[k_idx], j, k_idx);
                     
                     tSrK(j, 0, k_idx) = rst0;
                     tSrK(j + 1, 0, k_idx) = rst1;
@@ -598,8 +609,8 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
             }
             else
             {
-                bf16_data0.data_128 = *((uint32x4_t*)(gK_base + col_idx * 16 * 2 + HEAD_DIM_NOPE));
-                bf16_data1.data_128 = *((uint32x4_t*)(gK_base + col_idx * 16 * 2 + 8 * 2 + HEAD_DIM_NOPE));
+                bf16_data0.data_128 = *((uint32x4_t*)(gK_base + col_idx * 16 * 2 + (PREDECODED ? HEAD_DIM_NOPE * 2 : HEAD_DIM_NOPE)));
+                bf16_data1.data_128 = *((uint32x4_t*)(gK_base + col_idx * 16 * 2 + 8 * 2 + (PREDECODED ? HEAD_DIM_NOPE * 2 : HEAD_DIM_NOPE)));
             }
             for (int j = 0; j < 8; j++) {
                 auto rst = cutlass::bfloat16_t::bitcast(bf16_data0.data_array[j]);
@@ -651,11 +662,12 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
         //         &(tOsVt(0, 1, 3)), &(tOsV(0, 0, 7)));
         // }
         __builtin_amdgcn_sched_barrier(0);
-        Fp8_storage data[4];
+        Fp8_storage data[4]{};
         // __ds_read_m64x16_row_col_rrow<0, 0, 4>(tOsVt, tOrVt_copy_view);
         for (int k_idx = 0; k_idx < 4; k_idx++)
         {
-            if (token_index == -1) {
+            if constexpr (PREDECODED) {
+            } else if (token_index == -1) {
                 data[k_idx].data_128 = {0};
             } else {
                 data[k_idx].data_128 = *((__fp16x8_t*)(gK_base + col_idx * 16 + k_idx * 64));
@@ -664,7 +676,7 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
         for (int k_idx = 0; k_idx < 4; k_idx++)
         {
             for (int j = 0; j < 16; j+=4) {
-                auto [rst0, rst1, rst2, rst3] = dequant_to_bf16(data[k_idx], scales[MODEL_TYPE == ModelType::V32 ? k_idx / 2 : k_idx], j);
+                auto [rst0, rst1, rst2, rst3] = dequant_to_bf16(data[k_idx], scales[MODEL_TYPE == ModelType::V32 ? k_idx / 2 : k_idx], j, k_idx);
                 tSrK(j, 0, k_idx) = rst0;
                 tSrK(j + 1, 0, k_idx) = rst1;
                 tSrK(j + 2, 0, k_idx) = rst2;
@@ -909,7 +921,9 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
         int start_head_idx = head_block_idx*BLOCK_M;
         Tensor lse = softmax.template normalize_softmax_lse<false, true>(acc_o, sRow_sum_reduce_buffer, params.sm_scale);
         int n_split_idx = batch_idx == sched_meta.begin_req_idx ? sched_meta.begin_split_idx : 0;
-        int split_idx = __ldg(params.num_splits_ptr+batch_idx) + n_split_idx;
+        int split_idx = params.num_splits_ptr
+            ? __ldg(params.num_splits_ptr+batch_idx) + n_split_idx
+            : batch_idx * (params.num_sm_parts / params.b) + n_split_idx;
         float* oaccum_ptr = (float*)params.o_accum + split_idx*params.stride_o_accum_split + s_q_idx*params.stride_o_accum_s_q + start_head_idx*params.stride_o_accum_h_q;	// (BLOCK_M, HEAD_DIM_V) : (params.stride_o_accum_h_q, 1)
         Tensor gOaccum = make_tensor(make_gmem_ptr(oaccum_ptr), make_layout(
             Shape<Int<BLOCK_M>, Int<HEAD_DIM_V>>{},
@@ -954,10 +968,68 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::compute_attn_1rowblock_sp
 }
 
 
-template<ModelType MODEL_TYPE, int NUM_HEADS>
-__device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::devfunc(const SparseAttnDecodeParams &params) {
+template<ModelType MODEL_TYPE, int NUM_HEADS, bool PREDECODED>
+__device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS, PREDECODED>::devfunc(const SparseAttnDecodeParams &params) {
     const int partition_idx = blockIdx.z;
-    DecodingSchedMeta sched_meta = params.tile_scheduler_metadata_ptr[partition_idx];
+    DecodingSchedMeta sched_meta{};
+    if constexpr (PREDECODED) {
+        // Private no-split entry: no inter-CTA state or cached input lengths.
+        // Each partition is one query and writes its final output directly.
+        if (partition_idx >= params.b) return;
+        sched_meta.begin_req_idx = partition_idx;
+        sched_meta.end_req_idx = partition_idx;
+        sched_meta.begin_block_idx = 0;
+        sched_meta.begin_split_idx = 0;
+        sched_meta.is_first_req_splitted = 0;
+        sched_meta.is_last_req_splitted = 0;
+        if constexpr (MODEL_TYPE == ModelType::V32) {
+            sched_meta.end_block_idx = params.topk / TOPK_BLOCK_SIZE;
+        } else {
+            const int length = params.topk_length
+                ? __ldg(params.topk_length + partition_idx) : params.topk;
+            const int extra_length = params.extra_topk_length
+                ? __ldg(params.extra_topk_length + partition_idx) : params.extra_topk;
+            const int main_blocks = max(ku::ceil(length, (int)TOPK_BLOCK_SIZE),
+                                        (int)TOPK_BLOCK_SIZE) / TOPK_BLOCK_SIZE;
+            sched_meta.end_block_idx = main_blocks
+                + ku::ceil(extra_length, (int)TOPK_BLOCK_SIZE) / TOPK_BLOCK_SIZE;
+        }
+    } else if (params.tile_scheduler_metadata_ptr != nullptr) {
+        sched_meta = params.tile_scheduler_metadata_ptr[partition_idx];
+    } else {
+        const int splits_per_query = params.num_sm_parts / params.b;
+        const int query = partition_idx / splits_per_query;
+        const int split = partition_idx % splits_per_query;
+        if (query >= params.b) return;
+        sched_meta.begin_req_idx = query;
+        sched_meta.end_req_idx = query;
+        sched_meta.begin_split_idx = split;
+        sched_meta.is_first_req_splitted = splits_per_query > 1;
+        sched_meta.is_last_req_splitted = splits_per_query > 1;
+        int total_blocks;
+        if constexpr (MODEL_TYPE == ModelType::V32) {
+            total_blocks = params.topk / TOPK_BLOCK_SIZE;
+        } else {
+            const int length = params.topk_length
+                ? __ldg(params.topk_length + query) : params.topk;
+            const int extra_length = params.extra_topk_length
+                ? __ldg(params.extra_topk_length + query) : params.extra_topk;
+            total_blocks = max(ku::ceil(length, (int)TOPK_BLOCK_SIZE),
+                               (int)TOPK_BLOCK_SIZE) / TOPK_BLOCK_SIZE
+                + ku::ceil(extra_length, (int)TOPK_BLOCK_SIZE) / TOPK_BLOCK_SIZE;
+        }
+        const int blocks_per_split = (total_blocks + splits_per_query - 1) / splits_per_query;
+        sched_meta.begin_block_idx = split * blocks_per_split;
+        sched_meta.end_block_idx = min(total_blocks, (split + 1) * blocks_per_split);
+        if (sched_meta.begin_block_idx >= sched_meta.end_block_idx) {
+            // The combine kernel skips these slots without reading partial O.
+            const int head = blockIdx.x * BLOCK_M + threadIdx.x;
+            if (threadIdx.x < BLOCK_M && head < params.h_q)
+                params.lse_accum[(query * splits_per_query + split) * params.stride_lse_accum_split
+                    + blockIdx.y * params.stride_lse_accum_s_q + head] = -INFINITY;
+            return;
+        }
+    }
 
     if (sched_meta.begin_req_idx >= params.b) return;
     for (int batch_idx = sched_meta.begin_req_idx; batch_idx <= sched_meta.end_req_idx; ++batch_idx) {
@@ -981,15 +1053,16 @@ flash_fwd_splitkv_mla_fp8_sparse_kernel(const SparseAttnDecodeParams params) {
 #endif
 }
 
-template<ModelType MODEL_TYPE, int NUM_HEADS>
-void KernelTemplate<MODEL_TYPE, NUM_HEADS>::run(const SparseAttnDecodeParams &params) {
+template<ModelType MODEL_TYPE, int NUM_HEADS, bool PREDECODED>
+void KernelTemplate<MODEL_TYPE, NUM_HEADS, PREDECODED>::run(const SparseAttnDecodeParams &params) {
+    if constexpr (PREDECODED) { KU_ASSERT(params.num_sm_parts == params.b && params.tile_scheduler_metadata_ptr == nullptr); }
     KU_ASSERT(params.h_kv == 1);
     KU_ASSERT(params.topk % TOPK_BLOCK_SIZE == 0);
     KU_ASSERT(params.d_qk == HEAD_DIM_K);
     KU_ASSERT(params.d_v == HEAD_DIM_V);
     // KU_ASSERT(params.h_q % BLOCK_M == 0);
     if constexpr (MODEL_TYPE == ModelType::MODEL1) {
-        constexpr int BYTES_PER_TOKEN = HEAD_DIM_NOPE + 2*HEAD_DIM_ROPE + 8;
+        constexpr int BYTES_PER_TOKEN = PREDECODED ? 1024 : HEAD_DIM_NOPE + 2*HEAD_DIM_ROPE + 8;
         KU_ASSERT(params.stride_kv_row == BYTES_PER_TOKEN, "Each page block in KV cache must be contiguous for head64 sparse fp8 decoding attention in MODEL1");  // Each block must be contiguous
         if (params.extra_kv != nullptr) {
             KU_ASSERT(params.stride_extra_kv_row == BYTES_PER_TOKEN, "Each page block in extra KV cache must be contiguous for head64 sparse fp8 decoding attention in MODEL1");  // Each block must be contiguous
@@ -999,7 +1072,7 @@ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::run(const SparseAttnDecodeParams &pa
         KU_ASSERT(params.topk_length == nullptr, "V3.2 does not support dynamic topk length");
         KU_ASSERT(params.stride_kv_row == 656);  // number of bytes per token (512 fp8 + 4 float32 + 64 bfloat16)
     }
-    auto mla_kernel = &flash_fwd_splitkv_mla_fp8_sparse_kernel<KernelTemplate<MODEL_TYPE, NUM_HEADS>>;
+    auto mla_kernel = &flash_fwd_splitkv_mla_fp8_sparse_kernel<KernelTemplate<MODEL_TYPE, NUM_HEADS, PREDECODED>>;
     constexpr size_t smem_size = 32768; // lds复用
     // zhj debug
     // printf("NUM_M_BLOCKS = %d smem_size = %d \n",NUM_M_BLOCKS, smem_size);
@@ -1009,7 +1082,13 @@ void KernelTemplate<MODEL_TYPE, NUM_HEADS>::run(const SparseAttnDecodeParams &pa
 
 template<ModelType MODEL_TYPE, int NUM_HEADS>
 void run_flash_splitkv_mla_fp8_sparse_kernel(const SparseAttnDecodeParams &params) {
-    KernelTemplate<MODEL_TYPE, NUM_HEADS>::run(params);
+    if constexpr (MODEL_TYPE == ModelType::MODEL1) {
+        if (params.stride_kv_row == 1024) {
+            KernelTemplate<MODEL_TYPE, NUM_HEADS, true>::run(params);
+            return;
+        }
+    }
+    KernelTemplate<MODEL_TYPE, NUM_HEADS, false>::run(params);
 }
 
 }

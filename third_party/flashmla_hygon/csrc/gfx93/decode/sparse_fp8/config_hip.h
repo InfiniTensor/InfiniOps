@@ -18,7 +18,7 @@ using namespace cute;
 
 namespace gfx93::decode::sparse_fp8 {
 
-template<ModelType MODEL_TYPE, int NUM_HEADS>
+template<ModelType MODEL_TYPE, int NUM_HEADS, bool PREDECODED = false>
 class KernelTemplate {
 public:
 
