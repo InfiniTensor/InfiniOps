@@ -40,11 +40,14 @@ def main():
             assert torch.equal(a, b)
 
     for rows in [1, 3, 4, 5, 31, 64, 257]:
-        for pattern in ['random', 'ties', 'negative', 'nan', 'infinity', 'signed_zero']:
+        for pattern in ['random', 'ties', 'negative', 'nan', 'infinity', 'signed_zero', 'near_ties']:
             x = torch.randn((rows, 256), device='cuda')
             bias = torch.randn(256, device='cuda') * 0.1
             if pattern == 'ties':
                 x.zero_(); bias.zero_()
+            elif pattern == 'near_ties':
+                x.zero_()
+                bias = torch.linspace(-1e-5, 1e-5, 256, device='cuda').roll(79)
             elif pattern == 'negative':
                 x.fill_(-80); bias.zero_()
             elif pattern == 'nan':

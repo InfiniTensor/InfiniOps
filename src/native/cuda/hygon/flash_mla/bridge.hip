@@ -1,4 +1,5 @@
 #include "bridge.hpp"
+#include "decode64_compat.h"
 
 #include "params_hip.h"
 #include "gfx9/decode/combine/combine_hip.h"
@@ -289,7 +290,10 @@ bool use_compact_heads(const Arguments& a) {
 
 void run(const Arguments& a) {
   if (use_compact_heads(a)) run_impl<16>(a, nullptr);
-  else run_impl<64>(a, nullptr);
+  else if (enabled("INFINIOPS_DSV4_MLA_ALL_SPLITS") ||
+           enabled("INFINIOPS_DSV4_MLA_INDEPENDENT_SPLITS"))
+    run_impl<64>(a, nullptr);
+  else compatible_decode64::run(a);
 }
 
 void prepare_schedule(int rows, int partitions, int swa_width, int extra_width,

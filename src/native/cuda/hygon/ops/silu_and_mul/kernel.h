@@ -11,6 +11,8 @@ template <>
 class Operator<SiluAndMul, Device::Type::kHygon>
     : public CudaSiluAndMul<Runtime<Device::Type::kHygon>> {
  public:
+  // Construction prepares metadata; replay only launches the native kernel.
+  bool capture_safe() const override { return true; }
   using CudaSiluAndMul<Runtime<Device::Type::kHygon>>::CudaSiluAndMul;
 };
 

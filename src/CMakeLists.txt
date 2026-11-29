@@ -311,7 +311,7 @@ if(WITH_HYGON)
 
 
     find_package(CUDAToolkit REQUIRED)
-    target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas)
+    target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas CUDA::cuda_driver)
 
     set_target_properties(infiniops PROPERTIES
         CUDA_STANDARD 17

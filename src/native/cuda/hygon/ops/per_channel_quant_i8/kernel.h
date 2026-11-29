@@ -2,6 +2,7 @@
 #include "base/per_channel_quant_i8.h"
 #include "native/cuda/hygon/dynamic_int8_quant.cuh"
 #include "quantize_fixed.cuh"
+#include "quant_scale.cuh"
 
 namespace infini::ops {
 
@@ -30,6 +31,43 @@ class Operator<PerChannelQuantI8, Device::Type::kHygon>
     using namespace hygon_dynamic_int8;
     auto launch = [&](auto tag) {
       using T = decltype(tag);
+      // Single-row blocks retain values and use packed output. Oversized grids
+      // and unaligned views keep the generic/fixed-width contract below.
+      if (x.size(0) <= 65535 &&
+          (reinterpret_cast<uintptr_t>(x.data()) % (4 * sizeof(T))) == 0 &&
+          (reinterpret_cast<uintptr_t>(packed.data()) % 4) == 0 &&
+          (x.size(1) == 2048 || x.size(1) == 4096)) {
+        const unsigned rows = static_cast<unsigned>(x.size(0));
+        if (x.size(1) == 2048)
+          QuantizePackedReplay<T,2048,256><<<rows,256,0,static_cast<cudaStream_t>(stream_)>>>(
+              static_cast<const T*>(x.data()),static_cast<int8_t*>(packed.data()),
+              static_cast<float*>(scale.data()),x.size(0));
+        else
+          QuantizePackedReplay<T,4096,256><<<rows,256,0,static_cast<cudaStream_t>(stream_)>>>(
+              static_cast<const T*>(x.data()),static_cast<int8_t*>(packed.data()),
+              static_cast<float*>(scale.data()),x.size(0));
+        return;
+      }
+      // Retain the entire model-width row instead of reading it twice in the
+      // generic runtime-width reduction. Reuse the existing rounding contract.
+      if (x.size(1) == 2048) {
+        QuantizeFixed<T, 2048>
+            <<<static_cast<unsigned>(std::min<size_t>(x.size(0), 65535)),
+               256, 0, static_cast<cudaStream_t>(stream_)>>>(
+                static_cast<const T*>(x.data()),
+                static_cast<int8_t*>(packed.data()),
+                static_cast<float*>(scale.data()), x.size(0));
+        return;
+      }
+      if (x.dtype() == DataType::kFloat32 && x.size(1) == 4096) {
+        QuantizeFixed<T, 4096>
+            <<<static_cast<unsigned>(std::min<size_t>(x.size(0), 65535)),
+               256, 0, static_cast<cudaStream_t>(stream_)>>>(
+                static_cast<const T*>(x.data()),
+                static_cast<int8_t*>(packed.data()),
+                static_cast<float*>(scale.data()), x.size(0));
+        return;
+      }
       if constexpr (sizeof(T) == 2) {
         const unsigned blocks =
             static_cast<unsigned>(std::min<size_t>(x.size(0), 65535));
