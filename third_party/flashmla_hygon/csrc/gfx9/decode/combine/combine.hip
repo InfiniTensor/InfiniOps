@@ -6,6 +6,7 @@
 #endif
 #include "hip/hip_runtime.h"
 #include "combine_hip.h"
+#include "combine_two_hip.cuh"
 
 // #include <math_constants.h>
 #include <cute/tensor_hip.hpp>
@@ -32,6 +33,15 @@ flash_fwd_mla_combine_kernel(const CombineParams params) {
     const int batch_idx = blockIdx.x;
     const int s_q_idx = blockIdx.y;
     const int h_block_idx = blockIdx.z;
+    if constexpr (!USE_SPLIT_KV) {
+        const int span = __ldg(params.num_splits_ptr + batch_idx + 1)
+                       - __ldg(params.num_splits_ptr + batch_idx);
+        if (span == 2 && params.h_q == 64) {
+            flash_fwd_mla_combine_two_cta_body<ElementT, HEAD_DIM_V, BLOCK_SIZE_M, NUM_THREADS>(
+                params, batch_idx, s_q_idx, h_block_idx);
+            return;
+        }
+    }
     const int warp_idx = threadIdx.x / 64;
     const int lane_idx = threadIdx.x % 64;
 

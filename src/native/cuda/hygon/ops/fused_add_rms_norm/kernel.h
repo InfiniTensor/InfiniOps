@@ -11,6 +11,8 @@ template <>
 class Operator<FusedAddRmsNorm, Device::Type::kHygon>
     : public CudaFusedAddRmsNorm<Runtime<Device::Type::kHygon>> {
  public:
+  // Construction prepares metadata; replay only launches the native kernel.
+  bool capture_safe() const override { return true; }
   using CudaFusedAddRmsNorm<Runtime<Device::Type::kHygon>>::CudaFusedAddRmsNorm;
 };
 

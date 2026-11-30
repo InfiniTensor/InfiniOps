@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cuda_runtime.h>
+#include "gemv_decode.cuh"
 
 #include <cstdint>
 
@@ -33,10 +34,11 @@ __global__ __launch_bounds__(512) void gemv_i8_hygon(
     float output = activation_scale_first
         ? __fmul_rn(__fmul_rn(dot, x_scale[0]), w_scale[col])
         : __fmul_rn(__fmul_rn(x_scale[0], w_scale[col]), dot);
+    asm volatile("" : "+v"(output));
     if (bias != nullptr)
       output += Caster<Device::Type::kHygon>::template Cast<float>(
           bias[col * bias_col]);
-    y[col] = Caster<Device::Type::kHygon>::template Cast<Tdata>(output);
+    y[col] = RoundOutput<Tdata>(output);
   }
 }
 // Aligned 16-byte loads reduce load instructions for the measured BW decode
@@ -68,10 +70,11 @@ __global__ __launch_bounds__(512) void gemv_vector_hygon(
   if (lane == 0) {
     const float scale = __fmul_rn(x_scale[0], w_scale[col]);
     float output = __fmul_rn(scale, static_cast<float>(sum));
+    asm volatile("" : "+v"(output));
     if (bias != nullptr)
       output += Caster<Device::Type::kHygon>::template Cast<float>(
           bias[col * bias_col]);
-    y[col] = Caster<Device::Type::kHygon>::template Cast<Tdata>(output);
+    y[col] = RoundOutput<Tdata>(output);
   }
 }
 
