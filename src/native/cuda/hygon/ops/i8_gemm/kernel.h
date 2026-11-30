@@ -14,7 +14,6 @@
 #include "base/i8_gemm.h"
 #include "i8_aot.h"
 #include <memory>
-#include <limits>
 #include "gemv_wave64.cuh"
 #include "gemv_decode.cuh"
 #include "native/cuda/hygon/caster.cuh"
@@ -42,12 +41,13 @@ static __global__ void ScalePrefill(T* out, const int32_t* dot,
 class PrefillHandle {
  public:
   explicit PrefillHandle(int device) : device_(device) {
-    if (cublasCreate(&handle_) != CUBLAS_STATUS_SUCCESS)
-      throw std::runtime_error("Could not create Hygon INT8 GEMM handle");
+    cublasHandle_t handle{};
+    if (cublasCreate(&handle) == CUBLAS_STATUS_SUCCESS) handle_ = handle;
   }
   PrefillHandle(const PrefillHandle&) = delete;
   PrefillHandle& operator=(const PrefillHandle&) = delete;
   ~PrefillHandle() {
+    if (!handle_) return;
     int previous{};
     if (cudaGetDevice(&previous) != cudaSuccess) return;
     if (previous != device_ && cudaSetDevice(device_) != cudaSuccess) return;
@@ -55,9 +55,18 @@ class PrefillHandle {
     if (previous != device_) (void)cudaSetDevice(previous);
   }
 
-  static cublasHandle_t Get(int device) {
+  static cublasHandle_t TryGet(int device) {
     thread_local std::map<int, PrefillHandle> handles;
-    return handles.try_emplace(device, device).first->second.handle_;
+    auto entry = handles.try_emplace(device, device).first;
+    const auto handle = entry->second.handle_;
+    if (!handle) handles.erase(entry);
+    return handle;
+  }
+
+  static cublasHandle_t Get(int device) {
+    const auto handle = TryGet(device);
+    if (!handle) throw std::runtime_error("Could not create Hygon INT8 GEMM handle");
+    return handle;
   }
 
  private:
@@ -368,7 +377,12 @@ template <>
 class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
  public:
   Operator(Tensor c, const Tensor a, const Tensor as, const Tensor b, const Tensor bs,
-           const std::optional<Tensor> bias) : I8Gemm(c, a, as, b, bs, bias) {
+           const std::optional<Tensor> bias)
+      : Operator(Config{}, c, a, as, b, bs, bias) {}
+
+  Operator(const Config& config, Tensor c, const Tensor a, const Tensor as,
+           const Tensor b, const Tensor bs, const std::optional<Tensor> bias)
+      : I8Gemm(c, a, as, b, bs, bias) {
     if ((a.ndim() == 2 && c.ndim() == 2 && a.size(0) <= 16 &&
          a.size(1) == 4096 && c.size(1) == 1536 && c.dtype() == DataType::kBFloat16) ||
         WqBDecodeShape(c, a, b, bias)) {
@@ -386,18 +400,22 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
     if (prefill_shape(c, a, bias)) {
       prefill_workspace_bytes_ = c.numel() * sizeof(int32_t);
     }
-    if (supports(c, a, as, b, bs, bias)) {
+    // Only the default dispatch uses generic AOT/BLAS. Explicit model paths
+    // and the tiled prefill path already own their launch resources.
+    if (typeid(config) == typeid(Config) && !workspace_bytes_ &&
+        supports(c, a, as, b, bs, bias)) {
       const int selected = hygon_i8_gemm::AotPlan::Select(c,a,as,b,bs,bias);
       if (selected >= 0) {
         // Unsupported device images fall back to the ordinary implementation.
         try { generic_aot_ = std::make_shared<hygon_i8_gemm::AotPlan>(selected); }
         catch (const std::runtime_error&) { generic_aot_.reset(); }
       }
-      if (a.size(0)>=8 && a.size(0)<=INT_MAX && b.size(1)<=INT_MAX &&
-          a.size(1)%4==0 && b.size(1)%4==0 &&
-          c.numel()<=std::numeric_limits<size_t>::max()/sizeof(int32_t)) {
-        generic_workspace_bytes_=c.numel()*sizeof(int32_t);
-        generic_blas_=std::make_unique<BlasState>();
+      if (a.size(0) >= 8 && b.size(1) <= INT_MAX &&
+          a.size(1) % 4 == 0 && b.size(1) % 4 == 0 &&
+          hygon_i8_gemm::PrefillHandle::TryGet(c.device().index())) {
+        // Warm the shared handle before device graph capture and bound the
+        // caller's scratch to one tile even for long prefill.
+        generic_workspace_bytes_ = PrefillWorkspaceBytes(c);
       }
     }
   }
@@ -613,35 +631,9 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
           return;
         }
       }
-      // Preserve all explicit model paths above; accelerate only the generic fallback.
-      if((!config_ptr_ || typeid(*config_ptr_) == typeid(Config)) && generic_blas_ &&
-         (workspace_ || workspace_size_in_bytes_) && (reinterpret_cast<uintptr_t>(a.data())&15u)==0 &&
-         (reinterpret_cast<uintptr_t>(b.data())&15u)==0) {
-        if(!workspace_ || workspace_size_in_bytes_<generic_workspace_bytes_ ||
-           generic_workspace_bytes_!=c.numel()*sizeof(int32_t))
-          throw std::invalid_argument("INT8 BLAS workspace is missing or too small");
-        const auto stream=static_cast<cudaStream_t>(stream_);
-        const int32_t alpha=1,beta=0;
-        if(cublasSetStream(generic_blas_->handle,stream)!=CUBLAS_STATUS_SUCCESS)
-          throw std::runtime_error("INT8 BLAS stream setup failed");
-        const auto status=cublasGemmEx(generic_blas_->handle,CUBLAS_OP_T,CUBLAS_OP_N,
-            static_cast<int>(c.size(1)),static_cast<int>(a.size(0)),static_cast<int>(a.size(1)),
-            &alpha,b.data(),CUDA_R_8I,static_cast<int>(a.size(1)),
-            a.data(),CUDA_R_8I,static_cast<int>(a.size(1)),&beta,
-            workspace_,CUDA_R_32I,static_cast<int>(c.size(1)),
-            CUBLAS_COMPUTE_32I,CUBLAS_GEMM_DEFAULT);
-        if(status==CUBLAS_STATUS_SUCCESS) {
-        hygon_i8_gemm::ScaleInteger<T>
-            <<<static_cast<unsigned>(std::min<size_t>((c.numel()+255)/256,65535)),256,0,stream>>>(
-              static_cast<T*>(c.data()),static_cast<const int32_t*>(workspace_),
-              static_cast<const float*>(as.data()),static_cast<const float*>(bs.data()),
-              bias ? static_cast<const T*>(bias->data()) : nullptr,c.size(0),c.size(1),
-              bias ? bias->stride(0) : 0,bias ? bias->stride(1) : 0);
+      if ((!config_ptr_ || typeid(*config_ptr_) == typeid(Config)) &&
+          generic_workspace_bytes_ && launch_generic_blas<T>(c, a, as, b, bs, bias))
         return;
-        }
-        if(status!=CUBLAS_STATUS_NOT_SUPPORTED && status!=CUBLAS_STATUS_ARCH_MISMATCH)
-          throw std::runtime_error("INT8 BLAS accumulation failed");
-      }
       if (a.size(0) == 1 && a.size(1) == 2048 &&
           c.size(1) <= INT32_MAX - 4 &&
           (reinterpret_cast<uintptr_t>(a.data()) & 3u) == 0 &&
@@ -737,24 +729,58 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
     }
   }
  private:
-  struct BlasState {
-    cublasHandle_t handle{};
-    int device{-1};
-    BlasState() {
-      if(cudaGetDevice(&device)!=cudaSuccess || cublasCreate(&handle)!=CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("INT8 BLAS handle creation failed");
-    }
-    ~BlasState() {
-      int current=-1;
-      if(cudaGetDevice(&current)!=cudaSuccess)return;
-      if(current!=device && cudaSetDevice(device)!=cudaSuccess)return;
-      if(handle)cublasDestroy(handle);
-      if(current!=device)cudaSetDevice(current);
-    }
-  };
   std::shared_ptr<hygon_i8_gemm::AotPlan> generic_aot_;
-  std::unique_ptr<BlasState> generic_blas_;
   size_t generic_workspace_bytes_{};
+
+  template<class T>
+  bool launch_generic_blas(Tensor c, Tensor a, Tensor as, Tensor b, Tensor bs,
+                           const std::optional<Tensor>& bias) const {
+    const auto addresses = reinterpret_cast<std::uintptr_t>(a.data()) |
+                           reinterpret_cast<std::uintptr_t>(b.data());
+    if (addresses % 16 || !workspace_ ||
+        workspace_size_in_bytes_ < generic_workspace_bytes_)
+      return false;
+
+    const auto handle = hygon_i8_gemm::PrefillHandle::TryGet(c.device().index());
+    if (!handle) return false;
+    const auto stream = static_cast<cudaStream_t>(stream_);
+    if (cublasSetStream(handle, stream) != CUBLAS_STATUS_SUCCESS)
+      throw std::runtime_error("INT8 BLAS stream setup failed");
+
+    const int n = static_cast<int>(c.size(1)), k = static_cast<int>(a.size(1));
+    auto* output = static_cast<T*>(c.data());
+    const auto* input = static_cast<const int8_t*>(a.data());
+    const auto* weight = static_cast<const int8_t*>(b.data());
+    const auto* input_scale = static_cast<const float*>(as.data());
+    const auto* weight_scale = static_cast<const float*>(bs.data());
+    const auto* bias_data = bias ? static_cast<const T*>(bias->data()) : nullptr;
+    const auto bias_row = bias ? bias->stride(0) : 0;
+    const auto bias_col = bias ? bias->stride(1) : 0;
+    const int32_t alpha = 1, beta = 0;
+    for (size_t first = 0; first < a.size(0); first += kPrefillTileRows) {
+      const int rows = static_cast<int>(std::min(kPrefillTileRows, a.size(0) - first));
+      const auto status = cublasGemmEx(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, rows, k,
+          &alpha, weight, CUDA_R_8I, k, input + first * k, CUDA_R_8I, k,
+          &beta, workspace_, CUDA_R_32I, n, CUBLAS_COMPUTE_32I, CUBLAS_GEMM_DEFAULT);
+      // The native fallback rewrites the full output on the same stream.
+      if (status == CUBLAS_STATUS_NOT_SUPPORTED || status == CUBLAS_STATUS_ARCH_MISMATCH ||
+          status == CUBLAS_STATUS_ALLOC_FAILED)
+        return false;
+      if (status != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("INT8 BLAS accumulation failed: " + std::to_string(int(status)));
+
+      const auto elements = static_cast<size_t>(rows) * n;
+      hygon_i8_gemm::ScaleInteger<T>
+          <<<static_cast<unsigned>(std::min<size_t>((elements + 255) / 256, 65535)),
+             256, 0, stream>>>(
+              output + first * n, static_cast<const int32_t*>(workspace_),
+              input_scale + first, weight_scale, bias_data ? bias_data + first * bias_row : nullptr,
+              rows, n, bias_row, bias_col);
+      if (cudaGetLastError() != cudaSuccess)
+        throw std::runtime_error("INT8 BLAS epilogue launch failed");
+    }
+    return true;
+  }
   static bool WqBDecodeShape(const Tensor& c, const Tensor& a, const Tensor& b,
                             const std::optional<Tensor>& bias) {
     using namespace hygon_i8_gemm;
