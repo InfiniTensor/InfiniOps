@@ -1,5 +1,6 @@
 #include "native/cuda/hygon/dynamic_int8_quant.cuh"
 #include "native/cuda/hygon/ops/deepseek_v4_route/kernel.cuh"
+#include "native/cuda/hygon/ops/deepseek_v4_route/compatible_route.cuh"
 #include "native/cuda/hygon/ops/i8_gemm/gemv_wave64.cuh"
 #include "native/cuda/hygon/ops/per_channel_quant_i8/quantize_fixed.cuh"
 
@@ -9,7 +10,10 @@ extern "C" int check_route(const float* x, const float* bias, float* w,
   using namespace infini::ops::v4_route;
   const auto s = static_cast<cudaStream_t>(stream);
   if (optimized) {
-    RouteWave64<<<(rows + 3) / 4, 256, 0, s>>>(x, bias, scale, w, ids, rows);
+    if (rows <= 128)
+      infini::ops::v4_route_compat::RouteExpertParallel<<<rows,256,0,s>>>(x,bias,scale,w,ids,rows);
+    else
+      infini::ops::v4_route_compat::RouteWave64<<<(rows+3)/4,256,0,s>>>(x,bias,scale,w,ids,rows);
   } else {
     route<int64_t><<<(rows + 63) / 64, 64, 0, s>>>(
         x, bias, nullptr, nullptr, scale, w, ids, rows, 256, 6, 0);
