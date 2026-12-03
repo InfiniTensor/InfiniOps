@@ -1,5 +1,5 @@
-#ifndef INFINI_OPS_ASCEND_DEEPSEEK_V4_MTP_MASK_EMBEDDING_KERNEL_H_
-#define INFINI_OPS_ASCEND_DEEPSEEK_V4_MTP_MASK_EMBEDDING_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_MTP_MASK_EMBEDDING_KERNEL_H_
+#define INFINI_OPS_ASCEND_MTP_MASK_EMBEDDING_KERNEL_H_
 
 #include <algorithm>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_eq_scalar.h"
 #include "aclnnop/aclnn_masked_fill_scalar.h"
-#include "base/deepseek_v4_mtp_mask_embedding.h"
+#include "base/mtp_mask_embedding.h"
 #include "native/ascend/common.h"
 #include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
@@ -18,8 +18,8 @@
 namespace infini::ops {
 
 template <>
-class Operator<DeepseekV4MtpMaskEmbedding, Device::Type::kAscend, 0>
-    : public DeepseekV4MtpMaskEmbedding {
+class Operator<MtpMaskEmbedding, Device::Type::kAscend, 0>
+    : public MtpMaskEmbedding {
  public:
   static bool supports(Tensor embedding, const Tensor positions) {
     return embedding.device().type() == Device::Type::kAscend &&
@@ -33,13 +33,13 @@ class Operator<DeepseekV4MtpMaskEmbedding, Device::Type::kAscend, 0>
   }
 
   Operator(Tensor embedding, const Tensor positions)
-      : DeepseekV4MtpMaskEmbedding(embedding, positions),
+      : MtpMaskEmbedding(embedding, positions),
         embedding_cache_(embedding),
         rows_(embedding.shape()[0]),
         cols_(embedding.shape()[1]) {
     if (!supports(embedding, positions)) {
       throw std::invalid_argument(
-          "unsupported Ascend DeepseekV4MtpMaskEmbedding operands");
+          "unsupported Ascend MtpMaskEmbedding operands");
     }
     Tensor position_view{
         const_cast<void*>(positions.data()), {rows_, cols_, 1},
@@ -65,21 +65,21 @@ class Operator<DeepseekV4MtpMaskEmbedding, Device::Type::kAscend, 0>
     fill_zero_ = aclCreateScalar(&zero_f32_, ACL_FLOAT);
     if (!position_zero_ || !fill_zero_) {
       throw std::runtime_error(
-          "DeepseekV4MtpMaskEmbedding scalar creation failed");
+          "MtpMaskEmbedding scalar creation failed");
     }
 
     ascend::CheckAcl(aclnnEqScalarGetWorkspaceSize(
                          t_positions, position_zero_, t_mask,
                          &eq_workspace_size_, &eq_executor_),
-                     "DeepseekV4MtpMaskEmbedding equal workspace query");
+                     "MtpMaskEmbedding equal workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(eq_executor_),
-                     "DeepseekV4MtpMaskEmbedding equal repeatable executor");
+                     "MtpMaskEmbedding equal repeatable executor");
     ascend::CheckAcl(aclnnInplaceMaskedFillScalarGetWorkspaceSize(
                          t_embedding, t_mask, fill_zero_,
                          &fill_workspace_size_, &fill_executor_),
-                     "DeepseekV4MtpMaskEmbedding fill workspace query");
+                     "MtpMaskEmbedding fill workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(fill_executor_),
-                     "DeepseekV4MtpMaskEmbedding fill repeatable executor");
+                     "MtpMaskEmbedding fill repeatable executor");
     scratch_size_ = rows_ * cols_;
     workspace_size_ = std::max(eq_workspace_size_, fill_workspace_size_);
   }
@@ -100,7 +100,7 @@ class Operator<DeepseekV4MtpMaskEmbedding, Device::Type::kAscend, 0>
     auto stream = static_cast<aclrtStream>(stream_);
     auto& arena = ascend::GetWorkspacePool().Ensure(
         stream, scratch_size_ + workspace_size_,
-        "deepseek_v4_mtp_mask_embedding");
+        "mtp_mask_embedding");
     auto* mask = arena.buf;
     auto* workspace = static_cast<uint8_t*>(arena.buf) + scratch_size_;
     auto* t_embedding = embedding_cache_.get(embedding.data());
@@ -111,24 +111,24 @@ class Operator<DeepseekV4MtpMaskEmbedding, Device::Type::kAscend, 0>
     ascend::CheckAcl(aclSetInputTensorAddr(
                          eq_executor_, 0, t_positions,
                          const_cast<void*>(positions.data())),
-                     "DeepseekV4MtpMaskEmbedding equal input address");
+                     "MtpMaskEmbedding equal input address");
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          eq_executor_, 0, t_mask, mask),
-                     "DeepseekV4MtpMaskEmbedding equal output address");
+                     "MtpMaskEmbedding equal output address");
     ascend::CheckAcl(aclnnEqScalar(
                          workspace, eq_workspace_size_, eq_executor_, stream),
-                     "DeepseekV4MtpMaskEmbedding equal execution");
+                     "MtpMaskEmbedding equal execution");
 
     ascend::CheckAcl(aclSetInputTensorAddr(
                          fill_executor_, 0, t_embedding, embedding.data()),
-                     "DeepseekV4MtpMaskEmbedding fill embedding address");
+                     "MtpMaskEmbedding fill embedding address");
     ascend::CheckAcl(aclSetInputTensorAddr(
                          fill_executor_, 1, t_mask, mask),
-                     "DeepseekV4MtpMaskEmbedding fill mask address");
+                     "MtpMaskEmbedding fill mask address");
     ascend::CheckAcl(aclnnInplaceMaskedFillScalar(
                          workspace, fill_workspace_size_, fill_executor_,
                          stream),
-                     "DeepseekV4MtpMaskEmbedding fill execution");
+                     "MtpMaskEmbedding fill execution");
   }
 
  private:

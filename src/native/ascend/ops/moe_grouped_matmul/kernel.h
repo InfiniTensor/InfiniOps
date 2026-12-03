@@ -1,5 +1,5 @@
-#ifndef INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_GROUPED_MATMUL_KERNEL_H_
-#define INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_GROUPED_MATMUL_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_MOE_GROUPED_MATMUL_KERNEL_H_
+#define INFINI_OPS_ASCEND_MOE_GROUPED_MATMUL_KERNEL_H_
 
 #include <optional>
 #include <stdexcept>
@@ -7,7 +7,7 @@
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_grouped_matmul_v5.h"
-#include "base/deepseek_v4_moe_grouped_matmul.h"
+#include "base/moe_grouped_matmul.h"
 #include "native/ascend/common.h"
 #include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
@@ -34,8 +34,8 @@ aclFormat weight_storage_format(const Tensor& weight) {
 }
 
 template <>
-class Operator<DeepseekV4MoeGroupedMatmul, Device::Type::kAscend, 0>
-    : public DeepseekV4MoeGroupedMatmul {
+class Operator<MoeGroupedMatmul, Device::Type::kAscend, 0>
+    : public MoeGroupedMatmul {
  public:
   static bool supports(Tensor out, const Tensor x, const Tensor weight,
                        const std::optional<Tensor> weight_scale,
@@ -72,7 +72,7 @@ class Operator<DeepseekV4MoeGroupedMatmul, Device::Type::kAscend, 0>
            const std::optional<Tensor> weight_scale,
            const std::optional<Tensor> per_token_scale,
            const Tensor group_list, int64_t group_list_type)
-      : DeepseekV4MoeGroupedMatmul(out, x, weight, weight_scale,
+      : MoeGroupedMatmul(out, x, weight, weight_scale,
                                    per_token_scale, group_list,
                                    group_list_type),
         out_cache_(out),
@@ -95,7 +95,7 @@ class Operator<DeepseekV4MoeGroupedMatmul, Device::Type::kAscend, 0>
     if (!supports(out, x, weight, weight_scale, per_token_scale, group_list,
                   group_list_type)) {
       throw std::invalid_argument(
-          "unsupported Ascend DeepseekV4MoeGroupedMatmul operands");
+          "unsupported Ascend MoeGroupedMatmul operands");
     }
     t_out_ = out_cache_.get(out.data());
     t_x_ = x_cache_.get(const_cast<void*>(x.data()));
@@ -119,9 +119,9 @@ class Operator<DeepseekV4MoeGroupedMatmul, Device::Type::kAscend, 0>
                          t_group_list_, nullptr, nullptr, nullptr, split_item_,
                          0, group_list_type_, 0, nullptr, out_list_, nullptr,
                          nullptr, &workspace_size_, &executor_),
-                     "DeepseekV4MoeGroupedMatmul workspace query");
+                     "MoeGroupedMatmul workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(executor_),
-                     "DeepseekV4MoeGroupedMatmul repeatable executor");
+                     "MoeGroupedMatmul repeatable executor");
   }
 
   ~Operator() {
@@ -155,7 +155,7 @@ class Operator<DeepseekV4MoeGroupedMatmul, Device::Type::kAscend, 0>
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 8, t_group_list,
                          const_cast<void*>(group_list.data())),
-                     "DeepseekV4MoeGroupedMatmul group address update");
+                     "MoeGroupedMatmul group address update");
     if (has_scale_) {
       weight_scale_cache_.get(const_cast<void*>(weight_scale->data()));
       per_token_scale_cache_.get(
@@ -163,10 +163,10 @@ class Operator<DeepseekV4MoeGroupedMatmul, Device::Type::kAscend, 0>
     }
     auto stream = static_cast<aclrtStream>(stream_);
     auto& arena = ascend::GetWorkspacePool().Ensure(
-        stream, workspace_size_, "deepseek_v4_moe_grouped_matmul");
+        stream, workspace_size_, "moe_grouped_matmul");
     ascend::CheckAcl(aclnnGroupedMatmulV5(
                          arena.buf, workspace_size_, executor_, stream),
-                     "DeepseekV4MoeGroupedMatmul execution");
+                     "MoeGroupedMatmul execution");
   }
 
  private:

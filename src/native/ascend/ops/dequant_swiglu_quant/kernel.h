@@ -1,12 +1,12 @@
-#ifndef INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_DEQUANT_SWIGLU_QUANT_KERNEL_H_
-#define INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_DEQUANT_SWIGLU_QUANT_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_DEQUANT_SWIGLU_QUANT_KERNEL_H_
+#define INFINI_OPS_ASCEND_DEQUANT_SWIGLU_QUANT_KERNEL_H_
 
 #include <stdexcept>
 
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_dequant_swiglu_quant.h"
-#include "base/deepseek_v4_moe_dequant_swiglu_quant.h"
+#include "base/dequant_swiglu_quant.h"
 #include "native/ascend/common.h"
 #include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
@@ -15,8 +15,8 @@
 namespace infini::ops {
 
 template <>
-class Operator<DeepseekV4MoeDequantSwigluQuant, Device::Type::kAscend, 0>
-    : public DeepseekV4MoeDequantSwigluQuant {
+class Operator<DequantSwigluQuant, Device::Type::kAscend, 0>
+    : public DequantSwigluQuant {
  public:
   static bool supports(Tensor out, Tensor out_scale, const Tensor x,
                        const Tensor weight_scale,
@@ -42,7 +42,7 @@ class Operator<DeepseekV4MoeDequantSwigluQuant, Device::Type::kAscend, 0>
   Operator(Tensor out, Tensor out_scale, const Tensor x,
            const Tensor weight_scale, const Tensor activation_scale,
            const Tensor group_index)
-      : DeepseekV4MoeDequantSwigluQuant(
+      : DequantSwigluQuant(
             out, out_scale, x, weight_scale, activation_scale, group_index),
         out_cache_(out),
         out_scale_cache_(out_scale),
@@ -53,7 +53,7 @@ class Operator<DeepseekV4MoeDequantSwigluQuant, Device::Type::kAscend, 0>
     if (!supports(out, out_scale, x, weight_scale, activation_scale,
                   group_index)) {
       throw std::invalid_argument(
-          "unsupported Ascend DeepseekV4MoeDequantSwigluQuant operands");
+          "unsupported Ascend DequantSwigluQuant operands");
     }
     t_out_ = out_cache_.get(out.data());
     t_out_scale_ = out_scale_cache_.get(out_scale.data());
@@ -69,9 +69,9 @@ class Operator<DeepseekV4MoeDequantSwigluQuant, Device::Type::kAscend, 0>
                          t_x_, t_weight_scale_, t_activation_scale_, nullptr,
                          nullptr, nullptr, t_group_index_, true, quant_mode,
                          t_out_, t_out_scale_, &workspace_size_, &executor_),
-                     "DeepseekV4MoeDequantSwigluQuant workspace query");
+                     "DequantSwigluQuant workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(executor_),
-                     "DeepseekV4MoeDequantSwigluQuant repeatable executor");
+                     "DequantSwigluQuant repeatable executor");
   }
 
   ~Operator() {
@@ -102,29 +102,29 @@ class Operator<DeepseekV4MoeDequantSwigluQuant, Device::Type::kAscend, 0>
         group_index_cache_.get(const_cast<void*>(group_index.data()));
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 0, t_x, const_cast<void*>(x.data())),
-                     "DeepseekV4MoeDequantSwigluQuant x address update");
+                     "DequantSwigluQuant x address update");
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 1, t_weight_scale,
                          const_cast<void*>(weight_scale.data())),
-                     "DeepseekV4MoeDequantSwigluQuant weight address update");
+                     "DequantSwigluQuant weight address update");
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 2, t_activation_scale,
                          const_cast<void*>(activation_scale.data())),
-                     "DeepseekV4MoeDequantSwigluQuant activation address update");
+                     "DequantSwigluQuant activation address update");
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 6, t_group_index,
                          const_cast<void*>(group_index.data())),
-                     "DeepseekV4MoeDequantSwigluQuant group address update");
+                     "DequantSwigluQuant group address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(executor_, 0, t_out, out.data()),
-                     "DeepseekV4MoeDequantSwigluQuant output address update");
+                     "DequantSwigluQuant output address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          executor_, 1, t_out_scale, out_scale.data()),
-                     "DeepseekV4MoeDequantSwigluQuant scale address update");
+                     "DequantSwigluQuant scale address update");
     auto& arena = ascend::GetWorkspacePool().Ensure(
-        stream, workspace_size_, "deepseek_v4_moe_dequant_swiglu_quant");
+        stream, workspace_size_, "dequant_swiglu_quant");
     ascend::CheckAcl(aclnnDequantSwigluQuant(
                          arena.buf, workspace_size_, executor_, stream),
-                     "DeepseekV4MoeDequantSwigluQuant execution");
+                     "DequantSwigluQuant execution");
   }
 
  private:

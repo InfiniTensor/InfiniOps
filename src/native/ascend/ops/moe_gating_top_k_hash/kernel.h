@@ -1,10 +1,10 @@
-#ifndef INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_GATING_TOP_K_KERNEL_H_
-#define INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_GATING_TOP_K_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_MOE_GATING_TOP_K_HASH_KERNEL_H_
+#define INFINI_OPS_ASCEND_MOE_GATING_TOP_K_HASH_KERNEL_H_
 
 #include <optional>
 #include <stdexcept>
 
-#include "base/deepseek_v4_moe_gating_top_k.h"
+#include "base/moe_gating_top_k_hash.h"
 #include "operator.h"
 
 #ifdef INFINI_HAS_ASCEND_CUSTOM_TRANSFORMER
@@ -20,8 +20,8 @@ namespace infini::ops {
 
 #ifdef INFINI_HAS_ASCEND_CUSTOM_TRANSFORMER
 template <>
-class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
-    : public DeepseekV4MoeGatingTopK {
+class Operator<MoeGatingTopKHash, Device::Type::kAscend, 0>
+    : public MoeGatingTopKHash {
  public:
   static bool supports(Tensor topk_weights, Tensor topk_ids,
                        Tensor normalized_scores, const Tensor logits,
@@ -60,7 +60,7 @@ class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
            const std::optional<Tensor> input_ids,
            const std::optional<Tensor> tid2eid, int64_t topk,
            double routed_scaling_factor)
-      : DeepseekV4MoeGatingTopK(topk_weights, topk_ids, normalized_scores,
+      : MoeGatingTopKHash(topk_weights, topk_ids, normalized_scores,
                                 logits, bias, input_ids, tid2eid, topk,
                                 routed_scaling_factor),
         topk_weights_cache_(topk_weights),
@@ -81,7 +81,7 @@ class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
     if (!supports(topk_weights, topk_ids, normalized_scores, logits, bias,
                   input_ids, tid2eid, topk, routed_scaling_factor)) {
       throw std::invalid_argument(
-          "unsupported Ascend DeepseekV4MoeGatingTopK operands");
+          "unsupported Ascend MoeGatingTopKHash operands");
     }
     t_topk_weights_ = topk_weights_cache_.get(topk_weights.data());
     t_topk_ids_ = topk_ids_cache_.get(topk_ids.data());
@@ -102,9 +102,9 @@ class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
                          1, 1, 1, 0, 2, false, routed_scaling_factor_, 1e-20,
                          t_topk_weights_, t_topk_ids_, t_normalized_scores_,
                          &workspace_size_, &executor_),
-                     "DeepseekV4MoeGatingTopK workspace query");
+                     "MoeGatingTopKHash workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(executor_),
-                     "DeepseekV4MoeGatingTopK repeatable executor");
+                     "MoeGatingTopKHash repeatable executor");
   }
 
   ~Operator() {
@@ -133,13 +133,13 @@ class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 0, t_logits,
                          const_cast<void*>(logits.data())),
-                     "DeepseekV4MoeGatingTopK logits address update");
+                     "MoeGatingTopKHash logits address update");
     if (has_bias_) {
       auto* t_bias = bias_cache_.get(const_cast<void*>(bias->data()));
       ascend::CheckAcl(aclSetInputTensorAddr(
                            executor_, 1, t_bias,
                            const_cast<void*>(bias->data())),
-                       "DeepseekV4MoeGatingTopK bias address update");
+                       "MoeGatingTopKHash bias address update");
     }
     if (has_input_ids_) {
       auto* t_input_ids =
@@ -147,7 +147,7 @@ class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
       ascend::CheckAcl(aclSetInputTensorAddr(
                            executor_, 2, t_input_ids,
                            const_cast<void*>(input_ids->data())),
-                       "DeepseekV4MoeGatingTopK input_ids address update");
+                       "MoeGatingTopKHash input_ids address update");
     }
     if (has_tid2eid_) {
       auto* t_tid2eid =
@@ -155,24 +155,24 @@ class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
       ascend::CheckAcl(aclSetInputTensorAddr(
                            executor_, 3, t_tid2eid,
                            const_cast<void*>(tid2eid->data())),
-                       "DeepseekV4MoeGatingTopK tid2eid address update");
+                       "MoeGatingTopKHash tid2eid address update");
     }
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          executor_, 0, t_topk_weights, topk_weights.data()),
-                     "DeepseekV4MoeGatingTopK weights address update");
+                     "MoeGatingTopKHash weights address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          executor_, 1, t_topk_ids, topk_ids.data()),
-                     "DeepseekV4MoeGatingTopK ids address update");
+                     "MoeGatingTopKHash ids address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          executor_, 2, t_normalized_scores,
                          normalized_scores.data()),
-                     "DeepseekV4MoeGatingTopK scores address update");
+                     "MoeGatingTopKHash scores address update");
     auto stream = static_cast<aclrtStream>(stream_);
     auto& arena = ascend::GetWorkspacePool().Ensure(
-        stream, workspace_size_, "deepseek_v4_moe_gating_top_k");
+        stream, workspace_size_, "moe_gating_top_k_hash");
     ascend::CheckAcl(aclnnMoeGatingTopKHash(
                          arena.buf, workspace_size_, executor_, stream),
-                     "DeepseekV4MoeGatingTopK execution");
+                     "MoeGatingTopKHash execution");
   }
 
  private:
@@ -200,17 +200,17 @@ class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
 };
 #else
 template <>
-class Operator<DeepseekV4MoeGatingTopK, Device::Type::kAscend, 0>
-    : public DeepseekV4MoeGatingTopK {
+class Operator<MoeGatingTopKHash, Device::Type::kAscend, 0>
+    : public MoeGatingTopKHash {
  public:
   template <typename... Args>
   static bool supports(const Args&...) { return false; }
   Operator(Tensor a, Tensor b, Tensor c, const Tensor d,
            const std::optional<Tensor> e, const std::optional<Tensor> f,
            const std::optional<Tensor> g, int64_t h, double i)
-      : DeepseekV4MoeGatingTopK(a, b, c, d, e, f, g, h, i) {
+      : MoeGatingTopKHash(a, b, c, d, e, f, g, h, i) {
     throw std::runtime_error(
-        "DeepseekV4MoeGatingTopK requires custom transformer opapi");
+        "MoeGatingTopKHash requires custom transformer opapi");
   }
   void operator()(Tensor, Tensor, Tensor, const Tensor,
                   const std::optional<Tensor>, const std::optional<Tensor>,

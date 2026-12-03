@@ -1,12 +1,12 @@
-#ifndef INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_INIT_ROUTING_QUANT_KERNEL_H_
-#define INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_INIT_ROUTING_QUANT_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_MOE_INIT_ROUTING_QUANT_V2_KERNEL_H_
+#define INFINI_OPS_ASCEND_MOE_INIT_ROUTING_QUANT_V2_KERNEL_H_
 
 #include <stdexcept>
 
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_moe_init_routing_quant_v2.h"
-#include "base/deepseek_v4_moe_init_routing_quant.h"
+#include "base/moe_init_routing_quant_v2.h"
 #include "native/ascend/common.h"
 #include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
@@ -15,8 +15,8 @@
 namespace infini::ops {
 
 template <>
-class Operator<DeepseekV4MoeInitRoutingQuant, Device::Type::kAscend, 0>
-    : public DeepseekV4MoeInitRoutingQuant {
+class Operator<MoeInitRoutingQuantV2, Device::Type::kAscend, 0>
+    : public MoeInitRoutingQuantV2 {
  public:
   static bool supports(Tensor expanded_x, Tensor expanded_row_idx,
                        Tensor expert_tokens_count,
@@ -44,7 +44,7 @@ class Operator<DeepseekV4MoeInitRoutingQuant, Device::Type::kAscend, 0>
   Operator(Tensor expanded_x, Tensor expanded_row_idx,
            Tensor expert_tokens_count, Tensor dynamic_quant_scale,
            const Tensor x, const Tensor expert_idx)
-      : DeepseekV4MoeInitRoutingQuant(
+      : MoeInitRoutingQuantV2(
             expanded_x, expanded_row_idx, expert_tokens_count,
             dynamic_quant_scale, x, expert_idx),
         expanded_x_cache_(expanded_x),
@@ -56,7 +56,7 @@ class Operator<DeepseekV4MoeInitRoutingQuant, Device::Type::kAscend, 0>
     if (!supports(expanded_x, expanded_row_idx, expert_tokens_count,
                   dynamic_quant_scale, x, expert_idx)) {
       throw std::invalid_argument(
-          "unsupported Ascend DeepseekV4MoeInitRoutingQuant operands");
+          "unsupported Ascend MoeInitRoutingQuantV2 operands");
     }
     t_expanded_x_ = expanded_x_cache_.get(expanded_x.data());
     t_expanded_row_idx_ =
@@ -76,9 +76,9 @@ class Operator<DeepseekV4MoeInitRoutingQuant, Device::Type::kAscend, 0>
                          expert_num, 0, 2, true, 1, t_expanded_x_,
                          t_expanded_row_idx_, t_expert_tokens_count_, nullptr,
                          t_dynamic_quant_scale_, &workspace_size_, &executor_),
-                     "DeepseekV4MoeInitRoutingQuant workspace query");
+                     "MoeInitRoutingQuantV2 workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(executor_),
-                     "DeepseekV4MoeInitRoutingQuant repeatable executor");
+                     "MoeInitRoutingQuantV2 repeatable executor");
   }
 
   ~Operator() {
@@ -108,32 +108,32 @@ class Operator<DeepseekV4MoeInitRoutingQuant, Device::Type::kAscend, 0>
         expert_idx_cache_.get(const_cast<void*>(expert_idx.data()));
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 0, t_x, const_cast<void*>(x.data())),
-                     "DeepseekV4MoeInitRoutingQuant x address update");
+                     "MoeInitRoutingQuantV2 x address update");
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 1, t_expert_idx,
                          const_cast<void*>(expert_idx.data())),
-                     "DeepseekV4MoeInitRoutingQuant ids address update");
+                     "MoeInitRoutingQuantV2 ids address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          executor_, 0, t_expanded_x, expanded_x.data()),
-                     "DeepseekV4MoeInitRoutingQuant x output address update");
+                     "MoeInitRoutingQuantV2 x output address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          executor_, 1, t_expanded_row_idx,
                          expanded_row_idx.data()),
-                     "DeepseekV4MoeInitRoutingQuant row address update");
+                     "MoeInitRoutingQuantV2 row address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          executor_, 2, t_expert_tokens_count,
                          expert_tokens_count.data()),
-                     "DeepseekV4MoeInitRoutingQuant count address update");
+                     "MoeInitRoutingQuantV2 count address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(
                          executor_, 4, t_dynamic_quant_scale,
                          dynamic_quant_scale.data()),
-                     "DeepseekV4MoeInitRoutingQuant scale address update");
+                     "MoeInitRoutingQuantV2 scale address update");
     auto stream = static_cast<aclrtStream>(stream_);
     auto& arena = ascend::GetWorkspacePool().Ensure(
-        stream, workspace_size_, "deepseek_v4_moe_init_routing_quant");
+        stream, workspace_size_, "moe_init_routing_quant_v2");
     ascend::CheckAcl(aclnnMoeInitRoutingQuantV2(
                          arena.buf, workspace_size_, executor_, stream),
-                     "DeepseekV4MoeInitRoutingQuant execution");
+                     "MoeInitRoutingQuantV2 execution");
   }
 
  private:

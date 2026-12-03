@@ -1,12 +1,12 @@
-#ifndef INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_TOKEN_UNPERMUTE_KERNEL_H_
-#define INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_TOKEN_UNPERMUTE_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_MOE_TOKEN_UNPERMUTE_KERNEL_H_
+#define INFINI_OPS_ASCEND_MOE_TOKEN_UNPERMUTE_KERNEL_H_
 
 #include <stdexcept>
 
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_moe_token_unpermute.h"
-#include "base/deepseek_v4_moe_token_unpermute.h"
+#include "base/moe_token_unpermute.h"
 #include "native/ascend/common.h"
 #include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
@@ -15,8 +15,8 @@
 namespace infini::ops {
 
 template <>
-class Operator<DeepseekV4MoeTokenUnpermute, Device::Type::kAscend, 0>
-    : public DeepseekV4MoeTokenUnpermute {
+class Operator<MoeTokenUnpermute, Device::Type::kAscend, 0>
+    : public MoeTokenUnpermute {
  public:
   static bool supports(Tensor out, const Tensor permuted_tokens,
                        const Tensor sorted_indices, const Tensor probs) {
@@ -35,7 +35,7 @@ class Operator<DeepseekV4MoeTokenUnpermute, Device::Type::kAscend, 0>
 
   Operator(Tensor out, const Tensor permuted_tokens,
            const Tensor sorted_indices, const Tensor probs)
-      : DeepseekV4MoeTokenUnpermute(
+      : MoeTokenUnpermute(
             out, permuted_tokens, sorted_indices, probs),
         out_cache_(out),
         permuted_tokens_cache_(permuted_tokens),
@@ -43,7 +43,7 @@ class Operator<DeepseekV4MoeTokenUnpermute, Device::Type::kAscend, 0>
         probs_cache_(probs) {
     if (!supports(out, permuted_tokens, sorted_indices, probs)) {
       throw std::invalid_argument(
-          "unsupported Ascend DeepseekV4MoeTokenUnpermute operands");
+          "unsupported Ascend MoeTokenUnpermute operands");
     }
     t_out_ = out_cache_.get(out.data());
     t_permuted_tokens_ = permuted_tokens_cache_.get(
@@ -54,9 +54,9 @@ class Operator<DeepseekV4MoeTokenUnpermute, Device::Type::kAscend, 0>
     ascend::CheckAcl(aclnnMoeTokenUnpermuteGetWorkspaceSize(
                          t_permuted_tokens_, t_sorted_indices_, t_probs_,
                          false, nullptr, t_out_, &workspace_size_, &executor_),
-                     "DeepseekV4MoeTokenUnpermute workspace query");
+                     "MoeTokenUnpermute workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(executor_),
-                     "DeepseekV4MoeTokenUnpermute repeatable executor");
+                     "MoeTokenUnpermute repeatable executor");
   }
 
   ~Operator() {
@@ -81,23 +81,23 @@ class Operator<DeepseekV4MoeTokenUnpermute, Device::Type::kAscend, 0>
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 0, t_permuted_tokens,
                          const_cast<void*>(permuted_tokens.data())),
-                     "DeepseekV4MoeTokenUnpermute tokens address update");
+                     "MoeTokenUnpermute tokens address update");
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 1, t_sorted_indices,
                          const_cast<void*>(sorted_indices.data())),
-                     "DeepseekV4MoeTokenUnpermute indices address update");
+                     "MoeTokenUnpermute indices address update");
     ascend::CheckAcl(aclSetInputTensorAddr(
                          executor_, 2, t_probs,
                          const_cast<void*>(probs.data())),
-                     "DeepseekV4MoeTokenUnpermute probs address update");
+                     "MoeTokenUnpermute probs address update");
     ascend::CheckAcl(aclSetOutputTensorAddr(executor_, 0, t_out, out.data()),
-                     "DeepseekV4MoeTokenUnpermute output address update");
+                     "MoeTokenUnpermute output address update");
     auto stream = static_cast<aclrtStream>(stream_);
     auto& arena = ascend::GetWorkspacePool().Ensure(
-        stream, workspace_size_, "deepseek_v4_moe_token_unpermute");
+        stream, workspace_size_, "moe_token_unpermute");
     ascend::CheckAcl(aclnnMoeTokenUnpermute(
                          arena.buf, workspace_size_, executor_, stream),
-                     "DeepseekV4MoeTokenUnpermute execution");
+                     "MoeTokenUnpermute execution");
   }
 
  private:
