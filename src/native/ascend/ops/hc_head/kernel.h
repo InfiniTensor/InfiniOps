@@ -1,5 +1,5 @@
-#ifndef INFINI_OPS_ASCEND_DEEPSEEK_V4_HC_HEAD_KERNEL_H_
-#define INFINI_OPS_ASCEND_DEEPSEEK_V4_HC_HEAD_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_HC_HEAD_KERNEL_H_
+#define INFINI_OPS_ASCEND_HC_HEAD_KERNEL_H_
 
 #include <algorithm>
 #include <cstdint>
@@ -16,7 +16,7 @@
 #include "aclnnop/aclnn_mul.h"
 #include "aclnnop/aclnn_rms_norm.h"
 #include "aclnnop/aclnn_sigmoid.h"
-#include "base/deepseek_v4_hc_head.h"
+#include "base/hc_head.h"
 #include "native/ascend/common.h"
 #include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
@@ -28,8 +28,8 @@ namespace infini::ops {
 // sigmoid(linear(rms_norm(flatten(x))) * scale + base) + eps,
 // followed by a weighted sum over the four residual streams.
 template <>
-class Operator<DeepseekV4HcHead, Device::Type::kAscend, 0>
-    : public DeepseekV4HcHead {
+class Operator<HcHead, Device::Type::kAscend, 0>
+    : public HcHead {
  public:
   static bool supports(Tensor out, const Tensor x, const Tensor hc_fn,
                        const Tensor hc_scale, const Tensor hc_base,
@@ -62,7 +62,7 @@ class Operator<DeepseekV4HcHead, Device::Type::kAscend, 0>
   Operator(Tensor out, const Tensor x, const Tensor hc_fn,
            const Tensor hc_scale, const Tensor hc_base,
            const Tensor rms_weight, double eps)
-      : DeepseekV4HcHead(out, x, hc_fn, hc_scale, hc_base, rms_weight, eps),
+      : HcHead(out, x, hc_fn, hc_scale, hc_base, rms_weight, eps),
         out_cache_(out),
         hc_scale_cache_(hc_scale),
         hc_base_cache_(hc_base),
@@ -73,7 +73,7 @@ class Operator<DeepseekV4HcHead, Device::Type::kAscend, 0>
         flat_(streams_ * hidden_),
         eps_storage_(static_cast<float>(eps)) {
     if (!supports(out, x, hc_fn, hc_scale, hc_base, rms_weight, eps)) {
-      throw std::invalid_argument("unsupported Ascend DeepseekV4HcHead operands");
+      throw std::invalid_argument("unsupported Ascend HcHead operands");
     }
 
     Tensor x_flat{const_cast<void*>(x.data()), {rows_, flat_}, x.dtype(),
@@ -115,7 +115,7 @@ class Operator<DeepseekV4HcHead, Device::Type::kAscend, 0>
     one_scalar_ = aclCreateScalar(&one_storage_, ACL_FLOAT);
     eps_scalar_ = aclCreateScalar(&eps_storage_, ACL_FLOAT);
     if (!one_scalar_ || !eps_scalar_) {
-      throw std::runtime_error("DeepseekV4HcHead scalar creation failed");
+      throw std::runtime_error("HcHead scalar creation failed");
     }
 
     auto* t_x = x_flat_cache_.get(const_cast<void*>(x.data()));
@@ -203,7 +203,7 @@ class Operator<DeepseekV4HcHead, Device::Type::kAscend, 0>
                   const Tensor rms_weight, double) const override {
     auto stream = static_cast<aclrtStream>(stream_);
     auto& arena = ascend::GetWorkspacePool().Ensure(
-        stream, scratch_size_ + max_workspace_, "deepseek_v4_hc_head");
+        stream, scratch_size_ + max_workspace_, "hc_head");
     auto* base = static_cast<uint8_t*>(arena.buf);
     auto* workspace = base + scratch_size_;
     auto* x_f32 = base + x_f32_offset_;
@@ -295,10 +295,10 @@ class Operator<DeepseekV4HcHead, Device::Type::kAscend, 0>
   void check_workspace(aclnnStatus status, aclOpExecutor* executor,
                        uint64_t workspace, const char* stage) {
     const auto workspace_message =
-        std::string("DeepseekV4HcHead ") + stage + " workspace query";
+        std::string("HcHead ") + stage + " workspace query";
     ascend::CheckAcl(status, workspace_message.c_str());
     const auto repeatable_message =
-        std::string("DeepseekV4HcHead ") + stage + " repeatable executor";
+        std::string("HcHead ") + stage + " repeatable executor";
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(executor),
                      repeatable_message.c_str());
     max_workspace_ = std::max(max_workspace_, workspace);
@@ -311,13 +311,13 @@ class Operator<DeepseekV4HcHead, Device::Type::kAscend, 0>
       ascend::CheckAcl(aclSetInputTensorAddr(
                            executor, binding.index, binding.tensor,
                            binding.data),
-                       "DeepseekV4HcHead input address");
+                       "HcHead input address");
     }
     for (const auto& binding : outputs) {
       ascend::CheckAcl(aclSetOutputTensorAddr(
                            executor, binding.index, binding.tensor,
                            binding.data),
-                       "DeepseekV4HcHead output address");
+                       "HcHead output address");
     }
   }
 
@@ -325,7 +325,7 @@ class Operator<DeepseekV4HcHead, Device::Type::kAscend, 0>
   static void run(Fn fn, aclOpExecutor* executor, uint64_t workspace_size,
                   void* workspace, aclrtStream stream, const char* stage) {
     const auto message =
-        std::string("DeepseekV4HcHead ") + stage + " execution";
+        std::string("HcHead ") + stage + " execution";
     ascend::CheckAcl(fn(workspace, workspace_size, executor, stream),
                      message.c_str());
   }

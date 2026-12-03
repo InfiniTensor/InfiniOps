@@ -1,10 +1,10 @@
-#ifndef INFINI_OPS_ASCEND_PARTIAL_ROTARY_MUL_KERNEL_H_
-#define INFINI_OPS_ASCEND_PARTIAL_ROTARY_MUL_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_INPLACE_PARTIAL_ROTARY_MUL_KERNEL_H_
+#define INFINI_OPS_ASCEND_INPLACE_PARTIAL_ROTARY_MUL_KERNEL_H_
 
 #include <array>
 #include <stdexcept>
 
-#include "base/partial_rotary_mul.h"
+#include "base/inplace_partial_rotary_mul.h"
 #include "operator.h"
 
 #ifdef INFINI_HAS_ASCEND_CUSTOM_TRANSFORMER
@@ -20,8 +20,8 @@ namespace infini::ops {
 
 #ifdef INFINI_HAS_ASCEND_CUSTOM_TRANSFORMER
 template <>
-class Operator<PartialRotaryMul, Device::Type::kAscend, 0>
-    : public PartialRotaryMul {
+class Operator<InplacePartialRotaryMul, Device::Type::kAscend, 0>
+    : public InplacePartialRotaryMul {
  public:
   static bool supports(Tensor x, const Tensor cos, const Tensor sin,
                        int64_t mode, int64_t slice_begin,
@@ -37,7 +37,7 @@ class Operator<PartialRotaryMul, Device::Type::kAscend, 0>
 
   Operator(Tensor x, const Tensor cos, const Tensor sin, int64_t mode,
            int64_t slice_begin, int64_t slice_end)
-      : PartialRotaryMul(x, cos, sin, mode, slice_begin, slice_end),
+      : InplacePartialRotaryMul(x, cos, sin, mode, slice_begin, slice_end),
         x_cache_(x),
         cos_cache_(cos),
         sin_cache_(sin),
@@ -48,18 +48,18 @@ class Operator<PartialRotaryMul, Device::Type::kAscend, 0>
         t_sin_(sin_cache_.get(const_cast<void*>(sin.data()))) {
     if (!supports(x, cos, sin, mode, slice_begin, slice_end)) {
       throw std::invalid_argument(
-          "unsupported Ascend PartialRotaryMul operands");
+          "unsupported Ascend InplacePartialRotaryMul operands");
     }
     slice_array_ = aclCreateIntArray(slice_.data(), slice_.size());
     if (slice_array_ == nullptr) {
-      throw std::runtime_error("PartialRotaryMul slice creation failed");
+      throw std::runtime_error("InplacePartialRotaryMul slice creation failed");
     }
     ascend::CheckAcl(aclnnInplacePartialRotaryMulGetWorkspaceSize(
                          t_x_, t_cos_, t_sin_, mode, slice_array_,
                          &workspace_size_, &executor_),
-                     "PartialRotaryMul workspace query");
+                     "InplacePartialRotaryMul workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(executor_),
-                     "PartialRotaryMul repeatable executor");
+                     "InplacePartialRotaryMul repeatable executor");
   }
 
   ~Operator() {
@@ -77,22 +77,22 @@ class Operator<PartialRotaryMul, Device::Type::kAscend, 0>
     if (!supports(x, cos, sin, mode, slice_begin, slice_end) ||
         mode != mode_ || slice_begin != slice_[0] || slice_end != slice_[1]) {
       throw std::invalid_argument(
-          "unsupported Ascend PartialRotaryMul operands");
+          "unsupported Ascend InplacePartialRotaryMul operands");
     }
     ascend::CheckAcl(AclSetInputTensorAddr(executor_, 0, t_x_, x.data()),
-                     "PartialRotaryMul x address");
+                     "InplacePartialRotaryMul x address");
     ascend::CheckAcl(AclSetInputTensorAddr(
                          executor_, 1, t_cos_, const_cast<void*>(cos.data())),
-                     "PartialRotaryMul cos address");
+                     "InplacePartialRotaryMul cos address");
     ascend::CheckAcl(AclSetInputTensorAddr(
                          executor_, 2, t_sin_, const_cast<void*>(sin.data())),
-                     "PartialRotaryMul sin address");
+                     "InplacePartialRotaryMul sin address");
     auto stream = static_cast<aclrtStream>(stream_);
     auto& arena = ascend::GetWorkspacePool().Ensure(
-        stream, workspace_size_, "partial_rotary_mul");
+        stream, workspace_size_, "inplace_partial_rotary_mul");
     ascend::CheckAcl(aclnnInplacePartialRotaryMul(
                          arena.buf, workspace_size_, executor_, stream),
-                     "PartialRotaryMul execution");
+                     "InplacePartialRotaryMul execution");
   }
 
  private:
@@ -110,8 +110,8 @@ class Operator<PartialRotaryMul, Device::Type::kAscend, 0>
 };
 #else
 template <>
-class Operator<PartialRotaryMul, Device::Type::kAscend, 0>
-    : public PartialRotaryMul {
+class Operator<InplacePartialRotaryMul, Device::Type::kAscend, 0>
+    : public InplacePartialRotaryMul {
  public:
   template <typename... Args>
   static bool supports(const Args&...) {
@@ -119,14 +119,14 @@ class Operator<PartialRotaryMul, Device::Type::kAscend, 0>
   }
   Operator(Tensor x, const Tensor cos, const Tensor sin, int64_t mode,
            int64_t slice_begin, int64_t slice_end)
-      : PartialRotaryMul(x, cos, sin, mode, slice_begin, slice_end) {
+      : InplacePartialRotaryMul(x, cos, sin, mode, slice_begin, slice_end) {
     throw std::runtime_error(
-        "PartialRotaryMul requires INFINI_ASCEND_CUSTOM_OPAPI_ROOT");
+        "InplacePartialRotaryMul requires INFINI_ASCEND_CUSTOM_OPAPI_ROOT");
   }
   void operator()(Tensor, const Tensor, const Tensor, int64_t, int64_t,
                   int64_t) const override {
     throw std::runtime_error(
-        "PartialRotaryMul Ascend provider is unavailable");
+        "InplacePartialRotaryMul Ascend provider is unavailable");
   }
 };
 #endif

@@ -1,5 +1,5 @@
-#ifndef INFINI_OPS_BASE_DEEPSEEK_V4_MOE_GROUPED_MATMUL_H_
-#define INFINI_OPS_BASE_DEEPSEEK_V4_MOE_GROUPED_MATMUL_H_
+#ifndef INFINI_OPS_BASE_MOE_GROUPED_MATMUL_H_
+#define INFINI_OPS_BASE_MOE_GROUPED_MATMUL_H_
 
 #include <optional>
 
@@ -8,12 +8,12 @@
 
 namespace infini::ops {
 
-class DeepseekV4MoeGroupedMatmul
-    : public Operator<DeepseekV4MoeGroupedMatmul> {
+class MoeGroupedMatmul
+    : public Operator<MoeGroupedMatmul> {
  public:
   static constexpr bool kAutomaticDefault = true;
 
-  DeepseekV4MoeGroupedMatmul(Tensor out, const Tensor x, const Tensor weight,
+  MoeGroupedMatmul(Tensor out, const Tensor x, const Tensor weight,
                              const std::optional<Tensor> weight_scale,
                              const std::optional<Tensor> per_token_scale,
                              const Tensor group_list,

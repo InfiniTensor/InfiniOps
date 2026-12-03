@@ -1,11 +1,11 @@
-#ifndef INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_GROUPED_MATMUL_SWIGLU_QUANT_KERNEL_H_
-#define INFINI_OPS_ASCEND_DEEPSEEK_V4_MOE_GROUPED_MATMUL_SWIGLU_QUANT_KERNEL_H_
+#ifndef INFINI_OPS_ASCEND_GROUPED_MATMUL_SWIGLU_QUANT_WEIGHT_NZ_KERNEL_H_
+#define INFINI_OPS_ASCEND_GROUPED_MATMUL_SWIGLU_QUANT_WEIGHT_NZ_KERNEL_H_
 
 #include <stdexcept>
 
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
-#include "base/deepseek_v4_moe_grouped_matmul_swiglu_quant.h"
+#include "base/grouped_matmul_swiglu_quant_weight_nz.h"
 #include "native/ascend/common.h"
 #include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
@@ -36,8 +36,8 @@ Tensor swiglu_nd_weight_view(const Tensor& weight) {
 }
 
 template <>
-class Operator<DeepseekV4MoeGroupedMatmulSwigluQuant, Device::Type::kAscend, 0>
-    : public DeepseekV4MoeGroupedMatmulSwigluQuant {
+class Operator<GroupedMatmulSwigluQuantWeightNz, Device::Type::kAscend, 0>
+    : public GroupedMatmulSwigluQuantWeightNz {
  public:
   static bool supports(Tensor output, Tensor output_scale, const Tensor x,
                        const Tensor weight, const Tensor weight_scale,
@@ -69,7 +69,7 @@ class Operator<DeepseekV4MoeGroupedMatmulSwigluQuant, Device::Type::kAscend, 0>
            const Tensor weight, const Tensor weight_scale,
            const Tensor activation_scale, const Tensor group_ends,
            double swiglu_limit)
-      : DeepseekV4MoeGroupedMatmulSwigluQuant(
+      : GroupedMatmulSwigluQuantWeightNz(
             output, output_scale, x, weight, weight_scale,
             activation_scale, group_ends, swiglu_limit),
         output_cache_(output), output_scale_cache_(output_scale),
@@ -140,7 +140,7 @@ class Operator<DeepseekV4MoeGroupedMatmulSwigluQuant, Device::Type::kAscend, 0>
     auto stream = static_cast<aclrtStream>(stream_);
     auto &arena = ascend::GetWorkspacePool().Ensure(
         stream, workspace_size_,
-        "deepseek_v4_moe_grouped_matmul_swiglu_quant");
+        "grouped_matmul_swiglu_quant_weight_nz");
     ascend::CheckAcl(
         aclnnGroupedMatmulSwigluQuantWeightNZ(
             arena.buf, workspace_size_, executor_, stream),

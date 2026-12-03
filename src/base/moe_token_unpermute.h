@@ -1,17 +1,17 @@
-#ifndef INFINI_OPS_BASE_DEEPSEEK_V4_MOE_TOKEN_UNPERMUTE_H_
-#define INFINI_OPS_BASE_DEEPSEEK_V4_MOE_TOKEN_UNPERMUTE_H_
+#ifndef INFINI_OPS_BASE_MOE_TOKEN_UNPERMUTE_H_
+#define INFINI_OPS_BASE_MOE_TOKEN_UNPERMUTE_H_
 
 #include "operator.h"
 #include "tensor.h"
 
 namespace infini::ops {
 
-class DeepseekV4MoeTokenUnpermute
-    : public Operator<DeepseekV4MoeTokenUnpermute> {
+class MoeTokenUnpermute
+    : public Operator<MoeTokenUnpermute> {
  public:
   static constexpr bool kAutomaticDefault = true;
 
-  DeepseekV4MoeTokenUnpermute(Tensor out, const Tensor permuted_tokens,
+  MoeTokenUnpermute(Tensor out, const Tensor permuted_tokens,
                               const Tensor sorted_indices,
                               const Tensor probs) {}
 
