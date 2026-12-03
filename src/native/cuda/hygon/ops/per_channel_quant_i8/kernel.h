@@ -3,6 +3,7 @@
 #include "native/cuda/hygon/dynamic_int8_quant.cuh"
 #include "quantize_fixed.cuh"
 #include "quant_scale.cuh"
+#include "quant_half_inverse.cuh"
 
 namespace infini::ops {
 
@@ -31,6 +32,43 @@ class Operator<PerChannelQuantI8, Device::Type::kHygon>
     using namespace hygon_dynamic_int8;
     auto launch = [&](auto tag) {
       using T = decltype(tag);
+      if constexpr (std::is_same_v<T, __half>) {
+        if (x.size(0) <= 128 && (x.size(1) == 2048 || x.size(1) == 4096) &&
+            (reinterpret_cast<uintptr_t>(x.data()) % 8) == 0 &&
+            (reinterpret_cast<uintptr_t>(packed.data()) % 4) == 0) {
+          const unsigned rows = static_cast<unsigned>(x.size(0));
+          if (x.size(1) == 2048)
+            QuantizeHalfRefine<T,2048,256><<<rows,256,0,static_cast<cudaStream_t>(stream_)>>>(
+                static_cast<const T*>(x.data()),static_cast<int8_t*>(packed.data()),static_cast<float*>(scale.data()),rows);
+          else
+            QuantizeHalfRefine<T,4096,256><<<rows,256,0,static_cast<cudaStream_t>(stream_)>>>(
+                static_cast<const T*>(x.data()),static_cast<int8_t*>(packed.data()),static_cast<float*>(scale.data()),rows);
+          return;
+        }
+      }
+
+      // A single wave owns an aligned small K512 row, avoiding inter-wave
+      // shared-memory synchronization. Preserve generic alignment fallbacks.
+      if constexpr (sizeof(T) == 2) {
+        if (x.size(1) == 512 && x.size(0) <= 32 &&
+            reinterpret_cast<uintptr_t>(x.data()) % (4 * sizeof(T)) == 0 &&
+            reinterpret_cast<uintptr_t>(packed.data()) % 4 == 0) {
+          QuantizePackedReplay<T,512,64><<<static_cast<unsigned>(x.size(0)),64,0,static_cast<cudaStream_t>(stream_)>>>(
+              static_cast<const T*>(x.data()),static_cast<int8_t*>(packed.data()),
+              static_cast<float*>(scale.data()),x.size(0));
+          return;
+        }
+      }
+      // K512 single-token quantization retains four values per thread.
+      // Two wave64 reductions replace the generic shared-memory tree.
+      if ((x.size(0) == 1 ||
+           (x.dtype() == DataType::kFloat16 && x.size(0) <= 32)) &&
+          x.size(1) == 512) {
+        QuantizeFixed<T,512,128><<<static_cast<unsigned>(x.size(0)),128,0,static_cast<cudaStream_t>(stream_)>>>(
+            static_cast<const T*>(x.data()), static_cast<int8_t*>(packed.data()),
+            static_cast<float*>(scale.data()), x.size(0));
+        return;
+      }
       // Single-row blocks retain values and use packed output. Oversized grids
       // and unaligned views keep the generic/fixed-width contract below.
       if (x.size(0) <= 65535 &&

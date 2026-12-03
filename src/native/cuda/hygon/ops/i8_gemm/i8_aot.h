@@ -11,6 +11,7 @@ class AotPlan {
   for(const auto&t:{c,a,as,b,bs})if(reinterpret_cast<uintptr_t>(t.data())%16)return -1;
   int j=-1;const auto m=a.size(0),k=a.size(1),n=c.size(1);
   if(m==16&&n==512&&k==512)j=0;
+  else if(m==128&&n==512&&k==512)j=1;
   return j<0?-1:j+(c.dtype()==DataType::kBFloat16?4:0);
  }
  explicit AotPlan(int index):index_(index){
@@ -23,8 +24,8 @@ class AotPlan {
  bool matches(Tensor c,Tensor a,Tensor as,Tensor b,Tensor bs,const std::optional<Tensor>&bias)const{return Select(c,a,as,b,bs,bias)==index_;}
  void Run(Tensor c,Tensor a,Tensor as,Tensor b,Tensor bs,void*stream)const{
   void*x=a.data(),*w=b.data(),*xs=as.data(),*ws=bs.data(),*y=c.data(),*scratch=nullptr,*profile=nullptr;void*args[]={&x,&w,&xs,&ws,&y,&scratch,&profile};
-  const int grids[]={16,8,64,128};const int shared[]={12288,24576,12288,24576};const int slot=index_%4;
-  if(cuLaunchKernel(function_,grids[slot],1,1,256,1,1,shared[slot],reinterpret_cast<CUstream>(stream),args,nullptr)!=CUDA_SUCCESS)throw std::runtime_error("INT8 AOT launch failed");
+  const int grids[]={32,64,64,128};const int shared[]={8192,16384,12288,24576};const int slot=index_%4;
+  if(cuLaunchKernel(function_,grids[slot],1,1,slot==0?64:(slot==1?128:256),1,1,shared[slot],reinterpret_cast<CUstream>(stream),args,nullptr)!=CUDA_SUCCESS)throw std::runtime_error("INT8 AOT launch failed");
  }
 };
 }

@@ -5,6 +5,7 @@
 
 #include "base/flash_attn_with_kvcache.h"
 #include "decode.cuh"
+#include "streaming_decode.cuh"
 #include "gqa_plan.h"
 // These macros only spell the existing public overloads, not a second API.
 #define INFINI_HYGON_KVCACHE_PARAMS(Lengths)                               \
@@ -51,7 +52,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 0>
           q.size(3) != v_cache.size(3) || q.size(0) > 65535 ||
           q.size(2) > INT_MAX || k_cache.size(0) > INT_MAX ||
           k_cache.size(1) > 1024 || block_table->size(1) == 0 ||
-          block_table->size(1) > 1024 / k_cache.size(1))
+          block_table->size(1) > INT_MAX / k_cache.size(1))
         return false;
       if (softmax_scale && !std::isfinite(*softmax_scale)) return false;
       for (const auto& t : {q, k_cache, v_cache, out})
@@ -141,6 +142,18 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 0>
         float(softmax_scale.value_or(1.0 / std::sqrt(double(q.size(3)))));
     auto run = [&](auto tag) {
       using T = decltype(tag);
+      if (s.blocks * s.page_size > 1024) {
+#define INFINI_HYGON_STREAM(D) \
+  DecodeStreaming<T,D><<<dim3(s.heads,s.batch),1024,0,static_cast<cudaStream_t>(stream_)>>>( \
+    static_cast<T*>(out.data()),static_cast<const T*>(q.data()), \
+    static_cast<const T*>(k_cache.data()),static_cast<const T*>(v_cache.data()), \
+    static_cast<const int32_t*>(cache_seqlens->data()),static_cast<const int32_t*>(block_table->data()),s,scale)
+        if(s.dim==64) { INFINI_HYGON_STREAM(64); }
+        else if(s.dim==128) { INFINI_HYGON_STREAM(128); }
+        else { INFINI_HYGON_STREAM(256); }
+#undef INFINI_HYGON_STREAM
+        return;
+      }
       constexpr int Group = 8;
 #define INFINI_HYGON_DECODE(D, P)                                       \
   DecodeLocalSoftmax<T, D, 16, 1024, Group, P>                          \

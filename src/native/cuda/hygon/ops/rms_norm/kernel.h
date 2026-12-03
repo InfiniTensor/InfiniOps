@@ -2,6 +2,7 @@
 #define INFINI_OPS_HYGON_RMS_NORM_KERNEL_H_
 
 #include "native/cuda/hygon/caster.cuh"
+#include "native/cuda/hygon/ops/rms_norm/norm_retained.cuh"
 #include "native/cuda/hygon/runtime_.h"
 #include "native/cuda/hygon/ops/rms_norm/head_reduce.cuh"
 #include "native/cuda/hygon/ops/rms_norm/kv_reduce.cuh"
@@ -148,6 +149,25 @@ class Operator<RmsNorm, Device::Type::kHygon>
 
   void operator()(const Tensor input, const Tensor weight, float epsilon,
                   Tensor out) const override {
+    // Q/K head path: retain both lane values and reduce entirely within one wave.
+    if (input.ndim() == 3 && input.size(-1) == 128 &&
+        (input.dtype() == DataType::kBFloat16 || input.dtype() == DataType::kFloat16) &&
+        weight.dtype() == input.dtype() && NativeSupports(input, weight, out)) {
+      const size_t heads = input.size(1), rows = input.size(0);
+      if (!heads || !rows) return;
+      if (rows <= UINT32_MAX && heads <= 65535) {
+        auto launch = [&](auto* type) {
+          using T = std::remove_pointer_t<decltype(type)>;
+          hygon_norm_retained::Head128<T><<<dim3(rows,heads),64,0,static_cast<cudaStream_t>(stream_)>>>(
+            static_cast<T*>(out.data()),out.stride(0),out.stride(1),static_cast<const T*>(input.data()),
+            input.stride(0),input.stride(1),static_cast<const T*>(weight.data()),heads,epsilon);
+        };
+        if (input.dtype() == DataType::kBFloat16) launch(static_cast<__nv_bfloat16*>(nullptr));
+        else launch(static_cast<half*>(nullptr));
+        if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Hygon head128 RMSNorm launch failed");
+        return;
+      }
+    }
     if (input.ndim() == 3 && input.size(-1) == 512 &&
         input.dtype() == DataType::kFloat32 && weight.dtype() == DataType::kFloat32 &&
         NativeSupports(input, weight, out)) {

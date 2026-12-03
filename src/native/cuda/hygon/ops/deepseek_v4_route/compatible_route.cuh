@@ -318,16 +318,10 @@ static __global__ void RouteExpertParallel(const float* logits, const float* bia
         keys[3] = 0;
       }
     }
-    // Resolve the six selected probabilities together after selection.
-    // Each lane may name a different owner, so shuffle each slot first;
-    // selecting the local slot before the shuffle would be incorrect.
-    const int owner = lane < 6 ? selected % kWave : 0;
-    const int slot = lane < 6 ? selected / kWave : 0;
-    const float p0 = __shfl_sync(kMask, probabilities[0], owner, kWave);
-    const float p1 = __shfl_sync(kMask, probabilities[1], owner, kWave);
-    const float p2 = __shfl_sync(kMask, probabilities[2], owner, kWave);
-    const float p3 = __shfl_sync(kMask, probabilities[3], owner, kWave);
-    value = slot == 0 ? p0 : slot == 1 ? p1 : slot == 2 ? p2 : p3;
+    // All 256 original probabilities remain published in shared memory.
+    // Read only the selected expert instead of shuffling four register slots.
+    // The producer barrier above also covers this read; no storage is reused.
+    value = lane < 6 ? shared_probability[selected] : 0.0f;
     #if defined(__gfx936__)
     const float w0 = __uint_as_float(__builtin_amdgcn_readlane(__float_as_uint(value), 0));
 #else
