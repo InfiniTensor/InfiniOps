@@ -9,8 +9,10 @@
 #include <cuda_fp16.h>
 #include <cuda_bf16.h>
 #include <algorithm>
+#include <cstdlib>
 #include <vector>
 #include <string>
+#include <type_traits>
 #include <cutlass/bfloat16.h>
 #include <cutlass/cutlass.h>
 #include <cutlass/gemm/device/gemm_grouped.h>
@@ -24,6 +26,28 @@ enum MoeStatus { MOE_SUCCESS=0, MOE_BAD_PARAM, MOE_BAD_DTYPE, MOE_WORKSPACE, MOE
 #define MOE_CHECK_CUDA(expr) do { auto s=(expr); if(s!=cudaSuccess) throw std::runtime_error(cudaGetErrorString(s)); } while(0)
 inline void Check(MoeStatus s) { if(s!=MOE_SUCCESS) throw std::runtime_error("MoE native failure: "+std::to_string(int(s))); }
 struct MoeFusedDenseInfo { size_t num_tokens, hidden_size, num_experts, intermediate_size, topk, max_num_tokens_padded, max_num_blocks, block_size; DataType dtype; };
+
+constexpr int kDirectCohortMaxRoutes = 32;
+
+bool use_direct_cohort(const MoeFusedDenseInfo &info, bool has_bias) {
+    if (has_bias || info.dtype != DataType::kBFloat16 ||
+        info.num_tokens < 2 || info.num_tokens > 4 || info.topk != 8 ||
+        info.hidden_size != 4096 || info.num_experts != 128 ||
+        info.intermediate_size != 192 || info.block_size != 16) {
+        return false;
+    }
+    static const bool enabled = [] {
+        const char *value = std::getenv("INFINIOPS_EXPERIMENTAL_MOE_DIRECT_COHORT");
+        return value && std::string(value) == "1";
+    }();
+    return enabled;
+}
+
+struct DirectGemmMetadata {
+    cutlass::gemm::GemmCoord *problems;
+    void **a, **b, **c, **d;
+    int64_t *lda, *ldb, *ldc, *ldd;
+};
 
 
 size_t align_up(size_t value, size_t alignment) {
@@ -432,7 +456,57 @@ __global__ void setup_decode_gemm2_aligned_compact_kernel(cutlass::gemm::GemmCoo
     ldd[idx] = hidden_size;
 }
 
-template <typename CutlassT>
+// Valid aligned routes occur once. Fixed slots preserve top-k reduction order
+// and let a single CTA build both device-only grouped GEMM schedules.
+template <typename T>
+__global__ void setup_direct_cohort_kernel(
+    DirectGemmMetadata first, DirectGemmMetadata second, int *permutation,
+    const T *hidden, const T *w13, const T *w2, T *gate_up,
+    const T *activated, T *expert_out, const int *sorted, const int *experts,
+    const int *total, int padded_capacity, int pairs, int topk, int num_experts,
+    int hidden_size, int intermediate_size, int block_size) {
+    __shared__ int expert_for_pair[kDirectCohortMaxRoutes];
+    const int tid = threadIdx.x;
+    if (tid < pairs) expert_for_pair[tid] = -1;
+    __syncthreads();
+    const int extent = max(0, min(*total, padded_capacity));
+    for (int i = tid; i < extent; i += blockDim.x) {
+        const int pair = sorted[i];
+        const int expert = experts[i / block_size];
+        if (pair >= 0 && pair < pairs && expert >= 0 && expert < num_experts) {
+            expert_for_pair[pair] = expert;
+        }
+    }
+    __syncthreads();
+    if (tid < pairs) {
+        const int expert = expert_for_pair[tid];
+        const int safe_expert = max(expert, 0);
+        const int rows = expert < 0 ? 0 : 1;
+        permutation[tid] = expert < 0 ? -1 : tid;
+        first.problems[tid] = cutlass::gemm::GemmCoord(rows, intermediate_size * 2, hidden_size);
+        first.a[tid] = const_cast<T *>(hidden + size_t(tid / topk) * hidden_size);
+        first.b[tid] = const_cast<T *>(w13 + size_t(safe_expert) * intermediate_size * 2 * hidden_size);
+        first.c[tid] = first.d[tid] = gate_up + size_t(tid) * intermediate_size * 2;
+        first.lda[tid] = first.ldb[tid] = hidden_size;
+        first.ldc[tid] = first.ldd[tid] = intermediate_size * 2;
+        second.problems[tid] = cutlass::gemm::GemmCoord(rows, hidden_size, intermediate_size);
+        second.a[tid] = const_cast<T *>(activated + size_t(tid) * intermediate_size);
+        second.b[tid] = const_cast<T *>(w2 + size_t(safe_expert) * hidden_size * intermediate_size);
+        second.c[tid] = second.d[tid] = expert_out + size_t(tid) * hidden_size;
+        second.lda[tid] = second.ldb[tid] = intermediate_size;
+        second.ldc[tid] = second.ldd[tid] = hidden_size;
+    }
+    // SwiGLU also visits the inactive slots, so initialize their gate inputs.
+    for (int pair = 0; pair < pairs; ++pair) {
+        if (expert_for_pair[pair] < 0) {
+            for (int col = tid; col < 2 * intermediate_size; col += blockDim.x) {
+                gate_up[size_t(pair) * 2 * intermediate_size + col] = from_float<T>(0.f);
+            }
+        }
+    }
+}
+
+template <typename CutlassT, bool DirectCohort = false>
 MoeStatus launch_cutlass_gemm_grouped_device_meta(int problem_count,
                                                        cutlass::gemm::GemmCoord *d_problems,
                                                        void **d_ptr_a,
@@ -445,7 +519,8 @@ MoeStatus launch_cutlass_gemm_grouped_device_meta(int problem_count,
                                                        int64_t *d_ldd,
                                                        bool full_occupancy_wave,
                                                        bool use_bias,
-                                                       cudaStream_t stream) {
+                                                       cudaStream_t stream,
+                                                       int columns = 0) {
     if (problem_count == 0) {
         return MOE_SUCCESS;
     }
@@ -454,7 +529,11 @@ MoeStatus launch_cutlass_gemm_grouped_device_meta(int problem_count,
     using LayoutA = cutlass::layout::RowMajor;
     using LayoutB = cutlass::layout::ColumnMajor;
     using LayoutC = cutlass::layout::RowMajor;
-    using OutputOp = cutlass::epilogue::thread::LinearCombination<Element, 8, float, float>;
+    using Tile = std::conditional_t<DirectCohort, cutlass::gemm::GemmShape<16, 64, 64>,
+                                    cutlass::gemm::GemmShape<128, 128, 32>>;
+    using Warp = std::conditional_t<DirectCohort, cutlass::gemm::GemmShape<16, 16, 64>,
+                                    cutlass::gemm::GemmShape<64, 64, 32>>;
+    using OutputOp = cutlass::epilogue::thread::LinearCombination<Element, DirectCohort ? 4 : 8, float, float>;
     using GemmKernel = typename cutlass::gemm::kernel::DefaultGemmGrouped<
         Element,
         LayoutA,
@@ -469,12 +548,12 @@ MoeStatus launch_cutlass_gemm_grouped_device_meta(int problem_count,
         float,
         cutlass::arch::OpClassTensorOp,
         cutlass::arch::Sm80,
-        cutlass::gemm::GemmShape<128, 128, 32>,
-        cutlass::gemm::GemmShape<64, 64, 32>,
+        Tile,
+        Warp,
         cutlass::gemm::GemmShape<16, 8, 16>,
         OutputOp,
         cutlass::gemm::threadblock::GemmBatchedIdentityThreadblockSwizzle,
-        4,
+        DirectCohort ? 3 : 4,
         cutlass::gemm::kernel::GroupScheduleMode::kDeviceOnly>::GemmKernel;
     using Gemm = cutlass::gemm::device::GemmGrouped<GemmKernel>;
 
@@ -484,9 +563,12 @@ MoeStatus launch_cutlass_gemm_grouped_device_meta(int problem_count,
     // tiles across the GPU instead of leaving most SMs idle. Prefill retains
     // the previous problem-count cap to avoid scheduler overhead from excess
     // threadblocks when most experts receive no tokens.
-    const int threadblock_count = full_occupancy_wave
+    int threadblock_count = full_occupancy_wave
                                     ? occupancy_wave
                                     : std::min(occupancy_wave, problem_count);
+    if constexpr (DirectCohort) {
+        threadblock_count = std::min(threadblock_count, problem_count * ((columns + Tile::kN - 1) / Tile::kN));
+    }
     if (threadblock_count <= 0) {
         return MOE_DEVICE;
     }
@@ -564,6 +646,36 @@ MoeStatus calculate_typed(const MoeFusedDenseInfo &info,
 
     auto w13_t = reinterpret_cast<const T *>(w13);
     auto w2_t = reinterpret_cast<const T *>(w2);
+    if constexpr (std::is_same_v<T, __nv_bfloat16>) {
+        if (use_direct_cohort(info, bias1 || bias2) && reinterpret_cast<uintptr_t>(hidden_states) % 16 == 0) {
+            // At most 64 of the 128 existing metadata slots are needed for
+            // two disjoint route tables. Both remain live throughout replay.
+            const DirectGemmMetadata first{grouped_problems, grouped_ptr_a, grouped_ptr_b, grouped_ptr_c,
+                                           grouped_ptr_d, grouped_lda, grouped_ldb, grouped_ldc, grouped_ldd};
+            const DirectGemmMetadata second{grouped_problems + pairs, grouped_ptr_a + pairs,
+                                            grouped_ptr_b + pairs, grouped_ptr_c + pairs, grouped_ptr_d + pairs,
+                                            grouped_lda + pairs, grouped_ldb + pairs, grouped_ldc + pairs, grouped_ldd + pairs};
+            const int extent = static_cast<int>(std::min(info.max_num_tokens_padded, info.max_num_blocks * info.block_size));
+            setup_direct_cohort_kernel<T><<<1, 256, 0, stream>>>(
+                first, second, output_permutation, reinterpret_cast<const T *>(hidden_states),
+                w13_t, w2_t, gate_up, activated, expert_out, reinterpret_cast<const int *>(sorted_token_ids),
+                reinterpret_cast<const int *>(expert_ids), reinterpret_cast<const int *>(num_tokens_post_padded),
+                extent, pairs, topk, num_experts, hidden_size, intermediate_size, block_size);
+            MOE_CHECK_CUDA(cudaGetLastError());
+            auto launch = [&](const DirectGemmMetadata &metadata, int columns) {
+                return launch_cutlass_gemm_grouped_device_meta<CutlassT, true>(
+                    pairs, metadata.problems, metadata.a, metadata.b, metadata.c, metadata.d,
+                    metadata.lda, metadata.ldb, metadata.ldc, metadata.ldd, true, false, stream, columns);
+            };
+            MOE_CHECK_STATUS(launch(first, intermediate_size * 2));
+            swiglu_kernel<T><<<(pairs * intermediate_size + 255) / 256, 256, 0, stream>>>(gate_up, activated, pairs, intermediate_size);
+            MOE_CHECK_STATUS(launch(second, hidden_size));
+            apply_shuffle_mul_sum_kernel<T><<<num_tokens, std::min(hidden_size, 1024), 0, stream>>>(
+                expert_out, reinterpret_cast<T *>(output), output_permutation,
+                reinterpret_cast<const float *>(topk_weights), num_tokens, topk, hidden_size);
+            return MOE_SUCCESS;
+        }
+    }
     if (num_tokens == 1 && topk <= num_experts) {
         cudaMemsetAsync(output_permutation, 0xff, pairs * sizeof(int), stream);
         cudaMemsetAsync(grouped_problems, 0, topk * sizeof(cutlass::gemm::GemmCoord), stream);
