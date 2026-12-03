@@ -126,8 +126,16 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
     const bool out_dense = out.stride(0) == out.size(1) * out.size(2) &&
                            out.stride(1) == static_cast<int64_t>(out.size(2));
     // The packed GQA broadcast addresses rows as dim/4 64-bit words; a
-    // head_dim that is not a multiple of 4 would silently drop the tail.
-    return out_dense && q.size(2) % 4 == 0 &&
+    // head_dim that is not a multiple of 4 would silently drop the tail,
+    // and a base pointer that is not 8B aligned (element-offset QKV split
+    // view) would fault the device — gate on both.
+    const auto word_aligned = [](const Tensor& t) {
+      return (reinterpret_cast<uintptr_t>(t.data()) & 0x7) == 0;
+    };
+    // MLA-style v dim != q dim would silently corrupt the packed kernels.
+    return out_dense && q.size(2) % 4 == 0 && k.size(-1) == q.size(2) &&
+           v.size(-1) == q.size(2) && word_aligned(q) && word_aligned(k) &&
+           word_aligned(v) && word_aligned(out) &&
            (q.dtype() == DataType::kBFloat16 ||
             q.dtype() == DataType::kFloat16);
   }
@@ -148,6 +156,13 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
         window_size != std::vector<int64_t>{-1, -1}) {
       throw std::invalid_argument(
           "kunlun FlashAttnVarlenFunc received an unsupported option");
+    }
+    // supports() rejects dense varlen (no paged KV cache), but dispatch can
+    // still route here when this is the only active implementation on the
+    // device — guard instead of dereferencing an absent optional.
+    if (!block_table) {
+      throw std::invalid_argument(
+          "kunlun FlashAttnVarlenFunc requires a paged KV cache (block_table)");
     }
 
     const int64_t batch = cu_seqlens_q.size(0) - 1;
@@ -198,11 +213,14 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
     const int bt_stride = static_cast<int>(block_table->size(1));
 
     // total kv tokens = last kvlod entry; read via a tiny D2H (host launch
-    // planning needs the size anyway). The engine writes cu_seqlens on its
-    // own submission path — only a full-device wait guarantees the H2D is
-    // visible before this D2H (a stream-scoped wait raced it and read
-    // garbage: kv_tokens then overran the cache/table and the gather
-    // kernels either faulted on wild addresses or looped forever).
+    // planning needs the size anyway). The engine publishes cu_seqlens with
+    // a synchronous memcpyH2D (infinirtMemcpy → xpu_memcpy on the default
+    // stream); the SDK does not document that call's cross-stream ordering,
+    // so this xpu_wait(nullptr) — which drains ONLY the default stream
+    // (measured on the P800, it does not wait on side streams) — is kept as
+    // the explicit barrier ahead of the D2H. Removing it once raced garbage
+    // into kv_tokens: the lengths then overran the cache and the gather
+    // kernels faulted or looped forever.
     thread_local std::vector<int> kvlod_host;
     kvlod_host.assign(cu_seqlens_k.numel(), 0);
     xpu_wait(nullptr);
@@ -245,14 +263,15 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
     // Caller's stream throughout: the QKV GEMM producing k/v, the cache
     // write (reshape_and_cache, now bound to this stream) and the vendor
     // context attention (ctx re-bound below) all serialize here.
-    kunlun_launch::LaunchGatherKv(tag, k_dense, k.data(), cu_seqlens_k.data(),
-                                  block_table->data(), (int)kv_head_num,
-                                  (int)head_dim, page_size, bt_stride,
-                                  (int)batch, (int)kv_tokens, stream);
-    kunlun_launch::LaunchGatherKv(tag, v_dense, v.data(), cu_seqlens_k.data(),
-                                  block_table->data(), (int)kv_head_num,
-                                  (int)head_dim, page_size, bt_stride,
-                                  (int)batch, (int)kv_tokens, stream);
+    const int num_blocks = static_cast<int>(k.size(0));
+    kunlun_launch::LaunchGatherKv(
+        tag, k_dense, k.data(), cu_seqlens_k.data(), block_table->data(),
+        (int)kv_head_num, (int)head_dim, page_size, bt_stride, (int)batch,
+        (int)kv_tokens, num_blocks, stream);
+    kunlun_launch::LaunchGatherKv(
+        tag, v_dense, v.data(), cu_seqlens_k.data(), block_table->data(),
+        (int)kv_head_num, (int)head_dim, page_size, bt_stride, (int)batch,
+        (int)kv_tokens, num_blocks, stream);
     xpu_wait(static_cast<XPUStream>(stream));
 
     // The vendor kernel reads a dense [tokens, heads, dim] query; the caller

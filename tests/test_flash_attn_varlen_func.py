@@ -556,6 +556,12 @@ def test_flash_attn_varlen_func_device_guard():
         pytest.skip("Iluvatar native provider requires a paged KV cache")
     if torch.cuda.device_count() < 2:
         pytest.skip("device-guard coverage requires at least two NVIDIA GPUs")
+    # A platform that exposes >=2 "cuda" devices without an NVIDIA flash
+    # provider (e.g. torch_xmlir mapping XPUs onto torch.cuda) has no
+    # implementation for this dense-varlen call — the device-guard contract
+    # itself is NVIDIA coverage.
+    if not infini.ops.FlashAttnVarlenFunc.active_implementation_indices("nvidia"):
+        pytest.skip("device-guard coverage requires an NVIDIA flash provider")
 
     _test_flash_attn_varlen_func_device_guard(torch.cuda, "cuda")
 

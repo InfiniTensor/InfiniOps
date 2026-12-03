@@ -55,6 +55,13 @@ def test_fill(
         and dtype in (torch.int8, torch.uint8)
     ):
         pytest.skip("kunlun fill does not support 8-bit integers")
+    if (
+        device == "cuda"
+        and infini.ops.Fill.active_implementation_indices("kunlun")
+        and not infini.ops.Fill.active_implementation_indices("nvidia")
+        and dtype == torch.float64
+    ):
+        pytest.skip("kunlun fill does not support float64")
 
     input = _make_input(shape, input_strides, dtype=dtype, device=device)
     out = (

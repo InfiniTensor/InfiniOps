@@ -86,6 +86,10 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kKunlun>
     thread_local std::int64_t slots_dev_cap = 0;
     if (slots_dev_cap < num_tokens_) {
       if (slots_dev) {
+        // xpu_free reclaims immediately (no implicit fence — measured on
+        // the P800), so drain this stream first: the freed buffer may
+        // still be read by the previous step's kernels queued here.
+        xpu_wait(static_cast<XPUStream>(stream_));
         xpu_free(slots_dev);
         slots_dev = nullptr;
       }
@@ -130,7 +134,12 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kKunlun>
       thread_local void* staging_dev = nullptr;
       thread_local int64_t staging_cap = 0;
       if (staging_cap < total_elems) {
-        if (staging_dev) xpu_free(staging_dev);
+        // Same fence requirement as the slots buffer above: xpu_free
+        // reclaims without waiting for queued readers.
+        if (staging_dev) {
+          xpu_wait(static_cast<XPUStream>(stream_));
+          xpu_free(staging_dev);
+        }
         staging_dev = nullptr;
         staging_cap = 0;
         void* raw = nullptr;
@@ -186,7 +195,7 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kKunlun>
     // branch (folding the head axis into the head size so vendor indexing
     // collapses to row-major) stays for KL_CACHE_HEAD_MAJOR_DEVICE == 0
     // builds, which write
-    // â the layout the InfiniOps reference implementation and the NHD unit
+    // — the layout the InfiniOps reference implementation and the NHD unit
     // tests assume; this backend skips those tests.
     const bool head_major = (KL_CACHE_HEAD_MAJOR_DEVICE != 0);
     const bool token_major_cache = !head_major;

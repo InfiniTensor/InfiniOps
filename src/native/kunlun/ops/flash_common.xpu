@@ -12,7 +12,7 @@ __global__ void GatherKvKernel(typename Dt<kTag>::Storage* out,
                                const typename Dt<kTag>::Storage* cache,
                                const int* kvlod, const int* bt, int kv_heads,
                                int dim, int page_size, int bt_stride, int batch,
-                               int kv_tokens) {
+                               int kv_tokens, int num_blocks) {
   // One cluster owns one (token, kv_head) row; the cluster's cores split
   // the dim columns. Row selection must not depend on core_id — a core
   // is a lane of the row's copy, not a separate row worker.
@@ -31,10 +31,14 @@ __global__ void GatherKvKernel(typename Dt<kTag>::Storage* out,
     int bi = 0;
     while (bi < batch - 1 && kvlod[bi + 1] <= (int)token) ++bi;
     const int local = (int)token - kvlod[bi];
-    const int blk = (bi * bt_stride + local / page_size) >= 0
-                        ? bt[bi * bt_stride + local / page_size]
+    // The table read itself must stay in bounds: a garbage kvlod could
+    // push local/page_size past the row, so clamp before dereferencing —
+    // the guard below then zero-fills the row.
+    const int page_col = local / page_size;
+    const int blk = (local >= 0 && page_col < bt_stride)
+                        ? bt[bi * bt_stride + page_col]
                         : -1;
-    if (local < 0 || blk < 0) {
+    if (local < 0 || blk < 0 || blk >= num_blocks) {
       const unsigned long long dst =
           token * (unsigned long long)kv_heads * (unsigned long long)dim +
           g * (unsigned long long)dim;
@@ -68,42 +72,6 @@ __global__ void GatherKvKernel(typename Dt<kTag>::Storage* out,
 // vendor paged kernel then reads the scratch through an identity block
 // table (blocks 0..n-1 of the scratch are rows [b*page, (b+1)*page)).
 
-// Gathers both K and V active windows in ONE launch: rows over 2*clen*q_heads
-// (first half K, second half V), writing head-major
-// [block, head, page_off, dim] scratch for the vendor paged kernel.
-// bf16 rows are copied as 8-byte words: scalar u16 stores take a slow
-// store path on XPU (measured 4.8x slower than packed 64-bit stores for the
-// same bytes). head_dim=128 elems = 256B per row and every row base in both
-// layouts is a multiple of dim elements, so word addressing is exact.
-__global__ void GatherDenseBroadcastKVKernel(
-    long long* k_out, long long* v_out, const long long* k_cache,
-    const long long* v_cache, const int* block_table, int bt_stride,
-    int page_size, int kv_heads, int q_heads, int dim, int clen) {
-  const int words = dim / 4;  // 4 bf16 elems (8 bytes) per 64-bit word
-  const unsigned long long rows =
-      (unsigned long long)clen * (unsigned long long)q_heads;
-  for (unsigned long long r = cluster_id(); r < rows; r += cluster_num()) {
-    const int token = (int)(r / q_heads);
-    const int h = (int)(r % q_heads);
-    const int blk = block_table[(token / page_size) * bt_stride];
-    const int off = token % page_size;
-    const int g = h / (q_heads / kv_heads);
-    const unsigned long long dst_off =
-        ((unsigned long long)(token / page_size) * q_heads * page_size * dim +
-         (unsigned long long)h * page_size * dim +
-         (unsigned long long)off * dim) /
-        4;
-    const unsigned long long src_off =
-        (((unsigned long long)blk * page_size + off) * kv_heads * dim +
-         (unsigned long long)g * dim) /
-        4;
-    for (int w = core_id(); w < words; w += 64) {
-      k_out[dst_off + w] = k_cache[src_off + w];
-      v_out[dst_off + w] = v_cache[src_off + w];
-    }
-  }
-}
-
 __global__ void BroadcastGqaKernel(const unsigned short* in,
                                    unsigned short* out, int tokens,
                                    int kv_heads, int q_heads, int dim) {
@@ -121,8 +89,8 @@ __global__ void BroadcastGqaKernel(const unsigned short* in,
 
 __global__ void GatherPageKernel(long long* out, const long long* cache,
                                  const int* block_table, int bt_stride,
-                                 int page_size, int kv_heads, int dim,
-                                 int clen) {
+                                 int page_size, int kv_heads, int dim, int clen,
+                                 int num_blocks) {
   const int words = dim / 4;
   const unsigned long long rows =
       (unsigned long long)clen * (unsigned long long)kv_heads;
@@ -137,7 +105,7 @@ __global__ void GatherPageKernel(long long* out, const long long* cache,
     const int blk = page_idx >= 0 ? block_table[page_idx] : -1;
     const int off = token % page_size;
     auto dst = out + t * (unsigned long long)words;
-    if (blk < 0) {
+    if (blk < 0 || blk >= num_blocks) {
       const unsigned long long zero = 0ULL;
       for (int w = core_id(); w < words; w += 64) {
         dst[w] = static_cast<long long>(zero);
@@ -245,20 +213,6 @@ __global__ void PvKernel(long long* out, const float* scores,
 
 namespace kunlun_launch {
 
-void LaunchGatherDenseBroadcastKV(void* k_out, void* v_out, const void* k_cache,
-                                  const void* v_cache, const void* block_table,
-                                  int bt_stride, int page_size, int kv_heads,
-                                  int q_heads, int dim, int clen,
-                                  void* stream) {
-  klgemm::
-      GatherDenseBroadcastKVKernel<<<8u, 64u, static_cast<XPUStream>(stream)>>>(
-          static_cast<long long*>(k_out), static_cast<long long*>(v_out),
-          static_cast<const long long*>(k_cache),
-          static_cast<const long long*>(v_cache),
-          static_cast<const int*>(block_table), bt_stride, page_size, kv_heads,
-          q_heads, dim, clen);
-}
-
 void LaunchGqaBroadcast(void* out, const void* in, int tokens, int kv_heads,
                         int head_num, int head_dim, void* stream) {
   klgemm::BroadcastGqaKernel<<<8u, 64u, static_cast<XPUStream>(stream)>>>(
@@ -268,14 +222,14 @@ void LaunchGqaBroadcast(void* out, const void* in, int tokens, int kv_heads,
 
 void LaunchGatherPage(void* out, const void* cache, const void* block_table,
                       int bt_stride, int page_size, int kv_heads, int dim,
-                      int clen, int tag, void* stream) {
+                      int clen, int num_blocks, int tag, void* stream) {
   // GatherPageKernel moves 16-bit words verbatim; the tag exists for
   // symmetry with the packed family (and future dtype-aware kernels).
   (void)tag;
   klgemm::GatherPageKernel<<<8u, 64u, static_cast<XPUStream>(stream)>>>(
       static_cast<long long*>(out), static_cast<const long long*>(cache),
       static_cast<const int*>(block_table), bt_stride, page_size, kv_heads, dim,
-      clen);
+      clen, num_blocks);
 }
 
 void LaunchQK(void* scores, const void* q, const void* k, float scale, int clen,
@@ -299,25 +253,25 @@ void LaunchPv(void* out, const void* scores, const void* v, int clen, int heads,
 void LaunchGatherKv(int tag, void* out, const void* cache, const void* kvlod,
                     const void* block_tables, int kv_heads, int dim,
                     int page_size, int bt_stride, int batch, int kv_tokens,
-                    void* stream) {
+                    int num_blocks, void* stream) {
   auto* s = static_cast<XPUStream>(stream);
   if (tag == kTagBF16) {
     klgemm::GatherKvKernel<kTagBF16><<<kClusters, kCores, s>>>(
         static_cast<unsigned short*>(out),
         static_cast<const unsigned short*>(cache),
         static_cast<const int*>(kvlod), static_cast<const int*>(block_tables),
-        kv_heads, dim, page_size, bt_stride, batch, kv_tokens);
+        kv_heads, dim, page_size, bt_stride, batch, kv_tokens, num_blocks);
   } else if (tag == kTagF16) {
     klgemm::GatherKvKernel<kTagF16><<<kClusters, kCores, s>>>(
         static_cast<unsigned short*>(out),
         static_cast<const unsigned short*>(cache),
         static_cast<const int*>(kvlod), static_cast<const int*>(block_tables),
-        kv_heads, dim, page_size, bt_stride, batch, kv_tokens);
+        kv_heads, dim, page_size, bt_stride, batch, kv_tokens, num_blocks);
   } else {
     klgemm::GatherKvKernel<kTagF32><<<kClusters, kCores, s>>>(
         static_cast<float*>(out), static_cast<const float*>(cache),
         static_cast<const int*>(kvlod), static_cast<const int*>(block_tables),
-        kv_heads, dim, page_size, bt_stride, batch, kv_tokens);
+        kv_heads, dim, page_size, bt_stride, batch, kv_tokens, num_blocks);
   }
 }
 

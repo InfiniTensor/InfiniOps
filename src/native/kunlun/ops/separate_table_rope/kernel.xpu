@@ -3,18 +3,18 @@
 
 namespace infini::ops {
 // ===========================================================================
-// Causal prefill attention over a paged KV cache with GQA, one fused kernel.
-// Replaces the vendor `flash_attention_context_vllm` (reads only KV-cache
-// head 0 — GQA unsupported — and deadlocks/overruns at multi-head shapes).
-// Payload conventions as other kernels: bf16/fp16 as unsigned short with
-// explicit bit conversion; fp32 accumulation.
+// Separate-table RoPE: applies per-position sin/cos tables to the rotation
+// pairs of x. Payload conventions as other kernels: bf16/fp16 as unsigned
+// short with explicit bit conversion; fp32 accumulation.
 //
-//   q:   [tokens, H, D], token stride q_tok_stride, head stride D
-//   kc:  [blocks, PAGE, KVH, D] contiguous; block bt[b*bt_stride + k/PAGE]
-//   out: [tokens, H, D]
-//   qlod/kvlod: int32 [batch+1] device prefix sums
-// One cluster = one (token, head) pair; cores split over keys (passes 1-2)
-// then over dims (pass 3, sequential keys — reuses per-key scores? recomputed).
+//   x/y: [batch, seq, heads, 2*half] (rank 4) or [seq, heads, 2*half]
+//        (rank 3), last-dim contiguous; interleaved (GPT-J) or split-half
+//        (NeoX) pairs
+//   pos: int64 [batch, seq] (per-batch positions) or [seq] (shared)
+//   sin/cos tables: [rows, half], row stride == half
+// One cluster slices a (token, head) row; the cluster's cores split the
+// pair columns. Both pair members are read before either write (in-place
+// safe).
 // ===========================================================================
 
 template <int kTag, bool kInterleaved>
@@ -36,16 +36,21 @@ __global__ void RopeKernel(
     const unsigned long long s = (t / heads) % seq;
     const unsigned long long b = t / pairs;
 
+    // The position index depends on the positions tensor shape (2D =
+    // per-batch rows, 1D = one shared sequence for every batch row); the
+    // input/output batch offset depends on the INPUT rank alone — a rank-4
+    // input with 1D positions still addresses batch b at b * stride_batch.
+    // Passing batched_pos there made every batch row read batch 0's data.
     const long long p =
         pos[batched_pos ? (long long)(b * seq + s) : (long long)s];
     const unsigned long long table_row = (unsigned long long)p;
 
     const unsigned long long x_base =
-        batched_input_offset_(b, batched_pos, x_stride_batch) +
+        batched_input_offset_(b, batch, x_stride_batch) +
         s * (unsigned long long)x_stride_seq +
         h * (unsigned long long)x_stride_head;
     const unsigned long long y_base =
-        batched_input_offset_(b, batched_pos, y_stride_batch) +
+        batched_input_offset_(b, batch, y_stride_batch) +
         s * (unsigned long long)y_stride_seq +
         h * (unsigned long long)y_stride_head;
 

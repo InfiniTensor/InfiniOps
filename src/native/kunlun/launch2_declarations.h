@@ -72,18 +72,14 @@ void LaunchScaleF32(void* y, unsigned long long total, float alpha,
 void LaunchGatherKv(int tag, void* out, const void* cache, const void* kvlod,
                     const void* block_tables, int kv_heads, int dim,
                     int page_size, int bt_stride, int batch, int kv_tokens,
-                    void* stream);
+                    int num_blocks, void* stream);
 
 // Packed decode-attention family (ops/flash_common.xpu).
-void LaunchGatherDenseBroadcastKV(void* k_out, void* v_out, const void* k_cache,
-                                  const void* v_cache, const void* block_table,
-                                  int bt_stride, int page_size, int kv_heads,
-                                  int q_heads, int dim, int clen, void* stream);
 void LaunchGqaBroadcast(void* out, const void* in, int tokens, int kv_heads,
                         int q_heads, int dim, void* stream);
 void LaunchGatherPage(void* out, const void* cache, const void* block_table,
                       int bt_stride, int page_size, int kv_heads, int dim,
-                      int clen, int tag, void* stream);
+                      int clen, int num_blocks, int tag, void* stream);
 void LaunchQK(void* scores, const void* q, const void* k, float scale, int clen,
               int heads, int dim, int tag, void* stream);
 void LaunchPv(void* out, const void* scores, const void* v, int clen, int heads,

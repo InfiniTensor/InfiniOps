@@ -10,8 +10,8 @@
 
 namespace infini::ops {
 
-// Kunlun fill: broadcast-aware scalar fill (f32/f16/bf16/f64). The
-// tensor-value overload is not supported (InfiniLM only uses the scalar).
+// Kunlun fill: broadcast-aware scalar fill (f32/f16/bf16; f64 and the
+// tensor-value overload are unsupported — InfiniLM only uses the scalar).
 template <>
 class Operator<Fill, Device::Type::kKunlun> : public Fill {
  public:

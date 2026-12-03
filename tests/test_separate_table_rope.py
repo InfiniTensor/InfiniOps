@@ -78,6 +78,44 @@ def test_separate_table_rope(seq, heads, half, is_neox, dtype, device, rtol, ato
     )
 
 
+@pytest.mark.auto_act_and_assert
+@pytest.mark.parametrize("batch, seq, heads, half", ((3, 4, 2, 32),))
+@pytest.mark.parametrize("is_neox", (True, False))
+@pytest.mark.parametrize("dtype, rtol, atol", _FLOAT_DTYPE_CASES)
+def test_separate_table_rope_rank4_shared_positions(
+    batch, seq, heads, half, is_neox, dtype, device, rtol, atol
+):
+    # Rank-4 input ([batch, seq, heads, 2*half]) with 1D positions: every
+    # batch shares the position row, but each batch must still read its OWN
+    # input rows. This is the shape that regressed when the batch offset
+    # was computed from the positions flag instead of the batch counter
+    # (all batches silently processed batch 0).
+    torch.manual_seed(11)
+    table_rows = 128
+    x = randn_strided((batch, seq, heads, 2 * half), None, dtype=dtype, device=device)
+    positions = torch.arange(seq, device=device, dtype=torch.int64)
+    sin_table = torch.randn(table_rows, half, device=device, dtype=dtype)
+    cos_table = torch.randn(table_rows, half, device=device, dtype=dtype)
+    out = empty_strided((batch, seq, heads, 2 * half), None, dtype=dtype, device=device)
+
+    def _expected(x, positions, sin_table, cos_table, out):
+        # Reference: run the rank-3 reference per batch (positions shared).
+        for b in range(x.shape[0]):
+            out[b] = _reference_rope(x[b], positions, sin_table, cos_table, is_neox)
+        return out
+
+    return Payload(
+        lambda x, positions, sin_table, cos_table, out: _separate_table_rope(
+            x, positions, sin_table, cos_table, is_neox, out
+        ),
+        _expected,
+        (x, positions, sin_table, cos_table, out),
+        {},
+        rtol=rtol,
+        atol=atol,
+    )
+
+
 def _separate_table_rope(x, positions, sin_table, cos_table, is_neox, out, **kwargs):
     infini.ops.separate_table_rope(
         x,

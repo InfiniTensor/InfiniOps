@@ -7,6 +7,7 @@
 #include "common/generic_utils.h"
 #include "host_range_profiler.h"
 #include "native/kunlun/elementwise_common.h"
+#include "native/kunlun/launch2_declarations.h"
 #include "native/kunlun/runtime_.h"
 #include "native/kunlun/runtime_utils.h"
 
@@ -111,13 +112,33 @@ class Operator<Relu, Device::Type::kKunlun> : public Relu {
           Backend::kSuccess) {
         throw std::runtime_error("kunlun: relu input copy malloc failed");
       }
-      // Snapshot the input before the kernel overwrites the shared storage.
-      if (Backend::Memcpy(
-              input_copy, input.data(), output_size_ * out.element_size(),
-              Backend::kMemcpyDeviceToDevice) != Backend::kSuccess) {
+      // Snapshot the input's LOGICAL elements into the dense buffer: the
+      // in side walks the input's real shape/strides (HOST-side arrays
+      // from the base — LaunchCopy does not take device metadata), the
+      // out side is dense. A raw linear D2D memcpy would instead copy
+      // bytes by address order, which for a strided view is padding and
+      // wrong rows. input_shape_ == out_shape_ (base assert), so the
+      // snapshot covers exactly the elements the kernel will overwrite.
+      long long in_shape[8];
+      long long in_strides[8];
+      long long dense_strides[8];
+      long long run = 1;
+      if (ndim_ > 8) {
         Backend::Free(input_copy);
-        throw std::runtime_error("kunlun: relu input copy failed");
+        throw std::runtime_error(
+            "kunlun: relu overlapping snapshot exceeds rank 8");
       }
+      for (std::size_t i = ndim_; i-- > 0;) {
+        in_shape[i] = (long long)input_shape_[i];
+        in_strides[i] = (long long)input_strides_[i];
+        dense_strides[i] = run;
+        run *= in_shape[i];
+      }
+      kunlun_launch::LaunchCopy(out.element_size(), input_copy, input.data(),
+                                (int)ndim_, in_shape, in_strides, dense_strides,
+                                (unsigned long long)output_size_, stream);
+      // LaunchCopy reads the input asynchronously; the kernel below must
+      // not race the snapshot (same stream, ordered — nothing to drain).
       in_ptr = input_copy;
       in_c = true;
     }
@@ -131,6 +152,9 @@ class Operator<Relu, Device::Type::kKunlun> : public Relu {
         ndim_, out_c, in_c, stream);
 
     if (input_copy != nullptr) {
+      // LaunchRelu reads the snapshot asynchronously; xpu_free reclaims
+      // without fencing (measured on the P800), so drain first.
+      xpu_wait(stream);
       Runtime<Device::Type::kKunlun>::Free(input_copy);
     }
   }

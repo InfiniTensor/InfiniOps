@@ -687,11 +687,26 @@ if(WITH_KUNLUN)
     if(NOT DEFINED KUNLUN_HOME)
         if(DEFINED ENV{KUNLUN_HOME} AND NOT "$ENV{KUNLUN_HOME}" STREQUAL "")
             set(KUNLUN_HOME "$ENV{KUNLUN_HOME}" CACHE PATH "Kunlun XPU SDK root")
-        elseif(EXISTS "/root/miniconda/envs/python310_torch25_cuda/lib/python3.10/site-packages/torch_xmlir/xre/include/xpu/runtime.h")
-            # torch_xmlir package root (contains xre/ + xtdk/ + libxpu_blas.so).
-            set(KUNLUN_HOME "/root/miniconda/envs/python310_torch25_cuda/lib/python3.10/site-packages/torch_xmlir" CACHE PATH "Kunlun XPU SDK root")
         else()
-            set(KUNLUN_HOME "/usr/local/xpu" CACHE PATH "Kunlun XPU SDK root")
+            # The XRE runtime alone (/usr/local/xpu) does NOT carry the XTDK
+            # device compiler on standard installs -- the full SDK root is
+            # usually the torch_xmlir package (xre/ + xtdk/ + libxpu_blas.so).
+            # Probe it through the interpreter instead of guessing a path.
+            find_package(Python3 COMPONENTS Interpreter QUIET)
+            if(Python3_EXECUTABLE)
+                execute_process(
+                    COMMAND ${Python3_EXECUTABLE} -c
+                            "import os,torch_xmlir;print(os.path.dirname(torch_xmlir.__file__))"
+                    OUTPUT_VARIABLE _kln_xmlir
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET RESULT_VARIABLE _kln_rc)
+                if(_kln_rc EQUAL 0 AND EXISTS "${_kln_xmlir}/xtdk/bin/clang++")
+                    set(KUNLUN_HOME "${_kln_xmlir}" CACHE PATH "Kunlun XPU SDK root")
+                endif()
+            endif()
+            if(NOT DEFINED KUNLUN_HOME)
+                set(KUNLUN_HOME "/usr/local/xpu" CACHE PATH "Kunlun XPU SDK root")
+            endif()
         endif()
     endif()
     # XRE runtime tree either directly under KUNLUN_HOME or under xre/.

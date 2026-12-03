@@ -62,8 +62,11 @@ class Operator<Gemm, Device::Type::kKunlun>
       // (only beta == 1 with bias c; other betas throw — the fused op is
       //  not worth a second kernel for the 0/1 cases the suite exercises).
       RunBlasCore(a, b, y.data(), /*c_is_f32=*/false);
-      if (beta_ != 0.0f && c.has_value()) {
-        if (beta_ != 1.0f) {
+      // beta_ is the base-class member folded by EffectiveBeta(), which
+      // hard-drops beta (asserts !c and returns 0) — the real beta only
+      // arrives as the operator() argument.
+      if (beta_arg != 0.0f && c.has_value()) {
+        if (beta_arg != 1.0f) {
           throw std::runtime_error(
               "kunlun gemm: f16/f32 supports beta only as 0/1 with bias c");
         }
@@ -83,11 +86,14 @@ class Operator<Gemm, Device::Type::kKunlun>
                                          (unsigned long long)n_ *
                                          (unsigned long long)batch_count_;
     // The vendor launcher misbehaves on two prefill shape families, and
-    // RunBlasCore splits both into verified-shaped calls:
-    //   wide-K (k > 8192) at m > 1 deadlocks the submission pipeline
-    //     (observed hanging inside xblas algo9 at m=7, n=3584, k=18944)
-    //     and is even numerically wrong with an f32 C at full width —
-    //     RunBlasCore accumulates 8192-wide K slabs on the f32 workspace.
+    // RunBlasCore splits one of them into verified-shaped calls:
+    //   wide-K (k > 8192) at m > 1 was an early-reader hazard (deadlock
+    //     inside xblas algo9 / probe_f32c 6783/7168 wrong at k=18944);
+    //     re-probed 2026-12-03 on the P800 (m=7/64, k=18944, n=3584/7168,
+    //     full-width single call): all elements within tolerance of the
+    //     CPU reference. The K-slab workaround was deleted as dead code
+    //     (it sat after the bf16 branch's unconditional return); the
+    //     vendor-direct gate below is kept conservative anyway.
     //   wide-N (n > 4608) at m > 1 picks a pathologically slow algorithm
     //     (measured mm=1024, kk=3584: nn=37888 → 117 ms, nn=7168 → ~21 ms;
     //     the same math in nn ≤ 4608 chunks → 2.4 ms total, torch parity) —
@@ -164,10 +170,17 @@ class Operator<Gemm, Device::Type::kKunlun>
     }
     struct FreeGuard {
       void* p;
+      XPUStream stream;
       ~FreeGuard() {
-        if (p != nullptr) Runtime<Device::Type::kKunlun>::Free(p);
+        if (p != nullptr) {
+          // The LaunchAdd below reads d_meta asynchronously and xpu_free
+          // reclaims without fencing (measured on the P800): drain the
+          // stream before the buffer goes back.
+          xpu_wait(stream);
+          Runtime<Device::Type::kKunlun>::Free(p);
+        }
       }
-    } free_guard{d_meta};
+    } free_guard{d_meta, stream_ ? stream_ : nullptr};
     std::size_t offset = 0;
     for (int i = 0; i < 3; ++i) {
       std::memcpy(host.data() + offset, &h_shape, shape_bytes);
@@ -253,7 +266,12 @@ class Operator<Gemm, Device::Type::kKunlun>
     const int nn = (int)y_size_n();  // y.size(-1)
     const int kk = (int)k_;
     const int lda = lda_b;
-    const int ldb = (int)a.stride(-2);
+    // BLAS reads the op_b operand as col-major [K,M]: element (k,m) at
+    // base + k + m*ldb. A row-major a (stride(-1)==1, op_b=N) matches with
+    // ldb = a.stride(-2); a col-major a (stride(-2)==1, op_b=T) needs
+    // B(k,m) = a(m,k) = base + k*stride(-1) + m, i.e. ldb = a.stride(-1).
+    const int ldb =
+        (op_b == BL::BLAS_OP_N) ? (int)a.stride(-2) : (int)a.stride(-1);
     const int ldc = (int)ldy_;
     const long long sa = batch_stride_b_;
     const long long sb = batch_stride_a_;
@@ -318,76 +336,6 @@ class Operator<Gemm, Device::Type::kKunlun>
                 ") failed: " + std::to_string((int)status));
           }
         }
-      }
-      return;
-    }
-    if (c_is_f32 && kk > 8192) {
-      // Vendor GemmEx is wrong at wide K on the P800 even with an f32 C
-      // (probe_f32c: 6783/7168 wrong at k=18944), so split K into slabs
-      // and accumulate: beta 0 on the first slab, 1 afterwards. Every
-      // slab is a verified-shaped vendor call; no fallback kernel.
-      // Wide-N chunking applies here too (same slow-algorithm cliff at
-      // mm > 1), composed with the K slabs.
-      constexpr int kKSlab = 8192;
-      constexpr int kNChunkK = 4608;
-      const char* b_base = static_cast<const char*>(b.data());
-      const char* a_base = static_cast<const char*>(a.data());
-      // K-axis element stride derived from the actual operand layout:
-      // row-major [N,K] and permute [K,N] (stride(-2)==1) both keep K
-      // contiguous (element stride 1), but a row-major [K,N] operand
-      // strides K by stride(-2). Match the op_a/op_b choice below.
-      const size_t b_k_step =
-          (op_a == BL::BLAS_OP_N) ? (size_t)b.stride(-2) : 1;
-      const size_t a_k_step = (op_b == BL::BLAS_OP_N) ? 1 : (size_t)ldb;
-      // Column-block base shifts for this path (same reasoning as the
-      // bf16 loop above): b's N axis sits at element stride 1 (op_a=N)
-      // or lda (op_a=T); y's chunk starts at column n0 → +n0 elements,
-      // ldc stays the full row stride.
-      const bool chunk_n = mm > 1 && nn > kNChunkK;
-      const size_t b_col_step_k = (op_a == BL::BLAS_OP_N) ? 1 : (size_t)lda;
-      float beta_acc = 0.0f;
-      const float alpha_one = 1.0f;
-      for (int k0 = 0; k0 < kk; k0 += kKSlab) {
-        const int kc = (int)std::min<long long>(kKSlab, (long long)kk - k0);
-        for (int i = 0; i < (int)batch_count_; ++i) {
-          if (!chunk_n) {
-            auto st = BL::BlasGemmEx(
-                handle, op_a, op_b, nn, mm, kc, &alpha_one,
-                const_cast<char*>(b_base +
-                                  ((size_t)k0 * b_k_step + (size_t)sa * i) * 2),
-                dt_a, lda,
-                const_cast<char*>(a_base +
-                                  ((size_t)k0 * a_k_step + (size_t)sb * i) * 2),
-                dt_b, ldb, &beta_acc, (char*)y_out + (size_t)sc * 4 * i, dt_c,
-                ldc, compute, BL::BLAS_GEMM_DEFAULT);
-            if (st != 0) {
-              throw std::runtime_error("kunlun gemm: K-slab GemmEx rc=" +
-                                       std::to_string((int)st));
-            }
-            continue;
-          }
-          for (int n0 = 0; n0 < nn; n0 += kNChunkK) {
-            const int tn =
-                (int)std::min<long long>(kNChunkK, (long long)nn - n0);
-            auto st = BL::BlasGemmEx(
-                handle, op_a, op_b, tn, mm, kc, &alpha_one,
-                const_cast<char*>(b_base +
-                                  ((size_t)k0 * b_k_step + (size_t)sa * i +
-                                   (size_t)n0 * b_col_step_k) *
-                                      2),
-                dt_a, lda,
-                const_cast<char*>(a_base +
-                                  ((size_t)k0 * a_k_step + (size_t)sb * i) * 2),
-                dt_b, ldb, &beta_acc,
-                (char*)y_out + ((size_t)sc * i + (size_t)n0) * 4, dt_c, ldc,
-                compute, BL::BLAS_GEMM_DEFAULT);
-            if (st != 0) {
-              throw std::runtime_error("kunlun gemm: K-slab GemmEx rc=" +
-                                       std::to_string((int)st));
-            }
-          }
-        }
-        beta_acc = 1.0f;
       }
       return;
     }

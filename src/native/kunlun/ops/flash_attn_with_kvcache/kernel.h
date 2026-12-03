@@ -246,11 +246,23 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
         (out.size(1) == 1 ||
          out.stride(1) == static_cast<int64_t>(out.size(2) * out.size(3))) &&
         out.stride(2) == static_cast<int64_t>(out.size(3));
+    // The packed kernels address rows as dim/4 64-bit words: every row
+    // base must be 8B aligned. Row offsets are multiples of dim (itself a
+    // multiple of 4), so base-pointer alignment is sufficient — but an
+    // element-offset view (e.g. a QKV split at an odd boundary) would
+    // fault the device, so gate on the pointers explicitly.
+    const auto word_aligned = [](const Tensor& t) {
+      return (reinterpret_cast<uintptr_t>(t.data()) & 0x7) == 0;
+    };
+    // MLA-style v_head_dim != head_dim (e.g. 576/512) would silently
+    // corrupt the packed kernels — they assume one shared dim.
     const bool ok =
         paged && cache_dense && out_dense && q.size(1) == 1 && page_size > 0 &&
-        page_size <= 512 &&
+        page_size <= 512 && k_cache.size(3) == q.size(3) &&
+        v_cache.size(3) == q.size(3) &&
         // The packed decode kernels address rows as dim/4 64-bit words.
-        q.size(3) % 4 == 0 &&
+        q.size(3) % 4 == 0 && word_aligned(q) && word_aligned(k_cache) &&
+        word_aligned(v_cache) && word_aligned(out) &&
         (q.dtype() == DataType::kBFloat16 || q.dtype() == DataType::kFloat16);
     return ok;
   }
@@ -413,6 +425,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
       thread_local int64_t q_dense_cap = 0;
       const int64_t q_elems = batch * heads * dim;
       if (q_dense_cap < q_elems) {
+        // xpu_free reclaims without fencing (measured on the
+        // P800); drain the stream before the scratch goes back.
+        if (q_dense_dev) xpu_wait(static_cast<XPUStream>(stream));
         if (q_dense_dev) xpu_free(q_dense_dev);
         q_dense_dev = nullptr;
         q_dense_cap = 0;
@@ -483,6 +498,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     auto* o = static_cast<T*>(const_cast<void*>(out.data()));
     const int* block_table_ptr =
         block_table ? static_cast<const int*>(block_table->data()) : nullptr;
+    const int num_blocks_kv = static_cast<int>(k_cache.size(0));
     const auto* key_cache = static_cast<const T*>(k_cache.data());
     const auto* value_cache = static_cast<const T*>(v_cache.data());
     // Decode fast path: the vendor xft entry consumes the RAW head-major
@@ -504,7 +520,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
       } else if (context_len_dev != nullptr) {
         lens_ok = false;  // no host copy available
       }
-      if (lens_ok && block_table_ptr != nullptr && clen0 > 0) {
+      // The raw-cache handoff assumes the head-major physical layout that
+      // KL_CACHE_HEAD_MAJOR_DEVICE == 1 builds write (vendor
+      // reshape_and_cache); a token-major build would be silently
+      // misread here. The macro is a compile-time constant, so this
+      // folds away on the default (head-major) build.
+      if (KL_CACHE_HEAD_MAJOR_DEVICE != 0 && lens_ok &&
+          block_table_ptr != nullptr && clen0 > 0) {
         const int64_t page_words = block_size * head_num * head_dim;
         const int64_t pages = (clen0 + block_size - 1) / block_size;
         // Pure-vendor decode: hand the RAW cache (head-major, written by the
@@ -545,7 +567,21 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     // kv_head_num == head_num shape, so gather the pages, broadcast kv heads
     // to q heads, and run QK -> softmax -> Pv with our own kernels — the
     // chain verified against a torch reference in the C++ probes.
-    const int clen_max = static_cast<int>(max_context_len);
+    // Scratch sizing: the longest ACTUAL context (host lens were D2H'd
+    // above) bounds every row the gather/score stages touch. Sizing by
+    // the cache CAPACITY would reserve for pages that are never read
+    // (batch 8 x 32k capacity x 28 heads x 128 dim is ~7.5 GB per
+    // thread). Fall back to capacity when no host lens are available.
+    int clen_eff = 0;
+    if (context_len_host_ptr != nullptr) {
+      for (int64_t b = 0; b < batch; ++b) {
+        clen_eff = std::max(clen_eff, context_len_host_ptr[b]);
+      }
+    }
+    if (clen_eff <= 0 || clen_eff > (int)max_context_len) {
+      clen_eff = static_cast<int>(max_context_len);
+    }
+    const int clen_max = clen_eff;
     const int64_t kv_gather_elems =
         (int64_t)batch * clen_max * head_num * head_dim;
     // Scratch layout: k_tmp + v_tmp + k_ext + v_ext (T each) + scores (f32).
@@ -558,6 +594,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     thread_local void* dec_scratch = nullptr;
     thread_local size_t dec_cap = 0;
     if (dec_cap < dec_bytes) {
+      // xpu_free reclaims without fencing (measured on the
+      // P800); drain the stream before the scratch goes back.
+      if (dec_scratch) xpu_wait(static_cast<XPUStream>(stream));
       if (dec_scratch) xpu_free(dec_scratch);
       dec_scratch = nullptr;
       dec_cap = 0;
@@ -590,6 +629,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
           ((int64_t)max_context_len + block_size - 1) / block_size;
       const int64_t ident_pages = batch * pages_per_batch;
       if (ident_cap < ident_pages) {
+        // xpu_free reclaims without fencing (measured on the
+        // P800); drain the stream before the scratch goes back.
+        if (ident) xpu_wait(static_cast<XPUStream>(stream));
         if (ident) xpu_free(ident);
         ident = nullptr;
         ident_cap = 0;
@@ -625,20 +667,26 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
       T* k_b = k_ext + b * clen_max * head_num * head_dim;
       T* v_b = v_ext + b * clen_max * head_num * head_dim;
       T* o_b = o + b * head_num * head_dim;
-      kunlun_launch::LaunchGatherPage(
-          k_tmp, key_cache, bt_row, (int)max_blocks_per_seq, (int)block_size,
-          (int)kv_head_num, (int)head_dim, clen, dtype_tag, stream);
-      kunlun_launch::LaunchGatherPage(
-          v_tmp, value_cache, bt_row, (int)max_blocks_per_seq, (int)block_size,
-          (int)kv_head_num, (int)head_dim, clen, dtype_tag, stream);
+      kunlun_launch::LaunchGatherPage(k_tmp, key_cache, bt_row,
+                                      (int)max_blocks_per_seq, (int)block_size,
+                                      (int)kv_head_num, (int)head_dim, clen,
+                                      num_blocks_kv, dtype_tag, stream);
+      kunlun_launch::LaunchGatherPage(v_tmp, value_cache, bt_row,
+                                      (int)max_blocks_per_seq, (int)block_size,
+                                      (int)kv_head_num, (int)head_dim, clen,
+                                      num_blocks_kv, dtype_tag, stream);
       kunlun_launch::LaunchGqaBroadcast(k_b, k_tmp, clen, (int)kv_head_num,
                                         (int)head_num, (int)head_dim, stream);
       kunlun_launch::LaunchGqaBroadcast(v_b, v_tmp, clen, (int)kv_head_num,
                                         (int)head_num, (int)head_dim, stream);
 
-      kunlun_launch::LaunchQK(scores + b * head_num * clen_max, query, k_b,
-                              scale, clen, (int)head_num, (int)head_dim,
-                              dtype_tag, stream);
+      // q_b: this batch's query slice — the kernel indexes [heads] within
+      // one sequence, so the batch stride must be applied here (k_b/o_b/
+      // scores are already per-batch).
+      const T* q_b = query + b * head_num * head_dim;
+      kunlun_launch::LaunchQK(scores + b * head_num * clen_max, q_b, k_b, scale,
+                              clen, (int)head_num, (int)head_dim, dtype_tag,
+                              stream);
       kunlun_launch::LaunchPv(o_b, scores + b * head_num * clen_max, v_b, clen,
                               (int)head_num, (int)head_dim, dtype_tag, stream);
     }

@@ -136,8 +136,10 @@ if(WITH_KUNLUN)
     # KV-cache scatter) ships in the vLLM-XPU wheel (`vllm_xpu/so/`); the
     # flash-attention kernels live in `libxpu_flash_attention.so` and the
     # vendor runtime context in `libxpuapi.so`, both in the torch_xmlir
-    # package. All are optional: without them the kunlun backend builds with
-    # the static-attention path only.
+    # package. The kunlun attention wrappers include their headers and
+    # reference their symbols unconditionally, so all three are required:
+    # a missing library surfaces as undefined symbols at link time, and
+    # find_library(... REQUIRED) fails here with a targeted message.
     # `xpu/refactor/context/context.h` (baidu::xpu::api::Context) ships under
     # the XHPC subtree, one level above `xre/include`. PUBLIC: the
     # Python-extension `ops` target (generated dispatch/bindings) also
@@ -149,11 +151,14 @@ if(WITH_KUNLUN)
     get_filename_component(KUNLUN_SITE_PKGS "${KUNLUN_HOME}" DIRECTORY)
     find_library(KUNLUN_APIINFER_LIB NAMES apiinfer
         HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/so" "${KUNLUN_HOME}/lib"
-              "${KUNLUN_HOME}/xre/so" "${KUNLUN_SITE_PKGS}/vllm_xpu/so")
+              "${KUNLUN_HOME}/xre/so" "${KUNLUN_SITE_PKGS}/vllm_xpu/so"
+        REQUIRED)
     find_library(KUNLUN_FLASHATTN_LIB NAMES xpu_flash_attention
-        HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/lib" "${KUNLUN_HOME}/so")
+        HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/lib" "${KUNLUN_HOME}/so"
+        REQUIRED)
     find_library(KUNLUN_XPUAPI_LIB NAMES xpuapi
-        HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/lib" "${KUNLUN_HOME}/so")
+        HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/lib" "${KUNLUN_HOME}/so"
+        REQUIRED)
     target_link_libraries(infiniops PUBLIC
         "${KUNLUN_RUNTIME_LIB}"
         "${KUNLUN_BLAS_LIB}")

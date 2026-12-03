@@ -41,8 +41,11 @@ __global__ void ArgmaxKernel(long long* out,
       float bv = best_v[0];
       int bi = best_i[0];
       for (int i = 1; i < kCores; ++i) {
-        // Strict > keeps the smallest index on ties.
-        if (best_v[i] > bv) {
+        // Tie-break to the smallest index (PyTorch semantics): cores
+        // stride over the row, so a later core can hold a SMALLER index
+        // with an equal value — a plain strict > would keep whichever
+        // core came first, not the smallest index.
+        if (best_v[i] > bv || (best_v[i] == bv && best_i[i] < bi)) {
           bv = best_v[i];
           bi = best_i[i];
         }
