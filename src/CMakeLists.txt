@@ -1325,7 +1325,7 @@ if(TORCH_SOURCES)
             # DTK's CUDA compatibility headers and PyTorch HIP headers share
             # vector types. Include HIP first and select their AMD bridge.
             target_compile_definitions(infini_ops_torch_objs PRIVATE
-                __HIP_PLATFORM_AMD__ __CUDA_HIP_PLATFORM_AMD__)
+                __HIP_PLATFORM_AMD__ __CUDA_HIP_PLATFORM_AMD__ USE_ROCM)
             target_compile_options(infini_ops_torch_objs PRIVATE
                 -include hip/hip_runtime.h)
         endif()

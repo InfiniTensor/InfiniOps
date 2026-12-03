@@ -8,6 +8,8 @@
 #include "dsv4_stable_gate.cuh"
 #include "native/cuda/hygon/blas.h"
 #include "native/cuda/ops/gemm/blas.h"
+#include "small_blas_plan.h"
+#include "decode_blas_plan.h"
 
 namespace infini::ops {
 
@@ -19,7 +21,7 @@ class Operator<Gemm, Device::Type::kHygon>
   Operator(Tensor a, Tensor b, const std::optional<Tensor> c,
            std::optional<float> alpha, std::optional<float> beta,
            std::optional<int> trans_a, std::optional<int> trans_b, Tensor y)
-      : Base(a,b,c,alpha,beta,trans_a,trans_b,y) {
+      : Base(a,b,c,alpha,beta,trans_a,trans_b,y), small_plan_(a,b,y), decode_plan_(a,b,y) {
     // Make runs before stream capture; initialize the rank's BLAS handle here.
     (void)this->GetHandle();
   }
@@ -47,10 +49,16 @@ class Operator<Gemm, Device::Type::kHygon>
         throw std::runtime_error("launching Hygon DeepSeek V4 stable MoE gate failed");
       return;
     }
+    if (!c && !trans_a.value_or(trans_a_) && !trans_b.value_or(trans_b_) &&
+        alpha.value_or(alpha_) == 1.0f && decode_plan_.run(a,b,y,stream_)) return;
+    if (!c && !trans_a.value_or(trans_a_) && !trans_b.value_or(trans_b_) &&
+        alpha.value_or(alpha_) == 1.0f && small_plan_.run(a,b,y,stream_)) return;
     Base::operator()(a,b,c,alpha,beta,trans_a,trans_b,y);
   }
 
  private:
+  hygon_small_plan::Plan small_plan_;
+  hygon_decode_plan::Plan decode_plan_;
   static bool overlaps(const void* lhs, size_t lhs_bytes, const void* rhs,
                        size_t rhs_bytes) {
     const auto first = reinterpret_cast<uintptr_t>(lhs);
