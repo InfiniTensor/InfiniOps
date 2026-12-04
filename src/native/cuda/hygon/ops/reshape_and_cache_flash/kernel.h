@@ -11,6 +11,8 @@ template <>
 class Operator<ReshapeAndCacheFlash, Device::Type::kHygon>
     : public CudaReshapeAndCacheFlash<Runtime<Device::Type::kHygon>> {
  public:
+  // Construction prepares metadata; replay only launches the native kernel.
+  bool capture_safe() const override { return true; }
   using CudaReshapeAndCacheFlash<
       Runtime<Device::Type::kHygon>>::CudaReshapeAndCacheFlash;
 };
