@@ -1,0 +1,64 @@
+// Kunlun XPU tril/triu kernel + launcher (one masked-copy kernel, kUpper flag).
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 8. Triu/Tril: mask over the last two dims; upper keeps col-row >= d.
+// ===========================================================================
+
+template <typename T, bool kUpper>
+__global__ void TriangularKernel(T* out, const T* in, ShapeMeta meta,
+                                 int diagonal) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  const int rows = meta.rows;
+  const unsigned long long cols = (unsigned long long)meta.shape[meta.ndim - 1];
+  for (unsigned long long i = tid; i < meta.total; i += nth) {
+    unsigned long long in_off =
+        FlatToOffset(i, meta.ndim, meta.shape, meta.strides);
+    unsigned long long out_off =
+        FlatToOffset(i, meta.ndim, meta.shape, meta.out_strides);
+    const int col = (int)(i % cols);
+    const int row = (int)((i / cols) % (unsigned long long)rows);
+    const long long rel = (long long)col - (long long)row;
+    const bool keep =
+        kUpper ? (rel >= (long long)diagonal) : (rel <= (long long)diagonal);
+    out[out_off] = keep ? in[in_off] : (T)0;
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchTriangular(bool upper, int element_size, void* out, const void* in,
+                      int ndim, const long long* shape,
+                      const long long* in_strides, const long long* out_strides,
+                      int rows, unsigned long long total, int diagonal,
+                      void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  ShapeMeta meta = MakeMeta(ndim, shape, in_strides, out_strides, total, rows);
+  if (element_size == 4) {
+    if (upper) {
+      TriangularKernel<unsigned int, true><<<kClusters, kCores, s>>>(
+          static_cast<unsigned int*>(out), static_cast<const unsigned int*>(in),
+          meta, diagonal);
+    } else {
+      TriangularKernel<unsigned int, false><<<kClusters, kCores, s>>>(
+          static_cast<unsigned int*>(out), static_cast<const unsigned int*>(in),
+          meta, diagonal);
+    }
+  } else {
+    if (upper) {
+      TriangularKernel<unsigned short, true><<<kClusters, kCores, s>>>(
+          static_cast<unsigned short*>(out),
+          static_cast<const unsigned short*>(in), meta, diagonal);
+    } else {
+      TriangularKernel<unsigned short, false><<<kClusters, kCores, s>>>(
+          static_cast<unsigned short*>(out),
+          static_cast<const unsigned short*>(in), meta, diagonal);
+    }
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

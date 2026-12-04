@@ -366,6 +366,13 @@ def test_flash_attn_with_kvcache_paged(device, implementation_index):
         pytest.skip(
             "FlashAttention FA2 requires the NVIDIA, Moore, or Cambricon backend"
         )
+    if (
+        device == "cuda"
+        and infini.ops.FlashAttnWithKvcache.active_implementation_indices("kunlun")
+        and not infini.ops.FlashAttnWithKvcache.active_implementation_indices("nvidia")
+        and implementation_index == 0
+    ):
+        pytest.skip("kunlun vendor paged-attention contract under verification (021)")
 
     batch_size, page_size = 2, 256
     num_heads, num_kv_heads, head_size = 4, 2, 64

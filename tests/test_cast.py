@@ -45,6 +45,14 @@ def test_cast(
 
     if (
         device == "cuda"
+        and infini.ops.Cast.active_implementation_indices("kunlun")
+        and not infini.ops.Cast.active_implementation_indices("nvidia")
+        and (not input.is_contiguous() or not out.is_contiguous())
+    ):
+        pytest.skip("kunlun cast requires contiguous tensors")
+
+    if (
+        device == "cuda"
         and infini.ops.Cast.active_implementation_indices("nvidia")
         and (not input.is_contiguous() or not out.is_contiguous())
     ):
