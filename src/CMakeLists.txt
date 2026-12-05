@@ -1056,9 +1056,10 @@ if(WITH_ASCEND AND TORCH_SOURCES)
 endif()
 
 if(WITH_CAMBRICON AND TORCH_SOURCES)
+    find_package(Python COMPONENTS Interpreter Development REQUIRED)
     execute_process(
         COMMAND "${_TORCH_PYTHON}" -c
-            "import importlib.metadata, pathlib; root = pathlib.Path(importlib.metadata.distribution('torch-mlu').locate_file('')).resolve(); include = root / 'torch_mlu/csrc'; lib = include / 'lib'; print(include, lib, sep=';')"
+            "import importlib.metadata, pathlib; root = pathlib.Path(importlib.metadata.distribution('torch-mlu').locate_file('')).resolve(); include = root / 'torch_mlu/csrc/include'; lib = root / 'torch_mlu/csrc/lib'; print(include, lib, sep=';')"
         OUTPUT_VARIABLE _torch_mlu_paths
         OUTPUT_STRIP_TRAILING_WHITESPACE
         RESULT_VARIABLE _torch_mlu_paths_result
@@ -1078,6 +1079,7 @@ if(WITH_CAMBRICON AND TORCH_SOURCES)
     find_library(TORCH_MLU_LIB torch_mlu
         HINTS "${_torch_mlu_library_dir}"
         NO_DEFAULT_PATH REQUIRED)
+    list(APPEND TORCH_LIBRARIES "-Wl,--no-as-needed" Python::Python "-Wl,--as-needed")
     list(APPEND TORCH_INCLUDE_DIRS "${_torch_mlu_include_dir}")
     list(APPEND TORCH_LIBRARIES "${TORCH_MLU_LIB}")
     list(APPEND TORCH_RUNTIME_DIRS "${_torch_mlu_library_dir}")

@@ -9,13 +9,15 @@
 #include "common/op_utils/paged_kv_cache.h"
 
 std::vector<at::Tensor> mha_varlen_fwd(
-    const at::Tensor& q, const at::Tensor& k, const at::Tensor& v,
-    std::optional<at::Tensor>& out, const at::Tensor& cu_seqlens_q,
-    const at::Tensor& cu_seqlens_k, std::optional<at::Tensor>& seqused_k,
+    at::Tensor& q, at::Tensor& k, at::Tensor& v, std::optional<at::Tensor>& out,
+    const at::Tensor& cu_seqlens_q, const at::Tensor& cu_seqlens_k,
+    std::optional<at::Tensor>& seqused_k,
+    std::optional<const at::Tensor>& leftpad_k,
+    std::optional<at::Tensor>& block_table,
     std::optional<at::Tensor>& alibi_slopes, int max_seqlen_q, int max_seqlen_k,
     float dropout_p, float softmax_scale, bool zero_tensors, bool causal,
-    int window_size_left, int window_size_right, bool return_softmax,
-    std::optional<at::Generator> generator);
+    int window_size_left, int window_size_right, float softcap,
+    bool return_softmax, std::optional<at::Generator> generator);
 
 namespace infini::ops::linked::torch::cambricon {
 namespace {
@@ -157,26 +159,23 @@ std::vector<at::Tensor> FlashAttnKvcache::Call(
   std::optional<at::Tensor> packed_out;
   std::optional<at::Tensor> seqused_k;
   std::optional<at::Generator> generator;
+  std::optional<const at::Tensor> leftpad_k;
+  std::optional<at::Tensor> no_block_table;
   const auto result = ::mha_varlen_fwd(
       packed_q, at_packed_k, at_packed_v, packed_out, at_cu_seqlens_q,
-      at_cu_seqlens_k, seqused_k, alibi_slopes, static_cast<int>(query_length),
-      static_cast<int>(max_key_length), 0.0f, softmax_scale, false, causal,
-      window_size_left, window_size_right, false, generator);
-  assert(result.size() > 5 &&
-         "Cambricon FlashAttention returned an incomplete result");
+      at_cu_seqlens_k, seqused_k, leftpad_k, no_block_table, alibi_slopes,
+      static_cast<int>(query_length), static_cast<int>(max_key_length), 0.0f,
+      softmax_scale, false, causal, window_size_left, window_size_right, 0.0f,
+      false, generator);
+  assert(!result.empty() && "Cambricon FlashAttention returned no output");
 
   auto result_out = result[0].view(q.sizes());
-  auto result_lse = result[5]
-                        .view({num_heads, batch_size, query_length})
-                        .permute({1, 0, 2})
-                        .contiguous();
   (void)out;
   (void)rotary_interleaved;
   (void)num_splits;
-  return {result_out, result_lse};
+  return {result_out};
 }
-
-}  // namespace infini::ops::linked::torch::cambricon
+}  //  namespace infini::ops::linked::torch::cambricon
 
 namespace infini::ops::linked::torch {
 

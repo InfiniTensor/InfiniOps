@@ -10,13 +10,15 @@
 #include "torch/tensor_.h"
 
 std::vector<at::Tensor> mha_varlen_fwd(
-    const at::Tensor& q, const at::Tensor& k, const at::Tensor& v,
-    std::optional<at::Tensor>& out, const at::Tensor& cu_seqlens_q,
-    const at::Tensor& cu_seqlens_k, std::optional<at::Tensor>& seqused_k,
+    at::Tensor& q, at::Tensor& k, at::Tensor& v, std::optional<at::Tensor>& out,
+    const at::Tensor& cu_seqlens_q, const at::Tensor& cu_seqlens_k,
+    std::optional<at::Tensor>& seqused_k,
+    std::optional<const at::Tensor>& leftpad_k,
+    std::optional<at::Tensor>& block_table,
     std::optional<at::Tensor>& alibi_slopes, int max_seqlen_q, int max_seqlen_k,
     float dropout_p, float softmax_scale, bool zero_tensors, bool causal,
-    int window_size_left, int window_size_right, bool return_softmax,
-    std::optional<at::Generator> generator);
+    int window_size_left, int window_size_right, float softcap,
+    bool return_softmax, std::optional<at::Generator> generator);
 
 namespace infini::ops {
 
@@ -93,15 +95,17 @@ void Operator<FlashAttnVarlenFunc, Device::Type::kCambricon, 16>::operator()(
     at_v_for_call = at::cat(packed_v, 0).contiguous();
   }
 
+  std::optional<const at::Tensor> leftpad_k;
+  std::optional<at::Tensor> no_block_table;
   const auto result = ::mha_varlen_fwd(
       at_q, at_k_for_call, at_v_for_call, at_out_optional, at_cu_seqlens_q,
-      at_cu_seqlens_k, at_seqused_k, at_alibi_slopes,
+      at_cu_seqlens_k, at_seqused_k, leftpad_k, no_block_table, at_alibi_slopes,
       static_cast<int>(max_seqlen_q), static_cast<int>(max_seqlen_k),
       static_cast<float>(dropout_p),
       static_cast<float>(softmax_scale.value_or(
           1.0 / std::sqrt(static_cast<double>(q_shape_[2])))),
       false, causal, static_cast<int>(window_size[0]),
-      static_cast<int>(window_size[1]), false, generator);
+      static_cast<int>(window_size[1]), 0.0f, false, generator);
   assert(result.size() > 5 &&
          "Cambricon FlashAttention returned an incomplete result");
   at_out.copy_(result[0]);
