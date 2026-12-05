@@ -16,6 +16,8 @@
 #include <memory>
 #include "gemv_wave64.cuh"
 #include "gemv_decode.cuh"
+#include "gemv_vector2048.cuh"
+#include "gemv_fixed512_dpp.cuh"
 #include "native/cuda/hygon/caster.cuh"
 #include "native/cuda/hygon/dtk_i8_blas.h"
 
@@ -634,11 +636,32 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
       if ((!config_ptr_ || typeid(*config_ptr_) == typeid(Config)) &&
           generic_workspace_bytes_ && launch_generic_blas<T>(c, a, as, b, bs, bias))
         return;
-      if (a.size(0) == 1 && a.size(1) == 2048 &&
+      if (a.size(0) == 1 && (a.size(1) == 512 || a.size(1) == 2048) &&
           c.size(1) <= INT32_MAX - 4 &&
           (reinterpret_cast<uintptr_t>(a.data()) & 3u) == 0 &&
           (reinterpret_cast<uintptr_t>(b.data()) & 3u) == 0) {
         const int n = static_cast<int>(c.size(1));
+        if (a.size(1) == 2048 &&
+            (reinterpret_cast<uintptr_t>(a.data()) & 15u) == 0 &&
+            (reinterpret_cast<uintptr_t>(b.data()) & 15u) == 0) {
+          hygon_i8_gemm::GemvVector2048<T,true>
+              <<<(n+3)/4,256,0,static_cast<cudaStream_t>(stream_)>>>(
+                  static_cast<T*>(c.data()),static_cast<const int8_t*>(a.data()),
+                  static_cast<const int8_t*>(b.data()),static_cast<const float*>(as.data()),
+                  static_cast<const float*>(bs.data()),bias?static_cast<const T*>(bias->data()):nullptr,
+                  n,bias?bias->stride(1):0);
+          return;
+        }
+
+        if (a.size(1) == 512) {
+          hygon_i8_gemm::GemvPackedDpp<T>
+              <<<(n+3)/4,256,0,static_cast<cudaStream_t>(stream_)>>>(
+                  static_cast<T*>(c.data()),static_cast<const int8_t*>(a.data()),
+                  static_cast<const int8_t*>(b.data()),static_cast<const float*>(as.data()),
+                  static_cast<const float*>(bs.data()),bias?static_cast<const T*>(bias->data()):nullptr,
+                  n,bias?bias->stride(1):0);
+          return;
+        }
         hygon_i8_gemm::GemvPacked<64, T>
             <<<(n + 3) / 4, 256, 0, static_cast<cudaStream_t>(stream_)>>>(
                 static_cast<T*>(c.data()), static_cast<const int8_t*>(a.data()),
@@ -646,7 +669,7 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
                 static_cast<const float*>(as.data()),
                 static_cast<const float*>(bs.data()),
                 bias ? static_cast<const T*>(bias->data()) : nullptr,
-                n, 2048, bias ? bias->stride(1) : 0);
+                n, static_cast<int>(a.size(1)), bias ? bias->stride(1) : 0);
         return;
       }
       if (a.size(0) == 1 && (a.size(1) == 1024 || a.size(1) == 4096) &&
