@@ -8,6 +8,7 @@ namespace infini::ops {
 template <>
 class Operator<FusedFp8Indexer, Device::Type::kIluvatar, 0> : public FusedFp8Indexer {
  public:
+  bool capture_safe() const override { return true; }
   using FusedFp8Indexer::FusedFp8Indexer;
   using FusedFp8Indexer::operator();
 

@@ -28,6 +28,7 @@ class Operator<MoeSumWeighted, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchMoeSumWeighted<
           linked::torch::iluvatar::VllmIluvatarMoeSumWeighted> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchMoeSumWeighted<
       linked::torch::iluvatar::VllmIluvatarMoeSumWeighted>::TorchMoeSumWeighted;
   using linked::torch::TorchMoeSumWeighted<

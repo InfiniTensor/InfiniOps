@@ -13,6 +13,7 @@ template <>
 class Operator<Embedding, Device::Type::kIluvatar>
     : public CudaEmbedding<Runtime<Device::Type::kIluvatar>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaEmbedding<Runtime<Device::Type::kIluvatar>>::CudaEmbedding;
 };
 

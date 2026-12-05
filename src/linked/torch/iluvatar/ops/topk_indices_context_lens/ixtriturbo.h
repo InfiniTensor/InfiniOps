@@ -28,6 +28,7 @@ class Operator<TopkIndicesContextLens, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchTopkIndicesContextLens<
           linked::torch::iluvatar::IxtRiturboTopkIndicesContextLens> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchTopkIndicesContextLens<
       linked::torch::iluvatar::IxtRiturboTopkIndicesContextLens>::TorchTopkIndicesContextLens;
   using linked::torch::TorchTopkIndicesContextLens<

@@ -13,6 +13,7 @@ template <>
 class Operator<Matmul, Device::Type::kIluvatar>
     : public CudaMatmul<Runtime<Device::Type::kIluvatar>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaMatmul<Runtime<Device::Type::kIluvatar>>::CudaMatmul;
 };
 

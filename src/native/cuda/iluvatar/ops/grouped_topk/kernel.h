@@ -18,6 +18,7 @@ class Operator<GroupedTopk, Device::Type::kIluvatar, 0> : public GroupedTopk {
                   const double routed_scaling_factor,
                   const int64_t scoring_func, Tensor topk_values,
                   Tensor topk_indices) const override;
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

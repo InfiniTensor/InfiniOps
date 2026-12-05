@@ -28,6 +28,7 @@ class Operator<SelectDecodeTopkBlockIndices, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchSelectDecodeTopkBlockIndices<
           linked::torch::iluvatar::VllmIluvatarSelectDecodeTopkBlockIndices> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchSelectDecodeTopkBlockIndices<
       linked::torch::iluvatar::VllmIluvatarSelectDecodeTopkBlockIndices>::TorchSelectDecodeTopkBlockIndices;
   using linked::torch::TorchSelectDecodeTopkBlockIndices<

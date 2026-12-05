@@ -10,6 +10,7 @@ class Operator<Fp8SparseMla, Device::Type::kIluvatar, 0> : public Fp8SparseMla {
  public:
   using Fp8SparseMla::Fp8SparseMla;
   using Fp8SparseMla::operator();
+  bool capture_safe() const override { return workspace_ != nullptr && workspace_size_in_bytes_ >= workspace_size_in_bytes(); }
 
   std::size_t workspace_size_in_bytes() const override;
 

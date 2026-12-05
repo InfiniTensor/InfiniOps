@@ -28,6 +28,7 @@ class Operator<ConcatMlaQ, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchConcatMlaQ<
           linked::torch::iluvatar::VllmIluvatarConcatMlaQ> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchConcatMlaQ<
       linked::torch::iluvatar::VllmIluvatarConcatMlaQ>::TorchConcatMlaQ;
   using linked::torch::TorchConcatMlaQ<

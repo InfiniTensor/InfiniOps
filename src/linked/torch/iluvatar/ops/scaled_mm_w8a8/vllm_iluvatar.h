@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "linked/torch/ops/scaled_mm_w8a8.h"
+#include "native/cuda/iluvatar/ops/scaled_mm_w8a8/kernel.h"
 #include "torch/iluvatar/c10.h"
 
 namespace infini::ops::linked::torch::iluvatar {

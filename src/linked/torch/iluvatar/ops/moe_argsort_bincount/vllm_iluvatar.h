@@ -28,6 +28,7 @@ class Operator<MoeArgsortBincount, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchMoeArgsortBincount<
           linked::torch::iluvatar::VllmIluvatarMoeArgsortBincount> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchMoeArgsortBincount<
       linked::torch::iluvatar::VllmIluvatarMoeArgsortBincount>::TorchMoeArgsortBincount;
   using linked::torch::TorchMoeArgsortBincount<

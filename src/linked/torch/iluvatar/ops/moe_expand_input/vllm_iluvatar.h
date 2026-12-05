@@ -28,6 +28,7 @@ class Operator<MoeExpandInput, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchMoeExpandInput<
           linked::torch::iluvatar::VllmIluvatarMoeExpandInput> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchMoeExpandInput<
       linked::torch::iluvatar::VllmIluvatarMoeExpandInput>::TorchMoeExpandInput;
   using linked::torch::TorchMoeExpandInput<

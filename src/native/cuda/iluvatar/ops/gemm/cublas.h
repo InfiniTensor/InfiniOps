@@ -10,6 +10,7 @@ template <>
 class Operator<Gemm, Device::Type::kIluvatar>
     : public BlasGemm<Blas<Device::Type::kIluvatar>> {
  public:
+  bool capture_safe() const override { return true; }
   using BlasGemm<Blas<Device::Type::kIluvatar>>::BlasGemm;
 };
 

@@ -28,6 +28,7 @@ class Operator<PerTokenQuantInt8, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchPerTokenQuantInt8<
           linked::torch::iluvatar::VllmIluvatarPerTokenQuantInt8> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchPerTokenQuantInt8<
       linked::torch::iluvatar::VllmIluvatarPerTokenQuantInt8>::TorchPerTokenQuantInt8;
   using linked::torch::TorchPerTokenQuantInt8<

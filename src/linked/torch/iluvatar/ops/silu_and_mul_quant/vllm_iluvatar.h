@@ -28,6 +28,7 @@ class Operator<SiluAndMulQuant, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchSiluAndMulQuant<
           linked::torch::iluvatar::VllmIluvatarSiluAndMulQuant> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchSiluAndMulQuant<
       linked::torch::iluvatar::VllmIluvatarSiluAndMulQuant>::TorchSiluAndMulQuant;
   using linked::torch::TorchSiluAndMulQuant<

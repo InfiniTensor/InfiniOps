@@ -129,7 +129,7 @@ class Operator<I8Gemm, Device::Type::kIluvatar, 0> : public I8Gemm {
         handle, CUBLAS_OP_T, CUBLAS_OP_N, int(layout_.n), int(layout_.m),
         int(a.shape()[1]), &alpha, b.data(), CUDA_R_8I, int(layout_.br),
         a.data(), CUDA_R_8I, int(layout_.ar), &beta, workspace_, CUDA_R_32I,
-        int(layout_.n), CUDA_R_32I, CUBLAS_GEMM_DEFAULT));
+        int(layout_.n), CUDA_R_32I, CUBLAS_GEMM_DEFAULT_TENSOR_OP));
     nvidia_i8_gemm_detail::Epilogue(
         c.data(), static_cast<const std::int32_t*>(workspace_),
         static_cast<const float*>(as.data()),

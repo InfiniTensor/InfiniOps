@@ -28,6 +28,7 @@ class Operator<MapDecodeRequestBlockIndices, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchMapDecodeRequestBlockIndices<
           linked::torch::iluvatar::VllmIluvatarMapDecodeRequestBlockIndices> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchMapDecodeRequestBlockIndices<
       linked::torch::iluvatar::VllmIluvatarMapDecodeRequestBlockIndices>::TorchMapDecodeRequestBlockIndices;
   using linked::torch::TorchMapDecodeRequestBlockIndices<

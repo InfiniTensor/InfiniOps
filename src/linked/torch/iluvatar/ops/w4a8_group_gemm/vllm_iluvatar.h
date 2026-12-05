@@ -28,6 +28,7 @@ class Operator<W4a8GroupGemm, Device::Type::kIluvatar, 16>
     : public linked::torch::TorchW4a8GroupGemm<
           linked::torch::iluvatar::VllmIluvatarW4a8GroupGemm> {
  public:
+  bool capture_safe() const override { return true; }
   using linked::torch::TorchW4a8GroupGemm<
       linked::torch::iluvatar::VllmIluvatarW4a8GroupGemm>::TorchW4a8GroupGemm;
   using linked::torch::TorchW4a8GroupGemm<

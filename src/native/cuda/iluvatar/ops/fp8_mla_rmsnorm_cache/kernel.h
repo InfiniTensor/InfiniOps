@@ -8,6 +8,7 @@ namespace infini::ops {
 template <>
 class Operator<Fp8MlaRmsnormCache, Device::Type::kIluvatar, 0> : public Fp8MlaRmsnormCache {
  public:
+  bool capture_safe() const override { return true; }
   using Fp8MlaRmsnormCache::Fp8MlaRmsnormCache;
   using Fp8MlaRmsnormCache::operator();
 
