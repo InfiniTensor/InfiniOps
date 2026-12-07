@@ -73,6 +73,8 @@ option(GENERATE_OPERATOR_CALL_INSTANTIATIONS
     "Generate explicit operator call instantiations" ON)
 option(GENERATE_PYTHON_BINDINGS "Generate Python bindings" OFF)
 option(INFINI_OPS_BUILD_DOCS "Build InfiniOps documentation" OFF)
+option(INFINI_OPS_ENABLE_HYGON_PROFILING "Enable InfiniRT profiling for Hygon operators" OFF)
+option(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT "Enable DeepSeek V4 Hygon cache-write audit counters" OFF)
 option(INFINI_OPS_ENABLE_HOST_RANGE_PROFILING
     "Enable host-side range profiling" OFF)
 
@@ -528,6 +530,18 @@ if(WITH_HYGON)
     set(_HYGON_RULE_LAUNCH_ENV
         "${CMAKE_COMMAND} -E env CUDA_PATH=${HYGON_CUDA_ROOT} CUDA_HOME=${HYGON_CUDA_ROOT} PATH=${HYGON_CUDA_ROOT}/bin:$ENV{PATH}")
 
+    # nvcc treats its own include dir as a system path even with -I.
+    # Prefer its matched CUB and Thrust over the standalone DTK Thrust.
+    if(IS_DIRECTORY "${HYGON_CUDA_ROOT}/include/cub"
+            AND IS_DIRECTORY "${HYGON_CUDA_ROOT}/include/thrust")
+        set(_hygon_cccl_dir "${CMAKE_CURRENT_BINARY_DIR}/hygon-cccl")
+        file(MAKE_DIRECTORY "${_hygon_cccl_dir}")
+        foreach(_component cub thrust)
+            file(CREATE_LINK "${HYGON_CUDA_ROOT}/include/${_component}"
+                "${_hygon_cccl_dir}/${_component}" SYMBOLIC)
+        endforeach()
+        include_directories("${_hygon_cccl_dir}")
+    endif()
     include_directories("${DTK_ROOT}/include")
     include_directories("${HYGON_CUDA_ROOT}/include")
     link_directories("${DTK_ROOT}/lib")
@@ -773,6 +787,12 @@ endfunction()
 _infiniops_configure_infinirt()
 
 add_subdirectory(src)
+if(WITH_HYGON AND INFINI_OPS_ENABLE_HYGON_PROFILING)
+    target_compile_definitions(infiniops PRIVATE INFINI_OPS_ENABLE_HYGON_PROFILING=1)
+endif()
+if(WITH_HYGON AND INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+    target_compile_definitions(infiniops PRIVATE INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT=1)
+endif()
 
 if(NOT GENERATE_PYTHON_BINDINGS)
     add_subdirectory(examples)

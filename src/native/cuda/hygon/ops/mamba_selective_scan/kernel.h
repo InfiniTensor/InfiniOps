@@ -6,6 +6,7 @@
 #ifndef INFINI_OPS_HYGON_MAMBA_SELECTIVE_SCAN_KERNEL_H_
 #define INFINI_OPS_HYGON_MAMBA_SELECTIVE_SCAN_KERNEL_H_
 
+#include "native/cuda/hygon/profiling.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -811,6 +812,10 @@ class Operator<MambaSelectiveScan, Device::Type::kHygon>
                   const Tensor c, const Tensor a_log, const Tensor d,
                   const Tensor gate, const Tensor dt_bias,
                   Tensor state) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kMambaUpdate,
+                                           state.data(), stream_, layout_.batch * layout_.length);
+#endif
     const std::array<Tensor, 10> tensors{out,   x, dt,   b,       c,
                                          a_log, d, gate, dt_bias, state};
     for (size_t i = 0; i < tensors.size(); ++i) {
@@ -829,6 +834,9 @@ class Operator<MambaSelectiveScan, Device::Type::kHygon>
     if (layout_.contiguous && a_log.dtype() == dtype_ && d.dtype() == dtype_ &&
         dtype_ != DataType::kFloat32 &&
         layout_.batch * layout_.channels <= max_grouped_elements_) {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+      profile.SetVariant(dtype_ == DataType::kBFloat16 ? 1 : 2);
+#endif
       const auto stream = static_cast<cudaStream_t>(stream_);
       DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
           dtype_,
@@ -851,6 +859,9 @@ class Operator<MambaSelectiveScan, Device::Type::kHygon>
         throw std::runtime_error("Hygon mamba scan launch failed");
       return;
     }
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    profile.SetVariant(dtype_ == DataType::kFloat32 ? 4 : 3);
+#endif
     CudaMambaSelectiveScan<MambaScanHygonBackend>::operator()(
         out, x, dt, b, c, a_log, d, gate, dt_bias, state);
   }

@@ -283,13 +283,14 @@ static __global__ void JoinedQkvMatrix(
   using Int2 = int __attribute__((ext_vector_type(2)));
   using Int4 = int __attribute__((ext_vector_type(4)));
   constexpr unsigned tile = 16;
-  const unsigned row = threadIdx.x % tile;
+  const unsigned lane_row = threadIdx.x % tile;
+  const unsigned row = blockIdx.y * tile + lane_row;
   const unsigned lane_k = threadIdx.x / tile % 4;
   const unsigned part = threadIdx.x / kWave;
   const unsigned first_col = blockIdx.x * tile;
   constexpr unsigned part_k = kJoinedInput / SplitK;
   const auto* input = x + (row < rows ? row : 0) * kJoinedInput;
-  const auto* weight = w + (first_col + row) * kJoinedInput;
+  const auto* weight = w + (first_col + lane_row) * kJoinedInput;
   Int4 acc{};
   const unsigned start_k = part * part_k;
   for (unsigned k = start_k + lane_k * 8; k < start_k + part_k; k += 32) {
@@ -325,12 +326,13 @@ static __global__ __launch_bounds__(64) void WqBMatrix(
   using Int2 = int __attribute__((ext_vector_type(2)));
   using Int4 = int __attribute__((ext_vector_type(4)));
   constexpr unsigned tile = kWqBChannelsPerWave;
-  const unsigned row = threadIdx.x % tile;
+  const unsigned lane_row = threadIdx.x % tile;
+  const unsigned row = blockIdx.y * tile + lane_row;
   const unsigned lane_k = threadIdx.x / tile;
   const unsigned first_col = blockIdx.x * tile;
   const bool active = row < rows;
   const auto* input = x + (active ? row : 0) * kWqBInput;
-  const auto* weight = w + (first_col + row) * kWqBInput;
+  const auto* weight = w + (first_col + lane_row) * kWqBInput;
   Int4 acc{};
 #pragma unroll 4
   for (unsigned k = lane_k * 8; k < kWqBInput; k += 32) {
@@ -377,6 +379,10 @@ __global__ void ScaleInteger(T* output,const int32_t* integer,const float* as,
 
 template <>
 class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
+  static bool wide_enabled() {
+    const char* setting=std::getenv("IND03_QKV_WIDE");
+    return setting && std::strcmp(setting,"1")==0;
+  }
  public:
   Operator(Tensor c, const Tensor a, const Tensor as, const Tensor b, const Tensor bs,
            const std::optional<Tensor> bias)
@@ -385,7 +391,7 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
   Operator(const Config& config, Tensor c, const Tensor a, const Tensor as,
            const Tensor b, const Tensor bs, const std::optional<Tensor> bias)
       : I8Gemm(c, a, as, b, bs, bias) {
-    if ((a.ndim() == 2 && c.ndim() == 2 && a.size(0) <= 16 &&
+    if ((a.ndim() == 2 && c.ndim() == 2 && a.size(0) <= (wide_enabled()?64:16) &&
          a.size(1) == 4096 && c.size(1) == 1536 && c.dtype() == DataType::kBFloat16) ||
         WqBDecodeShape(c, a, b, bias)) {
       cudaDeviceProp prop{};
@@ -412,7 +418,7 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
         try { generic_aot_ = std::make_shared<hygon_i8_gemm::AotPlan>(selected); }
         catch (const std::runtime_error&) { generic_aot_.reset(); }
       }
-      if (a.size(0) >= 8 && b.size(1) <= INT_MAX &&
+      if ((a.size(0) >= 8 || (a.size(0)==4 && b.size(1)>=2048)) && b.size(1) <= INT_MAX &&
           a.size(1) % 4 == 0 && b.size(1) % 4 == 0 &&
           hygon_i8_gemm::PrefillHandle::TryGet(c.device().index())) {
         // Warm the shared handle before device graph capture and bound the
@@ -457,7 +463,7 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
     if (const auto* joined = dynamic_cast<const DeepseekV4JoinedQkvConfig*>(config_ptr_.get())) {
       using namespace hygon_i8_gemm;
       const unsigned rows = a.size(0);
-      if (!rows || rows > 16 || a.size(1) != kJoinedInput ||
+      if (!rows || rows > (gfx936_matrix_ && wide_enabled()?64:16) || a.size(1) != kJoinedInput ||
           c.size(1) != kJoinedQ + kJoinedKv || c.dtype() != DataType::kBFloat16 || bias ||
           (reinterpret_cast<uintptr_t>(a.data()) | reinterpret_cast<uintptr_t>(b.data())) % 8 != 0)
         throw std::invalid_argument("Unsupported DeepSeek V4 joined QKV");
@@ -469,7 +475,20 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
       const auto* ws = static_cast<const float*>(bs.data());
       constexpr unsigned threads = kWavesPerBlock * kWave;
       constexpr unsigned blocks = (kJoinedQ + kJoinedKv) / 16;
-      if (gfx936_matrix_ && joined->split_k && rows >= 4 && rows <= 8) {
+      if (gfx936_matrix_ && rows>8 && wide_enabled()) {
+        // 16x16x32 MMAC. Split only the exact int32 reduction. The original
+        // WriteJoinedQkv epilogue runs once with the original scaling order.
+        const dim3 grid(blocks,(rows+15)/16);
+        const char* mode=std::getenv("IND03_QKV_SPLIT");
+        if (mode && std::strcmp(mode,"8")==0)
+          JoinedQkvMatrix<8><<<grid,8*kWave,0,stream>>>(out,x,xs,w,ws,rows,joined->scale_first);
+        else if (mode && std::strcmp(mode,"2")==0)
+          JoinedQkvMatrix<2><<<grid,2*kWave,0,stream>>>(out,x,xs,w,ws,rows,joined->scale_first);
+        else if (mode && std::strcmp(mode,"1")==0)
+          JoinedQkvMatrix<1><<<grid,kWave,0,stream>>>(out,x,xs,w,ws,rows,joined->scale_first);
+        else
+          JoinedQkvMatrix<4><<<grid,4*kWave,0,stream>>>(out,x,xs,w,ws,rows,joined->scale_first);
+      } else if (gfx936_matrix_ && joined->split_k && rows >= 4 && rows <= 8) {
         JoinedQkvMatrix<4><<<blocks, 4 * kWave, 0, stream>>>(out, x, xs, w, ws, rows, joined->scale_first);
       } else if (rows > 8 && gfx936_matrix_) {
         JoinedQkvMatrix<1><<<blocks, kWave, 0, stream>>>(out, x, xs, w, ws, rows, joined->scale_first);
@@ -492,7 +511,8 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
     if (gfx936_matrix_ && dynamic_cast<const DeepseekV4WqBMatrixConfig*>(config_ptr_.get()) &&
         WqBDecodeShape(c, a, b, bias)) {
       using namespace hygon_i8_gemm;
-      WqBMatrix<<<kWqBOutput / kWqBChannelsPerWave, kWave, 0,
+      const dim3 q_b_grid(kWqBOutput / kWqBChannelsPerWave,(a.size(0)+15)/16);
+      WqBMatrix<<<q_b_grid, kWave, 0,
                   static_cast<cudaStream_t>(stream_)>>>(
           static_cast<__nv_bfloat16*>(c.data()), static_cast<const int8_t*>(a.data()),
           static_cast<const float*>(as.data()), static_cast<const int8_t*>(b.data()),
@@ -808,7 +828,7 @@ class Operator<I8Gemm, Device::Type::kHygon> : public I8Gemm {
                             const std::optional<Tensor>& bias) {
     using namespace hygon_i8_gemm;
     return a.ndim() == 2 && c.ndim() == 2 && !bias && c.dtype() == DataType::kBFloat16 &&
-           a.size(0) >= 2 && a.size(0) <= 16 && a.size(1) == kWqBInput &&
+           a.size(0) >= 2 && a.size(0) <= (wide_enabled()?64:16) && a.size(1) == kWqBInput &&
            c.size(1) == kWqBOutput &&
            ((reinterpret_cast<uintptr_t>(a.data()) | reinterpret_cast<uintptr_t>(b.data())) & 7u) == 0;
   }

@@ -141,14 +141,14 @@ static __device__ __forceinline__ void reduce_score(float (&dot)[Candidates]) {
 
 // A wave's aligned score group belongs to one logical cache page. Reuse that
 // page lookup and accumulate each head in the scalar score's FP32 order.
-template <unsigned CandidatesPerWave>
+template <unsigned CandidatesPerWave, unsigned Threads = kScoreThreads>
 static __global__ void score_tiled(
     const uint8_t* query, const float* qs, const __nv_bfloat16* weights,
     const int32_t* table, const int32_t* lengths, const uint8_t* cache,
     float* scores, size_t rows, size_t heads, size_t width,
     size_t cache_pages, size_t stride, size_t first_query) {
   static_assert(kWidth == 2 * kScoreWave);
-  constexpr unsigned kTile = kScoreThreads / kScoreWave * CandidatesPerWave;
+  constexpr unsigned kTile = Threads / kScoreWave * CandidatesPerWave;
   static_assert(kPage % kTile == 0);
   const unsigned lane = threadIdx.x % kScoreWave;
   const unsigned wave = threadIdx.x / kScoreWave;
@@ -495,6 +495,160 @@ static __global__ void select_parallel(const float* scores, const int32_t* table
   }
 }
 
+// Long decode has only a few query rows. Sort bounded tiles independently
+// then use the global rank of each tile's top-K, preserving the exact score
+// order and the legacy first-logical-position tie break.
+constexpr unsigned kLongSelectItems = 16;
+constexpr unsigned kLongSelectTile = kSelectThreads * kLongSelectItems;
+constexpr size_t kLongSelectMaxSpan = 32768;
+
+inline bool use_long_parallel_select(size_t span, size_t query_rows, size_t first_query) {
+  return !first_query && query_rows <= 16 && span > 4096 && span <= kLongSelectMaxSpan;
+}
+
+inline size_t long_select_tiles(size_t span) {
+  return (span + kLongSelectTile - 1) / kLongSelectTile;
+}
+
+template <bool ScoreBitsOnly>
+static __global__ void select_long_tiles(const float* scores, const int32_t* lengths,
+                                         uint64_t* partial, size_t rows, size_t span,
+                                         size_t tiles) {
+  using Sort = cub::BlockRadixSort<uint64_t, kSelectThreads, kLongSelectItems>;
+  __shared__ typename Sort::TempStorage scratch;
+  for (size_t job = blockIdx.x; job < rows * tiles; job += gridDim.x) {
+    const size_t row = job / tiles;
+    const size_t base = (job % tiles) * kLongSelectTile;
+    const size_t length = lengths[row] > 0 ? min(size_t(lengths[row]), span) : 0;
+    auto* output = partial + job * kTop;
+    if (length <= kTop || base >= length) {
+      for (size_t i = threadIdx.x; i < kTop; i += blockDim.x) output[i] = 0;
+      continue;
+    }
+    uint64_t keys[kLongSelectItems];
+#pragma unroll
+    for (unsigned i = 0; i < kLongSelectItems; ++i) {
+      const auto pos = base + threadIdx.x * kLongSelectItems + i;
+      keys[i] = pos < length ? sort_key(scores[row * span + pos], pos) : 0;
+    }
+    if constexpr (ScoreBitsOnly)
+      Sort(scratch).SortDescending(keys, 32, 64);
+    else
+      Sort(scratch).SortDescending(keys);
+#pragma unroll
+    for (unsigned i = 0; i < kLongSelectItems; ++i) {
+      const unsigned pos = threadIdx.x * kLongSelectItems + i;
+      if (pos < kTop) output[pos] = keys[i];
+    }
+    __syncthreads();
+  }
+}
+
+static __global__ void merge_long_tiles(const uint64_t* partial, const int32_t* table,
+                                        const int32_t* lengths, int32_t* out,
+                                        size_t rows, size_t width, size_t cache_pages,
+                                        size_t tiles) {
+  const size_t span = width * kPage;
+  for (size_t row = blockIdx.x; row < rows; row += gridDim.x) {
+    const size_t length = lengths[row] > 0 ? min(size_t(lengths[row]), span) : 0;
+    auto* row_out = out + row * kTop;
+    const auto* row_table = table + row * width;
+    if (length <= kTop) {
+      write_sequential(row_table, row_out, length, cache_pages);
+      continue;
+    }
+    for (unsigned j = threadIdx.x; j < kTop; j += blockDim.x) row_out[j] = -1;
+    __syncthreads();
+    const auto* row_tiles = partial + row * tiles * kTop;
+    for (size_t j = threadIdx.x; j < tiles * kTop; j += blockDim.x) {
+      const auto key = row_tiles[j];
+      if (!key) continue;
+      size_t rank = j % kTop;
+      for (size_t tile = 0; tile < tiles && rank < kTop; ++tile) {
+        if (tile == j / kTop) continue;
+        const auto* other = row_tiles + tile * kTop;
+        unsigned lo = 0, hi = kTop;
+        while (lo < hi) {
+          const auto mid = lo + (hi - lo) / 2;
+          if (other[mid] > key) lo = mid + 1;
+          else hi = mid;
+        }
+        rank += lo;
+      }
+      if (rank < kTop) row_out[rank] = physical(row_table, ~uint32_t(key), cache_pages);
+    }
+    __syncthreads();
+  }
+}
+
+// Prefill already has many independent rows. Reuse one block's shared
+// memory for a row's tiles so no per-row partial lists remain in global memory.
+template <bool ScoreBitsOnly>
+static __global__ void select_prefill_long(
+    const float* scores, const int32_t* table, const int32_t* lengths, int32_t* out,
+    size_t rows, size_t width, size_t cache_pages, size_t first_query) {
+  using Sort = cub::BlockRadixSort<uint64_t, kSelectThreads, kLongSelectItems>;
+  __shared__ typename Sort::TempStorage scratch;
+  __shared__ uint64_t top[2][kTop];
+  __shared__ uint64_t tile_top[kTop];
+  const size_t span = width * kPage;
+  for (size_t row = blockIdx.x; row < rows; row += gridDim.x) {
+    const size_t length = lengths[row] > 0 ? min(size_t(lengths[row]), span) : 0;
+    const auto* row_table = table + row * width;
+    auto* row_out = out + row * kTop;
+    if (length <= kTop || row < first_query) {
+      write_sequential(row_table, row_out, length <= kTop ? length : 0, cache_pages);
+      continue;
+    }
+    const auto* row_scores = scores + (row - first_query) * span;
+    unsigned active = 0;
+    for (size_t base = 0; base < length; base += kLongSelectTile) {
+      uint64_t keys[kLongSelectItems];
+#pragma unroll
+      for (unsigned i = 0; i < kLongSelectItems; ++i) {
+        const size_t pos = base + threadIdx.x * kLongSelectItems + i;
+        keys[i] = pos < length ? sort_key(row_scores[pos], pos) : 0;
+      }
+      if constexpr (ScoreBitsOnly)
+        Sort(scratch).SortDescending(keys, 32, 64);
+      else
+        Sort(scratch).SortDescending(keys);
+
+      auto* local = base ? tile_top : top[active];
+#pragma unroll
+      for (unsigned i = 0; i < kLongSelectItems; ++i) {
+        const unsigned pos = threadIdx.x * kLongSelectItems + i;
+        if (pos < kTop) local[pos] = keys[i];
+      }
+      __syncthreads();
+      if (base) {
+        const auto* best = top[active];
+        auto* next = top[active ^ 1];
+        for (unsigned rank = threadIdx.x; rank < kTop; rank += blockDim.x) {
+          // Partition the first rank keys between the two sorted lists.
+          // The next result is the greater of their remaining heads.
+          unsigned lo = 0, hi = rank;
+          while (lo < hi) {
+            const unsigned mid = lo + (hi - lo) / 2;
+            if (best[mid] >= tile_top[rank - mid - 1])
+              lo = mid + 1;
+            else
+              hi = mid;
+          }
+          next[rank] = max(best[lo], tile_top[rank - lo]);
+        }
+        __syncthreads();
+        active ^= 1;
+      }
+    }
+    for (unsigned rank = threadIdx.x; rank < kTop; rank += blockDim.x) {
+      const uint64_t key = top[active][rank];
+      row_out[rank] = key ? physical(row_table, ~uint32_t(key), cache_pages) : -1;
+    }
+    __syncthreads();
+  }
+}
+
 inline unsigned grid(size_t n) {
   return static_cast<unsigned>(std::min<size_t>(n, 65535));
 }
@@ -651,7 +805,17 @@ class Operator<DeepseekV4C4Index, Device::Type::kHygon> : public DeepseekV4C4Ind
               query, scales, weight_data, pages, lengths, cache_data, scores,
               rows, heads, width, cache.size(0), cache.size(1), first_query);
         };
-        if (wide_score_ && query_rows >= kWideScoreMinQueries)
+        if (wide_score_ && query_rows >= kWideScoreMinQueries && span > 4096) {
+          // Keep the same dot-product and head reduction while reusing each
+          // query load across more candidates.
+          constexpr unsigned prefill_threads = 128;
+          constexpr unsigned prefill_candidates = 16;
+          constexpr unsigned prefill_tile = prefill_candidates * (prefill_threads / kScoreWave);
+          score_tiled<prefill_candidates, prefill_threads>
+              <<<grid(query_rows * (span / prefill_tile)), prefill_threads, 0, stream>>>(
+                  query, scales, weight_data, pages, lengths, cache_data, scores,
+                  rows, heads, width, cache.size(0), cache.size(1), first_query);
+        } else if (wide_score_ && query_rows >= kWideScoreMinQueries)
           launch_score(std::integral_constant<unsigned, 8>{});
         else
           launch_score(std::integral_constant<unsigned, 4>{});
@@ -685,7 +849,26 @@ class Operator<DeepseekV4C4Index, Device::Type::kHygon> : public DeepseekV4C4Ind
         select(std::integral_constant<unsigned, 24>{}, std::true_type{});
       else if (span <= 4096)
         radix(std::integral_constant<unsigned, 32>{});
-      else
+      else if (use_long_parallel_select(span, query_rows, first_query)) {
+        const auto tiles = long_select_tiles(span);
+        auto* partial = reinterpret_cast<uint64_t*>(
+            static_cast<uint8_t*>(workspace_) + aligned_workspace(query_workspace(q, w, table)));
+        if (use_score_bits)
+          select_long_tiles<true><<<grid(rows * tiles), kSelectThreads, 0, stream>>>(
+              scores, lengths, partial, rows, span, tiles);
+        else
+          select_long_tiles<false><<<grid(rows * tiles), kSelectThreads, 0, stream>>>(
+              scores, lengths, partial, rows, span, tiles);
+        merge_long_tiles<<<grid(rows), kSelectThreads, 0, stream>>>(
+            partial, pages, lengths, output, rows, width, cache.size(0), tiles);
+      } else if (query_rows > 16 && span <= kLongSelectMaxSpan) {
+        if (use_score_bits)
+          select_prefill_long<true><<<grid(rows), kSelectThreads, 0, stream>>>(
+              scores, pages, lengths, output, rows, width, cache.size(0), first_query);
+        else
+          select_prefill_long<false><<<grid(rows), kSelectThreads, 0, stream>>>(
+              scores, pages, lengths, output, rows, width, cache.size(0), first_query);
+      } else
         select_serial<<<grid((rows + 63) / 64), 64, 0, stream>>>(
             scores, pages, lengths, output, rows, width, cache.size(0), first_query);
     }
@@ -693,13 +876,26 @@ class Operator<DeepseekV4C4Index, Device::Type::kHygon> : public DeepseekV4C4Ind
       throw std::runtime_error("DeepSeek V4 C4 index launch failed");
   }
  private:
-  static size_t workspace_bytes(Tensor query, Tensor weights, Tensor table) {
+  static size_t query_workspace(Tensor query, Tensor weights, Tensor table) {
     const size_t span = table.size(1) * v4_c4::kPage;
     const size_t query_bytes = query.size(0) <= 16 && query.size(1) == 64
         ? query.numel() * sizeof(__nv_bfloat16) : query.numel();
-    return span > v4_c4::kTop
-        ? query_bytes + sizeof(float) * (weights.numel() + query.size(0) * span)
-        : 0;
+    return query_bytes + sizeof(float) * (weights.numel() + query.size(0) * span);
+  }
+
+  static size_t aligned_workspace(size_t n) {
+    constexpr size_t alignment = alignof(uint64_t);
+    return (n + alignment - 1) & ~(alignment - 1);
+  }
+
+  static size_t workspace_bytes(Tensor query, Tensor weights, Tensor table) {
+    using namespace v4_c4;
+    const size_t span = table.size(1) * kPage;
+    if (span <= kTop) return 0;
+    const size_t base = query_workspace(query, weights, table);
+    return use_long_parallel_select(span, query.size(0), table.size(0) - query.size(0))
+         ? aligned_workspace(base) + query.size(0) * long_select_tiles(span) * kTop * sizeof(uint64_t)
+         : base;
   }
 
   size_t bytes_{};

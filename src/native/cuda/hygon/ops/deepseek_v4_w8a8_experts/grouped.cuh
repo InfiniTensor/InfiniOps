@@ -26,10 +26,31 @@ struct Plan {
   Tile* tiles;
 };
 
+inline bool wide_decode_enabled(size_t tokens) {
+  static const bool enabled = [] {
+    const char* value = std::getenv("INFINIOPS_DSV4_WIDE_DECODE_EXPERTS");
+    return value && value[0] == '1' && value[1] == '\0';
+  }();
+  return enabled && tokens >= 4 && tokens <= 64;
+}
+
+inline bool tiny_enabled(bool routed) {
+  static const bool use_routed=[]() {
+    const char* v=std::getenv("IND03_MOE_ROUTED");
+    return !v || v[0]!='0';
+  }();
+  static const bool use_shared=[]() {
+    const char* v=std::getenv("IND03_MOE_SHARED");
+    return !v || v[0]!='0';
+  }();
+  return routed ? use_routed : use_shared;
+}
 inline bool supported(size_t tokens, size_t experts, size_t hidden, size_t inner,
                       size_t top_k, bool routed) {
-  return tokens >= (routed ? 256 : 128) && tokens <= 8192 &&
-         hidden == 4096 && inner == 256 &&
+  // Wide speculative verification can share expert weights across the packed
+  // request rows. This range uses the shared expert's wide-row scaling.
+  const bool prefill = tokens >= (routed ? 256 : 128) && tokens <= 8192;
+  return ((wide_decode_enabled(tokens) && (routed ? tokens>=8 : (tokens>16 || tiny_enabled(false)))) || prefill) && hidden == 4096 && inner == 256 &&
          (routed ? experts == 256 && top_k == 6 : experts == 1 && top_k == 1);
 }
 
@@ -127,13 +148,13 @@ static __device__ __forceinline__ Int4 mmac(Int2 a, Int2 b, Int4 c) {
 
 template <bool Routed>
 static __device__ __forceinline__ float Activate(
-    int gate, int up, float token_scale, float gate_scale, float up_scale, float limit) {
+    int gate, int up, float token_scale, float gate_scale, float up_scale, float limit, bool joint=true) {
   using Convert = Caster<Device::Type::kHygon>;
   using deepseek_v4_w8a8_detail::ScaledDot;
   const auto cast_gate = Convert::template Cast<__nv_bfloat16>(
-      ScaledDot(gate, token_scale, gate_scale, true));
+      ScaledDot(gate, token_scale, gate_scale, joint));
   const auto cast_up = Convert::template Cast<__nv_bfloat16>(
-      ScaledDot(up, token_scale, up_scale, true));
+      ScaledDot(up, token_scale, up_scale, joint));
   float clipped_gate = fminf(Convert::template Cast<float>(cast_gate), limit);
   if constexpr (Routed) clipped_gate = fmaxf(clipped_gate, -limit);
   const float clipped_up = fminf(fmaxf(Convert::template Cast<float>(cast_up), -limit), limit);
@@ -330,7 +351,7 @@ static __global__ __launch_bounds__(512) void GateQuantTwo(
   }
 }
 
-template <bool Routed, unsigned Slices = 1, bool Coalesced = false>
+template <bool Routed, unsigned Slices = 1, bool Coalesced = false, unsigned Columns = kDownColumns>
 static __global__ void Down(const int8_t* activated, const float* activation_scale,
                             const float* weights, const int8_t* down, const float* scales,
                             __nv_bfloat16* output, Plan plan, unsigned hidden, unsigned inner,
@@ -380,7 +401,7 @@ static __global__ void Down(const int8_t* activated, const float* activation_sca
       const auto channel = index % width;
       const auto destination = plan.routes[tile.start + row];
       if constexpr (Routed) {
-        output[size_t(destination) * kDownColumns + blockIdx.y * width + channel] =
+        output[size_t(destination) * Columns + blockIdx.y * width + channel] =
             results[row][channel];
       } else {
         output[size_t(destination) * hidden + first_col + blockIdx.y * width + channel] =
@@ -400,7 +421,7 @@ static __global__ void Down(const int8_t* activated, const float* activation_sca
         const unsigned channel = t * kNTile + lane_k + 4 * o;
         const float scaled = ScaledDot(dots[t][o], token_scale, scales[weight_row + channel], true);
         if constexpr (Routed) {
-          output[size_t(route) * kDownColumns + col + channel] =
+          output[size_t(route) * Columns + col + channel] =
               Convert::template Cast<__nv_bfloat16>(scaled * routing_weight);
         } else {
           float value = 0.0f;
@@ -413,23 +434,177 @@ static __global__ void Down(const int8_t* activated, const float* activation_sca
   }
 }
 
+template<unsigned Columns = kDownColumns>
 static __global__ void Combine(const __nv_bfloat16* partial, const int64_t* ids,
                                __nv_bfloat16* output, unsigned tokens, unsigned top_k,
                                unsigned experts, unsigned hidden, unsigned first_col,
                                float routed_scale) {
   const auto i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= tokens * kDownColumns) return;
-  const unsigned token = i / kDownColumns, col = i % kDownColumns;
+  if (i >= tokens * Columns) return;
+  const unsigned token = i / Columns, col = i % Columns;
   float value = 0.0f;
   using Convert = Caster<Device::Type::kHygon>;
   for (unsigned k = 0; k < top_k; ++k) {
     const size_t route = size_t(token) * top_k + k;
     const auto expert = ids[route];
     if (expert >= 0 && size_t(expert) < experts)
-      value += Convert::template Cast<float>(partial[route * kDownColumns + col]);
+      value += Convert::template Cast<float>(partial[route * Columns + col]);
   }
   output[size_t(token) * hidden + first_col + col] =
       Convert::template Cast<__nv_bfloat16>(value * routed_scale);
+}
+
+
+// One CTA handles 64 rows * six routes. Prefix slots only determine
+// grouping. The final ordered top-6 reduction still uses original route IDs.
+static __global__ __launch_bounds__(512) void PlanTiny(const int64_t* ids, unsigned routes, Plan plan) {
+  __shared__ uint32_t starts[256], rows_total, tiles_total;
+  const unsigned i = threadIdx.x;
+  if (i < 256) starts[i] = 0;
+  if (i == 0) rows_total = tiles_total = 0;
+  __syncthreads();
+  const auto expert = i < routes ? ids[i] : int64_t(-1);
+  const bool valid = uint64_t(expert) < 256;
+  unsigned local = 0;
+  if (valid) local = atomicAdd(&starts[unsigned(expert)], 1u);
+  __syncthreads();
+  if (i < 256) {
+    const unsigned n = starts[i];
+    if (n) {
+      const unsigned first = atomicAdd(&rows_total,n);
+      const unsigned nt = (n + 15) >> 4;
+      const unsigned idx = atomicAdd(&tiles_total,nt);
+      starts[i] = first;
+      for (unsigned t = 0; t < nt; ++t)
+        plan.tiles[idx+t] = {i,first+16*t,min(16u,n-16*t)};
+    }
+  }
+  __syncthreads();
+  if (i == 0) *plan.tile_count = tiles_total;
+  if (valid) plan.routes[starts[unsigned(expert)]+local] = i;
+}
+
+// Each 16-byte load covers two MMAC K slices. The lane-wise permutation
+// of the K dimension is identical for both operands. Accumulation is int32.
+struct alignas(8) Two8 {Int2 lo; Int2 hi;};
+static __device__ __forceinline__ Two8 v16(const int8_t* x) {
+  Two8 out;
+  __builtin_memcpy(&out,x,16);
+  return out;
+}
+static __device__ __forceinline__ Int4 mac64(Two8 a,Two8 b,Int4 sum) {
+  return mmac(a.hi,b.hi,mmac(a.lo,b.lo,sum));
+}
+
+template<bool Routed, unsigned Waves>
+static __global__ __launch_bounds__(512) void TinyGate(
+    const int8_t* __restrict__ x, const float* __restrict__ input_scale,
+    const int8_t* __restrict__ weights, const float* __restrict__ scales,
+    float* __restrict__ activated, Plan plan, const int64_t* ids,
+    unsigned tokens, float limit) {
+  constexpr unsigned wave_cols = Routed ? Waves * 16 : 16;
+  const unsigned wave=threadIdx.x/64, lane=threadIdx.x%64;
+  const unsigned lane_row=lane%16, lane_k=lane/16;
+  unsigned col=blockIdx.y*wave_cols;
+  unsigned k0=lane_k*16;
+  constexpr unsigned step=Routed ? 64 : Waves*64;
+  unsigned r=blockIdx.x*16+lane_row, expert=0;
+  bool valid;
+  if constexpr (Routed) {
+    if (blockIdx.x>=*plan.tile_count) return;
+    const Tile tile=plan.tiles[blockIdx.x];
+    expert=tile.expert;
+    valid=lane_row<tile.count;
+    r=valid ? plan.routes[tile.start+lane_row] : 0;
+    col+=wave*16;
+  } else {
+    valid=r<tokens;
+    k0+=wave*64;
+  }
+  const unsigned token=Routed ? r/6 : (valid ? r : 0);
+  const int8_t* input=x+token*4096+k0;
+  const unsigned row=expert*512+col;
+  const int8_t* gate=weights+(row+lane_row)*4096+k0;
+  const int8_t* up=gate+256*4096;
+  Int4 g{},u{};
+#pragma unroll 4
+  for (unsigned i=0;i<4096;i+=step) {
+    const Two8 a=valid ? v16(input+i) : Two8{};
+    g=mac64(a,v16(gate+i),g);
+    u=mac64(a,v16(up+i),u);
+  }
+  // For the shared expert, parallelize along K rather than launching
+  // only four blocks per tile. One reduction, no temporary global tensors.
+  if constexpr (!Routed) {
+    __shared__ Int4 ps[2][Waves][64];
+    ps[0][wave][lane]=g;
+    ps[1][wave][lane]=u;
+    __syncthreads();
+    if (wave!=0) return;
+#pragma unroll
+    for(unsigned i=1;i<Waves;++i) {
+      g+=ps[0][i][lane];
+      u+=ps[1][i][lane];
+    }
+  }
+  if (!valid) return;
+  const float sx=input_scale[token];
+#pragma unroll
+  for (unsigned o=0;o<4;++o) {
+    const unsigned c=lane_k+o*4;
+    float z;
+    if constexpr(Routed) {
+      z=Activate<true>(g[o],u[o],sx,scales[row+c],scales[row+c+256],limit);
+    } else {
+      z=ids[r]!=0 ? 0.f : Activate<false>(g[o],u[o],sx,scales[row+c],scales[row+c+256],limit,tokens>16);
+    }
+    activated[r*256+col+c]=z;
+  }
+}
+
+template<bool Routed, unsigned Slices>
+static __global__ void TinyDown(const int8_t* __restrict__ qa,
+    const float* __restrict__ activation_scale, const float* __restrict__ route_weights,
+    const int8_t* __restrict__ down, const float* __restrict__ scales,
+    __nv_bfloat16* output, Plan plan, const int64_t* ids, unsigned tokens) {
+  const unsigned j=threadIdx.x, lane_row=j%16, lane_k=j/16%4;
+  const unsigned col=blockIdx.y*(Slices*64)+j/64*16;
+  unsigned r=blockIdx.x*16+lane_row, expert=0;
+  bool valid;
+  if constexpr(Routed) {
+    if (blockIdx.x>=*plan.tile_count) return;
+    const Tile tile=plan.tiles[blockIdx.x];
+    expert=tile.expert;
+    valid=lane_row<tile.count;
+    r=valid ? plan.routes[tile.start+lane_row] : 0;
+  } else valid=r<tokens;
+  const unsigned row=expert*4096+col;
+  const int8_t* weight=down+(row+lane_row)*256;
+  const int8_t* act=qa+(valid ? r : 0)*256;
+  Int4 dots[Slices]{};
+#pragma unroll
+  for(unsigned k=0;k<256;k+=64) {
+    const unsigned off=k+lane_k*16;
+    const Two8 a=valid ? v16(act+off) : Two8{};
+#pragma unroll
+    for (unsigned t=0;t<Slices;++t)
+      dots[t]=mac64(a,v16(weight+off+t*(64*256)),dots[t]);
+  }
+  if (!valid) return;
+  using Convert=Caster<Device::Type::kHygon>;
+  using deepseek_v4_w8a8_detail::ScaledDot;
+  const float s=activation_scale[r], rw=route_weights[r];
+#pragma unroll
+  for(unsigned t=0;t<Slices;++t) {
+#pragma unroll
+    for(unsigned o=0;o<4;++o) {
+      const unsigned c=t*64+lane_k+4*o;
+      const float dot=ScaledDot(dots[t][o],s,scales[row+c],Routed || tokens>16);
+      float y=dot*rw;
+      if constexpr(!Routed) y=ids[r]!=0 ? 0.f : 0.f+y;
+      output[r*4096+col+c]=Convert::template Cast<__nv_bfloat16>(y);
+    }
+  }
 }
 
 // The stream owns the grouping buffers. The FP32 activation range is
@@ -445,15 +620,51 @@ inline void run(cudaStream_t stream, const __nv_bfloat16* input,
                 unsigned hidden, unsigned inner, float limit,
                 bool routed, float routed_scale) {
   const auto routes = tokens * top_k;
+
+  if (tokens <= 64 && wide_decode_enabled(tokens) && tiny_enabled(routed)) {
+    if (routed) {
+      PlanTiny<<<1,512,0,stream>>>(ids,routes,plan);
+      if (cudaMemsetAsync(activations,0,size_t(routes)*256*sizeof(float),stream)!=cudaSuccess)
+        throw std::runtime_error("DeepSeek V4 grouped expert activation reset failed");
+    }
+    expert_wave::Quant<__nv_bfloat16><<<tokens,256,0,stream>>>(
+        input,q_input,input_scale,tokens,4096);
+    const unsigned tiles=routed ? (routes<max_tiles(routes,experts) ? routes : static_cast<unsigned>(max_tiles(routes,experts))) : (tokens+15)/16;
+    if (routed) {
+      const dim3 grid(tiles,8);
+      TinyGate<true,2><<<grid,128,0,stream>>>(q_input,input_scale,gate,gate_scales,activations,plan,ids,tokens,limit);
+    } else {
+      const dim3 grid(tiles,16);
+      TinyGate<false,8><<<grid,512,0,stream>>>(q_input,input_scale,gate,gate_scales,activations,plan,ids,tokens,limit);
+    }
+    expert_wave::Quant<float><<<routes,256,0,stream>>>(
+        activations,q_activated,activation_scale,routes,256);
+    if (routed) {
+      auto* partial=reinterpret_cast<__nv_bfloat16*>(plan.tiles+max_tiles(routes,experts));
+      const dim3 grid(tiles,16);
+      TinyDown<true,4><<<grid,256,0,stream>>>(
+          q_activated,activation_scale,route_weights,down,down_scales,partial,plan,ids,tokens);
+      Combine<4096><<<tokens*16,256,0,stream>>>(
+          partial,ids,output,tokens,6,256,4096,0,routed_scale);
+    } else {
+      const dim3 grid(tiles,64);
+      TinyDown<false,1><<<grid,256,0,stream>>>(
+          q_activated,activation_scale,route_weights,down,down_scales,output,plan,ids,tokens);
+    }
+    if (cudaGetLastError()!=cudaSuccess)
+      throw std::runtime_error("DeepSeek V4 tiny packed experts launch failed");
+    return;
+  }
   if (make_plan(stream, ids, routes, experts, plan) != cudaSuccess)
     throw std::runtime_error("DeepSeek V4 grouped expert planning failed");
 
   expert_wave::Quant<__nv_bfloat16><<<tokens,kThreads,0,stream>>>(
       input, q_input, input_scale, tokens, hidden);
   const auto tiles = static_cast<unsigned>(max_tiles(routes, experts));
-  // Large batches fill the GPU even with four times fewer thread blocks.
-  const bool wide = tokens >= 2048;
-  if (wide) {
+  // A wide decode pack already exposes parallelism across its active experts.
+  // Use the fused gate/quantization and wider down tiles for that path as well.
+  const bool wide = tokens >= 2048 || wide_decode_enabled(tokens);
+  if (wide && tokens>64) {
     const char* paired_gate = std::getenv("INFINIOPS_DSV4_EXPERT_PAIRED_GATE");
     const bool pair = paired_gate && paired_gate[0] == '1' && paired_gate[1] == '\0';
     if (routed && pair && tokens >= 4096 && hidden == 4096 && inner == 256 && top_k == 6)
@@ -484,7 +695,17 @@ inline void run(cudaStream_t stream, const __nv_bfloat16* input,
   const auto routed_wide = coalesced ? Down<true, wide_tiles, true> : Down<true, wide_tiles>;
   const auto shared_wide = coalesced ? Down<false, wide_tiles, true> : Down<false, wide_tiles>;
   const auto down_tile_width = kNTile * (wide ? wide_tiles : 1);
-  if (routed) {
+  // For decode, use one workspace-backed down projection and one ordered
+  // reduction across all experts, instead of 8 down/reduce pairs.
+  if (routed && wide_decode_enabled(tokens)) {
+    constexpr unsigned columns = 4096;
+    auto* partial = reinterpret_cast<__nv_bfloat16*>(plan.tiles + max_tiles(routes,experts));
+    const dim3 grid(tiles,columns/(kNTile*wide_tiles));
+    Down<true,wide_tiles,true,columns><<<grid,kThreads,0,stream>>>(
+        q_activated,activation_scale,route_weights,down,down_scales,partial,plan,hidden,inner,0);
+    Combine<columns><<<(tokens*columns+kThreads-1)/kThreads,kThreads,0,stream>>>(
+        partial,ids,output,tokens,top_k,experts,hidden,0,routed_scale);
+  } else if (routed) {
     const dim3 down_grid(tiles, kDownColumns / down_tile_width);
     auto* partial = reinterpret_cast<__nv_bfloat16*>(activations);
     const auto combine_grid = (tokens * kDownColumns + kThreads - 1) / kThreads;
@@ -495,7 +716,7 @@ inline void run(cudaStream_t stream, const __nv_bfloat16* input,
       else
         Down<true><<<down_grid,kThreads,0,stream>>>(q_activated, activation_scale,
             route_weights, down, down_scales, partial, plan, hidden, inner, first);
-      Combine<<<combine_grid,kThreads,0,stream>>>(partial, ids, output,
+      Combine<><<<combine_grid,kThreads,0,stream>>>(partial, ids, output,
           tokens, top_k, experts, hidden, first, routed_scale);
     }
   } else {

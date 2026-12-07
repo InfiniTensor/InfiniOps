@@ -1,5 +1,6 @@
 #pragma once
 
+#include "native/cuda/hygon/profiling.h"
 #include "base/per_tensor_quant_i8.h"
 #include "native/cuda/hygon/per_tensor_i8.cuh"
 
@@ -23,6 +24,11 @@ class Operator<PerTensorQuantI8, Device::Type::kHygon>
 
   void operator()(Tensor x, Tensor packed, Tensor scale,
                   std::optional<Tensor> zero, bool is_static) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kQuantize,
+                                           x.data(), stream_, x.numel());
+    profile.SetVariant(1);
+#endif
     using namespace hygon_tensor_i8;
     if (!supports(x, packed, scale, zero, is_static))
       throw std::invalid_argument(

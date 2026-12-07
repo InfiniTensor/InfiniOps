@@ -20,47 +20,51 @@ static __device__ __forceinline__ Bf16Pack load_pack(const __nv_bfloat16* source
   return values;
 }
 
-// One wave owns the tile for all 4096 K positions. Tail lanes supply zero
-// inputs and join the matrix instructions before valid rows write their results.
+// A wave reuses its weight fragment for each 16-row tile. Tail lanes
+// contribute zero input and still participate in the matrix instruction.
+template <unsigned Columns = kN, unsigned RowTiles = 1>
 static __global__ __launch_bounds__(kWave) void project(
     const __nv_bfloat16* input, const __nv_bfloat16* weight, float* output,
     size_t rows, float alpha) {
   const unsigned lane_row = threadIdx.x % kTile;
   const unsigned lane_group = threadIdx.x / kTile;
-  const size_t row = size_t(blockIdx.x) * kTile + lane_row;
+  const size_t first_row = size_t(blockIdx.x) * (RowTiles * kTile) + lane_row;
   const unsigned col_start = blockIdx.y * kTile;
 #if defined(__gfx936__)
-  const bool valid = row < rows;
-  const auto* input_row = valid ? input + row * kK : nullptr;
+  DotPack dots[RowTiles]{};
   const auto* weight_row = weight + (col_start + lane_row) * kK;
-  DotPack dots{};
 #pragma unroll 2
   for (int k = 0; k < kK; k += kTile) {
     const int offset = k + 4 * lane_group;
-    const auto a = valid ? load_pack(input_row + offset) : Bf16Pack{};
     const auto b = load_pack(weight_row + offset);
-    dots = __builtin_hcu_mmac_f32_16x16x16_bf16(a, b, dots);
-  }
-  if (!valid) return;
 #pragma unroll
-  for (unsigned i = 0; i < 4; ++i) {
-    const unsigned col = col_start + lane_group + 4 * i;
-    output[row * kN + col] = __fmul_rn(dots[i], alpha);
-  }
-#else
-  if (row >= rows) return;
-  const auto* input_row = input + row * kK;
-#pragma unroll
-  for (unsigned i = 0; i < 4; ++i) {
-    const unsigned col = col_start + lane_group + 4 * i;
-    const auto* weight_row = weight + col * kK;
-    float dot = 0.0f;
-    for (int k = 0; k < kK; ++k) {
-      dot = fmaf(__bfloat162float(input_row[k]), __bfloat162float(weight_row[k]), dot);
+    for (unsigned tile = 0; tile < RowTiles; ++tile) {
+      const auto row = first_row + tile * kTile;
+      const auto a = row < rows ? load_pack(input + row * kK + offset) : Bf16Pack{};
+      dots[tile] = __builtin_hcu_mmac_f32_16x16x16_bf16(a, b, dots[tile]);
     }
-    output[row * kN + col] = __fmul_rn(dot, alpha);
   }
 #endif
+#pragma unroll
+  for (unsigned tile = 0; tile < RowTiles; ++tile) {
+    const auto row = first_row + tile * kTile;
+    if (row >= rows) continue;
+#pragma unroll
+    for (unsigned i = 0; i < 4; ++i) {
+      const unsigned col = col_start + lane_group + 4 * i;
+#if defined(__gfx936__)
+      const float dot = dots[tile][i];
+#else
+      const auto* input_row = input + row * kK;
+      const auto* weight_row = weight + col * kK;
+      float dot = 0.0f;
+      for (int k = 0; k < kK; ++k) {
+        dot = fmaf(__bfloat162float(input_row[k]), __bfloat162float(weight_row[k]), dot);
+      }
+#endif
+      output[row * Columns + col] = __fmul_rn(dot, alpha);
+    }
+  }
 }
 }  // namespace hygon_stable_gate
 

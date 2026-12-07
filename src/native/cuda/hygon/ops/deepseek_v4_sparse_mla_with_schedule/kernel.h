@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_HYGON_DEEPSEEK_V4_SPARSE_MLA_WITH_SCHEDULE_H_
 #define INFINI_OPS_HYGON_DEEPSEEK_V4_SPARSE_MLA_WITH_SCHEDULE_H_
 
+#include "native/cuda/hygon/profiling.h"
 #include "base/deepseek_v4_sparse_mla_with_schedule.h"
 #include "native/cuda/hygon/ops/deepseek_v4_sparse_mla/kernel.h"
 
@@ -50,7 +51,8 @@ class Operator<DeepseekV4SparseMlaWithSchedule, Device::Type::kHygon>
                   extra_lengths, extra_page_size, scale, schedule, out))
       throw std::invalid_argument(
           "DeepSeek V4 scheduled FlashMLA inputs are unsupported");
-    partitions_ = v4_sparse_mla_detail::device_partitions(q);
+    partitions_ = hygon_flash_mla::partition_capacity(
+        v4_sparse_mla_detail::device_partitions(q),q.size(0),indices.size(1),extra_indices ? extra_indices->size(1) : 0);
     if (partitions_ < 1 ||
         partitions_ > hygon_flash_mla::kMaxSchedulePartitions)
       throw std::invalid_argument(
@@ -69,6 +71,11 @@ class Operator<DeepseekV4SparseMlaWithSchedule, Device::Type::kHygon>
                   const std::optional<Tensor> extra_lengths,
                   int64_t extra_page_size, double scale, const Tensor schedule,
                   Tensor out) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kFlashMla,
+                                           q.data(), stream_, q.size(0));
+    profile.SetVariant(1);
+#endif
 #ifdef INFINIOPS_HAVE_HYGON_FLASHMLA
     using namespace v4_sparse_mla_detail;
     if (!supports(q, swa, indices, lengths, sink, extra, extra_indices,

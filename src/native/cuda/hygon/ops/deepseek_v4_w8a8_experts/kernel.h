@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_HYGON_DEEPSEEK_V4_W8A8_EXPERTS_H_
 #define INFINI_OPS_HYGON_DEEPSEEK_V4_W8A8_EXPERTS_H_
 
+#include "native/cuda/hygon/profiling.h"
 #include <cuda_runtime.h>
 
 #include <cmath>
@@ -13,6 +14,7 @@
 #include "base/deepseek_v4_w8a8_experts.h"
 #include "kernel_v2.cuh"
 #include "grouped.cuh"
+#include "packed.cuh"
 #include "math.cuh"
 #include "q4_group.cuh"
 #include "native/cuda/hygon/dtk_i8_blas.h"
@@ -225,8 +227,9 @@ class Operator<DeepseekV4W8a8Experts, Device::Type::kHygon>
       throw std::invalid_argument(
           "DeepSeek V4 W8A8 expert input is unsupported");
     grouped_ = x.dtype() == DataType::kBFloat16 &&
-        expert_grouped::supported(x.size(0), down.size(0), x.size(1), down.size(2),
-                                  weights.size(1), routed_scale.has_value()) &&
+        (expert_grouped::supported(x.size(0), down.size(0), x.size(1), down.size(2),
+                                  weights.size(1), routed_scale.has_value()) || expert_pack::supported(x.size(0), down.size(0), x.size(1), down.size(2),
+                                  weights.size(1), routed_scale.has_value())) &&
         expert_grouped::available(x.device().index());
     workspace_bytes_ = workspace_bytes(x, weights, down.size(2), down.size(0), routed_scale.has_value());
     if (shared_dtk_shape(x, weights, down.size(2), down.size(0), routed_scale.has_value())) {
@@ -247,6 +250,11 @@ class Operator<DeepseekV4W8a8Experts, Device::Type::kHygon>
                   const Tensor down, const Tensor down_scale, double limit,
                   const std::optional<double> routed_scale,
                   Tensor out) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kLowPrecision,
+                                           x.data(), stream_, x.size(0));
+    profile.SetVariant(1);
+#endif
     if (!supports(x, weights, indices, gate_up, gate_up_scale, down, down_scale,
                   limit, routed_scale, out) ||
         workspace_bytes(x, weights, down.size(2), down.size(0), routed_scale.has_value()) != workspace_bytes_ ||
@@ -314,7 +322,7 @@ class Operator<DeepseekV4W8a8Experts, Device::Type::kHygon>
                           size_t experts, bool routed) {
     using namespace deepseek_v4_w8a8_detail;
     return x.dtype() == DataType::kBFloat16 &&
-           (x.size(0) == kGroupTokens || x.size(0) == kM12GroupTokens) &&
+           (x.size(0) == kGroupTokens || x.size(0) == 9 || x.size(0) == kM12GroupTokens) &&
            x.size(1) == kGroupHidden && inner == kGroupInner &&
            ((routed && weights.size(1) == kGroupTopK && experts == 256) ||
             (!routed && weights.size(1) == 1 && experts == 1));
@@ -331,7 +339,8 @@ class Operator<DeepseekV4W8a8Experts, Device::Type::kHygon>
          decode_group_shape(x, weights, inner, experts, true));
     const size_t group_bytes = reserve_groups ? routes * sizeof(Q4ExpertGroup) : 0;
     const size_t packed_bytes =
-        grouped_ ? 7 + expert_grouped::workspace_bytes(routes, experts) : 0;
+        grouped_ ? 7 + expert_grouped::workspace_bytes(routes, experts)
+          + (routed && tokens <= 64 ? routes * 4096 * sizeof(__nv_bfloat16) : 0) : 0;
     return bytes + (packed_bytes > group_bytes ? packed_bytes : group_bytes);
   }
 
@@ -350,6 +359,32 @@ class Operator<DeepseekV4W8a8Experts, Device::Type::kHygon>
     auto* activation_scale = input_scale + tokens;
     auto* q_input = reinterpret_cast<int8_t*>(activation_scale + routes);
     auto* q_activated = q_input + tokens * hidden;
+    if (routed_scale.has_value()) {
+      const auto state = expert_pack::ind03_pack16_v1(0,gate_up.data(),down.data(),nullptr,nullptr);
+      if (state < 0) throw std::runtime_error("Packed expert pointer pair mismatch");
+      if (state == 1) {
+    if constexpr (std::is_same_v<T, __nv_bfloat16>) {
+      if (grouped_ &&
+          expert_pack::supported(tokens, down.size(0), hidden, inner,
+                                     weights.size(1), routed_scale.has_value()) &&
+          ((reinterpret_cast<uintptr_t>(gate_up.data()) |
+            reinterpret_cast<uintptr_t>(down.data())) & 7u) == 0) {
+        q_input = reinterpret_cast<int8_t*>((reinterpret_cast<uintptr_t>(q_input) + 7) & ~uintptr_t{7});
+        q_activated = q_input + tokens * hidden;
+        const auto plan = expert_pack::workspace(q_activated + routes * inner, routes, down.size(0));
+        expert_pack::run(stream, static_cast<const T*>(x.data()), ids,
+            static_cast<const float*>(weights.data()), static_cast<const int8_t*>(gate_up.data()),
+            static_cast<const float*>(gate_up_scale.data()), static_cast<const int8_t*>(down.data()),
+            static_cast<const float*>(down_scale.data()), static_cast<T*>(out.data()),
+            activated, input_scale, activation_scale, q_input, q_activated, plan,
+            tokens, weights.size(1), down.size(0), hidden, inner, static_cast<float>(limit),
+            routed_scale.has_value(), static_cast<float>(routed_scale.value_or(1.0)));
+        return;
+      }
+    }
+        throw std::runtime_error("Unsupported packed expert call; refusing to read a packed matrix as dense");
+      }
+    }
     if constexpr (std::is_same_v<T, __nv_bfloat16>) {
       if (grouped_ &&
           expert_grouped::supported(tokens, down.size(0), hidden, inner,
@@ -385,7 +420,8 @@ class Operator<DeepseekV4W8a8Experts, Device::Type::kHygon>
     const bool shared_decode = decode_group && !routed;
     const bool legacy_grouped = packed &&
         group_shape(x, weights, inner, down.size(0), routed) &&
-        flag_enabled(m12 ? "INFINI_HYGON_MOE_M12_GROUP"
+        flag_enabled(tokens == 9 ? "INFINI_HYGON_MOE_M9_GROUP"
+                     : m12 ? "INFINI_HYGON_MOE_M12_GROUP"
                          : "INFINI_HYGON_MOE_Q4_GROUP");
     const bool grouped = (decode_group && routed) || legacy_grouped;
     auto* groups = grouped ? reinterpret_cast<Q4ExpertGroup*>(q_activated + routes * inner) : nullptr;

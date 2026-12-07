@@ -1,5 +1,6 @@
 #pragma once
 
+#include "native/cuda/hygon/profiling.h"
 #include "base/deepseek_v4_q_lora_quant.h"
 #include "native/cuda/hygon/caster.cuh"
 #include "native/cuda/hygon/runtime_.h"
@@ -107,6 +108,11 @@ class Operator<DeepseekV4QLoraQuant, Device::Type::kHygon>
 
   void operator()(Tensor input, Tensor weight, float epsilon, Tensor normalized,
                   Tensor packed, Tensor scale) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kQuantize,
+                                           input.data(), stream_, input.size(0));
+    profile.SetVariant(2);
+#endif
     using namespace hygon_q_lora_quant;
     if (!supports(input, weight, epsilon, normalized, packed, scale))
       throw std::invalid_argument("Unsupported Hygon DeepSeek V4 Q LoRA geometry");

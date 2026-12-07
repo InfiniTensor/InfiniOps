@@ -300,7 +300,14 @@ if(WITH_HYGON)
     enable_language(CUDA)
 
     target_compile_definitions(infiniops PUBLIC WITH_HYGON=1)
+    # Host sources include the installed Hygon runtime headers in linked builds.
+    target_compile_options(infiniops PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:-idirafter${HYGON_CUDA_ROOT}/include>")
     target_sources(infiniops PRIVATE ${HYGON_SOURCES})
+    if(HYGON_ARCH STREQUAL "gfx936")
+        set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/hygon/ops/moe_fused_dense/kernel.cu"
+            APPEND PROPERTY COMPILE_DEFINITIONS INFINIOPS_HYGON_MMAC=1)
+    endif()
     # Preserve the qualified VideoNSA kernel compile mode from the old build.
     foreach(_nsa_src IN LISTS HYGON_SOURCES)
         if(_nsa_src MATCHES "/nsa_videonsa_prefill/legacy/.*[.]cu$")
@@ -1327,7 +1334,7 @@ if(TORCH_SOURCES)
             target_compile_definitions(infini_ops_torch_objs PRIVATE
                 __HIP_PLATFORM_AMD__ __CUDA_HIP_PLATFORM_AMD__ USE_ROCM)
             target_compile_options(infini_ops_torch_objs PRIVATE
-                -include hip/hip_runtime.h)
+                "-idirafter${DTK_ROOT}/include" -include hip/hip_runtime.h)
         endif()
         if(CMAKE_GENERATOR MATCHES "Ninja")
             set_target_properties(infini_ops_torch_objs

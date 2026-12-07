@@ -18,6 +18,12 @@ class Operator<MoeAlignBlockSize, Device::Type::kHygon, 0>
 
   using MoeAlignBlockSize::operator();
 
+  size_t workspace_size_in_bytes() const override {
+    // One exclusive offset per local expert, plus a sentinel.
+    return ((numel_ >= 64 && numel_ <= 4096) || (numel_ >= 32 && numel_ <= 32768 && num_experts_==128 && block_size_==16)) && num_experts_ <= 256 && block_size_ <= 64
+               ? (num_experts_ + 1) * sizeof(int32_t) : 0;
+  }
+
   bool capture_safe() const override { return true; }
 
  protected:

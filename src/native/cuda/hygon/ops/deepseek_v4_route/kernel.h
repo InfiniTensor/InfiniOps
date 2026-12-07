@@ -1,4 +1,5 @@
 #pragma once
+#include "native/cuda/hygon/profiling.h"
 #include <cuda_runtime.h>
 
 #include <cstdlib>
@@ -42,6 +43,10 @@ class Operator<DeepseekV4Route, Device::Type::kHygon> : public DeepseekV4Route {
   }
   void operator()(Tensor x, Opt b, Opt t, Opt h, double s, Tensor w,
                   Tensor i) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kMoeRoute,
+                                           x.data(), stream_, x.size(0));
+#endif
     if (!supports(x, b, t, h, s, w, i))
       throw std::invalid_argument("Invalid DeepSeek V4 routing inputs");
     auto launch = [&](auto tag) {

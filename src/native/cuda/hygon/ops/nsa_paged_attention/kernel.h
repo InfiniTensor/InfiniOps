@@ -1,4 +1,5 @@
 #pragma once
+#include "native/cuda/hygon/profiling.h"
 #include "base/nsa_paged_attention.h"
 #ifndef ENABLE_HYGON_API
 #define INFINI_NSA_LOCAL_HYGON_MACRO
@@ -78,6 +79,11 @@ class Operator<NsaPagedAttention,Device::Type::kHygon> : public NsaPagedAttentio
   bool capture_safe() const override {return true;}
   void operator()(const Tensor q,const Tensor km,const Tensor vm,const Tensor kc,const Tensor vc,const Tensor bt,const Tensor lens,const Tensor gates,
       float scale,int block,int window,int selected,Tensor out) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kNsa,
+                                           q.data(), stream_, q.size(0));
+    profile.SetVariant(2);
+#endif
     Check(q,km,vm,kc,vc,bt,lens,gates,scale,block,window,selected,out);
     if(!supports(q,km,vm,kc,vc,bt,lens,gates,scale,block,window,selected,out))throw std::invalid_argument("Unsupported Hygon NSA attention launch dimensions");
     if(!q.size(0))return;

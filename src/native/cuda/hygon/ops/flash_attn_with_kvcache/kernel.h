@@ -7,6 +7,10 @@
 #include "decode.cuh"
 #include "streaming_decode.cuh"
 #include "gqa_plan.h"
+#if __has_include("q9_images.h")
+#include "q9_plan.h"
+#define INFINIOPS_Q9_KV_AOT
+#endif
 // These macros only spell the existing public overloads, not a second API.
 #define INFINI_HYGON_KVCACHE_PARAMS(Lengths)                               \
   const Tensor q, Tensor k_cache, Tensor v_cache,                          \
@@ -83,7 +87,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 0>
                              window_size, softcap, rotary_interleaved,
                              num_splits, return_softmax_lse, out, softmax_lse) {
     if constexpr (std::is_same_v<Lengths, std::optional<Tensor>>)
-      gqa_=hygon_cache_decode::GqaPlan::Create(q,k_cache,v_cache,*cache_seqlens,*block_table,out);
+      {
+#ifdef INFINIOPS_Q9_KV_AOT
+        q9_=hygon_cache_decode::Q9Plan::Create(q,k_cache,v_cache,*cache_seqlens,*block_table,out);
+        if (!q9_)
+#endif
+          gqa_=hygon_cache_decode::GqaPlan::Create(q,k_cache,v_cache,*cache_seqlens,*block_table,out);
+      }
   }
   template <class Lengths>
   Operator(const Config& config, INFINI_HYGON_KVCACHE_PARAMS(Lengths))
@@ -100,7 +110,11 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 0>
       : Operator(q, k, v, out) {}
   using FlashAttnWithKvcache::operator();
   bool capture_safe() const override { return true; }
-  size_t workspace_size_in_bytes() const override { return gqa_ ? gqa_->Bytes() : 0; }
+  size_t workspace_size_in_bytes() const override {
+#ifdef INFINIOPS_Q9_KV_AOT
+    if (q9_) return q9_->Bytes();
+#endif
+    return gqa_ ? gqa_->Bytes() : 0; }
   void operator()(INFINI_HYGON_KVCACHE_PARAMS(int64_t)) const override {
     throw std::invalid_argument(
         "Hygon native KV decode requires device metadata");
@@ -112,6 +126,15 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 0>
          {q, k_cache, v_cache, out, *cache_seqlens, *block_table})
       if (!t.data())
         throw std::invalid_argument("Null Hygon native KV storage");
+#ifdef INFINIOPS_Q9_KV_AOT
+    if (q9_ && workspace_ && workspace_size_in_bytes_>=q9_->Bytes() &&
+        !(reinterpret_cast<uintptr_t>(workspace_)&15u) &&
+        q9_->Matches(q,k_cache,v_cache,*cache_seqlens,*block_table,out)) {
+      q9_->Run(q,k_cache,v_cache,*cache_seqlens,*block_table,out,
+                float(softmax_scale.value_or(1.0/std::sqrt(double(q.size(3))))),workspace_,stream_);
+      return;
+    }
+#endif
     if (gqa_ && workspace_ && workspace_size_in_bytes_>=gqa_->Bytes() &&
         !(reinterpret_cast<uintptr_t>(workspace_)&15u) &&
         gqa_->Matches(q,k_cache,v_cache,*cache_seqlens,*block_table,out)) {
@@ -192,6 +215,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 0>
   }
 
  private:
+#ifdef INFINIOPS_Q9_KV_AOT
+  std::shared_ptr<hygon_cache_decode::Q9Plan> q9_;
+#endif
   std::shared_ptr<hygon_cache_decode::GqaPlan> gqa_;
   template <class Lengths>
   static Tensor checked_q(INFINI_HYGON_KVCACHE_PARAMS(Lengths)) {
@@ -204,3 +230,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 0>
 }  // namespace infini::ops
 #undef INFINI_HYGON_KVCACHE_PARAMS
 #undef INFINI_HYGON_KVCACHE_VALUES
+
+#ifdef INFINIOPS_Q9_KV_AOT
+#undef INFINIOPS_Q9_KV_AOT
+#endif

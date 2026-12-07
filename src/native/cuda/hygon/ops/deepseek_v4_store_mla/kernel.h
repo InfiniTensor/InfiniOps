@@ -1,6 +1,8 @@
 #ifndef INFINI_OPS_HYGON_DEEPSEEK_V4_STORE_MLA_H_
 #define INFINI_OPS_HYGON_DEEPSEEK_V4_STORE_MLA_H_
 
+#include "native/cuda/hygon/profiling.h"
+#include "native/cuda/hygon/cache_write_audit.h"
 #include <cuda_fp8.h>
 #include <cuda_runtime.h>
 
@@ -21,7 +23,11 @@ static __device__ __forceinline__ uint8_t EncodeScale(float max_abs) {
 
 template <class T>
 static __global__ void Store(const T* kv, const int32_t* slots, uint8_t* pages,
-                      size_t rows, size_t page_count, size_t page_stride, size_t page_tokens) {
+                      size_t rows, size_t page_count, size_t page_stride, size_t page_tokens
+#if defined(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+                      , unsigned long long* audit
+#endif
+                      ) {
   using Convert = Caster<Device::Type::kHygon>;
   constexpr size_t nope_dim = 448, value_bytes = 576;
   __shared__ float max_abs[7][64];
@@ -30,7 +36,12 @@ static __global__ void Store(const T* kv, const int32_t* slots, uint8_t* pages,
   const unsigned lane = threadIdx.x;
   for (size_t row = blockIdx.x; row < rows; row += gridDim.x) {
     const int32_t id = slots[row];
-    if (id < 0 || static_cast<size_t>(id) / page_tokens >= page_count) continue;
+    if (id < 0 || static_cast<size_t>(id) / page_tokens >= page_count) {
+#if defined(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+      if (audit && lane == 0) atomicAdd(audit + 1, 1ULL);
+#endif
+      continue;
+    }
     const auto* input = kv + row * 512;
     for (size_t i = lane; i < nope_dim; i += blockDim.x) {
       max_abs[i / 64][i % 64] = fabsf(Convert::template Cast<float>(input[i]));
@@ -65,6 +76,9 @@ static __global__ void Store(const T* kv, const int32_t* slots, uint8_t* pages,
     }
     if (lane < 8) page[page_tokens * value_bytes + offset * 8 + lane] = lane < 7 ? exponents[lane] : 0;
     __syncthreads();
+#if defined(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+    if (audit && lane == 0) atomicAdd(audit, 1ULL);
+#endif
   }
 }
 }  // namespace v4_store_mla_detail
@@ -94,6 +108,11 @@ class Operator<DeepseekV4StoreMla, Device::Type::kHygon> : public DeepseekV4Stor
   bool capture_safe() const override { return true; }
 
   void operator()(const Tensor kv, const Tensor slots, int64_t page_tokens, Tensor pages) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kCacheWrite,
+                                           kv.data(), stream_, kv.size(0));
+    profile.SetVariant(1);
+#endif
     if (!supports(kv, slots, page_tokens, pages))
       throw std::invalid_argument("DeepSeek V4 raw MLA cache store inputs changed");
     const auto rows = kv.size(0);
@@ -102,7 +121,11 @@ class Operator<DeepseekV4StoreMla, Device::Type::kHygon> : public DeepseekV4Stor
       v4_store_mla_detail::Store<T><<<static_cast<unsigned>(rows < 65535 ? rows : 65535), 128, 0,
                                      static_cast<cudaStream_t>(stream_)>>>(
           static_cast<const T*>(kv.data()), static_cast<const int32_t*>(slots.data()),
-          static_cast<uint8_t*>(pages.data()), rows, pages.size(0), pages.size(1), page_tokens);
+          static_cast<uint8_t*>(pages.data()), rows, pages.size(0), pages.size(1), page_tokens
+#if defined(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+          , cache_write_audit::Counters(0)
+#endif
+          );
     };
     if (kv.dtype() == DataType::kFloat32) launch(float{});
     else launch(__nv_bfloat16{});

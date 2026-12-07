@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdlib>
 #include <cstddef>
 #include <cstdint>
 
@@ -30,7 +31,22 @@ struct Arguments {
   Pages extra;
 };
 
-inline constexpr int kMaxScheduleRows = 8;
+inline constexpr int kMaxScheduleRows = 64;
+inline int partition_capacity(int partitions, int rows, int64_t swa, int64_t extra) {
+    if (rows > 16) {
+        const char* all = std::getenv("INFINIOPS_DSV4_MLA_ALL_SPLITS");
+        if (!all || all[0]!='1' || all[1]!=0 || swa!=128 || extra<0 || extra>512 ||
+            rows>kMaxScheduleRows || partitions<=0) return partitions;
+        // SWA, C128 and C4 need different capacities. Keep schedule producers
+        // and consumers in agreement. At most 64*10 = 640 entries of 32 B.
+        const int logical = rows*(2+(extra+63)/64);
+        return partitions<logical ? logical : partitions;
+    }
+    // 128 SWA and 512 C4 positions, one split per 64 entries; 16*10=160.
+    // Extra grid partitions need no extra physical CU. The scheduler and
+    // operator agree on the same capacity, and use the same ABI storage.
+    return rows>8 && partitions>0 && partitions<rows*10 ? rows*10 : partitions;
+}
 inline constexpr int kMaxSchedulePartitions = 1024;
 inline constexpr size_t kScheduleStorageBytes =
     32 * kMaxSchedulePartitions + 64;

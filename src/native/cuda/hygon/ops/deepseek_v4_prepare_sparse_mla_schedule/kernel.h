@@ -58,6 +58,7 @@ class Operator<DeepseekV4PrepareSparseMlaSchedule, Device::Type::kHygon>
       throw std::invalid_argument(
           "DeepSeek V4 FlashMLA shared schedule inputs are unsupported");
     }
+    partitions_ = hygon_flash_mla::partition_capacity(partitions_,swa_lengths.size(0),swa_index_width,extra_index_width);
   }
 
   bool capture_safe() const override { return true; }

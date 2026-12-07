@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_HYGON_DEEPSEEK_V4_SPARSE_MLA_H_
 #define INFINI_OPS_HYGON_DEEPSEEK_V4_SPARSE_MLA_H_
 
+#include "native/cuda/hygon/profiling.h"
 #include <cuda_runtime.h>
 #include <cstring>
 #include "native/cuda/hygon/flash_mla/bridge.hpp"
@@ -344,6 +345,11 @@ class Operator<DeepseekV4SparseMla, Device::Type::kHygon>
                   const Tensor lengths, const Tensor sink, const std::optional<Tensor> extra,
                   const std::optional<Tensor> extra_indices, const std::optional<Tensor> extra_lengths,
                   int64_t extra_page_size, double scale, Tensor out) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kFlashMla,
+                                           q.data(), stream_, q.size(0));
+    profile.SetVariant(2);
+#endif
     using namespace v4_sparse_mla_detail;
     if (!supports(q, swa, indices, lengths, sink, extra, extra_indices, extra_lengths, extra_page_size, scale, out))
       throw std::invalid_argument("DeepSeek V4 sparse MLA inputs changed");
@@ -351,6 +357,9 @@ class Operator<DeepseekV4SparseMla, Device::Type::kHygon>
     auto second = extra ? pages_for(*extra, *extra_indices, *extra_lengths, extra_page_size) : Pages{};
 #ifdef INFINIOPS_HAVE_HYGON_FLASHMLA
     if (vendor_) {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+      profile.SetVariant(1);
+#endif
       if(!workspace_ || workspace_size_in_bytes_<workspace_bytes_)
         throw std::invalid_argument("DeepSeek V4 FlashMLA workspace changed");
       hygon_flash_mla::run(vendor_arguments(q, sink, out, first, second, workspace_,

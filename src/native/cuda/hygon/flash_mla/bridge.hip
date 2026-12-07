@@ -12,6 +12,12 @@
 #include <cstdlib>
 #include <stdexcept>
 
+// Private kernel symbols; the normal H16 implementation is still linked
+// for ordinary prefill, non-independent scheduling and opt-out.
+#define sparse_fp8 sparse_fp8_ind03
+#include "single/gfx93/decode/sparse_fp8/splitkv_mla_hip.cuh"
+#undef sparse_fp8
+
 namespace infini::ops::hygon_flash_mla {
 namespace {
 constexpr int kDimension = 512;
@@ -84,7 +90,7 @@ Schedule schedule_view(const void* storage, int rows, int partitions) {
 
 __global__ void schedule_independent(const int* swa, const int* extra, int rows, int partitions,
     int swa_width, int extra_width, int max_blocks, DecodingSchedMeta* metadata, int* prefix) {
-    __shared__ int counts[32];
+    __shared__ int counts[kMaxScheduleRows];
     if (threadIdx.x < rows) {
         const int short_length = swa ? swa[threadIdx.x] : swa_width;
         const int extra_length = extra ? extra[threadIdx.x] : extra_width;
@@ -187,14 +193,26 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
                                    work.take<int>(a.rows + 1)};
   const auto stream = static_cast<hipStream_t>(a.stream);
   const unsigned grid = std::min<size_t>((query_count * kDimension + 255) / 256, 65535);
+  const bool direct = kHeads==16 && a.heads==8 && a.swa.index_width==128 &&
+      a.extra.index_width>=0 && a.extra.index_width<=512 &&
+      ((prepared_schedule && a.rows<=64 && enabled("IND03_MLA_H8")) ||
+       (!prepared_schedule && a.rows>=128 && a.rows<=3072 &&
+        enabled("IND03_MLA_H8_PREFILL")));
+  const int active=direct ? 8 : kHeads;
+  if (direct) {
+    query = reinterpret_cast<cutlass::bfloat16_t*>(const_cast<void*>(a.query));
+    output = reinterpret_cast<cutlass::bfloat16_t*>(a.output);
+    sink = const_cast<float*>(a.sink);
+  } else {
   pad_input<kHeads><<<grid,256,0,stream>>>(static_cast<const uint16_t*>(a.query),a.sink,
       reinterpret_cast<uint16_t*>(query),sink,a.rows,a.heads);
   check(hipGetLastError());
 
+  }
   SparseAttnDecodeParams p{};
   p.b=a.rows;
   p.s_q=1;
-  p.h_q=kHeads;
+  p.h_q=active;
   p.h_kv=1;
   p.d_qk=kDimension;
   p.d_v=kDimension;
@@ -211,17 +229,17 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
   p.attn_sink=sink;
   p.lse=lse;
   p.out=output;
-  p.stride_q_b=kHeads*kDimension;
-  p.stride_q_s_q=kHeads*kDimension;
+  p.stride_q_b=active*kDimension;
+  p.stride_q_s_q=active*kDimension;
   p.stride_q_h_q=kDimension;
   p.stride_kv_block=a.swa.page_stride;
   p.stride_kv_row=584;
   p.stride_indices_b=a.swa.index_width;
   p.stride_indices_s_q=a.swa.index_width;
-  p.stride_lse_b=kHeads;
-  p.stride_lse_s_q=kHeads;
-  p.stride_o_b=kHeads*kDimension;
-  p.stride_o_s_q=kHeads*kDimension;
+  p.stride_lse_b=active;
+  p.stride_lse_s_q=active;
+  p.stride_o_b=active*kDimension;
+  p.stride_o_s_q=active*kDimension;
   p.stride_o_h_q=kDimension;
   p.extra_num_blocks=a.extra.blocks;
   p.extra_page_block_size=a.extra.page_tokens;
@@ -234,49 +252,74 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
   p.stride_extra_indices_b=a.extra.index_width;
   p.stride_extra_indices_s_q=a.extra.index_width;
   p.stream=stream;
-  const auto independent = independent_blocks(
+  const auto independent = !prepared_schedule && a.rows>8 ? 0 : independent_blocks(
       a.rows, a.partitions, a.swa.index_width, a.extra.index_width);
   p.num_sm_parts=independent ? a.rows * independent : a.partitions;
   p.tile_scheduler_metadata_ptr = schedule.metadata;
   p.num_splits_ptr = schedule.splits;
   p.lse_accum=lse_accum;
   p.o_accum=out_accum;
-  p.stride_lse_accum_split=kHeads;
-  p.stride_lse_accum_s_q=kHeads;
-  p.stride_o_accum_split=kHeads*kDimension;
-  p.stride_o_accum_s_q=kHeads*kDimension;
+  p.stride_lse_accum_split=active;
+  p.stride_lse_accum_s_q=active;
+  p.stride_o_accum_split=active*kDimension;
+  p.stride_o_accum_s_q=active*kDimension;
   p.stride_o_accum_h_q=kDimension;
-  if (!prepared_schedule) {
+  if (!prepared_schedule && a.rows>8) {
+    launch_schedule(a.rows,a.partitions,a.swa.index_width,a.extra.index_width,
+        a.swa.lengths,a.extra.lengths,schedule,stream);
+  } else if (!prepared_schedule) {
     launch_selected_schedule(a.rows, a.partitions, a.swa.index_width,
         a.extra.index_width, a.swa.lengths, a.extra.lengths, schedule, stream);
   }
-  gfx93::decode::sparse_fp8::run_flash_splitkv_mla_fp8_sparse_kernel<ModelType::MODEL1,kHeads>(p);
+  const bool single=kHeads==16 && a.heads==8 && prepared_schedule && independent>0
+      && independent<=10 && a.rows<=64 && a.swa.index_width==128 && a.swa.page_tokens==256
+      && (!a.extra.data || a.extra.page_tokens==64 || a.extra.page_tokens==2)
+      && enabled("IND03_MLA_TILE");
+  if (single)
+    gfx93::decode::sparse_fp8_ind03::KernelTemplate<ModelType::MODEL1,16,false>::run(p);
+  else
+    gfx93::decode::sparse_fp8::run_flash_splitkv_mla_fp8_sparse_kernel<ModelType::MODEL1,kHeads>(p);
 
   CombineParams combine{};
   combine.b=a.rows;
   combine.s_q=1;
-  combine.h_q=kHeads;
+  combine.h_q=active;
   combine.d_v=kDimension;
   combine.lse=lse;
   combine.out=output;
-  combine.stride_lse_b=kHeads;
-  combine.stride_lse_s_q=kHeads;
-  combine.stride_o_b=kHeads*kDimension;
-  combine.stride_o_s_q=kHeads*kDimension;
+  combine.stride_lse_b=active;
+  combine.stride_lse_s_q=active;
+  combine.stride_o_b=active*kDimension;
+  combine.stride_o_s_q=active*kDimension;
   combine.stride_o_h_q=kDimension;
   combine.lse_accum=lse_accum;
   combine.o_accum=out_accum;
-  combine.stride_lse_accum_split=kHeads;
-  combine.stride_lse_accum_s_q=kHeads;
-  combine.stride_o_accum_split=kHeads*kDimension;
-  combine.stride_o_accum_s_q=kHeads*kDimension;
+  combine.stride_lse_accum_split=active;
+  combine.stride_lse_accum_s_q=active;
+  combine.stride_o_accum_split=active*kDimension;
+  combine.stride_o_accum_s_q=active*kDimension;
   combine.stride_o_accum_h_q=kDimension;
   combine.tile_scheduler_metadata_ptr = schedule.metadata;
   combine.num_splits_ptr = schedule.splits;
-  combine.num_sm_parts=a.partitions;
+  // gfx9/decode/combine/combine.hip uses num_sm_parts solely as
+  // the MAX_SPLITS selector (upper bound *per query*, supported up to
+  // 240). Each independent query has <=10 splits. Retain the M=16
+  // specialization to preserve arithmetic. Actual prefix offsets and
+  // all logical partitions stay intact in the decode grid and storage.
+  combine.num_sm_parts=prepared_schedule && independent && a.rows>16
+      && independent<=10 ? 160 : a.partitions;
+  // Independent schedules: one split per 64 positions, at most
+  // 2 SWA + 8 compressed splits. The combine dispatch selects the template
+  // by the maximum per-query span; prefix sums still cover the whole grid.
+  if (prepared_schedule && independent>0 && independent<=10 &&
+      enabled("IND03_MLA_SMALL_LSE")) combine.num_sm_parts=32;
   combine.attn_sink=sink;
   combine.stream=stream;
   gfx9::decode::run_flash_mla_combine_kernel<cutlass::bfloat16_t>(combine);
+  if (direct) {
+    check(hipGetLastError());
+    return;
+  }
   unpad_output<kHeads><<<grid,256,0,stream>>>(reinterpret_cast<const uint16_t*>(output),
       static_cast<uint16_t*>(a.output),a.rows,a.heads);
   check(hipGetLastError());
@@ -289,7 +332,14 @@ bool use_compact_heads(const Arguments& a) {
 }
 
 void run(const Arguments& a) {
-  if (use_compact_heads(a)) run_impl<16>(a, nullptr);
+  // Only the non-scheduled prefill path with ordinary TP8 geometry.
+  // Keep all rows, pages and the original scheduler. Decrease the count
+  // of zero-padded heads from 56 to 8, without packing separate calls.
+  const bool compact_prefill = a.heads==8 && a.rows>=128 && a.rows<=3072
+      && a.swa.index_width==128 && a.extra.index_width>=0 && a.extra.index_width<=512
+      && enabled("INFINIOPS_DSV4_FLASHMLA_H16")
+      && enabled("IND03_MLA_PREFILL_H16");
+  if (use_compact_heads(a) || compact_prefill) run_impl<16>(a, nullptr);
   else if (enabled("INFINIOPS_DSV4_MLA_ALL_SPLITS") ||
            enabled("INFINIOPS_DSV4_MLA_INDEPENDENT_SPLITS"))
     run_impl<64>(a, nullptr);
@@ -306,7 +356,9 @@ void prepare_schedule(int rows, int partitions, int swa_width, int extra_width,
 void run_with_schedule(const Arguments& a, const void* schedule) {
   if (!schedule)
     throw std::invalid_argument("FlashMLA shared schedule is missing");
-  if (use_compact_heads(a)) run_impl<16>(a, schedule);
+  if (use_compact_heads(a) || (a.heads<=16 && a.rows>16 &&
+       a.rows<=kMaxScheduleRows && enabled("INFINIOPS_DSV4_FLASHMLA_H16")))
+    run_impl<16>(a, schedule);
   else run_impl<64>(a, schedule);
 }
 } // namespace infini::ops::hygon_flash_mla

@@ -811,7 +811,9 @@ __device__ void KernelTemplate<MODEL_TYPE, NUM_HEADS, PREDECODED>::compute_attn_
                                         Shape<Int<BLOCK_M>, Int<HEAD_DIM_V>>{},
                                         make_stride(params.stride_o_h_q, _1{}));
         if (params.attn_sink != nullptr) {
-            float rAttn_sink = __ldg((float*)params.attn_sink + start_head_idx + lane_idx % 16); 
+            const int sink_head = start_head_idx + lane_idx % 16;
+            float rAttn_sink = sink_head < params.h_q
+                ? __ldg((float*)params.attn_sink + sink_head) : 0.0f;
             if (flash::is_positive_infinity(rAttn_sink))
             {
                 for (int i = 0; i < size(acc_o); i++)
@@ -1092,6 +1094,3 @@ void run_flash_splitkv_mla_fp8_sparse_kernel(const SparseAttnDecodeParams &param
 }
 
 }
-
-
-

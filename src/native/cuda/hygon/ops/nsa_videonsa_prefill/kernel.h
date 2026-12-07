@@ -1,4 +1,5 @@
 #pragma once
+#include "native/cuda/hygon/profiling.h"
 #include "base/nsa_videonsa_prefill.h"
 #include "base/nsa_videonsa_selector.h"
 #include <cstdint>
@@ -35,6 +36,11 @@ template<> class Operator<NsaVideonsaPrefill,Device::Type::kHygon>:public NsaVid
  size_t workspace_size_in_bytes() const override{return plan_.workspace;}
  bool capture_safe() const override{return true;}
  void operator()(const Tensor q,const Tensor k,const Tensor v,const Tensor gc,const Tensor gs,const Tensor gw,int top,int block,int window,Tensor out) const override{
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kNsa,
+                                           q.data(), stream_, q.size(0));
+    profile.SetVariant(1);
+#endif
   Check(q,k,v,gc,gs,gw,top,block,window,out);
   if(!workspace_||workspace_size_in_bytes_<plan_.workspace||reinterpret_cast<uintptr_t>(workspace_)%256)throw std::invalid_argument("VideoNSA prefill requires sufficient 256-aligned workspace");
   const auto& m=plan_;auto ptr=[&](int i){return static_cast<void*>(static_cast<unsigned char*>(workspace_)+m.offsets[i]);};const int blocks=(m.t+m.block-1)/m.block;constexpr float scale=0x1.6a09e6p-4f;

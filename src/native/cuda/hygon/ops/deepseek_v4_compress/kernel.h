@@ -130,6 +130,7 @@ static constexpr unsigned kC128HeadDim = 512;
 static constexpr unsigned kC128Window = 128;
 static constexpr unsigned kC128Tiles = kC128HeadDim / kC128ChannelsPerBlock;
 
+template<bool SkipEmpty>
 static __global__ void PoolC128Short(const float* projection, const float* ape,
                                      const int32_t* sources, const float* state,
                                      float* out, size_t input_rows,
@@ -139,6 +140,15 @@ static __global__ void PoolC128Short(const float* projection, const float* ape,
   __shared__ float products[kC128Groups][kC128ChannelsPerBlock];
 
   const size_t row = blockIdx.x / kC128Tiles;
+  if constexpr (SkipEmpty) {
+    const bool valid = threadIdx.x < kC128Window &&
+        sources[row*kC128Window + threadIdx.x] != -1;
+    if (!__syncthreads_or(valid)) {
+      if (threadIdx.x < kC128ChannelsPerBlock)
+        out[blockIdx.x*kC128ChannelsPerBlock+threadIdx.x] = 0.0f;
+      return;
+    }
+  }
   const unsigned channel_lane = threadIdx.x % kC128ChannelsPerBlock;
   const unsigned group_lane = threadIdx.x / kC128ChannelsPerBlock;
   const size_t channel =
@@ -185,6 +195,51 @@ static __global__ void PoolC128Short(const float* projection, const float* ape,
   out[row * kC128HeadDim + channel] = sum == 0.0f ? 0.0f : total / sum;
 }
 
+// A C4 output consists of one group of eight values for each channel.
+ // Use four independent blocks per row rather than serializing four
+ // channel tiles and carrying sixteen groups in scratch. The checkpoint
+ // bias layout, accumulation order, exponential and final division match Pool.
+static __global__ void PoolC4Tile(const float* projection, const float* ape,
+    const int32_t* sources, const float* state, float* out, size_t rows,
+    size_t state_rows, bool checkpoint_ape, bool exact_exp) {
+  const unsigned row=blockIdx.x/4;
+  const unsigned tile=(blockIdx.x%4)*128;
+  const unsigned ch=tile+threadIdx.x;
+  const int32_t* ids=sources+row*8;
+  const bool valid=threadIdx.x<8 && ids[threadIdx.x]!=-1;
+  if (!__syncthreads_or(valid)) {
+    out[row*512+ch]=0.0f;
+    return;
+  }
+  float values[8], scores[8], maximum=-INFINITY;
+#pragma unroll
+  for (unsigned i=0;i<8;++i) {
+    ReadSource(projection,state,ape,ids[i],rows,state_rows,512,2048,i,ch,true,
+               checkpoint_ape,values[i],scores[i]);
+    maximum=fmaxf(maximum,scores[i]);
+  }
+  float total=0.0f, sum=0.0f;
+  if (maximum!=-INFINITY) {
+#pragma unroll
+    for (unsigned i=0;i<8;++i) {
+      if (scores[i]==-INFINITY) continue;
+      const float delta=scores[i]-maximum;
+      const float weight=exact_exp ? expf(delta) : FastExp(delta);
+      total=fmaf(values[i],weight,total);
+      sum+=weight;
+    }
+    const float merge=FastExp(maximum-maximum);
+    total=fmaf(total,merge,0.0f);
+    sum=fmaf(sum,merge,0.0f);
+  }
+  out[row*512+ch]=sum==0.0f ? 0.0f : total/sum;
+}
+
+static inline bool wide_pool_flag(const char* name) {
+  const char* p=std::getenv(name);
+  return p && p[0]=='1' && p[1]==0;
+}
+
 template<class T>
 static __global__ void Update(const T* projection, const int32_t* slots, float* state,
                               size_t input_rows, size_t state_rows, size_t width) {
@@ -219,7 +274,8 @@ class Operator<DeepseekV4Compress, Device::Type::kHygon> : public DeepseekV4Comp
         state.size(1) != projection.size(1) ||
         (!sources.size(0) &&
          (window != 128 || projection.dtype() != DataType::kFloat32 ||
-          projection.size(0) < 2 || projection.size(0) > 4)) ||
+          projection.size(0) < 2 || projection.size(0) >
+              (v4_compress_detail::wide_pool_flag("IND03_C128_BATCH_STATE") ? 64u : 4u))) ||
         (ape.shape() != Tensor::Shape{window, dim} &&
          (window != 8 || ape.shape() != Tensor::Shape{4, 2 * dim})) ||
         out.size(0) != sources.size(0) ||
@@ -257,7 +313,26 @@ class Operator<DeepseekV4Compress, Device::Type::kHygon> : public DeepseekV4Comp
       if (out.size(0) != 0) {
         bool use_short_c128 = false;
         if constexpr (std::is_same_v<T, float>) {
-          if (sources.size(1) == kC128Window && out.size(1) == kC128HeadDim &&
+          const bool wide=projection.size(0)>4 && projection.size(0)<=64 &&
+              out.size(0)<=64 && out.size(1)==512;
+          if (wide && sources.size(1)==128 &&
+              (wide_pool_flag("IND03_POOL64") || wide_pool_flag("IND03_POOL64_C128"))) {
+            PoolC128Short<true><<<static_cast<unsigned>(out.size(0))*kC128Tiles,
+                       kC128ChannelsPerBlock*kC128GroupWorkers,0,stream>>>(
+                data,static_cast<const float*>(ape.data()),
+                static_cast<const int32_t*>(sources.data()),state_data,
+                static_cast<float*>(out.data()),projection.size(0),state.size(0));
+            use_short_c128=true;
+          } else if (wide && sources.size(1)==8 &&
+              (wide_pool_flag("IND03_POOL64") || wide_pool_flag("IND03_POOL64_C4"))) {
+            // "decode" requests the alternate exponential only for M=1.
+            PoolC4Tile<<<static_cast<unsigned>(out.size(0))*4,128,0,stream>>>(
+                data,static_cast<const float*>(ape.data()),
+                static_cast<const int32_t*>(sources.data()),state_data,
+                static_cast<float*>(out.data()),projection.size(0),state.size(0),
+                ape.size(0)==4,wide_pool_flag("INFINIOPS_DSV4_C4_EXACT_EXP"));
+            use_short_c128=true;
+          } else if (sources.size(1) == kC128Window && out.size(1) == kC128HeadDim &&
               projection.size(0) <= 4 && out.size(0) <= 4) {
             const bool enabled = [] {
               const char* value = std::getenv("INFINIOPS_V4_C128_POOL_SHORT");
@@ -265,7 +340,7 @@ class Operator<DeepseekV4Compress, Device::Type::kHygon> : public DeepseekV4Comp
             }();
             use_short_c128 = enabled;
             if (use_short_c128) {
-              PoolC128Short<<<static_cast<unsigned>(out.size(0)) * kC128Tiles,
+              PoolC128Short<false><<<static_cast<unsigned>(out.size(0)) * kC128Tiles,
                               kC128ChannelsPerBlock * kC128GroupWorkers, 0,
                               stream>>>(
                   data, static_cast<const float*>(ape.data()),

@@ -51,8 +51,25 @@ std::vector<at::Tensor> FlashAttnVarlen::Call(
   auto k_work = k.contiguous();
   auto v_work = v.contiguous();
 
-  if (block_table.has_value() && k.dim() == 4 && v.dim() == 4) {
-    constexpr int64_t kPageSize = 64;
+  if (block_table.has_value() && block_table->dim()==2 && block_table->size(0)==1
+      && k.dim()==4 && k.size(1)>0 && v.sizes()==k.sizes() && q.size(0)>0
+      && block_table->size(1)*k.size(1)>=q.size(0) &&
+      v.dim()==4 && q.dim()==3 && cu_seqlens_q.numel()==2 &&
+      cu_seqlens_k.numel()==2 && at::equal(cu_seqlens_q,cu_seqlens_k)) {
+    const auto n=q.size(0);
+    const auto np=(n+k.size(1)-1)/k.size(1);
+    auto pages=block_table->select(0,0).narrow(0,0,np).to(at::kLong);
+    auto pack=[&](const at::Tensor& cache){
+        return cache.index_select(0,pages).flatten(0,1).narrow(0,0,n).contiguous();
+    };
+    k_work=pack(k);
+    v_work=pack(v);
+    max_seqlen_k=max_seqlen_q;
+    block_table.reset();
+  } else if (block_table.has_value() && k.dim() == 4 && v.dim() == 4) {
+    // Keep 64-page layouts available for the general path.
+    const int64_t kPageSize = k.size(1) == 256 && q.dim() == 3
+        && q.size(1) == 8 && q.size(2) == 128 && k.size(2) == 1 ? 128 : 64;
     const int64_t num_blocks = k.size(0);
     const int64_t block_size = k.size(1);
     const int64_t num_kv_heads = k.size(2);

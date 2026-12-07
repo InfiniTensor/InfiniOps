@@ -1,5 +1,7 @@
 #pragma once
 
+#include "native/cuda/hygon/profiling.h"
+#include "native/cuda/hygon/cache_write_audit.h"
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -44,7 +46,11 @@ static __global__ void Store(const float* input, const float* weight,
                              const Position* positions, const float* frequencies,
                              const int32_t* slots, float epsilon, size_t frequency_rows,
                              size_t page_tokens, size_t page_count, size_t page_stride,
-                             uint8_t* pages) {
+                             uint8_t* pages
+#if defined(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+                      , unsigned long long* audit
+#endif
+                      ) {
   constexpr auto kDev = Device::Type::kHygon;
   using Convert = Caster<kDev>;
   constexpr unsigned kNope = 448, kRope = 64, kWidth = 512, kValueBytes = 576;
@@ -52,7 +58,12 @@ static __global__ void Store(const float* input, const float* weight,
   const auto slot = slots[row];
   const auto position = positions[row];
   if (slot < 0 || size_t(slot) / page_tokens >= page_count ||
-      position < 0 || size_t(position) >= frequency_rows) return;
+      position < 0 || size_t(position) >= frequency_rows) {
+#if defined(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+    if (audit && threadIdx.x == 0) atomicAdd(audit + 1, 1ULL);
+#endif
+    return;
+  }
   const auto* pooled = input + size_t(row) * kWidth;
   float sum;
   if constexpr (ReferenceRms) {
@@ -99,6 +110,12 @@ static __global__ void Store(const float* input, const float* weight,
       if (pair_index == 0) exponents[7] = 0;
     }
   }
+#if defined(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+  if (audit) {
+    __syncthreads();
+    if (threadIdx.x == 0) atomicAdd(audit, 1ULL);
+  }
+#endif
 }
 
 }  // namespace v4_store_compressed_detail
@@ -137,6 +154,11 @@ class Operator<DeepseekV4StoreCompressed, Device::Type::kHygon> : public Deepsee
   void operator()(const Tensor pooled, const Tensor weight, const Tensor positions,
                   const Tensor frequencies, const Tensor slots, float epsilon,
                   int64_t page_tokens, Tensor pages) const override {
+#if defined(INFINI_OPS_ENABLE_HYGON_PROFILING)
+    hygon_profiling::OperatorScope profile(hygon_profiling::Operation::kCacheWrite,
+                                           pooled.data(), stream_, pooled.size(0));
+    profile.SetVariant(3);
+#endif
     if (!supports(pooled, weight, positions, frequencies, slots, epsilon, page_tokens, pages))
       throw std::invalid_argument("DeepSeek V4 fused compressed store inputs changed");
     const auto stream = static_cast<cudaStream_t>(stream_);
@@ -158,7 +180,11 @@ class Operator<DeepseekV4StoreCompressed, Device::Type::kHygon> : public Deepsee
           static_cast<const Position*>(positions.data()),
           static_cast<const float*>(frequencies.data()), static_cast<const int32_t*>(slots.data()),
           epsilon, frequencies.size(0), page_tokens, pages.size(0), pages.size(1),
-          static_cast<uint8_t*>(pages.data()));
+          static_cast<uint8_t*>(pages.data())
+#if defined(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
+          , cache_write_audit::Counters(2)
+#endif
+          );
     };
     const auto dispatch = [&](auto position) {
       if (reference_rms) {

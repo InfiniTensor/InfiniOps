@@ -69,6 +69,15 @@ class Operator<PerChannelQuantI8, Device::Type::kHygon>
             static_cast<float*>(scale.data()), x.size(0));
         return;
       }
+      if (x.size(0)<=65535 && x.size(1)==8192 &&
+          (reinterpret_cast<uintptr_t>(x.data())%(4*sizeof(T)))==0 &&
+          (reinterpret_cast<uintptr_t>(packed.data())%4)==0 &&
+          x.dtype()==DataType::kBFloat16) {
+        QuantizePackedReplay<T,8192,512><<<unsigned(x.size(0)),512,0,static_cast<cudaStream_t>(stream_)>>>(
+          static_cast<const T*>(x.data()),static_cast<int8_t*>(packed.data()),
+          static_cast<float*>(scale.data()),x.size(0));
+        return;
+      }
       // Single-row blocks retain values and use packed output. Oversized grids
       // and unaligned views keep the generic/fixed-width contract below.
       if (x.size(0) <= 65535 &&
