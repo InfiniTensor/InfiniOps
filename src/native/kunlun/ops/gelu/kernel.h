@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_GELU_KERNEL_H_
 #define INFINI_OPS_KUNLUN_GELU_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 
 #include "base/gelu.h"
@@ -17,7 +18,7 @@ class Operator<Gelu, Device::Type::kKunlun> : public Gelu {
   static bool supports(const Tensor input, const std::string approximate,
                        Tensor out) {
     (void)input;
-    (void)approximate;
+    if (approximate != "none" && approximate != "tanh") return false;
     switch (out.dtype()) {
       case DataType::kFloat32:
       case DataType::kFloat16:
@@ -30,10 +31,8 @@ class Operator<Gelu, Device::Type::kKunlun> : public Gelu {
 
   Operator(const Tensor input, const std::string approximate, Tensor out)
       : Gelu{input, approximate, out} {
-    if (approximate_ != "none" && approximate_ != "tanh") {
-      throw std::runtime_error(
-          "kunlun gelu: only approximate in {none, tanh} is supported");
-    }
+    assert((approximate_ == "none" || approximate_ == "tanh") &&
+           "kunlun gelu: only approximate in {none, tanh} is supported");
     d_metadata_ = detail::KunlunUploadUnaryMeta(
         input_shape_, out_shape_, input_strides_, out_strides_, d_input_shape_,
         d_out_shape_, d_input_strides_, d_out_strides_);

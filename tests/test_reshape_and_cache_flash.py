@@ -238,9 +238,12 @@ def test_reshape_and_cache_flash_mla_latent_pair(
     """
     if device != "cuda" or implementation_index != 0:
         pytest.skip("MLA latent pair is served by the NVIDIA CUDA provider")
-    # Commit-level kunlun vendor kernel has no MLA latent-pair instantiation;
-    # the 576/512 support lands with the 021 work.
-    pytest.skip("kunlun reshape_and_cache MLA latent pair lands with 021")
+    # The kunlun vendor kernel has no MLA latent-pair instantiation (576/512
+    # lands with the 021 work) — skip there only, so NVIDIA environments run.
+    if infini.ops.ReshapeAndCacheFlash.active_implementation_indices(
+        "kunlun"
+    ) and not infini.ops.ReshapeAndCacheFlash.active_implementation_indices("nvidia"):
+        pytest.skip("kunlun reshape_and_cache MLA latent pair lands with 021")
 
     num_tokens, num_heads = 5, 1
     key_size, value_size = 576, 512
@@ -313,9 +316,14 @@ def test_reshape_and_cache_flash_mla_pair_rejected_off_cuda_family(
     value_cache = torch.randn((2, 4, 1, 512), dtype=torch.float16, device=device)
     scale = torch.ones((), dtype=torch.float32, device=device)
 
-    if device in ("cuda", "musa"):
-        # `cuda` covers the whole CUDA-family (NVIDIA, MetaX, Moore, ...);
-        # its kernels read each tensor with its own head size.
+    if device == "musa" or (
+        device == "cuda"
+        and infini.ops.ReshapeAndCacheFlash.active_implementation_indices("nvidia")
+    ):
+        # The CUDA-family (NVIDIA, MetaX, Moore, ...) kernels read each
+        # tensor with its own head size. A platform that only *masquerades*
+        # as cuda (torch_xmlir mapping XPUs onto torch.cuda) has no
+        # NVIDIA provider and must take the rejection path below.
         infini.ops.reshape_and_cache_flash(
             key,
             value,

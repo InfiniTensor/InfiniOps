@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_SEPARATE_TABLE_ROPE_KERNEL_H_
 #define INFINI_OPS_KUNLUN_SEPARATE_TABLE_ROPE_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 
 #include "base/separate_table_rope.h"
@@ -40,11 +41,9 @@ class Operator<SeparateTableRope, Device::Type::kKunlun>
   void operator()(const Tensor input, const Tensor positions,
                   const Tensor sin_table, const Tensor cos_table, bool is_neox,
                   Tensor out) const override {
-    if (positions.dtype() != DataType::kInt64) {
-      throw std::invalid_argument(
-          "kunlun separate_table_rope requires int64 positions; the kernel "
-          "reads the table as int64 without conversion");
-    }
+    assert(positions.dtype() == DataType::kInt64 &&
+           "kunlun separate_table_rope requires int64 positions; the kernel "
+           "reads the table as int64 without conversion");
     if (input.numel() == 0) {
       return;
     }

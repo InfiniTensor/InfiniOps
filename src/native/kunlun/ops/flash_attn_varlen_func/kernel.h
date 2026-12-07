@@ -2,6 +2,7 @@
 #define INFINI_OPS_KUNLUN_FLASH_ATTN_VARLEN_FUNC_KERNEL_H_
 
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include "base/flash_attn_varlen_func.h"
 #include "native/kunlun/elementwise_common.h"  // KunlunDtypeTag
 #include "native/kunlun/launch2_declarations.h"
+#include "native/kunlun/scratch_cache.h"
 
 // Vendor `libxpu_flash_attention.so` (torch_xmlir package) implements varlen
 // prefill attention (`baidu::xpu::xfa::flash_attention_context_vllm`): q is
@@ -26,9 +28,7 @@
 #include <xpu/refactor/core/dtype.h>
 #include <xpu/xdnn_types.h>
 
-namespace baidu {
-namespace xpu {
-namespace xfa {
+namespace baidu::xpu::xfa {
 
 template <typename T_Q, typename T_K, typename T_V, typename T_BIAS,
           typename T_O, typename T_GEMM0, typename T_GEMM1, typename T_EW,
@@ -52,9 +52,7 @@ int flash_attention_context_vllm(
     std::int64_t swa_left_size, std::int64_t swa_right_size, T_EW* softmax_lse,
     bool unpadded_lse);
 
-}  // namespace xfa
-}  // namespace xpu
-}  // namespace baidu
+}  // namespace baidu::xpu::xfa
 
 namespace infini::ops {
 
@@ -121,6 +119,17 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
             softmax_lse, s_dmask)) {
       return false;
     }
+    // The gather kernels address the cache head-major within a block
+    // ([block][head][page][dim], KL_CACHE_HEAD_MAJOR_DEVICE == 1, the
+    // physical layout the vendor reshape_and_cache writes and the unit
+    // tests declare through HND permute views; k/v are 4D
+    // [blocks, page, heads, dim]) — a cache whose strides contradict the
+    // head-major addressing would be silently misread; demand the HND
+    // stride pattern explicitly.
+    const auto cache_hnd = [](const Tensor& c) {
+      return c.stride(3) == 1 && c.stride(2) == c.size(1) * c.size(3) &&
+             c.stride(1) == c.size(3);
+    };
     // The vendor kernel writes a dense packed output; a strided output view
     // would be silently misplaced (the base only pins the last stride).
     const bool out_dense = out.stride(0) == out.size(1) * out.size(2) &&
@@ -133,9 +142,10 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
       return (reinterpret_cast<uintptr_t>(t.data()) & 0x7) == 0;
     };
     // MLA-style v dim != q dim would silently corrupt the packed kernels.
-    return out_dense && q.size(2) % 4 == 0 && k.size(-1) == q.size(2) &&
-           v.size(-1) == q.size(2) && word_aligned(q) && word_aligned(k) &&
-           word_aligned(v) && word_aligned(out) &&
+    return cache_hnd(k) && cache_hnd(v) && out_dense && q.size(2) % 4 == 0 &&
+           k.size(-1) == q.size(2) && v.size(-1) == q.size(2) &&
+           word_aligned(q) && word_aligned(k) && word_aligned(v) &&
+           word_aligned(out) &&
            (q.dtype() == DataType::kBFloat16 ||
             q.dtype() == DataType::kFloat16);
   }
@@ -154,16 +164,16 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
     if (alibi_slopes || dropout_p != 0.0 || softcap != 0.0 || deterministic ||
         return_attn_probs || softmax_lse || s_dmask ||
         window_size != std::vector<int64_t>{-1, -1}) {
-      throw std::invalid_argument(
-          "kunlun FlashAttnVarlenFunc received an unsupported option");
+      assert(false &&
+             "kunlun FlashAttnVarlenFunc received an unsupported "
+             "option");
     }
-    // supports() rejects dense varlen (no paged KV cache), but dispatch can
-    // still route here when this is the only active implementation on the
-    // device — guard instead of dereferencing an absent optional.
-    if (!block_table) {
-      throw std::invalid_argument(
-          "kunlun FlashAttnVarlenFunc requires a paged KV cache (block_table)");
-    }
+    // supports() rejects dense varlen (no paged KV cache); the dispatcher
+    // consults supports() before constructing, so a null block_table never
+    // reaches here — assert instead of dereferencing an absent optional.
+    assert(block_table &&
+           "kunlun FlashAttnVarlenFunc requires a paged KV cache "
+           "(block_table)");
 
     const int64_t batch = cu_seqlens_q.size(0) - 1;
     const int64_t head_num = q.size(1);
@@ -238,20 +248,16 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
       }
     }
     const int64_t kv_elems = kv_tokens * kv_head_num * head_dim;
-    thread_local void* kv_scratch = nullptr;
-    thread_local int64_t kv_scratch_cap = 0;
-    if (kv_scratch_cap < kv_elems) {
-      if (kv_scratch) Runtime<Device::Type::kKunlun>::Free(kv_scratch);
-      kv_scratch = nullptr;
-      kv_scratch_cap = 0;
-      void* raw = nullptr;
-      // K and V both live in this scratch: 2 caches x 2 bytes/elem (the
-      // f32 path allocates separately — supports() admits only bf16/f16).
-      if (xpu_malloc(&raw, kv_elems * 2 * 2) != 0) {
-        return -1002;
-      }
-      kv_scratch = raw;
-      kv_scratch_cap = kv_elems;
+    // Per-stream scratch arenas (thread x stream keyed): a shared
+    // thread_local buffer would let stream B overwrite it while stream A's
+    // queued kernels still read it; Acquire drains before freeing an
+    // evicted block (xpu_free has no implicit fence on the P800).
+    // K and V both live in this scratch: 2 caches x 2 bytes/elem (the
+    // f32 path allocates separately — supports() admits only bf16/f16).
+    void* kv_scratch =
+        kunlun_scratch::Acquire(stream, (size_t)kv_elems * 2 * 2, "var_kv");
+    if (kv_scratch == nullptr) {
+      return -1002;
     }
     void* k_dense = kv_scratch;
     void* v_dense = static_cast<char*>(kv_scratch) +
@@ -284,18 +290,10 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
       const int64_t heads = q.size(1);
       const int64_t dim = q.size(2);
       const int64_t q_elems = tokens * heads * dim;
-      thread_local void* q_scratch = nullptr;
-      thread_local int64_t q_scratch_cap = 0;
-      if (q_scratch_cap < q_elems) {
-        if (q_scratch) Runtime<Device::Type::kKunlun>::Free(q_scratch);
-        q_scratch = nullptr;
-        q_scratch_cap = 0;
-        void* raw = nullptr;
-        if (xpu_malloc(&raw, q_elems * sizeof(T)) != 0) {
-          return -1002;
-        }
-        q_scratch = raw;
-        q_scratch_cap = q_elems;
+      void* q_scratch =
+          kunlun_scratch::Acquire(stream, q_elems * sizeof(T), "var_q");
+      if (q_scratch == nullptr) {
+        return -1002;
       }
       long long shape[3] = {tokens, heads, dim};
       long long in_strides[3] = {q.stride(0), q.stride(1), q.stride(2)};
@@ -309,18 +307,10 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
     int kvh_vendor = (int)kv_head_num;
     if (head_num != kv_head_num) {
       const int64_t ext_elems = kv_tokens * head_num * head_dim;
-      thread_local void* kv_ext = nullptr;
-      thread_local int64_t kv_ext_cap = 0;
-      if (kv_ext_cap < ext_elems * 2) {
-        if (kv_ext) Runtime<Device::Type::kKunlun>::Free(kv_ext);
-        kv_ext = nullptr;
-        kv_ext_cap = 0;
-        void* raw = nullptr;
-        if (xpu_malloc(&raw, ext_elems * 2 * 2) != 0) {
-          return -1002;
-        }
-        kv_ext = raw;
-        kv_ext_cap = ext_elems * 2;
+      void* kv_ext =
+          kunlun_scratch::Acquire(stream, (size_t)ext_elems * 2 * 2, "var_ext");
+      if (kv_ext == nullptr) {
+        return -1002;
       }
       char* k_ext = static_cast<char*>(kv_ext);
       char* v_ext = k_ext + ext_elems * 2;

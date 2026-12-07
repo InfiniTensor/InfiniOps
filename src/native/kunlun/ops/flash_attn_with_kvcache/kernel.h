@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_FLASH_ATTN_WITH_KVCACHE_KERNEL_H_
 #define INFINI_OPS_KUNLUN_FLASH_ATTN_WITH_KVCACHE_KERNEL_H_
 
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -28,9 +29,7 @@
 #include <xpu/refactor/core/dtype.h>
 #include <xpu/xdnn_types.h>
 
-namespace baidu {
-namespace xpu {
-namespace xfa {
+namespace baidu::xpu::xfa {
 
 // The older non-xft paged entry (`flash_api.h` line ~298): context_len as a
 // raw device pointer, no host-side VectorParam.
@@ -150,9 +149,7 @@ int paged_attention_xft(
     const T* key_cache_zeros, const T* value_cache_scales,
     const T* value_cache_zeros, float* out_maxptr, std::int64_t v_head_dim);
 
-}  // namespace xfa
-}  // namespace xpu
-}  // namespace baidu
+}  // namespace baidu::xpu::xfa
 
 namespace infini::ops {
 
@@ -236,8 +233,18 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     // (the base only pins the last stride).
     const bool paged = block_table.has_value();
     const int64_t page_size = static_cast<int64_t>(k_cache.size(1));
-    const bool cache_dense = k_cache.stride(2) == k_cache.size(3) &&
-                             v_cache.stride(2) == v_cache.size(3);
+    // The gather kernels and the vendor xft entry address the cache as
+    // head-major within a block: [block][head][page][dim]
+    // (KL_CACHE_HEAD_MAJOR_DEVICE == 1, the physical layout the vendor
+    // reshape_and_cache writes and the unit tests declare through HND
+    // permute views). A cache whose strides contradict the head-major
+    // addressing would be silently misread — demand the HND stride
+    // pattern explicitly.
+    const auto cache_hnd = [](const Tensor& c) {
+      return c.stride(3) == 1 && c.stride(2) == c.size(1) * c.size(3) &&
+             c.stride(1) == c.size(3);
+    };
+    const bool cache_dense = cache_hnd(k_cache) && cache_hnd(v_cache);
     // The vendor kernel writes a dense [batch, 1, heads, dim] output; a
     // strided output view would be silently misplaced.
     // out may be an unsqueeze singleton view ([batch, 1, heads, dim] with
@@ -336,9 +343,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     // length cannot express a batch). Forwarding an empty tensor would
     // silently drop the caller's value, so fail loudly instead.
     (void)cache_seqlens;
-    throw std::invalid_argument(
-        "kunlun flash_attn_with_kvcache requires tensor cache_seqlens; the "
-        "scalar overload is not supported");
+    assert(false &&
+           "kunlun flash_attn_with_kvcache requires tensor "
+           "cache_seqlens; the scalar overload is not supported");
   }
 
   void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
@@ -355,9 +362,12 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
                   const bool rotary_interleaved, const int64_t num_splits,
                   const bool return_softmax_lse, Tensor out,
                   std::optional<Tensor> softmax_lse) const override {
-    Validate(k, v, rotary_cos, rotary_sin, cache_batch_idx, cache_leftpad,
-             alibi_slopes, window_size, softcap, num_splits, return_softmax_lse,
-             softmax_lse);
+    const std::vector<int64_t> kFullWindow{-1, -1};
+    assert(!k && !v && !rotary_cos && !rotary_sin && !cache_batch_idx &&
+           !cache_leftpad && !alibi_slopes && window_size == kFullWindow &&
+           softcap == 0.0 && num_splits == 0 && !return_softmax_lse &&
+           !softmax_lse &&
+           "kunlun FlashAttnWithKvcache received an unsupported option");
 
     // [batch, 1, heads, dim] vendor BLHD decode layout.
     const int64_t batch = q.size(0);
@@ -407,7 +417,12 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     // caller may pass a split view of the fused-QKV output whose sequence
     // stride spans Q+K+V, so compact non-dense inputs first.
     const T* query = static_cast<const T*>(q.data());
-    if (q.stride(1) != q.size(2) * q.size(3) ||
+    // The vendor kernel advances between batches by heads*dim elements, so
+    // stride(0) must match too — a fused-QKV split view with
+    // strides [512, 256, 64, 1] passes the inner-axis checks but would be
+    // read at the wrong batch offsets without compaction.
+    if (q.stride(0) != q.size(2) * q.size(3) ||
+        q.stride(1) != q.size(2) * q.size(3) ||
         q.stride(2) != static_cast<int64_t>(q.size(3)) || q.stride(3) != 1) {
       const int64_t batch = q.size(0);
       const int64_t heads = q.size(2);
@@ -421,23 +436,17 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
       // Device-side strided compaction (LaunchCopy takes HOST metadata
       // and uploads it inside MakeMeta — no stream-ordered hazard, unlike
       // the 28 blocking D2H xpu_memcpy calls this replaces).
-      thread_local T* q_dense_dev = nullptr;
-      thread_local int64_t q_dense_cap = 0;
+      // Per-stream scratch arenas (thread x stream keyed): a shared
+      // thread_local buffer would let stream B overwrite it while stream
+      // A's queued kernels still read it; Acquire drains before freeing
+      // an evicted block (xpu_free has no implicit fence on the P800).
       const int64_t q_elems = batch * heads * dim;
-      if (q_dense_cap < q_elems) {
-        // xpu_free reclaims without fencing (measured on the
-        // P800); drain the stream before the scratch goes back.
-        if (q_dense_dev) xpu_wait(static_cast<XPUStream>(stream));
-        if (q_dense_dev) xpu_free(q_dense_dev);
-        q_dense_dev = nullptr;
-        q_dense_cap = 0;
-        void* raw = nullptr;
-        if (xpu_malloc(&raw, q_elems * sizeof(T)) != 0) {
-          return -1002;
-        }
-        q_dense_dev = static_cast<T*>(raw);
-        q_dense_cap = q_elems;
+      void* q_dense_raw =
+          kunlun_scratch::Acquire(stream, q_elems * sizeof(T), "xfa_qdense");
+      if (q_dense_raw == nullptr) {
+        return -1002;
       }
+      T* q_dense_dev = static_cast<T*>(q_dense_raw);
       {
         // Treat q as [batch, heads, dim] with per-axis strides.
         const long long qc_shape[3] = {batch, heads, dim};
@@ -591,21 +600,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     // head_num * clen_max, and the score writes then overrun the heap.
     const size_t dec_bytes = (size_t)kv_gather_elems * 4 * 2 +
                              (size_t)batch * head_num * clen_max * 4;
-    thread_local void* dec_scratch = nullptr;
-    thread_local size_t dec_cap = 0;
-    if (dec_cap < dec_bytes) {
-      // xpu_free reclaims without fencing (measured on the
-      // P800); drain the stream before the scratch goes back.
-      if (dec_scratch) xpu_wait(static_cast<XPUStream>(stream));
-      if (dec_scratch) xpu_free(dec_scratch);
-      dec_scratch = nullptr;
-      dec_cap = 0;
-      void* raw = nullptr;
-      if (xpu_malloc(&raw, dec_bytes) != 0) {
-        return -1002;
-      }
-      dec_scratch = raw;
-      dec_cap = dec_bytes;
+    void* dec_scratch = kunlun_scratch::Acquire(stream, dec_bytes, "xfa_dec");
+    if (dec_scratch == nullptr) {
+      return -1002;
     }
     // Gather lands in a kv-sized staging half; the GQA broadcast writes
     // the q-head-expanded half. In-place broadcast would overwrite unread
@@ -621,35 +618,31 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     // [batch, CT, kvh, dim] — one page run per batch — so batch b's
     // pages start at b * (CT / block_size); build one table covering
     // every batch (batch * ceil(CT / block_size) entries).
-    thread_local int* ident = nullptr;
-    thread_local int64_t ident_cap = 0;
     int64_t pages_per_batch = 0;
-    if (block_table_ptr == nullptr) {
+    const bool used_identity_table = block_table_ptr == nullptr;
+    if (used_identity_table) {
       pages_per_batch =
           ((int64_t)max_context_len + block_size - 1) / block_size;
       const int64_t ident_pages = batch * pages_per_batch;
-      if (ident_cap < ident_pages) {
-        // xpu_free reclaims without fencing (measured on the
-        // P800); drain the stream before the scratch goes back.
-        if (ident) xpu_wait(static_cast<XPUStream>(stream));
-        if (ident) xpu_free(ident);
-        ident = nullptr;
-        ident_cap = 0;
-        void* raw = nullptr;
-        if (xpu_malloc(&raw, (size_t)ident_pages * sizeof(int)) != 0) {
-          return -1002;
-        }
-        ident = static_cast<int*>(raw);
-        ident_cap = ident_pages;
-        std::vector<int> ident_h((size_t)ident_pages);
-        for (int64_t i = 0; i < ident_pages; ++i) {
-          ident_h[(size_t)i] = (int)i;
-        }
-        if (xpu_memcpy(ident, ident_h.data(), (size_t)ident_pages * sizeof(int),
-                       XPU_HOST_TO_DEVICE) != 0) {
-          return -1000;
-        }
+      // The identity table lives in the per-stream arena and is re-uploaded
+      // every call: skipping the upload on a capacity hit would let stream
+      // B read stream A's (possibly freed) table. The extra small
+      // synchronous H2D is the accepted cost of stream isolation.
+      void* ident_raw = kunlun_scratch::Acquire(
+          stream, (size_t)ident_pages * sizeof(int), "xfa_ident");
+      if (ident_raw == nullptr) {
+        return -1002;
       }
+      int* ident = static_cast<int*>(ident_raw);
+      std::vector<int> ident_h((size_t)ident_pages);
+      for (int64_t i = 0; i < ident_pages; ++i) {
+        ident_h[(size_t)i] = (int)i;
+      }
+      if (xpu_memcpy(ident, ident_h.data(), (size_t)ident_pages * sizeof(int),
+                     XPU_HOST_TO_DEVICE) != 0) {
+        return -1000;
+      }
+      block_table_ptr = ident;
     }
     for (int64_t b = 0; b < batch; ++b) {
       const int clen =
@@ -661,9 +654,12 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
         return -1004;
       }
 
-      const int* bt_row = block_table_ptr != nullptr
-                              ? block_table_ptr + b * max_blocks_per_seq
-                              : ident + b * pages_per_batch;
+      // The identity-table branch above guaranteed a non-null table; its
+      // rows are packed per batch (pages_per_batch), a caller table is
+      // strided by max_blocks_per_seq.
+      const int64_t bt_stride =
+          used_identity_table ? pages_per_batch : max_blocks_per_seq;
+      const int* bt_row = block_table_ptr + b * bt_stride;
       T* k_b = k_ext + b * clen_max * head_num * head_dim;
       T* v_b = v_ext + b * clen_max * head_num * head_dim;
       T* o_b = o + b * head_num * head_dim;
@@ -692,26 +688,6 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     }
     xpu_wait(static_cast<XPUStream>(stream));
     return 0;
-  }
-
-  static void Validate(const std::optional<Tensor>& k,
-                       const std::optional<Tensor>& v,
-                       const std::optional<Tensor>& rotary_cos,
-                       const std::optional<Tensor>& rotary_sin,
-                       const std::optional<Tensor>& cache_batch_idx,
-                       const std::optional<Tensor>& cache_leftpad,
-                       const std::optional<Tensor>& alibi_slopes,
-                       const std::vector<int64_t>& window_size, double softcap,
-                       int64_t num_splits, bool return_softmax_lse,
-                       const std::optional<Tensor>& softmax_lse) {
-    if (k.has_value() || v.has_value() || rotary_cos.has_value() ||
-        rotary_sin.has_value() || cache_batch_idx.has_value() ||
-        cache_leftpad.has_value() || alibi_slopes.has_value() ||
-        window_size != std::vector<int64_t>{-1, -1} || softcap != 0.0 ||
-        num_splits != 0 || return_softmax_lse || softmax_lse.has_value()) {
-      throw std::invalid_argument(
-          "kunlun FlashAttnWithKvcache received an unsupported option");
-    }
   }
 
   static baidu::xpu::api::Context* VendorContext() {

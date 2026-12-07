@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_SOFTMAX_KERNEL_H_
 #define INFINI_OPS_KUNLUN_SOFTMAX_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 
 #include "base/softmax.h"
@@ -22,8 +23,7 @@ class Operator<Softmax, Device::Type::kKunlun> : public Softmax {
 
   static bool supports(const Tensor input, const int64_t dim,
                        const std::optional<DataType> dtype, const Tensor out) {
-    (void)dtype;
-    (void)out;
+    if (dtype.has_value() && *dtype != out.dtype()) return false;
     if (!input.IsContiguous() || !out.IsContiguous()) return false;
     // Row-walk kernel reduces the last dimension only.
     return input.ndim() == 1 || dim == -1 || dim == (int64_t)input.ndim() - 1;
@@ -37,31 +37,26 @@ class Operator<Softmax, Device::Type::kKunlun> : public Softmax {
     if (row_count_ == 0 || dim_size_ == 0) {
       return;
     }
-    if (dtype.has_value() && *dtype != out_type_) {
-      throw std::runtime_error("kunlun softmax: dtype conversion unsupported");
-    }
+    assert((!dtype.has_value() || *dtype == out_type_) &&
+           "kunlun softmax: dtype conversion unsupported");
     // Inner-row layout: stride over the reduced dim must be 1 for the
     // row-walk kernel; the row stride comes from input_strides_[-1]...
     // input_strides_[-1] is the reduced dim's stride. Row-to-row stride is
     // input_strides_[-2] when ndim >= 2.
-    if (input_strides_.back() != 1 || out_strides_.back() != 1) {
-      throw std::runtime_error(
-          "kunlun softmax: reduced dim must have stride 1");
-    }
+    assert(input_strides_.back() == 1 && out_strides_.back() == 1 &&
+           "kunlun softmax: reduced dim must have stride 1");
     // The row-walk kernel addresses row r at r * row_stride, which is only
     // the true base of every row when the outer dims tile back-to-back:
     // for ndim >= 3, require the full outer layout to be contiguous-folded
     // (row stride == reduced dim). Otherwise a [B,S,H,D] view with
     // non-uniform row spacing would be silently misread.
-    if (out_shape_.size() >= 3 &&
-        (input_strides_[input_strides_.size() - 2] !=
-             static_cast<Tensor::Stride>(dim_size_) ||
-         out_strides_[out_strides_.size() - 2] !=
-             static_cast<Tensor::Stride>(dim_size_))) {
-      throw std::runtime_error(
-          "kunlun softmax: outer dims must fold to uniform rows "
-          "(contiguous outer layout)");
-    }
+    assert((out_shape_.size() < 3 ||
+            (input_strides_[input_strides_.size() - 2] ==
+                 static_cast<Tensor::Stride>(dim_size_) &&
+             out_strides_[out_strides_.size() - 2] ==
+                 static_cast<Tensor::Stride>(dim_size_))) &&
+           "kunlun softmax: outer dims must fold to uniform rows "
+           "(contiguous outer layout)");
     const Tensor::Stride in_row_stride =
         input_strides_.size() >= 2 ? input_strides_[input_strides_.size() - 2]
                                    : 0;

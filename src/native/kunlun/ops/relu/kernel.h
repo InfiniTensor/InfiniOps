@@ -1,3 +1,4 @@
+#include <cassert>
 #ifndef INFINI_OPS_KUNLUN_RELU_KERNEL_H_
 #define INFINI_OPS_KUNLUN_RELU_KERNEL_H_
 
@@ -65,7 +66,6 @@ class Operator<Relu, Device::Type::kKunlun> : public Relu {
   // The base domain includes u8/int16 lanes the kunlun kernels never
   // instantiate; gate them here so dispatch skips instead of throwing.
   static bool supports(const Tensor input, Tensor out) {
-    (void)input;
     switch (out.dtype()) {
       case DataType::kFloat32:
       case DataType::kFloat16:
@@ -73,10 +73,19 @@ class Operator<Relu, Device::Type::kKunlun> : public Relu {
       case DataType::kInt16:
       case DataType::kInt32:
       case DataType::kInt64:
-        return true;
+        break;
       default:
         return false;
     }
+    // The overlapping in-place path snapshots the input through the fixed
+    // rank-8 host metadata arrays: reject overlapping pairs above rank 8
+    // up front (the dynamic strided path has no rank limit).
+    if (input.ndim() > 8) {
+      const auto [input_begin, input_end] = StorageByteRange(input);
+      const auto [out_begin, out_end] = StorageByteRange(out);
+      if (input_begin < out_end && out_begin < input_end) return false;
+    }
+    return true;
   }
 
   Operator(const Tensor input, Tensor out) : Relu{input, out} {
@@ -123,11 +132,7 @@ class Operator<Relu, Device::Type::kKunlun> : public Relu {
       long long in_strides[8];
       long long dense_strides[8];
       long long run = 1;
-      if (ndim_ > 8) {
-        Backend::Free(input_copy);
-        throw std::runtime_error(
-            "kunlun: relu overlapping snapshot exceeds rank 8");
-      }
+      assert(ndim_ <= 8 && "kunlun: relu overlapping snapshot exceeds rank 8");
       for (std::size_t i = ndim_; i-- > 0;) {
         in_shape[i] = (long long)input_shape_[i];
         in_strides[i] = (long long)input_strides_[i];

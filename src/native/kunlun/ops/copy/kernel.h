@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_COPY_KERNEL_H_
 #define INFINI_OPS_KUNLUN_COPY_KERNEL_H_
 
+#include <cassert>
 #include <cstring>
 #include <stdexcept>
 
@@ -19,12 +20,39 @@ class Operator<Copy, Device::Type::kKunlun> : public Copy {
 
   bool capture_safe() const override { return true; }
 
+  // Same-device raw element move; ranks above 8 exceed the metadata
+  // capacity, and a differing source dtype would be byte-reinterpreted
+  // by the copy kernels. The dispatcher rejects unsupported metadata
+  // before the operator is constructed.
+  static bool supports(const Tensor src, bool non_blocking, Tensor out) {
+    (void)non_blocking;
+    if (src.device() != out.device()) {
+      return false;
+    }
+    if (src.dtype() != out.dtype()) {
+      return false;
+    }
+    if (out.numel() != 0 && out.ndim() > 8) {
+      return false;
+    }
+    const int element_size = out.element_size();
+    return element_size == 2 || element_size == 4 || element_size == 8;
+  }
+
   void operator()(const Tensor src, const bool non_blocking,
                   Tensor out) const override {
     (void)non_blocking;
     if (output_size_ == 0) {
       return;
     }
+    // Guaranteed by supports(); re-checked for a direct caller.
+    assert(src.device() == out.device() && src.dtype() == out.dtype() &&
+           "kunlun copy: device/dtype mismatch");
+    assert(out.ndim() <= 8 && "kunlun copy: rank exceeds 8");
+    const int element_size_check = out.element_size();
+    assert((element_size_check == 2 || element_size_check == 4 ||
+            element_size_check == 8) &&
+           "kunlun copy: unsupported element size");
     auto* stream = static_cast<XPUStream>(stream_ ? stream_ : nullptr);
 
     // The flat path copies `output_size_` linear elements from `src`; it is

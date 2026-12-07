@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_TRIL_KERNEL_H_
 #define INFINI_OPS_KUNLUN_TRIL_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 
 #include "base/tril.h"
@@ -14,6 +15,11 @@ template <>
 class Operator<Tril, Device::Type::kKunlun> : public Tril {
  public:
   using Tril::Tril;
+
+  static bool supports(const Tensor input, const int64_t diagonal, Tensor out) {
+    (void)diagonal;
+    return detail::KunlunTriangularSupports(input, out);
+  }
 
   bool capture_safe() const override { return true; }
 

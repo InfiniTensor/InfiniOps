@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_ARGMAX_KERNEL_H_
 #define INFINI_OPS_KUNLUN_ARGMAX_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 
 #include "base/argmax.h"
@@ -39,10 +40,8 @@ class Operator<Argmax, Device::Type::kKunlun> : public Argmax {
 
   void operator()(const Tensor input, const std::optional<int64_t> dim,
                   const bool keepdim, Tensor out) const override {
-    if (!supports(input, dim, keepdim, out)) {
-      throw std::runtime_error(
-          "kunlun argmax: unsupported shape/dtype (1D-2D contiguous only)");
-    }
+    assert(supports(input, dim, keepdim, out) &&
+           "kunlun argmax: unsupported shape/dtype (1D-2D contiguous only)");
     auto* stream = static_cast<XPUStream>(stream_ ? stream_ : nullptr);
     const int tag = detail::KunlunDtypeTag(input_type_);
     const unsigned long long rows =

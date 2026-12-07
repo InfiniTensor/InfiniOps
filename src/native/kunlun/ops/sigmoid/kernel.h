@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_SIGMOID_KERNEL_H_
 #define INFINI_OPS_KUNLUN_SIGMOID_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 #include <vector>
 
@@ -18,11 +19,14 @@ template <>
 class Operator<Sigmoid, Device::Type::kKunlun> : public Sigmoid {
  public:
   using Sigmoid::Sigmoid;
-
   bool capture_safe() const override { return true; }
 
   static bool supports(const Tensor input, Tensor out) {
     (void)input;
+    // The metadata kernel caps rank at 8.
+    if (out.ndim() > 8) {
+      return false;
+    }
     switch (out.dtype()) {
       case DataType::kFloat32:
       case DataType::kFloat16:
@@ -62,7 +66,7 @@ class Operator<Sigmoid, Device::Type::kKunlun> : public Sigmoid {
       return;
     }
     if (ndim_ > 8) {
-      throw std::runtime_error("kunlun sigmoid: rank exceeds 8");
+      assert(false && "kunlun sigmoid: rank exceeds 8");
     }
     kunlun_launch::LaunchSigmoidStrided(
         tag, out.data(), input.data(),

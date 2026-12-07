@@ -53,13 +53,6 @@ def test_gemm(
         device == "cuda"
         and infini.ops.Gemm.active_implementation_indices("kunlun")
         and not infini.ops.Gemm.active_implementation_indices("nvidia")
-        and (trans_a or trans_b)
-    ):
-        pytest.skip("kunlun gemm does not exercise the transposed-input paths")
-    if (
-        device == "cuda"
-        and infini.ops.Gemm.active_implementation_indices("kunlun")
-        and not infini.ops.Gemm.active_implementation_indices("nvidia")
         and y_strides is not None
         and not (
             len(y_strides) == 1

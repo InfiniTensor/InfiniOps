@@ -12,6 +12,20 @@ namespace infini::ops {
 template <>
 class Operator<SiluAndMul, Device::Type::kKunlun> : public SiluAndMul {
  public:
+  // Only f32/f16/bf16 are instantiated; anything else falls through to
+  // another provider instead of failing inside the kernel launch.
+  static bool supports(const Tensor input, Tensor out) {
+    switch (out.dtype()) {
+      case DataType::kFloat32:
+      case DataType::kFloat16:
+      case DataType::kBFloat16:
+        break;
+      default:
+        return false;
+    }
+    return input.dtype() == out.dtype();
+  }
+
   Operator(const Tensor input, Tensor out) : SiluAndMul{input, out} {
     // Upload full shape/stride metadata for the Nd fallback path.
     using Backend = Runtime<Device::Type::kKunlun>;

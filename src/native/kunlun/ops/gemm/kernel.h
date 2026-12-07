@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_GEMM_KERNEL_H_
 #define INFINI_OPS_KUNLUN_GEMM_KERNEL_H_
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include "native/kunlun/elementwise_common.h"    // kunlun_launch::LaunchCast
 #include "native/kunlun/launch2_declarations.h"  // LaunchFill
 #include "native/kunlun/runtime_.h"
+#include "native/kunlun/scratch_cache.h"
 
 namespace infini::ops {
 
@@ -31,6 +33,37 @@ class Operator<Gemm, Device::Type::kKunlun>
 
   bool capture_safe() const override { return true; }
 
+  // Layout conditions the dispatcher can reject before construction:
+  // contiguous output, 2D/3D operands, uniform dtype (bf16->f32 C excepted
+  // by the caller upcasting into the f32 workspace). Resource and vendor
+  // failures stay as runtime errors in operator().
+  static bool supports(const Tensor a, const Tensor b,
+                       const std::optional<Tensor> c,
+                       std::optional<float> alpha, std::optional<float> beta,
+                       std::optional<int> trans_a, std::optional<int> trans_b,
+                       Tensor y) {
+    (void)alpha;
+    (void)beta;
+    (void)trans_a;
+    (void)trans_b;
+    if (!y.IsContiguous()) {
+      return false;
+    }
+    if (a.strides().size() != 2 || b.strides().size() != 2) {
+      if (a.strides().size() != 3 || b.strides().size() != 3 ||
+          y.strides().size() != 3) {
+        return false;
+      }
+    }
+    if (a.dtype() != b.dtype() || y.dtype() != a.dtype()) {
+      // bf16 A/B with an f32 C is the one mixed form the wrapper serves
+      // (f32 workspace round trip); anything else is rejected.
+      return a.dtype() == DataType::kBFloat16 && c.has_value() &&
+             c->dtype() == DataType::kFloat32 && y.dtype() == a.dtype();
+    }
+    return true;
+  }
+
   void operator()(const Tensor a, const Tensor b, const std::optional<Tensor> c,
                   std::optional<float> alpha, std::optional<float> beta,
                   std::optional<int> trans_a, std::optional<int> trans_b,
@@ -39,8 +72,12 @@ class Operator<Gemm, Device::Type::kKunlun>
     // input not supported yet" upstream); the bias arrives here as the `c`
     // argument, so work from the function arguments, not the base members.
     const float beta_arg = beta.value_or(0.0f);
-    (void)trans_a;
-    (void)trans_b;
+    // The transpose flags flow into RunBlasCore, where the BLAS op is
+    // derived from (layout, flag) jointly — mirroring the CUDA reference's
+    // GetOpA/GetOpB, which fold trans_a/trans_b into the op instead of
+    // pre-transposing memory.
+    const bool flag_a = trans_a.value_or(0) != 0;
+    const bool flag_b = trans_b.value_or(0) != 0;
     if (!y.IsContiguous()) {
       throw std::runtime_error("kunlun gemm: output must be contiguous");
     }
@@ -61,7 +98,7 @@ class Operator<Gemm, Device::Type::kKunlun>
       // f16/f32: native BLAS path straight into y, then y += beta * c
       // (only beta == 1 with bias c; other betas throw — the fused op is
       //  not worth a second kernel for the 0/1 cases the suite exercises).
-      RunBlasCore(a, b, y.data(), /*c_is_f32=*/false);
+      RunBlasCore(a, b, y.data(), /*c_is_f32=*/false, flag_a, flag_b);
       // beta_ is the base-class member folded by EffectiveBeta(), which
       // hard-drops beta (asserts !c and returns 0) — the real beta only
       // arrives as the operator() argument.
@@ -105,26 +142,21 @@ class Operator<Gemm, Device::Type::kKunlun>
     const bool vendor_direct = vendor_shape_ok;
     if (y_type_ == DataType::kBFloat16 &&
         (beta_arg == 0.0f || !c.has_value()) && vendor_direct) {
-      RunBlasCore(a, b, y.data(), /*c_is_f32=*/false);
+      RunBlasCore(a, b, y.data(), /*c_is_f32=*/false, flag_a, flag_b);
       return;
     }
     // Reuse the workspace across calls: xpu_malloc/free is a synchronous
     // driver round trip that serializes the submission pipeline when it
-    // happens inside a long async kernel stream.
-    static thread_local void* ws_cache = nullptr;
-    static thread_local std::size_t ws_cap = 0;
-    void* y_f32 = nullptr;
-    if (ws_cap < out_elems * sizeof(float)) {
-      if (ws_cache) Runtime<Device::Type::kKunlun>::Free(ws_cache);
-      ws_cache = nullptr;
-      ws_cap = 0;
-      if (Backend::Malloc(&ws_cache, out_elems * sizeof(float)) !=
-          Backend::kSuccess) {
-        throw std::runtime_error("kunlun gemm: f32 workspace alloc failed");
-      }
-      ws_cap = out_elems * sizeof(float);
+    // happens inside a long async kernel stream. The per-stream arena
+    // (thread x stream keyed) keeps a second stream from zeroing/GEMM-ing
+    // into the buffer while the first stream's final Cast still reads it;
+    // growth evicts only after draining the owning stream (xpu_free has
+    // no implicit fence on the P800).
+    void* y_f32 = kunlun_scratch::Acquire(stream_ ? stream_ : nullptr,
+                                          out_elems * sizeof(float), "gemm_ws");
+    if (y_f32 == nullptr) {
+      throw std::runtime_error("kunlun gemm: f32 workspace alloc failed");
     }
-    y_f32 = ws_cache;
     if (beta_arg != 0.0f && c.has_value()) {
       // C = beta * c: up-cast c to the f32 workspace, scaling if beta != 1.
       if (!c->IsContiguous() || (unsigned long long)c->numel() != out_elems) {
@@ -144,7 +176,7 @@ class Operator<Gemm, Device::Type::kKunlun>
                                 stream_ ? stream_ : nullptr);
     }
     {
-      RunBlasCore(a, b, y_f32, /*c_is_f32=*/true);
+      RunBlasCore(a, b, y_f32, /*c_is_f32=*/true, flag_a, flag_b);
       kunlun_launch::LaunchCast(/*f32 in*/ 0, /*bf16 out*/ 2, y.data(), y_f32,
                                 out_elems, stream_ ? stream_ : nullptr);
     }
@@ -206,26 +238,15 @@ class Operator<Gemm, Device::Type::kKunlun>
         elems, 1, true, true, true, 1.0, stream_ ? stream_ : nullptr);
   }
 
-  void RunBlasBf16(const Tensor& a, const Tensor& b, void* y_f32) const {
-    RunBlasCore(a, b, y_f32, /*c_is_f32=*/true);
-  }
-
   // BLAS call for the InfiniOps Gemm contract y[M,N] = a[M,K] @ b[K,N]
-  // (alpha/beta handled by the caller). Column-major view: C[N,M] with
-  // ldc = y.stride(-1). With B = a's memory (row-major [M,K] = col-major
-  // [K,M], ldb = a.stride(-2)) the product C = op_a(A) @ op_b(B) needs
-  // op_a(A) = [N,K] from b's memory:
-  //   b row-major [K,N] (stride(-1)==1): memory IS col-major [N,K] ->
-  //     op_a = N, lda = b.stride(-2).
-  //   b permute view [K,N] with stride(-2)==1 (InfiniLM linear weights,
-  //     memory = row-major weight [N,K] = col-major [K,N]): op_a = T turns
-  //     it into [N,K], lda = b.stride(-1) = K.
-  // B side: a row-major (stride(-1)==1) gives col-major [K,M] with op_b=N;
-  // a col-major (stride(-2)==1) gives op_b=T, ldb = a.stride(-1).
-  // When c_is_f32, C dtype is R_32F (bf16 A/B path); otherwise it matches
-  // the compute dtype (f16/f32 native paths).
-  void RunBlasCore(const Tensor& a, const Tensor& b, void* y_out,
-                   bool c_is_f32) const {
+  // (alpha/beta handled by the caller). BLAS consumes column-major
+  // memory: y row-major is col-major C[N,M] with ldc = y.stride(-1),
+  // A = b's memory, B = a's memory. The op/ld derivation lives inside
+  // (layout x transpose flag) below; when c_is_f32, C dtype is R_32F
+  // (bf16 A/B path), otherwise it matches the compute dtype
+  // (f16/f32 native paths).
+  void RunBlasCore(const Tensor& a, const Tensor& b, void* y_out, bool c_is_f32,
+                   bool flag_a = false, bool flag_b = false) const {
     using BL = Blas<Device::Type::kKunlun>;
     const auto handle = this->GetHandle();
     if (BL::BlasSetStream(handle, static_cast<typename BL::Stream>(stream_)) !=
@@ -233,21 +254,27 @@ class Operator<Gemm, Device::Type::kKunlun>
       throw std::runtime_error("kunlun gemm: setting stream failed");
     }
 
-    // BLAS A carries the [n, k] matrix of b (y = a @ b^T semantics).
-    // xBLAS rejects op=N on an [m_arg, k] A whose leading dim is smaller
-    // than m_arg (the permute-view case, probed standalone), so A is always
-    // expressed as the col-major [k, n] of b's memory with op=T:
-    //   b row-major [n, k] (contiguous): ld = stride(-2) = k.
-    //   b permute view [k, n] (stride(-2)==1, InfiniLM linear): the memory
-    //     as col-major [k, n] has ld = stride(-1) = k. op=T then computes
-    //     A^T = the [n, k] matrix read at stride(-1) — verified equal to
-    //     a @ b on the P800.
+    // BLAS A carries the [n, k] matrix of b (y = a @ b^T semantics, y
+    // row-major = col-major C = A @ B). op_a/op_b are derived from
+    // (layout, transpose flag) jointly — the same fold the CUDA reference
+    // does in GetOpA/GetOpB's swap branch, with the layout predicate
+    // inverted because A here is b's memory:
+    //   op_a = (b.stride(-1)==1) == flag_b ? OP_T : OP_N
+    //   op_b = (a.stride(-1)==1) == flag_a ? OP_T : OP_N
+    // A transposed flag on a row-major operand turns op N->T (the
+    // committor case: contiguous a/b with trans_a/trans_b set); a
+    // transposed VIEW already flips the stride predicate, so a set flag
+    // flips it back to N — the memory is the transpose already.
     const bool b_row_major = b.stride(-1) == 1;
-    auto op_a = b_row_major ? BL::BLAS_OP_N : BL::BLAS_OP_T;
-    const int lda_b = b_row_major ? (int)b.stride(-2) : (int)b.stride(-1);
-    // a.stride(-1)==1 means row-major [M,K] = col-major [K,M]: op N.
-    // Otherwise a is col-major [M,K] already: op T.
-    auto op_b = a.stride(-1) == 1 ? BL::BLAS_OP_N : BL::BLAS_OP_T;
+    auto op_a = (b_row_major == flag_b) ? BL::BLAS_OP_T : BL::BLAS_OP_N;
+    auto op_b = ((a.stride(-1) == 1) == flag_a) ? BL::BLAS_OP_T : BL::BLAS_OP_N;
+    // A transposition flips only the logical op, never the storage: the
+    // leading dim is max(stride(-2), stride(-1)) under all four
+    // (layout x flag) combinations (the CUDA/base convention). Branching
+    // ld on the derived op would pick the wrong stride once the flag
+    // flips the op.
+    const int lda = std::max((int)b.stride(-2), (int)b.stride(-1));
+    const int ldb = std::max((int)a.stride(-2), (int)a.stride(-1));
 
     auto dt_a = BlasUtils<Device::Type::kKunlun>::GetDataType(b_type_);
     auto dt_b = BlasUtils<Device::Type::kKunlun>::GetDataType(a_type_);
@@ -265,13 +292,6 @@ class Operator<Gemm, Device::Type::kKunlun>
     const int mm = (int)y_size_m();  // y.size(-2)
     const int nn = (int)y_size_n();  // y.size(-1)
     const int kk = (int)k_;
-    const int lda = lda_b;
-    // BLAS reads the op_b operand as col-major [K,M]: element (k,m) at
-    // base + k + m*ldb. A row-major a (stride(-1)==1, op_b=N) matches with
-    // ldb = a.stride(-2); a col-major a (stride(-2)==1, op_b=T) needs
-    // B(k,m) = a(m,k) = base + k*stride(-1) + m, i.e. ldb = a.stride(-1).
-    const int ldb =
-        (op_b == BL::BLAS_OP_N) ? (int)a.stride(-2) : (int)a.stride(-1);
     const int ldc = (int)ldy_;
     const long long sa = batch_stride_b_;
     const long long sb = batch_stride_a_;

@@ -17,13 +17,15 @@ template <>
 class Operator<Sub, Device::Type::kKunlun> : public Sub {
  public:
   using Sub::Sub;
-
   // Dtype contract mirror of add.
   static bool supports(const Tensor input, const Tensor other,
                        const double alpha, Tensor out) {
     (void)input;
     (void)other;
-    (void)alpha;
+    // Only the alpha == 1 form is instantiated on this backend.
+    if (alpha != 1.0) {
+      return false;
+    }
     switch (out.dtype()) {
       case DataType::kFloat32:
       case DataType::kFloat16:
@@ -50,9 +52,7 @@ class Operator<Sub, Device::Type::kKunlun> : public Sub {
     }
     [[maybe_unused]] HostRangeScope host_range_backend_submit{
         HostRangeLayer::kBackendSubmit};
-    if (alpha != 1.0) {
-      throw std::runtime_error("kunlun sub: only alpha == 1.0 is supported");
-    }
+    assert(alpha == 1.0 && "kunlun sub: only alpha == 1.0 is supported");
 
     auto* stream = static_cast<XPUStream>(stream_ ? stream_ : nullptr);
     const int tag = detail::KunlunDtypeTag(out_type_);

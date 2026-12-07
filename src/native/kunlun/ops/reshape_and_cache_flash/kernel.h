@@ -8,6 +8,7 @@
 
 #include "base/reshape_and_cache_flash.h"
 #include "native/kunlun/launch2_declarations.h"
+#include "native/kunlun/scratch_cache.h"
 
 // Vendor `libapiinfer.so` (Kunlun inference kernel library; shipped in the
 // vLLM-XPU wheel, `vllm_xpu/so/`) exposes a paged KV-cache scatter with the
@@ -57,13 +58,27 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kKunlun>
                        const Tensor& v_scale, const std::string& mode,
                        const Tensor& key_cache, const Tensor& value_cache) {
     // The base `SupportsCommon` already enforces the canonical FA layout
-    // (`[blocks, block, heads, dim]`, contiguous, unit last stride,
+    // (`[blocks, block, heads, dim]` logical shape, unit last stride,
     // int64 slots, float32 scales). Kunlun adds a dtype restriction to the
-    // 16-bit cache types the vendor kernel instantiates.
+    // 16-bit cache types the vendor kernel instantiates. The PHYSICAL
+    // intra-block layout is this backend's own vendor contract
+    // (KL_CACHE_HEAD_MAJOR_DEVICE == 1: the vendor kernel writes and reads
+    // [block][head][page][dim] offsets derived from sizes — a tensor's
+    // declared strides never reach the vendor). The HND stride pattern
+    // below is how a caller DECLARED that physical contract since day one
+    // (the engine hands over opaque pool views, the unit tests construct
+    // HND-physical permute views): a cache whose strides contradict the
+    // head-major addressing would be silently written to the wrong
+    // offsets.
+    const auto cache_hnd = [](const Tensor& c) {
+      return c.stride(3) == 1 && c.stride(2) == c.size(1) * c.size(3) &&
+             c.stride(1) == c.size(3);
+    };
     return SupportsCommon(key, value, slots, k_scale, v_scale, mode, key_cache,
                           value_cache) &&
            (key.dtype() == DataType::kBFloat16 ||
-            key.dtype() == DataType::kFloat16);
+            key.dtype() == DataType::kFloat16) &&
+           cache_hnd(key_cache) && cache_hnd(value_cache);
   }
 
   void operator()(const Tensor key, const Tensor value, const Tensor slots,
@@ -82,27 +97,19 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kKunlun>
     // The vendor kernel reads int32 slots; the InfiniOps contract hands over
     // int64. Narrow on-device so the submission path stays free of blocking
     // host round trips.
-    thread_local int* slots_dev = nullptr;
-    thread_local std::int64_t slots_dev_cap = 0;
-    if (slots_dev_cap < num_tokens_) {
-      if (slots_dev) {
-        // xpu_free reclaims immediately (no implicit fence — measured on
-        // the P800), so drain this stream first: the freed buffer may
-        // still be read by the previous step's kernels queued here.
-        xpu_wait(static_cast<XPUStream>(stream_));
-        xpu_free(slots_dev);
-        slots_dev = nullptr;
-      }
-      slots_dev_cap = 0;
-      void* raw = nullptr;
-      if (xpu_malloc(&raw, sizeof(int) * num_tokens_) != 0) {
-        throw std::runtime_error(
-            "kunlun reshape_and_cache slot buffer "
-            "allocation failed");
-      }
-      slots_dev = static_cast<int*>(raw);
-      slots_dev_cap = num_tokens_;
+    // Per-stream scratch arenas: a thread_local raw pointer would share
+    // one buffer across every stream the thread drives, letting stream B
+    // overwrite slots/staging while stream A's queued kernels still read
+    // them. Acquire drains before freeing an evicted block (xpu_free has
+    // no implicit fence on the P800).
+    void* slots_raw = kunlun_scratch::Acquire(
+        stream_ ? stream_ : nullptr, sizeof(int) * num_tokens_, "rac_slots");
+    if (slots_raw == nullptr) {
+      throw std::runtime_error(
+          "kunlun reshape_and_cache slot buffer "
+          "allocation failed");
     }
+    int* slots_dev = static_cast<int*>(slots_raw);
     kunlun_launch::LaunchNarrowI64ToI32(slots_dev, slots.data(), num_tokens_,
                                         stream_);
 
@@ -131,25 +138,13 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kKunlun>
       // stays graph-capture-safe. Honor every stride: a padded fused-QKV
       // view also spreads its heads apart (`head_stride > dim`).
       const int64_t total_elems = 2 * tokens * kv_heads * dim;
-      thread_local void* staging_dev = nullptr;
-      thread_local int64_t staging_cap = 0;
-      if (staging_cap < total_elems) {
-        // Same fence requirement as the slots buffer above: xpu_free
-        // reclaims without waiting for queued readers.
-        if (staging_dev) {
-          xpu_wait(static_cast<XPUStream>(stream_));
-          xpu_free(staging_dev);
-        }
-        staging_dev = nullptr;
-        staging_cap = 0;
-        void* raw = nullptr;
-        if (xpu_malloc(&raw, total_elems * sizeof(uint16_t)) != 0) {
-          throw std::runtime_error(
-              "kunlun reshape_and_cache staging "
-              "allocation failed");
-        }
-        staging_dev = raw;
-        staging_cap = total_elems;
+      void* staging_dev = kunlun_scratch::Acquire(
+          stream_ ? stream_ : nullptr, total_elems * sizeof(uint16_t),
+          "rac_staging");
+      if (staging_dev == nullptr) {
+        throw std::runtime_error(
+            "kunlun reshape_and_cache staging "
+            "allocation failed");
       }
       auto* st = static_cast<uint16_t*>(staging_dev);
       const int tag = key.dtype() == DataType::kBFloat16 ? 2 : 1;

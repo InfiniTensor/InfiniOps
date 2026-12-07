@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_RMS_NORM_KERNEL_H_
 #define INFINI_OPS_KUNLUN_RMS_NORM_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 
 #include "base/rms_norm.h"
@@ -31,10 +32,19 @@ class Operator<RmsNorm, Device::Type::kKunlun> : public RmsNorm {
       case DataType::kFloat32:
       case DataType::kFloat16:
       case DataType::kBFloat16:
-        return true;
+        break;
       default:
         return false;
     }
+    // Same uniform-row contract the operator asserts: the row-walk kernel
+    // computes row r's base as r * row_stride, valid only when the outer
+    // dims tile back-to-back (rank>=3, both sides).
+    const auto uniform_rows = [](const Tensor& t) {
+      return t.ndim() < 3 ||
+             t.stride(t.ndim() - 2) ==
+                 static_cast<Tensor::Stride>(t.size(t.ndim() - 1));
+    };
+    return uniform_rows(input) && uniform_rows(out);
   }
 
   void operator()(const Tensor input, const Tensor weight, float eps,
@@ -48,12 +58,10 @@ class Operator<RmsNorm, Device::Type::kKunlun> : public RmsNorm {
     // Same uniform-row contract as softmax: the row-walk kernel computes
     // row r's base as r * row_stride, valid only when the outer dims tile
     // back-to-back. Reject non-uniform layouts instead of misreading them.
-    if (out_shape_.size() >= 3 &&
-        row_stride != static_cast<Tensor::Stride>(dim_)) {
-      throw std::runtime_error(
-          "kunlun rms_norm: outer dims must fold to uniform rows "
-          "(contiguous outer layout)");
-    }
+    assert((out_shape_.size() < 3 ||
+            row_stride == static_cast<Tensor::Stride>(dim_)) &&
+           "kunlun rms_norm: outer dims must fold to uniform rows "
+           "(contiguous outer layout)");
 
     auto* stream = static_cast<XPUStream>(stream_ ? stream_ : nullptr);
     const int tag = detail::KunlunDtypeTag(out.dtype());

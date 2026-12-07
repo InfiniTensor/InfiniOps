@@ -105,6 +105,22 @@ class Operator<Mul, Device::Type::kKunlun> : public Mul {
         other.shape() == out.shape() && other.IsContiguous(), stream);
   }
 
+  // The scalar form instantiates the device kernels for float outputs
+  // only; gate it so dispatch rejects an integral output before the
+  // temporary allocation and the EncodeScalar throw.
+  static bool supports(const Tensor input, double other, Tensor out) {
+    (void)other;
+    (void)input;
+    switch (out.dtype()) {
+      case DataType::kFloat32:
+      case DataType::kFloat16:
+      case DataType::kBFloat16:
+        return true;
+      default:
+        return false;
+    }
+  }
+
   // The scalar-`other` form materializes the scalar as a single-element
   // device tensor of the output's dtype; the tensor form's broadcast path
   // (stride 0 for size-1 dims) then handles the rest. Inference engines

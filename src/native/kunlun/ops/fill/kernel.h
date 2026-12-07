@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_FILL_KERNEL_H_
 #define INFINI_OPS_KUNLUN_FILL_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 
 #include "base/fill.h"
@@ -18,6 +19,19 @@ class Operator<Fill, Device::Type::kKunlun> : public Fill {
   using Fill::Fill;
 
   bool capture_safe() const override { return true; }
+
+  // Kunlun covers the scalar fill for f32/f16/bf16 up to rank 8; the
+  // base supports() handles shape/dtype/device agreement.
+  static bool supports(const Tensor& input, double value, const Tensor& out) {
+    if (!Fill::supports(input, value, out)) {
+      return false;
+    }
+    (void)value;
+    if (out.dtype() == DataType::kFloat64) {
+      return false;
+    }
+    return out.ndim() <= 8;
+  }
 
   void operator()(const Tensor input, const double value,
                   Tensor out) const override {
@@ -56,12 +70,26 @@ class Operator<Fill, Device::Type::kKunlun> : public Fill {
     }
   }
 
+  // The base dispatch only routes scalar-value fills to the Kunlun
+  // provider; declaring the tensor overload unsupported up front keeps
+  // strict dispatch from constructing an operator that would assert.
+  static bool supports(const Tensor& input, const Tensor& value,
+                       const Tensor& out) {
+    (void)input;
+    (void)value;
+    (void)out;
+    return false;
+  }
+
   void operator()(const Tensor input, const Tensor value,
                   Tensor out) const override {
     (void)input;
     (void)value;
     (void)out;
-    throw std::runtime_error("kunlun fill: tensor value unsupported");
+    // Same contract as the CUDA provider: the base dispatch never routes
+    // tensor-value fills here (the scalar overload is the supported form).
+    assert(false &&
+           "The Kunlun `Fill` provider does not support Tensor values.");
   }
 };
 

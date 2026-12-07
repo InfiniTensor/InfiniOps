@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_KUNLUN_EMBEDDING_KERNEL_H_
 #define INFINI_OPS_KUNLUN_EMBEDDING_KERNEL_H_
 
+#include <cassert>
 #include <stdexcept>
 
 #include "base/embedding.h"
@@ -56,9 +57,7 @@ class Operator<Embedding, Device::Type::kKunlun> : public Embedding {
     if (num_indices_ == 0 || embedding_dim_ == 0) {
       return;
     }
-    if (max_norm.has_value()) {
-      throw std::runtime_error("kunlun embedding: max_norm not supported");
-    }
+    assert(!max_norm.has_value() && "kunlun embedding: max_norm not supported");
 
     auto* stream = static_cast<XPUStream>(stream_ ? stream_ : nullptr);
     const int tag = detail::KunlunDtypeTag(weight_dtype_);
