@@ -3,6 +3,9 @@
 
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
+
+#include <cstdint>
+#include <cstring>
 #include "aclnn_add.h"
 #include "base/add.h"
 #include "data_type.h"
@@ -30,6 +33,13 @@ class Operator<Add, Device::Type::kAscend> : public Add {
              "operator `Add` requires integral `alpha` for integer tensors");
       alpha_int_storage_ = static_cast<int64_t>(alpha);
       alpha_ = aclCreateScalar(&alpha_int_storage_, ACL_INT64);
+    } else if (input.dtype() == DataType::kBFloat16) {
+      const float alpha_float = static_cast<float>(alpha);
+      uint32_t alpha_bits;
+      std::memcpy(&alpha_bits, &alpha_float, sizeof(alpha_bits));
+      alpha_bf16_storage_ = static_cast<uint16_t>(
+          (alpha_bits + 0x7FFF + ((alpha_bits >> 16) & 1)) >> 16);
+      alpha_ = aclCreateScalar(&alpha_bf16_storage_, ACL_BF16);
     } else {
       alpha_float_storage_ = static_cast<float>(alpha);
       alpha_ = aclCreateScalar(&alpha_float_storage_, ACL_FLOAT);
@@ -94,6 +104,8 @@ class Operator<Add, Device::Type::kAscend> : public Add {
 
   // Stable address for `aclCreateScalar` (int).
   int64_t alpha_int_storage_ = 1;
+
+  uint16_t alpha_bf16_storage_ = 0;
 
   aclScalar* alpha_ = nullptr;
 };
