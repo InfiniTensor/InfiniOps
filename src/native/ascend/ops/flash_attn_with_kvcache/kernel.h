@@ -13,9 +13,10 @@
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_incre_flash_attention_v4.h"
+#include "ascend_paged_attention_capture_handle.h"
 #include "base/flash_attn_with_kvcache.h"
-#include "graph_capture_handle.h"
 #include "native/ascend/common.h"
+#include "native/ascend/runtime_.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
 
@@ -172,6 +173,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
   }
 
  private:
+  using AscendRuntime = rt::runtime::Runtime<Device::Type::kAscend>;
   static Tensor BnsdView(const Tensor tensor) {
     auto shape = Tensor::Shape{tensor.shape()};
     auto strides = Tensor::Strides{tensor.strides()};
@@ -264,7 +266,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     }
 #endif
     const auto* capture =
-        dynamic_cast<const GraphCaptureHandle*>(handle_ptr_.get());
+        dynamic_cast<const AscendPagedAttentionCaptureHandle*>(
+            handle_ptr_.get());
     const std::vector<int64_t>* lengths = nullptr;
     if (capture && cache_seqlens) {
       if (capture->input != cache_seqlens->data() ||
@@ -283,7 +286,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                  const std::optional<Tensor> block_table,
                  const std::optional<double> softmax_scale, Tensor out,
                  const std::vector<int64_t>* lengths,
-                 const GraphCaptureHandle* capture, aclrtTaskGrp group) const {
+                 const AscendPagedAttentionCaptureHandle* capture,
+                 AscendRuntime::GraphTaskGroup group) const {
+    const bool recording_group = capture && lengths;
+    if (recording_group && !AscendRuntime::SupportsGraphTaskUpdate()) {
+      throw std::runtime_error(
+          "CANN graph task updates are unavailable for Ascend paged attention");
+    }
     auto stream = static_cast<aclrtStream>(stream_);
     auto actual_seq_lengths =
         lengths ? aclCreateIntArray(lengths->data(), lengths->size())
@@ -347,15 +356,15 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     }
 
     auto& arena = ascend::GetWorkspacePool().Ensure(stream, workspace_size);
-    const bool recording_group = capture && lengths;
     aclError status = ACL_SUCCESS;
-    if (group) status = aclmdlRICaptureTaskUpdateBegin(stream, group);
-    if (recording_group) status = aclmdlRICaptureTaskGrpBegin(stream);
+    if (group) status = AscendRuntime::GraphTaskUpdateBegin(stream, group);
+    if (recording_group) status = AscendRuntime::GraphTaskGroupBegin(stream);
     if (status == ACL_SUCCESS) {
       ret = aclnnIncreFlashAttentionV4(arena.buf, workspace_size, executor,
                                        stream);
-      if (group) status = aclmdlRICaptureTaskUpdateEnd(stream);
-      if (recording_group) status = aclmdlRICaptureTaskGrpEnd(stream, &group);
+      if (group) status = AscendRuntime::GraphTaskUpdateEnd(stream);
+      if (recording_group)
+        status = AscendRuntime::GraphTaskGroupEnd(stream, &group);
     }
     destroy_args();
     if (status != ACL_SUCCESS || ret != ACL_SUCCESS) {
