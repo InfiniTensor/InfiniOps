@@ -1,5 +1,6 @@
 import argparse
 import pathlib
+import shutil
 
 import ninetoothed
 from ninetoothed import Tensor
@@ -84,6 +85,10 @@ def build_aot(output_dir: pathlib.Path):
         output_dir=output_dir,
         lazy=False,
     )
+    raw_so = output_dir / "nt_pack_patch_embed_r14.so"
+    lib_so = output_dir / "libnt_pack_patch_embed_r14.so"
+    if raw_so.exists() and not lib_so.exists():
+        shutil.copy2(raw_so, lib_so)
     print("AOT_BUILD_OK", sorted(path.name for path in output_dir.iterdir()))
 
 
