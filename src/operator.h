@@ -631,7 +631,8 @@ class Operator : public OperatorBase {
 
   static std::size_t FirstActiveImplementationIndex(List<>) {
     throw std::invalid_argument(
-        "operator has no active implementation for this device");
+        std::string("operator has no active implementation for this device: ") +
+        typeid(Key).name());
   }
 
   static std::size_t DefaultImplementationIndex(Device::Type dev_type) {
