@@ -52,6 +52,11 @@ std::vector<at::Tensor> FlashAttnVarlen::Call(
   auto v_work = v.contiguous();
 
   if (block_table.has_value() && k.dim() == 4 && v.dim() == 4) {
+    // The Hygon paged prefill entry point needs lengths, not only offsets.
+    if (!seqused_k.has_value()) {
+      seqused_k = cu_seqlens_k.slice(0, 1) -
+                  cu_seqlens_k.slice(0, 0, cu_seqlens_k.size(0) - 1);
+    }
     constexpr int64_t kPageSize = 64;
     const int64_t num_blocks = k.size(0);
     const int64_t block_size = k.size(1);
@@ -59,7 +64,7 @@ std::vector<at::Tensor> FlashAttnVarlen::Call(
     const int64_t head_dim = k.size(3);
     assert(block_size % kPageSize == 0 &&
            "Hygon FlashAttention requires paged KV block size to be divisible "
-           "by 64.");
+           "by its physical page size.");
 
     const int64_t pages_per_block = block_size / kPageSize;
     k_work = k_work
