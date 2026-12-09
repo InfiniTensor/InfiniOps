@@ -12,6 +12,7 @@ class Operator<SiluAndMul, Device::Type::kHygon>
     : public CudaSiluAndMul<Runtime<Device::Type::kHygon>> {
  public:
   using CudaSiluAndMul<Runtime<Device::Type::kHygon>>::CudaSiluAndMul;
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops
