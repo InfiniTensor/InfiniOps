@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tests.utils import (
+    cuda_family_platform,
     Payload,
     empty_strided,
     get_stream,
@@ -142,8 +143,7 @@ def test_add(
 
     if (
         device == "cuda"
-        and infini.ops.Add.active_implementation_indices("kunlun")
-        and not infini.ops.Add.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.Add) == "kunlun"
         and dtype in _UINT_DTYPES
     ):
         pytest.skip("kunlun add does not support `uint16`, `uint32`, or `uint64`.")

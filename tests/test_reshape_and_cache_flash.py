@@ -2,7 +2,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream, randn_strided
+from tests.utils import get_stream, cuda_family_platform, randn_strided
 
 
 @pytest.mark.parametrize("per_head_scale", (False, True))
@@ -19,15 +19,13 @@ def test_reshape_and_cache_flash(
 ):
     if (
         device == "cuda"
-        and infini.ops.ReshapeAndCacheFlash.active_implementation_indices("kunlun")
-        and not infini.ops.ReshapeAndCacheFlash.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.ReshapeAndCacheFlash) == "kunlun"
         and dtype == torch.float32
     ):
         pytest.skip("kunlun reshape_and_cache instantiates 16-bit cache types only")
     if (
         device == "cuda"
-        and infini.ops.ReshapeAndCacheFlash.active_implementation_indices("kunlun")
-        and not infini.ops.ReshapeAndCacheFlash.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.ReshapeAndCacheFlash) == "kunlun"
         and cache_layout == "NHD"
     ):
         pytest.skip(
@@ -240,9 +238,7 @@ def test_reshape_and_cache_flash_mla_latent_pair(
         pytest.skip("MLA latent pair is served by the NVIDIA CUDA provider")
     # The kunlun vendor kernel has no MLA latent-pair instantiation (576/512
     # lands with the 021 work) — skip there only, so NVIDIA environments run.
-    if infini.ops.ReshapeAndCacheFlash.active_implementation_indices(
-        "kunlun"
-    ) and not infini.ops.ReshapeAndCacheFlash.active_implementation_indices("nvidia"):
+    if cuda_family_platform(infini.ops.ReshapeAndCacheFlash) == "kunlun":
         pytest.skip("kunlun reshape_and_cache MLA latent pair lands with 021")
 
     num_tokens, num_heads = 5, 1

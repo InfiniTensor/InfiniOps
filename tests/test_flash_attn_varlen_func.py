@@ -4,7 +4,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream
+from tests.utils import get_stream, cuda_family_platform
 
 if not hasattr(infini.ops, "FlashAttnVarlenFunc"):
     pytest.skip(
@@ -93,8 +93,7 @@ def test_flash_attn_varlen_func(
     # code path this test does not exercise. Tracked with the 021 MLA work.
     if (
         device == "cuda"
-        and infini.ops.FlashAttnVarlenFunc.active_implementation_indices("kunlun")
-        and not infini.ops.FlashAttnVarlenFunc.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.FlashAttnVarlenFunc) == "kunlun"
         and implementation_index == 0
     ):
         pytest.skip("kunlun vendor paged-attention contract under verification (021)")

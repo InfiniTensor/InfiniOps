@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tests.utils import (
+    cuda_family_platform,
     Payload,
     empty_strided,
     get_stream,
@@ -110,18 +111,13 @@ def test_embedding(
     )
     if (
         device == "cuda"
-        and infini.ops.Embedding.active_implementation_indices("kunlun")
-        and not infini.ops.Embedding.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.Embedding) == "kunlun"
         and options is not None
     ):
         padding_idx_o, max_norm_o, norm_type_o, sgf_o, sparse_o, legacy_o = options
         if max_norm_o is not None or sgf_o or sparse_o:
             pytest.skip("kunlun embedding does not support max_norm/scale_grad/sparse")
-    if (
-        device == "cuda"
-        and infini.ops.Embedding.active_implementation_indices("kunlun")
-        and not infini.ops.Embedding.active_implementation_indices("nvidia")
-    ):
+    if device == "cuda" and cuda_family_platform(infini.ops.Embedding) == "kunlun":
         # kunlun embedding gathers a dense index view and a row-major weight;
         # padded index rows / column-major weights are out of its domain.
         dense_indices = (

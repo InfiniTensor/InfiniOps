@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tests.utils import (
+    cuda_family_platform,
     Payload,
     empty_strided,
     get_stream,
@@ -35,11 +36,7 @@ _PAD_CASES = (
 @pytest.mark.parametrize("input_shape, pad, out_shape", _PAD_CASES)
 @pytest.mark.parametrize("dtype, rtol, atol", _FLOAT_DTYPE_CASES)
 def test_pad(input_shape, pad, out_shape, dtype, device, rtol, atol):
-    if (
-        device == "cuda"
-        and infini.ops.Pad.active_implementation_indices("kunlun")
-        and not infini.ops.Pad.active_implementation_indices("nvidia")
-    ):
+    if device == "cuda" and cuda_family_platform(infini.ops.Pad) == "kunlun":
         pytest.skip(
             "kunlun pad is a stub in this commit; implementation lands with 021"
         )

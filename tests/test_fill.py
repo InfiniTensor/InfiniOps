@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tests.utils import (
+    cuda_family_platform,
     Payload,
     empty_strided,
     get_stream,
@@ -50,15 +51,13 @@ def test_fill(
         pytest.skip(f"{device.upper()} does not support float64 fill")
     if (
         device == "cuda"
-        and infini.ops.Fill.active_implementation_indices("kunlun")
-        and not infini.ops.Fill.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.Fill) == "kunlun"
         and dtype in (torch.int8, torch.uint8)
     ):
         pytest.skip("kunlun fill does not support 8-bit integers")
     if (
         device == "cuda"
-        and infini.ops.Fill.active_implementation_indices("kunlun")
-        and not infini.ops.Fill.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.Fill) == "kunlun"
         and dtype == torch.float64
     ):
         pytest.skip("kunlun fill does not support float64")

@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tests.utils import (
+    cuda_family_platform,
     Payload,
     empty_strided,
     get_stream,
@@ -92,7 +93,7 @@ def test_relu_integer(
     dtype,
     device,
 ):
-    if infini.ops.Relu.active_implementation_indices("kunlun") and dtype in (
+    if cuda_family_platform(infini.ops.Relu) == "kunlun" and dtype in (
         torch.int8,
         torch.uint8,
     ):
@@ -142,8 +143,7 @@ def test_relu_matches_special_value_semantics(
 
     if (
         device == "cuda"
-        and infini.ops.Relu.active_implementation_indices("kunlun")
-        and not infini.ops.Relu.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.Relu) == "kunlun"
         and dtype in (torch.float16, torch.bfloat16)
     ):
         pytest.skip(

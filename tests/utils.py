@@ -144,3 +144,26 @@ def clone_strided(input):
     output.as_strided(*as_strided_args).copy_(input.as_strided(*as_strided_args))
 
     return output
+
+
+# Platforms whose torch plugin mounts the device as `torch.cuda`. A test's
+# `device == "cuda"` therefore cannot name the platform; the only signal is
+# which family backends are compiled into this build. `kunlun` is a member
+# of that torch family but NOT of the CUDA-kernel family itself.
+_CUDA_TORCH_FAMILY = ("nvidia", "metax", "hygon", "iluvatar", "mars", "thead")
+
+
+def cuda_family_platform(op):
+    """Sole torch-cuda-family backend compiled into this build, or None.
+
+    None means zero (pure-CPU build) or several compiled backends: the
+    pybind layer resolves "cuda" build-time to the first active family
+    device in AllDeviceTypes order, and that resolution is not observable
+    by name from the test layer — skip guards must not fire on a guess.
+    """
+    present = [
+        n
+        for n in (*_CUDA_TORCH_FAMILY, "kunlun")
+        if op.active_implementation_indices(n)
+    ]
+    return present[0] if len(present) == 1 else None

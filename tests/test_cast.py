@@ -4,7 +4,13 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import Payload, empty_strided, get_stream, randn_strided
+from tests.utils import (
+    Payload,
+    empty_strided,
+    get_stream,
+    cuda_family_platform,
+    randn_strided,
+)
 
 
 @pytest.mark.auto_act_and_assert
@@ -45,8 +51,7 @@ def test_cast(
 
     if (
         device == "cuda"
-        and infini.ops.Cast.active_implementation_indices("kunlun")
-        and not infini.ops.Cast.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.Cast) == "kunlun"
         and (not input.is_contiguous() or not out.is_contiguous())
     ):
         pytest.skip("kunlun cast requires contiguous tensors")

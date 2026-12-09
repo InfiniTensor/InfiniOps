@@ -4,7 +4,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream
+from tests.utils import get_stream, cuda_family_platform
 
 if not hasattr(infini.ops, "FlashAttnWithKvcache"):
     pytest.skip(
@@ -368,8 +368,7 @@ def test_flash_attn_with_kvcache_paged(device, implementation_index):
         )
     if (
         device == "cuda"
-        and infini.ops.FlashAttnWithKvcache.active_implementation_indices("kunlun")
-        and not infini.ops.FlashAttnWithKvcache.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.FlashAttnWithKvcache) == "kunlun"
         and implementation_index == 0
     ):
         pytest.skip("kunlun vendor paged-attention contract under verification (021)")

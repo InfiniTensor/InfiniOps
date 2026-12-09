@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tests.utils import (
+    cuda_family_platform,
     Payload,
     empty_strided,
     get_stream,
@@ -56,8 +57,7 @@ def test_mul(
 
     if (
         device == "cuda"
-        and infini.ops.Mul.active_implementation_indices("kunlun")
-        and not infini.ops.Mul.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.Mul) == "kunlun"
         and dtype in _UINT_DTYPES
     ):
         pytest.skip(
