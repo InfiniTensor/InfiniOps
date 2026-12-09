@@ -16,6 +16,11 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
  public:
   static constexpr bool kAutomaticDefault = true;
 
+  static bool SupportsPageSize(const Tensor cache) {
+    return cache.size(1) % 256 == 0 ||
+           (cache.device().type() == Device::Type::kHygon && cache.size(1) == 64);
+  }
+
   // Common metadata, not native layout/capacity or capture qualification.
   // Planning may use null data; invocation checks actual nonempty storage.
   static bool supports(
@@ -90,7 +95,7 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
          s_dmask->shape() != Tensor::Shape{0}))
       return false;
     if (block_table && (block_table->size(0) != cu_seqlens_q.size(0) - 1 ||
-                        !block_table->IsContiguous() || k.size(1) % 256 != 0))
+                        !block_table->IsContiguous() || !SupportsPageSize(k)))
       return false;
     if (alibi_slopes &&
         (!alibi_slopes->IsContiguous() ||
@@ -275,9 +280,9 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
       assert(block_table->ndim() == 2 &&
              block_table->size(0) + 1 == cu_seqlens_q.size(0) &&
              block_table_dtype_ == DataType::kInt32 &&
-             block_table->IsContiguous() && k.size(1) % 256 == 0 &&
+             block_table->IsContiguous() && SupportsPageSize(k) &&
              "`FlashAttnVarlenFunc` requires a contiguous int32 block table "
-             "and page size divisible by 256");
+             "and a supported page size");
     }
     if (alibi_slopes.has_value()) {
       assert(
