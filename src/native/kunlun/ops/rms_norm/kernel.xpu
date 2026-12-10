@@ -1,0 +1,76 @@
+// Kunlun XPU rms_norm kernel + launcher.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 2. RmsNorm: one cluster per row; row data read straight from global memory.
+//    grid = min(rows, kRowClusters); each cluster strides over rows. The
+//    driver rejects launches with more than 255 clusters ("invalid
+//    nclusters"), so a token-count-sized grid (prefill rows == tokens)
+//    must be clamped and the row loop moved inside the kernel.
+// ===========================================================================
+
+constexpr unsigned int kRowClusters = 255;
+
+template <int kTag>
+__global__ void RmsNormKernel(typename Dt<kTag>::Storage* out,
+                              const typename Dt<kTag>::Storage* in,
+                              const typename Dt<kTag>::Storage* w, int dim,
+                              float eps, long long in_row_stride, int rows) {
+  for (int row = cluster_id(); row < rows; row += cluster_num()) {
+  const unsigned long long x_base =
+      (unsigned long long)row * (unsigned long long)in_row_stride;
+  const unsigned long long y_base =
+      (unsigned long long)row * (unsigned long long)dim;
+
+  float local = 0.0f;
+  for (int i = core_id(); i < dim; i += kCores) {
+    float xi = Dt<kTag>::ToFloat(in[x_base + i]);
+    local += xi * xi;
+  }
+  __shared__ float red[kCores];
+  red[core_id()] = local;
+  sync_cluster();
+  if (core_id() == 0) {
+    float ss = 0.0f;
+    for (int i = 0; i < kCores; ++i) ss += red[i];
+    red[0] = rsqrt(ss / (float)dim + eps);
+  }
+  sync_cluster();
+  const float rms = red[0];
+
+  for (int i = core_id(); i < dim; i += kCores) {
+    float xi = Dt<kTag>::ToFloat(in[x_base + i]);
+    float wi = Dt<kTag>::ToFloat(w[i]);
+    out[y_base + i] = Dt<kTag>::FromFloat(xi * wi * rms);
+  }
+  sync_cluster();
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchRmsNorm(int tag, void* out, const void* in, const void* w,
+                   unsigned int rows, int dim, float eps,
+                   long long in_row_stride, void* stream) {
+  if (rows == 0 || dim == 0) return;
+  const unsigned int grid = rows < kRowClusters ? rows : kRowClusters;
+  auto* s = static_cast<XPUStream>(stream);
+  auto* o = static_cast<unsigned short*>(out);
+  auto* i = static_cast<const unsigned short*>(in);
+  auto* wp = static_cast<const unsigned short*>(w);
+  if (tag == kTagF32) {
+    RmsNormKernel<kTagF32><<<grid, kCores, s>>>(
+        static_cast<float*>(out), static_cast<const float*>(in),
+        static_cast<const float*>(w), dim, eps, in_row_stride, (int)rows);
+  } else if (tag == kTagF16) {
+    RmsNormKernel<kTagF16>
+        <<<grid, kCores, s>>>(o, i, wp, dim, eps, in_row_stride, (int)rows);
+  } else {
+    RmsNormKernel<kTagBF16>
+        <<<grid, kCores, s>>>(o, i, wp, dim, eps, in_row_stride, (int)rows);
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

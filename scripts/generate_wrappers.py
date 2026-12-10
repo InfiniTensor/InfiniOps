@@ -1814,6 +1814,8 @@ def _device_marker_headers(devices):
         "moore": "infini/rt/moore/device_.h",
         "iluvatar": "infini/rt/iluvatar/device_.h",
         "hygon": "infini/rt/hygon/device_.h",
+        "thead": "infini/rt/thead/device_.h",
+        "kunlun": "infini/rt/kunlun/device_.h",
     }
 
     return [paths[device] for device in devices if device in paths]
