@@ -74,13 +74,15 @@ def test_block_conv1d(device, block_size, dtype, rtol, id_dtype):
     out_n = torch.empty_like(x)
     out_t = torch.empty_like(x)
 
+    # The operator takes the validity before the right-convolution weight, as
+    # the reference model does.
     infini.ops.clover_block_conv1d(
         x,
         state,
         indices,
         weight,
-        right_weight,
         valid,
+        right_weight,
         block_size,
         out_n,
         stream=stream,
@@ -91,8 +93,8 @@ def test_block_conv1d(device, block_size, dtype, rtol, id_dtype):
         state,
         indices,
         weight,
-        right_weight,
         valid,
+        right_weight,
         block_size,
         out_t,
         stream=stream,

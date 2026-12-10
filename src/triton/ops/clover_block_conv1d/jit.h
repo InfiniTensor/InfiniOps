@@ -11,8 +11,8 @@ class CloverBlockConv1d : public ::infini::ops::CloverBlockConv1d {
   using ::infini::ops::CloverBlockConv1d::CloverBlockConv1d;
 
   void operator()(const Tensor input, const Tensor state, const Tensor indices,
-                  const Tensor weight, const Tensor right_weight,
-                  const Tensor valid, size_t block_size,
+                  const Tensor weight, const Tensor valid,
+                  const Tensor right_weight, size_t block_size,
                   Tensor out) const override {
     if (input.numel() == 0) return;
     const Config config{4u,

@@ -11,12 +11,14 @@ namespace infini::ops {
 // last three inputs of every slot, `indices[r]` the slot of request r and
 // `valid` the rows that take part. A row that is invalid, or that belongs to a
 // request with an out-of-range slot, outputs zero. `out` is passed through
-// SiLU. The state is only read.
+// SiLU. The state is only read. The arguments follow `bd_gdn_conv1d` of the
+// reference model, which takes the validity before the right-convolution
+// weight.
 class CloverBlockConv1d : public Operator<CloverBlockConv1d> {
  public:
   CloverBlockConv1d(const Tensor input, const Tensor state,
                     const Tensor indices, const Tensor weight,
-                    const Tensor right_weight, const Tensor valid,
+                    const Tensor valid, const Tensor right_weight,
                     size_t block_size, Tensor out) {
     assert((input.ndim() == 2 && out.shape() == input.shape() &&
             state.ndim() == 3 && weight.ndim() == 3 &&
@@ -49,7 +51,7 @@ class CloverBlockConv1d : public Operator<CloverBlockConv1d> {
 
   virtual void operator()(const Tensor input, const Tensor state,
                           const Tensor indices, const Tensor weight,
-                          const Tensor right_weight, const Tensor valid,
+                          const Tensor valid, const Tensor right_weight,
                           size_t block_size, Tensor out) const = 0;
 };
 

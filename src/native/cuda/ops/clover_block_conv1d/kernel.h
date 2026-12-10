@@ -15,8 +15,8 @@ class CudaCloverBlockConv1d : public CloverBlockConv1d {
   using CloverBlockConv1d::CloverBlockConv1d;
 
   void operator()(const Tensor input, const Tensor state, const Tensor indices,
-                  const Tensor weight, const Tensor right_weight,
-                  const Tensor valid, size_t block_size,
+                  const Tensor weight, const Tensor valid,
+                  const Tensor right_weight, size_t block_size,
                   Tensor out) const override {
     const auto tokens = input.size(0);
     const auto channels = input.size(1);
