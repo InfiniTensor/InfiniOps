@@ -15,7 +15,9 @@
 #include <cuda_fp16.h>
 
 namespace infini::ops {
+
 namespace recurrent_gated_delta_rule_detail {
+
 struct Layout {
   ptrdiff_t s[10][4]{};
   bool initial_i64, final_i64, norm, indexed;
@@ -36,6 +38,7 @@ __global__ void kernel(const Data* q, const Data* k, const Data* v,
       p.s[2][1], p.s[2][2], p.s[3][0], p.s[3][1], p.s[3][2], p.s[4][0],
       p.s[4][1], p.s[4][2], shared);
 }
+
 }  // namespace recurrent_gated_delta_rule_detail
 
 // Gated delta rule kernels shared by the CUDA-like backends: the batched

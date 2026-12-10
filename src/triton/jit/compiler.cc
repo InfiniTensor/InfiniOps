@@ -16,6 +16,7 @@
 namespace py = pybind11;
 
 namespace infini::ops::triton::jit::detail {
+
 namespace {
 
 bool PythonIsReady() {
