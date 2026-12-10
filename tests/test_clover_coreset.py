@@ -76,7 +76,7 @@ def run_native(logits, width, top_p, stream):
     # The native provider needs no workspace: the plain binding serves it.
     out = torch.empty_like(logits)
     infini.ops.clover_coreset(
-        logits, width, top_p, out, stream=stream, implementation_index=NATIVE
+        logits, width, TOP_K, top_p, out, stream=stream, implementation_index=NATIVE
     )
     torch.cuda.synchronize()
     return out
@@ -86,7 +86,7 @@ def run_triton(logits, width, top_p, stream):
     # The Triton provider allocates its workspace when the caller brings none.
     out = torch.empty_like(logits)
     infini.ops.clover_coreset(
-        logits, width, top_p, out, stream=stream, implementation_index=TRITON
+        logits, width, TOP_K, top_p, out, stream=stream, implementation_index=TRITON
     )
     torch.cuda.synchronize()
     return out

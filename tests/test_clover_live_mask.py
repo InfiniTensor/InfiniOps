@@ -89,6 +89,37 @@ def test_mask_routes(device, id_dtype, topk):
     assert torch.equal(out_n, out_t)
 
 
+@pytest.mark.parametrize("id_dtype", (torch.int32, torch.int64))
+@pytest.mark.parametrize("topk", (8, 5))
+def test_mask_routes_inplace(device, id_dtype, topk):
+    """`out` is `ids`: the kernel reads each route before it overwrites it.
+
+    InfiniLM masks the routes in place, so slot 0 must honor the exact alias.
+    A partial overlap is outside the contract and is not exercised here.
+    """
+    if device != "cuda":
+        pytest.skip("requires the CUDA backend")
+    stream = _require("CloverMaskRoutes", device)
+    torch.manual_seed(41)
+    rows, experts = 512, 256
+    ids = torch.randint(-1, experts, (rows, topk), device=device, dtype=id_dtype)
+    live = (torch.rand(rows, device=device) < 0.3).to(torch.int8)
+    expected = torch.where(live.unsqueeze(1) != 0, ids, torch.full_like(ids, experts))
+
+    work = ids.clone()
+    infini.ops.clover_mask_routes(
+        work, live, experts, work, stream=stream, implementation_index=NATIVE
+    )
+    assert torch.equal(work, expected)
+
+    # The Triton reference accepts the same alias.
+    work = ids.clone()
+    infini.ops.clover_mask_routes(
+        work, live, experts, work, stream=stream, implementation_index=TRITON
+    )
+    assert torch.equal(work, expected)
+
+
 def check_merge_moe(stream, fresh, cache0, live):
     out = torch.empty_like(fresh)
     cache_n, cache_t = cache0.clone(), cache0.clone()
@@ -104,6 +135,35 @@ def check_merge_moe(stream, fresh, cache0, live):
     assert torch.equal(cache_n, pick)  # live rows replaced, dead ones kept
     assert torch.equal(out_n, out)
     assert torch.equal(cache_n, cache_t)
+
+
+@pytest.mark.parametrize("dtype", (torch.bfloat16, torch.float16, torch.float32))
+@pytest.mark.parametrize("width", (320, 12, 13))
+@pytest.mark.parametrize("alias", ("fresh", "cache"))
+def test_merge_moe_inplace(device, dtype, width, alias):
+    """`out` is `fresh` (how InfiniLM calls it) or `cache`, on the native slot.
+
+    Both forms must give the selection in `out` and update `cache` exactly like
+    the disjoint call. Widths 320, 12 and 13 take the vector kernel for every
+    element type, for the 32-bit one only, and for none.
+    """
+    if device != "cuda":
+        pytest.skip("requires the CUDA backend")
+    stream = _require("CloverMergeMoe", device)
+    torch.manual_seed(6)
+    rows = 256
+    fresh = torch.randn(rows, width, device=device, dtype=dtype)
+    cache0 = torch.randn(rows, width, device=device, dtype=dtype)
+    live = (torch.rand(rows, device=device) < 0.4).to(torch.int8)
+    pick = torch.where(live.unsqueeze(1) != 0, fresh, cache0)
+
+    fresh_work, cache_work = fresh.clone(), cache0.clone()
+    out = fresh_work if alias == "fresh" else cache_work
+    infini.ops.clover_merge_moe(
+        fresh_work, live, cache_work, out, stream=stream, implementation_index=NATIVE
+    )
+    assert torch.equal(out, pick)
+    assert torch.equal(cache_work, pick)
 
 
 @pytest.mark.parametrize("dtype", (torch.bfloat16, torch.float16, torch.float32))

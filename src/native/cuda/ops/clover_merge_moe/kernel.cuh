@@ -20,12 +20,16 @@ namespace infini::ops {
 // Grid: x = rows (the grid's x axis takes far more than the 65535 of y
 // and z), y = the row's columns, one element or one 16-byte vector per
 // thread.
+//
+// `out` may be `fresh` (InfiniLM merges in place) or `cache`; the base class
+// rejects every other overlap, and `fresh` with `cache` in any case. The three
+// are therefore not `__restrict__`. Each thread reads its element before it
+// writes the same one, so both in-place forms are well defined.
 
 template <Device::Type kDevice, typename Data>
-__global__ void CloverMergeMoeKernel(const Data* __restrict__ fresh,
+__global__ void CloverMergeMoeKernel(const Data* fresh,
                                      const int8_t* __restrict__ live,
-                                     Data* __restrict__ cache,
-                                     Data* __restrict__ out, int64_t width) {
+                                     Data* cache, Data* out, int64_t width) {
   const int64_t column =
       static_cast<int64_t>(blockIdx.y) * blockDim.x + threadIdx.x;
   if (column >= width) return;
@@ -40,10 +44,9 @@ __global__ void CloverMergeMoeKernel(const Data* __restrict__ fresh,
 // The same with 16 bytes per thread: `vectors` is a row's width in such
 // vectors and the three tensors start on a 16-byte boundary.
 template <Device::Type kDevice, typename Data>
-__global__ void CloverMergeMoeVectorKernel(const Data* __restrict__ fresh,
+__global__ void CloverMergeMoeVectorKernel(const Data* fresh,
                                            const int8_t* __restrict__ live,
-                                           Data* __restrict__ cache,
-                                           Data* __restrict__ out,
+                                           Data* cache, Data* out,
                                            int64_t vectors) {
   const int64_t column =
       static_cast<int64_t>(blockIdx.y) * blockDim.x + threadIdx.x;

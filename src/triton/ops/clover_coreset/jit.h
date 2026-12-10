@@ -9,15 +9,15 @@ namespace infini::ops::triton::jit {
 template <Device::Type kDev>
 class CloverCoreset : public ::infini::ops::CloverCoreset {
  public:
-  CloverCoreset(const Tensor logits, size_t block_size, double top_p,
-                Tensor out)
-      : ::infini::ops::CloverCoreset(logits, block_size, top_p, out),
+  CloverCoreset(const Tensor logits, size_t block_size, size_t top_k,
+                double top_p, Tensor out)
+      : ::infini::ops::CloverCoreset(logits, block_size, top_k, top_p, out),
         blocks_(logits.size(0) / block_size) {}
 
   size_t workspace_size_in_bytes() const override { return blocks_ * 256 * 5; }
 
-  void operator()(const Tensor logits, size_t block_size, double top_p,
-                  Tensor out) const override {
+  void operator()(const Tensor logits, size_t block_size, size_t top_k,
+                  double top_p, Tensor out) const override {
     if (!blocks_) return;
     // The Python bindings call without a handle: use the caller's workspace
     // when it is large enough, else a buffer owned by this operator.

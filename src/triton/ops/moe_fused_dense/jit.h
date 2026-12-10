@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cassert>
+
 #include "base/moe_fused_dense.h"
 #include "native/cuda/device_buffer.h"
 #include "triton/jit/jit.h"
@@ -36,9 +38,8 @@ class MoeFusedDense : public ::infini::ops::MoeFusedDense {
                   const std::optional<Tensor> bias2) const override {
     Invocation(output, hidden, w13, w2, weights, ids, sorted, experts, total,
                block_size, bias1, bias2);
-    if (bias1 || bias2)
-      throw std::invalid_argument(
-          "Hygon Triton MoE does not support expert biases.");
+    assert(!bias1 && !bias2 &&
+           "Hygon Triton MoE does not support expert biases.");
     // The Python bindings call without a handle: use the caller's workspace
     // when it is large enough, else a buffer owned by this operator.
     void* scratch =

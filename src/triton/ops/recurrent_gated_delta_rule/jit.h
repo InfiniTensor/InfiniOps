@@ -1,6 +1,6 @@
 #pragma once
 
-#include <stdexcept>
+#include <cassert>
 
 #include "base/recurrent_gated_delta_rule.h"
 #include "triton/jit/jit.h"
@@ -21,16 +21,16 @@ class PackedRecurrentGatedDeltaRule
                   const std::optional<Tensor> final_state_indices, Tensor out,
                   std::optional<Tensor> final_state,
                   bool use_qk_l2norm) const override {
-    throw std::invalid_argument(
-        "the Triton RecurrentGatedDeltaRule provider implements the packed "
-        "form only");
+    assert(false &&
+           "the Triton RecurrentGatedDeltaRule provider implements the packed "
+           "form only");
   }
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
                   const Tensor g, const Tensor beta, Tensor initial_state,
                   const Tensor cu_seqlens, const Tensor initial_slots,
-                  const Tensor final_slots, Tensor out,
-                  bool use_qk_l2norm) const override {
+                  const Tensor final_slots, bool use_qk_l2norm,
+                  Tensor out) const override {
     const Config config{4u,
                         1u,
                         {{"TOKENS", q.size(1)},

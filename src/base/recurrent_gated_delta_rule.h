@@ -8,7 +8,9 @@
 #include <stdexcept>
 
 #include "operator.h"
+
 namespace infini::ops {
+
 // Gated delta rule recurrence over a state pool, in two forms.
 //
 // Batched single-token decode: `q`, `k`, `v` and `out` are `[B, 1, H, D]`.
@@ -68,13 +70,14 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
     D_ = q.shape()[3];
     pool_ = initial_state.shape()[0];
   }
+
   // Packed form; `metadata_` holds [q, k, v, g, beta, state, cu_seqlens,
-  // initial indices, final indices, out].
+  // initial indices, final indices, out]. The attribute precedes the output.
   RecurrentGatedDeltaRule(const Tensor q, const Tensor k, const Tensor v,
                           const Tensor g, const Tensor beta,
                           Tensor initial_state, const Tensor cu_seqlens,
                           const Tensor initial_slots, const Tensor final_slots,
-                          Tensor out, bool use_qk_l2norm)
+                          bool use_qk_l2norm, Tensor out)
       : norm_(use_qk_l2norm), metadata_{q,           k,
                                         v,           g,
                                         beta,        initial_state,
@@ -91,6 +94,7 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
     pool_ = initial_state.shape()[0];
     requests_ = cu_seqlens.numel() - 1;
   }
+
   virtual void operator()(const Tensor q, const Tensor k, const Tensor v,
                           const Tensor g, const Tensor beta,
                           Tensor initial_state,
@@ -98,15 +102,17 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
                           const std::optional<Tensor> final_state_indices,
                           Tensor out, std::optional<Tensor> final_state,
                           bool use_qk_l2norm) const = 0;
-  // Packed form. Providers that do not implement it keep the default.
+
+  // Packed form. A provider that does not implement it keeps this default,
+  // which takes no packed call: dispatch must not select it for one.
   virtual void operator()(const Tensor q, const Tensor k, const Tensor v,
                           const Tensor g, const Tensor beta,
                           Tensor initial_state, const Tensor cu_seqlens,
                           const Tensor initial_slots, const Tensor final_slots,
-                          Tensor out, bool use_qk_l2norm) const {
-    throw std::invalid_argument(
-        "this RecurrentGatedDeltaRule provider does not support packed "
-        "sequences");
+                          bool use_qk_l2norm, Tensor out) const {
+    assert(false &&
+           "this RecurrentGatedDeltaRule provider does not support packed "
+           "sequences");
   }
 
  protected:
@@ -166,6 +172,7 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
       throw std::overflow_error(
           "recurrent delta pool exceeds int64 index extent");
   }
+
   static void ValidatePacked(const Views& a) {
     const auto &q = *a[0], &k = *a[1], &v = *a[2], &g = *a[3], &beta = *a[4],
                &state = *a[5], &out = *a[9];
@@ -177,9 +184,7 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
            "packed recurrent delta rank/shape mismatch");
     const auto T = q.shape()[1], Hk = q.shape()[2], Hv = v.shape()[2],
                D = q.shape()[3];
-    if (D != 128)
-      throw std::invalid_argument(
-          "packed recurrent delta requires a head dim of 128");
+    assert(D == 128 && "packed recurrent delta requires a head dim of 128");
     assert((q.shape()[0] == 1 && v.shape()[0] == 1 && v.shape()[1] == T && T &&
             Hk && Hv && Hv % Hk == 0 && D && v.shape()[3] == D &&
             g.shape() == Tensor::Shape{1, T, Hv} && state.shape()[1] == Hv &&
@@ -216,11 +221,11 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
       assert((!(i == 5 || i == 9) || !t.HasBroadcastDim()) &&
              "packed recurrent delta broadcast destination unsupported");
     }
-    if (state.shape()[0] >
-        static_cast<size_t>(std::numeric_limits<int64_t>::max()))
-      throw std::overflow_error(
-          "recurrent delta pool exceeds int64 index extent");
+    assert((state.shape()[0] <=
+            static_cast<size_t>(std::numeric_limits<int64_t>::max())) &&
+           "recurrent delta pool exceeds int64 index extent");
   }
+
   void CheckInvocation(const Views& views, bool norm) const {
     if (norm != norm_)
       throw std::invalid_argument(
@@ -236,4 +241,5 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
     }
   }
 };
+
 }  // namespace infini::ops

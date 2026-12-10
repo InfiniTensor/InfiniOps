@@ -29,8 +29,8 @@ class CudaCloverCoreset : public CloverCoreset {
  public:
   using CloverCoreset::CloverCoreset;
 
-  void operator()(const Tensor logits, size_t block_size, double top_p,
-                  Tensor out) const override {
+  void operator()(const Tensor logits, size_t block_size, size_t top_k,
+                  double top_p, Tensor out) const override {
     const auto blocks = logits.size(0) / block_size;
     if (blocks == 0) return;
     auto cuda_stream =

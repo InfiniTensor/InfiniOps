@@ -2,9 +2,9 @@
 #define INFINI_OPS_CUDA_FUSED_GATED_DELTA_NET_GATING_KERNEL_H_
 
 #include <array>
+#include <cassert>
 #include <cstring>
 #include <limits>
-#include <stdexcept>
 
 #include "base/fused_gated_delta_net_gating.h"
 #include "device.h"
@@ -21,12 +21,12 @@ class CudaFusedGatedDeltaNetGating : public FusedGatedDeltaNetGating {
                                float beta, float threshold, Tensor g,
                                Tensor betao)
       : FusedGatedDeltaNetGating(A, a, b, dt, beta, threshold, g, betao) {
-    if (device_.type() != Backend::kDeviceType)
-      throw std::invalid_argument("gating requires its provider's device");
+    assert(device_.type() == Backend::kDeviceType &&
+           "gating requires its provider's device");
     check_device();
-    if (total_ / 256 + (total_ % 256 != 0) >
-        std::numeric_limits<unsigned int>::max())
-      throw std::overflow_error("gating grid exceeds the launch limit");
+    assert(total_ / 256 + (total_ % 256 != 0) <=
+               std::numeric_limits<unsigned int>::max() &&
+           "gating grid exceeds the launch limit");
     p_.total = total_;
     p_.seq = seq_;
     p_.hidden = hidden_;
@@ -47,11 +47,11 @@ class CudaFusedGatedDeltaNetGating : public FusedGatedDeltaNetGating {
     check_device();
     std::array<Tensor, 6> tensors{A, a, b, dt, g, betao};
     for (size_t i = 0; i < 6; ++i)
-      if (!std::equal_to<Tensor>{}(tensors[i], metadata_[i]))
-        throw std::invalid_argument("gating metadata changed after Make");
-    if (std::memcmp(&beta, &beta_, sizeof(float)) ||
-        std::memcmp(&threshold, &threshold_, sizeof(float)))
-      throw std::invalid_argument("gating attributes changed after Make");
+      assert(std::equal_to<Tensor>{}(tensors[i], metadata_[i]) &&
+             "gating metadata changed after Make");
+    assert((!std::memcmp(&beta, &beta_, sizeof(float)) &&
+            !std::memcmp(&threshold, &threshold_, sizeof(float))) &&
+           "gating attributes changed after Make");
     if (!total_) return;
     const dim3 grid(
         static_cast<unsigned int>(total_ / 256 + (total_ % 256 != 0)));
@@ -70,7 +70,7 @@ class CudaFusedGatedDeltaNetGating : public FusedGatedDeltaNetGating {
             A, a, b, dt, g, betao, grid, stream);
         break;
       default:
-        throw std::invalid_argument("gating dtype unsupported");
+        assert(false && "gating dtype unsupported");
     }
   }
 
@@ -79,10 +79,9 @@ class CudaFusedGatedDeltaNetGating : public FusedGatedDeltaNetGating {
 
   void check_device() const {
     int current = -1;
-    if (Backend::GetDevice(&current) != Backend::kSuccess)
-      throw std::runtime_error("gating device query failed");
-    if (current != device_.index())
-      throw std::invalid_argument("gating owner device mismatch");
+    assert((Backend::GetDevice(&current) == Backend::kSuccess &&
+            current == device_.index()) &&
+           "gating requires the current device to be the owner device");
   }
 
   template <typename T>

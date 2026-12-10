@@ -15,13 +15,17 @@ namespace infini::ops {
 //
 // A row's width that is a power of two (the usual top-k) makes the row a
 // shift of the element index; any other width takes the kernel that divides.
+//
+// `out` may be `ids`: InfiniLM masks the routes in place. The two are
+// therefore not `__restrict__`. Every thread reads its element before it
+// writes the same one, so the in-place call is well defined.
 namespace clover_mask_routes_detail {
 
 template <typename Index>
-__device__ __forceinline__ void MaskRoute(const Index* __restrict__ ids,
+__device__ __forceinline__ void MaskRoute(const Index* ids,
                                           const int8_t* __restrict__ live,
                                           Index mask, int64_t row, int64_t i,
-                                          Index* __restrict__ out) {
+                                          Index* out) {
   // Both are read before the flag selects: a load that waits for the flag
   // would cost a second memory latency.
   const Index route = ids[i];
@@ -32,10 +36,10 @@ __device__ __forceinline__ void MaskRoute(const Index* __restrict__ ids,
 }  // namespace clover_mask_routes_detail
 
 template <Device::Type kDevice, typename Index>
-__global__ void CloverMaskRoutesKernel(const Index* __restrict__ ids,
+__global__ void CloverMaskRoutesKernel(const Index* ids,
                                        const int8_t* __restrict__ live,
-                                       Index mask, int shift,
-                                       Index* __restrict__ out, int64_t n) {
+                                       Index mask, int shift, Index* out,
+                                       int64_t n) {
   const int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x +
                     static_cast<int64_t>(threadIdx.x);
   if (i >= n) return;
@@ -44,8 +48,8 @@ __global__ void CloverMaskRoutesKernel(const Index* __restrict__ ids,
 
 template <Device::Type kDevice, typename Index>
 __global__ void CloverMaskRoutesByDivisionKernel(
-    const Index* __restrict__ ids, const int8_t* __restrict__ live, Index mask,
-    int64_t width, Index* __restrict__ out, int64_t n) {
+    const Index* ids, const int8_t* __restrict__ live, Index mask,
+    int64_t width, Index* out, int64_t n) {
   const int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x +
                     static_cast<int64_t>(threadIdx.x);
   if (i >= n) return;

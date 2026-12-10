@@ -1,9 +1,9 @@
 #ifndef INFINI_OPS_CUDA_CAUSAL_CONV1D_KERNEL_H_
 #define INFINI_OPS_CUDA_CAUSAL_CONV1D_KERNEL_H_
 
+#include <cassert>
 #include <climits>
 #include <optional>
-#include <stdexcept>
 
 #include "base/causal_conv1d.h"
 #include "device.h"
@@ -25,18 +25,17 @@ class CudaCausalConv1d : public CausalConv1d {
       : CausalConv1d(qkv, weight, conv_state, bias, cu_seqlens,
                      initial_state_indices, final_state_indices, out,
                      final_conv_state) {
-    if (device_.type() != Backend::kDeviceType)
-      throw std::invalid_argument("causal conv requires its provider's device");
-    if (weight.shape()[2] != 4 || conv_state.shape()[2] != 3)
-      throw std::invalid_argument(
-          "causal conv kernel requires K4 and state_len3");
-    if (tokens_ > static_cast<size_t>(std::numeric_limits<int64_t>::max() - 3))
-      throw std::overflow_error("causal conv history index exceeds int64");
+    assert(device_.type() == Backend::kDeviceType &&
+           "causal conv requires its provider's device");
+    assert(weight.shape()[2] == 4 && conv_state.shape()[2] == 3 &&
+           "causal conv kernel requires K4 and state_len3");
+    assert(tokens_ <=
+               static_cast<size_t>(std::numeric_limits<int64_t>::max() - 3) &&
+           "causal conv history index exceeds int64");
     check_device();
     // Baseline uses int request/channel variables and CUDA's grid.y dimension.
-    if (requests_ >= static_cast<size_t>(INT_MAX) || channels_ > 65535)
-      throw std::invalid_argument(
-          "causal conv request/channel launch extent unsupported");
+    assert((requests_ < static_cast<size_t>(INT_MAX) && channels_ <= 65535) &&
+           "causal conv request/channel launch extent unsupported");
     p_.tokens = tokens_;
     p_.channels = channels_;
     p_.pool = pool_;
@@ -68,11 +67,10 @@ class CudaCausalConv1d : public CausalConv1d {
                       final_conv_state};
     for (size_t i = 0; i < views.size(); ++i) {
       const auto& t = views[i];
-      if (t.has_value() != metadata_[i].has_value() ||
-          (t && (!std::equal_to<Tensor>{}(*t, *metadata_[i]) ||
-                 (t->numel() && !t->data()))))
-        throw std::invalid_argument(
-            "causal conv metadata changed or nonempty storage is null");
+      assert((t.has_value() == metadata_[i].has_value() &&
+              (!t || (std::equal_to<Tensor>{}(*t, *metadata_[i]) &&
+                      !(t->numel() && !t->data())))) &&
+             "causal conv metadata changed or nonempty storage is null");
     }
     check_device();
     if (!requests_ || !channels_) return;
@@ -87,7 +85,7 @@ class CudaCausalConv1d : public CausalConv1d {
         launch<TypeMapType<Backend::kDeviceType, DataType::kBFloat16>>(views);
         break;
       default:
-        throw std::invalid_argument("causal conv dtype unsupported");
+        assert(false && "causal conv dtype unsupported");
     }
   }
 
@@ -96,10 +94,9 @@ class CudaCausalConv1d : public CausalConv1d {
 
   void check_device() const {
     int current = -1;
-    if (Backend::GetDevice(&current) != Backend::kSuccess)
-      throw std::runtime_error("causal conv device query failed");
-    if (current != device_.index())
-      throw std::invalid_argument("causal conv owner device mismatch");
+    assert((Backend::GetDevice(&current) == Backend::kSuccess &&
+            current == device_.index()) &&
+           "causal conv requires the current device to be the owner device");
   }
 
   template <typename T>

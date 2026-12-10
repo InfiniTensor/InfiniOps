@@ -92,21 +92,18 @@ class CudaRecurrentGatedDeltaRule : public RecurrentGatedDeltaRule {
                               const Tensor g, const Tensor beta,
                               Tensor initial_state, const Tensor cu_seqlens,
                               const Tensor initial_slots,
-                              const Tensor final_slots, Tensor out,
-                              bool use_qk_l2norm)
+                              const Tensor final_slots, bool use_qk_l2norm,
+                              Tensor out)
       : RecurrentGatedDeltaRule(q, k, v, g, beta, initial_state, cu_seqlens,
-                                initial_slots, final_slots, out,
-                                use_qk_l2norm) {
-    if (D_ != 128 || gate_type_ != DataType::kFloat32)
-      throw std::invalid_argument(
-          "packed recurrent delta kernels require Dk=Dv128 and F32 gates");
-    if (requests_ >= static_cast<size_t>(INT_MAX) || Hv_ > 65535)
-      throw std::invalid_argument("recurrent delta launch extent unsupported");
-    for (const auto i : {size_t{0}, size_t{1}, size_t{2}, size_t{9}}) {
-      if (metadata_[i]->numel() && metadata_[i]->strides()[3] != 1)
-        throw std::invalid_argument(
-            "recurrent delta innermost data dimension must be contiguous");
-    }
+                                initial_slots, final_slots, use_qk_l2norm,
+                                out) {
+    assert(D_ == 128 && gate_type_ == DataType::kFloat32 &&
+           "packed recurrent delta kernels require Dk=Dv128 and F32 gates");
+    assert((requests_ < static_cast<size_t>(INT_MAX) && Hv_ <= 65535) &&
+           "recurrent delta launch extent unsupported");
+    for (const auto i : {size_t{0}, size_t{1}, size_t{2}, size_t{9}})
+      assert((!metadata_[i]->numel() || metadata_[i]->strides()[3] == 1) &&
+             "recurrent delta innermost data dimension must be contiguous");
   }
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
@@ -145,8 +142,8 @@ class CudaRecurrentGatedDeltaRule : public RecurrentGatedDeltaRule {
   void operator()(const Tensor q, const Tensor k, const Tensor v,
                   const Tensor g, const Tensor beta, Tensor initial_state,
                   const Tensor cu_seqlens, const Tensor initial_slots,
-                  const Tensor final_slots, Tensor out,
-                  bool use_qk_l2norm) const override {
+                  const Tensor final_slots, bool use_qk_l2norm,
+                  Tensor out) const override {
     const Views views{
         q,           k,  v, g, beta, initial_state, cu_seqlens, initial_slots,
         final_slots, out};
@@ -163,7 +160,7 @@ class CudaRecurrentGatedDeltaRule : public RecurrentGatedDeltaRule {
         packed<float>(views);
         break;
       default:
-        throw std::invalid_argument("recurrent delta data dtype unsupported");
+        assert(false && "recurrent delta data dtype unsupported");
     }
   }
 

@@ -40,13 +40,13 @@ class Operator<RecurrentGatedDeltaRule, Device::Type::kNvidia>
 
   Operator(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
            const Tensor beta, Tensor initial_state, const Tensor cu_seqlens,
-           const Tensor initial_slots, const Tensor final_slots, Tensor out,
-           bool use_qk_l2norm)
+           const Tensor initial_slots, const Tensor final_slots,
+           bool use_qk_l2norm, Tensor out)
       : CudaRecurrentGatedDeltaRule<Runtime<Device::Type::kNvidia>>(
             q, k, v, g, beta, initial_state, cu_seqlens, initial_slots,
-            final_slots, out, use_qk_l2norm) {
-    if (device_.type() != Device::Type::kNvidia)
-      throw std::invalid_argument("recurrent delta requires NVIDIA");
+            final_slots, use_qk_l2norm, out) {
+    assert(device_.type() == Device::Type::kNvidia &&
+           "recurrent delta requires NVIDIA");
     CheckDevice();
   }
 
@@ -67,14 +67,14 @@ class Operator<RecurrentGatedDeltaRule, Device::Type::kNvidia>
   void operator()(const Tensor q, const Tensor k, const Tensor v,
                   const Tensor g, const Tensor beta, Tensor initial_state,
                   const Tensor cu_seqlens, const Tensor initial_slots,
-                  const Tensor final_slots, Tensor out,
-                  bool use_qk_l2norm) const override {
+                  const Tensor final_slots, bool use_qk_l2norm,
+                  Tensor out) const override {
     CheckDevice();
     CudaRecurrentGatedDeltaRule<Runtime<Device::Type::kNvidia>>::operator()(
         q, k, v, g, beta, initial_state, cu_seqlens, initial_slots, final_slots,
-        out, use_qk_l2norm);
-    if (cudaPeekAtLastError() != cudaSuccess)
-      throw std::runtime_error("recurrent delta CUDA launch failed");
+        use_qk_l2norm, out);
+    assert(cudaPeekAtLastError() == cudaSuccess &&
+           "packed recurrent delta CUDA launch failed");
   }
 
  private:

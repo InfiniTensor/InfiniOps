@@ -5,7 +5,6 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
-#include <stdexcept>
 
 #include "native/cuda/hygon/ops/moe_fused_dense/kernel.h"
 
@@ -14,6 +13,7 @@
 #endif
 
 namespace infini::ops {
+
 namespace {
 
 class DeviceGuard {
@@ -173,9 +173,9 @@ void Operator<MoeFusedDense, Device::Type::kHygon, 0>::Run(
     Tensor, const Tensor, const Tensor, const Tensor, const Tensor,
     const Tensor, const Tensor, const Tensor, const Tensor, size_t,
     void*) const {
-  throw std::logic_error(
-      "`MoeFusedDense` native kernels need a Hygon architecture with matrix "
-      "instructions");
+  assert(false &&
+         "`MoeFusedDense` native kernels need a Hygon architecture with matrix "
+         "instructions");
 }
 
 #endif  // INFINI_OPS_HYGON_MMAC

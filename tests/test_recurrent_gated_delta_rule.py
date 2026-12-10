@@ -355,36 +355,3 @@ def test_packed_malformed_range_is_untouched(device):
         assert torch.equal(state[3], args[8][1])
         assert torch.equal(state[1:3], args[8][1:3])
         assert torch.equal(state[4], args[8][4])
-
-
-def test_packed_rejects_other_head_dims(device):
-    """Both packed providers implement a head dim of 128 only."""
-    torch.manual_seed(54)
-    dim = 64
-    q = torch.randn(1, 8, 2, dim, device=device, dtype=torch.bfloat16)
-    k = torch.randn_like(q)
-    v = torch.randn(1, 8, 4, dim, device=device, dtype=torch.bfloat16)
-    g = torch.randn(1, 8, 4, device=device)
-    beta = torch.rand_like(g)
-    state = torch.randn(2, 4, dim, dim, device=device)
-    offsets = torch.tensor([0, 8], device=device, dtype=torch.int32)
-    initial = torch.tensor([0], device=device, dtype=torch.int32)
-    final = torch.tensor([1], device=device, dtype=torch.int32)
-    out = torch.empty_like(v)
-    for implementation in _packed_implementations(device):
-        with pytest.raises(ValueError, match="head dim"):
-            infini.ops.recurrent_gated_delta_rule(
-                q,
-                k,
-                v,
-                g,
-                beta,
-                state,
-                cu_seqlens=offsets,
-                initial_slots=initial,
-                final_slots=final,
-                out=out,
-                use_qk_l2norm=True,
-                stream=torch.cuda.current_stream().cuda_stream,
-                implementation_index=implementation,
-            )

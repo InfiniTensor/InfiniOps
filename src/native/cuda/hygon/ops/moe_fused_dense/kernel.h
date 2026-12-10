@@ -2,8 +2,8 @@
 #define INFINI_OPS_HYGON_MOE_FUSED_DENSE_KERNEL_H_
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
-#include <stdexcept>
 
 #include "base/moe_fused_dense.h"
 #include "native/cuda/device_buffer.h"
@@ -114,9 +114,11 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
     fallback(output, hidden, w13, w2, weights, ids, sorted, experts, total,
              block_size, bias1, bias2);
 #else
-    throw std::invalid_argument(
-        "`MoeFusedDense` on Hygon needs h and i to be multiples of 8 of at "
-        "least 32");
+    // Reached only when the build has neither the native kernels for these
+    // shapes nor Triton: such a build cannot serve this call.
+    assert(false &&
+           "`MoeFusedDense` on Hygon needs h and i to be multiples of 8 of at "
+           "least 32, or a build with Triton");
 #endif
   }
 
