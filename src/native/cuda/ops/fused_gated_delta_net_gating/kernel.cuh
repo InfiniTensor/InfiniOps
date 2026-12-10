@@ -13,7 +13,9 @@ namespace gating_detail {
 
 struct Layout {
   ptrdiff_t strides[6][3]{};
+
   size_t total, seq, hidden;
+
   float beta, threshold;
 };
 

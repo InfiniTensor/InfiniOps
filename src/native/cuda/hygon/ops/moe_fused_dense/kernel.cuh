@@ -100,7 +100,9 @@ __device__ __forceinline__ int Fragment(int slot, int kg, int c) {
 // load remains once the accumulators are complete.
 struct Item {
   int block, group, expert, pair, q[4];
+
   float w[4];
+
   bool active;
 };
 

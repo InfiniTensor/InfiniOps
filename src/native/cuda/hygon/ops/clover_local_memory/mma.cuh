@@ -85,6 +85,7 @@ __device__ __forceinline__ float ToFloat(uint16_t bits) {
     return __half2float(__ushort_as_half(bits));
   }
 }
+
 // The per-head scalars, stored in the element type.
 template <typename Data>
 __device__ __forceinline__ float ReadScalar(const Data* __restrict__ p,

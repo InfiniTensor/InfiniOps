@@ -13,9 +13,13 @@ namespace cast_detail {
 // Shape and strides of a strided operand pair, in device memory.
 struct Layout {
   const std::size_t* shape;
+
   const std::ptrdiff_t* input_strides;
+
   const std::ptrdiff_t* output_strides;
+
   std::size_t rank{};
+
   bool contiguous{};
 };
 

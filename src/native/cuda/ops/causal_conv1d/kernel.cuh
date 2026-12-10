@@ -12,7 +12,9 @@ namespace causal_conv1d_detail {
 
 struct Layout {
   ptrdiff_t strides[9][3]{};
+
   size_t tokens, channels, pool;
+
   bool cu_i64, initial_i64, final_i64;
 };
 

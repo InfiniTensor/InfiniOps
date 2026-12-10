@@ -127,6 +127,7 @@ __device__ __forceinline__ float4 LoadFloat4(const float* src) {
 // One packed pair of elements, in both directions.
 template <typename Data>
 __device__ __forceinline__ float2 ToFloat2(uint32_t pair);
+
 template <>
 __device__ __forceinline__ float2 ToFloat2<__nv_bfloat16>(uint32_t pair) {
   return __bfloat1622float2(*reinterpret_cast<const __nv_bfloat162*>(&pair));
@@ -139,6 +140,7 @@ __device__ __forceinline__ float2 ToFloat2<half>(uint32_t pair) {
 
 template <typename Data>
 __device__ __forceinline__ uint32_t FromFloat2(float x, float y);
+
 template <>
 __device__ __forceinline__ uint32_t FromFloat2<__nv_bfloat16>(float x,
                                                               float y) {
@@ -155,6 +157,7 @@ __device__ __forceinline__ uint32_t FromFloat2<half>(float x, float y) {
 // Single elements, in both directions.
 template <typename Data>
 struct Scalar;
+
 template <>
 struct Scalar<__nv_bfloat16> {
   static __device__ __forceinline__ float To(__nv_bfloat16 value) {
@@ -256,6 +259,7 @@ __device__ __forceinline__ void LoadMatrix4(uint32_t (&r)[4],
       : "r"(address)
       : "memory");
 }
+
 // The same, each 8x8 matrix transposed on the way to the registers.
 __device__ __forceinline__ void LoadMatrix4Trans(uint32_t (&r)[4],
                                                  uint32_t address) {
