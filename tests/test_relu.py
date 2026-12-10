@@ -3,12 +3,12 @@ import pytest
 import torch
 
 from tests.utils import (
-    cuda_family_platform,
     Payload,
+    cuda_family_platform,
     empty_strided,
     get_stream,
-    rand_strided,
     randint_strided,
+    rand_strided,
 )
 
 
@@ -93,9 +93,10 @@ def test_relu_integer(
     dtype,
     device,
 ):
-    if cuda_family_platform(infini.ops.Relu) == "kunlun" and dtype in (
-        torch.int8,
-        torch.uint8,
+    if (
+        device == "cuda"
+        and cuda_family_platform(infini.ops.Relu) == "kunlun"
+        and dtype in (torch.int8, torch.uint8)
     ):
         pytest.skip("kunlun relu does not support 8-bit integers")
     low = 0 if dtype == torch.uint8 else -5
@@ -141,11 +142,8 @@ def test_relu_matches_special_value_semantics(
     if device == "mlu" and dtype == torch.float64:
         pytest.skip("Cambricon device code does not support float64 comparisons")
 
-    if (
-        device == "cuda"
-        and cuda_family_platform(infini.ops.Relu) == "kunlun"
-        and dtype in (torch.float16, torch.bfloat16)
-    ):
+    platform = cuda_family_platform(infini.ops.Relu) if device == "cuda" else None
+    if platform == "kunlun" and dtype in (torch.float16, torch.bfloat16):
         pytest.skip(
             "kunlun 16-bit elementwise path drops the -0.0 sign through the "
             "vendor half conversion; fixed with the bit-level cast in 021"
@@ -155,11 +153,10 @@ def test_relu_matches_special_value_semantics(
         dtype=dtype,
         device=device,
     )
-    # torch_xmlir relu is broken on cuda: bf16 inputs containing special
-    # values come back all-NaN, and the sign of -0.0 is dropped for all
-    # float dtypes. Compute the reference on CPU (f32 for bf16 to dodge the
-    # NaN bug), then cast back.
-    if dtype == torch.bfloat16:
+    # These PyTorch backends normalize negative zero in ReLU.
+    if platform == "metax" or (platform == "iluvatar" and dtype != torch.float64):
+        expected = torch.relu(input).cpu()
+    elif dtype == torch.bfloat16:
         expected = torch.relu(input.float().cpu()).to(dtype)
     else:
         expected = torch.relu(input.cpu())
@@ -187,7 +184,7 @@ def _relu(input, out, *, implementation_index=0):
 
 
 def _torch_relu(input, out):
-    # torch_xmlir relu is unimplemented for integer dtypes; clamp mirrors it.
+    # Clamp provides the integer reference on PyTorch backends without integer ReLU.
     if not input.dtype.is_floating_point:
         out.copy_(torch.clamp(input, min=0))
     else:

@@ -4,7 +4,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream, cuda_family_platform
+from tests.utils import cuda_family_platform, get_stream
 
 if not hasattr(infini.ops, "FlashAttnVarlenFunc"):
     pytest.skip(
@@ -551,16 +551,19 @@ def _test_flash_attn_varlen_func_device_guard(accelerator, device_type):
 
 
 def test_flash_attn_varlen_func_device_guard():
-    if 0 in infini.ops.FlashAttnVarlenFunc.active_implementation_indices("iluvatar"):
+    op = infini.ops.FlashAttnVarlenFunc
+    if 0 in op.active_implementation_indices("iluvatar"):
         pytest.skip("Iluvatar native provider requires a paged KV cache")
     if torch.cuda.device_count() < 2:
-        pytest.skip("device-guard coverage requires at least two NVIDIA GPUs")
-    # A platform that exposes >=2 "cuda" devices without an NVIDIA flash
-    # provider (e.g. torch_xmlir mapping XPUs onto torch.cuda) has no
-    # implementation for this dense-varlen call — the device-guard contract
-    # itself is NVIDIA coverage.
-    if not infini.ops.FlashAttnVarlenFunc.active_implementation_indices("nvidia"):
-        pytest.skip("device-guard coverage requires an NVIDIA flash provider")
+        pytest.skip("device-guard coverage requires at least two CUDA devices")
+    implementations = op.active_implementation_indices("cuda")
+    if not implementations:
+        pytest.skip("device-guard coverage requires an active CUDA provider")
+    platform = cuda_family_platform(op)
+    if platform == "kunlun":
+        pytest.skip("Kunlun does not support this dense varlen device-guard case")
+    if platform == "metax" and 16 not in implementations:
+        pytest.skip("MetaX dense varlen requires the linked FlashAttention provider")
 
     _test_flash_attn_varlen_func_device_guard(torch.cuda, "cuda")
 
