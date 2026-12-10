@@ -13,8 +13,8 @@
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_incre_flash_attention_v4.h"
-#include "ascend_paged_attention_capture_handle.h"
 #include "base/flash_attn_with_kvcache.h"
+#include "graph_capture_handle.h"
 #include "native/ascend/common.h"
 #include "native/ascend/runtime_.h"
 #include "native/ascend/workspace_pool_.h"
@@ -266,15 +266,14 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     }
 #endif
     const auto* capture =
-        dynamic_cast<const AscendPagedAttentionCaptureHandle*>(
-            handle_ptr_.get());
+        dynamic_cast<const GraphCaptureHandle*>(handle_ptr_.get());
     const std::vector<int64_t>* lengths = nullptr;
     if (capture && cache_seqlens) {
-      if (capture->input != cache_seqlens->data() ||
-          capture->values.size() != batch_size_) {
+      if (capture->sequence_lengths_input != cache_seqlens->data() ||
+          capture->sequence_lengths.size() != batch_size_) {
         throw std::invalid_argument("missing captured KV sequence lengths");
       }
-      lengths = &capture->values;
+      lengths = &capture->sequence_lengths;
     }
     RunVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
               block_table, softmax_scale, out, lengths, capture, nullptr);
@@ -286,7 +285,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                  const std::optional<Tensor> block_table,
                  const std::optional<double> softmax_scale, Tensor out,
                  const std::vector<int64_t>* lengths,
-                 const AscendPagedAttentionCaptureHandle* capture,
+                 const GraphCaptureHandle* capture,
                  AscendRuntime::GraphTaskGroup group) const {
     const bool recording_group = capture && lengths;
     if (recording_group && !AscendRuntime::SupportsGraphTaskUpdate()) {
