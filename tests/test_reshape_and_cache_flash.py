@@ -2,7 +2,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream, cuda_family_platform, randn_strided
+from tests.utils import cuda_family_platform, get_stream, randn_strided
 
 
 @pytest.mark.parametrize("per_head_scale", (False, True))
@@ -314,12 +314,9 @@ def test_reshape_and_cache_flash_mla_pair_rejected_off_cuda_family(
 
     if device == "musa" or (
         device == "cuda"
-        and infini.ops.ReshapeAndCacheFlash.active_implementation_indices("nvidia")
+        and cuda_family_platform(infini.ops.ReshapeAndCacheFlash) != "kunlun"
     ):
-        # The CUDA-family (NVIDIA, MetaX, Moore, ...) kernels read each
-        # tensor with its own head size. A platform that only *masquerades*
-        # as cuda (torch_xmlir mapping XPUs onto torch.cuda) has no
-        # NVIDIA provider and must take the rejection path below.
+        # The shared CUDA-family kernels use separate key and value head sizes.
         infini.ops.reshape_and_cache_flash(
             key,
             value,
