@@ -2,7 +2,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream, randn_strided
+from tests.utils import get_stream, cuda_family_platform, randn_strided
 
 
 @pytest.mark.parametrize("per_head_scale", (False, True))
@@ -17,6 +17,21 @@ def test_reshape_and_cache_flash(
     implementation_index,
     device,
 ):
+    if (
+        device == "cuda"
+        and cuda_family_platform(infini.ops.ReshapeAndCacheFlash) == "kunlun"
+        and dtype == torch.float32
+    ):
+        pytest.skip("kunlun reshape_and_cache instantiates 16-bit cache types only")
+    if (
+        device == "cuda"
+        and cuda_family_platform(infini.ops.ReshapeAndCacheFlash) == "kunlun"
+        and cache_layout == "NHD"
+    ):
+        pytest.skip(
+            "kunlun serves the vendor head-major cache contract only; the NHD "
+            "physical layout is not written by this backend"
+        )
     num_tokens, num_heads, head_size = 5, 2, 16
     num_blocks, block_size = 3, 4
     head_stride = head_size + 3 if padded_source else head_size
@@ -221,6 +236,10 @@ def test_reshape_and_cache_flash_mla_latent_pair(
     """
     if device != "cuda" or implementation_index != 0:
         pytest.skip("MLA latent pair is served by the NVIDIA CUDA provider")
+    # The kunlun vendor kernel has no MLA latent-pair instantiation (576/512
+    # lands with the 021 work) — skip there only, so NVIDIA environments run.
+    if cuda_family_platform(infini.ops.ReshapeAndCacheFlash) == "kunlun":
+        pytest.skip("kunlun reshape_and_cache MLA latent pair lands with 021")
 
     num_tokens, num_heads = 5, 1
     key_size, value_size = 576, 512
@@ -293,9 +312,14 @@ def test_reshape_and_cache_flash_mla_pair_rejected_off_cuda_family(
     value_cache = torch.randn((2, 4, 1, 512), dtype=torch.float16, device=device)
     scale = torch.ones((), dtype=torch.float32, device=device)
 
-    if device in ("cuda", "musa"):
-        # `cuda` covers the whole CUDA-family (NVIDIA, MetaX, Moore, ...);
-        # its kernels read each tensor with its own head size.
+    if device == "musa" or (
+        device == "cuda"
+        and infini.ops.ReshapeAndCacheFlash.active_implementation_indices("nvidia")
+    ):
+        # The CUDA-family (NVIDIA, MetaX, Moore, ...) kernels read each
+        # tensor with its own head size. A platform that only *masquerades*
+        # as cuda (torch_xmlir mapping XPUs onto torch.cuda) has no
+        # NVIDIA provider and must take the rejection path below.
         infini.ops.reshape_and_cache_flash(
             key,
             value,

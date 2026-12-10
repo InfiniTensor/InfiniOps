@@ -1,0 +1,50 @@
+// Kunlun XPU sigmoid: flat + strided paths (strided reuses the generic elementwise
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 1. Sigmoid (flat).
+// ===========================================================================
+
+template <int kTag>
+__global__ void SigmoidKernel(typename Dt<kTag>::Storage* out,
+                              const typename Dt<kTag>::Storage* in,
+                              unsigned long long total) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  for (unsigned long long i = tid; i < total; i += nth) {
+    float x = Dt<kTag>::ToFloat(in[i]);
+    out[i] = Dt<kTag>::FromFloat(1.0f / (1.0f + exp(-x)));
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchSigmoid(int tag, void* out, const void* in, unsigned long long total,
+                   void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  auto* o = static_cast<unsigned short*>(out);
+  auto* i = static_cast<const unsigned short*>(in);
+  if (tag == kTagF32) {
+    SigmoidKernel<kTagF32><<<kClusters, kCores, s>>>(
+        static_cast<float*>(out), static_cast<const float*>(in), total);
+  } else if (tag == kTagF16) {
+    SigmoidKernel<kTagF16><<<kClusters, kCores, s>>>(o, i, total);
+  } else {
+    SigmoidKernel<kTagBF16><<<kClusters, kCores, s>>>(o, i, total);
+  }
+}
+
+void LaunchSigmoidStrided(
+    int tag, void* out, const void* in, const unsigned long long* out_shape,
+    const unsigned long long* in_shape, const long long* out_strides,
+    const long long* in_strides, unsigned long long output_size,
+    unsigned long long ndim, bool out_c, bool in_c, void* stream) {
+  LaunchUnaryTag<SigmoidF>(tag, out, in, out_shape, in_shape,
+                                  out_strides, in_strides, output_size, ndim,
+                                  out_c, in_c, stream);
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

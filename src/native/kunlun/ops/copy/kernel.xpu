@@ -1,0 +1,63 @@
+// Kunlun XPU copy launcher (the broadcast-aware CopyKernel lives in
+// kernel_commons.h; cast shares it).
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+
+namespace kunlun_launch {
+void LaunchCopy(int element_size, void* out, const void* in, int ndim,
+                const long long* shape, const long long* in_strides,
+                const long long* out_strides, unsigned long long total,
+                void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  // ShapeMeta carries 32-bit dims (the XTDK device size_t is 32-bit); a
+  // single dimension at or above 2^31 would wrap negative inside
+  // FlatToOffset and scatter the copy. Only the flat rank-1 fast path can
+  // reach that size (strided views cap at per-dim extents), and callers
+  // pass unit strides there — chunk such copies into <=2^31-element
+  // launches on the element pointers.
+  const bool flat_unit_strides = ndim == 1 && shape[0] == (long long)total &&
+                                 in_strides[0] == 1 && out_strides[0] == 1 &&
+                                 total > 0x7fffffffull;
+  if (flat_unit_strides) {
+    const unsigned long long span = 1ull << 31;
+    for (unsigned long long done = 0; done < total; done += span) {
+      const unsigned long long n = span < total - done ? span : total - done;
+      ShapeMeta meta = MakeMeta(1, shape, in_strides, out_strides, n, 0);
+      meta.shape[0] = (int)n;
+      if (element_size == 8) {
+        CopyKernel<unsigned long long><<<kClusters, kCores, s>>>(
+            static_cast<unsigned long long*>(out) + done,
+            static_cast<const unsigned long long*>(in) + done, meta);
+      } else if (element_size == 4) {
+        CopyKernel<unsigned int><<<kClusters, kCores, s>>>(
+            static_cast<unsigned int*>(out) + done,
+            static_cast<const unsigned int*>(in) + done, meta);
+      } else {
+        CopyKernel<unsigned short><<<kClusters, kCores, s>>>(
+            static_cast<unsigned short*>(out) + done,
+            static_cast<const unsigned short*>(in) + done, meta);
+      }
+    }
+    return;
+  }
+  ShapeMeta meta = MakeMeta(ndim, shape, in_strides, out_strides, total, 0);
+  if (element_size == 8) {
+    CopyKernel<unsigned long long><<<kClusters, kCores, s>>>(
+        static_cast<unsigned long long*>(out),
+        static_cast<const unsigned long long*>(in), meta);
+    return;
+  }
+  if (element_size == 4) {
+    CopyKernel<unsigned int>
+        <<<kClusters, kCores, s>>>(static_cast<unsigned int*>(out),
+                                   static_cast<const unsigned int*>(in), meta);
+  } else {
+    CopyKernel<unsigned short><<<kClusters, kCores, s>>>(
+        static_cast<unsigned short*>(out),
+        static_cast<const unsigned short*>(in), meta);
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

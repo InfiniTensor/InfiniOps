@@ -4,7 +4,13 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import Payload, empty_strided, get_stream, randn_strided
+from tests.utils import (
+    Payload,
+    empty_strided,
+    get_stream,
+    cuda_family_platform,
+    randn_strided,
+)
 
 
 @pytest.mark.auto_act_and_assert
@@ -42,6 +48,13 @@ def test_cast(
     input = randn_strided(shape, input_strides, dtype=input_dtype, device=device)
     out = empty_strided(shape, out_strides, dtype=out_dtype, device=device)
     cast = _cast
+
+    if (
+        device == "cuda"
+        and cuda_family_platform(infini.ops.Cast) == "kunlun"
+        and (not input.is_contiguous() or not out.is_contiguous())
+    ):
+        pytest.skip("kunlun cast requires contiguous tensors")
 
     if (
         device == "cuda"

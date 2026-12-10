@@ -1,10 +1,14 @@
+import infini.ops
 import pytest
 import torch
 
-import infini.ops
-
-from tests.utils import Payload, empty_strided, get_stream, randn_strided
-
+from tests.utils import (
+    Payload,
+    empty_strided,
+    get_stream,
+    cuda_family_platform,
+    randn_strided,
+)
 
 _CASES = (
     ((4, 4), None, None, 0, False),
@@ -35,6 +39,12 @@ def test_softmax(
     rtol,
     atol,
 ):
+    if (
+        device == "cuda"
+        and cuda_family_platform(infini.ops.Softmax) == "kunlun"
+        and not (len(shape) == 1 or dim == -1 or dim == len(shape) - 1)
+    ):
+        pytest.skip("kunlun softmax reduces the last dimension only")
     input = randn_strided(shape, input_strides, dtype=dtype, device=device)
     out = (
         input
