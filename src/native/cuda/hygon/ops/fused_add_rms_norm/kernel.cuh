@@ -11,15 +11,12 @@ namespace infini::ops::hygon_fused_rms_detail {
 struct alignas(16) Pack {
   __nv_bfloat16 v[8];
 };
-constexpr int kDim = 4096;
-
-template <int threads>
+template <int threads, int packs, bool full>
 __global__ __launch_bounds__(threads) void FusedAddRmsNormVec(
     Pack* input, int64_t input_pitch, Pack* residual, int64_t residual_pitch,
-    const Pack* weight, float eps) {
+    const Pack* weight, int num_packs, float eps) {
   using Cast = Caster<Device::Type::kHygon>;
-  constexpr int packs = kDim / (threads * 8);
-  static_assert(kDim % (threads * 8) == 0);
+  if constexpr (full) num_packs = threads * packs;
   input += blockIdx.x * input_pitch;
   residual += blockIdx.x * residual_pitch;
   float values[packs][8];
@@ -27,6 +24,7 @@ __global__ __launch_bounds__(threads) void FusedAddRmsNormVec(
 #pragma unroll
   for (int j = 0; j < packs; ++j) {
     const int p = threadIdx.x + j * threads;
+    if (!full && p >= num_packs) continue;
     auto x = input[p], r = residual[p];
 #pragma unroll
     for (int i = 0; i < 8; ++i) {
@@ -42,11 +40,12 @@ __global__ __launch_bounds__(threads) void FusedAddRmsNormVec(
   __shared__ typename Reduce::TempStorage tmp;
   __shared__ float inv_rms;
   const float sum = Reduce(tmp).Sum(squares);
-  if (!threadIdx.x) inv_rms = rsqrtf(sum / kDim + eps);
+  if (!threadIdx.x) inv_rms = rsqrtf(sum / (num_packs * 8) + eps);
   __syncthreads();
 #pragma unroll
   for (int j = 0; j < packs; ++j) {
     const int p = threadIdx.x + j * threads;
+    if (!full && p >= num_packs) continue;
     Pack x, w;
     if (weight) w = weight[p];
 #pragma unroll
