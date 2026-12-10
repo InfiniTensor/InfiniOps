@@ -8,6 +8,7 @@
 #include "native/cuda/ops/moe_align_block_size/kernel.cuh"
 
 namespace infini::ops {
+
 namespace moe_align_block_size_detail {
 
 // Selects the tensor's device for the launch and restores the previous one.

@@ -8,6 +8,7 @@
 #include "data_type.h"
 
 namespace infini::ops {
+
 namespace gating_detail {
 
 struct Layout {
@@ -42,6 +43,7 @@ __global__ void GatingKernel(const T* A, const T* a, const T* b, const T* dt,
 }
 
 }  // namespace gating_detail
+
 }  // namespace infini::ops
 
 #endif  // INFINI_OPS_CUDA_FUSED_GATED_DELTA_NET_GATING_KERNEL_CUH_

@@ -7,6 +7,7 @@
 #include "native/cuda/caster.cuh"
 
 namespace infini::ops {
+
 namespace recurrent_gated_delta_rule_detail {
 
 __device__ inline int64_t PackedIndex(const void* p, bool i64, int i,
@@ -165,6 +166,7 @@ __global__ void PackedRecurrentGatedDeltaRuleKernel(
 }
 
 }  // namespace recurrent_gated_delta_rule_detail
+
 }  // namespace infini::ops
 
 #endif  // INFINI_OPS_CUDA_RECURRENT_DELTA_RULE_PACKED_KERNEL_CUH_

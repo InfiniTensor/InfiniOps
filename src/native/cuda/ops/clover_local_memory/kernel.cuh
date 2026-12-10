@@ -5,6 +5,7 @@
 
 #include "data_type.h"
 #include "native/cuda/caster.cuh"
+#include "native/cuda/ops/clover_common.cuh"
 
 namespace infini::ops {
 
@@ -34,6 +35,7 @@ constexpr int kValStride = kTileV + 2;  // 66
 struct Float2 {
   float x, y;
 };
+
 struct Float4 {
   float x, y, z, w;
 };
@@ -41,12 +43,15 @@ struct Float4 {
 __device__ __forceinline__ Float4 Load4(const float* __restrict__ p) {
   return *reinterpret_cast<const Float4*>(p);
 }
+
 __device__ __forceinline__ void Store4(float* p, Float4 v) {
   *reinterpret_cast<Float4*>(p) = v;
 }
+
 __device__ __forceinline__ Float2 Load2(const float* __restrict__ p) {
   return *reinterpret_cast<const Float2*>(p);
 }
+
 __device__ __forceinline__ void Store2(float* p, Float2 v) {
   *reinterpret_cast<Float2*>(p) = v;
 }
@@ -56,13 +61,6 @@ __device__ __forceinline__ float WarpMax(float x) {
   for (int off = kWarpLanes / 2; off > 0; off >>= 1)
     x = fmaxf(x, __shfl_xor_sync(kFull, x, off, kWarpLanes));
   return x;
-}
-
-// The reference lowers exp() to the ex2.approx.f32 hardware approximation.
-// exp2f() compiles to that same instruction, which keeps the softmax weights
-// and the gate within an ulp of the reference's.
-__device__ __forceinline__ float FastExp(float x) {
-  return exp2f(x * 1.4426950408889634f);
 }
 
 __device__ __forceinline__ float WarpSum(float x) {

@@ -7,6 +7,7 @@
 #include <type_traits>
 
 #include "data_type.h"
+#include "native/cuda/ops/clover_common.cuh"
 
 namespace infini::ops {
 
@@ -78,11 +79,6 @@ constexpr int kRunsBytes =
     kKeysBytes + kCloverCoresetExperts * sizeof(unsigned long long);
 constexpr int kSmemBytes =
     kRunsBytes + kCloverCoresetExperts * sizeof(unsigned long long);
-
-// The reference lowers exp() to the ex2.approx.f32 hardware approximation.
-__device__ __forceinline__ float FastExp(float x) {
-  return exp2f(x * 1.4426950408889634f);
-}
 
 // A row's candidates carry their expert index in the comparison. The order
 // key of an IEEE float is its sign and magnitude mapped onto a monotone

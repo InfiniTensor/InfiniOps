@@ -7,6 +7,7 @@
 #include "data_type.h"
 
 namespace infini::ops {
+
 namespace cast_detail {
 
 // Shape and strides of a strided operand pair, in device memory.
@@ -40,6 +41,7 @@ __global__ void CastKernel(const InT* input, OutT* out, std::size_t first,
 }
 
 }  // namespace cast_detail
+
 }  // namespace infini::ops
 
 #endif  // INFINI_OPS_CUDA_CAST_KERNEL_CUH_

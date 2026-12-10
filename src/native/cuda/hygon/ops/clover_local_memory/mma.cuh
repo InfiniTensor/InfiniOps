@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "native/cuda/ops/clover_common.cuh"
+
 namespace infini::ops::hygon_clover_local_memory_detail {
 
 // gfx936 tensor-core kernel for CloverLocalMemory (read-only BD-GDN
@@ -74,6 +76,7 @@ __device__ __forceinline__ uint16_t FromFloat(float f) {
     return __half_as_ushort(__float2half_rn(f));
   }
 }
+
 template <typename Data>
 __device__ __forceinline__ float ToFloat(uint16_t bits) {
   if constexpr (std::is_same_v<Data, __nv_bfloat16>) {
@@ -94,13 +97,9 @@ __device__ __forceinline__ float ReadScalar(const Data* __restrict__ p,
 __device__ __forceinline__ float Get(V4F v, int i) {
   return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w;
 }
+
 __device__ __forceinline__ float Get(const float4& v, int i) {
   return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w;
-}
-
-// The reference lowers exp() to the ex2.approx expansion; exp2f is that.
-__device__ __forceinline__ float FastExp(float x) {
-  return exp2f(x * 1.4426950408889634f);
 }
 
 // Stage eight rounded elements of one padded row.

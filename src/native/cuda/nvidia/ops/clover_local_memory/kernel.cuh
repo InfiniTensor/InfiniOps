@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "native/cuda/ops/clover_common.cuh"
+
 namespace infini::ops::nvidia_clover_local_memory_detail {
 
 // NVIDIA tensor-core kernel for CloverLocalMemory (read-only BD-GDN
@@ -117,6 +119,7 @@ __device__ __forceinline__ Words4 LoadWords4(const void* src) {
   const uint4 v = __ldg(reinterpret_cast<const uint4*>(src));
   return Words4{v.x, v.y, v.z, v.w};
 }
+
 __device__ __forceinline__ float4 LoadFloat4(const float* src) {
   return __ldg(reinterpret_cast<const float4*>(src));
 }
@@ -128,10 +131,12 @@ template <>
 __device__ __forceinline__ float2 ToFloat2<__nv_bfloat16>(uint32_t pair) {
   return __bfloat1622float2(*reinterpret_cast<const __nv_bfloat162*>(&pair));
 }
+
 template <>
 __device__ __forceinline__ float2 ToFloat2<half>(uint32_t pair) {
   return __half22float2(*reinterpret_cast<const __half2*>(&pair));
 }
+
 template <typename Data>
 __device__ __forceinline__ uint32_t FromFloat2(float x, float y);
 template <>
@@ -140,6 +145,7 @@ __device__ __forceinline__ uint32_t FromFloat2<__nv_bfloat16>(float x,
   const __nv_bfloat162 pair = __floats2bfloat162_rn(x, y);
   return *reinterpret_cast<const uint32_t*>(&pair);
 }
+
 template <>
 __device__ __forceinline__ uint32_t FromFloat2<half>(float x, float y) {
   const __half2 pair = __floats2half2_rn(x, y);
@@ -154,25 +160,22 @@ struct Scalar<__nv_bfloat16> {
   static __device__ __forceinline__ float To(__nv_bfloat16 value) {
     return __bfloat162float(value);
   }
+
   static __device__ __forceinline__ __nv_bfloat16 From(float value) {
     return __float2bfloat16_rn(value);
   }
 };
+
 template <>
 struct Scalar<half> {
   static __device__ __forceinline__ float To(half value) {
     return __half2float(value);
   }
+
   static __device__ __forceinline__ half From(float value) {
     return __float2half_rn(value);
   }
 };
-
-// The reference lowers exp() to the ex2.approx.f32 hardware approximation;
-// exp2f() is that same instruction.
-__device__ __forceinline__ float FastExp(float x) {
-  return exp2f(x * 1.4426950408889634f);
-}
 
 // True when every value head shares its q/k head with a power of two of
 // value heads, which the tensor-core kernel needs: the mapping is then a
@@ -182,6 +185,7 @@ inline bool PowerOfTwoRatio(int num_v_heads, int num_heads) {
   return num_heads > 0 && num_v_heads % num_heads == 0 &&
          (ratio & (ratio - 1)) == 0;
 }
+
 inline int RatioShift(int num_v_heads, int num_heads) {
   int ratio = num_v_heads / num_heads, shift = 0;
   while (ratio > 1) {
@@ -283,6 +287,7 @@ __device__ __forceinline__ void LoadBFrags(uint32_t (&b)[4], const Data* tile) {
   LoadMatrix4(b, SharedAddress(tile + ((lane & 7) + 8 * (lane >> 4)) * kLd +
                                8 * ((lane >> 3) & 1)));
 }
+
 template <typename Data, int kLd>
 __device__ __forceinline__ void LoadBFragsTrans(uint32_t (&b)[4],
                                                 const Data* tile) {

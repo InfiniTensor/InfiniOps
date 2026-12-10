@@ -7,6 +7,7 @@
 #include "data_type.h"
 
 namespace infini::ops {
+
 namespace causal_conv1d_detail {
 
 struct Layout {
@@ -97,6 +98,7 @@ __global__ void CausalConv1dKernel(const T* qkv, const T* weight, T* state,
 }
 
 }  // namespace causal_conv1d_detail
+
 }  // namespace infini::ops
 
 #endif  // INFINI_OPS_CUDA_CAUSAL_CONV1D_KERNEL_CUH_
