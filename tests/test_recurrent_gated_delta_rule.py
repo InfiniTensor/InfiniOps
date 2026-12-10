@@ -10,6 +10,10 @@ dim):
     s_row   = decay * s_row + delta_v * k_hat
 """
 
+import subprocess
+import sys
+import textwrap
+
 import torch
 import pytest
 
@@ -355,3 +359,68 @@ def test_packed_malformed_range_is_untouched(device):
         assert torch.equal(state[3], args[8][1])
         assert torch.equal(state[1:3], args[8][1:3])
         assert torch.equal(state[4], args[8][4])
+
+
+# The head-dim check of the packed form is an assertion, so the call that
+# violates it aborts the process: the case runs in a child, and the parent reads
+# the exit status and the message. `dim` is 128 for a call that must succeed
+# and 64 for one that must abort.
+_PACKED_HEAD_DIM_SCRIPT = textwrap.dedent(
+    r"""
+    import sys
+
+    import infini.ops
+    import torch
+
+    dim = int(sys.argv[1])
+    implementation = int(sys.argv[2])
+    torch.manual_seed(54)
+    q = torch.randn(1, 8, 2, dim, device="cuda", dtype=torch.bfloat16)
+    k = torch.randn_like(q)
+    v = torch.randn(1, 8, 4, dim, device="cuda", dtype=torch.bfloat16)
+    g = torch.randn(1, 8, 4, device="cuda")
+    beta = torch.rand_like(g)
+    state = torch.randn(2, 4, dim, dim, device="cuda")
+    infini.ops.recurrent_gated_delta_rule(
+        q,
+        k,
+        v,
+        g,
+        beta,
+        state,
+        torch.tensor([0, 8], device="cuda", dtype=torch.int32),
+        torch.tensor([0], device="cuda", dtype=torch.int32),
+        torch.tensor([1], device="cuda", dtype=torch.int32),
+        True,
+        torch.empty_like(v),
+        stream=torch.cuda.current_stream().cuda_stream,
+        implementation_index=implementation,
+    )
+    """
+)
+
+
+def _packed_head_dim_process(dim, implementation):
+    return subprocess.run(
+        [sys.executable, "-c", _PACKED_HEAD_DIM_SCRIPT, str(dim), str(implementation)],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_packed_rejects_other_head_dims(device):
+    """Every packed provider takes a head dim of 128 only.
+
+    The check is an assertion of the base class. A build without assertions
+    cannot show it: the violating call then returns, and the case is skipped.
+    """
+    for implementation in _packed_implementations(device):
+        accepted = _packed_head_dim_process(128, implementation)
+        assert accepted.returncode == 0, (
+            f"the packed form failed on a head dim of 128 on slot {implementation}:"
+            f"\n{accepted.stderr}"
+        )
+        rejected = _packed_head_dim_process(64, implementation)
+        if rejected.returncode == 0:
+            pytest.skip("the head dim check requires an assertions-enabled build")
+        assert "packed recurrent delta requires a head dim of 128" in rejected.stderr

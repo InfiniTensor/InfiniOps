@@ -24,9 +24,14 @@ class CloverLocalMemory : public Operator<CloverLocalMemory> {
                     const Tensor valid, const Tensor logit_scale,
                     const Tensor history_bias, const Tensor history_c,
                     size_t block_size, Tensor out) {
-    assert((q.ndim() == 4 && q.size(0) == 1 && k.shape() == q.shape() &&
+    // The query and the key heads are grouped onto the value heads separately,
+    // so `k` need not have as many heads as `q`; the kernels map a value head
+    // onto `h / (value heads / query or key heads)`.
+    assert((q.ndim() == 4 && q.size(0) == 1 && k.ndim() == 4 &&
+            k.size(0) == 1 && k.size(1) == q.size(1) && k.size(3) == q.size(3) &&
             v.ndim() == 4 && v.size(0) == 1 && v.size(1) == q.size(1) &&
-            q.size(2) > 0 && v.size(2) > 0 && v.size(2) % q.size(2) == 0 &&
+            q.size(2) > 0 && k.size(2) > 0 && v.size(2) > 0 &&
+            v.size(2) % q.size(2) == 0 && v.size(2) % k.size(2) == 0 &&
             q.size(3) == 128 && v.size(3) == 128 && out.shape() == v.shape() &&
             state.ndim() == 4 && state.size(1) == v.size(2) &&
             state.size(2) == 128 && state.size(3) == 128 &&

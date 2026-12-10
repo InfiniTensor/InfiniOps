@@ -211,7 +211,8 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
                  t.dtype() == DataType::kInt64)) &&
                "packed recurrent delta sequence indices require contiguous "
                "I32/I64 vectors");
-      } else if (i != 3 && i != 4) {
+      } else if (i != 3 && i != 4 && i != 5) {
+        // The state is F32 whatever the data dtype is; the check above owns it.
         assert(t.dtype() == q.dtype() &&
                "packed recurrent delta data dtype mismatch");
       }
