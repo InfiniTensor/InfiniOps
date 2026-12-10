@@ -12,6 +12,9 @@ _TEST_CASES = (
     ((2, 2, 4), (16, 8, 1), None),
     ((2, 2, 2, 8), None, None),
     ((16, 2048), None, None),
+    ((32, 4096), None, None),
+    ((3, 4096), (4104, 1), (4112, 1)),
+    ((3, 4096), (4097, 1), (4099, 1)),
     ((8, 4096), None, None),
     ((32, 8192), None, None),
     ((2, 3, 8192), (24600, 8200, 1), (24624, 8208, 1)),
@@ -153,6 +156,34 @@ def test_storage_offsets(device, implementation_index, offsets, dtype):
         stream=get_stream(x.device),
     )
     torch.testing.assert_close(residual, expected_residual, atol=0, rtol=0)
+    torch.testing.assert_close(x, expected_x, atol=1e-2, rtol=2e-2)
+
+
+@pytest.mark.parametrize("rows,offset", [(2048, 0), (2, 1)])
+def test_fused_add_rms_norm_bf16_prefill_and_offset(
+    rows, offset, device, implementation_index
+):
+    if implementation_index != 0:
+        pytest.skip("native provider regression")
+    shape = (rows, 4096)
+    dtype = torch.bfloat16
+    # A sliced base pointer can be unaligned even when the row pitch is aligned.
+    x = torch.randn(rows * 4096 + offset, device=device, dtype=dtype)[offset:].view(
+        shape
+    )
+    r = torch.randn_like(x)
+    w = torch.randn(4096 + offset, device=device, dtype=dtype)[offset:]
+    expected_x, expected_r = x.clone(), r.clone()
+    _torch_fused_add_rms_norm(expected_x, expected_r, w, 1e-6)
+    infini.ops.fused_add_rms_norm(
+        x,
+        r,
+        w,
+        1e-6,
+        implementation_index=implementation_index,
+        stream=get_stream(x.device),
+    )
+    torch.testing.assert_close(r, expected_r, atol=0, rtol=0)
     torch.testing.assert_close(x, expected_x, atol=1e-2, rtol=2e-2)
 
 
