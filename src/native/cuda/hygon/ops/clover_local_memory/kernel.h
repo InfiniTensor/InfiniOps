@@ -23,9 +23,12 @@ namespace hygon_clover_local_memory_detail {
 
 // Whether the tensor-core kernel can take the call. It reads the q, k and
 // value rows and the state columns as 16-byte vectors, takes the per-head
-// scalars in the element type, and maps shared q/k heads with a shift.
-inline bool Eligible(const Tensor q, const Tensor k, const Tensor v,
-                     const Tensor g, const Tensor state, const Tensor indices,
+// scalars in the element type, and maps shared q/k heads with a shift. A free
+// function of this detail namespace, not a member: the framework reads a
+// member named `supports` as the provider's own answer and would then skip
+// this provider instead of letting it fall back to the shared kernel.
+inline bool supports(const Tensor q, const Tensor k, const Tensor v,
+                     const Tensor state, const Tensor indices,
                      const Tensor valid, const Tensor logit_scale,
                      const Tensor history_bias, const Tensor history_c,
                      std::size_t block_size, const Tensor out) {
@@ -44,7 +47,7 @@ inline bool Eligible(const Tensor q, const Tensor k, const Tensor v,
   // shared kernel, which converts them.
   if (k.dtype() != dtype || v.dtype() != dtype || out.dtype() != dtype ||
       logit_scale.dtype() != dtype || history_bias.dtype() != dtype ||
-      history_c.dtype() != dtype || g.dtype() != DataType::kFloat32 ||
+      history_c.dtype() != dtype ||
       state.dtype() != DataType::kFloat32 || valid.dtype() != DataType::kInt8 ||
       (indices.dtype() != DataType::kInt32 &&
        indices.dtype() != DataType::kInt64))
@@ -87,7 +90,7 @@ inline int RatioShift(int num_v_heads, int num_heads) {
 }
 
 template <typename Data, typename Index, int kCols, int kThreads>
-bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
+bool Launch(const Tensor q, const Tensor k, const Tensor v,
             const Tensor state, const Tensor indices, const Tensor valid,
             const Tensor logit_scale, const Tensor history_bias,
             const Tensor history_c, std::size_t block_size, Tensor out,
@@ -99,7 +102,6 @@ bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
           reinterpret_cast<const Data*>(q.data()),
           reinterpret_cast<const Data*>(k.data()),
           reinterpret_cast<const Data*>(v.data()),
-          reinterpret_cast<const float*>(g.data()),
           reinterpret_cast<const float*>(state.data()),
           reinterpret_cast<const Index*>(indices.data()),
           reinterpret_cast<const int8_t*>(valid.data()),
@@ -107,8 +109,8 @@ bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
           reinterpret_cast<const Data*>(history_bias.data()),
           reinterpret_cast<const Data*>(history_c.data()),
           reinterpret_cast<Data*>(out.data()), q.stride(1), q.stride(2),
-          k.stride(1), k.stride(2), v.stride(1), v.stride(2), g.stride(1),
-          g.stride(2), state.stride(0), state.stride(1), state.stride(2),
+          k.stride(1), k.stride(2), v.stride(1), v.stride(2), state.stride(0),
+          state.stride(1), state.stride(2),
           out.stride(1), out.stride(2), out.stride(3), 1.0f / sqrtf(128.0f),
           32.0f, static_cast<int>(block_size), static_cast<int>(state.size(0)),
           RatioShift(static_cast<int>(v.size(2)), static_cast<int>(q.size(2))),
@@ -128,14 +130,14 @@ class Operator<CloverLocalMemory, Device::Type::kHygon>
   using Base::Base;
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
-                  const Tensor g, const Tensor state, const Tensor indices,
+                  const Tensor state, const Tensor indices,
                   const Tensor valid, const Tensor logit_scale,
                   const Tensor history_bias, const Tensor history_c,
                   size_t block_size, Tensor out) const override {
     namespace detail = hygon_clover_local_memory_detail;
     const auto requests = indices.numel();
     if (requests != 0 && q.size(1) != 0 &&
-        detail::Eligible(q, k, v, g, state, indices, valid, logit_scale,
+        detail::supports(q, k, v, state, indices, valid, logit_scale,
                          history_bias, history_c, block_size, out)) {
       const auto stream = static_cast<cudaStream_t>(stream_ ? stream_ : 0);
       bool launched = false;
@@ -151,18 +153,18 @@ class Operator<CloverLocalMemory, Device::Type::kHygon>
                 TypeMapType<Device::Type::kHygon, ListGet<1>(list_tag)>;
             if (tiling == 0)
               launched = detail::Launch<Data, Index, 32, 256>(
-                  q, k, v, g, state, indices, valid, logit_scale, history_bias,
+                  q, k, v, state, indices, valid, logit_scale, history_bias,
                   history_c, block_size, out, stream);
             else
               launched = detail::Launch<Data, Index, 64, 512>(
-                  q, k, v, g, state, indices, valid, logit_scale, history_bias,
+                  q, k, v, state, indices, valid, logit_scale, history_bias,
                   history_c, block_size, out, stream);
           },
           "HygonCloverLocalMemoryMma::operator()");
       if (launched) return;
     }
-    Base::operator()(q, k, v, g, state, indices, valid, logit_scale,
-                     history_bias, history_c, block_size, out);
+    Base::operator()(q, k, v, state, indices, valid, logit_scale, history_bias,
+                     history_c, block_size, out);
   }
 };
 

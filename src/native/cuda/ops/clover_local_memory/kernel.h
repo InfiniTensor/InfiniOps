@@ -15,7 +15,7 @@ class CudaCloverLocalMemory : public CloverLocalMemory {
   using CloverLocalMemory::CloverLocalMemory;
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
-                  const Tensor g, const Tensor state, const Tensor indices,
+                  const Tensor state, const Tensor indices,
                   const Tensor valid, const Tensor logit_scale,
                   const Tensor history_bias, const Tensor history_c,
                   size_t block_size, Tensor out) const override {
@@ -54,7 +54,6 @@ class CudaCloverLocalMemory : public CloverLocalMemory {
                   reinterpret_cast<const Data*>(q.data()),
                   reinterpret_cast<const Data*>(k.data()),
                   reinterpret_cast<const Data*>(v.data()),
-                  reinterpret_cast<const float*>(g.data()),
                   reinterpret_cast<const float*>(state.data()),
                   reinterpret_cast<const Index*>(indices.data()),
                   reinterpret_cast<const int8_t*>(valid.data()),
@@ -70,8 +69,6 @@ class CudaCloverLocalMemory : public CloverLocalMemory {
                   static_cast<int64_t>(v.stride(1)),
                   static_cast<int64_t>(v.stride(2)),
                   static_cast<int64_t>(v.stride(3)),
-                  static_cast<int64_t>(g.stride(1)),
-                  static_cast<int64_t>(g.stride(2)),
                   static_cast<int64_t>(state.stride(0)),
                   static_cast<int64_t>(state.stride(1)),
                   static_cast<int64_t>(state.stride(2)),

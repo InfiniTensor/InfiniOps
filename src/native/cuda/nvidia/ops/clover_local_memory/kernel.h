@@ -78,9 +78,12 @@ inline bool NarrowStrides(const Tensor& tensor) {
 
 // Whether the tensor-core kernel can take the call. It reads the rows of q,
 // k, v and the state as 16-byte vectors, takes the per-head scalars in the
-// element type and maps shared q/k heads with a shift.
-inline bool Eligible(const Tensor q, const Tensor k, const Tensor v,
-                     const Tensor g, const Tensor state, const Tensor indices,
+// element type and maps shared q/k heads with a shift. A free function of
+// this detail namespace, not a member: the framework reads a member named
+// `supports` as the provider's own answer and would then skip this provider
+// instead of letting it fall back to the shared kernel.
+inline bool supports(const Tensor q, const Tensor k, const Tensor v,
+                     const Tensor state, const Tensor indices,
                      const Tensor valid, const Tensor logit_scale,
                      const Tensor history_bias, const Tensor history_c,
                      std::size_t block_size, const Tensor out) {
@@ -100,7 +103,7 @@ inline bool Eligible(const Tensor q, const Tensor k, const Tensor v,
   // shared kernel, which converts them.
   if (k.dtype() != dtype || v.dtype() != dtype || out.dtype() != dtype ||
       logit_scale.dtype() != dtype || history_bias.dtype() != dtype ||
-      history_c.dtype() != dtype || g.dtype() != DataType::kFloat32 ||
+      history_c.dtype() != dtype ||
       state.dtype() != DataType::kFloat32 || valid.dtype() != DataType::kInt8 ||
       (indices.dtype() != DataType::kInt32 &&
        indices.dtype() != DataType::kInt64))
@@ -110,8 +113,7 @@ inline bool Eligible(const Tensor q, const Tensor k, const Tensor v,
     return false;
   // 16-bit rows hold 8 elements in 16 bytes, fp32 rows 4.
   return VectorRows(q, 8) && VectorRows(k, 8) && VectorRows(v, 8) &&
-         VectorRows(state, 4) && NarrowStrides(g) && NarrowStrides(out) &&
-         NarrowStrides(indices);
+         VectorRows(state, 4) && NarrowStrides(out) && NarrowStrides(indices);
 }
 
 // Which tiling serves the call: 0 for 32, 1 for 64 and 2 for 128 value
@@ -128,7 +130,7 @@ inline int SelectTiling(std::size_t requests, int multiprocessors) {
 
 template <typename Data, typename Index, int kCols, int kThreads,
           int kMinBlocks>
-bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
+bool Launch(const Tensor q, const Tensor k, const Tensor v,
             const Tensor state, const Tensor indices, const Tensor valid,
             const Tensor logit_scale, const Tensor history_bias,
             const Tensor history_c, std::size_t block_size, Tensor out,
@@ -151,7 +153,6 @@ bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
       reinterpret_cast<const Data*>(q.data()),
       reinterpret_cast<const Data*>(k.data()),
       reinterpret_cast<const Data*>(v.data()),
-      reinterpret_cast<const float*>(g.data()),
       reinterpret_cast<const float*>(state.data()),
       reinterpret_cast<const Index*>(indices.data()),
       reinterpret_cast<const int8_t*>(valid.data()),
@@ -163,7 +164,6 @@ bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
       static_cast<int64_t>(q.stride(1)), static_cast<int64_t>(q.stride(2)),
       static_cast<int64_t>(k.stride(1)), static_cast<int64_t>(k.stride(2)),
       static_cast<int64_t>(v.stride(1)), static_cast<int64_t>(v.stride(2)),
-      static_cast<int64_t>(g.stride(1)), static_cast<int64_t>(g.stride(2)),
       static_cast<int64_t>(state.stride(0)),
       static_cast<int64_t>(state.stride(1)),
       static_cast<int64_t>(state.stride(2)),
@@ -180,22 +180,22 @@ bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
 
 template <typename Data, typename Index>
 bool Launch(int tiling, const Tensor q, const Tensor k, const Tensor v,
-            const Tensor g, const Tensor state, const Tensor indices,
-            const Tensor valid, const Tensor logit_scale,
-            const Tensor history_bias, const Tensor history_c,
-            std::size_t block_size, Tensor out, cudaStream_t stream) {
+            const Tensor state, const Tensor indices, const Tensor valid,
+            const Tensor logit_scale, const Tensor history_bias,
+            const Tensor history_c, std::size_t block_size, Tensor out,
+            cudaStream_t stream) {
   switch (tiling) {
     case 0:
       return Launch<Data, Index, 32, 128, 1>(
-          q, k, v, g, state, indices, valid, logit_scale, history_bias,
+          q, k, v, state, indices, valid, logit_scale, history_bias,
           history_c, block_size, out, stream);
     case 1:
       return Launch<Data, Index, 64, 256, 3>(
-          q, k, v, g, state, indices, valid, logit_scale, history_bias,
+          q, k, v, state, indices, valid, logit_scale, history_bias,
           history_c, block_size, out, stream);
     default:
       return Launch<Data, Index, 128, 512, 2>(
-          q, k, v, g, state, indices, valid, logit_scale, history_bias,
+          q, k, v, state, indices, valid, logit_scale, history_bias,
           history_c, block_size, out, stream);
   }
 }
@@ -213,7 +213,7 @@ class Operator<CloverLocalMemory, Device::Type::kNvidia>
   using Base::Base;
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
-                  const Tensor g, const Tensor state, const Tensor indices,
+                  const Tensor state, const Tensor indices,
                   const Tensor valid, const Tensor logit_scale,
                   const Tensor history_bias, const Tensor history_c,
                   size_t block_size, Tensor out) const override {
@@ -221,7 +221,7 @@ class Operator<CloverLocalMemory, Device::Type::kNvidia>
     const auto requests = indices.numel();
     const auto device = detail::Device(q.device().index());
     if (requests != 0 && q.size(1) != 0 && device.multiprocessors != 0 &&
-        detail::Eligible(q, k, v, g, state, indices, valid, logit_scale,
+        detail::supports(q, k, v, state, indices, valid, logit_scale,
                          history_bias, history_c, block_size, out)) {
       const auto stream = static_cast<cudaStream_t>(stream_ ? stream_ : 0);
       bool launched = false;
@@ -237,14 +237,14 @@ class Operator<CloverLocalMemory, Device::Type::kNvidia>
                             ListGet<1>(list_tag)>;
             launched = detail::Launch<Data, Index>(
                 detail::SelectTiling(requests, device.multiprocessors), q, k, v,
-                g, state, indices, valid, logit_scale, history_bias, history_c,
+                state, indices, valid, logit_scale, history_bias, history_c,
                 block_size, out, stream);
           },
           "NvidiaCloverLocalMemory::operator()");
       if (launched) return;
     }
-    Base::operator()(q, k, v, g, state, indices, valid, logit_scale,
-                     history_bias, history_c, block_size, out);
+    Base::operator()(q, k, v, state, indices, valid, logit_scale, history_bias,
+                     history_c, block_size, out);
   }
 };
 

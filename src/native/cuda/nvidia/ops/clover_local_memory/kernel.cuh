@@ -322,15 +322,15 @@ template <typename Data, typename Index, int kCols, int kThreads,
 __global__ void __launch_bounds__(kThreads, kMinBlocks)
     CloverLocalMemoryMmaKernel(
         const Data* __restrict__ q, const Data* __restrict__ k,
-        const Data* __restrict__ v, const float* __restrict__ g,
-        const float* __restrict__ state, const Index* __restrict__ indices,
+        const Data* __restrict__ v, const float* __restrict__ state,
+        const Index* __restrict__ indices,
         const int8_t* __restrict__ valid, const Data* __restrict__ logit_scale,
         const Data* __restrict__ history_bias,
         const Data* __restrict__ history_c, Data* __restrict__ out,
         int64_t q_stride_t, int64_t q_stride_h, int64_t k_stride_t,
         int64_t k_stride_h, int64_t v_stride_t, int64_t v_stride_h,
-        int64_t g_stride_t, int64_t g_stride_h, int64_t state_slot_stride,
-        int64_t state_h_stride, int64_t state_v_stride, int64_t out_t_stride,
+        int64_t state_slot_stride, int64_t state_h_stride,
+        int64_t state_v_stride, int64_t out_t_stride,
         int64_t out_h_stride, int64_t out_v_stride, float scale,
         float reference_block_size, int block_size, int num_slots,
         int q_head_shift, int k_head_shift) {
@@ -370,11 +370,6 @@ __global__ void __launch_bounds__(kThreads, kMinBlocks)
   const Data history_bias_raw = __ldg(history_bias + value_head);
   const Data history_c_raw = __ldg(history_c + value_head);
   const Index cache_index = __ldg(indices + request);
-  // The gates of the lane's two rows.
-  const float* g_src =
-      g + Offset(row_base + r0, g_stride_t) + Offset(value_head, g_stride_h);
-  const float gate_row0 = __ldg(g_src);
-  const float gate_row1 = __ldg(g_src + Offset(8, g_stride_t));
   // The thread's own valid flag (thread j owns key j).
   int8_t own_valid = 0;
   if (tid < block_size) own_valid = __ldg(valid + row_base + tid);
@@ -515,8 +510,6 @@ __global__ void __launch_bounds__(kThreads, kMinBlocks)
     // A row's 32 logits are spread over its four lanes: key 16 t + 8 n +
     // 2 tig (+1). Dead keys and keys past the block carry -inf. The lane's
     // two rows are independent chains and are interleaved.
-    const float gate_rows[2] = {scale * FastExp(gate_row0),
-                                scale * FastExp(gate_row1)};
     float logit[2][kKeyTiles][2][2];  // [row][t][n][e]
     float row_max[2] = {-INFINITY, -INFINITY};
 #pragma unroll
@@ -563,7 +556,7 @@ __global__ void __launch_bounds__(kThreads, kMinBlocks)
       local_sum[half] += __shfl_xor_sync(kFull, local_sum[half], 1);
       local_sum[half] += __shfl_xor_sync(kFull, local_sum[half], 2);
     }
-    // out = history * (scale * exp(g) * history_weight) + W . values, where
+    // out = history * (scale * history_weight) + W . values, where
     // the history term is the initial accumulator of the value product.
 #pragma unroll
     for (int half = 0; half < 2; ++half) {
@@ -583,8 +576,7 @@ __global__ void __launch_bounds__(kThreads, kMinBlocks)
                                logit[half][t][n][1] * inverse);
         }
       }
-      history_scale_s[r0 + 8 * half] =
-          (exp_history * inverse) * gate_rows[half];
+      history_scale_s[r0 + 8 * half] = (exp_history * inverse) * scale;
     }
   }
 

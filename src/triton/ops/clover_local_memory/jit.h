@@ -13,7 +13,7 @@ class CloverLocalMemory : public ::infini::ops::CloverLocalMemory {
   using ::infini::ops::CloverLocalMemory::CloverLocalMemory;
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
-                  const Tensor g, const Tensor state, const Tensor indices,
+                  const Tensor state, const Tensor indices,
                   const Tensor valid, const Tensor logit_scale,
                   const Tensor history_bias, const Tensor history_c,
                   size_t block_size, Tensor out) const override {
@@ -39,10 +39,10 @@ class CloverLocalMemory : public ::infini::ops::CloverLocalMemory {
           return Grid{2, static_cast<unsigned>(indices.numel()),
                       static_cast<unsigned>(v.size(2))};
         },
-        q, k, v, g, state, indices, valid, logit_scale, history_bias, history_c,
+        q, k, v, state, indices, valid, logit_scale, history_bias, history_c,
         out, q.stride(1), q.stride(2), q.stride(3), k.stride(1), k.stride(2),
-        k.stride(3), v.stride(1), v.stride(2), v.stride(3), g.stride(1),
-        g.stride(2), state.stride(0), state.stride(1), state.stride(2),
+        k.stride(3), v.stride(1), v.stride(2), v.stride(3),
+        state.stride(0), state.stride(1), state.stride(2),
         state.stride(3), out.stride(1), out.stride(2), out.stride(3),
         1.0f / std::sqrt(128.0f), 32.0f);
   }

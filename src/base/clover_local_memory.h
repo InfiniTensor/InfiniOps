@@ -8,17 +8,19 @@ namespace infini::ops {
 // valid tokens of the same block and to one bucket that reads the clean state
 // of its slot. `q`, `k` and `v` are `[1, tokens, heads, 128]` in BF16 or FP16,
 // with the value heads grouped onto the query and key heads; `state` is the
-// FP32 `[slots, value_heads, 128, 128]` pool, `g` the FP32 log decay per token
-// and value head, `indices[r]` the slot of request r and `valid` the live
-// rows. Query and key rows are L2-normalized. The history logit of a token is
+// FP32 `[slots, value_heads, 128, 128]` pool, `indices[r]` the slot of request
+// r and `valid` the live rows. Query and key rows are L2-normalized. The
+// history logit of a token is
 // `history_bias + history_c * log(valid_tokens / block_size)` per value head,
-// and its value is `exp(g) / sqrt(128)` times the state read. A row that is
-// invalid, or that belongs to a request with an out-of-range slot, outputs
+// and its value is the state read scaled by `1 / sqrt(128)`, undecayed: the
+// training formula applies no log decay to this bucket. The recurrent form of
+// the same projections, `RecurrentGatedDeltaRule`, takes the decay. A row that
+// is invalid, or that belongs to a request with an out-of-range slot, outputs
 // zero. The state is only read.
 class CloverLocalMemory : public Operator<CloverLocalMemory> {
  public:
   CloverLocalMemory(const Tensor q, const Tensor k, const Tensor v,
-                    const Tensor g, const Tensor state, const Tensor indices,
+                    const Tensor state, const Tensor indices,
                     const Tensor valid, const Tensor logit_scale,
                     const Tensor history_bias, const Tensor history_c,
                     size_t block_size, Tensor out) {
@@ -30,15 +32,13 @@ class CloverLocalMemory : public Operator<CloverLocalMemory> {
             state.size(2) == 128 && state.size(3) == 128 &&
             indices.ndim() == 1 && block_size > 0 && block_size <= 32 &&
             q.size(1) == indices.numel() * block_size &&
-            g.shape() == Tensor::Shape{1, q.size(1), v.size(2)} &&
             valid.shape() == Tensor::Shape{q.size(1)}) &&
            "CloverLocalMemory: invalid sequence, head or state shape.");
     assert(
         (q.dtype() == DataType::kBFloat16 || q.dtype() == DataType::kFloat16) &&
         k.dtype() == q.dtype() && v.dtype() == q.dtype() &&
         out.dtype() == q.dtype() && state.dtype() == DataType::kFloat32 &&
-        g.dtype() == DataType::kFloat32 &&
-        "CloverLocalMemory: expected reduced data and FP32 state/gates.");
+        "CloverLocalMemory: expected reduced data and an FP32 state.");
     assert((indices.dtype() == DataType::kInt32 ||
             indices.dtype() == DataType::kInt64) &&
            indices.IsContiguous() && valid.dtype() == DataType::kInt8 &&
@@ -51,7 +51,7 @@ class CloverLocalMemory : public Operator<CloverLocalMemory> {
               scalar.dtype() == DataType::kFloat32) &&
              "CloverLocalMemory: invalid per-head scalars.");
     }
-    for (const auto& tensor : {k, v, g, state, indices, valid, logit_scale,
+    for (const auto& tensor : {k, v, state, indices, valid, logit_scale,
                                history_bias, history_c, out}) {
       assert(tensor.device() == q.device() &&
              "CloverLocalMemory: device mismatch.");
@@ -60,11 +60,10 @@ class CloverLocalMemory : public Operator<CloverLocalMemory> {
   }
 
   virtual void operator()(const Tensor q, const Tensor k, const Tensor v,
-                          const Tensor g, const Tensor state,
-                          const Tensor indices, const Tensor valid,
-                          const Tensor logit_scale, const Tensor history_bias,
-                          const Tensor history_c, size_t block_size,
-                          Tensor out) const = 0;
+                          const Tensor state, const Tensor indices,
+                          const Tensor valid, const Tensor logit_scale,
+                          const Tensor history_bias, const Tensor history_c,
+                          size_t block_size, Tensor out) const = 0;
 };
 
 }  // namespace infini::ops

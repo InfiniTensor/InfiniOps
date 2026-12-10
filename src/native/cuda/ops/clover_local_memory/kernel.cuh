@@ -149,16 +149,16 @@ __global__ void __launch_bounds__(
     clover_local_memory_detail::kWarps* clover_local_memory_detail::kWarpLanes)
     CloverLocalMemoryKernel(
         const Data* __restrict__ q, const Data* __restrict__ k,
-        const Data* __restrict__ v, const float* __restrict__ g,
-        const float* __restrict__ state, const Index* __restrict__ indices,
+        const Data* __restrict__ v, const float* __restrict__ state,
+        const Index* __restrict__ indices,
         const int8_t* __restrict__ valid, const void* __restrict__ logit_scale,
         const void* __restrict__ history_bias_in,
         const void* __restrict__ history_c_in, Data* __restrict__ out,
         int64_t q_stride_t, int64_t q_stride_h, int64_t q_stride_k,
         int64_t k_stride_t, int64_t k_stride_h, int64_t k_stride_k,
         int64_t v_stride_t, int64_t v_stride_h, int64_t v_stride_v,
-        int64_t g_stride_t, int64_t g_stride_h, int64_t state_slot_stride,
-        int64_t state_h_stride, int64_t state_v_stride, int64_t state_k_stride,
+        int64_t state_slot_stride, int64_t state_h_stride,
+        int64_t state_v_stride, int64_t state_k_stride,
         int64_t out_t_stride, int64_t out_h_stride, int64_t out_v_stride,
         float scale, float reference_block_size, int block_size, int num_slots,
         int num_q_heads, int num_k_heads, int num_v_heads,
@@ -376,11 +376,8 @@ __global__ void __launch_bounds__(
     local[1] += wj * value.y;
   }
 
-  // out = history * (scale * exp(g) * history_weight) + local
-  const float gate =
-      scale *
-      FastExp(g[(row_base + row) * g_stride_t + value_head * g_stride_h]);
-  const float gain = gate * history_weight;
+  // out = history * (scale * history_weight) + local
+  const float gain = scale * history_weight;
   const bool keep = valid_s[row] != 0;
   const Data result[2] = {
       keep ? Caster<kDevice>::template Cast<Data>(

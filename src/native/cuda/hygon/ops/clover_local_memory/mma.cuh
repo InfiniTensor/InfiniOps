@@ -114,13 +114,13 @@ __device__ __forceinline__ void Store8(Data* __restrict__ dst,
 template <typename Data, typename Index, int kCols, int kThreads>
 __global__ void __launch_bounds__(kThreads) CloverLocalMemoryMmaKernel(
     const Data* __restrict__ q, const Data* __restrict__ k,
-    const Data* __restrict__ v, const float* __restrict__ g,
-    const float* __restrict__ state, const Index* __restrict__ indices,
+    const Data* __restrict__ v, const float* __restrict__ state,
+    const Index* __restrict__ indices,
     const int8_t* __restrict__ valid, const Data* __restrict__ logit_scale,
     const Data* __restrict__ history_bias, const Data* __restrict__ history_c,
     Data* __restrict__ out, int64_t q_stride_t, int64_t q_stride_h,
     int64_t k_stride_t, int64_t k_stride_h, int64_t v_stride_t,
-    int64_t v_stride_h, int64_t g_stride_t, int64_t g_stride_h,
+    int64_t v_stride_h,
     int64_t state_slot_stride, int64_t state_h_stride, int64_t state_v_stride,
     int64_t out_t_stride, int64_t out_h_stride, int64_t out_v_stride,
     float scale, float reference_block_size, int block_size, int num_slots,
@@ -327,10 +327,9 @@ __global__ void __launch_bounds__(kThreads) CloverLocalMemoryMmaKernel(
       for (int e = 0; e < 4; ++e)
         reinterpret_cast<uint16_t*>(w_row + 16 * kt + 4 * e + half)[0] =
             FromFloat<Data>(logit[kt][e] * inverse);
-    const float gate =
-        scale * FastExp(g[(row_base + 16 * row_half + r) * g_stride_t +
-                          value_head * g_stride_h]);
-    history_scale_s[16 * row_half + r] = exp_history * inverse * gate;
+    // The history bucket takes the clean state undecayed.
+    history_scale_s[16 * row_half + r] =
+        exp_history * inverse * scale;
   }
   __syncthreads();
 

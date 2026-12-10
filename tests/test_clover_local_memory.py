@@ -1,8 +1,8 @@
 """Correctness tests for the native CloverLocalMemory providers.
 
 Golden model replicates the Triton reference semantics: L2-normalized q/k
-rounded to the element type, block-local softmax with the gate-decayed
-clean-state history bucket (history logit = bias + c * log(valid_count / 32),
+rounded to the element type, block-local softmax with the clean-state history
+bucket taken undecayed (history logit = bias + c * log(valid_count / 32),
 the reference sizes it against a full 32-token block), per-head scalars, dead
 slots and per-row validity. The state has unit magnitude, so the history term
 is a fair share of the output and a broken history cannot hide in the
@@ -22,7 +22,7 @@ NATIVE, TRITON = 0, 10
 REFERENCE_BLOCK = 32.0
 
 
-def golden(q, k, v, g, state, indices, valid, ls, hb, hc, block):
+def golden(q, k, v, state, indices, valid, ls, hb, hc, block):
     _, tokens, nqh, kd = q.shape
     _, _, nvh, vd = v.shape
     nkh = k.shape[2]
@@ -68,8 +68,8 @@ def golden(q, k, v, g, state, indices, valid, ls, hb, hc, block):
             hw = eh / denom
             if reduced:
                 w = w.to(dtype).float()
-            gate = 128**-0.5 * torch.exp(g[0, r * block : (r + 1) * block, h].float())
-            o = hist * (gate * hw)[:, None] + w @ blk_v
+            # The training formula: the clean state is read undecayed.
+            o = hist * (128**-0.5 * hw)[:, None] + w @ blk_v
             out[0, r * block : (r + 1) * block, h] = o * row_valid[:, None].to(o.dtype)
     return out
 
@@ -80,7 +80,6 @@ def inputs(requests, block, heads, dtype, slots=4, index_dtype=torch.int32):
     q = torch.randn(1, tokens, nqh, 128, device="cuda", dtype=dtype) * 0.5
     k = torch.randn(1, tokens, nkh, 128, device="cuda", dtype=dtype) * 0.5
     v = torch.randn(1, tokens, nvh, 128, device="cuda", dtype=dtype) * 0.5
-    g = torch.randn(1, tokens, nvh, device="cuda", dtype=torch.float32) * 0.5 - 0.3
     # Unit magnitude: the history term is a fair share of the output.
     state = torch.randn(slots, nvh, 128, 128, device="cuda", dtype=torch.float32)
     indices = torch.tensor(
@@ -91,7 +90,7 @@ def inputs(requests, block, heads, dtype, slots=4, index_dtype=torch.int32):
     ls = torch.randn(nvh, device="cuda", dtype=dtype) * 0.3 + 1.0
     hb = torch.randn(nvh, device="cuda", dtype=dtype) * 0.2
     hc = torch.randn(nvh, device="cuda", dtype=dtype) * 0.1
-    return q, k, v, g, state, indices, valid, ls, hb, hc
+    return q, k, v, state, indices, valid, ls, hb, hc
 
 
 def run(args, block, impl, out=None):
@@ -146,7 +145,7 @@ def test_local_memory_batch(device, requests, index_dtype):
     args = list(
         inputs(requests, 32, (8, 8, 16), torch.bfloat16, index_dtype=index_dtype)
     )
-    args[5][-1] = 99  # beyond the pool: inactive like a negative slot
+    args[4][-1] = 99  # beyond the pool: inactive like a negative slot
     args = tuple(args)
     out_n = run(args, 32, NATIVE)
     out_t = run(args, 32, TRITON)
@@ -156,8 +155,8 @@ def test_local_memory_batch(device, requests, index_dtype):
     torch.testing.assert_close(out_n.float(), ref, rtol=0, atol=tol)
     torch.testing.assert_close(out_n.float(), out_t.float(), rtol=0, atol=tol)
     # Rows of an inactive request are zeros, as in the reference.
-    for r, slot in enumerate(args[5].tolist()):
-        if slot < 0 or slot >= args[4].size(0):
+    for r, slot in enumerate(args[4].tolist()):
+        if slot < 0 or slot >= args[3].size(0):
             assert torch.equal(
                 out_n[0, r * 32 : (r + 1) * 32],
                 torch.zeros_like(out_n[0, r * 32 : (r + 1) * 32]),
@@ -176,7 +175,7 @@ def test_local_memory_fallback_layouts(device):
     cases = {}
 
     args = list(inputs(2, block, heads, dtype))
-    args[7] = args[7].float()  # fp32 per-head scalars
+    args[6] = args[6].float()  # fp32 per-head scalars
     cases["fp32_scalars"] = tuple(args)
 
     args = list(inputs(2, block, heads, dtype))
@@ -211,24 +210,43 @@ def test_local_memory_fallback_layouts(device):
         )
 
 
-@pytest.mark.parametrize("dtype", (torch.bfloat16, torch.float16))
-def test_local_memory_matches_triton(device, dtype):
+@pytest.mark.parametrize(
+    ("dtype", "min_identical"),
+    ((torch.bfloat16, 0.999), (torch.float16, 0.997)),
+    ids=("bf16", "fp16"),
+)
+def test_local_memory_matches_triton(device, dtype, min_identical):
     """Bit level: the same MMA and rounding points leave only the
-    summation-order noise of the norms and of the softmax sums."""
+    summation-order noise of the norms and of the softmax sums, which rounds
+    an element next to a tie to the neighbouring value: one unit in the last
+    place at most.
+
+    The share of such elements depends on the input and on the type. Over 40
+    inputs per batch size the bit-identical share never fell below 99.91% in
+    bf16 and 99.75% in fp16, whose median is 99.93%; the bounds below leave a
+    margin under both. The numerical bound is the decisive one: the largest
+    difference seen is a quarter of a unit in the last place."""
     if device != "cuda":
         pytest.skip("requires the CUDA backend")
     require_impls(device)
-    torch.manual_seed(53)
     for requests in (1, 4, 12):
+        # A native call advances the CUDA generator, so the seed is reset per
+        # batch size: the inputs do not depend on the calls made before them.
+        torch.manual_seed(53)
         args = inputs(requests, 32, (8, 8, 16), dtype)
         out_n, out_t = run(args, 32, NATIVE), run(args, 32, TRITON)
         bits_n = out_n.view(torch.int16).long()
         bits_t = out_t.view(torch.int16).long()
         same = (bits_n == bits_t).float().mean().item()
-        assert same >= 0.999, f"R={requests}: only {same:.5%} bit-identical"
+        assert same >= min_identical, (
+            f"R={requests}: only {same:.5%} bit-identical in {dtype}"
+        )
         diff = (out_n.float() - out_t.float()).abs()
         scale = max(out_t.float().abs().max().item(), 1.0)
-        assert diff.max().item() <= scale * 2.0 * torch.finfo(dtype).eps
+        assert diff.max().item() <= scale * 0.5 * torch.finfo(dtype).eps, (
+            f"R={requests}: {diff.max().item() / (scale * torch.finfo(dtype).eps):.2f} "
+            f"units in the last place from the reference in {dtype}"
+        )
 
 
 def test_local_memory_deterministic(device):
@@ -250,7 +268,7 @@ def test_local_memory_reads_state_only(device):
     require_impls(device)
     torch.manual_seed(44)
     args = list(inputs(3, 32, (4, 4, 8), torch.bfloat16))
-    state0 = args[4].clone()
+    state0 = args[3].clone()
     run(args, 32, NATIVE)
     run(args, 32, TRITON)
-    assert torch.equal(args[4], state0)
+    assert torch.equal(args[3], state0)
