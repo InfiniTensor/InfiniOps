@@ -1,15 +1,13 @@
 #ifndef INFINI_OPS_KUNLUN_LAUNCH2_DECLARATIONS_H_
 #define INFINI_OPS_KUNLUN_LAUNCH2_DECLARATIONS_H_
 
-// Cache layout contract (compile-time): 0 = legacy token-major
-// [blocks, page, heads, dim]; 1 = vendor head-major [blocks, heads, page, dim]
-// for the pure-vendor decode pair. Single source shared by the host wrappers
-// and the device kernels — overriding it per-TU would desynchronize the
-// cache layout. Compile the whole stack with
-// -DKL_CACHE_HEAD_MAJOR_DEVICE=1 (or 0) to switch it globally.
-#ifndef KL_CACHE_HEAD_MAJOR_DEVICE
-#define KL_CACHE_HEAD_MAJOR_DEVICE 1
-#endif
+// Cache layout contract: the kunlun vendor paged-attention kernels address
+// the pool with fixed head-major offsets ([blocks, heads, page, dim]) and
+// never read declared strides, so every host wrapper and device kernel in
+// this backend assumes head-major unconditionally — a token-major build
+// would silently contradict the head-major layout query
+// (include/infini/ops/paged_cache_layout.h) and the supports() stride
+// gates.
 
 // Host-side declarations for the batch-2 Kunlun kernels implemented in
 // the per-op `ops/<op>/kernel.xpu` sources and `ops/flash_common.xpu` (compiled

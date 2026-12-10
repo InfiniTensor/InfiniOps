@@ -235,7 +235,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
     const int64_t page_size = static_cast<int64_t>(k_cache.size(1));
     // The gather kernels and the vendor xft entry address the cache as
     // head-major within a block: [block][head][page][dim]
-    // (KL_CACHE_HEAD_MAJOR_DEVICE == 1, the physical layout the vendor
+    // (the physical layout the vendor
     // reshape_and_cache writes and the unit tests declare through HND
     // permute views). A cache whose strides contradict the head-major
     // addressing would be silently misread — demand the HND stride
@@ -529,13 +529,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kKunlun>
       } else if (context_len_dev != nullptr) {
         lens_ok = false;  // no host copy available
       }
-      // The raw-cache handoff assumes the head-major physical layout that
-      // KL_CACHE_HEAD_MAJOR_DEVICE == 1 builds write (vendor
-      // reshape_and_cache); a token-major build would be silently
-      // misread here. The macro is a compile-time constant, so this
-      // folds away on the default (head-major) build.
-      if (KL_CACHE_HEAD_MAJOR_DEVICE != 0 && lens_ok &&
-          block_table_ptr != nullptr && clen0 > 0) {
+      // The raw-cache handoff assumes the head-major physical layout the
+      // vendor reshape_and_cache writes — the only layout this backend
+      // builds.
+      if (lens_ok && block_table_ptr != nullptr && clen0 > 0) {
         const int64_t page_words = block_size * head_num * head_dim;
         const int64_t pages = (clen0 + block_size - 1) / block_size;
         // Pure-vendor decode: hand the RAW cache (head-major, written by the

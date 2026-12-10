@@ -47,17 +47,12 @@ __global__ void GatherKvKernel(typename Dt<kTag>::Storage* out,
       }
       continue;
     }
-    // KL_CACHE_HEAD_MAJOR: cache blocks hold [head, page, dim]; default is the
-    // legacy token-major [page, head, dim] layout.
-    const bool head_major = KL_CACHE_HEAD_MAJOR_DEVICE;
+    // Cache blocks hold the backend contract layout [head, page, dim]
+    // (head-major) — the vendor reshape_and_cache writes it and the vendor
+    // decode entry reads it.
     const unsigned long long src =
-        head_major
-            ? (unsigned long long)blk * (kv_heads * page_size * dim) +
-                  g * (page_size * dim) +
-                  (unsigned long long)(local % page_size) * dim
-            : ((unsigned long long)blk * page_size + (local % page_size)) *
-                      (unsigned long long)kv_heads * (unsigned long long)dim +
-                  g * (unsigned long long)dim;
+        (unsigned long long)blk * (kv_heads * page_size * dim) +
+        g * (page_size * dim) + (unsigned long long)(local % page_size) * dim;
     const unsigned long long dst =
         token * (unsigned long long)kv_heads * (unsigned long long)dim +
         g * (unsigned long long)dim;
@@ -112,16 +107,10 @@ __global__ void GatherPageKernel(long long* out, const long long* cache,
       }
       continue;
     }
-    auto src =
-        KL_CACHE_HEAD_MAJOR_DEVICE
-            ? cache + ((unsigned long long)blk * (kv_heads * page_size * dim) +
-                       (unsigned long long)g * (page_size * dim) +
-                       (unsigned long long)off * dim) /
-                          4
-            : cache + (((unsigned long long)blk * page_size + off) * kv_heads *
-                           dim +
-                       (unsigned long long)g * dim) /
-                          4;
+    auto src = cache + ((unsigned long long)blk * (kv_heads * page_size * dim) +
+                        (unsigned long long)g * (page_size * dim) +
+                        (unsigned long long)off * dim) /
+                           4;
     for (int w = core_id(); w < words; w += 64) {
       dst[w] = src[w];
     }
