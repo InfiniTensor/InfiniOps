@@ -2,7 +2,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import Payload, get_stream, cuda_family_platform, randn_strided
+from tests.utils import Payload, cuda_family_platform, get_stream, randn_strided
 
 
 @pytest.mark.auto_act_and_assert
@@ -49,9 +49,9 @@ def test_gemm(
     if device == "mlu" and (trans_a or trans_b):
         pytest.skip("transposing is not currently supported on MLU")
 
+    is_kunlun = device == "cuda" and cuda_family_platform(infini.ops.Gemm) == "kunlun"
     if (
-        device == "cuda"
-        and cuda_family_platform(infini.ops.Gemm) == "kunlun"
+        is_kunlun
         and y_strides is not None
         and not (
             len(y_strides) == 1
@@ -95,13 +95,7 @@ def test_gemm(
         b = b.transpose(-2, -1)
 
     y = randn_strided(y_shape, y_strides, dtype=dtype, device=device)
-    # torch_xmlir addmm/baddbmm segfaults when the beta-scaled input aliases
-    # the out= tensor (the c-is-None reference path); the portable reference
-    # (matmul + fused alpha/beta update) avoids the aliased in-place op.
-    aliased_ref_platform = device == "cuda" and not (
-        infini.ops.Gemm.active_implementation_indices("nvidia")
-    )
-    if aliased_ref_platform and dtype == torch.bfloat16:
+    if is_kunlun and dtype == torch.bfloat16:
         # The kunlun-domain reference chain (torch_xmlir matmul / clone) is
         # not reliable inside the pytest process — outputs diverge from the
         # op by amounts no tolerance absorbs. The op itself is verified
@@ -111,27 +105,18 @@ def test_gemm(
             "kunlun gemm reference chain unreliable in-process; "
             "validated by probes and model e2e"
         )
-    if aliased_ref_platform:
+    if is_kunlun:
+        # torch_xmlir addmm/baddbmm can segfault when the input aliases out.
         ref = _torch_gemm_cpu_ref
-        return Payload(
-            lambda *args: _gemm(*args, implementation_index=implementation_index),
-            ref,
-            (a, b, None, alpha, beta, trans_a, trans_b, y),
-            {},
-            rtol=rtol,
-            atol=atol,
+    elif implementation_index == 2 and not (
+        device == "cpu"
+        or (
+            device == "cuda" and infini.ops.Gemm.active_implementation_indices("nvidia")
         )
-    use_portable_ref = aliased_ref_platform or (
-        implementation_index == 2
-        and not (
-            device == "cpu"
-            or (
-                device == "cuda"
-                and infini.ops.Gemm.active_implementation_indices("nvidia")
-            )
-        )
-    )
-    ref = _torch_gemm_portable if use_portable_ref else _torch_gemm
+    ):
+        ref = _torch_gemm_portable
+    else:
+        ref = _torch_gemm
 
     return Payload(
         lambda *args: _gemm(*args, implementation_index=implementation_index),
