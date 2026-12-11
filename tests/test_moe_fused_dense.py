@@ -1,4 +1,4 @@
-"""Metax unit tests for the MoE fused-dense operator.
+"""Numeric tests for the MoE fused-dense operator.
 
 Builds the packed-routing inputs the same way `moe_align_block_size`
 produces them (sequential expert buckets, aligned to `block_size`),
@@ -80,6 +80,11 @@ def _make_routing(topk_ids, num_experts, block_size, device):
 
 
 def _reference(hidden, w13, w2, topk_weights, topk_ids, block_size):
+    # Keep the oracle independent of the accelerator BLAS used by the operator.
+    result_device = hidden.device
+    hidden = hidden.cpu()
+    w13, w2 = w13.cpu(), w2.cpu()
+    topk_weights, topk_ids = topk_weights.cpu(), topk_ids.cpu()
     n, topk = topk_ids.shape
     out = torch.zeros_like(hidden, dtype=torch.float32)
     flat_ids = topk_ids.reshape(-1)
@@ -92,7 +97,7 @@ def _reference(hidden, w13, w2, topk_weights, topk_ids, block_size):
         hidden_f = hidden[token].float()
         activated = torch.nn.functional.silu(hidden_f @ gate_w.T) * (hidden_f @ up_w.T)
         out[token] += flat_w[route] * (activated @ w2[e].float().T)
-    return out
+    return out.to(result_device)
 
 
 @pytest.mark.parametrize(
@@ -136,3 +141,75 @@ def test_moe_fused_dense(dtype, rtol, atol, device):
 
     expected = _reference(hidden, w13, w2, topk_weights, topk_ids, block_size)
     torch.testing.assert_close(output, expected.to(dtype), rtol=rtol, atol=atol)
+
+
+def test_qwen3_moe_tp8_shard(device):
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    torch.manual_seed(302)
+    tokens, hidden_size, mid, experts, topk, tile = 3, 4096, 192, 128, 8, 16
+    dtype = torch.bfloat16
+    x = torch.randn(tokens, hidden_size, device=device, dtype=dtype)
+    w13 = torch.randn(experts, 2 * mid, hidden_size, device=device, dtype=dtype)
+    w13.mul_(hidden_size**-0.5)
+    w2 = torch.randn(experts, hidden_size, mid, device=device, dtype=dtype)
+    w2.mul_(mid**-0.5)
+    ids = torch.stack([torch.randperm(experts)[:topk] for _ in range(tokens)]).to(
+        device, torch.int32
+    )
+    weights = torch.rand(tokens, topk, device=device).softmax(-1)
+    sorted_ids, blocks, count = _make_routing(ids, experts, tile, device)
+    output = torch.empty_like(x)
+    infini.ops.moe_fused_dense(
+        output,
+        x,
+        w13,
+        w2,
+        weights,
+        ids,
+        sorted_ids,
+        blocks,
+        count,
+        tile,
+        stream=get_stream(device),
+    )
+    torch.testing.assert_close(
+        output.float(),
+        _reference(x, w13, w2, weights, ids, tile),
+        rtol=0.03,
+        atol=0.007,
+    )
+
+
+@pytest.mark.parametrize("tokens", [1, 19])
+def test_moe_after_large_prefill(tokens, device):
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    torch.manual_seed(235)
+    experts, hidden, mid, topk, tile = 4, 32, 16, 2, 4
+    opts = {"device": device, "dtype": torch.bfloat16}
+    x = torch.randn(tokens, hidden, **opts)
+    w13 = torch.randn(experts, 2 * mid, hidden, **opts) * 0.1
+    w2 = torch.randn(experts, hidden, mid, **opts) * 0.1
+    weights, ids = torch.rand(tokens, experts, device=device).softmax(-1).topk(topk)
+    ids = ids.int()
+    rows, blocks, count = _make_routing(ids, experts, tile, device)
+    rows = torch.cat((rows, rows.new_full((512,), tokens * topk)))
+    blocks = torch.cat((blocks, blocks.new_full((512 // tile,), -1)))
+    out = torch.empty_like(x)
+    infini.ops.moe_fused_dense(
+        out,
+        x,
+        w13,
+        w2,
+        weights,
+        ids,
+        rows,
+        blocks,
+        count,
+        tile,
+        stream=get_stream(device),
+    )
+    torch.testing.assert_close(
+        out.float(), _reference(x, w13, w2, weights, ids, tile), atol=0.007, rtol=0.03
+    )
