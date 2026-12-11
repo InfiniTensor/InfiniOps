@@ -20,9 +20,12 @@ namespace recurrent_gated_delta_rule_detail {
 
 struct Layout {
   ptrdiff_t s[10][4]{};
+
   bool initial_i64, final_i64, norm, indexed;
+
   size_t pool, Hk, ratio;
 };
+
 template <typename Data, typename Gate, size_t D>
 __global__ void kernel(const Data* q, const Data* k, const Data* v,
                        const Gate* g, const Gate* beta, Data* state,

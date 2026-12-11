@@ -117,16 +117,24 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
 
  protected:
   using Views = std::array<std::optional<Tensor>, 10>;
+
   Device device_;
+
   DataType data_type_, gate_type_;
+
   bool norm_;
+
   size_t B_{0}, Hk_{0}, Hv_{0}, D_{0}, pool_{0};
+
   size_t tokens_{0}, requests_{0};
+
   const Views metadata_;
+
   static bool floating(DataType dtype) {
     return dtype == DataType::kFloat16 || dtype == DataType::kBFloat16 ||
            dtype == DataType::kFloat32;
   }
+
   static void Validate(const Views& a) {
     const auto &q = *a[0], &k = *a[1], &v = *a[2], &g = *a[3], &beta = *a[4],
                &state = *a[5], &out = *a[8];

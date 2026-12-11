@@ -69,7 +69,9 @@ template <Device::Type kDev>
 class Kernel {
  public:
   using Driver = ::infini::rt::driver::Driver<kDev>;
+
   using Function = typename Driver::Function;
+
   using Module = typename Driver::Module;
 
   Kernel(Module module, Function function, const KernelMetadata& metadata)
@@ -123,9 +125,13 @@ template <Device::Type kDev,
 class Backend {
  public:
   using Driver = ::infini::rt::driver::Driver<kDev>;
+
   using Runtime = ::infini::rt::runtime::Runtime<kDev>;
+
   using Function = typename Driver::Function;
+
   using Module = typename Driver::Module;
+
   using Stream = typename Driver::Stream;
 
   static Target CurrentTarget() {
