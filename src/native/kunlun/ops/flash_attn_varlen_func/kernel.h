@@ -120,7 +120,7 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kKunlun>
       return false;
     }
     // The gather kernels address the cache head-major within a block
-    // ([block][head][page][dim], KL_CACHE_HEAD_MAJOR_DEVICE == 1, the
+    // ([block][head][page][dim] head-major, the
     // physical layout the vendor reshape_and_cache writes and the unit
     // tests declare through HND permute views; k/v are 4D
     // [blocks, page, heads, dim]) — a cache whose strides contradict the

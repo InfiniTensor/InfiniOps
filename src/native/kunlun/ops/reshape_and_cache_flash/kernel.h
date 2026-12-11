@@ -62,7 +62,7 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kKunlun>
     // int64 slots, float32 scales). Kunlun adds a dtype restriction to the
     // 16-bit cache types the vendor kernel instantiates. The PHYSICAL
     // intra-block layout is this backend's own vendor contract
-    // (KL_CACHE_HEAD_MAJOR_DEVICE == 1: the vendor kernel writes and reads
+    // (the vendor kernel writes and reads
     // [block][head][page][dim] offsets derived from sizes — a tensor's
     // declared strides never reach the vendor). The HND stride pattern
     // below is how a caller DECLARED that physical contract since day one
@@ -180,25 +180,13 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kKunlun>
     // kernels on its own XRE stream, and this op must order against them.
     ctx->set_stream(stream_);
 
-    // The vendor kernel addresses the cache as
-    //  (head-major). This
-    // backend's physical cache contract is head-major too
-    // (KL_CACHE_HEAD_MAJOR_DEVICE == 1, launch2_declarations.h): the vendor
-    // reshape_and_cache writes head-major and the vendor decode xft entry
-    // reads the same layout, so k/v flow straight through with
-    // vendor_heads = num_heads, vendor_k_dim = head_size. The token-major
-    // branch (folding the head axis into the head size so vendor indexing
-    // collapses to row-major) stays for KL_CACHE_HEAD_MAJOR_DEVICE == 0
-    // builds, which write
-    // — the layout the InfiniOps reference implementation and the NHD unit
-    // tests assume; this backend skips those tests.
-    const bool head_major = (KL_CACHE_HEAD_MAJOR_DEVICE != 0);
-    const bool token_major_cache = !head_major;
-    const int64_t vendor_heads = token_major_cache ? 1 : num_heads_;
-    const int64_t vendor_k_dim =
-        token_major_cache ? head_size_ * num_heads_ : head_size_;
-    const int64_t vendor_v_dim =
-        token_major_cache ? value_head_size_ * num_heads_ : value_head_size_;
+    // The backend's physical cache contract is head-major (the vendor
+    // reshape_and_cache writes it and the vendor decode xft entry reads
+    // it), so k/v flow straight through with vendor_heads = num_heads,
+    // vendor_k_dim = head_size.
+    const int64_t vendor_heads = num_heads_;
+    const int64_t vendor_k_dim = head_size_;
+    const int64_t vendor_v_dim = value_head_size_;
 
     int rc;
     if (key.dtype() == DataType::kBFloat16) {

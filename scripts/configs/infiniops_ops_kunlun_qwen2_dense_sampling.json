@@ -212,5 +212,11 @@
   },
   "w4_marlin_repack": {
     "public_api_only": true
+  },
+  "matmul_weight_nz": {
+    "public_api_only": true
+  },
+  "trans_matmul_weight_nz": {
+    "public_api_only": true
   }
 }
