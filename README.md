@@ -4,6 +4,8 @@ This development baseline supports the pinned InfiniLM and InfiniTensor
 integration profiles on A100, Ascend, Cambricon, MetaX and Hygon.
 The [stable baseline notes](docs/STABLE-BASE.md) describe the supported
 profiles, source provenance, verification scope and platform limits.
+See the [master capability comparison](docs/MASTER-GAPS.md) for the outstanding
+ports and their order.
 
 The [library architecture](docs/LIBRARY-ARCHITECTURE.md) defines the common
 contract, provider, legacy and release profile boundaries. The original
