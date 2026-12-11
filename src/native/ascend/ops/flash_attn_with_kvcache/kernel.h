@@ -13,14 +13,14 @@
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_incre_flash_attention_v4.h"
-#include "ascend_paged_attention_capture_handle.h"
 #include "base/flash_attn_with_kvcache.h"
+#include "capture_handle.h"
 #include "native/ascend/common.h"
 #include "native/ascend/runtime_.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
 
-#ifdef INFINILM_ENABLE_CUSTOM_PAGED_ATTENTION
+#ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
 #include "aclrtlaunch_infinilm_paged_attention_bf16_i32.h"
 #include "aclrtlaunch_infinilm_paged_attention_f16_i32.h"
 #include "aclrtlaunch_infinilm_paged_attention_fai_bf16_i32.h"
@@ -58,7 +58,7 @@ struct InfinilmFaiTiling {
 
 template <>
 class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
-    : public FlashAttnWithKvcache {
+    : public FlashAttnWithKvcache, public CapturePreparation {
  public:
   Operator(const Tensor q, Tensor k_cache, Tensor v_cache, Tensor out)
       : Operator(q, k_cache, v_cache, std::nullopt, std::nullopt, std::nullopt,
@@ -113,11 +113,33 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
                window_size, softcap, num_splits, return_softmax_lse, out,
                softmax_lse);
+#ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
+    const auto custom_q = paged_ ? SqueezeSequenceView(q) : q;
+    const auto custom_out = paged_ ? SqueezeSequenceView(out) : out;
+    if (fai_tiling_ && CanRunFai(custom_q, k_cache, v_cache, cache_seqlens,
+                                 std::nullopt, block_table, custom_out)) {
+      kernel_ = Kernel::kFai;
+    } else if (CanRunPagedCustom(custom_q, k_cache, v_cache, cache_seqlens,
+                                 std::nullopt, block_table, custom_out)) {
+      kernel_ = Kernel::kPaged;
+    }
+#endif
+    if (kernel_ == Kernel::kVendor && cache_seqlens) {
+      vendor_lengths_.emplace(*cache_seqlens);
+    }
   }
 
   using FlashAttnWithKvcache::operator();
 
-  bool capture_safe() const override { return true; }
+  bool capture_safe() const override { return !vendor_lengths_; }
+
+  bool PrepareCapture(const HostInputLookup& lookup) override {
+    if (capture_safe()) return true;
+    if (!lookup || !AscendRuntime::SupportsGraphTaskUpdate()) return false;
+    host_lengths_ =
+        std::static_pointer_cast<const int32_t>(lookup(*vendor_lengths_));
+    return static_cast<bool>(host_lengths_);
+  }
 
   ~Operator() override {
     if (fai_tiling_ != nullptr && ascend::IsAclRuntimeAlive()) {
@@ -227,6 +249,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     if (paged_) block_table_cache_ = ascend::AclTensorCache(*block_table);
     seq_i32_host_.resize(batch_size_);
     seq_i64_host_.resize(batch_size_);
+#ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
     if (paged_ && q.dtype() == DataType::kBFloat16 &&
         q.size(2) == k_cache.size(2) && q.size(3) == k_cache.size(3) &&
         block_table->IsContiguous() && k_cache.IsContiguous() &&
@@ -235,6 +258,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                                    ACL_MEM_MALLOC_HUGE_FIRST),
                        "FAI paged attention tiling allocation");
     }
+#endif
   }
 
   void Run(const Tensor q, const Tensor k_cache, const Tensor v_cache,
@@ -245,36 +269,31 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     auto stream = static_cast<aclrtStream>(stream_);
     assert(block_table.has_value() == paged_ &&
            "Ascend `FlashAttnWithKvcache` cache mode changed between calls");
-#ifdef INFINILM_ENABLE_CUSTOM_PAGED_ATTENTION
+#ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
     const Tensor custom_q =
         paged_ && q.ndim() == 4 && q.size(1) == 1 ? SqueezeSequenceView(q) : q;
     const Tensor custom_out = paged_ && out.ndim() == 4 && out.size(1) == 1
                                   ? SqueezeSequenceView(out)
                                   : out;
-    if (fai_tiling_ != nullptr &&
-        CanRunFai(custom_q, k_cache, v_cache, cache_seqlens,
-                  scalar_cache_seqlens, block_table, custom_out)) {
+    if (kernel_ == Kernel::kFai) {
       RunFai(custom_q, k_cache, v_cache, *cache_seqlens, *block_table,
              softmax_scale, custom_out, stream);
       return;
     }
-    if (CanRunPagedCustom(custom_q, k_cache, v_cache, cache_seqlens,
-                          scalar_cache_seqlens, block_table, custom_out)) {
+    if (kernel_ == Kernel::kPaged) {
       RunPagedCustom(custom_q, k_cache, v_cache, *cache_seqlens, *block_table,
                      softmax_scale, custom_out, stream);
       return;
     }
 #endif
-    const auto* capture =
-        dynamic_cast<const AscendPagedAttentionCaptureHandle*>(
-            handle_ptr_.get());
-    const std::vector<int64_t>* lengths = nullptr;
-    if (capture && cache_seqlens) {
-      if (capture->input != cache_seqlens->data() ||
-          capture->values.size() != batch_size_) {
-        throw std::invalid_argument("missing captured KV sequence lengths");
+    const auto* capture = dynamic_cast<const CaptureHandle*>(handle_ptr_.get());
+    const int32_t* lengths = nullptr;
+    if (capture && vendor_lengths_) {
+      if (!host_lengths_ || !cache_seqlens ||
+          vendor_lengths_->data() != cache_seqlens->data()) {
+        throw std::logic_error("unbound Ascend attention capture input");
       }
-      lengths = &capture->values;
+      lengths = host_lengths_.get();
     }
     RunVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
               block_table, softmax_scale, out, lengths, capture, nullptr);
@@ -285,25 +304,21 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                  const std::optional<int64_t> scalar_cache_seqlens,
                  const std::optional<Tensor> block_table,
                  const std::optional<double> softmax_scale, Tensor out,
-                 const std::vector<int64_t>* lengths,
-                 const AscendPagedAttentionCaptureHandle* capture,
+                 const int32_t* lengths,
+                 const CaptureHandle* capture,
                  AscendRuntime::GraphTaskGroup group) const {
     const bool recording_group = capture && lengths;
-    if (recording_group && !AscendRuntime::SupportsGraphTaskUpdate()) {
-      throw std::runtime_error(
-          "CANN graph task updates are unavailable for Ascend paged attention");
-    }
     auto stream = static_cast<aclrtStream>(stream_);
+    if (lengths) std::copy_n(lengths, batch_size_, seq_i64_host_.begin());
     auto actual_seq_lengths =
-        lengths ? aclCreateIntArray(lengths->data(), lengths->size())
+        lengths ? aclCreateIntArray(seq_i64_host_.data(), seq_i64_host_.size())
                 : MakeSeqLengths(cache_seqlens, scalar_cache_seqlens, stream);
     assert(!paged_ || actual_seq_lengths != nullptr &&
                           "Ascend paged attention requires sequence lengths");
 
     auto max_cache_length = static_cast<int64_t>(
         paged_ ? block_table->size(1) * k_cache.size(1) : k_cache.size(1));
-    const auto& active_lengths = lengths ? *lengths : seq_i64_host_;
-    assert(std::all_of(active_lengths.begin(), active_lengths.end(),
+    assert(std::all_of(seq_i64_host_.begin(), seq_i64_host_.end(),
                        [&](int64_t length) {
                          return length >= 0 && length <= max_cache_length;
                        }) &&
@@ -375,14 +390,14 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     if (recording_group) {
       if (!group)
         throw std::runtime_error("missing Ascend attention task group");
-      capture->updates.emplace_back([=] {
+      capture->BeforeReplay([=] {
         RunVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
                   block_table, softmax_scale, out, lengths, nullptr, group);
       });
     }
   }
 
-#ifdef INFINILM_ENABLE_CUSTOM_PAGED_ATTENTION
+#ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
   bool CanRunFai(const Tensor q, const Tensor k_cache, const Tensor v_cache,
                  const std::optional<Tensor>& cache_seqlens,
                  const std::optional<int64_t>& scalar_cache_seqlens,
@@ -571,6 +586,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
            "Ascend `FlashAttnWithKvcache` received unsupported options");
   }
 
+  enum class Kernel { kVendor, kFai, kPaged };
+  Kernel kernel_{Kernel::kVendor};
+  std::optional<Tensor> vendor_lengths_;
+  std::shared_ptr<const int32_t> host_lengths_;
   bool paged_{false};
   mutable ascend::AclTensorCache query_cache_;
   mutable ascend::AclTensorCache out_cache_;

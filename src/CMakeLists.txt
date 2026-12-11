@@ -794,7 +794,7 @@ if(WITH_ASCEND)
         option(INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
                "Use custom paged attention instead of CANN attention when supported" ON)
         if(INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION)
-            target_compile_definitions(infiniops PUBLIC INFINILM_ENABLE_CUSTOM_PAGED_ATTENTION=1)
+            target_compile_definitions(infiniops PRIVATE INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION=1)
         endif()
         target_include_directories(infiniops PRIVATE
             "${_custom_build_dir}/include/no_workspace_kernel")
