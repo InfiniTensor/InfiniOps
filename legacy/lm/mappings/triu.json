@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.triu",
+    "version": 1,
+    "overload": "Tensor.out"
+  },
+  "public_class": "Triu",
+  "frozen_header_sha256": "50e2c7ff0bc219c20f19d038e6758024354a1f7b86e981afe27e8df37aa08ff0",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "triangular/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::triangular_v1",
+    "version": 1
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "input",
+          "type": "Tensor"
+        },
+        {
+          "name": "diagonal",
+          "type": "int64_t"
+        },
+        {
+          "name": "out",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "diagonal": {
+          "argument": "diagonal"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

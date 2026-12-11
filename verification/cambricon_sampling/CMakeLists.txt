@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(CambriconSamplingConformance LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(cambricon_sampling main.cc)
+target_link_libraries(cambricon_sampling PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)

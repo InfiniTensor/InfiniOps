@@ -1,0 +1,16 @@
+{
+  "id": "infini.cast",
+  "version": 1,
+  "cpp_name": "Cast",
+  "functional_name": "cast",
+  "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/cast_v1.h", "symbol": "infini::ops::rules::cast", "version": 1},
+  "dtypes": ["bool", "float16", "bfloat16", "float32", "float64", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Convert elements in logical row-major order to the output dtype, with no shape-dependent arithmetic. Same-dtype exact alias is legal. Float-to-integer conversion truncates toward zero; the caller supplies values whose truncated result is representable. Reduced float conversion may use an FP32 intermediate. Providers declare supported dtype pairs, shapes and layouts.",
+  "limits": "Input and output must be on the same device and have equal element counts. Output axes ordered by stride must have disjoint spans. Partial overlap and overlap between different dtypes are unsupported. Empty output writes no elements."
+}

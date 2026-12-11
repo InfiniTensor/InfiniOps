@@ -1,0 +1,80 @@
+#include "launch.h"
+#include "native/cambricon/common.h"
+#include "native/cambricon/data_type_.h"
+
+#include <cmath>
+#include <type_traits>
+
+namespace infini::ops::cambricon {
+namespace {
+template <class T> __mlu_device__ float load(T value) {
+  if constexpr (std::is_same_v<T, __half>)
+    return __half2float(value);
+  else if constexpr (std::is_same_v<T, __bang_bfloat16>)
+    return __bfloat162float(value);
+  else
+    return value;
+}
+
+template <class T>
+__mlu_global__ void silu_and_mul_fp32(const T *input, T *out, const std::size_t *shape,
+                                     const std::ptrdiff_t *input_strides,
+                                     const std::ptrdiff_t *out_strides, int rank,
+                                     std::size_t elements, std::size_t width, bool contiguous) {
+  if (__is_mpu())
+    return;
+  for (std::size_t i = taskId; i < elements; i += taskDim) {
+    std::ptrdiff_t gate_idx = i + (i / width) * width;
+    std::ptrdiff_t value_delta = width;
+    std::ptrdiff_t out_idx = i;
+    if (!contiguous) {
+      gate_idx = 0;
+      out_idx = 0;
+      value_delta = static_cast<std::ptrdiff_t>(width) * input_strides[rank - 1];
+      auto index = i;
+      for (int d = rank - 1; d >= 0; --d) {
+        const auto coordinate = static_cast<std::ptrdiff_t>(index % shape[d]);
+        index /= shape[d];
+        gate_idx += coordinate * input_strides[d];
+        out_idx += coordinate * out_strides[d];
+      }
+    }
+    const float gate = load(input[gate_idx]);
+    const float value = load(input[gate_idx + value_delta]);
+    const float exponential = expf(gate < 0.0f ? gate : -gate);
+    const float silu = (gate < 0.0f ? gate * exponential : gate) / (1.0f + exponential);
+    out[out_idx] = silu * value;
+  }
+}
+} // namespace
+
+template <class Storage>
+void LaunchSiluAndMulFp32(cnrtQueue_t queue, cnrtDim3_t grid,
+                         const void *input, void *out, void *workspace,
+                         const std::size_t *shape, const std::ptrdiff_t *input_strides,
+                         const std::ptrdiff_t *out_strides, int rank,
+                         std::size_t elements, std::size_t width, bool contiguous) {
+  using T = NativeScalarType<Storage>;
+  auto *device_shape = static_cast<std::size_t *>(workspace);
+  auto *device_input_strides = workspace ? reinterpret_cast<std::ptrdiff_t *>(device_shape + rank) : nullptr;
+  auto *device_out_strides = workspace ? device_input_strides + rank : nullptr;
+  if (!contiguous) {
+    CNRT_CHECK(cnrtMemcpyAsync(device_shape, const_cast<std::size_t *>(shape),
+                              rank * sizeof(*shape), queue, cnrtMemcpyHostToDev));
+    CNRT_CHECK(cnrtMemcpyAsync(device_input_strides, const_cast<std::ptrdiff_t *>(input_strides),
+                              rank * sizeof(*input_strides), queue, cnrtMemcpyHostToDev));
+    CNRT_CHECK(cnrtMemcpyAsync(device_out_strides, const_cast<std::ptrdiff_t *>(out_strides),
+                              rank * sizeof(*out_strides), queue, cnrtMemcpyHostToDev));
+  }
+  silu_and_mul_fp32<T><<<grid, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<const T *>(input), static_cast<T *>(out), device_shape,
+      device_input_strides, device_out_strides, rank, elements, width, contiguous);
+}
+
+template void LaunchSiluAndMulFp32<Float16>(cnrtQueue_t, cnrtDim3_t, const void *, void *, void *,
+    const std::size_t *, const std::ptrdiff_t *, const std::ptrdiff_t *, int, std::size_t, std::size_t, bool);
+template void LaunchSiluAndMulFp32<BFloat16>(cnrtQueue_t, cnrtDim3_t, const void *, void *, void *,
+    const std::size_t *, const std::ptrdiff_t *, const std::ptrdiff_t *, int, std::size_t, std::size_t, bool);
+template void LaunchSiluAndMulFp32<float>(cnrtQueue_t, cnrtDim3_t, const void *, void *, void *,
+    const std::size_t *, const std::ptrdiff_t *, const std::ptrdiff_t *, int, std::size_t, std::size_t, bool);
+} // namespace infini::ops::cambricon

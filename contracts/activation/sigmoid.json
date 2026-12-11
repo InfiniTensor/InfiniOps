@@ -1,0 +1,16 @@
+{
+  "id": "infini.sigmoid",
+  "version": 1,
+  "cpp_name": "Sigmoid",
+  "functional_name": "sigmoid",
+  "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/unary_pointwise_v1.h", "symbol": "infini::ops::rules::unary_pointwise", "version": 1},
+  "dtypes": ["float16","bfloat16","float32","float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Apply 1 / (1 + exp(-x)) independently to each element. Reduced storage types use at least FP32 intermediates.",
+  "limits": "Input and output have the same shape and dtype. Output elements do not overlap. Empty outputs perform no writes. Providers declare device, rank and indexing bounds."
+}

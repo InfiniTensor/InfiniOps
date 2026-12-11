@@ -1,0 +1,13 @@
+{
+  "contract": "infini.gelu_backward@1:Tensor.Tensor.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "gradient_at_zero",
+      "grad_output": {"shape": [1], "dtype": "float32", "values": [2]},
+      "input": {"shape": [1], "dtype": "float32", "values": [0]},
+      "grad_input": {"shape": [1], "dtype": "float32", "values": [0], "expected": [1]},
+      "attributes": {"tanh_approximation": false}
+    }
+  ]
+}

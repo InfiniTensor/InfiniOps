@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.i8_gemm",
+    "version": 1,
+    "overload": "ScaledMatrices.OptionalBias.out"
+  },
+  "public_class": "I8Gemm",
+  "frozen_header_sha256": "19594c0edbc14aeb77af3fd9616f1d362d9370076a6ee0331426347b0a5cbcc0",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "i8_gemm/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::i8_gemm_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "c",
+          "type": "Tensor"
+        },
+        {
+          "name": "a",
+          "type": "Tensor"
+        },
+        {
+          "name": "as",
+          "type": "Tensor"
+        },
+        {
+          "name": "b",
+          "type": "Tensor"
+        },
+        {
+          "name": "bs",
+          "type": "Tensor"
+        },
+        {
+          "name": "bias",
+          "type": "std::optional<Tensor>"
+        }
+      ],
+      "canonical_arguments": {
+        "c": "c",
+        "a": "a",
+        "a_scale": "as",
+        "b": "b",
+        "b_scale": "bs",
+        "bias": "bias"
+      },
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.recurrent_gated_delta_rule",
+    "version": 1,
+    "overload": "Sequence.IndexedOrSeparateState.out"
+  },
+  "public_class": "RecurrentGatedDeltaRule",
+  "frozen_header_sha256": "87cdc8628278835593e7ebcea2f7b6fa98112e1749ff51d4768d235c56fbb05b",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "sequence_state/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::recurrent_gated_delta_rule_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "q"
+        },
+        {
+          "type": "Tensor",
+          "name": "k"
+        },
+        {
+          "type": "Tensor",
+          "name": "v"
+        },
+        {
+          "type": "Tensor",
+          "name": "g"
+        },
+        {
+          "type": "Tensor",
+          "name": "beta"
+        },
+        {
+          "type": "Tensor",
+          "name": "initial_state"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "initial_state_indices"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "final_state_indices"
+        },
+        {
+          "type": "Tensor",
+          "name": "out"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "final_state"
+        },
+        {
+          "type": "bool",
+          "name": "use_qk_l2norm"
+        }
+      ],
+      "canonical_arguments": {
+        "q": "q",
+        "k": "k",
+        "v": "v",
+        "g": "g",
+        "beta": "beta",
+        "initial_state": "initial_state",
+        "initial_state_indices": "initial_state_indices",
+        "final_state_indices": "final_state_indices",
+        "out": "out",
+        "final_state": "final_state"
+      },
+      "canonical_attributes": {
+        "use_qk_l2norm": {
+          "argument": "use_qk_l2norm"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

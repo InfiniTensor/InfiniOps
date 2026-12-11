@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.mul", "version": 1, "overload": "Tensor.Tensor.out"},
+  "public_class": "Mul",
+  "frozen_header_sha256": "3bf29cdd8cf00f6ec7c3f1da50503bafd320629789f74141f1f877a7b22c1f8a",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "mul/qualification.h", "symbol": "infini::ops::compat::native_qualification::mul_tensor_v1", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "other", "type": "Tensor"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "other": "other", "out": "out"},
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

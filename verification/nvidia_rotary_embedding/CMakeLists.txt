@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaRotaryProtocol LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit REQUIRED)
+add_executable(nvidia_rotary_protocol main.cc)
+target_link_libraries(nvidia_rotary_protocol PRIVATE InfiniOps::infiniops CUDA::cudart)
+enable_testing()
+add_test(NAME nvidia_rotary_graph_rebind COMMAND nvidia_rotary_protocol)

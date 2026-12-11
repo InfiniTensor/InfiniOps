@@ -1,0 +1,26 @@
+{
+  "id": "infini.convolution_backward",
+  "version": 1,
+  "cpp_name": "ConvolutionBackward",
+  "functional_name": "convolution_backward",
+  "overload": "GroupedSpatial.CrossCorrelation.OptionalOutputs",
+  "tensors": [
+    {"name": "grad_out", "access": "read"}, {"name": "input", "access": "read"},
+    {"name": "weight", "access": "read"}, {"name": "grad_input", "access": "write", "optional": true},
+    {"name": "grad_weight", "access": "write", "optional": true}, {"name": "grad_bias", "access": "write", "optional": true}
+  ],
+  "attributes": [
+    {"name": "stride", "type": "std::vector<int64_t>", "default": []},
+    {"name": "padding", "type": "std::vector<int64_t>", "default": []},
+    {"name": "dilation", "type": "std::vector<int64_t>", "default": []},
+    {"name": "groups", "type": "int64_t", "default": 1},
+    {"name": "deterministic", "type": "bool", "default": false}
+  ],
+  "rule": {"header": "infini/ops/rules/convolution_backward_v1.h", "symbol": "infini::ops::rules::convolution_backward", "version": 1},
+  "dtypes": ["float32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Compute the requested input, weight and channel bias gradients of non-transposed, grouped 2D cross-correlation. Stride, padding, dilation and groups describe the corresponding forward operator. Accumulate in FP32. A deterministic request requires repeatable results on the same device, software stack and inputs. A provider must reject this request if its implementation cannot honor it.",
+  "limits": "Nonempty rank-four FP32 tensors with forward-compatible geometry. Optional outputs have the shape of the input, weight, or channel bias respectively, and are disjoint from all read tensors and each other. Providers qualify supported dimensions, groups and layouts."
+}

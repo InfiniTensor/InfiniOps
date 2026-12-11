@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.topk_sigmoid",
+    "version": 1,
+    "overload": "Logits.OptionalBias.OptionalPadding.out"
+  },
+  "public_class": "TopkSigmoid",
+  "frozen_header_sha256": "6666599d1bba715b9f44e422b7302e10bfe772c35ae8244f6d7f3d9156b32240",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "moe_topk/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::topk_sigmoid_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "gating_output",
+          "type": "Tensor"
+        },
+        {
+          "name": "e_score_correction_bias",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "is_padding",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "renormalize",
+          "type": "bool"
+        },
+        {
+          "name": "routed_scaling_factor",
+          "type": "double"
+        },
+        {
+          "name": "topk_weights",
+          "type": "Tensor"
+        },
+        {
+          "name": "topk_ids",
+          "type": "Tensor"
+        },
+        {
+          "name": "token_expert_indices",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "gating_output",
+        "bias": "e_score_correction_bias",
+        "padding": "is_padding",
+        "weights": "topk_weights",
+        "indices": "topk_ids",
+        "token_indices": "token_expert_indices"
+      },
+      "canonical_attributes": {
+        "renormalize": {
+          "argument": "renormalize"
+        },
+        "routed_scaling_factor": {
+          "argument": "routed_scaling_factor"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

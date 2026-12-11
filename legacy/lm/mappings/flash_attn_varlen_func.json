@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.flash_attn_varlen_func",
+    "version": 1,
+    "overload": "Packed.OptionalPaged.Inference.out"
+  },
+  "public_class": "FlashAttnVarlenFunc",
+  "frozen_header_sha256": "62e9fe89f1731f1e225f6d396d3f414c1ce5cb426ddc9a0e3499db1737544218",
+  "canonical_prepare_overload": 1,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "attention/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::flash_attn_varlen_func_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "q"
+        },
+        {
+          "type": "Tensor",
+          "name": "k"
+        },
+        {
+          "type": "Tensor",
+          "name": "v"
+        },
+        {
+          "type": "Tensor",
+          "name": "cu_seqlens_q"
+        },
+        {
+          "type": "Tensor",
+          "name": "cu_seqlens_k"
+        },
+        {
+          "type": "int64_t",
+          "name": "max_seqlen_q"
+        },
+        {
+          "type": "int64_t",
+          "name": "max_seqlen_k"
+        },
+        {
+          "type": "Tensor",
+          "name": "out"
+        }
+      ],
+      "execution": "legacy_unsupported",
+      "reason": "The frozen torch-free A100 recipe has only native slot 0, whose constructor supplies the full overload only. Its short-overload CanMake is false; preserve this rejection."
+    },
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "q"
+        },
+        {
+          "type": "Tensor",
+          "name": "k"
+        },
+        {
+          "type": "Tensor",
+          "name": "v"
+        },
+        {
+          "type": "Tensor",
+          "name": "cu_seqlens_q"
+        },
+        {
+          "type": "Tensor",
+          "name": "cu_seqlens_k"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "alibi_slopes"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "block_table"
+        },
+        {
+          "type": "int64_t",
+          "name": "max_seqlen_q"
+        },
+        {
+          "type": "int64_t",
+          "name": "max_seqlen_k"
+        },
+        {
+          "type": "double",
+          "name": "dropout_p"
+        },
+        {
+          "type": "std::optional<double>",
+          "name": "softmax_scale"
+        },
+        {
+          "type": "bool",
+          "name": "causal"
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "window_size"
+        },
+        {
+          "type": "double",
+          "name": "softcap"
+        },
+        {
+          "type": "bool",
+          "name": "deterministic"
+        },
+        {
+          "type": "bool",
+          "name": "return_attn_probs"
+        },
+        {
+          "type": "Tensor",
+          "name": "out"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "softmax_lse"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "s_dmask"
+        }
+      ],
+      "canonical_arguments": {
+        "q": "q",
+        "k": "k",
+        "v": "v",
+        "cu_seqlens_q": "cu_seqlens_q",
+        "cu_seqlens_k": "cu_seqlens_k",
+        "out": "out",
+        "alibi_slopes": "alibi_slopes",
+        "block_table": "block_table",
+        "softmax_lse": "softmax_lse"
+      },
+      "canonical_attributes": {
+        "max_seqlen_q": {
+          "argument": "max_seqlen_q"
+        },
+        "max_seqlen_k": {
+          "argument": "max_seqlen_k"
+        },
+        "softmax_scale": {
+          "argument": "softmax_scale"
+        },
+        "causal": {
+          "argument": "causal"
+        },
+        "window_size": {
+          "argument": "window_size"
+        }
+      },
+      "derived_arguments": {
+        "dropout_p": {
+          "symbol": "infini::ops::compat::native_qualification::attention_zero_v1",
+          "inputs": [
+            "q"
+          ]
+        },
+        "softcap": {
+          "symbol": "infini::ops::compat::native_qualification::attention_zero_v1",
+          "inputs": [
+            "q"
+          ]
+        },
+        "deterministic": {
+          "symbol": "infini::ops::compat::native_qualification::attention_false_v1",
+          "inputs": [
+            "q"
+          ]
+        },
+        "return_attn_probs": {
+          "symbol": "infini::ops::compat::native_qualification::attention_has_lse_v1",
+          "inputs": [
+            "softmax_lse"
+          ]
+        },
+        "s_dmask": {
+          "symbol": "infini::ops::compat::native_qualification::attention_empty_mask_v1",
+          "inputs": [
+            "q",
+            "softmax_lse"
+          ]
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

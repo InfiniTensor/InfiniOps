@@ -1,0 +1,9 @@
+{
+  "id": "infini.addcmul", "version": 1, "cpp_name": "AddcmulScalar", "functional_name": "addcmul_scalar", "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "left", "access": "read"}, {"name": "right", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name": "value", "type": "double", "default": 1.0, "equality": "representation"}],
+  "rule": {"header": "infini/ops/rules/pointwise_update_v1.h", "symbol": "infini::ops::rules::scaled_ternary", "version": 1},
+  "dtypes": ["float32"], "devices": ["any"], "strides": "nonnegative", "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Convert value to FP32. For a nonunit value, compute left times right in FP32 before scaling and adding to input. The final multiply and addition may be fused. For unit value the provider may fuse the product with the addition to input.",
+  "limits": "All tensors must have identical shapes. Left and right can share storage and both must be disjoint from output."
+}

@@ -13,15 +13,19 @@ def _object(pairs):
     return result
 
 
-def read_json(path):
+def parse_json(text):
     def invalid(value):
         raise ValueError(f"Non-finite JSON value: {value}")
 
     return json.loads(
-        Path(path).read_text(encoding="utf-8"),
+        text,
         object_pairs_hook=_object,
         parse_constant=invalid,
     )
+
+
+def read_json(path):
+    return parse_json(Path(path).read_text(encoding="utf-8"))
 
 
 def write_json(path, value):

@@ -1,0 +1,18 @@
+{
+  "contract": "infini.row_l2_normalize@1:Matrix.eps.out",
+  "component": {"header": "infini/ops/testing/unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_unary_case", "device": "cpu"},
+  "cases": [
+    {
+      "name": "epsilon_clamps_only_short_row",
+      "input": {"values": [3, -4, 0, 1], "shape": [2, 2]},
+      "out": {"values": [-37, -37, -37, -37, -37], "expected": [0.6, -0.8, 0, 0.5, -37], "shape": [2, 2]},
+      "attributes": {"eps": 2.0}
+    },
+    {
+      "name": "empty_rows_preserve_storage",
+      "input": {"values": [0], "shape": [0, 2]},
+      "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
+      "attributes": {}
+    }
+  ]
+}

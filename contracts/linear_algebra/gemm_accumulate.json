@@ -1,0 +1,21 @@
+{
+  "id": "infini.gemm",
+  "version": 1,
+  "cpp_name": "GemmAccumulate",
+  "functional_name": "gemm_accumulate",
+  "overload": "Matrix.Matrix.accumulate.out",
+  "tensors": [{"name": "a", "access": "read"}, {"name": "b", "access": "read"}, {"name": "y", "access": "readwrite"}],
+  "attributes": [
+    {"name": "alpha", "type": "float", "default": 1.0},
+    {"name": "beta", "type": "float", "default": 0.0},
+    {"name": "trans_a", "type": "bool", "default": false},
+    {"name": "trans_b", "type": "bool", "default": false}
+  ],
+  "rule": {"header": "infini/ops/rules/gemm_accumulate_v1.h", "symbol": "infini::ops::rules::gemm_accumulate", "version": 1},
+  "dtypes": ["float32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Update y with alpha times op(a) times op(b) plus beta times its previous value. With beta equal to zero the previous y is not read. With alpha equal to zero the input values are not read. With both equal to zero write positive zero. Coefficients are finite float32 values and the plan binds their values and the tensor metadata. Products and sums use at least float32 precision.",
+  "limits": "Row, column, reduction and batch sizes are positive. The output and operands have rank two or three. A rank-two operand or a leading size-one operand with zero batch stride can be reused across batches. Output storage is disjoint from the operands. All tensors still require valid shapes and storage at execution for zero coefficients."
+}

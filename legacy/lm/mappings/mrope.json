@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.mrope",
+    "version": 1,
+    "overload": "Query.Key.AxisPositions.DualOutput"
+  },
+  "public_class": "Mrope",
+  "frozen_header_sha256": "6a7df2d590b26a04c786b7a3d4dca2895aaf05b0aa9ac9121cd8acc704812087",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "rope/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::mrope_v1",
+    "version": 1
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "q",
+          "type": "Tensor"
+        },
+        {
+          "name": "k",
+          "type": "Tensor"
+        },
+        {
+          "name": "cos",
+          "type": "Tensor"
+        },
+        {
+          "name": "sin",
+          "type": "Tensor"
+        },
+        {
+          "name": "p",
+          "type": "Tensor"
+        },
+        {
+          "name": "head",
+          "type": "int"
+        },
+        {
+          "name": "rot",
+          "type": "int"
+        },
+        {
+          "name": "st",
+          "type": "int"
+        },
+        {
+          "name": "sh",
+          "type": "int"
+        },
+        {
+          "name": "sw",
+          "type": "int"
+        },
+        {
+          "name": "interleaved",
+          "type": "bool"
+        },
+        {
+          "name": "qo",
+          "type": "Tensor"
+        },
+        {
+          "name": "ko",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "q": "q",
+        "k": "k",
+        "cos": "cos",
+        "sin": "sin",
+        "p": "p",
+        "qo": "qo",
+        "ko": "ko"
+      },
+      "canonical_attributes": {
+        "head_size": {
+          "argument": "head"
+        },
+        "rotary_dim": {
+          "argument": "rot"
+        },
+        "sections_t": {
+          "argument": "st"
+        },
+        "sections_h": {
+          "argument": "sh"
+        },
+        "sections_w": {
+          "argument": "sw"
+        },
+        "interleaved": {
+          "argument": "interleaved"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "infini.pad_constant",
+  "version": 1,
+  "cpp_name": "PadConstant",
+  "functional_name": "pad_constant",
+  "overload": "Floating.NonnegativePads.out",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "padding",
+      "type": "std::vector<int64_t>",
+      "default": []
+    },
+    {
+      "name": "value",
+      "type": "double",
+      "default": 0.0,
+      "equality": "representation"
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/pad_constant_v1.h",
+    "symbol": "infini::ops::rules::pad_constant",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "float64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Copy input into the interior of a nonnegative constant-padded output. Padding pairs are (left,right), starting with the last tensor axis. Fill is converted to output dtype exactly as the pinned provider: F16/BF16 use a float intermediate, F32 uses float and F64 uses double. Fill may be any double, including signed zero or nonfinite values; its representation is part of the prepared attributes. No cropping, reflection, replication or circular wrapping is implied.",
+  "limits": "Input/output have equal floating dtype and rank. Padding length is even and at most twice rank; unspecified leading axes are unchanged. Output geometry must be exact. Only an identity pad may use exact input/output alias with identical layout. Arbitrary overlapping views are rejected. The public contract allows an empty pad list as identity; pinned NVIDIA requires a nonempty list, rank 1..16 and the current owning device."
+}

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.rotary_embedding",
+    "version": 1,
+    "overload": "Positions.InplaceQuery.OptionalKey.PackedCache"
+  },
+  "public_class": "RotaryEmbedding",
+  "frozen_header_sha256": "d5b4bf3c330f4048ec032bfc8cc299b92bfde5965e65314d72d432a38ac7e484",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "rope/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::rotary_embedding_v1",
+    "version": 1
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "positions",
+          "type": "Tensor"
+        },
+        {
+          "name": "query",
+          "type": "Tensor"
+        },
+        {
+          "name": "key",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "cos_sin_cache",
+          "type": "Tensor"
+        },
+        {
+          "name": "head_size",
+          "type": "int64_t"
+        },
+        {
+          "name": "is_neox",
+          "type": "bool"
+        },
+        {
+          "name": "rope_dim_offset",
+          "type": "int64_t",
+          "default": "0"
+        },
+        {
+          "name": "inverse",
+          "type": "bool",
+          "default": "false"
+        }
+      ],
+      "canonical_arguments": {
+        "positions": "positions",
+        "query": "query",
+        "key": "key",
+        "cos_sin_cache": "cos_sin_cache"
+      },
+      "canonical_attributes": {
+        "head_size": {
+          "argument": "head_size"
+        },
+        "is_neox": {
+          "argument": "is_neox"
+        },
+        "rope_dim_offset": {
+          "argument": "rope_dim_offset"
+        },
+        "inverse": {
+          "argument": "inverse"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

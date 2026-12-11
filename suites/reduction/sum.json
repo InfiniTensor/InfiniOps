@@ -1,0 +1,93 @@
+{
+  "contract": "infini.sum@1:Tensor.out",
+  "component": {
+    "header": "infini/ops/testing/nvidia_unary_suite.h",
+    "fixture": "testing::UnaryCase",
+    "runner": "testing::run_nvidia_sum_case",
+    "device": "nvidia"
+  },
+  "cases": [
+    {
+      "name": "strided_axis_zero",
+      "input": {
+        "values": [
+          1,
+          2,
+          3,
+          99,
+          4,
+          5,
+          6
+        ],
+        "shape": [
+          2,
+          3
+        ],
+        "strides": [
+          4,
+          1
+        ]
+      },
+      "out": {
+        "values": [
+          -37,
+          -37,
+          -37
+        ],
+        "expected": [
+          5,
+          7,
+          9
+        ],
+        "shape": [
+          3
+        ]
+      },
+      "attributes": {
+        "dim": [
+          0
+        ]
+      }
+    },
+    {
+      "name": "row_sum_preserves_input_padding",
+      "input": {
+        "values": [
+          1,
+          2,
+          3,
+          99,
+          4,
+          5,
+          6
+        ],
+        "shape": [
+          2,
+          3
+        ],
+        "strides": [
+          4,
+          1
+        ]
+      },
+      "out": {
+        "values": [
+          -37,
+          -37
+        ],
+        "expected": [
+          6,
+          15
+        ],
+        "shape": [
+          2
+        ]
+      },
+      "attributes": {
+        "dim": [
+          1
+        ]
+      }
+    }
+  ]
+}

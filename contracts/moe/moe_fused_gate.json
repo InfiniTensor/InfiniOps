@@ -1,0 +1,71 @@
+{
+  "id": "infini.moe_fused_gate",
+  "version": 1,
+  "cpp_name": "MoeFusedGate",
+  "functional_name": "moe_fused_gate",
+  "overload": "GroupedSigmoid.SharedExperts.out",
+  "tensors": [
+    {
+      "name": "weights",
+      "access": "write"
+    },
+    {
+      "name": "indices",
+      "access": "write"
+    },
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "bias",
+      "access": "read"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "groups",
+      "type": "int64_t",
+      "default": 1
+    },
+    {
+      "name": "selected_groups",
+      "type": "int64_t",
+      "default": 1
+    },
+    {
+      "name": "shared",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "scale",
+      "type": "float",
+      "default": 1.0,
+      "equality": "representation"
+    },
+    {
+      "name": "apply_scale",
+      "type": "bool",
+      "default": false
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/moe_fused_gate_v1.h",
+    "symbol": "infini::ops::rules::moe_fused_gate",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Compute sigmoid probabilities from logits; add bias only for selection. Score each contiguous expert group by its largest two corrected probabilities. Keep selected_groups groups, then choose k-shared experts by corrected score. Ties prefer smaller group/expert IDs. Normalize routed weights by their uncorrected selected sum. Append shared experts with IDs E+i and weight 1/scale. If apply_scale, multiply every weight by scale, including shared weights. All outputs are disjoint from each other and the inputs.",
+  "limits": "Input is rank-two FP16/BF16/FP32 logits; weights are FP32, IDs I32 and bias an FP32 expert vector. Experts divide groups evenly, at least two per group. Selected group count is positive and bounded by groups. At least one routed expert is required. Scale is finite and positive. Finite logits/bias and nonzero routed probability sum are the numerical domain. The pinned NVIDIA provider requires power-of-two groups<=32, at most 32 experts per group, contiguous storage and int32 launch bounds. It retains host replay."
+}

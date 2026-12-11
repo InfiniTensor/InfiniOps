@@ -122,7 +122,8 @@ def classify_steps(steps, graph):
     return "REPRESENTATIVE_FUNCTIONAL_COMPLETED", hardware_graph
 
 
-def mapped_libraries(wheel_root, native_files):
+def mapped_libraries(wheel_root, native_files,
+                     external_prefixes=("libcuda", "libcublas", "libnccl")):
     mapped = sorted(
         set(
             line.split(None, 5)[-1].strip()
@@ -142,7 +143,7 @@ def mapped_libraries(wheel_root, native_files):
     external = {
         p: sha256_file(Path(p).resolve())
         for p in mapped
-        if Path(p).name.startswith(("libcuda", "libcublas", "libnccl"))
+        if Path(p).name.startswith(external_prefixes)
     }
     return {
         "project": project,

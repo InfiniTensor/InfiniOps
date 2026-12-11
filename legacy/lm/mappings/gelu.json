@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.gelu", "version": 1, "overload": "Tensor.out"},
+  "public_class": "Gelu",
+  "frozen_header_sha256": "576c7da7ccbb2f181561de172810226ae45524b6bfa908746bd8f67124430d72",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "activation/qualification.h", "symbol": "infini::ops::compat::native_qualification::gelu_v1", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name":"input","type":"Tensor"},{"name":"approximate","type":"std::string"},{"name":"out","type":"Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {"tanh_approximation":{"argument":"approximate","native_conversion":"infini::ops::compat::native_qualification::gelu_legacy_mode"}},
+      "execution": "native_overload"
+    }
+  ]
+}

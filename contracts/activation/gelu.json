@@ -1,0 +1,16 @@
+{
+  "id": "infini.gelu",
+  "version": 1,
+  "cpp_name": "Gelu",
+  "functional_name": "gelu",
+  "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name":"tanh_approximation","type":"bool","default":false}],
+  "rule": {"header": "infini/ops/rules/unary_pointwise_v1.h", "symbol": "infini::ops::rules::unary_pointwise", "version": 1},
+  "dtypes": ["float16","bfloat16","float32","float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Apply the Gaussian error linear unit independently to each element. The default is x times the standard normal CDF. With tanh_approximation, use 0.5*x*(1+tanh(sqrt(2/pi)*(x+0.044715*x^3))). The plan binds this choice. Reduced storage types use at least FP32 intermediates.",
+  "limits": "Input and output have the same shape and dtype. Output elements do not overlap. Empty outputs perform no writes. Providers declare device, rank and indexing bounds."
+}

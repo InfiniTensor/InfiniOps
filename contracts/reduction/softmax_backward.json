@@ -1,0 +1,16 @@
+{
+  "id": "infini.softmax_backward",
+  "version": 1,
+  "cpp_name": "SoftmaxBackward",
+  "functional_name": "softmax_backward",
+  "overload": "Tensor.Tensor.Axis.out",
+  "tensors": [{"name": "grad_output", "access": "read"}, {"name": "output", "access": "read"}, {"name": "grad_input", "access": "write"}],
+  "attributes": [{"name": "dim", "type": "int64_t", "default": -1}],
+  "rule": {"header": "infini/ops/rules/softmax_backward_v1.h", "symbol": "infini::ops::rules::softmax_backward", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Using the saved softmax output y, compute grad_input = y * (grad_output - sum(y * grad_output, dim, keepdim=true)). Reduced floating-point storage uses at least FP32 accumulation. Negative dimensions count from the end.",
+  "limits": "A non-scalar shape and one dtype are shared by all tensors. Gradient output storage is disjoint from both inputs. Providers declare supported dtypes and layouts."
+}

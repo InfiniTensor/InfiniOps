@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.add", "version": 2, "overload": "Tensor.Tensor.alpha.out"},
+  "public_class": "Add",
+  "frozen_header_sha256": "d09638a1b2033e052a053e6106dab6e431ecd16dc768054fb37b85a6824e1c9b",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "add/qualification.h", "symbol": "infini::ops::compat::native_qualification::add_v2", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "other", "type": "Tensor"}, {"name": "alpha", "type": "double"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "other": "other", "out": "out"},
+      "canonical_attributes": {"alpha": {"argument": "alpha"}},
+      "execution": "native_overload"
+    },
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "other", "type": "Tensor"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "other": "other", "out": "out"},
+      "canonical_attributes": {"alpha": {"literal": 1.0, "type": "double"}},
+      "execution": "native_overload"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.argmax", "version": 1, "overload": "Tensor.out"},
+  "public_class": "Argmax",
+  "frozen_header_sha256": "1f28451d78d9be4f4424c92a5e92c344b5512890d56a192e341d08fe06ab1db4",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "reduction/qualification.h", "symbol": "infini::ops::compat::native_qualification::argmax_v1", "version": 1, "check_native_support": true},
+  "overloads": [
+    {
+      "arguments": [{"name":"input","type":"Tensor"},{"name":"dim","type":"std::optional<int64_t>"},{"name":"keepdim","type":"bool"},{"name":"out","type":"Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {"dim":{"argument":"dim"},"keepdim":{"argument":"keepdim"}},
+      "execution": "native_overload"
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "AvgPool2d": [
+    "Tensor",
+    "std::vector<int64_t>",
+    "std::vector<int64_t>",
+    "std::vector<int64_t>",
+    "bool",
+    "bool",
+    "std::optional<int64_t>",
+    "Tensor"
+  ],
+  "Clip": [
+    [
+      "Tensor",
+      "std::optional<double>",
+      "std::optional<double>",
+      "Tensor"
+    ],
+    [
+      "Tensor",
+      "std::optional<Tensor>",
+      "std::optional<Tensor>",
+      "Tensor"
+    ]
+  ],
+  "ExpandCopy": [
+    "Tensor",
+    "std::vector<int64_t>",
+    "bool",
+    "Tensor"
+  ],
+  "Hardsigmoid": [
+    "Tensor",
+    "Tensor"
+  ],
+  "Matmul": [
+    "Tensor",
+    "Tensor",
+    "Tensor"
+  ],
+  "MaxPool2dWithIndices": [
+    "Tensor",
+    "std::vector<int64_t>",
+    "std::vector<int64_t>",
+    "std::vector<int64_t>",
+    "std::vector<int64_t>",
+    "bool",
+    "Tensor",
+    "Tensor"
+  ],
+  "Mean": [
+    [
+      "Tensor",
+      "std::optional<std::vector<int64_t>>",
+      "bool",
+      "std::optional<DataType>",
+      "Tensor"
+    ],
+    [
+      "Tensor",
+      "std::optional<DataType>",
+      "Tensor"
+    ]
+  ],
+  "NativeBatchNorm": [
+    "Tensor",
+    "std::optional<Tensor>",
+    "std::optional<Tensor>",
+    "std::optional<Tensor>",
+    "std::optional<Tensor>",
+    "bool",
+    "double",
+    "double",
+    "Tensor",
+    "Tensor",
+    "Tensor"
+  ],
+  "PermuteCopy": [
+    "Tensor",
+    "std::vector<int64_t>",
+    "Tensor"
+  ],
+  "SliceCopy": [
+    "Tensor",
+    "int64_t",
+    "std::optional<int64_t>",
+    "std::optional<int64_t>",
+    "int64_t",
+    "Tensor"
+  ]
+}

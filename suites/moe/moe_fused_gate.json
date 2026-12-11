@@ -1,0 +1,320 @@
+{
+  "contract": "infini.moe_fused_gate@1:GroupedSigmoid.SharedExperts.out",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "tied_groups_keep_lower_ids",
+      "weights": {
+        "values": [
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "float32",
+        "expected": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          1,
+          8
+        ]
+      },
+      "input": {
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          1,
+          8
+        ],
+        "dtype": "float32"
+      },
+      "bias": {
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          8
+        ],
+        "dtype": "float32"
+      },
+      "attributes": {
+        "groups": 2,
+        "selected_groups": 1,
+        "shared": 1,
+        "scale": 2,
+        "apply_scale": false
+      }
+    },
+    {
+      "name": "scaled_shared_experts",
+      "weights": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          4
+        ],
+        "dtype": "float32",
+        "expected": [
+          0.9608496911827691,
+          1.039150308817231,
+          1.0,
+          1.0
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          4
+        ],
+        "dtype": "int32",
+        "expected": [
+          5,
+          4,
+          8,
+          9
+        ]
+      },
+      "input": {
+        "values": [
+          0,
+          1,
+          2,
+          3,
+          3,
+          2,
+          1,
+          0
+        ],
+        "shape": [
+          1,
+          8
+        ],
+        "dtype": "float16"
+      },
+      "bias": {
+        "values": [
+          0,
+          0.125,
+          -0.125,
+          0,
+          0,
+          0.125,
+          -0.125,
+          0
+        ],
+        "shape": [
+          8
+        ],
+        "dtype": "float32"
+      },
+      "attributes": {
+        "groups": 2,
+        "selected_groups": 1,
+        "shared": 2,
+        "scale": 2,
+        "apply_scale": true
+      }
+    },
+    {
+      "name": "multiple_selected_groups",
+      "weights": {
+        "values": [
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "float32",
+        "expected": [
+          0.34192132774823003,
+          0.34192132774823003,
+          0.31615734450353994
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "int32",
+        "expected": [
+          3,
+          4,
+          2
+        ]
+      },
+      "input": {
+        "values": [
+          0,
+          1,
+          2,
+          3,
+          3,
+          2,
+          1,
+          0
+        ],
+        "shape": [
+          1,
+          8
+        ],
+        "dtype": "bfloat16"
+      },
+      "bias": {
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          8
+        ],
+        "dtype": "float32"
+      },
+      "attributes": {
+        "groups": 4,
+        "selected_groups": 2,
+        "shared": 0,
+        "scale": 1,
+        "apply_scale": false
+      }
+    },
+    {
+      "name": "bias_selection_not_weight",
+      "weights": {
+        "values": [
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "float32",
+        "expected": [
+          0.17210825622158468,
+          0.32789174377841535
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          3
+        ]
+      },
+      "input": {
+        "values": [
+          0,
+          1,
+          2,
+          3,
+          3,
+          2,
+          1,
+          0
+        ],
+        "shape": [
+          1,
+          8
+        ],
+        "dtype": "float32"
+      },
+      "bias": {
+        "values": [
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          8
+        ],
+        "dtype": "float32"
+      },
+      "attributes": {
+        "groups": 2,
+        "selected_groups": 2,
+        "shared": 0,
+        "scale": 0.5,
+        "apply_scale": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "id": "infini.rms_norm",
+  "version": 1,
+  "cpp_name": "RmsNorm",
+  "functional_name": "rms_norm",
+  "overload": "Tensor.weight.eps.out",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "weight",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "eps",
+      "type": "float",
+      "default": 1e-06
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/rms_norm_v1.h",
+    "symbol": "infini::ops::rules::rms_norm",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "float64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "out[..., i] = input[..., i] * weight[i] / sqrt(mean(input[...] squared) + eps), reducing the last dimension. Input and output have identical shape and dtype; weight is a contiguous vector. Reduction and scaling arithmetic use FP32 before casting to the output dtype; operation/reduction order is provider-specific within the public precision suite. Input may alias output exactly; all other output/input or output/weight overlaps are forbidden. Eps is a finite nonnegative float32 preparation attribute. Plans own metadata and bind storage addresses on execution. Provider support may further restrict dtype pairs and device domains.",
+  "limits": "Version 1: rank-2 or rank-3 tensors with nonempty normalized axis (zero batch/head rows are allowed), contiguous final dimension, non-overlapping output strides and identical input/output row layout for exact alias. This mathematical contract is independent of hardware availability. Each provider declares its device and dtype-pair support separately. Epsilon is a preparation attribute; legacy object invocation semantics are defined only by the separate compatibility mapping."
+}

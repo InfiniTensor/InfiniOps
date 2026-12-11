@@ -4,20 +4,73 @@
 import argparse
 import json
 import math
+import re
+import struct
 from pathlib import Path
 
-from generate_contracts import contract_key, load_catalog, read_json, write_changed
+from generate_contracts import RULE_DTYPES, attribute_literal, contract_key, load_catalog, read_json, tensor_cpp_type, write_changed
+
+CASES_PER_SOURCE = 64
 
 
-def numbers(values):
+def numbers(values, *, double_precision=False):
     if not isinstance(values, list) or any(
         type(v) not in (int, float)
         or not math.isfinite(v)
-        or abs(v) > 3.4028234663852886e38
+        or (not double_precision and abs(v) > 3.4028234663852886e38)
         for v in values
     ):
-        raise ValueError("suite data must be finite float32-range numbers")
-    return "{" + ",".join(repr(float(v)) + "f" for v in values) + "}"
+        storage = "float64" if double_precision else "float32-range"
+        raise ValueError(f"suite data must be finite {storage} numbers")
+    suffix = "" if double_precision else "f"
+    return "{" + ",".join(repr(float(v)) + suffix for v in values) + "}"
+
+
+def expand_tensor_values(value, *, double_precision=False):
+    if isinstance(value, list):
+        return value
+    if (not isinstance(value, dict) or set(value) != {"count", "fill", "updates"}
+        or type(value["count"]) is not int or not 0 <= value["count"] <= 1000000
+        or not isinstance(value["updates"], list)):
+        raise ValueError("invalid compact tensor-case data")
+    numbers([value["fill"]], double_precision=double_precision)
+    result = [value["fill"]] * value["count"]
+    previous = -1
+    for entry in value["updates"]:
+        if (not isinstance(entry, list) or len(entry) != 2 or type(entry[0]) is not int
+            or not previous < entry[0] < value["count"]):
+            raise ValueError("compact tensor-case updates must be ordered, unique and in range")
+        numbers([entry[1]], double_precision=double_precision)
+        result[entry[0]] = entry[1]
+        previous = entry[0]
+    return result
+
+
+def tensor_values(value, *, double_precision=False):
+    if isinstance(value, list):
+        return numbers(value, double_precision=double_precision)
+    expand_tensor_values(value, double_precision=double_precision)
+
+    def literal(number):
+        return repr(float(number)) if double_precision else attribute_literal("float", number)
+
+    updates = ", ".join("{" + str(index) + ", " + literal(number) + "}"
+                        for index, number in value["updates"])
+    helper = "filled_double_values" if double_precision else "filled_values"
+    return ("testing::" + helper + "(" + str(value["count"]) + ", "
+            + literal(value["fill"]) + ", {" + updates + "})")
+
+
+def integer_tensor_values(value):
+    values = expand_tensor_values(value)
+    if any(type(item) is not int or not -(1 << 63) <= item < (1 << 63) for item in values):
+        raise ValueError("integer fixture requires signed int64 data")
+    if isinstance(value, list):
+        return "{" + ",".join(attribute_literal("int64_t", item) for item in value) + "}"
+    updates = ", ".join("{" + str(index) + ", " + attribute_literal("int64_t", number) + "}"
+                        for index, number in value["updates"])
+    return ("testing::integer_values(" + str(value["count"]) + ", "
+            + attribute_literal("int64_t", value["fill"]) + ", {" + updates + "})")
 
 
 def dimensions(values):
@@ -30,15 +83,29 @@ def dimensions(values):
     return "{" + ",".join(str(v) for v in values) + "}"
 
 
-def check_tensor(value, output=False):
+def check_tensor(value, output=False, dtype_domain=None):
     required = {"values", "shape"} | ({"expected"} if output else set())
     if (
         not isinstance(value, dict)
         or not required <= set(value)
-        or set(value) - required - {"strides"}
+        or set(value) - required - ({"strides", "dtype", "atol", "storage"} if dtype_domain else {"strides"})
     ):
         raise ValueError("invalid public suite tensor")
-    numbers(value["values"])
+    if "atol" in value:
+        tolerance = value["atol"]
+        if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance < 0:
+            raise ValueError("tensor-case tolerance must be finite and nonnegative")
+    if dtype_domain and (value.get("dtype", "float32") not in dtype_domain or
+                         value.get("dtype", "float32") not in ("float16", "bfloat16", "float32", "float64", "int8", "int32", "int64", "bool")):
+        raise ValueError("unsupported shared tensor-case dtype")
+    double_precision = bool(dtype_domain and value.get("dtype") == "float64")
+    initial = expand_tensor_values(value["values"], double_precision=double_precision) if dtype_domain else value["values"]
+    expected = (expand_tensor_values(value["expected"], double_precision=double_precision)
+                if dtype_domain else value["expected"]) if output else []
+    integer_storage = "storage" in value
+    if integer_storage and (value["storage"] != "integer" or value.get("dtype") not in ("int8", "int32", "int64")):
+        raise ValueError("integer fixture storage requires an integer dtype")
+    numbers(initial, double_precision=double_precision)
     dimensions(value["shape"])
     strides = value.get("strides", [])
     dimensions(strides)
@@ -53,24 +120,286 @@ def check_tensor(value, output=False):
         if 0 in value["shape"]
         else 1 + sum((d - 1) * s for d, s in zip(value["shape"], strides))
     )
-    if span > len(value["values"]):
+    if span > len(initial):
         raise ValueError("suite allocation is smaller than its strided span")
     if output:
-        numbers(value["expected"])
-        if len(value["expected"]) != len(value["values"]):
+        numbers(expected, double_precision=double_precision)
+        if len(expected) != len(initial):
             raise ValueError("golden cardinality mismatch")
+    if dtype_domain and value.get("dtype") == "bool":
+        if any(item not in (0, 1) for item in initial + expected):
+            raise ValueError("boolean tensor-case values must be zero or one")
+    if dtype_domain and value.get("dtype") in ("float16", "bfloat16"):
+        bound = 65504 if value["dtype"] == "float16" else float.fromhex("0x1.fep127")
+        if any(abs(item) > bound for item in initial + expected):
+            raise ValueError("reduced floating tensor-case value exceeds finite storage range")
+    if dtype_domain and value.get("dtype") in ("int8", "int32", "int64"):
+        limit = 1 << {"int8": 7, "int32": 31, "int64": 63}[value["dtype"]]
+        for item in initial + expected:
+            if (item != math.trunc(item) or not -limit <= item < limit or
+                (type(item) is not int if integer_storage else struct.unpack("f", struct.pack("f", item))[0] != item)):
+                raise ValueError("integer tensor-case value must be exact in its fixture storage and dtype")
 
 
-def generate(contracts, suites, output, suite_output_dir=None):
+def check_component(component):
+    if (
+        not isinstance(component, dict)
+        or set(component) - {"format", "context_setup"} != {"header", "fixture", "runner", "device"}
+        or component.get("format", "flat") not in ("flat", "tensor_cases")
+        or component["device"] not in ("cpu", "nvidia")
+        or not isinstance(component["header"], str)
+        or not re.fullmatch(
+            r"[A-Za-z_][A-Za-z_0-9]*(?:/[A-Za-z_][A-Za-z_0-9]*)*\.h",
+            component["header"],
+        )
+    ):
+        raise ValueError("invalid public suite component")
+    fields = ["fixture", "runner"]
+    if "context_setup" in component:
+        fields.append("context_setup")
+    for field in fields:
+        if not isinstance(component[field], str) or not re.fullmatch(
+            r"[A-Za-z_][A-Za-z_0-9]*(?:::[A-Za-z_][A-Za-z_0-9]*)+", component[field]
+        ):
+            raise ValueError("invalid public suite component symbol")
+
+
+def emit_component_case(spec, case, component, *, runner_mode=False):
+    if component.get("format") == "tensor_cases":
+        return emit_tensor_cases(spec, case, component)
+    names = [t["name"] for t in spec["tensors"]]
+    access = [t["access"] for t in spec["tensors"]]
+    if not access or access[-1] not in ("write", "readwrite") or any(
+        mode not in ("read", "readwrite") for mode in access[:-1]
+    ):
+        raise ValueError("suite component v1 requires one output after its inputs")
+    tensors = [case[n] if case[n] is not None else {"values": [], "shape": [], "strides": []} for n in names]
+    out = tensors[-1]
+    parts = [numbers(t["values"]) for t in tensors] + [numbers(out["expected"])]
+    parts += [dimensions(t["shape"]) for t in tensors]
+    parts += [dimensions(t.get("strides", [])) for t in tensors]
+    parts += ["true" if case[t["name"]] is not None else "false"
+              for t in spec["tensors"] if t.get("optional", False)]
+    attrs = [
+        case["attributes"].get(a["name"], a["default"]) for a in spec["attributes"]
+    ]
+    values = ",".join(
+        attribute_literal(a["type"], v)
+        for v, a in zip(attrs, spec["attributes"])
+    )
+    arguments = ", ".join(
+        [tensor_cpp_type(t) + " " + t["name"] for t in spec["tensors"][:-1]]
+        + [a["type"] + " " + a["name"] for a in spec["attributes"]]
+        + [f"Tensor {names[-1]}"]
+    )
+    cls, fn = spec["cpp_name"], spec["functional_name"]
+    setup = component["context_setup"] + "(ctx);" if "context_setup" in component else ""
+    invocation = ", ".join(names)
+    attr_names = ",".join(a["name"] for a in spec["attributes"])
+    fixture = component["fixture"] + "{" + ",".join(parts) + "}"
+    call_args = fixture + (", " + values if values else "")
+    device = {"cpu": "kCpu", "nvidia": "kNvidia"}[component["device"]]
+    if runner_mode:
+        return f"""{component["runner"]}({call_args},
+          [&]( {arguments}) {{
+            auto ctx = session.context();
+            const auto providers = registry.provider_ids<contracts::{cls}>(ctx.device.type());
+            if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
+            if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
+              throw std::runtime_error("provider_missing: " + options.provider);
+            if (!options.explicit_provider && !options.functional_default) {{
+              auto qualified = registry.can_prepare<contracts::{cls}>(ctx, {{{invocation}}}, {{{attr_names}}}, Policy{{options.provider}});
+              if (!qualified) throw testing::NotQualified(qualified.reason);
+            }}
+            try {{
+              if (options.functional_default) {{
+                session.record_provider("policy_default");
+                functional::{fn}(ctx, {invocation}, {{{attr_names}}});
+              }} else {{
+                auto plan = registry.prepare<contracts::{cls}>(ctx, {{{invocation}}}, {{{attr_names}}}, Policy{{options.provider}});
+                session.record_provider(plan.provider_id());
+                plan.call(ctx, {{{invocation}}});
+              }}
+            }} catch (const std::invalid_argument& error) {{
+              throw std::runtime_error(std::string("domain_rejected: ") + error.what());
+            }}
+          }});"""
+    body = f"""    {{
+      const auto providers = registry.provider_ids<contracts::{cls}>(Device::Type::{device});
+      if (providers.empty()) throw std::runtime_error("declared {component["device"]} suite has no provider");
+      for (const auto& provider : providers) {{
+        {component["runner"]}({call_args},
+          [&]( {arguments}) {{
+            Context ctx({names[-1]}.device());
+            {setup}
+            auto plan = registry.prepare<contracts::{cls}>(ctx, {{{invocation}}}, {{{attr_names}}}, Policy{{provider}});
+            plan.call(ctx, {{{invocation}}});
+          }});
+      }}
+      {component["runner"]}({call_args},
+        [&]( {arguments}) {{
+          Context ctx({names[-1]}.device());
+          {setup}
+          functional::{fn}(ctx, {invocation}, {{{attr_names}}});
+        }});
+    }}"""
+    return body
+
+
+def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, runner_mode=False):
+    entries, bindings = [], []
+    offset = 0
+    for tensor in spec["tensors"]:
+        name = tensor["name"]
+        value = case[name]
+        values = value if tensor.get("list", False) else [value]
+        for entry in values:
+            if entry is None:
+                entries.append("testing::TensorCase{{}, {}, {}, {}, false}")
+            else:
+                expected = entry["expected"] if tensor["access"] != "read" else entry["values"]
+                double_precision = entry.get("dtype") == "float64"
+                typed_storage = "storage" in entry or double_precision
+                fields = [
+                    "{}" if typed_storage else tensor_values(entry["values"]),
+                    "{}" if typed_storage else tensor_values(expected),
+                    dimensions(entry["shape"]), dimensions(entry.get("strides", [])),
+                    "true", "DataType::" + RULE_DTYPES[entry.get("dtype", "float32")],
+                    attribute_literal("float", entry.get("atol", 1e-6)),
+                ]
+                if double_precision:
+                    fields += ["{}", "{}", "true" if entry.get("placement") == "host" else "false",
+                               tensor_values(entry["values"], double_precision=True),
+                               tensor_values(expected, double_precision=True)]
+                elif "storage" in entry:
+                    fields += [integer_tensor_values(entry["values"]), integer_tensor_values(expected)]
+                if not double_precision and entry.get("placement") == "host":
+                    if "storage" not in entry:
+                        fields += ["{}", "{}"]
+                    fields.append("true")
+                entries.append("testing::TensorCase{" + ", ".join(fields) + "}")
+        if tensor.get("list", False):
+            bindings.append(f"std::vector<Tensor> {name}; {name}.reserve({len(values)});")
+            for i in range(len(values)):
+                bindings.append(f"{name}.emplace_back(values.at({offset + i}).value());")
+        else:
+            expression = f"values.at({offset})"
+            if not tensor.get("optional", False):
+                expression += ".value()"
+            bindings.append(f"const auto& {name} = {expression};")
+        offset += len(values)
+    attrs = spec["attributes"]
+    attr_values = ", ".join(attribute_literal(a["type"], case["attributes"].get(a["name"], a["default"]))
+                            for a in attrs)
+    fixture = component["fixture"] + "{" + ", ".join(entries) + "}"
+    tensors = ", ".join(t["name"] for t in spec["tensors"])
+    invocation = spec.get("invocation", [])
+    live_values = [attribute_literal(field["type"], case.get("invocation", {}).get(field["name"], field["default"]))
+                   for field in invocation]
+    arguments = ", ".join([tensors, *live_values])
+    device = device_type or {"cpu": "kCpu", "nvidia": "kNvidia"}[component["device"]]
+    cls, fn = spec["cpp_name"], spec["functional_name"]
+    setup = component["context_setup"] + "(ctx);" if "context_setup" in component else ""
+    call = fixture + f", contracts::{cls}::Attrs{{{attr_values}}}"
+    context_device = context or (f"Device(Device::Type::{device}, 0)" if (
+        spec["tensors"][0].get("optional", False) or any(
+            t.get("list", False) or "placement" in t for t in spec["tensors"]))
+        else "values.front().value().device()")
+    call_default = (f"functional::{fn}_args(ctx, {{{arguments}}}, attrs);" if invocation
+                    else f"functional::{fn}(ctx, {tensors}, attrs);")
+    if runner_mode:
+        fixture = "testing::TensorCases{" + ", ".join(entries) + "}"
+        return f"""session.run({fixture}, contracts::{cls}::Attrs{{{attr_values}}},
+          [&](const std::vector<std::optional<Tensor>>& values, const contracts::{cls}::Attrs& attrs) {{
+            {" ".join(bindings)}
+            auto ctx = session.context();
+            const auto providers = registry.provider_ids<contracts::{cls}>(ctx.device.type());
+            if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
+            if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
+              throw std::runtime_error("provider_missing: " + options.provider);
+            if (!options.explicit_provider && !options.functional_default) {{
+              auto qualified = registry.can_prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}});
+              if (!qualified) throw testing::NotQualified(qualified.reason);
+            }}
+            try {{
+              if (options.functional_default) {{
+                session.record_provider("policy_default");
+                {call_default}
+              }} else {{
+                auto plan = registry.prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}});
+                session.record_provider(plan.provider_id());
+                plan.call(ctx, {{{arguments}}});
+              }}
+            }} catch (const std::invalid_argument& error) {{
+              throw std::runtime_error(std::string("domain_rejected: ") + error.what());
+            }}
+          }});"""
+    return f"""    {{
+      const auto providers = registry.provider_ids<contracts::{cls}>(Device::Type::{device});
+      if (providers.empty()) throw std::runtime_error("declared {component["device"]} suite has no provider");
+      for (std::size_t i = 0; i <= providers.size(); ++i) {{
+        {component["runner"]}({call},
+          [&](const std::vector<std::optional<Tensor>>& values, const contracts::{cls}::Attrs& attrs) {{
+            {" ".join(bindings)}
+            Context ctx({context_device});
+            {setup}
+            if (i < providers.size()) {{
+              auto plan = registry.prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{providers[i]}});
+              plan.call(ctx, {{{arguments}}});
+            }} else {{
+              {call_default}
+            }}
+          }});
+      }}
+    }}"""
+
+
+def emit_suite_sources(directory, cpu_cases, nvidia_cases):
+    written = set()
+    function_names = {"cpu": [], "nvidia": []}
+    for device, cases in (("cpu", cpu_cases), ("nvidia", nvidia_cases)):
+        for start in range(0, len(cases), CASES_PER_SOURCE):
+            chunk = cases[start:start + CASES_PER_SOURCE]
+            name = f"infiniops_public_suite_{device}_{start // CASES_PER_SOURCE}"
+            source = directory / f"{name}.cc"
+            headers = {header for includes, _ in chunk for header in includes}
+            body = (
+                "".join(f"#include <{header}>\n" for header in sorted(headers))
+                + f"\nvoid {name}(const infini::ops::sdk::Registry& registry) {{\n"
+                + "  using namespace infini::ops;\n"
+                + "\n".join(code for _, code in chunk) + "\n}\n"
+            )
+            if device == "nvidia":
+                body = "#ifdef INFINIOPS_PUBLIC_SUITE_NVIDIA\n" + body + "#endif\n"
+            write_changed(source, body)
+            written.add(source)
+            function_names[device].append(name)
+    for obsolete in set(directory.glob("infiniops_public_suite_*.cc")) - written:
+        obsolete.unlink()
+    return function_names["cpu"], function_names["nvidia"]
+
+
+def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
+             nvidia_count_output=None, runner_output_dir=None):
     specs = {contract_key(s): s for s in load_catalog(contracts)}
     covered = set()
     emitted = []
+    nvidia_emitted = []
     seen = set()
     count = 0
+    nvidia_count = 0
     merged = {}
+    components = {}
+    external_drivers = {}
+    headers = set()
+    nvidia_headers = set()
     for path in suites:
         suite = read_json(path)
-        if not isinstance(suite, dict) or set(suite) != {"contract", "cases"}:
+        if (
+            not isinstance(suite, dict)
+            or not {"contract", "cases"} <= set(suite)
+            or set(suite) - {"contract", "cases", "component", "external_driver"}
+        ):
             raise ValueError("invalid public suite fields")
         key = suite["contract"]
         if key not in specs:
@@ -78,22 +407,71 @@ def generate(contracts, suites, output, suite_output_dir=None):
         if not isinstance(suite["cases"], list) or not suite["cases"]:
             raise ValueError("empty public suite")
         spec = specs[key]
+        component = suite.get("component")
+        external_driver = suite.get("external_driver")
+        if "external_driver" in suite and (
+            "component" in suite or not isinstance(external_driver, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", external_driver)
+        ):
+            raise ValueError("invalid external public suite driver")
+        if component is not None:
+            check_component(component)
+            (nvidia_headers if component["device"] == "nvidia" else headers).add(
+                component["header"]
+            )
+        if key in components and (components[key] != component or
+                                  external_drivers.get(key) != external_driver):
+            raise ValueError("conflicting suite components for one contract")
+        components[key] = component
+        if external_driver is not None:
+            external_drivers[key] = external_driver
+        invocation = spec.get("invocation", [])
+        tensor_cases = external_driver is not None or (
+            component is not None and component.get("format") == "tensor_cases")
+        if invocation and not tensor_cases:
+            raise ValueError("invocation scalar suites require tensor_cases")
         covered.add(key)
         merged.setdefault(key, []).extend(suite["cases"])
         for case in suite["cases"]:
-            if set(case) != {
-                "name",
-                "input",
-                "other",
-                "out",
-                "attributes",
-            } or not isinstance(case["name"], str):
+            tensor_names = [t["name"] for t in spec["tensors"]]
+            optional_fields = {"invocation"} if invocation else set()
+            if set(case) - optional_fields != {"name", "attributes", *tensor_names} or not isinstance(
+                case["name"], str
+            ):
                 raise ValueError("invalid public case fields")
             if (key, case["name"]) in seen:
                 raise ValueError("duplicate public case")
             seen.add((key, case["name"]))
-            for name in ("input", "other", "out"):
-                check_tensor(case[name], name == "out")
+            live_values = case.get("invocation", {})
+            if not isinstance(live_values, dict) or set(live_values) - {field["name"] for field in invocation}:
+                raise ValueError("unknown suite invocation scalar")
+            for field in invocation:
+                attribute_literal(field["type"], live_values.get(field["name"], field["default"]))
+            for index, tensor in enumerate(spec["tensors"]):
+                if case[tensor["name"]] is None and tensor.get("optional", False):
+                    continue
+                writes = tensor["access"] == "write" or (
+                    tensor["access"] == "readwrite" and (
+                        tensor_cases or (component is not None and index == len(tensor_names) - 1)
+                    )
+                )
+                dtype_domain = spec["dtypes"] if tensor_cases else None
+                if tensor.get("list", False):
+                    if dtype_domain is None or not isinstance(case[tensor["name"]], list):
+                        raise ValueError("tensor lists require tensor_cases with an array of tensor data")
+                    for entry in case[tensor["name"]]:
+                        check_tensor(entry, writes, dtype_domain)
+                else:
+                    entry = case[tensor["name"]]
+                    if isinstance(entry, dict) and "placement" in entry:
+                        if (not tensor_cases or (component is not None and component["device"] != "nvidia") or writes
+                            or tensor.get("placement") not in ("host", "host_or_execution")
+                            or entry["placement"] != "host"):
+                            raise ValueError("invalid host suite tensor placement")
+                        entry = {k: v for k, v in entry.items() if k != "placement"}
+                    elif tensor.get("placement") == "host" and component is not None and component["device"] != "cpu":
+                        raise ValueError("suite must explicitly place host control tensors")
+                    check_tensor(entry, writes, dtype_domain)
             attrs = case["attributes"]
             if not isinstance(attrs, dict) or set(attrs) - {
                 a["name"] for a in spec["attributes"]
@@ -102,20 +480,39 @@ def generate(contracts, suites, output, suite_output_dir=None):
             attr_values = [
                 attrs.get(a["name"], a["default"]) for a in spec["attributes"]
             ]
-            numbers(attr_values)
+            for attribute, value in zip(spec["attributes"], attr_values):
+                attribute_literal(attribute["type"], value)
+            if external_driver is not None:
+                continue
+            if component is not None:
+                target = nvidia_emitted if component["device"] == "nvidia" else emitted
+                target.append((
+                    (f"infini/ops/contracts/{spec['functional_name']}.h", component["header"]),
+                    emit_component_case(spec, case, component),
+                ))
+                count += 1
+                nvidia_count += component["device"] == "nvidia"
+                continue
+            if spec["rule"] != "binary_broadcast":
+                raise ValueError(
+                    "versioned rule needs an explicit public suite component"
+                )
             attr_literal = "{" + ",".join(repr(float(v)) for v in attr_values) + "}"
-            a, b, out = case["input"], case["other"], case["out"]
-            components = [numbers(t["values"]) for t in (a, b, out)] + [
+            a, b, out = (case[name] for name in tensor_names)
+            binary_parts = [numbers(t["values"]) for t in (a, b, out)] + [
                 numbers(out["expected"])
             ]
-            components += [dimensions(t["shape"]) for t in (a, b, out)]
-            components += [dimensions(t.get("strides", [])) for t in (a, b, out)]
+            binary_parts += [dimensions(t["shape"]) for t in (a, b, out)]
+            binary_parts += [dimensions(t.get("strides", [])) for t in (a, b, out)]
             cls, fn = spec["cpp_name"], spec["functional_name"]
-            emitted.append(f"""    testing::run_binary_case<contracts::{cls}>(registry,
-      testing::BinaryCase{{{",".join(components)}}}, {attr_literal},
+            emitted.append((
+                (f"infini/ops/contracts/{fn}.h", "infini/ops/testing/binary_suite.h"),
+                f"""    testing::run_binary_case<contracts::{cls}>(registry,
+      testing::BinaryCase{{{",".join(binary_parts)}}}, {attr_literal},
       [](const Context& ctx, Tensor a, Tensor b, Tensor out, contracts::{cls}::Attrs attrs) {{
         functional::{fn}(ctx,a,b,out,attrs);
-      }});""")
+      }});""",
+            ))
             count += 1
     if covered != set(specs):
         raise ValueError("every selected contract requires a nonempty public suite")
@@ -126,7 +523,20 @@ def generate(contracts, suites, output, suite_output_dir=None):
             current.append(name)
             write_changed(
                 suite_output_dir / name,
-                json.dumps({"contract": key, "cases": cases}, sort_keys=True, indent=2)
+                json.dumps(
+                    {
+                        "contract": key,
+                        "cases": cases,
+                        **({"external_driver": external_drivers[key]} if key in external_drivers else {}),
+                        **(
+                            {"component": components[key]}
+                            if components[key] is not None
+                            else {}
+                        ),
+                    },
+                    sort_keys=True,
+                    indent=2,
+                )
                 + "\n",
             )
         manifest = suite_output_dir / ".generated-files.json"
@@ -137,19 +547,90 @@ def generate(contracts, suites, output, suite_output_dir=None):
                 if old not in current:
                     (suite_output_dir / old).unlink(missing_ok=True)
         write_changed(manifest, json.dumps(current) + "\n")
+    if runner_output_dir is not None:
+        from runner_codegen import emit_runner_sources
+        emit_runner_sources(runner_output_dir, specs, merged, components, external_drivers, emit_tensor_cases)
+    nvidia_contracts = sum(
+        component is not None and component["device"] == "nvidia"
+        for component in components.values()
+    )
+    if nvidia_count_output is not None:
+        write_changed(nvidia_count_output, f"{nvidia_count}\n")
+    generated_contracts = len(covered) - len(external_drivers)
+    external_summary = (f" external_suites_not_run={len(external_drivers)}" if external_drivers else "")
+    main = "int main() {\n"
+    cpu_summary = f'    std::cout << "PASS public_suites={generated_contracts} cases={count}{external_summary}\\n";\n'
+    gpu_body = ""
+    declarations = ""
+    common_headers = "#include <infini/ops/functional.h>\n#include <infini/ops/testing/binary_suite.h>\n"
+    cpu_body = "\n".join(code for _, code in emitted)
+    nvidia_body = "\n".join(code for _, code in nvidia_emitted)
+    if chunk_dir is not None:
+        use_chunks = count > CASES_PER_SOURCE
+        cpu_names, nvidia_names = emit_suite_sources(
+            chunk_dir, emitted if use_chunks else [], nvidia_emitted if use_chunks else [])
+        if use_chunks:
+            common_headers = "#include <infini/ops/provider_sdk.h>\n"
+            headers.clear()
+            nvidia_headers.clear()
+            cpu_body = "\n".join(f"    {name}(registry);" for name in cpu_names)
+            nvidia_body = "\n".join(f"      {name}(registry);" for name in nvidia_names)
+            declarations = "".join(f"void {name}(const infini::ops::sdk::Registry&);\n" for name in cpu_names)
+            if nvidia_names:
+                declarations += "#ifdef INFINIOPS_PUBLIC_SUITE_NVIDIA\n" + "".join(
+                    f"void {name}(const infini::ops::sdk::Registry&);\n" for name in nvidia_names
+                ) + "#endif\n"
+    if nvidia_count:
+        main = (
+            "int main(int argc, char** argv) {\n"
+            "#ifdef INFINIOPS_PUBLIC_SUITE_NVIDIA\n"
+            '  const bool run_nvidia = argc == 2 && std::string_view(argv[1]) == "--nvidia";\n'
+            "  if (argc != 1 && !run_nvidia) return 2;\n"
+            "#else\n"
+            "  if (argc != 1) return 2;\n"
+            "#endif\n"
+        )
+        cpu_summary = (
+            f'    std::cout << "PASS public_suites={generated_contracts - nvidia_contracts}'
+            f' cases={count - nvidia_count} nvidia_cases_not_run={nvidia_count}{external_summary}\\n";\n'
+        )
+        gpu_body = (
+            "#ifdef INFINIOPS_PUBLIC_SUITE_NVIDIA\n"
+            "    if (run_nvidia) {\n" + nvidia_body + "\n"
+            + f'    std::cout << "PASS nvidia_public_suites={nvidia_contracts} cases={nvidia_count}{external_summary}\\n";\n'
+            "    return 0;\n    }\n"
+            + "#endif\n"
+        )
     write_changed(
         output,
-        "#include <infini/ops/functional.h>\n#include <infini/ops/testing/binary_suite.h>\n#include <iostream>\nint main() {\n  try {\n    using namespace infini::ops;\n    const auto& registry=sdk::global_registry();\n"
-        + "\n".join(emitted)
-        + f'\n    std::cout << "PASS public_suites={len(covered)} cases={count}\\n";\n    return 0;\n  }} catch(const std::exception& error) {{ std::cerr << error.what() << "\\n"; return 1; }}\n}}\n',
+        common_headers
+        + "".join(f"#include <{header}>\n" for header in sorted(headers))
+        + (
+            "#ifdef INFINIOPS_PUBLIC_SUITE_NVIDIA\n"
+            + "".join(f"#include <{header}>\n" for header in sorted(nvidia_headers - headers))
+            + "#endif\n"
+            if nvidia_headers else ""
+        )
+        + "#include <iostream>\n#include <string_view>\n"
+        + declarations
+        + main
+        + "  try {\n    using namespace infini::ops;\n    const auto& registry=sdk::global_registry();\n"
+        + gpu_body
+        + cpu_body
+        + "\n" + cpu_summary
+        + '    return 0;\n  } catch(const std::exception& error) { std::cerr << error.what() << "\\n"; return 1; }\n}\n',
     )
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
     parser.add_argument("--contracts", type=Path, nargs="+", required=True)
     parser.add_argument("--suites", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--suite-output-dir", type=Path)
+    parser.add_argument("--chunk-dir", type=Path)
+    parser.add_argument("--nvidia-count-output", type=Path)
+    parser.add_argument("--runner-output-dir", type=Path)
     args = parser.parse_args()
-    generate(args.contracts, args.suites, args.output, args.suite_output_dir)
+    generate(args.contracts, args.suites, args.output, args.suite_output_dir,
+             args.chunk_dir, args.nvidia_count_output, args.runner_output_dir)

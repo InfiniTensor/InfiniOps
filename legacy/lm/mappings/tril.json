@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.tril",
+    "version": 1,
+    "overload": "Tensor.out"
+  },
+  "public_class": "Tril",
+  "frozen_header_sha256": "e23ca30a9d013ed80fd6a9f8a08faec93c0d17eaa06a49ee213d46efd1eafaae",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "triangular/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::triangular_v1",
+    "version": 1
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "input",
+          "type": "Tensor"
+        },
+        {
+          "name": "diagonal",
+          "type": "int64_t"
+        },
+        {
+          "name": "out",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "diagonal": {
+          "argument": "diagonal"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

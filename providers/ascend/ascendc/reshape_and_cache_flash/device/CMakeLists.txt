@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.20)
+project(AscendKvWriteKernel LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(SOC_VERSION Ascend910B2C)
+set(ASCEND_CANN_PACKAGE_PATH "${ASCEND_HOME_PATH}")
+include("${ASCEND_HOME_PATH}/tools/tikcpp/ascendc_kernel_cmake/ascendc.cmake")
+set(kv_sources "${KV_KERNEL_SOURCE}")
+if(KV_ENABLE_ATB)
+  list(APPEND kv_sources "${CMAKE_CURRENT_SOURCE_DIR}/normalize_slots.cpp")
+endif()
+ascendc_library(kv_scatter STATIC ${kv_sources})

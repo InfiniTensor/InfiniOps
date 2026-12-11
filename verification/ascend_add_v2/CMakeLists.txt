@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendAddV2Conformance LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(ascend_add_v2 main.cc)
+target_link_libraries(ascend_add_v2 PRIVATE InfiniOps::infiniops)
+include("${CMAKE_CURRENT_LIST_DIR}/../add_v2_common/Suites.cmake")
+infiniops_attach_add_v2_cases(ascend_add_v2)
+
+set(INFINIOPS_ASCEND_TEST_CANN "" CACHE PATH "CANN toolkit for native context checks")
+if(INFINIOPS_ASCEND_TEST_CANN)
+  add_executable(ascend_add_v2_context context_owner.cc)
+  target_include_directories(ascend_add_v2_context PRIVATE "${INFINIOPS_ASCEND_TEST_CANN}/include")
+  target_link_libraries(ascend_add_v2_context PRIVATE InfiniOps::infiniops
+    "${INFINIOPS_ASCEND_TEST_CANN}/lib64/libascendcl.so")
+endif()

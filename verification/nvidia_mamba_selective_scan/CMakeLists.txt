@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaMambaSelectiveScanConformance LANGUAGES CXX)
+include(../NvidiaUnaryConsumer.cmake)
+enable_testing()
+infiniops_add_nvidia_component_consumer(mamba_selective_scan testing::run_nvidia_tensor_cases)

@@ -1,0 +1,52 @@
+{
+  "id": "infini.cat",
+  "version": 1,
+  "cpp_name": "Cat",
+  "functional_name": "cat",
+  "overload": "TensorList.Axis.out",
+  "tensors": [
+    {
+      "name": "inputs",
+      "access": "read",
+      "list": true
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "dim",
+      "type": "int64_t",
+      "default": 0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/cat_v1.h",
+    "symbol": "infini::ops::rules::cat",
+    "version": 1
+  },
+  "dtypes": [
+    "bool",
+    "float16",
+    "bfloat16",
+    "float32",
+    "float64",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Concatenate a nonempty, ordered list of same-rank, same-dtype tensors along dim. Negative axes count from the end. Other dimensions equal the output dimensions; the output axis is the exact sum of input axes. Read views may broadcast. Output is injective and disjoint from every input. Empty tensors are allowed. Plans own the list length, order and each element's metadata; execution may rebind storage but not change those descriptors.",
+  "limits": "Rank is positive and axis extents and byte ranges must be representable. The pinned CPU provider requires device 0 and null stream. The pinned NVIDIA provider retains the two-input contiguous axis-0 byte kernel; other layouts prepare fixed Copy provider child plans before execution. Their dtype and indexing limits apply to each child. Capture eligibility is the conjunction of prepared children; the fast byte kernel retains its original capability. No legacy Call/Make or different-device fallback is used by the replacement composite."
+}

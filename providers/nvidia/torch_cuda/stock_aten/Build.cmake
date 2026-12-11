@@ -1,0 +1,22 @@
+function(infiniops_attach_nvidia_stock_aten product)
+  if(NOT InfiniRT_WITH_NVIDIA OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "The fixed NVIDIA ATen recipe requires a NVIDIA InfiniRT SDK on Linux")
+  endif()
+  find_package(Torch CONFIG REQUIRED)
+  find_package(CUDAToolkit REQUIRED)
+  set(_torch_cuda "${TORCH_INSTALL_PREFIX}/lib/libtorch_cuda.so")
+  set(_c10_cuda "${TORCH_INSTALL_PREFIX}/lib/libc10_cuda.so")
+  foreach(_library IN ITEMS "${_torch_cuda}" "${_c10_cuda}")
+    if(NOT EXISTS "${_library}" OR IS_DIRECTORY "${_library}")
+      message(FATAL_ERROR "The selected Torch installation is missing ${_library}")
+    endif()
+  endforeach()
+  add_library(infiniops_nvidia_stock_aten OBJECT "${PROJECT_SOURCE_DIR}/providers/common/aten/cuda_style/submission.cc")
+  set_target_properties(infiniops_nvidia_stock_aten PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_include_directories(infiniops_nvidia_stock_aten SYSTEM PRIVATE ${TORCH_INCLUDE_DIRS})
+  target_link_libraries(infiniops_nvidia_stock_aten PRIVATE infiniops_build_settings CUDA::cudart)
+  # The CUDA library registers ATen kernels through static initializers.
+  target_link_libraries(${product} PRIVATE infiniops_nvidia_stock_aten
+    "-Wl,--no-as-needed" "${_torch_cuda}" "${_c10_cuda}" "-Wl,--as-needed"
+    CUDA::cudart)
+endfunction()

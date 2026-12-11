@@ -1,0 +1,15 @@
+{
+  "revision": "f43ba8c1174c1cce2a89b690932fe59787bc9361",
+  "files": {
+    "src/base/avg_pool2d.h": "ce0cec67e4fe57318bbeda78c5c1ead5959e325782f1147697208b65041e2b37",
+    "src/base/clip.h": "e953ed9f5bc78a6f1b5d84e2ddb70269ec066f309d100f8b4dedae95a8c573c5",
+    "src/base/expand_copy.h": "3e488f75a3c9d6e5b7fb41a40bbcdf25ac1a9da596b6f5d75dd1d4fdeff6af72",
+    "src/base/hardsigmoid.h": "6229e1e781320f71ce86e8140569556a1c1b095343f899b87b2f2d40adfaf498",
+    "src/base/matmul.h": "cfd17303d64e506f01ea1bf46ee3a0d687d34f3be92b80161493bc7e035debe0",
+    "src/base/max_pool2d_with_indices.h": "c9ffff8cde891d282fd6328ad7c08e60e447e64f92605b6f51372fa0adaadcc5",
+    "src/base/mean.h": "d53ce5da74ba587e265cdf3ccb5c786bd1a5befa5e8a487f4b9765e34f405b62",
+    "src/base/native_batch_norm.h": "ac1d5da54a6b16e283840e27e8048a3f873d448bae789d61cf779a2c0d90d5e7",
+    "src/base/permute_copy.h": "747a04c859b560993033e7cffdcf24872a34e0da1f1786c4fadc495c586f2914",
+    "src/base/slice_copy.h": "a5024387db4eaa7bee63bd18899e81a83a92470b494ed8047936d348ee1a9934"
+  }
+}

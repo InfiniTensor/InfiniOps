@@ -1,9 +1,13 @@
+#include <infini/ops/build_config.h>
+#include <infini/ops/functional.h>
+#if INFINIOPS_ENABLE_LEGACY
 #include <infini/ops.h>
+#endif
 
 #include <limits>
 #include <type_traits>
 
-#include "add_suite.h"
+#include <infini/ops/testing/add_suite.h>
 
 using namespace infini::ops;
 using testing::require;
@@ -67,6 +71,18 @@ sdk::Provider<Contract> counting_provider(std::string id,
             return std::make_unique<CountingKernel>(counts, fail, bytes);
           }};
 }
+static WorkspaceLease counted_workspace(const std::shared_ptr<Counters> &counts,
+                                         std::size_t bytes) {
+  ++counts->acquire;
+  return {std::shared_ptr<void>(new char[bytes],
+                                [counts](void *p) {
+                                  delete[] static_cast<char *>(p);
+                                  ++counts->release;
+                                }),
+          bytes};
+}
+
+#if INFINIOPS_ENABLE_LEGACY
 class AllocatingHandle final : public Handle {
 public:
   explicit AllocatingHandle(std::shared_ptr<Counters> counts)
@@ -78,26 +94,25 @@ public:
     return std::make_unique<Handle>(*this);
   }
   WorkspaceLease acquire_workspace(std::size_t bytes) const override {
-    ++counts_->acquire;
-    auto counts = counts_;
-    return {std::shared_ptr<void>(new char[bytes],
-                                  [counts](void *p) {
-                                    delete[] static_cast<char *>(p);
-                                    ++counts->release;
-                                  }),
-            bytes};
+    return counted_workspace(counts_, bytes);
   }
 
 private:
   std::shared_ptr<Counters> counts_;
 };
+#endif
 
 int main() {
   try {
     const auto &registry = sdk::global_registry();
     auto providers = registry.provider_ids<Contract>();
+    // Batch registration can expose multiple contracts/views per source
+    // anchor. Its package consumer checks the exact expected runtime IDs;
+    // the assembler deliberately reports -1 instead of guessing that count.
+#if EXPECTED_PROVIDER_COUNT >= 0
     require(registry.registered_provider_count() == EXPECTED_PROVIDER_COUNT,
             "assembled provider count mismatch");
+#endif
     std::size_t shared_cases = 0;
     for (const auto &provider : providers)
       shared_cases += testing::run_add_suite(registry, provider);
@@ -213,22 +228,34 @@ int main() {
     require(selected.provider_id() == "other",
             "explicit provider selection ignored");
 
-    // Handle Clone preserves the host allocator; direct plans do not allocate.
+    // Direct execution uses supplied workspace, while call may acquire it.
     auto resources = std::make_shared<Counters>();
     sdk::Registry workspace_registry;
     workspace_registry.add(
         counting_provider("workspace", resources, true, false, 64));
     workspace_registry.set_default<Contract>("workspace");
     workspace_registry.freeze();
+#if INFINIOPS_ENABLE_LEGACY
     AllocatingHandle handle(resources);
     auto host_context = detail::context_from_handle(handle, ctx.device);
+#else
+    Context host_context(ctx.device);
+    host_context.acquire_workspace = [resources](std::size_t bytes) {
+      return counted_workspace(resources, bytes);
+    };
+#endif
     auto workspace_plan =
         workspace_registry.prepare<Contract>(host_context, args, {});
+    auto foreign_workspace = host_context;
+    foreign_workspace.device = wrong_device.device;
+    rejects([&] { workspace_plan.call(foreign_workspace, args); },
+            "workspace plan ran on a different device");
+    require(resources->acquire == 0, "foreign device invoked the allocator");
     rejects([&] { workspace_plan.run(host_context, args); },
             "direct run allocated hidden workspace");
     require(resources->acquire == 0, "direct run called allocator");
     workspace_plan.call(host_context, args);
-    require(resources->clone == 1 && resources->acquire == 1 &&
+    require(resources->clone == INFINIOPS_ENABLE_LEGACY && resources->acquire == 1 &&
                 resources->release == 1,
             "workspace lease or Clone protocol broken");
     char explicit_storage[64];
@@ -241,6 +268,7 @@ int main() {
     rejects([&] { workspace_plan.call(host_context, args); },
             "short workspace silently replaced");
 
+#if INFINIOPS_ENABLE_LEGACY
     // Actual old spelling and new spelling share the same assembled registry.
     const auto config = Add::DefaultConfig(Device::Type::kCpu);
     require(Add::CanMake(config, av, bv, 2.0, ov), "legacy CanMake failed");
@@ -256,8 +284,6 @@ int main() {
             "legacy prepared alpha mutation accepted");
     Add::Call(av, bv, ov);
     testing::equal_values(out, {5, 7, 9});
-    functional::add(ctx, av, bv, ov, {2});
-    testing::equal_values(out, {9, 12, 15});
     Config missing;
     missing.set_implementation_index(9);
     require(!Add::CanMake(missing, av, bv, ov),
@@ -265,8 +291,12 @@ int main() {
     require(Add::active_implementation_indices(Device::Type::kCpu) ==
                 std::vector<std::size_t>{0},
             "external providers changed legacy indices");
+#endif
+    functional::add(ctx, av, bv, ov, {2});
+    testing::equal_values(out, {9, 12, 15});
     std::cout << "PASS shared_cases=" << shared_cases
-              << " boundary_groups=7 legacy=true\n";
+              << " boundary_groups=7 legacy=" << std::boolalpha
+              << static_cast<bool>(INFINIOPS_ENABLE_LEGACY) << '\n';
     return 0;
   } catch (const std::exception &error) {
     std::cerr << "FAIL " << error.what() << '\n';

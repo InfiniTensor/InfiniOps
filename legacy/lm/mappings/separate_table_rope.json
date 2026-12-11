@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.separate_table_rope",
+    "version": 1,
+    "overload": "Tensor.Positions.Tables.out"
+  },
+  "public_class": "SeparateTableRope",
+  "frozen_header_sha256": "7312a6b20a53ab4927137205a906fcef34b3c8c645ff3ef14a90c99e70276fcb",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "rope/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::separate_table_rope_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "input",
+          "type": "Tensor"
+        },
+        {
+          "name": "positions",
+          "type": "Tensor"
+        },
+        {
+          "name": "sin_table",
+          "type": "Tensor"
+        },
+        {
+          "name": "cos_table",
+          "type": "Tensor"
+        },
+        {
+          "name": "is_neox",
+          "type": "bool"
+        },
+        {
+          "name": "out",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "positions": "positions",
+        "sin_table": "sin_table",
+        "cos_table": "cos_table",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "is_neox": {
+          "argument": "is_neox"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

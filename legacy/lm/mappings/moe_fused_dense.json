@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.moe_fused_dense",
+    "version": 1,
+    "overload": "RoutedSwiGLU.OptionalBiases.out"
+  },
+  "public_class": "MoeFusedDense",
+  "frozen_header_sha256": "97a2c265e47cc0cffb9868f4a27261f729b9e768a77f1891c87d2aa3cee5139f",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "moe_compute/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::moe_fused_dense_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "output",
+          "type": "Tensor"
+        },
+        {
+          "name": "hidden",
+          "type": "Tensor"
+        },
+        {
+          "name": "w13",
+          "type": "Tensor"
+        },
+        {
+          "name": "w2",
+          "type": "Tensor"
+        },
+        {
+          "name": "weights",
+          "type": "Tensor"
+        },
+        {
+          "name": "ids",
+          "type": "Tensor"
+        },
+        {
+          "name": "sorted",
+          "type": "Tensor"
+        },
+        {
+          "name": "experts",
+          "type": "Tensor"
+        },
+        {
+          "name": "total",
+          "type": "Tensor"
+        },
+        {
+          "name": "block_size",
+          "type": "size_t"
+        },
+        {
+          "name": "bias1",
+          "type": "std::optional<Tensor>",
+          "default": "std::nullopt"
+        },
+        {
+          "name": "bias2",
+          "type": "std::optional<Tensor>",
+          "default": "std::nullopt"
+        }
+      ],
+      "canonical_arguments": {
+        "output": "output",
+        "hidden": "hidden",
+        "w13": "w13",
+        "w2": "w2",
+        "weights": "weights",
+        "ids": "ids",
+        "sorted": "sorted",
+        "experts": "experts",
+        "total": "total",
+        "bias1": "bias1",
+        "bias2": "bias2"
+      },
+      "canonical_attributes": {
+        "block_size": {
+          "argument": "block_size",
+          "native_conversion": "infini::ops::compat::native_qualification::moe_size_v1"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

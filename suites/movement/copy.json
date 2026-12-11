@@ -1,0 +1,30 @@
+{
+  "contract": "infini.copy@1:Tensor.out",
+  "component": {"header": "infini/ops/testing/nvidia_unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_nvidia_unary_case", "device": "nvidia"},
+  "cases": [
+    {
+      "name": "broadcast_strided_input_and_padded_output",
+      "input": {"values": [1, -2, 3, 4, -5, 6], "shape": [1, 2], "strides": [1, 3]},
+      "out": {"values": [-37, -37, -37, -37, -37, -37], "expected": [1, 4, -37, 1, 4, -37], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {"non_blocking": true}
+    },
+    {
+      "name": "contiguous_distinct_views",
+      "input": {"values": [1, -2, 3, 4], "shape": [2, 2]},
+      "out": {"values": [-37, -37, -37, -37], "expected": [1, -2, 3, 4], "shape": [2, 2]},
+      "attributes": {}
+    },
+    {
+      "name": "rank_zero_scalar",
+      "input": {"values": [-2], "shape": []},
+      "out": {"values": [-37], "expected": [-2], "shape": []},
+      "attributes": {}
+    },
+    {
+      "name": "empty_output",
+      "input": {"values": [9], "shape": [1]},
+      "out": {"values": [], "expected": [], "shape": [0]},
+      "attributes": {}
+    }
+  ]
+}

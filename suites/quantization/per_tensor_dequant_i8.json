@@ -1,0 +1,72 @@
+{
+  "contract": "infini.per_tensor_dequant_i8@1:Tensor.Packed.Scale",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "strided_signed_codes_and_output_guard",
+      "x": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          3
+        ],
+        "expected": [
+          -64,
+          -1,
+          -0.5,
+          -37,
+          0.5,
+          1,
+          63.5
+        ],
+        "strides": [
+          4,
+          1
+        ]
+      },
+      "packed": {
+        "values": [
+          -128,
+          -2,
+          -1,
+          91,
+          1,
+          2,
+          127
+        ],
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "int8",
+        "strides": [
+          4,
+          1
+        ]
+      },
+      "scale": {
+        "values": [
+          0.5
+        ],
+        "shape": [
+          1
+        ]
+      },
+      "attributes": {}
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "transformation_version": 1,
+  "revision": "1ca4777610d77e9063fffdb975ab35da8466104d",
+  "default_enabled": true,
+  "operator": "Add",
+  "full_overload_hash": "9f832035dced3f7c43c8b0ea76baec3e39c1a337a3364d39444eeb18931b37bf",
+  "native_inputs": {
+    "src/native/cpu/ops/add/add.h": "ac6cc81bf7d8048b49eec3fde82b4b8aaa47e30eb0c2171d5943797d933b56e1",
+    "src/native/cuda/ops/add/kernel.h": "f516901ecaa85f323689c745a8122df44b61be2a13ba0af235d8b934949d66a8",
+    "src/native/cuda/ops/add/kernel.cuh": "db2788f80fcf4eb22cbfff8a2f65d8dde45a3d16cbbe871f1573f4957a7fea18",
+    "src/native/cuda/nvidia/ops/add/kernel.h": "d9a16414fd660a31d3bfb88602bc29982d77d1009deb614423a8747d0342a772"
+  },
+  "public_inputs": {
+    "src/base/add.h": "d09638a1b2033e052a053e6106dab6e431ecd16dc768054fb37b85a6824e1c9b"
+  }
+}

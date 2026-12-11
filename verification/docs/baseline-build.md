@@ -1,6 +1,6 @@
 # 固定旧 SDK 的离线构建
 
-此构建器使用 `baseline/stack.lock.json` 固定的源码，按 **InfiniRT → InfiniOps →
+此构建器使用 `profiles/infini_lm/inputs/stack.lock.json` 固定的源码，按 **InfiniRT → InfiniOps →
 InfiniCCL** 顺序安装到一个全新 SDK 前缀。它只负责构建证据，不把构建成功称为
 LM、通信、模型正确性或性能验收。`sdk_qualified` 始终为 `false`。
 
@@ -19,7 +19,7 @@ Python 绑定，使用源码中的完整 NVIDIA inference profile；CCL 启用 N
 {
   "schema_version": 1,
   "source_root": "/srv/infini-conformance/sources",
-  "source_lock": "/srv/infini-conformance/baseline/stack.lock.json",
+  "source_lock": "/srv/InfiniOps/profiles/infini_lm/inputs/stack.lock.json",
   "artifact_root": "/srv/infini-conformance/artifacts",
   "artifact_manifest": "/srv/infini-conformance/baseline/artifacts.lock.json",
   "output_root": "/srv/infini-conformance/runs/legacy-sdk-001",

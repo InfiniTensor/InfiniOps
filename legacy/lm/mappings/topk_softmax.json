@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.topk_softmax",
+    "version": 1,
+    "overload": "Logits.OptionalBias.OptionalPadding.out"
+  },
+  "public_class": "TopkSoftmax",
+  "frozen_header_sha256": "1298098cd54c0e12cd529db224ca0ec043801e3fe6e571c4ba13b9900252c447",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "moe_topk/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::topk_softmax_v1",
+    "version": 1,
+    "check_native_support": true,
+    "native_config": {
+      "type": "TopkSoftmaxConfig",
+      "symbol": "infini::ops::compat::native_qualification::topk_softmax_config_v1",
+      "attributes": [
+        "softcap",
+        "min_sum"
+      ]
+    }
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "gating_output",
+          "type": "Tensor"
+        },
+        {
+          "name": "bias",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "is_padding",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "renormalize",
+          "type": "bool"
+        },
+        {
+          "name": "topk_weights",
+          "type": "Tensor"
+        },
+        {
+          "name": "topk_indices",
+          "type": "Tensor"
+        },
+        {
+          "name": "token_expert_indices",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "gating_output",
+        "bias": "bias",
+        "padding": "is_padding",
+        "weights": "topk_weights",
+        "indices": "topk_indices",
+        "token_indices": "token_expert_indices"
+      },
+      "canonical_attributes": {
+        "renormalize": {
+          "argument": "renormalize"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

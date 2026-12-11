@@ -1,0 +1,57 @@
+{
+  "id": "infini.moe_align_block_size",
+  "version": 1,
+  "cpp_name": "MoeAlignBlockSize",
+  "functional_name": "moe_align_block_size",
+  "overload": "ExpertIds.OptionalMap.Blocks.out",
+  "tensors": [
+    {
+      "name": "topk_ids",
+      "access": "read"
+    },
+    {
+      "name": "expert_map",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "sorted_token_ids",
+      "access": "write"
+    },
+    {
+      "name": "experts_ids",
+      "access": "write"
+    },
+    {
+      "name": "num_tokens_post_pad",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "num_experts",
+      "type": "int64_t",
+      "default": 1
+    },
+    {
+      "name": "block_size",
+      "type": "int64_t",
+      "default": 1
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/moe_align_block_size_v1.h",
+    "symbol": "infini::ops::rules::moe_align_block_size",
+    "version": 1
+  },
+  "dtypes": [
+    "int32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Flatten topk_ids row-major. Optionally map global expert IDs through expert_map. Drop negative IDs, IDs outside the map, and mapped IDs outside [0,num_experts). Group original flattened positions by ascending local expert ID, preserving position order within each group. Pad each nonempty group to block_size with the sentinel topk_ids.numel(). Fill the entire sorted output capacity with this sentinel and the entire expert-block output with -1 before placing valid groups. Emit the local expert ID once per occupied block and the padded token count. All outputs are mutually disjoint and disjoint from inputs.",
+  "limits": "Input is rank two; all tensors use signed int32. The optional map is a nonempty vector. Outputs are vectors; num_tokens_post_pad has length one. Reserved sorted capacity is N*block_size when N<num_experts, otherwise N+num_experts*(block_size-1). Expert-block capacity is ceil(reserved/block_size). Zero input is legal and still initializes all output capacity and the count. The pinned NVIDIA provider requires contiguous storage, num_experts<1024 and int32-addressable token, map and padding counts. Its prepared implementation supports device graph capture."
+}

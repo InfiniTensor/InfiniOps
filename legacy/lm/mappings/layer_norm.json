@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.layer_norm",
+    "version": 1,
+    "overload": "Tensor.Weight.OptionalBias.out"
+  },
+  "public_class": "LayerNorm",
+  "frozen_header_sha256": "bf4cac5db7baef585216b51c736616ed6fdd958729889a8a6c140244fd06bafc",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "layer_norm/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::layer_norm_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "input",
+          "type": "Tensor"
+        },
+        {
+          "name": "weight",
+          "type": "Tensor"
+        },
+        {
+          "name": "bias",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "eps",
+          "type": "float"
+        },
+        {
+          "name": "out",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "weight": "weight",
+        "bias": "bias",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "eps": {
+          "argument": "eps"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

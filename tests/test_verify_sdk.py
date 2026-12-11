@@ -12,6 +12,18 @@ import verify_sdk
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_runner_coverage_uses_logical_cases_and_actual_default_results(self):
+        selected=[{'case':'c/one','case_hash':'a'*64},{'case':'c/two','case_hash':'b'*64}]
+        records=[{'record':'run_manifest','selected_contracts':1,'selected_cases':2,'required_selected':selected}]
+        records += [{'status':'pass','entry':'functional_default',**r} for r in selected]
+        def output(rows):
+            return '\n'.join(json.dumps(r) for r in rows)+'\nDEVELOPMENT_PASS device=cpu cases=4\n'
+        self.assertTrue(verify_sdk.public_suite_executed(output(records),1,2))
+        self.assertFalse(verify_sdk.public_suite_executed(output(records[:-1]),1,2))
+        records[-1]['case_hash']='c'*64
+        self.assertFalse(verify_sdk.public_suite_executed(output(records),1,2))
+        self.assertTrue(verify_sdk.public_suite_executed('PASS public_suites=1 cases=2',1,2))
+
     def args(self, root):
         return argparse.Namespace(
             work=root / "work",

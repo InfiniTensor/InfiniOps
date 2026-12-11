@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.18)
+project(CambriconBangBinaryConformance LANGUAGES CXX)
+
+option(TEST_FIXED_SDK "Build the consumer against the fixed legacy SDK" OFF)
+option(TEST_MODERN_ONLY "Build the consumer without legacy APIs" OFF)
+if(TEST_FIXED_SDK AND TEST_MODERN_ONLY)
+  message(FATAL_ERROR "Choose either the fixed SDK or the modern-only SDK")
+endif()
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(cambricon_bang_binary consumer.cc)
+target_compile_features(cambricon_bang_binary PRIVATE cxx_std_17)
+target_include_directories(cambricon_bang_binary PRIVATE
+  "$ENV{NEUWARE_HOME}/include" "${CMAKE_CURRENT_SOURCE_DIR}/../cambricon_common")
+target_link_libraries(cambricon_bang_binary PRIVATE InfiniOps::infiniops
+  "$ENV{NEUWARE_HOME}/lib64/libcnrt.so")
+if(TEST_FIXED_SDK)
+  target_compile_definitions(cambricon_bang_binary PRIVATE TEST_FIXED_SDK=1)
+elseif(TEST_MODERN_ONLY)
+  target_compile_definitions(cambricon_bang_binary PRIVATE TEST_MODERN_ONLY=1)
+endif()

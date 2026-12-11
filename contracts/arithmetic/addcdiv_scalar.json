@@ -1,0 +1,9 @@
+{
+  "id": "infini.addcdiv", "version": 1, "cpp_name": "AddcdivScalar", "functional_name": "addcdiv_scalar", "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "left", "access": "read"}, {"name": "right", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name": "value", "type": "double", "default": 1.0, "equality": "representation"}],
+  "rule": {"header": "infini/ops/rules/pointwise_update_v1.h", "symbol": "infini::ops::rules::scaled_ternary", "version": 1},
+  "dtypes": ["float32"], "devices": ["any"], "strides": "nonnegative", "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Compute left divided by right in FP32. Multiply the quotient by the FP32 conversion of value and add to input. The final multiply and addition may be fused.",
+  "limits": "All tensors must have identical shapes. Left and right can share storage and both must be disjoint from output."
+}

@@ -56,9 +56,14 @@ FIELDS = {
     "environment_root",
     "xmake",
     "output_root",
-    "cuda_root",
     "jobs",
 }
+TOOLKIT_ENV = {
+    "cuda_root": "CUDA_HOME",
+    "neuware_root": "NEUWARE_HOME",
+    "ascend_root": "ASCEND_HOME_PATH",
+}
+OPTIONAL_PATHS = {"runtime_library_dir"}
 SCOPE = "Unmodified fixed LM native build, wheel packaging and native import only"
 ALLOW_OUTPUT = (
     ".xmake/",
@@ -72,12 +77,17 @@ ALLOW_OUTPUT = (
 
 
 def _config(config):
-    if not isinstance(config, dict) or set(config) != FIELDS:
+    if (
+        not isinstance(config, dict)
+        or set(config) - TOOLKIT_ENV.keys() - OPTIONAL_PATHS != FIELDS
+    ):
         raise ValueError("LM build config fields differ from the documented API")
+    if len(config.keys() & TOOLKIT_ENV.keys()) != 1:
+        raise ValueError("LM build requires exactly one accelerator toolkit root")
     if type(config["jobs"]) is not int or not 1 <= config["jobs"] <= 64:
         raise ValueError("jobs must be an integer in 1..64")
     paths = {}
-    for key in FIELDS - {"jobs"}:
+    for key in config.keys() - {"jobs"}:
         value = config[key]
         if (
             not isinstance(value, str)
@@ -114,12 +124,21 @@ def _source_inputs(paths):
                 for key, value in record["files"].items()
             }
         )
-    return {
+    inputs = {
         "source": source,
         "dependencies": deps,
         "source_lock_sha256": sha256_file(paths["source_lock"]),
         "dependencies_lock_sha256": sha256_file(paths["dependencies_lock"]),
-    }, combined
+    }
+    if "runtime_library_dir" in paths:
+        files = tree_manifest(paths["runtime_library_dir"])
+        if not files:
+            raise ValueError("Additional runtime library directory is empty")
+        inputs["additional_runtime"] = {
+            "files": files,
+            "manifest_sha256": manifest_digest(files),
+        }
+    return inputs, combined
 
 
 def verify_work_sources(work, expected):
@@ -159,6 +178,7 @@ def environment_snapshot(root):
         if sha256_file(root / "wheels" / record["filename"]) != record["sha256"]:
             raise ValueError("LM build wheel archive hash mismatch")
     development = json.loads((root / "python-development.lock.json").read_text())
+    python_header = Path(development["headers"]["Python.h"]["source"])
     for record in [*development["headers"].values(), development["library"]]:
         path = Path(record.get("source", record.get("path")))
         if sha256_file(path) != record["sha256"]:
@@ -201,14 +221,32 @@ def environment_snapshot(root):
         "installed_site_manifest_sha256": manifest_digest(files),
         "installed_site_file_count": len(files),
         "pybind_include": str(site / "pybind11/include"),
+        "python_include": str(python_header.parent),
     }
+
+
+def _toolkit(paths):
+    key = next(key for key in TOOLKIT_ENV if key in paths)
+    return paths[key], TOOLKIT_ENV[key]
+
+
+def _runtime_library_path(paths):
+    toolkit, _ = _toolkit(paths)
+    paths_to_load = [toolkit / "lib64"]
+    if "ascend_root" in paths:
+        driver = Path("/usr/local/Ascend/driver/lib64")
+        paths_to_load.extend((driver / "driver", driver / "common"))
+    if "runtime_library_dir" in paths:
+        paths_to_load.append(paths["runtime_library_dir"])
+    return ":".join(map(str, paths_to_load))
 
 
 def _environment(paths):
     output, root = paths["output_root"], paths["environment_root"]
-    prefix, cuda = paths["sdk_prefix"], paths["cuda_root"]
+    prefix = paths["sdk_prefix"]
+    toolkit, toolkit_variable = _toolkit(paths)
     return {
-        "PATH": f"{root / 'venv/bin'}:{paths['xmake'].parent}:/usr/bin:/bin:{cuda / 'bin'}",
+        "PATH": f"{root / 'venv/bin'}:{paths['xmake'].parent}:/usr/bin:/bin:{toolkit / 'bin'}",
         "HOME": str(output / "home"),
         "TMPDIR": str(output / "tmp"),
         "LANG": "C.UTF-8",
@@ -222,10 +260,10 @@ def _environment(paths):
         "XMAKE_PKG_CACHEDIR": str(output / "xmake-package-cache"),
         "INFINI_ROOT": str(prefix),
         "INFINILM_CXX11_ABI": "0",
-        "CUDA_HOME": str(cuda),
+        toolkit_variable: str(toolkit),
         "CC": "/usr/bin/gcc",
         "CXX": "/usr/bin/g++",
-        "LD_LIBRARY_PATH": f"{prefix / 'lib'}:{cuda / 'lib64'}",
+        "LD_LIBRARY_PATH": f"{prefix / 'lib'}:{_runtime_library_path(paths)}",
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
     }
@@ -361,7 +399,7 @@ def audit_wheel(wheel, sdk_files):
             "filename": wheel.name,
             "root_extension": extensions[0],
             "native_files": native,
-            "scope": "Packaging audit; external CUDA/NCCL/system dependencies remain required",
+            "scope": "Packaging audit; system and accelerator runtime dependencies remain required",
         }
 
 
@@ -373,7 +411,7 @@ def isolated_native_import(
     extracted = out / "wheel-extracted"
     external = out / "external-runtime"
     external.mkdir(exist_ok=False)
-    # Fixed LM intentionally leaves NCCL/CUDA as external deployment inputs.
+    # Fixed LM uses accelerator and communication libraries from the runtime.
     nccl = prefix / "lib/libnccl.so.2"
     if nccl.is_file():
         if sha256_file(nccl.resolve()) != sdk_files["lib/libnccl.so.2"]:
@@ -381,7 +419,7 @@ def isolated_native_import(
         shutil.copy2(nccl, external / "libnccl.so.2")
     env = _environment(paths)
     env.pop("INFINI_ROOT", None)
-    env["LD_LIBRARY_PATH"] = f"{external}:{paths['cuda_root'] / 'lib64'}"
+    env["LD_LIBRARY_PATH"] = f"{external}:{_runtime_library_path(paths)}"
     script = (
         "import sys,json,pathlib;sys.path.insert(0,"
         + repr(str(extracted))
@@ -389,7 +427,14 @@ def isolated_native_import(
         "paths=[s.split(None,5)[-1].strip() for s in pathlib.Path('/proc/self/maps').read_text().splitlines() if len(s.split(None,5))==6];"
         "print('INFINILM_LOADED_JSON='+json.dumps({'extension':_infinilm.__file__,'mapped_files':sorted(set(p for p in paths if p.startswith('/')))}))"
     )
-    argv = [str(paths["environment_root"] / "venv/bin/python"), "-I", "-c", script]
+    # -I ignores PYTHON* environment variables, including the cache-write guard.
+    argv = [
+        str(paths["environment_root"] / "venv/bin/python"),
+        "-I",
+        "-B",
+        "-c",
+        script,
+    ]
     log = out / "logs" / (evidence_name + ".log")
     result = _run(argv, cwd=out, env=env, log_path=log, timeout=120)
     if result["returncode"] != 0:
@@ -420,7 +465,7 @@ def isolated_native_import(
             )
         project[relative] = str(expected)
     return {
-        "scope": "wheel native load; external fixed NCCL/CUDA/system libraries required",
+        "scope": "wheel native load with external accelerator and system libraries",
         "sdk_prefix_used_for_loading": False,
         "project_library_paths": project,
         "mapped_files": loaded["mapped_files"],
@@ -497,7 +542,7 @@ def build(config):
                 "--policies=package.precompiled:n,network.mode:private",
                 "--cc=/usr/bin/gcc",
                 "--cxx=/usr/bin/g++",
-                "--includedirs=/usr/include/python3.12",
+                f"--includedirs={prepared['environment']['python_include']}",
                 f"--builddir={out / 'build'}",
             ],
         ),

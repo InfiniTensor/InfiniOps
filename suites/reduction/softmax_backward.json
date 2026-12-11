@@ -1,0 +1,13 @@
+{
+  "contract": "infini.softmax_backward@1:Tensor.Tensor.Axis.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "saved_probabilities",
+      "grad_output": {"shape": [1, 3], "dtype": "float32", "values": [1, 2, 3]},
+      "output": {"shape": [1, 3], "dtype": "float32", "values": [0.25, 0.5, 0.25]},
+      "grad_input": {"shape": [1, 3], "dtype": "float32", "values": [0, 0, 0], "expected": [-0.25, 0, 0.25]},
+      "attributes": {"dim": -1}
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "id": "infini.flash_attn_varlen_func",
+  "version": 1,
+  "cpp_name": "FlashAttnVarlenFunc",
+  "functional_name": "flash_attn_varlen_func",
+  "overload": "Packed.OptionalPaged.Inference.out",
+  "tensors": [
+    {
+      "name": "q",
+      "access": "read"
+    },
+    {
+      "name": "k",
+      "access": "read"
+    },
+    {
+      "name": "v",
+      "access": "read"
+    },
+    {
+      "name": "cu_seqlens_q",
+      "access": "read"
+    },
+    {
+      "name": "cu_seqlens_k",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    },
+    {
+      "name": "alibi_slopes",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "block_table",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "softmax_lse",
+      "access": "write",
+      "optional": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "max_seqlen_q",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "max_seqlen_k",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "softmax_scale",
+      "type": "std::optional<double>",
+      "default": null
+    },
+    {
+      "name": "causal",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "name": "window_size",
+      "type": "std::vector<int64_t>",
+      "default": [
+        -1,
+        -1
+      ]
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/flash_attn_varlen_func_v1.h",
+    "symbol": "infini::ops::rules::flash_attn_varlen_func",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Inference softmax(Q @ K.T * scale) @ V on packed sequences with grouped query heads. Default scale is 1/sqrt(D). Causal and local windows align query positions to the bottom-right of the corresponding KV sequence. Optional pages translate logical KV positions through block_table; optional ALiBi subtracts slope*abs(query_position-key_position) from scores. An empty masked row returns zero output and positive-infinity LSE (the pinned FlashAttention sentinel convention). Optional LSE is FP32 log(sum(exp(scores))) with shape (heads,total_q). No dropout, softcap, training mask or deterministic-mode selector is exposed.",
+  "limits": "Q/out=(total_q,Hq,D); packed K/V=(total_k,Hkv,D), or paged K/V=(P,B,Hkv,D) with table=(batch,pages_per_sequence). Hq must be a positive multiple of Hkv. Prefix arrays are int32 of length batch+1, start at zero, are nondecreasing; Q end equals total_q, packed K end equals total_k. Per-sequence lengths must not exceed the explicitly supplied positive max_seqlen bounds. Nonnegative page IDs must lie in [0,P), and each sequence must have enough valid pages. These are device-data preconditions, not scanned by support queries. FP16/BF16/FP32 share public semantics; actual provider support is queried separately. Optional ALiBi=(Hq) or (batch,Hq), FP32. Reads may broadcast, outputs must be injective and disjoint from all reads and each other. The pinned NVIDIA provider retains its narrower SM80/FP16/BF16/width/layout/page/window domain and rejects ALiBi/LSE. Original short legacy overload remains rejected in the fixed A100 recipe."
+}

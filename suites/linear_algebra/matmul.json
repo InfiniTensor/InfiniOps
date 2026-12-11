@@ -1,0 +1,13 @@
+{
+  "contract": "infini.matmul@1:Tensor.Tensor.out",
+  "external_driver": "linear_algebra.matmul",
+  "cases": [
+    {
+      "name": "rectangular_matrix_product",
+      "input": {"shape": [2, 3], "values": [1, 2, 3, 4, 5, 6]},
+      "other": {"shape": [3, 2], "values": [1, 0, 0, 1, 2, 3]},
+      "out": {"shape": [2, 2], "values": [-37, -37, -37, -37], "expected": [7, 11, 16, 23]},
+      "attributes": {}
+    }
+  ]
+}

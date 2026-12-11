@@ -1,0 +1,94 @@
+{
+  "contract": "infini.take@1:Tensor.Indices.out",
+  "component": {
+    "header": "infini/ops/testing/nvidia_binary_suite.h",
+    "fixture": "testing::BinaryCase",
+    "runner": "testing::run_nvidia_indexed_case",
+    "device": "nvidia"
+  },
+  "cases": [
+    {
+      "name": "negative_and_duplicate_indices",
+      "input": {
+        "values": [
+          11,
+          22,
+          33,
+          44,
+          55,
+          66
+        ],
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "index": {
+        "values": [
+          -6,
+          5,
+          -1,
+          2,
+          2,
+          0
+        ],
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "out": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "expected": [
+          11,
+          66,
+          66,
+          33,
+          33,
+          11
+        ],
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "attributes": {}
+    },
+    {
+      "name": "scalar_index",
+      "input": {
+        "values": [
+          11,
+          22,
+          33
+        ],
+        "shape": [
+          3
+        ]
+      },
+      "index": {
+        "values": [
+          -2
+        ],
+        "shape": []
+      },
+      "out": {
+        "values": [
+          -37
+        ],
+        "expected": [
+          22
+        ],
+        "shape": []
+      },
+      "attributes": {}
+    }
+  ]
+}

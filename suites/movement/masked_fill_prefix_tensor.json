@@ -1,0 +1,2 @@
+{"contract":"infini.masked_fill_prefix_tensor@1:Tensor.BoolTensor.Tensor.out","external_driver":"cuda_style.tensor","cases":[{"name":"prefix","input":{"shape":[2,2],"dtype":"int64","values":[1,2,3,4]},"mask":{"shape":[2],"dtype":"bool","values":[0,1]},"value":{"shape":[],"dtype":"int64","values":[7]},"out":{"shape":[2,2],"dtype":"int64","values":[0,0,0,0],"expected":[1,2,7,7]},"attributes":{}}]}
+

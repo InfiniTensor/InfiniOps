@@ -2,6 +2,10 @@
 // candidate. Deterministic correctness/protocol cases; no performance or
 // full-domain claim.
 #include <infini/ops.h>
+#if __has_include(<infini/ops/contracts/add_v2.h>)
+#include <infini/ops/contracts/add_v2.h>
+#define INFINIOPS_TEST_ADD_V2
+#endif
 #ifdef INFINIOPS_TEST_CUDA
 #include <cuda_runtime_api.h>
 #endif
@@ -296,6 +300,17 @@ template <class T> void type_cases(Environment &env, Suite &suite) {
       else
         Add::Call(handle, config, av, bv, ov);
       verify(full ? live : 1.0);
+#ifdef INFINIOPS_TEST_ADD_V2
+      out.upload(poison);
+      Context context(env.device);
+      if (env.gpu)
+        context.stream = env.stream;
+      if (full)
+        functional::add_v2(context, av, bv, ov, {live});
+      else
+        functional::add_v2(context, av, bv, ov);
+      verify(full ? live : 1.0);
+#endif
     });
 
   for (int alias = 0; alias != 2; ++alias)
@@ -329,6 +344,25 @@ template <class T> void type_cases(Environment &env, Suite &suite) {
                         "exact alias output");
                   equal(alias ? left.download() : other.download(),
                         alias ? x : y, "non-output input unchanged");
+#ifdef INFINIOPS_TEST_ADD_V2
+                  left.upload(x);
+                  other.upload(y);
+                  Context context(env.device);
+                  if (env.gpu) {
+                    context.stream = env.stream;
+                    require(!sdk::global_registry().can_prepare<contracts::AddV2>(
+                                context, {left_view, other_view, output_view}, {2.0}),
+                            "modern Add qualified NVIDIA restricted output alias");
+                  } else {
+                    auto plan = functional::prepare_add_v2(
+                        context, left_view, other_view, output_view, {2.0});
+                    plan.call(context, {left_view, other_view, output_view});
+                    equal(alias ? other.download() : left.download(), expected,
+                          "modern exact alias output");
+                    equal(alias ? left.download() : other.download(),
+                          alias ? x : y, "modern non-output input unchanged");
+                  }
+#endif
                 });
 
   suite.run(name + "/owning-rank10-and-address-rebind", [&] {

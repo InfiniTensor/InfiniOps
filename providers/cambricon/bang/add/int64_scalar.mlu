@@ -1,0 +1,29 @@
+#include <bang.h>
+#include <cnrt.h>
+#include <stdexcept>
+#include "int64_scalar.h"
+
+namespace {
+__mlu_global__ void add_scalar(const unsigned int *a, const unsigned int *b, unsigned int *out) {
+  __nram__ unsigned int x[2], y[2], result[2];
+  if (taskId == 0) {
+    // Load both complete values before writing, including for exact aliases.
+    __memcpy(x, a, 8, GDRAM2NRAM);
+    __memcpy(y, b, 8, GDRAM2NRAM);
+    // Add low words and carry into the high words without narrowing to float.
+    const unsigned int low = x[0] + y[0];
+    result[0] = low;
+    result[1] = x[1] + y[1] + (low < x[0]);
+    __memcpy(out, result, 8, NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void launch_cambricon_add_int64_scalar(const void *a, const void *b, void *out,
+                                       cnrtQueue_t queue) {
+  const cnrtDim3_t dim = {1, 1, 1};
+  add_scalar<<<dim, cnrtFuncTypeBlock, queue>>>(static_cast<const unsigned int *>(a),
+      static_cast<const unsigned int *>(b), static_cast<unsigned int *>(out));
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon int64 scalar add launch failed");
+}

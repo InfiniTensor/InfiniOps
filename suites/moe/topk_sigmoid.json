@@ -1,0 +1,455 @@
+{
+  "contract": "infini.topk_sigmoid@1:Logits.OptionalBias.OptionalPadding.out",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "ties_default",
+      "input": {
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          2,
+          4
+        ]
+      },
+      "bias": null,
+      "padding": null,
+      "weights": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "expected": [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          1,
+          0,
+          1
+        ]
+      },
+      "token_indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          2,
+          1,
+          3
+        ]
+      },
+      "attributes": {
+        "renormalize": false,
+        "routed_scaling_factor": 1
+      }
+    },
+    {
+      "name": "renormalized_with_padding",
+      "input": {
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          2,
+          4
+        ]
+      },
+      "bias": null,
+      "padding": {
+        "values": [
+          0,
+          1
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "bool"
+      },
+      "weights": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "expected": [
+          0.75,
+          0.75,
+          0.75,
+          0.75
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int64",
+        "expected": [
+          0,
+          1,
+          -1,
+          -1
+        ]
+      },
+      "token_indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          2,
+          1,
+          3
+        ]
+      },
+      "attributes": {
+        "renormalize": true,
+        "routed_scaling_factor": 1.5
+      }
+    },
+    {
+      "name": "bias_changes_selection",
+      "input": {
+        "values": [
+          0,
+          1,
+          2,
+          3,
+          3,
+          2,
+          1,
+          0
+        ],
+        "shape": [
+          2,
+          4
+        ]
+      },
+      "bias": {
+        "values": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          4
+        ]
+      },
+      "padding": null,
+      "weights": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "expected": [
+          0.6884330248863387,
+          1.3115669751136614,
+          1.039150308817231,
+          0.9608496911827691
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          3,
+          0,
+          1
+        ]
+      },
+      "token_indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          2,
+          1,
+          3
+        ]
+      },
+      "attributes": {
+        "renormalize": true,
+        "routed_scaling_factor": 2
+      }
+    },
+    {
+      "name": "negative_routed_scaling",
+      "input": {
+        "values": [
+          -2,
+          0,
+          2,
+          4,
+          4,
+          2,
+          0,
+          -2
+        ],
+        "shape": [
+          2,
+          4
+        ]
+      },
+      "bias": null,
+      "padding": null,
+      "weights": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "expected": [
+          -0.263583868577039,
+          -0.23641613142296095,
+          -0.263583868577039,
+          -0.23641613142296095
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int64",
+        "expected": [
+          3,
+          2,
+          0,
+          1
+        ]
+      },
+      "token_indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          2,
+          1,
+          3
+        ]
+      },
+      "attributes": {
+        "renormalize": true,
+        "routed_scaling_factor": -0.5
+      }
+    },
+    {
+      "name": "unrenormalized_bias_padding",
+      "input": {
+        "values": [
+          0,
+          1,
+          2,
+          3,
+          3,
+          2,
+          1,
+          0
+        ],
+        "shape": [
+          2,
+          4
+        ]
+      },
+      "bias": {
+        "values": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          4
+        ]
+      },
+      "padding": {
+        "values": [
+          1,
+          0
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "bool"
+      },
+      "weights": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "expected": [
+          0.125,
+          0.23814353170560834,
+          0.23814353170560834,
+          0.22019926949447058
+        ]
+      },
+      "indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          -1,
+          -1,
+          0,
+          1
+        ]
+      },
+      "token_indices": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "expected": [
+          0,
+          2,
+          1,
+          3
+        ]
+      },
+      "attributes": {
+        "renormalize": false,
+        "routed_scaling_factor": 0.25
+      }
+    }
+  ]
+}

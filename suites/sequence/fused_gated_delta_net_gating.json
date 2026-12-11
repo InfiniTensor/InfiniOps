@@ -1,0 +1,458 @@
+{
+  "contract": "infini.fused_gated_delta_net_gating@1:Channels.TripleSequence.DualOutput",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "fp32_pitched_and_threshold",
+      "a_log": {
+        "values": [
+          0,
+          99,
+          0.5
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "float32",
+        "strides": [
+          2
+        ]
+      },
+      "a": {
+        "values": [
+          -2,
+          99,
+          0.5,
+          99,
+          99,
+          99,
+          99,
+          3,
+          99,
+          -1
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "strides": [
+          20,
+          7,
+          2
+        ]
+      },
+      "b": {
+        "values": [
+          2,
+          99,
+          -2,
+          99,
+          99,
+          99,
+          99,
+          0,
+          99,
+          1
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "strides": [
+          20,
+          7,
+          2
+        ]
+      },
+      "dt_bias": {
+        "values": [
+          0.25,
+          -0.5
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "float32"
+      },
+      "g": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "strides": [
+          20,
+          5,
+          2
+        ],
+        "expected": [
+          -0.014875209136310283,
+          -37,
+          -0.571403250157502,
+          -37,
+          -37,
+          -3.25,
+          -37,
+          -0.04005350001330694,
+          -37,
+          -37
+        ],
+        "atol": 2e-06
+      },
+      "beta_output": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "strides": [
+          20,
+          5,
+          2
+        ],
+        "expected": [
+          0.8807970779778823,
+          -37,
+          0.11920292202211755,
+          -37,
+          -37,
+          0.5,
+          -37,
+          0.7310585786300049,
+          -37,
+          -37
+        ],
+        "atol": 1e-06
+      },
+      "attributes": {
+        "beta": 2,
+        "threshold": 1
+      }
+    },
+    {
+      "name": "fp16_inputs",
+      "a_log": {
+        "values": [
+          0,
+          0.5
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "float16"
+      },
+      "a": {
+        "values": [
+          -2,
+          0.5,
+          3,
+          -1
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float16"
+      },
+      "b": {
+        "values": [
+          2,
+          -2,
+          0,
+          1
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float16"
+      },
+      "dt_bias": {
+        "values": [
+          0.25,
+          -0.5
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "float16"
+      },
+      "g": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "expected": [
+          -0.014875209136310283,
+          -0.571403250157502,
+          -3.25,
+          -0.04005350001330694,
+          -37,
+          -37
+        ],
+        "atol": 2e-06
+      },
+      "beta_output": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "expected": [
+          0.8807970779778823,
+          0.11920292202211755,
+          0.5,
+          0.7310585786300049,
+          -37,
+          -37
+        ],
+        "atol": 1e-06
+      },
+      "attributes": {
+        "beta": 2,
+        "threshold": 1
+      }
+    },
+    {
+      "name": "bf16_inputs",
+      "a_log": {
+        "values": [
+          0,
+          0.5
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "bfloat16"
+      },
+      "a": {
+        "values": [
+          -2,
+          0.5,
+          3,
+          -1
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "bfloat16"
+      },
+      "b": {
+        "values": [
+          2,
+          -2,
+          0,
+          1
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "bfloat16"
+      },
+      "dt_bias": {
+        "values": [
+          0.25,
+          -0.5
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "bfloat16"
+      },
+      "g": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "expected": [
+          -0.014875209136310283,
+          -0.571403250157502,
+          -3.25,
+          -0.04005350001330694,
+          -37,
+          -37
+        ],
+        "atol": 2e-06
+      },
+      "beta_output": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "expected": [
+          0.8807970779778823,
+          0.11920292202211755,
+          0.5,
+          0.7310585786300049,
+          -37,
+          -37
+        ],
+        "atol": 1e-06
+      },
+      "attributes": {
+        "beta": 2,
+        "threshold": 1
+      }
+    },
+    {
+      "name": "empty_preserves_guards",
+      "a_log": {
+        "values": [
+          0,
+          0.5
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "float32"
+      },
+      "a": {
+        "values": [],
+        "shape": [
+          0,
+          2,
+          2
+        ],
+        "dtype": "float32"
+      },
+      "b": {
+        "values": [],
+        "shape": [
+          0,
+          2,
+          2
+        ],
+        "dtype": "float32"
+      },
+      "dt_bias": {
+        "values": [
+          0.25,
+          -0.5
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "float32"
+      },
+      "g": {
+        "values": [
+          -37,
+          -37
+        ],
+        "shape": [
+          0,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "expected": [
+          -37,
+          -37
+        ],
+        "atol": 2e-06
+      },
+      "beta_output": {
+        "values": [
+          -37,
+          -37
+        ],
+        "shape": [
+          0,
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "expected": [
+          -37,
+          -37
+        ],
+        "atol": 1e-06
+      },
+      "attributes": {
+        "beta": 2,
+        "threshold": 1
+      }
+    }
+  ]
+}

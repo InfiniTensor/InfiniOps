@@ -1,0 +1,112 @@
+#pragma once
+#include <infini/ops/testing/cpu_tensor_cases.h>
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace infini::ops::testing {
+struct RunnerOptions {
+  std::string device = "cpu", provider, case_filter, compat_group = "cpu";
+  std::vector<std::string> selected_cases;
+  int device_index = 0;
+  bool explicit_provider = false, functional_default = false;
+};
+// One adapter owns one device/stream. Workspace and tensor allocations stay
+// alive until all copies and submissions complete, including exceptional exits.
+class Session {
+public:
+  virtual ~Session() = default;
+  virtual Device device() const = 0;
+  virtual void *stream() const = 0;
+  virtual std::shared_ptr<void> allocate(std::size_t) = 0;
+  virtual void upload(void *, const void *, std::size_t) = 0;
+  virtual void download(void *, const void *, std::size_t) = 0;
+  virtual void synchronize() = 0;
+  Context context() {
+    Context ctx(device()); ctx.stream = stream();
+    ctx.acquire_workspace = [this](std::size_t bytes) {
+      auto memory = allocate(bytes); retained_.push_back(memory);
+      return WorkspaceLease{std::move(memory), bytes};
+    };
+    return ctx;
+  }
+  void record_provider(std::string id) { provider_id_ = std::move(id); }
+  const std::string &provider_id() const { return provider_id_; }
+  void finish() { synchronize(); retained_.clear(); }
+  template<class Attr, class Invoke>
+  void run(const TensorCases &cases, const Attr &attrs, Invoke invoke) {
+    using Half = infini::rt::Float16;
+    using BFloat = infini::rt::BFloat16;
+    std::vector<BasicTensorCaseStorage<Half, BFloat>> storage;
+    std::vector<std::optional<Tensor>> tensors;
+    std::vector<void *> pointers;
+    storage.reserve(cases.size()); tensors.reserve(cases.size());
+    try {
+      for (const auto &entry : cases) {
+        if (!entry.present) { tensors.emplace_back(std::nullopt); pointers.push_back(nullptr); continue; }
+        storage.push_back(make_tensor_case_storage(entry, &Half::FromFloat, &BFloat::FromFloat));
+        void *data = std::visit([&](auto &values) -> void * {
+          const auto bytes = values.size() * sizeof(typename std::decay_t<decltype(values)>::value_type);
+          if (entry.host) return values.data();
+          auto memory = allocate(bytes); void *pointer = memory.get(); retained_.push_back(std::move(memory));
+          if (bytes) upload(pointer, values.data(), bytes);
+          return pointer;
+        }, storage.back());
+        pointers.push_back(data);
+        tensors.emplace_back(std::in_place, data, entry.shape, entry.dtype,
+          entry.host ? Device(Device::Type::kCpu) : device(), suite_strides(entry.shape, entry.strides));
+      }
+      invoke(tensors, attrs);
+      for (std::size_t i = 0, j = 0; i < cases.size(); ++i) {
+        if (!cases[i].present) continue;
+        std::visit([&](auto &values) {
+          const auto bytes = values.size() * sizeof(typename std::decay_t<decltype(values)>::value_type);
+          if (!cases[i].host && bytes) download(values.data(), pointers[i], bytes);
+        }, storage[j++]);
+      }
+      synchronize();
+      for (std::size_t i = 0, j = 0; i < cases.size(); ++i) {
+        if (!cases[i].present) continue;
+        std::visit([&](const auto &values) {
+          check_tensor_case(cases[i], values, [](auto value) -> float {
+            using T = decltype(value);
+            if constexpr (std::is_same_v<T, Half> || std::is_same_v<T, BFloat>) return value.ToFloat();
+            else return static_cast<float>(value);
+          });
+        }, storage[j++]);
+      }
+      retained_.clear();
+    } catch (...) {
+      // Never free host staging while an asynchronous copy can still use it.
+      try { synchronize(); } catch (...) { std::terminate(); }
+      retained_.clear(); throw;
+    }
+  }
+private:
+  std::string provider_id_;
+  std::vector<std::shared_ptr<void>> retained_;
+};
+struct NotQualified : std::runtime_error { using std::runtime_error::runtime_error; };
+using SessionFactory = std::unique_ptr<Session> (*)(int);
+struct RunnerDescriptor {
+  const char *id;
+  const char *device;
+  const char *header;
+  SessionFactory factory;
+  const char *target;
+  std::vector<std::string> formats;
+  Device::Type device_type;
+};
+struct SuiteCase {
+  std::string id, format;
+  std::function<void(const sdk::Registry &, Session &, const RunnerOptions &)> invoke;
+  std::string source_device = "cpu", case_hash;
+  std::function<std::vector<std::string>(const sdk::Registry &, Device::Type)> providers;
+  bool required = true;
+  std::string contract_key;
+};
+int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &,
+                    const std::vector<SuiteCase> &, const std::vector<std::string> &known_devices = {},
+                    const std::vector<std::pair<std::string, std::string>> &aliases = {});
+std::unique_ptr<Session> make_cpu_session(int);
+} // namespace infini::ops::testing

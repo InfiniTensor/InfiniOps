@@ -1,0 +1,16 @@
+{
+  "id": "infini.vocab_cross_entropy_backward",
+  "version": 1,
+  "cpp_name": "VocabCrossEntropyBackward",
+  "functional_name": "vocab_cross_entropy_backward",
+  "overload": "Matrix.Int64Targets.SavedStatistics.out",
+  "tensors": [{"name": "logits", "access": "read"}, {"name": "targets", "access": "read"}, {"name": "row_max", "access": "read"}, {"name": "inverse_sum", "access": "read"}, {"name": "grad_loss", "access": "read"}, {"name": "grad_logits", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/vocab_cross_entropy_v1.h", "symbol": "infini::ops::rules::vocab_cross_entropy_backward", "version": 1},
+  "dtypes": ["float32", "float16", "bfloat16", "int64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "For each complete vocabulary row compute grad_logits[i]=(exp(logits[i]-row_max)*inverse_sum-(i==target))*grad_loss in FP32, then round to the logits dtype. Statistics are the two vectors saved by the forward contract. Invalid target rows produce NaN gradients without indexing logits.",
+  "limits": "Logits and grad_logits have identical floating rank-two shapes and dtypes. Targets are INT64, and statistics and grad_loss are FP32 vectors with one element per row. Output is disjoint from all inputs."
+}

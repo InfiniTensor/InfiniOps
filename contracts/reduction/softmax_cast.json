@@ -1,0 +1,16 @@
+{
+  "id": "infini.softmax",
+  "version": 1,
+  "cpp_name": "SoftmaxCast",
+  "functional_name": "softmax_cast",
+  "overload": "Tensor.Cast.out",
+  "tensors": [{"name":"input","access":"read"},{"name":"out","access":"write"}],
+  "attributes": [{"name":"dim","type":"int64_t","default":-1}],
+  "rule": {"header":"infini/ops/rules/reduction_axis_v1.h","symbol":"infini::ops::rules::softmax_cast","version":1},
+  "dtypes": ["float16","bfloat16","float32","float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Convert input values to the output dtype before applying stable softmax along dim. The output tensor specifies the requested floating dtype. Backend accumulation may use a wider floating dtype. Negative axes count from the end.",
+  "limits": "Input and output have the same shape and distinct floating dtypes. Require a valid axis even when the output is empty. Empty output performs no writes. The enclosing input and output byte spans must be disjoint."
+}

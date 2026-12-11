@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.mamba_selective_scan",
+    "version": 1,
+    "overload": "Sequence.Parameters.InplaceState.out"
+  },
+  "public_class": "MambaSelectiveScan",
+  "frozen_header_sha256": "ea2574fcd80bc328a25aa72df0d9d3f3ec2e5f5222a5c2a76fe8b5c5a8600edb",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "sequence_state/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::mamba_selective_scan_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "out",
+          "type": "Tensor"
+        },
+        {
+          "name": "x",
+          "type": "Tensor"
+        },
+        {
+          "name": "dt",
+          "type": "Tensor"
+        },
+        {
+          "name": "b",
+          "type": "Tensor"
+        },
+        {
+          "name": "c",
+          "type": "Tensor"
+        },
+        {
+          "name": "a_log",
+          "type": "Tensor"
+        },
+        {
+          "name": "d",
+          "type": "Tensor"
+        },
+        {
+          "name": "gate",
+          "type": "Tensor"
+        },
+        {
+          "name": "dt_bias",
+          "type": "Tensor"
+        },
+        {
+          "name": "state",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "output": "out",
+        "x": "x",
+        "dt": "dt",
+        "b": "b",
+        "c": "c",
+        "a_log": "a_log",
+        "d": "d",
+        "gate": "gate",
+        "dt_bias": "dt_bias",
+        "state": "state"
+      },
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

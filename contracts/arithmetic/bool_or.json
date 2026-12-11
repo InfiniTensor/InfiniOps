@@ -1,0 +1,8 @@
+{
+ "id":"infini.bool_or", "version":1, "cpp_name":"BoolOr", "functional_name":"bool_or", "overload":"Tensor.out",
+ "tensors":[{"name":"input","access":"read"},{"name":"other","access":"read"},{"name":"out","access":"write"}], "attributes":[],
+ "rule":{"header":"infini/ops/rules/bool_or_v1.h","symbol":"infini::ops::rules::bool_or","version":1},
+ "dtypes":["bool"], "devices":["any"], "strides":"nonnegative", "output_aliasing":"disjoint",
+ "semantics":"Compute elementwise boolean OR of equal-shaped inputs.",
+ "limits":"Input and output shapes match; output is disjoint. The MetaX provider supports contiguous storage only."
+}

@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaTakeConformance LANGUAGES CXX)
+include(../NvidiaUnaryConsumer.cmake)
+enable_testing()
+infiniops_add_nvidia_component_consumer(take testing::run_nvidia_indexed_case)
+add_test(NAME nvidia_take_invalid_index COMMAND nvidia_take --invalid-index)

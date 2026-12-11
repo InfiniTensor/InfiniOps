@@ -1,0 +1,26 @@
+{
+  "id": "infini.avg_pool2d",
+  "version": 1,
+  "cpp_name": "AvgPool2d",
+  "functional_name": "avg_pool2d",
+  "overload": "Spatial.Attributes.out",
+  "tensors": [
+    {"name": "input", "access": "read"},
+    {"name": "out", "access": "write"}
+  ],
+  "attributes": [
+    {"name": "kernel", "type": "std::vector<int64_t>", "default": [1, 1]},
+    {"name": "stride", "type": "std::vector<int64_t>", "default": []},
+    {"name": "padding", "type": "std::vector<int64_t>", "default": [0, 0]},
+    {"name": "ceil_mode", "type": "bool", "default": false},
+    {"name": "count_include_pad", "type": "bool", "default": true},
+    {"name": "divisor_override", "type": "std::optional<int64_t>", "default": null}
+  ],
+  "rule": {"header": "infini/ops/rules/avg_pool2d_v1.h", "symbol": "infini::ops::rules::avg_pool2d", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Average each spatial window of a CHW or NCHW tensor. An omitted stride equals kernel. Ceil mode admits a partial final window if its start is in the input or leading padding. Padding contributes zero, counts only when configured, and excludes positions beyond the declared padding. A nonzero divisor override replaces the window count.",
+  "limits": "Spatial extents, kernel and stride are positive signed 32-bit values. Padding is symmetric per spatial axis and at most half its kernel. The output shape must match pooling geometry. Input and output use the same floating storage dtype. Writable axes ordered by stride must have disjoint spans. Providers specify their supported storage and layouts."
+}

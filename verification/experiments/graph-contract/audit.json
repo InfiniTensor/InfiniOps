@@ -1,0 +1,2574 @@
+{
+  "schema_version": 1,
+  "status": "STATIC_FIXED_SOURCE_INVENTORY_COMPLETED",
+  "scope": "No runtime/product edits; no hardware execution or final-candidate Graph qualification",
+  "source_integrity": {
+    "status": "verified",
+    "scope": "source-integrity-only",
+    "projects": [
+      "InfiniCCL",
+      "InfiniCore",
+      "InfiniLM",
+      "InfiniOps",
+      "InfiniRT"
+    ],
+    "changes": {}
+  },
+  "pinned_revisions": {
+    "InfiniCCL": "51cc9db31d58aac21643d72f0f77cf5c9ecfaee5",
+    "InfiniCore": "2b4f2f20584a69b074f62a455e3de7368e3446c2",
+    "InfiniLM": "1b005e15ad3a0f965935a645d46f3b69abe12314",
+    "InfiniOps": "1ca4777610d77e9063fffdb975ab35da8466104d",
+    "InfiniRT": "cd1d48258f0a6b8d9f66111d5d6cb1664205e78d"
+  },
+  "manifest": {
+    "path": "providers/lm_native/source-manifest.json",
+    "sha256": "859fec7b6c6503d71bf1e8f262dce01a47872caef5b777e0e4196ee72ce14c75"
+  },
+  "raw_imported_files_hash_verified": 192,
+  "public_declaration_input_files_hash_verified": 65,
+  "public_declaration_input_manifest": {
+    "path": "compatibility/infiniops-1ca4777/public-inputs.json",
+    "sha256": "e8cf14b6ba2300f025ff29ff515c5e6b226f3624ec5030479d036f4c442fd17d"
+  },
+  "counts": {
+    "public_keys": 53,
+    "physical_providers": 64,
+    "cpu:INHERITED_FALSE": 13,
+    "nvidia:DECLARED_TRUE": 33,
+    "nvidia:INHERITED_FALSE": 16,
+    "nvidia:INSTANCE_CONDITIONAL": 2
+  },
+  "providers": [
+    {
+      "cpp_name": "Add",
+      "device": "cpu",
+      "header": "native/cpu/ops/add/add.h",
+      "operator": "add",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/add/add.h",
+          "sha256": "ac6cc81bf7d8048b49eec3fde82b4b8aaa47e30eb0c2171d5943797d933b56e1"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Add",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/add/kernel.h",
+      "operator": "add",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/add/kernel.h",
+          "sha256": "d9a16414fd660a31d3bfb88602bc29982d77d1009deb614423a8747d0342a772",
+          "line": 18
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Argmax",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/argmax/kernel.h",
+      "operator": "argmax",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/argmax/kernel.h",
+          "sha256": "d8c64e88987a26c88378bb4a7f2ea52c165ebcc7e6fcaf38b145ffc0003a9f9e",
+          "line": 40
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Cast",
+      "device": "cpu",
+      "header": "native/cpu/ops/cast/cast.h",
+      "operator": "cast",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/cast/cast.h",
+          "sha256": "0a52c3e2a620092b06b9afec1e1bf8793e0c47c18a80440d57c0d941b8f8538e"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Cast",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/cast/kernel.h",
+      "operator": "cast",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/cast/kernel.h",
+          "sha256": "2eaf7793c5b99621eb622b239c2b971b4a61e578cb0a6f5d5cd7b8f642a8b3e2"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Cat",
+      "device": "cpu",
+      "header": "native/cpu/ops/cat/cat.h",
+      "operator": "cat",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/cat/cat.h",
+          "sha256": "da9bea7d841242a2878ca76316ec580e8f26a69ce837aef2bf499b58bde364ae"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Cat",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/cat/kernel.h",
+      "operator": "cat",
+      "slot": 0,
+      "capture_classification": "INSTANCE_CONDITIONAL",
+      "return_expression": "capture_safe_",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/cat/kernel.h",
+          "sha256": "87f5e17e66ae61b5e7a14043a6657ed994bbba8f7b58e23cb5dbd332a2b02468",
+          "line": 56
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "CausalConv1d",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/causal_conv1d/kernel.h",
+      "operator": "causal_conv1d",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/causal_conv1d/kernel.h",
+          "sha256": "011154fb8315e74e6f7690d8e60d0bb15c6cef5d0393db87dc88b493d33a1ff5"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "ChunkGatedDeltaRule",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/chunk_gated_delta_rule/kernel.h",
+      "operator": "chunk_gated_delta_rule",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/chunk_gated_delta_rule/kernel.h",
+          "sha256": "b3c29e277fbb9d78a5281b8153d3c7a7b46efe51e04f8f97900afaa1dd394f20"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Convolution",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/convolution/kernel.h",
+      "operator": "convolution",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/convolution/kernel.h",
+          "sha256": "b79b49e6888c3d00605e929b444205b27fffeed4c05d9f824aed784fc596e31a",
+          "line": 18
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Copy",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/copy/kernel.h",
+      "operator": "copy",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/copy/kernel.h",
+          "sha256": "3674aa16ef06982290425844e4de49a21d7b2405b0b79207180f994b9838220c",
+          "line": 18
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "DeepseekMoe",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/deepseek_moe/kernel.h",
+      "operator": "deepseek_moe",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/deepseek_moe/kernel.h",
+          "sha256": "6bd0c65b043a8d0f68705edae6ecda062707956373f971fa12bde7981379a866"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Embedding",
+      "device": "cpu",
+      "header": "native/cpu/ops/embedding/kernel.h",
+      "operator": "embedding",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/embedding/kernel.h",
+          "sha256": "c9f36d1e19a6c7d8da90038b6d4dcf86370b2e0a72f5b90bcf0e27cd65ed17a4"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Embedding",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/embedding/kernel.h",
+      "operator": "embedding",
+      "slot": 0,
+      "capture_classification": "INSTANCE_CONDITIONAL",
+      "return_expression": "!max_norm_.has_value()",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/embedding/kernel.h",
+          "sha256": "11b7da5a2dc15d49c42291e83b200a6862062bf1137d96b9a8958dea97932e50",
+          "line": 17
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Fill",
+      "device": "cpu",
+      "header": "native/cpu/ops/fill/fill.h",
+      "operator": "fill",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/fill/fill.h",
+          "sha256": "a83738236af80473b2a83fc117daef86304534f9b89782788d62611d9c904705"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Fill",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/fill/kernel.h",
+      "operator": "fill",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/fill/kernel.h",
+          "sha256": "42331ada5cb3c8e0c9ac6b11c3fc42fc796359b66389fad42c0857b507350e89",
+          "line": 17
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "FlashAttnVarlenFunc",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.h",
+      "operator": "flash_attn_varlen_func",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.h",
+          "sha256": "afc4d0bf63956ed937edb723a4e2a79caf23b57610cb04464a819a0ddf7f4e56",
+          "line": 47
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "FlashAttnWithKvcache",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.h",
+      "operator": "flash_attn_with_kvcache",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.h",
+          "sha256": "f548085f64ed190817d9a1e8672263f5907f192af11758a6084b2ca8c08572f2",
+          "line": 150
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "FusedAddRmsNorm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/fused_add_rms_norm/kernel.h",
+      "operator": "fused_add_rms_norm",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/fused_add_rms_norm/kernel.h",
+          "sha256": "a31112c63d2776dcca0899582fa80ba89602962e6302c54290c10d47cb690007",
+          "line": 18
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "FusedGatedDeltaNetGating",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/fused_gated_delta_net_gating/kernel.h",
+      "operator": "fused_gated_delta_net_gating",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/fused_gated_delta_net_gating/kernel.h",
+          "sha256": "ba6e416c093fc1e0e1f578079ad907133b5b26c24d45c6b2503db9b7f351d5c3",
+          "line": 70
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Gelu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/gelu/kernel.h",
+      "operator": "gelu",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/gelu/kernel.h",
+          "sha256": "79c8af3a40b6396cf50a4488a78be0790e2eb3ea2b16d1c02324b5f21928cdda",
+          "line": 17
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Gemm",
+      "device": "cpu",
+      "header": "native/cpu/ops/gemm/gemm.h",
+      "operator": "gemm",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/gemm/gemm.h",
+          "sha256": "22a6fbc60dd9186442d51b5ba1dfd9ee543148d037068462d3ccc1b14bb1d587"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Gemm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/gemm/cublas.h",
+      "operator": "gemm",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/gemm/cublas.h",
+          "sha256": "5868a1a1b8216adcdb50d4ee4018f11580be0eb3a203cc181a79f838cda1b639",
+          "line": 43
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "I8Gemm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/i8_gemm/kernel.h",
+      "operator": "i8_gemm",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/i8_gemm/kernel.h",
+          "sha256": "80f36b2ee0994f87aa7e71aa8b7c05a6a62d67cf73f184f2d4c9d2bfe20f6312",
+          "line": 107
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "LayerNorm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/layer_norm/kernel.h",
+      "operator": "layer_norm",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/layer_norm/kernel.h",
+          "sha256": "4d7f10b4651eab7fc949afe3d246327a5ca18cfc544c6778397c0dfa6ed29484",
+          "line": 126
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "MambaSelectiveScan",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/mamba_selective_scan/kernel.h",
+      "operator": "mamba_selective_scan",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/mamba_selective_scan/kernel.h",
+          "sha256": "b6b1e86b65b8687ab62d4d6d3af8074c5eef99f3657141d933b8391b0a6c5d40"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "MoeAlignBlockSize",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/moe_align_block_size/kernel.h",
+      "operator": "moe_align_block_size",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/moe_align_block_size/kernel.h",
+          "sha256": "0017373496890f15af834f3018a589e4edba63d9b3a54e4673048321630b1c71",
+          "line": 21
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "MoeFusedDense",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/moe_fused_dense/kernel.h",
+      "operator": "moe_fused_dense",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/moe_fused_dense/kernel.h",
+          "sha256": "f3d2c4ef06426762e8836c9b4aaf349abcb8eabadb5e266b19b039539905f42f"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "MoeFusedGate",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/moe_fused_gate/kernel.h",
+      "operator": "moe_fused_gate",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/moe_fused_gate/kernel.h",
+          "sha256": "bf777c1f0ffc18cad6b6c14b9e01692d60475e369d1024b9e0a5d49ca3e5df43"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Mrope",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/mrope/kernel.h",
+      "operator": "mrope",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/mrope/kernel.h",
+          "sha256": "55dbd6702d617c524b1f01fe4caa103ed6aa4e95e50a5ab991df6d0dcfcd3dac"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Mul",
+      "device": "cpu",
+      "header": "native/cpu/ops/mul/mul.h",
+      "operator": "mul",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/mul/mul.h",
+          "sha256": "a52ffafab5524e33b88d4680dee6fd659efe821ee7d0648d493a86dc7fc2515a"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Mul",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/mul/kernel.h",
+      "operator": "mul",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/mul/kernel.h",
+          "sha256": "e386dbcc89ffe153a05f177550c43b27f88aea0a2de1f75519ebdef9b0b57273",
+          "line": 33
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Pad",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/pad/kernel.h",
+      "operator": "pad",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/pad/kernel.h",
+          "sha256": "4a8c188b2147f95396edb73d1e27fae4290c1ea37478b8bc4c964c7af69fa7a4",
+          "line": 106
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "PerChannelQuantI8",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/per_channel_quant_i8/kernel.h",
+      "operator": "per_channel_quant_i8",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/per_channel_quant_i8/kernel.h",
+          "sha256": "fb7b19a8ef8b7a37ba505eca206a41b7ba69b997affa03e4b969bf486d40958a",
+          "line": 50
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "PerTensorDequantI8",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/per_tensor_i8/kernel.h",
+      "operator": "per_tensor_dequant_i8",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/per_tensor_i8/kernel.h",
+          "sha256": "f5faabbb626686f596a78319e059584e8da2c77bc06eca38759541e0c8475412",
+          "line": 114
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "PerTensorQuantI8",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/per_tensor_i8/kernel.h",
+      "operator": "per_tensor_quant_i8",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/per_tensor_i8/kernel.h",
+          "sha256": "f5faabbb626686f596a78319e059584e8da2c77bc06eca38759541e0c8475412",
+          "line": 114
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "QuickGelu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/quick_gelu/kernel.h",
+      "operator": "quick_gelu",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/quick_gelu/kernel.h",
+          "sha256": "e9f772b8f22837ce8f9628dcd859ee1bb8f2147f3c9170fdaf75ff6ff8cf88c4",
+          "line": 96
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "RecurrentGatedDeltaRule",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/recurrent_gated_delta_rule/kernel.h",
+      "operator": "recurrent_gated_delta_rule",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/recurrent_gated_delta_rule/kernel.h",
+          "sha256": "e7794f4de1883b57a49c47f19261f2eeb19feba1d2bb956943ff324544bdff83"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Relu",
+      "device": "cpu",
+      "header": "native/cpu/ops/relu/relu.h",
+      "operator": "relu",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/relu/relu.h",
+          "sha256": "b4f1293f8b8a606543ea53cdde055a59fb08fd53ab640461b686637565a97b3c"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Relu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/relu/kernel.h",
+      "operator": "relu",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/relu/kernel.h",
+          "sha256": "e9ffd352deea01d86b8af0b3dd45f752047a7ba42d8de220e36079a127f2ebde"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "ReshapeAndCacheFlash",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/reshape_and_cache_flash/kernel.h",
+      "operator": "reshape_and_cache_flash",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/reshape_and_cache_flash/kernel.h",
+          "sha256": "30c274f3927f2506425c7bb87067e30ca513dc42f44dc56311a4db59b929ec2b",
+          "line": 18
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "RmsNorm",
+      "device": "cpu",
+      "header": "native/cpu/ops/rms_norm/rms_norm.h",
+      "operator": "rms_norm",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/rms_norm/rms_norm.h",
+          "sha256": "9539bd330d86eb119996726ef4861588b1d788cc288cc71f589eed2875572c0d"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "RmsNorm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/rms_norm/kernel.h",
+      "operator": "rms_norm",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/rms_norm/kernel.h",
+          "sha256": "e742e47639a758bbf26ef4253ba68413ac0cd55b99db04df05762c37d3326e1c",
+          "line": 18
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "RotaryEmbedding",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/rotary_embedding/kernel.h",
+      "operator": "rotary_embedding",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/rotary_embedding/kernel.h",
+          "sha256": "243ee35b7632876ebac9c17029607349b9a155cb82b74644b6008c5e57372d84",
+          "line": 16
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "RowL2Normalize",
+      "device": "cpu",
+      "header": "native/cpu/ops/row_l2_normalize/row_l2_normalize.h",
+      "operator": "row_l2_normalize",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/row_l2_normalize/row_l2_normalize.h",
+          "sha256": "5f598a5092a9ba25fb9b88e2ec426ad4af07899e4d77395b882803e166b1efb4"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "SeparateTableRope",
+      "device": "cpu",
+      "header": "native/cpu/ops/separate_table_rope/kernel.h",
+      "operator": "separate_table_rope",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/separate_table_rope/kernel.h",
+          "sha256": "f5879b75ed75036823014472d12164b442dee8c0f7b6dec8d7a6304a790214fb"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "SeparateTableRope",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/separate_table_rope/kernel.h",
+      "operator": "separate_table_rope",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/separate_table_rope/kernel.h",
+          "sha256": "85bdfd6e9fba5b29c7ef4120795f64cfe3fc5b84b3404f12852e4a25adce81d1"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Sigmoid",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/sigmoid/kernel.h",
+      "operator": "sigmoid",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/sigmoid/kernel.h",
+          "sha256": "1542e293fc89134dbc8470ebac849ec665d03c9d959d609643037cbfa28b6c7c",
+          "line": 17
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Silu",
+      "device": "cpu",
+      "header": "native/cpu/ops/silu/silu.h",
+      "operator": "silu",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/silu/silu.h",
+          "sha256": "40785e591a447dc0240086b7cb82019eb84cd3ebe18ee45cc32f86d7fae6190c"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Silu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/silu/kernel.h",
+      "operator": "silu",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/silu/kernel.h",
+          "sha256": "0d8dc3a217df28e5dc40c222e908d7fd825d64747002ec021521ba70f644e844",
+          "line": 17
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "SiluAndMul",
+      "device": "cpu",
+      "header": "native/cpu/ops/silu_and_mul/silu_and_mul.h",
+      "operator": "silu_and_mul",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cpu/ops/silu_and_mul/silu_and_mul.h",
+          "sha256": "655679a748928058a07bcefe02691f660904a0c4c83d79b30bde047e3bfcf439"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "SiluAndMul",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/silu_and_mul/kernel.h",
+      "operator": "silu_and_mul",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/silu_and_mul/kernel.h",
+          "sha256": "bf502cd02ca139635a97a77e2f5c1f2de0b4cd9b1df0373caab827c33ed3e597",
+          "line": 17
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Softmax",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/softmax/kernel.h",
+      "operator": "softmax",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/softmax/kernel.h",
+          "sha256": "0d5a6938d43c8427916c341cf37cb3a5fdee251816d0c885f059c6cc6db4b778",
+          "line": 17
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Sum",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/sum/kernel.h",
+      "operator": "sum",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/sum/kernel.h",
+          "sha256": "ca10906592f3fc32e6b7cb0e4cda3c784b63b0f79aaebf6629518eda398260f7",
+          "line": 123
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Take",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/take/kernel.h",
+      "operator": "take",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/take/kernel.h",
+          "sha256": "672ff08f77e4374fd3d2868aedc95236d2094f9ee063a7e640c3795f9750e0e9",
+          "line": 98
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "TopKTopPSamplingFromLogits",
+      "device": "nvidia",
+      "header": "linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.h",
+      "operator": "top_k_top_p_sampling_from_logits",
+      "slot": 16,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.h",
+          "sha256": "862df64054d409bee9f7c6cee950e8d215c3471933de10b2ebaf662be00a3e5d"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "TopkSigmoid",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/topk_sigmoid/kernel.h",
+      "operator": "topk_sigmoid",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/topk_sigmoid/kernel.h",
+          "sha256": "cbbc8e47086f7609729ce0e88c6fae83b66f5e8a92c813a0451ce556f30b73c2"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "TopkSoftmax",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/topk_softmax/kernel.h",
+      "operator": "topk_softmax",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/topk_softmax/kernel.h",
+          "sha256": "0fda7bbc93250b8aebcb2a35a5e6dbaa0ce3b4d5882e8c09202fbeeea77558cc",
+          "line": 29
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Tril",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/tril/kernel.h",
+      "operator": "tril",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/tril/kernel.h",
+          "sha256": "197150c0603e314f8cc1e84e4e60a6807f436c8da4da02be9d4aeaf5d855745d"
+        },
+        {
+          "path": "providers/lm_native/src/native/cuda/ops/triangular/kernel.h",
+          "sha256": "ef99b0a527ed085bbabd4fbb5ad7463a2bb45bd3124a492763322a635cdb89ea",
+          "line": 167
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "Triu",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/triu/kernel.h",
+      "operator": "triu",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/triu/kernel.h",
+          "sha256": "743cce0f615116f8669a4756c18510f06cf10c57ada80611ff58ea83e1012c7d"
+        },
+        {
+          "path": "providers/lm_native/src/native/cuda/ops/triangular/kernel.h",
+          "sha256": "ef99b0a527ed085bbabd4fbb5ad7463a2bb45bd3124a492763322a635cdb89ea",
+          "line": 167
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "UpsampleBilinear2d",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/upsample_bilinear2d/kernel.h",
+      "operator": "upsample_bilinear2d",
+      "slot": 0,
+      "capture_classification": "DECLARED_TRUE",
+      "return_expression": "true",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/upsample_bilinear2d/kernel.h",
+          "sha256": "6a13b0130ffc5c6eb8eac43de1de36a83d0e9687ab375a8438b29dc742ab79a5",
+          "line": 129
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "W4MarlinGemm",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/w4_marlin/kernel.h",
+      "operator": "w4_marlin_gemm",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/kernel.h",
+          "sha256": "3daabbbff5641907d4ba9615db40857b9e4c1529cab9f70f8d8d1ebe1dbe5d24"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "W4MarlinParameters",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/w4_marlin/kernel.h",
+      "operator": "w4_marlin_parameters",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/kernel.h",
+          "sha256": "3daabbbff5641907d4ba9615db40857b9e4c1529cab9f70f8d8d1ebe1dbe5d24"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    },
+    {
+      "cpp_name": "W4MarlinRepack",
+      "device": "nvidia",
+      "header": "native/cuda/nvidia/ops/w4_marlin/kernel.h",
+      "operator": "w4_marlin_repack",
+      "slot": 0,
+      "capture_classification": "INHERITED_FALSE",
+      "return_expression": "false",
+      "basis": [
+        {
+          "path": "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/kernel.h",
+          "sha256": "3daabbbff5641907d4ba9615db40857b9e4c1529cab9f70f8d8d1ebe1dbe5d24"
+        },
+        {
+          "path": "include/infini/ops/compat/operator.h",
+          "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+          "line": 146
+        },
+        {
+          "path": "verification/.cache/sources/InfiniOps/src/operator.h",
+          "sha256": "db33b09670ee6e4c5d503a1d117ea6920e8020fa7bf0800c6b811c10a429a637",
+          "line": 300
+        }
+      ],
+      "hardware_execution_performed_by_this_audit": false,
+      "all_supported_domain_capture_verified": false
+    }
+  ],
+  "keys": [
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "add",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Add",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Add",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "argmax",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Argmax",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "cast",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Cast",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Cast",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "cat",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Cat",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Cat",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INSTANCE_CONDITIONAL"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "causal_conv1d",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "CausalConv1d",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "chunk_gated_delta_rule",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "ChunkGatedDeltaRule",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "convolution",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Convolution",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "copy",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Copy",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "deepseek_moe",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "DeepseekMoe",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "embedding",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Embedding",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Embedding",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INSTANCE_CONDITIONAL"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "fill",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Fill",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Fill",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "flash_attn_varlen_func",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "FlashAttnVarlenFunc",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "flash_attn_with_kvcache",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "FlashAttnWithKvcache",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "fused_add_rms_norm",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "FusedAddRmsNorm",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "fused_gated_delta_net_gating",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "FusedGatedDeltaNetGating",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "gelu",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Gelu",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "gemm",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Gemm",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Gemm",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "i8_gemm",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "I8Gemm",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "layer_norm",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "LayerNorm",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "mamba_selective_scan",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "MambaSelectiveScan",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "moe_align_block_size",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "MoeAlignBlockSize",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "moe_fused_dense",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "MoeFusedDense",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "moe_fused_gate",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "MoeFusedGate",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "mrope",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Mrope",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "mul",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Mul",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Mul",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "pad",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Pad",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "per_channel_quant_i8",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "PerChannelQuantI8",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "per_tensor_dequant_i8",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "PerTensorDequantI8",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "per_tensor_quant_i8",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "PerTensorQuantI8",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "quick_gelu",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "QuickGelu",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "recurrent_gated_delta_rule",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "RecurrentGatedDeltaRule",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "relu",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Relu",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Relu",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "reshape_and_cache_flash",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "ReshapeAndCacheFlash",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "rms_norm",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "RmsNorm",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "RmsNorm",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "rotary_embedding",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "RotaryEmbedding",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu"
+      ],
+      "operator": "row_l2_normalize",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "RowL2Normalize",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "separate_table_rope",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "SeparateTableRope",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "SeparateTableRope",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "sigmoid",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Sigmoid",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "silu",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Silu",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "Silu",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "cpu",
+        "nvidia"
+      ],
+      "operator": "silu_and_mul",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "SiluAndMul",
+          "device": "cpu",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        },
+        {
+          "cpp_name": "SiluAndMul",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "softmax",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Softmax",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "sum",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Sum",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "take",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Take",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "top_k_top_p_sampling_from_logits",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "TopKTopPSamplingFromLogits",
+          "device": "nvidia",
+          "slot": 16,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "topk_sigmoid",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "TopkSigmoid",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "topk_softmax",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "TopkSoftmax",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "tril",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Tril",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "triu",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "Triu",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [],
+      "operator": "upsample_bicubic2d",
+      "public_api_only": true,
+      "physical_providers": []
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "upsample_bilinear2d",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "UpsampleBilinear2d",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "DECLARED_TRUE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "w4_marlin_gemm",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "W4MarlinGemm",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "w4_marlin_parameters",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "W4MarlinParameters",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    },
+    {
+      "devices": [
+        "nvidia"
+      ],
+      "operator": "w4_marlin_repack",
+      "public_api_only": false,
+      "physical_providers": [
+        {
+          "cpp_name": "W4MarlinRepack",
+          "device": "nvidia",
+          "slot": 0,
+          "capture_classification": "INHERITED_FALSE"
+        }
+      ]
+    }
+  ],
+  "source_anchors": [
+    {
+      "path": "include/infini/ops/provider_sdk.h",
+      "sha256": "39e884b89c5ee165aaffde2ac252940c4d82d93e7418b34d2aa2154069760270",
+      "line": 272
+    },
+    {
+      "path": "include/infini/ops/compat/provider.h",
+      "sha256": "bf8684f80ade3eb4bb43bbafab79599f165b793b917bcdd1392949ec4436f16d",
+      "line": 127
+    },
+    {
+      "path": "include/infini/ops/compat/contract.h",
+      "sha256": "e29e6e0d4694f6affc64f7cdff3fede5427461c5afc490dac187ead3aab28cf9",
+      "line": 419
+    },
+    {
+      "path": "include/infini/ops/compat/operator.h",
+      "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+      "line": 249
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/execution/submit.hpp",
+      "sha256": "c7180346e4c583cacf79b491ecd4601c73a73bd248383c3ecb12944aec922ee0",
+      "line": 141
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/execution/submit.hpp",
+      "sha256": "c7180346e4c583cacf79b491ecd4601c73a73bd248383c3ecb12944aec922ee0",
+      "line": 26
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/execution/graph/graph.hpp",
+      "sha256": "85422d73f5539e77546778531ebbae15d33bbe4d33b45b77cae92bafecc1ab89",
+      "line": 61
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/execution/graph/graph.cc",
+      "sha256": "85fd37cfc14bc29fa82d4fc8b677bd4fa9a5bbb3fdff19f35e0b11a7eb6e7387",
+      "line": 54
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/execution/graph/graph.cc",
+      "sha256": "85fd37cfc14bc29fa82d4fc8b677bd4fa9a5bbb3fdff19f35e0b11a7eb6e7387",
+      "line": 203
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/execution/graph/graph.cc",
+      "sha256": "85fd37cfc14bc29fa82d4fc8b677bd4fa9a5bbb3fdff19f35e0b11a7eb6e7387",
+      "line": 274
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/execution/graph/graph.cc",
+      "sha256": "85fd37cfc14bc29fa82d4fc8b677bd4fa9a5bbb3fdff19f35e0b11a7eb6e7387",
+      "line": 345
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/execution/graph/graph.cc",
+      "sha256": "85fd37cfc14bc29fa82d4fc8b677bd4fa9a5bbb3fdff19f35e0b11a7eb6e7387",
+      "line": 210
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/runtime/runtime.cc",
+      "sha256": "a4742905290618c740bc81f4e0316b289de86819ece50d7a95da62652bb0a4e9",
+      "line": 425
+    },
+    {
+      "path": "verification/.cache/sources/InfiniLM/csrc/engine/request_sampling.cpp",
+      "sha256": "4c0634da77e03973d08b0f7d606a30095af8e773998e7b1b1b38aebaa2b12cd9",
+      "line": 32
+    },
+    {
+      "path": "verification/.cache/sources/InfiniRT/src/reusable_memory_pool.cc",
+      "sha256": "499fc5fcb9a8f5a03fa0d64c482c95e61d05f368840def6234d3ecdf025f08ac",
+      "line": 95
+    },
+    {
+      "path": "providers/lm_native/src/native/cuda/nvidia/ops/gemm/handle_owner.h",
+      "sha256": "376daffbf1646ef910feff906376a313b794b9c7e662e04370c0044f9563c649",
+      "line": 76
+    },
+    {
+      "path": "providers/lm_native/src/native/cuda/nvidia/ops/w4_marlin/kernel.h",
+      "sha256": "3daabbbff5641907d4ba9615db40857b9e4c1529cab9f70f8d8d1ebe1dbe5d24",
+      "line": 52
+    },
+    {
+      "path": "tools/prepare_native_add.py",
+      "sha256": "b29aa3c1c44aa831041bd584fb61f22c374c0e5a52a0e98da84ce6a6aeb94117",
+      "line": 197
+    },
+    {
+      "path": "tools/prepare_native_rms.py",
+      "sha256": "ec123eb92450f89b95736a7d6c8df3fc98b9436e1ec90c0513157ac1a8238b5e",
+      "line": 203
+    }
+  ],
+  "historical_evidence": {
+    "lm_r9_report": {
+      "path": "verification/baseline/lm-candidate-r9-functional-result.json",
+      "sha256": "3faefc4a426e8e17a6463de1748591a64d25cf5ea04fcb0a0a41e106def27e14"
+    },
+    "qwen_graph_cases": [
+      {
+        "tensor_parallel_size": 1,
+        "reports": [
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 563
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 563
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 563
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 563
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 563
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 563
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 563
+          }
+        ],
+        "scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation"
+      },
+      {
+        "tensor_parallel_size": 2,
+        "reports": [
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 643
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 643
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 643
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 643
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 643
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 643
+          },
+          {
+            "device_graph_segments": 1,
+            "fallback_reason": "",
+            "host_segments": 0,
+            "mode": "device_graph",
+            "operator_count": 643
+          }
+        ],
+        "scope": "Rank 0 public report after all workers complete; no separate per-rank Graph observation"
+      }
+    ],
+    "limitations": [
+      "One eight-step request per Qwen configuration; prefill eager; seven decode reports.",
+      "Only rank 0's report after workers complete, not per-rank node provenance.",
+      "Historical r9/r12 results do not qualify any later candidate, including r16.",
+      "Per-op and external RMS Graph tests do not prove a vendor/native/external mixed Graph."
+    ],
+    "rms_installed_gpu_log": {
+      "path": "verification/evidence/rms-norm-installed-r12/run-canonical-gpu.log",
+      "sha256": "eb6b75da56b9cc33029c7632918e8e4a09f89f33665828353d300f0caa4354c9"
+    },
+    "external_historical_audit": {
+      "path": "verification/evidence/rms-sdk-r12-independent-review/README.md",
+      "sha256": "07e92e39d86d7203dd23cadf6211f57932b3f576269477a453f84f2dcad952de"
+    }
+  },
+  "guardrails": [
+    "Preserve original capture_safe bool, native algorithm, default slot and LM submit/replay paths.",
+    "Unknown or false means unqualified, not proven impossible to capture.",
+    "Keep LM's existing explicit host segments and synchronization; add no hidden fallback.",
+    "Graph eligibility is per prepared instance, context, mode, domain and dependency version.",
+    "Ops supplies eligibility/resources; the framework/RT owns Graph construction and execution."
+  ],
+  "audit_tool_sha256": "e82b84d1f8395a1cc9f988496ef747c60722f1df4a43609ad263ff50e9a57e77"
+}

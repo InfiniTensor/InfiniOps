@@ -1,0 +1,80 @@
+{
+  "id": "infini.moe_fused_dense",
+  "version": 1,
+  "cpp_name": "MoeFusedDense",
+  "functional_name": "moe_fused_dense",
+  "overload": "RoutedSwiGLU.OptionalBiases.out",
+  "tensors": [
+    {
+      "name": "output",
+      "access": "write"
+    },
+    {
+      "name": "hidden",
+      "access": "read"
+    },
+    {
+      "name": "w13",
+      "access": "read"
+    },
+    {
+      "name": "w2",
+      "access": "read"
+    },
+    {
+      "name": "weights",
+      "access": "read"
+    },
+    {
+      "name": "ids",
+      "access": "read"
+    },
+    {
+      "name": "sorted",
+      "access": "read"
+    },
+    {
+      "name": "experts",
+      "access": "read"
+    },
+    {
+      "name": "total",
+      "access": "read"
+    },
+    {
+      "name": "bias1",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "bias2",
+      "access": "read",
+      "optional": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "block_size",
+      "type": "int64_t",
+      "default": 1
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/moe_fused_dense_v1.h",
+    "symbol": "infini::ops::rules::moe_fused_dense",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "For each routed token/expert pair, compute gate/up = hidden @ w13[expert].T + optional bias1, rounded to hidden dtype; apply SiLU(gate)*up, rounded to hidden dtype; compute down = activated @ w2[expert].T + optional bias2, rounded to hidden dtype. Accumulate each token's expert results weighted by FP32 routing weights in FP32 and round output to hidden dtype. w13 stores gate rows before up rows. Routing/alignment buffers are read-only and must describe the same valid routes, grouping and block size. Output may alias hidden exactly; all other output overlaps are forbidden.",
+  "limits": "Positive shapes: hidden/output=(N,H), w13=(E,2M,H), w2=(E,H,M), weights/ids=(N,K). Hidden, matrices, biases and output share FP16/BF16; routing weights use FP32 and IDs/alignment use I32. Optional biases have shape (E,2M)/(E,H). Alignment capacity follows MoeAlignBlockSize; total is a vector of length one. IDs, sorted positions, expert-block IDs and total must be valid and mutually consistent. The pinned NVIDIA provider requires contiguous storage, H/M multiples of eight, E<=1024, matrix pointer alignment, int32 bounds and a caller-owned aligned workspace. The original host-replay requirement is retained; no device capture is claimed."
+}

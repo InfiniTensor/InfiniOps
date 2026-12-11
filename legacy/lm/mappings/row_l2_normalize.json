@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.row_l2_normalize", "version": 1, "overload": "Matrix.eps.out"},
+  "public_class": "RowL2Normalize",
+  "frozen_header_sha256": "a86c1aea0996508738a40b4ab858b21f72b29bd04fa0ece7965fd4435084cd85",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "row_l2_normalize/qualification.h", "symbol": "infini::ops::compat::native_qualification::row_l2_normalize_v1", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "eps", "type": "double"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {"eps": {"argument": "eps"}},
+      "execution": "native_overload"
+    }
+  ]
+}

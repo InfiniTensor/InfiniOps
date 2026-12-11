@@ -1,0 +1,27 @@
+{
+  "contract": "infini.gemm@1:Matrix.Matrix.out",
+  "component": {"header": "infini/ops/testing/gemm_suite.h", "fixture": "testing::BinaryCase", "runner": "testing::run_gemm_case", "device": "cpu"},
+  "cases": [
+    {
+      "name": "transposed_right_scaled_with_padded_output",
+      "a": {"values": [1, 2, 3, 4, 5, 6], "shape": [2, 3]},
+      "b": {"values": [1, 0, 2, 0, 1, 3], "shape": [2, 3]},
+      "y": {"values": [-37, -37, -37, -37, -37], "expected": [3.5, 5.5, -37, 8, 11.5], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {"alpha": 0.5, "trans_b": 1}
+    },
+    {
+      "name": "broadcast_rank_two_right_across_batches",
+      "a": {"values": [1, 0, 0, 1, 2, 0, 0, 2], "shape": [2, 2, 2]},
+      "b": {"values": [1, 2, 3, 4], "shape": [2, 2]},
+      "y": {"values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [1, 2, 3, 4, 2, 4, 6, 8], "shape": [2, 2, 2]},
+      "attributes": {}
+    },
+    {
+      "name": "transposed_left_with_column_major_right_and_output",
+      "a": {"values": [1, 4, 2, 5, 3, 6], "shape": [3, 2]},
+      "b": {"values": [1, 0, 2, 0, 1, 3], "shape": [3, 2], "strides": [1, 3]},
+      "y": {"values": [-37, -37, -37, -37, -37], "expected": [7, 16, -37, 11, 23], "shape": [2, 2], "strides": [1, 3]},
+      "attributes": {"trans_a": 1}
+    }
+  ]
+}

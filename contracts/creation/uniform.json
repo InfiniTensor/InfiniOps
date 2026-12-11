@@ -1,0 +1,27 @@
+{
+  "id": "infini.uniform",
+  "version": 1,
+  "cpp_name": "Uniform",
+  "functional_name": "uniform",
+  "overload": "Range.RuntimeRng.out",
+  "tensors": [{"name": "out", "access": "write"}],
+  "attributes": [
+    {"name": "from", "type": "double", "default": 0.0},
+    {"name": "to", "type": "double", "default": 1.0}
+  ],
+  "invocation": [
+    {"name": "seed", "type": "int64_t", "default": 0},
+    {"name": "offset", "type": "int64_t", "default": 0}
+  ],
+  "rule": {
+    "header": "infini/ops/rules/random_fill_v1.h",
+    "symbol": "infini::ops::rules::uniform",
+    "version": 1
+  },
+  "dtypes": ["float16", "bfloat16", "float32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Fill output with uniform samples from the requested range. A degenerate range fills its endpoint. Interpret seed as an unsigned 64-bit bit pattern and offset as a nonnegative per-invocation RNG position. Identical provider, geometry and RNG state reproduce samples.",
+  "limits": "Output is contiguous. Bounds and their span must fit the output dtype. The random sequence is provider-specific."
+}

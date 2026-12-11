@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaMoeFusedDenseConformance LANGUAGES CXX)
+include(../NvidiaUnaryConsumer.cmake)
+enable_testing()
+infiniops_add_nvidia_component_consumer(moe_fused_dense testing::run_nvidia_tensor_cases)

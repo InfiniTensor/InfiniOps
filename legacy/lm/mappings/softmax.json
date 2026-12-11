@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.softmax", "version": 1, "overload": "Tensor.out"},
+  "public_class": "Softmax",
+  "frozen_header_sha256": "980616b6cb8d1dfa39a29633b02523356faba0d0a6ec3360317c9dc6ce0ee9ec",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "reduction/qualification.h", "symbol": "infini::ops::compat::native_qualification::softmax_v1", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name":"input","type":"Tensor"},{"name":"dim","type":"int64_t"},{"name":"dtype","type":"std::optional<DataType>"},{"name":"out","type":"Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {"dim":{"argument":"dim"}},
+      "fixed_arguments": {"dtype": "The output Tensor defines the storage dtype; no separate casting request is needed."},
+      "execution": "native_overload"
+    }
+  ]
+}

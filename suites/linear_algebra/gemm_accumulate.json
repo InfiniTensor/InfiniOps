@@ -1,0 +1,34 @@
+{
+  "contract": "infini.gemm@1:Matrix.Matrix.accumulate.out",
+  "component": {"header": "infini/ops/testing/gemm_suite.h", "fixture": "testing::BinaryCase", "runner": "testing::run_gemm_accumulate_case", "device": "cpu"},
+  "cases": [
+    {
+      "name": "transposed_left_accumulates_into_padded_output",
+      "a": {"values": [1, 4, 2, 5, 3, 6], "shape": [3, 2]},
+      "b": {"values": [1, 0, 0, 1, 2, 3], "shape": [3, 2]},
+      "y": {"values": [2, 4, -37, 8, 16, -37], "expected": [2.5, 3.5, -37, 4, 3.5, -37], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {"alpha": 0.5, "beta": -0.5, "trans_a": true}
+    },
+    {
+      "name": "broadcast_right_and_overwrite_with_zero_beta",
+      "a": {"values": [1, 0, 0, 1, 2, 0, 0, 2], "shape": [2, 2, 2]},
+      "b": {"values": [1, 2, 3, 4], "shape": [2, 2]},
+      "y": {"values": [-7, -7, -7, -7, -7, -7, -7, -7], "expected": [1, 2, 3, 4, 2, 4, 6, 8], "shape": [2, 2, 2]},
+      "attributes": {}
+    },
+    {
+      "name": "zero_alpha_scales_only_the_output",
+      "a": {"values": [3, 4], "shape": [1, 2]},
+      "b": {"values": [5, 6], "shape": [2, 1]},
+      "y": {"values": [-7], "expected": [21], "shape": [1, 1]},
+      "attributes": {"alpha": 0, "beta": -3}
+    },
+    {
+      "name": "zero_batch_stride_and_transposed_right",
+      "a": {"values": [1, 2, 3, 4, 5, 6], "shape": [1, 2, 3], "strides": [0, 3, 1]},
+      "b": {"values": [1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1], "shape": [2, 2, 3]},
+      "y": {"values": [1, 1, 1, 1, -37, 2, 2, 2, 2, -37], "expected": [1.5, 4.5, 2.5, 5.5, -37, 4, 7, 7, 16, -37], "shape": [2, 2, 2], "strides": [5, 1, 2]},
+      "attributes": {"trans_b": true, "beta": 0.5}
+    }
+  ]
+}

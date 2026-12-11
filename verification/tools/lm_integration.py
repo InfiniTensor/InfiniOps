@@ -766,7 +766,7 @@ def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--sources", type=Path, default=VERIFICATION / ".cache/sources")
     result.add_argument(
-        "--source-lock", type=Path, default=VERIFICATION / "baseline/stack.lock.json"
+        "--source-lock", type=Path, default=VERIFICATION.parent / "profiles/infini_lm/inputs/stack.lock.json"
     )
     result.add_argument(
         "--deps", type=Path, default=VERIFICATION / ".cache/lm-deps-sources"

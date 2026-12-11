@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.pad_constant",
+    "version": 1,
+    "overload": "Floating.NonnegativePads.out"
+  },
+  "public_class": "Pad",
+  "frozen_header_sha256": "3f081a56b7996036f9b89c12c72152e33b011c35dc87462b4e8401feb54d8c8a",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "spatial/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::pad_constant_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "input",
+          "default": ""
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "pad",
+          "default": ""
+        },
+        {
+          "type": "std::string",
+          "name": "mode",
+          "default": ""
+        },
+        {
+          "type": "std::optional<double>",
+          "name": "value",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "out",
+          "default": ""
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "padding": {
+          "argument": "pad"
+        },
+        "value": {
+          "argument": "value",
+          "native_conversion": "infini::ops::compat::native_qualification::pad_fill_v1"
+        }
+      },
+      "derived_arguments": {
+        "mode": {
+          "symbol": "infini::ops::compat::native_qualification::pad_constant_mode_v1",
+          "inputs": [
+            "input"
+          ]
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

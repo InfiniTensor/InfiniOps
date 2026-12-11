@@ -1,0 +1,44 @@
+#include "launch.h"
+
+#include "native/cambricon/data_type_.h"
+
+namespace infini::ops::cambricon {
+namespace {
+
+constexpr std::size_t tile_size = 1024;
+__nram__ half gate[tile_size];
+__nram__ half up[tile_size];
+__nram__ half staged[tile_size];
+__nram__ float gate_f32[tile_size];
+__nram__ float sigmoid_f32[tile_size];
+
+__mlu_global__ void packed_staged_silu(const half *input, half *out,
+                                       std::size_t rows, std::size_t width) {
+  if (__is_mpu()) return;
+  const auto row_tiles = 1 + (width - 1) / tile_size;
+  for (std::size_t block = taskId; block < rows * row_tiles; block += taskDim) {
+    const auto row = block / row_tiles;
+    const auto col = block % row_tiles * tile_size;
+    const auto count = width - col < tile_size ? width - col : tile_size;
+    const auto bytes = count * sizeof(half);
+    __memcpy(gate, input + row * 2 * width + col, bytes, GDRAM2NRAM);
+    __memcpy(up, input + row * 2 * width + width + col, bytes, GDRAM2NRAM);
+    __bang_half2float(gate_f32, gate, count);
+    __bang_active_sigmoid(sigmoid_f32, gate_f32, count);
+    __bang_mul(sigmoid_f32, sigmoid_f32, gate_f32, count);
+    __bang_float2half(staged, sigmoid_f32, count);
+    __bang_mul(staged, staged, up, count);
+    __memcpy(out + row * width + col, staged, bytes, NRAM2GDRAM);
+  }
+}
+
+} // namespace
+
+cnrtRet_t launch_staged_silu(cnrtQueue_t queue, cnrtDim3_t grid, const void *input,
+                             void *out, std::size_t rows, std::size_t width) {
+  packed_staged_silu<<<grid, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<const half *>(input), static_cast<half *>(out), rows, width);
+  return cnrtGetLastError();
+}
+
+} // namespace infini::ops::cambricon

@@ -1,0 +1,116 @@
+{
+  "contract": "infini.per_channel_quant_i8@1:Tensor.Packed.Scale",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "row_scales_and_half_rounding",
+      "x": {
+        "values": [
+          -127,
+          -0.5,
+          0.5,
+          127,
+          -254,
+          -1,
+          1,
+          254
+        ],
+        "shape": [
+          2,
+          4
+        ]
+      },
+      "packed": {
+        "values": [
+          -99,
+          -99,
+          -99,
+          -99,
+          -99,
+          -99,
+          -99,
+          -99
+        ],
+        "shape": [
+          2,
+          4
+        ],
+        "expected": [
+          -127,
+          -1,
+          1,
+          127,
+          -127,
+          -1,
+          1,
+          127
+        ],
+        "dtype": "int8"
+      },
+      "scale": {
+        "values": [
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          1
+        ],
+        "expected": [
+          1,
+          2
+        ],
+        "atol": 0
+      },
+      "attributes": {}
+    },
+    {
+      "name": "zero_row_scale_floor",
+      "x": {
+        "values": [
+          0,
+          0
+        ],
+        "shape": [
+          1,
+          2
+        ]
+      },
+      "packed": {
+        "values": [
+          -99,
+          -99
+        ],
+        "shape": [
+          1,
+          2
+        ],
+        "expected": [
+          0,
+          0
+        ],
+        "dtype": "int8"
+      },
+      "scale": {
+        "values": [
+          -37
+        ],
+        "shape": [
+          1,
+          1
+        ],
+        "expected": [
+          1e-08
+        ],
+        "atol": 0
+      },
+      "attributes": {}
+    }
+  ]
+}

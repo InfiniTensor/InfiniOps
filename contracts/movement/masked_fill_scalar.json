@@ -1,0 +1,16 @@
+{
+  "id": "infini.masked_fill",
+  "version": 1,
+  "cpp_name": "MaskedFillScalar",
+  "functional_name": "masked_fill_scalar",
+  "overload": "Tensor.BoolTensor.Scalar.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "mask", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name": "value", "type": "double", "default": 0.0, "equality": "representation"}],
+  "rule": {"header": "infini/ops/rules/masked_fill_scalar_v1.h", "symbol": "infini::ops::rules::masked_fill_scalar", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64", "bool"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Broadcast the input and boolean mask over their trailing axes. At each output position store the scalar converted to the output dtype when the mask is true, otherwise copy the input value. The output dtype equals the input dtype. The mask never aliases the output.",
+  "limits": "The output shape is the broadcast result. A provider may accept exact input alias with matching shape and strides. Other output overlap is unsupported."
+}

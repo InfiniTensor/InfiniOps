@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "overrides": [
+    {
+      "operator": "cat",
+      "device": "nvidia",
+      "slot": 0,
+      "pinned_header_sha256": "87f5e17e66ae61b5e7a14043a6657ed994bbba8f7b58e23cb5dbd332a2b02468",
+      "header": "adapters/cat/nvidia_provider.h",
+      "concrete": "lm_cat::Nvidia"
+    }
+  ]
+}

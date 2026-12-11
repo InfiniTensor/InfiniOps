@@ -1,0 +1,28 @@
+{
+  "id": "infini.batch_norm_training",
+  "version": 1,
+  "cpp_name": "BatchNormTraining",
+  "functional_name": "batch_norm_training",
+  "overload": "NCHW.RunningStats.OptionalAffine.out",
+  "tensors": [
+    {"name": "input", "access": "read"},
+    {"name": "weight", "access": "read", "optional": true},
+    {"name": "bias", "access": "read", "optional": true},
+    {"name": "running_mean", "access": "readwrite"},
+    {"name": "running_variance", "access": "readwrite"},
+    {"name": "out", "access": "write"},
+    {"name": "saved_mean", "access": "write"},
+    {"name": "saved_invstd", "access": "write"}
+  ],
+  "attributes": [
+    {"name": "momentum", "type": "double", "default": 0.1},
+    {"name": "epsilon", "type": "double", "default": 0.00001}
+  ],
+  "rule": {"header": "infini/ops/rules/batch_norm_training_v1.h", "symbol": "infini::ops::rules::batch_norm_training", "version": 1},
+  "dtypes": ["float32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Normalize each channel across the batch and both spatial axes using population variance. Save the channel mean and reciprocal square root of population variance plus epsilon. Update running mean using the batch mean and running variance using the unbiased batch variance, each as (1-momentum) times the old value plus momentum times the new statistic. Apply optional channel weight and bias to the normalized result.",
+  "limits": "Nonempty rank-four NCHW FP32 input with more than one value per channel. Running and saved statistics and supplied affine operands are length-C FP32 vectors. Epsilon is positive and momentum is finite in [0,1]. Write views are disjoint from the read operands and from each other."
+}

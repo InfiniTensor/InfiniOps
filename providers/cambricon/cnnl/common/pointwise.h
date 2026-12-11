@@ -1,0 +1,124 @@
+#pragma once
+
+#include "runtime.h"
+
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <utility>
+#include <vector>
+
+namespace infini::ops::cambricon::cnnl {
+
+inline bool is_dense_broadcast(const Tensor &tensor) {
+  std::array<std::pair<Tensor::Stride, std::size_t>, CNNL_DIM_MAX> axes{};
+  std::size_t count = 0;
+  for (std::size_t dim = 0; dim < tensor.ndim(); ++dim) {
+    if (tensor.size(dim) > 1 && tensor.stride(dim) != 0)
+      axes[count++] = {tensor.stride(dim), tensor.size(dim)};
+  }
+  std::sort(axes.begin(), axes.begin() + count);
+  std::int64_t next_stride = 1;
+  for (std::size_t dim = 0; dim < count; ++dim) {
+    const auto [stride, extent] = axes[dim];
+    if (stride != next_stride)
+      return false;
+    next_stride *= extent;
+  }
+  return true;
+}
+
+inline std::size_t represented_extent(const Tensor &tensor, std::size_t axis_from_end) {
+  if (axis_from_end > tensor.ndim())
+    return 1;
+  const auto dim = tensor.ndim() - axis_from_end;
+  return tensor.stride(dim) == 0 ? 1 : tensor.size(dim);
+}
+
+inline bool can_use_pointwise(const Context &ctx, const Tensor &a, const Tensor &b,
+                              const Tensor &out) {
+  const auto dtype = out.dtype();
+  if (!ctx.stream || !out.numel() || out.numel() > INT_MAX || out.ndim() > CNNL_DIM_MAX ||
+      !out.IsContiguous() || a.ndim() > out.ndim() || b.ndim() > out.ndim() ||
+      (dtype != DataType::kFloat16 && dtype != DataType::kBFloat16 && dtype != DataType::kFloat32))
+    return false;
+  for (std::size_t axis = 1; axis <= out.ndim(); ++axis) {
+    const auto extent = out.size(out.ndim() - axis);
+    if (represented_extent(a, axis) != extent && represented_extent(b, axis) != extent)
+      return false;
+  }
+  int current = -1;
+  return cnrtGetDevice(&current) == cnrtSuccess && current == ctx.device.index() &&
+         is_dense_broadcast(a) && is_dense_broadcast(b);
+}
+
+struct OpTensorDeleter {
+  void operator()(cnnlOpTensorDescriptor_t desc) const noexcept {
+    (void)cnnlDestroyOpTensorDescriptor(desc);
+  }
+};
+
+template <class Contract> class PointwiseKernel final : public sdk::Kernel<Contract> {
+public:
+  PointwiseKernel(const Context &ctx, const typename Contract::Args &args,
+                  cnnlOpTensorDesc_t operation, float scale)
+      : handle_(create_handle<true>()),
+        a_(describe(args.input, args.out.ndim())), b_(describe(args.other, args.out.ndim())),
+        out_(describe(args.out, args.out.ndim())), scale_(scale) {
+    cnnlOpTensorDescriptor_t raw = nullptr;
+    const auto status = cnnlCreateOpTensorDescriptor(&raw);
+    op_.reset(raw);
+    check<true>(status == CNNL_STATUS_SUCCESS, "cnnlCreateOpTensorDescriptor");
+    check<true>(cnnlSetOpTensorDescriptor(op_.get(), operation, CNNL_DTYPE_FLOAT,
+                                        CNNL_PROPAGATE_NAN) == CNNL_STATUS_SUCCESS,
+                "cnnlSetOpTensorDescriptor");
+    bind_queue(ctx);
+    check<true>(cnnlGetOpTensorWorkspaceSize(handle_.get(), a_.get(), b_.get(), out_.get(),
+                                          &workspace_) == CNNL_STATUS_SUCCESS,
+                "cnnlGetOpTensorWorkspaceSize");
+  }
+
+  std::size_t workspace_size_in_bytes() const override { return workspace_; }
+  bool capture_safe() const override { return false; }
+
+  void execute(const Context &ctx, const typename Contract::Args &args,
+               const typename Contract::Attrs &) override {
+    bind_queue(ctx);
+    constexpr float one = 1.0f, zero = 0.0f;
+    check<true>(cnnlOpTensor(handle_.get(), op_.get(), &one, a_.get(), args.input.data(), &scale_,
+                            b_.get(), args.other.data(), ctx.workspace, workspace_, &zero,
+                            out_.get(), const_cast<void *>(args.out.data())) == CNNL_STATUS_SUCCESS,
+                "cnnlOpTensor");
+  }
+
+private:
+  void bind_queue(const Context &ctx) const {
+    check<true>(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(ctx.stream)) == CNNL_STATUS_SUCCESS,
+                "cnnlSetQueue for OpTensor");
+  }
+
+  static Descriptor describe(const Tensor &tensor, std::size_t output_rank) {
+    const auto rank = output_rank ? output_rank : 1;
+    std::vector<std::int64_t> shape(rank, 1), strides(rank, 1);
+    const auto leading = rank - tensor.ndim();
+    for (std::size_t dim = 0; dim < tensor.ndim(); ++dim) {
+      if (tensor.size(dim) > 1 && tensor.stride(dim) != 0) {
+        shape[leading + dim] = tensor.size(dim);
+        strides[leading + dim] = tensor.stride(dim);
+      }
+    }
+    for (std::size_t dim = rank - 1; dim > 0; --dim) {
+      if (shape[dim - 1] == 1)
+        strides[dim - 1] = strides[dim] * shape[dim];
+    }
+    return create_descriptor<true>(tensor.dtype(), static_cast<int>(rank), shape.data(), strides.data());
+  }
+
+  Handle handle_;
+  Descriptor a_, b_, out_;
+  std::unique_ptr<std::remove_pointer_t<cnnlOpTensorDescriptor_t>, OpTensorDeleter> op_;
+  float scale_;
+  std::size_t workspace_ = 0;
+};
+
+} // namespace infini::ops::cambricon::cnnl

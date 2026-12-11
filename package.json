@@ -1,6 +1,0 @@
-{
-  "name": "infiniops.builtin",
-  "defaults": {
-    "infini.add@1:Tensor.Tensor.alpha.out": "builtin.cpu.add.f32"
-  }
-}

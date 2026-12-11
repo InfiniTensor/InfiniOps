@@ -11,10 +11,11 @@ from .io import read_json, write_json
 def parser():
     result = argparse.ArgumentParser(prog="python -m conformance")
     commands = result.add_subparsers(dest="command", required=True)
+    source_lock = Path(__file__).resolve().parents[2] / "profiles/infini_lm/inputs/stack.lock.json"
     for verb in ("fetch", "check", "inventory"):
         command = commands.add_parser(verb)
         command.add_argument("--sources", default=".cache/sources")
-        command.add_argument("--lock", default="baseline/stack.lock.json")
+        command.add_argument("--lock", default=source_lock)
         command.add_argument("--output")
         if verb == "fetch":
             command.add_argument("--cache", default=".cache")
@@ -31,6 +32,7 @@ def parser():
     command.add_argument("--manifest", required=True)
     command.add_argument("--evidence", required=True)
     command.add_argument("--expected-manifest-fingerprint", required=True)
+    command.add_argument("--reports-root", type=Path)
     command.add_argument("--output", required=True)
     command = commands.add_parser("build-baseline")
     command.add_argument("--config", required=True)
@@ -124,6 +126,7 @@ def main(argv=None):
                 read_json(args.manifest),
                 read_json(args.evidence),
                 args.expected_manifest_fingerprint,
+                reports_root=args.reports_root,
             )
             exit_code = 0 if report["status"] == "RECORDS_COMPLETE" else 1
         if args.output:

@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.20)
+project(AscendRmsNormConsumer LANGUAGES CXX)
+option(INFINIOPS_TEST_LEGACY_RMS "Exercise the frozen Ascend RMSNorm slot" OFF)
+option(INFINIOPS_TEST_OLD_SDK "Build against the fixed original SDK" OFF)
+if(INFINIOPS_TEST_OLD_SDK OR INFINIOPS_TEST_LEGACY_RMS)
+  find_package(InfiniOps CONFIG REQUIRED)
+else()
+  find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_root "${CMAKE_CURRENT_LIST_DIR}/../..")
+set(_generate "${_root}/verification/generate_cuda_component_cases.py")
+set(_contract "${_root}/contracts/normalization/rms_norm.json")
+set(_suite "${_root}/suites/normalization/rms_norm.json")
+set(_cases "${CMAKE_CURRENT_BINARY_DIR}/cases.inc")
+add_custom_command(OUTPUT "${_cases}"
+  COMMAND "${Python3_EXECUTABLE}" -B "${_generate}" "${_root}/tools"
+    "${_contract}" "${_suite}" "${_cases}" testing::run_ascend_rms_case --fixture-calls
+  DEPENDS "${_generate}" "${_root}/tools/generate_suites.py" "${_contract}" "${_suite}"
+  VERBATIM)
+add_executable(ascend_rms_norm main.cc "${_cases}")
+target_include_directories(ascend_rms_norm PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+  "${_root}/include")
+target_link_libraries(ascend_rms_norm PRIVATE InfiniOps::infiniops)
+if(INFINIOPS_TEST_OLD_SDK OR INFINIOPS_TEST_LEGACY_RMS)
+  target_compile_definitions(ascend_rms_norm PRIVATE INFINIOPS_TEST_LEGACY_RMS)
+endif()
+if(INFINIOPS_TEST_OLD_SDK)
+  target_compile_definitions(ascend_rms_norm PRIVATE INFINIOPS_TEST_OLD_SDK)
+endif()

@@ -1,0 +1,134 @@
+{
+  "id": "infini.attention_with_kv_cache",
+  "version": 1,
+  "cpp_name": "FlashAttnWithKvcache",
+  "functional_name": "attention_with_kv_cache",
+  "overload": "OptionalAppend.OptionalPaged.Inference.out",
+  "tensors": [
+    {
+      "name": "q",
+      "access": "read"
+    },
+    {
+      "name": "k_cache",
+      "access": "readwrite"
+    },
+    {
+      "name": "v_cache",
+      "access": "readwrite"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    },
+    {
+      "name": "cache_seqlens",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "block_table",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "k",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "v",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "rotary_cos",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "rotary_sin",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "cache_batch_idx",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "cache_leftpad",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "alibi_slopes",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "softmax_lse",
+      "access": "write",
+      "optional": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "logical_kv_upper_bound",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "softmax_scale",
+      "type": "std::optional<double>",
+      "default": null
+    },
+    {
+      "name": "causal",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "name": "window_size",
+      "type": "std::vector<int64_t>",
+      "default": [
+        -1,
+        -1
+      ]
+    },
+    {
+      "name": "softcap",
+      "type": "double",
+      "default": 0,
+      "equality": "representation"
+    },
+    {
+      "name": "rotary_interleaved",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "name": "num_splits",
+      "type": "int64_t",
+      "default": 0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/flash_attn_with_kvcache_v1.h",
+    "symbol": "infini::ops::rules::flash_attn_with_kvcache",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Grouped-query inference softmax attention over dense or paged KV caches. Without append K/V, caches are read-only. With append K/V, write the new tokens at the supplied current lengths, attend to the updated cache, and leave caller length/index tensors unchanged. Other cache elements and padding are preserved. Default scale is 1/sqrt(D); causal and local windows use bottom-right query/KV alignment. Positive softcap applies cap*tanh(scaled_QK/cap) before the optional ALiBi distance bias. Optional LSE is FP32, with the FlashAttention +infinity sentinel for a fully masked row; such a row has zero output. Rotary tables rotate appended K at current length+i; Q uses those successive positions for causal/local attention, otherwise all Q use the current length. Interleaved or half-split rotary pairs are selected explicitly.",
+  "limits": "Q/out=(batch,Q,Hq,D), caches=(cache_rows,C,Hkv,D), or pages=(P,B,Hkv,D) with block_table=(batch,pages_per_sequence). Hq is a positive multiple of Hkv. Append K/V=(batch,N,Hkv,D) requires device int32 lengths, and cos/sin tables pair with append. Optional batch indices and leftpad are int32 per query batch. Dense batch_idx maps query batches to cache rows; it is not combined with a page table. Lengths default to cache capacity; otherwise they are nonnegative, the final length includes append N and fits capacity and any positive logical_kv_upper_bound. Leftpad does not exceed the valid end; only the valid interval participates. Page IDs and dense row IDs must be valid. Append destinations must not overlap across sequences. Rotary row bounds must cover all accessed positions. These device-data preconditions are not scanned by support queries. All output/append writes must be injective and disjoint from inputs and each other; read-only caches may alias each other. The public FP16/BF16/FP32 domain is independent of provider qualification. Pinned NVIDIA slot 0 remains read-only and rejects append, rotary, batch remapping, leftpad, ALiBi, LSE, scalar-length overload and nonzero softcap; it retains original layout, SM80, split and logical-bound constraints. No implicit fallback is added."
+}

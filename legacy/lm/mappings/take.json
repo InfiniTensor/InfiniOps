@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.take",
+    "version": 1,
+    "overload": "Tensor.Indices.out"
+  },
+  "public_class": "Take",
+  "frozen_header_sha256": "ea486d3d449520eb1469b3ab645c79b4d3bd2039fa8a57259423693500157b92",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "take/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::take_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "input",
+          "type": "Tensor"
+        },
+        {
+          "name": "index",
+          "type": "Tensor"
+        },
+        {
+          "name": "out",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "index": "index",
+        "out": "out"
+      },
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

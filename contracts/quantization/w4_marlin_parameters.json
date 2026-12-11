@@ -1,0 +1,61 @@
+{
+  "id": "infini.w4_marlin_parameters",
+  "version": 1,
+  "cpp_name": "W4MarlinParameters",
+  "functional_name": "w4_marlin_parameters",
+  "overload": "Checkpoint.MarlinV1.out",
+  "tensors": [
+    {
+      "name": "scales",
+      "access": "read"
+    },
+    {
+      "name": "scales_out",
+      "access": "write"
+    },
+    {
+      "name": "qzeros",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "zeros_out",
+      "access": "write",
+      "optional": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "scheme",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "size_k",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "group_size",
+      "type": "int64_t",
+      "default": -1
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/w4_marlin_v1.h",
+    "symbol": "infini::ops::rules::w4_marlin_parameters",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "int32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Bit-preserving parameter permutation for the named Marlin V1 W4A16 format. scheme 0 is AWQ; 1 is symmetric GPTQ. For single-group layouts (group_size=-1 or group_size>=K), scales are permuted in blocks of 32 by [2*i+j for i=0..3,j in 0,1,8,9,16,17,24,25]; otherwise blocks of 64 use i+8*j for i,j=0..7. AWQ zeros undo checkpoint nibble order, use the 64-element scale permutation and pack lanes in order 0,2,4,6,1,3,5,7. GPTQ has no zero buffers: the caller must already have validated its checkpoint zero+1=8.",
+  "limits": "scales/scales_out=(G,N) F16/BF16, optional AWQ qzeros/zeros_out=(G,N/8) I32. size_k is the logical K because scale shape alone cannot recover K; N is inferred. Outputs are disjoint from all reads and each other. G=K/group_size (or 1) for AWQ; GPTQ may hold a global scale table for partial-K. No dtype conversion or dequantized weight is produced. Pinned NVIDIA requires SM80+, K%128=0, groups -1/32/64/128, bounded Int32 indexing and the original contiguous/alignment restrictions. All three native operations retain capture_safe=false and explicit host replay; GEMM uses aligned external workspace with per-call lock reset."
+}

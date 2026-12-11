@@ -1,0 +1,30 @@
+{
+  "revision": "1ca4777610d77e9063fffdb975ab35da8466104d",
+  "scope": "Ascend ACLNN native slot 0; original files unchanged; old dispatch excluded",
+  "files": {
+    "src/native/ascend/common.h": "9f91c8387590b0284bc5c3f0e237362b8c12f3b6a8af1a0917d4d0e22051c048",
+    "src/native/ascend/data_type_.h": "12f4299b09531fc9ba46ca435c69988a11ba92a287bd92e1833f03799c51c405",
+    "src/native/ascend/device_.h": "217fba5d11214ba32c16005e0a3246f17db66626144c11f4af6cbae8ea3ee783",
+    "src/native/ascend/workspace_pool_.h": "2690dbfdabbd2b09f5b1805ee76b2ee4a3acf8dfe246472ff0884d89c070abf0",
+    "src/native/ascend/ops/add/kernel.h": "4984110d1fae1206506c44eb134d380dbe89e293f722f2f61551965ebbf3454f",
+    "src/native/ascend/ops/copy/kernel.h": "8fa214718b146087b82e1f2cb7ec1ead349ab8af17bb3a3e5e942faea6068223"
+  },
+  "rms_row_copy_fixture": {
+    "source": "src/native/ascend/ops/rms_norm/kernel.h",
+    "sha256": "c6d21d25cdb3c5699f0ee8f0b4cb70f748f1362cc998bfc0a93578dda479ef79"
+  },
+  "cann82_varlen_bsh": {
+    "header_sha256": "7155b94a01cf97b2dce4a393c49a5db43da8348004ef7cdf06fb25a49515b0cb"
+  },
+  "cann82_paged_kv": {
+    "source": "src/native/ascend/custom/reshape_and_cache_flash/op_kernel/reshape_and_cache_flash.cpp",
+    "source_sha256": "bea86b8471556a8bbc1b5e900c27dd1ecdaea6e04fb51d79a3c2c05df57ae540"
+  },
+  "cann82_rope": {
+    "source": "src/native/ascend/ops/rotary_embedding/kernel.h",
+    "source_sha256": "cdfd7ebc124a0f11f3ef81adccc198b098233a67d98c84c4b9d91a188c6c993f",
+    "adapted_sha256": "24d1713be9e05e4f762091223b1a185e3bf408956a8b5ef68fb9450c9251867e",
+    "header_sha256": "55c15c1eb76524465948c8a2103f1f580a4b450ca59c1d85cda9a732c74b17e1",
+    "opapi_sha256": "5edd511efaf6f2ccb7cb00b58d9c918668f7f0f504f5667384bf4205735cef79"
+  }
+}

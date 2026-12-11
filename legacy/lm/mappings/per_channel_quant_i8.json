@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.per_channel_quant_i8",
+    "version": 1,
+    "overload": "Tensor.Packed.Scale"
+  },
+  "public_class": "PerChannelQuantI8",
+  "frozen_header_sha256": "c0a20e697ef7f23ca158bfb62fed27738dd3b4921beb404ebd2c34282030f37a",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "quant_i8/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::quant_i8_storage_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "x",
+          "type": "Tensor"
+        },
+        {
+          "name": "packed",
+          "type": "Tensor"
+        },
+        {
+          "name": "scale",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "x": "x",
+        "packed": "packed",
+        "scale": "scale"
+      },
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

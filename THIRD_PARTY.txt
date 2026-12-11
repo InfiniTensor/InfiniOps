@@ -11,10 +11,108 @@ Pinned InfiniOps native migration package (optional LM recipe)
   Revision: 1ca4777610d77e9063fffdb975ab35da8466104d
   License: Apache-2.0, with original component notices retained.
   providers/lm_native/source-manifest.json records every imported source byte.
-  compatibility/infiniops-1ca4777/public-inputs.json records public declaration inputs.
+  legacy/frozen/infiniops-1ca4777/public-inputs.json records public declaration inputs.
   providers/lm_native/THIRD_PARTY.txt retains the donor's detailed upstream
   attribution, including InfiniCore, Marlin, FlashAttention and state/MoE ports.
   Its LICENSES directory is installed with the SDK without removing original notices.
+
+Pinned InfiniOps declarations for InfiniTensor compatibility
+  Direct source: https://github.com/InfiniTensor/InfiniOps
+  Revision: f43ba8c1174c1cce2a89b690932fe59787bc9361
+  License: Apache-2.0.
+  legacy/frozen/infiniops-f43ba8c/public-inputs.json identifies the public
+  declaration bytes from the fixed old ATen CPU SDK, including three headers
+  emitted by that revision's generator with the locked Torch 2.12 inputs.
+
+Cambricon CNNL Copy, GEMM, and Softmax providers
+  The descriptor preparation and submission adapt
+  src/native/cambricon/ops/{copy,softmax}/cnnl.h from the pinned InfiniOps
+  revision above, together with src/native/cambricon/ops/gemm/cnblas.h,
+  under the Apache-2.0 license.
+  CNNL and CNRT are provided by the selected Cambricon SDK.
+
+Cambricon BANG Add, Mul, Fill, KV write, Embedding, RMSNorm, and fused residual RMSNorm providers
+  The device translation units and their private helpers are verified against
+  the pinned InfiniOps revision above and compiled unchanged under Apache-2.0.
+  The host preparation and submission adapt the corresponding
+  src/native/cambricon/ops/{add,mul,fill,reshape_and_cache_flash,embedding,fused_add_rms_norm}/kernel.h
+  and src/native/cambricon/ops/rms_norm/rms_norm.h.
+  The triangular provider also uses the unchanged
+  src/native/cambricon/ops/tril/kernel.mlu and src/native/cambricon/dense_triangle.h.
+  The RoPE provider uses the unchanged src/native/cambricon/ops/rotary_embedding/kernel.mlu
+  and adapts the host launch from the sibling kernel.h.
+  The compiler and CNRT are provided by the selected Cambricon SDK.
+
+Hygon DTK TopkSoftmax source provider
+  The frozen src/native/cuda/ops/topk_softmax/kernel.cuh is used unchanged.
+  It includes portions of the vLLM CUDA topk_softmax implementation from
+  revision 2f75e7f712fb2a013ce05ff357d94135231c8ae2 (Apache-2.0).
+  Copyright 2024 The vLLM team.
+  Copyright 1993-2023 NVIDIA Corporation and affiliates.
+
+NVIDIA standalone CUDA RMSNorm provider
+  The disjoint-output device kernel and reduction use the hash-verified
+  src/native/cuda/ops/rms_norm/kernel.cuh from the pinned InfiniOps revision
+  above, under Apache-2.0. The CUDA toolkit provides CUB and the runtime.
+
+NVIDIA standalone CUDA recurrent and chunk gated delta providers
+  The unchanged device headers originate from InfiniCore revision
+  1ab85ef1d3c2bce49edf1fc73a5b48becaf7552e, as imported by the pinned
+  InfiniOps revision above. Copyright 2025 InfiniTensor. Each standalone
+  package includes and installs the original InfiniCore MIT notice.
+
+NVIDIA standalone CUDA Mamba selective scan provider
+  The device scan adapts the fixed InfiniOps import of InfiniCore revision
+  1ab85ef1d3c2bce49edf1fc73a5b48becaf7552e. Copyright 2025 InfiniTensor.
+  The standalone package includes and installs the original InfiniCore MIT notice.
+
+NVIDIA standalone CUDA Copy provider
+  The device kernel uses the hash-verified src/native/cuda/ops/copy/kernel.cuh
+  from the pinned InfiniOps revision above, under Apache-2.0.
+
+NVIDIA standalone CUDA packed rotary provider
+  The device kernel uses the hash-verified
+  src/native/cuda/ops/rotary_embedding/kernel.cuh from the pinned InfiniOps
+  revision above, under Apache-2.0.
+
+NVIDIA standalone CUDA Embedding provider
+  The device kernels use the hash-verified src/native/cuda/ops/embedding/kernel.cuh
+  from the pinned InfiniOps revision above, under Apache-2.0. The CUDA toolkit
+  provides CUB and the runtime.
+
+NVIDIA standalone CUDA scalar Fill provider
+  The device kernel uses the hash-verified src/native/cuda/ops/fill/kernel.cuh
+  from the pinned InfiniOps revision above, under Apache-2.0.
+
+NVIDIA standalone CUDA Cast provider
+  The launch and conversion logic adapt the hash-verified
+  src/native/cuda/nvidia/ops/cast/kernel.h and CUDA Caster from the pinned
+  InfiniOps revision above, under Apache-2.0.
+
+NVIDIA standalone CUDA Argmax provider
+  The CUDA kernels use the hash-verified src/native/cuda/nvidia/ops/argmax/kernel.cuh
+  from the pinned InfiniOps revision above, under Apache-2.0.
+
+NVIDIA standalone CUDA unary SiLU provider
+  The CUDA kernel uses the hash-verified src/native/cuda/ops/silu/kernel.cuh
+  from the pinned InfiniOps revision above, under Apache-2.0.
+
+NVIDIA standalone cuBLAS GEMM provider
+  The handle lifecycle uses the hash-verified
+  src/native/cuda/nvidia/ops/gemm/handle_owner.h from the pinned InfiniOps
+  revision above, under Apache-2.0. cuBLAS and the CUDA driver are NVIDIA dependencies.
+
+NVIDIA standalone CUTLASS grouped MoE provider
+  The CUDA kernel adapts the frozen InfiniOps MoE implementation, derived from
+  InfiniCore 1ab85ef1d3c2bce49edf1fc73a5b48becaf7552e under MIT. The package
+  uses the toolchain's CUTLASS headers (3.5.1 for the fixed A100 recipe) under
+  BSD-3-Clause. FlashAttention selects its own CUTLASS source independently.
+
+NVIDIA standalone cuBLAS separate-expert MoE provider
+  The CUDA submission adapts the frozen InfiniOps DeepSeek MoE
+  implementation, derived from InfiniCore
+  1ab85ef1d3c2bce49edf1fc73a5b48becaf7552e under MIT. It uses the same pinned
+  cuBLAS handle lifecycle as GEMM.
 
 NVIDIA LM recipe
   FlashAttention, its private CUTLASS and vLLM/Marlin sources are pinned by the

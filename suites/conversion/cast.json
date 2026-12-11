@@ -1,0 +1,18 @@
+{
+  "contract": "infini.cast@1:Tensor.out",
+  "component": {"header": "infini/ops/testing/unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_float_to_double_case", "device": "cpu"},
+  "cases": [
+    {
+      "name": "cast_reshape_contiguous_input_to_strided_output",
+      "input": {"values": [-3.25, 0, 1.5, 12.125], "shape": [4]},
+      "out": {"values": [-37, -37, -37, -37, -37, -37], "expected": [-3.25, 0, -37, 1.5, 12.125, -37], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {}
+    },
+    {
+      "name": "empty_output_preserves_storage",
+      "input": {"values": [11], "shape": [0]},
+      "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
+      "attributes": {}
+    }
+  ]
+}

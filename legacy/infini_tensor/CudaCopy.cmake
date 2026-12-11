@@ -1,0 +1,7 @@
+set(_cuda_copy_inventory "${CMAKE_CURRENT_LIST_DIR}/cuda-copy-inventory.json")
+set(_cuda_copy_dispatch "${CMAKE_CURRENT_LIST_DIR}/cuda-copy-dispatch.json")
+list(APPEND _infinitensor_extra_inventory_arguments --inventory "${_cuda_copy_inventory}")
+list(APPEND _infinitensor_extra_inventory_inputs "${_cuda_copy_inventory}")
+list(APPEND _infinitensor_extra_dispatch_arguments --profile "${_cuda_copy_dispatch}")
+list(APPEND _infinitensor_extra_dispatch_inputs "${_cuda_copy_dispatch}")
+list(APPEND _infinitensor_dispatch_operators Copy)

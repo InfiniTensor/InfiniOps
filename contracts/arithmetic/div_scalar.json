@@ -1,0 +1,9 @@
+{
+  "id": "infini.div", "version": 1, "cpp_name": "DivScalar", "functional_name": "div_scalar", "overload": "Tensor.Scalar.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name": "divisor", "type": "double", "default": 1.0, "equality": "representation"}],
+  "rule": {"header": "infini/ops/rules/unary_pointwise_v1.h", "symbol": "infini::ops::rules::unary_pointwise", "version": 1},
+  "dtypes": ["float32"], "devices": ["any"], "strides": "nonnegative", "output_aliasing": "disjoint",
+  "semantics": "Divide each input value by the scalar in FP32.",
+  "limits": "Input and output must have identical shapes and disjoint storage. Providers declare supported divisors."
+}

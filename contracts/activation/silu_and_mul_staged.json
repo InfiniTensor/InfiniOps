@@ -1,0 +1,16 @@
+{
+  "id": "infini.silu_and_mul_staged",
+  "version": 1,
+  "cpp_name": "SiluAndMulStaged",
+  "functional_name": "silu_and_mul_staged",
+  "overload": "PackedTensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/silu_and_mul_v1.h", "symbol": "infini::ops::rules::silu_and_mul", "version": 1},
+  "dtypes": ["float16"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Split the final input dimension into equal gate and value halves. Apply the selected provider's FP32 sigmoid approximation to the gate, multiply by the FP32 gate, and round to FP16. Multiply that rounded value by the value half and round to FP16. Sigmoid approximation, including saturation and exceptional values, belongs to the selected provider.",
+  "limits": "Input and output have equal dtype and leading dimensions. Input final extent is twice the output final extent. The output has non-overlapping logical elements and disjoint storage from input. Empty tensors perform no writes. Device launch limits belong to the selected provider."
+}

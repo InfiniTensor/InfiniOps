@@ -1,0 +1,51 @@
+{
+  "id": "infini.layer_norm",
+  "version": 1,
+  "cpp_name": "LayerNorm",
+  "functional_name": "layer_norm",
+  "overload": "Tensor.Weight.OptionalBias.out",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "weight",
+      "access": "read"
+    },
+    {
+      "name": "bias",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "eps",
+      "type": "float",
+      "default": 0.00001,
+      "equality": "representation"
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/layer_norm_v1.h",
+    "symbol": "infini::ops::rules::layer_norm",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Normalize the last axis with its population mean and variance, then scale by weight and optionally add bias. Output shape and dtype match input. Epsilon is finite and nonnegative. Parameters have one dimension matching the last axis. Exact input/output alias is legal. The prepared plan binds epsilon and optional bias presence and metadata.",
+  "limits": "The output is disjoint from parameters. The pinned NVIDIA provider supports rank one through eight with FP32 accumulation, nonnegative strides and non-overlapping output, subject to native device and indexing limits."
+}

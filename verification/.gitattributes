@@ -1,3 +1,2 @@
-* text=auto eol=lf
-baseline/*.json -text -whitespace
-evidence/** -text -whitespace
+baseline/*.json -whitespace
+evidence/** -whitespace

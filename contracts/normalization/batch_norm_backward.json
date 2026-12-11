@@ -1,0 +1,17 @@
+{
+  "id": "infini.batch_norm_backward", "version": 1, "cpp_name": "BatchNormBackward",
+  "functional_name": "batch_norm_backward", "overload": "NCHW.SavedStats.OptionalOutputs",
+  "tensors": [
+    {"name": "grad_out", "access": "read"}, {"name": "input", "access": "read"},
+    {"name": "saved_mean", "access": "read"}, {"name": "saved_invstd", "access": "read"},
+    {"name": "weight", "access": "read", "optional": true},
+    {"name": "grad_input", "access": "write", "optional": true},
+    {"name": "grad_weight", "access": "write", "optional": true},
+    {"name": "grad_bias", "access": "write", "optional": true}
+  ],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/batch_norm_training_v1.h", "symbol": "infini::ops::rules::batch_norm_backward", "version": 1},
+  "dtypes": ["float32"], "devices": ["any"], "strides": "nonnegative", "output_aliasing": "disjoint",
+  "semantics": "Compute the requested gradients for training BatchNorm using saved population mean and reciprocal standard deviation. Reduce over batch and spatial axes per channel. Use one as the weight when the affine weight is absent.",
+  "limits": "FP32 NCHW input and grad_out with more than one value per channel, and length-C saved statistics, optional weight and parameter gradients. Grad input has the input shape. Outputs are disjoint from inputs and from each other."
+}

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendCopyConformance LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(ascend_copy main.cc)
+target_link_libraries(ascend_copy PRIVATE InfiniOps::infiniops)
+include("${CMAKE_CURRENT_LIST_DIR}/../copy_common/Suites.cmake")
+infiniops_attach_copy_cases(ascend_copy)

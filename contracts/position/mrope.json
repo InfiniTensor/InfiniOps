@@ -1,0 +1,89 @@
+{
+  "id": "infini.mrope",
+  "version": 1,
+  "cpp_name": "Mrope",
+  "functional_name": "mrope",
+  "overload": "Query.Key.AxisPositions.DualOutput",
+  "tensors": [
+    {
+      "name": "q",
+      "access": "read"
+    },
+    {
+      "name": "k",
+      "access": "read"
+    },
+    {
+      "name": "cos",
+      "access": "read"
+    },
+    {
+      "name": "sin",
+      "access": "read"
+    },
+    {
+      "name": "p",
+      "access": "read"
+    },
+    {
+      "name": "qo",
+      "access": "write"
+    },
+    {
+      "name": "ko",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "head_size",
+      "type": "int",
+      "default": 14
+    },
+    {
+      "name": "rotary_dim",
+      "type": "int",
+      "default": 12
+    },
+    {
+      "name": "sections_t",
+      "type": "int",
+      "default": 2
+    },
+    {
+      "name": "sections_h",
+      "type": "int",
+      "default": 2
+    },
+    {
+      "name": "sections_w",
+      "type": "int",
+      "default": 2
+    },
+    {
+      "name": "interleaved",
+      "type": "bool",
+      "default": false
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/mrope_v1.h",
+    "symbol": "infini::ops::rules::mrope",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "float64",
+    "int32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Rotate the leading rotary_dim coordinates in each query and key head using split-half pairs and temporal, height and width positions. Section lengths sum to rotary_dim/2. In contiguous mode pair indices select consecutive temporal, height and width sections. In interleaved mode height uses eligible indices 1 modulo 3 and width uses eligible indices 2 modulo 3, with remaining indices temporal. Copy the unrotated suffix. A rank-one position vector is shared by all axes. Out-of-table positions select row zero as in the pinned implementation. Each output may exactly alias its corresponding input, subject to disjoint query/key writes and read dependencies.",
+  "limits": "Inputs and outputs have rank two with hidden sizes divisible by head_size. Sine and cosine are matching-dtype rank-two tables with rotary_dim/2 columns. Axis positions are int32 or int64 with shape (tokens) or (3,tokens). Outputs are disjoint from tables and positions. The pinned NVIDIA provider requires contiguous head coordinates and retains the original host replay capture qualification."
+}

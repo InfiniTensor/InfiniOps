@@ -1,0 +1,16 @@
+{
+  "contract": "infini.vocab_cross_entropy_backward@1:Matrix.Int64Targets.SavedStatistics.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "two_equal_logits",
+      "logits": {"shape": [1, 2], "dtype": "float32", "values": [3, 3]},
+      "targets": {"shape": [1], "dtype": "int64", "values": [1]},
+      "row_max": {"shape": [1], "dtype": "float32", "values": [3]},
+      "inverse_sum": {"shape": [1], "dtype": "float32", "values": [0.5]},
+      "grad_loss": {"shape": [1], "dtype": "float32", "values": [2]},
+      "grad_logits": {"shape": [1, 2], "dtype": "float32", "values": [0, 0], "expected": [1, -1]},
+      "attributes": {}
+    }
+  ]
+}

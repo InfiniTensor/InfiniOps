@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.per_tensor_quant_i8",
+    "version": 1,
+    "overload": "Tensor.Packed.Scale"
+  },
+  "public_class": "PerTensorQuantI8",
+  "frozen_header_sha256": "f126efbb44f29508939578b30b329f52fb052124666fec90dd9c5bbc2980d0d6",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "quant_i8/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::per_tensor_quant_i8_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "x",
+          "type": "Tensor"
+        },
+        {
+          "name": "packed",
+          "type": "Tensor"
+        },
+        {
+          "name": "scale",
+          "type": "Tensor"
+        },
+        {
+          "name": "zero",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "is_static",
+          "type": "bool"
+        }
+      ],
+      "canonical_arguments": {
+        "x": "x",
+        "packed": "packed",
+        "scale": "scale"
+      },
+      "canonical_attributes": {
+        "is_static": {
+          "argument": "is_static"
+        }
+      },
+      "fixed_arguments": {
+        "zero": "The frozen symmetric provider rejects zero points. The modern symmetric contract has no zero-point operand."
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

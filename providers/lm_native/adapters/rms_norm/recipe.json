@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "transformation_version": 2,
+  "revision": "1ca4777610d77e9063fffdb975ab35da8466104d",
+  "default_enabled": true,
+  "default_prepared_metadata": true,
+  "operator": "RmsNorm",
+  "full_overload_hash": "514d0712d8a0ba3e38eb11e2e80d8046f715616b7e0fee0bdd0a3897945d5c36",
+  "native_inputs": {
+    "src/native/cpu/ops/rms_norm/rms_norm.h": "9539bd330d86eb119996726ef4861588b1d788cc288cc71f589eed2875572c0d",
+    "src/native/cuda/ops/rms_norm/kernel.h": "3794a16b8d72a97522051488043455e5effedb352b19d29d49a04744b704971e",
+    "src/native/cuda/ops/rms_norm/kernel.cuh": "9402d9af0fe27a8c708b32ffc298e655ebd73d6cf4c6cf747b857916e7fde746",
+    "src/native/cuda/nvidia/ops/rms_norm/kernel.h": "e742e47639a758bbf26ef4253ba68413ac0cd55b99db04df05762c37d3326e1c"
+  },
+  "public_inputs": {
+    "src/base/rms_norm.h": "bdd7d18c2c3c62d02fe2682ac3ec3ad568e99ff7cd81d299801cd6825920aa21"
+  }
+}

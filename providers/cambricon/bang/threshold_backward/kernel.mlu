@@ -1,0 +1,30 @@
+#include <bang.h>
+#include <cnrt.h>
+#include <stdexcept>
+#include "launch.h"
+namespace {
+__mlu_global__ void threshold_kernel(const float* grad,const float* input,float* output,int n){
+ __nram__ float g[256]; __nram__ float x[256]; __nram__ float y[256];
+ for(int start=taskId*256;start<n;start+=taskDim*256){
+  int count=(n-start<256)?n-start:256;
+  __memcpy(g,grad+start,count*sizeof(float),GDRAM2NRAM);
+  __memcpy(x,input+start,count*sizeof(float),GDRAM2NRAM);
+  for(int i=0;i<count;++i)y[i]=x[i]<=0.f?0.f:g[i];
+  __memcpy(output+start,y,count*sizeof(float),NRAM2GDRAM);
+ }
+}
+}
+__mlu_global__ void threshold_bf16(const unsigned short* grad,const unsigned short* input,unsigned short* output,int n){
+ __nram__ unsigned short g[256],x[256],y[256];
+ for(int start=taskId*256;start<n;start+=taskDim*256){
+  int count=(n-start<256)?n-start:256;
+  __memcpy(g,grad+start,count*2,GDRAM2NRAM); __memcpy(x,input+start,count*2,GDRAM2NRAM);
+  for(int i=0;i<count;++i){unsigned short bits=x[i],magnitude=bits&0x7fff; bool zero=magnitude==0; bool nonpositive=(bits&0x8000)&&magnitude<=0x7f80; y[i]=(zero||nonpositive)?0:g[i];}
+  __memcpy(output+start,y,count*2,NRAM2GDRAM);
+ }
+}
+void launch_cambricon_threshold_backward(const void* g,const void* x,void* out,int n,int dtype,cnrtQueue_t queue){
+ const cnrtDim3_t dim={4,16,1}; if(dtype) threshold_bf16<<<dim,cnrtFuncTypeUnion1,queue>>>(static_cast<const unsigned short*>(g),static_cast<const unsigned short*>(x),static_cast<unsigned short*>(out),n); else threshold_kernel<<<dim,cnrtFuncTypeUnion1,queue>>>(static_cast<const float*>(g),static_cast<const float*>(x),static_cast<float*>(out),n);
+ if(cnrtGetLastError()!=cnrtSuccess)throw std::runtime_error("Cambricon threshold backward launch failed");
+}
+

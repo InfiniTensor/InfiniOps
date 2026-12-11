@@ -1,0 +1,48 @@
+{
+  "id": "infini.reshape_and_cache_flash",
+  "version": 1,
+  "cpp_name": "ReshapeAndCacheFlash",
+  "functional_name": "reshape_and_cache_flash",
+  "overload": "Tokens.Slots.InplaceCache",
+  "tensors": [
+    {
+      "name": "key",
+      "access": "read"
+    },
+    {
+      "name": "value",
+      "access": "read"
+    },
+    {
+      "name": "slot_mapping",
+      "access": "read"
+    },
+    {
+      "name": "key_cache",
+      "access": "readwrite"
+    },
+    {
+      "name": "value_cache",
+      "access": "readwrite"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/reshape_and_cache_flash_v1.h",
+    "symbol": "infini::ops::rules::reshape_and_cache_flash",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Copy key[t,h,d] and value[t,h,d] to the corresponding cache slot. Negative slot IDs skip the token. All untouched cache elements, padding and input buffers are preserved. Only same-precision auto-mode cache storage is represented; no scale input or quantization is implied.",
+  "limits": "key/value=(T,H,D), slots=(N), N<=T, caches=(P,B,H,D); H,D,B positive. Slots use int64. Nonnegative slots must be unique and less than P*B; these device-data preconditions are not inspected by metadata-only support queries. Cache views must be injective and disjoint from each other and all inputs. Preparation does not read slots or modify cache; execution reads live addresses and current slot values on the supplied stream, without synchronization or fallback. The selected provider reports layout support and the prepared plan reports Graph capture eligibility."
+}

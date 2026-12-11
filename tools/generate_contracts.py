@@ -1,16 +1,84 @@
 #!/usr/bin/env python3
-"""Compile a strict binary-broadcast catalog (zero or one double attribute).
+"""Compile typed tensor contracts with versioned pure C++ validation rules.
 
-This is a deliberately bounded type/rule subset, not the complete LM schema.
-Public identities, generated names and package default policies must be unique.
+The original binary-broadcast schema remains byte-stable. Rule extensions declare
+metadata constraints in a versioned C++ function; the JSON is not a program.
 """
 
 import argparse
 import hashlib
+import importlib.util
 import json
-import math
 from pathlib import Path
 import re
+
+_device_spec = importlib.util.spec_from_file_location(
+    "_infiniops_device_catalog", Path(__file__).resolve().with_name("device_catalog.py")
+)
+_device_catalog = importlib.util.module_from_spec(_device_spec)
+_device_spec.loader.exec_module(_device_catalog)
+cpp_enum = _device_catalog.cpp_enum
+device_names = _device_catalog.device_names
+
+
+RULE_DTYPES = {
+    "bool": "kBool",
+    "float16": "kFloat16",
+    "bfloat16": "kBFloat16",
+    "float32": "kFloat32",
+    "float64": "kFloat64",
+    "int8": "kInt8",
+    "int16": "kInt16",
+    "int32": "kInt32",
+    "int64": "kInt64",
+    "uint8": "kUInt8",
+    "uint16": "kUInt16",
+    "uint32": "kUInt32",
+    "uint64": "kUInt64",
+}
+ATTRIBUTE_TYPES = {
+    "float", "double", "bool", "int", "int64_t", "std::optional<int>",
+    "std::optional<int64_t>", "std::optional<float>", "std::optional<double>",
+    "std::vector<int64_t>", "std::optional<std::vector<int64_t>>",
+}
+
+
+def functional_args_overloads(cls, fn):
+    """Named tensor bundles avoid long positional calls without new dispatch."""
+    return f'''using {cls}Args = contracts::{cls}::Args;
+inline Support can_prepare_{fn}(const Context& ctx, const {cls}Args& args,
+                                {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  return sdk::global_registry().can_prepare<contracts::{cls}>(ctx, args, attrs, policy);
+}}
+inline {cls}Plan prepare_{fn}_args(const Context& ctx, const {cls}Args& args,
+                              {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  return sdk::global_registry().prepare<contracts::{cls}>(ctx, args, attrs, policy);
+}}
+inline void {fn}_args(const Context& ctx, const {cls}Args& args,
+                 {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  auto plan = prepare_{fn}_args(ctx, args, attrs, policy);
+  plan.call(ctx, args);
+}}
+'''
+
+
+def attribute_literal(cpp_type, value):
+    if cpp_type == "std::vector<int64_t>" and isinstance(value, list):
+        return cpp_type + "{" + ", ".join(attribute_literal("int64_t", item) for item in value) + "}"
+    if cpp_type.startswith("std::optional<"):
+        if value is None:
+            return "std::nullopt"
+        inner = attribute_literal(cpp_type[len("std::optional<"):-1], value)
+        return f"{cpp_type}{{{inner}}}"
+    if cpp_type == "bool" and type(value) is bool:
+        return "true" if value else "false"
+    if cpp_type == "int" and type(value) is int and -(1 << 31) <= value < (1 << 31):
+        return "(-2147483647 - 1)" if value == -(1 << 31) else str(value)
+    if cpp_type == "int64_t" and type(value) is int and -(1 << 63) <= value < (1 << 63):
+        return "(-9223372036854775807LL - 1LL)" if value == -(1 << 63) else f"{value}LL"
+    if cpp_type in ("float", "double") and type(value) in (int, float) and abs(value) <= 3.4028234663852886e38:
+        return repr(float(value)) + ("f" if cpp_type == "float" else "")
+    raise ValueError(f"attribute value outside {cpp_type} domain")
 
 
 def unique_object(pairs):
@@ -31,6 +99,11 @@ def read_json(path):
 def contract_key(spec):
     return f"{spec['id']}@{spec['version']}:{spec['overload']}"
 
+def tensor_cpp_type(tensor):
+    if tensor.get("list", False):
+        return "std::vector<Tensor>"
+    return "std::optional<Tensor>" if tensor.get("optional", False) else "Tensor"
+
 
 def read_contract(path):
     spec = read_json(path)
@@ -50,7 +123,7 @@ def read_contract(path):
         "semantics",
         "limits",
     }
-    if not isinstance(spec, dict) or set(spec) != expected:
+    if not isinstance(spec, dict) or set(spec) - {"invocation"} != expected:
         raise ValueError("unknown or missing contract fields")
     if type(spec["version"]) is not int or spec["version"] < 1:
         raise ValueError("invalid contract version")
@@ -62,32 +135,90 @@ def read_contract(path):
         r"[A-Za-z_0-9.]+", spec["overload"]
     ):
         raise ValueError("invalid overload ID")
+    extension = isinstance(spec["rule"], dict)
+    invocation = spec.get("invocation", [])
+    if "invocation" in spec and (not extension or not isinstance(invocation, list) or not invocation):
+        raise ValueError("invocation fields require a versioned rule")
+    for field in invocation:
+        if (not isinstance(field, dict) or set(field) != {"name", "type", "default"}
+            or not isinstance(field["type"], str)
+            or field["type"] not in {"bool", "int", "int64_t", "float", "double",
+                                     "std::optional<int64_t>", "std::optional<double>"}):
+            raise ValueError("unsupported invocation scalar")
+        attribute_literal(field["type"], field["default"])
     if (
         not isinstance(spec["tensors"], list)
-        or len(spec["tensors"]) != 3
+        or not spec["tensors"]
         or not isinstance(spec["attributes"], list)
-        or len(spec["attributes"]) > 1
-    ):
-        raise ValueError(
-            "binary contracts require three tensors and zero or one attribute"
+        or (
+            not extension and (len(spec["tensors"]) != 3 or len(spec["attributes"]) > 1)
         )
+    ):
+        raise ValueError("invalid tensor or attribute cardinality")
     for tensor in spec["tensors"]:
-        if not isinstance(tensor, dict) or set(tensor) != {"name", "access"}:
+        if (
+            not isinstance(tensor, dict)
+            or set(tensor) - {"optional", "list", "placement"} != {"name", "access"}
+            or ("placement" in tensor and (not extension or tensor.get("list", False) or
+                tensor["access"] != "read" or tensor["placement"] not in ("host", "host_or_execution")))
+            or ("optional" in tensor and (
+                not extension or type(tensor["optional"]) is not bool))
+            or ("list" in tensor and (not extension or type(tensor["list"]) is not bool))
+            or (tensor.get("list", False) and tensor.get("optional", False))
+            or tensor["access"] not in ("read", "write", "readwrite")
+        ):
             raise ValueError("unsupported tensor fields")
     for attr in spec["attributes"]:
         if (
             not isinstance(attr, dict)
-            or set(attr) != {"name", "type", "default"}
-            or attr["type"] != "double"
+            or set(attr) - {"equality"} != {"name", "type", "default"}
+            or not isinstance(attr["type"], str)
+            or attr["type"] not in (ATTRIBUTE_TYPES if extension else ("double",))
         ):
             raise ValueError("unsupported attribute type or fields")
-        if (
-            type(attr["default"]) not in (float, int)
-            or not math.isfinite(attr["default"])
-            or abs(attr["default"]) > 3.4028234663852886e38
+        if "equality" in attr and (
+            not extension or attr["type"] not in ("float", "double")
+            or attr["equality"] != "representation"
         ):
-            raise ValueError("attribute default is outside finite float32 range")
-    if (
+            raise ValueError("unsupported attribute equality policy")
+        attribute_literal(attr["type"], attr["default"])
+    if extension:
+        rule = spec["rule"]
+        if (
+            set(rule) != {"header", "symbol", "version"}
+            or type(rule["version"]) is not int
+            or rule["version"] < 1
+            or not isinstance(rule["header"], str)
+            or not re.fullmatch(
+                r"[A-Za-z_][A-Za-z_0-9]*(?:/[A-Za-z_][A-Za-z_0-9]*)*\.h", rule["header"]
+            )
+            or not isinstance(rule["symbol"], str)
+            or not re.fullmatch(
+                r"[A-Za-z_][A-Za-z_0-9]*(?:::[A-Za-z_][A-Za-z_0-9]*)+", rule["symbol"]
+            )
+        ):
+            raise ValueError("invalid versioned validation rule reference")
+        for field, allowed in (
+            ("dtypes", RULE_DTYPES),
+            ("devices", set(device_names()) | {"any"}),
+        ):
+            values = spec[field]
+            if (
+                not isinstance(values, list)
+                or not values
+                or any(not isinstance(x, str) or x not in allowed for x in values)
+                or len(set(values)) != len(values)
+            ):
+                raise ValueError("invalid rule type/device domain")
+        if "any" in spec["devices"] and spec["devices"] != ["any"]:
+            raise ValueError("device-agnostic domain cannot mix any with named devices")
+        if spec["strides"] != "nonnegative" or spec["output_aliasing"] not in (
+            "disjoint",
+            "disjoint_or_exact_input",
+            "overlap_with_input_snapshot",
+        ):
+            raise ValueError("unsupported rule storage policy")
+    elif (
         spec["rule"] != "binary_broadcast"
         or spec["dtypes"] != ["float32"]
         or spec["devices"] != ["cpu"]
@@ -104,6 +235,7 @@ def read_contract(path):
         spec["functional_name"],
         *[t["name"] for t in spec["tensors"]],
         *[a["name"] for a in spec["attributes"]],
+        *[a["name"] for a in invocation],
     ]
     if any(
         not isinstance(name, str)
@@ -112,9 +244,19 @@ def read_contract(path):
         for name in names
     ):
         raise ValueError("invalid or reserved C++ identifier")
-    arguments = [x["name"] for x in spec["tensors"] + spec["attributes"]]
+    arguments = [x["name"] for x in spec["tensors"] + spec["attributes"] + invocation]
     if len(set(arguments)) != len(arguments):
         raise ValueError("duplicate argument name")
+    if set(arguments) & {
+        "rhs",
+        "ctx",
+        "attrs",
+        "policy",
+        "plan",
+        "registry",
+        "provider",
+    }:
+        raise ValueError("argument name conflicts with generated interface bindings")
     if not isinstance(spec["semantics"], str) or not isinstance(spec["limits"], str):
         raise ValueError("semantics and limits must be strings")
     return spec
@@ -126,11 +268,18 @@ def write_changed(path, text):
         path.write_text(text, encoding="utf-8")
 
 
+def canonical_contract(spec):
+    return json.dumps(spec, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
 def emit(spec, source_name, output):
-    canonical = json.dumps(spec, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    canonical = canonical_contract(spec)
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     cls, fn = spec["cpp_name"], spec["functional_name"]
     names = [x["name"] for x in spec["tensors"]]
+    if isinstance(spec["rule"], dict):
+        emit_extension(spec, source_name, output, digest)
+        return
     first, second, out = names
     attr = spec["attributes"][0] if spec["attributes"] else None
     fields = f"double {attr['name']} = {float(attr['default'])!r};" if attr else ""
@@ -167,7 +316,7 @@ struct {cls} {{
 namespace infini::ops::functional {{
 using {cls}Attrs = contracts::{cls}::Attrs;
 using {cls}Plan = sdk::Plan<contracts::{cls}>;
-inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
+{functional_args_overloads(cls, fn)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
                               {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
   return sdk::global_registry().prepare<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, policy);
 }}
@@ -179,6 +328,161 @@ inline void {fn}(const Context& ctx, {params},
 }} // namespace infini::ops::functional
 '''
     write_changed(output / f"{fn}.h", text)
+    write_changed(output / f"{fn}.contract.json", canonical + "\n")
+
+
+def emit_extension(spec, source_name, output, digest):
+    """No operator-name dispatch: a typed rule owns its pure validation."""
+    cls, fn = spec["cpp_name"], spec["functional_name"]
+    names = [t["name"] for t in spec["tensors"]]
+    invocation = spec.get("invocation", [])
+    fields = "\n    ".join(
+        f"{a['type']} {a['name']} = {attribute_literal(a['type'], a['default'])};"
+        for a in spec["attributes"]
+    )
+    comparisons = []
+    for attribute in spec["attributes"]:
+        name = attribute["name"]
+        if attribute.get("equality") == "representation":
+            comparisons.append(f"std::memcmp(&{name}, &rhs.{name}, sizeof({name})) == 0")
+        else:
+            comparisons.append(f"{name} == rhs.{name}")
+    equals = " && ".join(comparisons) or "true"
+    equality_header = ("#include <cstring>\n" if any(
+        a.get("equality") == "representation" for a in spec["attributes"]
+    ) else "")
+    rhs = "rhs" if spec["attributes"] else "/*rhs*/"
+    # Only the synchronous functional parameters borrow. Public Args still
+    # owns each RT TensorView and Plan retains its independent metadata.
+    has_optional = any(t.get("optional", False) for t in spec["tensors"])
+    has_list = any(t.get("list", False) for t in spec["tensors"])
+    composite_metadata = has_optional or has_list
+    params = ", ".join(f"const {tensor_cpp_type(t)}& {t['name']}" for t in spec["tensors"])
+    metadata_fields, metadata_values, metadata_matches, tensor_pointers = [], [], [], []
+    for i, tensor in enumerate(spec["tensors"]):
+        name = tensor["name"]
+        optional = tensor.get("optional", False)
+        stored = f"std::get<{i}>(stored)" if composite_metadata else f"stored[{i}]"
+        if tensor.get("list", False):
+            metadata_fields.append("TensorListMetadata")
+            metadata_values.append(f"tensor_list_metadata(args.{name})")
+            metadata_matches.append(f"matches_tensor_list_metadata(args.{name}, {stored})")
+            continue
+        metadata_fields.append("std::optional<TensorMetadata>" if optional else "TensorMetadata")
+        metadata_values.append(
+            f"args.{name} ? std::optional<TensorMetadata>(*args.{name}) : std::nullopt"
+            if optional else f"TensorMetadata(args.{name})")
+        access = f"args.{name}->" if optional else f"args.{name}."
+        stored_access = f"{stored}->" if optional else f"{stored}."
+        match = (f"{access}shape() == {stored_access}shape && {access}strides() == {stored_access}strides && "
+                 f"{access}dtype() == {stored_access}dtype && {access}device() == {stored_access}device")
+        if optional:
+            match = f"(args.{name}.has_value() == {stored}.has_value() && (!args.{name} || ({match})))"
+        metadata_matches.append(match)
+        tensor_pointers.append(f"(args.{name} ? &*args.{name} : nullptr)" if optional else "&args." + name)
+    metadata = ", ".join(metadata_values)
+    metadata_type = (f"std::tuple<{', '.join(metadata_fields)}>" if composite_metadata
+                     else f"std::array<TensorMetadata, {len(names)}>")
+    args_fields = " ".join(f"{tensor_cpp_type(t)} {t['name']};" for t in spec["tensors"])
+    for field in invocation:
+        default = attribute_literal(field["type"], field["default"])
+        args_fields += f" {field['type']} {field['name']} = {default};"
+    dtypes = " || ".join(
+        "infini::ops::detail::is_boolean_dtype(tensor->dtype())" if dtype == "bool"
+        else f"tensor->dtype() == DataType::{RULE_DTYPES[dtype]}"
+        for dtype in spec["dtypes"]
+    )
+    dtype_header = "#include <infini/ops/detail/dtype.h>\n" if "bool" in spec["dtypes"] else ""
+    devices = (
+        "true"
+        if spec["devices"] == ["any"]
+        else " || ".join(
+            f"ctx.device.type() == Device::Type::{cpp_enum(x)}"
+            for x in spec["devices"]
+        )
+    )
+    tensors = ", ".join(tensor_pointers)
+    matches = " && ".join(metadata_matches)
+    skip_absent = "\n      if (!tensor) continue;" if has_optional else ""
+    validation = f'''    for (const Tensor* tensor : {{{tensors}}}) {{{skip_absent}
+      if (tensor->device() != ctx.device) return Support::No("tensor/context device mismatch");
+      if (!({dtypes})) return Support::No("dtype outside public contract");
+    }}'''
+    list_header = ""
+    has_placement = any("placement" in t for t in spec["tensors"])
+    if has_list or has_placement:
+        if has_list:
+            list_header = "#include <infini/ops/tensor_list.h>\n"
+        checks = []
+        for tensor in spec["tensors"]:
+            name = tensor["name"]
+            if tensor.get("list", False):
+                checks.append(f"    for (const auto& tensor : args.{name}) {{ auto support = check_tensor(&tensor); if (!support) return support; }}")
+            else:
+                pointer = f"(args.{name} ? &*args.{name} : nullptr)" if tensor.get("optional", False) else f"&args.{name}"
+                placement = {"host": "false, true", "host_or_execution": "true, true"}.get(tensor.get("placement"))
+                flags = ", " + placement if placement else ""
+                checks.append(f"    {{ auto support = check_tensor({pointer}{flags}); if (!support) return support; }}")
+        placement_args = ", bool on_execution = true, bool on_host = false" if has_placement else ""
+        device_check = ("!((on_execution && tensor->device() == ctx.device) || "
+                        "(on_host && tensor->device().type() == Device::Type::kCpu))"
+                        if has_placement else "tensor->device() != ctx.device")
+        validation = f'''    const auto check_tensor = [&ctx](const Tensor* tensor{placement_args}) {{
+      if (!tensor) return Support::Yes();
+      if ({device_check}) return Support::No("tensor/context device mismatch");
+      if (!({dtypes})) return Support::No("dtype outside public contract");
+      return Support::Yes();
+    }};
+''' + "\n".join(checks)
+    alias = "false" if spec["output_aliasing"] == "disjoint" else "true"
+    text = f'''// Generated from {source_name}; do not edit. Contract SHA256: {digest}
+#pragma once
+#include <infini/ops/provider_sdk.h>
+{equality_header}{list_header}{dtype_header}#include <{spec["rule"]["header"]}>
+namespace infini::ops::contracts {{
+struct {cls} {{
+  inline static constexpr const char* id = {json.dumps(spec["id"])};
+  inline static constexpr const char* overload = {json.dumps(spec["overload"])};
+  inline static constexpr unsigned version = {spec["version"]};
+  inline static constexpr unsigned rule_version = {spec["rule"]["version"]};
+  inline static constexpr bool permits_exact_input_alias = {alias};
+  inline static constexpr const char* key = {json.dumps(contract_key(spec))};
+  inline static constexpr const char* hash = "{digest}";
+  struct Attrs {{
+    {fields}
+    bool operator==(const Attrs& {rhs}) const {{ return {equals}; }}
+  }};
+  struct Args {{ {args_fields} }};
+  using Metadata = {metadata_type};
+  static Metadata metadata(const Args& args) {{ return {{{metadata}}}; }}
+  static bool matches_metadata(const Args& args, const Metadata& stored) {{
+    return {matches};
+  }}
+  static Support validate(const Context& ctx, const Args& args,
+                          const Attrs& attrs, bool execution) {{
+    if (!({devices})) return Support::No("device outside public contract");
+{validation}
+    return {spec["rule"]["symbol"]}<{spec["rule"]["version"]}>(ctx, args, attrs, execution,
+                                                     permits_exact_input_alias);
+  }}
+}};
+}} // namespace infini::ops::contracts
+namespace infini::ops::functional {{
+using {cls}Attrs = contracts::{cls}::Attrs;
+using {cls}Plan = sdk::Plan<contracts::{cls}>;
+{functional_args_overloads(cls, fn)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
+                              {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  return sdk::global_registry().prepare<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, policy);
+}}
+inline void {fn}(const Context& ctx, {params},
+                 {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  auto plan = prepare_{fn}(ctx, {", ".join(names)}, attrs, policy);
+  plan.call(ctx, {{{", ".join(names)}}});
+}}
+}} // namespace infini::ops::functional
+'''
+    write_changed(output / f"{fn}.h", text)
+    canonical = canonical_contract(spec)
     write_changed(output / f"{fn}.contract.json", canonical + "\n")
 
 
@@ -197,11 +501,34 @@ def load_catalog(paths):
     ):
         if len(set(values)) != len(values):
             raise ValueError(f"duplicate catalog {field}")
+    entrypoints = set()
+    for spec in specs:
+        name = spec["functional_name"]
+        for entrypoint in (name, f"{name}_args", f"can_prepare_{name}",
+                           f"prepare_{name}", f"prepare_{name}_args"):
+            if entrypoint in entrypoints:
+                raise ValueError(f"duplicate generated functional entry point: {entrypoint}")
+            entrypoints.add(entrypoint)
     return specs
 
 
-def generate_catalog(paths, output, defaults, catalog_source):
+def check_previous_catalog(specs, previous_catalog):
+    paths = sorted(previous_catalog.glob("*.contract.json"))
+    if not paths:
+        raise ValueError(f"previous SDK contract catalog has no installed contracts: {previous_catalog}")
+    current = {contract_key(spec): canonical_contract(spec) for spec in specs}
+    for spec in load_catalog(paths):
+        key = contract_key(spec)
+        if key not in current:
+            raise ValueError(f"released public contract is missing: {key}")
+        if current[key] != canonical_contract(spec):
+            raise ValueError(f"released public contract changed: {key}; publish a new version")
+
+
+def generate_catalog(paths, output, defaults, catalog_source, previous_catalog=None):
     specs = load_catalog(paths)
+    if previous_catalog is not None:
+        check_previous_catalog(specs, previous_catalog)
     policies = {}
     for path in defaults:
         package = read_json(path)
@@ -255,14 +582,19 @@ def generate_catalog(paths, output, defaults, catalog_source):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
     parser.add_argument("--contract", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--defaults", type=Path, nargs="*", default=[])
     parser.add_argument("--catalog-source", type=Path)
+    parser.add_argument("--previous-catalog", type=Path,
+                        help="installed share/InfiniOps/contracts of the same SDK profile")
     args = parser.parse_args()
     if args.catalog_source:
-        generate_catalog(args.contract, args.output, args.defaults, args.catalog_source)
+        generate_catalog(args.contract, args.output, args.defaults, args.catalog_source,
+                         args.previous_catalog)
+    elif args.previous_catalog is not None:
+        parser.error("--previous-catalog requires --catalog-source")
     elif len(args.contract) == 1:
         generate(args.contract[0], args.output)
     else:

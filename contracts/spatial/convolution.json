@@ -1,0 +1,65 @@
+{
+  "id": "infini.convolution",
+  "version": 1,
+  "cpp_name": "Convolution",
+  "functional_name": "convolution",
+  "overload": "GroupedSpatial.CrossCorrelation.out",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "weight",
+      "access": "read"
+    },
+    {
+      "name": "bias",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "stride",
+      "type": "std::vector<int64_t>",
+      "default": []
+    },
+    {
+      "name": "padding",
+      "type": "std::vector<int64_t>",
+      "default": []
+    },
+    {
+      "name": "dilation",
+      "type": "std::vector<int64_t>",
+      "default": []
+    },
+    {
+      "name": "groups",
+      "type": "int64_t",
+      "default": 1
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/convolution_v1.h",
+    "symbol": "infini::ops::rules::convolution",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Grouped, non-transposed 1D/2D/3D cross-correlation with NC spatial input and OI spatial weight, optional channel bias, symmetric zero padding, explicit per-axis stride and dilation. Accumulate in FP32 starting with the channel bias, then input channels and row-major kernel coordinates, and round to output dtype. Transposed convolution is a distinct semantic contract and is not provided by this entry.",
+  "limits": "Rank is 3..5. Positive groups divide both input and output channels; weight input channels equal Cin/groups. Bias=(Cout). Stride/padding/dilation lists must explicitly contain rank-2 entries; defaults are intentionally invalid until supplied. Kernel axes, stride and dilation are positive; padding is nonnegative. Output axes equal floor((I+2P-D*(K-1)-1)/S)+1 with checked signed arithmetic. Nonnegative strided reads and injective output are supported, with output disjoint from every operand. Pinned NVIDIA uses the current owning device, allocates persistent device metadata during preparation, has no execution workspace and retains capture_safe=true for a prepared instance. Preparation itself is not capture-safe; plans and metadata must outlive replay."
+}

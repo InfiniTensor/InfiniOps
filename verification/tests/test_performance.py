@@ -2,7 +2,7 @@ import copy
 import math
 import unittest
 
-from conformance.performance import _fingerprint, _t_critical, assess
+from conformance.performance import LM_RELEASE_POLICY, _fingerprint, _t_critical, assess
 
 
 def runs(prefix, log_ratios, direction="lower"):
@@ -53,6 +53,30 @@ def evaluation(log_ratios, aa=None):
 
 
 class PerformanceTests(unittest.TestCase):
+    def test_lm_release_target_and_ceiling_for_latency_and_throughput(self):
+        for direction in ("lower", "higher"):
+            aa = calibration(direction=direction)
+            aa["protocol"]["regression_policy"] = LM_RELEASE_POLICY
+            for regression, status, target in (
+                (0.019, "PASS", True),
+                (0.03, "PASS", False),
+                (0.051, "FAIL", False),
+            ):
+                with self.subTest(direction=direction, regression=regression):
+                    value = math.log1p(regression) if direction == "lower" else -math.log1p(-regression)
+                    result = assess(evaluation([value] * 30, aa))
+                    self.assertEqual(result["status"], status)
+                    self.assertEqual(result["metrics"]["latency"]["target_met"], target)
+            result = assess(evaluation([0.035, 0.065] * 15, aa))
+            self.assertEqual(result["status"], "INCONCLUSIVE")
+
+    def test_lm_release_policy_cannot_be_changed_after_calibration(self):
+        aa = calibration()
+        aa["protocol"]["regression_policy"] = LM_RELEASE_POLICY
+        document = evaluation([math.log1p(0.03)] * 30, aa)
+        del document["frozen_protocol"]["protocol"]["regression_policy"]
+        self.assertEqual(assess(document)["status"], "INVALID")
+
     def test_student_t_quantiles_not_normal_shortcut(self):
         self.assertAlmostEqual(_t_critical(29, 0.025), 2.045229642132703, places=10)
         self.assertAlmostEqual(_t_critical(1, 0.025), 12.706204736432095, places=9)

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.embedding", "version": 1, "overload": "Indices.Table.out"},
+  "public_class": "Embedding",
+  "frozen_header_sha256": "89c200cc632214dcffd1bd9cbb4f0dbe15c909d937b4e8e09c312b970fc2fd1f",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "embedding/qualification.h", "symbol": "infini::ops::compat::native_qualification::embedding_v1", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "weight", "type": "Tensor"}, {"name": "padding_idx", "type": "std::optional<int64_t>"}, {"name": "max_norm", "type": "std::optional<double>"}, {"name": "norm_type", "type": "double"}, {"name": "scale_grad_by_freq", "type": "bool"}, {"name": "sparse", "type": "bool"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "weight": "weight", "out": "out"},
+      "canonical_attributes": {
+        "padding_idx": {"argument": "padding_idx"}, "max_norm": {"argument": "max_norm"}, "norm_type": {"argument": "norm_type"},
+        "scale_grad_by_freq": {"argument": "scale_grad_by_freq"}, "sparse": {"argument": "sparse"}
+      },
+      "execution": "native_overload"
+    },
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "weight", "type": "Tensor"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "weight": "weight", "out": "out"},
+      "canonical_attributes": {
+        "padding_idx": {"literal": null, "type": "std::optional<int64_t>"}, "max_norm": {"literal": null, "type": "std::optional<double>"},
+        "norm_type": {"literal": 2.0, "type": "double"}, "scale_grad_by_freq": {"literal": false, "type": "bool"}, "sparse": {"literal": false, "type": "bool"}
+      },
+      "execution": "native_overload"
+    },
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "weight", "type": "Tensor"}, {"name": "padding_idx", "type": "int64_t"}, {"name": "scale_grad_by_freq", "type": "bool"}, {"name": "sparse", "type": "bool"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "weight": "weight", "out": "out"},
+      "canonical_attributes": {
+        "padding_idx": {"optional_argument": "padding_idx"}, "max_norm": {"literal": null, "type": "std::optional<double>"}, "norm_type": {"literal": 2.0, "type": "double"},
+        "scale_grad_by_freq": {"argument": "scale_grad_by_freq"}, "sparse": {"argument": "sparse"}
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

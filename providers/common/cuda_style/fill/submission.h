@@ -1,0 +1,68 @@
+#pragma once
+
+#include <infini/ops/runtime.h>
+
+#include "common/generic_utils.h"
+#include "dispatcher.h"
+#include "native/cuda/device_buffer.h"
+#include "native/cuda/ops/fill/kernel.cuh"
+#include "native/cuda/runtime_utils.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+
+namespace infini::ops::cuda_style {
+
+template <class Backend> class FillSubmission {
+  static constexpr auto device = Backend::kDeviceType;
+
+public:
+  explicit FillSubmission(const Tensor &out)
+      : block_size_(std::min(RuntimeUtils<device>::GetOptimalBlockSize(), 1024)),
+        elements_(out.numel()), rank_(out.ndim()), dtype_(out.dtype()),
+        contiguous_(out.IsContiguous()) {
+    if (!elements_ || contiguous_)
+      return;
+    const auto shape_bytes = rank_ * sizeof(Tensor::Size);
+    const auto stride_bytes = rank_ * sizeof(Tensor::Stride);
+    std::vector<std::byte> host(shape_bytes + stride_bytes);
+    auto *data = metadata_.Allocate(host.size());
+    std::memcpy(host.data(), out.shape().data(), shape_bytes);
+    std::memcpy(host.data() + shape_bytes, out.strides().data(), stride_bytes);
+    if (Backend::Memcpy(data, host.data(), host.size(), Backend::kMemcpyHostToDevice) != Backend::kSuccess)
+      throw std::runtime_error("CudaFill metadata copy failed");
+    shape_ = reinterpret_cast<const Tensor::Size *>(data);
+    strides_ = reinterpret_cast<const Tensor::Stride *>(data + shape_bytes);
+  }
+
+  void run(typename Backend::Stream stream, const Tensor &out, double value) const {
+    if (!elements_)
+      return;
+    const dim3 block(std::min(static_cast<Tensor::Size>(block_size_), elements_));
+    const dim3 grid(utils::CeilDiv(elements_, block.x));
+    DispatchFunc<AllTypes, List<128, 256, 512, 1024>>(
+        {static_cast<std::int64_t>(dtype_), block_size_},
+        [&](auto tag) {
+          using T = TypeMapType<device, ListGet<0>(tag)>;
+          constexpr auto block_size = ListGet<1>(tag);
+          FillKernel<device, T, block_size><<<grid, block, 0, stream>>>(
+              static_cast<T *>(const_cast<void *>(out.data())), shape_, strides_,
+              elements_, rank_, contiguous_, value);
+        },
+        "CudaFill::operator()");
+  }
+
+private:
+  int block_size_;
+  Tensor::Size elements_, rank_;
+  DataType dtype_;
+  bool contiguous_;
+  CudaDeviceBuffer<Backend> metadata_;
+  const Tensor::Size *shape_ = nullptr;
+  const Tensor::Stride *strides_ = nullptr;
+};
+
+} // namespace infini::ops::cuda_style

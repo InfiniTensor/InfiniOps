@@ -1,0 +1,5 @@
+{
+  "contract": "infini.threshold_backward@1:Tensor.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [{"name": "threshold_and_tie", "input": {"shape": [4], "values": [1, 2, 3, 4]}, "other": {"shape": [4], "values": [-1, 0, 0.5, 2]}, "out": {"shape": [4], "values": [-1, -1, -1, -1], "expected": [0, 0, 3, 4]}, "attributes": {"threshold": 0.0}}]
+}

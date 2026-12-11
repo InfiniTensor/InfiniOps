@@ -6,14 +6,25 @@ from pathlib import Path
 import re
 
 
+def write_changed(path, text):
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return
+    path.write_text(text, encoding="utf-8")
+
+
 def assemble(sources, output, count_output=None):
     names = []
+    has_sets = False
     for source in sources:
+        text = source.read_text(encoding="utf-8")
         found = re.findall(
-            r"^\s*INFINIOPS_REGISTER_PROVIDER\(\s*([A-Za-z_][A-Za-z_0-9]*)\s*,",
-            source.read_text(encoding="utf-8"),
+            r"^\s*INFINIOPS_REGISTER_PROVIDER(?:_SET)?\(\s*([A-Za-z_][A-Za-z_0-9]*)\s*,",
+            text,
             re.MULTILINE,
         )
+        has_sets = has_sets or bool(re.search(
+            r"^\s*INFINIOPS_REGISTER_PROVIDER_SET\(", text, re.MULTILINE
+        ))
         if len(found) > 1:
             raise ValueError(
                 f"{source}: expected at most one provider registration anchor"
@@ -30,21 +41,24 @@ def assemble(sources, output, count_output=None):
     )
     calls = "\n".join(f"  register_{name}(registry);" for name in names)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
+    write_changed(
+        output,
         "#include <infini/ops/provider_sdk.h>\n"
         "namespace infini::ops::sdk {\n"
         + declarations
         + "\nINFINIOPS_INTERNAL void register_assembled_providers(Registry& registry) {\n"
         + calls
         + "\n}\n}\n",
-        encoding="utf-8",
     )
     if count_output:
-        count_output.write_text(str(len(names)), encoding="utf-8")
+        # Single factories add exactly one descriptor. A set's descriptor/view
+        # count is runtime information; -1 means not statically countable.
+        # Package consumers must check their expected runtime inventories.
+        write_changed(count_output, str(-1 if has_sets else len(names)))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--count-output", type=Path)
     parser.add_argument("sources", type=Path, nargs="+")

@@ -1,0 +1,255 @@
+#include <infini/ops/contracts/convolution_backward.h>
+
+#include "../common/runtime.h"
+
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+namespace {
+using namespace infini::ops;
+using cambricon::cnnl::Descriptor;
+using Contract = contracts::ConvolutionBackward;
+constexpr auto device = Device::Type::kCambricon;
+constexpr std::size_t alignment = 256;
+
+void check(cnnlStatus_t status, const char *operation) {
+  if (status != CNNL_STATUS_SUCCESS)
+    throw std::runtime_error(std::string(operation) + ":" + std::to_string(status));
+}
+
+Descriptor descriptor(cnnlTensorLayout_t layout, std::initializer_list<int> dims) {
+  cnnlTensorDescriptor_t raw = nullptr;
+  check(cnnlCreateTensorDescriptor(&raw), "create tensor");
+  Descriptor result(raw);
+  check(cnnlSetTensorDescriptor(raw, layout, CNNL_DTYPE_FLOAT, dims.size(), dims.begin()),
+        "set tensor");
+  return result;
+}
+
+Descriptor nchw_descriptor(const Tensor &tensor) {
+  return descriptor(CNNL_LAYOUT_ARRAY, {int(tensor.size(0)), int(tensor.size(1)),
+                                        int(tensor.size(2)), int(tensor.size(3))});
+}
+
+Descriptor nhwc_descriptor(const Tensor &tensor) {
+  return descriptor(CNNL_LAYOUT_NHWC, {int(tensor.size(0)), int(tensor.size(2)),
+                                       int(tensor.size(3)), int(tensor.size(1))});
+}
+
+struct TransposeDeleter {
+  void operator()(cnnlTransposeDescriptor_t desc) const {
+    if (desc) cnnlDestroyTransposeDescriptor(desc);
+  }
+};
+using Transpose = std::unique_ptr<std::remove_pointer_t<cnnlTransposeDescriptor_t>,
+                                  TransposeDeleter>;
+
+Transpose transpose_descriptor(std::array<int, 4> axes) {
+  cnnlTransposeDescriptor_t raw = nullptr;
+  check(cnnlCreateTransposeDescriptor(&raw), "create transpose");
+  Transpose result(raw);
+  check(cnnlSetTransposeDescriptor(raw, 4, axes.data()), "set transpose");
+  return result;
+}
+
+struct ConvolutionDeleter {
+  void operator()(cnnlConvolutionDescriptor_t desc) const {
+    if (desc) cnnlDestroyConvolutionDescriptor(desc);
+  }
+};
+using Convolution = std::unique_ptr<std::remove_pointer_t<cnnlConvolutionDescriptor_t>,
+                                    ConvolutionDeleter>;
+
+struct ReduceDeleter {
+  void operator()(cnnlReduceDescriptor_t desc) const {
+    if (desc) cnnlDestroyReduceDescriptor(desc);
+  }
+};
+using Reduce = std::unique_ptr<std::remove_pointer_t<cnnlReduceDescriptor_t>, ReduceDeleter>;
+
+std::size_t staging_bytes(const Tensor &tensor) {
+  return (tensor.numel() * sizeof(float) + alignment - 1) & ~(alignment - 1);
+}
+
+// Plans and temporary storage are not retained after execute. Drain even on error so
+// CNNL descriptors, handle and workspace outlive all work submitted to this queue.
+struct QueueDrain {
+  cnrtQueue_t queue;
+  bool done = false;
+  ~QueueDrain() {
+    if (!done) (void)cnrtQueueSync(queue);
+  }
+};
+
+class ConvolutionBackwardPlan final : public sdk::Kernel<Contract> {
+public:
+  ConvolutionBackwardPlan(const Contract::Args &args, const Contract::Attrs &attrs)
+      : handle_(cambricon::cnnl::create_handle<true>()),
+        input_(nchw_descriptor(args.input)), weight_(nchw_descriptor(args.weight)),
+        grad_out_(nchw_descriptor(args.grad_out)), input_nhwc_(nhwc_descriptor(args.input)),
+        weight_ohwi_(nhwc_descriptor(args.weight)), grad_out_nhwc_(nhwc_descriptor(args.grad_out)),
+        to_nhwc_(transpose_descriptor({0, 2, 3, 1})),
+        to_nchw_(transpose_descriptor({0, 3, 1, 2})), input_bytes_(staging_bytes(args.input)),
+        weight_bytes_(staging_bytes(args.weight)), grad_out_bytes_(staging_bytes(args.grad_out)) {
+    init_convolution(attrs);
+    init_reduce(args);
+    query_workspace(args);
+  }
+
+  std::size_t workspace_size_in_bytes() const override {
+    return 2 * input_bytes_ + 2 * weight_bytes_ + grad_out_bytes_ + scratch_bytes_;
+  }
+
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    auto queue = static_cast<cnrtQueue_t>(ctx.stream);
+    check(cnnlSetQueue(handle_.get(), queue), "set queue");
+    if (!ctx.workspace || reinterpret_cast<std::uintptr_t>(ctx.workspace) % alignment ||
+        ctx.workspace_size_in_bytes < workspace_size_in_bytes())
+      throw std::invalid_argument("CNNL convolution backward requires sufficient 256-byte-aligned workspace");
+    QueueDrain drain{queue};
+
+    auto *cursor = static_cast<char *>(ctx.workspace);
+    auto *input = cursor; cursor += input_bytes_;
+    auto *weight = cursor; cursor += weight_bytes_;
+    auto *grad_out = cursor; cursor += grad_out_bytes_;
+    auto *grad_input = cursor; cursor += input_bytes_;
+    auto *grad_weight = cursor; cursor += weight_bytes_;
+    auto *scratch = cursor;
+
+    transpose(to_nhwc_.get(), grad_out_, args.grad_out.data(), grad_out_nhwc_, grad_out, scratch);
+    if (args.grad_input) {
+      transpose(to_nhwc_.get(), weight_, args.weight.data(), weight_ohwi_, weight, scratch);
+      check(cnnlConvolutionBackwardData(handle_.get(), nullptr, weight_ohwi_.get(), weight,
+              grad_out_nhwc_.get(), grad_out, convolution_.get(), CNNL_CONVOLUTION_BWD_DATA_ALGO_DIRECT,
+              scratch, scratch_bytes_, nullptr, input_nhwc_.get(), grad_input), "dx");
+      transpose(to_nchw_.get(), input_nhwc_, grad_input, input_,
+                const_cast<void *>(args.grad_input->data()), scratch);
+    }
+    if (args.grad_weight) {
+      transpose(to_nhwc_.get(), input_, args.input.data(), input_nhwc_, input, scratch);
+      check(cnnlConvolutionBackwardFilter(handle_.get(), nullptr, input_nhwc_.get(), input,
+              grad_out_nhwc_.get(), grad_out, convolution_.get(), CNNL_CONVOLUTION_BWD_FILTER_ALGO_DIRECT,
+              scratch, scratch_bytes_, nullptr, weight_ohwi_.get(), grad_weight), "dw");
+      transpose(to_nchw_.get(), weight_ohwi_, grad_weight, weight_,
+                const_cast<void *>(args.grad_weight->data()), scratch);
+    }
+    if (args.grad_bias)
+      check(cnnlReduce_v2(handle_.get(), reduce_.get(), reduce_input_.get(), grad_out,
+              nullptr, nullptr, scratch, scratch_bytes_, reduce_output_.get(),
+              const_cast<void *>(args.grad_bias->data()), nullptr, nullptr), "db");
+
+    const auto status = cnrtQueueSync(queue);
+    drain.done = true;
+    if (status != cnrtSuccess)
+      throw std::runtime_error("CNNL convolution backward queue synchronization failed: " +
+                               std::to_string(int(status)));
+  }
+
+private:
+  void init_convolution(const Contract::Attrs &attrs) {
+    cnnlConvolutionDescriptor_t raw = nullptr;
+    check(cnnlCreateConvolutionDescriptor(&raw), "create convolution");
+    convolution_.reset(raw);
+    int padding[] = {int(attrs.padding[0]), int(attrs.padding[0]),
+                     int(attrs.padding[1]), int(attrs.padding[1])};
+    int stride[] = {int(attrs.stride[0]), int(attrs.stride[1])};
+    int dilation[] = {int(attrs.dilation[0]), int(attrs.dilation[1])};
+    check(cnnlSetConvolutionDescriptor(raw, 4, padding, stride, dilation, 1, CNNL_DTYPE_FLOAT),
+          "set convolution");
+    check(cnnlSetConvolutionDescriptorAllowTF32(raw, 0), "disable tf32");
+  }
+
+  void init_reduce(const Contract::Args &args) {
+    cnnlReduceDescriptor_t raw = nullptr;
+    check(cnnlCreateReduceDescriptor(&raw), "create reduce");
+    reduce_.reset(raw);
+    int axis = 0;
+    check(cnnlSetReduceDescriptor_v2(raw, &axis, 1, CNNL_REDUCE_ADD, CNNL_DTYPE_FLOAT,
+            CNNL_PROPAGATE_NAN, CNNL_REDUCE_NO_INDICES, CNNL_32BIT_INDICES, 0), "set reduce");
+    int channels = int(args.grad_out.size(1));
+    int rows = int(args.grad_out.numel() / channels);
+    reduce_input_ = descriptor(CNNL_LAYOUT_ARRAY, {rows, channels});
+    reduce_output_ = descriptor(CNNL_LAYOUT_ARRAY, {1, channels});
+  }
+
+  void query_workspace(const Contract::Args &args) {
+    std::size_t bytes = 0;
+    auto update = [&](cnnlStatus_t status, const char *label) {
+      check(status, label);
+      scratch_bytes_ = std::max(scratch_bytes_, bytes);
+    };
+    update(cnnlGetTransposeWorkspaceSize(handle_.get(), input_.get(), to_nhwc_.get(), &bytes), "x pack");
+    update(cnnlGetTransposeWorkspaceSize(handle_.get(), weight_.get(), to_nhwc_.get(), &bytes), "w pack");
+    update(cnnlGetTransposeWorkspaceSize(handle_.get(), grad_out_.get(), to_nhwc_.get(), &bytes), "g pack");
+    update(cnnlGetTransposeWorkspaceSize(handle_.get(), input_nhwc_.get(), to_nchw_.get(), &bytes), "x unpack");
+    update(cnnlGetTransposeWorkspaceSize(handle_.get(), weight_ohwi_.get(), to_nchw_.get(), &bytes), "w unpack");
+    if (args.grad_input)
+      update(cnnlGetConvolutionBackwardDataWorkspaceSize(handle_.get(), weight_ohwi_.get(),
+              grad_out_nhwc_.get(), convolution_.get(), input_nhwc_.get(),
+              CNNL_CONVOLUTION_BWD_DATA_ALGO_DIRECT, &bytes), "dx workspace");
+    if (args.grad_weight)
+      update(cnnlGetConvolutionBackwardFilterWorkspaceSize(handle_.get(), input_nhwc_.get(),
+              grad_out_nhwc_.get(), weight_ohwi_.get(), convolution_.get(),
+              CNNL_CONVOLUTION_BWD_FILTER_ALGO_DIRECT, &bytes), "dw workspace");
+    if (args.grad_bias)
+      update(cnnlGetReduceOpWorkspaceSize_v2(handle_.get(), reduce_input_.get(), reduce_output_.get(),
+              nullptr, reduce_.get(), &bytes), "db workspace");
+  }
+
+  void transpose(cnnlTransposeDescriptor_t operation, const Descriptor &source_desc, const void *source,
+                 const Descriptor &target_desc, void *target, void *scratch) {
+    check(cnnlTranspose_v2(handle_.get(), operation, source_desc.get(), source, target_desc.get(),
+                           target, scratch, scratch_bytes_), "transpose");
+  }
+
+  cambricon::cnnl::Handle handle_;
+  Descriptor input_, weight_, grad_out_, input_nhwc_, weight_ohwi_, grad_out_nhwc_;
+  Descriptor reduce_input_, reduce_output_;
+  Transpose to_nhwc_, to_nchw_;
+  Convolution convolution_;
+  Reduce reduce_;
+  std::size_t input_bytes_, weight_bytes_, grad_out_bytes_, scratch_bytes_ = 0;
+};
+
+Support qualify(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
+  if (attrs.deterministic)
+    return Support::No("CNNL direct backward not certified deterministic");
+  int active = -1;
+  if (ctx.device.type() != device || attrs.groups != 1 || !ctx.stream ||
+      cnrtGetDevice(&active) != cnrtSuccess || active != ctx.device.index())
+    return Support::No("CNNL backward requires Cambricon group1 and current queue");
+  for (const auto *tensor : {&args.input, &args.weight, &args.grad_out,
+                             args.grad_input ? &*args.grad_input : nullptr,
+                             args.grad_weight ? &*args.grad_weight : nullptr,
+                             args.grad_bias ? &*args.grad_bias : nullptr}) {
+    if (!tensor) continue;
+    if (tensor->device() != ctx.device || !tensor->IsContiguous() || !tensor->numel() ||
+        tensor->numel() > INT_MAX || tensor->dtype() != DataType::kFloat32)
+      return Support::No("CNNL backward requires same-device nonempty contiguous FP32 int32 size");
+    for (auto extent : tensor->shape())
+      if (extent <= 0 || extent > INT_MAX)
+        return Support::No("CNNL backward dimension outside positive int32 range");
+  }
+  for (const auto *parameter : {&attrs.stride, &attrs.padding, &attrs.dilation})
+    for (auto value : *parameter)
+      if (value < 0 || value > INT_MAX)
+        return Support::No("CNNL convolution parameter outside int32 range");
+  return Support::Yes();
+}
+
+void register_provider(sdk::Registry &registry) {
+  const auto id = std::string("cambricon.cnnl.convolution_backward:") + Contract::hash;
+  registry.add<Contract>({id, Contract::hash, qualify,
+    [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+      return std::make_unique<ConvolutionBackwardPlan>(args, attrs);
+    }, device});
+  registry.set_default<Contract>(device, id);
+}
+} // namespace
+
+INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_convolution_backward, register_provider)

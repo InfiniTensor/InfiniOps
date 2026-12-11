@@ -1,7 +1,10 @@
 import copy
 import importlib.util
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
     "compare_small_lm",
@@ -12,6 +15,68 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CompareSmallTests(unittest.TestCase):
+    def test_explicit_build_receipts_for_wheels_extracted_away_from_the_build(self):
+        records = self.records("gated_delta")
+        candidate_ops = "c" * 64
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipts, outputs = [], []
+            for role, record in zip(("baseline", "candidate"), records):
+                build_receipt = root / f"{role}-build.json"
+                build_receipt.write_text(role, encoding="utf-8")
+                receipts.append(build_receipt)
+                output = root / role
+                output.mkdir()
+                outputs.append(output)
+                record.update(
+                    fixture=str(root / "fixture"),
+                    wheel_root=str(root / f"{role}-archive" / "extracted"),
+                    wheel_sha256=role,
+                    wheel_report_sha256=MODULE.sha256_file(build_receipt),
+                )
+                (output / "report.json").write_text(json.dumps(record), encoding="utf-8")
+
+            def verify_wheel(wheel_root, build_receipt):
+                role = build_receipt.read_text(encoding="utf-8")
+                self.assertEqual(wheel_root.parent.name, f"{role}-archive")
+                native = {"infinilm/_lib/" + name: "shared" for name in MODULE.SHARED}
+                native["infinilm/_lib/libinfiniops.so"] = (
+                    candidate_ops if role == "candidate" else "baseline ops"
+                )
+                return {"wheel": {"wheel_sha256": role, "native_files": native}}, "tree"
+
+            with (
+                patch.object(MODULE, "verify_fixture", return_value="same"),
+                patch.object(MODULE, "verify_wheel", side_effect=verify_wheel),
+                patch.object(MODULE, "observed_runtime", return_value={"runtime": "shared"}),
+            ):
+                result = MODULE.compare(*outputs, candidate_ops,
+                                        baseline_wheel_report=receipts[0],
+                                        candidate_wheel_report=receipts[1])
+                self.assertEqual(result["status"], "SYNTHETIC_TOKEN_IDS_EQUAL")
+                with self.assertRaisesRegex(ValueError, "Wheel build evidence changed"):
+                    MODULE.compare(*outputs, candidate_ops,
+                                   baseline_wheel_report=receipts[1],
+                                   candidate_wheel_report=receipts[0])
+
+    def test_prior_candidate_label_and_execution_reports_require_opt_in(self):
+        a, b = self.records()
+        a["label"] = b["label"]
+        a["status"] = b["status"]
+        with self.assertRaisesRegex(ValueError, "genuinely complete"):
+            MODULE.validate_records(a, b)
+        MODULE.validate_records(a, b, baseline_label="candidate")
+        with self.assertRaisesRegex(ValueError, "per-step execution"):
+            MODULE.validate_records(a, b, baseline_label="candidate", require_same_execution=True)
+        for record in (a, b):
+            for session in record["sessions"]:
+                for step in session["steps"]:
+                    step["execution_report"] = {"mode": "eager"}
+        MODULE.validate_records(a, b, baseline_label="candidate", require_same_execution=True)
+        b["sessions"][1]["steps"][4]["execution_report"] = {"mode": "host_replay"}
+        with self.assertRaisesRegex(ValueError, "per-step execution"):
+            MODULE.validate_records(a, b, baseline_label="candidate", require_same_execution=True)
+
     def test_eagle_cannot_claim_conditioning_without_real_unique_target_outputs(self):
         a, b = self.records("minicpm_eagle_target")
         for record in (a, b):
@@ -172,6 +237,15 @@ class CompareSmallTests(unittest.TestCase):
         a, b = self.records()
         b["fixture_after"] = "changed"
         with self.assertRaisesRegex(ValueError, "immutability"):
+            MODULE.validate_records(a, b)
+
+    def test_comparison_requires_the_same_accelerator_and_ordinal(self):
+        a, b = self.records()
+        a["device"] = {"type": "metax", "index": 7}
+        b["device"] = {"type": "metax", "index": 7}
+        MODULE.validate_records(a, b)
+        b["device"]["index"] = 6
+        with self.assertRaisesRegex(ValueError, "device"):
             MODULE.validate_records(a, b)
 
     def test_missing_logits_and_inconsistent_tokens_fail(self):

@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "devices": [
+    {
+      "name": "cpu",
+      "enum": "kCpu",
+      "aliases": []
+    },
+    {
+      "name": "nvidia",
+      "enum": "kNvidia",
+      "aliases": [
+        "cuda"
+      ]
+    },
+    {
+      "name": "ascend",
+      "enum": "kAscend",
+      "aliases": []
+    },
+    {
+      "name": "cambricon",
+      "enum": "kCambricon",
+      "aliases": []
+    },
+    {
+      "name": "metax",
+      "enum": "kMetax",
+      "aliases": [
+        "maca"
+      ]
+    },
+    {
+      "name": "hygon",
+      "enum": "kHygon",
+      "aliases": [
+        "dtk"
+      ]
+    },
+    {
+      "name": "moore",
+      "enum": "kMoore",
+      "aliases": []
+    },
+    {
+      "name": "iluvatar",
+      "enum": "kIluvatar",
+      "aliases": []
+    },
+    {
+      "name": "thead",
+      "enum": "kThead",
+      "aliases": []
+    },
+    {
+      "name": "mars",
+      "enum": "kMars",
+      "aliases": []
+    }
+  ]
+}

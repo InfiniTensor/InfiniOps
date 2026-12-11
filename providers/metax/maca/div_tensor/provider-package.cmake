@@ -1,0 +1,5 @@
+if(NOT InfiniRT_WITH_METAX OR NOT TARGET InfiniRT::BackendRuntime OR NOT CMAKE_CXX_COMPILER MATCHES "mxcc")
+ message(FATAL_ERROR "MetaX DivTensor requires MACA and mxcc")
+endif()
+infiniops_add_provider_package(NAME metax_maca_div_tensor ROOT "${CMAKE_CURRENT_LIST_DIR}" REQUIRES_CONTRACTS arithmetic/div_tensor SOURCES div_tensor.cc LANGUAGES CXX CUDA_RUNTIME maca LINK_LIBRARIES InfiniRT::BackendRuntime)
+target_compile_options(infiniops_package_metax_maca_div_tensor PRIVATE -x maca -std=c++17)

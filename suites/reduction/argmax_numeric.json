@@ -1,0 +1,18 @@
+{
+  "contract": "infini.argmax@1:NumericTensor.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "float64_keepdim_padded_rows",
+      "input": {"shape":[2,3],"strides":[4,1],"dtype":"float64","values":[1.0,1.0000000000002274,1.0000000000002274,-71,-3,-1,-1,-72]},
+      "out": {"shape":[2,1],"strides":[2,1],"dtype":"int64","storage":"integer","values":[-99,-88,-99,-87],"expected":[1,-88,1,-87]},
+      "attributes": {"dim":-1,"keepdim":true}
+    },
+    {
+      "name": "int32_keepdim_padded_rows",
+      "input": {"shape":[2,3],"strides":[4,1],"dtype":"int32","storage":"integer","values":[1,5,5,-71,-3,-1,-1,-72]},
+      "out": {"shape":[2,1],"strides":[2,1],"dtype":"int64","storage":"integer","values":[-99,-88,-99,-87],"expected":[1,-88,1,-87]},
+      "attributes": {"dim":-1,"keepdim":true}
+    }
+  ]
+}

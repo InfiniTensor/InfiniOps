@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.moe_align_block_size",
+    "version": 1,
+    "overload": "ExpertIds.OptionalMap.Blocks.out"
+  },
+  "public_class": "MoeAlignBlockSize",
+  "frozen_header_sha256": "1c886705f3e7d3bb8d68fac5eff5884a24ff406d09b8b90c876badea330a2699",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "moe_align_block_size/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::moe_align_block_size_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "topk_ids",
+          "type": "Tensor"
+        },
+        {
+          "name": "expert_map",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "num_experts",
+          "type": "int64_t"
+        },
+        {
+          "name": "block_size",
+          "type": "int64_t"
+        },
+        {
+          "name": "sorted_token_ids",
+          "type": "Tensor"
+        },
+        {
+          "name": "experts_ids",
+          "type": "Tensor"
+        },
+        {
+          "name": "num_tokens_post_pad",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "topk_ids": "topk_ids",
+        "expert_map": "expert_map",
+        "sorted_token_ids": "sorted_token_ids",
+        "experts_ids": "experts_ids",
+        "num_tokens_post_pad": "num_tokens_post_pad"
+      },
+      "canonical_attributes": {
+        "num_experts": {
+          "argument": "num_experts"
+        },
+        "block_size": {
+          "argument": "block_size"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

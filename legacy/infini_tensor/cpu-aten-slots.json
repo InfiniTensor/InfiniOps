@@ -1,0 +1,47 @@
+{
+  "Add": [
+    0,
+    1
+  ],
+  "AvgPool2d": 8,
+  "Cat": [
+    0,
+    8
+  ],
+  "Clip": 8,
+  "Convolution": [
+    8
+  ],
+  "ExpandCopy": 8,
+  "Gelu": [
+    8
+  ],
+  "Hardsigmoid": 8,
+  "Matmul": 8,
+  "MaxPool2dWithIndices": 8,
+  "Mean": 8,
+  "Mul": [
+    0,
+    8
+  ],
+  "NativeBatchNorm": 8,
+  "PermuteCopy": 8,
+  "Relu": [
+    0,
+    8
+  ],
+  "RmsNorm": [
+    0
+  ],
+  "Sigmoid": [
+    8
+  ],
+  "Silu": [
+    0,
+    8
+  ],
+  "SliceCopy": 8,
+  "Softmax": [
+    8
+  ]
+}

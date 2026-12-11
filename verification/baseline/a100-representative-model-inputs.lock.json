@@ -1,0 +1,303 @@
+{
+  "format_version": 1,
+  "order": [
+    "mamba-130m",
+    "qwen3-0.6b",
+    "qwen25-7b-awq",
+    "qwen25-7b-gptq"
+  ],
+  "models": {
+    "mamba-130m": {
+      "format_version": 1,
+      "model_id": "state-spaces/mamba-130m-hf",
+      "publisher_revision": "1e76775f628fbf1350fbe4dbb3d971ba64af25a1",
+      "mirror_hostname": "www.modelscope.cn",
+      "publisher_metadata": "https://huggingface.co/api/models/state-spaces/mamba-130m-hf/revision/1e76775f628fbf1350fbe4dbb3d971ba64af25a1?blobs=true",
+      "mirror_metadata": "https://www.modelscope.cn/api/v1/models/AI-ModelScope/mamba-130m-hf/repo/files?Revision=master&Recursive=true",
+      "files": {
+        "README.md": {
+          "bytes": 2357,
+          "sha256": "7f2f803907d92a538c2f0d6c9eb5e7b2c40bbb66a73311dacb3f7947c392b5fd",
+          "mirror_revision": "9f073a61abae0d5467ed66f754e33a6c46f3857b",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/AI-ModelScope/mamba-130m-hf/repo?Revision=9f073a61abae0d5467ed66f754e33a6c46f3857b&FilePath=README.md",
+          "publisher_blob_sha1": "51d86be3dcb873003c3048029a6d3148f09ad06d"
+        },
+        "config.json": {
+          "bytes": 895,
+          "sha256": "784825b6b6cdde47a1602278db0e66d6764169af4a8e662404701bc636a2686a",
+          "mirror_revision": "9f073a61abae0d5467ed66f754e33a6c46f3857b",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/AI-ModelScope/mamba-130m-hf/repo?Revision=9f073a61abae0d5467ed66f754e33a6c46f3857b&FilePath=config.json",
+          "publisher_blob_sha1": "65cacc293f83d920b3a79690ce835426950f8b4d"
+        },
+        "generation_config.json": {
+          "bytes": 137,
+          "sha256": "248fa733db101c19a8e3c2f311a180fdd7c769323ec2873edf7060cec9f5ee32",
+          "mirror_revision": "9f073a61abae0d5467ed66f754e33a6c46f3857b",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/AI-ModelScope/mamba-130m-hf/repo?Revision=9f073a61abae0d5467ed66f754e33a6c46f3857b&FilePath=generation_config.json",
+          "publisher_blob_sha1": "7711d625ad3a8016f08d55aa9c64171dae37a12c"
+        },
+        "model.safetensors": {
+          "bytes": 516567560,
+          "sha256": "1a5ed29c492ef4d485df3b7c2c8109771696589855b2162ad1ba618b6067cbea",
+          "mirror_revision": "9f073a61abae0d5467ed66f754e33a6c46f3857b",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/AI-ModelScope/mamba-130m-hf/repo?Revision=9f073a61abae0d5467ed66f754e33a6c46f3857b&FilePath=model.safetensors"
+        },
+        "tokenizer.json": {
+          "bytes": 2113837,
+          "sha256": "b074ad869d4f45d1265ca5c9814f78604f3d7e187acc063b15dd232b27585fcf",
+          "mirror_revision": "9f073a61abae0d5467ed66f754e33a6c46f3857b",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/AI-ModelScope/mamba-130m-hf/repo?Revision=9f073a61abae0d5467ed66f754e33a6c46f3857b&FilePath=tokenizer.json",
+          "publisher_blob_sha1": "f4b9ef760738eaa3ff5a29eb338b4da006fe1761"
+        },
+        "tokenizer_config.json": {
+          "bytes": 4793,
+          "sha256": "9d7016c33747c6309346e59bd7bf63bfc33c9d9366ecb7e514b3b84dc6b46acb",
+          "mirror_revision": "9f073a61abae0d5467ed66f754e33a6c46f3857b",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/AI-ModelScope/mamba-130m-hf/repo?Revision=9f073a61abae0d5467ed66f754e33a6c46f3857b&FilePath=tokenizer_config.json",
+          "publisher_blob_sha1": "0f8da8f0bf3fbd3b8d570f77d7206b6089d4fdda"
+        }
+      }
+    },
+    "qwen3-0.6b": {
+      "format_version": 1,
+      "model_id": "Qwen/Qwen3-0.6B",
+      "publisher_revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "mirror_hostname": "www.modelscope.cn",
+      "publisher_metadata": "https://huggingface.co/api/models/Qwen/Qwen3-0.6B/revision/c1899de289a04d12100db370d81485cdf75e47ca?blobs=true",
+      "mirror_metadata": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo/files?Revision=master&Recursive=true",
+      "files": {
+        "LICENSE": {
+          "bytes": 11343,
+          "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+          "mirror_revision": "09b42cad3d112e832108974449ccb5e8e0f5b5d1",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=09b42cad3d112e832108974449ccb5e8e0f5b5d1&FilePath=LICENSE",
+          "publisher_blob_sha1": "6634c8cc3133b3848ec74b9f275acaaa1ea618ab"
+        },
+        "README.md": {
+          "bytes": 13965,
+          "sha256": "1ab64a26fcb3b461423b89a433a8c858f1bf8d4086f979cbb3ff878d47cf20e9",
+          "mirror_revision": "0bcdf068a2c0346c16a65352fa87dc913da5a2c5",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=0bcdf068a2c0346c16a65352fa87dc913da5a2c5&FilePath=README.md",
+          "publisher_blob_sha1": "a50b19e76f5274f9ec99f5a5d99873dca5bff25e"
+        },
+        "config.json": {
+          "bytes": 726,
+          "sha256": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+          "mirror_revision": "0ce186d90797c4c5cfefb0d3695517b37d02dd3a",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=0ce186d90797c4c5cfefb0d3695517b37d02dd3a&FilePath=config.json",
+          "publisher_blob_sha1": "f5c3703b78ae2a478ae15b247e9f855e0ce2107b"
+        },
+        "generation_config.json": {
+          "bytes": 239,
+          "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2",
+          "mirror_revision": "0ce186d90797c4c5cfefb0d3695517b37d02dd3a",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=0ce186d90797c4c5cfefb0d3695517b37d02dd3a&FilePath=generation_config.json",
+          "publisher_blob_sha1": "20a8a9156fc8c3f25295ca067f61fdf120d517c5"
+        },
+        "merges.txt": {
+          "bytes": 1671853,
+          "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+          "mirror_revision": "0ce186d90797c4c5cfefb0d3695517b37d02dd3a",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=0ce186d90797c4c5cfefb0d3695517b37d02dd3a&FilePath=merges.txt",
+          "publisher_blob_sha1": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7"
+        },
+        "model.safetensors": {
+          "bytes": 1503300328,
+          "sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
+          "mirror_revision": "d033240f3f8fbdda767f6c43ba6d856b6871eaa6",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=d033240f3f8fbdda767f6c43ba6d856b6871eaa6&FilePath=model.safetensors"
+        },
+        "tokenizer.json": {
+          "bytes": 11422654,
+          "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+          "mirror_revision": "0ce186d90797c4c5cfefb0d3695517b37d02dd3a",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=0ce186d90797c4c5cfefb0d3695517b37d02dd3a&FilePath=tokenizer.json"
+        },
+        "tokenizer_config.json": {
+          "bytes": 9732,
+          "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+          "mirror_revision": "da990c4d7e88f0c46f028e7a117cd7bd9b405958",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=da990c4d7e88f0c46f028e7a117cd7bd9b405958&FilePath=tokenizer_config.json",
+          "publisher_blob_sha1": "417d038a63fa3de29cfde265caedae14d1a58d92"
+        },
+        "vocab.json": {
+          "bytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+          "mirror_revision": "0ce186d90797c4c5cfefb0d3695517b37d02dd3a",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen3-0.6B/repo?Revision=0ce186d90797c4c5cfefb0d3695517b37d02dd3a&FilePath=vocab.json",
+          "publisher_blob_sha1": "4783fe10ac3adce15ac8f358ef5462739852c569"
+        }
+      }
+    },
+    "qwen25-7b-awq": {
+      "format_version": 1,
+      "model_id": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+      "publisher_revision": "b25037543e9394b818fdfca67ab2a00ecc7dd641",
+      "mirror_hostname": "www.modelscope.cn",
+      "publisher_metadata": "https://huggingface.co/api/models/Qwen/Qwen2.5-7B-Instruct-AWQ/revision/b25037543e9394b818fdfca67ab2a00ecc7dd641?blobs=true",
+      "mirror_metadata": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo/files?Revision=master&Recursive=true",
+      "files": {
+        "LICENSE": {
+          "bytes": 11343,
+          "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+          "mirror_revision": "3f8b3972937e90d980dd51ee059c39e41202965c",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=3f8b3972937e90d980dd51ee059c39e41202965c&FilePath=LICENSE",
+          "publisher_blob_sha1": "6634c8cc3133b3848ec74b9f275acaaa1ea618ab"
+        },
+        "README.md": {
+          "bytes": 6368,
+          "sha256": "0d578d3f0fc880ccaea80fcbfd49161b7c9b98e20e235b0a03608b9958c622af",
+          "mirror_revision": "11ad9e1a9b605df39baf0f14bc3cb4a59fc473b6",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=11ad9e1a9b605df39baf0f14bc3cb4a59fc473b6&FilePath=README.md",
+          "publisher_blob_sha1": "e46e755b16582525efc84bcdf72ec86c9564e41e"
+        },
+        "config.json": {
+          "bytes": 841,
+          "sha256": "ec0c1f5f875ad8bc1f78c5140c22dbdde1b55478442ad358e7a4d9ecf947a327",
+          "mirror_revision": "841bd41cc9084ece90e8d77538070001ff80a4ed",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=841bd41cc9084ece90e8d77538070001ff80a4ed&FilePath=config.json",
+          "publisher_blob_sha1": "151502158a020c611321e9526c2a225b6ac159d0"
+        },
+        "generation_config.json": {
+          "bytes": 243,
+          "sha256": "9df8ac8558514924f3481a609f1e5590ab4416efc600b12ad805155d79581c59",
+          "mirror_revision": "8f094b1c376fe5f8846b5ef38baf1df8c69e040e",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=8f094b1c376fe5f8846b5ef38baf1df8c69e040e&FilePath=generation_config.json",
+          "publisher_blob_sha1": "cdb9fc9fa399db7f238933ee017a53ac093a893a"
+        },
+        "merges.txt": {
+          "bytes": 1671839,
+          "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+          "mirror_revision": "8f094b1c376fe5f8846b5ef38baf1df8c69e040e",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=8f094b1c376fe5f8846b5ef38baf1df8c69e040e&FilePath=merges.txt",
+          "publisher_blob_sha1": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0"
+        },
+        "model-00001-of-00002.safetensors": {
+          "bytes": 3996422976,
+          "sha256": "4ad6e70f93823a9228931615e04b5e9293854c236fb4bd5f85e27f3b600605ad",
+          "mirror_revision": "8f094b1c376fe5f8846b5ef38baf1df8c69e040e",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=8f094b1c376fe5f8846b5ef38baf1df8c69e040e&FilePath=model-00001-of-00002.safetensors"
+        },
+        "model-00002-of-00002.safetensors": {
+          "bytes": 1574406784,
+          "sha256": "920a8cc9d3c81668f18014a69bb041ab8bab22a31640a713f90f5e7580e2f126",
+          "mirror_revision": "8f094b1c376fe5f8846b5ef38baf1df8c69e040e",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=8f094b1c376fe5f8846b5ef38baf1df8c69e040e&FilePath=model-00002-of-00002.safetensors"
+        },
+        "model.safetensors.index.json": {
+          "bytes": 62662,
+          "sha256": "559b6859f37625080bf49eea80806ecc2f859a13b316b7fae2ff4432b6308e36",
+          "mirror_revision": "8f094b1c376fe5f8846b5ef38baf1df8c69e040e",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=8f094b1c376fe5f8846b5ef38baf1df8c69e040e&FilePath=model.safetensors.index.json",
+          "publisher_blob_sha1": "bca75b7cf2f2ee31586b7455a57eb559436dc2ad"
+        },
+        "tokenizer.json": {
+          "bytes": 7031645,
+          "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+          "mirror_revision": "8f094b1c376fe5f8846b5ef38baf1df8c69e040e",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=8f094b1c376fe5f8846b5ef38baf1df8c69e040e&FilePath=tokenizer.json",
+          "publisher_blob_sha1": "443909a61d429dff23010e5bddd28ff530edda00"
+        },
+        "tokenizer_config.json": {
+          "bytes": 7305,
+          "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+          "mirror_revision": "e13b9df92425f950a5c5b6c4a349e15c369ee7ac",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=e13b9df92425f950a5c5b6c4a349e15c369ee7ac&FilePath=tokenizer_config.json",
+          "publisher_blob_sha1": "07bfe0640cb5a0037f9322287fbfc682806cf672"
+        },
+        "vocab.json": {
+          "bytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+          "mirror_revision": "8f094b1c376fe5f8846b5ef38baf1df8c69e040e",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-AWQ/repo?Revision=8f094b1c376fe5f8846b5ef38baf1df8c69e040e&FilePath=vocab.json",
+          "publisher_blob_sha1": "4783fe10ac3adce15ac8f358ef5462739852c569"
+        }
+      }
+    },
+    "qwen25-7b-gptq": {
+      "format_version": 1,
+      "model_id": "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4",
+      "publisher_revision": "e9c932ac1893a49ae0fc497ad6e1e86e2e39af20",
+      "mirror_hostname": "www.modelscope.cn",
+      "publisher_metadata": "https://huggingface.co/api/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/revision/e9c932ac1893a49ae0fc497ad6e1e86e2e39af20?blobs=true",
+      "mirror_metadata": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo/files?Revision=master&Recursive=true",
+      "files": {
+        "LICENSE": {
+          "bytes": 11343,
+          "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=LICENSE",
+          "publisher_blob_sha1": "6634c8cc3133b3848ec74b9f275acaaa1ea618ab"
+        },
+        "README.md": {
+          "bytes": 6389,
+          "sha256": "b6458acf9d8e65b53d46c43ea23b0618a5e4aba6888204fb3c25bd81b2237272",
+          "mirror_revision": "ba0973bb14201c7f0b62d014c2d7714fb74fc60c",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=ba0973bb14201c7f0b62d014c2d7714fb74fc60c&FilePath=README.md",
+          "publisher_blob_sha1": "5c1dae0a5d159833a178ed73d41c1a80d1ba2688"
+        },
+        "config.json": {
+          "bytes": 1262,
+          "sha256": "b369e58aa34e19e76ea67455c6386c60f220e5cf57068ebd0b6a6449b41853d5",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=config.json",
+          "publisher_blob_sha1": "a0ceeebc20f447b67782a3c3dfc74f816eeea3f3"
+        },
+        "generation_config.json": {
+          "bytes": 243,
+          "sha256": "fd01df57931815767cb12a9f0fe479a1ed9a5b2a4e7a203e751e54e5b01669dc",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=generation_config.json",
+          "publisher_blob_sha1": "a5dabf0be7ec1939bfb0203495083cdc08d04b12"
+        },
+        "merges.txt": {
+          "bytes": 1671853,
+          "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=merges.txt",
+          "publisher_blob_sha1": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7"
+        },
+        "model-00001-of-00002.safetensors": {
+          "bytes": 3999234216,
+          "sha256": "278698de6ca93314e68edf14f57fe14af9fb4255034f06d4eb8272671b4973d2",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=model-00001-of-00002.safetensors"
+        },
+        "model-00002-of-00002.safetensors": {
+          "bytes": 1576146928,
+          "sha256": "77b6cb5d6c191b97a8afa9a19092db693db41068241cf27c7c67cedb096e9664",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=model-00002-of-00002.safetensors"
+        },
+        "model.safetensors.index.json": {
+          "bytes": 75421,
+          "sha256": "a6ac80547c7291a7e64f14e299f75263d30383e0737a881517eb0083255aca7d",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=model.safetensors.index.json",
+          "publisher_blob_sha1": "011bac13e782f90aa6e06a0e6fcc3c40a97dbb1d"
+        },
+        "tokenizer.json": {
+          "bytes": 7031645,
+          "sha256": "22bfef58b74d2fa40f402ac0c8d638d9e54d12137da2e2c7e9f32a1e7534e42f",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=tokenizer.json",
+          "publisher_blob_sha1": "450c878a19e58fd31cdd5f99d9fea007e0d29771"
+        },
+        "tokenizer_config.json": {
+          "bytes": 7305,
+          "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+          "mirror_revision": "b89b99186fa39ddc4119f8d9815a36630fc0abf6",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=b89b99186fa39ddc4119f8d9815a36630fc0abf6&FilePath=tokenizer_config.json",
+          "publisher_blob_sha1": "07bfe0640cb5a0037f9322287fbfc682806cf672"
+        },
+        "vocab.json": {
+          "bytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+          "mirror_revision": "a3ee97b48ec326ecf9034ee36d69c929ddbf7a12",
+          "mirror_url": "https://www.modelscope.cn/api/v1/models/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/repo?Revision=a3ee97b48ec326ecf9034ee36d69c929ddbf7a12&FilePath=vocab.json",
+          "publisher_blob_sha1": "4783fe10ac3adce15ac8f358ef5462739852c569"
+        }
+      }
+    }
+  }
+}

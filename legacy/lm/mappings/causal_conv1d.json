@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.causal_conv1d",
+    "version": 1,
+    "overload": "Sequence.IndexedOrSeparateState.out"
+  },
+  "public_class": "CausalConv1d",
+  "frozen_header_sha256": "a2acc554eb89720de12daf2ac0abef52fb87322a7062c43ccc18708dfc694af0",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "sequence_state/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::causal_conv1d_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "qkv"
+        },
+        {
+          "type": "Tensor",
+          "name": "weight"
+        },
+        {
+          "type": "Tensor",
+          "name": "conv_state"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "bias"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "cu_seqlens"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "initial_state_indices"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "final_state_indices"
+        },
+        {
+          "type": "Tensor",
+          "name": "out"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "final_conv_state"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "qkv",
+        "weight": "weight",
+        "conv_state": "conv_state",
+        "bias": "bias",
+        "cu_seqlens": "cu_seqlens",
+        "initial_state_indices": "initial_state_indices",
+        "final_state_indices": "final_state_indices",
+        "out": "out",
+        "final_conv_state": "final_conv_state"
+      },
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

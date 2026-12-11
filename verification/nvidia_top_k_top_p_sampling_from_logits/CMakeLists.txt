@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaSamplingConformance LANGUAGES CXX)
+include(../NvidiaUnaryConsumer.cmake)
+enable_testing()
+infiniops_add_nvidia_component_consumer(top_k_top_p_sampling_from_logits testing::run_nvidia_tensor_cases)

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.fill", "version": 1, "overload": "Scalar.out"},
+  "public_class": "Fill",
+  "frozen_header_sha256": "eb36b9f3321563623cc5431ddd1d6ee2063aadf2b01dd136db278fae3aef4eb9",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "fill/qualification.h", "symbol": "infini::ops::compat::native_qualification::fill_v1", "version": 1, "check_native_support": true},
+  "overloads": [
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "value", "type": "double"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"out": "out"},
+      "metadata_arguments": {"input": "out"},
+      "canonical_attributes": {"value": {"argument": "value"}},
+      "execution": "native_overload"
+    },
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "value", "type": "Tensor"}, {"name": "out", "type": "Tensor"}],
+      "execution": "legacy_unsupported",
+      "reason": "The frozen CPU and NVIDIA recipe supports only scalar-valued Fill."
+    }
+  ]
+}

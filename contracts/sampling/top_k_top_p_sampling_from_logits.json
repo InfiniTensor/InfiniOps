@@ -1,0 +1,77 @@
+{
+  "id": "infini.top_k_top_p_sampling_from_logits",
+  "version": 1,
+  "cpp_name": "TopKTopPSamplingFromLogits",
+  "functional_name": "top_k_top_p_sampling_from_logits",
+  "overload": "Logits.HostControls.RuntimeRng.out",
+  "tensors": [
+    {
+      "name": "logits",
+      "access": "read"
+    },
+    {
+      "name": "top_k",
+      "access": "read",
+      "placement": "host"
+    },
+    {
+      "name": "top_p",
+      "access": "read",
+      "placement": "host"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    },
+    {
+      "name": "indices",
+      "access": "read",
+      "optional": true,
+      "placement": "host_or_execution"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "top_k_first",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "name": "deterministic",
+      "type": "bool",
+      "default": true
+    }
+  ],
+  "invocation": [
+    {
+      "name": "seed",
+      "type": "std::optional<int64_t>",
+      "default": null
+    },
+    {
+      "name": "offset",
+      "type": "std::optional<int64_t>",
+      "default": null
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/top_k_top_p_sampling_v1.h",
+    "symbol": "infini::ops::rules::top_k_top_p_sampling",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "float64",
+    "int32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Sample one token per requested row from logits with per-row host top-k and top-p controls. Pass top_k_first to apply top-k before softmax and nucleus sampling; otherwise jointly filter probabilities after softmax. Out-of-range top-k uses full vocabulary, and top-p outside (0,1) uses 1. Select source rows with optional indices. Explicit signed seed is interpreted as its uint64 bit pattern; absence requests an implementation seed. Absent offset is zero, and present offset must be nonnegative. Both are supplied per invocation, independent of preparation. Deterministic mode uses the chosen provider algorithm and does not promise identical RNG across providers.",
+  "limits": "logits=(source_rows,vocab), vocab>0. top_k I32/I64 and top_p floating are host vectors of output length and may be strided. Optional matching I32/I64 row indices are host or execution device. They must be in range; pinned NVIDIA checks host content at execution, and never scans device indices in support queries. With no indices output is I32 and source/output batches match. Output is disjoint and overwritten. Pinned NVIDIA slot 16 uses F16/BF16/F32 contiguous logits, contiguous output/indices, the original FlashInfer normalization and pinned host staging, aligned workspace and host replay. It does not support check_nan; the compatibility entry preserves this restriction."
+}

@@ -1,4 +1,5 @@
 #pragma once
+#include <infini/ops/detail/fixed_provider_catalog.h>
 #include <infini/ops/runtime.h>
 
 #include <algorithm>
@@ -12,23 +13,11 @@
 #include <unordered_map>
 #include <utility>
 
+namespace infini::ops::compat {
+class LegacyRegistry;
+}
+
 namespace infini::ops::sdk {
-// Preserve public invalid_argument classification while distinguishing factory
-// rejection from exceptions thrown by a provider's capability query.
-class LegacySelectionError : public std::invalid_argument {
-public:
-  using std::invalid_argument::invalid_argument;
-};
-
-template <class Contract> class Kernel {
-public:
-  virtual ~Kernel() = default;
-  virtual std::size_t workspace_size_in_bytes() const { return 0; }
-  virtual bool capture_safe() const { return false; }
-  virtual void execute(const Context &, const typename Contract::Args &,
-                       const typename Contract::Attrs &) = 0;
-};
-
 // An explicitly qualified provider may expose an additional typed object
 // protocol on its already prepared kernel. It owns no registry or selection.
 // Ordinary providers and strict typed Plan::run do not opt into this channel.
@@ -88,16 +77,81 @@ public:
   }
 };
 
+namespace detail {
+struct UnavailableKernelBinding {};
+template <class Contract, class = void> struct KernelBindingType {
+  using Type = UnavailableKernelBinding;
+  static constexpr bool available = false;
+};
+template <class Contract>
+struct KernelBindingType<Contract,
+                         std::void_t<typename Contract::ExecutionFamily>> {
+  using Type = PreparedExecutionBinding<typename Contract::ExecutionFamily>;
+  static constexpr bool available = true;
+};
+} // namespace detail
+
+template <class Contract> class Kernel {
+public:
+  using ExecutionBinding = typename detail::KernelBindingType<Contract>::Type;
+  virtual ~Kernel() = default;
+  virtual std::size_t workspace_size_in_bytes() const { return 0; }
+  virtual bool capture_safe() const { return false; }
+  // A binding is a view of this kernel, never an independently owned object.
+  // The default preserves the existing opt-in via multiple inheritance.
+  // SDK adapters with a statically known facet can return its exact subobject
+  // without re-traversing RTTI. It must remain valid for this kernel's life.
+  virtual ExecutionBinding *prepared_execution_binding() noexcept {
+    if constexpr (detail::KernelBindingType<Contract>::available)
+      return dynamic_cast<ExecutionBinding *>(this);
+    else
+      return nullptr;
+  }
+  virtual void execute(const Context &, const typename Contract::Args &,
+                       const typename Contract::Attrs &) = 0;
+};
+
+namespace detail {
+// Shared by a public Plan and the private legacy facade's storage adapter.
+// Neither path may catch an execution failure to reprepare or change provider.
+template <class Family>
+void run_prepared_binding(PreparedExecutionBinding<Family> *binding,
+                          Device prepared_device, std::size_t required,
+                          const Context &context,
+                          const typename Family::Args &args,
+                          const sdk::BindingInvocationState<Family> &state) {
+  if (!binding)
+    throw std::invalid_argument(
+        "prepared provider has no qualified execution binding");
+  if (context.device != prepared_device)
+    throw std::invalid_argument(
+        "execution binding differs from prepared device");
+  if (BindingWorkspaceValidation<sdk::BindingInvocationState<Family>>::required(
+          state) &&
+      required &&
+      (!context.workspace || context.workspace_size_in_bytes < required))
+    throw std::invalid_argument("missing or undersized plan workspace");
+  // The binding owns its versioned execution validation. An old object's
+  // invocation overload need not be a supported constructor.
+  binding->execute_binding_with_state(context, args, state);
+}
+} // namespace detail
+
+class Registry;
+
 template <class Contract> struct Provider {
+  using Supports = std::function<Support(const Context &, const typename Contract::Args &,
+                                         const typename Contract::Attrs &)>;
   std::string id;
   std::string contract_hash;
-  std::function<Support(const Context &, const typename Contract::Args &,
-                        const typename Contract::Attrs &)>
-      supports;
+  Supports supports;
   std::function<std::unique_ptr<Kernel<Contract>>(
       const Context &, const typename Contract::Args &,
       const typename Contract::Attrs &)>
       prepare;
+  // A declared device limits selection to that device type. An omitted device
+  // is agnostic and leaves backend eligibility to the supports callback.
+  std::optional<Device::Type> device = std::nullopt;
 };
 
 struct ProviderBase {
@@ -105,18 +159,41 @@ struct ProviderBase {
   virtual std::type_index contract_type() const = 0;
   virtual std::string contract_key() const = 0;
   virtual std::string contract_hash() const = 0;
+  virtual std::optional<Device::Type> declared_device() const = 0;
 };
 
 template <class Contract> struct ProviderHolder final : ProviderBase {
-  explicit ProviderHolder(Provider<Contract> value) : value(std::move(value)) {}
+  struct Composition {
+    std::function<Support(const Registry &, const Context &,
+                          const typename Contract::Args &, const typename Contract::Attrs &)> supports;
+    std::function<std::unique_ptr<Kernel<Contract>>(
+        const Registry &, const Context &, const typename Contract::Args &,
+        const typename Contract::Attrs &)> prepare;
+  };
+  explicit ProviderHolder(Provider<Contract> value, std::unique_ptr<Composition> composition = {})
+      : value(std::move(value)), composition(std::move(composition)) {}
   std::type_index contract_type() const override { return typeid(Contract); }
   std::string contract_key() const override { return Contract::key; }
   std::string contract_hash() const override { return Contract::hash; }
+  std::optional<Device::Type> declared_device() const override {
+    return value.device;
+  }
   Provider<Contract> value;
+  std::unique_ptr<Composition> composition;
 };
 
 // A contract may compare live argument metadata without allocating a second
 // snapshot. Preparation/cache keys still own their complete metadata values.
+template <class Contract, class = void>
+struct HasBorrowedMetadataMatches : std::false_type {};
+
+template <class Contract>
+struct HasBorrowedMetadataMatches<
+    Contract, std::void_t<decltype(Contract::matches_metadata(
+                  std::declval<const typename Contract::Args &>(),
+                  std::declval<const typename Contract::Metadata &>()))>>
+    : std::true_type {};
+
 template <class Contract, class = void> struct MetadataMatches {
   static bool get(const typename Contract::Args &args,
                   const typename Contract::Metadata &metadata) {
@@ -147,6 +224,7 @@ template <class Contract, class = void> class PreparedBindingSlot {
     return nullptr;
   }
   void reset() noexcept {}
+  bool available() const noexcept { return false; }
   std::size_t workspace_size_in_bytes() const { return 0; }
 };
 
@@ -156,7 +234,7 @@ class PreparedBindingSlot<Contract,
   friend class Plan<Contract>;
   using Family = typename Contract::ExecutionFamily;
   explicit PreparedBindingSlot(Kernel<Contract> *kernel)
-      : binding_(dynamic_cast<PreparedExecutionBinding<Family> *>(kernel)),
+      : binding_(kernel->prepared_execution_binding()),
         workspace_bytes_(binding_ ? kernel->workspace_size_in_bytes() : 0) {}
   PreparedBindingSlot(PreparedBindingSlot &&other) noexcept
       : binding_(std::exchange(other.binding_, nullptr)),
@@ -176,6 +254,7 @@ class PreparedBindingSlot<Contract,
       return nullptr;
   }
   std::size_t workspace_size_in_bytes() const { return workspace_bytes_; }
+  bool available() const noexcept { return binding_ != nullptr; }
   void reset() noexcept {
     binding_ = nullptr;
     workspace_bytes_ = 0;
@@ -188,9 +267,15 @@ class PreparedBindingSlot<Contract,
 } // namespace detail
 
 template <class Contract> class Plan {
+  struct StrictState {
+    typename Contract::Metadata metadata;
+    typename Contract::Attrs attrs;
+    StrictState(const typename Contract::Args &args,
+                const typename Contract::Attrs &value)
+        : metadata(Contract::metadata(args)), attrs(value) {}
+  };
   inline static constexpr bool kNothrowMoveAssignment =
-      std::is_nothrow_move_assignable_v<typename Contract::Metadata> &&
-      std::is_nothrow_move_assignable_v<typename Contract::Attrs> &&
+      std::is_nothrow_move_assignable_v<std::optional<StrictState>> &&
       std::is_nothrow_move_assignable_v<Device>;
 
 public:
@@ -198,12 +283,15 @@ public:
   Plan &operator=(Plan &&other) noexcept(kNothrowMoveAssignment) {
     if (this == &other)
       return *this;
+    // Old kernels and partially replaced strict state may borrow resources
+    // retained by their provider. Keep that anchor through both assignment
+    // and catch cleanup, even when their Registry no longer exists.
+    auto previous_provider = std::move(provider_);
     const auto assign = [&] {
       provider_ = std::move(other.provider_);
       binding_ = std::move(other.binding_);
       kernel_ = std::move(other.kernel_);
-      metadata_ = std::move(other.metadata_);
-      attrs_ = std::move(other.attrs_);
+      strict_ = std::move(other.strict_);
       prepared_device_ = std::move(other.prepared_device_);
       configuration_updated_ = other.configuration_updated_;
     };
@@ -216,6 +304,7 @@ public:
         // A failed metadata/attribute move must not leave an executable new
         // native object paired with the destination's old device or state.
         binding_.reset();
+        strict_.reset();
         throw;
       }
     }
@@ -251,57 +340,56 @@ public:
   template <class Family>
   void run_binding(const Context &context, const typename Family::Args &args,
                    const BindingInvocationState<Family> &state = {}) {
-    auto *binding = binding_.template get<Family>();
-    if (!binding)
-      throw std::invalid_argument(
-          "prepared provider has no qualified execution binding");
-    if (context.device != prepared_device_)
-      throw std::invalid_argument(
-          "execution binding differs from prepared device");
-    const auto required = binding_.workspace_size_in_bytes();
-    if (detail::BindingWorkspaceValidation<
-            BindingInvocationState<Family>>::required(state) &&
-        required &&
-        (!context.workspace || context.workspace_size_in_bytes < required))
-      throw std::invalid_argument("missing or undersized plan workspace");
-    // The binding owns its versioned execution validation. In particular, an
-    // old object's invocation overload need not be a supported constructor.
-    // Never catch an execution failure to reprepare or change the provider.
-    binding->execute_binding_with_state(context, args, state);
+    detail::run_prepared_binding<Family>(
+        binding_.template get<Family>(), prepared_device_,
+        binding_.workspace_size_in_bytes(), context, args, state);
   }
-  // Plans are non-reentrant. Bindings can change addresses, not metadata.
-  // Direct execution never acquires transient workspace (graph owner supplies
-  // it).
-  void run(const Context &context, const typename Contract::Args &args) {
+  // Composition can check each prepared child before submitting the first.
+  // This uses the frozen plan and the live bindings without selecting a provider.
+  void validate_execution(const Context &context,
+                          const typename Contract::Args &args) const {
+    require_strict();
     if (configuration_updated_)
       throw std::invalid_argument(
           "legacy configuration update invalidated strict execution");
-    auto valid = Contract::validate(context, args, attrs_, true);
+    auto valid = Contract::validate(context, args, strict_->attrs, true);
     if (!valid)
       throw std::invalid_argument(valid.reason);
-    if (!MetadataMatches<Contract>::get(args, metadata_))
+    if (!MetadataMatches<Contract>::get(args, strict_->metadata))
       throw std::invalid_argument("prepared tensor metadata changed");
-    auto support = provider_->value.supports(context, args, attrs_);
+    if (context.device != prepared_device_)
+      throw std::invalid_argument("execution differs from prepared device");
+    auto support = provider_->value.supports(context, args, strict_->attrs);
     if (!support)
       throw std::invalid_argument(support.reason);
     const auto required = workspace_size_in_bytes();
     if (required &&
         (!context.workspace || context.workspace_size_in_bytes < required))
       throw std::invalid_argument("missing or undersized plan workspace");
+  }
+  // Plans are non-reentrant. Before moving a plan to another stream, order
+  // that stream after earlier submissions so it can reuse plan-owned scratch.
+  // Bindings can change addresses, not metadata.
+  // Direct execution requires the caller to supply workspace.
+  void run(const Context &context, const typename Contract::Args &args) {
+    validate_execution(context, args);
     // Intentionally no catch/retry: execution may already have side effects.
-    kernel_->execute(context, args, attrs_);
+    kernel_->execute(context, args, strict_->attrs);
   }
   void run(const Context &context, const typename Contract::Args &args,
            const typename Contract::Attrs &attrs) {
-    if (!(attrs == attrs_))
+    require_strict();
+    if (!(attrs == strict_->attrs))
       throw std::invalid_argument("prepared attributes changed");
     run(context, args);
   }
   // Convenience submission; the lease lives through submission. Its owner
   // must defer reuse for asynchronous devices, as in InfiniRT/LM's protocol.
   void call(const Context &context, const typename Contract::Args &args) {
+    require_strict();
     const auto bytes = workspace_size_in_bytes();
-    if (!bytes || context.workspace || context.workspace_size_in_bytes) {
+    if (!bytes || context.workspace || context.workspace_size_in_bytes ||
+        context.device != prepared_device_) {
       run(context, args);
       return;
     }
@@ -318,26 +406,49 @@ public:
 
 private:
   friend class Registry;
+  friend class compat::LegacyRegistry;
   Plan(std::shared_ptr<const ProviderHolder<Contract>> provider,
        std::unique_ptr<Kernel<Contract>> kernel, const Context &context,
        const typename Contract::Args &args,
-       const typename Contract::Attrs &attrs)
+       const typename Contract::Attrs &attrs, bool binding_only = false)
       : provider_(std::move(provider)), binding_(kernel.get()),
-        kernel_(std::move(kernel)), metadata_(Contract::metadata(args)),
-        attrs_(attrs), prepared_device_(context.device) {}
+        kernel_(std::move(kernel)), prepared_device_(context.device) {
+    // A qualified binding owns its preparation state. Ordinary preparation
+    // and unqualified kernels still need the strict snapshot.
+    if (!binding_only || !binding_.available())
+      strict_.emplace(args, attrs);
+  }
+  void require_strict() const {
+    if (!kernel_ || !strict_)
+      throw std::invalid_argument(
+          "prepared plan has no strict execution snapshot");
+  }
   std::shared_ptr<const ProviderHolder<Contract>> provider_;
   // Transfer and clear the binding before transferring kernel ownership. If a
   // later metadata move throws, the moved-from Plan cannot retain a dangling
   // binding to the destroyed destination kernel.
   detail::PreparedBindingSlot<Contract> binding_;
   std::unique_ptr<Kernel<Contract>> kernel_;
-  typename Contract::Metadata metadata_;
-  typename Contract::Attrs attrs_;
+  std::optional<StrictState> strict_;
   bool configuration_updated_ = false;
   Device prepared_device_;
 };
 
+namespace detail {
+// A product profile can require explicit defaults for its selected contracts.
+// Registry owns the profile for the lifetime of the frozen assembly.
+class RegistryProfile {
+public:
+  virtual ~RegistryProfile() = default;
+  virtual void prepare_freeze() {}
+  virtual bool requires_explicit_default(std::string_view contract_key) const = 0;
+};
+} // namespace detail
+
 class Registry {
+  friend class compat::LegacyRegistry;
+  friend struct detail::FixedProviderAccess;
+
 public:
   const std::shared_ptr<const int> &cache_identity() const {
     return cache_identity_;
@@ -348,170 +459,217 @@ public:
   void clear_plan_cache() const {
     cache_generation_.fetch_add(1, std::memory_order_relaxed);
   }
-  // Legacy slot identities are metadata on this registry, not a second
-  // dispatcher. Every route ends at an ordinary typed Provider/Plan.
-  void add_legacy_route(const std::string &op, const std::string &contract,
-                        Device::Type device, std::size_t slot,
-                        const std::string &provider,
-                        bool pinned_configuration_protocol = false) {
-    require_mutable();
-    const auto found = providers_.find(provider);
-    if (found == providers_.end() || found->second->contract_key() != contract)
-      throw std::invalid_argument(
-          "legacy route has no matching typed provider");
-    auto &routes = legacy_routes_[contract];
-    if (!routes.emplace(std::make_pair(device, slot), provider).second)
-      throw std::invalid_argument("duplicate legacy device/slot route");
-    legacy_slots_[op][device].push_back(slot);
-    legacy_configuration_qualification_[provider] =
-        pinned_configuration_protocol;
-  }
-  template <class Contract>
-  bool legacy_has_route(Device::Type device, std::size_t slot) const {
-    require_frozen();
-    const auto found = legacy_routes_.find(Contract::key);
-    if (found == legacy_routes_.end())
-      return false;
-    for (const auto &route : found->second)
-      if (route.first.first == device &&
-          (slot == static_cast<std::size_t>(-1) || route.first.second == slot))
-        return true;
-    return false;
-  }
-  template <class Contract>
-  bool legacy_configuration_qualified(Device::Type device,
-                                      std::size_t slot) const {
-    require_frozen();
-    const auto found = legacy_routes_.find(Contract::key);
-    if (found == legacy_routes_.end())
-      return false;
-    bool any = false;
-    for (const auto &route : found->second) {
-      if (route.first.first != device ||
-          (slot != static_cast<std::size_t>(-1) && route.first.second != slot))
-        continue;
-      any = true;
-      const auto qualification =
-          legacy_configuration_qualification_.find(route.second);
-      if (qualification == legacy_configuration_qualification_.end() ||
-          !qualification->second)
-        return false;
-    }
-    return any;
-  }
-  std::vector<std::size_t> legacy_indices(const std::string &op,
-                                          Device::Type device) const {
-    require_frozen();
-    const auto found = legacy_slots_.find(op);
-    if (found == legacy_slots_.end())
-      return {};
-    const auto dev = found->second.find(device);
-    if (dev == found->second.end())
-      return {};
-    auto result = dev->second;
-    std::sort(result.begin(), result.end());
-    result.erase(std::unique(result.begin(), result.end()), result.end());
-    return result;
-  }
-  template <class Contract>
-  Policy
-  legacy_policy(const Context &context, const typename Contract::Args &args,
-                const typename Contract::Attrs &attrs, std::size_t slot) const {
-    require_frozen();
-    const auto automatic = slot == static_cast<std::size_t>(-1);
-    if (!automatic) {
-      const auto op = legacy_slots_.find(Contract::operator_name);
-      const auto active = [&] {
-        if (op == legacy_slots_.end())
-          return false;
-        const auto device = op->second.find(context.device.type());
-        return device != op->second.end() &&
-               std::find(device->second.begin(), device->second.end(), slot) !=
-                   device->second.end();
-      }();
-      if (!active)
-        throw LegacySelectionError(
-            "requested operator implementation is not active");
-    }
-    const auto found = legacy_routes_.find(Contract::key);
-    if (found == legacy_routes_.end())
-      throw LegacySelectionError(
-          automatic
-              ? "no active operator implementation supports these parameters"
-              : "operator implementation has no matching interface");
-    for (const auto &route : found->second) {
-      if (route.first.first != context.device.type())
-        continue;
-      if (slot != static_cast<std::size_t>(-1) && route.first.second != slot)
-        continue;
-      auto provider = lookup<Contract>(route.second);
-      const auto support = provider->value.supports(context, args, attrs);
-      if (support)
-        return Policy{route.second};
-      if (slot != static_cast<std::size_t>(-1))
-        throw LegacySelectionError("requested operator implementation does "
-                                   "not support these parameters");
-    }
-    throw LegacySelectionError(
-        automatic
-            ? "no active operator implementation supports these parameters"
-            : "operator implementation has no matching interface");
-  }
   template <class Contract> void add(Provider<Contract> provider) {
+    add_provider(std::move(provider), {});
+  }
+  void add(detail::LinkedProvider provider) {
+    provider.attach_(*this);
+  }
+  // Binding checks run during qualification, preparation, and execution.
+  // Child resolution is scoped to the calling Registry during qualification
+  // and preparation. The returned kernel owns its already prepared plans.
+  template <class Contract, class CheckChildren, class Prepare>
+  void add_composed(std::string id, Device::Type device,
+                    typename Provider<Contract>::Supports check_binding,
+                    CheckChildren check_children, Prepare prepare) {
+    using Composition = typename ProviderHolder<Contract>::Composition;
+    auto composition = std::make_unique<Composition>(
+        Composition{std::move(check_children), std::move(prepare)});
+    add_provider<Contract>(
+        {std::move(id), Contract::hash, std::move(check_binding), {}, device},
+        std::move(composition));
+  }
+
+private:
+  void attach_fixed_catalog(detail::FixedProviderCatalogView catalog) {
     require_mutable();
-    if (provider.id.empty() || !provider.supports || !provider.prepare)
+    for (std::size_t i = 0; i < catalog.size; ++i) {
+      const auto &record = catalog.descriptors[catalog.by_id[i]];
+      if (record.id.empty() || record.contract_key.empty() ||
+          record.contract_hash.empty())
+        throw std::invalid_argument("incomplete fixed provider descriptor");
+      if ((i != 0 && record.id == catalog.descriptors[catalog.by_id[i - 1]].id) ||
+          providers_.find(record.id) != providers_.end() || fixed_catalogs_.find_id(record.id))
+        throw std::invalid_argument("duplicate provider ID: " + std::string(record.id));
+
+      const auto &contract = catalog.descriptors[catalog.by_contract[i]];
+      if (i != 0) {
+        const auto &previous = catalog.descriptors[catalog.by_contract[i - 1]];
+        if (contract.contract_key == previous.contract_key) {
+          if (contract.contract_type() != previous.contract_type() ||
+              contract.contract_hash != previous.contract_hash)
+            throw std::invalid_argument("conflicting public contract identity");
+          continue;
+        }
+      }
+      const auto dynamic = registration_contracts_.find(contract.contract_key);
+      if (dynamic != registration_contracts_.end() &&
+          (dynamic->second->contract_type() != contract.contract_type() ||
+           dynamic->second->contract_hash() != contract.contract_hash))
+        throw std::invalid_argument("conflicting public contract identity");
+      if (const auto *fixed = fixed_catalogs_.find_contract(contract.contract_key);
+          fixed && (fixed->contract_type() != contract.contract_type() ||
+                    fixed->contract_hash != contract.contract_hash))
+        throw std::invalid_argument("conflicting public contract identity");
+    }
+    fixed_catalogs_.append(catalog);
+  }
+
+  template <class Contract>
+  void add_provider(Provider<Contract> provider,
+                    std::unique_ptr<typename ProviderHolder<Contract>::Composition> composition) {
+    require_mutable();
+    if (provider.id.empty() || !provider.supports ||
+        (composition ? !composition->supports || !composition->prepare : !provider.prepare))
       throw std::invalid_argument("incomplete provider descriptor");
     if (provider.contract_hash != Contract::hash)
       throw std::invalid_argument("provider contract fingerprint mismatch");
-    if (providers_.count(provider.id))
+    if (providers_.count(provider.id) || fixed_catalogs_.find_id(provider.id))
       throw std::invalid_argument("duplicate provider ID: " + provider.id);
-    for (const auto &entry : providers_) {
-      if (entry.second->contract_key() == Contract::key &&
-          (entry.second->contract_type() != std::type_index(typeid(Contract)) ||
-           entry.second->contract_hash() != Contract::hash))
-        throw std::invalid_argument("conflicting public contract identity");
+    const auto contract = registration_contracts_.find(Contract::key);
+    if (contract != registration_contracts_.end() &&
+        (contract->second->contract_type() != std::type_index(typeid(Contract)) ||
+         contract->second->contract_hash() != Contract::hash))
+      throw std::invalid_argument("conflicting public contract identity");
+    if (const auto *fixed = fixed_catalogs_.find_contract(Contract::key);
+        fixed && (fixed->contract_type() != std::type_index(typeid(Contract)) ||
+                  fixed->contract_hash != Contract::hash))
+      throw std::invalid_argument("conflicting public contract identity");
+    auto id = provider.id;
+    auto holder = std::make_shared<ProviderHolder<Contract>>(
+        std::move(provider), std::move(composition));
+    const auto inserted = providers_.emplace(std::move(id), std::move(holder)).first;
+    if (contract == registration_contracts_.end()) {
+      try {
+        registration_contracts_.emplace(Contract::key, inserted->second.get());
+      } catch (...) {
+        providers_.erase(inserted);
+        throw;
+      }
     }
-    const auto id = provider.id;
-    providers_.emplace(
-        id, std::make_shared<ProviderHolder<Contract>>(std::move(provider)));
   }
+
+  std::optional<Device::Type>
+  check_default(const std::string &key, const std::string &id,
+                const char *error) const {
+    if (const auto fixed = fixed_catalogs_.find_id(id)) {
+      if (fixed->contract_key != key)
+        throw std::invalid_argument(error);
+      return fixed->device;
+    }
+    const auto found = providers_.find(id);
+    if (found == providers_.end() || found->second->contract_key() != key)
+      throw std::invalid_argument(error);
+    return found->second->declared_device();
+  }
+
+public:
   template <class Contract> void set_default(std::string provider_id) {
     set_default(Contract::key, std::move(provider_id));
   }
+  template <class Contract>
+  void set_default(Device::Type device, std::string provider_id) {
+    set_default(Contract::key, device, std::move(provider_id));
+  }
+  void set_default(const std::string &contract_key, Device::Type device,
+                   std::string provider_id) {
+    require_mutable();
+    const auto declared = check_default(
+        contract_key, provider_id, "device default provider does not implement contract");
+    if (declared && *declared != device)
+      throw std::invalid_argument(
+          "device default differs from provider's declared device");
+    auto &policies = device_defaults_[contract_key];
+    if (!policies.emplace(device, std::move(provider_id)).second)
+      throw std::invalid_argument(
+          "duplicate device default policy for contract");
+  }
   void set_default(const std::string &contract_key, std::string provider_id) {
     require_mutable();
-    const auto found = providers_.find(provider_id);
-    if (found == providers_.end() ||
-        found->second->contract_key() != contract_key)
-      throw std::invalid_argument(
-          "default provider does not implement contract");
+    check_default(contract_key, provider_id,
+                  "default provider does not implement contract");
     if (defaults_.count(contract_key))
       throw std::invalid_argument("duplicate default policy for contract");
     defaults_[contract_key] = std::move(provider_id);
   }
   void freeze() {
     require_mutable();
-    std::map<std::string, std::vector<std::string>> candidates;
-    for (const auto &entry : providers_)
-      candidates[entry.second->contract_key()].push_back(entry.first);
-    auto resolved = defaults_;
-    for (const auto &entry : candidates) {
-      if (legacy_routes_.count(entry.first))
-        continue;
-      if (resolved.count(entry.first))
-        continue;
-      if (entry.second.size() != 1)
-        throw std::invalid_argument(
-            "ambiguous providers require an explicit default: " + entry.first);
-      resolved.emplace(entry.first, entry.second.front());
+    if (profile_)
+      profile_->prepare_freeze();
+    struct Candidates {
+      std::vector<std::string> agnostic;
+      std::map<Device::Type, std::vector<std::string>> by_device;
+    };
+    std::map<std::string, Candidates, std::less<>> candidates;
+    if (profile_) {
+      // A compatibility profile publishes only explicit defaults for the
+      // contracts it owns. Omit their candidate groups altogether.
+      for (const auto &entry : registration_contracts_)
+        if (!profile_->requires_explicit_default(entry.first))
+          candidates.try_emplace(entry.first);
+      fixed_catalogs_.each_contract([&](std::string_view key) {
+        if (!profile_->requires_explicit_default(key))
+          candidates.try_emplace(std::string(key));
+      });
     }
-    defaults_ = std::move(resolved);
+    if (!profile_ || !candidates.empty()) {
+      for (const auto &[id, provider] : providers_) {
+        auto key = provider->contract_key();
+        const auto group = profile_ ? candidates.find(key)
+                                    : candidates.try_emplace(std::move(key)).first;
+        if (group == candidates.end())
+          continue;
+        if (const auto device = provider->declared_device())
+          group->second.by_device[*device].push_back(id);
+        else
+          group->second.agnostic.push_back(id);
+      }
+      fixed_catalogs_.each_provider([&](const auto &record) {
+        auto group = candidates.find(record.contract_key);
+        if (!profile_ && group == candidates.end())
+          group = candidates.try_emplace(std::string(record.contract_key)).first;
+        if (group == candidates.end())
+          return;
+        if (const auto device = record.device)
+          group->second.by_device[*device].emplace_back(record.id);
+        else
+          group->second.agnostic.emplace_back(record.id);
+      });
+    }
+    if (!candidates.empty()) {
+      auto resolved = defaults_;
+      auto resolved_devices = device_defaults_;
+      for (const auto &[key, group] : candidates) {
+        std::optional<Device::Type> global_device;
+        if (const auto global = defaults_.find(key); global != defaults_.end()) {
+          if (const auto fixed = fixed_catalogs_.find_id(global->second))
+            global_device = fixed->device;
+          else
+            global_device = providers_.at(global->second)->declared_device();
+          if (!global_device)
+            continue;
+        } else {
+          if (group.agnostic.size() > 1 && !device_defaults_.count(key))
+            throw std::invalid_argument(
+                "ambiguous providers require an explicit default: " + key);
+          if (group.agnostic.size() == 1)
+            resolved.emplace(key, group.agnostic.front());
+        }
+        for (const auto &[device, ids] : group.by_device) {
+          if (ids.size() == 1 && device != global_device)
+            resolved_devices[key].try_emplace(device, ids.front());
+        }
+      }
+      defaults_ = std::move(resolved);
+      device_defaults_ = std::move(resolved_devices);
+    }
+    registration_contracts_.clear();
     frozen_ = true;
   }
   bool frozen() const { return frozen_; }
   std::size_t registered_provider_count() const {
     require_frozen();
-    return providers_.size();
+    return providers_.size() + fixed_catalogs_.size();
   }
   template <class Contract> std::vector<std::string> provider_ids() const {
     require_frozen();
@@ -519,6 +677,20 @@ public:
     for (const auto &entry : providers_)
       if (entry.second->contract_type() == std::type_index(typeid(Contract)))
         result.push_back(entry.first);
+    append_fixed_provider_ids<Contract>(result, {});
+    return result;
+  }
+  template <class Contract>
+  std::vector<std::string> provider_ids(Device::Type device) const {
+    require_frozen();
+    std::vector<std::string> result;
+    for (const auto &entry : providers_) {
+      auto typed = std::dynamic_pointer_cast<const ProviderHolder<Contract>>(
+          entry.second);
+      if (typed && (!typed->value.device || *typed->value.device == device))
+        result.push_back(entry.first);
+    }
+    append_fixed_provider_ids<Contract>(result, device);
     return result;
   }
   template <class Contract>
@@ -531,11 +703,11 @@ public:
       return valid;
     std::shared_ptr<const ProviderHolder<Contract>> provider;
     try {
-      provider = select<Contract>(policy);
+      provider = select<Contract>(ctx, policy);
     } catch (const std::invalid_argument &error) {
       return Support::No(error.what());
     }
-    return provider->value.supports(ctx, args, attrs);
+    return check_preparation(*provider, ctx, args, attrs);
   }
   template <class Contract>
   Plan<Contract> prepare(const Context &ctx,
@@ -546,11 +718,15 @@ public:
     auto valid = Contract::validate(ctx, args, attrs, false);
     if (!valid)
       throw std::invalid_argument(valid.reason);
-    auto provider = select<Contract>(policy);
-    auto supported = provider->value.supports(ctx, args, attrs);
+    auto provider = select<Contract>(ctx, policy);
+    auto supported = check_preparation(*provider, ctx, args, attrs);
     if (!supported)
       throw std::invalid_argument(supported.reason);
-    auto kernel = provider->value.prepare(ctx, args, attrs);
+    auto kernel = provider->composition
+        ? resolve_composition(*provider, [&] {
+            return provider->composition->prepare(*this, ctx, args, attrs);
+          })
+        : prepare_selected_kernel<Contract>(provider, ctx, args, attrs);
     if (!kernel)
       throw std::runtime_error("provider returned a null plan");
     return Plan<Contract>(std::move(provider), std::move(kernel), ctx, args,
@@ -558,6 +734,63 @@ public:
   }
 
 private:
+  template <class Contract>
+  void append_fixed_provider_ids(std::vector<std::string> &ids,
+                                 std::optional<Device::Type> device) const {
+    if (!fixed_catalogs_.size())
+      return;
+    fixed_catalogs_.each_provider([&](const auto &record) {
+      if (record.contract_type() == std::type_index(typeid(Contract)) &&
+          (!device || !record.device || device == record.device))
+        ids.emplace_back(record.id);
+    });
+    std::sort(ids.begin(), ids.end());
+  }
+
+  template <class Contract, class F>
+  static decltype(auto) resolve_composition(const ProviderHolder<Contract> &provider, F resolve) {
+    auto &stack = active_compositions();
+    if (std::find(stack.begin(), stack.end(), &provider) != stack.end())
+      throw std::invalid_argument("composed provider dependency cycle: " + provider.value.id);
+    stack.push_back(&provider);
+    struct Pop {
+      std::vector<const ProviderBase *> &stack;
+      ~Pop() { stack.pop_back(); }
+    } pop{stack};
+    return resolve();
+  }
+
+  static std::vector<const ProviderBase *> &active_compositions() {
+    thread_local std::vector<const ProviderBase *> stack;
+    return stack;
+  }
+
+  template <class Contract>
+  Support check_preparation(const ProviderHolder<Contract> &provider, const Context &context,
+                            const typename Contract::Args &args,
+                            const typename Contract::Attrs &attrs) const {
+    auto support = provider.value.supports(context, args, attrs);
+    if (!support || !provider.composition)
+      return support;
+    try {
+      return resolve_composition(provider, [&] {
+        return provider.composition->supports(*this, context, args, attrs);
+      });
+    } catch (const std::invalid_argument &error) {
+      return Support::No(error.what());
+    }
+  }
+
+  template <class Contract>
+  static std::unique_ptr<Kernel<Contract>> prepare_selected_kernel(
+      const std::shared_ptr<const ProviderHolder<Contract>> &selected,
+      const Context &context, const typename Contract::Args &args,
+      const typename Contract::Attrs &attrs) {
+    auto kernel = selected->value.prepare(context, args, attrs);
+    if (!kernel)
+      throw std::runtime_error("provider returned a null plan");
+    return kernel;
+  }
   void require_mutable() const {
     if (frozen_)
       throw std::logic_error("provider registration is frozen");
@@ -568,38 +801,81 @@ private:
   }
   template <class Contract>
   std::shared_ptr<const ProviderHolder<Contract>>
-  lookup(const std::string &id) const {
+  lookup(const std::string &id, Device::Type device) const {
     auto it = providers_.find(id);
-    if (it == providers_.end())
+    if (it == providers_.end()) {
+      if (const auto fixed = fixed_catalogs_.find_id(id)) {
+        if (fixed->contract_type() != std::type_index(typeid(Contract)))
+          throw std::invalid_argument("provider belongs to another contract");
+        if (fixed->device && *fixed->device != device)
+          throw std::invalid_argument("provider is registered for a different device type: " + id);
+        return typed_provider<Contract>(fixed.get());
+      }
       throw std::invalid_argument("unknown provider: " + id);
-    auto typed =
-        std::dynamic_pointer_cast<const ProviderHolder<Contract>>(it->second);
-    if (!typed)
+    }
+    auto provider = typed_provider<Contract>(it->second);
+    if (provider->value.device && *provider->value.device != device)
+      throw std::invalid_argument("provider is registered for a different device type: " + id);
+    return provider;
+  }
+  template <class Contract>
+  static const ProviderHolder<Contract> &checked_holder(
+      const ProviderBase &provider) {
+    // Only Registry::add can populate the private provider table, and it
+    // creates the final ProviderHolder<C> with this exact contract_type().
+    // Preserve the checked type boundary without traversing its RTTI tree.
+    if (provider.contract_type() != std::type_index(typeid(Contract)))
       throw std::invalid_argument("provider belongs to another contract");
-    return typed;
+    return static_cast<const ProviderHolder<Contract> &>(provider);
+  }
+  template <class Contract>
+  static std::shared_ptr<const ProviderHolder<Contract>>
+  typed_provider(const std::shared_ptr<const ProviderBase> &provider) {
+    checked_holder<Contract>(*provider);
+    return std::static_pointer_cast<const ProviderHolder<Contract>>(provider);
   }
   template <class Contract>
   std::shared_ptr<const ProviderHolder<Contract>>
-  select(const Policy &policy) const {
+  select(const Context &context, const Policy &policy) const {
+    const auto device = context.device.type();
     if (!policy.provider_id.empty())
-      return lookup<Contract>(policy.provider_id);
+      return lookup<Contract>(policy.provider_id, device);
+    const auto by_contract = device_defaults_.find(Contract::key);
+    if (by_contract != device_defaults_.end()) {
+      const auto by_device = by_contract->second.find(device);
+      if (by_device != by_contract->second.end())
+        return lookup<Contract>(by_device->second, device);
+    }
     auto it = defaults_.find(Contract::key);
     if (it == defaults_.end())
       throw std::invalid_argument("no explicit default provider");
-    return lookup<Contract>(it->second);
+    return lookup<Contract>(it->second, device);
   }
   bool frozen_ = false;
-  std::map<std::string, std::shared_ptr<const ProviderBase>> providers_;
-  std::map<std::string, std::string> defaults_;
-  using LegacyRoutes =
-      std::map<std::pair<Device::Type, std::size_t>, std::string>;
-  std::map<std::string, LegacyRoutes> legacy_routes_;
-  std::map<std::string, bool> legacy_configuration_qualification_;
-  std::map<std::string, std::map<Device::Type, std::vector<std::size_t>>>
-      legacy_slots_;
+  std::map<std::string, std::shared_ptr<const ProviderBase>, std::less<>>
+      providers_;
+  std::map<std::string, std::string, std::less<>> defaults_;
+  std::map<std::string, std::map<Device::Type, std::string>, std::less<>>
+      device_defaults_;
+  std::unique_ptr<detail::RegistryProfile> profile_;
   std::shared_ptr<const int> cache_identity_ = std::make_shared<const int>(0);
   mutable std::atomic<std::size_t> cache_generation_{0};
+  // Mutable-phase index. The providers table owns each representative.
+  std::map<std::string, const ProviderBase *, std::less<>>
+      registration_contracts_;
+  detail::FixedProviderCatalogs fixed_catalogs_;
 };
+
+template <auto &Catalog>
+void detail::FixedProviderAccess::attach(Registry &registry) {
+  attach_catalog(registry, Catalog);
+}
+
+template <std::size_t Size>
+void detail::FixedProviderAccess::attach_catalog(
+    Registry &registry, const FixedProviderCatalog<Size> &catalog) {
+  registry.attach_fixed_catalog(catalog.view());
+}
 
 inline void cache_hash_combine(std::size_t &seed, std::size_t value) {
   seed ^= value + std::size_t{0x9e3779b9} + (seed << 6) + (seed >> 2);
@@ -699,6 +975,12 @@ struct PreserveCachedPlanOnFailure<
     return submit.preserve_on_failure(plan);
   }
 };
+namespace detail {
+// Hashing live arguments is an explicit policy for callers that can match
+// the owning snapshot without a copy. Existing custom hashers are unchanged.
+struct LivePlanCacheHash {};
+} // namespace detail
+
 template <class Contract, class Key, class Prepare,
           class Hasher = PlanCacheHasher<typename Contract::Metadata, Key>,
           class Submit = StrictPlanSubmit>
@@ -725,11 +1007,15 @@ void cached_call(const Registry &registry, const Context &ctx,
     std::unordered_multimap<std::size_t, std::unique_ptr<Entry>> entries;
     std::map<const int *, Generation> observed_generations;
     bool deferred_cleanup = false;
+    // A lookup hint into the same owning cache, not another plan/selector.
+    // Compare the full live metadata before reuse; tensor addresses stay live.
+    std::array<Entry *, 8> recent{};
   };
   static thread_local Store store;
-  const auto metadata = Contract::metadata(args);
-  const Generation generation{registry.cache_generation(),
-                              ContractCacheEpoch<Contract>::get()};
+  const auto current_generation = [&] {
+    return Generation{registry.cache_generation(), ContractCacheEpoch<Contract>::get()};
+  };
+  auto generation = current_generation();
   // Borrow only during this synchronous lookup. A newly retained Entry below
   // still copies the shared owner, so Registry destruction/address reuse
   // cannot alias a surviving cache entry.
@@ -737,53 +1023,128 @@ void cached_call(const Registry &registry, const Context &ctx,
   auto observed = store.observed_generations.find(identity.get());
   if (store.deferred_cleanup || observed == store.observed_generations.end() ||
       observed->second != generation) {
+    // Cleanup may erase the hinted entry (including another Registry's).
+    store.recent.fill(nullptr);
     store.observed_generations[identity.get()] = generation;
-    store.deferred_cleanup = false;
+    std::vector<std::unique_ptr<Entry>> retired;
+    bool active_stale_entry = false;
+    store.deferred_cleanup = true;
     for (auto it = store.entries.begin(); it != store.entries.end();) {
       const auto &entry = *it->second;
       if (entry.generation !=
           store.observed_generations.at(entry.registry_identity.get())) {
         if (entry.active) {
-          store.deferred_cleanup = true;
+          active_stale_entry = true;
           ++it;
-        } else
+        } else {
+          retired.push_back(std::move(it->second));
           it = store.entries.erase(it);
+        }
       } else
         ++it;
     }
-  }
-  const auto hash = hasher(metadata, key);
-  Entry *entry = nullptr;
-  const auto bucket = store.entries.equal_range(hash);
-  for (auto it = bucket.first; it != bucket.second; ++it) {
-    auto &candidate = *it->second;
-    if (candidate.registry_identity == identity &&
-        candidate.generation == generation && candidate.metadata == metadata &&
-        candidate.key == key) {
-      entry = &candidate;
-      break;
+    store.deferred_cleanup = active_stale_entry;
+    if (!retired.empty()) {
+      // A provider destructor can call back into this cache. Detach all stale
+      // entries before invoking it, then use the generation after callbacks.
+      retired.clear();
+      generation = current_generation();
+      if (store.observed_generations.at(identity.get()) != generation)
+        store.deferred_cleanup = true;
     }
+  }
+  Entry *entry = nullptr;
+  // Handwritten contracts without a borrowed matcher keep the original single
+  // metadata snapshot; probing hints must not multiply their allocations.
+  if constexpr (HasBorrowedMetadataMatches<Contract>::value) {
+    for (auto *recent : store.recent) {
+      if (recent && recent->registry_identity == identity &&
+          recent->generation == generation && recent->key == key &&
+          MetadataMatches<Contract>::get(args, recent->metadata)) {
+        entry = recent;
+        break;
+      }
+    }
+  }
+  if (!entry) {
+    constexpr bool live_lookup =
+        HasBorrowedMetadataMatches<Contract>::value &&
+        std::is_base_of_v<detail::LivePlanCacheHash, Hasher>;
+    const auto find_entry = [&](std::size_t hash, const auto &matches) -> Entry * {
+      const auto bucket = store.entries.equal_range(hash);
+      for (auto it = bucket.first; it != bucket.second; ++it) {
+        auto &candidate = *it->second;
+        if (candidate.registry_identity == identity &&
+            candidate.generation == generation && matches(candidate.metadata) &&
+            candidate.key == key)
+          return &candidate;
+      }
+      return nullptr;
+    };
+    const auto prepare_and_store = [&](std::size_t hash,
+                                       const typename Contract::Metadata &metadata) -> Entry * {
+      auto prepared = prepare();
+      // Preparation can invalidate the cache or recursively publish this key.
+      // This invocation keeps its own plan, but must not cache an entry that
+      // is already obsolete or replace the recursive call's published plan.
+      if (current_generation() != generation ||
+          find_entry(hash, [&](const auto &stored) { return stored == metadata; })) {
+        submit(prepared, ctx, args);
+        return nullptr;
+      }
+      auto created = std::make_unique<Entry>(
+          Entry{identity, generation, metadata, key,
+                std::make_unique<Plan<Contract>>(std::move(prepared)), false});
+      auto *result = created.get();
+      store.entries.emplace(hash, std::move(created));
+      return result;
+    };
+    if constexpr (live_lookup) {
+      // The live hash must agree with the owning metadata hash. All fields
+      // are compared on a hit, and only a miss takes a new owning snapshot.
+      const auto hash = hasher.hash_args(args, key);
+      entry = find_entry(hash, [&](const auto &stored) {
+        return MetadataMatches<Contract>::get(args, stored);
+      });
+      if (!entry)
+        entry = prepare_and_store(hash, Contract::metadata(args));
+    } else {
+      const auto metadata = Contract::metadata(args);
+      const auto hash = hasher(metadata, key);
+      entry = find_entry(hash, [&](const auto &stored) { return stored == metadata; });
+      if (!entry)
+        entry = prepare_and_store(hash, metadata);
+    }
+    if (!entry)
+      return;
+  }
+  // Keep a small working set of hints for alternating shapes (e.g. GEMM's
+  // projection/down-projection). All remaining shapes stay in entries.
+  if constexpr (HasBorrowedMetadataMatches<Contract>::value) {
+    auto hint = std::find(store.recent.begin(), store.recent.end(), entry);
+    if (hint == store.recent.end())
+      --hint;
+    std::move_backward(store.recent.begin(), hint, hint + 1);
+    store.recent.front() = entry;
   }
   if (entry && entry->active) {
     auto nested = prepare();
     submit(nested, ctx, args);
     return;
   }
-  if (!entry) {
-    auto created = std::make_unique<Entry>(
-        Entry{identity, generation, metadata, key,
-              std::make_unique<Plan<Contract>>(prepare()), false});
-    entry = created.get();
-    store.entries.emplace(hash, std::move(created));
-  } else if (!entry->plan) {
+  // A retry can call back into this cache while preparing an empty entry.
+  // Keep its storage alive through preparation, execution, and failure cleanup.
+  struct ActiveEntry {
+    Entry &entry;
+    explicit ActiveEntry(Entry &value) : entry(value) { entry.active = true; }
+    ~ActiveEntry() { entry.active = false; }
+  } active(*entry);
+  if (!entry->plan) {
     entry->plan = std::make_unique<Plan<Contract>>(prepare());
   }
-  entry->active = true;
   try {
     submit(*entry->plan, ctx, args);
-    entry->active = false;
   } catch (...) {
-    entry->active = false;
     if (!PreserveCachedPlanOnFailure<Submit, Plan<Contract>>::get(submit,
                                                                   *entry->plan))
       entry->plan.reset();
@@ -802,4 +1163,14 @@ INFINIOPS_API const Registry &global_registry();
 #define INFINIOPS_REGISTER_PROVIDER(name, factory)                             \
   namespace infini::ops::sdk {                                                 \
   void register_##name(Registry &registry) { registry.add(factory()); }        \
+  }
+
+// One physical implementation can expose multiple typed/compatibility views.
+// The assembly invokes this callback once on its sole mutable Registry before
+// freeze. It introduces no additional registry, selector, cache or loader.
+// registration must be callable as void(Registry&); duplicate IDs/routes are
+// still checked by Registry. This macro is source-SDK only, like the one above.
+#define INFINIOPS_REGISTER_PROVIDER_SET(name, registration)                    \
+  namespace infini::ops::sdk {                                                 \
+  void register_##name(Registry &registry) { registration(registry); }         \
   }

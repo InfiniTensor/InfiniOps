@@ -1,0 +1,67 @@
+{
+  "id": "infini.mamba_selective_scan",
+  "version": 1,
+  "cpp_name": "MambaSelectiveScan",
+  "functional_name": "mamba_selective_scan",
+  "overload": "Sequence.Parameters.InplaceState.out",
+  "tensors": [
+    {
+      "name": "output",
+      "access": "write"
+    },
+    {
+      "name": "x",
+      "access": "read"
+    },
+    {
+      "name": "dt",
+      "access": "read"
+    },
+    {
+      "name": "b",
+      "access": "read"
+    },
+    {
+      "name": "c",
+      "access": "read"
+    },
+    {
+      "name": "a_log",
+      "access": "read"
+    },
+    {
+      "name": "d",
+      "access": "read"
+    },
+    {
+      "name": "gate",
+      "access": "read"
+    },
+    {
+      "name": "dt_bias",
+      "access": "read"
+    },
+    {
+      "name": "state",
+      "access": "readwrite"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/mamba_selective_scan_v1.h",
+    "symbol": "infini::ops::rules::mamba_selective_scan",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Iterate time in order per batch/channel. Set step=softplus(dt+dt_bias), using z directly for z>20; A=-exp(a_log). For each state component, state=exp(A*step)*state+step*b*x in FP32. Reduce state*c in FP32, add D*x and multiply by SiLU(gate), then round into output dtype. b/c are shared across channels. State is read and updated at execution, never frozen as plan content. Only the first B state-pool rows change; extra rows and storage padding are preserved. Output may alias x exactly; all other write/read and output/state overlaps are forbidden.",
+  "limits": "Shapes: output/x/dt/gate=(B,L,C), b/c=(B,L,S), a_log=(C,S), d/dt_bias=(C), state=(pool,C,S), pool>=B. Sequence data and dt_bias share FP16/BF16/FP32; a_log and d share that dtype or FP32; state is FP32. Read broadcasts and nonnegative strides are permitted; writable views are injective. Zero sequence, channel, state or batch dimensions preserve the defined recurrence/no-work behavior. The pinned NVIDIA provider additionally requires monotone writable layouts, ptrdiff-addressable spans and matching caller current device/stream ownership. Its original host-replay requirement remains unchanged."
+}

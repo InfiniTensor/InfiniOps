@@ -1,0 +1,53 @@
+{
+  "id": "infini.i8_gemm",
+  "version": 1,
+  "cpp_name": "I8Gemm",
+  "functional_name": "i8_gemm",
+  "overload": "ScaledMatrices.OptionalBias.out",
+  "tensors": [
+    {
+      "name": "c",
+      "access": "write"
+    },
+    {
+      "name": "a",
+      "access": "read"
+    },
+    {
+      "name": "a_scale",
+      "access": "read"
+    },
+    {
+      "name": "b",
+      "access": "read"
+    },
+    {
+      "name": "b_scale",
+      "access": "read"
+    },
+    {
+      "name": "bias",
+      "access": "read",
+      "optional": true
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/i8_gemm_v1.h",
+    "symbol": "infini::ops::rules::i8_gemm",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int8"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Overwrite c with the signed int32 matrix product a*b, converted to FP32 and multiplied by the FP32 product of the corresponding row and column scales. Then optionally add bias and round once into c's dtype. Operand shapes are a=(M,K), b=(K,N), c=(M,N), a_scale=(M,1), b_scale=(N,1). Bias matches c. Output is disjoint from every operand.",
+  "limits": "Dimensions are positive and the int32 accumulator must not overflow. The pinned NVIDIA provider requires a row-major a, column-major b, N and K divisible by four, row strides aligned to four bytes, finite scale data, architecture at least SM75 (SM80 for BF16), and a caller workspace aligned to 256 bytes. Provider support queries preserve the pinned stronger bound on K. Graph callers prepare resources and retain their workspace through replay."
+}

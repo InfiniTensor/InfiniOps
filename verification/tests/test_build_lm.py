@@ -16,6 +16,41 @@ SPEC.loader.exec_module(MODULE)
 
 
 class LmBuildTests(unittest.TestCase):
+    def test_neuware_build_environment_excludes_cuda(self):
+        root = Path.cwd().resolve()
+        paths = {key: root / key for key in MODULE.FIELDS - {"jobs"}}
+        config = {key: value.as_posix() for key, value in paths.items()}
+        config["jobs"] = 1
+        toolkit = root / "neuware"
+        with self.assertRaisesRegex(ValueError, "exactly one accelerator toolkit"):
+            MODULE._config(config)
+        with self.assertRaisesRegex(ValueError, "exactly one accelerator toolkit"):
+            MODULE._config(dict(config, cuda_root=(root / "cuda").as_posix(), neuware_root=toolkit.as_posix()))
+        env = MODULE._environment(MODULE._config(dict(config, neuware_root=toolkit.as_posix())))
+        self.assertEqual(env["NEUWARE_HOME"], str(toolkit))
+        self.assertNotIn("CUDA_HOME", env)
+        self.assertEqual(env["LD_LIBRARY_PATH"], f"{paths['sdk_prefix'] / 'lib'}:{toolkit / 'lib64'}")
+
+    def test_ascend_uses_the_selected_toolkit_and_driver(self):
+        root = Path.cwd().resolve()
+        paths = {key: root / key for key in MODULE.FIELDS - {"jobs"}}
+        config = {key: value.as_posix() for key, value in paths.items()}
+        toolkit = root / "cann"
+        mpi = root / "mpi-libraries"
+        env = MODULE._environment(
+            MODULE._config(dict(config, jobs=1, ascend_root=toolkit.as_posix(),
+                                runtime_library_dir=mpi.as_posix()))
+        )
+        self.assertEqual(env["ASCEND_HOME_PATH"], str(toolkit))
+        self.assertNotIn("CUDA_HOME", env)
+        self.assertNotIn("NEUWARE_HOME", env)
+        driver = Path("/usr/local/Ascend/driver/lib64")
+        self.assertEqual(
+            env["LD_LIBRARY_PATH"],
+            ":".join(map(str, (paths["sdk_prefix"] / "lib", toolkit / "lib64",
+                               driver / "driver", driver / "common", mpi))),
+        )
+
     def test_original_file_mutation_rejected_even_with_allowed_build_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

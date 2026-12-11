@@ -1,0 +1,165 @@
+#include <infini/ops/provider_sdk.h>
+#include <iostream>
+#include <stdexcept>
+
+using namespace infini::ops;
+namespace {
+struct Contract {
+  static constexpr const char *key = "test.device-default@1";
+  static constexpr const char *hash = "test-device-default-hash";
+  using Args = int;
+  using Metadata = int;
+  struct Attrs {
+    bool operator==(const Attrs &) const { return true; }
+  };
+  static int metadata(int args) { return args; }
+  static Support validate(const Context &, int, const Attrs &, bool) {
+    return Support::Yes();
+  }
+};
+struct Other : Contract {
+  static constexpr const char *key = "test.other@1";
+  static constexpr const char *hash = "test-other-hash";
+};
+template <class C> struct Kernel final : sdk::Kernel<C> {
+  void execute(const Context &, const typename C::Args &,
+               const typename C::Attrs &) override {}
+};
+template <class C = Contract>
+sdk::Provider<C> provider(std::string id,
+                          std::optional<Device::Type> device = {},
+                          bool supported = true) {
+  return {std::move(id), C::hash,
+          [supported](const Context &, const auto &, const auto &) {
+            return supported ? Support::Yes() : Support::No("provider rejects");
+          },
+          [](const Context &, const auto &, const auto &) {
+            return std::make_unique<Kernel<C>>();
+          },
+          device};
+}
+void require(bool value, const char *message) {
+  if (!value)
+    throw std::runtime_error(message);
+}
+template <class F> void rejects(F f) {
+  try {
+    f();
+  } catch (const std::exception &) {
+    return;
+  }
+  throw std::runtime_error("expected rejection");
+}
+} // namespace
+int main() {
+  try {
+    const Context cpu(Device(Device::Type::kCpu)),
+        gpu(Device(Device::Type::kNvidia)), other(Device(Device::Type::kMoore));
+    const Contract::Attrs attrs{};
+    sdk::Registry registry;
+    registry.add(provider("cpu", Device::Type::kCpu));
+    registry.add(provider("gpu", Device::Type::kNvidia));
+    registry.add(provider("fallback"));
+    registry.add(provider("bad", Device::Type::kCpu, false));
+    registry.add(provider<Other>("foreign"));
+    rejects(
+        [&] { registry.set_default<Contract>(Device::Type::kCpu, "missing"); });
+    rejects(
+        [&] { registry.set_default<Contract>(Device::Type::kCpu, "foreign"); });
+    registry.set_default<Contract>("fallback");
+    rejects(
+        [&] { registry.set_default<Contract>(Device::Type::kNvidia, "cpu"); });
+    registry.set_default<Contract>(Device::Type::kCpu, "cpu");
+    registry.set_default<Contract>(Device::Type::kNvidia, "gpu");
+    rejects([&] { registry.set_default<Contract>(Device::Type::kCpu, "bad"); });
+    registry.freeze();
+    require(registry.prepare<Contract>(cpu, 0, attrs).provider_id() == "cpu",
+            "CPU default ignored");
+    require(registry.prepare<Contract>(gpu, 0, attrs).provider_id() == "gpu",
+            "GPU default ignored");
+    require(registry.prepare<Contract>(other, 0, attrs).provider_id() ==
+                "fallback",
+            "contract fallback changed");
+    require(registry.prepare<Contract>(cpu, 0, attrs, Policy{"fallback"})
+                    .provider_id() == "fallback",
+            "explicit policy lost precedence");
+    rejects([&] { registry.prepare<Contract>(cpu, 0, attrs, Policy{"gpu"}); });
+    require(!registry.can_prepare<Contract>(cpu, 0, attrs, Policy{"gpu"}),
+            "wrong-device provider was admitted through explicit policy");
+    rejects([&] { registry.prepare<Contract>(cpu, 0, attrs, Policy{"bad"}); });
+    rejects([&] {
+      registry.set_default<Contract>(Device::Type::kMoore, "fallback");
+    });
+    require(registry.provider_ids<Contract>(Device::Type::kCpu) ==
+                std::vector<std::string>{"bad", "cpu", "fallback"},
+            "CPU suite silently filtered a rejecting declared provider");
+    require(registry.provider_ids<Contract>(Device::Type::kNvidia) ==
+                std::vector<std::string>{"fallback", "gpu"},
+            "GPU enumeration mixed declared devices");
+    require(registry.provider_ids<Contract>().size() == 4,
+            "unfiltered enumeration changed");
+    sdk::Registry explicit_only;
+    explicit_only.add(provider("cpu", Device::Type::kCpu));
+    explicit_only.add(provider("gpu", Device::Type::kNvidia));
+    explicit_only.set_default<Contract>(Device::Type::kCpu, "cpu");
+    explicit_only.freeze();
+    require(explicit_only.prepare<Contract>(cpu, 0, attrs).provider_id() ==
+                "cpu",
+            "partial explicit default failed");
+    require(explicit_only.prepare<Contract>(gpu, 0, attrs).provider_id() == "gpu",
+            "CPU override suppressed the unique GPU default");
+    require(explicit_only.prepare<Contract>(gpu, 0, attrs, Policy{"gpu"})
+                    .provider_id() == "gpu",
+            "explicit nondefault GPU provider failed");
+    sdk::Registry scoped_global;
+    scoped_global.add(provider("cpu", Device::Type::kCpu));
+    scoped_global.add(provider("gpu", Device::Type::kNvidia));
+    scoped_global.add(provider("cpu-alternative", Device::Type::kCpu));
+    scoped_global.set_default<Contract>("cpu");
+    scoped_global.freeze();
+    require(scoped_global.prepare<Contract>(cpu, 0, attrs).provider_id() == "cpu" &&
+                scoped_global.prepare<Contract>(gpu, 0, attrs).provider_id() == "gpu" &&
+                !scoped_global.can_prepare<Contract>(other, 0, attrs),
+            "global default escaped its declared device");
+    sdk::Registry separate_devices;
+    separate_devices.add(provider("cpu", Device::Type::kCpu));
+    separate_devices.add(provider("gpu", Device::Type::kNvidia));
+    separate_devices.freeze();
+    require(separate_devices.prepare<Contract>(cpu, 0, attrs).provider_id() == "cpu" &&
+                separate_devices.prepare<Contract>(gpu, 0, attrs).provider_id() == "gpu",
+            "unique providers on distinct devices need independent defaults");
+    auto prepared = separate_devices.prepare<Contract>(gpu, 0, attrs);
+    const Context another_gpu(Device(Device::Type::kNvidia, 1));
+    rejects([&] { prepared.run(cpu, 0); });
+    rejects([&] { prepared.run(another_gpu, 0); });
+    auto rebound = gpu;
+    rebound.stream = &prepared;
+    prepared.run(rebound, 0);
+    sdk::Registry device_ambiguity;
+    device_ambiguity.add(provider("cpu", Device::Type::kCpu));
+    device_ambiguity.add(provider("gpu", Device::Type::kNvidia));
+    device_ambiguity.add(provider("gpu-alternative", Device::Type::kNvidia));
+    device_ambiguity.freeze();
+    require(device_ambiguity.prepare<Contract>(cpu, 0, attrs).provider_id() == "cpu" &&
+                !device_ambiguity.can_prepare<Contract>(gpu, 0, attrs) &&
+                device_ambiguity.prepare<Contract>(gpu, 0, attrs, Policy{"gpu"})
+                        .provider_id() == "gpu",
+            "GPU ambiguity affected CPU selection or explicit GPU policy");
+    sdk::Registry ambiguous;
+    ambiguous.add(provider("one"));
+    ambiguous.add(provider("two"));
+    rejects([&] { ambiguous.freeze(); });
+    sdk::Registry old_unique;
+    old_unique.add(provider("single"));
+    old_unique.freeze();
+    require(old_unique.prepare<Contract>(cpu, 0, attrs).provider_id() ==
+                "single",
+            "old sole-provider default changed");
+    std::cout << "PASS explicit device defaults, precedence, frozen policies, "
+                 "ambiguity and device suite enumeration\n";
+    return 0;
+  } catch (const std::exception &e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+  }
+}

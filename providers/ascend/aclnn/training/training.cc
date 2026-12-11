@@ -1,0 +1,181 @@
+#include <infini/ops/contracts/mse.h>
+#include <infini/ops/contracts/relu.h>
+#include <infini/ops/contracts/sum.h>
+#include <infini/ops/contracts/threshold_backward.h>
+#include <infini/ops/rules/unary_pointwise_v1.h>
+
+#include "../common/launch.h"
+#include "aclnnop/aclnn_mse_loss.h"
+#include "aclnnop/aclnn_mse_loss_backward.h"
+#include "aclnnop/aclnn_reduce_sum.h"
+#include "aclnnop/aclnn_relu.h"
+#include "aclnnop/aclnn_threshold_backward.h"
+
+#include <memory>
+#include <optional>
+
+namespace {
+using namespace infini::ops;
+using namespace infini::ops::ascend;
+using ascend::aclnn::bind;
+using ascend::aclnn::check;
+constexpr auto device = Device::Type::kAscend;
+
+template <auto Query, auto Execute, typename... Args>
+void submit(const Context &context, const char *operation, Args... args) {
+  std::uint64_t bytes = 0;
+  aclOpExecutor *executor = nullptr;
+  check(Query(args..., &bytes, &executor), operation);
+  if (!executor)
+    throw std::runtime_error(std::string(operation) + " returned no executor");
+  const auto stream = static_cast<aclrtStream>(context.stream);
+  auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
+  check(Execute(workspace.buf, bytes, executor, stream), operation);
+}
+
+bool training_tensor(const Tensor &tensor) {
+  const auto dtype = tensor.dtype();
+  return (dtype == DataType::kFloat32 || dtype == DataType::kBFloat16) && tensor.IsContiguous();
+}
+
+bool on_active_device(const Context &context) {
+  int ordinal = -1;
+  return context.stream && context.device.type() == device &&
+         aclrtGetDevice(&ordinal) == ACL_SUCCESS && ordinal == context.device.index();
+}
+
+class ReluPlan final : public sdk::Kernel<contracts::Relu> {
+public:
+  explicit ReluPlan(const contracts::Relu::Args &args) : input_(args.input), out_(args.out) {}
+
+  void execute(const Context &context, const contracts::Relu::Args &args,
+               const contracts::Relu::Attrs &) override {
+    if (args.out.numel())
+      submit<aclnnReluGetWorkspaceSize, aclnnRelu>(context, "ACLNN ReLU",
+                                                 bind(input_, args.input), bind(out_, args.out));
+  }
+
+private:
+  AclTensorCache input_, out_;
+};
+
+class ThresholdPlan final : public sdk::Kernel<contracts::ThresholdBackward> {
+public:
+  explicit ThresholdPlan(const contracts::ThresholdBackward::Args &args)
+      : grad_(args.input), input_(args.other), out_(args.out),
+        threshold_(aclCreateScalar(&zero_, ACL_DOUBLE), aclDestroyScalar) {
+    if (!threshold_)
+      throw std::runtime_error("Ascend ThresholdBackward could not allocate its threshold");
+  }
+
+  void execute(const Context &context, const contracts::ThresholdBackward::Args &args,
+               const contracts::ThresholdBackward::Attrs &) override {
+    if (args.out.numel())
+      submit<aclnnThresholdBackwardGetWorkspaceSize, aclnnThresholdBackward>(
+          context, "ACLNN ThresholdBackward", bind(grad_, args.input), bind(input_, args.other),
+          threshold_.get(), bind(out_, args.out));
+  }
+
+private:
+  AclTensorCache grad_, input_, out_;
+  double zero_ = 0;
+  std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> threshold_;
+};
+
+class MsePlan final : public sdk::Kernel<contracts::Mse> {
+public:
+  explicit MsePlan(const contracts::Mse::Args &args)
+      : input_(args.input), target_(args.target), out_(args.out) {
+    if (args.grad)
+      grad_.emplace(*args.grad);
+  }
+
+  void execute(const Context &context, const contracts::Mse::Args &args,
+               const contracts::Mse::Attrs &attrs) override {
+    auto *input = bind(input_, args.input);
+    auto *target = bind(target_, args.target);
+    auto *out = bind(out_, args.out);
+    if (args.grad) {
+      submit<aclnnMseLossBackwardGetWorkspaceSize, aclnnMseLossBackward>(
+          context, "ACLNN MSELossBackward", bind(*grad_, *args.grad), input, target, attrs.reduction, out);
+    } else {
+      submit<aclnnMseLossGetWorkspaceSize, aclnnMseLoss>(
+          context, "ACLNN MSELoss", input, target, attrs.reduction, out);
+    }
+  }
+
+private:
+  AclTensorCache input_, target_, out_;
+  std::optional<AclTensorCache> grad_;
+};
+
+class SumPlan final : public sdk::Kernel<contracts::Sum> {
+public:
+  SumPlan(const contracts::Sum::Args &args, const contracts::Sum::Attrs &attrs)
+      : input_(args.input), out_(args.out),
+        axis_value_((*attrs.dim)[0] < 0 ? (*attrs.dim)[0] + args.input.ndim() : (*attrs.dim)[0]),
+        axis_(aclCreateIntArray(&axis_value_, 1), aclDestroyIntArray), keepdim_(attrs.keepdim) {
+    if (!axis_)
+      throw std::runtime_error("Ascend ReduceSum could not allocate its axis descriptor");
+  }
+
+  void execute(const Context &context, const contracts::Sum::Args &args,
+               const contracts::Sum::Attrs &) override {
+    submit<aclnnReduceSumGetWorkspaceSize, aclnnReduceSum>(
+        context, "ACLNN ReduceSum", bind(input_, args.input), axis_.get(), keepdim_,
+        args.out.dtype() == DataType::kFloat32 ? ACL_FLOAT : ACL_BF16, bind(out_, args.out));
+  }
+
+private:
+  AclTensorCache input_, out_;
+  std::int64_t axis_value_;
+  std::unique_ptr<aclIntArray, decltype(&aclDestroyIntArray)> axis_;
+  bool keepdim_;
+};
+
+template <class Contract, class Eligible, class Prepare>
+void add(sdk::Registry &registry, const char *name, Eligible eligible, Prepare prepare) {
+  const auto id = std::string(name) + ':' + Contract::hash;
+  registry.add<Contract>({id, Contract::hash, eligible, prepare, device});
+  registry.set_default<Contract>(device, id);
+}
+
+void register_training(sdk::Registry &registry) {
+  add<contracts::Relu>(registry, "ascend.aclnn.relu",
+      [](const Context &ctx, const auto &a, const auto &) {
+        if (!on_active_device(ctx) || !training_tensor(a.input) || !training_tensor(a.out))
+          return Support::No("Ascend ReLU requires contiguous FP32 or BF16 on the owning device stream");
+        return rules::unary_detail::validate_storage(a.input, a.out, false,
+                                                    rules::unary_detail::Aliasing::Disjoint);
+      }, [](const Context &, const auto &a, const auto &) { return std::make_unique<ReluPlan>(a); });
+
+  add<contracts::ThresholdBackward>(registry, "ascend.aclnn.threshold_backward",
+      [](const Context &ctx, const auto &a, const auto &attrs) {
+        return on_active_device(ctx) && attrs.threshold == 0 && training_tensor(a.input) &&
+                       training_tensor(a.other) && training_tensor(a.out)
+            ? Support::Yes() : Support::No("Ascend ThresholdBackward requires contiguous FP32 or BF16 and threshold=0");
+      }, [](const Context &, const auto &a, const auto &) { return std::make_unique<ThresholdPlan>(a); });
+
+  add<contracts::Mse>(registry, "ascend.aclnn.mse",
+      [](const Context &ctx, const auto &a, const auto &attrs) {
+        return on_active_device(ctx) && attrs.reduction == 1 && a.input.numel() && training_tensor(a.input) &&
+                       training_tensor(a.target) && training_tensor(a.out) &&
+                       (!a.grad || training_tensor(*a.grad))
+            ? Support::Yes() : Support::No("Ascend MSE requires nonempty contiguous FP32 or BF16 and mean reduction");
+      }, [](const Context &, const auto &a, const auto &) { return std::make_unique<MsePlan>(a); });
+
+  add<contracts::Sum>(registry, "ascend.aclnn.sum",
+      [](const Context &ctx, const auto &a, const auto &attrs) {
+        const bool axis0 = a.input.ndim() == 2 && attrs.dim && attrs.dim->size() == 1 &&
+                           (*attrs.dim)[0] == 0;
+        const bool last_axis = a.input.ndim() == 3 && a.input.dtype() == DataType::kFloat32 &&
+                               attrs.dim && attrs.dim->size() == 1 &&
+                               ((*attrs.dim)[0] == 2 || (*attrs.dim)[0] == -1);
+        return on_active_device(ctx) && a.input.numel() && (axis0 || last_axis) &&
+                       training_tensor(a.input) && training_tensor(a.out)
+            ? Support::Yes() : Support::No("Ascend Sum requires contiguous rank 2 axis 0 or FP32 rank 3 last axis");
+      }, [](const Context &, const auto &a, const auto &attrs) { return std::make_unique<SumPlan>(a, attrs); });
+}
+} // namespace
+
+INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_training, register_training)

@@ -1,0 +1,46 @@
+function(infiniops_attach_fixed_lm_nvidia target package)
+  target_compile_definitions(${target} PRIVATE WITH_NVIDIA=1)
+  target_link_libraries(${target} PRIVATE CUDA::cudart CUDA::cublas CUDA::cublasLt CUDA::cuda_driver)
+  set_target_properties(${target} PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+  separate_arguments(_omp NATIVE_COMMAND "${OpenMP_CXX_FLAGS}")
+  foreach(_flag IN LISTS _omp)
+    target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=${_flag}>")
+  endforeach()
+  file(GLOB_RECURSE _native CONFIGURE_DEPENDS "${package}/src/native/cuda/nvidia/*.cu")
+  list(FILTER _native EXCLUDE REGEX "/ops/w4_marlin/")
+  if(_lm_replaced_nvidia_native_sources)
+    list(REMOVE_ITEM _native ${_lm_replaced_nvidia_native_sources})
+  endif()
+  # A provider may prepare a child through the public compatibility entry
+  # (Cat -> Copy). Helpers compiled as separate TUs need complete bindings too.
+  set_source_files_properties(${_native} PROPERTIES
+    COMPILE_OPTIONS "--pre-include=infini/ops/compat/generated.h")
+  target_sources(${target} PRIVATE ${_native})
+  if(NOT INFINIOPS_LM_DIRECT_NVIDIA_FLASHATTENTION)
+    include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/NvidiaFlash.cmake")
+    infiniops_attach_fixed_lm_flash(${target} "${package}")
+  endif()
+  if(NOT INFINIOPS_LM_DIRECT_NVIDIA_W4_MARLIN)
+    include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/NvidiaMarlin.cmake")
+    infiniops_attach_fixed_lm_marlin(${target} "${package}")
+  endif()
+  set(_variant_tool "${PROJECT_SOURCE_DIR}/tools/prepare_native_contract_variants.py")
+  set(_variant_output "${PROJECT_BINARY_DIR}/generated/lm-strict-nvidia")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_variant_tool}"
+    --native "${package}" --lock "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"
+    --output "${_variant_output}" RESULT_VARIABLE _variant_result)
+  if(NOT _variant_result EQUAL 0)
+    message(FATAL_ERROR "NVIDIA strict contract variant generation failed")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_variant_tool}")
+  if(NOT INFINIOPS_LM_DIRECT_NVIDIA_SAMPLING)
+    target_sources(${target} PRIVATE
+      "${package}/src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.cu"
+      "${_variant_output}/strict_sampling.cu")
+    include("${PROJECT_SOURCE_DIR}/providers/nvidia/flashinfer/Runtime.cmake")
+    infiniops_attach_flashinfer_sampling_runtime(${target} PRIVATE)
+  endif()
+  target_include_directories(${target} PRIVATE "${_variant_output}")
+  install(FILES "${_variant_output}/strict-native-audit.json"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/InfiniOps")
+endfunction()

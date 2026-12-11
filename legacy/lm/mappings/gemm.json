@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.gemm", "version": 1, "overload": "Matrix.Matrix.out"},
+  "public_class": "Gemm",
+  "frozen_header_sha256": "cc907bda54c5bc79f7808e0fe2e52328ea61c74d8fe12fd6060c8a03bfd742d1",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "gemm/qualification.h", "symbol": "infini::ops::compat::native_qualification::gemm_v1", "version": 1, "check_native_support": true,
+    "native_config": {"type": "GemmConfig", "symbol": "infini::ops::compat::native_qualification::gemm_config_v1", "attributes": ["full_fp32"]}
+  },
+  "overloads": [
+    {
+      "arguments": [{"name": "a", "type": "Tensor"}, {"name": "b", "type": "Tensor"}, {"name": "c", "type": "std::optional<Tensor>"}, {"name": "alpha", "type": "std::optional<float>"}, {"name": "beta", "type": "std::optional<float>"}, {"name": "trans_a", "type": "std::optional<int>"}, {"name": "trans_b", "type": "std::optional<int>"}, {"name": "y", "type": "Tensor"}],
+      "canonical_arguments": {"a": "a", "b": "b", "y": "y"},
+      "canonical_attributes": {"alpha": {"argument": "alpha"}, "trans_a": {"argument": "trans_a"}, "trans_b": {"argument": "trans_b"}},
+      "fixed_arguments": {"c": "The frozen multiplication providers do not implement the optional addend.", "beta": "The frozen providers use zero effective beta when there is no addend."},
+      "execution": "native_overload"
+    },
+    {
+      "arguments": [{"name": "a", "type": "Tensor"}, {"name": "b", "type": "Tensor"}, {"name": "y", "type": "Tensor"}],
+      "canonical_arguments": {"a": "a", "b": "b", "y": "y"},
+      "canonical_attributes": {"alpha": {"literal": null, "type": "std::optional<float>"}, "trans_a": {"literal": null, "type": "std::optional<int>"}, "trans_b": {"literal": null, "type": "std::optional<int>"}},
+      "execution": "native_overload"
+    }
+  ]
+}

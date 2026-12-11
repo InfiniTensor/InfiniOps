@@ -1,0 +1,75 @@
+{
+  "id": "infini.topk_softmax",
+  "version": 1,
+  "cpp_name": "TopkSoftmax",
+  "functional_name": "topk_softmax",
+  "overload": "Logits.OptionalBias.OptionalPadding.out",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "bias",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "padding",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "weights",
+      "access": "write"
+    },
+    {
+      "name": "indices",
+      "access": "write"
+    },
+    {
+      "name": "token_indices",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "renormalize",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "name": "softcap",
+      "type": "float",
+      "default": 0.0,
+      "equality": "representation"
+    },
+    {
+      "name": "min_sum",
+      "type": "float",
+      "default": 0.0,
+      "equality": "representation"
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/moe_topk_v1.h",
+    "symbol": "infini::ops::rules::topk_softmax",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32",
+    "uint32",
+    "int64",
+    "bool"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Select top-k expert probabilities in descending selection score, preferring lower expert IDs on ties. Bias affects selection only; emitted weights use unbiased probabilities. Outputs have shape (tokens,k): FP32 weights, I32/U32/I64 expert indices, I32 token indices equal to rank*tokens+token. Padding replaces expert IDs by -1 (UINT32_MAX for U32) but preserves weights and token indices. Outputs are mutually disjoint and disjoint from all inputs. Apply softcap*tanh(logit/softcap) when softcap>0, then row softmax. If requested, divide selected weights by their positive sum; when min_sum>0 divide by max(selected_sum,min_sum). Non-finite computed probabilities are replaced by zero.",
+  "limits": "Input is a rank-two FP16/BF16/FP32 tensor with a nonempty expert axis; 1<=k<=experts. Optional bias is an FP32 expert vector; optional padding is a boolean token vector. Attributes are frozen during preparation. Finite logits and optional bias are the declared numerical domain. Provider launch bounds and contiguous-layout constraints are qualified separately. The pinned softmax provider supports device capture; the pinned sigmoid provider retains its original host-replay requirement."
+}

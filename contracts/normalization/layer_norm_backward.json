@@ -1,0 +1,23 @@
+{
+  "id": "infini.layer_norm_backward", "version": 1,
+  "cpp_name": "LayerNormBackward", "functional_name": "layer_norm_backward",
+  "overload": "LastAxis.OptionalAffine.OptionalOutputs",
+  "tensors": [
+    {"name":"grad_out","access":"read"}, {"name":"input","access":"read"},
+    {"name":"mean","access":"read"}, {"name":"rstd","access":"read"},
+    {"name":"weight","access":"read","optional":true},
+    {"name":"grad_input","access":"write","optional":true},
+    {"name":"grad_weight","access":"write","optional":true},
+    {"name":"grad_bias","access":"write","optional":true}
+  ],
+  "attributes": [
+    {"name":"need_grad_input","type":"bool","default":true},
+    {"name":"need_grad_weight","type":"bool","default":true},
+    {"name":"need_grad_bias","type":"bool","default":true}
+  ],
+  "rule": {"header":"infini/ops/rules/layer_norm_training_v1.h","symbol":"infini::ops::rules::layer_norm_backward","version":1},
+  "dtypes": ["float16","bfloat16","float32"], "devices": ["any"],
+  "strides": "nonnegative", "output_aliasing": "disjoint",
+  "semantics": "Compute requested input, weight, and bias gradients using saved FP32 population mean and reciprocal standard deviation. Arithmetic and reductions use FP32, outputs use input dtype. Optional outputs must match their mask flags.",
+  "limits": "Nonempty contiguous rank two or three input and grad_out. Saved statistics are contiguous FP32 with input rank and last dimension one. Weight and parameter gradients are contiguous same-dtype vectors of the final-axis size. Every output is disjoint from inputs and other outputs."
+}

@@ -1,0 +1,270 @@
+{
+  "contract": "infini.i8_gemm@1:ScaledMatrices.OptionalBias.out",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases",
+    "context_setup": "testing::provide_nvidia_test_workspace"
+  },
+  "cases": [
+    {
+      "name": "scaled_gemm_without_bias",
+      "c": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "expected": [
+          -2,
+          1.75,
+          3,
+          1.25,
+          -37,
+          -37,
+          -12,
+          1,
+          20,
+          4.5,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          4
+        ],
+        "strides": [
+          6,
+          1
+        ],
+        "atol": 0
+      },
+      "a": {
+        "values": [
+          1,
+          2,
+          -1,
+          3,
+          -2,
+          1,
+          0,
+          4
+        ],
+        "shape": [
+          2,
+          4
+        ],
+        "dtype": "int8"
+      },
+      "a_scale": {
+        "values": [
+          0.5,
+          99,
+          2
+        ],
+        "shape": [
+          2,
+          1
+        ],
+        "strides": [
+          2,
+          1
+        ]
+      },
+      "b": {
+        "values": [
+          1,
+          0,
+          2,
+          -1,
+          2,
+          1,
+          0,
+          1,
+          -1,
+          3,
+          2,
+          0,
+          0,
+          1,
+          -2,
+          2
+        ],
+        "shape": [
+          4,
+          4
+        ],
+        "strides": [
+          1,
+          4
+        ],
+        "dtype": "int8"
+      },
+      "b_scale": {
+        "values": [
+          1,
+          0.5,
+          2,
+          0.25
+        ],
+        "shape": [
+          4,
+          1
+        ]
+      },
+      "bias": null,
+      "attributes": {}
+    },
+    {
+      "name": "scaled_gemm_with_padded_bias_and_output",
+      "c": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "expected": [
+          -1,
+          0.75,
+          5,
+          -0.75,
+          -37,
+          -37,
+          -11.5,
+          0.5,
+          23,
+          1.5,
+          -37,
+          -37
+        ],
+        "shape": [
+          2,
+          4
+        ],
+        "strides": [
+          6,
+          1
+        ],
+        "atol": 0
+      },
+      "a": {
+        "values": [
+          1,
+          2,
+          -1,
+          3,
+          -2,
+          1,
+          0,
+          4
+        ],
+        "shape": [
+          2,
+          4
+        ],
+        "dtype": "int8"
+      },
+      "a_scale": {
+        "values": [
+          0.5,
+          99,
+          2
+        ],
+        "shape": [
+          2,
+          1
+        ],
+        "strides": [
+          2,
+          1
+        ]
+      },
+      "b": {
+        "values": [
+          1,
+          0,
+          2,
+          -1,
+          2,
+          1,
+          0,
+          1,
+          -1,
+          3,
+          2,
+          0,
+          0,
+          1,
+          -2,
+          2
+        ],
+        "shape": [
+          4,
+          4
+        ],
+        "strides": [
+          1,
+          4
+        ],
+        "dtype": "int8"
+      },
+      "b_scale": {
+        "values": [
+          1,
+          0.5,
+          2,
+          0.25
+        ],
+        "shape": [
+          4,
+          1
+        ]
+      },
+      "bias": {
+        "values": [
+          1,
+          -1,
+          2,
+          -2,
+          79,
+          79,
+          0.5,
+          -0.5,
+          3,
+          -3,
+          79,
+          79
+        ],
+        "shape": [
+          2,
+          4
+        ],
+        "strides": [
+          6,
+          1
+        ]
+      },
+      "attributes": {}
+    }
+  ]
+}

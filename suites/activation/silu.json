@@ -1,0 +1,18 @@
+{
+  "contract": "infini.silu@1:Tensor.out",
+  "component": {"header": "infini/ops/testing/unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_unary_case", "device": "cpu"},
+  "cases": [
+    {
+      "name": "strided_output_preserves_padding",
+      "input": {"values": [-2, 0, 99, 1, 2], "shape": [2, 2], "strides": [3, 1]},
+      "out": {"values": [-37, -37, -37, -37, -37, -37], "expected": [-0.238405844, 0, -37, 0.731058579, 1.761594156, -37], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {}
+    },
+    {
+      "name": "empty_output_preserves_storage",
+      "input": {"values": [23], "shape": [0, 3]},
+      "out": {"values": [-37], "expected": [-37], "shape": [0, 3]},
+      "attributes": {}
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "infini.relu",
+  "version": 1,
+  "cpp_name": "Relu",
+  "functional_name": "relu",
+  "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/relu_v1.h", "symbol": "infini::ops::rules::relu", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64", "int8", "int16", "int32", "int64", "uint8"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "overlap_with_input_snapshot",
+  "semantics": "Replace negative values with zero and leave positive values and NaNs unchanged. Uint8 is copied exactly. The sign of zero is backend-dependent. When input and output overlap, the result is based on input values before the operation wrote any output.",
+  "limits": "Input and output have equal shape and dtype. Output layout must have disjoint spans when axes are ordered by stride. Empty tensors perform no writes. Capture and temporary storage constraints are provider-specific."
+}

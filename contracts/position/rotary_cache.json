@@ -1,0 +1,20 @@
+{
+  "id": "infini.rotary_cache",
+  "version": 1,
+  "cpp_name": "RotaryCache",
+  "functional_name": "rotary_cache",
+  "overload": "Packed.out",
+  "tensors": [{"name": "out", "access": "write"}],
+  "attributes": [{"name": "base", "type": "double", "default": 10000.0}],
+  "rule": {
+    "header": "infini/ops/rules/rotary_cache_v1.h",
+    "symbol": "infini::ops::rules::rotary_cache",
+    "version": 1
+  },
+  "dtypes": ["float16", "bfloat16", "float32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "For each position p and channel c in [0, width / 2), compute the inverse frequency 1 / pow(base, 2 * c / width) and the phase p times that frequency in FP32. Write the cosine followed by the sine to each output row, rounding once to the output dtype.",
+  "limits": "Output is a nonempty contiguous rank-2 tensor with positive even width and finite base of at least one representable in FP32. Positions are consecutive from zero. Scaling and extended-position variants are separate contracts."
+}

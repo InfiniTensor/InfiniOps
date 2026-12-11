@@ -1,0 +1,508 @@
+{
+  "contract": "infini.pad_constant@1:Floating.NonnegativePads.out",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "asymmetric_two_axes_f32",
+      "attributes": {
+        "padding": [
+          1,
+          2,
+          2,
+          1
+        ],
+        "value": -0.25
+      },
+      "input": {
+        "values": {
+          "count": 8,
+          "fill": -97.0,
+          "updates": [
+            [
+              0,
+              -0.75
+            ],
+            [
+              1,
+              0.125
+            ],
+            [
+              2,
+              -0.625
+            ],
+            [
+              3,
+              0.25
+            ],
+            [
+              4,
+              -0.5
+            ],
+            [
+              5,
+              0.375
+            ]
+          ]
+        },
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32"
+      },
+      "out": {
+        "values": {
+          "count": 32,
+          "fill": -11.0,
+          "updates": [
+            [
+              30,
+              -97.0
+            ],
+            [
+              31,
+              -97.0
+            ]
+          ]
+        },
+        "shape": [
+          5,
+          6
+        ],
+        "dtype": "float32",
+        "expected": {
+          "count": 32,
+          "fill": -0.25,
+          "updates": [
+            [
+              13,
+              -0.75
+            ],
+            [
+              14,
+              0.125
+            ],
+            [
+              15,
+              -0.625
+            ],
+            [
+              19,
+              0.25
+            ],
+            [
+              20,
+              -0.5
+            ],
+            [
+              21,
+              0.375
+            ],
+            [
+              30,
+              -97.0
+            ],
+            [
+              31,
+              -97.0
+            ]
+          ]
+        },
+        "atol": 2e-06
+      }
+    },
+    {
+      "name": "three_axes_f16",
+      "attributes": {
+        "padding": [
+          1,
+          0,
+          0,
+          2,
+          1,
+          0
+        ],
+        "value": 0.5
+      },
+      "input": {
+        "values": {
+          "count": 6,
+          "fill": -97.0,
+          "updates": [
+            [
+              0,
+              -0.75
+            ],
+            [
+              1,
+              0.125
+            ],
+            [
+              2,
+              -0.625
+            ],
+            [
+              3,
+              0.25
+            ]
+          ]
+        },
+        "shape": [
+          1,
+          2,
+          2
+        ],
+        "dtype": "float16"
+      },
+      "out": {
+        "values": {
+          "count": 26,
+          "fill": -11.0,
+          "updates": [
+            [
+              24,
+              -97.0
+            ],
+            [
+              25,
+              -97.0
+            ]
+          ]
+        },
+        "shape": [
+          2,
+          4,
+          3
+        ],
+        "dtype": "float16",
+        "expected": {
+          "count": 26,
+          "fill": 0.5,
+          "updates": [
+            [
+              13,
+              -0.75
+            ],
+            [
+              14,
+              0.125
+            ],
+            [
+              16,
+              -0.625
+            ],
+            [
+              17,
+              0.25
+            ],
+            [
+              24,
+              -97.0
+            ],
+            [
+              25,
+              -97.0
+            ]
+          ]
+        },
+        "atol": 0.002
+      }
+    },
+    {
+      "name": "strided_read_and_write_bf16",
+      "attributes": {
+        "padding": [
+          1,
+          1
+        ],
+        "value": 0.25
+      },
+      "input": {
+        "values": {
+          "count": 8,
+          "fill": -97.0,
+          "updates": [
+            [
+              0,
+              -0.75
+            ],
+            [
+              1,
+              0.25
+            ],
+            [
+              2,
+              0.125
+            ],
+            [
+              3,
+              -0.5
+            ],
+            [
+              4,
+              -0.625
+            ],
+            [
+              5,
+              0.375
+            ]
+          ]
+        },
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "bfloat16",
+        "strides": [
+          1,
+          2
+        ]
+      },
+      "out": {
+        "values": {
+          "count": 14,
+          "fill": -11.0,
+          "updates": [
+            [
+              5,
+              -97.0
+            ],
+            [
+              6,
+              -97.0
+            ],
+            [
+              12,
+              -97.0
+            ],
+            [
+              13,
+              -97.0
+            ]
+          ]
+        },
+        "shape": [
+          2,
+          5
+        ],
+        "dtype": "bfloat16",
+        "strides": [
+          7,
+          1
+        ],
+        "expected": {
+          "count": 14,
+          "fill": 0.25,
+          "updates": [
+            [
+              1,
+              -0.75
+            ],
+            [
+              2,
+              0.125
+            ],
+            [
+              3,
+              -0.625
+            ],
+            [
+              5,
+              -97.0
+            ],
+            [
+              6,
+              -97.0
+            ],
+            [
+              9,
+              -0.5
+            ],
+            [
+              10,
+              0.375
+            ],
+            [
+              12,
+              -97.0
+            ],
+            [
+              13,
+              -97.0
+            ]
+          ]
+        },
+        "atol": 0.02
+      }
+    },
+    {
+      "name": "explicit_identity",
+      "attributes": {
+        "padding": [
+          0,
+          0
+        ],
+        "value": 3.0
+      },
+      "input": {
+        "values": {
+          "count": 8,
+          "fill": -97.0,
+          "updates": [
+            [
+              0,
+              -0.75
+            ],
+            [
+              1,
+              0.125
+            ],
+            [
+              2,
+              -0.625
+            ],
+            [
+              3,
+              0.25
+            ],
+            [
+              4,
+              -0.5
+            ],
+            [
+              5,
+              0.375
+            ]
+          ]
+        },
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32"
+      },
+      "out": {
+        "values": {
+          "count": 8,
+          "fill": -11.0,
+          "updates": [
+            [
+              6,
+              -97.0
+            ],
+            [
+              7,
+              -97.0
+            ]
+          ]
+        },
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "expected": {
+          "count": 8,
+          "fill": -97.0,
+          "updates": [
+            [
+              0,
+              -0.75
+            ],
+            [
+              1,
+              0.125
+            ],
+            [
+              2,
+              -0.625
+            ],
+            [
+              3,
+              0.25
+            ],
+            [
+              4,
+              -0.5
+            ],
+            [
+              5,
+              0.375
+            ]
+          ]
+        },
+        "atol": 2e-06
+      }
+    },
+    {
+      "name": "empty_source_fills_output",
+      "attributes": {
+        "padding": [
+          1,
+          1,
+          1,
+          2
+        ],
+        "value": 1.25
+      },
+      "input": {
+        "values": {
+          "count": 2,
+          "fill": -97.0,
+          "updates": []
+        },
+        "shape": [
+          0,
+          2
+        ],
+        "dtype": "float32",
+        "strides": [
+          2,
+          1
+        ]
+      },
+      "out": {
+        "values": {
+          "count": 14,
+          "fill": -11.0,
+          "updates": [
+            [
+              12,
+              -97.0
+            ],
+            [
+              13,
+              -97.0
+            ]
+          ]
+        },
+        "shape": [
+          3,
+          4
+        ],
+        "dtype": "float32",
+        "expected": {
+          "count": 14,
+          "fill": 1.25,
+          "updates": [
+            [
+              12,
+              -97.0
+            ],
+            [
+              13,
+              -97.0
+            ]
+          ]
+        },
+        "atol": 2e-06
+      }
+    }
+  ]
+}

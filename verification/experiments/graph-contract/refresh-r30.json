@@ -1,0 +1,67 @@
+{
+  "status": "STATIC_G0_REFRESH_VERIFIED",
+  "scope": "post-r30 docs/verification only; no new device run or r16 qualification",
+  "r30_archive_sha256": "2e1a80747c02387d2e9fe741e2550a2232eeeed5a53139e1f8f65ed9d4d4c12a",
+  "r30_manifest_file_count": 6949,
+  "r30_contains_exact_preserved_prior_G0": true,
+  "prior_G0_sha256": "219a42388abea7d098c16a6f651701a92d5e3d716af6d60df64de47e2dda4ffc",
+  "current_G0_sha256": "5e22a6b0f6016c194b6fa47a56ed55f5eccf66801e61b038de685fcc4767c56a",
+  "public_input_files_unchanged": 65,
+  "native_import_files_unchanged": 192,
+  "physical_provider_capture_rows_unchanged": 64,
+  "public_keys_unchanged": 53,
+  "capture_counts": {
+    "public_keys": 53,
+    "physical_providers": 64,
+    "cpu:INHERITED_FALSE": 13,
+    "nvidia:DECLARED_TRUE": 33,
+    "nvidia:INHERITED_FALSE": 16,
+    "nvidia:INSTANCE_CONDITIONAL": 2
+  },
+  "source_anchor_updates": [
+    {
+      "path": "include/infini/ops/provider_sdk.h",
+      "before": {
+        "path": "include/infini/ops/provider_sdk.h",
+        "sha256": "3b2bcfe5627ad29af6d0cbc9bfae7080ff3d8171456608dbb561b89c1dd9ebb9",
+        "line": 247
+      },
+      "after": {
+        "path": "include/infini/ops/provider_sdk.h",
+        "sha256": "39e884b89c5ee165aaffde2ac252940c4d82d93e7418b34d2aa2154069760270",
+        "line": 272
+      }
+    },
+    {
+      "path": "include/infini/ops/compat/provider.h",
+      "before": {
+        "path": "include/infini/ops/compat/provider.h",
+        "sha256": "a3232d40ee7cb16c33b309dcffe07ec5f1dd29ab1556a1daeb8d66b21b5ed5ed",
+        "line": 127
+      },
+      "after": {
+        "path": "include/infini/ops/compat/provider.h",
+        "sha256": "bf8684f80ade3eb4bb43bbafab79599f165b793b917bcdd1392949ec4436f16d",
+        "line": 127
+      }
+    },
+    {
+      "path": "include/infini/ops/compat/operator.h",
+      "before": {
+        "path": "include/infini/ops/compat/operator.h",
+        "sha256": "99c1132385ea649025e4ae6bb5b5c9ba6ca33f97e054b162dc2570569f149455",
+        "line": 249
+      },
+      "after": {
+        "path": "include/infini/ops/compat/operator.h",
+        "sha256": "4378398720d0f46e512820183907df900deb71ed41c3a4700bc5a98132aa2e9f",
+        "line": 249
+      }
+    }
+  ],
+  "runtime_and_mechanism_test_hashes_unchanged": true,
+  "mechanism_archive_payload_hashes_verified": 21,
+  "hardware_execution_performed": false,
+  "r16_qualified": false,
+  "performance_qualified": false
+}

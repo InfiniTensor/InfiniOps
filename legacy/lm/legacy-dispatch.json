@@ -1,0 +1,12 @@
+{
+  "Add": ["Tensor", "Tensor", "double", "Tensor"],
+  "Cat": ["std::vector<Tensor>", "int64_t", "Tensor"],
+  "Convolution": ["Tensor", "Tensor", "std::optional<Tensor>", "std::vector<int64_t>", "std::vector<int64_t>", "std::vector<int64_t>", "bool", "std::vector<int64_t>", "int64_t", "Tensor"],
+  "Gelu": ["Tensor", "std::string", "Tensor"],
+  "Mul": ["Tensor", "Tensor", "Tensor"],
+  "Relu": ["Tensor", "Tensor"],
+  "RmsNorm": ["Tensor", "Tensor", "float", "Tensor"],
+  "Sigmoid": ["Tensor", "Tensor"],
+  "Silu": ["Tensor", "Tensor"],
+  "Softmax": ["Tensor", "int64_t", "std::optional<DataType>", "Tensor"]
+}

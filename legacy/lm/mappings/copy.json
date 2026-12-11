@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.copy", "version": 1, "overload": "Tensor.out"},
+  "public_class": "Copy",
+  "frozen_header_sha256": "59b56e4906eebf6fdb69bf71bed9d49dc1fa8687b4ab9d8c51355fe9289e1c4a",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "copy/qualification.h", "symbol": "infini::ops::compat::native_qualification::copy_v1", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name": "src", "type": "Tensor"}, {"name": "non_blocking", "type": "bool"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "src", "out": "out"},
+      "canonical_attributes": {"non_blocking": {"argument": "non_blocking"}},
+      "execution": "native_overload"
+    }
+  ]
+}

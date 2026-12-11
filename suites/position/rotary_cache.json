@@ -1,0 +1,13 @@
+{
+  "contract": "infini.rotary_cache@1:Packed.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "packed_cosine_then_sine",
+      "out": {"shape": [2, 4], "dtype": "float32", "atol": 1e-6,
+              "values": [-1, -1, -1, -1, -1, -1, -1, -1],
+              "expected": [1, 1, 0, 0, 0.540302306, 0.999950000, 0.841470985, 0.009999833]},
+      "attributes": {"base": 10000.0}
+    }
+  ]
+}

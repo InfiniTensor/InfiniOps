@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.quick_gelu", "version": 1, "overload": "Tensor.out"},
+  "public_class": "QuickGelu",
+  "frozen_header_sha256": "88b9627e995eee4c95a9fb2ce5e45e31c635d6a4b4ae14cf4695110a808b6c06",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "activation/qualification.h", "symbol": "infini::ops::compat::native_qualification::quick_gelu_v1", "version": 1, "check_native_support": true},
+  "overloads": [
+    {
+      "arguments": [{"name":"input","type":"Tensor"},{"name":"out","type":"Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

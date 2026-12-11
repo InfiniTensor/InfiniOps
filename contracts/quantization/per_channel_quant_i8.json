@@ -1,0 +1,40 @@
+{
+  "id": "infini.per_channel_quant_i8",
+  "version": 1,
+  "cpp_name": "PerChannelQuantI8",
+  "functional_name": "per_channel_quant_i8",
+  "overload": "Tensor.Packed.Scale",
+  "tensors": [
+    {
+      "name": "x",
+      "access": "read"
+    },
+    {
+      "name": "packed",
+      "access": "write"
+    },
+    {
+      "name": "scale",
+      "access": "write"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/quant_i8_v1.h",
+    "symbol": "infini::ops::rules::per_channel_quant_i8",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int8"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "For each input matrix row, overwrite scale[row,0] with max(absmax(row)/127, 1e-8), quantize in FP32 with half-away-from-zero rounding, and saturate to [-127,127]. The packed output has the input shape. A zero row produces zero codes and scale 1e-8.",
+  "limits": "Input values are finite, rows have a positive width, and scales have shape (rows,1). The pinned NVIDIA implementation requires contiguous input, packed output and scales. All written storage is disjoint from input and other outputs."
+}

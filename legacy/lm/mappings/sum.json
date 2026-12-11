@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.sum",
+    "version": 1,
+    "overload": "Tensor.out"
+  },
+  "public_class": "Sum",
+  "frozen_header_sha256": "f34fa8fc8111cc02d819af852e7a3383d953c4fe2337ced39c7852b87ad70f9e",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "reduction/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::sum_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "input",
+          "type": "Tensor"
+        },
+        {
+          "name": "dim",
+          "type": "std::optional<std::vector<int64_t>>"
+        },
+        {
+          "name": "keepdim",
+          "type": "bool"
+        },
+        {
+          "name": "dtype",
+          "type": "std::optional<DataType>"
+        },
+        {
+          "name": "out",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "dim": {
+          "argument": "dim"
+        },
+        "keepdim": {
+          "argument": "keepdim"
+        }
+      },
+      "fixed_arguments": {
+        "dtype": "The output Tensor supplies the dtype and modern Sum does not cast."
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

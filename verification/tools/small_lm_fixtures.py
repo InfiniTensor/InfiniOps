@@ -41,12 +41,14 @@ FAMILIES = (
     "fm9g_mup",
     "minicpm4_mup",
     "baichuan_fused",
+    "baichuan2_normalized_head",
     "glm4_fused",
     "chatglm_fused",
     "deepseek_dense",
     "qwen3_fp32",
     "deepseek_v2_attention",
     "deepseek_v2_mla",
+    "deepseek_v2_routed_shared",
     "moe_sigmoid",
     "moe_fused_gate",
     "qwen35_text",
@@ -58,6 +60,7 @@ FAMILIES = (
     "minicpm_eagle_target",
 )
 W4_FAMILIES = {"qwen3_awq", "qwen3_gptq"}
+BAICHUAN_FAMILIES = {"baichuan_fused", "baichuan2_normalized_head"}
 QWEN35_FAMILIES = {"qwen35_text", "qwen35_moe_text"}
 RECURRENT_FAMILIES = {"gated_delta"} | QWEN35_FAMILIES
 PAGED_FAMILIES = RECURRENT_FAMILIES | {"qwen3_paged", "qwen3_flash", "kimi3_mla_dense"}
@@ -222,8 +225,12 @@ def configuration(family):
         )
     elif family == "minicpm_eagle_target":
         common.update(model_type="minicpm_eagle", scale_depth=0.5, dim_model_base=128)
-    elif family == "baichuan_fused":
+    elif family in BAICHUAN_FAMILIES:
         common.update(model_type="baichuan", num_key_value_heads=4)
+        if family == "baichuan2_normalized_head":
+            # The original loader identifies Baichuan2 by its exact vocabulary.
+            common.update(vocab_size=125696, hidden_size=64, intermediate_size=128,
+                          num_hidden_layers=1, num_attention_heads=1, num_key_value_heads=1)
     elif family == "glm4_fused":
         common.update(model_type="glm4", attention_bias=True)
     elif family == "chatglm_fused":
@@ -246,7 +253,7 @@ def configuration(family):
         )
     elif family == "qwen3_fp32":
         common["torch_dtype"] = "float32"
-    elif family in {"deepseek_v2_attention", "deepseek_v2_mla"}:
+    elif family in {"deepseek_v2_attention", "deepseek_v2_mla", "deepseek_v2_routed_shared"}:
         common.update(
             model_type="deepseek_v2",
             num_key_value_heads=4,
@@ -258,6 +265,18 @@ def configuration(family):
             n_routed_experts=0,
             n_shared_experts=0,
         )
+        if family == "deepseek_v2_routed_shared":
+            common.update(
+                first_k_dense_replace=1,
+                moe_layer_freq=1,
+                n_routed_experts=4,
+                n_shared_experts=1,
+                num_experts_per_tok=2,
+                moe_intermediate_size=256,
+                norm_topk_prob=True,
+                scoring_func="softmax",
+                topk_method="greedy",
+            )
     elif family == "moe_sigmoid":
         common.update(
             moe_router_backend="sigmoid",
@@ -401,7 +420,7 @@ def execution_policy(family):
         "kv_cache_dtype": "int8" if family == "qwen3_kv_i8" else None,
         **(
             {"use_mla": family == "deepseek_v2_mla"}
-            if family in {"deepseek_v2_attention", "deepseek_v2_mla"}
+            if family in {"deepseek_v2_attention", "deepseek_v2_mla", "deepseek_v2_routed_shared"}
             else {}
         ),
     }
@@ -473,18 +492,32 @@ def gpt2_checkpoint(native):
     return result
 
 
+def baichuan2_head(shape, dtype):
+    """Unnormalized two-coordinate rows with a known and exactly representable norm."""
+    import numpy as np
+
+    raw = np.zeros(shape, dtype=dtype)
+    rows = np.arange(shape[0])
+    first = rows % shape[1]
+    second = (first + 17) % shape[1]
+    raw[rows, first] = 3 / 64
+    raw[rows, second] = np.where(rows % 2, -4 / 64, 4 / 64)
+    normalized = (raw.astype(np.float32) / np.float32(5 / 64)).astype(dtype)
+    return raw, normalized
+
+
 def fused_checkpoint(native, family):
     """Inverse the fixed Baichuan/GLM/ChatGLM raw checkpoint transformations."""
     import numpy as np
 
     raw, changes = dict(native), []
     groups = []
-    if family in {"baichuan_fused", "chatglm_fused"}:
+    if family in BAICHUAN_FAMILIES | {"chatglm_fused"}:
         groups.append(
             (
                 "self_attn.",
                 ("q_proj", "k_proj", "v_proj"),
-                "W_pack" if family == "baichuan_fused" else "query_key_value",
+                "W_pack" if family in BAICHUAN_FAMILIES else "query_key_value",
             )
         )
     if family in {"glm4_fused", "chatglm_fused"}:
@@ -798,8 +831,17 @@ def prepare(family, root, wheel_root):
                 "operation": "original Qwen3.5 offset norm +1 during load",
             }
         )
-    elif family in {"baichuan_fused", "glm4_fused", "chatglm_fused"}:
+    elif family in BAICHUAN_FAMILIES | {"glm4_fused", "chatglm_fused"}:
         raw, transforms = fused_checkpoint(native, family)
+        if family == "baichuan2_normalized_head":
+            name = "lm_head.weight"
+            weight = native[name]
+            raw[name], native[name] = baichuan2_head(weight.shape, weight.dtype)
+            transforms.append({
+                "raw": [name], "native": [name],
+                "operation": "original Baichuan2 checkpoint row L2 normalization",
+                "raw_row_norm": 5 / 64,
+            })
     elif family == "fm9g_mup":
         transforms.append(
             {

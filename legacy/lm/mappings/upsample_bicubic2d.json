@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "declaration_only": true,
+  "public_class": "UpsampleBicubic2d",
+  "frozen_header_sha256": "4bd78db02ad1299d8a8b6623bfb7ddf31b30ac752aca07dae5d1b714a78f079e",
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "input",
+          "default": ""
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "output_size",
+          "default": ""
+        },
+        {
+          "type": "bool",
+          "name": "align_corners",
+          "default": ""
+        },
+        {
+          "type": "std::optional<double>",
+          "name": "scales_h",
+          "default": ""
+        },
+        {
+          "type": "std::optional<double>",
+          "name": "scales_w",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "out",
+          "default": ""
+        }
+      ],
+      "execution": "legacy_unsupported",
+      "reason": "The A100 release exposes this declaration without a provider. Automatic CanMake returns false. CanMake, Make and Call with an explicit index reject it as inactive."
+    }
+  ]
+}

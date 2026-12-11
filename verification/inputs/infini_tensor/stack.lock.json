@@ -1,0 +1,23 @@
+{
+  "scope": "Sources pinned by the fixed InfiniTensor consumer; runtime and ATen artifacts are qualified separately.",
+  "source": {
+    "InfiniTensor": {
+      "repository": "https://github.com/InfiniTensor/InfiniTensor",
+      "commit": "703596a91fc20288d0cb17bd1993b011721ef378",
+      "source_with_test_dependencies_manifest_sha256": "1e4440f58c1cd29dd23bea72bfae4d71b95eb56277af796859b514f8b35300a7",
+      "source_with_test_dependencies_files": 997
+    },
+    "InfiniOps": {
+      "repository": "https://github.com/InfiniTensor/InfiniOps",
+      "commit": "f43ba8c1174c1cce2a89b690932fe59787bc9361",
+      "archive_origin": "GitHub codeload tar.gz",
+      "archive_sha256": "0b627324268de403882779d633787cfcee4bc1e53bf4668025b106fd1be624c7"
+    },
+    "InfiniRT": {
+      "repository": "https://github.com/InfiniTensor/InfiniRT",
+      "commit": "0cdbb16967e15f2e055dea1ec9641617bf3b6cf6",
+      "archive_origin": "local Git archive of the fixed commit",
+      "archive_sha256": "2adb891061627fe962f1e3072d7ccf5aa78b92f4b94ac81b4349219a9d1a5cea"
+    }
+  }
+}

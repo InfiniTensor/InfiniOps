@@ -1,0 +1,16 @@
+{
+  "id": "infini.fill",
+  "version": 1,
+  "cpp_name": "FillFromTensor",
+  "functional_name": "fill_from_tensor",
+  "overload": "DeviceScalar.out",
+  "tensors": [{"name": "value", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/fill_v1.h", "symbol": "infini::ops::rules::fill_from_tensor", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Fill copies a one-element device tensor into each logical output element. The scalar and the output have the same dtype and device. The scalar value and both storage addresses are live execution bindings.",
+  "limits": "The output layout has disjoint spans when axes are ordered by stride. Empty output performs no writes."
+}

@@ -1,0 +1,46 @@
+{
+  "id": "infini.per_tensor_quant_i8",
+  "version": 1,
+  "cpp_name": "PerTensorQuantI8",
+  "functional_name": "per_tensor_quant_i8",
+  "overload": "Tensor.Packed.Scale",
+  "tensors": [
+    {
+      "name": "x",
+      "access": "read"
+    },
+    {
+      "name": "packed",
+      "access": "write"
+    },
+    {
+      "name": "scale",
+      "access": "readwrite"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "is_static",
+      "type": "bool",
+      "default": true
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/quant_i8_v1.h",
+    "symbol": "infini::ops::rules::per_tensor_quant_i8",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int8"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Symmetric quantization to [-127,127] using FP32 inverse-scale arithmetic, rounding half away from zero and then saturating. Static mode reads scale without changing it. Dynamic mode atomically raises the caller-provided scale to max(previous_scale, absmax(x)/127) and quantizes with that resulting value. Scale is persistent state and is never cleared implicitly.",
+  "limits": "Input data and scale are finite. Static scale and the final dynamic scale must be positive. Dynamic initial scale is nonnegative. The scaled value must be finite with rounded magnitude representable in int32 before saturation. The pinned NVIDIA implementation supports rank at most four, nonnegative strides and no zero point."
+}

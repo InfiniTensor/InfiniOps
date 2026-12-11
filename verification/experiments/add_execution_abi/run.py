@@ -64,7 +64,7 @@ def run(options):
             sdk / "lib/libinfiniops.so": R7_DSO,
             source / "tests/bench_lm_call.cc": BENCH,
             source / "verification/tools/screen_lm_call_performance.py": RUNNER,
-            source / "tools/generate_compat.py": GENERATOR,
+            source / "legacy/tools/generate_compat.py": GENERATOR,
         }
         for path, expected in required.items():
             if sha(path) != expected:
@@ -84,12 +84,12 @@ def run(options):
         }
         command([sys.executable, source / "tools/verify_native_inputs.py",
                  "--native", source / "providers/lm_native",
-                 "--declarations", source / "compatibility/infiniops-1ca4777",
-                 "--lock", source / "verification/baseline/stack.lock.json"],
+                 "--declarations", source / "legacy/frozen/infiniops-1ca4777",
+                 "--lock", source / "profiles/infini_lm/inputs/stack.lock.json"],
                 work, "verify-native-inputs", env)
-        command([sys.executable, source / "tools/generate_compat.py",
-                 "--source", source / "compatibility/infiniops-1ca4777",
-                 "--inventory", source / "verification/baseline/lm-inventory.json",
+        command([sys.executable, source / "legacy/tools/generate_compat.py",
+                 "--source", source / "legacy/frozen/infiniops-1ca4777",
+                 "--inventory", source / "profiles/infini_lm/inputs/lm-inventory.json",
                  "--provider-root", source / "providers/lm_native/src",
                  "--output", work / "generated/include"], work, "generate-compat", env)
         for path in (work / "generated/include").rglob("*.h"):

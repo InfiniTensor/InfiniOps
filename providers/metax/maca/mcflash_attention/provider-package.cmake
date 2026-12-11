@@ -1,0 +1,20 @@
+if(NOT InfiniRT_WITH_METAX OR NOT TARGET InfiniRT::BackendRuntime)
+  message(FATAL_ERROR "MetaX FlashAttention requires the MACA InfiniRT SDK")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../VerifySDK.cmake")
+if(METAX_LINKED_SDK_ROOT)
+  set(_mcflash_root "${METAX_LINKED_SDK_ROOT}")
+elseif(InfiniRT_METAX_ROOT)
+  set(_mcflash_root "${InfiniRT_METAX_ROOT}")
+else()
+  set(_mcflash_root "/opt/maca")
+endif()
+infiniops_verify_maca_sdk("${_mcflash_root}")
+if(NOT EXISTS "${_mcflash_root}/lib/libmcFlashAttn.so" OR
+   NOT EXISTS "${_mcflash_root}/include/flash_attn/flash_attn.h")
+  message(FATAL_ERROR "MetaX FlashAttention SDK is missing")
+endif()
+infiniops_add_provider_package(NAME metax_maca_mcflash_attention ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  REQUIRES_CONTRACTS attention/flash_attn_varlen_func attention/attention_with_kv_cache SOURCES attention.cc
+  LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_mcflash_root}/include"
+  LINK_LIBRARIES InfiniRT::BackendRuntime "${_mcflash_root}/lib/libmcFlashAttn.so")

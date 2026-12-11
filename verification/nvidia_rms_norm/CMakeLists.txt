@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaRmsNormConformance LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit REQUIRED)
+enable_testing()
+
+add_executable(nvidia_rms_norm ../../tests/test_rms_norm_contract_matrix.cc)
+target_compile_definitions(nvidia_rms_norm PRIVATE INFINIOPS_TEST_CUDA=1)
+target_link_libraries(nvidia_rms_norm PRIVATE InfiniOps::infiniops CUDA::cudart)
+add_test(NAME nvidia_rms_norm_contract_matrix COMMAND nvidia_rms_norm gpu)
+
+if(InfiniOps_ENABLE_LM_COMPAT)
+  add_executable(nvidia_rms_norm_legacy ../../tests/test_rms_norm_public_matrix.cc)
+  target_compile_definitions(nvidia_rms_norm_legacy PRIVATE INFINIOPS_TEST_CUDA=1)
+  target_link_libraries(nvidia_rms_norm_legacy PRIVATE InfiniOps::infiniops CUDA::cudart)
+  add_test(NAME nvidia_rms_norm_public_matrix COMMAND nvidia_rms_norm_legacy gpu)
+endif()

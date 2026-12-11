@@ -1,0 +1,5 @@
+{
+  "contract": "infini.compare_int64_scalar@1:Tensor.Scalar.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [{"name":"less_than_boundary", "input":{"shape":[4],"dtype":"int64","values":[-1,0,7,8]}, "out":{"shape":[4],"dtype":"bool","values":[0,0,0,0],"expected":[1,1,1,0]}, "attributes":{"threshold":8,"less_than":true}}]
+}

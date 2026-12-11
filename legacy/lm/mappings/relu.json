@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.relu", "version": 1, "overload": "Tensor.out"},
+  "public_class": "Relu",
+  "frozen_header_sha256": "13eb3d47dc0c1b141ad90728f2d18809270d208b35edb4193871102bbd009b7c",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "relu/qualification.h", "symbol": "infini::ops::compat::native_qualification::relu_v1", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

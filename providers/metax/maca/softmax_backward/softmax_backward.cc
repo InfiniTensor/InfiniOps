@@ -1,0 +1,90 @@
+#include <infini/ops/contracts/softmax_backward.h>
+#include <mcdnn/mcdnn.h>
+#include <mcr/mc_runtime.h>
+#include <mcr/mc_runtime_api_deprecated.h>
+#include <climits>
+#include <mutex>
+#include <stdexcept>
+
+namespace {
+using namespace infini::ops;
+using Contract = contracts::SoftmaxBackward;
+constexpr auto device = Device::Type::kMetax;
+
+void check(mcdnnStatus_t status) {
+  if (status != MCDNN_STATUS_SUCCESS)
+    throw std::runtime_error(std::string("MetaX SoftmaxBackward: ") + mcdnnGetErrorString(status));
+}
+Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+  const auto &x = a.output;
+  const auto rank = static_cast<int64_t>(x.ndim());
+  const auto axis = attrs.dim < 0 ? attrs.dim + rank : attrs.dim;
+  const auto type = x.dtype();
+  int current = -1;
+  if (ctx.device.type() != device || rank <= 0 || axis != rank - 1 ||
+      (type != DataType::kFloat32 && type != DataType::kFloat16 && type != DataType::kBFloat16) ||
+      !a.grad_output.IsContiguous() || !x.IsContiguous() || !a.grad_input.IsContiguous() ||
+      mcGetDevice(&current) != mcSuccess || current != ctx.device.index())
+    return Support::No("MetaX SoftmaxBackward requires active device, contiguous floating tensors and last axis");
+  const auto width = x.size(x.ndim() - 1);
+  if (width > INT_MAX || (width && x.numel() / width > std::size_t(INT_MAX) / width))
+    return Support::No("MetaX SoftmaxBackward exceeds MCDNN int32 geometry");
+  if (ctx.stream) {
+    mcCtx_t active{}, owner{};
+    if (mcCtxGetCurrent(&active) != mcSuccess || !active ||
+        mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream), &owner) != mcSuccess || owner != active)
+      return Support::No("MetaX SoftmaxBackward requires a stream on the active context");
+  }
+  return Support::Yes();
+}
+
+class Plan final : public sdk::Kernel<Contract> {
+  mcdnnHandle_t handle_{};
+  mcdnnTensorDescriptor_t descriptor_{};
+  bool empty_ = false;
+  std::mutex mutex_;
+  void destroy() noexcept {
+    if (descriptor_) mcdnnDestroyTensorDescriptor(descriptor_);
+    if (handle_) mcdnnDestroy(handle_);
+  }
+public:
+  explicit Plan(const Contract::Args &a) : empty_(a.output.numel() == 0) {
+    if (empty_) return;
+    try {
+      check(mcdnnCreate(&handle_));
+      check(mcdnnCreateTensorDescriptor(&descriptor_));
+      const auto type = a.output.dtype() == DataType::kFloat32 ? MCDNN_DATA_FLOAT :
+                        a.output.dtype() == DataType::kFloat16 ? MCDNN_DATA_HALF : MCDNN_DATA_BFLOAT16;
+      const auto width = a.output.size(a.output.ndim() - 1);
+      check(mcdnnSetTensor4dDescriptor(descriptor_, MCDNN_TENSOR_NCHW, type,
+                                      int(a.output.numel() / width), int(width), 1, 1));
+    } catch (...) { destroy(); throw; }
+  }
+  ~Plan() override { destroy(); }
+  bool capture_safe() const override { return false; }
+  void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
+    if (empty_) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto stream = static_cast<mcStream_t>(ctx.stream);
+    check(mcdnnSetStream(handle_, stream));
+    float alpha = 1, beta = 0;
+    const auto status = mcdnnSoftmaxBackward(handle_, MCDNN_SOFTMAX_ACCURATE,
+        MCDNN_SOFTMAX_MODE_INSTANCE, &alpha, descriptor_, a.output.data(),
+        descriptor_, a.grad_output.data(), &beta, descriptor_,
+        const_cast<void *>(a.grad_input.data()));
+    // MCDNN does not document descriptor lifetime after asynchronous submission.
+    const auto sync = mcStreamSynchronize(stream);
+    if (sync != mcSuccess) throw std::runtime_error(mcGetErrorString(sync));
+    check(status);
+  }
+};
+void register_provider(sdk::Registry &registry) {
+  const auto id = std::string("metax.mcdnn.softmax_backward:") + Contract::hash;
+  registry.add<Contract>({id, Contract::hash, supports,
+    [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
+      return std::make_unique<Plan>(a);
+    }, device});
+  registry.set_default<Contract>(device, id);
+}
+}
+INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_softmax_backward, register_provider)

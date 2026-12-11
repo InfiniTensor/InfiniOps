@@ -1,0 +1,51 @@
+#pragma once
+
+#include <infini/ops/runtime.h>
+#include <cuda_runtime_api.h>
+#include "../../../common/cuda_style/convolution/metadata.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace infini::ops::nvidia_convolution {
+
+inline int block_size(int max_threads) {
+  if (max_threads >= 1024) return 1024;
+  if (max_threads >= 512) return 512;
+  if (max_threads >= 256) return 256;
+  return 128;
+}
+
+class INFINIOPS_INTERNAL Submission {
+public:
+  Submission(const Tensor &input, const Tensor &weight, const std::optional<Tensor> &bias,
+             const Tensor &out, const std::vector<std::int64_t> &stride,
+             const std::vector<std::int64_t> &padding, const std::vector<std::int64_t> &dilation,
+             std::int64_t groups);
+  ~Submission();
+  Submission(const Submission &) = delete;
+  Submission &operator=(const Submission &) = delete;
+
+  void run(cudaStream_t stream, const void *input, const void *weight,
+           const void *bias, void *out) const;
+
+private:
+  template <class T, unsigned int Block>
+  void launch(cudaStream_t stream, const void *input, const void *weight,
+              const void *bias, void *out) const;
+  template <class T>
+  void dispatch_block(cudaStream_t stream, const void *input, const void *weight,
+                      const void *bias, void *out) const;
+
+  DataType dtype_;
+  std::size_t output_size_, spatial_dims_, kernel_elements_ = 1;
+  std::int64_t groups_;
+  bool has_bias_;
+  int block_size_;
+  std::byte *metadata_ = nullptr;
+  cuda_style::ConvolutionMetadata views_;
+};
+
+} // namespace infini::ops::nvidia_convolution

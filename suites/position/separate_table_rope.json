@@ -1,0 +1,180 @@
+{
+  "contract": "infini.separate_table_rope@1:Tensor.Positions.Tables.out",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "split_half_with_integer_positions",
+      "input": {
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "shape": [
+          2,
+          1,
+          4
+        ]
+      },
+      "positions": {
+        "values": [
+          0,
+          1
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "int64"
+      },
+      "sin_table": {
+        "values": [
+          0,
+          0,
+          1,
+          1
+        ],
+        "shape": [
+          2,
+          2
+        ]
+      },
+      "cos_table": {
+        "values": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "shape": [
+          2,
+          2
+        ]
+      },
+      "out": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "expected": [
+          1,
+          2,
+          3,
+          4,
+          -7,
+          -8,
+          5,
+          6
+        ],
+        "shape": [
+          2,
+          1,
+          4
+        ]
+      },
+      "attributes": {
+        "is_neox": true
+      }
+    },
+    {
+      "name": "adjacent_pairs_with_integer_positions",
+      "input": {
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "shape": [
+          2,
+          1,
+          4
+        ]
+      },
+      "positions": {
+        "values": [
+          0,
+          1
+        ],
+        "shape": [
+          2
+        ],
+        "dtype": "int64"
+      },
+      "sin_table": {
+        "values": [
+          0,
+          0,
+          1,
+          1
+        ],
+        "shape": [
+          2,
+          2
+        ]
+      },
+      "cos_table": {
+        "values": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "shape": [
+          2,
+          2
+        ]
+      },
+      "out": {
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "expected": [
+          1,
+          2,
+          3,
+          4,
+          -6,
+          5,
+          -8,
+          7
+        ],
+        "shape": [
+          2,
+          1,
+          4
+        ]
+      },
+      "attributes": {
+        "is_neox": false
+      }
+    }
+  ]
+}

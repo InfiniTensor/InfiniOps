@@ -1,0 +1,13 @@
+{
+  "contract": "infini.masked_fill@1:Tensor.BoolTensor.Scalar.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "broadcast_bool_mask",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, 3, 4]},
+      "mask": {"shape": [1, 2], "dtype": "bool", "values": [0, 1]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [0, 0, 0, 0], "expected": [1, -5, 3, -5]},
+      "attributes": {"value": -5.0}
+    }
+  ]
+}

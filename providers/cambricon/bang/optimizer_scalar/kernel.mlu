@@ -1,0 +1,17 @@
+#include <bang.h>
+#include <cnrt.h>
+#include <cmath>
+#include <stdexcept>
+#include "launch.h"
+__mlu_global__ void optimizer_scalar(const float* input,const float* end,float* out,int n,float value,int mode){
+ __nram__ float x[256],y[256],z[256];
+ for(int start=taskId*256;start<n;start+=taskDim*256){int count=(n-start<256)?n-start:256;
+  __memcpy(x,input+start,count*sizeof(float),GDRAM2NRAM);if(mode)__memcpy(y,end+start,count*sizeof(float),GDRAM2NRAM);
+  for(int i=0;i<count;i++){if(!mode)z[i]=x[i]/value;else{float delta=y[i]-x[i];z[i]=fabsf(value)<0.5f?x[i]+value*delta:y[i]-delta*(1.f-value);}}
+  __memcpy(out+start,z,count*sizeof(float),NRAM2GDRAM);
+ }
+}
+void launch_optimizer_scalar(const void*x,const void*y,void*z,int n,float v,int mode,cnrtQueue_t q){
+ const cnrtDim3_t dim={4,16,1};optimizer_scalar<<<dim,cnrtFuncTypeUnion1,q>>>(static_cast<const float*>(x),static_cast<const float*>(y),static_cast<float*>(z),n,v,mode);
+ if(cnrtGetLastError()!=cnrtSuccess)throw std::runtime_error("Cambricon optimizer scalar launch failed");
+}

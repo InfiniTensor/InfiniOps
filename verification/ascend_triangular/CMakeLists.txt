@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendTriangularConformance LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_executable(ascend_triangular main.cc)
+target_link_libraries(ascend_triangular PRIVATE InfiniOps::infiniops)
+include("${CMAKE_CURRENT_LIST_DIR}/../triangular_common/Suites.cmake")
+infiniops_attach_triangular_cases(ascend_triangular)

@@ -1,7 +1,9 @@
 """Lexical inventory behavior and frozen source inventory regression tests."""
 
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
@@ -14,7 +16,35 @@ from conformance.inventory import (
     read_profile,
     scan_lm,
 )
-from conformance.sources import SourceError
+from conformance.sources import PROJECTS, SourceError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from audit_lm_platform_routes import specializations
+
+
+STACK_SOURCES_ENV = "INFINIOPS_TEST_STACK_SOURCES"
+
+
+def pinned_inventory_inputs(repo, environment=None):
+    """An explicit external cache is mandatory; the old default stays optional."""
+    environment = os.environ if environment is None else environment
+    explicit = STACK_SOURCES_ENV in environment
+    if explicit:
+        value = environment[STACK_SOURCES_ENV]
+        if not value or not value.strip() or not Path(value).is_absolute():
+            raise SourceError(f"{STACK_SOURCES_ENV} must be a nonempty absolute path")
+        sources = Path(value)
+    else:
+        sources = repo / "verification/.cache/sources"
+    lock = repo / "profiles/infini_lm/inputs/stack.lock.json"
+    baseline = repo / "profiles/infini_lm/inputs/lm-inventory.json"
+    if not sources.is_dir() or not lock.is_file() or not baseline.is_file():
+        if explicit:
+            raise SourceError(
+                "Explicit inventory cache, source lock or baseline is missing"
+            )
+        return None
+    return sources, lock, baseline
 
 
 class InventoryTests(unittest.TestCase):
@@ -23,6 +53,18 @@ class InventoryTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "csrc/models/demo").mkdir(parents=True)
+
+    def test_platform_routes_distinguish_explicit_and_generic_torch_slots(self):
+        source = """
+// class Operator<FlashAttn, Device::Type::kHygon, 42> : public FlashAttn {};
+class Operator<FlashAttn, Device::Type::kNvidia, 8> : public FlashAttn {};
+class Operator<FlashAttn, Device::Type::kHygon, 16> : public FlashAttn {};
+template <Device::Type kDev>
+class Operator<FlashAttn, kDev, 8> : public FlashAttn {};
+"""
+        self.assertEqual(specializations(source, "FlashAttn", "kHygon", "linked"), [16])
+        self.assertEqual(specializations(source, "FlashAttn", "kMetax", "torch"), [8])
+        self.assertEqual(specializations(source, "FlashAttn", "kMetax", "native"), [])
 
     def test_operator_types_calls_and_lines_are_discovered_not_counted_as_one(self):
         source = """// infini::ops::FalseOperator::Call(x);
@@ -158,10 +200,15 @@ const char *text = R"(register_model_config("fake_model", config))";
 
 
 class PinnedInventoryTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
     def test_checked_in_inventory_records_source_evidence_not_runtime_qualification(
         self,
     ):
-        baseline = Path(__file__).resolve().parents[1] / "baseline/lm-inventory.json"
+        baseline = Path(__file__).resolve().parents[2] / "profiles/infini_lm/inputs/lm-inventory.json"
         report = json.loads(baseline.read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "inventory-only")
         self.assertEqual(report["qualification"], "not-run")
@@ -184,16 +231,55 @@ class PinnedInventoryTests(unittest.TestCase):
         )
 
     def test_local_pinned_source_rescan_matches_baseline_when_available(self):
-        repo = Path(__file__).resolve().parents[1]
-        sources = repo / ".cache/sources"
-        lock = repo / "baseline/stack.lock.json"
-        baseline = repo / "baseline/lm-inventory.json"
-        if not sources.is_dir() or not lock.is_file() or not baseline.is_file():
+        repo = Path(__file__).resolve().parents[2]
+        inputs = pinned_inventory_inputs(repo)
+        if inputs is None:
             self.skipTest(
                 "offline source cache unavailable; acquisition is a separate step"
             )
+        sources, lock, baseline = inputs
         report = collect_inventory(sources, lock)
         self.assertEqual(report, json.loads(baseline.read_text(encoding="utf-8")))
+
+    def test_default_inventory_cache_remains_optional(self):
+        self.assertIsNone(pinned_inventory_inputs(self.root, {}))
+
+    def test_explicit_inventory_cache_missing_blank_relative_fail(self):
+        for value in ("", " ", "relative-cache", str(self.root / "missing")):
+            with self.subTest(value=value), self.assertRaises(SourceError):
+                pinned_inventory_inputs(self.root, {STACK_SOURCES_ENV: value})
+
+    def test_explicit_inventory_cache_overrides_default(self):
+        external = self.root / "external"
+        external.mkdir()
+        (self.root / "profiles/infini_lm/inputs").mkdir(parents=True)
+        for name in ("stack.lock.json", "lm-inventory.json"):
+            (self.root / "profiles/infini_lm/inputs" / name).write_text("{}")
+        sources, _, _ = pinned_inventory_inputs(
+            self.root, {STACK_SOURCES_ENV: str(external)}
+        )
+        self.assertEqual(sources, external)
+        (self.root / "profiles/infini_lm/inputs/lm-inventory.json").unlink()
+        with self.assertRaises(SourceError):
+            pinned_inventory_inputs(self.root, {STACK_SOURCES_ENV: str(external)})
+
+    def test_explicit_polluted_inventory_cache_fails_integrity(self):
+        external = self.root / "external"
+        for name in PROJECTS:
+            project = external / name
+            project.mkdir(parents=True)
+            (project / "polluted.cc").write_bytes(b"not the pinned source")
+        (self.root / "profiles/infini_lm/inputs").mkdir(parents=True)
+        actual_lock = Path(__file__).resolve().parents[2] / "profiles/infini_lm/inputs/stack.lock.json"
+        (self.root / "profiles/infini_lm/inputs/stack.lock.json").write_bytes(actual_lock.read_bytes())
+        (self.root / "profiles/infini_lm/inputs/lm-inventory.json").write_text("{}")
+        sources, lock, _ = pinned_inventory_inputs(
+            self.root, {STACK_SOURCES_ENV: str(external)}
+        )
+        with self.assertRaisesRegex(
+            SourceError, "Refusing inventory of modified sources"
+        ):
+            collect_inventory(sources, lock)
 
 
 if __name__ == "__main__":

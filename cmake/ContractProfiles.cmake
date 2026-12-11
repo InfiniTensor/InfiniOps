@@ -1,0 +1,15 @@
+# Contract selection is independent of the provider recipe and the legacy API.
+set(INFINIOPS_CONTRACT_PROFILES "" CACHE STRING
+  "Public contract profiles from profiles/<name>/contracts.cmake")
+set(_selected_contract_profiles ${_legacy_contract_profiles} ${INFINIOPS_CONTRACT_PROFILES})
+list(REMOVE_DUPLICATES _selected_contract_profiles)
+foreach(_profile IN LISTS _selected_contract_profiles)
+  if(NOT _profile MATCHES "^[a-z][a-z0-9_]*$")
+    message(FATAL_ERROR "Invalid public contract profile: ${_profile}")
+  endif()
+  set(_contract_profile "${PROJECT_SOURCE_DIR}/profiles/${_profile}/contracts.cmake")
+  if(NOT EXISTS "${_contract_profile}" OR IS_DIRECTORY "${_contract_profile}")
+    message(FATAL_ERROR "Selected public contract profile is missing: ${_profile}")
+  endif()
+  include("${_contract_profile}")
+endforeach()

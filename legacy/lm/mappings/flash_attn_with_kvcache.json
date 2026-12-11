@@ -1,0 +1,316 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.attention_with_kv_cache",
+    "version": 1,
+    "overload": "OptionalAppend.OptionalPaged.Inference.out"
+  },
+  "public_class": "FlashAttnWithKvcache",
+  "frozen_header_sha256": "7eadbf8fddb83df7a1c8c4f38dcc2ee5f7eda95d6021a5ec99a85f4be2f392c3",
+  "canonical_prepare_overload": 2,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "attention/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::flash_attn_with_kvcache_v1",
+    "version": 1,
+    "check_native_support": true,
+    "native_config": {
+      "type": "FlashAttnWithKvcacheConfig",
+      "symbol": "infini::ops::compat::native_qualification::attention_kv_config_v1",
+      "attributes": [
+        "logical_kv_upper_bound"
+      ]
+    }
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "q"
+        },
+        {
+          "type": "Tensor",
+          "name": "k_cache"
+        },
+        {
+          "type": "Tensor",
+          "name": "v_cache"
+        },
+        {
+          "type": "Tensor",
+          "name": "out"
+        }
+      ],
+      "canonical_arguments": {
+        "q": "q",
+        "k_cache": "k_cache",
+        "v_cache": "v_cache",
+        "out": "out",
+        "cache_seqlens": null,
+        "block_table": null,
+        "k": null,
+        "v": null,
+        "rotary_cos": null,
+        "rotary_sin": null,
+        "cache_batch_idx": null,
+        "cache_leftpad": null,
+        "alibi_slopes": null,
+        "softmax_lse": null
+      },
+      "canonical_attributes": {
+        "softmax_scale": {
+          "type": "std::optional<double>",
+          "literal": null
+        },
+        "causal": {
+          "type": "bool",
+          "literal": false
+        },
+        "window_size": {
+          "type": "std::vector<int64_t>",
+          "literal": [
+            -1,
+            -1
+          ]
+        },
+        "softcap": {
+          "type": "double",
+          "literal": 0
+        },
+        "rotary_interleaved": {
+          "type": "bool",
+          "literal": true
+        },
+        "num_splits": {
+          "type": "int64_t",
+          "literal": 0
+        }
+      },
+      "execution": "native_overload"
+    },
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "q"
+        },
+        {
+          "type": "Tensor",
+          "name": "k_cache"
+        },
+        {
+          "type": "Tensor",
+          "name": "v_cache"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "k"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "v"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "rotary_cos"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "rotary_sin"
+        },
+        {
+          "type": "int64_t",
+          "name": "cache_seqlens"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "cache_batch_idx"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "cache_leftpad"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "block_table"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "alibi_slopes"
+        },
+        {
+          "type": "std::optional<double>",
+          "name": "softmax_scale"
+        },
+        {
+          "type": "bool",
+          "name": "causal"
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "window_size"
+        },
+        {
+          "type": "double",
+          "name": "softcap"
+        },
+        {
+          "type": "bool",
+          "name": "rotary_interleaved"
+        },
+        {
+          "type": "int64_t",
+          "name": "num_splits"
+        },
+        {
+          "type": "bool",
+          "name": "return_softmax_lse"
+        },
+        {
+          "type": "Tensor",
+          "name": "out"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "softmax_lse"
+        }
+      ],
+      "execution": "legacy_unsupported",
+      "reason": "Frozen torch-free A100 native slot 0 rejects scalar cache_seqlens, which would require a separate device-length buffer. Preserve the original rejection without allocation or implicit conversion."
+    },
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "q"
+        },
+        {
+          "type": "Tensor",
+          "name": "k_cache"
+        },
+        {
+          "type": "Tensor",
+          "name": "v_cache"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "k"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "v"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "rotary_cos"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "rotary_sin"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "cache_seqlens"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "cache_batch_idx"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "cache_leftpad"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "block_table"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "alibi_slopes"
+        },
+        {
+          "type": "std::optional<double>",
+          "name": "softmax_scale"
+        },
+        {
+          "type": "bool",
+          "name": "causal"
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "window_size"
+        },
+        {
+          "type": "double",
+          "name": "softcap"
+        },
+        {
+          "type": "bool",
+          "name": "rotary_interleaved"
+        },
+        {
+          "type": "int64_t",
+          "name": "num_splits"
+        },
+        {
+          "type": "bool",
+          "name": "return_softmax_lse"
+        },
+        {
+          "type": "Tensor",
+          "name": "out"
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "softmax_lse"
+        }
+      ],
+      "canonical_arguments": {
+        "q": "q",
+        "k_cache": "k_cache",
+        "v_cache": "v_cache",
+        "out": "out",
+        "cache_seqlens": "cache_seqlens",
+        "block_table": "block_table",
+        "k": "k",
+        "v": "v",
+        "rotary_cos": "rotary_cos",
+        "rotary_sin": "rotary_sin",
+        "cache_batch_idx": "cache_batch_idx",
+        "cache_leftpad": "cache_leftpad",
+        "alibi_slopes": "alibi_slopes",
+        "softmax_lse": "softmax_lse"
+      },
+      "canonical_attributes": {
+        "softmax_scale": {
+          "argument": "softmax_scale"
+        },
+        "causal": {
+          "argument": "causal"
+        },
+        "window_size": {
+          "argument": "window_size"
+        },
+        "softcap": {
+          "argument": "softcap"
+        },
+        "rotary_interleaved": {
+          "argument": "rotary_interleaved"
+        },
+        "num_splits": {
+          "argument": "num_splits"
+        }
+      },
+      "derived_arguments": {
+        "return_softmax_lse": {
+          "symbol": "infini::ops::compat::native_qualification::attention_has_lse_v1",
+          "inputs": [
+            "softmax_lse"
+          ]
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

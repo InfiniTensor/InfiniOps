@@ -1,0 +1,16 @@
+{
+  "id": "infini.softmax",
+  "version": 1,
+  "cpp_name": "Softmax",
+  "functional_name": "softmax",
+  "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name":"dim","type":"int64_t","default":-1}],
+  "rule": {"header": "infini/ops/rules/reduction_axis_v1.h", "symbol": "infini::ops::rules::softmax", "version": 1},
+  "dtypes": ["float16","bfloat16","float32","float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Apply stable softmax across dim, with negative dimensions counted from the end. Input and output have identical shape and dtype. The pinned NVIDIA provider computes the maximum, exponential and sum in FP32, including for FP64 storage, and rounds the intermediate exponential to the output dtype before normalization.",
+  "limits": "A valid dimension is required even for empty tensors. Empty output performs no writes. Strides are nonnegative and output storage is disjoint from the input."
+}

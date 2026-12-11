@@ -1,0 +1,16 @@
+{
+  "id": "infini.copy",
+  "version": 1,
+  "cpp_name": "Copy",
+  "functional_name": "copy",
+  "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name": "non_blocking", "type": "bool", "default": false}],
+  "rule": {"header": "infini/ops/rules/copy_v1.h", "symbol": "infini::ops::rules::copy", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Copy into a same-device, same-dtype output, broadcasting the input to the output shape. An identical view is a no-op. Device completion follows the context stream; non_blocking is a provider scheduling hint.",
+  "limits": "Input trailing dimensions must be size one or equal to the output dimensions. Output axes ordered by stride must have disjoint spans. Any overlap between distinct views is unsupported."
+}

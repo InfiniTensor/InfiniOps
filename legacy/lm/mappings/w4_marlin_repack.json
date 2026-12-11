@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.w4_marlin_repack",
+    "version": 1,
+    "overload": "Checkpoint.MarlinV1.out"
+  },
+  "public_class": "W4MarlinRepack",
+  "frozen_header_sha256": "bd8f330332ba2c71008d2dea7784c384325db692c77cada392bf5ff9424a73f3",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "w4_marlin/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::w4_repack_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "qweight",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "perm",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "scheme",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "size_k",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "size_n",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "out",
+          "default": ""
+        }
+      ],
+      "canonical_arguments": {
+        "qweight": "qweight",
+        "out": "out",
+        "perm": {
+          "argument": "perm",
+          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "inputs": [
+            "perm",
+            "qweight"
+          ]
+        }
+      },
+      "canonical_attributes": {
+        "scheme": {
+          "argument": "scheme"
+        }
+      },
+      "execution": "native_overload",
+      "derived_arguments": {
+        "size_k": {
+          "symbol": "infini::ops::compat::native_qualification::w4_repack_k_v1",
+          "inputs": [
+            "out"
+          ]
+        },
+        "size_n": {
+          "symbol": "infini::ops::compat::native_qualification::w4_repack_n_v1",
+          "inputs": [
+            "out"
+          ]
+        }
+      }
+    }
+  ]
+}

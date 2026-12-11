@@ -1,0 +1,17 @@
+if(NOT InfiniRT_WITH_METAX OR NOT TARGET InfiniRT::BackendRuntime)
+  message(FATAL_ERROR "MetaX Sum requires the MACA InfiniRT SDK")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../VerifySDK.cmake")
+if(InfiniRT_METAX_ROOT)
+  set(_metax_sum_root "${InfiniRT_METAX_ROOT}")
+else()
+  set(_metax_sum_root "/opt/maca")
+endif()
+infiniops_verify_maca_sdk("${_metax_sum_root}")
+if(NOT EXISTS "${_metax_sum_root}/lib/libmcdnn.so")
+  message(FATAL_ERROR "MetaX Sum requires libmcdnn.so")
+endif()
+infiniops_add_provider_package(NAME metax_maca_sum ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  REQUIRES_CONTRACTS reduction/sum SOURCES sum.cc LANGUAGES CXX CUDA_RUNTIME maca
+  INCLUDE_DIRS "${_metax_sum_root}/include"
+  LINK_LIBRARIES InfiniRT::BackendRuntime "${_metax_sum_root}/lib/libmcdnn.so")

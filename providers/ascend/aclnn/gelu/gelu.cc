@@ -1,0 +1,61 @@
+#include <infini/ops/contracts/gelu.h>
+#include <infini/ops/contracts/gelu_backward.h>
+#include "../common/launch.h"
+#include <aclnnop/aclnn_gelu_v2.h>
+#include <aclnnop/aclnn_gelu_backward_v2.h>
+#include <memory>
+#include <string>
+
+namespace {
+using namespace infini::ops;
+using namespace infini::ops::ascend;
+using infini::ops::ascend::aclnn::bind;
+using infini::ops::ascend::aclnn::check;
+using F=contracts::Gelu; using B=contracts::GeluBackward;
+constexpr auto device=Device::Type::kAscend;
+#define SUBMIT(op, ...) do { \
+  uint64_t bytes=0; aclOpExecutor *executor=nullptr; \
+  check(op##GetWorkspaceSize(__VA_ARGS__, &bytes, &executor), #op " query"); \
+  if (!executor) throw std::runtime_error(#op " returned no executor"); \
+  auto &scratch=GetWorkspacePool().Ensure(stream, bytes); \
+  check(op(scratch.buf,bytes,executor,stream), #op " submission"); \
+} while(false)
+class Forward final:public sdk::Kernel<F>{
+  AclTensorCache x_,y_;
+public:
+  explicit Forward(const F::Args &a):x_(a.input),y_(a.out){}
+  void execute(const Context &c,const F::Args &a,const F::Attrs &) override {
+    if (!a.out.numel()) return;
+    auto stream=static_cast<aclrtStream>(c.stream);
+    SUBMIT(aclnnGeluV2,bind(x_,a.input),int64_t{0},bind(y_,a.out));
+  }
+};
+class Backward final:public sdk::Kernel<B>{
+  AclTensorCache dy_,x_,dx_;
+public:
+  explicit Backward(const B::Args &a):dy_(a.grad_output),x_(a.input),dx_(a.grad_input){}
+  void execute(const Context &c,const B::Args &a,const B::Attrs &) override {
+    if (!a.grad_input.numel()) return;
+    auto stream=static_cast<aclrtStream>(c.stream);
+    char mode[]="none";
+    SUBMIT(aclnnGeluBackwardV2,bind(dy_,a.grad_output),bind(x_,a.input),mode,bind(dx_,a.grad_input));
+  }
+};
+#undef SUBMIT
+template<class A,class Attrs> Support supports(const Context &c,const A &a,const Attrs &attrs){
+  int current=-1; const auto dtype=a.input.dtype();
+  if(c.device.type()!=device||!c.stream||attrs.tanh_approximation||
+     (dtype!=DataType::kFloat32 && dtype!=DataType::kBFloat16)||
+     !a.input.IsContiguous()||aclrtGetDevice(&current)!=ACL_SUCCESS||current!=c.device.index())
+    return Support::No("Ascend GELU requires exact mode, FP32/BF16 contiguous tensors and active device with explicit stream");
+  return Support::Yes();
+}
+void reg(sdk::Registry &r){
+  const std::string f=std::string("ascend.aclnn.gelu:")+F::hash,b=std::string("ascend.aclnn.gelu_backward:")+B::hash;
+  r.add<F>({f,F::hash,[](const Context &c,const F::Args &a,const F::Attrs &at){return supports(c,a,at)&&a.out.IsContiguous()?Support::Yes():Support::No("Ascend GELU unsupported geometry");},[](const Context &,const F::Args &a,const F::Attrs &){return std::make_unique<Forward>(a);},device});
+  r.add<B>({b,B::hash,[](const Context &c,const B::Args &a,const B::Attrs &at){return supports(c,a,at)&&a.grad_input.IsContiguous()&&a.grad_output.IsContiguous()?Support::Yes():Support::No("Ascend GELU backward unsupported geometry");},[](const Context &,const B::Args &a,const B::Attrs &){return std::make_unique<Backward>(a);},device});
+  r.set_default<F>(device,f); r.set_default<B>(device,b);
+}
+}
+INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_gelu,reg)
+

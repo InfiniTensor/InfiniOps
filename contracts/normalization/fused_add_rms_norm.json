@@ -1,0 +1,47 @@
+{
+  "id": "infini.fused_add_rms_norm",
+  "version": 1,
+  "cpp_name": "FusedAddRmsNorm",
+  "functional_name": "fused_add_rms_norm",
+  "overload": "InplaceResidual.OptionalWeight",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "readwrite"
+    },
+    {
+      "name": "residual",
+      "access": "readwrite"
+    },
+    {
+      "name": "weight",
+      "access": "read",
+      "optional": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "epsilon",
+      "type": "float",
+      "default": 0.00001,
+      "equality": "representation"
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/fused_add_rms_norm_v1.h",
+    "symbol": "infini::ops::rules::fused_add_rms_norm",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "First add input and residual with FP32 intermediates and round into residual storage. Normalize this rounded residual by its last-axis root mean square plus epsilon inside the square root, multiply by optional weight, and write the normalized result into input. Epsilon is finite and nonnegative. The two mutated views and any weight storage are disjoint.",
+  "limits": "Input and residual have equal shape and dtype with a positive normalized width. The pinned NVIDIA provider requires rank at least two, contiguous last axes, uniformly strided rows, contiguous optional weight and a positive row count within the CUDA grid limit. The plan binds epsilon and optional weight presence."
+}

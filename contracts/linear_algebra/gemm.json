@@ -1,0 +1,21 @@
+{
+  "id": "infini.gemm",
+  "version": 1,
+  "cpp_name": "Gemm",
+  "functional_name": "gemm",
+  "overload": "Matrix.Matrix.out",
+  "tensors": [{"name": "a", "access": "read"}, {"name": "b", "access": "read"}, {"name": "y", "access": "write"}],
+  "attributes": [
+    {"name": "alpha", "type": "std::optional<float>", "default": null},
+    {"name": "trans_a", "type": "std::optional<int>", "default": null},
+    {"name": "trans_b", "type": "std::optional<int>", "default": null},
+    {"name": "full_fp32", "type": "bool", "default": false}
+  ],
+  "rule": {"header": "infini/ops/rules/gemm_v1.h", "symbol": "infini::ops::rules::gemm", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Overwrite y with alpha times op(a) times op(b) for each batch. A missing alpha means one. A transpose flag is 0 or 1 and defaults to 0. FullFp32 requires all three tensors to have float32 storage and a provider that supports this precision policy. The prepared plan binds attributes and tensor metadata.",
+  "limits": "Matrices have positive row, column, and reduction sizes. Rank-three tensors are batched. A rank-two operand or a leading size-one operand with zero batch stride can be reused across batches. Providers declare supported dtype combinations, layouts, accumulation modes and launch limits. Output storage is disjoint from the operands."
+}

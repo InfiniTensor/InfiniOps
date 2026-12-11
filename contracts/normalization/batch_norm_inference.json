@@ -1,0 +1,27 @@
+{
+  "id": "infini.batch_norm_inference",
+  "version": 1,
+  "cpp_name": "BatchNormInference",
+  "functional_name": "batch_norm_inference",
+  "overload": "Tensor.RunningStats.OptionalAffine.out",
+  "tensors": [
+    {"name": "input", "access": "read"},
+    {"name": "mean", "access": "read"},
+    {"name": "variance", "access": "read"},
+    {"name": "out", "access": "write"},
+    {"name": "scale", "access": "read", "optional": true},
+    {"name": "bias", "access": "read", "optional": true}
+  ],
+  "attributes": [{"name": "epsilon", "type": "double", "default": 0.00001}],
+  "rule": {
+    "header": "infini/ops/rules/batch_norm_inference_v1.h",
+    "symbol": "infini::ops::rules::batch_norm_inference",
+    "version": 1
+  },
+  "dtypes": ["float16", "bfloat16", "float32", "float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "For each logical channel c on axis 1, compute (input - mean[c]) / sqrt(variance[c] + epsilon), multiply by scale[c] when present, and add bias[c] when present. A zero denominator is positive zero. Running statistics and affine values are read at execution. The prepared plan binds epsilon and view metadata. Providers declare the precise arithmetic supported for each storage dtype.",
+  "limits": "Input and output have the same shape and floating dtype, with rank at least two and positive channel extent. Each supplied parameter is a length-C vector with one shared dtype. Parameter dtype matches input dtype, or is FP32 for FP16 or BF16 input. Epsilon is finite and nonnegative. Nonnegative variance is a data precondition and is not checked by the contract. Writable axes ordered by stride must have disjoint spans."
+}

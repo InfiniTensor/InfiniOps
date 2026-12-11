@@ -1,0 +1,32 @@
+#include "launch.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace {
+__mlu_global__ void maxpool_backward(const float *grad, const unsigned int *indices,
+                                     float *output, int planes, int input_count, int output_count) {
+  __nram__ float result[16384], values[4096];
+  __nram__ unsigned int index_words[8192];
+  for (int plane = taskId; plane < planes; plane += taskDim) {
+    __memcpy(values, grad + plane * output_count, output_count * sizeof(float), GDRAM2NRAM);
+    __memcpy(index_words, indices + static_cast<unsigned long long>(plane) * output_count * 2,
+             output_count * 2 * sizeof(unsigned int), GDRAM2NRAM);
+    for (int i = 0; i < input_count; ++i) result[i] = 0;
+    for (int i = 0; i < output_count; ++i) {
+      const unsigned int low = index_words[2 * i];
+      const unsigned int high = index_words[2 * i + 1];
+      // Contract requires valid forward indices. Guard malformed data against out-of-bounds writes.
+      if (high == 0 && low < static_cast<unsigned int>(input_count)) result[low] += values[i];
+    }
+    __memcpy(output + plane * input_count, result, input_count * sizeof(float), NRAM2GDRAM);
+  }
+}
+} // namespace
+void launch_maxpool_backward(const void *grad, const void *indices, void *output,
+                             int planes, int input_count, int output_count, cnrtQueue_t queue) {
+  const cnrtDim3_t grid = {4, 16, 1};
+  maxpool_backward<<<grid, cnrtFuncTypeUnion1, queue>>>(static_cast<const float *>(grad),
+      static_cast<const unsigned int *>(indices), static_cast<float *>(output),
+      planes, input_count, output_count);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("Cambricon maxpool backward launch failed");
+}

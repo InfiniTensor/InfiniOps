@@ -1,0 +1,298 @@
+"""Compile and run a genuine typed CPU runner outside the product build."""
+from pathlib import Path
+import copy
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import generate_contracts
+import generate_suites
+import runner_codegen
+
+
+class TestRunner(unittest.TestCase):
+    def test_runner_registration_in_sibling_directories(self):
+        cmake = shutil.which("cmake")
+        if not cmake:
+            self.skipTest("CMake required")
+        module = (ROOT / "testing/InfiniOpsTesting.cmake").as_posix()
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            (out / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.18)\n"
+                "project(RunnerScopes LANGUAGES CXX)\n"
+                "add_library(InfiniOps::infiniops UNKNOWN IMPORTED)\n"
+                'set_property(TARGET InfiniOps::infiniops PROPERTY IMPORTED_LOCATION "${CMAKE_COMMAND}")\n'
+                "add_library(mock_toolkit INTERFACE)\n"
+                "add_subdirectory(first)\n"
+                "add_subdirectory(second)\n",
+                encoding="utf-8",
+            )
+            for name in ("first", "second"):
+                (out / name).mkdir()
+            (out / "first/CMakeLists.txt").write_text(f'include("{module}")\n', encoding="utf-8")
+            (out / "second/CMakeLists.txt").write_text(
+                f'include("{module}")\n'
+                "infiniops_register_test_runner(ID second DEVICE cpu "
+                "HEADER infini/ops/testing/runner.h "
+                "FACTORY infini::ops::testing::make_cpu_session "
+                "TARGET infiniops_test_cpu FORMATS tensor_cases)\n"
+                "infiniops_add_cuda_style_test_runner(ID mock DEVICE iluvatar RUNTIME_TARGET mock_toolkit)\n"
+                "infiniops_add_test_runner(runner RUNNERS second mock "
+                f'CONTRACTS "{(ROOT / "contracts/arithmetic/add.json").as_posix()}" '
+                f'SUITES "{(ROOT / "suites/arithmetic/add.json").as_posix()}")\n'
+                'get_property(inputs DIRECTORY PROPERTY CMAKE_CONFIGURE_DEPENDS)\n'
+                'if(NOT inputs MATCHES "/generate_contracts[.]py")\n'
+                '  message(FATAL_ERROR "missing contract generator dependency")\n'
+                "endif()\n"
+                "add_library(check_descriptor OBJECT \n"
+                '  "${CMAKE_CURRENT_BINARY_DIR}/runner-generated/runner_descriptors.cc")\n'
+                "target_compile_features(check_descriptor PRIVATE cxx_std_17)\n"
+                "target_include_directories(check_descriptor PRIVATE \n"
+                '  "${PROJECT_SOURCE_DIR}/stub" "${CMAKE_CURRENT_BINARY_DIR}")\n',
+                encoding="utf-8",
+            )
+            header = out / "stub/infini/ops/testing/runner.h"
+            header.parent.mkdir(parents=True)
+            header.write_text(
+                "#pragma once\n#include <memory>\n#include <string>\n#include <vector>\n"
+                "namespace infini::ops {\n"
+                "struct Device { enum class Type { kCpu, kIluvatar }; };\n"
+                "namespace testing {\n"
+                "struct Session {};\nstd::unique_ptr<Session> make_cpu_session(int);\n"
+                "struct RunnerDescriptor { const char *id, *device, *header;\n"
+                "  std::unique_ptr<Session> (*factory)(int); const char *target;\n"
+                "  std::vector<std::string> formats; Device::Type type; };\n"
+                "} }\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [cmake, "-S", str(out), "-B", str(out / "build")],
+                text=True, capture_output=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = subprocess.run(
+                [cmake, "--build", str(out / "build"), "--target", "check_descriptor"],
+                text=True, capture_output=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            descriptors = (out / "build/second/runner-generated/runner_descriptors.cc").read_text()
+            self.assertIn('{"second","cpu"', descriptors)
+            self.assertIn('{"mock","iluvatar"', descriptors)
+
+    def test_semantic_hash_and_custom_component_boundary(self):
+        contract = ROOT / "contracts/arithmetic/add.json"
+        spec = generate_contracts.load_catalog([contract])[0]
+        suite = json.loads((ROOT / "suites/arithmetic/add.json").read_text())
+        key, case = suite["contract"], suite["cases"][0]
+        original = runner_codegen.canonical_case_hash(key, case)
+        changed = copy.deepcopy(case)
+        changed["out"]["expected"][0] += 1
+        self.assertNotEqual(original, runner_codegen.canonical_case_hash(key, changed))
+        component = {"header": "infini/ops/testing/cpu_tensor_cases.h", "fixture": "testing::TensorCases",
+                     "runner": "testing::run_cpu_tensor_cases", "device": "cpu", "format": "tensor_cases"}
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            for body in ("/* implementation one */", "/* implementation two */"):
+                runner_codegen.emit_runner_sources(out, {key: spec}, {key: [case]}, {key: component}, {}, lambda *a, **kw: body)
+                text = (out / "infiniops_runner_cases_0.cc").read_text()
+                self.assertIn(original, text)
+                self.assertIn(body, text)
+            custom = {**component, "context_setup": "testing::unknown_setup"}
+            runner_codegen.emit_runner_sources(out, {key: spec}, {key: [case]}, {key: custom}, {}, lambda *a, **kw: self.fail("custom adapter was projected"))
+            text = (out / "infiniops_runner_cases_0.cc").read_text()
+            self.assertIn('"custom", {}', text)
+            self.assertIn(original, text)
+
+    def test_external_cpu_runner_and_cli_failures(self):
+        compiler = shutil.which("g++") or shutil.which("clang++")
+        rt = ROOT / ".build/rt-source/src"
+        prefix = ROOT / ".build/rt-prefix/include"
+        if not compiler or not rt.is_dir() or not prefix.is_dir():
+            self.skipTest("C++17 compiler and local InfiniRT source/headers required")
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            contract = ROOT / "contracts/arithmetic/add.json"
+            generate_contracts.generate(contract, out / "infini/ops/contracts")
+            generate_suites.generate([contract], [ROOT / "suites/arithmetic/add.json"],
+                                    out / "unused.cc", runner_output_dir=out)
+            stub = out / "assembly.cc"
+            stub.write_text('''#include <infini/ops/testing/runner.h>
+#include <cstring>
+#include <cstdlib>
+#include <infini/ops/contracts/add.h>
+#undef INFINIOPS_REGISTER_PROVIDER
+#define INFINIOPS_REGISTER_PROVIDER(name, factory)
+#include "''' + (ROOT / "providers/cpu/add.cc").as_posix() + '''"
+namespace {
+int preparations = 0, executions = 0;
+class CountedKernel : public infini::ops::sdk::Kernel<infini::ops::contracts::Add> {
+ std::unique_ptr<infini::ops::sdk::Kernel<infini::ops::contracts::Add>> inner_;
+public:
+ explicit CountedKernel(decltype(inner_) inner) : inner_(std::move(inner)) {}
+ void execute(const infini::ops::Context& ctx, const infini::ops::contracts::Add::Args& args,
+              const infini::ops::contracts::Add::Attrs& attrs) override {
+  if(preparations != executions + 1) throw std::logic_error("duplicate preparation for one submission");
+  inner_->execute(ctx,args,attrs); ++executions;
+ }
+};
+class TrackingSession : public infini::ops::testing::Session {
+public:
+ int live = 0, syncs = 0;
+ infini::ops::Device device() const override { return infini::ops::Device(infini::ops::Device::Type::kCpu); }
+ void* stream() const override { return nullptr; }
+ std::shared_ptr<void> allocate(std::size_t n) override { ++live; return {::operator new(n ? n : 1), [this](void* p) { --live; ::operator delete(p); }}; }
+ void upload(void* d, const void* s, std::size_t n) override { std::memcpy(d,s,n); }
+ void download(void* d, const void* s, std::size_t n) override { std::memcpy(d,s,n); }
+ void synchronize() override { ++syncs; }
+};
+void verify_lifetime() {
+ TrackingSession session;
+ try {
+  session.run(infini::ops::testing::TensorCases{{{1}, {1}, {1}, {}}}, 0,
+   [&](const auto&, int) { auto ctx=session.context(); auto lease=ctx.acquire_workspace(16);
+    if(session.live != 2) throw std::logic_error("retention missing");
+    throw std::runtime_error("expected submission failure"); });
+ } catch(const std::runtime_error& error) {
+  if(std::string(error.what()) != "expected submission failure") throw;
+ }
+ if(session.live != 0 || session.syncs == 0) throw std::logic_error("exception cleanup failed");
+}
+}
+namespace infini::ops::sdk {
+const Registry& global_registry() {
+  static const auto registry = [] { auto r = std::make_unique<Registry>();
+    verify_lifetime();
+    auto observed=cpu_add(); auto prepare=observed.prepare;
+    observed.prepare=[prepare](const Context& ctx,const contracts::Add::Args& args,const contracts::Add::Attrs& attrs) {
+      ++preparations; return std::make_unique<CountedKernel>(prepare(ctx,args,attrs));
+    };
+    r->add(std::move(observed)); auto reject=cpu_add(); reject.id="reject";
+    reject.supports=[](const Context&,const contracts::Add::Args&,const contracts::Add::Attrs&) { return Support::No("test domain rejection"); };
+    r->add(std::move(reject)); r->set_default<contracts::Add>("builtin.cpu.add.f32"); r->freeze(); return r; }();
+  return *registry;
+}}
+void infiniops_adapt_test_cases(std::vector<infini::ops::testing::SuiteCase>& cases) {
+ if(std::getenv("RUNNER_TEST_UNSUPPORTED")) cases.push_back({"external", "external_driver", {}, "cpu", "fixture"});
+ if(std::getenv("RUNNER_TEST_EXTERNAL_CATALOG")) cases.push_back({"external", "external_driver", {}, "cpu", "fixture", {}, false});
+ if(std::getenv("RUNNER_TEST_UNQUALIFIED_CASE")) {
+  cases.push_back({"unqualified", "tensor_cases", [](const auto&, auto&, const auto&) {
+   throw infini::ops::testing::NotQualified("fixture has no qualified provider");
+  }, "cpu", "fixture"});
+ }
+}
+void infiniops_select_test_cases(std::vector<infini::ops::testing::SuiteCase>&) {}
+std::vector<std::pair<std::string,std::string>> infiniops_test_aliases() { return {{"cuda","nvidia"}}; }
+std::vector<std::string> infiniops_test_devices() { return {"cpu", "nvidia"}; }
+std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
+  if(std::getenv("RUNNER_TEST_MISMATCH")) return {{"cpu", "cpu", "runner.h",
+    &infini::ops::testing::make_cpu_session, "cpu", {"tensor_cases"}, static_cast<infini::ops::Device::Type>(-1)}};
+  return {{"cpu", "cpu", "infini/ops/testing/runner.h", &infini::ops::testing::make_cpu_session,
+           "cpu", {"tensor_cases"}, infini::ops::Device::Type::kCpu}};
+}
+''')
+            executable = out / "external-runner.exe"
+            sources = [out / "runner_main.cc", *out.glob("infiniops_runner_cases_*.cc"), stub,
+                       ROOT / "testing/runner.cc", ROOT / "testing/cpu/session.cc",
+                       ROOT / "src/runtime.cc", rt / "tensor_view.cc"]
+            command = [compiler, "-std=c++17", "-pedantic-errors", "-pthread", "-DINFINIOPS_BUILDING_LIBRARY=1"]
+            command += ["-I" + str(p) for p in (out, ROOT / "include", prefix, rt)]
+            result = subprocess.run([*command, *map(str, sources), "-o", str(executable)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for args, expected, diagnostic in [
+                ([], 0, "PASS device=cpu"),
+                (["--provider", "builtin.cpu.add.f32"], 0, "PASS"),
+                (["--provider", "missing"], 2, "provider_missing"),
+                (["--provider", "reject"], 2, "domain_rejected"),
+                (["--nvidia"], 2, "runner_not_compiled"),
+                (["--device", "cuda"], 2, "runner_not_compiled"),
+                (["--device", "bogus"], 2, "unknown_device"),
+                (["--case", "missing"], 2, "case_not_selected: missing"),
+                (["--case", "infini.add@1:Tensor.Tensor.alpha.out/signed_alpha",
+                  "--case", "missing"], 2, "case_not_selected: missing"),
+                (["--device-index", "1"], 2, "runtime_unavailable"),
+            ]:
+                result = subprocess.run([str(executable), *args], capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertIn(diagnostic, result.stdout + result.stderr)
+                if expected == 0:
+                    reports = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+                    reports = [r for r in reports if r.get("status") == "pass"]
+                    self.assertTrue(reports)
+                    self.assertTrue(all(r["provider"] == ("policy_default" if r["entry"] == "functional_default" else "builtin.cpu.add.f32") and len(r["case_hash"]) == 64 and r["device"] == "cpu" for r in reports))
+                    counts = [sum(r["case"] == case for r in reports) for case in {r["case"] for r in reports}]
+                    self.assertTrue(all(n == (1 if args else 2) for n in counts))
+                    if not args:
+                        self.assertIn('"status":"not_qualified"', result.stdout)
+                        self.assertEqual({r["entry"] for r in reports}, {"provider", "functional_default"})
+            for variable, status, diagnostic in [
+                ("RUNNER_TEST_MISMATCH", 2, "runner_device_mismatch"),
+                ("RUNNER_TEST_UNSUPPORTED", 3, "INCOMPLETE"),
+                ("RUNNER_TEST_UNQUALIFIED_CASE", 3, "required_case_not_executed: unqualified"),
+            ]:
+                result = subprocess.run([str(executable)], env={**os.environ, variable: "1"}, capture_output=True, text=True)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertIn(diagnostic, result.stdout + result.stderr)
+                if expected == 0:
+                    reports = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+                    reports = [r for r in reports if r.get("status") == "pass"]
+                    self.assertTrue(reports)
+                    self.assertTrue(all(r["provider"] == ("policy_default" if r["entry"] == "functional_default" else "builtin.cpu.add.f32") and len(r["case_hash"]) == 64 and r["device"] == "cpu" for r in reports))
+                    counts = [sum(r["case"] == case for r in reports) for case in {r["case"] for r in reports}]
+                    self.assertTrue(all(n == (1 if args else 2) for n in counts))
+                    if not args:
+                        self.assertIn('"status":"not_qualified"', result.stdout)
+                        self.assertEqual({r["entry"] for r in reports}, {"provider", "functional_default"})
+                self.assertNotIn("PASS device=", result.stdout)
+            environment = {**os.environ, "RUNNER_TEST_EXTERNAL_CATALOG": "1"}
+            result = subprocess.run([str(executable)], env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            manifest = json.loads(result.stdout.splitlines()[0])
+            self.assertEqual(manifest["external_driver_catalog_cases"], 1)
+            self.assertEqual(manifest["selected_contracts"], 1)
+            self.assertEqual(manifest["selected_cases"], manifest["required_selected_cases"])
+            self.assertEqual(manifest["unselected_catalog_cases"], 1)
+            result = subprocess.run([str(executable), "--case", "external"], env=environment, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("format_not_supported", result.stderr)
+            self.assertNotIn("PASS device=", result.stdout)
+            # Exercise the exported C ABI in a normally-exiting host process.
+            plugin = out / ("test-runner.dll" if os.name == "nt" else "libtest-runner.so")
+            result = subprocess.run([*command, "-shared", "-fPIC", "-DINFINIOPS_TEST_RUNNER_PLUGIN=1", *map(str, sources), "-o", str(plugin)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            bootstrap = ROOT / "examples/external_test_runner/host_bootstrap.py"
+            if os.name == "nt":
+                # Python's Windows DLL loader deliberately ignores PATH. The
+                # test owns its MinGW runtime initialization, like a platform
+                # package owns its frozen host bootstrap dependencies.
+                wrapper = out / "mingw-bootstrap.py"
+                wrapper.write_text("import os, runpy\ncookie=os.add_dll_directory(" + repr(str(Path(compiler).resolve().parent)) + ")\nrunpy.run_path(" + repr(str(bootstrap)) + ", run_name='__main__')\n")
+                bootstrap = wrapper
+            result = subprocess.run([sys.executable, "-B", str(bootstrap), str(plugin), "--provider", "builtin.cpu.add.f32"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("DEVELOPMENT_PASS", result.stdout)
+            custom_suite = json.loads((ROOT / "suites/arithmetic/add.json").read_text())
+            custom_suite["component"] = {"header": "infini/ops/testing/cpu_tensor_cases.h",
+                "fixture": "testing::TensorCases", "runner": "testing::unknown_custom_runner",
+                "device": "cpu", "format": "tensor_cases"}
+            custom_path = out / "custom-suite.json"
+            custom_path.write_text(json.dumps(custom_suite))
+            generate_suites.generate([contract], [custom_path], out / "unused.cc", runner_output_dir=out)
+            result = subprocess.run([*command, *map(str, sources), "-o", str(executable)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = subprocess.run([str(executable)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("format_not_supported", result.stderr)
+            self.assertNotIn("PASS device=", result.stdout)
+
+
+
+
+if __name__ == "__main__":
+    unittest.main()

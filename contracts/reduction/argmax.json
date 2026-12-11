@@ -1,0 +1,16 @@
+{
+  "id": "infini.argmax",
+  "version": 1,
+  "cpp_name": "Argmax",
+  "functional_name": "argmax",
+  "overload": "Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name":"dim","type":"std::optional<int64_t>","default":null},{"name":"keepdim","type":"bool","default":false}],
+  "rule": {"header": "infini/ops/rules/reduction_axis_v1.h", "symbol": "infini::ops::rules::argmax", "version": 1},
+  "dtypes": ["float16","bfloat16","float32","int64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Write the int64 index of the maximum along dim or in logical row-major order if dim is absent. Ties select the smallest index. NaN takes precedence over numeric values, and ties between NaNs also select the smallest index. keepdim retains the reduced axes with extent one.",
+  "limits": "The reduced domain must be nonempty. Output storage is disjoint from the input. The pinned NVIDIA provider takes a contiguous rank-one input with no dim or a contiguous rank-two input with dim=1. It requires keepdim=false and may require workspace for a wide dimension."
+}

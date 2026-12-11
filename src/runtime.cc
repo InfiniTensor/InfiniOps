@@ -1,4 +1,5 @@
 #include <infini/ops/runtime.h>
+#include <infini/ops/detail/output_layout.h>
 
 #include <algorithm>
 #include <cmath>
@@ -55,23 +56,6 @@ bool overlaps(const Tensor &a, const Tensor &b) {
     throw std::invalid_argument("tensor address range overflow");
   return ap < bp + bs && bp < ap + as;
 }
-bool injective_output(const Tensor &tensor) {
-  if (!numel(tensor))
-    return true;
-  std::vector<std::pair<std::size_t, std::size_t>> dimensions;
-  for (std::size_t i = 0; i < tensor.ndim(); ++i)
-    if (tensor.size(i) > 1)
-      dimensions.emplace_back(static_cast<std::size_t>(tensor.stride(i)),
-                              tensor.size(i));
-  std::sort(dimensions.begin(), dimensions.end());
-  std::size_t covered = 1;
-  for (const auto &dim : dimensions) {
-    if (dim.first < covered)
-      return false;
-    covered = checked_add(covered, checked_mul(dim.second - 1, dim.first));
-  }
-  return true;
-}
 } // namespace
 
 Support validate_binary_broadcast_f32(const Context &context, const Tensor &a,
@@ -116,8 +100,11 @@ Support validate_binary_broadcast_f32(const Context &context, const Tensor &a,
       if (out.size(i) != expected)
         return Support::No("output shape does not match broadcasting");
     }
-    if (!injective_output(out))
+    const auto layout = classify_output_layout(out);
+    if (layout == OutputLayout::Overlapping)
       return Support::No("overlapping output strides");
+    if (layout == OutputLayout::Unproven)
+      return Support::No("output layout exceeds bounded non-overlap qualification");
     if (overlaps(a, out) || overlaps(b, out))
       return Support::No("S1 output must not alias inputs");
     return Support::Yes();

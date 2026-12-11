@@ -1,0 +1,62 @@
+{
+  "contract": "infini.batch_norm_inference@1:Tensor.RunningStats.OptionalAffine.out",
+  "component": {
+    "header": "infini/ops/testing/cpu_tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_cpu_tensor_cases",
+    "device": "cpu",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "nchw_running_statistics_and_affine",
+      "input": {"values": [1, 3, 2, 4], "shape": [1, 2, 1, 2]},
+      "mean": {"values": [1, 2], "shape": [2]},
+      "variance": {"values": [4, 9], "shape": [2]},
+      "scale": {"values": [2, 3], "shape": [2]},
+      "bias": {"values": [-1, 1], "shape": [2]},
+      "out": {"values": [0, 0, 0, 0], "expected": [-1, 1, 1, 3], "shape": [1, 2, 1, 2]},
+      "attributes": {"epsilon": 0.0}
+    },
+    {
+      "name": "strided_batches_channels_and_stats_without_affine",
+      "input": {"values": [3, 5, 6, 2, -99, -99, -99, 1, 3, 0, 4], "shape": [2, 2, 2], "strides": [7, 2, 1]},
+      "mean": {"values": [1, -99, 2], "shape": [2], "strides": [2]},
+      "variance": {"values": [4], "shape": [2], "strides": [0]},
+      "scale": null,
+      "bias": null,
+      "out": {"values": [-99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99], "expected": [1, 2, -99, 2, 0, -99, 0, 1, -99, -1, 1], "shape": [2, 2, 2], "strides": [6, 3, 1]},
+      "attributes": {"epsilon": 0.0}
+    },
+    {
+      "name": "rank_two_zero_variance_with_bias_only",
+      "input": {"values": [-2, 5, 0, 1], "shape": [2, 2]},
+      "mean": {"values": [0, 1], "shape": [2]},
+      "variance": {"values": [0, 0], "shape": [2]},
+      "scale": null,
+      "bias": {"values": [1, -2], "shape": [2]},
+      "out": {"values": [0, 0, 0, 0], "expected": [-1, 2, 1, -2], "shape": [2, 2]},
+      "attributes": {"epsilon": 1.0}
+    },
+    {
+      "name": "tiny_positive_epsilon_and_exact_running_mean",
+      "input": {"values": [3], "shape": [1, 1]},
+      "mean": {"values": [3], "shape": [1]},
+      "variance": {"values": [0], "shape": [1]},
+      "scale": {"values": [2], "shape": [1]},
+      "bias": null,
+      "out": {"values": [-99], "expected": [0], "shape": [1, 1]},
+      "attributes": {"epsilon": 1.0e-90}
+    },
+    {
+      "name": "empty_batch_preserves_storage",
+      "input": {"values": [0], "shape": [0, 2, 4]},
+      "mean": {"values": [1, 2], "shape": [2]},
+      "variance": {"values": [4, 9], "shape": [2]},
+      "scale": null,
+      "bias": null,
+      "out": {"values": [-99], "expected": [-99], "shape": [0, 2, 4]},
+      "attributes": {}
+    }
+  ]
+}

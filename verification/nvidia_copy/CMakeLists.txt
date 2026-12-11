@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaCopyConformance LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit REQUIRED)
+add_executable(nvidia_copy main.cc)
+target_link_libraries(nvidia_copy PRIVATE InfiniOps::infiniops CUDA::cudart)
+include("${CMAKE_CURRENT_LIST_DIR}/../copy_common/Suites.cmake")
+infiniops_attach_copy_cases(nvidia_copy)

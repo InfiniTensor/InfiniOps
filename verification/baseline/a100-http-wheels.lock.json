@@ -1,0 +1,124 @@
+{
+  "format_version": 1,
+  "target": "linux-x86_64-cp312",
+  "scope": "Isolated InfiniLM HTTP validation overlay. Frozen base packages satisfy shared dependencies.",
+  "packages": {
+    "fastapi": {
+      "version": "0.115.12",
+      "filename": "fastapi-0.115.12-py3-none-any.whl",
+      "size": 95164,
+      "sha256": "e94613d6c05e27be7ffebdd6ea5f388112e5e430c8f7d6494a9d1d88d43e814d",
+      "url": "https://files.pythonhosted.org/packages/50/b3/b51f09c2ba432a576fe63758bddc81f78f0c6309d9e5c10d194313bf021e/fastapi-0.115.12-py3-none-any.whl",
+      "requirements": [
+        "starlette<0.47.0,>=0.40.0",
+        "pydantic!=1.8,!=1.8.1,!=2.0.0,!=2.0.1,!=2.1.0,<3.0.0,>=1.7.4",
+        "typing-extensions>=4.8.0",
+        "fastapi-cli[standard]>=0.0.5; extra == \"standard\"",
+        "httpx>=0.23.0; extra == \"standard\"",
+        "jinja2>=3.1.5; extra == \"standard\"",
+        "python-multipart>=0.0.18; extra == \"standard\"",
+        "email-validator>=2.0.0; extra == \"standard\"",
+        "uvicorn[standard]>=0.12.0; extra == \"standard\"",
+        "fastapi-cli[standard]>=0.0.5; extra == \"all\"",
+        "httpx>=0.23.0; extra == \"all\"",
+        "jinja2>=3.1.5; extra == \"all\"",
+        "python-multipart>=0.0.18; extra == \"all\"",
+        "itsdangerous>=1.1.0; extra == \"all\"",
+        "pyyaml>=5.3.1; extra == \"all\"",
+        "ujson!=4.0.2,!=4.1.0,!=4.2.0,!=4.3.0,!=5.0.0,!=5.1.0,>=4.0.1; extra == \"all\"",
+        "orjson>=3.2.1; extra == \"all\"",
+        "email-validator>=2.0.0; extra == \"all\"",
+        "uvicorn[standard]>=0.12.0; extra == \"all\"",
+        "pydantic-settings>=2.0.0; extra == \"all\"",
+        "pydantic-extra-types>=2.0.0; extra == \"all\""
+      ],
+      "source": "https://pypi.org/pypi/fastapi/0.115.12/json"
+    },
+    "uvicorn": {
+      "version": "0.34.3",
+      "filename": "uvicorn-0.34.3-py3-none-any.whl",
+      "size": 62431,
+      "sha256": "16246631db62bdfbf069b0645177d6e8a77ba950cfedbfd093acef9444e4d885",
+      "url": "https://files.pythonhosted.org/packages/6d/0d/8adfeaa62945f90d19ddc461c55f4a50c258af7662d34b6a3d5d1f8646f6/uvicorn-0.34.3-py3-none-any.whl",
+      "requirements": [
+        "click>=7.0",
+        "h11>=0.8",
+        "typing-extensions>=4.0; python_version < \"3.11\"",
+        "colorama>=0.4; sys_platform == \"win32\" and extra == \"standard\"",
+        "httptools>=0.6.3; extra == \"standard\"",
+        "python-dotenv>=0.13; extra == \"standard\"",
+        "pyyaml>=5.1; extra == \"standard\"",
+        "uvloop>=0.15.1; (sys_platform != \"win32\" and (sys_platform != \"cygwin\" and platform_python_implementation != \"PyPy\")) and extra == \"standard\"",
+        "watchfiles>=0.13; extra == \"standard\"",
+        "websockets>=10.4; extra == \"standard\""
+      ],
+      "source": "https://pypi.org/pypi/uvicorn/0.34.3/json"
+    },
+    "starlette": {
+      "version": "0.46.2",
+      "filename": "starlette-0.46.2-py3-none-any.whl",
+      "size": 72037,
+      "sha256": "595633ce89f8ffa71a015caed34a5b2dc1c0cdb3f0f1fbd1e69339cf2abeec35",
+      "url": "https://files.pythonhosted.org/packages/8b/0c/9d30a4ebeb6db2b25a841afbb80f6ef9a854fc3b41be131d249a977b4959/starlette-0.46.2-py3-none-any.whl",
+      "requirements": [
+        "anyio<5,>=3.6.2",
+        "typing-extensions>=3.10.0; python_version < \"3.10\"",
+        "httpx<0.29.0,>=0.27.0; extra == \"full\"",
+        "itsdangerous; extra == \"full\"",
+        "jinja2; extra == \"full\"",
+        "python-multipart>=0.0.18; extra == \"full\"",
+        "pyyaml; extra == \"full\""
+      ],
+      "source": "https://pypi.org/pypi/starlette/0.46.2/json"
+    },
+    "pydantic": {
+      "version": "2.11.5",
+      "filename": "pydantic-2.11.5-py3-none-any.whl",
+      "size": 444229,
+      "sha256": "f9c26ba06f9747749ca1e5c94d6a85cb84254577553c8785576fd38fa64dc0f7",
+      "url": "https://files.pythonhosted.org/packages/b5/69/831ed22b38ff9b4b64b66569f0e5b7b97cf3638346eb95a2147fdb49ad5f/pydantic-2.11.5-py3-none-any.whl",
+      "requirements": [
+        "annotated-types>=0.6.0",
+        "pydantic-core==2.33.2",
+        "typing-extensions>=4.12.2",
+        "typing-inspection>=0.4.0",
+        "email-validator>=2.0.0; extra == \"email\"",
+        "tzdata; (python_version >= \"3.9\" and platform_system == \"Windows\") and extra == \"timezone\""
+      ],
+      "source": "https://pypi.org/pypi/pydantic/2.11.5/json"
+    },
+    "pydantic-core": {
+      "version": "2.33.2",
+      "filename": "pydantic_core-2.33.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "size": 2002028,
+      "sha256": "8f57a69461af2a5fa6e6bbd7a5f60d3b7e6cebb687f55106933188e79ad155c1",
+      "url": "https://files.pythonhosted.org/packages/f9/41/4b043778cf9c4285d59742281a769eac371b9e47e35f98ad321349cc5d61/pydantic_core-2.33.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "requirements": [
+        "typing-extensions!=4.7.0,>=4.6.0"
+      ],
+      "source": "https://pypi.org/pypi/pydantic-core/2.33.2/json"
+    },
+    "annotated-types": {
+      "version": "0.7.0",
+      "filename": "annotated_types-0.7.0-py3-none-any.whl",
+      "size": 13643,
+      "sha256": "1f02e8b43a8fbbc3f3e0d4f0f4bfc8131bcb4eebe8849b8e5c773f3a1c582a53",
+      "url": "https://files.pythonhosted.org/packages/78/b6/6307fbef88d9b5ee7421e68d78a9f162e0da4900bc5f5793f6d3d0e34fb8/annotated_types-0.7.0-py3-none-any.whl",
+      "requirements": [
+        "typing-extensions>=4.0.0; python_version < \"3.9\""
+      ],
+      "source": "https://pypi.org/pypi/annotated-types/0.7.0/json"
+    },
+    "typing-inspection": {
+      "version": "0.4.1",
+      "filename": "typing_inspection-0.4.1-py3-none-any.whl",
+      "size": 14552,
+      "sha256": "389055682238f53b04f7badcb49b989835495a96700ced5dab2d8feae4b26f51",
+      "url": "https://files.pythonhosted.org/packages/17/69/cd203477f944c353c31bade965f880aa1061fd6bf05ded0726ca845b6ff7/typing_inspection-0.4.1-py3-none-any.whl",
+      "requirements": [
+        "typing-extensions>=4.12.0"
+      ],
+      "source": "https://pypi.org/pypi/typing-inspection/0.4.1/json"
+    }
+  }
+}

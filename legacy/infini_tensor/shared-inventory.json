@@ -1,0 +1,50 @@
+{
+  "profile": {
+    "entries": [
+      {
+        "operator": "add",
+        "class_name": "Add"
+      },
+      {
+        "operator": "cat",
+        "class_name": "Cat"
+      },
+      {
+        "operator": "convolution",
+        "class_name": "Convolution"
+      },
+      {
+        "operator": "gelu",
+        "class_name": "Gelu"
+      },
+      {
+        "operator": "mul",
+        "class_name": "Mul"
+      },
+      {
+        "operator": "relu",
+        "class_name": "Relu"
+      },
+      {
+        "operator": "rms_norm",
+        "class_name": "RmsNorm"
+      },
+      {
+        "operator": "rotary_embedding_infinilm",
+        "class_name": "RotaryEmbeddingInfinilm"
+      },
+      {
+        "operator": "sigmoid",
+        "class_name": "Sigmoid"
+      },
+      {
+        "operator": "silu",
+        "class_name": "Silu"
+      },
+      {
+        "operator": "softmax",
+        "class_name": "Softmax"
+      }
+    ]
+  }
+}

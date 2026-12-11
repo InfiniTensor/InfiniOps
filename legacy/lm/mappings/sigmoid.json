@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.sigmoid", "version": 1, "overload": "Tensor.out"},
+  "public_class": "Sigmoid",
+  "frozen_header_sha256": "93c3cd5668ef017bc65dc769229623574a86b01824698cc552baacaba2f29db3",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "activation/qualification.h", "symbol": "infini::ops::compat::native_qualification::nvidia_disjoint_unary", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name":"input","type":"Tensor"},{"name":"out","type":"Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

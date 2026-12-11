@@ -4,6 +4,9 @@ import hashlib
 import json
 import re
 
+from .io import parse_json
+from .sources import _no_symlink, _safe_relative, sha256_file
+
 
 GATES = (
     "installed-consumption",
@@ -16,6 +19,12 @@ GATES = (
     "recovery",
 )
 
+IDENTITY_FIELDS = (
+    "source_stack_fingerprint",
+    "baseline_artifact_sha256",
+    "candidate_artifact_sha256",
+)
+
 
 def fingerprint(value):
     return hashlib.sha256(
@@ -25,7 +34,38 @@ def fingerprint(value):
     ).hexdigest()
 
 
-def qualify(manifest, evidence, expected_manifest_fingerprint):
+def _report_file(root, relative):
+    path = _no_symlink(root / _safe_relative(relative))
+    if not path.is_file():
+        raise ValueError(f"Missing qualification report: {relative}")
+    return path
+
+
+def _verify_case_report(root, row, binding):
+    path = _report_file(root, row.get("report_path"))
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != row.get("report_sha256"):
+        raise ValueError(f"Case report hash mismatch: {row['report_path']}")
+    report = parse_json(raw.decode("utf-8"))
+    expected = {**binding, **{key: row[key] for key in ("gate", "case", "status")}}
+    if not isinstance(report, dict) or any(
+        report.get(key) != value for key, value in expected.items()
+    ):
+        raise ValueError(f"Case report binding mismatch: {row['report_path']}")
+    inputs = report.get("input_reports")
+    if not isinstance(inputs, list) or not inputs:
+        raise ValueError(f"Case report requires input reports: {row['report_path']}")
+    seen = {path}
+    for entry in inputs:
+        if not isinstance(entry, dict) or set(entry) != {"path", "sha256"}:
+            raise ValueError("Invalid case report input")
+        source = _report_file(root, entry["path"])
+        if source in seen or sha256_file(source) != entry["sha256"]:
+            raise ValueError(f"Duplicate or mismatched input report: {entry['path']}")
+        seen.add(source)
+
+
+def qualify(manifest, evidence, expected_manifest_fingerprint, *, reports_root=None):
     if not isinstance(manifest, dict) or not isinstance(evidence, dict):
         raise ValueError("Qualification inputs must be JSON objects")
     if (
@@ -44,11 +84,7 @@ def qualify(manifest, evidence, expected_manifest_fingerprint):
         raise ValueError(
             "Evidence does not reference the frozen qualification manifest"
         )
-    for field in (
-        "source_stack_fingerprint",
-        "baseline_artifact_sha256",
-        "candidate_artifact_sha256",
-    ):
+    for field in IDENTITY_FIELDS:
         value = manifest.get(field, "")
         if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
             raise ValueError(f"Missing content fingerprint: {field}")
@@ -71,6 +107,13 @@ def qualify(manifest, evidence, expected_manifest_fingerprint):
     if not isinstance(results, list):
         raise ValueError("Results must be a list")
     indexed = {}
+    if reports_root is not None:
+        reports_root = _no_symlink(reports_root)
+        if not reports_root.is_dir():
+            raise ValueError("Qualification reports root must be a directory")
+    binding = {field: manifest[field] for field in IDENTITY_FIELDS}
+    binding["manifest_fingerprint"] = expected
+    verified_reports = 0
     for row in results:
         if not isinstance(row, dict):
             raise ValueError("Qualification result must be an object")
@@ -86,6 +129,9 @@ def qualify(manifest, evidence, expected_manifest_fingerprint):
                 raise ValueError(
                     "Passing evidence requires a report content fingerprint"
                 )
+        if reports_root is not None and row["status"] != "NOT_RUN":
+            _verify_case_report(reports_root, row, binding)
+            verified_reports += 1
         indexed[key] = row
     incomplete, failed = [], []
     for gate, cases in required.items():
@@ -95,7 +141,7 @@ def qualify(manifest, evidence, expected_manifest_fingerprint):
                 failed.append({"gate": gate, "case": case})
             elif row.get("status") != "PASS":
                 incomplete.append({"gate": gate, "case": case})
-    return {
+    summary = {
         "schema_version": 1,
         "kind": "qualification-summary",
         "manifest_fingerprint": expected,
@@ -109,3 +155,7 @@ def qualify(manifest, evidence, expected_manifest_fingerprint):
         "incomplete": incomplete,
         "note": "Summary validates submitted records; referenced reports and their provenance require independent audit.",
     }
+    if reports_root is not None:
+        summary["verified_case_reports"] = verified_reports
+        summary["note"] = "Case bindings and input report bytes verified. Collection and execution provenance require independent audit."
+    return summary

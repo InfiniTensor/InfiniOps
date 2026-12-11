@@ -1,0 +1,70 @@
+{
+  "id": "infini.causal_conv1d",
+  "version": 1,
+  "cpp_name": "CausalConv1d",
+  "functional_name": "causal_conv1d",
+  "overload": "Sequence.IndexedOrSeparateState.out",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "weight",
+      "access": "read"
+    },
+    {
+      "name": "conv_state",
+      "access": "readwrite"
+    },
+    {
+      "name": "bias",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "cu_seqlens",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "initial_state_indices",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "final_state_indices",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "out",
+      "access": "write"
+    },
+    {
+      "name": "final_conv_state",
+      "access": "write",
+      "optional": true
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/causal_conv1d_v1.h",
+    "symbol": "infini::ops::rules::causal_conv1d",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "For each channel concatenate K-1 initial history values with the current sequence, compute the unflipped depthwise K-tap causal cross-correlation plus optional bias, and retain the last K-1 concatenated values as the final history. No activation is applied. Empty sequences still copy history to the selected destination. Output cannot alias input; final history may alias its exact initial view subject to request ownership.",
+  "limits": "input/out=(B,T,C), weight=(C,1,K), initial pool=(P,C,K-1), K>0. Bias=(C). Packed input has physical B=1 and boundary length requests+1; otherwise requests=B. Initial/final slot vectors have request count. Separate history=(requests,C,K-1). NVIDIA requires K4 and contiguous index vectors, with bounded int64 history and CUDA grid. Indices and packed boundaries use independently selected I32/I64 storage. Valid request ranges must not overlap in output; valid indexed writes are unique and may alias only that request's own initial state, never another request's live input. Negative/out-of-range slots or malformed individual packed ranges preserve that request's output and state, matching the pinned skip behavior; this does not make overlapping valid requests race-safe. Device contents are read at execution, not scanned by support queries. Final destination is exactly one of indexed pool writes or a separate final tensor. Exact initial/final view alias is permitted only with matching per-request read/write ownership. State/output padding and unused slots are preserved. Original host replay remains; no capture eligibility, implicit CPU/DSL fallback or dtype conversion is added."
+}

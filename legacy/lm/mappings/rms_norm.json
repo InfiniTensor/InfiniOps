@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.rms_norm", "version": 1, "overload": "Tensor.weight.eps.out"},
+  "public_class": "RmsNorm",
+  "frozen_header_sha256": "bdd7d18c2c3c62d02fe2682ac3ec3ad568e99ff7cd81d299801cd6825920aa21",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "rms_norm/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::rms_norm_v1",
+    "version": 1
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {"name": "input", "type": "Tensor"},
+        {"name": "weight", "type": "Tensor"},
+        {"name": "eps", "type": "float"},
+        {"name": "out", "type": "Tensor"}
+      ],
+      "canonical_arguments": {"input": "input", "weight": "weight", "out": "out"},
+      "canonical_attributes": {"eps": {"argument": "eps"}},
+      "execution": "native_overload"
+    },
+    {
+      "arguments": [
+        {"name": "input", "type": "Tensor"},
+        {"name": "weight", "type": "Tensor"},
+        {"name": "out", "type": "Tensor"}
+      ],
+      "canonical_arguments": {"input": "input", "weight": "weight", "out": "out"},
+      "canonical_attributes": {"eps": {"literal": 0.000001, "type": "float"}},
+      "execution": "native_overload"
+    }
+  ]
+}

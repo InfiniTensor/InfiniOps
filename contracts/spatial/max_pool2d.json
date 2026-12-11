@@ -1,0 +1,26 @@
+{
+  "id": "infini.max_pool2d",
+  "version": 1,
+  "cpp_name": "MaxPool2d",
+  "functional_name": "max_pool2d",
+  "overload": "Spatial.Attributes.out.OptionalIndices",
+  "tensors": [
+    {"name": "input", "access": "read"},
+    {"name": "out", "access": "write"},
+    {"name": "indices", "access": "write", "optional": true}
+  ],
+  "attributes": [
+    {"name": "kernel", "type": "std::vector<int64_t>", "default": [1, 1]},
+    {"name": "stride", "type": "std::vector<int64_t>", "default": []},
+    {"name": "padding", "type": "std::vector<int64_t>", "default": [0, 0]},
+    {"name": "dilation", "type": "std::vector<int64_t>", "default": [1, 1]},
+    {"name": "ceil_mode", "type": "bool", "default": false}
+  ],
+  "rule": {"header": "infini/ops/rules/max_pool2d_v1.h", "symbol": "infini::ops::rules::max_pool2d", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64", "int64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Take the maximum of the in-image samples on each dilated window grid of a CHW or NCHW tensor. The optional int64 output stores the logical row-major spatial index within the corresponding input plane. Equal maxima select the first sample in row-major traversal. A NaN wins over numerical samples and the last NaN wins when several occur. An empty window returns negative infinity and index -1. An omitted stride equals kernel. Ceil mode excludes final windows starting entirely in trailing padding.",
+  "limits": "Spatial extents, kernel, stride and dilation are positive signed 32-bit values. Padding is symmetric per spatial axis and at most half its kernel. Input and value output have the same floating storage dtype. Both outputs follow the computed pool shape. Writable axes ordered by stride must have disjoint spans. Providers qualify their supported storage, layouts and optional outputs."
+}

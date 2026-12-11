@@ -1,0 +1,48 @@
+{
+  "contract": "infini.avg_pool2d@1:Spatial.Attributes.out",
+  "component": {
+    "header": "infini/ops/testing/cpu_tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_cpu_tensor_cases",
+    "device": "cpu",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "symmetric_padding_counts_zero",
+      "input": {"values": [1, 2, 3, 4], "shape": [1, 1, 2, 2]},
+      "out": {"values": [0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0.25, 0.75, 0.5, 1, 2.5, 1.5, 0.75, 1.75, 1], "shape": [1, 1, 3, 3]},
+      "attributes": {"kernel": [2, 2], "stride": [1, 1], "padding": [1, 1]}
+    },
+    {
+      "name": "exclude_padding_strided_output",
+      "input": {"values": [1, 2, 3, 4], "shape": [1, 2, 2]},
+      "out": {"values": [-99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99], "expected": [1, 1.5, 2, -99, 2, 2.5, 3, -99, 3, 3.5, 4], "shape": [1, 3, 3], "strides": [12, 4, 1]},
+      "attributes": {"kernel": [2, 2], "stride": [1, 1], "padding": [1, 1], "count_include_pad": false}
+    },
+    {
+      "name": "ceil_mode_uses_partial_window_divisor",
+      "input": {"values": [1, 2, 3, 4, 5, 6, 7, 8, 9], "shape": [1, 1, 3, 3]},
+      "out": {"values": [0, 0, 0, 0], "expected": [3, 4.5, 7.5, 9], "shape": [1, 1, 2, 2]},
+      "attributes": {"kernel": [2, 2], "ceil_mode": true}
+    },
+    {
+      "name": "explicit_divisor_overrides_partial_window_count",
+      "input": {"values": [1, 2, 3, 4, 5, 6, 7, 8, 9], "shape": [1, 1, 3, 3]},
+      "out": {"values": [0, 0, 0, 0], "expected": [6, 4.5, 7.5, 4.5], "shape": [1, 1, 2, 2]},
+      "attributes": {"kernel": [2, 2], "ceil_mode": true, "divisor_override": 2}
+    },
+    {
+      "name": "ceil_discards_window_starting_in_trailing_padding",
+      "input": {"values": [1, 2, 3, 4], "shape": [1, 1, 2, 2]},
+      "out": {"values": [0], "expected": [0.25], "shape": [1, 1, 1, 1]},
+      "attributes": {"kernel": [2, 2], "stride": [3, 3], "padding": [1, 1], "ceil_mode": true}
+    },
+    {
+      "name": "strided_batch_channel_and_spatial_views",
+      "input": {"values": [1, -99, 3, -99, -99, 2, -99, 4, -99, -99, -99, -99, 5, -99, 7, -99, -99, -3, -99, 1], "shape": [2, 2, 1, 2], "strides": [12, 5, 5, 2]},
+      "out": {"values": [-99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99], "expected": [2, -99, -99, 3, -99, -99, -99, 6, -99, -99, -1], "shape": [2, 2, 1, 1], "strides": [7, 3, 2, 1]},
+      "attributes": {"kernel": [1, 2]}
+    }
+  ]
+}

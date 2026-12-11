@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.resize_bilinear2d",
+    "version": 1,
+    "overload": "NCHW.ExplicitOutput.out"
+  },
+  "public_class": "UpsampleBilinear2d",
+  "frozen_header_sha256": "1eca5b98329346653f44d72ae9cb8e4cd4115aa735821ea5f7f3b220da789edc",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "spatial/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::resize_bilinear2d_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "input",
+          "default": ""
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "output_size",
+          "default": ""
+        },
+        {
+          "type": "bool",
+          "name": "align_corners",
+          "default": ""
+        },
+        {
+          "type": "std::optional<double>",
+          "name": "scales_h",
+          "default": ""
+        },
+        {
+          "type": "std::optional<double>",
+          "name": "scales_w",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "out",
+          "default": ""
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "align_corners": {
+          "argument": "align_corners"
+        },
+        "scales_h": {
+          "argument": "scales_h"
+        },
+        "scales_w": {
+          "argument": "scales_w"
+        }
+      },
+      "derived_arguments": {
+        "output_size": {
+          "symbol": "infini::ops::compat::native_qualification::resize_output_size_v1",
+          "inputs": [
+            "out"
+          ]
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

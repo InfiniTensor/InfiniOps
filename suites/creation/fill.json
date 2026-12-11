@@ -1,0 +1,21 @@
+{
+  "contract": "infini.fill@1:Scalar.out",
+  "component": {"header": "infini/ops/testing/output_suite.h", "fixture": "testing::OutputCase", "runner": "testing::run_output_case", "device": "cpu"},
+  "cases": [
+    {
+      "name": "scalar_fill_preserves_padding",
+      "out": {"values": [-37, -37, -37, -37, -37, -37], "expected": [2.5, 2.5, -37, 2.5, 2.5, -37], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {"value": 2.5}
+    },
+    {
+      "name": "rank_zero_scalar_output",
+      "out": {"values": [-37], "expected": [5], "shape": []},
+      "attributes": {"value": 5}
+    },
+    {
+      "name": "empty_output_preserves_storage",
+      "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
+      "attributes": {"value": 7.0}
+    }
+  ]
+}

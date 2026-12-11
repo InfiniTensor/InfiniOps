@@ -1,0 +1,16 @@
+{
+  "id": "infini.vocab_cross_entropy",
+  "version": 1,
+  "cpp_name": "VocabCrossEntropy",
+  "functional_name": "vocab_cross_entropy",
+  "overload": "Matrix.Int64Targets.out",
+  "tensors": [{"name": "logits", "access": "read"}, {"name": "targets", "access": "read"}, {"name": "loss", "access": "write"}, {"name": "row_max", "access": "write"}, {"name": "inverse_sum", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/vocab_cross_entropy_v1.h", "symbol": "infini::ops::rules::vocab_cross_entropy", "version": 1},
+  "dtypes": ["float32", "float16", "bfloat16", "int64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "For each independent row of a complete vocabulary, compute m=max(logits), s=sum(exp(logits-m)), loss=(m-logits[target])+log(s), and save m and 1/s. Reductions and loss use FP32. Targets are zero-based INT64 class indices. An invalid index produces a NaN loss without indexing logits.",
+  "limits": "Logits are a floating rank-two matrix with a positive vocabulary width. Targets and three FP32 outputs are vectors with one element per row. All outputs are disjoint from each other and both inputs. Providers qualify strides, lengths and devices."
+}

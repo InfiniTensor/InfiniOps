@@ -1,0 +1,16 @@
+{
+  "id": "infini.embedding_dense_backward",
+  "version": 1,
+  "cpp_name": "EmbeddingDenseBackward",
+  "functional_name": "embedding_dense_backward",
+  "overload": "Matrix.IntegerVector.out",
+  "tensors": [{"name": "grad_output", "access": "read"}, {"name": "indices", "access": "read"}, {"name": "grad_weight", "access": "write"}],
+  "attributes": [{"name": "padding_idx", "type": "int64_t", "default": -1}, {"name": "scale_grad_by_freq", "type": "bool", "default": false}],
+  "rule": {"header": "infini/ops/rules/embedding_dense_backward_v1.h", "symbol": "infini::ops::rules::embedding_dense_backward", "version": 1},
+  "dtypes": ["float32", "float16", "bfloat16", "int32", "int64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Zero the dense table gradient and add each grad_output row to its zero-based table index. Duplicate indices accumulate in FP32 before rounding to the output dtype. A nonnegative padding_idx has no contributions. If scale_grad_by_freq is true, divide each row contribution by the number of occurrences of its index.",
+  "limits": "Index and gradient row counts must match. Indices are INT32 or INT64 values in the output table range. A provider must avoid out-of-bounds access for invalid indices and may declare deterministic, size, layout and frequency-scaling limitations."
+}

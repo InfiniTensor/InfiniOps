@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.fused_add_rms_norm",
+    "version": 1,
+    "overload": "InplaceResidual.OptionalWeight"
+  },
+  "public_class": "FusedAddRmsNorm",
+  "frozen_header_sha256": "bbe4e7e433f0eda151f8168a9d089efe8e40a8c13f364fe066cc806bcf4cfaa2",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "fused_add_rms_norm/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::fused_add_rms_norm_v1",
+    "version": 1
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "input",
+          "type": "Tensor"
+        },
+        {
+          "name": "residual",
+          "type": "Tensor"
+        },
+        {
+          "name": "weight",
+          "type": "std::optional<Tensor>"
+        },
+        {
+          "name": "epsilon",
+          "type": "float"
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "residual": "residual",
+        "weight": "weight"
+      },
+      "canonical_attributes": {
+        "epsilon": {
+          "argument": "epsilon"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

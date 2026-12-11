@@ -1,0 +1,8 @@
+{
+  "revision": "f43ba8c1174c1cce2a89b690932fe59787bc9361",
+  "files": {
+    "src/base/cat.h": "d3ec472374a28257a82c231b1ff327d81ddc2b8c1f948435c55df08e0285a62d",
+    "src/base/copy.h": "5e857f527a9dd3929c8b4353f6081d37fb3464266586159190faa90506d9fd30",
+    "src/base/mul.h": "70562563e74144407beec5d202285f529e5ece4e9464551b0705b01b97adfc41"
+  }
+}

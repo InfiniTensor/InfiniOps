@@ -1,0 +1,5 @@
+if(NOT InfiniRT_WITH_METAX OR NOT TARGET InfiniRT::BackendRuntime OR NOT CMAKE_CXX_COMPILER MATCHES "mxcc")
+ message(FATAL_ERROR "MetaX IndexPutPairs requires MACA and mxcc")
+endif()
+infiniops_add_provider_package(NAME metax_maca_index_put_pairs ROOT "${CMAKE_CURRENT_LIST_DIR}" REQUIRES_CONTRACTS indexing/index_put_pairs SOURCES index_put_pairs.cc LANGUAGES CXX CUDA_RUNTIME maca LINK_LIBRARIES InfiniRT::BackendRuntime)
+target_compile_options(infiniops_package_metax_maca_index_put_pairs PRIVATE -x maca -std=c++17)

@@ -57,7 +57,7 @@ def perform(args, evidence):
     ):
         env.pop(key, None)
 
-    def run(command, extra_bins=()):
+    def run(command, extra_bins=(), *, expected_error=None):
         local_env = env.copy()
         paths = [str(p) for p in extra_bins] + [
             str(rt / "bin"),
@@ -90,13 +90,16 @@ def perform(args, evidence):
                 "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
             }
         )
-        if result.returncode:
+        if expected_error is not None:
+            if result.returncode == 0 or expected_error not in " ".join(output.split()):
+                raise RuntimeError(f"expected configuration rejection: {expected_error}; see {log}")
+        elif result.returncode:
             raise RuntimeError(f"command failed: {command[0]}; see {log}")
         return output
 
     provenance = verify_installed(args, work, run)
 
-    def configure(src, build, prefixes, extra=()):
+    def configure(src, build, prefixes, extra=(), *, expected_error=None):
         run(
             [
                 args.cmake,
@@ -113,9 +116,11 @@ def perform(args, evidence):
                 "-DCMAKE_INSTALL_LIBDIR=lib",
                 "-DCMAKE_PREFIX_PATH=" + ";".join(p.as_posix() for p in prefixes),
                 *extra,
-            ]
+            ],
+            expected_error=expected_error,
         )
-        run([args.cmake, "--build", build, "--parallel", "4"])
+        if expected_error is None:
+            run([args.cmake, "--build", build, "--parallel", "4"])
 
     def fingerprint():
         selected = [
@@ -126,7 +131,10 @@ def perform(args, evidence):
             "include",
             "src",
             "contracts",
+            "suites",
             "providers",
+            "profiles",
+            "legacy",
             "tools",
             "tests",
             "examples",
@@ -223,6 +231,38 @@ def perform(args, evidence):
     ):
         raise RuntimeError("removed external provider survived reconfiguration")
 
+    # A source package can expose multiple typed views of one implementation.
+    # Verify the actual installed global Registry, not a private test registry.
+    set_build, set_sdk = work / "provider-set-build", work / "provider-set-sdk"
+    configure(
+        source,
+        set_build,
+        [rt],
+        [
+            "-DINFINIOPS_PROVIDER_PATHS="
+            + (source / "tests/fixtures/provider_set/providers").as_posix(),
+            f"-DCMAKE_INSTALL_PREFIX={set_sdk.as_posix()}",
+            "-DBUILD_TESTING=ON",
+        ],
+    )
+    run([args.cmake, "--install", set_build])
+    set_consumer = work / "provider-set-consumer"
+    configure(source / "tests/provider_set_consumer", set_consumer, [set_sdk, rt])
+    set_output = run(
+        [set_consumer / ("provider_set_consumer" + suffix)],
+        [set_sdk / "bin", set_sdk / "lib"],
+    )
+    if "PASS installed provider set descriptors=3 shared_cases=12" not in set_output:
+        raise RuntimeError("installed batch registration inventory or suites differ")
+    configure(
+        source, set_build, [rt], ["-DINFINIOPS_PROVIDER_PATHS=", "-DBUILD_TESTING=ON"]
+    )
+    set_removed = run(
+        [set_build / ("infiniops_runtime_tests" + suffix)], [set_build]
+    )
+    if "PASS shared_cases=4 " not in set_removed or "fixture.cpu.add.view_" in set_removed:
+        raise RuntimeError("removed provider set survived reconfiguration")
+
     # Genuine three-file new-op integration: edit only a disposable source copy.
     copied = work / "new-operator-source"
     copied.mkdir()
@@ -230,12 +270,14 @@ def perform(args, evidence):
         "include",
         "src",
         "contracts",
+        "suites",
         "providers",
+        "profiles",
         "tools",
         "tests",
         "examples",
         "cmake",
-        "compatibility",
+        "legacy",
     )
     for folder in folders:
         shutil.copytree(
@@ -243,7 +285,6 @@ def perform(args, evidence):
             copied / folder,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
-    shutil.copytree(source / "verification/baseline", copied / "verification/baseline")
     for filename in ("CMakeLists.txt", "package.json", "LICENSE", "THIRD_PARTY.txt"):
         shutil.copyfile(source / filename, copied / filename)
 
@@ -257,9 +298,9 @@ def perform(args, evidence):
     old_copy = tree_fingerprint(copied)
     fixture = source / "tests/fixtures/new_operator"
     additions = {
-        "contracts/mul.json": "mul.json",
+        "contracts/arithmetic/example_mul.json": "mul.json",
         "providers/cpu/mul.cc": "mul.cc",
-        "tests/suites/mul.json": "mul_suite.json",
+        "suites/arithmetic/example_mul.json": "mul_suite.json",
     }
     for destination, filename in additions.items():
         shutil.copyfile(fixture / filename, copied / destination)
@@ -274,10 +315,11 @@ def perform(args, evidence):
         copied,
         new_build,
         [rt],
-        [f"-DCMAKE_INSTALL_PREFIX={new_sdk.as_posix()}", "-DBUILD_TESTING=ON"],
+        [f"-DCMAKE_INSTALL_PREFIX={new_sdk.as_posix()}", "-DBUILD_TESTING=ON",
+         "-DINFINIOPS_PUBLIC_CONTRACTS=arithmetic/example_mul"],
     )
     new_output = run([new_build / ("infiniops_shared_suites" + suffix)], [new_build])
-    if "PASS public_suites=2 cases=4" not in new_output:
+    if not public_suite_executed(new_output, 2, 4):
         raise RuntimeError(
             "new contract did not execute its public suite and functional API"
         )
@@ -324,7 +366,7 @@ def perform(args, evidence):
     external_output = run(
         [external_build / ("infiniops_shared_suites" + suffix)], [external_build]
     )
-    if "PASS public_suites=2 cases=4" not in external_output:
+    if not public_suite_executed(external_output, 2, 4):
         raise RuntimeError("external new-contract/helper package did not execute")
     run([external_build / ("infiniops_runtime_tests" + suffix)], [external_build])
     for relative in (
@@ -348,6 +390,113 @@ def perform(args, evidence):
     run([args.cmake, "--install", external_build, "--prefix", removed_sdk])
     if (removed_sdk / "include/infini/ops/contracts/mul.h").exists():
         raise RuntimeError("deleted contract was still installed")
+
+    # Exercise physical source pruning. The existing Add contract and suite
+    # are executed only by the external implementation and installed consumer.
+    pruned = work / "pruned-source"
+    pruned.mkdir()
+    for filename in ("CMakeLists.txt", "package.json", "LICENSE", "THIRD_PARTY.txt"):
+        shutil.copyfile(source / filename, pruned / filename)
+    for folder in ("cmake", "include", "src", "contracts", "suites", "tools"):
+        shutil.copytree(source / folder, pruned / folder,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    (pruned / "providers").mkdir()
+    for filename in ("CMakeLists.txt", "ProductRegistry.cc.in"):
+        shutil.copyfile(source / "providers" / filename, pruned / "providers" / filename)
+    pruned_package = work / "pruned-add-package"
+    (pruned_package / "providers").mkdir(parents=True)
+    shutil.copyfile(source / "examples/external_provider/add_reverse.cc",
+                    pruned_package / "providers/add_reverse.cc")
+    (pruned_package / "provider-package.cmake").write_text(
+        'infiniops_add_provider_package(NAME pruned_add ROOT "${CMAKE_CURRENT_LIST_DIR}" '
+        'REQUIRES_CONTRACTS arithmetic/add)\n',
+        encoding="utf-8",
+    )
+    pruned_build = work / "pruned-build"
+    pruned_sdk = work / "pruned-sdk"
+    configure(pruned, pruned_build, [rt], [
+        "-DBUILD_TESTING=OFF",
+        "-DINFINIOPS_ENABLE_BUILTIN_CPU=OFF",
+        f"-DINFINIOPS_PACKAGE_PATHS={pruned_package.as_posix()}",
+        f"-DCMAKE_INSTALL_PREFIX={pruned_sdk.as_posix()}",
+    ])
+    run([args.cmake, "--install", pruned_build])
+    if (pruned_sdk / "include/infini/ops.h").exists():
+        raise RuntimeError("pruned SDK installed the old InfiniOps entry point")
+    pruned_consumer = work / "pruned-consumer"
+    configure(source / "tests/suite_consumer", pruned_consumer, [pruned_sdk, rt], [
+        f"-DSUITE_SOURCE={(pruned_build / 'generated/shared_suites.cc').as_posix()}",
+    ])
+    pruned_output = run([pruned_consumer / ("installed_public_suite" + suffix)],
+                        [pruned_sdk / "bin", pruned_sdk / "lib"])
+    if "PASS public_suites=1 cases=2" not in pruned_output:
+        raise RuntimeError("pruned SDK did not execute the external Add provider")
+    configure(pruned, work / "pruned-missing-infinitensor-profile", [rt], [
+        "-DINFINIOPS_ENABLE_INFINITENSOR_CPU_ATEN=ON",
+        "-DBUILD_TESTING=OFF",
+    ], expected_error="The selected recipe requires the fixed InfiniTensor profile")
+
+    # Exercise the full public catalog using the same physically pruned source.
+    # A contract may be installed before any implementation is selected for it.
+    declarations = sorted((pruned / "contracts").rglob("*.json"))
+    contract_paths = [
+        declaration.relative_to(pruned / "contracts").with_suffix("").as_posix()
+        for declaration in declarations
+    ]
+    contract_names = {
+        json.loads(declaration.read_text(encoding="utf-8"))["functional_name"]
+        for declaration in declarations
+    }
+    catalog_prefix = work / "catalog-sdk"
+    catalog_build = work / "catalog-build"
+    configure(pruned, catalog_build, [rt], [
+        "-DINFINIOPS_ENABLE_BUILTIN_CPU=OFF",
+        f"-DINFINIOPS_PACKAGE_PATHS={pruned_package.as_posix()}",
+        f"-DINFINIOPS_PUBLIC_CONTRACTS={';'.join(contract_paths)}",
+        f"-DCMAKE_INSTALL_PREFIX={catalog_prefix.as_posix()}",
+    ])
+    run([args.cmake, "--install", catalog_build])
+    public_headers = catalog_prefix / "include/infini/ops/contracts"
+    expected_headers = [f"{name}.h" for name in sorted(contract_names)] + ["all.h"]
+    if (
+        {header.name for header in public_headers.glob("*.h")} != set(expected_headers)
+        or {file.name for file in public_headers.glob("*.contract.json")}
+        != {f"{name}.contract.json" for name in contract_names}
+        or (catalog_prefix / "include/infini/ops.h").exists()
+    ):
+        raise RuntimeError("installed modern catalog does not match the public declarations")
+    catalog_consumer = work / "catalog-consumer"
+    catalog_consumer.mkdir()
+    (catalog_consumer / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.18)\n"
+        "project(InstalledPublicCatalog LANGUAGES CXX)\n"
+        "find_package(InfiniOps CONFIG REQUIRED)\n"
+        "add_executable(installed_public_catalog main.cc)\n"
+        "set_target_properties(installed_public_catalog PROPERTIES "
+        "CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)\n"
+        "target_link_libraries(installed_public_catalog PRIVATE InfiniOps::infiniops)\n",
+        encoding="utf-8",
+    )
+    (catalog_consumer / "main.cc").write_text(
+        "".join(f"#include <infini/ops/contracts/{name}>\n" for name in expected_headers)
+        + "int main() {}\n",
+        encoding="utf-8",
+    )
+    configure(catalog_consumer, work / "catalog-consumer-build", [catalog_prefix, rt])
+
+    # A green CPU run must not stand in for a selected NVIDIA or external suite.
+    installed_suite_source = source / "verification/installed_shared_suites"
+    configure(
+        installed_suite_source, work / "disabled-device-suites", [catalog_prefix, rt],
+        ["-DINFINIOPS_INSTALLED_SUITES=add;softmax"],
+        expected_error="Suite softmax requires INFINIOPS_INSTALLED_SUITE_NVIDIA=ON",
+    )
+    configure(
+        installed_suite_source, work / "external-driver-suites", [catalog_prefix, rt],
+        ["-DINFINIOPS_INSTALLED_SUITES=add;fill_from_tensor"],
+        expected_error="Suite fill_from_tensor requires the separate execution driver cambricon.tensor",
+    )
+
     after = fingerprint()
     if before != after:
         raise RuntimeError(
@@ -358,7 +507,7 @@ def perform(args, evidence):
         raise RuntimeError("installed RT binary changed during verification")
     return {
         "status": "passed",
-        "scope": "CPU float32 binary contract foundation and Add legacy slice; not LM replacement",
+        "scope": "CPU Add legacy slice, source package extension and full installed modern C++ catalog",
         "rt_provenance": provenance,
         "infini_rt_prefix": str(rt),
         "compiler": args.compiler,
@@ -368,7 +517,15 @@ def perform(args, evidence):
         "new_operator_authoring_files": sorted(additions),
         "new_operator_core_edits": 0,
         "external_new_contract_multi_tu": True,
+        "installed_provider_set_views": 2,
+        "installed_provider_set_shared_cases": 12,
+        "removed_provider_set_reconfigure": True,
         "removed_provider_and_contract_reconfigure": True,
+        "pruned_modern_sdk_external_provider_cases": 2,
+        "pruned_sdk_rejects_missing_selected_infinitensor_profile": True,
+        "pruned_modern_catalog_contracts": len(declarations),
+        "pruned_modern_catalog_headers": len(expected_headers),
+        "installed_suite_selection_rejects_unexecuted_cases": True,
         "installed_mode_ignores_stale_compat_marker": True,
         "core_edits": 0,
         "source_sha256": after,
@@ -428,3 +585,29 @@ if __name__ == "__main__":
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     verify(parser.parse_args())
+def public_suite_executed(output, contracts, cases):
+    """Development execution coverage only; SDK load identity is checked separately."""
+    records = []
+    for line in output.splitlines():
+        if line.startswith('{'):
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                return False
+    manifests = [r for r in records if r.get('record') == 'run_manifest']
+    if not manifests:
+        return f'PASS public_suites={contracts} cases={cases}' in output
+    if len(manifests) != 1 or 'DEVELOPMENT_PASS ' not in output or 'INCOMPLETE' in output:
+        return False
+    manifest = manifests[0]
+    if manifest.get('selected_contracts') != contracts or manifest.get('selected_cases') != cases:
+        return False
+    selected = manifest.get('required_selected', [])
+    identities = {r['case']: r['case_hash'] for r in selected}
+    if len(selected) != cases or len(identities) != cases:
+        return False
+    completed = {r.get('case') for r in records
+                 if r.get('status') == 'pass' and r.get('entry') == 'functional_default'
+                 and identities.get(r.get('case')) == r.get('case_hash')}
+    return completed == set(identities)
+

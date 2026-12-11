@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.w4_marlin_gemm",
+    "version": 1,
+    "overload": "MarlinV1.OptionalOperands.out"
+  },
+  "public_class": "W4MarlinGemm",
+  "frozen_header_sha256": "3d8c47c8e94914bbfde0bcc59a243c8283f942ad6bd3dcc0f507c956c9479d39",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "w4_marlin/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::w4_gemm_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "a",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "b",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "scales",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "zeros",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "g_idx",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "perm",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "bias",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "scheme",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "group_size",
+          "default": ""
+        },
+        {
+          "type": "bool",
+          "name": "is_k_full",
+          "default": ""
+        },
+        {
+          "type": "float",
+          "name": "alpha",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "out",
+          "default": ""
+        }
+      ],
+      "canonical_arguments": {
+        "a": "a",
+        "packed_weight": "b",
+        "scales": "scales",
+        "out": "out",
+        "zeros": {
+          "argument": "zeros",
+          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "inputs": [
+            "zeros",
+            "a"
+          ]
+        },
+        "g_idx": {
+          "argument": "g_idx",
+          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "inputs": [
+            "g_idx",
+            "a"
+          ]
+        },
+        "perm": {
+          "argument": "perm",
+          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "inputs": [
+            "perm",
+            "a"
+          ]
+        },
+        "bias": {
+          "argument": "bias",
+          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_float_v1",
+          "inputs": [
+            "bias",
+            "a"
+          ]
+        }
+      },
+      "canonical_attributes": {
+        "scheme": {
+          "argument": "scheme"
+        },
+        "group_size": {
+          "argument": "group_size"
+        },
+        "is_k_full": {
+          "argument": "is_k_full"
+        },
+        "alpha": {
+          "argument": "alpha"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

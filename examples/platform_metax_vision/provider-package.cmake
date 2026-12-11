@@ -1,0 +1,48 @@
+if(TARGET InfiniOps::infiniops AND NOT TARGET infiniops_build_settings)
+  set(_metax_vision_compat "${InfiniOps_ENABLE_LM_COMPAT}")
+else()
+  set(_metax_vision_compat "${INFINIOPS_ENABLE_LM_COMPAT}")
+endif()
+if(NOT _metax_vision_compat)
+  message(FATAL_ERROR "The MetaX vision extension needs the LM compatibility SDK")
+endif()
+
+set(METAX_VISION_NATIVE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../providers/lm_native/src"
+  CACHE PATH "Verified native source root for MetaX vision kernels")
+set(_norm_dir "${METAX_VISION_NATIVE_ROOT}/native/cuda/nvidia/ops/layer_norm")
+function(_metax_vision_read output path digest)
+  file(SHA256 "${path}" actual)
+  if(NOT actual STREQUAL digest)
+    message(FATAL_ERROR "MetaX vision requires the fixed kernel source: ${path}")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+  file(READ "${path}" contents)
+  set(${output} "${contents}" PARENT_SCOPE)
+endfunction()
+_metax_vision_read(_layout "${_norm_dir}/kernel.h"
+  4d7f10b4651eab7fc949afe3d246327a5ca18cfc544c6778397c0dfa6ed29484)
+_metax_vision_read(_kernel "${_norm_dir}/kernel.cu"
+  8e53947aadd8812dd1eae852bad937f97e78b2d5b9b45728480ef908738fefcd)
+string(REGEX MATCH "struct Layout [{][^}]+[}];" _layout "${_layout}")
+string(FIND "${_kernel}" "constexpr unsigned kThreads" _begin)
+string(FIND "${_kernel}" "template <typename T>\nvoid Submit" _end)
+if(NOT _layout OR _begin LESS 0 OR NOT _begin LESS _end)
+  message(FATAL_ERROR "MetaX LayerNorm layout or device section is missing")
+endif()
+math(EXPR _size "${_end} - ${_begin}")
+string(SUBSTRING "${_kernel}" ${_begin} ${_size} _device)
+set(_private "${CMAKE_CURRENT_BINARY_DIR}/generated/metax_vision")
+file(GENERATE OUTPUT "${_private}/layer_norm_device.inl" CONTENT "${_layout}\n\n${_device}")
+
+include("${CMAKE_CURRENT_LIST_DIR}/../platform_common/maca/verify_sdk.cmake")
+infiniops_verify_maca_sdk("${METAX_LINKED_SDK_ROOT}")
+set(_maca_runtime "${METAX_LINKED_SDK_ROOT}/lib/libmcruntime.so")
+if(NOT EXISTS "${_maca_runtime}")
+  message(FATAL_ERROR "MetaX vision runtime missing: ${_maca_runtime}")
+endif()
+infiniops_add_provider_package(NAME metax_vision ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  LANGUAGES CXX CUDA_RUNTIME maca
+  INCLUDE_DIRS "${_private}" "${PROJECT_BINARY_DIR}/generated/compat/include"
+  LINK_LIBRARIES "${_maca_runtime}")
+target_include_directories(infiniops_package_metax_vision SYSTEM PRIVATE "${METAX_LINKED_SDK_ROOT}/include")
+target_compile_options(infiniops_package_metax_vision PRIVATE -x maca -std=c++17 -fvisibility=hidden)

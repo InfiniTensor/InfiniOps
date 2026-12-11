@@ -1,0 +1,48 @@
+{
+  "id": "infini.take",
+  "version": 1,
+  "cpp_name": "Take",
+  "functional_name": "take",
+  "overload": "Tensor.Indices.out",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "index",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/take_v1.h",
+    "symbol": "infini::ops::rules::take",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "float64",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Gather by int64 indices from the logically flattened input. Negative indices count from the end. Output has the index shape and input dtype. Retained values are copied bitwise. Input and indices are read-only.",
+  "limits": "Every index must be in [-input.numel(), input.numel()). The pinned NVIDIA provider requires contiguous input, indices and output and raises an asynchronous device error for an invalid index. Nonempty output requires nonempty input. Output storage is disjoint from both inputs."
+}

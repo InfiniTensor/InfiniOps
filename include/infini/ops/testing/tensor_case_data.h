@@ -1,0 +1,116 @@
+#pragma once
+
+#include <infini/ops/detail/dtype.h>
+#include <infini/ops/runtime.h>
+
+#include <cmath>
+#include <limits>
+#include <type_traits>
+#include <variant>
+
+namespace infini::ops::testing {
+struct TensorCase {
+  std::vector<float> initial, expected;
+  Tensor::Shape shape;
+  Tensor::Strides strides;
+  bool present = true;
+  DataType dtype = DataType::kFloat32;
+  float absolute_tolerance = 1e-6f;
+  std::vector<std::int64_t> integer_initial, integer_expected;
+  bool host = false;
+  std::vector<double> double_initial, double_expected;
+};
+using TensorCases = std::vector<TensorCase>;
+
+template <class Half, class BFloat>
+using BasicTensorCaseStorage = std::variant<std::vector<float>, std::vector<double>, std::vector<std::int8_t>,
+    std::vector<std::int32_t>, std::vector<std::int64_t>, std::vector<std::uint8_t>,
+    std::vector<Half>, std::vector<BFloat>>;
+
+template <class Int>
+std::vector<Int> tensor_case_indices(const TensorCase &entry) {
+  if (!entry.integer_initial.empty() || !entry.integer_expected.empty()) {
+    if (!entry.initial.empty() || !entry.expected.empty() ||
+        entry.integer_initial.size() != entry.integer_expected.size())
+      throw std::runtime_error("mixed or inconsistent integer tensor-case storage");
+    for (const auto *values : {&entry.integer_initial, &entry.integer_expected})
+      for (auto value : *values)
+        if (value < std::numeric_limits<Int>::min() || value > std::numeric_limits<Int>::max())
+          throw std::runtime_error("integer tensor-case data is outside its dtype");
+    return {entry.integer_initial.begin(), entry.integer_initial.end()};
+  }
+  const auto limit = std::ldexp(1.0, std::numeric_limits<Int>::digits);
+  for (const auto *values : {&entry.initial, &entry.expected})
+    for (float value : *values)
+      if (!std::isfinite(value) || value != std::trunc(value) || value < -limit || value >= limit)
+        throw std::runtime_error("tensor-case integer data is outside its dtype");
+  return {entry.initial.begin(), entry.initial.end()};
+}
+
+template <class Convert>
+auto reduced_tensor_case_values(const TensorCase &entry, Convert convert) {
+  std::vector<decltype(convert(0.0f))> result;
+  result.reserve(entry.initial.size());
+  for (auto value : entry.initial)
+    result.push_back(convert(value));
+  return result;
+}
+
+template <class ToHalf, class ToBFloat>
+auto make_tensor_case_storage(const TensorCase &entry, ToHalf to_half, ToBFloat to_bfloat)
+    -> BasicTensorCaseStorage<decltype(to_half(0.0f)), decltype(to_bfloat(0.0f))> {
+  if ((!entry.integer_initial.empty() || !entry.integer_expected.empty()) &&
+      entry.dtype != DataType::kInt8 && entry.dtype != DataType::kInt32 && entry.dtype != DataType::kInt64)
+    throw std::runtime_error("integer fixture storage requires an integer dtype");
+  if (entry.dtype != DataType::kFloat64 &&
+      (!entry.double_initial.empty() || !entry.double_expected.empty()))
+    throw std::runtime_error("double fixture storage requires a float64 dtype");
+  if (infini::ops::detail::is_boolean_dtype(entry.dtype)) {
+    static_assert(sizeof(bool) == sizeof(std::uint8_t), "boolean fixture requires byte storage");
+    for (const auto *values : {&entry.initial, &entry.expected})
+      for (auto value : *values)
+        if (value != 0 && value != 1)
+          throw std::runtime_error("boolean tensor-case data must be zero or one");
+    return std::vector<std::uint8_t>(entry.initial.begin(), entry.initial.end());
+  }
+  switch (entry.dtype) {
+  case DataType::kFloat16: return reduced_tensor_case_values(entry, to_half);
+  case DataType::kBFloat16: return reduced_tensor_case_values(entry, to_bfloat);
+  case DataType::kFloat32: return entry.initial;
+  case DataType::kFloat64:
+    if (!entry.initial.empty() || !entry.expected.empty() ||
+        entry.double_initial.size() != entry.double_expected.size())
+      throw std::runtime_error("mixed or inconsistent double tensor-case storage");
+    return entry.double_initial;
+  case DataType::kInt8: return tensor_case_indices<std::int8_t>(entry);
+  case DataType::kInt32: return tensor_case_indices<std::int32_t>(entry);
+  case DataType::kInt64: return tensor_case_indices<std::int64_t>(entry);
+  default: throw std::runtime_error("unsupported tensor-case storage dtype");
+  }
+}
+
+template <class Element, class ToFloat>
+void check_tensor_case(const TensorCase &entry, const std::vector<Element> &actual, ToFloat to_float) {
+  const bool integer_storage = !entry.integer_initial.empty() || !entry.integer_expected.empty();
+  const auto expected_size = std::is_same_v<Element, double> ? entry.double_expected.size() :
+      integer_storage ? entry.integer_expected.size() : entry.expected.size();
+  if (actual.size() != expected_size ||
+      !std::isfinite(entry.absolute_tolerance) || entry.absolute_tolerance < 0)
+    throw std::runtime_error("invalid tensor-case golden or tolerance");
+  for (std::size_t i = 0; i < actual.size(); ++i) {
+    bool matches;
+    if constexpr (std::is_same_v<Element, double>) {
+      matches = std::isfinite(actual[i]) &&
+                std::abs(actual[i] - entry.double_expected[i]) <= entry.absolute_tolerance;
+    } else if constexpr (std::is_integral_v<Element>) {
+      matches = integer_storage ? static_cast<std::int64_t>(actual[i]) == entry.integer_expected[i]
+                                : static_cast<long double>(actual[i]) == entry.expected[i];
+    } else {
+      const float value = to_float(actual[i]);
+      matches = std::isfinite(value) && std::abs(value - entry.expected[i]) <= entry.absolute_tolerance;
+    }
+    if (!matches)
+      throw std::runtime_error("independent tensor-case golden mismatch");
+  }
+}
+} // namespace infini::ops::testing

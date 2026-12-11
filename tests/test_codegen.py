@@ -1,6 +1,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import sys
 import unittest
@@ -17,6 +19,697 @@ def module(name):
 
 
 class ContractTests(unittest.TestCase):
+    def test_external_binary_suite_uses_declared_tensor_names(self):
+        compiler, suites = module("generate_contracts"), module("generate_suites")
+        fixture = ROOT / "tests/fixtures/new_operator"
+        spec = json.loads((fixture / "mul.json").read_text())
+        suite = json.loads((fixture / "mul_suite.json").read_text())
+        names = {"input": "lhs", "other": "operand", "out": "result"}
+        for tensor in spec["tensors"]:
+            tensor["name"] = names[tensor["name"]]
+        for case in suite["cases"]:
+            for before, after in names.items():
+                case[after] = case.pop(before)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            contract, cases = root / "mul.json", root / "cases.json"
+            contract.write_text(json.dumps(spec))
+            cases.write_text(json.dumps(suite))
+            compiler.generate(contract, root / "headers")
+            suites.generate([contract], [cases], root / "renamed.cc")
+            suites.generate([fixture / "mul.json"], [fixture / "mul_suite.json"], root / "original.cc")
+            self.assertEqual((root / "renamed.cc").read_bytes(), (root / "original.cc").read_bytes())
+
+    def test_optional_first_tensor_suite_does_not_dereference_absent_value(self):
+        compiler, suites = module("generate_contracts"), module("generate_suites")
+        spec = json.loads((ROOT / "contracts/attention/attention_with_kv_cache.json").read_text())
+        suite = json.loads((ROOT / "suites/attention/attention_with_kv_cache.json").read_text())
+        optional = next(t for t in spec["tensors"] if t["name"] == "cache_seqlens")
+        self.assertTrue(optional["optional"])
+        spec["tensors"] = [optional] + [t for t in spec["tensors"] if t is not optional]
+        suite["cases"] = [c for c in suite["cases"] if c["name"] == "fp16_implicit_full_capacity"]
+        self.assertEqual(len(suite["cases"]), 1)
+        self.assertIsNone(suite["cases"][0]["cache_seqlens"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            contract, cases = root / "attention.json", root / "cases.json"
+            contract.write_text(json.dumps(spec))
+            cases.write_text(json.dumps(suite))
+            compiler.generate(contract, root / "headers")
+            suites.generate([contract], [cases], root / "suite.cc")
+            texts = "\n".join(p.read_text() for p in root.glob("*suite*.cc"))
+            self.assertNotIn("values.front().value().device()", texts)
+            self.assertIn("Device(Device::Type::kNvidia, 0)", texts)
+
+    def test_published_catalog_keeps_old_contract_when_adding_a_version(self):
+        generator = module("generate_contracts")
+        add = ROOT / "contracts/arithmetic/add.json"
+        add_v2 = ROOT / "contracts/arithmetic/add_v2.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            previous = root / "installed"
+            generator.generate(add, previous)
+            def generate(paths):
+                generator.generate_catalog(paths, root / "headers", [], root / "catalog.cc", previous)
+
+            generate([add, add_v2])
+            self.assertTrue((root / "headers/add.h").is_file())
+            self.assertTrue((root / "headers/add_v2.h").is_file())
+
+            with self.assertRaisesRegex(ValueError, r"released public contract is missing: infini.add@1"):
+                generate([add_v2])
+            changed = root / "add.json"
+            spec = json.loads(add.read_text(encoding="utf-8"))
+            spec["attributes"][0]["default"] = 2.0
+            changed.write_text(json.dumps(spec), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"released public contract changed: infini.add@1"):
+                generate([changed, add_v2])
+
+    def test_generator_response_files_preserve_paths_and_output(self):
+        fixtures = ROOT / "tests/fixtures/new_operator"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "外部 provider"
+            root.mkdir()
+            fixture_names = ("mul.json", "mul_suite.json", "mul.cc")
+            for name in fixture_names:
+                shutil.copyfile(fixtures / name, root / name)
+            commands = {
+                ROOT / "tools/generate_contracts.py": ["--contract", root / "mul.json", "--output",
+                                       root / "headers", "--catalog-source", root / "catalog.cc"],
+                ROOT / "tools/generate_suites.py": ["--contracts", root / "mul.json", "--suites",
+                                    root / "mul_suite.json", "--output", root / "shared.cc"],
+                ROOT / "tools/assemble_providers.py": ["--output", root / "assembly.cc", "--count-output",
+                                       root / "count.txt", root / "mul.cc"],
+            }
+            frozen = ROOT / "legacy/frozen/infiniops-1ca4777"
+            inventory = ROOT / "profiles/infini_lm/inputs/lm-inventory.json"
+            test_legacy = frozen.is_dir() and inventory.is_file()
+            if test_legacy:
+                commands[ROOT / "legacy/tools/generate_compat.py"] = ["--source", frozen,
+                                    "--inventory", inventory,
+                                    "--output", root / "compat", "--operators", "Add"]
+            outputs = []
+            for generator, args in commands.items():
+                command = [sys.executable, "-B", "-X", "utf8", generator]
+                response = root / f"{generator.stem}.rsp"
+                response.write_text("\n".join(map(str, args)) + "\n", encoding="utf-8")
+                subprocess.run([*command, f"@{response}"], check=True, capture_output=True)
+                outputs.append((command, args))
+
+            def generated_files():
+                return {path.relative_to(root): path.read_bytes() for path in root.rglob("*")
+                        if path.is_file() and path.suffix != ".rsp"
+                        and path not in {root / name for name in fixture_names}}
+
+            expected = generated_files()
+            self.assertIn(Path("catalog.cc"), expected)
+            if test_legacy:
+                self.assertIn(Path("compat/compat-catalog.json"), expected)
+            for path in expected:
+                (root / path).unlink()
+            for command, args in outputs:
+                subprocess.run([*command, *args], check=True, capture_output=True)
+            self.assertEqual(generated_files(), expected)
+
+    def test_legacy_declaration_fragment_keeps_existing_dispatch(self):
+        legacy = ROOT / "legacy"
+        lm_inventory = ROOT / "profiles/infini_lm/inputs/lm-inventory.json"
+        tensor_dispatch = legacy / "infini_tensor/legacy-dispatch.json"
+        tensor_inventory = legacy / "infini_tensor/legacy-inventory.json"
+        if not (lm_inventory.is_file() and tensor_inventory.is_file()):
+            self.skipTest("requires both legacy source profiles")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile = json.loads(tensor_dispatch.read_text(encoding="utf-8"))
+            common = [sys.executable, "-B", legacy / "tools/generate_compat.py",
+                      "--source", legacy / "frozen/infiniops-1ca4777", "--inventory", lm_inventory]
+            lm_dispatch = legacy / "lm/legacy-dispatch.json"
+            catalogs = []
+            for name, extra in (
+                ("lm", []),
+                ("combined", ["--inventory", tensor_inventory, "--additional-source",
+                              legacy / "frozen/infiniops-f43ba8c"]),
+            ):
+                output = root / name
+                subprocess.run([*common, "--output", output, *extra], check=True, capture_output=True)
+                catalog_file = output / "compat-catalog.json"
+                catalogs.append(json.loads(catalog_file.read_text(encoding="utf-8")))
+                command = [sys.executable, "-B", legacy / "tools/generate_dispatch_compat.py",
+                           "--catalog", catalog_file, "--profile", lm_dispatch,
+                           "--header", output / "dispatch.h", "--source", output / "dispatch.cc"]
+                if name == "combined":
+                    command.extend(["--profile", tensor_dispatch])
+                subprocess.run(command, check=True, capture_output=True)
+            added = [entry for entry in catalogs[1] if entry["class_name"] in profile]
+            self.assertEqual(len(added), 12)
+            self.assertEqual([entry for entry in catalogs[1] if entry["class_name"] not in profile], catalogs[0])
+            for file in ("dispatch.h", "dispatch.cc"):
+                original = (root / "lm" / file).read_text(encoding="utf-8").splitlines()
+                augmented = (root / "combined" / file).read_text(encoding="utf-8").splitlines()
+                exports = [prefix + name + "(" for name in profile
+                           for prefix in ("Call", "ActiveImplementationIndicesFor")]
+                self.assertEqual([line for line in augmented
+                                  if not any(symbol in line for symbol in exports)], original)
+                if file == "dispatch.h":
+                    for cls, signatures in profile.items():
+                        symbol = f"Call{cls}("
+                        count = len(signatures) if isinstance(signatures[0], list) else 1
+                        self.assertEqual(sum(symbol in line for line in augmented), count, cls)
+                        indices = f"ActiveImplementationIndicesFor{cls}("
+                        self.assertEqual(sum(indices in line for line in augmented), 1, cls)
+            overlap = subprocess.run([*command, "--profile", tensor_dispatch], capture_output=True,
+                                     text=True)
+            self.assertNotEqual(overlap.returncode, 0)
+            self.assertIn("Legacy dispatch profiles overlap: AvgPool2d", overlap.stderr)
+            duplicate = root / "duplicate-signature.json"
+            duplicate.write_text(json.dumps({"Clip": [profile["Clip"][0]] * 2}), encoding="utf-8")
+            rejection = subprocess.run([*command[:-2], "--profile", duplicate],
+                                       capture_output=True, text=True)
+            self.assertNotEqual(rejection.returncode, 0)
+            self.assertIn("duplicate compatibility signature for Clip", rejection.stderr)
+            cpu_slots = legacy / "infini_tensor/cpu-aten-slots.json"
+            operators = json.loads(cpu_slots.read_text(encoding="utf-8"))
+            args = [*common, "--inventory", tensor_inventory, "--additional-source",
+                    legacy / "frozen/infiniops-f43ba8c", "--operators", *operators]
+            for name, extra in (("ordinals", []), ("cpu", ["--fixed-cpu-slots", cpu_slots])):
+                output = root / name / "include"
+                subprocess.run([*args, "--output", output, *extra], check=True, capture_output=True)
+                bridge = (output.parent / "src/compat_avg_pool2d.cc").read_text(encoding="utf-8")
+                self.assertEqual("config.implementation_index() != fixed_cpu_slot" in bridge, name == "cpu")
+
+    def test_shared_suite_sources_preserve_device_selection_and_remove_old_chunks(self):
+        generator = module("generate_suites")
+        generator.CASES_PER_SOURCE = 1
+        sample = ROOT / "tests/fixtures/new_operator"
+        name = "top_k_top_p_sampling_from_logits.json"
+        gpu_contract = ROOT / "contracts/sampling" / name
+        gpu_suite = ROOT / "suites/sampling" / name
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            main, chunks = root / "main.cc", root / "chunks"
+            generator.generate([sample / "mul.json", gpu_contract],
+                               [sample / "mul_suite.json", gpu_suite], main, chunk_dir=chunks)
+            cpu = sorted(chunks.glob("*_cpu_*.cc"))
+            nvidia = sorted(chunks.glob("*_nvidia_*.cc"))
+            self.assertEqual(len(cpu), 2)
+            self.assertTrue(nvidia)
+            self.assertIn("#include <infini/ops/contracts/mul.h>", cpu[0].read_text())
+            self.assertNotIn("infini/ops/functional.h", cpu[0].read_text())
+            self.assertTrue(nvidia[0].read_text().startswith("#ifdef INFINIOPS_PUBLIC_SUITE_NVIDIA"))
+            dispatch = main.read_text()
+            self.assertIn("if (run_nvidia)", dispatch)
+            for source in [*cpu, *nvidia]:
+                self.assertEqual(dispatch.count(f"{source.stem}(registry);"), 1)
+            generator.CASES_PER_SOURCE = 2
+            generator.generate([sample / "mul.json"], [sample / "mul_suite.json"],
+                               main, chunk_dir=chunks)
+            self.assertEqual(list(chunks.glob("*.cc")), [])
+            self.assertIn("PASS public_suites=1 cases=2", main.read_text())
+
+    def test_sampling_invocation_scalars_and_host_placement(self):
+        contracts, suites = module("generate_contracts"), module("generate_suites")
+        name = "top_k_top_p_sampling_from_logits"
+        contract = ROOT / f"contracts/sampling/{name}.json"
+        suite = ROOT / f"suites/sampling/{name}.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            contracts.generate(contract, output)
+            header = (output / f"{name}.h").read_text()
+            self.assertIn("std::optional<int64_t> seed = std::nullopt;", header)
+            self.assertNotIn("args.seed", header.split("static Support validate")[0])
+            self.assertIn("check_tensor(&args.top_k, false, true)", header)
+            self.assertIn("check_tensor(&args.out)", header)
+            suites.generate([contract], [suite], output / "suite.cc")
+            call = (output / "suite.cc").read_text()
+            self.assertIn("std::optional<int64_t>{-123LL}, std::optional<int64_t>{17LL}", call)
+            for mutation in (lambda d: d["tensors"][3].update(placement="host"),
+                             lambda d: d["invocation"][0].update(name="top_k_first"),
+                             lambda d: d["invocation"][0].update(type="Tensor")):
+                data = json.loads(contract.read_text())
+                mutation(data)
+                invalid = output / "invalid.json"
+                invalid.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    contracts.read_contract(invalid)
+            for mutation in (lambda d: d["cases"][0]["top_k"].pop("placement"),
+                             lambda d: d["cases"][0]["out"].update(placement="host"),
+                             lambda d: d["cases"][0]["invocation"].update(extra=1)):
+                data = json.loads(suite.read_text())
+                mutation(data)
+                invalid = output / "invalid-suite.json"
+                invalid.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    suites.generate([contract], [invalid], output / "bad.cc")
+
+    def test_external_suite_is_validated_and_installed_without_generated_execution(self):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/creation/fill_from_tensor.json"
+        suite = ROOT / "suites/creation/fill_from_tensor.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            shared = output / "shared.cc"
+            suites.generate([contract], [suite], shared, suite_output_dir=output / "fixtures")
+            packaged = json.loads((output / "fixtures/fill_from_tensor.json").read_text())
+            self.assertEqual(packaged, json.loads(suite.read_text()))
+            self.assertIn("public_suites=0 cases=0 external_suites_not_run=1", shared.read_text())
+            self.assertNotIn("functional::fill_from_tensor", shared.read_text())
+            invalid = output / "invalid.json"
+            for mutation in (lambda d: d.update(external_driver="../cpu"),
+                             lambda d: d.update(component={}),
+                             lambda d: d["cases"][0]["value"].update(values=[1 << 63])):
+                data = json.loads(suite.read_text())
+                mutation(data)
+                invalid.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    suites.generate([contract], [invalid], shared)
+
+    def test_exact_integer_tensor_fixture_storage_and_codegen(self):
+        suites = module("generate_suites")
+        values = [-2147483648, -2004318072, 2147483647]
+        raw = {"values": values, "expected": values, "shape": [3], "dtype": "int32", "storage": "integer"}
+        suites.check_tensor(raw, True, ["int32"])
+        self.assertIn("-2004318072LL", suites.integer_tensor_values(values))
+        compact = {"count": 3, "fill": -(1 << 63), "updates": [[2, (1 << 63) - 1]]}
+        suites.check_tensor(dict(raw, values=compact, expected=compact, dtype="int64"), True, ["int64"])
+        self.assertIn("testing::integer_values", suites.integer_tensor_values(compact))
+        for updates in ({"dtype": "float32"}, {"values": [1.0, 2, 3]}, {"values": [True, 2, 3]},
+                        {"values": [1 << 31, 2, 3]}, {"storage": "expression"}):
+            with self.assertRaises(ValueError):
+                suites.check_tensor(dict(raw, **updates), True, ["float32", "int32"])
+        without_integer = dict(raw)
+        del without_integer["storage"]
+        with self.assertRaisesRegex(ValueError, "exact in its fixture storage"):
+            suites.check_tensor(without_integer, True, ["int32"])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "w4.cc"
+            suites.generate([ROOT / "contracts/quantization/w4_marlin_repack.json"],
+                [ROOT / "suites/quantization/w4_marlin_repack.json"], output)
+            self.assertIn("testing::integer_values", output.read_text())
+            self.assertIn("nvidia_public_suites=1 cases=6", output.read_text())
+
+    def test_compact_tensor_cases_preserve_data_and_dtype_checks(self):
+        suites = module("generate_suites")
+        data = {"count": 4, "fill": 0, "updates": [[1, 2], [3, -1]]}
+        self.assertEqual(suites.expand_tensor_values(data), [0, 2, 0, -1])
+        self.assertIn("testing::filled_values(4, 0.0f", suites.tensor_values(data))
+        self.assertEqual(suites.tensor_values([1, 2]), suites.numbers([1, 2]))
+        bad = [dict(data, count=True), dict(data, count=1000001),
+               dict(data, updates=[[1, 2], [1, 3]]), dict(data, updates=[[-1, 0]]),
+               dict(data, updates=[[4, 0]]), dict(data, fill="execute()"),
+               dict(data, updates=[[1, float("inf")]])]
+        for value in bad:
+            with self.assertRaises(ValueError):
+                suites.tensor_values(value)
+        with self.assertRaisesRegex(ValueError, "reduced floating"):
+            suites.check_tensor({"shape": [1], "dtype": "float16",
+                "values": {"count": 1, "fill": 65505, "updates": []}}, dtype_domain=["float16"])
+        with self.assertRaisesRegex(ValueError, "integer tensor-case"):
+            suites.check_tensor({"shape": [1], "dtype": "int32",
+                "values": {"count": 1, "fill": .5, "updates": []}}, dtype_domain=["int32"])
+        with self.assertRaisesRegex(ValueError, "strided span"):
+            suites.check_tensor({"shape": [5], "values": data}, dtype_domain=["float32"])
+        with self.assertRaisesRegex(ValueError, "golden cardinality"):
+            suites.check_tensor({"shape": [4], "values": data, "expected": []}, True, ["float32"])
+
+    def test_float64_tensor_case_retains_binary64_values(self):
+        suites = module("generate_suites")
+        value = 1.0000000000000002
+        compact = {"count": 2, "fill": 1e200, "updates": [[1, value]]}
+        suites.check_tensor({"shape": [2], "dtype": "float64", "values": compact},
+                            dtype_domain=["float64"])
+        emitted = suites.tensor_values(compact, double_precision=True)
+        self.assertIn("testing::filled_double_values(2, 1e+200", emitted)
+        self.assertIn("1.0000000000000002}", emitted)
+        with self.assertRaisesRegex(ValueError, "float32-range"):
+            suites.check_tensor({"shape": [2], "dtype": "float32", "values": compact},
+                                dtype_domain=["float32"])
+
+    def test_tensor_lists_own_metadata_and_flatten_shared_storage(self):
+        contracts, suites = module("generate_contracts"), module("generate_suites")
+        contract = ROOT / "contracts/movement/cat.json"
+        suite = ROOT / "suites/movement/cat.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            contracts.generate(contract, output)
+            header = (output / "cat.h").read_text()
+            self.assertIn("std::vector<Tensor> inputs;", header)
+            self.assertIn("#include <infini/ops/detail/dtype.h>", header)
+            self.assertIn("is_boolean_dtype(tensor->dtype())", header)
+            self.assertNotIn("DataType::kBool", header)
+            self.assertIn("std::tuple<TensorListMetadata, TensorMetadata>", header)
+            self.assertIn("matches_tensor_list_metadata(args.inputs", header)
+            suites.generate([contract], [suite], output / "suite.cc")
+            text = (output / "suite.cc").read_text()
+            self.assertIn("inputs.reserve(3)", text)
+            self.assertIn("inputs.emplace_back(values.at(2).value())", text)
+            self.assertIn("const auto& out = values.at(3).value()", text)
+            for mutation in ({"list": "yes"}, {"optional": True}):
+                spec = json.loads(contract.read_text())
+                spec["tensors"][0].update(mutation)
+                invalid = output / "bad.json"
+                invalid.write_text(json.dumps(spec))
+                with self.assertRaisesRegex(ValueError, "unsupported tensor fields"):
+                    contracts.read_contract(invalid)
+            data = json.loads(suite.read_text())
+            data["cases"][0]["inputs"] = data["cases"][0]["inputs"][0]
+            invalid = output / "bad-suite.json"
+            invalid.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "tensor lists require"):
+                suites.generate([contract], [invalid], output / "bad-suite.cc")
+
+    def test_reduced_float_suites_reject_storage_overflow(self):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/moe/moe_fused_gate.json"
+        suite = ROOT / "suites/moe/moe_fused_gate.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            suites.generate([contract], [suite], output / "suite.cc")
+            text = (output / "suite.cc").read_text()
+            self.assertIn("DataType::kFloat16", text)
+            self.assertIn("DataType::kBFloat16", text)
+            for dtype, value in (("float16", 65520), ("bfloat16", 3.4e38)):
+                data = json.loads(suite.read_text())
+                data["cases"][0]["input"]["dtype"] = dtype
+                data["cases"][0]["input"]["values"][0] = value
+                invalid = output / "bad.json"
+                invalid.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, "exceeds finite storage range"):
+                    suites.generate([contract], [invalid], output / "bad.cc")
+
+    def test_moe_padding_fixtures_preserve_boolean_storage(self):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/moe/topk_softmax.json"
+        suite = ROOT / "suites/moe/topk_softmax.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            suites.generate([contract], [suite], output / "suite.cc")
+            self.assertIn("DataType::kBool", (output / "suite.cc").read_text())
+            for value in (-1, 0.5, 2):
+                data = json.loads(suite.read_text())
+                data["cases"][1]["padding"]["values"][0] = value
+                invalid = output / "bad.json"
+                invalid.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, "boolean tensor-case values"):
+                    suites.generate([contract], [invalid], output / "bad.cc")
+
+    def test_workspace_test_setup_is_explicit_and_validated(self):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/quantization/i8_gemm.json"
+        suite = ROOT / "suites/quantization/i8_gemm.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            suites.generate([contract], [suite], output / "suite.cc")
+            text = (output / "suite.cc").read_text()
+            self.assertIn("testing::provide_nvidia_test_workspace(ctx);", text)
+            self.assertIn("plan.call(ctx", text)
+            data = json.loads(suite.read_text())
+            data["component"]["context_setup"] = "setup(ctx); execute"
+            path = output / "invalid.json"
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "invalid public suite component symbol"):
+                suites.generate([contract], [path], output / "invalid.cc")
+
+    def test_quantization_suite_has_exact_scales_and_bounded_int8_data(self):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/quantization/per_tensor_quant_i8.json"
+        suite = ROOT / "suites/quantization/per_tensor_quant_i8.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            suites.generate([contract], [suite], output / "suite.cc")
+            self.assertIn("DataType::kInt8", (output / "suite.cc").read_text())
+            data = json.loads(suite.read_text())
+            data["cases"][0]["packed"]["expected"][0] = 128
+            invalid = output / "bad.json"
+            invalid.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "integer tensor-case value must be exact"):
+                suites.generate([contract], [invalid], output / "bad.cc")
+            data = json.loads(suite.read_text())
+            self.assertTrue(all(case["scale"]["atol"] == 0 for case in data["cases"]))
+            data["cases"][0]["scale"]["atol"] = -1
+            invalid.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "tensor-case tolerance"):
+                suites.generate([contract], [invalid], output / "bad.cc")
+
+    def test_tensor_case_integer_dtype_is_explicit_and_checked(self):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/position/separate_table_rope.json"
+        suite = ROOT / "suites/position/separate_table_rope.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            suites.generate([contract], [suite], output / "suite.cc")
+            self.assertIn("DataType::kInt64", (output / "suite.cc").read_text())
+            invalid = json.loads(suite.read_text())
+            invalid["cases"][0]["positions"]["dtype"] = "int128"
+            bad = output / "invalid.json"
+            bad.write_text(json.dumps(invalid))
+            with self.assertRaisesRegex(ValueError, "unsupported shared tensor-case dtype"):
+                suites.generate([contract], [bad], output / "invalid.cc")
+            for invalid_value in (0.5, 16777217, 1 << 63):
+                data = json.loads(suite.read_text())
+                data["cases"][0]["positions"]["values"][0] = invalid_value
+                bad.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, "integer tensor-case value must be exact"):
+                    suites.generate([contract], [bad], output / "invalid.cc")
+
+    def test_mutable_tensor_suite_requires_goldens_for_every_written_view(self):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/normalization/fused_add_rms_norm.json"
+        suite = ROOT / "suites/normalization/fused_add_rms_norm.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            suites.generate([contract], [suite], output / "suite.cc")
+            generated = (output / "suite.cc").read_text()
+            self.assertIn("testing::TensorCase", generated)
+            self.assertIn("const auto& residual = values.at(1).value();", generated)
+            self.assertIn("functional::fused_add_rms_norm", generated)
+            data = json.loads(suite.read_text())
+            del data["cases"][0]["residual"]["expected"]
+            path = output / "bad.json"
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "invalid public suite tensor"):
+                suites.generate([contract], [path], output / "bad.cc")
+
+    def test_optional_tensor_metadata_and_public_suite_presence(self):
+        compiler = module("generate_contracts")
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/normalization/layer_norm.json"
+        suite = ROOT / "suites/normalization/layer_norm.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            compiler.generate(contract, output)
+            header = (output / "layer_norm.h").read_text()
+            self.assertIn("std::optional<Tensor> bias;", header)
+            self.assertIn("std::optional<TensorMetadata>", header)
+            self.assertIn("args.bias.has_value() == std::get<2>(stored).has_value()", header)
+            suites.generate([contract], [suite], output / "suite.cc")
+            text = (output / "suite.cc").read_text()
+            self.assertIn("std::optional<Tensor> bias", text)
+            self.assertIn("functional::layer_norm", text)
+            bad = json.loads(contract.read_text())
+            bad["tensors"][2]["optional"] = 1
+            invalid = output / "invalid.json"
+            invalid.write_text(json.dumps(bad))
+            with self.assertRaisesRegex(ValueError, "unsupported tensor fields"):
+                compiler.read_contract(invalid)
+
+    def test_axis_list_literals_preserve_integer_types_and_bounds(self):
+        compiler = module("generate_contracts")
+        self.assertEqual(compiler.attribute_literal("std::vector<int64_t>", [1, -2]),
+                         "std::vector<int64_t>{1LL, -2LL}")
+        self.assertEqual(compiler.attribute_literal("std::optional<std::vector<int64_t>>", []),
+                         "std::optional<std::vector<int64_t>>{std::vector<int64_t>{}}")
+        for value in ([True], [0.5], [1 << 63], [[1]], "1"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                compiler.attribute_literal("std::vector<int64_t>", value)
+
+    def test_representation_equality_is_opt_in_for_float_attributes(self):
+        compiler = module("generate_contracts")
+        contract = ROOT / "contracts/arithmetic/mul_scalar.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            compiler.generate(contract, output)
+            text = (output / "mul_scalar.h").read_text()
+            self.assertIn("#include <cstring>", text)
+            self.assertIn("std::memcmp(&alpha, &rhs.alpha, sizeof(alpha)) == 0", text)
+            data = json.loads(contract.read_text())
+            data["attributes"][0].update(type="bool", default=False)
+            bad = output / "bad.json"
+            bad.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "unsupported attribute equality policy"):
+                compiler.generate(bad, output)
+
+    def test_optional_and_boolean_attributes_keep_typed_literals(self):
+        compiler = module("generate_contracts")
+        contract = ROOT / "contracts/indexing/embedding.json"
+        self.assertEqual(compiler.attribute_literal("std::optional<int64_t>", -3),
+                         "std::optional<int64_t>{-3LL}")
+        self.assertEqual(compiler.attribute_literal("std::optional<double>", None),
+                         "std::nullopt")
+        self.assertEqual(compiler.attribute_literal("bool", False), "false")
+        for dtype, value in (("bool", 1), ("std::optional<int64_t>", True),
+                             ("int64_t", 1 << 63), ("double", float("nan"))):
+            with self.subTest(dtype=dtype, value=value), self.assertRaises(ValueError):
+                compiler.attribute_literal(dtype, value)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            compiler.generate(contract, output)
+            text = (output / "embedding.h").read_text()
+            self.assertIn("std::optional<int64_t> padding_idx = std::nullopt;", text)
+            self.assertIn("bool sparse = false;", text)
+
+    def test_versioned_rule_is_generic_and_records_identity(self):
+        compiler = module("generate_contracts")
+        contract = ROOT / "contracts/normalization/rms_norm.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            compiler.generate(contract, output)
+            text = (output / "rms_norm.h").read_text()
+            self.assertIn("float eps = 1e-06f", text)
+            self.assertIn("rules::rms_norm<1>", text)
+            self.assertIn("DataType::kFloat64", text)
+            self.assertNotIn("Device::Type::kNvidia", text)
+            self.assertNotIn("Device::Type::kCpu", text)
+            self.assertIn("if (!(true))", text)
+            self.assertIn("Tensor weight;", text)
+            self.assertIn(
+                "const Tensor& input, const Tensor& weight, const Tensor& out", text
+            )
+            self.assertIn(
+                "struct Args { Tensor input; Tensor weight; Tensor out; };", text
+            )
+            # A second name/function uses the same compiler without central edits.
+            spec = json.loads(contract.read_text())
+            spec.update(
+                id="example.other_norm",
+                cpp_name="OtherNorm",
+                functional_name="other_norm",
+            )
+            spec["rule"]["symbol"] = "example::validate_other_norm"
+            spec["attributes"].append(
+                {"name": "scale", "type": "double", "default": 1.0}
+            )
+            path = output / "other.json"
+            path.write_text(json.dumps(spec))
+            compiler.generate(path, output / "second")
+            second = (output / "second/other_norm.h").read_text()
+            self.assertIn("example::validate_other_norm<1>", second)
+            self.assertIn("eps == rhs.eps && scale == rhs.scale", second)
+            self.assertIn(
+                "const Tensor& input, const Tensor& weight, const Tensor& out", second
+            )
+
+    def test_binary_functional_arguments_keep_the_original_value_signature(self):
+        compiler = module("generate_contracts")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            compiler.generate(ROOT / "contracts/arithmetic/add.json", output)
+            text = (output / "add.h").read_text()
+            self.assertIn("Tensor input, Tensor other, Tensor out", text)
+            self.assertNotIn("const Tensor&", text)
+
+    def test_versioned_rule_references_reject_code_injection_and_invalid_domains(self):
+        compiler = module("generate_contracts")
+        contract = ROOT / "contracts/normalization/rms_norm.json"
+        original = contract.read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bad.json"
+            for transform in (
+                lambda s: s["rule"].update(header="../private.h"),
+                lambda s: s["rule"].update(header="a.h>\n#error injected"),
+                lambda s: s["rule"].update(symbol="example::run(); evil"),
+                lambda s: s["rule"].update(version=True),
+                lambda s: s["rule"].update(version=0),
+                lambda s: s["rule"].update(extra=1),
+                lambda s: s.update(dtypes=["float32", "float32"]),
+                lambda s: s.update(devices=["invented"]),
+                lambda s: s.update(devices=["any", "cpu"]),
+                lambda s: s["attributes"][0].update(default=float("inf")),
+                lambda s: s["tensors"][0].update(access="invented"),
+                lambda s: s["tensors"][0].update(name="ctx"),
+                lambda s: s["tensors"][0].update(name="registry"),
+                lambda s: s["attributes"][0].update(name="rhs"),
+                lambda s: s["attributes"][0].update(name="attrs"),
+            ):
+                spec = json.loads(original)
+                transform(spec)
+                path.write_text(json.dumps(spec))
+                with self.assertRaises(ValueError):
+                    compiler.read_contract(path)
+
+    def test_shared_component_uses_declared_domains_and_preserves_installed_metadata(
+        self,
+    ):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/normalization/rms_norm.json"
+        public_suite = ROOT / "suites/normalization/rms_norm.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            suites.generate(
+                [contract], [public_suite], output / "suite.cc", output / "suites"
+            )
+            text = (output / "suite.cc").read_text()
+            self.assertIn("provider_ids<contracts::RmsNorm>(Device::Type::kCpu)", text)
+            self.assertNotIn("can_prepare", text)  # No unsupported-provider skip.
+            self.assertIn("registry.prepare<contracts::RmsNorm>", text)
+            self.assertIn("functional::rms_norm", text)
+            installed = json.loads((output / "suites/rms_norm.json").read_text())
+            self.assertEqual(installed, json.loads(public_suite.read_text()))
+            invalid = json.loads(public_suite.read_text())
+            invalid["component"]["runner"] = "example::run(); evil"
+            path = output / "invalid.json"
+            path.write_text(json.dumps(invalid))
+            with self.assertRaises(ValueError):
+                suites.generate([contract], [path], output / "invalid.cc")
+            self.assertFalse((output / "invalid.cc").exists())
+            suites.generate(
+                [ROOT / "contracts/arithmetic/add.json", contract],
+                [ROOT / "suites/arithmetic/add.json", public_suite],
+                output / "mixed.cc",
+                output / "mixed-suites",
+            )
+            mixed = (output / "mixed.cc").read_text()
+            self.assertIn("testing::run_binary_case", mixed)
+            self.assertIn("testing::run_rms_norm_cpu_case", mixed)
+            self.assertIn("public_suites=2 cases=6", mixed)
+            self.assertEqual(
+                json.loads((output / "mixed-suites/rms_norm.json").read_text()),
+                json.loads(public_suite.read_text()),
+            )
+
+    def test_nvidia_shared_component_reports_cpu_exclusion(self):
+        suites = module("generate_suites")
+        contract = ROOT / "contracts/movement/copy.json"
+        public_suite = ROOT / "suites/movement/copy.json"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            suites.generate(
+                [ROOT / "contracts/arithmetic/add.json", contract],
+                [ROOT / "suites/arithmetic/add.json", public_suite],
+                output / "suite.cc",
+                output / "suites",
+                nvidia_count_output=output / "nvidia_count.txt",
+            )
+            text = (output / "suite.cc").read_text()
+            self.assertIn("#ifdef INFINIOPS_PUBLIC_SUITE_NVIDIA", text)
+            self.assertIn("provider_ids<contracts::Copy>(Device::Type::kNvidia)", text)
+            self.assertIn('std::string_view(argv[1]) == "--nvidia"', text)
+            copy_case_count = len(json.loads(public_suite.read_text(encoding="utf-8"))["cases"])
+            self.assertEqual(int((output / "nvidia_count.txt").read_text()), copy_case_count)
+            self.assertIn(f"nvidia_public_suites=1 cases={copy_case_count}", text)
+            self.assertIn(f"public_suites=1 cases=2 nvidia_cases_not_run={copy_case_count}", text)
+            self.assertEqual(
+                json.loads((output / "suites/copy.json").read_text()),
+                json.loads(public_suite.read_text()),
+            )
+            suites.generate(
+                [ROOT / "contracts/arithmetic/add.json"],
+                [ROOT / "suites/arithmetic/add.json"],
+                output / "suite.cc",
+                output / "suites",
+                nvidia_count_output=output / "nvidia_count.txt",
+            )
+            self.assertEqual((output / "nvidia_count.txt").read_text(), "0\n")
+
     def test_zero_attribute_contract(self):
         compiler = module("generate_contracts")
         with tempfile.TemporaryDirectory() as directory:
@@ -29,7 +722,7 @@ class ContractTests(unittest.TestCase):
 
     def test_duplicate_fields_unknown_fields_types_and_keywords(self):
         compiler = module("generate_contracts")
-        original = json.loads((ROOT / "contracts/add.json").read_text())
+        original = json.loads((ROOT / "contracts/arithmetic/add.json").read_text())
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.json"
             text = json.dumps(original)
@@ -53,13 +746,18 @@ class ContractTests(unittest.TestCase):
 
     def test_catalog_duplicate_and_stale_owned_outputs(self):
         compiler = module("generate_contracts")
-        add = ROOT / "contracts/add.json"
+        add = ROOT / "contracts/arithmetic/add.json"
         mul = ROOT / "tests/fixtures/new_operator/mul.json"
         with self.assertRaises(ValueError):
             compiler.load_catalog([add, add])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / "generated"
+            collision = root / "name_collision.json"
+            collision.write_text(json.dumps(dict(json.loads(mul.read_text()),
+                                                functional_name="can_prepare_add")))
+            with self.assertRaisesRegex(ValueError, "duplicate generated functional entry point"):
+                compiler.load_catalog([add, collision])
             compiler.generate_catalog([add, mul], output, [], root / "catalog.cc")
             unrelated = output / "manual-sentinel.h"
             unrelated.write_text("not owned")
@@ -76,10 +774,10 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 suites.generate(
                     [
-                        ROOT / "contracts/add.json",
+                        ROOT / "contracts/arithmetic/add.json",
                         ROOT / "tests/fixtures/new_operator/mul.json",
                     ],
-                    [ROOT / "tests/suites/add.json"],
+                    [ROOT / "suites/arithmetic/add.json"],
                     Path(directory) / "test.cc",
                 )
             self.assertFalse((Path(directory) / "test.cc").exists())
@@ -103,7 +801,7 @@ class ContractTests(unittest.TestCase):
         compiler = module("generate_contracts")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            spec = json.loads((ROOT / "contracts/add.json").read_text())
+            spec = json.loads((ROOT / "contracts/arithmetic/add.json").read_text())
             path = root / "add.json"
             path.write_text(json.dumps(spec))
             compiler.generate(path, root / "first")
@@ -120,7 +818,7 @@ class ContractTests(unittest.TestCase):
         compiler = module("generate_contracts")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            spec = json.loads((ROOT / "contracts/add.json").read_text())
+            spec = json.loads((ROOT / "contracts/arithmetic/add.json").read_text())
             spec["rule"] = "invented"
             path = root / "add.json"
             path.write_text(json.dumps(spec))
@@ -139,6 +837,28 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 assembler.assemble([first, second], root / "out.cc")
             self.assertFalse((root / "out.cc").exists())
+
+    def test_provider_set_and_single_anchor_share_one_assembly(self):
+        assembler = module("assemble_providers")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, second, helper = (root / name for name in ("set.cc", "one.cc", "helper.cc"))
+            first.write_text("INFINIOPS_REGISTER_PROVIDER_SET(native_views, register_views)\n")
+            second.write_text("INFINIOPS_REGISTER_PROVIDER(ordinary, factory)\n")
+            helper.write_text("int helper() { return 1; }\n")
+            assembler.assemble([first, second, helper], root / "assembly.cc", root / "count")
+            text = (root / "assembly.cc").read_text()
+            self.assertEqual(text.count("register_native_views(registry);"), 1)
+            self.assertEqual(text.count("register_ordinary(registry);"), 1)
+            self.assertEqual((root / "count").read_text(), "-1")
+            second.write_text("INFINIOPS_REGISTER_PROVIDER(native_views, factory)\n")
+            with self.assertRaisesRegex(ValueError, "duplicate provider registration anchor"):
+                assembler.assemble([first, second], root / "duplicate.cc")
+            self.assertFalse((root / "duplicate.cc").exists())
+            first.write_text(first.read_text() + "INFINIOPS_REGISTER_PROVIDER(other, factory)\n")
+            with self.assertRaisesRegex(ValueError, "at most one"):
+                assembler.assemble([first], root / "multiple.cc")
+            self.assertFalse((root / "multiple.cc").exists())
 
 
 if __name__ == "__main__":

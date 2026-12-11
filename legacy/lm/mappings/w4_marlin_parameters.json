@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.w4_marlin_parameters",
+    "version": 1,
+    "overload": "Checkpoint.MarlinV1.out"
+  },
+  "public_class": "W4MarlinParameters",
+  "frozen_header_sha256": "54d5cf2293198a836c70365ff90560ddaca7c302c2de3bcaa2b963338230c32d",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "w4_marlin/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::w4_parameters_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "scales",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "qzeros",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "scheme",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "size_k",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "size_n",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "group_size",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "scales_out",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "zeros_out",
+          "default": ""
+        }
+      ],
+      "canonical_arguments": {
+        "scales": "scales",
+        "scales_out": "scales_out",
+        "qzeros": {
+          "argument": "qzeros",
+          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "inputs": [
+            "qzeros",
+            "scales"
+          ]
+        },
+        "zeros_out": {
+          "argument": "zeros_out",
+          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "inputs": [
+            "zeros_out",
+            "scales"
+          ]
+        }
+      },
+      "canonical_attributes": {
+        "scheme": {
+          "argument": "scheme"
+        },
+        "size_k": {
+          "argument": "size_k"
+        },
+        "group_size": {
+          "argument": "group_size"
+        }
+      },
+      "execution": "native_overload",
+      "derived_arguments": {
+        "size_n": {
+          "symbol": "infini::ops::compat::native_qualification::w4_columns_v1",
+          "inputs": [
+            "scales"
+          ]
+        }
+      }
+    }
+  ]
+}

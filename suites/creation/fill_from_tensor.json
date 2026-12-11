@@ -1,0 +1,12 @@
+{
+  "contract": "infini.fill@1:DeviceScalar.out",
+  "external_driver": "cambricon.tensor",
+  "cases": [
+    {
+      "name": "signed_i64_complete_bit_pattern",
+      "value": {"shape": [], "values": [-4503599627370455], "dtype": "int64", "storage": "integer"},
+      "out": {"shape": [2, 2], "strides": [3, 1], "dtype": "int64", "storage": "integer", "values": [-37, -37, -37, -37, -37, -37], "expected": [-4503599627370455, -4503599627370455, -37, -4503599627370455, -4503599627370455, -37]},
+      "attributes": {}
+    }
+  ]
+}

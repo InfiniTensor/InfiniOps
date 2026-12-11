@@ -1,0 +1,30 @@
+#include "launch.h"
+
+#include <bang.h>
+#include <stdexcept>
+
+namespace {
+__mlu_global__ void multiply_scalar(const float *input, float *output, std::size_t count,
+                                    float factor) {
+  constexpr std::size_t tile = 4096;
+  __nram__ float values[tile];
+  for (std::size_t start = std::size_t(taskId) * tile; start < count;
+       start += std::size_t(taskDim) * tile) {
+    const std::size_t remaining = count - start;
+    const std::size_t length = remaining < tile ? remaining : tile;
+    const std::size_t padded = (length + 63) / 64 * 64;
+    __bang_write_value(values, padded, 0.0f);
+    __memcpy(values, input + start, length * sizeof(float), GDRAM2NRAM);
+    __bang_mul_scalar(values, values, factor, padded);
+    __memcpy(output + start, values, length * sizeof(float), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void launch_cambricon_mul_scalar(cnrtQueue_t queue, cnrtDim3_t grid, const void *input,
+                                void *output, std::size_t count, float factor) {
+  multiply_scalar<<<grid, cnrtFuncTypeUnion1, queue>>>(static_cast<const float *>(input),
+      static_cast<float *>(output), count, factor);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon MulScalar launch failed");
+}

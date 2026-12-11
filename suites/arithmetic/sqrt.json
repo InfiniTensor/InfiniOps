@@ -1,0 +1,1 @@
+{"contract":"infini.sqrt@1:Tensor.out","external_driver":"cuda_style.tensor","cases":[{"name":"square_roots","input":{"shape":[2],"values":[4,9]},"out":{"shape":[2],"values":[-1,-1],"expected":[2,3]},"attributes":{}}]}

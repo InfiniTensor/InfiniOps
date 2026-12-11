@@ -18,8 +18,11 @@ from small_lm_fixtures import FAMILIES, W4_FAMILIES, execution_policy  # noqa: E
 SHARED = ("libinfinirt.so", "libinfiniccl.so", "sampling.so", "libtvm_ffi.so")
 
 
-def validate_records(baseline, candidate):
-    for record, label in ((baseline, "baseline"), (candidate, "candidate")):
+def validate_records(baseline, candidate, *, baseline_label="baseline",
+                     require_same_execution=False):
+    if baseline_label not in {"baseline", "candidate"}:
+        raise ValueError("Invalid frozen reference label")
+    for record, label in ((baseline, baseline_label), (candidate, "candidate")):
         status = "SYNTHETIC_MECHANISM_" + label.upper() + "_RECORDED"
         if (
             record.get("label") != label
@@ -152,6 +155,7 @@ def validate_records(baseline, candidate):
         if baseline[field] != candidate[field]:
             raise ValueError("Comparison inputs or same-source runner differ: " + field)
     for field in (
+        "device",
         "execution",
         "cpu_weight_audit",
         "media_input",
@@ -162,6 +166,12 @@ def validate_records(baseline, candidate):
     ):
         if baseline.get(field) != candidate.get(field):
             raise ValueError("Comparison execution/audit inputs differ: " + field)
+    if require_same_execution and execution_policy(baseline["family"])["full_logits"]:
+        for left, right in zip(baseline["sessions"], candidate["sessions"], strict=True):
+            for first, second in zip(left["steps"], right["steps"], strict=True):
+                report = first.get("execution_report")
+                if not isinstance(report, dict) or not report.get("mode") or report != second.get("execution_report"):
+                    raise ValueError("Missing or changed per-step execution report")
 
 
 def observed_runtime(record):
@@ -176,19 +186,24 @@ def observed_runtime(record):
     return result
 
 
-def compare(baseline_root, candidate_root, candidate_ops_sha256):
+def compare(baseline_root, candidate_root, candidate_ops_sha256, *,
+            baseline_label="baseline", require_same_execution=False,
+            baseline_wheel_report=None, candidate_wheel_report=None):
     if not re.fullmatch(r"[0-9a-f]{64}", candidate_ops_sha256):
         raise ValueError("Explicit frozen candidate Ops SHA256 is required")
     baseline_root, candidate_root = Path(baseline_root), Path(candidate_root)
     baseline = json.loads((baseline_root / "report.json").read_text())
     candidate = json.loads((candidate_root / "report.json").read_text())
-    validate_records(baseline, candidate)
+    validate_records(baseline, candidate, baseline_label=baseline_label,
+                     require_same_execution=require_same_execution)
     wheels = []
-    for record in (baseline, candidate):
+    for record, explicit_report in ((baseline, baseline_wheel_report),
+                                    (candidate, candidate_wheel_report)):
         if verify_fixture(Path(record["fixture"])) != record["fixture_before"]:
             raise ValueError("Actual checkpoint differs from recorded input")
         wheel_root = Path(record["wheel_root"])
-        build_report = wheel_root.parent / "report.json"
+        build_report = (Path(explicit_report) if explicit_report is not None
+                        else wheel_root.parent / "report.json")
         if sha256_file(build_report) != record["wheel_report_sha256"]:
             raise ValueError("Wheel build evidence changed")
         frozen, tree = verify_wheel(wheel_root, build_report)
@@ -201,13 +216,19 @@ def compare(baseline_root, candidate_root, candidate_ops_sha256):
     if wheels[1]["infinilm/_lib/libinfiniops.so"] != candidate_ops_sha256:
         raise ValueError("Candidate wheel does not contain the selected SDK Ops")
     shared = {}
+    on_metax = (baseline.get("device") or {}).get("type") == "metax"
     for name in SHARED:
         key = "infinilm/_lib/" + name
-        if wheels[0][key] != wheels[1][key]:
+        # These helpers are optional in the fixed MetaX distribution.
+        if on_metax and name in ("sampling.so", "libtvm_ffi.so") and all(
+            key not in native for native in wheels
+        ):
+            continue
+        if key not in wheels[0] or wheels[0][key] != wheels[1].get(key):
             raise ValueError("Comparison requires identical shared runtime: " + name)
         shared[name] = wheels[0][key]
     if observed_runtime(baseline) != observed_runtime(candidate):
-        raise ValueError("CUDA/NCCL runtime bytes differ")
+        raise ValueError("Device runtime bytes differ")
     tokens_equal, logits_equal, compared_logits = True, True, 0
     hidden_equal, compared_hidden = True, 0
     token_only = not execution_policy(baseline["family"])["full_logits"]
@@ -250,6 +271,7 @@ def compare(baseline_root, candidate_root, candidate_ops_sha256):
         "tokens_equal": bool(tokens_equal),
         "logits_bitwise_equal": None if token_only else bool(logits_equal),
         "logits_compared": compared_logits,
+        "execution_reports_compared": compared_logits if require_same_execution else 0,
         "target_hidden_states_compared": compared_hidden,
         "target_hidden_states_bitwise_equal": bool(hidden_equal)
         if compared_hidden
@@ -265,10 +287,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--baseline-wheel-report", type=Path,
+                        help="Build receipt when the baseline wheel was extracted elsewhere")
+    parser.add_argument("--candidate-wheel-report", type=Path,
+                        help="Build receipt when the candidate wheel was extracted elsewhere")
     parser.add_argument("--candidate-ops-sha256", required=True)
+    parser.add_argument("--baseline-label", choices=("baseline", "candidate"), default="baseline",
+                        help="Recorded label of an immutable prior result")
+    parser.add_argument("--require-same-execution", action="store_true",
+                        help="Require matching per-step reports where the fixed LM exposes them")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    result = compare(args.baseline, args.candidate, args.candidate_ops_sha256)
+    result = compare(args.baseline, args.candidate, args.candidate_ops_sha256,
+                     baseline_label=args.baseline_label,
+                     require_same_execution=args.require_same_execution,
+                     baseline_wheel_report=args.baseline_wheel_report,
+                     candidate_wheel_report=args.candidate_wheel_report)
     write_json_new(args.output, result)
     print(json.dumps({"status": result["status"], "sdk_qualified": False}))
     return 1 if result["status"] == "SYNTHETIC_MECHANISM_MISMATCH" else 0

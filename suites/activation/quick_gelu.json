@@ -1,0 +1,12 @@
+{
+  "contract": "infini.quick_gelu@1:Tensor.out",
+  "component": {"header": "infini/ops/testing/nvidia_unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_nvidia_unary_case", "device": "nvidia"},
+  "cases": [
+    {
+      "name": "quick_gelu_with_strides",
+      "input": {"values": [-2, 0, 99, 1, 2], "shape": [2, 2], "strides": [3, 1]},
+      "out": {"values": [-37, -37, -37, -37, -37], "expected": [-0.0643413769, 0, -37, 0.8457957659, 1.9356586231], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {}
+    }
+  ]
+}

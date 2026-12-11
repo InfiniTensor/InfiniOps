@@ -1,0 +1,16 @@
+{
+  "id": "infini.matmul",
+  "version": 1,
+  "cpp_name": "Matmul",
+  "functional_name": "matmul",
+  "overload": "Tensor.Tensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "other", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name": "full_fp32", "type": "bool", "default": false}],
+  "rule": {"header": "infini/ops/rules/matmul_v1.h", "symbol": "infini::ops::rules::matmul", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Overwrite out with the matrix product of input and other. For a vector input, prepend a size-one row axis. For a vector other, append a size-one column axis. Broadcast leading batch axes right-aligned, then omit the inserted axes from out. Two vectors produce a rank-zero dot product. All tensors have matching dtypes. FullFp32 requires float32 storage and full float32 multiplication and accumulation from a provider that supports the policy. Default precision is provider-defined.",
+  "limits": "Both operands have rank at least one and every extent is positive. The reduction extents agree. Logical element counts must be addressable. Output elements occupy non-overlapping storage disjoint from both operands. Providers may restrict dtype, rank, layout, precision, and supported sizes. Submit calls on a given plan serially. Keep the plan and tensor storage alive until asynchronous execution completes."
+}

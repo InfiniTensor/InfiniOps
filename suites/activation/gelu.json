@@ -1,0 +1,18 @@
+{
+  "contract": "infini.gelu@1:Tensor.out",
+  "component": {"header": "infini/ops/testing/nvidia_unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_nvidia_unary_case", "device": "nvidia"},
+  "cases": [
+    {
+      "name": "erf_with_strides",
+      "input": {"values": [-2, 0, 99, 1, 2], "shape": [2, 2], "strides": [3, 1]},
+      "out": {"values": [-37, -37, -37, -37, -37], "expected": [-0.045500264, 0, -37, 0.841344746, 1.954499736], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {}
+    },
+    {
+      "name": "tanh_with_strides",
+      "input": {"values": [-2, 0, 99, 1, 2], "shape": [2, 2], "strides": [3, 1]},
+      "out": {"values": [-37, -37, -37, -37, -37], "expected": [-0.045402306, 0, -37, 0.841191991, 1.954597694], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {"tanh_approximation":true}
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaW4MarlinConformance LANGUAGES CXX)
+include(../NvidiaUnaryConsumer.cmake)
+enable_testing()
+
+set(INFINIOPS_VALIDATION_SUITE_DIR "${InfiniOps_SUITE_DIR}" CACHE PATH
+  "Directory with the same W4 Marlin cases for all SDKs")
+set(_generated)
+foreach(_operator w4_marlin_parameters w4_marlin_repack w4_marlin_gemm)
+  set(_output "${CMAKE_CURRENT_BINARY_DIR}/${_operator}.inc")
+  infiniops_generate_nvidia_component_cases("${_operator}" testing::run_nvidia_tensor_cases
+    "${INFINIOPS_VALIDATION_SUITE_DIR}/${_operator}.json" "${_output}")
+  list(APPEND _generated "${_output}")
+endforeach()
+add_executable(nvidia_w4_marlin main.cc ${_generated})
+target_include_directories(nvidia_w4_marlin PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(nvidia_w4_marlin PRIVATE InfiniOps::infiniops CUDA::cudart)
+set_target_properties(nvidia_w4_marlin PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME nvidia_w4_marlin_installed_sdk COMMAND nvidia_w4_marlin)
+
+if(InfiniOps_ENABLE_LM_COMPAT)
+  add_executable(nvidia_w4_marlin_legacy_pipeline ../../legacy/tests/test_lm_native_w4.cc)
+  target_link_libraries(nvidia_w4_marlin_legacy_pipeline PRIVATE InfiniOps::infiniops CUDA::cudart)
+  set_target_properties(nvidia_w4_marlin_legacy_pipeline PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+  add_test(NAME nvidia_w4_marlin_legacy_pipeline COMMAND nvidia_w4_marlin_legacy_pipeline)
+endif()

@@ -1,0 +1,59 @@
+{
+  "id": "infini.deepseek_moe",
+  "version": 1,
+  "cpp_name": "DeepseekMoe",
+  "functional_name": "deepseek_moe",
+  "overload": "RoutedSeparateExperts.out",
+  "tensors": [
+    {
+      "name": "output",
+      "access": "write"
+    },
+    {
+      "name": "hidden",
+      "access": "read"
+    },
+    {
+      "name": "ids",
+      "access": "read"
+    },
+    {
+      "name": "weights",
+      "access": "read"
+    },
+    {
+      "name": "gate",
+      "access": "read",
+      "list": true
+    },
+    {
+      "name": "up",
+      "access": "read",
+      "list": true
+    },
+    {
+      "name": "down",
+      "access": "read",
+      "list": true
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/deepseek_moe_v1.h",
+    "symbol": "infini::ops::rules::deepseek_moe",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "For each routed expert, compute SiLU(hidden @ gate[expert].T) * (hidden @ up[expert].T), multiply by the corresponding routing weight, apply down[expert].T and sum routes into output. Infer E from list length and M from gate[0] rows; no redundant count attributes are exposed. Matrices are read-only. Output may alias hidden exactly; shifted overlap and all other output/read overlaps are forbidden.",
+  "limits": "hidden/output=(N,H), ids/weights=(N,K), 0<K<=E. gate/up/down each contain E matrices with shapes (M,H)/(M,H)/(H,M); H,M,E are positive. Floating tensors share FP16/BF16; IDs use I32, weights FP32. IDs must lie in [0,E). Each pinned NVIDIA algorithm retains its original precision: weighted activation is written in the input dtype before the down projection; cuBLAS paths may also round intermediate matrix outputs before the following step. The provider preserves fused-decode, batched, grouped and chunked selection, contiguous-layout/int32/alignment limits, explicit workspace, and host replay. No algorithm or precision selection changes are implied by this public view."
+}

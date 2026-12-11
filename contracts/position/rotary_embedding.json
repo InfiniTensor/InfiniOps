@@ -1,0 +1,66 @@
+{
+  "id": "infini.rotary_embedding",
+  "version": 1,
+  "cpp_name": "RotaryEmbedding",
+  "functional_name": "rotary_embedding",
+  "overload": "Positions.InplaceQuery.OptionalKey.PackedCache",
+  "tensors": [
+    {
+      "name": "positions",
+      "access": "read"
+    },
+    {
+      "name": "query",
+      "access": "readwrite"
+    },
+    {
+      "name": "key",
+      "access": "readwrite",
+      "optional": true
+    },
+    {
+      "name": "cos_sin_cache",
+      "access": "read"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "head_size",
+      "type": "int64_t",
+      "default": 1
+    },
+    {
+      "name": "is_neox",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "name": "rope_dim_offset",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "inverse",
+      "type": "bool",
+      "default": false
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/rotary_embedding_v1.h",
+    "symbol": "infini::ops::rules::rotary_embedding",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Rotate query and optional key in place using a packed cosine-then-sine cache indexed by int64 positions. Rotate cache width elements beginning at rope_dim_offset in each head and preserve the remaining elements. is_neox pairs half-vectors, otherwise adjacent elements. inverse negates sine. Query heads must be divisible by key heads. Read-only cache and positions are disjoint from mutated views, and query/key storage is disjoint.",
+  "limits": "Positions have rank one or two. Query and key either append a flattened hidden dimension or heads and head_size dimensions to the positions shape. Floating data uses FP16, BF16 or FP32 and the cache may use another of those types. Positions must be in cache range. Pinned NVIDIA requires contiguous head coordinates and uniformly strided token storage."
+}

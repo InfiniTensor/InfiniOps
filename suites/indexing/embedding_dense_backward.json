@@ -1,0 +1,13 @@
+{
+  "contract": "infini.embedding_dense_backward@1:Matrix.IntegerVector.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "duplicate_token_and_padding",
+      "grad_output": {"shape": [3, 2], "dtype": "float32", "values": [1, 2, 3, 4, 5, 6]},
+      "indices": {"shape": [3], "dtype": "int64", "values": [1, 0, 1]},
+      "grad_weight": {"shape": [3, 2], "dtype": "float32", "values": [0, 0, 0, 0, 0, 0], "expected": [0, 0, 6, 8, 0, 0]},
+      "attributes": {"padding_idx": 0, "scale_grad_by_freq": false}
+    }
+  ]
+}

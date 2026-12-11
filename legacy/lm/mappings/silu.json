@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.silu", "version": 1, "overload": "Tensor.out"},
+  "public_class": "Silu",
+  "frozen_header_sha256": "0736e30877f508b058d1833d04000c9b5fc5eee445cfe7451de923616cf33fb9",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "silu/qualification.h", "symbol": "infini::ops::compat::native_qualification::silu_v1", "version": 1},
+  "overloads": [
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

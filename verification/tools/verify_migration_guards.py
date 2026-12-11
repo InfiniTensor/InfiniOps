@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -36,6 +37,7 @@ def verify(source, output, rt_prefix, cmake="cmake", compiler=None):
 
     command = [cmake, "-S", copied, "-B", build, "-G", "Ninja",
                "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_PREFIX_PATH=" + str(rt_prefix),
+               "-DPython3_EXECUTABLE=" + Path(sys.executable).as_posix(),
                "-DINFINIOPS_ENABLE_LM_COMPAT=ON", "-DINFINIOPS_ENABLE_NVIDIA=OFF", "-DBUILD_TESTING=OFF"]
     if compiler:
         command += ["-DCMAKE_CXX_COMPILER=" + compiler]
@@ -46,7 +48,7 @@ def verify(source, output, rt_prefix, cmake="cmake", compiler=None):
     native = copied / "providers/lm_native"
     scenarios = [
         ("kernel-change", native / "src/native/cpu/ops/fill/fill.h", "Native input differs"),
-        ("public-helper-change", copied / "compatibility/infiniops-1ca4777/src/data_type.h", "Public declaration differs"),
+        ("public-helper-change", copied / "legacy/frozen/infiniops-1ca4777/src/data_type.h", "Public declaration differs"),
         ("provider-omission", native / "source-manifest.json", "Native provider inventory differs"),
         ("extra-old-dispatch", native / "src/operator.h", "Unexpected or missing imported native source"),
     ]

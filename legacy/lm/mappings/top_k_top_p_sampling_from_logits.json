@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.top_k_top_p_sampling_from_logits",
+    "version": 1,
+    "overload": "Logits.HostControls.RuntimeRng.out"
+  },
+  "public_class": "TopKTopPSamplingFromLogits",
+  "frozen_header_sha256": "9a5de3413cdf3d67f531cd3a07212f5ac1aff5579f1d6213186ff24c15a4696b",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 16,
+  "provider_qualification": {
+    "header": "sampling/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::sampling_v1",
+    "version": 1
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "logits",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "top_k",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "top_p",
+          "default": ""
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "indices",
+          "default": ""
+        },
+        {
+          "type": "std::string",
+          "name": "filter_apply_order",
+          "default": ""
+        },
+        {
+          "type": "bool",
+          "name": "deterministic",
+          "default": ""
+        },
+        {
+          "type": "bool",
+          "name": "check_nan",
+          "default": ""
+        },
+        {
+          "type": "std::optional<int64_t>",
+          "name": "seed",
+          "default": ""
+        },
+        {
+          "type": "std::optional<int64_t>",
+          "name": "offset",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "out",
+          "default": ""
+        }
+      ],
+      "canonical_arguments": {
+        "logits": "logits",
+        "top_k": "top_k",
+        "top_p": "top_p",
+        "out": "out",
+        "indices": "indices"
+      },
+      "canonical_attributes": {
+        "top_k_first": {
+          "argument": "filter_apply_order",
+          "native_conversion": "infini::ops::compat::native_qualification::sampling_filter_order_v1"
+        },
+        "deterministic": {
+          "argument": "deterministic"
+        }
+      },
+      "canonical_invocation": {
+        "seed": "seed",
+        "offset": "offset"
+      },
+      "derived_arguments": {
+        "check_nan": {
+          "symbol": "infini::ops::compat::native_qualification::sampling_check_nan_v1",
+          "inputs": [
+            "logits"
+          ]
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

@@ -1,0 +1,155 @@
+#pragma once
+
+#include <infini/ops/provider_sdk.h>
+
+#include <typeindex>
+#include <type_traits>
+#include <unordered_map>
+
+namespace infini::ops::experimental::tuning {
+
+enum class ExecutionMode { Unspecified, Eager, DeviceGraph, HostReplay };
+
+struct Scope {
+  // Supplied by the deployment from its verified artifact and environment
+  // fingerprints and policies. An opaque stamp is never interpreted by Ops.
+  std::string environment;
+  ExecutionMode mode = ExecutionMode::Unspecified;
+  std::size_t workspace_budget = 0;
+
+  bool operator==(const Scope &other) const {
+    return environment == other.environment && mode == other.mode &&
+           workspace_budget == other.workspace_budget;
+  }
+};
+
+// A host pins one snapshot before preparing a request or graph. A rule is
+// admitted by the caller only after qualifying the entire binding domain
+// accepted by the matching default plan, including later address rebindings.
+// The snapshot neither benchmarks nor owns the execution resources.
+class SelectionSnapshot final {
+  struct Rules {
+    virtual ~Rules() = default;
+  };
+
+  template <class Contract> struct TypedRules final : Rules {
+    using Metadata = typename Contract::Metadata;
+    using Attrs = typename Contract::Attrs;
+    struct Entry {
+      Device device;
+      Metadata metadata;
+      Attrs attrs;
+      Policy policy;
+    };
+    std::unordered_multimap<std::size_t, Entry> entries;
+
+    const Policy *find(Device device, const Metadata &metadata,
+                       const Attrs &attrs) const {
+      const auto range =
+          entries.equal_range(sdk::CacheHash<Metadata>::get(metadata));
+      for (auto it = range.first; it != range.second; ++it) {
+        const auto &entry = it->second;
+        if (entry.device == device && entry.metadata == metadata && entry.attrs == attrs)
+          return &entry.policy;
+      }
+      return nullptr;
+    }
+  };
+
+  using Tables = std::unordered_map<std::type_index, std::unique_ptr<Rules>>;
+
+public:
+  class Builder;
+
+  template <class Contract>
+  sdk::Plan<Contract> prepare(const sdk::Registry &registry, const Scope &scope,
+                              const Context &ctx, const typename Contract::Args &args,
+                              const typename Contract::Attrs &attrs,
+                              const Policy &requested = {}) const {
+    return registry.prepare<Contract>(ctx, args, attrs,
+        select<Contract>(registry, scope, ctx, args, attrs, requested));
+  }
+
+  template <class Contract>
+  Support can_prepare(const sdk::Registry &registry, const Scope &scope,
+                      const Context &ctx, const typename Contract::Args &args,
+                      const typename Contract::Attrs &attrs,
+                      const Policy &requested = {}) const {
+    return registry.can_prepare<Contract>(ctx, args, attrs,
+        select<Contract>(registry, scope, ctx, args, attrs, requested));
+  }
+
+private:
+  friend class SnapshotPublication;
+  SelectionSnapshot(std::shared_ptr<const int> registry, Scope scope, Tables tables)
+      : registry_(std::move(registry)), scope_(std::move(scope)), tables_(std::move(tables)) {}
+
+  template <class Contract>
+  const Policy &select(const sdk::Registry &registry, const Scope &scope, const Context &ctx,
+                       const typename Contract::Args &args,
+                       const typename Contract::Attrs &attrs, const Policy &requested) const {
+    static_assert(std::is_same_v<Contract, std::remove_cv_t<Contract>>,
+                  "tuning requires an unqualified contract type");
+    if (!requested.provider_id.empty() || registry.cache_identity() != registry_ ||
+        !(scope == scope_))
+      return requested;
+    const auto found = tables_.find(typeid(TypedRules<Contract>));
+    if (found == tables_.end() || !Contract::validate(ctx, args, attrs, false))
+      return requested;
+    const auto &table = static_cast<const TypedRules<Contract> &>(*found->second);
+    const auto *candidate = table.find(ctx.device, Contract::metadata(args), attrs);
+    // A recorded choice cannot widen the original support domain. Recheck both
+    // sides before preparing any implementation or submitting any work.
+    if (candidate && registry.can_prepare<Contract>(ctx, args, attrs, requested) &&
+        registry.can_prepare<Contract>(ctx, args, attrs, *candidate))
+      return *candidate;
+    return requested;
+  }
+
+  const std::shared_ptr<const int> registry_;
+  const Scope scope_;
+  const Tables tables_;
+};
+
+class SelectionSnapshot::Builder final {
+public:
+  Builder(const sdk::Registry &registry, Scope scope)
+      : registry_(registry.cache_identity()), scope_(std::move(scope)) {
+    if (!registry.frozen() || !registry_ || scope_.environment.empty() ||
+        scope_.mode == ExecutionMode::Unspecified)
+      throw std::invalid_argument("tuning requires a frozen registry and explicit scope");
+  }
+
+  template <class Contract>
+  void add_qualified(Device device, typename Contract::Metadata metadata,
+                     typename Contract::Attrs attrs, Policy policy) {
+    static_assert(std::is_same_v<Contract, std::remove_cv_t<Contract>>,
+                  "tuning requires an unqualified contract type");
+    if (!registry_ || policy.provider_id.empty() || !(attrs == attrs))
+      throw std::invalid_argument("invalid qualified tuning decision");
+    const std::type_index key(typeid(TypedRules<Contract>));
+    auto found = tables_.find(key);
+    if (found == tables_.end())
+      found = tables_.emplace(key, std::make_unique<TypedRules<Contract>>()).first;
+    auto &table = static_cast<TypedRules<Contract> &>(*found->second);
+    if (table.find(device, metadata, attrs))
+      throw std::invalid_argument("duplicate tuning decision");
+    const auto hash = sdk::CacheHash<typename Contract::Metadata>::get(metadata);
+    table.entries.emplace(hash, typename TypedRules<Contract>::Entry{
+        device, std::move(metadata), std::move(attrs), std::move(policy)});
+  }
+
+  std::shared_ptr<const SelectionSnapshot> finish() && {
+    if (!registry_)
+      throw std::logic_error("tuning snapshot is already frozen");
+    return std::shared_ptr<const SelectionSnapshot>(
+        new SelectionSnapshot(std::move(registry_), std::move(scope_), std::move(tables_)));
+  }
+
+private:
+  std::shared_ptr<const int> registry_;
+  Scope scope_;
+  Tables tables_;
+};
+
+} // namespace infini::ops::experimental::tuning

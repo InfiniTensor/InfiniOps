@@ -19,6 +19,7 @@ CONFIDENCE = 0.95
 MIN_PAIRS = 30
 MIN_SESSIONS = 3
 CAPS = {"stable": 0.01, "cold": 0.02, "tail": 0.02}
+LM_RELEASE_POLICY = "lm-2pct-target-5pct-ceiling-v1"
 
 
 class EvidenceError(ValueError):
@@ -130,6 +131,11 @@ def _t_critical(degrees, tail_probability):
 
 
 def _protocol(protocol):
+    policy_fields = (
+        {"regression_policy"}
+        if isinstance(protocol, dict) and "regression_policy" in protocol
+        else set()
+    )
     _keys(
         protocol,
         {
@@ -139,9 +145,11 @@ def _protocol(protocol):
             "metrics",
             "log_ratio_model",
             "family_confidence",
-        },
+        } | policy_fields,
         "protocol",
     )
+    if policy_fields and protocol["regression_policy"] != LM_RELEASE_POLICY:
+        raise EvidenceError("unknown regression policy")
     for key in ("protocol_id", "baseline_artifact", "candidate_artifact"):
         _identifier(protocol[key], f"protocol.{key}")
     if protocol["baseline_artifact"] == protocol["candidate_artifact"]:
@@ -296,6 +304,23 @@ def _calibrate(document):
     }
 
 
+def _grade_lm_release(result, direction):
+    # Convert a latency increase or throughput loss to the common log scale.
+    def limit(fraction):
+        return math.log1p(fraction) if direction == "lower" else -math.log1p(-fraction)
+
+    lower, upper = result["ci_log_lower"], result["ci_log_upper"]
+    result["target"] = 0.02
+    result["ceiling"] = 0.05
+    result["target_met"] = upper <= limit(result["target"])
+    if lower > limit(result["ceiling"]):
+        result.update(status="FAIL", reason="confirmed regression exceeds the 5% ceiling")
+    elif upper <= limit(result["ceiling"]):
+        result.update(status="PASS", reason="upper bound is within the 5% ceiling")
+    else:
+        result.update(status="INCONCLUSIVE", reason="cannot exclude regression beyond the 5% ceiling")
+
+
 def _evaluate(document):
     _keys(
         document,
@@ -353,10 +378,13 @@ def _evaluate(document):
             "A/B run counts per session must match the frozen A/A design"
         )
     intervals = _intervals(document["samples"], metrics)
+    lm_release = protocol.get("regression_policy") == LM_RELEASE_POLICY
     for name, result in intervals.items():
         epsilon = frozen["metrics"][name]["epsilon"]
         result["epsilon"] = epsilon
-        if result["ci_log_lower"] > 0:
+        if lm_release:
+            _grade_lm_release(result, metrics[name]["direction"])
+        elif result["ci_log_lower"] > 0:
             result["status"] = "FAIL"
             result["reason"] = "confirmed regression (even if below epsilon)"
         elif result["ci_log_upper"] <= math.log1p(epsilon):

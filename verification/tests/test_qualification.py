@@ -1,7 +1,11 @@
 import copy
+from pathlib import Path
+import tempfile
 import unittest
 
-from conformance.qualification import GATES, fingerprint, qualify
+from conformance.io import write_json
+from conformance.qualification import GATES, IDENTITY_FIELDS, fingerprint, qualify
+from conformance.sources import sha256_file
 
 
 class QualificationTests(unittest.TestCase):
@@ -74,3 +78,84 @@ class QualificationTests(unittest.TestCase):
         result = qualify(self.manifest, self.evidence, fingerprint(self.manifest))
         self.assertEqual(result["status"], "RECORDS_COMPLETE")
         self.assertFalse(result["sdk_qualified"])
+
+    def write_case_report(self, root, gate, *, status="PASS", **overrides):
+        raw = root / "result.json"
+        if not raw.exists():
+            write_json(raw, {"observation": "fixed fixture"})
+        identity = {key: self.manifest[key] for key in IDENTITY_FIELDS}
+        report = {
+            **identity,
+            "manifest_fingerprint": self.evidence["manifest_fingerprint"],
+            "gate": gate, "case": "required", "status": status,
+            "input_reports": [{"path": raw.name, "sha256": sha256_file(raw)}],
+            **overrides,
+        }
+        receipt = root / f"{gate}.json"
+        write_json(receipt, report)
+        self.evidence["results"].append({
+            "gate": gate, "case": "required", "status": status,
+            "report_path": receipt.name, "report_sha256": sha256_file(receipt),
+        })
+
+    def test_report_readback_checks_each_case_with_shared_raw_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for gate in GATES:
+                self.write_case_report(root, gate)
+            result = qualify(
+                self.manifest, self.evidence, fingerprint(self.manifest), reports_root=root
+            )
+        self.assertEqual(result["status"], "RECORDS_COMPLETE")
+        self.assertEqual(result["verified_case_reports"], len(GATES))
+        self.assertFalse(result["sdk_qualified"])
+
+    def test_case_report_binding_must_match_even_with_valid_digest(self):
+        for field, wrong_value in (
+            ("candidate_artifact_sha256", "b" * 64),
+            ("manifest_fingerprint", "e" * 64),
+            ("case", "different-case"),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.evidence["results"].clear()
+                self.write_case_report(root, GATES[0], **{field: wrong_value})
+                with self.assertRaisesRegex(ValueError, "Case report binding mismatch"):
+                    qualify(self.manifest, self.evidence, fingerprint(self.manifest), reports_root=root)
+
+    def test_report_and_referenced_bytes_must_be_present_and_match(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_case_report(root, GATES[0])
+            row = self.evidence["results"][0]
+            expected = fingerprint(self.manifest)
+            raw = root / "result.json"
+            raw.write_text("changed input report", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "mismatched input report"):
+                qualify(self.manifest, self.evidence, expected, reports_root=root)
+            raw.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing qualification report"):
+                qualify(self.manifest, self.evidence, expected, reports_root=root)
+            (root / row["report_path"]).write_text("changed case report", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Case report hash mismatch"):
+                qualify(self.manifest, self.evidence, expected, reports_root=root)
+            row["report_path"] = "../case.json"
+            with self.assertRaisesRegex(ValueError, "Unsafe relative path"):
+                qualify(self.manifest, self.evidence, expected, reports_root=root)
+
+    def test_failed_report_is_verified_and_not_run_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_case_report(root, GATES[0], status="FAIL")
+            self.evidence["results"].append({
+                "gate": GATES[1], "case": "required", "status": "NOT_RUN",
+            })
+            expected = fingerprint(self.manifest)
+            result = qualify(self.manifest, self.evidence, expected, reports_root=root)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertEqual(result["verified_case_reports"], 1)
+            self.assertEqual(result["failed"], [{"gate": GATES[0], "case": "required"}])
+            self.assertIn({"gate": GATES[1], "case": "required"}, result["incomplete"])
+            self.evidence["results"][0]["status"] = "PASS"
+            with self.assertRaisesRegex(ValueError, "Case report binding mismatch"):
+                qualify(self.manifest, self.evidence, expected, reports_root=root)

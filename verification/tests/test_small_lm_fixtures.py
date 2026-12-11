@@ -65,6 +65,22 @@ class SmallFixtureTests(unittest.TestCase):
         )
         self.assertEqual(MODULE.configuration("moe_fused_gate")["num_experts"], 4)
 
+    def test_deepseek_v2_selects_dense_then_routed_and_shared_experts(self):
+        family = "deepseek_v2_routed_shared"
+        config = MODULE.configuration(family)
+        self.assertEqual(config["model_type"], "deepseek_v2")
+        self.assertEqual(config["torch_dtype"], "float16")
+        self.assertEqual(
+            (config["first_k_dense_replace"], config["num_hidden_layers"]), (1, 2)
+        )
+        self.assertEqual(
+            (config["n_routed_experts"], config["num_experts_per_tok"],
+             config["n_shared_experts"]), (4, 2, 1)
+        )
+        self.assertEqual((config["scoring_func"], config["topk_method"]), ("softmax", "greedy"))
+        self.assertFalse(MODULE.execution_policy(family)["use_mla"])
+        self.assertTrue(MODULE.execution_policy(family)["full_logits"])
+
     def test_distinct_factories_mup_and_legacy_config_fields_are_exercised(self):
         for family, kind in [
             ("llama", "llama"),
@@ -89,6 +105,16 @@ class SmallFixtureTests(unittest.TestCase):
         self.assertNotEqual(MODULE.configuration("fm9g_mup")["scale_emb"], 1.0)
         self.assertNotEqual(MODULE.configuration("minicpm4_mup")["scale_depth"], 1.0)
         self.assertIsNone(MODULE.configuration("deepseek_dense")["n_routed_experts"])
+
+    def test_baichuan2_preserves_the_original_loader_discriminator(self):
+        first = MODULE.configuration("baichuan_fused")
+        second = MODULE.configuration("baichuan2_normalized_head")
+        self.assertEqual(first["model_type"], second["model_type"])
+        self.assertNotEqual(first["vocab_size"], 125696)
+        self.assertEqual(second["vocab_size"], 125696)
+        self.assertEqual(second["hidden_size"], second["num_attention_heads"] * second["head_dim"])
+        self.assertFalse(second["tie_word_embeddings"])
+        self.assertTrue(MODULE.execution_policy("baichuan2_normalized_head")["full_logits"])
 
     def test_extended_configs_select_distinct_real_production_paths(self):
         self.assertEqual(MODULE.configuration("mistral_window")["sliding_window"], 4)

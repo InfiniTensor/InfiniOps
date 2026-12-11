@@ -1,0 +1,16 @@
+{
+  "id": "infini.gelu_backward",
+  "version": 1,
+  "cpp_name": "GeluBackward",
+  "functional_name": "gelu_backward",
+  "overload": "Tensor.Tensor.out",
+  "tensors": [{"name": "grad_output", "access": "read"}, {"name": "input", "access": "read"}, {"name": "grad_input", "access": "write"}],
+  "attributes": [{"name": "tanh_approximation", "type": "bool", "default": false}],
+  "rule": {"header": "infini/ops/rules/gelu_backward_v1.h", "symbol": "infini::ops::rules::gelu_backward", "version": 1},
+  "dtypes": ["float32", "float16", "bfloat16"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Multiply the upstream gradient by the elementwise derivative of the corresponding exact-erf or tanh-approximation GELU. Reduced storage uses FP32 arithmetic before rounding.",
+  "limits": "All tensors have equal shapes and matching floating dtypes. The output is disjoint from both inputs. Providers qualify layout, dtype, device and index ranges."
+}

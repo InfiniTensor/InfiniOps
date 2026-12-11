@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.deepseek_moe",
+    "version": 1,
+    "overload": "RoutedSeparateExperts.out"
+  },
+  "public_class": "DeepseekMoe",
+  "frozen_header_sha256": "a319c8cf0dbc939e9e0093f1192331a1450243807fe5e7ac66f07a33fb9e410b",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "moe_compute/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::deepseek_moe_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "output",
+          "type": "Tensor"
+        },
+        {
+          "name": "hidden",
+          "type": "Tensor"
+        },
+        {
+          "name": "ids",
+          "type": "Tensor"
+        },
+        {
+          "name": "weights",
+          "type": "Tensor"
+        },
+        {
+          "name": "gate",
+          "type": "std::vector<Tensor>"
+        },
+        {
+          "name": "up",
+          "type": "std::vector<Tensor>"
+        },
+        {
+          "name": "down",
+          "type": "std::vector<Tensor>"
+        },
+        {
+          "name": "intermediate",
+          "type": "size_t"
+        },
+        {
+          "name": "num_experts",
+          "type": "size_t"
+        }
+      ],
+      "canonical_arguments": {
+        "output": "output",
+        "hidden": "hidden",
+        "ids": "ids",
+        "weights": "weights",
+        "gate": "gate",
+        "up": "up",
+        "down": "down"
+      },
+      "canonical_attributes": {},
+      "derived_arguments": {
+        "intermediate": {
+          "symbol": "infini::ops::compat::native_qualification::deepseek_intermediate_v1",
+          "inputs": [
+            "gate"
+          ]
+        },
+        "num_experts": {
+          "symbol": "infini::ops::compat::native_qualification::deepseek_experts_v1",
+          "inputs": [
+            "gate"
+          ]
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "id": "infini.fused_gated_delta_net_gating",
+  "version": 1,
+  "cpp_name": "FusedGatedDeltaNetGating",
+  "functional_name": "fused_gated_delta_net_gating",
+  "overload": "Channels.TripleSequence.DualOutput",
+  "tensors": [
+    {
+      "name": "a_log",
+      "access": "read"
+    },
+    {
+      "name": "a",
+      "access": "read"
+    },
+    {
+      "name": "b",
+      "access": "read"
+    },
+    {
+      "name": "dt_bias",
+      "access": "read"
+    },
+    {
+      "name": "g",
+      "access": "write"
+    },
+    {
+      "name": "beta_output",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "beta",
+      "type": "float",
+      "default": 1.0,
+      "equality": "representation"
+    },
+    {
+      "name": "threshold",
+      "type": "float",
+      "default": 20.0,
+      "equality": "representation"
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/fused_gated_delta_net_gating_v1.h",
+    "symbol": "infini::ops::rules::fused_gated_delta_net_gating",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Let z=a+dt_bias and u=beta*z in FP32. Use softplus=log1p(exp(u))/beta when u<=threshold, otherwise z. Write g=-exp(a_log)*softplus and beta_output=sigmoid(b), both in FP32. Channel parameters have shape (H) and a/b/outputs shape (B,L,H). Input storage may broadcast or use nonnegative strides. Outputs must be injective, mutually disjoint and disjoint from inputs.",
+  "limits": "Inputs share FP16/BF16/FP32; beta is finite and positive and threshold finite. Attributes are bound at preparation with representation equality. Empty logical tensors are permitted. The pinned NVIDIA provider requires a representable CUDA launch grid and the caller current device to match context/stream ownership on prepare and execute. Its prepared kernel supports device capture, with caller-retained backing storage."
+}

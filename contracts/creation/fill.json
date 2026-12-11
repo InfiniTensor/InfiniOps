@@ -1,0 +1,16 @@
+{
+  "id": "infini.fill",
+  "version": 1,
+  "cpp_name": "Fill",
+  "functional_name": "fill",
+  "overload": "Scalar.out",
+  "tensors": [{"name": "out", "access": "write"}],
+  "attributes": [{"name": "value", "type": "double", "default": 0.0}],
+  "rule": {"header": "infini/ops/rules/fill_v1.h", "symbol": "infini::ops::rules::fill", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Fill writes the scalar converted to the output dtype to each logical output element. It needs no tensor input. Integer conversion truncates toward zero and requires a representable result. Floating-point output allows NaN and infinities.",
+  "limits": "The output layout must have disjoint spans when axes are ordered by stride. Preparation binds the scalar. The execution plan may be reused with a different output address of identical metadata. Empty tensors perform no writes."
+}

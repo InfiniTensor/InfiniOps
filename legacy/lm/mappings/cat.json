@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.cat",
+    "version": 1,
+    "overload": "TensorList.Axis.out"
+  },
+  "public_class": "Cat",
+  "frozen_header_sha256": "10c9caa522526247d10541f763bd0ff3e5196f3b0ed591824eb88359d19725d5",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "cat/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::cat_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "tensors",
+          "type": "std::vector<Tensor>"
+        },
+        {
+          "name": "dim",
+          "type": "int64_t"
+        },
+        {
+          "name": "out",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "inputs": "tensors",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "dim": {
+          "argument": "dim"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

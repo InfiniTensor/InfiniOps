@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "contract": {"id": "infini.cast", "version": 1, "overload": "Tensor.out"},
+  "public_class": "Cast",
+  "frozen_header_sha256": "864f425febd0986d2ececb5826d20cb3b2c1c3a1b7169b78257669b89e93781e",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {"header": "cast/qualification.h", "symbol": "infini::ops::compat::native_qualification::cast_v1", "version": 1, "check_native_support": true},
+  "overloads": [
+    {
+      "arguments": [{"name": "input", "type": "Tensor"}, {"name": "out", "type": "Tensor"}],
+      "canonical_arguments": {"input": "input", "out": "out"},
+      "canonical_attributes": {},
+      "execution": "native_overload"
+    }
+  ]
+}

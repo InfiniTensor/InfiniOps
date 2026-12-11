@@ -1,0 +1,78 @@
+#pragma once
+
+#include "../common/launch.h"
+#include "aclnnop/aclnn_addmm.h"
+#include "aclnnop/aclnn_baddbmm.h"
+
+namespace infini::ops::ascend::aclnn {
+
+class GemmSubmission {
+public:
+  struct Tensors {
+    aclTensor *self;
+    aclTensor *a;
+    aclTensor *b;
+    aclTensor *out;
+  };
+
+  GemmSubmission(const Tensor &a, const Tensor &b, const Tensor &out,
+                 bool trans_a, bool trans_b, bool batched, float alpha)
+      : batched_(batched), alpha_(alpha), self_(out), a_(a, trans_a),
+        b_(b, trans_b), out_(out) {
+    alpha_scalar_ = aclCreateScalar(&alpha_, ACL_FLOAT);
+    beta_scalar_ = aclCreateScalar(&beta_, ACL_FLOAT);
+  }
+
+  ~GemmSubmission() {
+    if (alpha_scalar_ || beta_scalar_)
+      release_scalars(IsAclRuntimeAlive());
+  }
+
+  bool has_scalars() const { return alpha_scalar_ && beta_scalar_; }
+
+  Tensors bind(void *a, void *b, void *out) const {
+    return {self_.get(out), a_.get(a), b_.get(b), out_.get(out)};
+  }
+
+  void release_descriptors(bool destroy) {
+    for (auto *descriptor : {&self_, &a_, &b_, &out_}) {
+      if (destroy)
+        descriptor->destroy();
+      else
+        descriptor->release();
+    }
+  }
+
+  void release_scalars(bool runtime_alive) noexcept {
+    if (runtime_alive && alpha_scalar_)
+      aclDestroyScalar(alpha_scalar_);
+    if (runtime_alive && beta_scalar_)
+      aclDestroyScalar(beta_scalar_);
+    alpha_scalar_ = nullptr;
+    beta_scalar_ = nullptr;
+  }
+
+  int query(Tensors tensors, std::uint64_t *bytes, aclOpExecutor **executor) const {
+    if (batched_)
+      return aclnnBaddbmmGetWorkspaceSize(tensors.self, tensors.a, tensors.b, beta_scalar_,
+                                         alpha_scalar_, tensors.out, 0, bytes, executor);
+    return aclnnAddmmGetWorkspaceSize(tensors.self, tensors.a, tensors.b, beta_scalar_,
+                                     alpha_scalar_, tensors.out, 0, bytes, executor);
+  }
+
+  int launch(aclrtStream stream, std::uint64_t bytes, aclOpExecutor *executor) const {
+    auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
+    return batched_ ? aclnnBaddbmm(workspace.buf, bytes, executor, stream)
+                    : aclnnAddmm(workspace.buf, bytes, executor, stream);
+  }
+
+private:
+  bool batched_;
+  float alpha_;
+  float beta_ = 0.0f;
+  aclScalar *alpha_scalar_ = nullptr;
+  aclScalar *beta_scalar_ = nullptr;
+  mutable AclTensorCache self_, a_, b_, out_;
+};
+
+} // namespace infini::ops::ascend::aclnn

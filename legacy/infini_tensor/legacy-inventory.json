@@ -1,0 +1,46 @@
+{
+  "profile": {
+    "entries": [
+      {
+        "operator": "avg_pool2d",
+        "class_name": "AvgPool2d"
+      },
+      {
+        "operator": "clip",
+        "class_name": "Clip"
+      },
+      {
+        "operator": "expand_copy",
+        "class_name": "ExpandCopy"
+      },
+      {
+        "operator": "hardsigmoid",
+        "class_name": "Hardsigmoid"
+      },
+      {
+        "operator": "matmul",
+        "class_name": "Matmul"
+      },
+      {
+        "operator": "max_pool2d_with_indices",
+        "class_name": "MaxPool2dWithIndices"
+      },
+      {
+        "operator": "mean",
+        "class_name": "Mean"
+      },
+      {
+        "operator": "native_batch_norm",
+        "class_name": "NativeBatchNorm"
+      },
+      {
+        "operator": "permute_copy",
+        "class_name": "PermuteCopy"
+      },
+      {
+        "operator": "slice_copy",
+        "class_name": "SliceCopy"
+      }
+    ]
+  }
+}

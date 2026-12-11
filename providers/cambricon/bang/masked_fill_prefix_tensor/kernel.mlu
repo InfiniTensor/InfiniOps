@@ -1,0 +1,42 @@
+#include <bang.h>
+#include <cnrt.h>
+#include <cstdint>
+
+template <typename Word>
+__mlu_global__ void prefix(const Word* input, const uint8_t* mask, const Word* scalar,
+                          Word* output, int count, int inner, int words) {
+  constexpr int tile = 256;
+  __nram__ Word data[2 * tile], value[2];
+  __nram__ uint8_t selected[tile];
+  __memcpy(value, scalar, words * sizeof(Word), GDRAM2NRAM);
+  for (int start = taskId * tile; start < count; start += taskDim * tile) {
+    const int length = count - start < tile ? count - start : tile;
+    const int first = start / inner;
+    const int last = (start + length - 1) / inner;
+    __memcpy(data, input + start * words, length * words * sizeof(Word), GDRAM2NRAM);
+    __memcpy(selected, mask + first, last - first + 1, GDRAM2NRAM);
+    for (int i = 0; i < length; ++i) {
+      if (selected[(start + i) / inner - first]) {
+        data[words * i] = value[0];
+        if (words == 2) data[words * i + 1] = value[1];
+      }
+    }
+    __memcpy(output + start * words, data, length * words * sizeof(Word), NRAM2GDRAM);
+  }
+}
+
+extern "C" void cam_prefix_mask(cnrtQueue_t queue, const void* input, const void* mask,
+                                const void* scalar, void* output, int count, int inner,
+                                int element_bytes) {
+  const cnrtDim3_t grid = {32, 1, 1};
+  if (element_bytes == 2) {
+    prefix<uint16_t><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const uint16_t*>(input), static_cast<const uint8_t*>(mask),
+        static_cast<const uint16_t*>(scalar), static_cast<uint16_t*>(output), count, inner, 1);
+  } else {
+    prefix<uint32_t><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const uint32_t*>(input), static_cast<const uint8_t*>(mask),
+        static_cast<const uint32_t*>(scalar), static_cast<uint32_t*>(output), count, inner,
+        element_bytes / sizeof(uint32_t));
+  }
+}

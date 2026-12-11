@@ -1,0 +1,24 @@
+{
+  "id": "infini.bernoulli_scalar",
+  "version": 1,
+  "cpp_name": "BernoulliScalar",
+  "functional_name": "bernoulli_scalar",
+  "overload": "Probability.RuntimeRng.out",
+  "tensors": [{"name": "out", "access": "write"}],
+  "attributes": [{"name": "probability", "type": "double", "default": 0.5}],
+  "invocation": [
+    {"name": "seed", "type": "int64_t", "default": 0},
+    {"name": "offset", "type": "int64_t", "default": 0}
+  ],
+  "rule": {
+    "header": "infini/ops/rules/random_fill_v1.h",
+    "symbol": "infini::ops::rules::bernoulli_scalar",
+    "version": 1
+  },
+  "dtypes": ["float16", "bfloat16", "float32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Fill output with zero or one at the given probability of one. Interpret seed as an unsigned 64-bit bit pattern and offset as a nonnegative per-invocation RNG position. Identical provider, geometry and RNG state reproduce samples.",
+  "limits": "Output is contiguous and probability is in [0,1]. The random sequence is provider-specific."
+}

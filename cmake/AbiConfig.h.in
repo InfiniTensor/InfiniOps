@@ -1,0 +1,12 @@
+#pragma once
+// Build-owned SDK metadata. This is a libstdc++ dual-ABI check, not a promise
+// of compatibility across compilers, standard libraries or runtime versions.
+#include <string>
+#define INFINIOPS_SDK_LIBSTDCXX_ABI @INFINIOPS_LIBSTDCXX_ABI@
+#if INFINIOPS_SDK_LIBSTDCXX_ABI >= 0
+#if !defined(__GLIBCXX__) || !defined(_GLIBCXX_USE_CXX11_ABI)
+#error "InfiniOps SDK requires the configured libstdc++ standard library"
+#elif _GLIBCXX_USE_CXX11_ABI != INFINIOPS_SDK_LIBSTDCXX_ABI
+#error "InfiniOps SDK libstdc++ ABI mismatch"
+#endif
+#endif

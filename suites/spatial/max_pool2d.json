@@ -1,0 +1,47 @@
+{
+  "contract": "infini.max_pool2d@1:Spatial.Attributes.out.OptionalIndices",
+  "component": {
+    "header": "infini/ops/testing/cpu_tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_cpu_tensor_cases",
+    "device": "cpu",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "negative_maximum_and_tie_indices",
+      "input": {"values": [-4, -2, -2, -5, -3, -7], "shape": [1, 1, 2, 3]},
+      "out": {"values": [0, 0], "expected": [-2, -2], "shape": [1, 1, 1, 2]},
+      "indices": {"dtype": "int64", "values": [-99, -99, -99], "expected": [1, -99, 1], "shape": [1, 1, 1, 2], "strides": [4, 4, 4, 2]},
+      "attributes": {"kernel": [2, 2], "stride": [1, 1]}
+    },
+    {
+      "name": "values_only_dilated_chw",
+      "input": {"values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "shape": [1, 3, 4]},
+      "out": {"values": [0, 0], "expected": [11, 12], "shape": [1, 1, 2]},
+      "indices": null,
+      "attributes": {"kernel": [2, 2], "dilation": [2, 2], "stride": [1, 1]}
+    },
+    {
+      "name": "ceil_discards_window_starting_in_trailing_padding",
+      "input": {"values": [-1, -2, -3, -4], "shape": [1, 1, 2, 2]},
+      "out": {"values": [0], "expected": [-1], "shape": [1, 1, 1, 1]},
+      "indices": {"dtype": "int64", "values": [-99], "expected": [0], "shape": [1, 1, 1, 1]},
+      "attributes": {"kernel": [2, 2], "stride": [3, 3], "padding": [1, 1], "ceil_mode": true}
+    },
+    {
+      "name": "strided_batches_keep_logical_plane_indices",
+      "input": {"values": [1, -99, 3, -99, -99, 2, -99, 4, -99, -99, -99, -99, 5, -99, 7, -99, -99, 1, -99, -3], "shape": [2, 2, 1, 2], "strides": [12, 5, 5, 2]},
+      "out": {"values": [-99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99], "expected": [3, -99, -99, 4, -99, -99, -99, 7, -99, -99, 1], "shape": [2, 2, 1, 1], "strides": [7, 3, 2, 1]},
+      "indices": {"dtype": "int64", "values": [-99, -99, -99, -99], "expected": [1, 1, 1, 0], "shape": [2, 2, 1, 1]},
+      "attributes": {"kernel": [1, 2]}
+    },
+    {
+      "name": "logical_plane_indices_exceed_int32",
+      "input": {"values": [5], "shape": [1, 65537, 65537], "strides": [0, 0, 0]},
+      "out": {"values": [0, 0, 0, 0], "expected": [5, 5, 5, 5], "shape": [1, 2, 2]},
+      "indices": {"dtype": "int64", "values": [-99, -99, -99, -99], "expected": [0, 65536, 4295032832, 4295098368], "shape": [1, 2, 2]},
+      "attributes": {"kernel": [1, 1], "stride": [65536, 65536]}
+    }
+  ]
+}

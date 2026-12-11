@@ -1,0 +1,22 @@
+{
+  "id": "infini.embedding",
+  "version": 1,
+  "cpp_name": "Embedding",
+  "functional_name": "embedding",
+  "overload": "Indices.Table.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "weight", "access": "readwrite"}, {"name": "out", "access": "write"}],
+  "attributes": [
+    {"name": "padding_idx", "type": "std::optional<int64_t>", "default": null},
+    {"name": "max_norm", "type": "std::optional<double>", "default": null},
+    {"name": "norm_type", "type": "double", "default": 2.0},
+    {"name": "scale_grad_by_freq", "type": "bool", "default": false},
+    {"name": "sparse", "type": "bool", "default": false}
+  ],
+  "rule": {"header": "infini/ops/rules/embedding_v1.h", "symbol": "infini::ops::rules::embedding", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "int32", "int64", "uint32", "uint64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Gather the specified table row for each index. The output shape is the index shape followed by the table width and its dtype matches the table. Optional max_norm renormalizes touched weight rows before gathering and only applies on providers with renormalization support. Padding index and the two gradient flags do not change forward output.",
+  "limits": "Indices in the public supported domain are within the table. Outside that domain the pinned CPU provider rejects without writing output and the pinned NVIDIA provider leaves the affected output rows untouched. Output storage is disjoint from inputs. Renormalization also requires disjoint index and weight storage and disjoint table rows. Providers declare layout, dtype and graph qualifications."
+}

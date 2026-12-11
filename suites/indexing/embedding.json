@@ -1,0 +1,20 @@
+{
+  "contract": "infini.embedding@1:Indices.Table.out",
+  "component": {"header": "infini/ops/testing/embedding_suite.h", "fixture": "testing::BinaryCase", "runner": "testing::run_embedding_case", "device": "cpu"},
+  "cases": [
+    {
+      "name": "repeated_indices_and_forward_padding_row",
+      "input": {"values": [2, 0, 2, 1], "shape": [2, 2]},
+      "weight": {"values": [3, 4, 5, 6, 7, 8], "shape": [3, 2]},
+      "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [7, 8, 3, 4, 7, 8, 5, 6, -37], "shape": [2, 2, 2]},
+      "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}
+    },
+    {
+      "name": "empty_index_batch_preserves_storage",
+      "input": {"values": [7], "shape": [0]},
+      "weight": {"values": [3, 4], "shape": [1, 2]},
+      "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
+      "attributes": {}
+    }
+  ]
+}

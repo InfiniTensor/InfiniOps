@@ -1,0 +1,53 @@
+#include <bang.h>
+#include <cnrt.h>
+#include <cstddef>
+#include <cstdint>
+
+namespace {
+constexpr std::size_t tile_elements = 2048;
+constexpr std::uint32_t sign = 0x80000000u;
+constexpr std::uint32_t inf = 0x7f800000u;
+
+__mlu_global__ void reduce_rows(const std::uint32_t *input, std::uint32_t *values,
+                                std::int64_t *indices, std::size_t rows,
+                                std::size_t width) {
+  __nram__ std::uint32_t tile[tile_elements];
+  __nram__ std::uint32_t value;
+  __nram__ std::int64_t index;
+  for (std::size_t row = taskId; row < rows; row += taskDim) {
+    const auto *row_input = input + row * width;
+    std::uint32_t best_order = 0;
+    bool found_nan = false;
+    for (std::size_t start = 0; start < width && !found_nan; start += tile_elements) {
+      const auto count = width - start < tile_elements ? width - start : tile_elements;
+      __memcpy(tile, row_input + start, count * sizeof(*tile), GDRAM2NRAM);
+      for (std::size_t i = 0; i < count; ++i) {
+        const auto bits = tile[i];
+        const auto magnitude = bits & (sign - 1);
+        const auto normalized = magnitude ? bits : 0u;
+        const auto order = (normalized & sign) ? ~normalized : normalized ^ sign;
+        const bool nan = magnitude > inf;
+        if (nan || order > best_order || start + i == 0) {
+          best_order = order;
+          value = bits;
+          index = start + i;
+        }
+        if (nan) {
+          found_nan = true;
+          break;
+        }
+      }
+    }
+    __memcpy(values + row, &value, sizeof(value), NRAM2GDRAM);
+    __memcpy(indices + row, &index, sizeof(index), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+extern "C" void cambricon_max_dim_rows(cnrtQueue_t queue, const void *input, void *values,
+                                      void *indices, int rows, int width) {
+  const cnrtDim3_t grid{32, 1, 1};
+  reduce_rows<<<grid, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<const std::uint32_t *>(input), static_cast<std::uint32_t *>(values),
+      static_cast<std::int64_t *>(indices), rows, width);
+}

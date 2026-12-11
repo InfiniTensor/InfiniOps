@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.18)
+project(CambriconPilotConsumer LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+option(PILOT_MODERN_ONLY "Build only the typed RMSNorm consumer" OFF)
+if(PILOT_MODERN_ONLY AND PILOT_OLD_SDK)
+  message(FATAL_ERROR "Choose the modern consumer or the fixed old SDK")
+endif()
+add_executable(cambricon_pilot main.cc)
+target_compile_features(cambricon_pilot PRIVATE cxx_std_17)
+target_link_libraries(cambricon_pilot PRIVATE InfiniOps::infiniops
+  "$ENV{NEUWARE_HOME}/lib64/libcnrt.so")
+target_include_directories(cambricon_pilot PRIVATE "$ENV{NEUWARE_HOME}/include" "${PILOT_PUBLIC_SUITE_INCLUDE}")
+if(PILOT_OLD_SDK)
+  target_compile_definitions(cambricon_pilot PRIVATE PILOT_OLD_SDK=1 _GLIBCXX_USE_CXX11_ABI=0)
+elseif(NOT PILOT_MODERN_ONLY)
+  add_executable(cambricon_pilot_legacy main.cc)
+  target_compile_features(cambricon_pilot_legacy PRIVATE cxx_std_17)
+  target_compile_definitions(cambricon_pilot_legacy PRIVATE PILOT_LEGACY_API=1)
+  target_link_libraries(cambricon_pilot_legacy PRIVATE InfiniOps::infiniops
+    "$ENV{NEUWARE_HOME}/lib64/libcnrt.so")
+  target_include_directories(cambricon_pilot_legacy PRIVATE
+    "$ENV{NEUWARE_HOME}/include" "${PILOT_PUBLIC_SUITE_INCLUDE}")
+endif()

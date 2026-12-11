@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.moe_fused_gate",
+    "version": 1,
+    "overload": "GroupedSigmoid.SharedExperts.out"
+  },
+  "public_class": "MoeFusedGate",
+  "frozen_header_sha256": "e662a046a34dccd288517b08e5487cd1c8100776eb4d32157b85e3349a2fcd56",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "moe_compute/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::moe_fused_gate_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "weights",
+          "type": "Tensor"
+        },
+        {
+          "name": "indices",
+          "type": "Tensor"
+        },
+        {
+          "name": "input",
+          "type": "Tensor"
+        },
+        {
+          "name": "bias",
+          "type": "Tensor"
+        },
+        {
+          "name": "groups",
+          "type": "size_t"
+        },
+        {
+          "name": "selected_groups",
+          "type": "size_t"
+        },
+        {
+          "name": "shared",
+          "type": "size_t"
+        },
+        {
+          "name": "scale",
+          "type": "float"
+        },
+        {
+          "name": "apply_scale",
+          "type": "bool"
+        }
+      ],
+      "canonical_arguments": {
+        "weights": "weights",
+        "indices": "indices",
+        "input": "input",
+        "bias": "bias"
+      },
+      "canonical_attributes": {
+        "groups": {
+          "argument": "groups",
+          "native_conversion": "infini::ops::compat::native_qualification::moe_size_v1"
+        },
+        "selected_groups": {
+          "argument": "selected_groups",
+          "native_conversion": "infini::ops::compat::native_qualification::moe_size_v1"
+        },
+        "shared": {
+          "argument": "shared",
+          "native_conversion": "infini::ops::compat::native_qualification::moe_size_v1"
+        },
+        "scale": {
+          "argument": "scale"
+        },
+        "apply_scale": {
+          "argument": "apply_scale"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

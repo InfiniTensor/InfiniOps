@@ -1,0 +1,176 @@
+{
+  "contract": "infini.fused_add_rms_norm@1:InplaceResidual.OptionalWeight",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "weighted_mutations_and_guards",
+      "input": {
+        "values": [
+          1,
+          -1,
+          99,
+          2,
+          -2
+        ],
+        "expected": [
+          2,
+          -3,
+          99,
+          2,
+          -3
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "strides": [
+          3,
+          1
+        ]
+      },
+      "residual": {
+        "values": [
+          0,
+          0,
+          77,
+          0,
+          0
+        ],
+        "expected": [
+          1,
+          -1,
+          77,
+          2,
+          -2
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "strides": [
+          3,
+          1
+        ]
+      },
+      "weight": {
+        "values": [
+          2,
+          3
+        ],
+        "shape": [
+          2
+        ]
+      },
+      "attributes": {
+        "epsilon": 0
+      }
+    },
+    {
+      "name": "unweighted_mutations_and_guards",
+      "input": {
+        "values": [
+          1,
+          -1,
+          99,
+          2,
+          -2
+        ],
+        "expected": [
+          1,
+          -1,
+          99,
+          1,
+          -1
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "strides": [
+          3,
+          1
+        ]
+      },
+      "residual": {
+        "values": [
+          0,
+          0,
+          77,
+          0,
+          0
+        ],
+        "expected": [
+          1,
+          -1,
+          77,
+          2,
+          -2
+        ],
+        "shape": [
+          2,
+          2
+        ],
+        "strides": [
+          3,
+          1
+        ]
+      },
+      "weight": null,
+      "attributes": {
+        "epsilon": 0
+      }
+    },
+    {
+      "name": "fp16_round_residual_before_normalization",
+      "input": {
+        "dtype": "float16",
+        "shape": [1, 2],
+        "values": [0.5126953125, 0.87158203125],
+        "expected": [-1.337890625, 0.1739501953125],
+        "atol": 0
+      },
+      "residual": {
+        "dtype": "float16",
+        "shape": [1, 2],
+        "values": [-3.8046875, 0.61767578125],
+        "expected": [-3.29296875, 1.4892578125],
+        "atol": 0
+      },
+      "weight": {
+        "dtype": "float16",
+        "shape": [2],
+        "values": [1.0380859375, 0.298583984375]
+      },
+      "attributes": {"epsilon": 0}
+    },
+    {
+      "name": "bf16_round_residual_before_normalization",
+      "input": {
+        "dtype": "bfloat16",
+        "shape": [1, 2],
+        "values": [-3.703125, 2.625],
+        "expected": [-0.71875, 0.609375],
+        "atol": 0
+      },
+      "residual": {
+        "dtype": "bfloat16",
+        "shape": [1, 2],
+        "values": [1.1796875, 3.375],
+        "expected": [-2.53125, 6],
+        "atol": 0
+      },
+      "weight": {
+        "dtype": "bfloat16",
+        "shape": [2],
+        "values": [1.3046875, 0.46875]
+      },
+      "attributes": {"epsilon": 0}
+    }
+  ]
+}

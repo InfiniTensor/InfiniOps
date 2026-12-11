@@ -1,0 +1,47 @@
+#include <infini/ops/contracts/embedding.h>
+
+#include "native/cuda/hygon/caster.cuh"
+#include "native/cuda/hygon/runtime_.h"
+#include "../../../common/cuda_style/embedding/domain.h"
+#include "../../../common/cuda_style/embedding/submission.h"
+#include "../common/device_qualification.h"
+
+namespace {
+using namespace infini::ops;
+using Contract = contracts::Embedding;
+constexpr auto device = Device::Type::kHygon;
+using Backend = Runtime<device>;
+
+class EmbeddingPlan final : public sdk::Kernel<Contract> {
+public:
+  EmbeddingPlan(const Contract::Args &args, const Contract::Attrs &attrs)
+      : submission_(args.input, args.weight, args.out, attrs.max_norm.has_value()) {}
+
+  void execute(const Context &context, const Contract::Args &args,
+               const Contract::Attrs &attrs) override {
+    submission_.run(static_cast<Backend::Stream>(context.stream), args.input,
+                    args.weight, attrs.max_norm, attrs.norm_type, args.out);
+  }
+
+private:
+  cuda_style::EmbeddingSubmission<Backend> submission_;
+};
+
+void register_embedding(sdk::Registry &registry) {
+  const auto id = std::string("pilot.hygon.embedding.0:") + Contract::hash;
+  registry.add<Contract>({
+      id, Contract::hash,
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
+        const auto support = cuda_style::embedding_domain(
+            args.input, args.weight, attrs.max_norm.has_value(), "Hygon Embedding");
+        return support ? hygon::qualify_current_device<Backend>(context, "Embedding") : support;
+      },
+      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+        return std::make_unique<EmbeddingPlan>(args, attrs);
+      },
+      device});
+  registry.set_default<Contract>(device, id);
+}
+} // namespace
+
+INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_embedding, register_embedding)

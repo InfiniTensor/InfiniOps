@@ -11,7 +11,7 @@ Python 3.12运行 `python -m unittest discover -s tests -v`。
 `python -m conformance check --archives .cache/archives`。锁缺失/篡改、源增删改、
 异常归档或输出落入输入目录都必须非零。普通fetch无权建立新基线。
 
-`baseline/lm-inventory.json`来自固定源码：53个被引用算子与53条配方、4配置类型、
+`profiles/infini_lm/inputs/lm-inventory.json`来自固定源码，包含53个被引用算子、53条配方、4种配置类型、
 25模型目录。它是词法证据；不代表53项都有可执行provider，也不是完整AST调用图。
 所有路径排序按相对POSIX字符串，Windows和Linux必须生成相同JSON对象。
 

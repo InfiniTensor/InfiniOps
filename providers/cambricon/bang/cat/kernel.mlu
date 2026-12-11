@@ -1,0 +1,28 @@
+#include <bang.h>
+#include <cnrt.h>
+#include <cstddef>
+
+namespace {
+constexpr std::size_t tile_bytes = 16384;
+
+__mlu_global__ void copy_rows(const char* input, char* output, std::size_t row_bytes,
+                            std::size_t output_pitch, std::size_t rows) {
+  __nram__ char buffer[tile_bytes];
+  const auto tiles_per_row = (row_bytes - 1) / tile_bytes + 1;
+  for (std::size_t i = taskId; i < rows * tiles_per_row; i += taskDim) {
+    const auto row = i / tiles_per_row;
+    const auto start = (i % tiles_per_row) * tile_bytes;
+    const auto remaining = row_bytes - start;
+    const auto size = remaining < tile_bytes ? remaining : tile_bytes;
+    __memcpy(buffer, input + row * row_bytes + start, size, GDRAM2NRAM);
+    __memcpy(output + row * output_pitch + start, buffer, size, NRAM2GDRAM);
+  }
+}
+}  // namespace
+
+extern "C" void cam_cat_copy_rows(cnrtQueue_t queue, const char* input, char* output,
+                                  std::size_t row_bytes, std::size_t output_pitch,
+                                  std::size_t rows) {
+  cnrtDim3_t grid = {32, 1, 1};
+  copy_rows<<<grid, cnrtFuncTypeUnion1, queue>>>(input, output, row_bytes, output_pitch, rows);
+}

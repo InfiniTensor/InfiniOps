@@ -1,0 +1,136 @@
+#include "activation_kernels.h"
+#include "native/cambricon/common.h"
+#include "native/cambricon/data_type_.h"
+
+#include <cmath>
+#include <cstdint>
+#include <type_traits>
+
+namespace infini::ops::cambricon {
+namespace {
+
+UnaryLayout stage_layout(cnrtQueue_t queue, void *workspace, UnaryLayout layout) {
+  if (!layout.rank || (layout.input_contiguous && layout.out_contiguous))
+    return layout;
+  auto *shape = static_cast<std::size_t *>(workspace);
+  auto *input_strides = reinterpret_cast<std::ptrdiff_t *>(shape + layout.rank);
+  auto *out_strides = input_strides + layout.rank;
+  const auto bytes = layout.rank * sizeof(std::ptrdiff_t);
+  CNRT_CHECK(cnrtMemcpyAsync(shape, const_cast<std::size_t *>(layout.shape),
+                            layout.rank * sizeof(std::size_t), queue, cnrtMemcpyHostToDev));
+  CNRT_CHECK(cnrtMemcpyAsync(input_strides, const_cast<std::ptrdiff_t *>(layout.input_strides),
+                            bytes, queue, cnrtMemcpyHostToDev));
+  CNRT_CHECK(cnrtMemcpyAsync(out_strides, const_cast<std::ptrdiff_t *>(layout.out_strides),
+                            bytes, queue, cnrtMemcpyHostToDev));
+  layout.shape = shape;
+  layout.input_strides = input_strides;
+  layout.out_strides = out_strides;
+  return layout;
+}
+
+__mlu_device__ std::ptrdiff_t offset(std::size_t i, const UnaryLayout &layout, bool input) {
+  if (input ? layout.input_contiguous : layout.out_contiguous)
+    return static_cast<std::ptrdiff_t>(i);
+  const auto *strides = input ? layout.input_strides : layout.out_strides;
+  std::ptrdiff_t result = 0;
+  for (int d = layout.rank - 1; d >= 0; --d) {
+    result += static_cast<std::ptrdiff_t>(i % layout.shape[d]) * strides[d];
+    i /= layout.shape[d];
+  }
+  return result;
+}
+
+template <class T> __mlu_device__ float to_float(T value) {
+  if constexpr (std::is_same_v<T, __half>)
+    return __half2float(value);
+  else if constexpr (std::is_same_v<T, __bang_bfloat16>)
+    return __bfloat162float(value);
+  else
+    return value;
+}
+
+template <class T, bool silu>
+__mlu_global__ void sigmoid_family(const T *input, T *out, UnaryLayout layout) {
+  if (__is_mpu())
+    return;
+  for (std::size_t i = taskId; i < layout.elements; i += taskDim) {
+    const float x = to_float(input[offset(i, layout, true)]);
+    const float e = expf(x < 0 ? x : -x);
+    const float sigmoid = (x < 0 ? e : 1.0f) / (1.0f + e);
+    if constexpr (silu)
+      out[offset(i, layout, false)] = x * sigmoid;
+    else
+      out[offset(i, layout, false)] = sigmoid;
+  }
+}
+
+// The BANG toolchain used for this SDK loses high bits in the pinned signed
+// 64-bit ReLU. Inspect and copy the two little-endian words independently.
+__mlu_global__ void gather_words(const std::uint32_t *input, std::uint32_t *snapshot,
+                                UnaryLayout layout) {
+  if (__is_mpu())
+    return;
+  for (std::size_t i = taskId; i < layout.elements; i += taskDim) {
+    const auto at = 2 * offset(i, layout, true);
+    snapshot[2 * i] = input[at];
+    snapshot[2 * i + 1] = input[at + 1];
+  }
+}
+
+__mlu_global__ void wide_relu(const std::uint32_t *input, std::uint32_t *out,
+                             UnaryLayout layout) {
+  if (__is_mpu())
+    return;
+  for (std::size_t i = taskId; i < layout.elements; i += taskDim) {
+    const auto in = 2 * offset(i, layout, true);
+    const auto dst = 2 * offset(i, layout, false);
+    const auto low = input[in], high = input[in + 1];
+    const bool negative = (high & UINT32_C(0x80000000)) != 0;
+    out[dst] = negative ? 0u : low;
+    out[dst + 1] = negative ? 0u : high;
+  }
+}
+} // namespace
+
+template <class Storage, bool silu>
+void LaunchSigmoidFamily(cnrtQueue_t queue, cnrtDim3_t grid,
+                         const void *input, void *out, void *workspace,
+                         UnaryLayout layout) {
+  using T = NativeScalarType<Storage>;
+  layout = stage_layout(queue, workspace, layout);
+  (void)cnrtGetLastError();
+  sigmoid_family<T, silu><<<grid, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<const T *>(input), static_cast<T *>(out), layout);
+  CNRT_CHECK(cnrtGetLastError());
+}
+
+void LaunchWideRelu(cnrtQueue_t queue, cnrtDim3_t grid,
+                    const void *input, void *out, void *workspace,
+                    UnaryLayout layout, bool needs_snapshot) {
+  layout = stage_layout(queue, workspace, layout);
+  auto *words = static_cast<const std::uint32_t *>(input);
+  (void)cnrtGetLastError();
+  if (needs_snapshot) {
+    const auto metadata = layout.rank * (sizeof(std::size_t) + 2 * sizeof(std::ptrdiff_t));
+    auto *snapshot = reinterpret_cast<std::uint32_t *>(static_cast<char *>(workspace) + metadata);
+    gather_words<<<grid, cnrtFuncTypeUnion1, queue>>>(words, snapshot, layout);
+    CNRT_CHECK(cnrtGetLastError());
+    words = snapshot;
+    layout.input_contiguous = true;
+  }
+  wide_relu<<<grid, cnrtFuncTypeUnion1, queue>>>(words, static_cast<std::uint32_t *>(out), layout);
+  CNRT_CHECK(cnrtGetLastError());
+}
+
+#define INSTANTIATE(Storage, silu) \
+  template void LaunchSigmoidFamily<Storage, silu>(cnrtQueue_t, cnrtDim3_t, const void *, \
+                                                  void *, void *, UnaryLayout)
+INSTANTIATE(float, false);
+INSTANTIATE(float, true);
+INSTANTIATE(Float16, false);
+INSTANTIATE(Float16, true);
+INSTANTIATE(BFloat16, false);
+INSTANTIATE(BFloat16, true);
+#undef INSTANTIATE
+
+} // namespace infini::ops::cambricon

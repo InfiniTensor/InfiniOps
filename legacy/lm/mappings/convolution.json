@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.convolution",
+    "version": 1,
+    "overload": "GroupedSpatial.CrossCorrelation.out"
+  },
+  "public_class": "Convolution",
+  "frozen_header_sha256": "72ff9f7645cb4f3a39119fb5324ec2599212822e6f5c75c8b9bedb2eb9b9197a",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "spatial/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::convolution_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "input",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "weight",
+          "default": ""
+        },
+        {
+          "type": "std::optional<Tensor>",
+          "name": "bias",
+          "default": ""
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "stride",
+          "default": ""
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "padding",
+          "default": ""
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "dilation",
+          "default": ""
+        },
+        {
+          "type": "bool",
+          "name": "transposed",
+          "default": ""
+        },
+        {
+          "type": "std::vector<int64_t>",
+          "name": "output_padding",
+          "default": ""
+        },
+        {
+          "type": "int64_t",
+          "name": "groups",
+          "default": ""
+        },
+        {
+          "type": "Tensor",
+          "name": "out",
+          "default": ""
+        }
+      ],
+      "canonical_arguments": {
+        "input": "input",
+        "weight": "weight",
+        "bias": "bias",
+        "out": "out"
+      },
+      "canonical_attributes": {
+        "stride": {
+          "argument": "stride"
+        },
+        "padding": {
+          "argument": "padding"
+        },
+        "dilation": {
+          "argument": "dilation"
+        },
+        "groups": {
+          "argument": "groups"
+        }
+      },
+      "derived_arguments": {
+        "transposed": {
+          "symbol": "infini::ops::compat::native_qualification::convolution_transposed_v1",
+          "inputs": [
+            "input"
+          ]
+        },
+        "output_padding": {
+          "symbol": "infini::ops::compat::native_qualification::convolution_output_padding_v1",
+          "inputs": [
+            "input"
+          ]
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

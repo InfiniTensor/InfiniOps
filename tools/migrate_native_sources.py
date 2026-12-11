@@ -158,7 +158,7 @@ def migrate(source, destination, check=False, declarations=None):
     sys.path.insert(0, str(ROOT / "verification"))
     from conformance.sources import check_sources
 
-    lock = ROOT / "verification/baseline/stack.lock.json"
+    lock = ROOT / "profiles/infini_lm/inputs/stack.lock.json"
     # Check the complete pinned stack before deriving any source. The source
     # path must be exactly the locked InfiniOps snapshot in that stack.
     if source.resolve() != (source.parent / "InfiniOps").resolve():

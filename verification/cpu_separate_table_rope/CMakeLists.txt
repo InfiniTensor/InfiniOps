@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsCpuSeparateTableRopeConformance LANGUAGES CXX)
+include(../CpuTensorConsumer.cmake)
+enable_testing()
+infiniops_add_cpu_tensor_consumer(separate_table_rope)

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "overrides": [
+    {
+      "operator": "recurrent_gated_delta_rule",
+      "device": "nvidia",
+      "slot": 0,
+      "pinned_header_sha256": "e7794f4de1883b57a49c47f19261f2eeb19feba1d2bb956943ff324544bdff83",
+      "header": "adapters/sequence_state/recurrent_native_provider.h",
+      "concrete": "lm_contract::LegacyRecurrent"
+    },
+    {
+      "operator": "top_k_top_p_sampling_from_logits",
+      "device": "nvidia",
+      "slot": 16,
+      "pinned_header_sha256": "862df64054d409bee9f7c6cee950e8d215c3471933de10b2ebaf662be00a3e5d",
+      "header": "adapters/sampling/native_provider.h",
+      "concrete": "lm_contract::LegacySampling"
+    }
+  ]
+}

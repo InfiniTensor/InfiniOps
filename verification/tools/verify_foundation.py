@@ -15,6 +15,7 @@ from conformance.sources import check_sources, sha256_file
 
 def verify(args):
     root = Path(__file__).resolve().parents[1]
+    source_lock = root.parent / "profiles/infini_lm/inputs/stack.lock.json"
     sources = args.sources.resolve()
     work = args.work.resolve()
     if (
@@ -25,7 +26,7 @@ def verify(args):
     ):
         raise ValueError("Build output must be outside the source trees")
     if (
-        check_sources(sources, root / "baseline/stack.lock.json")["status"]
+        check_sources(sources, source_lock)["status"]
         != "verified"
     ):
         raise ValueError("Source integrity failed")
@@ -35,7 +36,7 @@ def verify(args):
         "scope": "Linux CPU foundation only",
         "sdk_qualified": False,
         "status": "RUNNING",
-        "source_lock_sha256": sha256_file(root / "baseline/stack.lock.json"),
+        "source_lock_sha256": sha256_file(source_lock),
         "commands": [],
     }
     environment = os.environ.copy()
@@ -132,7 +133,7 @@ def verify(args):
                 "--rt-source",
                 sources / "InfiniRT",
                 "--rt-source-manifest",
-                root / "baseline/stack.lock.json",
+                source_lock,
                 "--work",
                 work / "sdk-integration",
                 "--report",
@@ -140,7 +141,7 @@ def verify(args):
             ]
         )
         if (
-            check_sources(sources, root / "baseline/stack.lock.json")["status"]
+            check_sources(sources, source_lock)["status"]
             != "verified"
         ):
             raise RuntimeError("Build modified the frozen sources")

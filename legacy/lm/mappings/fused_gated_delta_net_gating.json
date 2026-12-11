@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.fused_gated_delta_net_gating",
+    "version": 1,
+    "overload": "Channels.TripleSequence.DualOutput"
+  },
+  "public_class": "FusedGatedDeltaNetGating",
+  "frozen_header_sha256": "b83eeabb5860c6fde653a22cb574edce84742d7e150f880926566533d5573d0f",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "sequence_state/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::fused_gated_delta_net_gating_v1",
+    "version": 1
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "name": "A_log",
+          "type": "Tensor"
+        },
+        {
+          "name": "a",
+          "type": "Tensor"
+        },
+        {
+          "name": "b",
+          "type": "Tensor"
+        },
+        {
+          "name": "dt_bias",
+          "type": "Tensor"
+        },
+        {
+          "name": "beta",
+          "type": "float"
+        },
+        {
+          "name": "threshold",
+          "type": "float"
+        },
+        {
+          "name": "g",
+          "type": "Tensor"
+        },
+        {
+          "name": "beta_output",
+          "type": "Tensor"
+        }
+      ],
+      "canonical_arguments": {
+        "a_log": "A_log",
+        "a": "a",
+        "b": "b",
+        "dt_bias": "dt_bias",
+        "g": "g",
+        "beta_output": "beta_output"
+      },
+      "canonical_attributes": {
+        "beta": {
+          "argument": "beta"
+        },
+        "threshold": {
+          "argument": "threshold"
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

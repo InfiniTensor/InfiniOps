@@ -1,0 +1,76 @@
+#pragma once
+
+#include "aclnn_fill_scalar.h"
+#include "aclnn_fill_tensor.h"
+#include "../common/launch.h"
+
+#include <cstdint>
+
+namespace infini::ops::ascend::aclnn {
+
+class FillScalar {
+public:
+  FillScalar() = default;
+  FillScalar(const FillScalar &) = delete;
+  FillScalar &operator=(const FillScalar &) = delete;
+  ~FillScalar() {
+    if (scalar_ && IsAclRuntimeAlive())
+      aclDestroyScalar(scalar_);
+  }
+
+  void initialize(double value) {
+    value_ = value;
+    scalar_ = aclCreateScalar(&value_, ACL_DOUBLE);
+  }
+  aclScalar *get() const { return scalar_; }
+
+private:
+  double value_{};
+  aclScalar *scalar_ = nullptr;
+};
+
+// Both registrations submit through the same lowering. The caller supplies
+// its validation policy so the legacy launch keeps its existing assertions.
+template <typename Validation>
+class FillOutput {
+public:
+  explicit FillOutput(const Tensor &out) : out_(out) {}
+
+  void scalar(aclrtStream stream, aclScalar *value, const Tensor &out) const {
+    if (!out.numel())
+      return;
+    submit<aclnnInplaceFillScalarGetWorkspaceSize, aclnnInplaceFillScalar>(
+        stream, value, out, "aclnnInplaceFillScalarGetWorkspaceSize",
+        "aclnnInplaceFillScalar");
+  }
+
+  void tensor(aclrtStream stream, AclTensorCache &value_cache,
+              const Tensor &value, const Tensor &out) const {
+    if (!out.numel())
+      return;
+    auto *input = value_cache.get(const_cast<void *>(value.data()));
+    Validation::descriptor(input);
+    submit<aclnnInplaceFillTensorGetWorkspaceSize, aclnnInplaceFillTensor>(
+        stream, input, out, "aclnnInplaceFillTensorGetWorkspaceSize",
+        "aclnnInplaceFillTensor");
+  }
+
+private:
+  template <auto Query, auto Execute, typename Value>
+  void submit(aclrtStream stream, Value *value, const Tensor &out,
+              const char *query_name, const char *execute_name) const {
+    auto *output = out_.get(const_cast<void *>(out.data()));
+    Validation::descriptor(output);
+    aclOpExecutor *executor = nullptr;
+    std::uint64_t bytes = 0;
+    const auto status = Query(output, value, &bytes, &executor);
+    Validation::status(status, query_name);
+    Validation::executor(executor);
+    auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
+    Validation::status(Execute(workspace.buf, bytes, executor, stream), execute_name);
+  }
+
+  mutable AclTensorCache out_;
+};
+
+} // namespace infini::ops::ascend::aclnn

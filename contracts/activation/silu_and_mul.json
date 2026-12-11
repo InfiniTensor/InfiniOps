@@ -1,0 +1,16 @@
+{
+  "id": "infini.silu_and_mul",
+  "version": 1,
+  "cpp_name": "SiluAndMul",
+  "functional_name": "silu_and_mul",
+  "overload": "PackedTensor.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/silu_and_mul_v1.h", "symbol": "infini::ops::rules::silu_and_mul", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "float64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Split the last input dimension into equal gate and value halves. Apply SiLU to each gate and multiply by the corresponding value, rounding only when writing the output storage type for reduced precision types.",
+  "limits": "Input and output have equal dtype and leading dimensions; the input final extent is twice the output final extent. Both ranks are at least one. The output has non-overlapping logical elements and disjoint storage from input. Empty tensors perform no writes. Device launch limits belong to the selected provider."
+}

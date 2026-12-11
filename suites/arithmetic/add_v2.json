@@ -1,0 +1,27 @@
+{
+  "contract": "infini.add@2:Tensor.Tensor.alpha.out",
+  "component": {"header": "infini/ops/testing/binary_suite.h", "fixture": "testing::BinaryCase", "runner": "testing::run_binary_storage_case", "device": "cpu"},
+  "cases": [
+    {
+      "name": "row_broadcast_padded_output_with_alpha",
+      "input": {"values": [1, -2, 3, 4], "shape": [2, 2]},
+      "other": {"values": [3, -4], "shape": [2]},
+      "out": {"values": [-37, -37, -37, -37, -37], "expected": [7, -10, -37, 9, -4], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {"alpha": 2.0}
+    },
+    {
+      "name": "default_alpha_and_broadcast",
+      "input": {"values": [1, 2, 3, 4], "shape": [2, 2]},
+      "other": {"values": [7, -1], "shape": [2]},
+      "out": {"values": [-37, -37, -37, -37], "expected": [8, 1, 10, 3], "shape": [2, 2]},
+      "attributes": {}
+    },
+    {
+      "name": "same_shape_contiguous_fast_path",
+      "input": {"values": [1, 2, 3, 4], "shape": [2, 2]},
+      "other": {"values": [3, 4, 5, 6], "shape": [2, 2]},
+      "out": {"values": [0, 0, 0, 0], "expected": [4, 6, 8, 10], "shape": [2, 2]},
+      "attributes": {}
+    }
+  ]
+}

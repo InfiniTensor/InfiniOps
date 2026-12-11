@@ -1,0 +1,40 @@
+{
+  "id": "infini.per_tensor_dequant_i8",
+  "version": 1,
+  "cpp_name": "PerTensorDequantI8",
+  "functional_name": "per_tensor_dequant_i8",
+  "overload": "Tensor.Packed.Scale",
+  "tensors": [
+    {
+      "name": "x",
+      "access": "write"
+    },
+    {
+      "name": "packed",
+      "access": "read"
+    },
+    {
+      "name": "scale",
+      "access": "read"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/quant_i8_v1.h",
+    "symbol": "infini::ops::rules::per_tensor_dequant_i8",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int8"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Multiply each signed int8 code by the scalar FP32 scale using FP32 intermediates and convert into the output floating dtype. Packed input and scale are read-only, and output x has the packed shape. No zero point is applied.",
+  "limits": "The pinned NVIDIA implementation supports rank at most four and nonnegative strides. Scale is finite, packed values may include -128, and output storage is disjoint from both inputs."
+}

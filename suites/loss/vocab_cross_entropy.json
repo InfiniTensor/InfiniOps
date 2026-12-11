@@ -1,0 +1,15 @@
+{
+  "contract": "infini.vocab_cross_entropy@1:Matrix.Int64Targets.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "two_equal_logits",
+      "logits": {"shape": [1, 2], "dtype": "float32", "values": [3, 3]},
+      "targets": {"shape": [1], "dtype": "int64", "values": [1]},
+      "loss": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.69314718], "atol": 0.000001},
+      "row_max": {"shape": [1], "dtype": "float32", "values": [0], "expected": [3]},
+      "inverse_sum": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.5]},
+      "attributes": {}
+    }
+  ]
+}

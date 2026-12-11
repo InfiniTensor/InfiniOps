@@ -1,0 +1,124 @@
+#pragma once
+
+#include <infini/ops/runtime.h>
+
+#include "dispatcher.h"
+#include "native/cuda/nvidia/caster.cuh"
+
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <string>
+
+namespace infini::ops::nvidia::cast_detail {
+
+inline bool supported_dtype(DataType type) {
+  return type == DataType::kFloat32 || type == DataType::kFloat16 ||
+         type == DataType::kBFloat16;
+}
+
+inline std::size_t width(DataType type) {
+  return type == DataType::kFloat32 ? 4 : 2;
+}
+
+inline bool contiguous_bytes(const Tensor &view, std::size_t &bytes) {
+  if (view.shape().size() != view.strides().size())
+    return false;
+  bool empty = false;
+  for (std::size_t axis = 0; axis < view.ndim(); ++axis) {
+    if (view.stride(axis) < 0)
+      return false;
+    empty = empty || view.size(axis) == 0;
+  }
+  if (empty) {
+    bytes = 0;
+    return true;
+  }
+  const auto limit = static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) /
+                     width(view.dtype());
+  std::size_t count = 1;
+  for (std::size_t axis = view.ndim(); axis > 0; --axis) {
+    const auto size = view.size(axis - 1);
+    if ((size > 1 && view.stride(axis - 1) != static_cast<std::ptrdiff_t>(count)) ||
+        size > limit / count)
+      return false;
+    count *= size;
+  }
+  bytes = count * width(view.dtype());
+  return true;
+}
+
+inline bool valid_address(const Tensor &view, std::size_t bytes) {
+  if (!bytes)
+    return true;
+  const auto start = reinterpret_cast<std::uintptr_t>(view.data());
+  return start && start % width(view.dtype()) == 0 &&
+         start <= std::numeric_limits<std::uintptr_t>::max() - bytes;
+}
+
+inline bool same_view(const Tensor &input, const Tensor &out) {
+  return input.dtype() == out.dtype() && input.data() == out.data() &&
+         input.shape() == out.shape() && input.strides() == out.strides();
+}
+
+inline bool supports(const Tensor &input, const Tensor &out) {
+  if (input.device().type() != Device::Type::kNvidia || input.device() != out.device() ||
+      input.shape() != out.shape() || !supported_dtype(input.dtype()) ||
+      !supported_dtype(out.dtype()))
+    return false;
+  std::size_t input_bytes = 0, out_bytes = 0;
+  if (!contiguous_bytes(input, input_bytes) || !contiguous_bytes(out, out_bytes) ||
+      !valid_address(input, input_bytes) || !valid_address(out, out_bytes))
+    return false;
+  int current = -1;
+  if (cudaGetDevice(&current) != cudaSuccess || current != input.device().index())
+    return false;
+  const auto ip = reinterpret_cast<std::uintptr_t>(input.data());
+  const auto op = reinterpret_cast<std::uintptr_t>(out.data());
+  const bool overlaps = input_bytes && out_bytes && ip < op + out_bytes && op < ip + input_bytes;
+  return !overlaps || same_view(input, out);
+}
+
+// Device calculation from the fixed NVIDIA Cast kernel. Keep the explicit
+// 64-bit base and the original Caster rounding for all reduced-float pairs.
+template <typename InT, typename OutT>
+__global__ void convert(const InT *input, OutT *out, std::size_t first,
+                        std::size_t count) {
+  const auto local = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (local < count)
+    out[first + local] = Caster<Device::Type::kNvidia>::template Cast<OutT>(input[first + local]);
+}
+
+inline void submit(cudaStream_t stream, const Tensor &input, const Tensor &out,
+                   std::size_t elements) {
+  if (!elements || same_view(input, out))
+    return;
+  constexpr auto device = Device::Type::kNvidia;
+  using FloatTypes = List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16>;
+  DispatchFunc<FloatTypes, FloatTypes>(
+      {static_cast<std::int64_t>(input.dtype()), static_cast<std::int64_t>(out.dtype())},
+      [&](auto tag) {
+        using InT = TypeMapType<device, ListGet<0>(tag)>;
+        using OutT = TypeMapType<device, ListGet<1>(tag)>;
+        constexpr std::size_t cap = 65535u * 256u;
+        for (std::size_t first = 0; first < elements;) {
+          const auto count = std::min(cap, elements - first);
+          const auto blocks = static_cast<unsigned>((count + 255) / 256);
+          convert<InT, OutT><<<blocks, 256, 0, stream>>>(
+              static_cast<const InT *>(input.data()), static_cast<OutT *>(const_cast<void *>(out.data())),
+              first, count);
+          const auto status = cudaGetLastError();
+          if (status != cudaSuccess)
+            throw std::runtime_error(std::string("NVIDIA Cast: launch failed: ") +
+                                     cudaGetErrorString(status));
+          first += count;
+        }
+      },
+      "NVIDIA Cast");
+}
+
+} // namespace infini::ops::nvidia::cast_detail

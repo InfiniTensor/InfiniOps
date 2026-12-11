@@ -1,0 +1,49 @@
+#include <infini/ops/contracts/softmax.h>
+
+#include "submission.h"
+
+#include <memory>
+#include <string>
+
+namespace {
+using namespace infini::ops;
+using Contract = contracts::Softmax;
+constexpr auto device = Device::Type::kAscend;
+
+class SoftmaxPlan final : public sdk::Kernel<Contract> {
+public:
+  SoftmaxPlan(const Contract::Args &args, const Contract::Attrs &attrs)
+      : submission_(args.input,
+                    attrs.dim < 0 ? attrs.dim + static_cast<int64_t>(args.input.ndim()) : attrs.dim,
+                    args.out) {}
+
+  void execute(const Context &context, const Contract::Args &args,
+               const Contract::Attrs &) override {
+    submission_.run(static_cast<aclrtStream>(context.stream), args.input, args.out);
+  }
+
+private:
+  ascend::aclnn::DescriptorExecution<ascend::aclnn::SoftmaxSubmission, false> submission_;
+};
+
+void register_softmax(sdk::Registry &registry) {
+  const std::string id = std::string("pilot.ascend.softmax.0:") + Contract::hash;
+  registry.add<Contract>(
+      {id, Contract::hash,
+       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+         if (context.device.type() != device)
+           return Support::No("wrong provider device");
+         if (!context.stream || args.input.dtype() != DataType::kFloat32 ||
+             !args.out.numel() || !args.input.IsContiguous() || !args.out.IsContiguous() ||
+             (args.out.data() && args.out.data() == args.input.data()))
+           return Support::No("Ascend Softmax requires disjoint, nonempty contiguous float32 tensors on an explicit stream");
+         return Support::Yes();
+       },
+       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+         return std::make_unique<SoftmaxPlan>(args, attrs);
+       }, device});
+  registry.set_default<Contract>(device, id);
+}
+} // namespace
+
+INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_softmax, register_softmax)

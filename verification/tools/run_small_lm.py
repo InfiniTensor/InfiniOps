@@ -143,7 +143,8 @@ def target_fixture(root, schema):
     return path, child, verified
 
 
-def run(fixture, wheel_root, wheel_report, output, label):
+def run(fixture, wheel_root, wheel_report, output, label, *, device_type="cuda",
+        device_index=0, weights_only=False):
     import numpy as np
 
     fixture, wheel_root, output = map(Path, (fixture, wheel_root, output))
@@ -156,6 +157,8 @@ def run(fixture, wheel_root, wheel_report, output, label):
         "scope": "Synthetic production model mechanism, TP1 eager; not pretrained quality or general model acceptance",
         "fixture": str(fixture),
         "wheel_root": str(wheel_root),
+        "device": {"type": device_type, "index": device_index},
+        "stage": "verify_inputs",
         "errors": [],
     }
     try:
@@ -189,10 +192,24 @@ def run(fixture, wheel_root, wheel_report, output, label):
             wheel_report_sha256=sha256_file(wheel_report),
             runner_sha256=sha256_file(Path(__file__).resolve()),
         )
+        if device_type == "metax":
+            # The fixed linked MetaX SDK is qualified in a vendor Torch host.
+            import torch
+
+            if (torch.__version__ != "2.6.0+metax3.5.3.9"
+                    or not torch._C._GLIBCXX_USE_CXX11_ABI
+                    or torch.cuda.is_initialized()):
+                raise ValueError("Unexpected MetaX Torch host")
+            torch.set_num_threads(1)
         core, Cache, Dist, Engine = import_lm(wheel_root)
         from infinilm.cache.cache import PagedKVCacheConfig
         from infinilm.modeling_utils import load_model_state_dict_by_file
 
+        if device_type == "metax":
+            report["loaded_project_libraries_at_import"] = mapped_libraries(
+                wheel_root, native, (),
+            )["project"]
+        report["stage"] = "audit_cpu_weights"
         def cache_config():
             if policy["cache"] == "paged":
                 return PagedKVCacheConfig(
@@ -356,12 +373,35 @@ def run(fixture, wheel_root, wheel_report, output, label):
                 "scope": schema["target_fixture"]["scope"],
             }
             del target_parameters, target_audit
-        core.set_device(core.device("cuda", 0))
+        if weights_only:
+            report.update(
+                scope="Synthetic checkpoint through the original CPU weight loader",
+                device={"type": "cpu", "index": 0},
+                device_forward_executed=False,
+                wheel_tree_after=verify_wheel(wheel_root, wheel_report)[1],
+                loaded_libraries=mapped_libraries(wheel_root, native),
+                fixture_after=verify_fixture(fixture),
+                stage="done",
+                status="SYNTHETIC_MECHANISM_CPU_WEIGHTS_VERIFIED",
+            )
+            write_json_new(output / "report.json", report)
+            return report
+        report["stage"] = "admit_device"
+        if device_type == "metax":
+            if any(os.environ.get(key) for key in ("MACA_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES")):
+                raise ValueError("MetaX conformance requires physical device numbering")
+            torch.cuda.set_device(device_index)
+            if torch.cuda.get_device_name(device_index) != "MetaX C500":
+                raise ValueError("Expected the admitted MetaX C500")
+        selected_device = core.device(device_type, device_index)
+        distribution = Dist(1) if device_index == 0 else Dist(tp_device_ids=[device_index])
+        core.set_device(selected_device)
+        report["stage"] = "create_device_model"
         if target:
             target_engine = Engine(
                 str(target_path),
-                device=core.device("cuda", 0),
-                distributed_config=Dist(1),
+                device=selected_device,
+                distributed_config=distribution,
                 cache_config=Cache(max_batch_size=1, max_cache_len=256),
                 enable_graph_compiling=False,
                 weight_load_mode="sync",
@@ -374,8 +414,8 @@ def run(fixture, wheel_root, wheel_report, output, label):
             report["target_model"]["gpu_original_loader_and_finalizer_completed"] = True
         engine = Engine(
             str(fixture),
-            device=core.device("cuda", 0),
-            distributed_config=Dist(1),
+            device=selected_device,
+            distributed_config=distribution,
             cache_config=cache_config(),
             attention_backend=policy["attention_backend"],
             enable_graph_compiling=False,
@@ -384,6 +424,7 @@ def run(fixture, wheel_root, wheel_report, output, label):
             kv_cache_dtype=policy["kv_cache_dtype"],
             use_mla=policy.get("use_mla", False),
         )
+        report["stage"] = "load_and_finalize_device_weights"
         load_model_state_dict_by_file(engine, str(fixture), dtype=engine.dtype)
         validate_native_keys(engine.state_dict()[0], schema)
         report["gpu_original_loader_and_finalizer_completed"] = True
@@ -394,6 +435,7 @@ def run(fixture, wheel_root, wheel_report, output, label):
             else "Token IDs only: fixed public forward_raw lacks mamba state indices; public forward discards logits/report"
         )
         print("ORIGINAL_CHECKPOINT_LOAD_AND_FINALIZE_COMPLETED", flush=True)
+        report["stage"] = "run_device_forward"
         prompt = [1, 7, 13, 23, 42, 17]
         sessions = []
         for session in range(2):
@@ -546,19 +588,31 @@ def run(fixture, wheel_root, wheel_report, output, label):
             )
             if not report["target_model"]["cache_reset_hidden_states_bitwise_equal"]:
                 raise ValueError("Target hidden states differ after original reset")
+        report["stage"] = "verify_outputs"
         report["wheel_tree_after"] = verify_wheel(wheel_root, wheel_report)[1]
+        if device_type == "metax":
+            library_maps = mapped_libraries(
+                wheel_root, native, ("libmcruntime.so", "libmcblas.so", "libmccl.so",
+                                     "libmccompiler.so", "libmcFlashAttn.so",
+                                     "flash_attn_2_cuda.", "libcudart.so",
+                                     "libcublas.so", "libcuda.so", "libnccl.so"),
+            )
+        else:
+            library_maps = mapped_libraries(wheel_root, native)
         report.update(
             sessions=sessions,
             cache_reset_token_ids_equal=reset_equal,
             cache_reset_logits_bitwise_equal=logits_equal,
-            loaded_libraries=mapped_libraries(wheel_root, native),
+            loaded_libraries=library_maps,
             fixture_after=verify_fixture(fixture),
+            stage="done",
             status="SYNTHETIC_MECHANISM_BASELINE_RECORDED"
             if label == "baseline"
             else "SYNTHETIC_MECHANISM_CANDIDATE_RECORDED",
         )
     except Exception as error:
         report["status"] = "FAILED"
+        report["error_type"] = type(error).__name__
         report["errors"].append(str(error))
         traceback.print_exc()
     write_json_new(output / "report.json", report)
@@ -570,14 +624,21 @@ def main():
     for name in ("fixture", "wheel-root", "wheel-report", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--label", choices=("baseline", "candidate"), required=True)
+    parser.add_argument("--device", choices=("cuda", "metax"), default="cuda")
+    parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--weights-only", action="store_true",
+                        help="verify original CPU checkpoint loading without a forward")
     args = parser.parse_args()
+    if args.gpu < 0 or (args.device == "cuda" and args.gpu != 0):
+        parser.error("Use logical CUDA index 0 or an admitted physical MetaX index")
     if hasattr(os, "sched_getaffinity"):
         available = sorted(os.sched_getaffinity(0) - {0})
         if not available:
             raise ValueError("No non-performance CPU available")
         os.sched_setaffinity(0, {available[0]})
     result = run(
-        args.fixture, args.wheel_root, args.wheel_report, args.output, args.label
+        args.fixture, args.wheel_root, args.wheel_report, args.output, args.label,
+        device_type=args.device, device_index=args.gpu, weights_only=args.weights_only,
     )
     print(
         json.dumps(

@@ -1,0 +1,85 @@
+{
+  "id": "infini.w4_marlin_gemm",
+  "version": 1,
+  "cpp_name": "W4MarlinGemm",
+  "functional_name": "w4_marlin_gemm",
+  "overload": "MarlinV1.OptionalOperands.out",
+  "tensors": [
+    {
+      "name": "a",
+      "access": "read"
+    },
+    {
+      "name": "packed_weight",
+      "access": "read"
+    },
+    {
+      "name": "scales",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    },
+    {
+      "name": "zeros",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "g_idx",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "perm",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "bias",
+      "access": "read",
+      "optional": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "scheme",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "group_size",
+      "type": "int64_t",
+      "default": -1
+    },
+    {
+      "name": "is_k_full",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "name": "alpha",
+      "type": "float",
+      "default": 1.0,
+      "equality": "representation"
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/w4_marlin_v1.h",
+    "symbol": "infini::ops::rules::w4_marlin_gemm",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "int32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Compute A16 times Marlin V1 unsigned W4 packed weights with group scales. AWQ subtracts reordered explicit zero points; symmetric GPTQ subtracts eight. Round the Marlin FP32-reduced result to activation dtype before applying FP32 alpha and ordinary-order bias, then round again to output dtype. Preserve this intermediate rounding and the native non-atomic FP32 reduction path. No dense weight materialization or precision fallback.",
+  "limits": "a=(M,K), packed_weight=(K/16,2N) I32, scales=(G,N), out=(M,N). A/scales/out/bias are F16 or BF16 with equal dtype. AWQ zeros=(G,N/8) I32; GPTQ zeros=None. Optional g_idx and perm are paired GPTQ I32(K), with a bijective permutation; full-K sorted g_idx equals k/group_size and G=K/group_size. Partial-K may reference a larger global scale table, requires sorted in-range g_idx, grouped quantization and group_size<K. Tensor contents are caller preconditions, not support-query reads. Bias=(N) or None; output is disjoint from every operand. None is canonical absence; zero-length placeholder tensors belong only to the compatibility ABI. Pinned NVIDIA requires SM80+, K%128=0, groups -1/32/64/128, bounded Int32 indexing and the original contiguous/alignment restrictions. All three native operations retain capture_safe=false and explicit host replay; GEMM uses aligned external workspace with per-call lock reset."
+}

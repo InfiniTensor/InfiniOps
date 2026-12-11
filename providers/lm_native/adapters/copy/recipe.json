@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "revision": "1ca4777610d77e9063fffdb975ab35da8466104d",
+  "default_enabled": true,
+  "native_inputs": {
+    "src/native/cuda/ops/copy/kernel.h": "add8f72afe60215dd86f52d08bfd8930d67829f384eb56e0d9f244e210f0d898",
+    "src/native/cuda/nvidia/ops/copy/kernel.h": "3674aa16ef06982290425844e4de49a21d7b2405b0b79207180f994b9838220c",
+    "src/native/cuda/ops/copy/kernel.cuh": "0da2d3ac9569fd00a206ed653428e639a9a0adaf931aeec4312115699e468d75",
+    "src/native/cuda/device_buffer.h": "2bbbe6e434c0ee8aa61635fb5ec9d4cf000b07be7bc6dd68b11d1154aa005f78"
+  }
+}

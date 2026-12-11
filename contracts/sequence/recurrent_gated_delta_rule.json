@@ -1,0 +1,78 @@
+{
+  "id": "infini.recurrent_gated_delta_rule",
+  "version": 1,
+  "cpp_name": "RecurrentGatedDeltaRule",
+  "functional_name": "recurrent_gated_delta_rule",
+  "overload": "Sequence.IndexedOrSeparateState.out",
+  "tensors": [
+    {
+      "name": "q",
+      "access": "read"
+    },
+    {
+      "name": "k",
+      "access": "read"
+    },
+    {
+      "name": "v",
+      "access": "read"
+    },
+    {
+      "name": "g",
+      "access": "read"
+    },
+    {
+      "name": "beta",
+      "access": "read"
+    },
+    {
+      "name": "initial_state",
+      "access": "readwrite"
+    },
+    {
+      "name": "initial_state_indices",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "final_state_indices",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "out",
+      "access": "write"
+    },
+    {
+      "name": "final_state",
+      "access": "write",
+      "optional": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "use_qk_l2norm",
+      "type": "bool",
+      "default": false
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/gated_delta_rule_v1.h",
+    "symbol": "infini::ops::rules::recurrent_gated_delta_rule",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "For each value head, select key head floor(hv/(Hv/Hk)). Optionally normalize Q and K by sqrt(sum(squares)+1e-6). At each token compute S_decay=exp(g)*S, delta=beta*(V-S_decay*K), S_next=S_decay+delta*K.T, and O=S_next*Q/sqrt(Dk). State layout is pool,Hv,Dv,Dk. Data/output/final-state share F16/BF16/F32; gates use an independently selected floating dtype. The pinned path keeps working state in FP32 and rounds output and committed state to data dtype. Chunk working state is not rounded between tokens; splitting calls can introduce additional state rounding. Exact V/output alias is permitted; Q/K/output overlap is forbidden.",
+  "limits": "Q/K=(B,T,Hk,Dk), V/out=(B,T,Hv,Dv), gates=(B,T,Hv), state=(P,Hv,Dv,Dk), Hv is a positive multiple of Hk. Separate final=(requests,Hv,Dv,Dk). NVIDIA requires Dk=Dv=64/128 and contiguous inner data dimensions/index vectors; recurrent requires T1, chunk accepts dense or packed physical B1 and retains its explicit positive chunk_size hint and FP32 workspace. Indices and packed boundaries use independently selected I32/I64 storage. Valid request ranges must not overlap in output; valid indexed writes are unique and may alias only that request's own initial state, never another request's live input. Negative/out-of-range slots or malformed individual packed ranges preserve that request's output and state, matching the pinned skip behavior; this does not make overlapping valid requests race-safe. Device contents are read at execution, not scanned by support queries. Final destination is exactly one of indexed pool writes or a separate final tensor. Exact initial/final view alias is permitted only with matching per-request read/write ownership. State/output padding and unused slots are preserved. Original host replay remains; no capture eligibility, implicit CPU/DSL fallback or dtype conversion is added."
+}

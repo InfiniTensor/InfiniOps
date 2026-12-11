@@ -1,0 +1,16 @@
+{
+  "id": "infini.row_l2_normalize",
+  "version": 1,
+  "cpp_name": "RowL2Normalize",
+  "functional_name": "row_l2_normalize",
+  "overload": "Matrix.eps.out",
+  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+  "attributes": [{"name": "eps", "type": "double", "default": 0.0}],
+  "rule": {"header": "infini/ops/rules/row_l2_normalize_v1.h", "symbol": "infini::ops::rules::row_l2_normalize", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "For each row, compute the sum of squares and square root in float32. Round the norm and epsilon to the tensor storage type before computing the denominator max(norm, epsilon), preserving NaN norm. Divide each element by that denominator in float32 and round to the output dtype. A zero row with zero epsilon yields NaNs.",
+  "limits": "Inputs and outputs are rank-two tensors with identical shape and dtype. Epsilon is a finite nonnegative preparation attribute. Empty tensors do not write storage. A provider may require contiguous aligned storage. The fixed release includes only a CPU implementation."
+}

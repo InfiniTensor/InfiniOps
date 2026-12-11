@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "contract": {
+    "id": "infini.reshape_and_cache_flash",
+    "version": 1,
+    "overload": "Tokens.Slots.InplaceCache"
+  },
+  "public_class": "ReshapeAndCacheFlash",
+  "frozen_header_sha256": "c16bbaddcc658c31e8825ec4efbf78e88f28481e3a77e54e2d946419b7936152",
+  "canonical_prepare_overload": 0,
+  "default_implementation_index": 0,
+  "provider_qualification": {
+    "header": "attention/qualification.h",
+    "symbol": "infini::ops::compat::native_qualification::reshape_and_cache_flash_v1",
+    "version": 1,
+    "check_native_support": true
+  },
+  "overloads": [
+    {
+      "arguments": [
+        {
+          "type": "Tensor",
+          "name": "key"
+        },
+        {
+          "type": "Tensor",
+          "name": "value"
+        },
+        {
+          "type": "Tensor",
+          "name": "slot_mapping"
+        },
+        {
+          "type": "Tensor",
+          "name": "k_scale"
+        },
+        {
+          "type": "Tensor",
+          "name": "v_scale"
+        },
+        {
+          "type": "std::string",
+          "name": "kv_cache_dtype"
+        },
+        {
+          "type": "Tensor",
+          "name": "key_cache"
+        },
+        {
+          "type": "Tensor",
+          "name": "value_cache"
+        }
+      ],
+      "canonical_arguments": {
+        "key": "key",
+        "value": "value",
+        "slot_mapping": "slot_mapping",
+        "key_cache": "key_cache",
+        "value_cache": "value_cache"
+      },
+      "canonical_attributes": {},
+      "derived_arguments": {
+        "k_scale": {
+          "symbol": "infini::ops::compat::native_qualification::cache_auto_scale_v1",
+          "inputs": [
+            "key"
+          ]
+        },
+        "v_scale": {
+          "symbol": "infini::ops::compat::native_qualification::cache_auto_scale_v1",
+          "inputs": [
+            "key"
+          ]
+        },
+        "kv_cache_dtype": {
+          "symbol": "infini::ops::compat::native_qualification::cache_auto_mode_v1",
+          "inputs": [
+            "key"
+          ]
+        }
+      },
+      "execution": "native_overload"
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "id": "infini.max_pool2d_backward",
+  "version": 1,
+  "cpp_name": "MaxPool2dBackward",
+  "functional_name": "max_pool2d_backward",
+  "overload": "Spatial.SavedIndices.out",
+  "tensors": [
+    {"name": "grad_out", "access": "read"}, {"name": "input", "access": "read"},
+    {"name": "indices", "access": "read"}, {"name": "grad_input", "access": "write"}
+  ],
+  "attributes": [
+    {"name": "kernel", "type": "std::vector<int64_t>", "default": [1, 1]},
+    {"name": "stride", "type": "std::vector<int64_t>", "default": []},
+    {"name": "padding", "type": "std::vector<int64_t>", "default": [0, 0]},
+    {"name": "dilation", "type": "std::vector<int64_t>", "default": [1, 1]},
+    {"name": "ceil_mode", "type": "bool", "default": false}
+  ],
+  "rule": {"header": "infini/ops/rules/max_pool2d_backward_v1.h", "symbol": "infini::ops::rules::max_pool2d_backward", "version": 1},
+  "dtypes": ["float32", "int64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Initialize grad_input to zero and sum FP32 grad_out values into the corresponding saved spatial index within each input plane. Repeated indices from overlapping windows accumulate.",
+  "limits": "FP32 NCHW input and gradients with forward-compatible geometry. INT64 indices must have been produced by the matching MaxPool2d forward with a valid winner in every window. The writable gradient is disjoint from all inputs. Providers qualify shape, layout and supported pooling attributes."
+}
