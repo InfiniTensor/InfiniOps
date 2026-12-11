@@ -46,8 +46,8 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
                           Tensor initial_state,
                           const std::optional<Tensor> initial_state_indices,
                           const std::optional<Tensor> final_state_indices,
-                          Tensor out, std::optional<Tensor> final_state,
-                          bool use_qk_l2norm)
+                          bool use_qk_l2norm, Tensor out,
+                          std::optional<Tensor> final_state)
       : norm_(use_qk_l2norm),
         metadata_{q,
                   k,
@@ -100,8 +100,8 @@ class RecurrentGatedDeltaRule : public Operator<RecurrentGatedDeltaRule> {
                           Tensor initial_state,
                           const std::optional<Tensor> initial_state_indices,
                           const std::optional<Tensor> final_state_indices,
-                          Tensor out, std::optional<Tensor> final_state,
-                          bool use_qk_l2norm) const = 0;
+                          bool use_qk_l2norm, Tensor out,
+                          std::optional<Tensor> final_state) const = 0;
 
   // Packed form. A provider that does not implement it keeps this default,
   // which takes no packed call: dispatch must not select it for one.

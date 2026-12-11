@@ -18,9 +18,9 @@ class PackedRecurrentGatedDeltaRule
   void operator()(const Tensor q, const Tensor k, const Tensor v,
                   const Tensor g, const Tensor beta, Tensor initial_state,
                   const std::optional<Tensor> initial_state_indices,
-                  const std::optional<Tensor> final_state_indices, Tensor out,
-                  std::optional<Tensor> final_state,
-                  bool use_qk_l2norm) const override {
+                  const std::optional<Tensor> final_state_indices,
+                  bool use_qk_l2norm, Tensor out,
+                  std::optional<Tensor> final_state) const override {
     assert(false &&
            "the Triton RecurrentGatedDeltaRule provider implements the packed "
            "form only");

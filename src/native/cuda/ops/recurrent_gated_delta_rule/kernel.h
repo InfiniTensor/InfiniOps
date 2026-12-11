@@ -57,11 +57,11 @@ class CudaRecurrentGatedDeltaRule : public RecurrentGatedDeltaRule {
                               Tensor initial_state,
                               const std::optional<Tensor> initial_state_indices,
                               const std::optional<Tensor> final_state_indices,
-                              Tensor out, std::optional<Tensor> final_state,
-                              bool use_qk_l2norm)
+                              bool use_qk_l2norm, Tensor out,
+                              std::optional<Tensor> final_state)
       : RecurrentGatedDeltaRule(q, k, v, g, beta, initial_state,
-                                initial_state_indices, final_state_indices, out,
-                                final_state, use_qk_l2norm) {
+                                initial_state_indices, final_state_indices,
+                                use_qk_l2norm, out, final_state) {
     if (q.shape()[1] != 1 || v.shape()[3] != D_ || (D_ != 64 && D_ != 128))
       throw std::invalid_argument(
           "recurrent delta kernels require T1 and Dk=Dv64/128");
@@ -115,9 +115,9 @@ class CudaRecurrentGatedDeltaRule : public RecurrentGatedDeltaRule {
   void operator()(const Tensor q, const Tensor k, const Tensor v,
                   const Tensor g, const Tensor beta, Tensor initial_state,
                   const std::optional<Tensor> initial_state_indices,
-                  const std::optional<Tensor> final_state_indices, Tensor out,
-                  std::optional<Tensor> final_state,
-                  bool use_qk_l2norm) const override {
+                  const std::optional<Tensor> final_state_indices,
+                  bool use_qk_l2norm, Tensor out,
+                  std::optional<Tensor> final_state) const override {
     const Views views{q,
                       k,
                       v,
