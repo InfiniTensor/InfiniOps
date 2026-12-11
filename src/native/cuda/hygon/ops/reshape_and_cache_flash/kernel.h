@@ -13,6 +13,7 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kHygon>
  public:
   using CudaReshapeAndCacheFlash<
       Runtime<Device::Type::kHygon>>::CudaReshapeAndCacheFlash;
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

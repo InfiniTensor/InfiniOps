@@ -43,6 +43,11 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
  public:
   static constexpr bool kAutomaticDefault = true;
 
+  static bool SupportsPageSize(const Tensor cache) {
+    return cache.size(1) % 256 == 0 ||
+           (cache.device().type() == Device::Type::kHygon && cache.size(1) == 64);
+  }
+
   // Common metadata contract only; each provider retains its own qualification.
   // Null storage is legal for planning, but never for a nonempty invocation.
   template <typename Lengths>
@@ -136,7 +141,7 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
     if (block_table) {
       if (block_table->ndim() != 2 || block_table->size(0) != q.size(0) ||
           block_table->dtype() != DataType::kInt32 ||
-          !block_table->IsContiguous() || k_cache.size(1) % 256 != 0)
+          !block_table->IsContiguous() || !SupportsPageSize(k_cache))
         return false;
     } else if (!cache_batch_idx && k_cache.size(0) < q.size(0))
       return false;
@@ -421,9 +426,9 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
     if (has_block_table_) {
       assert(block_table->ndim() == 2 && block_table->size(0) == batch_size_ &&
              block_table_dtype_ == DataType::kInt32 &&
-             block_table->IsContiguous() && k_cache.size(1) % 256 == 0 &&
+             block_table->IsContiguous() && SupportsPageSize(k_cache) &&
              "`FlashAttnWithKvcache` requires a contiguous int32 block table "
-             "and page size divisible by 256");
+             "and a supported page size");
     } else {
       assert((has_cache_batch_idx_ || k_cache.size(0) >= batch_size_) &&
              "`FlashAttnWithKvcache` cache batch is too small");

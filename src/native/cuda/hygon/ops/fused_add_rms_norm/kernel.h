@@ -43,6 +43,7 @@ class Operator<FusedAddRmsNorm, Device::Type::kHygon>
  public:
   using Base = CudaFusedAddRmsNorm<Runtime<Device::Type::kHygon>>;
   using Base::Base;
+  bool capture_safe() const override { return true; }
 
   void operator()(Tensor input, Tensor residual,
                   const std::optional<Tensor> weight,
