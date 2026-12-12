@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -206,30 +207,102 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
   if (!enabled_) return;
 
   std::lock_guard<std::mutex> lock(mutex_);
+
+  // Cross-process lock: serialize the read-merge-write critical section
+  // against other processes writing the same cache file. The lock file lives
+  // next to the cache so it survives the atomic rename of the cache itself.
+  const std::string lock_path = json_path_ + ".lock";
+  const int lock_fd = ::open(lock_path.c_str(), O_CREAT | O_RDWR, 0644);
+  if (lock_fd >= 0) {
+    while (::flock(lock_fd, LOCK_EX) != 0) {
+      if (errno != EINTR) break;
+    }
+  }
+
   CacheKey key{std::string{operator_name}, device, signature};
   cache_[key] = best_index;
   FlushToDiskLocked();
+
+  if (lock_fd >= 0) {
+    ::flock(lock_fd, LOCK_UN);
+    ::close(lock_fd);
+  }
 }
 
-void TuningManager::FlushToDiskLocked() const {
-  std::ofstream out(json_path_, std::ios::trunc);
-  if (!out.is_open()) {
-    std::cerr << "[TuningManager] Warning: cannot write tuning cache to "
-              << json_path_ << std::endl;
+void TuningManager::MergeFromDiskLocked() const {
+  std::ifstream in(json_path_);
+  if (!in.is_open()) return;
+
+  Json root = Json::parse(in, nullptr, false);
+  const Json* version = FindMember(root, "version");
+  const Json* entries = FindMember(root, "entries");
+  if (root.is_discarded() || !version || !IsInteger(*version) || !entries ||
+      !entries->is_array()) {
     return;
   }
 
-  Json entries = Json::array();
-  for (const auto& [key, best_implementation] : cache_) {
-    entries.push_back(
-        {{"operator", key.operator_name},
-         {"device", std::string{Device::StringFromType(key.device)}},
-         {"signature", SignatureToJson(key.signature)},
-         {"best_implementation", best_implementation}});
+  if (version->get<int>() != kTuningCacheVersion) return;
+
+  for (const auto& entry : *entries) {
+    const Json* operator_name = FindMember(entry, "operator");
+    const Json* device_name = FindMember(entry, "device");
+    const Json* signature_json = FindMember(entry, "signature");
+    const Json* best_implementation = FindMember(entry, "best_implementation");
+    if (!operator_name || !operator_name->is_string() || !device_name ||
+        !device_name->is_string() || !signature_json || !best_implementation ||
+        !IsInteger(*best_implementation)) {
+      continue;
+    }
+
+    auto device = DeviceTypeFromString(
+        device_name->get_ref<const std::string&>(), AllDeviceTypes{});
+    auto signature = SignatureFromJson(*signature_json);
+    if (!device.has_value() || !signature.has_value()) {
+      continue;
+    }
+
+    CacheKey key{operator_name->get_ref<const std::string&>(), *device,
+                 std::move(*signature)};
+    // Entries only present on disk (written by another process) survive;
+    // on conflict the in-memory value wins.
+    cache_.emplace(std::move(key), best_implementation->get<std::size_t>());
+  }
+}
+
+void TuningManager::FlushToDiskLocked() const {
+  // Merge-on-write: re-read the on-disk cache so entries recorded by other
+  // processes survive this write; in-memory values win on conflict.
+  MergeFromDiskLocked();
+
+  // Atomic write: dump to a sibling temp file, then rename over the target so
+  // a crash mid-write cannot leave a truncated or corrupt tuning.json behind.
+  const std::string tmp_path = json_path_ + ".tmp";
+  {
+    std::ofstream out(tmp_path, std::ios::trunc);
+    if (!out.is_open()) {
+      std::cerr << "[TuningManager] Warning: cannot write tuning cache to "
+                << tmp_path << std::endl;
+      return;
+    }
+
+    Json entries = Json::array();
+    for (const auto& [key, best_implementation] : cache_) {
+      entries.push_back(
+          {{"operator", key.operator_name},
+           {"device", std::string{Device::StringFromType(key.device)}},
+           {"signature", SignatureToJson(key.signature)},
+           {"best_implementation", best_implementation}});
+    }
+
+    Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
+    out << root.dump(2) << '\n';
   }
 
-  Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
-  out << root.dump(2) << '\n';
+  if (std::rename(tmp_path.c_str(), json_path_.c_str()) != 0) {
+    std::cerr << "[TuningManager] Warning: cannot replace tuning cache at "
+              << json_path_ << std::endl;
+    return;
+  }
 }
 
 }  // namespace infini::ops
