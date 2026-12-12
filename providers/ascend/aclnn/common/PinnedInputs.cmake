@@ -1,5 +1,15 @@
 include_guard(GLOBAL)
 
+function(infiniops_overlay_ascend_aclnn_workspace destination)
+  # The caller must first verify the original 1ca4777 input. Apply this
+  # provider-local Release-safety adaptation only in the build tree.
+  set(_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+  configure_file("${_root}/workspace_pool_pinned.h"
+    "${destination}/native/ascend/workspace_pool_.h" COPYONLY)
+  configure_file("${_root}/workspace_pool.h"
+    "${destination}/native/ascend/workspace_pool.h" COPYONLY)
+endfunction()
+
 function(infiniops_stage_ascend_aclnn_inputs native_source destination)
   # Use the same private descriptor and workspace closure from 1ca4777 in
   # standalone and compatibility builds.
@@ -16,8 +26,13 @@ function(infiniops_stage_ascend_aclnn_inputs native_source destination)
     if(NOT _actual STREQUAL _expected)
       message(FATAL_ERROR "Fixed Ascend ACLNN source hash mismatch: ${_path}")
     endif()
-    configure_file("${_input}" "${destination}/${_path}" COPYONLY)
+    if(_path STREQUAL "native/ascend/workspace_pool_.h")
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_input}")
+    else()
+      configure_file("${_input}" "${destination}/${_path}" COPYONLY)
+    endif()
   endforeach()
+  infiniops_overlay_ascend_aclnn_workspace("${destination}")
 endfunction()
 
 function(infiniops_ascend_aclnn_libraries output toolkit)
@@ -37,5 +52,5 @@ function(infiniops_ascend_aclnn_libraries output toolkit)
     message(FATAL_ERROR "Ascend ACLNN packages must select the same CANN libraries")
   endif()
   set_property(GLOBAL PROPERTY INFINIOPS_ASCEND_ACLNN_LIBRARIES "${_identity}")
-  set(${output} "${_libraries}" PARENT_SCOPE)
+  set(${output} "${_libraries};${CMAKE_DL_LIBS}" PARENT_SCOPE)
 endfunction()

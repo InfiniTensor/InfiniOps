@@ -56,16 +56,18 @@ execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/impor
 if(NOT _pilot_result EQUAL 0)
   message(FATAL_ERROR "Ascend pilot source hash verification failed")
 endif()
+include("${PROJECT_SOURCE_DIR}/providers/ascend/aclnn/common/PinnedInputs.cmake")
+infiniops_overlay_ascend_aclnn_workspace("${_pilot_native}")
 file(STRINGS "${_pilot_native}/cmake-dependencies.txt" _pilot_source_dependencies)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_LIST_DIR}/import_native.py" "${CMAKE_CURRENT_LIST_DIR}/native-inputs.json"
   ${_pilot_source_dependencies})
 if(InfiniRT_WITH_ASCEND)
-  include("${PROJECT_SOURCE_DIR}/providers/ascend/aclnn/common/PinnedInputs.cmake")
   infiniops_ascend_aclnn_libraries(_pilot_aclnn_libraries "${ASCEND_PILOT_CANN}")
 else()
   set(_pilot_aclnn_libraries "${ASCEND_PILOT_CANN}/lib64/libascendcl.so"
-    "${ASCEND_PILOT_CANN}/lib64/libnnopbase.so" "${ASCEND_PILOT_CANN}/lib64/libopapi.so")
+    "${ASCEND_PILOT_CANN}/lib64/libnnopbase.so" "${ASCEND_PILOT_CANN}/lib64/libopapi.so"
+    ${CMAKE_DL_LIBS})
 endif()
 infiniops_add_provider_package(NAME ascend_pilot
   ROOT "${CMAKE_CURRENT_LIST_DIR}" LANGUAGES CXX SOURCES ${_pilot_sources}

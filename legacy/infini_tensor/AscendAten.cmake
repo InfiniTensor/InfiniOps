@@ -26,5 +26,6 @@ function(infiniops_attach_infinitensor_ascend_bridge target)
   endforeach()
   target_link_libraries(${target} PRIVATE
     "${INFINIOPS_ASCEND_TORCH_CANN}/lib64/libopapi.so"
-    "${INFINIOPS_ASCEND_TORCH_CANN}/lib64/libascendcl.so")
+    "${INFINIOPS_ASCEND_TORCH_CANN}/lib64/libascendcl.so"
+    ${CMAKE_DL_LIBS})
 endfunction()
