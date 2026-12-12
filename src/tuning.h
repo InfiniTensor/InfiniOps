@@ -12,6 +12,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 #include "data_type.h"
 #include "device.h"
 #include "tensor.h"
@@ -158,7 +162,7 @@ class TuningManager {
 
   void FlushToDiskLocked() const;
 
-  std::unordered_map<CacheKey, std::size_t, CacheKeyHash> cache_;
+  void MergeFromDiskLocked() const;
 
   bool enabled_{false};
 
@@ -169,6 +173,8 @@ class TuningManager {
   int repeat_count_{kDefaultRepeatCount};
 
   mutable std::mutex mutex_;
+
+  mutable std::unordered_map<CacheKey, std::size_t, CacheKeyHash> cache_;
 };
 
 }  // namespace infini::ops
