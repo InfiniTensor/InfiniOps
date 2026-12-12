@@ -46,8 +46,8 @@ The archived InfiniTensor compute scenario passed Graph and eager runs with
 identical output digests across 100 iterations. The Graph run recorded
 20 captures and 80 replays.
 
-The supplementary standalone F43 protocol reported the same five storage
-mismatches with the original and patched F43 workspace headers under
-identical conditions. These were the FP32 and INT32 Add, Mul, Cat and Matmul
-cases. All four standalone RMSNorm cases passed in both builds. The tested
-capture scope is one context and stream with serialized execution.
+The supplementary F43 protocol passed all nine cases in the initialized
+InfiniTensor runtime. Direct shared-object loading without torch_npu
+initialization left five outputs unchanged with both the original and the
+patched workspace headers. See the [protocol runner](../ascend_f43/) for
+reproduction and the host runtime boundary.
