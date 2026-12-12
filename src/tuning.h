@@ -12,6 +12,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 #include "data_type.h"
 #include "device.h"
 #include "tensor.h"
@@ -118,6 +122,16 @@ class TuningManager {
   void Record(std::string_view operator_name, Device::Type device,
               const TuningSignature& signature, std::size_t best_index);
 
+  // Optional plausibility gate. When set, cached and recorded implementation
+  // indices are checked through this callback; entries failing it are rejected
+  // with a warning instead of being silently adopted. The library scheduling
+  // path never installs a validator, so default behavior is unchanged.
+  using PlausibilityValidator =
+      std::function<bool(std::string_view operator_name, Device::Type device,
+                         std::size_t best_index)>;
+
+  void SetPlausibilityValidator(PlausibilityValidator validator);
+
   bool IsEnabled() const { return enabled_; }
 
   int warmup_count() const { return warmup_count_; }
@@ -146,6 +160,21 @@ class TuningManager {
     }
   };
 
+  // A cached implementation index plus its provenance. Entries loaded from
+  // caches written before integrity checking have empty provenance fields and
+  // legacy set to true.
+  struct CacheValue {
+    std::size_t best_index{0};
+
+    // Who recorded this entry (host:pid tag) and why. Empty for legacy
+    // entries and for entries whose cache file carried no provenance.
+    std::string writer;
+    std::int64_t timestamp{0};  // Unix seconds; 0 for unknown.
+    std::string reason;
+
+    bool legacy{false};
+  };
+
   struct CacheKeyHash {
     std::size_t operator()(const CacheKey& key) const {
       std::size_t hash = 0;
@@ -158,7 +187,7 @@ class TuningManager {
 
   void FlushToDiskLocked() const;
 
-  std::unordered_map<CacheKey, std::size_t, CacheKeyHash> cache_;
+  void MergeFromDiskLocked() const;
 
   bool enabled_{false};
 
@@ -169,6 +198,16 @@ class TuningManager {
   int repeat_count_{kDefaultRepeatCount};
 
   mutable std::mutex mutex_;
+
+  mutable std::unordered_map<CacheKey, CacheValue, CacheKeyHash> cache_;
+
+  // Optional plausibility gate installed by the embedder; never set by the
+  // library scheduling path itself.
+  PlausibilityValidator plausibility_validator_;
+
+  // Counters for cache-entry acceptance outcomes, reported on load.
+  mutable std::size_t rejected_entries_{0};
+  mutable std::size_t legacy_entries_{0};
 };
 
 }  // namespace infini::ops

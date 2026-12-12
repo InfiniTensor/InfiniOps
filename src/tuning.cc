@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdint>
 #include <cstdlib>
+#include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -109,6 +113,138 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
   return parsed;
 }
 
+// FNV-1a over a canonical serialization of the entry fields. Not
+// cryptographic: it detects accidental corruption and casual tampering of the
+// cache file, which is what issue #1077 asks for, without pulling in a crypto
+// dependency.
+constexpr std::uint64_t kFnv1aOffsetBasis = 14695981039346656037ULL;
+constexpr std::uint64_t kFnv1aPrime = 1099511628211ULL;
+
+std::string EntryChecksum(std::string_view operator_name, Device::Type device,
+                          const Json& canonical_signature,
+                          std::size_t best_index) {
+  std::string payload{operator_name};
+  payload += '\0';
+  payload += Device::StringFromType(device);
+  payload += '\0';
+  payload += canonical_signature.dump();
+  payload += '\0';
+  payload += std::to_string(best_index);
+
+  std::uint64_t hash = kFnv1aOffsetBasis;
+  for (const unsigned char byte : payload) {
+    hash ^= byte;
+    hash *= kFnv1aPrime;
+  }
+
+  char buffer[17];
+  std::snprintf(buffer, sizeof(buffer), "%016llx",
+                static_cast<unsigned long long>(hash));
+  return buffer;
+}
+
+// One fully parsed cache-file entry, expressed in public types so the parsing
+// helpers can live outside the TuningManager class.
+struct ParsedEntry {
+  std::string operator_name;
+  Device::Type device{Device::Type::kCpu};
+  TuningSignature signature;
+  std::size_t best_index{0};
+
+  bool legacy{false};
+  std::string writer;
+  std::int64_t timestamp{0};
+  std::string reason;
+};
+
+// Parses one entry from a tuning cache file. Returns nullopt when the entry is
+// malformed, fails its integrity checksum, or fails the plausibility
+// validator; malformed and rejected entries are counted and reported.
+std::optional<ParsedEntry> ParseCacheEntry(
+    const Json& entry, const TuningManager::PlausibilityValidator& validator,
+    std::size_t& rejected_entries, std::size_t& legacy_entries) {
+  const Json* operator_name = FindMember(entry, "operator");
+  const Json* device_name = FindMember(entry, "device");
+  const Json* signature_json = FindMember(entry, "signature");
+  const Json* best_implementation = FindMember(entry, "best_implementation");
+  if (!operator_name || !operator_name->is_string() || !device_name ||
+      !device_name->is_string() || !signature_json || !best_implementation ||
+      !IsInteger(*best_implementation)) {
+    return std::nullopt;
+  }
+
+  auto device = DeviceTypeFromString(
+      device_name->get_ref<const std::string&>(), AllDeviceTypes{});
+  auto signature = SignatureFromJson(*signature_json);
+  if (!device.has_value() || !signature.has_value()) {
+    return std::nullopt;
+  }
+
+  ParsedEntry parsed;
+  parsed.operator_name = operator_name->get_ref<const std::string&>();
+  parsed.device = *device;
+  parsed.signature = std::move(*signature);
+  parsed.best_index = best_implementation->get<std::size_t>();
+
+  // Integrity: entries carrying a checksum must match it; entries without one
+  // are accepted as-is and flagged as legacy (pre-integrity cache format).
+  const Json* integrity = FindMember(entry, "integrity");
+  if (integrity && integrity->is_string()) {
+    const std::string expected =
+        EntryChecksum(parsed.operator_name, parsed.device,
+                      SignatureToJson(parsed.signature), parsed.best_index);
+    if (integrity->get_ref<const std::string&>() != expected) {
+      std::cerr << "[TuningManager] Warning: rejecting tuning entry for '"
+                << parsed.operator_name
+                << "' with mismatched integrity checksum" << std::endl;
+      ++rejected_entries;
+      return std::nullopt;
+    }
+  } else {
+    parsed.legacy = true;
+    ++legacy_entries;
+  }
+
+  // Provenance is optional; entries without it keep the defaults.
+  const Json* provenance = FindMember(entry, "provenance");
+  if (provenance && provenance->is_object()) {
+    const Json* writer = FindMember(*provenance, "writer");
+    if (writer && writer->is_string()) {
+      parsed.writer = writer->get_ref<const std::string&>();
+    }
+    const Json* timestamp = FindMember(*provenance, "timestamp");
+    if (timestamp && IsInteger(*timestamp)) {
+      parsed.timestamp = timestamp->get<std::int64_t>();
+    }
+    const Json* reason = FindMember(*provenance, "reason");
+    if (reason && reason->is_string()) {
+      parsed.reason = reason->get_ref<const std::string&>();
+    }
+  }
+
+  if (validator && !validator(parsed.operator_name, parsed.device,
+                              parsed.best_index)) {
+    std::cerr << "[TuningManager] Warning: rejecting tuning entry for '"
+              << parsed.operator_name
+              << "' that failed plausibility validation" << std::endl;
+    ++rejected_entries;
+    return std::nullopt;
+  }
+
+  return parsed;
+}
+
+std::string ProcessWriterTag() {
+  std::string tag = "pid:";
+  char host[256];
+  if (::gethostname(host, sizeof(host)) == 0) {
+    tag += host;
+    tag += ':';
+  }
+  tag += std::to_string(::getpid());
+  return tag;
+}
+
 }  // namespace
 
 TuningManager& TuningManager::Instance() {
@@ -132,12 +268,19 @@ void TuningManager::InitializeFromEnvironment() {
   LoadTuningCache(path && *path ? path : kDefaultTuningPath);
 }
 
+void TuningManager::SetPlausibilityValidator(PlausibilityValidator validator) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  plausibility_validator_ = std::move(validator);
+}
+
 void TuningManager::LoadTuningCache(const std::string& json_path) {
   std::lock_guard<std::mutex> lock(mutex_);
 
   cache_.clear();
   json_path_ = json_path;
   enabled_ = true;
+  rejected_entries_ = 0;
+  legacy_entries_ = 0;
 
   std::ifstream file(json_path);
   if (!file.is_open()) return;
@@ -161,30 +304,32 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
   }
 
   for (const auto& entry : *entries) {
-    const Json* operator_name = FindMember(entry, "operator");
-    const Json* device_name = FindMember(entry, "device");
-    const Json* signature_json = FindMember(entry, "signature");
-    const Json* best_implementation = FindMember(entry, "best_implementation");
-    if (!operator_name || !operator_name->is_string() || !device_name ||
-        !device_name->is_string() || !signature_json || !best_implementation ||
-        !IsInteger(*best_implementation)) {
+    auto parsed = ParseCacheEntry(entry, plausibility_validator_,
+                                  rejected_entries_, legacy_entries_);
+    if (!parsed.has_value()) {
       continue;
     }
 
-    auto device = DeviceTypeFromString(
-        device_name->get_ref<const std::string&>(), AllDeviceTypes{});
-    auto signature = SignatureFromJson(*signature_json);
-    if (!device.has_value() || !signature.has_value()) {
-      continue;
-    }
-
-    CacheKey key{operator_name->get_ref<const std::string&>(), *device,
-                 std::move(*signature)};
-    cache_[std::move(key)] = best_implementation->get<std::size_t>();
+    CacheKey key{std::move(parsed->operator_name), parsed->device,
+                 std::move(parsed->signature)};
+    CacheValue value;
+    value.best_index = parsed->best_index;
+    value.writer = std::move(parsed->writer);
+    value.timestamp = parsed->timestamp;
+    value.reason = std::move(parsed->reason);
+    value.legacy = parsed->legacy;
+    cache_[std::move(key)] = std::move(value);
   }
 
   std::cout << "[TuningManager] Loaded " << cache_.size()
-            << " tuning entries from " << json_path << std::endl;
+            << " tuning entries from " << json_path;
+  if (legacy_entries_ > 0) {
+    std::cout << " (" << legacy_entries_ << " legacy)";
+  }
+  if (rejected_entries_ > 0) {
+    std::cout << ", rejected " << rejected_entries_;
+  }
+  std::cout << std::endl;
 }
 
 std::optional<std::size_t> TuningManager::Lookup(
@@ -197,7 +342,7 @@ std::optional<std::size_t> TuningManager::Lookup(
   auto iterator = cache_.find(key);
   if (iterator == cache_.end()) return std::nullopt;
 
-  return iterator->second;
+  return iterator->second.best_index;
 }
 
 void TuningManager::Record(std::string_view operator_name, Device::Type device,
@@ -206,30 +351,117 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
   if (!enabled_) return;
 
   std::lock_guard<std::mutex> lock(mutex_);
-  CacheKey key{std::string{operator_name}, device, signature};
-  cache_[key] = best_index;
-  FlushToDiskLocked();
-}
 
-void TuningManager::FlushToDiskLocked() const {
-  std::ofstream out(json_path_, std::ios::trunc);
-  if (!out.is_open()) {
-    std::cerr << "[TuningManager] Warning: cannot write tuning cache to "
-              << json_path_ << std::endl;
+  if (plausibility_validator_ &&
+      !plausibility_validator_(operator_name, device, best_index)) {
+    std::cerr << "[TuningManager] Warning: ignoring implausible tuning record "
+              << "for '" << operator_name << "'" << std::endl;
     return;
   }
 
-  Json entries = Json::array();
-  for (const auto& [key, best_implementation] : cache_) {
-    entries.push_back(
-        {{"operator", key.operator_name},
-         {"device", std::string{Device::StringFromType(key.device)}},
-         {"signature", SignatureToJson(key.signature)},
-         {"best_implementation", best_implementation}});
+  // Cross-process lock: serialize the read-merge-write critical section
+  // against other processes writing the same cache file. The lock file lives
+  // next to the cache so it survives the atomic rename of the cache itself.
+  const std::string lock_path = json_path_ + ".lock";
+  const int lock_fd = ::open(lock_path.c_str(), O_CREAT | O_RDWR, 0644);
+  if (lock_fd >= 0) {
+    while (::flock(lock_fd, LOCK_EX) != 0) {
+      if (errno != EINTR) break;
+    }
   }
 
-  Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
-  out << root.dump(2) << '\n';
+  CacheKey key{std::string{operator_name}, device, signature};
+  CacheValue value;
+  value.best_index = best_index;
+  value.writer = ProcessWriterTag();
+  value.timestamp = static_cast<std::int64_t>(::time(nullptr));
+  value.reason = "benchmark";
+  cache_[key] = std::move(value);
+  FlushToDiskLocked();
+
+  if (lock_fd >= 0) {
+    ::flock(lock_fd, LOCK_UN);
+    ::close(lock_fd);
+  }
+}
+
+void TuningManager::MergeFromDiskLocked() const {
+  std::ifstream in(json_path_);
+  if (!in.is_open()) return;
+
+  Json root = Json::parse(in, nullptr, false);
+  const Json* version = FindMember(root, "version");
+  const Json* entries = FindMember(root, "entries");
+  if (root.is_discarded() || !version || !IsInteger(*version) || !entries ||
+      !entries->is_array()) {
+    return;
+  }
+
+  if (version->get<int>() != kTuningCacheVersion) return;
+
+  for (const auto& entry : *entries) {
+    auto parsed = ParseCacheEntry(entry, plausibility_validator_,
+                                  rejected_entries_, legacy_entries_);
+    if (!parsed.has_value()) {
+      continue;
+    }
+
+    CacheKey key{std::move(parsed->operator_name), parsed->device,
+                 std::move(parsed->signature)};
+    CacheValue value;
+    value.best_index = parsed->best_index;
+    value.writer = std::move(parsed->writer);
+    value.timestamp = parsed->timestamp;
+    value.reason = std::move(parsed->reason);
+    value.legacy = parsed->legacy;
+    // Entries only present on disk (written by another process) survive;
+    // on conflict the in-memory value wins.
+    cache_.emplace(std::move(key), std::move(value));
+  }
+}
+
+void TuningManager::FlushToDiskLocked() const {
+  // Merge-on-write: re-read the on-disk cache so entries recorded by other
+  // processes survive this write; in-memory values win on conflict.
+  MergeFromDiskLocked();
+
+  // Atomic write: dump to a sibling temp file, then rename over the target so
+  // a crash mid-write cannot leave a truncated or corrupt tuning.json behind.
+  const std::string tmp_path = json_path_ + ".tmp";
+  {
+    std::ofstream out(tmp_path, std::ios::trunc);
+    if (!out.is_open()) {
+      std::cerr << "[TuningManager] Warning: cannot write tuning cache to "
+                << tmp_path << std::endl;
+      return;
+    }
+
+    Json entries = Json::array();
+    for (const auto& [key, value] : cache_) {
+      const Json signature_json = SignatureToJson(key.signature);
+      Json entry{{"operator", key.operator_name},
+                 {"device", std::string{Device::StringFromType(key.device)}},
+                 {"signature", signature_json},
+                 {"best_implementation", value.best_index},
+                 {"integrity", EntryChecksum(key.operator_name, key.device,
+                                             signature_json, value.best_index)}};
+      if (!value.writer.empty()) {
+        entry["provenance"] = {{"writer", value.writer},
+                               {"timestamp", value.timestamp},
+                               {"reason", value.reason}};
+      }
+      entries.push_back(std::move(entry));
+    }
+
+    Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
+    out << root.dump(2) << '\n';
+  }
+
+  if (std::rename(tmp_path.c_str(), json_path_.c_str()) != 0) {
+    std::cerr << "[TuningManager] Warning: cannot replace tuning cache at "
+              << json_path_ << std::endl;
+    return;
+  }
 }
 
 }  // namespace infini::ops

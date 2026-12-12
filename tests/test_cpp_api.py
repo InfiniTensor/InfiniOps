@@ -170,6 +170,166 @@ def test_tuning_disabled_by_default(tmp_path):
         assert not cache_path.exists()
 
 
+def test_tuning_cache_multiprocess_concurrent_writes(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_concurrent", _TUNING_CONCURRENCY_SOURCE)
+    cache_path = tmp_path / "tuning.json"
+    process_count = 4
+    environment = os.environ.copy()
+    environment["INFINI_OPS_ENABLE_AUTO_TUNING"] = "1"
+    environment["INFINI_OPS_TUNING_PATH"] = str(cache_path)
+
+    # Each process records a distinct operator entry; without the file lock
+    # and merge-on-write, later writers would erase earlier entries.
+    processes = [
+        subprocess.Popen(
+            [str(binary), str(cache_path), str(index), str(process_count)],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        for index in range(process_count)
+    ]
+    for process in processes:
+        _, stderr = process.communicate()
+        assert process.returncode == 0, stderr.decode()
+
+    cache = json.loads(cache_path.read_text())
+    operators = {entry["operator"] for entry in cache["entries"]}
+    assert operators == {f"Op{index}" for index in range(process_count)}
+
+
+_TUNING_INTEGRITY_SOURCE = textwrap.dedent(
+    r"""
+    #include <tuning.h>
+
+    #include <string>
+
+    // Loads the cache given in argv[2] and looks up the "Add" entry. With the
+    // "validated" mode, a plausibility validator rejecting indices >= 64 is
+    // installed first.
+    int main(int argc, char** argv) {
+      if (argc != 4) {
+        return 2;
+      }
+      const std::string mode{argv[1]};
+
+      auto& manager = infini::ops::TuningManager::Instance();
+      if (mode == "validated") {
+        manager.SetPlausibilityValidator(
+            [](std::string_view, infini::ops::Device::Type,
+               std::size_t index) { return index < 64; });
+      }
+
+      manager.LoadTuningCache(argv[2]);
+
+      infini::ops::TuningSignature signature;
+      signature.tensors.push_back(
+          {{2, 3}, infini::ops::DataType::kFloat32});
+      signature.scalars.push_back(1.5);
+      const auto implementation = manager.Lookup(
+          "Add", infini::ops::Device::Type::kCpu, signature);
+
+      if (mode == "expect-hit") {
+        return implementation == std::optional<std::size_t>{7} ? 0 : 1;
+      }
+      if (mode == "expect-miss") {
+        return implementation.has_value() ? 1 : 0;
+      }
+      return 2;
+    }
+    """
+).lstrip()
+
+
+def test_tuning_cache_records_integrity_and_provenance(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_provenance", _TUNING_CACHE_SOURCE)
+    cache_path = tmp_path / "tuning.json"
+    environment = os.environ.copy()
+    environment["INFINI_OPS_ENABLE_AUTO_TUNING"] = "1"
+    environment["INFINI_OPS_TUNING_PATH"] = str(cache_path)
+
+    _run([str(binary), "initialize", str(cache_path)], env=environment)
+
+    cache = json.loads(cache_path.read_text())
+    entry = cache["entries"][0]
+    integrity = entry["integrity"]
+    assert isinstance(integrity, str) and len(integrity) == 16
+    provenance = entry["provenance"]
+    assert provenance["writer"].startswith("pid:")
+    assert provenance["reason"] == "benchmark"
+    assert isinstance(provenance["timestamp"], int)
+
+
+def test_tuning_cache_rejects_tampered_entry(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_tamper", _TUNING_INTEGRITY_SOURCE)
+    cache_path = tmp_path / "tuning.json"
+    environment = os.environ.copy()
+    environment["INFINI_OPS_ENABLE_AUTO_TUNING"] = "1"
+    environment["INFINI_OPS_TUNING_PATH"] = str(cache_path)
+
+    _run(
+        [str(_compile_cpp(tmp_path, "tuning_record", _TUNING_CACHE_SOURCE)),
+         "initialize", str(cache_path)],
+        env=environment,
+    )
+
+    # Flip the recorded implementation index: the checksum no longer matches.
+    cache = json.loads(cache_path.read_text())
+    cache["entries"][0]["best_implementation"] = 999
+    cache_path.write_text(json.dumps(cache))
+
+    _run([str(binary), "expect-miss", str(cache_path), "-"], env=environment)
+
+
+def test_tuning_cache_accepts_legacy_entries(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_legacy", _TUNING_INTEGRITY_SOURCE)
+    cache_path = tmp_path / "tuning.json"
+
+    # A pre-integrity cache entry: no checksum, no provenance.
+    cache_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "entries": [
+                    {
+                        "operator": "Add",
+                        "device": "cpu",
+                        "signature": {
+                            "tensors": [{"shape": [2, 3], "dtype": 0}],
+                            "scalars": [1.5],
+                        },
+                        "best_implementation": 7,
+                    }
+                ],
+            }
+        )
+    )
+
+    _run([str(binary), "expect-hit", str(cache_path), "-"])
+
+
+def test_tuning_validator_rejects_implausible_entries(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_validator", _TUNING_INTEGRITY_SOURCE)
+    cache_path = tmp_path / "tuning.json"
+
+    entry = {
+        "operator": "Add",
+        "device": "cpu",
+        "signature": {
+            "tensors": [{"shape": [2, 3], "dtype": 0}],
+            "scalars": [1.5],
+        },
+        "best_implementation": 999,
+    }
+
+    # Without a validator the legacy entry is adopted; with one it is rejected.
+    cache_path.write_text(json.dumps({"version": 1, "entries": [entry]}))
+    _run([str(binary), "expect-hit", str(cache_path), "-"])
+
+    cache_path.write_text(json.dumps({"version": 1, "entries": [entry]}))
+    _run([str(binary), "validated", "expect-miss", str(cache_path), "-"])
+
+
 def _compile_cpp(tmp_path, name, source_text):
     install_prefixes = _install_prefixes()
     include_dirs = [prefix / "include" for prefix in install_prefixes]
@@ -516,7 +676,55 @@ _TUNING_CACHE_SOURCE = textwrap.dedent(
       if (mode == "miss") {
         return implementation.has_value() ? 1 : 0;
       }
+      if (mode == "record") {
+        // Record an entry keyed by the operator name given in argv[3].
+        if (argc != 4) {
+          return 2;
+        }
+        manager.InitializeFromEnvironment();
+        if (!manager.IsEnabled()) {
+          return 1;
+        }
+        manager.Record(argv[3], infini::ops::Device::Type::kCpu, signature, 7);
+        return 0;
+      }
       return 2;
+    }
+    """
+).lstrip()
+
+
+_TUNING_CONCURRENCY_SOURCE = textwrap.dedent(
+    r"""
+    #include <tuning.h>
+
+    #include <cstdlib>
+    #include <string>
+
+    // Each invocation records one distinct operator entry. Run several
+    // processes concurrently: the file lock and merge-on-write must keep
+    // every entry regardless of interleaving order.
+    int main(int argc, char** argv) {
+      if (argc != 4) {
+        return 2;
+      }
+      const std::string cache_path{argv[1]};
+      const int process_index = std::atoi(argv[2]);
+      (void)process_index;
+
+      infini::ops::TuningSignature signature;
+      signature.tensors.push_back(
+          {{2, 3}, infini::ops::DataType::kFloat32});
+      signature.scalars.push_back(1.5);
+
+      auto& manager = infini::ops::TuningManager::Instance();
+      manager.LoadTuningCache(cache_path);
+      if (!manager.IsEnabled()) {
+        return 1;
+      }
+      manager.Record("Op" + std::to_string(process_index),
+                     infini::ops::Device::Type::kCpu, signature, 7);
+      return 0;
     }
     """
 ).lstrip()
