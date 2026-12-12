@@ -87,10 +87,11 @@ def build_aot(output_dir: pathlib.Path):
     )
     raw_so = output_dir / "nt_pack_patch_embed_r14.so"
     lib_so = output_dir / "libnt_pack_patch_embed_r14.so"
-    if raw_so.exists():
-        if lib_so.is_symlink():
-            lib_so.unlink()
-        shutil.copy2(raw_so, lib_so)
+    if not raw_so.is_file() or raw_so.stat().st_size == 0:
+        raise RuntimeError(f"AOT build did not produce {raw_so}")
+    if lib_so.is_symlink():
+        lib_so.unlink()
+    shutil.copy2(raw_so, lib_so)
     print("AOT_BUILD_OK", sorted(path.name for path in output_dir.iterdir()))
 
 
