@@ -1,0 +1,56 @@
+{
+  "format_version": 1,
+  "version": "18.0.0-local.b34787a73eac",
+  "archive": {
+    "file": "cuda2bang-linux-aarch64.tar.xz",
+    "sha256": "cc2040634e1ca48afacb45fc6afe1be69e4c108a5765ed7808d7da81a433e68c",
+    "size_bytes": 70814636,
+    "uncompressed_file_bytes": 377958118
+  },
+  "executable": {
+    "path": "bin/cgeist",
+    "sha256": "f50f2c8c99a36c824014726ba3abd80d21d5bb52cf4fec9e5ae9801befcb5836",
+    "size_bytes": 5739312,
+    "format": "ELF64, little-endian",
+    "os": "linux",
+    "architecture": "aarch64",
+    "interpreter": "/lib/ld-linux-aarch64.so.1",
+    "source_sha256": "b34787a73eac98d73d37ffd6c20b910de528c44432f7616d9909b054a9ddfdee",
+    "rpath": "$ORIGIN/../lib"
+  },
+  "compiler": {
+    "polygeist_revision": null,
+    "llvm_project_revision": null,
+    "llvm_version": "18.0.0git",
+    "mlir_version": "18.0.0git",
+    "clang_version": "18.0.0",
+    "build_cxx": "GCC 11.2.0",
+    "source_snapshot": "CUDA2BANG workspace backup without Git history"
+  },
+  "runtime": {
+    "libraries_directory": "lib",
+    "direct_elf_needed_count": 371,
+    "bundled_shared_library_count": 409,
+    "clang_resource_directory": "clang-resource",
+    "clang_resource_file_count": 226,
+    "licenses_directory": "licenses",
+    "system_sonames": [
+      "libc.so.6",
+      "libdl.so.2",
+      "libgcc_s.so.1",
+      "libm.so.6",
+      "libpthread.so.0",
+      "librt.so.1",
+      "libstdc++.so.6",
+      "libtinfo.so.6",
+      "libz.so.1",
+      "libzstd.so.1"
+    ],
+    "required_symbol_versions": {
+      "glibc": "GLIBC_2.27",
+      "libstdcxx": "GLIBCXX_3.4.29",
+      "cxxabi": "CXXABI_1.3.13"
+    },
+    "shared_library_rpath": "$ORIGIN"
+  }
+}
