@@ -1,18 +1,17 @@
 #include "linked/torch/cambricon/ops/rms_norm/apex.h"
 
 // Cambricon Apex `fused_layer_norm_cuda` exports this global C++ symbol.
-std::vector<at::Tensor> rms_norm_affine(const at::Tensor& input,
-                                        const at::Tensor& bias,
-                                        const at::Tensor& weight,
-                                        double epsilon, long axis);
+std::vector<at::Tensor> rms_norm_affine(
+    const at::Tensor& input, const c10::ArrayRef<long>& normalized_shape,
+    const at::Tensor& weight, double epsilon);
 
 namespace infini::ops::linked::torch::cambricon {
 
 void ApexRmsNorm::Call(at::Tensor& out, at::Tensor& input, at::Tensor& weight,
                        double epsilon) {
-  const auto bias = at::empty({0}, at::TensorOptions().dtype(at::kFloat));
+  const c10::ArrayRef<long> normalized_shape{input.size(input.dim() - 1)};
   const auto result =
-      ::rms_norm_affine(input, bias, weight, epsilon, input.dim() - 1);
+      ::rms_norm_affine(input, normalized_shape, weight, epsilon);
   out.copy_(result.at(0));
 }
 
