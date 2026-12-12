@@ -1,0 +1,54 @@
+{
+  "results": {
+    "cpu": {
+      "counts": {
+        "executed_invocations": 20,
+        "record": "run_summary",
+        "selected_cases": 10,
+        "status": "development_pass",
+        "unsupported_cases": 0
+      },
+      "expected_sdk_sha256": "f684b2b8729445391cd06c18badf5e8f2701aa10390e9e80e528d8b6764d18d2",
+      "provider": "cpu.native.fill",
+      "report_sha256": "f1711992993e04d821a108782bf33ea3627720d4ae8eabf0cd1f767a7511a628"
+    },
+    "hygon": {
+      "counts": {
+        "executed_invocations": 20,
+        "record": "run_summary",
+        "selected_cases": 10,
+        "status": "development_pass",
+        "unsupported_cases": 0
+      },
+      "expected_sdk_sha256": "2d9229471aec9a394aae0e408ccae4115dbb7f5970bfa0105b01b0a02e1e2c33",
+      "provider": "pilot.hygon.fill.0:898eb5f7144aad933ac23a1feaa36d107d4942308f67285503c4e9851ed84670",
+      "report_sha256": "5c219040e4e4225d5209ad1b02610f2937f25b2fd19eab357b04e3661ea338b2"
+    },
+    "metax": {
+      "counts": {
+        "executed_invocations": 20,
+        "record": "run_summary",
+        "selected_cases": 10,
+        "status": "development_pass",
+        "unsupported_cases": 0
+      },
+      "expected_sdk_sha256": "5f4682050f9b49702808d20f92dcef72019a9149eb699845f07b2426b8b09301",
+      "provider": "pilot.metax.fill.0:898eb5f7144aad933ac23a1feaa36d107d4942308f67285503c4e9851ed84670",
+      "report_sha256": "8e5f3cd1c458cb20b0bbf4985dd780c306176ae693605c05fb008dcb39cea8e9"
+    },
+    "nvidia": {
+      "counts": {
+        "executed_invocations": 20,
+        "record": "run_summary",
+        "selected_cases": 10,
+        "status": "development_pass",
+        "unsupported_cases": 0
+      },
+      "expected_sdk_sha256": "baaf05f18029274a4139bf5cc373eeea63458e997f5ffba77a76c7c6f92c1a7a",
+      "provider": "nvidia.cuda.fill",
+      "report_sha256": "0f39c68a4bf724938d4bb4bde63bbbe6e7a0e7912a499d388ddeb9c0c3ea5e79"
+    }
+  },
+  "scope": "Development runner, minimal SDK. No full product or runtime load identity claim.",
+  "suite_sha256": "e05736984dab59ee8aca1c827d4796877d05d8a2854f6501bfcdad556458151f"
+}

@@ -1,6 +1,6 @@
 {
   "contract": "infini.fill@1:Scalar.out",
-  "component": {"header": "infini/ops/testing/output_suite.h", "fixture": "testing::OutputCase", "runner": "testing::run_output_case", "device": "cpu"},
+  "component": {"header": "infini/ops/testing/cpu_tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_cpu_tensor_cases", "device": "cpu", "format": "tensor_cases"},
   "cases": [
     {
       "name": "scalar_fill_preserves_padding",
@@ -16,6 +16,41 @@
       "name": "empty_output_preserves_storage",
       "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
       "attributes": {"value": 7.0}
+    },
+    {
+      "name": "signed_i64_preserves_low_bit_and_strided_padding",
+      "out": {"dtype": "int64", "storage": "integer", "values": [-37, -37, -37, -37, -37, -37], "expected": [16777217, 16777217, -37, 16777217, 16777217, -37], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {"value": 16777217}
+    },
+    {
+      "name": "signed_i32_negative_preserves_low_bit",
+      "out": {"dtype": "int32", "storage": "integer", "values": [-37, -37], "expected": [-16777217, -16777217], "shape": [2]},
+      "attributes": {"value": -16777217}
+    },
+    {
+      "name": "signed_i8_truncates_positive_fraction",
+      "out": {"dtype": "int8", "storage": "integer", "values": [-37], "expected": [3], "shape": []},
+      "attributes": {"value": 3.99999999}
+    },
+    {
+      "name": "signed_i8_truncates_negative_fraction",
+      "out": {"dtype": "int8", "storage": "integer", "values": [-37], "expected": [-3], "shape": []},
+      "attributes": {"value": -3.99999999}
+    },
+    {
+      "name": "signed_i32_maximum_is_representable",
+      "out": {"dtype": "int32", "storage": "integer", "values": [-37], "expected": [2147483647], "shape": [1]},
+      "attributes": {"value": 2147483647}
+    },
+    {
+      "name": "empty_integer_output_preserves_storage",
+      "out": {"dtype": "int64", "storage": "integer", "values": [-37], "expected": [-37], "shape": [0, 2]},
+      "attributes": {"value": 16777217}
+    },
+    {
+      "name": "float64_preserves_low_bit",
+      "out": {"dtype": "float64", "values": [-37], "expected": [16777217], "shape": [1], "atol": 0},
+      "attributes": {"value": 16777217}
     }
   ]
 }

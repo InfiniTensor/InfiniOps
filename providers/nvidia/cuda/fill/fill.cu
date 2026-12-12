@@ -23,7 +23,7 @@ public:
   }
 
 private:
-  cuda_style::FillSubmission<Backend> submission_;
+  cuda_style::FillSubmission<Backend, true> submission_;
 };
 
 void register_fill(sdk::Registry &registry) {

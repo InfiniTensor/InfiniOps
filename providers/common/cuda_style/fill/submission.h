@@ -12,11 +12,26 @@
 #include <cstddef>
 #include <cstring>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 namespace infini::ops::cuda_style {
 
-template <class Backend> class FillSubmission {
+template <Device::Type device, class T>
+__global__ void typed_fill_kernel(T *out, const Tensor::Size *shape,
+                                  const Tensor::Stride *strides,
+                                  Tensor::Size elements, Tensor::Size rank,
+                                  bool contiguous, double value) {
+  const auto index = static_cast<Tensor::Size>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (index < elements) {
+    const auto offset = contiguous ? index : IndexToOffset(index, rank, shape, strides);
+    out[offset] = static_cast<T>(value);
+  }
+}
+
+// Legacy Fill uses its frozen caster. Typed Fill validates the integer domain
+// before submission and converts the original double directly.
+template <class Backend, bool DirectIntegerConversion = false> class FillSubmission {
   static constexpr auto device = Backend::kDeviceType;
 
 public:
@@ -48,9 +63,14 @@ public:
         [&](auto tag) {
           using T = TypeMapType<device, ListGet<0>(tag)>;
           constexpr auto block_size = ListGet<1>(tag);
-          FillKernel<device, T, block_size><<<grid, block, 0, stream>>>(
-              static_cast<T *>(const_cast<void *>(out.data())), shape_, strides_,
-              elements_, rank_, contiguous_, value);
+          auto *data = static_cast<T *>(const_cast<void *>(out.data()));
+          if constexpr (DirectIntegerConversion && std::is_integral_v<T>) {
+            typed_fill_kernel<device, T><<<grid, block, 0, stream>>>(
+                data, shape_, strides_, elements_, rank_, contiguous_, value);
+          } else {
+            FillKernel<device, T, block_size><<<grid, block, 0, stream>>>(
+                data, shape_, strides_, elements_, rank_, contiguous_, value);
+          }
         },
         "CudaFill::operator()");
   }
