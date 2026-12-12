@@ -1,9 +1,10 @@
 # InfiniOps next
 
-This development baseline supports the pinned InfiniLM and InfiniTensor
-integration profiles on A100, Ascend, Cambricon, MetaX and Hygon.
-The [stable baseline notes](docs/STABLE-BASE.md) describe the supported
-profiles, source provenance, verification scope and platform limits.
+Start with the [development baseline](docs/DEVELOPMENT-BASE.md) for the
+CPU checks, ten pinned build recipes and results for this source tree.
+The [frozen product notes](docs/STABLE-BASE.md) describe the earlier
+InfiniLM and InfiniTensor products on A100, Ascend, Cambricon, MetaX and
+Hygon. Their hardware results apply to those specific binaries.
 See the [master capability comparison](docs/MASTER-GAPS.md) for the outstanding
 ports and their order.
 

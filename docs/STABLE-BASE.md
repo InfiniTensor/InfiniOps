@@ -1,4 +1,8 @@
-# InfiniOps stable development baseline
+# InfiniOps frozen integration products
+
+This record describes the original products and their initial Git import.
+For the updated sources, build instructions and verification limits see
+the [development baseline](DEVELOPMENT-BASE.md).
 
 The baseline integrates InfiniLM at `1b005e15ad3a0f965935a645d46f3b69abe12314`
 and InfiniTensor at `703596a91fc20288d0cb17bd1993b011721ef378`. The ten
