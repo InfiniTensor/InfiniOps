@@ -1536,6 +1536,29 @@ configure_file(
     COPYONLY
 )
 
+option(INFINIOPS_ENABLE_NT_CONV2D_R14 "Enable NineToothed R14-B Conv2d AOT kernel" OFF)
+set(NT_PACK_PATCH_EMBED_R14_DIR "" CACHE PATH "Directory containing nt_pack_patch_embed_r14.h and libnt_pack_patch_embed_r14.so")
+set(NT_CONV2D_R14_DIR "" CACHE PATH "Directory containing nt_gemm_conv2d_r14_verify.h and libnt_gemm_conv2d_r14_verify.so")
+if(INFINIOPS_ENABLE_NT_CONV2D_R14)
+    if(NOT NT_PACK_PATCH_EMBED_R14_DIR OR NOT NT_CONV2D_R14_DIR)
+        message(FATAL_ERROR "INFINIOPS_ENABLE_NT_CONV2D_R14=ON requires NT_PACK_PATCH_EMBED_R14_DIR and NT_CONV2D_R14_DIR")
+    endif()
+    set(_nt_pack_r14_hdr "${NT_PACK_PATCH_EMBED_R14_DIR}/nt_pack_patch_embed_r14.h")
+    set(_nt_pack_r14_lib "${NT_PACK_PATCH_EMBED_R14_DIR}/libnt_pack_patch_embed_r14.so")
+    set(_nt_conv_r14_hdr "${NT_CONV2D_R14_DIR}/nt_gemm_conv2d_r14_verify.h")
+    set(_nt_conv_r14_lib "${NT_CONV2D_R14_DIR}/libnt_gemm_conv2d_r14_verify.so")
+    foreach(_nt_r14_req IN ITEMS
+            "${_nt_pack_r14_hdr}" "${_nt_pack_r14_lib}"
+            "${_nt_conv_r14_hdr}" "${_nt_conv_r14_lib}")
+        if(NOT EXISTS "${_nt_r14_req}")
+            message(FATAL_ERROR "INFINIOPS_ENABLE_NT_CONV2D_R14=ON missing required AOT artifact: ${_nt_r14_req}")
+        endif()
+    endforeach()
+    target_compile_definitions(infiniops PRIVATE INFINIOPS_ENABLE_NT_CONV2D_R14)
+    target_include_directories(infiniops PRIVATE "${NT_PACK_PATCH_EMBED_R14_DIR}" "${NT_CONV2D_R14_DIR}")
+    target_link_libraries(infiniops PRIVATE "${_nt_pack_r14_lib}" "${_nt_conv_r14_lib}")
+endif()
+
 if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
     target_sources(infiniops PRIVATE
         "${PROJECT_SOURCE_DIR}/generated/src/cache_clear_dispatch.cc")
@@ -1574,6 +1597,13 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
         if(DEFINED TORCH_CXX11_ABI)
             list(APPEND _iluvatar_call_instantiation_defs
                 "-D_GLIBCXX_USE_CXX11_ABI=${TORCH_CXX11_ABI}")
+        endif()
+        if(INFINIOPS_ENABLE_NT_CONV2D_R14)
+            list(APPEND _iluvatar_call_instantiation_defs
+                -DINFINIOPS_ENABLE_NT_CONV2D_R14)
+            list(APPEND _iluvatar_call_instantiation_include_flags
+                "-I${NT_PACK_PATCH_EMBED_R14_DIR}"
+                "-I${NT_CONV2D_R14_DIR}")
         endif()
 
         set(ILUVATAR_CALL_INSTANTIATION_OBJECTS)
@@ -1758,6 +1788,13 @@ if(GENERATE_PYTHON_BINDINGS)
         if(DEFINED TORCH_CXX11_ABI)
             list(APPEND _iluvatar_dispatch_defs "-D_GLIBCXX_USE_CXX11_ABI=${TORCH_CXX11_ABI}")
         endif()
+        if(INFINIOPS_ENABLE_NT_CONV2D_R14)
+            list(APPEND _iluvatar_dispatch_defs
+                -DINFINIOPS_ENABLE_NT_CONV2D_R14)
+            list(APPEND _iluvatar_dispatch_include_flags
+                "-I${NT_PACK_PATCH_EMBED_R14_DIR}"
+                "-I${NT_CONV2D_R14_DIR}")
+        endif()
 
         set(ILUVATAR_DISPATCH_OBJECTS)
         set(_iluvatar_dispatch_object_dir "${CMAKE_CURRENT_BINARY_DIR}/iluvatar_dispatch_objs")
@@ -1845,6 +1882,11 @@ if(GENERATE_PYTHON_BINDINGS)
     endif()
 
     target_link_libraries(ops PRIVATE infiniops)
+    if(INFINIOPS_ENABLE_NT_CONV2D_R14)
+        target_compile_definitions(ops PRIVATE INFINIOPS_ENABLE_NT_CONV2D_R14)
+        target_include_directories(ops PRIVATE "${NT_PACK_PATCH_EMBED_R14_DIR}" "${NT_CONV2D_R14_DIR}")
+        target_link_libraries(ops PRIVATE "${_nt_pack_r14_lib}" "${_nt_conv_r14_lib}")
+    endif()
 
     # Cambricon generated dispatch is compiled into the Python extension and
     # directly references host launch stubs emitted from `.mlu` sources. Link
@@ -1895,6 +1937,9 @@ if(GENERATE_PYTHON_BINDINGS)
     else()
         install(TARGETS infinirt infiniops ops DESTINATION .)
     endif()
+    if(INFINIOPS_ENABLE_NT_CONV2D_R14)
+        install(FILES "${_nt_pack_r14_lib}" "${_nt_conv_r14_lib}" DESTINATION .)
+    endif()
 
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/__init__.py" "")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__init__.py" DESTINATION .)
@@ -1925,6 +1970,10 @@ install(TARGETS infiniops
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+if(INFINIOPS_ENABLE_NT_CONV2D_R14)
+    install(FILES "${_nt_pack_r14_lib}" "${_nt_conv_r14_lib}"
+        DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif()
 
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/THIRD_PARTY.txt"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/InfiniOps")
