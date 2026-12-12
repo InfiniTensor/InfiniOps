@@ -1,9 +1,11 @@
 """Offline checks for the finite LM/Tensor release profiles. No vendor runtime."""
 import hashlib
+import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -12,6 +14,22 @@ import generate_contracts
 
 
 class BaseProfiles(unittest.TestCase):
+    def test_build_records_json_commands_with_real_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            inputs = root / "inputs.json"
+            base.write(inputs, {"rt": str(root)})
+            args = base.argparse.Namespace(inputs=inputs, out=root / "result", framework=None,
+                                           configure_only=True, profile="a100/tensor")
+            recipe = dict(generator="Ninja", cmake={"test": "${rt}"})
+            product = {"dependencies": {"libinfinirt.so": "unused"}, "abi": 1}
+            with patch.object(base, "check"), patch.object(base, "check_generated", return_value={}), \
+                    patch.object(base.subprocess, "run") as run:
+                base.build(args, product, recipe)
+            recorded = json.loads((args.out / "commands.json").read_text())
+            self.assertEqual(recorded, [run.call_args.args[0]])
+            self.assertIn(str(args.out / "build"), recorded[0])
+
     def test_frozen_products(self):
         lock = base.read(base.LOCK)
         self.assertEqual(lock["schema"], 1)

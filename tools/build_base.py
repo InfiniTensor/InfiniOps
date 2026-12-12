@@ -168,6 +168,7 @@ def build(args, product, recipe):
     commands = []
 
     def run(command, **kwargs):
+        command = [os.fspath(arg) for arg in command]
         commands.append(command)
         write(out / "commands.json", commands)
         subprocess.run(command, check=True, **kwargs)
