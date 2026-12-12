@@ -1,5 +1,9 @@
 from contextlib import nullcontext
 
+import subprocess
+import sys
+import textwrap
+
 import infini.ops
 import pytest
 import torch
@@ -104,6 +108,72 @@ def test_native_cuda_cast_rejects_strided_layout(device):
 
     with pytest.raises(ValueError, match="does not support these parameters"):
         infini.ops.cast(input, out, implementation_index=0, stream=get_stream(device))
+
+
+# The check that rejects a call whose metadata or alias differs from the one
+# of `Make` is an assertion, so the violating call aborts the process: the
+# case runs in a child, and the parent reads the exit status and the message.
+# `change` is empty for a call that must succeed and selects what the second
+# call alters for one that must abort.
+_NATIVE_REUSE_SCRIPT = textwrap.dedent(
+    r"""
+    import sys
+
+    import infini.ops
+    import torch
+
+    change = sys.argv[1]
+    torch.manual_seed(8)
+    x = torch.randn(13, 4, device="cuda", dtype=torch.float32)
+    out = torch.empty(13, 4, device="cuda", dtype=torch.float16)
+    op = infini.ops.Cast(x, out)
+    if change == "out_shape":
+        out = torch.empty(26, 2, device="cuda", dtype=torch.float16)
+    elif change == "out_strides":
+        backing = torch.empty(13, 8, device="cuda", dtype=torch.float16)
+        out = backing[:, ::2]
+    elif change == "out_dtype":
+        out = torch.empty(13, 4, device="cuda", dtype=torch.bfloat16)
+    op(x, out)
+    torch.cuda.synchronize()
+    """
+)
+
+
+def _native_reuse_process(change):
+    return subprocess.run(
+        [sys.executable, "-c", _NATIVE_REUSE_SCRIPT, change],
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    (
+        ("out_shape", "Cast: call metadata or alias changed after Make"),
+        ("out_strides", "Cast: call metadata or alias changed after Make"),
+        ("out_dtype", "Cast: call metadata or alias changed after Make"),
+    ),
+)
+def test_native_cuda_cast_rejects_changed_metadata(change, message, device):
+    """A call whose tensors differ from the ones of `Make` aborts.
+
+    The check is an assertion of the native provider. A build without
+    assertions cannot show it: the violating call then returns, and the case
+    is skipped.
+    """
+    if device != "cuda" or 0 not in infini.ops.Cast.active_implementation_indices(
+        "cuda"
+    ):
+        pytest.skip("native CUDA Cast is not active")
+
+    accepted = _native_reuse_process("")
+    assert accepted.returncode == 0, accepted.stderr
+    rejected = _native_reuse_process(change)
+    if rejected.returncode == 0:
+        pytest.skip("the metadata check requires an assertions-enabled build")
+    assert message in rejected.stderr
 
 
 @pytest.fixture
