@@ -19,7 +19,7 @@ def arrangement(src, dst):
 
 
 def application(src, dst):
-    dst = src
+    dst = src  # noqa: F841
 
 
 def premake(dtype):
@@ -36,34 +36,33 @@ def run_tier1():
     torch.manual_seed(0)
     shapes = [
         (5, 3, 14, 14336, 14, 14),  # exact frozen sample.jpg patch_embed shape (Ho=1)
-        (2, 3, 56, 112, 14, 14),    # general Ho>1 shape (Ho=4, Wo=8)
+        (2, 3, 56, 112, 14, 14),  # general Ho>1 shape (Ho=4, Wo=8)
     ]
     for B, C_in, H, W, kH, kW in shapes:
         Ho, Wo = H // kH, W // kW
-        K = C_in * kH * kW
         for name, torch_dtype, nt_dtype in (
             ("bf16", torch.bfloat16, ninetoothed.bfloat16),
             ("fp16", torch.float16, ninetoothed.float16),
         ):
             x = torch.randn(B, C_in, H, W, device="cuda", dtype=torch_dtype)
-            ref = (
-                x.view(B, C_in, Ho, kH, Wo, kW)
-                .permute(0, 2, 4, 1, 3, 5)
-                .contiguous()
-            )
+            ref = x.view(B, C_in, Ho, kH, Wo, kW).permute(0, 2, 4, 1, 3, 5).contiguous()
             s_b, s_c, s_h, s_w = x.stride()
             src_6d = torch.as_strided(
                 x,
                 (B, Ho, Wo, C_in, kH, kW),
                 (s_b, kH * s_h, kW * s_w, s_c, s_h, s_w),
             )
-            dst_6d = torch.empty((B, Ho, Wo, C_in, kH, kW), device="cuda", dtype=torch_dtype)
+            dst_6d = torch.empty(
+                (B, Ho, Wo, C_in, kH, kW), device="cuda", dtype=torch_dtype
+            )
 
             kernel = ninetoothed.make(arrangement, application, premake(nt_dtype)[2])
             kernel(src_6d, dst_6d)
             torch.cuda.synchronize()
 
-            diff_elems = (dst_6d.view(torch.uint16) != ref.view(torch.uint16)).sum().item()
+            diff_elems = (
+                (dst_6d.view(torch.uint16) != ref.view(torch.uint16)).sum().item()
+            )
             print(
                 f"[R14_PACK_TIER1:{name}] shape={(B, C_in, H, W)} "
                 f"status={'PASS' if diff_elems == 0 else 'FAIL'} "
