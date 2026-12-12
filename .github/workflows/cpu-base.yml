@@ -1,0 +1,20 @@
+name: CPU SDK and extensions
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ops
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: InfiniTensor/InfiniRT
+          ref: cd1d48258f0a6b8d9f66111d5d6cb1664205e78d
+          path: rt
+          persist-credentials: false
+      - run: bash ops/tools/check_cpu_base.sh rt "$RUNNER_TEMP/ops-base"

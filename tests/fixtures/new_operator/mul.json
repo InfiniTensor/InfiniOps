@@ -1,8 +1,8 @@
 {
   "id": "example.mul",
   "version": 1,
-  "cpp_name": "Mul",
-  "functional_name": "mul",
+  "cpp_name": "ExampleMul",
+  "functional_name": "example_mul",
   "overload": "Tensor.Tensor.out",
   "tensors": [
     {"name": "input", "access": "read"},

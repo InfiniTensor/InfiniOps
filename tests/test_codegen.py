@@ -213,7 +213,7 @@ class ContractTests(unittest.TestCase):
             nvidia = sorted(chunks.glob("*_nvidia_*.cc"))
             self.assertEqual(len(cpu), 2)
             self.assertTrue(nvidia)
-            self.assertIn("#include <infini/ops/contracts/mul.h>", cpu[0].read_text())
+            self.assertIn("#include <infini/ops/contracts/example_mul.h>", cpu[0].read_text())
             self.assertNotIn("infini/ops/functional.h", cpu[0].read_text())
             self.assertTrue(nvidia[0].read_text().startswith("#ifdef INFINIOPS_PUBLIC_SUITE_NVIDIA"))
             dispatch = main.read_text()
@@ -715,7 +715,7 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             compiler.generate(ROOT / "tests/fixtures/new_operator/mul.json", output)
-            text = (output / "mul.h").read_text()
+            text = (output / "example_mul.h").read_text()
             self.assertIn("example.mul@1:Tensor.Tensor.out", text)
             self.assertNotIn("double alpha", text)
             self.assertIn("functional", text)
@@ -748,6 +748,8 @@ class ContractTests(unittest.TestCase):
         compiler = module("generate_contracts")
         add = ROOT / "contracts/arithmetic/add.json"
         mul = ROOT / "tests/fixtures/new_operator/mul.json"
+        # The three-file example also works alongside the real arithmetic Mul.
+        compiler.load_catalog([*sorted((ROOT / "contracts").rglob("*.json")), mul])
         with self.assertRaises(ValueError):
             compiler.load_catalog([add, add])
         with tempfile.TemporaryDirectory() as directory:
@@ -761,12 +763,12 @@ class ContractTests(unittest.TestCase):
             compiler.generate_catalog([add, mul], output, [], root / "catalog.cc")
             unrelated = output / "manual-sentinel.h"
             unrelated.write_text("not owned")
-            self.assertTrue((output / "mul.h").exists())
+            self.assertTrue((output / "example_mul.h").exists())
             compiler.generate_catalog([add], output, [], root / "catalog.cc")
-            self.assertFalse((output / "mul.h").exists())
-            self.assertFalse((output / "mul.contract.json").exists())
+            self.assertFalse((output / "example_mul.h").exists())
+            self.assertFalse((output / "example_mul.contract.json").exists())
             self.assertEqual(unrelated.read_text(), "not owned")
-            self.assertNotIn("mul.h", (output / "all.h").read_text())
+            self.assertNotIn("example_mul.h", (output / "all.h").read_text())
 
     def test_missing_suite_is_failure(self):
         suites = module("generate_suites")

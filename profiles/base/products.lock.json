@@ -1,0 +1,683 @@
+{
+  "schema": 1,
+  "reference_source": "dc54205d8a44bb5c4b0593ad4bb3a03b121bd1857d2d81972f5fea6662aaf1fc",
+  "reference_index_sha256": "e51177a4f05497511f57fd5c5651401934ed074e9d57bd79645ebe02998f398a",
+  "products": {
+    "a100/lm": {
+      "toolchain": "CUDA 12.9.86 / GCC 13.3 / SM80",
+      "framework_revision": "1b005e15ad3a0f965935a645d46f3b69abe12314",
+      "abi": 0,
+      "dependencies": {
+        "libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+        "libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+        "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+        "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+      },
+      "contracts_sha256": "aa7280e86b2d547a4c9759a726e15e926dc252c82402eb78aae66c8ef75fb747",
+      "contract_count": 55,
+      "reference": {
+        "cache_sha256": "aa12faa2788b1d411aea5760e1ea60a1950b07be4bb2979b8636f62fadaba731",
+        "buildinfo_sha256": "85918cc353607fb2aabc8fb893d98420c74180cf83b81fe14a2998ce7258bb55",
+        "defaults_sha256": "a068f1ca302e96f629edb436afcb03efbb54a58ae340e49da0ce2e8718143cfb",
+        "ops_sha256": "c6df14d6be69ca9998f37e5681a60077e03c4f87227c902a4aa894f3b7573473",
+        "artifacts": {
+          "InfiniOps-a100-lm-sdk.tar.gz": "05d2f00ea5de6eb0ee1c91909aa5c0ec40ce152c7636ce8d3a8b3cb7078695a9",
+          "infinilm-0.1.0-cp312-cp312-linux_x86_64.whl": "748dfc49201b65f83e2626991fcce56702f2826a21dbc21ee158f11cd16d1ac6"
+        },
+        "recovery": {
+          "full-old-lm-sdk-bfad7bed.tar.gz": "bfad7bedc0ca0e3f0487cc9e3a1aae14a3da31ffccf3a32b947a903429acc5a9",
+          "infinilm-0.1.0-cp312-cp312-linux_x86_64.whl": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d"
+        },
+        "steady_slowdown_pct": {
+          "decode_ns": 0.25445588566577193,
+          "prefill_ns": 1.7401235622622524,
+          "reset_ns": -1.7291548165020099
+        }
+      },
+      "contracts": [
+        "add",
+        "add_v2",
+        "argmax",
+        "attention_with_kv_cache",
+        "cast",
+        "cat",
+        "causal_conv1d",
+        "chunk_gated_delta_rule",
+        "convolution",
+        "copy",
+        "deepseek_moe",
+        "embedding",
+        "fill",
+        "fill_from_tensor",
+        "flash_attn_varlen_func",
+        "fused_add_rms_norm",
+        "fused_gated_delta_net_gating",
+        "gelu",
+        "gemm",
+        "i8_gemm",
+        "layer_norm",
+        "mamba_selective_scan",
+        "moe_align_block_size",
+        "moe_fused_dense",
+        "moe_fused_gate",
+        "mrope",
+        "mul",
+        "mul_scalar",
+        "pad_constant",
+        "per_channel_quant_i8",
+        "per_tensor_dequant_i8",
+        "per_tensor_quant_i8",
+        "quick_gelu",
+        "recurrent_gated_delta_rule",
+        "relu",
+        "reshape_and_cache_flash",
+        "resize_bilinear2d",
+        "rms_norm",
+        "rotary_embedding",
+        "row_l2_normalize",
+        "separate_table_rope",
+        "sigmoid",
+        "silu",
+        "silu_and_mul",
+        "softmax",
+        "sum",
+        "take",
+        "top_k_top_p_sampling_from_logits",
+        "topk_sigmoid",
+        "topk_softmax",
+        "tril",
+        "triu",
+        "w4_marlin_gemm",
+        "w4_marlin_parameters",
+        "w4_marlin_repack"
+      ]
+    },
+    "a100/tensor": {
+      "toolchain": "CUDA 12.9.86 / GCC 13.3 / SM80",
+      "framework_revision": "703596a91fc20288d0cb17bd1993b011721ef378",
+      "abi": 1,
+      "dependencies": {
+        "libc10.so": "9f126f01b57ad40f1e0e6bf2d53644bb2664c1feff5ec5a8e5b889a999e57312",
+        "libc10_cuda.so": "007c80f23e34af746bb5b7496a05d7bd493299a3b12a5691ed9dee3286306ff4",
+        "libcudart.so": "256e6409e4f06f618e1fb53d4844a6b81cdded1013afa8ade40c22f99eb133b7",
+        "libinfinirt.so": "8c0d3c8f1e44c22c9f47c303192eb37ef2ddf08068299fa2fce756e411090b72",
+        "libtorch.so": "24b141ede4ba61a5af123fc50ff2be00e1842497943671d21a374865257c1df0",
+        "libtorch_cpu.so": "983eb2be34562243516f23d8f5efcc34a98d2bed3a022faac6a62823cf5a2599",
+        "libtorch_cuda.so": "c2005a7d09ca24d5c40bb575a0166a22051ed92e04425b4313033d906c4d5508"
+      },
+      "contracts_sha256": "caaf815e2e89a9ded94eb57f1924cccab74d479b75dff6063d379a96a6994408",
+      "contract_count": 14,
+      "reference": {
+        "cache_sha256": "e69ad43bda507e733085f3e05d88168ae1123c65ce8b64057d321235ef898223",
+        "buildinfo_sha256": "a21b261b5d15f225aa69cd42239863d6d7eeeea03667fe8f68dd244fd5d20ed3",
+        "defaults_sha256": "9034c4f644b9bc5751a47fe1f8a4a528fc7b33cde847580d165eb557e7c431d0",
+        "ops_sha256": "0e084834fe19b5241029a1630d720f49e02e512141fc4ba5b1159f521e2efa8e",
+        "artifacts": {
+          "InfiniOps-a100-tensor-sdk.tar.gz": "1fb368775272aae848620f7c937a703884ca1a87f7ccb7b726fea2cae33eb2c7",
+          "InfiniTensor-a100-consumer-r4.tar.gz": "0fc97bc4017362d68bec2e2d513c2dacb126bea752b1fcd87624ff6968afcfe0"
+        },
+        "recovery": {
+          "a100-tensor-old-consumer.tar.gz": "a6dda14025a2fc8ba3d737bae4d8693c343e8eaec81f693fe8f33e5f0391cc8f",
+          "a100-tensor-old-sdk-recovered.tar.gz": "363dad2ebd3cabcaffd76cacd71c6813a3b5897a7925c069654fb93fac999f26"
+        },
+        "steady_slowdown_pct": {
+          "graph_replay": -0.07308112796176047
+        }
+      },
+      "contracts": [
+        "add",
+        "add_v2",
+        "avg_pool2d",
+        "batch_norm_inference",
+        "convolution",
+        "gelu",
+        "max_pool2d",
+        "mul",
+        "mul_scalar",
+        "relu",
+        "rms_norm",
+        "sigmoid",
+        "silu",
+        "softmax"
+      ]
+    },
+    "ascend/lm": {
+      "toolchain": "CANN 8.2.RC1 / GCC 11.4",
+      "framework_revision": "1b005e15ad3a0f965935a645d46f3b69abe12314",
+      "abi": 0,
+      "dependencies": {
+        "libinfiniccl.so": "3aa19a85253cdcef735ba797ec49ea7bbff7a7b9bb9517e9b65428870f329f66",
+        "libinfinirt.so": "bbe7aee2d03713b9fa5dabc8a14d60796b56600eb1df3a1cf492c930c5c47f92"
+      },
+      "contracts_sha256": "efd42ccabc5245034261a4a3edbad77272802b4f4bfc07a1dbd8bc655f7bebca",
+      "contract_count": 56,
+      "reference": {
+        "cache_sha256": "13bae1b7aec92b9af1060f042aec335d2925c3efb5d9263799667fb6aec329b6",
+        "buildinfo_sha256": "703b47e1e0365b49564719c9b813bcbe6df95e924f347ca1f2ce1f95ac6ab562",
+        "defaults_sha256": "21e586080c935d6035a7b009fcd0da9d2435894743a480471250149aa6ce2a27",
+        "ops_sha256": "236527e90000a86904098b1733a9ab5ddfc59adb683f36672fb01eec4420b138",
+        "artifacts": {
+          "InfiniOps-ascend-lm-sdk.tar.gz": "5b6b4d271e87d3f1e39bab29a23558a9a5689f3c29b45afc02e64e22079f0db0",
+          "infinilm-0.1.0-cp312-cp312-linux_x86_64.whl": "b27b6284fa143471e7ea3d934a4bae2708752a2a313f39939377cdfaa3d885f5"
+        },
+        "recovery": {
+          "ascend-fixed-old-lm-and-sdk.tar.gz": "7ef55463508c027093de107676290d32bff8c8447b6c689927a492cf8e54da04"
+        },
+        "steady_slowdown_pct": {
+          "prefill": 0.008,
+          "decode": -0.564,
+          "request": -0.404,
+          "reset": 1.995
+        }
+      },
+      "contracts": [
+        "add",
+        "add_v2",
+        "argmax",
+        "attention_with_kv_cache",
+        "cast",
+        "cat",
+        "causal_conv1d",
+        "chunk_gated_delta_rule",
+        "convolution",
+        "copy",
+        "deepseek_moe",
+        "embedding",
+        "fill",
+        "fill_from_tensor",
+        "flash_attn_varlen_func",
+        "fused_add_rms_norm",
+        "fused_gated_delta_net_gating",
+        "gelu",
+        "gemm",
+        "i8_gemm",
+        "layer_norm",
+        "mamba_selective_scan",
+        "matmul",
+        "moe_align_block_size",
+        "moe_fused_dense",
+        "moe_fused_gate",
+        "mrope",
+        "mul",
+        "mul_scalar",
+        "pad_constant",
+        "per_channel_quant_i8",
+        "per_tensor_dequant_i8",
+        "per_tensor_quant_i8",
+        "quick_gelu",
+        "recurrent_gated_delta_rule",
+        "relu",
+        "reshape_and_cache_flash",
+        "resize_bilinear2d",
+        "rms_norm",
+        "rotary_embedding",
+        "row_l2_normalize",
+        "separate_table_rope",
+        "sigmoid",
+        "silu",
+        "silu_and_mul",
+        "softmax",
+        "sum",
+        "take",
+        "top_k_top_p_sampling_from_logits",
+        "topk_sigmoid",
+        "topk_softmax",
+        "tril",
+        "triu",
+        "w4_marlin_gemm",
+        "w4_marlin_parameters",
+        "w4_marlin_repack"
+      ]
+    },
+    "ascend/tensor": {
+      "toolchain": "CANN 8.2.RC1 / GCC 11.4",
+      "framework_revision": "703596a91fc20288d0cb17bd1993b011721ef378",
+      "abi": 1,
+      "dependencies": {
+        "libinfinirt.so": "90a5c843c59cc6161fa69da9150cdd9b37902530c3ee3e0e58b50edd6753d221"
+      },
+      "contracts_sha256": "27f227013cd7260ebb66a926eda413d194c9e3823957117ee02d6ecf29ec38c4",
+      "contract_count": 11,
+      "reference": {
+        "cache_sha256": "c517f82ab280a1d2d8cdc8ba410eaf6fa97685664ca104046f7473a316d042b0",
+        "buildinfo_sha256": "cdf011fa72522f4477471dc8664920e693ce1091b2959dc5fa83daa446a565ce",
+        "defaults_sha256": "ff7fd40cdcb67ad2b1b0ca06b0b17022d8778e4bee12a2817608539ce13689ef",
+        "ops_sha256": "97cda29fa2020a3a2b5bd7033d468f26497cc2d6f98d11a413d78c59f3e69c05",
+        "artifacts": {
+          "InfiniOps-ascend-tensor-sdk.tar.gz": "a7428658ae1c29b56ba4ff786372fbf8802bdd815543e98ec654820e1a8ba2ba",
+          "InfiniTensor-ascend-consumer-r4.tar.gz": "4cadf748bb20e85c3c07a114e9361db14c0460f1c99801d38d2cd23761325af0"
+        },
+        "recovery": {
+          "ascend-tensor-old-92d7ff39.tar.gz": "0605f0e6a91a51062e2b75e6c230496bfe33178f1eeee5a2e225ab1f7f12f449"
+        },
+        "steady_slowdown_pct": {
+          "eager": -1,
+          "graph_replay": -0.447
+        }
+      },
+      "contracts": [
+        "add_v2",
+        "avg_pool2d",
+        "batch_norm_inference",
+        "cat",
+        "matmul",
+        "max_pool2d",
+        "mul",
+        "mul_scalar",
+        "relu",
+        "rms_norm",
+        "silu"
+      ]
+    },
+    "cambricon/lm": {
+      "toolchain": "Neuware / GCC 13.3",
+      "framework_revision": "1b005e15ad3a0f965935a645d46f3b69abe12314",
+      "abi": 0,
+      "dependencies": {
+        "libinfiniccl.so": "fc7ce9bbc1618b3ddc09791caaa0791fd01da3852a025b7dbdd2af186b9b4ae8",
+        "libinfinirt.so": "f7d1e8fa25a198b4dcfe91e3c608cf7b71afb5c10a1dd908fa5bdab72e475766"
+      },
+      "contracts_sha256": "aa7280e86b2d547a4c9759a726e15e926dc252c82402eb78aae66c8ef75fb747",
+      "contract_count": 55,
+      "reference": {
+        "cache_sha256": "5be7fe14c9d683fa1ad1b1ed6df2c139ee05cb352444c9ad07c4de8719c2deef",
+        "buildinfo_sha256": "f20df5d218e52a69d2270e36ef7981b02272288559cf32838b76f6971b7b7751",
+        "defaults_sha256": "d7878c1aaf79c0d4b72cfeaccc03187b751282a0dc77a027da28284e46627002",
+        "ops_sha256": "c99c21189c91e45cdfb4f000ac0f70d1a3be7d6c5a1da044f05e821f22063826",
+        "artifacts": {
+          "InfiniOps-cambricon-lm-sdk.tar.gz": "9637c0af3b7b374bee6646c6c1288c7b03cd2bc3001440da7202a9f32a3554b1",
+          "infinilm-0.1.0-cp312-cp312-linux_x86_64.whl": "6c0389708396394fd54066f34d4988aeaf38543243c806550115651f0035e6fc"
+        },
+        "recovery": {
+          "cambricon-fixed-old-lm-and-sdk.tar.gz": "b68a70f4a6465508422c315c90575a26d245cdbba9a5c56cbdc159ece5af63b7",
+          "cambricon-lm-fixed-rt-f7d1.tar.gz": "a97a212d91215a9c1fc04a35020827e3a73e05ef9eca405014c0a4009f31dcba"
+        },
+        "steady_slowdown_pct": {
+          "prefill": 0.147,
+          "decode": 1.262,
+          "request": 0.986,
+          "reset": -0.238
+        }
+      },
+      "contracts": [
+        "add",
+        "add_v2",
+        "argmax",
+        "attention_with_kv_cache",
+        "cast",
+        "cat",
+        "causal_conv1d",
+        "chunk_gated_delta_rule",
+        "convolution",
+        "copy",
+        "deepseek_moe",
+        "embedding",
+        "fill",
+        "fill_from_tensor",
+        "flash_attn_varlen_func",
+        "fused_add_rms_norm",
+        "fused_gated_delta_net_gating",
+        "gelu",
+        "gemm",
+        "i8_gemm",
+        "layer_norm",
+        "mamba_selective_scan",
+        "moe_align_block_size",
+        "moe_fused_dense",
+        "moe_fused_gate",
+        "mrope",
+        "mul",
+        "mul_scalar",
+        "pad_constant",
+        "per_channel_quant_i8",
+        "per_tensor_dequant_i8",
+        "per_tensor_quant_i8",
+        "quick_gelu",
+        "recurrent_gated_delta_rule",
+        "relu",
+        "reshape_and_cache_flash",
+        "resize_bilinear2d",
+        "rms_norm",
+        "rotary_embedding",
+        "row_l2_normalize",
+        "separate_table_rope",
+        "sigmoid",
+        "silu",
+        "silu_and_mul",
+        "softmax",
+        "sum",
+        "take",
+        "top_k_top_p_sampling_from_logits",
+        "topk_sigmoid",
+        "topk_softmax",
+        "tril",
+        "triu",
+        "w4_marlin_gemm",
+        "w4_marlin_parameters",
+        "w4_marlin_repack"
+      ]
+    },
+    "cambricon/tensor": {
+      "toolchain": "Neuware / GCC 13.3",
+      "framework_revision": "703596a91fc20288d0cb17bd1993b011721ef378",
+      "abi": 1,
+      "dependencies": {
+        "libinfinirt.so": "42c771f49fafb54a1fded06cfecf9eb5c92223c5e45e65832306241246f0c743"
+      },
+      "contracts_sha256": "4de465c1b89331c5520a1b2a385e029a1771aed2223a484ee7379c05230fb58d",
+      "contract_count": 10,
+      "reference": {
+        "cache_sha256": "2225cd67d54ce99664a8f838ae758f183a559fd4cfd5b6f8c9eb96703f26d552",
+        "buildinfo_sha256": "d8028322a4a52a10ec0cf06c1cf646007c9a877f24e5a87995a196f330d7967e",
+        "defaults_sha256": "7186a64e393ea0d0317510a39579545d908222f3d2db46a792d7f87a1188a5ec",
+        "ops_sha256": "ba8589a31266c0ab4279193853e3f7a01ab80e2491d01d36c61037eceab763bb",
+        "artifacts": {
+          "InfiniOps-cambricon-tensor-sdk.tar.gz": "20262444746b5fb903f55fa834ec9deb691a99dc99f201521f3228bd1625180f",
+          "InfiniTensor-cambricon-consumer-r4.tar.gz": "de6ceef547ad80c76d5ea4fa5f7cc57d023cdde0e504b7671c5ddb65e2642578"
+        },
+        "recovery": {
+          "cambricon-tensor-old-consumer.tar.gz": "8b40d2354490459cac6ddd7e048a007518ae7d12b9116c2b6207b42d2019983c",
+          "cambricon-tensor-old-sdk.tar.gz": "b17430da6e39ba53b5c13f6f081911b7638204b698ac564bed7da6419293fb36"
+        },
+        "steady_slowdown_pct": {
+          "eager": -19.852,
+          "graph_replay": 0.245
+        }
+      },
+      "contracts": [
+        "add",
+        "add_v2",
+        "avg_pool2d",
+        "batch_norm_inference",
+        "max_pool2d",
+        "mul",
+        "mul_scalar",
+        "relu",
+        "rms_norm",
+        "silu"
+      ]
+    },
+    "metax/lm": {
+      "toolchain": "MACA 3.5.3.18 / mxcc",
+      "framework_revision": "1b005e15ad3a0f965935a645d46f3b69abe12314",
+      "abi": 1,
+      "dependencies": {
+        "flash_attn_2_cuda.so": "ebd67eb4797796179e19d459dd571b68939799eee88bb3e1504bad90825bba76",
+        "libc10.so": "f09ca91ae776c3d20cba7c44183b1d28732bddfee394d599e0eed40718260637",
+        "libc10_cuda.so": "c3a32bd0002aca9932002eeb85ed6c7af89796ae27b7003f08d273e1002ad3f1",
+        "libinfiniccl.so": "e9bd8a7041c52637bfdfc77cc2b045061d301235aed027b10bf43f56ce513b3d",
+        "libinfinirt.so": "f6817c5f3e1b698391d37e9725498f0af9ff04e0a344e99a2ee63105e1714220",
+        "libmcruntime.so": "33d084c513fddf4b4f2a65adbba94c5054e1f71028cca12258734473900e4db2",
+        "libmxomp.so": "d6bb58cad676260404f90ae69fff50b4da3f2a49db53db296b2dc57b84f55311",
+        "libruntime_cu.so": "3edaf5d2571e98386204ba0b06186f78b2f7120f542b36cdf9dad6cde82b0232",
+        "libtorch.so": "536855567052fa0e265523f39c9b3d349628a19988f4d0b97783485b876d38f0",
+        "libtorch_cpu.so": "a8a3d40b4b2327fedf4e3815df6c42f8d782c592ae1059d6b0881bfcc4605544",
+        "libtorch_cuda.so": "76143e11318e56017054767c6e7b9b2e90f44775aaeed195755c8a7aac2ea5ee"
+      },
+      "contracts_sha256": "aa7280e86b2d547a4c9759a726e15e926dc252c82402eb78aae66c8ef75fb747",
+      "contract_count": 55,
+      "reference": {
+        "cache_sha256": "aa752bfefe368e72812196aef610b4c516e0c8f6bdb5629ae99d1008d2ce1a5a",
+        "buildinfo_sha256": "7a0fdf094f20e0f39dcc2a0faf7182cbfdc56eb71e87f9573d960491358cae7c",
+        "defaults_sha256": "db750ef389511ddbde68aa9b9fb511179996c8b8552e51a4e3703d6be1bed845",
+        "ops_sha256": "e516358139690cae9fab5b2546719df80016d5dfe0df98d31a8388971417f02a",
+        "artifacts": {
+          "InfiniOps-metax-lm-sdk.tar.gz": "b2b6fbc33d7b1677a9d24de339f381c24a9bbab4fa8693deb8fd1093e6c35aab",
+          "infinilm-0.1.0-cp310-cp310-linux_x86_64.whl": "c19add456fe2ca6e357d204d7a3d54b31f7caae5a0666172aecf9d9492d3b830"
+        },
+        "recovery": {
+          "metax-fixed-old-lm-and-sdk.tar.gz": "f6531d52c1f967107fa7dc1b7ec9bb1b5ddbc67af62aac45b14bc5063d703a89"
+        },
+        "steady_slowdown_pct": {
+          "prefill": -0.105780128447297,
+          "decode": -6.355973071507126,
+          "request": -5.882562066718022
+        }
+      },
+      "contracts": [
+        "add",
+        "add_v2",
+        "argmax",
+        "attention_with_kv_cache",
+        "cast",
+        "cat",
+        "causal_conv1d",
+        "chunk_gated_delta_rule",
+        "convolution",
+        "copy",
+        "deepseek_moe",
+        "embedding",
+        "fill",
+        "fill_from_tensor",
+        "flash_attn_varlen_func",
+        "fused_add_rms_norm",
+        "fused_gated_delta_net_gating",
+        "gelu",
+        "gemm",
+        "i8_gemm",
+        "layer_norm",
+        "mamba_selective_scan",
+        "moe_align_block_size",
+        "moe_fused_dense",
+        "moe_fused_gate",
+        "mrope",
+        "mul",
+        "mul_scalar",
+        "pad_constant",
+        "per_channel_quant_i8",
+        "per_tensor_dequant_i8",
+        "per_tensor_quant_i8",
+        "quick_gelu",
+        "recurrent_gated_delta_rule",
+        "relu",
+        "reshape_and_cache_flash",
+        "resize_bilinear2d",
+        "rms_norm",
+        "rotary_embedding",
+        "row_l2_normalize",
+        "separate_table_rope",
+        "sigmoid",
+        "silu",
+        "silu_and_mul",
+        "softmax",
+        "sum",
+        "take",
+        "top_k_top_p_sampling_from_logits",
+        "topk_sigmoid",
+        "topk_softmax",
+        "tril",
+        "triu",
+        "w4_marlin_gemm",
+        "w4_marlin_parameters",
+        "w4_marlin_repack"
+      ]
+    },
+    "metax/tensor": {
+      "toolchain": "MACA 3.5.3.18 / mxcc",
+      "framework_revision": "703596a91fc20288d0cb17bd1993b011721ef378",
+      "abi": 1,
+      "dependencies": {
+        "libc10.so": "f09ca91ae776c3d20cba7c44183b1d28732bddfee394d599e0eed40718260637",
+        "libc10_cuda.so": "c3a32bd0002aca9932002eeb85ed6c7af89796ae27b7003f08d273e1002ad3f1",
+        "libinfinirt.so": "ec34a1dee89a7579fd6fe62e5aa7df05048fdca7f59fbc01682d8970131478ad",
+        "libmcruntime.so": "33d084c513fddf4b4f2a65adbba94c5054e1f71028cca12258734473900e4db2",
+        "libmxomp.so": "d6bb58cad676260404f90ae69fff50b4da3f2a49db53db296b2dc57b84f55311",
+        "libruntime_cu.so": "3edaf5d2571e98386204ba0b06186f78b2f7120f542b36cdf9dad6cde82b0232",
+        "libtorch.so": "536855567052fa0e265523f39c9b3d349628a19988f4d0b97783485b876d38f0",
+        "libtorch_cpu.so": "a8a3d40b4b2327fedf4e3815df6c42f8d782c592ae1059d6b0881bfcc4605544",
+        "libtorch_cuda.so": "76143e11318e56017054767c6e7b9b2e90f44775aaeed195755c8a7aac2ea5ee"
+      },
+      "contracts_sha256": "caaf815e2e89a9ded94eb57f1924cccab74d479b75dff6063d379a96a6994408",
+      "contract_count": 14,
+      "reference": {
+        "cache_sha256": "d3447df924d013f92a126eeb45e8d4c0e5335ae06e2c088d09ca81392c240fd2",
+        "buildinfo_sha256": "f5abe3bf3559820b5dceebaa9a7ee17bfe543f0afdb7e97e558e53d531391a71",
+        "defaults_sha256": "db750ef389511ddbde68aa9b9fb511179996c8b8552e51a4e3703d6be1bed845",
+        "ops_sha256": "d6c420323f95625295ff3a391d83898f7bdbf62ef18a4b727ac5cbad5918577f",
+        "artifacts": {
+          "InfiniOps-metax-tensor-sdk.tar.gz": "cbea39145d90585bef21aabcc0cd0934d6b4bacc362024a057766d5141aa1b11",
+          "metax-tensor-framework.tar.gz": "cf7613c66471370b7f9cd4092f7776b024f8744a2b6491ebb821742910fc1dbd"
+        },
+        "recovery": {
+          "metax-tensor-old-consumer.tar.gz": "51fbd5202f69f1bdeebd45e0f1d188a34f1dbec2925301e3737445e45751699b",
+          "metax-tensor-old-sdk.tar.gz": "3cf0604758111dd369f40fdcc46747cd4e848bf5c0da1f29c76f38889658a62e"
+        },
+        "steady_slowdown_pct": {
+          "eager": 1.433092566634886
+        }
+      },
+      "contracts": [
+        "add",
+        "add_v2",
+        "avg_pool2d",
+        "batch_norm_inference",
+        "convolution",
+        "gelu",
+        "max_pool2d",
+        "mul",
+        "mul_scalar",
+        "relu",
+        "rms_norm",
+        "sigmoid",
+        "silu",
+        "softmax"
+      ]
+    },
+    "hygon/lm": {
+      "toolchain": "DCC 25.10.0-0 / CUDA compatibility 12.6.77",
+      "framework_revision": "1b005e15ad3a0f965935a645d46f3b69abe12314",
+      "abi": 1,
+      "dependencies": {
+        "libc10.so": "7b15773082076aa5f49b4c72aa53bcd25aaf609341ad9a801aa6083cf92cbf70",
+        "libc10_hip.so": "fee790f4e2a224c5d9cfa3f9ea7ecb99671d1477ab18cf7acc22c63e13a0cdef",
+        "libcudart.so": "ac547071522961b136d7000d2268b8cb470b1f085007b3be3cb9039d50281f2e",
+        "libinfiniccl.so": "3aab0268b586412e56cc36884d35e453ef907fc9cd3b1248ce87fb40c2776d41",
+        "libinfinirt.so": "edf6b66f306b449df60bf7b126ed8003a2d7d306d2675640912e7240bf25e103",
+        "libtorch.so": "9f08decc08092b2a7a7c2a031282deaa20d2370c25ac50bcffc1e716cf363893",
+        "libtorch_cpu.so": "32efb2fd95c72494860ef3123644feac77b98b6d8b438cd27515e8ff5e4c2c9e",
+        "libtorch_hip.so": "9fc2dbd42b8c9a393f125729ebf430bc7b68e791570770ca7ee33b92eaf357dc"
+      },
+      "contracts_sha256": "e29dd6369ba688f3a82aadf743752e60d6ede2e8fff501e199e22521bfc2f687",
+      "contract_count": 57,
+      "reference": {
+        "cache_sha256": "6f69d710927d04c2638e05435fe749f43c27518627238be128fddaaeb3360051",
+        "buildinfo_sha256": "5a94ebe04250d9061e97342cc02885c984d31c3f708e42caed5f9a38bfacff22",
+        "defaults_sha256": "10dc56798f0991c1a9b86ccd0d30cd8068c4e46eea54989b09ebb508385931b1",
+        "ops_sha256": "76686c6f35ab3d5beaffd8dc191895746e855feac86b755054010f6eead98875",
+        "artifacts": {
+          "InfiniOps-hygon-lm-sdk.tar.gz": "9e3b3b6d810e49db43d0512df51921fa16c6fd8eeaea8f52c7628c4404ca0c11",
+          "infinilm-0.1.0-cp312-cp312-linux_x86_64.whl": "c5f5d5e5bf799aa35eece96058056cf22d5772be0cffbfbb626205cb4e1b82e4"
+        },
+        "recovery": {
+          "hygon-lm-e6b5f2b6-sdk-wheel.tar.gz": "65aa8d2906b195ecc97cedf62e28636c456e160970009e5e27d6e4f290ad486f",
+          "infinilm-0.1.0-cp312-cp312-linux_x86_64.whl": "2b924a9e51be433c944622462fde7ab1f06f62cae3c1c389929b140940ab81a7"
+        },
+        "steady_slowdown_pct": {
+          "prefill": -0.185,
+          "decode": -0.509
+        }
+      },
+      "contracts": [
+        "add",
+        "add_v2",
+        "argmax",
+        "argmax_numeric",
+        "attention_with_kv_cache",
+        "cast",
+        "cat",
+        "causal_conv1d",
+        "chunk_gated_delta_rule",
+        "convolution",
+        "copy",
+        "deepseek_moe",
+        "embedding",
+        "fill",
+        "fill_from_tensor",
+        "flash_attn_varlen_func",
+        "fused_add_rms_norm",
+        "fused_gated_delta_net_gating",
+        "gelu",
+        "gemm",
+        "i8_gemm",
+        "layer_norm",
+        "mamba_selective_scan",
+        "moe_align_block_size",
+        "moe_fused_dense",
+        "moe_fused_gate",
+        "mrope",
+        "mul",
+        "mul_scalar",
+        "pad_constant",
+        "per_channel_quant_i8",
+        "per_tensor_dequant_i8",
+        "per_tensor_quant_i8",
+        "quick_gelu",
+        "recurrent_gated_delta_rule",
+        "relu",
+        "reshape_and_cache_flash",
+        "resize_bilinear2d",
+        "rms_norm",
+        "rotary_embedding",
+        "row_l2_normalize",
+        "separate_table_rope",
+        "sigmoid",
+        "silu",
+        "silu_and_mul",
+        "softmax",
+        "softmax_cast",
+        "sum",
+        "take",
+        "top_k_top_p_sampling_from_logits",
+        "topk_sigmoid",
+        "topk_softmax",
+        "tril",
+        "triu",
+        "w4_marlin_gemm",
+        "w4_marlin_parameters",
+        "w4_marlin_repack"
+      ]
+    },
+    "hygon/tensor": {
+      "toolchain": "DCC 25.10.0-0 / CUDA compatibility 12.6.77",
+      "framework_revision": "703596a91fc20288d0cb17bd1993b011721ef378",
+      "abi": 1,
+      "dependencies": {
+        "libcudart.so": "ac547071522961b136d7000d2268b8cb470b1f085007b3be3cb9039d50281f2e",
+        "libgalaxyhip.so.5": "b125b6b4153f5d25dd8e445b43b2f57b0eab9b6305eb765430a82a4359e1870b",
+        "libinfinirt.so": "b1c78962dc14bbe02187be3a581b69335b8c46c27e2af27dab6d75502527a563"
+      },
+      "contracts_sha256": "b1f0931ceb89ea181e72cb0f1df9f9c108b966493d79e9b656f53ca46fe31431",
+      "contract_count": 11,
+      "reference": {
+        "cache_sha256": "d40d39cbfb42caaf467a824616d5b0a97c4db23855cf4effbe3f5cbf34e41026",
+        "buildinfo_sha256": "b28d922eaa6774738303a5bfe4fa431a3c3dec3c215b1b22fed5e4265f83e4a6",
+        "defaults_sha256": "93041866f9dc102b342c9ab94126566c716d58b987bad0930ebe0000590c325f",
+        "ops_sha256": "99254b6717a3423c8d15ff3748b19195cfc10b8f3b0aa40b1e5aac41fb0a6f1d",
+        "artifacts": {
+          "InfiniOps-hygon-tensor-sdk.tar.gz": "af2809e230f456b76e0bc00268c5c9109481d3913c81d31204cc4043c99c9ddc",
+          "InfiniTensor-hygon-r3-verified-framework.tar.gz": "ed0c3aba555fadf3ed6884af544da477549a8d3082ef2bb7aa93ec316b199515"
+        },
+        "recovery": {
+          "hygon-tensor-864657db.tar.gz": "5b09c8cbce90ff996e6e7759c7db4cf9b0ab2e78bf5cad972ebfdb5155cd01b2",
+          "InfiniTensor-hygon-original-recovery-framework.tar.gz": "5d8af615a55ebd155ce5816661d04287148a6c53c7d2fd8aff075cdaf0cb248a"
+        },
+        "steady_slowdown_pct": {
+          "steady": -0.506
+        }
+      },
+      "contracts": [
+        "add_v2",
+        "cat",
+        "convolution",
+        "gelu",
+        "mul",
+        "mul_scalar",
+        "relu",
+        "rms_norm",
+        "sigmoid",
+        "silu",
+        "softmax"
+      ]
+    }
+  }
+}

@@ -135,6 +135,22 @@ if("nvidia" IN_LIST _test_runners)
   set_tests_properties(public_shared_suites_nvidia PROPERTIES LABELS "hardware;nvidia")
 endif()
 add_test(NAME public_test_runner_boundaries COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_test_runner.py")
+set(INFINIOPS_TEST_RT_SOURCE "" CACHE PATH "InfiniRT source root for external runner test")
+set(INFINIOPS_TEST_RT_PREFIX "" CACHE PATH "InfiniRT installation prefix for external runner test")
+option(INFINIOPS_TEST_REQUIRE_RT "Require external runner RT inputs" OFF)
+set_property(TEST public_test_runner_boundaries PROPERTY ENVIRONMENT
+  "INFINIOPS_TEST_RT_SOURCE=${INFINIOPS_TEST_RT_SOURCE}"
+  "INFINIOPS_TEST_RT_PREFIX=${INFINIOPS_TEST_RT_PREFIX}"
+  "INFINIOPS_TEST_REQUIRE_RT=$<BOOL:${INFINIOPS_TEST_REQUIRE_RT}>")
+if(TARGET infiniops_package_cpu_native_fill)
+  add_executable(infiniops_fill_prepared tests/test_fill_prepared.cc)
+  target_link_libraries(infiniops_fill_prepared PRIVATE infiniops_test_cpu)
+  add_test(NAME cpu_fill_prepared COMMAND infiniops_fill_prepared)
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/profiles/base/products.lock.json")
+  add_test(NAME base_product_recipes COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_base_profiles.py")
+endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/verification/tests")
   add_test(NAME verification_unit_tests COMMAND "${Python3_EXECUTABLE}" -B
     -m unittest discover -s tests)

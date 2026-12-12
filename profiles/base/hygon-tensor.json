@@ -1,0 +1,41 @@
+{
+  "generator": "Ninja",
+  "cmake": {
+    "BUILD_TESTING": "OFF",
+    "CMAKE_BUILD_TYPE": "Release",
+    "CMAKE_CXX_COMPILER": "${cxx}",
+    "CMAKE_CXX_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+    "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+    "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+    "CMAKE_PREFIX_PATH": "${rt}",
+    "CUDAToolkit_ROOT": "${cudatoolkit_root}",
+    "HYGON_DTK_CUDA_ROOT": "${cudatoolkit_root}",
+    "INFINIOPS_ENABLE_BUILTIN_CPU": "OFF",
+    "INFINIOPS_ENABLE_INFINITENSOR_HYGON_NATIVE": "ON",
+    "INFINIOPS_ENABLE_LEGACY": "ON",
+    "INFINIOPS_ENABLE_LM_COMPAT": "OFF",
+    "INFINIOPS_ENABLE_NVIDIA": "OFF",
+    "INFINIOPS_HYGON_NATIVE_PINNED_OPS": "${fixed_ops}",
+    "INFINIOPS_PINNED_RT_REVISION": "0cdbb16967e15f2e055dea1ec9641617bf3b6cf6",
+    "INFINIOPS_PINNED_RT_SHA256": "b1c78962dc14bbe02187be3a581b69335b8c46c27e2af27dab6d75502527a563",
+    "InfiniRT_DIR": "${rt}/lib/cmake/InfiniRT"
+  },
+  "framework": {
+    "generator": "Ninja",
+    "cmake": {
+      "USE_INFINIOPS_KERNELS": "ON",
+      "USE_INFINIOPS_ATEN_KERNELS": "OFF",
+      "INFINIOPS_ROOT": "${sdk}",
+      "INFINIRT_ROOT": "${rt}",
+      "INFINIOPS_CXX11_ABI": "1",
+      "USE_BACKTRACE": "OFF",
+      "CMAKE_BUILD_TYPE": "Release",
+      "BUILD_TEST": "ON",
+      "BUILD_TEST_CORE": "ON",
+      "Python_EXECUTABLE": "${python}",
+      "CUDAToolkit_ROOT": "${cudatoolkit_root}",
+      "CMAKE_EXE_LINKER_FLAGS": "-Wl,-rpath-link,${sdk}/lib -Wl,-rpath-link,${rt}/lib -Wl,-rpath-link,${cudatoolkit_root}/lib64"
+    },
+    "targets": []
+  }
+}

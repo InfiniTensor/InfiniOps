@@ -1,0 +1,50 @@
+{
+  "generator": "Unix Makefiles",
+  "cmake": {
+    "BUILD_TESTING": "OFF",
+    "CMAKE_BUILD_TYPE": "Release",
+    "CMAKE_CXX_COMPILER": "${cxx}",
+    "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+    "INFINIOPS_ENABLE_BUILTIN_CPU": "ON",
+    "INFINIOPS_ENABLE_INFINITENSOR_METAX_ATEN": "ON",
+    "INFINIOPS_ENABLE_LEGACY": "ON",
+    "INFINIOPS_ENABLE_LM_COMPAT": "OFF",
+    "INFINIOPS_ENABLE_NVIDIA": "OFF",
+    "INFINIOPS_METAX_NATIVE_PINNED_OPS": "${fixed_ops}",
+    "INFINIOPS_METAX_SILU_UNARY_PINNED_OPS": "${fixed_ops}",
+    "INFINIOPS_METAX_SOFTMAX_PINNED_OPS": "${fixed_ops}",
+    "INFINIOPS_PINNED_RT_REVISION": "0cdbb16967e15f2e055dea1ec9641617bf3b6cf6",
+    "INFINIOPS_PINNED_RT_SHA256": "ec34a1dee89a7579fd6fe62e5aa7df05048fdca7f59fbc01682d8970131478ad",
+    "InfiniRT_DIR": "${rt}/lib/cmake/InfiniRT",
+    "METAX_LINKED_BRIDGE_ROOT": "${metax_linked_bridge_root}",
+    "METAX_LINKED_HOST_CXX": "${metax_linked_host_cxx}",
+    "METAX_LINKED_SDK_ROOT": "${metax_linked_sdk_root}",
+    "METAX_LINKED_TORCH_ROOT": "${torch}",
+    "OpenMP_CXX_FLAGS": "-fopenmp",
+    "OpenMP_CXX_LIB_NAMES": "mxomp",
+    "OpenMP_mxomp_LIBRARY": "${metax_linked_sdk_root}/mxgpu_llvm/lib/libmxomp.so",
+    "Python3_EXECUTABLE": "${python3_executable}"
+  },
+  "framework": {
+    "generator": "Unix Makefiles",
+    "cmake": {
+      "USE_INFINIOPS_KERNELS": "ON",
+      "USE_INFINIOPS_ATEN_KERNELS": "ON",
+      "INFINIOPS_ROOT": "${sdk}",
+      "INFINIRT_ROOT": "${rt}",
+      "INFINIOPS_CXX11_ABI": "1",
+      "USE_BACKTRACE": "OFF",
+      "CMAKE_BUILD_TYPE": "Release",
+      "BUILD_TEST": "ON",
+      "USE_PROTOBUF": "OFF",
+      "BUILD_TEST_CORE": "ON",
+      "Python_EXECUTABLE": "${python}",
+      "BUILD_DIST": "OFF",
+      "BUILD_NNET": "OFF",
+      "InfiniRT_METAX_ROOT": "${metax_linked_sdk_root}",
+      "CMAKE_CXX_FLAGS": "-I${python_headers}",
+      "INFINIOPS_PROVIDER_LIBRARY_DIRS": "${torch}/lib"
+    },
+    "targets": []
+  }
+}

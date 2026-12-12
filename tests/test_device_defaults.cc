@@ -50,11 +50,50 @@ template <class F> void rejects(F f) {
   }
   throw std::runtime_error("expected rejection");
 }
+// Host protocol only. Stream tokens are never dereferenced by a device runtime.
+void check_cache_generation(const Context &cpu) {
+  struct CountingKernel final : sdk::Kernel<Contract> {
+    explicit CountingKernel(int &count) : live(count) { ++live; }
+    ~CountingKernel() override { --live; }
+    void execute(const Context &ctx, const int &shape, const Contract::Attrs &) override {
+      *static_cast<int *>(ctx.stream) = shape;
+    }
+    int &live;
+  };
+  static int live = 0; // the final cached instance is destroyed at thread exit
+  sdk::Registry registry;
+  auto counted = provider("counted");
+  counted.prepare = [](const Context &, int, const Contract::Attrs &) {
+    return std::make_unique<CountingKernel>(live);
+  };
+  registry.add(std::move(counted));
+  registry.freeze();
+  int streams[2] = {-1, -1};
+  int prepared = 0;
+  const auto run = [&](int shape, int stream) {
+    auto ctx = cpu;
+    ctx.stream = &streams[stream];
+    sdk::cached_call<Contract>(registry, ctx, shape, 0, [&] {
+      ++prepared;
+      return registry.prepare<Contract>(ctx, shape, {});
+    });
+    require(streams[stream] == shape, "cached plan ignored the submission stream");
+  };
+  for (int shape = 0; shape < 4096; ++shape)
+    run(shape, 0);
+  run(4095, 1);
+  require(prepared == 4096 && live > 0 && live <= prepared,
+          "unexpected preparation or shape retention");
+  registry.clear_plan_cache();
+  run(1, 1);
+  require(live == 1 && prepared == 4097, "obsolete cache generation survived the next call");
+}
 } // namespace
 int main() {
   try {
     const Context cpu(Device(Device::Type::kCpu)),
         gpu(Device(Device::Type::kNvidia)), other(Device(Device::Type::kMoore));
+    check_cache_generation(cpu);
     const Contract::Attrs attrs{};
     sdk::Registry registry;
     registry.add(provider("cpu", Device::Type::kCpu));

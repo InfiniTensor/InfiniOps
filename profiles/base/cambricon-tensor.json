@@ -1,0 +1,42 @@
+{
+  "generator": "Ninja",
+  "cmake": {
+    "BUILD_TESTING": "OFF",
+    "CMAKE_BUILD_TYPE": "Release",
+    "CMAKE_CXX_COMPILER": "/usr/bin/c++",
+    "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+    "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+    "INFINIOPS_CAMBRICON_F43_ADD_PINNED_OPS": "${fixed_ops}",
+    "INFINIOPS_CAMBRICON_TORCH_MLU_ROOT": "${cambricon_torch_mlu_root}",
+    "INFINIOPS_ENABLE_BUILTIN_CPU": "ON",
+    "INFINIOPS_ENABLE_INFINITENSOR_CAMBRICON_ATEN": "ON",
+    "INFINIOPS_ENABLE_LEGACY": "ON",
+    "INFINIOPS_ENABLE_LM_COMPAT": "OFF",
+    "INFINIOPS_ENABLE_NVIDIA": "OFF",
+    "INFINIOPS_PINNED_RT_REVISION": "0cdbb16967e15f2e055dea1ec9641617bf3b6cf6",
+    "INFINIOPS_PINNED_RT_SHA256": "42c771f49fafb54a1fded06cfecf9eb5c92223c5e45e65832306241246f0c743",
+    "InfiniRT_DIR": "${rt}/lib/cmake/InfiniRT",
+    "Torch_DIR": "${torch_dir}"
+  },
+  "framework": {
+    "generator": "Ninja",
+    "cmake": {
+      "USE_INFINIOPS_KERNELS": "ON",
+      "USE_INFINIOPS_ATEN_KERNELS": "ON",
+      "INFINIOPS_ROOT": "${sdk}",
+      "INFINIRT_ROOT": "${rt}",
+      "INFINIOPS_CXX11_ABI": "1",
+      "USE_BACKTRACE": "OFF",
+      "CMAKE_BUILD_TYPE": "Release",
+      "BUILD_TEST": "ON",
+      "USE_PROTOBUF": "OFF",
+      "BUILD_TEST_CORE": "ON",
+      "Python_EXECUTABLE": "${python}",
+      "CMAKE_CXX_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1"
+    },
+    "targets": [
+      "backend",
+      "test_workspace_graph_capture"
+    ]
+  }
+}

@@ -112,6 +112,9 @@ def perform(args, evidence):
                 f"-DCMAKE_MAKE_PROGRAM={Path(args.ninja).as_posix()}",
                 f"-DCMAKE_CXX_COMPILER={Path(args.compiler).as_posix()}",
                 f"-DPython3_EXECUTABLE={Path(sys.executable).as_posix()}",
+                f"-DINFINIOPS_TEST_RT_SOURCE={args.rt_source.resolve().as_posix()}",
+                f"-DINFINIOPS_TEST_RT_PREFIX={rt.as_posix()}",
+                "-DINFINIOPS_TEST_REQUIRE_RT=ON",
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DCMAKE_INSTALL_LIBDIR=lib",
                 "-DCMAKE_PREFIX_PATH=" + ";".join(p.as_posix() for p in prefixes),
@@ -122,27 +125,25 @@ def perform(args, evidence):
         if expected_error is None:
             run([args.cmake, "--build", build, "--parallel", "4"])
 
+    root_files = ("CMakeLists.txt", "LICENSE", "THIRD_PARTY.txt")
+    if (source / "package.json").is_file():
+        root_files += ("package.json",)
+    minimal = ("cmake", "include", "testing", "src", "contracts", "suites", "tools")
+    folders = minimal + ("providers", "profiles", "tests", "examples", "legacy")
+
+    def copy_source(dest, subdirs):
+        dest.mkdir()
+        for name in root_files:
+            shutil.copyfile(source / name, dest / name)
+        for folder in subdirs:
+            shutil.copytree(source / folder, dest / folder,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+
     def fingerprint():
-        selected = [
-            source / name
-            for name in ("CMakeLists.txt", "package.json", "LICENSE", "THIRD_PARTY.txt")
-        ]
-        for folder in (
-            "include",
-            "src",
-            "contracts",
-            "suites",
-            "providers",
-            "profiles",
-            "legacy",
-            "tools",
-            "tests",
-            "examples",
-            "cmake",
-        ):
+        selected = [source / name for name in root_files]
+        for folder in folders:
             selected.extend(
-                p
-                for p in (source / folder).rglob("*")
+                p for p in (source / folder).rglob("*")
                 if p.is_file() and "__pycache__" not in p.parts
             )
         return {
@@ -166,6 +167,9 @@ def perform(args, evidence):
     run([base / ("infiniops_shared_suites" + suffix)], [base])
     run([sys.executable, "-B", source / "tests/test_codegen.py"])
     run([sys.executable, "-B", source / "tests/test_verify_sdk.py"])
+    env.update(INFINIOPS_TEST_RT_SOURCE=str(args.rt_source.resolve()),
+               INFINIOPS_TEST_RT_PREFIX=str(rt), INFINIOPS_TEST_REQUIRE_RT="1")
+    run([sys.executable, "-B", source / "tests/test_test_runner.py"])
     run([args.cmake, "--install", base])
     for notice in ("LICENSE", "THIRD_PARTY.txt"):
         installed = sdk / "share/licenses/InfiniOps" / notice
@@ -265,28 +269,7 @@ def perform(args, evidence):
 
     # Genuine three-file new-op integration: edit only a disposable source copy.
     copied = work / "new-operator-source"
-    copied.mkdir()
-    folders = (
-        "include",
-        "src",
-        "contracts",
-        "suites",
-        "providers",
-        "profiles",
-        "tools",
-        "tests",
-        "examples",
-        "cmake",
-        "legacy",
-    )
-    for folder in folders:
-        shutil.copytree(
-            source / folder,
-            copied / folder,
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
-    for filename in ("CMakeLists.txt", "package.json", "LICENSE", "THIRD_PARTY.txt"):
-        shutil.copyfile(source / filename, copied / filename)
+    copy_source(copied, folders)
 
     def tree_fingerprint(root):
         return {
@@ -332,10 +315,13 @@ def perform(args, evidence):
         [new_sdk, rt],
         [f"-DSUITE_SOURCE={(new_build / 'generated/shared_suites.cc').as_posix()}"],
     )
-    run(
+    installed_output = run(
         [installed_suites / ("installed_public_suite" + suffix)],
         [new_sdk / "bin", new_sdk / "lib"],
     )
+
+    if not public_suite_executed(installed_output, 2, 4):
+        raise RuntimeError("installed new contract did not execute all cases")
 
     # The same new contract lives entirely out of tree. A helper TU has no
     # registration anchor; it is still compiled and required at link time.
@@ -383,23 +369,18 @@ def perform(args, evidence):
         [f"-DINFINIOPS_PACKAGE_PATHS={external_new.as_posix()}", "-DBUILD_TESTING=ON"],
     )
     headers = external_build / "generated/include/infini/ops/contracts"
-    if (headers / "mul.h").exists() or (headers / "mul.contract.json").exists():
+    if (headers / "example_mul.h").exists() or (headers / "example_mul.contract.json").exists():
         raise RuntimeError("deleted external contract left generated public artifacts")
     run([external_build / ("infiniops_shared_suites" + suffix)], [external_build])
     removed_sdk = work / "removed-contract-sdk"
     run([args.cmake, "--install", external_build, "--prefix", removed_sdk])
-    if (removed_sdk / "include/infini/ops/contracts/mul.h").exists():
+    if (removed_sdk / "include/infini/ops/contracts/example_mul.h").exists():
         raise RuntimeError("deleted contract was still installed")
 
     # Exercise physical source pruning. The existing Add contract and suite
     # are executed only by the external implementation and installed consumer.
     pruned = work / "pruned-source"
-    pruned.mkdir()
-    for filename in ("CMakeLists.txt", "package.json", "LICENSE", "THIRD_PARTY.txt"):
-        shutil.copyfile(source / filename, pruned / filename)
-    for folder in ("cmake", "include", "src", "contracts", "suites", "tools"):
-        shutil.copytree(source / folder, pruned / folder,
-                        ignore=shutil.ignore_patterns("__pycache__"))
+    copy_source(pruned, minimal)
     (pruned / "providers").mkdir()
     for filename in ("CMakeLists.txt", "ProductRegistry.cc.in"):
         shutil.copyfile(source / "providers" / filename, pruned / "providers" / filename)
@@ -429,7 +410,7 @@ def perform(args, evidence):
     ])
     pruned_output = run([pruned_consumer / ("installed_public_suite" + suffix)],
                         [pruned_sdk / "bin", pruned_sdk / "lib"])
-    if "PASS public_suites=1 cases=2" not in pruned_output:
+    if not public_suite_executed(pruned_output, 1, 2):
         raise RuntimeError("pruned SDK did not execute the external Add provider")
     configure(pruned, work / "pruned-missing-infinitensor-profile", [rt], [
         "-DINFINIOPS_ENABLE_INFINITENSOR_CPU_ATEN=ON",
@@ -563,7 +544,7 @@ def verify(args):
             args.report,
             {
                 "status": "failed",
-                "scope": "S1 CPU float32 Add only",
+                "scope": "CPU SDK integration",
                 "error": str(error),
                 "failure_log": str(log),
                 "commands": evidence,
@@ -572,6 +553,51 @@ def verify(args):
         raise
     publish_new(args.report, result)
     print(f"PASS reproducible SDK integration: {args.report}")
+
+
+def public_suite_executed(output, contracts, cases):
+    """Development execution coverage only; SDK load identity is checked separately."""
+    records = []
+    for line in output.splitlines():
+        if line.startswith('{'):
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                return False
+    if "INCOMPLETE" in output or "FAIL" in output or not cases or not contracts:
+        return False
+    if not all(isinstance(r, dict) for r in records):
+        return False
+    manifests = [r for r in records if r.get('record') == 'run_manifest']
+    if not manifests:
+        return not records and output.strip() == f"PASS public_suites={contracts} cases={cases}"
+    summaries = [r for r in records if r.get("record") == "run_summary"]
+    if len(manifests) != 1 or len(summaries) != 1:
+        return False
+    manifest, summary = manifests[0], summaries[0]
+    if (manifest.get("selected_contracts") != contracts or manifest.get("selected_cases") != cases
+            or summary.get("selected_cases") != cases or summary.get("unsupported_cases") != 0
+            or summary.get("status") != "development_pass" or records[-1] != summary):
+        return False
+    selected = manifest.get("required_selected")
+    if not isinstance(selected, list) or len(selected) != cases:
+        return False
+    identities = {}
+    for row in selected:
+        if not isinstance(row, dict) or not isinstance(row.get("case"), str) or not row["case"]:
+            return False
+        digest = row.get("case_hash")
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            return False
+        identities[row["case"]] = digest
+    results = [r for r in records if "record" not in r]
+    if (len(identities) != cases or len(results) != summary.get("executed_invocations")
+            or any(r.get("status") != "pass" or not isinstance(r.get("case"), str)
+                   or r["case"] not in identities or identities[r["case"]] != r.get("case_hash")
+                   for r in results)):
+        return False
+    defaults = [r["case"] for r in results if r.get("entry") == "functional_default"]
+    return len(defaults) == cases and set(defaults) == set(identities)
 
 
 if __name__ == "__main__":
@@ -585,29 +611,3 @@ if __name__ == "__main__":
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     verify(parser.parse_args())
-def public_suite_executed(output, contracts, cases):
-    """Development execution coverage only; SDK load identity is checked separately."""
-    records = []
-    for line in output.splitlines():
-        if line.startswith('{'):
-            try:
-                records.append(json.loads(line))
-            except json.JSONDecodeError:
-                return False
-    manifests = [r for r in records if r.get('record') == 'run_manifest']
-    if not manifests:
-        return f'PASS public_suites={contracts} cases={cases}' in output
-    if len(manifests) != 1 or 'DEVELOPMENT_PASS ' not in output or 'INCOMPLETE' in output:
-        return False
-    manifest = manifests[0]
-    if manifest.get('selected_contracts') != contracts or manifest.get('selected_cases') != cases:
-        return False
-    selected = manifest.get('required_selected', [])
-    identities = {r['case']: r['case_hash'] for r in selected}
-    if len(selected) != cases or len(identities) != cases:
-        return False
-    completed = {r.get('case') for r in records
-                 if r.get('status') == 'pass' and r.get('entry') == 'functional_default'
-                 and identities.get(r.get('case')) == r.get('case_hash')}
-    return completed == set(identities)
-

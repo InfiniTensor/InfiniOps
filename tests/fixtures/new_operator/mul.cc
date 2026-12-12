@@ -1,10 +1,10 @@
-#include <infini/ops/contracts/mul.h>
+#include <infini/ops/contracts/example_mul.h>
 namespace {
 using namespace infini::ops;
-class Multiply final : public sdk::Kernel<contracts::Mul> {
+class Multiply final : public sdk::Kernel<contracts::ExampleMul> {
 public:
-  void execute(const Context &, const contracts::Mul::Args &args,
-               const contracts::Mul::Attrs &) override {
+  void execute(const Context &, const contracts::ExampleMul::Args &args,
+               const contracts::ExampleMul::Attrs &) override {
     const auto *a = static_cast<const float *>(args.input.data());
     const auto *b = static_cast<const float *>(args.other.data());
     auto out = args.out;
@@ -16,12 +16,12 @@ public:
     }
   }
 };
-sdk::Provider<contracts::Mul> multiply_provider() {
-  return {"example.cpu.mul", contracts::Mul::hash,
-          [](const Context &, const contracts::Mul::Args &,
-             const contracts::Mul::Attrs &) { return Support::Yes(); },
-          [](const Context &, const contracts::Mul::Args &,
-             const contracts::Mul::Attrs &) {
+sdk::Provider<contracts::ExampleMul> multiply_provider() {
+  return {"example.cpu.mul", contracts::ExampleMul::hash,
+          [](const Context &, const contracts::ExampleMul::Args &,
+             const contracts::ExampleMul::Attrs &) { return Support::Yes(); },
+          [](const Context &, const contracts::ExampleMul::Args &,
+             const contracts::ExampleMul::Attrs &) {
             return std::make_unique<Multiply>();
           }};
 }

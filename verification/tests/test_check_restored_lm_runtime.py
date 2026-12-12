@@ -28,12 +28,14 @@ class RuntimeRecoveryTest(unittest.TestCase):
             installer = metadata / "INSTALLER"
             installer.write_text("initial installer")
 
+            interpreter = Path(sys.executable).resolve(strict=True)
+
             def record(path):
                 files = tree_manifest(site)
                 path.write_text(json.dumps({
                     "site": str(site), "files": files,
                     "manifest_sha256": manifest_digest(files),
-                    "python": sys.executable, "python_sha256": sha256_file(Path(sys.executable)),
+                    "python": str(interpreter), "python_sha256": sha256_file(interpreter),
                     "packages": [{"name": "runtime", "version": "1.0"}],
                 }), encoding="utf-8")
 

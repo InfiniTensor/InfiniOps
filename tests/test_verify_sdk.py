@@ -17,12 +17,18 @@ class EvidenceTests(unittest.TestCase):
         records=[{'record':'run_manifest','selected_contracts':1,'selected_cases':2,'required_selected':selected}]
         records += [{'status':'pass','entry':'functional_default',**r} for r in selected]
         def output(rows):
-            return '\n'.join(json.dumps(r) for r in rows)+'\nDEVELOPMENT_PASS device=cpu cases=4\n'
+            summary = {"record": "run_summary", "status": "development_pass",
+                       "executed_invocations": len(rows)-1, "selected_cases": 2, "unsupported_cases": 0}
+            return '\n'.join(json.dumps(r) for r in [*rows, summary])+'\nDEVELOPMENT_PASS device=cpu cases=4\n'
         self.assertTrue(verify_sdk.public_suite_executed(output(records),1,2))
         self.assertFalse(verify_sdk.public_suite_executed(output(records[:-1]),1,2))
+        self.assertFalse(verify_sdk.public_suite_executed(output(records + [records[-1]]), 1, 2))
+        self.assertFalse(verify_sdk.public_suite_executed(output(records + [{"status": "fail"}]), 1, 2))
+        self.assertFalse(verify_sdk.public_suite_executed("INCOMPLETE\nPASS public_suites=1 cases=2", 1, 2))
         records[-1]['case_hash']='c'*64
         self.assertFalse(verify_sdk.public_suite_executed(output(records),1,2))
         self.assertTrue(verify_sdk.public_suite_executed('PASS public_suites=1 cases=2',1,2))
+        self.assertFalse(verify_sdk.public_suite_executed('PASS public_suites=1 cases=20',1,2))
 
     def args(self, root):
         return argparse.Namespace(

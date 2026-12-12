@@ -112,10 +112,14 @@ class TestRunner(unittest.TestCase):
 
     def test_external_cpu_runner_and_cli_failures(self):
         compiler = shutil.which("g++") or shutil.which("clang++")
-        rt = ROOT / ".build/rt-source/src"
-        prefix = ROOT / ".build/rt-prefix/include"
-        if not compiler or not rt.is_dir() or not prefix.is_dir():
-            self.skipTest("C++17 compiler and local InfiniRT source/headers required")
+        rt = Path(os.environ.get("INFINIOPS_TEST_RT_SOURCE", "")) / "src"
+        prefix = Path(os.environ.get("INFINIOPS_TEST_RT_PREFIX", "")) / "include"
+        if (not compiler or not os.environ.get("INFINIOPS_TEST_RT_SOURCE")
+                or not os.environ.get("INFINIOPS_TEST_RT_PREFIX")
+                or not (rt / "tensor_view.cc").is_file() or not prefix.is_dir()):
+            if os.environ.get("INFINIOPS_TEST_REQUIRE_RT") == "1":
+                self.fail("C++17 compiler and explicit InfiniRT source/installation required")
+            self.skipTest("C++17 compiler and explicit InfiniRT source/installation required")
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
             contract = ROOT / "contracts/arithmetic/add.json"
