@@ -1,0 +1,20 @@
+// Kunlun XPU add kernel launcher (device kernels in kernel_commons.h).
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+
+namespace kunlun_launch {
+void LaunchAdd(int tag, void* out, const void* a, const void* b,
+               const unsigned long long* out_shape,
+               const unsigned long long* a_shape,
+               const unsigned long long* b_shape, const long long* out_strides,
+               const long long* a_strides, const long long* b_strides,
+               unsigned long long output_size, unsigned long long ndim,
+               bool out_c, bool a_c, bool b_c, double alpha, void* stream) {
+  LaunchBinaryTag<AddF>(tag, out, a, b, out_shape, a_shape, b_shape,
+                        out_strides, a_strides, b_strides, output_size, ndim,
+                        out_c, a_c, b_c, alpha, stream);
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

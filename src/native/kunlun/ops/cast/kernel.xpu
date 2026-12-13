@@ -1,0 +1,107 @@
+// Kunlun XPU cast kernels + launcher.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 6. Cast: 16-bit <-> 16-bit (any direction), plus f32 endpoints. All flat.
+// ===========================================================================
+
+template <int kTagIn, int kTagOut>
+__global__ void CastKernel16(unsigned short* out, const unsigned short* in,
+                             unsigned long long total) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  for (unsigned long long i = tid; i < total; i += nth) {
+    float v = Dt<kTagIn>::ToFloat(in[i]);
+    out[i] = Dt<kTagOut>::FromFloat(v);
+  }
+}
+
+template <int kTagOut>
+__global__ void CastFromF32Kernel(unsigned short* out, const float* in,
+                                  unsigned long long total) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  for (unsigned long long i = tid; i < total; i += nth) {
+    out[i] = Dt<kTagOut>::FromFloat(in[i]);
+  }
+}
+
+template <int kTagIn>
+__global__ void CastToF32Kernel(float* out, const unsigned short* in,
+                                unsigned long long total) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  for (unsigned long long i = tid; i < total; i += nth) {
+    out[i] = Dt<kTagIn>::ToFloat(in[i]);
+  }
+}
+
+namespace kunlun_launch {
+void LaunchCast(int tag_in, int tag_out, void* out, const void* in,
+                unsigned long long total, void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  auto* o = static_cast<unsigned short*>(out);
+  auto* i = static_cast<const unsigned short*>(in);
+  if (tag_in == kTagF32 && tag_out == kTagF32) {
+    // f32 -> f32: plain flat copy through the 4-byte Copy kernel. The
+    // stride loop over one unit-stride dim only needs shape[0] == total;
+    // as a flat ULL that is exact for any size, but ShapeMeta carries int
+    // dims (32-bit device size_t), so a >2^31-element cast would wrap the
+    // dim negative and FlatToOffset would scatter every element. Chunk
+    // into <=2^31-element launches instead (total is the only bound here;
+    // 2^31 f32 elems = 8 GiB per launch, far beyond any single tensor).
+    unsigned long long done = 0;
+    while (done < total) {
+      const unsigned long long span =
+          std::min<unsigned long long>(total - done, 1ull << 31);
+      ShapeMeta meta;
+      meta.ndim = 1;
+      meta.rows = 0;
+      meta.total = span;
+      meta.shape[0] = (int)span;
+      meta.strides[0] = 1;
+      meta.out_strides[0] = 1;
+      CopyKernel<unsigned int><<<kClusters, kCores, s>>>(
+          static_cast<unsigned int*>(out) + done,
+          static_cast<const unsigned int*>(in) + done, meta);
+      done += span;
+    }
+    return;
+  }
+  if (tag_in == kTagF32) {
+    if (tag_out == kTagF16) {
+      CastFromF32Kernel<kTagF16>
+          <<<kClusters, kCores, s>>>(o, static_cast<const float*>(in), total);
+    } else {
+      CastFromF32Kernel<kTagBF16>
+          <<<kClusters, kCores, s>>>(o, static_cast<const float*>(in), total);
+    }
+    return;
+  }
+  if (tag_out == kTagF32) {
+    if (tag_in == kTagF16) {
+      CastToF32Kernel<kTagF16>
+          <<<kClusters, kCores, s>>>(static_cast<float*>(out), i, total);
+    } else {
+      CastToF32Kernel<kTagBF16>
+          <<<kClusters, kCores, s>>>(static_cast<float*>(out), i, total);
+    }
+    return;
+  }
+  if (tag_in == kTagF16 && tag_out == kTagBF16) {
+    CastKernel16<kTagF16, kTagBF16><<<kClusters, kCores, s>>>(o, i, total);
+  } else if (tag_in == kTagBF16 && tag_out == kTagF16) {
+    CastKernel16<kTagBF16, kTagF16><<<kClusters, kCores, s>>>(o, i, total);
+  } else if (tag_in == kTagF16) {
+    CastKernel16<kTagF16, kTagF16><<<kClusters, kCores, s>>>(o, i, total);
+  } else {
+    CastKernel16<kTagBF16, kTagBF16><<<kClusters, kCores, s>>>(o, i, total);
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

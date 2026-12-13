@@ -1,0 +1,29 @@
+// Kunlun XPU gemm helper: flat f32 scale (beta*C bias path).
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 6b. Scale: flat y *= alpha (f32 lanes via 4-byte payload, 16-bit via tag).
+// ===========================================================================
+
+template <typename T>
+__global__ void ScaleKernel(T* y, unsigned long long total, T alpha) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  for (unsigned long long i = tid; i < total; i += nth) {
+    y[i] = static_cast<T>(static_cast<float>(y[i]) * static_cast<float>(alpha));
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchScaleF32(void* y, unsigned long long total, float alpha,
+                    void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  ScaleKernel<float>
+      <<<kClusters, kCores, s>>>(static_cast<float*>(y), total, alpha);
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

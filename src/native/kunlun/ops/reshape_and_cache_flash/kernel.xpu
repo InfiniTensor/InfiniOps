@@ -1,0 +1,30 @@
+// Kunlun XPU reshape_and_cache_flash helper: int64->int32 slot narrowing.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 5b. NarrowI64ToI32: slot-mapping narrowing on-device (decode path keeps
+// this off the host round trip).
+// ===========================================================================
+
+__global__ void NarrowI64ToI32Kernel(int* out, const long long* in,
+                                     unsigned long long total) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  for (unsigned long long i = tid; i < total; i += nth) {
+    out[i] = static_cast<int>(in[i]);
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchNarrowI64ToI32(void* out, const void* in, unsigned long long total,
+                          void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  NarrowI64ToI32Kernel<<<kClusters, kCores, s>>>(
+      static_cast<int*>(out), static_cast<const long long*>(in), total);
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

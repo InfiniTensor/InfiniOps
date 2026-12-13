@@ -1,0 +1,89 @@
+// Kunlun XPU softmax kernel + launcher.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 3. Softmax over the last dimension: one cluster per row, three passes over
+//    global memory (max, exp+sum, normalize). Any row length.
+//    The grid is clamped to 255 clusters (the driver rejects larger
+//    launches: "invalid nclusters"); clusters stride over rows inside
+//    the kernel, so prefill token counts far above the clamp still
+//    cover every row.
+// ===========================================================================
+
+constexpr unsigned int kRowClusters = 255;
+
+template <int kTag>
+__global__ void SoftmaxKernel(typename Dt<kTag>::Storage* out,
+                              const typename Dt<kTag>::Storage* in, int dim,
+                              long long in_row_stride, long long out_row_stride,
+                              int rows) {
+  for (int row = cluster_id(); row < rows; row += cluster_num()) {
+    const unsigned long long x_base =
+        (unsigned long long)row * (unsigned long long)in_row_stride;
+    const unsigned long long y_base =
+        (unsigned long long)row * (unsigned long long)out_row_stride;
+
+    // A finite sentinel (-3.0e38) mis-ranks rows holding smaller finite
+    // values (fp32 reaches -3.4e38); -inf is the identity of fmax.
+    float local_max = -__builtin_inff();
+    for (int i = core_id(); i < dim; i += kCores) {
+      local_max = fmax(local_max, Dt<kTag>::ToFloat(in[x_base + i]));
+    }
+    __shared__ float red[kCores];
+    red[core_id()] = local_max;
+    sync_cluster();
+    if (core_id() == 0) {
+      float m = red[0];
+      for (int i = 1; i < kCores; ++i) m = fmax(m, red[i]);
+      red[0] = m;
+    }
+    sync_cluster();
+    const float row_max = red[0];
+
+    float local_sum = 0.0f;
+    for (int i = core_id(); i < dim; i += kCores) {
+      local_sum += exp(Dt<kTag>::ToFloat(in[x_base + i]) - row_max);
+    }
+    red[core_id()] = local_sum;
+    sync_cluster();
+    if (core_id() == 0) {
+      float s = 0.0f;
+      for (int i = 0; i < kCores; ++i) s += red[i];
+      red[0] = s;
+    }
+    sync_cluster();
+    const float row_sum = red[0];
+
+    for (int i = core_id(); i < dim; i += kCores) {
+      float e = exp(Dt<kTag>::ToFloat(in[x_base + i]) - row_max);
+      out[y_base + i] = Dt<kTag>::FromFloat(e / row_sum);
+    }
+    sync_cluster();
+  }
+}
+
+namespace kunlun_launch {
+void LaunchSoftmax(int tag, void* out, const void* in, unsigned int rows,
+                   int dim, long long in_row_stride, long long out_row_stride,
+                   void* stream) {
+  if (rows == 0 || dim == 0) return;
+  const unsigned int grid = rows < kRowClusters ? rows : kRowClusters;
+  auto* s = static_cast<XPUStream>(stream);
+  auto* o = static_cast<unsigned short*>(out);
+  auto* i = static_cast<const unsigned short*>(in);
+  if (tag == kTagF32) {
+    SoftmaxKernel<kTagF32><<<grid, kCores, s>>>(
+        static_cast<float*>(out), static_cast<const float*>(in), dim,
+        in_row_stride, out_row_stride, (int)rows);
+  } else if (tag == kTagF16) {
+    SoftmaxKernel<kTagF16><<<grid, kCores, s>>>(o, i, dim, in_row_stride,
+                                                out_row_stride, (int)rows);
+  } else {
+    SoftmaxKernel<kTagBF16><<<grid, kCores, s>>>(o, i, dim, in_row_stride,
+                                                 out_row_stride, (int)rows);
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

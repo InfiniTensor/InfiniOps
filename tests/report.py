@@ -35,6 +35,14 @@ def register_reporter(config):
     config.pluginmanager.register(reporter, "infini-report")
 
 
+try:
+    import xdist  # noqa: F401
+
+    _XDIST_AVAILABLE = True
+except ImportError:
+    _XDIST_AVAILABLE = False
+
+
 class _ReportPlugin:
     def __init__(self, config, output_path):
         self._config = config
@@ -51,8 +59,10 @@ class _ReportPlugin:
             else uuid.uuid4().hex[:8]
         )
 
-    def pytest_configure_node(self, node):
-        node.workerinput["report_run_id"] = self._run_id
+    if _XDIST_AVAILABLE:
+
+        def pytest_configure_node(self, node):
+            node.workerinput["report_run_id"] = self._run_id
 
     def pytest_collection_finish(self, session):
         self._tests_collected = session.testscollected
@@ -225,7 +235,10 @@ def _build_operator_rows(records):
 
     rows = []
 
-    for key, group in sorted(grouped.items()):
+    for key, group in sorted(
+        grouped.items(),
+        key=lambda item: tuple(("", x) if x is None else ("1", x) for x in item[0]),
+    ):
         outcome_counts = Counter(record["outcome"] for record in group)
         skip_reasons = Counter(
             record["reason"] for record in group if record["outcome"] == "skipped"

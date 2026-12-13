@@ -1,0 +1,63 @@
+// Kunlun XPU fill kernel + launcher.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 7. Fill: broadcast-aware scalar fill.
+// ===========================================================================
+
+template <typename T>
+__global__ void FillKernel(T* out, ShapeMeta meta, T value) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  for (unsigned long long i = tid; i < meta.total; i += nth) {
+    unsigned long long off =
+        FlatToOffset(i, meta.ndim, meta.shape, meta.out_strides);
+    out[off] = value;
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchFill(int element_size, int tag, void* out, int ndim,
+                const long long* shape, const long long* out_strides,
+                unsigned long long total, float value, void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  static const long long kZero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  ShapeMeta meta = MakeMeta(ndim, shape, kZero, out_strides, total, 0);
+  if (tag == kTagI16) {
+    const short v = static_cast<short>(static_cast<int>(value));
+    unsigned short bits;
+    std::memcpy(&bits, &v, sizeof(bits));
+    FillKernel<unsigned short><<<kClusters, kCores, s>>>(
+        static_cast<unsigned short*>(out), meta, bits);
+    return;
+  }
+  if (tag == kTagI64) {
+    const long long v = static_cast<long long>(value);
+    FillKernel<long long>
+        <<<kClusters, kCores, s>>>(static_cast<long long*>(out), meta, v);
+    return;
+  }
+  if (element_size == 4) {
+    unsigned int bits;
+    if (tag == kTagI32) {
+      const int v = static_cast<int>(value);
+      std::memcpy(&bits, &v, sizeof(bits));
+    } else {
+      std::memcpy(&bits, &value, sizeof(bits));
+    }
+    FillKernel<unsigned int>
+        <<<kClusters, kCores, s>>>(static_cast<unsigned int*>(out), meta, bits);
+  } else {
+    const unsigned short bits = tag == kTagF16
+                                    ? FloatToF16BitsHost(value)
+                                    : FloatToBF16BitsHost(value);
+    FillKernel<unsigned short><<<kClusters, kCores, s>>>(
+        static_cast<unsigned short*>(out), meta, bits);
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

@@ -1,0 +1,66 @@
+// Kunlun XPU embedding kernel + launcher.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 4. Embedding: flat row gather.
+// ===========================================================================
+
+template <int kTag, typename IndexT>
+__global__ void EmbeddingKernel(typename Dt<kTag>::Storage* out,
+                                const IndexT* indices,
+                                const typename Dt<kTag>::Storage* w,
+                                unsigned long long total, int emb_dim,
+                                unsigned long long vocab) {
+  const unsigned long long tid =
+      (unsigned long long)cluster_id() * kCores + core_id();
+  const unsigned long long nth = (unsigned long long)cluster_num() * kCores;
+  for (unsigned long long i = tid; i < total; i += nth) {
+    unsigned long long token_pos = i / (unsigned long long)emb_dim;
+    unsigned long long col = i - token_pos * (unsigned long long)emb_dim;
+    IndexT token = indices[token_pos];
+    if ((long long)token >= 0 && (unsigned long long)token < vocab) {
+      out[i] = w[(unsigned long long)token * (unsigned long long)emb_dim + col];
+    }
+  }
+}
+
+
+namespace kunlun_launch {
+void LaunchEmbedding(int tag, int index_is_64, void* out, const void* indices,
+                     const void* w, unsigned long long total, int emb_dim,
+                     unsigned long long vocab, void* stream) {
+  auto* s = static_cast<XPUStream>(stream);
+  auto* o = static_cast<unsigned short*>(out);
+  auto* wp = static_cast<const unsigned short*>(w);
+  if (index_is_64) {
+    auto* idx = static_cast<const long long*>(indices);
+    if (tag == kTagF32) {
+      EmbeddingKernel<kTagF32, long long><<<kClusters, kCores, s>>>(
+          static_cast<float*>(out), idx, static_cast<const float*>(w), total,
+          emb_dim, vocab);
+    } else if (tag == kTagF16) {
+      EmbeddingKernel<kTagF16, long long>
+          <<<kClusters, kCores, s>>>(o, idx, wp, total, emb_dim, vocab);
+    } else {
+      EmbeddingKernel<kTagBF16, long long>
+          <<<kClusters, kCores, s>>>(o, idx, wp, total, emb_dim, vocab);
+    }
+  } else {
+    auto* idx = static_cast<const int*>(indices);
+    if (tag == kTagF32) {
+      EmbeddingKernel<kTagF32, int><<<kClusters, kCores, s>>>(
+          static_cast<float*>(out), idx, static_cast<const float*>(w), total,
+          emb_dim, vocab);
+    } else if (tag == kTagF16) {
+      EmbeddingKernel<kTagF16, int>
+          <<<kClusters, kCores, s>>>(o, idx, wp, total, emb_dim, vocab);
+    } else {
+      EmbeddingKernel<kTagBF16, int>
+          <<<kClusters, kCores, s>>>(o, idx, wp, total, emb_dim, vocab);
+    }
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

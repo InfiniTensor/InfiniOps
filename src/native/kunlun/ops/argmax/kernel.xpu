@@ -1,0 +1,78 @@
+// Kunlun XPU argmax kernel + launcher.
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+// ===========================================================================
+// 9. Argmax over the last dim: one cluster per row -> int64. Ties resolve to
+//    the smallest index (PyTorch semantics).
+//    The grid is clamped to 255 clusters (the driver rejects larger
+//    launches: "invalid nclusters"); clusters stride over rows inside
+//    the kernel.
+// ===========================================================================
+
+constexpr unsigned int kRowClusters = 255;
+
+template <int kTag>
+__global__ void ArgmaxKernel(long long* out,
+                             const typename Dt<kTag>::Storage* in, int dim,
+                             long long row_stride, unsigned long long rows) {
+  for (int row = cluster_id(); row < (int)rows; row += cluster_num()) {
+    const unsigned long long x_base =
+        (unsigned long long)row * (unsigned long long)row_stride;
+
+    // A finite sentinel (-3.0e38) mis-ranks rows holding smaller finite
+    // values (fp32 reaches -3.4e38); every real value beats -inf, so the
+    // first element always seeds the index correctly.
+    float local_best = -__builtin_inff();
+    int local_idx = 0;
+    for (int i = core_id(); i < dim; i += kCores) {
+      float v = Dt<kTag>::ToFloat(in[x_base + i]);
+      if (v > local_best) {
+        local_best = v;
+        local_idx = i;
+      }
+    }
+    __shared__ float best_v[kCores];
+    __shared__ int best_i[kCores];
+    best_v[core_id()] = local_best;
+    best_i[core_id()] = local_idx;
+    sync_cluster();
+    if (core_id() == 0) {
+      float bv = best_v[0];
+      int bi = best_i[0];
+      for (int i = 1; i < kCores; ++i) {
+        // Tie-break to the smallest index (PyTorch semantics): cores
+        // stride over the row, so a later core can hold a SMALLER index
+        // with an equal value — a plain strict > would keep whichever
+        // core came first, not the smallest index.
+        if (best_v[i] > bv || (best_v[i] == bv && best_i[i] < bi)) {
+          bv = best_v[i];
+          bi = best_i[i];
+        }
+      }
+      out[row] = (long long)bi;
+    }
+    sync_cluster();
+  }
+}
+
+namespace kunlun_launch {
+void LaunchArgmax(int tag, void* out, const void* in, unsigned int rows,
+                  int dim, long long row_stride, void* stream) {
+  if (rows == 0 || dim == 0) return;
+  const unsigned int grid = rows < kRowClusters ? rows : kRowClusters;
+  auto* s = static_cast<XPUStream>(stream);
+  auto* o = static_cast<long long*>(out);
+  auto* i = static_cast<const unsigned short*>(in);
+  if (tag == kTagF32) {
+    ArgmaxKernel<kTagF32><<<grid, kCores, s>>>(o, static_cast<const float*>(in),
+                                               dim, row_stride, rows);
+  } else if (tag == kTagF16) {
+    ArgmaxKernel<kTagF16><<<grid, kCores, s>>>(o, i, dim, row_stride, rows);
+  } else {
+    ArgmaxKernel<kTagBF16><<<grid, kCores, s>>>(o, i, dim, row_stride, rows);
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops

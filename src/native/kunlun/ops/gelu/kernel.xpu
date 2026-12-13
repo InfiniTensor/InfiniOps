@@ -1,0 +1,25 @@
+// Kunlun XPU gelu kernel launcher (device kernels in kernel_commons.h).
+#include "native/kunlun/kernel_commons.h"
+
+namespace infini::ops {
+
+namespace kunlun_launch {
+void LaunchGelu(int tag, void* out, const void* in,
+                const unsigned long long* out_shape,
+                const unsigned long long* in_shape,
+                const long long* out_strides, const long long* in_strides,
+                unsigned long long output_size, unsigned long long ndim,
+                bool out_c, bool in_c, int approximate_tanh, void* stream) {
+  if (approximate_tanh) {
+    LaunchUnaryTag<GeluTanhF>(tag, out, in, out_shape, in_shape,
+                                     out_strides, in_strides, output_size, ndim,
+                                     out_c, in_c, stream);
+  } else {
+    LaunchUnaryTag<GeluF>(tag, out, in, out_shape, in_shape, out_strides,
+                                 in_strides, output_size, ndim, out_c, in_c,
+                                 stream);
+  }
+}
+}  // namespace kunlun_launch
+
+}  // namespace infini::ops
