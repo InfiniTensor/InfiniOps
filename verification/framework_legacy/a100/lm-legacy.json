@@ -1,0 +1,1272 @@
+{
+  "smoke": {
+    "admission": {
+      "pci": "00000000:26:00.0",
+      "pids": [],
+      "used_mib": 1,
+      "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+    },
+    "compared_steps": 102,
+    "fixture_origin": "locally generated deterministic synthetic weights via fixed old wheel",
+    "formal_performance_samples": 0,
+    "inputs": {
+      "config.json": "570e39a7011ae76ea06ab427c30e367eb1d8edc5f4c8877cc9c71957af1aee83",
+      "fixture.lock.json": "5ab7327d8e14a83c9873aea511abc66c80fd9ab3f2c2b2de438bd89daf29d6eb",
+      "model.safetensors": "42a77a0693a0a662fba75dfec77508e37331642ab8ba7ecc0520c6ff390594fd"
+    },
+    "lm_revision": "1b005e15ad3a0f965935a645d46f3b69abe12314",
+    "release": {
+      "pci": "00000000:26:00.0",
+      "pids": [],
+      "used_mib": 1,
+      "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+    },
+    "scenarios": {
+      "eager": {
+        "candidate": {
+          "log_sha256": "5b6e3eb2625ce359406507bcd3caad32326996f5bc7781cc6f1afe6bb7245529",
+          "logits_sha256": "7d1dad5f37ece1a424eaecb81c4b00af268a433161758b9f3f37551cbf704054",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        },
+        "old": {
+          "log_sha256": "eb44f52423819507ff469d7dbb396289e25c2950a3e4ae2c3fc60add61f80591",
+          "logits_sha256": "7d1dad5f37ece1a424eaecb81c4b00af268a433161758b9f3f37551cbf704054",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        },
+        "rollback": {
+          "log_sha256": "4703c7cb45d217cc5ccacb5d4dbcabb04844e1e39a72d52fba96c3653f525e84",
+          "logits_sha256": "7d1dad5f37ece1a424eaecb81c4b00af268a433161758b9f3f37551cbf704054",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        }
+      },
+      "graph": {
+        "candidate": {
+          "log_sha256": "d06804ee1c68b754258057c29a7846f0b80509c391f335d6888b3fca78c4f562",
+          "logits_sha256": "0256962a3d1e843da9660925f3cff44c3df149815402ef84a74129d1e5dce5d7",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        },
+        "old": {
+          "log_sha256": "8ed8ad29cde0a5e7d52b085e4ac92e22deb179fb1be7ccc28368626081228cbc",
+          "logits_sha256": "0256962a3d1e843da9660925f3cff44c3df149815402ef84a74129d1e5dce5d7",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        },
+        "rollback": {
+          "log_sha256": "689bfa63fef631b5f4594458d937322b020254b1b6a890b5abebc13fd8ebfb94",
+          "logits_sha256": "0256962a3d1e843da9660925f3cff44c3df149815402ef84a74129d1e5dce5d7",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        }
+      },
+      "graph-fallback": {
+        "candidate": {
+          "log_sha256": "759195a0d28845bbcee0ef4c6e34b7a2f39dc1bc5c8fe41cc29fa635edd45a8e",
+          "logits_sha256": "7d1dad5f37ece1a424eaecb81c4b00af268a433161758b9f3f37551cbf704054",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        },
+        "old": {
+          "log_sha256": "88a1bd93ed98676fbb21ddafb30dcfd0a056831a721d07981d95dd4783c8b1a6",
+          "logits_sha256": "7d1dad5f37ece1a424eaecb81c4b00af268a433161758b9f3f37551cbf704054",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        },
+        "rollback": {
+          "log_sha256": "3ce9d557fe5ec95c702c32ffe495d32c0ee78c4267f3dbff7673ece9979552b1",
+          "logits_sha256": "7d1dad5f37ece1a424eaecb81c4b00af268a433161758b9f3f37551cbf704054",
+          "preflight": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          },
+          "released": {
+            "pci": "00000000:26:00.0",
+            "pids": [],
+            "used_mib": 1,
+            "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1"
+          }
+        }
+      }
+    },
+    "source_inputs": {
+      "generated_files": 134,
+      "manifest_sha256": "61b111af0365e7f584b9ea622f3638792469c84b28cd76838c2bf048b2f59493",
+      "status": "verified",
+      "tracked_and_gitlink_files": 1799
+    },
+    "status": "A100_FIXED_LM_REBUILT_WHEEL_EAGER_AND_DEVICE_GRAPH_MATCHED",
+    "wheels": {
+      "candidate": {
+        "native": {
+          "_infinilm.cpython-312-x86_64-linux-gnu.so": "44a5fcbed2c9cbf31ef3fa0632fffdbc07fc3301680571cb498dacdd5f792e2f",
+          "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+          "infinilm/_lib/libinfinilm_runtime.so": "723df96dd75561f74729d2ff6a9785c737dc6b1a5e1e54f1120bff1af6e77da7",
+          "infinilm/_lib/libinfiniops.so": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d",
+          "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+          "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+          "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+        },
+        "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9"
+      },
+      "old": {
+        "native": {
+          "_infinilm.cpython-312-x86_64-linux-gnu.so": "1c630e77004ad0f9f6edac1291448314e1f01fcbf85d0471e53cf0861d1bb554",
+          "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+          "infinilm/_lib/libinfinilm_runtime.so": "e794caaa74be21842ac4e3f370978f6b36efa78d668bfab27f2bf7e3b084c078",
+          "infinilm/_lib/libinfiniops.so": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+          "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+          "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+          "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+        },
+        "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d"
+      },
+      "rollback": {
+        "native": {
+          "_infinilm.cpython-312-x86_64-linux-gnu.so": "1c630e77004ad0f9f6edac1291448314e1f01fcbf85d0471e53cf0861d1bb554",
+          "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+          "infinilm/_lib/libinfinilm_runtime.so": "e794caaa74be21842ac4e3f370978f6b36efa78d668bfab27f2bf7e3b084c078",
+          "infinilm/_lib/libinfiniops.so": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+          "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+          "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+          "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+        },
+        "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d"
+      }
+    }
+  },
+  "screens": {
+    "paired": {
+      "frozen": "44dc6b63045d22dd29352a737ee5468ff0ef237494eff7b6886cd0a13aaaacf4",
+      "controller": "624d804b91459a3bb071248f1c63c875ecd47bd391fe5169758bf912d53c7e89",
+      "run": {
+        "workdir": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/paired",
+        "spec_source": "contract-progress rebased fixed model paths and ABBA blocks=1",
+        "runner_sha256": "7a485bcdba5a6be044932b530e045acce752bddba39f73b150bd547a0306221b",
+        "role_order": [
+          "baseline",
+          "candidate",
+          "candidate",
+          "baseline"
+        ],
+        "wheels": {
+          "candidate": {
+            "native": {
+              "_infinilm.cpython-312-x86_64-linux-gnu.so": "44a5fcbed2c9cbf31ef3fa0632fffdbc07fc3301680571cb498dacdd5f792e2f",
+              "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+              "infinilm/_lib/libinfinilm_runtime.so": "723df96dd75561f74729d2ff6a9785c737dc6b1a5e1e54f1120bff1af6e77da7",
+              "infinilm/_lib/libinfiniops.so": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d",
+              "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+              "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+              "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+            },
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9"
+          },
+          "old": {
+            "native": {
+              "_infinilm.cpython-312-x86_64-linux-gnu.so": "1c630e77004ad0f9f6edac1291448314e1f01fcbf85d0471e53cf0861d1bb554",
+              "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+              "infinilm/_lib/libinfinilm_runtime.so": "e794caaa74be21842ac4e3f370978f6b36efa78d668bfab27f2bf7e3b084c078",
+              "infinilm/_lib/libinfiniops.so": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+              "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+              "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+              "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+            },
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d"
+          },
+          "rollback": {
+            "native": {
+              "_infinilm.cpython-312-x86_64-linux-gnu.so": "1c630e77004ad0f9f6edac1291448314e1f01fcbf85d0471e53cf0861d1bb554",
+              "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+              "infinilm/_lib/libinfinilm_runtime.so": "e794caaa74be21842ac4e3f370978f6b36efa78d668bfab27f2bf7e3b084c078",
+              "infinilm/_lib/libinfiniops.so": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+              "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+              "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+              "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+            },
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d"
+          }
+        },
+        "lock": "/home/whj/infiniops-next-paired-graph-20261202/gpu0.lock",
+        "runs": {
+          "tiny-b1-p17-eager": {
+            "block": 0,
+            "candidate_over_baseline": {
+              "engine_prepare_ns": 0.9975780018336571,
+              "load_finalize_initial_graph_ns": 0.9643897555817738,
+              "first.prefill_ns": 0.9944392754091367,
+              "first.decode_ns": 1.0164087049568424,
+              "first.request_ns": 1.0020481804388752,
+              "stable_reset_request.prefill_ns": 1.0625497769439889,
+              "stable_reset_request.decode_ns": 1.010635400693491,
+              "stable_reset_request.request_ns": 1.0111249369968347,
+              "stable_reset_request.reset_and_recompile_ns": 1.8305628124060036
+            }
+          },
+          "tiny-b3-p512-graph": {
+            "block": 0,
+            "candidate_over_baseline": {
+              "engine_prepare_ns": 0.9555850444234933,
+              "load_finalize_initial_graph_ns": 0.9842392052873071,
+              "first.prefill_ns": 0.704083103095256,
+              "first.decode_ns": 1.001291357911864,
+              "first.request_ns": 0.9668904773000486,
+              "stable_reset_request.prefill_ns": 1.0154306226000254,
+              "stable_reset_request.decode_ns": 1.0073377191249084,
+              "stable_reset_request.request_ns": 1.007510675166979,
+              "stable_reset_request.reset_and_recompile_ns": 0.9868400302304058
+            }
+          }
+        },
+        "admission": {
+          "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1",
+          "pci": "00000000:26:00.0",
+          "memory_mib": "1",
+          "utilization": "0",
+          "sm_mhz": "210",
+          "hbm_mhz": "1215",
+          "observed_pids": ""
+        },
+        "release": {
+          "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1",
+          "pci": "00000000:26:00.0",
+          "memory_mib": "1",
+          "utilization": "8",
+          "sm_mhz": "1095",
+          "hbm_mhz": "1215",
+          "observed_pids": ""
+        }
+      },
+      "raw": {
+        "tiny-b1-p17-eager": [
+          {
+            "engine_prepare_ns": 8921626,
+            "load_finalize_initial_graph_ns": 5699647,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "383112ae6f77c480a4f0166af478398e8fe240d9c556ec2b089d24430bd693bc",
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+            "frozen_reference_equal": true,
+            "arm": "baseline",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-old/infinilm/_lib/libinfiniops.so",
+              "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+            },
+            "raw_digest": "f91d8adb5c2d3469d9a0d32ffe2c7316ed39560011e6f175f1a4f26f3dc6b900",
+            "cpus": 256,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 128164514,
+                "decode_ns": 68545329,
+                "request_ns": 196709843,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 625183,
+                "decode_ns": 57262274,
+                "request_ns": 57887457,
+                "reset_and_recompile_ns": 323802
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 555511,
+                "decode_ns": 60571447,
+                "request_ns": 61126958,
+                "reset_and_recompile_ns": 218764
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 543249,
+                "decode_ns": 56916810,
+                "request_ns": 57460059,
+                "reset_and_recompile_ns": 202022
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 548338,
+                "decode_ns": 56966434,
+                "request_ns": 57514772,
+                "reset_and_recompile_ns": 199137
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 8698834,
+            "load_finalize_initial_graph_ns": 5323386,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "383112ae6f77c480a4f0166af478398e8fe240d9c556ec2b089d24430bd693bc",
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9",
+            "frozen_reference_equal": true,
+            "arm": "candidate",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-candidate/infinilm/_lib/libinfiniops.so",
+              "sha256": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d"
+            },
+            "raw_digest": "e460db69a122f94ee320505daa8e7c3e97ec9fc985564393d665dcf2b5245ea0",
+            "cpus": 256,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 130772240,
+                "decode_ns": 69428580,
+                "request_ns": 200200820,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 677432,
+                "decode_ns": 60430020,
+                "request_ns": 61107452,
+                "reset_and_recompile_ns": 434292
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 575760,
+                "decode_ns": 57281601,
+                "request_ns": 57857361,
+                "reset_and_recompile_ns": 323553
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 575289,
+                "decode_ns": 57792077,
+                "request_ns": 58367366,
+                "reset_and_recompile_ns": 304867
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 561973,
+                "decode_ns": 57703500,
+                "request_ns": 58265473,
+                "reset_and_recompile_ns": 307472
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 8883503,
+            "load_finalize_initial_graph_ns": 5362358,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "383112ae6f77c480a4f0166af478398e8fe240d9c556ec2b089d24430bd693bc",
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9",
+            "frozen_reference_equal": true,
+            "arm": "candidate",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-candidate/infinilm/_lib/libinfiniops.so",
+              "sha256": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d"
+            },
+            "raw_digest": "66e5e28501900890d19aea143e19b6040fba5a30ea53547be18114929b6e3a75",
+            "cpus": 256,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 127294849,
+                "decode_ns": 69895925,
+                "request_ns": 197190774,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 680859,
+                "decode_ns": 58845000,
+                "request_ns": 59525859,
+                "reset_and_recompile_ns": 611287
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 603332,
+                "decode_ns": 58746293,
+                "request_ns": 59349625,
+                "reset_and_recompile_ns": 458758
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 593102,
+                "decode_ns": 58463138,
+                "request_ns": 59056240,
+                "reset_and_recompile_ns": 488595
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 585038,
+                "decode_ns": 58597621,
+                "request_ns": 59182659,
+                "reset_and_recompile_ns": 458137
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 8703773,
+            "load_finalize_initial_graph_ns": 5385061,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "383112ae6f77c480a4f0166af478398e8fe240d9c556ec2b089d24430bd693bc",
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+            "frozen_reference_equal": true,
+            "arm": "baseline",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-old/infinilm/_lib/libinfiniops.so",
+              "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+            },
+            "raw_digest": "20cf2a43062b1d2802986217e541a49c07497a91e0e884b789e98eb6f1889530",
+            "cpus": 256,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 131341527,
+                "decode_ns": 68529178,
+                "request_ns": 199870705,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 632396,
+                "decode_ns": 57320305,
+                "request_ns": 57952701,
+                "reset_and_recompile_ns": 286562
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 554339,
+                "decode_ns": 56812334,
+                "request_ns": 57366673,
+                "reset_and_recompile_ns": 216470
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 533540,
+                "decode_ns": 56691755,
+                "request_ns": 57225295,
+                "reset_and_recompile_ns": 215017
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 553267,
+                "decode_ns": 57038891,
+                "request_ns": 57592158,
+                "reset_and_recompile_ns": 202062
+              }
+            ]
+          }
+        ],
+        "tiny-b3-p512-graph": [
+          {
+            "engine_prepare_ns": 9781292,
+            "load_finalize_initial_graph_ns": 149594713,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "bf65b37f5d8c51c4097d8210d391b7d20e1d14e676decd0995e03eae28f82a71",
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+            "frozen_reference_equal": true,
+            "arm": "baseline",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-old/infinilm/_lib/libinfiniops.so",
+              "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+            },
+            "raw_digest": "30a1457f76395a3255dc292e12d7e126667160816fa9b7509fd9009d029e5f0f",
+            "cpus": 256,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 2211826,
+                "decode_ns": 34730130,
+                "request_ns": 36941956,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 738638,
+                "decode_ns": 34367374,
+                "request_ns": 35106012,
+                "reset_and_recompile_ns": 3328840
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 731364,
+                "decode_ns": 34660739,
+                "request_ns": 35392103,
+                "reset_and_recompile_ns": 2543534
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 728118,
+                "decode_ns": 34635391,
+                "request_ns": 35363509,
+                "reset_and_recompile_ns": 2504721
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 725964,
+                "decode_ns": 34161043,
+                "request_ns": 34887007,
+                "reset_and_recompile_ns": 2574042
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 9332363,
+            "load_finalize_initial_graph_ns": 146437337,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "bf65b37f5d8c51c4097d8210d391b7d20e1d14e676decd0995e03eae28f82a71",
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9",
+            "frozen_reference_equal": true,
+            "arm": "candidate",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-candidate/infinilm/_lib/libinfiniops.so",
+              "sha256": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d"
+            },
+            "raw_digest": "251fb133be325c540f9a8c3ae01e2ceac494aa9c0ef5bc8924ced9ba6a103b2d",
+            "cpus": 256,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 2598578,
+                "decode_ns": 33853822,
+                "request_ns": 36452400,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 803881,
+                "decode_ns": 35144225,
+                "request_ns": 35948106,
+                "reset_and_recompile_ns": 3272233
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 732096,
+                "decode_ns": 34200568,
+                "request_ns": 34932664,
+                "reset_and_recompile_ns": 2832070
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 720444,
+                "decode_ns": 33963108,
+                "request_ns": 34683552,
+                "reset_and_recompile_ns": 2375165
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 714362,
+                "decode_ns": 31901206,
+                "request_ns": 32615568,
+                "reset_and_recompile_ns": 2367751
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 9334246,
+            "load_finalize_initial_graph_ns": 138163478,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "bf65b37f5d8c51c4097d8210d391b7d20e1d14e676decd0995e03eae28f82a71",
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9",
+            "frozen_reference_equal": true,
+            "arm": "candidate",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-candidate/infinilm/_lib/libinfiniops.so",
+              "sha256": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d"
+            },
+            "raw_digest": "d440bc91253c2d04023b96b2f465ccfd5f1bf08ec96f9b7a871bcbbc0212ff43",
+            "cpus": 256,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 2214591,
+                "decode_ns": 34975665,
+                "request_ns": 37190256,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 741033,
+                "decode_ns": 34695604,
+                "request_ns": 35436637,
+                "reset_and_recompile_ns": 3283745
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 731575,
+                "decode_ns": 35108636,
+                "request_ns": 35840211,
+                "reset_and_recompile_ns": 2427735
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 733077,
+                "decode_ns": 35246739,
+                "request_ns": 35979816,
+                "reset_and_recompile_ns": 2420781
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 735503,
+                "decode_ns": 34941680,
+                "request_ns": 35677183,
+                "reset_and_recompile_ns": 2402918
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 9752949,
+            "load_finalize_initial_graph_ns": 139613532,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "bf65b37f5d8c51c4097d8210d391b7d20e1d14e676decd0995e03eae28f82a71",
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+            "frozen_reference_equal": true,
+            "arm": "baseline",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-old/infinilm/_lib/libinfiniops.so",
+              "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+            },
+            "raw_digest": "09e42476cde01d8f36468b4029c07ae1e8f81cb78905f35fa241686a3795d25c",
+            "cpus": 256,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 5248443,
+                "decode_ns": 34005279,
+                "request_ns": 39253722,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 712729,
+                "decode_ns": 33243466,
+                "request_ns": 33956195,
+                "reset_and_recompile_ns": 3320695
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 707459,
+                "decode_ns": 33914276,
+                "request_ns": 34621735,
+                "reset_and_recompile_ns": 2560987
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 700957,
+                "decode_ns": 33400033,
+                "request_ns": 34100990,
+                "reset_and_recompile_ns": 2421492
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 707188,
+                "decode_ns": 33010756,
+                "request_ns": 33717944,
+                "reset_and_recompile_ns": 2394672
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "repeat": {
+      "frozen": "44dc6b63045d22dd29352a737ee5468ff0ef237494eff7b6886cd0a13aaaacf4",
+      "controller": "624d804b91459a3bb071248f1c63c875ecd47bd391fe5169758bf912d53c7e89",
+      "run": {
+        "workdir": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/repeat",
+        "spec_source": "contract-progress rebased fixed model paths and ABBA blocks=1",
+        "runner_sha256": "7a485bcdba5a6be044932b530e045acce752bddba39f73b150bd547a0306221b",
+        "role_order": [
+          "baseline",
+          "candidate",
+          "candidate",
+          "baseline"
+        ],
+        "wheels": {
+          "candidate": {
+            "native": {
+              "_infinilm.cpython-312-x86_64-linux-gnu.so": "44a5fcbed2c9cbf31ef3fa0632fffdbc07fc3301680571cb498dacdd5f792e2f",
+              "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+              "infinilm/_lib/libinfinilm_runtime.so": "723df96dd75561f74729d2ff6a9785c737dc6b1a5e1e54f1120bff1af6e77da7",
+              "infinilm/_lib/libinfiniops.so": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d",
+              "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+              "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+              "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+            },
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9"
+          },
+          "old": {
+            "native": {
+              "_infinilm.cpython-312-x86_64-linux-gnu.so": "1c630e77004ad0f9f6edac1291448314e1f01fcbf85d0471e53cf0861d1bb554",
+              "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+              "infinilm/_lib/libinfinilm_runtime.so": "e794caaa74be21842ac4e3f370978f6b36efa78d668bfab27f2bf7e3b084c078",
+              "infinilm/_lib/libinfiniops.so": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+              "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+              "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+              "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+            },
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d"
+          },
+          "rollback": {
+            "native": {
+              "_infinilm.cpython-312-x86_64-linux-gnu.so": "1c630e77004ad0f9f6edac1291448314e1f01fcbf85d0471e53cf0861d1bb554",
+              "infinilm/_lib/libinfiniccl.so": "f188137cf85f0ca0671212b3b3272b99035ec6bf22d124e718f30634827fbc42",
+              "infinilm/_lib/libinfinilm_runtime.so": "e794caaa74be21842ac4e3f370978f6b36efa78d668bfab27f2bf7e3b084c078",
+              "infinilm/_lib/libinfiniops.so": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a",
+              "infinilm/_lib/libinfinirt.so": "978ac21c8a2f5c9406a41c870cc4ba8835aa32abf8713328145507a7d7ccf39a",
+              "infinilm/_lib/libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
+              "infinilm/_lib/sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
+            },
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d"
+          }
+        },
+        "lock": "/home/whj/infiniops-next-paired-graph-20261202/gpu0.lock",
+        "runs": {
+          "tiny-b1-p17-eager": {
+            "block": 0,
+            "candidate_over_baseline": {
+              "engine_prepare_ns": 1.0223508528460086,
+              "load_finalize_initial_graph_ns": 0.9929135688716063,
+              "first.prefill_ns": 0.8981612368028189,
+              "first.decode_ns": 0.8740292799734302,
+              "first.request_ns": 0.8893060527153852,
+              "stable_reset_request.prefill_ns": 0.8325230832181146,
+              "stable_reset_request.decode_ns": 0.8566354438277489,
+              "stable_reset_request.request_ns": 0.8563844526923199,
+              "stable_reset_request.reset_and_recompile_ns": 0.823925757147902
+            }
+          },
+          "tiny-b3-p512-graph": {
+            "block": 0,
+            "candidate_over_baseline": {
+              "engine_prepare_ns": 1.0067993720029123,
+              "load_finalize_initial_graph_ns": 0.9900850041466207,
+              "first.prefill_ns": 0.7365979085242194,
+              "first.decode_ns": 0.9885238307267017,
+              "first.request_ns": 0.9633040269268935,
+              "stable_reset_request.prefill_ns": 1.0076266285770634,
+              "stable_reset_request.decode_ns": 1.003758621705664,
+              "stable_reset_request.request_ns": 1.0038344394426921,
+              "stable_reset_request.reset_and_recompile_ns": 0.9719439084687314
+            }
+          }
+        },
+        "admission": {
+          "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1",
+          "pci": "00000000:26:00.0",
+          "memory_mib": "1",
+          "utilization": "0",
+          "sm_mhz": "210",
+          "hbm_mhz": "1215",
+          "observed_pids": ""
+        },
+        "release": {
+          "uuid": "GPU-0f22da80-d251-838f-4625-a3b5a90163b1",
+          "pci": "00000000:26:00.0",
+          "memory_mib": "1",
+          "utilization": "0",
+          "sm_mhz": "1095",
+          "hbm_mhz": "1215",
+          "observed_pids": ""
+        }
+      },
+      "raw": {
+        "tiny-b1-p17-eager": [
+          {
+            "engine_prepare_ns": 8143352,
+            "load_finalize_initial_graph_ns": 5449293,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "383112ae6f77c480a4f0166af478398e8fe240d9c556ec2b089d24430bd693bc",
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+            "frozen_reference_equal": true,
+            "arm": "baseline",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-old/infinilm/_lib/libinfiniops.so",
+              "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+            },
+            "raw_digest": "eace2469b90cae9d4b449f1437936c39c446cf101dbaccef28165ff0948d6f10",
+            "cpus": 1,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 155809625,
+                "decode_ns": 92708290,
+                "request_ns": 248517915,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 1010031,
+                "decode_ns": 82506322,
+                "request_ns": 83516353,
+                "reset_and_recompile_ns": 359309
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 856380,
+                "decode_ns": 80934828,
+                "request_ns": 81791208,
+                "reset_and_recompile_ns": 302282
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 820844,
+                "decode_ns": 80583161,
+                "request_ns": 81404005,
+                "reset_and_recompile_ns": 259080
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 873433,
+                "decode_ns": 80905301,
+                "request_ns": 81778734,
+                "reset_and_recompile_ns": 276784
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 8319555,
+            "load_finalize_initial_graph_ns": 5417404,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "383112ae6f77c480a4f0166af478398e8fe240d9c556ec2b089d24430bd693bc",
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9",
+            "frozen_reference_equal": true,
+            "arm": "candidate",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-candidate/infinilm/_lib/libinfiniops.so",
+              "sha256": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d"
+            },
+            "raw_digest": "99758a71efa9e034c32dac4e6059c60418b95bb5b81b9cc61969472a06eb973f",
+            "cpus": 1,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 127032792,
+                "decode_ns": 70535115,
+                "request_ns": 197567907,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 647556,
+                "decode_ns": 59506932,
+                "request_ns": 60154488,
+                "reset_and_recompile_ns": 295670
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 568305,
+                "decode_ns": 59895699,
+                "request_ns": 60464004,
+                "reset_and_recompile_ns": 209216
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 576541,
+                "decode_ns": 59462228,
+                "request_ns": 60038769,
+                "reset_and_recompile_ns": 203565
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 575679,
+                "decode_ns": 59412795,
+                "request_ns": 59988474,
+                "reset_and_recompile_ns": 197274
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 8132201,
+            "load_finalize_initial_graph_ns": 5187879,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "383112ae6f77c480a4f0166af478398e8fe240d9c556ec2b089d24430bd693bc",
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9",
+            "frozen_reference_equal": true,
+            "arm": "candidate",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-candidate/infinilm/_lib/libinfiniops.so",
+              "sha256": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d"
+            },
+            "raw_digest": "b1ccfb61e7c66d348b2f64d3749784b028bfb4fa3893a17953c5cf9f1397af05",
+            "cpus": 1,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 120616178,
+                "decode_ns": 71208769,
+                "request_ns": 191824947,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 659167,
+                "decode_ns": 60449898,
+                "request_ns": 61109065,
+                "reset_and_recompile_ns": 282505
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 575309,
+                "decode_ns": 60480355,
+                "request_ns": 61055664,
+                "reset_and_recompile_ns": 207533
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 579867,
+                "decode_ns": 60088033,
+                "request_ns": 60667900,
+                "reset_and_recompile_ns": 200580
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 597470,
+                "decode_ns": 60051273,
+                "request_ns": 60648743,
+                "reset_and_recompile_ns": 194258
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 7948864,
+            "load_finalize_initial_graph_ns": 5231401,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "383112ae6f77c480a4f0166af478398e8fe240d9c556ec2b089d24430bd693bc",
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+            "frozen_reference_equal": true,
+            "arm": "baseline",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-old/infinilm/_lib/libinfiniops.so",
+              "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+            },
+            "raw_digest": "f0ead57c5af98bba38e7cf094c5bd3a551246074402f4a728aa1f00a2bf44811",
+            "cpus": 1,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 121904155,
+                "decode_ns": 70919934,
+                "request_ns": 192824089,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 688914,
+                "decode_ns": 61153540,
+                "request_ns": 61842454,
+                "reset_and_recompile_ns": 277225
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 567805,
+                "decode_ns": 60357402,
+                "request_ns": 60925207,
+                "reset_and_recompile_ns": 210689
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 574979,
+                "decode_ns": 60630910,
+                "request_ns": 61205889,
+                "reset_and_recompile_ns": 204417
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 563316,
+                "decode_ns": 60517886,
+                "request_ns": 61081202,
+                "reset_and_recompile_ns": 232620
+              }
+            ]
+          }
+        ],
+        "tiny-b3-p512-graph": [
+          {
+            "engine_prepare_ns": 9419097,
+            "load_finalize_initial_graph_ns": 132237693,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "bf65b37f5d8c51c4097d8210d391b7d20e1d14e676decd0995e03eae28f82a71",
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+            "frozen_reference_equal": true,
+            "arm": "baseline",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-old/infinilm/_lib/libinfiniops.so",
+              "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+            },
+            "raw_digest": "3364fe95c316050d03992f619b2933ffc168212c5bdeffe70301c5558aed0ffb",
+            "cpus": 1,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 4563487,
+                "decode_ns": 35989594,
+                "request_ns": 40553081,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 732677,
+                "decode_ns": 35100351,
+                "request_ns": 35833028,
+                "reset_and_recompile_ns": 3250342
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 720414,
+                "decode_ns": 35021722,
+                "request_ns": 35742136,
+                "reset_and_recompile_ns": 2466588
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 721305,
+                "decode_ns": 34934327,
+                "request_ns": 35655632,
+                "reset_and_recompile_ns": 2428836
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 723189,
+                "decode_ns": 34858292,
+                "request_ns": 35581481,
+                "reset_and_recompile_ns": 2406325
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 9350587,
+            "load_finalize_initial_graph_ns": 132635586,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "bf65b37f5d8c51c4097d8210d391b7d20e1d14e676decd0995e03eae28f82a71",
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9",
+            "frozen_reference_equal": true,
+            "arm": "candidate",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-candidate/infinilm/_lib/libinfiniops.so",
+              "sha256": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d"
+            },
+            "raw_digest": "b06315fb4cfc58682c82026b1861142f603fa4573965d57f8f17ff25c4ab1f65",
+            "cpus": 1,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 2283321,
+                "decode_ns": 35405158,
+                "request_ns": 37688479,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 730503,
+                "decode_ns": 34845118,
+                "request_ns": 35575621,
+                "reset_and_recompile_ns": 3141015
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 724100,
+                "decode_ns": 34898208,
+                "request_ns": 35622308,
+                "reset_and_recompile_ns": 2408097
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 727517,
+                "decode_ns": 34904480,
+                "request_ns": 35631997,
+                "reset_and_recompile_ns": 2338045
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 722518,
+                "decode_ns": 35201222,
+                "request_ns": 35923740,
+                "reset_and_recompile_ns": 2339658
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 9433003,
+            "load_finalize_initial_graph_ns": 131506078,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "bf65b37f5d8c51c4097d8210d391b7d20e1d14e676decd0995e03eae28f82a71",
+            "wheel_sha256": "2e5ec80ac12960667668476eac944b6ce3f4b5e55b4fb7743660192aa2d233a9",
+            "frozen_reference_equal": true,
+            "arm": "candidate",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-candidate/infinilm/_lib/libinfiniops.so",
+              "sha256": "89c100029858c507261e79d1d81982e8497946b22ea3a9065148cb614f11456d"
+            },
+            "raw_digest": "7d07e73f40671f90345a9ae6cbaeac4781ee26cf9226f655f20bf70a764eaec6",
+            "cpus": 1,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 2319069,
+                "decode_ns": 35258941,
+                "request_ns": 37578010,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 732155,
+                "decode_ns": 34724660,
+                "request_ns": 35456815,
+                "reset_and_recompile_ns": 3084768
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 722798,
+                "decode_ns": 34690245,
+                "request_ns": 35413043,
+                "reset_and_recompile_ns": 2437503
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 721615,
+                "decode_ns": 34781107,
+                "request_ns": 35502722,
+                "reset_and_recompile_ns": 2350329
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 728178,
+                "decode_ns": 34669425,
+                "request_ns": 35397603,
+                "reset_and_recompile_ns": 2366810
+              }
+            ]
+          },
+          {
+            "engine_prepare_ns": 9238335,
+            "load_finalize_initial_graph_ns": 134556802,
+            "dtype": "float16",
+            "validation_final_logits_sha256": "bf65b37f5d8c51c4097d8210d391b7d20e1d14e676decd0995e03eae28f82a71",
+            "wheel_sha256": "9e1dbe500c1cdf4671955d9a4e5c59d4c3b4438d9d7401e97a1ed460f26ced1d",
+            "frozen_reference_equal": true,
+            "arm": "baseline",
+            "ops": {
+              "path": "/tmp/ops-oot-ab.VsIJAI5g/fw-lm/device-smoke/site-old/infinilm/_lib/libinfiniops.so",
+              "sha256": "28b6b61a66fa83688a79a613b33ddaf69b56e9acc9b7da2685d9666742e9ac1a"
+            },
+            "raw_digest": "5b33918abe8bb61d4fcb65c17848e9f5da21a8b6cf65ef9385abd7b67f8a6734",
+            "cpus": 1,
+            "samples": [
+              {
+                "phase": "first",
+                "prefill_ns": 2138567,
+                "decode_ns": 35496421,
+                "request_ns": 37634988,
+                "reset_and_recompile_ns": 0
+              },
+              {
+                "phase": "warmup",
+                "prefill_ns": 737265,
+                "decode_ns": 35100952,
+                "request_ns": 35838217,
+                "reset_and_recompile_ns": 3256734
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 750450,
+                "decode_ns": 34980274,
+                "request_ns": 35730724,
+                "reset_and_recompile_ns": 2507726
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 718831,
+                "decode_ns": 34922735,
+                "request_ns": 35641566,
+                "reset_and_recompile_ns": 2449296
+              },
+              {
+                "phase": "stable_reset_request",
+                "prefill_ns": 681320,
+                "decode_ns": 33661718,
+                "request_ns": 34343038,
+                "reset_and_recompile_ns": 2392758
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

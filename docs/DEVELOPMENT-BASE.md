@@ -16,7 +16,13 @@
   RT 及合法执行路径。完整上游覆盖范围见 [master 差异](MASTER-GAPS.md)。
   [审查时的计划](BASELINE-ACCEPTANCE-PLAN.md)和[架构说明](LIBRARY-ARCHITECTURE.md)供追溯。
 
-## 2026-12-13 增量验证
+## 2026-12-13 固定框架实测
+
+见[五平台 legacy 接入与性能记录](../verification/framework_legacy/README.md)。
+部署时使用匹配的新 SDK 与原源码重编的框架产物。昇腾与海光都已复现旧 InfiniLM 二进制直接换库失败。
+沐曦 20022 在独立的 MACA 设备枚举阶段超时，暂不计入设备通过范围。
+
+## 2026-12-13 前期 SDK 验证
 
 开发提交 `552c83a` 固定了安装后的源码扩展接口、按设备和型号筛选实现的实验入口、
 公共用例的整数精度及构建时运行库隔离。保留 legacy。固定产品没有改为自动选路。
@@ -29,8 +35,7 @@
 | 昇腾、寒武纪、沐曦、海光 | 分别在原构建环境重新配置两行并通过上述主机测试 | 每个平台各两份 SDK 及对应框架重建、设备实跑和回切 |
 
 [本轮测试边界、复跑命令和原始数据](../verification/extension_ab/)。
-后续先用同一提交补完 A100 两个框架，再按原配方对四个国产平台各跑一组已有代表任务。
-逐行记录真实加载的库、原有 Graph 或 eager 路径、性能与回切。缺少有效基线的行保留未完成。
+表中“仍缺”记录该次 SDK 检查结束时的状态。后续框架重编和设备结果见上方实测记录。
 本版不以接入新型号、增加模型或迁移所有 master 算子为条件。
 
 ## 2026-12-12 验证
@@ -100,6 +105,11 @@ python3 -B tools/build_base.py a100/tensor --inputs /tmp/tensor-inputs.json \
 
 完整构建在输出目录写入 `sdk/`，安装说明位于 `sdk/share/InfiniOps/release/`。
 `commands.json` 记录启动参数，`receipt.json` 只在成功后写入。
+指定 `--framework` 时，Tensor 在配置和编译后两次核对 CMake 缓存中的
+InfiniOps 开关、头文件目录、库路径和 ABI。LM 核对 wheel 内的 Ops、
+锁定的 RT、CCL 和配方指定的 sampling、TVM FFI，并比对本次构建的 Python 扩展
+与 LM runtime。外置的 Torch、FlashAttention 等仍按对应配方检查，不要求打入 wheel。
+单独分发验证脚本时，保留根目录 `tools/lm_wheel.py` 供两个构建入口共用。
 `required_toolchain` 表示配方要求。运行时还要核对真正加载的库，成功构建的
 `device_qualified` 仍为 `false`。
 

@@ -1,0 +1,65 @@
+Running main() from /tmp/infiniops-a100-registry-index.JTaNftel/tensor-source/3rd-party/googletest/googletest/src/gtest_main.cc
+[==========] Running 25 tests from 3 test suites.
+[----------] Global test environment set-up.
+[----------] 2 tests from InfiniCopyLifetimeTest
+[ RUN      ] InfiniCopyLifetimeTest.CloneReadbackSourceReleaseAndStorageReuse
+[       OK ] InfiniCopyLifetimeTest.CloneReadbackSourceReleaseAndStorageReuse (198 ms)
+[ RUN      ] InfiniCopyLifetimeTest.OrdinaryCopyOperators
+[       OK ] InfiniCopyLifetimeTest.OrdinaryCopyOperators (5 ms)
+[----------] 2 tests from InfiniCopyLifetimeTest (204 ms total)
+
+[----------] 3 tests from InfiniCopyGraphIntegrationTest
+[ RUN      ] InfiniCopyGraphIntegrationTest.CapturesFiveCopyNodesInSequence
+[       OK ] InfiniCopyGraphIntegrationTest.CapturesFiveCopyNodesInSequence (0 ms)
+[ RUN      ] InfiniCopyGraphIntegrationTest.ComputeReshapeComputeOrdering
+[       OK ] InfiniCopyGraphIntegrationTest.ComputeReshapeComputeOrdering (7 ms)
+[ RUN      ] InfiniCopyGraphIntegrationTest.CopyGraphStorageReplacementAndClear
+[       OK ] InfiniCopyGraphIntegrationTest.CopyGraphStorageReplacementAndClear (0 ms)
+[----------] 3 tests from InfiniCopyGraphIntegrationTest (9 ms total)
+
+[----------] 20 tests from AllCopyOperatorsAndAllocators/InfiniCopyGraphTest
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/0
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/0 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/1
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/1 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/2
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/2 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/3
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/3 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/4
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/4 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/5
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/5 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/6
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/6 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/7
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/7 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/8
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/8 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/9
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Float32OrdinaryAndReplay/9 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/0
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/0 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/1
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/1 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/2
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/2 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/3
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/3 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/4
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/4 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/5
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/5 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/6
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/6 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/7
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/7 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/8
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/8 (0 ms)
+[ RUN      ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/9
+[       OK ] AllCopyOperatorsAndAllocators/InfiniCopyGraphTest.Int32OrdinaryAndReplay/9 (0 ms)
+[----------] 20 tests from AllCopyOperatorsAndAllocators/InfiniCopyGraphTest (12 ms total)
+
+[----------] Global test environment tear-down
+[==========] 25 tests from 3 test suites ran. (226 ms total)
+[  PASSED  ] 25 tests.

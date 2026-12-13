@@ -1,0 +1,129 @@
+{
+  "status": "PASS",
+  "arms": [
+    {
+      "eager_ns": 255985.76171875,
+      "graph_replay_ns": 43321.58984375,
+      "loaded": {
+        "backend.cpython-312-x86_64-linux-gnu.so": {
+          "path": "/framework/backend.cpython-312-x86_64-linux-gnu.so",
+          "sha256": "c88c7a8f3f1d8700021816089a00ec44cf36743b91c259db64c160608b6c180c"
+        },
+        "libInfiniTensor.so": {
+          "path": "/framework/libInfiniTensor.so",
+          "sha256": "9af779424bcb742060d0af4fc320b9472d8d282d58db1bac76a4126dd4cacd7a"
+        },
+        "libinfiniops.so": {
+          "path": "/next/lib/libinfiniops.so",
+          "sha256": "2b8615fe505055cdbc198ca4e803f3f0fd13a0d9472a7f6728bcff2f2243880b"
+        },
+        "libinfinirt.so": {
+          "path": "/rt/lib/libinfinirt.so",
+          "sha256": "42c771f49fafb54a1fded06cfecf9eb5c92223c5e45e65832306241246f0c743"
+        },
+        "libtorch_mlu.so": {
+          "path": "/torch/venv3/pytorch/lib/python3.12/site-packages/torch_mlu/csrc/lib/libtorch_mlu.so",
+          "sha256": "482377a29de36bb66d26ad1f9aebcbc6553b0fb3fb9b8bea8a0c5c7fa4565e5a"
+        }
+      },
+      "pid": 1,
+      "scenario": "original NormalizePool, FP32, shape [1,2,4,4], pooled",
+      "status": "PASS",
+      "timed_runs": 256,
+      "warmup_runs": 32
+    },
+    {
+      "eager_ns": 213593.79296875,
+      "graph_replay_ns": 42734.23828125,
+      "loaded": {
+        "backend.cpython-312-x86_64-linux-gnu.so": {
+          "path": "/framework/backend.cpython-312-x86_64-linux-gnu.so",
+          "sha256": "c88c7a8f3f1d8700021816089a00ec44cf36743b91c259db64c160608b6c180c"
+        },
+        "libInfiniTensor.so": {
+          "path": "/framework/libInfiniTensor.so",
+          "sha256": "9af779424bcb742060d0af4fc320b9472d8d282d58db1bac76a4126dd4cacd7a"
+        },
+        "libinfiniops.so": {
+          "path": "/next/lib/libinfiniops.so",
+          "sha256": "4b303d60a5c55cfb4f4305257d13b1e9f09ff997c1d595ae271e55d16a7eeb8a"
+        },
+        "libinfinirt.so": {
+          "path": "/rt/lib/libinfinirt.so",
+          "sha256": "42c771f49fafb54a1fded06cfecf9eb5c92223c5e45e65832306241246f0c743"
+        },
+        "libtorch_mlu.so": {
+          "path": "/torch/venv3/pytorch/lib/python3.12/site-packages/torch_mlu/csrc/lib/libtorch_mlu.so",
+          "sha256": "482377a29de36bb66d26ad1f9aebcbc6553b0fb3fb9b8bea8a0c5c7fa4565e5a"
+        }
+      },
+      "pid": 1,
+      "scenario": "original NormalizePool, FP32, shape [1,2,4,4], pooled",
+      "status": "PASS",
+      "timed_runs": 256,
+      "warmup_runs": 32
+    },
+    {
+      "eager_ns": 214236.84765625,
+      "graph_replay_ns": 42382.77734375,
+      "loaded": {
+        "backend.cpython-312-x86_64-linux-gnu.so": {
+          "path": "/framework/backend.cpython-312-x86_64-linux-gnu.so",
+          "sha256": "c88c7a8f3f1d8700021816089a00ec44cf36743b91c259db64c160608b6c180c"
+        },
+        "libInfiniTensor.so": {
+          "path": "/framework/libInfiniTensor.so",
+          "sha256": "9af779424bcb742060d0af4fc320b9472d8d282d58db1bac76a4126dd4cacd7a"
+        },
+        "libinfiniops.so": {
+          "path": "/next/lib/libinfiniops.so",
+          "sha256": "4b303d60a5c55cfb4f4305257d13b1e9f09ff997c1d595ae271e55d16a7eeb8a"
+        },
+        "libinfinirt.so": {
+          "path": "/rt/lib/libinfinirt.so",
+          "sha256": "42c771f49fafb54a1fded06cfecf9eb5c92223c5e45e65832306241246f0c743"
+        },
+        "libtorch_mlu.so": {
+          "path": "/torch/venv3/pytorch/lib/python3.12/site-packages/torch_mlu/csrc/lib/libtorch_mlu.so",
+          "sha256": "482377a29de36bb66d26ad1f9aebcbc6553b0fb3fb9b8bea8a0c5c7fa4565e5a"
+        }
+      },
+      "pid": 1,
+      "scenario": "original NormalizePool, FP32, shape [1,2,4,4], pooled",
+      "status": "PASS",
+      "timed_runs": 256,
+      "warmup_runs": 32
+    },
+    {
+      "eager_ns": 258051.15625,
+      "graph_replay_ns": 42470.1171875,
+      "loaded": {
+        "backend.cpython-312-x86_64-linux-gnu.so": {
+          "path": "/framework/backend.cpython-312-x86_64-linux-gnu.so",
+          "sha256": "c88c7a8f3f1d8700021816089a00ec44cf36743b91c259db64c160608b6c180c"
+        },
+        "libInfiniTensor.so": {
+          "path": "/framework/libInfiniTensor.so",
+          "sha256": "9af779424bcb742060d0af4fc320b9472d8d282d58db1bac76a4126dd4cacd7a"
+        },
+        "libinfiniops.so": {
+          "path": "/next/lib/libinfiniops.so",
+          "sha256": "2b8615fe505055cdbc198ca4e803f3f0fd13a0d9472a7f6728bcff2f2243880b"
+        },
+        "libinfinirt.so": {
+          "path": "/rt/lib/libinfinirt.so",
+          "sha256": "42c771f49fafb54a1fded06cfecf9eb5c92223c5e45e65832306241246f0c743"
+        },
+        "libtorch_mlu.so": {
+          "path": "/torch/venv3/pytorch/lib/python3.12/site-packages/torch_mlu/csrc/lib/libtorch_mlu.so",
+          "sha256": "482377a29de36bb66d26ad1f9aebcbc6553b0fb3fb9b8bea8a0c5c7fa4565e5a"
+        }
+      },
+      "pid": 1,
+      "scenario": "original NormalizePool, FP32, shape [1,2,4,4], pooled",
+      "status": "PASS",
+      "timed_runs": 256,
+      "warmup_runs": 32
+    }
+  ]
+}

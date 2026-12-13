@@ -2,5 +2,6 @@
 # Preserve those bytes on checkout across host operating systems.
 * -text
 verification/evidence/** -whitespace
+verification/framework_legacy/**/*.log -whitespace
 verification/baseline/*.json -whitespace
 providers/lm_native/patches/** -whitespace

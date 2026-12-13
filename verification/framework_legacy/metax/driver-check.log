@@ -1,0 +1,36 @@
+2026-12-13 08:03-08:05 UTC, 20022 qiyuan-6b9c
+Kernel Mode Driver 3.6.11, MACA 3.5.3.18
+33d084c513fddf4b4f2a65adbba94c5054e1f71028cca12258734473900e4db2  /opt/maca/lib/libmcruntime.so
+gcc check.c -o check -L/opt/maca/lib -lmcruntime -Wl,-rpath,/opt/maca/lib
+
+#include <stdio.h>
+extern int mcGetDeviceCount(int *);
+int main(void) {int n=-1; puts("enter mcGetDeviceCount"); fflush(stdout); int r=mcGetDeviceCount(&n); printf("status=%d count=%d\n",r,n); return r;}
+
+MC_VISIBLE_DEVICES=4 MACA_VISIBLE_DEVICES=4 CUDA_VISIBLE_DEVICES=4
+enter mcGetDeviceCount
+12 s timeout, rc=124
+openat counts from trace.log
+      1 nodes/2/status
+      1 nodes/3/status
+  96067 nodes/4/status
+      1 nodes/6/status
+4080670 08:03:30.204680 openat(AT_FDCWD, "/sys/devices/virtual/mxcd/mxcd/layout/nodes/4/status", O_RDONLY) = 6 <0.000008>
+4080670 08:03:42.153002 openat(AT_FDCWD, "/sys/devices/virtual/mxcd/mxcd/layout/nodes/4/status", O_RDONLY) = 6 <0.000007>
+
+/sys/devices/virtual/mxcd/mxcd/layout/nodes/4/location
+0000:0e:00.0
+/sys/devices/virtual/mxcd/mxcd/layout/nodes/4/status
+                 ori bitmap           used bitmap          free bitmap          hang bitmap(phy)
+xpid status      0x0000000000000ffe   0x0000000000000006   0x0000000000000ff8   0x0000000000000000
+sdma status      0x00001fffffffffff   0x0000000000000000   0x00001fffffffffff   0x0000000000000000
+ce status        0x000000000000ffff   0x000000000000ffff   0x0000000000000000   0x000000000000ffff
+
+MACA_DEVICE_ORDER=PCI_BUS_ID MACA_VISIBLE_DEVICES=0
+enter mcGetDeviceCount
+6 s timeout, rc=124
+openat counts from trace-pci.log
+      1 nodes/2/status
+      1 nodes/3/status
+  49751 nodes/4/status
+4081406 08:04:54.578539 openat(AT_FDCWD, "/sys/devices/virtual/mxcd/mxcd/layout/nodes/4/status", O_RDONLY) = 6

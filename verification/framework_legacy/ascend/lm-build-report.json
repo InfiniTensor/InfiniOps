@@ -1,0 +1,133 @@
+{
+  "status": "BUILT_AND_IMPORTED",
+  "builder_sha256": "20ecf9ad13eda1d5077afc9cb99ad80b9f59e609850fdac736154b4f754c8ae4",
+  "source_before": {
+    "changes": {},
+    "projects": [
+      "InfiniCCL",
+      "InfiniCore",
+      "InfiniLM",
+      "InfiniOps",
+      "InfiniRT"
+    ],
+    "scope": "source-integrity-only",
+    "status": "verified"
+  },
+  "source_after": {
+    "changes": {},
+    "projects": [
+      "InfiniCCL",
+      "InfiniCore",
+      "InfiniLM",
+      "InfiniOps",
+      "InfiniRT"
+    ],
+    "scope": "source-integrity-only",
+    "status": "verified"
+  },
+  "work_sources_after": {
+    "generated_files": 122,
+    "manifest_sha256": "61b111af0365e7f584b9ea622f3638792469c84b28cd76838c2bf048b2f59493",
+    "status": "verified",
+    "tracked_and_gitlink_files": 1799
+  },
+  "wheel": {
+    "filename": "infinilm-0.1.0-cp312-cp312-linux_x86_64.whl",
+    "native_files": {
+      "_infinilm.cpython-312-x86_64-linux-gnu.so": "f689b7cd3d5b9467cff27f44746f45773bae5236d5f3e4f0861a1e45d854fe14",
+      "infinilm/_lib/libinfiniccl.so": "3aa19a85253cdcef735ba797ec49ea7bbff7a7b9bb9517e9b65428870f329f66",
+      "infinilm/_lib/libinfinilm_runtime.so": "31a6e78459fd1247c2425731aa9194e67cce494f597b7b3249d0492fba363ba9",
+      "infinilm/_lib/libinfiniops.so": "3dccce2619d7d3d5bc71ba250ad8d1035f1b1aae81adedd161485ceba0b962cc",
+      "infinilm/_lib/libinfinirt.so": "bbe7aee2d03713b9fa5dabc8a14d60796b56600eb1df3a1cf492c930c5c47f92"
+    },
+    "root_extension": "_infinilm.cpython-312-x86_64-linux-gnu.so",
+    "scope": "Packaging audit; system and accelerator runtime dependencies remain required",
+    "wheel_sha256": "471c70e2de9e46b329e16afc2e7ef77249c5a5daf6abee4b9473d594787e943b"
+  },
+  "native_load": {
+    "command": {
+      "argv": [
+        "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-build-env-ffi-copy-r1/venv/bin/python",
+        "-I",
+        "-B",
+        "-c",
+        "import sys,json,pathlib;sys.path.insert(0,'/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted');import _infinilm;paths=[s.split(None,5)[-1].strip() for s in pathlib.Path('/proc/self/maps').read_text().splitlines() if len(s.split(None,5))==6];print('INFINILM_LOADED_JSON='+json.dumps({'extension':_infinilm.__file__,'mapped_files':sorted(set(p for p in paths if p.startswith('/')))}))"
+      ],
+      "log": "/tmp/ops-target.caEdl1qC/lm-rebuild/logs/native-import.log",
+      "returncode": 0,
+      "seconds": 0.6176907550543547
+    },
+    "mapped_files": [
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-build-env-ffi-copy-r1/venv/bin/python",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-build-env-ffi-r1/python/lib/libpython3.12.so.1.0",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-build-env-ffi-r1/python/lib/python3.12/lib-dynload/_json.cpython-312-x86_64-linux-gnu.so",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-build-env-ffi-r1/python/lib/python3.12/lib-dynload/math.cpython-312-x86_64-linux-gnu.so",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-sdk-pair-r1/mpi-libraries/libevent_pthreads-2.1.so.7",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-sdk-pair-r1/mpi-libraries/libhwloc.so.15",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-sdk-pair-r1/mpi-libraries/libmpi.so.40",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-sdk-pair-r1/mpi-libraries/libmpi_cxx.so.40",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-sdk-pair-r1/mpi-libraries/libopen-pal.so.40",
+      "/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/lm-sdk-pair-r1/mpi-libraries/libopen-rte.so.40",
+      "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/_infinilm.cpython-312-x86_64-linux-gnu.so",
+      "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/infinilm/_lib/libinfiniccl.so",
+      "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/infinilm/_lib/libinfinilm_runtime.so",
+      "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/infinilm/_lib/libinfiniops.so",
+      "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/infinilm/_lib/libinfinirt.so",
+      "/usr/lib/locale/C.utf8/LC_CTYPE",
+      "/usr/lib/locale/locale-archive",
+      "/usr/lib/x86_64-linux-gnu/gconv/gconv-modules.cache",
+      "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "/usr/lib/x86_64-linux-gnu/libdl.so.2",
+      "/usr/lib/x86_64-linux-gnu/libevent_core-2.1.so.7.0.1",
+      "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+      "/usr/lib/x86_64-linux-gnu/libgomp.so.1.0.0",
+      "/usr/lib/x86_64-linux-gnu/libm.so.6",
+      "/usr/lib/x86_64-linux-gnu/libpthread.so.0",
+      "/usr/lib/x86_64-linux-gnu/librt.so.1",
+      "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30",
+      "/usr/lib/x86_64-linux-gnu/libudev.so.1.7.2",
+      "/usr/lib/x86_64-linux-gnu/libz.so.1.2.11",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/opp/built-in/op_impl/ai_core/tbe/op_api/lib/linux/x86_64/libopapi.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libascend_dump.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libascend_protobuf.so.3.13.0.0",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libascend_trace.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libascend_watchdog.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libascendalog.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libascendcl.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libascendcl_impl.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libc_sec.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libdavinci_executor.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libdummy_tls.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/liberror_manager.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libexe_graph.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libge_common.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libge_common_base.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libge_executor.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libgert.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libgraph.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libgraph_base.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libhybrid_executor.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/liblowering.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libmmpa.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libmsprofiler.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libnnopbase.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libplatform.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libprofapi.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libqos_manager.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libregister.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libruntime.so",
+      "/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux/lib64/libruntime_common.so",
+      "/usr/local/Ascend/driver/lib64/driver/libascend_hal.so"
+    ],
+    "project_library_paths": {
+      "_infinilm.cpython-312-x86_64-linux-gnu.so": "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/_infinilm.cpython-312-x86_64-linux-gnu.so",
+      "infinilm/_lib/libinfiniccl.so": "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/infinilm/_lib/libinfiniccl.so",
+      "infinilm/_lib/libinfinilm_runtime.so": "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/infinilm/_lib/libinfinilm_runtime.so",
+      "infinilm/_lib/libinfiniops.so": "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/infinilm/_lib/libinfiniops.so",
+      "infinilm/_lib/libinfinirt.so": "/tmp/ops-target.caEdl1qC/lm-rebuild/wheel-extracted/infinilm/_lib/libinfinirt.so"
+    },
+    "scope": "wheel native load with external accelerator and system libraries",
+    "sdk_prefix_used_for_loading": false
+  }
+}

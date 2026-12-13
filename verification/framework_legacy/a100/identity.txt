@@ -1,0 +1,26 @@
+InfiniTensor 703596a91fc20288d0cb17bd1993b011721ef378
+1f70a1f777bd96ec5c4a72b93e96f14b98c93214cc25847912e1f6a24cb6c102  /tmp/infiniops-a100-registry-index.JTaNftel/source-before.sha256
+14c917147f26ea03922b0b4d4abcbba60665cf17718d9cf1df979a8e165f826a  before
+14c917147f26ea03922b0b4d4abcbba60665cf17718d9cf1df979a8e165f826a  after
+14c917147f26ea03922b0b4d4abcbba60665cf17718d9cf1df979a8e165f826a  after-tests
+   997 before
+   997 after
+   997 after-tests
+  2991 total
+INFINIOPS_INCLUDE_DIR:PATH=/tmp/ops-oot-ab.VsIJAI5g/rc-a100/sdk/include
+INFINIOPS_LIBRARY:FILEPATH=/tmp/ops-oot-ab.VsIJAI5g/rc-a100/sdk/lib/libinfiniops.so
+USE_INFINIOPS_ATEN_KERNELS:BOOL=ON
+USE_INFINIOPS_KERNELS:BOOL=ON
+   3433200:	calling init: /tmp/infiniops-a100-rc1-resume-20261208.OCmJ2dKj/tensor-device-r5/baseline/lib/libinfinirt.so
+   3433200:	calling init: /tmp/infiniops-a100-rc1-resume-20261208.OCmJ2dKj/tensor-device-r5/baseline/lib/libinfiniops.so
+   3433200:	calling init: /tmp/infiniops-a100-rc1-resume-20261208.OCmJ2dKj/tensor-device-r5/old-consumer/consumer/libInfiniTensor.so
+   3433210:	calling init: /home/whj/infiniops-next-four-family-20261202/inputs/rt/lib/libinfinirt.so
+   3433210:	calling init: /tmp/ops-oot-ab.VsIJAI5g/rc-a100/sdk/lib/libinfiniops.so
+   3433210:	calling init: /tmp/ops-oot-ab.VsIJAI5g/fw-tensor/build/libInfiniTensor.so
+   3433220:	calling init: /tmp/infiniops-a100-rc1-resume-20261208.OCmJ2dKj/tensor-device-r5/rollback/lib/libinfinirt.so
+   3433220:	calling init: /tmp/infiniops-a100-rc1-resume-20261208.OCmJ2dKj/tensor-device-r5/rollback/lib/libinfiniops.so
+   3433220:	calling init: /tmp/infiniops-a100-rc1-resume-20261208.OCmJ2dKj/tensor-device-r5/old-consumer/consumer/libInfiniTensor.so
+/tmp/infiniops-a100-registry-index.JTaNftel/tensor-source/src/kernels/infiniops/batch_norm.cc:42:            infiniops::makeInfiniOpsAtenConfig<::infini::ops::NativeBatchNorm>(
+/tmp/infiniops-a100-registry-index.JTaNftel/tensor-source/src/kernels/infiniops/pooling.cc:32:                infiniops::makeInfiniOpsAtenConfig<::infini::ops::AvgPool2d>(
+/tmp/infiniops-a100-registry-index.JTaNftel/tensor-source/src/kernels/infiniops/pooling.cc:46:        if (::infini::ops::TryMaxPool2dValues(
+/tmp/infiniops-a100-registry-index.JTaNftel/tensor-source/src/kernels/infiniops/pooling.cc:62:        auto config = infiniops::makeInfiniOpsAtenConfig<

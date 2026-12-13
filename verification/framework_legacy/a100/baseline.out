@@ -1,0 +1,16 @@
+Running main() from /home/whj/infiniops-a100-restored-20261120-r1/sm80-all-64-direct.60wX6VIE/final-infinitensor.PfyUgvtt/source/3rd-party/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = WorkspaceCaptureTest.*
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from WorkspaceCaptureTest
+[ RUN      ] WorkspaceCaptureTest.WorkspaceOwnershipAndEviction
+[       OK ] WorkspaceCaptureTest.WorkspaceOwnershipAndEviction (198 ms)
+[ RUN      ] WorkspaceCaptureTest.FailureReleasesWorkspaceAndAllowsRecovery
+[       OK ] WorkspaceCaptureTest.FailureReleasesWorkspaceAndAllowsRecovery (0 ms)
+[ RUN      ] WorkspaceCaptureTest.BatchNormMaxPoolDynamicShapeAndReplay
+[       OK ] WorkspaceCaptureTest.BatchNormMaxPoolDynamicShapeAndReplay (19 ms)
+[----------] 3 tests from WorkspaceCaptureTest (218 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (218 ms total)
+[  PASSED  ] 3 tests.

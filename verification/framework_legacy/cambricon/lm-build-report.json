@@ -1,0 +1,48 @@
+{
+  "status": "BUILT_AND_IMPORTED",
+  "builder_sha256": "557912187d863628b7b448ba38f71638afa8dcd9812c76c92d75da943c29674f",
+  "inputs_after": {
+    "dependencies": {
+      "changes": {},
+      "projects": [
+        "json",
+        "spdlog"
+      ],
+      "scope": "source-integrity-only",
+      "status": "verified"
+    },
+    "dependencies_lock_sha256": "4c79ce462742638f0854bd57e6d2fccd8e8160fc494e4ed39e9df1596b71014b",
+    "source": {
+      "changes": {},
+      "projects": [
+        "InfiniCCL",
+        "InfiniCore",
+        "InfiniLM",
+        "InfiniOps",
+        "InfiniRT"
+      ],
+      "scope": "source-integrity-only",
+      "status": "verified"
+    },
+    "source_lock_sha256": "e6aecae860254c8f8adf4470534aa58c80764dfcd3669e5efe5ba8bffa724d25"
+  },
+  "work_sources_after": {
+    "generated_files": 122,
+    "manifest_sha256": "61b111af0365e7f584b9ea622f3638792469c84b28cd76838c2bf048b2f59493",
+    "status": "verified",
+    "tracked_and_gitlink_files": 1799
+  },
+  "wheel": {
+    "filename": "infinilm-0.1.0-cp312-cp312-linux_x86_64.whl",
+    "native_files": {
+      "_infinilm.cpython-312-x86_64-linux-gnu.so": "9d3fbc5d6262ca13c9315430bb6fbeda61c9c2caab5ab73db6af7554cf1990ba",
+      "infinilm/_lib/libinfiniccl.so": "fc7ce9bbc1618b3ddc09791caaa0791fd01da3852a025b7dbdd2af186b9b4ae8",
+      "infinilm/_lib/libinfinilm_runtime.so": "e9e3137288abd0f13362f9b49635f87d724a0099c2cea29dfbad0f45f1a67e40",
+      "infinilm/_lib/libinfiniops.so": "ae866f61fbff251c7a7a838f81f083b434e7e6b7a3f06d9996ff979bd72e94c7",
+      "infinilm/_lib/libinfinirt.so": "f7d1e8fa25a198b4dcfe91e3c608cf7b71afb5c10a1dd908fa5bdab72e475766"
+    },
+    "root_extension": "_infinilm.cpython-312-x86_64-linux-gnu.so",
+    "scope": "Packaging audit; external CUDA/NCCL/system dependencies remain required",
+    "wheel_sha256": "ccee7417c7f77cac6babe36f6e295578ef117cfb3372fc8d0f087f344b80f112"
+  }
+}

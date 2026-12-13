@@ -1,0 +1,5 @@
+qiyuan-6b9c
+[0m[1mxmake v3.1.2+20261120, A cross-platform build utility based on Lua[0m[0m
+dd9c47a0ee7754c8f6e982b02426ffab29e5e6f2cf1ba5ecad4ab7d40a3f452b  /home/whj/infiniops-metax-linked-attention-20261120-r1/lm-abi1-candidate-r8/xmake-local/bin/xmake
+/usr/bin/g++ -c -m64 -fPIC -I/home/whj/infiniops-metax-linked-attention-20261120-r1/lm-abi1-candidate-r1/python3.10-dev-local/prefix/usr/include/python3.10 -O3 -std=c++17 -Ithird_party/spdlog/include -Ithird_party/json/single_include -Icsrc -I/tmp/ops-fw.YHX52nN0/fw-lm/sdk/include -I/tmp/ops-fw.YHX52nN0/fw-lm/sdk/include/infiniccl -D_GLIBCXX_USE_CXX11_ABI=1 -isystem /tmp/ops-fw.YHX52nN0/fw-lm/offline-build-r2/xmake-global/.xmake/packages/p/pybind11/3.0.4/725e51fe81b74141ade9efbd3ccaf900/include -o ../offline-build-r2/build/.objs/_infinilm/linux/x86_64/release/csrc/engine/compiler/paged_compiler.cpp.o csrc/engine/compiler/paged_compiler.cpp
+ebd67eb4797796179e19d459dd571b68939799eee88bb3e1504bad90825bba76  /home/whj/infiniops-metax-linked-attention-20261120-r1/wheel-site-3.3.0.2/flash_attn_2_cuda.cpython-310-x86_64-linux-gnu.so
