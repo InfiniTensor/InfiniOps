@@ -72,13 +72,19 @@ Json SignatureToJson(const TuningSignature& signature) {
         {{"shape", tensor.shape}, {"dtype", static_cast<int>(tensor.dtype)}});
   }
 
-  return {{"tensors", std::move(tensors)}, {"scalars", signature.scalars}};
+  return {{"tensors", std::move(tensors)},
+          {"scalars", signature.scalars},
+          {"strings", signature.strings}};
 }
 
 std::optional<TuningSignature> SignatureFromJson(const Json& value) {
   const Json* tensors = FindMember(value, "tensors");
   const Json* scalars = FindMember(value, "scalars");
+  const Json* strings = FindMember(value, "strings");
   if (!tensors || !tensors->is_array() || !scalars || !scalars->is_array()) {
+    return std::nullopt;
+  }
+  if (strings && !strings->is_array()) {
     return std::nullopt;
   }
 
@@ -104,6 +110,14 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
     if (!scalar.is_number()) return std::nullopt;
 
     parsed.scalars.push_back(scalar.get<double>());
+  }
+
+  if (strings) {
+    for (const auto& string_value : *strings) {
+      if (!string_value.is_string()) return std::nullopt;
+
+      parsed.strings.push_back(string_value.get<std::string>());
+    }
   }
 
   return parsed;
