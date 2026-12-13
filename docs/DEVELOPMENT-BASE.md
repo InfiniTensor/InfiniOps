@@ -20,7 +20,8 @@
 
 见[五平台 legacy 接入与性能记录](../verification/framework_legacy/README.md)。
 部署时使用匹配的新 SDK 与原源码重编的框架产物。昇腾与海光都已复现旧 InfiniLM 二进制直接换库失败。
-沐曦 20022 在独立的 MACA 设备枚举阶段超时，暂不计入设备通过范围。
+沐曦 20022 恢复后已完成[双框架设备复测](../verification/framework_legacy/metax/README.md)。
+五个平台的十个固定框架组合均已通过代表用例。沐曦沿用原 RT 的 eager 路径及设备图拒绝行为。
 
 ## 2026-12-13 前期 SDK 验证
 

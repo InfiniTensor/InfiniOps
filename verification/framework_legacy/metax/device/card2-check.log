@@ -1,0 +1,60 @@
+mx-smi  version: 2.2.12
+
+=================== MetaX System Management Interface Log ===================
+Timestamp                                         : Sun Dec 13 15:11:00 2026
+
+Attached GPUs                                     : 8
++---------------------------------------------------------------------------------+
+| MX-SMI 2.2.12                      Kernel Mode Driver Version: 3.6.11           |
+| MACA Version: 3.5.3.18             BIOS Version: 1.35.4.0                       |
+|------------------+-----------------+---------------------+----------------------|
+| Board       Name | GPU   Persist-M | Bus-id              | GPU-Util      sGPU-M |
+| Pwr:Usage/Cap    | Temp       Perf | Memory-Usage        | GPU-State            |
+|==================+=================+=====================+======================|
+| 2     MetaX C500 | 2           Off | 0000:0e:00.0        | 0%          Disabled |
+| 56W / 350W       | 34C          P0 | 858/65536 MiB       | Available            |
++------------------+-----------------+---------------------+----------------------+
+
++---------------------------------------------------------------------------------+
+| Process:                                                                        |
+|  GPU                    PID         Process Name                 GPU Memory     |
+|                                                                  Usage(MiB)     |
+|=================================================================================|
+|  no process found                                                               |
++---------------------------------------------------------------------------------+
+
+End of Log
+{"mapped_libraries": {"/home/whj/infiniops-metax-linked-attention-20261120-r1/infinitensor-own-pins-native.5WBMSK1Z/r3/rt/lib/libinfinirt.so": "ec34a1dee89a7579fd6fe62e5aa7df05048fdca7f59fbc01682d8970131478ad", "/home/whj/metax-training/bootstrap-torch26-r1/venv/lib/python3.10/site-packages/torch/lib/libtorch_cuda.so": "76143e11318e56017054767c6e7b9b2e90f44775aaeed195755c8a7aac2ea5ee", "/tmp/ops-fw.YHX52nN0/fw-tensor/build/backend.cpython-310-x86_64-linux-gnu.so": "d1506a7be090f53498a5aac1ecd38c3639a5dcc48e9548133130831768dc4451", "/tmp/ops-fw.YHX52nN0/fw-tensor/build/libInfiniTensor.so": "bc5b9216366a8f8761f1b1de43664a4352e2f028bf30448e3371509e66802249", "/tmp/ops-fw.YHX52nN0/tensor/sdk/lib/libinfiniops.so": "34b085691e95f4ea0a4529443d616225557b388130baee8e941299c3b1a4287c"}}
+{"eager_after_rejection": true, "eager_invocations": 9, "fp32_sha256": "94d10a387294a8c65e167bce50be44744e9f5089040e0cad09e49aee7c2b5b99", "graph_error": "[/tmp/ops-fw.YHX52nN0/fw-tensor/source/include/core/runtime.h:92] Assertion failed (false): Graph capture is not supported by this runtime", "naive": false}
+{"eager_after_rejection": true, "eager_invocations": 9, "fp32_sha256": "94d10a387294a8c65e167bce50be44744e9f5089040e0cad09e49aee7c2b5b99", "graph_error": "[/tmp/ops-fw.YHX52nN0/fw-tensor/source/include/core/runtime.h:92] Assertion failed (false): Graph capture is not supported by this runtime", "naive": true}
+mx-smi  version: 2.2.12
+
+=================== MetaX System Management Interface Log ===================
+Timestamp                                         : Sun Dec 13 15:11:11 2026
+
+Attached GPUs                                     : 8
++---------------------------------------------------------------------------------+
+| MX-SMI 2.2.12                      Kernel Mode Driver Version: 3.6.11           |
+| MACA Version: 3.5.3.18             BIOS Version: 1.35.4.0                       |
+|------------------+-----------------+---------------------+----------------------|
+| Board       Name | GPU   Persist-M | Bus-id              | GPU-Util      sGPU-M |
+| Pwr:Usage/Cap    | Temp       Perf | Memory-Usage        | GPU-State            |
+|==================+=================+=====================+======================|
+| 2     MetaX C500 | 2           Off | 0000:0e:00.0        | 0%          Disabled |
+| 56W / 350W       | 34C          P0 | 858/65536 MiB       | Available            |
++------------------+-----------------+---------------------+----------------------+
+
++---------------------------------------------------------------------------------+
+| Process:                                                                        |
+|  GPU                    PID         Process Name                 GPU Memory     |
+|                                                                  Usage(MiB)     |
+|=================================================================================|
+|  no process found                                                               |
++---------------------------------------------------------------------------------+
+
+End of Log
+============== xpid/ringbuf status ==============
+                 ori bitmap           used bitmap          free bitmap          hang bitmap(phy)
+xpid status      0x0000000000000ffe   0x0000000000000000   0x0000000000000ffe   0x0000000000000000
+sdma status      0x00001fffffffffff   0x0000000000000000   0x00001fffffffffff   0x0000000000000000
+ce status        0x000000000000ffff   0x0000000000000000   0x000000000000ffff   0x0000000000000000
