@@ -50,6 +50,36 @@ template <class F> void rejects(F f) {
   }
   throw std::runtime_error("expected rejection");
 }
+// Simulated images on two devices of the same RT type. Candidate discovery
+// happens once per preparation, never inside the prepared execution loop.
+void check_device_images() {
+  const auto type = Device::Type::kNvidia;
+  sdk::Registry registry;
+  int prepares = 0;
+  for (int image = 0; image < 2; ++image) {
+    auto p = provider("image" + std::to_string(image), type);
+    p.supports = [image](const Context &ctx, int, const Contract::Attrs &) {
+      return ctx.device.index() == image ? Support::Yes() : Support::No("no target image");
+    };
+    p.prepare = [&](const Context &, int, const Contract::Attrs &) {
+      ++prepares;
+      return std::make_unique<Kernel<Contract>>();
+    };
+    registry.add(std::move(p));
+  }
+  registry.freeze();
+  Context a(Device(type, 0)), b(Device(type, 1));
+  auto pa = registry.prepare<Contract>(a, 3, {}, {"image0"});
+  auto pb = registry.prepare<Contract>(b, 3, {}, {"image1"});
+  rejects([&] { registry.prepare<Contract>(b, 3, {}, {"image0"}); });
+  rejects([&] { pa.run(b, 3); });
+  for (int i = 0; i < 32; ++i) {
+    pb.run(b, 3);
+    pa.run(a, 3);
+  }
+  require(prepares == 2 && pa.provider_id() == "image0" && pb.provider_id() == "image1",
+          "device image selection changed after prepare");
+}
 // Host protocol only. Stream tokens are never dereferenced by a device runtime.
 void check_cache_generation(const Context &cpu) {
   struct CountingKernel final : sdk::Kernel<Contract> {
@@ -93,6 +123,7 @@ int main() {
   try {
     const Context cpu(Device(Device::Type::kCpu)),
         gpu(Device(Device::Type::kNvidia)), other(Device(Device::Type::kMoore));
+    check_device_images();
     check_cache_generation(cpu);
     const Contract::Attrs attrs{};
     sdk::Registry registry;

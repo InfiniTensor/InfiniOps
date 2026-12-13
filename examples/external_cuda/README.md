@@ -4,8 +4,9 @@ This package implements the canonical RMSNorm contract for NVIDIA float32 input,
 weight and output. It supports rank 2/3, padded rows and exact input/output alias.
 It is an independent demonstration kernel, not a performance-qualified provider.
 
-Configure its `consumer/` against an installed SDK built with LM compatibility and
-NVIDIA enabled, and the matching InfiniRT, CUDA compiler and C++ toolchain:
+Configure its `consumer/` against an installed SDK with a default NVIDIA RMSNorm
+provider, matching InfiniRT, CUDA compiler and C++ toolchain. The standalone
+`nvidia/cuda/rms_norm` package and the LM recipe both supply this contract.
 
 ```sh
 cmake -S consumer -B build -G Ninja -DCMAKE_PREFIX_PATH=/path/to/sdk

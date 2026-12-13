@@ -25,7 +25,8 @@ std::string sdk_fingerprint() {
 }
 int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &runners,
                     const std::vector<SuiteCase> &cases, const std::vector<std::string> &known_devices,
-                    const std::vector<std::pair<std::string, std::string>> &aliases) {
+                    const std::vector<std::pair<std::string, std::string>> &aliases,
+                    const sdk::Registry *local_registry) {
   try {
     RunnerOptions options;
     for (int i = 1; i < argc; ++i) {
@@ -87,18 +88,18 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       if (std::find(runner->formats.begin(), runner->formats.end(), entry.format) == runner->formats.end() || !entry.invoke) {
         ++unsupported; std::cerr << "format_not_supported: " << entry.id << " format=" << entry.format << '\n'; continue;
       }
-      const auto& registry = sdk::global_registry();
+      const auto &registry = local_registry ? *local_registry : sdk::global_registry();
       std::vector<std::string> policies;
       if (options.explicit_provider) policies.push_back(options.provider);
       else {
         if (entry.providers) policies = entry.providers(registry, session->device().type());
-        policies.push_back({}); // The original functional/default path is a separate call.
+        policies.push_back({}); // Empty policy selects the default in the same registry.
       }
       const auto executed_before_case = executed;
       for (const auto &policy : policies) {
         auto invocation = options;
         invocation.provider = policy;
-        invocation.functional_default = !options.explicit_provider && policy.empty();
+        invocation.functional_default = !local_registry && policy.empty();
         session->record_provider(policy);
         try { entry.invoke(registry, *session, invocation); session->finish(); }
         catch (const NotQualified &e) {
@@ -116,7 +117,8 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         std::cout << "{\"status\":\"pass\",\"device\":" << quote(options.device)
                   << ",\"device_index\":" << options.device_index << ",\"case\":" << quote(entry.id)
                   << ",\"case_hash\":" << quote(entry.case_hash) << ",\"provider\":" << quote(session->provider_id())
-                  << ",\"entry\":" << quote(invocation.functional_default ? "functional_default" : "provider")
+                  << ",\"entry\":" << quote(invocation.functional_default ? "functional_default" :
+                                       policy.empty() ? "local_default" : "provider")
                   << ",\"build_expected_sdk\":" << sdk_fingerprint() << ",\"qualification\":\"development\",\"runtime_identity\":\"unverified\"}\n";
         ++executed;
       }

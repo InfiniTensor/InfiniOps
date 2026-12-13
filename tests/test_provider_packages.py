@@ -271,6 +271,11 @@ class ProviderPackageTests(unittest.TestCase):
             self.command(command + [option, "-DUSE_PROFILE=ON",
                                     "-DINFINIOPS_PACKAGE_PATHS=external;providers/test_device/vendor/./pointwise"])
             assert_sources("baseline.cc", "selected.cc")
+            stable = root / "providers/test_device/stable"
+            stable.mkdir()
+            (stable / "provider-package.alias").write_text("../vendor/pointwise\n")
+            self.command(command + ["-DINFINIOPS_PLATFORM_PACKAGES=test_device/stable;test_device/vendor/pointwise"])
+            assert_sources("baseline.cc", "selected.cc")
             alias = root / "old entry"
             alias.mkdir()
             marker = alias / "provider-package.alias"
@@ -420,6 +425,7 @@ class ProviderPackageTests(unittest.TestCase):
                 "add_library(InfiniOps::infiniops INTERFACE IMPORTED)\n"
                 'set_property(TARGET InfiniOps::infiniops PROPERTY INFINIOPS_CUDA_RUNTIME "dtk")\n'
             )
+            shutil.copytree(ROOT / "cmake/platforms", config_dir / "platforms")
             sdk_consumer = root / "sdk-consumer"
             sdk_consumer.mkdir()
             (sdk_consumer / "CMakeLists.txt").write_text(

@@ -10,6 +10,7 @@
 InfiniOps/
 ├── CMakeLists.txt                 # 产品选项、组件入口和发行组装
 ├── cmake/                         # 通用构建辅助、工具链一致性及 SDK 导出
+├── cmake/platforms/               # 构建时的运行库身份声明，随 ProviderSDK 安装
 ├── contracts/<family>/            # 平台与框架无关的数学契约、类型和语义版本
 ├── suites/<family>/               # 共享输入、独立参考、错误和边界用例
 ├── include/infini/ops/            # 现代调用端公开头与源码 Provider SDK
@@ -28,6 +29,39 @@ InfiniOps/
 ├── verification/                 # 实机矩阵、整模、性能、恢复和报告
 └── tools/                        # 契约、注册、绑定和共享用例生成器
 ```
+
+当前的构建边界由三层共同确定。平台层用 `infiniops_declare_cuda_runtime` 建立 RT 后端
+与兼容运行库的关联。这里仅声明身份，选中包才启用工具链。实现包用 NAME 标识，
+声明契约、源码和运行库要求。产品配方选择包、编译目标与默认实现。移动包可在
+旧目录留下只含一个相对路径的 `provider-package.alias`，解析后按真实目录去重。
+包名、实现 ID、契约 ID、硬件型号和旧数字槽分别管理。
+
+同一设备类型的多型号目前通过编译目标、显式 provider ID 与支持检查区分。
+NVIDIA 使用 CMAKE_CUDA_ARCHITECTURES。海光 DTK 使用 INFINIOPS_HYGON_ARCH，
+默认保持 gfx936。选择新目标仍需实机验证。严格执行时继续验证设备、地址和支持域。
+当前未启用按型号自动改变全局默认的策略。多卡隔离测试见
+[设备选择协议](../tests/test_device_defaults.cc)，准备完成后替换策略的验证见
+[选择快照测试](../tests/test_tuning_snapshot.cc)。
+
+同一运行库下的型号差异由[设备描述](../include/infini/ops/experimental/device_target.h)和
+[选择快照](../include/infini/ops/experimental/tuning_snapshot.h)处理。该入口可选，仍属实验接口。
+
+1. 平台在初始化时提供设备类型和序号、运行库、架构、物理标识、上下文代次及特性。
+   换卡或重建上下文时重取信息。若同架构不同型号有不同的适用范围，必须通过已核实的
+   特性进一步限定。设备名字符串本身不构成支持证明。
+2. 配方提供通过验证的实现顺序、镜像、工作区上界和捕获资格。安装后可读取
+   `InfiniOps::ProviderSDK` 的 `INFINIOPS_PACKAGE_<包名>_CUDA_ARCHITECTURES`，
+   它记录由 CMake CUDA 编译的包所用的目标属性。自定义工具链另行声明实际镜像。
+   目标属性不能证明某个内核实际可用，也不能证明它支持捕获。
+3. 以 `target.environment(部署标识)`、执行模式和预算创建 Scope。部署标识应包含已核对的
+   SDK、依赖和策略身份。初始化阶段调用 `Builder::add_for_target`，只在原默认支持域内
+   按顺序筛选并保存精确的元数据与属性。没有合格实现时返回原因，未加入新决策。
+   发布方可保留原默认或终止该配方。准备阶段仍核对两边的支持域，显式 ID 优先。
+4. 计划和图由调用者保活。实际捕获前检查计划的捕获能力与工作区，回放沿用原计划，
+   不再匹配型号。更新只影响后续准备，未提交前可拒绝，提交后禁止换实现重试。
+
+[双实现样例](../verification/extension_ab/target.cc)演示了发布、显式指定、恢复默认和新旧图共存。
+固定 LM 和 Tensor 产品没有打开实验策略，仍由原配方选择。多平台共用机制不表示所有型号已实测。
 
 算子族按语义归档，包括线性代数、逐元素、索引和搬运、规约、概率、归一化、
 信号、视觉空间、稀疏、量化、序列和 Attention。为视觉、语音、推荐或科学计算

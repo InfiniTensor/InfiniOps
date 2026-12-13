@@ -1,6 +1,7 @@
 #pragma once
 
 #include <infini/ops/provider_sdk.h>
+#include <infini/ops/experimental/device_target.h>
 
 #include <typeindex>
 #include <type_traits>
@@ -137,6 +138,34 @@ public:
     const auto hash = sdk::CacheHash<typename Contract::Metadata>::get(metadata);
     table.entries.emplace(hash, typename TypedRules<Contract>::Entry{
         device, std::move(metadata), std::move(attrs), std::move(policy)});
+  }
+
+  // Cold path only. Insert one exact workload into the existing snapshot.
+  // A failed admission adds no decision. The caller decides whether an
+  // unqualified workload may use its original product default.
+  template <class Contract>
+  Support add_for_target(const sdk::Registry &registry, const std::string &deployment,
+                         const DeviceTarget &target, const Context &ctx,
+                         const typename Contract::Args &args,
+                         const typename Contract::Attrs &attrs,
+                         const std::vector<QualifiedImage> &ordered) {
+    if (!registry_ || registry.cache_identity() != registry_ ||
+        ctx.device != target.device || scope_.environment != target.environment(deployment))
+      return Support::No("target differs from snapshot scope");
+    auto baseline = registry.can_prepare<Contract>(ctx, args, attrs);
+    if (!baseline)
+      return baseline;
+    for (const auto &image : ordered) {
+      if (!image.matches(target) || image.workspace_bytes > scope_.workspace_budget ||
+          (scope_.mode == ExecutionMode::DeviceGraph && !image.graph_qualified))
+        continue;
+      Policy policy{image.provider_id};
+      if (!registry.can_prepare<Contract>(ctx, args, attrs, policy))
+        continue;
+      add_qualified<Contract>(ctx.device, Contract::metadata(args), attrs, std::move(policy));
+      return Support::Yes();
+    }
+    return Support::No("no qualified provider image for target and workload");
   }
 
   std::shared_ptr<const SelectionSnapshot> finish() && {

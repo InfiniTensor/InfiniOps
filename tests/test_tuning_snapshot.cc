@@ -86,6 +86,67 @@ void add(sdk::Registry &registry, const char *id, Calls &calls) {
   registry.add(std::move(provider));
 }
 
+void test_target_admission() {
+  Calls baseline, small, large;
+  sdk::Registry registry;
+  add<First>(registry, "default", baseline);
+  add<First>(registry, "small", small);
+  add<First>(registry, "large", large);
+  registry.set_default<First>("default");
+  registry.freeze();
+  using Image = tuning::QualifiedImage;
+  const auto type = Device::Type::kCpu;
+  const Context a(Device(type, 0)), b(Device(type, 1));
+  const tuning::DeviceTarget device_a{a.device, "vendor", "v1", "serial-1", 3, {"feature"}};
+  const tuning::DeviceTarget device_b{b.device, "vendor", "v2", "serial-2", 1, {}};
+  const auto scope = [](const tuning::DeviceTarget &t) {
+    return tuning::Scope{t.environment("test-sdk"), tuning::ExecutionMode::DeviceGraph, 64};
+  };
+  const auto sa = scope(device_a), sb = scope(device_b);
+  const std::vector<Image> images{
+      {"large", type, "other", "v1", {}, 0, true},
+      {"large", Device::Type::kNvidia, "vendor", "v1", {}, 0, true},
+      {"large", type, "vendor", "v1", {"missing"}, 0, true},
+      {"large", type, "vendor", "v1", {}, 65, true},
+      {"large", type, "vendor", "v1", {}, 0, false},
+      {"missing", type, "vendor", "v1", {}, 0, true},
+      {"large", type, "vendor", "v2", {}, 64, true},
+      {"small", type, "vendor", "v1", {"feature"}, 64, true}};
+  tuning::SelectionSnapshot::Builder ba(registry, sa), bb(registry, sb);
+  const auto admit = [&](auto &builder, const auto &target, const Context &ctx, int shape) {
+    return bool(builder.template add_for_target<First>(registry, "test-sdk", target,
+                                                      ctx, shape, 0, images));
+  };
+  require(!admit(ba, device_b, b, 1) && !admit(ba, device_a, b, 1),
+          "wrong target or binding accepted");
+  baseline.unsupported = 2;
+  small.unsupported = 3;
+  require(!admit(ba, device_a, a, 2) && !admit(ba, device_a, a, 3),
+          "admission widened workload domain");
+  require(admit(ba, device_a, a, 1) && large.supports == 0 && admit(bb, device_b, b, 1),
+          "ineligible image reached provider or valid target rejected");
+  require(!small.prepares && !large.prepares && !baseline.prepares,
+          "admission must never create a plan");
+  auto va = std::move(ba).finish(), vb = std::move(bb).finish();
+  auto pa = va->prepare<First>(registry, sa, a, 1, 0);
+  auto pb = vb->prepare<First>(registry, sb, b, 1, 0);
+  auto replaced = device_a;
+  ++replaced.context_generation;
+  require(va->prepare<First>(registry, scope(replaced), a, 1, 0).provider_id() == "default",
+          "context change reused previous target policy");
+  require(va->prepare<First>(registry, sa, a, 1, 0, {"large"}).provider_id() == "large",
+          "explicit provider overridden");
+  require(pa.provider_id() == "small" && pb.provider_id() == "large",
+          "different targets selected the same policy");
+  const int before = small.prepares + large.prepares;
+  for (int i = 0; i < 20; ++i) {
+    pa.run(a, 1);
+    pb.run(b, 1);
+  }
+  require(small.runs == 20 && large.runs == 20 && small.prepares + large.prepares == before,
+          "target execution reentered preparation");
+}
+
 void test_selection() {
   Calls baseline, candidate, second;
   sdk::Registry registry;
@@ -192,6 +253,7 @@ void test_selection() {
 
 int main() {
   try {
+    test_target_admission();
     test_selection();
     return 0;
   } catch (const std::exception &error) {

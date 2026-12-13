@@ -307,6 +307,21 @@ class ContractTests(unittest.TestCase):
             self.assertIn("testing::integer_values", output.read_text())
             self.assertIn("nvidia_public_suites=1 cases=6", output.read_text())
 
+    def test_integer_tensor_boundaries(self):
+        suites = module("generate_suites")
+        for dtype, bits in suites.INTEGER_WIDTHS.items():
+            signed = dtype.startswith("int")
+            hi = (1 << (bits - int(signed))) - 1
+            lo = -hi - 1 if signed else 0
+            data = {"count": 2, "fill": lo, "updates": [[1, hi]]}
+            raw = dict(values=data, expected=[lo, hi], dtype=dtype, storage="integer", shape=[2])
+            suites.check_tensor(raw, True, [dtype])
+            self.assertIn(str(hi) + ("LL" if signed else "ULL"),
+                          suites.integer_tensor_values(data, not signed))
+            for bad in (lo - 1, hi + 1, 1.5, True):
+                with self.assertRaises(ValueError):
+                    suites.check_tensor(dict(raw, expected=[lo, bad]), True, [dtype])
+
     def test_compact_tensor_cases_preserve_data_and_dtype_checks(self):
         suites = module("generate_suites")
         data = {"count": 4, "fill": 0, "updates": [[1, 2], [3, -1]]}

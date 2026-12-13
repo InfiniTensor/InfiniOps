@@ -1,13 +1,11 @@
 #include <infini/ops/testing/add_suite.h>
 
 #include <iostream>
-namespace infini::ops::sdk {
-INFINIOPS_INTERNAL void register_assembled_providers(Registry &);
-}
+#include <infini/ops/local_providers.h>
 int main() {
   try {
     infini::ops::sdk::Registry registry;
-    infini::ops::sdk::register_assembled_providers(registry);
+    infini::ops::sdk::register_local_providers(registry);
     registry.freeze();
     const auto providers = registry.provider_ids<infini::ops::contracts::Add>();
     infini::ops::testing::require(providers.size() == 1,

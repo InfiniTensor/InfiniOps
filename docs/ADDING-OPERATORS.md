@@ -55,6 +55,65 @@ ctest --test-dir build-provider --output-on-failure
 只添加实现目录时可使用 `INFINIOPS_PROVIDER_PATHS`。已有平台包可用
 `INFINIOPS_PLATFORM_PACKAGES` 选择。固定 SDK 和仓外包使用兼容工具链及 RT。
 
+### 从已安装 SDK 增加一个实现
+
+下面的程序使用宿主 SDK 已经发布的 Add。消费工程只需配置一次，后续可以在自动发现的
+`providers/` 目录中增加文件。单文件接入方式如下。
+
+```cmake
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS ProviderSDK)
+add_executable(app main.cc)
+infiniops_attach_provider(TARGET app SOURCE add_reverse.cc REQUIRES_CONTRACTS arithmetic/add)
+```
+
+```cpp
+#include <infini/ops/local_providers.h>
+#include <infini/ops/contracts/add.h>
+
+// 在应用初始化时装配一次。调用方持有这个局部表。
+infini::ops::sdk::Registry registry;
+infini::ops::sdk::register_local_providers(registry);
+registry.freeze();
+// 用 registry.prepare<infini::ops::contracts::Add>(...) 生成可复用的计划。
+```
+
+可直接编译 [消费程序](../tests/provider_consumer) 或 [CUDA RMSNorm 包](../examples/external_cuda)。
+用 `ROOT /path/to/pkg` 替代 `SOURCE ...` 时，默认发现包内 `providers/` 下的 C++ 文件。
+涉及 CUDA、私有依赖或复杂构建时提供包内 `provider-package.cmake`，依赖在该入口声明。
+CMake 3.19 起允许同目录多次 attach，结束配置时为每个目标装配一次。3.18 请在一次
+SOURCE 中列出所有 C++ 文件，多个复杂包继续用 `infiniops_assemble_provider_packages`。
+局部注册表不修改宿主 functional、兼容层和旧数字槽。指定 ID 不可用时报告失败。
+多个实现有歧义时，在 freeze 之前明确默认项。
+
+用相同的声明把实现挂到测试目标即可重用已安装用例。
+
+```cmake
+include("${InfiniOps_TESTING_MODULE}")
+infiniops_add_test_runner(check_add RUNNERS cpu
+  CONTRACTS "${InfiniOps_CONTRACT_DIR}/add.contract.json"
+  SUITES "${InfiniOps_SUITE_DIR}/add.json")
+infiniops_attach_provider(TARGET check_add SOURCE add_reverse.cc)
+```
+
+全局测试报告区分 provider 与 functional_default。局部测试报告区分 provider 与
+local_default，后者使用局部 Registry 的默认策略并记录实际 ID。用
+`check_add --provider external.cpu.add.reverse` 仅执行指定 ID。
+
+### 需要发布新契约时
+
+新契约随 `INFINIOPS_PACKAGE_PATHS` 聚合进 SDK。包内 `contracts/arithmetic/example_mul.json`
+可由后续包用 `REQUIRES_CONTRACTS arithmetic/example_mul` 依赖。历史扁平文件按文件名
+去掉 .json 后声明。自定义规则和它引入的公共头放在包内 `include/<包名>/`，
+在包入口显式列出，例如 `PUBLIC_HEADERS acme/rule.h acme/detail.h`。私有 INCLUDE_DIRS
+不随 SDK 发布。相同路径或相同契约身份冲突会中止生成。
+
+安装目录中的 `share/InfiniOps/contract-index.json` 记录声明路径、身份、哈希、规则、
+公开头及兼容选项。契约清单变化或已有旧 SDK 缺少索引时，请换一个干净安装前缀。
+`providers.sha256` 记录装配的实现及辅助翻译单元。冻结配方可将一份已审查的清单传入
+`-DINFINIOPS_EXPECTED_PROVIDER_LOCK=/path/to/providers.sha256`，发现变更即中止。
+公共规则、外部库及工具链仍需按产品单独锁定。
+完整往返验证见 [安装后扩展测试](../tests/check_installed_extensions.py)。
+
 ## 3. 测试数据共用，执行资源由平台提供
 
 1. 已有契约先跑原共享用例。新契约提供独立参考和典型、边界、错误用例。涉及 inplace、

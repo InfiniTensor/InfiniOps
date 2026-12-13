@@ -107,6 +107,7 @@ struct SuiteCase {
 };
 int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &,
                     const std::vector<SuiteCase> &, const std::vector<std::string> &known_devices = {},
-                    const std::vector<std::pair<std::string, std::string>> &aliases = {});
+                    const std::vector<std::pair<std::string, std::string>> &aliases = {},
+                    const sdk::Registry *local_registry = nullptr);
 std::unique_ptr<Session> make_cpu_session(int);
 } // namespace infini::ops::testing

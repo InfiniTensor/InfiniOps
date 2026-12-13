@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.18)
+project(ExtensionAB LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit REQUIRED)
+add_executable(extension_ab main.cc)
+target_link_libraries(extension_ab PRIVATE InfiniOps::infiniops CUDA::cudart)
+
+option(TEST_TARGET_SELECTION "Test the two-provider qualification profile" OFF)
+if(TEST_TARGET_SELECTION)
+  get_property(image TARGET InfiniOps::ProviderSDK
+    PROPERTY INFINIOPS_PACKAGE_external_cuda_rms_CUDA_ARCHITECTURES)
+  if(NOT "${image}" MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "The test requires a single explicit SDK architecture for external_cuda_rms")
+  endif()
+  add_executable(check_target target.cc)
+  target_compile_definitions(check_target PRIVATE "TEST_IMAGE=\"${image}\"")
+  target_link_libraries(check_target PRIVATE InfiniOps::infiniops CUDA::cudart)
+endif()
+
+# Only the new testing SDK exports the unified test module.
+if(InfiniOps_TESTING_MODULE)
+  include("${InfiniOps_TESTING_MODULE}")
+  infiniops_add_cuda_style_test_runner(ID nvidia DEVICE nvidia RUNTIME_TARGET CUDA::cudart)
+  set(contract "${InfiniOps_CONTRACT_DIR}/add_v2.contract.json")
+  set(suite "${CMAKE_CURRENT_BINARY_DIR}/dtypes.json")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/generate_cases.py")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/generate_cases.py"
+    "${contract}" "${suite}" RESULT_VARIABLE result)
+  if(NOT result EQUAL 0)
+    message(FATAL_ERROR "Cannot generate AddV2 dtype cases")
+  endif()
+  infiniops_add_test_runner(check_storage RUNNERS nvidia CONTRACTS "${contract}" SUITES "${suite}")
+endif()

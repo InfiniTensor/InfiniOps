@@ -113,6 +113,7 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
     for old in set(directory.glob('infiniops_runner_cases_*.cc')) - written:
         old.unlink()
     main = '#include <infini/ops/testing/runner.h>\n#include <iostream>\n'
+    main += '#ifdef INFINIOPS_LOCAL_PROVIDERS\n#include <infini/ops/local_providers.h>\n#endif\n'
     main += 'std::vector<std::string> infiniops_test_devices();\n'
     main += 'std::vector<std::pair<std::string,std::string>> infiniops_test_aliases();\n'
     main += 'void infiniops_adapt_test_cases(std::vector<infini::ops::testing::SuiteCase>&);\n'
@@ -123,6 +124,8 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
     main += 'extern "C" INFINIOPS_TEST_ENTRY int infiniops_test_runner_main(int argc, char** argv) { try { std::vector<infini::ops::testing::SuiteCase> cases;\n'
     main += ''.join(f'{name}(cases);\n' for name in names)
     main += 'infiniops_adapt_test_cases(cases); infiniops_select_test_cases(cases);\n'
-    main += 'return infini::ops::testing::run_test_runner(argc, argv, infiniops_test_runners(), cases, infiniops_test_devices(), infiniops_test_aliases()); } catch (const std::exception& error) { std::cerr << error.what() << \"\\n\"; return 2; } }\n'
+    main += 'const infini::ops::sdk::Registry *local = nullptr;\n#ifdef INFINIOPS_LOCAL_PROVIDERS\n'
+    main += 'infini::ops::sdk::Registry owned; infini::ops::sdk::register_local_providers(owned); owned.freeze(); local = &owned;\n#endif\n'
+    main += 'return infini::ops::testing::run_test_runner(argc, argv, infiniops_test_runners(), cases, infiniops_test_devices(), infiniops_test_aliases(), local); } catch (const std::exception& error) { std::cerr << error.what() << \"\\n\"; return 2; } }\n'
     main += '#ifndef INFINIOPS_TEST_RUNNER_PLUGIN\nint main(int argc, char** argv) { return infiniops_test_runner_main(argc, argv); }\n#endif\n'
     write_changed(directory / 'runner_main.cc', main)

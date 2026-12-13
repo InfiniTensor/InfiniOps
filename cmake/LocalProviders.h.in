@@ -1,0 +1,11 @@
+#pragma once
+#include <infini/ops/provider_sdk.h>
+
+namespace infini::ops::sdk {
+INFINIOPS_INTERNAL void register_assembled_providers(Registry &);
+
+// Target-local. The caller may add dependencies or defaults before freeze().
+INFINIOPS_INTERNAL inline void register_local_providers(Registry &registry) {
+  register_assembled_providers(registry);
+}
+} // namespace infini::ops::sdk

@@ -581,6 +581,26 @@ def generate_catalog(paths, output, defaults, catalog_source, previous_catalog=N
     write_changed(manifest, json.dumps(current) + "\n")
 
 
+def export_index(args):
+    if len(args.public_paths) != len(args.contract):
+        raise ValueError("public contract paths do not match declarations")
+    records = []
+    for name, path in zip(args.public_paths, args.contract):
+        spec = read_contract(path)
+        rule = spec["rule"]
+        if isinstance(rule, dict):
+            header = rule["header"]
+            if header not in args.public_headers and not (args.include_root / header).is_file():
+                raise ValueError(f"{name}: missing rule {header}; declare it in PUBLIC_HEADERS")
+        records.append(dict(path=name, key=contract_key(spec), version=spec["version"],
+                            sha256=hashlib.sha256(canonical_contract(spec).encode()).hexdigest(),
+                            header="infini/ops/contracts/" + spec["functional_name"] + ".h",
+                            rule=rule))
+    surface = {"schema": 1, "contracts": records, "package_headers": args.public_headers,
+               "legacy": args.legacy, "lm_compat": args.lm_compat}
+    write_changed(args.index, json.dumps(surface, indent=2, sort_keys=True) + "\n")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
     parser.add_argument("--contract", type=Path, nargs="+", required=True)
@@ -589,7 +609,15 @@ if __name__ == "__main__":
     parser.add_argument("--catalog-source", type=Path)
     parser.add_argument("--previous-catalog", type=Path,
                         help="installed share/InfiniOps/contracts of the same SDK profile")
+    parser.add_argument("--legacy", action="store_true")
+    parser.add_argument("--lm-compat", action="store_true")
+    parser.add_argument("--index", type=Path)
+    parser.add_argument("--include-root", type=Path)
+    parser.add_argument("--public-paths", nargs="+")
+    parser.add_argument("--public-headers", nargs="*", default=[])
     args = parser.parse_args()
+    if args.index:
+        export_index(args)
     if args.catalog_source:
         generate_catalog(args.contract, args.output, args.defaults, args.catalog_source,
                          args.previous_catalog)

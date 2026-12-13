@@ -61,16 +61,26 @@ def tensor_values(value, *, double_precision=False):
             + literal(value["fill"]) + ", {" + updates + "})")
 
 
-def integer_tensor_values(value):
-    values = expand_tensor_values(value)
-    if any(type(item) is not int or not -(1 << 63) <= item < (1 << 63) for item in values):
-        raise ValueError("integer fixture requires signed int64 data")
+INTEGER_WIDTHS = {f"{prefix}{bits}": bits for prefix in ("int", "uint") for bits in (8, 16, 32, 64)}
+
+
+def integer_tensor_values(value, unsigned=False):
+    expand_tensor_values(value)
+
+    def literal(item):
+        if unsigned:
+            if type(item) is not int or not 0 <= item < (1 << 64):
+                raise ValueError("integer fixture requires unsigned uint64 data")
+            return f"{item}ULL"
+        return attribute_literal("int64_t", item)
+
     if isinstance(value, list):
-        return "{" + ",".join(attribute_literal("int64_t", item) for item in value) + "}"
-    updates = ", ".join("{" + str(index) + ", " + attribute_literal("int64_t", number) + "}"
+        return "{" + ",".join(map(literal, value)) + "}"
+    updates = ", ".join("{" + str(index) + ", " + literal(number) + "}"
                         for index, number in value["updates"])
-    return ("testing::integer_values(" + str(value["count"]) + ", "
-            + attribute_literal("int64_t", value["fill"]) + ", {" + updates + "})")
+    helper = "integer_values<std::uint64_t>" if unsigned else "integer_values"
+    return ("testing::" + helper + "(" + str(value["count"]) + ", "
+            + literal(value["fill"]) + ", {" + updates + "})")
 
 
 def dimensions(values):
@@ -96,14 +106,14 @@ def check_tensor(value, output=False, dtype_domain=None):
         if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance < 0:
             raise ValueError("tensor-case tolerance must be finite and nonnegative")
     if dtype_domain and (value.get("dtype", "float32") not in dtype_domain or
-                         value.get("dtype", "float32") not in ("float16", "bfloat16", "float32", "float64", "int8", "int32", "int64", "bool")):
+                         value.get("dtype", "float32") not in RULE_DTYPES):
         raise ValueError("unsupported shared tensor-case dtype")
     double_precision = bool(dtype_domain and value.get("dtype") == "float64")
     initial = expand_tensor_values(value["values"], double_precision=double_precision) if dtype_domain else value["values"]
     expected = (expand_tensor_values(value["expected"], double_precision=double_precision)
                 if dtype_domain else value["expected"]) if output else []
     integer_storage = "storage" in value
-    if integer_storage and (value["storage"] != "integer" or value.get("dtype") not in ("int8", "int32", "int64")):
+    if integer_storage and (value["storage"] != "integer" or value.get("dtype") not in INTEGER_WIDTHS):
         raise ValueError("integer fixture storage requires an integer dtype")
     numbers(initial, double_precision=double_precision)
     dimensions(value["shape"])
@@ -133,10 +143,16 @@ def check_tensor(value, output=False, dtype_domain=None):
         bound = 65504 if value["dtype"] == "float16" else float.fromhex("0x1.fep127")
         if any(abs(item) > bound for item in initial + expected):
             raise ValueError("reduced floating tensor-case value exceeds finite storage range")
-    if dtype_domain and value.get("dtype") in ("int8", "int32", "int64"):
-        limit = 1 << {"int8": 7, "int32": 31, "int64": 63}[value["dtype"]]
-        for item in initial + expected:
-            if (item != math.trunc(item) or not -limit <= item < limit or
+    if dtype_domain and value.get("dtype") in INTEGER_WIDTHS:
+        signed = value["dtype"].startswith("int")
+        limit = 1 << (INTEGER_WIDTHS[value["dtype"]] - int(signed))
+        lower = -limit if signed else 0
+        data = initial + expected
+        for field in ("values", "expected"):
+            if isinstance(value.get(field), dict):
+                data.append(value[field]["fill"])
+        for item in data:
+            if (item != math.trunc(item) or not lower <= item < limit or
                 (type(item) is not int if integer_storage else struct.unpack("f", struct.pack("f", item))[0] != item)):
                 raise ValueError("integer tensor-case value must be exact in its fixture storage and dtype")
 
@@ -207,7 +223,7 @@ def emit_component_case(spec, case, component, *, runner_mode=False):
             if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
             if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
               throw std::runtime_error("provider_missing: " + options.provider);
-            if (!options.explicit_provider && !options.functional_default) {{
+            if (!options.explicit_provider && !options.provider.empty()) {{
               auto qualified = registry.can_prepare<contracts::{cls}>(ctx, {{{invocation}}}, {{{attr_names}}}, Policy{{options.provider}});
               if (!qualified) throw testing::NotQualified(qualified.reason);
             }}
@@ -267,16 +283,17 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
                     "true", "DataType::" + RULE_DTYPES[entry.get("dtype", "float32")],
                     attribute_literal("float", entry.get("atol", 1e-6)),
                 ]
+                host = "true" if entry.get("placement") == "host" else "false"
                 if double_precision:
-                    fields += ["{}", "{}", "true" if entry.get("placement") == "host" else "false",
-                               tensor_values(entry["values"], double_precision=True),
+                    fields += ["{}", "{}", host, tensor_values(entry["values"], double_precision=True),
                                tensor_values(expected, double_precision=True)]
+                elif "storage" in entry and entry["dtype"].startswith("uint"):
+                    fields += ["{}", "{}", host, "{}", "{}", integer_tensor_values(entry["values"], True),
+                               integer_tensor_values(expected, True)]
                 elif "storage" in entry:
-                    fields += [integer_tensor_values(entry["values"]), integer_tensor_values(expected)]
-                if not double_precision and entry.get("placement") == "host":
-                    if "storage" not in entry:
-                        fields += ["{}", "{}"]
-                    fields.append("true")
+                    fields += [integer_tensor_values(entry["values"]), integer_tensor_values(expected), host]
+                elif host == "true":
+                    fields += ["{}", "{}", host]
                 entries.append("testing::TensorCase{" + ", ".join(fields) + "}")
         if tensor.get("list", False):
             bindings.append(f"std::vector<Tensor> {name}; {name}.reserve({len(values)});")
@@ -317,7 +334,7 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
             if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
             if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
               throw std::runtime_error("provider_missing: " + options.provider);
-            if (!options.explicit_provider && !options.functional_default) {{
+            if (!options.explicit_provider && !options.provider.empty()) {{
               auto qualified = registry.can_prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}});
               if (!qualified) throw testing::NotQualified(qualified.reason);
             }}

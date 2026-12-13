@@ -6,9 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-namespace infini::ops::sdk {
-INFINIOPS_INTERNAL void register_assembled_providers(Registry &);
-}
+#include <infini/ops/local_providers.h>
 namespace {
 using namespace infini::ops;
 using namespace infini::ops::testing;
@@ -169,7 +167,7 @@ int main(int argc, char **argv) {
     const std::size_t expected_host = argc == 4 ? std::stoul(argv[3]) : 1;
     rms_require(expected_host > 0, "host provider count must be positive");
     sdk::Registry registry;
-    sdk::register_assembled_providers(registry);
+    sdk::register_local_providers(registry);
     registry.set_default<Contract>(Device::Type::kNvidia, kExternalProvider);
     registry.freeze();
     const auto providers = registry.provider_ids<Contract>();

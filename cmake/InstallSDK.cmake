@@ -4,10 +4,32 @@ add_library(InfiniOps::ProviderSDK ALIAS provider_sdk)
 set_target_properties(provider_sdk PROPERTIES EXPORT_NAME ProviderSDK)
 target_link_libraries(provider_sdk INTERFACE infiniops)
 
+# Export the package target's actual CMake setting. A consumer can use a
+# different compiler or architecture. Custom toolchains supply their own
+# image manifests and must not inherit the host's CUDA settings.
+foreach(_target IN LISTS _provider_package_targets)
+  get_property(_cuda TARGET "${_target}" PROPERTY INFINIOPS_USES_CMAKE_CUDA)
+  if(_cuda)
+    get_property(_name TARGET "${_target}" PROPERTY INFINIOPS_PACKAGE_ID)
+    get_property(_archs TARGET "${_target}" PROPERTY CUDA_ARCHITECTURES)
+    if(_archs AND NOT _archs MATCHES "\\$<")
+      set(_property "INFINIOPS_PACKAGE_${_name}_CUDA_ARCHITECTURES")
+      set_property(TARGET provider_sdk PROPERTY "${_property}" "${_archs}")
+      set_property(TARGET provider_sdk APPEND PROPERTY EXPORT_PROPERTIES "${_property}")
+    endif()
+  endif()
+endforeach()
+
 install(TARGETS infiniops provider_sdk EXPORT InfiniOpsTargets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES "${_generated}/contract-index.json" "${_generated}/providers.sha256"
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps)
+foreach(_header IN LISTS _public_package_headers)
+  get_filename_component(_subdir "${_header}" DIRECTORY)
+  install(FILES "${_public_include}/${_header}" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_subdir}")
+endforeach()
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY "${_generated}/include/" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY "${_generated}/include/infini/ops/contracts/"
@@ -31,10 +53,12 @@ configure_package_config_file(cmake/InfiniOpsConfig.cmake.in
   PATH_VARS CMAKE_INSTALL_INCLUDEDIR CMAKE_INSTALL_DATADIR)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/InfiniOpsConfigVersion.cmake"
   VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+install(FILES cmake/platforms/RuntimeFamilies.cmake DESTINATION "${_package_dir}/platforms")
 install(EXPORT InfiniOpsTargets NAMESPACE InfiniOps:: DESTINATION "${_package_dir}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/InfiniOpsConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/InfiniOpsConfigVersion.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ProviderPackages.cmake"
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/LocalProviders.h.in"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ProviderLinkInputs.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VerifyProviderLink.cmake"
   DESTINATION "${_package_dir}")

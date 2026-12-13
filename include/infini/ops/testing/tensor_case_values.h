@@ -41,11 +41,12 @@ inline std::vector<double> filled_double_values(std::size_t count, double fill,
 }
 
 // Packed weights and exact indices must never round through float storage.
-inline std::vector<std::int64_t> integer_values(std::size_t count, std::int64_t fill,
-    std::initializer_list<std::pair<std::size_t, std::int64_t>> updates = {}) {
+template <typename Integer = std::int64_t>
+inline std::vector<Integer> integer_values(std::size_t count, typename std::vector<Integer>::value_type fill,
+    std::initializer_list<std::pair<std::size_t, typename std::vector<Integer>::value_type>> updates = {}) {
   if (count > 1000000)
     throw std::invalid_argument("invalid compact integer tensor-case data");
-  std::vector<std::int64_t> result(count, fill);
+  std::vector<Integer> result(count, fill);
   bool first = true;
   std::size_t previous = 0;
   for (const auto &entry : updates) {

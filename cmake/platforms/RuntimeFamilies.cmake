@@ -1,0 +1,20 @@
+# Host-side ABI declarations only. Never probe or enable a vendor toolchain here.
+# Out-of-tree runtimes can declare an additional RT backend before assembly.
+include_guard(GLOBAL)
+function(infiniops_declare_cuda_runtime backend runtime)
+  if(NOT backend MATCHES "^[A-Z][A-Z0-9_]*$" OR NOT runtime MATCHES "^[a-z][a-z0-9_-]*$")
+    message(FATAL_ERROR "Invalid InfiniRT backend or CUDA runtime identity")
+  endif()
+  get_property(_old GLOBAL PROPERTY "INFINIOPS_RT_RUNTIME_${backend}")
+  if(_old AND NOT _old STREQUAL runtime)
+    message(FATAL_ERROR "Conflicting runtime identities for InfiniRT ${backend}")
+  endif()
+  if(NOT _old)
+    set_property(GLOBAL APPEND PROPERTY INFINIOPS_RT_RUNTIME_BACKENDS "${backend}")
+    set_property(GLOBAL PROPERTY "INFINIOPS_RT_RUNTIME_${backend}" "${runtime}")
+  endif()
+endfunction()
+
+infiniops_declare_cuda_runtime(NVIDIA nvidia)
+infiniops_declare_cuda_runtime(METAX maca)
+infiniops_declare_cuda_runtime(HYGON dtk)

@@ -28,6 +28,7 @@ cmake --install "$out/rt-build" --prefix "$out/rt"
 python3 "$root/tools/verify_sdk.py" --cmake "$(command -v cmake)" --ninja "$(command -v ninja)" \
   --compiler "$(command -v g++)" --rt-source "$out/source" --rt-source-manifest "$lock" \
   --rt-prefix "$out/rt" --work "$out/check" --report "$out/sdk.json"
+python3 -B "$root/tests/check_installed_extensions.py" "$out/rt" "$out/extension-roundtrip"
 ctest -j 2 --test-dir "$out/check/base" --output-on-failure --no-tests=error
 cmake -S "$root" -B "$out/modern" "${common[@]}" -DCMAKE_PREFIX_PATH="$out/rt" \
   -DBUILD_TESTING=ON -DINFINIOPS_ENABLE_LEGACY=OFF -DINFINIOPS_PLATFORM_PACKAGES=cpu/native/fill \

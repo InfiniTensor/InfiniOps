@@ -73,9 +73,14 @@ target_link_libraries(infiniops_build_settings INTERFACE InfiniRT::infinirt Thre
 include(cmake/ProviderPackages.cmake)
 include(cmake/ContractProfiles.cmake)
 include(cmake/DiscoverPackages.cmake)
+include(cmake/ProviderSourceLock.cmake)
+infiniops_write_provider_lock("${_generated}/providers.sha256")
 _infiniops_select_cuda_runtime(_sdk_cuda_runtime "${_profile_cuda_runtime}"
   ${_provider_package_targets})
 add_subdirectory(contracts)
+# Register before any subdirectory installs its headers or runtime dependencies.
+configure_file(cmake/CheckInstall.cmake.in "${_generated}/CheckInstall.cmake" @ONLY)
+install(SCRIPT "${_generated}/CheckInstall.cmake")
 if(INFINIOPS_ENABLE_LM_COMPAT)
   infiniops_prepare_lm_compat()
 elseif(INFINIOPS_ENABLE_INFINITENSOR_GENERATED_LEGACY)
@@ -106,6 +111,9 @@ target_include_directories(infiniops PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${_generated}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+if(_public_package_headers)
+  target_include_directories(infiniops PUBLIC "$<BUILD_INTERFACE:${_public_include}>")
+endif()
 target_link_libraries(infiniops PUBLIC InfiniRT::infinirt Threads::Threads)
 if(INFINIOPS_ENABLE_LEGACY)
   set(_legacy_include "${CMAKE_CURRENT_SOURCE_DIR}/legacy/include")

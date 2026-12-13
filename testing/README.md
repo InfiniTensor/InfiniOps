@@ -5,6 +5,18 @@ Include `testing/InfiniOpsTesting.cmake` after the SDK target exists, then use
 The same function is used in-tree and by `examples/external_test_runner`.
 Test adapters are separate targets and never enter the production DSO.
 
+An installed SDK exports `InfiniOps_TESTING_MODULE`. Call
+`infiniops_attach_provider(TARGET check_add SOURCE add_reverse.cc)` after
+creating a runner target named `check_add` to test only that assembly. Its
+`local_default` records contain the actual selected provider. Explicit
+`--provider` requests never switch to a host implementation. Leave the
+runner unattached to exercise the product's global functional default.
+
+For integer tensors in `tensor_cases`, use `"storage": "integer"` and JSON
+integer literals. Signed and unsigned 8/16/32/64-bit data support literal
+arrays and compact fill/update fixtures. Values and goldens must fit the
+declared dtype. Comparison is exact, including values above 2^53.
+
 A package registers ID, canonical DEVICE, HEADER, FACTORY, TARGET and FORMATS
 with `infiniops_register_test_runner`. Its factory returns a `testing::Session`
 for the selected device index. The adapter selects the actual device, owns a

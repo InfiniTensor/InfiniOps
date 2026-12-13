@@ -1,0 +1,6 @@
+{
+  "name": "target-test-only",
+  "defaults": {
+    "infini.rms_norm@1:Tensor.weight.eps.out": "nvidia.cuda.rms_norm"
+  }
+}
