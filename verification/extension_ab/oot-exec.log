@@ -1,0 +1,8 @@
+PASS provider=external.nvidia.rms_norm.f32 case=signed_weight_eps_quarter eager graph rebind alias host_default=nvidia.cuda.rms_norm
+PASS provider=external.nvidia.rms_norm.f32 case=three_dimensional_padded_rows eager graph rebind alias host_default=nvidia.cuda.rms_norm
+PASS provider=external.nvidia.rms_norm.f32 case=zero_input_positive_eps eager graph rebind alias host_default=nvidia.cuda.rms_norm
+PASS provider=external.nvidia.rms_norm.f32 case=single_feature_eps_zero eager graph rebind alias host_default=nvidia.cuda.rms_norm
+PASS provider=external.nvidia.rms_norm.f32 case=empty_batch eager graph rebind alias host_default=nvidia.cuda.rms_norm
+PASS provider=external.nvidia.rms_norm.f32 case=empty_head eager graph rebind alias host_default=nvidia.cuda.rms_norm
+PASS external_cuda providers=1 shared_cases=4 dtype=float32 qualification=false
+PASS external_cuda empty_cases=2

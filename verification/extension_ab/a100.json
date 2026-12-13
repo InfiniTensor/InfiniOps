@@ -1,0 +1,373 @@
+{
+  "rt": "8c0d3c8f1e44c22c9f47c303192eb37ef2ddf08068299fa2fce756e411090b72",
+  "arms": [
+    {
+      "arm": "A",
+      "sdk": "83691bc9b356df1fff8d7b8a03293fb6f9554cf0e9241334e2ca91299000b42a",
+      "consumer": "5c284b9029228ccc1cc6c442efce38e12ff6f03ab0cc5033dcac000ab954f6a4",
+      "us": {
+        "1/prepare_destroy": 14.6175,
+        "1/add_eager": 19.8989,
+        "1/add_plan": 3.75351,
+        "1/rms_plan": 6.11695,
+        "1/pair_plan": 10.0088,
+        "1/pair_graph": 6.45444,
+        "128/prepare_destroy": 14.2149,
+        "128/add_eager": 22.2633,
+        "128/add_plan": 6.0485,
+        "128/rms_plan": 6.50093,
+        "128/pair_plan": 12.6171,
+        "128/pair_graph": 10.8543
+      }
+    },
+    {
+      "arm": "B",
+      "sdk": "7b0c64d0de417bb3ec05154dcac9716d0917bd605d819f1a17f17b730ce5ac29",
+      "consumer": "09c6ebe3ff027fae36bd0cf5e5e784044546c7d49bc7228f8dd55dc03f71bdc4",
+      "us": {
+        "1/prepare_destroy": 13.9477,
+        "1/add_eager": 19.8068,
+        "1/add_plan": 3.59949,
+        "1/rms_plan": 6.09216,
+        "1/pair_plan": 9.67333,
+        "1/pair_graph": 8.23422,
+        "128/prepare_destroy": 14.2734,
+        "128/add_eager": 22.1479,
+        "128/add_plan": 5.90496,
+        "128/rms_plan": 6.37245,
+        "128/pair_plan": 12.2531,
+        "128/pair_graph": 10.8425
+      }
+    },
+    {
+      "arm": "B",
+      "sdk": "7b0c64d0de417bb3ec05154dcac9716d0917bd605d819f1a17f17b730ce5ac29",
+      "consumer": "09c6ebe3ff027fae36bd0cf5e5e784044546c7d49bc7228f8dd55dc03f71bdc4",
+      "us": {
+        "1/prepare_destroy": 13.8984,
+        "1/add_eager": 19.7262,
+        "1/add_plan": 3.53718,
+        "1/rms_plan": 6.05823,
+        "1/pair_plan": 7.47017,
+        "1/pair_graph": 6.40135,
+        "128/prepare_destroy": 14.0515,
+        "128/add_eager": 22.135,
+        "128/add_plan": 5.90608,
+        "128/rms_plan": 6.30352,
+        "128/pair_plan": 12.3769,
+        "128/pair_graph": 10.8253
+      }
+    },
+    {
+      "arm": "A",
+      "sdk": "83691bc9b356df1fff8d7b8a03293fb6f9554cf0e9241334e2ca91299000b42a",
+      "consumer": "5c284b9029228ccc1cc6c442efce38e12ff6f03ab0cc5033dcac000ab954f6a4",
+      "us": {
+        "1/prepare_destroy": 14.1561,
+        "1/add_eager": 20.563,
+        "1/add_plan": 3.68936,
+        "1/rms_plan": 6.1537,
+        "1/pair_plan": 9.75369,
+        "1/pair_graph": 6.49515,
+        "128/prepare_destroy": 14.3005,
+        "128/add_eager": 22.8012,
+        "128/add_plan": 6.01588,
+        "128/rms_plan": 6.48875,
+        "128/pair_plan": 12.5405,
+        "128/pair_graph": 10.9234
+      }
+    },
+    {
+      "arm": "A",
+      "sdk": "83691bc9b356df1fff8d7b8a03293fb6f9554cf0e9241334e2ca91299000b42a",
+      "consumer": "5c284b9029228ccc1cc6c442efce38e12ff6f03ab0cc5033dcac000ab954f6a4",
+      "us": {
+        "1/prepare_destroy": 13.8364,
+        "1/add_eager": 19.7446,
+        "1/add_plan": 3.52474,
+        "1/rms_plan": 4.87992,
+        "1/pair_plan": 7.50156,
+        "1/pair_graph": 6.40244,
+        "128/prepare_destroy": 14.2049,
+        "128/add_eager": 22.0295,
+        "128/add_plan": 5.92358,
+        "128/rms_plan": 6.36511,
+        "128/pair_plan": 12.2923,
+        "128/pair_graph": 10.8276
+      }
+    },
+    {
+      "arm": "B",
+      "sdk": "7b0c64d0de417bb3ec05154dcac9716d0917bd605d819f1a17f17b730ce5ac29",
+      "consumer": "09c6ebe3ff027fae36bd0cf5e5e784044546c7d49bc7228f8dd55dc03f71bdc4",
+      "us": {
+        "1/prepare_destroy": 14.1733,
+        "1/add_eager": 19.815,
+        "1/add_plan": 3.75449,
+        "1/rms_plan": 6.13426,
+        "1/pair_plan": 9.99251,
+        "1/pair_graph": 6.4943,
+        "128/prepare_destroy": 14.1779,
+        "128/add_eager": 22.1492,
+        "128/add_plan": 6.05935,
+        "128/rms_plan": 6.46225,
+        "128/pair_plan": 12.6406,
+        "128/pair_graph": 10.9263
+      }
+    },
+    {
+      "arm": "B",
+      "sdk": "7b0c64d0de417bb3ec05154dcac9716d0917bd605d819f1a17f17b730ce5ac29",
+      "consumer": "09c6ebe3ff027fae36bd0cf5e5e784044546c7d49bc7228f8dd55dc03f71bdc4",
+      "us": {
+        "1/prepare_destroy": 13.8464,
+        "1/add_eager": 19.8349,
+        "1/add_plan": 3.59288,
+        "1/rms_plan": 6.05419,
+        "1/pair_plan": 9.70815,
+        "1/pair_graph": 6.42138,
+        "128/prepare_destroy": 14.1434,
+        "128/add_eager": 22.0158,
+        "128/add_plan": 5.91978,
+        "128/rms_plan": 6.37843,
+        "128/pair_plan": 12.315,
+        "128/pair_graph": 10.8385
+      }
+    },
+    {
+      "arm": "A",
+      "sdk": "83691bc9b356df1fff8d7b8a03293fb6f9554cf0e9241334e2ca91299000b42a",
+      "consumer": "5c284b9029228ccc1cc6c442efce38e12ff6f03ab0cc5033dcac000ab954f6a4",
+      "us": {
+        "1/prepare_destroy": 13.7459,
+        "1/add_eager": 19.8733,
+        "1/add_plan": 3.71865,
+        "1/rms_plan": 6.05426,
+        "1/pair_plan": 10.0026,
+        "1/pair_graph": 6.39953,
+        "128/prepare_destroy": 14.1132,
+        "128/add_eager": 22.1349,
+        "128/add_plan": 5.96516,
+        "128/rms_plan": 6.46486,
+        "128/pair_plan": 12.4276,
+        "128/pair_graph": 10.853
+      }
+    },
+    {
+      "arm": "A",
+      "sdk": "83691bc9b356df1fff8d7b8a03293fb6f9554cf0e9241334e2ca91299000b42a",
+      "consumer": "5c284b9029228ccc1cc6c442efce38e12ff6f03ab0cc5033dcac000ab954f6a4",
+      "us": {
+        "1/prepare_destroy": 13.976,
+        "1/add_eager": 19.662,
+        "1/add_plan": 3.73142,
+        "1/rms_plan": 5.89928,
+        "1/pair_plan": 9.72886,
+        "1/pair_graph": 8.02088,
+        "128/prepare_destroy": 14.2811,
+        "128/add_eager": 22.0614,
+        "128/add_plan": 6.05971,
+        "128/rms_plan": 6.48144,
+        "128/pair_plan": 12.6382,
+        "128/pair_graph": 10.8454
+      }
+    },
+    {
+      "arm": "B",
+      "sdk": "7b0c64d0de417bb3ec05154dcac9716d0917bd605d819f1a17f17b730ce5ac29",
+      "consumer": "09c6ebe3ff027fae36bd0cf5e5e784044546c7d49bc7228f8dd55dc03f71bdc4",
+      "us": {
+        "1/prepare_destroy": 13.8907,
+        "1/add_eager": 19.8163,
+        "1/add_plan": 3.56226,
+        "1/rms_plan": 5.40923,
+        "1/pair_plan": 8.64983,
+        "1/pair_graph": 7.35712,
+        "128/prepare_destroy": 14.2864,
+        "128/add_eager": 22.2147,
+        "128/add_plan": 5.92033,
+        "128/rms_plan": 6.37775,
+        "128/pair_plan": 12.3255,
+        "128/pair_graph": 10.8022
+      }
+    },
+    {
+      "arm": "B",
+      "sdk": "7b0c64d0de417bb3ec05154dcac9716d0917bd605d819f1a17f17b730ce5ac29",
+      "consumer": "09c6ebe3ff027fae36bd0cf5e5e784044546c7d49bc7228f8dd55dc03f71bdc4",
+      "us": {
+        "1/prepare_destroy": 14.3646,
+        "1/add_eager": 19.6462,
+        "1/add_plan": 3.73067,
+        "1/rms_plan": 6.13169,
+        "1/pair_plan": 7.85576,
+        "1/pair_graph": 6.49366,
+        "128/prepare_destroy": 14.1515,
+        "128/add_eager": 22.0181,
+        "128/add_plan": 6.05391,
+        "128/rms_plan": 6.48022,
+        "128/pair_plan": 12.6399,
+        "128/pair_graph": 10.9222
+      }
+    },
+    {
+      "arm": "A",
+      "sdk": "83691bc9b356df1fff8d7b8a03293fb6f9554cf0e9241334e2ca91299000b42a",
+      "consumer": "5c284b9029228ccc1cc6c442efce38e12ff6f03ab0cc5033dcac000ab954f6a4",
+      "us": {
+        "1/prepare_destroy": 14.0874,
+        "1/add_eager": 19.9261,
+        "1/add_plan": 3.52344,
+        "1/rms_plan": 5.95025,
+        "1/pair_plan": 9.66486,
+        "1/pair_graph": 6.39327,
+        "128/prepare_destroy": 14.1981,
+        "128/add_eager": 22.0115,
+        "128/add_plan": 5.92142,
+        "128/rms_plan": 6.37698,
+        "128/pair_plan": 12.3032,
+        "128/pair_graph": 10.8015
+      }
+    },
+    {
+      "arm": "A",
+      "sdk": "83691bc9b356df1fff8d7b8a03293fb6f9554cf0e9241334e2ca91299000b42a",
+      "consumer": "5c284b9029228ccc1cc6c442efce38e12ff6f03ab0cc5033dcac000ab954f6a4",
+      "us": {
+        "1/prepare_destroy": 13.8793,
+        "1/add_eager": 20.0848,
+        "1/add_plan": 3.75657,
+        "1/rms_plan": 5.29895,
+        "1/pair_plan": 8.75604,
+        "1/pair_graph": 7.19272,
+        "128/prepare_destroy": 14.1361,
+        "128/add_eager": 22.2883,
+        "128/add_plan": 6.03386,
+        "128/rms_plan": 6.52962,
+        "128/pair_plan": 12.5799,
+        "128/pair_graph": 10.8841
+      }
+    },
+    {
+      "arm": "B",
+      "sdk": "7b0c64d0de417bb3ec05154dcac9716d0917bd605d819f1a17f17b730ce5ac29",
+      "consumer": "09c6ebe3ff027fae36bd0cf5e5e784044546c7d49bc7228f8dd55dc03f71bdc4",
+      "us": {
+        "1/prepare_destroy": 14.3729,
+        "1/add_eager": 19.6592,
+        "1/add_plan": 3.61976,
+        "1/rms_plan": 5.97368,
+        "1/pair_plan": 7.59224,
+        "1/pair_graph": 6.39392,
+        "128/prepare_destroy": 14.1144,
+        "128/add_eager": 21.8642,
+        "128/add_plan": 5.97955,
+        "128/rms_plan": 6.43876,
+        "128/pair_plan": 12.4034,
+        "128/pair_graph": 10.8256
+      }
+    },
+    {
+      "arm": "B",
+      "sdk": "7b0c64d0de417bb3ec05154dcac9716d0917bd605d819f1a17f17b730ce5ac29",
+      "consumer": "09c6ebe3ff027fae36bd0cf5e5e784044546c7d49bc7228f8dd55dc03f71bdc4",
+      "us": {
+        "1/prepare_destroy": 13.9462,
+        "1/add_eager": 19.7329,
+        "1/add_plan": 3.73137,
+        "1/rms_plan": 6.05513,
+        "1/pair_plan": 10.0016,
+        "1/pair_graph": 6.45273,
+        "128/prepare_destroy": 14.0764,
+        "128/add_eager": 21.9575,
+        "128/add_plan": 5.96306,
+        "128/rms_plan": 6.46207,
+        "128/pair_plan": 12.4257,
+        "128/pair_graph": 10.8792
+      }
+    },
+    {
+      "arm": "A",
+      "sdk": "83691bc9b356df1fff8d7b8a03293fb6f9554cf0e9241334e2ca91299000b42a",
+      "consumer": "5c284b9029228ccc1cc6c442efce38e12ff6f03ab0cc5033dcac000ab954f6a4",
+      "us": {
+        "1/prepare_destroy": 13.9264,
+        "1/add_eager": 19.9795,
+        "1/add_plan": 3.57939,
+        "1/rms_plan": 5.96665,
+        "1/pair_plan": 7.58079,
+        "1/pair_graph": 6.39253,
+        "128/prepare_destroy": 14.536,
+        "128/add_eager": 22.3138,
+        "128/add_plan": 5.97763,
+        "128/rms_plan": 6.43166,
+        "128/pair_plan": 12.3977,
+        "128/pair_graph": 10.8011
+      }
+    }
+  ],
+  "device": "GPU-f220de62-31f7-c13c-5bef-cacca8f33031",
+  "summary": {
+    "1/prepare_destroy": {
+      "old_us": 13.9512,
+      "new_us": 13.94695,
+      "paired_change_pct": 0.437
+    },
+    "1/add_eager": {
+      "old_us": 19.9125,
+      "new_us": 19.769849999999998,
+      "paired_change_pct": -0.849
+    },
+    "1/add_plan": {
+      "old_us": 3.704005,
+      "new_us": 3.609625,
+      "paired_change_pct": -3.512
+    },
+    "1/rms_plan": {
+      "old_us": 5.958449999999999,
+      "new_us": 6.05668,
+      "paired_change_pct": 0.741
+    },
+    "1/pair_plan": {
+      "old_us": 9.69686,
+      "new_us": 9.16158,
+      "paired_change_pct": -7.221
+    },
+    "1/pair_graph": {
+      "old_us": 6.42844,
+      "new_us": 6.4731950000000005,
+      "paired_change_pct": 0.642
+    },
+    "128/prepare_destroy": {
+      "old_us": 14.209900000000001,
+      "new_us": 14.14745,
+      "paired_change_pct": -0.172
+    },
+    "128/add_eager": {
+      "old_us": 22.1991,
+      "new_us": 22.07655,
+      "paired_change_pct": -0.528
+    },
+    "128/add_plan": {
+      "old_us": 5.996755,
+      "new_us": 5.941694999999999,
+      "paired_change_pct": -0.83
+    },
+    "128/rms_plan": {
+      "old_us": 6.47315,
+      "new_us": 6.408595,
+      "paired_change_pct": -1.364
+    },
+    "128/pair_plan": {
+      "old_us": 12.48405,
+      "new_us": 12.390149999999998,
+      "paired_change_pct": -1.105
+    },
+    "128/pair_graph": {
+      "old_us": 10.8492,
+      "new_us": 10.840499999999999,
+      "paired_change_pct": -0.121
+    }
+  },
+  "gpu": "NVIDIA A100-SXM4-40GB"
+}
