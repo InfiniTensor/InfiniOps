@@ -220,7 +220,19 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
   }
 
   CacheKey key{std::string{operator_name}, device, signature};
-  cache_[key] = best_index;
+  auto [entry, inserted] = cache_.emplace(key, best_index);
+  if (!inserted && entry->second == best_index) {
+    // Unchanged entry: the tuning loop re-records the same winner on every
+    // benchmark round, so rewriting the whole cache file here (merge read,
+    // temp dump, rename) would be pure write amplification (#1074). Nothing
+    // new to persist - release the lock and return.
+    if (lock_fd >= 0) {
+      ::flock(lock_fd, LOCK_UN);
+      ::close(lock_fd);
+    }
+    return;
+  }
+  entry->second = best_index;
   FlushToDiskLocked();
 
   if (lock_fd >= 0) {
