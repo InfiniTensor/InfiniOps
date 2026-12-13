@@ -18,6 +18,10 @@ import sys
 import zipfile
 
 VERIFICATION = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(VERIFICATION.parent / "tools"))
+from lm_wheel import check_payload  # noqa: E402
+sys.path.pop(0)
+
 sys.path.insert(0, str(VERIFICATION))
 from conformance.baseline_build import _run  # noqa: E402
 from conformance.sources import (  # noqa: E402
@@ -362,42 +366,13 @@ def installed_snapshot(prefix):
 
 def audit_wheel(wheel, sdk_files):
     with zipfile.ZipFile(wheel) as archive:
-        names = archive.namelist()
-        if len(names) != len(set(names)):
-            raise ValueError("Wheel contains duplicate entries")
-        for name in names:
+        for name in archive.namelist():
             _safe_relative(name.rstrip("/"))
-        extensions = [
-            name for name in names if re.fullmatch(r"_infinilm\.[^/]+\.so", name)
-        ]
-        if len(extensions) != 1 or not archive.read(extensions[0]).startswith(
-            b"\x7fELF"
-        ):
-            raise ValueError(
-                "Wheel must contain exactly one real root _infinilm extension"
-            )
-        required = [
-            "infinilm/_lib/libinfinilm_runtime.so",
-            "infinilm/licenses/InfiniOps/LICENSE",
-            "infinilm/licenses/InfiniOps/THIRD_PARTY.txt",
-        ]
-        if any(name not in names for name in required):
-            raise ValueError("Wheel is missing runtime or redistribution notices")
-        for name in ("libinfiniops.so", "libinfinirt.so", "libinfiniccl.so"):
-            data = archive.read("infinilm/_lib/" + name)
-            if hashlib.sha256(data).hexdigest() != sdk_files["lib/" + name]:
-                raise ValueError(
-                    f"Wheel SDK runtime differs from consumed installation: {name}"
-                )
-        native = {
-            name: hashlib.sha256(archive.read(name)).hexdigest()
-            for name in names
-            if name.endswith(".so")
-        }
+        extension, native = check_payload(archive, sdk_files)
         return {
             "wheel_sha256": sha256_file(wheel),
             "filename": wheel.name,
-            "root_extension": extensions[0],
+            "root_extension": extension,
             "native_files": native,
             "scope": "Packaging audit; system and accelerator runtime dependencies remain required",
         }

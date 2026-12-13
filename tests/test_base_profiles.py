@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -14,6 +15,70 @@ import generate_contracts
 
 
 class BaseProfiles(unittest.TestCase):
+    def test_tensor_requires_matching_headers_library_and_abi(self):
+        with tempfile.TemporaryDirectory() as temp:
+            build = Path(temp)
+            sdk = build / "sdk"
+            header = sdk / "include/infini/ops.h"
+            header.parent.mkdir(parents=True)
+            header.touch()
+            cache = build / "CMakeCache.txt"
+            lines = [
+                "USE_INFINIOPS_KERNELS:BOOL=ON",
+                f"INFINIOPS_INCLUDE_DIR:PATH={sdk.as_posix()}/include",
+                f"INFINIOPS_LIBRARY:FILEPATH={sdk.as_posix()}/lib/libinfiniops.so",
+                "INFINIOPS_CXX11_ABI:STRING=1",
+            ]
+            cache.write_text("\n".join(lines))
+            base.check_tensor_cache(build, sdk, 1)
+            for i, wrong in enumerate(("OFF", "/old/include", "/old/libinfiniops.so", "0")):
+                key = lines[i].split(":")[0]
+                for replacements in ([], [lines[i].split("=")[0] + "=" + wrong], [lines[i]] * 2):
+                    with self.subTest(key=key, replacements=replacements):
+                        cache.write_text("\n".join(lines[:i] + replacements + lines[i + 1:]))
+                        with self.assertRaisesRegex(ValueError, key):
+                            base.check_tensor_cache(build, sdk, 1)
+
+    def test_wheel_requires_exact_sdk_payload_for_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "lib").mkdir()
+            wheel = root / "infinilm.whl"
+            binary = b"\x7fELFfixture"
+            (root / "lib/libinfiniops.so").write_bytes(binary)
+            payload = {
+                "_infinilm.test.so": binary,
+                "infinilm/_lib/libinfinilm_runtime.so": binary,
+                "infinilm/licenses/InfiniOps/LICENSE": b"license",
+                "infinilm/licenses/InfiniOps/THIRD_PARTY.txt": b"notice",
+                "infinilm/_lib/libinfiniops.so": binary,
+            }
+            stage = root / "python"
+            (stage / "infinilm/_lib").mkdir(parents=True)
+            (stage / "_infinilm.test.so").write_bytes(binary)
+            (stage / "infinilm/_lib/libinfinilm_runtime.so").write_bytes(binary)
+
+            def verify(entries, deps):
+                with zipfile.ZipFile(wheel, "w") as archive:
+                    for path, data in entries.items():
+                        archive.writestr(path, data)
+                base.check_lm_wheel(wheel, root, deps, stage)
+
+            deps = {"external.so": "external"}
+            for names in (("libinfinirt.so", "libinfiniccl.so"), ("sampling.so", "libtvm_ffi.so")):
+                for name in names:
+                    payload["infinilm/_lib/" + name] = binary
+                    deps[name] = hashlib.sha256(binary).hexdigest()
+                verify(payload, deps)
+                for path in payload:
+                    with self.subTest(missing=path), self.assertRaises(ValueError):
+                        verify({k: v for k, v in payload.items() if k != path}, deps)
+                    if path.endswith(".so"):
+                        with self.subTest(changed=path), self.assertRaisesRegex(ValueError, path.split("/")[-1]):
+                            verify({**payload, path: binary + b"wrong"}, deps)
+            with self.assertRaisesRegex(ValueError, "misplaced"):
+                verify({**payload, "old/libinfinirt.so": binary}, deps)
+
     def test_build_records_json_commands_with_real_paths(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

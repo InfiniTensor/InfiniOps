@@ -13,6 +13,11 @@ import sys
 import sysconfig
 import zipfile
 
+if __package__:
+    from .lm_wheel import PACKAGED_DEPS, REQUIRED_DEPS, check_payload
+else:
+    from lm_wheel import PACKAGED_DEPS, REQUIRED_DEPS, check_payload
+
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "profiles/base"
 LOCK = BASE / "products.lock.json"
@@ -84,6 +89,35 @@ def checkout_identity(path, expected=None):
     return head
 
 
+def check_tensor_cache(build, sdk, abi):
+    expected = {
+        "USE_INFINIOPS_KERNELS": "ON",
+        "INFINIOPS_INCLUDE_DIR": (sdk / "include").as_posix(),
+        "INFINIOPS_LIBRARY": (sdk / "lib/libinfiniops.so").as_posix(),
+        "INFINIOPS_CXX11_ABI": str(abi),
+    }
+    lines = (build / "CMakeCache.txt").read_text().splitlines()
+    for key, value in expected.items():
+        actual = [line.partition("=")[2] for line in lines if line.startswith(key + ":")]
+        if actual != [value]:
+            raise ValueError(f"InfiniTensor {key}: expected {value}, found {actual}")
+    if not (sdk / "include/infini/ops.h").is_file():
+        raise ValueError("Missing candidate legacy header infini/ops.h")
+
+
+def check_lm_wheel(wheel, sdk, dependencies, python_stage):
+    expected = {"lib/libinfiniops.so": digest(sdk / "lib/libinfiniops.so")}
+    if not set(REQUIRED_DEPS).issubset(dependencies):
+        raise ValueError("Incomplete LM runtime lock")
+    for name in PACKAGED_DEPS:
+        if name in dependencies:
+            expected["lib/" + name] = dependencies[name]
+    with zipfile.ZipFile(wheel) as archive:
+        extension, native = check_payload(archive, expected)
+    for name in (extension, "infinilm/_lib/libinfinilm_runtime.so"):
+        check(python_stage / name, native[name])
+
+
 def framework(args, product, recipe, paths, run):
     source, out, sdk = args.framework, args.out, Path(paths["sdk"])
     revision = product["framework_revision"]
@@ -95,11 +129,10 @@ def framework(args, product, recipe, paths, run):
         build = out / "tensor"
         spec = recipe["framework"]
         run(configure(spec, source, build, paths), env=env)
-        cache = (build / "CMakeCache.txt").read_text().splitlines()
-        if f"INFINIOPS_LIBRARY:FILEPATH={sdk}/lib/libinfiniops.so" not in cache:
-            raise ValueError("InfiniTensor did not select the candidate library")
+        check_tensor_cache(build, sdk, product["abi"])
         targets = ["--target", *spec["targets"]] if spec["targets"] else []
         run(["cmake", "--build", build, "-j", str(args.jobs), *targets], env=env)
+        check_tensor_cache(build, sdk, product["abi"])
         products = [build / "libInfiniTensor.so", *build.glob("backend.*.so")]
         if len(products) != 2:
             raise ValueError("expected exactly one Tensor Python extension")
@@ -126,10 +159,7 @@ def framework(args, product, recipe, paths, run):
         products = list((out / "dist").glob("*.whl"))
         if len(products) != 1:
             raise ValueError("expected exactly one LM wheel")
-        with zipfile.ZipFile(products[0]) as wheel:
-            members = [p for p in wheel.namelist() if p.endswith("/libinfiniops.so")]
-            if len(members) != 1 or hashlib.sha256(wheel.read(members[0])).hexdigest() != digest(sdk / "lib/libinfiniops.so"):
-                raise ValueError("LM wheel did not package the candidate library")
+        check_lm_wheel(products[0], sdk, product["dependencies"], stage / "python")
     checkout_identity(source, revision)
     return {str(p.relative_to(out)): digest(p) for p in products}
 
@@ -138,7 +168,7 @@ def verify_libraries(product, paths, sdk, lm):
     """Check named inputs. Actual loader identity still requires a runtime test."""
     verified = {}
     for name, expected in product["dependencies"].items():
-        if lm and name in ("libinfinirt.so", "libinfiniccl.so", "sampling.so", "libtvm_ffi.so"):
+        if lm and name in PACKAGED_DEPS:
             path = sdk / "lib" / name
         elif name == "libinfinirt.so":
             path = Path(paths["rt"]) / "lib" / name
@@ -232,7 +262,7 @@ def main():
         template = {key: "" for key in sorted(parameters(recipe))}
         provided = {"libinfinirt.so"}
         if args.profile.endswith("/lm"):
-            provided.update(("libinfiniccl.so", "sampling.so", "libtvm_ffi.so"))
+            provided.update(PACKAGED_DEPS)
         template["libraries"] = {name: "" for name in products[args.profile]["dependencies"]
                                  if name not in provided}
         print(json.dumps(template, indent=2))
