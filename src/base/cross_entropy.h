@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 
-#include "base/cross_entropy_common.h"
+#include "common/op_utils/cross_entropy.h"
 #include "operator.h"
 
 namespace infini::ops {
@@ -28,8 +28,8 @@ class CrossEntropy : public Operator<CrossEntropy> {
         out_strides_{out.strides()},
         out_type_{out.dtype()},
         device_index_{out.device().index()} {
-    ValidateCrossEntropy(input, target, weight, ignore_index, reduction,
-                         label_smoothing, out);
+    detail::ValidateCrossEntropy(input, target, weight, ignore_index, reduction,
+                                 label_smoothing, out);
   }
 
   virtual void operator()(const Tensor input, const Tensor target,

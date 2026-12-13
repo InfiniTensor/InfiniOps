@@ -49,6 +49,27 @@ void Operator<SubBackward, kDev, 1>::operator()(const Tensor grad_output,
   at_grad_other.copy_(grad_other_result);
 }
 
+template <Device::Type kDev>
+Operator<SubBackward, kDev, 1>::Operator(const Tensor grad_output,
+                                         Tensor grad_input)
+    : SubBackward{grad_output, grad_input} {}
+
+template <Device::Type kDev>
+void Operator<SubBackward, kDev, 1>::operator()(const Tensor grad_output,
+                                                Tensor grad_input) const {
+  const TorchStreamGuard<kDev> guard{stream_, device_index_};
+  auto upstream = ToAtenTensor<kDev>(const_cast<void*>(grad_output.data()),
+                                     grad_output_shape_, grad_output_strides_,
+                                     grad_output_type_, device_index_);
+  auto result =
+      ToAtenTensor<kDev>(grad_input.data(), grad_input_shape_,
+                         grad_input_strides_, grad_input_type_, device_index_);
+  if (StorageSpansOverlap(upstream, result)) {
+    upstream = upstream.clone();
+  }
+  result.copy_(upstream);
+}
+
 INFINI_OPS_INSTANTIATE_TORCH_OPERATOR(SubBackward, 1)
 
 }  // namespace infini::ops

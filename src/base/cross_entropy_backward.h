@@ -4,7 +4,7 @@
 #include <cassert>
 #include <cstdint>
 
-#include "base/cross_entropy_common.h"
+#include "common/op_utils/cross_entropy.h"
 #include "operator.h"
 
 namespace infini::ops {
@@ -13,8 +13,8 @@ class CrossEntropyBackward : public Operator<CrossEntropyBackward> {
  public:
   static constexpr int64_t kIgnoreIndex = -100;
 
-  CrossEntropyBackward(const Tensor input, const Tensor target,
-                       const Tensor grad_output, std::optional<Tensor> weight,
+  CrossEntropyBackward(const Tensor grad_output, const Tensor input,
+                       const Tensor target, std::optional<Tensor> weight,
                        int64_t ignore_index, std::string reduction,
                        double label_smoothing, Tensor grad_input)
       : input_shape_{input.shape()},
@@ -30,19 +30,18 @@ class CrossEntropyBackward : public Operator<CrossEntropyBackward> {
         grad_input_strides_{grad_input.strides()},
         grad_input_type_{grad_input.dtype()},
         device_index_{grad_input.device().index()} {
-    ValidateCrossEntropy(input, target, weight, ignore_index, reduction,
-                         label_smoothing, grad_output);
+    detail::ValidateCrossEntropy(input, target, weight, ignore_index, reduction,
+                                 label_smoothing, grad_output);
     validation::AssertSameDevice({input, grad_input});
     assert(grad_input.shape() == input.shape() &&
            grad_input.dtype() == input.dtype() &&
            "`CrossEntropyBackward` grad_input must match logits metadata.");
   }
 
-  virtual void operator()(const Tensor input, const Tensor target,
-                          const Tensor grad_output,
-                          std::optional<Tensor> weight, int64_t ignore_index,
-                          std::string reduction, double label_smoothing,
-                          Tensor grad_input) const = 0;
+  virtual void operator()(const Tensor grad_output, const Tensor input,
+                          const Tensor target, std::optional<Tensor> weight,
+                          int64_t ignore_index, std::string reduction,
+                          double label_smoothing, Tensor grad_input) const = 0;
 
  protected:
   Tensor::Shape input_shape_;

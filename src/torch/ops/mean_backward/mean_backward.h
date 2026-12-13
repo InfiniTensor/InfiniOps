@@ -13,6 +13,14 @@ class Operator<MeanBackward, kDev, 1> : public MeanBackward {
 
   void operator()(const Tensor grad_output, const int64_t dim,
                   const bool keepdim, Tensor grad_input) const override;
+
+  Operator(const Tensor grad_output,
+           const std::optional<std::vector<int64_t>> dim, const bool keepdim,
+           Tensor grad_input);
+
+  void operator()(const Tensor grad_output,
+                  const std::optional<std::vector<int64_t>> dim,
+                  const bool keepdim, Tensor grad_input) const override;
 };
 
 }  // namespace infini::ops

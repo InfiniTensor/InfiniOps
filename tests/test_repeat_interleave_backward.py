@@ -141,3 +141,34 @@ def _torch_repeat_interleave_backward(grad_output, dim, grad_input):
     grad_input.copy_(grad_output.reshape(reshaped_shape).sum(dim=dim + 1))
 
     return grad_input
+
+
+@pytest.mark.parametrize("dim", (None, -1))
+@pytest.mark.parametrize("repeats_kind", ("integer", "scalar_tensor", "tensor"))
+def test_repeat_interleave_backward_extended_contract(
+    dim, repeats_kind, device, implementation_index,
+):
+    input = torch.arange(6, dtype=torch.float32, device=device).reshape(2, 3).T
+    input.requires_grad_()
+    axis_size = input.numel() if dim is None else input.size(dim)
+    if repeats_kind == "integer":
+        repeats = 2
+    elif repeats_kind == "scalar_tensor":
+        repeats = torch.tensor(2, dtype=torch.int32, device=device)
+    else:
+        repeats = torch.arange(axis_size, dtype=torch.int64, device=device) % 3
+
+    output = torch.repeat_interleave(input, repeats, dim=dim)
+    grad_output = torch.arange(
+        output.numel(), dtype=output.dtype, device=device,
+    ).reshape(output.shape)
+    (expected,) = torch.autograd.grad(output, input, grad_output)
+    grad_input = torch.empty_like(input)
+
+    infini.ops.repeat_interleave_backward(
+        grad_output, repeats, dim, grad_input,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+
+    torch.testing.assert_close(grad_input, expected)

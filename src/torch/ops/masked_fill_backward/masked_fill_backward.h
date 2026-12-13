@@ -12,6 +12,16 @@ class Operator<MaskedFillBackward, kDev, 1> : public MaskedFillBackward {
 
   void operator()(const Tensor grad_output, const Tensor mask,
                   Tensor grad_input) const override;
+
+  Operator(const Tensor grad_output, const Tensor mask, Tensor grad_input,
+           Tensor grad_value);
+
+  void operator()(const Tensor grad_output, const Tensor mask,
+                  Tensor grad_input, Tensor grad_value) const override;
+
+ private:
+  void Apply(const Tensor grad_output, const Tensor mask, Tensor grad_input,
+             std::optional<Tensor> grad_value) const;
 };
 
 }  // namespace infini::ops

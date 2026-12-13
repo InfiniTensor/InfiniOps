@@ -463,3 +463,19 @@ def test_mul_backward_disjoint_outputs_in_same_storage(
 
     _assert_gradients(grad_a, grad_b, expected, rtol, atol)
     torch.testing.assert_close(backing, expected_backing, rtol=rtol, atol=atol)
+
+
+def test_mul_backward_scalar_other(device, implementation_index):
+    input = torch.tensor([2.0, 9.0], device=device, requires_grad=True)
+    other = -2.5
+    grad_output = torch.tensor([1.0, -5.0], device=device)
+    (expected,) = torch.autograd.grad(torch.mul(input, other), input, grad_output)
+    grad_input = torch.empty_like(input)
+
+    infini.ops.mul_backward(
+        grad_output, other, grad_input,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+
+    torch.testing.assert_close(grad_input, expected)

@@ -1,10 +1,10 @@
 #ifndef INFINI_OPS_BASE_REPEAT_INTERLEAVE_BACKWARD_H_
 #define INFINI_OPS_BASE_REPEAT_INTERLEAVE_BACKWARD_H_
 
-#include <cassert>
 #include <cstdint>
+#include <optional>
 
-#include "base/validation.h"
+#include "common/op_utils/repeat_interleave.h"
 #include "operator.h"
 
 namespace infini::ops {
@@ -19,32 +19,59 @@ class RepeatInterleaveBackward : public Operator<RepeatInterleaveBackward> {
         grad_input_shape_{grad_input.shape()},
         grad_input_strides_{grad_input.strides()},
         grad_input_type_{grad_input.dtype()},
-        dim_{validation::NormalizeDim(dim, grad_input.ndim())},
+        dim_{detail::NormalizeRepeatInterleaveDim(dim, grad_input.ndim())},
+        input_size_{detail::RepeatInterleaveInputSize(grad_input, dim_)},
+        output_size_{detail::ValidateRepeatInterleaveOutput(grad_input,
+                                                            grad_output, dim_)},
         device_index_{grad_input.device().index()} {
-    validation::AssertSameDevice({grad_output, grad_input});
-    assert(grad_output_type_ == grad_input_type_ &&
-           "`RepeatInterleaveBackward` requires same dtype");
-    assert(grad_output.ndim() == grad_input.ndim() &&
-           "`RepeatInterleaveBackward` requires same rank");
+    const auto repeats = input_size_ == 0 ? 0 : output_size_ / input_size_;
+    detail::AssertUniformRepeats(repeats, input_size_, output_size_);
+  }
 
-    for (Tensor::Size i = 0; i < grad_input.ndim(); ++i) {
-      if (i == dim_) continue;
-      assert(grad_output.size(i) == grad_input.size(i) &&
-             "`RepeatInterleaveBackward` shape mismatch on non-repeated dims");
-    }
-    if (grad_input.size(dim_) == 0) {
-      assert(grad_output.size(dim_) == 0 &&
-             "Empty repeated dimensions must match.");
+  RepeatInterleaveBackward(const Tensor grad_output, const int64_t repeats,
+                           const std::optional<int64_t> dim, Tensor grad_input)
+      : grad_output_shape_{grad_output.shape()},
+        grad_output_strides_{grad_output.strides()},
+        grad_output_type_{grad_output.dtype()},
+        grad_input_shape_{grad_input.shape()},
+        grad_input_strides_{grad_input.strides()},
+        grad_input_type_{grad_input.dtype()},
+        dim_{detail::NormalizeRepeatInterleaveDim(dim, grad_input.ndim())},
+        input_size_{detail::RepeatInterleaveInputSize(grad_input, dim_)},
+        output_size_{detail::ValidateRepeatInterleaveOutput(grad_input,
+                                                            grad_output, dim_)},
+        device_index_{grad_input.device().index()} {
+    detail::AssertUniformRepeats(repeats, input_size_, output_size_);
+  }
 
-      repeats_ = 0;
-    } else {
-      repeats_ = grad_output.size(dim_) / grad_input.size(dim_);
-      assert(grad_output.size(dim_) == grad_input.size(dim_) * repeats_ &&
-             "RepeatInterleaveBackward grad_output dim must be divisible.");
-    }
+  RepeatInterleaveBackward(const Tensor grad_output, const Tensor repeats,
+                           const std::optional<int64_t> dim, Tensor grad_input)
+      : grad_output_shape_{grad_output.shape()},
+        grad_output_strides_{grad_output.strides()},
+        grad_output_type_{grad_output.dtype()},
+        grad_input_shape_{grad_input.shape()},
+        grad_input_strides_{grad_input.strides()},
+        grad_input_type_{grad_input.dtype()},
+        repeats_shape_{repeats.shape()},
+        repeats_strides_{repeats.strides()},
+        repeats_type_{repeats.dtype()},
+        dim_{detail::NormalizeRepeatInterleaveDim(dim, grad_input.ndim())},
+        input_size_{detail::RepeatInterleaveInputSize(grad_input, dim_)},
+        output_size_{detail::ValidateRepeatInterleaveOutput(grad_input,
+                                                            grad_output, dim_)},
+        device_index_{grad_input.device().index()} {
+    detail::AssertTensorRepeats(repeats, grad_input, input_size_);
   }
 
   virtual void operator()(const Tensor grad_output, const int64_t dim,
+                          Tensor grad_input) const = 0;
+
+  virtual void operator()(const Tensor grad_output, const int64_t repeats,
+                          const std::optional<int64_t> dim,
+                          Tensor grad_input) const = 0;
+
+  virtual void operator()(const Tensor grad_output, const Tensor repeats,
+                          const std::optional<int64_t> dim,
                           Tensor grad_input) const = 0;
 
  protected:
@@ -60,9 +87,17 @@ class RepeatInterleaveBackward : public Operator<RepeatInterleaveBackward> {
 
   DataType grad_input_type_;
 
-  int64_t repeats_{0};
+  Tensor::Shape repeats_shape_{};
 
-  int64_t dim_{0};
+  Tensor::Strides repeats_strides_{};
+
+  DataType repeats_type_{};
+
+  std::optional<int64_t> dim_{};
+
+  int64_t input_size_{0};
+
+  int64_t output_size_{0};
 
   int device_index_{0};
 };

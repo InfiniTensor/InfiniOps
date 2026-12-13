@@ -57,6 +57,25 @@ void Operator<MulBackward, kDev, 1>::operator()(const Tensor grad_output,
   at_grad_other.copy_(grad_other_result);
 }
 
+template <Device::Type kDev>
+Operator<MulBackward, kDev, 1>::Operator(const Tensor grad_output,
+                                         const double other, Tensor grad_input)
+    : MulBackward{grad_output, other, grad_input} {}
+
+template <Device::Type kDev>
+void Operator<MulBackward, kDev, 1>::operator()(const Tensor grad_output,
+                                                const double other,
+                                                Tensor grad_input) const {
+  const TorchStreamGuard<kDev> guard{stream_, device_index_};
+  auto upstream = ToAtenTensor<kDev>(const_cast<void*>(grad_output.data()),
+                                     grad_output_shape_, grad_output_strides_,
+                                     grad_output_type_, device_index_);
+  auto result =
+      ToAtenTensor<kDev>(grad_input.data(), grad_input_shape_,
+                         grad_input_strides_, grad_input_type_, device_index_);
+  result.copy_(upstream * other);
+}
+
 INFINI_OPS_INSTANTIATE_TORCH_OPERATOR(MulBackward, 1)
 
 }  // namespace infini::ops

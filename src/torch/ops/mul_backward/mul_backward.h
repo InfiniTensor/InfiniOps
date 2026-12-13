@@ -14,6 +14,11 @@ class Operator<MulBackward, kDev, 1> : public MulBackward {
   void operator()(const Tensor grad_output, const Tensor input,
                   const Tensor other, Tensor grad_input,
                   Tensor grad_other) const override;
+
+  Operator(const Tensor grad_output, const double other, Tensor grad_input);
+
+  void operator()(const Tensor grad_output, const double other,
+                  Tensor grad_input) const override;
 };
 
 }  // namespace infini::ops

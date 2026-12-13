@@ -315,3 +315,72 @@ def _torch_pow_backward_high_precision(
     )
     grad_input.copy_(expected)
     return grad_input
+
+
+@pytest.mark.parametrize("bases", ((0.5, 2.0), (0.0, -2.0)))
+def test_pow_backward_tensor_exponent_broadcast(bases, device, implementation_index):
+    input = torch.tensor(bases, dtype=torch.float64, device=device).reshape(2, 1)
+    input.requires_grad_()
+    exponent = torch.tensor([[0.0, 2.0, 3.0]], device=device, requires_grad=True)
+    grad_output = torch.arange(1, 7, dtype=input.dtype, device=device).reshape(2, 3)
+    expected_input, expected_exponent = torch.autograd.grad(
+        torch.pow(input, exponent), (input, exponent), grad_output,
+    )
+    grad_input, grad_exponent = torch.empty_like(input), torch.empty_like(exponent)
+
+    infini.ops.pow_backward(
+        grad_output, input, exponent, grad_input, grad_exponent,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+
+    torch.testing.assert_close(grad_input, expected_input, equal_nan=True)
+    torch.testing.assert_close(grad_exponent, expected_exponent, equal_nan=True)
+
+
+def test_pow_backward_tensor_exponent_avoids_intermediate_overflow(
+    device, implementation_index
+):
+    input = torch.tensor(
+        [0.1, 2.0], dtype=torch.float32, device=device, requires_grad=True
+    )
+    exponent = torch.tensor(
+        [2.0, 1.0], dtype=input.dtype, device=device, requires_grad=True
+    )
+    grad_output = torch.full_like(input, 2e38)
+    expected = torch.autograd.grad(input.pow(exponent), (input, exponent), grad_output)
+    grad_input, grad_exponent = torch.empty_like(input), torch.empty_like(exponent)
+
+    infini.ops.pow_backward(
+        grad_output,
+        input,
+        exponent,
+        grad_input,
+        grad_exponent,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+
+    for actual, reference in zip((grad_input, grad_exponent), expected, strict=True):
+        assert torch.isfinite(reference).all()
+        torch.testing.assert_close(actual, reference)
+
+
+@pytest.mark.parametrize("scalar_is_base", (False, True))
+def test_pow_backward_explicit_scalar_operands(
+    scalar_is_base, device, implementation_index,
+):
+    tensor = torch.tensor([0.5, 2.0], device=device, requires_grad=True)
+    scalar = 2.0
+    operands = (scalar, tensor) if scalar_is_base else (tensor, scalar)
+    grad_output = torch.tensor([1.0, 4.0], device=device)
+    (expected,) = torch.autograd.grad(torch.pow(*operands), tensor, grad_output)
+    grad = torch.empty_like(tensor)
+
+    infini.ops.pow_backward(
+        grad_output, *operands, grad,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+
+    torch.testing.assert_close(grad, expected)

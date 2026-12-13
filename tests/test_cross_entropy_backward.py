@@ -111,9 +111,9 @@ def _cross_entropy_backward(
     implementation_index,
 ):
     infini.ops.cross_entropy_backward(
+        grad_output,
         input,
         target,
-        grad_output,
         None,
         -100,
         "mean",
@@ -198,9 +198,9 @@ def _check_full_backward(
         out = torch.empty_like(input)
 
     infini.ops.cross_entropy_backward(
+        upstream,
         input,
         target,
-        upstream,
         weight,
         ignore_index,
         reduction,
@@ -305,9 +305,9 @@ def test_cross_entropy_backward_alias(alias, device, implementation_index):
             loss = torch.nn.functional.cross_entropy(logits, target, weight=weight)
             expected = torch.autograd.grad(loss, logits, upstream.clone())[0]
         infini.ops.cross_entropy_backward(
+            upstream,
             input,
             target,
-            upstream,
             weight,
             -100,
             "mean",

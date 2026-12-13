@@ -3,8 +3,10 @@
 
 #include <cassert>
 #include <cstdint>
+#include <optional>
+#include <vector>
 
-#include "base/validation.h"
+#include "common/op_utils/validation.h"
 #include "operator.h"
 
 namespace infini::ops {
@@ -13,45 +15,59 @@ class MeanBackward : public Operator<MeanBackward> {
  public:
   MeanBackward(const Tensor grad_output, const int64_t dim, const bool keepdim,
                Tensor grad_input)
+      : MeanBackward{grad_output, std::vector<int64_t>{dim}, keepdim,
+                     grad_input} {}
+
+  MeanBackward(const Tensor grad_output,
+               const std::optional<std::vector<int64_t>> dim,
+               const bool keepdim, Tensor grad_input)
       : grad_output_shape_{grad_output.shape()},
         grad_output_strides_{grad_output.strides()},
         grad_output_type_{grad_output.dtype()},
         grad_input_shape_{grad_input.shape()},
         grad_input_strides_{grad_input.strides()},
         grad_input_type_{grad_input.dtype()},
-        dim_{validation::NormalizeDim(dim, grad_input.ndim())},
-        keepdim_{keepdim},
+        expanded_shape_(grad_input_shape_.begin(), grad_input_shape_.end()),
         device_index_{grad_input.device().index()} {
     validation::AssertSameDevice({grad_output, grad_input});
-    assert(grad_output_type_ == grad_input_type_ &&
-           "`MeanBackward` requires matching dtypes");
+    assert(validation::IsFloatingPoint(grad_output_type_) &&
+           validation::IsFloatingPoint(grad_input_type_) &&
+           "Mean gradients require floating-point tensors.");
 
-    assert(grad_input.ndim() >= 1 && "`MeanBackward` requires ndim >= 1");
-    if (keepdim_) {
-      assert(grad_output.ndim() == grad_input.ndim() &&
-             grad_output.size(dim_) == 1 &&
-             "`MeanBackward` keepdim=true requires size-1 dim in grad_output");
-
-      for (Tensor::Size i = 0; i < grad_input.ndim(); ++i) {
-        if (i == dim_) continue;
-        assert(grad_output.size(i) == grad_input.size(i) &&
-               "`MeanBackward` shape mismatch");
-      }
-    } else {
-      assert(grad_output.ndim() == grad_input.ndim() - 1 &&
-             "`MeanBackward` keepdim=false requires rank-1 grad_output");
-
-      for (Tensor::Size i = 0, s = 0; i < grad_input.ndim(); ++i) {
-        if (i == dim_) continue;
-        assert(grad_output.size(s) == grad_input.size(i) &&
-               "`MeanBackward` shape mismatch");
-
-        ++s;
+    const auto rank = grad_input.ndim();
+    std::vector<bool> reduced(rank, !dim || dim->empty());
+    if (dim && !dim->empty()) {
+      if (rank == 0) {
+        assert(dim->size() == 1 && (dim->front() == 0 || dim->front() == -1) &&
+               "A scalar mean accepts only dimension 0 or -1.");
+      } else {
+        for (auto axis : *dim) {
+          axis = validation::NormalizeDim(axis, rank);
+          assert(!reduced[axis] && "Mean dimensions must be unique.");
+          reduced[axis] = true;
+        }
       }
     }
+
+    Tensor::Shape expected_shape;
+    for (Tensor::Size axis = 0; axis < rank; ++axis) {
+      if (reduced[axis]) {
+        count_ *= static_cast<double>(grad_input_shape_[axis]);
+        expanded_shape_[axis] = 1;
+      }
+      if (!reduced[axis] || keepdim) {
+        expected_shape.push_back(expanded_shape_[axis]);
+      }
+    }
+    assert(grad_output_shape_ == expected_shape &&
+           "Mean backward output gradient shape does not match the reduction.");
   }
 
   virtual void operator()(const Tensor grad_output, const int64_t dim,
+                          const bool keepdim, Tensor grad_input) const = 0;
+
+  virtual void operator()(const Tensor grad_output,
+                          const std::optional<std::vector<int64_t>> dim,
                           const bool keepdim, Tensor grad_input) const = 0;
 
  protected:
@@ -67,11 +83,11 @@ class MeanBackward : public Operator<MeanBackward> {
 
   DataType grad_input_type_;
 
-  int64_t dim_{0};
+  std::vector<int64_t> expanded_shape_;
 
-  bool keepdim_{false};
+  double count_{1.0};
 
-  int device_index_{0};
+  int device_index_;
 };
 
 }  // namespace infini::ops

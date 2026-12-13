@@ -1,12 +1,12 @@
-#ifndef INFINI_OPS_BASE_CROSS_ENTROPY_COMMON_H_
-#define INFINI_OPS_BASE_CROSS_ENTROPY_COMMON_H_
+#ifndef INFINI_OPS_COMMON_OP_UTILS_CROSS_ENTROPY_H_
+#define INFINI_OPS_COMMON_OP_UTILS_CROSS_ENTROPY_H_
 
 #include <optional>
 #include <string>
 
-#include "base/validation.h"
+#include "common/op_utils/validation.h"
 
-namespace infini::ops {
+namespace infini::ops::detail {
 
 inline DataType PromoteCrossEntropyType(DataType a, DataType b) {
   if (a == b) return a;
@@ -73,6 +73,6 @@ inline void ValidateCrossEntropy(const Tensor input, const Tensor target,
   assert(loss.dtype() == result_type && "`CrossEntropy` loss dtype mismatch.");
 }
 
-}  // namespace infini::ops
+}  // namespace infini::ops::detail
 
-#endif  // INFINI_OPS_BASE_CROSS_ENTROPY_COMMON_H_
+#endif  // INFINI_OPS_COMMON_OP_UTILS_CROSS_ENTROPY_H_

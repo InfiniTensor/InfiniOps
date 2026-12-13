@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "base/validation.h"
+#include "common/op_utils/validation.h"
 #include "operator.h"
 
 namespace infini::ops {
@@ -30,8 +30,8 @@ class MaskedFillBackward : public Operator<MaskedFillBackward> {
         "`MaskedFillBackward` requires grad_output/grad_input dtype to match");
     assert(mask_type_ == DataType::kBool &&
            "`MaskedFillBackward` requires a bool `mask`");
-    assert(IsValidBroadcastShape(grad_input_shape_, mask_shape_,
-                                 grad_output_shape_) &&
+    assert(validation::IsBroadcastShape(grad_input_shape_, mask_shape_,
+                                        grad_output_shape_) &&
            "`MaskedFillBackward` requires grad_output shape to equal the "
            "broadcast shape of grad_input and mask");
   }
@@ -39,38 +39,20 @@ class MaskedFillBackward : public Operator<MaskedFillBackward> {
   virtual void operator()(const Tensor grad_output, const Tensor mask,
                           Tensor grad_input) const = 0;
 
- protected:
-  static bool IsValidBroadcastShape(const Tensor::Shape& input_shape,
-                                    const Tensor::Shape& mask_shape,
-                                    const Tensor::Shape& output_shape) {
-    const auto ndim = input_shape.size() > mask_shape.size()
-                          ? input_shape.size()
-                          : mask_shape.size();
-    if (output_shape.size() != ndim) {
-      return false;
-    }
-
-    const auto input_offset = ndim - input_shape.size();
-
-    const auto mask_offset = ndim - mask_shape.size();
-
-    for (std::size_t i = 0; i < ndim; ++i) {
-      const auto input_dim =
-          i < input_offset ? 1 : input_shape[i - input_offset];
-      const auto mask_dim = i < mask_offset ? 1 : mask_shape[i - mask_offset];
-
-      if (input_dim != mask_dim && input_dim != 1 && mask_dim != 1) {
-        return false;
-      }
-
-      const auto output_dim = input_dim == 1 ? mask_dim : input_dim;
-      if (output_shape[i] != output_dim) {
-        return false;
-      }
-    }
-    return true;
+  MaskedFillBackward(const Tensor grad_output, const Tensor mask,
+                     Tensor grad_input, Tensor grad_value)
+      : MaskedFillBackward{grad_output, mask, grad_input} {
+    validation::AssertSameDevice({grad_input, grad_value});
+    assert(grad_value.ndim() == 0 &&
+           validation::IsFloatingPoint(grad_value.dtype()) &&
+           "A tensor fill value requires a scalar floating-point gradient.");
+    grad_value_type_ = grad_value.dtype();
   }
 
+  virtual void operator()(const Tensor grad_output, const Tensor mask,
+                          Tensor grad_input, Tensor grad_value) const = 0;
+
+ protected:
   Tensor::Shape grad_output_shape_;
 
   Tensor::Strides grad_output_strides_;
@@ -88,6 +70,8 @@ class MaskedFillBackward : public Operator<MaskedFillBackward> {
   Tensor::Strides grad_input_strides_;
 
   DataType grad_input_type_;
+
+  DataType grad_value_type_{};
 
   int device_index_{0};
 };

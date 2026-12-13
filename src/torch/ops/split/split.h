@@ -11,10 +11,19 @@ class Operator<Split, kDev, 1> : public Split {
   Operator(const Tensor input, const int64_t split_size, const int64_t dim,
            std::vector<Tensor> outs);
 
+  Operator(const Tensor input, std::vector<int64_t> split_sizes,
+           const int64_t dim, std::vector<Tensor> outs);
+
   void operator()(const Tensor input, const int64_t split_size,
                   const int64_t dim, std::vector<Tensor> outs) const override;
+
+  void operator()(const Tensor input, std::vector<int64_t> split_sizes,
+                  const int64_t dim, std::vector<Tensor> outs) const override;
+
+ private:
+  void CopyParts(const Tensor& input, std::vector<Tensor>& outs) const;
 };
 
 }  // namespace infini::ops
 
-#endif
+#endif  // INFINI_OPS_TORCH_SPLIT_H_

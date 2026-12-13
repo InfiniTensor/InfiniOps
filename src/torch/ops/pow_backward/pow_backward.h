@@ -14,6 +14,25 @@ class Operator<PowBackward, kDev, 1> : public PowBackward {
   void operator()(const Tensor grad_output, const Tensor input,
                   const double scalar, const bool scalar_is_base,
                   Tensor grad_input) const override;
+
+  Operator(const Tensor grad_output, const Tensor input, const double exponent,
+           Tensor grad_input);
+
+  void operator()(const Tensor grad_output, const Tensor input,
+                  const double exponent, Tensor grad_input) const override;
+
+  Operator(const Tensor grad_output, const double base, const Tensor exponent,
+           Tensor grad_exponent);
+
+  void operator()(const Tensor grad_output, const double base,
+                  const Tensor exponent, Tensor grad_exponent) const override;
+
+  Operator(const Tensor grad_output, const Tensor input, const Tensor exponent,
+           Tensor grad_input, Tensor grad_exponent);
+
+  void operator()(const Tensor grad_output, const Tensor input,
+                  const Tensor exponent, Tensor grad_input,
+                  Tensor grad_exponent) const override;
 };
 
 }  // namespace infini::ops

@@ -10,16 +10,16 @@ namespace infini::ops {
 
 template <Device::Type kDev>
 Operator<CrossEntropyBackward, kDev, 1>::Operator(
-    const Tensor input, const Tensor target, const Tensor grad_output,
+    const Tensor grad_output, const Tensor input, const Tensor target,
     std::optional<Tensor> weight, int64_t ignore_index, std::string reduction,
     double label_smoothing, Tensor grad_input)
-    : CrossEntropyBackward{input,           target,       grad_output,
+    : CrossEntropyBackward{grad_output,     input,        target,
                            weight,          ignore_index, reduction,
                            label_smoothing, grad_input} {}
 
 template <Device::Type kDev>
 void Operator<CrossEntropyBackward, kDev, 1>::operator()(
-    const Tensor input, const Tensor target, const Tensor grad_output,
+    const Tensor grad_output, const Tensor input, const Tensor target,
     std::optional<Tensor> weight, int64_t ignore_index, std::string reduction,
     double label_smoothing, Tensor grad_input) const {
   const TorchStreamGuard<kDev> guard{stream_, device_index_};

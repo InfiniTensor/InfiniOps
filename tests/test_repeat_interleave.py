@@ -129,3 +129,31 @@ def _torch_repeat_interleave(input, repeats, dim, out):
     out.copy_(torch.repeat_interleave(input, repeats, dim=dim))
 
     return out
+
+
+@pytest.mark.parametrize("dim", (None, -1))
+@pytest.mark.parametrize("repeats_kind", ("integer", "scalar_tensor", "tensor"))
+@pytest.mark.parametrize("size_hint", (False, True))
+def test_repeat_interleave_extended_contract(
+    dim, repeats_kind, size_hint, device, implementation_index,
+):
+    input = torch.arange(6, dtype=torch.float32, device=device).reshape(2, 3).T
+    axis_size = input.numel() if dim is None else input.size(dim)
+    if repeats_kind == "integer":
+        repeats = 2
+    elif repeats_kind == "scalar_tensor":
+        repeats = torch.tensor(2, dtype=torch.int32, device=device)
+    else:
+        repeats = torch.arange(axis_size, dtype=torch.int64, device=device) % 3
+
+    expected = torch.repeat_interleave(input, repeats, dim=dim)
+    out = torch.empty_like(expected)
+    output_size = expected.size(0 if dim is None else dim) if size_hint else None
+
+    infini.ops.repeat_interleave(
+        input, repeats, dim, output_size, out,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+
+    torch.testing.assert_close(out, expected)
