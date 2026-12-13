@@ -161,10 +161,17 @@ class TuningManager {
     std::string operator_name;
     Device::Type device;
     TuningSignature signature;
+    // Hardware identity the entry was recorded on (device model / driver
+    // generation). Kept OUTSIDE TuningSignature on purpose: the signature
+    // describes the operator call, and the integrity checksum planned for
+    // the cache format already covers the device type - folding hardware
+    // into the signature would count it twice.
+    std::string hardware_id;
 
     bool operator==(const CacheKey& other) const {
       return operator_name == other.operator_name && device == other.device &&
-             signature == other.signature;
+             signature == other.signature &&
+             hardware_id == other.hardware_id;
     }
   };
 
@@ -174,6 +181,7 @@ class TuningManager {
       detail::CombineTuningHash(hash, key.operator_name);
       detail::CombineTuningHash(hash, static_cast<int>(key.device));
       detail::CombineTuningHash(hash, key.signature.Hash());
+      detail::CombineTuningHash(hash, key.hardware_id);
       return hash;
     }
   };
@@ -185,6 +193,11 @@ class TuningManager {
   bool enabled_{false};
 
   std::string json_path_;
+
+  // Resolved once per LoadTuningCache call; empty means the hardware could
+  // not be identified (pre-hardware entries then match, preserving the old
+  // behavior).
+  std::string hardware_id_;
 
   int warmup_count_{kDefaultWarmupCount};
 
