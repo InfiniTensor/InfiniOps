@@ -925,11 +925,10 @@ std::size_t ResolveImplementationIndexOnline(const Handle& handle,
       std::find(indices.begin(), indices.end(), *tuned) != indices.end()) {
     chosen = *tuned;
   } else if (indices.size() == 1) {
+    // Single implementation: there is no choice to make, so skip benchmarking
+    // and recording. Recording here would persist the tuning cache for every
+    // new signature without providing any selection value.
     chosen = indices.front();
-    tuning.Record(op_name, dev_type, signature, chosen);
-    std::cout << "[Tuning] " << op_name << " on "
-              << Device::StringFromType(dev_type)
-              << ": single impl, chose index " << chosen << std::endl;
   } else {
     chosen = indices.front();
     double best_time = std::numeric_limits<double>::infinity();
