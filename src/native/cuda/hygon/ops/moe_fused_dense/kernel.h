@@ -45,6 +45,10 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
 
  public:
   using MoeFusedDense::MoeFusedDense;
+  // Only sparse decode uses pure stream launches with the declared workspace.
+  // Do not advertise the module-loading or BLAS branches as capture-safe.
+  bool capture_safe() const override { return use_routes(); }
+
   size_t workspace_size_in_bytes() const override {
     const size_t pairs = metadata_[5].numel(), h = metadata_[1].size(1),
                  d = metadata_[3].size(2);

@@ -12,6 +12,7 @@ class Operator<TopkSoftmax, Device::Type::kHygon, 0>
     : public CudaTopkSoftmax<Runtime<Device::Type::kHygon>> {
  public:
   using CudaTopkSoftmax<Runtime<Device::Type::kHygon>>::CudaTopkSoftmax;
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops
