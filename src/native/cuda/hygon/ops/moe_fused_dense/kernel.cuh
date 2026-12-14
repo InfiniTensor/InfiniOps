@@ -88,7 +88,7 @@ __global__ void Activate(const T* gate, const T* bias, T* act, int d, int tile,
                          int e) {
   const int row = blockIdx.x;
   const int b = row / tile;
-  const int ix = row < *total && b < count ? experts[b] : -1;
+  const int ix = bias && row < *total && b < count ? experts[b] : -1;
   using C = Caster<Device::Type::kHygon>;
   for (int j = threadIdx.x; j < d; j += blockDim.x) {
     const size_t start = size_t(row) * 2 * d + j;
