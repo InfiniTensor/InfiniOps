@@ -9,6 +9,7 @@
 #include "aclnn_fill_tensor.h"
 #include "base/fill.h"
 #include "native/ascend/common.h"
+#include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
 
@@ -17,9 +18,18 @@ namespace infini::ops {
 template <>
 class Operator<Fill, Device::Type::kAscend> : public Fill {
  public:
+  static bool supports(const Tensor& input, const double value, const Tensor& out) {
+    if (out.dtype() != DataType::kBool) return Fill::supports(input, value, out);
+    return input.shape() == out.shape() && input.dtype() == out.dtype() &&
+           input.device() == out.device() && out.IsContiguous() &&
+           (value == 0.0 || value == 1.0);
+  }
+
   Operator(const Tensor input, const double value, Tensor out)
       : Fill(input, value, out), out_cache_(out) {
     Initialize(input, out);
+
+    if (out.dtype() == DataType::kBool) return;
 
     // `aclCreateScalar` stores the address, so the backing value is a member.
     scalar_storage_ = value;
@@ -45,12 +55,18 @@ class Operator<Fill, Device::Type::kAscend> : public Fill {
 
   bool capture_safe() const override { return true; }
 
-  void operator()(const Tensor input, const double /*value*/,
+  void operator()(const Tensor input, const double value,
                   Tensor out) const override {
     (void)input;
     if (out.numel() == 0) return;
 
     auto stream = static_cast<aclrtStream>(stream_);
+    if (out.dtype() == DataType::kBool) {
+      ascend::CheckAcl(aclrtMemsetAsync(out.data(), out.numel(),
+                                       value == 1.0 ? 1 : 0, out.numel(), stream),
+                       "Ascend bool Fill");
+      return;
+    }
     auto t_out = out_cache_.get(out.data());
 
     aclOpExecutor* executor = nullptr;
