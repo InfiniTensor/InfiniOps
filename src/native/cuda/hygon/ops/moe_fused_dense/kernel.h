@@ -107,7 +107,7 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
                 bias1 ? static_cast<const T*>(bias1->data()) : nullptr,
                 route_expert, k, h, d, act);
         hygon_moe::RouteMatvec<T, false>
-            <<<dim3((h + 7) / 8, rows), 256, 0, stream>>>(
+            <<<dim3((h + 15) / 16, rows), 256, 0, stream>>>(
                 act, static_cast<const T*>(w2.data()),
                 bias2 ? static_cast<const T*>(bias2->data()) : nullptr,
                 route_expert, 1, d, h, down);
