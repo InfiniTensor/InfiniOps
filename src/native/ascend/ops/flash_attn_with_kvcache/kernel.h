@@ -14,6 +14,7 @@
 #include "aclnnop/aclnn_incre_flash_attention_v4.h"
 #include "base/flash_attn_with_kvcache.h"
 #include "native/ascend/common.h"
+#include "native/ascend/error_.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
 
@@ -110,11 +111,24 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
                window_size, softcap, num_splits, return_softmax_lse, out,
                softmax_lse);
+    // The ACLNN fallback captures its host sequence-length array by value.
+    // Only kernels that read the device tensor can replay changing lengths.
+    capture_safe_ = !cache_seqlens.has_value();
+#ifdef INFINILM_ENABLE_CUSTOM_PAGED_ATTENTION
+    const auto custom_q = paged_ ? SqueezeSequenceView(q) : q;
+    const auto custom_out = paged_ ? SqueezeSequenceView(out) : out;
+    capture_safe_ = capture_safe_
+                    || (fai_tiling_ != nullptr
+                        && CanRunFai(custom_q, k_cache, v_cache, cache_seqlens,
+                                     std::nullopt, block_table, custom_out))
+                    || CanRunPagedCustom(custom_q, k_cache, v_cache, cache_seqlens,
+                                         std::nullopt, block_table, custom_out);
+#endif
   }
 
   using FlashAttnWithKvcache::operator();
 
-  bool capture_safe() const override { return true; }
+  bool capture_safe() const override { return capture_safe_; }
 
   ~Operator() override {
     if (fai_tiling_ != nullptr && ascend::IsAclRuntimeAlive()) {
@@ -223,6 +237,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     if (paged_) block_table_cache_ = ascend::AclTensorCache(*block_table);
     seq_i32_host_.resize(batch_size_);
     seq_i64_host_.resize(batch_size_);
+#ifdef INFINILM_ENABLE_CUSTOM_PAGED_ATTENTION
     if (paged_ && q.dtype() == DataType::kBFloat16 &&
         q.size(2) == k_cache.size(2) && q.size(3) == k_cache.size(3) &&
         block_table->IsContiguous() && k_cache.IsContiguous() &&
@@ -231,6 +246,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                                    ACL_MEM_MALLOC_HUGE_FIRST),
                        "FAI paged attention tiling allocation");
     }
+#endif
   }
 
   void Run(const Tensor q, const Tensor k_cache, const Tensor v_cache,
@@ -512,6 +528,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
            "Ascend `FlashAttnWithKvcache` received unsupported options");
   }
 
+  bool capture_safe_ = true;
   bool paged_{false};
   mutable ascend::AclTensorCache query_cache_;
   mutable ascend::AclTensorCache out_cache_;
