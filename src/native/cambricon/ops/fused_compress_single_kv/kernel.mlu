@@ -1,0 +1,246 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/fused_compress_single_kv/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+__nram__ float scratch[14 * 1024];
+__nram__ bfloat16_t bf[1024];
+
+struct CacheLayout {
+  size_t rows, requests, table_width, state_pages, block_size, output_slots;
+  size_t dim, width, ratio, rope_rows;
+};
+
+__mlu_device__ float* state_row(float* state, const int32_t* table, int64_t pos,
+                                CacheLayout layout) {
+  if (pos < 0 ||
+      static_cast<uint64_t>(pos) / layout.block_size >= layout.table_width)
+    return nullptr;
+  const auto page = table[pos / layout.block_size];
+  if (page < 0 || static_cast<size_t>(page) >= layout.state_pages)
+    return nullptr;
+  return state + (page * layout.block_size + pos % layout.block_size) * 2 *
+                     layout.width;
+}
+
+__mlu_device__ void write_state(float* dst, const bfloat16_t* kv,
+                                const bfloat16_t* score, const float* ape,
+                                size_t width) {
+  float* key = scratch;
+  float* logit = key + width;
+  float* bias = logit + width;
+  __memcpy(bf, kv, width * sizeof(bfloat16_t), GDRAM2NRAM);
+  __bang_bfloat162float(key, bf, width);
+  __memcpy(bf, score, width * sizeof(bfloat16_t), GDRAM2NRAM);
+  __bang_bfloat162float(logit, bf, width);
+  __memcpy(bias, ape, width * sizeof(float), GDRAM2NRAM);
+  __bang_add(logit, logit, bias, width);
+  __memcpy(dst, key, 2 * width * sizeof(float), NRAM2GDRAM);
+}
+
+__mlu_device__ void emit_kv(bfloat16_t* dst, float* state, const int32_t* table,
+                            const bfloat16_t* gamma, const float* sin,
+                            const float* cos, int64_t pos, CacheLayout layout,
+                            float eps, const bfloat16_t* query_kv,
+                            const bfloat16_t* query_score, const float* ape,
+                            size_t first_query_row, int64_t first_query_pos) {
+  const auto start = pos + 1 - layout.ratio;
+  if (start >= layout.rope_rows) return;
+  const bool overlap = layout.width == 2 * layout.dim;
+  const bool preceding = overlap && start >= layout.ratio;
+  const auto begin = preceding ? start - layout.ratio : start;
+  const auto dim = layout.dim;
+  auto* max_score = scratch;
+  auto* pooled = max_score + dim;
+  auto* sum_weights = pooled + dim;
+  auto* key = sum_weights + dim;
+  auto* score = key + dim;
+  auto* tmp = score + dim;
+  auto* gamma_f32 = tmp + dim;
+  auto* sin_f32 = gamma_f32 + dim;
+  auto* cos_f32 = sin_f32 + 32;
+  __bang_write_value(max_score, dim, -3.4e38f);
+  __bang_write_value(pooled, dim, 0.0f);
+  __bang_write_value(sum_weights, dim, 0.0f);
+  for (int pass = 0; pass < 2; ++pass) {
+    for (auto at = begin; at <= static_cast<size_t>(pos); ++at) {
+      const auto offset = overlap && at >= start ? dim : 0;
+      const bool from_query =
+          query_kv && static_cast<int64_t>(at) >= first_query_pos;
+      const float* data = nullptr;
+      size_t query_offset = 0;
+      if (from_query) {
+        query_offset =
+            (first_query_row + at - first_query_pos) * layout.width + offset;
+        __memcpy(bf, query_score + query_offset, dim * sizeof(bfloat16_t),
+                 GDRAM2NRAM);
+        __bang_bfloat162float(score, bf, dim);
+        __memcpy(tmp, ape + (at % layout.ratio) * layout.width + offset,
+                 dim * sizeof(float), GDRAM2NRAM);
+        __bang_add(score, score, tmp, dim);
+      } else {
+        data = state_row(state, table, at, layout);
+        if (!data) return;
+        __memcpy(score, data + layout.width + offset, dim * sizeof(float),
+                 GDRAM2NRAM);
+      }
+      if (pass == 0) {
+        __bang_maximum(max_score, max_score, score, dim);
+      } else {
+        if (from_query) {
+          __memcpy(bf, query_kv + query_offset, dim * sizeof(bfloat16_t),
+                   GDRAM2NRAM);
+          __bang_bfloat162float(key, bf, dim);
+        } else {
+          __memcpy(key, data + offset, dim * sizeof(float), GDRAM2NRAM);
+        }
+        __bang_sub(score, score, max_score, dim);
+        __bang_active_exp(score, score, dim);
+        __bang_add(sum_weights, sum_weights, score, dim);
+        __bang_mul(tmp, key, score, dim);
+        __bang_add(pooled, pooled, tmp, dim);
+      }
+    }
+  }
+  __bang_recip(tmp, sum_weights, dim);
+  __bang_mul(pooled, pooled, tmp, dim);
+  __bang_float2bfloat16(bf, pooled, dim);
+  __bang_bfloat162float(pooled, bf, dim);
+  __bang_mul(tmp, pooled, pooled, dim);
+  __memcpy(bf, gamma, dim * sizeof(bfloat16_t), GDRAM2NRAM);
+  __bang_bfloat162float(gamma_f32, bf, dim);
+  __sync_compute();
+  float sum_squared = 0;
+  for (size_t i = 0; i < dim; ++i) sum_squared += tmp[i];
+  const auto inverse_rms = 1.0f / sqrtf(sum_squared / dim + eps);
+  __bang_mul_scalar(pooled, pooled, inverse_rms, dim);
+  __bang_mul(pooled, pooled, gamma_f32, dim);
+  __bang_float2bfloat16(bf, pooled, dim);
+  __bang_bfloat162float(pooled, bf, dim);
+  __memcpy(sin_f32, sin + start * 32, 32 * sizeof(float), GDRAM2NRAM);
+  __memcpy(cos_f32, cos + start * 32, 32 * sizeof(float), GDRAM2NRAM);
+  __sync_compute();
+  for (size_t i = 0; i < 32; ++i) {
+    const size_t j = dim - 64 + 2 * i;
+    const float even = pooled[j], odd = pooled[j + 1];
+    pooled[j] = even * cos_f32[i] - odd * sin_f32[i];
+    pooled[j + 1] = odd * cos_f32[i] + even * sin_f32[i];
+  }
+  __bang_float2bfloat16(bf, pooled, dim);
+  __memcpy(dst, bf, dim * sizeof(bfloat16_t), NRAM2GDRAM);
+}
+
+__mlu_device__ size_t find_request(const int32_t* offsets, size_t row,
+                                   size_t requests) {
+  if (!offsets) return row;
+  size_t low = 0, high = requests;
+  while (low < high) {
+    const auto middle = low + (high - low) / 2;
+    if (offsets[middle + 1] <= static_cast<int64_t>(row))
+      low = middle + 1;
+    else
+      high = middle;
+  }
+  return low;
+}
+
+template <typename Position, typename Slot, bool Write, bool Emit>
+__mlu_global__ void compress_paged_kv(
+    const bfloat16_t* kv, const bfloat16_t* score, const Position* positions,
+    const float* ape, const bfloat16_t* gamma, const float* sin,
+    const float* cos, const Slot* slots, bfloat16_t* out, float* state,
+    const int32_t* block_table, const int32_t* offsets, float eps,
+    CacheLayout layout) {
+  for (size_t row = taskId; row < layout.rows; row += taskDim) {
+    const int64_t pos = positions[row];
+    if (pos < 0) continue;
+    const auto request = find_request(offsets, row, layout.requests);
+    if (request >= layout.requests) continue;
+    const auto* table = block_table + request * layout.table_width;
+    if constexpr (Write) {
+      if (offsets) {
+        const auto last = offsets[request + 1] - 1;
+        if (last < 0 || static_cast<size_t>(last) >= layout.rows) continue;
+        const auto trailing = layout.ratio * (layout.width / layout.dim);
+        const int64_t last_pos = positions[last];
+        if (last_pos - pos >= static_cast<int64_t>(trailing)) continue;
+      }
+      auto* current = state_row(state, table, pos, layout);
+      if (!current) continue;
+      write_state(current, kv + row * layout.width, score + row * layout.width,
+                  ape + (pos % layout.ratio) * layout.width, layout.width);
+    }
+    if constexpr (Emit) {
+      const int64_t slot = slots[row];
+      if (slot >= 0 && static_cast<uint64_t>(slot) < layout.output_slots &&
+          static_cast<uint64_t>(pos) % layout.ratio == layout.ratio - 1) {
+        const auto first_row = offsets ? offsets[request] : 0;
+        if (first_row < 0 || static_cast<size_t>(first_row) > row) continue;
+        emit_kv(out + slot * layout.dim, state, table, gamma, sin, cos, pos,
+                layout, eps, offsets ? kv : nullptr, score, ape, first_row,
+                offsets ? positions[first_row] : 0);
+      }
+    }
+  }
+}
+
+}  // namespace
+
+void CambriconCompressSingleKvLaunch(cnrtQueue_t queue, int cores, int clusters,
+                                     Tensor kv, Tensor score, Tensor position,
+                                     Tensor ape, Tensor gamma, Tensor sin,
+                                     Tensor cos, Tensor slot_mapping,
+                                     Tensor kv_cache, float eps,
+                                     Tensor state_cache, Tensor state_bt,
+                                     std::optional<Tensor> cu_query_len) {
+  const CacheLayout layout{
+      kv.size(0),          state_bt.size(0),
+      state_bt.size(1),    state_cache.size(0),
+      state_cache.size(1), kv_cache.size(0) * kv_cache.size(1),
+      gamma.size(0),       kv.size(1),
+      ape.size(0),         sin.size(0)};
+  const cnrtDim3_t grid{static_cast<unsigned>(cores),
+                        static_cast<unsigned>(clusters), 1};
+  const auto dispatch = [&](auto position_tag, auto slot_tag) {
+    using P = decltype(position_tag);
+    using S = decltype(slot_tag);
+    const auto launch = [&](auto write, auto emit) {
+      compress_paged_kv<P, S, decltype(write)::value, decltype(emit)::value>
+          <<<grid, cnrtFuncTypeUnion1, queue>>>(
+              static_cast<const bfloat16_t*>(kv.data()),
+              static_cast<const bfloat16_t*>(score.data()),
+              static_cast<const P*>(position.data()),
+              static_cast<const float*>(ape.data()),
+              static_cast<const bfloat16_t*>(gamma.data()),
+              static_cast<const float*>(sin.data()),
+              static_cast<const float*>(cos.data()),
+              static_cast<const S*>(slot_mapping.data()),
+              static_cast<bfloat16_t*>(kv_cache.data()),
+              static_cast<float*>(state_cache.data()),
+              static_cast<const int32_t*>(state_bt.data()),
+              cu_query_len ? static_cast<const int32_t*>(cu_query_len->data())
+                           : nullptr,
+              eps, layout);
+    };
+    if (cu_query_len) {
+      launch(std::false_type{}, std::true_type{});
+      launch(std::true_type{}, std::false_type{});
+    } else {
+      launch(std::true_type{}, std::true_type{});
+    }
+  };
+  const auto dispatch_slots = [&](auto pos) {
+    if (slot_mapping.dtype() == DataType::kInt32)
+      dispatch(pos, int32_t{});
+    else
+      dispatch(pos, int64_t{});
+  };
+  if (position.dtype() == DataType::kInt32)
+    dispatch_slots(int32_t{});
+  else
+    dispatch_slots(int64_t{});
+}
+
+}  // namespace infini::ops

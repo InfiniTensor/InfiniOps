@@ -1,14 +1,29 @@
+#include <algorithm>
+
 #include "rms_norm.h"
 
 __nram__ char nram_buffer[NRAM_MAX_SIZE];
 
 namespace infini::ops {
 
+// Small tensor descriptors travel with the captured kernel parameters.
+struct RmsNormInlineMetadata {
+  size_t shape[kRmsNormInlineRank];
+  ptrdiff_t output_strides[kRmsNormInlineRank];
+  ptrdiff_t input_strides[kRmsNormInlineRank];
+};
+
 template <typename T, typename TW>
 __mlu_global__ void RmsNorm(const T* input, const TW* weight, T* output,
-                            size_t* shape, ptrdiff_t* output_strides,
-                            ptrdiff_t* input_strides, float epsilon,
-                            int num_dims, int norm_dim_size) {
+                            const size_t* shape,
+                            const ptrdiff_t* output_strides,
+                            const ptrdiff_t* input_strides, float epsilon,
+                            int num_dims, RmsNormInlineMetadata metadata) {
+  if (num_dims <= kRmsNormInlineRank) {
+    shape = metadata.shape;
+    output_strides = metadata.output_strides;
+    input_strides = metadata.input_strides;
+  }
   // Calculate problem dimensions.
   int batch_volume = 1;
   for (int dim_idx = 0; dim_idx < num_dims - 1; ++dim_idx) {
@@ -250,25 +265,20 @@ void RmsNormUnion(void* workspace, int core_per_cluster, int cluster_count,
   kernel_dim.z = 1;
   kernel_type = cnrtFuncTypeUnion1;  // Can choose others, but must adapt
                                      // kernel_type accordingly
-  int dimsize = shape[ndim - 1];     // Length of operation dimension
-  int dim_s;  // dim_s is the next power of 2 greater than dimsize
-  float mi = log2(dimsize);
-  if (floor(mi) == mi) {
-    dim_s = dimsize;
-  } else {
-    dim_s = pow(2, floor(mi) + 1);
-  }
-  constexpr int reduce_num =
-      128 / sizeof(float);  // Cambricon __bang_reduce_sum can only reduce 128
-                            // bytes at a time
-  if (dim_s < reduce_num) {
-    dim_s = reduce_num;  // Force dim_s >= reduce_num
-  }
-
   // Prepare device pointers.
   auto y_ = reinterpret_cast<T*>(y);
   auto x_ = reinterpret_cast<const T*>(x);
   auto w_ = reinterpret_cast<const TW*>(w);
+  RmsNormInlineMetadata metadata{};
+  if (ndim <= kRmsNormInlineRank) {
+    std::copy_n(shape, ndim, metadata.shape);
+    std::copy_n(y_strides, ndim, metadata.output_strides);
+    std::copy_n(x_strides, ndim, metadata.input_strides);
+    RmsNorm<T, TW><<<kernel_dim, kernel_type, queue>>>(
+        x_, w_, y_, nullptr, nullptr, nullptr, eps, ndim, metadata);
+    CNRT_CHECK(cnrtGetLastError());
+    return;
+  }
   char* tmp_device = reinterpret_cast<char*>(workspace);
   char* tmp_stride = tmp_device + ndim * sizeof(size_t);
   size_t* mlu_shape = (size_t*)tmp_device;
@@ -287,7 +297,8 @@ void RmsNormUnion(void* workspace, int core_per_cluster, int cluster_count,
                              cnrtMemcpyHostToDev));
 
   RmsNorm<T, TW><<<kernel_dim, kernel_type, queue>>>(
-      x_, w_, y_, mlu_shape, mlu_y_strides, mlu_x_strides, eps, ndim, dim_s);
+      x_, w_, y_, mlu_shape, mlu_y_strides, mlu_x_strides, eps, ndim, metadata);
+  CNRT_CHECK(cnrtGetLastError());
 }
 
 template void RmsNormUnion<Float16, Float16>(void*, int, int, cnrtQueue_t,
