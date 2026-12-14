@@ -4,6 +4,7 @@
 #include <cuda_runtime.h>
 
 #include <climits>
+#include <string>
 
 #include "base/causal_conv1d.h"
 #include "native/cuda/nvidia/caster.cuh"
@@ -38,8 +39,12 @@ __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
                        const void* cu, const void* initial,
                        const void* final_indices, T* out, T* final_state,
                        Layout p) {
-  const int request = blockIdx.x, channel = blockIdx.y;
-  if (static_cast<size_t>(channel) >= p.channels || threadIdx.x != 0) return;
+  // One thread per request/channel. Adjacent channels now share a block so
+  // the weight/state reads coalesce instead of issuing one single-thread
+  // block per channel (4096 blocks of 1 thread for the GDN conv).
+  const int request = blockIdx.x;
+  const int channel = blockIdx.y * blockDim.x + threadIdx.x;
+  if (static_cast<size_t>(channel) >= p.channels) return;
   int64_t begin = 0, end = static_cast<int64_t>(p.tokens);
   int batch = request;
   if (cu) {
@@ -75,7 +80,13 @@ __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
     const auto off = static_cast<ptrdiff_t>(batch) * p.strides[7][0] +
                      static_cast<ptrdiff_t>(begin + t) * p.strides[7][1] +
                      static_cast<ptrdiff_t>(channel) * p.strides[7][2];
-    out[off] = static_cast<T>(acc);
+    // Both callers activate the convolution output with silu immediately, so
+    // apply it here. `acc` is rounded to the tensor dtype first and the
+    // expression is the SiluKernel one, which keeps this bit-identical to the
+    // separate-kernel path.
+    const float rounded = static_cast<float>(static_cast<T>(acc));
+    const float sig = __frcp_rn(__fadd_rn(1.0f, __expf(-rounded)));
+    out[off] = static_cast<T>(__fmul_rn(rounded, sig));
   }
   T* target = final_indices ? state : final_state;
   const int stride_index = final_indices ? 2 : 8;
@@ -131,8 +142,11 @@ class Operator<CausalConv1d, Device::Type::kNvidia> : public CausalConv1d {
     p_.initial_i64 = metadata_[5] && metadata_[5]->dtype() == DataType::kInt64;
     p_.final_i64 = metadata_[6] && metadata_[6]->dtype() == DataType::kInt64;
   }
-  // Device capture/state-pool lifetime is not supported for this stateful path.
-  // Zero device allocations does not alone establish capture eligibility.
+  // One stream-ordered kernel launch with no host readback, so the op is
+  // device-graph capture safe. The state pool and the index tensors must
+  // outlive the graph; the caller (InfiniLM) drops its compiled graphs
+  // before reallocating any cache or state pool.
+  bool capture_safe() const override { return true; }
   void operator()(const Tensor qkv, const Tensor weight, Tensor conv_state,
                   const std::optional<Tensor> bias,
                   const std::optional<Tensor> cu_seqlens,
@@ -171,8 +185,9 @@ class Operator<CausalConv1d, Device::Type::kNvidia> : public CausalConv1d {
       default:
         throw std::invalid_argument("causal conv dtype unsupported");
     }
-    if (cudaPeekAtLastError() != cudaSuccess)
-      throw std::runtime_error("causal conv CUDA launch failed");
+    if (const auto error = cudaPeekAtLastError(); error != cudaSuccess)
+      throw std::runtime_error(std::string("causal conv CUDA launch failed: ") +
+                               cudaGetErrorString(error));
   }
 
  private:
@@ -189,10 +204,12 @@ class Operator<CausalConv1d, Device::Type::kNvidia> : public CausalConv1d {
     auto pointer = [&](size_t i) -> void* {
       return v[i] ? const_cast<void*>(v[i]->data()) : nullptr;
     };
-    const dim3 grid(static_cast<unsigned int>(requests_),
-                    static_cast<unsigned int>(channels_), 1);
+    constexpr unsigned int kThreads = 128;
+    const dim3 grid(
+        static_cast<unsigned int>(requests_),
+        static_cast<unsigned int>((channels_ + kThreads - 1) / kThreads), 1);
     const auto stream = static_cast<cudaStream_t>(stream_ ? stream_ : nullptr);
-    causal_conv1d_detail::kernel<T><<<grid, 1, 0, stream>>>(
+    causal_conv1d_detail::kernel<T><<<grid, kThreads, 0, stream>>>(
         static_cast<const T*>(pointer(0)), static_cast<const T*>(pointer(1)),
         static_cast<T*>(pointer(2)), static_cast<const T*>(pointer(3)),
         pointer(4), pointer(5), pointer(6), static_cast<T*>(pointer(7)),

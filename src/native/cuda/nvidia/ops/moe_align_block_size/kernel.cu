@@ -45,7 +45,7 @@ Operator<MoeAlignBlockSize, Device::Type::kNvidia, 0>::Operator(
     const Tensor topk_ids, const std::optional<Tensor> expert_map,
     const int64_t num_experts, const int64_t block_size,
     Tensor sorted_token_ids, Tensor experts_ids, Tensor num_tokens_post_pad)
-    : MoeAlignBlockSize{topk_ids,           expert_map,      num_experts,
+    : MoeAlignBlockSize{topk_ids,           expert_map,       num_experts,
                         block_size,         sorted_token_ids, experts_ids,
                         num_tokens_post_pad},
       device_index_{topk_ids.device().index()} {}
@@ -58,8 +58,9 @@ void Operator<MoeAlignBlockSize, Device::Type::kNvidia, 0>::Run(
   DeviceGuard device_guard{device_index_};
 
   constexpr int32_t kThreads = 256;
+  // counts/block starts, running cursors, and one scan value per thread.
   const auto shared_memory_size =
-      static_cast<size_t>(num_experts_) * sizeof(int32_t);
+      (static_cast<size_t>(num_experts_) * 2 + kThreads) * sizeof(int32_t);
   moe_align_block_size_detail::MoeAlignBlockSizeKernel<<<
       1, kThreads, shared_memory_size, static_cast<cudaStream_t>(stream_)>>>(
       reinterpret_cast<const int32_t*>(topk_ids.data()),
