@@ -1,0 +1,243 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/moe_unpermute/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+
+// One core per token row; column tiles keep the on-chip footprint independent
+// of hidden_size. A token reads only its own topk rows instead of the O(tokens
+// x rows) scan of a per-expert index_add.
+constexpr size_t kColTile = 4096;
+constexpr size_t kAlignBytes = 128;
+
+template <typename T>
+__mlu_device__ void combine_to_float(float* dst, const T* src, size_t count) {
+  if constexpr (std::is_same_v<T, half>) {
+    __bang_half2float(dst, src, count);
+  } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+    __bang_bfloat162float(dst, src, count);
+  } else {
+    __memcpy(dst, src, count * sizeof(float), NRAM2NRAM);
+  }
+}
+
+template <typename T>
+__mlu_device__ void combine_from_float(T* dst, const float* src, size_t count) {
+  if constexpr (std::is_same_v<T, half>) {
+    __bang_float2half(dst, src, count);
+  } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+    __bang_float2bfloat16(dst, src, count);
+  } else {
+    __memcpy(dst, src, count * sizeof(float), NRAM2NRAM);
+  }
+}
+
+template <typename T>
+__mlu_global__ void moeCombineKernel(T* output, const T* source,
+                                     const int32_t* row_map, size_t num_tokens,
+                                     size_t hidden_size, size_t topk,
+                                     size_t num_pairs,
+                                     const float* topk_weights,
+                                     const int32_t* valid_rows) {
+  if (taskId >= num_tokens) {
+    return;
+  }
+  if (valid_rows != nullptr) {
+    const int32_t valid = *valid_rows;
+    if (valid <= 0) {
+      num_pairs = 0;
+    } else if (static_cast<size_t>(valid) < num_pairs) {
+      num_pairs = static_cast<size_t>(valid);
+    }
+  }
+  const size_t tile = hidden_size < kColTile ? hidden_size : kColTile;
+  char* base = nram_buffer;
+  const size_t tile_bytes =
+      (tile * sizeof(float) + kAlignBytes - 1) / kAlignBytes * kAlignBytes;
+  float* acc_a = reinterpret_cast<float*>(base);
+  float* acc_b = reinterpret_cast<float*>(base + tile_bytes);
+  float* src_float = reinterpret_cast<float*>(base + 2 * tile_bytes);
+  T* src_cache = reinterpret_cast<T*>(base + 3 * tile_bytes);
+  constexpr size_t kMapBatch = 64;
+  int32_t* map_buf = reinterpret_cast<int32_t*>(base + 4 * tile_bytes);
+  float* weights_buf = reinterpret_cast<float*>(map_buf + kMapBatch * 32);
+  const size_t rem = num_tokens % taskDim;
+  const size_t per = num_tokens / taskDim;
+  const size_t actual = per + (taskId < rem ? 1 : 0);
+  const size_t t_start = taskId < rem ? taskId * (per + 1)
+                                      : rem * (per + 1) + (taskId - rem) * per;
+
+  for (size_t off = 0; off < actual; off += kMapBatch) {
+    const size_t cnt = (actual - off) < kMapBatch ? (actual - off) : kMapBatch;
+    const size_t tok0 = t_start + off;
+    __memcpy(map_buf, row_map + tok0 * topk, cnt * topk * sizeof(int32_t),
+             GDRAM2NRAM);
+    if (topk_weights != nullptr) {
+      __memcpy(weights_buf, topk_weights + tok0 * topk,
+               cnt * topk * sizeof(float), GDRAM2NRAM);
+    }
+    __sync_io();
+    for (size_t k = 0; k < cnt; ++k) {
+      const size_t token = tok0 + k;
+      const int32_t* map = map_buf + k * topk;
+      for (size_t col = 0; col < hidden_size; col += tile) {
+        const size_t n =
+            (hidden_size - col) < tile ? (hidden_size - col) : tile;
+        const size_t n_vec = (n * sizeof(float) + kAlignBytes - 1) /
+                             kAlignBytes * kAlignBytes / sizeof(float);
+        float* cur = acc_a;
+        bool started = false;
+        for (size_t slot = 0; slot < topk; ++slot) {
+          const int32_t row = map[slot];
+          if (row < 0 || static_cast<size_t>(row) >= num_pairs) {
+            continue;
+          }
+          __memcpy(src_cache,
+                   source + static_cast<size_t>(row) * hidden_size + col,
+                   n * sizeof(T), GDRAM2NRAM);
+          combine_to_float<T>(src_float, src_cache, n_vec);
+          if (topk_weights != nullptr) {
+            __bang_mul_scalar(src_float, src_float,
+                              weights_buf[k * topk + slot], n_vec);
+          }
+          if (!started) {
+            __memcpy(cur, src_float, n * sizeof(float), NRAM2NRAM);
+            started = true;
+          } else {
+            float* next = cur == acc_a ? acc_b : acc_a;
+            __bang_add(next, cur, src_float, n_vec);
+            cur = next;
+          }
+        }
+        if (!started) {
+          __bang_write_value(cur, n_vec, 0.0f);
+        }
+        combine_from_float<T>(src_cache, cur, n_vec);
+        __memcpy(output + token * hidden_size + col, src_cache, n * sizeof(T),
+                 NRAM2GDRAM);
+      }
+    }
+  }
+}
+
+__mlu_global__ void moeCombineBf16FastKernel(
+    bfloat16_t* output, const bfloat16_t* source, const int32_t* row_map,
+    size_t num_tokens, size_t hidden_size, size_t topk, size_t num_pairs) {
+  const size_t rem = num_tokens % taskDim;
+  const size_t per = num_tokens / taskDim;
+  const size_t actual = per + (taskId < rem ? 1 : 0);
+  const size_t t_start = taskId < rem ? taskId * (per + 1)
+                                      : rem * (per + 1) + (taskId - rem) * per;
+  if (actual == 0) {
+    return;
+  }
+
+  constexpr size_t B = 8;
+  char* ptr = reinterpret_cast<char*>(
+      (reinterpret_cast<size_t>(nram_buffer) + 127) & ~size_t(127));
+  auto alloc = [&](size_t bytes) -> char* {
+    char* r = ptr;
+    ptr += (bytes + 127) & ~size_t(127);
+    return r;
+  };
+
+  bfloat16_t* out_buf =
+      reinterpret_cast<bfloat16_t*>(alloc(B * hidden_size * 2));
+  bfloat16_t* src_bf = reinterpret_cast<bfloat16_t*>(alloc(hidden_size * 2));
+  float* acc = reinterpret_cast<float*>(alloc(hidden_size * 4));
+  float* tmp = reinterpret_cast<float*>(alloc(hidden_size * 4));
+  int32_t* map_buf = reinterpret_cast<int32_t*>(alloc(B * 32 * 4));
+
+  for (size_t off = 0; off < actual; off += B) {
+    const size_t cnt = (actual - off) < B ? (actual - off) : B;
+    const size_t tok0 = t_start + off;
+    __memcpy(map_buf, row_map + tok0 * topk, cnt * topk * sizeof(int32_t),
+             GDRAM2NRAM);
+    __sync_io();
+    for (size_t k = 0; k < cnt; ++k) {
+      const int32_t* mp = map_buf + k * topk;
+      int32_t valid[32];
+      int nv = 0;
+      for (size_t sl = 0; sl < topk; ++sl) {
+        const int32_t r = mp[sl];
+        if (r >= 0 && static_cast<size_t>(r) < num_pairs) {
+          valid[nv++] = r;
+        }
+      }
+      bfloat16_t* dst = out_buf + k * hidden_size;
+      if (nv == 0) {
+        __bang_write_value(dst, hidden_size, bfloat16_t(0));
+      } else if (nv == 1) {
+        __memcpy(dst, source + static_cast<size_t>(valid[0]) * hidden_size,
+                 hidden_size * 2, GDRAM2NRAM);
+      } else {
+        __memcpy(src_bf, source + static_cast<size_t>(valid[0]) * hidden_size,
+                 hidden_size * 2, GDRAM2NRAM);
+        __bang_bfloat162float(acc, src_bf, hidden_size);
+        for (int v = 1; v < nv; ++v) {
+          __memcpy(src_bf, source + static_cast<size_t>(valid[v]) * hidden_size,
+                   hidden_size * 2, GDRAM2NRAM);
+          __bang_bfloat162float(tmp, src_bf, hidden_size);
+          __bang_add(acc, acc, tmp, hidden_size);
+        }
+        __bang_float2bfloat16(dst, acc, hidden_size);
+      }
+    }
+    __memcpy(output + tok0 * hidden_size, out_buf, cnt * hidden_size * 2,
+             NRAM2GDRAM);
+  }
+}
+
+template <typename T>
+void launch_moe_combine(int core_per_cluster, int cluster_count,
+                        cnrtQueue_t queue, void* out, const void* source,
+                        const void* row_map, size_t num_tokens,
+                        size_t hidden_size, size_t topk, size_t num_pairs,
+                        const float* topk_weights, const int32_t* valid_rows) {
+  cnrtDim3_t kernel_dim;
+  cnrtFunctionType_t kernel_type;
+  kernel_dim.x = core_per_cluster;
+  kernel_dim.y = cluster_count;
+  kernel_dim.z = 1;
+  kernel_type = cnrtFuncTypeUnion1;
+  if constexpr (std::is_same_v<T, bfloat16_t>) {
+    if (topk_weights == nullptr && valid_rows == nullptr &&
+        hidden_size <= 4096 && hidden_size % 128 == 0 && topk <= 32) {
+      moeCombineBf16FastKernel<<<kernel_dim, kernel_type, queue>>>(
+          reinterpret_cast<bfloat16_t*>(out),
+          reinterpret_cast<const bfloat16_t*>(source),
+          reinterpret_cast<const int32_t*>(row_map), num_tokens, hidden_size,
+          topk, num_pairs);
+      return;
+    }
+  }
+  moeCombineKernel<T><<<kernel_dim, kernel_type, queue>>>(
+      reinterpret_cast<T*>(out), reinterpret_cast<const T*>(source),
+      reinterpret_cast<const int32_t*>(row_map), num_tokens, hidden_size, topk,
+      num_pairs, topk_weights, valid_rows);
+}
+
+}  // namespace
+
+void CambriconMoeUnpermuteLaunch(
+    cnrtQueue_t queue, int cores, int clusters,
+    const Tensor permuted_hidden_states,
+    const std::optional<Tensor> topk_weights, const Tensor inv_permuted_idx,
+    const std::optional<Tensor> expert_first_token_offset, Tensor out) {
+  const int32_t* valid_rows =
+      expert_first_token_offset
+          ? static_cast<const int32_t*>(expert_first_token_offset->data()) +
+                expert_first_token_offset->numel() - 1
+          : nullptr;
+  launch_moe_combine<bfloat16_t>(
+      cores, clusters, queue, out.data(), permuted_hidden_states.data(),
+      inv_permuted_idx.data(), out.size(0), out.size(1),
+      inv_permuted_idx.numel() / out.size(0), permuted_hidden_states.size(0),
+      topk_weights ? static_cast<const float*>(topk_weights->data()) : nullptr,
+      valid_rows);
+}
+
+}  // namespace infini::ops

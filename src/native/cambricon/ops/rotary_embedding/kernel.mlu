@@ -32,6 +32,71 @@ __mlu_device__ void FromFloat(T* output, const float* input, size_t count) {
   }
 }
 
+template <typename TCache>
+__mlu_global__ void rotary_embedding_bf16_interleaved(
+    const int64_t* positions, bfloat16_t* data, const TCache* cache,
+    size_t tokens, size_t sequence_length, size_t heads, size_t rope_offset,
+    ptrdiff_t batch_stride, ptrdiff_t token_stride, ptrdiff_t head_stride,
+    ptrdiff_t cache_stride, bool inverse) {
+  constexpr size_t kHeadsPerTask = 8;
+  constexpr size_t kPairs = 32;
+  constexpr size_t kRope = kPairs * 2;
+  __nram__ bfloat16_t packed[kHeadsPerTask * kRope];
+  __nram__ TCache cache_values[kRope];
+  __nram__ float rotated[kHeadsPerTask * kRope];
+  __nram__ float deinterleaved[kHeadsPerTask * kRope];
+  __nram__ float cos_sin[kRope];
+  __nram__ float rx[kHeadsPerTask * kPairs];
+  __nram__ float ry[kHeadsPerTask * kPairs];
+  __nram__ float tmp[kHeadsPerTask * kPairs];
+
+  const size_t groups = (heads + kHeadsPerTask - 1) / kHeadsPerTask;
+  const size_t total_tasks = tokens * groups;
+  size_t previous = tokens;
+  for (size_t task = taskId; task < total_tasks; task += taskDim) {
+    const auto token = task / groups;
+    const auto head = (task % groups) * kHeadsPerTask;
+    const auto nheads = std::min(kHeadsPerTask, heads - head);
+    const auto n = nheads * kPairs;
+    const auto batch = token / sequence_length;
+    const auto sequence = token % sequence_length;
+    const auto data_offset = static_cast<ptrdiff_t>(batch) * batch_stride +
+                             static_cast<ptrdiff_t>(sequence) * token_stride +
+                             static_cast<ptrdiff_t>(head) * head_stride +
+                             static_cast<ptrdiff_t>(rope_offset);
+    if (previous != token) {
+      __memcpy(cache_values, cache + positions[token] * cache_stride,
+               kRope * sizeof(TCache), GDRAM2NRAM);
+      ToFloat(cos_sin, cache_values, kRope);
+      if (inverse) {
+        __bang_mul_scalar(cos_sin + kPairs, cos_sin + kPairs, -1.0f, kPairs);
+      }
+      previous = token;
+    }
+    __memcpy(packed, data + data_offset, kRope * sizeof(bfloat16_t), GDRAM2NRAM,
+             kRope * sizeof(bfloat16_t), head_stride * sizeof(bfloat16_t),
+             nheads - 1);
+    ToFloat(rotated, packed, 2 * n);
+    __bang_transpose(deinterleaved, rotated, n, 2);
+    const auto* x = deinterleaved;
+    const auto* y = deinterleaved + n;
+    const auto* cos = cos_sin;
+    const auto* sin = cos_sin + kPairs;
+
+    __bang_cycle_mul(rx, x, cos, n, kPairs);
+    __bang_cycle_mul(tmp, y, sin, n, kPairs);
+    __bang_sub(rotated, rx, tmp, n);
+    __bang_cycle_mul(ry, y, cos, n, kPairs);
+    __bang_cycle_mul(tmp, x, sin, n, kPairs);
+    __bang_add(rotated + n, ry, tmp, n);
+    __bang_transpose(deinterleaved, rotated, 2, n);
+    FromFloat(packed, deinterleaved, 2 * n);
+    __memcpy(data + data_offset, packed, kRope * sizeof(bfloat16_t), NRAM2GDRAM,
+             head_stride * sizeof(bfloat16_t), kRope * sizeof(bfloat16_t),
+             nheads - 1);
+  }
+}
+
 template <typename T, typename TCache>
 __mlu_global__ void RotaryEmbeddingCambriconKernel(
     const int64_t* positions, T* data, const TCache* cos_sin_cache,
@@ -157,6 +222,17 @@ void LaunchRotaryEmbeddingCambricon(
   kernel_dim.x = core_per_cluster;
   kernel_dim.y = cluster_count;
   kernel_dim.z = 1;
+  if constexpr (std::is_same_v<NativeT, bfloat16_t>) {
+    if (rot_dim == 64 && !is_neox && head_stride >= 64) {
+      rotary_embedding_bf16_interleaved<NativeCache>
+          <<<kernel_dim, cnrtFuncTypeUnion1, queue>>>(
+              positions, reinterpret_cast<NativeT*>(data),
+              reinterpret_cast<const NativeCache*>(cos_sin_cache), num_tokens,
+              sequence_length, num_heads, rope_dim_offset, batch_stride,
+              token_stride, head_stride, cache_token_stride, inverse);
+      return;
+    }
+  }
   RotaryEmbeddingCambriconKernel<NativeT, NativeCache>
       <<<kernel_dim, cnrtFuncTypeUnion1, queue>>>(
           positions, reinterpret_cast<NativeT*>(data),

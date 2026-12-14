@@ -113,3 +113,12 @@ from actual package metadata. That conservative package inventory can include
 materials for components outside these two DSOs; it is intentionally not filtered
 by fixed hashes or used to restrict build capability. A complete wheel or SDK
 redistribution must retain its own applicable notices, including secondary ones.
+
+Cambricon DeepSeek V4 eager operators
+Direct source: InfiniCore DeepSeek V4 eager working tree, based on
+a9b993e636dedd19d93a9aec2f9059da8ce6a4a5 and recorded in the formatted
+recovery snapshot 035fcb26b on the Cambricon development host.
+Adapted BANG kernels in src/native/cambricon/ops cover sliding-window MLA,
+KV compression, softplus-sqrt top-k routing, mHC, MoE permutation and
+unpermutation, and SmoothQuant. The InfiniCore license and
+copyright notice are in LICENSES/InfiniCore-MIT.txt.
