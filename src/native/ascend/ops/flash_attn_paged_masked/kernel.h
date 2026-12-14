@@ -30,7 +30,7 @@ class Operator<FlashAttnPagedMasked, Device::Type::kAscend, 0>
         key.size(1) != 128 || key.size(2) == 0 ||
         q.size(2) % key.size(2) != 0 || q.size(3) != key.size(3) ||
         block_table.ndim() != 2 || block_table.size(0) != q.size(0) ||
-        block_table.size(1) == 0 || block_table.size(1) > 8 ||
+        block_table.size(1) == 0 || block_table.size(1) > 64 ||
         mask.shape() != Tensor::Shape{q.size(0), 1, 1, block_table.size(1) * key.size(1)} ||
         device.type() != Device::Type::kAscend ||
         (dtype != DataType::kBFloat16 && dtype != DataType::kFloat16) ||
