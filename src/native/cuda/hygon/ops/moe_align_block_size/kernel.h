@@ -11,6 +11,7 @@ class Operator<MoeAlignBlockSize, Device::Type::kHygon, 0>
  public:
   using MoeAlignBlockSize::MoeAlignBlockSize;
   using MoeAlignBlockSize::operator();
+  bool capture_safe() const override { return true; }
 
  protected:
   void Run(const Tensor ids, const std::optional<Tensor> map, int64_t experts,
