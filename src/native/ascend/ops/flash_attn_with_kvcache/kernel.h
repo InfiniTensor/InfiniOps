@@ -304,8 +304,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                  const std::optional<int64_t> scalar_cache_seqlens,
                  const std::optional<Tensor> block_table,
                  const std::optional<double> softmax_scale, Tensor out,
-                 const int32_t* lengths,
-                 const CaptureHandle* capture,
+                 const int32_t* lengths, const CaptureHandle* capture,
                  AscendRuntime::GraphTaskGroup group) const {
     const bool recording_group = capture && lengths;
     auto stream = static_cast<aclrtStream>(stream_);
