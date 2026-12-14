@@ -2,8 +2,8 @@
 #include "native/cuda/hygon/caster.cuh"
 
 namespace infini::ops::hygon_moe {
-// Each 32-lane subgroup computes one output of one selected expert. Padding
-// rows never reach the matvec, even after a much larger prefill allocation.
+// Each subgroup shares one input across a gate/up pair or two adjacent
+// down-projection rows. A missing final partner aliases the first row.
 template <typename T, bool Gate>
 __global__ void RouteMatvec(const T* input, const T* weights, const T* bias,
                             const int* map, int divisor, int inner,
@@ -11,36 +11,52 @@ __global__ void RouteMatvec(const T* input, const T* weights, const T* bias,
   using C = Caster<Device::Type::kHygon>;
   constexpr int width = 32;
   const int p = blockIdx.y, lane = threadIdx.x % width;
-  const int c = (blockIdx.x * blockDim.x + threadIdx.x) / width;
+  const int c =
+      ((blockIdx.x * blockDim.x + threadIdx.x) / width) * (Gate ? 1 : 2);
   if (c >= channels) return;
+  const int delta = Gate ? channels : int(c + 1 < channels);
   float a = 0.f, b = 0.f;
   if (map[p] >= 0) {
     const size_t row = size_t(map[p]) * channels * (Gate ? 2 : 1) + c;
     const T* w = weights + row * inner;
     const T* x = input + size_t(p / divisor) * inner;
-    for (int j = lane; j < inner; j += width) {
+    // Issue independent reads for several stripes together. Keep each lane's
+    // FMA chain and the final reduction order unchanged.
+    constexpr int stripes = Gate ? 8 : 6;
+    int j = lane;
+    for (; j + (stripes - 1) * width < inner; j += stripes * width) {
+#pragma unroll
+      for (int i = 0; i < stripes; ++i) {
+        const int col = j + i * width;
+        const float v = C::Cast<float>(x[col]);
+        a = fmaf(v, C::Cast<float>(w[col]), a);
+        b = fmaf(v, C::Cast<float>(w[size_t(delta) * inner + col]), b);
+      }
+    }
+    for (; j < inner; j += width) {
       float v = C::Cast<float>(x[j]);
       a = fmaf(v, C::Cast<float>(w[j]), a);
-      if constexpr (Gate)
-        b = fmaf(v, C::Cast<float>(w[size_t(channels) * inner + j]), b);
+      b = fmaf(v, C::Cast<float>(w[size_t(delta) * inner + j]), b);
     }
     for (int off = width / 2; off; off /= 2) {
       a += __shfl_down(a, off, width);
-      if constexpr (Gate) b += __shfl_down(b, off, width);
+      b += __shfl_down(b, off, width);
     }
     if (lane == 0) {
       a = C::Cast<float>(C::Cast<T>(a));
-      if (bias) a = C::Cast<float>(C::Cast<T>(a + C::Cast<float>(bias[row])));
-      if constexpr (Gate) {
-        b = C::Cast<float>(C::Cast<T>(b));
-        if (bias)
-          b = C::Cast<float>(
-              C::Cast<T>(b + C::Cast<float>(bias[row + channels])));
-        a = (a / (1.f + expf(-a))) * b;
+      b = C::Cast<float>(C::Cast<T>(b));
+      if (bias) {
+        a = C::Cast<float>(C::Cast<T>(a + C::Cast<float>(bias[row])));
+        b = C::Cast<float>(C::Cast<T>(b + C::Cast<float>(bias[row + delta])));
       }
+      if constexpr (Gate) a = (a / (1.f + expf(-a))) * b;
     }
   }
-  if (lane == 0) output[size_t(p) * channels + c] = C::Cast<T>(a);
+  if (lane == 0) {
+    const size_t pos = size_t(p) * channels + c;
+    output[pos] = C::Cast<T>(a);
+    if (!Gate && delta) output[pos + 1] = C::Cast<T>(b);
+  }
 }
 static __global__ void MapRoutes(const int* sorted, const int* experts,
                                  const int* total, int capacity, int nblocks,

@@ -223,6 +223,34 @@ def test_routed_bf16_prefill(tile, topk, device):
         torch.testing.assert_close(out.float(), ref, atol=0.012, rtol=0.03)
 
 
+def test_sparse_odd_projection_tails(device):
+    """Exercise both the last unpaired output and the partial input stripes."""
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    torch.manual_seed(235)
+    tokens, hidden, mid, experts, topk, tile = 3, 263, 197, 4, 2, 4
+    opts = {"device": device, "dtype": torch.bfloat16}
+    x = torch.randn(tokens, hidden, **opts)
+    w13 = torch.randn(experts, 2 * mid, hidden, **opts) * 0.1
+    w2 = torch.randn(experts, hidden, mid, **opts) * 0.1
+    weights, ids = torch.rand(tokens, experts, device=device).softmax(-1).topk(topk)
+    ids = ids.int()
+    routing = _make_routing(ids, experts, tile, device)
+    out = torch.empty_like(x)
+    infini.ops.moe_fused_dense(
+        out, x, w13, w2, weights, ids, *routing, tile, stream=get_stream(device)
+    )
+
+    # FP32 dot products, rounded at each BF16 projection/activation boundary.
+    idx = ids.cpu().long()
+    projected = w13.cpu()[idx].float() @ x.cpu().float()[:, None, :, None]
+    gate, up = projected.bfloat16().float().chunk(2, dim=2)
+    act = (torch.nn.functional.silu(gate) * up).bfloat16()
+    down = (w2.cpu()[idx].float() @ act.float()).bfloat16()
+    ref = (down.squeeze(-1).float() * weights.cpu().unsqueeze(-1)).sum(1)
+    torch.testing.assert_close(out.cpu().float(), ref, atol=0.007, rtol=0.03)
+
+
 @pytest.mark.parametrize("tokens", [1, 19])
 def test_moe_after_large_prefill(tokens, device):
     if device != "cuda":
