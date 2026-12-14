@@ -23,7 +23,11 @@ _SHAPES = (
 )
 
 
-def _tolerance(dtype):
+def _tolerance(tensor):
+    dtype = tensor.dtype
+    # MLU computes float64 tensors in float32 precision.
+    if tensor.device.type == "mlu" and dtype == torch.float64:
+        dtype = torch.float32
     return {
         torch.float64: (1e-10, 1e-10),
         torch.float32: (1e-5, 1e-5),
@@ -216,7 +220,7 @@ def _check(
         out,
         implementation_index=implementation_index,
     )
-    rtol, atol = _tolerance(out.dtype)
+    rtol, atol = _tolerance(out)
     torch.testing.assert_close(out, expected, rtol=rtol, atol=atol, equal_nan=True)
     return out
 
@@ -248,7 +252,7 @@ def test_cross_entropy(
         device,
     )
     out = _out(input, target, weight, reduction, strided)
-    rtol, atol = _tolerance(out.dtype)
+    rtol, atol = _tolerance(out)
     return Payload(
         lambda *args: _cross_entropy(
             *args,
@@ -415,7 +419,8 @@ def test_cross_entropy_smoothing_analytic(
     out = _check(
         input, target, weight, -100, reduction, label_smoothing, implementation_index
     )
-    torch.testing.assert_close(out, expected, rtol=1e-10, atol=1e-10)
+    rtol, atol = _tolerance(out)
+    torch.testing.assert_close(out, expected, rtol=rtol, atol=atol)
 
 
 @pytest.mark.parametrize("reduction", _REDUCTIONS)
@@ -483,7 +488,7 @@ def test_cross_entropy_extreme_logits(
         if reduction == "none"
         else (losses.mean() if reduction == "mean" else losses.sum())
     )
-    rtol, atol = _tolerance(dtype)
+    rtol, atol = _tolerance(out)
     assert torch.isfinite(out).all().item()
     torch.testing.assert_close(out, expected.to(dtype), rtol=rtol, atol=atol)
 
@@ -510,7 +515,7 @@ def test_cross_entropy_long_sequence(
     )
     out = _check(input, target, weight, -100, "mean", 0.0, implementation_index)
     # Independent mathematical oracle: each prediction is uniform.
-    rtol, atol = _tolerance(dtype)
+    rtol, atol = _tolerance(out)
     assert torch.isfinite(out).item()
     torch.testing.assert_close(
         out,
@@ -534,7 +539,7 @@ def test_cross_entropy_long_probability_target(dtype, implementation_index, devi
     input = torch.zeros((1, 4, 65536), dtype=dtype, device=device)
     target = torch.full_like(input, 0.25)
     out = _check(input, target, None, -100, "mean", 0.2, implementation_index)
-    rtol, atol = _tolerance(dtype)
+    rtol, atol = _tolerance(out)
     assert torch.isfinite(out).item()
     torch.testing.assert_close(
         out,

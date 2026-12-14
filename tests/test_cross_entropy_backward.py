@@ -64,6 +64,11 @@ def test_cross_entropy_backward(
     rtol,
     atol,
 ):
+    if device == "mlu" and dtype == torch.bfloat16 and len(input_shape) == 3:
+        pytest.skip(
+            "The MLU reference uses cnnl_nll_loss2d_forward_out without BF16 support."
+        )
+
     input = randn_strided(
         input_shape,
         input_strides,
@@ -209,7 +214,7 @@ def _check_full_backward(
         stream=get_stream(input.device),
         implementation_index=implementation_index,
     )
-    rtol, atol = _tolerance(input.dtype)
+    rtol, atol = _tolerance(input)
     torch.testing.assert_close(out, expected, rtol=rtol, atol=atol, equal_nan=True)
     return out
 

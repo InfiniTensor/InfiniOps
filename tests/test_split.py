@@ -224,7 +224,10 @@ def test_split_zero_split_size_on_empty_axis(device, implementation_index):
     out = torch.empty_like(expected)
 
     infini.ops.split(
-        input, 0, 1, [out],
+        input,
+        0,
+        1,
+        [out],
         implementation_index=implementation_index,
         stream=get_stream(device),
     )
@@ -260,7 +263,10 @@ def test_split_with_sizes_preserves_aliased_input(device, implementation_index):
     outputs = [input[3:], input[:3]]
 
     infini.ops.split(
-        input, [2, 3], 0, outputs,
+        input,
+        [2, 3],
+        0,
+        outputs,
         implementation_index=implementation_index,
         stream=get_stream(device),
     )

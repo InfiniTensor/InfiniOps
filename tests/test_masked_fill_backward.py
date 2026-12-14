@@ -470,12 +470,17 @@ def test_masked_fill_backward_tensor_value(device, implementation_index):
     mask = torch.tensor([[True, False, True], [False, True, False]], device=device)
     grad_output = torch.arange(1, 7, dtype=input.dtype, device=device).reshape(2, 3)
     expected_input, expected_value = torch.autograd.grad(
-        input.masked_fill(mask, value), (input, value), grad_output,
+        input.masked_fill(mask, value),
+        (input, value),
+        grad_output,
     )
     grad_input, grad_value = torch.empty_like(input), torch.empty_like(value)
 
     infini.ops.masked_fill_backward(
-        grad_output, mask, grad_input, grad_value,
+        grad_output,
+        mask,
+        grad_input,
+        grad_value,
         stream=get_stream(device),
         implementation_index=implementation_index,
     )

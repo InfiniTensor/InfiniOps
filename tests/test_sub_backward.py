@@ -417,11 +417,14 @@ infini.ops.sub_backward(x, 2.0, a, b,
 def test_sub_backward_scalar_other(device, implementation_index):
     input = torch.tensor([2.0, 9.0], device=device, requires_grad=True)
     grad_output = torch.tensor([1.0, -5.0], device=device)
-    (expected,) = torch.autograd.grad(torch.sub(input, 2.0, alpha=4), input, grad_output)
+    (expected,) = torch.autograd.grad(
+        torch.sub(input, 2.0, alpha=4), input, grad_output
+    )
     grad_input = torch.empty_like(input)
 
     infini.ops.sub_backward(
-        grad_output, grad_input,
+        grad_output,
+        grad_input,
         stream=get_stream(device),
         implementation_index=implementation_index,
     )

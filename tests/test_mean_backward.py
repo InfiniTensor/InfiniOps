@@ -161,7 +161,10 @@ def _torch_mean_backward(grad_output, dim, keepdim, grad_input):
 @pytest.mark.parametrize("dim", (None, [], [0, -1]))
 @pytest.mark.parametrize("keepdim", (False, True))
 def test_mean_backward_multiple_dims_and_dtype(
-    dim, keepdim, device, implementation_index,
+    dim,
+    keepdim,
+    device,
+    implementation_index,
 ):
     input = torch.arange(24, dtype=torch.float32, device=device).reshape(2, 3, 4)
     input.requires_grad_()
@@ -171,7 +174,10 @@ def test_mean_backward_multiple_dims_and_dtype(
     grad_input = torch.empty_like(input)
 
     infini.ops.mean_backward(
-        grad_output, dim, keepdim, grad_input,
+        grad_output,
+        dim,
+        keepdim,
+        grad_input,
         stream=get_stream(device),
         implementation_index=implementation_index,
     )

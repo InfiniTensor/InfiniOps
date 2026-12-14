@@ -103,8 +103,8 @@ class Split : public Operator<Split> {
   }
 
   static std::vector<int64_t> UniformSizes(const Tensor& input,
-                                          int64_t split_size, int64_t dim,
-                                          const std::vector<Tensor>& outs) {
+                                           int64_t split_size, int64_t dim,
+                                           const std::vector<Tensor>& outs) {
     const bool supported = supports(input, split_size, dim, outs);
     assert(supported && "`Split` size, dimension, or output count is invalid.");
     if (!supported) return {};

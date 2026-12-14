@@ -473,7 +473,9 @@ def test_mul_backward_scalar_other(device, implementation_index):
     grad_input = torch.empty_like(input)
 
     infini.ops.mul_backward(
-        grad_output, other, grad_input,
+        grad_output,
+        other,
+        grad_input,
         stream=get_stream(device),
         implementation_index=implementation_index,
     )

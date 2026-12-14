@@ -75,7 +75,7 @@ void Operator<RepeatInterleaveBackward, kDev, 1>::operator()(
     at_repeats = at_repeats.expand({input_size_});
   }
   auto indices =
-      at::repeat_interleave(at_repeats, std::optional<int64_t>{output_size_});
+      at::repeat_interleave(at_repeats, c10::optional<int64_t>{output_size_});
   auto result = at::zeros(at_grad_input.sizes(), at_grad_input.options());
   if (dim_) {
     result.index_add_(*dim_, indices, at_grad_output);

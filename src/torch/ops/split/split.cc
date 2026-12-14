@@ -38,7 +38,7 @@ void Operator<Split, kDev, 1>::operator()(const Tensor input,
 
 template <Device::Type kDev>
 void Operator<Split, kDev, 1>::CopyParts(const Tensor& input,
-                                        std::vector<Tensor>& outs) const {
+                                         std::vector<Tensor>& outs) const {
   const bool matching_output_count = outs.size() == out_shapes_.size();
   assert(matching_output_count &&
          "`Split` output count changed after construction.");

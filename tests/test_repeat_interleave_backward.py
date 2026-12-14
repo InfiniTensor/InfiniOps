@@ -146,7 +146,10 @@ def _torch_repeat_interleave_backward(grad_output, dim, grad_input):
 @pytest.mark.parametrize("dim", (None, -1))
 @pytest.mark.parametrize("repeats_kind", ("integer", "scalar_tensor", "tensor"))
 def test_repeat_interleave_backward_extended_contract(
-    dim, repeats_kind, device, implementation_index,
+    dim,
+    repeats_kind,
+    device,
+    implementation_index,
 ):
     input = torch.arange(6, dtype=torch.float32, device=device).reshape(2, 3).T
     input.requires_grad_()
@@ -160,13 +163,18 @@ def test_repeat_interleave_backward_extended_contract(
 
     output = torch.repeat_interleave(input, repeats, dim=dim)
     grad_output = torch.arange(
-        output.numel(), dtype=output.dtype, device=device,
+        output.numel(),
+        dtype=output.dtype,
+        device=device,
     ).reshape(output.shape)
     (expected,) = torch.autograd.grad(output, input, grad_output)
     grad_input = torch.empty_like(input)
 
     infini.ops.repeat_interleave_backward(
-        grad_output, repeats, dim, grad_input,
+        grad_output,
+        repeats,
+        dim,
+        grad_input,
         stream=get_stream(device),
         implementation_index=implementation_index,
     )

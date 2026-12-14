@@ -33,7 +33,7 @@ void Operator<CrossEntropy, kDev, 1>::operator()(
   auto at_out = ToAtenTensor<kDev>(out.data(), out_shape_, out_strides_,
                                    out_type_, device_index_);
 
-  std::optional<at::Tensor> at_weight;
+  c10::optional<at::Tensor> at_weight;
   if (weight) {
     at_weight =
         ToAtenTensor<kDev>(const_cast<void*>(weight->data()), weight->shape(),

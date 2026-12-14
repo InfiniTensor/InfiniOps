@@ -324,12 +324,18 @@ def test_pow_backward_tensor_exponent_broadcast(bases, device, implementation_in
     exponent = torch.tensor([[0.0, 2.0, 3.0]], device=device, requires_grad=True)
     grad_output = torch.arange(1, 7, dtype=input.dtype, device=device).reshape(2, 3)
     expected_input, expected_exponent = torch.autograd.grad(
-        torch.pow(input, exponent), (input, exponent), grad_output,
+        torch.pow(input, exponent),
+        (input, exponent),
+        grad_output,
     )
     grad_input, grad_exponent = torch.empty_like(input), torch.empty_like(exponent)
 
     infini.ops.pow_backward(
-        grad_output, input, exponent, grad_input, grad_exponent,
+        grad_output,
+        input,
+        exponent,
+        grad_input,
+        grad_exponent,
         stream=get_stream(device),
         implementation_index=implementation_index,
     )
@@ -368,7 +374,9 @@ def test_pow_backward_tensor_exponent_avoids_intermediate_overflow(
 
 @pytest.mark.parametrize("scalar_is_base", (False, True))
 def test_pow_backward_explicit_scalar_operands(
-    scalar_is_base, device, implementation_index,
+    scalar_is_base,
+    device,
+    implementation_index,
 ):
     tensor = torch.tensor([0.5, 2.0], device=device, requires_grad=True)
     scalar = 2.0
@@ -378,7 +386,9 @@ def test_pow_backward_explicit_scalar_operands(
     grad = torch.empty_like(tensor)
 
     infini.ops.pow_backward(
-        grad_output, *operands, grad,
+        grad_output,
+        *operands,
+        grad,
         stream=get_stream(device),
         implementation_index=implementation_index,
     )
