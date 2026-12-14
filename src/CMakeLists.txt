@@ -435,6 +435,22 @@ if(WITH_HYGON)
     endif()
     target_sources(infiniops PRIVATE ${HYGON_SOURCES})
 
+    if(WITH_HYGON_TRITON_MOE)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        find_library(HIP_DRIVER amdhip64 REQUIRED PATHS "${DTK_ROOT}/lib" NO_DEFAULT_PATH)
+        set(_moe_source "${CMAKE_CURRENT_SOURCE_DIR}/triton/hygon/moe.py")
+        set(_moe_binary "${CMAKE_CURRENT_BINARY_DIR}/hygon_moe_${HYGON_ARCH}.inc")
+        add_custom_command(OUTPUT "${_moe_binary}"
+            COMMAND "${Python3_EXECUTABLE}" "${_moe_source}" "${HYGON_ARCH}" "${_moe_binary}"
+            DEPENDS "${_moe_source}" VERBATIM)
+        target_sources(infiniops PRIVATE triton/hygon/driver.cpp "${_moe_binary}")
+        set_source_files_properties(triton/hygon/driver.cpp PROPERTIES
+            COMPILE_DEFINITIONS "__HIP_PLATFORM_AMD__;HCU_MOE_BINARY=\"${_moe_binary}\""
+            INCLUDE_DIRECTORIES "${DTK_ROOT}/include")
+        target_compile_definitions(infiniops PRIVATE WITH_HYGON_TRITON_MOE=1)
+        target_link_libraries(infiniops PRIVATE "${HIP_DRIVER}")
+    endif()
+
     find_package(CUDAToolkit REQUIRED)
     target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas)
 

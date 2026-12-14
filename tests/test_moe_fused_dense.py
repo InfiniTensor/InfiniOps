@@ -181,6 +181,48 @@ def test_qwen3_moe_tp8_shard(device):
     )
 
 
+@pytest.mark.parametrize("tile", [16, 32, 64])
+def test_routed_bf16_prefill(tile, device):
+    """Exercise multiple tiles, dropped routes, and a retained larger workspace."""
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    torch.manual_seed(235)
+    tokens, h, mid, e, topk = 97, 256, 96, 4, 2
+    opts = dict(device=device, dtype=torch.bfloat16)
+    x = torch.randn(tokens, h, **opts)
+    w13 = torch.randn(e, 2 * mid, h, **opts) * h**-0.5
+    w2 = torch.randn(e, h, mid, **opts) * mid**-0.5
+    ids = torch.randint(e, (tokens, topk), dtype=torch.int32)
+    ids[:, 0] = 0
+    weights = torch.rand(tokens, topk, device=device).softmax(-1)
+    rows, blocks, count = _make_routing(ids, e, tile, "cpu")
+    rows = torch.cat((rows, rows.new_full((4096,), ids.numel()))).to(device)
+    blocks = torch.cat((blocks, blocks.new_full((4096 // tile,), -1))).to(device)
+    count, ids = count.to(device), ids.to(device)
+    out = torch.empty_like(x)
+    for dropped in (False, True):
+        if dropped:
+            rows[rows == 0] = ids.numel()
+        infini.ops.moe_fused_dense(
+            out,
+            x,
+            w13,
+            w2,
+            weights,
+            ids,
+            rows,
+            blocks,
+            count,
+            tile,
+            stream=get_stream(device),
+        )
+        expected_weights = weights.clone()
+        if dropped:
+            expected_weights[0, 0] = 0
+        ref = _reference(x, w13, w2, expected_weights, ids, tile)
+        torch.testing.assert_close(out.float(), ref, atol=0.012, rtol=0.03)
+
+
 @pytest.mark.parametrize("tokens", [1, 19])
 def test_moe_after_large_prefill(tokens, device):
     if device != "cuda":
