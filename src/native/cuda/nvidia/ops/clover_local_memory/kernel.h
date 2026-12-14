@@ -103,8 +103,8 @@ inline bool supports(const Tensor q, const Tensor k, const Tensor v,
   // shared kernel, which converts them.
   if (k.dtype() != dtype || v.dtype() != dtype || out.dtype() != dtype ||
       logit_scale.dtype() != dtype || history_bias.dtype() != dtype ||
-      history_c.dtype() != dtype ||
-      state.dtype() != DataType::kFloat32 || valid.dtype() != DataType::kInt8 ||
+      history_c.dtype() != dtype || state.dtype() != DataType::kFloat32 ||
+      valid.dtype() != DataType::kInt8 ||
       (indices.dtype() != DataType::kInt32 &&
        indices.dtype() != DataType::kInt64))
     return false;
@@ -130,11 +130,10 @@ inline int SelectTiling(std::size_t requests, int multiprocessors) {
 
 template <typename Data, typename Index, int kCols, int kThreads,
           int kMinBlocks>
-bool Launch(const Tensor q, const Tensor k, const Tensor v,
-            const Tensor state, const Tensor indices, const Tensor valid,
-            const Tensor logit_scale, const Tensor history_bias,
-            const Tensor history_c, std::size_t block_size, Tensor out,
-            cudaStream_t stream) {
+bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor state,
+            const Tensor indices, const Tensor valid, const Tensor logit_scale,
+            const Tensor history_bias, const Tensor history_c,
+            std::size_t block_size, Tensor out, cudaStream_t stream) {
   using Tiling = Tiling<kCols, kThreads>;
   auto* const kernel =
       CloverLocalMemoryMmaKernel<Data, Index, kCols, kThreads, kMinBlocks>;
@@ -187,16 +186,16 @@ bool Launch(int tiling, const Tensor q, const Tensor k, const Tensor v,
   switch (tiling) {
     case 0:
       return Launch<Data, Index, 32, 128, 1>(
-          q, k, v, state, indices, valid, logit_scale, history_bias,
-          history_c, block_size, out, stream);
+          q, k, v, state, indices, valid, logit_scale, history_bias, history_c,
+          block_size, out, stream);
     case 1:
       return Launch<Data, Index, 64, 256, 3>(
-          q, k, v, state, indices, valid, logit_scale, history_bias,
-          history_c, block_size, out, stream);
+          q, k, v, state, indices, valid, logit_scale, history_bias, history_c,
+          block_size, out, stream);
     default:
       return Launch<Data, Index, 128, 512, 2>(
-          q, k, v, state, indices, valid, logit_scale, history_bias,
-          history_c, block_size, out, stream);
+          q, k, v, state, indices, valid, logit_scale, history_bias, history_c,
+          block_size, out, stream);
   }
 }
 
@@ -213,10 +212,10 @@ class Operator<CloverLocalMemory, Device::Type::kNvidia>
   using Base::Base;
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
-                  const Tensor state, const Tensor indices,
-                  const Tensor valid, const Tensor logit_scale,
-                  const Tensor history_bias, const Tensor history_c,
-                  size_t block_size, Tensor out) const override {
+                  const Tensor state, const Tensor indices, const Tensor valid,
+                  const Tensor logit_scale, const Tensor history_bias,
+                  const Tensor history_c, size_t block_size,
+                  Tensor out) const override {
     namespace detail = nvidia_clover_local_memory_detail;
     const auto requests = indices.numel();
     const auto device = detail::Device(q.device().index());

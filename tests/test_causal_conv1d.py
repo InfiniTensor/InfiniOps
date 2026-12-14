@@ -4,7 +4,6 @@ import textwrap
 
 import infini.ops
 import pytest
-import torch
 
 
 # The check that rejects a call whose tensor metadata differs from the one of
@@ -68,8 +67,9 @@ def test_conv_rejects_changed_metadata(change, message, device):
     The check is an assertion of the provider. A build without assertions
     cannot show it: the violating call then returns, and the case is skipped.
     """
-    if device != "cuda" or 0 not in infini.ops.CausalConv1d.active_implementation_indices(
-        "cuda"
+    if (
+        device != "cuda"
+        or 0 not in infini.ops.CausalConv1d.active_implementation_indices("cuda")
     ):
         pytest.skip("`CausalConv1d` native is not active")
 

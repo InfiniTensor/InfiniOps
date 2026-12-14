@@ -65,9 +65,8 @@ class CudaCast : public Cast {
     std::memcpy(metadata.data() + shape_bytes + strides_bytes,
                 out.strides().data(), strides_bytes);
     auto* device = metadata_.Allocate(bytes);
-    const auto copied =
-        Backend::Memcpy(device, metadata.data(), bytes,
-                        Backend::kMemcpyHostToDevice);
+    const auto copied = Backend::Memcpy(device, metadata.data(), bytes,
+                                        Backend::kMemcpyHostToDevice);
     assert(copied == Backend::kSuccess &&
            "Cast: copying the layout metadata to the device failed");
     layout_.shape = reinterpret_cast<const std::size_t*>(device);

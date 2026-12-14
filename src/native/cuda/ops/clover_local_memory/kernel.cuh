@@ -150,17 +150,17 @@ __global__ void __launch_bounds__(
     CloverLocalMemoryKernel(
         const Data* __restrict__ q, const Data* __restrict__ k,
         const Data* __restrict__ v, const float* __restrict__ state,
-        const Index* __restrict__ indices,
-        const int8_t* __restrict__ valid, const void* __restrict__ logit_scale,
+        const Index* __restrict__ indices, const int8_t* __restrict__ valid,
+        const void* __restrict__ logit_scale,
         const void* __restrict__ history_bias_in,
         const void* __restrict__ history_c_in, Data* __restrict__ out,
         int64_t q_stride_t, int64_t q_stride_h, int64_t q_stride_k,
         int64_t k_stride_t, int64_t k_stride_h, int64_t k_stride_k,
         int64_t v_stride_t, int64_t v_stride_h, int64_t v_stride_v,
         int64_t state_slot_stride, int64_t state_h_stride,
-        int64_t state_v_stride, int64_t state_k_stride,
-        int64_t out_t_stride, int64_t out_h_stride, int64_t out_v_stride,
-        float scale, float reference_block_size, int block_size, int num_slots,
+        int64_t state_v_stride, int64_t state_k_stride, int64_t out_t_stride,
+        int64_t out_h_stride, int64_t out_v_stride, float scale,
+        float reference_block_size, int block_size, int num_slots,
         int num_q_heads, int num_k_heads, int num_v_heads,
         int logit_scale_dtype, int history_bias_dtype, int history_c_dtype) {
   using namespace clover_local_memory_detail;

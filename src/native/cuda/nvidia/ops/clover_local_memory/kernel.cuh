@@ -327,17 +327,16 @@ __global__ void __launch_bounds__(kThreads, kMinBlocks)
     CloverLocalMemoryMmaKernel(
         const Data* __restrict__ q, const Data* __restrict__ k,
         const Data* __restrict__ v, const float* __restrict__ state,
-        const Index* __restrict__ indices,
-        const int8_t* __restrict__ valid, const Data* __restrict__ logit_scale,
+        const Index* __restrict__ indices, const int8_t* __restrict__ valid,
+        const Data* __restrict__ logit_scale,
         const Data* __restrict__ history_bias,
         const Data* __restrict__ history_c, Data* __restrict__ out,
         int64_t q_stride_t, int64_t q_stride_h, int64_t k_stride_t,
         int64_t k_stride_h, int64_t v_stride_t, int64_t v_stride_h,
         int64_t state_slot_stride, int64_t state_h_stride,
-        int64_t state_v_stride, int64_t out_t_stride,
-        int64_t out_h_stride, int64_t out_v_stride, float scale,
-        float reference_block_size, int block_size, int num_slots,
-        int q_head_shift, int k_head_shift) {
+        int64_t state_v_stride, int64_t out_t_stride, int64_t out_h_stride,
+        int64_t out_v_stride, float scale, float reference_block_size,
+        int block_size, int num_slots, int q_head_shift, int k_head_shift) {
   using T = Tiling<kCols, kThreads>;
   constexpr int kTpr = T::kThreadsPerRow;
   constexpr int kPairs = kCols / 2;  // adjacent column pairs per row

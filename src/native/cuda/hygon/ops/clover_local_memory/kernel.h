@@ -47,8 +47,8 @@ inline bool supports(const Tensor q, const Tensor k, const Tensor v,
   // shared kernel, which converts them.
   if (k.dtype() != dtype || v.dtype() != dtype || out.dtype() != dtype ||
       logit_scale.dtype() != dtype || history_bias.dtype() != dtype ||
-      history_c.dtype() != dtype ||
-      state.dtype() != DataType::kFloat32 || valid.dtype() != DataType::kInt8 ||
+      history_c.dtype() != dtype || state.dtype() != DataType::kFloat32 ||
+      valid.dtype() != DataType::kInt8 ||
       (indices.dtype() != DataType::kInt32 &&
        indices.dtype() != DataType::kInt64))
     return false;
@@ -90,11 +90,10 @@ inline int RatioShift(int num_v_heads, int num_heads) {
 }
 
 template <typename Data, typename Index, int kCols, int kThreads>
-bool Launch(const Tensor q, const Tensor k, const Tensor v,
-            const Tensor state, const Tensor indices, const Tensor valid,
-            const Tensor logit_scale, const Tensor history_bias,
-            const Tensor history_c, std::size_t block_size, Tensor out,
-            cudaStream_t stream) {
+bool Launch(const Tensor q, const Tensor k, const Tensor v, const Tensor state,
+            const Tensor indices, const Tensor valid, const Tensor logit_scale,
+            const Tensor history_bias, const Tensor history_c,
+            std::size_t block_size, Tensor out, cudaStream_t stream) {
   dim3 grid(128 / kCols, static_cast<unsigned>(indices.numel()),
             static_cast<unsigned>(v.size(2)));
   CloverLocalMemoryMmaKernel<Data, Index, kCols, kThreads>
@@ -110,9 +109,9 @@ bool Launch(const Tensor q, const Tensor k, const Tensor v,
           reinterpret_cast<const Data*>(history_c.data()),
           reinterpret_cast<Data*>(out.data()), q.stride(1), q.stride(2),
           k.stride(1), k.stride(2), v.stride(1), v.stride(2), state.stride(0),
-          state.stride(1), state.stride(2),
-          out.stride(1), out.stride(2), out.stride(3), 1.0f / sqrtf(128.0f),
-          32.0f, static_cast<int>(block_size), static_cast<int>(state.size(0)),
+          state.stride(1), state.stride(2), out.stride(1), out.stride(2),
+          out.stride(3), 1.0f / sqrtf(128.0f), 32.0f,
+          static_cast<int>(block_size), static_cast<int>(state.size(0)),
           RatioShift(static_cast<int>(v.size(2)), static_cast<int>(q.size(2))),
           RatioShift(static_cast<int>(v.size(2)), static_cast<int>(k.size(2))));
   return cudaGetLastError() == cudaSuccess;
@@ -130,10 +129,10 @@ class Operator<CloverLocalMemory, Device::Type::kHygon>
   using Base::Base;
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
-                  const Tensor state, const Tensor indices,
-                  const Tensor valid, const Tensor logit_scale,
-                  const Tensor history_bias, const Tensor history_c,
-                  size_t block_size, Tensor out) const override {
+                  const Tensor state, const Tensor indices, const Tensor valid,
+                  const Tensor logit_scale, const Tensor history_bias,
+                  const Tensor history_c, size_t block_size,
+                  Tensor out) const override {
     namespace detail = hygon_clover_local_memory_detail;
     const auto requests = indices.numel();
     if (requests != 0 && q.size(1) != 0 &&

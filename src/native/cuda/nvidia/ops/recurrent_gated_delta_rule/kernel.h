@@ -23,9 +23,8 @@ class Operator<RecurrentGatedDeltaRule, Device::Type::kNvidia>
   Operator(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
            const Tensor beta, Tensor initial_state,
            const std::optional<Tensor> initial_state_indices,
-           const std::optional<Tensor> final_state_indices,
-           bool use_qk_l2norm, Tensor out,
-           std::optional<Tensor> final_state)
+           const std::optional<Tensor> final_state_indices, bool use_qk_l2norm,
+           Tensor out, std::optional<Tensor> final_state)
       : CudaRecurrentGatedDeltaRule<Runtime<Device::Type::kNvidia>>(
             q, k, v, g, beta, initial_state, initial_state_indices,
             final_state_indices, use_qk_l2norm, out, final_state) {

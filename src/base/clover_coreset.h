@@ -26,8 +26,8 @@ class CloverCoreset : public Operator<CloverCoreset> {
            "CloverCoreset: invalid logits, block size or routing mass.");
   }
 
-  virtual void operator()(const Tensor logits, size_t block_size,
-                          size_t top_k, double top_p, Tensor out) const = 0;
+  virtual void operator()(const Tensor logits, size_t block_size, size_t top_k,
+                          double top_p, Tensor out) const = 0;
 };
 
 }  // namespace infini::ops

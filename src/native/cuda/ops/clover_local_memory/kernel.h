@@ -15,10 +15,10 @@ class CudaCloverLocalMemory : public CloverLocalMemory {
   using CloverLocalMemory::CloverLocalMemory;
 
   void operator()(const Tensor q, const Tensor k, const Tensor v,
-                  const Tensor state, const Tensor indices,
-                  const Tensor valid, const Tensor logit_scale,
-                  const Tensor history_bias, const Tensor history_c,
-                  size_t block_size, Tensor out) const override {
+                  const Tensor state, const Tensor indices, const Tensor valid,
+                  const Tensor logit_scale, const Tensor history_bias,
+                  const Tensor history_c, size_t block_size,
+                  Tensor out) const override {
     const auto tokens = q.size(1);
     const auto requests = indices.numel();
     const auto num_v_heads = v.size(2);

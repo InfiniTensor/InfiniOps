@@ -17,14 +17,14 @@ class CloverMaskRoutes : public Operator<CloverMaskRoutes> {
  public:
   CloverMaskRoutes(const Tensor ids, const Tensor live, int64_t num_experts,
                    Tensor out) {
-    assert(ids.ndim() == 2 && ids.IsContiguous() && live.IsContiguous() &&
-           out.IsContiguous() && live.numel() == ids.size(0) &&
-           out.shape() == ids.shape() &&
-           (ids.dtype() == DataType::kInt32 ||
-            ids.dtype() == DataType::kInt64) &&
-           out.dtype() == ids.dtype() && live.dtype() == DataType::kInt8 &&
-           ids.device() == live.device() && ids.device() == out.device() &&
-           "CloverMaskRoutes: invalid routes.");
+    assert(
+        ids.ndim() == 2 && ids.IsContiguous() && live.IsContiguous() &&
+        out.IsContiguous() && live.numel() == ids.size(0) &&
+        out.shape() == ids.shape() &&
+        (ids.dtype() == DataType::kInt32 || ids.dtype() == DataType::kInt64) &&
+        out.dtype() == ids.dtype() && live.dtype() == DataType::kInt8 &&
+        ids.device() == live.device() && ids.device() == out.device() &&
+        "CloverMaskRoutes: invalid routes.");
     assert(DisjointOrSame(ids, out) &&
            "CloverMaskRoutes: `out` must be `ids` or disjoint from it.");
   }
@@ -40,8 +40,8 @@ class CloverMaskRoutes : public Operator<CloverMaskRoutes> {
     const auto left = reinterpret_cast<std::uintptr_t>(a.data());
     const auto right = reinterpret_cast<std::uintptr_t>(b.data());
     const auto bytes = a.numel() * a.element_size();
-    return left == right || (left <= right ? right - left >= bytes
-                                           : left - right >= bytes);
+    return left == right ||
+           (left <= right ? right - left >= bytes : left - right >= bytes);
   }
 };
 

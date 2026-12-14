@@ -4,7 +4,6 @@ import textwrap
 
 import infini.ops
 import pytest
-import torch
 
 
 # The checks that reject a call whose metadata or attributes differ from the
@@ -68,8 +67,10 @@ def test_gating_rejects_changed_metadata(change, message, device):
     cannot show them: the violating call then returns, and the case is
     skipped.
     """
-    if device != "cuda" or 0 not in infini.ops.FusedGatedDeltaNetGating.active_implementation_indices(
-        "cuda"
+    if (
+        device != "cuda"
+        or 0
+        not in infini.ops.FusedGatedDeltaNetGating.active_implementation_indices("cuda")
     ):
         pytest.skip("`FusedGatedDeltaNetGating` native is not active")
 
