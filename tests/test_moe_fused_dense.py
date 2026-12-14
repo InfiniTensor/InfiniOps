@@ -181,13 +181,13 @@ def test_qwen3_moe_tp8_shard(device):
     )
 
 
-@pytest.mark.parametrize("tile", [16, 32, 64])
-def test_routed_bf16_prefill(tile, device):
+@pytest.mark.parametrize("tile,topk", [(16, 2), (32, 2), (64, 2), (64, 8)])
+def test_routed_bf16_prefill(tile, topk, device):
     """Exercise multiple tiles, dropped routes, and a retained larger workspace."""
     if device != "cuda":
         pytest.skip("requires a CUDA-compatible accelerator")
     torch.manual_seed(235)
-    tokens, h, mid, e, topk = 97, 256, 96, 4, 2
+    tokens, h, mid, e = 97, 320 if topk == 8 else 256, 96, max(4, topk)
     opts = dict(device=device, dtype=torch.bfloat16)
     x = torch.randn(tokens, h, **opts)
     w13 = torch.randn(e, 2 * mid, h, **opts) * h**-0.5
