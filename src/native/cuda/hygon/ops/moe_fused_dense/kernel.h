@@ -84,6 +84,7 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
       return addr;
     };
     auto stream = static_cast<cudaStream_t>(stream_);
+    const dim3 combine_grid(t, std::min(65535, 1 + (h - 1) / 256));
     auto ex = static_cast<const int*>(experts.data()),
          ct = static_cast<const int*>(total.data());
     if (use_routes()) {
@@ -110,7 +111,7 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
                 act, static_cast<const T*>(w2.data()),
                 bias2 ? static_cast<const T*>(bias2->data()) : nullptr,
                 route_expert, 1, d, h, down);
-        hygon_moe::Combine<<<t, 256, 0, stream>>>(
+        hygon_moe::Combine<<<combine_grid, 256, 0, stream>>>(
             static_cast<T*>(out.data()), down, static_cast<const T*>(nullptr),
             static_cast<const float*>(weights.data()), nullptr, route_expert, k,
             h, 1);
@@ -146,7 +147,7 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
           cudaSuccess)
         throw std::runtime_error("Hygon MoE down initialization failed");
       gemm(act, w2.data(), down, 1, h, d);
-      hygon_moe::Combine<T><<<t, 256, 0, stream>>>(
+      hygon_moe::Combine<T><<<combine_grid, 256, 0, stream>>>(
           static_cast<T*>(out.data()), down, nullptr,
           static_cast<const float*>(weights.data()), nullptr, ex, k, h, tile);
       if (cudaGetLastError() != cudaSuccess)
@@ -188,7 +189,7 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
           gate, bias1 ? static_cast<const T*>(bias1->data()) : nullptr, act, d,
           tile, ex, ct, experts.numel(), w13.size(0));
       gemm(3, h, d);
-      hygon_moe::Combine<<<t, 256, 0, stream>>>(
+      hygon_moe::Combine<<<combine_grid, 256, 0, stream>>>(
           static_cast<T*>(out.data()), down,
           bias2 ? static_cast<const T*>(bias2->data()) : nullptr,
           static_cast<const float*>(weights.data()), inv, ex, k, h, tile);

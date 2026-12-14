@@ -108,7 +108,9 @@ __global__ void Combine(T* out, const T* down, const T* bias,
                         const int* experts, int k, int h, int tile) {
   using C = Caster<Device::Type::kHygon>;
   const int t = blockIdx.x;
-  for (int j = threadIdx.x; j < h; j += blockDim.x) {
+  // Split wide rows across blocks without reordering the expert sum.
+  for (size_t j = blockIdx.y * blockDim.x + threadIdx.x; j < size_t(h);
+       j += gridDim.y * blockDim.x) {
     float sum = 0;
     for (int i = 0; i < k; ++i) {
       const int pair = t * k + i, row = inverse ? inverse[pair] : pair;
