@@ -3,6 +3,9 @@
 #include "native/cuda/device_buffer.h"
 #include "native/cuda/hygon/blas.h"
 #include "native/cuda/hygon/ops/moe_fused_dense/kernel.cuh"
+#ifdef WITH_HYGON_TRITON_MOE
+#include "triton/hygon/driver.h"
+#endif
 
 namespace infini::ops {
 template <>
@@ -17,8 +20,18 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
            metadata_[5].numel() <= 4 * metadata_[2].size(0);
   }
   size_t batch_count() const {
-    return (metadata_[6].numel() + block_size_ - 1) / block_size_;
+    // Storage may still be sized for an earlier, much larger prefill.
+    const size_t pairs = metadata_[5].numel(), e = metadata_[2].size(0);
+    return (pairs + std::min(pairs, e) * (block_size_ - 1)) / block_size_;
   }
+#ifdef WITH_HYGON_TRITON_MOE
+  bool use_grouped() const {
+    return metadata_[1].dtype() == DataType::kBFloat16 && !bias1_ && !bias2_ &&
+           (block_size_ == 16 || block_size_ == 32 || block_size_ == 64) &&
+           metadata_[1].size(1) % 64 == 0 && metadata_[3].size(2) % 32 == 0 &&
+           batch_count() <= 65535;
+  }
+#endif
   static void check(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
       throw std::runtime_error("Hygon MoE batched GEMM failed: " +
@@ -39,6 +52,11 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
       return aligned(pairs * sizeof(int)) + aligned(pairs * d * 2) +
              aligned(pairs * h * 2);
     const size_t blocks = batch_count(), rows = blocks * block_size_;
+#ifdef WITH_HYGON_TRITON_MOE
+    if (use_grouped())
+      return aligned(pairs * d * 4) + aligned(pairs * d * 2) +
+             aligned(pairs * h * 2);
+#endif
     return aligned(blocks * 6 * sizeof(void*)) + aligned(pairs * sizeof(int)) +
            2 * aligned(rows * h * 2) + aligned(rows * d * 4) +
            aligned(rows * d * 2);
@@ -102,6 +120,35 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
       return;
     }
     const size_t blocks = batch_count(), rows = blocks * tile;
+#ifdef WITH_HYGON_TRITON_MOE
+    if (use_grouped()) {
+      using T = __nv_bfloat16;
+      const int pairs = ids.numel();
+      auto* gate = reinterpret_cast<T*>(take(size_t(pairs) * d * 4));
+      auto* act = reinterpret_cast<T*>(take(size_t(pairs) * d * 2));
+      auto* down = reinterpret_cast<T*>(take(size_t(pairs) * h * 2));
+      auto gemm = [&](const void* input, const void* w, T* output, int divisor,
+                      int n, int inner) {
+        hygon_moe::RoutedGemm(
+            input, w, output, static_cast<const int*>(sorted.data()), ex, ct,
+            pairs, w13.size(0), divisor, n, inner, tile, blocks, stream);
+      };
+      gemm(x.data(), w13.data(), gate, k, 2 * d, h);
+      hygon_moe::Activate<T><<<pairs, 256, 0, stream>>>(
+          gate, nullptr, act, d, tile, ex, ct, experts.numel(), w13.size(0));
+      // A dropped or nonlocal route has no down projection.
+      if (cudaMemsetAsync(down, 0, size_t(pairs) * h * 2, stream) !=
+          cudaSuccess)
+        throw std::runtime_error("Hygon MoE down initialization failed");
+      gemm(act, w2.data(), down, 1, h, d);
+      hygon_moe::Combine<T><<<t, 256, 0, stream>>>(
+          static_cast<T*>(out.data()), down, nullptr,
+          static_cast<const float*>(weights.data()), nullptr, ex, k, h, tile);
+      if (cudaGetLastError() != cudaSuccess)
+        throw std::runtime_error("Hygon grouped MoE launch failed");
+      return;
+    }
+#endif
     auto ptrs = reinterpret_cast<void**>(take(blocks * 6 * sizeof(void*)));
     auto inv = reinterpret_cast<int*>(take(ids.numel() * sizeof(int)));
     if (cudaMemsetAsync(inv, 0xff, ids.numel() * sizeof(int), stream) !=
