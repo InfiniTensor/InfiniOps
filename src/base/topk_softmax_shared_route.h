@@ -1,0 +1,73 @@
+#ifndef INFINI_OPS_BASE_TOPK_SOFTMAX_SHARED_ROUTE_H_
+#define INFINI_OPS_BASE_TOPK_SOFTMAX_SHARED_ROUTE_H_
+
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "data_type.h"
+#include "operator.h"
+#include "topk_softmax.h"
+
+namespace infini::ops {
+
+// TopkSoftmax that also appends an always-selected shared expert as the last
+// routing column:
+//   weights[t, 0:k] = topk softmax weights, ids[t, 0:k] = selected experts
+//   weights[t, k]   = sigmoid(shared_logits[t]), ids[t, k] = shared_expert
+// Replaces the separate MoeAppendSharedRoute launch. The top-k part reuses the
+// verified warp kernel, so its output is unchanged.
+class TopkSoftmaxSharedRoute : public Operator<TopkSoftmaxSharedRoute> {
+ public:
+  TopkSoftmaxSharedRoute(const Tensor gating_output, std::optional<Tensor> bias,
+                         std::optional<Tensor> is_padding, bool renormalize,
+                         const Tensor shared_logits, Tensor topk_weights,
+                         Tensor topk_indices, Tensor token_expert_indices,
+                         int64_t shared_expert)
+      : tokens_{gating_output.size(0)},
+        num_experts_{gating_output.size(1)},
+        topk_{topk_weights.size(1) - 1},
+        renormalize_{renormalize},
+        shared_expert_{shared_expert},
+        shared_stride_{shared_logits.stride(0)} {
+    assert(gating_output.ndim() == 2);
+    assert(topk_weights.ndim() == 2 &&
+           topk_weights.dtype() == DataType::kFloat32);
+    assert(topk_indices.ndim() == 2 &&
+           topk_indices.dtype() == DataType::kInt32);
+    assert(token_expert_indices.ndim() == 2);
+    assert(topk_weights.size(0) == tokens_ && topk_indices.size(0) == tokens_ &&
+           token_expert_indices.size(0) == tokens_);
+    assert(topk_indices.size(1) == topk_ + 1 &&
+           token_expert_indices.size(1) == topk_ + 1);
+    assert(shared_logits.ndim() == 2 && shared_logits.size(0) == tokens_ &&
+           shared_logits.size(1) == 1 && shared_logits.stride(1) == 1);
+    assert(!bias.has_value() && "the shared-route variant has no bias path");
+    assert(topk_ > 0 && topk_ <= 16 && num_experts_ <= 256);
+    for (const auto& tensor :
+         {gating_output, topk_weights, topk_indices, token_expert_indices}) {
+      assert(tensor.IsContiguous() &&
+             tensor.device() == gating_output.device());
+    }
+    assert(shared_logits.device() == gating_output.device());
+  }
+
+  virtual void operator()(const Tensor gating_output,
+                          std::optional<Tensor> bias,
+                          std::optional<Tensor> is_padding, bool renormalize,
+                          const Tensor shared_logits, Tensor topk_weights,
+                          Tensor topk_indices, Tensor token_expert_indices,
+                          int64_t shared_expert) const = 0;
+
+ protected:
+  size_t tokens_{0};
+  size_t num_experts_{0};
+  size_t topk_{0};
+  bool renormalize_{false};
+  int64_t shared_expert_{-1};
+  size_t shared_stride_{0};
+};
+
+}  // namespace infini::ops
+#endif

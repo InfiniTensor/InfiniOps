@@ -1,0 +1,63 @@
+#ifndef INFINI_OPS_BASE_PLE_PAGED_NGRAM_IDS_H_
+#define INFINI_OPS_BASE_PLE_PAGED_NGRAM_IDS_H_
+
+#include <cassert>
+#include <cstddef>
+
+#include "data_type.h"
+#include "operator.h"
+
+namespace infini::ops {
+
+// Qwen4 PLE n-gram id computation over a per-request history pool.
+// history is [state_rows, ngram_size - 1]; state_indices[request] selects the
+// row a request reads. Row 0 is the canonical fresh row (EOS padded).
+// For each token, context[0] = ids[token]; context[shift] is the token
+// `shift` positions earlier in the same request, else the request's history
+// row (EOS padded on the left). Context entries after an EOS are forced to
+// EOS. For ngram = 2..ngram_size:
+//   mixed = (u64)context[0] * multipliers[0] ^ ... ^ (u64)context[ngram-1] *
+//   multipliers[ngram-1] out[token, (ngram - 2) * heads_per_ngram + head]
+//     = floored_mod((i64)mixed, vocab_sizes[idx]) + vocab_offsets[idx]
+class PlePagedNgramIds : public Operator<PlePagedNgramIds> {
+ public:
+  PlePagedNgramIds(const Tensor ids, const Tensor history,
+                   const Tensor state_indices, const Tensor multipliers,
+                   const Tensor vocab_sizes, const Tensor vocab_offsets,
+                   Tensor out, int64_t sequence, int64_t eos_token_id,
+                   int64_t ngram_size, int64_t heads_per_ngram) {
+    const int64_t tokens = static_cast<int64_t>(ids.numel());
+    const int64_t ngram_heads = (ngram_size - 1) * heads_per_ngram;
+    assert(ngram_size >= 2 && ngram_size <= 8 && sequence > 0);
+    assert(ids.ndim() == 1 && ids.dtype() == DataType::kInt64);
+    assert(history.ndim() == 2 && history.dtype() == DataType::kInt64 &&
+           static_cast<int64_t>(history.size(1)) == ngram_size - 1);
+    assert((state_indices.dtype() == DataType::kInt32 ||
+            state_indices.dtype() == DataType::kInt64) &&
+           state_indices.ndim() == 1 &&
+           static_cast<int64_t>(state_indices.numel()) * sequence == tokens);
+    assert(multipliers.dtype() == DataType::kInt64 &&
+           static_cast<int64_t>(multipliers.numel()) >= ngram_size);
+    assert(vocab_sizes.dtype() == DataType::kInt64 &&
+           vocab_offsets.dtype() == DataType::kInt64 &&
+           static_cast<int64_t>(vocab_sizes.numel()) == ngram_heads &&
+           static_cast<int64_t>(vocab_offsets.numel()) == ngram_heads);
+    assert(out.ndim() == 2 && out.dtype() == DataType::kInt64 &&
+           static_cast<int64_t>(out.size(0)) == tokens &&
+           static_cast<int64_t>(out.size(1)) == ngram_heads);
+    for (const auto& tensor : {ids, history, state_indices, multipliers,
+                               vocab_sizes, vocab_offsets, out}) {
+      assert(tensor.device() == ids.device() && tensor.IsContiguous());
+    }
+  }
+
+  virtual void operator()(const Tensor ids, const Tensor history,
+                          const Tensor state_indices, const Tensor multipliers,
+                          const Tensor vocab_sizes, const Tensor vocab_offsets,
+                          Tensor out, int64_t sequence, int64_t eos_token_id,
+                          int64_t ngram_size,
+                          int64_t heads_per_ngram) const = 0;
+};
+
+}  // namespace infini::ops
+#endif
