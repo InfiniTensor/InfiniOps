@@ -18,8 +18,8 @@ namespace infini::ops {
 class MoeAppendSharedRoute : public Operator<MoeAppendSharedRoute> {
  public:
   MoeAppendSharedRoute(const Tensor topk_weights, const Tensor topk_ids,
-                       const Tensor shared_weight, Tensor out_weights,
-                       Tensor out_ids, int64_t shared_expert) {
+                       const Tensor shared_weight, int64_t shared_expert,
+                       Tensor out_weights, Tensor out_ids) {
     const auto tokens = topk_weights.size(0);
     const auto topk = topk_weights.size(1);
     assert(topk_weights.ndim() == 2 &&
@@ -39,8 +39,8 @@ class MoeAppendSharedRoute : public Operator<MoeAppendSharedRoute> {
   }
 
   virtual void operator()(const Tensor topk_weights, const Tensor topk_ids,
-                          const Tensor shared_weight, Tensor out_weights,
-                          Tensor out_ids, int64_t shared_expert) const = 0;
+                          const Tensor shared_weight, int64_t shared_expert,
+                          Tensor out_weights, Tensor out_ids) const = 0;
 };
 
 }  // namespace infini::ops

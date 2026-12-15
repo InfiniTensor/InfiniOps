@@ -19,8 +19,8 @@ class CudaMoeAppendSharedRoute : public MoeAppendSharedRoute {
   using MoeAppendSharedRoute::MoeAppendSharedRoute;
 
   void operator()(const Tensor topk_weights, const Tensor topk_ids,
-                  const Tensor shared_weight, Tensor out_weights,
-                  Tensor out_ids, int64_t shared_expert) const override {
+                  const Tensor shared_weight, int64_t shared_expert,
+                  Tensor out_weights, Tensor out_ids) const override {
     const int64_t tokens = static_cast<int64_t>(topk_weights.size(0));
     if (tokens == 0) return;
     auto cuda_stream =

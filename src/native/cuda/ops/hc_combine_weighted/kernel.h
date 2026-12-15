@@ -17,14 +17,14 @@ template <typename Backend>
 class CudaHcCombineWeighted : public HcCombineWeighted {
  public:
   CudaHcCombineWeighted(const Tensor hyper_input, const Tensor block_output,
-                        const Tensor injection_weight, Tensor out,
-                        size_t hidden_size, size_t hc_count)
+                        const Tensor injection_weight, size_t hidden_size,
+                        size_t hc_count, Tensor out)
       : HcCombineWeighted{hyper_input, block_output, injection_weight,
-                          out,         hidden_size,  hc_count} {}
+                          hidden_size, hc_count,     out} {}
 
   void operator()(const Tensor hyper_input, const Tensor block_output,
-                  const Tensor injection_weight, Tensor out, size_t hidden_size,
-                  size_t hc_count) const override {
+                  const Tensor injection_weight, size_t hidden_size,
+                  size_t hc_count, Tensor out) const override {
     const size_t total = num_rows_ * hc_hidden_size_;
     if (total == 0) return;
 

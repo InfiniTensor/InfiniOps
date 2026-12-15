@@ -19,9 +19,9 @@ class CudaHcUpGate : public HcUpGate {
   using HcUpGate::HcUpGate;
 
   void operator()(const Tensor down, const Tensor weight, const Tensor normed,
-                  const Tensor inject_logits, Tensor mixed_out,
-                  Tensor inject_out, size_t hidden_size,
-                  size_t hc_count) const override {
+                  const Tensor inject_logits, size_t hidden_size,
+                  size_t hc_count, Tensor mixed_out,
+                  Tensor inject_out) const override {
     const size_t outputs = rows_ * hidden_size_;
     if (outputs == 0) return;
     DispatchFunc<ReducedFloatTypes>(

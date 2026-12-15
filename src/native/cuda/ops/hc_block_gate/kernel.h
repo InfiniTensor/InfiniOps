@@ -17,15 +17,15 @@ template <typename Backend>
 class CudaHcBlockGate : public HcBlockGate {
  public:
   CudaHcBlockGate(const Tensor up, const Tensor normed,
-                  const Tensor inject_logits, Tensor mixed_out,
-                  Tensor inject_out, size_t hidden_size, size_t hc_count)
-      : HcBlockGate{up,         normed,      inject_logits, mixed_out,
-                    inject_out, hidden_size, hc_count} {}
+                  const Tensor inject_logits, size_t hidden_size,
+                  size_t hc_count, Tensor mixed_out, Tensor inject_out)
+      : HcBlockGate{up,       normed,    inject_logits, hidden_size,
+                    hc_count, mixed_out, inject_out} {}
 
   void operator()(const Tensor up, const Tensor normed,
-                  const Tensor inject_logits, Tensor mixed_out,
-                  Tensor inject_out, size_t hidden_size,
-                  size_t hc_count) const override {
+                  const Tensor inject_logits, size_t hidden_size,
+                  size_t hc_count, Tensor mixed_out,
+                  Tensor inject_out) const override {
     const size_t mixed_total = rows_ * hidden_size;
     const size_t inject_total = rows_ * hc_count;
     const size_t total =

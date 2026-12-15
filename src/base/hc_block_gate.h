@@ -19,8 +19,8 @@ namespace infini::ops {
 class HcBlockGate : public Operator<HcBlockGate> {
  public:
   HcBlockGate(const Tensor up, const Tensor normed, const Tensor inject_logits,
-              Tensor mixed_out, Tensor inject_out, size_t hidden_size,
-              size_t hc_count)
+              size_t hidden_size, size_t hc_count, Tensor mixed_out,
+              Tensor inject_out)
       : rows_{up.numel() / (hidden_size * hc_count)},
         hidden_size_{hidden_size},
         hc_count_{hc_count},
@@ -56,9 +56,9 @@ class HcBlockGate : public Operator<HcBlockGate> {
   // Scalars are part of the call signature as well, so generated Call
   // entries accept the same argument list InfiniLM submits.
   virtual void operator()(const Tensor up, const Tensor normed,
-                          const Tensor inject_logits, Tensor mixed_out,
-                          Tensor inject_out, size_t hidden_size,
-                          size_t hc_count) const = 0;
+                          const Tensor inject_logits, size_t hidden_size,
+                          size_t hc_count, Tensor mixed_out,
+                          Tensor inject_out) const = 0;
 
  protected:
   size_t rows_{0};

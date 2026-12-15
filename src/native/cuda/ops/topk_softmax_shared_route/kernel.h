@@ -20,10 +20,10 @@ class CudaTopkSoftmaxSharedRoute : public TopkSoftmaxSharedRoute {
   using TopkSoftmaxSharedRoute::TopkSoftmaxSharedRoute;
 
   void operator()(const Tensor gating_output, std::optional<Tensor> bias,
-                  std::optional<Tensor> is_padding, bool renormalize,
-                  const Tensor shared_logits, Tensor topk_weights,
-                  Tensor topk_indices, Tensor token_expert_indices,
-                  int64_t shared_expert) const override {
+                  std::optional<Tensor> is_padding, const Tensor shared_logits,
+                  bool renormalize, int64_t shared_expert, Tensor topk_weights,
+                  Tensor topk_indices,
+                  Tensor token_expert_indices) const override {
     if (tokens_ == 0) return;
     auto stream = static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
     const float softcap = TopkSoftmaxConfig::SoftcapFrom(*config_ptr_);

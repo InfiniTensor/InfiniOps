@@ -23,14 +23,19 @@ class Operator<MoeDecodeDense, Device::Type::kNvidia> : public MoeDecodeDense {
 
   bool capture_safe() const override { return true; }
 
-  void operator()(Tensor out, const Tensor hidden, const Tensor w13,
-                  const Tensor w2, const Tensor topk_weights,
-                  const Tensor topk_ids, Tensor act) const override {
+  void operator()(const Tensor hidden, const Tensor w13, const Tensor w2,
+                  const Tensor topk_weights, const Tensor topk_ids, Tensor out,
+                  Tensor act) const override {
     const int64_t tokens = static_cast<int64_t>(hidden.size(0));
     const int64_t hidden_size = static_cast<int64_t>(hidden.size(1));
     const int64_t intermediate = static_cast<int64_t>(w2.size(2));
     const int64_t topk = static_cast<int64_t>(topk_ids.size(1));
     const int64_t experts = static_cast<int64_t>(w13.size(0));
+    if (hidden_size % 256 != 0 || intermediate % 256 != 0) {
+      throw std::invalid_argument(
+          "CUDA MoeDecodeDense requires hidden and intermediate dimensions "
+          "divisible by 256");
+    }
     if (tokens == 0) return;
     const size_t shared =
         static_cast<size_t>(hidden_size) * hidden.element_size();

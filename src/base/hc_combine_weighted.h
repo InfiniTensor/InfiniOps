@@ -15,8 +15,8 @@ namespace infini::ops {
 class HcCombineWeighted : public Operator<HcCombineWeighted> {
  public:
   HcCombineWeighted(const Tensor hyper_input, const Tensor block_output,
-                    const Tensor injection_weight, Tensor out,
-                    size_t hidden_size, size_t hc_count)
+                    const Tensor injection_weight, size_t hidden_size,
+                    size_t hc_count, Tensor out)
       : num_rows_{hyper_input.numel() / (hc_count * hidden_size)},
         hidden_size_{hidden_size},
         hc_count_{hc_count},
@@ -31,8 +31,8 @@ class HcCombineWeighted : public Operator<HcCombineWeighted> {
   // Scalars are part of the call signature as well, so generated Call
   // entries accept the same argument list InfiniLM submits.
   virtual void operator()(const Tensor hyper_input, const Tensor block_output,
-                          const Tensor injection_weight, Tensor out,
-                          size_t hidden_size, size_t hc_count) const = 0;
+                          const Tensor injection_weight, size_t hidden_size,
+                          size_t hc_count, Tensor out) const = 0;
 
  protected:
   size_t num_rows_{0};

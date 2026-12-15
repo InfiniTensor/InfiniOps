@@ -21,7 +21,7 @@ class PlePagedDepthwiseConv1d : public Operator<PlePagedDepthwiseConv1d> {
  public:
   PlePagedDepthwiseConv1d(const Tensor input, const Tensor weight, Tensor state,
                           const Tensor init_indices, const Tensor final_indices,
-                          Tensor out, int64_t dilation) {
+                          int64_t dilation, Tensor out) {
     assert(input.ndim() == 3 && weight.ndim() == 3 && weight.size(1) == 1 &&
            weight.size(0) == input.size(2) && dilation > 0 &&
            weight.size(2) >= 2);
@@ -46,7 +46,7 @@ class PlePagedDepthwiseConv1d : public Operator<PlePagedDepthwiseConv1d> {
 
   virtual void operator()(const Tensor input, const Tensor weight, Tensor state,
                           const Tensor init_indices, const Tensor final_indices,
-                          Tensor out, int64_t dilation) const = 0;
+                          int64_t dilation, Tensor out) const = 0;
 };
 
 }  // namespace infini::ops

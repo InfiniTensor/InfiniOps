@@ -20,8 +20,8 @@ class CudaHcCombineWeightedRmsNorm : public HcCombineWeightedRmsNorm {
 
   void operator()(const Tensor hyper_input, const Tensor block_output,
                   const Tensor injection_weight, const Tensor weight,
-                  Tensor combined, Tensor normed, size_t hidden_size,
-                  size_t hc_count, double eps) const override {
+                  size_t hidden_size, size_t hc_count, double eps,
+                  Tensor combined, Tensor normed) const override {
     const size_t num_groups = num_rows_ * hc_count_;
     if (num_groups == 0) return;
 

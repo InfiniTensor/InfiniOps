@@ -16,9 +16,9 @@ namespace infini::ops {
 template <typename Backend>
 class CudaGroupedRmsNorm : public GroupedRmsNorm {
  public:
-  CudaGroupedRmsNorm(const Tensor input, const Tensor weight, Tensor out,
-                     double eps, size_t group_size)
-      : GroupedRmsNorm{input, weight, out, eps, group_size}, block_size_{256} {
+  CudaGroupedRmsNorm(const Tensor input, const Tensor weight, double eps,
+                     size_t group_size, Tensor out)
+      : GroupedRmsNorm{input, weight, eps, group_size, out}, block_size_{256} {
     // For contiguous tensors, we can launch one block per group.
     if (is_input_contiguous_ && is_out_contiguous_) {
       return;
@@ -28,8 +28,8 @@ class CudaGroupedRmsNorm : public GroupedRmsNorm {
         "GroupedRmsNorm currently supports contiguous tensors only");
   }
 
-  void operator()(const Tensor input, const Tensor weight, Tensor out,
-                  double eps, size_t group_size) const override {
+  void operator()(const Tensor input, const Tensor weight, double eps,
+                  size_t group_size, Tensor out) const override {
     if (output_size_ == 0) return;
 
     const size_t num_groups = output_size_ / group_size_;

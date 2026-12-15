@@ -18,8 +18,8 @@ class CudaPlePagedNgramIds : public PlePagedNgramIds {
   void operator()(const Tensor ids, const Tensor history,
                   const Tensor state_indices, const Tensor multipliers,
                   const Tensor vocab_sizes, const Tensor vocab_offsets,
-                  Tensor out, int64_t sequence, int64_t eos_token_id,
-                  int64_t ngram_size, int64_t heads_per_ngram) const override {
+                  int64_t sequence, int64_t eos_token_id, int64_t ngram_size,
+                  int64_t heads_per_ngram, Tensor out) const override {
     const int64_t tokens = static_cast<int64_t>(ids.numel());
     if (tokens == 0) return;
     constexpr int kBlockSize = 256;

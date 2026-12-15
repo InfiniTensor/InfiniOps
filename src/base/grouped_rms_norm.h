@@ -16,8 +16,8 @@ namespace infini::ops {
 // to standard RMSNorm w' = 1 + w before calling this operator.
 class GroupedRmsNorm : public Operator<GroupedRmsNorm> {
  public:
-  GroupedRmsNorm(const Tensor input, const Tensor weight, Tensor out,
-                 double eps, size_t group_size)
+  GroupedRmsNorm(const Tensor input, const Tensor weight, double eps,
+                 size_t group_size, Tensor out)
       : ndim_{out.ndim()},
         output_size_{out.numel()},
         normalized_size_{out.shape().back()},
@@ -46,8 +46,8 @@ class GroupedRmsNorm : public Operator<GroupedRmsNorm> {
            "GroupedRmsNorm supports float16, bfloat16, and float32 only");
   }
 
-  virtual void operator()(const Tensor input, const Tensor weight, Tensor out,
-                          double eps, size_t group_size) const = 0;
+  virtual void operator()(const Tensor input, const Tensor weight, double eps,
+                          size_t group_size, Tensor out) const = 0;
 
  protected:
   Tensor::Size ndim_{0};

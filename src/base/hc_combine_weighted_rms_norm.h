@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <cstddef>
+#include <stdexcept>
 
 #include "data_type.h"
 #include "operator.h"
@@ -22,8 +23,8 @@ class HcCombineWeightedRmsNorm : public Operator<HcCombineWeightedRmsNorm> {
  public:
   HcCombineWeightedRmsNorm(const Tensor hyper_input, const Tensor block_output,
                            const Tensor injection_weight, const Tensor weight,
-                           Tensor combined, Tensor normed, size_t hidden_size,
-                           size_t hc_count, double eps)
+                           size_t hidden_size, size_t hc_count, double eps,
+                           Tensor combined, Tensor normed)
       : num_rows_{hyper_input.numel() / (hc_count * hidden_size)},
         hidden_size_{hidden_size},
         hc_count_{hc_count},
@@ -33,7 +34,12 @@ class HcCombineWeightedRmsNorm : public Operator<HcCombineWeightedRmsNorm> {
     assert(hyper_input.shape().back() == hc_hidden_size_);
     assert(block_output.shape().back() == hidden_size_);
     assert(injection_weight.shape().back() == hc_count);
-    assert(weight.ndim() == 1 && weight.size(0) == hidden_size_);
+    if (weight.ndim() != 1 || weight.size(0) != hc_hidden_size_ ||
+        weight.dtype() != dtype_) {
+      throw std::invalid_argument(
+          "HcCombineWeightedRmsNorm needs one weight per HC channel, matching "
+          "input dtype");
+    }
     assert(combined.shape() == hyper_input.shape());
     assert(normed.shape() == hyper_input.shape());
     assert(hyper_input.dtype() == block_output.dtype() &&
@@ -48,8 +54,8 @@ class HcCombineWeightedRmsNorm : public Operator<HcCombineWeightedRmsNorm> {
 
   virtual void operator()(const Tensor hyper_input, const Tensor block_output,
                           const Tensor injection_weight, const Tensor weight,
-                          Tensor combined, Tensor normed, size_t hidden_size,
-                          size_t hc_count, double eps) const = 0;
+                          size_t hidden_size, size_t hc_count, double eps,
+                          Tensor combined, Tensor normed) const = 0;
 
  protected:
   size_t num_rows_{0};

@@ -15,19 +15,18 @@ namespace infini::ops {
 // with e_r = topk_ids[t, r]; routes outside [0, E) contribute nothing.
 // w13 is [E, 2I, H] (gate rows first, then up rows) and w2 is [E, H, I],
 // both row-major like the checkpoint. act is caller-owned scratch [T, K, I].
-// hidden and intermediate must be multiples of 256.
 class MoeDecodeDense : public Operator<MoeDecodeDense> {
  public:
-  MoeDecodeDense(Tensor out, const Tensor hidden, const Tensor w13,
-                 const Tensor w2, const Tensor topk_weights,
-                 const Tensor topk_ids, Tensor act) {
+  MoeDecodeDense(const Tensor hidden, const Tensor w13, const Tensor w2,
+                 const Tensor topk_weights, const Tensor topk_ids, Tensor out,
+                 Tensor act) {
     const auto tokens = hidden.size(0), hidden_size = hidden.size(1);
     const auto experts = w13.size(0), intermediate = w2.size(2);
     const auto topk = topk_ids.size(1);
     assert(hidden.ndim() == 2 && w13.ndim() == 3 && w2.ndim() == 3 &&
            topk_weights.ndim() == 2 && topk_ids.ndim() == 2);
-    assert(hidden_size != 0 && hidden_size % 256 == 0);
-    assert(intermediate != 0 && intermediate % 256 == 0);
+    assert(hidden_size != 0);
+    assert(intermediate != 0);
     assert(w13.size(1) == 2 * intermediate && w13.size(2) == hidden_size);
     assert(w2.size(0) == experts && w2.size(1) == hidden_size);
     assert(topk_weights.size(0) == tokens && topk_ids.size(0) == tokens &&
@@ -46,9 +45,10 @@ class MoeDecodeDense : public Operator<MoeDecodeDense> {
     }
   }
 
-  virtual void operator()(Tensor out, const Tensor hidden, const Tensor w13,
+  virtual void operator()(const Tensor hidden, const Tensor w13,
                           const Tensor w2, const Tensor topk_weights,
-                          const Tensor topk_ids, Tensor act) const = 0;
+                          const Tensor topk_ids, Tensor out,
+                          Tensor act) const = 0;
 };
 
 }  // namespace infini::ops

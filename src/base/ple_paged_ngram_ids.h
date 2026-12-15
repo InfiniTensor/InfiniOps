@@ -24,8 +24,8 @@ class PlePagedNgramIds : public Operator<PlePagedNgramIds> {
   PlePagedNgramIds(const Tensor ids, const Tensor history,
                    const Tensor state_indices, const Tensor multipliers,
                    const Tensor vocab_sizes, const Tensor vocab_offsets,
-                   Tensor out, int64_t sequence, int64_t eos_token_id,
-                   int64_t ngram_size, int64_t heads_per_ngram) {
+                   int64_t sequence, int64_t eos_token_id, int64_t ngram_size,
+                   int64_t heads_per_ngram, Tensor out) {
     const int64_t tokens = static_cast<int64_t>(ids.numel());
     const int64_t ngram_heads = (ngram_size - 1) * heads_per_ngram;
     assert(ngram_size >= 2 && ngram_size <= 8 && sequence > 0);
@@ -54,9 +54,9 @@ class PlePagedNgramIds : public Operator<PlePagedNgramIds> {
   virtual void operator()(const Tensor ids, const Tensor history,
                           const Tensor state_indices, const Tensor multipliers,
                           const Tensor vocab_sizes, const Tensor vocab_offsets,
-                          Tensor out, int64_t sequence, int64_t eos_token_id,
-                          int64_t ngram_size,
-                          int64_t heads_per_ngram) const = 0;
+                          int64_t sequence, int64_t eos_token_id,
+                          int64_t ngram_size, int64_t heads_per_ngram,
+                          Tensor out) const = 0;
 };
 
 }  // namespace infini::ops

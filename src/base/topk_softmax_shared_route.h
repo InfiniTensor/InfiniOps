@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 
 #include "data_type.h"
 #include "operator.h"
@@ -21,17 +22,37 @@ namespace infini::ops {
 class TopkSoftmaxSharedRoute : public Operator<TopkSoftmaxSharedRoute> {
  public:
   TopkSoftmaxSharedRoute(const Tensor gating_output, std::optional<Tensor> bias,
-                         std::optional<Tensor> is_padding, bool renormalize,
-                         const Tensor shared_logits, Tensor topk_weights,
-                         Tensor topk_indices, Tensor token_expert_indices,
-                         int64_t shared_expert)
-      : tokens_{gating_output.size(0)},
-        num_experts_{gating_output.size(1)},
-        topk_{topk_weights.size(1) - 1},
-        renormalize_{renormalize},
-        shared_expert_{shared_expert},
-        shared_stride_{shared_logits.stride(0)} {
-    assert(gating_output.ndim() == 2);
+                         std::optional<Tensor> is_padding,
+                         const Tensor shared_logits, bool renormalize,
+                         int64_t shared_expert, Tensor topk_weights,
+                         Tensor topk_indices, Tensor token_expert_indices)
+      : renormalize_{renormalize}, shared_expert_{shared_expert} {
+    if (gating_output.ndim() != 2 || topk_weights.ndim() != 2 ||
+        topk_weights.size(1) < 2 || shared_logits.ndim() != 2 ||
+        shared_logits.size(0) != gating_output.size(0) ||
+        shared_logits.size(1) != 1 || shared_logits.stride(1) != 1 ||
+        shared_logits.stride(0) < 0 ||
+        shared_logits.device() != gating_output.device() ||
+        shared_logits.dtype() != gating_output.dtype()) {
+      throw std::invalid_argument(
+          "TopkSoftmaxSharedRoute requires matching shared logits [tokens, 1]");
+    }
+    tokens_ = gating_output.size(0);
+    num_experts_ = gating_output.size(1);
+    topk_ = topk_weights.size(1) - 1;
+    shared_stride_ = static_cast<size_t>(shared_logits.stride(0));
+    if (token_expert_indices.dtype() != DataType::kInt32) {
+      throw std::invalid_argument(
+          "TopkSoftmaxSharedRoute requires int32 token_expert_indices");
+    }
+    if (is_padding &&
+        (is_padding->device() != gating_output.device() ||
+         is_padding->dtype() != DataType::kBool || is_padding->ndim() != 1 ||
+         is_padding->numel() != tokens_ || !is_padding->IsContiguous())) {
+      throw std::invalid_argument(
+          "TopkSoftmaxSharedRoute requires contiguous bool is_padding [tokens] "
+          "on the input device");
+    }
     assert(topk_weights.ndim() == 2 &&
            topk_weights.dtype() == DataType::kFloat32);
     assert(topk_indices.ndim() == 2 &&
@@ -41,8 +62,6 @@ class TopkSoftmaxSharedRoute : public Operator<TopkSoftmaxSharedRoute> {
            token_expert_indices.size(0) == tokens_);
     assert(topk_indices.size(1) == topk_ + 1 &&
            token_expert_indices.size(1) == topk_ + 1);
-    assert(shared_logits.ndim() == 2 && shared_logits.size(0) == tokens_ &&
-           shared_logits.size(1) == 1 && shared_logits.stride(1) == 1);
     assert(!bias.has_value() && "the shared-route variant has no bias path");
     assert(topk_ > 0 && topk_ <= 16 && num_experts_ <= 256);
     for (const auto& tensor :
@@ -50,15 +69,15 @@ class TopkSoftmaxSharedRoute : public Operator<TopkSoftmaxSharedRoute> {
       assert(tensor.IsContiguous() &&
              tensor.device() == gating_output.device());
     }
-    assert(shared_logits.device() == gating_output.device());
   }
 
   virtual void operator()(const Tensor gating_output,
                           std::optional<Tensor> bias,
-                          std::optional<Tensor> is_padding, bool renormalize,
-                          const Tensor shared_logits, Tensor topk_weights,
-                          Tensor topk_indices, Tensor token_expert_indices,
-                          int64_t shared_expert) const = 0;
+                          std::optional<Tensor> is_padding,
+                          const Tensor shared_logits, bool renormalize,
+                          int64_t shared_expert, Tensor topk_weights,
+                          Tensor topk_indices,
+                          Tensor token_expert_indices) const = 0;
 
  protected:
   size_t tokens_{0};

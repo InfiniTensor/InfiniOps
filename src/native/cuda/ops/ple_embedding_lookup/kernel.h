@@ -18,11 +18,17 @@ class CudaPleEmbeddingLookup : public PleEmbeddingLookup {
  public:
   using PleEmbeddingLookup::PleEmbeddingLookup;
 
-  void operator()(const Tensor ids, const Tensor shard_ptrs,
+  void operator()(const Tensor ids, const std::vector<Tensor> shards,
                   int64_t rows_per_shard, int64_t first_shard,
                   Tensor out) const override {
     const int64_t pairs = static_cast<int64_t>(ids.numel());
-    const int64_t num_shards = static_cast<int64_t>(shard_ptrs.numel());
+    const int64_t num_shards = static_cast<int64_t>(shards.size());
+    PleShardViews views{};
+    if (shards.size() > sizeof(views.data) / sizeof(views.data[0])) {
+      throw std::invalid_argument(
+          "CUDA PleEmbeddingLookup supports up to 128 local shards");
+    }
+    for (size_t i = 0; i < shards.size(); ++i) views.data[i] = shards[i].data();
     if (pairs == 0) return;
     const int64_t head_dim = static_cast<int64_t>(out.size(1) / ids.size(1));
     int block_size = RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
@@ -37,8 +43,7 @@ class CudaPleEmbeddingLookup : public PleEmbeddingLookup {
           PleEmbeddingLookupKernel<T, kBlockSize>
               <<<grid, kBlockSize, 0, cuda_stream>>>(
                   reinterpret_cast<T*>(out.data()),
-                  reinterpret_cast<const int64_t*>(ids.data()),
-                  reinterpret_cast<const int64_t*>(shard_ptrs.data()),
+                  reinterpret_cast<const int64_t*>(ids.data()), views,
                   rows_per_shard, first_shard, num_shards, pairs, head_dim);
         });
   }

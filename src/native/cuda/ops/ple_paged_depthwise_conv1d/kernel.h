@@ -20,7 +20,7 @@ class CudaPlePagedDepthwiseConv1d : public PlePagedDepthwiseConv1d {
 
   void operator()(const Tensor input, const Tensor weight, Tensor state,
                   const Tensor init_indices, const Tensor final_indices,
-                  Tensor out, int64_t dilation) const override {
+                  int64_t dilation, Tensor out) const override {
     const int64_t sequence = static_cast<int64_t>(input.size(1));
     const int64_t channels = static_cast<int64_t>(input.size(2));
     const int64_t kernel = static_cast<int64_t>(weight.size(2));

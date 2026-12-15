@@ -22,8 +22,8 @@ namespace infini::ops {
 class HcUpGate : public Operator<HcUpGate> {
  public:
   HcUpGate(const Tensor down, const Tensor weight, const Tensor normed,
-           const Tensor inject_logits, Tensor mixed_out, Tensor inject_out,
-           size_t hidden_size, size_t hc_count)
+           const Tensor inject_logits, size_t hidden_size, size_t hc_count,
+           Tensor mixed_out, Tensor inject_out)
       : rows_{down.numel() / down.size(-1)},
         hidden_size_{hidden_size},
         hc_count_{hc_count},
@@ -70,8 +70,8 @@ class HcUpGate : public Operator<HcUpGate> {
 
   virtual void operator()(const Tensor down, const Tensor weight,
                           const Tensor normed, const Tensor inject_logits,
-                          Tensor mixed_out, Tensor inject_out,
-                          size_t hidden_size, size_t hc_count) const = 0;
+                          size_t hidden_size, size_t hc_count, Tensor mixed_out,
+                          Tensor inject_out) const = 0;
 
  protected:
   size_t rows_{0};
