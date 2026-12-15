@@ -482,6 +482,11 @@ if(WITH_CAMBRICON)
 endif()
 
 if(WITH_ASCEND)
+    set(INFINI_ASCEND_QK_LIBRARY "" CACHE FILEPATH "Optional AscendC QK decode archive")
+    if(INFINI_ASCEND_QK_LIBRARY)
+        target_compile_definitions(infiniops PRIVATE INFINI_ASCEND_QK_DECODE=1)
+        target_link_libraries(infiniops PRIVATE "-Wl,--whole-archive" "${INFINI_ASCEND_QK_LIBRARY}" "-Wl,--no-whole-archive")
+    endif()
     # ASCEND_HOME is set by the top-level CMakeLists.txt.
     file(GLOB_RECURSE ASCEND_SOURCES CONFIGURE_DEPENDS
         "native/ascend/*.cc"
