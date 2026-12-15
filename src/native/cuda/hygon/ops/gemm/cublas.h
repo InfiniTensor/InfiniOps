@@ -14,11 +14,14 @@ class Operator<Gemm, Device::Type::kHygon>
   bool capture_safe() const override { return true; }
 
  protected:
-  Blas<Device::Type::kHygon>::BlasHandle GetHandle() const override { return handle_; }
+  Blas<Device::Type::kHygon>::BlasHandle GetHandle() const override {
+    return handle_;
+  }
 
  private:
   // Resolve the per-thread BLAS handle before stream capture begins.
-  Blas<Device::Type::kHygon>::BlasHandle handle_ = BlasGemm<Blas<Device::Type::kHygon>>::GetHandle();
+  Blas<Device::Type::kHygon>::BlasHandle handle_ =
+      BlasGemm<Blas<Device::Type::kHygon>>::GetHandle();
 };
 
 }  // namespace infini::ops
