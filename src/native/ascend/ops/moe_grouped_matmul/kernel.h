@@ -25,7 +25,14 @@ class Operator<MoeGroupedMatmul, Device::Type::kAscend, 0>
            (dtype == DataType::kBFloat16 || dtype == DataType::kFloat16) &&
            input.ndim() == 2 && input.IsContiguous() &&
            weight.device() == device && weight.dtype() == dtype &&
-           weight.ndim() == 3 && weight.IsContiguous() &&
+           weight.ndim() == 3 &&
+           // A packed [expert, in, out] allocation may be supplied as
+           // a transposed view. BuildAclTensor swaps the last axes back.
+           (weight.IsContiguous() ||
+            (weight.strides()[1] == 1 &&
+             weight.strides()[2] == static_cast<int64_t>(weight.size(1)) &&
+             weight.strides()[0] ==
+                 static_cast<int64_t>(weight.size(1) * weight.size(2)))) &&
            weight.size(0) > 0 && weight.size(1) > 0 && weight.size(2) > 0 &&
            group_counts.device() == device &&
            group_counts.dtype() == DataType::kInt64 &&
