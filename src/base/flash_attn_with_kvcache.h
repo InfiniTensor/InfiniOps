@@ -45,7 +45,8 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
 
   static bool SupportsPageSize(const Tensor cache) {
     return cache.size(1) % 256 == 0 ||
-           (cache.device().type() == Device::Type::kHygon && cache.size(1) == 64);
+           (cache.device().type() == Device::Type::kHygon &&
+            cache.size(1) == 64);
   }
 
   // Common metadata contract only; each provider retains its own qualification.
