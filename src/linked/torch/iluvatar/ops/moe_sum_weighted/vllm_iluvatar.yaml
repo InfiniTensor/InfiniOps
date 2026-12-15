@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::perf::moe_sum(at::Tensor&, at::Tensor const&, std::optional<at::Tensor>, std::optional<at::Tensor>, double, double)

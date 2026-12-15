@@ -13,6 +13,7 @@ template <>
 class Operator<FusedAddRmsNorm, Device::Type::kIluvatar>
     : public CudaFusedAddRmsNorm<Runtime<Device::Type::kIluvatar>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaFusedAddRmsNorm<
       Runtime<Device::Type::kIluvatar>>::CudaFusedAddRmsNorm;
 };

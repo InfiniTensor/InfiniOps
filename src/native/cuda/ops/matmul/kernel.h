@@ -18,6 +18,7 @@ namespace cuda_matmul_detail {
 
 inline constexpr std::size_t kMaxMatmulRank = 16;
 inline constexpr unsigned int kMatmulBlockSize = 256;
+inline constexpr unsigned int kMatmulOutputsPerBlock = 16;
 
 struct Layout {
   std::size_t input_shape[kMaxMatmulRank]{};
@@ -101,41 +102,45 @@ __global__ void MatmulKernel(T* __restrict__ out, const T* __restrict__ input,
                              cuda_matmul_detail::Layout layout) {
   namespace detail = cuda_matmul_detail;
 
-  const std::size_t output_index = blockIdx.x;
-  if (output_index >= layout.output_size) return;
-
-  float sum = 0.0F;
-  std::size_t coordinates[detail::kMaxMatmulRank]{};
-  std::size_t flat_index = output_index;
-  for (std::size_t axis = layout.out_rank; axis-- > 0;) {
-    coordinates[axis] = flat_index % layout.out_shape[axis];
-    flat_index /= layout.out_shape[axis];
-  }
-
-  for (std::size_t contraction_index = threadIdx.x;
-       contraction_index < layout.contraction_size;
-       contraction_index += blockDim.x) {
-    const auto input_value = Caster<kDev>::template Cast<float>(
-        input[layout.InputOffset(coordinates, contraction_index)]);
-    const auto other_value = Caster<kDev>::template Cast<float>(
-        other[layout.OtherOffset(coordinates, contraction_index)]);
-    sum += input_value * other_value;
-  }
-
-  __shared__ float partial[detail::kMatmulBlockSize];
-  partial[threadIdx.x] = sum;
-  __syncthreads();
-
-  for (std::size_t stride = blockDim.x / 2; stride > 0; stride /= 2) {
-    if (threadIdx.x < stride) {
-      partial[threadIdx.x] += partial[threadIdx.x + stride];
+  const std::size_t block_output_start =
+      static_cast<std::size_t>(blockIdx.x) * detail::kMatmulOutputsPerBlock;
+  for (unsigned int output_slot = 0;
+       output_slot < detail::kMatmulOutputsPerBlock; ++output_slot) {
+    const std::size_t output_index = block_output_start + output_slot;
+    if (output_index >= layout.output_size) return;
+    float sum = 0.0F;
+    std::size_t coordinates[detail::kMaxMatmulRank]{};
+    std::size_t flat_index = output_index;
+    for (std::size_t axis = layout.out_rank; axis-- > 0;) {
+      coordinates[axis] = flat_index % layout.out_shape[axis];
+      flat_index /= layout.out_shape[axis];
     }
-    __syncthreads();
-  }
 
-  if (threadIdx.x == 0) {
-    out[layout.OutputOffset(coordinates)] =
-        Caster<kDev>::template Cast<T>(partial[0]);
+    for (std::size_t contraction_index = threadIdx.x;
+         contraction_index < layout.contraction_size;
+         contraction_index += blockDim.x) {
+      const auto input_value = Caster<kDev>::template Cast<float>(
+          input[layout.InputOffset(coordinates, contraction_index)]);
+      const auto other_value = Caster<kDev>::template Cast<float>(
+          other[layout.OtherOffset(coordinates, contraction_index)]);
+      sum += input_value * other_value;
+    }
+
+    __shared__ float partial[detail::kMatmulBlockSize];
+    partial[threadIdx.x] = sum;
+    __syncthreads();
+
+    for (std::size_t stride = blockDim.x / 2; stride > 0; stride /= 2) {
+      if (threadIdx.x < stride) {
+        partial[threadIdx.x] += partial[threadIdx.x + stride];
+      }
+      __syncthreads();
+    }
+
+    if (threadIdx.x == 0) {
+      out[layout.OutputOffset(coordinates)] =
+          Caster<kDev>::template Cast<T>(partial[0]);
+    }
   }
 }
 
@@ -190,8 +195,13 @@ class CudaMatmul : public Matmul {
         out_type_,
         [&](auto tag) {
           using T = typename decltype(tag)::type;
+          const auto output_size =
+              static_cast<std::size_t>(layout_.output_size);
+          const auto output_blocks =
+              (output_size + cuda_matmul_detail::kMatmulOutputsPerBlock - 1) /
+              cuda_matmul_detail::kMatmulOutputsPerBlock;
           MatmulKernel<Backend::kDeviceType, T>
-              <<<static_cast<unsigned int>(layout_.output_size),
+              <<<static_cast<unsigned int>(output_blocks),
                  cuda_matmul_detail::kMatmulBlockSize, 0, stream>>>(
                   static_cast<T*>(out.data()),
                   static_cast<const T*>(input.data()),
