@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_NVIDIA_MUL_KERNEL_H_
 #define INFINI_OPS_NVIDIA_MUL_KERNEL_H_
 
+#include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/ops/mul/scalar.h"
 #include "native/cuda/ops/mul/scalar_provider.h"
 
