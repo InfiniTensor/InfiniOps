@@ -3,6 +3,7 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <climits>
 #include <string>
 
@@ -32,8 +33,8 @@ __device__ inline float history(const T* state, const T* qkv, int64_t pos,
                    static_cast<ptrdiff_t>(channel) * p.strides[0][2];
   return static_cast<float>(qkv[off]);
 }
-// Port of baseline InfiniCore-0.2.9 causal_conv1d_k4_kernel. One thread per
-// request/channel reads the entire sequence before committing its final state.
+// Split long sequences across CTAs. Only tile zero reads the old history
+// and commits the final state, including for in-place state updates.
 template <typename T>
 __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
                        const void* cu, const void* initial,
@@ -65,7 +66,11 @@ __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
   const auto base = static_cast<ptrdiff_t>(read) * p.strides[2][0] +
                     static_cast<ptrdiff_t>(channel) * p.strides[2][1];
   const auto wb = static_cast<ptrdiff_t>(channel) * p.strides[1][0];
-  for (int64_t t = 0; t < length; ++t) {
+  const int64_t tile = max(4LL, 1LL + (length - 1) / gridDim.z);
+  const int64_t first = tile * blockIdx.z;
+  const int64_t last =
+      min(static_cast<long long>(length), static_cast<long long>(first + tile));
+  for (int64_t t = first; t < last; ++t) {
     float acc = static_cast<float>(weight[wb]) *
                     history(state, qkv, t, begin, batch, channel, base, p) +
                 static_cast<float>(weight[wb + p.strides[1][2]]) *
@@ -88,6 +93,7 @@ __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
     const float sig = __frcp_rn(__fadd_rn(1.0f, __expf(-rounded)));
     out[off] = static_cast<T>(__fmul_rn(rounded, sig));
   }
+  if (blockIdx.z != 0) return;
   T* target = final_indices ? state : final_state;
   const int stride_index = final_indices ? 2 : 8;
   const auto target_base =
@@ -205,9 +211,13 @@ class Operator<CausalConv1d, Device::Type::kNvidia> : public CausalConv1d {
       return v[i] ? const_cast<void*>(v[i]->data()) : nullptr;
     };
     constexpr unsigned int kThreads = 128;
+    const auto avg = pointer(4) ? tokens_ / requests_ : tokens_;
+    const auto tiles =
+        static_cast<unsigned int>(std::min<size_t>(128, 1 + avg / 8));
     const dim3 grid(
         static_cast<unsigned int>(requests_),
-        static_cast<unsigned int>((channels_ + kThreads - 1) / kThreads), 1);
+        static_cast<unsigned int>((channels_ + kThreads - 1) / kThreads),
+        tiles);
     const auto stream = static_cast<cudaStream_t>(stream_ ? stream_ : nullptr);
     causal_conv1d_detail::kernel<T><<<grid, kThreads, 0, stream>>>(
         static_cast<const T*>(pointer(0)), static_cast<const T*>(pointer(1)),

@@ -25,7 +25,9 @@ class CudaRmsNormGateMul : public RmsNormGateMul {
         static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
     const uint32_t rows = static_cast<uint32_t>(input.size(0));
     const int block_size =
-        RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
+        Backend::kDeviceType == Device::Type::kNvidia && input.size(1) == 128
+            ? 128
+            : RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
 
     DispatchFunc<ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>,
                  ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>,

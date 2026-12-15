@@ -11,14 +11,12 @@ namespace infini::ops {
 // One warp per (row, output channel). The contraction is 256 wide, so each
 // lane owns eight elements of every group row: one 16-byte load per group.
 template <typename T, int kWarpsPerBlock>
-__global__ void HcUpGateKernel(T* __restrict__ mixed, T* __restrict__ inject,
-                               const T* __restrict__ down,
-                               const T* __restrict__ weight,
-                               const T* __restrict__ normed,
-                               const T* __restrict__ inject_logits, size_t rows,
-                               size_t hidden_size, size_t hc_count,
-                               size_t lowrank, size_t down_row_stride,
-                               size_t inject_row_stride) {
+__device__ __forceinline__ void HcUpGateImpl(
+    T* __restrict__ mixed, T* __restrict__ inject, const T* __restrict__ down,
+    const T* __restrict__ weight, const T* __restrict__ normed,
+    const T* __restrict__ inject_logits, size_t rows, size_t hidden_size,
+    size_t hc_count, size_t lowrank, size_t down_row_stride,
+    size_t inject_row_stride) {
   const size_t warp =
       static_cast<size_t>(blockIdx.x) * kWarpsPerBlock + (threadIdx.x >> 5);
   const int lane = threadIdx.x & 31;
@@ -95,6 +93,25 @@ __global__ void HcUpGateKernel(T* __restrict__ mixed, T* __restrict__ inject,
           2.0f / (1.0f + expf(-logit)));
     }
   }
+}
+
+template <typename T, int kWarpsPerBlock>
+__global__ void HcUpGateKernel(T* mixed, T* inject, const T* down,
+                               const T* weight, const T* normed,
+                               const T* inject_logits, size_t rows,
+                               size_t hidden_size, size_t hc_count,
+                               size_t lowrank, size_t down_row_stride,
+                               size_t inject_row_stride) {
+  // Constant bounds keep all four dot products in registers during decode.
+  if (rows <= 8 && hidden_size == 2048 && hc_count == 4 && lowrank == 256) {
+    HcUpGateImpl<T, kWarpsPerBlock>(mixed, inject, down, weight, normed,
+                                    inject_logits, rows, 2048, 4, 256,
+                                    down_row_stride, inject_row_stride);
+    return;
+  }
+  HcUpGateImpl<T, kWarpsPerBlock>(mixed, inject, down, weight, normed,
+                                  inject_logits, rows, hidden_size, hc_count,
+                                  lowrank, down_row_stride, inject_row_stride);
 }
 
 }  // namespace infini::ops

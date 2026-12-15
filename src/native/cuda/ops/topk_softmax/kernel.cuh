@@ -259,26 +259,60 @@ __global__ void TopkSoftmaxWarpKernel(
     row_sum = local_sum;
   }
 
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+  // Pack exact BF16 scores and inverse expert IDs for a single warp max.
+  // Zero keys are reserved for previously selected entries.
+  unsigned keys[kSlots];
+  bool packable = num_experts == 256 && topk == 8 && softcap == 0.0f;
+#pragma unroll
+  for (int j = 0; j < kSlots; ++j) {
+    const float v = vals[j];
+    const unsigned bits = v == 0.0f ? 0u : __float_as_uint(v);
+    packable &= isfinite(v) && (bits & 0xffffu) == 0;
+    const unsigned ordered =
+        (bits & 0x80000000u) ? ~bits : (bits ^ 0x80000000u);
+    keys[j] = (ordered & 0xffff0000u) | (255u - (kSlots * lane + j));
+  }
+  const bool packed = __all_sync(full, packable);
+#endif
   float selected_weights[16];
   float selected_sum = 0.0f;
   const bool padding = is_padding && is_padding[token] != 0;
   for (int rank = 0; rank < topk; ++rank) {
     float best = -FLT_MAX;
     int32_t best_index = -1;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    if (packed) {
+      unsigned local = 0;
 #pragma unroll
-    for (int j = 0; j < kSlots; ++j) {
-      if (IsBetter(vals[j], index[j], best, best_index)) {
-        best = vals[j];
-        best_index = index[j];
+      for (int j = 0; j < kSlots; ++j) local = max(local, keys[j]);
+      const unsigned winner = __reduce_max_sync(full, local);
+      best_index = 255 - static_cast<int>(winner & 255u);
+      const unsigned raw =
+          (winner & 0x80000000u) ? (winner ^ 0x80000000u) : ~winner;
+      best = __uint_as_float(raw & 0xffff0000u);
+#pragma unroll
+      for (int j = 0; j < kSlots; ++j) {
+        if (keys[j] == winner) keys[j] = 0;
       }
-    }
+    } else
+#endif
+    {
 #pragma unroll
-    for (int distance = 16; distance > 0; distance >>= 1) {
-      const float other_value = __shfl_xor_sync(full, best, distance);
-      const int32_t other_index = __shfl_xor_sync(full, best_index, distance);
-      if (IsBetter(other_value, other_index, best, best_index)) {
-        best = other_value;
-        best_index = other_index;
+      for (int j = 0; j < kSlots; ++j) {
+        if (IsBetter(vals[j], index[j], best, best_index)) {
+          best = vals[j];
+          best_index = index[j];
+        }
+      }
+#pragma unroll
+      for (int distance = 16; distance > 0; distance >>= 1) {
+        const float other_value = __shfl_xor_sync(full, best, distance);
+        const int32_t other_index = __shfl_xor_sync(full, best_index, distance);
+        if (IsBetter(other_value, other_index, best, best_index)) {
+          best = other_value;
+          best_index = other_index;
+        }
       }
     }
     if (lane == 0) {
