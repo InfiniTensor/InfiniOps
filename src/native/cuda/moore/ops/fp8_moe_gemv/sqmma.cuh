@@ -1,0 +1,23 @@
+#ifndef INFINI_OPS_MOORE_FP8_MOE_GEMV_SQMMA_CUH_
+#define INFINI_OPS_MOORE_FP8_MOE_GEMV_SQMMA_CUH_
+
+#include <musa_bf16.h>
+#include <musa_runtime.h>
+
+#include <cstddef>
+#include <cstdint>
+
+namespace infini::ops::moore_fp8_moe_sqmma_detail {
+
+__global__ void CountAndPrefix(const int32_t* ids, size_t routes,
+                               int32_t* sorted, size_t rows, int32_t* experts,
+                               int32_t* total, int num_experts);
+
+__global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
+                            const float* ws, const int32_t* sorted,
+                            const int32_t* experts, const int32_t* total,
+                            __mt_bfloat16* out, int n, int k, int routes,
+                            int topk);
+
+}  // namespace infini::ops::moore_fp8_moe_sqmma_detail
+#endif

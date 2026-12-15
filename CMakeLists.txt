@@ -614,6 +614,8 @@ endif()
 
 if(WITH_MOORE)
     add_compile_definitions(WITH_MOORE=1)
+    set(MOORE_ARCH "mp_31" CACHE STRING "Moore GPU architecture (S5000: mp_31)")
+    add_compile_options("--cuda-gpu-arch=${MOORE_ARCH}")
 
     set(MUSA_ROOT "")
     foreach(_musa_env MUSA_ROOT MUSA_HOME MUSA_PATH)
