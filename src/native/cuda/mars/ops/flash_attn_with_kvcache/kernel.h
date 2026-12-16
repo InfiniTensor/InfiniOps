@@ -44,8 +44,16 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
     return value && value[0] == '1' && value[1] == '\0';
   }();
 
+  int prefix_splits() const {
+    return q_shape_.size() == 4 && q_shape_[2] == 28 &&
+                   k_cache_shape_.size() == 4 && k_cache_shape_[2] == 4 &&
+                   q_shape_[0] <= 16
+               ? 16
+               : 8;
+  }
   bool can_cascade() const {
-    return cascade_ && q_shape_.size() == 4 && q_shape_[0] >= 8 &&
+    return cascade_ && q_shape_.size() == 4 &&
+           q_shape_[0] >= (prefix_splits() == 16 ? 4 : 8) &&
            q_shape_[0] <= 64 && q_shape_[1] == 1 && q_shape_[3] == 128 &&
            block_table_shape_.size() == 2 && block_table_shape_[1] <= 32 &&
            k_cache_shape_.size() == 4 && k_cache_shape_[1] == 256;
@@ -67,8 +75,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
     const auto scratch =
         aligned +
         (splits() > 1 ? splits() * (aligned + rows * q_shape_[3]) : 0);
-    const auto extra =
-        can_cascade() ? 10 * aligned + rows * (64 + 8 * 128) + 2304 : 0;
+    const auto extra = can_cascade()
+                           ? (2 + prefix_splits()) * aligned +
+                                 rows * (64 + prefix_splits() * 128) + 2304
+                           : 0;
     return sizeof(float) * std::max(scratch, extra);
   }
 

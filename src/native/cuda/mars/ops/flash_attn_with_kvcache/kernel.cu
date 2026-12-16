@@ -93,23 +93,38 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
                                 width, width, 1);
     const float scale =
         mars_flash_attn::SoftmaxScaleOrDefault(softmax_scale, 128);
-    constexpr int parts = 8;
+    const int parts = prefix_splits();
     auto* accum = reinterpret_cast<float*>(prefix) + rows * 64;
     Tensor_t ls = make_tensor4d(accum, HCFLASHATTN_DATATYPE_FP32, parts, 1,
                                 heads, batch, rows, rows, batch, 1);
     Tensor_t os = make_tensor5d(
         accum + parts * aligned, HCFLASHATTN_DATATYPE_FP32, parts, 1, heads,
         batch, 128, rows * 128, rows * 128, batch * 128, 128, 1);
+    // Reuse the prefix scratch on the same stream. Short tails need fewer
+    // splits.
+    const int tail = parts == 16 ? (batch == 4 ? 8 : 4) : 1;
+    Tensor_t tls = nullptr, tos = nullptr;
+    if (tail > 1) {
+      tls = make_tensor4d(accum, HCFLASHATTN_DATATYPE_FP32, tail, batch, heads,
+                          1, rows, heads, 1, 1);
+      tos = make_tensor5d(accum + parts * aligned, HCFLASHATTN_DATATYPE_FP32,
+                          tail, batch, heads, 1, 128, rows * 128, heads * 128,
+                          128, 128, 1);
+    }
     auto run = [&](Tensor_t query, Tensor_t lengths, Tensor_t pages,
                    Tensor_t lse, Tensor_t result) {
-      return mha_fwd_kvcache(
-          query, hc_k_cache, hc_v_cache, nullptr, nullptr, lengths, nullptr,
-          nullptr, nullptr, pages, nullptr, lse, result, scale, false, -1, -1,
-          false, stream, query == pq ? parts : 1, query == pq ? ls : nullptr,
-          query == pq ? os : nullptr, nullptr);
+      return mha_fwd_kvcache(query, hc_k_cache, hc_v_cache, nullptr, nullptr,
+                             lengths, nullptr, nullptr, nullptr, pages, nullptr,
+                             lse, result, scale, false, -1, -1, false, stream,
+                             query == pq ? parts : tail, query == pq ? ls : tls,
+                             query == pq ? os : tos, nullptr);
     };
     const auto a = run(pq, pn, pt, pl, po);
     const auto b = run(hc_q, tn, tt, hc_softmax_lse, hc_out);
+    if (tail > 1) {
+      mars_flash_attn::ReleaseHcTensor(tls);
+      mars_flash_attn::ReleaseHcTensor(tos);
+    }
     for (auto t :
          {ls, os, pq, po, pl, pn, pt, tn, tt, hc_softmax_lse, hc_block_table,
           hc_seqlens, hc_out, hc_v_cache, hc_k_cache, hc_q})
