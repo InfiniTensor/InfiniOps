@@ -18,7 +18,9 @@ class Operator<RmsNorm, Device::Type::kMoore>
     : public CudaRmsNorm<Runtime<Device::Type::kMoore>> {
  public:
   bool capture_safe() const override { return true; }
+
   using CudaRmsNorm<Runtime<Device::Type::kMoore>>::CudaRmsNorm;
+
   void operator()(const Tensor input, const Tensor weight, float eps,
                   Tensor out) const override {
     int block = input.dtype() == DataType::kBFloat16 &&
@@ -28,6 +30,7 @@ class Operator<RmsNorm, Device::Type::kMoore>
     if (input.dtype() == DataType::kBFloat16 && batch_size_ * nhead_ >= 64 &&
         batch_size_ * nhead_ < 1024 && dim_ <= 1024)
       block = 256;
+    while (block > 128 && dim_ <= block / 2) block /= 2;
     run(input, weight, eps, out, block);
   }
 };

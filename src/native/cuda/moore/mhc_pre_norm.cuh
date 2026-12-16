@@ -5,6 +5,7 @@
 #include <musa_runtime.h>
 
 namespace infini::ops::mhc_detail {
+
 __device__ __forceinline__ float WarpSum(float value) {
   for (int step = 16; step; step >>= 1)
     value += __shfl_xor_sync(0xffffffffu, value, step);
@@ -25,11 +26,11 @@ __global__ void PreNorm(const float* mul, const float* squares,
   const int lane = thread % 32, warp = thread / 32;
   __shared__ float pre[4], sums[Threads / 32], inverse;
   extern __shared__ float values[];
+  float mix = 0;
   if (warp == 0) {
     const float square =
         WarpSum(lane < Splits ? squares[lane * tokens + t] : 0);
     const float factor = rsqrtf(square / (4 * hidden) + rms_eps);
-    float mix = 0;
     if (lane < 24) {
 #pragma unroll
       for (int s = 0; s < Splits; ++s) mix += mul[(s * tokens + t) * 24 + lane];
@@ -40,6 +41,9 @@ __global__ void PreNorm(const float* mul, const float* squares,
     if (lane >= 4 && lane < 8)
       post[t * 4 + lane - 4] =
           2.0f / (1.0f + expf(-(mix * scale[1] + base[lane])));
+  }
+  __syncthreads();
+  if (warp == 0) {
     float matrix = __shfl_sync(0xffffffffu, mix, (lane + 8) & 31);
     matrix = matrix * scale[2] + base[8 + (lane & 15)];
     float maximum = fmaxf(matrix, __shfl_xor_sync(0xffffffffu, matrix, 1));
@@ -59,22 +63,27 @@ __global__ void PreNorm(const float* mul, const float* squares,
       }
     }
     if (lane < 16) comb[t * 16 + lane] = matrix;
+  } else {
+    // Overlap Sinkhorn with the residual projection. Keep the original
+    // logical warp indices so the RMS reduction order stays unchanged.
+    for (int w = warp - 1; w < Threads / 32; w += Threads / 32 - 1) {
+      float square = 0;
+      for (size_t h = w * 32 + lane; h < hidden; h += Threads) {
+        float value = 0;
+        for (int j = 0; j < 4; ++j)
+          value +=
+              pre[j] * __bfloat162float(residual[(t * 4 + j) * hidden + h]);
+        value = __bfloat162float(__float2bfloat16_rn(value));
+        values[h] = value;
+        square += value * value;
+      }
+      square = WarpSum(square);
+      if (!lane) sums[w] = square;
+    }
   }
-  __syncthreads();
-  float square = 0;
-  for (size_t h = thread; h < hidden; h += blockDim.x) {
-    float value = 0;
-    for (int j = 0; j < 4; ++j)
-      value += pre[j] * __bfloat162float(residual[(t * 4 + j) * hidden + h]);
-    value = __bfloat162float(__float2bfloat16_rn(value));
-    values[h] = value;
-    square += value * value;
-  }
-  square = WarpSum(square);
-  if (!lane) sums[warp] = square;
   __syncthreads();
   if (warp == 0) {
-    square = WarpSum(lane < Threads / 32 ? sums[lane] : 0);
+    const float square = WarpSum(lane < Threads / 32 ? sums[lane] : 0);
     if (!lane) inverse = rsqrtf(square / hidden + norm_eps);
   }
   __syncthreads();
@@ -82,5 +91,7 @@ __global__ void PreNorm(const float* mul, const float* squares,
     out[t * hidden + h] =
         __float2bfloat16_rn(values[h] * __bfloat162float(weight[h]) * inverse);
 }
+
 }  // namespace infini::ops::mhc_detail
+
 #endif

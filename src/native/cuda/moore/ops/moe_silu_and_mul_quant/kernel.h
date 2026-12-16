@@ -11,6 +11,7 @@ class Operator<MoeSiluAndMulQuant, Device::Type::kMoore>
     : public MoeSiluAndMulQuant {
  public:
   bool capture_safe() const override { return true; }
+
   using MoeSiluAndMulQuant::MoeSiluAndMulQuant;
 
   void operator()(const Tensor input, const Tensor weights, const Tensor sorted,
@@ -18,7 +19,7 @@ class Operator<MoeSiluAndMulQuant, Device::Type::kMoore>
                   const float limit, Tensor out, Tensor scale) const override {
     if (!input.size(0)) return;
     moore_moe_silu_and_mul_quant_detail::
-        Quantize<<<(input.size(0) + 15) / 16, 256, 0,
+        Quantize<<<dim3((input.size(0) + 7) / 8, out.size(1) / 128), 256, 0,
                    static_cast<musaStream_t>(stream_)>>>(
             static_cast<const __mt_bfloat16*>(input.data()),
             static_cast<const float*>(weights.data()),
@@ -27,7 +28,8 @@ class Operator<MoeSiluAndMulQuant, Device::Type::kMoore>
             input.size(0), out.size(1), limit,
             static_cast<uint8_t*>(out.data()),
             static_cast<float*>(scale.data()));
-    assert(musaGetLastError() == musaSuccess);
+    [[maybe_unused]] const auto status = musaGetLastError();
+    assert(status == musaSuccess);
   }
 };
 

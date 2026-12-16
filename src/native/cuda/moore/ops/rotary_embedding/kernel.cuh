@@ -9,6 +9,13 @@
 
 namespace infini::ops::moore_rotary_embedding_detail {
 
+__global__ void RotateInterleaved(const int64_t* positions, const float* cache,
+                                  int64_t cache_stride, int64_t query_stride,
+                                  int64_t key_stride, int64_t query_head_stride,
+                                  int64_t key_head_stride, size_t heads,
+                                  size_t kv_heads, bool inverse,
+                                  __mt_bfloat16* query, __mt_bfloat16* key);
+
 struct alignas(16) Pack {
   __mt_bfloat16 values[8];
 };

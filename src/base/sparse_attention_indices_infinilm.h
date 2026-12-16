@@ -7,6 +7,7 @@
 #include "operator.h"
 
 namespace infini::ops {
+
 // Single-request prefill, continuation chunk or decode. `raw_capacity` selects
 // ring addressing independently of the visible window; otherwise multi-token
 // continuations use chronological history + current rows.
@@ -87,6 +88,7 @@ class SparseAttentionIndicesInfinilm
       }
     }
   }
+
   virtual void operator()(const Tensor compressed, const int64_t start_pos,
                           const int64_t window, const int64_t ratio,
                           std::optional<int64_t> raw_offset,
@@ -94,6 +96,7 @@ class SparseAttentionIndicesInfinilm
                           std::optional<int64_t> raw_capacity,
                           std::optional<int64_t> consecutive_count,
                           Tensor out) const = 0;
+
   virtual void operator()(const std::vector<Tensor> compressed_rows,
                           const std::vector<int64_t> starts,
                           const int64_t window, const int64_t ratio,
@@ -105,6 +108,7 @@ class SparseAttentionIndicesInfinilm
                           std::vector<Tensor> extra_indices,
                           std::vector<Tensor> raw_lengths,
                           std::vector<Tensor> extra_lengths) const = 0;
+
   // Rectangular decode with device request positions and physical cache slots.
   SparseAttentionIndicesInfinilm(
       const Tensor compressed, const Tensor starts, const Tensor slots,
@@ -130,10 +134,14 @@ class SparseAttentionIndicesInfinilm
     assert(lengths.dtype() == DataType::kInt32 &&
            compressed_lengths.dtype() == DataType::kInt32);
     assert(write_slots.dtype() == DataType::kInt64);
-    for (auto t : {compressed, raw, extra})
+    assert(compressed.dtype() == DataType::kInt32 &&
+           compressed.device() == raw.device() &&
+           (!compressed.numel() || compressed.stride(2) == 1));
+    for (auto t : {raw, extra})
       assert(t.dtype() == DataType::kInt32 && t.IsContiguous() &&
              t.device() == raw.device());
   }
+
   virtual void operator()(const Tensor compressed, const Tensor starts,
                           const Tensor slots, const int64_t window,
                           const int64_t ratio, const int64_t raw_capacity,
@@ -142,5 +150,7 @@ class SparseAttentionIndicesInfinilm
                           Tensor compressed_lengths,
                           Tensor write_slots) const = 0;
 };
+
 }  // namespace infini::ops
+
 #endif

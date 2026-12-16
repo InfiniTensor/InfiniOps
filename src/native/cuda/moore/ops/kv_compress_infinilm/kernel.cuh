@@ -9,6 +9,7 @@
 namespace infini::ops {
 
 namespace moore_kv_compress_detail {
+
 template <int Ratio, typename OutT>
 __device__ void CompressColumn(const float* kv, const float* scores,
                                const float* ape, int64_t start, size_t tokens,
@@ -66,6 +67,7 @@ __device__ void CompressColumn(const float* kv, const float* scores,
         }
   }
 }
+
 template <int Ratio, typename OutT>
 __global__ void Compress(const float* kv, const float* scores, const float* ape,
                          int64_t start, size_t tokens, size_t dim,
@@ -78,6 +80,79 @@ __global__ void Compress(const float* kv, const float* scores, const float* ape,
                         blockIdx.x * blockDim.x + threadIdx.x,
                         output_positions);
 }
+
+// Process up to two groups per request. Each warp owns one half-row of
+// 32 columns, and the previous state is read before any group is replaced.
+template <typename OutT>
+__global__ void CompressShort(const float* kv, const float* scores,
+                              const float* ape, const int32_t* starts,
+                              const int32_t* slots, int64_t capacity,
+                              size_t tokens, size_t dim, size_t kv_batch_stride,
+                              size_t kv_stride, size_t score_batch_stride,
+                              size_t score_stride, size_t state_stride,
+                              size_t score_state_stride, float* kv_state,
+                              float* score_state, OutT* out, int64_t* positions,
+                              int64_t* cache_slots, int32_t* counts) {
+  const size_t batch = blockIdx.y, d = blockIdx.x * 32 + threadIdx.x % 32;
+  const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
+  const int row = warp / 2, half = warp % 2;
+  const int start = starts[batch], slot = slots[batch];
+  const int offset = start % 4;
+  const int count = slot < 0 ? 0 : (offset + tokens) / 4;
+  const int maximum = (tokens + 3) / 4;
+  const size_t width = dim * 2, col = half * dim + d;
+  __shared__ float2 window[16][2][32];
+  if (slot >= 0 && d < dim) {
+    const auto index = row * width + col;
+    if (row < 4 + offset || row >= 4 + offset + tokens) {
+      window[row][half][lane] =
+          start ? make_float2(kv_state[slot * state_stride + index],
+                              score_state[slot * score_state_stride + index])
+                : make_float2(0, -INFINITY);
+    }
+    if (row < tokens) {
+      window[4 + offset + row][half][lane] = make_float2(
+          kv[batch * kv_batch_stride + row * kv_stride + col],
+          scores[batch * score_batch_stride + row * score_stride + col] +
+              ape[((offset + row) % 4) * width + col]);
+    }
+  }
+  __syncthreads();
+  if (d >= dim) return;
+  if (slot >= 0) {
+    const int partial = (offset + tokens) % 4;
+    const int source = 4 * count + row % 4 +
+                       (row >= 4 && (!count || row % 4 < partial) ? 4 : 0);
+    const auto entry = window[source][half][lane];
+    kv_state[slot * state_stride + row * width + col] = entry.x;
+    score_state[slot * score_state_stride + row * width + col] = entry.y;
+  }
+  if (warp >= maximum) return;
+  const auto group = batch * maximum + warp;
+  if (!d) {
+    if (!warp) counts[batch] = count;
+    positions[group] = warp < count ? (start / 4 + warp) * 4 : 0;
+    cache_slots[group] = warp < count ? slot * capacity + start / 4 + warp : -1;
+  }
+  float pooled = 0;
+  if (warp < count) {
+    float maximum_score = -INFINITY;
+#pragma unroll
+    for (int i = 0; i < 8; ++i)
+      maximum_score = fmaxf(maximum_score, window[warp * 4 + i][i / 4][lane].y);
+    float denominator = 0;
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+      const auto entry = window[warp * 4 + i][i / 4][lane];
+      const float p = expf(entry.y - maximum_score);
+      denominator += p;
+      pooled += entry.x * p;
+    }
+    pooled /= denominator;
+  }
+  out[group * dim + d] = Caster<Device::Type::kMoore>::Cast<OutT>(pooled);
+}
+
 template <int Ratio, typename OutT>
 __global__ void CompressSlots(const float* kv, const float* scores,
                               const float* ape, const int32_t* starts,
@@ -111,17 +186,25 @@ __global__ void CompressSlots(const float* kv, const float* scores,
       kv_state + slot * state_stride, score_state + slot * score_state_stride,
       result, nullptr, d, pos);
 }
+
 struct Request {
   const float *kv, *scores;
+
   float *kv_state, *score_state;
+
   void* out;
+
   int64_t* output_positions;
+
   size_t tokens, kv_stride, score_stride;
+
   int64_t start;
 };
+
 struct Requests {
   Request rows[32];
 };
+
 template <int Ratio, typename OutT>
 __global__ void CompressMany(Requests requests, const float* ape, size_t dim) {
   const auto r = requests.rows[blockIdx.y];
@@ -246,6 +329,7 @@ __global__ void FinishMany(Requests requests, const float* ape, size_t dim) {
                       r.score_stride, r.kv_state, r.score_state,
                       blockIdx.x * blockDim.x + threadIdx.x);
 }
+
 }  // namespace moore_kv_compress_detail
 
 }  // namespace infini::ops

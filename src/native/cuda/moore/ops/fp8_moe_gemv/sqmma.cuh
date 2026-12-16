@@ -17,7 +17,10 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
                             const float* ws, const int32_t* sorted,
                             const int32_t* experts, const int32_t* total,
                             __mt_bfloat16* out, int n, int k, int routes,
-                            int topk);
+                            int topk, int shared_rows = 0,
+                            const uint8_t* shared_w = nullptr,
+                            const float* shared_ws = nullptr,
+                            int shared_offset = 0);
 
 }  // namespace infini::ops::moore_fp8_moe_sqmma_detail
 #endif

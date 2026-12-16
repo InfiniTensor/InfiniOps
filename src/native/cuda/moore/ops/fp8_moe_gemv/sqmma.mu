@@ -7,7 +7,9 @@
 #include "sqmma.h"
 
 namespace infini::ops {
+
 namespace moore_fp8_moe_sqmma_detail {
+
 // Expert-local order is private; projections write original route slots.
 __global__ void CountAndPrefix(const int32_t* ids, size_t routes,
                                int32_t* sorted, size_t rows, int32_t* experts,
@@ -43,14 +45,26 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
                             const float* ws, const int32_t* sorted,
                             const int32_t* experts, const int32_t* total,
                             __mt_bfloat16* out, int n, int k, int routes,
-                            int topk) {
-  const int pm = blockIdx.x / (n / 64), pn = blockIdx.x % (n / 64);
-  if (pm * 16 >= *total) return;
-  const int tid = threadIdx.x, expert = experts[pm];
+                            int topk, int shared_rows, const uint8_t* shared_w,
+                            const float* shared_ws, int shared_offset) {
+  const int tile_m = blockIdx.x / (n / 64), pn = blockIdx.x % (n / 64);
+  const int pm = tile_m - (shared_rows + 15) / 16;
+  if (pm >= 0 && pm * 16 >= *total) return;
+  const int tid = threadIdx.x, expert = pm < 0 ? 0 : experts[pm];
+  // Shared tiles read consecutive rows and follow the routed output.
+  if (pm < 0) {
+    a += shared_offset * k;
+    as += shared_offset * (k / 128);
+    w = shared_w;
+    ws = shared_ws;
+    out += routes * n;
+    routes = shared_rows;
+    topk = 1;
+  }
   __shared__ __align__(256) uint8_t sa[16][128];
   __shared__ __align__(256) uint8_t sb[64][128];
   const int row = (tid / 8) % 4 + (tid / 32) * 4;
-  const int route = sorted[pm * 16 + row];
+  const int route = pm < 0 ? tile_m * 16 + row : sorted[pm * 16 + row];
   const int input = route / topk;
   float accumulator[8] = {};
   namespace sqm = mtmusa::sqmma;
@@ -62,9 +76,27 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
       (__cvta_generic_to_shared(&sa[0][0]) & 0x3ffffu) | descriptor_flags;
   db.desc_ =
       (__cvta_generic_to_shared(&sb[0][0]) & 0x3ffffu) | descriptor_flags;
+  using Shared = __attribute__((address_space(3))) void*;
+
+  using Global = __attribute__((address_space(1))) const void*;
+  const int ar = tid / 8, ac = tid % 8 * 16;
+  const int aid = pm < 0 ? tile_m * 16 + ar : sorted[pm * 16 + ar];
+  const auto* tile =
+      w + (static_cast<size_t>(expert) * n + pn * 64 + ar) * k + ac;
   for (int kb = 0; kb < k / 128; ++kb) {
-    const int ar = tid / 8, ac = tid % 8 * 16;
-    const int aid = sorted[pm * 16 + ar];
+    // Stage weights while loading the routed activation and block scales.
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      const auto ba = __cvta_generic_to_shared(&sb[ar + j * 16][ac]);
+      const auto* src = tile + j * 16 * k + kb * 128;
+      __musa_memcpy_g2s(
+          (Shared)__cvta_shared_to_generic(ba ^ ((ba >> 4) & 0xf0)),
+          (Global)src, 16, 128);
+    }
+    const float scale =
+        route < routes ? as[input * (k / 128) + kb] *
+                             ws[(expert * (n / 128) + pn / 2) * (k / 128) + kb]
+                       : 0.f;
     const auto av =
         aid < routes
             ? *reinterpret_cast<const uint4*>(
@@ -73,24 +105,13 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
     const auto aa = __cvta_generic_to_shared(&sa[ar][ac]);
     *static_cast<uint4*>(__cvta_shared_to_generic(aa ^ ((aa >> 4) & 0xf0))) =
         av;
-    for (int j = tid; j < 512; j += 128) {
-      const int br = j / 8, bc = j % 8 * 16;
-      const auto ba = __cvta_generic_to_shared(&sb[br][bc]);
-      *static_cast<uint4*>(__cvta_shared_to_generic(ba ^ ((ba >> 4) & 0xf0))) =
-          *reinterpret_cast<const uint4*>(
-              w + (static_cast<size_t>(expert) * n + pn * 64 + br) * k +
-              kb * 128 + bc);
-    }
+    __musa_memcpy_g2s_wait();
     __syncthreads();
     sqm::fragment<sqm::accumulator, 16, 64, 128, float> dot{};
     sqm::mma_sync(dot, da, db, dot, sqm::mem_row_major, sqm::mem_col_major,
                   sqm::positive, sqm::positive, sqm::init_none, false);
     __musa_tce_commit_group();
     __musa_tce_wait_group(0);
-    const float scale =
-        route < routes ? as[input * (k / 128) + kb] *
-                             ws[(expert * (n / 128) + pn / 2) * (k / 128) + kb]
-                       : 0.f;
 #pragma unroll
     for (int j = 0; j < 8; ++j) accumulator[j] += dot.x[j] * scale;
     __syncthreads();

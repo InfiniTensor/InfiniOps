@@ -452,6 +452,7 @@ if(WITH_MOORE)
         list(APPEND _excluded_implementation_headers
             "${_moore_ops}/fp8_moe_gemv/kernel.h"
             "${_moore_ops}/fp8_moe_gemv/sqmma.h"
+            "${_moore_ops}/fp8_moe_shared_infinilm/kernel.h"
             "${_moore_ops}/sparse_indexer_topk/kernel.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/linked/tvm_ffi/moore/ops/fp8_mqa_logits/mate.h")
     endif()

@@ -19,6 +19,7 @@ class Operator<KvCompressInfinilm, Device::Type::kMoore>
     : public KvCompressInfinilm {
  public:
   bool capture_safe() const override { return true; }
+
   Operator(const Tensor kv, const Tensor scores, const Tensor ape,
            const Tensor starts, const Tensor slots, int64_t cache_capacity,
            Tensor kv_state, Tensor score_state, Tensor out, Tensor positions,
@@ -26,6 +27,7 @@ class Operator<KvCompressInfinilm, Device::Type::kMoore>
       : KvCompressInfinilm(kv, scores, ape, starts, slots, cache_capacity,
                            kv_state, score_state, out, positions, cache_slots,
                            counts) {}
+
   void operator()(const Tensor kv, const Tensor scores, const Tensor ape,
                   const Tensor starts, const Tensor slots,
                   int64_t cache_capacity, Tensor kv_state, Tensor score_state,
@@ -38,22 +40,27 @@ class Operator<KvCompressInfinilm, Device::Type::kMoore>
           using T = TypeMapType<Device::Type::kMoore, decltype(tag)::value>;
           const auto run = [&](auto ratio_tag) {
             constexpr int ratio = decltype(ratio_tag)::value;
-            moore_kv_compress_detail::CompressSlots<ratio, T>
-                <<<dim3((out.size(2) + 255) / 256, kv.size(0)), 256, 0,
-                   static_cast<musaStream_t>(stream_)>>>(
-                    static_cast<const float*>(kv.data()),
-                    static_cast<const float*>(scores.data()),
-                    static_cast<const float*>(ape.data()),
-                    static_cast<const int32_t*>(starts.data()),
-                    static_cast<const int32_t*>(slots.data()), cache_capacity,
-                    kv.size(1), out.size(2), kv.stride(0), kv.stride(1),
-                    scores.stride(0), scores.stride(1), kv_state.stride(0),
-                    score_state.stride(0), static_cast<float*>(kv_state.data()),
-                    static_cast<float*>(score_state.data()),
-                    static_cast<T*>(out.data()),
-                    static_cast<int64_t*>(positions.data()),
-                    static_cast<int64_t*>(cache_slots.data()),
-                    static_cast<int32_t*>(counts.data()));
+            const bool short_group = ratio == 4 && kv.size(1) <= 8;
+            const int columns = short_group ? 32 : 256;
+            const auto kernel =
+                short_group ? moore_kv_compress_detail::CompressShort<T>
+                            : moore_kv_compress_detail::CompressSlots<ratio, T>;
+            kernel<<<dim3((out.size(2) + columns - 1) / columns, kv.size(0)),
+                     short_group ? 512 : 256, 0,
+                     static_cast<musaStream_t>(stream_)>>>(
+                static_cast<const float*>(kv.data()),
+                static_cast<const float*>(scores.data()),
+                static_cast<const float*>(ape.data()),
+                static_cast<const int32_t*>(starts.data()),
+                static_cast<const int32_t*>(slots.data()), cache_capacity,
+                kv.size(1), out.size(2), kv.stride(0), kv.stride(1),
+                scores.stride(0), scores.stride(1), kv_state.stride(0),
+                score_state.stride(0), static_cast<float*>(kv_state.data()),
+                static_cast<float*>(score_state.data()),
+                static_cast<T*>(out.data()),
+                static_cast<int64_t*>(positions.data()),
+                static_cast<int64_t*>(cache_slots.data()),
+                static_cast<int32_t*>(counts.data()));
           };
           if (ape.size(0) == 4)
             run(std::integral_constant<int, 4>{});
@@ -61,9 +68,10 @@ class Operator<KvCompressInfinilm, Device::Type::kMoore>
             run(std::integral_constant<int, 128>{});
         },
         "Moore KvCompressInfinilm");
-    const auto status = musaGetLastError();
+    [[maybe_unused]] const auto status = musaGetLastError();
     assert(status == musaSuccess);
   }
+
   Operator(const std::vector<Tensor> kv_rows,
            const std::vector<Tensor> score_rows, const Tensor ape,
            const std::vector<int64_t> starts, std::vector<Tensor> kv_states,
@@ -180,6 +188,7 @@ class Operator<KvCompressInfinilm, Device::Type::kMoore>
     [[maybe_unused]] const auto status = musaGetLastError();
     assert(status == musaSuccess && "Moore KvCompressInfinilm launch failed.");
   }
+
   void operator()(const std::vector<Tensor> kv_rows,
                   const std::vector<Tensor> score_rows, const Tensor ape,
                   const std::vector<int64_t> starts,
@@ -241,9 +250,11 @@ class Operator<KvCompressInfinilm, Device::Type::kMoore>
           },
           "Moore KvCompressInfinilm");
     }
-    const auto status = musaGetLastError();
+    [[maybe_unused]] const auto status = musaGetLastError();
     assert(status == musaSuccess);
   }
 };
+
 }  // namespace infini::ops
+
 #endif
