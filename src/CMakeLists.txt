@@ -1091,18 +1091,6 @@ endif()
 
 if(_infini_ops_linked_uses_torch)
     list(APPEND TORCH_SOURCES ${INFINI_OPS_LINKED_TORCH_SOURCES})
-    if(WITH_HYGON)
-        # Hygon FlashAttention is a Python extension. Standalone consumers
-        # do not have an interpreter providing its Python C API symbols.
-        find_package(Python COMPONENTS Interpreter Development.Embed REQUIRED)
-        find_library(TORCH_PYTHON_LIB torch_python
-            HINTS ${_torch_lib_dirs} REQUIRED)
-        # Keep both direct dependencies so our RUNPATH finds torch_python.
-        target_link_libraries(infiniops PRIVATE
-            "-Wl,--push-state,--no-as-needed"
-            ${TORCH_PYTHON_LIB} Python::Python
-            "-Wl,--pop-state")
-    endif()
 endif()
 
 if(WITH_MOORE AND WITH_LINKED)

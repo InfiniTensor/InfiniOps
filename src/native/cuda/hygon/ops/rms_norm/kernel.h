@@ -11,8 +11,6 @@ template <>
 class Operator<RmsNorm, Device::Type::kHygon>
     : public CudaRmsNorm<Runtime<Device::Type::kHygon>> {
  public:
-  bool capture_safe() const override { return true; }
-
   using CudaRmsNorm<Runtime<Device::Type::kHygon>>::CudaRmsNorm;
 };
 
