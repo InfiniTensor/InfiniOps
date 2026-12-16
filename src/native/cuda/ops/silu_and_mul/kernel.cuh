@@ -26,6 +26,34 @@ __device__ __forceinline__ T SiluAndMulSigmoid(const T& x) {
   }
 }
 
+// One thread reads and writes eight adjacent BF16 elements in one row.
+template <typename T>
+struct alignas(16) SiluBf16Pack {
+  static_assert(sizeof(T) == 2, "SiluBf16Pack requires 2-byte elements");
+  T values[8];
+};
+
+template <Device::Type kDev, typename T, unsigned int kThreads>
+__global__ void SiluAndMulPackedBf16(const SiluBf16Pack<T>* input,
+                                     SiluBf16Pack<T>* output,
+                                     size_t row_packs) {
+  const size_t col = size_t(blockIdx.x) * kThreads + threadIdx.x;
+  if (col >= row_packs) return;
+  const size_t row = blockIdx.y;
+  const auto gate = input[row * 2 * row_packs + col];
+  const auto up = input[(row * 2 + 1) * row_packs + col];
+  SiluBf16Pack<T> result;
+#pragma unroll
+  for (int i = 0; i < 8; ++i) {
+    const float gatef = Caster<kDev>::template Cast<float>(gate.values[i]);
+    const float upf = Caster<kDev>::template Cast<float>(up.values[i]);
+    const float sigf = __frcp_rn(__fadd_rn(1.0f, __expf(-gatef)));
+    result.values[i] =
+        Caster<kDev>::template Cast<T>(__fmul_rn(__fmul_rn(gatef, sigf), upf));
+  }
+  output[row * row_packs + col] = result;
+}
+
 }  // namespace detail
 
 template <Device::Type kDev, typename T, unsigned int BLOCK_SIZE>

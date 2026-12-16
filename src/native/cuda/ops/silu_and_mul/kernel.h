@@ -56,6 +56,33 @@ class CudaSiluAndMul : public SiluAndMul {
       return;
     }
 
+    using BFloat16 = TypeMapType<Backend::kDeviceType, DataType::kBFloat16>;
+    using Pack = detail::SiluBf16Pack<BFloat16>;
+    if (out_type_ == DataType::kBFloat16 && is_input_contiguous_ &&
+        is_out_contiguous_ && hidden_size_ >= 1024 && hidden_size_ % 8 == 0 &&
+        reinterpret_cast<uintptr_t>(input.data()) % alignof(Pack) == 0 &&
+        reinterpret_cast<uintptr_t>(out.data()) % alignof(Pack) == 0) {
+      const size_t rows = output_size_ / hidden_size_;
+      // The flat kernel wins on small outputs on A100 and PPU-ZW810E.
+      // Other backends benefit from packing even at 16 x 1024.
+      constexpr size_t kFlatLimit =
+          Backend::kDeviceType == Device::Type::kNvidia  ? 108 * 1024
+          : Backend::kDeviceType == Device::Type::kThead ? 120 * 1024
+                                                         : 0;
+      // Keep small decode batches flat. grid.y is 16-bit.
+      if (rows >= 16 && rows <= 65535 && output_size_ > kFlatLimit) {
+        constexpr unsigned int kThreads = 128;
+        const size_t row_packs = hidden_size_ / 8;
+        const dim3 grid(utils::CeilDiv(row_packs, size_t{kThreads}), rows);
+        detail::SiluAndMulPackedBf16<Backend::kDeviceType, BFloat16, kThreads>
+            <<<grid, kThreads, 0,
+               static_cast<typename Backend::Stream>(stream_ ? stream_ : 0)>>>(
+                reinterpret_cast<const Pack*>(input.data()),
+                reinterpret_cast<Pack*>(out.data()), row_packs);
+        return;
+      }
+    }
+
     DispatchFunc<AllFloatTypes, AllCudaBlockSizes>(
         {static_cast<int64_t>(out_type_), block_size_},
         [&](auto list_tag) {
