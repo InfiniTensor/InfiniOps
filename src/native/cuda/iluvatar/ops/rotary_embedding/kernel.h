@@ -15,6 +15,8 @@ class Operator<RotaryEmbedding, Device::Type::kIluvatar>
  public:
   using CudaRotaryEmbedding<
       Runtime<Device::Type::kIluvatar>>::CudaRotaryEmbedding;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops
