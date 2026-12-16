@@ -414,6 +414,9 @@ if(WITH_LINKED)
 endif()
 
 if(WITH_MOORE)
+    file(GLOB_RECURSE _legacy_vllm_headers "${CMAKE_CURRENT_SOURCE_DIR}/linked/torch/moore/ops/*.h")
+    list(APPEND _excluded_implementation_headers ${_legacy_vllm_headers})
+    list(APPEND _excluded_implementation_headers "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/moore/ops/random_sample_infinilm/kernel.h")
     set(MOORE_PATTERNS
         "native/cuda/*.cc"
         "native/cuda/*.cpp"
@@ -430,7 +433,7 @@ if(WITH_MOORE)
     if(MOORE_ARCH STREQUAL "mp_31" AND WITH_LINKED)
         execute_process(
             COMMAND "${_linked_python}" -c
-                "from importlib.metadata import distribution; mate = distribution('mate'); print(mate.locate_file('mate/data') if mate.version.split('+', 1)[0] == '0.2.5' else '')"
+                "from importlib.metadata import distribution; mate = distribution('mate'); print(mate.locate_file('mate/data') if mate.version.split('+', 1)[0] == '0.2.7' else '')"
             OUTPUT_VARIABLE _mate_data
             OUTPUT_STRIP_TRAILING_WHITESPACE
             ERROR_QUIET

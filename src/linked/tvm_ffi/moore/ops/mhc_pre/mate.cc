@@ -82,8 +82,8 @@ struct Operator<MhcPre, Device::Type::kMoore, 16>::MateState {
     const auto package = py::module_::import("mate");
     const auto version =
         py::str(package.attr("__version__")).cast<std::string>();
-    assert(version.substr(0, version.find('+')) == "0.2.5" &&
-           "MATE mHC provider requires MATE 0.2.5.");
+    assert(version.substr(0, version.find('+')) == "0.2.7" &&
+           "MATE mHC provider requires MATE 0.2.7.");
     const auto torch = py::module_::import("torch");
     const auto runtime = py::module_::import("mate.mate_runtime");
     const auto num_mps = runtime.attr("resolve_num_mps")(
@@ -120,8 +120,13 @@ struct Operator<MhcPre, Device::Type::kMoore, 16>::MateState {
     // registration and lazy launch-symbol binding select a MUSA runtime.
     const auto module =
         py::module_::import("mate.jit.gemm.deep_gemm.hyperconnection");
+    // For short 4096-wide residuals each split holds 512 elements.
+    // Use a wider K tile without changing the 32 partial sums or their order.
+    const bool wide_k = tokens <= 32 && hidden == 4096 && splits == 32 &&
+                        version.substr(0, version.find('+')) == "0.2.7";
     const auto config =
-        module.attr("select_hc_prenorm_config")(tokens, 24, splits, num_mps);
+        wide_k ? module.attr("HcPrenormGemmJitConfig")(32, 32, 64, 3, 2)
+               : module.attr("select_hc_prenorm_config")(tokens, 24, splits, num_mps);
     const auto spec = module.attr("gen_hyperconnection_spec")(config);
     // Prenorm code is selected by the compiled configuration, not token count.
     using PrenormKey = std::pair<int, std::string>;
@@ -191,6 +196,27 @@ Operator<MhcPre, Device::Type::kMoore, 16>::Operator(
          properties.sharedMemPerBlock);
 }
 
+Operator<MhcPre, Device::Type::kMoore, 16>::Operator(
+    const Tensor input, const Tensor fn, const Tensor scale, const Tensor base,
+    const Tensor layer_norm_weight, const double norm_eps, const double hc_eps,
+    const int64_t sinkhorn_iters, const float layer_norm_eps, Tensor out,
+    Tensor post, Tensor comb, Tensor packed, Tensor packed_scales)
+    : MhcPre(input, fn, scale, base, layer_norm_weight, norm_eps, hc_eps,
+             sinkhorn_iters, layer_norm_eps, out, post, comb, packed,
+             packed_scales),
+      state_(std::make_unique<MateState>(input)) {}
+
+void Operator<MhcPre, Device::Type::kMoore, 16>::operator()(
+    const Tensor input, const Tensor fn, const Tensor scale, const Tensor base,
+    const Tensor layer_norm_weight, const double norm_eps, const double hc_eps,
+    const int64_t sinkhorn_iters, const float layer_norm_eps, Tensor out,
+    Tensor post, Tensor comb, Tensor packed, Tensor packed_scales) const {
+  Run(input, fn, scale, base, norm_eps, hc_eps, sinkhorn_iters,
+      layer_norm_weight, layer_norm_eps, out, post, comb,
+      static_cast<uint8_t*>(packed.data()),
+      static_cast<float*>(packed_scales.data()));
+}
+
 Operator<MhcPre, Device::Type::kMoore, 16>::~Operator() = default;
 
 size_t Operator<MhcPre, Device::Type::kMoore, 16>::workspace_size_in_bytes()
@@ -219,7 +245,8 @@ void Operator<MhcPre, Device::Type::kMoore, 16>::Run(
     const Tensor input, const Tensor fn, const Tensor scale, const Tensor base,
     const double norm_eps, const double hc_eps, const int64_t sinkhorn_iters,
     const std::optional<Tensor> layer_norm_weight, const float layer_norm_eps,
-    Tensor out, Tensor post, Tensor comb) const {
+    Tensor out, Tensor post, Tensor comb, uint8_t* packed,
+    float* packed_scales) const {
   mhc_detail::CheckDisjoint(out, {input, fn, scale, base, post, comb});
   mhc_detail::CheckDisjoint(post, {input, fn, scale, base, comb});
   mhc_detail::CheckDisjoint(comb, {input, fn, scale, base});
@@ -269,7 +296,7 @@ void Operator<MhcPre, Device::Type::kMoore, 16>::Run(
         layer_norm_weight->data(), out.data(), static_cast<float*>(post.data()),
         static_cast<float*>(comb.data()), s.tokens, s.hidden, s.splits,
         static_cast<float>(norm_eps), static_cast<float>(hc_eps),
-        sinkhorn_iters, layer_norm_eps, stream);
+        sinkhorn_iters, layer_norm_eps, stream, packed, packed_scales);
     CheckMusa(musaGetLastError(), "MATE mHC fused norm launch");
   } else {
     const Tensor comb_flat{
