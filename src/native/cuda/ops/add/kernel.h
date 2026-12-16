@@ -17,12 +17,27 @@
 
 namespace infini::ops {
 
+// Dense projection adds a row bias as the second operand.
+template <Device::Type kDev, typename T>
+__global__ void AddRowBias(T* out, const T* bias, const T* src,
+                           unsigned blocks_per_row) {
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  const unsigned col = (blockIdx.x % blocks_per_row) * blockDim.x + threadIdx.x;
+  out[i] = AddOp<kDev>{1.0}(bias[col], src[i]);
+}
+
 template <typename Backend>
 class CudaAdd : public Add {
  public:
   CudaAdd(const Tensor input, const Tensor other, const double alpha,
           Tensor out)
       : Add{input, other, alpha, out} {
+    if (out_type_ == DataType::kBFloat16 && ndim_ >= 2 &&
+        other.ndim() == 1 && other.size(0) == out.size(-1) && is_input_contiguous_ &&
+        is_out_contiguous_ && other.stride(-1) == 1 && output_size_ &&
+        out.size(-1) % 256 == 0 && output_size_ / 256 <= 0x7fffffff) {
+      bias_blocks_ = out.size(-1) / 256;
+    }
     const size_t shape_size = ndim_ * sizeof(*d_input_shape_);
     const size_t strides_size = ndim_ * sizeof(*d_input_strides_);
     const size_t metadata_size = 3 * (shape_size + strides_size);
@@ -88,6 +103,14 @@ class CudaAdd : public Add {
           const T* d_input = reinterpret_cast<const T*>(input.data());
           const T* d_other = reinterpret_cast<const T*>(other.data());
 
+          if constexpr (IsBFloat16<Backend::kDeviceType, T>) {
+            if (bias_blocks_ && alpha == 1.0) {
+              AddRowBias<Backend::kDeviceType, T>
+                  <<<output_size_ / 256, 256, 0, cuda_stream>>>(
+                      d_out, d_other, d_input, bias_blocks_);
+              return;
+            }
+          }
           AddKernel<Backend::kDeviceType, T, kBlockSize>
               <<<gridDims, blockDims, 0, cuda_stream>>>(
                   d_out, d_input, d_other, d_out_shape_, d_input_shape_,
@@ -99,6 +122,7 @@ class CudaAdd : public Add {
   }
 
  private:
+  unsigned bias_blocks_ = 0;
   const int block_size_ =
       RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
   CudaDeviceBuffer<Backend> metadata_;

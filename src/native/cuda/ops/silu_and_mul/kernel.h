@@ -14,6 +14,19 @@
 #include "native/cuda/runtime_utils.h"
 
 namespace infini::ops {
+// A block stays inside one gate row, avoiding per-element 64-bit division.
+template <Device::Type kDev, typename T>
+__global__ void SiluContiguousRows(T* out, const T* in, size_t width,
+                                   unsigned blocks_per_row) {
+  const size_t row = blockIdx.x / blocks_per_row;
+  const size_t idx = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  const size_t gate = idx + row * width;
+  float x = Caster<kDev>::template Cast<float>(in[gate]);
+  float y = Caster<kDev>::template Cast<float>(in[gate + width]);
+  float sigmoid = __frcp_rn(__fadd_rn(1.0f, __expf(-x)));
+  out[idx] = Caster<kDev>::template Cast<T>(
+      __fmul_rn(__fmul_rn(x, sigmoid), y));
+}
 
 template <typename Backend>
 class CudaSiluAndMul : public SiluAndMul {
@@ -70,6 +83,17 @@ class CudaSiluAndMul : public SiluAndMul {
 
           T* d_out = reinterpret_cast<T*>(out.data());
           const T* d_input = reinterpret_cast<const T*>(input.data());
+          if constexpr (Backend::kDeviceType == Device::Type::kNvidia &&
+                        (IsFP16<Backend::kDeviceType, T> ||
+                         IsBFloat16<Backend::kDeviceType, T>)) {
+            if (is_input_contiguous_ && is_out_contiguous_ &&
+                hidden_size_ % 256 == 0 && output_size_ / 256 <= 0x7fffffff) {
+              SiluContiguousRows<Backend::kDeviceType, T>
+                  <<<output_size_ / 256, 256, 0, cuda_stream>>>(
+                      d_out, d_input, hidden_size_, hidden_size_ / 256);
+              return;
+            }
+          }
           SiluAndMulKernel<Backend::kDeviceType, T, kBlockSize>
               <<<gridDims, blockDims, 0, cuda_stream>>>(
                   d_out, d_input, d_out_shape_, d_input_shape_, d_out_strides_,
