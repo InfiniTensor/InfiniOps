@@ -29,6 +29,7 @@ __device__ __forceinline__ T SiluAndMulSigmoid(const T& x) {
 // One thread reads and writes eight adjacent BF16 elements in one row.
 template <typename T>
 struct alignas(16) SiluBf16Pack {
+  static_assert(sizeof(T) == 2, "SiluBf16Pack requires 2-byte elements");
   T values[8];
 };
 
