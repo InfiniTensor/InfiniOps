@@ -110,7 +110,8 @@ class CudaSiluAndMul : public SiluAndMul {
 
           T* d_out = reinterpret_cast<T*>(out.data());
           const T* d_input = reinterpret_cast<const T*>(input.data());
-          if constexpr (Backend::kDeviceType == Device::Type::kNvidia &&
+          if constexpr ((Backend::kDeviceType == Device::Type::kNvidia ||
+                         Backend::kDeviceType == Device::Type::kMars) &&
                         (IsFP16<Backend::kDeviceType, T> ||
                          IsBFloat16<Backend::kDeviceType, T>)) {
             if (is_input_contiguous_ && is_out_contiguous_ &&

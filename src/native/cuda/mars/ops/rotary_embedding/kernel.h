@@ -13,6 +13,7 @@ template <>
 class Operator<RotaryEmbedding, Device::Type::kMars>
     : public CudaRotaryEmbedding<Runtime<Device::Type::kMars>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaRotaryEmbedding<Runtime<Device::Type::kMars>>::CudaRotaryEmbedding;
 };
 

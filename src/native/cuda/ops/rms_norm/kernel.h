@@ -14,7 +14,7 @@
 namespace infini::ops {
 // Use one warp per 128-wide head. Keep four values in registers across
 // the reduction instead of re-reading each row from global memory.
-#if defined(__CUDACC__) && !defined(__HIPCC__)
+#if (defined(__CUDACC__) && !defined(__HIPCC__)) || defined(WITH_MARS)
 template <typename T>
 __global__ void AsrRms128(T* out, const T* in, const T* weight,
                           int64_t sx, int64_t sy, int heads, float eps) {
@@ -32,7 +32,11 @@ __global__ void AsrRms128(T* out, const T* in, const T* weight,
   }
 #pragma unroll
   for (int i = 16; i > 0; i >>= 1)
+#if defined(WITH_MARS)
+    sum += __shfl_xor_sync(~0ULL, sum, i, 32);
+#else
     sum += __shfl_xor_sync(0xffffffff, sum, i);
+#endif
   float rms = rsqrtf(sum / 128 + eps);
 #pragma unroll
   for (int i = 0; i < 4; ++i) {
@@ -72,10 +76,11 @@ class CudaRmsNorm : public RmsNorm {
     uint32_t num_blocks = static_cast<uint32_t>(batch_size_ * nhead_);
 
     assert(out.dtype() == input.dtype());
-#if defined(__CUDACC__) && !defined(__HIPCC__)
-    if constexpr (Backend::kDeviceType == Device::Type::kNvidia) {
+#if (defined(__CUDACC__) && !defined(__HIPCC__)) || defined(WITH_MARS)
+    if constexpr (Backend::kDeviceType == Device::Type::kNvidia ||
+                  Backend::kDeviceType == Device::Type::kMars) {
       if (dim_ == 128 && batch_size_ > 0 && batch_size_ <= 65535 &&
-          nhead_ > 0 && nhead_ <= 256 && stride_input_nhead == 128 &&
+          nhead_ > 0 && nhead_ <= 256 && (Backend::kDeviceType != Device::Type::kMars || nhead_ % 2 == 0) && stride_input_nhead == 128 &&
           stride_out_nhead == 128 && input.dtype() == DataType::kBFloat16 &&
           weight.dtype() == DataType::kBFloat16) {
         using Bf = TypeMapType<Backend::kDeviceType, DataType::kBFloat16>;
@@ -90,7 +95,8 @@ class CudaRmsNorm : public RmsNorm {
 #endif
 
     int block_size = RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
-    if constexpr (Backend::kDeviceType == Device::Type::kNvidia) {
+    if constexpr (Backend::kDeviceType == Device::Type::kNvidia ||
+                  Backend::kDeviceType == Device::Type::kMars) {
       if (dim_ <= 128) block_size = 128;
     }
 

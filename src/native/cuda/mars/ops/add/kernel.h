@@ -13,6 +13,7 @@ template <>
 class Operator<Add, Device::Type::kMars>
     : public CudaAdd<Runtime<Device::Type::kMars>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaAdd<Runtime<Device::Type::kMars>>::CudaAdd;
 };
 
