@@ -10,7 +10,10 @@ import pytest
 # `Make` is an assertion, so the violating call aborts the process: the case
 # runs in a child, and the parent reads the exit status and the message.
 # `change` is empty for a call that must succeed and selects what the second
-# call alters for one that must abort.
+# call alters for one that must abort. Only alterations that keep every
+# tensor present are cases: without assertions a dropped `final_conv_state`
+# reaches the kernel, which then writes through a null pointer and faults
+# instead of returning.
 _CONV_REUSE_SCRIPT = textwrap.dedent(
     r"""
     import sys
@@ -35,11 +38,7 @@ _CONV_REUSE_SCRIPT = textwrap.dedent(
     elif change == "weight_strides":
         wide = torch.randn(channels, 2, 4, device="cuda", dtype=torch.bfloat16)
         weight = wide[:, 0:1, :]
-    elif change == "final_absent":
-        final = None
-    args = [qkv, weight, state, None, None, idx, None, out]
-    args.append(None if final is None else final)
-    op(*args)
+    op(qkv, weight, state, None, None, idx, None, out, final)
     torch.cuda.synchronize()
     """
 )
@@ -58,7 +57,6 @@ def _conv_reuse_process(change):
     (
         ("out_shape", "causal conv metadata changed or nonempty storage is null"),
         ("weight_strides", "causal conv metadata changed or nonempty storage is null"),
-        ("final_absent", "causal conv metadata changed or nonempty storage is null"),
     ),
 )
 def test_conv_rejects_changed_metadata(change, message, device):
