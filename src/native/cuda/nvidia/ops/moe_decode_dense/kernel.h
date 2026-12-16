@@ -52,14 +52,15 @@ class Operator<MoeDecodeDense, Device::Type::kNvidia> : public MoeDecodeDense {
         {static_cast<int64_t>(hidden.dtype())},
         [&](auto list_tag) {
           using T = TypeMapType<Device::Type::kNvidia, ListGet<0>(list_tag)>;
-          const auto launch = [&](auto tag) {
+          const auto launch = [&](auto tag, auto shape) {
+            constexpr bool fixed = decltype(shape)::value;
             constexpr bool aligned = decltype(tag)::value;
 
             {
               dim3 grid(
                   static_cast<unsigned>(tokens), static_cast<unsigned>(topk),
                   static_cast<unsigned>((intermediate + kWarps - 1) / kWarps));
-              moe_decode_act_kernel<T, aligned>
+              moe_decode_act_kernel<T, aligned, fixed>
                   <<<grid, kWarps * 32, shared, stream>>>(
                       reinterpret_cast<T*>(act.data()),
                       reinterpret_cast<const T*>(hidden.data()),
@@ -71,7 +72,7 @@ class Operator<MoeDecodeDense, Device::Type::kNvidia> : public MoeDecodeDense {
                       static_cast<unsigned>((hidden_size + kWarps / 2 - 1) /
                                             (kWarps / 2)));
             if (topk <= 10) {
-              moe_decode_combine_kernel<T, 5, aligned>
+              moe_decode_combine_kernel<T, 5, aligned, fixed>
                   <<<grid, kWarps * 32, 0, stream>>>(
                       reinterpret_cast<T*>(out.data()),
                       reinterpret_cast<const T*>(act.data()),
@@ -80,7 +81,7 @@ class Operator<MoeDecodeDense, Device::Type::kNvidia> : public MoeDecodeDense {
                       reinterpret_cast<const int*>(topk_ids.data()), experts,
                       hidden_size, intermediate, topk);
             } else {
-              moe_decode_combine_kernel<T, 8, aligned>
+              moe_decode_combine_kernel<T, 8, aligned, fixed>
                   <<<grid, kWarps * 32, 0, stream>>>(
                       reinterpret_cast<T*>(out.data()),
                       reinterpret_cast<const T*>(act.data()),
@@ -91,10 +92,14 @@ class Operator<MoeDecodeDense, Device::Type::kNvidia> : public MoeDecodeDense {
             }
           };
           if (Aligned16(hidden.data()) && Aligned16(w13.data()) &&
-              Aligned16(w2.data()) && Aligned16(act.data()))
-            launch(std::true_type{});
-          else
-            launch(std::false_type{});
+              Aligned16(w2.data()) && Aligned16(act.data())) {
+            if (tokens > 1 && hidden_size == 2048 && intermediate == 256 &&
+                topk == 9)
+              launch(std::true_type{}, std::true_type{});
+            else
+              launch(std::true_type{}, std::false_type{});
+          } else
+            launch(std::false_type{}, std::false_type{});
         },
         "Operator<MoeDecodeDense, kNvidia>::operator()");
     if (cudaGetLastError() != cudaSuccess) {

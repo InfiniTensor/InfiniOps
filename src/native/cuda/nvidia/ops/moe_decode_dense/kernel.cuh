@@ -59,13 +59,14 @@ __device__ __forceinline__ float warp_sum(float value) {
   return value;
 }
 
-template <typename T, bool aligned>
-__global__ void moe_decode_act_kernel(T* __restrict__ act,
-                                      const T* __restrict__ x,
-                                      const T* __restrict__ w13,
-                                      const int* __restrict__ ids,
-                                      int64_t experts, int64_t hidden,
-                                      int64_t intermediate, int64_t topk) {
+template <typename T, bool aligned, bool fixed>
+__global__ void moe_decode_act_kernel(
+    T* __restrict__ act, const T* __restrict__ x, const T* __restrict__ w13,
+    const int* __restrict__ ids, int64_t experts, int64_t hidden_arg,
+    int64_t intermediate_arg, int64_t topk_arg) {
+  const int64_t hidden = fixed ? 2048 : hidden_arg;
+  const int64_t intermediate = fixed ? 256 : intermediate_arg;
+  const int64_t topk = fixed ? 9 : topk_arg;
   extern __shared__ __align__(16) unsigned char x_shared_raw[];
   T* x_shared = reinterpret_cast<T*>(x_shared_raw);
   const int64_t token = blockIdx.x;
@@ -109,11 +110,15 @@ __global__ void moe_decode_act_kernel(T* __restrict__ act,
   }
 }
 
-template <typename T, int kMaxPrefetch, bool aligned>
+template <typename T, int kMaxPrefetch, bool aligned, bool fixed>
 __global__ void moe_decode_combine_kernel(
     T* __restrict__ out, const T* __restrict__ act, const T* __restrict__ w2,
     const float* __restrict__ weights, const int* __restrict__ ids,
-    int64_t experts, int64_t hidden, int64_t intermediate, int64_t topk) {
+    int64_t experts, int64_t hidden_arg, int64_t intermediate_arg,
+    int64_t topk_arg) {
+  const int64_t hidden = fixed ? 2048 : hidden_arg;
+  const int64_t intermediate = fixed ? 256 : intermediate_arg;
+  const int64_t topk = fixed ? 9 : topk_arg;
   // Two warps share one output channel and each takes about half the routes.
   // All of a warp's route data is prefetched into registers before any dot is
   // computed: the sequential load -> dot -> shuffle chain left roughly one
@@ -132,7 +137,7 @@ __global__ void moe_decode_combine_kernel(
   const int route_end = half ? static_cast<int>(topk) : split;
   const int routes = route_end - route_begin;
   if (active) {
-    if (routes <= kMaxPrefetch) {
+    if (intermediate == 256 && routes <= kMaxPrefetch) {
       uint4 weight_packed[kMaxPrefetch];
       uint4 act_packed[kMaxPrefetch];
 #pragma unroll

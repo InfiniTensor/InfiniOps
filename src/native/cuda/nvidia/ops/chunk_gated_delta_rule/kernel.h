@@ -16,7 +16,8 @@ namespace chunk_gated_delta_rule_detail {
 
 __device__ inline float warp_sum(float x) {
 #pragma unroll
-  for (int d = 8; d; d >>= 1) x += __shfl_xor_sync(0xffffffffu, x, d);
+  for (int d = 8; d; d >>= 1)
+    x += __shfl_xor_sync(0xffffu << (threadIdx.x & 16), x, d, 16);
   return x;
 }
 
@@ -42,48 +43,87 @@ static __global__ void packed_bf16_128(
   for (int j = 0; j < 8; ++j)
     mem[j] = __bfloat162float(
         state[src * p.s[5][0] + base + (lane * 8 + j) * p.s[5][3]]);
-#pragma unroll 2
-  for (auto t = begin; t < end; ++t) {
-    float query[8], key[8], qnorm = 0, knorm = 0;
-    const float decay = expf(g[t * p.s[3][1] + h * p.s[3][2]]);
-    const float rate = beta[t * p.s[4][1] + h * p.s[4][2]];
-    const float value = __bfloat162float(v[t * p.s[2][1] + h * p.s[2][2] + dv]);
-    using V = uint4;
-    constexpr int N = sizeof(V) / 2;
+  // Each half warp normalizes one time step for all value channels in
+  // this block. Read each Q/K vector once per tile.
+  constexpr int channels = 8;
+  constexpr int tile = 16;
+  __shared__ float4 data[tile][4][16];
+  __shared__ float values[tile][8];
+  __shared__ float scales[tile][2];
+  for (auto t0 = begin; t0 < end; t0 += tile) {
+    __syncthreads();
+    for (int u = threadIdx.x / 16; u < tile; u += channels) {
+      auto t = t0 + u;
+      if (t < end) {
+        const uint4 qr = *reinterpret_cast<const uint4*>(
+            q + t * p.s[0][1] + kh * p.s[0][2] + lane * 8);
+        const uint4 kr = *reinterpret_cast<const uint4*>(
+            k + t * p.s[1][1] + kh * p.s[1][2] + lane * 8);
+        float qn = 0, kn = 0;
+        float4 qv[2], kv[2];
 #pragma unroll
-    for (int z = 0; z < 8; z += N) {
-      auto qq = *reinterpret_cast<const V*>(q + t * p.s[0][1] + kh * p.s[0][2] +
-                                            lane * N + z * 16);
-      auto kk = *reinterpret_cast<const V*>(k + t * p.s[1][1] + kh * p.s[1][2] +
-                                            lane * N + z * 16);
+        for (int j = 0; j < 8; ++j) {
+          float x =
+              __bfloat162float(reinterpret_cast<const __nv_bfloat16*>(&qr)[j]);
+          float y =
+              __bfloat162float(reinterpret_cast<const __nv_bfloat16*>(&kr)[j]);
+          reinterpret_cast<float*>(qv)[j] = x;
+          reinterpret_cast<float*>(kv)[j] = y;
+          qn += x * x;
+          kn += y * y;
+        }
+        const float qs = rsqrtf(warp_sum(qn) + 1e-6f) * rsqrtf(128.f);
+        const float ks = rsqrtf(warp_sum(kn) + 1e-6f);
 #pragma unroll
-      for (int l = 0; l < N; l++) {
-        float x = __bfloat162float(reinterpret_cast<__nv_bfloat16*>(&qq)[l]);
-        float y = __bfloat162float(reinterpret_cast<__nv_bfloat16*>(&kk)[l]);
-        query[z + l] = x;
-        key[z + l] = y;
-        qnorm += x * x;
-        knorm += y * y;
+        for (int j = 0; j < 8; ++j) {
+          reinterpret_cast<float*>(qv)[j] *= qs;
+          reinterpret_cast<float*>(kv)[j] *= ks;
+        }
+        data[u][0][lane] = qv[0];
+        data[u][1][lane] = qv[1];
+        data[u][2][lane] = kv[0];
+        data[u][3][lane] = kv[1];
+        if (!lane) {
+          scales[u][0] = expf(g[t * p.s[3][1] + h * p.s[3][2]]);
+          scales[u][1] = beta[t * p.s[4][1] + h * p.s[4][2]];
+        }
       }
     }
-    const float qs = rsqrtf(warp_sum(qnorm) + 1e-6f) * rsqrtf(128.f);
-    const float ks = rsqrtf(warp_sum(knorm) + 1e-6f);
-    float projection = 0;
-#pragma unroll
-    for (int j = 0; j < 8; ++j) {
-      key[j] *= ks;
-      projection += key[j] * mem[j];
+
+    for (int i = threadIdx.x; i < tile * channels; i += blockDim.x) {
+      int u = i / channels, c = i % channels;
+      auto t = t0 + u;
+      if (t < end)
+        values[u][c] = __bfloat162float(
+            v[t * p.s[2][1] + h * p.s[2][2] + blockIdx.z * channels + c]);
     }
-    const float delta = rate * (value - decay * warp_sum(projection));
-    float result = 0;
+    __syncthreads();
 #pragma unroll
-    for (int j = 0; j < 8; ++j) {
-      mem[j] = decay * mem[j] + key[j] * delta;
-      result += (query[j] * qs) * mem[j];
+    for (int u = 0; u < tile; u++) {
+      auto t = t0 + u;
+      if (t >= end) break;
+      float4 qv[2] = {data[u][0][lane], data[u][1][lane]};
+      float4 kv[2] = {data[u][2][lane], data[u][3][lane]};
+      const float *key = reinterpret_cast<float*>(kv),
+                  *query = reinterpret_cast<float*>(qv);
+      const float value = values[u][threadIdx.x / 16], decay = scales[u][0],
+                  rate = scales[u][1];
+      float projection = 0;
+#pragma unroll
+      for (int j = 0; j < 8; ++j) {
+        projection += key[j] * mem[j];
+      }
+      const float delta = rate * (value - decay * warp_sum(projection));
+      float result = 0;
+#pragma unroll
+      for (int j = 0; j < 8; ++j) {
+        mem[j] = decay * mem[j] + key[j] * delta;
+        result += query[j] * mem[j];
+      }
+      result = warp_sum(result);
+      if (lane == 0)
+        out[t * p.s[9][1] + h * p.s[9][2] + dv] = __float2bfloat16(result);
     }
-    result = warp_sum(result);
-    if (lane == 0)
-      out[t * p.s[9][1] + h * p.s[9][2] + dv] = __float2bfloat16(result);
   }
 #pragma unroll
   for (int j = 0; j < 8; ++j)
@@ -104,9 +144,9 @@ struct NvidiaPacked {
       };
       if (layout.packed && layout.norm && ptr(7) && ptr(8) && aligned(0) &&
           aligned(1)) {
-        grid.z = 8;
+        grid.z = 16;
         chunk_gated_delta_rule_detail::
-            packed_bf16_128<<<grid, 256, 0, stream>>>(
+            packed_bf16_128<<<grid, 128, 0, stream>>>(
                 static_cast<const Data*>(ptr(0)),
                 static_cast<const Data*>(ptr(1)),
                 static_cast<const Data*>(ptr(2)),

@@ -11,19 +11,26 @@ if not hasattr(infini.ops, "MoeDecodeDense"):
     )
 
 
-@pytest.mark.parametrize("h,i", [(256, 256), (128, 256), (256, 128)])
+@pytest.mark.parametrize(
+    "h,i,topk",
+    [(256, 256, 2), (256, 512, 2), (2048, 256, 9), (128, 256, 2), (256, 128, 2)],
+)
 @pytest.mark.parametrize("offset", [0, 1])
-def test_moe_decode_dense(h, i, device, implementation_index, offset):
+def test_moe_decode_dense(h, i, topk, device, implementation_index, offset):
     x, w13, w2 = (
         (torch.randn(2, h, device=device) * 0.2).bfloat16(),
-        (torch.randn(2, 2 * i, h, device=device) * 0.2).bfloat16(),
-        (torch.randn(2, h, i, device=device) * 0.2).bfloat16(),
+        (torch.randn(topk, 2 * i, h, device=device) * 0.2).bfloat16(),
+        (torch.randn(topk, h, i, device=device) * 0.2).bfloat16(),
     )
     w = torch.tensor([[0.3, 0.7], [0.8, 0.2]], dtype=torch.float32, device=device)
     idx = torch.tensor([[0, 1], [1, 0]], dtype=torch.int32, device=device)
+    if topk == 9:
+        routes = torch.arange(topk, dtype=torch.int32, device=device)
+        idx = torch.stack((routes, routes.flip(0)))
+        w = torch.softmax(torch.randn(2, topk, device=device), dim=1)
     out, act = (
         torch.empty_like(x),
-        (torch.randn(2, 2, i, device=device) * 0.2).bfloat16(),
+        (torch.randn(2, topk, i, device=device) * 0.2).bfloat16(),
     )
     if offset:
         x, w13, w2, act = [
