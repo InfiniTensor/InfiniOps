@@ -22,8 +22,8 @@ For every invocation, the workflow:
 2. Collects PR metadata, changed files, the diff, commits, issue comments, review comments, reviews, and check summaries through the GitHub REST API.
 3. Stores an immutable context artifact and records the PR head SHA observed at trigger time.
 4. Runs a read-only Codex review using the trusted review policy from the repository default branch and `REVIEW.md`.
-5. Posts **Blocking findings**, **Non-blocking findings**, and **Evidence gaps** as a PR comment.
-6. Changes the triggering comment's reaction to `rocket` after successfully publishing the review.
+5. Submits a GitHub review with inline comments on validated changed lines. The reviewer selects lines from `context/inline_lines.json`. The publisher independently checks each selection against the captured patches. Review comments and summaries use Simplified Chinese. Code identifiers, paths and commands retain their original spelling. The review shows counts and a short verdict. Expand the details for unplaced findings, evidence gaps or an unusually long verdict.
+6. Adds a rocket reaction after successfully publishing the review. It skips publication when the PR head or base changes during the run.
 
 If the workflow itself fails, it posts an infrastructure-failure comment. That failure is not a code-review conclusion.
 
@@ -119,13 +119,13 @@ pull-requests: write
 issues: write
 ```
 
-for publishing the review comment.
+for submitting the advisory review and adding a reaction.
 
-The setting **Allow GitHub Actions to create and approve pull requests** is not needed. The workflow only creates comments and reactions; it does not open or approve pull requests.
+The setting **Allow GitHub Actions to create and approve pull requests** is not needed. The workflow submits advisory reviews with the COMMENT event and adds reactions.
 
 ## Security boundary
 
-- The workflow, collector, and prompt come from the trusted default branch.
+- The workflow, collector, publisher, prompt, and review policy come from the trusted default branch.
 - Pull-request text and code are treated as untrusted review data.
 - PR-controlled text is never interpolated into a shell command.
 - PR files are checked out separately under `pr-head/` for reading only.
@@ -136,8 +136,8 @@ The setting **Allow GitHub Actions to create and approve pull requests** is not 
 
 ## Phase 1 limitations
 
-- Reviews are posted as one summary comment, not GitHub inline review comments.
+- Inline comments require a changed line in a complete GitHub diff hunk. Findings without an anchor appear in the review body.
 - New pushes do not automatically trigger another review; rerun the command when needed.
 - `--recheck` performs a full review of the current head. It does not yet remember human false-positive corrections.
 - REST API context cannot determine exact review-thread resolution; comments are provided as supporting context.
-- Inline findings, a false-positive feedback loop, and incremental re-reviews are planned for later phases.
+- A false-positive feedback loop and incremental re-reviews are planned for later phases.
