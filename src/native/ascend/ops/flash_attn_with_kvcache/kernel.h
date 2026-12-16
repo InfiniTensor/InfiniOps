@@ -6,6 +6,8 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -16,6 +18,7 @@
 #include "base/flash_attn_with_kvcache.h"
 #include "capture_handle.h"
 #include "native/ascend/common.h"
+#include "native/ascend/error_.h"
 #include "native/ascend/runtime_.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
@@ -251,8 +254,14 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     seq_i32_host_.resize(batch_size_);
     seq_i64_host_.resize(batch_size_);
 #ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
+    // The 910B3 ASR path can read live lengths on device without graph updates.
+    const char* flag = std::getenv("INFINIOPS_ASCEND_ASR_FAI");
+    const bool asr = flag && std::strcmp(flag, "1") == 0 && paged_ &&
+                     q.size(3) == 128 && k_cache.size(1) == 256 &&
+                     ((q.size(2) == 28 && k_cache.size(2) == 4) ||
+                      (q.size(2) == 16 && k_cache.size(2) == 8));
     if (paged_ && q.dtype() == DataType::kBFloat16 &&
-        q.size(2) == k_cache.size(2) && q.size(3) == k_cache.size(3) &&
+        (asr || q.size(2) == k_cache.size(2)) && q.size(3) == k_cache.size(3) &&
         block_table->IsContiguous() && k_cache.IsContiguous() &&
         v_cache.IsContiguous()) {
       ascend::CheckAcl(aclrtMalloc(&fai_tiling_, sizeof(InfinilmFaiTiling),
@@ -405,7 +414,6 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                  const Tensor out) const {
     return !scalar_cache_seqlens.has_value() && cache_seqlens.has_value() &&
            block_table.has_value() && q.dtype() == DataType::kBFloat16 &&
-           q.size(1) == k_cache.size(2) &&
            cache_seqlens->dtype() == DataType::kInt32 &&
            cache_seqlens->IsContiguous() && block_table->IsContiguous() &&
            q.stride(1) == q.size(2) && q.stride(2) == 1 &&
@@ -433,6 +441,12 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     tiling.maxNumBlocksPerBatch = static_cast<uint32_t>(block_table.size(1));
     tiling.firstBatchTaskNum = tiling.batch <= 4 ? tiling.kvHeads : 1;
     tiling.totalTaskNum = tiling.batch * tiling.firstBatchTaskNum;
+    if (tiling.numHeads != tiling.kvHeads && tiling.batch > 4) {
+      // Use one tail task per KV head for grouped decode.
+      tiling.tailKvNBlockTile = 1;
+      tiling.tailLoopTaskNum = tiling.batch * tiling.kvHeads;
+      tiling.totalTaskNum = tiling.tailLoopTaskNum;
+    }
     tiling.scaleValue = static_cast<float>(
         softmax_scale.value_or(1.0 / std::sqrt(double(q.size(2)))));
     tiling.preToken = std::numeric_limits<int64_t>::max();
@@ -461,9 +475,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                          const std::optional<int64_t>& scalar_cache_seqlens,
                          const std::optional<Tensor>& block_table,
                          const Tensor out) const {
-    return !scalar_cache_seqlens.has_value() && cache_seqlens.has_value() &&
-           block_table.has_value() && !has_alibi_slopes_ &&
-           cache_seqlens->dtype() == DataType::kInt32 &&
+    // Only FAI and CANN passed BF16 grouped decode on 910B3.
+    return q.size(1) == k_cache.size(2) && !scalar_cache_seqlens.has_value() &&
+           cache_seqlens.has_value() && block_table.has_value() &&
+           !has_alibi_slopes_ && cache_seqlens->dtype() == DataType::kInt32 &&
            cache_seqlens->IsContiguous() && q.ndim() == 3 && out.ndim() == 3 &&
            q.stride(1) == q.size(2) && q.stride(2) == 1 &&
            out.stride(1) == out.size(2) && out.stride(2) == 1 &&
