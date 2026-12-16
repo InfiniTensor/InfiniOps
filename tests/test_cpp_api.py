@@ -53,6 +53,95 @@ def test_cpp_returning_call_smoke(tmp_path):
     _run([str(binary)])
 
 
+def test_iluvatar_gemm_graph_replay(tmp_path, pytestconfig):
+    import infini.ops
+
+    import torch
+
+    devices = pytestconfig.getoption("--devices")
+
+    if devices and not {"iluvatar", "cuda"}.intersection(devices):
+        pytest.skip("Iluvatar was not selected")
+
+    if not torch.cuda.is_available() or not getattr(infini.ops, "Gemm", None):
+        pytest.skip("requires a CUDA-compatible device and the GEMM wrapper")
+
+    if 0 not in infini.ops.Gemm.active_implementation_indices("iluvatar"):
+        pytest.skip("requires the Iluvatar GEMM provider")
+
+    binary = _compile_cpp(tmp_path, "gemm_graph_replay", _GEMM_GRAPH_REPLAY_SOURCE)
+    _run([str(binary)])
+
+
+_GEMM_GRAPH_REPLAY_SOURCE = textwrap.dedent(
+    r"""
+    #include <infini/ops.h>
+    #include <infini/rt/device_guard.h>
+
+    #include <array>
+    #include <cassert>
+
+    namespace rt = infini::rt::runtime;
+
+    void Check(rt::Error status) {
+      assert(status == rt::kSuccess && "InfiniRT graph replay call failed");
+    }
+
+    int main() {
+      using namespace infini::ops;
+      const Device device{Device::Type::kIluvatar, 0};
+      infini::rt::DeviceGuard guard{device.type(), device.index(), true};
+      rt::Stream stream{};
+      Check(rt::StreamCreate(&stream));
+
+      constexpr int kSize = 16;
+      std::array<float, kSize * kSize> values{};
+      void *a{}, *b{}, *y{};
+      Check(rt::Malloc(&a, sizeof(values)));
+      Check(rt::Malloc(&b, sizeof(values)));
+      Check(rt::Malloc(&y, sizeof(values)));
+      values.fill(1.0f);
+      Check(rt::Memcpy(b, values.data(), sizeof(values), rt::kMemcpyHostToDevice));
+
+      const Tensor::Shape shape{kSize, kSize};
+      const DataType dtype{DataType::kFloat32};
+      Tensor lhs(a, shape, dtype, device);
+      Tensor rhs(b, shape, dtype, device);
+      Tensor out(y, shape, dtype, device);
+      auto op = Gemm::Make(Config{}, lhs, rhs, out);
+      assert(op->capture_safe() && "Iluvatar GEMM must support capture");
+      op->set_stream(stream);
+
+      rt::Graph graph{};
+      rt::GraphExec exec{};
+      Check(rt::StreamBeginCapture(
+          stream, rt::StreamCaptureMode::kStreamCaptureModeRelaxed));
+      (*op)(lhs, rhs, out);
+      Check(rt::StreamEndCapture(stream, &graph));
+      Check(rt::GraphInstantiate(&exec, graph));
+
+      for (float input : {1.0f, 2.0f}) {
+        values.fill(input);
+        Check(rt::Memcpy(a, values.data(), sizeof(values), rt::kMemcpyHostToDevice));
+        Check(rt::GraphLaunch(exec, stream));
+        Check(rt::StreamSynchronize(stream));
+        Check(rt::Memcpy(values.data(), y, sizeof(values), rt::kMemcpyDeviceToHost));
+        for (float result : values) {
+          assert(result == kSize * input && "Replay must read the updated input");
+        }
+      }
+
+      Check(rt::GraphExecDestroy(exec));
+      Check(rt::GraphDestroy(graph));
+      Check(rt::StreamDestroy(stream));
+      Check(rt::Free(a));
+      Check(rt::Free(b));
+      Check(rt::Free(y));
+    }
+    """
+)
+
+
 def test_cpp_rms_norm_validation_in_release(tmp_path):
     binary = _compile_cpp(tmp_path, "rms_norm_validation", _RMS_NORM_VALIDATION_SOURCE)
     _run([str(binary)])
