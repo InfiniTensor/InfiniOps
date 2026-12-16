@@ -14,6 +14,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 16>
   using FlashAttnWithKvcache::FlashAttnWithKvcache;
   using FlashAttnWithKvcache::operator();
 
+  bool capture_safe() const override {
+    return has_block_table_ && !cache_seqlens_shape_.empty() &&
+           q_shape_[1] == 1 && !has_k_ && !has_v_ && !has_rotary_cos_ &&
+           !has_rotary_sin_ && !has_cache_batch_idx_ && !has_alibi_slopes_ &&
+           !has_softmax_lse_ && cache_leftpad_shape_.empty();
+  }
+
   void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
                   const std::optional<Tensor> k, const std::optional<Tensor> v,
                   const std::optional<Tensor> rotary_cos,
@@ -45,6 +52,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 16>
                   std::optional<Tensor> softmax_lse) const override;
 
  private:
+  struct CapturePool;
+  mutable std::shared_ptr<CapturePool> capture_pool_;
   mutable std::unique_ptr<FlashAttnWithKvcache> delegate_;
 };
 
