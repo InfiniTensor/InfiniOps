@@ -11,6 +11,8 @@ template <>
 class Operator<Embedding, Device::Type::kHygon>
     : public CudaEmbedding<Runtime<Device::Type::kHygon>> {
  public:
+  bool capture_safe() const override { return !max_norm_.has_value(); }
+
   using CudaEmbedding<Runtime<Device::Type::kHygon>>::CudaEmbedding;
 };
 

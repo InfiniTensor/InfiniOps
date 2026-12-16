@@ -1,5 +1,7 @@
 #include "linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.h"
 
+#include <c10/hip/HIPCachingAllocator.h>
+
 #include "linked/torch/ops/flash_attn_with_kvcache.h"
 #include "torch/hygon/c10.h"
 
@@ -67,6 +69,32 @@ template class TorchFlashAttnWithKvcache<
 
 namespace infini::ops {
 
+// The linked kernel allocates its output and scratch tensors through Torch.
+// InfiniRT owns the HIP graph, so Torch cannot infer their replay lifetime.
+// Keep the pool alive with the recorded operator, past the temporary tensors.
+struct Operator<FlashAttnWithKvcache, Device::Type::kHygon, 16>::CapturePool {
+  explicit CapturePool(int index, hipStream_t stream)
+      : device(index), id(c10::hip::MemPool::graph_pool_handle()) {
+    c10::hip::HIPCachingAllocator::beginAllocateToPool(
+        device, id, [stream](hipStream_t s) { return s == stream; });
+  }
+
+  ~CapturePool() { c10::hip::HIPCachingAllocator::releasePool(device, id); }
+
+  struct Scope {
+    CapturePool* pool;
+    ~Scope() {
+      if (pool) {
+        c10::hip::HIPCachingAllocator::endAllocateToPool(pool->device,
+                                                         pool->id);
+      }
+    }
+  };
+
+  c10::DeviceIndex device;
+  c10::MempoolId_t id;
+};
+
 void Operator<FlashAttnWithKvcache, Device::Type::kHygon, 16>::operator()(
     const Tensor q, Tensor k_cache, Tensor v_cache,
     const std::optional<Tensor> k, const std::optional<Tensor> v,
@@ -122,6 +150,16 @@ void Operator<FlashAttnWithKvcache, Device::Type::kHygon, 16>::operator()(
         num_splits, return_softmax_lse, out, softmax_lse);
   }
   delegate_->set_stream(stream_);
+  CapturePool::Scope scope{nullptr};
+  if (stream_ && capture_safe()) {
+    auto stream = reinterpret_cast<hipStream_t>(stream_);
+    hipStreamCaptureStatus status;
+    C10_HIP_CHECK(hipStreamIsCapturing(stream, &status));
+    if (status == hipStreamCaptureStatusActive) {
+      capture_pool_ = std::make_shared<CapturePool>(device_index_, stream);
+      scope.pool = capture_pool_.get();
+    }
+  }
   (*delegate_)(q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
                softmax_scale, causal, window_size, softcap, rotary_interleaved,
