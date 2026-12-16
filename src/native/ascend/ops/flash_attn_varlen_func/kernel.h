@@ -70,7 +70,10 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kAscend>
       for (size_t sequence = 0; sequence < sequence_count_; ++sequence) {
         q_lengths_i64_[sequence] =
             static_cast<int64_t>((sequence + 1) * max_seqlen_q);
-        k_lengths_i64_[sequence] = static_cast<int64_t>(max_seqlen_q);
+        // Paged lengths are per row. Dense TND uses cumulative endpoints.
+        k_lengths_i64_[sequence] = block_table
+                                       ? static_cast<int64_t>(max_seqlen_k)
+                                       : q_lengths_i64_[sequence];
       }
     }
 

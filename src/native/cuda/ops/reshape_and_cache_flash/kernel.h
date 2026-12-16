@@ -49,6 +49,10 @@ class CudaReshapeAndCacheFlash : public ReshapeAndCacheFlash {
     int block_size =
         std::min(RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize(),
                  kMaxBlockSize);
+    if constexpr (Backend::kDeviceType == Device::Type::kNvidia ||
+                  Backend::kDeviceType == Device::Type::kMars) {
+      if (head_size_ <= 128 && value_head_size_ <= 128) block_size = 128;
+    }
     dim3 grid(static_cast<unsigned>(num_heads_),
               static_cast<unsigned>(num_tokens_));
 

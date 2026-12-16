@@ -13,6 +13,7 @@ template <>
 class Operator<RmsNorm, Device::Type::kMars>
     : public CudaRmsNorm<Runtime<Device::Type::kMars>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaRmsNorm<Runtime<Device::Type::kMars>>::CudaRmsNorm;
 };
 
