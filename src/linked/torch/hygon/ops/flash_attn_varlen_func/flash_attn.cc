@@ -51,6 +51,23 @@ std::vector<at::Tensor> FlashAttnVarlen::Call(
   auto k_work = k.contiguous();
   auto v_work = v.contiguous();
 
+#ifdef INFINI_OPS_HYGON_PA28
+  // PA28 prefix prefill rejects the legacy paged layout. For one sequence,
+  // gather only its live blocks in logical order and use packed varlen.
+  if (block_table && k.dim() == 4 && v.dim() == 4 &&
+      block_table->size(0) == 1 && cu_seqlens_k.numel() == 2 &&
+      max_seqlen_k > 0) {
+    const auto count = (max_seqlen_k + k.size(1) - 1) / k.size(1);
+    auto ids = block_table->select(0, 0).narrow(0, 0, count).to(at::kLong);
+    auto pack = [&](const at::Tensor& cache) {
+      return cache.index_select(0, ids).flatten(0, 1).narrow(0, 0,
+                                                             max_seqlen_k);
+    };
+    k_work = pack(k);
+    v_work = pack(v);
+    block_table.reset();
+  }
+#endif
   if (block_table.has_value() && k.dim() == 4 && v.dim() == 4) {
     constexpr int64_t kPageSize = 64;
     const int64_t num_blocks = k.size(0);

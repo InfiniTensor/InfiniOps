@@ -1451,6 +1451,20 @@ if(TORCH_SOURCES)
             $<TARGET_PROPERTY:infiniops,COMPILE_OPTIONS>
             -O0)
         if(WITH_HYGON)
+            # PA28 changed its paged KV contract in the DTK 26.10 wheel.
+            # Detect that distribution independently of the Torch API.
+            if("${INFINI_OPS_LINKED_TORCH_SOURCES}" MATCHES "/hygon/ops/flash_attn_")
+                execute_process(
+                    COMMAND "${_linked_python}" -c
+                        "from importlib.metadata import version; print(version('flash-attn'))"
+                    OUTPUT_VARIABLE _hygon_flash_version
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    COMMAND_ERROR_IS_FATAL ANY)
+                if(_hygon_flash_version MATCHES "[+]dtk2610([.]|$)")
+                    target_compile_definitions(infini_ops_torch_objs PRIVATE
+                        INFINI_OPS_HYGON_PA28)
+                endif()
+            endif()
             # DTK's CUDA compatibility headers and PyTorch HIP headers share
             # vector types. Include HIP first and select their AMD bridge.
             target_compile_definitions(infini_ops_torch_objs PRIVATE
