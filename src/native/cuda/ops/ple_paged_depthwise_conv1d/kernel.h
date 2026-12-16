@@ -21,6 +21,21 @@ class CudaPlePagedDepthwiseConv1d : public PlePagedDepthwiseConv1d {
   void operator()(const Tensor input, const Tensor weight, Tensor state,
                   const Tensor init_indices, const Tensor final_indices,
                   int64_t dilation, Tensor out) const override {
+    // Validate live addresses on every submission, including cache hits.
+    const auto overlaps = [](const Tensor& a, const Tensor& b) {
+      const auto x = reinterpret_cast<uintptr_t>(a.data()),
+                 y = reinterpret_cast<uintptr_t>(b.data());
+      return a.numel() && b.numel() &&
+             (x <= y ? y - x < a.numel() * a.element_size()
+                     : x - y < b.numel() * b.element_size());
+    };
+    for (const auto& src : {input, weight, init_indices, final_indices}) {
+      if (overlaps(src, out) || overlaps(src, state))
+        throw std::invalid_argument(
+            "PLE convolution source overlaps output or state");
+    }
+    if (overlaps(out, state))
+      throw std::invalid_argument("PLE output overlaps state");
     const int64_t sequence = static_cast<int64_t>(input.size(1));
     const int64_t channels = static_cast<int64_t>(input.size(2));
     const int64_t kernel = static_cast<int64_t>(weight.size(2));
@@ -46,7 +61,7 @@ class CudaPlePagedDepthwiseConv1d : public PlePagedDepthwiseConv1d {
                   reinterpret_cast<T*>(state.data()),
                   reinterpret_cast<const I*>(init_indices.data()),
                   reinterpret_cast<const I*>(final_indices.data()), sequence,
-                  channels, kernel, dilation);
+                  channels, kernel, dilation, state.size(0));
         },
         "CudaPlePagedDepthwiseConv1d::operator()");
   }

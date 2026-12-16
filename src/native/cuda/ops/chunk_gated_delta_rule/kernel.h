@@ -25,86 +25,6 @@ struct Layout {
   size_t T, pool, Hk, ratio;
 };
 
-#if defined(__CUDACC__) && !defined(__MACACC__)
-__device__ inline float warp_sum(float x) {
-#pragma unroll
-  for (int d = 8; d; d >>= 1) x += __shfl_xor_sync(0xffffffffu, x, d);
-  return x;
-}
-
-// A half warp owns one value channel and its 128-element recurrent state.
-// Keep the state in FP32 registers for the entire packed sequence.
-static __global__ void packed_bf16_128(
-    const __nv_bfloat16* q, const __nv_bfloat16* k, const __nv_bfloat16* v,
-    const float* g, const float* beta, __nv_bfloat16* state, const void* cu,
-    const void* initial, const void* final, __nv_bfloat16* out, Layout p) {
-  const int row = blockIdx.x, h = blockIdx.y, kh = h / p.ratio;
-  const int lane = threadIdx.x % 16;
-  const int dv = (blockIdx.z * blockDim.x + threadIdx.x) / 16;
-  const auto begin = loadOptionalIndex(cu, p.cu_i64, row, 0);
-  const auto end = loadOptionalIndex(cu, p.cu_i64, row + 1, 0);
-  const auto src = loadOptionalIndex(initial, p.initial_i64, row, row);
-  const auto dst = loadOptionalIndex(final, p.final_i64, row, row);
-  if (begin < 0 || end < begin || end > p.T || src < 0 || src >= p.pool ||
-      dst < 0 || dst >= p.pool)
-    return;
-  const auto base = h * p.s[5][1] + dv * p.s[5][2];
-  float mem[8];
-#pragma unroll
-  for (int j = 0; j < 8; ++j)
-    mem[j] = __bfloat162float(
-        state[src * p.s[5][0] + base + (lane * 8 + j) * p.s[5][3]]);
-#pragma unroll 2
-  for (auto t = begin; t < end; ++t) {
-    float query[8], key[8], qnorm = 0, knorm = 0;
-    const float decay = expf(g[t * p.s[3][1] + h * p.s[3][2]]);
-    const float rate = beta[t * p.s[4][1] + h * p.s[4][2]];
-    const float value = __bfloat162float(v[t * p.s[2][1] + h * p.s[2][2] + dv]);
-    using V = uint4;
-    constexpr int N = sizeof(V) / 2;
-#pragma unroll
-    for (int z = 0; z < 8; z += N) {
-      auto qq = *reinterpret_cast<const V*>(q + t * p.s[0][1] + kh * p.s[0][2] +
-                                            lane * N + z * 16);
-      auto kk = *reinterpret_cast<const V*>(k + t * p.s[1][1] + kh * p.s[1][2] +
-                                            lane * N + z * 16);
-#pragma unroll
-      for (int l = 0; l < N; l++) {
-        float x = __bfloat162float(reinterpret_cast<__nv_bfloat16*>(&qq)[l]);
-        float y = __bfloat162float(reinterpret_cast<__nv_bfloat16*>(&kk)[l]);
-        query[z + l] = x;
-        key[z + l] = y;
-        qnorm += x * x;
-        knorm += y * y;
-      }
-    }
-    const float qs = rsqrtf(warp_sum(qnorm) + 1e-6f) * rsqrtf(128.f);
-    const float ks = rsqrtf(warp_sum(knorm) + 1e-6f);
-    float projection = 0;
-#pragma unroll
-    for (int j = 0; j < 8; ++j) {
-      key[j] *= ks;
-      projection += key[j] * mem[j];
-    }
-    const float delta = rate * (value - decay * warp_sum(projection));
-    float result = 0;
-#pragma unroll
-    for (int j = 0; j < 8; ++j) {
-      mem[j] = decay * mem[j] + key[j] * delta;
-      result += (query[j] * qs) * mem[j];
-    }
-    result = warp_sum(result);
-    if (lane == 0)
-      out[t * p.s[9][1] + h * p.s[9][2] + dv] = __float2bfloat16(result);
-  }
-#pragma unroll
-  for (int j = 0; j < 8; ++j)
-    state[dst * p.s[5][0] + base + (lane * 8 + j) * p.s[5][3]] =
-        __float2bfloat16(mem[j]);
-}
-
-#endif
-
 template <typename Data, typename Gate, size_t D>
 __global__ void kernel(float* workspace, const Data* q, const Data* k,
                        const Data* v, const Gate* g, const Gate* beta,
@@ -128,7 +48,7 @@ __global__ void kernel(float* workspace, const Data* q, const Data* k,
 // backends. The `Backend` type must expose `kDeviceType` and `Stream`
 // (the metax and nvidia runtimes both do). Backend-specific host-side
 // checks stay in the per-device providers.
-template <typename Backend>
+template <typename Backend, typename PackedProvider = void>
 class CudaChunkGatedDeltaRule : public ChunkGatedDeltaRule {
  public:
   CudaChunkGatedDeltaRule(const Tensor q, const Tensor k, const Tensor v,
@@ -280,29 +200,11 @@ class CudaChunkGatedDeltaRule : public ChunkGatedDeltaRule {
     dim3 grid(static_cast<unsigned int>(B_), static_cast<unsigned int>(Hv_), 1);
     const auto stream =
         static_cast<typename Backend::Stream>(stream_ ? stream_ : nullptr);
-#if defined(__CUDACC__) && !defined(__MACACC__)
-    if constexpr (D == 128 && std::is_same_v<Data, __nv_bfloat16> &&
-                  std::is_same_v<Gate, float>) {
-      // Each lane reads eight adjacent BF16 elements of Q and K.
-      const auto aligned = [&](int idx) {
-        return (reinterpret_cast<uintptr_t>(ptr(idx)) % 16 == 0) &&
-               p_.s[idx][1] % 8 == 0 && p_.s[idx][2] % 8 == 0;
-      };
-      if (p_.packed && p_.norm && ptr(7) && ptr(8) && aligned(0) &&
-          aligned(1)) {
-        grid.z = 8;
-        chunk_gated_delta_rule_detail::
-            packed_bf16_128<<<grid, 256, 0, stream>>>(
-                static_cast<const Data*>(ptr(0)),
-                static_cast<const Data*>(ptr(1)),
-                static_cast<const Data*>(ptr(2)),
-                static_cast<const Gate*>(ptr(3)),
-                static_cast<const Gate*>(ptr(4)), static_cast<Data*>(ptr(5)),
-                ptr(6), ptr(7), ptr(8), static_cast<Data*>(ptr(9)), p_);
+    if constexpr (!std::is_void_v<PackedProvider>) {
+      if (PackedProvider::template Launch<Data, Gate, D>(grid, stream, ptr, p_))
         return;
-      }
     }
-#endif
+
     chunk_gated_delta_rule_detail::kernel<Data, Gate, D>
         <<<grid, D, 0, stream>>>(
             static_cast<float*>(workspace_), static_cast<const Data*>(ptr(0)),

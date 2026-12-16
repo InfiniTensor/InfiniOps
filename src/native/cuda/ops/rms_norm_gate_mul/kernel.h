@@ -13,7 +13,7 @@
 
 namespace infini::ops {
 
-template <typename Backend>
+template <typename Backend, bool use_single_row_128 = false>
 class CudaRmsNormGateMul : public RmsNormGateMul {
  public:
   using RmsNormGateMul::RmsNormGateMul;
@@ -25,7 +25,7 @@ class CudaRmsNormGateMul : public RmsNormGateMul {
         static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
     const uint32_t rows = static_cast<uint32_t>(input.size(0));
     const int block_size =
-        Backend::kDeviceType == Device::Type::kNvidia && input.size(1) == 128
+        use_single_row_128 && input.size(1) == 128
             ? 128
             : RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
 

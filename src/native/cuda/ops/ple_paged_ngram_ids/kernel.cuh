@@ -10,7 +10,7 @@ template <int kBlockSize>
 __global__ void PlePagedNgramIdsKernel(
     int64_t* __restrict__ out, const int64_t* __restrict__ ids,
     const int64_t* __restrict__ history, const void* __restrict__ state_indices,
-    bool indices_i64, const int64_t* __restrict__ multipliers,
+    bool indices_i64, int64_t pool, const int64_t* __restrict__ multipliers,
     const int64_t* __restrict__ vocab_sizes,
     const int64_t* __restrict__ vocab_offsets, int64_t tokens, int64_t sequence,
     int64_t eos_token_id, int64_t ngram_size, int64_t heads_per_ngram) {
@@ -22,6 +22,7 @@ __global__ void PlePagedNgramIdsKernel(
   const int64_t slot =
       indices_i64 ? static_cast<const int64_t*>(state_indices)[request]
                   : static_cast<const int32_t*>(state_indices)[request];
+  if (slot < 0 || slot >= pool) return;
   const int64_t width = ngram_size - 1;
   const int64_t* row = history + slot * width;
   int64_t context[8];

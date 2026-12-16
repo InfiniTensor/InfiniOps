@@ -28,7 +28,7 @@ class CudaPleHistoryUpdate : public PleHistoryUpdate {
         reinterpret_cast<int64_t*>(history.data()),
         reinterpret_cast<const int64_t*>(ids.data()), init_indices.data(),
         final_indices.data(), init_indices.dtype() == DataType::kInt64, batch,
-        static_cast<int64_t>(history.size(1)), sequence);
+        static_cast<int64_t>(history.size(1)), sequence, history.size(0));
   }
 };
 

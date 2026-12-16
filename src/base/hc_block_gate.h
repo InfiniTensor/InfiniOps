@@ -1,8 +1,9 @@
 #ifndef INFINI_OPS_BASE_HC_BLOCK_GATE_H_
 #define INFINI_OPS_BASE_HC_BLOCK_GATE_H_
 
-#include <cassert>
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
 
 #include "data_type.h"
 #include "operator.h"
@@ -20,32 +21,42 @@ class HcBlockGate : public Operator<HcBlockGate> {
  public:
   HcBlockGate(const Tensor up, const Tensor normed, const Tensor inject_logits,
               size_t hidden_size, size_t hc_count, Tensor mixed_out,
-              Tensor inject_out)
-      : rows_{up.numel() / (hidden_size * hc_count)},
-        hidden_size_{hidden_size},
-        hc_count_{hc_count},
-        dtype_{up.dtype()} {
-    assert(hidden_size > 0 && hc_count > 0);
-    assert(up.ndim() >= 1 && up.shape() == normed.shape());
-    assert(up.size(-1) == hidden_size * hc_count);
-    assert(inject_logits.ndim() == up.ndim() &&
-           inject_logits.size(-1) == hc_count);
-    assert(inject_logits.numel() == rows_ * hc_count);
-    assert(mixed_out.size(-1) == hidden_size &&
-           mixed_out.numel() == rows_ * hidden_size);
-    assert(inject_out.size(-1) == hc_count &&
-           inject_out.numel() == rows_ * hc_count);
-    assert(up.dtype() == normed.dtype() &&
-           up.dtype() == inject_logits.dtype() &&
-           up.dtype() == mixed_out.dtype() && up.dtype() == inject_out.dtype());
+              Tensor inject_out) {
+    if (!hidden_size || !hc_count ||
+        hc_count > std::numeric_limits<size_t>::max() / hidden_size ||
+        !up.ndim())
+      throw std::invalid_argument("Invalid HC dimensions");
+    rows_ = up.numel() / (hidden_size * hc_count);
+    hidden_size_ = hidden_size;
+    hc_count_ = hc_count;
+    dtype_ = up.dtype();
+    if (!(up.ndim() >= 1 && up.shape() == normed.shape()))
+      throw std::invalid_argument("hc_block_gate: invalid up");
+    if (!(up.size(-1) == hidden_size * hc_count))
+      throw std::invalid_argument("hc_block_gate: invalid up");
+    if (!(inject_logits.ndim() == up.ndim() &&
+          inject_logits.size(-1) == hc_count))
+      throw std::invalid_argument("hc_block_gate: invalid inject_logits");
+    if (!(inject_logits.numel() == rows_ * hc_count))
+      throw std::invalid_argument("hc_block_gate: invalid inject_logits");
+    if (!(mixed_out.ndim() && mixed_out.size(-1) == hidden_size &&
+          mixed_out.numel() == rows_ * hidden_size))
+      throw std::invalid_argument("hc_block_gate: invalid mixed_out");
+    if (!(inject_out.ndim() && inject_out.size(-1) == hc_count &&
+          inject_out.numel() == rows_ * hc_count))
+      throw std::invalid_argument("hc_block_gate: invalid inject_out");
+    if (!(up.dtype() == normed.dtype() && up.dtype() == inject_logits.dtype() &&
+          up.dtype() == mixed_out.dtype() && up.dtype() == inject_out.dtype()))
+      throw std::invalid_argument("hc_block_gate: invalid up");
     for (const auto& tensor : {up, normed, mixed_out, inject_out}) {
-      assert(tensor.device() == up.device() && tensor.IsContiguous() &&
-             "HcBlockGate requires contiguous tensors on one device");
+      if (!(tensor.device() == up.device() && tensor.IsContiguous()))
+        throw std::invalid_argument("hc_block_gate: invalid tensor");
     }
     // inject_logits may be a column slice of a wider matrix (for example the
     // tail of a merged projection); only its last axis must be unit stride.
-    assert(inject_logits.device() == up.device() &&
-           inject_logits.strides().back() == 1);
+    if (!(inject_logits.device() == up.device() &&
+          inject_logits.strides().back() == 1))
+      throw std::invalid_argument("hc_block_gate: invalid inject_logits");
     inject_row_stride_ =
         inject_logits.ndim() > 1
             ? static_cast<size_t>(

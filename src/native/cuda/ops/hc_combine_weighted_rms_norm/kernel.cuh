@@ -7,10 +7,8 @@ namespace infini::ops {
 
 // One block per (row, hc group). Vectorized path: kBlockSize threads, each
 // owning kChunks * kVec contiguous elements. The loop bounds are compile-time
-// so the per-thread values stay in registers. The combine expression and the
-// sum-of-squares order match HcCombineWeightedKernel followed by
-// GroupedRmsNormKernel, so the normed output is bit-identical to the two-kernel
-// path.
+// so the per-thread values stay in registers. The scalar fallback handles
+// wider element types and views that are not aligned for packed loads.
 template <typename T, int kBlockSize, int kVec, int kChunks>
 __global__ void HcCombineWeightedRmsNormKernel(
     T* __restrict__ combined, T* __restrict__ normed,
@@ -32,6 +30,7 @@ __global__ void HcCombineWeightedRmsNormKernel(
       kVec == 8, uint4,
       typename std::conditional<kVec == 4, uint2, uint32_t>::type>::type;
 
+  static_assert(sizeof(Vec) == sizeof(T) * kVec, "Invalid HC vector width");
   T values[kChunks * kVec];
   float local_sum = 0.0f;
 #pragma unroll

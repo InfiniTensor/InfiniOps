@@ -39,7 +39,7 @@ template <typename T>
 __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
                        const void* cu, const void* initial,
                        const void* final_indices, T* out, T* final_state,
-                       Layout p) {
+                       Layout p, bool apply_silu) {
   // One thread per request/channel. Adjacent channels now share a block so
   // the weight/state reads coalesce instead of issuing one single-thread
   // block per channel (4096 blocks of 1 thread for the GDN conv).
@@ -85,10 +85,11 @@ __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
     const auto off = static_cast<ptrdiff_t>(batch) * p.strides[7][0] +
                      static_cast<ptrdiff_t>(begin + t) * p.strides[7][1] +
                      static_cast<ptrdiff_t>(channel) * p.strides[7][2];
-    // Both callers activate the convolution output with silu immediately, so
-    // apply it here. `acc` is rounded to the tensor dtype first and the
-    // expression is the SiluKernel one, which keeps this bit-identical to the
-    // separate-kernel path.
+    if (!apply_silu) {
+      out[off] = static_cast<T>(acc);
+      continue;
+    }
+    // Round before activation to match a separate SiLU launch.
     const float rounded = static_cast<float>(static_cast<T>(acc));
     const float sig = __frcp_rn(__fadd_rn(1.0f, __expf(-rounded)));
     out[off] = static_cast<T>(__fmul_rn(rounded, sig));
@@ -223,7 +224,8 @@ class Operator<CausalConv1d, Device::Type::kNvidia> : public CausalConv1d {
         static_cast<const T*>(pointer(0)), static_cast<const T*>(pointer(1)),
         static_cast<T*>(pointer(2)), static_cast<const T*>(pointer(3)),
         pointer(4), pointer(5), pointer(6), static_cast<T*>(pointer(7)),
-        static_cast<T*>(pointer(8)), p_);
+        static_cast<T*>(pointer(8)), p_,
+        config_ptr_ && CausalConv1dConfig::ApplySilu(*config_ptr_));
   }
 };
 }  // namespace infini::ops

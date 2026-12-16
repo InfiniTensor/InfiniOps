@@ -16,7 +16,8 @@ __global__ void PleHistoryUpdateKernel(int64_t* history,
                                        const void* __restrict__ init_indices,
                                        const void* __restrict__ final_indices,
                                        bool indices_i64, int64_t batch,
-                                       int64_t width, int64_t sequence) {
+                                       int64_t width, int64_t sequence,
+                                       int64_t pool) {
   const int64_t request =
       static_cast<int64_t>(blockIdx.x) * kBlockSize + threadIdx.x;
   if (request >= batch) return;
@@ -26,6 +27,7 @@ __global__ void PleHistoryUpdateKernel(int64_t* history,
   const int64_t write =
       indices_i64 ? static_cast<const int64_t*>(final_indices)[request]
                   : static_cast<const int32_t*>(final_indices)[request];
+  if (read < 0 || read >= pool || write < 0 || write >= pool) return;
   const int64_t* source = history + read * width;
   int64_t* row = history + write * width;
   const int64_t* tokens = ids + request * sequence;

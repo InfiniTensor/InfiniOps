@@ -14,31 +14,31 @@ __global__ void MoeAppendSharedRouteKernel(
     float* __restrict__ out_weights, void* __restrict__ out_ids, int64_t topk,
     int64_t shared_expert) {
   const int64_t token = static_cast<int64_t>(blockIdx.x);
-  const int64_t column = static_cast<int64_t>(threadIdx.x);
-  if (column > topk) return;
-  const int64_t out = token * (topk + 1) + column;
-  if (column == topk) {
-    float w = static_cast<float>(shared_weight[token]);
-    int64_t eid = shared_expert;
-    if (eid < 0) {
-      eid = -eid - 1;
-      w = 1.0f / (1.0f + expf(-w));
+  for (int64_t column = threadIdx.x; column <= topk; column += blockDim.x) {
+    const int64_t out = token * (topk + 1) + column;
+    if (column == topk) {
+      float w = static_cast<float>(shared_weight[token]);
+      int64_t eid = shared_expert;
+      if (eid < 0) {
+        eid = -eid - 1;
+        w = 1.0f / (1.0f + expf(-w));
+      }
+      out_weights[out] = w;
+      if (ids_i64)
+        static_cast<int64_t*>(out_ids)[out] = eid;
+      else
+        static_cast<int32_t*>(out_ids)[out] = static_cast<int32_t>(eid);
+      return;
     }
-    out_weights[out] = w;
+    const int64_t in = token * topk + column;
+    out_weights[out] = topk_weights[in];
     if (ids_i64)
-      static_cast<int64_t*>(out_ids)[out] = eid;
+      static_cast<int64_t*>(out_ids)[out] =
+          static_cast<const int64_t*>(topk_ids)[in];
     else
-      static_cast<int32_t*>(out_ids)[out] = static_cast<int32_t>(eid);
-    return;
+      static_cast<int32_t*>(out_ids)[out] =
+          static_cast<const int32_t*>(topk_ids)[in];
   }
-  const int64_t in = token * topk + column;
-  out_weights[out] = topk_weights[in];
-  if (ids_i64)
-    static_cast<int64_t*>(out_ids)[out] =
-        static_cast<const int64_t*>(topk_ids)[in];
-  else
-    static_cast<int32_t*>(out_ids)[out] =
-        static_cast<const int32_t*>(topk_ids)[in];
 }
 }  // namespace infini::ops
 #endif

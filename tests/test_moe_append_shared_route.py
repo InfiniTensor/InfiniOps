@@ -11,13 +11,16 @@ if not hasattr(infini.ops, "MoeAppendSharedRoute"):
     )
 
 
-def test_moe_append_shared_route(device, implementation_index):
-    w = torch.rand(2, 2, device=device, dtype=torch.float32)
-    idx = torch.tensor([[1, 2], [3, 0]], dtype=torch.int32, device=device)
+@pytest.mark.parametrize("k", [2, 31, 32, 65])
+@pytest.mark.parametrize("dtype", [torch.int32, torch.int64])
+@pytest.mark.smoke
+def test_moe_append_shared_route(device, implementation_index, k, dtype):
+    w = torch.rand(2, k, device=device, dtype=torch.float32)
+    idx = torch.arange(2 * k, dtype=dtype, device=device).view(2, k)
     shared = (torch.randn(2, 1, device=device) * 0.2).bfloat16()
     y, z = (
-        torch.empty(2, 3, device=device, dtype=torch.float32),
-        torch.empty(2, 3, dtype=torch.int32, device=device),
+        torch.empty(2, k + 1, device=device, dtype=torch.float32),
+        torch.empty(2, k + 1, dtype=dtype, device=device),
     )
     infini.ops.moe_append_shared_route(
         w,

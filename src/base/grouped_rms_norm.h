@@ -1,8 +1,9 @@
 #ifndef INFINI_OPS_BASE_GROUPED_RMS_NORM_H_
 #define INFINI_OPS_BASE_GROUPED_RMS_NORM_H_
 
-#include <cassert>
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
 
 #include "data_type.h"
 #include "operator.h"
@@ -20,7 +21,7 @@ class GroupedRmsNorm : public Operator<GroupedRmsNorm> {
                  size_t group_size, Tensor out)
       : ndim_{out.ndim()},
         output_size_{out.numel()},
-        normalized_size_{out.shape().back()},
+        normalized_size_{out.ndim() ? out.shape().back() : 0},
         group_size_{group_size},
         eps_{eps},
         input_type_{input.dtype()},
@@ -32,18 +33,26 @@ class GroupedRmsNorm : public Operator<GroupedRmsNorm> {
         out_strides_{out.strides()},
         is_input_contiguous_{input.IsContiguous()},
         is_out_contiguous_{out.IsContiguous()} {
-    assert(input.shape() == out.shape() &&
-           "GroupedRmsNorm requires matching input/output shapes");
-    assert(weight.ndim() == 1 && weight.numel() == normalized_size_ &&
-           "GroupedRmsNorm weight must be 1D matching last dim");
-    assert(normalized_size_ % group_size == 0 &&
-           "last dimension must be divisible by group_size");
-    assert(input_type_ == out_type_ &&
-           "GroupedRmsNorm requires matching input/output dtypes");
-    assert((input_type_ == DataType::kFloat16 ||
-            input_type_ == DataType::kBFloat16 ||
-            input_type_ == DataType::kFloat32) &&
-           "GroupedRmsNorm supports float16, bfloat16, and float32 only");
+    if (!normalized_size_ || !group_size || weight_type_ != input_type_ ||
+        weight.device() != input.device() || out.device() != input.device() ||
+        !is_input_contiguous_ || !is_out_contiguous_ || !weight.IsContiguous())
+      throw std::invalid_argument(
+          "Expected nonempty groups and contiguous tensors with common dtype "
+          "and device");
+    if (!(input.shape() == out.shape()))
+      throw std::invalid_argument("grouped_rms_norm: invalid input");
+    if (!(weight.ndim() == 1 && weight.numel() == normalized_size_))
+      throw std::invalid_argument("grouped_rms_norm: invalid weight");
+    if (!(normalized_size_ % group_size == 0))
+      throw std::invalid_argument(
+          "grouped_rms_norm: group size must divide the last dimension");
+    if (!(input_type_ == out_type_))
+      throw std::invalid_argument(
+          "grouped_rms_norm: input and output dtypes must match");
+    if (!((input_type_ == DataType::kFloat16 ||
+           input_type_ == DataType::kBFloat16 ||
+           input_type_ == DataType::kFloat32)))
+      throw std::invalid_argument("grouped_rms_norm: unsupported input dtype");
   }
 
   virtual void operator()(const Tensor input, const Tensor weight, double eps,

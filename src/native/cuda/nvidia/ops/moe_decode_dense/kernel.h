@@ -11,8 +11,8 @@
 #include "data_type.h"
 #include "dispatcher.h"
 #include "native/cuda/nvidia/caster.cuh"
+#include "native/cuda/nvidia/ops/moe_decode_dense/kernel.cuh"
 #include "native/cuda/nvidia/runtime_.h"
-#include "native/cuda/ops/moe_decode_dense/kernel.cuh"
 
 namespace infini::ops {
 
@@ -36,6 +36,9 @@ class Operator<MoeDecodeDense, Device::Type::kNvidia> : public MoeDecodeDense {
           "CUDA MoeDecodeDense requires hidden and intermediate dimensions "
           "divisible by 256");
     }
+    if (topk <= 0 || topk > 32) {
+      throw std::invalid_argument("MoeDecodeDense requires topk <= 32");
+    }
     if (tokens == 0) return;
     const size_t shared =
         static_cast<size_t>(hidden_size) * hidden.element_size();
@@ -49,40 +52,49 @@ class Operator<MoeDecodeDense, Device::Type::kNvidia> : public MoeDecodeDense {
         {static_cast<int64_t>(hidden.dtype())},
         [&](auto list_tag) {
           using T = TypeMapType<Device::Type::kNvidia, ListGet<0>(list_tag)>;
-          {
-            dim3 grid(
-                static_cast<unsigned>(tokens), static_cast<unsigned>(topk),
-                static_cast<unsigned>((intermediate + kWarps - 1) / kWarps));
-            moe_decode_act_kernel<T><<<grid, kWarps * 32, shared, stream>>>(
-                reinterpret_cast<T*>(act.data()),
-                reinterpret_cast<const T*>(hidden.data()),
-                reinterpret_cast<const T*>(w13.data()),
-                reinterpret_cast<const int*>(topk_ids.data()), experts,
-                hidden_size, intermediate, topk);
-          }
-          if (topk > 32) {
-            throw std::invalid_argument("MoeDecodeDense requires topk <= 32");
-          }
-          dim3 grid(static_cast<unsigned>(tokens),
-                    static_cast<unsigned>((hidden_size + kWarps / 2 - 1) /
-                                          (kWarps / 2)));
-          if (topk <= 10) {
-            moe_decode_combine_kernel<T, 5><<<grid, kWarps * 32, 0, stream>>>(
-                reinterpret_cast<T*>(out.data()),
-                reinterpret_cast<const T*>(act.data()),
-                reinterpret_cast<const T*>(w2.data()),
-                reinterpret_cast<const float*>(topk_weights.data()),
-                reinterpret_cast<const int*>(topk_ids.data()), experts,
-                hidden_size, intermediate, topk);
-          } else {
-            moe_decode_combine_kernel<T, 8><<<grid, kWarps * 32, 0, stream>>>(
-                reinterpret_cast<T*>(out.data()),
-                reinterpret_cast<const T*>(act.data()),
-                reinterpret_cast<const T*>(w2.data()),
-                reinterpret_cast<const float*>(topk_weights.data()),
-                reinterpret_cast<const int*>(topk_ids.data()), experts,
-                hidden_size, intermediate, topk);
-          }
+          const auto launch = [&](auto tag) {
+            constexpr bool aligned = decltype(tag)::value;
+
+            {
+              dim3 grid(
+                  static_cast<unsigned>(tokens), static_cast<unsigned>(topk),
+                  static_cast<unsigned>((intermediate + kWarps - 1) / kWarps));
+              moe_decode_act_kernel<T, aligned>
+                  <<<grid, kWarps * 32, shared, stream>>>(
+                      reinterpret_cast<T*>(act.data()),
+                      reinterpret_cast<const T*>(hidden.data()),
+                      reinterpret_cast<const T*>(w13.data()),
+                      reinterpret_cast<const int*>(topk_ids.data()), experts,
+                      hidden_size, intermediate, topk);
+            }
+            dim3 grid(static_cast<unsigned>(tokens),
+                      static_cast<unsigned>((hidden_size + kWarps / 2 - 1) /
+                                            (kWarps / 2)));
+            if (topk <= 10) {
+              moe_decode_combine_kernel<T, 5, aligned>
+                  <<<grid, kWarps * 32, 0, stream>>>(
+                      reinterpret_cast<T*>(out.data()),
+                      reinterpret_cast<const T*>(act.data()),
+                      reinterpret_cast<const T*>(w2.data()),
+                      reinterpret_cast<const float*>(topk_weights.data()),
+                      reinterpret_cast<const int*>(topk_ids.data()), experts,
+                      hidden_size, intermediate, topk);
+            } else {
+              moe_decode_combine_kernel<T, 8, aligned>
+                  <<<grid, kWarps * 32, 0, stream>>>(
+                      reinterpret_cast<T*>(out.data()),
+                      reinterpret_cast<const T*>(act.data()),
+                      reinterpret_cast<const T*>(w2.data()),
+                      reinterpret_cast<const float*>(topk_weights.data()),
+                      reinterpret_cast<const int*>(topk_ids.data()), experts,
+                      hidden_size, intermediate, topk);
+            }
+          };
+          if (Aligned16(hidden.data()) && Aligned16(w13.data()) &&
+              Aligned16(w2.data()) && Aligned16(act.data()))
+            launch(std::true_type{});
+          else
+            launch(std::false_type{});
         },
         "Operator<MoeDecodeDense, kNvidia>::operator()");
     if (cudaGetLastError() != cudaSuccess) {

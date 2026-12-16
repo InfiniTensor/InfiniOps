@@ -39,3 +39,19 @@ def test_grouped_rms_norm(device, implementation_index):
         rtol=0.02,
         atol=0.003,
     )
+
+
+@pytest.mark.parametrize("case", ["dtype", "stride", "zero"])
+def test_grouped_rms_norm_invalid(case, device, implementation_index):
+    x = torch.ones((2, 16), device=device, dtype=torch.bfloat16)
+    w = torch.ones(32, device=device, dtype=x.dtype)[::2] if case == "stride" else x[0]
+    with pytest.raises((ValueError, RuntimeError)):
+        infini.ops.grouped_rms_norm(
+            x,
+            w.float() if case == "dtype" else w,
+            EPS,
+            0 if case == "zero" else 8,
+            torch.empty_like(x),
+            stream=get_stream(device),
+            implementation_index=implementation_index,
+        )

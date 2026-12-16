@@ -69,8 +69,8 @@ void Operator<TopkSoftmax, Device::Type::kNvidia, 0>::operator()(
         using Input = TypeMapType<Device::Type::kNvidia, ListGet<0>(list_tag)>;
         using Index = TypeMapType<Device::Type::kNvidia, ListGet<1>(list_tag)>;
 
-        // One warp per token keeps the bit-exact 256-thread reduction order
-        // without block-wide synchronization.
+        // A warp handles one token. Compare weights with floating-point
+        // tolerance.
         if (topk_ <= 16 && num_experts_ <= 256 && !bias.has_value()) {
           topk_softmax_detail::TopkSoftmaxWarpKernel<Device::Type::kNvidia,
                                                      Input, Index>

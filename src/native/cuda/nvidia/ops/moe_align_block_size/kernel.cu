@@ -58,9 +58,11 @@ void Operator<MoeAlignBlockSize, Device::Type::kNvidia, 0>::Run(
   DeviceGuard device_guard{device_index_};
 
   constexpr int32_t kThreads = 256;
-  // counts/block starts, running cursors, and one scan value per thread.
+  const int warps =
+      moe_align_block_size_detail::PlacementWarps(numel_, num_experts_);
   const auto shared_memory_size =
-      (static_cast<size_t>(num_experts_) * 2 + kThreads) * sizeof(int32_t);
+      (static_cast<size_t>(num_experts_) * (1 + warps) + kThreads) *
+      sizeof(int32_t);
   moe_align_block_size_detail::MoeAlignBlockSizeKernel<<<
       1, kThreads, shared_memory_size, static_cast<cudaStream_t>(stream_)>>>(
       reinterpret_cast<const int32_t*>(topk_ids.data()),
@@ -72,7 +74,8 @@ void Operator<MoeAlignBlockSize, Device::Type::kNvidia, 0>::Run(
       reinterpret_cast<int32_t*>(num_tokens_post_pad.data()), numel_,
       static_cast<int32_t>(num_experts_), static_cast<int32_t>(block_size_),
       sorted_token_ids_size_, experts_ids_size_,
-      maybe_expert_map ? static_cast<int32_t>(maybe_expert_map->numel()) : 0);
+      maybe_expert_map ? static_cast<int32_t>(maybe_expert_map->numel()) : 0,
+      warps);
 
   const auto status = cudaGetLastError();
   assert(status == cudaSuccess &&

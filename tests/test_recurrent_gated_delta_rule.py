@@ -10,13 +10,11 @@ dim):
     s_row   = decay * s_row + delta_v * k_hat
 """
 
-import torch
-import pytest
-
 import infini.ops
+import pytest
+import torch
 
 from tests.utils import get_stream
-
 
 if not hasattr(infini.ops, "recurrent_gated_delta_rule"):
     pytest.skip(
@@ -110,18 +108,27 @@ def test_recurrent_gated_delta_rule(
     out = torch.empty(B, 1, Hv, Dv, dtype=dtype, device=device)
     final = torch.empty(B, Hv, Dv, Dk, dtype=dtype, device=device)
 
-    infini.ops.recurrent_gated_delta_rule(
-        q,
-        k,
-        v,
-        g,
-        beta,
-        initial,
-        out=out,
-        final_state=final,
-        use_qk_l2norm=use_qk_l2norm,
-        stream=get_stream(device),
-    )
+    def run():
+        infini.ops.recurrent_gated_delta_rule(
+            q,
+            k,
+            v,
+            g,
+            beta,
+            initial,
+            out=out,
+            final_state=final,
+            use_qk_l2norm=use_qk_l2norm,
+            stream=get_stream(device),
+        )
+
+    run()
+    if device == "cuda" and torch.version.cuda:
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            run()
+        out.fill_(float("nan"))
+        graph.replay()
 
     ref_out, ref_final = _reference(q, k, v, g, beta, initial, use_qk_l2norm)
     torch.testing.assert_close(out, ref_out.to(dtype), rtol=rtol, atol=atol)

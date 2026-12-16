@@ -195,12 +195,8 @@ __global__ void TopkSoftmaxKernel(const Input* __restrict__ gating_output,
 }
 
 // 32-lane variant of TopkSoftmaxKernel<256> for num_experts <= 256, topk <= 16
-// and no bias. Each lane owns experts [8 * lane, 8 * lane + 8), so the partial
-// sums and the sum reduction tree are those of the 256-thread kernel. The
-// winner of each round is the argmax with ties broken by the smaller index;
-// that comparator is associative, so the reduction shape cannot change it and
-// the outputs are bit-identical to the 256-thread kernel. Scores are computed
-// once and kept in registers; a selected expert is masked in place.
+// and no bias. Lanes sum groups of eight experts before the warp reduction.
+// Rounding can differ from the block reduction. Ties favor the lower ID.
 template <Device::Type kDevice, typename Input, typename Index>
 __global__ void TopkSoftmaxWarpKernel(
     const Input* __restrict__ gating_output, const float* __restrict__ bias,

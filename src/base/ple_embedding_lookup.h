@@ -17,6 +17,9 @@ namespace infini::ops {
 //   out[token, head * head_dim + d] = shard[r / rows][r % rows, d]
 // A row outside the resident range yields zeros, so a table sharded across
 // ranks is completed by summing the partial vectors (all-reduce).
+// Graph replay retains pointers, including all backing embedding tables.
+// Keep them alive until the last replay completes. Update IDs in stream
+// order and recapture after changing storage addresses or layout.
 class PleEmbeddingLookup : public Operator<PleEmbeddingLookup> {
  public:
   PleEmbeddingLookup(const Tensor ids, const std::vector<Tensor> shards,

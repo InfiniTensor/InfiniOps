@@ -28,20 +28,30 @@ class CudaHcUpGate : public HcUpGate {
         {static_cast<int64_t>(dtype_)},
         [&](auto list_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(list_tag)>;
-          constexpr int kWarps = 8;
-          auto cuda_stream =
-              static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
-          const size_t blocks = (outputs + kWarps - 1) / kWarps;
-          HcUpGateKernel<T, kWarps><<<static_cast<unsigned int>(blocks),
-                                      kWarps * 32, 0, cuda_stream>>>(
-              reinterpret_cast<T*>(mixed_out.data()),
-              reinterpret_cast<T*>(inject_out.data()),
-              reinterpret_cast<const T*>(down.data()),
-              reinterpret_cast<const T*>(weight.data()),
-              reinterpret_cast<const T*>(normed.data()),
-              reinterpret_cast<const T*>(inject_logits.data()), rows_,
-              hidden_size_, hc_count_, lowrank_, down_row_stride_,
-              inject_row_stride_);
+          const auto launch = [&](auto tag) {
+            constexpr bool aligned = decltype(tag)::value;
+
+            constexpr int kWarps = 8;
+            auto cuda_stream =
+                static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
+            const size_t blocks = (outputs + kWarps - 1) / kWarps;
+            HcUpGateKernel<Backend::kDeviceType, T, kWarps, aligned>
+                <<<static_cast<unsigned int>(blocks), kWarps * 32, 0,
+                   cuda_stream>>>(
+                    reinterpret_cast<T*>(mixed_out.data()),
+                    reinterpret_cast<T*>(inject_out.data()),
+                    reinterpret_cast<const T*>(down.data()),
+                    reinterpret_cast<const T*>(weight.data()),
+                    reinterpret_cast<const T*>(normed.data()),
+                    reinterpret_cast<const T*>(inject_logits.data()), rows_,
+                    hidden_size_, hc_count_, lowrank_, down_row_stride_,
+                    inject_row_stride_);
+          };
+          if (Aligned16(down.data()) && Aligned16(weight.data()) &&
+              (rows_ == 1 || down_row_stride_ % 8 == 0))
+            launch(std::true_type{});
+          else
+            launch(std::false_type{});
         },
         "CudaHcUpGate::operator()");
   }

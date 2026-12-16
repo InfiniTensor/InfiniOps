@@ -38,44 +38,53 @@ class CudaHcCombineWeightedRmsNorm : public HcCombineWeightedRmsNorm {
             const size_t y = (num_groups + 65534) / 65535;
             gridDims = dim3(65535, static_cast<unsigned int>(y));
           }
-          const bool vec512 = hidden_size_ == 512 * 4 * 1;
-          const bool vec512x2 = hidden_size_ == 512 * 4 * 2;
-          const bool vec256 = hidden_size_ == 256 * 4 * 1;
-          if (vec512) {
-            HcCombineWeightedRmsNormKernel<T, 512, 4, 1>
-                <<<gridDims, 512, 0, cuda_stream>>>(
-                    reinterpret_cast<T*>(combined.data()),
-                    reinterpret_cast<T*>(normed.data()),
-                    reinterpret_cast<const T*>(hyper_input.data()),
-                    reinterpret_cast<const T*>(block_output.data()),
-                    reinterpret_cast<const T*>(injection_weight.data()),
-                    reinterpret_cast<const T*>(weight.data()), num_rows_,
-                    hidden_size_, hc_count_, static_cast<float>(eps_));
-            return;
-          }
-          if (vec512x2) {
-            HcCombineWeightedRmsNormKernel<T, 512, 4, 2>
-                <<<gridDims, 512, 0, cuda_stream>>>(
-                    reinterpret_cast<T*>(combined.data()),
-                    reinterpret_cast<T*>(normed.data()),
-                    reinterpret_cast<const T*>(hyper_input.data()),
-                    reinterpret_cast<const T*>(block_output.data()),
-                    reinterpret_cast<const T*>(injection_weight.data()),
-                    reinterpret_cast<const T*>(weight.data()), num_rows_,
-                    hidden_size_, hc_count_, static_cast<float>(eps_));
-            return;
-          }
-          if (vec256) {
-            HcCombineWeightedRmsNormKernel<T, 256, 4, 1>
-                <<<gridDims, 256, 0, cuda_stream>>>(
-                    reinterpret_cast<T*>(combined.data()),
-                    reinterpret_cast<T*>(normed.data()),
-                    reinterpret_cast<const T*>(hyper_input.data()),
-                    reinterpret_cast<const T*>(block_output.data()),
-                    reinterpret_cast<const T*>(injection_weight.data()),
-                    reinterpret_cast<const T*>(weight.data()), num_rows_,
-                    hidden_size_, hc_count_, static_cast<float>(eps_));
-            return;
+          if constexpr (sizeof(T) == 2) {
+            const auto aligned = [](const Tensor& x) {
+              return reinterpret_cast<uintptr_t>(x.data()) % alignof(uint2) ==
+                     0;
+            };
+            if (aligned(hyper_input) && aligned(block_output) &&
+                aligned(weight) && aligned(combined) && aligned(normed)) {
+              const bool vec512 = hidden_size_ == 512 * 4 * 1;
+              const bool vec512x2 = hidden_size_ == 512 * 4 * 2;
+              const bool vec256 = hidden_size_ == 256 * 4 * 1;
+              if (vec512) {
+                HcCombineWeightedRmsNormKernel<T, 512, 4, 1>
+                    <<<gridDims, 512, 0, cuda_stream>>>(
+                        reinterpret_cast<T*>(combined.data()),
+                        reinterpret_cast<T*>(normed.data()),
+                        reinterpret_cast<const T*>(hyper_input.data()),
+                        reinterpret_cast<const T*>(block_output.data()),
+                        reinterpret_cast<const T*>(injection_weight.data()),
+                        reinterpret_cast<const T*>(weight.data()), num_rows_,
+                        hidden_size_, hc_count_, static_cast<float>(eps_));
+                return;
+              }
+              if (vec512x2) {
+                HcCombineWeightedRmsNormKernel<T, 512, 4, 2>
+                    <<<gridDims, 512, 0, cuda_stream>>>(
+                        reinterpret_cast<T*>(combined.data()),
+                        reinterpret_cast<T*>(normed.data()),
+                        reinterpret_cast<const T*>(hyper_input.data()),
+                        reinterpret_cast<const T*>(block_output.data()),
+                        reinterpret_cast<const T*>(injection_weight.data()),
+                        reinterpret_cast<const T*>(weight.data()), num_rows_,
+                        hidden_size_, hc_count_, static_cast<float>(eps_));
+                return;
+              }
+              if (vec256) {
+                HcCombineWeightedRmsNormKernel<T, 256, 4, 1>
+                    <<<gridDims, 256, 0, cuda_stream>>>(
+                        reinterpret_cast<T*>(combined.data()),
+                        reinterpret_cast<T*>(normed.data()),
+                        reinterpret_cast<const T*>(hyper_input.data()),
+                        reinterpret_cast<const T*>(block_output.data()),
+                        reinterpret_cast<const T*>(injection_weight.data()),
+                        reinterpret_cast<const T*>(weight.data()), num_rows_,
+                        hidden_size_, hc_count_, static_cast<float>(eps_));
+                return;
+              }
+            }
           }
           HcCombineWeightedRmsNormScalarKernel<T, 256>
               <<<gridDims, blockDims, 0, cuda_stream>>>(

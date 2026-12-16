@@ -31,7 +31,7 @@ class CudaPlePagedNgramIds : public PlePagedNgramIds {
         reinterpret_cast<int64_t*>(out.data()),
         reinterpret_cast<const int64_t*>(ids.data()),
         reinterpret_cast<const int64_t*>(history.data()), state_indices.data(),
-        state_indices.dtype() == DataType::kInt64,
+        state_indices.dtype() == DataType::kInt64, history.size(0),
         reinterpret_cast<const int64_t*>(multipliers.data()),
         reinterpret_cast<const int64_t*>(vocab_sizes.data()),
         reinterpret_cast<const int64_t*>(vocab_offsets.data()), tokens,

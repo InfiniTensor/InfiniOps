@@ -1,8 +1,9 @@
 #ifndef INFINI_OPS_BASE_HC_UP_GATE_H_
 #define INFINI_OPS_BASE_HC_UP_GATE_H_
 
-#include <cassert>
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
 
 #include "data_type.h"
 #include "operator.h"
@@ -23,48 +24,67 @@ class HcUpGate : public Operator<HcUpGate> {
  public:
   HcUpGate(const Tensor down, const Tensor weight, const Tensor normed,
            const Tensor inject_logits, size_t hidden_size, size_t hc_count,
-           Tensor mixed_out, Tensor inject_out)
-      : rows_{down.numel() / down.size(-1)},
-        hidden_size_{hidden_size},
-        hc_count_{hc_count},
-        lowrank_{down.size(-1)},
-        down_row_stride_{down.stride(-2)},
-        inject_row_stride_{inject_logits.stride(-2)},
-        dtype_{down.dtype()} {
+           Tensor mixed_out, Tensor inject_out) {
+    if (!hidden_size || !hc_count ||
+        hc_count > std::numeric_limits<size_t>::max() / hidden_size ||
+        !down.ndim())
+      throw std::invalid_argument("Invalid HC dimensions");
+    if (down.ndim() < 2 || !down.size(-1) || !mixed_out.ndim() ||
+        !inject_out.ndim() || inject_logits.ndim() < 2)
+      throw std::invalid_argument("HcUpGate requires nonempty row widths");
+    rows_ = down.numel() / down.size(-1);
+    hidden_size_ = hidden_size;
+    hc_count_ = hc_count;
+    lowrank_ = down.size(-1);
+    down_row_stride_ = down.stride(-2);
+    inject_row_stride_ = inject_logits.stride(-2);
+    dtype_ = down.dtype();
     // Activations keep their [.., rows, features] shape; the kernel indexes
     // flattened rows, so the row stride must be uniform over the leading dims.
-    assert(down.ndim() >= 2 && weight.ndim() == 2 && normed.ndim() >= 2);
-    assert(weight.size(0) == hc_count * hidden_size &&
-           weight.size(1) == lowrank_);
-    assert(normed.numel() == rows_ * hc_count * hidden_size);
-    assert(mixed_out.numel() == rows_ * hidden_size);
-    assert(inject_logits.numel() == rows_ * hc_count);
-    assert(inject_out.numel() == rows_ * hc_count);
-    assert(normed.size(-1) == hc_count * hidden_size &&
-           mixed_out.size(-1) == hidden_size &&
-           inject_logits.size(-1) == hc_count &&
-           inject_out.size(-1) == hc_count);
+    if (!(down.ndim() >= 2 && weight.ndim() == 2 && normed.ndim() >= 2))
+      throw std::invalid_argument("hc_up_gate: invalid down");
+    if (!(weight.size(0) == hc_count * hidden_size &&
+          weight.size(1) == lowrank_))
+      throw std::invalid_argument("hc_up_gate: invalid weight");
+    if (!(normed.numel() == rows_ * hc_count * hidden_size))
+      throw std::invalid_argument("hc_up_gate: invalid normed");
+    if (!(mixed_out.numel() == rows_ * hidden_size))
+      throw std::invalid_argument("hc_up_gate: invalid mixed_out");
+    if (!(inject_logits.numel() == rows_ * hc_count))
+      throw std::invalid_argument("hc_up_gate: invalid inject_logits");
+    if (!(inject_out.numel() == rows_ * hc_count))
+      throw std::invalid_argument("hc_up_gate: invalid inject_out");
+    if (!(normed.size(-1) == hc_count * hidden_size &&
+          mixed_out.size(-1) == hidden_size &&
+          inject_logits.size(-1) == hc_count &&
+          inject_out.size(-1) == hc_count))
+      throw std::invalid_argument("hc_up_gate: invalid normed");
     for (const auto& view : {down, inject_logits}) {
-      assert(view.stride(-1) == 1);
+      if (!(view.stride(-1) == 1))
+        throw std::invalid_argument("hc_up_gate: invalid view");
       for (size_t dim = 0; dim + 2 < view.ndim(); ++dim) {
-        assert(view.size(dim) == 1 ||
-               view.stride(dim) == view.size(dim + 1) * view.stride(dim + 1));
+        if (!(view.size(dim) == 1 ||
+              view.stride(dim) == view.size(dim + 1) * view.stride(dim + 1)))
+          throw std::invalid_argument("hc_up_gate: invalid view");
       }
     }
-    assert(down.dtype() == weight.dtype() && down.dtype() == normed.dtype() &&
-           down.dtype() == inject_logits.dtype() &&
-           down.dtype() == mixed_out.dtype() &&
-           down.dtype() == inject_out.dtype());
-    assert(lowrank_ % 8 == 0 &&
-           "HcUpGate requires a 16-byte aligned contraction");
-    assert(hc_count <= 8 && "HcUpGate keeps one dot per group in registers");
+    if (!(down.dtype() == weight.dtype() && down.dtype() == normed.dtype() &&
+          down.dtype() == inject_logits.dtype() &&
+          down.dtype() == mixed_out.dtype() &&
+          down.dtype() == inject_out.dtype()))
+      throw std::invalid_argument("hc_up_gate: invalid down");
+    if (!(lowrank_ % 8 == 0))
+      throw std::invalid_argument("hc_up_gate: lowrank must be divisible by 8");
+    if (!(hc_count <= 8))
+      throw std::invalid_argument("hc_up_gate: at most 8 HC groups supported");
     for (const auto& tensor :
          {down, weight, normed, inject_logits, mixed_out, inject_out}) {
-      assert(tensor.device() == down.device());
+      if (!(tensor.device() == down.device()))
+        throw std::invalid_argument("hc_up_gate: invalid tensor");
     }
     for (const auto& tensor : {weight, normed, mixed_out, inject_out}) {
-      assert(tensor.IsContiguous() &&
-             "HcUpGate requires contiguous weight/normed/outputs");
+      if (!(tensor.IsContiguous()))
+        throw std::invalid_argument("hc_up_gate: invalid tensor");
     }
   }
 

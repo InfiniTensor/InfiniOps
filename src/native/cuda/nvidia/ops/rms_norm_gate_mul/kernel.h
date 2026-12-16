@@ -8,9 +8,10 @@ namespace infini::ops {
 
 template <>
 class Operator<RmsNormGateMul, Device::Type::kNvidia>
-    : public CudaRmsNormGateMul<Runtime<Device::Type::kNvidia>> {
+    : public CudaRmsNormGateMul<Runtime<Device::Type::kNvidia>, true> {
  public:
-  using CudaRmsNormGateMul<Runtime<Device::Type::kNvidia>>::CudaRmsNormGateMul;
+  using CudaRmsNormGateMul<Runtime<Device::Type::kNvidia>,
+                           true>::CudaRmsNormGateMul;
   bool capture_safe() const override { return true; }
 };
 

@@ -1,4 +1,4 @@
-"""Metax unit tests for the MoE fused-dense operator.
+"""CUDA unit tests for the MoE fused-dense operator.
 
 Builds the packed-routing inputs the same way `moe_align_block_size`
 produces them (sequential expert buckets, aligned to `block_size`),
@@ -6,13 +6,11 @@ then checks the fused gate/up/down projection against a per-expert
 torch reference.
 """
 
-import torch
-import pytest
-
 import infini.ops
+import pytest
+import torch
 
 from tests.utils import get_stream
-
 
 if not hasattr(infini.ops, "moe_fused_dense"):
     pytest.skip(
@@ -109,6 +107,8 @@ def test_moe_fused_dense(dtype, rtol, atol, device):
         pytest.skip("`moe_fused_dense` numeric test targets the metax/cuda backend")
     torch.manual_seed(0)
     n, h, m, e, topk, block_size = 4, 8, 6, 3, 2, 4
+    if torch.version.cuda:
+        h, m = 16, 16
     hidden = torch.randn(n, h, dtype=dtype, device=device).contiguous()
     w13 = torch.randn(e, 2 * m, h, dtype=dtype, device=device).contiguous()
     w2 = torch.randn(e, h, m, dtype=dtype, device=device).contiguous()
@@ -120,19 +120,37 @@ def test_moe_fused_dense(dtype, rtol, atol, device):
     sorted_ids, expert_ids, num_post = _make_routing(topk_ids, e, block_size, device)
 
     output = torch.empty(n, h, dtype=dtype, device=device)
-    infini.ops.moe_fused_dense(
-        output,
-        hidden,
-        w13,
-        w2,
-        topk_weights,
-        topk_ids,
-        sorted_ids,
-        expert_ids,
-        num_post,
-        block_size,
-        stream=get_stream(device),
+
+    # Keep the explicit scratch buffer alive across graph capture and replay.
+    workspace = (
+        torch.empty(16384, dtype=torch.uint8, device=device)
+        if torch.version.cuda
+        else None
     )
+
+    def run():
+        infini.ops.moe_fused_dense(
+            output,
+            hidden,
+            w13,
+            w2,
+            topk_weights,
+            topk_ids,
+            sorted_ids,
+            expert_ids,
+            num_post,
+            block_size,
+            stream=get_stream(device),
+            workspace=workspace,
+        )
+
+    run()
+    if device == "cuda" and torch.version.cuda:
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            run()
+        output.fill_(float("nan"))
+        graph.replay()
 
     expected = _reference(hidden, w13, w2, topk_weights, topk_ids, block_size)
     torch.testing.assert_close(output, expected.to(dtype), rtol=rtol, atol=atol)

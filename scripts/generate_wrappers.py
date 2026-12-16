@@ -843,10 +843,29 @@ def _generate_pybind11(operator):
                 call_args = _generate_arguments(
                     call, first_tensor_arg, converted_first_tensor_name
                 )
+            config_decl = "Config config;"
             extra_params = ""
             extra_config_init = ""
             extra_pybind = ""
-            if supports_triton_config:
+            if op_name == "causal_conv1d":
+                extra_params = ", bool apply_silu"
+                extra_pybind = ', py::arg("apply_silu") = false'
+                config_decl = "CausalConv1dConfig config{apply_silu};"
+            elif op_name == "moe_fused_dense":
+                # Graph owners retain this tensor until the last replay completes.
+                extra_params = ", std::optional<py::object> workspace"
+                extra_pybind = ', py::arg("workspace") = py::none()'
+                extra_config_init = (
+                    "    if (workspace) {\n"
+                    "      auto buffer = TensorFromPybind11Handle(*workspace);\n"
+                    f"      if (buffer.device() != {converted_first_tensor_name}.device() ||\n"
+                    "          !buffer.IsContiguous() || buffer.dtype() != DataType::kUInt8)\n"
+                    '        throw std::invalid_argument("Expected contiguous uint8 workspace on output device");\n'
+                    "      handle.set_workspace(buffer.data());\n"
+                    "      handle.set_workspace_size_in_bytes(buffer.numel());\n"
+                    "    }\n"
+                )
+            elif supports_triton_config:
                 extra_params = ", std::optional<py::dict> config_dict"
                 extra_config_init = (
                     "    std::unique_ptr<Config> triton_config_ptr;\n"
@@ -893,7 +912,7 @@ def _generate_pybind11(operator):
                 f"      handle.set_stream(reinterpret_cast<void*>(stream));\n"
                 f"    }}\n"
                 f"{first_tensor_conversion}"
-                f"    Config config;\n"
+                f"    {config_decl}\n"
                 f"    if (implementation_index.has_value()) {{\n"
                 f"      config.set_implementation_index(*implementation_index);\n"
                 f"    }} else if (!TuningManager::Instance().IsEnabled()) {{\n"

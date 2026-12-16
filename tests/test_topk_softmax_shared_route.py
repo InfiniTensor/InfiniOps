@@ -11,6 +11,31 @@ if not hasattr(infini.ops, "TopkSoftmaxSharedRoute"):
     )
 
 
+def test_single_merged_row(device, implementation_index):
+    both = torch.arange(257, device=device, dtype=torch.bfloat16).view(1, -1)
+    weights = torch.empty((1, 9), device=device, dtype=torch.float32)
+    ids = torch.empty_like(weights, dtype=torch.int32)
+    infini.ops.topk_softmax_shared_route(
+        both[:, :256],
+        None,
+        None,
+        both[:, 256:],
+        True,
+        256,
+        weights,
+        ids,
+        torch.empty_like(ids),
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    torch.testing.assert_close(
+        ids[0, :8], torch.arange(255, 247, -1, device=device, dtype=torch.int32)
+    )
+    torch.testing.assert_close(
+        weights[0, :8], both[0, 248:256].float().flip(0).softmax(0)
+    )
+
+
 def test_topk_softmax_shared_route(device, implementation_index):
     x = torch.tensor([[1, 3, 5, 7], [4, 2, 3, 1]], dtype=torch.bfloat16, device=device)
     logits = (torch.randn(2, 4, device=device) * 0.2).bfloat16()[:, :1]

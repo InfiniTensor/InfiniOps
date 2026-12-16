@@ -406,3 +406,20 @@ _IS_PADDING_SCRIPT = textwrap.dedent(
     )
     """
 )
+
+
+@pytest.mark.parametrize("renormalize", [True, False])
+def test_topk_softmax_warp_reduction(device, renormalize):
+    if device != "cuda" or not torch.version.cuda:
+        pytest.skip("NVIDIA warp reduction")
+    x = (torch.arange(256, device=device, dtype=torch.bfloat16) / 32).repeat(4, 1)
+    x[1::2] = x[1::2].flip(-1)
+    result = _make_outputs(x, topk=8, index_dtype=torch.int32)
+    infini.ops.topk_softmax(
+        x, None, None, renormalize, *result, stream=get_stream(device)
+    )
+    values, ids = x.float().softmax(dim=-1).topk(8)
+    if renormalize:
+        values /= values.sum(dim=-1, keepdim=True)
+    torch.testing.assert_close(result[0], values, atol=1e-6, rtol=1e-5)
+    torch.testing.assert_close(result[1], ids.int())

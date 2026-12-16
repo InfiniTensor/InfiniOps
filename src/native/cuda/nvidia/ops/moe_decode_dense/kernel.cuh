@@ -12,7 +12,8 @@
 #include <stdexcept>
 #include <string>
 
-#include "native/cuda/nvidia/caster.cuh"
+#include "native/cuda/caster.cuh"
+#include "native/cuda/load_packed.cuh"
 
 namespace infini::ops {
 namespace {
@@ -58,7 +59,7 @@ __device__ __forceinline__ float warp_sum(float value) {
   return value;
 }
 
-template <typename T>
+template <typename T, bool aligned>
 __global__ void moe_decode_act_kernel(T* __restrict__ act,
                                       const T* __restrict__ x,
                                       const T* __restrict__ w13,
@@ -74,7 +75,7 @@ __global__ void moe_decode_act_kernel(T* __restrict__ act,
   const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
   for (int64_t k = threadIdx.x * 8; k < hidden; k += blockDim.x * 8) {
     *reinterpret_cast<uint4*>(x_shared + k) =
-        *reinterpret_cast<const uint4*>(x + token * hidden + k);
+        LoadPacked16<aligned>(x + token * hidden + k);
   }
   __syncthreads();
   const int64_t channel = static_cast<int64_t>(blockIdx.z) * kWarps + warp;
@@ -84,9 +85,9 @@ __global__ void moe_decode_act_kernel(T* __restrict__ act,
   float gate = 0.0f, up = 0.0f;
   for (int64_t k = lane * 8; k < hidden; k += 256) {
     uint4 packed[3];
-    packed[0] = *reinterpret_cast<const uint4*>(gate_w + k);
-    packed[1] = *reinterpret_cast<const uint4*>(up_w + k);
-    packed[2] = *reinterpret_cast<const uint4*>(x_shared + k);
+    packed[0] = LoadPacked16<aligned>(gate_w + k);
+    packed[1] = LoadPacked16<aligned>(up_w + k);
+    packed[2] = LoadPacked16<true>(x_shared + k);
     float g[8], u[8], xv[8];
     unpack8<T>(packed[0], g);
     unpack8<T>(packed[1], u);
@@ -108,7 +109,7 @@ __global__ void moe_decode_act_kernel(T* __restrict__ act,
   }
 }
 
-template <typename T, int kMaxPrefetch>
+template <typename T, int kMaxPrefetch, bool aligned>
 __global__ void moe_decode_combine_kernel(
     T* __restrict__ out, const T* __restrict__ act, const T* __restrict__ w2,
     const float* __restrict__ weights, const int* __restrict__ ids,
@@ -139,9 +140,9 @@ __global__ void moe_decode_combine_kernel(
         if (r < routes) {
           const int64_t expert = ids[token * topk + route_begin + r];
           if (expert >= 0 && expert < experts) {  // uniform for the warp
-            weight_packed[r] = *reinterpret_cast<const uint4*>(
+            weight_packed[r] = LoadPacked16<aligned>(
                 w2 + (expert * hidden + channel) * intermediate + lane * 8);
-            act_packed[r] = *reinterpret_cast<const uint4*>(
+            act_packed[r] = LoadPacked16<aligned>(
                 act + (token * topk + route_begin + r) * intermediate +
                 lane * 8);
           }
@@ -172,8 +173,8 @@ __global__ void moe_decode_combine_kernel(
         float dot = 0.0f;
         for (int64_t i = lane * 8; i < intermediate; i += 256) {
           float w[8], a[8];
-          unpack8<T>(*reinterpret_cast<const uint4*>(weight_row + i), w);
-          unpack8<T>(*reinterpret_cast<const uint4*>(act_row + i), a);
+          unpack8<T>(LoadPacked16<aligned>(weight_row + i), w);
+          unpack8<T>(LoadPacked16<aligned>(act_row + i), a);
 #pragma unroll
           for (int j = 0; j < 8; ++j) dot = fmaf(w[j], a[j], dot);
         }

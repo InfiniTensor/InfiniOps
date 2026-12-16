@@ -15,7 +15,7 @@ __global__ void PlePagedDepthwiseConv1dKernel(
     const T* __restrict__ weight, T* state,
     const Index* __restrict__ init_indices,
     const Index* __restrict__ final_indices, int64_t sequence, int64_t channels,
-    int64_t kernel, int64_t dilation) {
+    int64_t kernel, int64_t dilation, int64_t pool) {
   const int64_t request = static_cast<int64_t>(blockIdx.x);
   const int64_t channel =
       static_cast<int64_t>(blockIdx.y) * kBlockSize + threadIdx.x;
@@ -23,6 +23,7 @@ __global__ void PlePagedDepthwiseConv1dKernel(
   const int64_t state_len = (kernel - 1) * dilation;
   const int64_t read = static_cast<int64_t>(init_indices[request]);
   const int64_t write = static_cast<int64_t>(final_indices[request]);
+  if (read < 0 || read >= pool || write < 0 || write >= pool) return;
   const T* state_in = state + (read * channels + channel) * state_len;
   T* state_out = state + (write * channels + channel) * state_len;
   const T* x = input + request * sequence * channels + channel;
