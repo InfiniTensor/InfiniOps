@@ -360,7 +360,7 @@ class Operator<DeepseekV4W8a8Experts, Device::Type::kHygon>
     auto* q_input = reinterpret_cast<int8_t*>(activation_scale + routes);
     auto* q_activated = q_input + tokens * hidden;
     if (routed_scale.has_value()) {
-      const auto state = expert_pack::ind03_pack16_v1(0,gate_up.data(),down.data(),nullptr,nullptr);
+      const auto state = expert_pack::panel_registry(0,gate_up.data(),down.data(),nullptr,nullptr);
       if (state < 0) throw std::runtime_error("Packed expert pointer pair mismatch");
       if (state == 1) {
     if constexpr (std::is_same_v<T, __nv_bfloat16>) {

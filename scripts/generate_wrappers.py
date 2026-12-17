@@ -63,6 +63,7 @@ _MODEL_PROVIDERS = frozenset(
         "deepseek_v4_c4_index",
         "deepseek_v4_c4_index_sequential",
         "deepseek_v4_cast_rz",
+        "deepseek_v4_pack_experts",
         "deepseek_v4_compress",
         "deepseek_v4_mhc_post",
         "deepseek_v4_mhc_pre",
