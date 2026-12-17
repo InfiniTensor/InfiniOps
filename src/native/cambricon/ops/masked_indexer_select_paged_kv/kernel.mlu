@@ -1,0 +1,166 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/masked_indexer_select_paged_kv/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+template <typename Position>
+__mlu_global__ void indexer_metadata(const Position* positions, size_t rows,
+                                     size_t width, int32_t* logical_table,
+                                     int32_t* lengths) {
+  if (coreId == 0x80) return;
+  // The vendor indexer needs the same logical page numbers for every row.
+  // Build the ramp in NRAM and copy whole tiles instead of scalar GDRAM stores.
+  constexpr size_t tile = 64;
+  __nram__ int32_t pages[tile];
+  __nram__ int32_t mapped[tile];
+  for (size_t j = 0; j < tile; ++j) pages[j] = static_cast<int32_t>(j);
+  for (size_t row = taskId; row < rows; row += taskDim) {
+    const int64_t max_context = static_cast<int64_t>(width) * 256;
+    const int64_t pos = positions[row];
+    lengths[row] = pos < 0 ? 0 : pos < max_context ? pos + 1 : max_context;
+    for (size_t start = 0; start < width; start += tile) {
+      const auto count = width - start < tile ? width - start : tile;
+      __bang_add_scalar(mapped, pages, static_cast<int32_t>(start), tile);
+      __memcpy(logical_table + row * width + start, mapped,
+               count * sizeof(int32_t), NRAM2GDRAM);
+    }
+  }
+}
+
+template <typename Position>
+__mlu_global__ void indexer_logits(
+    const bfloat16_t* query, const bfloat16_t* cache, const bfloat16_t* weights,
+    const int32_t* blocks, const int32_t* offsets, const Position* positions,
+    size_t rows, size_t requests, size_t columns, size_t pages,
+    size_t page_size, size_t block_width, size_t topk, float scale,
+    size_t ratio, float* scores, int32_t* lengths) {
+  constexpr size_t heads = 64, dim = 128, tile = 64;
+  if (coreId == 0x80) return;
+  __nram__ bfloat16_t q[heads * dim];
+  __nram__ bfloat16_t key[tile * dim];
+  __nram__ bfloat16_t weights_bf[heads];
+  __nram__ float weight[heads];
+  __nram__ float dots[heads * tile];
+  __nram__ float partial[tile];
+  __nram__ float result[tile];
+  __wram__ bfloat16_t matrix[tile * dim];
+  const auto tiles = (columns + tile - 1) / tile;
+  // During prefill each core can reuse the same query and head weights
+  // across all cache tiles. Keep tile parallelism for small decode batches.
+  const size_t span = offsets && rows >= taskDim ? tiles : 1;
+  const size_t tasks_per_row = tiles / span;
+  for (size_t task = taskId; task < rows * tasks_per_row; task += taskDim) {
+    const auto row = task / tasks_per_row;
+    const auto first_tile = task % tasks_per_row * span;
+    size_t req = row;
+    if (offsets) {
+      size_t low = 0, high = requests;
+      while (low < high) {
+        const auto mid = low + (high - low) / 2;
+        if (offsets[mid + 1] <= static_cast<int64_t>(row))
+          low = mid + 1;
+        else
+          high = mid;
+      }
+      req = low;
+    }
+    const int64_t pos = positions[row];
+    const auto raw_count =
+        pos < 0 ? size_t{0} : (static_cast<size_t>(pos) + 1) / ratio;
+    const auto capacity = block_width * page_size;
+    const size_t count = req >= requests        ? 0
+                         : raw_count < capacity ? raw_count
+                                                : capacity;
+    if (!first_tile) lengths[row] = count < topk ? count : topk;
+    if (count > topk) {
+      __memcpy(q, query + row * heads * dim, sizeof(q), GDRAM2NRAM);
+      __memcpy(weights_bf, weights + row * heads, sizeof(weights_bf),
+               GDRAM2NRAM);
+      __bang_bfloat162float(weight, weights_bf, heads);
+    }
+    for (size_t t = first_tile; t < first_tile + span; ++t) {
+      const size_t start = t * tile;
+      const auto tail = columns - start < tile ? columns - start : tile;
+      __bang_write_value(result, tile, -3.4e38f);
+      if (start < count) {
+        const auto valid = count - start < tile ? count - start : tile;
+        const auto page = blocks[req * block_width + start / page_size];
+        if (page >= 0 && static_cast<size_t>(page) < pages) {
+          if (count <= topk) {
+            // Every visible key survives selection. Keep logical order.
+            __sync_compute();
+            for (size_t i = 0; i < valid; ++i)
+              result[i] = -static_cast<float>(start + i);
+          } else {
+            __memcpy(key, cache + (page * page_size + start % page_size) * dim,
+                     sizeof(key), GDRAM2NRAM);
+            __bang_reshape_filter(matrix, key, tile, 1, 1, dim, NRAM2WRAM);
+            __bang_matmul(dots, q, matrix, heads, dim, tile);
+            __bang_relu(dots, dots, heads * tile);
+            __bang_write_value(result, tile, 0.0f);
+            __sync_compute();
+            for (size_t h = 0; h < heads; ++h) {
+              __bang_mul_scalar(partial, dots + h * tile, weight[h] * scale,
+                                tile);
+              __bang_add(result, result, partial, tile);
+            }
+            __sync_compute();
+            for (size_t i = valid; i < tile; ++i) result[i] = -3.4e38f;
+          }
+        }
+      }
+      __memcpy(scores + row * columns + start, result, tail * sizeof(float),
+               NRAM2GDRAM);
+    }
+  }
+}
+
+}  // namespace
+
+void CambriconIndexerMetadata(cnrtQueue_t queue, int cores, int clusters,
+                              const Tensor& positions, size_t width,
+                              int32_t* logical_table, int32_t* context_lens) {
+  const cnrtDim3_t grid{static_cast<unsigned>(cores),
+                        static_cast<unsigned>(clusters), 1};
+  const auto launch = [&](auto pos) {
+    indexer_metadata<decltype(pos)><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const decltype(pos)*>(positions.data()), positions.size(0),
+        width, logical_table, context_lens);
+  };
+  if (positions.dtype() == DataType::kInt32)
+    launch(int32_t{});
+  else
+    launch(int64_t{});
+  CNRT_CHECK(cnrtGetLastError());
+}
+
+void CambriconIndexerScoresLaunch(cnrtQueue_t queue, int cores, int clusters,
+                                  Tensor query, Tensor cache, Tensor weights,
+                                  Tensor blocks, std::optional<Tensor> offsets,
+                                  Tensor positions, int64_t topk, float scale,
+                                  int64_t ratio, Tensor scores,
+                                  Tensor lengths) {
+  const cnrtDim3_t grid{static_cast<unsigned>(cores),
+                        static_cast<unsigned>(clusters), 1};
+  const auto launch = [&](auto pos) {
+    indexer_logits<decltype(pos)><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const bfloat16_t*>(query.data()),
+        static_cast<const bfloat16_t*>(cache.data()),
+        static_cast<const bfloat16_t*>(weights.data()),
+        static_cast<const int32_t*>(blocks.data()),
+        offsets ? static_cast<const int32_t*>(offsets->data()) : nullptr,
+        static_cast<const decltype(pos)*>(positions.data()), query.size(0),
+        blocks.size(0), scores.size(1), cache.size(0), cache.size(1),
+        blocks.size(1), topk, scale, ratio, static_cast<float*>(scores.data()),
+        static_cast<int32_t*>(lengths.data()));
+  };
+  if (positions.dtype() == DataType::kInt32)
+    launch(int32_t{});
+  else
+    launch(int64_t{});
+  CNRT_CHECK(cnrtGetLastError());
+}
+
+}  // namespace infini::ops

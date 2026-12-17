@@ -677,6 +677,14 @@ if(WITH_CAMBRICON)
     target_compile_definitions(infiniops PRIVATE WITH_CAMBRICON=1)
 
     target_include_directories(infiniops PUBLIC "${NEUWARE_HOME}/include")
+    target_link_libraries(infiniops PRIVATE ${CMAKE_DL_LIBS})
+
+    option(INFINI_OPS_BUILD_CAMBRICON_TMO_PROVIDER
+           "Build the optional torch_mlu_ops Cambricon provider" OFF)
+    if(INFINI_OPS_BUILD_CAMBRICON_TMO_PROVIDER)
+        add_subdirectory(native/cambricon/tmo_provider)
+    endif()
+
     target_link_libraries(infiniops PUBLIC ${CAMBRICON_RUNTIME_LIB} ${CAMBRICON_CNNL_LIB} ${CAMBRICON_CNNL_EXTRA_LIB} ${CAMBRICON_PAPI_LIB})
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
