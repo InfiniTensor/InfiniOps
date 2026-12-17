@@ -9,6 +9,8 @@ namespace infini::ops {
 
 class Clamp : public Operator<Clamp> {
  public:
+  static constexpr bool kAutomaticDefault = true;
+
   Clamp(const Tensor input, const std::optional<double> min,
         const std::optional<double> max, Tensor out)
       : input_shape_{input.shape()},

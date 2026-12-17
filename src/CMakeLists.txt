@@ -81,6 +81,7 @@ endforeach()
 list(JOIN INFINI_RT_INCLUDE_DIRS ":" INFINI_RT_INCLUDE_DIRS_ENV)
 
 set(DEVICE_LIST "")
+set(_excluded_implementation_headers "")
 
 if(WITH_CPU)
     set(CPU_PATTERNS
@@ -564,6 +565,15 @@ if(WITH_MARS)
     list(APPEND DEVICE_LIST "mars")
 endif()
 
+if(WITH_LINKED)
+    find_package(Python COMPONENTS Interpreter REQUIRED)
+    if(_TORCH_PYTHON)
+        set(_linked_python "${_TORCH_PYTHON}")
+    else()
+        set(_linked_python "${Python_EXECUTABLE}")
+    endif()
+endif()
+
 if(WITH_MOORE)
     set(MOORE_PATTERNS
         "native/cuda/*.cc"
@@ -576,6 +586,37 @@ if(WITH_MOORE)
     file(GLOB_RECURSE MOORE_SOURCES CONFIGURE_DEPENDS ${MOORE_PATTERNS})
     list(FILTER MOORE_SOURCES EXCLUDE REGEX
         ".*/native/cuda/(hygon|iluvatar|mars|metax|nvidia|thead)/.*")
+    set(_moore_gate_up "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/moore/ops/gate_up_swiglu")
+    set(_mate_data "")
+    if(MOORE_ARCH STREQUAL "mp_31" AND WITH_LINKED)
+        execute_process(
+            COMMAND "${_linked_python}" -c
+                "from importlib.metadata import distribution; mate = distribution('mate'); print(mate.locate_file('mate/data') if mate.version.split('+', 1)[0] == '0.2.5' else '')"
+            OUTPUT_VARIABLE _mate_data
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+    endif()
+    if(_mate_data
+        AND EXISTS "${_mate_data}/include/mate/gemm/deep_gemm/mp31_bf16_gemm.hpp"
+        AND EXISTS "${_mate_data}/mutlass/include/mutlass/device_kernel.h")
+        set_property(SOURCE "${_moore_gate_up}/kernel.mu" PROPERTY
+            INCLUDE_DIRECTORIES "${_mate_data}/include;${_mate_data}/mutlass/include")
+    else()
+        list(REMOVE_ITEM MOORE_SOURCES "${_moore_gate_up}/kernel.mu")
+        list(APPEND _excluded_implementation_headers "${_moore_gate_up}/kernel.h")
+    endif()
+    if(NOT MOORE_ARCH STREQUAL "mp_31")
+        set(_moore_ops "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/moore/ops")
+        list(REMOVE_ITEM MOORE_SOURCES
+            "${_moore_ops}/fp8_moe_gemv/sqmma.mu")
+        list(APPEND _excluded_implementation_headers
+            "${_moore_ops}/fp8_moe_gemv/kernel.h"
+            "${_moore_ops}/fp8_moe_gemv/sqmma.h"
+            "${_moore_ops}/fp8_moe_shared_infinilm/kernel.h"
+            "${_moore_ops}/sparse_indexer_topk/kernel.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/linked/tvm_ffi/moore/ops/fp8_mqa_logits/mate.h")
+    endif()
 
     set_source_files_properties(${MOORE_SOURCES} PROPERTIES LANGUAGE CXX)
 
@@ -583,6 +624,12 @@ if(WITH_MOORE)
     target_compile_options(infiniops PRIVATE "-x" "musa")
     target_sources(infiniops PRIVATE ${MOORE_SOURCES})
 
+    find_path(MUDNN_INCLUDE_DIR NAMES mudnn_xmma.h
+        HINTS "${MUSA_ROOT}/include/mudnncxx" "${MUSA_ROOT}/include" REQUIRED)
+    find_library(MUDNN_LIBRARY NAMES mudnncxx mudnn
+        HINTS "${MUSA_ROOT}/lib" REQUIRED)
+    target_include_directories(infiniops PRIVATE "${MUDNN_INCLUDE_DIR}")
+    target_link_libraries(infiniops PRIVATE "${MUDNN_LIBRARY}")
     target_include_directories(infiniops PUBLIC "${MUSA_ROOT}/include")
     target_link_libraries(infiniops PUBLIC ${MUSA_LIB} ${MUSART_LIB} ${MUBLAS_LIB} ${MUSA_OPENMP_LIB})
 
@@ -957,12 +1004,6 @@ set(_infini_ops_linked_uses_torch FALSE)
 set(_infini_ops_linked_uses_tvm_ffi FALSE)
 
 if(WITH_LINKED)
-    find_package(Python COMPONENTS Interpreter REQUIRED)
-    if(_TORCH_PYTHON)
-        set(_linked_python "${_TORCH_PYTHON}")
-    else()
-        set(_linked_python "${Python_EXECUTABLE}")
-    endif()
     if(NOT DEVICE_LIST)
         message(FATAL_ERROR
             "`WITH_LINKED=ON` requires an enabled device backend.")
@@ -1006,6 +1047,11 @@ if(WITH_LINKED)
     endif()
     if(_infini_ops_op_allowlist)
         list(APPEND _linked_resolver_args --ops ${_infini_ops_op_allowlist})
+    endif()
+
+    if(_excluded_implementation_headers)
+        list(APPEND _linked_resolver_args --exclude-implementation-headers
+            ${_excluded_implementation_headers})
     endif()
 
     execute_process(
@@ -1177,8 +1223,16 @@ endif()
 
 if(WITH_MOORE AND WITH_LINKED)
     set(_moore_mate_linked_ops
+        fp8_gemm
+        fp8_grouped_gemm
+        fp8_mqa_logits
+        gemm
         flash_attn_varlen_func
-        flash_attn_with_kvcache)
+        flash_attn_with_kvcache
+        mhc_pre
+        mla_metadata_infinilm
+        paged_sparse_attention_infinilm
+        sparse_attention)
     set(_moore_mate_linked_enabled FALSE)
     set(_moore_mate_sources "")
     foreach(_op IN LISTS _moore_mate_linked_ops)
@@ -1193,6 +1247,9 @@ if(WITH_MOORE AND WITH_LINKED)
     endforeach()
 
     if(_moore_mate_linked_enabled)
+        if(NOT WITH_TORCH AND NOT _infini_ops_linked_uses_torch)
+            infiniops_find_torch()
+        endif()
         find_package(Python COMPONENTS Interpreter Development REQUIRED)
         find_library(TORCH_PYTHON_LIB torch_python
             HINTS ${_torch_lib_dirs} REQUIRED)
@@ -1425,8 +1482,11 @@ if(TORCH_SOURCES)
             find_library(TORCH_MUSA_LIB musa_python
                 HINTS "${_torch_musa_library_dir}"
                 NO_DEFAULT_PATH REQUIRED)
+            find_library(TORCH_PYTHON_LIB torch_python
+                HINTS ${_torch_lib_dirs} REQUIRED)
             target_link_libraries(infiniops PUBLIC
-                $<BUILD_INTERFACE:${TORCH_MUSA_LIB}>)
+                $<BUILD_INTERFACE:${TORCH_MUSA_LIB}>
+                $<BUILD_INTERFACE:${TORCH_PYTHON_LIB}>)
             list(APPEND TORCH_RUNTIME_DIRS "${_torch_musa_library_dir}")
         endif()
 
@@ -1592,6 +1652,10 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS OR GENERATE_PYTHON_BINDINGS)
             speculative_mask_rejected_slots
             speculative_prepare_inputs
             speculative_prepare_single_draft)
+    endif()
+    if(_excluded_implementation_headers)
+        list(APPEND GENERATOR_ARGS --exclude-implementation-headers
+            ${_excluded_implementation_headers})
     endif()
     if(_infini_ops_ops_config)
         list(APPEND GENERATOR_ARGS
@@ -1943,6 +2007,7 @@ if(GENERATE_PYTHON_BINDINGS)
         target_compile_options(ops PRIVATE "-x" "maca")
     endif()
     if(WITH_MOORE)
+        target_include_directories(ops PRIVATE "${MUDNN_INCLUDE_DIR}")
         target_compile_options(ops PRIVATE "-x" "musa")
     endif()
 
