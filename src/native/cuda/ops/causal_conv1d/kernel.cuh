@@ -42,7 +42,7 @@ __global__ void CausalConv1dKernel(const T* qkv, const T* weight, T* state,
                                    const T* bias, const void* cu,
                                    const void* initial,
                                    const void* final_indices, T* out,
-                                   T* final_state, Layout p) {
+                                   T* final_state, Layout p, bool apply_silu) {
   const int request = blockIdx.x, channel = blockIdx.y;
   if (static_cast<size_t>(channel) >= p.channels || threadIdx.x != 0) return;
   int64_t begin = 0, end = static_cast<int64_t>(p.tokens);
@@ -80,7 +80,13 @@ __global__ void CausalConv1dKernel(const T* qkv, const T* weight, T* state,
     const auto off = static_cast<ptrdiff_t>(batch) * p.strides[7][0] +
                      static_cast<ptrdiff_t>(begin + t) * p.strides[7][1] +
                      static_cast<ptrdiff_t>(channel) * p.strides[7][2];
-    out[off] = static_cast<T>(acc);
+    const T rounded = static_cast<T>(acc);
+    if (apply_silu) {
+      const float x = static_cast<float>(rounded);
+      out[off] = static_cast<T>(x / (1.0f + expf(-x)));
+    } else {
+      out[off] = rounded;
+    }
   }
   T* target = final_indices ? state : final_state;
   const int stride_index = final_indices ? 2 : 8;

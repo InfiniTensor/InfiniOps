@@ -1,4 +1,4 @@
-"""Metax unit tests for the chunked-prefill gated delta rule operator.
+"""Unit tests for the chunked-prefill gated delta rule operator.
 
 The reference below mirrors the device kernel math: per (batch, value
 head) a running state s[Dv, Dk] (one row per value dim) evolves as
@@ -202,3 +202,42 @@ def test_chunk_gated_delta_rule_state_pool(dtype, gate_dtype, rtol, atol, device
     # Untouched slots 1 and 3 keep their original values.
     torch.testing.assert_close(state_pool[1], before[1])
     torch.testing.assert_close(state_pool[3], before[3])
+
+
+def test_chunk_gated_delta_rule_packed_tile_boundaries(device):
+    if device != "cuda" or not torch.version.cuda:
+        pytest.skip("NVIDIA packed BF16 kernel")
+    offsets = [0, 1, 16, 32, 49, 82]
+    q, k, v, g, beta, _ = _make_inputs(
+        1, offsets[-1], 1, 2, 128, 128, torch.bfloat16, torch.float32, device, seed=19
+    )
+    state = torch.randn(10, 2, 128, 128, device=device, dtype=q.dtype)
+    before = state.clone()
+    indices = torch.arange(5, dtype=torch.int32, device=device)
+    out = torch.empty_like(v)
+    infini.ops.chunk_gated_delta_rule(
+        q,
+        k,
+        v,
+        g,
+        beta,
+        state,
+        cu_seqlens=torch.tensor(offsets, dtype=torch.int32, device=device),
+        initial_state_indices=indices,
+        final_state_indices=indices + 5,
+        out=out,
+        use_qk_l2norm=True,
+        chunk_size=64,
+        stream=get_stream(device),
+    )
+    torch.testing.assert_close(state[:5], before[:5])
+    for row, (start, end) in enumerate(zip(offsets, offsets[1:])):
+        ref, final = _reference(
+            *(x[:, start:end] for x in (q, k, v, g, beta)), before[row : row + 1], True
+        )
+        torch.testing.assert_close(
+            out[:, start:end], ref.to(q.dtype), rtol=0.04, atol=0.04
+        )
+        torch.testing.assert_close(
+            state[5 + row], final[0].to(q.dtype), rtol=0.04, atol=0.04
+        )

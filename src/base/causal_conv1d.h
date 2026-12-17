@@ -10,6 +10,26 @@
 #include "operator.h"
 
 namespace infini::ops {
+// Capture keeps the tensor addresses, shapes, strides and activation fixed.
+// Keep all buffers alive through replay. Update indices in place on the
+// replay stream, and recapture if addresses, layout or activation change.
+class CausalConv1dConfig : public Config {
+ public:
+  explicit CausalConv1dConfig(bool apply_silu = false)
+      : apply_silu_(apply_silu) {}
+  std::unique_ptr<Config> Clone() const override {
+    return std::make_unique<CausalConv1dConfig>(*this);
+  }
+  static bool ApplySilu(const Config& config) {
+    const auto* typed = dynamic_cast<const CausalConv1dConfig*>(&config);
+    return typed && typed->apply_silu_;
+  }
+
+ private:
+  bool apply_silu_;
+};
+
+// The default returns the raw convolution. SiLU affects output only.
 class CausalConv1d : public Operator<CausalConv1d> {
  public:
   CausalConv1d(const Tensor qkv, const Tensor weight, Tensor conv_state,
@@ -103,6 +123,15 @@ class CausalConv1d : public Operator<CausalConv1d> {
         state.shape()[0] >
             static_cast<size_t>(std::numeric_limits<int64_t>::max()))
       throw std::overflow_error("causal conv index extent exceeds int64");
+  }
+};
+template <>
+struct CacheKeyBuilder<CausalConv1d> {
+  template <typename... Args>
+  detail::CacheKey operator()(const Config& config, const Args&... args) const {
+    return detail::CacheKey::Build(config.implementation_index(),
+                                   CausalConv1dConfig::ApplySilu(config),
+                                   args...);
   }
 };
 }  // namespace infini::ops

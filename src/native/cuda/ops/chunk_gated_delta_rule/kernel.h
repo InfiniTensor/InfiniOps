@@ -3,6 +3,7 @@
 
 #include <climits>
 #include <stdexcept>
+#include <type_traits>
 
 #include "base/chunk_gated_delta_rule.h"
 #include "native/cuda/device_buffer.h"
@@ -23,6 +24,7 @@ struct Layout {
   bool cu_i64, initial_i64, final_i64, norm, indexed, packed;
   size_t T, pool, Hk, ratio;
 };
+
 template <typename Data, typename Gate, size_t D>
 __global__ void kernel(float* workspace, const Data* q, const Data* k,
                        const Data* v, const Gate* g, const Gate* beta,
@@ -46,7 +48,7 @@ __global__ void kernel(float* workspace, const Data* q, const Data* k,
 // backends. The `Backend` type must expose `kDeviceType` and `Stream`
 // (the metax and nvidia runtimes both do). Backend-specific host-side
 // checks stay in the per-device providers.
-template <typename Backend>
+template <typename Backend, typename PackedProvider = void>
 class CudaChunkGatedDeltaRule : public ChunkGatedDeltaRule {
  public:
   CudaChunkGatedDeltaRule(const Tensor q, const Tensor k, const Tensor v,
@@ -198,6 +200,11 @@ class CudaChunkGatedDeltaRule : public ChunkGatedDeltaRule {
     dim3 grid(static_cast<unsigned int>(B_), static_cast<unsigned int>(Hv_), 1);
     const auto stream =
         static_cast<typename Backend::Stream>(stream_ ? stream_ : nullptr);
+    if constexpr (!std::is_void_v<PackedProvider>) {
+      if (PackedProvider::template Launch<Data, Gate, D>(grid, stream, ptr, p_))
+        return;
+    }
+
     chunk_gated_delta_rule_detail::kernel<Data, Gate, D>
         <<<grid, D, 0, stream>>>(
             static_cast<float*>(workspace_), static_cast<const Data*>(ptr(0)),

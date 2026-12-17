@@ -833,7 +833,9 @@ if(WITH_TORCH)
 endif()
 
 if(WITH_NVIDIA)
-    list(APPEND _infini_ops_smoke_ops cutlass_scaled_mm moe_sum)
+    list(APPEND _infini_ops_smoke_ops cutlass_scaled_mm moe_sum
+        causal_conv1d hc_combine_weighted_rms_norm hc_up_gate
+        moe_align_block_size moe_append_shared_route)
 endif()
 
 if(WITH_NVIDIA AND WITH_NINETOOTHED)

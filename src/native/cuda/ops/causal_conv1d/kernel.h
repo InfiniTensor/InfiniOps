@@ -114,7 +114,8 @@ class CudaCausalConv1d : public CausalConv1d {
             static_cast<const T*>(pointer(1)), static_cast<T*>(pointer(2)),
             static_cast<const T*>(pointer(3)), pointer(4), pointer(5),
             pointer(6), static_cast<T*>(pointer(7)),
-            static_cast<T*>(pointer(8)), p_);
+            static_cast<T*>(pointer(8)), p_,
+            config_ptr_ && CausalConv1dConfig::ApplySilu(*config_ptr_));
   }
 };
 
