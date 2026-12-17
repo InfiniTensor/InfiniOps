@@ -5,6 +5,8 @@
 namespace infini::ops {
 class MoeFusedDense : public Operator<MoeFusedDense> {
  public:
+  static constexpr bool kAutomaticDefault = true;
+
   MoeFusedDense(Tensor output, const Tensor hidden, const Tensor w13,
                 const Tensor w2, const Tensor weights, const Tensor ids,
                 const Tensor sorted, const Tensor experts, const Tensor total,

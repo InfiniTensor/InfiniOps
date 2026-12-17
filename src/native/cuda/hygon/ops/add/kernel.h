@@ -14,6 +14,8 @@ class Operator<Add, Device::Type::kHygon>
   bool capture_safe() const override { return true; }
 
   using CudaAdd<Runtime<Device::Type::kHygon>>::CudaAdd;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops
