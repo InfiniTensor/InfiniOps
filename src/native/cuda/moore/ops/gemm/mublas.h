@@ -10,6 +10,7 @@ template <>
 class Operator<Gemm, Device::Type::kMoore>
     : public BlasGemm<Blas<Device::Type::kMoore>> {
  public:
+  bool capture_safe() const override { return true; }
   using BlasGemm<Blas<Device::Type::kMoore>>::BlasGemm;
 
  protected:

@@ -141,7 +141,7 @@ void Operator<FlashAttnVarlenFunc, Device::Type::kMoore, 16>::Call(
     py::gil_scoped_acquire gil;
     try {
       mate::detail::ModuleRecorder recorder;
-      recorder.Forward().attr("_fmha_fwd")(
+      recorder.Forward()(
           py::arg("q") = at_q, py::arg("k") = at_k, py::arg("v") = at_v,
           py::arg("k_new") = py::none(), py::arg("v_new") = py::none(),
           py::arg("q_v") = py::none(),
@@ -204,9 +204,7 @@ void Operator<FlashAttnVarlenFunc, Device::Type::kMoore, 16>::Call(
       dl_q.Get()->device,
       C10<Device::Type::kMoore>::GetStreamFromExternal(stream_, device_index_)};
 
-  const mate::detail::TvmAllocatorGuard allocator_guard{
-      state.runtime_.Allocator()};
-
+  const mate::detail::TvmAllocatorGuard allocator_guard{state.runtime_.Allocator()};
   auto result = tvm::ffi::Function::InvokeExternC(
       nullptr, state.runtime_.Forward().Entry(),
       tvm::ffi::TensorView(dl_q.Get()), tvm::ffi::TensorView(dl_k.Get()),

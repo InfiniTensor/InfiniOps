@@ -30,6 +30,12 @@ class CudaRmsNorm : public RmsNorm {
 
   void operator()(const Tensor input, const Tensor weight, float eps,
                   Tensor out) const override {
+    run(input, weight, eps, out, RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize());
+  }
+
+ protected:
+  void run(const Tensor input, const Tensor weight, float eps,
+           Tensor out, int block_size) const {
     auto cuda_stream =
         static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
 
@@ -43,8 +49,6 @@ class CudaRmsNorm : public RmsNorm {
     uint32_t num_blocks = static_cast<uint32_t>(batch_size_ * nhead_);
 
     assert(out.dtype() == input.dtype());
-
-    int block_size = RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
 
     DispatchFunc<ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>,
                  ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>,
