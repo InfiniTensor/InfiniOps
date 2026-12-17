@@ -4,6 +4,9 @@
       0
     ]
   },
+  "all_reduce_mhc_post_infinilm": {
+    "implementations": [0]
+  },
   "argmax": {
     "implementations": "all"
   },
@@ -305,6 +308,9 @@
   },
   "upsample_bilinear2d": {
     "implementations": "all"
+  },
+  "peer_vocab_select_infinilm": {
+    "implementations": [0]
   },
   "vocab_parallel_argmax_infinilm": {
     "implementations": "all"

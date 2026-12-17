@@ -158,6 +158,7 @@ _MODEL_PROVIDERS = frozenset(
         "sparse_attn_sharedkv",
         "sparse_attn_sharedkv_metadata",
         "sparse_indexer_topk",
+        "all_reduce_mhc_post_infinilm",
         "speculative_accept_infinilm",
         "speculative_greedy_sample",
         "speculative_mask_rejected_slots",
@@ -169,6 +170,7 @@ _MODEL_PROVIDERS = frozenset(
         "transpose_batch_mat_mul",
         "vllm_quant_lightning_indexer",
         "vllm_quant_lightning_indexer_metadata",
+        "peer_vocab_select_infinilm",
         "vocab_parallel_argmax_infinilm",
     )
 )
