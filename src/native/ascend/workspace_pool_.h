@@ -6,6 +6,7 @@
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -76,8 +77,13 @@ class WorkspacePool {
       void* new_buf = nullptr;
 
       if (new_capacity > 0) {
-        auto ret =
-            aclrtMalloc(&new_buf, new_capacity, ACL_MEM_MALLOC_NORMAL_ONLY);
+        // Replays reuse the same addresses across layers. Prefer huge pages
+        // for the stream arenas when enabled and let ACL fall back on demand.
+        const char* flag = std::getenv("INFINIOPS_ASCEND_HUGE_WORKSPACE");
+        const auto policy = flag && std::strcmp(flag, "1") == 0
+                                ? ACL_MEM_MALLOC_HUGE_FIRST
+                                : ACL_MEM_MALLOC_NORMAL_ONLY;
+        auto ret = aclrtMalloc(&new_buf, new_capacity, policy);
         assert(ret == ACL_SUCCESS && "`WorkspacePool`: `aclrtMalloc` failed");
       }
 
