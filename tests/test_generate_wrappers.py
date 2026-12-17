@@ -1402,3 +1402,20 @@ def test_default_argument_scan_ignores_comment_examples(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(module, "_find_base_header", lambda name: header)
     assert module._find_params_with_defaults("sample") == {"alpha": "1.0f"}
+
+
+def test_excluding_ascend_providers_preserves_other_backends():
+    module = _load_generator_module()
+    disabled = ("per_channel_quant_i8", "compressor", "compressor_metadata")
+    enabled = module._get_all_ops(["ascend"])
+    assert all(name in enabled for name in disabled)
+
+    off = module._get_all_ops(["ascend"], exclude_ascend=disabled)
+    assert not set(disabled).intersection(off)
+    assert "reshape_and_cache_flash" in off
+
+    mixed = module._get_all_ops(["nvidia", "ascend"], exclude_ascend=disabled)
+    assert mixed["per_channel_quant_i8"]
+    assert all(
+        "ascend" not in impl.path.parts for impl in mixed["per_channel_quant_i8"]
+    )

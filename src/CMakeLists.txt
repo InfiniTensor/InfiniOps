@@ -654,6 +654,33 @@ if(WITH_ASCEND)
         "${ASCEND_HOME}/include"
         "${ASCEND_HOME}/include/aclnn"
         "${ASCEND_HOME}/include/aclnnop")
+    # Optional high-performance custom transformer operators. The root must
+    # point at a CANN vendor directory containing op_api/include and op_api/lib.
+    set(ASCEND_CUSTOM_TRANSFORMER_ROOT
+        "$ENV{INFINI_ASCEND_CUSTOM_OPAPI_ROOT}")
+    if(ASCEND_CUSTOM_TRANSFORMER_ROOT)
+        set(ASCEND_CUSTOM_TRANSFORMER_INCLUDE
+            "${ASCEND_CUSTOM_TRANSFORMER_ROOT}/op_api/include")
+        set(ASCEND_CUSTOM_TRANSFORMER_LIBRARY
+            "${ASCEND_CUSTOM_TRANSFORMER_ROOT}/op_api/lib/libcust_opapi.so")
+        if(NOT EXISTS
+           "${ASCEND_CUSTOM_TRANSFORMER_INCLUDE}/aclnnop/aclnn_hc_pre.h" OR
+           NOT EXISTS "${ASCEND_CUSTOM_TRANSFORMER_LIBRARY}")
+            message(FATAL_ERROR
+                "Invalid INFINI_ASCEND_CUSTOM_OPAPI_ROOT: "
+                "${ASCEND_CUSTOM_TRANSFORMER_ROOT}")
+        endif()
+        message(STATUS
+            "Ascend custom transformer operators: "
+            "${ASCEND_CUSTOM_TRANSFORMER_ROOT}")
+        target_compile_definitions(
+            infiniops PUBLIC INFINI_HAS_ASCEND_CUSTOM_TRANSFORMER=1)
+        target_include_directories(
+            infiniops BEFORE PUBLIC "${ASCEND_CUSTOM_TRANSFORMER_INCLUDE}")
+        target_link_libraries(
+            infiniops PUBLIC "${ASCEND_CUSTOM_TRANSFORMER_LIBRARY}")
+    endif()
+
     target_link_libraries(infiniops PUBLIC
         "${ASCEND_HOME}/lib64/libascendcl.so"
         "${ASCEND_HOME}/lib64/libnnopbase.so"
@@ -1522,6 +1549,37 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS OR GENERATE_PYTHON_BINDINGS)
     # failures.
 
     set(GENERATOR_ARGS --devices ${DEVICE_LIST})
+    if(WITH_ASCEND AND NOT ASCEND_CUSTOM_TRANSFORMER_ROOT)
+        list(APPEND GENERATOR_ARGS --exclude-ascend
+            compressor
+            compressor_metadata
+            grouped_matmul_swiglu_quant_weight_nz
+            hc_post
+            hc_pre
+            inplace_partial_rotary_mul
+            moe_gating_top_k_hash
+            rms_norm_dynamic_quant
+            scatter_nd_update_v2
+            sparse_attn_sharedkv
+            sparse_attn_sharedkv_metadata
+            vllm_quant_lightning_indexer
+            vllm_quant_lightning_indexer_metadata)
+    endif()
+    if(WITH_ASCEND AND NOT EXISTS
+       "${ASCEND_HOME}/include/aclnnop/aclnn_transpose_batch_mat_mul.h"
+       AND NOT EXISTS
+       "${ASCEND_CUSTOM_TRANSFORMER_INCLUDE}/aclnnop/aclnn_transpose_batch_mat_mul.h")
+        list(APPEND GENERATOR_ARGS --exclude-ascend transpose_batch_mat_mul)
+    endif()
+    if(WITH_ASCEND AND NOT BUILD_ASCEND_CUSTOM)
+        list(APPEND GENERATOR_ARGS --exclude-ascend
+            per_channel_quant_i8
+            rms_norm_token_quant_i8
+            speculative_greedy_sample
+            speculative_mask_rejected_slots
+            speculative_prepare_inputs
+            speculative_prepare_single_draft)
+    endif()
     if(_infini_ops_ops_config)
         list(APPEND GENERATOR_ARGS
             --ops-config "${_infini_ops_ops_config}")
