@@ -18,6 +18,7 @@ template <>
 class Operator<Mul, Device::Type::kMoore>
     : public CudaMul<Runtime<Device::Type::kMoore>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaMul<Runtime<Device::Type::kMoore>>::CudaMul;
 };
 
