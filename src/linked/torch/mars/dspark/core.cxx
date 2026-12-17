@@ -1,4 +1,5 @@
 #include "vendor.hpp"
+using namespace infini::ops::mars::dspark;
 void mhc_pre_big_fuse_out(T, T, T, T, T, T, T, T, double, double, double,
                           double, long, long, O, O, O, O, double, long, O);
 namespace infini::ops::mars::dspark {
@@ -31,9 +32,9 @@ T Provider::linear(C x, C w, C scale) {
               w.scalar_type() == at::kChar);
   auto [a, s] = quant(x);
   auto y = x.new_empty({x.size(0), w.size(0)});
-  static_cast<hctlassExInternalHandleWrapper*>(handle)
-      ->hctlass_w8a8_scaled_mm_azp(a, w.t(), y, s, scale.t(), {}, {}, {},
-                                   stream());
+  Gemm op(x.size(0), w.size(0), w.size(1));
+  op.scales(s, scale);
+  op.linear(a, w, y);
   return y;
 }
 static T activate(C x) {
@@ -46,8 +47,7 @@ void Provider::pre(C x, const W& w, std::string name, T hidden, T a, T c) {
   std::optional<int> k = n <= 256 ? 64 : 16;
   auto& fn = w.at(name + "0");
   T parts = fn.new_empty({*k, n, 24}), sq = fn.new_empty({*k, n});
-  static_cast<hctlassExInternalHandleWrapper*>(handle)->hctlass_hc_prenorm_gemm(
-      x.flatten(1), fn, parts, n, 24, 16384, sq, k, stream());
+  Gemm(n, 24, 16384, 1, 1, false, true).prenorm(x, fn, parts, sq, *k);
   T y = x.new_empty({n, 4096});
   mhc_pre_big_fuse_out(parts, sq, w.at(name + "1"), w.at(name + "2"), x, a, c,
                        y, 1e-6, 1e-6, 1e-6, 2., 20, *k, {}, {}, {}, {}, 1e-6, 0,
@@ -57,20 +57,19 @@ void Provider::pre(C x, const W& w, std::string name, T hidden, T a, T c) {
 void Provider::experts(C x, C indices, C prob, const W& w, T result) {
   auto ids = indices.to(at::kInt).contiguous();
   I m = ids.size(0), k = ids.size(1);
-  auto* op = static_cast<hctlassExInternalHandleWrapper*>(handle);
+
   std::unordered_map<int, V> layouts;
   auto project = [&](C t, std::string name, bool last) {
     auto [a, s] = quant(t);
     auto& raw = w.at(name + "0");
     bool packed = raw.scalar_type() == at::kInt;
-    auto weight = packed ? raw.view(at::kQUInt4x2) : raw;
+
     I e = raw.size(0), n = raw.size(1), d = raw.size(2) * (packed ? 8 : 1),
       top = last ? 1 : k;
     TORCH_CHECK(a.size(1) == d && a.size(0) * top == m * k && e == 256);
     auto y = x.new_empty({m * k, n});
-    int tile = op->hctlass_fuse_moe_get_kernel_m_basic(
-        a, weight, y, e, a.size(0), n, d, m * k, top, {}, false, true, true,
-        false, false);
+    Gemm op(a.size(0), n, d, e, top, packed);
+    int tile = op.tile(top);
     TORCH_CHECK(tile > 0, "No native fused MoE kernel");
     if (!layouts.count(tile)) {
       I size = std::min(m * k * tile, m * k + e * (tile - 1));
@@ -82,10 +81,8 @@ void Provider::experts(C x, C indices, C prob, const W& w, T result) {
       layouts.emplace(tile, V{order, groups, count});
     }
     auto& l = layouts.at(tile);
-    op->hctlass_fuse_moe_gemm_basic(a, weight, y, s, w.at(name + "1"), {}, prob,
-                                    l[0], l[1], l[2], e, a.size(0), n, d, m * k,
-                                    l[0].numel(), top, last, {}, false, {},
-                                    false, false, true, true, false, false);
+    op.scales(s, w.at(name + "1"));
+    op.experts(a, raw, y, prob, l, top, last);
     return y;
   };
   auto up = activate(project(x, "up", false));

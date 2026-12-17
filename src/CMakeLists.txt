@@ -531,11 +531,12 @@ if(WITH_METAX)
 endif()
 
 if(WITH_MARS)
-    if(WITH_TORCH AND INFINI_OPS_OPS MATCHES "mars_dspark")
+    if(WITH_LINKED AND WITH_TORCH AND INFINI_OPS_OPS MATCHES "mars_dspark")
         set(_mars_dspark ON)
     else()
         file(GLOB _dspark_headers CONFIGURE_DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/mars/ops/dspark_*/kernel.h")
+            "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/mars/ops/dspark_*/kernel.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/linked/torch/mars/ops/dspark_*/*.h")
         list(APPEND _excluded_implementation_headers ${_dspark_headers})
     endif()
     set(MARS_PATTERNS

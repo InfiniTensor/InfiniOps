@@ -4,16 +4,12 @@
 #include "bridge.hpp"
 #include "provider.hpp"
 namespace infini::ops::mars::dspark::bridge {
-std::shared_ptr<void> acquire(int);
+
 struct Scope {
   c10::InferenceMode guard;
   c10::cuda::CUDAStreamGuard stream;
-  std::shared_ptr<void> owner;
-  void* handle;
   Scope(void* s, View v)
-      : stream(c10::cuda::getStreamFromExternal((cudaStream_t)s, v.device)),
-        owner(acquire(v.device)),
-        handle(owner.get()) {}
+      : stream(c10::cuda::getStreamFromExternal((cudaStream_t)s, v.device)) {}
   Scope(void* s, const List& l) : Scope(s, l.at(0)) {}
 };
 static T wrap(View v) {
@@ -35,7 +31,7 @@ static V wrap(const List& l) {
 namespace infini::ops::mars::dspark::bridge {
 void embed(void* stream, View v_ids, View v_weight, View v_hidden) {
   Scope scope(stream, v_ids);
-  Provider op{scope.handle};
+  Provider op;
   auto ids = wrap(v_ids);
   auto weight = wrap(v_weight);
   auto hidden = wrap(v_hidden);
@@ -44,7 +40,7 @@ void embed(void* stream, View v_ids, View v_weight, View v_hidden) {
 void pre(void* stream, View v_x, View v_fn, View v_scale, View v_base,
          View v_norm, View v_hidden, View v_alpha, View v_beta) {
   Scope scope(stream, v_x);
-  Provider op{scope.handle};
+  Provider op;
   auto x = wrap(v_x);
   auto fn = wrap(v_fn);
   auto scale = wrap(v_scale);
@@ -59,7 +55,7 @@ void pre(void* stream, View v_x, View v_fn, View v_scale, View v_base,
 void post(void* stream, View v_x, View v_alpha, View v_beta, View v_residual,
           View v_hidden) {
   Scope scope(stream, v_x);
-  Provider op{scope.handle};
+  Provider op;
   auto x = wrap(v_x);
   auto alpha = wrap(v_alpha);
   auto beta = wrap(v_beta);
@@ -73,7 +69,7 @@ void feed_forward(void* stream, View v_x, View v_ids, View v_gate, View v_route,
                   View v_shared_ds, int64_t hashed, View v_routed,
                   View v_shared) {
   Scope scope(stream, v_x);
-  Provider op{scope.handle};
+  Provider op;
   auto x = wrap(v_x);
   auto ids = wrap(v_ids);
   auto gate = wrap(v_gate);
@@ -105,7 +101,7 @@ void head(void* stream, View v_x, View v_fn, View v_scale, View v_base,
           View v_norm, View v_weight, int64_t batch, int64_t length,
           int64_t prefill, View v_logits) {
   Scope scope(stream, v_x);
-  Provider op{scope.handle};
+  Provider op;
   auto x = wrap(v_x);
   auto fn = wrap(v_fn);
   auto scale = wrap(v_scale);
@@ -124,7 +120,7 @@ void head(void* stream, View v_x, View v_fn, View v_scale, View v_base,
 void markov(void* stream, View v_logits, View v_id, View v_w1, View v_w2,
             int64_t step, View v_out) {
   Scope scope(stream, v_logits);
-  Provider op{scope.handle};
+  Provider op;
   auto logits = wrap(v_logits);
   auto id = wrap(v_id);
   auto w1 = wrap(v_w1);
@@ -136,7 +132,7 @@ void markov(void* stream, View v_logits, View v_id, View v_w1, View v_w2,
 }
 void accept(void* stream, View v_candidate, View v_verified, View v_count) {
   Scope scope(stream, v_candidate);
-  Provider op{scope.handle};
+  Provider op;
   auto candidate = wrap(v_candidate);
   auto verified = wrap(v_verified);
   auto count = wrap(v_count);
@@ -145,7 +141,7 @@ void accept(void* stream, View v_candidate, View v_verified, View v_count) {
 void advance(void* stream, View v_anchor, View v_start, View v_positions,
              int64_t noise, View v_query, View v_pos, View v_draft_pos) {
   Scope scope(stream, v_anchor);
-  Provider op{scope.handle};
+  Provider op;
   auto anchor = wrap(v_anchor);
   auto start = wrap(v_start);
   auto positions = wrap(v_positions);
@@ -160,7 +156,7 @@ void advance(void* stream, View v_anchor, View v_start, View v_positions,
 void commit(void* stream, View v_verified, View v_count, View v_token,
             View v_start) {
   Scope scope(stream, v_verified);
-  Provider op{scope.handle};
+  Provider op;
   auto verified = wrap(v_verified);
   auto count = wrap(v_count);
   auto token = wrap(v_token);
@@ -171,14 +167,14 @@ void commit(void* stream, View v_verified, View v_count, View v_token,
 void tail(void* stream, View v_x, int64_t batch, int64_t length,
           View v_features) {
   Scope scope(stream, v_x);
-  Provider op{scope.handle};
+  Provider op;
   auto x = wrap(v_x);
   auto features = wrap(v_features);
   features.copy_(op.tail(x, batch, length));
 }
 void rope_table(void* stream, View v_ref, int64_t compressed, View v_table) {
   Scope scope(stream, v_ref);
-  Provider op{scope.handle};
+  Provider op;
   auto ref = wrap(v_ref);
   auto table = wrap(v_table);
   table.copy_(op.frequencies(compressed, ref));
@@ -188,7 +184,7 @@ void attention(void* stream, View v_x, View v_table, View v_pos, List v_weights,
                int64_t batch, int64_t length, int64_t compact, View v_out,
                List v_cache) {
   Scope scope(stream, v_x);
-  Provider op{scope.handle};
+  Provider op;
   auto x = wrap(v_x);
   auto table = wrap(v_table);
   auto pos = wrap(v_pos);
@@ -221,7 +217,7 @@ void attention(void* stream, View v_x, View v_table, View v_pos, List v_weights,
 void update(void* stream, View v_features, View v_pos, View v_table,
             List v_weights, List v_accepted, List v_windows) {
   Scope scope(stream, v_features);
-  Provider op{scope.handle};
+  Provider op;
   auto features = wrap(v_features);
   auto pos = wrap(v_pos);
   auto table = wrap(v_table);
@@ -243,14 +239,14 @@ void update(void* stream, View v_features, View v_pos, View v_table,
 }
 void concat(void* stream, List v_parts, int64_t axis, View v_out) {
   Scope scope(stream, v_parts);
-  Provider op{scope.handle};
+  Provider op;
   auto parts = wrap(v_parts);
   auto out = wrap(v_out);
   at::cat_out(out, parts, axis);
 }
 void increment(void* stream, View v_delta, View v_start) {
   Scope scope(stream, v_delta);
-  Provider op{scope.handle};
+  Provider op;
   auto delta = wrap(v_delta);
   auto start = wrap(v_start);
   start.add_(delta);
@@ -258,7 +254,7 @@ void increment(void* stream, View v_delta, View v_start) {
 void tp_greedy(void* stream, void* comm, View v_logits, int64_t rank,
                View v_out) {
   Scope scope(stream, v_logits);
-  Provider op{scope.handle};
+  Provider op;
   auto logits = wrap(v_logits);
   auto out = wrap(v_out);
   auto [value, index] = logits.max(1);

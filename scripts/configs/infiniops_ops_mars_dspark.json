@@ -35,7 +35,9 @@
     "implementations": "all"
   },
   "dspark_attention": {
-    "implementations": "all"
+    "implementations": [
+      16
+    ]
   },
   "dspark_commit": {
     "implementations": "all"
@@ -47,10 +49,14 @@
     "implementations": "all"
   },
   "dspark_feed_forward": {
-    "implementations": "all"
+    "implementations": [
+      16
+    ]
   },
   "dspark_head": {
-    "implementations": "all"
+    "implementations": [
+      16
+    ]
   },
   "dspark_increment": {
     "implementations": "all"
@@ -62,7 +68,9 @@
     "implementations": "all"
   },
   "dspark_pre": {
-    "implementations": "all"
+    "implementations": [
+      16
+    ]
   },
   "dspark_rope_table": {
     "implementations": "all"
@@ -74,7 +82,9 @@
     "implementations": "all"
   },
   "dspark_update": {
-    "implementations": "all"
+    "implementations": [
+      16
+    ]
   },
   "embedding": {
     "implementations": "all"

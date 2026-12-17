@@ -234,8 +234,12 @@ T Provider::attention(C x, const W& w, Cache& c, C table, C pos, bool pre,
               idx + at::arange(b, pos.options()).view({b, 1, 1}) * mem.size(1),
               -1)
               .reshape({b * s, -1});
-    y = s % 128 == 0 ? tiled_prefill(q, mem, idx, w.at("sink"), b, s)
-                     : sparse(q, mem.view({-1, 512}), idx, w.at("sink"));
+    // Keep per-query reduction order for multi-window prompts whose compressed
+    // keys all fit in the exact attention budget. Use tiled BMM for long
+    // prompts.
+    const bool tiled = s % 128 == 0 && (s <= 128 || s > 4 * 512);
+    y = tiled ? tiled_prefill(q, mem, idx, w.at("sink"), b, s)
+              : sparse(q, mem.view({-1, 512}), idx, w.at("sink"));
   } else {
     T picks, values;
     if (r < 0)

@@ -17,7 +17,6 @@ struct Cache {
   Cache() = default;
 };
 struct Provider {
-  void* handle;
   T shared(C x, const W& w);
   T embed(C ids, C weight);
   T markov(C logits, C id, const W& w);

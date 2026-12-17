@@ -5,7 +5,7 @@
 
 namespace infini::ops {
 template <>
-class Operator<DsparkFeedForward, Device::Type::kMars> final
+class Operator<DsparkFeedForward, Device::Type::kMars, 16> final
     : public DsparkFeedForward {
  public:
   using DsparkFeedForward::DsparkFeedForward;
@@ -15,13 +15,6 @@ class Operator<DsparkFeedForward, Device::Type::kMars> final
                   const Tensor shared_up, const Tensor shared_us,
                   const Tensor shared_down, const Tensor shared_ds,
                   const int64_t hashed, Tensor routed,
-                  Tensor shared) const override {
-    using namespace mars::dspark::bridge;
-    mars::dspark::bridge::feed_forward(
-        stream_, pack(x), pack(ids), pack(gate), pack(route), pack(up),
-        pack(up_scale), pack(down), pack(down_scale), pack(shared_up),
-        pack(shared_us), pack(shared_down), pack(shared_ds), hashed,
-        pack(routed), pack(shared));
-  }
+                  Tensor shared) const override;
 };
 }  // namespace infini::ops

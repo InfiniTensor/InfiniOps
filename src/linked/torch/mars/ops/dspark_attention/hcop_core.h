@@ -5,7 +5,7 @@
 
 namespace infini::ops {
 template <>
-class Operator<DsparkAttention, Device::Type::kMars> final
+class Operator<DsparkAttention, Device::Type::kMars, 16> final
     : public DsparkAttention {
  public:
   using DsparkAttention::DsparkAttention;
@@ -14,11 +14,6 @@ class Operator<DsparkAttention, Device::Type::kMars> final
                   const int64_t window, const int64_t prefill,
                   const int64_t offset, const int64_t batch,
                   const int64_t length, const int64_t compact, Tensor out,
-                  const std::vector<Tensor> cache) const override {
-    using namespace mars::dspark::bridge;
-    mars::dspark::bridge::attention(
-        stream_, pack(x), pack(table), pack(pos), pack(weights), ratio, window,
-        prefill, offset, batch, length, compact, pack(out), pack(cache));
-  }
+                  const std::vector<Tensor> cache) const override;
 };
 }  // namespace infini::ops
