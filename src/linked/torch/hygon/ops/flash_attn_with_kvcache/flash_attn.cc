@@ -1,7 +1,7 @@
 #include "linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.h"
 
 #include <c10/hip/HIPCachingAllocator.h>
-#if __has_include(<ATen/dtk_macros.h>) && __has_include(<ATen/hip/MemPool.h>)
+#if __has_include(<ATen/hip/MemPool.h>)
 #include <ATen/hip/MemPool.h>
 #endif
 
@@ -54,7 +54,27 @@ std::vector<at::Tensor> FlashAttnKvcache::Call(
     int window_size_right, float softcap, bool rotary_interleaved,
     int num_splits) {
   std::optional<at::Tensor> s_aux;
-  return ::mha_fwd_kvcache(q, k_cache, v_cache, k, v, cache_seqlens, rotary_cos,
+#ifdef INFINI_OPS_HYGON_PA28
+  // Split each logical block into physical PA28 pages without copying KV.
+  // Recompute the page IDs on the device so graph replay sees new blocks.
+  auto keys = k_cache;
+  auto values = v_cache;
+  if (block_table && k_cache.dim() == 4) {
+    constexpr int64_t kPageSize = 128;
+    const auto block_size = k_cache.size(1);
+    TORCH_CHECK(block_size > 0 && block_size % kPageSize == 0,
+                "PA28 requires KV blocks divisible by 128");
+    const auto pages = block_size / kPageSize;
+    keys = k_cache.view({-1, kPageSize, k_cache.size(2), k_cache.size(3)});
+    values = v_cache.view({-1, kPageSize, v_cache.size(2), v_cache.size(3)});
+    auto offsets = at::arange(pages, block_table->options());
+    block_table = (block_table->unsqueeze(-1) * pages + offsets).flatten(1);
+  }
+#else
+  const auto& keys = k_cache;
+  const auto& values = v_cache;
+#endif
+  return ::mha_fwd_kvcache(q, keys, values, k, v, cache_seqlens, rotary_cos,
                            rotary_sin, cache_batch_idx, cache_leftpad,
                            block_table, alibi_slopes, out, softmax_scale,
                            causal, window_size_left, window_size_right, softcap,
@@ -72,13 +92,12 @@ template class TorchFlashAttnWithKvcache<
 
 namespace infini::ops {
 
-// DTK 26.10 retains CUDA namespaces in its HIP allocator headers.
-#if __has_include(<ATen/dtk_macros.h>) && __has_include(<ATen/hip/MemPool.h>)
-using GraphPool = at::cuda::MemPool;
-namespace GraphAllocator = c10::cuda::CUDACachingAllocator;
+#if __has_include(<ATen/hip/MemPool.h>)
+using HygonPool = at::cuda::MemPool;
+namespace HygonAllocator = c10::cuda::CUDACachingAllocator;
 #else
-using GraphPool = c10::hip::MemPool;
-namespace GraphAllocator = c10::hip::HIPCachingAllocator;
+using HygonPool = c10::hip::MemPool;
+namespace HygonAllocator = c10::hip::HIPCachingAllocator;
 #endif
 
 // The linked kernel allocates its output and scratch tensors through Torch.
@@ -86,19 +105,18 @@ namespace GraphAllocator = c10::hip::HIPCachingAllocator;
 // Keep the pool alive with the recorded operator, past the temporary tensors.
 struct Operator<FlashAttnWithKvcache, Device::Type::kHygon, 16>::CapturePool {
   explicit CapturePool(int index, hipStream_t stream)
-      : device(index), id(GraphPool::graph_pool_handle()) {
-    GraphAllocator::beginAllocateToPool(
+      : device(index), id(HygonPool::graph_pool_handle()) {
+    HygonAllocator::beginAllocateToPool(
         device, id, [stream](hipStream_t s) { return s == stream; });
   }
 
-  ~CapturePool() { GraphAllocator::releasePool(device, id); }
+  ~CapturePool() { HygonAllocator::releasePool(device, id); }
 
   struct Scope {
     CapturePool* pool;
     ~Scope() {
       if (pool) {
-        GraphAllocator::endAllocateToPool(pool->device,
-                                                         pool->id);
+        HygonAllocator::endAllocateToPool(pool->device, pool->id);
       }
     }
   };
@@ -166,7 +184,11 @@ void Operator<FlashAttnWithKvcache, Device::Type::kHygon, 16>::operator()(
   if (stream_ && capture_safe()) {
     auto stream = reinterpret_cast<hipStream_t>(stream_);
     hipStreamCaptureStatus status;
+#if __has_include(<ATen/hip/MemPool.h>)
+    C10_CUDA_CHECK(hipStreamIsCapturing(stream, &status));
+#else
     C10_HIP_CHECK(hipStreamIsCapturing(stream, &status));
+#endif
     if (status == hipStreamCaptureStatusActive) {
       capture_pool_ = std::make_shared<CapturePool>(device_index_, stream);
       scope.pool = capture_pool_.get();
