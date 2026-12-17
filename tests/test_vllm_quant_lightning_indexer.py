@@ -14,7 +14,7 @@ def test_key_scale_layout(device, scale_shape):
         return torch.empty(shape, dtype=dtype, device=device)
 
     with pytest.raises(ValueError, match="supports|QLI"):
-        infini.ops.vllm_quant_lightning_indexer(
+        infini.ops._deepseek_v4.vllm_quant_lightning_indexer(
             buf((1, 4, 128), torch.int8),
             buf((2, 32, 1, 128), torch.int8),
             buf((1, 4), torch.float16),

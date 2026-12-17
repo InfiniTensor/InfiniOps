@@ -15,7 +15,6 @@ class Operator<Copy, Device::Type::kHygon>
 
   using CudaCopy<Runtime<Device::Type::kHygon>>::CudaCopy;
 
-  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

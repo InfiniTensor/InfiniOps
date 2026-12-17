@@ -23,17 +23,17 @@ def test_rotary_cache_store_infinilm(tokens, page_size, device, implementation_i
     stream = get_stream(weight.device)
     normalized = torch.empty(tokens, dim, dtype=torch.bfloat16, device=device)
     args = (x.to(device), weight, positions, table)
-    infini.ops.rms_norm_rotary_infinilm(*args, 1e-6, normalized, stream=stream)
+    infini.ops._deepseek_v4.rms_norm_rotary_infinilm(*args, 1e-6, normalized, stream=stream)
     if page_size:
         stride = (page_size * 584 + 575) // 576 * 576
         cache = torch.full((256 // page_size, stride), 197, dtype=torch.uint8, device=device)
         expected = cache.clone()
-        infini.ops.mla_cache_store_infinilm(normalized, slot_ids, page_size, expected, stream=stream)
+        infini.ops._deepseek_v4.mla_cache_store_infinilm(normalized, slot_ids, page_size, expected, stream=stream)
         dest = (page_size, cache)
     else:
         packed = torch.empty(tokens, dim, dtype=torch.uint8, device=device)
         factors = torch.empty(tokens, 1, device=device)
-        infini.ops.block_quant(normalized, 128, packed, factors, stream=stream)
+        infini.ops._deepseek_v4.block_quant(normalized, 128, packed, factors, stream=stream)
         cache = torch.full((256, dim), 197, dtype=torch.uint8, device=device)
         scales = torch.full((256,), -1.0, device=device)
         expected, expected_scales = cache.cpu(), scales.cpu()
@@ -41,7 +41,7 @@ def test_rotary_cache_store_infinilm(tokens, page_size, device, implementation_i
         expected[slots[valid]] = packed.cpu()[valid]
         expected_scales[slots[valid]] = factors.cpu()[valid, 0]
         dest = (cache, scales)
-    infini.ops.rotary_cache_store_infinilm(
+    infini.ops._deepseek_v4.rotary_cache_store_infinilm(
         *args, slot_ids, 1e-6, *dest, stream=stream, implementation_index=implementation_index
     )
     assert torch.equal(cache.cpu(), expected.cpu())

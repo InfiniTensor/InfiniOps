@@ -7,7 +7,9 @@ from tests.utils import get_stream
 
 @pytest.mark.parametrize("weighted_unpermute", (False, True))
 def test_moe_permute_and_unpermute(device, weighted_unpermute):
-    if device != "mlu" or not hasattr(infini.ops, "moe_permute"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "moe_permute"
+    ):
         pytest.skip("requires the Cambricon DeepSeek V4 MoE operators")
     tokens, hidden, experts, topk = 5, 4096, 4, 3
     x = torch.randn(tokens, hidden, dtype=torch.bfloat16)
@@ -22,7 +24,7 @@ def test_moe_permute_and_unpermute(device, weighted_unpermute):
         torch.tensor([1, 0, 2, 3], dtype=torch.int32) if weighted_unpermute else None
     )
     stream = get_stream(gathered.device)
-    infini.ops.moe_permute(
+    infini.ops._deepseek_v4.moe_permute(
         x.to(device),
         ids.to(device),
         expert_map.to(device) if expert_map is not None else None,
@@ -36,7 +38,7 @@ def test_moe_permute_and_unpermute(device, weighted_unpermute):
         stream=stream,
     )
     out = torch.empty_like(x, device=device)
-    infini.ops.moe_unpermute(
+    infini.ops._deepseek_v4.moe_unpermute(
         gathered,
         weights.to(device) if weighted_unpermute else None,
         row_map.flatten(),

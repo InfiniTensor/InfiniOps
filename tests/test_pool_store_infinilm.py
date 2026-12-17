@@ -54,10 +54,10 @@ def test_pool_store_infinilm(batch, tokens, ratio, device, implementation_index,
             indices = torch.empty_like(positions)
             counts = torch.empty_like(slots)
             kv, score = projection.view(batch, tokens, w * 2).chunk(2, -1)
-            infini.ops.kv_compress_infinilm(
+            infini.ops._deepseek_v4.kv_compress_infinilm(
                 kv, score, ape, starts, slots, capacity, *split(orig), pooled, positions, indices, counts, stream=stream
             )
-            infini.ops.rotary_cache_store_infinilm(
+            infini.ops._deepseek_v4.rotary_cache_store_infinilm(
                 pooled.view(batch, dim), weight, positions, table, indices.view(batch), 1e-6, *dest, stream=stream
             )
             return [projection, ape, weight], split(state)
@@ -84,12 +84,12 @@ def test_pool_store_infinilm(batch, tokens, ratio, device, implementation_index,
             packed = torch.empty(2 * batch, 64, 128, dtype=torch.uint8, device=device)
             scores = rand(2 * batch, 64)
             expected = [torch.empty_like(q), raw.clone(), torch.empty_like(packed), torch.empty_like(scores)]
-            infini.ops.qk_norm_rope_index_infinilm(
+            infini.ops._deepseek_v4.qk_norm_rope_index_infinilm(
                 q, k, kw, positions, table, starts, slots, iq, projection, factors, 1e-6, *expected, stream=stream
             )
             results = [q, raw, packed, scores]
             checks.extend(zip(results, expected))
             args.extend([[q, k, kw, positions, iq, projection, factors], results])
-        infini.ops.pool_store_infinilm(*args, stream=stream, implementation_index=implementation_index)
+        infini.ops._deepseek_v4.pool_store_infinilm(*args, stream=stream, implementation_index=implementation_index)
         for i, (actual, reference) in enumerate(checks):
             assert torch.equal(actual.cpu().view(torch.uint8), reference.cpu().view(torch.uint8)), (offset, i)

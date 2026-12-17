@@ -35,14 +35,14 @@ def test_qk_norm_rope_index_infinilm(batch, count, inplace, device, implementati
     qr, rr = torch.empty_like(q), raw.clone()
     ir, sr = torch.empty_like(packed), torch.empty_like(scores)
     stream = get_stream(q.device)
-    infini.ops.qk_norm_rope_store_infinilm(
+    infini.ops._deepseek_v4.qk_norm_rope_store_infinilm(
         q, k, w, pos, cache, starts, slots, 1e-6, qr, rr, stream=stream,
     )
-    infini.ops.fp8_mqa_query_infinilm(
+    infini.ops._deepseek_v4.fp8_mqa_query_infinilm(
         idx, pos, cache, proj, factors, batch, ir, sr, stream=stream,
     )
     out = q if inplace else torch.empty_like(q)
-    infini.ops.qk_norm_rope_index_infinilm(
+    infini.ops._deepseek_v4.qk_norm_rope_index_infinilm(
         q, k, w, pos, cache, starts, slots, idx, proj, factors, 1e-6,
         out, raw, packed, scores, stream=stream, implementation_index=implementation_index,
     )

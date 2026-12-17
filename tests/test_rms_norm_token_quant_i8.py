@@ -13,7 +13,7 @@ def test_normalize_and_quantize(device):
     normalized = torch.empty_like(x)
     packed = torch.empty_like(x, dtype=torch.int8)
     scale = torch.empty(4, 1, device=device)
-    infini.ops.rms_norm_token_quant_i8(
+    infini.ops._deepseek_v4.rms_norm_token_quant_i8(
         x,
         torch.ones_like(x[0]),
         1e-6,

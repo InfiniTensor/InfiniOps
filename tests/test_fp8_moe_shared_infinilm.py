@@ -22,7 +22,7 @@ def test_fp8_moe_shared_infinilm(device, implementation_index):
     def fp8(t):
         return t.to(torch.float8_e4m3fn).view(torch.uint8).to(device)
 
-    infini.ops.fp8_moe_shared_infinilm(
+    infini.ops._deepseek_v4.fp8_moe_shared_infinilm(
         fp8(x),
         torch.ones(3, 1, device=device),
         ids.to(device),
@@ -75,7 +75,7 @@ def test_fp8_moe_shared_ordered_gate(device, implementation_index):
 
     def project(n):
         output = torch.empty((n * 7, 4096), device=device, dtype=torch.bfloat16)
-        infini.ops.fp8_moe_shared_infinilm(
+        infini.ops._deepseek_v4.fp8_moe_shared_infinilm(
             x[:n], xs[:n], ids[:n], weights[:n], *params, 10.0, output,
             stream=get_stream(output.device), implementation_index=implementation_index,
         )

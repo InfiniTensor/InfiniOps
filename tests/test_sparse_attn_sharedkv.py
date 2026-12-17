@@ -12,7 +12,7 @@ def test_lse_required_when_requested(device):
     q = torch.ones(1, 8, 512, device=device, dtype=torch.bfloat16)
     out = torch.empty_like(q)
     with pytest.raises(ValueError, match="supports|SparseAttnSharedkv"):
-        infini.ops.sparse_attn_sharedkv(
+        infini.ops._deepseek_v4.sparse_attn_sharedkv(
             q,
             *([None] * 13),
             1.0,

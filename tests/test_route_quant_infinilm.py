@@ -25,13 +25,13 @@ def test_route_quant_infinilm(tokens, ties, device, implementation_index):
     ids = torch.empty(tokens, 6, device=device, dtype=torch.int32)
     packed = torch.empty_like(x, dtype=torch.uint8)
     scales = torch.empty(tokens, 32, device=device)
-    infini.ops.topk_softplus_sqrt_fp8(
+    infini.ops._deepseek_v4.topk_softplus_sqrt_fp8(
         logits, bias, None, None, 1.5, weights, ids, stream=stream
     )
-    infini.ops.block_quant(x, 128, packed, scales, stream=stream)
+    infini.ops._deepseek_v4.block_quant(x, 128, packed, scales, stream=stream)
     expected = (weights, ids, packed, scales)
     actual = [torch.empty_like(t) for t in expected]
-    infini.ops.route_quant_infinilm(
+    infini.ops._deepseek_v4.route_quant_infinilm(
         logits, bias, x, 1.5, *actual,
         stream=stream, implementation_index=implementation_index,
     )

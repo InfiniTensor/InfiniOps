@@ -7,7 +7,9 @@ from tests.utils import get_stream
 
 @pytest.mark.parametrize("mix_dtype", (torch.float32, torch.bfloat16))
 def test_mhc_pre_from_mix_and_post(device, mix_dtype):
-    if device != "mlu" or not hasattr(infini.ops, "mhc_pre_from_mix"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "mhc_pre_from_mix"
+    ):
         pytest.skip("requires the Cambricon DeepSeek V4 MHC operators")
     batch, seq, hidden = 2, 17, 4096
     eps, sinkhorn_eps, post_mult, iterations = 1e-6, 1e-5, 1.75, 20
@@ -22,8 +24,10 @@ def test_mhc_pre_from_mix_and_post(device, mix_dtype):
     matrix = torch.empty(batch, seq, 4, 4, dtype=mix_dtype, device=device)
     residual_mlu = residual.to(device)
     stream = get_stream(scaled.device)
-    infini.ops.mhc_rms_scale(residual_mlu, raw.to(device), eps, scaled, stream=stream)
-    infini.ops.mhc_pre_from_mix(
+    infini.ops._deepseek_v4.mhc_rms_scale(
+        residual_mlu, raw.to(device), eps, scaled, stream=stream
+    )
+    infini.ops._deepseek_v4.mhc_pre_from_mix(
         residual_mlu,
         scaled,
         scales.to(device),

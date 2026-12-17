@@ -23,14 +23,14 @@ def test_qk_norm_rope_infinilm(tokens, inplace, device, implementation_index):
     stream = get_stream(query.device)
     q_ref = query.clone()
     k_ref = torch.empty(key.shape, device=device, dtype=key.dtype)
-    infini.ops.rms_norm_self(q_ref, 1e-6, q_ref, stream=stream)
+    infini.ops._deepseek_v4.rms_norm_self(q_ref, 1e-6, q_ref, stream=stream)
     infini.ops.rms_norm(key, weight, 1e-6, k_ref, stream=stream)
     infini.ops.rotary_embedding(
         positions, q_ref, k_ref, cache, 512, False, 448, False, stream=stream
     )
     q_out = query if inplace else torch.empty_like(query)
     k_out = torch.empty(key.shape, device=device, dtype=key.dtype)
-    infini.ops.qk_norm_rope_infinilm(
+    infini.ops._deepseek_v4.qk_norm_rope_infinilm(
         query, key, weight, positions, cache, 1e-6, q_out, k_out,
         stream=stream, implementation_index=implementation_index,
     )

@@ -26,7 +26,7 @@ def test_single_query_cached_kv_attn(window, with_sink, device, implementation_i
     out = torch.empty_like(q_mlu)
     scale = dim**-0.5
 
-    infini.ops.single_query_cached_kv_attn(
+    infini.ops._deepseek_v4.single_query_cached_kv_attn(
         q_mlu,
         k_mlu,
         v_mlu,

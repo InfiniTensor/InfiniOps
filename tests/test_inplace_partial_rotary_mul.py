@@ -14,12 +14,12 @@ def test_partial_rotation_inverse(device):
     reference = x.cpu()
     sin = torch.ones((4, 1, 1, 64), device=npu, dtype=x.dtype)
     cos = torch.zeros_like(sin)
-    infini.ops.inplace_partial_rotary_mul(
+    infini.ops._deepseek_v4.inplace_partial_rotary_mul(
         x, cos, sin, 1, 64, 128, False, stream=get_stream(npu)
     )
     torch.testing.assert_close(x.cpu()[..., :64], reference[..., :64])
     assert not torch.equal(x.cpu(), reference)
-    infini.ops.inplace_partial_rotary_mul(
+    infini.ops._deepseek_v4.inplace_partial_rotary_mul(
         x, cos, sin, 1, 64, 128, True, stream=get_stream(npu)
     )
     torch.testing.assert_close(x.cpu(), reference)

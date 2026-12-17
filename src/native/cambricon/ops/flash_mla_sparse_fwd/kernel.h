@@ -49,9 +49,10 @@ template <>
 class Operator<FlashMlaSparseFwd, Device::Type::kCambricon>
     : public FlashMlaSparseFwd {
  public:
-  static bool supports(Tensor q, Tensor kv, Tensor indices, double sm_scale,
-                       int64_t d_v, const std::optional<Tensor>& attn_sink,
-                       const std::optional<Tensor>& topk_length, Tensor out,
+  static bool supports(Tensor q, Tensor kv, Tensor indices,
+                       const std::optional<Tensor>& attn_sink,
+                       const std::optional<Tensor>& topk_length,
+                       double sm_scale, int64_t d_v, Tensor out,
                        Tensor max_logits, Tensor lse) {
     const auto device = q.device();
     if (device.type() != Device::Type::kCambricon || device.index() < 0 ||
@@ -95,12 +96,12 @@ class Operator<FlashMlaSparseFwd, Device::Type::kCambricon>
                              topk_length->dtype() == DataType::kInt32));
   }
 
-  Operator(Tensor q, Tensor kv, Tensor indices, double sm_scale, int64_t d_v,
-           std::optional<Tensor> attn_sink, std::optional<Tensor> topk_length,
+  Operator(Tensor q, Tensor kv, Tensor indices, std::optional<Tensor> attn_sink,
+           std::optional<Tensor> topk_length, double sm_scale, int64_t d_v,
            Tensor out, Tensor max_logits, Tensor lse)
-      : FlashMlaSparseFwd(q, kv, indices, sm_scale, d_v, attn_sink, topk_length,
+      : FlashMlaSparseFwd(q, kv, indices, attn_sink, topk_length, sm_scale, d_v,
                           out, max_logits, lse) {
-    if (!supports(q, kv, indices, sm_scale, d_v, attn_sink, topk_length, out,
+    if (!supports(q, kv, indices, attn_sink, topk_length, sm_scale, d_v, out,
                   max_logits, lse)) {
       throw std::invalid_argument(
           "Unsupported Cambricon FlashMLA sparse operands");
@@ -128,11 +129,12 @@ class Operator<FlashMlaSparseFwd, Device::Type::kCambricon>
   bool capture_safe() const override { return true; }
   size_t workspace_size_in_bytes() const override { return bytes_; }
 
-  void operator()(Tensor q, Tensor kv, Tensor indices, double sm_scale,
-                  int64_t d_v, std::optional<Tensor> attn_sink,
-                  std::optional<Tensor> topk_length, Tensor out,
-                  Tensor max_logits, Tensor lse) const override {
-    if (!supports(q, kv, indices, sm_scale, d_v, attn_sink, topk_length, out,
+  void operator()(Tensor q, Tensor kv, Tensor indices,
+                  std::optional<Tensor> attn_sink,
+                  std::optional<Tensor> topk_length, double sm_scale,
+                  int64_t d_v, Tensor out, Tensor max_logits,
+                  Tensor lse) const override {
+    if (!supports(q, kv, indices, attn_sink, topk_length, sm_scale, d_v, out,
                   max_logits, lse) ||
         q.device() != device_ || q.dtype() != dtype_ ||
         std::array<size_t, 5>{q.size(0), q.size(1), q.size(2), kv.size(0),

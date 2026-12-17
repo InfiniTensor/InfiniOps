@@ -9,7 +9,9 @@ from tests.utils import get_stream
 @pytest.mark.parametrize("groups", (1, 3))
 @pytest.mark.parametrize("rows", (9, 48, 49))
 def test_smooth_quant_int8(device, swiglu, groups, rows):
-    if device != "mlu" or not hasattr(infini.ops, "smooth_quant_int8"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "smooth_quant_int8"
+    ):
         pytest.skip("requires Cambricon DeepSeek V4 SmoothQuant")
     width = 1024
     x = torch.randn(rows, width * (2 if swiglu else 1), dtype=torch.bfloat16)
@@ -20,7 +22,7 @@ def test_smooth_quant_int8(device, swiglu, groups, rows):
     out = torch.empty(rows, width, dtype=torch.int8, device=device)
     scale = torch.empty(rows, dtype=torch.float32, device=device)
     limit = 2.0 if swiglu else None
-    infini.ops.smooth_quant_int8(
+    infini.ops._deepseek_v4.smooth_quant_int8(
         x.to(device),
         smooth.to(device),
         offsets.to(device) if offsets is not None else None,

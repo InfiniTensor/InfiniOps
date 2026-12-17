@@ -19,10 +19,10 @@ def test_rms_norm_pack_infinilm(tokens, stride, device, implementation_index):
     expected = torch.empty((tokens, 1024), dtype=torch.uint8, device=device)
     expected_scales = torch.empty((tokens, 8), dtype=torch.float32, device=device)
     infini.ops.rms_norm(x, weight, 1e-6, normalized, stream=stream)
-    infini.ops.block_quant(normalized, 128, expected, expected_scales, stream=stream)
+    infini.ops._deepseek_v4.block_quant(normalized, 128, expected, expected_scales, stream=stream)
     actual = torch.empty_like(expected)
     scales = torch.empty_like(expected_scales)
-    infini.ops.rms_norm_pack_infinilm(
+    infini.ops._deepseek_v4.rms_norm_pack_infinilm(
         x, weight, 1e-6, actual, scales, stream=stream,
         implementation_index=implementation_index,
     )

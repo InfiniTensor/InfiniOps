@@ -1,6 +1,9 @@
 #include "linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.h"
 
 #include <c10/hip/HIPCachingAllocator.h>
+#if __has_include(<ATen/dtk_macros.h>) && __has_include(<ATen/hip/MemPool.h>)
+#include <ATen/hip/MemPool.h>
+#endif
 
 #include "linked/torch/ops/flash_attn_with_kvcache.h"
 #include "torch/hygon/c10.h"
@@ -69,23 +72,32 @@ template class TorchFlashAttnWithKvcache<
 
 namespace infini::ops {
 
+// DTK 26.10 retains CUDA namespaces in its HIP allocator headers.
+#if __has_include(<ATen/dtk_macros.h>) && __has_include(<ATen/hip/MemPool.h>)
+using GraphPool = at::cuda::MemPool;
+namespace GraphAllocator = c10::cuda::CUDACachingAllocator;
+#else
+using GraphPool = c10::hip::MemPool;
+namespace GraphAllocator = c10::hip::HIPCachingAllocator;
+#endif
+
 // The linked kernel allocates its output and scratch tensors through Torch.
 // InfiniRT owns the HIP graph, so Torch cannot infer their replay lifetime.
 // Keep the pool alive with the recorded operator, past the temporary tensors.
 struct Operator<FlashAttnWithKvcache, Device::Type::kHygon, 16>::CapturePool {
   explicit CapturePool(int index, hipStream_t stream)
-      : device(index), id(c10::hip::MemPool::graph_pool_handle()) {
-    c10::hip::HIPCachingAllocator::beginAllocateToPool(
+      : device(index), id(GraphPool::graph_pool_handle()) {
+    GraphAllocator::beginAllocateToPool(
         device, id, [stream](hipStream_t s) { return s == stream; });
   }
 
-  ~CapturePool() { c10::hip::HIPCachingAllocator::releasePool(device, id); }
+  ~CapturePool() { GraphAllocator::releasePool(device, id); }
 
   struct Scope {
     CapturePool* pool;
     ~Scope() {
       if (pool) {
-        c10::hip::HIPCachingAllocator::endAllocateToPool(pool->device,
+        GraphAllocator::endAllocateToPool(pool->device,
                                                          pool->id);
       }
     }

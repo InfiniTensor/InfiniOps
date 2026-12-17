@@ -32,12 +32,12 @@ def test_qk_norm_rope_store_infinilm(batch, count, inplace, device, implementati
     k_ref = torch.empty((n, 512), dtype=q.dtype, device=device)
     raw_ref = torch.full((batch, 256 * 584 + 256), 173, device=device, dtype=torch.uint8)
     raw = raw_ref.clone()
-    infini.ops.qk_norm_rope_infinilm(
+    infini.ops._deepseek_v4.qk_norm_rope_infinilm(
         q, key, weight, positions, table, 1e-6, q_ref, k_ref, stream=stream,
     )
-    infini.ops.mla_cache_store_infinilm(k_ref, physical, 256, raw_ref, stream=stream)
+    infini.ops._deepseek_v4.mla_cache_store_infinilm(k_ref, physical, 256, raw_ref, stream=stream)
     out = q if inplace else torch.empty_like(q)
-    infini.ops.qk_norm_rope_store_infinilm(
+    infini.ops._deepseek_v4.qk_norm_rope_store_infinilm(
         q, key, weight, positions, table, starts.to(device), slots.to(device), 1e-6,
         out, raw, stream=stream, implementation_index=implementation_index,
     )

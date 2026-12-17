@@ -7,7 +7,9 @@ from tests.utils import get_stream
 
 @pytest.mark.parametrize("counts", ((4,), (2, 0, 3), (1, 33, 2)))
 def test_grouped_int8_scaled_mm(device, counts):
-    if device != "mlu" or not hasattr(infini.ops, "grouped_int8_scaled_mm"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "grouped_int8_scaled_mm"
+    ):
         pytest.skip("requires the Cambricon DeepSeek V4 group GEMM operator")
     rows, n, k = sum(counts), 128, 256
     a = torch.randint(-127, 128, (rows, k), dtype=torch.int8)
@@ -16,7 +18,7 @@ def test_grouped_int8_scaled_mm(device, counts):
     b_scale = torch.rand(len(counts), n) * 0.02
     offsets = torch.tensor((0, *counts), dtype=torch.int32).cumsum(0).int()
     out = torch.empty(rows, n, dtype=torch.bfloat16, device=device)
-    infini.ops.grouped_int8_scaled_mm(
+    infini.ops._deepseek_v4.grouped_int8_scaled_mm(
         a.to(device),
         b.to(device),
         a_scale.to(device),

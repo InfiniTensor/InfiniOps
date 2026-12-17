@@ -15,7 +15,6 @@ class Operator<Embedding, Device::Type::kHygon>
 
   using CudaEmbedding<Runtime<Device::Type::kHygon>>::CudaEmbedding;
 
-  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

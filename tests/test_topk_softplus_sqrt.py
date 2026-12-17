@@ -9,7 +9,9 @@ from tests.utils import get_stream
 @pytest.mark.parametrize("renormalize", (False, True))
 @pytest.mark.parametrize("ties", (False, True))
 def test_topk_softplus_sqrt(device, tokens, renormalize, ties):
-    if device != "mlu" or not hasattr(infini.ops, "topk_softplus_sqrt"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "topk_softplus_sqrt"
+    ):
         pytest.skip("requires the Cambricon softplus-sqrt top-k router")
     logits = torch.randn(tokens, 256, dtype=torch.bfloat16)
     bias = torch.randn(256)
@@ -23,7 +25,7 @@ def test_topk_softplus_sqrt(device, tokens, renormalize, ties):
     source_rows = torch.empty_like(indices)
     padding = torch.arange(tokens) == 0
     scaling = 1.5
-    infini.ops.topk_softplus_sqrt(
+    infini.ops._deepseek_v4.topk_softplus_sqrt(
         logits.to(device),
         renormalize,
         scaling,
@@ -54,7 +56,9 @@ def test_topk_softplus_sqrt(device, tokens, renormalize, ties):
 
 @pytest.mark.parametrize("fused_projection", (False, True))
 def test_topk_softplus_sqrt_hash(device, fused_projection):
-    if device != "mlu" or not hasattr(infini.ops, "topk_softplus_sqrt"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "topk_softplus_sqrt"
+    ):
         pytest.skip("requires the Cambricon softplus-sqrt hash routing")
     tokens, experts, hidden, topk = 12, 256, 512, 6
     ids = torch.randint(16, (tokens,), dtype=torch.int64)
@@ -69,7 +73,7 @@ def test_topk_softplus_sqrt_hash(device, fused_projection):
         logits = input_tensor
     weights = torch.empty(tokens, topk, dtype=torch.float32, device=device)
     indices = torch.empty_like(weights, dtype=torch.int32)
-    infini.ops.topk_softplus_sqrt(
+    infini.ops._deepseek_v4.topk_softplus_sqrt(
         input_tensor.to(device),
         True,
         1.0,

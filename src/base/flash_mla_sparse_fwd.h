@@ -9,15 +9,16 @@ namespace infini::ops {
 // vector as values. Max logits and natural-log LSE exclude the optional sink.
 class FlashMlaSparseFwd : public Operator<FlashMlaSparseFwd> {
  public:
-  FlashMlaSparseFwd(Tensor q, Tensor kv, Tensor indices, double sm_scale,
-                    int64_t d_v, std::optional<Tensor> attn_sink,
-                    std::optional<Tensor> topk_length, Tensor out,
-                    Tensor max_logits, Tensor lse) {}
+  FlashMlaSparseFwd(Tensor q, Tensor kv, Tensor indices,
+                    std::optional<Tensor> attn_sink,
+                    std::optional<Tensor> topk_length, double sm_scale,
+                    int64_t d_v, Tensor out, Tensor max_logits, Tensor lse) {}
 
-  virtual void operator()(Tensor q, Tensor kv, Tensor indices, double sm_scale,
-                          int64_t d_v, std::optional<Tensor> attn_sink,
-                          std::optional<Tensor> topk_length, Tensor out,
-                          Tensor max_logits, Tensor lse) const = 0;
+  virtual void operator()(Tensor q, Tensor kv, Tensor indices,
+                          std::optional<Tensor> attn_sink,
+                          std::optional<Tensor> topk_length, double sm_scale,
+                          int64_t d_v, Tensor out, Tensor max_logits,
+                          Tensor lse) const = 0;
 };
 
 }  // namespace infini::ops

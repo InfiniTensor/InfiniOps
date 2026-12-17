@@ -10,7 +10,7 @@ def test_rms_norm_rotary_infinilm(dtype, dim, device, implementation_index):
     x = torch.arange(1, dim + 1, dtype=torch.float32).to(dtype).reshape(1, dim)
     weight = torch.full((dim,), 0.5, dtype=dtype)
     out = torch.empty_like(x, dtype=torch.bfloat16, device=device)
-    infini.ops.rms_norm_rotary_infinilm(
+    infini.ops._deepseek_v4.rms_norm_rotary_infinilm(
         x.to(device),
         weight.to(device),
         torch.tensor([0], device=device),

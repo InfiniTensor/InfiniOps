@@ -8,7 +8,9 @@ from tests.utils import get_stream
 @pytest.mark.parametrize("query_len", (1, 9))
 @pytest.mark.parametrize("explicit_positions", (False, True))
 def test_sliding_window_mla(device, query_len, explicit_positions):
-    if device != "mlu" or not hasattr(infini.ops, "sliding_window_mla"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "sliding_window_mla"
+    ):
         pytest.skip("requires the Cambricon sliding-window MLA operator")
 
     key_len, heads, dim, window = 17, 4, 512, 8
@@ -22,7 +24,7 @@ def test_sliding_window_mla(device, query_len, explicit_positions):
         k_pos[::3] -= 11
     frequencies = (10000.0 ** (-torch.arange(32, dtype=torch.float32) / 32)).tolist()
     out = torch.empty_like(q, device=device)
-    infini.ops.sliding_window_mla(
+    infini.ops._deepseek_v4.sliding_window_mla(
         q.to(device),
         kv.to(device),
         sink.to(device),
@@ -49,7 +51,9 @@ def test_sliding_window_mla(device, query_len, explicit_positions):
 
 
 def test_paged_sliding_window_mla_decode(device):
-    if device != "mlu" or not hasattr(infini.ops, "gather_paged_kv_cache"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "gather_paged_kv_cache"
+    ):
         pytest.skip("requires Cambricon paged cache and sliding-window MLA")
     window, heads, dim, block_size = 8, 4, 512, 4
     query = torch.randn(2, 1, heads, dim, device=device, dtype=torch.bfloat16)
@@ -62,8 +66,10 @@ def test_paged_sliding_window_mla_decode(device):
     stream = get_stream(query.device)
     out = torch.empty_like(query)
 
-    infini.ops.gather_paged_kv_cache(cache, table, 0, keys, positions, stream=stream)
-    infini.ops.sliding_window_mla(
+    infini.ops._deepseek_v4.gather_paged_kv_cache(
+        cache, table, 0, keys, positions, stream=stream
+    )
+    infini.ops._deepseek_v4.sliding_window_mla(
         query,
         keys.unsqueeze(2),
         sinks,
@@ -88,7 +94,7 @@ def test_paged_sliding_window_mla_decode(device):
             keys[row, key_count:].cpu(), torch.zeros_like(keys[row, key_count:].cpu())
         )
         expected = torch.empty_like(query[row : row + 1])
-        infini.ops.sliding_window_mla(
+        infini.ops._deepseek_v4.sliding_window_mla(
             query[row : row + 1],
             compact.to(device).reshape(1, key_count, 1, dim),
             sinks,

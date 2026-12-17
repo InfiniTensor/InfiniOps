@@ -31,8 +31,8 @@ def test_paged_indexer_topk_infinilm(count, mode, device, implementation_index):
     stream = get_stream(x.device)
     logical = torch.empty((b * 2, 512), dtype=torch.int32, device=device)
     physical = torch.empty((b, count, 512), dtype=torch.int32, device=device)
-    infini.ops.sparse_indexer_topk(x, start, end, 512, logical, stream=stream)
-    infini.ops.paged_indexer_topk_infinilm(
+    infini.ops._deepseek_v4.sparse_indexer_topk(x, start, end, 512, logical, stream=stream)
+    infini.ops._deepseek_v4.paged_indexer_topk_infinilm(
         x, start, end, physical, stream=stream, implementation_index=implementation_index,
     )
     indices = logical.cpu()
@@ -43,7 +43,7 @@ def test_paged_indexer_topk_infinilm(count, mode, device, implementation_index):
     bad_lo = torch.tensor([-1, 25, 0, 0] * (b // 2), dtype=torch.int32, device=device)
     bad_hi = torch.tensor([0, 24, 2049, b * 2048 + 1] * (b // 2), dtype=torch.int32, device=device)
     physical.fill_(0)
-    infini.ops.paged_indexer_topk_infinilm(
+    infini.ops._deepseek_v4.paged_indexer_topk_infinilm(
         x, bad_lo, bad_hi, physical, stream=stream, implementation_index=implementation_index,
     )
     assert (physical.cpu() == -1).all()

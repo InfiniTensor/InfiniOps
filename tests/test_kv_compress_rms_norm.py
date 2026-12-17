@@ -7,7 +7,9 @@ from tests.utils import get_stream
 
 @pytest.mark.parametrize("overlap", (False, True))
 def test_kv_compress_rms_norm(device, overlap):
-    if device != "mlu" or not hasattr(infini.ops, "kv_compress_rms_norm"):
+    if device != "mlu" or not hasattr(
+        getattr(infini.ops, "_deepseek_v4", None), "kv_compress_rms_norm"
+    ):
         pytest.skip("requires the Cambricon DeepSeek V4 compressor operator")
 
     batch, seq, dim, ratio = 2, 14, 128, 4
@@ -18,7 +20,7 @@ def test_kv_compress_rms_norm(device, overlap):
     norm_weight = torch.randn(dim, dtype=kv.dtype)
     epsilon = 1e-6
     out = torch.empty(batch, seq // ratio, dim, dtype=kv.dtype, device=device)
-    infini.ops.kv_compress_rms_norm(
+    infini.ops._deepseek_v4.kv_compress_rms_norm(
         kv.to(device),
         scores.to(device),
         ape.to(device),

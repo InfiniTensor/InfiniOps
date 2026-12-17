@@ -1,5 +1,5 @@
 // Adapted from MooreThreads/vllm-musa bcf809f97acc40abb5d23b79b3bae0e1ea33259b,
-// csrc/musa/moe/deepseek_v4_topk_softplus_sqrt_fp8.mu. Apache-2.0: LICENSE.
+// csrc/musa/moe/deepseek_v4_topk_softplus_sqrt.mu. Apache-2.0: LICENSE.
 // Warp routing and selected-only hash scoring adapted from InfiniCore
 // f16d6bb0fcc244cc4b393004551c318f62331d79, deepseek_v4_biased_topk/kernel
 // and deepseek_v4_hash_topk/kernel_sglang. MIT: LICENSES/InfiniCore-MIT.txt.

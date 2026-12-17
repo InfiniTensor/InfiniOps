@@ -281,7 +281,7 @@ if(WITH_NVIDIA)
     # vendor subtrees (hygon/iluvatar/metax/moore); drop them so their symbols
     # are not defined twice when those backends are also enabled.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX
-        ".*/native/cuda/(hygon|iluvatar|metax|moore|thead|cambricon|ascend)/.*")
+        ".*/native/cuda/(hygon|iluvatar|mars|metax|moore|thead|cambricon|ascend)/.*")
     # Optional pinned kernels have their own include closure and CUDA TUs.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_with_kvcache/")
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_varlen_func/")
@@ -425,7 +425,7 @@ if(WITH_HYGON)
 
     file(GLOB_RECURSE HYGON_SOURCES CONFIGURE_DEPENDS ${HYGON_PATTERNS})
     list(FILTER HYGON_SOURCES EXCLUDE REGEX
-        ".*/native/cuda/(iluvatar|metax|moore|nvidia)/.*")
+        ".*/native/cuda/(iluvatar|mars|metax|moore|nvidia)/.*")
 
     enable_language(CUDA)
 

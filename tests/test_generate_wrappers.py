@@ -1419,3 +1419,15 @@ def test_excluding_ascend_providers_preserves_other_backends():
     assert all(
         "ascend" not in impl.path.parts for impl in mixed["per_channel_quant_i8"]
     )
+
+def test_model_providers_are_not_framework_apis():
+    module = _load_generator_module()
+    assert module._generates_public_api("rms_norm")
+    assert not module._generates_public_api("moe_permute_fp8")
+    src = module._generate_ops_module_source(["BindMoePermuteFp8", "BindRmsNorm"])
+    assert "BindMoePermuteFp8(providers);" in src
+    assert "BindRmsNorm(m);" in src
+    header = module._generate_operator_call_instantiation_header(
+        ["moe_permute_fp8", "rms_norm"], []
+    )
+    assert '#ifdef INFINI_INTERNAL_V4\n#include "base/moe_permute_fp8.h"' in header
