@@ -35,7 +35,7 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kAscend>
       : ReshapeAndCacheFlash(key, value, slot_mapping, k_scale, v_scale,
                              kv_cache_dtype, key_cache, value_cache),
         use_fast_path_(
-            !ascend::IsAscend310P() && dtype_ != DataType::kFloat32 &&
+            !ascend::IsAscend310P() && kv_cache_dtype != "auto_masked" && dtype_ != DataType::kFloat32 &&
             DensePrefix(key, num_tokens_) && DensePrefix(value, num_tokens_) &&
             key_cache.IsContiguous() && value_cache.IsContiguous()),
         num_blocks_(key_cache.size(0)),
