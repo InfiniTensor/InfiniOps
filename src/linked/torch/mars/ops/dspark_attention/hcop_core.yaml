@@ -1,0 +1,8 @@
+library: hcop_core
+required_symbols:
+  - >-
+    top_k_per_row_decode(at::Tensor const&, long, at::Tensor const&, at::Tensor&, long, long, long, long)
+  - >-
+    top_k_per_row_prefill(at::Tensor const&, at::Tensor const&, at::Tensor const&, at::Tensor&, long, long, long, long)
+  - >-
+    rms_norm(at::Tensor&, at::Tensor&, std::optional<at::Tensor>, double, bool)

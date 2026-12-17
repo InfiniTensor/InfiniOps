@@ -503,6 +503,14 @@ if(WITH_METAX)
 endif()
 
 if(WITH_MARS)
+    if(WITH_LINKED AND WITH_TORCH AND INFINI_OPS_OPS MATCHES "mars_dspark")
+        set(_mars_dspark ON)
+    else()
+        file(GLOB _dspark_headers CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/mars/ops/dspark_*/kernel.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/linked/torch/mars/ops/dspark_*/*.h")
+        list(APPEND _excluded_implementation_headers ${_dspark_headers})
+    endif()
     set(MARS_PATTERNS
         "native/cuda/*.cc"
         "native/cuda/*.cpp"
@@ -954,6 +962,10 @@ if(WITH_LINKED)
         list(APPEND _linked_resolver_args --ops ${_infini_ops_op_allowlist})
     endif()
 
+    if(_excluded_implementation_headers)
+        list(APPEND _linked_resolver_args --exclude-implementation-headers
+            ${_excluded_implementation_headers})
+    endif()
     execute_process(
         COMMAND "${_linked_python}" ${_linked_resolver_args}
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
@@ -1522,6 +1534,10 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS OR GENERATE_PYTHON_BINDINGS)
     # failures.
 
     set(GENERATOR_ARGS --devices ${DEVICE_LIST})
+    if(_excluded_implementation_headers)
+        list(APPEND GENERATOR_ARGS --exclude-implementation-headers
+            ${_excluded_implementation_headers})
+    endif()
     if(_infini_ops_ops_config)
         list(APPEND GENERATOR_ARGS
             --ops-config "${_infini_ops_ops_config}")
@@ -2063,4 +2079,8 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/generated/base)
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/base
         FILES_MATCHING PATTERN "*.h"
     )
+endif()
+
+if(_mars_dspark)
+    add_subdirectory(linked/torch/mars/dspark)
 endif()

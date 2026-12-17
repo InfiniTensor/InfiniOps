@@ -46,8 +46,33 @@ _OP_NAMESPACE_PREFIXES = ("special", "linalg", "fft")
 _CPP_ONLY_OPS = frozenset(("matmul_weight_nz", "trans_matmul_weight_nz"))
 
 
+# Implementation details of checkpoint-specific runners. These do not
+# define new framework contracts. Keep them out of the default installed
+# C++ API and the legacy C and top-level Python bindings.
+_MODEL_PROVIDERS = frozenset(
+    (
+        "dspark_accept",
+        "dspark_advance",
+        "dspark_attention",
+        "dspark_commit",
+        "dspark_concat",
+        "dspark_embed",
+        "dspark_feed_forward",
+        "dspark_tp_greedy",
+        "dspark_head",
+        "dspark_increment",
+        "dspark_markov",
+        "dspark_post",
+        "dspark_pre",
+        "dspark_rope_table",
+        "dspark_tail",
+        "dspark_update",
+    )
+)
+
+
 def _generates_public_api(op_name):
-    return op_name not in _CPP_ONLY_OPS
+    return op_name not in _CPP_ONLY_OPS and op_name not in _MODEL_PROVIDERS
 
 
 def _op_namespace_parts(op_name):
@@ -1449,6 +1474,7 @@ def _generate_generated_dispatch_source(impl_paths, definitions):
 
     return f"""#include "src/operator.h"
 #include "generated_dispatch.h"
+#define INFINI_INTERNAL_V4 1
 #include "infini/operator_call_instantiations.h"
 #include "host_range_profiler.h"
 
@@ -1754,7 +1780,12 @@ def _generate_operator_call_instantiation_entries(operator):
 
 def _generate_operator_call_instantiation_header(op_names, declarations):
     header_base_includes = "\n".join(
-        f'#include "base/{op_name}.h"' for op_name in op_names
+        (
+            f'#ifdef INFINI_INTERNAL_V4\n#include "base/{op_name}.h"\n#endif'
+            if op_name in _MODEL_PROVIDERS
+            else f'#include "base/{op_name}.h"'
+        )
+        for op_name in op_names
     )
 
     return f"""#ifndef INFINI_OPS_OPERATOR_CALL_INSTANTIATIONS_H_
@@ -1788,7 +1819,8 @@ def _generate_operator_call_instantiation_source(devices, impl_paths, definition
         f'#include "{_to_include_path(impl_path)}"' for impl_path in impl_paths
     )
 
-    return f"""#include "infini/operator_call_instantiations.h"
+    return f"""#define INFINI_INTERNAL_V4 1
+#include "infini/operator_call_instantiations.h"
 
 // clang-format off
 {device_includes}
@@ -2021,6 +2053,7 @@ def _get_all_ops(
     with_triton=False,
     with_native_flash=False,
     with_native_w4=False,
+    excluded_implementation_headers=(),
 ):
     scan_dirs = set(devices)
 
@@ -2052,6 +2085,7 @@ def _get_all_ops(
 
     impl_headers_by_operator = _index_impl_headers(impl_roots, scan_dirs)
     excluded_headers = set()
+    excluded_headers.update(path.resolve() for path in excluded_implementation_headers)
     if not with_native_flash:
         # The pinned FA2 and MLA providers under these two directories are
         # compiled only into the `infiniops_native_flash` object library
@@ -2163,9 +2197,14 @@ def _use_monolithic_bindings():
 
 def _generate_ops_module_source(bind_func_names, op_includes=(), monolithic=False):
     bind_func_names = list(bind_func_names)
-    bind_func_calls = "\n".join(
-        f"{bind_func_name}(m);" for bind_func_name in bind_func_names
-    )
+    private = {f"Bind{_op_symbol_name(name)}" for name in _MODEL_PROVIDERS}
+    calls = []
+    if private.intersection(bind_func_names):
+        calls.append('auto providers = m.def_submodule("_deepseek_v4");')
+    for name in bind_func_names:
+        target = "providers" if name in private else "m"
+        calls.append(f"{name}({target});")
+    bind_func_calls = "\n".join(calls)
     profile_bindings = """namespace {
 
 pybind11::list HostRangeSummariesToPybind11(
@@ -2286,6 +2325,13 @@ if __name__ == "__main__":
         help="Include the compiled NVIDIA Marlin providers.",
     )
     parser.add_argument(
+        "--exclude-implementation-headers",
+        nargs="+",
+        type=pathlib.Path,
+        default=(),
+        help="Exclude provider headers that are unavailable in this build.",
+    )
+    parser.add_argument(
         "--ops",
         nargs="+",
         default=[],
@@ -2323,6 +2369,7 @@ if __name__ == "__main__":
         with_triton=args.with_triton,
         with_native_flash=args.with_native_flash,
         with_native_w4=args.with_native_w4,
+        excluded_implementation_headers=args.exclude_implementation_headers,
     )
 
     if config_path is not None:
@@ -2354,11 +2401,12 @@ if __name__ == "__main__":
         for artifact in artifacts
         for declaration in artifact["dispatch_declarations"]
     ]
-    call_instantiation_declarations = [
-        declaration
-        for artifact in artifacts
-        for declaration in artifact["call_instantiation_declarations"]
-    ]
+    call_instantiation_declarations = []
+    for artifact in artifacts:
+        declarations = artifact["call_instantiation_declarations"]
+        if artifact["op_name"] in _MODEL_PROVIDERS:
+            declarations = ["#ifdef INFINI_INTERNAL_V4", *declarations, "#endif"]
+        call_instantiation_declarations.extend(declarations)
     use_monolithic_bindings = _use_monolithic_bindings()
     op_includes = []
 
@@ -2367,7 +2415,7 @@ if __name__ == "__main__":
         source_path = _GENERATED_SRC_DIR / op_name
         header_name = artifact["header_name"]
         bind_func_name = artifact["bind_func_name"]
-        if artifact["public_api"]:
+        if artifact["public_api"] or op_name in _MODEL_PROVIDERS:
             binding_header_path = _BINDINGS_DIR / header_name
 
             _write_text_if_changed(binding_header_path, artifact["pybind11"])
@@ -2380,6 +2428,10 @@ if __name__ == "__main__":
                 _write_text_if_changed(binding_source_path, artifact["binding_source"])
                 expected_binding_files.add(binding_source_path)
 
+            bind_func_names.append(bind_func_name)
+            if not artifact["public_api"]:
+                continue
+
             source_path.mkdir(exist_ok=True)
             legacy_source_path = _GENERATED_SRC_DIR / op_name / "operator.cc"
             _write_text_if_changed(legacy_source_path, artifact["legacy_c_source"])
@@ -2388,8 +2440,6 @@ if __name__ == "__main__":
             include_path = _INCLUDE_DIR / header_name
             _write_text_if_changed(include_path, artifact["legacy_c_header"])
             expected_include_files.add(include_path)
-
-            bind_func_names.append(bind_func_name)
 
     dispatch_header = _generate_generated_dispatch_header(
         op_names, args.devices, dispatch_declarations
