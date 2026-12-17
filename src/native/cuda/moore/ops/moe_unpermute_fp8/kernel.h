@@ -1,20 +1,20 @@
-#ifndef INFINI_OPS_MOORE_MOE_UNPERMUTE_KERNEL_H_
-#define INFINI_OPS_MOORE_MOE_UNPERMUTE_KERNEL_H_
+#ifndef INFINI_OPS_MOORE_MOE_UNPERMUTE_FP8_KERNEL_H_
+#define INFINI_OPS_MOORE_MOE_UNPERMUTE_FP8_KERNEL_H_
 
 #include <musa_bf16.h>
 #include <musa_runtime.h>
 
-#include "base/moe_unpermute.h"
+#include "base/moe_unpermute_fp8.h"
 #include "kernel.cuh"
 #include "native/cuda/moore/data_type_.h"
 
 namespace infini::ops {
 
 template <>
-class Operator<MoeUnpermute, Device::Type::kMoore> : public MoeUnpermute {
+class Operator<MoeUnpermuteFp8, Device::Type::kMoore> : public MoeUnpermuteFp8 {
  public:
   bool capture_safe() const override { return true; }
-  using MoeUnpermute::MoeUnpermute;
+  using MoeUnpermuteFp8::MoeUnpermuteFp8;
   void operator()(const Tensor input, const Tensor inverse,
                   Tensor out) const override {
     (*this)(input, inverse, std::nullopt, out);
@@ -31,7 +31,7 @@ class Operator<MoeUnpermute, Device::Type::kMoore> : public MoeUnpermute {
         out.dtype(),
         [&](auto tag) {
           using T = TypeMapType<Device::Type::kMoore, decltype(tag)::value>;
-          using namespace moore_moe_unpermute_detail;
+          using namespace moore_moe_unpermute_fp8_detail;
           const bool dense =
               input.size(0) == inverse.numel() && input.numel() <= UINT32_MAX;
           const auto kernel = vectorized ? Unpermute<4, T>
@@ -48,9 +48,9 @@ class Operator<MoeUnpermute, Device::Type::kMoore> : public MoeUnpermute {
                        : nullptr,
               inverse.size(1), out.size(1), static_cast<T*>(out.data()));
         },
-        "Moore MoeUnpermute");
+        "Moore MoeUnpermuteFp8");
     [[maybe_unused]] const auto status = musaGetLastError();
-    assert(status == musaSuccess && "Moore MoeUnpermute launch failed.");
+    assert(status == musaSuccess && "Moore MoeUnpermuteFp8 launch failed.");
   }
 };
 }  // namespace infini::ops

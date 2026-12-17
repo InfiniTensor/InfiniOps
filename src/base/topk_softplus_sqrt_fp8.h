@@ -1,5 +1,5 @@
-#ifndef INFINI_OPS_BASE_TOPK_SOFTPLUS_SQRT_H_
-#define INFINI_OPS_BASE_TOPK_SOFTPLUS_SQRT_H_
+#ifndef INFINI_OPS_BASE_TOPK_SOFTPLUS_SQRT_FP8_H_
+#define INFINI_OPS_BASE_TOPK_SOFTPLUS_SQRT_FP8_H_
 
 #include <cassert>
 #include <optional>
@@ -10,9 +10,9 @@ namespace infini::ops {
 // Bias affects selection only. Hash routing preserves the table order.
 // Weights are normalized over the selected experts, then multiplied by scale.
 // Inputs and caller-owned outputs must not overlap. Hash IDs must be in range.
-class TopkSoftplusSqrt : public Operator<TopkSoftplusSqrt> {
+class TopkSoftplusSqrtFp8 : public Operator<TopkSoftplusSqrtFp8> {
  public:
-  TopkSoftplusSqrt(const Tensor logits, const std::optional<Tensor> bias,
+  TopkSoftplusSqrtFp8(const Tensor logits, const std::optional<Tensor> bias,
                    const std::optional<Tensor> input_ids,
                    const std::optional<Tensor> table, const float scale,
                    Tensor weights, Tensor indices) {

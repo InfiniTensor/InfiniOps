@@ -1,12 +1,12 @@
-#ifndef INFINI_OPS_MOORE_MOE_PERMUTE_KERNEL_H_
-#define INFINI_OPS_MOORE_MOE_PERMUTE_KERNEL_H_
+#ifndef INFINI_OPS_MOORE_MOE_PERMUTE_FP8_KERNEL_H_
+#define INFINI_OPS_MOORE_MOE_PERMUTE_FP8_KERNEL_H_
 
 #include <musa_runtime.h>
 
-#include "base/moe_permute.h"
+#include "base/moe_permute_fp8.h"
 
 namespace infini::ops {
-namespace moore_moe_permute_detail {
+namespace moore_moe_permute_fp8_detail {
 template <int K>
 __global__ void Permute(const uint8_t* hidden, const float* scale,
                         const int32_t* ids, const float* weights,
@@ -52,11 +52,11 @@ __global__ void Permute(const uint8_t* hidden, const float* scale,
     packed_scale[row * (width / 128) + col] =
         valid ? scale[token * (width / 128) + col] : 1.0f;
 }
-}  // namespace moore_moe_permute_detail
+}  // namespace moore_moe_permute_fp8_detail
 template <>
-class Operator<MoePermute, Device::Type::kMoore> : public MoePermute {
+class Operator<MoePermuteFp8, Device::Type::kMoore> : public MoePermuteFp8 {
  public:
-  using MoePermute::MoePermute;
+  using MoePermuteFp8::MoePermuteFp8;
   void operator()(const Tensor hidden, const Tensor scale, const Tensor ids,
                   const Tensor weights, const Tensor sorted,
                   const Tensor experts, const Tensor total,
@@ -64,8 +64,8 @@ class Operator<MoePermute, Device::Type::kMoore> : public MoePermute {
                   Tensor packed_weights, Tensor expert_rows,
                   Tensor inverse) const override {
     if (!packed.size(0)) return;
-    const auto kernel = ids.size(1) == 6 ? moore_moe_permute_detail::Permute<6>
-                                         : moore_moe_permute_detail::Permute<0>;
+    const auto kernel = ids.size(1) == 6 ? moore_moe_permute_fp8_detail::Permute<6>
+                                         : moore_moe_permute_fp8_detail::Permute<0>;
     kernel<<<(packed.size(0) + 3) / 4, 128, 0,
              static_cast<musaStream_t>(stream_)>>>(
         static_cast<const uint8_t*>(hidden.data()),
@@ -82,7 +82,7 @@ class Operator<MoePermute, Device::Type::kMoore> : public MoePermute {
         static_cast<int32_t*>(expert_rows.data()),
         static_cast<int32_t*>(inverse.data()));
     [[maybe_unused]] const auto status = musaGetLastError();
-    assert(status == musaSuccess && "Moore MoePermute launch failed.");
+    assert(status == musaSuccess && "Moore MoePermuteFp8 launch failed.");
   }
 };
 }  // namespace infini::ops

@@ -1,5 +1,5 @@
-#ifndef INFINI_OPS_BASE_MOE_PERMUTE_H_
-#define INFINI_OPS_BASE_MOE_PERMUTE_H_
+#ifndef INFINI_OPS_BASE_MOE_PERMUTE_FP8_H_
+#define INFINI_OPS_BASE_MOE_PERMUTE_FP8_H_
 
 #include <cassert>
 
@@ -11,9 +11,9 @@ namespace infini::ops {
 // Inverse columns follow ascending expert IDs so the final FP32 sum retains the
 // reference accumulation order.
 // Initialize inverse to -1 before invocation; unmapped routes keep this value.
-class MoePermute : public Operator<MoePermute> {
+class MoePermuteFp8 : public Operator<MoePermuteFp8> {
  public:
-  MoePermute(const Tensor hidden, const Tensor scale, const Tensor ids,
+  MoePermuteFp8(const Tensor hidden, const Tensor scale, const Tensor ids,
              const Tensor weights, const Tensor sorted, const Tensor experts,
              const Tensor total, const int64_t block_size, Tensor packed,
              Tensor packed_scale, Tensor packed_weights, Tensor expert_rows,

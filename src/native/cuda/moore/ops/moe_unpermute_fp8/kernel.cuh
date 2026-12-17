@@ -1,5 +1,5 @@
-#ifndef INFINI_OPS_MOORE_MOE_UNPERMUTE_KERNEL_CUH_
-#define INFINI_OPS_MOORE_MOE_UNPERMUTE_KERNEL_CUH_
+#ifndef INFINI_OPS_MOORE_MOE_UNPERMUTE_FP8_KERNEL_CUH_
+#define INFINI_OPS_MOORE_MOE_UNPERMUTE_FP8_KERNEL_CUH_
 
 #include <musa_bf16.h>
 #include <musa_runtime.h>
@@ -9,7 +9,7 @@
 
 namespace infini::ops {
 
-namespace moore_moe_unpermute_detail {
+namespace moore_moe_unpermute_fp8_detail {
 template <int Vec, typename T, int K = 0>
 __global__ void Unpermute(const __mt_bfloat16* __restrict__ input,
                           const int32_t* __restrict__ inverse,
@@ -75,7 +75,7 @@ __global__ void Unpermute(const __mt_bfloat16* __restrict__ input,
     }
   }
 }
-}  // namespace moore_moe_unpermute_detail
+}  // namespace moore_moe_unpermute_fp8_detail
 
 }  // namespace infini::ops
 

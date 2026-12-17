@@ -1,5 +1,5 @@
-#ifndef INFINI_OPS_BASE_MOE_UNPERMUTE_H_
-#define INFINI_OPS_BASE_MOE_UNPERMUTE_H_
+#ifndef INFINI_OPS_BASE_MOE_UNPERMUTE_FP8_H_
+#define INFINI_OPS_BASE_MOE_UNPERMUTE_FP8_H_
 
 #include <cassert>
 #include <optional>
@@ -11,9 +11,9 @@ namespace infini::ops {
 // Sum already weighted BF16 expert outputs in the order supplied by inverse.
 // Accumulate in FP32, add the optional residual, then convert to the output
 // dtype.
-class MoeUnpermute : public Operator<MoeUnpermute> {
+class MoeUnpermuteFp8 : public Operator<MoeUnpermuteFp8> {
  public:
-  MoeUnpermute(const Tensor input, const Tensor inverse, Tensor out) {
+  MoeUnpermuteFp8(const Tensor input, const Tensor inverse, Tensor out) {
     assert(input.ndim() == 2 && inverse.ndim() == 2);
     assert((out.shape() == Tensor::Shape{inverse.size(0), input.size(1)}));
     assert(input.dtype() == DataType::kBFloat16 &&
@@ -23,9 +23,9 @@ class MoeUnpermute : public Operator<MoeUnpermute> {
     for (const auto tensor : {input, inverse, out})
       assert(tensor.IsContiguous() && tensor.device() == input.device());
   }
-  MoeUnpermute(const Tensor input, const Tensor inverse,
+  MoeUnpermuteFp8(const Tensor input, const Tensor inverse,
                const std::optional<Tensor> residual, Tensor out)
-      : MoeUnpermute{input, inverse, out} {
+      : MoeUnpermuteFp8{input, inverse, out} {
     if (residual) {
       assert(residual->shape() == out.shape() &&
              residual->dtype() == DataType::kBFloat16 &&

@@ -1,90 +1,21 @@
 // Adapted from MooreThreads/vllm-musa bcf809f97acc40abb5d23b79b3bae0e1ea33259b,
-// csrc/musa/moe/deepseek_v4_topk_softplus_sqrt.mu. Apache-2.0: LICENSE.
+// csrc/musa/moe/deepseek_v4_topk_softplus_sqrt_fp8.mu. Apache-2.0: LICENSE.
 // Warp routing and selected-only hash scoring adapted from InfiniCore
 // f16d6bb0fcc244cc4b393004551c318f62331d79, deepseek_v4_biased_topk/kernel
 // and deepseek_v4_hash_topk/kernel_sglang. MIT: LICENSES/InfiniCore-MIT.txt.
-#ifndef INFINI_OPS_MOORE_TOPK_SOFTPLUS_SQRT_KERNEL_H_
-#define INFINI_OPS_MOORE_TOPK_SOFTPLUS_SQRT_KERNEL_H_
+#ifndef INFINI_OPS_MOORE_TOPK_SOFTPLUS_SQRT_FP8_KERNEL_H_
+#define INFINI_OPS_MOORE_TOPK_SOFTPLUS_SQRT_FP8_KERNEL_H_
 
 #include <musa_runtime.h>
 
-#include "base/topk_softplus_sqrt.h"
+#include "base/topk_softplus_sqrt_fp8.h"
+#include "decode.cuh"
 
 namespace infini::ops {
-namespace moore_topk_softplus_sqrt_detail {
-__device__ __forceinline__ float Score(float x) {
-  return sqrtf(x > 20.0f ? x : log1pf(expf(x)));
-}
-
-// Each warp keeps its sorted Top-6. The first warp merges the eight lists.
+namespace moore_topk_softplus_sqrt_fp8_detail {
 __global__ void Route256Decode(const float* logits, const float* bias,
                                float scale, float* weights, int32_t* indices) {
-  const int expert = threadIdx.x;
-  const int lane = expert & 31;
-  const int warp = expert / 32;
-  const size_t token = blockIdx.x;
-  const float score = Score(logits[token * 256 + expert]);
-  const float choice = score + (bias ? bias[expert] : 0.0f);
-  float sorted = choice;
-  int sorted_id = expert;
-#pragma unroll
-  for (int size = 2; size <= 32; size *= 2) {
-#pragma unroll
-    for (int delta = size / 2; delta; delta /= 2) {
-      const float other = __shfl_xor_sync(0xffffffff, sorted, delta);
-      const int other_id = __shfl_xor_sync(0xffffffff, sorted_id, delta);
-      const bool better =
-          other > sorted || (other == sorted && other_id < sorted_id);
-      const bool take_better = ((lane & delta) == 0) == ((lane & size) == 0);
-      if (better == take_better) {
-        sorted = other;
-        sorted_id = other_id;
-      }
-    }
-  }
-  const float sorted_score = __shfl_sync(0xffffffff, score, sorted_id & 31);
-  __shared__ float candidates[48], original[48];
-  __shared__ int candidate_ids[48];
-  if (lane < 6) {
-    const int pos = warp * 6 + lane;
-    candidates[pos] = sorted;
-    original[pos] = sorted_score;
-    candidate_ids[pos] = sorted_id;
-  }
-  __syncthreads();
-
-  if (warp == 0) {
-    int offset = 0;
-    float selected_score = 0, total = 0;
-    int selected_id = 0;
-#pragma unroll
-    for (int k = 0; k < 6; ++k) {
-      const int pos = lane * 6 + offset;
-      float best = lane < 8 ? candidates[pos] : -INFINITY;
-      int id = lane < 8 ? candidate_ids[pos] : 256;
-      const float own_score = lane < 8 ? original[pos] : 0.0f;
-#pragma unroll
-      for (int delta = 4; delta; delta /= 2) {
-        const float other = __shfl_xor_sync(0xffffffff, best, delta);
-        const int other_id = __shfl_xor_sync(0xffffffff, id, delta);
-        if (other > best || (other == best && other_id < id)) {
-          best = other;
-          id = other_id;
-        }
-      }
-      const float chosen = __shfl_sync(0xffffffff, own_score, id / 32);
-      total += chosen;
-      if (lane == k) {
-        selected_score = chosen;
-        selected_id = id;
-      }
-      if (lane == id / 32) ++offset;
-    }
-    if (lane < 6) {
-      weights[token * 6 + lane] = (selected_score / total) * scale;
-      indices[token * 6 + lane] = selected_id;
-    }
-  }
+  DecodeRow(logits, bias, scale, weights, indices);
 }
 
 __global__ void Route256(const float* logits, const float* bias, size_t tokens,
@@ -221,11 +152,11 @@ __global__ void Route(const float* logits, const float* bias,
     for (int k = 0; k < topk; ++k)
       weights[token * topk + k] = (weights[token * topk + k] / total) * scale;
 }
-}  // namespace moore_topk_softplus_sqrt_detail
+}  // namespace moore_topk_softplus_sqrt_fp8_detail
 
 template <>
-class Operator<TopkSoftplusSqrt, Device::Type::kMoore>
-    : public TopkSoftplusSqrt {
+class Operator<TopkSoftplusSqrtFp8, Device::Type::kMoore>
+    : public TopkSoftplusSqrtFp8 {
  public:
   static bool supports(const Tensor logits, const std::optional<Tensor> bias,
                        const std::optional<Tensor> input_ids,
@@ -254,7 +185,7 @@ class Operator<TopkSoftplusSqrt, Device::Type::kMoore>
            const std::optional<Tensor> input_ids,
            const std::optional<Tensor> table, const float scale, Tensor weights,
            Tensor indices)
-      : TopkSoftplusSqrt(logits, bias, input_ids, table, scale, weights,
+      : TopkSoftplusSqrtFp8(logits, bias, input_ids, table, scale, weights,
                          indices) {
     assert(supports(logits, bias, input_ids, table, scale, weights, indices));
   }
@@ -266,7 +197,7 @@ class Operator<TopkSoftplusSqrt, Device::Type::kMoore>
     if (!logits.size(0)) return;
     if (!table && logits.size(1) == 256 && weights.size(1) == 6 &&
         logits.size(0) < 128) {
-      moore_topk_softplus_sqrt_detail::Route256Decode<<<
+      moore_topk_softplus_sqrt_fp8_detail::Route256Decode<<<
           logits.size(0), 256, 0, static_cast<musaStream_t>(stream_)>>>(
           static_cast<const float*>(logits.data()),
           bias ? static_cast<const float*>(bias->data()) : nullptr, scale,
@@ -278,7 +209,7 @@ class Operator<TopkSoftplusSqrt, Device::Type::kMoore>
       const int warps = threads / 32;
       const auto blocks = (logits.size(0) + warps - 1) / warps;
       if (table) {
-        moore_topk_softplus_sqrt_detail::RouteHash6<<<
+        moore_topk_softplus_sqrt_fp8_detail::RouteHash6<<<
             blocks, threads, 0, static_cast<musaStream_t>(stream_)>>>(
             static_cast<const float*>(logits.data()),
             static_cast<const int64_t*>(input_ids->data()),
@@ -286,7 +217,7 @@ class Operator<TopkSoftplusSqrt, Device::Type::kMoore>
             logits.size(1), scale, static_cast<float*>(weights.data()),
             static_cast<int32_t*>(indices.data()));
       } else {
-        moore_topk_softplus_sqrt_detail::Route256<<<
+        moore_topk_softplus_sqrt_fp8_detail::Route256<<<
             blocks, threads, 0, static_cast<musaStream_t>(stream_)>>>(
             static_cast<const float*>(logits.data()),
             bias ? static_cast<const float*>(bias->data()) : nullptr,
@@ -296,7 +227,7 @@ class Operator<TopkSoftplusSqrt, Device::Type::kMoore>
     } else {
       constexpr int threads = 256;
       const auto shared = (2 * logits.size(1) + 2 * threads) * sizeof(float);
-      moore_topk_softplus_sqrt_detail::
+      moore_topk_softplus_sqrt_fp8_detail::
           Route<<<logits.size(0), threads, shared,
                   static_cast<musaStream_t>(stream_)>>>(
               static_cast<const float*>(logits.data()),
@@ -309,7 +240,7 @@ class Operator<TopkSoftplusSqrt, Device::Type::kMoore>
               static_cast<int32_t*>(indices.data()));
     }
     [[maybe_unused]] const auto status = musaGetLastError();
-    assert(status == musaSuccess && "Moore TopkSoftplusSqrt launch failed.");
+    assert(status == musaSuccess && "Moore TopkSoftplusSqrtFp8 launch failed.");
   }
 };
 }  // namespace infini::ops

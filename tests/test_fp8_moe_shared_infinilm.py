@@ -45,3 +45,42 @@ def test_fp8_moe_shared_infinilm(device, implementation_index):
     routed = shared[:, None] * (ids + 1) * weights
     expected = torch.cat((routed.flatten(), shared))[:, None].expand_as(out)
     torch.testing.assert_close(out.cpu(), expected.bfloat16(), rtol=0, atol=0)
+
+
+def test_fp8_moe_shared_ordered_gate(device, implementation_index):
+    # A fifth row forces the regular SQMMA path for the same first four rows.
+    if torch.device(device).type != "musa":
+        import pytest
+
+        pytest.skip("Moore decode specialization")
+    rng = torch.Generator().manual_seed(904)
+
+    def data(*shape):
+        values = torch.randn(*shape, generator=rng)
+        return values.to(torch.float8_e4m3fn).view(torch.uint8).to(device)
+
+    def scales(*shape):
+        return (torch.rand(*shape, generator=rng) * 0.2).to(device)
+
+    x, xs = data(5, 4096), scales(5, 32)
+    ids = torch.stack([torch.randperm(8, generator=rng)[:6] for _ in range(5)])
+    ids = ids.int().to(device)
+    weights = scales(5, 6)
+    params = (
+        data(8, 512, 4096), scales(8, 4, 32),
+        data(8, 4096, 256), scales(8, 32, 2),
+        data(512, 4096), scales(4, 32),
+        data(4096, 256), scales(32, 2),
+    )
+
+    def project(n):
+        output = torch.empty((n * 7, 4096), device=device, dtype=torch.bfloat16)
+        infini.ops.fp8_moe_shared_infinilm(
+            x[:n], xs[:n], ids[:n], weights[:n], *params, 10.0, output,
+            stream=get_stream(output.device), implementation_index=implementation_index,
+        )
+        return output.cpu()
+
+    split, regular = project(4), project(5)
+    assert torch.equal(split[:24], regular[:24])
+    assert torch.equal(split[24:], regular[30:34])
