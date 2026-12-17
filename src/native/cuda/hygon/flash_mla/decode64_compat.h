@@ -4,14 +4,14 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cutlass/numeric_conversion_hip.h>
+#include <hytlass/numeric_conversion.h>
 #include <stdexcept>
 
 #include "bridge.hpp"
-#include "gfx9/decode/combine/combine_hip.h"
-#include "gfx9/decode/get_decoding_sched_meta/get_decoding_sched_meta_hip.h"
-#include "gfx93/decode/sparse_fp8/splitkv_mla_hip.h"
-#include "params_hip.h"
+#include "gfx9/decode/combine/combine.h"
+#include "gfx9/decode/get_decoding_sched_meta/get_decoding_sched_meta.h"
+#include "gfx93/decode/sparse_fp8/splitkv_mla.h"
+#include "params.h"
 
 namespace infini::ops::hygon_flash_mla::compatible_decode64 {
 namespace {
@@ -118,7 +118,7 @@ __global__ void decode_pages(const uint8_t* input, uint16_t* output,
   value = decoded.value;
 #endif
   union { uint32_t bits; float value; } scale{static_cast<uint32_t>(page[page_tokens * 576 + row * 8 + d / 64]) << 23};
-  cutlass::NumericConverter<cutlass::bfloat16_t, float, cutlass::FloatRoundStyle::round_toward_zero> convert;
+  hytlass::NumericConverter<hytlass::bfloat16_t, float, hytlass::FloatRoundStyle::round_toward_zero> convert;
   output[i] = convert(value * scale.value).storage;
 }
 
@@ -176,8 +176,8 @@ void run(const Arguments& a) {
   const size_t query_count = static_cast<size_t>(a.rows) * kHeads;
   const size_t split_count =
       static_cast<size_t>(a.rows + a.partitions) * kHeads;
-  auto* query = work.take<cutlass::bfloat16_t>(query_count * kDimension);
-  auto* output = work.take<cutlass::bfloat16_t>(query_count * kDimension);
+  auto* query = work.take<hytlass::bfloat16_t>(query_count * kDimension);
+  auto* output = work.take<hytlass::bfloat16_t>(query_count * kDimension);
   auto* decoded_main = query;
   auto* decoded_extra = output;
   auto* sink = work.take<float>(kHeads);
@@ -191,8 +191,8 @@ void run(const Arguments& a) {
   const bool direct_io =
       direct_io_supported(a, query_count * kDimension * sizeof(uint16_t));
   if (direct_io) {
-    query = reinterpret_cast<cutlass::bfloat16_t*>(const_cast<void*>(a.query));
-    output = reinterpret_cast<cutlass::bfloat16_t*>(a.output);
+    query = reinterpret_cast<hytlass::bfloat16_t*>(const_cast<void*>(a.query));
+    output = reinterpret_cast<hytlass::bfloat16_t*>(a.output);
     sink = const_cast<float*>(a.sink);
   }
   const auto stream = static_cast<hipStream_t>(a.stream);
@@ -219,7 +219,7 @@ void run(const Arguments& a) {
   p.topk = a.swa.index_width;
   p.model_type = ModelType::MODEL1;
   p.q = query;
-  p.kv = reinterpret_cast<cutlass::bfloat16_t*>(const_cast<void*>(a.swa.data));
+  p.kv = reinterpret_cast<hytlass::bfloat16_t*>(const_cast<void*>(a.swa.data));
   p.indices = const_cast<int32_t*>(a.swa.indices);
   p.topk_length = const_cast<int32_t*>(a.swa.lengths);
   p.attn_sink = sink;
@@ -241,7 +241,7 @@ void run(const Arguments& a) {
   p.extra_page_block_size = a.extra.page_tokens;
   p.extra_topk = a.extra.index_width;
   p.extra_kv =
-      reinterpret_cast<cutlass::bfloat16_t*>(const_cast<void*>(a.extra.data));
+      reinterpret_cast<hytlass::bfloat16_t*>(const_cast<void*>(a.extra.data));
   p.extra_indices = const_cast<int32_t*>(a.extra.indices);
   p.extra_topk_length = const_cast<int32_t*>(a.extra.lengths);
   p.stride_extra_kv_block = a.extra.page_stride;

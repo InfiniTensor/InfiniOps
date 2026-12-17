@@ -1,22 +1,16 @@
 #include "bridge.hpp"
 #include "decode64_compat.h"
 
-#include "params_hip.h"
-#include "gfx9/decode/combine/combine_hip.h"
-#include "gfx9/decode/get_decoding_sched_meta/get_decoding_sched_meta_hip.h"
-#include "gfx93/decode/sparse_fp8/splitkv_mla_hip.h"
+#include "params.h"
+#include "gfx9/decode/combine/combine.h"
+#include "gfx9/decode/get_decoding_sched_meta/get_decoding_sched_meta.h"
+#include "gfx93/decode/sparse_fp8/splitkv_mla.h"
 
 #include <hip/hip_runtime.h>
 
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
-
-// Private kernel symbols; the normal H16 implementation is still linked
-// for ordinary prefill, non-independent scheduling and opt-out.
-#define sparse_fp8 sparse_fp8_ind03
-#include "single/gfx93/decode/sparse_fp8/splitkv_mla_hip.cuh"
-#undef sparse_fp8
 
 namespace infini::ops::hygon_flash_mla {
 namespace {
@@ -181,8 +175,8 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
   Workspace work(a.workspace);
   const size_t query_count = static_cast<size_t>(a.rows) * kHeads;
   const size_t split_count = static_cast<size_t>(a.rows + a.partitions) * kHeads;
-  auto* query = work.take<cutlass::bfloat16_t>(query_count * kDimension);
-  auto* output = work.take<cutlass::bfloat16_t>(query_count * kDimension);
+  auto* query = work.take<hytlass::bfloat16_t>(query_count * kDimension);
+  auto* output = work.take<hytlass::bfloat16_t>(query_count * kDimension);
   auto* sink = work.take<float>(kHeads);
   auto* lse = work.take<float>(query_count);
   auto* lse_accum = work.take<float>(split_count);
@@ -200,8 +194,8 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
         enabled("IND03_MLA_H8_PREFILL")));
   const int active=direct ? 8 : kHeads;
   if (direct) {
-    query = reinterpret_cast<cutlass::bfloat16_t*>(const_cast<void*>(a.query));
-    output = reinterpret_cast<cutlass::bfloat16_t*>(a.output);
+    query = reinterpret_cast<hytlass::bfloat16_t*>(const_cast<void*>(a.query));
+    output = reinterpret_cast<hytlass::bfloat16_t*>(a.output);
     sink = const_cast<float*>(a.sink);
   } else {
   pad_input<kHeads><<<grid,256,0,stream>>>(static_cast<const uint16_t*>(a.query),a.sink,
@@ -223,7 +217,7 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
   p.topk=a.swa.index_width;
   p.model_type=ModelType::MODEL1;
   p.q=query;
-  p.kv=reinterpret_cast<cutlass::bfloat16_t*>(const_cast<void*>(a.swa.data));
+  p.kv=reinterpret_cast<hytlass::bfloat16_t*>(const_cast<void*>(a.swa.data));
   p.indices=const_cast<int32_t*>(a.swa.indices);
   p.topk_length=const_cast<int32_t*>(a.swa.lengths);
   p.attn_sink=sink;
@@ -244,7 +238,7 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
   p.extra_num_blocks=a.extra.blocks;
   p.extra_page_block_size=a.extra.page_tokens;
   p.extra_topk=a.extra.index_width;
-  p.extra_kv=reinterpret_cast<cutlass::bfloat16_t*>(const_cast<void*>(a.extra.data));
+  p.extra_kv=reinterpret_cast<hytlass::bfloat16_t*>(const_cast<void*>(a.extra.data));
   p.extra_indices=const_cast<int32_t*>(a.extra.indices);
   p.extra_topk_length=const_cast<int32_t*>(a.extra.lengths);
   p.stride_extra_kv_block=a.extra.page_stride;
@@ -271,14 +265,9 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
     launch_selected_schedule(a.rows, a.partitions, a.swa.index_width,
         a.extra.index_width, a.swa.lengths, a.extra.lengths, schedule, stream);
   }
-  const bool single=kHeads==16 && a.heads==8 && prepared_schedule && independent>0
-      && independent<=10 && a.rows<=64 && a.swa.index_width==128 && a.swa.page_tokens==256
-      && (!a.extra.data || a.extra.page_tokens==64 || a.extra.page_tokens==2)
-      && enabled("IND03_MLA_TILE");
-  if (single)
-    gfx93::decode::sparse_fp8_ind03::KernelTemplate<ModelType::MODEL1,16,false>::run(p);
-  else
-    gfx93::decode::sparse_fp8::run_flash_splitkv_mla_fp8_sparse_kernel<ModelType::MODEL1,kHeads>(p);
+  // MODEL1 fixed split forbids dynamic lengths and extra KV. Use the
+  // scheduled kernel also for independent one-block partitions.
+  gfx93::decode::sparse_fp8::run_flash_splitkv_mla_fp8_sparse_kernel<ModelType::MODEL1,kHeads>(p);
 
   CombineParams combine{};
   combine.b=a.rows;
@@ -301,7 +290,7 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
   combine.stride_o_accum_h_q=kDimension;
   combine.tile_scheduler_metadata_ptr = schedule.metadata;
   combine.num_splits_ptr = schedule.splits;
-  // gfx9/decode/combine/combine.hip uses num_sm_parts solely as
+  // gfx9/decode/combine/combine.cu uses num_sm_parts solely as
   // the MAX_SPLITS selector (upper bound *per query*, supported up to
   // 240). Each independent query has <=10 splits. Retain the M=16
   // specialization to preserve arithmetic. Actual prefix offsets and
@@ -315,7 +304,7 @@ void run_impl(const Arguments& a, const void* prepared_schedule) {
       enabled("IND03_MLA_SMALL_LSE")) combine.num_sm_parts=32;
   combine.attn_sink=sink;
   combine.stream=stream;
-  gfx9::decode::run_flash_mla_combine_kernel<cutlass::bfloat16_t>(combine);
+  gfx9::decode::run_flash_mla_combine_kernel<hytlass::bfloat16_t>(combine);
   if (direct) {
     check(hipGetLastError());
     return;
