@@ -65,6 +65,31 @@ __global__ void compact(const B*x,const B*g,const float*table,const I*pos,B*kv,i
     float c=j<d-64?1:table[0],u=j<d-64?0:table[1];
     kv[j]=bf(a*c-b*u);kv[j+1]=bf(a*u+b*c);
 }
+// Each group of 128 consecutive queries shares its sliding-window keys
+// and compressed bank. The selection remains per query and per head.
+__global__ void prefill_mask(const B* score,const float* sink,const I* ids,B* prob,
+                             int length,int keys,int width,int selected){
+    int row=blockIdx.x,token=row/8,thread=threadIdx.x;
+    int tile=(token%length)/128;
+    int batch=token/length;
+    float values[3],hi=sink[row%8];
+    int columns[3];
+    for(int j=0;j<3;j++){
+        int slot=thread+256*j;
+        int id=slot<selected?int(ids[token*selected+slot]):-1;
+        int src=id-batch*keys;
+        int col=src<length?src-tile*128+128:src-length+256;
+        bool valid=id>=0 && src>=0 && src<keys && col>=0 && col<width;
+        columns[j]=valid?col:-1;
+        values[j]=valid?f(score[row*width+col])*0.04419417382415922f:-INFINITY;
+        hi=fmaxf(hi,values[j]);
+    }
+    hi=reduce<true>(hi);
+    float sum=0;
+    for(int j=0;j<3;j++)sum+=(values[j]=expf(values[j]-hi));
+    sum=reduce(sum)+expf(sink[row%8]-hi);
+    for(int j=0;j<3;j++)if(columns[j]>=0)prob[row*width+columns[j]]=bf(values[j]/sum);
+}
 __global__ void mask(const B*score,const float*sink,const I*pos,const int*picks,B*out,int n,int s,int win,int r){
     int i=blockIdx.x,t=threadIdx.x,p=pos[i/8],start=p-i/8%s;
     float z[3],hi=sink[i%8];int index[3];
@@ -98,6 +123,10 @@ void mx_compact(const void*x,void*raw,const void*ape,const void*g,const void*tab
     state<<<rows,256,0,(hcStream_t)stream>>>((B*)x,(I*)pos,(float*)raw,span,(r==4?4:2)*d,s);
     pool<<<dim3(rows,d/64),64,0,(hcStream_t)stream>>>((float*)raw,(float*)ape,(I*)pos,(B*)tmp,d,r,span,s);
     compact<<<rows,d/2,0,(hcStream_t)stream>>>((B*)tmp,(B*)g,(float*)table,(I*)pos,(B*)kv,stride,d,r,s);
+}
+void mx_prefill_mask(const void*score,const void*sink,const void*ids,void*prob,
+                     int s,int keys,int width,int selected,int rows,unsigned long stream){
+    prefill_mask<<<rows,256,0,(hcStream_t)stream>>>((B*)score,(float*)sink,(I*)ids,(B*)prob,s,keys,width,selected);
 }
 void mx_mask(const void*score,const void*sink,const void*pos,const void*picks,void*out,int n,int s,int win,int r,int rows,unsigned long stream){
     mask<<<rows,256,0,(hcStream_t)stream>>>((B*)score,(float*)sink,(I*)pos,(int*)picks,(B*)out,n,s,win,r);

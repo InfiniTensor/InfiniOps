@@ -95,6 +95,21 @@ static T choose(Provider&p,C x,C qr,const W&w,C cs,C pos,C keys,int b,int s,bool
     }
     return parts.size()==1?parts[0]:at::cat(parts,1);
 }
+extern "C" void mx_prefill_mask(const void*,const void*,const void*,void*,int,int,int,int,int,unsigned long);
+static T tiled_prefill(C q,C mem,C idx,C sink,int b,int s){
+    const int tiles=s/128, limit=mem.size(1)-s;
+    T local=at::constant_pad_nd(mem.narrow(1,0,s),{0,0,128,0},0)
+        .unfold(1,256,128).transpose(2,3);
+    T banks=limit?at::cat({local,mem.slice(1,s).unsqueeze(1).expand({b,tiles,limit,512})},2)
+                 :local.contiguous();
+    auto keys=banks.view({b*tiles,256+limit,512});
+    auto scores=at::bmm(q.view({b*tiles,128*8,512}),keys.transpose(1,2));
+    auto probs=at::zeros_like(scores);
+    TORCH_CHECK(idx.is_contiguous() && idx.scalar_type()==at::kLong && idx.size(1)<=640);
+    mx_prefill_mask(scores.data_ptr(),sink.data_ptr(),idx.data_ptr(),probs.data_ptr(),
+                    s,mem.size(1),256+limit,idx.size(1),b*s*8,stream());
+    return at::bmm(probs,keys).view({b*s,8,512});
+}
 static T sparse(C q,C memory,C idx,C sink){
     V blocks;
     for(I i=0;i<q.size(0);i+=512){
@@ -138,7 +153,8 @@ T Provider::attention(C x,const W&w,Cache&c,C table,C pos,bool pre,int off,int b
             }
         }
         idx=at::where(idx>=0,idx+at::arange(b,pos.options()).view({b,1,1})*mem.size(1),-1).reshape({b*s,-1});
-        y=sparse(q,mem.view({-1,512}),idx,w.at("sink"));
+        y=s%128==0?tiled_prefill(q,mem,idx,w.at("sink"),b,s)
+                  :sparse(q,mem.view({-1,512}),idx,w.at("sink"));
     }else{
         T picks,values;
         if(r<0)values=at::cat({kv,k},1);

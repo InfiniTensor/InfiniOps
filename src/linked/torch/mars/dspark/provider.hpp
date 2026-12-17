@@ -1,6 +1,6 @@
 #pragma once
 #include <ATen/ATen.h>
-#include <ATen/cuda/CUDAGraph.h>
+#include <c10/cuda/CUDAStream.h>
 #include <ATen/core/dispatch/Dispatcher.h>
 #include <unordered_map>
 namespace infini::ops::mars::dspark {
@@ -23,8 +23,6 @@ struct Provider {
     T advance(C token,C start,C positions);
     T accept(C draft,C verified);
     T tail(C x,int b,int s);
-    T add(C a,C b){return a+b;}
-    T next(C pos,C result){return (pos+result.select(1,0)).clamp_max_(8191);}
     T norm(T x,O w={});
     T linear(C x,C w,C scale);
     T linear(C x,const W& w,std::string name){return linear(x,w.at(name+"0"),w.at(name+"1"));}

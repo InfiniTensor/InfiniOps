@@ -531,6 +531,13 @@ if(WITH_METAX)
 endif()
 
 if(WITH_MARS)
+    if(WITH_TORCH AND INFINI_OPS_OPS MATCHES "mars_dspark")
+        set(_mars_dspark ON)
+    else()
+        file(GLOB _dspark_headers CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/mars/ops/dspark_*/kernel.h")
+        list(APPEND _excluded_implementation_headers ${_dspark_headers})
+    endif()
     set(MARS_PATTERNS
         "native/cuda/*.cc"
         "native/cuda/*.cpp"
@@ -2212,6 +2219,6 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/generated/base)
     )
 endif()
 
-if(WITH_MARS AND WITH_TORCH AND INFINI_OPS_OPS MATCHES "mars_dspark")
+if(_mars_dspark)
     add_subdirectory(linked/torch/mars/dspark)
 endif()
