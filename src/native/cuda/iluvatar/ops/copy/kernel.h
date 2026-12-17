@@ -14,6 +14,8 @@ class Operator<Copy, Device::Type::kIluvatar>
     : public CudaCopy<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaCopy<Runtime<Device::Type::kIluvatar>>::CudaCopy;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

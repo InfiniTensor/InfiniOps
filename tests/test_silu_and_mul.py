@@ -53,6 +53,51 @@ def test_silu_and_mul(
     )
 
 
+@pytest.mark.smoke
+@pytest.mark.parametrize(
+    "rows, width, input_offset, out_offset",
+    (
+        (15, 16384, 0, 0),
+        (128, 1016, 0, 0),
+        (16, 1024, 0, 0),
+        (16, 16384, 0, 0),
+        (108, 1024, 0, 0),
+        (109, 1024, 0, 0),
+        (120, 1024, 0, 0),
+        (121, 1024, 0, 0),
+        # 129 packs per row leave one active thread in the last block.
+        (17, 1032, 0, 0),
+        (128, 1032, 0, 0),
+        (128, 1032, 1, 0),
+        (128, 1032, 0, 1),
+        (128, 1032, 1, 1),
+        (128, 1032, 8, 8),
+    ),
+)
+def test_silu_and_mul_bf16_packed(
+    device, implementation_index, rows, width, input_offset, out_offset
+):
+    if device not in ("cuda", "musa") or implementation_index != 0:
+        pytest.skip("Shared CUDA native BF16 regression")
+
+    x = torch.randn(
+        rows * 2 * width + input_offset, dtype=torch.bfloat16, device=device
+    )
+    x = x[input_offset:].view(rows, 2 * width)
+    backing = torch.full(
+        (rows * width + out_offset + 1,), -9, dtype=x.dtype, device=device
+    )
+    out = backing[out_offset:-1].view(rows, width)
+    expected = (torch.nn.functional.silu(x[:, :width].float()) * x[:, width:]).to(
+        x.dtype
+    )
+    _silu_and_mul(x, out, implementation_index)
+    torch.testing.assert_close(out, expected, rtol=0.008, atol=1e-5)
+    assert backing[-1].item() == -9
+    if out_offset:
+        assert (backing[:out_offset] == -9).all().item()
+
+
 def test_silu_and_mul_non_default_stream(device, implementation_index):
     if device == "cuda":
         accelerator = torch.cuda

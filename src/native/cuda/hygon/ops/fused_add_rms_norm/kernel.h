@@ -41,6 +41,8 @@ template <>
 class Operator<FusedAddRmsNorm, Device::Type::kHygon>
     : public CudaFusedAddRmsNorm<Runtime<Device::Type::kHygon>> {
  public:
+  bool capture_safe() const override { return true; }
+
   using Base = CudaFusedAddRmsNorm<Runtime<Device::Type::kHygon>>;
   using Base::Base;
 

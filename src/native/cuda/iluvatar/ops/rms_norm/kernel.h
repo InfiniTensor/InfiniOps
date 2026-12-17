@@ -14,6 +14,8 @@ class Operator<RmsNorm, Device::Type::kIluvatar>
     : public CudaRmsNorm<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaRmsNorm<Runtime<Device::Type::kIluvatar>>::CudaRmsNorm;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

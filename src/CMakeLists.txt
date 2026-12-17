@@ -276,6 +276,11 @@ if(WITH_NVIDIA)
     )
 
     file(GLOB_RECURSE NVIDIA_SOURCES CONFIGURE_DEPENDS ${NVIDIA_PATTERNS})
+    # The recursive top-level `native/cuda/*.cu` pattern also matches sibling
+    # vendor subtrees (hygon/iluvatar/metax/moore); drop them so their symbols
+    # are not defined twice when those backends are also enabled.
+    list(FILTER NVIDIA_SOURCES EXCLUDE REGEX
+        ".*/native/cuda/(hygon|iluvatar|metax|moore|thead|cambricon|ascend)/.*")
     # Optional pinned kernels have their own include closure and CUDA TUs.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_with_kvcache/")
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_varlen_func/")
@@ -367,7 +372,13 @@ if(WITH_TRITON OR GENERATE_PYTHON_BINDINGS)
     find_package(pybind11 CONFIG REQUIRED)
 endif()
 
+if(WITH_TRITON AND WITH_HYGON)
+    target_link_directories(infiniops PRIVATE "${HYGON_CUDA_ROOT}/lib64")
+    target_link_libraries(infiniops PRIVATE cuda)
+endif()
+
 if(WITH_TRITON)
+    target_compile_definitions(infiniops PUBLIC WITH_TRITON=1)
     target_link_libraries(infiniops PRIVATE
         Python::Python
         pybind11::headers)
@@ -418,6 +429,10 @@ if(WITH_HYGON)
     enable_language(CUDA)
 
     target_compile_definitions(infiniops PUBLIC WITH_HYGON=1)
+    if(HYGON_ARCH STREQUAL "gfx936")
+        # The native fused-MoE expert kernels use the matrix instructions of gfx936.
+        target_compile_definitions(infiniops PRIVATE INFINI_OPS_HYGON_MMAC=1)
+    endif()
     target_sources(infiniops PRIVATE ${HYGON_SOURCES})
 
     find_package(CUDAToolkit REQUIRED)
@@ -1093,6 +1108,18 @@ endif()
 
 if(_infini_ops_linked_uses_torch)
     list(APPEND TORCH_SOURCES ${INFINI_OPS_LINKED_TORCH_SOURCES})
+    if(WITH_HYGON)
+        # Hygon FlashAttention is a Python extension. Standalone consumers
+        # do not have an interpreter providing its Python C API symbols.
+        find_package(Python COMPONENTS Interpreter Development.Embed REQUIRED)
+        find_library(TORCH_PYTHON_LIB torch_python
+            HINTS ${_torch_lib_dirs} REQUIRED)
+        # Keep both direct dependencies so our RUNPATH finds torch_python.
+        target_link_libraries(infiniops PRIVATE
+            "-Wl,--push-state,--no-as-needed"
+            ${TORCH_PYTHON_LIB} Python::Python
+            "-Wl,--pop-state")
+    endif()
 endif()
 
 if(WITH_MOORE AND WITH_LINKED)
@@ -1180,9 +1207,10 @@ if(WITH_ASCEND AND TORCH_SOURCES)
 endif()
 
 if(WITH_CAMBRICON AND TORCH_SOURCES)
+    find_package(Python COMPONENTS Interpreter Development REQUIRED)
     execute_process(
         COMMAND "${_TORCH_PYTHON}" -c
-            "import importlib.metadata, pathlib; root = pathlib.Path(importlib.metadata.distribution('torch-mlu').locate_file('')).resolve(); include = root / 'torch_mlu/csrc'; lib = include / 'lib'; print(include, lib, sep=';')"
+            "import importlib.metadata, pathlib; root = pathlib.Path(importlib.metadata.distribution('torch-mlu').locate_file('')).resolve(); include = root / 'torch_mlu/csrc/include'; lib = root / 'torch_mlu/csrc/lib'; print(include, lib, sep=';')"
         OUTPUT_VARIABLE _torch_mlu_paths
         OUTPUT_STRIP_TRAILING_WHITESPACE
         RESULT_VARIABLE _torch_mlu_paths_result
@@ -1202,6 +1230,7 @@ if(WITH_CAMBRICON AND TORCH_SOURCES)
     find_library(TORCH_MLU_LIB torch_mlu
         HINTS "${_torch_mlu_library_dir}"
         NO_DEFAULT_PATH REQUIRED)
+    list(APPEND TORCH_LIBRARIES "-Wl,--no-as-needed" Python::Python "-Wl,--as-needed")
     list(APPEND TORCH_INCLUDE_DIRS "${_torch_mlu_include_dir}")
     list(APPEND TORCH_LIBRARIES "${TORCH_MLU_LIB}")
     list(APPEND TORCH_RUNTIME_DIRS "${_torch_mlu_library_dir}")

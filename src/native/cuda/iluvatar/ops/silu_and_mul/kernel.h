@@ -14,6 +14,8 @@ class Operator<SiluAndMul, Device::Type::kIluvatar>
     : public CudaSiluAndMul<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaSiluAndMul<Runtime<Device::Type::kIluvatar>>::CudaSiluAndMul;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

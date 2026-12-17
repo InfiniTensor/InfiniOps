@@ -11,6 +11,8 @@ class Operator<Gemm, Device::Type::kIluvatar>
     : public BlasGemm<Blas<Device::Type::kIluvatar>> {
  public:
   using BlasGemm<Blas<Device::Type::kIluvatar>>::BlasGemm;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

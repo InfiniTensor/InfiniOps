@@ -59,11 +59,11 @@ void Operator<MoeAlignBlockSize, Device::Type::kNvidia, 0>::Run(
 
   constexpr int32_t kThreads = 256;
   const int warps =
-      moe_align_block_size_detail::PlacementWarps(numel_, num_experts_);
+      nvidia_moe_align_block_size_detail::PlacementWarps(numel_, num_experts_);
   const auto shared_memory_size =
       (static_cast<size_t>(num_experts_) * (1 + warps) + kThreads) *
       sizeof(int32_t);
-  moe_align_block_size_detail::MoeAlignBlockSizeKernel<<<
+  nvidia_moe_align_block_size_detail::MoeAlignBlockSizeKernel<<<
       1, kThreads, shared_memory_size, static_cast<cudaStream_t>(stream_)>>>(
       reinterpret_cast<const int32_t*>(topk_ids.data()),
       maybe_expert_map

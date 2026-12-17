@@ -196,13 +196,14 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
 
  private:
   using AscendRuntime = rt::runtime::Runtime<Device::Type::kAscend>;
-  static Tensor BnsdView(const Tensor tensor) {
-    auto shape = Tensor::Shape{tensor.shape()};
-    auto strides = Tensor::Strides{tensor.strides()};
-    std::swap(shape[1], shape[2]);
-    std::swap(strides[1], strides[2]);
-    return Tensor{const_cast<void*>(tensor.data()), shape, tensor.dtype(),
-                  tensor.device(), strides};
+  // The paged cache is contiguous [block, slot, head, dim]. Flatten
+  // head and dim to avoid a transpose inside each ACLNN task update.
+  static Tensor BshView(const Tensor tensor) {
+    return Tensor{
+        const_cast<void*>(tensor.data()),
+        {tensor.size(0), tensor.size(1), tensor.size(2) * tensor.size(3)},
+        tensor.dtype(),
+        tensor.device()};
   }
 
   static Tensor SqueezeSequenceView(const Tensor tensor) {
@@ -242,8 +243,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
            "softcap, split execution, or softmax LSE output");
 
     paged_ = block_table.has_value();
-    auto q_view = paged_ ? BnsdView(q) : q;
-    auto out_view = paged_ ? BnsdView(out) : out;
+    auto q_view = paged_ ? BshView(q) : q;
+    auto out_view = paged_ ? BshView(out) : out;
     query_cache_ = ascend::AclTensorCache(q_view);
     out_cache_ = ascend::AclTensorCache(out_view);
     if (paged_) block_table_cache_ = ascend::AclTensorCache(*block_table);
@@ -323,10 +324,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                        }) &&
            "Ascend `FlashAttnWithKvcache` received invalid sequence lengths");
 
-    auto query_view = paged_ ? BnsdView(q) : q;
-    auto key_view = paged_ ? BnsdView(k_cache) : k_cache;
-    auto value_view = paged_ ? BnsdView(v_cache) : v_cache;
-    auto out_view = paged_ ? BnsdView(out) : out;
+    auto query_view = paged_ ? BshView(q) : q;
+    auto key_view = paged_ ? BshView(k_cache) : k_cache;
+    auto value_view = paged_ ? BshView(v_cache) : v_cache;
+    auto out_view = paged_ ? BshView(out) : out;
     auto t_query = query_cache_.get(const_cast<void*>(query_view.data()));
     auto t_key = ascend::BuildAclTensor(key_view);
     auto t_value = ascend::BuildAclTensor(value_view);
@@ -349,7 +350,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     auto num_heads = static_cast<int64_t>(q.size(2));
     auto num_kv_heads = static_cast<int64_t>(k_cache.size(2));
     auto block_size = paged_ ? static_cast<int64_t>(k_cache.size(1)) : 0;
-    auto* layout = paged_ ? bnsd_layout_.data() : bsnd_layout_.data();
+    auto* layout = paged_ ? bsh_layout_.data() : bsnd_layout_.data();
 
     aclOpExecutor* executor = nullptr;
     uint64_t workspace_size = 0;
@@ -597,7 +598,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
   mutable std::vector<int32_t> seq_i32_host_;
   mutable std::vector<int64_t> seq_i64_host_;
   mutable std::array<char, 5> bsnd_layout_{'B', 'S', 'N', 'D', '\0'};
-  mutable std::array<char, 5> bnsd_layout_{'B', 'N', 'S', 'D', '\0'};
+  mutable std::array<char, 4> bsh_layout_{'B', 'S', 'H', '\0'};
 };
 
 }  // namespace infini::ops

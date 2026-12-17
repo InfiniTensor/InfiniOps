@@ -34,10 +34,10 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kAscend>
            Tensor value_cache)
       : ReshapeAndCacheFlash(key, value, slot_mapping, k_scale, v_scale,
                              kv_cache_dtype, key_cache, value_cache),
-        use_fast_path_(!ascend::IsAscend310P() &&
-                       dtype_ != DataType::kFloat32 && key.IsContiguous() &&
-                       value.IsContiguous() && key_cache.IsContiguous() &&
-                       value_cache.IsContiguous()),
+        use_fast_path_(
+            !ascend::IsAscend310P() && dtype_ != DataType::kFloat32 &&
+            DensePrefix(key, num_tokens_) && DensePrefix(value, num_tokens_) &&
+            key_cache.IsContiguous() && value_cache.IsContiguous()),
         num_blocks_(key_cache.size(0)),
         element_size_(kDataTypeToSize.at(dtype_)),
         fast_key_cache_(PrefixView(key, num_tokens_)),
@@ -101,9 +101,24 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kAscend>
   }
 
  private:
+  // A single decoded token can be a slice of fused QKV. Its outer
+  // stride is unused, so only the head and channel strides matter.
+  static bool SingleDenseToken(const Tensor tensor, Tensor::Size size) {
+    return size == 1 && tensor.ndim() == 3 && tensor.stride(2) == 1 &&
+           tensor.stride(1) == tensor.size(2);
+  }
+
+  static bool DensePrefix(const Tensor tensor, Tensor::Size size) {
+    return tensor.IsContiguous() || SingleDenseToken(tensor, size);
+  }
+
   static Tensor PrefixView(const Tensor tensor, Tensor::Size size) {
     auto shape = Tensor::Shape{tensor.shape()};
     shape[0] = size;
+    if (SingleDenseToken(tensor, size)) {
+      return Tensor{const_cast<void*>(tensor.data()), shape, tensor.dtype(),
+                    tensor.device()};
+    }
     return Tensor{const_cast<void*>(tensor.data()), shape, tensor.dtype(),
                   tensor.device(), tensor.strides()};
   }

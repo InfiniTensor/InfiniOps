@@ -14,6 +14,8 @@ class Operator<Embedding, Device::Type::kIluvatar>
     : public CudaEmbedding<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaEmbedding<Runtime<Device::Type::kIluvatar>>::CudaEmbedding;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

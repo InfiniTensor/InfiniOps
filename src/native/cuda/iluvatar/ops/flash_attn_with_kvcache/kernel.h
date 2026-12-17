@@ -39,6 +39,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kIluvatar>
   using FlashAttnWithKvcache::FlashAttnWithKvcache;
   using FlashAttnWithKvcache::operator();
 
+  bool capture_safe() const override { return true; }
+
   std::size_t workspace_size_in_bytes() const override {
     return static_cast<std::size_t>(kMaxSplits) * q_shape_[0] * q_shape_[2] *
            (head_size_ + 2) * sizeof(float);

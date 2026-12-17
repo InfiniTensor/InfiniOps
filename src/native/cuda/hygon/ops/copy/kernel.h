@@ -11,6 +11,8 @@ template <>
 class Operator<Copy, Device::Type::kHygon>
     : public CudaCopy<Runtime<Device::Type::kHygon>> {
  public:
+  bool capture_safe() const override { return true; }
+
   using CudaCopy<Runtime<Device::Type::kHygon>>::CudaCopy;
 };
 

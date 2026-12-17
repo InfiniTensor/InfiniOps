@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace infini::ops {
-namespace moe_align_block_size_detail {
+namespace nvidia_moe_align_block_size_detail {
 
 __device__ __forceinline__ int32_t MapExpertId(int32_t expert_id,
                                                const int32_t* expert_map,
@@ -144,7 +144,7 @@ __global__ void MoeAlignBlockSizeKernel(
 #endif
 }
 
-}  // namespace moe_align_block_size_detail
+}  // namespace nvidia_moe_align_block_size_detail
 }  // namespace infini::ops
 
 #endif  // INFINI_OPS_NVIDIA_MOE_ALIGN_BLOCK_SIZE_KERNEL_CUH_

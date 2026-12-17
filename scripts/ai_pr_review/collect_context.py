@@ -34,6 +34,7 @@ class Config:
     output_dir: Path
     token: str | None
     api_root: str
+    expected_head_sha: str | None = None
 
     @property
     def repo_slug(self) -> str:
@@ -49,7 +50,13 @@ class ApiError(RuntimeError):
         return f"GitHub API error{f' (HTTP {self.status})' if self.status else ''}: {self.message}"
 
 
-def _request(config: Config, path: str, *, params: dict[str, Any] | None = None) -> Any:
+def _request(
+    config: Config,
+    path: str,
+    *,
+    params: dict[str, Any] | None = None,
+    payload: dict[str, Any] | None = None,
+) -> Any:
     url = f"{config.api_root}/{path.lstrip('/')}"
     if params:
         url = f"{url}?{urlencode(params, doseq=True)}"
@@ -60,14 +67,18 @@ def _request(config: Config, path: str, *, params: dict[str, Any] | None = None)
     }
     if config.token:
         headers["Authorization"] = f"Bearer {config.token}"
-    request = Request(url, headers=headers, method="GET")
+    data = None
+    if payload is not None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    request = Request(url, data=data, headers=headers)
     try:
         with urlopen(request, timeout=30) as response:
             return json.load(response)
     except HTTPError as error:
         try:
-            payload = json.load(error)
-            message = str(payload.get("message") or error.reason)
+            response = json.load(error)
+            message = str(response.get("message") or error.reason)
         except Exception:
             message = str(error.reason)
         raise ApiError(error.code, f"{message} (path={path})") from error
@@ -139,8 +150,20 @@ def _collect(config: Config) -> dict[str, Any]:
     if not _SHA_RE.fullmatch(head_sha):
         raise ApiError(None, f"PR head SHA is missing or invalid: {head_sha!r}")
 
+    if config.expected_head_sha is not None and config.expected_head_sha != head_sha:
+        raise ApiError(None, "PR head changed before context capture")
+
     files = list(_paginated(config, f"{pull_path}/files"))
     commits = list(_paginated(config, f"{pull_path}/commits"))
+    if config.expected_head_sha is not None:
+        current = _request(config, pull_path)
+        current_base = current.get("base") or {}
+        if (
+            (current.get("head") or {}).get("sha") != head_sha
+            or current_base.get("sha") != base.get("sha")
+            or current_base.get("ref") != base.get("ref")
+        ):
+            raise ApiError(None, "PR head or base changed during context capture")
     issue_comments = list(
         _paginated(
             config, f"repos/{config.repo_slug}/issues/{config.pr_number}/comments"
@@ -363,6 +386,63 @@ def _write_summary(data: dict[str, Any], output_dir: Path) -> None:
     )
 
 
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def changed_lines(patch: str) -> set[tuple[str, int]]:
+    """Return changed line anchors from complete hunks, including deletions."""
+    anchors: set[tuple[str, int]] = set()
+    hunk: set[tuple[str, int]] = set()
+    old_left = new_left = 0
+    for row in patch.split("\n"):
+        match = _HUNK.match(row)
+        if match:
+            old_start, old_count, new_start, new_count = match.groups()
+            old_line, new_line = int(old_start), int(new_start)
+            old_left = int(old_count or "1")
+            new_left = int(new_count or "1")
+            hunk = set()
+            continue
+
+        if not (old_left or new_left) or row.startswith("\\"):
+            continue
+        if row.startswith("-") and old_left:
+            hunk.add(("LEFT", old_line))
+            old_line += 1
+            old_left -= 1
+        elif row.startswith("+") and new_left:
+            hunk.add(("RIGHT", new_line))
+            new_line += 1
+            new_left -= 1
+        elif row.startswith(" ") and old_left and new_left:
+            old_line += 1
+            new_line += 1
+            old_left -= 1
+            new_left -= 1
+        else:
+            old_left = new_left = 0
+            continue
+
+        if not (old_left or new_left):
+            anchors.update(hunk)
+    return anchors
+
+
+def _inline_lines(files: list[dict[str, Any]]) -> dict[str, dict[str, list[int]]]:
+    """Expose the same eligible lines used by the publisher to the reviewer."""
+    locations = {}
+    for file in files:
+        patch = file.get("patch")
+        if not isinstance(patch, str):
+            continue
+        sides: dict[str, list[int]] = {"LEFT": [], "RIGHT": []}
+        for side, line in sorted(changed_lines(patch)):
+            sides[side].append(line)
+        if sides["LEFT"] or sides["RIGHT"]:
+            locations[file["filename"]] = sides
+    return locations
+
+
 def _write_diff(files: list[dict[str, Any]], path: Path) -> None:
     chunks: list[str] = []
     for file in files:
@@ -390,6 +470,7 @@ def collect(config: Config) -> None:
     _write_json(config.output_dir / "reviews.json", data["reviews"])
     _write_json(config.output_dir / "checks.json", data["checks"])
     _write_json(config.output_dir / "commits.json", data["commits"])
+    _write_json(config.output_dir / "inline_lines.json", _inline_lines(data["files"]))
     _write_diff(data["files"], config.output_dir / "diff.patch")
     _write_summary(data, config.output_dir)
 
@@ -416,6 +497,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--owner", default=env_config.owner if env_config else None)
     parser.add_argument("--repo", default=env_config.repo if env_config else None)
+    parser.add_argument("--expected-head-sha")
     parser.add_argument(
         "--pr", type=int, default=env_config.pr_number if env_config else None
     )
@@ -434,7 +516,15 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("owner, repo, and pr are required (or run inside GitHub Actions)")
     if token == "":
         token = None
-    config = Config(args.owner, args.repo, args.pr, args.output, token, args.api_root)
+    config = Config(
+        args.owner,
+        args.repo,
+        args.pr,
+        args.output,
+        token,
+        args.api_root,
+        args.expected_head_sha,
+    )
 
     try:
         collect(config)

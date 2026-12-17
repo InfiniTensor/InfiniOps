@@ -12,7 +12,7 @@
 #include "native/cuda/nvidia/runtime_.h"
 
 namespace infini::ops {
-namespace causal_conv1d_detail {
+namespace nvidia_causal_conv1d_detail {
 struct Layout {
   ptrdiff_t strides[9][3]{};
   size_t tokens, channels, pool;
@@ -111,7 +111,7 @@ __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
   target[target_base + 2 * p.strides[stride_index][2]] = static_cast<T>(
       history(state, qkv, length + 2, begin, batch, channel, base, p));
 }
-}  // namespace causal_conv1d_detail
+}  // namespace nvidia_causal_conv1d_detail
 
 template <>
 class Operator<CausalConv1d, Device::Type::kNvidia> : public CausalConv1d {
@@ -198,7 +198,7 @@ class Operator<CausalConv1d, Device::Type::kNvidia> : public CausalConv1d {
   }
 
  private:
-  causal_conv1d_detail::Layout p_{};
+  nvidia_causal_conv1d_detail::Layout p_{};
   void check_device() const {
     int current = -1;
     if (cudaGetDevice(&current) != cudaSuccess)
@@ -220,7 +220,7 @@ class Operator<CausalConv1d, Device::Type::kNvidia> : public CausalConv1d {
         static_cast<unsigned int>((channels_ + kThreads - 1) / kThreads),
         tiles);
     const auto stream = static_cast<cudaStream_t>(stream_ ? stream_ : nullptr);
-    causal_conv1d_detail::kernel<T><<<grid, kThreads, 0, stream>>>(
+    nvidia_causal_conv1d_detail::kernel<T><<<grid, kThreads, 0, stream>>>(
         static_cast<const T*>(pointer(0)), static_cast<const T*>(pointer(1)),
         static_cast<T*>(pointer(2)), static_cast<const T*>(pointer(3)),
         pointer(4), pointer(5), pointer(6), static_cast<T*>(pointer(7)),

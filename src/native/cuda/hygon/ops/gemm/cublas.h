@@ -10,6 +10,8 @@ template <>
 class Operator<Gemm, Device::Type::kHygon>
     : public BlasGemm<Blas<Device::Type::kHygon>> {
  public:
+  bool capture_safe() const override { return true; }
+
   using BlasGemm<Blas<Device::Type::kHygon>>::BlasGemm;
 };
 

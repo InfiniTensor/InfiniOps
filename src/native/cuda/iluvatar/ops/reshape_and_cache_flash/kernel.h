@@ -19,6 +19,8 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kIluvatar>
   // keeping the workaround local to the Iluvatar provider.
   using CudaReshapeAndCacheFlash<Runtime<Device::Type::kIluvatar>,
                                  128>::CudaReshapeAndCacheFlash;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

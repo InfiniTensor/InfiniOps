@@ -11,6 +11,8 @@ template <>
 class Operator<Add, Device::Type::kHygon>
     : public CudaAdd<Runtime<Device::Type::kHygon>> {
  public:
+  bool capture_safe() const override { return true; }
+
   using CudaAdd<Runtime<Device::Type::kHygon>>::CudaAdd;
 };
 
