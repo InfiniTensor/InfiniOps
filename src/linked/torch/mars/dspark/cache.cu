@@ -72,6 +72,7 @@ __global__ void prefill_mask(const B* score,const float* sink,const I* ids,B* pr
     int row=blockIdx.x,token=row/8,thread=threadIdx.x;
     int tile=(token%length)/128;
     int batch=token/length;
+    for(int col=thread;col<width;col+=256)prob[row*width+col]=0;
     float values[3],hi=sink[row%8];
     int columns[3];
     for(int j=0;j<3;j++){
@@ -90,8 +91,29 @@ __global__ void prefill_mask(const B* score,const float* sink,const I* ids,B* pr
     sum=reduce(sum)+expf(sink[row%8]-hi);
     for(int j=0;j<3;j++)if(columns[j]>=0)prob[row*width+columns[j]]=bf(values[j]/sum);
 }
+// Input is [batch, rows, heads, keys]. Preserve BF16 products and
+// accumulate the 64 weighted heads as an FP32 reduction.
+__global__ void aggregate(const B*scores,const B*weights,const I*pos,float*out,int*lens,
+                          int start,int rows,int length,int keys,bool prefill){
+    int row=blockIdx.y,j=blockIdx.x*128+threadIdx.x;
+    int token=start+row%rows;
+    if(!j)lens[row]=min(keys,int((pos[prefill?token:row]+1)/4));
+    if(j>=keys)return;
+    weights+=((row/rows)*length+token)*64;
+    scores+=row*64*keys+j;
+    float total[8]={};
+    #pragma unroll
+    for(int h=0;h<64;h++){
+        float a=fmaxf(0.f,f(scores[h*keys]));
+        total[h%8]+=f(bf(a*f(weights[h])));
+    }
+    #pragma unroll
+    for(int d=4;d;d/=2)for(int h=0;h<d;h++)total[h]+=total[h+d];
+    out[row*keys+j]=total[0];
+}
 __global__ void mask(const B*score,const float*sink,const I*pos,const int*picks,B*out,int n,int s,int win,int r){
     int i=blockIdx.x,t=threadIdx.x,p=pos[i/8],start=p-i/8%s;
+    for(int col=t;col<n;col+=256)out[i*n+col]=0;
     float z[3],hi=sink[i%8];int index[3];
     for(int k=0;k<3;k++){
         int j=t+k*256,a=j;
@@ -127,6 +149,11 @@ void mx_compact(const void*x,void*raw,const void*ape,const void*g,const void*tab
 void mx_prefill_mask(const void*score,const void*sink,const void*ids,void*prob,
                      int s,int keys,int width,int selected,int rows,unsigned long stream){
     prefill_mask<<<rows,256,0,(hcStream_t)stream>>>((B*)score,(float*)sink,(I*)ids,(B*)prob,s,keys,width,selected);
+}
+void mx_aggregate(const void*scores,const void*weights,const void*pos,void*out,void*lens,
+                  int start,int rows,int length,int keys,int batch,bool prefill,unsigned long stream){
+    aggregate<<<dim3((keys+127)/128,batch*rows),128,0,(hcStream_t)stream>>>(
+        (B*)scores,(B*)weights,(I*)pos,(float*)out,(int*)lens,start,rows,length,keys,prefill);
 }
 void mx_mask(const void*score,const void*sink,const void*pos,const void*picks,void*out,int n,int s,int win,int r,int rows,unsigned long stream){
     mask<<<rows,256,0,(hcStream_t)stream>>>((B*)score,(float*)sink,(I*)pos,(int*)picks,(B*)out,n,s,win,r);

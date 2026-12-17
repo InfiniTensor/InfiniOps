@@ -15,7 +15,7 @@ struct Scope {
 static T wrap(View v){
     constexpr at::ScalarType types[]={at::kFloat,at::kBFloat16,at::kChar,at::kInt,at::kLong,at::kHalf};
     TORCH_CHECK(v.device==c10::cuda::current_device());
-    return at::from_blob(v.data,{v.shape,v.ndim},{v.stride,v.ndim},at::TensorOptions().dtype(types[v.type]).device(at::kCUDA,v.device));
+    return at::from_blob(v.data,{v.shape,size_t(v.ndim)},{v.stride,size_t(v.ndim)},at::TensorOptions().dtype(types[v.type]).device(at::kCUDA,v.device));
 }
 static V wrap(const List& l){
     V tensors;tensors.reserve(l.size());

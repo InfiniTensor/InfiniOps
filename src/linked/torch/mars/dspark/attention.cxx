@@ -1,6 +1,7 @@
 #include "provider.hpp"
 #include <cmath>
 extern "C" {
+void mx_aggregate(const void*,const void*,const void*,void*,void*,int,int,int,int,int,bool,unsigned long);
 void mx_save(const void*,const void*,const void*,void*,int,int,int,int,unsigned long);
 void mx_rope(void*,const void*,int,int,int,int,unsigned long);
 void mx_compact(const void*,void*,const void*,const void*,const void*,const void*,void*,void*,int,int,int,int,int,int,unsigned long);
@@ -85,9 +86,10 @@ static T choose(Provider&p,C x,C qr,const W&w,C cs,C pos,C keys,int b,int s,bool
     for(int start=0;start<s;start+=128){
         int len=std::min(128,s-start);
         T scores=at::bmm(q.narrow(1,start,len).flatten(1,2),keys.transpose(1,2)).view({b,len,64,n});
-        T z=(scores.relu_()*weights.narrow(1,start,len)).to(at::kBFloat16).sum(2,false,at::kFloat).view({b*len,n});
-        auto lens=at::floor_divide(pos+1,4).to(at::kInt);
-        if(pre)lens=lens.narrow(0,start,len).repeat({b});
+        TORCH_CHECK(weights.is_contiguous() && weights.scalar_type()==at::kBFloat16 && scores.is_contiguous());
+        T z=at::empty({b*len,n},scores.options().dtype(at::kFloat));
+        auto lens=at::empty({b*len},pos.options().dtype(at::kInt));
+        mx_aggregate(scores.data_ptr(),weights.data_ptr(),pos.data_ptr(),z.data_ptr(),lens.data_ptr(),start,len,s,n,b,pre,stream());
         T picks=at::empty({b*len,512},lens.options());
         if(pre)top_k_per_row_prefill(z,at::zeros_like(lens),lens,picks,b*len,n,1,512);
         else top_k_per_row_decode(z,1,lens,picks,b*len,n,1,512);
@@ -104,7 +106,7 @@ static T tiled_prefill(C q,C mem,C idx,C sink,int b,int s){
                  :local.contiguous();
     auto keys=banks.view({b*tiles,256+limit,512});
     auto scores=at::bmm(q.view({b*tiles,128*8,512}),keys.transpose(1,2));
-    auto probs=at::zeros_like(scores);
+    auto probs=at::empty_like(scores);
     TORCH_CHECK(idx.is_contiguous() && idx.scalar_type()==at::kLong && idx.size(1)<=640);
     mx_prefill_mask(scores.data_ptr(),sink.data_ptr(),idx.data_ptr(),probs.data_ptr(),
                     s,mem.size(1),256+limit,idx.size(1),b*s*8,stream());
@@ -168,7 +170,7 @@ T Provider::attention(C x,const W&w,Cache&c,C table,C pos,bool pre,int off,int b
             values=kv.slice(1,0,win+(picks.defined()?2048:512));
         }
         int n=values.size(1);
-        T scores=at::bmm(q.view({b,s*8,512}),values.transpose(1,2)),prob=at::zeros_like(scores);
+        T scores=at::bmm(q.view({b,s*8,512}),values.transpose(1,2)),prob=at::empty_like(scores);
         mx_mask(scores.data_ptr(),w.at("sink").data_ptr(),pos.data_ptr(),picks.defined()?picks.data_ptr():nullptr,prob.data_ptr(),n,s,win,r,b*s*8,stream());
         y=at::bmm(prob,values).view({-1,8,512});
     }
