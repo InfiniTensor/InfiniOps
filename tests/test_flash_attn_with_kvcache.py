@@ -258,7 +258,7 @@ def test_flash_attn_with_kvcache_dense(
             "FlashAttention FA2 requires the NVIDIA, Moore, or Cambricon backend"
         )
     if device == "cuda" and implementation_index == 0:
-        pytest.skip("Iluvatar native provider supports paged decode only")
+        pytest.skip("Native CUDA-family provider supports paged decode only")
     if device == "musa" and implementation_index != 16:
         pytest.skip("dense attention requires the Mate linked provider")
 
@@ -443,7 +443,7 @@ def test_flash_attn_with_kvcache_scalar_seqlens_with_cache_batch_idx(
     if device not in ("cuda", "mlu"):
         pytest.skip("FlashAttention FA2 requires the NVIDIA or Cambricon backend")
     if device == "cuda" and implementation_index == 0:
-        pytest.skip("Iluvatar native provider requires tensor cache lengths")
+        pytest.skip("Native CUDA-family provider requires tensor cache lengths")
 
     q = torch.randn((2, 1, 4, 60), dtype=torch.float16, device=device)
     k_cache = torch.randn((3, 8, 2, 60), dtype=torch.float16, device=device)
@@ -502,7 +502,7 @@ def test_flash_attn_with_kvcache_defaults(device, implementation_index):
     if device not in ("cuda", "mlu"):
         pytest.skip("FlashAttention FA2 requires the NVIDIA or Cambricon backend")
     if device == "cuda" and implementation_index == 0:
-        pytest.skip("Iluvatar native provider supports paged decode only")
+        pytest.skip("Native CUDA-family provider supports paged decode only")
 
     q = torch.randn((2, 1, 4, 64), dtype=torch.float16, device=device)
     k_cache = torch.randn((2, 8, 2, 64), dtype=torch.float16, device=device)
@@ -538,7 +538,7 @@ def test_flash_attn_with_kvcache_non_default_stream(device, implementation_index
     else:
         pytest.skip("stream coverage requires an accelerator backend")
     if device == "cuda" and implementation_index == 0:
-        pytest.skip("Iluvatar native provider supports paged decode only")
+        pytest.skip("Native CUDA-family provider supports paged decode only")
 
     q = torch.randn((2, 1, 4, 64), dtype=torch.float16, device=device)
     k_cache = torch.randn((2, 8, 2, 64), dtype=torch.float16, device=device)

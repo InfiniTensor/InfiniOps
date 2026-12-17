@@ -527,6 +527,7 @@ if(WITH_MARS)
         ${HPCC_DNN_LIB}
         ${HPCC_BLAS_LIB}
         ${HPCC_OMP_LIB}
+        ${HPCC_FLASH_ATTN_LIB}
     )
     set_property(TARGET infiniops APPEND PROPERTY
         INSTALL_RPATH "${HPCC_PATH}/htgpu_llvm/lib")
