@@ -2052,6 +2052,7 @@ def _get_all_ops(
     with_triton=False,
     with_native_flash=False,
     with_native_w4=False,
+    exclude_ascend=(),
 ):
     scan_dirs = set(devices)
 
@@ -2082,7 +2083,9 @@ def _get_all_ops(
         impl_roots.append(_GENERATION_DIR)
 
     impl_headers_by_operator = _index_impl_headers(impl_roots, scan_dirs)
-    excluded_headers = set()
+    excluded_headers = {
+        (_SRC_DIR / "native/ascend/ops" / name).resolve() for name in exclude_ascend
+    }
     if not with_native_flash:
         # The pinned FA2 and MLA providers under these two directories are
         # compiled only into the `infiniops_native_flash` object library
@@ -2311,6 +2314,7 @@ if __name__ == "__main__":
         action="store_true",
         help="Include the pinned native inference Attention provider.",
     )
+    parser.add_argument("--exclude-ascend", action="extend", nargs="+", default=[])
     parser.add_argument(
         "--with-native-w4",
         action="store_true",
@@ -2354,10 +2358,22 @@ if __name__ == "__main__":
         with_triton=args.with_triton,
         with_native_flash=args.with_native_flash,
         with_native_w4=args.with_native_w4,
+        exclude_ascend=args.exclude_ascend,
     )
 
     if config_path is not None:
         config = ops_config.load_ops_config(config_path)
+        # A disabled native backend must not hide another device's provider
+        # or override an explicit external header or API-only selection.
+        for name in args.exclude_ascend:
+            if name not in ops and name in config:
+                selection = config[name]
+                if (
+                    not selection.get("public_api_only")
+                    and selection["headers"] is None
+                ):
+                    print(f"warning: skipping disabled Ascend provider {name!r}")
+                    del config[name]
         ops = _select_ops_from_config(ops, config, config_path)
 
     ops = _filter_ops(
