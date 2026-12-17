@@ -99,9 +99,11 @@ class ReshapeAndCacheFlash : public Operator<ReshapeAndCacheFlash> {
            v_scale.dtype() == DataType::kFloat32 &&
            "`ReshapeAndCacheFlash` scales must be float32 scalar or per-head "
            "tensors");
-    assert(kv_cache_dtype == "auto" && key_cache.dtype() == dtype_ &&
-           value_cache.dtype() == dtype_ &&
-           "`ReshapeAndCacheFlash` currently supports `auto` cache dtype");
+    // Ascend may explicitly route device-generated invalid slots to the
+    // bounded strided writer rather than the contiguous vendor scatter.
+    assert(SupportsMode(key.device(), kv_cache_dtype) &&
+           key_cache.dtype() == dtype_ && value_cache.dtype() == dtype_ &&
+           "`ReshapeAndCacheFlash` requires matching auto cache dtype");
     assert(!key_cache.HasBroadcastDim() && !value_cache.HasBroadcastDim() &&
            "`ReshapeAndCacheFlash` caches must not have broadcast dimensions");
   }
@@ -122,6 +124,11 @@ class ReshapeAndCacheFlash : public Operator<ReshapeAndCacheFlash> {
 
   // Checks shared by every provider; layout acceptance is decided by the
   // caller so each implementation family gates what its kernel can copy.
+  static bool SupportsMode(Device device, const std::string& mode) {
+    return mode == "auto" ||
+           (device.type() == Device::Type::kAscend && mode == "auto_masked");
+  }
+
   static bool SupportsCommon(const Tensor& key, const Tensor& value,
                              const Tensor& slots, const Tensor& k_scale,
                              const Tensor& v_scale, const std::string& mode,
@@ -146,7 +153,7 @@ class ReshapeAndCacheFlash : public Operator<ReshapeAndCacheFlash> {
            key_cache.size(3) == key.size(2) &&
            value_cache.size(3) == value.size(2) && key.stride(2) == 1 &&
            value.stride(2) == 1 && key_cache.stride(3) == 1 &&
-           value_cache.stride(3) == 1 && mode == "auto" &&
+           value_cache.stride(3) == 1 && SupportsMode(key.device(), mode) &&
            key_cache.dtype() == key.dtype() &&
            value_cache.dtype() == key.dtype() && !key_cache.HasBroadcastDim() &&
            !value_cache.HasBroadcastDim() &&

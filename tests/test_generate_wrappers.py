@@ -1425,3 +1425,20 @@ def test_moe_workspace_and_triton_config_coexist():
     assert "handle.set_workspace(" in binding
     assert "std::unique_ptr<Config> triton_config_ptr;" in binding
     assert "if (triton_config_ptr)" in binding
+
+
+def test_excluding_ascend_providers_preserves_other_backends():
+    module = _load_generator_module()
+    disabled = ("per_channel_quant_i8", "compressor", "compressor_metadata")
+    enabled = module._get_all_ops(["ascend"])
+    assert all(name in enabled for name in disabled)
+
+    off = module._get_all_ops(["ascend"], exclude_ascend=disabled)
+    assert not set(disabled).intersection(off)
+    assert "reshape_and_cache_flash" in off
+
+    mixed = module._get_all_ops(["nvidia", "ascend"], exclude_ascend=disabled)
+    assert mixed["per_channel_quant_i8"]
+    assert all(
+        "ascend" not in impl.path.parts for impl in mixed["per_channel_quant_i8"]
+    )

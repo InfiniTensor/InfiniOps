@@ -3,8 +3,8 @@ import pytest
 import torch
 
 from tests.utils import (
-    cuda_family_platform,
     Payload,
+    cuda_family_platform,
     empty_strided,
     get_stream,
     randint_strided,
@@ -350,3 +350,16 @@ def test_aten_to_native_submission_order(device, queue):
         timeout=180,
     )
     assert child.returncode == 0, child.stdout + child.stderr
+
+
+def test_bf16_add_alpha(device):
+    if device != "npu":
+        pytest.skip("Ascend kernels")
+
+    npu = torch.device(device)
+    other = torch.ones(32, device=npu, dtype=torch.bfloat16)
+    out = torch.empty_like(other)
+    infini.ops.add(-other, other, 1.001953125, out, stream=get_stream(npu))
+    torch.testing.assert_close(
+        out.cpu(), torch.full_like(other.cpu(), 1 / 512), rtol=0, atol=0
+    )
