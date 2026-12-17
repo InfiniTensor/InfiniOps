@@ -2022,6 +2022,7 @@ def _get_all_ops(
     with_native_flash=False,
     with_native_w4=False,
     exclude_ascend=(),
+    excluded_implementation_headers=(),
 ):
     scan_dirs = set(devices)
 
@@ -2055,6 +2056,7 @@ def _get_all_ops(
     excluded_headers = {
         (_SRC_DIR / "native/ascend/ops" / name).resolve() for name in exclude_ascend
     }
+    excluded_headers.update(path.resolve() for path in excluded_implementation_headers)
     if not with_native_flash:
         # The pinned FA2 and MLA providers under these two directories are
         # compiled only into the `infiniops_native_flash` object library
@@ -2290,6 +2292,13 @@ if __name__ == "__main__":
         help="Include the compiled NVIDIA Marlin providers.",
     )
     parser.add_argument(
+        "--exclude-implementation-headers",
+        nargs="+",
+        type=pathlib.Path,
+        default=(),
+        help="Exclude provider headers that are unavailable in this build.",
+    )
+    parser.add_argument(
         "--ops",
         nargs="+",
         default=[],
@@ -2328,6 +2337,7 @@ if __name__ == "__main__":
         with_native_flash=args.with_native_flash,
         with_native_w4=args.with_native_w4,
         exclude_ascend=args.exclude_ascend,
+        excluded_implementation_headers=args.exclude_implementation_headers,
     )
 
     if config_path is not None:
