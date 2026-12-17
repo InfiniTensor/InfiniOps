@@ -27,6 +27,8 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kMars, 0>
                             softmax_scale, causal, window_size, softcap,
                             deterministic, return_attn_probs, out, softmax_lse,
                             s_dmask),
+        max_seqlen_q_(max_seqlen_q),
+        max_seqlen_k_(max_seqlen_k),
         lse_bytes_(static_cast<std::size_t>(cu_seqlens_q.numel() - 1) *
                    q.size(1) * max_seqlen_q * sizeof(float)) {}
 
@@ -53,8 +55,11 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kMars, 0>
            FitsDescriptor(v) && FitsDescriptor(cu_seqlens_q) &&
            FitsDescriptor(cu_seqlens_k) &&
            q.size(1) <= INT_MAX / max_seqlen_q && FitsDescriptor(out) &&
-           FitsDescriptor(*block_table) && ValidScale(softmax_scale) &&
-           window_size[0] <= INT_MAX && window_size[1] <= INT_MAX;
+           FitsDescriptor(*block_table) && max_seqlen_q <= q.size(0) &&
+           k.size(1) > 0 && block_table->size(1) <= INT_MAX / k.size(1) &&
+           max_seqlen_k <= block_table->size(1) * k.size(1) &&
+           ValidScale(softmax_scale) && window_size[0] <= INT_MAX &&
+           window_size[1] <= INT_MAX;
   }
 
   // The short form has no page table.
@@ -76,6 +81,8 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kMars, 0>
                   std::optional<Tensor> s_dmask) const override;
 
  private:
+  int64_t max_seqlen_q_;
+  int64_t max_seqlen_k_;
   std::size_t lse_bytes_;
 };
 

@@ -19,6 +19,22 @@ void Operator<FlashAttnVarlenFunc, Device::Type::kMars, 0>::operator()(
     assert(false && "Unsupported Mars paged attention parameters");
     return;
   }
+  if (q.device().index() != device_index_ || q.dtype() != q_dtype_ ||
+      q.shape() != q_shape_ || q.strides() != q_strides_ ||
+      k.shape() != k_shape_ || k.strides() != k_strides_ ||
+      v.shape() != v_shape_ || v.strides() != v_strides_ ||
+      cu_seqlens_q.shape() != cu_seqlens_q_shape_ ||
+      cu_seqlens_q.strides() != cu_seqlens_q_strides_ ||
+      cu_seqlens_k.shape() != cu_seqlens_k_shape_ ||
+      cu_seqlens_k.strides() != cu_seqlens_k_strides_ ||
+      block_table->shape() != block_table_shape_ ||
+      block_table->strides() != block_table_strides_ ||
+      out.shape() != out_shape_ || out.strides() != out_strides_ ||
+      max_seqlen_q != max_seqlen_q_ || max_seqlen_k != max_seqlen_k_) {
+    assert(false && "Mars FlashAttention prepared metadata changed");
+    std::abort();
+  }
+  mars_flash_attn::DeviceScope device(device_index_);
   mars_flash_attn::LseWorkspace workspace(workspace_, workspace_size_in_bytes_,
                                           workspace_size_in_bytes(),
                                           mars_flash_attn::ToHcStream(stream_));

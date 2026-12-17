@@ -38,6 +38,21 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
     assert(false && "Unsupported Mars paged attention parameters");
     return;
   }
+  if (q.device().index() != device_index_ || q.dtype() != q_dtype_ ||
+      q.shape() != q_shape_ || q.strides() != q_strides_ ||
+      k_cache.shape() != k_cache_shape_ ||
+      k_cache.strides() != k_cache_strides_ ||
+      v_cache.shape() != v_cache_shape_ ||
+      v_cache.strides() != v_cache_strides_ ||
+      cache_seqlens->shape() != cache_seqlens_shape_ ||
+      cache_seqlens->strides() != cache_seqlens_strides_ ||
+      block_table->shape() != block_table_shape_ ||
+      block_table->strides() != block_table_strides_ ||
+      out.shape() != out_shape_ || out.strides() != out_strides_) {
+    assert(false && "Mars FlashAttention prepared metadata changed");
+    std::abort();
+  }
+  mars_flash_attn::DeviceScope device(device_index_);
   mars_flash_attn::LseWorkspace workspace(workspace_, workspace_size_in_bytes_,
                                           workspace_size_in_bytes(),
                                           mars_flash_attn::ToHcStream(stream_));

@@ -1,4 +1,5 @@
 import math
+from contextlib import nullcontext
 
 import infini.ops
 import pytest
@@ -361,7 +362,16 @@ def test_flash_attn_with_kvcache_dense(
 
 
 @pytest.mark.smoke
-def test_flash_attn_with_kvcache_paged(device, implementation_index):
+@pytest.mark.parametrize("other_device", [False, True])
+def test_flash_attn_with_kvcache_paged(device, implementation_index, other_device):
+    if other_device and (
+        device != "cuda"
+        or implementation_index != 0
+        or cuda_family_platform(infini.ops.FlashAttnWithKvcache) != "mars"
+        or torch.cuda.device_count() < 2
+    ):
+        pytest.skip("requires two Mars devices and the native provider")
+
     if device not in ("cuda", "musa", "mlu"):
         pytest.skip(
             "FlashAttention FA2 requires the NVIDIA, Moore, or Cambricon backend"
@@ -408,31 +418,37 @@ def test_flash_attn_with_kvcache_paged(device, implementation_index):
         )
     actual = torch.empty_like(q)
 
-    infini.ops.flash_attn_with_kvcache(
-        q,
-        k_cache,
-        v_cache,
-        None,
-        None,
-        None,
-        None,
-        cache_seqlens,
-        None,
-        None,
-        block_table,
-        None,
-        None,
-        True,
-        (-1, -1),
-        0.0,
-        True,
-        0,
-        False,
-        actual,
-        None,
-        stream=get_stream(q.device),
-        implementation_index=implementation_index,
-    )
+    stream = get_stream(q.device)
+    if other_device:
+        caller = (q.device.index + 1) % torch.cuda.device_count()
+    with torch.cuda.device(caller) if other_device else nullcontext():
+        infini.ops.flash_attn_with_kvcache(
+            q,
+            k_cache,
+            v_cache,
+            None,
+            None,
+            None,
+            None,
+            cache_seqlens,
+            None,
+            None,
+            block_table,
+            None,
+            None,
+            True,
+            (-1, -1),
+            0.0,
+            True,
+            0,
+            False,
+            actual,
+            None,
+            stream=stream,
+            implementation_index=implementation_index,
+        )
+        if other_device:
+            assert torch.cuda.current_device() == caller
 
     torch.testing.assert_close(actual, expected, rtol=2e-3, atol=2e-3)
 

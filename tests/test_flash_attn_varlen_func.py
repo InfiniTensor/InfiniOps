@@ -1180,13 +1180,17 @@ def _mars_stream():
 
 
 @pytest.mark.smoke
-def test_mars_paged_prefill_stream(device, implementation_index):
+@pytest.mark.parametrize("other_device", [False, True])
+def test_mars_paged_prefill_stream(device, implementation_index, other_device):
     if (
         device != "cuda"
         or implementation_index != 0
         or cuda_family_platform(infini.ops.FlashAttnVarlenFunc) != "mars"
     ):
         pytest.skip("requires the native Mars provider")
+
+    if other_device and torch.cuda.device_count() < 2:
+        pytest.skip("requires two Mars devices")
 
     # Zero logits make the two causal outputs v0 and (v0 + v1) / 2.
     # Use the second physical page to check that HPCC receives the block table.
@@ -1199,16 +1203,62 @@ def test_mars_paged_prefill_stream(device, implementation_index):
         lengths = torch.tensor([0, 2], dtype=torch.int32, device=device)
         pages = torch.tensor([[1]], dtype=torch.int32, device=device)
         out = torch.full_like(q, math.nan)
+        stream = get_stream(q.device)
+        caller = (q.device.index + int(other_device)) % torch.cuda.device_count()
+        with torch.cuda.device(caller):
+            infini.ops.flash_attn_varlen_func(
+                q,
+                k,
+                v,
+                lengths,
+                lengths,
+                None,
+                pages,
+                2,
+                2,
+                0.0,
+                None,
+                True,
+                (-1, -1),
+                0.0,
+                False,
+                False,
+                out,
+                None,
+                None,
+                stream=stream,
+                implementation_index=implementation_index,
+            )
+            assert torch.cuda.current_device() == caller
+        expected = torch.tensor([2, 4], dtype=q.dtype, device=device)
+        torch.testing.assert_close(out, expected.view(2, 1, 1).expand_as(out))
+
+
+@pytest.mark.parametrize("max_q,max_k", [(3, 2), (2, 257)])
+def test_mars_paged_prefill_limits(device, implementation_index, max_q, max_k):
+    if (
+        device != "cuda"
+        or implementation_index != 0
+        or cuda_family_platform(infini.ops.FlashAttnVarlenFunc) != "mars"
+    ):
+        pytest.skip("requires the native Mars provider")
+
+    q = torch.zeros((2, 1, 64), dtype=torch.float16, device=device)
+    k = torch.zeros((2, 256, 1, 64), dtype=q.dtype, device=device)
+    lengths = torch.tensor([0, 2], dtype=torch.int32, device=device)
+    pages = torch.tensor([[1]], dtype=torch.int32, device=device)
+    # Two physical pages, but the sequence can address only one of them.
+    with pytest.raises(ValueError, match="does not support"):
         infini.ops.flash_attn_varlen_func(
             q,
             k,
-            v,
+            k,
             lengths,
             lengths,
             None,
             pages,
-            2,
-            2,
+            max_q,
+            max_k,
             0.0,
             None,
             True,
@@ -1216,11 +1266,9 @@ def test_mars_paged_prefill_stream(device, implementation_index):
             0.0,
             False,
             False,
-            out,
+            torch.empty_like(q),
             None,
             None,
             stream=get_stream(q.device),
             implementation_index=implementation_index,
         )
-        expected = torch.tensor([2, 4], dtype=q.dtype, device=device)
-        torch.testing.assert_close(out, expected.view(2, 1, 1).expand_as(out))
