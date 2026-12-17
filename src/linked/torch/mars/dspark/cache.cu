@@ -1,0 +1,105 @@
+#include <hcr/hc_runtime.h>
+#include <cmath>
+#include <cstdint>
+namespace {
+using B=unsigned short;
+using I=int64_t;
+__device__ inline float f(B x){return __uint_as_float(unsigned(x)<<16);}
+__device__ inline B bf(float x){unsigned v=__float_as_uint(x);return (v+0x7fff+((v>>16)&1))>>16;}
+template<bool maxop=false>
+__device__ float reduce(float a){
+    __shared__ float tmp[256];
+    int t=threadIdx.x;
+    tmp[t]=a;
+    __syncthreads();
+    for(int s=blockDim.x/2;s;s>>=1){
+        if(t<s)tmp[t]=maxop?fmaxf(tmp[t],tmp[t+s]):tmp[t]+tmp[t+s];
+        __syncthreads();
+    }
+    a=tmp[0]; __syncthreads();
+    return a;
+}
+__global__ void post(const B*x,const float*a,const float*c,const B*y,B*z){
+    int j=blockIdx.x*256+threadIdx.x,i=blockIdx.y;
+    x+=i*16384+j;z+=i*16384+j; c+=i*16;
+    float v=f(y[i*4096+j]),u0=f(x[0]),u1=f(x[4096]),u2=f(x[8192]),u3=f(x[12288]);
+    for(int h=0;h<4;h++)z[h*4096]=bf((u0*c[h]+u1*c[h+4])+(u2*c[h+8]+u3*c[h+12])+a[i*4+h]*v);
+}
+__global__ void rope(B* x,const float*cs,int d,int heads,int sign){
+    int i=blockIdx.x,j=threadIdx.x;
+    x+=(i+1)*d-64;cs+=i/heads*64;
+    float a=f(x[2*j]),b=f(x[2*j+1]),c=cs[2*j],s=cs[2*j+1]*sign;
+    x[2*j]=bf(a*c-b*s);x[2*j+1]=bf(a*s+b*c);
+}
+__global__ void save(const B*x,const I*pos,const I*count,B*kv,int stride,int win,int s){
+    int i=blockIdx.x,b=i/s,p=pos[i];
+    if(count && i%s>=count[b])return;
+    for(int j=threadIdx.x;j<512;j+=256)kv[b*stride+(p%win)*512+j]=x[i*512+j];
+}
+__global__ void state(const B*x,const I*pos,float*raw,int span,int w,int s){
+    int i=blockIdx.x;
+    for(int j=threadIdx.x;j<w;j+=256)raw[((i/s)*span+pos[i]%span)*w+j]=f(x[i*w+j]);
+}
+__global__ void pool(const float*raw,const float*ape,const I*pos,B*out,int d,int r,int span,int s){
+    int i=blockIdx.x,p=pos[i],j=blockIdx.y*64+threadIdx.x;
+    if((p+1)%r)return;
+    int n=r==4?8:r,w=r==4?2*d:d;
+    float hi=-INFINITY,sum=0,y=0;
+    for(int k=0;k<n;k++){
+        int t=p+1-n+k;
+        if(t<0)continue;
+        int ch=j+k/r*d,offset=(i/s*span+t%span)*2*w+ch;
+        float v=raw[offset],g=raw[offset+w]+ape[k%r*w+ch],m=fmaxf(g,hi);
+        float a=expf(hi-m),b=expf(g-m);
+        sum=sum*a+b;y=y*a+b*v;hi=m;
+    }
+    out[i*d+j]=bf(y/sum);
+}
+__global__ void compact(const B*x,const B*g,const float*table,const I*pos,B*kv,int stride,int d,int r,int s){
+    int i=blockIdx.x,p=pos[i],j=2*threadIdx.x;
+    if((p+1)%r)return;
+    x+=i*d;kv+=(i/s)*stride+p/r*d;
+    float a=f(x[j]),b=f(x[j+1]),inv=rsqrtf(reduce(a*a+b*b)/d+1e-6f);
+    a=f(bf(a*inv*f(g[j])));b=f(bf(b*inv*f(g[j+1])));
+    table+=(p+1-r)*64+j%64;
+    float c=j<d-64?1:table[0],u=j<d-64?0:table[1];
+    kv[j]=bf(a*c-b*u);kv[j+1]=bf(a*u+b*c);
+}
+__global__ void mask(const B*score,const float*sink,const I*pos,const int*picks,B*out,int n,int s,int win,int r){
+    int i=blockIdx.x,t=threadIdx.x,p=pos[i/8],start=p-i/8%s;
+    float z[3],hi=sink[i%8];int index[3];
+    for(int k=0;k<3;k++){
+        int j=t+k*256,a=j;
+        if(j>=win && j<win+512 && picks && p>=2047)a=win+picks[i/8*512+j-win];
+        bool valid=j<win && (p+win-j)%win<128 && j<=p;
+        if(r<0)valid=j>=win || ((start+win-1-j)%win<128 && j<start);
+        else if(r>0 && j>=win && j<win+512)valid=a>=win && a<win+(p+1)/r;
+        index[k]=(valid && a>=0 && a<n)?a:-1;
+        z[k]=index[k]<0?-INFINITY:f(score[i*n+a])*0.04419417382415922f;
+        hi=fmaxf(hi,z[k]);
+    }
+    hi=reduce<true>(hi);
+    float sum=0;for(int k=0;k<3;k++)sum+=(z[k]=expf(z[k]-hi));
+    sum=reduce(sum)+expf(sink[i%8]-hi);
+    for(int k=0;k<3;k++)if(index[k]>=0)out[i*n+index[k]]=bf(z[k]/sum);
+}
+}
+extern "C" {
+void mx_post(const void*x,const void*a,const void*c,const void*y,void*z,int n,unsigned long stream){
+    post<<<dim3(16,n),256,0,(hcStream_t)stream>>>((B*)x,(float*)a,(float*)c,(B*)y,(B*)z);
+}
+void mx_rope(void*x,const void*cs,int rows,int d,int heads,int sign,unsigned long stream){
+    rope<<<rows,32,0,(hcStream_t)stream>>>((B*)x,(float*)cs,d,heads,sign);
+}
+void mx_save(const void*x,const void*pos,const void*count,void*kv,int stride,int win,int s,int rows,unsigned long stream){
+    save<<<rows,256,0,(hcStream_t)stream>>>((B*)x,(I*)pos,(I*)count,(B*)kv,stride,win,s);
+}
+void mx_compact(const void*x,void*raw,const void*ape,const void*g,const void*table,const void*pos,void*kv,void*tmp,int stride,int d,int r,int span,int s,int rows,unsigned long stream){
+    state<<<rows,256,0,(hcStream_t)stream>>>((B*)x,(I*)pos,(float*)raw,span,(r==4?4:2)*d,s);
+    pool<<<dim3(rows,d/64),64,0,(hcStream_t)stream>>>((float*)raw,(float*)ape,(I*)pos,(B*)tmp,d,r,span,s);
+    compact<<<rows,d/2,0,(hcStream_t)stream>>>((B*)tmp,(B*)g,(float*)table,(I*)pos,(B*)kv,stride,d,r,s);
+}
+void mx_mask(const void*score,const void*sink,const void*pos,const void*picks,void*out,int n,int s,int win,int r,int rows,unsigned long stream){
+    mask<<<rows,256,0,(hcStream_t)stream>>>((B*)score,(float*)sink,(I*)pos,(int*)picks,(B*)out,n,s,win,r);
+}
+}

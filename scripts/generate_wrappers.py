@@ -51,6 +51,22 @@ _CPP_ONLY_OPS = frozenset(("matmul_weight_nz", "trans_matmul_weight_nz"))
 # C++ API and the legacy C and top-level Python bindings.
 _MODEL_PROVIDERS = frozenset(
     (
+        "dspark_accept",
+        "dspark_advance",
+        "dspark_attention",
+        "dspark_commit",
+        "dspark_concat",
+        "dspark_embed",
+        "dspark_feed_forward",
+        "dspark_tp_greedy",
+        "dspark_head",
+        "dspark_increment",
+        "dspark_markov",
+        "dspark_post",
+        "dspark_pre",
+        "dspark_rope_table",
+        "dspark_tail",
+        "dspark_update",
         "block_dequant",
         "block_quant",
         "block_quant_dequant",

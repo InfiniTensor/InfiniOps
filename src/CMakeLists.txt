@@ -2211,3 +2211,7 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/generated/base)
         FILES_MATCHING PATTERN "*.h"
     )
 endif()
+
+if(WITH_MARS AND WITH_TORCH AND INFINI_OPS_OPS MATCHES "mars_dspark")
+    add_subdirectory(linked/torch/mars/dspark)
+endif()
