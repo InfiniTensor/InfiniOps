@@ -67,6 +67,11 @@ ascendc_library(no_workspace_kernel STATIC
     reshape_and_cache_flash/op_kernel/reshape_and_cache_flash.cpp
     paged_attention/op_kernel/paged_attention.cpp
     paged_attention/op_kernel/paged_attention_fai.cpp
+    per_token_quant_i8/op_kernel/per_token_quant_i8.cpp
+    rms_norm_token_quant_i8/op_kernel/rms_norm_token_quant_i8.cpp
+    speculative_greedy_sample/op_kernel/speculative_greedy_sample.cpp
+    speculative_prepare_single_draft/op_kernel/speculative_prepare_single_draft.cpp
+    mtp_mask_embedding/op_kernel/mtp_mask_embedding.cpp
 )
 
 # `CANN 8.5.1` installs host objects under `objects-<CONFIG>/`, while
