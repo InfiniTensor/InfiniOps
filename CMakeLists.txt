@@ -615,6 +615,7 @@ if(WITH_MARS)
     find_library(HPCC_RUNTIME_LIB NAMES hcruntime HINTS "${HPCC_PATH}/lib" REQUIRED)
     find_library(HPCC_DNN_LIB     NAMES hcdnn     HINTS "${HPCC_PATH}/lib" REQUIRED)
     find_library(HPCC_BLAS_LIB    NAMES hcblas    HINTS "${HPCC_PATH}/lib" REQUIRED)
+    find_library(HPCC_FLASH_ATTN_LIB NAMES hcFlashAttn HINTS "${HPCC_PATH}/lib" REQUIRED)
     # htcc emits LLVM OpenMP (__kmpc_*), not GNU libgomp.
     find_library(HPCC_OMP_LIB NAMES omp iomp5 HINTS "${HPCC_PATH}/htgpu_llvm/lib" REQUIRED)
 endif()

@@ -1,4 +1,6 @@
+import ctypes
 import math
+from contextlib import contextmanager
 
 import infini.ops
 import pytest
@@ -24,6 +26,8 @@ if not hasattr(infini.ops, "FlashAttnVarlenFunc"):
         ((5, 2), (3, 6), 4, 2, True, (-1, -1), 0.125, False, False),
         ((4, 3), (6, 2), 4, 2, False, (2, 1), None, False, False),
         ((4, 3), (6, 2), 4, 2, True, (2, 1), None, False, False),
+        # Tiny Llama prefill must work without a caller-provided LSE tensor.
+        ((2,), (2,), 1, 1, True, (-1, -1), None, True, False),
         ((13,), (13,), 32, 2, True, (-1, -1), None, True, False),
         # MiniCPM4 batched prefill; catches the Iluvatar HD128 pipeline regression.
         ((1024,) * 16, (1024,) * 16, 32, 2, True, (-1, -1), None, True, False),
@@ -60,6 +64,13 @@ def test_flash_attn_varlen_func(
         pytest.skip(
             "FlashAttention requires the NVIDIA, Moore, Cambricon, or Ascend backend"
         )
+    if (
+        device == "cuda"
+        and implementation_index == 0
+        and use_alibi
+        and cuda_family_platform(infini.ops.FlashAttnVarlenFunc) == "mars"
+    ):
+        pytest.skip("Mars native paged prefill does not support ALiBi")
     if device == "musa" and implementation_index == 8 and window_size != (-1, -1):
         pytest.skip("TorchMusa FlashAttention does not support local windows")
     if (
@@ -78,7 +89,7 @@ def test_flash_attn_varlen_func(
         and implementation_index == 0
         and not (paged and causal and window_size == (-1, -1))
     ):
-        pytest.skip("Iluvatar native provider supports causal paged inference")
+        pytest.skip("Native CUDA-family test covers causal paged inference")
 
     if device == "npu" and use_alibi:
         pytest.skip("the Ascend provider does not support ALiBi")
@@ -376,7 +387,7 @@ def test_flash_attn_varlen_func_non_default_stream(device, implementation_index)
     else:
         pytest.skip("stream coverage requires an accelerator backend")
     if device == "cuda" and implementation_index == 0:
-        pytest.skip("Iluvatar native provider requires a paged KV cache")
+        pytest.skip("Native CUDA-family provider requires a paged KV cache")
 
     dtype = torch.float16
     q_lens = (3, 5)
@@ -432,7 +443,7 @@ def test_flash_attn_varlen_func_default_stream(device, implementation_index):
     if device != "cuda":
         pytest.skip("CUDA stream coverage requires the NVIDIA backend")
     if implementation_index == 0:
-        pytest.skip("Iluvatar native provider requires a paged KV cache")
+        pytest.skip("Native CUDA-family provider requires a paged KV cache")
 
     q = torch.randn((5, 4, 64), dtype=torch.float16, device=device)
     k = torch.randn_like(q)
@@ -478,7 +489,7 @@ def test_flash_attn_varlen_func_defaults(device, implementation_index):
             "FlashAttention requires the NVIDIA, Moore, Cambricon, or Ascend backend"
         )
     if device == "cuda" and implementation_index == 0:
-        pytest.skip("Iluvatar native provider requires a paged KV cache")
+        pytest.skip("Native CUDA-family provider requires a paged KV cache")
 
     q = torch.randn((5, 4, 64), dtype=torch.float16, device=device)
     k = torch.randn((5, 4, 64), dtype=torch.float16, device=device)
@@ -552,8 +563,10 @@ def _test_flash_attn_varlen_func_device_guard(accelerator, device_type):
 
 def test_flash_attn_varlen_func_device_guard():
     op = infini.ops.FlashAttnVarlenFunc
+    if 0 in op.active_implementation_indices("mars"):
+        pytest.skip("Mars native prefill requires a paged KV cache")
     if 0 in op.active_implementation_indices("iluvatar"):
-        pytest.skip("Iluvatar native provider requires a paged KV cache")
+        pytest.skip("Native CUDA-family provider requires a paged KV cache")
     if torch.cuda.device_count() < 2:
         pytest.skip("device-guard coverage requires at least two CUDA devices")
     implementations = op.active_implementation_indices("cuda")
@@ -1145,3 +1158,117 @@ def test_flash_attn_varlen_func_mla_latent_prefill(
         block_table,
     )
     torch.testing.assert_close(out, expected, rtol=rtol, atol=atol)
+
+
+@contextmanager
+def _mars_stream():
+    # One HPCC queue suffices. Creating the entire PyTorch stream pool can
+    # exhaust queue resources on shared Mars devices.
+    torch.cuda.init()
+    runtime = ctypes.CDLL("libhcruntime.so")
+    handle = ctypes.c_void_p()
+    status = runtime.hcStreamCreate(ctypes.byref(handle))
+    assert status == 0
+    try:
+        stream = torch.cuda.ExternalStream(handle.value)
+        with torch.cuda.stream(stream):
+            yield
+        stream.synchronize()
+    finally:
+        status = runtime.hcStreamDestroy(handle)
+        assert status == 0
+
+
+@pytest.mark.smoke
+@pytest.mark.parametrize("other_device", [False, True])
+def test_mars_paged_prefill_stream(device, implementation_index, other_device):
+    if (
+        device != "cuda"
+        or implementation_index != 0
+        or cuda_family_platform(infini.ops.FlashAttnVarlenFunc) != "mars"
+    ):
+        pytest.skip("requires the native Mars provider")
+
+    if other_device and torch.cuda.device_count() < 2:
+        pytest.skip("requires two Mars devices")
+
+    # Zero logits make the two causal outputs v0 and (v0 + v1) / 2.
+    # Use the second physical page to check that HPCC receives the block table.
+    with _mars_stream():
+        q = torch.zeros((2, 1, 64), dtype=torch.bfloat16, device=device)
+        k = torch.zeros((2, 256, 1, 64), dtype=q.dtype, device=device)
+        v = torch.zeros_like(k)
+        v[1, 0].fill_(2)
+        v[1, 1].fill_(6)
+        lengths = torch.tensor([0, 2], dtype=torch.int32, device=device)
+        pages = torch.tensor([[1]], dtype=torch.int32, device=device)
+        out = torch.full_like(q, math.nan)
+        stream = get_stream(q.device)
+        caller = (q.device.index + int(other_device)) % torch.cuda.device_count()
+        with torch.cuda.device(caller):
+            infini.ops.flash_attn_varlen_func(
+                q,
+                k,
+                v,
+                lengths,
+                lengths,
+                None,
+                pages,
+                2,
+                2,
+                0.0,
+                None,
+                True,
+                (-1, -1),
+                0.0,
+                False,
+                False,
+                out,
+                None,
+                None,
+                stream=stream,
+                implementation_index=implementation_index,
+            )
+            assert torch.cuda.current_device() == caller
+        expected = torch.tensor([2, 4], dtype=q.dtype, device=device)
+        torch.testing.assert_close(out, expected.view(2, 1, 1).expand_as(out))
+
+
+@pytest.mark.parametrize("max_q,max_k", [(3, 2), (2, 257)])
+def test_mars_paged_prefill_limits(device, implementation_index, max_q, max_k):
+    if (
+        device != "cuda"
+        or implementation_index != 0
+        or cuda_family_platform(infini.ops.FlashAttnVarlenFunc) != "mars"
+    ):
+        pytest.skip("requires the native Mars provider")
+
+    q = torch.zeros((2, 1, 64), dtype=torch.float16, device=device)
+    k = torch.zeros((2, 256, 1, 64), dtype=q.dtype, device=device)
+    lengths = torch.tensor([0, 2], dtype=torch.int32, device=device)
+    pages = torch.tensor([[1]], dtype=torch.int32, device=device)
+    # Two physical pages, but the sequence can address only one of them.
+    with pytest.raises(ValueError, match="does not support"):
+        infini.ops.flash_attn_varlen_func(
+            q,
+            k,
+            k,
+            lengths,
+            lengths,
+            None,
+            pages,
+            max_q,
+            max_k,
+            0.0,
+            None,
+            True,
+            (-1, -1),
+            0.0,
+            False,
+            False,
+            torch.empty_like(q),
+            None,
+            None,
+            stream=get_stream(q.device),
+            implementation_index=implementation_index,
+        )
