@@ -40,10 +40,11 @@ class FlashAttnWithKvcacheConfig : public Config {
 // Inference attention with an optional in-place KV-cache update, aligned with
 // Dao-AILab FlashAttention's `flash_attn_with_kvcache` public interface.
 class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
-  // These page sizes reflect current vendor FlashAttention restrictions,
-  // not a KV layout requirement. Revisit when the vendor backends change.
   static bool SupportsPageSize(const Tensor cache) {
     return cache.size(1) % 256 == 0 ||
+           // Hygon DTK paged_attention uses 64-token physical pages on
+           // gfx936. Recheck direct_paged_ on vendor updates; see
+           // src/linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.cc.
            (cache.device().type() == Device::Type::kHygon &&
             cache.size(1) == 64);
   }

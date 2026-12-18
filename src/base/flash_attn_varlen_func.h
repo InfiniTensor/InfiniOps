@@ -13,10 +13,11 @@ namespace infini::ops {
 // Packed variable-length attention aligned with Dao-AILab FlashAttention's
 // `flash_attn_varlen_func` public interface.
 class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
-  // These page sizes reflect current vendor FlashAttention restrictions,
-  // not a KV layout requirement. Revisit when the vendor backends change.
   static bool SupportsPageSize(const Tensor cache) {
     return cache.size(1) % 256 == 0 ||
+           // Hygon FlashAttention on gfx936 requires multiples of 64.
+           // Recheck kPageSize on vendor updates; see
+           // src/linked/torch/hygon/ops/flash_attn_varlen_func/flash_attn.cc.
            (cache.device().type() == Device::Type::kHygon &&
             cache.size(1) == 64);
   }
