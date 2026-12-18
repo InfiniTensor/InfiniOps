@@ -1,4 +1,4 @@
-"""Metax unit tests for the MoE fused-dense operator.
+"""Numeric tests for the MoE fused-dense operator.
 
 Builds the packed-routing inputs the same way `moe_align_block_size`
 produces them (sequential expert buckets, aligned to `block_size`),
@@ -80,6 +80,11 @@ def _make_routing(topk_ids, num_experts, block_size, device):
 
 
 def _reference(hidden, w13, w2, topk_weights, topk_ids, block_size):
+    # Keep the oracle independent of the accelerator BLAS used by the operator.
+    result_device = hidden.device
+    hidden = hidden.cpu()
+    w13, w2 = w13.cpu(), w2.cpu()
+    topk_weights, topk_ids = topk_weights.cpu(), topk_ids.cpu()
     n, topk = topk_ids.shape
     out = torch.zeros_like(hidden, dtype=torch.float32)
     flat_ids = topk_ids.reshape(-1)
@@ -92,7 +97,7 @@ def _reference(hidden, w13, w2, topk_weights, topk_ids, block_size):
         hidden_f = hidden[token].float()
         activated = torch.nn.functional.silu(hidden_f @ gate_w.T) * (hidden_f @ up_w.T)
         out[token] += flat_w[route] * (activated @ w2[e].float().T)
-    return out
+    return out.to(result_device)
 
 
 @pytest.mark.parametrize(
@@ -136,3 +141,145 @@ def test_moe_fused_dense(dtype, rtol, atol, device):
 
     expected = _reference(hidden, w13, w2, topk_weights, topk_ids, block_size)
     torch.testing.assert_close(output, expected.to(dtype), rtol=rtol, atol=atol)
+
+
+def test_qwen3_moe_tp8_shard(device):
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    torch.manual_seed(302)
+    tokens, hidden_size, mid, experts, topk, tile = 3, 4096, 192, 128, 8, 16
+    dtype = torch.bfloat16
+    x = torch.randn(tokens, hidden_size, device=device, dtype=dtype)
+    w13 = torch.randn(experts, 2 * mid, hidden_size, device=device, dtype=dtype)
+    w13.mul_(hidden_size**-0.5)
+    w2 = torch.randn(experts, hidden_size, mid, device=device, dtype=dtype)
+    w2.mul_(mid**-0.5)
+    ids = torch.stack([torch.randperm(experts)[:topk] for _ in range(tokens)]).to(
+        device, torch.int32
+    )
+    weights = torch.rand(tokens, topk, device=device).softmax(-1)
+    sorted_ids, blocks, count = _make_routing(ids, experts, tile, device)
+    output = torch.empty_like(x)
+    infini.ops.moe_fused_dense(
+        output,
+        x,
+        w13,
+        w2,
+        weights,
+        ids,
+        sorted_ids,
+        blocks,
+        count,
+        tile,
+        stream=get_stream(device),
+    )
+    torch.testing.assert_close(
+        output.float(),
+        _reference(x, w13, w2, weights, ids, tile),
+        rtol=0.03,
+        atol=0.007,
+    )
+
+
+@pytest.mark.parametrize("tile,topk", [(16, 2), (32, 2), (64, 2), (64, 8)])
+def test_routed_bf16_prefill(tile, topk, device):
+    """Exercise multiple tiles, dropped routes, and a retained larger workspace."""
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    torch.manual_seed(235)
+    tokens, h, mid, e = 97, 320 if topk == 8 else 256, 96, max(4, topk)
+    opts = dict(device=device, dtype=torch.bfloat16)
+    x = torch.randn(tokens, h, **opts)
+    w13 = torch.randn(e, 2 * mid, h, **opts) * h**-0.5
+    w2 = torch.randn(e, h, mid, **opts) * mid**-0.5
+    ids = torch.randint(e, (tokens, topk), dtype=torch.int32)
+    ids[:, 0] = 0
+    weights = torch.rand(tokens, topk, device=device).softmax(-1)
+    rows, blocks, count = _make_routing(ids, e, tile, "cpu")
+    rows = torch.cat((rows, rows.new_full((4096,), ids.numel()))).to(device)
+    blocks = torch.cat((blocks, blocks.new_full((4096 // tile,), -1))).to(device)
+    count, ids = count.to(device), ids.to(device)
+    out = torch.empty_like(x)
+    for dropped in (False, True):
+        if dropped:
+            rows[rows == 0] = ids.numel()
+        infini.ops.moe_fused_dense(
+            out,
+            x,
+            w13,
+            w2,
+            weights,
+            ids,
+            rows,
+            blocks,
+            count,
+            tile,
+            stream=get_stream(device),
+        )
+        expected_weights = weights.clone()
+        if dropped:
+            expected_weights[0, 0] = 0
+        ref = _reference(x, w13, w2, expected_weights, ids, tile)
+        torch.testing.assert_close(out.float(), ref, atol=0.012, rtol=0.03)
+
+
+def test_sparse_odd_projection_tails(device):
+    """Exercise both the last unpaired output and the partial input stripes."""
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    torch.manual_seed(235)
+    tokens, hidden, mid, experts, topk, tile = 3, 263, 197, 4, 2, 4
+    opts = {"device": device, "dtype": torch.bfloat16}
+    x = torch.randn(tokens, hidden, **opts)
+    w13 = torch.randn(experts, 2 * mid, hidden, **opts) * 0.1
+    w2 = torch.randn(experts, hidden, mid, **opts) * 0.1
+    weights, ids = torch.rand(tokens, experts, device=device).softmax(-1).topk(topk)
+    ids = ids.int()
+    routing = _make_routing(ids, experts, tile, device)
+    out = torch.empty_like(x)
+    infini.ops.moe_fused_dense(
+        out, x, w13, w2, weights, ids, *routing, tile, stream=get_stream(device)
+    )
+
+    # FP32 dot products, rounded at each BF16 projection/activation boundary.
+    idx = ids.cpu().long()
+    projected = w13.cpu()[idx].float() @ x.cpu().float()[:, None, :, None]
+    gate, up = projected.bfloat16().float().chunk(2, dim=2)
+    act = (torch.nn.functional.silu(gate) * up).bfloat16()
+    down = (w2.cpu()[idx].float() @ act.float()).bfloat16()
+    ref = (down.squeeze(-1).float() * weights.cpu().unsqueeze(-1)).sum(1)
+    torch.testing.assert_close(out.cpu().float(), ref, atol=0.007, rtol=0.03)
+
+
+@pytest.mark.parametrize("tokens", [1, 19])
+def test_moe_after_large_prefill(tokens, device):
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    torch.manual_seed(235)
+    experts, hidden, mid, topk, tile = 4, 32, 16, 2, 4
+    opts = {"device": device, "dtype": torch.bfloat16}
+    x = torch.randn(tokens, hidden, **opts)
+    w13 = torch.randn(experts, 2 * mid, hidden, **opts) * 0.1
+    w2 = torch.randn(experts, hidden, mid, **opts) * 0.1
+    weights, ids = torch.rand(tokens, experts, device=device).softmax(-1).topk(topk)
+    ids = ids.int()
+    rows, blocks, count = _make_routing(ids, experts, tile, device)
+    rows = torch.cat((rows, rows.new_full((512,), tokens * topk)))
+    blocks = torch.cat((blocks, blocks.new_full((512 // tile,), -1)))
+    out = torch.empty_like(x)
+    infini.ops.moe_fused_dense(
+        out,
+        x,
+        w13,
+        w2,
+        weights,
+        ids,
+        rows,
+        blocks,
+        count,
+        tile,
+        stream=get_stream(device),
+    )
+    torch.testing.assert_close(
+        out.float(), _reference(x, w13, w2, weights, ids, tile), atol=0.007, rtol=0.03
+    )

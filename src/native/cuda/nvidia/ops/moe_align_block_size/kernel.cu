@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "native/cuda/nvidia/ops/moe_align_block_size/kernel.cuh"
+#include "native/cuda/ops/moe_align_block_size/kernel.cuh"
 #include "native/cuda/nvidia/ops/moe_align_block_size/kernel.h"
 
 namespace infini::ops {

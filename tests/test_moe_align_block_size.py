@@ -117,6 +117,51 @@ def test_moe_align_block_size_large_sparse_case(device, implementation_index):
     _assert_matches_reference(topk_ids, None, num_experts, block_size, *outputs)
 
 
+@pytest.mark.parametrize("pairs", [31, 32, 33, 96, 255, 256, 257, 511, 512, 513])
+def test_sparse_route_order(pairs, device, implementation_index):
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    # Aliased, invalid and remote routes, including a hot expert that spans
+    # several tiles. Check all padding when reusing a larger allocation.
+    experts, tile = 128, 16
+    ids = (torch.arange(pairs, dtype=torch.int32) % 141).view(-1, 1)
+    ids[::3] = 127
+    ids[1::17] = -1
+    mapping = torch.arange(139, dtype=torch.int32) % experts
+    mapping[::7] = -1
+    outputs = _make_outputs(torch.empty(1024, device=device), experts, tile)
+    _moe_align_block_size(
+        ids.to(device),
+        mapping.to(device),
+        experts,
+        tile,
+        *outputs,
+        implementation_index=implementation_index,
+    )
+    _assert_matches_reference(
+        ids, mapping, experts, tile, *(value.cpu() for value in outputs)
+    )
+
+
+def test_grouped_prefill_expert_map(device, implementation_index):
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    experts, tile = 128, 16
+    ids = (torch.arange(8199, dtype=torch.int32, device=device) % 133).reshape(-1, 3)
+    expert_map = torch.arange(131, dtype=torch.int32, device=device) % experts
+    expert_map[3::7] = -1
+    outputs = _make_outputs(ids, experts, tile)
+    _moe_align_block_size(
+        ids,
+        expert_map,
+        experts,
+        tile,
+        *outputs,
+        implementation_index=implementation_index,
+    )
+    _assert_matches_reference(ids, expert_map, experts, tile, *outputs)
+
+
 def test_moe_align_block_size_is_deterministic(device, implementation_index):
     if device != "cuda":
         pytest.skip("`moe_align_block_size` requires the NVIDIA backend")
@@ -352,7 +397,7 @@ def _assert_matches_reference(
 
     if expert_map is not None:
         mapped_experts = torch.full_like(flattened_experts, -1)
-        valid = (flattened_experts >= 0) & (flattened_experts < num_experts)
+        valid = (flattened_experts >= 0) & (flattened_experts < expert_map.numel())
         mapped_experts[valid] = expert_map[flattened_experts[valid]].to(torch.int64)
     else:
         mapped_experts = flattened_experts
