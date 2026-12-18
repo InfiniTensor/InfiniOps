@@ -1,6 +1,8 @@
 #pragma once
 #include <cuda_runtime.h>
 
+#include <cub/block/block_reduce.cuh>
+
 #include "native/cuda/hygon/caster.cuh"
 
 namespace infini::ops::sparse_latent {
@@ -86,6 +88,100 @@ __global__ void Attend(const __nv_bfloat16* q, const __nv_bfloat16* kv,
     if (d < width)
       out[base + d] =
           Cast::Cast<__nv_bfloat16>(denom > 0 ? value[j] / denom : 0.f);
+  }
+}
+// If the sparse list fits in LDS, keep all logits there. This avoids a
+// block-wide normalization barrier and rescaling V for every small tile.
+struct alignas(16) Pack {
+  __nv_bfloat16 v[8];
+};
+constexpr int kMaxScores = 1024;
+template <int Capacity>
+__global__ void Buffered(const Pack* q, const Pack* kv, const int* indices,
+                         const float* sink, float scale, Pack* out, int heads,
+                         int packs, int count, int n) {
+  using Cast = Caster<Device::Type::kHygon>;
+  constexpr int threads = 256, lanes = 16;
+  using Reduce = cub::BlockReduce<float, threads>;
+  __shared__ typename Reduce::TempStorage tmp;
+  __shared__ float logits[Capacity];
+  __shared__ int rows[Capacity];
+  __shared__ float peak, norm;
+  const int t = threadIdx.x;
+  const int h = blockIdx.x % heads;
+  const auto base = int64_t(blockIdx.x) * packs;
+  indices += int64_t(blockIdx.x / heads) * count;
+  Pack query[4];
+#pragma unroll
+  for (int j = 0; j < 4; ++j) {
+    const int d = t % lanes + j * lanes;
+    if (d < packs) query[j] = q[base + d];
+  }
+  float top = sink[h];
+  for (int tile = 0; tile < count; tile += threads / lanes) {
+    const int i = tile + t / lanes;
+    const int row = i < count ? indices[i] : -1;
+    const bool live = row >= 0 && row < n;
+    float dot = 0;
+    if (live) {
+#pragma unroll
+      for (int j = 0; j < 4; ++j) {
+        const int d = t % lanes + j * lanes;
+        if (d >= packs) continue;
+        const Pack key = kv[int64_t(row) * packs + d];
+#pragma unroll
+        for (int e = 0; e < 8; ++e)
+          dot += Cast::Cast<float>(key.v[e]) * Cast::Cast<float>(query[j].v[e]);
+      }
+    }
+#pragma unroll
+    for (int step = lanes / 2; step; step /= 2)
+      dot += __shfl_xor(dot, step, lanes);
+    if (!(t % lanes) && i < count) {
+      rows[i] = live ? row : -1;
+      logits[i] = live ? dot * scale : -INFINITY;
+      top = fmaxf(top, logits[i]);
+    }
+  }
+  const float best = Reduce(tmp).Reduce(top, cub::Max());
+  if (!t) peak = best;
+  __syncthreads();
+  float mass = 0;
+  for (int i = t; i < count; i += threads) {
+    logits[i] = isfinite(peak) ? expf(logits[i] - peak) : 0.f;
+    mass += logits[i];
+  }
+  const float total = Reduce(tmp).Sum(mass);
+  if (!t) norm = total > 0 ? 1.f / (total + expf(sink[h] - peak)) : 0.f;
+  __syncthreads();
+  // Four independent partial sums per column avoid serializing all K reads.
+  const int part = t / 64, d = t % 64;
+  float acc[8] = {};
+  if (d < packs) {
+#pragma unroll 4
+    for (int i = part; i < count; i += 4) {
+      const int row = rows[i];
+      if (row < 0) continue;
+      Pack key = kv[int64_t(row) * packs + d];
+#pragma unroll
+      for (int j = 0; j < 8; ++j)
+        acc[j] += logits[i] * Cast::Cast<float>(key.v[j]);
+    }
+  }
+  __shared__ float sums[3][8][64];
+  if (part) {
+#pragma unroll
+    for (int j = 0; j < 8; ++j) sums[part - 1][j][d] = acc[j];
+  }
+  __syncthreads();
+  if (!part && d < packs) {
+    Pack result;
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      const float sum = acc[j] + sums[0][j][d] + sums[1][j][d] + sums[2][j][d];
+      result.v[j] = Cast::Cast<__nv_bfloat16>(sum * norm);
+    }
+    out[base + d] = result;
   }
 }
 }  // namespace infini::ops::sparse_latent

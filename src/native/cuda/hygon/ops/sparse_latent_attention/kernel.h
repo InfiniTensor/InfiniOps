@@ -29,7 +29,24 @@ class Operator<SparseLatentAttention, Device::Type::kHygon>
               static_cast<__nv_bfloat16*>(out.data()), q.size(1), q.size(2),
               indices.size(2), kv.size(0));
     };
-    if (q.size(2) <= 512)
+    using sparse_latent::Pack;
+    if (q.size(2) <= 512 && q.size(2) % 8 == 0 &&
+        indices.size(2) <= sparse_latent::kMaxScores &&
+        (reinterpret_cast<uintptr_t>(q.data()) |
+         reinterpret_cast<uintptr_t>(kv.data()) |
+         reinterpret_cast<uintptr_t>(out.data())) %
+                alignof(Pack) ==
+            0) {
+      sparse_latent::Buffered<sparse_latent::kMaxScores>
+          <<<q.size(0) * q.size(1), 256, 0,
+             static_cast<cudaStream_t>(stream_)>>>(
+              static_cast<const Pack*>(q.data()),
+              static_cast<const Pack*>(kv.data()),
+              static_cast<const int*>(indices.data()),
+              static_cast<const float*>(sink.data()), scale,
+              static_cast<Pack*>(out.data()), q.size(1), q.size(2) / 8,
+              indices.size(2), kv.size(0));
+    } else if (q.size(2) <= 512)
       run(std::integral_constant<int, 2>{});
     else
       run(std::integral_constant<int, 4>{});
