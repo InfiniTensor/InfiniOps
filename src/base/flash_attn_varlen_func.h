@@ -13,14 +13,16 @@ namespace infini::ops {
 // Packed variable-length attention aligned with Dao-AILab FlashAttention's
 // `flash_attn_varlen_func` public interface.
 class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
- public:
-  static constexpr bool kAutomaticDefault = true;
-
+  // These page sizes reflect current vendor FlashAttention restrictions,
+  // not a KV layout requirement. Revisit when the vendor backends change.
   static bool SupportsPageSize(const Tensor cache) {
     return cache.size(1) % 256 == 0 ||
            (cache.device().type() == Device::Type::kHygon &&
             cache.size(1) == 64);
   }
+
+ public:
+  static constexpr bool kAutomaticDefault = true;
 
   // Common metadata, not native layout/capacity or capture qualification.
   // Planning may use null data; invocation checks actual nonempty storage.

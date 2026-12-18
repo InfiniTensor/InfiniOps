@@ -40,14 +40,16 @@ class FlashAttnWithKvcacheConfig : public Config {
 // Inference attention with an optional in-place KV-cache update, aligned with
 // Dao-AILab FlashAttention's `flash_attn_with_kvcache` public interface.
 class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
- public:
-  static constexpr bool kAutomaticDefault = true;
-
+  // These page sizes reflect current vendor FlashAttention restrictions,
+  // not a KV layout requirement. Revisit when the vendor backends change.
   static bool SupportsPageSize(const Tensor cache) {
     return cache.size(1) % 256 == 0 ||
            (cache.device().type() == Device::Type::kHygon &&
             cache.size(1) == 64);
   }
+
+ public:
+  static constexpr bool kAutomaticDefault = true;
 
   // Common metadata contract only; each provider retains its own qualification.
   // Null storage is legal for planning, but never for a nonempty invocation.

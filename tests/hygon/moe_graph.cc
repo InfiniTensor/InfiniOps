@@ -3,7 +3,6 @@
 // -I$INFINI_ROOT/include
 //   tests/hygon/moe_graph.cc -L$INFINI_ROOT/lib -L$CUDA_HOME/lib64 -linfiniops
 //   -linfinirt -lcudart
-#include <base/hygon_moe_policy.h>
 #include <cuda_runtime_api.h>
 #include <infini/ops.h>
 
@@ -94,7 +93,6 @@ void test(size_t tile, cudaStream_t stream) {
 }
 
 int main() {
-  if (!hygon_moe::HasGroupedCapture()) return 77;
   cudaStream_t stream;
   check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
   for (size_t tile : {16, 32, 64}) test(tile, stream);

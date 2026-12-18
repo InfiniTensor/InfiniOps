@@ -1,5 +1,4 @@
 #pragma once
-#include "base/hygon_moe_policy.h"
 #include "base/moe_fused_dense.h"
 #include "native/cuda/device_buffer.h"
 #include "native/cuda/hygon/blas.h"
@@ -17,8 +16,8 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
   // Sparse decode batches should pay for routes, not previously allocated
   // prefill capacity. Use individual GEMVs until tiles are sufficiently full.
   bool use_routes() const {
-    return metadata_[5].numel() <=
-           hygon_moe::SparseRouteLimit(metadata_[2].size(0));
+    const size_t pairs = metadata_[5].numel();
+    return pairs <= 65535 && (pairs + 3) / 4 <= metadata_[2].size(0);
   }
   size_t batch_count() const {
     // Storage may still be sized for an earlier, much larger prefill.
@@ -28,8 +27,8 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
 #ifdef WITH_HYGON_TRITON_MOE
   bool use_grouped() const {
     return metadata_[1].dtype() == DataType::kBFloat16 && !bias1_ && !bias2_ &&
-           hygon_moe::GroupedShape(metadata_[1].size(1), metadata_[3].size(2),
-                                   block_size_) &&
+           (block_size_ == 16 || block_size_ == 32 || block_size_ == 64) &&
+           metadata_[1].size(1) % 64 == 0 && metadata_[3].size(2) % 32 == 0 &&
            batch_count() <= 65535;
   }
 #endif
