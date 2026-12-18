@@ -28,8 +28,8 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
 #ifdef WITH_HYGON_TRITON_MOE
   bool use_grouped() const {
     return metadata_[1].dtype() == DataType::kBFloat16 && !bias1_ && !bias2_ &&
-           (block_size_ == 16 || block_size_ == 32 || block_size_ == 64) &&
-           metadata_[1].size(1) % 64 == 0 && metadata_[3].size(2) % 32 == 0 &&
+           hygon_moe::GroupedShape(metadata_[1].size(1), metadata_[3].size(2),
+                                   block_size_) &&
            batch_count() <= 65535;
   }
 #endif
@@ -46,9 +46,16 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
 
  public:
   using MoeFusedDense::MoeFusedDense;
-  // Only sparse decode uses pure stream launches with the declared workspace.
-  // Do not advertise the module-loading or BLAS branches as capture-safe.
-  bool capture_safe() const override { return use_routes(); }
+  bool capture_safe() const override {
+    if (use_routes()) return true;
+#ifdef WITH_HYGON_TRITON_MOE
+    // The eager warmup must have loaded this tile on the owner device
+    // and thread. Never load HIP modules or create BLAS handles in capture.
+    return use_grouped() && hygon_moe::RoutedGemmReady(block_size_);
+#else
+    return false;
+#endif
+  }
 
   size_t workspace_size_in_bytes() const override {
     const size_t pairs = metadata_[5].numel(), h = metadata_[1].size(1),
