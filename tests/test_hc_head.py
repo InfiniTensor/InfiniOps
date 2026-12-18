@@ -11,7 +11,7 @@ def test_half_gates(device):
 
     x = torch.ones(2, 4, 4096, device=device, dtype=torch.bfloat16)
     out = torch.empty((2, 4096), device=device, dtype=x.dtype)
-    infini.ops.hc_head(
+    infini.ops._deepseek_v4.hc_head(
         x,
         torch.zeros(4, 16384, device=device),
         torch.ones(1, device=device),

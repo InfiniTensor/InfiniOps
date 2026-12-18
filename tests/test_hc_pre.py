@@ -13,7 +13,7 @@ def test_uniform_mixing(device):
     y = torch.empty((2, 4096), device=device, dtype=x.dtype)
     post = torch.empty((2, 4), device=device)
     comb = torch.empty((2, 4, 4), device=device)
-    infini.ops.hc_pre(
+    infini.ops._deepseek_v4.hc_pre(
         x,
         torch.zeros(24, 16384, device=device),
         torch.zeros(3, device=device),

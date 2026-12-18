@@ -17,7 +17,7 @@ def test_speculative_prepare_single_draft(device, batch):
     selected = torch.empty(batch, dtype=torch.int32, device=device)
 
     def prepare():
-        infini.ops.speculative_prepare_single_draft(
+        infini.ops._deepseek_v4.speculative_prepare_single_draft(
             slots, inputs, targets, masked, selected, stream=get_stream(inputs.device)
         )
 

@@ -45,54 +45,37 @@ struct Operator<Fp8GroupedGemm, Device::Type::kMoore, 16>::MateState {
     const auto version =
         py::str(py::module_::import("mate").attr("__version__"))
             .cast<std::string>();
-    if (version.substr(0, version.find('+')) != "0.2.5")
-      throw std::runtime_error("Grouped FP8 GEMM provider requires MATE 0.2.5");
+    if (version.substr(0, version.find('+')) != "0.2.7")
+      throw std::runtime_error("Grouped FP8 GEMM provider requires MATE 0.2.7");
     if (musaDeviceGetAttribute(&num_mps, musaDevAttrMultiProcessorCount,
                                a.device().index()) != musaSuccess)
       throw std::runtime_error(
           "MATE failed to query Moore multiprocessor count");
     const auto torch = py::module_::import("torch");
-    const auto args =
-        py::module_::import("mate.jit.mubin.gemm.types")
-            .attr("MoeGemmArgs")(
-                py::arg("type_a") = torch.attr("float8_e4m3fn"),
-                py::arg("type_b") = torch.attr("float8_e4m3fn"),
-                py::arg("type_d") = torch.attr("bfloat16"),
-                py::arg("m") = a.size(0), py::arg("n") = b.size(1),
-                py::arg("k") = a.size(1), py::arg("num_expert") = b.size(0),
-                py::arg("alignment_m") = 128,
-                py::arg("total_mp_count") = num_mps,
-                py::arg("target_mp_count") = num_mps,
-                py::arg("stride_m_a") = a.stride(0),
-                py::arg("stride_batch_a") = a.stride(0) * a.size(0),
-                py::arg("stride_n_b") = b.stride(1),
-                py::arg("stride_batch_b") = b.stride(0),
-                py::arg("stride_m_out") = out.stride(0),
-                py::arg("stride_batch_out") = out.stride(0) * out.size(0),
-                py::arg("scale_a_m") = a_scale.size(0),
-                py::arg("scale_a_k") = a_scale.size(1),
-                py::arg("scale_a_nr_elem") = a_scale.numel(),
-                py::arg("scale_b_n") = b_scale.size(1),
-                py::arg("scale_b_k") = b_scale.size(2),
-                py::arg("scale_b_nr_elem") = b_scale.numel());
+    const auto modes = py::module_::import("mate.jit.mubin.gemm.types").attr("TensorQuantMode");
     const auto directory = py::module_::import("mate.artifacts")
                                .attr("ensure_mubin_module_artifacts")("gemm");
     const auto dispatcher =
         py::module_::import("mate.jit.mubin.gemm.dispatch")
             .attr("get_moe_gemm_mubin_dispatcher")(
                 directory.attr("__truediv__")("kernel_map.json"));
-    const auto resolved = dispatcher.attr("resolve_kernel")(
-        args, dispatcher.attr("get_ragged_asm_id"),
-        directory.attr("__truediv__")("mubin"));
-    const auto name =
-        py::str(resolved[py::int_(1)].attr("kernel_name")).cast<std::string>();
-    kernel_path = py::str(resolved[py::int_(2)]).cast<std::string>();
+    const auto asm_id = dispatcher.attr("get_ragged_asm_id")(
+        py::arg("type_a") = torch.attr("float8_e4m3fn"),
+        py::arg("type_b") = torch.attr("float8_e4m3fn"),
+        py::arg("type_d") = torch.attr("bfloat16"),
+        py::arg("tme_cache_hint_b") = (b.size(0) > 0 && a.size(0) <= 192 * b.size(0)),
+        py::arg("quant_tile") = 128, py::arg("alignment_m") = 128,
+        py::arg("quant_mode_a") = modes.attr("GROUP"),
+        py::arg("quant_mode_b") = modes.attr("BLOCK"));
+    const auto resolved = dispatcher.attr("resolve_kernel_artifact")(asm_id);
+    const auto name = py::str(resolved[py::int_(0)].attr("kernel_name")).cast<std::string>();
+    kernel_path = py::str(resolved[py::int_(1)]).cast<std::string>();
     const auto factory = py::module_::import("mate.jit.mubin.launcher");
-    // MATE 0.2.5's launcher keeps static MUSA module/function handles.
+    // MATE 0.2.7's launcher keeps static MUSA module/function handles.
     // Give each device its own launcher so those handles stay context-local.
     const auto entry = name + "_device_" + std::to_string(a.device().index());
     const auto source =
-        factory.attr("render_gemm_mubin_launcher")(resolved[py::int_(0)], name)
+        factory.attr("render_gemm_mubin_launcher")(asm_id, name)
             .attr("replace")("run_" + name, "run_" + entry);
     const auto spec =
         factory.attr("gen_mubin_launcher_spec")("gemm", entry, source);
@@ -123,19 +106,11 @@ void Operator<Fp8GroupedGemm, Device::Type::kMoore, 16>::operator()(
       layout(experts), output(out);
   const mate::detail::TvmStreamGuard guard({kDLExtDev, a.device().index()},
                                            stream_);
-  const int64_t m = a.size(0), n = b.size(1), k = a.size(1);
   state_->kernel(
       tvm::ffi::String(state_->kernel_path), input.Get(), weight.Get(),
       output.Get(), mate::OptionalTensorView{input_scale.Get()},
       mate::OptionalTensorView{weight_scale.Get()}, mate::OptionalTensorView{},
-      mate::OptionalTensorView{layout.Get()}, m, n, k, int64_t(b.size(0)),
-      int64_t{1}, int64_t{128}, int64_t(state_->num_mps), int64_t(a.stride(0)),
-      int64_t(a.stride(1)), int64_t(a.stride(0)) * m, int64_t(b.stride(1)),
-      int64_t(b.stride(2)), int64_t(b.stride(0)), int64_t(out.stride(0)),
-      int64_t(out.stride(0)) * m, int64_t(a_scale.size(0)),
-      int64_t(a_scale.size(1)), int64_t(a_scale.numel()),
-      int64_t(b_scale.size(1)), int64_t(b_scale.size(2)),
-      int64_t(b_scale.numel()), m, mate::OptionalTensorView{},
-      int64_t(state_->num_mps), mate::OptionalTensorView{});
+      mate::OptionalTensorView{layout.Get()}, mate::OptionalTensorView{},
+      mate::OptionalTensorView{}, int64_t(state_->num_mps));
 }
 }  // namespace infini::ops

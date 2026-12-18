@@ -10,7 +10,7 @@ def test_fp8_mqa_query_infinilm(device, implementation_index):
     projection = torch.tensor([[2.0, 0.0], [3.0, 0.0]], device=device)[:, :1]
     query = torch.empty(4, 1, 128, dtype=torch.uint8, device=device)
     weights = torch.empty(4, 1, device=device)
-    infini.ops.fp8_mqa_query_infinilm(
+    infini.ops._deepseek_v4.fp8_mqa_query_infinilm(
         x.to(device),
         torch.tensor([0, 1], device=device),
         torch.tensor([[1.0, 0.0], [0.0, 1.0]], device=device),

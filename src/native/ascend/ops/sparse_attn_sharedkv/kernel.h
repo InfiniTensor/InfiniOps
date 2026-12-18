@@ -80,7 +80,9 @@ class Operator<SparseAttnSharedkv, Device::Type::kAscend, 0>
             ori_kv_stride, cmp_kv_stride, ori_win_left, ori_win_right, layout_q,
             layout_kv, return_softmax_lse, output, softmax_lse),
         output_cache_(output),
-        lse_cache_(softmax_lse),
+        lse_cache_(softmax_lse && softmax_lse->numel()
+                       ? ascend::AclTensorCache(*softmax_lse)
+                       : ascend::AclTensorCache({0}, ACL_FLOAT, nullptr)),
         q_cache_(q),
         ori_kv_cache_(ori_kv),
         cmp_kv_cache_(cmp_kv),
@@ -96,6 +98,7 @@ class Operator<SparseAttnSharedkv, Device::Type::kAscend, 0>
         sinks_cache_(sinks),
         metadata_cache_(metadata),
         t_output_(output_cache_.get(output.data())),
+        t_lse_(lse_cache_.get(softmax_lse ? softmax_lse->data() : nullptr)),
         t_q_(q_cache_.get(const_cast<void*>(q.data()))),
         softmax_scale_(softmax_scale),
         cmp_ratio_(cmp_ratio),
@@ -129,7 +132,7 @@ class Operator<SparseAttnSharedkv, Device::Type::kAscend, 0>
             cmp_mask_mode_, ori_kv_stride_, cmp_kv_stride_, ori_win_left_,
             ori_win_right_, const_cast<char*>(layout_q_.c_str()),
             const_cast<char*>(layout_kv_.c_str()), return_softmax_lse_,
-            t_output_, lse_cache_.get(), &workspace_size_, &executor_),
+            t_output_, t_lse_, &workspace_size_, &executor_),
         "SparseAttnSharedkv workspace query");
     ascend::CheckAcl(aclSetAclOpExecutorRepeatable(executor_),
                      "SparseAttnSharedkv repeatable executor");
@@ -191,7 +194,11 @@ class Operator<SparseAttnSharedkv, Device::Type::kAscend, 0>
     ascend::CheckAcl(
         AclSetOutputTensorAddr(executor_, 0, t_output_, output.data()),
         "SparseAttnSharedkv output");
-    lse_cache_.BindOutput(executor_, 1, softmax_lse);
+    // CANN requires an empty FP32 output descriptor even when LSE is disabled.
+    ascend::CheckAcl(
+        AclSetOutputTensorAddr(executor_, 1, t_lse_,
+                               softmax_lse ? softmax_lse->data() : nullptr),
+        "SparseAttnSharedkv lse");
     auto stream = static_cast<aclrtStream>(stream_);
     auto& arena = ascend::GetWorkspacePool().Ensure(stream, workspace_size_,
                                                     "sparse_attn_sharedkv");
@@ -212,7 +219,7 @@ class Operator<SparseAttnSharedkv, Device::Type::kAscend, 0>
 
   mutable ascend::AclTensorCache output_cache_;
 
-  ascend::OptionalTensor lse_cache_;
+  ascend::AclTensorCache lse_cache_;
 
   mutable ascend::AclTensorCache q_cache_;
 
@@ -242,6 +249,7 @@ class Operator<SparseAttnSharedkv, Device::Type::kAscend, 0>
 
   ascend::OptionalTensor metadata_cache_;
 
+  aclTensor* t_lse_{nullptr};
   aclTensor* t_output_{nullptr};
 
   aclTensor* t_q_{nullptr};

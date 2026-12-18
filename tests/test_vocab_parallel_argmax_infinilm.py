@@ -17,7 +17,7 @@ def test_vocab_parallel_argmax_infinilm(device, implementation_index):
     total = torch.zeros_like(pairs)
 
     for rank, shard in enumerate(logits.chunk(2, dim=1)):
-        infini.ops.vocab_parallel_argmax_infinilm(
+        infini.ops._deepseek_v4.vocab_parallel_argmax_infinilm(
             shard.contiguous().to(device),
             shard.argmax(1).to(device),
             rank,
@@ -26,5 +26,5 @@ def test_vocab_parallel_argmax_infinilm(device, implementation_index):
         )
         total.add_(pairs)
 
-    infini.ops.vocab_parallel_argmax_infinilm(total, 2, out, **kwargs)
+    infini.ops._deepseek_v4.vocab_parallel_argmax_infinilm(total, 2, out, **kwargs)
     torch.testing.assert_close(out.cpu(), logits.argmax(1))

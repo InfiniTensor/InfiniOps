@@ -479,6 +479,12 @@ if(WITH_ILUVATAR)
     set(ILUVATAR_CUDA_FLAGS
         "--cuda-gpu-arch=${ILUVATAR_ARCH};-fPIC;-Wno-error=unused-variable;-Wno-error=unused-private-field;-Wno-unused-variable;-std=c++17;--cuda-path=/usr/local/corex;-x;ivcore"
         CACHE STRING "Iluvatar CUDA compiler flags")
+    # The CoreX custom commands do not inherit CMAKE_CXX_FLAGS_RELEASE.
+    # Preserve an explicit optimization level supplied by the caller.
+    if(ILUVATAR_DSV4_CUINFER AND CMAKE_BUILD_TYPE STREQUAL "Release"
+       AND NOT "${ILUVATAR_CUDA_FLAGS}" MATCHES "(^|;)-O([0-3sgz]|fast)?(;|$)")
+        list(APPEND ILUVATAR_CUDA_FLAGS -O3)
+    endif()
     message(STATUS "Iluvatar: CUDA compiler ${ILUVATAR_CUDA_COMPILER}, arch ${ILUVATAR_ARCH}")
     find_package(CUDAToolkit REQUIRED)
 endif()

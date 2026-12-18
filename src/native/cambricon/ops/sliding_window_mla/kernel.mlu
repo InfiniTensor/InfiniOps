@@ -1,0 +1,958 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/single_query_cached_kv_attn/kernel.h"
+#include "native/cambricon/ops/sliding_window_mla/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+constexpr size_t kReduceChunk = 32;
+constexpr size_t kMaxRopePairs = 64;
+
+struct SwaRopeFreqs {
+  float v[kMaxRopePairs];
+};
+
+constexpr float kNegInf = -1.0e30f;
+
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+
+template <typename T>
+__mlu_device__ void convert_to_float(float* dst, const T* src, size_t count) {
+  if constexpr (std::is_same_v<T, half>) {
+    __bang_half2float(dst, src, count);
+  } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+    __bang_bfloat162float(dst, src, count);
+  } else {
+    __memcpy(dst, src, count * sizeof(float), NRAM2NRAM);
+  }
+}
+
+template <typename T>
+__mlu_device__ void convert_from_float(T* dst, const float* src, size_t count) {
+  if constexpr (std::is_same_v<T, half>) {
+    __bang_float2half(dst, src, count);
+  } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+    __bang_float2bfloat16(dst, src, count);
+  } else {
+    __memcpy(dst, src, count * sizeof(float), NRAM2NRAM);
+  }
+}
+
+template <typename T>
+__mlu_device__ float to_float(T value) {
+  if constexpr (std::is_same_v<T, half>) {
+    return __half2float(value);
+  } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+    return __bfloat162float(value);
+  } else {
+    return static_cast<float>(value);
+  }
+}
+
+template <typename PosT>
+__mlu_device__ int64_t read_pos(const void* positions, size_t idx) {
+  return static_cast<int64_t>(reinterpret_cast<const PosT*>(positions)[idx]);
+}
+
+__mlu_device__ size_t min_count(size_t left, size_t right) {
+  return left < right ? left : right;
+}
+
+template <typename T, typename SinkT, typename QPosT, typename KPosT>
+__mlu_global__ void swaPrefillKernel(
+    T* y, const T* q, const T* k, const SinkT* attn_sink,
+    const void* query_positions, const void* key_positions, size_t batch_size,
+    size_t query_len, size_t num_heads, size_t key_len, size_t num_kv_heads,
+    size_t head_dim, float softmax_scale, size_t window, size_t rope_dim,
+    SwaRopeFreqs inverse_freq) {
+  const size_t rows = batch_size * query_len * num_heads;
+  const size_t remaining_tasks = rows % taskDim;
+  const size_t base_tasks = rows / taskDim;
+  const size_t actual_tasks = base_tasks + (taskId < remaining_tasks ? 1 : 0);
+  const size_t task_start = taskId < remaining_tasks
+                                ? taskId * (base_tasks + 1)
+                                : remaining_tasks * (base_tasks + 1) +
+                                      (taskId - remaining_tasks) * base_tasks;
+
+  // Every vector instruction on MLU needs 128-byte aligned NRAM operands.
+  // Lay the buffers out with explicit alignment; the previous layout put all
+  // float buffers right behind a 2-byte sink and was misaligned.
+  auto align128 = [](size_t bytes) { return (bytes + 127) / 128 * 128; };
+  char* base = reinterpret_cast<char*>(
+      (reinterpret_cast<size_t>(nram_buffer) + 127) & ~size_t(127));
+  T* q_cache = reinterpret_cast<T*>(base);
+  T* k_cache = reinterpret_cast<T*>(base + align128(head_dim * sizeof(T)));
+  SinkT* sink_cache =
+      reinterpret_cast<SinkT*>(base + 2 * align128(head_dim * sizeof(T)));
+  KPosT* kpos_cache = reinterpret_cast<KPosT*>(
+      base + 2 * align128(head_dim * sizeof(T)) + align128(sizeof(SinkT)));
+  float* q_float = reinterpret_cast<float*>(
+      base + 2 * align128(head_dim * sizeof(T)) + align128(sizeof(SinkT)) +
+      align128(key_len * sizeof(KPosT)));
+  float* k_float = q_float + align128(head_dim * sizeof(float)) / sizeof(float);
+  float* logits = k_float + align128(head_dim * sizeof(float)) / sizeof(float);
+  float* out_float = logits + align128(key_len * sizeof(float)) / sizeof(float);
+  float* temp = out_float + align128(head_dim * sizeof(float)) / sizeof(float);
+  float* angle = temp + align128(head_dim * sizeof(float)) / sizeof(float);
+  float* cos_cache =
+      angle + align128((rope_dim / 2) * sizeof(float)) / sizeof(float);
+  float* sin_cache =
+      cos_cache + align128((rope_dim / 2) * sizeof(float)) / sizeof(float);
+  const size_t padded_key_len =
+      align128(key_len * sizeof(float)) / sizeof(float);
+
+  for (size_t task_idx = 0; task_idx < actual_tasks; ++task_idx) {
+    const size_t row = task_start + task_idx;
+    const size_t h = row % num_heads;
+    const size_t tmp = row / num_heads;
+    const size_t tq = tmp % query_len;
+    const size_t b = tmp / query_len;
+    const size_t kv_head = h / (num_heads / num_kv_heads);
+    const int64_t q_pos = read_pos<QPosT>(query_positions, tq);
+    const int64_t lower = q_pos - static_cast<int64_t>(window);
+
+    const size_t q_base = ((b * query_len + tq) * num_heads + h) * head_dim;
+    const size_t k_base = (b * key_len * num_kv_heads + kv_head) * head_dim;
+
+    __memcpy(q_cache, q + q_base, head_dim * sizeof(T), GDRAM2NRAM);
+    convert_to_float<T>(q_float, q_cache, head_dim);
+    __memcpy(sink_cache, attn_sink + h, sizeof(SinkT), GDRAM2NRAM);
+    const float sink_value = to_float<SinkT>(sink_cache[0]);
+    __memcpy(kpos_cache, key_positions, key_len * sizeof(KPosT), GDRAM2NRAM);
+
+    float row_max = sink_value;
+    for (size_t j = 0; j < key_len; ++j) {
+      const int64_t k_pos = static_cast<int64_t>(kpos_cache[j]);
+      const bool valid = k_pos <= q_pos && k_pos > lower;
+      if (!valid) {
+        logits[j] = kNegInf;
+        continue;
+      }
+      const size_t k_offset = k_base + j * num_kv_heads * head_dim;
+      __memcpy(k_cache, k + k_offset, head_dim * sizeof(T), GDRAM2NRAM);
+      convert_to_float<T>(k_float, k_cache, head_dim);
+      __bang_mul(temp, q_float, k_float, head_dim);
+      float dot = 0.0f;
+      for (size_t offset = 0; offset < head_dim; offset += kReduceChunk) {
+        const size_t count = min_count(kReduceChunk, head_dim - offset);
+        __bang_reduce_sum(angle, temp + offset, count);
+        dot += angle[0];
+      }
+      const float logit = dot * softmax_scale;
+      logits[j] = logit;
+      row_max = row_max > logit ? row_max : logit;
+    }
+
+    // Vector instructions work on 128-byte granularity, so the tail of the
+    // logits buffer beyond key_len would otherwise contribute uninitialized
+    // values to the softmax denominator. Mask it and reduce over the padded
+    // size.
+    for (size_t j = key_len; j < padded_key_len; ++j) {
+      logits[j] = kNegInf;
+    }
+    __bang_sub_scalar(logits, logits, row_max, padded_key_len);
+    __bang_active_exp(logits, logits, padded_key_len);
+    float denom = expf(sink_value - row_max);
+    for (size_t offset = 0; offset < padded_key_len; offset += kReduceChunk) {
+      const size_t count = min_count(kReduceChunk, padded_key_len - offset);
+      __bang_reduce_sum(angle, logits + offset, count);
+      denom += angle[0];
+    }
+    const float inv_denom = denom > 0.0f ? 1.0f / denom : 0.0f;
+
+    __bang_write_value(out_float, head_dim, 0.0f);
+    for (size_t j = 0; j < key_len; ++j) {
+      if (logits[j] <= 0.0f) {
+        continue;
+      }
+      const size_t k_offset = k_base + j * num_kv_heads * head_dim;
+      __memcpy(k_cache, k + k_offset, head_dim * sizeof(T), GDRAM2NRAM);
+      convert_to_float<T>(k_float, k_cache, head_dim);
+      const float prob = logits[j] * inv_denom;
+      __bang_mul_scalar(temp, k_float, prob, head_dim);
+      __bang_add(out_float, out_float, temp, head_dim);
+    }
+
+    const size_t rope_pairs = rope_dim / 2;
+    if (rope_pairs > 0) {
+      for (size_t pair = 0; pair < rope_pairs; ++pair) {
+        angle[pair] = inverse_freq.v[pair];
+      }
+      __bang_mul_scalar(angle, angle, static_cast<float>(q_pos), rope_pairs);
+      __bang_cos(cos_cache, angle, rope_pairs);
+      __bang_sin(sin_cache, angle, rope_pairs);
+      __bang_mul_scalar(sin_cache, sin_cache, -1.0f, rope_pairs);
+
+      const size_t pass_dim = head_dim - rope_dim;
+      for (size_t pair = 0; pair < rope_pairs; ++pair) {
+        const size_t even = pass_dim + 2 * pair;
+        const size_t odd = even + 1;
+        const float out_even = out_float[even];
+        const float out_odd = out_float[odd];
+        out_float[even] =
+            out_even * cos_cache[pair] - out_odd * sin_cache[pair];
+        out_float[odd] = out_odd * cos_cache[pair] + out_even * sin_cache[pair];
+      }
+    }
+
+    convert_from_float<T>(q_cache, out_float, head_dim);
+    __memcpy(y + q_base, q_cache, head_dim * sizeof(T), NRAM2GDRAM);
+  }
+}
+
+template <typename T, typename SinkT, typename QPosT, typename KPosT>
+void launch_swa_prefill_union(
+    int core_per_cluster, int cluster_count, cnrtQueue_t queue, void* y,
+    const void* q, const void* k, const void* attn_sink,
+    const void* query_positions, const void* key_positions, size_t batch_size,
+    size_t query_len, size_t num_heads, size_t key_len, size_t num_kv_heads,
+    size_t head_dim, float softmax_scale, size_t window, size_t rope_dim,
+    const SwaRopeFreqs& inverse_freq) {
+  cnrtDim3_t kernel_dim;
+  cnrtFunctionType_t kernel_type;
+  kernel_dim.x = core_per_cluster;
+  kernel_dim.y = cluster_count;
+  kernel_dim.z = 1;
+  kernel_type = cnrtFuncTypeUnion1;
+  swaPrefillKernel<T, SinkT, QPosT, KPosT><<<kernel_dim, kernel_type, queue>>>(
+      reinterpret_cast<T*>(y), reinterpret_cast<const T*>(q),
+      reinterpret_cast<const T*>(k), reinterpret_cast<const SinkT*>(attn_sink),
+      query_positions, key_positions, batch_size, query_len, num_heads, key_len,
+      num_kv_heads, head_dim, softmax_scale, window, rope_dim, inverse_freq);
+}
+
+// ---------------------------------------------------------------------------
+// Sliding-window attention for contiguous positions.
+// Contract: the keys of a batch entry are the `key_len` positions that end at
+// the last query position (key row j is at position q_last - key_len + 1 + j)
+// and the queries of a block are consecutive. A query therefore only needs the
+// last `window` key rows: no position array is scanned and the work no longer
+// grows with the prompt length. One core owns (batch, head, a block of up to
+// kMaxQBlock consecutive queries). The key rows of the block are streamed in
+// tiles; for every key the vector instructions of all queries of the block are
+// issued level by level so that independent ops pipeline instead of waiting on
+// each other's latency. Note: __bang_reduce_sum emits one partial sum per 32
+// elements (dst[0], dst[32],
+// ...), so rows are folded down to 32 elements before it is used.
+// ---------------------------------------------------------------------------
+constexpr size_t kMaxQBlock = 16;
+
+__attribute__((noinline)) __mlu_device__ size_t swaAlign128(size_t bytes) {
+  return (bytes + 127) / 128 * 128;
+}
+
+struct PagedSwa {
+  const void* values;
+  const int32_t* block_tables;
+  size_t table_width;
+  size_t num_pages;
+  size_t page_size;
+};
+
+template <typename T>
+__mlu_device__ void read_paged_swa_tile(T* tile, const T* cache,
+                                        const PagedSwa& paged,
+                                        int32_t first_page, int32_t second_page,
+                                        size_t offset, size_t count,
+                                        size_t dim) {
+  const auto page = offset < paged.page_size ? first_page : second_page;
+  const size_t row = offset % paged.page_size;
+  const size_t first_count = min_count(count, paged.page_size - row);
+  __memcpy(tile, cache + (page * paged.page_size + row) * dim,
+           first_count * dim * sizeof(T), GDRAM2NRAM);
+  if (first_count < count) {
+    __memcpy(tile + first_count * dim,
+             cache + second_page * paged.page_size * dim,
+             (count - first_count) * dim * sizeof(T), GDRAM2NRAM);
+  }
+}
+
+template <class Length>
+__mlu_global__ void pagedMlaTensorCore(bfloat16_t* out, const bfloat16_t* q,
+                                       const bfloat16_t* k, const float* sink,
+                                       const Length* context_lens,
+                                       size_t batches, size_t heads,
+                                       size_t window, float scale,
+                                       size_t rope_pairs, SwaRopeFreqs rope,
+                                       PagedSwa paged) {
+  constexpr size_t H = 4, D = 512, W = 128, K = 64;
+  if (coreId == 0x80) return;
+  __nram__ bfloat16_t query[H * D];
+  __nram__ bfloat16_t cache_rows[W * D];
+  __nram__ bfloat16_t transposed[K * D];
+  __nram__ bfloat16_t probs_hi[H * K];
+  __nram__ bfloat16_t probs_lo[H * K];
+  __nram__ float scores[H * W];
+  __nram__ float tile_scores[H * K];
+  __nram__ float sums[H * D];
+  __nram__ float values[H * D];
+  __nram__ float scratch[W];
+  __nram__ float reduced[32];
+  __nram__ float maximum[32];
+  __nram__ float rope_freq[32];
+  __nram__ float angle[32];
+  __nram__ float cosine[32];
+  __nram__ float sine[32];
+  __nram__ float bias[32];
+  __wram__ bfloat16_t matrix[K * D];
+  const auto* value_cache = static_cast<const bfloat16_t*>(paged.values);
+  for (size_t t = 0; t < rope_pairs; ++t) rope_freq[t] = rope.v[t];
+
+  for (size_t task = taskId; task < batches * (heads / H); task += taskDim) {
+    const size_t batch = task / (heads / H);
+    const size_t head = (task % (heads / H)) * H;
+    const size_t output_offset = (batch * heads + head) * D;
+    const int64_t length = context_lens[batch];
+    if (length <= 0 || static_cast<uint64_t>(length - 1) / paged.page_size >=
+                           paged.table_width) {
+      __bang_write_value(query, H * D, bfloat16_t{});
+      __memcpy(out + output_offset, query, sizeof(query), NRAM2GDRAM);
+      continue;
+    }
+    const size_t count = min_count(static_cast<size_t>(length), window);
+    const size_t first_position = length - count;
+    const auto* blocks = paged.block_tables + batch * paged.table_width;
+    const int32_t first_page = blocks[first_position / paged.page_size];
+    const int32_t second_page = blocks[(length - 1) / paged.page_size];
+    if (first_page < 0 || static_cast<size_t>(first_page) >= paged.num_pages ||
+        second_page < 0 ||
+        static_cast<size_t>(second_page) >= paged.num_pages) {
+      __bang_write_value(query, H * D, bfloat16_t{});
+      __memcpy(out + output_offset, query, sizeof(query), NRAM2GDRAM);
+      continue;
+    }
+
+    const size_t offset = first_position % paged.page_size;
+    const size_t padded = (count + K - 1) / K * K;
+    read_paged_swa_tile(cache_rows, k, paged, first_page, second_page, offset,
+                        count, D);
+    if (count < padded) {
+      __bang_write_value(cache_rows + count * D, (padded - count) * D,
+                         bfloat16_t{});
+    }
+    __memcpy(query, q + output_offset, sizeof(query), GDRAM2NRAM);
+    __bang_write_value(scores, H * W, -1.0e30f);
+    for (size_t tile = 0; tile < padded; tile += K) {
+      __bang_reshape_filter(matrix, cache_rows + tile * D, K, 1, 1, D,
+                            NRAM2WRAM);
+      __bang_matmul(tile_scores, query, matrix, H, D, K);
+      __bang_mul_scalar(tile_scores, tile_scores, scale, H * K);
+      const size_t valid = min_count(count - tile, K);
+      for (size_t h = 0; h < H; ++h) {
+        __memcpy(scores + h * W + tile, tile_scores + h * K,
+                 valid * sizeof(float), NRAM2NRAM);
+      }
+    }
+
+    if (sink) __memcpy(bias, sink + head, H * sizeof(float), GDRAM2NRAM);
+    for (size_t h = 0; h < H; ++h) {
+      float* row = scores + h * W;
+      __bang_argmax(maximum, row, W);
+      __sync_compute();
+      const float sink_value = sink ? bias[h] : -1.0e30f;
+      const float row_max = maximum[0] > sink_value ? maximum[0] : sink_value;
+      __bang_sub_scalar(row, row, row_max, W);
+      __bang_active_exp(row, row, W);
+      __bang_add(scratch, row, row + 64, 64);
+      __bang_add(scratch, scratch, scratch + 32, 32);
+      __bang_reduce_sum(reduced, scratch, 32);
+      __sync_compute();
+      const float inverse =
+          1.0f / (reduced[0] + (sink ? expf(sink_value - row_max) : 0.0f));
+      __bang_mul_scalar(row, row, inverse, W);
+    }
+
+    if (value_cache != k) {
+      read_paged_swa_tile(cache_rows, value_cache, paged, first_page,
+                          second_page, offset, count, D);
+      if (count < padded) {
+        __bang_write_value(cache_rows + count * D, (padded - count) * D,
+                           bfloat16_t{});
+      }
+    }
+    __bang_write_value(sums, H * D, 0.0f);
+    for (size_t tile = 0; tile < padded; tile += K) {
+      __bang_transpose(transposed, cache_rows + tile * D, K, D);
+      __bang_reshape_filter(matrix, transposed, D, 1, 1, K, NRAM2WRAM);
+      for (size_t h = 0; h < H; ++h) {
+        const float* row = scores + h * W + tile;
+        __bang_float2bfloat16(probs_hi + h * K, row, K);
+        __bang_bfloat162float(scratch, probs_hi + h * K, K);
+        __bang_sub(scratch, row, scratch, K);
+        __bang_float2bfloat16(probs_lo + h * K, scratch, K);
+      }
+      // Recover FP32 softmax precision with the high BF16 part and its
+      // residual.
+      __bang_matmul(values, probs_hi, matrix, H, K, D);
+      __bang_add(sums, sums, values, H * D);
+      __bang_matmul(values, probs_lo, matrix, H, K, D);
+      __bang_add(sums, sums, values, H * D);
+    }
+
+    if (rope_pairs != 0) {
+      __bang_mul_scalar(angle, rope_freq, static_cast<float>(length - 1),
+                        rope_pairs);
+      __bang_cos(cosine, angle, rope_pairs);
+      __bang_sin(sine, angle, rope_pairs);
+      __sync_compute();
+      for (size_t h = 0; h < H; ++h) {
+        for (size_t pair = 0; pair < rope_pairs; ++pair) {
+          const size_t e = h * D + D - 2 * rope_pairs + 2 * pair;
+          const float even = sums[e], odd = sums[e + 1];
+          sums[e] = even * cosine[pair] + odd * sine[pair];
+          sums[e + 1] = odd * cosine[pair] - even * sine[pair];
+        }
+      }
+    }
+    __bang_float2bfloat16(query, sums, H * D);
+    __memcpy(out + output_offset, query, sizeof(query), NRAM2GDRAM);
+  }
+}
+
+template <typename T, typename SinkT, typename QPosT, bool paged_cache = false>
+__mlu_global__ void swaWindowAttnKernel(
+    T* y, const T* q, const T* k, const SinkT* attn_sink,
+    const QPosT* query_positions, size_t batch_size, size_t query_len,
+    size_t num_heads, size_t key_len, size_t num_kv_heads, size_t head_dim,
+    float softmax_scale, size_t window, size_t rope_dim, SwaRopeFreqs rope,
+    bool per_request_decode, PagedSwa paged) {
+  const size_t dim = head_dim;
+  const size_t kv_stride = num_kv_heads * dim;
+  const size_t rope_pairs = rope_dim / 2;
+  const size_t window_eff = window == 0 ? key_len : window;
+
+  // Pick the query block so that all per-query buffers plus one key tile fit in
+  // NRAM for any head_dim / window.
+  size_t qb = paged_cache ? 1 : kMaxQBlock;
+  size_t lstride = 128;
+  size_t scratch_len = dim;
+  size_t kt = 32;
+  for (;;) {
+    const size_t max_keys =
+        (window_eff + qb - 1) < key_len ? (window_eff + qb - 1) : key_len;
+    lstride = (max_keys + 127) / 128 * 128;
+    if (lstride < 128) {
+      lstride = 128;
+    }
+    scratch_len = dim > lstride ? dim : lstride;
+    const size_t fixed_bytes = (5 * qb * dim + qb * 32 + qb * lstride +
+                                lstride + 2 * scratch_len + dim) *
+                                   4 +
+                               4 * kMaxRopePairs * 4 + 4 * 128 +
+                               dim * sizeof(T);
+    kt = 32;
+    while (kt > 1 && fixed_bytes + kt * dim * sizeof(T) > NRAM_MAX_SIZE) {
+      kt /= 2;
+    }
+    if (qb == 1 || fixed_bytes + kt * dim * sizeof(T) <= NRAM_MAX_SIZE) {
+      break;
+    }
+    qb /= 2;
+  }
+
+  const size_t blocks_per_seq = (query_len + qb - 1) / qb;
+  const size_t tasks_per_batch = num_heads * blocks_per_seq;
+  const size_t total_tasks = batch_size * tasks_per_batch;
+  const size_t remaining_tasks = total_tasks % taskDim;
+  const size_t base_tasks = total_tasks / taskDim;
+  const size_t actual_tasks = base_tasks + (taskId < remaining_tasks ? 1 : 0);
+  if (actual_tasks == 0) {
+    return;
+  }
+  const size_t task_start = taskId < remaining_tasks
+                                ? taskId * (base_tasks + 1)
+                                : remaining_tasks * (base_tasks + 1) +
+                                      (taskId - remaining_tasks) * base_tasks;
+
+  char* base = reinterpret_cast<char*>(
+      (reinterpret_cast<size_t>(nram_buffer) + 127) & ~size_t(127));
+  size_t off = 0;
+  const size_t o_q_float = off;
+  off += swaAlign128(qb * dim * 4);
+  const size_t o_acc_a = off;
+  off += swaAlign128(qb * dim * 4);
+  const size_t o_acc_b = off;
+  off += swaAlign128(qb * dim * 4);
+  const size_t o_prod = off;
+  off += swaAlign128(qb * dim * 4);
+  const size_t o_level = off;
+  off += swaAlign128(qb * dim * 4);
+  const size_t o_red = off;
+  off += swaAlign128(qb * 32 * 4);
+  const size_t o_logits = off;
+  off += swaAlign128(qb * lstride * 4);
+  const size_t o_exps = off;
+  off += swaAlign128(lstride * 4);
+  const size_t o_scratch = off;
+  off += swaAlign128(2 * scratch_len * 4);
+  const size_t o_k_float = off;
+  off += swaAlign128(dim * 4);
+  const size_t o_k_tile = off;
+  off += swaAlign128(kt * dim * sizeof(T));
+  const size_t o_q_row = off;
+  off += swaAlign128(dim * sizeof(T));
+  const size_t o_sink = off;
+  off += swaAlign128(sizeof(SinkT));
+  const size_t o_rope = off;
+
+  float* q_float = reinterpret_cast<float*>(base + o_q_float);
+  float* acc_a = reinterpret_cast<float*>(base + o_acc_a);
+  float* acc_b = reinterpret_cast<float*>(base + o_acc_b);
+  float* prod = reinterpret_cast<float*>(base + o_prod);
+  float* level = reinterpret_cast<float*>(base + o_level);
+  float* red = reinterpret_cast<float*>(base + o_red);
+  float* logits = reinterpret_cast<float*>(base + o_logits);
+  float* exps = reinterpret_cast<float*>(base + o_exps);
+  float* scratch_a = reinterpret_cast<float*>(base + o_scratch);
+  float* scratch_b = scratch_a + scratch_len;
+  float* k_float = reinterpret_cast<float*>(base + o_k_float);
+  T* k_tile = reinterpret_cast<T*>(base + o_k_tile);
+  T* q_row = reinterpret_cast<T*>(base + o_q_row);
+  SinkT* sink_cache = reinterpret_cast<SinkT*>(base + o_sink);
+  float* cos_cache = reinterpret_cast<float*>(base + o_rope);
+  float* sin_cache = cos_cache + kMaxRopePairs;
+  float* angle = sin_cache + kMaxRopePairs;
+  float* inv_freq = angle + kMaxRopePairs;
+  // The paged single-query path uses two FP32 tiles. At D=512 and KT=32
+  // these and the key tile fit in 240 KiB even for FP32 inputs.
+  float* paged_tile = reinterpret_cast<float*>(
+      base + swaAlign128(o_rope + 4 * kMaxRopePairs * sizeof(float)));
+  float* paged_tile_transpose = paged_tile + kt * dim;
+  for (size_t pair = 0; pair < rope_pairs; ++pair) {
+    inv_freq[pair] = rope.v[pair];
+  }
+
+  for (size_t task_idx = 0; task_idx < actual_tasks; ++task_idx) {
+    const size_t task = task_start + task_idx;
+    const size_t b = task / tasks_per_batch;
+    const size_t rest = task % tasks_per_batch;
+    const size_t h = rest / blocks_per_seq;
+    const size_t blk = rest % blocks_per_seq;
+    const size_t q0 = blk * qb;
+    const size_t nq = (query_len - q0) < qb ? (query_len - q0) : qb;
+    const size_t kv_head = h / (num_heads / num_kv_heads);
+    const auto* request_positions =
+        query_positions + (per_request_decode ? b : 0);
+    const int64_t position = request_positions[query_len - 1];
+    const int64_t last_pos =
+        paged_cache ? (position > 0 ? position - 1 : -1) : position;
+    if constexpr (paged_cache) {
+      if (last_pos < 0 || static_cast<uint64_t>(last_pos) / paged.page_size >=
+                              paged.table_width) {
+        __bang_write_value(q_row, dim, T{});
+        __memcpy(y + (b * num_heads + h) * dim, q_row, dim * sizeof(T),
+                 NRAM2GDRAM);
+        continue;
+      }
+    }
+    const size_t active_keys = per_request_decode && last_pos >= 0 &&
+                                       static_cast<uint64_t>(last_pos) < key_len
+                                   ? static_cast<size_t>(last_pos) + 1
+                                   : key_len;
+    const int64_t key_base_pos =
+        last_pos - static_cast<int64_t>(active_keys - 1);
+    int32_t first_page = 0, second_page = 0;
+    size_t first_offset = 0;
+    if constexpr (paged_cache) {
+      const auto* blocks = paged.block_tables + b * paged.table_width;
+      first_page = blocks[key_base_pos / paged.page_size];
+      second_page = blocks[last_pos / paged.page_size];
+      first_offset = key_base_pos % paged.page_size;
+      if (first_page < 0 ||
+          static_cast<size_t>(first_page) >= paged.num_pages ||
+          second_page < 0 ||
+          static_cast<size_t>(second_page) >= paged.num_pages) {
+        __bang_write_value(q_row, dim, T{});
+        __memcpy(y + (b * num_heads + h) * dim, q_row, dim * sizeof(T),
+                 NRAM2GDRAM);
+        continue;
+      }
+    }
+    const size_t k_base = (b * key_len * num_kv_heads + kv_head) * dim;
+
+    int64_t rel_first =
+        paged_cache
+            ? last_pos - key_base_pos
+            : static_cast<int64_t>(request_positions[q0]) - key_base_pos;
+    if (rel_first < 0) {
+      rel_first = 0;
+    }
+    int64_t rel_last = rel_first + static_cast<int64_t>(nq) - 1;
+    if (rel_last > static_cast<int64_t>(active_keys - 1)) {
+      rel_last = static_cast<int64_t>(active_keys - 1);
+    }
+    const size_t j_lo = rel_first + 1 > static_cast<int64_t>(window_eff)
+                            ? static_cast<size_t>(rel_first + 1) - window_eff
+                            : 0;
+    const size_t nk = static_cast<size_t>(rel_last) - j_lo + 1;
+
+    for (size_t i = 0; i < nq; ++i) {
+      const size_t q_base = ((b * query_len + q0 + i) * num_heads + h) * dim;
+      __memcpy(q_row, q + q_base, dim * sizeof(T), GDRAM2NRAM);
+      convert_to_float<T>(q_float + i * dim, q_row, dim);
+    }
+    for (size_t i = 0; i < nq; ++i) {
+      float* lrow = logits + i * lstride;
+      for (size_t j = 0; j < nk; ++j) {
+        lrow[j] = kNegInf;
+      }
+      for (size_t j = nk; j < lstride; ++j) {
+        lrow[j] = kNegInf;
+      }
+    }
+
+    // ---- scores ----
+    for (size_t jt = 0; jt < nk; jt += kt) {
+      const size_t kn = (nk - jt) < kt ? (nk - jt) : kt;
+      if constexpr (paged_cache) {
+        read_paged_swa_tile(k_tile, k, paged, first_page, second_page,
+                            first_offset + j_lo + jt, kn, dim);
+        if (kn < kt) {
+          __bang_write_value(k_tile + kn * dim, (kt - kn) * dim, T{});
+        }
+        convert_to_float<T>(paged_tile, k_tile, kt * dim);
+        __bang_cycle_mul(paged_tile, paged_tile, q_float, kt * dim, dim);
+        // Pool [key, D/32, 32] over D/32 and reduce the remaining lanes.
+        __bang_sumpool(paged_tile_transpose, paged_tile, 32, kt, dim / 32, 1,
+                       dim / 32);
+        __bang_transpose(paged_tile, paged_tile_transpose, kt, 32);
+        __bang_sumpool(paged_tile_transpose, paged_tile, kt, 1, 32, 1, 32);
+        __bang_mul_scalar(paged_tile_transpose, paged_tile_transpose,
+                          softmax_scale, kt);
+        __memcpy(logits + jt, paged_tile_transpose, kn * sizeof(float),
+                 NRAM2NRAM);
+        continue;
+      } else {
+        __memcpy(k_tile, k + k_base + (j_lo + jt) * kv_stride,
+                 kn * dim * sizeof(T), GDRAM2NRAM);
+      }
+      for (size_t jj = 0; jj < kn; ++jj) {
+        const size_t j = jt + jj;
+        convert_to_float<T>(k_float, k_tile + jj * dim, dim);
+        // Key at relative position pj is visible to queries pj <= rel_first + i
+        // < pj + window.
+        const int64_t pj = static_cast<int64_t>(j_lo + j);
+        const int64_t ilo = pj > rel_first ? pj - rel_first : 0;
+        const int64_t ihi =
+            pj + static_cast<int64_t>(window_eff) - rel_first - 1;
+        if (ihi < ilo) {
+          continue;
+        }
+        const size_t lo = static_cast<size_t>(ilo);
+        const size_t hi = static_cast<size_t>(ihi) < nq - 1
+                              ? static_cast<size_t>(ihi)
+                              : nq - 1;
+        for (size_t i = lo; i <= hi; ++i) {
+          __bang_mul(prod + i * dim, q_float + i * dim, k_float, dim);
+        }
+        size_t in_off = 0;
+        size_t len = dim;
+        while (len > 32) {
+          const size_t hlen = len / 2;
+          for (size_t i = lo; i <= hi; ++i) {
+            const float* src =
+                (len == dim) ? (prod + i * dim) : (level + i * dim + in_off);
+            __bang_add(level + i * dim + in_off + hlen, src, src + hlen, hlen);
+          }
+          in_off += hlen;
+          len = hlen;
+        }
+        for (size_t i = lo; i <= hi; ++i) {
+          __bang_reduce_sum(red + i * 32, level + i * dim + in_off, 32);
+        }
+        for (size_t i = lo; i <= hi; ++i) {
+          logits[i * lstride + j] = red[i * 32] * softmax_scale;
+        }
+      }
+    }
+
+    float sink_value = -std::numeric_limits<float>::infinity();
+    if (attn_sink != nullptr) {
+      __memcpy(sink_cache, attn_sink + h, sizeof(SinkT), GDRAM2NRAM);
+      sink_value = to_float<SinkT>(sink_cache[0]);
+    }
+
+    // ---- softmax with the sink as an extra logit ----
+    for (size_t i = 0; i < nq; ++i) {
+      float* lrow = logits + i * lstride;
+      const float* a = lrow;
+      float* b_buf = scratch_a;
+      size_t cur = lstride;
+      while (cur > 64) {
+        const size_t hlen = cur / 2;
+        __bang_maximum(b_buf, a, a + hlen, hlen);
+        a = b_buf;
+        b_buf = (b_buf == scratch_a) ? scratch_b : scratch_a;
+        cur = hlen;
+      }
+      float row_max = sink_value;
+      for (size_t x = 0; x < cur; ++x) {
+        if (a[x] > row_max) {
+          row_max = a[x];
+        }
+      }
+      __bang_sub_scalar(scratch_a, lrow, row_max, lstride);
+      __bang_active_exp(exps, scratch_a, lstride);
+      a = exps;
+      b_buf = scratch_a;
+      cur = lstride;
+      while (cur > 32) {
+        const size_t hlen = cur / 2;
+        __bang_add(b_buf, a, a + hlen, hlen);
+        a = b_buf;
+        b_buf = (b_buf == scratch_a) ? scratch_b : scratch_a;
+        cur = hlen;
+      }
+      __bang_reduce_sum(red, a, 32);
+      float denom = expf(sink_value - row_max) + red[0];
+      const float inv_denom = denom > 0.0f ? 1.0f / denom : 0.0f;
+      __bang_mul_scalar(lrow, exps, inv_denom, lstride);
+    }
+
+    // ---- weighted values: per-row accumulators ping-pong between acc_a /
+    // acc_b, tracked with a bitmask so no per-query array is touched in the
+    // loop ----
+    __bang_write_value(acc_a, qb * dim, 0.0f);
+    unsigned in_b = 0;
+    for (size_t jt = 0; jt < nk; jt += kt) {
+      const size_t kn = (nk - jt) < kt ? (nk - jt) : kt;
+      if constexpr (paged_cache) {
+        read_paged_swa_tile(k_tile, static_cast<const T*>(paged.values), paged,
+                            first_page, second_page, first_offset + j_lo + jt,
+                            kn, dim);
+        if (kn < kt) {
+          __bang_write_value(k_tile + kn * dim, (kt - kn) * dim, T{});
+        }
+        convert_to_float<T>(paged_tile, k_tile, kt * dim);
+        __bang_transpose(paged_tile_transpose, paged_tile, kt, dim);
+        __memcpy(scratch_a, logits + jt, kn * sizeof(float), NRAM2NRAM);
+        if (kn < kt) {
+          __bang_write_value(scratch_a + kn, kt - kn, 0.0f);
+        }
+        __bang_cycle_mul(paged_tile_transpose, paged_tile_transpose, scratch_a,
+                         dim * kt, kt);
+        __bang_transpose(paged_tile, paged_tile_transpose, dim, kt);
+        __bang_sumpool(k_float, paged_tile, dim, kt, 1, kt, 1);
+        __bang_add(acc_a, acc_a, k_float, dim);
+        continue;
+      } else {
+        __memcpy(k_tile, k + k_base + (j_lo + jt) * kv_stride,
+                 kn * dim * sizeof(T), GDRAM2NRAM);
+      }
+      for (size_t jj = 0; jj < kn; ++jj) {
+        const size_t j = jt + jj;
+        convert_to_float<T>(k_float, k_tile + jj * dim, dim);
+        const int64_t pj = static_cast<int64_t>(j_lo + j);
+        const int64_t ilo = pj > rel_first ? pj - rel_first : 0;
+        const int64_t ihi =
+            pj + static_cast<int64_t>(window_eff) - rel_first - 1;
+        if (ihi < ilo) {
+          continue;
+        }
+        const size_t lo = static_cast<size_t>(ilo);
+        const size_t hi = static_cast<size_t>(ihi) < nq - 1
+                              ? static_cast<size_t>(ihi)
+                              : nq - 1;
+        for (size_t i = lo; i <= hi; ++i) {
+          __bang_mul_scalar(prod + i * dim, k_float, logits[i * lstride + j],
+                            dim);
+        }
+        for (size_t i = lo; i <= hi; ++i) {
+          float* src =
+              ((in_b >> i) & 1u) ? (acc_b + i * dim) : (acc_a + i * dim);
+          float* dst =
+              ((in_b >> i) & 1u) ? (acc_a + i * dim) : (acc_b + i * dim);
+          __bang_add(dst, src, prod + i * dim, dim);
+        }
+        in_b ^= (((1u << (hi - lo + 1)) - 1u) << lo);
+      }
+    }
+
+    // ---- rotate the rope channels by the query position and store ----
+    for (size_t i = 0; i < nq; ++i) {
+      float* out = ((in_b >> i) & 1u) ? (acc_b + i * dim) : (acc_a + i * dim);
+      if (rope_pairs > 0) {
+        const float pos = paged_cache
+                              ? static_cast<float>(last_pos)
+                              : static_cast<float>(request_positions[q0 + i]);
+        __bang_mul_scalar(angle, inv_freq, pos, rope_pairs);
+        __bang_cos(cos_cache, angle, rope_pairs);
+        __bang_sin(sin_cache, angle, rope_pairs);
+        // The attention output is rotated back: x * cos + rotate_half(x) *
+        // (-sin), i.e. even' = e * c + o * s and odd' = o * c - e * s (same as
+        // the generic kernel).
+        const size_t pass_dim = dim - rope_dim;
+        for (size_t pair = 0; pair < rope_pairs; ++pair) {
+          const size_t even = pass_dim + 2 * pair;
+          const size_t odd = even + 1;
+          const float out_even = out[even];
+          const float out_odd = out[odd];
+          const float c = cos_cache[pair];
+          const float s = sin_cache[pair];
+          out[even] = out_even * c + out_odd * s;
+          out[odd] = out_odd * c - out_even * s;
+        }
+      }
+      convert_from_float<T>(q_row, out, dim);
+      const size_t q_base = ((b * query_len + q0 + i) * num_heads + h) * dim;
+      __memcpy(y + q_base, q_row, dim * sizeof(T), NRAM2GDRAM);
+    }
+  }
+}
+
+template <typename T, typename SinkT, typename QPosT>
+void launch_swa_window_attn(int core_per_cluster, int cluster_count,
+                            cnrtQueue_t queue, void* y, const void* q,
+                            const void* k, const void* attn_sink,
+                            const void* query_positions, size_t batch_size,
+                            size_t query_len, size_t num_heads, size_t key_len,
+                            size_t num_kv_heads, size_t head_dim,
+                            float softmax_scale, size_t window, size_t rope_dim,
+                            const SwaRopeFreqs& rope, bool per_request_decode) {
+  cnrtDim3_t kernel_dim;
+  cnrtFunctionType_t kernel_type;
+  kernel_dim.x = core_per_cluster;
+  kernel_dim.y = cluster_count;
+  kernel_dim.z = 1;
+  kernel_type = cnrtFuncTypeUnion1;
+  swaWindowAttnKernel<T, SinkT, QPosT><<<kernel_dim, kernel_type, queue>>>(
+      reinterpret_cast<T*>(y), reinterpret_cast<const T*>(q),
+      reinterpret_cast<const T*>(k), reinterpret_cast<const SinkT*>(attn_sink),
+      reinterpret_cast<const QPosT*>(query_positions), batch_size, query_len,
+      num_heads, key_len, num_kv_heads, head_dim, softmax_scale, window,
+      rope_dim, rope, per_request_decode, PagedSwa{});
+}
+
+template <typename T, typename SinkT, typename QPosT>
+void Launch(cnrtQueue_t queue, int cores, int clusters, const Tensor& q,
+            const Tensor& kv, const Tensor& sink, const Tensor& query_positions,
+            const std::optional<Tensor>& key_positions, size_t window,
+            float scale, size_t rope_dim, const SwaRopeFreqs& rope,
+            Tensor& out) {
+  if (!key_positions) {
+    launch_swa_window_attn<T, SinkT, QPosT>(
+        cores, clusters, queue, out.data(), q.data(), kv.data(), sink.data(),
+        query_positions.data(), q.size(0), q.size(1), q.size(2), kv.size(1),
+        kv.size(2), q.size(3), scale, window, rope_dim, rope,
+        query_positions.ndim() == 2);
+    return;
+  }
+
+  const auto launch_explicit = [&](auto position_type) {
+    using KPosT = decltype(position_type);
+    launch_swa_prefill_union<T, SinkT, QPosT, KPosT>(
+        cores, clusters, queue, out.data(), q.data(), kv.data(), sink.data(),
+        query_positions.data(), key_positions->data(), q.size(0), q.size(1),
+        q.size(2), kv.size(1), kv.size(2), q.size(3), scale, window, rope_dim,
+        rope);
+  };
+  if (key_positions->dtype() == DataType::kInt32)
+    launch_explicit(int32_t{});
+  else
+    launch_explicit(int64_t{});
+}
+
+}  // namespace
+
+void CambriconSlidingWindowMlaLaunch(
+    cnrtQueue_t queue, int cores, int clusters, const Tensor& q,
+    const Tensor& kv, const Tensor& sink, const Tensor& query_positions,
+    const std::optional<Tensor>& key_positions, int64_t window,
+    double softmax_scale, const std::vector<double>& inverse_frequencies,
+    Tensor& out) {
+  SwaRopeFreqs rope{};
+  std::copy(inverse_frequencies.begin(), inverse_frequencies.end(), rope.v);
+  const auto launch = [&](auto activation, auto sink_value) {
+    using T = decltype(activation);
+    using SinkT = decltype(sink_value);
+    const auto launch_by_position = [&](auto position_type) {
+      Launch<T, SinkT, decltype(position_type)>(
+          queue, cores, clusters, q, kv, sink, query_positions, key_positions,
+          window, softmax_scale, 2 * inverse_frequencies.size(), rope, out);
+    };
+    if (query_positions.dtype() == DataType::kInt32)
+      launch_by_position(int32_t{});
+    else
+      launch_by_position(int64_t{});
+  };
+  const auto launch_by_sink = [&](auto activation) {
+    if (sink.dtype() == DataType::kBFloat16)
+      launch(activation, bfloat16_t{});
+    else if (sink.dtype() == DataType::kFloat16)
+      launch(activation, half{});
+    else
+      launch(activation, float{});
+  };
+  if (q.dtype() == DataType::kBFloat16)
+    launch_by_sink(bfloat16_t{});
+  else if (q.dtype() == DataType::kFloat16)
+    launch_by_sink(half{});
+  else
+    launch_by_sink(float{});
+}
+
+void CambriconSingleQueryCachedKvAttnLaunch(
+    cnrtQueue_t queue, int cores, int clusters, const Tensor& q,
+    const Tensor& k_cache, const Tensor& v_cache, const Tensor& block_tables,
+    const Tensor& context_lens, int64_t windows_size_left, double softmax_scale,
+    const std::optional<Tensor>& learnable_sink,
+    const std::vector<double>& inverse_frequencies, Tensor& out) {
+  const cnrtDim3_t grid{static_cast<unsigned>(cores),
+                        static_cast<unsigned>(clusters), 1};
+  const PagedSwa paged{v_cache.data(),
+                       static_cast<const int32_t*>(block_tables.data()),
+                       block_tables.size(1), k_cache.size(0), k_cache.size(1)};
+  SwaRopeFreqs rope{};
+  std::copy(inverse_frequencies.begin(), inverse_frequencies.end(), rope.v);
+  const size_t window = static_cast<size_t>(windows_size_left) + 1;
+  const auto launch = [&](auto activation, auto length) {
+    using T = decltype(activation);
+    using Length = decltype(length);
+    swaWindowAttnKernel<T, float, Length, true>
+        <<<grid, cnrtFuncTypeUnion1, queue>>>(
+            static_cast<T*>(out.data()), static_cast<const T*>(q.data()),
+            static_cast<const T*>(k_cache.data()),
+            learnable_sink ? static_cast<const float*>(learnable_sink->data())
+                           : nullptr,
+            static_cast<const Length*>(context_lens.data()), q.size(0), 1,
+            q.size(2), window, 1, q.size(3), static_cast<float>(softmax_scale),
+            window, 2 * inverse_frequencies.size(), rope, true, paged);
+  };
+  if (q.dtype() == DataType::kBFloat16 && q.size(3) == 512 &&
+      q.size(2) % 4 == 0 && window <= 128) {
+    const auto* sink = learnable_sink
+                           ? static_cast<const float*>(learnable_sink->data())
+                           : nullptr;
+    const auto launch_tensor = [&](auto length) {
+      using Length = decltype(length);
+      pagedMlaTensorCore<Length><<<grid, cnrtFuncTypeUnion1, queue>>>(
+          static_cast<bfloat16_t*>(out.data()),
+          static_cast<const bfloat16_t*>(q.data()),
+          static_cast<const bfloat16_t*>(k_cache.data()), sink,
+          static_cast<const Length*>(context_lens.data()), q.size(0), q.size(2),
+          window, softmax_scale, inverse_frequencies.size(), rope, paged);
+    };
+    if (context_lens.dtype() == DataType::kInt32)
+      launch_tensor(int32_t{});
+    else
+      launch_tensor(int64_t{});
+    CNRT_CHECK(cnrtGetLastError());
+    return;
+  }
+  const auto launch_dtype = [&](auto activation) {
+    if (context_lens.dtype() == DataType::kInt32)
+      launch(activation, int32_t{});
+    else
+      launch(activation, int64_t{});
+  };
+  if (q.dtype() == DataType::kBFloat16)
+    launch_dtype(bfloat16_t{});
+  else if (q.dtype() == DataType::kFloat16)
+    launch_dtype(half{});
+  else
+    launch_dtype(float{});
+  CNRT_CHECK(cnrtGetLastError());
+}
+
+}  // namespace infini::ops

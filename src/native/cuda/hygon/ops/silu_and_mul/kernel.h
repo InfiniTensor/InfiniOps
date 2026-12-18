@@ -12,7 +12,6 @@ template<> class Operator<SiluAndMul,Device::Type::kHygon>
   bool capture_safe() const override { return true; }
 
   using CudaSiluAndMul<Runtime<Device::Type::kHygon>>::CudaSiluAndMul;
-  bool capture_safe() const override {return true;}
   void operator()(const Tensor input,Tensor out) const override {
     if(!output_size_)return;
     if(is_input_contiguous_ && is_out_contiguous_ && hidden_size_>0 &&

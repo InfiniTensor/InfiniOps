@@ -15,14 +15,14 @@ def test_speculative_decisions(device):
     bonus = torch.tensor([7, 9, 10], device=npu)
     tokens = torch.empty((3, 2), dtype=torch.int64, device=npu)
     counts = torch.empty(3, dtype=torch.int32, device=npu)
-    infini.ops.speculative_greedy_sample(
+    infini.ops._deepseek_v4.speculative_greedy_sample(
         draft, target, bonus, tokens, counts, stream=get_stream(npu)
     )
     assert tokens.tolist() == [[5, 7], [8, -1], [-1, -1]]
     assert counts.tolist() == [2, 1, 1]
     slots = torch.arange(6, device=npu)
     masked = torch.empty_like(slots)
-    infini.ops.speculative_mask_rejected_slots(
+    infini.ops._deepseek_v4.speculative_mask_rejected_slots(
         slots, counts, masked, stream=get_stream(npu)
     )
     assert masked.tolist() == [0, 1, 2, -1, 4, -1]
@@ -30,7 +30,7 @@ def test_speculative_decisions(device):
     offsets = torch.tensor([0, 2, 4, 6], dtype=torch.int32, device=npu)
     indices = torch.empty_like(counts)
     rejected = torch.empty_like(counts)
-    infini.ops.speculative_prepare_inputs(
+    infini.ops._deepseek_v4.speculative_prepare_inputs(
         cumulative, counts, offsets, indices, rejected, stream=get_stream(npu)
     )
     assert indices.tolist() == [1, 2, 4]

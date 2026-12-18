@@ -2,35 +2,14 @@
 #define INFINI_OPS_MOORE_BLOCK_QUANT_KERNEL_H_
 
 #include "base/block_quant.h"
-#include "native/cuda/moore/quantization.cuh"
+#include "group.cuh"
 
 namespace infini::ops {
 namespace moore_block_quant_detail {
 template <typename T, int GroupSize>
 __global__ void Quantize(const T* input, uint8_t* out, float* scales,
                          size_t groups) {
-  const size_t group =
-      static_cast<size_t>(blockIdx.x) * (blockDim.x / 32) + threadIdx.x / 32;
-  if (group >= groups) return;
-  const int lane = threadIdx.x % 32;
-  float values[GroupSize / 32];
-  float maximum = 0;
-#pragma unroll
-  for (int i = 0; i < GroupSize / 32; ++i) {
-    values[i] = Caster<Device::Type::kMoore>::Cast<float>(
-        input[group * GroupSize + lane + i * 32]);
-    maximum = fmaxf(maximum, fabsf(values[i]));
-  }
-  for (int offset = 16; offset; offset /= 2)
-    maximum = fmaxf(maximum, __shfl_xor_sync(0xffffffff, maximum, offset));
-  const float scale = moore_quantization_detail::PowerOfTwoScale(
-      fmaxf(maximum, 1e-4f) / 448.0f);
-  if (!lane) scales[group] = scale;
-#pragma unroll
-  for (int i = 0; i < GroupSize / 32; ++i) {
-    const float value = fminf(448.0f, fmaxf(-448.0f, values[i] / scale));
-    out[group * GroupSize + lane + i * 32] = __mt_fp8_e4m3(value).__x;
-  }
+  QuantizeGroup<T, GroupSize>(input, out, scales, groups, blockIdx.x);
 }
 }  // namespace moore_block_quant_detail
 

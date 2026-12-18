@@ -1,0 +1,204 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/combine_topk_swa_indices/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+__nram__ int32_t output_row[4096];
+__nram__ int32_t topk_row[4096];
+__nram__ int32_t pages_for_request[4096];
+
+__mlu_device__ int32_t page_slot(const int32_t* table, size_t column,
+                                 size_t page_size, size_t pages) {
+  const auto page = table[column / page_size];
+  return page >= 0 && static_cast<size_t>(page) < pages
+             ? static_cast<int32_t>(page * page_size + column % page_size)
+             : -1;
+}
+
+__nram__ uint32_t gather_offsets[1024];
+__nram__ uint32_t gathered_pages[1024];
+__nram__ uint32_t valid_indices[1024];
+__nram__ uint32_t valid_pages[1024];
+__nram__ int32_t physical_slots[1024];
+__nram__ int32_t compact_slots[1024];
+__nram__ float filter_mask[1024];
+
+__mlu_device__ size_t append_topk(size_t limit, size_t compressed_count,
+                                  size_t compressed_page, size_t pages,
+                                  size_t raw_capacity, size_t table_span) {
+  const auto* logical = reinterpret_cast<const uint32_t*>(topk_row);
+  __bang_lt_scalar(valid_indices, logical,
+                   static_cast<uint32_t>(compressed_count), limit);
+  __bang_srl(gather_offsets, logical, 6, limit);
+  __bang_band_scalar(gather_offsets, gather_offsets,
+                     static_cast<uint32_t>(table_span - 1), limit);
+  __bang_sll(gather_offsets, gather_offsets, 2, limit);
+  __gather(gathered_pages, pages_for_request, gather_offsets, sizeof(int32_t),
+           NRAM2NRAM, sizeof(int32_t), limit);
+  __bang_lt_scalar(valid_pages, gathered_pages, static_cast<uint32_t>(pages),
+                   limit);
+  __bang_band(valid_indices, valid_indices, valid_pages, limit);
+  __bang_band_scalar(physical_slots, topk_row,
+                     static_cast<int32_t>(compressed_page - 1), limit);
+  auto* page_ids = reinterpret_cast<int32_t*>(gathered_pages);
+  __bang_mul_scalar(page_ids, page_ids, static_cast<int32_t>(compressed_page),
+                    limit);
+  __bang_add(physical_slots, physical_slots, page_ids, limit);
+  __bang_add_scalar(physical_slots, physical_slots,
+                    static_cast<int32_t>(raw_capacity), limit);
+  __bang_int322float(filter_mask,
+                     reinterpret_cast<const int32_t*>(valid_indices), limit, 0);
+  const auto count = __bang_filter(
+      reinterpret_cast<float*>(compact_slots),
+      reinterpret_cast<const float*>(physical_slots), filter_mask, limit);
+  if (count) {
+    __memcpy(output_row, compact_slots, count * sizeof(int32_t), NRAM2NRAM);
+  }
+  return count;
+}
+
+// Physical slots form a consecutive run inside each valid page. Collect
+// whole spans, preserving the filter and page order at window boundaries.
+__nram__ int32_t ramp[128];
+__nram__ int32_t slots_tile[128];
+
+__mlu_device__ size_t append_range(size_t count, const int32_t* table,
+                                   size_t start, size_t end, size_t page_size,
+                                   size_t pages, size_t base) {
+  while (start < end) {
+    const auto page = table[start / page_size];
+    const auto offset = start % page_size;
+    const auto span = page_size - offset;
+    const auto size = span < end - start ? span : end - start;
+    if (page >= 0 && static_cast<size_t>(page) < pages) {
+      const auto first = base + page * page_size + offset;
+      for (size_t i = 0; i < size; i += 128) {
+        const auto n = size - i < 128 ? size - i : 128;
+        __bang_add_scalar(slots_tile, ramp, static_cast<int32_t>(first + i),
+                          ((n + 31) / 32) * 32);
+        __memcpy(output_row + count, slots_tile, n * sizeof(int32_t), NRAM2NRAM);
+        count += n;
+      }
+    }
+    start += size;
+  }
+  return count;
+}
+
+template <typename Position>
+__mlu_global__ void combine_indices(
+    const int32_t* topk, const int32_t* offsets, const Position* positions,
+    const int32_t* blocks, int32_t* out, int32_t* lengths, int32_t* slots,
+    size_t rows, size_t requests, size_t table_width, size_t pages,
+    size_t page_size, size_t window, size_t ratio, size_t width,
+    size_t topk_width) {
+  const auto compressed_page = page_size / ratio;
+  const auto raw_capacity = pages * page_size;
+  if (taskId >= rows) return;
+  for (int i = 0; i < 32; ++i) ramp[i] = i;
+  __bang_add_scalar(ramp + 32, ramp, 32, 32);
+  __bang_add_scalar(ramp + 64, ramp, 64, 64);
+  for (size_t row = taskId; row < rows; row += taskDim) {
+    size_t req = row;
+    if (offsets) {
+      size_t low = 0, high = requests;
+      while (low < high) {
+        const auto mid = low + (high - low) / 2;
+        if (offsets[mid + 1] <= static_cast<int64_t>(row))
+          low = mid + 1;
+        else
+          high = mid;
+      }
+      req = low;
+    }
+    const int64_t position = positions[row];
+    __bang_write_value(output_row, (width + 31) / 32 * 32, -1);
+    size_t count = 0;
+    int32_t write_slot = -1;
+    if (req < requests && position >= 0 &&
+        static_cast<uint64_t>(position) / page_size < table_width) {
+      const size_t end = static_cast<size_t>(position) + 1;
+      const size_t compressed_count = end / ratio;
+      const size_t max_compressed = topk ? topk_width : width - window;
+      const size_t limit =
+          max_compressed < compressed_count ? max_compressed : compressed_count;
+      // Padding is filtered as an invalid unsigned index. Never read past
+      // the number of candidates actually supplied for this row.
+      const bool vectorize =
+          topk && limit && limit <= 1024 && compressed_page == 64;
+      const size_t aligned = (limit + 31) / 32 * 32;
+      if (vectorize && aligned != limit) {
+        __bang_write_value(topk_row + aligned - 32, 32, -1);
+      }
+      if (topk && limit)
+        __memcpy(topk_row, topk + row * topk_width, limit * sizeof(int32_t),
+                 GDRAM2NRAM);
+      size_t table_span = 32;
+      if (vectorize) {
+        while (table_span < table_width) table_span *= 2;
+        // Pad the lookup before its only load. Invalid candidates still see -1.
+        if (table_span != table_width)
+          __bang_write_value(pages_for_request, table_span, -1);
+      }
+      __memcpy(pages_for_request, blocks + req * table_width,
+               table_width * sizeof(int32_t), GDRAM2NRAM);
+      const auto* table = pages_for_request;
+      if (end % ratio == 0)
+        write_slot =
+            page_slot(table, compressed_count - 1, compressed_page, pages);
+      if (vectorize) {
+        count = append_topk(aligned, compressed_count, compressed_page, pages,
+                            raw_capacity, table_span);
+      } else if (!topk && compressed_page >= 32) {
+        count = append_range(count, table, 0, limit, compressed_page, pages,
+                             raw_capacity);
+      } else {
+        for (size_t j = 0; j < limit; ++j) {
+          const int64_t logical = topk ? topk_row[j] : j;
+          if (logical < 0 || static_cast<uint64_t>(logical) >= compressed_count)
+            continue;
+          const int32_t physical =
+              page_slot(table, logical, compressed_page, pages);
+          if (physical >= 0) output_row[count++] = raw_capacity + physical;
+        }
+      }
+      const auto start = end > window ? end - window : 0;
+      count = append_range(count, table, start, end, page_size, pages, 0);
+    }
+    __memcpy(out + row * width, output_row, width * sizeof(int32_t),
+             NRAM2GDRAM);
+    lengths[row] = count;
+    slots[row] = write_slot;
+  }
+}
+
+}  // namespace
+
+void CambriconCombineTopkSwaIndicesLaunch(
+    cnrtQueue_t queue, int cores, int clusters, std::optional<Tensor> topk,
+    std::optional<Tensor> offsets, Tensor positions, Tensor blocks,
+    int64_t pages, int64_t page_size, int64_t window, int64_t ratio,
+    Tensor indices, Tensor lengths, Tensor slots) {
+  const cnrtDim3_t grid{static_cast<unsigned>(cores),
+                        static_cast<unsigned>(clusters), 1};
+  const auto launch = [&](auto pos) {
+    combine_indices<decltype(pos)><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        topk ? static_cast<const int32_t*>(topk->data()) : nullptr,
+        offsets ? static_cast<const int32_t*>(offsets->data()) : nullptr,
+        static_cast<const decltype(pos)*>(positions.data()),
+        static_cast<const int32_t*>(blocks.data()),
+        static_cast<int32_t*>(indices.data()),
+        static_cast<int32_t*>(lengths.data()),
+        static_cast<int32_t*>(slots.data()), positions.size(0), blocks.size(0),
+        blocks.size(1), pages, page_size, window, ratio, indices.size(2),
+        topk ? topk->size(1) : 0);
+  };
+  if (positions.dtype() == DataType::kInt32)
+    launch(int32_t{});
+  else
+    launch(int64_t{});
+}
+
+}  // namespace infini::ops

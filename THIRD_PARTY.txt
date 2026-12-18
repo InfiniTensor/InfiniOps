@@ -225,3 +225,13 @@ src/native/cuda/moore/ops/rotary_embedding_quant/kernel.h.
 Copyright (c) 2026 Moore Threads Technology Co., Ltd. Apache-2.0: LICENSE.
 The native operator uses caller-owned byte/scales tensors and the existing
 InfiniOps power-of-two scale helper; ATen wrappers and padded scales are omitted.
+
+
+Cambricon DeepSeek V4 eager operators
+Direct source: InfiniCore DeepSeek V4 eager working tree, based on
+a9b993e636dedd19d93a9aec2f9059da8ce6a4a5 and recorded in the formatted
+recovery snapshot 035fcb26b on the Cambricon development host.
+Adapted BANG kernels in src/native/cambricon/ops cover sliding-window MLA,
+KV compression, softplus-sqrt top-k routing, mHC, MoE permutation and
+unpermutation, and SmoothQuant. The InfiniCore license and
+copyright notice are in LICENSES/InfiniCore-MIT.txt.

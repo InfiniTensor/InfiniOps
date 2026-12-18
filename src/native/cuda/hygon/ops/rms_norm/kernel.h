@@ -223,7 +223,6 @@ class Operator<RmsNorm, Device::Type::kHygon>
     CudaRmsNorm<Runtime<Device::Type::kHygon>>::operator()(input, weight, epsilon, out);
   }
 
-  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

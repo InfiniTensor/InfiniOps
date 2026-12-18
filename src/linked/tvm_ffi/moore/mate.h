@@ -51,6 +51,7 @@ inline tvm::ffi::Module RetainModule(const py::handle& module) {
 inline py::object TileLangModule(const py::handle& compiled) {
   // Reuse TileLang's module: reloading its DSO rewrites the shared context.
   py::object executable = compiled.attr("adapter").attr("executable");
+  if (executable.is_none()) executable = compiled.attr("adapter").attr("_get_executable")(py::none());
   if (py::hasattr(executable, "jit")) executable = executable.attr("jit")();
   return executable;
 }
@@ -193,9 +194,9 @@ class ModuleRecorder {
     const auto mate = py::module_::import("mate");
     const auto version = py::str(mate.attr("__version__")).cast<std::string>();
     const auto separator = version.find('+');
-    if (version.substr(0, separator) != "0.2.5") {
+    if (version.substr(0, separator) != "0.2.7") {
       throw std::runtime_error(
-          "Mate 0.2.5 is required by the Moore native "
+          "Mate 0.2.7 is required by the Moore native "
           "FlashAttention provider, but found " +
           version);
     }

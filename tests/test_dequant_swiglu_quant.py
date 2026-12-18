@@ -13,7 +13,7 @@ def test_static_quant_requires_scale(device):
     s = torch.ones(4, device=device)
     groups = torch.tensor([4], device=device)
     with pytest.raises(ValueError, match="supports|DequantSwigluQuant"):
-        infini.ops.dequant_swiglu_quant(
+        infini.ops._deepseek_v4.dequant_swiglu_quant(
             x,
             s,
             s,

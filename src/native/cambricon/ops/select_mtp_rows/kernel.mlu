@@ -1,0 +1,52 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/select_mtp_rows/kernel.h"
+namespace infini::ops {
+namespace {
+__mlu_global__ void select_verified(
+    const int64_t *tokens, const int64_t *target, const int64_t *proposal,
+    const bfloat16_t *hidden, const int64_t *positions, const int64_t *slots,
+    const int32_t *tables, int64_t *ids, bfloat16_t *selected, int64_t *pos,
+    int64_t *slot, int32_t *blocks, int32_t *lengths, size_t width) {
+  __nram__ bfloat16_t local[16384];
+  __nram__ int32_t block[256];
+  const int group = taskId, start = 3 * group;
+  int j = start;
+  for (int k = 1; k < 3; ++k) {
+    if (positions[j + 1] != positions[j] + 1 || slots[j + 1] != slots[j] + 1 ||
+        target[j] != tokens[j + 1])
+      break;
+    ++j;
+  }
+  __memcpy(local, hidden + j * 16384, 16384 * sizeof(bfloat16_t), GDRAM2NRAM);
+  __memcpy(block, tables + j * width, width * sizeof(int32_t), GDRAM2NRAM);
+  ids[group] = proposal[j];
+  pos[group] = positions[j] + 1;
+  slot[group] = slots[j] + 1;
+  lengths[group] = positions[j] + 2;
+  __memcpy(selected + group * 16384, local, 16384 * sizeof(bfloat16_t),
+           NRAM2GDRAM);
+  __memcpy(blocks + group * width, block, width * sizeof(int32_t), NRAM2GDRAM);
+}
+}  // namespace
+void CambriconSelectMtpRowsLaunch(cnrtQueue_t queue, Tensor tokens,
+                                  Tensor target, Tensor proposal, Tensor hidden,
+                                  Tensor positions, Tensor slots, Tensor tables,
+                                  Tensor ids, Tensor selected, Tensor pos,
+                                  Tensor slot, Tensor blocks, Tensor lengths) {
+  const cnrtDim3_t grid{static_cast<unsigned>(ids.numel()), 1, 1};
+  select_verified<<<grid, cnrtFuncTypeBlock, queue>>>(
+      static_cast<const int64_t *>(tokens.data()),
+      static_cast<const int64_t *>(target.data()),
+      static_cast<const int64_t *>(proposal.data()),
+      static_cast<const bfloat16_t *>(hidden.data()),
+      static_cast<const int64_t *>(positions.data()),
+      static_cast<const int64_t *>(slots.data()),
+      static_cast<const int32_t *>(tables.data()),
+      static_cast<int64_t *>(ids.data()),
+      static_cast<bfloat16_t *>(selected.data()),
+      static_cast<int64_t *>(pos.data()), static_cast<int64_t *>(slot.data()),
+      static_cast<int32_t *>(blocks.data()),
+      static_cast<int32_t *>(lengths.data()), tables.size(1));
+}
+}  // namespace infini::ops

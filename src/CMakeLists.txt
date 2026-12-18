@@ -281,7 +281,7 @@ if(WITH_NVIDIA)
     # vendor subtrees (hygon/iluvatar/metax/moore); drop them so their symbols
     # are not defined twice when those backends are also enabled.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX
-        ".*/native/cuda/(hygon|iluvatar|metax|moore|thead|cambricon|ascend)/.*")
+        ".*/native/cuda/(hygon|iluvatar|mars|metax|moore|thead|cambricon|ascend)/.*")
     # Optional pinned kernels have their own include closure and CUDA TUs.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_with_kvcache/")
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_varlen_func/")
@@ -410,6 +410,13 @@ if(WITH_ILUVATAR)
     # Iluvatar backend uses the runtime and BLAS APIs directly.
     target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas)
 
+    option(ILUVATAR_DSV4_CUINFER "Use CoreX DSV4 paged attention" OFF)
+    if(ILUVATAR_DSV4_CUINFER)
+        find_library(ILUVATAR_CUINFER cuinfer HINTS "$ENV{CUDA_HOME}/lib64" /usr/local/corex-host/lib64 REQUIRED)
+        target_link_libraries(infiniops PRIVATE "${ILUVATAR_CUINFER}")
+        target_compile_definitions(infiniops PRIVATE ILUVATAR_DSV4_CUINFER=1)
+        list(APPEND ILUVATAR_CUDA_FLAGS -DILUVATAR_DSV4_CUINFER=1)
+    endif()
     list(APPEND DEVICE_LIST "iluvatar")
 endif()
 
@@ -425,7 +432,7 @@ if(WITH_HYGON)
 
     file(GLOB_RECURSE HYGON_SOURCES CONFIGURE_DEPENDS ${HYGON_PATTERNS})
     list(FILTER HYGON_SOURCES EXCLUDE REGEX
-        ".*/native/cuda/(iluvatar|metax|moore|nvidia)/.*")
+        ".*/native/cuda/(iluvatar|mars|metax|moore|nvidia)/.*")
 
     enable_language(CUDA)
 
@@ -523,6 +530,14 @@ if(WITH_METAX)
 endif()
 
 if(WITH_MARS)
+    if(WITH_LINKED AND WITH_TORCH AND INFINI_OPS_OPS MATCHES "mars_dspark")
+        set(_mars_dspark ON)
+    else()
+        file(GLOB _dspark_headers CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/mars/ops/dspark_*/kernel.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/linked/torch/mars/ops/dspark_*/*.h")
+        list(APPEND _excluded_implementation_headers ${_dspark_headers})
+    endif()
     set(MARS_PATTERNS
         "native/cuda/*.cc"
         "native/cuda/*.cpp"
@@ -567,6 +582,9 @@ if(WITH_LINKED)
 endif()
 
 if(WITH_MOORE)
+    file(GLOB_RECURSE _legacy_vllm_headers "${CMAKE_CURRENT_SOURCE_DIR}/linked/torch/moore/ops/*.h")
+    list(APPEND _excluded_implementation_headers ${_legacy_vllm_headers})
+    list(APPEND _excluded_implementation_headers "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/moore/ops/random_sample_infinilm/kernel.h")
     set(MOORE_PATTERNS
         "native/cuda/*.cc"
         "native/cuda/*.cpp"
@@ -583,7 +601,7 @@ if(WITH_MOORE)
     if(MOORE_ARCH STREQUAL "mp_31" AND WITH_LINKED)
         execute_process(
             COMMAND "${_linked_python}" -c
-                "from importlib.metadata import distribution; mate = distribution('mate'); print(mate.locate_file('mate/data') if mate.version.split('+', 1)[0] == '0.2.5' else '')"
+                "from importlib.metadata import distribution; mate = distribution('mate'); print(mate.locate_file('mate/data') if mate.version.split('+', 1)[0] == '0.2.7' else '')"
             OUTPUT_VARIABLE _mate_data
             OUTPUT_STRIP_TRAILING_WHITESPACE
             ERROR_QUIET
@@ -666,6 +684,14 @@ if(WITH_CAMBRICON)
     target_compile_definitions(infiniops PRIVATE WITH_CAMBRICON=1)
 
     target_include_directories(infiniops PUBLIC "${NEUWARE_HOME}/include")
+    target_link_libraries(infiniops PRIVATE ${CMAKE_DL_LIBS})
+
+    option(INFINI_OPS_BUILD_CAMBRICON_TMO_PROVIDER
+           "Build the optional torch_mlu_ops Cambricon provider" OFF)
+    if(INFINI_OPS_BUILD_CAMBRICON_TMO_PROVIDER)
+        add_subdirectory(native/cambricon/tmo_provider)
+    endif()
+
     target_link_libraries(infiniops PUBLIC ${CAMBRICON_RUNTIME_LIB} ${CAMBRICON_CNNL_LIB} ${CAMBRICON_CNNL_EXTRA_LIB} ${CAMBRICON_PAPI_LIB})
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -1641,8 +1667,8 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS OR GENERATE_PYTHON_BINDINGS)
             scatter_nd_update_v2
             sparse_attn_sharedkv
             sparse_attn_sharedkv_metadata
-            vllm_quant_lightning_indexer
-            vllm_quant_lightning_indexer_metadata)
+            quant_lightning_indexer_infinilm
+            quant_lightning_indexer_metadata_infinilm)
     endif()
     if(WITH_ASCEND AND NOT EXISTS
        "${ASCEND_HOME}/include/aclnnop/aclnn_transpose_batch_mat_mul.h"
@@ -2205,4 +2231,8 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/generated/base)
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/base
         FILES_MATCHING PATTERN "*.h"
     )
+endif()
+
+if(_mars_dspark)
+    add_subdirectory(linked/torch/mars/dspark)
 endif()

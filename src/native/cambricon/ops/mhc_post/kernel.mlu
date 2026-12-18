@@ -1,0 +1,118 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/mhc_post/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+
+template <typename Mix>
+__mlu_global__ void mhcPostFastKernel(bfloat16_t* y, const bfloat16_t* new_x,
+                                      const bfloat16_t* residual,
+                                      const Mix* post, const Mix* comb,
+                                      size_t token_count, size_t hidden_size) {
+  constexpr size_t B = 64;
+  const size_t rem = token_count % taskDim;
+  const size_t per = token_count / taskDim;
+  const size_t actual = per + (taskId < rem ? 1 : 0);
+  const size_t t_start = taskId < rem ? taskId * (per + 1)
+                                      : rem * (per + 1) + (taskId - rem) * per;
+  if (actual == 0) {
+    return;
+  }
+
+  char* ptr = reinterpret_cast<char*>(
+      (reinterpret_cast<size_t>(nram_buffer) + 127) & ~size_t(127));
+  auto alloc = [&](size_t bytes) -> char* {
+    char* r = ptr;
+    ptr += (bytes + 127) & ~size_t(127);
+    return r;
+  };
+
+  bfloat16_t* comb_bf = reinterpret_cast<bfloat16_t*>(alloc(B * 16 * 2));
+  bfloat16_t* post_bf = reinterpret_cast<bfloat16_t*>(alloc(B * 4 * 2));
+  float* comb_f = reinterpret_cast<float*>(alloc(B * 16 * 4));
+  float* post_f = reinterpret_cast<float*>(alloc(B * 4 * 4));
+  bfloat16_t* res_bf =
+      reinterpret_cast<bfloat16_t*>(alloc(4 * hidden_size * 2));
+  bfloat16_t* nx_bf = reinterpret_cast<bfloat16_t*>(alloc(hidden_size * 2));
+  bfloat16_t* y_bf = reinterpret_cast<bfloat16_t*>(alloc(4 * hidden_size * 2));
+  float* res_f = reinterpret_cast<float*>(alloc(4 * hidden_size * 4));
+  float* nx_f = reinterpret_cast<float*>(alloc(hidden_size * 4));
+  float* acc = reinterpret_cast<float*>(alloc(hidden_size * 4));
+  float* tmp = reinterpret_cast<float*>(alloc(hidden_size * 4));
+
+  for (size_t off = 0; off < actual; off += B) {
+    const size_t cnt = (actual - off) < B ? (actual - off) : B;
+    const size_t tok0 = t_start + off;
+    if constexpr (std::is_same_v<Mix, float>) {
+      __memcpy(comb_f, comb + tok0 * 16, cnt * 16 * sizeof(Mix), GDRAM2NRAM);
+      __memcpy(post_f, post + tok0 * 4, cnt * 4 * sizeof(Mix), GDRAM2NRAM);
+      __sync_io();
+    } else {
+      __memcpy(comb_bf, comb + tok0 * 16, cnt * 16 * sizeof(Mix), GDRAM2NRAM);
+      __memcpy(post_bf, post + tok0 * 4, cnt * 4 * sizeof(Mix), GDRAM2NRAM);
+      __bang_bfloat162float(comb_f, comb_bf, B * 16);
+      __bang_bfloat162float(post_f, post_bf, B * 4);
+      __sync_compute();
+    }
+
+    for (size_t k = 0; k < cnt; ++k) {
+      const size_t token = tok0 + k;
+      const float* cf = comb_f + k * 16;
+      const float* pf = post_f + k * 4;
+      __memcpy(res_bf, residual + token * 4 * hidden_size, 4 * hidden_size * 2,
+               GDRAM2NRAM);
+      __memcpy(nx_bf, new_x + token * hidden_size, hidden_size * 2, GDRAM2NRAM);
+      __bang_bfloat162float(res_f, res_bf, 4 * hidden_size);
+      __bang_bfloat162float(nx_f, nx_bf, hidden_size);
+      for (int s = 0; s < 4; ++s) {
+        __bang_mul_scalar(acc, res_f + 0 * hidden_size, cf[0 * 4 + s],
+                          hidden_size);
+        __bang_mul_scalar(tmp, res_f + 1 * hidden_size, cf[1 * 4 + s],
+                          hidden_size);
+        __bang_add(acc, acc, tmp, hidden_size);
+        __bang_mul_scalar(tmp, res_f + 2 * hidden_size, cf[2 * 4 + s],
+                          hidden_size);
+        __bang_add(acc, acc, tmp, hidden_size);
+        __bang_mul_scalar(tmp, res_f + 3 * hidden_size, cf[3 * 4 + s],
+                          hidden_size);
+        __bang_add(acc, acc, tmp, hidden_size);
+        __bang_mul_scalar(tmp, nx_f, pf[s], hidden_size);
+        __bang_add(acc, acc, tmp, hidden_size);
+        __bang_float2bfloat16(y_bf + s * hidden_size, acc, hidden_size);
+      }
+      __memcpy(y + token * 4 * hidden_size, y_bf, 4 * hidden_size * 2,
+               NRAM2GDRAM);
+    }
+  }
+}
+
+}  // namespace
+
+void CambriconMhcPostLaunch(cnrtQueue_t queue, int cores, int clusters,
+                            const Tensor& x, const Tensor& residual,
+                            const Tensor& post, const Tensor& comb,
+                            Tensor& out) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+
+  const auto launch = [&](auto mix_type) {
+    using Mix = decltype(mix_type);
+    mhcPostFastKernel<Mix><<<dim, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<bfloat16_t*>(out.data()),
+        static_cast<const bfloat16_t*>(x.data()),
+        static_cast<const bfloat16_t*>(residual.data()),
+        static_cast<const Mix*>(post.data()),
+        static_cast<const Mix*>(comb.data()), x.numel() / x.size(-1),
+        x.size(-1));
+  };
+  if (post.dtype() == DataType::kFloat32) {
+    launch(float{});
+  } else {
+    launch(bfloat16_t{});
+  }
+}
+
+}  // namespace infini::ops

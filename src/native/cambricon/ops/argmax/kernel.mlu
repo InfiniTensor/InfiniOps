@@ -3,53 +3,169 @@
 #include "native/cambricon/ops/argmax/kernel.h"
 
 namespace infini::ops {
-template <typename Bits>
-__mlu_global__ void CambriconArgmaxKernel(const Bits* input, int64_t* output,
-                                          int32_t count,
-                                          uint32_t positive_infinity) {
-  __nram__ Bits buffer[1024];
-  __nram__ int64_t result;
-  const uint32_t sign = sizeof(Bits) == 4 ? 0x80000000U : 0x8000U;
-  const uint32_t mask = sizeof(Bits) == 4 ? 0xffffffffU : 0xffffU;
-  uint32_t best_key = 0;
-  int32_t best_index = 0;
-  bool best_nan = false;
-  // Storage-only ordering avoids FTZ or conversion rounding of subnormals.
-  // Ascending traversal and strict replacement preserve the first equal max.
-  for (int32_t start = 0; start < count;) {
-    const int32_t n = count - start < 1024 ? count - start : 1024;
-    __memcpy(buffer, input + start, n * sizeof(Bits), GDRAM2NRAM);
-    for (int32_t j = 0; j < n; ++j) {
-      uint32_t bits = static_cast<uint32_t>(buffer[j]);
-      const uint32_t magnitude = bits & (sign - 1U);
-      const bool value_nan = magnitude > positive_infinity;
-      if (magnitude == 0) bits = 0;  // -0 and +0 have equal numeric value.
-      const uint32_t key = bits & sign ? (~bits & mask) : (bits ^ sign);
-      if (start + j == 0 ||
-          (value_nan ? !best_nan : !best_nan && key > best_key)) {
-        best_key = key;
-        best_index = start + j;
-        best_nan = value_nan;
+namespace {
+
+constexpr int32_t kCompactTile = 8192;
+
+__mlu_device__ void vector_argmax16(const uint16_t* input, int64_t begin,
+                                    int32_t stop, uint32_t infinity,
+                                    uint32_t& best_key, uint32_t& best_index) {
+  __nram__ uint16_t bits[kCompactTile];
+  __nram__ uint16_t magnitudes[kCompactTile];
+  __nram__ float keys[kCompactTile];
+  __nram__ uint16_t negative[kCompactTile];
+  __nram__ uint16_t nans[kCompactTile];
+  __nram__ float finite[kCompactTile];
+  __nram__ float max_value[32];
+  // Construct an ordered index vector once, including all partial tiles.
+  __nram__ float ramp[kCompactTile];
+  for (int i = 0; i < 64; ++i) ramp[i] = static_cast<float>(i);
+  for (int i = 64; i < kCompactTile; i *= 2) {
+    __bang_add_scalar(ramp + i, ramp, static_cast<float>(i), i);
+  }
+  for (int64_t start = begin; start < stop; start += kCompactTile) {
+    const int32_t n = stop - start < kCompactTile ? stop - start : kCompactTile;
+    const int32_t padded = (n + 63) / 64 * 64;
+    if (padded != n) {
+      __bang_write_value(bits, padded,
+                         static_cast<uint16_t>(0x8000 | infinity));
+    }
+    __memcpy(bits, input + start, n * sizeof(uint16_t), GDRAM2NRAM);
+    // Map raw half words to 32768 +/- magnitude with no integer overflow.
+    // Signed zero shares one key. All NaN payloads and signs sort above +inf.
+    __bang_band_scalar(magnitudes, bits, uint16_t{32767}, padded);
+    __bang_gt_scalar(negative, bits, uint16_t{32767}, padded);
+    __bang_gt_scalar(nans, magnitudes, static_cast<uint16_t>(infinity), padded);
+    __bang_mul_scalar(negative, negative, uint16_t{65535}, padded);
+    __bang_mul_scalar(nans, nans, uint16_t{65535}, padded);
+    __bang_band(negative, magnitudes, negative, padded);
+    __bang_bxor(bits, magnitudes, negative, padded);
+    __bang_add_scalar(bits, bits, uint16_t{32768}, padded);
+    __bang_sub(bits, bits, negative, padded);
+    __bang_bor(bits, bits, nans, padded);
+    __bang_uint162float(keys, bits, padded, 0);
+    __bang_argmax(max_value, keys, padded);
+    __sync_compute();
+    const float max_key = max_value[0];
+    const uint32_t ordinal = static_cast<uint32_t>(max_key);
+    if (ordinal > best_key) {
+      // Preserve first-index tie breaking regardless of the reduction order.
+      __bang_eq_scalar(keys, keys, max_key, padded);
+      const auto matches = __bang_filter(finite, ramp, keys, padded);
+      __sync_compute();
+      if (matches) {
+        best_key = ordinal;
+        best_index = start + static_cast<uint32_t>(finite[0]);
       }
     }
-    start += n;  // Never advances beyond INT_MAX for the validated domain.
   }
-  result = static_cast<int64_t>(best_index);
-  __memcpy(output, &result, sizeof(result), NRAM2GDRAM);
 }
 
-void CambriconArgmaxLaunch(cnrtQueue_t queue, const void* input, void* output,
-                           int32_t count, std::size_t item_bytes,
+template <typename Bits>
+__mlu_global__ void CambriconArgmaxPartials(const Bits* input, int64_t* output,
+                                            uint32_t* partials, int32_t rows,
+                                            int32_t columns, int32_t shards,
+                                            uint32_t positive_infinity) {
+  if (coreId == 0x80) return;
+  __nram__ Bits buffer[1024];
+  __nram__ uint32_t partial[2];
+  __nram__ int64_t result;
+  constexpr uint32_t sign = sizeof(Bits) == 4 ? 0x80000000U : 0x8000U;
+  constexpr uint32_t mask = sizeof(Bits) == 4 ? 0xffffffffU : 0xffffU;
+  constexpr int64_t chunk_width = 1024;
+  const int64_t shard_width =
+      ((columns - 1) / (shards * chunk_width) + 1) * chunk_width;
+  for (int64_t task = taskId; task < static_cast<int64_t>(rows) * shards;
+       task += taskDim) {
+    const int32_t row = task / shards;
+    const int32_t shard = task % shards;
+    const int64_t shard_begin = static_cast<int64_t>(shard) * shard_width;
+    const int64_t shard_end = shard_begin + shard_width;
+    const int32_t stop = shard_end < columns ? shard_end : columns;
+    const Bits* row_input = input + static_cast<size_t>(row) * columns;
+    uint32_t best_key = 0;
+    uint32_t best_index = 0;
+    if constexpr (std::is_same_v<Bits, uint16_t>) {
+      vector_argmax16(row_input, shard_begin, stop, positive_infinity, best_key,
+                      best_index);
+    } else {
+      for (int64_t start = shard_begin; start < stop;) {
+        const int32_t n = stop - start < 1024 ? stop - start : 1024;
+        __memcpy(buffer, row_input + start, n * sizeof(Bits), GDRAM2NRAM);
+        for (int32_t j = 0; j < n; ++j) {
+          uint32_t bits = static_cast<uint32_t>(buffer[j]);
+          const uint32_t magnitude = bits & (sign - 1U);
+          if (magnitude == 0) bits = 0;  // Signed zeros compare equal.
+          const uint32_t key = magnitude > positive_infinity ? UINT32_MAX
+                               : bits & sign                 ? (~bits & mask)
+                                                             : bits ^ sign;
+          if (key > best_key) {
+            best_key = key;
+            best_index = static_cast<uint32_t>(start + j);
+          }
+        }
+        start += n;
+      }
+    }
+    if (shards == 1) {
+      result = best_index;
+      __memcpy(output + row, &result, sizeof(result), NRAM2GDRAM);
+    } else {
+      partial[0] = best_key;
+      partial[1] = best_index;
+      __memcpy(partials + 2 * task, partial, sizeof(partial), NRAM2GDRAM);
+    }
+  }
+}
+
+__mlu_global__ void CambriconArgmaxMerge(const uint32_t* partials,
+                                         int64_t* output, int32_t rows,
+                                         int32_t shards) {
+  if (coreId == 0x80) return;
+  __nram__ uint32_t tile[2 * 64];
+  __nram__ int64_t result;
+  for (int64_t row = taskId; row < rows; row += taskDim) {
+    uint32_t best_key = 0;
+    uint32_t best_index = 0;
+    for (int32_t start = 0; start < shards;) {
+      const int32_t n = shards - start < 64 ? shards - start : 64;
+      __memcpy(tile, partials + 2 * (row * shards + start),
+               2 * n * sizeof(uint32_t), GDRAM2NRAM);
+      // Shards are visited in order. A tie keeps the earlier maximum.
+      for (int32_t j = 0; j < n; ++j) {
+        if (tile[2 * j] > best_key) {
+          best_key = tile[2 * j];
+          best_index = tile[2 * j + 1];
+        }
+      }
+      start += n;
+    }
+    result = best_index;
+    __memcpy(output + row, &result, sizeof(result), NRAM2GDRAM);
+  }
+}
+
+}  // namespace
+
+void CambriconArgmaxLaunch(cnrtQueue_t queue, cnrtDim3_t grid,
+                           const void* input, int64_t* output,
+                           uint32_t* partials, int32_t rows, int32_t columns,
+                           int32_t shards, size_t item_bytes,
                            uint32_t positive_infinity) {
-  const cnrtDim3_t dim = {1, 1, 1};
   if (item_bytes == 4) {
-    CambriconArgmaxKernel<uint32_t><<<dim, cnrtFuncTypeBlock, queue>>>(
-        static_cast<const uint32_t*>(input), static_cast<int64_t*>(output),
-        count, positive_infinity);
+    CambriconArgmaxPartials<uint32_t><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const uint32_t*>(input), output, partials, rows, columns,
+        shards, positive_infinity);
   } else {
-    CambriconArgmaxKernel<uint16_t><<<dim, cnrtFuncTypeBlock, queue>>>(
-        static_cast<const uint16_t*>(input), static_cast<int64_t*>(output),
-        count, positive_infinity);
+    CambriconArgmaxPartials<uint16_t><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const uint16_t*>(input), output, partials, rows, columns,
+        shards, positive_infinity);
+  }
+  CNRT_CHECK(cnrtGetLastError());
+  if (shards > 1) {
+    CambriconArgmaxMerge<<<grid, cnrtFuncTypeUnion1, queue>>>(partials, output,
+                                                              rows, shards);
+    CNRT_CHECK(cnrtGetLastError());
   }
 }
 }  // namespace infini::ops

@@ -14,7 +14,7 @@ def test_compressor_slot_format(device):
     out = torch.empty((1, 1, 1, 64), device=device, dtype=rope.dtype)
     # Format 2 requires a block and an offset for each row.
     with pytest.raises(ValueError, match="supports|Compressor"):
-        infini.ops.compressor_metadata(
+        infini.ops._deepseek_v4.compressor_metadata(
             rope,
             rope,
             lengths,

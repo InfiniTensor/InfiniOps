@@ -31,7 +31,15 @@ class View {
              1},
             shape_.data(),
             strides_.data(),
-            0} {}
+            0} {
+    if (shape_.size() == 2) {
+      strides_.insert(strides_.begin(), shape_[0] * strides_[0]);
+      shape_.insert(shape_.begin(), 1);
+      view_.ndim = 3;
+      view_.shape = shape_.data();
+      view_.strides = strides_.data();
+    }
+  }
   tvm::ffi::TensorView Get() const { return tvm::ffi::TensorView(&view_); }
 
  private:
@@ -56,12 +64,12 @@ struct Operator<Fp8Gemm, Device::Type::kMoore, 16>::MateState {
     const auto package = py::module_::import("mate");
     const auto version =
         py::str(package.attr("__version__")).cast<std::string>();
-    if (version.substr(0, version.find('+')) != "0.2.5")
-      throw std::runtime_error("FP8 GEMM provider requires MATE 0.2.5");
+    if (version.substr(0, version.find('+')) != "0.2.7")
+      throw std::runtime_error("FP8 GEMM provider requires MATE 0.2.7");
     const auto executable =
         py::module_::import("mate.jit.gemm_ops").attr("get_gemm_ops_module")();
     module = mate::detail::RetainModule(executable);
-    kernel = (*module)->GetFunction("gemm_fp8_nt_groupwise", true).value();
+    kernel = (*module)->GetFunction("bmm", true).value();
     loaded.emplace(device, Loaded{module, kernel});
   }
   std::optional<tvm::ffi::Module> module;
@@ -90,9 +98,8 @@ void Operator<Fp8Gemm, Device::Type::kMoore, 16>::operator()(
       output(out);
   const mate::detail::TvmStreamGuard guard({kDLExtDev, a.device().index()},
                                            stream_);
-  state_->kernel(input.Get(), weight.Get(), input_scale.Get(),
-                 weight_scale.Get(), tvm::ffi::String("K"), int64_t{1},
-                 tvm::ffi::Array<int64_t>{1, 128, 128}, output.Get(),
-                 tvm::ffi::String("mudnn"));
-}
+  state_->kernel(input.Get(), weight.Get(), output.Get(), mate::OptionalTensorView{},
+                 mate::OptionalTensorView{input_scale.Get()}, mate::OptionalTensorView{weight_scale.Get()},
+                 tvm::ffi::Array<int64_t>{1,128}, tvm::ffi::Array<int64_t>{128,128}, false, true, false);
+ }
 }  // namespace infini::ops

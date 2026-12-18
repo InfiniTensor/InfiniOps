@@ -12,7 +12,7 @@ namespace {
 namespace mate = linked::tvm_ffi::moore;
 namespace py = mate::py;
 
-// Out-only host adapter for MATE 0.2.5 mqa_logits_kern.j2. The device
+// Out-only host adapter for MATE 0.2.7 mqa_logits_kern.j2. The device
 // mathematics remains in MATE's Mp31Fp8NonPagedMqaLogits header.
 // MATE Apache-2.0 terms: LICENSE.
 const char* kSource = R"mate(
@@ -157,8 +157,8 @@ struct Operator<Fp8MqaLogits, Device::Type::kMoore, 16>::MateState {
     const auto package = py::module_::import("mate");
     const auto version =
         py::str(package.attr("__version__")).cast<std::string>();
-    if (version.substr(0, version.find('+')) != "0.2.5")
-      throw std::runtime_error("FP8 MQA provider requires MATE 0.2.5");
+    if (version.substr(0, version.find('+')) != "0.2.7")
+      throw std::runtime_error("FP8 MQA provider requires MATE 0.2.7");
     const auto factory =
         py::module_::import("mate.jit.gemm.deep_gemm.mqa_logits");
     const auto config =

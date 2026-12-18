@@ -1,0 +1,457 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/smooth_quant_int8/kernel.h"
+
+namespace infini::ops {
+namespace {
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+
+// Keep the per-row factors in local memory until the tile is complete.
+// This reduces narrow device writes and amortizes vector synchronization.
+template<int Rows>
+__mlu_global__ void QuantizeRows(int8_t* out, float* scale, const bfloat16_t* x,
+                                int rows, int k, const int32_t* valid_rows) {
+  if (__is_mpu()) return;
+  if (valid_rows && *valid_rows < rows) rows = *valid_rows;
+  constexpr int width = 4096 * Rows;
+  auto* values = reinterpret_cast<float*>(nram_buffer);
+  auto* work = values + width;
+  auto* peaks = work + width;
+  auto* factors = peaks + 32 * Rows;
+  auto* src = reinterpret_cast<bfloat16_t*>(factors + 32);
+  auto* packed = reinterpret_cast<int8_t*>(src + width);
+  static_assert(width * 11 + 128 * (Rows + 1) <= NRAM_MAX_SIZE);
+  for (int start = taskId * Rows; start < rows; start += taskDim * Rows) {
+    const int count = rows - start < Rows ? rows - start : Rows;
+    const int num = count * k;
+    const auto base = static_cast<size_t>(start) * k;
+    __memcpy(src, x + base, num * sizeof(bfloat16_t), GDRAM2NRAM);
+    __bang_bfloat162float(values, src, num);
+    __bang_abs(work, values, num);
+    for (int i = 0; i < count; ++i)
+      __bang_argmax(peaks + 32 * i, work + i * k, k);
+    __sync_compute();
+    for (int i = 0; i < count; ++i) {
+      const float amax = peaks[i * 32];
+      factors[i] = amax > 0.f ? amax / 127.f : 1.f;
+      __bang_mul_scalar(work + i * k, values + i * k, amax > 0.f ? 127.f / amax : 1.f, k);
+    }
+    __bang_float2int8_rn(packed, work, num, 0);
+    __memcpy(scale + start, factors, count * sizeof(float), NRAM2GDRAM);
+    __memcpy(out + base, packed, num, NRAM2GDRAM);
+  }
+}
+
+// Unsmoothed per-token quantization for dynamically scaled W8A8.
+__mlu_global__ void QuantizeUnsmoothed(int8_t* out, float* scale,
+                                        const bfloat16_t* x, int rows, int k,
+                                        const int32_t* valid_rows) {
+  if (__is_mpu()) return;
+  if (valid_rows && *valid_rows < rows) rows = *valid_rows;
+  __nram__ bfloat16_t src[4096];
+  __nram__ float values[4096], work[4096], peak[32];
+  __nram__ int8_t packed[4096];
+  for (int row = taskId; row < rows; row += taskDim) {
+    const size_t base = static_cast<size_t>(row) * k;
+    __memcpy(src, x + base, k * sizeof(bfloat16_t), GDRAM2NRAM);
+    __bang_bfloat162float(values, src, k);
+    __bang_abs(work, values, k);
+    __bang_argmax(peak, work, k);
+    __sync_compute();
+    const float amax = peak[0];
+    scale[row] = amax > 0.f ? amax / 127.f : 1.f;
+    __bang_mul_scalar(work, values, amax > 0.f ? 127.f / amax : 1.f, k);
+    __bang_float2int8_rn(packed, work, k, 0);
+    __memcpy(out + base, packed, k, NRAM2GDRAM);
+  }
+}
+
+__mlu_global__ void dsv4SmoothQuantIndexedFastKernel(
+    int8_t* xq, float* scale, const bfloat16_t* x, const bfloat16_t* smooth,
+    const int32_t* expert_offsets, int max_rows, int K, int num_experts,
+    size_t smooth_stride) {
+  char* ptr = reinterpret_cast<char*>(
+      (reinterpret_cast<size_t>(nram_buffer) + 127) & ~size_t(127));
+  auto alloc = [&](size_t bytes) -> char* {
+    char* r = ptr;
+    ptr += (bytes + 127) & ~size_t(127);
+    return r;
+  };
+
+  int32_t* off = reinterpret_cast<int32_t*>(
+      alloc(static_cast<size_t>(num_experts + 1) * 4));
+  if (expert_offsets) {
+    __memcpy(off, expert_offsets, static_cast<size_t>(num_experts + 1) * 4,
+             GDRAM2NRAM);
+    __sync_io();
+  } else {
+    off[0] = 0;
+    off[1] = max_rows;
+  }
+  const int rows = off[num_experts] < max_rows ? off[num_experts] : max_rows;
+  if (rows <= taskDim) {
+    if (taskId >= rows) return;
+    int expert = 0;
+    while (expert + 1 < num_experts && off[expert + 1] <= taskId) {
+      ++expert;
+    }
+    smooth += static_cast<size_t>(expert) * smooth_stride;
+    auto* xb = reinterpret_cast<bfloat16_t*>(ptr);
+    auto* sb = xb + K;
+    auto* values = reinterpret_cast<float*>(sb + K);
+    auto* factors = values + K;
+    auto* work = factors + K;
+    auto* peak = work + K;
+    auto* packed = reinterpret_cast<int8_t*>(peak + 32);
+    const int start = taskId * K;
+    __memcpy_async(xb, x + start, K * sizeof(bfloat16_t), GDRAM2NRAM);
+    __memcpy_async(sb, smooth, K * sizeof(bfloat16_t), GDRAM2NRAM);
+    __sync_io();
+    __bang_bfloat162float(values, xb, K);
+    __bang_bfloat162float(factors, sb, K);
+    __bang_mul(values, values, factors, K);
+    __bang_abs(work, values, K);
+    __bang_argmax(peak, work, K);
+    __sync_compute();
+    const float amax = peak[0];
+    const float mul = amax > 0.f ? 127.f / amax : 1.f;
+    scale[taskId] = amax > 0.f ? amax / 127.f : 1.f;
+    __bang_mul_scalar(work, values, mul, K);
+    __bang_float2int8_rn(packed, work, K, 0);
+    __memcpy(xq + start, packed, K, NRAM2GDRAM);
+    return;
+  }
+  if (rows <= 0) {
+    return;
+  }
+
+  const int rem = rows % taskDim;
+  const int per = rows / taskDim;
+  const int actual = per + (taskId < rem ? 1 : 0);
+  const int r_start = taskId < rem ? taskId * (per + 1)
+                                   : rem * (per + 1) + (taskId - rem) * per;
+  if (actual <= 0) {
+    return;
+  }
+  const int r_end = r_start + actual;
+
+  const int R = 16384 / K;  // 4 for K=4096
+  const int tot = R * K;
+  bfloat16_t* sb =
+      reinterpret_cast<bfloat16_t*>(alloc(static_cast<size_t>(K) * 2));
+  float* sm = reinterpret_cast<float*>(alloc(static_cast<size_t>(K) * 4));
+  bfloat16_t* xb =
+      reinterpret_cast<bfloat16_t*>(alloc(static_cast<size_t>(tot) * 2));
+  float* xs = reinterpret_cast<float*>(alloc(static_cast<size_t>(tot) * 4));
+  float* tmp = reinterpret_cast<float*>(alloc(static_cast<size_t>(tot) * 4));
+  int8_t* q8 = reinterpret_cast<int8_t*>(alloc(static_cast<size_t>(tot)));
+  float* ra = reinterpret_cast<float*>(alloc(static_cast<size_t>(R) * 32 * 4));
+  float* sc_out = reinterpret_cast<float*>(alloc(static_cast<size_t>(R) * 4));
+
+  int cur_e = 0;
+  while (cur_e + 1 < num_experts && off[cur_e + 1] <= r_start) {
+    ++cur_e;
+  }
+  int loaded_e = -1;
+
+  int m = r_start;
+  while (m < r_end) {
+    while (cur_e + 1 < num_experts && off[cur_e + 1] <= m) {
+      ++cur_e;
+    }
+    if (cur_e != loaded_e) {
+      __memcpy(sb, smooth + static_cast<size_t>(cur_e) * smooth_stride,
+               static_cast<size_t>(K) * 2, GDRAM2NRAM);
+      __bang_bfloat162float(sm, sb, K);
+      loaded_e = cur_e;
+    }
+    int e_end = off[cur_e + 1];
+    if (e_end > r_end) {
+      e_end = r_end;
+    }
+    int cnt = e_end - m;
+    if (cnt <= 0) {
+      break;
+    }
+    if (cnt > R) {
+      cnt = R;
+    }
+    const int elems = cnt * K;
+    __memcpy(xb, x + static_cast<size_t>(m) * K, static_cast<size_t>(elems) * 2,
+             GDRAM2NRAM);
+    __bang_bfloat162float(tmp, xb, elems);
+    __bang_cycle_mul(xs, tmp, sm, elems, K);
+    __bang_abs(tmp, xs, elems);
+    for (int r = 0; r < cnt; ++r) {
+      __bang_argmax(ra + r * 32, tmp + r * K, K);
+    }
+    __sync_compute();
+    for (int r = 0; r < cnt; ++r) {
+      const float amax = ra[r * 32];
+      const float s = amax > 0.f ? 127.f / amax : 1.f;
+      sc_out[r] = amax > 0.f ? amax / 127.f : 1.f;
+      __bang_mul_scalar(tmp + r * K, xs + r * K, s, K);
+    }
+    __bang_float2int8_rn(q8, tmp, elems, 0);
+    __sync_io();
+    __memcpy(scale + m, sc_out, static_cast<size_t>(cnt) * 4, NRAM2GDRAM);
+    __memcpy(xq + static_cast<size_t>(m) * K, q8, static_cast<size_t>(elems),
+             NRAM2GDRAM);
+    m += cnt;
+  }
+}
+
+template <bool Unit>
+__mlu_global__ void dsv4SwigluQuantFastKernel(
+    int8_t* xq, float* scale, const bfloat16_t* gateup,
+    const bfloat16_t* smooth, const int32_t* expert_offsets,
+    const bfloat16_t* rscale, float limit, int max_rows, int n, int num_experts,
+    size_t smooth_stride) {
+  char* ptr = reinterpret_cast<char*>(
+      (reinterpret_cast<size_t>(nram_buffer) + 127) & ~size_t(127));
+  auto alloc = [&](size_t bytes) -> char* {
+    char* r = ptr;
+    ptr += (bytes + 127) & ~size_t(127);
+    return r;
+  };
+
+  int32_t* off = reinterpret_cast<int32_t*>(
+      alloc(static_cast<size_t>(num_experts + 1) * 4));
+  if constexpr (Unit) {
+    // Expert IDs are irrelevant for unit scales. Only the final row
+    // boundary is needed, even when some experts have no tokens.
+    off[0] = 0;
+    off[1] = expert_offsets ? expert_offsets[num_experts] : max_rows;
+    num_experts = 1;
+  } else if (expert_offsets) {
+    __memcpy(off, expert_offsets, static_cast<size_t>(num_experts + 1) * 4,
+             GDRAM2NRAM);
+    __sync_io();
+  } else {
+    off[0] = 0;
+    off[1] = max_rows;
+  }
+  const int rows = off[num_experts] < max_rows ? off[num_experts] : max_rows;
+  if (rows <= taskDim) {
+    if (taskId >= rows) return;
+    int expert = 0;
+    while (expert + 1 < num_experts && off[expert + 1] <= taskId) {
+      ++expert;
+    }
+    if constexpr (!Unit) smooth += static_cast<size_t>(expert) * smooth_stride;
+    auto* gb = reinterpret_cast<bfloat16_t*>(ptr);
+    auto* sb = gb + 2 * n;
+    auto* g = reinterpret_cast<float*>(sb + n);
+    auto* u = g + n;
+    auto* t1 = u + n;
+    auto* xs = t1 + n;
+    auto* factors = xs + n;
+    auto* peak = factors + n;
+    auto* packed = reinterpret_cast<int8_t*>(peak + 32);
+    const int start = taskId * n;
+    __memcpy_async(gb, gateup + 2 * start, 4 * n, GDRAM2NRAM);
+    if constexpr (!Unit) __memcpy_async(sb, smooth, 2 * n, GDRAM2NRAM);
+    const float rs = rscale ? __bfloat162float(rscale[taskId]) : 1.f;
+    __sync_io();
+    if constexpr (!Unit) __bang_bfloat162float(factors, sb, n);
+    __bang_bfloat162float(g, gb, n);
+    __bang_bfloat162float(u, gb + n, n);
+    if (limit > 0.f) {
+      __bang_minimum_scalar(g, g, limit, n);
+      __bang_minimum_scalar(u, u, limit, n);
+      __bang_maximum_scalar(u, u, -limit, n);
+    }
+    __bang_neg(t1, g, n);
+    __bang_active_exphp(t1, t1, n);
+    __bang_add_scalar(t1, t1, 1.f, n);
+    __bang_div(t1, g, t1, n);
+    __bang_mul(xs, t1, u, n);
+    __bang_float2bfloat16(gb, xs, n);
+    __bang_bfloat162float(t1, gb, n);
+    if constexpr (!Unit) __bang_mul(t1, t1, factors, n);
+    __bang_abs(xs, t1, n);
+    __bang_argmax(peak, xs, n);
+    __sync_compute();
+    const float amax = peak[0];
+    const float mul = amax > 0.f ? 127.f / amax : 1.f;
+    scale[taskId] = (amax > 0.f ? amax / 127.f : 1.f) * rs;
+    __bang_mul_scalar(xs, t1, mul, n);
+    __bang_float2int8_rn(packed, xs, n, 0);
+    __memcpy(xq + start, packed, n, NRAM2GDRAM);
+    return;
+  }
+  if (rows <= 0) {
+    return;
+  }
+
+  const int rem = rows % taskDim;
+  const int per = rows / taskDim;
+  const int actual = per + (taskId < rem ? 1 : 0);
+  const int r_start = taskId < rem ? taskId * (per + 1)
+                                   : rem * (per + 1) + (taskId - rem) * per;
+  if (actual <= 0) {
+    return;
+  }
+  const int r_end = r_start + actual;
+
+  const int R = (n <= 256) ? 32 : (8192 / n);
+  const int tot = R * n;
+  bfloat16_t* sb =
+      reinterpret_cast<bfloat16_t*>(alloc(static_cast<size_t>(n) * 2));
+  float* sm = reinterpret_cast<float*>(alloc(static_cast<size_t>(n) * 4));
+  bfloat16_t* gb =
+      reinterpret_cast<bfloat16_t*>(alloc(static_cast<size_t>(2 * tot) * 2));
+  bfloat16_t* g_bf =
+      reinterpret_cast<bfloat16_t*>(alloc(static_cast<size_t>(tot) * 2));
+  bfloat16_t* u_bf =
+      reinterpret_cast<bfloat16_t*>(alloc(static_cast<size_t>(tot) * 2));
+  float* g = reinterpret_cast<float*>(alloc(static_cast<size_t>(tot) * 4));
+  float* u = reinterpret_cast<float*>(alloc(static_cast<size_t>(tot) * 4));
+  float* t1 = reinterpret_cast<float*>(alloc(static_cast<size_t>(tot) * 4));
+  float* xs = reinterpret_cast<float*>(alloc(static_cast<size_t>(tot) * 4));
+  int8_t* q8 = reinterpret_cast<int8_t*>(alloc(static_cast<size_t>(tot)));
+  bfloat16_t* rs_bf = reinterpret_cast<bfloat16_t*>(alloc(64 * 2));
+  float* rs_f = reinterpret_cast<float*>(alloc(64 * 4));
+  float* ra = reinterpret_cast<float*>(alloc(static_cast<size_t>(R) * 32 * 4));
+  float* sc_out = reinterpret_cast<float*>(alloc(64 * 4));
+
+  int cur_e = 0;
+  while (cur_e + 1 < num_experts && off[cur_e + 1] <= r_start) {
+    ++cur_e;
+  }
+  int loaded_e = -1;
+
+  int m = r_start;
+  while (m < r_end) {
+    while (cur_e + 1 < num_experts && off[cur_e + 1] <= m) {
+      ++cur_e;
+    }
+    if (!Unit && cur_e != loaded_e) {
+      __memcpy(sb, smooth + static_cast<size_t>(cur_e) * smooth_stride,
+               static_cast<size_t>(n) * 2, GDRAM2NRAM);
+      __bang_bfloat162float(sm, sb, n);
+      loaded_e = cur_e;
+    }
+    int e_end = off[cur_e + 1];
+    if (e_end > r_end) {
+      e_end = r_end;
+    }
+    int cnt = e_end - m;
+    if (cnt <= 0) {
+      break;
+    }
+    if (cnt > R) {
+      cnt = R;
+    }
+    const int elems = cnt * n;
+    __memcpy(gb, gateup + static_cast<size_t>(m) * 2 * n,
+             static_cast<size_t>(2 * elems) * 2, GDRAM2NRAM);
+    if (rscale != nullptr) {
+      __memcpy(rs_bf, rscale + m, static_cast<size_t>(cnt) * 2, GDRAM2NRAM);
+      __bang_bfloat162float(rs_f, rs_bf, 64);
+    }
+    if (cnt == 1) {
+      __memcpy(g_bf, gb, static_cast<size_t>(n) * 2, NRAM2NRAM);
+      __memcpy(u_bf, gb + n, static_cast<size_t>(n) * 2, NRAM2NRAM);
+    } else {
+      __memcpy(g_bf, gb, static_cast<size_t>(n) * 2, NRAM2NRAM,
+               static_cast<size_t>(n) * 2, static_cast<size_t>(2 * n) * 2,
+               cnt - 1);
+      __memcpy(u_bf, gb + n, static_cast<size_t>(n) * 2, NRAM2NRAM,
+               static_cast<size_t>(n) * 2, static_cast<size_t>(2 * n) * 2,
+               cnt - 1);
+    }
+    __bang_bfloat162float(g, g_bf, elems);
+    __bang_bfloat162float(u, u_bf, elems);
+    if (limit > 0.f) {
+      __bang_minimum_scalar(g, g, limit, elems);
+      __bang_minimum_scalar(u, u, limit, elems);
+      __bang_maximum_scalar(u, u, -limit, elems);
+    }
+    __bang_neg(t1, g, elems);
+    __bang_active_exphp(t1, t1, elems);
+    __bang_add_scalar(t1, t1, 1.f, elems);
+    __bang_div(t1, g, t1, elems);
+    __bang_mul(xs, t1, u, elems);
+    __bang_float2bfloat16(g_bf, xs, elems);
+    if constexpr (Unit) {
+      __bang_bfloat162float(xs, g_bf, elems);
+    } else {
+      __bang_bfloat162float(t1, g_bf, elems);
+      __bang_cycle_mul(xs, t1, sm, elems, n);
+    }
+    __bang_abs(t1, xs, elems);
+    for (int r = 0; r < cnt; ++r) {
+      __bang_argmax(ra + r * 32, t1 + r * n, n);
+    }
+    __sync_compute();
+    for (int r = 0; r < cnt; ++r) {
+      const float amax = ra[r * 32];
+      const float rs = rscale != nullptr ? rs_f[r] : 1.f;
+      const float s = amax > 0.f ? 127.f / amax : 1.f;
+      sc_out[r] = (amax > 0.f ? amax / 127.f : 1.f) * rs;
+      __bang_mul_scalar(t1 + r * n, xs + r * n, s, n);
+    }
+    __bang_float2int8_rn(q8, t1, elems, 0);
+    __sync_io();
+    __memcpy(scale + m, sc_out, static_cast<size_t>(cnt) * 4, NRAM2GDRAM);
+    __memcpy(xq + static_cast<size_t>(m) * n, q8, static_cast<size_t>(elems),
+             NRAM2GDRAM);
+    m += cnt;
+  }
+}
+
+}  // namespace
+
+void CambriconSmoothQuantInt8Launch(cnrtQueue_t queue, int cores, int clusters,
+                                    const Tensor& input, const std::optional<Tensor>& smooth,
+                                    const std::optional<Tensor>& offsets,
+                                    const std::optional<double>& swiglu_limit,
+                                    const std::optional<Tensor>& row_weights,
+                                    Tensor& packed, Tensor& scales) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+  auto* out = static_cast<int8_t*>(packed.data());
+  auto* scale = static_cast<float*>(scales.data());
+  const auto* offsets_data =
+      offsets ? static_cast<const int32_t*>(offsets->data()) : nullptr;
+  const auto* src = static_cast<const bfloat16_t*>(input.data());
+  if (!smooth && swiglu_limit) {
+    const auto* weights = row_weights
+        ? static_cast<const bfloat16_t*>(row_weights->data())
+        : nullptr;
+    dsv4SwigluQuantFastKernel<true><<<dim, cnrtFuncTypeUnion1, queue>>>(
+        out, scale, src, nullptr, offsets_data, weights, *swiglu_limit,
+        input.size(0), packed.size(1), offsets ? offsets->size(0) - 1 : 1, 0);
+    return;
+  }
+  if (!smooth) {
+    if (input.size(0) <= 4) {
+      QuantizeUnsmoothed<<<dim, cnrtFuncTypeUnion1, queue>>>(
+          out, scale, src, input.size(0), input.size(1),
+          offsets ? offsets_data + offsets->size(0) - 1 : nullptr);
+    } else {
+      QuantizeRows<4><<<dim, cnrtFuncTypeUnion1, queue>>>(
+          out, scale, src, input.size(0), input.size(1),
+          offsets ? offsets_data + offsets->size(0) - 1 : nullptr);
+    }
+    return;
+  }
+  const auto* smooth_data = static_cast<const bfloat16_t*>(smooth->data());
+  const auto rows = input.size(0), width = smooth->size(1),
+             experts = smooth->size(0);
+  if (swiglu_limit) {
+    const auto* weights =
+        row_weights ? static_cast<const bfloat16_t*>(row_weights->data())
+                    : nullptr;
+    dsv4SwigluQuantFastKernel<false><<<dim, cnrtFuncTypeUnion1, queue>>>(
+        out, scale, src, smooth_data, offsets_data, weights, *swiglu_limit,
+        rows, width, experts, width);
+  } else {
+    dsv4SmoothQuantIndexedFastKernel<<<dim, cnrtFuncTypeUnion1, queue>>>(
+        out, scale, src, smooth_data, offsets_data, rows, width, experts,
+        width);
+  }
+}
+
+}  // namespace infini::ops
