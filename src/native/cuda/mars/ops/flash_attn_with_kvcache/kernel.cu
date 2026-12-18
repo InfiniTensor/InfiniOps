@@ -1,9 +1,9 @@
-#include "native/cuda/mars/ops/flash_attn_with_kvcache/kernel.h"
+#include "native/cuda/mars/ops/flash_attn_with_kvcache/hpcc_kernel.h"
 #include "native/cuda/mars/ops/flash_attn_workspace.h"
 
 namespace infini::ops {
 
-void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
+void Operator<FlashAttnWithKvcache, Device::Type::kMars, 1>::operator()(
     const Tensor, Tensor, Tensor, const std::optional<Tensor>,
     const std::optional<Tensor>, const std::optional<Tensor>,
     const std::optional<Tensor>, const int64_t, const std::optional<Tensor>,
@@ -15,7 +15,7 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
   std::abort();
 }
 
-void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
+void Operator<FlashAttnWithKvcache, Device::Type::kMars, 1>::operator()(
     const Tensor q, Tensor k_cache, Tensor v_cache,
     const std::optional<Tensor> k, const std::optional<Tensor> v,
     const std::optional<Tensor> rotary_cos,

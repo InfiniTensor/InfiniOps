@@ -13,6 +13,8 @@ template <>
 class Operator<TopkSoftmax, Device::Type::kMars, 0>
     : public CudaTopkSoftmax<Runtime<Device::Type::kMars>> {
  public:
+  bool capture_safe() const override { return true; }
+
   using CudaTopkSoftmax<Runtime<Device::Type::kMars>>::CudaTopkSoftmax;
 };
 

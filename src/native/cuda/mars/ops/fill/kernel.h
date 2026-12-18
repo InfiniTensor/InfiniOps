@@ -13,6 +13,8 @@ template <>
 class Operator<Fill, Device::Type::kMars>
     : public CudaFill<Runtime<Device::Type::kMars>> {
  public:
+  bool capture_safe() const override { return true; }
+
   using CudaFill<Runtime<Device::Type::kMars>>::CudaFill;
 };
 
