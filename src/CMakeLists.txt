@@ -424,7 +424,7 @@ if(WITH_HYGON)
 
     file(GLOB_RECURSE HYGON_SOURCES CONFIGURE_DEPENDS ${HYGON_PATTERNS})
     list(FILTER HYGON_SOURCES EXCLUDE REGEX
-        ".*/native/cuda/(iluvatar|metax|moore|nvidia)/.*")
+        ".*/native/cuda/(iluvatar|mars|metax|moore|nvidia|thead)/.*")
 
     enable_language(CUDA)
 
@@ -434,6 +434,22 @@ if(WITH_HYGON)
         target_compile_definitions(infiniops PRIVATE INFINI_OPS_HYGON_MMAC=1)
     endif()
     target_sources(infiniops PRIVATE ${HYGON_SOURCES})
+
+    if(WITH_HYGON_TRITON_MOE)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        find_library(HIP_DRIVER amdhip64 REQUIRED PATHS "${DTK_ROOT}/lib" NO_DEFAULT_PATH)
+        set(_moe_source "${CMAKE_CURRENT_SOURCE_DIR}/triton/hygon/moe.py")
+        set(_moe_binary "${CMAKE_CURRENT_BINARY_DIR}/hygon_moe_${HYGON_ARCH}.inc")
+        add_custom_command(OUTPUT "${_moe_binary}"
+            COMMAND "${Python3_EXECUTABLE}" "${_moe_source}" "${HYGON_ARCH}" "${_moe_binary}"
+            DEPENDS "${_moe_source}" VERBATIM)
+        target_sources(infiniops PRIVATE triton/hygon/driver.cpp "${_moe_binary}")
+        set_source_files_properties(triton/hygon/driver.cpp PROPERTIES
+            COMPILE_DEFINITIONS "__HIP_PLATFORM_AMD__;HCU_MOE_BINARY=\"${_moe_binary}\""
+            INCLUDE_DIRECTORIES "${DTK_ROOT}/include")
+        target_compile_definitions(infiniops PRIVATE WITH_HYGON_TRITON_MOE=1)
+        target_link_libraries(infiniops PRIVATE "${HIP_DRIVER}")
+    endif()
 
     find_package(CUDAToolkit REQUIRED)
     target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas)
@@ -1471,7 +1487,7 @@ if(TORCH_SOURCES)
             # DTK's CUDA compatibility headers and PyTorch HIP headers share
             # vector types. Include HIP first and select their AMD bridge.
             target_compile_definitions(infini_ops_torch_objs PRIVATE
-                __HIP_PLATFORM_AMD__ __CUDA_HIP_PLATFORM_AMD__)
+                USE_ROCM __HIP_PLATFORM_AMD__ __CUDA_HIP_PLATFORM_AMD__)
             target_compile_options(infini_ops_torch_objs PRIVATE
                 -include hip/hip_runtime.h)
         endif()
