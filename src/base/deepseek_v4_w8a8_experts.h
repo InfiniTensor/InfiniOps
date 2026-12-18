@@ -5,6 +5,20 @@
 
 namespace infini::ops {
 
+// Private TP epilogue. UnitShared requires a single constant (ID 0,
+// weight 1) route. AddRouted consumes the initialized shared contribution
+// in out and accumulates the rounded routed contribution in-place.
+class DeepseekV4ExpertEpilogue final : public Config {
+ public:
+  enum Mode { UnitShared, AddRouted };
+  explicit DeepseekV4ExpertEpilogue(Mode value) : mode(value) {}
+  std::unique_ptr<Config> Clone() const override {
+    return std::make_unique<DeepseekV4ExpertEpilogue>(*this);
+  }
+  bool requires_config_aware_provider() const override { return true; }
+  const Mode mode;
+};
+
 // Reference W8A8 path: channelwise weights and per-row symmetric activation
 // quantization and INT32 dot products. Routed experts round each weighted
 // contribution to the activation dtype before FP32 reduction and scaling.
@@ -32,6 +46,16 @@ class DeepseekV4W8a8Experts : public Operator<DeepseekV4W8a8Experts> {
                           const Tensor gate_up, const Tensor gate_up_scale,
                           const Tensor down, const Tensor down_scale,
                           double swiglu_limit, const std::optional<double> routed_scale, Tensor out) const = 0;
+};
+
+template <>
+struct CacheKeyBuilder<DeepseekV4W8a8Experts> {
+  template <typename... Args>
+  detail::CacheKey operator()(const Config& config, const Args&... args) const {
+    auto* ep = dynamic_cast<const DeepseekV4ExpertEpilogue*>(&config);
+    return detail::CacheKey::Build(config.implementation_index(),
+                                   ep ? 1 + int(ep->mode) : 0, args...);
+  }
 };
 
 }  // namespace infini::ops

@@ -11,7 +11,7 @@ def test_short_metadata_buffer(device):
 
     lengths = torch.tensor([1], device=device, dtype=torch.int32)
     with pytest.raises(ValueError, match="supports|metadata"):
-        infini.ops.vllm_quant_lightning_indexer_metadata(
+        infini.ops._deepseek_v4.vllm_quant_lightning_indexer_metadata(
             lengths,
             lengths,
             64,

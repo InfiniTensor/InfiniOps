@@ -9,7 +9,7 @@
 #include "base/moe_align_block_size.h"
 #include "native/cuda/device_buffer.h"
 #include "native/cuda/moore/runtime_.h"
-#include "native/cuda/nvidia/ops/moe_align_block_size/kernel.cuh"
+#include "native/cuda/ops/moe_align_block_size/kernel.cuh"
 
 namespace infini::ops {
 namespace moore_moe_align_detail {
@@ -121,9 +121,9 @@ class Operator<MoeAlignBlockSize, Device::Type::kMoore>
       moore_moe_align_detail::Scatter<<<256, 256, 0, stream>>>(
           ids, numel_, counts, offsets, sorted);
     } else {
-      moe_align_block_size_detail::
-          MoeAlignBlockSizeKernel<<<1, 256, num_experts * sizeof(int32_t),
-                                    static_cast<musaStream_t>(stream_)>>>(
+      moe_align_block_size_detail::MoeAlignBlockSizeKernel<Device::Type::kMoore>
+          <<<1, 256, num_experts * sizeof(int32_t),
+             static_cast<musaStream_t>(stream_)>>>(
               static_cast<const int32_t*>(topk_ids.data()),
               expert_map ? static_cast<const int32_t*>(expert_map->data())
                          : nullptr,

@@ -1,0 +1,79 @@
+#include <bang.h>
+
+#include "kernel.h"
+#include "native/cambricon/ops/rms_norm/rms_norm.h"
+
+namespace infini::ops {
+namespace {
+
+template <typename Slot>
+__mlu_global__ void NormalizeRotateStore(
+    const bfloat16_t* input, const bfloat16_t* weight, const int64_t* positions,
+    const bfloat16_t* table, const Slot* slots, float eps, bfloat16_t* cache,
+    size_t rows, size_t stride, size_t positions_count, size_t capacity) {
+  if (coreId == 0x80 || taskId >= rows) return;
+  constexpr int width = 512;
+  constexpr int rotary = 64;
+  constexpr int pairs = rotary / 2;
+  __nram__ bfloat16_t gamma_b[width], x[width], cs[rotary];
+  __nram__ float gamma[width], values[width], work[width], sum[32];
+  __nram__ float split[rotary], phase[rotary], a[pairs], b[pairs], out[rotary];
+  __memcpy(gamma_b, weight, sizeof(gamma_b), GDRAM2NRAM);
+  __bang_bfloat162float(gamma, gamma_b, width);
+  for (size_t row = taskId; row < rows; row += taskDim) {
+    const int64_t pos = positions[row], slot = slots[row];
+    if (static_cast<size_t>(slot) >= capacity ||
+        static_cast<size_t>(pos) >= positions_count)
+      continue;
+    __memcpy_async(x, input + row * stride, sizeof(x), GDRAM2NRAM);
+    __memcpy_async(cs, table + pos * rotary, sizeof(cs), GDRAM2NRAM);
+    __sync_io();
+    __bang_bfloat162float(values, x, width);
+    __bang_mul(work, values, values, width);
+    reduce::SumInternal(sum, work, width);
+    __bang_cycle_mul(work, values, gamma, width, width);
+    __bang_bfloat162float(phase, cs, rotary);
+    __sync_compute();
+    const float inv = 1.f / sqrtf(sum[0] / width + eps);
+    __bang_mul_scalar(values, work, inv, width);
+    __bang_float2bfloat16(x, values, width);
+    // The rotary input has the same rounding as a separate RMSNorm output.
+    __bang_bfloat162float(work, x + width - rotary, rotary);
+    __bang_transpose(split, work, pairs, 2);
+    __bang_mul(a, split, phase, pairs);
+    __bang_mul(b, split + pairs, phase + pairs, pairs);
+    __bang_sub(out, a, b, pairs);
+    __bang_mul(a, split + pairs, phase, pairs);
+    __bang_mul(b, split, phase + pairs, pairs);
+    __bang_add(out + pairs, a, b, pairs);
+    __bang_transpose(split, out, 2, pairs);
+    __bang_float2bfloat16(x + width - rotary, split, rotary);
+    __memcpy(cache + slot * width, x, sizeof(x), NRAM2GDRAM);
+  }
+}
+
+}  // namespace
+void CambriconRmsRopeCacheLaunch(cnrtQueue_t queue, int cores, int clusters,
+                                 const Tensor input, const Tensor weight,
+                                 const Tensor positions, const Tensor table,
+                                 const Tensor slots, float eps, Tensor cache) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+  auto launch = [&](auto slot) {
+    using Id = decltype(slot);
+    NormalizeRotateStore<Id><<<dim, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const bfloat16_t*>(input.data()),
+        static_cast<const bfloat16_t*>(weight.data()),
+        static_cast<const int64_t*>(positions.data()),
+        static_cast<const bfloat16_t*>(table.data()),
+        static_cast<const Id*>(slots.data()), eps,
+        static_cast<bfloat16_t*>(cache.data()), input.size(0),
+        input.strides()[0], table.size(0), cache.size(0) * cache.size(1));
+  };
+  if (slots.dtype() == DataType::kInt64)
+    launch(int64_t{});
+  else
+    launch(int32_t{});
+}
+
+}  // namespace infini::ops

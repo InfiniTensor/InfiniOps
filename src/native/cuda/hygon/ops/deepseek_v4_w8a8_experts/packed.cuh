@@ -617,14 +617,14 @@ static __global__ void TinyDown(const int8_t* __restrict__ qa,
 
 
 // The model owns both buffers.  Registration spans precisely their model lifetime.
-// One exported weak host function shares a process-wide registry across _47 objects.
+// An inline function shares the registry across dispatch translation units.
 // mode==0: query, 1: prepare, 2: unregister.  Error means model loading must abort.
 static __global__ void PermutePanel(const Int4* source, Int4* dest, unsigned k16) {
   const unsigned i=blockIdx.x*blockDim.x+threadIdx.x;
   const unsigned src=(i/(k16*16))*(k16*16)+(i%16)*k16+(i/16)%k16;
   dest[i]=source[src];
 }
-extern "C" __attribute__((weak,visibility("default"))) int ind03_pack16_v1(
+inline int panel_registry(
     int mode,const void* gate,const void* down,void* scratch,void* stream_handle) {
   struct Records {
     std::mutex lock;

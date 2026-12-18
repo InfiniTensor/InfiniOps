@@ -16,7 +16,7 @@ def test_transpose_batch_mat_mul(device, transpose):
     expected = torch.einsum("tgk,gkn->tgn", x.float(), w.float()).half()
     out = torch.empty_like(expected.contiguous(), device=npu)
     rhs = w.transpose(1, 2).contiguous() if transpose else w
-    infini.ops.transpose_batch_mat_mul(
+    infini.ops._deepseek_v4.transpose_batch_mat_mul(
         x.to(npu), rhs.to(npu), transpose, out, stream=get_stream(npu)
     )
     torch.testing.assert_close(out.cpu(), expected, rtol=0.002, atol=0.002)
