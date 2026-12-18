@@ -1125,7 +1125,7 @@ def _generate_pybind11(operator):
 #include <pybind11/stl.h>
 #include <memory>
 
-#include "base/{op_name}.h"\n#define INFINI_OPS_API_{op_name.upper()} 1
+#include "base/{op_name}.h"
 #include "config.h"
 #include "generated/bindings/generated_dispatch.h"
 #include "handle.h"
@@ -1558,7 +1558,7 @@ void ClearCacheFor{symbol_name}() {{
 
 def _generate_generated_dispatch_header(op_names, devices, declarations):
     header_base_includes = "\n".join(
-        f'#include "base/{op_name}.h"\n#define INFINI_OPS_API_{op_name.upper()} 1' for op_name in op_names
+        f'#include "base/{op_name}.h"' for op_name in op_names
     )
     header_device_includes = "\n".join(
         f'#include "{path}"' for path in _device_marker_headers(devices)
