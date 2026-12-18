@@ -93,17 +93,23 @@ if(WITH_CPU)
 
     target_compile_definitions(infiniops PUBLIC WITH_CPU=1)
 
-    find_package(OpenMP REQUIRED COMPONENTS CXX)
-    target_link_libraries(infiniops PRIVATE OpenMP::OpenMP_CXX)
-    # Generated Call/dispatch translation units use CUDA when NVIDIA is
-    # enabled, but also instantiate CPU kernels. OpenMP::OpenMP_CXX only adds
-    # compile flags to CXX sources; forward them to NVCC's host compiler too.
-    if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
-        separate_arguments(_cpu_openmp_flags NATIVE_COMMAND "${OpenMP_CXX_FLAGS}")
-        foreach(_flag IN LISTS _cpu_openmp_flags)
-            target_compile_options(infiniops PRIVATE
-                "$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=${_flag}>")
-        endforeach()
+    if(WITH_MARS)
+        # htcc device compilation does not define _OPENMP; CPU backend sources
+        # compile serially and avoid FindOpenMP probing the Mars wrapper.
+        target_link_libraries(infiniops PRIVATE "${HPCC_OMP_LIB}")
+    else()
+        find_package(OpenMP REQUIRED COMPONENTS CXX)
+        target_link_libraries(infiniops PRIVATE OpenMP::OpenMP_CXX)
+        # Generated Call/dispatch translation units use CUDA when NVIDIA is
+        # enabled, but also instantiate CPU kernels. OpenMP::OpenMP_CXX only adds
+        # compile flags to CXX sources; forward them to NVCC's host compiler too.
+        if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+            separate_arguments(_cpu_openmp_flags NATIVE_COMMAND "${OpenMP_CXX_FLAGS}")
+            foreach(_flag IN LISTS _cpu_openmp_flags)
+                target_compile_options(infiniops PRIVATE
+                    "$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=${_flag}>")
+            endforeach()
+        endif()
     endif()
 
     list(APPEND DEVICE_LIST "cpu")
