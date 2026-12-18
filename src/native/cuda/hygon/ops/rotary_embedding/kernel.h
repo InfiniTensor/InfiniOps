@@ -16,7 +16,6 @@ class Operator<RotaryEmbedding, Device::Type::kHygon>
 
   using CudaRotaryEmbedding<Runtime<Device::Type::kHygon>>::CudaRotaryEmbedding;
 
-  bool capture_safe() const override { return true; }
   void operator()(const Tensor positions, Tensor query, std::optional<Tensor> key,
       const Tensor cache, int64_t head_size, bool neox, int64_t offset, bool inverse) const override {
     const size_t kheads=key ? num_kv_heads_ : 0;

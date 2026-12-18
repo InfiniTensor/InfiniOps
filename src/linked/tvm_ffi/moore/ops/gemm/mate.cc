@@ -1,3 +1,4 @@
+#include <tvm/ffi/container/array.h>
 #include "linked/tvm_ffi/moore/ops/gemm/mate.h"
 
 #include <musa_runtime.h>
@@ -17,9 +18,9 @@ class View {
  public:
   View(const Tensor tensor, int64_t batch, int64_t rows, int64_t columns,
        int64_t batch_stride, bool transpose = false)
-      : shape_{batch, rows, columns},
-        strides_{batch_stride, tensor.stride(transpose ? -1 : -2),
-                 tensor.stride(transpose ? -2 : -1)},
+      : shape_{batch, transpose ? columns : rows, transpose ? rows : columns},
+        strides_{batch_stride, tensor.stride(-2),
+                 tensor.stride(-1)},
         view_{
             const_cast<void*>(tensor.data()),
             {kDLExtDev, tensor.device().index()},
@@ -56,12 +57,12 @@ struct Operator<Gemm, Device::Type::kMoore, 16>::MateState {
     const auto package = py::module_::import("mate");
     const auto version =
         py::str(package.attr("__version__")).cast<std::string>();
-    if (version.substr(0, version.find('+')) != "0.2.5")
-      throw std::runtime_error("MATE GEMM provider requires MATE 0.2.5");
+    if (version.substr(0, version.find('+')) != "0.2.7")
+      throw std::runtime_error("MATE GEMM provider requires MATE 0.2.7");
     const auto executable =
         py::module_::import("mate.jit.gemm_ops").attr("get_gemm_ops_module")();
     module = mate::detail::RetainModule(executable);
-    kernel = (*module)->GetFunction("bmm_fp16", true).value();
+    kernel = (*module)->GetFunction("bmm", true).value();
     loaded.emplace(device, Loaded{module, kernel});
   }
   std::optional<tvm::ffi::Module> module;
@@ -121,7 +122,9 @@ void Operator<Gemm, Device::Type::kMoore, 16>::operator()(
   const View output(y, batch_count_, m_, n_, batch_stride_y_);
   const mate::detail::TvmStreamGuard guard({kDLExtDev, a.device().index()},
                                            stream_);
-  state_->kernel(input.Get(), weight.Get(), output.Get(),
-                 mate::OptionalTensorView{}, tvm::ffi::String("mudnn"));
-}
+  state_->kernel(input.Get(), weight.Get(), output.Get(), mate::OptionalTensorView{},
+                 mate::OptionalTensorView{}, mate::OptionalTensorView{},
+                 tvm::ffi::Array<int64_t>{-1,-1}, tvm::ffi::Array<int64_t>{-1,-1},
+                 bool(trans_a.value_or(trans_a_)), bool(trans_b.value_or(trans_b_)), false);
+ }
 }  // namespace infini::ops

@@ -1,0 +1,7 @@
+library: hcop_moe
+link_libraries: [hcop_core]
+required_symbols:
+  - >-
+    moe_align_block_size(at::Tensor, long, long, at::Tensor, at::Tensor, at::Tensor, std::optional<at::Tensor>)
+  - >-
+    moe_sum(torch::stable::Tensor&, torch::stable::Tensor&, std::optional<torch::stable::Tensor>, std::optional<torch::stable::Tensor>)

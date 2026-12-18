@@ -12,7 +12,7 @@ def test_topk_rejects_zero(device):
     logits = torch.zeros(4, 256, device=device)
     ids = torch.empty(4, 8, dtype=torch.int32, device=device)
     with pytest.raises(ValueError, match="supports|MoeGating"):
-        infini.ops.moe_gating_top_k_hash(
+        infini.ops._deepseek_v4.moe_gating_top_k_hash(
             logits,
             None,
             None,

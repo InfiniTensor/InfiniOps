@@ -8,14 +8,13 @@
 namespace infini::ops::moore_rms_norm_rotary_detail {
 
 template <typename T, int Dim, int Threads>
-__global__ void Normalize(const T* input, const T* weight,
-                          const int64_t* positions, const float* cache,
-                          size_t rot_dim, float eps, __mt_bfloat16* out) {
+__device__ __forceinline__ void NormalizeLocal(const T* input, const T* weight,
+                                               int64_t position,
+                                               const float* cache,
+                                               size_t rot_dim, float eps,
+                                               __mt_bfloat16* out) {
   constexpr auto device = Device::Type::kMoore;
   using Convert = Caster<device>;
-  const size_t token = blockIdx.x;
-  input += token * Dim;
-  out += token * Dim;
   const float total = SumSquared<Threads, device, T, float>(input, Dim);
   __shared__ float rms;
   __shared__ T row[Dim];
@@ -29,11 +28,29 @@ __global__ void Normalize(const T* input, const T* weight,
   for (int i = threadIdx.x; i < Dim / 2; i += Threads) {
     if (2 * i >= offset)
       ApplyRotaryPair<device, T, float, false>(
-          row + offset, cache + positions[token] * rot_dim, i - offset / 2,
-          rot_dim / 2, false);
+          row + offset, cache + position * rot_dim, i - offset / 2, rot_dim / 2,
+          false);
     out[2 * i] = Convert::Cast<__mt_bfloat16>(row[2 * i]);
     out[2 * i + 1] = Convert::Cast<__mt_bfloat16>(row[2 * i + 1]);
   }
+}
+
+template <typename T, int Dim, int Threads>
+__device__ __forceinline__ void NormalizeRow(const T* input, const T* weight,
+                                             const int64_t* positions,
+                                             const float* cache, size_t rot_dim,
+                                             float eps, __mt_bfloat16* out) {
+  NormalizeLocal<T, Dim, Threads>(input + blockIdx.x * Dim, weight,
+                                  positions[blockIdx.x], cache, rot_dim, eps,
+                                  out);
+}
+
+template <typename T, int Dim, int Threads>
+__global__ void Normalize(const T* input, const T* weight,
+                          const int64_t* positions, const float* cache,
+                          size_t rot_dim, float eps, __mt_bfloat16* out) {
+  NormalizeRow<T, Dim, Threads>(input, weight, positions, cache, rot_dim, eps,
+                                out + blockIdx.x * Dim);
 }
 
 }  // namespace infini::ops::moore_rms_norm_rotary_detail

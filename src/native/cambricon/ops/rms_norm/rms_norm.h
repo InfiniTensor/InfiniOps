@@ -11,7 +11,7 @@
 
 namespace infini::ops {
 
-// TODO: Remove forward declaration.
+inline constexpr int kRmsNormInlineRank = 8;
 template <typename T, typename Tw>
 void RmsNormUnion(void* workspace, int core_per_cluster, int cluster_count,
                   cnrtQueue_t queue, void* y, const void* x, const void* w,
@@ -21,6 +21,8 @@ void RmsNormUnion(void* workspace, int core_per_cluster, int cluster_count,
 template <>
 class Operator<RmsNorm, Device::Type::kCambricon> : public RmsNorm {
  public:
+  bool capture_safe() const override { return true; }
+
   static bool supports(const Tensor input, const Tensor weight, float,
                        const Tensor out) {
     return Valid(input, weight, out) && input.strides().back() == 1 &&
@@ -31,7 +33,9 @@ class Operator<RmsNorm, Device::Type::kCambricon> : public RmsNorm {
       : RmsNorm{input, weight, eps, out} {
     cnrt_utils::GetLaunchConfig(input.device(), &core_per_cluster,
                                 &cluster_count);
-    cnrtMalloc(&default_workspace_, workspace_size_in_bytes());
+    if (const auto bytes = workspace_size_in_bytes(); bytes > 0) {
+      CNRT_CHECK(cnrtMalloc(&default_workspace_, bytes));
+    }
   }
 
   void operator()(const Tensor input, const Tensor weight, float eps,
@@ -56,10 +60,14 @@ class Operator<RmsNorm, Device::Type::kCambricon> : public RmsNorm {
         "CambriconRmsNorm::operator() - output dispatch");
   }
 
-  ~Operator() { cnrtFree(default_workspace_); }
+  ~Operator() {
+    if (default_workspace_) cnrtFree(default_workspace_);
+  }
 
   std::size_t workspace_size_in_bytes() const override {
-    return ndim_ * (sizeof(size_t) + 2 * sizeof(ptrdiff_t));
+    return ndim_ <= kRmsNormInlineRank
+               ? 0
+               : ndim_ * (sizeof(size_t) + 2 * sizeof(ptrdiff_t));
   }
 
   void* default_workspace_{nullptr};

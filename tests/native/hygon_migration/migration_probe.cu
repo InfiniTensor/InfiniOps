@@ -1,6 +1,6 @@
 #include "native/cuda/hygon/dynamic_int8_quant.cuh"
-#include "native/cuda/hygon/ops/deepseek_v4_route/kernel.cuh"
-#include "native/cuda/hygon/ops/deepseek_v4_route/compatible_route.cuh"
+#include "native/cuda/hygon/ops/route_infinilm/kernel.cuh"
+#include "native/cuda/hygon/ops/route_infinilm/compatible_route.cuh"
 #include "native/cuda/hygon/ops/i8_gemm/gemv_wave64.cuh"
 #include "native/cuda/hygon/ops/per_channel_quant_i8/quantize_fixed.cuh"
 

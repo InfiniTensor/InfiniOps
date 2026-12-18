@@ -13,7 +13,7 @@ def test_mask_embedding(device, dtype):
     npu = torch.device(device)
     x = torch.ones((2, 2, 64), dtype=torch.bfloat16, device=npu)
     positions = torch.tensor([[0, 1], [2, 0]], dtype=dtype, device=npu)
-    infini.ops.mtp_mask_embedding(x, positions, stream=get_stream(npu))
+    infini.ops._deepseek_v4.mtp_mask_embedding(x, positions, stream=get_stream(npu))
     torch.testing.assert_close(
         x.cpu(), (positions.cpu() != 0).unsqueeze(-1).expand_as(x).bfloat16()
     )

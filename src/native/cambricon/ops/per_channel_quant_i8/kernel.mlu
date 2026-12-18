@@ -1,0 +1,94 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/per_channel_quant_i8/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+constexpr size_t kTile = 1024;
+
+template <typename T>
+__mlu_device__ void ToFloat(float* dest, const T* src, size_t count) {
+  if constexpr (std::is_same_v<T, bfloat16_t>)
+    __bang_bfloat162float(dest, src, count);
+  else if constexpr (std::is_same_v<T, half>)
+    __bang_half2float(dest, src, count);
+  else
+    __memcpy(dest, src, count * sizeof(float), NRAM2NRAM);
+}
+
+template <typename T>
+__mlu_global__ void QuantizeRows(const T* input, int8_t* packed, float* scales,
+                                 size_t rows, size_t width) {
+  __nram__ T source[kTile];
+  __nram__ float values[kTile];
+  __nram__ float magnitudes[kTile];
+  __nram__ float reductions[32];
+  __nram__ int8_t quantized[kTile];
+  for (size_t row = taskId; row < rows; row += taskDim) {
+    const T* source_row = input + row * width;
+    int8_t* destination = packed + row * width;
+    float maximum = 0.0f;
+    for (size_t base = 0; base < width; base += kTile) {
+      const auto count = width - base < kTile ? width - base : kTile;
+      __memcpy(source, source_row + base, count * sizeof(T), GDRAM2NRAM);
+      ToFloat(values, source, count);
+      if (count == kTile) {
+        __bang_abs(magnitudes, values, count);
+        __bang_argmax(reductions, magnitudes, count);
+        __sync_compute();
+        if (reductions[0] > maximum) maximum = reductions[0];
+      } else {
+        __sync_compute();
+        for (size_t c = 0; c < count; ++c)
+          maximum = fmaxf(maximum, fabsf(values[c]));
+      }
+    }
+    const float scale = fmaxf(maximum / 127.0f, 1e-8f);
+    scales[row] = scale;
+    const float inverse = 1.0f / scale;
+    for (size_t base = 0; base < width; base += kTile) {
+      const auto count = width - base < kTile ? width - base : kTile;
+      __memcpy(source, source_row + base, count * sizeof(T), GDRAM2NRAM);
+      ToFloat(values, source, count);
+      __sync_compute();
+      for (size_t c = 0; c < count; ++c) {
+        // Match the existing provider's signed half-away-from-zero rounding.
+        const float value = values[c] * inverse;
+        const int magnitude =
+            static_cast<int>(fminf(127.0f, fabsf(value) + 0.5f));
+        quantized[c] =
+            static_cast<int8_t>(value < 0.0f ? -magnitude : magnitude);
+      }
+      __memcpy(destination + base, quantized, count * sizeof(int8_t),
+               NRAM2GDRAM);
+    }
+  }
+}
+
+}  // namespace
+
+void CambriconPerChannelQuantI8Launch(cnrtQueue_t queue, int cores,
+                                      int clusters, const Tensor& x,
+                                      Tensor& packed, Tensor& scale) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+  const auto launch = [&](auto activation) {
+    using T = decltype(activation);
+    QuantizeRows<T><<<dim, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const T*>(x.data()), static_cast<int8_t*>(packed.data()),
+        static_cast<float*>(scale.data()), x.size(0), x.size(1));
+  };
+  switch (x.dtype()) {
+    case DataType::kBFloat16:
+      launch(bfloat16_t{});
+      break;
+    case DataType::kFloat16:
+      launch(half{});
+      break;
+    default:
+      launch(float{});
+      break;
+  }
+}
+}  // namespace infini::ops

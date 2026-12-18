@@ -1,0 +1,142 @@
+#include <bang.h>
+#include <type_traits>
+
+#include "native/cambricon/ops/moe_permute_quant/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+#include "native/cambricon/ops/moe_permute/local_routes.h"
+
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+
+__mlu_global__ void LocalRoutes(int32_t* row_map, int32_t* offsets,
+                                const int32_t* ids, int pairs, int first) {
+  prepare_local_routes(nram_buffer, row_map, offsets, ids, pairs, first);
+}
+
+// Independent comparisons count preceding routes. Out-of-range IDs wrap to
+// large unsigned values and are rejected even for first_expert > 0.
+__mlu_device__ int rank_before(uint32_t* local, uint32_t* mask, float* flags,
+                               float* scratch, unsigned limit, int n) {
+  __bang_lt_scalar(mask, local, limit, n);
+  __bang_int322float(flags, reinterpret_cast<int32_t*>(mask), n, 0);
+  const int count = __bang_filter(scratch, flags, flags, n);
+  __sync_compute();
+  return count;
+}
+
+// Quantize a token once, including when several local experts select it.
+// Materializing a BF16 copy for each route would require another read pass.
+template <bool RankInParallel>
+__mlu_global__ void ScatterQuantized(
+    int8_t* out, float* scales, bfloat16_t* routed, const bfloat16_t* input,
+    const float* weights, int32_t* row_map, int rows, int topk,
+    const int32_t* ids, int32_t* offsets, int first) {
+  if (__is_mpu()) return;
+  constexpr int k = 4096;
+  auto* values = reinterpret_cast<float*>(nram_buffer);
+  auto* work = values + k;
+  auto* peak = work + k;
+  auto* w = peak + 32;
+  auto* dest = reinterpret_cast<int32_t*>(w + 32);
+  auto* src = reinterpret_cast<bfloat16_t*>(dest + 32);
+  auto* bf = src + k;
+  auto* packed = reinterpret_cast<int8_t*>(bf + 64);
+  const int pairs = rows * topk;
+  const int n = (pairs + 31) / 32 * 32;
+  auto* local = reinterpret_cast<uint32_t*>(packed + k);
+  auto* mask = local + 2048;
+  auto* flags = reinterpret_cast<float*>(mask + 2048);
+  auto* scratch = flags + 2048;
+  if constexpr (RankInParallel) {
+    if (taskId >= rows && taskId >= 33) return;
+    __bang_write_value(local + n - 32, 32, uint32_t(-1));
+    __memcpy(local, ids, pairs * sizeof(int32_t), GDRAM2NRAM);
+    __bang_add_scalar(reinterpret_cast<int32_t*>(local),
+                      reinterpret_cast<int32_t*>(local), -first, n);
+    for (int i = taskId; i <= 32; i += taskDim) {
+      offsets[i] = rank_before(local, mask, flags, scratch, i, n);
+    }
+    __sync_compute();
+  }
+  for (int row = taskId; row < rows; row += taskDim) {
+    __bang_write_value(w, 32, 0.f);
+    __memcpy_async(w, weights + row * topk, topk * sizeof(float), GDRAM2NRAM);
+    __memcpy_async(src, input + row * k, k * sizeof(bfloat16_t), GDRAM2NRAM);
+    if constexpr (RankInParallel) {
+      int count = 0;
+      for (int i = 0; i < topk; ++i) {
+        const int pair = row * topk + i;
+        const unsigned expert = local[pair];
+        dest[i] = -1;
+        if (expert < 32) {
+          // Strictly smaller expert IDs plus identical earlier IDs.
+          __bang_lt_scalar(mask, local, expert, n);
+          if (pair) __bang_lt_scalar(mask, local, expert + 1, pair);
+          __bang_int322float(flags, reinterpret_cast<int32_t*>(mask), n, 0);
+          dest[i] = __bang_filter(scratch, flags, flags, n);
+          __sync_compute();
+          ++count;
+        }
+      }
+      __memcpy(row_map + row * topk, dest, topk * sizeof(int32_t), NRAM2GDRAM);
+      __sync_io();
+      if (!count) continue;
+    } else {
+      __memcpy_async(dest, row_map + row * topk, topk * sizeof(int32_t), GDRAM2NRAM);
+      __sync_io();
+    }
+    __bang_float2bfloat16(bf, w, 32);
+    __bang_bfloat162float(values, src, k);
+    __bang_abs(work, values, k);
+    __bang_argmax(peak, work, k);
+    __sync_compute();
+    const float amax = peak[0];
+    const float scale = amax > 0.f ? amax / 127.f : 1.f;
+    __bang_mul_scalar(work, values, amax > 0.f ? 127.f / amax : 1.f, k);
+    __bang_float2int8_rn(packed, work, k, 0);
+    for (int i = 0; i < topk; ++i) {
+      const int d = dest[i];
+      if (d < 0) continue;
+      scales[d] = scale;
+      routed[d] = bf[i];
+      __memcpy(out + d * k, packed, k, NRAM2GDRAM);
+    }
+  }
+}
+}  // namespace
+
+void CambriconMoePermuteQuantLaunch(
+    cnrtQueue_t queue, int cores, int clusters, const Tensor input,
+    const Tensor ids, const Tensor weights, int64_t first_expert,
+    Tensor packed, Tensor scales, Tensor offsets, Tensor row_map,
+    Tensor routed_weights) {
+  const cnrtDim3_t grid{static_cast<unsigned>(cores), static_cast<unsigned>(clusters), 1};
+  auto* dest = static_cast<int32_t*>(row_map.data());
+  // Small batches amortize the serial counting sort. As the number of
+  // pairs grows, parallel ranking avoids a single-core bottleneck.
+  const bool parallel = ids.numel() > 96;
+  if (!parallel) {
+    const cnrtDim3_t one{1, 1, 1};
+    LocalRoutes<<<one, cnrtFuncTypeBlock, queue>>>(
+        dest, static_cast<int32_t*>(offsets.data()),
+        static_cast<const int32_t*>(ids.data()), ids.numel(), first_expert);
+  }
+  auto launch = [&](auto use_parallel) {
+    ScatterQuantized<decltype(use_parallel)::value><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<int8_t*>(packed.data()), static_cast<float*>(scales.data()),
+        static_cast<bfloat16_t*>(routed_weights.data()),
+        static_cast<const bfloat16_t*>(input.data()),
+        static_cast<const float*>(weights.data()), dest, ids.size(0), ids.size(1),
+        static_cast<const int32_t*>(ids.data()),
+        static_cast<int32_t*>(offsets.data()), first_expert);
+  };
+  if (parallel) {
+    launch(std::true_type{});
+  } else {
+    launch(std::false_type{});
+  }
+}
+
+}  // namespace infini::ops

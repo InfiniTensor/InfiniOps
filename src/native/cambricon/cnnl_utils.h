@@ -4,9 +4,13 @@
 #include <cassert>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <unordered_set>
 #include <vector>
 
 #include "native/cambricon/common.h"
+#include "native/cambricon/runtime_.h"
 #include "tensor.h"
 
 #define INFINI_OPS_CNNL_CHECK(call)                                      \
@@ -31,7 +35,29 @@ struct HandleDeleter {
 using Handle =
     std::unique_ptr<std::remove_pointer_t<cnnlHandle_t>, HandleDeleter>;
 
+// On mixed MLU590 revisions, concurrent first-use alias discovery can
+// fail. Serialize only the first lookup on each device before capture.
+inline void InitializeDeviceAlias() {
+  using Rt = infini::rt::runtime::Runtime<Device::Type::kCambricon>;
+  int device = -1;
+  if (Rt::GetDevice(&device) != Rt::kSuccess)
+    throw std::runtime_error("Unable to resolve the current CNNL device");
+  static thread_local int last_device = -1;
+  if (last_device == device) return;
+  static std::mutex mutex;
+  static std::unordered_set<int> ready;
+  const std::lock_guard<std::mutex> lock(mutex);
+  if (!ready.count(device)) {
+    cnnlDeviceAlias_t alias{};
+    if (cnnlGetDeviceAlias(&alias) != CNNL_STATUS_SUCCESS)
+      throw std::runtime_error("CNNL device alias initialization failed");
+    ready.insert(device);
+  }
+  last_device = device;
+}
+
 inline Handle CreateHandle() {
+  InitializeDeviceAlias();
   cnnlHandle_t handle{nullptr};
   INFINI_OPS_CNNL_CHECK(cnnlCreate(&handle));
 

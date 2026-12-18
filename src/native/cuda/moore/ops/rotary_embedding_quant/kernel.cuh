@@ -48,6 +48,20 @@ __device__ float RotaryBlock(const __mt_bfloat16* row,
   return factor;
 }
 
+// DeepSeek V4 TP8 has a single output group with eight 512-wide heads.
+// The existing block conversion can use constant rotation and group offsets.
+static __global__ void RotateDecode(const int64_t* positions,
+                                    const __mt_bfloat16* input,
+                                    const float* cache, uint8_t* out,
+                                    float* scales) {
+  const size_t head = blockIdx.x;
+  const int chunk = threadIdx.x / 32;
+  const float factor =
+      RotaryBlock<128>(input + head * 512, cache + positions[head / 8] * 64, 64,
+                       448, chunk, false, true, out + head * 512);
+  if (!(threadIdx.x % 32)) scales[head * 4 + chunk] = factor;
+}
+
 template <size_t GroupSize>
 __global__ void RotaryQuant(const int64_t* positions,
                             const __mt_bfloat16* input, const float* cache,
