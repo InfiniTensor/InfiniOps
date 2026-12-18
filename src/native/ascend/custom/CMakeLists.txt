@@ -61,7 +61,12 @@ file(GLOB OP_SRCS
 set(OP_PLUGIN_NAME ascend_kernel)
 
 # Kernel-side files (device code compiled by the `AscendC` toolchain).
+# CANN 9.2 packages shared ELF helpers once per archive.
+if("$ENV{INFINI_ASCEND_BUILD_QK_DECODE}")
+    set(qk_source qk_decode/qk.cpp)
+endif()
 ascendc_library(no_workspace_kernel STATIC
+    ${qk_source}
     rms_norm/op_kernel/rms_norm.cpp
     add_rms_norm/op_kernel/add_rms_norm.cpp
     reshape_and_cache_flash/op_kernel/reshape_and_cache_flash.cpp

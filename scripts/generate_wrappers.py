@@ -1125,7 +1125,7 @@ def _generate_pybind11(operator):
 #include <pybind11/stl.h>
 #include <memory>
 
-#include "base/{op_name}.h"
+#include "base/{op_name}.h"\n#define INFINI_OPS_API_{op_name.upper()} 1
 #include "config.h"
 #include "generated/bindings/generated_dispatch.h"
 #include "handle.h"
@@ -1558,7 +1558,7 @@ void ClearCacheFor{symbol_name}() {{
 
 def _generate_generated_dispatch_header(op_names, devices, declarations):
     header_base_includes = "\n".join(
-        f'#include "base/{op_name}.h"' for op_name in op_names
+        f'#include "base/{op_name}.h"\n#define INFINI_OPS_API_{op_name.upper()} 1' for op_name in op_names
     )
     header_device_includes = "\n".join(
         f'#include "{path}"' for path in _device_marker_headers(devices)
@@ -1903,9 +1903,9 @@ def _generate_operator_call_instantiation_entries(operator):
 def _generate_operator_call_instantiation_header(op_names, declarations):
     header_base_includes = "\n".join(
         (
-            f'#ifdef INFINI_INTERNAL_V4\n#include "base/{op_name}.h"\n#endif'
+            f'#ifdef INFINI_INTERNAL_V4\n#include "base/{op_name}.h"\n#define INFINI_OPS_API_{op_name.upper()} 1\n#endif'
             if op_name in _MODEL_PROVIDERS
-            else f'#include "base/{op_name}.h"'
+            else f'#include "base/{op_name}.h"\n#define INFINI_OPS_API_{op_name.upper()} 1'
         )
         for op_name in op_names
     )

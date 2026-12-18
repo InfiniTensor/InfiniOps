@@ -2,10 +2,10 @@
 using namespace AscendC;
 
 // One vector core per head, with a packed 8Q + 1K + 1V projection.
-extern "C" __global__ __aicore__ void qk_decode(
+extern "C" __global__ __aicore__ void qk_decode_checked(
     GM_ADDR input, GM_ADDR q_gamma, GM_ADDR k_gamma, GM_ADDR positions,
-    GM_ADDR table, GM_ADDR query, GM_ADDR key, GM_ADDR value,
-    int32_t tokens, float eps) {
+    GM_ADDR table, GM_ADDR query, GM_ADDR key, GM_ADDR value, int32_t tokens,
+    int64_t rows, float eps) {
   KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
   TPipe pipe;
   TBuf<TPosition::VECCALC> buf;
@@ -37,11 +37,18 @@ extern "C" __global__ __aicore__ void qk_decode(
       continue;
     }
     const bool is_q = head < 8;
-    dst.SetGlobalBuffer(is_q ? (__gm__ bfloat16_t*)query + (token * 8 + head) * 128
+    dst.SetGlobalBuffer(is_q ? (__gm__ bfloat16_t*)query +
+                                   (token * 8 + head) * 128
                              : (__gm__ bfloat16_t*)key + token * 128);
     gamma.SetGlobalBuffer((__gm__ bfloat16_t*)(is_q ? q_gamma : k_gamma));
     DataCopy(weight, gamma, 128);
-    DataCopy(cs, rope[pos.GetValue(token) * 128], 128);
+    const int64_t position = pos.GetValue(token);
+    if (position < 0 || position >= rows) {
+      // Invalid replay metadata must never address memory outside the table.
+      AscendC::Trap();
+      return;
+    }
+    DataCopy(cs, rope[position * 128], 128);
     PipeBarrier<PIPE_ALL>();
     Cast(fp, x, RoundMode::CAST_NONE, 128);
     Cast(w, weight, RoundMode::CAST_NONE, 128);
