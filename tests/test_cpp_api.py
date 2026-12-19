@@ -259,6 +259,68 @@ def test_tuning_disabled_by_default(tmp_path):
         assert not cache_path.exists()
 
 
+def test_tuning_cache_multiprocess_concurrent_writes(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_concurrent", _TUNING_CONCURRENCY_SOURCE)
+    cache_path = tmp_path / "tuning.json"
+    process_count = 4
+    environment = os.environ.copy()
+    environment["INFINI_OPS_ENABLE_AUTO_TUNING"] = "1"
+    environment["INFINI_OPS_TUNING_PATH"] = str(cache_path)
+
+    # Each process records a distinct operator entry; without the file lock
+    # and merge-on-write, later writers would erase earlier entries.
+    processes = [
+        subprocess.Popen(
+            [str(binary), str(cache_path), str(index), str(process_count)],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        for index in range(process_count)
+    ]
+    for process in processes:
+        _, stderr = process.communicate()
+        assert process.returncode == 0, stderr.decode()
+
+    cache = json.loads(cache_path.read_text())
+    operators = {entry["operator"] for entry in cache["entries"]}
+    assert operators == {f"Op{index}" for index in range(process_count)}
+
+
+def test_tuning_record_unchanged_entry_skips_cache_rewrite(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_record_unchanged", _TUNING_CACHE_SOURCE)
+    cache_path = tmp_path / "tuning.json"
+    environment = os.environ.copy()
+    environment["INFINI_OPS_ENABLE_AUTO_TUNING"] = "1"
+    environment["INFINI_OPS_TUNING_PATH"] = str(cache_path)
+
+    def record(index):
+        process = subprocess.run(
+            [str(binary), "record_index", str(cache_path), "Add", str(index)],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert process.returncode == 0, process.stderr.decode()
+
+    record(7)
+    first_inode = cache_path.stat().st_ino
+
+    # Re-recording the same winner (the steady state of the tuning loop)
+    # must not rewrite the cache file: the atomic rename would otherwise
+    # replace the file and change its inode on every Record() call.
+    record(7)
+    assert cache_path.stat().st_ino == first_inode
+
+    # A changed best-implementation index is a real update and must be
+    # persisted through the usual atomic write.
+    record(9)
+    assert cache_path.stat().st_ino != first_inode
+    cache = json.loads(cache_path.read_text())
+    entries = [e for e in cache["entries"] if e["operator"] == "Add"]
+    assert entries and entries[0]["best_implementation"] == 9
+
+
 def _compile_cpp(tmp_path, name, source_text):
     install_prefixes = _install_prefixes()
     include_dirs = [prefix / "include" for prefix in install_prefixes]
@@ -562,6 +624,7 @@ _TUNING_CACHE_SOURCE = textwrap.dedent(
     r"""
     #include <tuning.h>
 
+    #include <cstdlib>
     #include <string>
 
     int main(int argc, char** argv) {
@@ -605,7 +668,69 @@ _TUNING_CACHE_SOURCE = textwrap.dedent(
       if (mode == "miss") {
         return implementation.has_value() ? 1 : 0;
       }
+      if (mode == "record") {
+        // Record an entry keyed by the operator name given in argv[3].
+        if (argc != 4) {
+          return 2;
+        }
+        manager.InitializeFromEnvironment();
+        if (!manager.IsEnabled()) {
+          return 1;
+        }
+        manager.Record(argv[3], infini::ops::Device::Type::kCpu, signature, 7);
+        return 0;
+      }
+      if (mode == "record_index") {
+        // Record an entry keyed by the operator name in argv[3] with the
+        // best-implementation index in argv[4].
+        if (argc != 5) {
+          return 2;
+        }
+        manager.InitializeFromEnvironment();
+        if (!manager.IsEnabled()) {
+          return 1;
+        }
+        manager.Record(argv[3], infini::ops::Device::Type::kCpu, signature,
+                       static_cast<std::size_t>(std::atoi(argv[4])));
+        return 0;
+      }
       return 2;
+    }
+    """
+).lstrip()
+
+
+_TUNING_CONCURRENCY_SOURCE = textwrap.dedent(
+    r"""
+    #include <tuning.h>
+
+    #include <cstdlib>
+    #include <string>
+
+    // Each invocation records one distinct operator entry. Run several
+    // processes concurrently: the file lock and merge-on-write must keep
+    // every entry regardless of interleaving order.
+    int main(int argc, char** argv) {
+      if (argc != 4) {
+        return 2;
+      }
+      const std::string cache_path{argv[1]};
+      const int process_index = std::atoi(argv[2]);
+      (void)process_index;
+
+      infini::ops::TuningSignature signature;
+      signature.tensors.push_back(
+          {{2, 3}, infini::ops::DataType::kFloat32});
+      signature.scalars.push_back(1.5);
+
+      auto& manager = infini::ops::TuningManager::Instance();
+      manager.LoadTuningCache(cache_path);
+      if (!manager.IsEnabled()) {
+        return 1;
+      }
+      manager.Record("Op" + std::to_string(process_index),
+                     infini::ops::Device::Type::kCpu, signature, 7);
+      return 0;
     }
     """
 ).lstrip()
