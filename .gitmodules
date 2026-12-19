@@ -5,3 +5,7 @@
 	path = third_party/ops-transformer
 	url = https://gitcode.com/cann/ops-transformer.git
 	update = none
+[submodule "third_party/flashmla_hygon"]
+	path = third_party/flashmla_hygon
+	url = https://github.com/HYGON-AI/FlashMLA-das.git
+	update = none

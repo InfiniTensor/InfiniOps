@@ -12,6 +12,38 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>
   using FlashAttnWithKvcache::FlashAttnWithKvcache;
   using FlashAttnWithKvcache::operator();
 
+  // This kernel reads an existing page table and never appends K/V.
+  static bool supports(Tensor, Tensor, Tensor, Tensor) { return false; }
+
+  template <typename Lengths>
+  static bool supports(
+      Tensor q, Tensor k_cache, Tensor v_cache, std::optional<Tensor> k,
+      std::optional<Tensor> v, std::optional<Tensor> rotary_cos,
+      std::optional<Tensor> rotary_sin, Lengths cache_seqlens,
+      std::optional<Tensor> cache_batch_idx, std::optional<Tensor> cache_leftpad,
+      std::optional<Tensor> block_table, std::optional<Tensor> alibi_slopes,
+      std::optional<double> softmax_scale, bool causal,
+      const std::vector<int64_t>& window_size, double softcap,
+      bool rotary_interleaved, int64_t num_splits, bool return_softmax_lse,
+      Tensor out, std::optional<Tensor> softmax_lse) {
+    if constexpr (std::is_convertible_v<Lengths, int64_t>) {
+      return false;
+    } else {
+      return FlashAttnWithKvcache::supports(
+                 q, k_cache, v_cache, k, v, rotary_cos, rotary_sin,
+                 cache_seqlens, cache_batch_idx, cache_leftpad, block_table,
+                 alibi_slopes, softmax_scale, causal, window_size, softcap,
+                 rotary_interleaved, num_splits, return_softmax_lse, out,
+                 softmax_lse) &&
+             std::optional<Tensor>{cache_seqlens}.has_value() && block_table &&
+             q.size(1) == 1 && (q.size(3) == 64 || q.size(3) == 128) &&
+             !k && !rotary_cos && !cache_batch_idx && !cache_leftpad &&
+             (!alibi_slopes || alibi_slopes->ndim() == 1) && causal &&
+             window_size[0] == -1 && window_size[1] == -1 && softcap == 0.0 &&
+             num_splits == 0 && !return_softmax_lse;
+    }
+  }
+
   void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
                   const std::optional<Tensor> k, const std::optional<Tensor> v,
                   const std::optional<Tensor> rotary_cos,

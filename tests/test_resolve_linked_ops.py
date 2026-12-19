@@ -1036,3 +1036,13 @@ def test_resolve_tvm_ffi_cuda_source_with_link_dependency(monkeypatch, tmp_path)
     assert "flashinfer.cu" not in torch_sources
     assert str(include_dir).replace("\\", "/") in include_dirs
     assert "libtvm_ffi.so" in force_load_libraries
+
+
+def test_moore_vllm_extension_glob():
+    module = _load_resolver_module()
+    root = pathlib.Path(__file__).resolve().parents[1]
+    manifest = root / "src/linked/torch/moore/vllm.yaml"
+    pattern = next(line.split()[1] for line in manifest.read_text().splitlines()
+                   if line.startswith("library_glob:"))
+    assert module._matches_library_glob("vllm/_C.abi3.so", pattern)
+    assert not module._matches_library_glob("vllm/_C_extra.abi3.so", pattern)

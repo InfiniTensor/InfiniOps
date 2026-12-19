@@ -730,7 +730,11 @@ def _op_class_from_module(module):
 
     import infini.ops as _ops
 
-    return getattr(_ops, op_pascal, None)
+    op_cls = getattr(_ops, op_pascal, None)
+    if op_cls is None:
+        # Model-specific kernels register in a private pybind submodule.
+        op_cls = getattr(getattr(_ops, "_deepseek_v4", None), op_pascal, None)
+    return op_cls
 
 
 @pytest.hookimpl(tryfirst=True)

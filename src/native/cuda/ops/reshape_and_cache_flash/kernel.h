@@ -49,9 +49,6 @@ class CudaReshapeAndCacheFlash : public ReshapeAndCacheFlash {
     int block_size =
         std::min(RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize(),
                  kMaxBlockSize);
-    dim3 grid(static_cast<unsigned>(num_heads_),
-              static_cast<unsigned>(num_tokens_));
-
     DispatchFunc<ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>,
                  SupportedCudaBlockSizesType<kMaxBlockSize>>(
         {static_cast<int64_t>(dtype_), block_size},
@@ -59,18 +56,34 @@ class CudaReshapeAndCacheFlash : public ReshapeAndCacheFlash {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(list_tag)>;
           constexpr int kBlockSize = ListGet<1>(list_tag);
 
-          ReshapeAndCacheFlashKernel<T, kBlockSize>
-              <<<grid, kBlockSize, 0, cuda_stream>>>(
-                  reinterpret_cast<T*>(key_cache.data()),
-                  reinterpret_cast<T*>(value_cache.data()),
-                  reinterpret_cast<const T*>(key.data()),
-                  reinterpret_cast<const T*>(value.data()),
-                  reinterpret_cast<const int64_t*>(slot_mapping.data()),
-                  head_size_, value_head_size_, block_size_, key_token_stride_,
-                  value_token_stride_, key_head_stride_, value_head_stride_,
-                  key_cache_block_stride_, value_cache_block_stride_,
-                  key_cache_head_stride_, value_cache_head_stride_,
-                  key_cache_page_stride_, value_cache_page_stride_);
+          const auto launch = [&](auto head_threads) {
+            constexpr int kHeadThreads = decltype(head_threads)::value;
+            constexpr int kHeadsPerBlock = kBlockSize / kHeadThreads;
+            const dim3 grid(
+                static_cast<unsigned>((num_heads_ + kHeadsPerBlock - 1) /
+                                      kHeadsPerBlock),
+                static_cast<unsigned>(num_tokens_));
+            ReshapeAndCacheFlashKernel<T, kBlockSize, kHeadThreads>
+                <<<grid, kBlockSize, 0, cuda_stream>>>(
+                    reinterpret_cast<T*>(key_cache.data()),
+                    reinterpret_cast<T*>(value_cache.data()),
+                    reinterpret_cast<const T*>(key.data()),
+                    reinterpret_cast<const T*>(value.data()),
+                    reinterpret_cast<const int64_t*>(slot_mapping.data()),
+                    head_size_, value_head_size_, block_size_, key_token_stride_,
+                    value_token_stride_, key_head_stride_, value_head_stride_,
+                    key_cache_block_stride_, value_cache_block_stride_,
+                    key_cache_head_stride_, value_cache_head_stride_,
+                    key_cache_page_stride_, value_cache_page_stride_, num_heads_);
+          };
+          if constexpr (Backend::kDeviceType == Device::Type::kMoore &&
+                        kBlockSize > 128) {
+            if (head_size_ == 128) {
+              launch(std::integral_constant<int, 128>{});
+              return;
+            }
+          }
+          launch(std::integral_constant<int, kBlockSize>{});
         },
         "CudaReshapeAndCacheFlash::operator()");
   }

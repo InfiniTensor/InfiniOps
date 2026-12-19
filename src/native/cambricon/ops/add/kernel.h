@@ -19,6 +19,8 @@ void AddUnion(void* workspace, int core_per_cluster, int cluster_count,
 template <>
 class Operator<Add, Device::Type::kCambricon> : public Add {
  public:
+  bool capture_safe() const override { return true; }
+
   Operator(const Tensor input, const Tensor other, const double alpha,
            Tensor out)
       : Add{input, other, alpha, out} {

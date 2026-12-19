@@ -14,6 +14,8 @@ class Operator<Fill, Device::Type::kIluvatar>
     : public CudaFill<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaFill<Runtime<Device::Type::kIluvatar>>::CudaFill;
+  // Metadata is owned by the prepared operator. Execution only enqueues device kernels.
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

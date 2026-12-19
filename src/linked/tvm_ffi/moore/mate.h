@@ -6,11 +6,14 @@
 #include <dlpack/dlpack.h>
 #include <pybind11/pybind11.h>
 #include <torch/csrc/utils/pybind.h>
+#include <tvm/ffi/cast.h>
 #include <tvm/ffi/container/tensor.h>
 #include <tvm/ffi/extra/c_env_api.h>
+#include <tvm/ffi/extra/module.h>
 #include <tvm/ffi/function.h>
 #include <tvm/ffi/optional.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <memory>
@@ -28,6 +31,30 @@ using TvmFfiEntry = int(void*, const TVMFFIAny*, int32_t, TVMFFIAny*);
 using OptionalTensorView = tvm::ffi::Optional<tvm::ffi::TensorView>;
 
 namespace detail {
+
+// Worker threads enter Python only while preparing MATE's compiled modules.
+class PythonGilGuard {
+ public:
+  PythonGilGuard() : state_(PyGILState_Ensure()) {}
+  ~PythonGilGuard() { PyGILState_Release(state_); }
+
+ private:
+  PyGILState_STATE state_;
+};
+
+inline tvm::ffi::Module RetainModule(const py::handle& module) {
+  const auto handle = module.attr("__chandle__")().cast<uintptr_t>();
+  return tvm::ffi::GetRef<tvm::ffi::Module>(static_cast<tvm::ffi::ModuleObj*>(
+      reinterpret_cast<tvm::ffi::Object*>(handle)));
+}
+
+inline py::object TileLangModule(const py::handle& compiled) {
+  // Reuse TileLang's module: reloading its DSO rewrites the shared context.
+  py::object executable = compiled.attr("adapter").attr("executable");
+  if (executable.is_none()) executable = compiled.attr("adapter").attr("_get_executable")(py::none());
+  if (py::hasattr(executable, "jit")) executable = executable.attr("jit")();
+  return executable;
+}
 
 struct DlLibraryCloser {
   void operator()(void* library) const {
@@ -86,10 +113,11 @@ class DlSymbol {
 class DlPackTensor {
  public:
   explicit DlPackTensor(const at::Tensor& tensor)
-      : strides_(tensor.strides().begin(), tensor.strides().end()),
-        managed_(at::toDLPack(tensor)),
-        original_strides_(managed_->dl_tensor.strides) {
-    managed_->dl_tensor.strides = strides_.data();
+      : managed_(at::toDLPack(tensor)),
+        strides_(tensor.strides().begin(), tensor.strides().end()),
+        view_(managed_->dl_tensor) {
+    // DLPack export normalizes singleton strides to 1, which TME rejects.
+    view_.strides = strides_.data();
   }
 
   DlPackTensor(const DlPackTensor&) = delete;
@@ -97,17 +125,16 @@ class DlPackTensor {
 
   ~DlPackTensor() {
     if (managed_ != nullptr && managed_->deleter != nullptr) {
-      managed_->dl_tensor.strides = original_strides_;
       managed_->deleter(managed_);
     }
   }
 
-  const DLTensor* Get() const { return &managed_->dl_tensor; }
+  const DLTensor* Get() const { return &view_; }
 
  private:
-  std::vector<int64_t> strides_;
   DLManagedTensor* managed_;
-  decltype(DLTensor::strides) original_strides_;
+  std::vector<int64_t> strides_;
+  DLTensor view_;
 };
 
 class TvmStreamGuard {
@@ -163,51 +190,33 @@ class TvmAllocatorGuard {
 
 class ModuleRecorder {
  public:
-  ModuleRecorder() {
+  explicit ModuleRecorder(bool use_tme_load_k = false, bool single_stage = false) {
     const auto mate = py::module_::import("mate");
     const auto version = py::str(mate.attr("__version__")).cast<std::string>();
     const auto separator = version.find('+');
-    if (version.substr(0, separator) != "0.2.5") {
+    if (version.substr(0, separator) != "0.2.7") {
       throw std::runtime_error(
-          "Mate 0.2.5 is required by the Moore native "
+          "Mate 0.2.7 is required by the Moore native "
           "FlashAttention provider, but found " +
           version);
     }
 
-    forward_ = py::module_::import("mate.jit.attention.fmha.fmha_fwd");
-    combine_ = py::module_::import("mate.jit.attention.fmha.fmha_combine");
-    original_forward_loader_ = forward_.attr("_fmha_fwd_module");
-    original_combine_loader_ = combine_.attr("_fmha_fwd_combine_module");
-    forward_names_ = py::list();
-    combine_names_ = py::list();
-
-    auto forward_loader = py::cpp_function(
-        [forward = forward_, original = original_forward_loader_,
-         names = forward_names_](py::object config) mutable {
-          names.append(forward.attr("_fmha_fwd_encode")(config));
-          return original(config);
-        });
-    auto combine_loader = py::cpp_function(
-        [combine = combine_, original = original_combine_loader_,
-         names = combine_names_](py::object config) mutable {
-          names.append(combine.attr("_fmha_fwd_combine_encode")(config));
-          return original(config);
-        });
-    forward_.attr("_fmha_fwd_module") = forward_loader;
-    combine_.attr("_fmha_fwd_combine_module") = combine_loader;
+    const auto forward = py::module_::import("mate.jit.attention.fmha.fmha_fwd");
+    const auto combine = forward.attr("_fmha_fwd_combine");
+    // Bind the recording loaders only in this bootstrap call. MATE can
+    // release the GIL during compilation while another TP rank starts.
+    auto combine_globals = combine.attr("__globals__").attr("copy")();
+    combine_globals["_fmha_fwd_combine_module"] =
+        RecordingLoader(combine_globals["_fmha_fwd_combine_module"], combine_names_);
+    auto fn = forward.attr("_fmha_fwd");
+    auto globals = fn.attr("__globals__").attr("copy")();
+    globals["_fmha_fwd_combine"] = BindGlobals(combine, combine_globals);
+    globals["_fmha_fwd_module"] =
+        RecordingLoader(globals["_fmha_fwd_module"], forward_names_, use_tme_load_k, single_stage);
+    forward_ = BindGlobals(fn, globals);
   }
 
-  ModuleRecorder(const ModuleRecorder&) = delete;
-  ModuleRecorder& operator=(const ModuleRecorder&) = delete;
-
-  ~ModuleRecorder() {
-    if (forward_) forward_.attr("_fmha_fwd_module") = original_forward_loader_;
-    if (combine_) {
-      combine_.attr("_fmha_fwd_combine_module") = original_combine_loader_;
-    }
-  }
-
-  py::module_ Forward() const { return forward_; }
+  const py::object& Forward() const { return forward_; }
 
   std::string ForwardName() const { return Name(forward_names_); }
 
@@ -225,10 +234,31 @@ class ModuleRecorder {
     return py::str(names[0]).cast<std::string>();
   }
 
-  py::module_ forward_;
-  py::module_ combine_;
-  py::object original_forward_loader_;
-  py::object original_combine_loader_;
+  static py::object BindGlobals(const py::object& fn, const py::object& globals) {
+    auto bound = py::type::of(fn)(fn.attr("__code__"), globals, fn.attr("__name__"),
+                                  fn.attr("__defaults__"), fn.attr("__closure__"));
+    bound.attr("__kwdefaults__") = fn.attr("__kwdefaults__");
+    return bound;
+  }
+
+  static py::object RecordingLoader(py::object loader, py::list names,
+                                    bool use_tme_load_k = false, bool single_stage = false) {
+    return py::cpp_function([loader, names, use_tme_load_k, single_stage](py::object config) mutable {
+      if (use_tme_load_k) {
+        config = config.attr("copy")();
+        config["use_lsu_load_k"] = false;
+        if (single_stage) {
+          config["stages_k"] = 1;
+          config["stages_v"] = 1;
+        }
+      }
+      py::tuple result = loader(config);
+      names.append(result[0]);
+      return result;
+    });
+  }
+
+  py::object forward_;
   py::list forward_names_;
   py::list combine_names_;
 };
@@ -239,33 +269,34 @@ class MateFmhaRuntime {
  public:
   void Load(const std::string& forward_name,
             const std::optional<std::string>& combine_name) {
+    py::module_::import("tvm_ffi");
     const auto capsule = py::module_::import("torch").attr("Tensor").attr(
         "__dlpack_c_exchange_api__");
-    const auto* api = static_cast<const DLPackExchangeAPI*>(
+    const auto* exchange = static_cast<const DLPackExchangeAPI*>(
         PyCapsule_GetPointer(capsule.ptr(), "dlpack_exchange_api"));
-    if (api == nullptr) throw py::error_already_set();
-    if (api->header.version.major != DLPACK_MAJOR_VERSION ||
-        api->managed_tensor_allocator == nullptr) {
+    if (exchange == nullptr) throw py::error_already_set();
+    if (exchange->header.version.major != DLPACK_MAJOR_VERSION ||
+        exchange->managed_tensor_allocator == nullptr) {
       throw std::runtime_error(
           "MATE requires a compatible Torch DLPack allocator");
     }
-    allocator_ = api->managed_tensor_allocator;
+    allocator_ = exchange->managed_tensor_allocator;
     forward_.Load(forward_name);
     if (combine_name.has_value()) combine_.Load(*combine_name);
   }
 
-  DLPackManagedTensorAllocator Allocator() const { return allocator_; }
-
   detail::DlSymbol& Forward() { return forward_; }
+
+  DLPackManagedTensorAllocator Allocator() const { return allocator_; }
 
   detail::DlSymbol* Combine() {
     return combine_.Entry() == nullptr ? nullptr : &combine_;
   }
 
  private:
-  DLPackManagedTensorAllocator allocator_{nullptr};
   detail::DlSymbol forward_;
   detail::DlSymbol combine_;
+  DLPackManagedTensorAllocator allocator_{nullptr};
 };
 
 }  // namespace infini::ops::linked::tvm_ffi::moore

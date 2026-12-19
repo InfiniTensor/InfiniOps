@@ -46,8 +46,155 @@ _OP_NAMESPACE_PREFIXES = ("special", "linalg", "fft")
 _CPP_ONLY_OPS = frozenset(("matmul_weight_nz", "trans_matmul_weight_nz"))
 
 
+# Implementation details of checkpoint-specific runners. These do not
+# define new framework contracts. Keep them out of the default installed
+# C++ API and the legacy C and top-level Python bindings.
+_MODEL_PROVIDERS = frozenset(
+    (
+        "dspark_accept",
+        "dspark_advance",
+        "dspark_attention",
+        "dspark_commit",
+        "dspark_concat",
+        "dspark_embed",
+        "dspark_feed_forward",
+        "dspark_tp_greedy",
+        "dspark_head",
+        "dspark_increment",
+        "dspark_markov",
+        "dspark_post",
+        "dspark_pre",
+        "dspark_rope_table",
+        "dspark_tail",
+        "dspark_update",
+        "block_dequant",
+        "block_quant",
+        "block_quant_dequant",
+        "build_compressed_slot_mapping",
+        "combine_topk_swa_indices",
+        "compressor",
+        "compressor_metadata",
+        "copy_batch",
+        "decode_e8m0",
+        "c4_index_infinilm",
+        "c4_index_sequential_infinilm",
+        "cast_rz_infinilm",
+        "pack_experts_infinilm",
+        "compress_infinilm",
+        "stage_compression_infinilm",
+        "mhc_pre_infinilm",
+        "prepare_sparse_mla_schedule_infinilm",
+        "q_lora_quant_infinilm",
+        "query_norm_rope_infinilm",
+        "rotary_frequencies_infinilm",
+        "route_infinilm",
+        "sparse_mla_infinilm",
+        "sparse_mla_with_schedule_infinilm",
+        "store_compressed_infinilm",
+        "store_mla_infinilm",
+        "store_swa_infinilm",
+        "w8a8_experts_infinilm",
+        "dequant_swiglu_quant",
+        "dequant_swiglu_quant_dense",
+        "dynamic_quant_i8",
+        "dynamic_quant_linear_i8",
+        "fp8_gemm",
+        "fp8_grouped_gemm",
+        "fp8_moe_gemv",
+        "fp8_moe_shared_infinilm",
+        "fp8_mqa_logits",
+        "fp8_mqa_query_infinilm",
+        "fused_compress_single_kv",
+        "fused_mhc",
+        "fused_qk_rms_norm_rope",
+        "gather_paged_kv_cache",
+        "grouped_int8_scaled_mm",
+        "grouped_matmul_swiglu_quant_weight_nz",
+        "hadamard",
+        "hc_head",
+        "hc_head_reduce_from_mix",
+        "hc_post",
+        "hc_pre",
+        "i8_grouped_gemm",
+        "importance_score_topk",
+        "inplace_partial_rotary_mul",
+        "internal_bias_rope_and_cache",
+        "internal_gate_up_swiglu",
+        "kv_compress_commit_infinilm",
+        "kv_compress_infinilm",
+        "kv_compress_rms_norm",
+        "paged_indexer_metadata",
+        "masked_indexer_select_paged_kv",
+        "mhc_head",
+        "mhc_pre",
+        "mhc_pre_from_mix",
+        "mhc_rms_scale",
+        "mla_cache_gather_infinilm",
+        "mla_cache_restore_batch_infinilm",
+        "mla_cache_store_infinilm",
+        "mla_metadata_infinilm",
+        "moe_gating_top_k_hash",
+        "moe_grouped_matmul",
+        "moe_init_routing_quant_v2",
+        "moe_init_routing_quant_v2_cumulative",
+        "moe_init_routing_v3_cumulative",
+        "moe_permute",
+        "moe_permute_fp8",
+        "moe_permute_quant",
+        "moe_silu_and_mul_quant",
+        "moe_token_unpermute",
+        "moe_unpermute",
+        "moe_unpermute_add",
+        "rms_rope_query",
+        "rms_rope_cache",
+        "moe_unpermute_fp8",
+        "mtp_mask_embedding",
+        "paged_indexer_topk_infinilm",
+        "paged_sparse_attention_infinilm",
+        "pool_store_infinilm",
+        "qk_norm_rope_index_infinilm",
+        "qk_norm_rope_infinilm",
+        "qk_norm_rope_store_infinilm",
+        "rms_norm_dynamic_quant",
+        "rms_norm_pack_infinilm",
+        "rms_norm_rotary_infinilm",
+        "rms_norm_self",
+        "rms_norm_token_quant_i8",
+        "rotary_cache_store_infinilm",
+        "rotary_embedding_quant",
+        "route_quant_infinilm",
+        "scatter_nd_update_v2",
+        "scatter_paged_kv_cache",
+        "select_mtp_rows",
+        "silu_and_mul_clamp",
+        "single_query_cached_kv_attn",
+        "sliding_window_mla",
+        "smooth_quant_int8",
+        "sparse_attention",
+        "sparse_attention_indices_infinilm",
+        "sparse_attn_sharedkv",
+        "sparse_attn_sharedkv_metadata",
+        "sparse_indexer_topk",
+        "all_reduce_mhc_post_infinilm",
+        "speculative_accept_infinilm",
+        "speculative_greedy_sample",
+        "speculative_mask_rejected_slots",
+        "speculative_prepare_inputs",
+        "speculative_prepare_single_draft",
+        "speculative_select_infinilm",
+        "topk_softplus_sqrt",
+        "topk_softplus_sqrt_fp8",
+        "transpose_batch_mat_mul",
+        "quant_lightning_indexer_infinilm",
+        "quant_lightning_indexer_metadata_infinilm",
+        "peer_vocab_select_infinilm",
+        "vocab_parallel_argmax_infinilm",
+    )
+)
+
+
 def _generates_public_api(op_name):
-    return op_name not in _CPP_ONLY_OPS
+    return op_name not in _CPP_ONLY_OPS and op_name not in _MODEL_PROVIDERS
 
 
 def _op_namespace_parts(op_name):
@@ -1449,6 +1596,7 @@ def _generate_generated_dispatch_source(impl_paths, definitions):
 
     return f"""#include "src/operator.h"
 #include "generated_dispatch.h"
+#define INFINI_INTERNAL_V4 1
 #include "infini/operator_call_instantiations.h"
 #include "host_range_profiler.h"
 
@@ -1754,7 +1902,12 @@ def _generate_operator_call_instantiation_entries(operator):
 
 def _generate_operator_call_instantiation_header(op_names, declarations):
     header_base_includes = "\n".join(
-        f'#include "base/{op_name}.h"' for op_name in op_names
+        (
+            f'#ifdef INFINI_INTERNAL_V4\n#include "base/{op_name}.h"\n#endif'
+            if op_name in _MODEL_PROVIDERS
+            else f'#include "base/{op_name}.h"'
+        )
+        for op_name in op_names
     )
 
     return f"""#ifndef INFINI_OPS_OPERATOR_CALL_INSTANTIATIONS_H_
@@ -1788,7 +1941,8 @@ def _generate_operator_call_instantiation_source(devices, impl_paths, definition
         f'#include "{_to_include_path(impl_path)}"' for impl_path in impl_paths
     )
 
-    return f"""#include "infini/operator_call_instantiations.h"
+    return f"""#define INFINI_INTERNAL_V4 1
+#include "infini/operator_call_instantiations.h"
 
 // clang-format off
 {device_includes}
@@ -2021,6 +2175,8 @@ def _get_all_ops(
     with_triton=False,
     with_native_flash=False,
     with_native_w4=False,
+    exclude_ascend=(),
+    excluded_implementation_headers=(),
 ):
     scan_dirs = set(devices)
 
@@ -2051,7 +2207,10 @@ def _get_all_ops(
         impl_roots.append(_GENERATION_DIR)
 
     impl_headers_by_operator = _index_impl_headers(impl_roots, scan_dirs)
-    excluded_headers = set()
+    excluded_headers = {
+        (_SRC_DIR / "native/ascend/ops" / name).resolve() for name in exclude_ascend
+    }
+    excluded_headers.update(path.resolve() for path in excluded_implementation_headers)
     if not with_native_flash:
         # The pinned FA2 and MLA providers under these two directories are
         # compiled only into the `infiniops_native_flash` object library
@@ -2163,9 +2322,14 @@ def _use_monolithic_bindings():
 
 def _generate_ops_module_source(bind_func_names, op_includes=(), monolithic=False):
     bind_func_names = list(bind_func_names)
-    bind_func_calls = "\n".join(
-        f"{bind_func_name}(m);" for bind_func_name in bind_func_names
-    )
+    private = {f"Bind{_op_symbol_name(name)}" for name in _MODEL_PROVIDERS}
+    calls = []
+    if private.intersection(bind_func_names):
+        calls.append('auto providers = m.def_submodule("_deepseek_v4");')
+    for name in bind_func_names:
+        target = "providers" if name in private else "m"
+        calls.append(f"{name}({target});")
+    bind_func_calls = "\n".join(calls)
     profile_bindings = """namespace {
 
 pybind11::list HostRangeSummariesToPybind11(
@@ -2280,10 +2444,18 @@ if __name__ == "__main__":
         action="store_true",
         help="Include the pinned native inference Attention provider.",
     )
+    parser.add_argument("--exclude-ascend", action="extend", nargs="+", default=[])
     parser.add_argument(
         "--with-native-w4",
         action="store_true",
         help="Include the compiled NVIDIA Marlin providers.",
+    )
+    parser.add_argument(
+        "--exclude-implementation-headers",
+        nargs="+",
+        type=pathlib.Path,
+        default=(),
+        help="Exclude provider headers that are unavailable in this build.",
     )
     parser.add_argument(
         "--ops",
@@ -2323,10 +2495,23 @@ if __name__ == "__main__":
         with_triton=args.with_triton,
         with_native_flash=args.with_native_flash,
         with_native_w4=args.with_native_w4,
+        exclude_ascend=args.exclude_ascend,
+        excluded_implementation_headers=args.exclude_implementation_headers,
     )
 
     if config_path is not None:
         config = ops_config.load_ops_config(config_path)
+        # A disabled native backend must not hide another device's provider
+        # or override an explicit external header or API-only selection.
+        for name in args.exclude_ascend:
+            if name not in ops and name in config:
+                selection = config[name]
+                if (
+                    not selection.get("public_api_only")
+                    and selection["headers"] is None
+                ):
+                    print(f"warning: skipping disabled Ascend provider {name!r}")
+                    del config[name]
         ops = _select_ops_from_config(ops, config, config_path)
 
     ops = _filter_ops(
@@ -2354,11 +2539,12 @@ if __name__ == "__main__":
         for artifact in artifacts
         for declaration in artifact["dispatch_declarations"]
     ]
-    call_instantiation_declarations = [
-        declaration
-        for artifact in artifacts
-        for declaration in artifact["call_instantiation_declarations"]
-    ]
+    call_instantiation_declarations = []
+    for artifact in artifacts:
+        declarations = artifact["call_instantiation_declarations"]
+        if artifact["op_name"] in _MODEL_PROVIDERS:
+            declarations = ["#ifdef INFINI_INTERNAL_V4", *declarations, "#endif"]
+        call_instantiation_declarations.extend(declarations)
     use_monolithic_bindings = _use_monolithic_bindings()
     op_includes = []
 
@@ -2367,7 +2553,7 @@ if __name__ == "__main__":
         source_path = _GENERATED_SRC_DIR / op_name
         header_name = artifact["header_name"]
         bind_func_name = artifact["bind_func_name"]
-        if artifact["public_api"]:
+        if artifact["public_api"] or op_name in _MODEL_PROVIDERS:
             binding_header_path = _BINDINGS_DIR / header_name
 
             _write_text_if_changed(binding_header_path, artifact["pybind11"])
@@ -2380,6 +2566,10 @@ if __name__ == "__main__":
                 _write_text_if_changed(binding_source_path, artifact["binding_source"])
                 expected_binding_files.add(binding_source_path)
 
+            bind_func_names.append(bind_func_name)
+            if not artifact["public_api"]:
+                continue
+
             source_path.mkdir(exist_ok=True)
             legacy_source_path = _GENERATED_SRC_DIR / op_name / "operator.cc"
             _write_text_if_changed(legacy_source_path, artifact["legacy_c_source"])
@@ -2388,8 +2578,6 @@ if __name__ == "__main__":
             include_path = _INCLUDE_DIR / header_name
             _write_text_if_changed(include_path, artifact["legacy_c_header"])
             expected_include_files.add(include_path)
-
-            bind_func_names.append(bind_func_name)
 
     dispatch_header = _generate_generated_dispatch_header(
         op_names, args.devices, dispatch_declarations
