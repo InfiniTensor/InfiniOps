@@ -259,6 +259,69 @@ def test_tuning_disabled_by_default(tmp_path):
         assert not cache_path.exists()
 
 
+def test_tuning_cache_keyed_by_hardware(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_hardware", _TUNING_CACHE_SOURCE)
+    cache_path = tmp_path / "tuning.json"
+    base_env = os.environ.copy()
+    base_env["INFINI_OPS_ENABLE_AUTO_TUNING"] = "1"
+    base_env["INFINI_OPS_TUNING_PATH"] = str(cache_path)
+
+    def run(mode, hardware, extra_args=()):
+        env = base_env.copy()
+        if hardware is not None:
+            env["INFINI_OPS_TUNING_HARDWARE_ID"] = hardware
+        process = subprocess.run(
+            [str(binary), mode, str(cache_path), "Add", *extra_args],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert process.returncode == 0, process.stderr.decode()
+
+    # Each hardware records its own winner for the same operator+signature.
+    run("record", "hw-a")
+    run("record_index", "hw-b", ("9",))
+
+    cache = json.loads(cache_path.read_text())
+    entries = [e for e in cache["entries"] if e["operator"] == "Add"]
+    assert len(entries) == 2
+    assert {e["hardware"] for e in entries} == {"hw-a", "hw-b"}
+
+    # A different hardware must not silently reuse hw-a's tuned entry...
+    run("miss", "hw-b")
+    # ...and hw-a still resolves to its own winner, not hw-b's.
+    run("lookup", "hw-a")
+
+    # Legacy entries without a hardware field only match the unknown-
+    # hardware key (empty override), preserving the pre-hardware behavior.
+    legacy = {
+        "version": 1,
+        "entries": [
+            {
+                "operator": "Add",
+                "device": "cpu",
+                "signature": {
+                    "tensors": [{"shape": [2, 3], "dtype": 0}],
+                    "scalars": [1.5],
+                },
+                "best_implementation": 7,
+            }
+        ],
+    }
+    legacy_path = tmp_path / "legacy-tuning.json"
+    legacy_path.write_text(json.dumps(legacy))
+    env = base_env.copy()
+    env["INFINI_OPS_TUNING_PATH"] = str(legacy_path)
+    env["INFINI_OPS_TUNING_HARDWARE_ID"] = ""
+    process = subprocess.run(
+        [str(binary), "lookup", str(legacy_path), "Add"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert process.returncode == 0, process.stderr.decode()
+
+
 def _compile_cpp(tmp_path, name, source_text):
     install_prefixes = _install_prefixes()
     include_dirs = [prefix / "include" for prefix in install_prefixes]
@@ -562,6 +625,7 @@ _TUNING_CACHE_SOURCE = textwrap.dedent(
     r"""
     #include <tuning.h>
 
+    #include <cstdlib>
     #include <string>
 
     int main(int argc, char** argv) {
@@ -596,6 +660,32 @@ _TUNING_CACHE_SOURCE = textwrap.dedent(
         return 0;
       }
 
+      if (mode == "record") {
+        // Record an entry keyed by the operator name given in argv[3].
+        if (argc != 4) {
+          return 2;
+        }
+        manager.InitializeFromEnvironment();
+        if (!manager.IsEnabled()) {
+          return 1;
+        }
+        manager.Record(argv[3], infini::ops::Device::Type::kCpu, signature, 7);
+        return 0;
+      }
+      if (mode == "record_index") {
+        // Record an entry keyed by the operator name in argv[3] with the
+        // best-implementation index in argv[4].
+        if (argc != 5) {
+          return 2;
+        }
+        manager.InitializeFromEnvironment();
+        if (!manager.IsEnabled()) {
+          return 1;
+        }
+        manager.Record(argv[3], infini::ops::Device::Type::kCpu, signature,
+                       static_cast<std::size_t>(std::atoi(argv[4])));
+        return 0;
+      }
       manager.LoadTuningCache(argv[2]);
       auto implementation = manager.Lookup(
           "Add", infini::ops::Device::Type::kCpu, signature);
