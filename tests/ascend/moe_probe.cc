@@ -17,6 +17,7 @@ Tensor view(py::handle t) {
       {"torch.float32", DataType::kFloat32},
       {"torch.int64", DataType::kInt64},
       {"torch.int32", DataType::kInt32},
+      {"torch.int8", DataType::kInt8},
       {"torch.bool", DataType::kBool}};
   if (py::str(t.attr("device").attr("type")).cast<std::string>() != "npu")
     throw std::invalid_argument("expected NPU tensors");
@@ -45,6 +46,15 @@ void invoke(std::string name, bool slot, uintptr_t stream, py::args args) {
   using O = std::optional<I>;
   using List = std::vector<Tensor>;
   using V = std::optional<std::vector<I>>;
+#if defined(INFINI_OPS_API_MOE_GROUPED_MATMUL) && defined(INFINI_OPS_API_DYNAMIC_QUANT_I8)
+  if (name == "dynamic")
+    return run<DynamicQuantI8>(h, slot, t(0), t(1), t(2));
+  if (name == "gmm8")
+    return run<MoeGroupedMatmul>(h, slot, t(0), t(1), Opt{t(2)}, Opt{t(3)},
+                                 t(4), I{1}, t(5));
+  if (name == "gemm8")
+    return run<I8Gemm>(h, slot, t(0), t(1), t(2), t(3), t(4), Opt{});
+#endif
   if (name == "split")
     run<SplitQkvRmsnormRopeImpl>(h, slot, t(0), t(1), t(2), t(3), t(4), I{1024},
                                  I{128}, I{128}, 1e-6, Opt{}, Opt{}, t(5), t(6),

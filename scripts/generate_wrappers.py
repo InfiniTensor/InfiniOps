@@ -193,6 +193,10 @@ _MODEL_PROVIDERS = frozenset(
 )
 
 
+# Keep the existing private Python bindings while sharing C++ dispatch with Qwen.
+_V4_ONLY_CPP_PROVIDERS = _MODEL_PROVIDERS - {"dynamic_quant_i8", "moe_grouped_matmul"}
+
+
 def _generates_public_api(op_name):
     return op_name not in _CPP_ONLY_OPS and op_name not in _MODEL_PROVIDERS
 
@@ -1904,7 +1908,7 @@ def _generate_operator_call_instantiation_header(op_names, declarations):
     header_base_includes = "\n".join(
         (
             f'#ifdef INFINI_INTERNAL_V4\n#include "base/{op_name}.h"\n#define INFINI_OPS_API_{op_name.upper()} 1\n#endif'
-            if op_name in _MODEL_PROVIDERS
+            if op_name in _V4_ONLY_CPP_PROVIDERS
             else f'#include "base/{op_name}.h"\n#define INFINI_OPS_API_{op_name.upper()} 1'
         )
         for op_name in op_names
@@ -2542,7 +2546,7 @@ if __name__ == "__main__":
     call_instantiation_declarations = []
     for artifact in artifacts:
         declarations = artifact["call_instantiation_declarations"]
-        if artifact["op_name"] in _MODEL_PROVIDERS:
+        if artifact["op_name"] in _V4_ONLY_CPP_PROVIDERS:
             declarations = ["#ifdef INFINI_INTERNAL_V4", *declarations, "#endif"]
         call_instantiation_declarations.extend(declarations)
     use_monolithic_bindings = _use_monolithic_bindings()
