@@ -11,9 +11,12 @@ namespace {
 using BF = __mt_bfloat16;
 // Process a compact expert interval in 16-row tiles. The final K panel can be
 // partial (192-wide down projection), so zero both operands outside K.
+template <bool ShortK>
 __global__ void ExpertInt8(const signed char* a, const signed char* w,
                            const float* sa, const float* sw, const int* offsets,
-                           BF* out, int n, int k, int rows) {
+                           BF* out, int channels, int width, int rows) {
+  const int k = ShortK ? 192 : width;
+  const int n = ShortK ? 4096 : channels;
   const int e = blockIdx.y;
   const int begin = offsets[e], end = offsets[e + 1];
   if (begin < 0 || begin >= end || end > rows) return;
@@ -165,13 +168,22 @@ void Operator<GroupedInt8ScaledMm, Device::Type::kMoore>::operator()(
   }
   if (b.size(0) == 128 && ((b.size(1) == 384 && b.size(2) == 4096) ||
                            (b.size(1) == 4096 && b.size(2) == 192))) {
-    ExpertInt8<<<dim3(b.size(1) / 64, b.size(0)), 128, 0, stream>>>(
-        static_cast<const signed char*>(a.data()),
-        static_cast<const signed char*>(b.data()),
-        static_cast<const float*>(sa.data()),
-        static_cast<const float*>(sb.data()),
-        static_cast<const int*>(offsets->data()), static_cast<BF*>(out.data()),
-        b.size(1), b.size(2), a.size(0));
+    // Specialize the two-panel down projection. The long gate/up
+    // projection uses the original loop to keep register pressure low.
+    auto launch = [&](auto short_k) {
+      ExpertInt8<decltype(short_k)::value>
+          <<<dim3(b.size(1) / 64, b.size(0)), 128, 0, stream>>>(
+              static_cast<const signed char*>(a.data()),
+              static_cast<const signed char*>(b.data()),
+              static_cast<const float*>(sa.data()),
+              static_cast<const float*>(sb.data()),
+              static_cast<const int*>(offsets->data()),
+              static_cast<BF*>(out.data()), b.size(1), b.size(2), a.size(0));
+    };
+    if (b.size(2) == 192 && a.size(0) > 32)
+      launch(std::true_type{});
+    else
+      launch(std::false_type{});
     const auto status = musaGetLastError();
     if (status != musaSuccess)
       throw std::runtime_error(musaGetErrorString(status));

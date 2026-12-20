@@ -90,3 +90,20 @@ def test_moore_cast_signed_activation_codes(dtype):
     dst = torch.empty_like(src, dtype=dtype)
     ops.cast(src, dst, stream=get_stream("musa"))
     torch.testing.assert_close(dst.cpu(), codes.to(dtype), rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("width", [192, 1024, 4096])
+def test_moore_token_quantization(width):
+    torch.manual_seed(5181)
+    rows = torch.randn((129, width)).bfloat16()
+    rows[0] = 0
+    rows[1, -1] = -1024
+    codes = torch.empty(rows.shape, dtype=torch.int8, device="musa")
+    scales = torch.empty((len(rows), 1), dtype=torch.float32, device="musa")
+    src = rows.to("musa")
+    ops.per_channel_quant_i8(src, codes, scales, stream=get_stream("musa"))
+    ref = rows.float().abs().amax(1, keepdim=True).clamp_min(1e-12) / 127
+    torch.testing.assert_close(scales.cpu(), ref, rtol=1e-6, atol=1e-18)
+    # Allow either neighbor when CPU and GPU division straddle a half-step.
+    assert (codes.cpu().float() - rows.float() / ref).abs().max() <= 0.50002
