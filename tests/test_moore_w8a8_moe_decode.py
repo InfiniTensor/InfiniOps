@@ -9,7 +9,7 @@ from tests.utils import get_stream
 
 
 @pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
-@pytest.mark.parametrize("batch", [1, 4, 16, 32])
+@pytest.mark.parametrize("batch", [1, 4, 16, 32, 33, 257, 4096])
 def test_moore_w8a8_moe_decode(batch):
     torch.manual_seed(137)
     dev = "musa"

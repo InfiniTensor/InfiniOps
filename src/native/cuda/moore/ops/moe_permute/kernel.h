@@ -22,7 +22,7 @@ class Operator<MoePermute, Device::Type::kMoore> : public MoePermute {
            valid(x, DataType::kBFloat16) && valid(out, x.dtype()) &&
            valid(ids, DataType::kInt32) && valid(offsets, ids.dtype()) &&
            valid(inv, ids.dtype()) && x.ndim() == 2 && ids.ndim() == 2 &&
-           ids.size(0) == x.size(0) && ids.numel() <= 256 &&
+           ids.size(0) == x.size(0) && ids.numel() <= 32768 &&
            offsets.ndim() == 1 && offsets.numel() >= 2 &&
            offsets.numel() <= 257 && inv.shape() == ids.shape() &&
            x.size(1) <= 16384 &&

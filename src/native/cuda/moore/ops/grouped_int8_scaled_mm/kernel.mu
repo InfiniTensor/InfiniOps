@@ -11,16 +11,19 @@ namespace {
 using BF = __mt_bfloat16;
 // Process a compact expert interval in 16-row tiles. The final K panel can be
 // partial (192-wide down projection), so zero both operands outside K.
-template <bool ShortK>
+template <bool ShortK, int Split = 1>
 __global__ void ExpertInt8(const signed char* a, const signed char* w,
                            const float* sa, const float* sw, const int* offsets,
-                           BF* out, int channels, int width, int rows) {
-  const int k = ShortK ? 192 : width;
-  const int n = ShortK ? 4096 : channels;
+                           BF* out, int channels, int width, int rows,
+                           int* partial = nullptr) {
+  const int k = Split > 1 ? 4096 : (ShortK ? 192 : width);
+  const int n = Split > 1 ? 384 : (ShortK ? 4096 : channels);
   const int e = blockIdx.y;
   const int begin = offsets[e], end = offsets[e + 1];
   if (begin < 0 || begin >= end || end > rows) return;
-  const int tid = threadIdx.x, r = tid / 8, col = blockIdx.x * 64;
+  const int tid = threadIdx.x, r = tid / 8,
+            col = (Split > 1 ? blockIdx.x % 6 : blockIdx.x) * 64;
+  const int split = Split > 1 ? blockIdx.x / 6 : 0;
   const int x = tid % 8 * 16;
   __shared__ __align__(256) signed char as[16][128];
   __shared__ __align__(256) signed char bs[64][128];
@@ -35,12 +38,13 @@ __global__ void ExpertInt8(const signed char* a, const signed char* w,
   for (int first = begin; first < end; first += 16) {
     int sum[8] = {};
     const int row = first + r;
-    for (int i = 0; i < k; i += 128) {
+#pragma unroll 1
+    for (int i = split * (k / Split); i < (split + 1) * (k / Split); i += 128) {
 #pragma unroll
       for (int j = 0; j < 4; ++j) {
         const auto addr = __cvta_generic_to_shared(&bs[r + 16 * j][x]);
         auto* dst = __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0));
-        if (x + i < k) {
+        if (Split > 1 || x + i < k) {
           const auto src = w + (size_t(e) * n + col + r + 16 * j) * k + i + x;
           __musa_memcpy_g2s((Shared)dst, (Global)src, 16, 128);
         } else {
@@ -50,7 +54,7 @@ __global__ void ExpertInt8(const signed char* a, const signed char* w,
       const auto addr = __cvta_generic_to_shared(&as[r][x]);
       *static_cast<uint4*>(
           __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0))) =
-          (row < end && x + i < k)
+          (row < end && (Split > 1 || x + i < k))
               ? *reinterpret_cast<const uint4*>(a + row * k + i + x)
               : uint4{};
       __musa_memcpy_g2s_wait();
@@ -68,8 +72,109 @@ __global__ void ExpertInt8(const signed char* a, const signed char* w,
 #pragma unroll
       for (int j = 0; j < 8; ++j) {
         int c = col + tid % 8 + (j % 2) * 8 + (j / 2) * 16;
-        out[row * n + c] =
-            __float2bfloat16_rn(sum[j] * sa[row] * sw[e * n + c]);
+        if constexpr (Split > 1)
+          partial[(row * Split + split) * n + c] = sum[j];
+        else
+          out[row * n + c] =
+              __float2bfloat16_rn(sum[j] * sa[row] * sw[e * n + c]);
+      }
+    }
+  }
+}
+// Apply scales only after the exact INT32 reduction.
+template <int Split>
+__global__ void Merge(const int* part, const float* sa, const float* sw,
+                      const int* offsets, BF* out) {
+  int row = blockIdx.x, c = threadIdx.x;
+  if (row >= offsets[128]) return;
+  int lo = 0;
+#pragma unroll
+  for (int step = 64; step; step /= 2)
+    if (offsets[lo + step] <= row) lo += step;
+  int sum = 0;
+#pragma unroll
+  for (int i = 0; i < Split; i++) sum += part[(row * Split + i) * 384 + c];
+  out[row * 384 + c] = __float2bfloat16_rn(sum * sa[row] * sw[lo * 384 + c]);
+}
+
+// Pack (expert, first row) into a device-resident panel list. At most
+// 128 partial panels supplement the full 64-row panels.
+__global__ void Plan(const int* offsets, int* plan, int rows) {
+  __shared__ int count;
+  const int e = threadIdx.x;
+  if (!e) count = 0;
+  __syncthreads();
+  int lo = offsets[e], hi = offsets[e + 1];
+  if (lo >= 0 && hi > lo && hi <= rows) {
+    int tiles = (hi - lo + 63) / 64;
+    int base = atomicAdd(&count, tiles);
+    for (int j = 0; j < tiles; j++)
+      plan[1 + base + j] = (e << 16) | (lo + j * 64);
+  }
+  __syncthreads();
+  if (!e) plan[0] = count;
+}
+
+template <int N, int K>
+__global__ void WideInt8(const signed char* a, const signed char* w,
+                         const float* sa, const float* sw, const int* offsets,
+                         BF* out, const int* plan) {
+  const int panel = blockIdx.x / (N / 64);
+  if (panel >= plan[0]) return;
+  const int item = plan[1 + panel], e = item >> 16, first = item & 65535;
+  const int col = blockIdx.x % (N / 64) * 64, end = offsets[e + 1];
+  const int tid = threadIdx.x, r = tid / 8, lane = tid % 8, x = lane * 16;
+  __shared__ __align__(256) signed char as[64][128], bs[64][128];
+  namespace sq = mtmusa::sqmma;
+  sq::sqmmadesc<sq::desc_a, signed char> da;
+  sq::sqmmadesc<sq::desc_b, signed char> db;
+  constexpr unsigned flags = (5u << 18) | (1u << 21);
+  da.desc_ = (__cvta_generic_to_shared(as) & 0x3ffffu) | flags;
+  db.desc_ = (__cvta_generic_to_shared(bs) & 0x3ffffu) | flags;
+  using Shared = __attribute__((address_space(3))) void*;
+  using Global = __attribute__((address_space(1))) const void*;
+  using Frag = sq::fragment<sq::accumulator, 64, 64, 128, int>;
+  int sum[32] = {};
+#pragma unroll 1
+  for (int i = 0; i < K; i += 128) {
+#pragma unroll
+    for (int j = 0; j < 4; j++) {
+      const int m = r + 16 * j;
+      auto aa = __cvta_generic_to_shared(&as[m][x]);
+      auto bb = __cvta_generic_to_shared(&bs[m][x]);
+      auto* adst = __cvta_shared_to_generic(aa ^ ((aa >> 4) & 0xf0));
+      auto* bdst = __cvta_shared_to_generic(bb ^ ((bb >> 4) & 0xf0));
+      if (K % 128 == 0 || i + x < K) {
+        __musa_memcpy_g2s((Shared)adst,
+                          (Global)(a + min(first + m, end - 1) * K + i + x), 16,
+                          128);
+        __musa_memcpy_g2s((Shared)bdst,
+                          (Global)(w + (e * N + col + m) * K + i + x), 16, 128);
+      } else {
+        *static_cast<uint4*>(adst) = uint4{};
+        *static_cast<uint4*>(bdst) = uint4{};
+      }
+    }
+    __musa_memcpy_g2s_wait();
+    __syncthreads();
+    Frag dot{};
+    sq::mma_sync(dot, da, db, dot, sq::mem_row_major, sq::mem_col_major,
+                 sq::positive, sq::positive, sq::init_none, false);
+    __musa_tce_commit_group();
+    __musa_tce_wait_group(0);
+#pragma unroll
+    for (int j = 0; j < 32; j++) sum[j] += dot.x[j];
+    __syncthreads();
+  }
+#pragma unroll
+  for (int m = 0; m < 4; m++) {
+    int row = first + r + 16 * m;
+    if (row < end) {
+#pragma unroll
+      for (int j = 0; j < 8; j++) {
+        int c = col + lane + 8 * j;
+        out[row * N + c] =
+            __float2bfloat16_rn(sum[m * 8 + j] * sa[row] * sw[e * N + c]);
       }
     }
   }
@@ -141,8 +246,40 @@ void Operator<GroupedInt8ScaledMm, Device::Type::kMoore>::operator()(
     throw std::invalid_argument(
         "Unsupported Moore GroupedInt8ScaledMm inputs.");
   const auto stream = static_cast<musaStream_t>(stream_);
+  // Standalone callers without a workspace use the unsplit tiled kernel.
+  if (bytes_ && (workspace_ || workspace_size_in_bytes_)) {
+    if (!workspace_ || workspace_size_in_bytes_ < bytes_ ||
+        reinterpret_cast<uintptr_t>(workspace_) % alignof(int))
+      throw std::invalid_argument("Missing Moore grouped INT8 workspace");
+    auto* p = static_cast<int*>(workspace_);
+    auto* x = static_cast<const signed char*>(a.data());
+    auto* w = static_cast<const signed char*>(b.data());
+    auto* sx = static_cast<const float*>(sa.data());
+    auto* sw = static_cast<const float*>(sb.data());
+    auto* scan = static_cast<const int*>(offsets->data());
+    auto* dst = static_cast<BF*>(out.data());
+    int rows = a.size(0);
+    if (rows <= 256) {
+      ExpertInt8<false, kSplit><<<dim3(6 * kSplit, 128), 128, 0, stream>>>(
+          x, w, sx, sw, scan, dst, 384, 4096, rows, p);
+      Merge<kSplit><<<rows, 384, 0, stream>>>(p, sx, sw, scan, dst);
+    } else {
+      Plan<<<1, 128, 0, stream>>>(scan, p, rows);
+      int blocks = (128 + (rows + 63) / 64) * (b.size(1) / 64);
+      if (b.size(1) == 384)
+        WideInt8<384, 4096>
+            <<<blocks, 128, 0, stream>>>(x, w, sx, sw, scan, dst, p);
+      else
+        WideInt8<4096, 192>
+            <<<blocks, 128, 0, stream>>>(x, w, sx, sw, scan, dst, p);
+    }
+    const auto status = musaGetLastError();
+    if (status != musaSuccess)
+      throw std::runtime_error(musaGetErrorString(status));
+    return;
+  }
   if (b.size(0) == 128 &&
-      ((a.size(0) <= 32 && b.size(1) == 384 && b.size(2) == 4096) ||
+      ((a.size(0) <= 8 && b.size(1) == 384 && b.size(2) == 4096) ||
        (a.size(0) <= 8 && b.size(1) == 4096 && b.size(2) == 192))) {
     auto run = [&](auto n, auto k, auto lanes) {
       RouteDot<decltype(n)::value, decltype(k)::value, decltype(lanes)::value>
