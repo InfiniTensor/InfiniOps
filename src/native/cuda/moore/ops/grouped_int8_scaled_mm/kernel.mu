@@ -11,13 +11,13 @@ namespace {
 using BF = __mt_bfloat16;
 // Process a compact expert interval in 16-row tiles. The final K panel can be
 // partial (192-wide down projection), so zero both operands outside K.
-template <bool ShortK, int Split = 1>
+template <int Split>
 __global__ void ExpertInt8(const signed char* a, const signed char* w,
                            const float* sa, const float* sw, const int* offsets,
                            BF* out, int channels, int width, int rows,
                            int* partial = nullptr) {
-  const int k = Split > 1 ? 4096 : (ShortK ? 192 : width);
-  const int n = Split > 1 ? 384 : (ShortK ? 4096 : channels);
+  const int k = Split > 1 ? 4096 : width;
+  const int n = Split > 1 ? 384 : channels;
   const int e = blockIdx.y;
   const int begin = offsets[e], end = offsets[e + 1];
   if (begin < 0 || begin >= end || end > rows) return;
@@ -79,6 +79,69 @@ __global__ void ExpertInt8(const signed char* a, const signed char* w,
               __float2bfloat16_rn(sum[j] * sa[row] * sw[e * n + c]);
       }
     }
+  }
+}
+// Load the 192-channel down projection in a single pass. Both SQMMA
+// descriptors keep a 128-byte stride. The second reads just 64 bytes.
+__global__ void Down192(const signed char* a, const signed char* w,
+                        const float* sa, const float* sw, const int* o, BF* out,
+                        int rows) {
+  int e = blockIdx.y, begin = o[e], end = o[e + 1];
+  if (begin < 0 || begin >= end || end > rows) return;
+  int tid = threadIdx.x, r = tid / 8, x = tid % 8 * 16, col = blockIdx.x * 64;
+  __shared__ __align__(256) signed char as[2][16][128], bs[2][64][128];
+  namespace sq = mtmusa::sqmma;
+  sq::sqmmadesc<sq::desc_a, signed char> da[2];
+  sq::sqmmadesc<sq::desc_b, signed char> db[2];
+  constexpr unsigned flags = (5u << 18) | (1u << 21);
+  using Shared = __attribute__((address_space(3))) void*;
+  using Global = __attribute__((address_space(1))) const void*;
+#pragma unroll
+  for (int i = 0; i < 2; i++) {
+    da[i].desc_ = (__cvta_generic_to_shared(as[i]) & 0x3ffffu) | flags;
+    db[i].desc_ = (__cvta_generic_to_shared(bs[i]) & 0x3ffffu) | flags;
+  }
+  for (int first = begin; first < end; first += 16) {
+#pragma unroll
+    for (int side = 0; side < 2; side++) {
+      int y = side ? tid / 4 : r, z = side ? tid % 4 * 16 : x;
+#pragma unroll
+      for (int j = 0; j < (side ? 2 : 4); j++) {
+        int m = y + j * (side ? 32 : 16);
+        auto bb = __cvta_generic_to_shared(&bs[side][m][z]);
+        __musa_memcpy_g2s(
+            (Shared)__cvta_shared_to_generic(bb ^ ((bb >> 4) & 0xf0)),
+            (Global)(w + ((e * 4096 + col + m) * 192 + side * 128 + z)), 16,
+            128);
+      }
+      if (y < 16) {
+        auto aa = __cvta_generic_to_shared(&as[side][y][z]);
+        auto* dst = __cvta_shared_to_generic(aa ^ ((aa >> 4) & 0xf0));
+        const auto src = a + min(first + y, end - 1) * 192 + side * 128 + z;
+        *static_cast<uint4*>(dst) = *reinterpret_cast<const uint4*>(src);
+      }
+    }
+    __musa_memcpy_g2s_wait();
+    __syncthreads();
+    sq::fragment<sq::accumulator, 16, 64, 128, int> big{};
+    sq::fragment<sq::accumulator, 16, 64, 64, int> small{};
+    sq::mma_sync(big, da[0], db[0], big, sq::mem_row_major, sq::mem_col_major,
+                 sq::positive, sq::positive, sq::init_none, false);
+    sq::mma_sync(small, da[1], db[1], small, sq::mem_row_major,
+                 sq::mem_col_major, sq::positive, sq::positive, sq::init_none,
+                 false);
+    __musa_tce_commit_group();
+    __musa_tce_wait_group(0);
+    int row = first + r;
+    if (row < end) {
+#pragma unroll
+      for (int j = 0; j < 8; j++) {
+        int c = col + tid % 8 + 8 * j;
+        out[row * 4096 + c] = __float2bfloat16_rn((big.x[j] + small.x[j]) *
+                                                  sa[row] * sw[e * 4096 + c]);
+      }
+    }
+    __syncthreads();
   }
 }
 // Apply scales only after the exact INT32 reduction.
@@ -260,7 +323,7 @@ void Operator<GroupedInt8ScaledMm, Device::Type::kMoore>::operator()(
     auto* dst = static_cast<BF*>(out.data());
     int rows = a.size(0);
     if (rows <= 256) {
-      ExpertInt8<false, kSplit><<<dim3(6 * kSplit, 128), 128, 0, stream>>>(
+      ExpertInt8<kSplit><<<dim3(6 * kSplit, 128), 128, 0, stream>>>(
           x, w, sx, sw, scan, dst, 384, 4096, rows, p);
       Merge<kSplit><<<rows, 384, 0, stream>>>(p, sx, sw, scan, dst);
     } else {
@@ -305,22 +368,18 @@ void Operator<GroupedInt8ScaledMm, Device::Type::kMoore>::operator()(
   }
   if (b.size(0) == 128 && ((b.size(1) == 384 && b.size(2) == 4096) ||
                            (b.size(1) == 4096 && b.size(2) == 192))) {
-    // Specialize the two-panel down projection. The long gate/up
-    // projection uses the original loop to keep register pressure low.
-    auto launch = [&](auto short_k) {
-      ExpertInt8<decltype(short_k)::value>
-          <<<dim3(b.size(1) / 64, b.size(0)), 128, 0, stream>>>(
-              static_cast<const signed char*>(a.data()),
-              static_cast<const signed char*>(b.data()),
-              static_cast<const float*>(sa.data()),
-              static_cast<const float*>(sb.data()),
-              static_cast<const int*>(offsets->data()),
-              static_cast<BF*>(out.data()), b.size(1), b.size(2), a.size(0));
-    };
+    auto* x = static_cast<const signed char*>(a.data());
+    auto* w = static_cast<const signed char*>(b.data());
+    auto* sx = static_cast<const float*>(sa.data());
+    auto* sw = static_cast<const float*>(sb.data());
+    auto* scan = static_cast<const int*>(offsets->data());
+    auto* dst = static_cast<BF*>(out.data());
     if (b.size(2) == 192 && a.size(0) > 32)
-      launch(std::true_type{});
+      Down192<<<dim3(64, 128), 128, 0, stream>>>(x, w, sx, sw, scan, dst,
+                                                 a.size(0));
     else
-      launch(std::false_type{});
+      ExpertInt8<1><<<dim3(b.size(1) / 64, 128), 128, 0, stream>>>(
+          x, w, sx, sw, scan, dst, b.size(1), b.size(2), a.size(0));
     const auto status = musaGetLastError();
     if (status != musaSuccess)
       throw std::runtime_error(musaGetErrorString(status));

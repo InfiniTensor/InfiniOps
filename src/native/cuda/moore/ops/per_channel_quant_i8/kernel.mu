@@ -1,14 +1,9 @@
 #include "kernel.h"
 #include "native/cuda/moore/caster.cuh"
+#include "native/cuda/moore/ops/per_channel_quant_i8/quantize_row.cuh"
 
 namespace infini::ops::moore_per_channel_i8_detail {
 namespace {
-__device__ float WarpMax(float value) {
-  for (int offset = 16; offset; offset /= 2)
-    value = fmaxf(value, __shfl_xor_sync(0xffffffff, value, offset));
-  return value;
-}
-
 // One warp per expert activation row. The 192 values fit in 24 vector loads.
 __global__ void Quantize192(const __mt_bfloat16* x, int8_t* packed,
                             float* scales, size_t rows) {
@@ -38,38 +33,6 @@ __global__ void Quantize192(const __mt_bfloat16* x, int8_t* packed,
   }
 }
 
-// Keep a row in registers across the max reduction. Each lane
-// loads one aligned vector, including the small QKV and output batches.
-template <int Threads>
-__global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales) {
-  const int row = blockIdx.x, t = threadIdx.x;
-  const uint4 data = x[row * Threads + t];
-  float values[8], maximum = 0;
-#pragma unroll
-  for (int i = 0; i < 8; ++i) {
-    values[i] =
-        __bfloat162float(reinterpret_cast<const __mt_bfloat16*>(&data)[i]);
-    maximum = fmaxf(maximum, fabsf(values[i]));
-  }
-  __shared__ float maxima[Threads / 32];
-  maximum = WarpMax(maximum);
-  if (t % 32 == 0) maxima[t / 32] = maximum;
-  __syncthreads();
-  if (t < 32) {
-    maximum = WarpMax(t < Threads / 32 ? maxima[t] : 0.f);
-    if (!t) maxima[0] = fmaxf(maximum, 1e-12f) / 127.f;
-  }
-  __syncthreads();
-  const float scale = maxima[0];
-  if (!t) scales[row] = scale;
-  uint32_t bytes[2]{};
-#pragma unroll
-  for (int i = 0; i < 8; i++) {
-    int q = __float2int_rn(fminf(127.f, fmaxf(-127.f, values[i] / scale)));
-    bytes[i / 4] |= uint32_t(uint8_t(q)) << ((i % 4) * 8);
-  }
-  packed[row * Threads + t] = make_uint2(bytes[0], bytes[1]);
-}
 template <typename T>
 __global__ void Quantize(const T* input, int8_t* packed, float* scales,
                          size_t columns) {

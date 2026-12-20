@@ -125,3 +125,34 @@ def test_moore_w8a8_activation_and_residual(rows):
     scaled = torch.empty_like(codes)
     ops.mul(codes, scale, scaled, stream=stream)
     torch.testing.assert_close(scaled, codes * scale, rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("tokens", [4, 16, 32, 33, 257, 4096])
+def test_moore_qwen_routed_quantization(tokens):
+    torch.manual_seed(1723)
+    dev = "musa"
+    stream = get_stream(dev)
+    x = torch.randn((tokens, 4096), device=dev).bfloat16()
+    x[0] = 0
+    ids = torch.rand((tokens, 128), device=dev).topk(8).indices.int()
+    routes = ids.numel()
+    codes = torch.empty((routes, 4096), device=dev, dtype=torch.int8)
+    inverse = torch.empty(routes, device=dev, dtype=torch.int32)
+    ends = torch.empty(128, device=dev, dtype=torch.int32)
+    scales = torch.empty(routes, device=dev, dtype=torch.float32)
+    ops._deepseek_v4.moe_init_routing_quant_v2_cumulative(
+        x, ids, codes, inverse, ends, scales, stream=stream
+    )
+    counts = ids.cpu().flatten().bincount(minlength=128)
+    assert torch.equal(ends.cpu(), counts.cumsum(0).int())
+    order = inverse.cpu().long()
+    assert torch.equal(order.sort().values, torch.arange(routes))
+    assert torch.equal(torch.arange(128).repeat_interleave(counts)[order], ids.cpu().flatten().long())
+    ref = torch.empty_like(codes[:tokens])
+    scale_ref = torch.empty((tokens, 1), device=dev, dtype=torch.float32)
+    ops.per_channel_quant_i8(x, ref, scale_ref, stream=stream)
+    order = inverse.long().view(tokens, 8)
+    for lane in range(8):
+        assert torch.equal(codes[order[:, lane]], ref)
+        assert torch.equal(scales[order[:, lane]], scale_ref[:, 0])
