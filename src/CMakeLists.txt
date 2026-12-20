@@ -708,6 +708,18 @@ if(WITH_CAMBRICON)
 endif()
 
 if(WITH_ASCEND)
+    set(INFINI_ASCEND_QK_LIBRARY "" CACHE FILEPATH "Optional AscendC QK decode archive")
+    option(INFINI_ASCEND_BUILD_QK_DECODE "Build fused QK decode with AscendC" OFF)
+    if(INFINI_ASCEND_BUILD_QK_DECODE AND (NOT BUILD_ASCEND_CUSTOM OR INFINI_ASCEND_QK_LIBRARY))
+        message(FATAL_ERROR "Bundled QK requires BUILD_ASCEND_CUSTOM and no external archive")
+    endif()
+    if(INFINI_ASCEND_BUILD_QK_DECODE OR INFINI_ASCEND_QK_LIBRARY)
+        target_compile_definitions(infiniops PRIVATE INFINI_ASCEND_QK_DECODE=1)
+        target_link_options(infiniops PRIVATE "-Wl,--require-defined=aclrtlaunch_qk_decode_checked")
+    endif()
+    if(INFINI_ASCEND_QK_LIBRARY)
+        target_link_libraries(infiniops PRIVATE "${INFINI_ASCEND_QK_LIBRARY}")
+    endif()
     # ASCEND_HOME is set by the top-level CMakeLists.txt.
     file(GLOB_RECURSE ASCEND_SOURCES CONFIGURE_DEPENDS
         "native/ascend/*.cc"
@@ -822,33 +834,25 @@ if(WITH_ASCEND)
                 "ops-transformer is missing; run scripts/fetch-ops-transformer.sh")
         endif()
 
-        # Keep the submodule pinned to an official commit and apply only the
-        # small FM9G70 decode ABI patch after checkout.
+        # Stage the pinned upstream tree. Do not patch a developer's checkout.
         find_package(Git REQUIRED)
-        set(_ops_transformer_patch
-            "${PROJECT_SOURCE_DIR}/third_party/ops-transformer-fm9g70.patch")
-        execute_process(
-            COMMAND ${GIT_EXECUTABLE} -c safe.directory=* -C "${_ops_transformer_root}" apply
-                    --check -p1 "${_ops_transformer_patch}"
-            RESULT_VARIABLE _ops_transformer_patch_status)
-        if(_ops_transformer_patch_status EQUAL 0)
-            execute_process(
-                COMMAND ${GIT_EXECUTABLE} -c safe.directory=* -C "${_ops_transformer_root}" apply
-                        -p1 "${_ops_transformer_patch}"
-                RESULT_VARIABLE _ops_transformer_patch_result)
-            if(NOT _ops_transformer_patch_result EQUAL 0)
-                message(FATAL_ERROR "Failed to patch ops-transformer for FM9G70")
-            endif()
-        else()
-            execute_process(
-                COMMAND ${GIT_EXECUTABLE} -c safe.directory=* -C "${_ops_transformer_root}" apply
-                        --check --reverse -p1 "${_ops_transformer_patch}"
-                RESULT_VARIABLE _ops_transformer_reverse_status)
-            if(NOT _ops_transformer_reverse_status EQUAL 0)
-                message(FATAL_ERROR
-                    "ops-transformer has incompatible local changes")
-            endif()
+        execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_ops_transformer_root}" rev-parse HEAD
+            OUTPUT_VARIABLE _ops_rev OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+        set(_patch "${PROJECT_SOURCE_DIR}/third_party/ops-transformer-fm9g70.patch")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_patch}")
+        file(SHA256 "${_patch}" _patch_hash)
+        set(_stage "${CMAKE_CURRENT_BINARY_DIR}/transformer-${_ops_rev}-${_patch_hash}")
+        if(NOT EXISTS "${_stage}/.patched")
+            file(MAKE_DIRECTORY "${_stage}")
+            execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_ops_transformer_root}"
+                            archive --format=tar "${_ops_rev}"
+                            COMMAND tar xf -
+                            WORKING_DIRECTORY "${_stage}" COMMAND_ERROR_IS_FATAL ANY)
+            execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index "${_patch}"
+                            WORKING_DIRECTORY "${_stage}" COMMAND_ERROR_IS_FATAL ANY)
+            file(TOUCH "${_stage}/.patched")
         endif()
+        set(_ops_transformer_root "${_stage}")
         # In-tree `ascendc_library()` trips the `CANN` `extract_host_stub.py`
         # path-handling bug under `scikit-build-core`'s temp-dir builds
         # (`KeyError` on `/./workspace/...` paths in `$<TARGET_OBJECTS>`).
@@ -857,7 +861,7 @@ if(WITH_ASCEND)
         # `src/native/ascend/custom/` as its `SOURCE_DIR`, avoiding the buggy
         # path shape.  The produced `.a` is imported and linked into
         # `ops` with `--whole-archive`.
-        set(_custom_build_dir "${CMAKE_SOURCE_DIR}/build/build_ascend_custom")
+        set(_custom_build_dir "${CMAKE_CURRENT_BINARY_DIR}/build_ascend_custom_${INFINI_ASCEND_BUILD_QK_DECODE}")
         set(_custom_lib "${_custom_build_dir}/lib/libno_workspace_kernel.a")
         set(_custom_source_dir "${CMAKE_CURRENT_BINARY_DIR}/ascend_custom_source")
 
@@ -906,6 +910,7 @@ if(WITH_ASCEND)
                     --unset=CMAKE_GENERATOR
                     --unset=CMAKE_EXPORT_COMPILE_COMMANDS
                     --unset=CMAKE_BUILD_PARALLEL_LEVEL
+                    "INFINI_ASCEND_BUILD_QK_DECODE=${INFINI_ASCEND_BUILD_QK_DECODE}"
                     "BUILD_DIR=${_custom_build_dir}"
                     "MAIN_SRC_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
                     "OPS_TRANSFORMER_ROOT=${_ops_transformer_root}"

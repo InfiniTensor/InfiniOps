@@ -136,7 +136,7 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
     if (block_table) {
       if (block_table->ndim() != 2 || block_table->size(0) != q.size(0) ||
           block_table->dtype() != DataType::kInt32 ||
-          !block_table->IsContiguous() || k_cache.size(1) % 256 != 0)
+          !block_table->IsContiguous() || k_cache.size(1) % (q.device().type() == Device::Type::kAscend ? 128 : 256) != 0)
         return false;
     } else if (!cache_batch_idx && k_cache.size(0) < q.size(0))
       return false;

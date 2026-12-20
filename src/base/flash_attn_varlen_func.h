@@ -90,7 +90,7 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
          s_dmask->shape() != Tensor::Shape{0}))
       return false;
     if (block_table && (block_table->size(0) != cu_seqlens_q.size(0) - 1 ||
-                        !block_table->IsContiguous() || k.size(1) % 256 != 0))
+                        !block_table->IsContiguous() || k.size(1) % (q.device().type() == Device::Type::kAscend ? 128 : 256) != 0))
       return false;
     if (alibi_slopes &&
         (!alibi_slopes->IsContiguous() ||
