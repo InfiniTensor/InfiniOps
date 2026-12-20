@@ -11,11 +11,11 @@ namespace infini::ops {
 
 template <>
 class Operator<ReshapeAndCacheFlash, Device::Type::kMoore>
-    : public CudaReshapeAndCacheFlash<Runtime<Device::Type::kMoore>> {
+    : public CudaReshapeAndCacheFlash<Runtime<Device::Type::kMoore>, 128> {
  public:
   bool capture_safe() const override { return true; }
-  using CudaReshapeAndCacheFlash<
-      Runtime<Device::Type::kMoore>>::CudaReshapeAndCacheFlash;
+  using CudaReshapeAndCacheFlash<Runtime<Device::Type::kMoore>,
+                                 128>::CudaReshapeAndCacheFlash;
 };
 
 }  // namespace infini::ops

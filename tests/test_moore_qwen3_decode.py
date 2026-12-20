@@ -72,3 +72,22 @@ def test_router_matches_warp_path(batch):
     assert torch.equal(ids, ref_ids[:batch])
     expected = torch.arange(8 * batch, dtype=torch.int32).view(8, batch).T
     assert torch.equal(permutation.cpu(), expected)
+
+
+@pytest.mark.parametrize("heads", [1, 4, 8])
+def test_cache_store_packed_heads(heads):
+    packed = torch.randn(4, 2 * heads + 8, 128, device="musa").bfloat16()
+    k, v = packed[:, 8 : 8 + heads], packed[:, 8 + heads :]
+    slots = torch.tensor([0, -1, 255, 258], device="musa", dtype=torch.int64)
+    scale = torch.ones((), device="musa")
+    empty = torch.zeros(2, 256, heads, 128, dtype=k.dtype, device=k.device)
+    kc, vc = empty.clone(), empty.clone()
+    ops.reshape_and_cache_flash(
+        k, v, slots, scale, scale, "auto", kc, vc, stream=get_stream("musa")
+    )
+    for data, cache in [(k, kc), (v, vc)]:
+        expected = empty.clone()
+        expected[0, 0] = data[0]
+        expected[0, 255] = data[2]
+        expected[1, 2] = data[3]
+        assert torch.equal(cache, expected)
