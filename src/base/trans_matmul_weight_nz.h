@@ -1,7 +1,11 @@
 #ifndef INFINI_OPS_BASE_TRANS_MATMUL_WEIGHT_NZ_H_
 #define INFINI_OPS_BASE_TRANS_MATMUL_WEIGHT_NZ_H_
 
+#include <infini/ops/grouped_weight_layout.h>
+
+#include <algorithm>
 #include <cassert>
+#include <stdexcept>
 
 #include "operator.h"
 
@@ -14,7 +18,23 @@ namespace infini::ops {
 class TransMatmulWeightNz : public Operator<TransMatmulWeightNz> {
  public:
   TransMatmulWeightNz(const Tensor input, Tensor output)
-      : rows_{input.size(0)}, columns_{input.size(1)} {
+      : rows_{0}, columns_{0} {
+    if (input.dtype() == DataType::kInt8) {
+      if (input.ndim() != 3 || output.ndim() != 5 ||
+          output.dtype() != input.dtype() ||
+          input.device() != output.device() || !input.IsContiguous() ||
+          !output.IsContiguous() || input.data() == output.data()) {
+        throw std::invalid_argument("invalid grouped INT8 packing operands");
+      }
+      const auto shape = PackedInt8ExpertShape(
+          input.device().type(), input.size(0), input.size(1), input.size(2));
+      if (shape.empty() ||
+          !std::equal(shape.begin(), shape.end(), output.shape().begin()))
+        throw std::invalid_argument("invalid grouped INT8 packing shape");
+      return;
+    }
+    rows_ = input.size(0);
+    columns_ = input.size(1);
     assert(input.ndim() == 2 && output.ndim() == 2 &&
            "operator `TransMatmulWeightNz` requires 2D tensors");
     assert(input.shape() == output.shape() &&

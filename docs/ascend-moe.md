@@ -82,3 +82,20 @@ export PYTHONPATH="$BUILD:$PYTHONPATH" LD_LIBRARY_PATH="$INFINI_ROOT/lib:$LD_LIB
 python3 check_moe.py
 torchrun --standalone --nproc-per-node=2 check_dispatch.py
 ```
+
+## Optional INT8 expert packing
+
+The existing C++ compatibility operator `TransMatmulWeightNz` also accepts
+contiguous signed INT8 expert weights in logical [expert, K, N] order.
+Query `PackedInt8ExpertShape` after checking both the packing and grouped
+matmul providers. An empty result means the consumer should keep ND.
+The input is read-only. Pass a separate output allocation on the same
+device with the returned shape. The Ascend implementation uses a strided
+copy on the handle stream to populate [expert, N/32, K/16, 16, 32].
+The caller chooses whether to pack during weight finalization.
+The existing two-dimensional floating-point interface is unchanged.
+
+With the W8A8 profile and the public test bridge, run
+`python3 tests/ascend/check_w8a8.py`. The test compares every packed byte
+against a tensor permutation, rejects malformed shapes and checks grouped
+matmul with changed inputs on graph replay for explicit and default slots.

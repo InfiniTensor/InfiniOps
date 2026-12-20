@@ -3,6 +3,7 @@
 
 #ifdef __cplusplus
 #include <infini/operator_call_instantiations.h>
+#include <infini/ops/grouped_weight_layout.h>
 #include <infini/ops/paged_cache_layout.h>
 #endif
 

@@ -6,6 +6,7 @@
 
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
+#include "aclnn_copy.h"
 #include "aclnnop/aclnn_trans_matmul_weight.h"
 #include "base/trans_matmul_weight_nz.h"
 #include "native/ascend/common.h"
@@ -16,7 +17,7 @@
 namespace infini::ops {
 namespace ascend_trans_matmul_weight_nz_detail {
 
-inline aclTensor* MakeContiguousTensor(const Tensor& tensor) {
+inline aclTensor* MakeTensor(const Tensor& tensor) {
   std::vector<int64_t> shape(tensor.shape().begin(), tensor.shape().end());
   std::vector<int64_t> strides(tensor.strides().begin(),
                                tensor.strides().end());
@@ -41,13 +42,39 @@ class Operator<TransMatmulWeightNz, Device::Type::kAscend>
 
   void operator()(const Tensor input, Tensor output) const override {
     auto stream = static_cast<aclrtStream>(stream_);
+    if (input.dtype() == DataType::kInt8) {
+      // Interpret the ND bank as a strided tile view. Copy directly into
+      // the final physical order on the caller's stream.
+      const auto k = static_cast<int64_t>(input.size(1));
+      const auto n = static_cast<int64_t>(input.size(2));
+      const auto tile_k = static_cast<int64_t>(output.size(3));
+      const auto tile_n = static_cast<int64_t>(output.size(4));
+      Tensor tiled{const_cast<void*>(input.data()),
+                   output.shape(),
+                   input.dtype(),
+                   input.device(),
+                   Tensor::Strides{k * n, tile_n, tile_k * n, n, 1}};
+      auto src = ascend::OwnAclTensor(
+          ascend_trans_matmul_weight_nz_detail::MakeTensor(tiled));
+      auto dst = ascend::OwnAclTensor(
+          ascend_trans_matmul_weight_nz_detail::MakeTensor(output));
+      uint64_t size = 0;
+      aclOpExecutor* executor = nullptr;
+      ascend::CheckAcl(aclnnInplaceCopyGetWorkspaceSize(dst.get(), src.get(),
+                                                        &size, &executor),
+                       "INT8 expert packing workspace");
+      auto& arena = ascend::GetWorkspacePool().Ensure(stream, size);
+      ascend::CheckAcl(aclnnInplaceCopy(arena.buf, size, executor, stream),
+                       "INT8 expert packing");
+      return;
+    }
     const auto bytes = input.numel() * kDataTypeToSize.at(input.dtype());
     ascend::CheckAcl(aclrtMemcpyAsync(output.data(), bytes, input.data(), bytes,
                                       ACL_MEMCPY_DEVICE_TO_DEVICE, stream),
                      "TransMatmulWeightNz source copy");
 
     auto weight = ascend::OwnAclTensor(
-        ascend_trans_matmul_weight_nz_detail::MakeContiguousTensor(output));
+        ascend_trans_matmul_weight_nz_detail::MakeTensor(output));
     uint64_t workspace_size = 0;
     aclOpExecutor* executor = nullptr;
     ascend::CheckAcl(aclnnTransMatmulWeightGetWorkspaceSize(

@@ -14,6 +14,12 @@ namespace infini::ops {
 // Aligned with vLLM `_custom_ops.reshape_and_cache_flash`.
 class ReshapeAndCacheFlash : public Operator<ReshapeAndCacheFlash> {
  public:
+  // The asynchronous ScatterPaKvCache path consumes dense K/V rows.
+  static bool PrefersContiguousRows(Device device, DataType dtype) {
+    return device.type() == Device::Type::kAscend &&
+           (dtype == DataType::kBFloat16 || dtype == DataType::kFloat16);
+  }
+
   static bool supports(const Tensor& key, const Tensor& value,
                        const Tensor& slots, const Tensor& k_scale,
                        const Tensor& v_scale, const std::string& mode,

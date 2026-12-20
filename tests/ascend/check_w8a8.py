@@ -45,6 +45,18 @@ def check(slot, k, n):
     project(w)
     verify()
     nz = w.view(4, k // 16, 16, n // 32, 32).permute(0, 3, 1, 2, 4).contiguous()
+    expected = nz
+    nz = torch.empty_like(expected)
+    call("pack8", w, nz)
+    torch.testing.assert_close(nz.cpu(), expected.cpu(), rtol=0, atol=0)
+    for bad in (torch.empty_like(w), nz[:, :-1].contiguous()):
+        try:
+            call("pack8", w, bad)
+        except (RuntimeError, ValueError):
+            pass
+        else:
+            raise AssertionError("invalid packed shape accepted")
+    print("PASS packing", slot, k, n, flush=True)
     project(nz)
     verify()
     graph = torch.npu.NPUGraph()

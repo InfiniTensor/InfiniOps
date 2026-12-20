@@ -47,6 +47,10 @@ void invoke(std::string name, bool slot, uintptr_t stream, py::args args) {
   using List = std::vector<Tensor>;
   using V = std::optional<std::vector<I>>;
 #if defined(INFINI_OPS_API_MOE_GROUPED_MATMUL) && defined(INFINI_OPS_API_DYNAMIC_QUANT_I8)
+#ifdef INFINI_OPS_API_TRANS_MATMUL_WEIGHT_NZ
+  if (name == "pack8")
+    return run<TransMatmulWeightNz>(h, slot, t(0), t(1));
+#endif
   if (name == "dynamic")
     return run<DynamicQuantI8>(h, slot, t(0), t(1), t(2));
   if (name == "gmm8")
