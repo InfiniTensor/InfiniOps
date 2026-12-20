@@ -201,73 +201,109 @@ __global__ void ReduceRoutes(const BF* result, const float* scores, BF* out,
   out[blockIdx.y * width + col] = __float2bfloat16_rn(sum);
 }
 
-// A tile starts at a group boundary or a multiple of four routing blocks.
-// No rows are shared between CTAs processing adjacent experts.
+// Pack consecutive blocks of one expert into 64-row panels. Both
+// projections share this list. At most one entry per input block.
+template <int Groups>
+__global__ void Panels(const int* experts, const int* total, int* plan,
+                       int blocks) {
+  __shared__ int next;
+  if (!threadIdx.x) next = 0;
+  __syncthreads();
+  int count = min(*total / 16, blocks);
+  for (int t = threadIdx.x; t < count; t += blockDim.x) {
+    int e = experts[t];
+    if (unsigned(e) >= 128 || (t > 0 && experts[t - 1] == e)) continue;
+    int end = t + 1;
+    while (end < count && experts[end] == e) ++end;
+    int slots = (end - t + Groups - 1) / Groups;
+    int idx = atomicAdd(&next, slots);
+    for (int i = 0; i < slots; i++) plan[1 + idx + i] = t + i * Groups;
+  }
+  __syncthreads();
+  if (!threadIdx.x) plan[0] = next;
+}
+
 template <int N, int K, int TopK>
 __global__ void WideTile(const BF* x, const BF* w, const int* sorted,
                          const int* experts, const int* total, BF* out,
-                         int routes, int blocks) {
+                         int routes, int blocks, const int* plan) {
   constexpr int Cols = N / 64;
-  const int tile = blockIdx.x / Cols;
-  const int col = blockIdx.x % Cols * 64;
-  const int count = min(*total / 16, blocks);
-  if (tile >= count) return;
-  const int e = experts[tile];
-  if (unsigned(e) >= 128 || ((tile & 3) && experts[tile - 1] == e)) return;
-  const int tid = threadIdx.x, row = tid / 8, lane = tid % 8;
-  int ids[4];
+  for (int panel = blockIdx.x / Cols; panel < *plan;
+       panel += gridDim.x / Cols) {
+    const int tile = plan[1 + panel];
+    const int col = blockIdx.x % Cols * 64;
+    const int count = min(*total / 16, blocks);
+    if (tile >= count) return;
+    const int e = experts[tile];
+    if (unsigned(e) >= 128) return;
+    const int tid = threadIdx.x, row = tid / 8, lane = tid % 8;
+    int ids[4];
 #pragma unroll
-  for (int j = 0; j < 4; ++j) {
-    bool valid =
-        (tile & 3) + j < 4 && tile + j < count && experts[tile + j] == e;
-    ids[j] = valid ? sorted[(tile + j) * 16 + row] : routes;
-  }
-  __shared__ __align__(256) BF a[64][64], b[64][64];
-  namespace sq = mtmusa::sqmma;
-  sq::sqmmadesc<sq::desc_a, BF> da;
-  sq::sqmmadesc<sq::desc_b, BF> db;
-  constexpr unsigned flags = (5u << 18) | (1u << 21);
-  da.desc_ = (__cvta_generic_to_shared(a) & 0x3ffffu) | flags;
-  db.desc_ = (__cvta_generic_to_shared(b) & 0x3ffffu) | flags;
-  using Shared = __attribute__((address_space(3))) void*;
-  using Global = __attribute__((address_space(1))) const void*;
-  using Frag = sq::fragment<sq::accumulator, 64, 64, 64, float>;
-  Frag accum{};
-  const BF* base = w + (size_t(e) * N + col + row) * K + lane * 8;
+    for (int j = 0; j < 4; ++j) {
+      bool valid = tile + j < count && experts[tile + j] == e;
+      ids[j] = valid ? sorted[(tile + j) * 16 + row] : routes;
+    }
+    __shared__ __align__(256) BF a[64][64], b[64][64];
+    namespace sq = mtmusa::sqmma;
+    sq::sqmmadesc<sq::desc_a, BF> da;
+    sq::sqmmadesc<sq::desc_b, BF> db;
+    constexpr unsigned flags = (5u << 18) | (1u << 21);
+    da.desc_ = (__cvta_generic_to_shared(a) & 0x3ffffu) | flags;
+    db.desc_ = (__cvta_generic_to_shared(b) & 0x3ffffu) | flags;
+    using Shared = __attribute__((address_space(3))) void*;
+    using Global = __attribute__((address_space(1))) const void*;
+    using Frag = sq::fragment<sq::accumulator, 64, 64, 64, float>;
+    Frag accum{};
+    const BF* base = w + (size_t(e) * N + col + row) * K + lane * 8;
 #pragma unroll 1
-  for (int i = 0; i < K; i += 64) {
+    for (int i = 0; i < K; i += 64) {
 #pragma unroll
-    for (int j = 0; j < 4; j++) {
-      const auto aa = __cvta_generic_to_shared(&a[row + 16 * j][lane * 8]);
-      const auto bb = __cvta_generic_to_shared(&b[row + 16 * j][lane * 8]);
-      __musa_memcpy_g2s(
-          (Shared)__cvta_shared_to_generic(bb ^ ((bb >> 4) & 0xf0)),
-          (Global)(base + 16 * j * K + i), 16, 128);
-      const auto src = unsigned(ids[j]) < unsigned(routes) ? ids[j] / TopK : 0;
-      __musa_memcpy_g2s(
-          (Shared)__cvta_shared_to_generic(aa ^ ((aa >> 4) & 0xf0)),
-          (Global)(x + src * K + i + lane * 8), 16, 128);
+      for (int j = 0; j < 4; j++) {
+        const auto aa = __cvta_generic_to_shared(&a[row + 16 * j][lane * 8]);
+        const auto bb = __cvta_generic_to_shared(&b[row + 16 * j][lane * 8]);
+        __musa_memcpy_g2s(
+            (Shared)__cvta_shared_to_generic(bb ^ ((bb >> 4) & 0xf0)),
+            (Global)(base + 16 * j * K + i), 16, 128);
+        const auto src =
+            unsigned(ids[j]) < unsigned(routes) ? ids[j] / TopK : 0;
+        __musa_memcpy_g2s(
+            (Shared)__cvta_shared_to_generic(aa ^ ((aa >> 4) & 0xf0)),
+            (Global)(x + src * K + i + lane * 8), 16, 128);
+      }
+      __musa_memcpy_g2s_wait();
+      __syncthreads();
+      Frag dot{};
+      sq::mma_sync(dot, da, db, dot, sq::mem_row_major, sq::mem_col_major,
+                   sq::positive, sq::positive, sq::init_none, false);
+      __musa_tce_commit_group();
+      __musa_tce_wait_group(0);
+      {
+#pragma unroll
+        for (int j = 0; j < 32; j++) accum.x[j] += dot.x[j];
+      }
+      __syncthreads();
     }
-    __musa_memcpy_g2s_wait();
-    __syncthreads();
-    Frag dot{};
-    sq::mma_sync(dot, da, db, dot, sq::mem_row_major, sq::mem_col_major,
-                 sq::positive, sq::positive, sq::init_none, false);
-    __musa_tce_commit_group();
-    __musa_tce_wait_group(0);
-    {
 #pragma unroll
-      for (int j = 0; j < 32; j++) accum.x[j] += dot.x[j];
+    for (int m = 0; m < 4; ++m) {
+#pragma unroll
+      for (int j = 0; j < 8; j++) {
+        const auto addr =
+            __cvta_generic_to_shared(&a[row + 16 * m][lane + 8 * j]);
+        *static_cast<BF*>(
+            __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0))) =
+            __float2bfloat16_rn(accum.x[m * 8 + j]);
+      }
     }
     __syncthreads();
-  }
 #pragma unroll
-  for (int m = 0; m < 4; ++m) {
-    if (unsigned(ids[m]) >= unsigned(routes)) continue;
-#pragma unroll
-    for (int j = 0; j < 8; ++j)
-      out[ids[m] * N + col + lane + 8 * j] =
-          __float2bfloat16_rn(accum.x[m * 8 + j]);
+    for (int m = 0; m < 4; ++m) {
+      if (unsigned(ids[m]) >= unsigned(routes)) continue;
+      const auto addr = __cvta_generic_to_shared(&a[row + 16 * m][lane * 8]);
+      *reinterpret_cast<uint4*>(out + ids[m] * N + col + lane * 8) =
+          *static_cast<uint4*>(
+              __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0)));
+    }
+    __syncthreads();
   }
 }
 struct ExpertRows {
@@ -473,18 +509,23 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
     auto* gate = static_cast<BF*>(scratch);
     auto* act = gate + routes * 384;
     auto* result = act + routes * 192;
+    // The second hidden-sized legacy packing buffer has ample space
+    // for one 32-bit index per 16-row block and the panel count.
+    auto* plan = reinterpret_cast<int*>(result + size_t(routes) * 4096);
+    const int panels = std::min(tiles, (tiles + 3) / 4 + 129);
+    Panels<4><<<1, 256, 0, stream>>>(groups, count, plan, tiles);
     Check(musaMemsetAsync(gate, 0, routes * 384 * sizeof(BF), stream));
-    WideTile<384, 4096, 8><<<tiles * 6, 128, 0, stream>>>(
+    WideTile<384, 4096, 8><<<panels * 6, 128, 0, stream>>>(
         static_cast<const BF*>(hidden.data()),
         static_cast<const BF*>(w13.data()), order, groups, count, gate, routes,
-        tiles);
+        tiles, plan);
     SiluAndMulKernel<kDevice, BF, kThreads>
         <<<(routes * 192 + 255) / 256, 256, 0, stream>>>(
             act, gate, nullptr, nullptr, nullptr, nullptr, routes * 192, 2, 192,
             true, true);
-    WideTile<4096, 192, 1><<<tiles * 64, 128, 0, stream>>>(
+    WideTile<4096, 192, 1><<<panels * 64, 128, 0, stream>>>(
         act, static_cast<const BF*>(w2.data()), order, groups, count, result,
-        routes, tiles);
+        routes, tiles, plan);
     ReduceRoutes<<<dim3(16, hidden.size(0)), 256, 0, stream>>>(
         result, static_cast<const float*>(weights.data()),
         static_cast<BF*>(output.data()), 8, 4096,

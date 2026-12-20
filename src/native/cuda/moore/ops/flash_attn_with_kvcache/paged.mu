@@ -95,29 +95,37 @@ __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
     mx[row] = maximum;
     denom[row] = sum;
   }
+  // Row-major V uses 32-byte swizzle groups. Each lane writes two
+  // contiguous float4 vectors, undoing the lane permutation in Merge.
+  db.desc_ = (__cvta_generic_to_shared(b) & 0x3ffffu) | (5u << 18) | (2u << 21);
 #pragma unroll
   for (int i = 0; i < 2; ++i) {
 #pragma unroll
     for (int j = 0; j < 4; ++j) {
       int tok = r + 16 * j;
-      const uint4 val = tok < len ? *reinterpret_cast<const uint4*>(
-                                        v + tok * 128 + i * 64 + lane * 8)
-                                  : uint4{};
-#pragma unroll
-      for (int d = 0; d < 8; ++d)
-        *static_cast<BF*>(Swizzle(&b[lane * 8 + d][tok])) =
-            reinterpret_cast<const BF*>(&val)[d];
+      auto addr = __cvta_generic_to_shared(&b[tok][lane * 8]);
+      auto* dest = __cvta_shared_to_generic(addr ^ ((addr >> 3) & 0xe0));
+      if (tok < len)
+        __musa_memcpy_g2s((Shared)dest,
+                          (Global)(v + tok * 128 + i * 64 + lane * 8), 16, 128);
+      else
+        *static_cast<uint4*>(dest) = uint4{};
     }
+    __musa_memcpy_g2s_wait();
     __syncthreads();
     Frag dot{};
-    sq::mma_sync(dot, da, db, dot, sq::mem_row_major, sq::mem_col_major,
+    sq::mma_sync(dot, da, db, dot, sq::mem_row_major, sq::mem_row_major,
                  sq::positive, sq::positive, sq::init_none, false);
     __musa_tce_commit_group();
     __musa_tce_wait_group(0);
     if (r < 8) {
 #pragma unroll
-      for (int j = 0; j < 8; ++j)
-        acc[row * 128 + i * 64 + lane + 8 * j] = dot.x[j];
+      for (int j = 0; j < 2; ++j) {
+        float4 v4{dot.x[4 * j], dot.x[4 * j + 1], dot.x[4 * j + 2],
+                  dot.x[4 * j + 3]};
+        *reinterpret_cast<float4*>(acc + row * 128 + i * 64 + lane * 4 +
+                                   j * 32) = v4;
+      }
     }
     __syncthreads();
   }
@@ -155,7 +163,8 @@ __global__ void Merge(BF* out, const int* lens, const float* acc,
   float value = 0;
 #pragma unroll 8
   for (int s = 0; s < splits; ++s) value += acc[(row + s) * 128 + t] * w[s];
-  out[b * os + h * 128 + t] = __float2bfloat16_rn(value * inv);
+  out[b * os + h * 128 + (t / 32) * 32 + (t / 4 % 8) + (t % 4) * 8] =
+      __float2bfloat16_rn(value * inv);
 }
 }  // namespace group_query
 }  // namespace
@@ -261,11 +270,11 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
             auto* maxima = acc + rows * kHeadSize;
             auto* sums = maxima + rows;
             if (q_dtype_ == DataType::kBFloat16 && q_shape_[2] == 8 &&
-                !alibi_slopes && k_cache_shape_[1] == 256 &&
-                k_cache_shape_[2] == 1 && block_table_shape_[1] <= 32 &&
-                k_cache_strides_[1] == 128 && v_cache_strides_[1] == 128 &&
-                q_strides_[0] % 8 == 0 && k_cache_strides_[0] % 8 == 0 &&
-                v_cache_strides_[0] % 8 == 0 &&
+                reinterpret_cast<uintptr_t>(acc) % 16 == 0 && !alibi_slopes &&
+                k_cache_shape_[1] == 256 && k_cache_shape_[2] == 1 &&
+                block_table_shape_[1] <= 32 && k_cache_strides_[1] == 128 &&
+                v_cache_strides_[1] == 128 && q_strides_[0] % 8 == 0 &&
+                k_cache_strides_[0] % 8 == 0 && v_cache_strides_[0] % 8 == 0 &&
                 ((reinterpret_cast<uintptr_t>(q.data()) |
                   reinterpret_cast<uintptr_t>(k_cache.data()) |
                   reinterpret_cast<uintptr_t>(v_cache.data())) %

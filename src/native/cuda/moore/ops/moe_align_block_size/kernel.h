@@ -46,6 +46,45 @@ __global__ void AlignDecode(const int* ids, int routes, int n_experts,
   }
 }
 
+// A bit per route gives a stable within-expert rank without
+// scanning up to 128 preceding IDs in each lane.
+__global__ void Bitset(const int* ids, int routes, int n_experts, int* sorted,
+                       int* experts, int* total, int rows, int blocks) {
+  const int t = threadIdx.x;
+  __shared__ int bucket[256];
+  __shared__ unsigned lanes[4][256];
+  for (int j = 0; j < 4; ++j) lanes[j][t] = 0;
+  const int id = t < routes ? ids[t] : -1;
+  for (int i = t; i < rows; i += 256) sorted[i] = routes;
+  for (int i = t; i < blocks; i += 256) experts[i] = -1;
+  __syncthreads();
+
+  const bool valid = id >= 0 && id < n_experts;
+  if (valid) atomicOr(&lanes[t / 32][id], 1u << (t % 32));
+  __syncthreads();
+  int n = 0;
+#pragma unroll
+  for (int j = 0; j < 4; ++j) n += __popc(lanes[j][t]);
+  const int padded = (n + 15) & ~15;
+  using Scan = cub::BlockScan<int, 256>;
+  __shared__ typename Scan::TempStorage storage;
+  int start;
+  Scan(storage).ExclusiveSum(padded, start);
+  bucket[t] = start;
+  if (t == 255) *total = start + padded;
+  for (int i = start; i < start + padded; i += 16) experts[i / 16] = t;
+  __syncthreads();
+  if (valid) {
+    int pos = bucket[id];
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      unsigned m = j < t / 32 ? ~0u : j == t / 32 ? (1u << (t % 32)) - 1 : 0;
+      pos += __popc(lanes[j][id] & m);
+    }
+    sorted[pos] = t;
+  }
+}
+
 // Count/prefix/scatter follows vllm-musa's moe_align_sum_kernels.cu.
 // Block prefix scatter retains the existing ascending route order per expert.
 __global__ void Count(const int32_t* ids, size_t routes, int32_t* counts,
@@ -145,13 +184,23 @@ class Operator<MoeAlignBlockSize, Device::Type::kMoore>
            Tensor num_tokens_post_pad) const override {
     if (!expert_map && num_experts <= 256 && numel_ <= 256 &&
         block_size == 16) {
-      moore_moe_align_detail::
-          AlignDecode<<<1, 256, 0, static_cast<musaStream_t>(stream_)>>>(
-              static_cast<const int*>(topk_ids.data()), numel_, num_experts,
-              static_cast<int*>(sorted_token_ids.data()),
-              static_cast<int*>(experts_ids.data()),
-              static_cast<int*>(num_tokens_post_pad.data()),
-              sorted_token_ids_size_, experts_ids_size_);
+      if (numel_ == 128) {
+        moore_moe_align_detail::
+            Bitset<<<1, 256, 0, static_cast<musaStream_t>(stream_)>>>(
+                static_cast<const int*>(topk_ids.data()), numel_, num_experts,
+                static_cast<int*>(sorted_token_ids.data()),
+                static_cast<int*>(experts_ids.data()),
+                static_cast<int*>(num_tokens_post_pad.data()),
+                sorted_token_ids_size_, experts_ids_size_);
+      } else {
+        moore_moe_align_detail::
+            AlignDecode<<<1, 256, 0, static_cast<musaStream_t>(stream_)>>>(
+                static_cast<const int*>(topk_ids.data()), numel_, num_experts,
+                static_cast<int*>(sorted_token_ids.data()),
+                static_cast<int*>(experts_ids.data()),
+                static_cast<int*>(num_tokens_post_pad.data()),
+                sorted_token_ids_size_, experts_ids_size_);
+      }
     } else if (workspace_size_in_bytes()) {
       const auto stream = static_cast<musaStream_t>(stream_);
       if (!workspace_ && !scratch_)
