@@ -38,11 +38,12 @@ __global__ void Quantize192(const __mt_bfloat16* x, int8_t* packed,
   }
 }
 
-// Keep a row in registers across the max reduction. Each of 512 lanes
+// Keep a row in registers across the max reduction. Each lane
 // loads one aligned vector, including the small QKV and output batches.
-__global__ void Quantize4096(const uint4* x, uint2* packed, float* scales) {
+template <int Threads>
+__global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales) {
   const int row = blockIdx.x, t = threadIdx.x;
-  const uint4 data = x[row * 512 + t];
+  const uint4 data = x[row * Threads + t];
   float values[8], maximum = 0;
 #pragma unroll
   for (int i = 0; i < 8; ++i) {
@@ -50,12 +51,12 @@ __global__ void Quantize4096(const uint4* x, uint2* packed, float* scales) {
         __bfloat162float(reinterpret_cast<const __mt_bfloat16*>(&data)[i]);
     maximum = fmaxf(maximum, fabsf(values[i]));
   }
-  __shared__ float maxima[16];
+  __shared__ float maxima[Threads / 32];
   maximum = WarpMax(maximum);
   if (t % 32 == 0) maxima[t / 32] = maximum;
   __syncthreads();
   if (t < 32) {
-    maximum = WarpMax(t < 16 ? maxima[t] : 0.f);
+    maximum = WarpMax(t < Threads / 32 ? maxima[t] : 0.f);
     if (!t) maxima[0] = fmaxf(maximum, 1e-12f) / 127.f;
   }
   __syncthreads();
@@ -67,7 +68,7 @@ __global__ void Quantize4096(const uint4* x, uint2* packed, float* scales) {
     int q = __float2int_rn(fminf(127.f, fmaxf(-127.f, values[i] / scale)));
     bytes[i / 4] |= uint32_t(uint8_t(q)) << ((i % 4) * 8);
   }
-  packed[row * 512 + t] = make_uint2(bytes[0], bytes[1]);
+  packed[row * Threads + t] = make_uint2(bytes[0], bytes[1]);
 }
 template <typename T>
 __global__ void Quantize(const T* input, int8_t* packed, float* scales,
@@ -127,10 +128,18 @@ void Launch(const void* input, int8_t* packed, float* scale, DataType dtype,
       reinterpret_cast<uintptr_t>(packed) % packed_alignment)
     throw std::invalid_argument(
         "Moore PerChannelQuantI8 requires aligned vectors");
+  if (dtype == DataType::kBFloat16 && columns == 1024) {
+    QuantizeRow<128><<<rows, 128, 0, stream>>>(static_cast<const uint4*>(input),
+                                               reinterpret_cast<uint2*>(packed),
+                                               scale);
+    if (musaGetLastError() != musaSuccess)
+      throw std::runtime_error("Moore Quantize1024 launch failed");
+    return;
+  }
   if (dtype == DataType::kBFloat16 && columns == 4096) {
-    Quantize4096<<<rows, 512, 0, stream>>>(static_cast<const uint4*>(input),
-                                           reinterpret_cast<uint2*>(packed),
-                                           scale);
+    QuantizeRow<512><<<rows, 512, 0, stream>>>(static_cast<const uint4*>(input),
+                                               reinterpret_cast<uint2*>(packed),
+                                               scale);
     if (musaGetLastError() != musaSuccess)
       throw std::runtime_error("Moore Quantize4096 launch failed");
     return;

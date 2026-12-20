@@ -107,3 +107,21 @@ def test_moore_token_quantization(width):
     torch.testing.assert_close(scales.cpu(), ref, rtol=1e-6, atol=1e-18)
     # Allow either neighbor when CPU and GPU division straddle a half-step.
     assert (codes.cpu().float() - rows.float() / ref).abs().max() <= 0.50002
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("rows", [4, 32, 128, 2056, 32768])
+def test_moore_w8a8_activation_and_residual(rows):
+    torch.manual_seed(827)
+    stream = get_stream("musa")
+    x = torch.randn((rows, 384), device="musa").bfloat16()
+    y = torch.empty((rows, 192), device="musa", dtype=x.dtype)
+    ops.silu_and_mul(x, y, stream=stream)
+    gate, up = x.float().chunk(2, -1)
+    ref = (torch.nn.functional.silu(gate) * up).bfloat16()
+    torch.testing.assert_close(y, ref, rtol=0.008, atol=1e-6)
+    codes = torch.randn((rows, 4096), device="musa")
+    scale = torch.randn((rows, 1), device="musa")
+    scaled = torch.empty_like(codes)
+    ops.mul(codes, scale, scaled, stream=stream)
+    torch.testing.assert_close(scaled, codes * scale, rtol=0, atol=0)
