@@ -122,3 +122,19 @@ def test_fused_qk_norm_rope_cache(batch):
     )
     assert torch.equal(data, ref)
     assert torch.equal(caches, expected)
+
+
+@pytest.mark.parametrize("batch,width", [(255, 4096), (256, 4096), (256, 8192)])
+def test_residual_packed_rows(batch, width):
+    torch.manual_seed(309)
+    x, r = torch.randn(2, batch, width + 8, device="musa").bfloat16().unbind()
+    w = torch.randn(width, device="musa").bfloat16()
+    x_guard, r_guard = x[:, width:].clone(), r[:, width:].clone()
+    a, b = x[:, :width], r[:, :width]
+    rounded = (a.float() + b.float()).bfloat16()
+    inv = torch.rsqrt(rounded.float().square().mean(-1, keepdim=True) + 1e-6)
+    expected = (rounded.float() * inv * w.float()).bfloat16()
+    ops.fused_add_rms_norm(a, b, w, 1e-6, stream=get_stream("musa"))
+    torch.testing.assert_close(a, expected, rtol=0.008, atol=1e-6)
+    torch.testing.assert_close(b, rounded, rtol=0, atol=0)
+    assert torch.equal(x_guard, x[:, width:]) and torch.equal(r_guard, r[:, width:])

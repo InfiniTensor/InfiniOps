@@ -22,11 +22,16 @@ __device__ __forceinline__ void* Swizzle(BF* p) {
   const auto addr = __cvta_generic_to_shared(p);
   return __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0));
 }
+// Interleave four requests so adjacent CTAs fetch the same split from
+// independent pages instead of walking one page table at a time.
+constexpr unsigned kBatchGroup = 4;
 __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
                         const BF* keys, const BF* values, const int* table,
                         const int* lens, float scale, int cols, int qs,
-                        size_t ks, size_t vs) {
-  const int batch = blockIdx.y, s = blockIdx.x;
+                        size_t ks, size_t vs, unsigned batches) {
+  const unsigned batch = blockIdx.y * kBatchGroup + blockIdx.x % kBatchGroup;
+  if (batch >= batches) return;
+  const int s = blockIdx.x / kBatchGroup;
   const int len = min(64, lens[batch] - s * 64);
   if (len <= 0 || s / 4 >= cols) return;
   const int page = table[batch * cols + s / 4];
@@ -53,10 +58,11 @@ __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
     for (int j = 0; j < 4; ++j) {
       int tok = r + 16 * j;
       auto* dest = Swizzle(&b[tok][lane * 8]);
-      if (tok < len)
-        __musa_memcpy_g2s((Shared)dest, (Global)(k + tok * 128 + dim), 16, 128);
-      else
-        *static_cast<uint4*>(dest) = uint4{};
+      // In a partial split, masked lanes load the last valid row. Their
+      // scores are still set to -infinity before the softmax. No load
+      // touches uninitialized or out-of-page cache entries.
+      const int src = min(tok, len - 1);
+      __musa_memcpy_g2s((Shared)dest, (Global)(k + src * 128 + dim), 16, 128);
     }
     *static_cast<uint4*>(Swizzle(&a[r][lane * 8])) =
         *reinterpret_cast<const uint4*>(q + batch * qs + (r % 8) * 128 + dim);
@@ -105,11 +111,9 @@ __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
       int tok = r + 16 * j;
       auto addr = __cvta_generic_to_shared(&b[tok][lane * 8]);
       auto* dest = __cvta_shared_to_generic(addr ^ ((addr >> 3) & 0xe0));
-      if (tok < len)
-        __musa_memcpy_g2s((Shared)dest,
-                          (Global)(v + tok * 128 + i * 64 + lane * 8), 16, 128);
-      else
-        *static_cast<uint4*>(dest) = uint4{};
+      const int src = min(tok, len - 1);
+      __musa_memcpy_g2s((Shared)dest,
+                        (Global)(v + src * 128 + i * 64 + lane * 8), 16, 128);
     }
     __musa_memcpy_g2s_wait();
     __syncthreads();
@@ -294,14 +298,16 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
                   reinterpret_cast<uintptr_t>(v_cache.data())) %
                      16 ==
                  0)) {
-              group_query::Compute<<<dim3(splits, grid.y), 128, 0, stream>>>(
+              constexpr auto group = group_query::kBatchGroup;
+              const dim3 tiles(splits * group, (grid.y + group - 1) / group);
+              group_query::Compute<<<tiles, 128, 0, stream>>>(
                   acc, maxima, sums, static_cast<const BF*>(q.data()),
                   static_cast<const BF*>(k_cache.data()),
                   static_cast<const BF*>(v_cache.data()),
                   static_cast<const Index*>(block_table->data()),
                   static_cast<const Index*>(cache_seqlens->data()), scale,
                   block_table_shape_[1], q_strides_[0], k_cache_strides_[0],
-                  v_cache_strides_[0]);
+                  v_cache_strides_[0], grid.y);
               group_query::Merge<<<grid, 128, 0, stream>>>(
                   static_cast<BF*>(out.data()),
                   static_cast<const Index*>(cache_seqlens->data()), acc, maxima,

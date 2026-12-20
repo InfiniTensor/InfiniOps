@@ -58,23 +58,26 @@ __device__ __forceinline__ ResidualPack LoadActivation(const ResidualPack* ptr) 
 #endif
 }
 
+template <int Width, int Threads>
 static __global__ void RetainResidualBFloat16(
     ResidualPack* input, ptrdiff_t input_stride,
     ResidualPack* residual, ptrdiff_t residual_stride,
     const ResidualPack* weight, float epsilon) {
   using MooreCaster = Caster<Device::Type::kMoore>;
-  constexpr int kPacksPerThread = kThreads / kPrefillThreads;
+  constexpr int kRowPacks = Width / kValuesPerThread;
+  static_assert(kRowPacks % Threads == 0 && kThreads % Threads == 0);
+  constexpr int kPacksPerThread = kRowPacks / Threads;
   constexpr int kWarpSize = 32;
   using WarpReduce = cub::WarpReduce<float, kWarpSize>;
-  __shared__ ResidualPack row[kThreads];
-  __shared__ typename WarpReduce::TempStorage reduction[kPrefillThreads / kWarpSize];
+  __shared__ ResidualPack row[kRowPacks];
+  __shared__ typename WarpReduce::TempStorage reduction[Threads / kWarpSize];
   __shared__ float warp_sums[kThreads / kWarpSize];
   __shared__ float inverse_rms;
   const int tid = threadIdx.x;
   ResidualPack sums[kPacksPerThread];
 #pragma unroll
   for (int pack = 0; pack < kPacksPerThread; ++pack) {
-    const int column = tid + pack * kPrefillThreads;
+    const int column = tid + pack * Threads;
     auto& residual_pack = residual[blockIdx.x * residual_stride + column];
     const auto x = LoadActivation(input + blockIdx.x * input_stride + column);
     const auto r = LoadActivation(&residual_pack);
@@ -92,11 +95,11 @@ static __global__ void RetainResidualBFloat16(
 
   // Keep the original 1024 logical lanes and the same ordered warp reduction.
 #pragma unroll
-  for (int pack = 0; pack < kPacksPerThread; ++pack) {
-    const int logical = tid + pack * kPrefillThreads;
+  for (int pack = 0; pack < kThreads / Threads; ++pack) {
+    const int logical = tid + pack * Threads;
     float squared_sum = 0.0f;
 #pragma unroll
-    for (int i = 0; i < kValuesPerThread; ++i) {
+    for (int i = 0; i < Width / kThreads; ++i) {
       const int column = i * kThreads + logical;
       const float value = MooreCaster::Cast<float>(
           row[column / kValuesPerThread].values[column % kValuesPerThread]);
@@ -110,13 +113,13 @@ static __global__ void RetainResidualBFloat16(
     float total = warp_sums[0];
 #pragma unroll
     for (int i = 1; i < kThreads / kWarpSize; ++i) total += warp_sums[i];
-    inverse_rms = rsqrtf(total / kHiddenSize + epsilon);
+    inverse_rms = rsqrtf(total / Width + epsilon);
   }
   __syncthreads();
 
 #pragma unroll
   for (int pack = 0; pack < kPacksPerThread; ++pack) {
-    const int column = tid + pack * kPrefillThreads;
+    const int column = tid + pack * Threads;
     const auto weights = weight[column];
     auto sum = sums[pack];
 #pragma unroll
