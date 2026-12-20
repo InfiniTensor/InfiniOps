@@ -38,69 +38,75 @@ using BF = __mt_bfloat16;
 template <int Split>
 __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
                            const int* experts, const int* total, void* out,
-                           int routes) {
+                           int routes, int max_tiles) {
   constexpr int n = Split == 1 ? 4096 : 384;
   constexpr int k = Split == 1 ? 192 : 4096;
   constexpr int groups = 128;
   constexpr int topk = Split == 1 ? 1 : 8;
-  const int tile = blockIdx.x / (Split * n / 64);
+  const int first = blockIdx.x / (Split * n / 64);
   const int col = (blockIdx.x / Split % (n / 64)) * 64;
-  if (tile * 16 >= *total) return;
-  const int expert = experts[tile];
-  if (expert < 0 || expert >= groups) return;
-  const int tid = threadIdx.x;
-  const int ar = tid / 8, ac = tid % 8 * 8;
-  const int route = sorted[tile * 16 + ar];
-  __shared__ __align__(256) BF sa[16][64];
-  __shared__ __align__(256) BF sb[64][64];
-  namespace sq = mtmusa::sqmma;
-  sq::sqmmadesc<sq::desc_a, BF> da;
-  sq::sqmmadesc<sq::desc_b, BF> db;
-  constexpr unsigned flags = (5u << 18) | (1u << 21);
-  da.desc_ = (__cvta_generic_to_shared(sa) & 0x3ffffu) | flags;
-  db.desc_ = (__cvta_generic_to_shared(sb) & 0x3ffffu) | flags;
-  using Shared = __attribute__((address_space(3))) void*;
-  using Global = __attribute__((address_space(1))) const void*;
-  float accum[8] = {};
-  const BF* base = w + (size_t(expert) * n + col + ar) * k + ac;
-  const int begin = (blockIdx.x % Split) * (k / Split);
+  // Bound the grid to avoid dispatching thousands of empty CTAs when
+  // a small number of experts receives most routes. Handle any remaining
+  // panels in grid-stride order without reading past the metadata.
+  const int count = min(*total / 16, max_tiles);
+  for (int tile = first; tile < count; tile += gridDim.x / (Split * n / 64)) {
+    const int expert = experts[tile];
+    if (expert < 0 || expert >= groups) continue;
+    const int tid = threadIdx.x;
+    const int ar = tid / 8, ac = tid % 8 * 8;
+    const int route = sorted[tile * 16 + ar];
+    __shared__ __align__(256) BF sa[16][64];
+    __shared__ __align__(256) BF sb[64][64];
+    namespace sq = mtmusa::sqmma;
+    sq::sqmmadesc<sq::desc_a, BF> da;
+    sq::sqmmadesc<sq::desc_b, BF> db;
+    constexpr unsigned flags = (5u << 18) | (1u << 21);
+    da.desc_ = (__cvta_generic_to_shared(sa) & 0x3ffffu) | flags;
+    db.desc_ = (__cvta_generic_to_shared(sb) & 0x3ffffu) | flags;
+    using Shared = __attribute__((address_space(3))) void*;
+    using Global = __attribute__((address_space(1))) const void*;
+    float accum[8] = {};
+    const BF* base = w + (size_t(expert) * n + col + ar) * k + ac;
+    const int begin = (blockIdx.x % Split) * (k / Split);
 #pragma unroll 1
-  for (int i = begin; i < begin + k / Split; i += 64) {
+    for (int i = begin; i < begin + k / Split; i += 64) {
 #pragma unroll
-    for (int j = 0; j < 4; ++j) {
-      const auto addr = __cvta_generic_to_shared(&sb[ar + 16 * j][ac]);
-      __musa_memcpy_g2s(
-          (Shared)__cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0)),
-          (Global)(base + j * 16 * k + i), 16, 128);
+      for (int j = 0; j < 4; ++j) {
+        const auto addr = __cvta_generic_to_shared(&sb[ar + 16 * j][ac]);
+        __musa_memcpy_g2s(
+            (Shared)__cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0)),
+            (Global)(base + j * 16 * k + i), 16, 128);
+      }
+      const uint4 val = unsigned(route) < unsigned(routes)
+                            ? *reinterpret_cast<const uint4*>(
+                                  a + size_t(route / topk) * k + i + ac)
+                            : uint4{0, 0, 0, 0};
+      const auto addr = __cvta_generic_to_shared(&sa[ar][ac]);
+      *static_cast<uint4*>(
+          __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0))) = val;
+      __musa_memcpy_g2s_wait();
+      __syncthreads();
+      sq::fragment<sq::accumulator, 16, 64, 64, float> acc{};
+      sq::mma_sync(acc, da, db, acc, sq::mem_row_major, sq::mem_col_major,
+                   sq::positive, sq::positive, sq::init_none, false);
+      __musa_tce_commit_group();
+      __musa_tce_wait_group(0);
+#pragma unroll
+      for (int j = 0; j < 8; ++j) accum[j] += acc.x[j];
+      __syncthreads();
     }
-    const uint4 val = unsigned(route) < unsigned(routes)
-                          ? *reinterpret_cast<const uint4*>(
-                                a + size_t(route / topk) * k + i + ac)
-                          : uint4{0, 0, 0, 0};
-    const auto addr = __cvta_generic_to_shared(&sa[ar][ac]);
-    *static_cast<uint4*>(
-        __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0))) = val;
-    __musa_memcpy_g2s_wait();
-    __syncthreads();
-    sq::fragment<sq::accumulator, 16, 64, 64, float> acc{};
-    sq::mma_sync(acc, da, db, acc, sq::mem_row_major, sq::mem_col_major,
-                 sq::positive, sq::positive, sq::init_none, false);
-    __musa_tce_commit_group();
-    __musa_tce_wait_group(0);
+    if (unsigned(route) < unsigned(routes)) {
 #pragma unroll
-    for (int j = 0; j < 8; ++j) accum[j] += acc.x[j];
-    __syncthreads();
-  }
-  if (unsigned(route) < unsigned(routes)) {
-#pragma unroll
-    for (int j = 0; j < 8; ++j) {
-      int c = tid % 8 + (j % 2) * 8 + (j / 2) * 16;
-      if constexpr (Split > 1)
-        static_cast<float*>(
-            out)[((blockIdx.x % Split) * routes + route) * n + col + c] =
-            accum[j];
-      else
-        static_cast<BF*>(out)[route * n + col + c] = __float2bfloat16(accum[j]);
+      for (int j = 0; j < 8; ++j) {
+        int c = tid % 8 + (j % 2) * 8 + (j / 2) * 16;
+        if constexpr (Split > 1)
+          static_cast<float*>(
+              out)[((blockIdx.x % Split) * routes + route) * n + col + c] =
+              accum[j];
+        else
+          static_cast<BF*>(out)[route * n + col + c] =
+              __float2bfloat16(accum[j]);
+      }
     }
   }
 }
@@ -455,22 +461,23 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
     if (routes >= 32 && h == 4096 && m == 192 && e == 128 && k == 8 &&
         block_size == 16) {
       const int tiles = std::min<size_t>(experts.numel(), sorted.numel() / 16);
+      const int grid_tiles = std::min(tiles, 32);
       const auto* order = static_cast<const int*>(sorted.data());
       const auto* groups = static_cast<const int*>(experts.data());
       const auto* count = static_cast<const int*>(total.data());
       {
         constexpr int split = 4;
         static_assert(split * 384 * sizeof(float) <= 4096 * sizeof(BF));
-        ExpertTile<split><<<tiles*(2 * m / 64) * split, 128, 0, stream>>>(
+        ExpertTile<split><<<grid_tiles*(2 * m / 64) * split, 128, 0, stream>>>(
             static_cast<const BF*>(hidden.data()),
             static_cast<const BF*>(w13.data()), order, groups, count, result,
-            routes);
+            routes, tiles);
         MergeGate<split><<<(routes * m + 255) / 256, 256, 0, stream>>>(
             reinterpret_cast<float*>(result), index, act, routes);
       }
-      ExpertTile<1><<<tiles*(h / 64), 128, 0, stream>>>(
+      ExpertTile<1><<<grid_tiles*(h / 64), 128, 0, stream>>>(
           act, static_cast<const BF*>(w2.data()), order, groups, count, result,
-          routes);
+          routes, tiles);
       ReduceQwen<<<dim3(16, hidden.size(0)), 256, 0, stream>>>(
           result, static_cast<const float*>(weights.data()),
           static_cast<BF*>(output.data()), index);
