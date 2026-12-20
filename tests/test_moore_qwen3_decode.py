@@ -33,7 +33,7 @@ def test_qk_norm_rope_packed(batch):
         torch.testing.assert_close(got, ref, rtol=0, atol=0)
 
 
-@pytest.mark.parametrize("batch", [1, 4, 16])
+@pytest.mark.parametrize("batch", [1, 4, 16, 33, 2048])
 def test_residual_4096(batch):
     torch.manual_seed(147)
     stream = get_stream("musa")

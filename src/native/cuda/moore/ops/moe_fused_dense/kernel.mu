@@ -207,6 +207,37 @@ __global__ void ReduceQwen(const BF* result, const float* scores, BF* out,
   out[blockIdx.y * 4096 + LogicalColumn(col)] = __float2bfloat16_rn(sum);
 }
 
+// Contiguous prefill panels keep logical channel order. Read eight
+// channels together, accumulating each route in the original FP32 order.
+struct alignas(16) PanelPack {
+  BF values[8];
+};
+
+__global__ void ReducePanels(const PanelPack* result, const float* scores,
+                             BF* out, const int* ids) {
+  const int col = blockIdx.x * blockDim.x + threadIdx.x;
+  const int base = blockIdx.y * 8;
+  float acc[8] = {};
+#pragma unroll
+  for (int i = 0; i < 8; ++i) {
+    if (unsigned(ids[base + i]) >= 128) continue;
+    const PanelPack v = result[(base + i) * 512 + col];
+    const float score = scores[base + i];
+#pragma unroll
+    for (int j = 0; j < 8; ++j) acc[j] += score * __bfloat162float(v.values[j]);
+  }
+  PanelPack y;
+#pragma unroll
+  for (int j = 0; j < 8; ++j) y.values[j] = __float2bfloat16_rn(acc[j]);
+  auto* dst = out + blockIdx.y * 4096 + col * 8;
+  if (reinterpret_cast<uintptr_t>(dst) % 16 == 0)
+    *reinterpret_cast<PanelPack*>(dst) = y;
+  else {
+#pragma unroll
+    for (int j = 0; j < 8; ++j) dst[j] = y.values[j];
+  }
+}
+
 __global__ void ReduceRoutes(const BF* result, const float* scores, BF* out,
                              int topk, int width, const int* ids, int experts) {
   const int col = blockIdx.x * blockDim.x + threadIdx.x;
@@ -539,17 +570,23 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
         static_cast<const BF*>(hidden.data()),
         static_cast<const BF*>(w13.data()), order, groups, count, gate, routes,
         tiles, plan);
-    SiluAndMulKernel<kDevice, BF, kThreads>
-        <<<(routes * 192 + 255) / 256, 256, 0, stream>>>(
-            act, gate, nullptr, nullptr, nullptr, nullptr, routes * 192, 2, 192,
-            true, true);
+    using Pack8 = detail::SiluBf16Pack<BF>;
+    // One warp handles one 192-channel gate/up pair. Split the launch
+    // when the number of routes exceeds the grid Y limit.
+    for (int start = 0; start < routes; start += 65535) {
+      const int count = std::min(65535, routes - start);
+      detail::SiluAndMulPackedBf16<kDevice, BF, 32>
+          <<<dim3(1, count), 32, 0, stream>>>(
+              reinterpret_cast<const Pack8*>(gate + start * 384),
+              reinterpret_cast<Pack8*>(act + start * 192), 24);
+    }
     WideTile<4096, 192, 1><<<panels * 64, 128, 0, stream>>>(
         act, static_cast<const BF*>(w2.data()), order, groups, count, result,
         routes, tiles, plan);
-    ReduceRoutes<<<dim3(16, hidden.size(0)), 256, 0, stream>>>(
-        result, static_cast<const float*>(weights.data()),
-        static_cast<BF*>(output.data()), 8, 4096,
-        static_cast<const int*>(ids.data()), 128);
+    ReducePanels<<<dim3(2, hidden.size(0)), 256, 0, stream>>>(
+        reinterpret_cast<const PanelPack*>(result),
+        static_cast<const float*>(weights.data()),
+        static_cast<BF*>(output.data()), static_cast<const int*>(ids.data()));
     Check(musaGetLastError());
     return;
   }

@@ -161,8 +161,22 @@ __global__ void Merge(BF* out, const int* lens, const float* acc,
   }
   __syncthreads();
   float value = 0;
+  // Issue a group of independent reads before accumulating them in split
+  // order. Keep the tail bounded for partially populated cache pages.
+  constexpr int group = 16;
+  int s = 0;
+  for (; s + group <= splits; s += group) {
+    float v[group], weight[group];
+#pragma unroll
+    for (int j = 0; j < group; ++j) {
+      v[j] = acc[(row + s + j) * 128 + t];
+      weight[j] = w[s + j];
+    }
+#pragma unroll
+    for (int j = 0; j < group; ++j) value += v[j] * weight[j];
+  }
 #pragma unroll 8
-  for (int s = 0; s < splits; ++s) value += acc[(row + s) * 128 + t] * w[s];
+  for (; s < splits; ++s) value += acc[(row + s) * 128 + t] * w[s];
   out[b * os + h * 128 + (t / 32) * 32 + (t / 4 % 8) + (t % 4) * 8] =
       __float2bfloat16_rn(value * inv);
 }

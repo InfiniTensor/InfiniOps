@@ -25,7 +25,7 @@ class Operator<FusedAddRmsNorm, Device::Type::kMoore>
                   const std::optional<Tensor> weight, float epsilon) const override {
     using namespace moore_fused_add_rms_norm_detail;
     if (input.dtype()==DataType::kBFloat16 && dim_==4096 && weight &&
-        weight->dtype()==DataType::kBFloat16 && num_tokens_ && num_tokens_<=16 &&
+        weight->dtype()==DataType::kBFloat16 && num_tokens_ && num_tokens_<=65535 &&
         RuntimeUtils<Device::Type::kMoore>::GetOptimalBlockSize()==kThreads){
       Decode4096<<<static_cast<unsigned>(num_tokens_),kThreads,0,static_cast<musaStream_t>(stream_)>>>(
         static_cast<__mt_bfloat16*>(input.data()),input.stride(-2),
