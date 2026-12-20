@@ -22,16 +22,20 @@ __device__ __forceinline__ void* Swizzle(BF* p) {
   const auto addr = __cvta_generic_to_shared(p);
   return __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0));
 }
-// Interleave four requests so adjacent CTAs fetch the same split from
-// independent pages instead of walking one page table at a time.
-constexpr unsigned kBatchGroup = 4;
+// Give adjacent CTAs all four 64-token splits of a page, then advance
+// to the next request. This keeps each page local without serializing
+// the work for batches whose requests have different sequence lengths.
+constexpr unsigned kBatchGroup = 8;
+constexpr unsigned kPageSplits = 4;
 __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
                         const BF* keys, const BF* values, const int* table,
                         const int* lens, float scale, int cols, int qs,
                         size_t ks, size_t vs, unsigned batches) {
-  const unsigned batch = blockIdx.y * kBatchGroup + blockIdx.x % kBatchGroup;
+  const unsigned batch =
+      blockIdx.y * kBatchGroup + (blockIdx.x / kPageSplits) % kBatchGroup;
   if (batch >= batches) return;
-  const int s = blockIdx.x / kBatchGroup;
+  const int s = blockIdx.x % kPageSplits +
+                (blockIdx.x / (kPageSplits * kBatchGroup)) * kPageSplits;
   const int len = min(64, lens[batch] - s * 64);
   if (len <= 0 || s / 4 >= cols) return;
   const int page = table[batch * cols + s / 4];

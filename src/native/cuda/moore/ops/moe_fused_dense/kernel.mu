@@ -43,13 +43,16 @@ __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
   constexpr int k = Split == 1 ? 192 : 4096;
   constexpr int groups = 128;
   constexpr int topk = Split == 1 ? 1 : 8;
-  const int first = blockIdx.x / (Split * n / 64);
-  const int col = (blockIdx.x / Split % (n / 64)) * 64;
-  // Bound the grid to avoid dispatching thousands of empty CTAs when
-  // a small number of experts receives most routes. Handle any remaining
-  // panels in grid-stride order without reading past the metadata.
+  constexpr int cells = Split * (n / 64);
+  // Interleave pairs of gate panels while keeping adjacent column tiles
+  // on the same K split. The down projection uses one panel per group.
+  constexpr int group = Split == 1 ? 1 : 2;
+  const int first = blockIdx.x / (cells * group) * group + blockIdx.x % group;
+  const int cell = (blockIdx.x / group) % cells;
+  const int col = cell % (n / 64) * 64;
+  const int split = cell / (n / 64);
   const int count = min(*total / 16, max_tiles);
-  for (int tile = first; tile < count; tile += gridDim.x / (Split * n / 64)) {
+  for (int tile = first; tile < count; tile += gridDim.x / cells) {
     const int expert = experts[tile];
     if (expert < 0 || expert >= groups) continue;
     const int tid = threadIdx.x;
@@ -67,7 +70,7 @@ __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
     using Global = __attribute__((address_space(1))) const void*;
     float accum[8] = {};
     const BF* base = w + (size_t(expert) * n + col + ar) * k + ac;
-    const int begin = (blockIdx.x % Split) * (k / Split);
+    const int begin = split * (k / Split);
 #pragma unroll 1
     for (int i = begin; i < begin + k / Split; i += 64) {
 #pragma unroll
@@ -99,8 +102,8 @@ __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
       // Store the eight accumulator lanes together. The consumer restores
       // logical column order once, after the split or route reduction.
       if constexpr (Split > 1) {
-        float* dst = static_cast<float*>(out) +
-                     ((blockIdx.x % Split) * routes + route) * n + col + ac;
+        float* dst =
+            static_cast<float*>(out) + (split * routes + route) * n + col + ac;
 #pragma unroll
         for (int j = 0; j < 2; j++)
           reinterpret_cast<float4*>(dst)[j] =
@@ -501,21 +504,24 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
     if (routes >= 32 && h == 4096 && m == 192 && e == 128 && k == 8 &&
         block_size == 16) {
       const int tiles = std::min<size_t>(experts.numel(), sorted.numel() / 16);
-      const int grid_tiles = std::min(tiles, 32);
+      // A complete pair is needed for the gate grid stride. The kernel
+      // checks the live panel count before reading an odd final panel.
+      const int gate_tiles = std::min((tiles + 1) & ~1, 36);
+      const int down_tiles = std::min(tiles, 28);
       const auto* order = static_cast<const int*>(sorted.data());
       const auto* groups = static_cast<const int*>(experts.data());
       const auto* count = static_cast<const int*>(total.data());
       {
         constexpr int split = 4;
         static_assert(split * 384 * sizeof(float) <= 4096 * sizeof(BF));
-        ExpertTile<split><<<grid_tiles*(2 * m / 64) * split, 128, 0, stream>>>(
+        ExpertTile<split><<<gate_tiles*(2 * m / 64) * split, 128, 0, stream>>>(
             static_cast<const BF*>(hidden.data()),
             static_cast<const BF*>(w13.data()), order, groups, count, result,
             routes, tiles);
         MergeGate<split><<<(routes * m + 255) / 256, 256, 0, stream>>>(
             reinterpret_cast<float*>(result), index, act, routes);
       }
-      ExpertTile<1><<<grid_tiles*(h / 64), 128, 0, stream>>>(
+      ExpertTile<1><<<down_tiles*(h / 64), 128, 0, stream>>>(
           act, static_cast<const BF*>(w2.data()), order, groups, count, result,
           routes, tiles);
       ReduceQwen<<<dim3(16, hidden.size(0)), 256, 0, stream>>>(
