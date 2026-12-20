@@ -35,11 +35,12 @@ using BF = __mt_bfloat16;
 // Each 16-row, 64-channel tile reuses one expert weight panel. Accumulate
 // the K tiles in FP32 and scatter only valid routes in original token order.
 
+template <int Split>
 __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
-                           const int* experts, const int* total, BF* out, int n,
-                           int k, int routes, int topk, int groups) {
-  const int tile = blockIdx.x / (n / 64);
-  const int col = (blockIdx.x % (n / 64)) * 64;
+                           const int* experts, const int* total, void* out,
+                           int n, int k, int routes, int topk, int groups) {
+  const int tile = blockIdx.x / (Split * n / 64);
+  const int col = (blockIdx.x / Split % (n / 64)) * 64;
   if (tile * 16 >= *total) return;
   const int expert = experts[tile];
   if (expert < 0 || expert >= groups) return;
@@ -58,7 +59,8 @@ __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
   using Global = __attribute__((address_space(1))) const void*;
   float accum[8] = {};
   const BF* base = w + (size_t(expert) * n + col + ar) * k + ac;
-  for (int i = 0; i < k; i += 64) {
+  const int begin = (blockIdx.x % Split) * (k / Split);
+  for (int i = begin; i < begin + k / Split; i += 64) {
 #pragma unroll
     for (int j = 0; j < 4; ++j) {
       const auto addr = __cvta_generic_to_shared(&sb[ar + 16 * j][ac]);
@@ -88,9 +90,38 @@ __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
 #pragma unroll
     for (int j = 0; j < 8; ++j) {
       int c = tid % 8 + (j % 2) * 8 + (j / 2) * 16;
-      out[route * n + col + c] = __float2bfloat16(accum[j]);
+      if constexpr (Split > 1)
+        static_cast<float*>(
+            out)[((blockIdx.x % Split) * routes + route) * n + col + c] =
+            accum[j];
+      else
+        static_cast<BF*>(out)[route * n + col + c] = __float2bfloat16(accum[j]);
     }
   }
+}
+
+// The partials alias the down-projection buffer. Consume them before
+// launching that projection, rounding the two gate inputs as in SiluAndMul.
+template <int Split>
+__global__ void MergeGate(const float* partials, const int* ids, BF* act,
+                          int routes) {
+  constexpr int mid = 192;
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= routes * mid) return;
+  const int row = i / mid;
+  if (unsigned(ids[row]) >= 128) return;
+  const int col = row * mid * 2 + i % mid;
+  float a = 0.f, b = 0.f;
+#pragma unroll
+  for (int j = 0; j < Split; ++j) {
+    const int at = j * routes * 2 * mid + col;
+    a += partials[at];
+    b += partials[at + mid];
+  }
+  a = __bfloat162float(__float2bfloat16_rn(a));
+  b = __bfloat162float(__float2bfloat16_rn(b));
+  const float sigmoid = __frcp_rn(__fadd_rn(1.f, __expf(-a)));
+  act[i] = __float2bfloat16_rn(__fmul_rn(__fmul_rn(a, sigmoid), b));
 }
 
 template <bool Gate, int Lanes>
@@ -137,12 +168,13 @@ __global__ void RoutedGemv(const BF* input, const BF* weight, const int* ids,
 }
 
 __global__ void ReduceRoutes(const BF* result, const float* scores, BF* out,
-                             int topk, int width) {
+                             int topk, int width, const int* ids, int experts) {
   const int col = blockIdx.x * blockDim.x + threadIdx.x;
   if (col >= width) return;
   float sum = 0.f;
   for (int i = 0; i < topk; ++i) {
     const int r = blockIdx.y * topk + i;
+    if (unsigned(ids[r]) >= unsigned(experts)) continue;
     sum += scores[r] * __bfloat162float(result[r * width + col]);
   }
   out[blockIdx.y * width + col] = __float2bfloat16_rn(sum);
@@ -294,23 +326,27 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
     auto* act = static_cast<BF*>(scratch);
     auto* result = act + routes * m;
     auto* index = static_cast<const int*>(ids.data());
-    if (routes >= 64 && h == 4096 && m == 192 && e == 128 && k == 8 &&
+    if (routes >= 32 && h == 4096 && m == 192 && e == 128 && k == 8 &&
         block_size == 16) {
-      auto* gate = result + routes * h;
-      Check(musaMemsetAsync(result, 0, routes * h * sizeof(BF), stream));
       const int tiles = std::min<size_t>(experts.numel(), sorted.numel() / 16);
       const auto* order = static_cast<const int*>(sorted.data());
       const auto* groups = static_cast<const int*>(experts.data());
       const auto* count = static_cast<const int*>(total.data());
-      ExpertTile<<<tiles*(2 * m / 64), 128, 0, stream>>>(
-          static_cast<const BF*>(hidden.data()),
-          static_cast<const BF*>(w13.data()), order, groups, count, gate, 2 * m,
-          h, routes, k, e);
-      SiluAndMulKernel<kDevice, BF, kThreads>
-          <<<(routes * m + 255) / 256, 256, 0, stream>>>(
-              act, gate, nullptr, nullptr, nullptr, nullptr, routes * m, 2, m,
-              true, true);
-      ExpertTile<<<tiles*(h / 64), 128, 0, stream>>>(
+      if (routes == 32) {
+        RoutedGemv<true, 32><<<dim3(m / 8, routes), 256, 0, stream>>>(
+            static_cast<const BF*>(hidden.data()),
+            static_cast<const BF*>(w13.data()), index, act, e, k, h, m);
+      } else {
+        constexpr int split = 4;
+        static_assert(split * 384 * sizeof(float) <= 4096 * sizeof(BF));
+        ExpertTile<split><<<tiles*(2 * m / 64) * split, 128, 0, stream>>>(
+            static_cast<const BF*>(hidden.data()),
+            static_cast<const BF*>(w13.data()), order, groups, count, result,
+            2 * m, h, routes, k, e);
+        MergeGate<split><<<(routes * m + 255) / 256, 256, 0, stream>>>(
+            reinterpret_cast<float*>(result), index, act, routes);
+      }
+      ExpertTile<1><<<tiles*(h / 64), 128, 0, stream>>>(
           act, static_cast<const BF*>(w2.data()), order, groups, count, result,
           h, m, routes, 1, e);
     } else {
@@ -322,7 +358,7 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
     }
     ReduceRoutes<<<dim3((h + 255) / 256, hidden.size(0)), 256, 0, stream>>>(
         result, static_cast<const float*>(weights.data()),
-        static_cast<BF*>(output.data()), k, h);
+        static_cast<BF*>(output.data()), k, h, index, e);
     Check(musaGetLastError());
     return;
   }

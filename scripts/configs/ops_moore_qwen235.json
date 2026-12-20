@@ -88,6 +88,9 @@
   "fused_qk_rms_norm": {
     "public_api_only": true
   },
+  "fused_qk_rms_norm_rope": {
+    "implementations": "all"
+  },
   "gelu": {
     "implementations": "all"
   },

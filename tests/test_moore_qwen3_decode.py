@@ -1,0 +1,47 @@
+"""Numerical checks for paged Qwen3 attention and decoder residuals."""
+import pytest
+import torch
+
+pytest.importorskip("torch_musa")
+import infini.ops as ops
+from tests.utils import get_stream
+
+pytestmark = pytest.mark.skipif(not torch.musa.is_available(), reason="MUSA required")
+
+
+@pytest.mark.parametrize("batch", [1, 4, 16])
+def test_qk_norm_rope_packed(batch):
+    torch.manual_seed(849)
+    stream = get_stream("musa")
+    data = torch.randn(batch, 10, 128, device="musa").bfloat16()
+    value = data[:, 9:].clone()
+    q, k = data[:, :8], data[:, 8:9]
+    qw, kw = torch.randn(2, 128, device="musa").bfloat16().unbind()
+    pos = torch.arange(batch, device="musa", dtype=torch.int64) * 511
+    phase = torch.randn(8192, 64, device="musa")
+    table = torch.cat((phase.cos(), phase.sin()), dim=1).bfloat16()
+    expected = []
+    for x, weight in ((q, qw), (k, kw)):
+        norm = torch.empty(x.shape, device=x.device, dtype=x.dtype)
+        ops.rms_norm(x, weight, 1e-6, norm, stream=stream)
+        ops.rotary_embedding(pos, norm, None, table, 128, True, stream=stream)
+        expected.append(norm)
+    ops.fused_qk_rms_norm_rope(
+        q, k, qw, kw, 1e-6, pos, table[:, :64], table[:, 64:], stream=stream
+    )
+    for got, ref in zip((q, k, data[:, 9:]), (*expected, value)):
+        torch.testing.assert_close(got, ref, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("batch", [1, 4, 16])
+def test_residual_4096(batch):
+    torch.manual_seed(147)
+    stream = get_stream("musa")
+    x, r = torch.randn(2, batch, 4096, device="musa").bfloat16().unbind()
+    w = torch.randn(4096, device="musa").bfloat16()
+    residual = (x.float() + r.float()).bfloat16()
+    inverse = torch.rsqrt(residual.float().square().mean(-1, keepdim=True) + 1e-6)
+    norm = (residual.float() * inverse * w.float()).bfloat16()
+    ops.fused_add_rms_norm(x, r, w, 1e-6, stream=stream)
+    torch.testing.assert_close(r, residual, rtol=0, atol=0)
+    torch.testing.assert_close(x, norm, rtol=0.008, atol=1e-6)

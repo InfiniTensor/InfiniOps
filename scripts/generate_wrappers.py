@@ -89,7 +89,6 @@ _MODEL_PROVIDERS = frozenset(
         "fp8_mqa_query_infinilm",
         "fused_compress_single_kv",
         "fused_mhc",
-        "fused_qk_rms_norm_rope",
         "gather_paged_kv_cache",
         "grouped_matmul_swiglu_quant_weight_nz",
         "hadamard",

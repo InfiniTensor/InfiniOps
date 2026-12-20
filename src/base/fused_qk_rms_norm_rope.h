@@ -1,4 +1,5 @@
 #pragma once
+#define INFINI_OPS_HAS_FUSED_QK_RMS_NORM_ROPE 1
 #include <cmath>
 #include <stdexcept>
 #include "operator.h"

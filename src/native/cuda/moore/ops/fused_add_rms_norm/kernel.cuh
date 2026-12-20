@@ -13,6 +13,34 @@ constexpr int kThreads = 1024;
 constexpr int kValuesPerThread = kHiddenSize / kThreads;
 constexpr int kPrefillThreads = kThreads / 2;
 
+// Use the same 1024-lane summation order as the generic RMSNorm.
+// Keep rounded residuals and weights in registers across the reduction.
+static __global__ void Decode4096(__mt_bfloat16* input, ptrdiff_t xs,
+                                  __mt_bfloat16* residual, ptrdiff_t rs,
+                                  const __mt_bfloat16* weight,float eps) {
+  using Reduce=cub::BlockReduce<float,kThreads>;
+  __shared__ typename Reduce::TempStorage storage;
+  __shared__ float inv;
+  auto* x=input+blockIdx.x*xs;
+  auto* r=residual+blockIdx.x*rs;
+  float v[4], w[4], sum=0;
+#pragma unroll
+  for(int j=0;j<4;++j){
+    int i=threadIdx.x+j*kThreads;
+    auto rounded=__float2bfloat16_rn(__bfloat162float(x[i])+__bfloat162float(r[i]));
+    w[j]=__bfloat162float(weight[i]);
+    v[j]=__bfloat162float(rounded);
+    r[i]=rounded;
+    sum+=v[j]*v[j];
+  }
+  const float total=Reduce(storage).Sum(sum);
+  if(!threadIdx.x)inv=rsqrtf(total/4096.f+eps);
+  __syncthreads();
+#pragma unroll
+  for(int j=0;j<4;++j)
+    x[threadIdx.x+j*kThreads]=__float2bfloat16_rn((v[j]*inv)*w[j]);
+}
+
 struct alignas(16) ResidualPack {
   __mt_bfloat16 values[kValuesPerThread];
 };
