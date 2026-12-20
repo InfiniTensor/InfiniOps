@@ -96,19 +96,31 @@ __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
       __syncthreads();
     }
     if (unsigned(route) < unsigned(routes)) {
+      // Store the eight accumulator lanes together. The consumer restores
+      // logical column order once, after the split or route reduction.
+      if constexpr (Split > 1) {
+        float* dst = static_cast<float*>(out) +
+                     ((blockIdx.x % Split) * routes + route) * n + col + ac;
 #pragma unroll
-      for (int j = 0; j < 8; ++j) {
-        int c = tid % 8 + (j % 2) * 8 + (j / 2) * 16;
-        if constexpr (Split > 1)
-          static_cast<float*>(
-              out)[((blockIdx.x % Split) * routes + route) * n + col + c] =
-              accum[j];
-        else
-          static_cast<BF*>(out)[route * n + col + c] =
-              __float2bfloat16(accum[j]);
+        for (int j = 0; j < 2; j++)
+          reinterpret_cast<float4*>(dst)[j] =
+              float4{accum[4 * j], accum[4 * j + 1], accum[4 * j + 2],
+                     accum[4 * j + 3]};
+      } else {
+        uint4 value;
+#pragma unroll
+        for (int j = 0; j < 8; j++)
+          reinterpret_cast<BF*>(&value)[j] = __float2bfloat16_rn(accum[j]);
+        *reinterpret_cast<uint4*>(static_cast<BF*>(out) + route * n + col +
+                                  ac) = value;
       }
     }
   }
+}
+
+// In each 64-column tile SQMMA lane l owns columns l+8*j.
+__device__ __forceinline__ int LogicalColumn(int i) {
+  return (i & ~63) + ((i & 7) << 3) + ((i >> 3) & 7);
 }
 
 // The partials alias the down-projection buffer. Consume them before
@@ -132,7 +144,8 @@ __global__ void MergeGate(const float* partials, const int* ids, BF* act,
   a = __bfloat162float(__float2bfloat16_rn(a));
   b = __bfloat162float(__float2bfloat16_rn(b));
   const float sigmoid = __frcp_rn(__fadd_rn(1.f, __expf(-a)));
-  act[i] = __float2bfloat16_rn(__fmul_rn(__fmul_rn(a, sigmoid), b));
+  act[LogicalColumn(i)] =
+      __float2bfloat16_rn(__fmul_rn(__fmul_rn(a, sigmoid), b));
 }
 
 template <bool Gate, int Lanes>
@@ -191,7 +204,7 @@ __global__ void ReduceQwen(const BF* result, const float* scores, BF* out,
     if (unsigned(ids[r]) < 128)
       sum += scores[r] * __bfloat162float(result[r * 4096 + col]);
   }
-  out[blockIdx.y * 4096 + col] = __float2bfloat16_rn(sum);
+  out[blockIdx.y * 4096 + LogicalColumn(col)] = __float2bfloat16_rn(sum);
 }
 
 __global__ void ReduceRoutes(const BF* result, const float* scores, BF* out,
