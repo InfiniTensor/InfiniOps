@@ -1,0 +1,92 @@
+"""Moore W8A8 MoE decode projections and routing at Qwen3-235B TP8 sizes."""
+import pytest
+import torch
+
+pytest.importorskip("torch_musa")
+import infini.ops as ops
+
+from tests.utils import get_stream
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("batch", [1, 4, 16, 32])
+def test_moore_w8a8_moe_decode(batch):
+    torch.manual_seed(137)
+    dev = "musa"
+    stream = get_stream(dev)
+    e, k, h, m = 128, 8, 4096, 192
+    pairs = batch * k
+    scores, ids = torch.rand((batch, e), device=dev).topk(k)
+    ids = ids.int()
+    scores = scores / scores.sum(-1, keepdim=True)
+    x = torch.randn((batch,h), device=dev).bfloat16()
+    packed = torch.empty((pairs,h), device=dev, dtype=x.dtype)
+    offsets = torch.empty(e+1, device=dev, dtype=torch.int32)
+    inv = torch.empty_like(ids)
+    ops.moe_permute(x,ids,None,0,None,packed,offsets,inv,None,None,stream=stream)
+    torch.testing.assert_close(packed[inv.long()], x[:,None,:].expand(-1,k,-1))
+    assert torch.equal(offsets[1:]-offsets[:-1],torch.bincount(ids.flatten(),minlength=e).int())
+    for n,width in ((2*m,h),(h,m)):
+        a = torch.randint(-127,128,(pairs,width),device=dev,dtype=torch.int8)
+        w = torch.randint(-127,128,(e,n,width),device=dev,dtype=torch.int8)
+        sa = torch.rand((pairs,1),device=dev)*0.01
+        sw = torch.rand((e,n,1),device=dev)*0.01
+        out = torch.empty((pairs,n),device=dev,dtype=torch.bfloat16)
+        ops.grouped_int8_scaled_mm(a,w,sa,sw,offsets,out,stream=stream)
+        rows = offsets.cpu().tolist()
+        expected = torch.empty_like(out)
+        for i,(lo,hi) in enumerate(zip(rows,rows[1:])):
+            if hi>lo:
+                expected[lo:hi] = (a[lo:hi].float()@w[i].float().T)*sa[lo:hi]*sw[i].T
+        torch.testing.assert_close(out,expected,rtol=0.008,atol=1e-5)
+    restored = torch.empty_like(x)
+    ops.moe_unpermute(out,scores,inv,None,restored,stream=stream)
+    expected = (out[inv.long()].float()*scores[:,:,None]).sum(1).bfloat16()
+    torch.testing.assert_close(restored,expected,rtol=0.008,atol=0.001)
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("batch", [1, 4, 16, 32])
+def test_moore_router_and_aligned_blocks(batch):
+    torch.manual_seed(635)
+    stream = get_stream("musa")
+    logits = torch.randn(batch, 128).bfloat16()
+    logits[0] = 1  # Equal logits select lower expert IDs first.
+    scores = torch.empty((batch, 8), device="musa", dtype=torch.float32)
+    ids = torch.empty_like(scores, dtype=torch.int32)
+    permutation = torch.empty_like(ids)
+    ops.topk_softmax(
+        logits.to("musa"), None, None, True, scores, ids, permutation, stream=stream
+    )
+    expected = torch.argsort(logits.float(), descending=True, stable=True)[:, :8]
+    assert torch.equal(ids.cpu().long(), expected)
+    torch.testing.assert_close(
+        scores.cpu(), logits.float().gather(1, expected).softmax(-1)
+    )
+    assert torch.equal(permutation.cpu(), torch.arange(8 * batch).view(8, batch).T.int())
+
+    routes = 8 * batch
+    capacity = min(routes * 16, routes + 129 * 15)
+    order = torch.empty(((capacity + 3) // 4 * 4,), device="musa", dtype=torch.int32)
+    groups = torch.empty(((capacity + 15) // 16,), device="musa", dtype=torch.int32)
+    count = torch.empty((1,), device="musa", dtype=torch.int32)
+    ops.moe_align_block_size(ids, None, 129, 16, order, groups, count, stream=stream)
+    padded, experts = [], []
+    for i in range(128):
+        rows = (expected.flatten() == i).nonzero().flatten().tolist()
+        padded.extend(rows + [routes] * (-len(rows) % 16))
+        experts.extend([i] * ((len(rows) + 15) // 16))
+    assert count.item() == len(padded)
+    assert order[: len(padded)].tolist() == padded
+    assert groups[: len(experts)].tolist() == experts
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16, torch.float16])
+def test_moore_cast_signed_activation_codes(dtype):
+    # Include negative codes and the entire signed range before dequantization.
+    codes = torch.arange(-128, 128, dtype=torch.int32).to(torch.int8).view(8, 32)
+    src = codes.to("musa")
+    dst = torch.empty_like(src, dtype=dtype)
+    ops.cast(src, dst, stream=get_stream("musa"))
+    torch.testing.assert_close(dst.cpu(), codes.to(dtype), rtol=0, atol=0)

@@ -10,6 +10,7 @@ class Operator<MoeFusedDense, Device::Type::kMoore> : public MoeFusedDense {
  public:
   using MoeFusedDense::MoeFusedDense;
 
+  bool capture_safe() const override;
   size_t workspace_size_in_bytes() const override;
   void operator()(Tensor output, const Tensor hidden, const Tensor w13,
                   const Tensor w2, const Tensor weights, const Tensor ids,

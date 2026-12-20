@@ -1,9 +1,9 @@
-#include "native/cuda/moore/ops/moe_fused_dense/kernel.h"
-
 #include <mudnn_xmma.h>
 #include <musa_runtime.h>
+#include <sqmma.h>
 
 #include "native/cuda/moore/caster.cuh"
+#include "native/cuda/moore/ops/moe_fused_dense/kernel.h"
 #include "native/cuda/moore/polyfills.cuh"
 #include "native/cuda/ops/silu_and_mul/kernel.cuh"
 
@@ -15,7 +15,8 @@ constexpr auto kDevice = Device::Type::kMoore;
 constexpr int kThreads = 256;
 
 void Check(musaError_t status) {
-  if (status != musaSuccess) throw std::runtime_error(musaGetErrorString(status));
+  if (status != musaSuccess)
+    throw std::runtime_error(musaGetErrorString(status));
 }
 
 void Check(dnn::Status status) {
@@ -26,6 +27,126 @@ void Check(dnn::Status status) {
 }
 
 size_t Aligned(size_t bytes) { return (bytes + 255) & ~size_t{255}; }
+
+// Decode directly from device route IDs. Each subgroup computes one output
+// channel, keeping the input vector in registers across the two gate products.
+using BF = __mt_bfloat16;
+
+// Each 16-row, 64-channel tile reuses one expert weight panel. Accumulate
+// the K tiles in FP32 and scatter only valid routes in original token order.
+
+__global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
+                           const int* experts, const int* total, BF* out, int n,
+                           int k, int routes, int topk, int groups) {
+  const int tile = blockIdx.x / (n / 64);
+  const int col = (blockIdx.x % (n / 64)) * 64;
+  if (tile * 16 >= *total) return;
+  const int expert = experts[tile];
+  if (expert < 0 || expert >= groups) return;
+  const int tid = threadIdx.x;
+  const int ar = tid / 8, ac = tid % 8 * 8;
+  const int route = sorted[tile * 16 + ar];
+  __shared__ __align__(256) BF sa[16][64];
+  __shared__ __align__(256) BF sb[64][64];
+  namespace sq = mtmusa::sqmma;
+  sq::sqmmadesc<sq::desc_a, BF> da;
+  sq::sqmmadesc<sq::desc_b, BF> db;
+  constexpr unsigned flags = (5u << 18) | (1u << 21);
+  da.desc_ = (__cvta_generic_to_shared(sa) & 0x3ffffu) | flags;
+  db.desc_ = (__cvta_generic_to_shared(sb) & 0x3ffffu) | flags;
+  using Shared = __attribute__((address_space(3))) void*;
+  using Global = __attribute__((address_space(1))) const void*;
+  float accum[8] = {};
+  const BF* base = w + (size_t(expert) * n + col + ar) * k + ac;
+  for (int i = 0; i < k; i += 64) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      const auto addr = __cvta_generic_to_shared(&sb[ar + 16 * j][ac]);
+      __musa_memcpy_g2s(
+          (Shared)__cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0)),
+          (Global)(base + j * 16 * k + i), 16, 128);
+    }
+    const uint4 val = unsigned(route) < unsigned(routes)
+                          ? *reinterpret_cast<const uint4*>(
+                                a + size_t(route / topk) * k + i + ac)
+                          : uint4{0, 0, 0, 0};
+    const auto addr = __cvta_generic_to_shared(&sa[ar][ac]);
+    *static_cast<uint4*>(
+        __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0))) = val;
+    __musa_memcpy_g2s_wait();
+    __syncthreads();
+    sq::fragment<sq::accumulator, 16, 64, 64, float> acc{};
+    sq::mma_sync(acc, da, db, acc, sq::mem_row_major, sq::mem_col_major,
+                 sq::positive, sq::positive, sq::init_none, false);
+    __musa_tce_commit_group();
+    __musa_tce_wait_group(0);
+#pragma unroll
+    for (int j = 0; j < 8; ++j) accum[j] += acc.x[j];
+    __syncthreads();
+  }
+  if (unsigned(route) < unsigned(routes)) {
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      int c = tid % 8 + (j % 2) * 8 + (j / 2) * 16;
+      out[route * n + col + c] = __float2bfloat16(accum[j]);
+    }
+  }
+}
+
+template <bool Gate, int Lanes>
+__global__ void RoutedGemv(const BF* input, const BF* weight, const int* ids,
+                           BF* output, int experts, int topk, int k, int n) {
+  const int route = blockIdx.y;
+  const int expert = ids[route];
+  const int col = (blockIdx.x * blockDim.x + threadIdx.x) / Lanes;
+  const int lane = threadIdx.x % Lanes;
+  if (col >= n) return;
+  if (static_cast<unsigned>(expert) >= static_cast<unsigned>(experts)) {
+    if (!lane) output[route * n + col] = __float2bfloat16_rn(0.f);
+    return;
+  }
+  const BF* x = input + (Gate ? route / topk : route) * k;
+  const BF* w = weight + (size_t(expert) * (Gate ? 2 : 1) * n + col) * k;
+  float a = 0.f, b = 0.f;
+  for (int i = lane * 8; i < k; i += Lanes * 8) {
+    const int4 xv = *reinterpret_cast<const int4*>(x + i);
+    const int4 av = *reinterpret_cast<const int4*>(w + i);
+    int4 bv;
+    if constexpr (Gate) bv = *reinterpret_cast<const int4*>(w + n * k + i);
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      const float v = __bfloat162float(reinterpret_cast<const BF*>(&xv)[j]);
+      a += v * __bfloat162float(reinterpret_cast<const BF*>(&av)[j]);
+      if constexpr (Gate)
+        b += v * __bfloat162float(reinterpret_cast<const BF*>(&bv)[j]);
+    }
+  }
+#pragma unroll
+  for (int step = Lanes / 2; step; step /= 2) {
+    a += __shfl_down_sync(0xffffffff, a, step, Lanes);
+    if constexpr (Gate) b += __shfl_down_sync(0xffffffff, b, step, Lanes);
+  }
+  if (!lane) {
+    if constexpr (Gate) {
+      a = __bfloat162float(__float2bfloat16_rn(a));
+      b = __bfloat162float(__float2bfloat16_rn(b));
+      a = a / (1.f + expf(-a)) * b;
+    }
+    output[route * n + col] = __float2bfloat16_rn(a);
+  }
+}
+
+__global__ void ReduceRoutes(const BF* result, const float* scores, BF* out,
+                             int topk, int width) {
+  const int col = blockIdx.x * blockDim.x + threadIdx.x;
+  if (col >= width) return;
+  float sum = 0.f;
+  for (int i = 0; i < topk; ++i) {
+    const int r = blockIdx.y * topk + i;
+    sum += scores[r] * __bfloat162float(result[r * width + col]);
+  }
+  out[blockIdx.y * width + col] = __float2bfloat16_rn(sum);
+}
 
 struct ExpertRows {
   size_t expert;
@@ -41,6 +162,15 @@ __global__ void Pack(const T* hidden, const int32_t* sorted, T* packed,
   const int32_t route = sorted[row];
   const bool valid = route >= 0 && size_t(route) < routes;
   if (valid && threadIdx.x == 0) inverse[route] = row;
+  if (width % 8 == 0 && sizeof(T) == 2 &&
+      (reinterpret_cast<uintptr_t>(hidden) % 16) == 0) {
+    const size_t packs = width / 8;
+    const size_t src = valid ? (size_t(route) / topk) * packs : 0;
+    for (size_t col = threadIdx.x; col < packs; col += blockDim.x)
+      reinterpret_cast<int4*>(packed)[row * packs + col] =
+          valid ? reinterpret_cast<const int4*>(hidden)[src + col] : int4{};
+    return;
+  }
   for (size_t col = threadIdx.x; col < width; col += blockDim.x) {
     packed[row * width + col] =
         valid ? hidden[(size_t(route) / topk) * width + col] : T{};
@@ -57,8 +187,8 @@ __global__ void Combine(const T* packed, const int32_t* inverse,
     for (size_t route = token * topk; route < (token + 1) * topk; ++route) {
       const auto row = inverse[route];
       if (row >= 0) {
-        result += weights[route] *
-                  Caster<kDevice>::template Cast<float>(packed[row * width + col]);
+        result += weights[route] * Caster<kDevice>::template Cast<float>(
+                                       packed[row * width + col]);
       }
     }
     output[token * width + col] = Caster<kDevice>::template Cast<T>(result);
@@ -92,7 +222,7 @@ void Project(dnn::Handle& handle, const dnn::GroupedMatMul& gemm,
   }
   if (bias) {
     Check(gemm.RunWithBiasAdd(handle, c.data(), a.data(), b.data(),
-                             biases.data(), groups.size()));
+                              biases.data(), groups.size()));
   } else {
     Check(gemm.Run(handle, c.data(), a.data(), b.data(), groups.size()));
   }
@@ -100,13 +230,29 @@ void Project(dnn::Handle& handle, const dnn::GroupedMatMul& gemm,
 
 }  // namespace
 
+bool Operator<MoeFusedDense, Device::Type::kMoore>::capture_safe() const {
+  const auto& x = metadata_[1];
+  const auto m = metadata_[3].size(2);
+  return !bias1_ && !bias2_ && x.dtype() == DataType::kBFloat16 &&
+         metadata_[5].numel() <= 256 && x.size(1) % 16 == 0 && m % 8 == 0 &&
+         x.size(1) <= 16384 && m <= 16384 &&
+         (reinterpret_cast<uintptr_t>(x.data()) |
+          reinterpret_cast<uintptr_t>(metadata_[2].data()) |
+          reinterpret_cast<uintptr_t>(metadata_[3].data())) %
+                 16 ==
+             0;
+}
+
 size_t Operator<MoeFusedDense, Device::Type::kMoore>::workspace_size_in_bytes()
     const {
   const size_t rows = metadata_[6].numel();
   const size_t hidden = metadata_[1].size(1);
   const size_t intermediate = metadata_[3].size(2);
   const size_t element = metadata_[1].element_size();
-  return Aligned(metadata_[5].numel() * sizeof(int32_t)) +
+  if (capture_safe())
+    return 255 + Aligned(metadata_[5].numel() * (hidden + 3 * intermediate) *
+                         element);
+  return 255 + Aligned(metadata_[5].numel() * sizeof(int32_t)) +
          2 * Aligned(rows * hidden * element) +
          Aligned(rows * 2 * intermediate * element) +
          Aligned(rows * intermediate * element);
@@ -116,17 +262,72 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
     Tensor output, const Tensor hidden, const Tensor w13, const Tensor w2,
     const Tensor weights, const Tensor ids, const Tensor sorted,
     const Tensor experts, const Tensor total, size_t block_size,
-    const std::optional<Tensor> bias1, const std::optional<Tensor> bias2) const {
+    const std::optional<Tensor> bias1,
+    const std::optional<Tensor> bias2) const {
   Invocation(output, hidden, w13, w2, weights, ids, sorted, experts, total,
              block_size, bias1, bias2);
-  std::vector<Tensor> views{output, hidden, w13, w2, weights, ids, sorted, experts, total};
+  std::vector<Tensor> views{output, hidden, w13,     w2,   weights,
+                            ids,    sorted, experts, total};
   if (bias1) views.push_back(*bias1);
   if (bias2) views.push_back(*bias2);
-  moe_detail::Workspace(workspace_, workspace_size_in_bytes_,
-                        workspace_size_in_bytes(), views);
+  // Runtime suballocations may start inside a larger device allocation.
+  const auto base = reinterpret_cast<uintptr_t>(workspace_);
+  const size_t padding = Aligned(base) - base;
+  if (!workspace_ || workspace_size_in_bytes_ < workspace_size_in_bytes()) {
+    throw std::invalid_argument(
+        "MoeFusedDense requires a complete workspace lease.");
+  }
+  auto* scratch = reinterpret_cast<void*>(base + padding);
+  moe_detail::Workspace(scratch, workspace_size_in_bytes_ - padding,
+                        workspace_size_in_bytes() - 255, views);
+
+  const auto stream = static_cast<musaStream_t>(stream_);
+  if (capture_safe()) {
+    moe_detail::Require((reinterpret_cast<uintptr_t>(hidden.data()) |
+                         reinterpret_cast<uintptr_t>(w13.data()) |
+                         reinterpret_cast<uintptr_t>(w2.data()) |
+                         reinterpret_cast<uintptr_t>(scratch)) %
+                            16 ==
+                        0);
+    const int h = hidden.size(1), m = w2.size(2), k = ids.size(1);
+    const int routes = ids.numel(), e = w13.size(0);
+    auto* act = static_cast<BF*>(scratch);
+    auto* result = act + routes * m;
+    auto* index = static_cast<const int*>(ids.data());
+    if (routes >= 64 && h == 4096 && m == 192 && e == 128 && k == 8 &&
+        block_size == 16) {
+      auto* gate = result + routes * h;
+      Check(musaMemsetAsync(result, 0, routes * h * sizeof(BF), stream));
+      const int tiles = std::min<size_t>(experts.numel(), sorted.numel() / 16);
+      const auto* order = static_cast<const int*>(sorted.data());
+      const auto* groups = static_cast<const int*>(experts.data());
+      const auto* count = static_cast<const int*>(total.data());
+      ExpertTile<<<tiles*(2 * m / 64), 128, 0, stream>>>(
+          static_cast<const BF*>(hidden.data()),
+          static_cast<const BF*>(w13.data()), order, groups, count, gate, 2 * m,
+          h, routes, k, e);
+      SiluAndMulKernel<kDevice, BF, kThreads>
+          <<<(routes * m + 255) / 256, 256, 0, stream>>>(
+              act, gate, nullptr, nullptr, nullptr, nullptr, routes * m, 2, m,
+              true, true);
+      ExpertTile<<<tiles*(h / 64), 128, 0, stream>>>(
+          act, static_cast<const BF*>(w2.data()), order, groups, count, result,
+          h, m, routes, 1, e);
+    } else {
+      RoutedGemv<true, 32><<<dim3(m / 8, routes), 256, 0, stream>>>(
+          static_cast<const BF*>(hidden.data()),
+          static_cast<const BF*>(w13.data()), index, act, e, k, h, m);
+      RoutedGemv<false, 8><<<dim3((h + 31) / 32, routes), 256, 0, stream>>>(
+          act, static_cast<const BF*>(w2.data()), index, result, e, k, m, h);
+    }
+    ReduceRoutes<<<dim3((h + 255) / 256, hidden.size(0)), 256, 0, stream>>>(
+        result, static_cast<const float*>(weights.data()),
+        static_cast<BF*>(output.data()), k, h);
+    Check(musaGetLastError());
+    return;
+  }
 
   // GroupedMatMul takes host-side matrix descriptors of the aligned routes.
-  const auto stream = static_cast<musaStream_t>(stream_);
   int32_t aligned_rows;
   std::vector<int32_t> block_experts(experts.numel());
   Check(musaMemcpyAsync(&aligned_rows, total.data(), sizeof(aligned_rows),
@@ -135,9 +336,10 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
                         block_experts.size() * sizeof(int32_t),
                         musaMemcpyDeviceToHost, stream));
   Check(musaStreamSynchronize(stream));
-  moe_detail::Require(aligned_rows >= 0 && size_t(aligned_rows) <= sorted.numel() &&
-                      size_t(aligned_rows) % block_size == 0 &&
-                      size_t(aligned_rows) / block_size <= block_experts.size());
+  moe_detail::Require(
+      aligned_rows >= 0 && size_t(aligned_rows) <= sorted.numel() &&
+      size_t(aligned_rows) % block_size == 0 &&
+      size_t(aligned_rows) / block_size <= block_experts.size());
 
   std::vector<ExpertRows> groups;
   for (size_t row = 0; row < size_t(aligned_rows); row += block_size) {
@@ -154,18 +356,19 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
   const size_t topk = ids.size(1);
   const size_t width = hidden.size(1);
   const size_t mid = w2.size(2);
-  auto* inverse = static_cast<int32_t*>(workspace_);
+  auto* inverse = static_cast<int32_t*>(scratch);
   Check(musaMemsetAsync(inverse, 0xff, routes * sizeof(int32_t), stream));
 
   DispatchFunc<ReducedFloatTypes>(
       hidden.dtype(),
       [&](auto tag) {
         using T = TypeMapType<kDevice, decltype(tag)::value>;
-        auto* packed = reinterpret_cast<T*>(
-            static_cast<char*>(workspace_) + Aligned(routes * sizeof(int32_t)));
+        auto* packed = reinterpret_cast<T*>(static_cast<char*>(scratch) +
+                                            Aligned(routes * sizeof(int32_t)));
         const auto rows = sorted.numel();
         auto* gate_up = packed + Aligned(rows * width * sizeof(T)) / sizeof(T);
-        auto* activated = gate_up + Aligned(rows * 2 * mid * sizeof(T)) / sizeof(T);
+        auto* activated =
+            gate_up + Aligned(rows * 2 * mid * sizeof(T)) / sizeof(T);
         auto* result = activated + Aligned(rows * mid * sizeof(T)) / sizeof(T);
 
         if (!groups.empty()) {
@@ -184,15 +387,17 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
           const auto type = hidden.dtype() == DataType::kBFloat16
                                 ? dnn::Tensor::Type::BFLOAT16
                                 : dnn::Tensor::Type::HALF;
-          Project(handle, gemm, groups, packed, static_cast<const T*>(w13.data()),
+          Project(handle, gemm, groups, packed,
+                  static_cast<const T*>(w13.data()),
                   bias1 ? static_cast<const T*>(bias1->data()) : nullptr,
                   gate_up, width, 2 * mid, type);
           const size_t activation_count = aligned_rows * mid;
           SiluAndMulKernel<kDevice, T, kThreads>
-              <<<(activation_count + kThreads - 1) / kThreads, kThreads, 0, stream>>>(
-                  activated, gate_up, nullptr, nullptr, nullptr, nullptr,
-                  activation_count, 2, mid, true, true);
-          Project(handle, gemm, groups, activated, static_cast<const T*>(w2.data()),
+              <<<(activation_count + kThreads - 1) / kThreads, kThreads, 0,
+                 stream>>>(activated, gate_up, nullptr, nullptr, nullptr,
+                           nullptr, activation_count, 2, mid, true, true);
+          Project(handle, gemm, groups, activated,
+                  static_cast<const T*>(w2.data()),
                   bias2 ? static_cast<const T*>(bias2->data()) : nullptr,
                   result, mid, width, type);
         }

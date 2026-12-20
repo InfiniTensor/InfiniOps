@@ -54,7 +54,8 @@ class Operator<Cast, Device::Type::kMoore> : public Cast {
              dtype == DataType::kBFloat16;
     };
     if (input.device() != out.device() || input.shape() != out.shape() ||
-        !floating(input.dtype()) || !floating(out.dtype()))
+        (!floating(input.dtype()) && input.dtype() != DataType::kInt8) ||
+        !floating(out.dtype()))
       return false;
     for (size_t axis = 0; axis < input.ndim(); ++axis)
       if (input.stride(axis) < 0 || out.stride(axis) < 0 ||
@@ -82,7 +83,8 @@ class Operator<Cast, Device::Type::kMoore> : public Cast {
           "Moore Cast does not support these views or aliases");
     if (!output_size_ || input.data() == out.data()) return;
     DispatchFunc<
-        List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16>,
+        List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16,
+             DataType::kInt8>,
         List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16>>(
         {static_cast<int64_t>(input_dtype_), static_cast<int64_t>(out_dtype_)},
         [&](auto tag) {

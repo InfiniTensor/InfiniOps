@@ -1,3 +1,5 @@
+#include <sqmma.h>
+
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
@@ -9,6 +11,154 @@
 #include "native/cuda/ops/paged_attention_infinilm/kernel.cuh"
 
 namespace infini::ops {
+namespace {
+using BF = __mt_bfloat16;
+
+// A single 16x64 matrix tile covers all eight query heads sharing one KV head.
+// FP32 softmax statistics are combined across 64-token partitions. Like flash
+// attention, the probability tile is rounded to BF16 for the PV product.
+namespace group_query {
+__device__ __forceinline__ void* Swizzle(BF* p) {
+  const auto addr = __cvta_generic_to_shared(p);
+  return __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0));
+}
+__global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
+                        const BF* keys, const BF* values, const int* table,
+                        const int* lens, float scale, int cols, int qs,
+                        size_t ks, size_t vs) {
+  const int batch = blockIdx.y, s = blockIdx.x;
+  const int len = min(64, lens[batch] - s * 64);
+  if (len <= 0 || s / 4 >= cols) return;
+  const int page = table[batch * cols + s / 4];
+  const int t = threadIdx.x, r = t / 8, lane = t % 8;
+  const int offset = s % 4 * 64 * 128;
+  const BF* k = keys + page * ks + offset;
+  const BF* v = values + page * vs + offset;
+  __shared__ __align__(256) BF a[16][64];
+  __shared__ __align__(256) BF b[64][64];
+  namespace sq = mtmusa::sqmma;
+  sq::sqmmadesc<sq::desc_a, BF> da;
+  sq::sqmmadesc<sq::desc_b, BF> db;
+  constexpr unsigned flags = (5u << 18) | (1u << 21);
+  da.desc_ = (__cvta_generic_to_shared(a) & 0x3ffffu) | flags;
+  db.desc_ = (__cvta_generic_to_shared(b) & 0x3ffffu) | flags;
+  using Frag = sq::fragment<sq::accumulator, 16, 64, 64, float>;
+  using Shared = __attribute__((address_space(3))) void*;
+  using Global = __attribute__((address_space(1))) const void*;
+  float scores[8] = {};
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+    const int dim = lane * 8 + i * 64;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      int tok = r + 16 * j;
+      auto* dest = Swizzle(&b[tok][lane * 8]);
+      if (tok < len)
+        __musa_memcpy_g2s((Shared)dest, (Global)(k + tok * 128 + dim), 16, 128);
+      else
+        *static_cast<uint4*>(dest) = uint4{};
+    }
+    *static_cast<uint4*>(Swizzle(&a[r][lane * 8])) =
+        *reinterpret_cast<const uint4*>(q + batch * qs + (r % 8) * 128 + dim);
+    __musa_memcpy_g2s_wait();
+    __syncthreads();
+    Frag dot{};
+    sq::mma_sync(dot, da, db, dot, sq::mem_row_major, sq::mem_col_major,
+                 sq::positive, sq::positive, sq::init_none, false);
+    __musa_tce_commit_group();
+    __musa_tce_wait_group(0);
+#pragma unroll
+    for (int j = 0; j < 8; ++j) scores[j] += dot.x[j];
+    __syncthreads();
+  }
+  float maximum = -INFINITY;
+#pragma unroll
+  for (int j = 0; j < 8; ++j) {
+    scores[j] =
+        lane + 8 * j < len ? scores[j] * (scale * 1.44269504089f) : -INFINITY;
+    maximum = fmaxf(maximum, scores[j]);
+  }
+#pragma unroll
+  for (int d = 4; d; d /= 2)
+    maximum = fmaxf(maximum, __shfl_xor_sync(0xffffffff, maximum, d, 8));
+  float sum = 0;
+#pragma unroll
+  for (int j = 0; j < 8; ++j) {
+    float val = exp2f(scores[j] - maximum);
+    sum += val;
+    *static_cast<BF*>(Swizzle(&a[r][lane + j * 8])) = __float2bfloat16_rn(val);
+  }
+#pragma unroll
+  for (int d = 4; d; d /= 2) sum += __shfl_xor_sync(0xffffffff, sum, d, 8);
+  const int row = (batch * 8 + r) * 128 + s;
+  if (r < 8 && !lane) {
+    mx[row] = maximum;
+    denom[row] = sum;
+  }
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      int tok = r + 16 * j;
+      const uint4 val = tok < len ? *reinterpret_cast<const uint4*>(
+                                        v + tok * 128 + i * 64 + lane * 8)
+                                  : uint4{};
+#pragma unroll
+      for (int d = 0; d < 8; ++d)
+        *static_cast<BF*>(Swizzle(&b[lane * 8 + d][tok])) =
+            reinterpret_cast<const BF*>(&val)[d];
+    }
+    __syncthreads();
+    Frag dot{};
+    sq::mma_sync(dot, da, db, dot, sq::mem_row_major, sq::mem_col_major,
+                 sq::positive, sq::positive, sq::init_none, false);
+    __musa_tce_commit_group();
+    __musa_tce_wait_group(0);
+    if (r < 8) {
+#pragma unroll
+      for (int j = 0; j < 8; ++j)
+        acc[row * 128 + i * 64 + lane + 8 * j] = dot.x[j];
+    }
+    __syncthreads();
+  }
+}
+__global__ void Merge(BF* out, const int* lens, const float* acc,
+                      const float* mx, const float* sums, int cols, int os) {
+  int t = threadIdx.x, lane = t % 32, b = blockIdx.y, h = blockIdx.x;
+  int row = (b * 8 + h) * 128;
+  int splits = min((lens[b] + 63) / 64, cols * 4);
+  __shared__ float w[128], inv;
+  if (t < 32) {
+    float m = -INFINITY, x[4];
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      x[j] = lane + 32 * j < splits ? mx[row + lane + 32 * j] : -INFINITY;
+      m = fmaxf(m, x[j]);
+    }
+#pragma unroll
+    for (int d = 16; d; d /= 2) m = fmaxf(m, __shfl_xor_sync(0xffffffff, m, d));
+    float sum = 0;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      int s = lane + 32 * j;
+      if (s < splits) {
+        float z = exp2f(x[j] - m);
+        w[s] = z;
+        sum += z * sums[row + s];
+      }
+    }
+#pragma unroll
+    for (int d = 16; d; d /= 2) sum += __shfl_xor_sync(0xffffffff, sum, d);
+    if (!lane) inv = sum > 0 ? 1.f / sum : 0.f;
+  }
+  __syncthreads();
+  float value = 0;
+#pragma unroll 8
+  for (int s = 0; s < splits; ++s) value += acc[(row + s) * 128 + t] * w[s];
+  out[b * os + h * 128 + t] = __float2bfloat16_rn(value * inv);
+}
+}  // namespace group_query
+}  // namespace
 
 void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
     const Tensor q, Tensor k_cache, Tensor v_cache,
@@ -99,6 +249,65 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
         using TData = TypeMapType<Backend::kDeviceType, ListGet<0>(list_tag)>;
         constexpr int kHeadSize = ListGet<1>(list_tag);
 
+        if constexpr (kHeadSize == 128) {
+          if (workspace_ &&
+              workspace_size_in_bytes_ >= workspace_size_in_bytes() &&
+              q_strides_[2] == kHeadSize && out_strides_[2] == kHeadSize &&
+              block_table_strides_[0] == block_table_shape_[1] &&
+              cache_seqlens_strides_[0] == 1) {
+            const int splits = SplitCount();
+            const size_t rows = q_shape_[0] * q_shape_[2] * splits;
+            auto* acc = static_cast<float*>(workspace_);
+            auto* maxima = acc + rows * kHeadSize;
+            auto* sums = maxima + rows;
+            if (q_dtype_ == DataType::kBFloat16 && q_shape_[2] == 8 &&
+                !alibi_slopes && k_cache_shape_[1] == 256 &&
+                k_cache_shape_[2] == 1 && block_table_shape_[1] <= 32 &&
+                k_cache_strides_[1] == 128 && v_cache_strides_[1] == 128 &&
+                q_strides_[0] % 8 == 0 && k_cache_strides_[0] % 8 == 0 &&
+                v_cache_strides_[0] % 8 == 0 &&
+                ((reinterpret_cast<uintptr_t>(q.data()) |
+                  reinterpret_cast<uintptr_t>(k_cache.data()) |
+                  reinterpret_cast<uintptr_t>(v_cache.data())) %
+                     16 ==
+                 0)) {
+              group_query::Compute<<<dim3(splits, grid.y), 128, 0, stream>>>(
+                  acc, maxima, sums, static_cast<const BF*>(q.data()),
+                  static_cast<const BF*>(k_cache.data()),
+                  static_cast<const BF*>(v_cache.data()),
+                  static_cast<const Index*>(block_table->data()),
+                  static_cast<const Index*>(cache_seqlens->data()), scale,
+                  block_table_shape_[1], q_strides_[0], k_cache_strides_[0],
+                  v_cache_strides_[0]);
+              group_query::Merge<<<grid, 128, 0, stream>>>(
+                  static_cast<BF*>(out.data()),
+                  static_cast<const Index*>(cache_seqlens->data()), acc, maxima,
+                  sums, block_table_shape_[1], out_strides_[0]);
+              return;
+            }
+            PagedAttentionInfinilmSplitKvCtaKernel<Index, TData, kHeadSize>
+                <<<dim3(grid.x, grid.y, splits), 64, 0, stream>>>(
+                    acc, maxima, sums, static_cast<const TData*>(q.data()),
+                    static_cast<const TData*>(k_cache.data()),
+                    static_cast<const TData*>(v_cache.data()),
+                    static_cast<const Index*>(block_table->data()),
+                    static_cast<const Index*>(cache_seqlens->data()),
+                    alibi_slopes
+                        ? static_cast<const float*>(alibi_slopes->data())
+                        : nullptr,
+                    k_cache_shape_[2], scale, block_table_shape_[1],
+                    k_cache_shape_[1], q_strides_[0], k_cache_strides_[0],
+                    k_cache_strides_[1], k_cache_strides_[2],
+                    v_cache_strides_[0], v_cache_strides_[1],
+                    v_cache_strides_[2], splits);
+            PagedAttentionInfinilmSplitKvCombineKernel<Backend::kDeviceType,
+                                                       TData, kHeadSize>
+                <<<grid, 32, 0, stream>>>(static_cast<TData*>(out.data()), acc,
+                                          maxima, sums, splits,
+                                          out_strides_[0]);
+            return;
+          }
+        }
         PagedAttentionInfinilmDecodeWarpKernel<Index, TData, kHeadSize>
             <<<grid, 32, 0, stream>>>(
                 reinterpret_cast<TData*>(out.data()),
