@@ -91,3 +91,34 @@ def test_cache_store_packed_heads(heads):
         expected[0, 255] = data[2]
         expected[1, 2] = data[3]
         assert torch.equal(cache, expected)
+
+
+@pytest.mark.parametrize("batch", [1, 4, 16])
+def test_fused_qk_norm_rope_cache(batch):
+    torch.manual_seed(827)
+    stream = get_stream("musa")
+    data = torch.randn(batch, 10, 128, device="musa").bfloat16()
+    ref = data.clone()
+    qw, kw = torch.randn(2, 128, device="musa").bfloat16().unbind()
+    pos = torch.arange(batch, device="musa", dtype=torch.int64) * 417
+    phase = torch.randn(8192, 64, device="musa")
+    table = torch.cat((phase.cos(), phase.sin()), dim=1).bfloat16()
+    slots = torch.tensor(
+        [255, -1, 256, 4, 1001, 600, 34, 511, 768, 3, 88, 42, 94, 706, 7, 310][:batch],
+        device="musa", dtype=torch.int64,
+    )
+    caches = torch.randn(2, 4, 256, 1, 128, device="musa").bfloat16()
+    expected = caches.clone()
+    scale = torch.ones((), device="musa")
+    common = (qw, kw, 1e-6, pos, table[:, :64], table[:, 64:])
+    ops.fused_qk_rms_norm_rope(ref[:, :8], ref[:, 8:9], *common, stream=stream)
+    ops.reshape_and_cache_flash(
+        ref[:, 8:9], ref[:, 9:], slots, scale, scale, "auto",
+        expected[0], expected[1], stream=stream,
+    )
+    ops.fused_qk_rms_norm_rope_cache(
+        data[:, :8], data[:, 8:9], *common, data[:, 9:], slots,
+        caches[0], caches[1], stream=stream,
+    )
+    assert torch.equal(data, ref)
+    assert torch.equal(caches, expected)

@@ -9,10 +9,20 @@ namespace infini::ops {
 namespace moore_qk_rope {
 // Preserve the separate 128-thread RMS reduction and BF16 rounding before RoPE.
 template <class T>
+struct CacheView {
+  const int64_t* slots;
+  const T* value;
+  T* key_cache;
+  T* value_cache;
+  ptrdiff_t stride;
+  size_t capacity;
+};
+template <class T, bool Store = false>
 __global__ void Fused(const int64_t* positions, T* q, T* k, const T* cosine,
                       const T* sine, const T* qw, const T* kw, size_t heads,
                       ptrdiff_t qs, ptrdiff_t ks, ptrdiff_t qh, ptrdiff_t kh,
-                      ptrdiff_t cs, ptrdiff_t ss, float eps) {
+                      ptrdiff_t cs, ptrdiff_t ss, float eps,
+                      CacheView<T> cache) {
   using C = Caster<Device::Type::kMoore>;
   using Reduce = cub::BlockReduce<float, 128>;
   __shared__ typename Reduce::TempStorage temp;
@@ -35,7 +45,18 @@ __global__ void Fused(const int64_t* positions, T* q, T* k, const T* cosine,
   values[t] = v;
   __syncthreads();
   const float other = values[t ^ 64];
-  row[t] = C::Cast<T>(t < 64 ? v * c - other * s : v * c + other * s);
+  const T rotated = C::Cast<T>(t < 64 ? v * c - other * s : v * c + other * s);
+  row[t] = rotated;
+  if constexpr (Store) {
+    if (!query) {
+      const auto slot = cache.slots[token];
+      if (slot >= 0 && static_cast<size_t>(slot) < cache.capacity) {
+        cache.key_cache[slot * 128 + t] = rotated;
+        cache.value_cache[slot * 128 + t] =
+            cache.value[token * cache.stride + t];
+      }
+    }
+  }
 }
 }  // namespace moore_qk_rope
 template <>
@@ -56,7 +77,7 @@ class Operator<FusedQkRmsNormRope, Device::Type::kMoore>
           static_cast<const T*>(cos.data()), static_cast<const T*>(sin.data()),
           static_cast<const T*>(qw.data()), static_cast<const T*>(kw.data()),
           q.size(1), q.stride(0), k.stride(0), q.stride(1), k.stride(1),
-          cos.stride(0), sin.stride(0), eps);
+          cos.stride(0), sin.stride(0), eps, moore_qk_rope::CacheView<T>{});
     };
     if (q.dtype() == DataType::kBFloat16)
       launch(static_cast<__mt_bfloat16*>(nullptr));
