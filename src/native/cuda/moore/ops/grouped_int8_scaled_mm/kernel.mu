@@ -5,13 +5,14 @@
 
 #include "native/cuda/moore/caster.cuh"
 #include "native/cuda/moore/ops/grouped_int8_scaled_mm/kernel.h"
+#include "native/cuda/moore/ops/moe_grouped_matmul/kernel.h"
 
 namespace infini::ops {
 namespace {
 using BF = __mt_bfloat16;
 // Process a compact expert interval in 16-row tiles. The final K panel can be
 // partial (192-wide down projection), so zero both operands outside K.
-template <int Split>
+template <int Split, bool Ends = false>
 __global__ void ExpertInt8(const signed char* a, const signed char* w,
                            const float* sa, const float* sw, const int* offsets,
                            BF* out, int channels, int width, int rows,
@@ -19,7 +20,8 @@ __global__ void ExpertInt8(const signed char* a, const signed char* w,
   const int k = Split > 1 ? 4096 : width;
   const int n = Split > 1 ? 384 : channels;
   const int e = blockIdx.y;
-  const int begin = offsets[e], end = offsets[e + 1];
+  const int begin = Ends && !e ? 0 : offsets[e - int(Ends)],
+            end = offsets[e + 1 - int(Ends)];
   if (begin < 0 || begin >= end || end > rows) return;
   const int tid = threadIdx.x, r = tid / 8,
             col = (Split > 1 ? blockIdx.x % 6 : blockIdx.x) * 64;
@@ -83,10 +85,12 @@ __global__ void ExpertInt8(const signed char* a, const signed char* w,
 }
 // Load the 192-channel down projection in a single pass. Both SQMMA
 // descriptors keep a 128-byte stride. The second reads just 64 bytes.
+template <bool Ends = false>
 __global__ void Down192(const signed char* a, const signed char* w,
                         const float* sa, const float* sw, const int* o, BF* out,
                         int rows) {
-  int e = blockIdx.y, begin = o[e], end = o[e + 1];
+  int e = blockIdx.y, begin = Ends && !e ? 0 : o[e - int(Ends)],
+      end = o[e + 1 - int(Ends)];
   if (begin < 0 || begin >= end || end > rows) return;
   int tid = threadIdx.x, r = tid / 8, x = tid % 8 * 16, col = blockIdx.x * 64;
   __shared__ __align__(256) signed char as[2][16][128], bs[2][64][128];
@@ -145,15 +149,15 @@ __global__ void Down192(const signed char* a, const signed char* w,
   }
 }
 // Apply scales only after the exact INT32 reduction.
-template <int Split>
+template <int Split, bool Ends = false>
 __global__ void Merge(const int* part, const float* sa, const float* sw,
                       const int* offsets, BF* out) {
   int row = blockIdx.x, c = threadIdx.x;
-  if (row >= offsets[128]) return;
+  if (row >= offsets[128 - int(Ends)]) return;
   int lo = 0;
 #pragma unroll
   for (int step = 64; step; step /= 2)
-    if (offsets[lo + step] <= row) lo += step;
+    if (offsets[lo + step - int(Ends)] <= row) lo += step;
   int sum = 0;
 #pragma unroll
   for (int i = 0; i < Split; i++) sum += part[(row * Split + i) * 384 + c];
@@ -375,8 +379,8 @@ void Operator<GroupedInt8ScaledMm, Device::Type::kMoore>::operator()(
     auto* scan = static_cast<const int*>(offsets->data());
     auto* dst = static_cast<BF*>(out.data());
     if (b.size(2) == 192 && a.size(0) > 32)
-      Down192<<<dim3(64, 128), 128, 0, stream>>>(x, w, sx, sw, scan, dst,
-                                                 a.size(0));
+      Down192<><<<dim3(64, 128), 128, 0, stream>>>(x, w, sx, sw, scan, dst,
+                                                   a.size(0));
     else
       ExpertInt8<1><<<dim3(b.size(1) / 64, 128), 128, 0, stream>>>(
           x, w, sx, sw, scan, dst, b.size(1), b.size(2), a.size(0));
@@ -391,6 +395,39 @@ void Operator<GroupedInt8ScaledMm, Device::Type::kMoore>::operator()(
       static_cast<const float*>(sb.data()),
       static_cast<const int*>(offsets->data()), static_cast<BF*>(out.data()),
       b.size(0), b.size(1), b.size(2) / 16);
+  const auto status = musaGetLastError();
+  if (status != musaSuccess)
+    throw std::runtime_error(musaGetErrorString(status));
+}
+
+// Reuse the same INT32 reduction and scaling order for cumulative ends.
+// No leading zero tensor or extra fill kernel is needed in the decode graph.
+void Operator<MoeGroupedMatmul, Device::Type::kMoore>::operator()(
+    Tensor a, Tensor b, std::optional<Tensor> sb, std::optional<Tensor> sa,
+    Tensor ends, int64_t type, Tensor out) const {
+  if (!supports(a, b, sb, sa, ends, type, out))
+    throw std::invalid_argument("Unsupported Moore grouped matmul");
+  const auto stream = static_cast<musaStream_t>(stream_);
+  auto* x = static_cast<const signed char*>(a.data());
+  auto* w = static_cast<const signed char*>(b.data());
+  auto* sx = static_cast<const float*>(sa->data());
+  auto* sw = static_cast<const float*>(sb->data());
+  auto* scan = static_cast<const int*>(ends.data());
+  auto* dst = static_cast<BF*>(out.data());
+  const int rows = a.size(0);
+  if (b.size(1) == 384 && workspace_ && workspace_size_in_bytes_ >= bytes_ &&
+      reinterpret_cast<uintptr_t>(workspace_) % 4 == 0) {
+    auto* part = static_cast<int*>(workspace_);
+    ExpertInt8<8, true><<<dim3(48, 128), 128, 0, stream>>>(
+        x, w, sx, sw, scan, dst, 384, 4096, rows, part);
+    Merge<8, true><<<rows, 384, 0, stream>>>(part, sx, sw, scan, dst);
+  } else if (b.size(2) == 192 && rows > 32) {
+    Down192<true>
+        <<<dim3(64, 128), 128, 0, stream>>>(x, w, sx, sw, scan, dst, rows);
+  } else {
+    ExpertInt8<1, true><<<dim3(b.size(1) / 64, 128), 128, 0, stream>>>(
+        x, w, sx, sw, scan, dst, b.size(1), b.size(2), rows);
+  }
   const auto status = musaGetLastError();
   if (status != musaSuccess)
     throw std::runtime_error(musaGetErrorString(status));

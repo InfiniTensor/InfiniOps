@@ -33,6 +33,12 @@ def test_moore_w8a8_moe_decode(batch):
         sw = torch.rand((e,n,1),device=dev)*0.01
         out = torch.empty((pairs,n),device=dev,dtype=torch.bfloat16)
         ops.grouped_int8_scaled_mm(a,w,sa,sw,offsets,out,stream=stream)
+        if pairs <= 256:
+            grouped = torch.empty_like(out)
+            ops._deepseek_v4.moe_grouped_matmul(
+                a, w, sw, sa, offsets[1:], 0, grouped, stream=stream
+            )
+            torch.testing.assert_close(grouped, out, rtol=0, atol=0)
         rows = offsets.cpu().tolist()
         expected = torch.empty_like(out)
         for i,(lo,hi) in enumerate(zip(rows,rows[1:])):
@@ -156,3 +162,46 @@ def test_moore_qwen_routed_quantization(tokens):
     for lane in range(8):
         assert torch.equal(codes[order[:, lane]], ref)
         assert torch.equal(scales[order[:, lane]], scale_ref[:, 0])
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("rows", [4, 32, 128, 257, 32768])
+def test_moore_silu_and_mul_per_block_quant_qwen(rows):
+    torch.manual_seed(731)
+    dev = "musa"
+    stream = get_stream(dev)
+    x = torch.randn((rows, 384), device=dev).bfloat16()
+    x[0] = 0
+    x[-1, 0] = 512
+    y = torch.empty((rows, 192), device=dev, dtype=torch.int8)
+    scales = torch.empty((rows, 1), device=dev)
+    ops.silu_and_mul_per_block_quant(x, None, 192, torch.int8, False, y, scales, stream=stream)
+    act = torch.empty_like(y, dtype=torch.bfloat16)
+    ref = torch.empty_like(y)
+    ref_scale = torch.empty_like(scales)
+    ops.silu_and_mul(x, act, stream=stream)
+    ops.per_channel_quant_i8(act, ref, ref_scale, stream=stream)
+    torch.testing.assert_close(y, ref, rtol=0, atol=0)
+    torch.testing.assert_close(scales, ref_scale, rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("group", [64, 128])
+@pytest.mark.parametrize("transpose", [True, False])
+def test_moore_silu_and_mul_per_block_quant_groups(group, transpose):
+    torch.manual_seed(76)
+    dev = "musa"
+    x = torch.randn(17, 6 * group).bfloat16()
+    x[0] = 0
+    y = torch.empty((17, 3 * group), device=dev, dtype=torch.int8)
+    scales = torch.empty((3, 17), device=dev).T if transpose else torch.empty((17, 3), device=dev)
+    src = x.to(dev)
+    ops.silu_and_mul_per_block_quant(
+        src, group_size=group, quant_dtype=torch.int8,
+        is_scale_transposed=transpose, output=y, scales=scales, stream=get_stream(dev)
+    )
+    gate, up = x.float().chunk(2, -1)
+    ref = (torch.nn.functional.silu(gate) * up).reshape(17, 3, group)
+    ref_scale = (ref.abs().amax(-1) / 127).clamp_min(torch.finfo(torch.float32).eps)
+    torch.testing.assert_close(scales.cpu(), ref_scale, rtol=2e-6, atol=1e-12)
+    assert (y.cpu().view_as(ref).float() - ref / ref_scale[..., None]).abs().max() < 0.5001

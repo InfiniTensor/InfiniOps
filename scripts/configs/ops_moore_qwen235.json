@@ -163,6 +163,9 @@
   "moe_fused_gate": {
     "public_api_only": true
   },
+  "moe_grouped_matmul": {
+    "implementations": [0]
+  },
   "moe_init_routing_quant_v2_cumulative": {
     "implementations": [0]
   },
@@ -279,6 +282,9 @@
     "implementations": [
       0
     ]
+  },
+  "silu_and_mul_per_block_quant": {
+    "implementations": [0]
   },
   "silu_and_mul_clamp": {
     "implementations": "all"
