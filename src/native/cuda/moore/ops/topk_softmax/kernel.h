@@ -71,6 +71,72 @@ __global__ void Select128(const T* logits, float* scores, int* ids,
   }
   if (lane < 8) scores[row * 8 + lane] = mass > 0.f ? mine / mass : mine;
 }
+
+// On small batches assign one CTA per token. Rank four candidates
+// per warp against the entire row, using the expert ID to break ties.
+// Preserve the original softmax and selected mass reduction orders.
+template <class T>
+__global__ void RankDecode(const T* logits, float* scores, int* ids,
+                           int* permutation, int tokens) {
+  const int row = blockIdx.x;
+  const int t = threadIdx.x;
+  __shared__ float probs[128], chosen[8];
+  if (t < 32) {
+    const int lane = t;
+    float v[4], best = -INFINITY;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      v[j] = Caster<Device::Type::kMoore>::template Cast<float>(
+          logits[row * 128 + lane + j * 32]);
+      best = fmaxf(best, v[j]);
+    }
+#pragma unroll
+    for (int d = 16; d; d /= 2)
+      best = fmaxf(best, __shfl_xor_sync(0xffffffff, best, d));
+    float sum = 0.f;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      v[j] = expf(v[j] - best);
+      sum += v[j];
+    }
+#pragma unroll
+    for (int d = 16; d; d /= 2) sum += __shfl_xor_sync(0xffffffff, sum, d);
+#pragma unroll
+    for (int j = 0; j < 4; ++j) v[j] = isfinite(sum) ? v[j] / sum : 0.f;
+
+#pragma unroll
+    for (int i = 0; i < 4; i++) probs[lane + 32 * i] = v[i];
+  }
+  __syncthreads();
+  const int lane = t % 32;
+  const int warp = t / 32;
+  float other[4];
+#pragma unroll
+  for (int j = 0; j < 4; ++j) other[j] = probs[lane + j * 32];
+#pragma unroll
+  for (int i = 0; i < 4; ++i) {
+    const int who = warp * 4 + i;
+    const float me = probs[who];
+    int above = 0;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      bool higher = other[j] > me || (other[j] == me && lane + j * 32 < who);
+      above += __popc(__ballot_sync(0xffffffff, higher));
+    }
+    if (!lane && above < 8) {
+      ids[row * 8 + above] = who;
+      permutation[row * 8 + above] = above * tokens + row;
+      chosen[above] = me;
+    }
+  }
+  __syncthreads();
+  if (t < 8) {
+    float mass = 0;
+#pragma unroll
+    for (int i = 0; i < 8; i++) mass += chosen[i];
+    scores[row * 8 + t] = mass > 0 ? chosen[t] / mass : chosen[t];
+  }
+}
 }  // namespace moore_router
 
 template <>
@@ -87,6 +153,14 @@ class Operator<TopkSoftmax, Device::Type::kMoore, 0>
       return Base::operator()(x, bias, pad, norm, scores, ids, permutation);
     }
     ValidateCallMetadata(x, bias, pad, norm, scores, ids, permutation);
+    if (num_tokens_ <= 32) {
+      moore_router::RankDecode<<<num_tokens_, 1024, 0,
+                                 static_cast<musaStream_t>(stream_)>>>(
+          static_cast<const __mt_bfloat16*>(x.data()),
+          static_cast<float*>(scores.data()), static_cast<int*>(ids.data()),
+          static_cast<int*>(permutation.data()), num_tokens_);
+      return;
+    }
     moore_router::Select128<<<(num_tokens_ + 3) / 4, 128, 0,
                               static_cast<musaStream_t>(stream_)>>>(
         static_cast<const __mt_bfloat16*>(x.data()),

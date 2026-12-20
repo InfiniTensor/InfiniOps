@@ -45,3 +45,30 @@ def test_residual_4096(batch):
     ops.fused_add_rms_norm(x, r, w, 1e-6, stream=stream)
     torch.testing.assert_close(r, residual, rtol=0, atol=0)
     torch.testing.assert_close(x, norm, rtol=0.008, atol=1e-6)
+
+
+@pytest.mark.parametrize("batch", [1, 4, 16, 32])
+def test_router_matches_warp_path(batch):
+    torch.manual_seed(924)
+    x = torch.randn(batch, 128, device="musa").bfloat16()
+    x[0] = 1
+    if batch >= 4:
+        x[1] *= 1024
+        x[2] = float("nan")
+        x[3, ::3] = 12
+
+    def route(data):
+        scores = torch.empty(data.size(0), 8, dtype=torch.float32, device=data.device)
+        ids = torch.empty_like(scores, dtype=torch.int32)
+        permutation = torch.empty_like(ids)
+        ops.topk_softmax(
+            data, None, None, True, scores, ids, permutation, stream=get_stream("musa")
+        )
+        return scores, ids, permutation
+
+    scores, ids, permutation = route(x)
+    ref_scores, ref_ids, _ = route(x.repeat(64 // batch, 1))
+    torch.testing.assert_close(scores, ref_scores[:batch], atol=0, rtol=0)
+    assert torch.equal(ids, ref_ids[:batch])
+    expected = torch.arange(8 * batch, dtype=torch.int32).view(8, batch).T
+    assert torch.equal(permutation.cpu(), expected)

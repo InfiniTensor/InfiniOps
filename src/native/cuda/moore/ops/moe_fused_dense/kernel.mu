@@ -38,7 +38,11 @@ using BF = __mt_bfloat16;
 template <int Split>
 __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
                            const int* experts, const int* total, void* out,
-                           int n, int k, int routes, int topk, int groups) {
+                           int routes) {
+  constexpr int n = Split == 1 ? 4096 : 384;
+  constexpr int k = Split == 1 ? 192 : 4096;
+  constexpr int groups = 128;
+  constexpr int topk = Split == 1 ? 1 : 8;
   const int tile = blockIdx.x / (Split * n / 64);
   const int col = (blockIdx.x / Split % (n / 64)) * 64;
   if (tile * 16 >= *total) return;
@@ -60,6 +64,7 @@ __global__ void ExpertTile(const BF* a, const BF* w, const int* sorted,
   float accum[8] = {};
   const BF* base = w + (size_t(expert) * n + col + ar) * k + ac;
   const int begin = (blockIdx.x % Split) * (k / Split);
+#pragma unroll 1
   for (int i = begin; i < begin + k / Split; i += 64) {
 #pragma unroll
     for (int j = 0; j < 4; ++j) {
@@ -165,6 +170,22 @@ __global__ void RoutedGemv(const BF* input, const BF* weight, const int* ids,
     }
     output[route * n + col] = __float2bfloat16_rn(a);
   }
+}
+
+// One lane reduces the same channel across all eight routes. Unroll
+// the independent reads, retaining the original FP32 summation order.
+__global__ void ReduceQwen(const BF* result, const float* scores, BF* out,
+                           const int* ids) {
+  const int col = blockIdx.x * blockDim.x + threadIdx.x;
+  const int base = blockIdx.y * 8;
+  float sum = 0;
+#pragma unroll
+  for (int i = 0; i < 8; i++) {
+    const int r = base + i;
+    if (unsigned(ids[r]) < 128)
+      sum += scores[r] * __bfloat162float(result[r * 4096 + col]);
+  }
+  out[blockIdx.y * 4096 + col] = __float2bfloat16_rn(sum);
 }
 
 __global__ void ReduceRoutes(const BF* result, const float* scores, BF* out,
@@ -401,23 +422,24 @@ void Operator<MoeFusedDense, Device::Type::kMoore>::operator()(
       const auto* order = static_cast<const int*>(sorted.data());
       const auto* groups = static_cast<const int*>(experts.data());
       const auto* count = static_cast<const int*>(total.data());
-      if (routes == 32) {
-        RoutedGemv<true, 32><<<dim3(m / 8, routes), 256, 0, stream>>>(
-            static_cast<const BF*>(hidden.data()),
-            static_cast<const BF*>(w13.data()), index, act, e, k, h, m);
-      } else {
+      {
         constexpr int split = 4;
         static_assert(split * 384 * sizeof(float) <= 4096 * sizeof(BF));
         ExpertTile<split><<<tiles*(2 * m / 64) * split, 128, 0, stream>>>(
             static_cast<const BF*>(hidden.data()),
             static_cast<const BF*>(w13.data()), order, groups, count, result,
-            2 * m, h, routes, k, e);
+            routes);
         MergeGate<split><<<(routes * m + 255) / 256, 256, 0, stream>>>(
             reinterpret_cast<float*>(result), index, act, routes);
       }
       ExpertTile<1><<<tiles*(h / 64), 128, 0, stream>>>(
           act, static_cast<const BF*>(w2.data()), order, groups, count, result,
-          h, m, routes, 1, e);
+          routes);
+      ReduceQwen<<<dim3(16, hidden.size(0)), 256, 0, stream>>>(
+          result, static_cast<const float*>(weights.data()),
+          static_cast<BF*>(output.data()), index);
+      Check(musaGetLastError());
+      return;
     } else {
       RoutedGemv<true, 32><<<dim3(m / 8, routes), 256, 0, stream>>>(
           static_cast<const BF*>(hidden.data()),
