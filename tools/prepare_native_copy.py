@@ -195,7 +195,7 @@ def prepare(native, declarations, lock, recipe_path, output, enabled, devices):
             "max_entries": 256,
             "key": "CUDA context lifetime ID and all descriptor bytes",
             "mutable_state_cached": False,
-            "reuse_eligibility": "nonblocking event completion query; pending descriptors are not reused",
+            "reuse_eligibility": "cold upload event completed before publication",
             "execution_waits_added": False,
         },
         "selection_or_default_changed": False,
