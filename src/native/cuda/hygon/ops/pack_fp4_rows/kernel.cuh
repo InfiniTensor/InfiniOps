@@ -36,6 +36,13 @@ __device__ inline unsigned Encode(float x, float s) {
 }
 
 template <int Group>
+__device__ inline float Decode(unsigned code, unsigned scale) {
+  const int m = code & 7;
+  float mag = m < 4 ? 0.5f * m : m < 6 ? float(m - 2) : float(2 * m - 8);
+  return (code & 8 ? -mag : mag) * Scale<Group>(scale);
+}
+
+template <int Group>
 __global__ void Pack(const __nv_bfloat16* data, const int* ids, uint8_t* packed,
                      int64_t numel, int width, int capacity) {
   const int stride = width / 2 + width / Group;
@@ -71,9 +78,7 @@ __global__ void Unpack(__nv_bfloat16* data, const int* ids,
       auto row = packed + int64_t(src) * stride;
       int col = i % width;
       unsigned code = (row[col / 2] >> (4 * (col & 1))) & 15;
-      const int m = code & 7;
-      float mag = m < 4 ? 0.5f * m : m < 6 ? float(m - 2) : float(2 * m - 8);
-      x = (code & 8 ? -mag : mag) * Scale<Group>(row[width / 2 + col / Group]);
+      x = Decode<Group>(code, row[width / 2 + col / Group]);
     }
     data[i] = Cast::Cast<__nv_bfloat16>(x);
   }
