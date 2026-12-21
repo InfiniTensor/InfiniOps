@@ -1,4 +1,6 @@
 {
+  "link_aliases": {"flash_attn_2_cuda.cpython-310-x86_64-linux-gnu.so": "flash_attn_2_cuda.so"},
+  "direct_libraries": ["libc10.so", "libc10_cuda.so", "libtorch_cpu.so", "libtorch_cuda.so", "flash_attn_2_cuda.so"],
   "generator": "Unix Makefiles",
   "cmake": {
     "BUILD_TESTING": "OFF",

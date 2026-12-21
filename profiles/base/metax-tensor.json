@@ -1,4 +1,5 @@
 {
+  "direct_libraries": ["libc10.so", "libc10_cuda.so", "libtorch_cpu.so", "libtorch_cuda.so", "libruntime_cu.so"],
   "generator": "Unix Makefiles",
   "cmake": {
     "BUILD_TESTING": "OFF",

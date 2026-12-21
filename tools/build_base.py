@@ -130,10 +130,15 @@ def dynamic_names(path, tag):
     return set(re.findall(r"\(" + tag + r"\)[^\n]*\[([^\]]+)\]", result.stdout))
 
 
-def verify_link_inputs(build, log, outputs, locked, *, required):
+def verify_link_inputs(build, log, outputs, locked, *, required, aliases=None):
     """Bind declared SHA-256 values to linker-resolved ELFs, not to -L search paths."""
+    aliases = aliases or {}
+    if not set(aliases.values()) <= required or not required <= locked.keys():
+        raise ValueError("All direct link inputs must be locked")
     def match(name):
         name = Path(name).name
+        if name in aliases:
+            return aliases[name]
         if name in locked:
             return name
         # Versioned SONAMEs (including toolkit symlinks) may differ from -l names.
@@ -288,7 +293,8 @@ def build(args, product, recipe):
     log = out / "sdk-link.log"
     traced_build(run, ["cmake", "--build", work, "-j", str(args.jobs)], log)
     linked = verify_link_inputs(work, log, [work / "libinfiniops.so"], verified,
-                                required={"libinfinirt.so"})
+                                required={"libinfinirt.so", *recipe.get("direct_libraries", [])},
+                                aliases=recipe.get("link_aliases"))
     run(["cmake", "--install", work])
     check_generated(sdk / "include/infini/ops", product)
     release = sdk / "share/InfiniOps/release"

@@ -125,6 +125,34 @@ class BaseProfiles(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "changed locked input"):
                 link("wrong")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "ELF product recipes require Linux")
+    def test_link_aliases_and_script_redirection(self):
+        alias, key = next(iter(base.read(base.recipe_file("metax/lm"))["link_aliases"].items()))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            good, other = root / "good", root / "other"
+            for i, path in enumerate((good, other)):
+                path.mkdir()
+                subprocess.run(["cc", "-fPIC", "-shared", "-x", "c", "-", "-o", path / alias],
+                               input=f"int value(void) {{return {i};}}", text=True, check=True)
+            product, log = root / "libconsumer.so", root / "trace"
+            locked = {key: base.digest(good / alias)}
+
+            def link(first):
+                command = ["cc", "-shared", "-fPIC", "-x", "c", "-", "-L", first, "-L", good,
+                           "-l:" + alias, "-o", product, base.trace_environment({})["LDFLAGS"]]
+                base.traced_build(subprocess.run, command, log, check=True, text=True,
+                                  input="extern int value(void); int run(void) { return value(); }")
+                return base.verify_link_inputs(root, log, [product], locked, required={key}, aliases={alias: key})
+
+            self.assertEqual(link(good), locked)
+            with self.assertRaisesRegex(ValueError, "changed locked input"):
+                link(other)
+            (other / alias).rename(other / "libredirect.so")
+            (other / alias).write_text(f"INPUT({other}/libredirect.so)")
+            with self.assertRaisesRegex(ValueError, "Missing actual link inputs"):
+                link(other)
+
     def test_frozen_products(self):
         lock = base.read(base.LOCK)
         self.assertEqual(lock["schema"], 1)
@@ -144,6 +172,9 @@ class BaseProfiles(unittest.TestCase):
                 self.assertEqual(product["framework_revision"], expected[kind])
                 recipe = base.read(base.recipe_file(name))
                 options = recipe["cmake"]
+                self.assertLessEqual(set(recipe.get("link_aliases", {}).values()),
+                                     set(recipe.get("direct_libraries", [])))
+                self.assertLessEqual(set(recipe.get("direct_libraries", [])), product["dependencies"].keys())
                 self.assertEqual(options["BUILD_TESTING"], "OFF")
                 self.assertEqual(options["INFINIOPS_ENABLE_LEGACY"], "ON")
                 self.assertEqual(options["INFINIOPS_PINNED_RT_SHA256"],
