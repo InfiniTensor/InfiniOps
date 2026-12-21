@@ -19,7 +19,7 @@ endfunction()
 
 function(_infiniops_create_provider_package)
   cmake_parse_arguments(PKG "" "NAME;ROOT;CUDA_RUNTIME"
-    "LANGUAGES;SOURCES;INCLUDE_DIRS;LINK_LIBRARIES;REQUIRES_CONTRACTS;PUBLIC_HEADERS" ${ARGN})
+    "LANGUAGES;SOURCES;INCLUDE_DIRS;LINK_LIBRARIES;REQUIRES_CONTRACTS;PUBLIC_HEADERS;PRIVATE_HEADERS" ${ARGN})
   if(PKG_UNPARSED_ARGUMENTS OR "CUDA_RUNTIME" IN_LIST PKG_KEYWORDS_MISSING_VALUES
       OR "PUBLIC_HEADERS" IN_LIST PKG_KEYWORDS_MISSING_VALUES
       OR "REQUIRES_CONTRACTS" IN_LIST PKG_KEYWORDS_MISSING_VALUES
@@ -53,6 +53,20 @@ function(_infiniops_create_provider_package)
       message(FATAL_ERROR "PUBLIC_HEADERS expects package-relative headers under include/: ${_header}")
     endif()
   endforeach()
+  # Lock-only inputs. Use paths relative to the package, including leading
+  # ../ for shared headers. Never add them to registration scans or installs.
+  set(_private_files "")
+  list(REMOVE_DUPLICATES PKG_PRIVATE_HEADERS)
+  foreach(_header IN LISTS PKG_PRIVATE_HEADERS)
+    if(NOT _header MATCHES "^([.][.]/)*([A-Za-z0-9_+-][A-Za-z0-9_.+ -]*/)*[A-Za-z0-9_+-][A-Za-z0-9_.+ -]*$"
+        OR NOT EXISTS "${_root}/${_header}" OR IS_DIRECTORY "${_root}/${_header}")
+      message(FATAL_ERROR "PRIVATE_HEADERS expects existing package-relative files: ${_header}")
+    endif()
+    # Match CMake's include path in Ninja's regeneration rule. Keep the
+    # original relative spelling in PKG_PRIVATE_HEADERS for the source lock.
+    get_filename_component(_private_file "${_root}/${_header}" ABSOLUTE)
+    list(APPEND _private_files "${_private_file}")
+  endforeach()
   if(PKG_SOURCES)
     set(_sources)
     foreach(_source IN LISTS PKG_SOURCES)
@@ -85,6 +99,7 @@ function(_infiniops_create_provider_package)
     INFINIOPS_PACKAGE_ID "${PKG_NAME}"
     INFINIOPS_PROVIDER_SOURCES "${_sources}" INFINIOPS_PACKAGE_ROOT "${_root}"
     INFINIOPS_PUBLIC_HEADERS "${PKG_PUBLIC_HEADERS}"
+    INFINIOPS_PRIVATE_HEADERS "${PKG_PRIVATE_HEADERS}"
     INFINIOPS_REQUIRED_CONTRACTS "${PKG_REQUIRES_CONTRACTS}")
   _infiniops_set_cuda_runtime(${_target} "${PKG_CUDA_RUNTIME}")
   target_compile_features(${_target} PRIVATE cxx_std_17)
@@ -102,14 +117,14 @@ function(_infiniops_create_provider_package)
   endif()
   target_link_libraries(${_target} PRIVATE ${PKG_LINK_LIBRARIES})
   set_property(GLOBAL APPEND PROPERTY INFINIOPS_PROVIDER_PACKAGE_TARGETS ${_target})
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_sources})
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_sources} ${_private_files})
 endfunction()
 
 # CUDA language initialization must occur at the caller's directory scope.
 # A function-local enable_language loses CMake CUDA rule variables on return.
 macro(infiniops_add_provider_package)
   cmake_parse_arguments(_INF_PKG "" "NAME;ROOT;CUDA_RUNTIME"
-    "LANGUAGES;SOURCES;INCLUDE_DIRS;LINK_LIBRARIES;REQUIRES_CONTRACTS;PUBLIC_HEADERS" ${ARGN})
+    "LANGUAGES;SOURCES;INCLUDE_DIRS;LINK_LIBRARIES;REQUIRES_CONTRACTS;PUBLIC_HEADERS;PRIVATE_HEADERS" ${ARGN})
   foreach(_language IN LISTS _INF_PKG_LANGUAGES)
     if(NOT _language STREQUAL "CXX" AND NOT _language STREQUAL "CUDA")
       message(FATAL_ERROR "Unsupported source package language: ${_language}")

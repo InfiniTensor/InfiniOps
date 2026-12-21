@@ -1,4 +1,4 @@
-# Registration-bearing translation units and helpers, independent of checkout
+# Translation units and declared private headers, independent of checkout
 # and build roots. Vendor header trees retain their own pinned-input manifests.
 set(INFINIOPS_EXPECTED_PROVIDER_LOCK "" CACHE FILEPATH "Compare selected sources against an installed providers.sha256")
 function(infiniops_write_provider_lock output)
@@ -17,6 +17,19 @@ function(infiniops_write_provider_lock output)
       file(SHA256 "${_file}" _digest)
       list(APPEND _records "${_digest}  package/${_id}/${_name}")
       list(APPEND _claimed "${_file}")
+    endforeach()
+    get_property(_headers TARGET ${_target} PROPERTY INFINIOPS_PRIVATE_HEADERS)
+    foreach(_header IN LISTS _headers)
+      file(SHA256 "${_root}/${_header}" _digest)
+      # Encode parent depth separately. Do not collapse shared paths to NAME
+      # or emit absolute paths / traversal components in the installed lock.
+      set(_name "${_header}")
+      set(_up 0)
+      while(_name MATCHES "^[.][.]/(.*)$")
+        set(_name "${CMAKE_MATCH_1}")
+        math(EXPR _up "${_up} + 1")
+      endwhile()
+      list(APPEND _records "${_digest}  private/${_id}/${_up}/${_name}")
     endforeach()
   endforeach()
   foreach(_file IN LISTS _provider_sources)

@@ -111,6 +111,8 @@ add_test(NAME sdk_verification_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_verify_sdk.py")
 add_test(NAME provider_package_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_provider_packages.py")
+add_test(NAME provider_private_headers COMMAND "${Python3_EXECUTABLE}" -B
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_provider_private_headers.py")
 add_test(NAME cuda_package_verification_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_verify_cuda_package.py")
 add_test(NAME sdk_abi_boundaries COMMAND "${Python3_EXECUTABLE}"
@@ -120,7 +122,7 @@ set(_abi_test_environment
 if(INFINIOPS_ENABLE_NVIDIA)
   list(APPEND _abi_test_environment "INFINIOPS_TEST_CUDA=${CMAKE_CUDA_COMPILER}")
 endif()
-set_tests_properties(sdk_abi_boundaries PROPERTIES ENVIRONMENT "${_abi_test_environment}")
+set_tests_properties(sdk_abi_boundaries provider_private_headers PROPERTIES ENVIRONMENT "${_abi_test_environment}")
 set_tests_properties(provider_package_boundaries PROPERTIES ENVIRONMENT
   "INFINIOPS_TEST_CMAKE=${CMAKE_COMMAND};INFINIOPS_TEST_CXX=${CMAKE_CXX_COMPILER};INFINIOPS_TEST_NINJA=${CMAKE_MAKE_PROGRAM}")
 include("${PROJECT_SOURCE_DIR}/testing/InfiniOpsTesting.cmake")
