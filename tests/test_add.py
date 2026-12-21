@@ -363,3 +363,24 @@ def test_bf16_add_alpha(device):
     torch.testing.assert_close(
         out.cpu(), torch.full_like(other.cpu(), 1 / 512), rtol=0, atol=0
     )
+
+
+@pytest.mark.parametrize("width,offset", [(3072, 0), (1032, 0), (1025, 0), (3072, 1)])
+@pytest.mark.parametrize("inplace", [False, True])
+def test_moore_bf16_row_bias(device, width, offset, inplace):
+    if device != "musa":
+        pytest.skip("Moore BF16 row bias")
+    shape = (2, 17, width)
+    count = 34 * width
+
+    def vector(size):
+        return torch.randn(size + offset, device=device, dtype=torch.bfloat16)[offset:]
+
+    x = vector(count).view(shape)
+    bias = vector(width)
+    original = bias.clone()
+    out = x if inplace else vector(count).view(shape)
+    ref = (x.float() + bias.float()).bfloat16()
+    infini.ops.add(x, bias, out, stream=get_stream(x.device), implementation_index=0)
+    torch.testing.assert_close(out, ref, rtol=0, atol=0)
+    torch.testing.assert_close(bias, original, rtol=0, atol=0)

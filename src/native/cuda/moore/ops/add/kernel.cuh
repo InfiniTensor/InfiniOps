@@ -16,6 +16,27 @@ __global__ void Contiguous(const T* input, const T* other, T* out, size_t size,
     out[index] = AddOp<Device::Type::kMoore>{alpha}(input[index], other[index]);
 }
 
+// Each aligned load or store covers eight BF16 columns. Read both
+// operands before the store so that the output may alias the full input.
+template <typename T>
+struct alignas(16) Pack {
+  T values[8];
+};
+template <typename T>
+__global__ void AddRowBias(const T* input, const T* bias, T* out,
+                           size_t width) {
+  const size_t column = blockIdx.x * blockDim.x + threadIdx.x;
+  if (column >= width) return;
+  const size_t offset = blockIdx.y * width + column;
+  auto x = reinterpret_cast<const Pack<T>*>(input)[offset];
+  const auto y = reinterpret_cast<const Pack<T>*>(bias)[column];
+#pragma unroll
+  for (int i = 0; i < 8; ++i) {
+    x.values[i] = AddOp<Device::Type::kMoore>{1.0}(x.values[i], y.values[i]);
+  }
+  reinterpret_cast<Pack<T>*>(out)[offset] = x;
+}
+
 template <typename T>
 __global__ void BroadcastRows(const T* input, const T* other, T* out,
                               size_t inner, size_t repeats,

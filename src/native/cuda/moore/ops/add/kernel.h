@@ -1,6 +1,8 @@
 #ifndef INFINI_OPS_MOORE_ADD_KERNEL_H_
 #define INFINI_OPS_MOORE_ADD_KERNEL_H_
 
+#include <cstdint>
+
 #include "kernel.cuh"
 #include "native/cuda/moore/caster.cuh"
 #include "native/cuda/moore/polyfills.cuh"
@@ -62,6 +64,22 @@ class Operator<Add, Device::Type::kMoore>
           const auto* y = static_cast<const T*>(other.data());
           auto* z = static_cast<T*>(out.data());
           auto stream = static_cast<musaStream_t>(stream_);
+          if constexpr (IsBFloat16<Device::Type::kMoore, T>) {
+            if (broadcast_rows_ && !broadcast_input_ && alpha == 1.0 &&
+                inner_ % 8 == 0 && repeats_ == output_size_ / inner_ &&
+                repeats_ <= 65535 && inner_ / 8 <= UINT32_MAX &&
+                ((reinterpret_cast<uintptr_t>(x) |
+                  reinterpret_cast<uintptr_t>(y) |
+                  reinterpret_cast<uintptr_t>(z)) %
+                     16 ==
+                 0)) {
+              const dim3 grid(utils::CeilDiv(inner_ / 8, size_t{128}),
+                              repeats_);
+              moore_add_detail::AddRowBias<<<grid, 128, 0, stream>>>(
+                  x, y, z, inner_ / 8);
+              return;
+            }
+          }
           if (contiguous_)
             moore_add_detail::Contiguous<<<
                 utils::CeilDiv(output_size_, size_t{256}), 256, 0, stream>>>(
