@@ -19,6 +19,7 @@ on:
           - moore
           - cambricon
           - ascend
+          - hygon
           - all
   push:
     branches: ["master"]
@@ -27,10 +28,10 @@ on:
 
 jobs:
   ci:
-    uses: InfiniTensor/ci/.github/workflows/infiniops-ci.yml@901566229509ac54f520210c6856bf163209f907
+    uses: InfiniTensor/ci/.github/workflows/infiniops-ci.yml@233bce5a61af88da89ee274d706198435c259440
     with:
       config_path: .github/ci_config.yml
-      ci_ref: 901566229509ac54f520210c6856bf163209f907
+      ci_ref: 233bce5a61af88da89ee274d706198435c259440
       max_parallel: 10
-      platform: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' && 'nvidia,iluvatar,metax,moore,cambricon,ascend' || inputs.platform) || 'nvidia,iluvatar,metax,moore,cambricon,ascend' }}
+      platform: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' && 'nvidia,iluvatar,metax,moore,cambricon,ascend,hygon' || inputs.platform) || 'nvidia,iluvatar,metax,moore,cambricon,ascend,hygon' }}
     secrets: inherit
