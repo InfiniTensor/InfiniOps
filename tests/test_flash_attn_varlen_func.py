@@ -1224,3 +1224,28 @@ def test_mars_paged_prefill_stream(device, implementation_index):
         )
         expected = torch.tensor([2, 4], dtype=q.dtype, device=device)
         torch.testing.assert_close(out, expected.view(2, 1, 1).expand_as(out))
+
+
+def test_moore_mate_varlen_reuses_module(device):
+    if device != "musa" or 16 not in infini.ops.FlashAttnVarlenFunc.active_implementation_indices(
+        device
+    ):
+        pytest.skip("requires Moore MATE")
+    q, k, v = torch.randn((3, 128, 8, 128), device=device, dtype=torch.bfloat16)
+    offsets = torch.tensor([0, 128], device=device, dtype=torch.int32)
+    out = torch.empty_like(q)
+    # First invocation runs the Python bootstrap. The next goes through TVM FFI.
+    for _ in range(2):
+        out.fill_(math.nan)
+        infini.ops.flash_attn_varlen_func(
+            q, k, v, offsets, offsets, None, None, 128, 128, 0.0, None, True,
+            (-1, -1), 0.0, False, False, out, None, None,
+            stream=get_stream(q.device), implementation_index=16,
+        )
+        reference = torch.nn.functional.scaled_dot_product_attention(
+            *(x.cpu().float().transpose(0, 1) for x in (q, k, v)), is_causal=True
+        )
+        torch.testing.assert_close(
+            out.cpu().float(), reference.transpose(0, 1), atol=0.02, rtol=0.02
+        )
+        v.neg_()

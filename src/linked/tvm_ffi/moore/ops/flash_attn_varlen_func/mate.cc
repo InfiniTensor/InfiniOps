@@ -178,7 +178,7 @@ void Operator<FlashAttnVarlenFunc, Device::Type::kMoore, 16>::Call(
           py::arg("lse") = at_lse, py::arg("out") = at_out,
           py::arg("cp_world_size") = 1, py::arg("cp_rank") = 0,
           py::arg("cp_tot_seqused_k") = py::none(), py::arg("only_qv") = false);
-      state.runtime_.Load(recorder.ForwardName(), recorder.CombineName());
+      state.runtime_.Load(recorder);
     } catch (const py::error_already_set& error) {
       TORCH_CHECK(false, "MATE flash_attn_varlen_func bootstrap failed: ",
                   error.what());
@@ -205,8 +205,7 @@ void Operator<FlashAttnVarlenFunc, Device::Type::kMoore, 16>::Call(
       C10<Device::Type::kMoore>::GetStreamFromExternal(stream_, device_index_)};
 
   const mate::detail::TvmAllocatorGuard allocator_guard{state.runtime_.Allocator()};
-  auto result = tvm::ffi::Function::InvokeExternC(
-      nullptr, state.runtime_.Forward().Entry(),
+  auto result = state.runtime_.InvokeForward(
       tvm::ffi::TensorView(dl_q.Get()), tvm::ffi::TensorView(dl_k.Get()),
       tvm::ffi::TensorView(dl_v.Get()), OptionalTensorView{},
       OptionalTensorView{}, OptionalTensorView{},

@@ -212,11 +212,25 @@ class ModuleRecorder {
     auto globals = fn.attr("__globals__").attr("copy")();
     globals["_fmha_fwd_combine"] = BindGlobals(combine, combine_globals);
     globals["_fmha_fwd_module"] =
-        RecordingLoader(globals["_fmha_fwd_module"], forward_names_, use_tme_load_k, single_stage);
+        RecordingLoader(globals["_fmha_fwd_module"], forward_names_, use_tme_load_k, single_stage, forward_args_);
     forward_ = BindGlobals(fn, globals);
   }
 
   const py::object& Forward() const { return forward_; }
+
+  // MATE 0.2.7 builds exist both with and without the trailing dry-run
+  // flag. Observe the actual call during bootstrap, outside graph capture.
+  bool HasDryRunFlag() const {
+    if (py::len(forward_args_) != 1) {
+      throw std::runtime_error("Expected one MATE forward invocation");
+    }
+    const auto count = forward_args_[0].cast<size_t>();
+    if (count != 37 && count != 38) {
+      throw std::runtime_error("Unsupported MATE forward argument count: " +
+                               std::to_string(count));
+    }
+    return count == 38;
+  }
 
   std::string ForwardName() const { return Name(forward_names_); }
 
@@ -242,8 +256,11 @@ class ModuleRecorder {
   }
 
   static py::object RecordingLoader(py::object loader, py::list names,
-                                    bool use_tme_load_k = false, bool single_stage = false) {
-    return py::cpp_function([loader, names, use_tme_load_k, single_stage](py::object config) mutable {
+                                    bool use_tme_load_k = false,
+                                    bool single_stage = false,
+                                    py::object arity = py::none()) {
+    return py::cpp_function([loader, names, use_tme_load_k, single_stage, arity](
+                                py::object config) mutable -> py::tuple {
       if (use_tme_load_k) {
         config = config.attr("copy")();
         config["use_lsu_load_k"] = false;
@@ -254,12 +271,23 @@ class ModuleRecorder {
       }
       py::tuple result = loader(config);
       names.append(result[0]);
-      return result;
+      if (arity.is_none()) return result;
+      py::object get = result[1].attr("get_function");
+      auto proxy = py::module_::import("types").attr("SimpleNamespace")();
+      proxy.attr("get_function") = py::cpp_function([get, arity](py::object name) {
+        py::object call = get(name);
+        return py::cpp_function([call, arity](py::args args) {
+          arity.attr("append")(args.size());
+          return call(*args);
+        });
+      });
+      return py::make_tuple(result[0], proxy);
     });
   }
 
   py::object forward_;
   py::list forward_names_;
+  py::list forward_args_;
   py::list combine_names_;
 };
 
@@ -267,8 +295,10 @@ class ModuleRecorder {
 
 class MateFmhaRuntime {
  public:
-  void Load(const std::string& forward_name,
-            const std::optional<std::string>& combine_name) {
+  void Load(const detail::ModuleRecorder& recorder) {
+    const auto forward_name = recorder.ForwardName();
+    const auto combine_name = recorder.CombineName();
+    has_dry_run_flag_ = recorder.HasDryRunFlag();
     py::module_::import("tvm_ffi");
     const auto capsule = py::module_::import("torch").attr("Tensor").attr(
         "__dlpack_c_exchange_api__");
@@ -285,6 +315,16 @@ class MateFmhaRuntime {
     if (combine_name.has_value()) combine_.Load(*combine_name);
   }
 
+  template <typename... Args>
+  auto InvokeForward(const Args&... args) {
+    static_assert(sizeof...(Args) == 37);
+    if (has_dry_run_flag_) {
+      return tvm::ffi::Function::InvokeExternC(nullptr, forward_.Entry(),
+                                               args..., false);
+    }
+    return tvm::ffi::Function::InvokeExternC(nullptr, forward_.Entry(), args...);
+  }
+
   detail::DlSymbol& Forward() { return forward_; }
 
   DLPackManagedTensorAllocator Allocator() const { return allocator_; }
@@ -294,6 +334,7 @@ class MateFmhaRuntime {
   }
 
  private:
+  bool has_dry_run_flag_{false};
   detail::DlSymbol forward_;
   detail::DlSymbol combine_;
   DLPackManagedTensorAllocator allocator_{nullptr};

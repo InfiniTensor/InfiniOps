@@ -270,7 +270,7 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
           py::arg("lse") = at_lse, py::arg("out") = at_out,
           py::arg("cp_world_size") = 1, py::arg("cp_rank") = 0,
           py::arg("cp_tot_seqused_k") = py::none(), py::arg("only_qv") = false);
-      runtime.Load(recorder.ForwardName(), recorder.CombineName());
+      runtime.Load(recorder);
     } catch (const py::error_already_set& error) {
       TORCH_CHECK(false, "MATE flash_attn_with_kvcache bootstrap failed: ",
                   error.what());
@@ -318,8 +318,7 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
       };
 
   const mate::detail::TvmAllocatorGuard allocator_guard{runtime.Allocator()};
-  auto result = tvm::ffi::Function::InvokeExternC(
-      nullptr, runtime.Forward().Entry(),
+  auto result = runtime.InvokeForward(
       tvm::ffi::TensorView(dl_q.Get()), tvm::ffi::TensorView(dl_k_cache.Get()),
       tvm::ffi::TensorView(dl_v_cache.Get()), optional_view(dl_k),
       optional_view(dl_v), OptionalTensorView{}, OptionalTensorView{},

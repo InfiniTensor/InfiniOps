@@ -1023,7 +1023,11 @@ def test_flash_attn_with_kvcache_moore_mha_decode(device):
     lengths = [127, 128, 129, 8192]
     seqlens = torch.tensor(lengths, dtype=torch.int32, device=device)
     expected = _reference_decode(q, key, value, lengths, table, scale=0.1)
-    for kwargs in ({}, {"implementation_index": 8}):
+    providers = [{}, {"implementation_index": 8}]
+    if 16 in infini.ops.FlashAttnWithKvcache.active_implementation_indices(device):
+        # The second call uses the cached TVM entry rather than Python.
+        providers.extend([{"implementation_index": 16}] * 2)
+    for kwargs in providers:
         buf = torch.full((4, 1, 9, 128), math.nan, dtype=q.dtype, device=device)
         out = buf[:, :, :8]
         infini.ops.flash_attn_with_kvcache(
