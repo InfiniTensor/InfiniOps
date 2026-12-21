@@ -69,6 +69,12 @@ def main(rt, work):
     assert (sdk / payload).read_bytes() == b"provider payload"
     run("cmake", "--install", build, "--prefix", conflict, expect="fresh prefix")
     assert not (conflict / payload).exists(), "provider runtime installed before preflight"
+    # Directory installs must not silently pick up new files after the link.
+    extra = build / "generated/include/extra.h"
+    extra.write_text("// added after the build\n")
+    run("cmake", "--install", build, "--prefix", conflict, expect="Rebuild InfiniOps")
+    assert not (conflict / payload).exists()
+    extra.unlink()
     # Contract IDs and package paths are stable across this header edit.
     rule = pkg / "include/acme/detail.h"
     saved = rule.read_bytes()
