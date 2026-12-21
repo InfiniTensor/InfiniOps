@@ -42,6 +42,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
         window_size[0] == -1 && (window_size[1] == -1 || window_size[1] == 0)) {
       splits_ = 16;
     }
+    const char* group = std::getenv("INFINIOPS_MARS_GROUPED_DECODE");
+    if (group && group[0] == '1' && !group[1] && splits_ == 16 &&
+        q.size(0) >= 4 && block_table->size(1) <= 32 && q.stride(2) == 128 &&
+        q.stride(0) % 4 == 0 && k_cache.IsContiguous() &&
+        v_cache.IsContiguous() && out.IsContiguous()) {
+      grouped_ = true;
+    }
   }
 
   static bool supports(const Tensor q, Tensor k_cache, Tensor v_cache,
@@ -104,6 +111,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
     const auto bytes = static_cast<std::size_t>(q_shape_[0]) *
                        static_cast<std::size_t>(q_shape_[1]) *
                        static_cast<std::size_t>(q_shape_[2]) * sizeof(float);
+    if (grouped_) return bytes * 128 * (128 + 1);
     if (splits_ == 1) return bytes;
     return Aligned(bytes) + Aligned(bytes * splits_) + bytes * splits_ * 128;
   }
@@ -141,6 +149,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
  private:
   static size_t Aligned(size_t n) { return (n + 255) & ~size_t(255); }
   int splits_ = 1;
+  bool grouped_ = false;
 };
 
 }  // namespace infini::ops

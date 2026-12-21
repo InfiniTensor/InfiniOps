@@ -1,3 +1,4 @@
+#include "native/cuda/mars/ops/flash_attn_with_kvcache/grouped.cuh"
 #include "native/cuda/mars/ops/flash_attn_with_kvcache/kernel.h"
 #include "native/cuda/mars/ops/flash_attn_workspace.h"
 
@@ -56,6 +57,26 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
   mars_flash_attn::LseWorkspace workspace(workspace_, workspace_size_in_bytes_,
                                           workspace_size_in_bytes(),
                                           mars_flash_attn::ToHcStream(stream_));
+  if (grouped_ && !((reinterpret_cast<uintptr_t>(q.data()) & 7) ||
+                    (reinterpret_cast<uintptr_t>(k_cache.data()) & 7) ||
+                    (reinterpret_cast<uintptr_t>(v_cache.data()) & 15) ||
+                    (reinterpret_cast<uintptr_t>(workspace.data()) & 15))) {
+    using mars_gqa::B;
+    auto stream = mars_flash_attn::ToHcStream(stream_);
+    const int batch = q.size(0);
+    auto* lse = static_cast<float*>(workspace.data());
+    auto* partial = lse + batch * 128 * 8;
+    auto* lengths = static_cast<const int*>(cache_seqlens->data());
+    mars_gqa::Tile<<<dim3(128, batch), 64, 0, stream>>>(
+        static_cast<const B*>(q.data()), static_cast<const B*>(k_cache.data()),
+        static_cast<const B*>(v_cache.data()), lengths,
+        static_cast<const int*>(block_table->data()), lse, partial, q.stride(0),
+        block_table->size(1),
+        mars_flash_attn::SoftmaxScaleOrDefault(softmax_scale, 128));
+    mars_gqa::Combine<<<dim3(8, batch), 128, 0, stream>>>(
+        static_cast<B*>(out.data()), lengths, lse, partial);
+    return;
+  }
   Tensor_t hc_q = mars_flash_attn::MakeHcTensor(q);
   Tensor_t hc_k_cache = mars_flash_attn::MakeHcTensor(k_cache);
   Tensor_t hc_v_cache = mars_flash_attn::MakeHcTensor(v_cache);
