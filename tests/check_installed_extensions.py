@@ -69,6 +69,14 @@ def main(rt, work):
     assert (sdk / payload).read_bytes() == b"provider payload"
     run("cmake", "--install", build, "--prefix", conflict, expect="fresh prefix")
     assert not (conflict / payload).exists(), "provider runtime installed before preflight"
+    # Contract IDs and package paths are stable across this header edit.
+    rule = pkg / "include/acme/detail.h"
+    saved = rule.read_bytes()
+    rule.write_bytes(saved + b"\n// edited header\n")
+    run(*config)
+    run("cmake", "--install", build, "--prefix", conflict, expect="Rebuild InfiniOps")
+    assert not (conflict / payload).exists()
+    rule.write_bytes(saved)
     # Changing only the package source must also invalidate the build receipt.
     impl = pkg / "providers/mul.cc"
     original = impl.read_bytes()

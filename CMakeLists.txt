@@ -135,10 +135,19 @@ if(NOT MSVC)
 endif()
 
 # Tie the installed index and source lock to the binary produced by this build.
+file(GLOB_RECURSE _sdk_public_inputs LIST_DIRECTORIES FALSE
+  "${PROJECT_SOURCE_DIR}/include/*" "${_generated}/include/*")
+if(INFINIOPS_ENABLE_LEGACY)
+  file(GLOB_RECURSE _legacy_inputs LIST_DIRECTORIES FALSE "${_legacy_include}/*")
+  list(APPEND _sdk_public_inputs ${_legacy_inputs})
+endif()
+foreach(_file IN LISTS _public_package_headers)
+  list(APPEND _sdk_public_inputs "${_public_include}/${_file}")
+endforeach()
 set(_check_script "${_generated}/CheckInstall-$<CONFIG>.cmake")
 configure_file(cmake/CheckInstall.cmake.in "${_generated}/CheckInstall.in" @ONLY)
 file(GENERATE OUTPUT "${_check_script}" INPUT "${_generated}/CheckInstall.in")
-set_property(TARGET infiniops APPEND PROPERTY LINK_DEPENDS
+set_property(TARGET infiniops APPEND PROPERTY LINK_DEPENDS ${_sdk_public_inputs}
   "${_generated}/contract-index.json" "${_generated}/providers.sha256" "${_generated}/CheckInstall.in")
 add_custom_command(TARGET infiniops POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -Dinfiniops_record_sdk=ON -P "${_check_script}" VERBATIM)
