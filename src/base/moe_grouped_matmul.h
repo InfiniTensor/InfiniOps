@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_BASE_MOE_GROUPED_MATMUL_H_
 #define INFINI_OPS_BASE_MOE_GROUPED_MATMUL_H_
 
+#define INFINI_OPS_HAS_MOE_GROUPED_MATMUL 1
 #include <optional>
 
 #include "operator.h"

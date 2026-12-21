@@ -58,5 +58,6 @@ provider accepts up to 256 routes. Its generated Python test entry is
 provider remains available for prefill, residual corrections and other shapes.
 
 The Qwen profile is `scripts/configs/ops_moore_qwen235.json`. Run
-`tests/test_moore_w8a8_moe_decode.py` on a Moore device after rebuilding
+`tests/test_moore_w8a8_moe_decode.py` and
+`tests/test_moore_silu_and_mul_per_block_quant.py` on a Moore device after rebuilding
 the native library and generated bindings.

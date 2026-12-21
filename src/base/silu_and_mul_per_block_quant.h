@@ -1,4 +1,5 @@
 #pragma once
+#define INFINI_OPS_HAS_SILU_AND_MUL_PER_BLOCK_QUANT 1
 #include "operator.h"
 namespace infini::ops {
 // vLLM silu_and_mul_per_block_quant with caller-allocated outputs.

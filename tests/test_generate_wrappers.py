@@ -1431,3 +1431,16 @@ def test_model_providers_are_not_framework_apis():
         ["moe_permute_fp8", "rms_norm"], []
     )
     assert '#ifdef INFINI_INTERNAL_V4\n#include "base/moe_permute_fp8.h"' in header
+
+
+def test_shared_moe_cpp_headers_survive_without_v4_macro():
+    gen = _load_generator_module()
+    shared = ["moe_grouped_matmul", "moe_init_routing_quant_v2_cumulative"]
+    for op in shared:
+        assert op in gen._MODEL_PROVIDERS
+        header = gen._generate_operator_call_instantiation_header([op], [])
+        assert f'#include "base/{op}.h"' in header
+        assert "INFINI_INTERNAL_V4" not in header
+    pruned = gen._generate_operator_call_instantiation_header(["moe_init_routing_quant_v2"], [])
+    assert "INFINI_INTERNAL_V4" in pruned
+    assert all(f'base/{op}.h' not in pruned for op in shared)

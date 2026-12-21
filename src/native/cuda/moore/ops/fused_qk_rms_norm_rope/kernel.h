@@ -16,6 +16,9 @@ struct CacheView {
   T* value_cache;
   ptrdiff_t stride;
   size_t capacity;
+  T* query_out;
+  T* key_out;
+  ptrdiff_t qo_stride, ko_stride, qo_head, ko_head;
 };
 template <class T, bool Store = false>
 __global__ void Fused(const int64_t* positions, T* q, T* k, const T* cosine,
@@ -46,8 +49,14 @@ __global__ void Fused(const int64_t* positions, T* q, T* k, const T* cosine,
   __syncthreads();
   const float other = values[t ^ 64];
   const T rotated = C::Cast<T>(t < 64 ? v * c - other * s : v * c + other * s);
-  row[t] = rotated;
-  if constexpr (Store) {
+  if constexpr (!Store) {
+    row[t] = rotated;
+  } else {
+    auto* dst =
+        query ? cache.query_out + token * cache.qo_stride + head * cache.qo_head
+              : cache.key_out + token * cache.ko_stride +
+                    (head - heads) * cache.ko_head;
+    dst[t] = rotated;
     if (!query) {
       const auto slot = cache.slots[token];
       if (slot >= 0 && static_cast<size_t>(slot) < cache.capacity) {

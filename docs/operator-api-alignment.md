@@ -17,6 +17,9 @@ This guide defines how InfiniOps operator APIs should be compared with and
 aligned to established open-source frameworks. It applies when adding a new
 operator and when auditing an existing operator under `src/base/`.
 
+Moore Qwen3 uses the [vLLM-MUSA QK cache-out contract](moore-qwen3.md)
+and the [vLLM SiLU block quantization contract](moore-w8a8.md).
+
 ## Select the Alignment Target
 
 Choose one named upstream interface before designing or reviewing the

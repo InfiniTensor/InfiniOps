@@ -1878,11 +1878,19 @@ def _generate_operator_call_instantiation_entries(operator):
     return declarations, definitions
 
 
+# These routing contracts are shared by Qwen and DeepSeek in C++. Keep
+# their Python bindings private for compatibility with existing callers.
+_V4_ONLY_CPP_PROVIDERS = _MODEL_PROVIDERS - {
+    "moe_grouped_matmul",
+    "moe_init_routing_quant_v2_cumulative",
+}
+
+
 def _generate_operator_call_instantiation_header(op_names, declarations):
     header_base_includes = "\n".join(
         (
             f'#ifdef INFINI_INTERNAL_V4\n#include "base/{op_name}.h"\n#endif'
-            if op_name in _MODEL_PROVIDERS
+            if op_name in _V4_ONLY_CPP_PROVIDERS
             else f'#include "base/{op_name}.h"'
         )
         for op_name in op_names
@@ -2520,7 +2528,7 @@ if __name__ == "__main__":
     call_instantiation_declarations = []
     for artifact in artifacts:
         declarations = artifact["call_instantiation_declarations"]
-        if artifact["op_name"] in _MODEL_PROVIDERS:
+        if artifact["op_name"] in _V4_ONLY_CPP_PROVIDERS:
             declarations = ["#ifdef INFINI_INTERNAL_V4", *declarations, "#endif"]
         call_instantiation_declarations.extend(declarations)
     use_monolithic_bindings = _use_monolithic_bindings()
