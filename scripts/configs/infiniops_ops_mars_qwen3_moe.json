@@ -38,6 +38,7 @@
   "fused_gated_delta_net_gating": {"public_api_only": true},
   "fused_qk_norm": {"public_api_only": true},
   "fused_qk_rms_norm": {"public_api_only": true},
+  "fused_qk_rms_norm_rope": {"implementations": [0]},
   "gelu": {"public_api_only": true},
   "gemm": {"implementations": "all"},
   "i8_gemm": {"public_api_only": true},

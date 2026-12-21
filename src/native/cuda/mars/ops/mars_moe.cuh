@@ -81,7 +81,12 @@ __global__ void Reduce(const B* x, B* out, int width, int top, int count) {
   if (i < count) {
     int j = (i / width) * width * top + i % width;
     float sum = 0;
-    for (int k = 0; k < top; ++k) sum += __bfloat162float(x[j + k * width]);
+    if (top == 8) {
+#pragma unroll
+      for (int k = 0; k < 8; k++) sum += __bfloat162float(x[j + k * width]);
+    } else {
+      for (int k = 0; k < top; ++k) sum += __bfloat162float(x[j + k * width]);
+    }
     out[i] = __float2bfloat16(sum);
   }
 }

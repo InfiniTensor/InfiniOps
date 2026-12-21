@@ -1,4 +1,5 @@
 #include "native/cuda/mars/ops/mars_moe.cuh"
+#include "native/cuda/mars/ops/moe_align_block_size/align.cuh"
 #include "native/cuda/mars/ops/w8a8_experts_infinilm/kernel.h"
 
 namespace infini::ops {
@@ -6,6 +7,41 @@ namespace {
 template <bool Gate>
 __global__ void Quantize(const B* src, signed char* dst, float* scales,
                          int width) {
+  if (width == (Gate ? 192 : 4096)) {
+    constexpr int items = Gate ? 1 : 16;
+    __shared__ float max_warp[8];
+    const int row = blockIdx.x, t = threadIdx.x;
+    const B* in = src + row * width * (Gate ? 2 : 1);
+    float v[items], mx = 0;
+#pragma unroll
+    for (int j = 0; j < items; j++) {
+      int i = t + j * 256;
+      float a = i < width ? __bfloat162float(in[i]) : 0;
+      if constexpr (Gate) {
+        if (i < width)
+          a = a / (1.f + expf(-a)) * __bfloat162float(in[width + i]);
+      }
+      v[j] = a;
+      mx = fmaxf(mx, fabsf(a));
+    }
+#pragma unroll
+    for (int j = 16; j; j >>= 1)
+      mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, j, 32));
+    if (!(t & 31)) max_warp[t / 32] = mx;
+    __syncthreads();
+#pragma unroll
+    for (int j = 0; j < 8; j++) mx = fmaxf(mx, max_warp[j]);
+    const float scale = mx > 0 ? mx / 127.f : 1.f;
+    if (!t) scales[row] = scale;
+#pragma unroll
+    for (int j = 0; j < items; j++) {
+      int i = t + j * 256;
+      if (i < width)
+        dst[row * width + i] = static_cast<signed char>(
+            nearbyintf(fminf(127.f, fmaxf(-127.f, v[j] / scale))));
+    }
+    return;
+  }
   __shared__ float maxima[256];
   const int row = blockIdx.x, t = threadIdx.x;
   src += row * width * (Gate ? 2 : 1);
@@ -73,12 +109,18 @@ void Operator<W8a8ExpertsInfinilm, Device::Type::kMars>::operator()(
     attr(HCTLASS_EX_DESC_A_SCALE_TYPE, HCTLASS_EX_DATATYPE_FP32);
     attr(HCTLASS_EX_DESC_B_SCALE_TYPE, HCTLASS_EX_DATATYPE_FP32);
     int tile = gemm.tile(top);
-    int capacity = pairs + e * (tile - 1);
+    int capacity = pairs + std::min(e, pairs) * (tile - 1);
     if (previous != tile) {
-      moe_align_block_size_detail::MoeAlignBlockSizeKernel<Device::Type::kMars>
-          <<<1, 256, e * sizeof(int), stream>>>(
-              static_cast<const int*>(ids.data()), nullptr, order, groups,
-              count, pairs, e, tile, capacity, (capacity + tile - 1) / tile, 0);
+      if (e == 128 && pairs <= (1 << 20)) {
+        mars_moe::Align128<<<1, 256, 0, stream>>>(
+            static_cast<const int*>(ids.data()), order, groups, count, pairs,
+            tile, capacity, (capacity + tile - 1) / tile);
+      } else {
+        moe_align_block_size_detail::MoeAlignBlockSizeKernel<
+            Device::Type::kMars><<<1, 256, e * sizeof(int), stream>>>(
+            static_cast<const int*>(ids.data()), nullptr, order, groups, count,
+            pairs, e, tile, capacity, (capacity + tile - 1) / tile, 0);
+      }
       previous = tile;
     }
     Owner<hctlassExFuseMoeDesc_t, hctlassExFuseMoeDescDestroy> desc;

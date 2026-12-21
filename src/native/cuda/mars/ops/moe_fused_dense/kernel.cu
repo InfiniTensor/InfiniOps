@@ -1,4 +1,5 @@
 #include "native/cuda/mars/ops/mars_moe.cuh"
+#include "native/cuda/mars/ops/moe_align_block_size/align.cuh"
 #include "native/cuda/mars/ops/moe_fused_dense/kernel.h"
 
 namespace infini::ops {
@@ -51,12 +52,18 @@ void Operator<MoeFusedDense, Device::Type::kMars>::operator()(
     Gemm gemm(pairs / top, w.size(1), w.size(2), e, top);
     int tile = gemm.tile(top);
     bool reuse = size_t(tile) == block_size;
-    int capacity = pairs + e * (tile - 1);
+    int capacity = pairs + std::min(e, pairs) * (tile - 1);
     if (!reuse && previous != tile) {
-      moe_align_block_size_detail::MoeAlignBlockSizeKernel<Device::Type::kMars>
-          <<<1, 256, e * sizeof(int), stream>>>(
-              static_cast<const int*>(ids.data()), nullptr, order, groups,
-              count, pairs, e, tile, capacity, (capacity + tile - 1) / tile, 0);
+      if (e == 128 && pairs <= (1 << 20)) {
+        mars_moe::Align128<<<1, 256, 0, stream>>>(
+            static_cast<const int*>(ids.data()), order, groups, count, pairs,
+            tile, capacity, (capacity + tile - 1) / tile);
+      } else {
+        moe_align_block_size_detail::MoeAlignBlockSizeKernel<
+            Device::Type::kMars><<<1, 256, e * sizeof(int), stream>>>(
+            static_cast<const int*>(ids.data()), nullptr, order, groups, count,
+            pairs, e, tile, capacity, (capacity + tile - 1) / tile, 0);
+      }
       previous = tile;
     }
     Owner<hctlassExFuseMoeDesc_t, hctlassExFuseMoeDescDestroy> desc;
