@@ -612,13 +612,20 @@ if(WITH_MOORE)
     if(NOT MOORE_ARCH STREQUAL "mp_31")
         set(_moore_ops "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/moore/ops")
         list(REMOVE_ITEM MOORE_SOURCES
+            "${_moore_gate_up}/packed.mu"
             "${_moore_ops}/fp8_moe_gemv/sqmma.mu")
         list(APPEND _excluded_implementation_headers
+            "${_moore_gate_up}/packed.h"
             "${_moore_ops}/fp8_moe_gemv/kernel.h"
             "${_moore_ops}/fp8_moe_gemv/sqmma.h"
             "${_moore_ops}/fp8_moe_shared_infinilm/kernel.h"
             "${_moore_ops}/sparse_indexer_topk/kernel.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/linked/tvm_ffi/moore/ops/fp8_mqa_logits/mate.h")
+    endif()
+
+    if(MOORE_ARCH STREQUAL "mp_31")
+        set_source_files_properties(packed_gate_up.cc PROPERTIES
+            COMPILE_DEFINITIONS INFINI_OPS_MOORE_PACKED_GATE_UP=1)
     endif()
 
     set_source_files_properties(${MOORE_SOURCES} PROPERTIES LANGUAGE CXX)
