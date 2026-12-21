@@ -1,6 +1,10 @@
 # AI PR Review
 
-InfiniOps uses `/ai-pr-review` as an opt-in GitHub Actions slash command. The review follows the repository root `REVIEW.md`, posts advisory findings on the pull request, and does not replace maintainer review, required approvals, or CI.
+Set the Actions variable `AI_REVIEW_AUTO_ENABLED=true` to review non-draft PRs opened by organization members and drafts marked ready by their authors or maintainers. A push alone does not trigger a review. Automatic runs skip previously reviewed PR heads. Manual commands remain available on drafts and bypass deduplication. The review follows the repository root `REVIEW.md`, posts advisory findings on the pull request, and does not replace maintainer review, required approvals, or CI.
+
+The repository token may see a private member as a collaborator. `AI_REVIEW_VERIFIED_MEMBER_IDS` can list space-separated numeric GitHub user IDs verified separately by an organization administrator. This is a static exception. Recheck the list when membership changes. Only include IDs suitable for public workflow logs. Other collaborators require a manual command.
+
+To pause automatic reviews, set `AI_REVIEW_AUTO_ENABLED=false`. This leaves the manual commands available.
 
 ## How it works
 
@@ -18,12 +22,12 @@ The command can also be rerun manually:
 
 For every invocation, the workflow:
 
-1. Adds an `eyes` reaction to the triggering comment.
+1. For manual commands, adds an `eyes` reaction to the triggering comment.
 2. Collects PR metadata, changed files, the diff, commits, issue comments, review comments, reviews, and check summaries through the GitHub REST API.
 3. Stores an immutable context artifact and records the PR head SHA observed at trigger time.
 4. Runs a read-only Codex review using the trusted review policy from the repository default branch and `REVIEW.md`.
 5. Submits a GitHub review with inline comments on validated changed lines. The reviewer selects lines from `context/inline_lines.json`. The publisher independently checks each selection against the captured patches. Review comments and summaries use Simplified Chinese. Code identifiers, paths and commands retain their original spelling. The review shows counts and a short verdict. Expand the details for unplaced findings, evidence gaps or an unusually long verdict.
-6. Adds a rocket reaction after successfully publishing the review. It skips publication when the PR head or base changes during the run.
+6. For manual commands, adds a rocket reaction after successfully publishing the review. It skips publication when the PR head or base changes during the run.
 
 If the workflow itself fails, it posts an infrastructure-failure comment. That failure is not a code-review conclusion.
 
@@ -83,21 +87,14 @@ with the full InfiniPlan Responses API URL, for example:
 https://infiniplan.example.com/v1/responses
 ```
 
-Add another repository variable for the Codex-compatible model name:
+Configure two model IDs and their reasoning efforts as repository variables. Both use the same Responses endpoint and API key.
 
-```text
-INFINIPLAN_MODEL
-```
+| Attempt | Model | Effort |
+| --- | --- | --- |
+| Primary | `INFINIPLAN_MODEL` | `INFINIPLAN_EFFORT` |
+| Fallback | `INFINIPLAN_FALLBACK_MODEL` | `INFINIPLAN_FALLBACK_EFFORT` |
 
-The exact value depends on the models exposed by InfiniPlan. The endpoint must implement the OpenAI-compatible Responses API; a Chat Completions-only endpoint is not sufficient for Codex. These values may be repository variables, or masked secrets if the endpoint/model configuration is private.
-
-Optionally add a repository variable named:
-
-```text
-INFINIPLAN_EFFORT
-```
-
-to configure Codex reasoning effort. For broad compatibility, use one of `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`; the selected model and InfiniPlan endpoint must also support the value. Leave the variable unset to use the workflow default, `high`.
+The primary and fallback run in separate read-only jobs. The primary Codex step has 25 minutes. The fallback retains a 60-minute limit for larger reviews. A failed model step or missing/invalid review JSON triggers one fallback attempt. A valid review with zero findings is a success. Capture, checkout, artifact and publication errors do not initiate a second review. A separate job publishes one validated result and identifies the configured model.
 
 ### 4. Workflow permissions
 
@@ -107,14 +104,15 @@ The repository-wide default can remain read-only. The workflow requests only the
 
 ```text
 contents: read
-pull-requests: write
+pull-requests: read
 issues: write
 checks: read
 ```
 
-for context capture, and:
+for context capture. Model jobs only need contents read access. Publication uses:
 
 ```text
+contents: read
 pull-requests: write
 issues: write
 ```
@@ -124,6 +122,8 @@ for submitting the advisory review and adding a reaction.
 The setting **Allow GitHub Actions to create and approve pull requests** is not needed. The workflow submits advisory reviews with the COMMENT event and adds reactions.
 
 ## Security boundary
+
+A permissions-free pull request workflow signals the default branch through `workflow_run`. The reviewer reads no artifacts or scripts from that run. It resolves the open PR from GitHub metadata and rechecks membership, draft status and SHA before capture.
 
 - The workflow, collector, publisher, prompt, and review policy come from the trusted default branch.
 - Pull-request text and code are treated as untrusted review data.

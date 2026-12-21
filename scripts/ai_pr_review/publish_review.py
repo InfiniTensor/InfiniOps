@@ -115,19 +115,28 @@ def publish(config: Config, head_sha: str, result: Path, comment_id: int) -> Non
     files = json.loads((config.output_dir / "files.json").read_text(encoding="utf-8"))
     review = build_review(_read_result(result), files, head_sha)
 
+    model = os.environ.get("REVIEW_MODEL")
+    if model:
+        role = "备用模型" if os.environ.get("IS_FALLBACK") == "true" else "首选模型"
+        review["body"] += f"\n\n{role} · `{model}`"
+
     pull_path = f"repos/{config.repo_slug}/pulls/{config.pr_number}"
     current = _request(config, pull_path)
     if (
-        current["head"]["sha"] != head_sha
+        current.get("state") != "open"
+        or (not comment_id and current.get("draft"))
+        or current["head"]["sha"] != head_sha
         or current["base"]["sha"] != snapshot["base"]["sha"]
         or current["base"]["ref"] != snapshot["base"]["ref"]
     ):
-        print("Skipped review publication because the PR head or base changed.")
+        print("Skipped review publication because the PR state, head or base changed.")
         return
 
     response = _request(config, f"{pull_path}/reviews", payload=review)
     print(f"Published advisory review {response['id']}.")
 
+    if not comment_id:
+        return
     reaction_path = f"repos/{config.repo_slug}/issues/comments/{comment_id}/reactions"
     _request(config, reaction_path, payload={"content": "rocket"})
 

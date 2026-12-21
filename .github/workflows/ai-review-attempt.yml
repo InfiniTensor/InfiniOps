@@ -1,0 +1,100 @@
+name: Run one AI review model
+on:
+  workflow_call:
+    inputs:
+      pr:
+        type: string
+        required: true
+      sha:
+        type: string
+        required: true
+      model:
+        type: string
+        required: true
+      effort:
+        type: string
+        required: true
+      slot:
+        type: string
+        required: true
+    secrets:
+      INFINIPLAN_API_KEY:
+        required: true
+    outputs:
+      status:
+        value: ${{ jobs.attempt.outputs.status }}
+
+permissions:
+  contents: read
+
+jobs:
+  attempt:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.slot == 'fallback' && 67 || 32 }}
+    outputs:
+      status: ${{ steps.validate.outputs.status }}
+    steps:
+      - name: Check out trusted review policy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Download PR snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ai-pr-review-context-${{ inputs.pr }}-${{ inputs.sha }}
+          path: context
+
+      - name: Check out PR head for read-only inspection
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+        with:
+          repository: ${{ github.repository }}
+          ref: refs/pull/${{ inputs.pr }}/head
+          path: pr-head
+          fetch-depth: 1
+          submodules: false
+          persist-credentials: false
+
+      - name: Verify immutable PR head
+        env:
+          HEAD_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          case "$HEAD_SHA" in ''|*[!0-9A-Fa-f]*) echo "::error::Invalid head SHA"; exit 1;; esac
+          test "$(git -C pr-head rev-parse HEAD)" = "$HEAD_SHA"
+          printf '%s\n' "$HEAD_SHA" > context/head.sha
+
+      - name: Run Codex review
+        id: infer
+        continue-on-error: true
+        timeout-minutes: ${{ inputs.slot == 'fallback' && 60 || 25 }}
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14.0
+        with:
+          openai-api-key: ${{ secrets.INFINIPLAN_API_KEY }}
+          responses-api-endpoint: ${{ vars.INFINIPLAN_RESPONSES_ENDPOINT }}
+          model: ${{ inputs.model }}
+          permission-profile: ":read-only"
+          working-directory: ${{ github.workspace }}
+          prompt-file: scripts/ai_pr_review/prompt.md
+          output-file: review.json
+          safety-strategy: drop-sudo
+          effort: ${{ inputs.effort }}
+
+      - name: Check review before handing off to publisher
+        id: validate
+        env:
+          OUTCOME: ${{ steps.infer.outcome }}
+          HEAD_SHA: ${{ inputs.sha }}
+        run: |
+          python scripts/ai_pr_review/validate_result.py
+
+      - name: Store validated review
+        if: steps.validate.outputs.status == 'valid'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: review-${{ inputs.slot }}-${{ github.run_attempt }}
+          path: review.json
+          retention-days: 7
+          if-no-files-found: error
