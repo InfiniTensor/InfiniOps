@@ -45,5 +45,5 @@ function(infiniops_attach_infinitensor_generated_bridge target)
     "${_infinitensor_generated_compat}/src/legacy_dispatch.cc")
   target_include_directories(${target} SYSTEM BEFORE PUBLIC
     $<BUILD_INTERFACE:${_infinitensor_generated_compat}/include>)
-  install(DIRECTORY "${_infinitensor_generated_compat}/include/" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  infiniops_install_headers("${_infinitensor_generated_compat}/include")
 endfunction()

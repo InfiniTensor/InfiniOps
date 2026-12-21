@@ -5,4 +5,4 @@ else()
 endif()
 target_include_directories(infiniops PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+infiniops_install_headers("${CMAKE_CURRENT_SOURCE_DIR}/include")

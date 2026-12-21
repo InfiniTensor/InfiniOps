@@ -142,6 +142,32 @@ endif()
     assert before == fingerprint()
     run("cmake", "--install", build, "--prefix", fresh)
     assert (fresh / "share/InfiniOps/providers.sha256").read_bytes() != lock.read_bytes()
+    # InfiniTensor hooks add headers and symbols without changing contract IDs.
+    if (ROOT / "legacy/infini_tensor/CMakeLists.txt").exists():
+        hooks = work / "hooks"
+        run(*config, "-DINFINIOPS_PACKAGE_PATHS=", "-DINFINIOPS_ENABLE_INFINITENSOR_ATEN_HOOKS=ON")
+        run("cmake", "--install", build, "--prefix", hooks, expect="Rebuild InfiniOps")
+        assert not hooks.exists()
+        run("cmake", "--build", build, "-j3")
+        run("cmake", "--install", build, "--prefix", fresh, expect="fresh prefix")
+        run("cmake", "--install", build, "--prefix", hooks)
+        test = work / "hook-client"
+        test.mkdir()
+        (test / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.18)
+project(HookClient LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(check main.cc)
+target_link_libraries(check PRIVATE InfiniOps::infiniops)
+""")
+        (test / "main.cc").write_text("""#include <infini/ops/graph_capture.h>
+int main() {
+  return infini::ops::BeginGraphCaptureMemory(infini::rt::Device(infini::rt::Device::Type::kCpu, 0), nullptr) ? 1 : 0;
+}
+""")
+        run("cmake", "-S", test, "-B", test / "build", "-G", "Ninja", f"-DCMAKE_PREFIX_PATH={hooks};{rt}")
+        run("cmake", "--build", test / "build")
+        run("cmake", "-E", "env", f"LD_LIBRARY_PATH={hooks}/lib:{rt}/lib",
+            test / "build" / ("check.exe" if os.name == "nt" else "check"))
     print("PASS package exports, rule dependencies, local defaults, explicit isolation and safe reinstall")
 
 

@@ -246,8 +246,7 @@ function(infiniops_attach_lm_compat target)
     include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/NvidiaProviders.cmake")
     infiniops_attach_fixed_lm_nvidia(${target} "${_package}")
   endif()
-  install(DIRECTORY "${INFINIOPS_LM_COMPAT_INCLUDE}/"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  infiniops_install_headers("${INFINIOPS_LM_COMPAT_INCLUDE}")
   install(DIRECTORY "${_package}/LICENSES/"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/InfiniOps")
   # The audit is inspectable; private adapters are deliberately not SDK headers.

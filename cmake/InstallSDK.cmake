@@ -30,8 +30,8 @@ foreach(_header IN LISTS _public_package_headers)
   get_filename_component(_subdir "${_header}" DIRECTORY)
   install(FILES "${_public_include}/${_header}" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_subdir}")
 endforeach()
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(DIRECTORY "${_generated}/include/" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+infiniops_install_headers("${CMAKE_CURRENT_SOURCE_DIR}/include")
+infiniops_install_headers("${_generated}/include")
 install(DIRECTORY "${_generated}/include/infini/ops/contracts/"
   DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/contracts
   FILES_MATCHING PATTERN "*.contract.json")
