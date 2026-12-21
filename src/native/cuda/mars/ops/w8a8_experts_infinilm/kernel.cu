@@ -136,7 +136,6 @@ void Operator<W8a8ExpertsInfinilm, Device::Type::kMars>::operator()(
   project(up, us, k, false);
   Quantize<true><<<pairs, 256, 0, stream>>>(tmp, codes, scales, m);
   project(down, ds, 1, true);
-  Reduce<<<(n * d + 255) / 256, 256, 0, stream>>>(
-      tmp, static_cast<B*>(out.data()), d, k, n * d);
+  ReduceExperts(tmp, static_cast<B*>(out.data()), n, d, k, stream);
 }
 }  // namespace infini::ops

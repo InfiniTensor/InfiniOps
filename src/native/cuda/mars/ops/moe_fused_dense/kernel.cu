@@ -79,7 +79,6 @@ void Operator<MoeFusedDense, Device::Type::kMars>::operator()(
   project(hidden.data(), w13, k, false);
   Activate<<<(pairs * m + 255) / 256, 256, 0, stream>>>(tmp, act, m, pairs * m);
   project(act, w2, 1, true);
-  Reduce<<<(n * d + 255) / 256, 256, 0, stream>>>(
-      tmp, static_cast<B*>(output.data()), d, k, n * d);
+  ReduceExperts(tmp, static_cast<B*>(output.data()), n, d, k, stream);
 }
 }  // namespace infini::ops

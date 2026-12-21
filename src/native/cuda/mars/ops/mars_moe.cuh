@@ -90,6 +90,41 @@ __global__ void Reduce(const B* x, B* out, int width, int top, int count) {
     out[i] = __float2bfloat16(sum);
   }
 }
+// Each lane reduces four adjacent BF16 output coordinates. Preserve
+// the scalar kernel's FP32 accumulation order for every coordinate.
+struct alignas(8) Pack4 {
+  B x[4];
+};
+__global__ void ReduceTop8(const Pack4* src, Pack4* dst) {
+  constexpr int width = 4096 / 4;
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  int start = i + (i / width) * 7 * width;
+  float acc[4] = {};
+#pragma unroll
+  for (int expert = 0; expert < 8; ++expert) {
+    Pack4 value = src[start + expert * width];
+#pragma unroll
+    for (int j = 0; j < 4; ++j) acc[j] += __bfloat162float(value.x[j]);
+  }
+  Pack4 out;
+#pragma unroll
+  for (int j = 0; j < 4; ++j) out.x[j] = __float2bfloat16(acc[j]);
+  dst[i] = out;
+}
+
+void ReduceExperts(const B* src, B* dst, int rows, int width, int top,
+                   hcStream_t stream) {
+  if (width == 4096 && top == 8 && rows >= 4 && rows <= 16 &&
+      (reinterpret_cast<uintptr_t>(src) | reinterpret_cast<uintptr_t>(dst)) %
+              alignof(Pack4) ==
+          0) {
+    ReduceTop8<<<rows * 8, 128, 0, stream>>>(
+        reinterpret_cast<const Pack4*>(src), reinterpret_cast<Pack4*>(dst));
+    return;
+  }
+  Reduce<<<(rows * width + 255) / 256, 256, 0, stream>>>(src, dst, width, top,
+                                                         rows * width);
+}
 size_t Align(size_t n) { return (n + 255) & ~size_t(255); }
 }  // namespace
 
