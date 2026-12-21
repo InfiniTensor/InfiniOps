@@ -4,7 +4,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream, cuda_family_platform
+from tests.utils import cuda_family_platform, get_stream
 
 if not hasattr(infini.ops, "FlashAttnWithKvcache"):
     pytest.skip(
@@ -1010,19 +1010,21 @@ def test_flash_attn_with_kvcache_mla_decode_requires_seqlens(
         )
 
 
-@pytest.mark.parametrize("pages", (1, 2, 8, 31, 32))
-def test_flash_attn_with_kvcache_moore_mha_decode(device, pages):
+@pytest.mark.parametrize(
+    "pages,batch", [(1, 4), (2, 4), (8, 4), (31, 4), (32, 4), (32, 16)]
+)
+def test_flash_attn_with_kvcache_moore_mha_decode(device, pages, batch):
     if device != "musa":
         pytest.skip("Moore BF16 paged MHA")
     # Non-contiguous query and output, partially used pages, non-linear mapping.
-    q = torch.randn((4, 1, 24, 128), device=device, dtype=torch.bfloat16)[:, :, :8]
+    q = torch.randn((batch, 1, 24, 128), device=device, dtype=torch.bfloat16)[:, :, :8]
     key = torch.randn((35, 256, 8, 128), device=device, dtype=q.dtype)
     value = torch.randn_like(key)
     table = torch.full((4, 32), -1, dtype=torch.int32, device=device)
     table[:3, 0] = torch.tensor([1, 0, 2], dtype=torch.int32, device=device)
     table[3] = torch.arange(34, 2, -1, device=device, dtype=torch.int32)
-    table = table[:, :pages].contiguous()
-    lengths = [127, 128, 129, pages * 256]
+    table = table[:, :pages].repeat(batch // 4, 1)
+    lengths = [127, 128, 129, pages * 256] * (batch // 4)
     seqlens = torch.tensor(lengths, dtype=torch.int32, device=device)
     expected = _reference_decode(q, key, value, lengths, table, scale=0.1)
     providers = [{}, {"implementation_index": 8}]
@@ -1030,7 +1032,7 @@ def test_flash_attn_with_kvcache_moore_mha_decode(device, pages):
         # The second call uses the cached TVM entry rather than Python.
         providers.extend([{"implementation_index": 16}] * 2)
     for kwargs in providers:
-        buf = torch.full((4, 1, 9, 128), math.nan, dtype=q.dtype, device=device)
+        buf = torch.full((batch, 1, 9, 128), math.nan, dtype=q.dtype, device=device)
         out = buf[:, :, :8]
         infini.ops.flash_attn_with_kvcache(
             q, key, value, None, None, None, None, seqlens, None, None, table,

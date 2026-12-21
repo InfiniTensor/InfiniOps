@@ -211,12 +211,17 @@ constexpr int kThreads = 256;
 struct alignas(16) Pack {
   BF x[8];
 };
+constexpr unsigned kFullGrid = 8 * kParts;
+template <unsigned Stride>
 __global__ void Compute(float* acc, float* mx, float* den, const BF* q,
                         const BF* k, const BF* v, const int* table,
                         const int* lens, float scale, int cols, int qs) {
   constexpr int G = kThreads / 16, N = kRows / G;
   int t = threadIdx.x, g = t / 16, l = t % 16;
-  const int z = blockIdx.x;
+  // Odd strides permute the full power-of-two grid without changing
+  // the split indices used by Merge or the reduction order.
+  static_assert(Stride % 2 == 1 && (kFullGrid & (kFullGrid - 1)) == 0);
+  const int z = Stride == 1 ? blockIdx.x : (blockIdx.x * Stride) % kFullGrid;
   const int h = (z / 2) % 8;
   const int s = z % 2 + (z / 16) * 2;
   const int b = blockIdx.y;
@@ -476,8 +481,15 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
               // Each column covers two 128-token splits for all eight heads.
               const unsigned tiles =
                   16 * std::max<size_t>(1, block_table_shape_[1]);
-              multi_head::Compute<<<dim3(tiles, grid.y), multi_head::kThreads,
-                                    0, stream>>>(
+              // Spread adjacent CTAs across heads and pages. Small batches
+              // benefit from a wider spread on mp_31. Partial grids keep
+              // their original order because their width can be arbitrary.
+              auto compute = multi_head::Compute<1>;
+              if (tiles == multi_head::kFullGrid) {
+                compute = grid.y <= 4 ? multi_head::Compute<33>
+                                      : multi_head::Compute<7>;
+              }
+              compute<<<dim3(tiles, grid.y), multi_head::kThreads, 0, stream>>>(
                   acc, maxima, sums, static_cast<const BF*>(q.data()),
                   static_cast<const BF*>(k_cache.data()),
                   static_cast<const BF*>(v_cache.data()),
