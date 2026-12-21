@@ -39,11 +39,14 @@ __device__ inline uint2 QuantizeVector(uint4 data, float& scale) {
   return make_uint2(bytes[0], bytes[1]);
 }
 
-template <int Threads, int Routes = 0>
+template <int Threads, int Routes = 0, int Vectors = Threads>
 __global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales,
                             const int* inverse = nullptr) {
   const int row = Routes == 1 ? blockIdx.x / 8 : blockIdx.x, t = threadIdx.x;
-  const uint4 data = x[row * Threads + t];
+  static_assert(Vectors > 0 && Vectors <= Threads);
+  // Pad the last warp with zeros for the row-wide maximum. All lanes must
+  // participate in the reduction, including lanes without an output vector.
+  const uint4 data = t < Vectors ? x[row * Vectors + t] : uint4{};
   float scale;
   const uint2 result = QuantizeVector<Threads>(data, scale);
   // During prefill each input is quantized once and sent to eight destinations.
@@ -53,7 +56,7 @@ __global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales,
     const int dst = Routes ? inverse[blockIdx.x * Routes + j] : row;
     if (dst >= 0) {
       if (!t) scales[dst] = scale;
-      packed[dst * Threads + t] = result;
+      if (t < Vectors) packed[dst * Vectors + t] = result;
     }
   }
 }

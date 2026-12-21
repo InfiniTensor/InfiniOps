@@ -54,7 +54,10 @@ class Operator<I8Gemm, Device::Type::kMoore> : public I8Gemm {
            const Tensor bs, const std::optional<Tensor> bias)
       : I8Gemm(c, a, as, b, bs, bias),
         handle_(c.device().index()),
-        use_run_lt_(c.dtype() == DataType::kBFloat16 && !bias),
+        use_run_lt_(c.dtype() == DataType::kBFloat16 &&
+                    (!bias || (c.size(0) <= 16 && c.size(1) == 3072 &&
+                               a.size(1) == 8192 && bias->stride(0) == 0 &&
+                               bias->stride(1) == 1))),
         scratch_offset_(use_run_lt_ ? 0
                                     : (c.numel() * sizeof(int32_t) + 255) &
                                           ~size_t(255)) {
@@ -74,6 +77,13 @@ class Operator<I8Gemm, Device::Type::kMoore> : public I8Gemm {
     gemm_.SetAlpha(1);
     gemm_.SetBeta(0);
     if (use_run_lt_) {
+      // RunLt takes a vector, whereas I8Gemm accepts a full matrix.
+      // Only a broadcast row can be represented without materialization.
+      if (bias) {
+        Check(gemm_.SetGamma(1));
+        Check(bias_.SetType(musa::dnn::Tensor::Type::BFLOAT16));
+        Check(bias_.SetNdInfo({int64_t(c.size(1))}));
+      }
       input_scale_.SetType(musa::dnn::Tensor::Type::FLOAT);
       input_scale_.SetAddr(as.data());
       Check(input_scale_.SetNdInfo({int64_t(c.size(0)), 1}));
@@ -115,7 +125,8 @@ class Operator<I8Gemm, Device::Type::kMoore> : public I8Gemm {
       input_scale_.SetAddr(as.data());
       weight_scale_.SetAddr(bs.data());
       Check(parameters_.SetScale(input_scale_, weight_scale_, empty_, empty_));
-      Check(gemm_.RunLt(handle_, result_, a_, b_, empty_, empty_, parameters_,
+      if (bias) Check(bias_.SetAddr(bias->data()));
+      Check(gemm_.RunLt(handle_, result_, a_, b_, empty_, bias_, parameters_,
                         memory));
       return;
     }
@@ -131,7 +142,7 @@ class Operator<I8Gemm, Device::Type::kMoore> : public I8Gemm {
 
  private:
   mutable musa::dnn::Handle handle_;
-  mutable musa::dnn::Tensor a_, b_, result_, input_scale_, weight_scale_;
+  mutable musa::dnn::Tensor a_, b_, result_, input_scale_, weight_scale_, bias_;
   musa::dnn::Tensor empty_;
   mutable musa::dnn::MatMulLtParam parameters_;
   musa::dnn::BatchMatMul gemm_;

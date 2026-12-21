@@ -46,3 +46,30 @@ def test_per_channel_quant_i8(device, width, dtype):
     )
     torch.testing.assert_close(scales.cpu(), reference_scale)
     torch.testing.assert_close(packed.cpu(), reference)
+
+
+@pytest.mark.parametrize("width", (3696, 8192))
+@pytest.mark.parametrize("rows", (1, 4, 16, 17))
+def test_moore_decode_quant(device, width, rows):
+    if device != "musa":
+        pytest.skip("Moore decode quantization")
+    x = torch.randn(rows, width, dtype=torch.bfloat16)
+    x[0].zero_()
+    if rows > 1:
+        x[1, -5:] = torch.tensor([0.5, -0.5, 1.5, -1.5, 127])
+    # Compare with the existing large-batch implementation, including tie
+    # rounding and the all-zero scale. Check all output bytes.
+    padded = torch.zeros(32, width, dtype=x.dtype)
+    padded[:rows] = x
+    data = padded.to(device)
+
+    def quantize(t):
+        codes = torch.empty_like(t, dtype=torch.int8)
+        scales = torch.empty(t.size(0), 1, device=device)
+        infini.ops.per_channel_quant_i8(t, codes, scales, stream=get_stream(t.device))
+        return codes.cpu(), scales.cpu()
+
+    expected = quantize(data)
+    actual = quantize(data[:rows])
+    for result, ref in zip(actual, expected):
+        torch.testing.assert_close(result, ref[:rows], rtol=0, atol=0)

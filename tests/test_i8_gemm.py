@@ -39,3 +39,27 @@ def test_i8_gemm_nz_bf16_scale(device, rows, accumulate):
         graph.replay()
         torch.npu.synchronize()
         torch.testing.assert_close(actual.cpu(), expected.cpu(), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("rows", (4, 16))
+def test_moore_decode_bias(device, rows):
+    if device != "musa":
+        pytest.skip("Moore scaled INT8 projection")
+    n, k = 3072, 8192
+    x = torch.randint(-127, 128, (rows, k), dtype=torch.int8)
+    w = torch.randint(-127, 128, (n, k), dtype=torch.int8)
+    xs = torch.rand(rows, 1) * 0.002
+    ws = torch.rand(n, 1) * 0.002
+    bias = torch.randn(rows, n, dtype=torch.bfloat16, device=device)
+    reference = (x.int() @ w.int().T).float() * xs * ws.T
+    out = torch.empty_like(bias)
+    x, w = x.to(device), w.to(device)
+    xs, ws = xs.to(device), ws.to(device)
+    for b in (bias[0].expand_as(bias), bias[-1].expand_as(bias)):
+        infini.ops.i8_gemm(out, x, xs, w.T, ws, b, stream=get_stream(out.device))
+        expected = (reference + b.cpu()).bfloat16()
+        torch.testing.assert_close(out.cpu(), expected, rtol=0.008, atol=0.001)
+    # A dense matrix cannot be passed to the vector-only bias epilogue.
+    # The generic int32 path needs a workspace supplied by the graph owner.
+    with pytest.raises(ValueError, match="requires caller workspace"):
+        infini.ops.i8_gemm(out, x, xs, w.T, ws, bias, stream=get_stream(out.device))

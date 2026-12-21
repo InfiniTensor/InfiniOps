@@ -91,6 +91,20 @@ void Launch(const void* input, int8_t* packed, float* scale, DataType dtype,
       reinterpret_cast<uintptr_t>(packed) % packed_alignment)
     throw std::invalid_argument(
         "Moore PerChannelQuantI8 requires aligned vectors");
+  // On small batches retain the whole activation row across the reduction.
+  // The two-pass kernel has better occupancy on large prefills.
+  if (dtype == DataType::kBFloat16 && rows <= 16 &&
+      (columns == 8192 || columns == 3696)) {
+    auto* src = static_cast<const uint4*>(input);
+    auto* dst = reinterpret_cast<uint2*>(packed);
+    if (columns == 8192)
+      QuantizeRow<1024><<<rows, 1024, 0, stream>>>(src, dst, scale);
+    else
+      QuantizeRow<512, 0, 3696 / 8><<<rows, 512, 0, stream>>>(src, dst, scale);
+    if (musaGetLastError() != musaSuccess)
+      throw std::runtime_error("Moore decode quantization launch failed");
+    return;
+  }
   if (dtype == DataType::kBFloat16 && columns == 1024) {
     QuantizeRow<128><<<rows, 128, 0, stream>>>(static_cast<const uint4*>(input),
                                                reinterpret_cast<uint2*>(packed),
