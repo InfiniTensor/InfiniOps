@@ -13,6 +13,7 @@ template <>
 class Operator<Embedding, Device::Type::kMars>
     : public CudaEmbedding<Runtime<Device::Type::kMars>> {
  public:
+  bool capture_safe() const override { return !max_norm_.has_value(); }
   using CudaEmbedding<Runtime<Device::Type::kMars>>::CudaEmbedding;
 };
 

@@ -71,13 +71,27 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
   const float scale = mars_flash_attn::SoftmaxScaleOrDefault(
       softmax_scale, static_cast<std::size_t>(q.size(3)));
 
-  // Map automatic splitting (0) to the single-split HPCC path.
+  Tensor_t partial_lse = nullptr, partial_out = nullptr;
+  if (splits_ > 1) {
+    const int rows = batch * heads;
+    auto* data =
+        static_cast<char*>(workspace.data()) + Aligned(rows * sizeof(float));
+    partial_lse = make_tensor4d(data, HCFLASHATTN_DATATYPE_FP32, splits_, batch,
+                                heads, 1, rows, heads, 1, 1);
+    data += Aligned(rows * splits_ * sizeof(float));
+    partial_out =
+        make_tensor5d(data, HCFLASHATTN_DATATYPE_FP32, splits_, batch, heads, 1,
+                      128, rows * 128, heads * 128, 128, 128, 1);
+  }
   const auto status = mha_fwd_kvcache(
       hc_q, hc_k_cache, hc_v_cache, nullptr, nullptr, hc_seqlens, nullptr,
       nullptr, nullptr, hc_block_table, nullptr, hc_softmax_lse, hc_out, scale,
       causal, static_cast<int>(window_size.at(0)),
       static_cast<int>(window_size.at(1)), rotary_interleaved,
-      mars_flash_attn::ToHcStream(stream_), 1, nullptr, nullptr, nullptr);
+      mars_flash_attn::ToHcStream(stream_), splits_, partial_lse, partial_out,
+      nullptr);
+  mars_flash_attn::ReleaseHcTensor(partial_out);
+  mars_flash_attn::ReleaseHcTensor(partial_lse);
 
   mars_flash_attn::ReleaseHcTensor(hc_softmax_lse);
   mars_flash_attn::ReleaseHcTensor(hc_block_table);

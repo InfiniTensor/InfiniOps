@@ -14,6 +14,7 @@ class Operator<TopkSoftmax, Device::Type::kMars, 0>
     : public CudaTopkSoftmax<Runtime<Device::Type::kMars>> {
  public:
   using CudaTopkSoftmax<Runtime<Device::Type::kMars>>::CudaTopkSoftmax;
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

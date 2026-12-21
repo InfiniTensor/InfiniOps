@@ -561,6 +561,7 @@ if(WITH_MARS)
         ${HPCC_RUNTIME_LIB}
         ${HPCC_DNN_LIB}
         ${HPCC_BLAS_LIB}
+        hctlassEx
         ${HPCC_OMP_LIB}
         ${HPCC_FLASH_ATTN_LIB}
     )

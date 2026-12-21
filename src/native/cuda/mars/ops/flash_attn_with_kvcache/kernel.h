@@ -13,6 +13,7 @@ template <>
 class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
     : public FlashAttnWithKvcache {
  public:
+  bool capture_safe() const override { return true; }
   Operator(const Tensor q, Tensor k_cache, Tensor v_cache,
            const std::optional<Tensor> k, const std::optional<Tensor> v,
            const std::optional<Tensor> rotary_cos,
@@ -32,6 +33,15 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
                              block_table, alibi_slopes, softmax_scale, causal,
                              window_size, softcap, rotary_interleaved,
                              num_splits, return_softmax_lse, out, softmax_lse) {
+    // Freeze the choice at preparation so replay always uses the same scratch.
+    const char* opt = std::getenv("INFINIOPS_MARS_SPLIT_KV");
+    if (opt && opt[0] == '1' && !opt[1] && num_splits == 0 &&
+        q.dtype() == DataType::kBFloat16 && q.size(0) <= 16 && q.size(1) == 1 &&
+        q.size(2) == 8 && q.size(3) == 128 && k_cache.size(1) == 256 &&
+        k_cache.size(2) == 1 && block_table && block_table->size(1) >= 16 &&
+        window_size[0] == -1 && (window_size[1] == -1 || window_size[1] == 0)) {
+      splits_ = 16;
+    }
   }
 
   static bool supports(const Tensor q, Tensor k_cache, Tensor v_cache,
@@ -91,9 +101,11 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
 
   std::size_t workspace_size_in_bytes() const override {
     if (q_shape_.size() < 3) return 0;
-    return static_cast<std::size_t>(q_shape_[0]) *
-           static_cast<std::size_t>(q_shape_[1]) *
-           static_cast<std::size_t>(q_shape_[2]) * sizeof(float);
+    const auto bytes = static_cast<std::size_t>(q_shape_[0]) *
+                       static_cast<std::size_t>(q_shape_[1]) *
+                       static_cast<std::size_t>(q_shape_[2]) * sizeof(float);
+    if (splits_ == 1) return bytes;
+    return Aligned(bytes) + Aligned(bytes * splits_) + bytes * splits_ * 128;
   }
 
   void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
@@ -125,6 +137,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
                   const bool rotary_interleaved, const int64_t num_splits,
                   const bool return_softmax_lse, Tensor out,
                   std::optional<Tensor> softmax_lse) const override;
+
+ private:
+  static size_t Aligned(size_t n) { return (n + 255) & ~size_t(255); }
+  int splits_ = 1;
 };
 
 }  // namespace infini::ops
