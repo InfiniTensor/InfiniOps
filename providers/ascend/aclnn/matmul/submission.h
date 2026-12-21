@@ -37,9 +37,9 @@ struct MatmulSubmission {
 
   static void rebind(aclOpExecutor *executor, const Tensors &tensors,
                      const Tensor &input, const Tensor &other, const Tensor &out) {
-    aclSetInputTensorAddr(executor, 0, tensors.input, const_cast<void *>(input.data()));
-    aclSetInputTensorAddr(executor, 1, tensors.other, const_cast<void *>(other.data()));
-    aclSetOutputTensorAddr(executor, 0, tensors.out, const_cast<void *>(out.data()));
+    detail::rebind_input(executor, 0, tensors.input, const_cast<void *>(input.data()));
+    detail::rebind_input(executor, 1, tensors.other, const_cast<void *>(other.data()));
+    detail::rebind_output(executor, 0, tensors.out, const_cast<void *>(out.data()));
   }
 
   void release_descriptors() noexcept {

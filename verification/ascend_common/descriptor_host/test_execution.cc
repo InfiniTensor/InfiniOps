@@ -34,7 +34,7 @@ template<bool Legacy, class Make, class Run> void exercise(const char *name, int
     if (std::string(name)=="softmax") require(attribute==3,"softmax axis frozen");
     if (std::string(name)=="matmul") {
       require(attribute == 1, "Matmul cube math type");
-      require(count("frozen_cache") == 6 && count("frozen_pool") == 2, "Matmul frozen backend hooks");
+      require(count("frozen_cache") == (Legacy ? 3 : 6) && count("frozen_pool") == 2, "Matmul frozen backend hooks");
     }
   }
   require(count("release")== (Legacy ? arity : 0),std::string(name)+" release policy");
@@ -48,11 +48,23 @@ template<class Make, class Run> void errors(Make make, Run run) {
   }
 }
 template<class Make, class Run> void legacy_errors(Make make, Run run, int arity) {
-  for (const char *kind : {"query","repeatable","execute","input0","output0"}) {
-    reset(); { auto plan=make();
-      if (std::string(kind)=="input0" || std::string(kind)=="output0") run(plan,(void*)10,false);
-      failure=kind; run(plan,(void*)11,true);
-      require(count("execute")== ((std::string(kind)=="input0" || std::string(kind)=="output0") ? 2 : 1), std::string(kind)+" unchecked");
+  for (std::string kind : {"bind_checked","query","null","repeatable","execute","raw","input0","input1","output0"}) {
+    if (arity == 2 && kind == "input1") continue;
+    const bool rebind = kind=="raw" || kind=="input0" || kind=="input1" || kind=="output0";
+    reset(); {
+      auto plan=make();
+      if (rebind) run(plan,(void*)10,false);
+      events.clear();
+      failure=kind;
+      throws([&]{run(plan,(void*)11,true);});
+      require(count("execute") == (kind=="execute" ? 1 : 0),kind+" submission count");
+      if (kind!="execute") require(!count("ensure"),kind+" used workspace");
+      if (kind=="query" || kind=="null") require(!count("repeatable"),kind+" published executor");
+      if (kind=="raw" || kind=="input0" || kind=="input1") require(!count("output0"),kind+" continued rebinding");
+      const auto after = events;
+      failure.clear();
+      throws([&]{run(plan,(void*)11,true);});
+      require(events==after,kind+" retried failed plan");
     }
     require(count("release")==arity, "legacy alive releases descriptors");
   }

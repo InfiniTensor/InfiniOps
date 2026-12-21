@@ -34,9 +34,9 @@ struct MulSubmissionFor {
 
   void rebind(aclOpExecutor *executor, const Tensors &tensors,
                const Tensor &x, const Tensor &other_view, const Tensor &y) const {
-    aclSetInputTensorAddr(executor, 0, tensors.input, const_cast<void *>(x.data()));
-    aclSetInputTensorAddr(executor, 1, tensors.other, const_cast<void *>(other_view.data()));
-    aclSetOutputTensorAddr(executor, 0, tensors.out, const_cast<void *>(y.data()));
+    detail::rebind_input(executor, 0, tensors.input, const_cast<void *>(x.data()));
+    detail::rebind_input(executor, 1, tensors.other, const_cast<void *>(other_view.data()));
+    detail::rebind_output(executor, 0, tensors.out, const_cast<void *>(y.data()));
   }
 
   void release_descriptors() { input.release(); other.release(); out.release(); }

@@ -20,6 +20,11 @@ inline int result(const char *name) { record(name); return failure == name; }
 inline aclTensorList *aclCreateTensorList(const aclTensor *const *, std::uint64_t) { record("list"); return failure == "list" ? nullptr : &tensor_list; }
 inline int aclDestroyTensorList(aclTensorList *) { return result("destroy_list"); }
 inline int aclSetAclOpExecutorRepeatable(aclOpExecutor *) { return result("repeatable"); }
+inline int aclSetRawTensorAddr(aclTensor *tensor, void *p) {
+  if (result("raw")) return 1;
+  tensor->address = p;
+  return 0;
+}
 inline int aclSetInputTensorAddr(aclOpExecutor *, int index, aclTensor *, void *p) {
   addresses.push_back(p); return result(index ? "input1" : "input0");
 }

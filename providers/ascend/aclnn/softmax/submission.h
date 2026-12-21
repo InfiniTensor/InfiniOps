@@ -34,8 +34,8 @@ struct SoftmaxSubmission {
 
   void rebind(aclOpExecutor *executor, const Tensors &tensors,
                const Tensor &x, const Tensor &y) const {
-    aclSetInputTensorAddr(executor, 0, tensors.input, const_cast<void *>(x.data()));
-    aclSetOutputTensorAddr(executor, 0, tensors.out, const_cast<void *>(y.data()));
+    detail::rebind_input(executor, 0, tensors.input, const_cast<void *>(x.data()));
+    detail::rebind_output(executor, 0, tensors.out, const_cast<void *>(y.data()));
   }
 
   void release_descriptors() { input.release(); out.release(); }
