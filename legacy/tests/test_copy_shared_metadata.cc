@@ -1,7 +1,12 @@
 #include "nvidia/cuda/copy/shared_metadata.h"
 #include <array>
 #include <cuda_runtime.h>
+#ifndef INFINIOPS_COPY_METADATA_ONLY
 #include <infini/ops.h>
+#endif
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -49,9 +54,13 @@ struct CountedBackend {
   }
 };
 struct ControlledEvents : infini::ops::nvidia::copy_metadata::EventApi {
-  inline static int created = 0, destroyed = 0, queries = 0;
-  inline static bool pending = false, fail_create = false, fail_record = false,
-                     fail_query = false;
+  inline static int created = 0, destroyed = 0, waits = 0;
+  inline static bool fail_create = false, fail_record = false, fail_wait = false;
+  inline static std::atomic<bool> completed{false};
+  static void CUDART_CB delay(void *) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    completed.store(true);
+  }
   static cudaError_t create(Event *event) {
     if (fail_create)
       return cudaErrorInvalidValue;
@@ -61,13 +70,13 @@ struct ControlledEvents : infini::ops::nvidia::copy_metadata::EventApi {
     return status;
   }
   static cudaError_t record(Event event) {
-    return fail_record ? cudaErrorInvalidValue : EventApi::record(event);
+    if (fail_record) return cudaErrorInvalidValue;
+    if (!fail_wait) check(cudaLaunchHostFunc(nullptr, delay, nullptr));
+    return EventApi::record(event);
   }
-  static cudaError_t query(Event event) {
-    ++queries;
-    if (fail_query)
-      return cudaErrorInvalidValue;
-    return pending ? cudaErrorNotReady : EventApi::query(event);
+  static cudaError_t wait(Event event) {
+    ++waits;
+    return fail_wait ? cudaErrorInvalidValue : EventApi::wait(event);
   }
   static cudaError_t destroy(Event event) {
     ++destroyed;
@@ -78,69 +87,36 @@ void publication_readiness() {
   using namespace infini::ops::nvidia::copy_metadata;
   std::vector<std::byte> bytes(64, std::byte{91});
   {
-    ControlledEvents::pending = true;
-    const auto before = CountedBackend::allocated;
     auto a = acquire<CountedBackend, ControlledEvents>(bytes);
-    require(CountedBackend::allocated == before + 1,
-            "creator allocated twice while its completion was pending");
+    require(ControlledEvents::completed.load() && ControlledEvents::waits == 1,
+            "creator saw unfinished metadata");
     auto b = acquire<CountedBackend, ControlledEvents>(bytes);
-    require(a != b && CountedBackend::allocated == before + 2,
-            "pending DMA was reused by another creator");
-    check(cudaStreamSynchronize(nullptr)); // Test setup, never SDK execution.
-    ControlledEvents::pending = false;
-    auto c = acquire<CountedBackend, ControlledEvents>(bytes);
-    require(c == b && CountedBackend::allocated == before + 2,
-            "completed DMA was not reused");
-    const auto queries = ControlledEvents::queries;
-    auto d = acquire<CountedBackend, ControlledEvents>(bytes);
-    require(d == c && ControlledEvents::queries == queries,
-            "known-complete resource still queried CUDA on every reuse");
+    require(a == b && ControlledEvents::waits == 1, "reuse waited or copied again");
+    ControlledEvents::completed = false;
+    auto c = acquire<CountedBackend, ControlledEvents, false>(bytes);
+    require(ControlledEvents::completed.load() && c != a && ControlledEvents::waits == 2,
+            "unshared metadata was not ready");
   }
-  for (int failure = 0; failure < 2; ++failure) {
+  for (int failure = 0; failure < 3; ++failure) {
     bytes.front() = std::byte(100 + failure);
     ControlledEvents::fail_create = failure == 0;
     ControlledEvents::fail_record = failure == 1;
+    ControlledEvents::fail_wait = failure == 2;
     bool rejected = false;
     try {
       auto bad = acquire<CountedBackend, ControlledEvents>(bytes);
     } catch (const std::runtime_error &e) {
-      const auto expected = failure == 0
-                                ? "CudaCopy metadata event creation failed"
-                                : "CudaCopy metadata event recording failed";
-      require(std::string(e.what()) == expected,
-              "wrong completion event failure");
+      const char *messages[] = {"CudaCopy metadata event creation failed",
+                                "CudaCopy metadata event recording failed",
+                                "CudaCopy metadata event wait failed"};
+      require(std::string(e.what()) == messages[failure], "wrong completion failure");
       rejected = true;
     }
-    ControlledEvents::fail_create = ControlledEvents::fail_record = false;
-    require(rejected &&
-                ControlledEvents::created == ControlledEvents::destroyed &&
+    ControlledEvents::fail_create = ControlledEvents::fail_record = ControlledEvents::fail_wait = false;
+    require(rejected && ControlledEvents::created == ControlledEvents::destroyed &&
                 CountedBackend::allocated == CountedBackend::freed,
             "failed publication leaked a device buffer or event");
   }
-  {
-    bytes.front() = std::byte{111};
-    auto a = acquire<CountedBackend, ControlledEvents>(bytes);
-    check(cudaStreamSynchronize(nullptr));
-    ControlledEvents::fail_query = true;
-    const auto before = CountedBackend::allocated;
-    bool rejected = false;
-    try {
-      auto invalid = acquire<CountedBackend, ControlledEvents>(bytes);
-    } catch (const std::runtime_error &e) {
-      require(std::string(e.what()) ==
-                  "CudaCopy metadata readiness query failed",
-              "wrong completion query failure");
-      rejected = true;
-    }
-    ControlledEvents::fail_query = false;
-    require(rejected && CountedBackend::allocated == before,
-            "completion error caused a hidden retry");
-    auto b = acquire<CountedBackend, ControlledEvents>(bytes);
-    require(a == b, "completion error invalidated an owned resource");
-  }
-  require(ControlledEvents::created == ControlledEvents::destroyed &&
-              CountedBackend::allocated == CountedBackend::freed,
-          "completion publication resources leaked");
 }
 void descriptor_ownership() {
   using namespace infini::ops::nvidia::copy_metadata;
@@ -221,6 +197,7 @@ void descriptor_ownership() {
           "retry resource leaked");
 }
 
+#ifndef INFINIOPS_COPY_METADATA_ONLY
 void public_graphs(bool transpose_output) {
   float *x[2], *y[2];
   for (int i = 0; i < 2; ++i) {
@@ -240,8 +217,6 @@ void public_graphs(bool transpose_output) {
   auto config = Copy::DefaultConfig(Device::Type::kNvidia);
   std::unique_ptr<Operator<Copy>> operators[2];
   operators[0] = Copy::Make(config, in0, true, out0);
-  check(
-      cudaStreamSynchronize(nullptr)); // Make reuse eligibility deterministic.
   operators[1] = Copy::Make(config, in1, true, out1);
   require(operators[0]->capture_safe() && operators[1]->capture_safe(),
           "Copy capture capability changed");
@@ -319,17 +294,21 @@ void public_graphs(bool transpose_output) {
   check(cudaFree(x[1]));
   check(cudaFree(y[1]));
 }
+#endif
 int main() {
   try {
     check(cudaSetDevice(0));
     check(cudaFree(nullptr));
     descriptor_ownership();
     publication_readiness();
+    std::cout << "PASS descriptor ownership, delayed publication, hot reuse and errors\n";
+#ifndef INFINIOPS_COPY_METADATA_ONLY
     public_graphs(false);
     public_graphs(true);
     std::cout << "PASS Copy descriptor contexts/devices/ownership/failures and "
-                 "nonblocking publication, concurrent Graphs and 20 "
+                 "concurrent Graphs and 20 "
                  "surviving-Graph replays\n";
+#endif
     return 0;
   } catch (const std::exception &e) {
     std::cerr << "FAIL shared Copy metadata: " << e.what() << '\n';

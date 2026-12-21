@@ -12,5 +12,7 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_COPY_PINNED_OPS}"
 infiniops_add_provider_package(NAME nvidia_cuda_copy ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS movement/copy
   SOURCES copy.cu LANGUAGES CXX CUDA
+  PRIVATE_HEADERS shared_metadata.h native-source.sha256
+    ../../../common/weak_resource_cache.h ../../../common/cuda_style/copy/submission.h
   INCLUDE_DIRS "${_nvidia_copy_native}" "${CMAKE_CURRENT_LIST_DIR}/../../.."
   LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)

@@ -7,6 +7,7 @@
 
 #include "../cuda_device_fixture.h"
 
+#include <cuda.h>
 #include <cstdint>
 #include <iostream>
 #include <string_view>
@@ -74,6 +75,37 @@ void run_case(const Context &context, const Context &rebound,
   std::cout << std::dec << '\n';
 }
 
+void check_context(const Context &context) {
+  Buffer input({1, 2}), output({0, 0, 0, 0});
+  Tensor x(input.data.get(), {1, 2}, DataType::kFloat32, context.device);
+  Tensor y(output.data.get(), {2, 2}, DataType::kFloat32, context.device);
+  auto plan = functional::prepare_copy(context, x, y, {});
+  auto rejects = [&](const Context &other) {
+    try {
+      plan.run(other, {x, y});
+    } catch (const std::invalid_argument &) {
+      return true;
+    }
+    return false;
+  };
+  CUcontext primary{}, second{};
+  require(cuCtxGetCurrent(&primary) == CUDA_SUCCESS && primary &&
+          cuCtxCreate(&second, 0, 0) == CUDA_SUCCESS, "cannot create secondary context");
+  CUstream foreign{};
+  require(cuStreamCreate(&foreign, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS, "foreign stream");
+  Context other{context.device};
+  other.stream = foreign;
+  const bool wrong_context = rejects(other);
+  require(cuCtxSetCurrent(primary) == CUDA_SUCCESS, "restore primary");
+  const bool wrong_stream = rejects(other);
+  const bool selectable = bool(sdk::global_registry().can_prepare<Contract>(other, {x, y}, {}));
+  require(cuCtxDestroy(second) == CUDA_SUCCESS, "destroy secondary context");
+  require(wrong_context && wrong_stream && !selectable, "Copy accepted a foreign stream or context");
+  plan.run(context, {x, y});
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(context.stream)));
+  require(output.read() == std::vector<float>({1, 2, 1, 2}), "rejected rebind damaged the original plan");
+}
+
 void check_alias(const Context &context) {
   const auto stream = static_cast<cudaStream_t>(context.stream);
   Buffer data({1, 2, 3});
@@ -117,6 +149,7 @@ int main(int argc, char **argv) {
     rebound.stream = second.handle;
 #include "cases.inc"
     check_alias(context);
+    check_context(context);
     std::cout << "NVIDIA_COPY_DEVICE_PASS\n";
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

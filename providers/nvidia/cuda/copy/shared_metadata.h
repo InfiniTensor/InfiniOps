@@ -1,6 +1,6 @@
 #pragma once
 
-#include <atomic>
+#include <stdexcept>
 #include <cuda.h>
 #include <cuda_runtime_api.h>
 #include <exception>
@@ -20,36 +20,55 @@ struct EventApi {
     return cudaEventCreateWithFlags(event, cudaEventDisableTiming);
   }
   static auto record(Event event) { return cudaEventRecord(event, nullptr); }
-  static auto query(Event event) { return cudaEventQuery(event); }
+  static auto wait(Event event) { return cudaEventSynchronize(event); }
   static auto destroy(Event event) { return cudaEventDestroy(event); }
 };
+
+// Finish only the cold upload before publishing the resource. A pageable
+// cudaMemcpy may return early, and a nonblocking stream (including capture)
+// has no implicit dependency on that upload. No waits occur on hit or replay.
 template <class Events> class INFINIOPS_INTERNAL Completion {
 public:
-  void record() {
+  void finish() {
     if (Events::create(&event_) != cudaSuccess)
       throw std::runtime_error("CudaCopy metadata event creation failed");
     if (Events::record(event_) != cudaSuccess)
       throw std::runtime_error("CudaCopy metadata event recording failed");
+    if (Events::wait(event_) != cudaSuccess)
+      throw std::runtime_error("CudaCopy metadata event wait failed");
   }
   ~Completion() {
     if (event_ && Events::destroy(event_) != cudaSuccess)
       std::terminate();
   }
-  bool ready() const {
-    if (complete_.load(std::memory_order_acquire))
-      return true;
-    const auto status = Events::query(event_);
-    if (status == cudaErrorNotReady)
-      return false;
-    if (status != cudaSuccess)
-      throw std::runtime_error("CudaCopy metadata readiness query failed");
-    complete_.store(true, std::memory_order_release);
-    return true;
-  }
 
 private:
   typename Events::Event event_ = nullptr;
-  mutable std::atomic<bool> complete_{false};
+};
+
+struct Owner {
+  CUcontext context = nullptr;
+  unsigned long long identity = 0;
+
+  static Owner current() {
+    Owner result;
+    if (cuCtxGetCurrent(&result.context) != CUDA_SUCCESS || !result.context ||
+        cuCtxGetId(result.context, &result.identity) != CUDA_SUCCESS)
+      throw std::runtime_error("NVIDIA Copy requires a current CUDA context");
+    return result;
+  }
+
+  static bool accepts(CUstream stream, CUcontext current) {
+    CUcontext actual = nullptr;
+    return current && (!stream || stream == CU_STREAM_LEGACY || stream == CU_STREAM_PER_THREAD ||
+                       (cuStreamGetCtx(stream, &actual) == CUDA_SUCCESS && actual == current));
+  }
+
+  void validate(CUstream stream) const {
+    const auto now = current();
+    if (context != now.context || identity != now.identity || !accepts(stream, now.context))
+      throw std::invalid_argument("NVIDIA Copy context or stream does not belong to this plan");
+  }
 };
 
 // Only immutable shape/stride bytes are shared. Tensor addresses, stream,
@@ -65,17 +84,9 @@ public:
     if (Backend::Memcpy(data_, bytes.data(), bytes.size(),
                         Backend::kMemcpyHostToDevice) != Backend::kSuccess)
       throw std::runtime_error("CudaCopy metadata copy failed");
-    if (owner_) {
-      // A pageable H2D cudaMemcpy can return before device DMA completes.
-      // Record completion on the same default stream. Reuse only queries it;
-      // preparation and execution introduce no device/stream/event waits.
-      completion_ = std::make_unique<Completion<Events>>();
-      completion_->record();
-    }
+    Completion<Events>{}.finish();
   }
   ~Resource() {
-    if (!owner_)
-      return; // Unidentifiable preparation keeps the original buffer protocol.
     CUcontext current = nullptr;
     unsigned long long identity = 0;
     if (cuCtxGetCurrent(&current) != CUDA_SUCCESS ||
@@ -84,7 +95,6 @@ public:
     const bool changed = current != owner_;
     if (changed && cuCtxPushCurrent(owner_) != CUDA_SUCCESS)
       std::terminate();
-    completion_.reset();
     buffer_.reset();
     if (changed) {
       CUcontext popped = nullptr;
@@ -93,62 +103,36 @@ public:
     }
   }
   std::byte *data() const { return data_; }
-  bool ready_for_reuse() const { return completion_ && completion_->ready(); }
 
 private:
   CUcontext owner_;
   unsigned long long identity_;
   std::unique_ptr<CudaDeviceBuffer<Backend>> buffer_;
-  std::unique_ptr<Completion<Events>> completion_;
   std::byte *data_ = nullptr;
 };
 
-template <class Backend, class Events = EventApi>
+template <class Backend, class Events = EventApi, bool Shared = true>
 INFINIOPS_INTERNAL std::shared_ptr<Resource<Backend, Events>>
 acquire(const std::vector<std::byte> &bytes) {
-  CUcontext context = nullptr;
-  unsigned long long identity = 0;
-  // cuCtxGetId identifies a context for the life of this CUDA process. A
-  // device ordinal or a reused context pointer alone is not a valid key.
-  if (cuCtxGetCurrent(&context) != CUDA_SUCCESS || !context ||
-      cuCtxGetId(context, &identity) != CUDA_SUCCESS)
-    return std::make_shared<Resource<Backend, Events>>(bytes, nullptr, 0);
+  const auto owner = Owner::current();
+  const auto create = [&] {
+    return std::make_shared<Resource<Backend, Events>>(bytes, owner.context, owner.identity);
+  };
+  if constexpr (!Shared)
+    return create();
   using Key = std::pair<unsigned long long, std::vector<std::byte>>;
-  static prepared_resources::WeakResourceCache<Key, Resource<Backend, Events>>
-      index;
-  return index.acquire(
-      Key{identity, bytes},
-      [&] {
-        return std::make_shared<Resource<Backend, Events>>(bytes, context,
-                                                           identity);
-      },
-      [](const auto &resource) { return resource.ready_for_reuse(); });
+  static prepared_resources::WeakResourceCache<Key, Resource<Backend, Events>> index;
+  return index.acquire(Key{owner.identity, bytes}, create);
 }
 
-template <class Backend, bool Shared> class DescriptorStorage;
-
-template <class Backend> class DescriptorStorage<Backend, true> {
+template <class Backend, bool Shared> class DescriptorStorage {
 public:
   std::byte *upload(const std::vector<std::byte> &bytes) {
-    resource_ = acquire<Backend>(bytes);
+    resource_ = acquire<Backend, EventApi, Shared>(bytes);
     return resource_->data();
   }
 
 private:
   std::shared_ptr<Resource<Backend>> resource_;
-};
-
-template <class Backend> class DescriptorStorage<Backend, false> {
-public:
-  std::byte *upload(const std::vector<std::byte> &bytes) {
-    auto *data = buffer_.Allocate(bytes.size());
-    if (Backend::Memcpy(data, bytes.data(), bytes.size(),
-                        Backend::kMemcpyHostToDevice) != Backend::kSuccess)
-      throw std::runtime_error("CudaCopy metadata copy failed");
-    return data;
-  }
-
-private:
-  CudaDeviceBuffer<Backend> buffer_;
 };
 } // namespace infini::ops::nvidia::copy_metadata

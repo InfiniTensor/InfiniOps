@@ -27,10 +27,12 @@ public:
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
+    owner_.validate(static_cast<CUstream>(context.stream));
     submission_.run(static_cast<Backend::Stream>(context.stream), args.input, args.out);
   }
 
 private:
+  const nvidia::copy_metadata::Owner owner_ = nvidia::copy_metadata::Owner::current();
   cuda_style::CopySubmission<Backend, Metadata> submission_;
 };
 
@@ -52,6 +54,10 @@ void register_copy(sdk::Registry &registry) {
         if (Backend::GetDevice(&current) != Backend::kSuccess || current < 0 ||
             context.device.index() != current)
           return Support::No("NVIDIA Copy requires its owning device");
+        CUcontext owner = nullptr;
+        if (cuCtxGetCurrent(&owner) != CUDA_SUCCESS ||
+            !nvidia::copy_metadata::Owner::accepts(static_cast<CUstream>(context.stream), owner))
+          return Support::No("NVIDIA Copy requires a stream in the current CUDA context");
         return Support::Yes();
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {

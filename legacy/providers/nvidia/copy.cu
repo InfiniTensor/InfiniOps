@@ -21,10 +21,12 @@ public:
   bool capture_safe() const override { return true; }
 
   void operator()(const Tensor input, bool, Tensor out) const override {
+    owner_.validate(static_cast<CUstream>(stream_));
     submission_.run(static_cast<Backend::Stream>(stream_), input, out);
   }
 
 private:
+  const nvidia::copy_metadata::Owner owner_ = nvidia::copy_metadata::Owner::current();
   cuda_style::CopySubmission<Backend, Metadata> submission_;
 };
 } // namespace
