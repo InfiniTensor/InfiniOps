@@ -22,20 +22,36 @@ __device__ __forceinline__ void* Swizzle(BF* p) {
   const auto addr = __cvta_generic_to_shared(p);
   return __cvta_shared_to_generic(addr ^ ((addr >> 4) & 0xf0));
 }
-// Give adjacent CTAs all four 64-token splits of a page, then advance
-// to the next request. This keeps each page local without serializing
-// the work for batches whose requests have different sequence lengths.
-constexpr unsigned kBatchGroup = 8;
-constexpr unsigned kPageSplits = 4;
+// Interleave half pages from four requests. Adjacent CTAs stay on
+// the same page while requests of different lengths can progress together.
+constexpr unsigned kBatchGroup = 4;
+constexpr unsigned kAdjacentSplits = 2;
+
+__device__ __forceinline__ void LoadValueTile(BF (*tile)[64], const BF* v,
+                                              int len, int r, int lane) {
+  using Shared = __attribute__((address_space(3))) void*;
+  using Global = __attribute__((address_space(1))) const void*;
+#pragma unroll
+  for (int j = 0; j < 4; ++j) {
+    const int tok = r + 16 * j;
+    const auto addr = __cvta_generic_to_shared(&tile[tok][lane * 8]);
+    auto* dest = __cvta_shared_to_generic(addr ^ ((addr >> 3) & 0xe0));
+    const int src = min(tok, len - 1);
+    __musa_memcpy_g2s((Shared)dest, (Global)(v + src * 128 + lane * 8), 16,
+                      128);
+  }
+}
+
 __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
                         const BF* keys, const BF* values, const int* table,
                         const int* lens, float scale, int cols, int qs,
                         size_t ks, size_t vs, unsigned batches) {
   const unsigned batch =
-      blockIdx.y * kBatchGroup + (blockIdx.x / kPageSplits) % kBatchGroup;
+      blockIdx.y * kBatchGroup + (blockIdx.x / kAdjacentSplits) % kBatchGroup;
   if (batch >= batches) return;
-  const int s = blockIdx.x % kPageSplits +
-                (blockIdx.x / (kPageSplits * kBatchGroup)) * kPageSplits;
+  const int s =
+      blockIdx.x % kAdjacentSplits +
+      (blockIdx.x / (kAdjacentSplits * kBatchGroup)) * kAdjacentSplits;
   const int len = min(64, lens[batch] - s * 64);
   if (len <= 0 || s / 4 >= cols) return;
   const int page = table[batch * cols + s / 4];
@@ -91,6 +107,9 @@ __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
 #pragma unroll
   for (int d = 4; d; d /= 2)
     maximum = fmaxf(maximum, __shfl_xor_sync(0xffffffff, maximum, d, 8));
+  // K is no longer needed. Overlap the first V read into its shared
+  // tile with exponentiation, the row sum and the probability stores.
+  LoadValueTile(b, v, len, r, lane);
   float sum = 0;
 #pragma unroll
   for (int j = 0; j < 8; ++j) {
@@ -110,15 +129,7 @@ __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
   db.desc_ = (__cvta_generic_to_shared(b) & 0x3ffffu) | (5u << 18) | (2u << 21);
 #pragma unroll
   for (int i = 0; i < 2; ++i) {
-#pragma unroll
-    for (int j = 0; j < 4; ++j) {
-      int tok = r + 16 * j;
-      auto addr = __cvta_generic_to_shared(&b[tok][lane * 8]);
-      auto* dest = __cvta_shared_to_generic(addr ^ ((addr >> 3) & 0xe0));
-      const int src = min(tok, len - 1);
-      __musa_memcpy_g2s((Shared)dest,
-                        (Global)(v + src * 128 + i * 64 + lane * 8), 16, 128);
-    }
+    if (i == 1) LoadValueTile(b, v + 64, len, r, lane);
     __musa_memcpy_g2s_wait();
     __syncthreads();
     Frag dot{};
@@ -135,7 +146,7 @@ __global__ void Compute(float* acc, float* mx, float* denom, const BF* q,
                                    j * 32) = v4;
       }
     }
-    __syncthreads();
+    if (i == 0) __syncthreads();
   }
 }
 __global__ void Merge(BF* out, const int* lens, const float* acc,
