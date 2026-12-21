@@ -1,8 +1,14 @@
 # AI PR Review
 
-Set the Actions variable `AI_REVIEW_AUTO_ENABLED=true` to review non-draft PRs opened by organization members and drafts marked ready by their authors or maintainers. A push alone does not trigger a review. Automatic runs skip previously reviewed PR heads. Manual commands remain available on drafts and bypass deduplication. The review follows the repository root `REVIEW.md`, posts advisory findings on the pull request, and does not replace maintainer review, required approvals, or CI.
+Set `AI_REVIEW_AUTO_ENABLED=true` to request a review when a non-draft PR opens or a draft becomes ready for review. The trusted workflow checks the PR author's current GitHub association, even when someone else marks the PR ready.
 
-The repository token may see a private member as a collaborator. `AI_REVIEW_VERIFIED_MEMBER_IDS` can list space-separated numeric GitHub user IDs verified separately by an organization administrator. This is a static exception. Recheck the list when membership changes. Only include IDs suitable for public workflow logs. Other collaborators require a manual command.
+| GitHub association | Automatic review of the author's PR | Manual commands by the commenter |
+| --- | --- | --- |
+| `OWNER`, `MEMBER`, `COLLABORATOR` | Yes | Yes |
+| `CONTRIBUTOR` | Yes | No |
+| `FIRST_TIMER`, `FIRST_TIME_CONTRIBUTOR`, `NONE`, or unknown | No | No |
+
+Returning external contributors are eligible for automatic review. A push alone does not trigger a review. Automatic runs skip bots and previously reviewed PR heads. Authorized manual commands remain available on drafts and bypass deduplication. Reviews follow `REVIEW.md` and are advisory.
 
 To pause automatic reviews, set `AI_REVIEW_AUTO_ENABLED=false`. This leaves the manual commands available.
 
@@ -123,7 +129,7 @@ The setting **Allow GitHub Actions to create and approve pull requests** is not 
 
 ## Security boundary
 
-A permissions-free pull request workflow signals the default branch through `workflow_run`. The reviewer reads no artifacts or scripts from that run. It resolves the open PR from GitHub metadata and rechecks membership, draft status and SHA before capture.
+A permissions-free pull request workflow signals the default branch through `workflow_run`. The reviewer reads no artifacts or scripts from that run. It resolves the open PR from GitHub metadata and rechecks the author association, draft status and SHA before capture.
 
 - The workflow, collector, publisher, prompt, and review policy come from the trusted default branch.
 - Pull-request text and code are treated as untrusted review data.

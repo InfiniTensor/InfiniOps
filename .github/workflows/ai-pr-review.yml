@@ -48,7 +48,6 @@ jobs:
       - name: Check eligibility and previous reviews
         id: pr
         env:
-          VERIFIED_MEMBER_IDS: ${{ vars.AI_REVIEW_VERIFIED_MEMBER_IDS }}
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/ai_pr_review/select_review.py
 
