@@ -1,0 +1,17 @@
+name: Member review request
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    if: >-
+      github.event.pull_request.user.type == 'User' &&
+      !github.event.pull_request.draft
+    steps:
+      - run: echo "Review eligibility will be checked on the default branch."

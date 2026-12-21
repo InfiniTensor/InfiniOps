@@ -1,120 +1,59 @@
 name: AI PR Review
+run-name: AI PR Review for PR ${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number }}
 
-# Slash-command review for InfiniOps.
-#
-# Trigger model:
-#   /ai-pr-review             -> review the PR head at trigger time
-#   /ai-pr-review --recheck   -> rerun after a false-positive correction
-#
-# The workflow runs from the repository default branch. Pull-request content is
-# collected through the REST API and treated strictly as untrusted data. This
-# job never executes contributor code and never evaluates PR text in a shell.
 on:
   issue_comment:
     types: [created]
+  workflow_run:
+    workflows: ["Member review request"]
+    types: [completed]
 
-# Keep all permissions at zero by default. Each job grants only what it uses.
 permissions: {}
 
-env:
-  REVIEW_COMMAND: "/ai-pr-review"
+# Serialize the whole review, including publication. Unrelated issue comments
+# must never cancel an active review or replace its pending run.
+concurrency:
+  group: ai-review-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || (github.event.issue.pull_request && (github.event.comment.body == '/ai-pr-review' || github.event.comment.body == '/ai-pr-review --recheck') && github.event.issue.number) || format('ignore-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
   capture:
-    name: Capture PR context
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       vars.AI_REVIEW_AUTO_ENABLED == 'true' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.path == '.github/workflows/member-review-request.yml') ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+       (github.event.comment.body == '/ai-pr-review' || github.event.comment.body == '/ai-pr-review --recheck'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
       issues: write
       checks: read
-    # Put concurrency on the job, not the workflow: a workflow-level group is
-    # acquired before this condition is evaluated and an unrelated comment
-    # could otherwise cancel an active review.
-    concurrency:
-      group: ai-pr-review-capture-${{ github.event.issue.number }}
-      cancel-in-progress: true
-    if: >-
-      github.event.issue.pull_request &&
-      github.event.comment.author_association != 'NONE' &&
-      (github.event.comment.body == '/ai-pr-review' || github.event.comment.body == '/ai-pr-review --recheck')
     outputs:
       pr_number: ${{ steps.pr.outputs.number }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
-      authorized: ${{ steps.guard.outputs.authorized }}
-      comment_id: ${{ github.event.comment.id }}
+      run: ${{ steps.pr.outputs.run }}
     steps:
-      - name: Guard command and actor
-        id: guard
-        env:
-          COMMENT_BODY: ${{ github.event.comment.body }}
-          ASSOCIATION: ${{ github.event.comment.author_association }}
-          ACTOR: ${{ github.actor }}
-          COMMAND: ${{ env.REVIEW_COMMAND }}
-        run: |
-          set -euo pipefail
-          # All expanded values are GitHub-generated scalars. PR-controlled text
-          # is passed only as an environment variable and compared as data.
-          case "$ASSOCIATION" in
-            OWNER|MEMBER|COLLABORATOR) ;;
-            *)
-              echo "::error::Only repository maintainers/collaborators may run ${COMMAND}."
-              exit 1
-              ;;
-          esac
-          normalized="$(printf '%s' "$COMMENT_BODY" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-          if [ "$normalized" != "$COMMAND" ] && [ "$normalized" != "${COMMAND} --recheck" ]; then
-            echo "::error::Unsupported review command."
-            exit 1
-          fi
-
-          echo "authorized=true" >> "$GITHUB_OUTPUT"
-
-      - name: Add in-progress reaction
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          COMMENT_ID: ${{ github.event.comment.id }}
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --request POST \
-            --header "Authorization: Bearer $GITHUB_TOKEN" \
-            --header "Accept: application/vnd.github+json" \
-            --header "X-GitHub-Api-Version: 2022-11-28" \
-            --header "Content-Type: application/json" \
-            --data '{"content":"eyes"}' \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions"
-
-      - name: Resolve pull request
-        id: pr
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: |
-          set -euo pipefail
-          response="$(
-            curl --fail --silent --show-error --request GET \
-              --header "Authorization: Bearer $GITHUB_TOKEN" \
-              --header "Accept: application/vnd.github+json" \
-              --header "X-GitHub-Api-Version: 2022-11-28" \
-              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls/$ISSUE_NUMBER"
-          )"
-          number="$(printf '%s' "$response" | jq -e '.number')"
-          sha="$(printf '%s' "$response" | jq -r -e '.head.sha')"
-          case "$number" in ''|*[!0-9]*) echo "::error::Invalid PR number"; exit 1;; esac
-          case "$sha" in ''|*[!0-9A-Fa-f]*) echo "::error::Invalid head SHA"; exit 1;; esac
-          {
-            echo "number=$number"
-            echo "head_sha=$sha"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Check out trusted review policy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: Check eligibility and previous reviews
+        id: pr
+        env:
+          VERIFIED_MEMBER_IDS: ${{ vars.AI_REVIEW_VERIFIED_MEMBER_IDS }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/ai_pr_review/select_review.py
+
       - name: Collect read-only PR context
+        if: steps.pr.outputs.run == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
@@ -130,32 +69,65 @@ jobs:
             --output "$OUTPUT_DIR"
 
       - name: Store immutable snapshot
+        if: steps.pr.outputs.run == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ai-pr-review-context-${{ github.event.issue.number }}-${{ steps.pr.outputs.head_sha }}
+          name: ai-pr-review-context-${{ steps.pr.outputs.number }}-${{ steps.pr.outputs.head_sha }}
           path: context
           retention-days: 7
           if-no-files-found: error
 
-  review:
-    name: Run advisory review
+  primary:
     needs: capture
+    if: needs.capture.outputs.run == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ai-review-attempt.yml
+    with:
+      pr: ${{ needs.capture.outputs.pr_number }}
+      sha: ${{ needs.capture.outputs.head_sha }}
+      slot: primary
+      model: ${{ vars.INFINIPLAN_MODEL }}
+      effort: ${{ vars.INFINIPLAN_EFFORT }}
+    secrets:
+      INFINIPLAN_API_KEY: ${{ secrets.INFINIPLAN_API_KEY }}
+
+  fallback:
+    needs: [capture, primary]
+    if: needs.primary.outputs.status == 'retry'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ai-review-attempt.yml
+    with:
+      pr: ${{ needs.capture.outputs.pr_number }}
+      sha: ${{ needs.capture.outputs.head_sha }}
+      slot: fallback
+      model: ${{ vars.INFINIPLAN_FALLBACK_MODEL }}
+      effort: ${{ vars.INFINIPLAN_FALLBACK_EFFORT }}
+    secrets:
+      INFINIPLAN_API_KEY: ${{ secrets.INFINIPLAN_API_KEY }}
+
+  publish:
+    needs: [capture, primary, fallback]
+    if: >-
+      !cancelled() && needs.capture.outputs.run == 'true' &&
+      needs.primary.result == 'success' &&
+      (needs.primary.outputs.status == 'valid' || needs.fallback.result == 'success')
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
       issues: write
-    concurrency:
-      group: ai-pr-review-${{ needs.capture.outputs.pr_number }}
-      cancel-in-progress: true
     steps:
+      - name: Require a valid result
+        if: needs.primary.outputs.status != 'valid' && needs.fallback.outputs.status != 'valid'
+        run: exit 1
       - name: Check out trusted review policy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 0
 
       - name: Download PR snapshot
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -163,55 +135,26 @@ jobs:
           name: ai-pr-review-context-${{ needs.capture.outputs.pr_number }}-${{ needs.capture.outputs.head_sha }}
           path: context
 
-      - name: Check out PR head for read-only inspection
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+      - name: Download selected review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          repository: ${{ github.repository }}
-          ref: refs/pull/${{ needs.capture.outputs.pr_number }}/head
-          path: pr-head
-          fetch-depth: 1
-          submodules: false
-          persist-credentials: false
+          name: review-${{ needs.primary.outputs.status == 'valid' && 'primary' || 'fallback' }}-${{ github.run_attempt }}
 
-      - name: Verify immutable PR head
-        env:
-          HEAD_SHA: ${{ needs.capture.outputs.head_sha }}
-        run: |
-          set -euo pipefail
-          case "$HEAD_SHA" in ''|*[!0-9A-Fa-f]*) echo "::error::Invalid head SHA"; exit 1;; esac
-          test "$(git -C pr-head rev-parse HEAD)" = "$HEAD_SHA"
-          printf '%s\n' "$HEAD_SHA" > context/head.sha
-
-      - name: Run Codex review
-        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14.0
-        with:
-          openai-api-key: ${{ secrets.INFINIPLAN_API_KEY }}
-          responses-api-endpoint: ${{ vars.INFINIPLAN_RESPONSES_ENDPOINT }}
-          model: ${{ vars.INFINIPLAN_MODEL }}
-          permission-profile: ":read-only"
-          working-directory: ${{ github.workspace }}
-          prompt-file: scripts/ai_pr_review/prompt.md
-          output-file: review.json
-          safety-strategy: drop-sudo
-          effort: ${{ vars.INFINIPLAN_EFFORT || 'high' }}
-
-      - name: Publish advisory review
+      - name: Publish one advisory review
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.capture.outputs.pr_number }}
           HEAD_SHA: ${{ needs.capture.outputs.head_sha }}
-          COMMENT_ID: ${{ needs.capture.outputs.comment_id }}
+          COMMENT_ID: ${{ github.event.comment.id || '0' }}
+          REVIEW_MODEL: ${{ needs.primary.outputs.status == 'valid' && vars.INFINIPLAN_MODEL || vars.INFINIPLAN_FALLBACK_MODEL }}
+          IS_FALLBACK: ${{ needs.primary.outputs.status != 'valid' }}
         run: |
-          set -euo pipefail
-          python "$GITHUB_WORKSPACE/scripts/ai_pr_review/publish_review.py" \
-            --pr "$PR_NUMBER" \
-            --head-sha "$HEAD_SHA" \
-            --comment-id "$COMMENT_ID"
+          python scripts/ai_pr_review/publish_review.py --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" --comment-id "$COMMENT_ID"
 
   report_failure:
     name: Report review failure
-    needs: [capture, review]
-    if: failure() && needs.capture.outputs.authorized == 'true'
+    needs: [capture, primary, fallback, publish]
+    if: failure() && needs.capture.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -220,10 +163,10 @@ jobs:
     steps:
       - name: Comment on PR
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.capture.outputs.pr_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-            --body "AI PR Review failed. See $RUN_URL . This is an infrastructure failure, not a code review conclusion."
+            --body "AI 审查运行失败，请查看 $RUN_URL 。"
