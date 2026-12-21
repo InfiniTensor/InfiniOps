@@ -5,6 +5,7 @@ import torch
 
 pytest.importorskip("torch_musa")
 import infini.ops as ops
+
 from tests.utils import get_stream
 
 pytestmark = pytest.mark.skipif(not torch.musa.is_available(), reason="MUSA required")
@@ -21,7 +22,9 @@ def test_moore_silu_and_mul_per_block_quant_qwen(rows, dispatch):
     x[-1, 0] = 512
     y = torch.empty((rows, 192), device=dev, dtype=torch.int8)
     scales = torch.empty((rows, 1), device=dev)
-    ops.silu_and_mul_per_block_quant(x, None, 192, torch.int8, False, y, scales, **dispatch, stream=stream)
+    ops.silu_and_mul_per_block_quant(
+        x, None, 192, torch.int8, False, y, scales, **dispatch, stream=stream
+    )
     act = torch.empty_like(y, dtype=torch.bfloat16)
     ref = torch.empty_like(y)
     ref_scale = torch.empty_like(scales)
@@ -39,21 +42,34 @@ def test_moore_silu_and_mul_per_block_quant_groups(group, transpose):
     x = torch.randn(17, 6 * group).bfloat16()
     x[0] = 0
     y = torch.empty((17, 3 * group), device=dev, dtype=torch.int8)
-    scales = torch.empty((3, 17), device=dev).T if transpose else torch.empty((17, 3), device=dev)
+    scales = (
+        torch.empty((3, 17), device=dev).T
+        if transpose
+        else torch.empty((17, 3), device=dev)
+    )
     src = x.to(dev)
     ops.silu_and_mul_per_block_quant(
-        src, group_size=group, quant_dtype=torch.int8,
-        is_scale_transposed=transpose, output=y, scales=scales, stream=get_stream(dev)
+        src,
+        group_size=group,
+        quant_dtype=torch.int8,
+        is_scale_transposed=transpose,
+        output=y,
+        scales=scales,
+        stream=get_stream(dev),
     )
     gate, up = x.float().chunk(2, -1)
     ref = (torch.nn.functional.silu(gate) * up).reshape(17, 3, group)
     ref_scale = (ref.abs().amax(-1) / 127).clamp_min(torch.finfo(torch.float32).eps)
     torch.testing.assert_close(scales.cpu(), ref_scale, rtol=2e-6, atol=1e-12)
-    assert (y.cpu().view_as(ref).float() - ref / ref_scale[..., None]).abs().max() < 0.5001
+    assert (
+        y.cpu().view_as(ref).float() - ref / ref_scale[..., None]
+    ).abs().max() < 0.5001
 
 
 @pytest.mark.parametrize("dispatch", [{}, {"implementation_index": 0}])
-@pytest.mark.parametrize("case", ["bound", "group", "dtype", "output", "stride", "scale", "empty"])
+@pytest.mark.parametrize(
+    "case", ["bound", "group", "dtype", "output", "stride", "scale", "empty"]
+)
 def test_unsupported_activation(case, dispatch):
     x = torch.randn(4, 384, device="musa", dtype=torch.bfloat16)
     y = torch.empty(4, 192, device="musa", dtype=torch.int8)
@@ -77,7 +93,15 @@ def test_unsupported_activation(case, dispatch):
         x, y, scales = x[:0], y[:0], scales[:0]
     with pytest.raises((ValueError, RuntimeError)):
         ops.silu_and_mul_per_block_quant(
-            x, bound, group, dtype, False, y, scales, **dispatch, stream=get_stream("musa")
+            x,
+            bound,
+            group,
+            dtype,
+            False,
+            y,
+            scales,
+            **dispatch,
+            stream=get_stream("musa"),
         )
 
 

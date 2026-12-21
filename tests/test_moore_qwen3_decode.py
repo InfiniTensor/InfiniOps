@@ -1,9 +1,11 @@
 """Numerical checks for paged Qwen3 attention and decoder residuals."""
+
 import pytest
 import torch
 
 pytest.importorskip("torch_musa")
 import infini.ops as ops
+
 from tests.utils import get_stream
 
 pytestmark = pytest.mark.skipif(not torch.musa.is_available(), reason="MUSA required")

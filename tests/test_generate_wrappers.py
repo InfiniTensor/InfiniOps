@@ -1420,6 +1420,7 @@ def test_excluding_ascend_providers_preserves_other_backends():
         "ascend" not in impl.path.parts for impl in mixed["per_channel_quant_i8"]
     )
 
+
 def test_model_providers_are_not_framework_apis():
     module = _load_generator_module()
     assert module._generates_public_api("rms_norm")
@@ -1441,6 +1442,8 @@ def test_shared_moe_cpp_headers_survive_without_v4_macro():
         header = gen._generate_operator_call_instantiation_header([op], [])
         assert f'#include "base/{op}.h"' in header
         assert "INFINI_INTERNAL_V4" not in header
-    pruned = gen._generate_operator_call_instantiation_header(["moe_init_routing_quant_v2"], [])
+    pruned = gen._generate_operator_call_instantiation_header(
+        ["moe_init_routing_quant_v2"], []
+    )
     assert "INFINI_INTERNAL_V4" in pruned
-    assert all(f'base/{op}.h' not in pruned for op in shared)
+    assert all(f"base/{op}.h" not in pruned for op in shared)
