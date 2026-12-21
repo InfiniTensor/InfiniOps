@@ -109,7 +109,11 @@ local_default，后者使用局部 Registry 的默认策略并记录实际 ID。
 
 安装目录中的 `share/InfiniOps/contract-index.json` 记录声明路径、身份、哈希、规则、
 公开头及兼容选项。契约清单变化或已有旧 SDK 缺少索引时，请换一个干净安装前缀。
-`providers.sha256` 记录装配的实现及辅助翻译单元。冻结配方可将一份已审查的清单传入
+`providers.sha256` 记录装配的实现、辅助翻译单元及显式声明的私有输入。
+在 `infiniops_add_provider_package` 中使用 `PRIVATE_HEADERS kernel.cuh ../common/layout.h`
+可将这些文件纳入锁和重新配置依赖。路径相对于包的 `ROOT`，同名文件按目录区分。
+该选项不会安装文件、增加头文件搜索路径或生成注册入口。构建工具不会自动发现全部间接依赖。
+未声明私有输入时沿用原来的锁格式。冻结配方可将一份已审查的清单传入
 `-DINFINIOPS_EXPECTED_PROVIDER_LOCK=/path/to/providers.sha256`，发现变更即中止。
 公共规则、外部库及工具链仍需按产品单独锁定。
 完整往返验证见 [安装后扩展测试](../tests/check_installed_extensions.py)。

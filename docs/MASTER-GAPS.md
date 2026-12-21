@@ -1,5 +1,15 @@
 # InfiniOps-next 与 master 的能力差异
 
+## 增量审核范围
+
+本次审核分支保留 `InfiniOps-next` 原历史，未合入 master。下文中的历史重放发生在
+独立开发目录。对齐上游时还需处理 [9d38d24 至 9ebedc4 的 12 个提交](https://github.com/InfiniTensor/InfiniOps/compare/9d38d24...9ebedc4)。
+优先核对昇腾分页 Attention 和 KV 的图重放、海光 DTK 26.10 和图解码、寒武纪分页
+Attention、CUDA BF16 SiLU。新增 ATen、Clover、天数和 Mars 路径单列移植。
+合入上游前需保留现有构建、发布和 CI 入口，逐项核对尚未迁移的接口。
+
+## 原始对照
+
 对照 master `9d38d24962e57e12f1d246ba0fbfa7df42a137cc` 和验收后的
 InfiniOps-next `cc775aa31429cbf6110a219fcdd879417f1ca6bc`。
 冻结旧接口的来源是 `1ca4777610d77e9063fffdb975ab35da8466104d`，
