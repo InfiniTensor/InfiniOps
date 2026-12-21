@@ -15,7 +15,7 @@ enum class OutputLayout { Disjoint, Overlapping, Unproven };
 // is bounded, so validating an adversarial layout cannot allocate without bound.
 inline OutputLayout classify_output_layout(const Tensor &tensor,
                                            std::size_t enumeration_budget = 65536) {
-  if (tensor.shape().size() != tensor.strides().size())
+  if (!has_matching_strides(tensor))
     return OutputLayout::Unproven;
   for (auto extent : tensor.shape())
     if (!extent)

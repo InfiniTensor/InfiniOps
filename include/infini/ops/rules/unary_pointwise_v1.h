@@ -61,6 +61,8 @@ inline bool nonoverlapping(const Tensor &out) {
 }
 inline Support validate_storage(const Tensor &input, const Tensor &out,
                                 bool require_storage, Aliasing aliasing) {
+  if (!detail::has_matching_strides(input) || !detail::has_matching_strides(out))
+    return Support::No("shape/stride cardinality mismatch");
   bool empty = false;
   for (std::size_t i = 0; i < input.ndim(); ++i)
     if (input.stride(i) < 0)

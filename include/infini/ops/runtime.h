@@ -56,6 +56,12 @@ struct TensorMetadata {
 };
 
 namespace detail {
+// TensorView stores shape and strides independently. Check before indexing
+// either view by the other's rank, including inside IsContiguous().
+INFINIOPS_INTERNAL inline bool has_matching_strides(const Tensor &tensor) {
+  return tensor.ndim() == tensor.strides().size();
+}
+
 INFINIOPS_API Support validate_binary_broadcast_f32(
     const Context &, const Tensor &, const Tensor &, const Tensor &,
     double alpha, bool require_storage);

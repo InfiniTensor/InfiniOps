@@ -75,7 +75,7 @@ Support validate_binary_broadcast_f32(const Context &context, const Tensor &a,
         return Support::No("tensor and context devices differ");
       if (tensor->dtype() != DataType::kFloat32)
         return Support::No("S1 Add requires float32 tensors");
-      if (tensor->shape().size() != tensor->strides().size())
+      if (!has_matching_strides(*tensor))
         return Support::No("shape/stride cardinality mismatch");
       for (auto stride : tensor->strides())
         if (stride < 0)

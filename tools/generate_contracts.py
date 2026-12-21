@@ -403,8 +403,11 @@ def emit_extension(spec, source_name, output, digest):
     )
     tensors = ", ".join(tensor_pointers)
     matches = " && ".join(metadata_matches)
+    rank_check = ('if (!::infini::ops::detail::has_matching_strides(*tensor)) '
+                  'return Support::No("shape/stride cardinality mismatch");')
     skip_absent = "\n      if (!tensor) continue;" if has_optional else ""
     validation = f'''    for (const Tensor* tensor : {{{tensors}}}) {{{skip_absent}
+      {rank_check}
       if (tensor->device() != ctx.device) return Support::No("tensor/context device mismatch");
       if (!({dtypes})) return Support::No("dtype outside public contract");
     }}'''
@@ -429,6 +432,7 @@ def emit_extension(spec, source_name, output, digest):
                         if has_placement else "tensor->device() != ctx.device")
         validation = f'''    const auto check_tensor = [&ctx](const Tensor* tensor{placement_args}) {{
       if (!tensor) return Support::Yes();
+      {rank_check}
       if ({device_check}) return Support::No("tensor/context device mismatch");
       if (!({dtypes})) return Support::No("dtype outside public contract");
       return Support::Yes();

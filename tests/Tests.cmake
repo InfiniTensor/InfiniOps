@@ -8,6 +8,28 @@ if(INFINIOPS_ENABLE_BUILTIN_CPU
   target_link_libraries(infiniops_output_layout PRIVATE InfiniOps::infiniops)
   add_test(NAME output_layout_and_real_add COMMAND infiniops_output_layout)
 endif()
+# Test real generated contracts without adding them to the product profile.
+set(_rank_headers)
+foreach(_spec IN ITEMS conversion/cast movement/copy movement/cat)
+  set(_json "${PROJECT_SOURCE_DIR}/contracts/${_spec}.json")
+  if(NOT EXISTS "${_json}")
+    set(_rank_headers)
+    break()
+  endif()
+  get_filename_component(_name "${_spec}" NAME)
+  set(_header "${CMAKE_CURRENT_BINARY_DIR}/test-rank/${_name}.h")
+  add_custom_command(OUTPUT "${_header}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/generate_contracts.py"
+      --contract "${_json}" --output "${CMAKE_CURRENT_BINARY_DIR}/test-rank"
+    DEPENDS "${_json}" tools/generate_contracts.py tools/device_catalog.py tools/device_catalog.json VERBATIM)
+  list(APPEND _rank_headers "${_header}")
+endforeach()
+if(_rank_headers)
+  add_executable(infiniops_tensor_rank tests/test_tensor_rank.cc ${_rank_headers})
+  target_include_directories(infiniops_tensor_rank PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_link_libraries(infiniops_tensor_rank PRIVATE InfiniOps::infiniops)
+  add_test(NAME tensor_stride_cardinality COMMAND infiniops_tensor_rank)
+endif()
 if(INFINIOPS_ENABLE_LEGACY)
   include("${PROJECT_SOURCE_DIR}/legacy/cmake/Tests.cmake")
 endif()

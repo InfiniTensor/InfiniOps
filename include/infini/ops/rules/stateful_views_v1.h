@@ -6,6 +6,8 @@ namespace infini::ops::rules::stateful_detail {
 // view independently, including zero-work calls whose parameter/state buffers
 // remain nonempty, before checking pairwise write/read storage relationships.
 inline Support view(const Tensor &tensor, bool writable, bool require_storage) {
+  if (!detail::has_matching_strides(tensor))
+    return Support::No("shape/stride cardinality mismatch");
   for (std::size_t axis = 0; axis < tensor.ndim(); ++axis)
     if (tensor.stride(axis) < 0)
       return Support::No("stateful tensor strides must be nonnegative");
