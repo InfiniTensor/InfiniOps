@@ -24,6 +24,7 @@ __device__ Pack Sum(const moore_peer::Pointers& p, int column) {
   return result;
 }
 
+template <bool DeferRelease>
 __global__ void ReduceNorm(moore_peer::Pointers p, int rank,
                            const Pack* residual, const Pack* weight, float eps,
                            Pack* output, Pack* residual_output) {
@@ -53,10 +54,12 @@ __global__ void ReduceNorm(moore_peer::Pointers p, int rank,
     rounded[off] = sum[i];
     residual_output[row + off] = sum[i];
   }
-  // Each CTA owns the same complete row on all ranks. Publish completion
-  // of all remote reads before the local RMS computation.
+  // On an ordered stream the next collective's entry barrier also
+  // certifies completion of all remote reads from this input.
   __syncthreads();
-  if (t < 8) flag = moore_peer::Arrive(p, rank);
+  if constexpr (!DeferRelease) {
+    if (t < 8) flag = moore_peer::Arrive(p, rank);
+  }
   // Two logical warps per physical warp preserve the original FP32 sum order.
   float energy[2] = {};
 #pragma unroll
@@ -91,17 +94,20 @@ __global__ void ReduceNorm(moore_peer::Pointers p, int rank,
                                              float(gamma[i].values[j]));
     output[row + t + i * 512] = sum[i];
   }
-  // Outputs cannot overlap the inputs. Kernel completion fences input reuse
-  // on this stream, so the other lanes need no additional CTA barrier.
-  if (t < 8) moore_peer::Wait(p, rank, flag);
+  if constexpr (!DeferRelease) {
+    if (t < 8) moore_peer::Wait(p, rank, flag);
+  }
 }
 }  // namespace
 void Launch(const void* input, const void* residual, const void* weight,
             float eps, Group group, size_t rows, void* output,
             void* residual_output, void* stream) {
-  const auto p = moore_peer::Gather(group.id, group.rank, rows, input,
+  // All ranks must agree on both the row count and the barrier count.
+  const size_t signature = 2 * rows + group.defer_release;
+  const auto p = moore_peer::Gather(group.id, group.rank, signature, input,
                                     group.signals.data());
-  ReduceNorm<<<rows, 512, 0, static_cast<musaStream_t>(stream)>>>(
+  auto kernel = group.defer_release ? ReduceNorm<true> : ReduceNorm<false>;
+  kernel<<<rows, 512, 0, static_cast<musaStream_t>(stream)>>>(
       p, group.rank, static_cast<const Pack*>(residual),
       static_cast<const Pack*>(weight), eps, static_cast<Pack*>(output),
       static_cast<Pack*>(residual_output));

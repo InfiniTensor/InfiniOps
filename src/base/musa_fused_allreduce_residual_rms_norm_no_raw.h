@@ -11,11 +11,16 @@ struct Group {
   int64_t id;
   int rank;
   Tensor signals;
+  bool defer_release = false;
 };
 // Registration owns the handle only. The caller retains zero-initialized
 // signals and orders graph launches until all peers have finished.
 std::shared_ptr<const int64_t> Register(int64_t group, int rank,
                                         Tensor signals);
+// Only for an ordered chain on the same signals. Keep input immutable
+// until the next peer RMS completes. End the chain with a regular handle.
+std::shared_ptr<const int64_t> RegisterDeferred(int64_t group, int rank,
+                                                Tensor signals);
 Group Lookup(int64_t comm_id, Device device);
 }  // namespace peer_rms
 

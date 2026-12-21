@@ -14,9 +14,9 @@ void Release(const int64_t* key) {
   groups.erase(*key);
   delete key;
 }
-}  // namespace
-std::shared_ptr<const int64_t> Register(int64_t group, int rank,
-                                        Tensor signals) {
+std::shared_ptr<const int64_t> RegisterImpl(int64_t group, int rank,
+                                            Tensor signals,
+                                            bool defer_release) {
   if (group <= 0 || rank < 0 || rank >= 8 ||
       signals.device().type() != Device::Type::kMoore || !signals.data() ||
       !signals.IsContiguous() || signals.dtype() != DataType::kInt32 ||
@@ -26,8 +26,20 @@ std::shared_ptr<const int64_t> Register(int64_t group, int rank,
   auto id = std::shared_ptr<int64_t>(new int64_t(0), Release);
   std::lock_guard<std::mutex> lock(guard);
   *id = ++next_id;
-  groups.emplace(*id, Group{group, rank, signals});
+  groups.emplace(*id, Group{group, rank, signals, defer_release});
   return id;
+}
+
+}  // namespace
+
+std::shared_ptr<const int64_t> Register(int64_t group, int rank,
+                                        Tensor signals) {
+  return RegisterImpl(group, rank, signals, false);
+}
+
+std::shared_ptr<const int64_t> RegisterDeferred(int64_t group, int rank,
+                                                Tensor signals) {
+  return RegisterImpl(group, rank, signals, true);
 }
 
 Group Lookup(int64_t comm_id, Device device) {

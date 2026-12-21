@@ -38,3 +38,35 @@ Construct `infini.ops.PeerRmsGroup(signals)` once, then use
 retains the Python tensors. Keep it alive through stream synchronization.
 Pass the current device stream to the generated function and synchronize
 the stream before inspecting outputs or destroying the communicator.
+
+## Ordered C++ graph chains
+
+`peer_rms::RegisterDeferred(group, rank, signals)` creates a second handle
+for a chain of peer RMS operations. Use exactly the same rank, group and
+signal allocation as the ordinary handle. All ranks must select the same
+mode and row count for each call. Submit the entire chain in the same
+order on one ordered stream per rank.
+
+A deferred call omits the exit barrier. The input projection must remain
+live and immutable until the *next* peer RMS operation finishes on that
+stream. Its entry barrier establishes that every peer has finished the
+preceding remote reads. For example, alternate between two projection
+buffers and issue their writes on the same stream. End each chain with
+the ordinary handle so the last input can safely be reused even if the
+next graph has a different row count. Keep both handles and the signal
+storage alive across all replays. Standalone callers should continue to
+use `Register`.
+
+The native regression compares both outputs of all seven calls in a
+chain against the ordinary implementation, including consecutive graph
+replays with different inputs and changes of batch size. Run with eight
+idle Moore devices after installing the matching Moore SDK build. Set
+`JSON_INCLUDE` to the directory containing `nlohmann/json.hpp`.
+
+```bash
+mcc -std=c++17 -O2 --cuda-gpu-arch=mp_31 \
+    -I"$INFINI_ROOT/include" -I"$JSON_INCLUDE" \
+    tests/native/moore_peer_rms/deferred.mu -o /tmp/peer_rms_deferred \
+    -L"$INFINI_ROOT/lib" -linfiniops -linfinirt -lmusart -lpthread
+LD_LIBRARY_PATH="$INFINI_ROOT/lib:${LD_LIBRARY_PATH:-}" timeout 90 /tmp/peer_rms_deferred
+```
