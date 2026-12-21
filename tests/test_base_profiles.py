@@ -1,5 +1,6 @@
 """Offline checks for the finite LM/Tensor release profiles. No vendor runtime."""
 import hashlib
+import subprocess
 import json
 from pathlib import Path
 import sys
@@ -94,6 +95,35 @@ class BaseProfiles(unittest.TestCase):
             recorded = json.loads((args.out / "commands.json").read_text())
             self.assertEqual(recorded, [run.call_args.args[0]])
             self.assertIn(str(args.out / "build"), recorded[0])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "ELF product recipes require Linux")
+    def test_linked_libraries_are_the_files_used_by_the_linker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            name = "libexample.so"
+            for label, value in (("locked", 1), ("wrong", 2)):
+                directory = root / label
+                directory.mkdir()
+                target = directory / "vendor.so.2"
+                subprocess.run(["cc", "-shared", "-fPIC", "-x", "c", "-",
+                                "-Wl,-soname,libexample.so.2", "-o", target],
+                               input=f"int value(void) {{return {value};}}", text=True, check=True)
+                (directory / name).symlink_to(target.name)
+            locked = {name: base.digest(root / "locked" / name)}
+            log = root / "trace"
+            product = root / "libconsumer.so"
+            def link(directory):
+                command = ["cc", "-shared", "-fPIC", "-x", "c", "-", "-L", root / directory,
+                           "-lexample", "-o", product, base.trace_environment({})["LDFLAGS"]]
+                base.traced_build(subprocess.run, command, log, check=True, text=True,
+                                  input="extern int value(void); int run(void) { return value(); }")
+                return base.verify_link_inputs(root, log, [product], locked, required=set())
+            self.assertEqual(link("locked"), locked)
+            log.write_text("")
+            with self.assertRaisesRegex(ValueError, "Missing actual link inputs"):
+                base.verify_link_inputs(root, log, [product], locked, required=set())
+            with self.assertRaisesRegex(ValueError, "changed locked input"):
+                link("wrong")
 
     def test_frozen_products(self):
         lock = base.read(base.LOCK)

@@ -118,6 +118,65 @@ def check_lm_wheel(wheel, sdk, dependencies, python_stage):
         check(python_stage / name, native[name])
 
 
+def trace_environment(env):
+    # The fixed Linux toolchains use GNU ld or LLD. Both print the resolved
+    # file behind each -l argument, including libraries dropped by --as-needed.
+    return dict(env, LDFLAGS=(env.get("LDFLAGS", "") + " -Wl,--trace").strip())
+
+
+def dynamic_names(path, tag):
+    result = subprocess.run(["readelf", "-d", str(path)], env=dict(os.environ, LC_ALL="C"),
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    return set(re.findall(r"\(" + tag + r"\)[^\n]*\[([^\]]+)\]", result.stdout))
+
+
+def verify_link_inputs(build, log, outputs, locked, *, required):
+    """Bind declared SHA-256 values to linker-resolved ELFs, not to -L search paths."""
+    def match(name):
+        name = Path(name).name
+        if name in locked:
+            return name
+        # Versioned SONAMEs (including toolkit symlinks) may differ from -l names.
+        return next((key for key in locked if name.startswith(key + ".")), None)
+
+    needed = set(required)
+    for binary in outputs:
+        for item in dynamic_names(binary, "NEEDED"):
+            if key := match(item):
+                needed.add(key)
+
+    resolved = {}
+    seen = set()
+    for line in log.read_text(errors="replace").splitlines():
+        name = line.strip()
+        if not re.search(r"\.so(?:\.[\w.+-]+)?$", name):
+            continue
+        path = build / name
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        with path.open("rb") as f:
+            if f.read(4) != b"\x7fELF":  # GNU ld may also trace linker scripts
+                continue
+        real = path.resolve(strict=True)
+        names = {path.name, real.name} | dynamic_names(real, "SONAME")
+        for key in {match(item) for item in names} - {None}:
+            check(real, locked[key])
+            resolved[key] = locked[key]
+    if missing := needed - resolved.keys():
+        raise ValueError(f"Missing actual link inputs for {sorted(missing)} in {log}")
+    return resolved
+
+
+def traced_build(run, command, log, **kwargs):
+    with log.open("w") as stream:
+        try:
+            run(command, stdout=stream, stderr=subprocess.STDOUT, **kwargs)
+        except subprocess.CalledProcessError:
+            print(f"Build failed. See {log}", file=sys.stderr)
+            raise
+
+
 def framework(args, product, recipe, paths, run):
     source, out, sdk = args.framework, args.out, Path(paths["sdk"])
     revision = product["framework_revision"]
@@ -128,14 +187,19 @@ def framework(args, product, recipe, paths, run):
     if "framework" in recipe:
         build = out / "tensor"
         spec = recipe["framework"]
-        run(configure(spec, source, build, paths), env=env)
+        run(configure(spec, source, build, paths), env=trace_environment(env))
         check_tensor_cache(build, sdk, product["abi"])
         targets = ["--target", *spec["targets"]] if spec["targets"] else []
-        run(["cmake", "--build", build, "-j", str(args.jobs), *targets], env=env)
+        log = out / "tensor-link.log"
+        traced_build(run, ["cmake", "--build", build, "-j", str(args.jobs), *targets], log, env=env)
         check_tensor_cache(build, sdk, product["abi"])
         products = [build / "libInfiniTensor.so", *build.glob("backend.*.so")]
         if len(products) != 2:
             raise ValueError("expected exactly one Tensor Python extension")
+        ops = "libinfiniops.so"
+        locked = {**product["dependencies"], ops: digest(sdk / "lib" / ops)}
+        write(out / "tensor-linked.json",
+              verify_link_inputs(build, log, products, locked, required={ops}))
     else:
         # Xmake and wheel packaging write beside their sources. Stage only tracked
         # files, including the pinned submodules, in the isolated output tree.
@@ -203,7 +267,8 @@ def build(args, product, recipe):
         write(out / "commands.json", commands)
         subprocess.run(command, check=True, **kwargs)
 
-    run(configure(recipe, ROOT, work, paths) + [f"-DCMAKE_INSTALL_PREFIX={sdk}", "-DCMAKE_INSTALL_LIBDIR=lib"])
+    run(configure(recipe, ROOT, work, paths) + [f"-DCMAKE_INSTALL_PREFIX={sdk}", "-DCMAKE_INSTALL_LIBDIR=lib"],
+        env=trace_environment(os.environ))
     contracts = check_generated(work / "generated/include/infini/ops", product)
     if args.configure_only:
         print("CONFIGURED", args.profile, "ABI", product["abi"], "contracts", len(contracts))
@@ -220,7 +285,10 @@ def build(args, product, recipe):
                 raise ValueError(f"dependency prefix contains a non-file link: {directory}")
         shutil.copytree(args.dependencies, sdk, symlinks=False)
     verified = verify_libraries(product, paths, sdk, args.profile.endswith("/lm"))
-    run(["cmake", "--build", work, "-j", str(args.jobs)])
+    log = out / "sdk-link.log"
+    traced_build(run, ["cmake", "--build", work, "-j", str(args.jobs)], log)
+    linked = verify_link_inputs(work, log, [work / "libinfiniops.so"], verified,
+                                required={"libinfinirt.so"})
     run(["cmake", "--install", work])
     check_generated(sdk / "include/infini/ops", product)
     release = sdk / "share/InfiniOps/release"
@@ -232,7 +300,8 @@ def build(args, product, recipe):
     write(release / "buildinfo.json", {
         "product": args.profile, "git": commit, "abi": product["abi"], "contracts": contracts,
         "lock_sha256": digest(LOCK), "framework_revision": product["framework_revision"],
-        "verified_input_libraries": verified, "required_toolchain": product["toolchain"],
+        "verified_input_libraries": verified, "verified_link_libraries": linked,
+        "required_toolchain": product["toolchain"],
         "recipe_sha256": digest(recipe_file(args.profile)),
         "status": "built_without_device_qualification",
     })
@@ -240,6 +309,8 @@ def build(args, product, recipe):
                "ops_sha256": digest(sdk / "lib/libinfiniops.so")}
     if args.framework:
         receipt["framework"] = framework(args, product, recipe, paths, run)
+        if "framework" in recipe:
+            receipt["tensor_linked_libraries"] = read(out / "tensor-linked.json")
     checkout_identity(ROOT, commit)
     verify_libraries(product, paths, sdk, args.profile.endswith("/lm"))
     check(sdk / "lib/libinfiniops.so", receipt["ops_sha256"])
