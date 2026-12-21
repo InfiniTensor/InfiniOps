@@ -5,8 +5,7 @@
 #include <cassert>
 #include <cstddef>
 
-#include "base/moe_fused_dense.h"
-#include "native/cuda/device_buffer.h"
+#include "native/cuda/hygon/ops/moe_fused_dense/routed.h"
 
 #if defined(WITH_TRITON)
 #include "triton/ops/moe_fused_dense/jit.h"
@@ -21,45 +20,27 @@ namespace moe_fused_dense_detail {
 // switched off. Defined in kernel.cu, so that every translation unit sees the
 // same answer.
 bool HasNativeKernels();
+bool ForceTriton();
 
 }  // namespace moe_fused_dense_detail
 
-// Fused MoE expert computation on Hygon. The shapes the native gfx936 kernels
-// take (see NativeSupports) run without Triton. With Triton in the build,
-// everything else is left to the Triton JIT kernels, whose slot this provider
-// shares.
+// Keep one implementation slot. Pick a path once so workspace sizing,
+// graph qualification and execution always use the same kernels.
 template <>
-class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
+class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public HygonRoutedMoe {
  public:
   Operator(Tensor output, const Tensor hidden, const Tensor w13,
            const Tensor w2, const Tensor weights, const Tensor ids,
            const Tensor sorted, const Tensor experts, const Tensor total,
            size_t block_size, const std::optional<Tensor> bias1 = std::nullopt,
            const std::optional<Tensor> bias2 = std::nullopt)
-      : MoeFusedDense{output, hidden,  w13,   w2,         weights, ids,
-                      sorted, experts, total, block_size, bias1,   bias2},
-        device_index_{output.device().index()} {}
+      : HygonRoutedMoe{output, hidden,  w13,   w2,         weights, ids,
+                       sorted, experts, total, block_size, bias1,   bias2},
+        device_index_{output.device().index()},
+        path_{SelectPath(hidden, w2)} {}
 
-  // Block size 16 without expert biases, like the Triton kernels.
-  static bool supports(Tensor output, const Tensor hidden, const Tensor w13,
-                       const Tensor w2, const Tensor weights, const Tensor ids,
-                       const Tensor sorted, const Tensor experts,
-                       const Tensor total, size_t block_size,
-                       const std::optional<Tensor> bias1 = std::nullopt,
-                       const std::optional<Tensor> bias2 = std::nullopt) {
-    if (block_size != 16 || bias1 || bias2 ||
-        !::infini::ops::MoeFusedDense::supports(
-            output, hidden, w13, w2, weights, ids, sorted, experts, total,
-            block_size, bias1, bias2)) {
-      return false;
-    }
-    if (NativeSupports(hidden, w2, block_size, bias1, bias2)) return true;
-#if defined(WITH_TRITON)
-    return true;  // the Triton JIT kernels take every shape of the contract
-                  // above
-#else
-    return false;
-#endif
+  bool capture_safe() const override {
+    return path_ == Path::kRouted && HygonRoutedMoe::capture_safe();
   }
 
   // The native kernels need the 16-byte loads of their 128-wide k steps to stay
@@ -76,14 +57,13 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
   // Native: act[pairs, i] in the element type, then the fp32 expert outputs
   // [pairs, h]. Triton: [pairs, 2 * i + h] in the element type.
   std::size_t workspace_size_in_bytes() const override {
+    if (path_ == Path::kRouted)
+      return HygonRoutedMoe::workspace_size_in_bytes();
     const auto pairs = metadata_[1].size(0) * metadata_[5].size(1);
     const auto i = metadata_[3].size(2), h = metadata_[1].size(1);
-    std::size_t bytes =
-        pairs * (i * metadata_[1].element_size() + h * sizeof(float));
-#if defined(WITH_TRITON)
-    bytes = std::max(bytes, pairs * (2 * i + h) * metadata_[1].element_size());
-#endif
-    return bytes;
+    if (path_ == Path::kNative)
+      return pairs * (i * metadata_[1].element_size() + h * sizeof(float));
+    return pairs * (2 * i + h) * metadata_[1].element_size();
   }
 
   void operator()(Tensor output, const Tensor hidden, const Tensor w13,
@@ -91,6 +71,10 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
                   const Tensor sorted, const Tensor experts, const Tensor total,
                   size_t block_size, const std::optional<Tensor> bias1,
                   const std::optional<Tensor> bias2) const override {
+    if (path_ == Path::kRouted)
+      return HygonRoutedMoe::operator()(output, hidden, w13, w2, weights, ids,
+                                        sorted, experts, total, block_size,
+                                        bias1, bias2);
     Invocation(output, hidden, w13, w2, weights, ids, sorted, experts, total,
                block_size, bias1, bias2);
     // The Python bindings call without a handle: use the caller's workspace
@@ -99,7 +83,7 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
         workspace_ && workspace_size_in_bytes_ >= workspace_size_in_bytes()
             ? workspace_
             : fallback_.Allocate(workspace_size_in_bytes());
-    if (NativeSupports(hidden, w2, block_size, bias1, bias2)) {
+    if (path_ == Path::kNative) {
       Run(output, hidden, w13, w2, weights, ids, sorted, experts, total,
           block_size, scratch);
       return;
@@ -113,12 +97,6 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
     fallback.set_workspace_size_in_bytes(workspace_size_in_bytes());
     fallback(output, hidden, w13, w2, weights, ids, sorted, experts, total,
              block_size, bias1, bias2);
-#else
-    // Reached only when the build has neither the native kernels for these
-    // shapes nor Triton: such a build cannot serve this call.
-    assert(false &&
-           "`MoeFusedDense` on Hygon needs h and i to be multiples of 8 of at "
-           "least 32, or a build with Triton");
 #endif
   }
 
@@ -129,9 +107,23 @@ class Operator<MoeFusedDense, Device::Type::kHygon, 0> : public MoeFusedDense {
            size_t block_size, void* scratch) const;
 
  private:
+  enum class Path { kRouted, kNative, kTriton };
+  Path SelectPath(const Tensor& hidden, const Tensor& w2) const {
+    if (block_size_ != 16 || bias1_ || bias2_) return Path::kRouted;
+#if defined(WITH_TRITON)
+    if (moe_fused_dense_detail::ForceTriton()) return Path::kTriton;
+#endif
+    if (has_fast_route()) return Path::kRouted;
+    if (NativeSupports(hidden, w2, block_size_, bias1_, bias2_))
+      return Path::kNative;
+#if defined(WITH_TRITON)
+    return Path::kTriton;
+#else
+    return Path::kRouted;
+#endif
+  }
   int device_index_;
-
-  mutable CudaDeviceBuffer<Runtime<Device::Type::kHygon>> fallback_;
+  Path path_;
 };
 
 }  // namespace infini::ops

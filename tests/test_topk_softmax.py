@@ -58,6 +58,33 @@ def test_topk_softmax(dtype, index_dtype, has_bias, renormalize, rtol, atol, dev
     torch.testing.assert_close(outputs[2], expected[2], rtol=0, atol=0)
 
 
+@pytest.mark.parametrize("experts", [31, 64, 97, 128, 129])
+@pytest.mark.parametrize("renormalize", [False, True])
+def test_small_router_bf16(experts, renormalize, device):
+    if device != "cuda":
+        pytest.skip("requires a CUDA-compatible accelerator")
+    # Seven rows exercise the last partial workgroup. Place ties across
+    # subgroup lanes and across all four possible slots of a lane.
+    x = torch.arange(experts, dtype=torch.float32).repeat(7, 1)
+    x = (x.roll(13, 1) / 32).to(device, torch.bfloat16)
+    x[1].zero_()
+    x[2, ::32] = 6
+    x[3, ::7] = 5
+    outputs = _make_outputs(x, topk=8, index_dtype=torch.int32)
+    infini.ops.topk_softmax(
+        x, None, None, renormalize, *outputs, stream=get_stream(device)
+    )
+    scores = torch.softmax(x.float(), dim=-1)
+    indices = scores.argsort(dim=-1, descending=True, stable=True)[:, :8]
+    weights = scores.gather(1, indices)
+    if renormalize:
+        weights /= weights.sum(dim=-1, keepdim=True)
+    pairs = torch.arange(56, dtype=torch.int32, device=device).view(8, 7).T
+    torch.testing.assert_close(outputs[0], weights, atol=1e-6, rtol=1e-6)
+    torch.testing.assert_close(outputs[1], indices.int())
+    torch.testing.assert_close(outputs[2], pairs)
+
+
 def test_topk_softmax_bias_only_changes_selection(device):
 
     gating_output = torch.tensor(((3.0, 2.0, 1.0),), dtype=torch.float32, device=device)

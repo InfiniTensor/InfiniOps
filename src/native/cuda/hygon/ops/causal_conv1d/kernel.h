@@ -11,6 +11,7 @@ template <>
 class Operator<CausalConv1d, Device::Type::kHygon>
     : public CudaCausalConv1d<Runtime<Device::Type::kHygon>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaCausalConv1d<Runtime<Device::Type::kHygon>>::CudaCausalConv1d;
 };
 

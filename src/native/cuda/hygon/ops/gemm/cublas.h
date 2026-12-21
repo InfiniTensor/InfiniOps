@@ -10,9 +10,18 @@ template <>
 class Operator<Gemm, Device::Type::kHygon>
     : public BlasGemm<Blas<Device::Type::kHygon>> {
  public:
+  using BlasGemm<Blas<Device::Type::kHygon>>::BlasGemm;
   bool capture_safe() const override { return true; }
 
-  using BlasGemm<Blas<Device::Type::kHygon>>::BlasGemm;
+ protected:
+  Blas<Device::Type::kHygon>::BlasHandle GetHandle() const override {
+    return handle_;
+  }
+
+ private:
+  // Resolve the per-thread BLAS handle before stream capture begins.
+  Blas<Device::Type::kHygon>::BlasHandle handle_ =
+      BlasGemm<Blas<Device::Type::kHygon>>::GetHandle();
 };
 
 }  // namespace infini::ops
