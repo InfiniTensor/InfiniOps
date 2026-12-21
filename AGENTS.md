@@ -30,7 +30,27 @@
   The workflow pins an external CI implementation; consult that revision's
   documentation before using its command-line tools.
 
+## Before Changing an Operator
+
+- Trace a nearby operator from its public signature through dispatch, bindings,
+  and tests. Check for an existing implementation and any deprecated entry point.
+- Order parameters as inputs, attributes, then outputs. Preserve upstream order
+  within each group. Check constructors, call operators, bindings, and callers
+  together for defaults, optional tensors, auxiliary outputs, and in-place effects.
+  Make changes such as optional activation explicit in the operator contract.
+- Keep universal requirements in the base layer. Put implementation limits
+  such as vector alignment or tile multiples in backend eligibility checks.
+  Verify fallback or explicit rejection when a fast path cannot run.
+- For CUDA-like targets (for example NVIDIA and Iluvatar), inspect which
+  backends include the shared implementation before copying a kernel. Reuse
+  common indexing and launch logic. Isolate vendor-specific optimizations.
+
 ## Implementation Constraints
+
+- Target C++17. Follow the project's no-exceptions rule. Use assertions for
+  diagnostics and keep required release behavior outside assertions.
+- Prefer InfiniRT for device queries, streams, and runtime error handling.
+  Check existing wrappers before introducing a vendor runtime dependency.
 
 - Runtime, device, and core dtype definitions come from InfiniRT. The local
   `src/runtime.h`, `src/device.h`, and `src/data_type.h` expose aliases and
@@ -46,6 +66,19 @@
 - Preserve the operator's shape, stride, dtype, device, output, aliasing, and
   mutation contract. For behavior changes, add or update focused reference
   comparisons, including relevant noncontiguous layouts and boundary cases.
+
+## Regression Checks for the Changed Path
+
+- Extend the corresponding operator tests. Include a successful reference
+  comparison as well as relevant rejection cases. For kernel changes, check
+  empty launches, strided views, alignment, and sizes around fast-path cutoffs
+  where applicable.
+- For low-precision arithmetic, compare against the intended rounding sequence.
+  Test large coefficients and values near rounding boundaries. For vector
+  copies, check that byte widths match element strides for each supported dtype.
+- For binding changes, prefer declared attributes over operator-name branches.
+  Generate and compile affected combinations of optional features together.
+  For build changes, check relevant disabled configurations and user SDK paths.
 
 ## Build and Validate
 
@@ -81,11 +114,16 @@ behavior. For documentation-only edits, check links, commands, and whitespace.
 
 ## Review Handoff
 
+- When fixing a defect, check analogous operators and call sites in the diff
+  for the same pattern. Report unrelated findings separately.
 - Summarize the behavior changed, affected backends, and compatibility impact.
 - Record commands actually run, platforms, results, failures, and skipped or
   unavailable validation. Do not infer platform coverage from another device's
-  successful run. Include reproducible before/after evidence for performance
-  claims.
+  successful run. For performance claims, compare baseline and
+  changed code on the same device with matching settings, dtypes, and shapes.
+  Check representative shapes outside the optimized case for regressions.
+  Label unmeasured gains as hypotheses.
 - Use [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) when
-  preparing a PR. Keep unrelated cleanup and generated build artifacts out of
-  the change.
+  preparing a PR. Split large changes into independently testable PRs when
+  practical. Keep unrelated cleanup, temporary analysis reports, debug code,
+  and generated build artifacts out of the diff.
