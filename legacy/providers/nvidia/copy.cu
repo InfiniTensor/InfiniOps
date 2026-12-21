@@ -16,7 +16,8 @@ using Metadata = nvidia::copy_metadata::DescriptorStorage<Backend,
 class NvidiaCopy final : public Copy {
 public:
   NvidiaCopy(const Tensor input, bool non_blocking, Tensor out)
-      : Copy{input, non_blocking, out}, submission_(out, input_strides_, is_input_contiguous_) {}
+      : Copy{input, non_blocking, out}, owner_(nvidia::copy_metadata::Owner::for_device(input.device().index())),
+        submission_(out, input_strides_, is_input_contiguous_) {}
 
   bool capture_safe() const override { return true; }
 
@@ -26,7 +27,7 @@ public:
   }
 
 private:
-  const nvidia::copy_metadata::Owner owner_ = nvidia::copy_metadata::Owner::current();
+  const nvidia::copy_metadata::Owner owner_;
   cuda_style::CopySubmission<Backend, Metadata> submission_;
 };
 } // namespace

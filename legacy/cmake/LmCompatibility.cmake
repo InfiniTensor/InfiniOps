@@ -194,6 +194,11 @@ function(infiniops_prepare_lm_compat)
     message(FATAL_ERROR "Direct native provider registration generation failed")
   endif()
   include("${_registration}/sources.cmake")
+  if(INFINIOPS_ENABLE_NVIDIA AND NOT INFINIOPS_LM_DIRECT_NVIDIA_COPY)
+    set_source_files_properties("${_registration}/register_lm_native_nvidia_copy_0.cu" PROPERTIES
+      INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/providers"
+      COMPILE_DEFINITIONS "INFINIOPS_NVIDIA_COPY_SHARED_METADATA=$<BOOL:${INFINIOPS_LM_SHARED_COPY_METADATA}>")
+  endif()
   infiniops_apply_lm_direct_registrations("${_registration}")
   set(INFINIOPS_LM_COMPAT_INCLUDE "${_compat}" PARENT_SCOPE)
   set(INFINIOPS_LM_REGISTRATION_SOURCES "${INFINIOPS_LM_REGISTRATION_SOURCES}" PARENT_SCOPE)

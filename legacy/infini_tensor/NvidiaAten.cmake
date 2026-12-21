@@ -35,7 +35,8 @@ function(infiniops_attach_infinitensor_nvidia_bridge target)
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_copy_wrapper}")
   set_property(SOURCE "${_copy}" PROPERTY INCLUDE_DIRECTORIES
-    "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-f43ba8c/src;${_copy_stage}")
+    "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-f43ba8c/src;${_copy_stage};${PROJECT_SOURCE_DIR}/providers")
+  target_link_libraries(${target} PRIVATE CUDA::cuda_driver)
   target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/nvidia_aten.cc"
     "${_native}" "${_copy}")
   set_target_properties(${target} PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)

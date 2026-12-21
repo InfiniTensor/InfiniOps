@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "overrides": [{
+    "operator": "copy",
+    "device": "nvidia",
+    "slot": 0,
+    "pinned_header_sha256": "3674aa16ef06982290425844e4de49a21d7b2405b0b79207180f994b9838220c",
+    "header": "adapters/copy/nvidia_provider.h",
+    "concrete": "lm_copy::Nvidia"
+  }]
+}

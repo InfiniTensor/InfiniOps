@@ -1,4 +1,6 @@
-#pragma once
+// This header may also be staged in a build-private legacy adapter.
+#ifndef INFINIOPS_NVIDIA_COPY_SHARED_METADATA_H_
+#define INFINIOPS_NVIDIA_COPY_SHARED_METADATA_H_
 
 #include <stdexcept>
 #include <cuda.h>
@@ -56,6 +58,14 @@ struct Owner {
         cuCtxGetId(result.context, &result.identity) != CUDA_SUCCESS)
       throw std::runtime_error("NVIDIA Copy requires a current CUDA context");
     return result;
+  }
+
+  static Owner for_device(int ordinal) {
+    const auto owner = current();
+    CUdevice device;
+    if (cuCtxGetDevice(&device) != CUDA_SUCCESS || ordinal != device)
+      throw std::invalid_argument("NVIDIA Copy requires its owning device");
+    return owner;
   }
 
   static bool accepts(CUstream stream, CUcontext current) {
@@ -136,3 +146,4 @@ private:
   std::shared_ptr<Resource<Backend>> resource_;
 };
 } // namespace infini::ops::nvidia::copy_metadata
+#endif
