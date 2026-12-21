@@ -13,6 +13,7 @@ using B = __hpcc_bfloat16;
 using I = int __attribute__((ext_vector_type(2)));
 using F = float __attribute__((ext_vector_type(4)));
 __device__ I Load4(const B* x) { return *reinterpret_cast<const I*>(x); }
+template <bool WideKey>
 __global__ void Tile(const B* q, const B* k, const B* v, const int* length,
                      const int* pages, float* lse, float* partial, int64_t qs,
                      int pages_per_row, float scale) {
@@ -25,9 +26,11 @@ __global__ void Tile(const B* q, const B* k, const B* v, const int* length,
 #pragma unroll
   for (int i = 0; i < 16; i++) {
     int j = i / 4 * 16 + r * 4 + i % 4;
+    // The shard is nonempty. Redirect masked lanes to a valid token
+    // before loading so padding (including NaNs) is never consumed.
+    int safe = j < n ? j : 0;
     *reinterpret_cast<int4*>(vs[i]) =
-        j < n ? *reinterpret_cast<const int4*>(v + kv + j * 128 + h * 8)
-              : int4{};
+        *reinterpret_cast<const int4*>(v + kv + safe * 128 + h * 8);
   }
   // Each quarter wave consumes a contiguous 32-element stripe of K.
   // Q uses the same permutation along the reduction dimension.
@@ -37,11 +40,23 @@ __global__ void Tile(const B* q, const B* k, const B* v, const int* length,
     Q[d] = Load4(q + b * qs + (h % 8) * 128 + (d * 4 + r * 32));
   F a[4] = {};
 #pragma unroll
-  for (int d = 0; d < 8; d++) {
+  for (int d = 0; d < 8; d += 2) {
 #pragma unroll
-    for (int s = 0; s < 4; s++)
-      a[s] = __builtin_htc_mma_16x16x16bf16(
-          Load4(k + kv + (s * 16 + h) * 128 + (d * 4 + r * 32)), Q[d], a[s]);
+    for (int s = 0; s < 4; s++) {
+      const B* ptr = k + kv + (s * 16 + h) * 128 + d * 4 + r * 32;
+      // Adjacent MMA fragments share one 16-byte load when aligned.
+      I lo, hi;
+      if constexpr (WideKey) {
+        int4 pair = *reinterpret_cast<const int4*>(ptr);
+        lo = I{pair.x, pair.y};
+        hi = I{pair.z, pair.w};
+      } else {
+        lo = Load4(ptr);
+        hi = Load4(ptr + 4);
+      }
+      a[s] = __builtin_htc_mma_16x16x16bf16(lo, Q[d], a[s]);
+      a[s] = __builtin_htc_mma_16x16x16bf16(hi, Q[d + 1], a[s]);
+    }
   }
   float m = -1e30f;
 #pragma unroll

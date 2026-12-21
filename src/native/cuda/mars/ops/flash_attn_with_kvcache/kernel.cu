@@ -1,3 +1,5 @@
+#include <type_traits>
+
 #include "native/cuda/mars/ops/flash_attn_with_kvcache/grouped.cuh"
 #include "native/cuda/mars/ops/flash_attn_with_kvcache/kernel.h"
 #include "native/cuda/mars/ops/flash_attn_workspace.h"
@@ -67,12 +69,21 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
     auto* lse = static_cast<float*>(workspace.data());
     auto* partial = lse + batch * 128 * 8;
     auto* lengths = static_cast<const int*>(cache_seqlens->data());
-    mars_gqa::Tile<<<dim3(128, batch), 64, 0, stream>>>(
-        static_cast<const B*>(q.data()), static_cast<const B*>(k_cache.data()),
-        static_cast<const B*>(v_cache.data()), lengths,
-        static_cast<const int*>(block_table->data()), lse, partial, q.stride(0),
-        block_table->size(1),
-        mars_flash_attn::SoftmaxScaleOrDefault(softmax_scale, 128));
+    auto launch = [&](auto wide) {
+      mars_gqa::Tile<decltype(wide)::value>
+          <<<dim3(128, batch), 64, 0, stream>>>(
+              static_cast<const B*>(q.data()),
+              static_cast<const B*>(k_cache.data()),
+              static_cast<const B*>(v_cache.data()), lengths,
+              static_cast<const int*>(block_table->data()), lse, partial,
+              q.stride(0), block_table->size(1),
+              mars_flash_attn::SoftmaxScaleOrDefault(softmax_scale, 128));
+    };
+    if ((reinterpret_cast<uintptr_t>(k_cache.data()) & 15) == 0) {
+      launch(std::true_type{});
+    } else {
+      launch(std::false_type{});
+    }
     mars_gqa::Combine<<<dim3(8, batch), 512, 0, stream>>>(
         static_cast<B*>(out.data()), lengths, lse, partial);
     return;
