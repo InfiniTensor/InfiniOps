@@ -33,7 +33,10 @@ class Operator<Gemm, Device::Type::kMoore>
         a.size(0) <= 16 &&
         ((a.size(1) == 4096 && (b.size(1) == 128 || b.size(1) == 1280 ||
                                 b.size(1) == 18992 || b.size(1) == 151936)) ||
-         (a.size(1) == 1024 && b.size(1) == 4096))) {
+         (a.size(1) == 1024 && b.size(1) == 4096) ||
+         (a.size(1) == 8192 && (b.size(1) == 3072 || b.size(1) == 7392 ||
+                                b.size(1) == 9181)) ||
+         ((a.size(1) == 1024 || a.size(1) == 3696) && b.size(1) == 8192))) {
       namespace dnn = musa::dnn;
       const auto check = [](dnn::Status status) {
         if (status != dnn::Status::SUCCESS)

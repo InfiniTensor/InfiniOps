@@ -200,6 +200,136 @@ __global__ void Merge(BF* out, const int* lens, const float* acc,
       __float2bfloat16_rn(value * inv);
 }
 }  // namespace group_query
+
+// 8-head MHA, 128 dimensions per head. Each CTA reads one half-page
+// for one head. A 16-lane group computes eight independent token scores
+// using aligned BF16 vectors. Only FP32 partial results cross CTA boundaries.
+namespace multi_head {
+constexpr int kRows = 128;
+constexpr int kParts = 64;
+constexpr int kThreads = 256;
+struct alignas(16) Pack {
+  BF x[8];
+};
+__global__ void Compute(float* acc, float* mx, float* den, const BF* q,
+                        const BF* k, const BF* v, const int* table,
+                        const int* lens, float scale, int cols, int qs) {
+  constexpr int G = kThreads / 16, N = kRows / G;
+  int t = threadIdx.x, g = t / 16, l = t % 16;
+  const int z = blockIdx.x;
+  const int h = (z / 2) % 8;
+  const int s = z % 2 + (z / 16) * 2;
+  const int b = blockIdx.y;
+  const int n = min(kRows, lens[b] - s * kRows);
+  if (n <= 0 || s * kRows >= cols * 256) return;
+  int page = table[b * cols + s * kRows / 256];
+  const int64_t offset = int64_t(page) * (256 * 1024) +
+                         ((s * kRows) % 256) * 1024 + h * 128 + 8 * l;
+  const Pack a = *reinterpret_cast<const Pack*>(q + b * qs + h * 128 + 8 * l);
+  Pack keys[N], values[N];
+#pragma unroll
+  for (int i = 0; i < N; ++i) {
+    int j = min(n - 1, g + i * G);
+    keys[i] = *reinterpret_cast<const Pack*>(k + offset + j * 1024);
+    values[i] = *reinterpret_cast<const Pack*>(v + offset + j * 1024);
+  }
+  float dot[N] = {};
+#pragma unroll
+  for (int i = 0; i < N; ++i) {
+#pragma unroll
+    for (int j = 0; j < 8; ++j)
+      dot[i] += __bfloat162float(a.x[j]) * __bfloat162float(keys[i].x[j]);
+  }
+#pragma unroll
+  for (int d = 8; d; d >>= 1) {
+#pragma unroll
+    for (int i = 0; i < N; ++i)
+      dot[i] += __shfl_xor_sync(0xffffffff, dot[i], d, 16);
+  }
+  float m = -INFINITY;
+#pragma unroll
+  for (int i = 0; i < N; ++i) {
+    dot[i] = g + i * G < n ? dot[i] * (scale * 1.44269504089f) : -INFINITY;
+    m = fmaxf(m, dot[i]);
+  }
+  __shared__ float part[G][128], maximum[G], sum[G], rowmax;
+  if (!l) maximum[g] = m;
+  __syncthreads();
+  if (t < 32) {
+    float r = maximum[t % G];
+#pragma unroll
+    for (int d = G / 2; d > 0; d /= 2)
+      r = fmaxf(r, __shfl_xor_sync(0xffffffff, r, d, G));
+    if (!t) rowmax = r;
+  }
+  __syncthreads();
+  float o[8] = {}, w = 0;
+#pragma unroll
+  for (int i = 0; i < N; ++i) {
+    float p = exp2f(dot[i] - rowmax);
+    w += p;
+#pragma unroll
+    for (int j = 0; j < 8; ++j) o[j] += p * __bfloat162float(values[i].x[j]);
+  }
+  if (!l) sum[g] = w;
+#pragma unroll
+  for (int j = 0; j < 8; ++j) part[g][l * 8 + j] = o[j];
+  __syncthreads();
+  const int row = (b * 8 + h) * kParts + s;
+  if (t < 128) {
+    float value = 0;
+#pragma unroll
+    for (int i = 0; i < G; ++i) value += part[i][t];
+    acc[row * 128 + t] = value;
+  }
+  if (t < 32) {
+    float r = sum[t % G];
+#pragma unroll
+    for (int d = G / 2; d > 0; d /= 2)
+      r += __shfl_xor_sync(0xffffffff, r, d, G);
+    if (!t) {
+      den[row] = r;
+      mx[row] = rowmax;
+    }
+  }
+}
+__global__ void Merge(BF* out, const float* acc, const float* mx,
+                      const float* den, const int* lens, int cols, int os) {
+  const int t = threadIdx.x, b = blockIdx.y, h = blockIdx.x;
+  int count = (min(cols * 256, lens[b]) + kRows - 1) / kRows;
+  int base = (b * 8 + h) * kParts;
+  __shared__ float w[kParts], inv;
+  if (t < 32) {
+    float m = -INFINITY, a[kParts / 32];
+#pragma unroll
+    for (int j = 0; j < kParts / 32; ++j) {
+      int s = t + 32 * j;
+      a[j] = s < count ? mx[base + s] : -INFINITY;
+      m = fmaxf(m, a[j]);
+    }
+#pragma unroll
+    for (int d = 16; d; d /= 2) m = fmaxf(m, __shfl_xor_sync(0xffffffff, m, d));
+    float v = 0;
+#pragma unroll
+    for (int j = 0; j < kParts / 32; ++j) {
+      int s = t + 32 * j;
+      if (s < count) {
+        float z = exp2f(a[j] - m);
+        w[s] = z;
+        v += z * den[base + s];
+      }
+    }
+#pragma unroll
+    for (int d = 16; d; d /= 2) v += __shfl_xor_sync(0xffffffff, v, d);
+    if (!t) inv = v > 0 ? 1.f / v : 0.f;
+  }
+  __syncthreads();
+  float value = 0;
+#pragma unroll 8
+  for (int j = 0; j < count; ++j) value += w[j] * acc[(base + j) * 128 + t];
+  out[b * os + h * 128 + t] = __float2bfloat16_rn(value * inv);
+}
+}  // namespace multi_head
 }  // namespace
 
 void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
@@ -327,6 +457,34 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
                   static_cast<BF*>(out.data()),
                   static_cast<const Index*>(cache_seqlens->data()), acc, maxima,
                   sums, block_table_shape_[1], out_strides_[0]);
+              return;
+            }
+            if (q_dtype_ == DataType::kBFloat16 && q_shape_[2] == 8 &&
+                !alibi_slopes && splits == multi_head::kParts &&
+                k_cache_shape_[1] == 256 && k_cache_shape_[2] == 8 &&
+                k_cache_strides_[0] == 256 * 1024 &&
+                v_cache_strides_[0] == 256 * 1024 &&
+                k_cache_strides_[1] == 1024 && v_cache_strides_[1] == 1024 &&
+                k_cache_strides_[2] == 128 && v_cache_strides_[2] == 128 &&
+                block_table_shape_[1] <= 32 && block_table_strides_[1] == 1 &&
+                q_strides_[0] % 8 == 0 &&
+                ((reinterpret_cast<uintptr_t>(q.data()) |
+                  reinterpret_cast<uintptr_t>(k_cache.data()) |
+                  reinterpret_cast<uintptr_t>(v_cache.data())) %
+                     16 ==
+                 0)) {
+              multi_head::Compute<<<dim3(splits * 8, grid.y),
+                                    multi_head::kThreads, 0, stream>>>(
+                  acc, maxima, sums, static_cast<const BF*>(q.data()),
+                  static_cast<const BF*>(k_cache.data()),
+                  static_cast<const BF*>(v_cache.data()),
+                  static_cast<const Index*>(block_table->data()),
+                  static_cast<const Index*>(cache_seqlens->data()), scale,
+                  block_table_shape_[1], q_strides_[0]);
+              multi_head::Merge<<<grid, 128, 0, stream>>>(
+                  static_cast<BF*>(out.data()), acc, maxima, sums,
+                  static_cast<const Index*>(cache_seqlens->data()),
+                  block_table_shape_[1], out_strides_[0]);
               return;
             }
             PagedAttentionInfinilmSplitKvCtaKernel<Index, TData, kHeadSize>

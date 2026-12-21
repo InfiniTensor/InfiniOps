@@ -287,3 +287,21 @@ def test_aten_external_stream(device, implementation_index):
     finally:
         accelerator.synchronize()
     torch.testing.assert_close(snapshot, reference, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize(
+    "n,k",
+    ((3072, 8192), (8192, 1024), (7392, 8192), (8192, 3696), (9181, 8192)),
+)
+def test_gemm_moore_decode_projection(device, n, k):
+    if device != "musa":
+        pytest.skip("Moore BF16 decode projection")
+    a = torch.randn((16, k), dtype=torch.bfloat16, device=device)
+    w = torch.randn((n, k), dtype=a.dtype, device=device) * (k**-0.5)
+    reference = (a.float() @ w.float().T).bfloat16()
+    for rows in (1, 4, 16):
+        out = torch.empty((rows, n), dtype=a.dtype, device=device)
+        for kwargs in ({}, {"implementation_index": 0}):
+            out.fill_(float("nan"))
+            infini.ops.gemm(a[:rows], w.T, out, stream=get_stream(a.device), **kwargs)
+            torch.testing.assert_close(out, reference[:rows], atol=0.02, rtol=0.02)

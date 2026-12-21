@@ -1008,3 +1008,28 @@ def test_flash_attn_with_kvcache_mla_decode_requires_seqlens(
             stream=get_stream(q.device),
             implementation_index=implementation_index,
         )
+
+
+def test_flash_attn_with_kvcache_moore_mha_decode(device):
+    if device != "musa":
+        pytest.skip("Moore BF16 paged MHA")
+    # Non-contiguous query and output, partially used pages, non-linear mapping.
+    q = torch.randn((4, 1, 24, 128), device=device, dtype=torch.bfloat16)[:, :, :8]
+    key = torch.randn((35, 256, 8, 128), device=device, dtype=q.dtype)
+    value = torch.randn_like(key)
+    table = torch.full((4, 32), -1, dtype=torch.int32, device=device)
+    table[:3, 0] = torch.tensor([1, 0, 2], dtype=torch.int32, device=device)
+    table[3] = torch.arange(34, 2, -1, device=device, dtype=torch.int32)
+    lengths = [127, 128, 129, 8192]
+    seqlens = torch.tensor(lengths, dtype=torch.int32, device=device)
+    expected = _reference_decode(q, key, value, lengths, table, scale=0.1)
+    for kwargs in ({}, {"implementation_index": 8}):
+        buf = torch.full((4, 1, 9, 128), math.nan, dtype=q.dtype, device=device)
+        out = buf[:, :, :8]
+        infini.ops.flash_attn_with_kvcache(
+            q, key, value, None, None, None, None, seqlens, None, None, table,
+            None, 0.1, True, (-1, -1), 0.0, True, 0, False, out, None,
+            stream=get_stream(q.device), **kwargs,
+        )
+        torch.testing.assert_close(out, expected, atol=0.01, rtol=0.02)
+        assert buf[:, :, 8].isnan().all()
