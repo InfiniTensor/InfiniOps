@@ -126,6 +126,83 @@ def check(case, slot):
     print("PASS", name, "slot 0" if slot else "default", flush=True)
 
 
+def check_packed_experts(k, n, slot):
+    stream = torch.npu.current_stream()
+
+    def call(name, *args):
+        moe_probe.invoke(name, slot, stream.npu_stream, *args)
+
+    w = rand(4, n, k)
+    weight = w.npu()
+    ref = w.view(4, n // 16, 16, k // 16, 16).permute(0, 3, 1, 2, 4)
+    packed = torch.empty(ref.shape, dtype=B, device="npu")
+    call("pack_bf16", weight, packed)
+    torch.testing.assert_close(packed.cpu(), ref, atol=0, rtol=0)
+    try:
+        call("pack_bf16", weight, packed[:, :-1].contiguous())
+    except (RuntimeError, ValueError):
+        pass
+    else:
+        raise AssertionError("invalid BF16 packing shape accepted")
+
+    x = rand(32, k).npu()
+    y = torch.empty(32, n, dtype=B, device="npu")
+    counts = torch.tensor([1, 0, 16, 15]).npu()
+    call("gmm_bf16", x, packed, counts, y)
+    graph = torch.npu.NPUGraph()
+    with torch.npu.graph(graph, stream=stream):
+        call("gmm_bf16", x, packed, counts, y)
+    for sizes in ([1, 0, 16, 15], [7, 8, 0, 17]):
+        x.normal_()
+        counts.copy_(torch.tensor(sizes))
+        y.zero_()
+        graph.replay()
+        parts = x.cpu().float().split(sizes)
+        expected = torch.cat([a @ b.T for a, b in zip(parts, w.float())])
+        torch.testing.assert_close(y.cpu(), expected.to(B), atol=0.02, rtol=0.02)
+    print("PASS packed experts", k, n, slot, flush=True)
+
+
+def check_paged_replay(batch, blocks, slot):
+    """A captured decoder must read new lengths, page mappings and queries."""
+    pages = batch * blocks
+    length = blocks * 128
+    q = rand(batch, 8, 1, 128)
+    k, v = rand(pages, 1, 128, 128), rand(pages, 1, 128, 128)
+    table = torch.randperm(pages, dtype=INT32).view(batch, blocks)
+    lengths = torch.linspace(1, length, batch).long()
+    mask = (torch.arange(length) >= lengths[:, None])[:, None, None]
+    inputs = [x.contiguous().npu() for x in (q, k, v, mask, table)]
+    out = torch.empty_like(inputs[0])
+    stream = torch.npu.current_stream()
+
+    def run():
+        moe_probe.invoke("attention", slot, stream.npu_stream, *inputs, out)
+
+    run()
+    graph = torch.npu.NPUGraph()
+    with torch.npu.graph(graph, stream=stream):
+        run()
+    for changed in (False, True):
+        if changed:
+            q.normal_()
+            mask, table = mask.flip(0), table.flip(1)
+            inputs[0].copy_(q)
+            inputs[3].copy_(mask)
+            inputs[4].copy_(table)
+        out.zero_()
+        graph.replay()
+        keys, values = [
+            bank[table.long()].reshape(batch, 1, length, 128).float()
+            for bank in (k, v)
+        ]
+        expected = torch.nn.functional.scaled_dot_product_attention(
+            q.float(), keys, values, attn_mask=~mask
+        )
+        torch.testing.assert_close(out.cpu(), expected.to(B), atol=0.02, rtol=0.02)
+    print("PASS paged replay", batch, blocks, slot, flush=True)
+
+
 if __name__ == "__main__":
     torch.manual_seed(87)
     for explicit in (False, True):
@@ -141,3 +218,7 @@ if __name__ == "__main__":
                 attention,
             ):
                 check(test, explicit)
+            for batch, blocks in ((16, 64), (8, 17), (16, 16), (4, 64)):
+                check_paged_replay(batch, blocks, explicit)
+            for k, n in ((2048, 768), (384, 2048)):
+                check_packed_experts(k, n, explicit)

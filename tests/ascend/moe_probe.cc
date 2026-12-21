@@ -59,6 +59,12 @@ void invoke(std::string name, bool slot, uintptr_t stream, py::args args) {
   if (name == "gemm8")
     return run<I8Gemm>(h, slot, t(0), t(1), t(2), t(3), t(4), Opt{});
 #endif
+#ifdef INFINI_OPS_API_TRANS_MATMUL_WEIGHT_NZ
+  if (name == "pack_bf16")
+    return run<TransMatmulWeightNz>(h, slot, t(0), t(1));
+  if (name == "gmm_bf16")
+    return run<NpuGroupedMatmul>(h, slot, t(0), t(1), t(2), t(3));
+#endif
   if (name == "split")
     run<SplitQkvRmsnormRopeImpl>(h, slot, t(0), t(1), t(2), t(3), t(4), I{1024},
                                  I{128}, I{128}, 1e-6, Opt{}, Opt{}, t(5), t(6),

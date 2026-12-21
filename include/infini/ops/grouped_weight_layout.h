@@ -21,5 +21,16 @@ inline std::vector<std::size_t> PackedInt8ExpertShape(Device::Type device,
   return {experts, n / 32, k / 16, 16, 32};
 }
 
+// Grouped BF16 projections use a contiguous [expert, out, in] source.
+inline std::vector<std::size_t> PackedBf16ExpertShape(Device::Type device,
+                                                      std::size_t experts,
+                                                      std::size_t out,
+                                                      std::size_t in) {
+  if (device != Device::Type::kAscend || !experts || !out || !in ||
+      out % 16 != 0 || in % 16 != 0)
+    return {};
+  return {experts, in / 16, out / 16, 16, 16};
+}
+
 }  // namespace infini::ops
 #endif

@@ -42,7 +42,7 @@ class Operator<TransMatmulWeightNz, Device::Type::kAscend>
 
   void operator()(const Tensor input, Tensor output) const override {
     auto stream = static_cast<aclrtStream>(stream_);
-    if (input.dtype() == DataType::kInt8) {
+    if (input.ndim() == 3) {
       // Interpret the ND bank as a strided tile view. Copy directly into
       // the final physical order on the caller's stream.
       const auto k = static_cast<int64_t>(input.size(1));
@@ -62,10 +62,10 @@ class Operator<TransMatmulWeightNz, Device::Type::kAscend>
       aclOpExecutor* executor = nullptr;
       ascend::CheckAcl(aclnnInplaceCopyGetWorkspaceSize(dst.get(), src.get(),
                                                         &size, &executor),
-                       "INT8 expert packing workspace");
+                       "Grouped expert packing workspace");
       auto& arena = ascend::GetWorkspacePool().Ensure(stream, size);
       ascend::CheckAcl(aclnnInplaceCopy(arena.buf, size, executor, stream),
-                       "INT8 expert packing");
+                       "Grouped expert packing");
       return;
     }
     const auto bytes = input.numel() * kDataTypeToSize.at(input.dtype());

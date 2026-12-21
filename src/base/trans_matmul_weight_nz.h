@@ -19,18 +19,22 @@ class TransMatmulWeightNz : public Operator<TransMatmulWeightNz> {
  public:
   TransMatmulWeightNz(const Tensor input, Tensor output)
       : rows_{0}, columns_{0} {
-    if (input.dtype() == DataType::kInt8) {
+    if (input.dtype() == DataType::kInt8 ||
+        (input.dtype() == DataType::kBFloat16 && input.ndim() == 3)) {
       if (input.ndim() != 3 || output.ndim() != 5 ||
           output.dtype() != input.dtype() ||
           input.device() != output.device() || !input.IsContiguous() ||
           !output.IsContiguous() || input.data() == output.data()) {
-        throw std::invalid_argument("invalid grouped INT8 packing operands");
+        throw std::invalid_argument("invalid grouped packing operands");
       }
-      const auto shape = PackedInt8ExpertShape(
-          input.device().type(), input.size(0), input.size(1), input.size(2));
+      const auto layout = input.dtype() == DataType::kInt8
+                              ? PackedInt8ExpertShape
+                              : PackedBf16ExpertShape;
+      const auto shape = layout(input.device().type(), input.size(0),
+                                input.size(1), input.size(2));
       if (shape.empty() ||
           !std::equal(shape.begin(), shape.end(), output.shape().begin()))
-        throw std::invalid_argument("invalid grouped INT8 packing shape");
+        throw std::invalid_argument("invalid grouped packing shape");
       return;
     }
     rows_ = input.size(0);

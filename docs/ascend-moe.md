@@ -99,3 +99,22 @@ With the W8A8 profile and the public test bridge, run
 `python3 tests/ascend/check_w8a8.py`. The test compares every packed byte
 against a tensor permutation, rejects malformed shapes and checks grouped
 matmul with changed inputs on graph replay for explicit and default slots.
+
+## BF16 expert banks and masked replay
+
+Use `PackedBf16ExpertShape(device, experts, out, in)` for contiguous
+BF16 expert weights in logical order `[experts, out, in]`. Unlike the INT8
+source, the BF16 bank already stores the input channel last. A supported
+bank has 16-aligned channel dimensions. The C++ packer converts it to
+`[experts, in / 16, out / 16, 16, 16]`. The four-tensor
+`NpuGroupedMatmul` overload interprets this storage as a transposed NZ
+operand. The list overload retains its original rank-three contract.
+Use the ND path for an empty shape or missing providers.
+
+For large masked BF16 decode batches with eight query heads and one KV
+head of width 128, the provider tries fused infer attention V5 when
+available. An unsupported workspace query falls back to incremental
+attention V4 before enqueue. Both use the current boolean mask and page
+table. Run `tests/ascend/check_moe.py` with the public bridge to compare
+packed banks, changing group counts, mixed sequence lengths and remapped
+pages against independent references during graph replay.

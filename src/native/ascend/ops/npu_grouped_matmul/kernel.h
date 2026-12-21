@@ -1,6 +1,9 @@
 #ifndef INFINI_OPS_ASCEND_NPU_GROUPED_MATMUL_KERNEL_H_
 #define INFINI_OPS_ASCEND_NPU_GROUPED_MATMUL_KERNEL_H_
 
+#include <infini/ops/grouped_weight_layout.h>
+
+#include <algorithm>
 #include <stdexcept>
 
 #include "acl/acl.h"
@@ -91,6 +94,35 @@ class Operator<NpuGroupedMatmul, Device::Type::kAscend, 0>
     (*this)(x.at(0), Transpose(weight.at(0)), group_list.value(), out);
   }
 
+  static bool ValidWeight(const Tensor weight, size_t k, size_t n) {
+    if (weight.ndim() == 5) {
+      const auto shape =
+          PackedBf16ExpertShape(weight.device().type(), weight.size(0), n, k);
+      return weight.dtype() == DataType::kBFloat16 && weight.IsContiguous() &&
+             !shape.empty() &&
+             std::equal(shape.begin(), shape.end(), weight.shape().begin());
+    }
+    return weight.ndim() == 3 && weight.size(1) == n && weight.size(2) == k &&
+           weight.size(0) > 0 && n > 0 && k > 0 &&
+           (weight.IsContiguous() ||
+            (weight.strides()[1] == 1 &&
+             weight.strides()[2] == static_cast<int64_t>(n) &&
+             weight.strides()[0] == static_cast<int64_t>(n * k)));
+  }
+
+  static ascend::AclTensorCache WeightCache(const Tensor& w) {
+    if (w.ndim() != 5)
+      return ascend::AclTensorCache(w, /*transpose_last2=*/true);
+    Tensor logical{const_cast<void*>(w.data()),
+                   {w.size(0), w.size(2) * w.size(3), w.size(1) * w.size(4)},
+                   w.dtype(),
+                   w.device()};
+    return ascend::AclTensorCache(
+        logical, /*transpose_last2=*/true,
+        std::vector<int64_t>(w.shape().begin(), w.shape().end()),
+        ACL_FORMAT_FRACTAL_NZ);
+  }
+
   static bool supports(const Tensor input, const Tensor weight,
                        const Tensor group_counts, Tensor out) {
     const auto device = input.device();
@@ -99,29 +131,21 @@ class Operator<NpuGroupedMatmul, Device::Type::kAscend, 0>
            (dtype == DataType::kBFloat16 || dtype == DataType::kFloat16) &&
            input.ndim() == 2 && input.IsContiguous() &&
            weight.device() == device && weight.dtype() == dtype &&
-           weight.ndim() == 3 &&
-           // A packed [expert, in, out] allocation may be supplied as
-           // a transposed view. BuildAclTensor swaps the last axes back.
-           (weight.IsContiguous() ||
-            (weight.strides()[1] == 1 &&
-             weight.strides()[2] == static_cast<int64_t>(weight.size(1)) &&
-             weight.strides()[0] ==
-                 static_cast<int64_t>(weight.size(1) * weight.size(2)))) &&
-           weight.size(0) > 0 && weight.size(1) > 0 && weight.size(2) > 0 &&
+           (weight.ndim() == 3 || weight.ndim() == 5) &&
            group_counts.device() == device &&
            group_counts.dtype() == DataType::kInt64 &&
            group_counts.ndim() == 1 && group_counts.IsContiguous() &&
            group_counts.size(0) == weight.size(0) && out.device() == device &&
            out.dtype() == dtype && out.ndim() == 2 && out.IsContiguous() &&
-           input.size(0) == out.size(0) && input.size(1) == weight.size(2) &&
-           out.size(1) == weight.size(1);
+           input.size(0) == out.size(0) &&
+           ValidWeight(weight, input.size(1), out.size(1));
   }
 
   Operator(const Tensor input, const Tensor weight, const Tensor group_counts,
            Tensor out)
       : NpuGroupedMatmul(input, weight, group_counts, out),
         input_(input),
-        weight_(weight, /*transpose_last2=*/true),
+        weight_(WeightCache(weight)),
         counts_(group_counts),
         output_(out) {
     if (!supports(input, weight, group_counts, out)) {

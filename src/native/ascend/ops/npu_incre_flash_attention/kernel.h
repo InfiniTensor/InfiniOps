@@ -5,6 +5,9 @@
 #include <stdexcept>
 #include <vector>
 
+#if __has_include("aclnnop/aclnn_fused_infer_attention_score_v5.h")
+#include "aclnnop/aclnn_fused_infer_attention_score_v5.h"
+#endif
 #include "aclnnop/aclnn_incre_flash_attention_v4.h"
 #include "base/npu_incre_flash_attention.h"
 #include "native/ascend/common.h"
@@ -139,6 +142,37 @@ class Operator<NpuIncreFlashAttention, Device::Type::kAscend, 0>
     char layout[]{"BNSD"};
     aclOpExecutor* executor = nullptr;
     uint64_t workspace_size = 0;
+#if __has_include("aclnnop/aclnn_fused_infer_attention_score_v5.h")
+    if (q.dtype() == DataType::kBFloat16 && q.size(3) == 128 &&
+        key.size(2) == 1 && q.size(2) == 8 && q.size(0) >= 8 &&
+        block_table.size(1) > 16) {
+      // Long single-KV-head batches benefit from the fused decoder tiling.
+      // Keep the full context bound and apply the live padding mask on replay.
+      // No position shift is supplied, so pseType must be zero.
+      const auto status = aclnnFusedInferAttentionScoreV5GetWorkspaceSize(
+          query_.get(const_cast<void*>(q.data())), key_list.get(),
+          value_list.get(), nullptr, mask_.get(const_cast<void*>(mask.data())),
+          nullptr, context.get(), nullptr, nullptr, nullptr, nullptr, nullptr,
+          nullptr, nullptr, table_.get(const_cast<void*>(block_table.data())),
+          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+          nullptr, nullptr, q.size(2), scale, INT32_MAX, INT32_MAX, layout,
+          key.size(2), 0, 0, key.size(1), 0, false, 0, 0, 0, /*pseType=*/0,
+          output_.get(out.data()), nullptr, &workspace_size, &executor);
+      if (status == ACL_SUCCESS && executor != nullptr) {
+        auto& arena = ascend::GetWorkspacePool().Ensure(
+            stream, workspace_size, "flash_attn_paged_masked");
+        ascend::CheckAcl(aclnnFusedInferAttentionScoreV5(
+                             arena.buf, workspace_size, executor, stream),
+                         "FusedInferAttentionScoreV5 execution");
+        return;
+      }
+      // A toolkit may expose the API without a tiling for this device.
+      // No task was submitted. Recompute the workspace for the V4 path.
+      executor = nullptr;
+      workspace_size = 0;
+    }
+#endif
     ascend::CheckAcl(
         aclnnIncreFlashAttentionV4GetWorkspaceSize(
             query_.get(const_cast<void*>(q.data())), key_list.get(),
