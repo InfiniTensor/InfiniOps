@@ -343,3 +343,41 @@ def test_reshape_and_cache_flash_mla_pair_rejected_off_cuda_family(
                 implementation_index=implementation_index,
                 stream=get_stream(key.device),
             )
+
+
+@pytest.mark.parametrize("tokens", (1, 4, 16, 257))
+@pytest.mark.parametrize("offset", (0, 1))
+def test_moore_paged_cache_packed(tokens, offset, device):
+    if device != "musa":
+        pytest.skip("Moore BF16 cache writes")
+    dtype = torch.bfloat16
+    scale = torch.ones((), device=device)
+    for impl in ({"implementation_index": 0}, {}):
+        buf = torch.randn((tokens, 3072 + 8), device=device, dtype=dtype)
+        key = buf[:, offset + 1024 : offset + 2048].view(tokens, 8, 128)
+        value = buf[:, offset + 2048 : offset + 3072].view(tokens, 8, 128)
+        slots = torch.arange(255, 255 + tokens, dtype=torch.int64, device=device)
+        if tokens >= 4:
+            slots[2] = -1
+            slots[3] = 0
+        kc = torch.randn((3, 256, 8, 128), device=device, dtype=dtype)
+        vc = torch.randn_like(kc)
+        expected_k, expected_v = kc.clone(), vc.clone()
+        for i, slot in enumerate(slots.tolist()):
+            if slot >= 0:
+                expected_k.view(-1, 8, 128)[slot].copy_(key[i])
+                expected_v.view(-1, 8, 128)[slot].copy_(value[i])
+        infini.ops.reshape_and_cache_flash(
+            key,
+            value,
+            slots,
+            scale,
+            scale,
+            "auto",
+            kc,
+            vc,
+            stream=get_stream(key.device),
+            **impl,
+        )
+        assert torch.equal(kc, expected_k)
+        assert torch.equal(vc, expected_v)

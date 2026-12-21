@@ -473,8 +473,11 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
                   reinterpret_cast<uintptr_t>(v_cache.data())) %
                      16 ==
                  0)) {
-              multi_head::Compute<<<dim3(splits * 8, grid.y),
-                                    multi_head::kThreads, 0, stream>>>(
+              // Each column covers two 128-token splits for all eight heads.
+              const unsigned tiles =
+                  16 * std::max<size_t>(1, block_table_shape_[1]);
+              multi_head::Compute<<<dim3(tiles, grid.y), multi_head::kThreads,
+                                    0, stream>>>(
                   acc, maxima, sums, static_cast<const BF*>(q.data()),
                   static_cast<const BF*>(k_cache.data()),
                   static_cast<const BF*>(v_cache.data()),

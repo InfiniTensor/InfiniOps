@@ -1010,7 +1010,8 @@ def test_flash_attn_with_kvcache_mla_decode_requires_seqlens(
         )
 
 
-def test_flash_attn_with_kvcache_moore_mha_decode(device):
+@pytest.mark.parametrize("pages", (1, 2, 8, 31, 32))
+def test_flash_attn_with_kvcache_moore_mha_decode(device, pages):
     if device != "musa":
         pytest.skip("Moore BF16 paged MHA")
     # Non-contiguous query and output, partially used pages, non-linear mapping.
@@ -1020,7 +1021,8 @@ def test_flash_attn_with_kvcache_moore_mha_decode(device):
     table = torch.full((4, 32), -1, dtype=torch.int32, device=device)
     table[:3, 0] = torch.tensor([1, 0, 2], dtype=torch.int32, device=device)
     table[3] = torch.arange(34, 2, -1, device=device, dtype=torch.int32)
-    lengths = [127, 128, 129, 8192]
+    table = table[:, :pages].contiguous()
+    lengths = [127, 128, 129, pages * 256]
     seqlens = torch.tensor(lengths, dtype=torch.int32, device=device)
     expected = _reference_decode(q, key, value, lengths, table, scale=0.1)
     providers = [{}, {"implementation_index": 8}]
