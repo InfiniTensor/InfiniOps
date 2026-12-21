@@ -43,7 +43,9 @@ def main(rt, work):
               f"-DCMAKE_PREFIX_PATH={rt}", "-DCMAKE_BUILD_TYPE=Release",
               f"-DINFINIOPS_PACKAGE_PATHS={pkg}", "-DCMAKE_INSTALL_LIBDIR=lib"]
     run(*config, expect="missing rule acme/rule.h")
-    entry.write_text(package + ' PUBLIC_HEADERS acme/rule.h acme/detail.h)\n')
+    (pkg / "runtime.bin").write_bytes(b"provider payload")
+    entry.write_text(package + ' PUBLIC_HEADERS acme/rule.h acme/detail.h)\n'
+                     'install(FILES "${CMAKE_CURRENT_LIST_DIR}/runtime.bin" DESTINATION lib)\n')
     duplicate = work / "duplicate/contracts/arithmetic"
     duplicate.mkdir(parents=True)
     shutil.copyfile(fixture / "mul.json", duplicate / "example_mul.json")
@@ -57,6 +59,24 @@ def main(rt, work):
     for record in index["contracts"]:
         header = sdk / "include" / record["header"]
         assert record["sha256"] in header.read_text()
+    # A package may register runtime installs during discovery. The SDK
+    # preflight must reject a mismatched prefix before executing any of them.
+    conflict = work / "conflict"
+    old_index = conflict / "share/InfiniOps/contract-index.json"
+    old_index.parent.mkdir(parents=True)
+    old_index.write_text("{}")
+    payload = Path("lib/runtime.bin")
+    assert (sdk / payload).read_bytes() == b"provider payload"
+    run("cmake", "--install", build, "--prefix", conflict, expect="fresh prefix")
+    assert not (conflict / payload).exists(), "provider runtime installed before preflight"
+    # Changing only the package source must also invalidate the build receipt.
+    impl = pkg / "providers/mul.cc"
+    original = impl.read_bytes()
+    impl.write_bytes(original + b"\n// edited\n")
+    run(*config)
+    run("cmake", "--install", build, "--prefix", conflict, expect="Rebuild InfiniOps")
+    assert not (conflict / payload).exists()
+    impl.write_bytes(original)
     lock = sdk / "share/InfiniOps/providers.sha256"
     assert "package/acme/providers/mul.cc" in lock.read_text()
     run(*config, f"-DINFINIOPS_EXPECTED_PROVIDER_LOCK={lock}")
@@ -100,9 +120,14 @@ endif()
 
     before = fingerprint()
     run(*config, "-DINFINIOPS_PACKAGE_PATHS=", "-DINFINIOPS_EXPECTED_PROVIDER_LOCK=")
+    fresh = work / "fresh"
+    run("cmake", "--install", build, "--prefix", fresh, expect="Rebuild InfiniOps")
+    assert not fresh.exists()
     run("cmake", "--build", build, "-j3")
     run("cmake", "--install", build, "--prefix", sdk, expect="fresh prefix")
     assert before == fingerprint()
+    run("cmake", "--install", build, "--prefix", fresh)
+    assert (fresh / "share/InfiniOps/providers.sha256").read_bytes() != lock.read_bytes()
     print("PASS package exports, rule dependencies, local defaults, explicit isolation and safe reinstall")
 
 

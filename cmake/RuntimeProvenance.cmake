@@ -61,7 +61,7 @@ function(infiniops_configure_rt_provenance target)
         "-Dops_library=${_product_file}" "-Dbuild_receipt=${_receipt_file}"
         -Drecord_build=ON -P "${_verify_script}"
       VERBATIM)
-    install(CODE "
+    set(_infiniops_rt_preflight "
       execute_process(COMMAND \"${CMAKE_COMMAND}\"
         [==[-Druntime_library=${_runtime_file}]==]
         [==[-Druntime_sha256=${_runtime_digest}]==]
@@ -72,7 +72,7 @@ function(infiniops_configure_rt_provenance target)
       if(NOT _infiniops_verify_rt_result STREQUAL \"0\")
         message(FATAL_ERROR \"InfiniOps runtime verification failed before installation\")
       endif()
-    ")
+    " PARENT_SCOPE)
   endif()
   set(INFINIOPS_RT_REVISION "${_revision}" PARENT_SCOPE)
 endfunction()

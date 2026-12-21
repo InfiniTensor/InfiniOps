@@ -18,6 +18,9 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/legacy/CMakeLists.txt")
   set(_legacy_default ON)
 endif()
 option(INFINIOPS_ENABLE_LEGACY "Build and install the original InfiniOps C++ interface" ${_legacy_default})
+# Register the preflight before profiles and packages can add install rules.
+# Its contents depend on the public headers discovered below.
+install(SCRIPT "${PROJECT_BINARY_DIR}/generated/CheckInstall-$<CONFIG>.cmake")
 include(profiles/infini_tensor/Options.cmake OPTIONAL RESULT_VARIABLE _infinitensor_options)
 if(NOT _infinitensor_options)
   set(INFINIOPS_ENABLE_INFINITENSOR_GENERATED_ATEN OFF)
@@ -78,9 +81,6 @@ infiniops_write_provider_lock("${_generated}/providers.sha256")
 _infiniops_select_cuda_runtime(_sdk_cuda_runtime "${_profile_cuda_runtime}"
   ${_provider_package_targets})
 add_subdirectory(contracts)
-# Register before any subdirectory installs its headers or runtime dependencies.
-configure_file(cmake/CheckInstall.cmake.in "${_generated}/CheckInstall.cmake" @ONLY)
-install(SCRIPT "${_generated}/CheckInstall.cmake")
 if(INFINIOPS_ENABLE_LM_COMPAT)
   infiniops_prepare_lm_compat()
 elseif(INFINIOPS_ENABLE_INFINITENSOR_GENERATED_LEGACY)
@@ -95,6 +95,7 @@ add_subdirectory(src)
 add_library(infiniops SHARED "${_generated}/provider_assembly.cc"
   "${_generated}/product_registry.cc")
 include(cmake/RuntimeProvenance.cmake)
+set(_infiniops_rt_preflight "")
 infiniops_configure_rt_provenance(infiniops)
 _infiniops_set_cuda_runtime(infiniops "${_sdk_cuda_runtime}")
 set_property(TARGET infiniops PROPERTY EXPORT_PROPERTIES INFINIOPS_CUDA_RUNTIME)
@@ -133,6 +134,14 @@ if(NOT MSVC)
   target_compile_options(infiniops PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic>")
 endif()
 
+# Tie the installed index and source lock to the binary produced by this build.
+set(_check_script "${_generated}/CheckInstall-$<CONFIG>.cmake")
+configure_file(cmake/CheckInstall.cmake.in "${_generated}/CheckInstall.in" @ONLY)
+file(GENERATE OUTPUT "${_check_script}" INPUT "${_generated}/CheckInstall.in")
+set_property(TARGET infiniops APPEND PROPERTY LINK_DEPENDS
+  "${_generated}/contract-index.json" "${_generated}/providers.sha256" "${_generated}/CheckInstall.in")
+add_custom_command(TARGET infiniops POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -Dinfiniops_record_sdk=ON -P "${_check_script}" VERBATIM)
 include(cmake/InstallSDK.cmake)
 if(BUILD_TESTING)
   include("${_test_module}")

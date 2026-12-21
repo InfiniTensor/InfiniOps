@@ -1,3 +1,21 @@
+# Refuse to install new manifests alongside a stale shared library.
+set(_record "@_generated@/sdk-$<CONFIG>.verified")
+file(SHA256 [==[$<TARGET_FILE:infiniops>]==] _binary_hash)
+file(SHA256 "@_generated@/contract-index.json" _index_hash)
+file(SHA256 "@_generated@/providers.sha256" _providers_hash)
+set(_identity "${_binary_hash} ${_index_hash} ${_providers_hash}")
+if(CMAKE_SCRIPT_MODE_FILE AND infiniops_record_sdk)
+  file(WRITE "${_record}" "${_identity}")
+  return()
+endif()
+if(EXISTS "${_record}")
+  file(READ "${_record}" _built)
+endif()
+if(NOT _identity STREQUAL _built)
+  message(FATAL_ERROR "Rebuild InfiniOps with the current SDK manifests before installing")
+endif()
+
+@_infiniops_rt_preflight@
 # Preflight the installed surface before replacing any product files.
 get_filename_component(_data "@CMAKE_INSTALL_DATADIR@" ABSOLUTE BASE_DIR "${CMAKE_INSTALL_PREFIX}")
 get_filename_component(_inc "@CMAKE_INSTALL_INCLUDEDIR@" ABSOLUTE BASE_DIR "${CMAKE_INSTALL_PREFIX}")
