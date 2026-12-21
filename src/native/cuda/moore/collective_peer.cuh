@@ -62,17 +62,29 @@ inline Pointers Gather(int64_t group, int rank, size_t rows, const void* input,
   return p;
 }
 
+// The first eight lanes post one generation each, then wait on that same
+// lane's peer. Callers may overlap independent work between the two phases.
+__device__ inline unsigned Arrive(const Pointers& p, int rank) {
+  const int peer = threadIdx.x;
+  const unsigned flag =
+      atomicAdd(&p.signal[rank]->self[blockIdx.x][peer], 1) + 1;
+  atomicExch(&p.signal[peer]->peer[flag & 1][blockIdx.x][rank], flag);
+  return flag;
+}
+
+__device__ inline void Wait(const Pointers& p, int rank, unsigned flag) {
+  const int peer = threadIdx.x;
+  while (atomicAdd(&p.signal[rank]->peer[flag & 1][blockIdx.x][peer], 0) !=
+         flag) {
+  }
+}
+
 template <bool Start>
 __device__ void Barrier(const Pointers& p, int rank) {
   if constexpr (!Start) __syncthreads();
   if (threadIdx.x < 8) {
-    const int peer = threadIdx.x;
-    const unsigned flag =
-        atomicAdd(&p.signal[rank]->self[blockIdx.x][peer], 1) + 1;
-    atomicExch(&p.signal[peer]->peer[flag & 1][blockIdx.x][rank], flag);
-    while (atomicAdd(&p.signal[rank]->peer[flag & 1][blockIdx.x][peer], 0) !=
-           flag) {
-    }
+    const auto flag = Arrive(p, rank);
+    Wait(p, rank, flag);
   }
   __syncthreads();
 }

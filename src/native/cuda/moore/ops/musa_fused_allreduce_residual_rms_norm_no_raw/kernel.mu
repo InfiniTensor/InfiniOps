@@ -1,0 +1,111 @@
+#include <cub/warp/warp_reduce.cuh>
+
+#include "base/musa_fused_allreduce_residual_rms_norm_no_raw.h"
+#include "native/cuda/moore/collective_peer.cuh"
+
+namespace infini::ops::peer_rms {
+namespace {
+using BF = __mt_bfloat16;
+struct alignas(16) Pack {
+  BF values[8];
+};
+static_assert(sizeof(moore_peer::Signal) == kSignalWords * sizeof(int32_t));
+__device__ Pack Sum(const moore_peer::Pointers& p, int column) {
+  float sum[8] = {};
+#pragma unroll
+  for (int rank = 0; rank < 8; ++rank) {
+    auto x = static_cast<const Pack*>(p.input[rank])[column];
+#pragma unroll
+    for (int j = 0; j < 8; ++j) sum[j] += float(x.values[j]);
+  }
+  Pack result;
+#pragma unroll
+  for (int j = 0; j < 8; ++j) result.values[j] = __float2bfloat16_rn(sum[j]);
+  return result;
+}
+
+__global__ void ReduceNorm(moore_peer::Pointers p, int rank,
+                           const Pack* residual, const Pack* weight, float eps,
+                           Pack* output, Pack* residual_output) {
+  const int t = threadIdx.x, row = blockIdx.x * 1024;
+  __shared__ Pack rounded[1024];
+  __shared__ float inv, sums[32];
+  // Read only local data while the preceding row projection finishes on peers.
+  unsigned flag = 0;
+  if (t < 8) flag = moore_peer::Arrive(p, rank);
+  Pack skip[2], gamma[2], sum[2];
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+    int off = t + i * 512;
+    skip[i] = residual[row + off];
+    gamma[i] = weight[off];
+  }
+  if (t < 8) moore_peer::Wait(p, rank, flag);
+  __syncthreads();
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+    int off = t + i * 512;
+    Pack a = Sum(p, row + off);
+#pragma unroll
+    for (int j = 0; j < 8; ++j)
+      sum[i].values[j] =
+          __float2bfloat16_rn(float(a.values[j]) + float(skip[i].values[j]));
+    rounded[off] = sum[i];
+    residual_output[row + off] = sum[i];
+  }
+  // Each CTA owns the same complete row on all ranks. Publish completion
+  // of all remote reads before the local RMS computation.
+  __syncthreads();
+  if (t < 8) flag = moore_peer::Arrive(p, rank);
+  // Two logical warps per physical warp preserve the original FP32 sum order.
+  float energy[2] = {};
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+    int lane = t + i * 512;
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      float u = float(rounded[(j * 1024 + lane) / 8].values[lane % 8]);
+      energy[i] += u * u;
+    }
+  }
+  using WarpReduce = cub::WarpReduce<float, 32>;
+  __shared__ typename WarpReduce::TempStorage storage[16];
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+    float u = WarpReduce(storage[t / 32]).Sum(energy[i]);
+    if (t % 32 == 0) sums[(t + i * 512) / 32] = u;
+  }
+  __syncthreads();
+  if (!t) {
+    float norm = sums[0];
+#pragma unroll
+    for (int j = 1; j < 32; ++j) norm += sums[j];
+    inv = rsqrtf(norm / 8192.f + eps);
+  }
+  __syncthreads();
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 8; ++j)
+      sum[i].values[j] = __float2bfloat16_rn((float(sum[i].values[j]) * inv) *
+                                             float(gamma[i].values[j]));
+    output[row + t + i * 512] = sum[i];
+  }
+  // Outputs cannot overlap the inputs. Kernel completion fences input reuse
+  // on this stream, so the other lanes need no additional CTA barrier.
+  if (t < 8) moore_peer::Wait(p, rank, flag);
+}
+}  // namespace
+void Launch(const void* input, const void* residual, const void* weight,
+            float eps, Group group, size_t rows, void* output,
+            void* residual_output, void* stream) {
+  const auto p = moore_peer::Gather(group.id, group.rank, rows, input,
+                                    group.signals.data());
+  ReduceNorm<<<rows, 512, 0, static_cast<musaStream_t>(stream)>>>(
+      p, group.rank, static_cast<const Pack*>(residual),
+      static_cast<const Pack*>(weight), eps, static_cast<Pack*>(output),
+      static_cast<Pack*>(residual_output));
+  if (musaGetLastError() != musaSuccess)
+    throw std::runtime_error("Moore peer RMS launch failed");
+}
+}  // namespace infini::ops::peer_rms

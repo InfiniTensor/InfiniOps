@@ -757,6 +757,9 @@ def _is_data_type_spelling(spelling):
 
 
 def _generate_pybind11(operator):
+    peer_rms = operator.name == "musa_fused_allreduce_residual_rms_norm_no_raw"
+    peer_include = '\n#include "peer_rms_pybind.h"' if peer_rms else ""
+    peer_binding = "\n  peer_rms::BindGroup(m);" if peer_rms else ""
     optional_tensor_params = _find_optional_tensor_params(operator.name)
     optional_non_tensor_params = _find_optional_non_tensor_params(operator.name)
     vector_tensor_params = _find_vector_tensor_params(operator.name)
@@ -1020,6 +1023,11 @@ def _generate_pybind11(operator):
                     "    }\n"
                     f"    return generated_dispatch::Call{symbol_name}(handle, config, {call_args});"
                 )
+            elif peer_rms:
+                dispatch = (
+                    f"    return peer_rms::WithoutGil(generated_dispatch::Call{symbol_name}, "
+                    f"handle, config, {call_args});"
+                )
             else:
                 dispatch = f"    return generated_dispatch::Call{symbol_name}(handle, config, {call_args});"
 
@@ -1049,8 +1057,14 @@ def _generate_pybind11(operator):
         # (e.g. `pow.Tensor_Scalar_out(Scalar self, Tensor exponent)`),
         # so rename to `op` to avoid the collision in the generated code.
 
+        invoke = f"generated_dispatch::Invoke{symbol_name}(op, {call_args})"
+        if peer_rms:
+            invoke = (
+                f"peer_rms::WithoutGil(generated_dispatch::Invoke{symbol_name}, "
+                f"op, {call_args})"
+            )
         return f"""      .def("__call__", [](const Self& op, {call_params}) {{
-        return generated_dispatch::Invoke{symbol_name}(op, {call_args});
+        return {invoke};
       }})"""
 
     def _overload_order_key(node):
@@ -1123,7 +1137,7 @@ def _generate_pybind11(operator):
 #include "handle.h"
 #include "host_range_profiler.h"
 #include "pybind11_utils.h"
-#include "tuning.h"{triton_config_include}
+#include "tuning.h"{triton_config_include}{peer_include}
 
 namespace py = pybind11;
 
@@ -1134,7 +1148,7 @@ std::size_t DefaultImplementationIndexFor{symbol_name}(Device::Type dev_type) {{
 }}
 
 void Bind{symbol_name}(py::module& m) {{
-  using Self = {op_type};
+  using Self = {op_type};{peer_binding}
 
   py::class_<Self>(m, "{symbol_name}")
 {inits}

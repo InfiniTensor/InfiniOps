@@ -60,6 +60,7 @@
   "moe_unpermute_fp8": {"implementations": "all"},
   "mrope": {"implementations": "all"},
   "mul": {"implementations": "all"},
+  "musa_fused_allreduce_residual_rms_norm_no_raw": {"implementations": [0]},
   "pad": {"public_api_only": true},
   "paged_indexer_topk_infinilm": {"implementations": "all"},
   "paged_sparse_attention_infinilm": {"implementations": "all"},
