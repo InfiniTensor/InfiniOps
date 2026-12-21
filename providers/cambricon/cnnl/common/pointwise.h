@@ -67,8 +67,8 @@ public:
         out_(describe(args.out, args.out.ndim())), scale_(scale) {
     cnnlOpTensorDescriptor_t raw = nullptr;
     const auto status = cnnlCreateOpTensorDescriptor(&raw);
+    check<true>(status == CNNL_STATUS_SUCCESS && raw, "cnnlCreateOpTensorDescriptor");
     op_.reset(raw);
-    check<true>(status == CNNL_STATUS_SUCCESS, "cnnlCreateOpTensorDescriptor");
     check<true>(cnnlSetOpTensorDescriptor(op_.get(), operation, CNNL_DTYPE_FLOAT,
                                         CNNL_PROPAGATE_NAN) == CNNL_STATUS_SUCCESS,
                 "cnnlSetOpTensorDescriptor");

@@ -11,15 +11,10 @@
 #include <type_traits>
 
 namespace infini::ops::cambricon::cnnl {
-template <bool Strict> void check(bool ok, const char *operation) {
-  if constexpr (Strict) {
-    if (!ok)
-      throw std::runtime_error(operation);
-  } else {
-    assert(ok && operation);
-    (void)ok;
-    (void)operation;
-  }
+// Both the compatibility API and the typed provider must stop on SDK
+// failures, including in NDEBUG builds. Preserve existing call signatures.
+template <bool> void check(bool ok, const char *operation) {
+  if (!ok) throw std::runtime_error(operation);
 }
 
 struct HandleDeleter {
@@ -52,9 +47,8 @@ inline cnnlDataType_t data_type(DataType dtype) {
 template <bool Strict> Handle create_handle() {
   cnnlHandle_t raw = nullptr;
   const auto status = cnnlCreate(&raw);
-  Handle result(raw);
-  check<Strict>(status == CNNL_STATUS_SUCCESS, "cnnlCreate");
-  return result;
+  check<Strict>(status == CNNL_STATUS_SUCCESS && raw, "cnnlCreate");
+  return Handle(raw);
 }
 
 template <bool Strict>
@@ -64,8 +58,8 @@ Descriptor create_descriptor(DataType dtype, int rank, const std::int64_t *shape
   check<Strict>(type != CNNL_DTYPE_INVALID, "CNNL tensor descriptor does not support this dtype");
   cnnlTensorDescriptor_t raw = nullptr;
   const auto status = cnnlCreateTensorDescriptor(&raw);
+  check<Strict>(status == CNNL_STATUS_SUCCESS && raw, "cnnlCreateTensorDescriptor");
   Descriptor result(raw);
-  check<Strict>(status == CNNL_STATUS_SUCCESS, "cnnlCreateTensorDescriptor");
   check<Strict>(cnnlSetTensorDescriptorEx_v2(result.get(), CNNL_LAYOUT_ARRAY, type, rank,
                                            shape, strides) == CNNL_STATUS_SUCCESS,
                 "cnnlSetTensorDescriptorEx_v2");
@@ -77,8 +71,7 @@ template <bool Strict> DeviceBuffer allocate(std::size_t bytes) {
     return {};
   void *ptr = nullptr;
   const auto status = cnrtMalloc(&ptr, bytes);
-  DeviceBuffer result(ptr);
-  check<Strict>(status == cnrtSuccess, "cnrtMalloc");
-  return result;
+  check<Strict>(status == cnrtSuccess && ptr, "cnrtMalloc");
+  return DeviceBuffer(ptr);
 }
 } // namespace infini::ops::cambricon::cnnl
