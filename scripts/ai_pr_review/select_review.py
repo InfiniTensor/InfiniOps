@@ -1,10 +1,13 @@
-"""Resolve manual commands and deduplicate automatic member reviews."""
+"""Resolve manual commands and deduplicate automatic PR reviews."""
 
 import json
 import os
 from pathlib import Path
 
 from collect_context import Config, _paginated, _request
+
+
+AUTO_REVIEW_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"}
 
 
 def eligible(pr: dict, event: dict) -> bool:
@@ -19,10 +22,7 @@ def eligible(pr: dict, event: dict) -> bool:
         } and comment["body"] in {"/ai-pr-review", "/ai-pr-review --recheck"}
     return (
         event["workflow_run"]["event"] == "pull_request"
-        and (
-            pr["author_association"] == "MEMBER"
-            or str(pr["user"].get("id")) in os.getenv("VERIFIED_MEMBER_IDS", "").split()
-        )
+        and pr.get("author_association") in AUTO_REVIEW_ASSOCIATIONS
         and pr["user"]["type"] == "User"
         and not pr["draft"]
         and pr["head"]["sha"] == event["workflow_run"]["head_sha"]
@@ -53,7 +53,7 @@ def main():
     )
     if run:
         # Fork run payloads can omit pull_requests. Resolve by repository and
-        # branch, then check the exact head and membership against the live PR.
+        # branch, then check the exact head and author association against the live PR.
         source = run.get("head_repository") or {}
         if not source.get("owner") or not run.get("head_branch"):
             return
