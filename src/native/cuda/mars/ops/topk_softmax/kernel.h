@@ -27,6 +27,14 @@ class Operator<TopkSoftmax, Device::Type::kMars, 0>
     }
     ValidateCallMetadata(x, bias, padding, normalize, weights, indices,
                          scratch);
+    if (num_tokens_ <= 128) {
+      Rank128<<<num_tokens_, 512, 0, static_cast<hcStream_t>(stream_)>>>(
+          static_cast<const __hpcc_bfloat16*>(x.data()),
+          static_cast<float*>(weights.data()),
+          static_cast<int*>(indices.data()), static_cast<int*>(scratch.data()),
+          num_tokens_, normalize);
+      return;
+    }
     Router128<<<num_tokens_, 32, 0, static_cast<hcStream_t>(stream_)>>>(
         static_cast<const __hpcc_bfloat16*>(x.data()),
         static_cast<float*>(weights.data()), static_cast<int*>(indices.data()),

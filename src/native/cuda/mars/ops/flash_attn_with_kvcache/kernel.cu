@@ -73,7 +73,7 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
         static_cast<const int*>(block_table->data()), lse, partial, q.stride(0),
         block_table->size(1),
         mars_flash_attn::SoftmaxScaleOrDefault(softmax_scale, 128));
-    mars_gqa::Combine<<<dim3(8, batch), 128, 0, stream>>>(
+    mars_gqa::Combine<<<dim3(8, batch), 512, 0, stream>>>(
         static_cast<B*>(out.data()), lengths, lse, partial);
     return;
   }

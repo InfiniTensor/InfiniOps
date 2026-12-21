@@ -7,7 +7,8 @@ namespace {
 // A 64-lane wave computes one 64-token shard for all eight heads.
 // The 16x16 BF16 MMA has 16 columns per wave and four rows per lane.
 // Use columns 0..7 for heads and the other columns as register padding.
-// Stage V transposed for the second MMA. Keep dot products and LSE in FP32.
+// Read eight adjacent V coordinates per lane. Each lane owns one group
+// of four tokens. The transposed output layout is undone in Combine.
 using B = __hpcc_bfloat16;
 using I = int __attribute__((ext_vector_type(2)));
 using F = float __attribute__((ext_vector_type(4)));
@@ -19,25 +20,28 @@ __global__ void Tile(const B* q, const B* k, const B* v, const int* length,
   int base = p * 64, n = length[b] - base;
   if (n <= 0) return;
   int64_t kv = (pages[b * pages_per_row + p / 4] * 256LL + base % 256) * 128;
-  __shared__ __align__(16) B vs[64][136];
   __shared__ float mx[64];
+  alignas(16) B vs[16][8];
 #pragma unroll
   for (int i = 0; i < 16; i++) {
-    int j = t * 8 + i * 512;
-    *reinterpret_cast<int4*>(&vs[j / 128][j % 128]) =
-        j / 128 < n ? *reinterpret_cast<const int4*>(v + kv + j) : int4{};
+    int j = i / 4 * 16 + r * 4 + i % 4;
+    *reinterpret_cast<int4*>(vs[i]) =
+        j < n ? *reinterpret_cast<const int4*>(v + kv + j * 128 + h * 8)
+              : int4{};
   }
+  // Each quarter wave consumes a contiguous 32-element stripe of K.
+  // Q uses the same permutation along the reduction dimension.
   I Q[8];
 #pragma unroll
   for (int d = 0; d < 8; d++)
-    Q[d] = Load4(q + b * qs + (h % 8) * 128 + d * 16 + r * 4);
+    Q[d] = Load4(q + b * qs + (h % 8) * 128 + (d * 4 + r * 32));
   F a[4] = {};
 #pragma unroll
   for (int d = 0; d < 8; d++) {
 #pragma unroll
     for (int s = 0; s < 4; s++)
       a[s] = __builtin_htc_mma_16x16x16bf16(
-          Load4(k + kv + (s * 16 + h) * 128 + d * 16 + r * 4), Q[d], a[s]);
+          Load4(k + kv + (s * 16 + h) * 128 + (d * 4 + r * 32)), Q[d], a[s]);
   }
   float m = -1e30f;
 #pragma unroll
@@ -75,45 +79,56 @@ __global__ void Tile(const B* q, const B* k, const B* v, const int* length,
     for (int s = 0; s < 4; s++) {
       alignas(8) B f[4];
 #pragma unroll
-      for (int j = 0; j < 4; j++) f[j] = vs[s * 16 + r * 4 + j][d * 16 + h];
+      for (int j = 0; j < 4; j++) f[j] = vs[s * 4 + j][d];
       out = __builtin_htc_mma_16x16x16bf16(Load4(f), prob[s], out);
     }
     if (h < 8)
       *reinterpret_cast<F*>(partial + row * 128 + d * 16 + 4 * r) = out / z;
   }
 }
-__global__ void Combine(B* out, const int* length, float* lse, float* partial) {
-  int t = threadIdx.x, b = blockIdx.y, h = blockIdx.x,
-      n = (length[b] + 63) / 64;
-  __shared__ float vals[128];
-  __shared__ float weights[128];
+__global__ void Combine(B* out, const int* length, const float* lse,
+                        const float* partial) {
+  constexpr int parts = 4;
+  const int t = threadIdx.x, b = blockIdx.y, h = blockIdx.x, d = t % 128,
+            part = t / 128;
+  const int n = (length[b] + 63) / 64;
+  int row = b * 1024 + h;
   if (n <= 0) {
-    out[b * 1024 + h * 128 + t] = __float2bfloat16(0.f);
+    if (part == 0) out[b * 1024 + h * 128 + d] = __float2bfloat16(0.f);
     return;
   }
-  int row = b * 1024 + h;
-  float f = t < n ? lse[row + t * 8] : -1e30f;
-  vals[t] = f;
-  __syncthreads();
+  __shared__ float weights[128], high[4], norm[4], slice[parts][128];
+  if (!part) {
+    float v = d < n ? lse[row + d * 8] : -1e30f;
+    float m = v;
 #pragma unroll
-  for (int d = 64; d > 0; d /= 2) {
-    if (t < d) vals[t] = fmaxf(vals[t], vals[t + d]);
-    __syncthreads();
+    for (int k = 16; k; k /= 2)
+      m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, k, 32));
+    if (!(d & 31)) high[d / 32] = m;
+    weights[d] = v;
   }
-  float u = t < n ? expf(f - vals[0]) : 0;
   __syncthreads();
-  weights[t] = vals[t] = u;
-  __syncthreads();
+  if (!part) {
+    const float m = fmaxf(fmaxf(high[0], high[1]), fmaxf(high[2], high[3]));
+    float u = d < n ? expf(weights[d] - m) : 0;
+    weights[d] = u;
 #pragma unroll
-  for (int d = 64; d > 0; d /= 2) {
-    if (t < d) vals[t] += vals[t + d];
-    __syncthreads();
+    for (int k = 16; k; k /= 2) u += __shfl_xor_sync(0xffffffffu, u, k, 32);
+    if (!(d & 31)) norm[d / 32] = u;
   }
-  float acc = 0;
+  __syncthreads();
+  float acc = 0.f;
 #pragma unroll 8
-  for (int i = 0; i < n; i++)
-    acc += partial[row * 128 + i * 1024 + t] * weights[i];
-  out[b * 1024 + h * 128 + t] = __float2bfloat16(acc / vals[0]);
+  for (int i = part; i < n; i += parts)
+    acc += partial[row * 128 + i * 1024 + d] * weights[i];
+  slice[part][d] = acc;
+  __syncthreads();
+  if (!part) {
+#pragma unroll
+    for (int i = 1; i < parts; ++i) acc += slice[i][d];
+    out[b * 1024 + h * 128 + (d % 16) * 8 + d / 16] =
+        __float2bfloat16(acc / ((norm[0] + norm[1]) + (norm[2] + norm[3])));
+  }
 }
 }  // namespace
 }  // namespace infini::ops::mars_gqa
