@@ -11,6 +11,7 @@ template <>
 class Operator<RecurrentGatedDeltaRule, Device::Type::kHygon, 0>
     : public CudaRecurrentGatedDeltaRule<Runtime<Device::Type::kHygon>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaRecurrentGatedDeltaRule<
       Runtime<Device::Type::kHygon>>::CudaRecurrentGatedDeltaRule;
 };
