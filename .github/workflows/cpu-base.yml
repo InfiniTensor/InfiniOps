@@ -17,4 +17,8 @@ jobs:
           ref: cd1d48258f0a6b8d9f66111d5d6cb1664205e78d
           path: rt
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install numpy==1.26.4
       - run: bash ops/tools/check_cpu_base.sh rt "$RUNNER_TEMP/ops-base"

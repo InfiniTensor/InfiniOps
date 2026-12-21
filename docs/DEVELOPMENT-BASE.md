@@ -79,7 +79,7 @@ A100 / Tensor 构建使用 `de67cbaf674fbe923a6e2dc2d904f8d8032acbac`。
 
 ## 从干净检出复现
 
-Linux 上使用 CMake、Ninja、G++、Python 3 和 Git。输出目录须全新，放在源码和依赖目录之外。
+Linux 上使用 CMake、Ninja、G++、Python 3.12、NumPy 1.26.4 和 Git。输出目录须全新，放在源码和依赖目录之外。
 CPU 脚本从本地 RT 仓库提取锁定提交 `cd1d4825`，在独立副本中生成头文件。
 
 ```sh

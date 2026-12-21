@@ -2,8 +2,9 @@
 
 Independent qualification tools for the fixed InfiniLM / InfiniCore stack.
 This directory is part of the single InfiniOps repository. Run commands from
-this directory with Python 3.12. The tools use only the Python
-standard library. The tools cover source integrity/inventory, host discovery,
+this directory with Python 3.12. For the CPU test suite, install NumPy
+with `python3 -m pip install numpy==1.26.4` in the test environment.
+The BF16 readback test uses NumPy. The tools cover source integrity/inventory, host discovery,
 fixed SDK and LM builds, isolated wheel execution, selected model comparisons,
 performance evidence analysis and qualification summaries. Full model/state/
 service matrices and long-running qualification remain pending. No A100
