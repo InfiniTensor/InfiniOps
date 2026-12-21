@@ -1454,6 +1454,8 @@ if(TORCH_SOURCES)
             $<TARGET_PROPERTY:infiniops,COMPILE_OPTIONS>
             -O0)
         if(WITH_HYGON)
+            # DTK 26.10's PyTorch headers require C++20 for host compilation.
+            target_compile_features(infini_ops_torch_objs PRIVATE cxx_std_20)
             # PA28 changed its paged KV contract in the DTK 26.10 wheel.
             # Detect that distribution independently of the Torch API.
             if("${INFINI_OPS_LINKED_TORCH_SOURCES}" MATCHES "/hygon/ops/flash_attn_")
