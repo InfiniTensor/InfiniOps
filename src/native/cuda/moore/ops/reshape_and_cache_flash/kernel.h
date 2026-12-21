@@ -13,6 +13,7 @@ template <>
 class Operator<ReshapeAndCacheFlash, Device::Type::kMoore>
     : public CudaReshapeAndCacheFlash<Runtime<Device::Type::kMoore>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaReshapeAndCacheFlash<
       Runtime<Device::Type::kMoore>>::CudaReshapeAndCacheFlash;
 };

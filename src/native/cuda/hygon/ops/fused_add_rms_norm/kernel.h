@@ -1,92 +1,106 @@
 #ifndef INFINI_OPS_HYGON_FUSED_ADD_RMS_NORM_KERNEL_H_
 #define INFINI_OPS_HYGON_FUSED_ADD_RMS_NORM_KERNEL_H_
 
-#include <cstdint>
-#include <type_traits>
-
-#include "native/cuda/hygon/ops/fused_add_rms_norm/kernel.cuh"
+#include "native/cuda/hygon/caster.cuh"
+#include "native/cuda/hygon/ops/fused_add_rms_norm/packed256.cuh"
+#include "native/cuda/hygon/ops/rms_norm/norm_retained.cuh"
 #include "native/cuda/hygon/runtime_.h"
 #include "native/cuda/ops/fused_add_rms_norm/kernel.h"
 
+#include "native/cuda/hygon/ops/fused_add_rms_norm/wave_rms_norm.cuh"
+
 namespace infini::ops {
-
-namespace hygon_fused_rms_detail {
-
-template <int threads>
-void Launch(Pack* x, int64_t xs, Pack* r, int64_t rs, const Pack* w, int n,
-            size_t rows, float eps, cudaStream_t stream) {
-  auto launch = [&](auto tag) {
-    constexpr int packs = decltype(tag)::value;
-    if (n == threads * packs) {
-      FusedAddRmsNormVec<threads, packs, true>
-          <<<rows, threads, 0, stream>>>(x, xs, r, rs, w, n, eps);
-    } else {
-      FusedAddRmsNormVec<threads, packs, false>
-          <<<rows, threads, 0, stream>>>(x, xs, r, rs, w, n, eps);
-    }
-  };
-  if (n <= threads)
-    launch(std::integral_constant<int, 1>{});
-  else if (n <= threads * 2)
-    launch(std::integral_constant<int, 2>{});
-  else if (n <= threads * 4)
-    launch(std::integral_constant<int, 4>{});
-  else
-    launch(std::integral_constant<int, 8>{});
-}
-
-}  // namespace hygon_fused_rms_detail
 
 template <>
 class Operator<FusedAddRmsNorm, Device::Type::kHygon>
     : public CudaFusedAddRmsNorm<Runtime<Device::Type::kHygon>> {
  public:
+  // Construction prepares metadata; replay only launches the native kernel.
   bool capture_safe() const override { return true; }
-
-  using Base = CudaFusedAddRmsNorm<Runtime<Device::Type::kHygon>>;
-  using Base::Base;
-
-  void operator()(Tensor input, Tensor residual,
-                  const std::optional<Tensor> weight,
-                  float eps) const override {
-    using namespace hygon_fused_rms_detail;
-    if (!num_tokens_) return;
-    const bool large_batch = num_tokens_ >= 2048;
-    if (input.dtype() == DataType::kBFloat16 && dim_ % 8 == 0 &&
-        dim_ >= (large_batch ? 256 : 512) && dim_ <= 32768) {
-      auto x = static_cast<Pack*>(input.data());
-      auto r = static_cast<Pack*>(residual.data());
-      auto w = weight ? static_cast<const Pack*>(weight->data()) : nullptr;
-      const auto xs = input.stride(-2), rs = residual.stride(-2);
-      const auto addresses = reinterpret_cast<uintptr_t>(x) |
-                             reinterpret_cast<uintptr_t>(r) |
-                             reinterpret_cast<uintptr_t>(w);
-      if (addresses % alignof(Pack) == 0 && xs % 8 == 0 && rs % 8 == 0) {
-        auto stream = static_cast<cudaStream_t>(stream_);
-        const int n = static_cast<int>(dim_ / 8);
-        // Fit short rows in one vector per thread. For large batches a
-        // narrower block can amortize the row reduction over several packs.
-        if ((!large_batch && n <= 128) || (large_batch && dim_ == 4096)) {
-          Launch<128>(x, xs / 8, r, rs / 8, w, n, num_tokens_, epsilon_,
-                      stream);
+  using CudaFusedAddRmsNorm<Runtime<Device::Type::kHygon>>::CudaFusedAddRmsNorm;
+  void operator()(Tensor input, Tensor residual, const std::optional<Tensor> weight, float epsilon) const override {
+    if (num_tokens_ == 0) return;
+    if (dim_ == 1024 && num_tokens_ <= 32 &&
+        (input.dtype() == DataType::kBFloat16 || input.dtype() == DataType::kFloat16)) {
+      const auto xs=input_strides_[input_strides_.size()-2];
+      const auto rs=residual_strides_[residual_strides_.size()-2];
+      const uintptr_t xb=reinterpret_cast<uintptr_t>(input.data()),rb=reinterpret_cast<uintptr_t>(residual.data());
+      const uintptr_t wb=weight?reinterpret_cast<uintptr_t>(weight->data()):0;
+      const uintptr_t xe=xb+2*((num_tokens_-1)*xs+1024),re=rb+2*((num_tokens_-1)*rs+1024);
+      const bool separate=xe<=rb || re<=xb;
+      const bool independent_weight=!weight || ((wb+2048<=xb || xe<=wb) && (wb+2048<=rb || re<=wb));
+      const bool quarter=num_tokens_ <= 16 && input.dtype()==DataType::kBFloat16 && separate && independent_weight && ((xb|rb|wb)&7u)==0 && xs%4==0 && rs%4==0;
+      auto launch = [&](auto* type) {
+        using T = std::remove_pointer_t<decltype(type)>;
+        if(quarter) {
+          hygon_norm_fastbits::FusedPacked256<T,true><<<num_tokens_,256,0,static_cast<cudaStream_t>(stream_)>>>(
+            static_cast<T*>(input.data()),xs,static_cast<T*>(residual.data()),rs,
+            weight?static_cast<const T*>(weight->data()):nullptr,epsilon_);
           return;
         }
-        const int max_threads = QueryMaxThreadsPerBlock();
-        if (max_threads >= 256 &&
-            (n <= 256 || (large_batch && n > 1024 && n <= 2048))) {
-          Launch<256>(x, xs / 8, r, rs / 8, w, n, num_tokens_, epsilon_,
-                      stream);
-          return;
-        }
-        if (max_threads >= 512) {
-          Launch<512>(x, xs / 8, r, rs / 8, w, n, num_tokens_, epsilon_,
-                      stream);
-          return;
-        }
-      }
+        hygon_norm_retained::FusedRetained1024<T><<<num_tokens_,256,0,static_cast<cudaStream_t>(stream_)>>>(
+          static_cast<T*>(input.data()),input_strides_[input_strides_.size()-2],
+          static_cast<T*>(residual.data()),residual_strides_[residual_strides_.size()-2],
+          weight ? static_cast<const T*>(weight->data()) : nullptr,epsilon_);
+      };
+      if (input.dtype() == DataType::kBFloat16) launch(static_cast<__nv_bfloat16*>(nullptr));
+      else launch(static_cast<half*>(nullptr));
+      if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Hygon retained residual RMSNorm launch failed");
+      return;
     }
-    Base::operator()(input, residual, weight, eps);
+    if (dim_ < 1024 || dim_ > 16384 || input.dtype() == DataType::kFloat32) {
+      CudaFusedAddRmsNorm::operator()(input, residual, weight, epsilon);
+      return;
+    }
+    const auto input_address = reinterpret_cast<uintptr_t>(input.data());
+    const auto residual_address = reinterpret_cast<uintptr_t>(residual.data());
+    const auto weight_address = weight ? reinterpret_cast<uintptr_t>(weight->data()) : 0;
+    const size_t input_bytes = input.numel() * sizeof(uint16_t);
+    const auto overlap = [](uintptr_t a, size_t a_bytes, uintptr_t b, size_t b_bytes) {
+      return a <= b ? b - a < a_bytes : a - b < b_bytes;
+    };
+    const bool packed = (dim_ == 4096 || dim_ == 8192) && input.IsContiguous() && residual.IsContiguous()
+                        && ((input_address | residual_address | weight_address) & 15) == 0
+                        && !overlap(input_address, input_bytes, residual_address, input_bytes)
+                        && (!weight || (weight->IsContiguous()
+                             && !overlap(input_address, input_bytes, weight_address, dim_ * sizeof(uint16_t))
+                             && !overlap(residual_address, input_bytes, weight_address, dim_ * sizeof(uint16_t))));
+    DispatchFunc<ReducedFloatTypes>(
+        {static_cast<int64_t>(input.dtype())},
+        [&](auto list_tag) {
+          using T = TypeMapType<Device::Type::kHygon, ListGet<0>(list_tag)>;
+          if (packed) {
+            const auto grid = static_cast<uint32_t>(num_tokens_);
+            auto stream = static_cast<cudaStream_t>(stream_);
+            auto *x = static_cast<T *>(input.data());
+            auto *r = static_cast<T *>(residual.data());
+            if (dim_ == 4096) {
+              if (weight) {
+                HygonPackedRms<T, true, 4096><<<grid, kHygonRmsThreads, 0, stream>>>(
+                    x, r, static_cast<const T *>(weight->data()), epsilon_);
+              } else {
+                HygonPackedRms<T, false, 4096><<<grid, kHygonRmsThreads, 0, stream>>>(
+                    x, r, nullptr, epsilon_);
+              }
+            } else {
+              if (weight) {
+                HygonPackedRms<T, true, 8192><<<grid, kHygonRmsThreads, 0, stream>>>(
+                    x, r, static_cast<const T *>(weight->data()), epsilon_);
+              } else {
+                HygonPackedRms<T, false, 8192><<<grid, kHygonRmsThreads, 0, stream>>>(
+                    x, r, nullptr, epsilon_);
+              }
+            }
+            return;
+          }
+          HygonWaveFusedAddRmsNorm<T><<<static_cast<uint32_t>(num_tokens_), kHygonRmsThreads,
+                                      0, static_cast<cudaStream_t>(stream_)>>>(
+              static_cast<T *>(input.data()), input_strides_[input_strides_.size() - 2],
+              static_cast<T *>(residual.data()), residual_strides_[residual_strides_.size() - 2],
+              weight ? static_cast<const T *>(weight->data()) : nullptr, dim_, epsilon_);
+        }, "Hygon fused add RMS norm");
   }
+
 };
 
 }  // namespace infini::ops

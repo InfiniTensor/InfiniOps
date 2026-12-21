@@ -16,6 +16,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>
   using FlashAttnWithKvcache::FlashAttnWithKvcache;
   using FlashAttnWithKvcache::operator();
   ~Operator() override;
+  bool capture_safe() const override { return true; }
 
   void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
                   const std::optional<Tensor> k, const std::optional<Tensor> v,

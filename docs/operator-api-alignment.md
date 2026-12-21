@@ -246,3 +246,86 @@ request/state-pool arguments for inference; the causal GDN recurrence is the
 packed form of `RecurrentGatedDeltaRule`. Each contract is documented in the
 operator's base header, and the source provenance of the preview kernels in
 `THIRD_PARTY.txt`.
+
+## DeepSeek V4 model providers
+
+The checkpoint-specific fusions listed in _MODEL_PROVIDERS are private
+implementation details. They are not new public framework APIs. The default
+C++ umbrella header and legacy C binding omit them. The model and operator
+tests can access internal dispatch through INFINI_INTERNAL_V4 and the
+private Python test namespace _deepseek_v4 respectively. Do not use those
+interfaces in third-party callers.
+
+For example, the two packed expert permutation kernels differ in index
+mapping, scaling and output count. Neither is a substitute for a framework
+MoE permutation function. Promotion to the public API requires a versioned
+upstream wrapper, matching names, all parameters including defaults, and
+all result and alias paths, with differential tests. Existing provider
+ports continue to use the original public operator contract.
+
+### FlashAttention backend coverage
+
+The Mars backend reuses two existing contracts from FlashAttention v2.8.3.
+The public declarations in src/base/flash_attn_varlen_func.h and
+src/base/flash_attn_with_kvcache.h stay unchanged. InfiniOps places tensor
+arguments first, passes attributes explicitly and writes caller-owned outputs.
+
+* [flash_attn_varlen_func](https://github.com/Dao-AILab/flash-attention/blob/v2.8.3/flash_attn/flash_attn_interface.py#L1320-L1337)
+  accepts Q/K/V, cumulative and maximum sequence lengths, dropout, scaling,
+  causal and window options, softcap, ALiBi, determinism, attention probability
+  output and a block table. The Mars path requires paged, equal-shaped K/V,
+  without ALiBi or auxiliary probability, LSE or mask output.
+* [flash_attn_with_kvcache](https://github.com/Dao-AILab/flash-attention/blob/v2.8.3/flash_attn/flash_attn_interface.py#L1410-L1430)
+  supports optional KV updates, rotary embeddings, lengths, batch remapping,
+  left padding, block tables, scale, causal and window options, softcap,
+  rotary ordering, ALiBi, split count and optional LSE output. The Mars path
+  reads a paged cache using tensor lengths. It excludes cache updates, rotary
+  embedding, remapping, left padding, ALiBi, nonzero softcap, multiple splits
+  and LSE output.
+
+Sparse attention with explicit indices and attention sinks is a separate
+operation. Do not route it through either dense contract by dropping arguments.
+
+### Canonical V4 calls
+
+* [SGLang v0.5.18 mhc_post](https://github.com/sgl-project/sglang/blob/v0.5.18/python/sglang/kernels/ops/layernorm/mhc.py#L962-L967)
+  maps to MhcPost. The four required tensors x, residual, post_layer_mix
+  and comb_res_mix keep their order. Supply one separate writable output
+  with the shape and dtype of residual. For each token and output stream j,
+  scale x by the post coefficient j and add the sum of residual streams i
+  weighted by comb_res_mix[i,j]. The current providers require four streams.
+* [FlashMLA 98cea922 flash_mla_sparse_fwd](https://github.com/deepseek-ai/FlashMLA/blob/98cea9223f942d0dac14e19a7151da860207d169/flash_mla/flash_mla_interface.py#L170-L199)
+  maps to FlashMlaSparseFwd. Supply q, kv, indices, attn_sink and topk_length
+  before sm_scale and d_v. The two optional inputs default to absence
+  (pass std::nullopt or None explicitly), so there is no attention sink or
+  truncation of the sparse index list. Supply the upstream default 512 for
+  d_v explicitly. Pass three disjoint result buffers in order: output of
+  shape [queries, heads, d_v] in the query dtype, then max_logits and
+  natural log-sum-exp of shape [queries, heads] in FP32. The sink affects
+  only output. The Cambricon provider requires one KV head, query dimension
+  512 or 576, reciprocal square-root scaling, head count divisible by eight
+  and index width divisible by 32. It accepts BF16 and FP16.
+
+## Hyper-connection post mix
+
+The public `mhc_post` target is
+[vLLM 0.30.0 MHCPostOp](https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/model_executor/layers/mhc.py).
+Its four inputs are `x, residual, post_layer_mix, comb_res_mix` in that order.
+InfiniOps exposes `infini.ops.mhc_post` and `infini::ops::MhcPost` with one
+additional trailing, disjoint output tensor of the residual shape and dtype.
+No inputs are mutated. For four streams the result for stream j is the sum
+of x scaled by post[j] and the residuals weighted by comb[i,j] over i.
+The Hygon and Iluvatar implementations require contiguous BF16 activations
+[T,D] and residuals [T,4,D], FP32 combination weights [T,4,4], and FP32 post
+weights [T,4,1] or the equivalent compact [T,4]. The Hygon kernel retains
+round-toward-zero output conversion. See tests/test_mhc_post_moore.py.
+
+The runner-only providers in `_MODEL_PROVIDERS` use an opt-in C++ surface
+and a private test module. A suffix such as `_infinilm` does not establish
+a framework contract. In particular, fused C4 cache update and selection,
+compressed-cache transactions, packed expert preparation and scheduling
+have additional state or layout requirements. The Ascend quantized indexer
+uses two quantization modes and a paged BSND key layout. Its ACLNN entry
+points keep their vendor names. The vLLM-Ascend 0.30.0.post2 packaged
+indexer exposes four results and different optional inputs, so these
+providers must not be registered as that public operation.

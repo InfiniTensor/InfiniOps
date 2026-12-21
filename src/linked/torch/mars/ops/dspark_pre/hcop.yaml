@@ -1,0 +1,5 @@
+library: hcop
+link_libraries: [hcop_core]
+required_symbols:
+  - >-
+    mhc_pre_big_fuse_out(at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, double, double, double, double, long, long, std::optional<at::Tensor>, std::optional<at::Tensor>, std::optional<at::Tensor>, std::optional<at::Tensor>, double, long, std::optional<at::Tensor>)

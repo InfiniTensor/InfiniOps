@@ -213,12 +213,16 @@ def _binding_is_selected(name, header, selected_ops, config):
     return selected_ops is None or name in selected_ops
 
 
-def _load_bindings(platform_dir, device, transport, selected_ops, config):
+def _load_bindings(
+    platform_dir, device, transport, selected_ops, config, excluded_headers
+):
     bindings = []
     for path in sorted((platform_dir / "ops").glob("*/*.yaml")):
         name = path.parent.name
         header = path.with_suffix(".h")
 
+        if header.resolve() in excluded_headers:
+            continue
         if config is not None and name not in config:
             continue
         if config is None and selected_ops is not None and name not in selected_ops:
@@ -721,6 +725,7 @@ def resolve_linked_ops(
     *,
     source_root=_DEFAULT_SOURCE_ROOT,
     output_dir=_DEFAULT_OUTPUT_DIR,
+    excluded_implementation_headers=(),
     nm="nm",
     readelf="readelf",
     cxxfilt="c++filt",
@@ -730,6 +735,9 @@ def resolve_linked_ops(
     devices = _normalize_values(devices) or ()
     selected_ops = _normalize_values(ops)
     selected_op_set = set(selected_ops) if selected_ops is not None else None
+    excluded_headers = {
+        pathlib.Path(path).resolve() for path in excluded_implementation_headers
+    }
 
     try:
         selection_config = (
@@ -748,6 +756,7 @@ def resolve_linked_ops(
                 transport,
                 selected_op_set,
                 selection_config,
+                excluded_headers,
             )
             bindings.extend(platform_bindings)
             selected_libraries = {
@@ -900,6 +909,7 @@ def _parse_args():
     parser.add_argument("--devices", nargs="+", required=True)
     parser.add_argument("--ops", nargs="*")
     parser.add_argument("--ops-config", type=pathlib.Path)
+    parser.add_argument("--exclude-implementation-headers", nargs="+", default=())
     parser.add_argument("--source-root", default=_DEFAULT_SOURCE_ROOT)
     parser.add_argument("--output-dir", default=_DEFAULT_OUTPUT_DIR)
     parser.add_argument("--nm", default=os.environ.get("CMAKE_NM", "nm"))
@@ -932,6 +942,7 @@ def main():
             config_path,
             source_root=args.source_root,
             output_dir=args.output_dir,
+            excluded_implementation_headers=args.exclude_implementation_headers,
             nm=args.nm,
             readelf=args.readelf,
             cxxfilt=args.cxxfilt,
