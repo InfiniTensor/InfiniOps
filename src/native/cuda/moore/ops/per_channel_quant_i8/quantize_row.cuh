@@ -9,11 +9,9 @@ __device__ inline float WarpMax(float value) {
 
 // Keep a row in registers across the max reduction. Each lane
 // loads one aligned vector, including the small QKV and output batches.
-template <int Threads, int Routes = 0>
-__global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales,
-                            const int* inverse = nullptr) {
-  const int row = Routes == 1 ? blockIdx.x / 8 : blockIdx.x, t = threadIdx.x;
-  const uint4 data = x[row * Threads + t];
+template <int Threads>
+__device__ inline uint2 QuantizeVector(uint4 data, float& scale) {
+  const int t = threadIdx.x;
   float values[8], maximum = 0;
 #pragma unroll
   for (int i = 0; i < 8; ++i) {
@@ -30,7 +28,7 @@ __global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales,
     if (!t) maxima[0] = fmaxf(maximum, 1e-12f) / 127.f;
   }
   __syncthreads();
-  const float scale = maxima[0];
+  scale = maxima[0];
 
   uint32_t bytes[2]{};
 #pragma unroll
@@ -38,6 +36,16 @@ __global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales,
     int q = __float2int_rn(fminf(127.f, fmaxf(-127.f, values[i] / scale)));
     bytes[i / 4] |= uint32_t(uint8_t(q)) << ((i % 4) * 8);
   }
+  return make_uint2(bytes[0], bytes[1]);
+}
+
+template <int Threads, int Routes = 0>
+__global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales,
+                            const int* inverse = nullptr) {
+  const int row = Routes == 1 ? blockIdx.x / 8 : blockIdx.x, t = threadIdx.x;
+  const uint4 data = x[row * Threads + t];
+  float scale;
+  const uint2 result = QuantizeVector<Threads>(data, scale);
   // During prefill each input is quantized once and sent to eight destinations.
   // For small batches issue one block per route to fill the machine.
 #pragma unroll
@@ -45,7 +53,7 @@ __global__ void QuantizeRow(const uint4* x, uint2* packed, float* scales,
     const int dst = Routes ? inverse[blockIdx.x * Routes + j] : row;
     if (dst >= 0) {
       if (!t) scales[dst] = scale;
-      packed[dst * Threads + t] = make_uint2(bytes[0], bytes[1]);
+      packed[dst * Threads + t] = result;
     }
   }
 }

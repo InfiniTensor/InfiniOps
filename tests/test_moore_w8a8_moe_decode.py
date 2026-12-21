@@ -173,3 +173,48 @@ def test_moore_qwen_routed_quantization(tokens):
     for lane in range(8):
         assert torch.equal(codes[order[:, lane]], ref)
         assert torch.equal(scales[order[:, lane]], scale_ref[:, 0])
+
+
+@pytest.mark.skipif(not torch.musa.is_available(), reason="Requires a MUSA device")
+@pytest.mark.parametrize("tokens", [15, 16, 17, 23, 31, 32, 33])
+def test_moore_cumulative_routing_skew_and_padding(tokens):
+    torch.manual_seed(781)
+    stream = get_stream("musa")
+    x = torch.randn(tokens, 4096, device="musa").bfloat16()
+    x[0].zero_()
+    # Many ties, empty experts, out-of-range IDs and negative padding.
+    choices = torch.tensor([127, 127, -1, 0, 7, 0, 128, 1], dtype=torch.int32)
+    ids = choices.repeat(tokens, 1)
+    ids[::3, 0] = 5
+    flat = ids.flatten()
+    valid = (flat >= 0) & (flat < 128)
+    routes = ids.numel()
+    packed = torch.empty((routes, 4096), device="musa", dtype=torch.int8)
+    inverse = torch.empty(routes, device="musa", dtype=torch.int32)
+    ends = torch.empty(128, device="musa", dtype=torch.int32)
+    scales = torch.empty(routes, device="musa", dtype=torch.float32)
+    ops._deepseek_v4.moe_init_routing_quant_v2_cumulative(
+        x,
+        ids.to("musa"),
+        packed,
+        inverse,
+        ends,
+        scales,
+        stream=stream,
+        implementation_index=0,
+    )
+    counts = flat[valid].bincount(minlength=128)
+    assert torch.equal(ends.cpu(), counts.cumsum(0).int())
+    order = inverse.cpu().long()
+    assert (order[~valid] == -1).all()
+    dst = order[valid]
+    assert torch.equal(dst.sort().values, torch.arange(len(dst)))
+    assert torch.equal(
+        torch.arange(128).repeat_interleave(counts)[dst], flat[valid].long()
+    )
+    ref = torch.empty_like(x, dtype=torch.int8)
+    ref_scale = torch.empty((tokens, 1), device="musa")
+    ops.per_channel_quant_i8(x, ref, ref_scale, stream=stream)
+    src = torch.arange(tokens).repeat_interleave(8)[valid]
+    assert torch.equal(packed.cpu()[dst], ref.cpu()[src])
+    assert torch.equal(scales.cpu()[dst], ref_scale.cpu()[src, 0])
