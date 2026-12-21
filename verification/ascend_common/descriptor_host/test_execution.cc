@@ -34,13 +34,22 @@ template<bool Legacy, class Make, class Run> void exercise(const char *name, int
     if (std::string(name)=="softmax") require(attribute==3,"softmax axis frozen");
     if (std::string(name)=="matmul") {
       require(attribute == 1, "Matmul cube math type");
-      require(count("frozen_cache") == (Legacy ? 3 : 6) && count("frozen_pool") == 2, "Matmul frozen backend hooks");
+      require(count("frozen_cache") == 3 && count("frozen_pool") == 2, "Matmul frozen backend hooks");
     }
   }
   require(count("release")== (Legacy ? arity : 0),std::string(name)+" release policy");
 }
 
 template<class Make, class Run> void errors(Make make, Run run) {
+  reset();
+  {
+    auto plan=make();
+    run(plan,(void*)10,false);
+    events.clear();
+    failure="raw";
+    throws([&]{run(plan,(void*)11,true);});
+    require(count("raw")==1 && count("query")==0 && count("execute")==0, "typed failed raw rebind");
+  }
   for (const char *kind : {"bind_checked","query","null","execute"}) {
     reset(); auto plan=make(); failure=kind;
     throws([&]{run(plan,(void*)10,false);});
@@ -66,7 +75,17 @@ template<class Make, class Run> void legacy_errors(Make make, Run run, int arity
       throws([&]{run(plan,(void*)11,true);});
       require(events==after,kind+" retried failed plan");
     }
-    require(count("release")==arity, "legacy alive releases descriptors");
+    require(count("release")==(kind=="bind_checked" ? 0 : arity), "detach only after complete binding");
+  }
+  for (int i=2;i<=arity;++i) {
+    reset();
+    {
+      auto plan=make();
+      failure="bind"+std::to_string(i);
+      throws([&]{run(plan,(void*)10,false);});
+      require(!count("query") && !count("execute"),"partial bind continued");
+    }
+    require(!count("release") && count("destroy")==i-1,"partial descriptors must be destroyed");
   }
   reset(); { auto plan=make(); alive=false; }
   require(count("release")==0,"runtime down skips release");

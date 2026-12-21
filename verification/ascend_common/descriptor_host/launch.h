@@ -40,8 +40,16 @@ inline int ToAclDtype(int type) { return type; }
 struct AclTensorCache {
   explicit AclTensorCache(const Tensor &) {}
   aclTensor tensor{};
-  aclTensor *get(void *p) { record("get"); tensor.address = p; return failure == "bind_checked" ? nullptr : &tensor; }
-  void release() { record("release"); }
+  ~AclTensorCache() { if (tensor.address && alive) record("destroy"); }
+  aclTensor *get(void *p) {
+    record("get");
+    int index = 0;
+    for (const auto &s : events) if (s=="get") ++index;
+    if (failure=="bind_checked" || failure=="bind"+std::to_string(index)) return nullptr;
+    tensor.address = p;
+    return &tensor;
+  }
+  void release() { record("release"); tensor.address=nullptr; }
 };
 inline aclTensor *bind(AclTensorCache &cache, const Tensor &view) {
   record("bind_checked");
