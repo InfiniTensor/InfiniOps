@@ -98,7 +98,7 @@ class Clamp {
     binding = module._generate_pybind11(operator)
 
     assert (
-        "py::init([](py::object input, const int64_t min, const int64_t max, py::object out)"
+        "py::init([](py::object input, py::int_ min, py::int_ max, py::object out)"
     ) in binding
 
     assert (
@@ -1447,3 +1447,31 @@ def test_shared_moe_cpp_headers_survive_without_v4_macro():
     )
     assert "INFINI_INTERNAL_V4" in pruned
     assert all(f"base/{op}.h" not in pruned for op in shared)
+
+
+def test_int_overload_does_not_extract_singleton_tensor(tmp_path, monkeypatch):
+    text = _generate_binding(
+        "length_probe",
+        tmp_path,
+        monkeypatch,
+        """
+#include <cstdint>
+#include <optional>
+namespace infini::ops {
+struct Tensor {};
+template <typename T>
+class Operator {};
+class LengthProbe : public Operator<LengthProbe> {
+ public:
+  LengthProbe(Tensor q, const int64_t lengths, const int64_t width, Tensor out);
+  LengthProbe(Tensor q, std::optional<Tensor> lengths, const int64_t width, Tensor out);
+  void operator()(Tensor q, const int64_t lengths, const int64_t width, Tensor out) const;
+  void operator()(Tensor q, std::optional<Tensor> lengths, const int64_t width, Tensor out) const;
+};
+}  // namespace infini::ops
+""",
+    )
+    assert text.count("py::int_ lengths") == 3
+    assert text.count("py::cast<int64_t>(lengths)") == 3
+    assert "OptionalTensorFromPybind11Handle(lengths)" in text
+    assert "py::int_ width" not in text

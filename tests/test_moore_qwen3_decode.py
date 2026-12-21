@@ -109,3 +109,41 @@ def test_residual_packed_rows(batch, width):
     torch.testing.assert_close(a, expected, rtol=0.008, atol=1e-6)
     torch.testing.assert_close(b, rounded, rtol=0, atol=0)
     assert torch.equal(x_guard, x[:, width:]) and torch.equal(r_guard, r[:, width:])
+
+
+@pytest.mark.parametrize("batch", [1, 2])
+@pytest.mark.parametrize("index", [8, None])
+def test_paged_gqa_keeps_singleton_lengths_on_device(batch, index):
+    # A one-element integer Tensor must not be parsed as a Python integer.
+    torch.manual_seed(418)
+    q = torch.randn(batch, 1, 8, 128, device="musa").bfloat16()
+    k, v = torch.randn(2, batch, 256, 1, 128, device="musa").bfloat16().unbind()
+    lengths = torch.ones(batch, dtype=torch.int32, device="musa")
+    table = torch.arange(batch, dtype=torch.int32, device="musa").view(batch, 1)
+    out = torch.empty_like(q)
+    ops.flash_attn_with_kvcache(
+        q,
+        k,
+        v,
+        None,
+        None,
+        None,
+        None,
+        lengths,
+        None,
+        None,
+        table,
+        None,
+        None,
+        True,
+        (-1, -1),
+        0.0,
+        True,
+        0,
+        False,
+        out,
+        None,
+        stream=get_stream("musa"),
+        implementation_index=index,
+    )
+    assert torch.equal(out, v[:, :1].expand_as(out))

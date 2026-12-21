@@ -817,6 +817,16 @@ def _generate_pybind11(operator):
     def _is_data_type(arg):
         return _is_data_type_spelling(arg.type.spelling)
 
+    def _is_tensor_or_int_scalar(arg):
+        # A one-element integer Tensor implements __index__. The int64_t
+        # caster can silently extract it (and synchronize the device) before
+        # pybind reaches the Tensor overload. Match actual Python integers
+        # first and keep Tensor arguments on their original device.
+        return (
+            arg.spelling in optional_tensor_params
+            and arg.type.spelling.removeprefix("const ") == "int64_t"
+        )
+
     def _generate_params(node):
         parts = []
 
@@ -836,6 +846,8 @@ def _generate_pybind11(operator):
                 )
             elif _is_vector_int64(arg):
                 parts.append(f"const std::vector<int64_t> {arg.spelling}")
+            elif _is_tensor_or_int_scalar(arg):
+                parts.append(f"py::int_ {arg.spelling}")
             elif _is_data_type(arg):
                 parts.append(f"py::object {arg.spelling}")
             else:
@@ -868,6 +880,8 @@ def _generate_pybind11(operator):
                 args.append(f"VectorTensorFromPybind11Handle({arg.spelling})")
             elif "Tensor" in arg.type.spelling:
                 args.append(f"TensorFromPybind11Handle({arg.spelling})")
+            elif _is_tensor_or_int_scalar(arg):
+                args.append(f"py::cast<int64_t>({arg.spelling})")
             elif _is_data_type(arg):
                 args.append(f"DataTypeFromPybind11Handle({arg.spelling})")
             else:
