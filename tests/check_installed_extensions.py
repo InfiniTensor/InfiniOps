@@ -65,6 +65,8 @@ def main(rt, work):
     old_index = conflict / "share/InfiniOps/contract-index.json"
     old_index.parent.mkdir(parents=True)
     old_index.write_text("{}")
+    (old_index.parent / "sdk-headers.sha256").write_bytes(
+        (sdk / "share/InfiniOps/sdk-headers.sha256").read_bytes())
     payload = Path("lib/runtime.bin")
     assert (sdk / payload).read_bytes() == b"provider payload"
     run("cmake", "--install", build, "--prefix", conflict, expect="fresh prefix")
@@ -142,6 +144,16 @@ endif()
     assert before == fingerprint()
     run("cmake", "--install", build, "--prefix", fresh)
     assert (fresh / "share/InfiniOps/providers.sha256").read_bytes() != lock.read_bytes()
+    # An older, indexed prefix may still contain declarations omitted by the
+    # current profile. Reject it before touching any installed file.
+    previous = work / "previous"
+    shutil.copytree(fresh, previous)
+    (previous / "share/InfiniOps/sdk-headers.sha256").unlink()
+    (previous / "include/infini/ops/graph_capture.h").write_text("// previous hooks")
+    marker = previous / "share/InfiniOps/providers.sha256"
+    marker.write_bytes(b"previous lock")
+    run("cmake", "--install", build, "--prefix", previous, expect="no header inventory")
+    assert marker.read_bytes() == b"previous lock"
     # InfiniTensor hooks add headers and symbols without changing contract IDs.
     if (ROOT / "legacy/infini_tensor/CMakeLists.txt").exists():
         hooks = work / "hooks"
