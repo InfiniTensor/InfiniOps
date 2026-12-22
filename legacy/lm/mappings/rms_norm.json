@@ -29,6 +29,7 @@
         {"name": "out", "type": "Tensor"}
       ],
       "canonical_arguments": {"input": "input", "weight": "weight", "out": "out"},
+      "invoke_with_prepared_attributes": true,
       "canonical_attributes": {"eps": {"literal": 0.000001, "type": "float"}},
       "execution": "native_overload"
     }

@@ -52,8 +52,6 @@ target_include_directories(infiniops_package_metax_pilot PRIVATE
   "${PROJECT_BINARY_DIR}/generated/compat/include")
 target_compile_options(infiniops_package_metax_pilot PRIVATE -x maca -std=c++17)
 target_compile_definitions(infiniops_package_metax_pilot PRIVATE WITH_METAX=1)
-set_property(TARGET infiniops_package_metax_pilot APPEND PROPERTY
-  INFINIOPS_LEGACY_TUNING_CONTRACTS normalization/rms_norm normalization/fused_add_rms_norm)
 
 if(InfiniRT_WITH_METAX)
   function(_infiniops_attach_pilot_metax package target_name pinned_source)

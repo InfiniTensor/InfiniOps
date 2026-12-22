@@ -82,7 +82,7 @@ bool recyclable(const std::string &id) {
 
 const std::string *lookup(const tuning::DeviceTarget &target, const std::string &key, tuning::Scope &scope) {
   const auto &p = profile();
-  const auto environment = target.environment(std::string("selection-v1/") + deployment);
+  const auto environment = target.environment(std::string("selection-v2/") + deployment);
   if (p.trace)
     report("observed", key, hex(environment));
   // Only adapters whose original object cannot be captured may use

@@ -1,6 +1,8 @@
 // Qualified legacy Fused storage mechanism; no performance qualification.
 // Uses the locked CPU RMS implementation and an independent host oracle.
 #include "native/cpu/ops/rms_norm/rms_norm.h"
+#include "../tuning/profile.h"
+#include <infini/ops/contracts/rms_norm.h>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -249,6 +251,96 @@ std::unique_ptr<Operator<RmsNorm>> make(const sdk::Registry &registry,
   return compat::make<RmsNorm, Contract>(config, args);
 }
 } // namespace
+
+// Count actual constructors and write the typed instance number to the output.
+// Neither the Call cache nor two live Make owners may share a mutable kernel.
+struct ProjectionProbe final : Operator<RmsNorm, Device::Type::kCpu> {
+  using Base = Operator<RmsNorm, Device::Type::kCpu>;
+  inline static int originals = 0, alternatives = 0, bindings = 0;
+  ProjectionProbe(Tensor x, Tensor w, float eps, Tensor y) : Base(x, w, eps, y) {
+    ++originals;
+  }
+};
+namespace infini::ops::compat {
+template <> struct ProjectedRoute<ProjectionProbe, RmsNormOverload0> {
+  static constexpr bool available = true;
+  using View = contracts::RmsNorm;
+  ProjectedPlan<View> route;
+  void bind(const Context &ctx, const C::Args &args, Preparation purpose,
+            bool graph, std::size_t, const Config &) {
+    ++ProjectionProbe::bindings;
+    const auto &[x, w, eps, y] = args;
+    route.bind(ctx, {x, w, y}, {eps}, purpose, graph);
+  }
+  void disable() noexcept { route.disable(); }
+  bool submit(const Context &ctx, const C::Args &args) const {
+    const auto &[x, w, eps, y] = args;
+    return route && route.run(ctx, {x, w, y}, {eps});
+  }
+};
+} // namespace infini::ops::compat
+
+void projected_construction_counts() {
+  using Probe = ProjectionProbe;
+  using View = contracts::RmsNorm;
+  struct Marker final : sdk::Kernel<View> {
+    int serial = ++Probe::alternatives;
+    void execute(const Context &, const View::Args &args, const View::Attrs &) override {
+      *static_cast<float *>(const_cast<void *>(args.out.data())) = float(serial);
+    }
+  };
+  constexpr auto cpu = Device::Type::kCpu;
+  sdk::Registry reg;
+  compat::add_overload<RmsNorm, Probe, C>(reg, "RmsNorm", "test.original", cpu,
+                                        0, compat::legacy_fused_object);
+  reg.add<View>({"test.marker", View::hash,
+                 [](const auto &, const auto &, const auto &) { return Support::Yes(); },
+                 [](const auto &, const auto &, const auto &) { return std::make_unique<Marker>(); },
+                 cpu});
+  reg.set_default<View>(cpu, "test.marker");
+  reg.install_selector<View>(cpu, [](const sdk::Registry &r, const Context &ctx,
+                                   const View::Args &args, const View::Attrs &attrs,
+                                   sdk::Use, std::optional<bool>) {
+    return r.prepare_fixed<View>(ctx, args, attrs);
+  });
+  reg.freeze();
+  RegistryScope scope(reg);
+  Inputs in, rebound;
+  const auto cfg = Config::ProductDefault(0);
+  auto counts = [](int originals, int alternatives) {
+    require(Probe::originals == originals && Probe::alternatives == alternatives &&
+                Probe::bindings == alternatives, "unexpected projection construction count");
+  };
+  require(RmsNorm::CanMake(cfg, in.input, in.weight, in.eps, in.out), "probe rejected");
+  counts(0, 0);
+  for (auto *p : {&in, &rebound}) {
+    RmsNorm::Call(Handle{}, cfg, p->input, p->weight, p->eps, p->out);
+    counts(1, 1);
+    require(p->y[0] == 1, "Call failed to rebind the cached projection");
+  }
+  auto a = RmsNorm::Make(cfg, in.input, in.weight, in.eps, in.out);
+  auto b = RmsNorm::Make(cfg, in.input, in.weight, in.eps, in.out);
+  counts(3, 3);
+  (*b)(Handle{}, in.input, in.weight, in.eps, in.out);
+  require(in.y[0] == 3, "second Make lost its projection");
+  (*a)(Handle{}, in.input, in.weight, in.eps, in.out);
+  require(in.y[0] == 2, "first Make lost its projection");
+  auto pinned = cfg;
+  pinned.set_implementation_index(0);
+  RmsNorm::Call(Handle{}, pinned, in.input, in.weight, in.eps, in.out);
+  counts(4, 3);
+  in.check(in.eps);
+  RmsNorm::clear_cache();
+  sdk::Registry disabled;
+  compat::add_overload<RmsNorm, Probe, C>(disabled, "RmsNorm", "test.original", cpu,
+                                        0, compat::legacy_fused_object);
+  disabled.freeze();
+  RegistryScope disabled_scope(disabled);
+  auto original = RmsNorm::Make(cfg, in.input, in.weight, in.eps, in.out);
+  (*original)(Handle{}, in.input, in.weight, in.eps, in.out);
+  counts(5, 3);
+  in.check(in.eps);
+}
 
 void lifecycle(bool consumed) {
   Stats s;
@@ -1093,10 +1185,11 @@ int main() {
     run(public_preparation_keeps_strict_state);
     run(selection_validation_constructor_order);
     run(explicit_registration_and_public_make);
+    run(projected_construction_counts);
     run(wrong_family_and_empty_owner_rejected);
     run(registry_destroyed_during_successful_clone);
-    require(groups == 17, "Fused storage scenario group omitted");
-    std::cout << "PASS legacy Fused object 17/17 scenario groups; CPU oracle "
+    require(groups == 18, "Fused storage scenario group omitted");
+    std::cout << "PASS legacy Fused object 18/18 scenario groups; CPU oracle "
                  "and ownership only; no performance qualification\n";
     return 0;
   } catch (const std::exception &error) {

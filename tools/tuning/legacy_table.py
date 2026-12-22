@@ -7,6 +7,13 @@ from pathlib import Path
 import struct
 
 
+def execution_mode(raw):
+    # Metadata and optional alias suffix are opaque. Preserve every byte.
+    if raw[:1] not in {b"C", b"M", b"I", b"c", b"m", b"i"} or raw[1:5] != b"IOK1":
+        raise ValueError("unknown preparation/key format")
+    return 1 if raw[:1].islower() else 2
+
+
 def observations(lines):
     entries = {}
     for line in lines:
@@ -14,8 +21,7 @@ def observations(lines):
             continue
         _, _, key, target = line.split()
         raw = bytes.fromhex(key)
-        if raw[:1] not in {b"C", b"M", b"I", b"c", b"m", b"i"} or raw[1:5] != b"IOK1":
-            raise ValueError("unknown preparation/key format")
+        execution_mode(raw)
         entries.setdefault(bytes.fromhex(target), set()).add(raw)
     if len(entries) != 1:
         raise ValueError("expected observations from exactly one target")
@@ -35,7 +41,7 @@ def encode(observed, winners):
     # I/i: immediate, C/c: cached, M/m: retained. Uppercase requires capture.
     # A table has exactly one execution scope. An eager-only adapter
     # cannot authorize a replacement for a capturable object.
-    modes = {1 if bytes.fromhex(key)[:1] in (b"c", b"m", b"i") else 2 for key in winners}
+    modes = {execution_mode(bytes.fromhex(key)) for key in winners}
     if len(modes) != 1:
         raise ValueError("cannot mix eager and graph-qualified decisions")
     data = bytearray(b"IOT1" + field(target, 4096) + struct.pack("<IQI", modes.pop(), 0, len(winners)))

@@ -33,7 +33,3 @@ if(INFINIOPS_ENABLE_TUNING)
       INFINIOPS_RECYCLABLE_PLAN_IDS "hygon.dtk.rms_norm.b${_variant}")
   endforeach()
 endif()
-
-if(INFINIOPS_ENABLE_TUNING)
-  set_property(TARGET infiniops_package_hygon_dtk_rms_norm PROPERTY INFINIOPS_TUNING_TARGET ../../tuning_target.h)
-endif()

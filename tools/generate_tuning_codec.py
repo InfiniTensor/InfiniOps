@@ -5,7 +5,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from generate_contracts import canonical_contract, read_contract
+from generate_contracts import attribute_literal, canonical_contract, read_contract
 
 SCALARS = {"float", "double", "bool", "int", "int64_t"}
 ATTRIBUTES = SCALARS | {f"std::optional<{kind}>" for kind in SCALARS} | {
@@ -22,8 +22,19 @@ def identifier(value):
 def generate(spec):
     if not isinstance(spec, dict):
         raise ValueError("expected a public contract manifest")
-    if spec.get("invocation"):
-        raise ValueError("invocation fields require a separate binding-domain codec")
+    # These execution-only scalars stay in live Args. The schema is covered by
+    # the contract digest, but values (including optional presence) are not
+    # preparation inputs. Reject unfamiliar invocation domains until reviewed.
+    if "invocation" in spec:
+        fields = spec["invocation"]
+        if not isinstance(spec.get("rule"), dict) or not isinstance(fields, list) or not fields:
+            raise ValueError("invalid invocation schema")
+        for field in fields:
+            if (not isinstance(field, dict) or set(field) != {"name", "type", "default"}
+                    or field["type"] not in ("int64_t", "std::optional<int64_t>")):
+                raise ValueError("unsupported tuning invocation schema")
+            identifier(field["name"])
+            attribute_literal(field["type"], field["default"])
     name = identifier(spec["cpp_name"])
     header = identifier(spec["functional_name"])
     tensors = spec["tensors"]
@@ -35,6 +46,7 @@ def generate(spec):
                 or any(type(field.get(flag, False)) is not bool for flag in ("optional", "list"))
                 or (field.get("optional") and field.get("list"))):
             raise ValueError("unsupported tensor metadata schema")
+    bindings = " && ".join(f"aliases.add(args.{identifier(field['name'])})" for field in tensors)
     composite = any(field.get("optional") or field.get("list") for field in tensors)
     fields = []
     for i in range(len(tensors)):
@@ -60,6 +72,14 @@ def generate(spec):
 #include <infini/ops/experimental/tuning_key.h>
 
 namespace infini::ops::experimental::tuning {{
+template <> struct key_detail::AliasKey<contracts::{name}> {{
+  static std::optional<std::string> get(const contracts::{name}::Args &args) {{
+    key_detail::Aliases aliases;
+    if (!({bindings})) return std::nullopt;
+    return std::move(aliases).finish();
+  }}
+}};
+
 inline std::string workload_key(Device device, const contracts::{name}::Metadata &metadata,
                                 const contracts::{name}::Attrs &{attrs}) {{
   static_assert(std::string_view(contracts::{name}::hash) == "{digest}",
@@ -67,6 +87,13 @@ inline std::string workload_key(Device device, const contracts::{name}::Metadata
   key_detail::Encoder key(contracts::{name}::hash, device);
 {body}
   return std::move(key).finish();
+}}
+
+inline std::string workload_key(Device device, const contracts::{name}::Args &args,
+                                const contracts::{name}::Attrs &attrs) {{
+  auto aliases = key_detail::AliasKey<contracts::{name}>::get(args);
+  if (!aliases) throw std::invalid_argument("unknown tuning alias relationship");
+  return workload_key(device, contracts::{name}::metadata(args), attrs) + *aliases;
 }}
 }} // namespace infini::ops::experimental::tuning
 """

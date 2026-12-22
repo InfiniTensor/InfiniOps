@@ -1,24 +1,24 @@
-# Keep only the compatibility projection here.
-if(_legacy_tuning_sources)
-  set_property(SOURCE ${_legacy_tuning_sources} TARGET_DIRECTORY infiniops
-    APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
-  set_property(SOURCE ${_legacy_tuning_sources} TARGET_DIRECTORY infiniops
-    APPEND PROPERTY COMPILE_DEFINITIONS INFINIOPS_LEGACY_TUNING=1)
+# Produce one private projection for every mapped overload in this build.
+# A single definition across all translation units avoids divergent specializations.
+if(NOT INFINIOPS_ENABLE_LM_COMPAT OR NOT _selection_specs)
+  return()
 endif()
-foreach(_target IN LISTS _provider_package_targets)
-  get_property(_contracts TARGET ${_target} PROPERTY INFINIOPS_LEGACY_TUNING_CONTRACTS)
-  if(_contracts)
-    target_include_directories(${_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
-    set(_specs "")
-    foreach(_contract IN LISTS _contracts)
-      list(APPEND _specs "${PROJECT_SOURCE_DIR}/contracts/${_contract}.json")
-    endforeach()
-    set(_views "${_target}_views.h")
-    set(_projection_tool "${CMAKE_CURRENT_SOURCE_DIR}/project.py")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_projection_tool}" ${_specs})
-    execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_projection_tool}"
-      "${_generated}/compat/include/compat-catalog.json"
-      "${CMAKE_CURRENT_BINARY_DIR}/${_views}" ${_specs} COMMAND_ERROR_IS_FATAL ANY)
-    target_compile_definitions(${_target} PRIVATE INFINIOPS_PRIVATE_PROJECTIONS="${_views}")
-  endif()
+set(_catalog "${INFINIOPS_LM_COMPAT_INCLUDE}/compat-catalog.json")
+if(NOT EXISTS "${_catalog}")
+  message(FATAL_ERROR "Missing compatibility catalog for the selected profile")
+endif()
+set(_tool "${CMAKE_CURRENT_SOURCE_DIR}/project.py")
+set(_views "${CMAKE_CURRENT_BINARY_DIR}/generated_projections.h")
+set(_report "${CMAKE_CURRENT_BINARY_DIR}/projections.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${_tool}" ${_selection_specs})
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_tool}"
+  "${_catalog}" "${_views}" ${_selection_specs} --report "${_report}"
+  COMMAND_ERROR_IS_FATAL ANY)
+foreach(_target IN ITEMS infiniops ${_provider_package_targets})
+  target_include_directories(${_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_BINARY_DIR}" "${PROJECT_SOURCE_DIR}/legacy/lm/adapters")
+  target_compile_definitions(${_target} PRIVATE
+    INFINIOPS_PRIVATE_PROJECTIONS="generated_projections.h")
 endforeach()
+install(FILES "${_report}" DESTINATION "${CMAKE_INSTALL_DATADIR}/InfiniOps")

@@ -125,8 +125,6 @@ if(InfiniRT_WITH_ASCEND)
     _infiniops_attach_ascend_provider(ascend_ascendc_silu ascendc/silu_and_mul PACKED_SILU)
     target_compile_definitions(infiniops_package_ascend_aclnn_silu_and_mul PRIVATE
       INFINIOPS_ASCEND_PACKED_SILU_BATCHED=1)
-    set_property(TARGET infiniops_package_ascend_pilot APPEND PROPERTY
-      INFINIOPS_LEGACY_TUNING_CONTRACTS activation/silu_and_mul)
   endif()
   _infiniops_attach_ascend_provider(ascend_aclnn_softmax aclnn/softmax SOFTMAX)
   _infiniops_attach_ascend_provider(ascend_aclnn_triangular aclnn/triangular TRIANGULAR)

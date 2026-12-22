@@ -197,6 +197,10 @@ add_test(NAME private_copy_adaptation_boundaries COMMAND "${Python3_EXECUTABLE}"
   -B "${PROJECT_SOURCE_DIR}/legacy/tests/test_native_copy_adapter.py")
 add_test(NAME compatibility_codegen_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/legacy/tests/test_compat_codegen.py")
+if(EXISTS "${PROJECT_SOURCE_DIR}/legacy/tuning/project.py")
+  add_test(NAME legacy_tuning_projection COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/legacy/tests/test_tuning_projection.py")
+endif()
 add_test(NAME legacy_fused_registration_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/legacy/tests/test_legacy_fused_registration.py")
 add_test(NAME private_add_adaptation_boundaries COMMAND "${Python3_EXECUTABLE}"

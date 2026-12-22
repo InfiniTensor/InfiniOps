@@ -250,6 +250,63 @@ void roundtrip(Lifetime lifetime, bool overhead) {
       check(unified.prepare_for<Op>(ctx, args, attrs, sdk::Use::Cached).provider_id() == variant);
       check(builds == start + 5);
     }
+    {
+      const Op::Args tied{view(x), view(x), view(out)};
+      const Op::Args rebound{view(y), view(y), view(out)};
+      const auto probe = &key_detail::AliasKey<Op>::get;
+      check(workload_key(ctx.device, args, attrs) == key);
+      check(workload_key(ctx.device, tied, attrs) != key);
+      check(workload_key(ctx.device, tied, attrs) == workload_key(ctx.device, rebound, attrs));
+      check(!probe(Op::Args{Tensor(nullptr, {x.size()}, DataType::kFloat32, ctx.device),
+                            view(y), view(out)}));
+      auto bind = [&](const Op::Args &live, char intent, Choice::Result expected, bool recycle) {
+        auto choice = std::make_unique<Choice>();
+        check(choice->bind(registry, ctx, live, attrs, window, variant, recycle,
+                           intent, probe(live).value()) == expected);
+        return Choice::release(std::move(choice), ctx);
+      };
+      for (bool recycle : {false, true}) {
+        auto selected = bind(tied, 'c', Choice::Result::Prepared, recycle);
+        // Input/input aliasing may change on a live Plan when both
+        // implementations support it. The next Prepare still uses a new key.
+        selected.validate_execution(ctx, args);
+        check(selected.run_if_supported(ctx, args, attrs));
+        check(selected.run_if_supported(ctx, rebound, attrs));
+      }
+      bind(args, 'c', Choice::Result::Prepared, true);
+      bind(tied, 'm', Choice::Result::Prepared, true);
+      bind(rebound, 'c', Choice::Result::Reused, true);
+      key_detail::Aliases composite;
+      check(composite.add(std::optional<Tensor>{}) &&
+            composite.add(std::vector<Tensor>{view(x), view(y)}) &&
+            composite.add(std::optional<Tensor>{view(x)}));
+      check(!std::move(composite).finish().empty());
+      key_detail::Aliases separate;
+      check(separate.add(view(x)));
+      check(separate.add(Tensor(x.data(), {0}, DataType::kFloat32, ctx.device)));
+      check(separate.add(Tensor(x.data(), {8}, DataType::kFloat32, Device(Device::Type::kCpu, 1))));
+      check(std::move(separate).finish().empty());
+      check(!key_detail::Aliases{}.add(Tensor(x.data(), {8, 2}, DataType::kFloat32,
+                                             ctx.device, {1})));
+      check(!key_detail::Aliases{}.add(Tensor(x.data(), {8}, DataType::kFloat32,
+                                             ctx.device, {std::numeric_limits<std::ptrdiff_t>::max()})));
+      std::vector<Tensor> batch;
+      for (int i = 0; i < 10; ++i)
+        batch.emplace_back(Tensor(x.data() + i, {1}, DataType::kFloat32, ctx.device));
+      key_detail::Aliases large;
+      check(large.add(batch) && large.add(batch.back()));
+      check(!std::move(large).finish().empty());
+      auto displacement = [&](int first, int second) {
+        key_detail::Aliases pair;
+        for (auto offset : {first, second})
+          check(pair.add(Tensor(x.data() + offset, {8}, DataType::kFloat32, ctx.device)));
+        return std::move(pair).finish();
+      };
+      check(displacement(0, 8).empty());
+      check(displacement(0, 1) == displacement(2, 3));
+      check(displacement(0, 1) != displacement(1, 0));
+      check(displacement(0, 1) != displacement(0, 2));
+    }
     const auto initial_builds = builds;
     {
       Choice live;

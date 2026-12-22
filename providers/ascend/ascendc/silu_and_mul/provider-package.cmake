@@ -40,7 +40,3 @@ infiniops_add_provider_package(NAME ascend_ascendc_silu ROOT "${CMAKE_CURRENT_LI
 add_dependencies(infiniops_package_ascend_ascendc_silu infiniops_ascend_silu_device_build)
 set_property(TARGET infiniops_package_ascend_ascendc_silu PROPERTY INFINIOPS_TUNING_IDS
   ascend.ascendc.silu_and_mul.t128 ascend.ascendc.silu_and_mul.t512)
-
-if(INFINIOPS_ENABLE_TUNING)
-  set_property(TARGET infiniops_package_ascend_ascendc_silu PROPERTY INFINIOPS_TUNING_TARGET ../../tuning_target.h)
-endif()

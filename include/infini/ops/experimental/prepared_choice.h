@@ -19,8 +19,8 @@ template <class Contract> class PreparedChoice {
     decltype(Context::stream) stream;
     Device device;
     Scope scope;
-    typename Contract::Metadata metadata;
-    Attrs attrs;
+    char intent;
+    std::string aliases;
     sdk::Plan<Contract> plan;
   };
   struct Idle {
@@ -62,7 +62,8 @@ public:
   enum class Result { Miss, Prepared, Reused };
   Result bind(const sdk::Registry &registry, const Context &ctx, const Args &args,
               const Attrs &attrs, const Scope &scope, const std::string &id,
-              bool recycle = false) {
+              bool recycle = false, char intent = 0,
+              const std::string &aliases = {}) {
     if (entry_) throw std::logic_error("already bound");
     reusable_ = false;
     owner_.reset();
@@ -88,8 +89,9 @@ public:
           continue;
         }
         if (e.stream != ctx.stream || e.device != ctx.device || !(e.scope == scope) ||
-            e.plan.provider_id() != id || !(e.attrs == attrs) ||
-            !sdk::MetadataMatches<Contract>::get(args, e.metadata)) continue;
+            e.intent != intent || e.aliases != aliases ||
+            e.plan.provider_id() != id || !(e.plan.strict_->attrs == attrs) ||
+            !sdk::MetadataMatches<Contract>::get(args, e.plan.strict_->metadata)) continue;
         // Detach before calling provider code, which may reenter the registry.
         auto lease = std::move(entries[i-1]);
         std::swap(entries[i-1], entries.back());
@@ -107,8 +109,11 @@ public:
     if (plan->provider_id() != id || plan->workspace_size_in_bytes() ||
         (scope.mode == ExecutionMode::DeviceGraph && !plan->capture_safe()))
       throw std::logic_error("tuning provider broke its qualification");
+    // Aliasing partitions decisions and idle leases. A live Plan is already
+    // bound to an implementation. Its combined baseline + candidate supports
+    // guard checks every new address, including legal changes in aliasing.
     entry_.reset(new Entry{registry.cache_identity(), generation, epoch, ctx.stream, ctx.device,
-                           scope, Contract::metadata(args), attrs, std::move(*plan)});
+                           scope, intent, aliases, std::move(*plan)});
     return Result::Prepared;
   }
 

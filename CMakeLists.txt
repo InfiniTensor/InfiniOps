@@ -81,6 +81,12 @@ target_link_libraries(infiniops_build_settings INTERFACE InfiniRT::infinirt Thre
 include(cmake/ProviderPackages.cmake)
 include(cmake/ContractProfiles.cmake)
 include(cmake/DiscoverPackages.cmake)
+if(INFINIOPS_ENABLE_TUNING)
+  if(CMAKE_VERSION VERSION_LESS 3.19)
+    message(FATAL_ERROR "INFINIOPS_ENABLE_TUNING requires CMake 3.19 or newer")
+  endif()
+  include(tuning/Discover.cmake)
+endif()
 include(cmake/ProviderSourceLock.cmake)
 infiniops_write_provider_lock("${_generated}/providers.sha256")
 _infiniops_select_cuda_runtime(_sdk_cuda_runtime "${_profile_cuda_runtime}"

@@ -1,6 +1,6 @@
 #pragma once
 #include <infini/ops/experimental/prepared_choice.h>
-#include <infini/ops/experimental/tuning_artifact.h>
+#include <infini/ops/experimental/tuning_key.h>
 
 namespace infini::ops::selection {
 namespace tuning = experimental::tuning;
@@ -32,14 +32,28 @@ void attach(sdk::Registry &registry, Device::Type device, bool capture_safe,
           -> std::optional<sdk::Plan<Contract>> {
         const auto target = identify(ctx.device);
         if (!target || target->device != ctx.device) return std::nullopt;
-        const auto key = tag(use, capture.value_or(capture_safe)) +
-                         encode(ctx.device, Contract::metadata(args), attrs);
+        const auto probe = &tuning::key_detail::AliasKey<Contract>::get;
+        const auto aliases = probe(args);
+        if (!aliases) return std::nullopt;
+        // Both the deployment and the caller may require capture. Neither can
+        // weaken the other's requirement or change the legacy object's flag.
+        const auto intent = tag(use, capture_safe || capture.value_or(false));
+        std::string key;
+        try {
+          key = intent + encode(ctx.device, Contract::metadata(args), attrs);
+        } catch (const std::invalid_argument &) {
+          // A valid call (e.g. a NaN fill value) need not be encodable.
+          return std::nullopt;
+        }
+        key += *aliases;
+        if (key.size() > 16384) return std::nullopt;
         tuning::Scope scope;
         const auto *id = lookup(*target, key, scope);
         if (!id) return std::nullopt;
         using Choice = tuning::PreparedChoice<Contract>;
         auto choice = std::make_unique<Choice>();
-        const auto result = choice->bind(reg, ctx, args, attrs, scope, *id, recyclable(*id));
+        const auto result = choice->bind(reg, ctx, args, attrs, scope, *id, recyclable(*id),
+                                         intent, *aliases);
         if (result == Choice::Result::Miss) {
           report("unsupported", key, *id);
           return std::nullopt;

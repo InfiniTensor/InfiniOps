@@ -32,6 +32,17 @@ class LegacyTable(unittest.TestCase):
         with self.assertRaises(ValueError):
             select(obs, packages, lambda *_: {}, confirmations=2)
 
+    def test_alias_suffix(self):
+        plain = b"mIOK1x"
+        tied = plain + b"AL1" + bytes(2) + bytes([1]) + bytes(10)
+        observed = observations([f"IOT1 observed {k.hex()} 6162" for k in (plain, tied)])
+        self.assertEqual(observed[1], {plain, tied})
+        self.assertIn(tied, encode(observed, {plain.hex(): "base", tied.hex(): "alias"}))
+        with self.assertRaises(ValueError):
+            encode((b"ab", {plain}), {tied.hex(): "alias"})
+        with self.assertRaises(ValueError):
+            encode((b"ab", {b"?IOK1x"}), {b"?IOK1x".hex(): "alias"})
+
     def test_capture_scope(self):
         keys = [raw.hex() for raw in (b"cIOK1x", b"mIOK1x", b"iIOK1x",
                                         b"CIOK1x", b"MIOK1x", b"IIOK1x")]
@@ -108,6 +119,20 @@ class RegionIdentity(unittest.TestCase):
                                  ("out", "a"))
         self.assertNotEqual(left, right)
 
+    def test_runtime_scalars(self):
+        for name in ("creation/uniform", "creation/bernoulli_scalar",
+                     "sampling/top_k_top_p_sampling_from_logits"):
+            spec = read_contract(ROOT / "contracts" / (name + ".json"))
+            codec = generate(spec)
+            for field in spec["invocation"]:
+                self.assertNotIn("args." + field["name"], codec)
+            scalar = dict(spec["invocation"][0], name="runtime_data")
+            self.assertNotIn("args.runtime_data", generate(dict(spec, invocation=[scalar])))
+            for invalid in (dict(scalar, extra=True), dict(scalar, type="std::vector<int64_t>"),
+                            dict(scalar, default=1 << 64)):
+                with self.assertRaises(ValueError):
+                    generate(dict(spec, invocation=[invalid]))
+
     def test_generated_keys(self):
         def spec(path):
             return read_contract(ROOT / "contracts" / (path + ".json"))
@@ -116,6 +141,8 @@ class RegionIdentity(unittest.TestCase):
         norm = generate(spec("normalization/fused_add_rms_norm"))
         self.assertIn("key.representation(attrs.epsilon)", norm)
         self.assertIn("std::get<2>(metadata)", norm)
+        self.assertIn("aliases.add(args.weight)", norm)
+        self.assertIn("aliases.add(args.inputs)", generate(spec("movement/cat")))
         with self.assertRaises(ValueError):
             generate(dict(add, invocation=["per_call"]))
 

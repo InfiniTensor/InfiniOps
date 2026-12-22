@@ -125,18 +125,6 @@ infiniops_lm_direct_route(NVIDIA_RESIZE_BILINEAR nvidia/cuda/resize_bilinear2d
 infiniops_lm_direct_route(NVIDIA_CONVOLUTION nvidia/cuda/convolution
   convolution "CUDA grouped convolution with persistent device metadata")
 infiniops_lm_direct_route(NVIDIA_RMS_NORM nvidia/cuda/rms_norm rms_norm "CUDA RMS normalization")
-# The adapter owns the mapping between old constructor arguments and
-# modern contracts. Only compile codecs for routes in this recipe.
-macro(infiniops_lm_selection route contract)
-  if(INFINIOPS_LM_DIRECT_${route})
-    list(APPEND _legacy_tuning_contracts "${contract}")
-    list(APPEND _legacy_tuning_sources
-      "${PROJECT_SOURCE_DIR}/legacy/providers/nvidia/${_lm_direct_adapter_${route}}.cu")
-  endif()
-endmacro()
-infiniops_lm_selection(NVIDIA_RMS_NORM normalization/rms_norm)
-infiniops_lm_selection(NVIDIA_FUSED_ADD_RMS_NORM normalization/fused_add_rms_norm)
-infiniops_lm_selection(NVIDIA_RECURRENT_DELTA sequence/recurrent_gated_delta_rule)
 infiniops_lm_direct_route(NVIDIA_SAMPLING nvidia/flashinfer/top_k_top_p_sampling_from_logits
   top_k_top_p_sampling_from_logits@16 "FlashInfer top-k/top-p sampling")
 infiniops_lm_direct_route(NVIDIA_FLASHATTENTION nvidia/flashattention/attention

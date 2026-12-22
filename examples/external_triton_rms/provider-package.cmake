@@ -17,7 +17,9 @@ foreach(_aot_source IN LISTS _aot_sources)
     VERBATIM)
 endforeach()
 infiniops_add_provider_package(NAME external_triton_rms
-  ROOT "${CMAKE_CURRENT_LIST_DIR}" LANGUAGES CXX CUDA_RUNTIME nvidia
+  ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  REQUIRES_CONTRACTS normalization/rms_norm sequence/recurrent_gated_delta_rule
+  LANGUAGES CXX CUDA_RUNTIME nvidia
   INCLUDE_DIRS "${_aot_dir}" LINK_LIBRARIES CUDA::cuda_driver
   PRIVATE_HEADERS providers/cuda_aot.h recurrent_delta_aot.py rms_norm_aot.py
                   requirements-linux-py312.txt)

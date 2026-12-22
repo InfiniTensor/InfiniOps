@@ -784,6 +784,14 @@ public:
       throw std::invalid_argument("empty or duplicate automatic selection strategy");
   }
 
+  // Cold admission probe. No native binding or canonical Args are needed
+  // when the assembly has no matching deployment strategy.
+  template <class Contract>
+  bool has_selector(Device::Type device) const {
+    return !selectors_.empty() &&
+        selectors_.find({std::type_index(typeid(Contract)), device}) != selectors_.end();
+  }
+
   template <class Contract>
   std::optional<Plan<Contract>> try_automatic(
       const Context &ctx, const typename Contract::Args &args,

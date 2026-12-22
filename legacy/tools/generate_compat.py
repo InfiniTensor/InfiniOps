@@ -157,6 +157,13 @@ def read_mapping_inputs(paths, contracts):
             fields = {"arguments", "execution"}
             if mode == "native_overload":
                 fields |= {"canonical_arguments", "canonical_attributes"}
+                if "invoke_with_prepared_attributes" in overload:
+                    fields.add("invoke_with_prepared_attributes")
+                    if (overload["invoke_with_prepared_attributes"] is not True
+                            or not attrs or invocation
+                            or any(set(src) != {"literal", "type"}
+                                   for src in overload["canonical_attributes"].values())):
+                        raise ValueError("only literal defaults can inherit prepared attributes")
                 if invocation:
                     fields.add("canonical_invocation")
                 fields |= {"metadata_arguments", "fixed_arguments", "derived_arguments"} & overload.keys()

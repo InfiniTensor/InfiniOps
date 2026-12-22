@@ -6,40 +6,19 @@
 #include "../../../providers/common/cuda_style/rms_norm/submission.h"
 
 #include <cassert>
-#ifdef INFINIOPS_LEGACY_TUNING
-#include "profile.h"
-#include <infini/ops/contracts/rms_norm.h>
-#endif
 
 namespace infini::ops {
 namespace {
 constexpr auto device = Device::Type::kNvidia;
 using Backend = Runtime<device>;
 
-class NvidiaRmsNorm final : public RmsNorm
-#ifdef INFINIOPS_LEGACY_TUNING
-                           , public compat::SelectableAdapter
-#endif
-{
+class NvidiaRmsNorm final : public RmsNorm {
 public:
   NvidiaRmsNorm(const Tensor &input, const Tensor &weight, float eps, const Tensor &out)
       : RmsNorm(input, weight, eps, out), submission_(input, out) {}
 
   NvidiaRmsNorm(const Tensor &input, const Tensor &weight, const Tensor &out)
       : NvidiaRmsNorm(input, weight, 1e-6F, out) {}
-
-#ifdef INFINIOPS_LEGACY_TUNING
-  template <class Tuple>
-  void prepare_alternative(const Context &ctx, const Tuple &args,
-                           compat::Preparation purpose) {
-    using Contract = contracts::RmsNorm;
-    alternative_.bind(ctx, {std::get<0>(args), std::get<1>(args),
-                               std::get<std::tuple_size_v<Tuple> - 1>(args)},
-                         Contract::Attrs{eps_},
-                         purpose, capture_safe());
-  }
-  void disable_alternative() { alternative_.disable(); }
-#endif
 
   bool capture_safe() const override { return true; }
 
@@ -54,14 +33,6 @@ public:
   void run(const Tensor &input, const Tensor &weight, float eps, const Tensor &out) const {
     if (!out.numel()) return;
     assert(input.dtype() == out.dtype());
-#ifdef INFINIOPS_LEGACY_TUNING
-    if (alternative_) {
-      Context ctx(input.device());
-      ctx.stream = stream_;
-      if (alternative_.run(ctx, {input, weight, out}, {eps}))
-        return;
-    }
-#endif
     submission_.run(static_cast<Backend::Stream>(stream_), input, weight, eps, out);
   }
 
@@ -71,9 +42,6 @@ public:
 
 private:
   cuda_style::RmsNormSubmission<Backend> submission_;
-#ifdef INFINIOPS_LEGACY_TUNING
-  compat::ProjectedPlan<contracts::RmsNorm> alternative_;
-#endif
 };
 } // namespace
 

@@ -38,7 +38,3 @@ if(INFINIOPS_ENABLE_TUNING)
     INFINIOPS_TUNING_IDS
     cambricon.bang.fused_add_rms_norm.resident.block cambricon.bang.fused_add_rms_norm.resident.all)
 endif()
-
-if(INFINIOPS_ENABLE_TUNING)
-  set_property(TARGET infiniops_package_cambricon_bang_fused_add_rms_norm PROPERTY INFINIOPS_TUNING_TARGET ../../tuning_target.h)
-endif()

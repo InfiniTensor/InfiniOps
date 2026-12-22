@@ -30,6 +30,5 @@ if(INFINIOPS_ENABLE_TUNING)
 endif()
 
 if(INFINIOPS_ENABLE_TUNING)
-  set_property(TARGET infiniops_package_metax_maca_rms_norm PROPERTY INFINIOPS_TUNING_TARGET ../../tuning_target.h)
   set_property(TARGET infiniops_package_metax_maca_rms_norm PROPERTY INFINIOPS_RECYCLABLE_PLAN_IDS metax.maca.rms_norm.b128)
 endif()
