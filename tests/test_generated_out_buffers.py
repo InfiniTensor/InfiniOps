@@ -38,10 +38,10 @@ def test_narrow_and_add_relu(device):
     check_output(ops.internal_add_relu, [x, y, 0.5], torch.relu(x + 0.5 * y))
 
 
-@pytest.mark.parametrize("fn", [ops.slow_conv3d, ops.slow_conv3d_forward])
-def test_slow_conv3d_out(device, fn):
+@pytest.mark.parametrize("name", ["slow_conv3d", "slow_conv3d_forward"])
+def test_slow_conv3d_out(device, name):
     x = torch.randn(1, 2, 6, 6, 6, device=device)
     w = torch.randn(3, 2, 3, 3, 3, device=device)
     b = torch.randn(3, device=device)
     expected = torch.nn.functional.conv3d(x, w, b)
-    check_output(fn, [x, w, b, [3] * 3, [1] * 3, [0] * 3], expected)
+    check_output(getattr(ops, name), [x, w, b, [3] * 3, [1] * 3, [0] * 3], expected)

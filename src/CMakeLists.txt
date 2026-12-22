@@ -1098,15 +1098,20 @@ if(WITH_TORCH)
         "${PROJECT_SOURCE_DIR}/generated/torch/*.cpp"
     )
 
-    # Keep the generated declaration and registration. Replace only the
-    # implementation, and only when the operator was selected for this build.
-    file(GLOB _torch_overrides CONFIGURE_DEPENDS "torch/overrides/*.cc")
-    foreach(_override IN LISTS _torch_overrides)
-        get_filename_component(_op "${_override}" NAME_WE)
-        set(_generated "${PROJECT_SOURCE_DIR}/generated/torch/${_op}/${_op}.cc")
-        if(_generated IN_LIST TORCH_SOURCES)
-            list(REMOVE_ITEM TORCH_SOURCES "${_generated}")
-            list(APPEND TORCH_SOURCES "${_override}")
+    # A source without its own declaration implements the generated slot.
+    # Keep independent slots (e.g. add) and respect the codegen allowlist.
+    foreach(_src IN LISTS TORCH_SOURCES)
+        if(_src MATCHES "/torch/ops/([^/]+)/([^/]+)\\.cc$" AND
+           CMAKE_MATCH_1 STREQUAL CMAKE_MATCH_2)
+            set(_op "${CMAKE_MATCH_1}")
+            if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/torch/ops/${_op}/${_op}.h")
+                set(_generated "${PROJECT_SOURCE_DIR}/generated/torch/${_op}/${_op}.cc")
+                if(_generated IN_LIST TORCH_SOURCES)
+                    list(REMOVE_ITEM TORCH_SOURCES "${_generated}")
+                else()
+                    list(REMOVE_ITEM TORCH_SOURCES "${_src}")
+                endif()
+            endif()
         endif()
     endforeach()
 
