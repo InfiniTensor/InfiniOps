@@ -1,4 +1,8 @@
+#include <tuple>
+
+#include "base/moore_capture_sequence.h"
 #include "native/cuda/moore/ops/gate_up_swiglu/packed.h"
+#include "native/cuda/moore/ops/musa_fused_allreduce_residual_rms_norm_no_raw/kernel.h"
 #include "native/cuda/moore/packed_projection.cuh"
 
 namespace infini::ops {
@@ -15,7 +19,7 @@ bool ValidStorage(Tensor storage, Device device, size_t rows) {
 // projections to BF16 before applying the activation.
 template <bool Tiled>
 __global__ void Project(const V4* a, const V2* b, const unsigned* flags,
-                        BF* out, int N, int m) {
+                        BF* out, int N, int m, int stride) {
   constexpr int Split = 2;
   const int cols = N / 8;
   const int t = threadIdx.x, l = t % 32, half = t / 32 % 2, z = t / 64,
@@ -25,8 +29,7 @@ __global__ void Project(const V4* a, const V2* b, const unsigned* flags,
   if constexpr (Tiled) {
     if (blockIdx.x >= cols) {
       int offset = blockIdx.x * 128 + t;
-      if (offset < 16 * (((N + 255) / 256) * 256 + 4))
-        out[offset] = __float2bfloat16_rn(0.f);
+      if (offset < 16 * stride) out[offset] = __float2bfloat16_rn(0.f);
       return;
     }
   }
@@ -71,6 +74,14 @@ __global__ void PrepareInput(const BF* a, V4* p, int m, int k) {
   w::load_matrix_sync(f, &buf[warp][0][0], 16);
 #endif
   p[blockIdx.x * 128 + t] = *reinterpret_cast<V4*>(f.x);
+}
+void ProjectTiles(Tensor weight, Tensor out, const V4* a, musaStream_t stream) {
+  const int n = weight.size(0);
+  auto data = static_cast<const V2*>(weight.data());
+  auto flags = reinterpret_cast<const unsigned*>(data + n * kWidth / 4);
+  Project<true><<<(out.size(1) + 7) / 8, 128, 0, stream>>>(
+      a, data, flags, static_cast<BF*>(out.data()), n / 2, 16, out.size(1));
+  CheckLaunch();
 }
 }  // namespace
 
@@ -119,8 +130,8 @@ void Operator<internal::GateUpSwiglu, Device::Type::kMoore, 1>::operator()(
   PrepareInput<<<kWidth / 64, 128, 0, s>>>(static_cast<const BF*>(input.data()),
                                            a, m, kWidth);
   CheckLaunch();
-  Project<false><<<n / 16, 128, 0, s>>>(a, data, flags,
-                                        static_cast<BF*>(out.data()), n / 2, m);
+  Project<false><<<n / 16, 128, 0, s>>>(
+      a, data, flags, static_cast<BF*>(out.data()), n / 2, m, n / 2);
   CheckLaunch();
 }
 
@@ -142,16 +153,42 @@ void Operator<internal::GateUpSwiglu, Device::Type::kMoore, 2>::operator()(
       workspace_size_in_bytes_ < workspace_size_in_bytes() ||
       (reinterpret_cast<uintptr_t>(workspace_) & 15u))
     throw std::invalid_argument("Invalid tiled gate/up buffers");
-  const int n = weight.size(0);
-  auto data = static_cast<const V2*>(weight.data());
-  auto flags = reinterpret_cast<const unsigned*>(data + n * kWidth / 4);
   auto a = static_cast<V4*>(workspace_);
   auto stream = static_cast<musaStream_t>(stream_);
   PrepareInput<<<kWidth / 64, 128, 0, stream>>>(
       static_cast<const BF*>(input.data()), a, input.size(0), kWidth);
   CheckLaunch();
-  Project<true><<<(out.size(1) + 7) / 8, 128, 0, stream>>>(
-      a, data, flags, static_cast<BF*>(out.data()), n / 2, 16);
-  CheckLaunch();
+  ProjectTiles(weight, out, a, stream);
+}
+
+bool moore_capture::TryLowerGate(const std::any& first, const std::any& second,
+                                 void* scratch, void* stream) {
+  using NormArgs =
+      std::tuple<Tensor, Tensor, Tensor, float, int64_t, Tensor, Tensor>;
+  using GateArgs = std::tuple<Tensor, Tensor, Tensor>;
+  using Norm =
+      Operator<MusaFusedAllreduceResidualRmsNormNoRaw, Device::Type::kMoore>;
+  using Gate = Operator<internal::GateUpSwiglu, Device::Type::kMoore, 2>;
+  static_assert(kScratch >= 16 * kWidth * sizeof(BF));
+  auto norm = std::any_cast<NormArgs>(&first);
+  auto gate = std::any_cast<GateArgs>(&second);
+  if (!norm || !gate || !scratch ||
+      (reinterpret_cast<uintptr_t>(scratch) & 15u))
+    return false;
+
+  auto [input, residual, gamma, eps, id, normalized, updated] = *norm;
+  const auto& [x, weight, out] = *gate;
+  if (x.data() != normalized.data() || x.device() != normalized.device() ||
+      !Gate::supports(x, weight, out) || x.size(0) != 16 ||
+      x.shape() != normalized.shape() || !std::apply(Norm::supports, *norm))
+    return false;
+  const auto group = std::apply(Norm::Validate, *norm);
+  if (!group.defer_release) return false;
+  peer_rms::Launch(input.data(), residual.data(), gamma.data(), eps, group,
+                   input.size(0), normalized.data(), updated.data(), stream,
+                   scratch);
+  ProjectTiles(weight, out, static_cast<const V4*>(scratch),
+               static_cast<musaStream_t>(stream));
+  return true;
 }
 }  // namespace infini::ops

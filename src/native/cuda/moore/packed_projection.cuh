@@ -94,14 +94,16 @@ __device__ __forceinline__ uint4 Unpack(unsigned x, unsigned y, unsigned z) {
   return b;
 }
 
-// Two warps split the reduction evenly. Each group covers 64 BF16 channels.
+// Each warp consumes pairs of 64-channel groups. Round the first split
+// up to a whole pair so trimming padding never changes the reduction order.
 template <int FixedDepth>
 __device__ __forceinline__ C Accumulate(const V4* a, const V2* b,
                                         const unsigned* flags, int h, int l,
                                         int z, int blocks) {
   constexpr int G = 2;
   const int depth = FixedDepth ? FixedDepth : blocks;
-  const int groups = depth / 2;
+  const int first = ((depth + 3) / 4) * 2;
+  const int groups = z ? depth - first : first;
   C d;
   w::fill_fragment(d, 0.f);
   const V4 masks = *reinterpret_cast<const V4*>(flags + h * 16);
@@ -113,7 +115,7 @@ __device__ __forceinline__ C Accumulate(const V4* a, const V2* b,
     bool raw[G];
 #pragma unroll
     for (int g = 0; g < G; g++) {
-      int id = step + g + z * groups;
+      int id = step + g + z * first;
       const unsigned mask = id < 64 ? (id < 32 ? masks[0] : masks[1])
                                     : (id < 96 ? masks[2] : masks[3]);
       raw[g] = ((mask >> (id % 32)) & 1u);

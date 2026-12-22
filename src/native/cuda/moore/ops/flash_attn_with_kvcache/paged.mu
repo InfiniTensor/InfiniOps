@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "../reshape_and_cache_flash/private_page.cuh"
 #include "dispatcher.h"
 #include "native/cuda/moore/caster.cuh"
 #include "native/cuda/moore/ops/flash_attn_with_kvcache/paged.h"
@@ -204,6 +205,133 @@ __global__ void Merge(BF* out, const int* lens, const float* acc,
 // 8-head MHA, 128 dimensions per head. Each CTA reads one half-page
 // for one head. A 16-lane group computes eight independent token scores
 // using aligned BF16 vectors. Only FP32 partial results cross CTA boundaries.
+namespace private_tiles {
+struct alignas(16) Pack {
+  BF x[8];
+};
+
+using moore_reshape_and_cache_flash_detail::GroupOffset;
+using moore_reshape_and_cache_flash_detail::V;
+__device__ __forceinline__ V un(unsigned x, unsigned y, unsigned z) {
+  V r;
+  r[0] = (x & 0x87ff87ffu);
+  r[1] = (y & 0x87ff87ffu);
+  r[2] = (z & 0x87ff87ffu);
+  r[3] = ((x >> 11 & 0x000f000fu) | (y >> 7 & 0x00f000f0u) |
+          (z >> 3 & 0x07000700u) | (z << 1 & 0x80008000u));
+  return r;
+}
+// Each CTA consumes a whole 128-token tile or the raw append tail.
+__global__ void Dot(float* acc, float* mx, float* den, const BF* q,
+                    const V* packed, const unsigned char* meta,
+                    const int* table, const int* lens, float scale, int cols,
+                    int qs) {
+  constexpr int Rows = 128, G = 16, N = 8, Parts = 64;
+  int t = threadIdx.x, g = t / 16, l = t % 16;
+  const int z = (blockIdx.x * 33) & 511;
+  const int h = (z / 2) % 8, s = z % 2 + (z / 16) * 2, b = blockIdx.y;
+  const int n = min(Rows, lens[b] - s * Rows);
+  if (n <= 0 || s * Rows >= cols * 256) return;
+  const int page = table[b * cols + s / 2];
+  const Pack a = *reinterpret_cast<const Pack*>(q + b * qs + h * 128 + 8 * l);
+  Pack keys[N], values[N];
+  const int base = (page * 8 + h) * 64 + (s % 2) * 32 + (t / 32) * 4;
+  constexpr int stride = 16;
+  const int begin = g;
+  V words[N / 2][4];
+  unsigned flags =
+      (*reinterpret_cast<const unsigned*>(meta + base)) >> ((t % 32) / 8);
+  if (n < Rows) flags = 0x01010101;
+#pragma unroll
+  for (int i = 0; i < N / 2; i++) {
+    const V* p = packed + GroupOffset(base + i) + t % 32;
+#pragma unroll
+    for (int j = 0; j < 3; j++) words[i][j] = p[64 * j];
+    words[i][3] = p[((flags >> (8 * i)) & 1u) ? 192 : 128];
+  }
+#pragma unroll
+  for (int i = 0; i < N / 2; i++) {
+    V kv[4];
+    if ((flags >> (8 * i)) & 1u) {
+#pragma unroll
+      for (int j = 0; j < 4; j++) kv[j] = words[i][j];
+    } else {
+#pragma unroll
+      for (int j = 0; j < 4; j++) {
+        V u = un(words[i][0][j], words[i][1][j], words[i][2][j]);
+        kv[0][j] = u[0] + 116 * 128u * 65537u;
+        kv[1][j] = u[1] + 116 * 128u * 65537u;
+        kv[2][j] = u[2] + 114 * 128u * 65537u;
+        kv[3][j] = u[3] + 114 * 128u * 65537u;
+      }
+    }
+    keys[2 * i] = *reinterpret_cast<Pack*>(&kv[0]);
+    keys[2 * i + 1] = *reinterpret_cast<Pack*>(&kv[1]);
+    values[2 * i] = *reinterpret_cast<Pack*>(&kv[2]);
+    values[2 * i + 1] = *reinterpret_cast<Pack*>(&kv[3]);
+  }
+  float dot[N] = {};
+#pragma unroll
+  for (int i = 0; i < N; ++i) {
+#pragma unroll
+    for (int j = 0; j < 8; ++j)
+      dot[i] += __bfloat162float(a.x[j]) * __bfloat162float(keys[i].x[j]);
+  }
+#pragma unroll
+  for (int d = 8; d; d >>= 1) {
+#pragma unroll
+    for (int i = 0; i < N; ++i)
+      dot[i] += __shfl_xor_sync(0xffffffff, dot[i], d, 16);
+  }
+  float m = -INFINITY;
+#pragma unroll
+  for (int i = 0; i < N; ++i) {
+    dot[i] =
+        begin + i * stride < n ? dot[i] * (scale * 1.44269504089f) : -INFINITY;
+    m = fmaxf(m, dot[i]);
+  }
+  __shared__ float part[G][128], maximum[G], sum[G];
+  if (!l) maximum[g] = m;
+  __syncthreads();
+  // Replicate the 16-way maximum in each half warp. Every lane gets
+  // the same scale without a shared broadcast or a second CTA barrier.
+  float rowmax = maximum[l];
+#pragma unroll
+  for (int d = G / 2; d > 0; d /= 2)
+    rowmax = fmaxf(rowmax, __shfl_xor_sync(0xffffffff, rowmax, d, G));
+  float o[8] = {}, w = 0;
+#pragma unroll
+  for (int i = 0; i < N; ++i) {
+    float p = exp2f(dot[i] - rowmax);
+    w += p;
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      o[j] += p * __bfloat162float(values[i].x[j]);
+    }
+  }
+  if (!l) sum[g] = w;
+#pragma unroll
+  for (int j = 0; j < 8; ++j) part[g][l * 8 + j] = o[j];
+  __syncthreads();
+  const int row = (b * 8 + h) * Parts + s;
+  if (t < 128) {
+    float value = 0;
+#pragma unroll
+    for (int i = 0; i < G; ++i) value += part[i][t];
+    acc[row * 128 + t] = value;
+  }
+  if (t < 32) {
+    float r = sum[t % G];
+#pragma unroll
+    for (int d = G / 2; d > 0; d /= 2)
+      r += __shfl_xor_sync(0xffffffff, r, d, G);
+    if (!t) {
+      den[row] = r;
+      mx[row] = rowmax;
+    }
+  }
+}
+}  // namespace private_tiles
 namespace multi_head {
 constexpr int kRows = 128;
 constexpr int kParts = 64;
@@ -478,9 +606,36 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
                   reinterpret_cast<uintptr_t>(v_cache.data())) %
                      16 ==
                  0)) {
+              if (dynamic_cast<const internal::PackedKvReadConfig*>(
+                      config_ptr_.get())) {
+                const int pages = k_cache_shape_[0] - 1;
+                if (pages < 1 || pages > 1024 ||
+                    static_cast<BF*>(v_cache.data()) !=
+                        static_cast<BF*>(k_cache.data()) + (pages + 1) * 262144)
+                  throw std::runtime_error(
+                      "Invalid private paged attention memory");
+                const auto* data =
+                    static_cast<const private_tiles::V*>(k_cache.data());
+                const auto* meta =
+                    static_cast<const unsigned char*>(v_cache.data()) +
+                    pages * 524288;
+                int cols = block_table_shape_[1];
+                private_tiles::Dot<<<dim3(512, grid.y), 256, 0, stream>>>(
+                    acc, maxima, sums, static_cast<const BF*>(q.data()), data,
+                    meta, static_cast<const Index*>(block_table->data()),
+                    static_cast<const Index*>(cache_seqlens->data()), scale,
+                    cols, q_strides_[0]);
+                multi_head::Merge<<<grid, 128, 0, stream>>>(
+                    static_cast<BF*>(out.data()), acc, maxima, sums,
+                    static_cast<const Index*>(cache_seqlens->data()), cols,
+                    out_strides_[0]);
+                return;
+              }
               // Each column covers two 128-token splits for all eight heads.
               const unsigned tiles =
-                  16 * std::max<size_t>(1, block_table_shape_[1]);
+                  block_table_shape_[1] == 16
+                      ? multi_head::kFullGrid
+                      : 16 * std::max<size_t>(1, block_table_shape_[1]);
               // Spread adjacent CTAs across heads and pages. Small batches
               // benefit from a wider spread on mp_31. Partial grids keep
               // their original order because their width can be arbitrary.
@@ -502,6 +657,10 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>::operator()(
                   block_table_shape_[1], out_strides_[0]);
               return;
             }
+            if (dynamic_cast<const internal::PackedKvReadConfig*>(
+                    config_ptr_.get()))
+              throw std::runtime_error(
+                  "Private cache cannot use generic attention");
             PagedAttentionInfinilmSplitKvCtaKernel<Index, TData, kHeadSize>
                 <<<dim3(grid.x, grid.y, splits), 64, 0, stream>>>(
                     acc, maxima, sums, static_cast<const TData*>(q.data()),

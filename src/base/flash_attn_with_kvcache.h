@@ -631,11 +631,28 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
   int device_index_{0};
 };
 
+#define INFINI_OPS_PACKED_KV_READ 1
+namespace internal {
+class PackedKvReadConfig final : public FlashAttnWithKvcacheConfig {
+ public:
+  explicit PackedKvReadConfig(int64_t bound)
+      : FlashAttnWithKvcacheConfig(bound) {
+    set_implementation_index(8);
+  }
+  bool requires_config_aware_provider() const override { return true; }
+  std::unique_ptr<Config> Clone() const override {
+    return std::make_unique<PackedKvReadConfig>(*this);
+  }
+};
+}  // namespace internal
 template <>
 struct CacheKeyBuilder<FlashAttnWithKvcache> {
   template <typename... Args>
   detail::CacheKey operator()(const Config& config, const Args&... args) const {
     const auto bound = FlashAttnWithKvcacheConfig::BoundFrom(config);
+    if (dynamic_cast<const internal::PackedKvReadConfig*>(&config))
+      return detail::CacheKey::Build(config.implementation_index(), true, bound,
+                                     args...);
     if (bound == 0) {
       return detail::CacheKey::Build(config.implementation_index(), args...);
     }

@@ -102,7 +102,8 @@ class PackedDownConfig final : public Config {
   static constexpr size_t kTileRows = 16;
   static constexpr size_t kMaxChannels = 8192;
   static constexpr size_t Width(size_t channels) {
-    return ((channels + 255) / 256) * 256 + 4;
+    // Two consecutive 64-channel groups are consumed per warp iteration.
+    return ((channels + 127) / 128) * 128 + 4;
   }
   static void Prepare(Tensor source, Tensor storage, void* stream);
 };

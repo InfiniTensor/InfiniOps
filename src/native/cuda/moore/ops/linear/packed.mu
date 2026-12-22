@@ -56,7 +56,7 @@ bool Operator<Linear, Device::Type::kMoore, 1>::supports(
          Valid(input, input.device()) && Valid(weight, input.device()) &&
          Valid(out, input.device()) && input.size(0) == 16 &&
          input.size(1) > 4 && input.size(1) <= Layout::kMaxChannels + 4 &&
-         (input.size(1) - 4) % 256 == 0 &&
+         (input.size(1) - 4) % 128 == 0 &&
          weight.shape() == Tensor::Shape{kWidth, input.size(1)} &&
          out.shape() == Tensor::Shape{16, kWidth};
 }
@@ -74,3 +74,5 @@ void Operator<Linear, Device::Type::kMoore, 1>::operator()(
   CheckLaunch();
 }
 }  // namespace infini::ops
+
+#include "sequence.cuh"

@@ -10,6 +10,8 @@ namespace infini::ops::moore_reshape_and_cache_flash_detail {
 
 constexpr int kPacks = 128;
 constexpr int kThreads = 32;
+void PrivateWrite(void*, unsigned char*, const void*, const void*,
+                  const int64_t*, int, int, int, musaStream_t);
 
 __global__ void CopyToken(uint4* key_cache, uint4* value_cache,
                           const uint4* key, const uint4* value,

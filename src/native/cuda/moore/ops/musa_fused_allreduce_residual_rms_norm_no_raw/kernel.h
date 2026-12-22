@@ -8,7 +8,7 @@ namespace infini::ops {
 namespace peer_rms {
 void Launch(const void* input, const void* residual, const void* weight,
             float eps, Group group, size_t rows, void* output,
-            void* residual_output, void* stream);
+            void* residual_output, void* stream, void* tiles = nullptr);
 }
 template <>
 class Operator<MusaFusedAllreduceResidualRmsNormNoRaw, Device::Type::kMoore>
@@ -37,6 +37,16 @@ class Operator<MusaFusedAllreduceResidualRmsNormNoRaw, Device::Type::kMoore>
   void operator()(const Tensor input, const Tensor residual,
                   const Tensor weight, const float eps, const int64_t comm_id,
                   Tensor output, Tensor residual_output) const override {
+    const auto group = Validate(input, residual, weight, eps, comm_id, output,
+                                residual_output);
+    peer_rms::Launch(input.data(), residual.data(), weight.data(), eps, group,
+                     input.size(0), output.data(), residual_output.data(),
+                     stream_);
+  }
+
+  static peer_rms::Group Validate(Tensor input, Tensor residual, Tensor weight,
+                                  float eps, int64_t comm_id, Tensor output,
+                                  Tensor residual_output) {
     if (!supports(input, residual, weight, eps, comm_id, output,
                   residual_output))
       throw std::invalid_argument("Unsupported peer RMS shape or dtype");
@@ -57,9 +67,7 @@ class Operator<MusaFusedAllreduceResidualRmsNormNoRaw, Device::Type::kMoore>
     }
     for (const auto& t : {input, residual, weight}) check(group.signals, t);
     check(output, residual_output);
-    peer_rms::Launch(input.data(), residual.data(), weight.data(), eps, group,
-                     input.size(0), output.data(), residual_output.data(),
-                     stream_);
+    return group;
   }
 };
 }  // namespace infini::ops

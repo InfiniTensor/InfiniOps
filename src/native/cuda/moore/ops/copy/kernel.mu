@@ -3,6 +3,17 @@
 namespace infini::ops {
 
 namespace moore_copy_detail {
+__global__ void Rows16(const unsigned short* input, unsigned short* out,
+                       size_t columns, ptrdiff_t input_row,
+                       ptrdiff_t input_batch, ptrdiff_t out_row,
+                       ptrdiff_t out_batch) {
+  const auto col =
+      static_cast<ptrdiff_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (static_cast<size_t>(col) >= columns) return;
+  out[blockIdx.y * out_row + blockIdx.z * out_batch + col] =
+      input[blockIdx.y * input_row + blockIdx.z * input_batch + col];
+}
+
 __global__ void Rows(const uint4* input, uint4* out, size_t columns,
                      ptrdiff_t input_row, ptrdiff_t input_batch,
                      ptrdiff_t out_row, ptrdiff_t out_batch, size_t rows,

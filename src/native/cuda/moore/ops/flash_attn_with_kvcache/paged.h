@@ -27,6 +27,26 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>
 
   bool capture_safe() const override { return true; }
 
+  template <typename... Args>
+  static bool supports(const Config& cfg, const Args&... args) {
+    if (!supports(args...)) return false;
+    if (!cfg.requires_config_aware_provider()) return true;
+    if constexpr (sizeof...(Args) == 21) {
+      const auto views = std::tie(args...);
+      const auto& q = std::get<0>(views);
+      const auto& kc = std::get<1>(views);
+      const auto& vc = std::get<2>(views);
+      const auto& blocks = std::get<10>(views);
+      return dynamic_cast<const internal::PackedKvReadConfig*>(&cfg) &&
+             cfg.implementation_index() == 8 &&
+             kc.dtype() == DataType::kBFloat16 && kc.size(0) > 1 &&
+             kc.size(0) <= 1025 && kc.size(1) == 256 && kc.size(2) == 8 &&
+             kc.size(3) == 128 && q.size(2) == 8 && kc.IsContiguous() &&
+             vc.IsContiguous() && blocks && blocks->size(1) <= 32 &&
+             !std::get<11>(views);
+    }
+    return false;
+  }
   // This kernel reads an existing page table and never appends K/V.
   static bool supports(Tensor, Tensor, Tensor, Tensor) { return false; }
 

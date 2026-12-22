@@ -27,6 +27,19 @@ class Operator<Copy, Device::Type::kMoore>
       --dimension;
     }
     const auto bytes = static_cast<ptrdiff_t>(kDataTypeToSize.at(input_type_));
+    // Narrow or odd-width slices can have contiguous elements without
+    // 16-byte row alignment. A 3D grid avoids per-element stride division.
+    if (bytes == 2 && dimension <= 2 && inner >= 32 &&
+        inner <= size_t{0x7fffffff} * 256 && inner % 8) {
+      for (size_t d = 0; d < dimension; ++d) {
+        if (out_shape_[d] > 65535) return;
+        rows_[d] = out_shape_[d];
+        input_strides_pack_[d] = input_strides_[d];
+        out_strides_pack_[d] = out_strides_[d];
+      }
+      scalar_columns_ = inner;
+      return;
+    }
     if (dimension > 3 || inner * bytes % 16) return;
     columns_ = inner * bytes / 16;
     for (size_t d = 0; d < dimension; ++d) {
@@ -43,6 +56,18 @@ class Operator<Copy, Device::Type::kMoore>
   void operator()(const Tensor input, const bool non_blocking,
                   Tensor out) const override {
     if (!output_size_ || SameView(input, out)) return;
+    if (scalar_columns_ && !(reinterpret_cast<uintptr_t>(input.data()) & 1) &&
+        !(reinterpret_cast<uintptr_t>(out.data()) & 1)) {
+      const dim3 grid(utils::CeilDiv(scalar_columns_, size_t{256}), rows_[0],
+                      rows_[1]);
+      moore_copy_detail::
+          Rows16<<<grid, 256, 0, static_cast<musaStream_t>(stream_)>>>(
+              static_cast<const unsigned short*>(input.data()),
+              static_cast<unsigned short*>(out.data()), scalar_columns_,
+              input_strides_pack_[0], input_strides_pack_[1],
+              out_strides_pack_[0], out_strides_pack_[1]);
+      return;
+    }
     if (!columns_ || (reinterpret_cast<uintptr_t>(input.data()) & 15) ||
         (reinterpret_cast<uintptr_t>(out.data()) & 15)) {
       CudaCopy<Runtime<Device::Type::kMoore>>::operator()(input, non_blocking,
@@ -62,6 +87,7 @@ class Operator<Copy, Device::Type::kMoore>
   }
 
  private:
+  size_t scalar_columns_{0};
   size_t columns_{0}, rows_[3]{1, 1, 1};
   ptrdiff_t input_strides_pack_[3]{}, out_strides_pack_[3]{};
 };

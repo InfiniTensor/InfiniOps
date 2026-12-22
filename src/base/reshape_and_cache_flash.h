@@ -196,6 +196,29 @@ class ReshapeAndCacheFlash : public Operator<ReshapeAndCacheFlash> {
   Tensor::Stride value_cache_head_stride_{0};
 };
 
+#define INFINI_OPS_PACKED_KV_WRITE 1
+namespace internal {
+// Only for private, page-aligned BF16 buffers owned by an append-only
+// engine. One extra physical page per plane is reserved for metadata.
+class PackedKvWriteConfig final : public Config {
+ public:
+  PackedKvWriteConfig() { set_implementation_index(0); }
+  bool requires_config_aware_provider() const override { return true; }
+  std::unique_ptr<Config> Clone() const override {
+    return std::make_unique<PackedKvWriteConfig>(*this);
+  }
+};
+}  // namespace internal
+template <>
+struct CacheKeyBuilder<ReshapeAndCacheFlash> {
+  template <typename... Args>
+  detail::CacheKey operator()(const Config& config, const Args&... args) const {
+    if (dynamic_cast<const internal::PackedKvWriteConfig*>(&config))
+      return detail::CacheKey::Build(config.implementation_index(), true,
+                                     args...);
+    return detail::CacheKey::Build(config.implementation_index(), args...);
+  }
+};
 }  // namespace infini::ops
 
 #endif
