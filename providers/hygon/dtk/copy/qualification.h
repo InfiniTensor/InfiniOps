@@ -9,8 +9,8 @@
 namespace infini::ops::hygon {
 inline Support qualify_copy(const Context &context, const contracts::Copy::Args &args,
                             int current) {
-  if (args.input.dtype() != DataType::kFloat32)
-    return Support::No("Hygon Copy canonical domain is float32");
+  if (args.input.dtype() != DataType::kFloat32 && args.input.dtype() != DataType::kBFloat16)
+    return Support::No("Hygon Copy requires float32 or bfloat16");
   constexpr auto max_elements =
       std::uint64_t{1} + std::numeric_limits<std::uint32_t>::max();
   if (args.out.numel() > max_elements)
