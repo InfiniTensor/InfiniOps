@@ -1,42 +1,35 @@
-#ifndef INFINI_OPS_BASE_TOPK_SOFTPLUS_SQRT_H_
-#define INFINI_OPS_BASE_TOPK_SOFTPLUS_SQRT_H_
-
-#include <cassert>
-#include <optional>
+#pragma once
 
 #include "operator.h"
 
 namespace infini::ops {
-// Bias affects selection only. Hash routing preserves the table order.
-// Weights are normalized over the selected experts, then multiplied by scale.
-// Inputs and caller-owned outputs must not overlap. Hash IDs must be in range.
+
 class TopkSoftplusSqrt : public Operator<TopkSoftplusSqrt> {
  public:
-  TopkSoftplusSqrt(const Tensor logits, const std::optional<Tensor> bias,
+  // Uses sqrt(softplus(gating_output)) as the expert score. A correction bias
+  // affects selection only. With input_ids and tid2eid, the table supplies
+  // expert IDs instead. router_weight optionally projects only selected experts
+  // in that mode, with hidden states supplied in place of gating logits.
+  // token_expert_indices (when requested) stores token + route * num_tokens.
+  TopkSoftplusSqrt(const Tensor gating_output, bool renormalize,
+                   double routed_scaling_factor,
+                   const std::optional<Tensor> correction_bias,
                    const std::optional<Tensor> input_ids,
-                   const std::optional<Tensor> table, const float scale,
-                   Tensor weights, Tensor indices) {
-    assert(logits.ndim() == 2 && weights.ndim() == 2);
-    assert(indices.shape() == weights.shape());
-    assert(weights.size(0) == logits.size(0));
-    assert(weights.size(1) > 0 && weights.size(1) <= logits.size(1));
-    assert(input_ids.has_value() == table.has_value());
-    assert(logits.device() == weights.device() &&
-           logits.device() == indices.device());
-    if (bias)
-      assert(bias->ndim() == 1 && bias->size(0) == logits.size(1) &&
-             bias->device() == logits.device());
-    if (table) {
-      assert(input_ids->ndim() == 1 && input_ids->size(0) == logits.size(0));
-      assert(table->ndim() == 2 && table->size(1) == weights.size(1));
-      assert(input_ids->device() == logits.device() &&
-             table->device() == logits.device());
-    }
-  }
-  virtual void operator()(const Tensor logits, const std::optional<Tensor> bias,
+                   const std::optional<Tensor> tid2eid,
+                   const std::optional<Tensor> is_padding,
+                   const std::optional<Tensor> router_weight,
+                   Tensor topk_weights, Tensor topk_ids,
+                   std::optional<Tensor> token_expert_indices) {}
+
+  virtual void operator()(const Tensor gating_output, bool renormalize,
+                          double routed_scaling_factor,
+                          const std::optional<Tensor> correction_bias,
                           const std::optional<Tensor> input_ids,
-                          const std::optional<Tensor> table, const float scale,
-                          Tensor weights, Tensor indices) const = 0;
+                          const std::optional<Tensor> tid2eid,
+                          const std::optional<Tensor> is_padding,
+                          const std::optional<Tensor> router_weight,
+                          Tensor topk_weights, Tensor topk_ids,
+                          std::optional<Tensor> token_expert_indices) const = 0;
 };
+
 }  // namespace infini::ops
-#endif

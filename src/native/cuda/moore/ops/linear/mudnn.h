@@ -20,7 +20,8 @@ class Operator<Linear, Device::Type::kMoore, 3> : public Linear {
       return false;
     for (const Tensor& t : {weight, *bias, out}) {
       if (t.device() != input.device() || t.dtype() != input.dtype() ||
-          !t.IsContiguous()) return false;
+          !t.IsContiguous())
+        return false;
     }
     return std::equal(input.shape().begin(), input.shape().end() - 1,
                       out.shape().begin()) &&
@@ -59,7 +60,8 @@ class Operator<Linear, Device::Type::kMoore, 3> : public Linear {
                                std::to_string(static_cast<int>(status)));
   }
 
-  static void Describe(musa::dnn::Tensor& t, std::initializer_list<int64_t> shape) {
+  static void Describe(musa::dnn::Tensor& t,
+                       std::initializer_list<int64_t> shape) {
     Check(t.SetType(musa::dnn::Tensor::Type::BFLOAT16));
     Check(t.SetNdInfo(shape));
   }

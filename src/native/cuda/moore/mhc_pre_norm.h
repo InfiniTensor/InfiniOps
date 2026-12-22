@@ -9,6 +9,7 @@ void LaunchPreNorm(const float* mul, const float* squares, const float* scale,
                    const float* base, const void* residual, const void* weight,
                    void* out, float* post, float* comb, size_t tokens,
                    size_t hidden, int splits, float rms_eps, float hc_eps,
-                   int iters, float norm_eps, musaStream_t stream);
+                   int iters, float norm_eps, musaStream_t stream,
+                   uint8_t* packed, float* packed_scales);
 }
 #endif

@@ -96,7 +96,8 @@ struct CacheKeyBuilder<RmsNorm> {
   template <typename... Args>
   detail::CacheKey operator()(const Config& config, const Args&... args) const {
     if (dynamic_cast<const DeepseekV4AttentionRmsNormConfig*>(&config)) {
-      return detail::CacheKey::Build(config.implementation_index(), true, args...);
+      return detail::CacheKey::Build(config.implementation_index(), true,
+                                     args...);
     }
     return detail::CacheKey::Build(config.implementation_index(), args...);
   }

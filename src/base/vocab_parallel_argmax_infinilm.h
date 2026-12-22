@@ -15,7 +15,10 @@ class VocabParallelArgmaxInfinilm
  public:
   VocabParallelArgmaxInfinilm(const Tensor logits, const Tensor indices,
                               const int64_t rank, Tensor candidates) {
-    assert(logits.ndim() == 2 && logits.dtype() == DataType::kFloat32);
+    assert(logits.ndim() == 2 &&
+           (logits.dtype() == DataType::kFloat32 ||
+            (logits.device().type() == Device::Type::kCambricon &&
+             logits.dtype() == DataType::kBFloat16)));
     // Local indices must be exactly representable in FP32.
     assert(logits.size(1) && logits.size(1) <= (1u << 24));
     assert(indices.dtype() == DataType::kInt64 &&

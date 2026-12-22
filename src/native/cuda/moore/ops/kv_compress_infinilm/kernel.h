@@ -1,5 +1,5 @@
 // Pooling adapted from InfiniCore f16d6bb0fcc244cc4b393004551c318f62331d79,
-// ops/deepseek_v4_compress_stateful/deepseek_v4_compress_stateful_kernel.cu.
+// ops/compress_infinilm_stateful/compress_infinilm_stateful_kernel.cu.
 // MIT: LICENSES/InfiniCore-MIT.txt. Use bounded reference states and FP32
 // projections instead of the upstream paged state/variable-dtype interface.
 #ifndef INFINI_OPS_MOORE_KV_COMPRESS_INFINILM_KERNEL_H_

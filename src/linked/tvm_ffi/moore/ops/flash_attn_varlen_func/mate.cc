@@ -204,7 +204,8 @@ void Operator<FlashAttnVarlenFunc, Device::Type::kMoore, 16>::Call(
       dl_q.Get()->device,
       C10<Device::Type::kMoore>::GetStreamFromExternal(stream_, device_index_)};
 
-  const mate::detail::TvmAllocatorGuard allocator_guard{state.runtime_.Allocator()};
+  const mate::detail::TvmAllocatorGuard allocator_guard{
+      state.runtime_.Allocator()};
   auto result = tvm::ffi::Function::InvokeExternC(
       nullptr, state.runtime_.Forward().Entry(),
       tvm::ffi::TensorView(dl_q.Get()), tvm::ffi::TensorView(dl_k.Get()),

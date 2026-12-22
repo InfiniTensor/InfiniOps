@@ -17,6 +17,18 @@ namespace infini::ops {
 template <typename Backend>
 class CudaArgmax : public Argmax {
  public:
+  // CudaArgmax reduces the entire input and writes a single index.
+  // Reject dimensional reductions before dispatch, including release builds.
+  static bool supports(const Tensor input, const std::optional<int64_t> dim,
+                       const bool keepdim, const Tensor out) {
+    const auto type = input.dtype();
+    return !dim && !keepdim && input.IsContiguous() && input.numel() > 0 &&
+           input.numel() <= INT_MAX && out.numel() == 1 &&
+           out.dtype() == DataType::kInt64 && input.device() == out.device() &&
+           (type == DataType::kFloat16 || type == DataType::kBFloat16 ||
+            type == DataType::kFloat32 || type == DataType::kFloat64);
+  }
+
   CudaArgmax(const Tensor input, const std::optional<int64_t> dim,
              const bool keepdim, Tensor out)
       : Argmax{input, dim, keepdim, out},

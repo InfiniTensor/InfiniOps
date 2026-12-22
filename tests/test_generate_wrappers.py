@@ -1442,3 +1442,31 @@ def test_excluding_ascend_providers_preserves_other_backends():
     assert all(
         "ascend" not in impl.path.parts for impl in mixed["per_channel_quant_i8"]
     )
+
+
+def test_model_providers_are_not_framework_apis():
+    module = _load_generator_module()
+    assert module._generates_public_api("rms_norm")
+    assert not module._generates_public_api("moe_permute_fp8")
+    src = module._generate_ops_module_source(["BindMoePermuteFp8", "BindRmsNorm"])
+    assert "BindMoePermuteFp8(providers);" in src
+    assert "BindRmsNorm(m);" in src
+    header = module._generate_operator_call_instantiation_header(
+        ["moe_permute_fp8", "rms_norm"], []
+    )
+    assert '#include "base/moe_permute_fp8.h"' in header.splitlines()
+    assert "#ifdef" not in header
+
+
+def test_mhc_post_and_runner_only_bindings():
+    module = _load_generator_module()
+    assert module._generates_public_api("mhc_post")
+    assert module._op_class_name("mhc_post") == "MhcPost"
+    for name in (
+        "mhc_pre_infinilm",
+        "quant_lightning_indexer_infinilm",
+        "quant_lightning_indexer_metadata_infinilm",
+        "sparse_mla_with_schedule_infinilm",
+    ):
+        assert name in module._MODEL_PROVIDERS
+        assert not module._generates_public_api(name)

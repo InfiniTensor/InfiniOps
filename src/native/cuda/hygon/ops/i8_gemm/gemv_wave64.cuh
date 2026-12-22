@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cuda_runtime.h>
-#include "gemv_decode.cuh"
 
 #include <cstdint>
 
+#include "gemv_decode.cuh"
 #include "native/cuda/hygon/caster.cuh"
 
 namespace infini::ops::hygon_i8_gemm {
@@ -17,9 +17,9 @@ __global__ __launch_bounds__(512) void gemv_i8_hygon(
   const int lane = threadIdx.x & 63;
   const int col = blockIdx.x * (blockDim.x / 64) + threadIdx.x / 64;
   if (col >= n) return;
-  const int32_t *xp = reinterpret_cast<const int32_t *>(x);
-  const int32_t *wp =
-      reinterpret_cast<const int32_t *>(w + static_cast<int64_t>(col) * K);
+  const int32_t* xp = reinterpret_cast<const int32_t*>(x);
+  const int32_t* wp =
+      reinterpret_cast<const int32_t*>(w + static_cast<int64_t>(col) * K);
   int32_t sum = 0;
 #pragma unroll
   for (int step = 0; step < K / 256; ++step) {
@@ -32,8 +32,8 @@ __global__ __launch_bounds__(512) void gemv_i8_hygon(
   if (lane == 0) {
     const float dot = static_cast<float>(sum);
     float output = activation_scale_first
-        ? __fmul_rn(__fmul_rn(dot, x_scale[0]), w_scale[col])
-        : __fmul_rn(__fmul_rn(x_scale[0], w_scale[col]), dot);
+                       ? __fmul_rn(__fmul_rn(dot, x_scale[0]), w_scale[col])
+                       : __fmul_rn(__fmul_rn(x_scale[0], w_scale[col]), dot);
     asm volatile("" : "+v"(output));
     if (bias != nullptr)
       output += Caster<Device::Type::kHygon>::template Cast<float>(
@@ -51,9 +51,9 @@ __global__ __launch_bounds__(512) void gemv_vector_hygon(
   const int lane = threadIdx.x & 63;
   const int col = blockIdx.x * (blockDim.x / 64) + threadIdx.x / 64;
   if (col >= n) return;
-  const int4 *xp = reinterpret_cast<const int4 *>(x);
-  const int4 *wp =
-      reinterpret_cast<const int4 *>(w + static_cast<int64_t>(col) * K);
+  const int4* xp = reinterpret_cast<const int4*>(x);
+  const int4* wp =
+      reinterpret_cast<const int4*>(w + static_cast<int64_t>(col) * K);
   int32_t sum = 0;
 #pragma unroll
   for (int step = 0; step < K / 1024; ++step) {

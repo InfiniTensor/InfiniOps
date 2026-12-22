@@ -2,8 +2,8 @@
 #define INFINI_OPS_HYGON_MATMUL_KERNEL_H_
 #include <climits>
 #include <memory>
-#include "m16_aot.h"
 
+#include "m16_aot.h"
 #include "native/cuda/hygon/caster.cuh"
 #include "native/cuda/hygon/ops/gemm/cublas.h"
 #include "native/cuda/hygon/runtime_.h"
@@ -15,8 +15,8 @@ namespace infini::ops {
 // individual output of the generic strided Matmul implementation.
 template <typename T>
 __global__ __launch_bounds__(256) void HygonSmallRowMatmul(
-    const T* __restrict__ a, const T* __restrict__ b, T* __restrict__ y,
-    int k, int n, int b_stride) {
+    const T* __restrict__ a, const T* __restrict__ b, T* __restrict__ y, int k,
+    int n, int b_stride) {
   using Convert = Caster<Device::Type::kHygon>;
   const int lane = threadIdx.x & 63;
   const int wave = threadIdx.x / 64;
@@ -51,30 +51,34 @@ class Operator<Matmul, Device::Type::kHygon>
   using Fast = Operator<Gemm, Device::Type::kHygon>;
 
  public:
-  Operator(Tensor a, Tensor b, Tensor y) : Base(a, b, y), m16_plan_(a,b,y) {
+  Operator(Tensor a, Tensor b, Tensor y) : Base(a, b, y), m16_plan_(a, b, y) {
     const bool reduced =
         y.dtype() == DataType::kFloat16 || y.dtype() == DataType::kBFloat16;
-    if (reduced && Matrix(a) && Matrix(b) && Matrix(y) && (a.size(0) >= 8 || a.size(0) == 1) &&
-        a.size(1) >= 512 && b.size(1) >= 512 && a.size(1) == b.size(0) &&
-        y.size(0) == a.size(0) && y.size(1) == b.size(1)) {
+    if (reduced && Matrix(a) && Matrix(b) && Matrix(y) &&
+        (a.size(0) >= 8 || a.size(0) == 1) && a.size(1) >= 512 &&
+        b.size(1) >= 512 && a.size(1) == b.size(0) && y.size(0) == a.size(0) &&
+        y.size(1) == b.size(1)) {
       fast_ = std::make_unique<Fast>(a, b, y);
-      small_row_ = a.size(0) == 1 && a.size(1) <= 1024 &&
-                   a.stride(1) == 1 && b.stride(1) == 1 && y.stride(1) == 1;
+      small_row_ = a.size(0) == 1 && a.size(1) <= 1024 && a.stride(1) == 1 &&
+                   b.stride(1) == 1 && y.stride(1) == 1;
     }
   }
   bool capture_safe() const override { return true; }
   void operator()(Tensor a, Tensor b, Tensor y) const override {
-    if(m16_plan_.run(a,b,y,stream_)) return;
+    if (m16_plan_.run(a, b, y, stream_)) return;
     if (fast_ && !Overlap(a, y) && !Overlap(b, y)) {
       if (small_row_) {
         DispatchFunc<Device::Type::kHygon, AllFloatTypes>(
-            y.dtype(), [&](auto tag) {
+            y.dtype(),
+            [&](auto tag) {
               using T = typename decltype(tag)::type;
               HygonSmallRowMatmul<T><<<(b.size(1) + 3) / 4, 256, 0,
-                  static_cast<cudaStream_t>(stream_)>>>(
-                  static_cast<const T*>(a.data()), static_cast<const T*>(b.data()),
-                  static_cast<T*>(y.data()), a.size(1), b.size(1), b.stride(0));
-            }, "HygonSmallRowMatmul");
+                                       static_cast<cudaStream_t>(stream_)>>>(
+                  static_cast<const T*>(a.data()),
+                  static_cast<const T*>(b.data()), static_cast<T*>(y.data()),
+                  a.size(1), b.size(1), b.stride(0));
+            },
+            "HygonSmallRowMatmul");
         return;
       }
       fast_->set_stream(stream_);

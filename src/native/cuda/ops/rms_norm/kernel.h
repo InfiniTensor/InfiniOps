@@ -30,12 +30,13 @@ class CudaRmsNorm : public RmsNorm {
 
   void operator()(const Tensor input, const Tensor weight, float eps,
                   Tensor out) const override {
-    run(input, weight, eps, out, RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize());
+    run(input, weight, eps, out,
+        RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize());
   }
 
  protected:
-  void run(const Tensor input, const Tensor weight, float eps,
-           Tensor out, int block_size) const {
+  void run(const Tensor input, const Tensor weight, float eps, Tensor out,
+           int block_size) const {
     auto cuda_stream =
         static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
 

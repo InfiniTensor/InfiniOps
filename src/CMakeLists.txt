@@ -281,7 +281,7 @@ if(WITH_NVIDIA)
     # vendor subtrees (hygon/iluvatar/metax/moore); drop them so their symbols
     # are not defined twice when those backends are also enabled.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX
-        ".*/native/cuda/(hygon|iluvatar|metax|moore|thead|cambricon|ascend)/.*")
+        ".*/native/cuda/(hygon|iluvatar|mars|metax|moore|thead|cambricon|ascend)/.*")
     # Optional pinned kernels have their own include closure and CUDA TUs.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_with_kvcache/")
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_varlen_func/")
@@ -388,6 +388,106 @@ if(WITH_TRITON)
         triton/jit/compiler.cc)
 endif()
 
+set(INFINI_OPS_OPS "" CACHE STRING
+    "Operator allowlist or path to an ops.json implementation selection")
+set(INFINI_OPS_SMOKE_BUILD OFF CACHE BOOL
+    "Build only the smoke-test operator subset")
+set(_infini_ops_smoke_ops
+    add mul relu cast cat gemm matmul linear rms_norm swiglu silu_and_mul
+    causal_softmax causal_softmax_infinilm abs clamp exp)
+set(_infini_ops_smoke_torch_ops abs clamp exp relu)
+
+if(WITH_TORCH)
+    list(APPEND _infini_ops_smoke_ops reshape_and_cache scaled_dot_product_attention)
+endif()
+
+if(WITH_NVIDIA)
+    list(APPEND _infini_ops_smoke_ops cutlass_scaled_mm moe_sum)
+endif()
+
+if(WITH_NVIDIA AND WITH_NINETOOTHED)
+    list(APPEND _infini_ops_smoke_ops fused_add_rms_norm)
+endif()
+
+if(((WITH_NVIDIA OR WITH_MOORE) AND WITH_TORCH) OR WITH_ILUVATAR)
+    list(APPEND _infini_ops_smoke_ops flash_attn_varlen_func)
+endif()
+
+if(WITH_ILUVATAR)
+    list(APPEND _infini_ops_smoke_ops flash_attn_with_kvcache)
+endif()
+
+if(INFINI_OPS_SMOKE_BUILD)
+    if(NOT INFINI_OPS_OPS)
+        set(INFINI_OPS_OPS "${_infini_ops_smoke_ops}" CACHE STRING
+            "Semicolon- or comma-separated operator allowlist for generated wrappers and bindings" FORCE)
+    endif()
+    if(NOT INFINI_OPS_TORCH_OPS)
+        set(INFINI_OPS_TORCH_OPS "${_infini_ops_smoke_torch_ops}" CACHE STRING
+            "Semicolon-separated PyTorch op allowlist for generated torch wrappers" FORCE)
+    endif()
+endif()
+
+set(_infini_ops_ops_config "")
+if(INFINI_OPS_OPS MATCHES "\\.json$")
+    get_filename_component(_infini_ops_ops_config "${INFINI_OPS_OPS}"
+        ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+    if(NOT EXISTS "${_infini_ops_ops_config}")
+        message(FATAL_ERROR
+            "Operator selection `${_infini_ops_ops_config}` does not exist.")
+    endif()
+elseif(NOT INFINI_OPS_OPS AND EXISTS "${PROJECT_SOURCE_DIR}/ops.json")
+    set(_infini_ops_ops_config "${PROJECT_SOURCE_DIR}/ops.json")
+endif()
+
+if(_infini_ops_ops_config)
+    file(GLOB_RECURSE _infini_ops_implementation_headers CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/src/native/*.h"
+        "${PROJECT_SOURCE_DIR}/src/torch/*.h"
+        "${PROJECT_SOURCE_DIR}/src/ninetoothed/*.h"
+        "${PROJECT_SOURCE_DIR}/src/linked/*.h"
+        "${PROJECT_SOURCE_DIR}/src/triton/*.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_infini_ops_ops_config}"
+        "${PROJECT_SOURCE_DIR}/scripts/ops_config.py"
+        ${_infini_ops_implementation_headers})
+    message(STATUS "Operator selection: ${_infini_ops_ops_config}")
+endif()
+
+if(INFINI_OPS_OPS AND NOT INFINI_OPS_OPS MATCHES "\\.json$")
+    string(REPLACE "," ";" _infini_ops_op_allowlist "${INFINI_OPS_OPS}")
+    message(STATUS "Wrapper op allowlist: ${_infini_ops_op_allowlist}")
+endif()
+
+# Declaration-only entries must not fetch or link vendor libraries.
+function(infiniops_selected_headers result)
+    set(headers ${ARGN})
+    if(_infini_ops_ops_config)
+        find_package(Python COMPONENTS Interpreter REQUIRED)
+        execute_process(
+            COMMAND "${Python_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/scripts/ops_config.py"
+                "${_infini_ops_ops_config}" ${headers}
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            OUTPUT_VARIABLE headers OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE status)
+        if(NOT status EQUAL 0)
+            message(FATAL_ERROR "Cannot resolve operator implementations from ${_infini_ops_ops_config}")
+        endif()
+    endif()
+    set(${result} "${headers}" PARENT_SCOPE)
+endfunction()
+
+function(infiniops_selected_kernels result backend)
+    set(headers "")
+    foreach(op IN LISTS ARGN)
+        if(NOT _infini_ops_op_allowlist OR op IN_LIST _infini_ops_op_allowlist)
+            list(APPEND headers "${CMAKE_CURRENT_SOURCE_DIR}/native/${backend}/ops/${op}/kernel.h")
+        endif()
+    endforeach()
+    infiniops_selected_headers(selected ${headers})
+    set(${result} "${selected}" PARENT_SCOPE)
+endfunction()
+
 if(WITH_ILUVATAR)
     set(ILUVATAR_PATTERNS
         "native/cuda/*.cc"
@@ -409,6 +509,31 @@ if(WITH_ILUVATAR)
     # CoreX does not provide FindCUDAToolkit's CUDA::cuda_driver target. The
     # Iluvatar backend uses the runtime and BLAS APIs directly.
     target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas)
+
+    set(_cuinfer_ops i8_gemm mhc_pre_infinilm sparse_mla_infinilm w8a8_experts_infinilm)
+    infiniops_selected_kernels(_cuinfer_selected cuda/iluvatar ${_cuinfer_ops})
+    if(_cuinfer_selected)
+        find_path(ILUVATAR_CUINFER_INCLUDE ixinfer.h HINTS "$ENV{CUDA_HOME}/include" /usr/local/corex/include /usr/local/corex-host/include)
+        find_library(ILUVATAR_CUINFER cuinfer HINTS "$ENV{CUDA_HOME}/lib64" /usr/local/corex-host/lib64)
+    endif()
+    if(_cuinfer_selected AND ILUVATAR_CUINFER AND ILUVATAR_CUINFER_INCLUDE)
+        target_include_directories(infiniops PRIVATE "${ILUVATAR_CUINFER_INCLUDE}")
+        list(APPEND ILUVATAR_CUDA_FLAGS "-I${ILUVATAR_CUINFER_INCLUDE}")
+        # The CoreX custom commands do not inherit CMAKE_CXX_FLAGS_RELEASE.
+        # Preserve an explicit optimization level supplied by the caller.
+        if(CMAKE_BUILD_TYPE STREQUAL "Release"
+           AND NOT "${ILUVATAR_CUDA_FLAGS}" MATCHES "(^|;)-O([0-3sgz]|fast)?(;|$)")
+            list(APPEND ILUVATAR_CUDA_FLAGS -O3)
+        endif()
+        target_link_libraries(infiniops PRIVATE "${ILUVATAR_CUINFER}")
+    elseif(_cuinfer_selected AND (_infini_ops_ops_config OR _infini_ops_op_allowlist))
+        message(FATAL_ERROR "Selected Iluvatar kernels require CoreX cuInfer")
+    else()
+        foreach(op IN LISTS _cuinfer_ops)
+            list(APPEND _excluded_implementation_headers
+                "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/iluvatar/ops/${op}/kernel.h")
+        endforeach()
+    endif()
 
     list(APPEND DEVICE_LIST "iluvatar")
 endif()
@@ -451,16 +576,25 @@ if(WITH_HYGON)
         CUDA_STANDARD_REQUIRED ON
     )
 
-    if(HYGON_ARCH MATCHES "^gfx93[68]$")
+    set(_flashmla_ops prepare_sparse_mla_schedule_infinilm sparse_mla_infinilm
+        sparse_mla_with_schedule_infinilm)
+    infiniops_selected_kernels(_flashmla_selected cuda/hygon ${_flashmla_ops})
+    if(_flashmla_selected AND HYGON_ARCH MATCHES "^gfx93[68]$")
         include("${PROJECT_SOURCE_DIR}/cmake/NativeFlashMlaHygon.cmake")
         infiniops_add_hygon_flashmla(infiniops_hygon_flashmla)
         add_dependencies(infiniops infiniops_hygon_flashmla)
         get_target_property(_flashmla_objects infiniops_hygon_flashmla INFINIOPS_OBJECTS)
         set_source_files_properties(${_flashmla_objects} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
         target_sources(infiniops PRIVATE ${_flashmla_objects})
-        target_compile_definitions(infiniops PRIVATE INFINIOPS_HAVE_HYGON_FLASHMLA=1)
         target_link_directories(infiniops PRIVATE "${DTK_ROOT}/lib")
         target_link_libraries(infiniops PRIVATE amdhip64)
+    elseif(_flashmla_selected AND (_infini_ops_ops_config OR _infini_ops_op_allowlist))
+        message(FATAL_ERROR "Selected Hygon FlashMLA kernels require gfx936 or gfx938")
+    else()
+        foreach(op IN LISTS _flashmla_ops)
+            list(APPEND _excluded_implementation_headers
+                "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/hygon/ops/${op}/kernel.h")
+        endforeach()
     endif()
 
     list(APPEND DEVICE_LIST "hygon")
@@ -523,6 +657,19 @@ if(WITH_METAX)
 endif()
 
 if(WITH_MARS)
+    # Link the workspace only when the config selects a DSpark provider.
+    set(_mars_dspark OFF)
+    if(WITH_LINKED AND WITH_TORCH AND _infini_ops_ops_config)
+        file(GLOB _dspark_providers CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/linked/torch/mars/ops/dspark_*/*.h")
+        infiniops_selected_headers(_mars_dspark ${_dspark_providers})
+    endif()
+    if(NOT _mars_dspark)
+        file(GLOB _dspark_headers CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/mars/ops/dspark_*/kernel.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/linked/torch/mars/ops/dspark_*/*.h")
+        list(APPEND _excluded_implementation_headers ${_dspark_headers})
+    endif()
     set(MARS_PATTERNS
         "native/cuda/*.cc"
         "native/cuda/*.cpp"
@@ -567,6 +714,9 @@ if(WITH_LINKED)
 endif()
 
 if(WITH_MOORE)
+    file(GLOB_RECURSE _legacy_vllm_headers "${CMAKE_CURRENT_SOURCE_DIR}/linked/torch/moore/ops/*.h")
+    list(APPEND _excluded_implementation_headers ${_legacy_vllm_headers})
+    list(APPEND _excluded_implementation_headers "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/moore/ops/random_sample_infinilm/kernel.h")
     set(MOORE_PATTERNS
         "native/cuda/*.cc"
         "native/cuda/*.cpp"
@@ -583,7 +733,7 @@ if(WITH_MOORE)
     if(MOORE_ARCH STREQUAL "mp_31" AND WITH_LINKED)
         execute_process(
             COMMAND "${_linked_python}" -c
-                "from importlib.metadata import distribution; mate = distribution('mate'); print(mate.locate_file('mate/data') if mate.version.split('+', 1)[0] == '0.2.5' else '')"
+                "from importlib.metadata import distribution; mate = distribution('mate'); print(mate.locate_file('mate/data') if mate.version.split('+', 1)[0] == '0.2.7' else '')"
             OUTPUT_VARIABLE _mate_data
             OUTPUT_STRIP_TRAILING_WHITESPACE
             ERROR_QUIET
@@ -666,6 +816,14 @@ if(WITH_CAMBRICON)
     target_compile_definitions(infiniops PRIVATE WITH_CAMBRICON=1)
 
     target_include_directories(infiniops PUBLIC "${NEUWARE_HOME}/include")
+    target_link_libraries(infiniops PRIVATE ${CMAKE_DL_LIBS})
+
+    option(INFINI_OPS_BUILD_CAMBRICON_TMO_PROVIDER
+           "Build the optional torch_mlu_ops Cambricon provider" OFF)
+    if(INFINI_OPS_BUILD_CAMBRICON_TMO_PROVIDER)
+        add_subdirectory(native/cambricon/tmo_provider)
+    endif()
+
     target_link_libraries(infiniops PUBLIC ${CAMBRICON_RUNTIME_LIB} ${CAMBRICON_CNNL_LIB} ${CAMBRICON_CNNL_EXTRA_LIB} ${CAMBRICON_PAPI_LIB})
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -724,6 +882,26 @@ if(WITH_ASCEND)
     # point at a CANN vendor directory containing op_api/include and op_api/lib.
     set(ASCEND_CUSTOM_TRANSFORMER_ROOT
         "$ENV{INFINI_ASCEND_CUSTOM_OPAPI_ROOT}")
+    set(_ascend_transformer_ops
+        compressor
+        compressor_metadata
+        grouped_matmul_swiglu_quant_weight_nz
+        hc_post
+        hc_pre
+        inplace_partial_rotary_mul
+        moe_gating_top_k_hash
+        rms_norm_dynamic_quant
+        scatter_nd_update_v2
+        sparse_attn_sharedkv
+        sparse_attn_sharedkv_metadata
+        quant_lightning_indexer_infinilm
+        quant_lightning_indexer_metadata_infinilm)
+    infiniops_selected_kernels(_transformer_selected ascend ${_ascend_transformer_ops})
+    if(NOT _transformer_selected)
+        set(ASCEND_CUSTOM_TRANSFORMER_ROOT "")
+    elseif(NOT ASCEND_CUSTOM_TRANSFORMER_ROOT AND (_infini_ops_ops_config OR _infini_ops_op_allowlist))
+        message(FATAL_ERROR "Selected Ascend transformer kernels require INFINI_ASCEND_CUSTOM_OPAPI_ROOT")
+    endif()
     if(ASCEND_CUSTOM_TRANSFORMER_ROOT)
         set(ASCEND_CUSTOM_TRANSFORMER_INCLUDE
             "${ASCEND_CUSTOM_TRANSFORMER_ROOT}/op_api/include")
@@ -739,8 +917,6 @@ if(WITH_ASCEND)
         message(STATUS
             "Ascend custom transformer operators: "
             "${ASCEND_CUSTOM_TRANSFORMER_ROOT}")
-        target_compile_definitions(
-            infiniops PUBLIC INFINI_HAS_ASCEND_CUSTOM_TRANSFORMER=1)
         target_include_directories(
             infiniops BEFORE PUBLIC "${ASCEND_CUSTOM_TRANSFORMER_INCLUDE}")
         target_link_libraries(
@@ -911,77 +1087,6 @@ if(WITH_ASCEND)
             -Wl,--whole-archive $<TARGET_FILE:no_workspace_kernel> -Wl,--no-whole-archive)
         add_dependencies(infiniops no_workspace_kernel_build)
     endif()
-endif()
-
-set(INFINI_OPS_OPS "" CACHE STRING
-    "Operator allowlist or path to an ops.json implementation selection")
-set(INFINI_OPS_SMOKE_BUILD OFF CACHE BOOL
-    "Build only the smoke-test operator subset")
-set(_infini_ops_smoke_ops
-    add mul relu cast cat gemm matmul linear rms_norm swiglu silu_and_mul
-    causal_softmax causal_softmax_infinilm abs clamp exp)
-set(_infini_ops_smoke_torch_ops abs clamp exp relu)
-
-if(WITH_TORCH)
-    list(APPEND _infini_ops_smoke_ops reshape_and_cache scaled_dot_product_attention)
-endif()
-
-if(WITH_NVIDIA)
-    list(APPEND _infini_ops_smoke_ops cutlass_scaled_mm moe_sum)
-endif()
-
-if(WITH_NVIDIA AND WITH_NINETOOTHED)
-    list(APPEND _infini_ops_smoke_ops fused_add_rms_norm)
-endif()
-
-if(((WITH_NVIDIA OR WITH_MOORE) AND WITH_TORCH) OR WITH_ILUVATAR)
-    list(APPEND _infini_ops_smoke_ops flash_attn_varlen_func)
-endif()
-
-if(WITH_ILUVATAR)
-    list(APPEND _infini_ops_smoke_ops flash_attn_with_kvcache)
-endif()
-
-if(INFINI_OPS_SMOKE_BUILD)
-    if(NOT INFINI_OPS_OPS)
-        set(INFINI_OPS_OPS "${_infini_ops_smoke_ops}" CACHE STRING
-            "Semicolon- or comma-separated operator allowlist for generated wrappers and bindings" FORCE)
-    endif()
-    if(NOT INFINI_OPS_TORCH_OPS)
-        set(INFINI_OPS_TORCH_OPS "${_infini_ops_smoke_torch_ops}" CACHE STRING
-            "Semicolon-separated PyTorch op allowlist for generated torch wrappers" FORCE)
-    endif()
-endif()
-
-set(_infini_ops_ops_config "")
-if(INFINI_OPS_OPS MATCHES "\\.json$")
-    get_filename_component(_infini_ops_ops_config "${INFINI_OPS_OPS}"
-        ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
-    if(NOT EXISTS "${_infini_ops_ops_config}")
-        message(FATAL_ERROR
-            "Operator selection `${_infini_ops_ops_config}` does not exist.")
-    endif()
-elseif(NOT INFINI_OPS_OPS AND EXISTS "${PROJECT_SOURCE_DIR}/ops.json")
-    set(_infini_ops_ops_config "${PROJECT_SOURCE_DIR}/ops.json")
-endif()
-
-if(_infini_ops_ops_config)
-    file(GLOB_RECURSE _infini_ops_implementation_headers CONFIGURE_DEPENDS
-        "${PROJECT_SOURCE_DIR}/src/native/*.h"
-        "${PROJECT_SOURCE_DIR}/src/torch/*.h"
-        "${PROJECT_SOURCE_DIR}/src/ninetoothed/*.h"
-        "${PROJECT_SOURCE_DIR}/src/linked/*.h"
-        "${PROJECT_SOURCE_DIR}/src/triton/*.h")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${_infini_ops_ops_config}"
-        "${PROJECT_SOURCE_DIR}/scripts/ops_config.py"
-        ${_infini_ops_implementation_headers})
-    message(STATUS "Operator selection: ${_infini_ops_ops_config}")
-endif()
-
-if(INFINI_OPS_OPS AND NOT INFINI_OPS_OPS MATCHES "\\.json$")
-    string(REPLACE "," ";" _infini_ops_op_allowlist "${INFINI_OPS_OPS}")
-    message(STATUS "Wrapper op allowlist: ${_infini_ops_op_allowlist}")
 endif()
 
 set(INFINI_OPS_LINKED_SOURCES "")
@@ -1631,20 +1736,7 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS OR GENERATE_PYTHON_BINDINGS)
 
     set(GENERATOR_ARGS --devices ${DEVICE_LIST})
     if(WITH_ASCEND AND NOT ASCEND_CUSTOM_TRANSFORMER_ROOT)
-        list(APPEND GENERATOR_ARGS --exclude-ascend
-            compressor
-            compressor_metadata
-            grouped_matmul_swiglu_quant_weight_nz
-            hc_post
-            hc_pre
-            inplace_partial_rotary_mul
-            moe_gating_top_k_hash
-            rms_norm_dynamic_quant
-            scatter_nd_update_v2
-            sparse_attn_sharedkv
-            sparse_attn_sharedkv_metadata
-            vllm_quant_lightning_indexer
-            vllm_quant_lightning_indexer_metadata)
+        list(APPEND GENERATOR_ARGS --exclude-ascend ${_ascend_transformer_ops})
     endif()
     if(WITH_ASCEND AND NOT EXISTS
        "${ASCEND_HOME}/include/aclnnop/aclnn_transpose_batch_mat_mul.h"
@@ -2207,4 +2299,10 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/generated/base)
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/base
         FILES_MATCHING PATTERN "*.h"
     )
+endif()
+
+if(_mars_dspark)
+    add_subdirectory(linked/torch/mars/dspark)
+else()
+    target_sources(infiniops PRIVATE common/dspark_workspace_unavailable.cc)
 endif()

@@ -15,7 +15,7 @@ def test_compressor_requires_fp32_state(device):
     state = bf(1, 8, 512)
     lengths = torch.tensor([0, 4], device=device, dtype=torch.int32)
     with pytest.raises(ValueError, match="supports|Compressor"):
-        infini.ops.compressor(
+        infini.ops._deepseek_v4.compressor(
             bf(4, 4096),
             bf(256, 4096),
             bf(256, 4096),

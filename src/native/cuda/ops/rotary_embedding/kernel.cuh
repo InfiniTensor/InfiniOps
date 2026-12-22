@@ -31,12 +31,15 @@ __device__ __forceinline__ void ApplyRotaryPair(T* data, const TCache* cache,
       // Hygon inverse and FP32 cache rotation round sine products before FMA.
       const float x_sin = __fmul_rn(x, sin_value);
       const float y_sin = __fmul_rn(y, sin_value);
-      data[x_index] = Caster<kDev>::template Cast<T>(__fmaf_rn(x, cos_value, -y_sin));
+      data[x_index] =
+          Caster<kDev>::template Cast<T>(__fmaf_rn(x, cos_value, -y_sin));
       if (inverse) {
-        data[y_index] = Caster<kDev>::template Cast<T>(__fmaf_rn(y, cos_value, x_sin));
+        data[y_index] =
+            Caster<kDev>::template Cast<T>(__fmaf_rn(y, cos_value, x_sin));
       } else {
         const float y_cos = __fmul_rn(y, cos_value);
-        data[y_index] = Caster<kDev>::template Cast<T>(__fmaf_rn(x, sin_value, y_cos));
+        data[y_index] =
+            Caster<kDev>::template Cast<T>(__fmaf_rn(x, sin_value, y_cos));
       }
       return;
     }

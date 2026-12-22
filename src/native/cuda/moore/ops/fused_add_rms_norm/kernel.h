@@ -7,10 +7,10 @@
 #include <musa_runtime.h>
 // clang-format on
 
+#include "kernel.cuh"
 #include "native/cuda/moore/caster.cuh"
 #include "native/cuda/moore/runtime_.h"
 #include "native/cuda/ops/fused_add_rms_norm/kernel.h"
-#include "kernel.cuh"
 
 namespace infini::ops {
 
@@ -22,7 +22,8 @@ class Operator<FusedAddRmsNorm, Device::Type::kMoore>
   using CudaFusedAddRmsNorm<Runtime<Device::Type::kMoore>>::CudaFusedAddRmsNorm;
 
   void operator()(Tensor input, Tensor residual,
-                  const std::optional<Tensor> weight, float epsilon) const override {
+                  const std::optional<Tensor> weight,
+                  float epsilon) const override {
     using namespace moore_fused_add_rms_norm_detail;
     if (input.dtype() == DataType::kBFloat16 && dim_ == kHiddenSize &&
         num_tokens_ <= 16 && weight &&
@@ -55,15 +56,22 @@ class Operator<FusedAddRmsNorm, Device::Type::kMoore>
     }
     if (input.dtype() == DataType::kBFloat16 && dim_ == kHiddenSize &&
         num_tokens_ >= 256 && weight &&
-        input.stride(-2) % kValuesPerThread == 0 && residual.stride(-2) % kValuesPerThread == 0 &&
-        reinterpret_cast<uintptr_t>(input.data()) % alignof(ResidualPack) == 0 &&
-        reinterpret_cast<uintptr_t>(residual.data()) % alignof(ResidualPack) == 0 &&
-        reinterpret_cast<uintptr_t>(weight->data()) % alignof(ResidualPack) == 0 &&
+        input.stride(-2) % kValuesPerThread == 0 &&
+        residual.stride(-2) % kValuesPerThread == 0 &&
+        reinterpret_cast<uintptr_t>(input.data()) % alignof(ResidualPack) ==
+            0 &&
+        reinterpret_cast<uintptr_t>(residual.data()) % alignof(ResidualPack) ==
+            0 &&
+        reinterpret_cast<uintptr_t>(weight->data()) % alignof(ResidualPack) ==
+            0 &&
         RuntimeUtils<Device::Type::kMoore>::GetOptimalBlockSize() == kThreads) {
-      RetainResidualBFloat16<<<static_cast<uint32_t>(num_tokens_), kPrefillThreads, 0,
-                              static_cast<musaStream_t>(stream_)>>>(
-          static_cast<ResidualPack*>(input.data()), input.stride(-2) / kValuesPerThread,
-          static_cast<ResidualPack*>(residual.data()), residual.stride(-2) / kValuesPerThread,
+      RetainResidualBFloat16<<<static_cast<uint32_t>(num_tokens_),
+                               kPrefillThreads, 0,
+                               static_cast<musaStream_t>(stream_)>>>(
+          static_cast<ResidualPack*>(input.data()),
+          input.stride(-2) / kValuesPerThread,
+          static_cast<ResidualPack*>(residual.data()),
+          residual.stride(-2) / kValuesPerThread,
           static_cast<const ResidualPack*>(weight->data()), epsilon_);
       return;
     }

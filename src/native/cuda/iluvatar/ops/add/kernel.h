@@ -14,6 +14,9 @@ class Operator<Add, Device::Type::kIluvatar>
     : public CudaAdd<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaAdd<Runtime<Device::Type::kIluvatar>>::CudaAdd;
+  // Metadata is owned by the prepared operator. Execution only enqueues device
+  // kernels.
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

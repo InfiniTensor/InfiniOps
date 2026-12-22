@@ -20,10 +20,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>
       Tensor q, Tensor k_cache, Tensor v_cache, std::optional<Tensor> k,
       std::optional<Tensor> v, std::optional<Tensor> rotary_cos,
       std::optional<Tensor> rotary_sin, Lengths cache_seqlens,
-      std::optional<Tensor> cache_batch_idx, std::optional<Tensor> cache_leftpad,
-      std::optional<Tensor> block_table, std::optional<Tensor> alibi_slopes,
-      std::optional<double> softmax_scale, bool causal,
-      const std::vector<int64_t>& window_size, double softcap,
+      std::optional<Tensor> cache_batch_idx,
+      std::optional<Tensor> cache_leftpad, std::optional<Tensor> block_table,
+      std::optional<Tensor> alibi_slopes, std::optional<double> softmax_scale,
+      bool causal, const std::vector<int64_t>& window_size, double softcap,
       bool rotary_interleaved, int64_t num_splits, bool return_softmax_lse,
       Tensor out, std::optional<Tensor> softmax_lse) {
     if constexpr (std::is_convertible_v<Lengths, int64_t>) {
@@ -36,8 +36,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMoore, 8>
                  rotary_interleaved, num_splits, return_softmax_lse, out,
                  softmax_lse) &&
              std::optional<Tensor>{cache_seqlens}.has_value() && block_table &&
-             q.size(1) == 1 && (q.size(3) == 64 || q.size(3) == 128) &&
-             !k && !rotary_cos && !cache_batch_idx && !cache_leftpad &&
+             q.size(1) == 1 && (q.size(3) == 64 || q.size(3) == 128) && !k &&
+             !rotary_cos && !cache_batch_idx && !cache_leftpad &&
              (!alibi_slopes || alibi_slopes->ndim() == 1) && causal &&
              window_size[0] == -1 && window_size[1] == -1 && softcap == 0.0 &&
              num_splits == 0 && !return_softmax_lse;

@@ -53,7 +53,7 @@ struct Operator<SparseAttention, Device::Type::kMoore, 16>::MateState {
         device(q.device()),
         promote(q.numel() * 2 > INT32_MAX || kv.numel() * 2 > INT32_MAX ||
                 indices.numel() * 4 > INT32_MAX) {
-    // MATE 0.2.5 writes the unused LSE with a 64-head tile. Reserve the
+    // MATE 0.2.7 writes the unused LSE with a 64-head tile. Reserve the
     // final row's padded lanes while retaining its logical [tokens, heads].
     bytes = tokens ? (tokens * heads * 2 + 64 - heads) * sizeof(float) : 0;
     if (bytes) {
@@ -72,8 +72,8 @@ struct Operator<SparseAttention, Device::Type::kMoore, 16>::MateState {
     const auto package = py::module_::import("mate");
     const auto version =
         py::str(package.attr("__version__")).cast<std::string>();
-    if (version.substr(0, version.find('+')) != "0.2.5")
-      throw std::runtime_error("MATE sparse provider requires MATE 0.2.5");
+    if (version.substr(0, version.find('+')) != "0.2.7")
+      throw std::runtime_error("MATE sparse provider requires MATE 0.2.7");
     // Generic MODEL1 kernel behind mate.flashmla.flash_mla_sparse_fwd.
     // Call its compiled entry directly to preserve caller storage and stream.
     const auto module = py::module_::import(
@@ -87,15 +87,16 @@ struct Operator<SparseAttention, Device::Type::kMoore, 16>::MateState {
       factory =
           py::module_::import("mate.sparse_mla.tilelang.sparse_mla_index_type")
               .attr("_index_promotion_variant")(factory);
-    const auto compiled = factory(heads, 512, py::arg("sm_scale") = scale,
-                                  py::arg("has_attn_sink") = true,
+    const auto compiled = factory(heads, 512, py::arg("has_attn_sink") = true,
                                   py::arg("has_topk_length") = true,
-                                  py::arg("persistent_blocks") = mps);
+                                  py::arg("is_persistence") = true);
+    blocks = mps.cast<int>();
     const auto executable = mate::detail::TileLangModule(compiled);
     kernel_module = mate::detail::RetainModule(executable);
     kernel = (*kernel_module)->GetFunction("main", true).value();
   }
 
+  int blocks;
   size_t tokens, heads, bytes;
   Device device;
   bool promote;
@@ -172,7 +173,8 @@ void Operator<SparseAttention, Device::Type::kMoore, 16>::operator()(
   const mate::detail::TvmStreamGuard guard{{kDLExtDev, s.device.index()},
                                            stream_};
   s.kernel(query.Get(), cache.Get(), selected.Get(), output.Get(),
-           max_view.Get(), lse_view.Get(), lengths.Get(), sinks.Get());
+           max_view.Get(), lse_view.Get(), lengths.Get(), sinks.Get(),
+           scale * 1.44269504, s.blocks, int64_t(kv.numel() * 2));
   if (!workspace_) {
     CheckMusa(musaEventRecord(s.completed, stream),
               "MATE sparse workspace record");

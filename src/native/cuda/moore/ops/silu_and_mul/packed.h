@@ -10,7 +10,7 @@ constexpr size_t kPackedElements = sizeof(uint4) / sizeof(__mt_bfloat16);
 constexpr unsigned int kThreads = 128;
 
 static __global__ void PackedBFloat16(const uint4* input, uint4* out,
-                                     size_t columns) {
+                                      size_t columns) {
   const auto* gate = input + 2 * blockIdx.x * columns;
   const auto* up = gate + columns;
   auto* output = out + blockIdx.x * columns;
@@ -19,7 +19,8 @@ static __global__ void PackedBFloat16(const uint4* input, uint4* out,
     const uint4 gate_pack = gate[i];
     const uint4 up_pack = up[i];
     uint4 result;
-    const auto* gate_values = reinterpret_cast<const __mt_bfloat16*>(&gate_pack);
+    const auto* gate_values =
+        reinterpret_cast<const __mt_bfloat16*>(&gate_pack);
     const auto* up_values = reinterpret_cast<const __mt_bfloat16*>(&up_pack);
     auto* values = reinterpret_cast<__mt_bfloat16*>(&result);
 #pragma unroll
@@ -57,9 +58,9 @@ class Operator<SiluAndMul, Device::Type::kMoore, 1> : public SiluAndMul {
     if (!output_size_) return;
     using namespace moore_silu_and_mul_detail;
     PackedBFloat16<<<output_size_ / hidden_size_, kThreads, 0,
-                    static_cast<musaStream_t>(stream_)>>>(
-        static_cast<const uint4*>(input.data()), static_cast<uint4*>(out.data()),
-        hidden_size_ / kPackedElements);
+                     static_cast<musaStream_t>(stream_)>>>(
+        static_cast<const uint4*>(input.data()),
+        static_cast<uint4*>(out.data()), hidden_size_ / kPackedElements);
   }
 };
 

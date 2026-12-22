@@ -38,7 +38,8 @@ class Operator<ScaledDotProductAttention, Device::Type::kMoore, 3>
   Operator(Tensor q, Tensor k, Tensor v, const std::optional<Tensor> mask,
            double dropout, bool causal, const std::optional<double> scale,
            bool gqa, Tensor out)
-      : ScaledDotProductAttention(q, k, v, mask, dropout, causal, scale, gqa, out),
+      : ScaledDotProductAttention(q, k, v, mask, dropout, causal, scale, gqa,
+                                  out),
         handle_(q.device().index()) {
     const auto type = q.dtype() == DataType::kBFloat16
                           ? musa::dnn::Tensor::Type::BFLOAT16
@@ -48,16 +49,18 @@ class Operator<ScaledDotProductAttention, Device::Type::kMoore, 3>
     Describe(value_, v, type);
     Describe(out_, out, type);
     Check(lse_.SetType(musa::dnn::Tensor::Type::FLOAT));
-    Check(lse_.SetNdInfo({int64_t(q.size(0)), int64_t(q.size(1)), int64_t(q.size(2))}));
-    Check(lse_.SetAddr(lse_buffer_.Allocate(q.numel() / q.size(3) * sizeof(float))));
+    Check(lse_.SetNdInfo(
+        {int64_t(q.size(0)), int64_t(q.size(1)), int64_t(q.size(2))}));
+    Check(lse_.SetAddr(
+        lse_buffer_.Allocate(q.numel() / q.size(3) * sizeof(float))));
     Check(attention_.SetCausal(causal));
     Check(attention_.SetHeadsNum(q.size(1)));
     Check(attention_.SetEmbedDim(q.size(1) * q.size(3)));
     if (scale) Check(attention_.SetScale(*scale));
   }
 
-  void operator()(Tensor q, Tensor k, Tensor v, std::optional<Tensor>,
-                  double, bool, std::optional<double>, bool,
+  void operator()(Tensor q, Tensor k, Tensor v, std::optional<Tensor>, double,
+                  bool, std::optional<double>, bool,
                   Tensor out) const override {
     Check(handle_.SetStream(static_cast<musaStream_t>(stream_)));
     Check(query_.SetAddr(q.data()));
