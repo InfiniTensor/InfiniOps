@@ -151,3 +151,42 @@ def test_moe_decode_dense_workspace_overlap(device, alias):
         infini.ops.moe_decode_dense(
             *args, workspace=workspace, stream=get_stream(device)
         )
+
+
+@pytest.mark.parametrize("change", ["tokens", "topk", "dtype", "stride", "output"])
+def test_decode_instance_metadata(device, change):
+    if device != "cuda":
+        pytest.skip("NVIDIA instance contract")
+
+    def inputs(tokens=1, topk=1):
+        x = torch.zeros((tokens, 256), dtype=torch.bfloat16, device=device)
+        return [
+            x,
+            x.new_zeros((2, 512, 256)),
+            x.new_zeros((2, 256, 256)),
+            torch.ones((tokens, topk), dtype=torch.float32, device=device),
+            torch.zeros((tokens, topk), dtype=torch.int32, device=device),
+            torch.full_like(x, 1),
+        ]
+
+    original = inputs()
+    op = infini.ops.MoeDecodeDense(*original)
+    # Keep backing storage large enough even if a regression bypasses the check.
+    storage = torch.empty(1024, dtype=torch.uint8, device=device)
+    kwargs = dict(workspace=storage[:512], stream=get_stream(device))
+    args = inputs()
+    op(*args, **kwargs)
+    torch.testing.assert_close(args[-1], torch.zeros_like(args[-1]))
+
+    if change == "tokens":
+        args = inputs(tokens=2)
+    elif change == "topk":
+        args = inputs(topk=2)
+    elif change == "dtype":
+        args[4] = args[4].long()
+    elif change == "stride":
+        args[2] = args[2].transpose(1, 2)
+    else:
+        args[-1] = args[-1].view(2, 128)
+    with pytest.raises(ValueError, match="contract violated"):
+        op(*args, **kwargs)

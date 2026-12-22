@@ -27,6 +27,7 @@ class Operator<MoeDecodeDense, Device::Type::kNvidia> : public MoeDecodeDense {
   void operator()(const Tensor hidden, const Tensor w13, const Tensor w2,
                   const Tensor topk_weights, const Tensor topk_ids,
                   Tensor out) const override {
+    Invocation(hidden, w13, w2, topk_weights, topk_ids, out);
     const int64_t tokens = static_cast<int64_t>(hidden.size(0));
     const int64_t hidden_size = static_cast<int64_t>(hidden.size(1));
     const int64_t intermediate = static_cast<int64_t>(w2.size(2));

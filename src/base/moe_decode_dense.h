@@ -3,7 +3,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
+#include "base/moe_compute_common.h"
 #include "common/contract.h"
 #include "data_type.h"
 #include "operator.h"
@@ -19,7 +21,8 @@ namespace infini::ops {
 class MoeDecodeDense : public Operator<MoeDecodeDense> {
  public:
   MoeDecodeDense(const Tensor hidden, const Tensor w13, const Tensor w2,
-                 const Tensor topk_weights, const Tensor topk_ids, Tensor out) {
+                 const Tensor topk_weights, const Tensor topk_ids, Tensor out)
+      : metadata_{hidden, w13, w2, topk_weights, topk_ids, out} {
     if (hidden.ndim() != 2 || w13.ndim() != 3 || w2.ndim() != 3 ||
         topk_ids.ndim() != 2 || topk_weights.ndim() != 2)
       INFINI_OPS_INVALID("Invalid MoE ranks");
@@ -63,7 +66,15 @@ class MoeDecodeDense : public Operator<MoeDecodeDense> {
                           const Tensor w2, const Tensor topk_weights,
                           const Tensor topk_ids, Tensor out) const = 0;
 
+ protected:
+  void Invocation(const Tensor hidden, const Tensor w13, const Tensor w2,
+                  const Tensor topk_weights, const Tensor topk_ids,
+                  Tensor out) const {
+    moe_detail::Same(metadata_, {hidden, w13, w2, topk_weights, topk_ids, out});
+  }
+
  private:
+  std::vector<Tensor> metadata_;
   size_t bytes_;
 };
 
