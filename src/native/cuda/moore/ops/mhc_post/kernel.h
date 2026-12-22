@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "base/mhc_post.h"
+#include "common/mhc.h"
 #include "kernel.cuh"
 
 namespace infini::ops {
@@ -20,6 +21,26 @@ class Operator<MhcPost, Device::Type::kMoore> : public MhcPost {
   bool capture_safe() const override { return true; }
 
   using MhcPost::MhcPost;
+
+  static bool supports(const Tensor x, const Tensor residual,
+                       const Tensor post_layer_mix, const Tensor comb_res_mix,
+                       Tensor out) {
+    if (x.ndim() != 2 || !x.size(1) ||
+        x.device().type() != Device::Type::kMoore)
+      return false;
+    for (const auto& t : {x, residual, post_layer_mix, comb_res_mix, out})
+      if (t.device() != x.device() || !t.IsContiguous()) return false;
+    const auto rows = x.size(0);
+    return x.dtype() == DataType::kBFloat16 && residual.dtype() == x.dtype() &&
+           out.dtype() == x.dtype() &&
+           post_layer_mix.dtype() == DataType::kFloat32 &&
+           comb_res_mix.dtype() == post_layer_mix.dtype() &&
+           residual.shape() == Tensor::Shape{rows, 4, x.size(1)} &&
+           out.shape() == residual.shape() &&
+           (post_layer_mix.shape() == Tensor::Shape{rows, 4} ||
+            post_layer_mix.shape() == Tensor::Shape{rows, 4, 1}) &&
+           comb_res_mix.shape() == Tensor::Shape{rows, 4, 4};
+  }
 
   void operator()(const Tensor input, const Tensor residual, const Tensor post,
                   const Tensor comb, Tensor out) const override {

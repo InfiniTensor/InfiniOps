@@ -13,6 +13,8 @@ namespace infini::ops {
 template <>
 class Operator<Copy, Device::Type::kCambricon> : public Copy {
  public:
+  bool capture_safe() const override { return true; }
+
   Operator(const Tensor src, const bool non_blocking, Tensor out)
       : Copy{src, non_blocking, out} {
     if (output_size_ == 0) {

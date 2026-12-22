@@ -13,9 +13,8 @@ class Operator<MoeFusedDense, Device::Type::kMoore> : public MoeFusedDense {
   size_t workspace_size_in_bytes() const override;
   void operator()(Tensor output, const Tensor hidden, const Tensor w13,
                   const Tensor w2, const Tensor weights, const Tensor ids,
-                  const Tensor sorted, const Tensor experts,
-                  const Tensor total, size_t block_size,
-                  const std::optional<Tensor> bias1,
+                  const Tensor sorted, const Tensor experts, const Tensor total,
+                  size_t block_size, const std::optional<Tensor> bias1,
                   const std::optional<Tensor> bias2) const override;
 };
 

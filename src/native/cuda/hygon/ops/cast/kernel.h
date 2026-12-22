@@ -18,7 +18,8 @@ namespace hygon_cast_detail {
 template <class Src, class Dst>
 __global__ void Convert(const Src* input, Dst* output, std::size_t first,
                         std::size_t count) {
-  const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  const auto i =
+      static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (i < count) {
     if constexpr (std::is_integral_v<Src> && std::is_integral_v<Dst>) {
       output[first + i] = static_cast<Dst>(input[first + i]);
@@ -37,7 +38,8 @@ class Operator<Cast, Device::Type::kHygon> : public Cast {
     const bool supported_conversion =
         (FloatType(input.dtype()) && FloatType(out.dtype())) ||
         (input.dtype() == DataType::kInt32 && out.dtype() == DataType::kInt64);
-    if (!supported_conversion || input.device().type() != Device::Type::kHygon ||
+    if (!supported_conversion ||
+        input.device().type() != Device::Type::kHygon ||
         input.device() != out.device() || input.shape() != out.shape() ||
         !input.IsContiguous() || !out.IsContiguous())
       return false;
@@ -49,11 +51,11 @@ class Operator<Cast, Device::Type::kHygon> : public Cast {
     const auto iw = Width(input.dtype());
     const auto ow = Width(out.dtype());
     const auto limit = std::numeric_limits<std::uintptr_t>::max();
-    if (ip == 0 || op == 0 || ip % iw || op % ow ||
-        size > (limit - ip) / iw || size > (limit - op) / ow)
+    if (ip == 0 || op == 0 || ip % iw || op % ow || size > (limit - ip) / iw ||
+        size > (limit - op) / ow)
       return false;
-    return (ip == op && input.dtype() == out.dtype()) ||
-           ip + size * iw <= op || op + size * ow <= ip;
+    return (ip == op && input.dtype() == out.dtype()) || ip + size * iw <= op ||
+           op + size * ow <= ip;
   }
 
   Operator(const Tensor input, Tensor out) : Cast{Checked(input, out), out} {}
@@ -70,14 +72,16 @@ class Operator<Cast, Device::Type::kHygon> : public Cast {
       Launch<int32_t, int64_t>(input, out);
       return;
     }
-    DispatchFunc<List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16>,
-                 List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16>>(
+    DispatchFunc<
+        List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16>,
+        List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16>>(
         {static_cast<int64_t>(input_dtype_), static_cast<int64_t>(out_dtype_)},
         [&](auto tag) {
           using Src = TypeMapType<Device::Type::kHygon, ListGet<0>(tag)>;
           using Dst = TypeMapType<Device::Type::kHygon, ListGet<1>(tag)>;
           Launch<Src, Dst>(input, out);
-        }, "Hygon Cast");
+        },
+        "Hygon Cast");
   }
 
  private:
@@ -93,7 +97,8 @@ class Operator<Cast, Device::Type::kHygon> : public Cast {
 
   static Tensor Checked(const Tensor input, Tensor out) {
     if (!supports(input, out))
-      throw std::invalid_argument("Hygon Cast: unsupported dtype, layout or alias");
+      throw std::invalid_argument(
+          "Hygon Cast: unsupported dtype, layout or alias");
     return input;
   }
 
@@ -104,13 +109,15 @@ class Operator<Cast, Device::Type::kHygon> : public Cast {
     const auto stream = static_cast<cudaStream_t>(stream_);
     for (std::size_t first = 0; first < output_size_;) {
       const auto count = std::min(capacity, output_size_ - first);
-      const auto blocks = static_cast<unsigned>((count + threads - 1) / threads);
+      const auto blocks =
+          static_cast<unsigned>((count + threads - 1) / threads);
       hygon_cast_detail::Convert<Src, Dst><<<blocks, threads, 0, stream>>>(
           static_cast<const Src*>(input.data()), static_cast<Dst*>(out.data()),
           first, count);
       const auto status = cudaGetLastError();
       if (status != cudaSuccess)
-        throw std::runtime_error(std::string("Hygon Cast: ") + cudaGetErrorString(status));
+        throw std::runtime_error(std::string("Hygon Cast: ") +
+                                 cudaGetErrorString(status));
       first += count;
     }
   }

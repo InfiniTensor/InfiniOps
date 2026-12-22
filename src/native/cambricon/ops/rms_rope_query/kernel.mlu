@@ -1,0 +1,71 @@
+#include <bang.h>
+
+#include "kernel.h"
+#include "native/cambricon/ops/rms_norm/rms_norm.h"
+
+namespace infini::ops {
+namespace {
+__mlu_global__ void NormalizeRotateHeads(const bfloat16_t* input,
+                                         const bfloat16_t* weight,
+                                         const int64_t* positions,
+                                         const bfloat16_t* table, float eps,
+                                         bfloat16_t* output, size_t rows,
+                                         size_t limit) {
+  if (coreId == 0x80 || taskId >= rows) return;
+  constexpr int heads = 8, w = 512, k = 64, p = k / 2, n = p * heads,
+                total = heads * w;
+  __nram__ bfloat16_t gamma_b[w], x[total], cs[k], tail[2 * n];
+  __nram__ float gamma[w], v[total], tmp[total], sum[32 * heads], phase[k],
+      xy[2 * n], a[n], b[n], res[2 * n];
+  __memcpy(gamma_b, weight, sizeof(gamma_b), GDRAM2NRAM);
+  __bang_bfloat162float(gamma, gamma_b, w);
+  for (size_t row = taskId; row < rows; row += taskDim) {
+    const auto pos = static_cast<size_t>(positions[row]);
+    if (pos >= limit) continue;
+    __memcpy_async(x, input + row * total, sizeof(x), GDRAM2NRAM);
+    __memcpy_async(cs, table + pos * k, sizeof(cs), GDRAM2NRAM);
+    __sync_io();
+    __bang_bfloat162float(v, x, total);
+    __bang_mul(tmp, v, v, total);
+    for (int h = 0; h < heads; ++h)
+      reduce::SumInternal(sum + h * 32, tmp + h * w, w);
+    __bang_cycle_mul(tmp, v, gamma, total, w);
+    __bang_bfloat162float(phase, cs, k);
+    __sync_compute();
+    for (int h = 0; h < heads; ++h) {
+      const float inv = 1.f / sqrtf(sum[h * 32] / w + eps);
+      __bang_mul_scalar(v + h * w, tmp + h * w, inv, w);
+    }
+    __bang_float2bfloat16(x, v, total);
+    __memcpy(tail, x + w - k, k * sizeof(*x), NRAM2NRAM, k * sizeof(*x),
+             w * sizeof(*x), heads - 1);
+    __bang_bfloat162float(v, tail, 2 * n);
+    __bang_transpose(xy, v, n, 2);
+    __bang_cycle_mul(a, xy, phase, n, p);
+    __bang_cycle_mul(b, xy + n, phase + p, n, p);
+    __bang_sub(res, a, b, n);
+    __bang_cycle_mul(a, xy + n, phase, n, p);
+    __bang_cycle_mul(b, xy, phase + p, n, p);
+    __bang_add(res + n, a, b, n);
+    __bang_transpose(xy, res, 2, n);
+    __bang_float2bfloat16(tail, xy, 2 * n);
+    __memcpy(x + w - k, tail, k * sizeof(*x), NRAM2NRAM, w * sizeof(*x),
+             k * sizeof(*x), heads - 1);
+    __memcpy(output + row * total, x, sizeof(x), NRAM2GDRAM);
+  }
+}
+}  // namespace
+void CambriconRmsRopeQueryLaunch(cnrtQueue_t queue, int cores, int clusters,
+                                 const Tensor input, const Tensor weight,
+                                 const Tensor positions, const Tensor table,
+                                 float eps, Tensor out) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+  NormalizeRotateHeads<<<dim, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<const bfloat16_t*>(input.data()),
+      static_cast<const bfloat16_t*>(weight.data()),
+      static_cast<const int64_t*>(positions.data()),
+      static_cast<const bfloat16_t*>(table.data()), eps,
+      static_cast<bfloat16_t*>(out.data()), positions.size(0), table.size(0));
+}
+}  // namespace infini::ops

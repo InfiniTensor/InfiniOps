@@ -86,9 +86,15 @@ def _torch_matmul(a, b, c):
 @pytest.mark.parametrize("dtype", (torch.float32, torch.float16, torch.bfloat16))
 @pytest.mark.parametrize(
     "m, k, n",
-    ((1, 257, 65), (8, 512, 512), (9, 513, 513),
-     (15, 1024, 512), (16, 512, 512),
-     (17, 513, 513), (32, 1024, 512)),
+    (
+        (1, 257, 65),
+        (8, 512, 512),
+        (9, 513, 513),
+        (15, 1024, 512),
+        (16, 512, 512),
+        (17, 513, 513),
+        (32, 1024, 512),
+    ),
 )
 @pytest.mark.parametrize("layout", ("row", "col", "padded", "strided", "unaligned"))
 def test_matmul_graph_and_rebound_storage(device, dtype, m, k, n, layout):
@@ -105,9 +111,7 @@ def test_matmul_graph_and_rebound_storage(device, dtype, m, k, n, layout):
         }[layout]
         offset = int(layout == "unaligned")
         span = 1 + (rows - 1) * strides[0] + (columns - 1) * strides[1]
-        storage = torch.full(
-            (span + offset + 8,), 7, dtype=dtype, device=device
-        )
+        storage = torch.full((span + offset + 8,), 7, dtype=dtype, device=device)
         view = storage.as_strided((rows, columns), strides, offset)
 
         return view, storage
@@ -127,13 +131,9 @@ def test_matmul_graph_and_rebound_storage(device, dtype, m, k, n, layout):
 
             def check_result():
                 reference = torch.matmul(a.float(), b.float()).to(dtype)
-                torch.testing.assert_close(
-                    y, reference, rtol=1e-2, atol=1e-2
-                )
+                torch.testing.assert_close(y, reference, rtol=1e-2, atol=1e-2)
                 expected = torch.full_like(storage, 7)
-                expected.as_strided(
-                    y.shape, y.stride(), y.storage_offset()
-                ).copy_(y)
+                expected.as_strided(y.shape, y.stride(), y.storage_offset()).copy_(y)
                 assert torch.equal(storage, expected)
 
             run()

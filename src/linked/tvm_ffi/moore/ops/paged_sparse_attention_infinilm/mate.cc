@@ -93,8 +93,8 @@ struct Operator<PagedSparseAttentionInfinilm, Device::Type::kMoore,
     const auto package = py::module_::import("mate");
     const auto version =
         py::str(package.attr("__version__")).cast<std::string>();
-    if (version.substr(0, version.find('+')) != "0.2.5")
-      throw std::runtime_error("Paged Sparse FlashMLA requires MATE 0.2.5");
+    if (version.substr(0, version.find('+')) != "0.2.7")
+      throw std::runtime_error("Paged Sparse FlashMLA requires MATE 0.2.7");
     py::object factory =
         py::module_::import(
             "mate.sparse_mla.tilelang.sparse_mla_model1_decode_fwd_scheduled")
@@ -103,19 +103,15 @@ struct Operator<PagedSparseAttentionInfinilm, Device::Type::kMoore,
       factory =
           py::module_::import("mate.sparse_mla.tilelang.sparse_mla_index_type")
               .attr("_index_promotion_variant")(factory);
-    // Keep BM64 for short 8-head batches (MATE 0.2.5 single-cache accuracy).
+    // Keep BM64 for short 8-head batches (MATE 0.2.7 single-cache accuracy).
     const bool use_bm16 = heads == 16 || (heads == 8 && batch >= 16);
     const auto compiled = factory(
         heads, 512, py::arg("has_extra") = has_extra,
-        py::arg("sm_scale") = scale, py::arg("block_m") = use_bm16 ? 16 : 64,
+        py::arg("block_m") = use_bm16 ? 16 : 64,
         py::arg("max_nums_splits") = parts <= 32 ? 32 : 64,
         py::arg("has_attn_sink") = true, py::arg("has_topk_length") = true,
         py::arg("has_extra_topk_length") = has_extra,
-        py::arg("page_block_size") = page_size,
-        py::arg("extra_page_block_size") =
-            has_extra ? py::cast(extra_page_size) : py::none(),
         py::arg("support_split") = parts > 1,
-        py::arg("use_int64_cosize") = promote,
         py::arg("use_8byte_kv_loads") = narrow_loads);
     const auto executable = mate::detail::TileLangModule(compiled);
     module = mate::detail::RetainModule(executable);
@@ -226,6 +222,32 @@ void Operator<PagedSparseAttentionInfinilm, Device::Type::kMoore,
   }
   args.push_back(output.Get());
   args.push_back(lse.Get());
+  args.emplace_back(scale * 1.44269504);
+  auto divargs = [&](int64_t divisor) {
+    int shift = 0;
+    int64_t multiplier = 0;
+    if (divisor > 1) {
+      const int p = 31 + 64 - __builtin_clzll(divisor - 1);
+      shift = p - 32;
+      multiplier = ((int64_t{1} << p) + divisor - 1) / divisor;
+    }
+    args.emplace_back(multiplier);
+    args.emplace_back(shift);
+  };
+  auto spans = [&](const Tensor& tensor, int64_t size) {
+    const int64_t bytes =
+        tensor.size(0) ? (tensor.size(0) - 1) * tensor.stride(0) + size * 584
+                       : 0;
+    args.emplace_back(bytes);
+    args.emplace_back(bytes);
+  };
+  if (!extra_cache) divargs(page_size);
+  spans(cache, page_size);
+  if (extra_cache) {
+    spans(*extra_cache, extra_page_size);
+    divargs(page_size);
+    divargs(extra_page_size);
+  }
   tvm::ffi::Any result;
   s.kernel.CallPacked(args.data(), args.size(), &result);
   if (!workspace_) {

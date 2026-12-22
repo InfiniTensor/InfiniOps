@@ -1,0 +1,24 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/moe_unpermute_add/kernel.h"
+
+namespace infini::ops {
+namespace {
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+#include "native/cambricon/ops/moe_unpermute/combine.h"
+}  // namespace
+
+void CambriconMoeUnpermuteAddLaunch(cnrtQueue_t queue, int cores, int clusters,
+                                    const Tensor routed, const Tensor row_map,
+                                    const Tensor shared, Tensor out) {
+  const cnrtDim3_t grid{static_cast<unsigned>(cores),
+                        static_cast<unsigned>(clusters), 1};
+  moeCombineBf16FastKernel<<<grid, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<bfloat16_t*>(out.data()),
+      static_cast<const bfloat16_t*>(routed.data()),
+      static_cast<const int32_t*>(row_map.data()), out.size(0), out.size(1),
+      row_map.numel() / out.size(0), row_map.numel(),
+      static_cast<const bfloat16_t*>(shared.data()));
+}
+
+}  // namespace infini::ops

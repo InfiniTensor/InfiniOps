@@ -220,3 +220,29 @@ def torch_op_names(config, default_ops=(), slot=8):
             selected.append(op_name)
 
     return selected
+
+
+def selected_native_headers(config, headers):
+    """Resolve optional vendor dependencies using the dispatch selection."""
+    for header in headers:
+        path = pathlib.Path(header)
+        selection = config.get(path.parent.name)
+        if not selection or selection.get("public_api_only"):
+            continue
+        if selection["headers"] is not None:
+            if any(
+                pathlib.Path(implementation_path(item)).resolve() == path.resolve()
+                for item in selection["headers"]
+            ):
+                yield header
+        else:
+            slots = selection["implementations"]
+            if slots is None or implementation_slot(path) in slots:
+                yield header
+
+
+if __name__ == "__main__":
+    import sys
+
+    config = load_ops_config(sys.argv[1])
+    print(";".join(selected_native_headers(config, sys.argv[2:])))

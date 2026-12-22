@@ -1,6 +1,6 @@
 #include <infini/ops.h>
 
-#include "native/cuda/hygon/ops/deepseek_v4_w8a8_experts/kernel.h"
+#include "native/cuda/hygon/ops/w8a8_experts_infinilm/kernel.h"
 template <class T>
 int Run(const void* x, const float* weights, const int64_t* ids,
         const int8_t* gate, const float* gate_scales, const int8_t* down,
@@ -40,8 +40,8 @@ int Run(const void* x, const float* weights, const int64_t* ids,
     handle.set_workspace_size_in_bytes(
         (routes * inner + m + routes) * sizeof(float) + m * h + routes * inner);
     const auto rs = routed ? std::optional<double>(routed_scale) : std::nullopt;
-    DeepseekV4W8a8Experts::Call(
-        handle, DeepseekV4W8a8Experts::DefaultConfig(dev.type()), tx, tw, ti,
+    W8a8ExpertsInfinilm::Call(
+        handle, W8a8ExpertsInfinilm::DefaultConfig(dev.type()), tx, tw, ti,
         tg, tgs, td, tds, double(limit), rs, ty);
   } else {
     Quantize<T, true><<<grid(m), kThreads, 0, stream>>>(

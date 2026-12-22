@@ -11,7 +11,7 @@ def test_short_metadata_buffer(device):
 
     lens = torch.tensor([1], device=device, dtype=torch.int32)
     with pytest.raises(ValueError, match="supports|metadata"):
-        infini.ops.sparse_attn_sharedkv_metadata(
+        infini.ops._deepseek_v4.sparse_attn_sharedkv_metadata(
             lens,
             lens,
             lens,

@@ -14,7 +14,7 @@ def test_requires_nz_weight(device):
     scales = torch.ones(2, 64, device=device)
     groups = torch.tensor([2, 4], device=device)
     with pytest.raises(ValueError, match="supports|SwiGlu"):
-        infini.ops.grouped_matmul_swiglu_quant_weight_nz(
+        infini.ops._deepseek_v4.grouped_matmul_swiglu_quant_weight_nz(
             x,
             weight,
             scales,

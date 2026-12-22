@@ -49,16 +49,21 @@ class Operator<Copy, Device::Type::kMoore>
                                                           out);
       return;
     }
-    const auto threads_per_row = rows_[2] == 1 ? 256 : std::min<size_t>(256, columns_);
+    const auto threads_per_row =
+        rows_[2] == 1 ? 256 : std::min<size_t>(256, columns_);
     const dim3 block(threads_per_row, 256 / threads_per_row);
-    const auto column_blocks = utils::CeilDiv(columns_, static_cast<size_t>(block.x));
-    const auto row_blocks = utils::CeilDiv(rows_[2], static_cast<size_t>(block.y));
+    const auto column_blocks =
+        utils::CeilDiv(columns_, static_cast<size_t>(block.x));
+    const auto row_blocks =
+        utils::CeilDiv(rows_[2], static_cast<size_t>(block.y));
     const dim3 grid(column_blocks * row_blocks, rows_[0], rows_[1]);
-    moore_copy_detail::Rows<<<grid, block, 0, static_cast<musaStream_t>(stream_)>>>(
-        static_cast<const uint4*>(input.data()),
-        static_cast<uint4*>(out.data()), columns_, input_strides_pack_[0],
-        input_strides_pack_[1], out_strides_pack_[0], out_strides_pack_[1],
-        rows_[2], column_blocks, input_strides_pack_[2], out_strides_pack_[2]);
+    moore_copy_detail::
+        Rows<<<grid, block, 0, static_cast<musaStream_t>(stream_)>>>(
+            static_cast<const uint4*>(input.data()),
+            static_cast<uint4*>(out.data()), columns_, input_strides_pack_[0],
+            input_strides_pack_[1], out_strides_pack_[0], out_strides_pack_[1],
+            rows_[2], column_blocks, input_strides_pack_[2],
+            out_strides_pack_[2]);
   }
 
  private:

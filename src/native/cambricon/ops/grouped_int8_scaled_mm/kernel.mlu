@@ -1,0 +1,74 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/grouped_int8_scaled_mm/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+__mlu_global__ void GroupGemmMetadata(const int32_t* offsets, int32_t* m,
+                                      int64_t* address, int groups,
+                                      int max_rows, int max_m, int n, int k) {
+  // TP8 splits the 256 routed experts into 32 local groups. Each
+  // task owns eight groups and writes aligned contiguous output ranges.
+  if (groups == 32 && offsets) {
+    constexpr int count = 8;
+    __nram__ int32_t local[count + 1], lengths[count];
+    __nram__ int64_t ptrs[5][count];
+    const int base = taskId * count;
+    __memcpy(local, offsets + base, sizeof(local), GDRAM2NRAM);
+#pragma unroll
+    for (int i = 0; i < count; ++i) {
+      int begin = local[i], end = local[i + 1];
+      bool valid =
+          begin >= 0 && end >= begin && end <= max_rows && end - begin <= max_m;
+      int64_t row = valid ? begin : 0;
+      lengths[i] = valid ? end - begin : 0;
+      ptrs[0][i] = row * k;
+      ptrs[1][i] = row * n * sizeof(bfloat16_t);
+      ptrs[2][i] = row * sizeof(float);
+      ptrs[3][i] = static_cast<int64_t>(base + i) * n * k;
+      ptrs[4][i] = static_cast<int64_t>(base + i) * n * sizeof(float);
+    }
+    __memcpy(m + base, lengths, sizeof(lengths), NRAM2GDRAM);
+#pragma unroll
+    for (int j = 0; j < 5; ++j)
+      __memcpy(address + j * groups + base, ptrs[j], count * sizeof(int64_t),
+               NRAM2GDRAM);
+    return;
+  }
+  constexpr int max_groups = 256;
+  __nram__ int32_t starts[max_groups + 1];
+  __nram__ int32_t rows[max_groups];
+  __nram__ int64_t addresses[5 * max_groups];
+  if (offsets) {
+    __memcpy(starts, offsets, (groups + 1) * sizeof(int32_t), GDRAM2NRAM);
+  }
+  for (int group = 0; group < groups; ++group) {
+    const int64_t begin = offsets ? starts[group] : 0;
+    const int64_t end = offsets ? starts[group + 1] : max_rows;
+    const bool valid =
+        begin >= 0 && end >= begin && end <= max_rows && end - begin <= max_m;
+    const auto row = valid ? begin : 0;
+    rows[group] = valid ? end - begin : 0;
+    addresses[0 * groups + group] = row * k;
+    addresses[1 * groups + group] = row * n * sizeof(bfloat16_t);
+    addresses[2 * groups + group] = row * sizeof(float);
+    addresses[3 * groups + group] = static_cast<int64_t>(group) * n * k;
+    addresses[4 * groups + group] =
+        static_cast<int64_t>(group) * n * sizeof(float);
+  }
+  __memcpy(m, rows, groups * sizeof(int32_t), NRAM2GDRAM);
+  __memcpy(address, addresses, 5 * groups * sizeof(int64_t), NRAM2GDRAM);
+}
+
+}  // namespace
+
+void CambriconGroupedInt8ScaledMmMeta(cnrtQueue_t queue, const int32_t* offsets,
+                                      int32_t* m, int64_t* address, int groups,
+                                      int max_rows, int max_m, int n, int k) {
+  const cnrtDim3_t dim{groups == 32 && offsets ? 4u : 1u, 1, 1};
+  GroupGemmMetadata<<<dim, cnrtFuncTypeBlock, queue>>>(
+      offsets, m, address, groups, max_rows, max_m, n, k);
+}
+
+}  // namespace infini::ops

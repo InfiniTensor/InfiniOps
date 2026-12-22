@@ -1,6 +1,6 @@
 # Hygon W8A8 experts
 
-These checks call the installed SDK public `DeepseekV4W8a8Experts` interface.
+These checks call the opt-in internal `W8a8ExpertsInfinilm` interface.
 They compare all output and workspace bytes with the retained scalar kernels,
 check quantization against a separate CPU oracle and protect workspace guards.
 Coverage includes routed/shared experts, FP32/BF16, changing graph inputs, ties,

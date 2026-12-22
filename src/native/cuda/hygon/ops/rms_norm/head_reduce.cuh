@@ -6,7 +6,8 @@ namespace infini::ops::hygon_rms_detail {
 
 // One group of 32 lanes per 512-wide query head.
 template <typename T>
-static __device__ __forceinline__ float HeadInverseRms(const T* input, float epsilon) {
+static __device__ __forceinline__ float HeadInverseRms(const T* input,
+                                                       float epsilon) {
   const unsigned lane = threadIdx.x;
   float squared_sum = 0.0f;
 #pragma unroll

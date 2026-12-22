@@ -23,6 +23,19 @@ class Operator<MhcPre, Device::Type::kMoore, 16> : public MhcPre {
            const int64_t sinkhorn_iters, const float layer_norm_eps, Tensor out,
            Tensor post, Tensor comb);
 
+  Operator(const Tensor input, const Tensor fn, const Tensor scale,
+           const Tensor base, const Tensor layer_norm_weight,
+           const double norm_eps, const double hc_eps,
+           const int64_t sinkhorn_iters, const float layer_norm_eps, Tensor out,
+           Tensor post, Tensor comb, Tensor packed, Tensor packed_scales);
+
+  void operator()(const Tensor input, const Tensor fn, const Tensor scale,
+                  const Tensor base, const Tensor layer_norm_weight,
+                  const double norm_eps, const double hc_eps,
+                  const int64_t sinkhorn_iters, const float layer_norm_eps,
+                  Tensor out, Tensor post, Tensor comb, Tensor packed,
+                  Tensor packed_scales) const override;
+
   ~Operator() override;
 
   std::size_t workspace_size_in_bytes() const override;
@@ -43,7 +56,8 @@ class Operator<MhcPre, Device::Type::kMoore, 16> : public MhcPre {
            const Tensor base, const double norm_eps, const double hc_eps,
            int64_t sinkhorn_iters,
            const std::optional<Tensor> layer_norm_weight, float layer_norm_eps,
-           Tensor out, Tensor post, Tensor comb) const;
+           Tensor out, Tensor post, Tensor comb, uint8_t* packed = nullptr,
+           float* packed_scales = nullptr) const;
 
   struct MateState;
 

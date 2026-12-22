@@ -1,0 +1,115 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/mhc_rms_scale/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+
+__mlu_global__ void mhcScaleMixesBf16FastKernel(
+    bfloat16_t* scaled, const bfloat16_t* x, const bfloat16_t* raw_mixes,
+    size_t token_count, size_t flat_dim, size_t mix_hc, float eps) {
+  const size_t rem = token_count % taskDim;
+  const size_t per = token_count / taskDim;
+  const size_t actual = per + (taskId < rem ? 1 : 0);
+  const size_t t_start = taskId < rem ? taskId * (per + 1)
+                                      : rem * (per + 1) + (taskId - rem) * per;
+  if (actual == 0) {
+    return;
+  }
+
+  constexpr size_t B = 32;
+  char* ptr = reinterpret_cast<char*>(
+      (reinterpret_cast<size_t>(nram_buffer) + 127) & ~size_t(127));
+  auto alloc = [&](size_t bytes) -> char* {
+    char* r = ptr;
+    ptr += (bytes + 127) & ~size_t(127);
+    return r;
+  };
+
+  const size_t mh_al = (mix_hc + 31) / 32 * 32;
+  bfloat16_t* x_bf = reinterpret_cast<bfloat16_t*>(alloc(flat_dim * 2));
+  float* x_f = reinterpret_cast<float*>(alloc(flat_dim * 4));
+  float* sq = reinterpret_cast<float*>(alloc(flat_dim * 4));
+  float* ra = reinterpret_cast<float*>(alloc((flat_dim / 2) * 4));
+  float* rb = reinterpret_cast<float*>(alloc((flat_dim / 4) * 4));
+  float* tails = reinterpret_cast<float*>(alloc(B * 32 * 4));
+  float* trans = reinterpret_cast<float*>(alloc(32 * B * 4));
+  float* ones = reinterpret_cast<float*>(alloc(B * 4));
+  float* invs = reinterpret_cast<float*>(alloc(B * 4));
+  bfloat16_t* m_bf = reinterpret_cast<bfloat16_t*>(alloc(B * mh_al * 2));
+  float* m_f = reinterpret_cast<float*>(alloc(B * mh_al * 4));
+
+  __bang_write_value(ones, B, 1.0f);
+  const float inv_d = 1.0f / static_cast<float>(flat_dim);
+
+  for (size_t off = 0; off < actual; off += B) {
+    const size_t cnt = (actual - off) < B ? (actual - off) : B;
+    const size_t tok0 = t_start + off;
+    for (size_t k = 0; k < cnt; ++k) {
+      __memcpy(x_bf, x + (tok0 + k) * flat_dim, flat_dim * 2, GDRAM2NRAM);
+      __bang_bfloat162float(x_f, x_bf, flat_dim);
+      __bang_mul(sq, x_f, x_f, flat_dim);
+      const float* a = sq;
+      float* b = ra;
+      size_t cur = flat_dim;
+      while (cur > 32) {
+        cur /= 2;
+        __bang_add(b, a, a + cur, cur);
+        a = b;
+        b = (b == ra) ? rb : ra;
+      }
+      __memcpy(tails + k * 32, a, 32 * 4, NRAM2NRAM);
+    }
+    if (cnt < B) {
+      __bang_write_value(tails + cnt * 32, (B - cnt) * 32, 0.0f);
+    }
+    __bang_transpose(trans, tails, B, 32);
+    __bang_add(tails, trans, trans + 16 * B, 16 * B);
+    __bang_add(trans, tails, tails + 8 * B, 8 * B);
+    __bang_add(tails, trans, trans + 4 * B, 4 * B);
+    __bang_add(trans, tails, tails + 2 * B, 2 * B);
+    __bang_add(tails, trans, trans + B, B);
+    __bang_mul_scalar(tails, tails, inv_d, B);
+    __bang_add_scalar(tails, tails, eps, B);
+    __bang_sqrt(tails, tails, B);
+    __bang_div(invs, ones, tails, B);
+
+    if (cnt == 1) {
+      __memcpy(m_bf, raw_mixes + tok0 * mix_hc, mix_hc * 2, GDRAM2NRAM);
+    } else {
+      __memcpy(m_bf, raw_mixes + tok0 * mix_hc, mix_hc * 2, GDRAM2NRAM,
+               mh_al * 2, mix_hc * 2, cnt - 1);
+    }
+    __bang_bfloat162float(m_f, m_bf, B * mh_al);
+    __sync_compute();
+    for (size_t k = 0; k < cnt; ++k) {
+      __bang_mul_scalar(m_f + k * mh_al, m_f + k * mh_al, invs[k], mh_al);
+    }
+    __bang_float2bfloat16(m_bf, m_f, B * mh_al);
+    if (cnt == 1) {
+      __memcpy(scaled + tok0 * mix_hc, m_bf, mix_hc * 2, NRAM2GDRAM);
+    } else {
+      __memcpy(scaled + tok0 * mix_hc, m_bf, mix_hc * 2, NRAM2GDRAM, mix_hc * 2,
+               mh_al * 2, cnt - 1);
+    }
+  }
+}
+
+}  // namespace
+
+void CambriconMhcRmsScaleLaunch(cnrtQueue_t queue, int cores, int clusters,
+                                const Tensor& x, const Tensor& mixes,
+                                double epsilon, Tensor& out) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+
+  mhcScaleMixesBf16FastKernel<<<dim, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<bfloat16_t*>(out.data()),
+      static_cast<const bfloat16_t*>(x.data()),
+      static_cast<const bfloat16_t*>(mixes.data()), x.size(0) * x.size(1),
+      x.size(2) * x.size(3), mixes.size(2), epsilon);
+}
+
+}  // namespace infini::ops

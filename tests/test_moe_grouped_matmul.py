@@ -14,7 +14,7 @@ def test_unpaired_scales(device):
     scale = torch.ones(2, 64, device=device, dtype=torch.bfloat16)
     out = torch.empty(4, 64, device=device, dtype=torch.bfloat16)
     with pytest.raises(ValueError, match="supports|MoeGrouped"):
-        infini.ops.moe_grouped_matmul(
+        infini.ops._deepseek_v4.moe_grouped_matmul(
             x,
             w,
             scale,

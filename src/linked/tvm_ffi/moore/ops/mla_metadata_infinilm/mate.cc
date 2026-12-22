@@ -11,7 +11,7 @@ namespace {
 namespace mate = linked::tvm_ffi::moore;
 namespace py = mate::py;
 
-// MATE 0.2.5 mla_pybind.mu / attention_scheduler.mu, Apache-2.0: LICENSE.
+// MATE 0.2.7 mla_pybind.mu / attention_scheduler.mu, Apache-2.0: LICENSE.
 // Borrow caller outputs and launch the installed scheduler without allocation.
 const char* kSource = R"mate(
 #include <tvm/ffi/container/tensor.h>
@@ -80,8 +80,8 @@ struct Operator<MlaMetadataInfinilm, Device::Type::kMoore, 16>::MateState {
     const auto package = py::module_::import("mate");
     const auto version =
         py::str(package.attr("__version__")).cast<std::string>();
-    if (version.substr(0, version.find('+')) != "0.2.5")
-      throw std::runtime_error("MLA metadata provider requires MATE 0.2.5");
+    if (version.substr(0, version.find('+')) != "0.2.7")
+      throw std::runtime_error("MLA metadata provider requires MATE 0.2.7");
     const auto reference = py::module_::import("mate.jit.mla_ops");
     const auto path = py::module_::import("mate.jit.env")
                           .attr("MATE_GEN_SRC_DIR")

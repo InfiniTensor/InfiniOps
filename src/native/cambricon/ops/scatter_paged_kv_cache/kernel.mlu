@@ -1,0 +1,96 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/gather_paged_kv_cache/kernel.h"
+#include "native/cambricon/ops/scatter_paged_kv_cache/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+template <typename Id>
+__mlu_global__ void CacheUpdate(const bfloat16_t* input, const Id* slots,
+                                bfloat16_t* cache, size_t rows, size_t width,
+                                size_t capacity) {
+  __nram__ bfloat16_t row_data[4096];
+  for (size_t row = taskId; row < rows; row += taskDim) {
+    const int64_t slot = slots[row];
+    if (slot < 0 || static_cast<size_t>(slot) >= capacity) continue;
+    __memcpy(row_data, input + row * width, width * sizeof(bfloat16_t),
+             GDRAM2NRAM);
+    __memcpy(cache + static_cast<size_t>(slot) * width, row_data,
+             width * sizeof(bfloat16_t), NRAM2GDRAM);
+  }
+}
+
+__mlu_global__ void CacheRead(const bfloat16_t* cache, const int32_t* table,
+                              bfloat16_t* out, size_t batch, size_t sequence,
+                              size_t width, size_t blocks, size_t block_size,
+                              size_t table_width, size_t start,
+                              const int64_t* end_positions) {
+  __nram__ bfloat16_t row_data[4096];
+  for (size_t row = taskId; row < batch * sequence; row += taskDim) {
+    const size_t request = row / sequence;
+    size_t pos = start + row % sequence;
+    bool valid = true;
+    if (end_positions != nullptr) {
+      const int64_t end = end_positions[request];
+      if (end < 0) {
+        valid = false;
+      } else {
+        const auto last = static_cast<size_t>(end);
+        pos = (last >= sequence ? last - sequence + 1 : 0) + row % sequence;
+        valid = pos <= last;
+      }
+    }
+    const size_t page = pos / block_size;
+    const int32_t block =
+        valid && page < table_width ? table[request * table_width + page] : -1;
+    if (block < 0 || static_cast<size_t>(block) >= blocks) {
+      __bang_write_value(row_data, width, bfloat16_t(0));
+    } else {
+      const auto slot =
+          static_cast<size_t>(block) * block_size + pos % block_size;
+      __memcpy(row_data, cache + slot * width, width * sizeof(bfloat16_t),
+               GDRAM2NRAM);
+    }
+    __memcpy(out + row * width, row_data, width * sizeof(bfloat16_t),
+             NRAM2GDRAM);
+  }
+}
+
+}  // namespace
+
+void CambriconScatterPagedKvCacheLaunch(cnrtQueue_t queue, int cores,
+                                        int clusters, const Tensor& input,
+                                        const Tensor& slots, Tensor& cache) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+  const auto apply = [&](auto index) {
+    using Id = decltype(index);
+    CacheUpdate<Id><<<dim, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const bfloat16_t*>(input.data()),
+        static_cast<const Id*>(slots.data()),
+        static_cast<bfloat16_t*>(cache.data()), input.size(0), input.size(1),
+        cache.size(0) * cache.size(1));
+  };
+  if (slots.dtype() == DataType::kInt64)
+    apply(int64_t{});
+  else
+    apply(int32_t{});
+}
+
+void CambriconGatherPagedKvCacheLaunch(
+    cnrtQueue_t queue, int cores, int clusters, const Tensor& cache,
+    const Tensor& block_table, int64_t start, Tensor& out,
+    const std::optional<Tensor>& end_positions) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+  CacheRead<<<dim, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<const bfloat16_t*>(cache.data()),
+      static_cast<const int32_t*>(block_table.data()),
+      static_cast<bfloat16_t*>(out.data()), out.size(0), out.size(1),
+      out.size(2), cache.size(0), cache.size(1), block_table.size(1), start,
+      end_positions ? static_cast<const int64_t*>(end_positions->data())
+                    : nullptr);
+}
+
+}  // namespace infini::ops

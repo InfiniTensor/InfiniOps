@@ -1,0 +1,85 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/build_compressed_slot_mapping/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+template <typename Position>
+__mlu_global__ void compressed_slot_mapping(
+    const Position* positions, const int32_t* blocks, const int32_t* offsets,
+    int32_t* slots, int32_t* state_table, size_t rows, size_t requests,
+    size_t width, size_t pages, size_t page_size, size_t ratio) {
+  const size_t groups_per_page = page_size / ratio;
+  const size_t ring_pages = ratio == 4 ? 2 : 1;
+  constexpr size_t kChunk = 64;
+  __nram__ int32_t offsets_in_ring[kChunk];
+  __nram__ int32_t mapped[kChunk];
+  for (size_t j = 0; j < kChunk; ++j) offsets_in_ring[j] = j % ring_pages;
+  for (size_t i = taskId; i < requests * width; i += taskDim) {
+    const int32_t page = blocks[i];
+    const bool valid = page >= 0 && static_cast<size_t>(page) < pages;
+    auto* dst = state_table + i * groups_per_page;
+    if (valid) {
+      __bang_add_scalar(mapped, offsets_in_ring,
+                        static_cast<int32_t>(page * ring_pages), kChunk);
+    } else {
+      __bang_write_value(mapped, kChunk, -1);
+    }
+    for (size_t offset = 0; offset < groups_per_page; offset += kChunk) {
+      const auto count =
+          groups_per_page - offset < kChunk ? groups_per_page - offset : kChunk;
+      __memcpy(dst + offset, mapped, count * sizeof(int32_t), NRAM2GDRAM);
+    }
+  }
+  for (size_t row = taskId; row < rows; row += taskDim) {
+    const int64_t pos = positions[row];
+    int32_t slot = -1;
+    if (pos >= 0 && static_cast<uint64_t>(pos) / page_size < width &&
+        static_cast<uint64_t>(pos) % ratio == ratio - 1) {
+      size_t req = row;
+      if (offsets) {
+        size_t low = 0, high = requests;
+        while (low < high) {
+          const auto middle = low + (high - low) / 2;
+          if (offsets[middle + 1] <= static_cast<int64_t>(row))
+            low = middle + 1;
+          else
+            high = middle;
+        }
+        req = low;
+      }
+      if (req < requests) {
+        const int32_t page = blocks[req * width + pos / page_size];
+        if (page >= 0 && static_cast<size_t>(page) < pages)
+          slot = page * groups_per_page + (pos % page_size) / ratio;
+      }
+    }
+    slots[row] = slot;
+  }
+}
+
+}  // namespace
+
+void CambriconBuildCompressedSlotMappingLaunch(
+    cnrtQueue_t queue, int cores, int clusters, Tensor positions, Tensor blocks,
+    std::optional<Tensor> offsets, int64_t pages, int64_t page_size,
+    int64_t ratio, Tensor slots, Tensor state_table) {
+  const cnrtDim3_t grid{static_cast<unsigned>(cores),
+                        static_cast<unsigned>(clusters), 1};
+  const auto launch = [&](auto pos) {
+    compressed_slot_mapping<decltype(pos)><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const decltype(pos)*>(positions.data()),
+        static_cast<const int32_t*>(blocks.data()),
+        offsets ? static_cast<const int32_t*>(offsets->data()) : nullptr,
+        static_cast<int32_t*>(slots.data()),
+        static_cast<int32_t*>(state_table.data()), positions.size(0),
+        blocks.size(0), blocks.size(1), pages, page_size, ratio);
+  };
+  if (positions.dtype() == DataType::kInt64)
+    launch(int64_t{});
+  else
+    launch(int32_t{});
+}
+
+}  // namespace infini::ops

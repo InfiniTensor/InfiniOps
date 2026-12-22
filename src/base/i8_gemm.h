@@ -44,14 +44,19 @@ template <>
 struct CacheKeyBuilder<I8Gemm> {
   template <typename... Args>
   detail::CacheKey operator()(const Config& config, const Args&... args) const {
-    if (const auto* joined = dynamic_cast<const DeepseekV4JoinedQkvConfig*>(&config)) {
-      return detail::CacheKey::Build(config.implementation_index(), true, joined->scale_first, joined->split_k, args...);
+    if (const auto* joined =
+            dynamic_cast<const DeepseekV4JoinedQkvConfig*>(&config)) {
+      return detail::CacheKey::Build(config.implementation_index(), true,
+                                     joined->scale_first, joined->split_k,
+                                     args...);
     }
     if (dynamic_cast<const DeepseekV4WoBFloatConfig*>(&config)) {
-      return detail::CacheKey::Build(config.implementation_index(), false, args...);
+      return detail::CacheKey::Build(config.implementation_index(), false,
+                                     args...);
     }
     if (dynamic_cast<const DeepseekV4WqBMatrixConfig*>(&config)) {
-      return detail::CacheKey::Build(config.implementation_index(), false, false, args...);
+      return detail::CacheKey::Build(config.implementation_index(), false,
+                                     false, args...);
     }
     return detail::CacheKey::Build(config.implementation_index(), args...);
   }

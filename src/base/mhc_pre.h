@@ -45,6 +45,42 @@ class MhcPre : public Operator<MhcPre> {
     mhc_detail::CheckDisjoint(comb, {layer_norm_weight});
   }
 
+  // Optional decode output for an immediately following block-FP8 linear.
+  MhcPre(const Tensor input, const Tensor fn, const Tensor scale,
+         const Tensor base, const Tensor layer_norm_weight,
+         const double norm_eps, const double hc_eps,
+         const int64_t sinkhorn_iters, const float layer_norm_eps, Tensor out,
+         Tensor post, Tensor comb, Tensor packed, Tensor packed_scales)
+      : MhcPre{
+            input,    fn,     scale,          base,           layer_norm_weight,
+            norm_eps, hc_eps, sinkhorn_iters, layer_norm_eps, out,
+            post,     comb} {
+    const auto t = input.size(0);
+    if (!t || t > 32 || input.size(2) != 4096 || sinkhorn_iters != 20 ||
+        packed.shape() != Tensor::Shape{t, 4096} ||
+        packed.dtype() != DataType::kUInt8 ||
+        packed_scales.shape() != Tensor::Shape{t, 32} ||
+        packed_scales.dtype() != DataType::kFloat32 ||
+        packed.device() != input.device() ||
+        packed_scales.device() != input.device() || !packed.IsContiguous() ||
+        !packed_scales.IsContiguous())
+      throw std::invalid_argument("Invalid mHC packed output layout");
+    mhc_detail::CheckDisjoint(
+        packed, {input, fn, scale, base, layer_norm_weight, out, post, comb,
+                 packed_scales});
+    mhc_detail::CheckDisjoint(
+        packed_scales,
+        {input, fn, scale, base, layer_norm_weight, out, post, comb});
+  }
+
+  virtual void operator()(const Tensor input, const Tensor fn,
+                          const Tensor scale, const Tensor base,
+                          const Tensor layer_norm_weight, const double norm_eps,
+                          const double hc_eps, const int64_t sinkhorn_iters,
+                          const float layer_norm_eps, Tensor out, Tensor post,
+                          Tensor comb, Tensor packed,
+                          Tensor packed_scales) const = 0;
+
   virtual void operator()(const Tensor input, const Tensor fn,
                           const Tensor scale, const Tensor base,
                           const double norm_eps, const double hc_eps,

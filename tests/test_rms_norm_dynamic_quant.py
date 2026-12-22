@@ -17,7 +17,7 @@ def test_rms_norm_dynamic_quant(device, smooth):
     bias = gamma if smooth else None
     out = torch.empty_like(x, dtype=torch.int8)
     scale = torch.empty(4, device=npu)
-    infini.ops.rms_norm_dynamic_quant(
+    infini.ops._deepseek_v4.rms_norm_dynamic_quant(
         x, gamma, factor, bias, 1e-6, out, scale, stream=get_stream(npu)
     )
     assert out.cpu().eq(127).all()

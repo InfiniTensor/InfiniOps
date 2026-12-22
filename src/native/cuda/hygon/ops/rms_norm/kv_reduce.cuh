@@ -6,8 +6,9 @@
 namespace infini::ops::hygon_rms_detail {
 
 // The caller launches 256 threads, each owning two of the 512 KV channels.
-static __device__ __forceinline__ float KvInverseRms(float x, float y, float epsilon,
-                                                    float* partial) {
+static __device__ __forceinline__ float KvInverseRms(float x, float y,
+                                                     float epsilon,
+                                                     float* partial) {
   const unsigned thread = threadIdx.x;
   const unsigned lane = thread % 32;
   float sum = __fmaf_rn(y, y, __fmaf_rn(x, x, 0.0f));

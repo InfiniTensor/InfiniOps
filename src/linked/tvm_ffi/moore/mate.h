@@ -51,6 +51,8 @@ inline tvm::ffi::Module RetainModule(const py::handle& module) {
 inline py::object TileLangModule(const py::handle& compiled) {
   // Reuse TileLang's module: reloading its DSO rewrites the shared context.
   py::object executable = compiled.attr("adapter").attr("executable");
+  if (executable.is_none())
+    executable = compiled.attr("adapter").attr("_get_executable")(py::none());
   if (py::hasattr(executable, "jit")) executable = executable.attr("jit")();
   return executable;
 }
@@ -189,29 +191,32 @@ class TvmAllocatorGuard {
 
 class ModuleRecorder {
  public:
-  explicit ModuleRecorder(bool use_tme_load_k = false, bool single_stage = false) {
+  explicit ModuleRecorder(bool use_tme_load_k = false,
+                          bool single_stage = false) {
     const auto mate = py::module_::import("mate");
     const auto version = py::str(mate.attr("__version__")).cast<std::string>();
     const auto separator = version.find('+');
-    if (version.substr(0, separator) != "0.2.5") {
+    if (version.substr(0, separator) != "0.2.7") {
       throw std::runtime_error(
-          "Mate 0.2.5 is required by the Moore native "
+          "Mate 0.2.7 is required by the Moore native "
           "FlashAttention provider, but found " +
           version);
     }
 
-    const auto forward = py::module_::import("mate.jit.attention.fmha.fmha_fwd");
+    const auto forward =
+        py::module_::import("mate.jit.attention.fmha.fmha_fwd");
     const auto combine = forward.attr("_fmha_fwd_combine");
     // Bind the recording loaders only in this bootstrap call. MATE can
     // release the GIL during compilation while another TP rank starts.
     auto combine_globals = combine.attr("__globals__").attr("copy")();
-    combine_globals["_fmha_fwd_combine_module"] =
-        RecordingLoader(combine_globals["_fmha_fwd_combine_module"], combine_names_);
+    combine_globals["_fmha_fwd_combine_module"] = RecordingLoader(
+        combine_globals["_fmha_fwd_combine_module"], combine_names_);
     auto fn = forward.attr("_fmha_fwd");
     auto globals = fn.attr("__globals__").attr("copy")();
     globals["_fmha_fwd_combine"] = BindGlobals(combine, combine_globals);
     globals["_fmha_fwd_module"] =
-        RecordingLoader(globals["_fmha_fwd_module"], forward_names_, use_tme_load_k, single_stage);
+        RecordingLoader(globals["_fmha_fwd_module"], forward_names_,
+                        use_tme_load_k, single_stage);
     forward_ = BindGlobals(fn, globals);
   }
 
@@ -233,16 +238,20 @@ class ModuleRecorder {
     return py::str(names[0]).cast<std::string>();
   }
 
-  static py::object BindGlobals(const py::object& fn, const py::object& globals) {
-    auto bound = py::type::of(fn)(fn.attr("__code__"), globals, fn.attr("__name__"),
-                                  fn.attr("__defaults__"), fn.attr("__closure__"));
+  static py::object BindGlobals(const py::object& fn,
+                                const py::object& globals) {
+    auto bound =
+        py::type::of(fn)(fn.attr("__code__"), globals, fn.attr("__name__"),
+                         fn.attr("__defaults__"), fn.attr("__closure__"));
     bound.attr("__kwdefaults__") = fn.attr("__kwdefaults__");
     return bound;
   }
 
   static py::object RecordingLoader(py::object loader, py::list names,
-                                    bool use_tme_load_k = false, bool single_stage = false) {
-    return py::cpp_function([loader, names, use_tme_load_k, single_stage](py::object config) mutable {
+                                    bool use_tme_load_k = false,
+                                    bool single_stage = false) {
+    return py::cpp_function([loader, names, use_tme_load_k,
+                             single_stage](py::object config) mutable {
       if (use_tme_load_k) {
         config = config.attr("copy")();
         config["use_lsu_load_k"] = false;

@@ -22,5 +22,12 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
                             const float* shared_ws = nullptr,
                             int shared_offset = 0);
 
+__global__ void DirectGateProducts(const uint8_t* a, const uint8_t* w,
+                                   const int32_t* ids, const uint8_t* shared_w,
+                                   float* products);
+__global__ void DirectDown(const uint8_t* a, const uint8_t* w, const float* as,
+                           const float* ws, const int32_t* ids,
+                           const uint8_t* shared_w, const float* shared_ws,
+                           __mt_bfloat16* out);
 }  // namespace infini::ops::moore_fp8_moe_sqmma_detail
 #endif

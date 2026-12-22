@@ -187,11 +187,11 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
   const auto max_seqlen_q = static_cast<int>(q_shape_[1]);
   const auto pack_gqa = q_shape_[2] != k_cache_shape_[2];
 
-  const bool append_shape =
-      q_dtype_ == DataType::kBFloat16 && max_seqlen_q == 1 && !pack_gqa &&
-      head_size_ % 8 == 0 && k && k_shape_[1] == 1 && cache_seqlens &&
-      cache_batch_idx && !block_table && !rotary_cos && !cache_leftpad &&
-      num_splits == 0;
+  const bool append_shape = q_dtype_ == DataType::kBFloat16 &&
+                            max_seqlen_q == 1 && !pack_gqa &&
+                            head_size_ % 8 == 0 && k && k_shape_[1] == 1 &&
+                            cache_seqlens && cache_batch_idx && !block_table &&
+                            !rotary_cos && !cache_leftpad && num_splits == 0;
   const bool tme_static_k =
       head_size_ == 128 && k_cache_strides_[1] == head_size_;
   bool split_append = false;
@@ -200,11 +200,13 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
       int multiprocessors;
       const auto status = musaDeviceGetAttribute(
           &multiprocessors, musaDevAttrMultiProcessorCount, device_index_);
-      TORCH_CHECK(status == musaSuccess, "MUSA failed to query multiprocessor count");
+      TORCH_CHECK(status == musaSuccess,
+                  "MUSA failed to query multiprocessor count");
       // Each decode query head schedules one tile. With sequence-contiguous K,
       // the TME read-only path can pay for the append launch after one wave.
       const int waves = tme_static_k ? 1 : 2;
-      state.split_append_ = q_shape_[0] * q_shape_[2] >= waves * multiprocessors;
+      state.split_append_ =
+          q_shape_[0] * q_shape_[2] >= waves * multiprocessors;
     }
     if (*state.split_append_) {
       if (!state.appended_lengths_) {
@@ -234,8 +236,10 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
           q_dtype_ == DataType::kBFloat16 && max_seqlen_q == 1 && !pack_gqa &&
           !k && !v && cache_seqlens && cache_batch_idx && !block_table &&
           !rotary_cos && !cache_leftpad && num_splits == 0;
-      const bool use_tme_load_k = tme_static_k && (split_append || read_only_static_decode);
-      mate::detail::ModuleRecorder recorder{use_tme_load_k, read_only_static_decode};
+      const bool use_tme_load_k =
+          tme_static_k && (split_append || read_only_static_decode);
+      mate::detail::ModuleRecorder recorder{use_tme_load_k,
+                                            read_only_static_decode};
       recorder.Forward()(
           py::arg("q") = at_q, py::arg("k") = at_k_cache,
           py::arg("v") = at_v_cache, py::arg("k_new") = PythonTensor(at_k),
@@ -319,8 +323,8 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
 
   const mate::detail::TvmAllocatorGuard allocator_guard{runtime.Allocator()};
   auto result = tvm::ffi::Function::InvokeExternC(
-      nullptr, runtime.Forward().Entry(),
-      tvm::ffi::TensorView(dl_q.Get()), tvm::ffi::TensorView(dl_k_cache.Get()),
+      nullptr, runtime.Forward().Entry(), tvm::ffi::TensorView(dl_q.Get()),
+      tvm::ffi::TensorView(dl_k_cache.Get()),
       tvm::ffi::TensorView(dl_v_cache.Get()), optional_view(dl_k),
       optional_view(dl_v), OptionalTensorView{}, OptionalTensorView{},
       OptionalTensorView{}, OptionalTensorView{}, OptionalTensorView{},

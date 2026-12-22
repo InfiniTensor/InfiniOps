@@ -14,7 +14,8 @@ constexpr int kWave = 64;
 using Bf16Pack = short __attribute__((ext_vector_type(4)));
 using DotPack = float __attribute__((ext_vector_type(4)));
 
-static __device__ __forceinline__ Bf16Pack load_pack(const __nv_bfloat16* source) {
+static __device__ __forceinline__ Bf16Pack
+load_pack(const __nv_bfloat16* source) {
   Bf16Pack values;
   __builtin_memcpy(&values, source, sizeof(values));
   return values;
@@ -40,7 +41,8 @@ static __global__ __launch_bounds__(kWave) void project(
 #pragma unroll
     for (unsigned tile = 0; tile < RowTiles; ++tile) {
       const auto row = first_row + tile * kTile;
-      const auto a = row < rows ? load_pack(input + row * kK + offset) : Bf16Pack{};
+      const auto a =
+          row < rows ? load_pack(input + row * kK + offset) : Bf16Pack{};
       dots[tile] = __builtin_hcu_mmac_f32_16x16x16_bf16(a, b, dots[tile]);
     }
   }
@@ -59,7 +61,8 @@ static __global__ __launch_bounds__(kWave) void project(
       const auto* weight_row = weight + col * kK;
       float dot = 0.0f;
       for (int k = 0; k < kK; ++k) {
-        dot = fmaf(__bfloat162float(input_row[k]), __bfloat162float(weight_row[k]), dot);
+        dot = fmaf(__bfloat162float(input_row[k]),
+                   __bfloat162float(weight_row[k]), dot);
       }
 #endif
       output[row * Columns + col] = __fmul_rn(dot, alpha);

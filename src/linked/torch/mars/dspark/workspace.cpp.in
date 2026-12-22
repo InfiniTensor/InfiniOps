@@ -1,0 +1,7 @@
+#include "common/dspark_workspace.h"
+namespace infini::ops {
+std::unique_ptr<DsparkWorkspace> make_dspark_workspace(int,void*);
+std::unique_ptr<DsparkWorkspace> reserve_dspark_workspace(int device,void* stream){
+    return make_dspark_workspace(device,stream);
+}
+}

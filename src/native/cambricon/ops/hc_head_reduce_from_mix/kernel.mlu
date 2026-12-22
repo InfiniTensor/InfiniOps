@@ -1,0 +1,173 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/hc_head_reduce_from_mix/kernel.h"
+
+namespace infini::ops {
+namespace {
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+
+template <typename T, typename MixT>
+__mlu_global__ void mhcHeadCollapseKernel(T* y, const T* x, const MixT* mixes,
+                                          const float* base, const float* scale,
+                                          size_t token_count, size_t hc_mult,
+                                          size_t hidden_size, float epsilon) {
+  const size_t remaining_tasks = token_count % taskDim;
+  const size_t base_tasks_per_core = token_count / taskDim;
+  const size_t actual_tasks =
+      base_tasks_per_core + (taskId < remaining_tasks ? 1 : 0);
+  const size_t task_start_idx =
+      taskId < remaining_tasks
+          ? taskId * (base_tasks_per_core + 1)
+          : remaining_tasks * (base_tasks_per_core + 1) +
+                (taskId - remaining_tasks) * base_tasks_per_core;
+
+  const auto aligned = [](size_t bytes) {
+    return (bytes + 127) & ~size_t(127);
+  };
+  char* buffer =
+      reinterpret_cast<char*>(aligned(reinterpret_cast<size_t>(nram_buffer)));
+  auto* weight_buffer = reinterpret_cast<float*>(buffer);
+  buffer += aligned(hc_mult * sizeof(float));
+  auto* x_cache = reinterpret_cast<T*>(buffer);
+  buffer += aligned(hidden_size * sizeof(T));
+  auto* mix_cache = reinterpret_cast<MixT*>(buffer);
+  buffer += aligned(hc_mult * sizeof(MixT));
+  auto* float_buffer = reinterpret_cast<float*>(buffer);
+  buffer += aligned(hidden_size * sizeof(float));
+  auto* acc = reinterpret_cast<float*>(buffer);
+  buffer += aligned(hidden_size * sizeof(float));
+  auto* base_cache = reinterpret_cast<float*>(buffer);
+  buffer += aligned(hc_mult * sizeof(float));
+  auto* scale_cache = reinterpret_cast<float*>(buffer);
+
+  for (size_t task_idx = 0; task_idx < actual_tasks; ++task_idx) {
+    const size_t token = task_start_idx + task_idx;
+
+    __memcpy(mix_cache, mixes + token * hc_mult, hc_mult * sizeof(MixT),
+             GDRAM2NRAM);
+    __memcpy(base_cache, base, hc_mult * sizeof(float), GDRAM2NRAM);
+    __memcpy(scale_cache, scale, sizeof(float), GDRAM2NRAM);
+    // scale_cache[0] is read by the scalar unit below: wait for the copy.
+    __sync_io();
+
+    if constexpr (std::is_same_v<MixT, half>) {
+      __bang_half2float(weight_buffer, mix_cache, hc_mult);
+    } else if constexpr (std::is_same_v<MixT, bfloat16_t>) {
+      __bang_bfloat162float(weight_buffer, mix_cache, hc_mult);
+    } else {
+      __memcpy(weight_buffer, mix_cache, hc_mult * sizeof(float), NRAM2NRAM);
+    }
+
+    __bang_mul_scalar(weight_buffer, weight_buffer, scale_cache[0], hc_mult);
+    __bang_add(weight_buffer, weight_buffer, base_cache, hc_mult);
+    __bang_active_sigmoid(weight_buffer, weight_buffer, hc_mult);
+    __bang_add_scalar(weight_buffer, weight_buffer, epsilon, hc_mult);
+
+    // Match the reference path: the sigmoid mixing coefficients are
+    // quantized to the activation/output dtype before they multiply x.
+    // Keeping them in float here changes the final MHC collapse enough to
+    // corrupt the first-token logits for BF16 inference.
+    if constexpr (std::is_same_v<T, half>) {
+      __bang_float2half(x_cache, weight_buffer, hc_mult);
+      __bang_half2float(weight_buffer, x_cache, hc_mult);
+    } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+      __bang_float2bfloat16(x_cache, weight_buffer, hc_mult);
+      __bang_bfloat162float(weight_buffer, x_cache, hc_mult);
+    }
+    // weight_buffer[h] is read by the scalar unit in the loop below, right
+    // after these vector writes: wait for the compute pipe.
+    __sync_compute();
+
+    __bang_write_value(acc, hidden_size, 0.0f);
+    for (size_t h = 0; h < hc_mult; ++h) {
+      __memcpy(x_cache, x + token * hc_mult * hidden_size + h * hidden_size,
+               hidden_size * sizeof(T), GDRAM2NRAM);
+      __sync_io();
+      if constexpr (std::is_same_v<T, half>) {
+        __bang_half2float(float_buffer, x_cache, hidden_size);
+      } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+        __bang_bfloat162float(float_buffer, x_cache, hidden_size);
+      } else {
+        __memcpy(float_buffer, x_cache, hidden_size * sizeof(float), NRAM2NRAM);
+      }
+      __bang_mul_scalar(float_buffer, float_buffer, weight_buffer[h],
+                        hidden_size);
+      __bang_add(acc, acc, float_buffer, hidden_size);
+    }
+
+    if constexpr (std::is_same_v<T, half>) {
+      __bang_float2half(x_cache, acc, hidden_size);
+    } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+      __bang_float2bfloat16(x_cache, acc, hidden_size);
+    } else {
+      __memcpy(x_cache, acc, hidden_size * sizeof(float), NRAM2NRAM);
+    }
+    __memcpy(y + token * hidden_size, x_cache, hidden_size * sizeof(T),
+             NRAM2GDRAM);
+  }
+}
+
+template <typename T, typename MixT>
+void mhcHeadCollapseUnion(int core_per_cluster, int cluster_count,
+                          cnrtQueue_t queue, void* y, const void* x,
+                          const void* mixes, const void* base,
+                          const void* scale, size_t token_count, size_t hc_mult,
+                          size_t hidden_size, float epsilon) {
+  cnrtDim3_t kernel_dim;
+  cnrtFunctionType_t kernel_type;
+
+  kernel_dim.x = core_per_cluster;
+  kernel_dim.y = cluster_count;
+  kernel_dim.z = 1;
+  kernel_type = cnrtFuncTypeUnion1;
+
+  mhcHeadCollapseKernel<T, MixT><<<kernel_dim, kernel_type, queue>>>(
+      reinterpret_cast<T*>(y), reinterpret_cast<const T*>(x),
+      reinterpret_cast<const MixT*>(mixes),
+      reinterpret_cast<const float*>(base),
+      reinterpret_cast<const float*>(scale), token_count, hc_mult, hidden_size,
+      epsilon);
+  // No queue sync: the block allocator only recycles memory after the stream
+  // has passed its release point.
+}
+
+}  // namespace
+
+void CambriconHcHeadReduceFromMixLaunch(cnrtQueue_t queue, int cores,
+                                        int clusters, const Tensor& x,
+                                        const Tensor& mixes, const Tensor& base,
+                                        const Tensor& scale, double epsilon,
+                                        Tensor& out) {
+  const auto launch_by_mixes = [&](auto activation) {
+    const auto launch = [&](auto mix) {
+      mhcHeadCollapseUnion<decltype(activation), decltype(mix)>(
+          cores, clusters, queue, out.data(), x.data(), mixes.data(),
+          base.data(), scale.data(), x.size(0) * x.size(1), x.size(2),
+          x.size(3), epsilon);
+    };
+    switch (mixes.dtype()) {
+      case DataType::kBFloat16:
+        launch(bfloat16_t{});
+        break;
+      case DataType::kFloat16:
+        launch(half{});
+        break;
+      default:
+        launch(float{});
+        break;
+    }
+  };
+  switch (x.dtype()) {
+    case DataType::kBFloat16:
+      launch_by_mixes(bfloat16_t{});
+      break;
+    case DataType::kFloat16:
+      launch_by_mixes(half{});
+      break;
+    default:
+      launch_by_mixes(float{});
+      break;
+  }
+}
+
+}  // namespace infini::ops

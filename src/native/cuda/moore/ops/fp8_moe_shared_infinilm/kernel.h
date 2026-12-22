@@ -21,16 +21,23 @@ class Operator<Fp8MoeSharedInfinilm, Device::Type::kMoore>
       : Fp8MoeSharedInfinilm(x, xs, ids, weights, up, us, down, ds, shared_up,
                              shared_us, shared_down, shared_ds, limit, out) {
     assert(up.size(0) <= 256);
+    const bool split = x.size(0) == 4 && ids.size(1) == 6 &&
+                       x.size(1) == 4096 && down.size(2) == 256;
     const auto elements = out.size(0) * down.size(2);
     tiles_ =
         (std::min(ids.numel() + up.size(0) * 15, ids.numel() * 16) + 15) / 16;
     // Each tile has 16 sorted indices and one expert ID, plus a global count.
     const auto routing = tiles_ * 17 + 1;
-    auto* storage = buffer_.Allocate(elements * 5 + routing * sizeof(int32_t) +
-                                     (elements / 128) * sizeof(float));
-    gate_ = reinterpret_cast<__mt_bfloat16*>(storage);
+    const auto workspace = split ? 28 * 32 * 512 * sizeof(float) : 0;
+    auto* storage =
+        buffer_.Allocate(workspace + elements * 5 + routing * sizeof(int32_t) +
+                         (elements / 128) * sizeof(float));
+    if (split) products_ = reinterpret_cast<float*>(storage);
+    gate_ = reinterpret_cast<__mt_bfloat16*>(
+        reinterpret_cast<uint8_t*>(storage) + workspace);
     intermediate_ = reinterpret_cast<uint8_t*>(gate_ + 2 * elements);
-    // Keep the `int4` stores in `CountAndPrefix` aligned even for odd token counts.
+    // Keep the `int4` stores in `CountAndPrefix` aligned even for odd token
+    // counts.
     sorted_ = reinterpret_cast<int32_t*>(intermediate_ + elements);
     scales_ = reinterpret_cast<float*>(sorted_ + routing);
   }
@@ -51,6 +58,31 @@ class Operator<Fp8MoeSharedInfinilm, Device::Type::kMoore>
     const int tiles = tiles_ + (tokens + 15) / 16;
     auto* experts = sorted_ + tiles_ * 16;
     auto* total = experts + tiles_;
+    if (products_) {
+      // Reserve one slot per route, even when the expert count is small.
+      const int direct_blocks = (routes + 1) * 64;
+      const auto* routes_ptr = static_cast<const int32_t*>(ids.data());
+      DirectGateProducts<<<direct_blocks, 128, 0, stream>>>(
+          static_cast<const uint8_t*>(x.data()),
+          static_cast<const uint8_t*>(up.data()), routes_ptr,
+          static_cast<const uint8_t*>(shared_up.data()), products_);
+      moore_moe_silu_and_mul_quant_detail::
+          FinishGateActivated<<<56, 256, 0, stream>>>(
+              products_, static_cast<const float*>(xs.data()),
+              static_cast<const float*>(us.data()),
+              static_cast<const float*>(shared_us.data()), routes_ptr,
+              static_cast<const float*>(weights.data()), limit, intermediate_,
+              scales_);
+      DirectDown<<<direct_blocks, 128, 0, stream>>>(
+          intermediate_, static_cast<const uint8_t*>(down.data()), scales_,
+          static_cast<const float*>(ds.data()), routes_ptr,
+          static_cast<const uint8_t*>(shared_down.data()),
+          static_cast<const float*>(shared_ds.data()),
+          static_cast<__mt_bfloat16*>(out.data()));
+      [[maybe_unused]] const auto status = musaGetLastError();
+      assert(status == musaSuccess);
+      return;
+    }
     CountAndPrefix<<<1, 256, 0, stream>>>(
         static_cast<const int32_t*>(ids.data()), routes, sorted_, tiles_ * 16,
         experts, total, up.size(0));
@@ -62,10 +94,17 @@ class Operator<Fp8MoeSharedInfinilm, Device::Type::kMoore>
         2 * mid, hidden, routes, ids.size(1), tokens,
         static_cast<const uint8_t*>(shared_up.data()),
         static_cast<const float*>(shared_us.data()));
-    moore_moe_silu_and_mul_quant_detail::
-        Quantize<<<dim3((out.size(0) + 7) / 8, mid / 128), 256, 0, stream>>>(
-            gate_, static_cast<const float*>(weights.data()), nullptr, nullptr,
-            routes, out.size(0), mid, limit, intermediate_, scales_);
+    if (mid == 256 && tokens <= 80) {
+      moore_moe_silu_and_mul_quant_detail::
+          QuantizeDense256<<<(out.size(0) * 2 + 7) / 8, 256, 0, stream>>>(
+              gate_, static_cast<const float*>(weights.data()), routes,
+              out.size(0), limit, intermediate_, scales_);
+    } else {
+      moore_moe_silu_and_mul_quant_detail::
+          Quantize<<<dim3((out.size(0) + 7) / 8, mid / 128), 256, 0, stream>>>(
+              gate_, static_cast<const float*>(weights.data()), nullptr,
+              nullptr, routes, out.size(0), mid, limit, intermediate_, scales_);
+    }
     RoutedSqmma<<<tiles*(hidden / 64), 128, 0, stream>>>(
         intermediate_, static_cast<const uint8_t*>(down.data()), scales_,
         static_cast<const float*>(ds.data()), sorted_, experts, total,
@@ -87,6 +126,7 @@ class Operator<Fp8MoeSharedInfinilm, Device::Type::kMoore>
 
   int32_t* sorted_;
 
+  float* products_{nullptr};
   float* scales_;
 };
 

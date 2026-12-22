@@ -13,5 +13,7 @@ def test_identity_unpermute(device):
     indices = torch.arange(8, dtype=torch.int32, device=device)
     probs = torch.ones(8, 1, device=device, dtype=x.dtype)
     out = torch.empty_like(x)
-    infini.ops.moe_token_unpermute(x, indices, probs, out, stream=get_stream(x.device))
+    infini.ops._deepseek_v4.moe_token_unpermute(
+        x, indices, probs, out, stream=get_stream(x.device)
+    )
     torch.testing.assert_close(out.cpu(), x.cpu())

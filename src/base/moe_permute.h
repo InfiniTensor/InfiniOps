@@ -1,61 +1,31 @@
-#ifndef INFINI_OPS_BASE_MOE_PERMUTE_H_
-#define INFINI_OPS_BASE_MOE_PERMUTE_H_
-
-#include <cassert>
+#pragma once
 
 #include "operator.h"
 
 namespace infini::ops {
-// Gather already quantized E4M3 rows and scales; padding values are zero.
-// Router IDs are unique within each token.
-// Inverse columns follow ascending expert IDs so the final FP32 sum retains the
-// reference accumulation order.
-// Initialize inverse to -1 before invocation; unmapped routes keep this value.
+
+// Permute token/expert pairs into local expert order. expert_map maps global
+// expert IDs to local IDs (-1 rejects a route). Without a map, first_expert
+// denotes the start of a contiguous local expert range. Offsets and both row
+// maps use INT32. Optional permuted_weights supplies BF16 routing weights for
+// the fused expert GEMM path. Only rows before the last offset are defined.
 class MoePermute : public Operator<MoePermute> {
  public:
-  MoePermute(const Tensor hidden, const Tensor scale, const Tensor ids,
-             const Tensor weights, const Tensor sorted, const Tensor experts,
-             const Tensor total, const int64_t block_size, Tensor packed,
-             Tensor packed_scale, Tensor packed_weights, Tensor expert_rows,
-             Tensor inverse) {
-    assert(hidden.ndim() == 2 && ids.ndim() == 2 &&
-           weights.shape() == ids.shape());
-    assert(ids.size(0) == hidden.size(0) && ids.size(1) > 0);
-    assert(block_size > 0 && sorted.ndim() == 1 &&
-           sorted.numel() % block_size == 0);
-    assert(experts.ndim() == 1 &&
-           experts.numel() == sorted.numel() / block_size);
-    assert(total.numel() == 1);
-    assert((packed.shape() == Tensor::Shape{sorted.numel(), hidden.size(1)}));
-    assert((packed_weights.shape() == Tensor::Shape{sorted.numel(), 1}));
-    assert(expert_rows.shape() == sorted.shape() &&
-           inverse.shape() == ids.shape());
-    assert(hidden.dtype() == DataType::kUInt8 &&
-           packed.dtype() == hidden.dtype());
-    assert(hidden.size(1) % 128 == 0);
-    assert(
-        (scale.shape() == Tensor::Shape{hidden.size(0), hidden.size(1) / 128}));
-    assert((packed_scale.shape() ==
-            Tensor::Shape{sorted.numel(), hidden.size(1) / 128}));
-    assert(scale.dtype() == DataType::kFloat32 &&
-           packed_scale.dtype() == scale.dtype());
-    assert(weights.dtype() == DataType::kFloat32 &&
-           packed_weights.dtype() == weights.dtype());
-    for (const auto tensor :
-         {ids, sorted, experts, total, expert_rows, inverse})
-      assert(tensor.dtype() == DataType::kInt32);
-    for (const auto tensor :
-         {hidden, scale, ids, weights, sorted, experts, total, packed,
-          packed_scale, packed_weights, expert_rows, inverse})
-      assert(tensor.device() == hidden.device() && tensor.IsContiguous());
-  }
-  virtual void operator()(const Tensor hidden, const Tensor scale,
-                          const Tensor ids, const Tensor weights,
-                          const Tensor sorted, const Tensor experts,
-                          const Tensor total, const int64_t block_size,
-                          Tensor packed, Tensor packed_scale,
-                          Tensor packed_weights, Tensor expert_rows,
-                          Tensor inverse) const = 0;
+  MoePermute(const Tensor hidden_states, const Tensor topk_ids,
+             const std::optional<Tensor> expert_map, int64_t first_expert,
+             const std::optional<Tensor> topk_weights,
+             Tensor permuted_hidden_states, Tensor expert_first_token_offset,
+             Tensor inv_permuted_idx, std::optional<Tensor> permuted_idx,
+             std::optional<Tensor> permuted_weights) {}
+  virtual void operator()(const Tensor hidden_states, const Tensor topk_ids,
+                          const std::optional<Tensor> expert_map,
+                          int64_t first_expert,
+                          const std::optional<Tensor> topk_weights,
+                          Tensor permuted_hidden_states,
+                          Tensor expert_first_token_offset,
+                          Tensor inv_permuted_idx,
+                          std::optional<Tensor> permuted_idx,
+                          std::optional<Tensor> permuted_weights) const = 0;
 };
+
 }  // namespace infini::ops
-#endif

@@ -1,18 +1,21 @@
 #pragma once
 #include <cuda_runtime.h>
+
 #include <type_traits>
 
 #include "native/cuda/hygon/caster.cuh"
 
 namespace infini::ops::hygon_i8_gemm {
-template<class T> __device__ inline T RoundOutput(float value) {
+template <class T>
+__device__ inline T RoundOutput(float value) {
 #if defined(__gfx936__)
   if constexpr (std::is_same_v<T, __half>) {
     // DTK may fold FP32 multiply -> _Float16 into different midpoint rounding.
     // An explicit conversion preserves the public separate-FP32-then-RNE rule.
     unsigned bits;
     asm("v_cvt_f16_f32 %0, %1" : "=v"(bits) : "v"(value));
-    __half_raw raw; raw.x = static_cast<unsigned short>(bits);
+    __half_raw raw;
+    raw.x = static_cast<unsigned short>(bits);
     return __half(raw);
   }
 #endif

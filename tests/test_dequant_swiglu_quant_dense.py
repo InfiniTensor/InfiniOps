@@ -12,7 +12,7 @@ def test_constant_swiglu(device):
     x = torch.ones(4, 512, dtype=torch.int32, device=device)
     packed = torch.empty(4, 256, dtype=torch.int8, device=device)
     scale = torch.empty(4, device=device)
-    infini.ops.dequant_swiglu_quant_dense(
+    infini.ops._deepseek_v4.dequant_swiglu_quant_dense(
         x,
         torch.ones(512, device=device),
         torch.ones(4, device=device),

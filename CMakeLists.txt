@@ -74,8 +74,6 @@ option(GENERATE_OPERATOR_CALL_INSTANTIATIONS
     "Generate explicit operator call instantiations" ON)
 option(GENERATE_PYTHON_BINDINGS "Generate Python bindings" OFF)
 option(INFINI_OPS_BUILD_DOCS "Build InfiniOps documentation" OFF)
-option(INFINI_OPS_ENABLE_HYGON_PROFILING "Enable InfiniRT profiling for Hygon operators" OFF)
-option(INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT "Enable DeepSeek V4 Hygon cache-write audit counters" OFF)
 option(INFINI_OPS_ENABLE_HOST_RANGE_PROFILING
     "Enable host-side range profiling" OFF)
 
@@ -846,12 +844,6 @@ endfunction()
 _infiniops_configure_infinirt()
 
 add_subdirectory(src)
-if(WITH_HYGON AND INFINI_OPS_ENABLE_HYGON_PROFILING)
-    target_compile_definitions(infiniops PRIVATE INFINI_OPS_ENABLE_HYGON_PROFILING=1)
-endif()
-if(WITH_HYGON AND INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT)
-    target_compile_definitions(infiniops PRIVATE INFINI_OPS_ENABLE_HYGON_CACHE_WRITE_AUDIT=1)
-endif()
 
 if(NOT GENERATE_PYTHON_BINDINGS)
     add_subdirectory(examples)

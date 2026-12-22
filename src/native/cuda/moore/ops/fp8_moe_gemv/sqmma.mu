@@ -41,30 +41,57 @@ __global__ void CountAndPrefix(const int32_t* ids, size_t routes,
     sorted[atomicAdd(counts + ids[i], 1)] = i;
 }
 
-__global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
-                            const float* ws, const int32_t* sorted,
-                            const int32_t* experts, const int32_t* total,
-                            __mt_bfloat16* out, int n, int k, int routes,
-                            int topk, int shared_rows, const uint8_t* shared_w,
-                            const float* shared_ws, int shared_offset) {
-  const int tile_m = blockIdx.x / (n / 64), pn = blockIdx.x % (n / 64);
+template <bool Split, bool Direct = false>
+__device__ __forceinline__ void ComputeTile(
+    const uint8_t* a, const uint8_t* w, const float* as, const float* ws,
+    const int32_t* sorted, const int32_t* experts, const int32_t* total,
+    __mt_bfloat16* out, int n, int k, int routes, int topk, int shared_rows,
+    const uint8_t* shared_w, const float* shared_ws, int shared_offset,
+    float* products) {
+  constexpr int parts = Split ? 8 : 1;
+  const int tile_m = blockIdx.x / (n / 64) / parts, pn = blockIdx.x % (n / 64);
+  const int part = blockIdx.x / (n / 64) % parts;
   const int pm = tile_m - (shared_rows + 15) / 16;
-  if (pm >= 0 && pm * 16 >= *total) return;
+  if constexpr (!Direct) {
+    if (pm >= 0 && pm * 16 >= *total) return;
+  }
   const int tid = threadIdx.x, expert = pm < 0 ? 0 : experts[pm];
+  int local = routes;
+  if constexpr (Direct) {
+    // All 24 routes fit in one ballot. Elect a tile leader for each group
+    // of 16 occurrences, including repeated IDs within the same token.
+    if (pm >= 0) {
+      const int lane = tid % 32;
+      const int id = lane < routes ? experts[lane] : -1;
+      unsigned mask = __ballot_sync(0xffffffffu, id == expert);
+      const unsigned prior = mask & ((1u << pm) - 1);
+      if (__popc(prior) % 16) return;
+      mask &= ~prior;
+#pragma unroll
+      for (int i = 0; i < 16; ++i) {
+        if (tid / 8 == i && mask) local = __ffs(mask) - 1;
+        mask &= mask - 1;
+      }
+    }
+  }
   // Shared tiles read consecutive rows and follow the routed output.
   if (pm < 0) {
     a += shared_offset * k;
-    as += shared_offset * (k / 128);
+    if constexpr (!Split) as += shared_offset * (k / 128);
     w = shared_w;
     ws = shared_ws;
-    out += routes * n;
+    if constexpr (Split)
+      products += routes * n * 32;
+    else
+      out += routes * n;
     routes = shared_rows;
     topk = 1;
   }
   __shared__ __align__(256) uint8_t sa[16][128];
   __shared__ __align__(256) uint8_t sb[64][128];
   const int row = (tid / 8) % 4 + (tid / 32) * 4;
-  const int route = pm < 0 ? tile_m * 16 + row : sorted[pm * 16 + row];
+  const int route =
+      pm < 0 ? tile_m * 16 + row : (Direct ? local : sorted[pm * 16 + row]);
   const int input = route / topk;
   float accumulator[8] = {};
   namespace sqm = mtmusa::sqmma;
@@ -80,10 +107,12 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
 
   using Global = __attribute__((address_space(1))) const void*;
   const int ar = tid / 8, ac = tid % 8 * 16;
-  const int aid = pm < 0 ? tile_m * 16 + ar : sorted[pm * 16 + ar];
+  const int aid =
+      pm < 0 ? tile_m * 16 + ar : (Direct ? local : sorted[pm * 16 + ar]);
   const auto* tile =
       w + (static_cast<size_t>(expert) * n + pn * 64 + ar) * k + ac;
-  for (int kb = 0; kb < k / 128; ++kb) {
+  const int groups = k / 128 / parts;
+  for (int kb = part * groups; kb < (part + 1) * groups; ++kb) {
     // Stage weights while loading the routed activation and block scales.
 #pragma unroll
     for (int j = 0; j < 4; ++j) {
@@ -94,9 +123,10 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
           (Global)src, 16, 128);
     }
     const float scale =
-        route < routes ? as[input * (k / 128) + kb] *
-                             ws[(expert * (n / 128) + pn / 2) * (k / 128) + kb]
-                       : 0.f;
+        !Split && route < routes
+            ? as[input * (k / 128) + kb] *
+                  ws[(expert * (n / 128) + pn / 2) * (k / 128) + kb]
+            : 0.f;
     const auto av =
         aid < routes
             ? *reinterpret_cast<const uint4*>(
@@ -112,11 +142,20 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
                   sqm::positive, sqm::positive, sqm::init_none, false);
     __musa_tce_commit_group();
     __musa_tce_wait_group(0);
+    if constexpr (Split) {
+      if (route < routes) {
 #pragma unroll
-    for (int j = 0; j < 8; ++j) accumulator[j] += dot.x[j] * scale;
+        for (int j = 0; j < 8; ++j) {
+          const int col = tid % 8 + (j % 2) * 8 + (j / 2) * 16;
+          products[(route * 32 + kb) * 512 + pn * 64 + col] = dot.x[j];
+        }
+      }
+    } else
+#pragma unroll
+      for (int j = 0; j < 8; ++j) accumulator[j] += dot.x[j] * scale;
     __syncthreads();
   }
-  if (route < routes) {
+  if (!Split && route < routes) {
 #pragma unroll
     for (int j = 0; j < 8; ++j) {
       const int col = tid % 8 + (j % 2) * 8 + (j / 2) * 16;
@@ -124,6 +163,35 @@ __global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
           __float2bfloat16(accumulator[j]);
     }
   }
+}
+
+__global__ void RoutedSqmma(const uint8_t* a, const uint8_t* w, const float* as,
+                            const float* ws, const int32_t* sorted,
+                            const int32_t* experts, const int32_t* total,
+                            __mt_bfloat16* out, int n, int k, int routes,
+                            int topk, int shared_rows, const uint8_t* shared_w,
+                            const float* shared_ws, int shared_offset) {
+  ComputeTile<false>(a, w, as, ws, sorted, experts, total, out, n, k, routes,
+                     topk, shared_rows, shared_w, shared_ws, shared_offset,
+                     nullptr);
+}
+
+// Four rows and six routes leave too few independent 64-column tiles.
+// Generate each 128-wide dot separately and preserve the original FP32
+// accumulation order across all 32 groups, including the shared expert.
+__global__ void DirectGateProducts(const uint8_t* a, const uint8_t* w,
+                                   const int32_t* ids, const uint8_t* shared_w,
+                                   float* products) {
+  ComputeTile<true, true>(a, w, nullptr, nullptr, nullptr, ids, nullptr,
+                          nullptr, 512, 4096, 24, 6, 4, shared_w, nullptr, 0,
+                          products);
+}
+__global__ void DirectDown(const uint8_t* a, const uint8_t* w, const float* as,
+                           const float* ws, const int32_t* ids,
+                           const uint8_t* shared_w, const float* shared_ws,
+                           __mt_bfloat16* out) {
+  ComputeTile<false, true>(a, w, as, ws, nullptr, ids, nullptr, out, 4096, 256,
+                           24, 1, 4, shared_w, shared_ws, 24, nullptr);
 }
 
 }  // namespace moore_fp8_moe_sqmma_detail
