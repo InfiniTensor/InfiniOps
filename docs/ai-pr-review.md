@@ -35,7 +35,9 @@ For every invocation, the workflow:
 5. Submits a GitHub review with inline comments on validated changed lines. The reviewer selects lines from `context/inline_lines.json`. The publisher independently checks each selection against the captured patches. Review comments and summaries use Simplified Chinese. Code identifiers, paths and commands retain their original spelling. The review shows counts and a short verdict. Expand the details for unplaced findings, evidence gaps or an unusually long verdict.
 6. For manual commands, adds a rocket reaction after successfully publishing the review. It skips publication when the PR head or base changes during the run.
 
-If the workflow itself fails, it posts an infrastructure-failure comment. That failure is not a code-review conclusion.
+Reactions are optional. If GitHub rejects a reaction, the workflow logs a warning and continues. A missing reaction alone does not indicate a failed review.
+
+An authorized manual command can report a capture failure using the PR number from the event, even before capture outputs are available. Automatic runs report failures only after eligibility is confirmed. Infrastructure failures do not indicate a review verdict.
 
 ## Required repository configuration
 
@@ -110,7 +112,7 @@ The repository-wide default can remain read-only. The workflow requests only the
 
 ```text
 contents: read
-pull-requests: read
+pull-requests: write
 issues: write
 checks: read
 ```

@@ -16,6 +16,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -86,6 +87,17 @@ def _request(
         raise ApiError(None, f"{error.reason} (path={path})") from error
     except json.JSONDecodeError as error:
         raise ApiError(None, f"invalid JSON response: {error}") from error
+
+
+def try_reaction(config: Config, comment_id: int, content: str) -> None:
+    """Keep optional command feedback independent of the review result."""
+    path = f"repos/{config.repo_slug}/issues/comments/{comment_id}/reactions"
+    try:
+        _request(config, path, payload={"content": content})
+    except (ApiError, OSError, HTTPException) as error:
+        status = error.status if isinstance(error, ApiError) else None
+        reason = f"HTTP {status}" if status else type(error).__name__
+        print(f"::warning::Could not add {content} to comment {comment_id} ({reason}).")
 
 
 def _paginated(config: Config, path: str, *, key: str | None = None) -> Iterator[Any]:

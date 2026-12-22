@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from collect_context import Config, _paginated, _request
+from collect_context import Config, _paginated, _request, try_reaction
 
 
 AUTO_REVIEW_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"}
@@ -83,18 +83,13 @@ def main():
         print("Skipped ineligible or stale event.")
         return
     sha = pr["head"]["sha"]
-    if "comment" in event:
-        cid = event["comment"]["id"]
-        _request(
-            cfg,
-            f"repos/{cfg.repo_slug}/issues/comments/{cid}/reactions",
-            payload={"content": "eyes"},
-        )
-    elif reviewed(_paginated(cfg, path + "/reviews"), sha):
+    if "comment" not in event and reviewed(_paginated(cfg, path + "/reviews"), sha):
         print("Skipped an automatically triggered duplicate review.")
         return
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
         print(f"number={number}\nhead_sha={sha}\nrun=true", file=stream)
+    if "comment" in event:
+        try_reaction(cfg, event["comment"]["id"], "eyes")
 
 
 if __name__ == "__main__":

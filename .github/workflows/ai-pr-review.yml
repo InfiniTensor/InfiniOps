@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       issues: write
       checks: read
     outputs:
@@ -153,7 +153,13 @@ jobs:
   report_failure:
     name: Report review failure
     needs: [capture, primary, fallback, publish]
-    if: failure() && needs.capture.outputs.run == 'true'
+    # Manual commands pass the capture job's authorization gate before any
+    # steps run. Capture can fail before select_review.py writes its outputs.
+    if: >-
+      failure() &&
+      (needs.capture.outputs.run == 'true' ||
+       (needs.capture.result == 'failure' && github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -163,7 +169,7 @@ jobs:
       - name: Comment on PR
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ needs.capture.outputs.pr_number }}
+          PR_NUMBER: ${{ needs.capture.outputs.pr_number || github.event.issue.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
