@@ -831,6 +831,18 @@ _infiniops_configure_infinirt()
 
 add_subdirectory(src)
 
+option(INFINI_OPS_BUILD_MAMBA_TESTING "Build native Mamba operator tests" OFF)
+if(INFINI_OPS_BUILD_MAMBA_TESTING)
+    enable_testing()
+    add_executable(mamba_moore_test tests/cpp/mamba_moore.cc)
+    target_include_directories(mamba_moore_test BEFORE PRIVATE "${PROJECT_SOURCE_DIR}/generated/include")
+    target_link_libraries(mamba_moore_test PRIVATE infiniops)
+    if(WITH_MOORE)
+        target_link_libraries(mamba_moore_test PRIVATE "${MUSART_LIB}")
+    endif()
+    add_test(NAME mamba_moore COMMAND mamba_moore_test)
+endif()
+
 if(NOT GENERATE_PYTHON_BINDINGS)
     add_subdirectory(examples)
 endif()
