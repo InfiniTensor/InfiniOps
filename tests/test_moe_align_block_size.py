@@ -8,7 +8,6 @@ import torch
 
 from tests.utils import get_stream
 
-
 if not hasattr(infini.ops, "MoeAlignBlockSize"):
     pytest.skip(
         "`MoeAlignBlockSize` is not available on this platform",
@@ -117,6 +116,7 @@ def test_moe_align_block_size_large_sparse_case(device, implementation_index):
     _assert_matches_reference(topk_ids, None, num_experts, block_size, *outputs)
 
 
+@pytest.mark.smoke
 def test_moe_align_block_size_is_deterministic(device, implementation_index):
     if device != "cuda":
         pytest.skip("`moe_align_block_size` requires the NVIDIA backend")
@@ -142,6 +142,7 @@ def test_moe_align_block_size_is_deterministic(device, implementation_index):
 
     torch.cuda.synchronize(topk_ids.device)
     expected = results[0]
+    _assert_matches_reference(topk_ids, None, num_experts, block_size, *expected)
 
     for result in results[1:]:
         assert all(

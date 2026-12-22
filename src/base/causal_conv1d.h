@@ -5,19 +5,22 @@
 #include <functional>
 #include <limits>
 #include <optional>
-#include <stdexcept>
 
+#include "common/contract.h"
 #include "operator.h"
 
 namespace infini::ops {
+// Graph replay requires stable tensor addresses, layout and activation.
+// Set apply_silu=false for raw convolution. SiLU never alters the stored
+// history.
 class CausalConv1d : public Operator<CausalConv1d> {
  public:
   CausalConv1d(const Tensor qkv, const Tensor weight, Tensor conv_state,
                const std::optional<Tensor> bias,
                const std::optional<Tensor> cu_seqlens,
                const std::optional<Tensor> initial_state_indices,
-               const std::optional<Tensor> final_state_indices, Tensor out,
-               std::optional<Tensor> final_conv_state)
+               const std::optional<Tensor> final_state_indices, bool apply_silu,
+               Tensor out, std::optional<Tensor> final_conv_state)
       : metadata_{qkv,
                   weight,
                   conv_state,
@@ -41,7 +44,7 @@ class CausalConv1d : public Operator<CausalConv1d> {
                           const std::optional<Tensor> cu_seqlens,
                           const std::optional<Tensor> initial_state_indices,
                           const std::optional<Tensor> final_state_indices,
-                          Tensor out,
+                          bool apply_silu, Tensor out,
                           std::optional<Tensor> final_conv_state) const = 0;
 
  protected:
@@ -102,7 +105,7 @@ class CausalConv1d : public Operator<CausalConv1d> {
             static_cast<size_t>(std::numeric_limits<int64_t>::max()) ||
         state.shape()[0] >
             static_cast<size_t>(std::numeric_limits<int64_t>::max()))
-      throw std::overflow_error("causal conv index extent exceeds int64");
+      INFINI_OPS_INVALID("causal conv index extent exceeds int64");
   }
 };
 }  // namespace infini::ops

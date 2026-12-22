@@ -794,7 +794,7 @@ def _generate_pybind11(operator):
                 first_tensor += ".at(0)"
             device_type = f"DeviceFromPybind11Handle({first_tensor}).type()"
 
-        return f"DefaultImplementationIndexFor{symbol_name}({device_type})"
+        return f"generated_dispatch::DefaultImplementationIndexFor{symbol_name}({device_type})"
 
     def _generate_init(constructor):
         constructor_params = _generate_params(constructor)
@@ -828,7 +828,8 @@ def _generate_pybind11(operator):
         call_params = _generate_params(call)
         call_args = _generate_arguments(call)
 
-        if not method:
+        needs_workspace = op_name in ("moe_fused_dense", "moe_decode_dense")
+        if not method or needs_workspace:
             first_tensor_arg = _first_tensor_arg(call)
             converted_first_tensor_name = None
             first_tensor_conversion = ""
@@ -846,9 +847,32 @@ def _generate_pybind11(operator):
             extra_params = ""
             extra_config_init = ""
             extra_pybind = ""
-            if supports_triton_config:
-                extra_params = ", std::optional<py::dict> config_dict"
+            if needs_workspace:
+                # TODO: Replace this with generic binding workspace ownership
+                # once it retains allocations through the final graph replay.
+                # Graph owners retain this tensor until the last replay completes.
+                extra_params = ", std::optional<py::object> workspace"
+                extra_pybind = ', py::arg("workspace") = py::none()'
                 extra_config_init = (
+                    "    if (workspace) {\n"
+                    "      auto buffer = TensorFromPybind11Handle(*workspace);\n"
+                    f"      if (buffer.device() != {converted_first_tensor_name}.device() ||\n"
+                    "          !buffer.IsContiguous() || buffer.dtype() != DataType::kUInt8)\n"
+                    '        { assert(false && "Invalid workspace"); std::abort(); }\n'
+                    "      handle.set_workspace(buffer.data());\n"
+                    "      handle.set_workspace_size_in_bytes(buffer.numel());\n"
+                    "    }\n"
+                )
+                if method:
+                    py_args = _generate_py_args(call)
+                    return f"""      .def("__call__", [](Self& op, {call_params}, std::uintptr_t stream{extra_params}) {{
+    Handle handle;
+    handle.set_stream(reinterpret_cast<void*>(stream));
+{first_tensor_conversion}{extra_config_init}    return static_cast<Operator<Self>&>(op)(handle, {call_args});
+  }}, {py_args}, py::kw_only(), py::arg("stream") = 0{extra_pybind})"""
+            if supports_triton_config:
+                extra_params += ", std::optional<py::dict> config_dict"
+                extra_config_init += (
                     "    std::unique_ptr<Config> triton_config_ptr;\n"
                     "    if (config_dict.has_value()) {\n"
                     "      triton_config_ptr = "
@@ -859,7 +883,7 @@ def _generate_pybind11(operator):
                     "      }\n"
                     "    }\n"
                 )
-                extra_pybind = ', py::arg("config") = py::none()'
+                extra_pybind += ', py::arg("config") = py::none()'
 
             params = (
                 f"{call_params}, std::uintptr_t stream, "
@@ -989,10 +1013,6 @@ def _generate_pybind11(operator):
 namespace py = pybind11;
 
 namespace infini::ops {{
-
-std::size_t DefaultImplementationIndexFor{symbol_name}(Device::Type dev_type) {{
-  return {op_type}::DefaultConfig(dev_type).implementation_index();
-}}
 
 void Bind{symbol_name}(py::module& m) {{
   using Self = {op_type};
@@ -1334,6 +1354,17 @@ def _generate_generated_dispatch_entries(operator):
   return Operator<{op_type}>::active_implementation_indices(dev_type);
 }}"""
     ]
+
+    # DefaultConfig needs the provider specializations visible in this TU.
+    # Inlining it in the pybind TU can otherwise see an empty implementation list.
+    declarations.append(
+        f"std::size_t DefaultImplementationIndexFor{symbol_name}(Device::Type dev_type);"
+    )
+    definitions.append(
+        f"""std::size_t DefaultImplementationIndexFor{symbol_name}(Device::Type dev_type) {{
+  return {op_type}::DefaultConfig(dev_type).implementation_index();
+}}"""
+    )
 
     declarations.append(f"void ClearCacheFor{symbol_name}();")
     definitions.append(
