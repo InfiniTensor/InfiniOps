@@ -21,5 +21,15 @@ class Operator<internal::GateUpSwiglu, Device::Type::kMoore, 1>
   void operator()(Tensor input, Tensor weight, Tensor out) const override;
 };
 
+// Explicit output in matrix-A fragment order with zero-padded channels.
+template <>
+class Operator<internal::GateUpSwiglu, Device::Type::kMoore, 2>
+    : public Operator<internal::GateUpSwiglu, Device::Type::kMoore, 1> {
+ public:
+  using Base = Operator<internal::GateUpSwiglu, Device::Type::kMoore, 1>;
+  using Base::Base;
+  static bool supports(Tensor input, Tensor weight, Tensor out);
+  void operator()(Tensor input, Tensor weight, Tensor out) const override;
+};
 }  // namespace infini::ops
 #endif

@@ -1,24 +1,8 @@
-#include <mma.h>
-#include <musa_runtime.h>
-
-#include <stdexcept>
-
 #include "native/cuda/moore/ops/gate_up_swiglu/packed.h"
+#include "native/cuda/moore/packed_projection.cuh"
 
 namespace infini::ops {
 namespace {
-using BF = __mt_bfloat16;
-namespace w = mtmusa::wmma;
-using A = w::fragment<w::matrix_a, 16, 8, 16, BF, w::row_major>;
-using B = w::fragment<w::matrix_b, 16, 8, 16, BF, w::col_major>;
-using C = w::fragment<w::accumulator, 16, 8, 16, float>;
-using V2 = unsigned __attribute__((ext_vector_type(2)));
-using V4 = unsigned __attribute__((ext_vector_type(4)));
-constexpr int kWidth = internal::PackedGateUp::kReduction;
-
-bool Aligned(Tensor t) {
-  return t.data() && reinterpret_cast<uintptr_t>(t.data()) % 16 == 0;
-}
 bool ValidStorage(Tensor storage, Device device, size_t rows) {
   return device.type() == Device::Type::kMoore && storage.device() == device &&
          storage.dtype() == DataType::kUInt8 && storage.IsContiguous() &&
@@ -26,133 +10,27 @@ bool ValidStorage(Tensor storage, Device device, size_t rows) {
          storage.shape() ==
              Tensor::Shape{rows, internal::PackedGateUp::kStride};
 }
-void CheckLaunch() {
-  auto status = musaGetLastError();
-  if (status != musaSuccess)
-    throw std::runtime_error(musaGetErrorString(status));
-}
-
-// Each warp processes four consecutive 8x16 fragments. The sign and low
-// 11 bits of an in-range BF16 are sufficient to reproduce it exactly.
-// A single exceptional bit pattern selects raw storage for the whole group.
-__global__ void Encode(const BF* src, V2* data, unsigned* flags) {
-  int row = blockIdx.y, group = blockIdx.x;
-  int lane = threadIdx.x % 32;
-  unsigned code[2][4];
-  V2 original[4];
-  bool raw = false;
-  // Stage the four fragments in the same compact layout used by WMMA.
-  __shared__ __align__(256) BF buf[4][8][16];
-  for (int i = 0; i < 4; ++i) {
-    if (lane < 16) {
-      const BF* tile =
-          src + (row * 8 + lane / 2) * kWidth + group * 64 + i * 16;
-      *reinterpret_cast<uint4*>(&buf[i][lane / 2][lane % 2 * 8]) =
-          *reinterpret_cast<const uint4*>(tile + lane % 2 * 8);
-    }
-  }
-  __syncthreads();
-#pragma unroll
-  for (int i = 0; i < 4; ++i) {
-    B f;
-#ifdef __MUSA_ARCH__
-    w::load_matrix_sync(f, &buf[i][0][0], 16);
-#endif
-    original[i] = *reinterpret_cast<V2*>(f.x);
-#pragma unroll
-    for (int j = 0; j < 2; j++) {
-      unsigned val = reinterpret_cast<unsigned*>(f.x)[j];
-      unsigned lo = val & 0x7fffu, hi = (val >> 16) & 0x7fffu;
-      raw |= lo < 0x3580u || lo >= 0x3d80u || hi < 0x3580u || hi >= 0x3d80u;
-      code[i / 2][(i % 2) * 2 + j] = val - 0x35803580u;
-    }
-  }
-  raw = __any_sync(0xffffffffu, raw);
-  auto* base = data + (row * 128 + group) * 128;
-  if (raw) {
-#pragma unroll
-    for (int i = 0; i < 4; ++i) base[i * 32 + lane] = original[i];
-    if (!lane) atomicOr(flags + row * 16 + group / 32, 1u << (group % 32));
-  } else {
-    V2 p[3];
-#pragma unroll
-    for (int i = 0; i < 2; ++i) {
-      unsigned d = code[i][3];
-      p[0][i] = code[i][0] | ((d << 11) & 0x78007800u);
-      p[1][i] = code[i][1] | ((d << 7) & 0x78007800u);
-      p[2][i] =
-          code[i][2] | ((d << 3) & 0x38003800u) | ((d >> 1) & 0x40004000u);
-    }
-#pragma unroll
-    for (int i = 0; i < 3; ++i) base[i * 32 + lane] = p[i];
-  }
-}
-__device__ __forceinline__ uint4 Unpack(unsigned x, unsigned y, unsigned z) {
-  uint4 b;
-  b.x = (x & 0x87ff87ffu) + 0x35803580u;
-  b.y = (y & 0x87ff87ffu) + 0x35803580u;
-  b.z = (z & 0x87ff87ffu) + 0x35803580u;
-  b.w = ((x >> 11 & 0x000f000fu) | (y >> 7 & 0x00f000f0u) |
-         (z >> 3 & 0x07000700u) | (z << 1 & 0x80008000u)) +
-        0x35803580u;
-  return b;
-}
 // Two warps process the gate and up projections for eight output
 // channels. Keep the FP32 reduction in shared memory. Round both
 // projections to BF16 before applying the activation.
+template <bool Tiled>
 __global__ void Project(const V4* a, const V2* b, const unsigned* flags,
                         BF* out, int N, int m) {
-  constexpr int G = 2, Split = 2, groups = 128 / Split;
+  constexpr int Split = 2;
   const int cols = N / 8;
   const int t = threadIdx.x, l = t % 32, half = t / 32 % 2, z = t / 64,
             h = blockIdx.x + cols * half;
-  C d;
-  w::fill_fragment(d, 0.f);
-  const V4 masks = *reinterpret_cast<const V4*>(flags + h * 16);
-  b += h * 128 * 128;
-#pragma unroll 1
-  for (int step = 0; step < groups; step += G) {
-    V2 code[G][4];
-    V4 act[G][4];
-    bool raw[G];
-#pragma unroll
-    for (int g = 0; g < G; g++) {
-      int id = step + g + z * groups;
-      const unsigned mask = id < 64 ? (id < 32 ? masks[0] : masks[1])
-                                    : (id < 96 ? masks[2] : masks[3]);
-      raw[g] = ((mask >> (id % 32)) & 1u);
-      int base = id * 128 + l;
-#pragma unroll
-      for (int j = 0; j < 4; j++) act[g][j] = a[base + j * 32];
-#pragma unroll
-      for (int j = 0; j < 3; j++) code[g][j] = b[base + j * 32];
-
-      code[g][3] = b[base + (raw[g] ? 96 : 64)];
-    }
-#pragma unroll
-    for (int g = 0; g < G; g++) {
-      V2 weight[4];
-      if (raw[g]) {
-#pragma unroll
-        for (int j = 0; j < 4; j++) weight[j] = code[g][j];
-      } else {
-#pragma unroll
-        for (int i = 0; i < 2; i++) {
-          uint4 v = Unpack(code[g][0][i], code[g][1][i], code[g][2][i]);
-          weight[2 * i] = V2{v.x, v.y};
-          weight[2 * i + 1] = V2{v.z, v.w};
-        }
-      }
-#pragma unroll
-      for (int j = 0; j < 4; j++) {
-        A ax;
-        B bx;
-        *reinterpret_cast<V4*>(ax.x) = act[g][j];
-        *reinterpret_cast<V2*>(bx.x) = weight[j];
-        w::mma_sync(d, ax, bx, d);
-      }
+  // Fill entire padding fragments, including the reserved tail, on
+  // every invocation. No initialization of the intermediate is assumed.
+  if constexpr (Tiled) {
+    if (blockIdx.x >= cols) {
+      int offset = blockIdx.x * 128 + t;
+      if (offset < 16 * (((N + 255) / 256) * 256 + 4))
+        out[offset] = __float2bfloat16_rn(0.f);
+      return;
     }
   }
+  C d = Accumulate<128>(a, b, flags, h, l, z, 128);
   __shared__ __align__(256) float sm[Split][2][128];
   w::store_matrix_sync(&sm[z][half][0], d, 8, w::mem_row_major);
   __syncthreads();
@@ -169,8 +47,13 @@ __global__ void Project(const V4* a, const V2* b, const unsigned* flags,
       g = __bfloat162float(__float2bfloat16_rn(g));
       v = __bfloat162float(__float2bfloat16_rn(v));
       float sig = __frcp_rn(__fadd_rn(1.f, __expf(-g)));
-      out[(u / 8) * N + blockIdx.x * 8 + u % 8] =
-          __float2bfloat16_rn(__fmul_rn(__fmul_rn(g, sig), v));
+      int index = (u / 8) * N + blockIdx.x * 8 + u % 8;
+      if constexpr (Tiled) {
+        int row = u / 8, col = blockIdx.x % 2 * 8 + u % 8;
+        index = blockIdx.x / 2 * 256 + (row % 8 * 4 + col % 8 / 2) * 8 +
+                (row / 8) * 4 + (col / 8) * 2 + col % 2;
+      }
+      out[index] = __float2bfloat16_rn(__fmul_rn(__fmul_rn(g, sig), v));
     }
   }
 }
@@ -207,7 +90,7 @@ void internal::PackedGateUp::Prepare(Tensor source, Tensor storage,
   if (status != musaSuccess)
     throw std::runtime_error(musaGetErrorString(status));
   Encode<<<dim3(128, rows / 8), 32, 0, s>>>(
-      static_cast<const BF*>(source.data()), data, flags);
+      static_cast<const BF*>(source.data()), data, flags, kWidth, 128);
   CheckLaunch();
 }
 
@@ -236,8 +119,39 @@ void Operator<internal::GateUpSwiglu, Device::Type::kMoore, 1>::operator()(
   PrepareInput<<<kWidth / 64, 128, 0, s>>>(static_cast<const BF*>(input.data()),
                                            a, m, kWidth);
   CheckLaunch();
-  Project<<<n / 16, 128, 0, s>>>(a, data, flags, static_cast<BF*>(out.data()),
-                                 n / 2, m);
+  Project<false><<<n / 16, 128, 0, s>>>(a, data, flags,
+                                        static_cast<BF*>(out.data()), n / 2, m);
+  CheckLaunch();
+}
+
+bool Operator<internal::GateUpSwiglu, Device::Type::kMoore, 2>::supports(
+    Tensor input, Tensor weight, Tensor out) {
+  using Layout = internal::PackedDownConfig;
+  return input.ndim() == 2 && input.size(0) > 0 && input.size(0) <= 16 &&
+         input.size(1) == kWidth && weight.ndim() == 2 &&
+         weight.size(0) <= Layout::kMaxChannels * 2 &&
+         out.shape() == Tensor::Shape{16, Layout::Width(weight.size(0) / 2)} &&
+         out.device() == input.device() &&
+         input.dtype() == DataType::kBFloat16 && out.dtype() == input.dtype() &&
+         input.IsContiguous() && out.IsContiguous() && Aligned(input) &&
+         Aligned(out) && ValidStorage(weight, input.device(), weight.size(0));
+}
+void Operator<internal::GateUpSwiglu, Device::Type::kMoore, 2>::operator()(
+    Tensor input, Tensor weight, Tensor out) const {
+  if (!supports(input, weight, out) || !workspace_ ||
+      workspace_size_in_bytes_ < workspace_size_in_bytes() ||
+      (reinterpret_cast<uintptr_t>(workspace_) & 15u))
+    throw std::invalid_argument("Invalid tiled gate/up buffers");
+  const int n = weight.size(0);
+  auto data = static_cast<const V2*>(weight.data());
+  auto flags = reinterpret_cast<const unsigned*>(data + n * kWidth / 4);
+  auto a = static_cast<V4*>(workspace_);
+  auto stream = static_cast<musaStream_t>(stream_);
+  PrepareInput<<<kWidth / 64, 128, 0, stream>>>(
+      static_cast<const BF*>(input.data()), a, input.size(0), kWidth);
+  CheckLaunch();
+  Project<true><<<(out.size(1) + 7) / 8, 128, 0, stream>>>(
+      a, data, flags, static_cast<BF*>(out.data()), n / 2, 16);
   CheckLaunch();
 }
 }  // namespace infini::ops

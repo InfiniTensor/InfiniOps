@@ -107,6 +107,73 @@ _SOURCE = textwrap.dedent(
         Check(rt::GraphDestroy(graph));
         Check(rt::Free(scratch));
       }
+    #ifdef INFINI_OPS_PACKED_DOWN
+      auto linear = Linear::active_implementation_indices(device.type());
+      if (std::find(slots.begin(), slots.end(), 2) != slots.end() &&
+          std::find(linear.begin(), linear.end(), 1) != linear.end()) {
+        // One complete tile and a 16-channel tail exercise both encoded
+        // and raw groups. Padded input rows must not leak into output.
+        using Down = internal::PackedDownConfig;
+        constexpr size_t c = 272, width = Down::Width(c);
+        void *wg, *gate, *wd, *down, *tile, *result;
+        Check(rt::Malloc(&wg, 2 * c * k * 2));
+        Check(rt::Malloc(&gate, 2 * c * Layout::kStride));
+        Check(rt::Malloc(&wd, k * c * 2));
+        Check(rt::Malloc(&down, k * width * 2));
+        Check(rt::Malloc(&tile, 16 * width * 2));
+        Check(rt::Malloc(&result, 16 * k * 2));
+        Check(rt::Malloc(&scratch, 16 * k * 2));
+        Tensor g_src(wg, {2 * c, k}, bf, device);
+        Tensor g(gate, {2 * c, Layout::kStride}, DataType::kUInt8, device);
+        Tensor d_src(wd, {k, c}, bf, device);
+        Tensor d(down, {k, width}, bf, device);
+        Tensor mid(tile, {16, width}, bf, device), dst(result, {16, k}, bf, device);
+        Config tiled;
+        tiled.set_implementation_index(2);
+        Down cfg;
+        const std::optional<Tensor> none;
+        assert(!Linear::CanMake(config, mid, d, none, dst));
+        assert(!Linear::CanMake(cfg, mid, d_src, none, dst));
+        assert(!Linear::CanMake(cfg, mid, d, std::optional<Tensor>{d_src}, dst));
+        std::vector<uint16_t> weights(2 * c * k, 0x3b80);
+        Check(rt::Memcpy(wg, weights.data(), 2 * c * k * 2, rt::kMemcpyHostToDevice));
+        Check(rt::Memcpy(wd, weights.data(), k * c * 2, rt::kMemcpyHostToDevice));
+        Layout::Prepare(g_src, g, stream);
+        Down::Prepare(d_src, d, stream);
+        Check(rt::StreamSynchronize(stream));
+        Handle handle;
+        handle.set_stream(stream);
+        handle.set_workspace(scratch);
+        handle.set_workspace_size_in_bytes(16 * k * 2);
+        for (size_t m : {16, 4, 7, 1}) {
+          Tensor input(x, {m, k}, bf, device);
+          assert(Op::CanMake(tiled, input, g, mid));
+          assert(!Op::CanMake(config, input, g, mid));
+          std::vector<uint16_t> ones(m * k, 0x3f80);
+          Check(rt::Memcpy(x, ones.data(), m * k * 2, rt::kMemcpyHostToDevice));
+          Op::Call(handle, tiled, input, g, mid);
+          Linear::Call(handle, cfg, mid, d, none, dst);
+          // A plain slot-1 call must not reuse the cached packed provider.
+          bool rejected = false;
+          try {
+            Linear::Call(handle, config, mid, d, none, dst);
+          } catch (const std::exception&) {
+            rejected = true;
+          }
+          assert(rejected);
+          Check(rt::StreamSynchronize(stream));
+          std::vector<uint16_t> actual(16 * k);
+          Check(rt::Memcpy(actual.data(), result, 16 * k * 2, rt::kMemcpyDeviceToHost));
+          // 272 * (32 * 32) / 256 = 1088.
+          for (size_t i = 0; i < actual.size(); ++i) {
+            assert(actual[i] == (i < m * k ? 0x4488 : 0));
+          }
+        }
+        for (auto ptr : {wg, gate, wd, down, tile, result, scratch}) {
+          Check(rt::Free(ptr));
+        }
+      }
+    #endif
       Check(rt::StreamDestroy(stream));
       Check(rt::Free(x));
       Check(rt::Free(w));

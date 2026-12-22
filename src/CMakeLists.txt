@@ -613,9 +613,11 @@ if(WITH_MOORE)
         set(_moore_ops "${CMAKE_CURRENT_SOURCE_DIR}/native/cuda/moore/ops")
         list(REMOVE_ITEM MOORE_SOURCES
             "${_moore_gate_up}/packed.mu"
+            "${_moore_ops}/linear/packed.mu"
             "${_moore_ops}/fp8_moe_gemv/sqmma.mu")
         list(APPEND _excluded_implementation_headers
             "${_moore_gate_up}/packed.h"
+            "${_moore_ops}/linear/packed.h"
             "${_moore_ops}/fp8_moe_gemv/kernel.h"
             "${_moore_ops}/fp8_moe_gemv/sqmma.h"
             "${_moore_ops}/fp8_moe_shared_infinilm/kernel.h"

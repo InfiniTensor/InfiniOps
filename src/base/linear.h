@@ -86,6 +86,42 @@ class Linear : public Operator<Linear> {
   bool has_bias_{false};
 };
 
+namespace internal {
+// Layout contract for a 16-row BF16 activation and a losslessly encoded
+// down matrix. Both operands reserve four extra BF16 slots per row. They
+// are logical zero padding. The matrix uses that space for group flags.
+// Only the explicit packed Linear provider can consume these buffers.
+#define INFINI_OPS_PACKED_DOWN 1
+class PackedDownConfig final : public Config {
+ public:
+  PackedDownConfig() { set_implementation_index(1); }
+  std::unique_ptr<Config> Clone() const override {
+    return std::make_unique<PackedDownConfig>(*this);
+  }
+  bool requires_config_aware_provider() const override { return true; }
+  static constexpr size_t kTileRows = 16;
+  static constexpr size_t kMaxChannels = 8192;
+  static constexpr size_t Width(size_t channels) {
+    return ((channels + 255) / 256) * 256 + 4;
+  }
+  static void Prepare(Tensor source, Tensor storage, void* stream);
+};
+}  // namespace internal
+
+// Keep the dense key unchanged. A typed call and a plain call can have
+// identical shapes and the same explicit provider index.
+template <>
+struct CacheKeyBuilder<Linear> {
+  template <typename... Args>
+  detail::CacheKey operator()(const Config& config, const Args&... args) const {
+    if (dynamic_cast<const internal::PackedDownConfig*>(&config)) {
+      return detail::CacheKey::Build(config.implementation_index(), true,
+                                     args...);
+    }
+    return detail::CacheKey::Build(config.implementation_index(), args...);
+  }
+};
+
 }  // namespace infini::ops
 
 #endif
