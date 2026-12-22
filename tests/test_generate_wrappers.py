@@ -441,16 +441,18 @@ class Mul {
     text = module._generate_pybind11(operator)
 
     assert '#include "tuning.h"' in text
-    assert "std::size_t DefaultImplementationIndexForMul" in text
+    declarations, definitions = module._generate_generated_dispatch_entries(operator)
+    assert "std::size_t DefaultImplementationIndexForMul" in "\n".join(declarations)
+    assert "Mul::DefaultConfig(" not in text
     assert (
         "return ::infini::ops::Mul::DefaultConfig(dev_type).implementation_index();"
-    ) in text
+    ) in "\n".join(definitions)
     assert "detail::AutomaticDefault<::infini::ops::Mul>::value" not in text
     assert "return Config::kAutomaticImplementation;" not in text
     assert "return indices.front();" not in text
     assert (
         "config.set_implementation_index("
-        "DefaultImplementationIndexForMul(DeviceFromPybind11Handle(input).type()))"
+        "generated_dispatch::DefaultImplementationIndexForMul(DeviceFromPybind11Handle(input).type()))"
     ) in text
     assert "std::optional<std::size_t> implementation_index" in text
     assert (
@@ -458,7 +460,7 @@ class Mul {
         "      config.set_implementation_index(*implementation_index);\n"
         "    } else if (!TuningManager::Instance().IsEnabled()) {\n"
         "      config.set_implementation_index(\n"
-        "          DefaultImplementationIndexForMul("
+        "          generated_dispatch::DefaultImplementationIndexForMul("
         "converted_first_tensor.device().type()));\n"
         "    }"
     ) in text
@@ -1402,3 +1404,24 @@ def test_default_argument_scan_ignores_comment_examples(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(module, "_find_base_header", lambda name: header)
     assert module._find_params_with_defaults("sample") == {"alpha": "1.0f"}
+
+
+def test_moe_workspace_and_triton_config_coexist():
+    module = _load_generator_module()
+    op = module._OperatorExtractor()("moe_fused_dense")
+    jit = (
+        module._find_base_header(op.name).parents[1]
+        / "triton/ops/moe_fused_dense/jit.h"
+    )
+    operator = module._Operator(
+        op.name,
+        op.constructors,
+        op.calls,
+        implementations=[module._Implementation(jit, "triton")],
+    )
+    binding = module._generate_pybind11(operator)
+    assert binding.count('py::arg("workspace") = py::none()') == 2
+    assert 'py::arg("config") = py::none()' in binding
+    assert "handle.set_workspace(" in binding
+    assert "std::unique_ptr<Config> triton_config_ptr;" in binding
+    assert "if (triton_config_ptr)" in binding

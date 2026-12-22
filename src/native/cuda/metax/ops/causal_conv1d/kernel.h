@@ -39,7 +39,7 @@ template <typename T>
 __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
                        const void* cu, const void* initial,
                        const void* final_indices, T* out, T* final_state,
-                       Layout p) {
+                       Layout p, bool apply_silu) {
   const int request = blockIdx.x, channel = blockIdx.y;
   if (static_cast<size_t>(channel) >= p.channels || threadIdx.x != 0) return;
   int64_t begin = 0, end = static_cast<int64_t>(p.tokens);
@@ -77,7 +77,9 @@ __global__ void kernel(const T* qkv, const T* weight, T* state, const T* bias,
     const auto off = static_cast<ptrdiff_t>(batch) * p.strides[7][0] +
                      static_cast<ptrdiff_t>(begin + t) * p.strides[7][1] +
                      static_cast<ptrdiff_t>(channel) * p.strides[7][2];
-    out[off] = static_cast<T>(acc);
+    const T value = static_cast<T>(acc);
+    const float x = static_cast<float>(value);
+    out[off] = apply_silu ? static_cast<T>(x / (1.0f + expf(-x))) : value;
   }
   T* target = final_indices ? state : final_state;
   const int stride_index = final_indices ? 2 : 8;
@@ -107,11 +109,11 @@ class Operator<CausalConv1d, Device::Type::kMetax> : public CausalConv1d {
            const std::optional<Tensor> bias,
            const std::optional<Tensor> cu_seqlens,
            const std::optional<Tensor> initial_state_indices,
-           const std::optional<Tensor> final_state_indices, Tensor out,
-           std::optional<Tensor> final_conv_state)
+           const std::optional<Tensor> final_state_indices, bool apply_silu,
+           Tensor out, std::optional<Tensor> final_conv_state)
       : CausalConv1d(qkv, weight, conv_state, bias, cu_seqlens,
-                     initial_state_indices, final_state_indices, out,
-                     final_conv_state) {
+                     initial_state_indices, final_state_indices, apply_silu,
+                     out, final_conv_state) {
     if (weight.shape()[2] != 4 || conv_state.shape()[2] != 3)
       throw std::invalid_argument(
           "MetaX causal conv kernel requires K4 and state_len3");
@@ -137,7 +139,8 @@ class Operator<CausalConv1d, Device::Type::kMetax> : public CausalConv1d {
                   const std::optional<Tensor> bias,
                   const std::optional<Tensor> cu_seqlens,
                   const std::optional<Tensor> initial_state_indices,
-                  const std::optional<Tensor> final_state_indices, Tensor out,
+                  const std::optional<Tensor> final_state_indices,
+                  bool apply_silu, Tensor out,
                   std::optional<Tensor> final_conv_state) const override {
     const Views views{qkv,
                       weight,
@@ -159,13 +162,13 @@ class Operator<CausalConv1d, Device::Type::kMetax> : public CausalConv1d {
     if (!requests_ || !channels_) return;
     switch (dtype_) {
       case DataType::kFloat32:
-        launch<float>(views);
+        launch<float>(views, apply_silu);
         break;
       case DataType::kFloat16:
-        launch<half>(views);
+        launch<half>(views, apply_silu);
         break;
       case DataType::kBFloat16:
-        launch<__nv_bfloat16>(views);
+        launch<__nv_bfloat16>(views, apply_silu);
         break;
       default:
         throw std::invalid_argument("causal conv dtype unsupported");
@@ -175,7 +178,7 @@ class Operator<CausalConv1d, Device::Type::kMetax> : public CausalConv1d {
  private:
   metax_causal_conv1d_detail::Layout p_{};
   template <typename T>
-  void launch(const Views& v) const {
+  void launch(const Views& v, bool apply_silu) const {
     auto pointer = [&](size_t i) -> void* {
       return v[i] ? const_cast<void*>(v[i]->data()) : nullptr;
     };
@@ -188,7 +191,7 @@ class Operator<CausalConv1d, Device::Type::kMetax> : public CausalConv1d {
         static_cast<const T*>(pointer(0)), static_cast<const T*>(pointer(1)),
         static_cast<T*>(pointer(2)), static_cast<const T*>(pointer(3)),
         pointer(4), pointer(5), pointer(6), static_cast<T*>(pointer(7)),
-        static_cast<T*>(pointer(8)), p_);
+        static_cast<T*>(pointer(8)), p_, apply_silu);
   }
 };
 }  // namespace infini::ops

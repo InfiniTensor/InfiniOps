@@ -39,6 +39,26 @@ class CudaTopkSoftmax : public TopkSoftmax {
           using Input = TypeMapType<Backend::kDeviceType, ListGet<0>(list_tag)>;
           using Index = TypeMapType<Backend::kDeviceType, ListGet<1>(list_tag)>;
 
+          // A warp handles one token. Compare weights with floating-point
+          // tolerance.
+          if (topk_ <= 16 && num_experts_ <= 256 && !bias.has_value()) {
+            topk_softmax_detail::TopkSoftmaxWarpKernel<Backend::kDeviceType,
+                                                       Input, Index>
+                <<<static_cast<unsigned int>(num_tokens_), 32, 0, stream>>>(
+                    reinterpret_cast<const Input*>(gating_output.data()),
+                    bias ? reinterpret_cast<const float*>(bias->data())
+                         : nullptr,
+                    is_padding
+                        ? reinterpret_cast<const uint8_t*>(is_padding->data())
+                        : nullptr,
+                    reinterpret_cast<float*>(topk_weights.data()),
+                    reinterpret_cast<Index*>(topk_indices.data()),
+                    reinterpret_cast<int32_t*>(token_expert_indices.data()),
+                    static_cast<int32_t>(num_tokens_),
+                    static_cast<int32_t>(num_experts_),
+                    static_cast<int32_t>(topk_), renormalize_, 0.0f);
+            return;
+          }
           topk_softmax_detail::TopkSoftmaxKernel<
               kBlockSize, Backend::kDeviceType, Input, Index>
               <<<static_cast<unsigned int>(num_tokens_), kBlockSize, 0,

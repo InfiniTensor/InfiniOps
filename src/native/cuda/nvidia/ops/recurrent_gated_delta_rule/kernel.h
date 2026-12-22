@@ -38,6 +38,10 @@ class Operator<RecurrentGatedDeltaRule, Device::Type::kNvidia>
           "recurrent delta requires 256-thread CUDA blocks");
   }
 
+  // A single stream-ordered kernel launch; the state pool and the index
+  // tensors are read on the device, so replay uses the request's own slot.
+  // The caller must keep them alive for the graph's lifetime.
+  bool capture_safe() const override { return true; }
   Operator(const Tensor q, const Tensor k, const Tensor v, const Tensor g,
            const Tensor beta, Tensor initial_state, const Tensor cu_seqlens,
            const Tensor initial_slots, const Tensor final_slots,

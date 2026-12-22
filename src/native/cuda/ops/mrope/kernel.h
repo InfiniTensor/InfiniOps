@@ -7,6 +7,8 @@ template <class Backend>
 class CudaMrope : public Mrope {
  public:
   using Mrope::Mrope;
+  // One stream-ordered kernel launch with no host readback.
+  bool capture_safe() const override { return true; }
   void operator()(const Tensor q, const Tensor k, const Tensor cos,
                   const Tensor sin, const Tensor p, int head, int rot, int st,
                   int sh, int sw, bool interleaved, Tensor qo,
