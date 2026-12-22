@@ -295,7 +295,6 @@
 - nanmedian
 - nanquantile
 - nansum
-- narrow_copy
 - native_batch_norm
 - native_layer_norm
 - ne
@@ -367,8 +366,6 @@
 - slice_backward
 - slice_copy
 - slogdet
-- slow_conv3d
-- slow_conv3d_forward
 - slow_conv_transpose2d
 - slow_conv_transpose3d
 - smooth_l1_loss
@@ -484,11 +481,9 @@
 - where
 - xlogy
 - zeros
-- _add_relu
 - _addmm_activation
 - _batch_norm_with_update
 - _chunk_cat
-- _compute_linear_combination
 - _conv_depthwise2d
 - _convert_indices_from_coo_to_csr
 - _convert_indices_from_csr_to_coo
@@ -510,7 +505,6 @@
 - _slow_conv2d_forward
 - _softmax
 - _softmax_backward_data
-- _stack
 - _upsample_bicubic2d_aa
 - _upsample_bicubic2d_aa_backward
 - _upsample_bilinear2d_aa
@@ -557,7 +551,6 @@
 - pow_
 - random_
 - remainder_
-- set_
 - sub_
 - subtract_
 - true_divide_

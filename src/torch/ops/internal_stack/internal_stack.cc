@@ -1,4 +1,4 @@
-#include "torch/internal_stack/internal_stack.h"
+#include "torch/ops/internal_stack/internal_stack.h"
 
 #include "torch/instantiate.h"
 #include "torch/stream_guard.h"

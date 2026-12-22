@@ -1098,23 +1098,6 @@ if(WITH_TORCH)
         "${PROJECT_SOURCE_DIR}/generated/torch/*.cpp"
     )
 
-    # A source without its own declaration implements the generated slot.
-    # Keep independent slots (e.g. add) and respect the codegen allowlist.
-    foreach(_src IN LISTS TORCH_SOURCES)
-        if(_src MATCHES "/torch/ops/([^/]+)/([^/]+)\\.cc$" AND
-           CMAKE_MATCH_1 STREQUAL CMAKE_MATCH_2)
-            set(_op "${CMAKE_MATCH_1}")
-            if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/torch/ops/${_op}/${_op}.h")
-                set(_generated "${PROJECT_SOURCE_DIR}/generated/torch/${_op}/${_op}.cc")
-                if(_generated IN_LIST TORCH_SOURCES)
-                    list(REMOVE_ITEM TORCH_SOURCES "${_generated}")
-                else()
-                    list(REMOVE_ITEM TORCH_SOURCES "${_src}")
-                endif()
-            endif()
-        endif()
-    endforeach()
-
     foreach(_device IN LISTS DEVICE_LIST)
         file(GLOB_RECURSE _torch_device_sources CONFIGURE_DEPENDS
             "torch/${_device}/*.cc" "torch/${_device}/*.cpp")

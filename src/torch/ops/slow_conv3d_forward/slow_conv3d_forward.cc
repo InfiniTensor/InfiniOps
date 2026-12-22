@@ -1,4 +1,4 @@
-#include "torch/slow_conv3d_forward/slow_conv3d_forward.h"
+#include "torch/ops/slow_conv3d_forward/slow_conv3d_forward.h"
 
 #include "torch/instantiate.h"
 #include "torch/ops/slow_conv3d/conv3d.h"

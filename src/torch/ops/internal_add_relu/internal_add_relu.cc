@@ -1,4 +1,4 @@
-#include "torch/internal_add_relu/internal_add_relu.h"
+#include "torch/ops/internal_add_relu/internal_add_relu.h"
 
 #include "torch/instantiate.h"
 #include "torch/stream_guard.h"

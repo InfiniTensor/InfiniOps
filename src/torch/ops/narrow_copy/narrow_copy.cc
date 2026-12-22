@@ -1,4 +1,4 @@
-#include "torch/narrow_copy/narrow_copy.h"
+#include "torch/ops/narrow_copy/narrow_copy.h"
 
 #include "torch/instantiate.h"
 #include "torch/stream_guard.h"

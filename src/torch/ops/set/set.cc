@@ -1,4 +1,4 @@
-#include "torch/set/set.h"
+#include "torch/ops/set/set.h"
 
 #include "torch/instantiate.h"
 #include "torch/stream_guard.h"

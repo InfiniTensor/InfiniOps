@@ -1,4 +1,4 @@
-#include "torch/internal_compute_linear_combination/internal_compute_linear_combination.h"
+#include "torch/ops/internal_compute_linear_combination/internal_compute_linear_combination.h"
 
 #include "torch/instantiate.h"
 #include "torch/stream_guard.h"
