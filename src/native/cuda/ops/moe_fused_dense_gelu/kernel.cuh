@@ -157,13 +157,10 @@ __global__ void ApplyShuffleMulSumKernel(
 // Decode fast path for small token counts: one warp per (token-expert pair,
 // intermediate column) computes both gate and up dot products for one expert.
 template <Device::Type kDev, typename T>
-__global__ void DecodeGateUpGeluKernel(const T* __restrict__ hidden,
-                                       const T* __restrict__ w13,
-                                       const int* __restrict__ ids,
-                                       T* __restrict__ activated,
-                                       int num_tokens, int topk,
-                                       int hidden_size, int intermediate_size,
-                                       int num_experts) {
+__global__ void DecodeGateUpGeluKernel(
+    const T* __restrict__ hidden, const T* __restrict__ w13,
+    const int* __restrict__ ids, T* __restrict__ activated, int num_tokens,
+    int topk, int hidden_size, int intermediate_size, int num_experts) {
   const int lane = threadIdx.x & 31;
   const int idx = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
   const int total_pairs = num_tokens * topk;
@@ -196,8 +193,13 @@ __global__ void DecodeGateUpGeluKernel(const T* __restrict__ hidden,
     }
   }
   for (int offset = 16; offset > 0; offset >>= 1) {
-    sum_gate += __shfl_down_sync(0xffffffffu, sum_gate, offset);
-    sum_up += __shfl_down_sync(0xffffffffu, sum_up, offset);
+    if constexpr (kDev == Device::Type::kMars || kDev == Device::Type::kMetax) {
+      sum_gate += __shfl_down_sync(UINT64_MAX, sum_gate, offset, 32);
+      sum_up += __shfl_down_sync(UINT64_MAX, sum_up, offset, 32);
+    } else {
+      sum_gate += __shfl_down_sync(0xffffffffu, sum_gate, offset, 32);
+      sum_up += __shfl_down_sync(0xffffffffu, sum_up, offset, 32);
+    }
   }
   if (lane == 0) {
     const float gate = Caster<kDev>::template Cast<float>(
@@ -215,14 +217,11 @@ __global__ void DecodeGateUpGeluKernel(const T* __restrict__ hidden,
 // Weighted down-projection for the decode fast path: one warp computes one
 // output element across all top-k experts for a token.
 template <Device::Type kDev, typename T>
-__global__ void DecodeDownWeightedKernel(const T* __restrict__ activated,
-                                         const T* __restrict__ w2,
-                                         const float* __restrict__ weights,
-                                         const int* __restrict__ ids,
-                                         T* __restrict__ out,
-                                         int num_tokens, int topk,
-                                         int hidden_size, int intermediate_size,
-                                         int num_experts) {
+__global__ void DecodeDownWeightedKernel(
+    const T* __restrict__ activated, const T* __restrict__ w2,
+    const float* __restrict__ weights, const int* __restrict__ ids,
+    T* __restrict__ out, int num_tokens, int topk, int hidden_size,
+    int intermediate_size, int num_experts) {
   const int lane = threadIdx.x & 31;
   const int idx = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
   if (idx >= num_tokens * hidden_size) {
@@ -236,8 +235,8 @@ __global__ void DecodeDownWeightedKernel(const T* __restrict__ activated,
     const int expert = ids[pair];
     float local = 0.0f;
     if (expert >= 0 && expert < num_experts) {
-      const T* w_row =
-          w2 + (static_cast<size_t>(expert) * hidden_size + h) * intermediate_size;
+      const T* w_row = w2 + (static_cast<size_t>(expert) * hidden_size + h) *
+                                intermediate_size;
       const T* a_row =
           activated + static_cast<size_t>(pair) * intermediate_size;
       for (int i = lane; i < intermediate_size; i += 32) {
@@ -246,7 +245,12 @@ __global__ void DecodeDownWeightedKernel(const T* __restrict__ activated,
       }
     }
     for (int offset = 16; offset > 0; offset >>= 1) {
-      local += __shfl_down_sync(0xffffffffu, local, offset);
+      if constexpr (kDev == Device::Type::kMars ||
+                    kDev == Device::Type::kMetax) {
+        local += __shfl_down_sync(UINT64_MAX, local, offset, 32);
+      } else {
+        local += __shfl_down_sync(0xffffffffu, local, offset, 32);
+      }
     }
     if (lane == 0) {
       const float dot = Caster<kDev>::template Cast<float>(
