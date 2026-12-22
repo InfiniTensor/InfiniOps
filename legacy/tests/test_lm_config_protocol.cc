@@ -104,6 +104,20 @@ struct HostAdd {
 };
 
 void cpu_cases(Cases &cases) {
+#if __has_include(<infini/ops/compat/generated.h>)
+  cases.run("default_and_explicit_slot_cache_identity", [] {
+    const auto original = RmsNorm::DefaultConfig(Device::Type::kCpu);
+    auto pinned = original;
+    pinned.set_implementation_index(original.implementation_index());
+    check(original.is_product_default() && original.Clone()->is_product_default() &&
+              !pinned.is_product_default() && !Config{}.is_product_default(),
+          "lost selection intent on clone or explicit slot");
+    check(!(compat::legacy_configuration_key<RmsNorm>(original) ==
+            compat::legacy_configuration_key<RmsNorm>(pinned)) &&
+              !(compat::configuration_key(original) == compat::configuration_key(pinned)),
+          "explicit slot can reuse a tuned default");
+  });
+#endif
   cases.run("can_make_never_clones_configuration", [] {
     HostAdd values;
     auto ledger = std::make_shared<Ledger>();
@@ -466,7 +480,12 @@ int main(int argc, char **argv) {
     return 2;
 #endif
   }
-  const int expected_cases = std::string(argv[1]) == "cpu" ? 9 : 6;
+#if __has_include(<infini/ops/compat/generated.h>)
+  constexpr int cpu_count = 10;
+#else
+  constexpr int cpu_count = 9;
+#endif
+  const int expected_cases = std::string(argv[1]) == "cpu" ? cpu_count : 6;
   if (cases.passed + cases.failed != expected_cases) {
     std::cerr << "FAIL unexpected configuration protocol case count: expected "
               << expected_cases << ", observed " << cases.passed + cases.failed

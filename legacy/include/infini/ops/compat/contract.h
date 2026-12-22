@@ -281,6 +281,8 @@ template <class... T> Device arguments_device(const std::tuple<T...> &args) {
 }
 
 class SelectionConfiguration;
+// A null stream is valid in both paths. This tag is local to selection.
+enum class Preparation { Other, CachedCall, Object };
 // Ordinary SDK attributes own a complete immutable virtual Clone. The pinned
 // legacy selection scope borrows only synchronously; every copy/move detaches
 // into an exact known value snapshot or an explicit opaque legacy-only value.
@@ -327,6 +329,7 @@ struct Configuration {
     return *value;
   }
   bool strict_snapshot_available() const { return borrowed_ || bool(value); }
+  Preparation preparation() const { return preparation_; }
   bool report_provider_rejection() const { return report_provider_rejection_; }
   bool operator==(const Configuration &other) const {
     if (opaque_ || other.opaque_)
@@ -344,15 +347,18 @@ private:
   // Only the stack selection scope may omit a reason. Owning copies and
   // moves default to ordinary diagnostic behavior.
   bool report_provider_rejection_ = true;
+  Preparation preparation_ = Preparation::Other;
 };
 class SelectionConfiguration {
 public:
   enum class ProviderRejection { Report, Discard };
   SelectionConfiguration(
       const Config &config, bool pinned,
-      ProviderRejection rejection = ProviderRejection::Report)
+      ProviderRejection rejection = ProviderRejection::Report,
+      Preparation preparation = Preparation::Other)
       : attrs_(pinned ? Configuration(Configuration::Borrow{}, config)
                       : Configuration(config)) {
+    attrs_.preparation_ = preparation;
     attrs_.report_provider_rejection_ = rejection == ProviderRejection::Report;
   }
   SelectionConfiguration(const SelectionConfiguration &) = delete;
@@ -549,7 +555,8 @@ std::unique_ptr<Operator<Key>> make(const Config &config,
       config, legacy_configuration_qualified<Contract>(
                   registry, ctx.device.type(), config.implementation_index()) ||
                   !compat::LegacyRegistry::has_route<Contract>(
-                      registry, ctx.device.type(), config.implementation_index()));
+                      registry, ctx.device.type(), config.implementation_index()),
+      SelectionConfiguration::ProviderRejection::Report, Preparation::Object);
   const auto &attrs = selection.attrs();
   if constexpr (HasMatchingLegacyOwner<Contract, Operator<Key>>::value) {
     return compat::LegacyRegistry::owner<Contract>(
@@ -738,7 +745,8 @@ void call(const Handle &handle, const Config &config,
     const SelectionConfiguration selection(
         config,
         pinned || !compat::LegacyRegistry::has_route<Contract>(
-                      registry, ctx.device.type(), config.implementation_index()));
+                      registry, ctx.device.type(), config.implementation_index()),
+        SelectionConfiguration::ProviderRejection::Report, Preparation::CachedCall);
     const auto &attrs = selection.attrs();
     // A cold Call still owns the ordinary complete strict Plan. Only the
     // duplicate selection/support pass and transient Policy ID are removed.

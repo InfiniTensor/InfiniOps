@@ -20,9 +20,10 @@ inline bool bounded_grid(const Geometry &geometry, std::size_t key_heads) {
 }
 
 inline bool block_capable(int device) {
-  cudaDeviceProp property{};
-  return cudaGetDeviceProperties(&property, device) == cudaSuccess &&
-         property.maxThreadsPerBlock >= 256;
+  // Also queried during rebinding. Fetch only the launch constraint.
+  int threads = 0;
+  return cudaDeviceGetAttribute(&threads, cudaDevAttrMaxThreadsPerBlock, device) == cudaSuccess &&
+         threads >= 256;
 }
 
 // Public contract validation precedes these platform-specific restrictions.

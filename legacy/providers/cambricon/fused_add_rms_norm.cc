@@ -5,7 +5,8 @@
 namespace infini::ops {
 
 template <>
-class Operator<FusedAddRmsNorm, Device::Type::kCambricon> : public FusedAddRmsNorm {
+class Operator<FusedAddRmsNorm, Device::Type::kCambricon> : public FusedAddRmsNorm
+{
 public:
   using FusedAddRmsNorm::FusedAddRmsNorm;
 

@@ -5,7 +5,8 @@
 namespace infini::ops {
 
 template <>
-class Operator<SiluAndMul, Device::Type::kAscend> : public SiluAndMul {
+class Operator<SiluAndMul, Device::Type::kAscend> : public SiluAndMul
+{
 public:
   Operator(const Tensor input, Tensor out) : SiluAndMul(input, out), submission_(input, out) {}
 

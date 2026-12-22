@@ -12,3 +12,8 @@ infiniops_add_provider_package(NAME nvidia_cuda_fused_add_rms_norm ROOT "${CMAKE
   REQUIRES_CONTRACTS normalization/fused_add_rms_norm
   SOURCES fused_add_rms_norm.cu LANGUAGES CXX CUDA
   INCLUDE_DIRS "${_fused_rms_native}" LINK_LIBRARIES CUDA::cudart)
+
+if(INFINIOPS_ENABLE_TUNING)
+  set_property(TARGET infiniops_package_nvidia_cuda_fused_add_rms_norm PROPERTY INFINIOPS_TUNING_TARGET ../../tuning_target.h)
+  set_property(TARGET infiniops_package_nvidia_cuda_fused_add_rms_norm PROPERTY INFINIOPS_TUNING_CAPTURE ON)
+endif()

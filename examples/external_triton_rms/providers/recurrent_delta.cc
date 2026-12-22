@@ -48,6 +48,8 @@ Support qualify(const Context &context, const Contract::Args &args,
       (width != 64 && width != 128) || args.v.size(3) != width ||
       precision_index(args.q.dtype()) < 0 || precision_index(args.g.dtype()) < 0)
     return Support::No("Triton recurrent delta requires NVIDIA T1 and Dk=Dv64/128");
+  if (args.q.size(0) && !triton_cuda_aot::compatible(context.device, external_triton_delta::capability))
+    return Support::No("AOT image requires a matching primary context");
   constexpr auto limit = std::size_t(std::numeric_limits<std::int32_t>::max());
   if (heads > limit / width || batch > limit / (heads * width))
     return Support::No("Triton recurrent delta launch grid exceeds int32");

@@ -54,6 +54,7 @@ add_library(cambricon_pilot_kernel STATIC ${_pilot_objects})
 set_target_properties(cambricon_pilot_kernel PROPERTIES LINKER_LANGUAGE CXX)
 find_library(_pilot_cnnl NAMES cnnl HINTS "${_pilot_neuware}/lib64" NO_DEFAULT_PATH REQUIRED)
 infiniops_add_provider_package(NAME cambricon_pilot ROOT "${CMAKE_CURRENT_LIST_DIR}"
+
   SOURCES "${_pilot_legacy_activations}" "${_pilot_legacy_silu}" "${_pilot_legacy}/add.cc"
   "${_pilot_legacy}/argmax.cc"
   "${_pilot_legacy}/softmax.cc"
@@ -70,6 +71,10 @@ infiniops_add_provider_package(NAME cambricon_pilot ROOT "${CMAKE_CURRENT_LIST_D
   "${_pilot_legacy}/embedding.cc"
   LANGUAGES CXX INCLUDE_DIRS "${_pilot_neuware}/include" "${_pilot_native}"
   LINK_LIBRARIES cambricon_pilot_kernel "${_pilot_neuware}/lib64/libcnrt.so" "${_pilot_cnnl}")
+if(INFINIOPS_ENABLE_TUNING)
+  set_property(TARGET infiniops_package_cambricon_pilot APPEND PROPERTY
+    INFINIOPS_LEGACY_TUNING_CONTRACTS normalization/fused_add_rms_norm)
+endif()
 target_include_directories(infiniops_package_cambricon_pilot PRIVATE
   "${PROJECT_BINARY_DIR}/generated/compat/include")
 target_compile_definitions(infiniops_package_cambricon_pilot PRIVATE WITH_CAMBRICON=1)

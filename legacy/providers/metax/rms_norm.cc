@@ -12,7 +12,8 @@
 namespace {
 using namespace infini::ops;
 constexpr auto device = Device::Type::kMetax;
-using NativeRms = compat::LegacyCudaRmsNorm<Runtime<device>>;
+using FrozenRms = compat::LegacyCudaRmsNorm<Runtime<device>>;
+using NativeRms = FrozenRms;
 
 void register_rms_norm(sdk::Registry &registry) {
   constexpr char id[] = "pilot.metax.rms_norm.0";

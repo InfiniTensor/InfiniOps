@@ -74,12 +74,12 @@ void submit_rms_norm(typename Backend::Stream stream, const Tensor &input,
 template <class Backend, bool FrozenNative = false>
 class RmsNormSubmission {
 public:
-  RmsNormSubmission(const Tensor &input, const Tensor &out) {
+  RmsNormSubmission(const Tensor &input, const Tensor &out, int block = 0) {
     const auto heads = out.ndim() == 3 ? out.size(1) : 1;
     const auto rows = out.numel() ? static_cast<std::uint32_t>(out.size(0) * heads) : 0;
     launch_ = {static_cast<std::size_t>(heads), static_cast<std::size_t>(out.size(-1)), rows,
                input.stride(0), input.stride(1), out.stride(0), out.stride(1),
-               rows ? RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize() : 0};
+               rows ? (block ? block : RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize()) : 0};
   }
 
   // A compatibility adapter may supply the layout already normalized by its

@@ -17,15 +17,50 @@ inline void check(CUresult result, const char *operation) {
                            (name ? name : std::to_string(result)));
 }
 
+// Check the image before selection. Only cache immutable facts about a
+// driver-assigned context ID, never a stream, allocation, or executable.
+inline bool compatible(infini::ops::Device device, unsigned capability) {
+  CUcontext current{};
+  unsigned long long id{};
+  if (cuCtxGetCurrent(&current) != CUDA_SUCCESS || !current ||
+      cuCtxGetId(current, &id) != CUDA_SUCCESS)
+    return false;
+  struct Facts {
+    unsigned long long id;
+    CUdevice device;
+    unsigned capability;
+  };
+  static thread_local Facts last{};
+  if (!last.capability || last.id != id) {
+    CUdevice ordinal;
+    int major, minor, active;
+    unsigned flags;
+    if (cuCtxGetDevice(&ordinal) != CUDA_SUCCESS ||
+        cuDeviceGetAttribute(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, ordinal) != CUDA_SUCCESS ||
+        cuDeviceGetAttribute(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, ordinal) != CUDA_SUCCESS ||
+        cuDevicePrimaryCtxGetState(ordinal, &flags, &active) != CUDA_SUCCESS || !active)
+      return false;
+    CUcontext primary{};
+    if (cuDevicePrimaryCtxRetain(&primary, ordinal) != CUDA_SUCCESS)
+      return false;
+    if (cuDevicePrimaryCtxRelease(ordinal) != CUDA_SUCCESS || primary != current)
+      return false;
+    last = {id, ordinal, static_cast<unsigned>(10 * major + minor)};
+  }
+  return last.device == device.index() && last.capability == capability;
+}
+
 struct Binding {
   CUcontext context{};
   CUfunction function{};
+  unsigned long long context_id{};
 
   void launch(CUstream stream, unsigned blocks, unsigned threads,
               unsigned shared, void **parameters) const {
     CUcontext current = nullptr;
     check(cuCtxGetCurrent(&current), "query launch CUDA context");
-    if (current != context)
+    unsigned long long id{};
+    if (current != context || cuCtxGetId(current, &id) != CUDA_SUCCESS || id != context_id)
       throw std::invalid_argument("Triton launch context differs from prepare");
     check(cuLaunchKernel(function, blocks, 1, 1, threads, 1, 1, shared,
                          stream, parameters, nullptr), "launch Triton AOT kernel");
@@ -46,13 +81,15 @@ inline Binding prepare(infini::ops::Device device, const unsigned char *image,
   // Device modules live with the process. A graph can outlive the plan
   // that supplied its kernel function. Keep one primary-context retain
   // per loaded bundle so launch and replay remain valid after plan teardown.
+  unsigned long long id{};
+  check(cuCtxGetId(current, &id), "query CUDA context identity");
   static std::mutex lock;
-  static std::map<CUcontext, std::map<const unsigned char *, CUfunction>> loaded;
+  static std::map<unsigned long long, std::map<const unsigned char *, CUfunction>> loaded;
   std::lock_guard<std::mutex> guard(lock);
-  auto &functions = loaded[current];
+  auto &functions = loaded[id];
   auto existing = functions.find(image);
   if (existing != functions.end())
-    return {current, existing->second};
+    return {current, existing->second, id};
 
   int major, minor;
   check(cuDeviceGetAttribute(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, ordinal),
@@ -78,6 +115,6 @@ inline Binding prepare(infini::ops::Device device, const unsigned char *image,
     cuDevicePrimaryCtxRelease(ordinal);
     throw;
   }
-  return {current, function};
+  return {current, function, id};
 }
 } // namespace triton_cuda_aot

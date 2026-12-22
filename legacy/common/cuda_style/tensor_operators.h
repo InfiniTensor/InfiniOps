@@ -25,7 +25,7 @@ private:
   cuda_style::AddSubmission<Backend> submission_;
 };
 
-template <class Backend> class LegacyCudaRmsNorm final : public RmsNorm {
+template <class Backend> class LegacyCudaRmsNorm : public RmsNorm {
 public:
   LegacyCudaRmsNorm(Tensor input, Tensor weight, float eps, Tensor out)
       : RmsNorm(input, weight, eps, out), submission_(frozen_layout()) {}

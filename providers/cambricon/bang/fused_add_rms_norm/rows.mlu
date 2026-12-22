@@ -1,0 +1,40 @@
+#include "rows.h"
+#include "native/cambricon/ops/fused_add_rms_norm/kernel.h"
+
+namespace infini::ops::cambricon {
+namespace {
+// The eligible FP32 row is one complete reduction tile. Keep the residual
+// live through the normalization instead of reading it back from GDRAM.
+__mlu_global__ void resident_rows(float *input, float *residual, const float *weight,
+                                  size_t rows, size_t width, float epsilon) {
+  constexpr size_t reduction = reduce::batch_size;
+  __nram__ float storage[3 * kResidentRmsWidth + reduction];
+  static_assert(sizeof(storage) <= NRAM_MAX_SIZE);
+  static_assert(128 % reduction == 0 && 128 >= 4 * reduction);
+  float *x = storage + reduction;
+  float *r = x + width;
+  float *w = r + width;
+  for (size_t i = taskId; i < rows; i += taskDim) {
+    if (i == taskId)
+      __memcpy(w, weight, width * sizeof(float), GDRAM2NRAM);
+    __memcpy(x, input + i * width, width * sizeof(float), GDRAM2NRAM);
+    __memcpy(r, residual + i * width, width * sizeof(float), GDRAM2NRAM);
+    __bang_add(r, x, r, width);
+    __memcpy(residual + i * width, r, width * sizeof(float), NRAM2GDRAM);
+    __bang_mul(x, r, r, width);
+    reduce::SumInternal(storage, x, width);
+    const float scale = 1.0f / sqrtf(storage[0] / static_cast<float>(width) + epsilon);
+    __bang_mul(x, r, w, width);
+    __bang_mul_scalar(x, x, scale, width);
+    __memcpy(input + i * width, x, width * sizeof(float), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+cnrtRet_t launch_resident_rms(cnrtDim3_t dim, cnrtFunctionType_t type, cnrtQueue_t stream, float *input,
+                              float *residual, const float *weight, size_t rows,
+                              size_t width, float epsilon) {
+  resident_rows<<<dim, type, stream>>>(input, residual, weight, rows, width, epsilon);
+  return cnrtGetLastError();
+}
+} // namespace infini::ops::cambricon

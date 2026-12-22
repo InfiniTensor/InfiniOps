@@ -54,6 +54,8 @@ sdk::Provider<Contract> descriptor() {
             args.weight.dtype() != DataType::kFloat32 ||
             args.out.dtype() != DataType::kFloat32)
           return Support::No("external RMS package implements NVIDIA float32 only");
+        if (args.input.numel() && !triton_cuda_aot::compatible(context.device, kCapability))
+          return Support::No("AOT image requires a matching primary context");
         const auto heads = args.input.ndim() == 3 ? args.input.size(1) : 1;
         constexpr auto limit = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
         if (args.input.size(-1) > kBlock || heads > limit ||

@@ -1,0 +1,9 @@
+// Generated once per selected package. Vendor headers remain package-private.
+#include "selection.h"
+#include "@_root@/@_platform@"
+@_headers@
+namespace infini::ops::sdk {
+INFINIOPS_INTERNAL void attach_@_target@(Registry &registry) {
+  using namespace ::infini::ops::selection;
+@_body@}
+} // namespace infini::ops::sdk

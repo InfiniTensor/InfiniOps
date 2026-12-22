@@ -59,6 +59,15 @@ infiniops_add_provider_package(NAME hygon_pilot ROOT "${CMAKE_CURRENT_LIST_DIR}"
   LINK_LIBRARIES "${_hygon_dtk_cudart}" "${_hygon_dtk_cublas}")
 target_include_directories(infiniops_package_hygon_pilot PRIVATE
   "${PROJECT_BINARY_DIR}/generated/compat/include")
+if(INFINIOPS_ENABLE_TUNING)
+  set_property(TARGET infiniops_package_hygon_pilot APPEND PROPERTY
+    INFINIOPS_LEGACY_TUNING_CONTRACTS normalization/rms_norm)
+  if(INFINIOPS_HYGON_LM_PRIMITIVES)
+    set_property(TARGET infiniops_package_hygon_pilot APPEND PROPERTY
+      INFINIOPS_LEGACY_TUNING_CONTRACTS normalization/fused_add_rms_norm)
+  endif()
+  target_include_directories(infiniops_package_hygon_pilot PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+endif()
 infiniops_hygon_dtk_device_code(infiniops_package_hygon_pilot)
 target_compile_definitions(infiniops_package_hygon_pilot PRIVATE WITH_HYGON=1)
 function(_infiniops_attach_pilot_hygon name pinned_source)

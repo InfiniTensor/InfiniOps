@@ -91,6 +91,27 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/include/infini/ops/experimental/tuning_snapshot
   target_link_libraries(infiniops_tuning_snapshot PRIVATE InfiniRT::infinirt)
   add_test(NAME experimental_tuning_snapshot COMMAND infiniops_tuning_snapshot)
 endif()
+if(TARGET infiniops_output_layout AND EXISTS "${PROJECT_SOURCE_DIR}/tools/tuning/search.h"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/tools/tuning/reuse.h"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/tools/generate_tuning_codec.py")
+  set(_add_key "${CMAKE_CURRENT_BINARY_DIR}/test-tuning/add_key.h")
+  set(_manifest "${_generated}/include/infini/ops/contracts/add.contract.json")
+  add_custom_command(OUTPUT "${_add_key}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/test-tuning"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/generate_tuning_codec.py"
+      "${_manifest}" "${_add_key}"
+    DEPENDS "${_manifest}" tools/generate_tuning_codec.py tools/generate_contracts.py
+      tools/device_catalog.py tools/device_catalog.json VERBATIM)
+  add_executable(infiniops_tuning_search tests/test_tuning_search.cc "${_add_key}")
+  target_include_directories(infiniops_tuning_search PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/test-tuning")
+  target_link_libraries(infiniops_tuning_search PRIVATE InfiniOps::infiniops)
+  add_test(NAME experimental_tuning_search COMMAND infiniops_tuning_search)
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/examples/offline_selection/test_run.py"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/examples/offline_selection/run.py")
+  add_test(NAME offline_suggestion_log COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/examples/offline_selection/test_run.py")
+endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/tools/generate_tuning_codec.py"
    AND EXISTS "${PROJECT_SOURCE_DIR}/tests/test_tuning_codec.py")
   add_test(NAME experimental_tuning_codec COMMAND "${Python3_EXECUTABLE}" -B

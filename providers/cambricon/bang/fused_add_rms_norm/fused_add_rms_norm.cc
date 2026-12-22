@@ -2,7 +2,12 @@
 
 #include "submission.h"
 
+#include <algorithm>
 #include <limits>
+
+#ifdef INFINIOPS_MLU_RMS_VARIANTS
+#include "rows.h"
+#endif
 
 namespace {
 using namespace infini::ops;
@@ -48,6 +53,53 @@ private:
   cambricon::FusedAddRmsNormSubmission submission_;
 };
 
+#ifdef INFINIOPS_MLU_RMS_VARIANTS
+Support resident_support(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+  if (!supports(ctx, a, attrs) || a.input.dtype() != DataType::kFloat32 ||
+      !a.weight || !a.input.IsContiguous() || !a.residual.IsContiguous() ||
+      !a.weight->IsContiguous() || !a.input.numel() || a.input.size(-1) % 128 ||
+      a.input.size(-1) > cambricon::kResidentRmsWidth)
+    return Support::No("resident BANG RMS requires dense weighted FP32 rows in aligned NRAM tiles");
+  int current = -1;
+  if (cnrtGetDevice(&current) != cnrtSuccess || current != ctx.device.index())
+    return Support::No("wrong MLU device");
+  return Support::Yes();
+}
+
+class ResidentRows final : public sdk::Kernel<Contract> {
+public:
+  ResidentRows(Device device, std::size_t rows, bool block)
+      : type_(block ? cnrtFuncTypeBlock : cnrtFuncTypeUnion1) {
+    int cores = 0, clusters = 0;
+    if (cnrtDeviceGetAttribute(&cores, cnrtAttrMcorePerCluster, device.index()) != cnrtSuccess ||
+        cnrtDeviceGetAttribute(&clusters, cnrtAttrClusterCount, device.index()) != cnrtSuccess ||
+        cores <= 0 || clusters <= 0)
+      throw std::runtime_error("invalid BANG cluster geometry");
+    dim_.x = block ? std::min(rows, std::size_t(cores) * clusters) : cores;
+    dim_.y = block ? 1 : clusters;
+    dim_.z = 1;
+  }
+
+  void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
+    int current = -1;
+    if (cnrtGetDevice(&current) != cnrtSuccess || current != ctx.device.index() ||
+        cnrtGetLastError() != cnrtSuccess)
+      throw std::runtime_error("BANG resident RMS device or prior error");
+    const auto width = a.input.size(-1);
+    if (cambricon::launch_resident_rms(dim_, type_, static_cast<cnrtQueue_t>(ctx.stream),
+          static_cast<float *>(const_cast<void *>(a.input.data())),
+          static_cast<float *>(const_cast<void *>(a.residual.data())),
+          static_cast<const float *>(a.weight->data()), a.input.numel() / width,
+          width, attrs.epsilon) != cnrtSuccess)
+      throw std::runtime_error("BANG resident RMS launch failed");
+  }
+
+private:
+  cnrtFunctionType_t type_;
+  cnrtDim3_t dim_{};
+};
+#endif
+
 void register_fused_add_rms_norm(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.fused_add_rms_norm.0:") + Contract::hash;
   registry.add<Contract>({
@@ -56,6 +108,18 @@ void register_fused_add_rms_norm(sdk::Registry &registry) {
         return std::make_unique<FusedAddRmsNormKernel>(args);
       }, device});
   registry.set_default<Contract>(device, id);
+#ifdef INFINIOPS_MLU_RMS_VARIANTS
+  for (bool block : {true, false}) {
+    const std::string name = block ? "cambricon.bang.fused_add_rms_norm.resident.block"
+                                    : "cambricon.bang.fused_add_rms_norm.resident.all";
+    registry.add<Contract>({
+        name, Contract::hash, resident_support,
+        [block](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
+          const auto rows = args.input.numel() / args.input.size(-1);
+          return std::make_unique<ResidentRows>(ctx.device, rows, block);
+        }, device});
+  }
+#endif
 }
 } // namespace
 

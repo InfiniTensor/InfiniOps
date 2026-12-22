@@ -69,6 +69,12 @@ else()
     "${ASCEND_PILOT_CANN}/lib64/libnnopbase.so" "${ASCEND_PILOT_CANN}/lib64/libopapi.so"
     ${CMAKE_DL_LIBS})
 endif()
+option(ASCEND_PILOT_TUNED_SILU "Enable offline AscendC BF16 SiLU alternatives on 910B2C" OFF)
+if(ASCEND_PILOT_TUNED_SILU)
+  if(NOT INFINIOPS_ENABLE_TUNING)
+    message(FATAL_ERROR "ASCEND_PILOT_TUNED_SILU requires INFINIOPS_ENABLE_TUNING")
+  endif()
+endif()
 infiniops_add_provider_package(NAME ascend_pilot
   ROOT "${CMAKE_CURRENT_LIST_DIR}" LANGUAGES CXX SOURCES ${_pilot_sources}
   INCLUDE_DIRS "${PROJECT_BINARY_DIR}/generated/compat/include" "${_pilot_native}"
@@ -115,6 +121,13 @@ if(InfiniRT_WITH_ASCEND)
   _infiniops_attach_ascend_provider(ascend_aclnn_pointwise aclnn/pointwise POINTWISE)
   _infiniops_attach_ascend_provider(ascend_aclnn_rms_norm aclnn/rms_norm RMS)
   _infiniops_attach_ascend_provider(ascend_aclnn_silu_and_mul aclnn/silu_and_mul SILU)
+  if(ASCEND_PILOT_TUNED_SILU)
+    _infiniops_attach_ascend_provider(ascend_ascendc_silu ascendc/silu_and_mul PACKED_SILU)
+    target_compile_definitions(infiniops_package_ascend_aclnn_silu_and_mul PRIVATE
+      INFINIOPS_ASCEND_PACKED_SILU_BATCHED=1)
+    set_property(TARGET infiniops_package_ascend_pilot APPEND PROPERTY
+      INFINIOPS_LEGACY_TUNING_CONTRACTS activation/silu_and_mul)
+  endif()
   _infiniops_attach_ascend_provider(ascend_aclnn_softmax aclnn/softmax SOFTMAX)
   _infiniops_attach_ascend_provider(ascend_aclnn_triangular aclnn/triangular TRIANGULAR)
 endif()

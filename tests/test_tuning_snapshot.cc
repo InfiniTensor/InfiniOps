@@ -1,4 +1,4 @@
-#include <infini/ops/experimental/tuning_snapshot.h>
+#include <infini/ops/experimental/session.h>
 
 #include <iostream>
 
@@ -35,13 +35,18 @@ template <int Operation> struct Contract {
   using Args = int;
   using Attrs = int;
   using Metadata = Shape;
+  static inline int prepared_checks = 0;
+  static inline int snapshots = 0;
 
   static Metadata metadata(int extent) {
+    ++snapshots;
     if (extent <= 0)
       throw std::logic_error("metadata attempted on malformed arguments");
     return {extent};
   }
-  static Support validate(const Context &, int extent, int, bool) {
+  static Support validate(const Context &, int extent, int, bool execution) {
+    if (!execution)
+      ++prepared_checks;
     return extent > 0 ? Support::Yes() : Support::No("invalid extent");
   }
 };
@@ -55,11 +60,15 @@ struct Calls {
   int unsupported = 0;
   bool prepare_fails = false;
   bool run_fails = false;
+  bool captures = false;
+  std::size_t scratch = 0;
 };
 
 template <class Op> struct Kernel final : sdk::Kernel<Op> {
   Calls &calls;
   explicit Kernel(Calls &value) : calls(value) {}
+  bool capture_safe() const override { return calls.captures; }
+  std::size_t workspace_size_in_bytes() const override { return calls.scratch; }
   void execute(const Context &, const int &, const int &) override {
     ++calls.runs;
     if (calls.run_fails)
@@ -68,8 +77,10 @@ template <class Op> struct Kernel final : sdk::Kernel<Op> {
 };
 
 template <class Op>
-void add(sdk::Registry &registry, const char *id, Calls &calls) {
+void add(sdk::Registry &registry, const char *id, Calls &calls,
+         std::optional<Device::Type> device = {}) {
   sdk::Provider<Op> provider;
+  provider.device = device;
   provider.id = id;
   provider.contract_hash = Op::hash;
   provider.supports = [&calls](const Context &, int extent, int) {
@@ -84,6 +95,130 @@ void add(sdk::Registry &registry, const char *id, Calls &calls) {
     return std::make_unique<Kernel<Op>>(calls);
   };
   registry.add(std::move(provider));
+}
+
+int drains = 0;
+void drain(const Context &) noexcept { ++drains; }
+
+void test_session() {
+  using namespace tuning;
+  const auto cpu = Device::Type::kCpu;
+  const Context ctx(Device(cpu, 0));
+  Calls original, candidate, alternative;
+  sdk::Registry registry;
+  add<First>(registry, "original", original, cpu);
+  add<First>(registry, "tuned", candidate, cpu);
+  add<Second>(registry, "only", alternative, cpu);
+  rejects<std::invalid_argument>([&] { registry.freeze_with_candidates({"typo"}); },
+                                 "unknown alternative provider: typo");
+  registry.freeze_with_candidates({"tuned", "only"});
+  require(registry.prepare<First>(ctx, 1, 0).provider_id() == "original" &&
+              !registry.can_prepare<Second>(ctx, 1, 0),
+          "alternatives changed inferred defaults");
+  sdk::Registry mixed;
+  add<First>(mixed, "portable", original);
+  add<First>(mixed, "specialized", candidate, cpu);
+  mixed.freeze_with_candidates({"specialized"});
+  require(mixed.prepare<First>(ctx, 1, 0).provider_id() == "portable",
+          "specialized alternative shadowed the portable default");
+  const DeviceTarget target{ctx.device, "rt", "arch", "device", 1, {}};
+  const MeasurementProfile hot{Lifetime::Retained, Objective::Latency, 5, 1};
+  const MeasurementProfile fresh{Lifetime::PerCall, Objective::Latency, 5, 1};
+  const auto scope = hot.scope(target, "sdk", ExecutionMode::Eager, 8);
+  const auto cold = fresh.scope(target, "sdk", ExecutionMode::Eager, 8);
+  require(!(scope == cold), "measurement regimes collapsed");
+  rejects<std::invalid_argument>([&] {
+    hot.scope(target, "sdk", ExecutionMode::DeviceGraph, 8);
+  }, "inconsistent measurement scope");
+  {
+    sdk::Registry composed;
+    composed.add_composed<First>("composed", cpu,
+        [](const Context &, int, int) { return Support::Yes(); },
+        [](const auto &, const Context &, int, int) { return Support::Yes(); },
+        [&](const auto &, const Context &, int, int) { return std::make_unique<Kernel<First>>(original); });
+    add<First>(composed, "other", alternative, cpu);
+    composed.freeze_with_candidates({"other"});
+    SnapshotPublication pub(composed, scope);
+    SelectionSnapshot::Builder rules(composed, scope);
+    require(!rules.add_for_target<First>(composed, hot.deployment_id("sdk"), target, ctx,
+        1, 0, {QualifiedImage{"other", cpu, "rt", "arch", {}, 0, false}}),
+        "composition admitted for detached replacement");
+    rules.add_qualified<First>(ctx.device, {1}, 0, {"other"});
+    require(pub.publish(0, {1, std::move(rules).finish()}), "publish failed");
+    SelectionSession check(composed, scope, drain, &pub);
+    require(check.probe<First>(ctx, 1, 0).route == Route::Product &&
+            check.prepare<First>(ctx, 1, 0).provider_id() == "composed",
+            "probe and prepare disagree on composed default");
+  }
+  SnapshotPublication publication(registry, scope);
+  SelectionSnapshot::Builder b(registry, scope);
+  b.add_qualified<First>(ctx.device, {1}, 0, {"tuned"});
+  auto snapshot = std::move(b).finish();
+  require(publication.publish(0, {1, snapshot}), "publish failed");
+  SelectionSession live(registry, scope, drain, &publication);
+  require(!live.probe<Second>(ctx, 1, 0, {}, {"only"}).eligible,
+          "an arbitrary provider expanded coverage as a decomposition");
+  SelectionSession mismatch(registry, cold, drain, &publication);
+  require(mismatch.prepare<First>(ctx, 1, 0).provider_id() == "original",
+          "another measurement regime used");
+  const int before = candidate.supports;
+  require(live.probe<First>(ctx, 1, 0).route == Route::Tuned &&
+              candidate.supports == before + 1 && !candidate.prepares,
+          "probe should check the candidate once without preparing it");
+  require(live.prepare<First>(ctx, 2, 0).provider_id() == "original" &&
+              live.prepare<First>(ctx, 1, 0, {"original"}).provider_id() == "original",
+          "miss or explicit override changed");
+  First::prepared_checks = First::snapshots = 0;
+  const int original_supports = original.supports;
+  const int tuned_supports = candidate.supports;
+  auto plan = live.prepare<First>(ctx, 1, 0);
+  require(First::prepared_checks == 1 && First::snapshots == 1 &&
+              original.supports == original_supports + 1 &&
+              candidate.supports == tuned_supports + 1,
+          "automatic preparation repeated validation, metadata or provider checks");
+  auto empty = SelectionSnapshot::Builder(registry, scope).finish();
+  require(publication.publish(1, {2, empty}) && !publication.publish(1, {3, snapshot}),
+          "invalid publication ordering");
+  SelectionSession next(registry, scope, drain, &publication);
+  require(live.generation() == 1 && next.generation() == 2 &&
+              next.prepare<First>(ctx, 1, 0).provider_id() == "original" &&
+              live.prepare<First>(ctx, 1, 0).provider_id() == "tuned",
+          "request did not pin the snapshot");
+  const int baseline_checks = original.supports;
+  const int prepares = candidate.prepares;
+  for (int i = 0; i < 100; ++i)
+    plan.call(ctx, 1);
+  require(candidate.runs == 100 && candidate.prepares == prepares &&
+              original.supports == baseline_checks + 100, "hot calls must check original eligibility");
+  candidate.scratch = 9;
+  const auto fallback_count = original.prepares;
+  rejects<std::invalid_argument>([&] { live.prepare<First>(ctx, 1, 0); },
+                                 "prepared plan exceeds workspace budget");
+  require(original.prepares == fallback_count, "rejected plan retried");
+  candidate.scratch = 0;
+  const Scope graph{"test", ExecutionMode::DeviceGraph, 8};
+  SelectionSession fixed(registry, graph, drain);
+  rejects<std::invalid_argument>([&] { fixed.prepare<First>(ctx, 1, 0); },
+                                 "prepared plan cannot be captured");
+  rejects<std::invalid_argument>([&] { fixed.prepare<First>(ctx, 1, 0, {"tuned"}); },
+                                 "prepared plan cannot be captured");
+  require(drains == 3, "rejected plans must drain");
+  candidate.captures = true;
+  require(fixed.prepare<First>(ctx, 1, 0, {"tuned"}).capture_safe(),
+          "capture-safe plan rejected");
+  {
+    auto site = live.bind<First>(ctx, 1, 0);
+    require(site.provider_id() == "tuned", "site lost session choice");
+    original.unsupported = 1;
+    const auto before = candidate.runs;
+    rejects<std::invalid_argument>([&] { plan.call(ctx, 1); }, "provider declined");
+    require(!plan.run_if_supported(ctx, 1, 0), "invalid replacement submitted");
+    rejects<std::invalid_argument>([&] { site.call(ctx, 1); }, "provider declined");
+    require(candidate.runs == before, "replacement widened original support on rebind");
+    original.unsupported = 0;
+  }
+  rejects<std::invalid_argument>([&] { fixed.bind<First>(ctx, 1, 0); },
+                                 "graph owners must retain the prepared plan");
 }
 
 void test_target_admission() {
@@ -130,6 +265,23 @@ void test_target_admission() {
   auto va = std::move(ba).finish(), vb = std::move(bb).finish();
   auto pa = va->prepare<First>(registry, sa, a, 1, 0);
   auto pb = vb->prepare<First>(registry, sb, b, 1, 0);
+  small.unsupported = 1;
+  require(va->prepare<First>(registry, sa, a, 1, 0).provider_id() == "default",
+          "resolved preference reused stale candidate support");
+  small.unsupported = 0;
+  baseline.unsupported = 1;
+  rejects<std::invalid_argument>([&] { va->prepare<First>(registry, sa, a, 1, 0); },
+                                 "provider declined");
+  baseline.unsupported = 0;
+  auto choice = registry.resolve_preference<First>(a, {"small"});
+  auto reuse = [&](const Shape &) { return &choice; };
+  require(registry.prepare_preferred<First>(b, 1, 0, reuse).provider_id() == "default",
+          "preference escaped its device");
+  sdk::Registry other;
+  add<First>(other, "other", baseline);
+  other.freeze();
+  require(other.prepare_preferred<First>(a, 1, 0, reuse).provider_id() == "other",
+          "preference escaped its registry");
   auto replaced = device_a;
   ++replaced.context_generation;
   require(va->prepare<First>(registry, scope(replaced), a, 1, 0).provider_id() == "default",
@@ -243,8 +395,8 @@ void test_selection() {
   }
   require(candidate.runs == 6 && baseline.runs == 5,
           "replacement affected a previously prepared plan");
-  // Strict Plan::run checks its existing provider's support once per execution.
-  require(baseline.supports == baseline_supports + 5 &&
+  // Replacement checks both pinned registrations, ordinary Plan only its own.
+  require(baseline.supports == baseline_supports + 10 &&
               candidate.supports == candidate_supports + 5 &&
               baseline.prepares + candidate.prepares == prepares,
           "executing a prepared plan reentered selection");
@@ -254,6 +406,7 @@ void test_selection() {
 int main() {
   try {
     test_target_admission();
+    test_session();
     test_selection();
     return 0;
   } catch (const std::exception &error) {

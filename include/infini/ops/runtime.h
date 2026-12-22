@@ -39,7 +39,7 @@ struct Context {
 };
 
 struct Policy {
-  // Empty means the assembly's fixed default, never load-order selection.
+  // Empty permits the assembly's qualified preference, otherwise its fixed default.
   std::string provider_id;
 };
 

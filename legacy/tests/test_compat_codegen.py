@@ -705,8 +705,9 @@ class CompatibilityGenerationTests(unittest.TestCase):
                 )
                 self.assertLess(
                     default_body.index(inactive),
-                    default_body.index("return Config::Automatic();"),
+                    default_body.index("return Config::ProductDefault("),
                 )
+                self.assertIn("? Config::kAutomaticImplementation : *slot", default_body)
                 header = generated.split(f"template<> struct Binding<{cls}> {{", 1)[
                     1
                 ].split("\n};", 1)[0]

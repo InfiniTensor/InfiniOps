@@ -1,0 +1,8 @@
+{
+  "name": "example.offline_selection",
+  "defaults": {
+    "infini.fused_add_rms_norm@1:InplaceResidual.OptionalWeight": "nvidia.cuda.fused_add_rms_norm",
+    "infini.rms_norm@1:Tensor.weight.eps.out": "nvidia.cuda.rms_norm",
+    "infini.recurrent_gated_delta_rule@1:Sequence.IndexedOrSeparateState.out": "nvidia.cuda.recurrent_gated_delta_rule"
+  }
+}

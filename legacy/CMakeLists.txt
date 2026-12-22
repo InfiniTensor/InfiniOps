@@ -6,6 +6,9 @@ target_include_directories(infiniops_build_settings INTERFACE
 target_include_directories(infiniops PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 infiniops_install_headers("${CMAKE_CURRENT_SOURCE_DIR}/include")
+if(INFINIOPS_ENABLE_TUNING)
+  add_subdirectory(tuning)
+endif()
 if(INFINIOPS_ENABLE_INFINITENSOR_ATEN_HOOKS OR INFINIOPS_ENABLE_INFINITENSOR_GENERATED_ATEN
    OR INFINIOPS_ENABLE_INFINITENSOR_ASCEND_ATEN_HOOKS)
   add_subdirectory(infini_tensor)

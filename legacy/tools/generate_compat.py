@@ -948,8 +948,7 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
   static const auto defaults = compat::frozen_legacy_default_slots(sdk::global_registry(), "{cls}");
   const auto slot = defaults[static_cast<std::size_t>(device)];
   if (!slot) throw std::invalid_argument("operator has no active implementation for this device");
-  if ({automatic}) return Config::Automatic();
-  Config result; result.set_implementation_index(*slot); return result;'''
+  return Config::ProductDefault({automatic} ? Config::kAutomaticImplementation : *slot);'''
         explicit_devices = [device for device, slot in class_slots.items() if type(slot) is int]
         if explicit_devices and len(explicit_devices) == len(class_slots):
             # The frozen installed public wrapper requires an explicit slot,
@@ -1009,6 +1008,7 @@ Config Binding<{cls}>::default_config({default_config_argument}) {{
         [
             "  result.append(config.implementation_index());",
             "  result.append(config.needs_implementation_resolution());",
+            "  result.append(config.is_product_default());",
             "  return result;",
             "}",
         ]
@@ -1035,6 +1035,7 @@ Config Binding<{cls}>::default_config({default_config_argument}) {{
             "template<class Key> ConfigurationKey legacy_configuration_key(const Config& config) {",
             "  ConfigurationKey result; result.known = true;",
             "  result.append(config.implementation_index());",
+            "  result.append(config.is_product_default());",
         ]
     )
     for cls, fields in (
@@ -1064,7 +1065,8 @@ Config Binding<{cls}>::default_config({default_config_argument}) {{
         + "\n".join(configuration)
         + "\n"
         + "\n".join(fragments)
-        + "\n}\n",
+        + "\n}\n"
+        + "#ifdef INFINIOPS_PRIVATE_PROJECTIONS\n#include INFINIOPS_PRIVATE_PROJECTIONS\n#endif\n",
     )
     # Compatibility mode is always set by the configured SDK's build_config.h.
     # Remove the earlier generated marker so ON/OFF installs cannot inherit it.

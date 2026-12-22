@@ -16,6 +16,7 @@ struct RmsNormNativeLayout {
 
 INFINIOPS_INTERNAL std::unique_ptr<sdk::Kernel<contracts::RmsNorm>>
 prepare_rms_norm(const contracts::RmsNorm::Args &args);
-INFINIOPS_INTERNAL std::unique_ptr<sdk::Kernel<contracts::RmsNorm>>
-prepare_rms_norm(const RmsNormNativeLayout &layout);
+INFINIOPS_INTERNAL void submit_rms_norm(const RmsNormNativeLayout &layout, const Context &context,
+                                       const contracts::RmsNorm::Args &args,
+                                       const contracts::RmsNorm::Attrs &attrs);
 } // namespace infini::ops::hygon

@@ -10,8 +10,11 @@ constexpr auto device = Device::Type::kMetax;
 constexpr char provider_id[] = "pilot.metax.fused_add_rms_norm.0";
 using Backend = Runtime<device>;
 
-class MetaXFusedAddRmsNorm final : public FusedAddRmsNorm {
+class MetaXFusedAddRmsNorm final : public FusedAddRmsNorm
+{
+
 public:
+
   using FusedAddRmsNorm::FusedAddRmsNorm;
 
   void operator()(Tensor input, Tensor residual, const std::optional<Tensor> weight,

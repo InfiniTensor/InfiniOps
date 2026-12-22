@@ -28,11 +28,17 @@ void register_silu_and_mul(sdk::Registry &registry) {
         if (context.device.type() != device)
           return Support::No("wrong provider device");
         const auto dtype = args.input.dtype();
+        bool supported_rank = args.input.ndim() == 2;
+#ifdef INFINIOPS_ASCEND_PACKED_SILU_BATCHED
+        // The legacy packed projection uses a leading batch axis. Keep its
+        // real descriptor in the selection key and split only the last axis.
+        supported_rank |= args.input.ndim() == 3 && dtype == DataType::kBFloat16;
+#endif
         if (!context.stream || (dtype != DataType::kFloat32 && dtype != DataType::kFloat16 &&
                                 dtype != DataType::kBFloat16) ||
-            args.input.ndim() != 2 || !args.out.numel() ||
+            !supported_rank || !args.out.numel() ||
             !args.input.IsContiguous() || !args.out.IsContiguous())
-          return Support::No("Ascend packed SiLU requires nonempty contiguous rank-two FP16, BF16, or FP32 "
+          return Support::No("Ascend packed SiLU requires supported nonempty contiguous FP16, BF16, or FP32 "
                              "views on an explicit stream");
         return Support::Yes();
       },

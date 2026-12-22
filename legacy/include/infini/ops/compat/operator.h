@@ -73,9 +73,21 @@ public:
     return std::make_unique<Config>(*this);
   }
   virtual bool requires_config_aware_provider() const { return false; }
-  std::size_t implementation_index() const { return index_.value_or(0); }
-  void set_implementation_index(std::size_t index) { index_ = index; }
-  bool needs_implementation_resolution() const { return !index_; }
+  std::size_t implementation_index() const { return index_; }
+  void set_implementation_index(std::size_t index) {
+    index_ = index;
+    origin_ = Origin::Explicit;
+  }
+  bool needs_implementation_resolution() const { return origin_ == Origin::Unset; }
+  // A product default and a user pin may expose the same numeric slot.
+  // Copies preserve intent. Any subsequent setter, even for slot 0, pins it.
+  bool is_product_default() const { return origin_ == Origin::Product; }
+  static Config ProductDefault(std::size_t slot) {
+    Config value;
+    value.index_ = slot;
+    value.origin_ = Origin::Product;
+    return value;
+  }
   static constexpr std::size_t kAutomaticImplementation =
       std::numeric_limits<std::size_t>::max();
   static Config Automatic() {
@@ -85,7 +97,9 @@ public:
   }
 
 private:
-  std::optional<std::size_t> index_;
+  enum class Origin : unsigned char { Unset, Explicit, Product };
+  std::size_t index_ = 0;
+  Origin origin_ = Origin::Unset;
 };
 
 class Handle {

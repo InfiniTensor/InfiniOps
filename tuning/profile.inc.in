@@ -1,0 +1,4 @@
+constexpr const char *qualified[] = {@_allowed@""};
+constexpr const char *recyclable_ids[] = {@_recyclable@""};
+constexpr char deployment[] = "@_stamp@";
+constexpr unsigned char embedded[] = {@_bytes@0};

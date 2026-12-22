@@ -4,6 +4,10 @@
 #include "native/cuda/nvidia/runtime_.h"
 #include "../../../common/cuda_style/rms_norm/submission.h"
 
+#ifdef INFINIOPS_RMS_ENABLE_VARIANTS
+#include "block_variants.h"
+#endif
+
 #include <cstdint>
 #include <limits>
 
@@ -15,8 +19,8 @@ using Backend = Runtime<device>;
 
 class RmsNormPlan final : public sdk::Kernel<Contract> {
 public:
-  explicit RmsNormPlan(const Contract::Args &args)
-      : submission_(args.input, args.out) {}
+  explicit RmsNormPlan(const Contract::Args &args, int block = 0)
+      : submission_(args.input, args.out, block) {}
 
   bool capture_safe() const override { return true; }
 
@@ -36,7 +40,7 @@ void register_rms_norm(sdk::Registry &registry) {
 #else
   const std::string id = "nvidia.cuda.rms_norm";
 #endif
-  registry.add<Contract>({
+  sdk::Provider<Contract> base{
       id, Contract::hash,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
         if (context.device.type() != device)
@@ -59,7 +63,19 @@ void register_rms_norm(sdk::Registry &registry) {
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
         return std::make_unique<RmsNormPlan>(args);
       },
-      device});
+      device};
+  registry.add<Contract>(base);
+#ifdef INFINIOPS_RMS_BLOCK_VARIANTS
+  for (int block : {INFINIOPS_RMS_BLOCK_VARIANTS}) {
+    auto variant = base;
+    variant.id = "nvidia.cuda.rms_norm.b" + std::to_string(block);
+    variant.prepare = [block](const Context &, const Contract::Args &args,
+                              const Contract::Attrs &) {
+      return std::make_unique<RmsNormPlan>(args, block);
+    };
+    registry.add<Contract>(std::move(variant));
+  }
+#endif
 #ifdef INFINIOPS_NVIDIA_RMS_NORM_FROZEN_PROFILE
   registry.set_default<Contract>(device, id);
 #endif

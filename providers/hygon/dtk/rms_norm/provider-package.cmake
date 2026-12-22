@@ -20,3 +20,20 @@ set_property(TARGET infiniops_package_hygon_dtk_rms_norm PROPERTY
   INFINIOPS_HYGON_PINNED_INCLUDE_DIR "${_hygon_rms_native}")
 infiniops_hygon_dtk_device_code(infiniops_package_hygon_dtk_rms_norm)
 target_compile_definitions(infiniops_package_hygon_dtk_rms_norm PRIVATE WITH_HYGON=1)
+
+if(INFINIOPS_ENABLE_TUNING)
+  set(_variants 128 512)
+  list(JOIN _variants "," _blocks)
+  target_compile_definitions(infiniops_package_hygon_dtk_rms_norm PRIVATE
+    "INFINIOPS_DTK_NORM_BLOCKS=${_blocks}")
+  foreach(_variant IN LISTS _variants)
+    set_property(TARGET infiniops_package_hygon_dtk_rms_norm APPEND PROPERTY
+      INFINIOPS_TUNING_IDS "hygon.dtk.rms_norm.b${_variant}")
+    set_property(TARGET infiniops_package_hygon_dtk_rms_norm APPEND PROPERTY
+      INFINIOPS_RECYCLABLE_PLAN_IDS "hygon.dtk.rms_norm.b${_variant}")
+  endforeach()
+endif()
+
+if(INFINIOPS_ENABLE_TUNING)
+  set_property(TARGET infiniops_package_hygon_dtk_rms_norm PROPERTY INFINIOPS_TUNING_TARGET ../../tuning_target.h)
+endif()

@@ -14,9 +14,9 @@ void submit_fused_add_rms_norm(typename Backend::Stream stream, void *input,
                                void *residual, const void *weight,
                                DataType dtype, std::int64_t input_stride,
                                std::int64_t residual_stride, std::size_t rows,
-                               std::size_t width, float epsilon) {
+                               std::size_t width, float epsilon, int block = 0) {
   constexpr auto device = Backend::kDeviceType;
-  const auto block_size = RuntimeUtils<device>::GetOptimalBlockSize();
+  const auto block_size = block ? block : RuntimeUtils<device>::GetOptimalBlockSize();
   DispatchFunc<ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>, AllCudaBlockSizes>(
       {static_cast<std::int64_t>(dtype), block_size},
       [&](auto tag) {

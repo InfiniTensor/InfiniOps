@@ -4,6 +4,14 @@
 #include <optional>
 
 namespace infini::ops::compat {
+// A qualified adapter can opt in after legacy support and construction.
+struct SelectableAdapter {};
+// Specializations are generated only for a private package whose exact
+// compatibility projection has been qualified. Empty elsewhere (EBO).
+template <class Concrete, class Contract> struct ProjectedRoute {
+  static constexpr bool available = false;
+  template <class T> bool submit(const Context &, const T &) const { return false; }
+};
 // Only a manifest-pinned imported implementation may request the exact old
 // ProviderSupports fallback. New providers must supply a real query.
 struct LegacyInterfaceOnly {};
@@ -114,11 +122,13 @@ struct ImportedExecutionBinding<Derived, Family, true>
 template <class Key, class Concrete, class Contract, bool Qualified = false>
 class ImportedKernel final
     : public sdk::Kernel<Contract>,
+      private ProjectedRoute<Concrete, Contract>,
       public ImportedExecutionBinding<
           ImportedKernel<Key, Concrete, Contract, Qualified>,
           typename Contract::ExecutionFamily, Qualified> {
 public:
   using Family = typename Contract::ExecutionFamily;
+  using Projection = ProjectedRoute<Concrete, Contract>;
   ImportedKernel(const Context &context, const typename Contract::Args &args,
                  const typename Contract::Attrs &attrs, std::size_t slot) {
     std::apply(
@@ -136,6 +146,14 @@ public:
       kernel_->set_config(attrs.get());
     if constexpr (!Qualified)
       kernel_->bind_imported_context(context);
+    if constexpr (Qualified && std::is_base_of_v<SelectableAdapter, Concrete>) {
+      if (attrs.get().is_product_default() &&
+          attrs.preparation() != Preparation::Other)
+        kernel_->prepare_alternative(context, args, attrs.preparation());
+    } else if constexpr (Qualified && Projection::available) {
+      if (attrs.get().is_product_default() && attrs.preparation() != Preparation::Other)
+        Projection::bind(context, args, attrs.preparation(), kernel_->capture_safe(), slot);
+    }
   }
   // Registry owns this wrapper at a stable heap address. Construct Concrete
   // directly inside it; never move a native object's internal handles/state.
@@ -156,6 +174,10 @@ public:
   }
   void reset_legacy_owner() noexcept { kernel_->clear_handle_snapshot(); }
   void update_legacy_configuration(std::unique_ptr<Config> update) noexcept {
+    if constexpr (std::is_base_of_v<SelectableAdapter, Concrete>)
+      kernel_->disable_alternative();
+    else if constexpr (Qualified && Projection::available)
+      Projection::disable();
     kernel_->replace_config_snapshot(std::move(update));
   }
   void execute(const Context &ctx, const typename Contract::Args &args,
@@ -186,6 +208,11 @@ public:
         throw std::invalid_argument(valid.reason);
       if (!legacy_object)
         kernel_->bind_imported_context(context);
+      if constexpr (Qualified && Projection::available &&
+                    !std::is_base_of_v<SelectableAdapter, Concrete> &&
+                    std::is_same_v<Invocation, Contract>) {
+        if (Projection::submit(context, values)) return;
+      }
       execute_native<Key, Concrete, Invocation, true>(*kernel_, values);
     });
   }

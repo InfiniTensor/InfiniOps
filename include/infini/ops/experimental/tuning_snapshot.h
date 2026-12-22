@@ -40,18 +40,25 @@ class SelectionSnapshot final {
       Device device;
       Metadata metadata;
       Attrs attrs;
-      Policy policy;
+      sdk::Registry::Preference<Contract> preference;
     };
     std::unordered_multimap<std::size_t, Entry> entries;
 
-    const Policy *find(Device device, const Metadata &metadata,
+    const sdk::Registry::Preference<Contract> *find(Device device, const Metadata &metadata,
                        const Attrs &attrs) const {
+      // A single rule has no competing bucket. Keep the full comparison
+      // but avoid hashing every shape and stride just to find that rule.
+      if (entries.size() == 1) {
+        const auto &only = entries.begin()->second;
+        return only.device == device && only.metadata == metadata && only.attrs == attrs
+                   ? &only.preference : nullptr;
+      }
       const auto range =
           entries.equal_range(sdk::CacheHash<Metadata>::get(metadata));
       for (auto it = range.first; it != range.second; ++it) {
         const auto &entry = it->second;
         if (entry.device == device && entry.metadata == metadata && entry.attrs == attrs)
-          return &entry.policy;
+          return &entry.preference;
       }
       return nullptr;
     }
@@ -67,8 +74,12 @@ public:
                               const Context &ctx, const typename Contract::Args &args,
                               const typename Contract::Attrs &attrs,
                               const Policy &requested = {}) const {
-    return registry.prepare<Contract>(ctx, args, attrs,
-        select<Contract>(registry, scope, ctx, args, attrs, requested));
+    const auto *rules = table<Contract>(registry, scope, requested);
+    if (!rules)
+      return registry.prepare_fixed<Contract>(ctx, args, attrs, requested);
+    return registry.prepare_preferred<Contract>(ctx, args, attrs, [&](const auto &metadata) {
+      return rules->find(ctx.device, metadata, attrs);
+    });
   }
 
   template <class Contract>
@@ -76,35 +87,45 @@ public:
                       const Context &ctx, const typename Contract::Args &args,
                       const typename Contract::Attrs &attrs,
                       const Policy &requested = {}) const {
-    return registry.can_prepare<Contract>(ctx, args, attrs,
-        select<Contract>(registry, scope, ctx, args, attrs, requested));
+    // A table hit has already checked both the baseline and the replacement.
+    if (qualified<Contract>(registry, scope, ctx, args, attrs, requested))
+      return Support::Yes();
+    return registry.can_prepare<Contract>(ctx, args, attrs, requested);
   }
 
 private:
   friend class SnapshotPublication;
+  friend class SelectionSession;
   SelectionSnapshot(std::shared_ptr<const int> registry, Scope scope, Tables tables)
       : registry_(std::move(registry)), scope_(std::move(scope)), tables_(std::move(tables)) {}
 
   template <class Contract>
-  const Policy &select(const sdk::Registry &registry, const Scope &scope, const Context &ctx,
-                       const typename Contract::Args &args,
-                       const typename Contract::Attrs &attrs, const Policy &requested) const {
+  const TypedRules<Contract> *table(const sdk::Registry &registry, const Scope &scope,
+                                    const Policy &requested) const {
     static_assert(std::is_same_v<Contract, std::remove_cv_t<Contract>>,
                   "tuning requires an unqualified contract type");
     if (!requested.provider_id.empty() || registry.cache_identity() != registry_ ||
         !(scope == scope_))
-      return requested;
+      return nullptr;
     const auto found = tables_.find(typeid(TypedRules<Contract>));
-    if (found == tables_.end() || !Contract::validate(ctx, args, attrs, false))
-      return requested;
-    const auto &table = static_cast<const TypedRules<Contract> &>(*found->second);
-    const auto *candidate = table.find(ctx.device, Contract::metadata(args), attrs);
+    return found == tables_.end() ? nullptr :
+        static_cast<const TypedRules<Contract> *>(found->second.get());
+  }
+
+  template <class Contract>
+  const Policy *qualified(const sdk::Registry &registry, const Scope &scope,
+                          const Context &ctx, const typename Contract::Args &args,
+                          const typename Contract::Attrs &attrs, const Policy &requested) const {
+    const auto *rules = table<Contract>(registry, scope, requested);
+    if (!rules || !Contract::validate(ctx, args, attrs, false))
+      return nullptr;
+    const auto *candidate = rules->find(ctx.device, Contract::metadata(args), attrs);
     // A recorded choice cannot widen the original support domain. Recheck both
     // sides before preparing any implementation or submitting any work.
-    if (candidate && registry.can_prepare<Contract>(ctx, args, attrs, requested) &&
-        registry.can_prepare<Contract>(ctx, args, attrs, *candidate))
-      return *candidate;
-    return requested;
+    if (candidate && registry.replaceable<Contract>(ctx) && registry.can_prepare<Contract>(ctx, args, attrs, requested) &&
+        registry.can_prepare<Contract>(ctx, args, attrs, candidate->policy()))
+      return &candidate->policy();
+    return nullptr;
   }
 
   const std::shared_ptr<const int> registry_;
@@ -124,9 +145,17 @@ public:
   template <class Contract>
   void add_qualified(Device device, typename Contract::Metadata metadata,
                      typename Contract::Attrs attrs, Policy policy) {
+    insert<Contract>(device, std::move(metadata), std::move(attrs),
+                     sdk::Registry::Preference<Contract>(device, std::move(policy)));
+  }
+
+private:
+  template <class Contract>
+  void insert(Device device, typename Contract::Metadata metadata,
+              typename Contract::Attrs attrs, sdk::Registry::Preference<Contract> preference) {
     static_assert(std::is_same_v<Contract, std::remove_cv_t<Contract>>,
                   "tuning requires an unqualified contract type");
-    if (!registry_ || policy.provider_id.empty() || !(attrs == attrs))
+    if (!registry_ || preference.policy().provider_id.empty() || !(attrs == attrs))
       throw std::invalid_argument("invalid qualified tuning decision");
     const std::type_index key(typeid(TypedRules<Contract>));
     auto found = tables_.find(key);
@@ -137,9 +166,10 @@ public:
       throw std::invalid_argument("duplicate tuning decision");
     const auto hash = sdk::CacheHash<typename Contract::Metadata>::get(metadata);
     table.entries.emplace(hash, typename TypedRules<Contract>::Entry{
-        device, std::move(metadata), std::move(attrs), std::move(policy)});
+        device, std::move(metadata), std::move(attrs), std::move(preference)});
   }
 
+public:
   // Cold path only. Insert one exact workload into the existing snapshot.
   // A failed admission adds no decision. The caller decides whether an
   // unqualified workload may use its original product default.
@@ -152,6 +182,8 @@ public:
     if (!registry_ || registry.cache_identity() != registry_ ||
         ctx.device != target.device || scope_.environment != target.environment(deployment))
       return Support::No("target differs from snapshot scope");
+    if (!registry.replaceable<Contract>(ctx))
+      return Support::No("default provider cannot be replaced");
     auto baseline = registry.can_prepare<Contract>(ctx, args, attrs);
     if (!baseline)
       return baseline;
@@ -162,7 +194,8 @@ public:
       Policy policy{image.provider_id};
       if (!registry.can_prepare<Contract>(ctx, args, attrs, policy))
         continue;
-      add_qualified<Contract>(ctx.device, Contract::metadata(args), attrs, std::move(policy));
+      insert<Contract>(ctx.device, Contract::metadata(args), attrs,
+                       registry.resolve_preference<Contract>(ctx, std::move(policy)));
       return Support::Yes();
     }
     return Support::No("no qualified provider image for target and workload");

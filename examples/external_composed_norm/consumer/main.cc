@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/add_v2.h>
 #include <infini/ops/contracts/fused_add_rms_norm.h>
 #include <infini/ops/contracts/rms_norm.h>
+#include <infini/ops/experimental/session.h>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -24,6 +25,7 @@ struct Fixture {
 };
 struct Case {
   const char *name;
+  DataType dtype;
   Fixture input, residual, weight;
   float epsilon;
 };
@@ -53,6 +55,24 @@ void equal(const std::vector<float> &actual, const std::vector<float> &expected)
 
 void check(const sdk::Registry &registry, const Case &fixture) {
   const Context context(Device(Device::Type::kCpu));
+  const Contract::Attrs attrs{fixture.epsilon};
+  const Policy policy{"external.cpu.fused_add_rms_norm.composed"};
+  if (fixture.dtype != DataType::kFloat32) {
+    // Never reinterpret FP16/BF16 goldens as FP32 execution data.
+    auto metadata = [&](const Fixture &value) {
+      if (value.strides.empty())
+        return Tensor(nullptr, value.shape, fixture.dtype, context.device);
+      return Tensor(nullptr, value.shape, fixture.dtype, context.device, value.strides);
+    };
+    Contract::Args request{metadata(fixture.input), metadata(fixture.residual), std::nullopt};
+    if (!fixture.weight.initial.empty())
+      request.weight.emplace(metadata(fixture.weight));
+    auto support = registry.can_prepare<Contract>(context, request, attrs, policy);
+    if (support || support.reason != "composed norm requires CPU float32")
+      throw std::runtime_error("unexpected low-precision support: " + support.reason);
+    std::cout << fixture.name << " rejected as expected (FP32-only package)\n";
+    return;
+  }
   auto x = fixture.input.initial, r = fixture.residual.initial,
        w = fixture.weight.initial;
   const auto bind = [&](auto &source, auto &residual) {
@@ -63,8 +83,6 @@ void check(const sdk::Registry &registry, const Case &fixture) {
                           view(residual, fixture.residual, context.device),
                           weight};
   };
-  const Contract::Attrs attrs{fixture.epsilon};
-  const Policy policy{"external.cpu.fused_add_rms_norm.composed"};
   auto args = bind(x, r);
   const Tensor transposed(x.data(), {2, 2}, DataType::kFloat32,
                           context.device, {1, 2});
@@ -164,10 +182,17 @@ void check_private_children() {
     sdk::register_assembled_providers(private_registry);
     add_child<Add, PrivateAdd>(private_registry, "test.private.add");
     add_child<Norm, PrivateNorm>(private_registry, "test.private.norm", rejected_input.data());
-    private_registry.freeze();
-    if (!private_registry.can_prepare<Contract>(context, args, attrs))
-      throw std::runtime_error("private children did not qualify composition");
-    return private_registry.prepare<Contract>(context, args, attrs);
+    const Policy recipe{"external.cpu.fused_add_rms_norm.composed"};
+    private_registry.freeze_with_candidates({recipe.provider_id});
+    namespace tuning = experimental::tuning;
+    tuning::SelectionSession request(private_registry,
+        {"fixture", tuning::ExecutionMode::Eager, 0}, [](const Context &) noexcept {});
+    const auto probe = request.probe<Contract>(context, args, attrs, {}, recipe);
+    if (private_registry.can_prepare<Contract>(context, args, attrs) ||
+        probe.route != tuning::Route::Decomposition || !probe.eligible ||
+        request.probe<Contract>(context, args, attrs, {"missing"}, recipe).eligible)
+      throw std::runtime_error("unexpected coverage or explicit selection changed");
+    return request.prepare<Contract>(context, args, attrs, {}, recipe);
   }();
   prepared.run(context, args);
   const float root = std::sqrt(26.F + attrs.epsilon);

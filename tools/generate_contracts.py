@@ -56,7 +56,7 @@ inline {cls}Plan prepare_{fn}_args(const Context& ctx, const {cls}Args& args,
 }}
 inline void {fn}_args(const Context& ctx, const {cls}Args& args,
                  {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = prepare_{fn}_args(ctx, args, attrs, policy);
+  auto plan = sdk::global_registry().prepare_for<contracts::{cls}>(ctx, args, attrs, sdk::Use::Immediate, policy);
   plan.call(ctx, args);
 }}
 '''
@@ -322,7 +322,7 @@ using {cls}Plan = sdk::Plan<contracts::{cls}>;
 }}
 inline void {fn}(const Context& ctx, {params},
                  {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = prepare_{fn}(ctx, {", ".join(names)}, attrs, policy);
+  auto plan = sdk::global_registry().prepare_for<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, sdk::Use::Immediate, policy);
   plan.call(ctx, {{{", ".join(names)}}});
 }}
 }} // namespace infini::ops::functional
@@ -480,7 +480,7 @@ using {cls}Plan = sdk::Plan<contracts::{cls}>;
 }}
 inline void {fn}(const Context& ctx, {params},
                  {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = prepare_{fn}(ctx, {", ".join(names)}, attrs, policy);
+  auto plan = sdk::global_registry().prepare_for<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, sdk::Use::Immediate, policy);
   plan.call(ctx, {{{", ".join(names)}}});
 }}
 }} // namespace infini::ops::functional

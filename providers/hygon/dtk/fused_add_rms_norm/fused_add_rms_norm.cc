@@ -14,17 +14,17 @@ using Backend = Runtime<device>;
 
 class FusedAddRmsNormPlan final : public sdk::Kernel<Contract> {
 public:
-  FusedAddRmsNormPlan(const Contract::Args &args, const Contract::Attrs &attrs)
+  FusedAddRmsNormPlan(const Contract::Args &args, const Contract::Attrs &attrs, int block = 0)
       : dtype_(args.input.dtype()), width_(args.input.size(-1)),
         rows_(args.input.numel() / width_), input_stride_(args.input.stride(-2)),
-        residual_stride_(args.residual.stride(-2)), epsilon_(attrs.epsilon) {}
+        residual_stride_(args.residual.stride(-2)), epsilon_(attrs.epsilon), block_(block) {}
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
     cuda_style::submit_fused_add_rms_norm<Backend>(
         static_cast<Backend::Stream>(context.stream), const_cast<void *>(args.input.data()),
         const_cast<void *>(args.residual.data()), args.weight ? args.weight->data() : nullptr,
-        dtype_, input_stride_, residual_stride_, rows_, width_, epsilon_);
+        dtype_, input_stride_, residual_stride_, rows_, width_, epsilon_, block_);
   }
 
 private:
@@ -32,11 +32,12 @@ private:
   std::size_t width_, rows_;
   std::int64_t input_stride_, residual_stride_;
   float epsilon_;
+  int block_;
 };
 
 void register_fused_add_rms_norm(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.fused_add_rms_norm.0:") + Contract::hash;
-  registry.add<Contract>({
+  sdk::Provider<Contract> base{
       id, Contract::hash,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
         const auto support =
@@ -46,7 +47,18 @@ void register_fused_add_rms_norm(sdk::Registry &registry) {
       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
         return std::make_unique<FusedAddRmsNormPlan>(args, attrs);
       },
-      device});
+      device};
+  registry.add<Contract>(base);
+#ifdef INFINIOPS_DTK_NORM_BLOCKS
+  for (int block : {INFINIOPS_DTK_NORM_BLOCKS}) {
+    auto variant = base;
+    variant.id = "hygon.dtk.fused_add_rms_norm.b" + std::to_string(block);
+    variant.prepare = [block](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+      return std::make_unique<FusedAddRmsNormPlan>(args, attrs, block);
+    };
+    registry.add<Contract>(std::move(variant));
+  }
+#endif
   registry.set_default<Contract>(device, id);
 }
 } // namespace

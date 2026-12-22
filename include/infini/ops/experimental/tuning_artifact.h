@@ -4,7 +4,9 @@
 
 #include <cstdint>
 #include <istream>
+#include <limits>
 #include <mutex>
+#include <unordered_map>
 #include <string_view>
 #include <unordered_set>
 
@@ -58,10 +60,14 @@ public:
     return bytes;
   }
 
-  template <class Verify, class AddRule>
-  static std::shared_ptr<const SelectionSnapshot>
-  load(std::istream &stream, const sdk::Registry &registry, const Scope &scope,
-       Verify verify, AddRule add_rule) {
+  // Parse a complete, bounded artifact once. A legacy adapter can bind an
+  // exact record later, when it first sees the real typed arguments.
+  struct Parsed {
+    Scope scope;
+    std::unordered_map<std::string, std::string> records;
+  };
+  template <class Verify>
+  static Parsed read(std::istream &stream, Verify verify) {
     std::string bytes;
     char block[4096];
     do {
@@ -86,29 +92,43 @@ public:
       throw std::invalid_argument("tuning artifact verification failed");
 
     ArtifactCodec reader(bytes);
-    if (reader.take(4) != "IOT1" || reader.field(4096) != scope.environment ||
-        reader.number(4) != static_cast<std::uint32_t>(scope.mode) ||
-        reader.number(8) != scope.workspace_budget)
-      throw std::invalid_argument("tuning artifact scope differs");
+    if (reader.take(4) != "IOT1")
+      throw std::invalid_argument("invalid tuning artifact header");
+    Parsed result;
+    result.scope.environment = reader.field(4096);
+    const auto mode = reader.number(4);
+    const auto budget = reader.number(8);
+    if (!mode || mode > static_cast<unsigned>(ExecutionMode::HostReplay) ||
+        budget > std::numeric_limits<std::size_t>::max())
+      throw std::invalid_argument("invalid tuning artifact scope");
+    result.scope.mode = static_cast<ExecutionMode>(mode);
+    result.scope.workspace_budget = static_cast<std::size_t>(budget);
     const auto count = reader.number(4);
     if (count > max_records)
       throw std::invalid_argument("tuning artifact exceeds record limit");
-    std::unordered_set<std::string_view> keys;
-    std::vector<std::pair<std::string_view, std::string_view>> records;
-    records.reserve(static_cast<std::size_t>(count));
+    result.records.reserve(static_cast<std::size_t>(count));
     for (std::uint64_t i = 0; i < count; ++i) {
       const auto key = reader.field(16384);
       const auto provider = reader.field(256);
-      if (!keys.insert(key).second)
+      if (!result.records.emplace(key, provider).second)
         throw std::invalid_argument("duplicate tuning artifact key");
-      records.emplace_back(key, provider);
     }
     if (!reader.remaining_.empty())
       throw std::invalid_argument("trailing tuning artifact bytes");
+    return result;
+  }
+
+  template <class Verify, class AddRule>
+  static std::shared_ptr<const SelectionSnapshot>
+  load(std::istream &stream, const sdk::Registry &registry, const Scope &scope,
+       Verify verify, AddRule add_rule) {
+    const auto data = read(stream, verify);
+    if (!(data.scope == scope))
+      throw std::invalid_argument("tuning artifact scope differs");
     // The trusted resolver adds only host-owned typed data to this Builder.
     // It must neither retain borrowed views nor perform external side effects.
     SelectionSnapshot::Builder builder(registry, scope);
-    for (const auto &[key, provider] : records)
+    for (const auto &[key, provider] : data.records)
       if (!add_rule(builder, key, Policy{std::string(provider)}))
         throw std::invalid_argument("tuning artifact workload or provider unavailable");
     return std::move(builder).finish();

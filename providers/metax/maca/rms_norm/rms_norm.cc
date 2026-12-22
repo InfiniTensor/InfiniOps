@@ -14,8 +14,8 @@ using Backend = Runtime<device>;
 
 class RmsNormPlan final : public sdk::Kernel<Contract> {
 public:
-  explicit RmsNormPlan(const Contract::Args &args)
-      : submission_(args.input, args.out) {}
+  explicit RmsNormPlan(const Contract::Args &args, int block)
+      : submission_(args.input, args.out, block) {}
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
@@ -47,12 +47,18 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
 
 void register_rms_norm(sdk::Registry &registry) {
   const auto id = std::string("pilot.metax.rms_norm.0:") + Contract::hash;
-  registry.add<Contract>({
-      id, Contract::hash, supports,
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-        return std::make_unique<RmsNormPlan>(args);
-      },
-      device});
+  auto add = [&](const std::string &name, int block) {
+    registry.add<Contract>({
+        name, Contract::hash, supports,
+        [block](const Context &, const Contract::Args &args, const Contract::Attrs &) {
+          return std::make_unique<RmsNormPlan>(args, block);
+        },
+        device});
+  };
+  add(id, 0);
+#ifdef INFINIOPS_TUNING_VARIANTS
+  add("metax.maca.rms_norm.b128", 128);
+#endif
   registry.set_default<Contract>(device, id);
 }
 } // namespace
