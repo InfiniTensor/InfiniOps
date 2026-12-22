@@ -43,7 +43,12 @@ _OP_NAMESPACE_PREFIXES = ("special", "linalg", "fft")
 
 # Temporary compatibility operators used directly by InfiniLM. Keep their
 # generated C++ dispatch available, but do not expose legacy C or Python APIs.
-_CPP_ONLY_OPS = frozenset(("matmul_weight_nz", "trans_matmul_weight_nz"))
+_CPP_ONLY_OPS = frozenset((
+    "causal_conv1d_silu",
+    "mamba_selective_scan_precomputed_a",
+    "matmul_weight_nz",
+    "trans_matmul_weight_nz",
+))
 
 
 def _generates_public_api(op_name):
