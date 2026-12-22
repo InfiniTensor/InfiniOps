@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from collect_context import ApiError, Config, _request, changed_lines
+from collect_context import ApiError, Config, _request, changed_lines, try_reaction
 
 
 def _read_result(path: Path) -> Any:
@@ -135,10 +135,8 @@ def publish(config: Config, head_sha: str, result: Path, comment_id: int) -> Non
     response = _request(config, f"{pull_path}/reviews", payload=review)
     print(f"Published advisory review {response['id']}.")
 
-    if not comment_id:
-        return
-    reaction_path = f"repos/{config.repo_slug}/issues/comments/{comment_id}/reactions"
-    _request(config, reaction_path, payload={"content": "rocket"})
+    if comment_id:
+        try_reaction(config, comment_id, "rocket")
 
 
 def main() -> int:
