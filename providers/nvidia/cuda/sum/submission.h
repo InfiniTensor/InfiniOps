@@ -31,10 +31,10 @@ public:
                        const Tensor &out, bool invocation) {
     if (input.device().type() != Device::Type::kNvidia ||
         input.device() != out.device() || input.dtype() != out.dtype() ||
-        !dim || dim->size() != 1 || keepdim ||
+        !dim || dim->size() != 1 ||
         (dtype && *dtype != input.dtype()) || input.shape().size() < 1 ||
         input.shape().size() > 4 ||
-        out.shape().size() + 1 != input.shape().size())
+        out.shape().size() != input.shape().size() - (keepdim ? 0 : 1))
       return false;
     if (input.dtype() != DataType::kFloat16 &&
         input.dtype() != DataType::kBFloat16 &&
@@ -72,7 +72,11 @@ public:
               static_cast<std::size_t>(stride ? stride : 1))
         return false;
       last_element += (extent - 1) * static_cast<std::size_t>(stride);
-      if (d != axis) {
+      // A retained length-one axis does not change the linear output order.
+      if (d == axis) {
+        if (keepdim && out.shape()[output_dimension++] != 1)
+          return false;
+      } else {
         if (out.shape()[output_dimension++] != extent ||
             output_count > std::numeric_limits<std::size_t>::max() / extent)
           return false;

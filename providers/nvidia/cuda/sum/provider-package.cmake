@@ -4,5 +4,5 @@ endif()
 
 infiniops_add_provider_package(NAME nvidia_cuda_sum ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS reduction/sum
-  SOURCES sum.cu kernel.cu LANGUAGES CXX CUDA
+  SOURCES sum.cu kernel.cu PRIVATE_HEADERS submission.h LANGUAGES CXX CUDA
   LINK_LIBRARIES CUDA::cudart)
