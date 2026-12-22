@@ -1098,6 +1098,18 @@ if(WITH_TORCH)
         "${PROJECT_SOURCE_DIR}/generated/torch/*.cpp"
     )
 
+    # Keep the generated declaration and registration. Replace only the
+    # implementation, and only when the operator was selected for this build.
+    file(GLOB _torch_overrides CONFIGURE_DEPENDS "torch/overrides/*.cc")
+    foreach(_override IN LISTS _torch_overrides)
+        get_filename_component(_op "${_override}" NAME_WE)
+        set(_generated "${PROJECT_SOURCE_DIR}/generated/torch/${_op}/${_op}.cc")
+        if(_generated IN_LIST TORCH_SOURCES)
+            list(REMOVE_ITEM TORCH_SOURCES "${_generated}")
+            list(APPEND TORCH_SOURCES "${_override}")
+        endif()
+    endforeach()
+
     foreach(_device IN LISTS DEVICE_LIST)
         file(GLOB_RECURSE _torch_device_sources CONFIGURE_DEPENDS
             "torch/${_device}/*.cc" "torch/${_device}/*.cpp")

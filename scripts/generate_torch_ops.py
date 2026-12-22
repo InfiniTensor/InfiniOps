@@ -1431,59 +1431,6 @@ def _generate_torch_method_source(name: str, op: Op) -> str:
         rendered_args = ", ".join(_render_arg(index, p) for index, p in arg_order)
         aten_call = f"at::{op.aten_name}_out({rendered_args})"
 
-    if op.aten_name == "set_" and op.explicit_inplace_out is not None:
-        # set_ would rebind the temporary ATen handle, leaving the caller's
-        # output buffer untouched. Materialize the selected view instead.
-        source = "at_source"
-        if any(p.name == "storage_offset" for p in op.params):
-            source += ".as_strided(size, stride, storage_offset)"
-        aten_call = (
-            f"const auto selected = {source};\n"
-            f"  TORCH_CHECK(at_{out_name}.sizes().equals(selected.sizes()), "
-            '"set: output shape must match source view");\n'
-            f"  at_{out_name}.copy_(selected)"
-        )
-    elif op.aten_name == "_stack":
-        # The internal out variant can concatenate on the wrong axis for
-        # negative dims. stack_out preserves the functional output layout.
-        aten_call = f"at::stack_out({rendered_args})"
-    elif op.aten_name == "_compute_linear_combination":
-        # The ATen out kernel accumulates into its destination.
-        aten_call = "at_out.zero_();\n  " + aten_call
-    elif op.aten_name in {"narrow_copy", "_add_relu", "slow_conv3d", "slow_conv3d_forward"}:
-        # Several accelerator builds omit these specific ATen out kernels.
-        # Keep the original CPU kernel and use device-side primitives elsewhere.
-        if op.aten_name == "narrow_copy":
-            fallback = (
-                "const auto slice = at_self.narrow(dim, start, length);\n"
-                "    TORCH_CHECK(at_out.sizes().equals(slice.sizes()), "
-                '"narrow_copy: output shape mismatch");\n'
-                "    at_out.copy_(slice)"
-            )
-        elif op.aten_name == "_add_relu":
-            fallback = "at::add_out(at_out, at_self, at_other, alpha);\n    at_out.relu_()"
-        else:
-            target = "at_output" if op.aten_name == "slow_conv3d_forward" else "at_out"
-            fallback = (
-                'TORCH_CHECK(kernel_size.size() == 3, "expected a 3D kernel");\n'
-                "    auto kernel = at_weight;\n"
-                "    if (kernel.dim() == 2) {\n"
-                "      kernel = kernel.reshape({kernel.size(0), -1, kernel_size[0], "
-                "kernel_size[1], kernel_size[2]});\n"
-                "    }\n"
-                "    TORCH_CHECK(kernel.dim() == 5 && "
-                "kernel.sizes().slice(2).equals(kernel_size), "
-                '"invalid conv3d weight shape");\n'
-                "    const auto result = at::conv3d(at_self, kernel, at_bias, stride, padding);\n"
-                f"    TORCH_CHECK({target}.sizes().equals(result.sizes()), "
-                '"conv3d: output shape mismatch");\n'
-                f"    {target}.copy_(result)"
-            )
-        aten_call = (
-            f"if (!at_self.device().is_cpu()) {{\n    {fallback};\n"
-            f"    return;\n  }}\n  {aten_call}"
-        )
-
     if op.aten_name == "embedding_dense_backward":
         conversion_lines.append(
             "  assert(at_grad_output.dim() >= 1);\n"
