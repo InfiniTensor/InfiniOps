@@ -1,0 +1,82 @@
+{
+  "cases": [
+    {
+      "attributes": {
+        "scatter": false
+      },
+      "input": {
+        "dtype": "bool",
+        "shape": [
+          4
+        ],
+        "values": [
+          0,
+          1,
+          1,
+          0
+        ]
+      },
+      "name": "ordered",
+      "out": {
+        "dtype": "int64",
+        "expected": [
+          2,
+          1,
+          2,
+          0,
+          0
+        ],
+        "shape": [
+          5
+        ],
+        "values": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      }
+    },
+    {
+      "attributes": {
+        "scatter": true
+      },
+      "input": {
+        "dtype": "bool",
+        "shape": [
+          4
+        ],
+        "values": [
+          0,
+          1,
+          1,
+          0
+        ]
+      },
+      "name": "route",
+      "out": {
+        "dtype": "int64",
+        "expected": [
+          2,
+          0,
+          4,
+          5,
+          3
+        ],
+        "shape": [
+          5
+        ],
+        "values": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      }
+    }
+  ],
+  "contract": "infini.bool_row_indices@1:Tensor.out",
+  "external_driver": "cuda_style.tensor"
+}

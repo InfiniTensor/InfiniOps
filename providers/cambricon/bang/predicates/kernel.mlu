@@ -1,0 +1,58 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+namespace infini::ops::cambricon {
+namespace {
+constexpr int tile = 256;
+using Byte = unsigned char;
+// All operands are expanded to the output shape before the contract call.
+// Within each logical line, dense and broadcast inputs require just one DMA.
+__mlu_global__ void line_op(Predicate op, const Byte *x, const Byte *y,
+                            const Byte *mask, Byte *out, LineLayout l) {
+  __nram__ unsigned a[tile * 2], b[tile * 2], result[tile * 2];
+  __nram__ Byte select[tile], flags[tile];
+  const int lane = l.rank - 1;
+  const int chunks = 1 + (l.width - 1) / tile;
+  for (int t = taskId; t < l.rows * chunks; t += taskDim) {
+    int row = t / chunks;
+    const int start = (t % chunks) * tile;
+    const int n = l.width - start < tile ? l.width - start : tile;
+    const int output = row * l.width + start;
+    int offsets[3] = {start * l.steps[0][lane], start * l.steps[1][lane], start * l.steps[2][lane]};
+    for (int j = lane-1; j >= 0; --j) {
+      const int pos = row % l.shape[j];
+      row /= l.shape[j];
+      for (int i = 0; i < 3; ++i) offsets[i] += pos * l.steps[i][j];
+    }
+    __memcpy(a, x + offsets[0]*l.bytes, (l.steps[0][lane] ? n : 1)*l.bytes, GDRAM2NRAM);
+    __memcpy(b, y + offsets[1]*l.bytes, (l.steps[1][lane] ? n : 1)*l.bytes, GDRAM2NRAM);
+    if (op == Predicate::Where)
+      __memcpy(select, mask + offsets[2], l.steps[2][lane] ? n : 1, GDRAM2NRAM);
+    for (int i = 0; i < n; ++i) {
+      const int p = i * l.steps[0][lane], q = i * l.steps[1][lane];
+      if (op == Predicate::LessEqual) {
+        const unsigned ahi = a[2*p+1] ^ 0x80000000u, bhi = b[2*q+1] ^ 0x80000000u;
+        flags[i] = ahi == bhi ? a[2*p] <= b[2*q] : ahi < bhi;
+      } else if (op == Predicate::LogicalAnd) {
+        flags[i] = reinterpret_cast<Byte *>(a)[p] && reinterpret_cast<Byte *>(b)[q];
+      } else {
+        const bool hit = select[i*l.steps[2][lane]];
+        for (int j = 0; j < l.bytes; ++j)
+          reinterpret_cast<Byte *>(result)[i*l.bytes+j] = hit ?
+              reinterpret_cast<Byte *>(a)[p*l.bytes+j] : reinterpret_cast<Byte *>(b)[q*l.bytes+j];
+      }
+    }
+    if (op == Predicate::Where)
+      __memcpy(out + output*l.bytes, result, n*l.bytes, NRAM2GDRAM);
+    else __memcpy(out + output, flags, n, NRAM2GDRAM);
+  }
+}
+}
+void predicates(Predicate op, const void *a, const void *b, const void *m, void *o,
+                LineLayout layout, cnrtQueue_t queue) {
+  const cnrtDim3_t grid{16,1,1};
+  line_op<<<grid,cnrtFuncTypeBlock,queue>>>(op, static_cast<const Byte *>(a),
+      static_cast<const Byte *>(b), static_cast<const Byte *>(m), static_cast<Byte *>(o), layout);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("Cambricon predicate launch failed");
+}
+}

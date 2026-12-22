@@ -28,7 +28,8 @@ bool supported_window(const std::vector<std::int64_t> &window) {
 }
 
 Support qualify_varlen(const Context &ctx, const Varlen::Args &a, const Varlen::Attrs &attrs) {
-  if (a.alibi_slopes || a.softmax_lse || !reduced(a.q.dtype()) ||
+  if (a.alibi_slopes || (a.softmax_lse && (a.block_table || !a.softmax_lse->IsContiguous())) ||
+      !reduced(a.q.dtype()) ||
       !supported_scale(attrs.softmax_scale) ||
       (a.block_table && (!a.block_table->IsContiguous() || a.k.size(1) % 256)) ||
       !VarlenSubmission::supports_layout(a.q, a.k, a.v, a.cu_seqlens_q, a.cu_seqlens_k,
@@ -52,17 +53,20 @@ Support qualify_kv(const Context &, const Kv::Args &a, const Kv::Attrs &attrs) {
 
 class VarlenPlan final : public sdk::Kernel<Varlen> {
  public:
-  VarlenPlan(const Varlen::Args &a, const Varlen::Attrs &attrs) {
+  VarlenPlan(const Varlen::Args &a, const Varlen::Attrs &attrs)
+      : saved_lse_(a.softmax_lse.has_value()) {
     submission_.prepare(a.q, a.k, a.v, a.cu_seqlens_q, a.block_table, attrs.max_seqlen_q,
                         attrs.max_seqlen_k, attrs.softmax_scale, attrs.causal, attrs.window_size, a.out);
   }
-  std::size_t workspace_size_in_bytes() const override { return submission_.workspace_size_in_bytes(); }
+  std::size_t workspace_size_in_bytes() const override { return saved_lse_ ? 0 : submission_.workspace_size_in_bytes(); }
   bool capture_safe() const override { return true; }
   void execute(const Context &ctx, const Varlen::Args &a, const Varlen::Attrs &) override {
     submission_.run(static_cast<cudaStream_t>(ctx.stream), ctx.workspace, ctx.workspace_size_in_bytes,
-                    a.q, a.k, a.v, a.cu_seqlens_q, a.cu_seqlens_k, a.block_table, a.out);
+                    a.q, a.k, a.v, a.cu_seqlens_q, a.cu_seqlens_k, a.block_table, a.out,
+                    a.softmax_lse ? &*a.softmax_lse : nullptr);
   }
  private:
+  bool saved_lse_;
   VarlenSubmission submission_;
 };
 
@@ -84,6 +88,9 @@ class KvPlan final : public sdk::Kernel<Kv> {
 };
 
 void register_flash(sdk::Registry &registry) {
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+  register_varlen_backward(registry);
+#endif
 #ifdef INFINIOPS_NVIDIA_FLASHATTENTION_FROZEN_PROFILE
   const auto varlen_id = std::string("lm.native.nvidia.flash_attn_varlen_func.0:") + Varlen::hash;
   const auto kv_id = std::string("lm.native.nvidia.flash_attn_with_kvcache.0:") + Kv::hash;

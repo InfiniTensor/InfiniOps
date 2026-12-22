@@ -1,0 +1,41 @@
+#include <bang.h>
+#include "launch.h"
+
+namespace {
+// Each task packs disjoint token/head vectors. NHD and HND use the same
+// logical coordinates, with independent physical strides for K and V.
+__mlu_global__ void pack(CambriconPagedView k, CambriconPagedView v,
+                         std::uint16_t *keys, std::uint16_t *values,
+                         const std::int32_t *prefix, const std::int32_t *table,
+                         int batch, int columns, int page, int heads, int width) {
+  __nram__ std::uint16_t data[128];
+  __nram__ std::int32_t bounds[2], block[1];
+  const auto bytes = width * sizeof(*keys);
+  for (int row = 0; row < batch; ++row) {
+    __memcpy(bounds, prefix + row, sizeof(bounds), GDRAM2NRAM);
+    const auto count = std::int64_t(bounds[1] - bounds[0]) * heads;
+    for (std::int64_t item = taskId; item < count; item += taskDim) {
+      const int token = item / heads, head = item % heads;
+      const auto slot = std::int64_t(row) * columns + token / page;
+      __memcpy(block, table + slot, sizeof(*block), GDRAM2NRAM);
+      const auto offset = (std::int64_t(bounds[0]) * heads + item) * width;
+      const auto ki = block[0] * k.block + (token % page) * k.token + head * k.head;
+      const auto vi = block[0] * v.block + (token % page) * v.token + head * v.head;
+      __memcpy(data, k.data + ki, bytes, GDRAM2NRAM);
+      __memcpy(keys + offset, data, bytes, NRAM2GDRAM);
+      __memcpy(data, v.data + vi, bytes, GDRAM2NRAM);
+      __memcpy(values + offset, data, bytes, NRAM2GDRAM);
+    }
+  }
+}
+}
+
+cnrtRet_t cambricon_pack_kv(CambriconPagedView k, CambriconPagedView v,
+                             void *keys, void *values, const std::int32_t *prefix,
+                             const std::int32_t *table, int batch, int columns,
+                             int page, int heads, int width, cnrtQueue_t queue) {
+  const cnrtDim3_t dim = {4, 16, 1};
+  pack<<<dim, cnrtFuncTypeUnion1, queue>>>(k, v, static_cast<std::uint16_t *>(keys),
+      static_cast<std::uint16_t *>(values), prefix, table, batch, columns, page, heads, width);
+  return cnrtGetLastError();
+}

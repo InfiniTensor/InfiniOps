@@ -1,0 +1,73 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+constexpr int tile = 1024;
+// Per-row reduction. Targets are tested as unsigned 32-bit limbs before
+// narrowing, so out-of-range int64 indices can never address the logits.
+template<bool backward>
+__mlu_global__ void compute(Vocab a) {
+  __nram__ float data[tile], row[4];
+  __nram__ unsigned ix[2];
+  union Bits { unsigned u; float f; };
+  Bits nan, neginf;
+  nan.u = 0x7fc00000u;
+  neginf.u = 0xff800000u;
+  for (int r = taskId; r < a.rows; r += taskDim) {
+    __memcpy(ix, a.targets+2*r, 8, GDRAM2NRAM);
+    const int index = ix[1] == 0 && ix[0] < static_cast<unsigned>(a.width) ? static_cast<int>(ix[0]) : -1;
+    const int offset = r*a.width;
+    if constexpr (backward) {
+      __memcpy(row, a.maxima+r, 4, GDRAM2NRAM);
+      __memcpy(row+1, a.inverse+r, 4, GDRAM2NRAM);
+      __memcpy(row+2, a.grad+r, 4, GDRAM2NRAM);
+      for (int i = 0; i < a.width; i += tile) {
+        const int n = a.width-i < tile ? a.width-i : tile;
+        __memcpy(data, a.x+offset+i, 4*n, GDRAM2NRAM);
+        for (int j = 0; j < n; ++j) {
+          const float p = expf(data[j]-row[0]) * row[1];
+          data[j] = index < 0 ? nan.f : (p - (index == i+j ? 1.0f : 0.0f)) * row[2];
+        }
+        __memcpy(a.dx+offset+i, data, 4*n, NRAM2GDRAM);
+      }
+    } else {
+      float maximum = neginf.f, selected = nan.f;
+      for (int i = 0; i < a.width; i += tile) {
+        const int n = a.width-i < tile ? a.width-i : tile;
+        __memcpy(data, a.x+offset+i, 4*n, GDRAM2NRAM);
+        for (int j = 0; j < n; ++j) {
+          if (data[j] > maximum || data[j] != data[j]) maximum = data[j];
+          if (index == i+j) selected = data[j];
+        }
+      }
+      float sum = 0, residual = 0;
+      for (int i = 0; i < a.width; i += tile) {
+        const int n = a.width-i < tile ? a.width-i : tile;
+        __memcpy(data, a.x+offset+i, 4*n, GDRAM2NRAM);
+        for (int j = 0; j < n; ++j) {
+          const float term = expf(data[j]-maximum)-residual;
+          const float next = sum+term;
+          residual = (next-sum)-term;
+          sum = next;
+        }
+      }
+      row[0] = maximum;
+      row[1] = 1.0f/sum;
+      row[2] = index < 0 ? nan.f : (maximum-selected)+logf(sum);
+      __memcpy(a.maxima+r, row, 4, NRAM2GDRAM);
+      __memcpy(a.inverse+r, row+1, 4, NRAM2GDRAM);
+      __memcpy(a.loss+r, row+2, 4, NRAM2GDRAM);
+    }
+  }
+}
+}
+void vocab(Vocab a, cnrtQueue_t queue) {
+  if (!a.rows) return;
+  const cnrtDim3_t grid{static_cast<unsigned>(a.rows < 16 ? a.rows : 16),1,1};
+  if (a.dx) compute<true><<<grid,cnrtFuncTypeBlock,queue>>>(a);
+  else compute<false><<<grid,cnrtFuncTypeBlock,queue>>>(a);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("BANG VocabCrossEntropy launch");
+}
+}

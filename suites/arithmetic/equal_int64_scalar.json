@@ -1,0 +1,39 @@
+{
+  "cases": [
+    {
+      "attributes": {
+        "threshold": 1048577
+      },
+      "input": {
+        "dtype": "int64",
+        "shape": [
+          3
+        ],
+        "values": [
+          1048576,
+          1048577,
+          -1
+        ]
+      },
+      "name": "large_exact",
+      "out": {
+        "dtype": "bool",
+        "expected": [
+          0,
+          1,
+          0
+        ],
+        "shape": [
+          3
+        ],
+        "values": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "contract": "infini.equal_int64_scalar@1:Tensor.Scalar.out",
+  "external_driver": "cuda_style.tensor"
+}

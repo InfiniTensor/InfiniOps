@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/gemm.h>
 
 #include "submission.h"
+#include <cstring>
 
 namespace {
 using namespace infini::ops;
@@ -81,13 +82,51 @@ private:
 
 Support supports(const Context &context, const Contract::Args &args,
                  const Contract::Attrs &attrs) {
-  if (!context.stream || attrs.full_fp32)
-    return Support::No("Ascend GEMM requires an explicit stream and default precision");
+  if (!context.stream)
+    return Support::No("Ascend GEMM requires an explicit stream");
   const auto dtype = args.y.dtype();
   if (args.a.dtype() != dtype || args.b.dtype() != dtype ||
       (dtype != DataType::kFloat32 && dtype != DataType::kFloat16 &&
        dtype != DataType::kBFloat16))
     return Support::No("Ascend GEMM requires matching FP32, FP16 or BF16 operands and output");
+  if (attrs.full_fp32) {
+#ifdef INFINIOPS_ASCEND_GEMM_FULL_FP32
+    // KEEP_DTYPE (mode 0) is unchanged. Qualify the deployed A2 path without
+    // weakening the caller's precision policy or enabling untested layouts.
+    const auto *soc = aclrtGetSocName();
+    if (!soc || std::strcmp(soc, "Ascend910B2C") != 0)
+      return Support::No("Ascend FullFp32 GEMM requires the qualified Ascend910B2C device");
+    // Baddbmm uses the same KEEP_DTYPE policy. Require dense, independent
+    // batches here so the consumer can pack broadcast or interleaved views.
+    if (args.y.ndim() == 3) {
+      if (dtype != DataType::kFloat32 || args.a.ndim() != 3 || args.b.ndim() != 3 ||
+          args.a.size(0) != args.y.size(0) || args.b.size(0) != args.y.size(0) ||
+          !args.a.IsContiguous() || !args.b.IsContiguous() || !args.y.IsContiguous() ||
+          attrs.alpha.value_or(1.0f) != 1.0f || attrs.trans_a.value_or(0) != 0 ||
+          attrs.trans_b.value_or(0) != 0)
+        return Support::No("Ascend FullFp32 batched GEMM requires dense FP32 batches and alpha=1");
+      return Support::Yes();
+    }
+    if (dtype != DataType::kFloat32 || args.a.ndim() != 2 || args.b.ndim() != 2 ||
+        args.y.ndim() != 2 || attrs.alpha.value_or(1.0f) != 1.0f ||
+        attrs.trans_a.value_or(0) != 0 || attrs.trans_b.value_or(0) != 0 ||
+        !args.y.IsContiguous())
+      return Support::No("Ascend FullFp32 GEMM requires rank-two FP32, alpha=1, view transposes and contiguous output");
+    const auto compact_matrix = [](const Tensor &tensor) {
+      return tensor.IsContiguous() ||
+             (tensor.strides()[0] == 1 &&
+              tensor.strides()[1] == static_cast<std::int64_t>(tensor.size(0)));
+    };
+    // sum/mean backward can supply one read-only scalar expanded to a matrix.
+    // Only this fully uniform left operand was qualified; general broadcasts
+    // and a stride-zero right operand remain outside this opt-in domain.
+    const bool uniform_left = args.a.strides()[0] == 0 && args.a.strides()[1] == 0;
+    if ((!compact_matrix(args.a) && !uniform_left) || !compact_matrix(args.b))
+      return Support::No("Ascend FullFp32 GEMM requires compact matrices or a uniform left operand");
+#else
+    return Support::No("Ascend FullFp32 GEMM qualification is not enabled in this provider build");
+#endif
+  }
   if (args.y.ndim() == 2 && args.a.ndim() == 2 && args.b.ndim() == 2)
     return Support::Yes();
   if (args.y.ndim() == 3 && args.a.ndim() == 3 && args.b.ndim() == 3 &&

@@ -1,0 +1,38 @@
+{
+  "attributes": [],
+  "cpp_name": "SigmoidBackward",
+  "devices": [
+    "any"
+  ],
+  "dtypes": [
+    "float32",
+    "bfloat16"
+  ],
+  "functional_name": "sigmoid_backward",
+  "id": "infini.sigmoid_backward",
+  "limits": "Matching shapes and dtypes. Output disjoint from inputs.",
+  "output_aliasing": "disjoint",
+  "overload": "Tensor.Tensor.out",
+  "rule": {
+    "header": "infini/ops/rules/gate_training_v1.h",
+    "symbol": "infini::ops::rules::sigmoid_backward",
+    "version": 1
+  },
+  "semantics": "The input is the saved sigmoid output y. Compute grad_output * (1 - y) * y in FP32 before rounding.",
+  "strides": "nonnegative",
+  "tensors": [
+    {
+      "access": "read",
+      "name": "grad_output"
+    },
+    {
+      "access": "read",
+      "name": "input"
+    },
+    {
+      "access": "write",
+      "name": "grad_input"
+    }
+  ],
+  "version": 1
+}

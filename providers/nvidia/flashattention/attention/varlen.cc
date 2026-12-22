@@ -1,3 +1,7 @@
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+#include <infini/ops/contracts/flash_attn_varlen_backward.h>
+#include <infini/ops/rules/unary_pointwise_v1.h>
+#endif
 #include "submission.h"
 
 #include <array>
@@ -70,6 +74,8 @@ bool VarlenSubmission::supports_layout(
       q.device().type() != Device::Type::kNvidia || !vector_aligned(q) ||
       !vector_aligned(k) || !vector_aligned(v) || !vector_aligned(out) ||
       !plain_layout(cu_seqlens_q, 1) || !plain_layout(cu_seqlens_k, 1) ||
+      // The pinned launch grid uses batch and query heads for y and z.
+      cu_seqlens_q.size(0) - 1 > 65535 || q.size(1) > 65535 ||
       !int_aligned(cu_seqlens_q) || !int_aligned(cu_seqlens_k) ||
       max_seqlen_q > std::numeric_limits<int>::max() - 127 ||
       max_seqlen_k > std::numeric_limits<int>::max() - 127 ||
@@ -173,15 +179,18 @@ bool VarlenSubmission::matches_configuration(std::int64_t max_q, std::int64_t ma
 
 void VarlenSubmission::run(cudaStream_t stream, void *workspace, std::size_t available,
     const Tensor &q, const Tensor &k, const Tensor &v, const Tensor &cu_seqlens_q,
-    const Tensor &cu_seqlens_k, const std::optional<Tensor> &block_table, const Tensor &out) const {
+    const Tensor &cu_seqlens_k, const std::optional<Tensor> &block_table, const Tensor &out,
+    const Tensor *saved_lse) const {
   const auto device_index = q.device().index();
   DeviceScope device(device_index);
-  nvidia_flashattention::WorkspaceLease scratch(workspace, available,
-                                       impl_->workspace_bytes, stream,
-                                       device_index);
   auto p = impl_->params;
-  p.softmax_lse_ptr =
-      static_cast<std::byte*>(scratch.data()) + impl_->lse_offset;
+  std::optional<WorkspaceLease> scratch;
+  if (saved_lse) {
+    p.softmax_lse_ptr = const_cast<void *>(saved_lse->data());
+  } else {
+    scratch.emplace(workspace, available, impl_->workspace_bytes, stream, device_index);
+    p.softmax_lse_ptr = static_cast<std::byte *>(scratch->data()) + impl_->lse_offset;
+  }
   p.q_ptr = const_cast<void*>(q.data());
   p.k_ptr = const_cast<void*>(k.data());
   p.v_ptr = const_cast<void*>(v.data());
@@ -202,7 +211,145 @@ void VarlenSubmission::run(cudaStream_t stream, void *workspace, std::size_t ava
     nvidia_flashattention::launch_splitkv(p, stream);
   else
     nvidia_flashattention::launch_varlen(p, stream);
-  scratch.finish();
+  if (scratch) scratch->finish();
 }
+
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+namespace {
+using Backward = contracts::FlashAttnVarlenBackward;
+using BwdParams = infini_ops_flash::Flash_bwd_params;
+
+// Offsets and strides are still verified by the public contract on every rebind.
+// Grouped heads use plan-owned offsets into per-call external scratch.
+Support qualify_backward(const Context &ctx, const Backward::Args &a,
+                         const Backward::Attrs &at) {
+  constexpr auto limit = std::size_t(std::numeric_limits<int>::max());
+  const auto batch = a.cu_seqlens_q.size(0) - 1;
+  if (!a.k.size(0) ||
+      at.window_size[0] != -1 || at.window_size[1] != -1 ||
+      (at.softmax_scale && std::abs(*at.softmax_scale) > std::numeric_limits<float>::max()) ||
+      (a.q.dtype() != DataType::kBFloat16 && a.q.dtype() != DataType::kFloat16) ||
+      !VarlenSubmission::supports_layout(a.q, a.k, a.v, a.cu_seqlens_q, a.cu_seqlens_k,
+         std::nullopt, at.max_seqlen_q, at.max_seqlen_k, at.window_size, a.out) ||
+      !supports_device(ctx.device))
+    return Support::No("unsupported packed FlashAttention backward geometry");
+  if (!a.softmax_lse.IsContiguous() || (a.softmax_lse.data() &&
+      reinterpret_cast<std::uintptr_t>(a.softmax_lse.data()) % alignof(float)))
+    return Support::No("packed backward requires contiguous FP32 LSE");
+  for (auto *t : {&a.grad_out, &a.dq, &a.dk, &a.dv})
+    if (!plain_layout(*t, 3) || !vector_aligned(*t))
+      return Support::No("invalid packed backward gradient layout");
+  // FA uses signed 32-bit products even for strided views. Its largest
+  // backward tile spans 128 rows, including the increments in reverse order.
+  for (const auto *t : {&a.q, &a.k, &a.v, &a.out, &a.grad_out, &a.dq, &a.dk, &a.dv}) {
+    if (t->stride(0) > limit / 128)
+      return Support::No("attention backward pitch exceeds kernel indexing");
+    auto remaining = limit;
+    for (int axis = 0; axis < 3; ++axis) {
+      const auto steps = t->size(axis) - 1;
+      if (steps && t->stride(axis) > remaining / steps)
+        return Support::No("attention backward span exceeds kernel indexing");
+      remaining -= steps * t->stride(axis);
+    }
+  }
+  if (a.q.size(1) != a.k.size(1) &&
+      (!a.dk.IsContiguous() || !a.dv.IsContiguous() ||
+       a.k.size(0) > limit / a.q.size(1) / a.q.size(2)))
+    return Support::No("invalid grouped gradient output shape or strides");
+  // The pinned device code uses int32 intermediates for padded row offsets.
+  if ((a.q.size(0) + 128 * batch) > limit / a.q.size(1) / head_dim_bin(a.q.size(2)))
+    return Support::No("packed backward exceeds padded workspace indexing");
+  return Support::Yes();
+}
+}  // namespace
+
+class VarlenBackward final : public sdk::Kernel<Backward> {
+  BwdParams params_{};
+  std::size_t bytes_, delta_, accum_, grouped_k_ = 0, grouped_v_ = 0;
+
+ public:
+  VarlenBackward(const Backward::Args &a, const Backward::Attrs &at) {
+    VarlenSubmission fwd;
+    fwd.prepare(a.q, a.k, a.v, a.cu_seqlens_q, std::nullopt, at.max_seqlen_q,
+                at.max_seqlen_k, at.softmax_scale, at.causal, at.window_size, a.out);
+    static_cast<infini_ops_flash::Flash_fwd_params &>(params_) = fwd.impl_->params;
+    const auto rows = a.q.size(0) + 128 * (a.cu_seqlens_q.size(0) - 1);
+    const auto heads = a.q.size(1);
+    WorkspaceLayout layout;
+    delta_ = layout.append(checked_product({rows, heads, sizeof(float)}));
+    accum_ = layout.append(checked_product({rows, heads, std::size_t(params_.d_rounded), sizeof(float)}));
+    if (a.q.size(1) != a.k.size(1)) {
+      const auto bytes = checked_product({a.k.size(0), heads, a.q.size(2), sizeof(std::uint16_t)});
+      grouped_k_ = layout.append(bytes);
+      grouped_v_ = layout.append(bytes);
+    }
+    bytes_ = layout.required();
+  }
+  bool capture_safe() const override { return false; }
+  std::size_t workspace_size_in_bytes() const override { return bytes_; }
+
+  void execute(const Context &ctx, const Backward::Args &a, const Backward::Attrs &) override {
+    if (!ctx.workspace || ctx.workspace_size_in_bytes < bytes_ ||
+        reinterpret_cast<std::uintptr_t>(ctx.workspace) % kWorkspaceAlignment)
+      throw std::invalid_argument("packed backward requires aligned external workspace");
+    // Rebinding may put a live tensor inside caller-owned scratch.
+    const auto begin = reinterpret_cast<std::uintptr_t>(ctx.workspace);
+    constexpr auto limit = std::numeric_limits<std::uintptr_t>::max();
+    if (bytes_ > limit - begin)
+      throw std::invalid_argument("packed backward workspace address overflow");
+    for (const auto *t : {&a.q, &a.k, &a.v, &a.cu_seqlens_q, &a.cu_seqlens_k, &a.out,
+                          &a.softmax_lse, &a.grad_out, &a.dq, &a.dk, &a.dv}) {
+      const auto addr = reinterpret_cast<std::uintptr_t>(t->data());
+      std::size_t span = 0;
+      if (!rules::unary_detail::byte_span(*t, span) || span > limit - addr ||
+          (addr < begin + bytes_ && begin < addr + span))
+        throw std::invalid_argument("invalid or overlapping packed backward workspace");
+    }
+    DeviceScope guard(ctx.device.index());
+    auto p = params_;
+    auto addr = [](const Tensor &t) { return const_cast<void *>(t.data()); };
+    p.q_ptr = addr(a.q);
+    p.k_ptr = addr(a.k);
+    p.v_ptr = addr(a.v);
+    p.o_ptr = addr(a.out);
+    p.cu_seqlens_q = static_cast<int *>(addr(a.cu_seqlens_q));
+    p.cu_seqlens_k = static_cast<int *>(addr(a.cu_seqlens_k));
+    p.softmax_lse_ptr = addr(a.softmax_lse);
+    p.do_ptr = addr(a.grad_out);
+    p.dq_ptr = addr(a.dq);
+    p.dk_ptr = addr(a.dk);
+    p.dv_ptr = addr(a.dv);
+    p.do_row_stride = a.grad_out.stride(0);
+    p.do_head_stride = a.grad_out.stride(1);
+    p.dq_row_stride = a.dq.stride(0);
+    p.dq_head_stride = a.dq.stride(1);
+    p.dk_row_stride = a.dk.stride(0);
+    p.dk_head_stride = a.dk.stride(1);
+    p.dv_row_stride = a.dv.stride(0);
+    p.dv_head_stride = a.dv.stride(1);
+    auto *base = static_cast<std::byte *>(ctx.workspace);
+    p.dsoftmax_sum = base + delta_;
+    p.dq_accum_ptr = base + accum_;
+    if (p.h_h_k_ratio > 1) {
+      p.dk_ptr = base + grouped_k_;
+      p.dv_ptr = base + grouped_v_;
+      p.dk_head_stride = p.dv_head_stride = p.d;
+      p.dk_row_stride = p.dv_row_stride = p.d * p.h;
+    }
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    launch_backward(p, stream);
+    if (p.h_h_k_ratio > 1)
+      merge_grouped_gradients(p, addr(a.dk), addr(a.dv), static_cast<int>(a.k.size(0)), stream);
+  }
+};
+
+void register_varlen_backward(sdk::Registry &registry) {
+  registry.add<Backward>({"nvidia.flashattention.flash_attn_varlen_backward", Backward::hash,
+      qualify_backward,
+      [](const Context &, const Backward::Args &a, const Backward::Attrs &attrs) {
+        return std::make_unique<VarlenBackward>(a, attrs);
+      }, Device::Type::kNvidia});
+}
+#endif
 
 } // namespace infini::ops::nvidia_flashattention

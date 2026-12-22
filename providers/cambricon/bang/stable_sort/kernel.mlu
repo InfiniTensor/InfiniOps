@@ -1,0 +1,56 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+namespace infini::ops::cambricon {
+namespace {
+// Compare two signed INT64 keys via their little-endian word pairs.
+__mlu_func__ bool smaller(const unsigned *v, int lhs, int rhs) {
+  const unsigned a = v[lhs*2+1] ^ 0x80000000u;
+  const unsigned b = v[rhs*2+1] ^ 0x80000000u;
+  return a != b ? a < b : v[lhs*2] < v[rhs*2];
+}
+__mlu_global__ void merge_keys(const unsigned *src, unsigned *values, unsigned *indices,
+                               int n, bool descending) {
+  __nram__ unsigned keys[max_sort_entries*2], result[max_sort_entries*2];
+  __nram__ int first[max_sort_entries], second[max_sort_entries];
+  __memcpy(keys, src, n * 2 * sizeof(unsigned), GDRAM2NRAM);
+  for (int i = 0; i < n; ++i) first[i] = i;
+  int *in = first, *out = second;
+  for (int width = 1; width < n; width *= 2) {
+    for (int beg = 0; beg < n; beg += width*2) {
+      const int mid = beg + width < n ? beg + width : n;
+      const int end = mid + width < n ? mid + width : n;
+      int left = beg, right = mid;
+      for (int i = beg; i < end; ++i) {
+        // The left run wins ties, including in descending order.
+        bool use_right = left == mid;
+        if (left < mid && right < end)
+          use_right = descending ? smaller(keys, in[left], in[right]) : smaller(keys, in[right], in[left]);
+        if (use_right) out[i] = in[right++];
+        else out[i] = in[left++];
+      }
+    }
+    int *temp = out;
+    out = in;
+    in = temp;
+  }
+  for (int i = 0; i < n; ++i) {
+    result[2*i] = keys[2*in[i]];
+    result[2*i+1] = keys[2*in[i]+1];
+  }
+  __memcpy(values, result, n * 2 * sizeof(unsigned), NRAM2GDRAM);
+  for (int i = 0; i < n; ++i) {
+    result[2*i] = in[i];
+    result[2*i+1] = 0;
+  }
+  __memcpy(indices, result, n * 2 * sizeof(unsigned), NRAM2GDRAM);
+}
+}
+void stable_sort(const void *src, void *values, void *indices, int n, bool descending, cnrtQueue_t queue) {
+  if (!n) return;
+  const cnrtDim3_t grid{1,1,1};
+  merge_keys<<<grid,cnrtFuncTypeBlock,queue>>>(static_cast<const unsigned *>(src),
+      static_cast<unsigned *>(values), static_cast<unsigned *>(indices), n, descending);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("Cambricon StableSort launch failed");
+}
+}

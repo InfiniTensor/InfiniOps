@@ -1,0 +1,40 @@
+{
+  "cases": [
+    {
+      "attributes": {},
+      "grad_input": {
+        "dtype": "float32",
+        "expected": [
+          0.5
+        ],
+        "shape": [
+          1
+        ],
+        "values": [
+          0.0
+        ]
+      },
+      "grad_output": {
+        "dtype": "float32",
+        "shape": [
+          1
+        ],
+        "values": [
+          2.0
+        ]
+      },
+      "input": {
+        "dtype": "float32",
+        "shape": [
+          1
+        ],
+        "values": [
+          0.5
+        ]
+      },
+      "name": "midpoint"
+    }
+  ],
+  "contract": "infini.sigmoid_backward@1:Tensor.Tensor.out",
+  "external_driver": "cuda_style.tensor"
+}

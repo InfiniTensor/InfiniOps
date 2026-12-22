@@ -1,0 +1,96 @@
+{
+  "contract": "infini.mul_integer@1:Tensor.Tensor.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "int32_broadcast_wrap",
+      "input": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          2147483647,
+          -2147483648,
+          3,
+          -7
+        ],
+        "storage": "integer"
+      },
+      "other": {
+        "shape": [
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          2,
+          -1
+        ],
+        "storage": "integer"
+      },
+      "out": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "expected": [
+          -2,
+          -2147483648,
+          6,
+          7
+        ],
+        "storage": "integer"
+      },
+      "attributes": {}
+    },
+    {
+      "name": "int64_scalar_wrap",
+      "input": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          4611686018427387904,
+          9223372036854775807,
+          -3
+        ],
+        "storage": "integer"
+      },
+      "other": {
+        "shape": [],
+        "dtype": "int64",
+        "values": [
+          2
+        ],
+        "storage": "integer"
+      },
+      "out": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          0,
+          0,
+          0
+        ],
+        "expected": [
+          -9223372036854775808,
+          -2,
+          -6
+        ],
+        "storage": "integer"
+      },
+      "attributes": {}
+    }
+  ]
+}

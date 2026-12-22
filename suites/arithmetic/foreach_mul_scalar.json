@@ -1,0 +1,21 @@
+{
+  "contract": "infini.foreach_mul@1:TensorList.Scalar.inplace",
+  "component": {"header": "infini/ops/testing/cpu_tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_cpu_tensor_cases", "device": "cpu", "format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "two_shapes_with_negative_scale",
+      "self": [{"shape": [2], "values": [1, 2], "expected": [-0.5, -1]}, {"shape": [1, 2], "values": [-1, 5], "expected": [0.5, -2.5]}],
+      "attributes": {"alpha": -0.5}
+    },
+    {
+      "name": "scalar_and_empty_entry",
+      "self": [{"shape": [], "values": [2], "expected": [0]}, {"shape": [0], "values": [], "expected": []}],
+      "attributes": {"alpha": 0}
+    },
+    {
+      "name": "default_scale",
+      "self": [{"shape": [3], "values": [1, -2, 0], "expected": [1, -2, 0]}],
+      "attributes": {}
+    }
+  ]
+}

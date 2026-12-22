@@ -1,0 +1,14 @@
+{
+  "contract": "infini.floor_divide_integer_scalar@1:Tensor.Scalar.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {"name": "rank_zero",
+      "input": {"shape": [], "dtype": "int32", "values": [196]},
+      "out": {"shape": [], "dtype": "int32", "values": [-1], "expected": [49]},
+      "attributes": {"divisor": 4}},
+    {"name": "signed_floor",
+      "input": {"shape": [5], "dtype": "int64", "values": [-17, -16, -1, 0, 15]},
+      "out": {"shape": [5], "dtype": "int64", "values": [0, 0, 0, 0, 0], "expected": [-5, -4, -1, 0, 3]},
+      "attributes": {"divisor": 4}}
+  ]
+}

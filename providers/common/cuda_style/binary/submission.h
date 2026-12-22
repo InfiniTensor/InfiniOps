@@ -10,11 +10,88 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 namespace infini::ops::cuda_style {
+
+// Kernel arguments are copied by the runtime at launch. Small broadcast and
+// strided layouts therefore need no separately allocated device metadata.
+inline constexpr std::size_t kInlineBinaryRank = 4;
+enum class ScalarBroadcast { None, Left, Right };
+
+inline bool constant_broadcast_offset(const Tensor &out,
+                                      const Tensor::Strides &strides) {
+  // Singleton axes never contribute to an offset.
+  for (Tensor::Size axis = 0; axis < out.ndim(); ++axis)
+    if (out.size(axis) > 1 && strides[axis] != 0)
+      return false;
+  return true;
+}
+
+struct InlineBinaryLayout {
+  Tensor::Size shape[kInlineBinaryRank]{};
+  Tensor::Stride out_strides[kInlineBinaryRank]{};
+  Tensor::Stride input_strides[kInlineBinaryRank]{};
+  Tensor::Stride other_strides[kInlineBinaryRank]{};
+};
+static_assert(std::is_trivially_copyable_v<InlineBinaryLayout>,
+              "inline binary layout must be copied as a kernel argument");
+static_assert(sizeof(InlineBinaryLayout) <= 256,
+              "inline binary layout exceeds its kernel argument budget");
+
+template <Device::Type device, class Storage, class KernelPolicy, class... Attributes>
+__global__ void inline_binary_kernel(Storage *out, const Storage *input,
+                                     const Storage *other, InlineBinaryLayout layout,
+                                     Tensor::Size elements, Tensor::Size rank,
+                                     bool out_contiguous, bool input_contiguous,
+                                     bool other_contiguous, Attributes... attrs) {
+  const Tensor::Size index = static_cast<Tensor::Size>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (index >= elements) return;
+  const auto out_index = out_contiguous ? index : IndexToOffset(index, rank, layout.shape, layout.out_strides);
+  const auto input_index = input_contiguous ? index : IndexToOffset(index, rank, layout.shape, layout.input_strides);
+  const auto other_index = other_contiguous ? index : IndexToOffset(index, rank, layout.shape, layout.other_strides);
+  out[out_index] = KernelPolicy::template apply<device>(input[input_index], other[other_index], attrs...);
+}
+
+// Two non-singleton axes share the same coordinates, including for
+// sliced rows and broadcast operands. Keep physical offsets full width.
+struct RowBinaryLayout {
+  std::uint32_t columns = 0;
+  Tensor::Stride lhs_row{}, lhs_col{}, rhs_row{}, rhs_col{};
+};
+
+template <Device::Type device, class Storage, class KernelPolicy, class... Attributes>
+__global__ void row_binary_kernel(Storage *out, const Storage *input,
+                                  const Storage *other, RowBinaryLayout layout,
+                                  Tensor::Size elements, Attributes... attrs) {
+  const auto index = static_cast<Tensor::Size>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (index >= elements) return;
+  const auto linear = static_cast<std::uint32_t>(index);
+  const auto quotient = linear / layout.columns;
+  const auto row = static_cast<Tensor::Stride>(quotient);
+  const auto col = static_cast<Tensor::Stride>(linear - quotient * layout.columns);
+  const auto lhs = row * layout.lhs_row + col * layout.lhs_col;
+  const auto rhs = row * layout.rhs_row + col * layout.rhs_col;
+  out[index] = KernelPolicy::template apply<device>(input[lhs], other[rhs], attrs...);
+}
+
+// Direction is selected at submission. Neither variant carries layout
+// metadata nor runs stride arithmetic. Keep policy operand order unchanged.
+template <bool LeftScalar, Device::Type device, class Storage, class KernelPolicy,
+          class... Attributes>
+__global__ void linear_scalar_binary_kernel(Storage *out, const Storage *input,
+                                            const Storage *other, Tensor::Size elements,
+                                            Attributes... attrs) {
+  const Tensor::Size index = static_cast<Tensor::Size>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (index >= elements) return;
+  out[index] = KernelPolicy::template apply<device>(input[LeftScalar ? 0 : index],
+                                                    other[LeftScalar ? index : 0], attrs...);
+}
 
 template <class Backend, class KernelPolicy> class BinarySubmission {
   static constexpr auto device = Backend::kDeviceType;
@@ -33,8 +110,50 @@ public:
       : elements_(out.numel()), rank_(out.ndim()), dtype_(out.dtype()),
         input_contiguous_(input_contiguous), other_contiguous_(other_contiguous),
         out_contiguous_(out.IsContiguous()) {
-    if (!rank_)
+    // The kernel does not read any metadata when all operands use linear
+    // indexing. Broadcast or strided operands still upload the full layout.
+    if (!rank_ || !elements_ ||
+        (input_contiguous_ && other_contiguous_ && out_contiguous_))
       return;
+    if (rank_ <= kInlineBinaryRank) {
+      if (out_contiguous_) {
+        if (other_contiguous_ && constant_broadcast_offset(out, input_strides))
+          scalar_broadcast_ = ScalarBroadcast::Left;
+        else if (input_contiguous_ && constant_broadcast_offset(out, other_strides))
+          scalar_broadcast_ = ScalarBroadcast::Right;
+        if (scalar_broadcast_ != ScalarBroadcast::None)
+          return;
+      }
+      if (out_contiguous_ && elements_ <= std::numeric_limits<std::uint32_t>::max()) {
+        Tensor::Size row = rank_, col = rank_;
+        for (Tensor::Size axis = 0; axis < rank_; ++axis) {
+          if (out.size(axis) == 1) continue;
+          if (row == rank_) row = axis;
+          else if (col == rank_) col = axis;
+          else {
+            col = rank_;
+            break;
+          }
+        }
+        if (col != rank_) {
+          const auto width = static_cast<Tensor::Stride>(out.size(col));
+          row_layout_ = {static_cast<std::uint32_t>(width),
+                         input_contiguous_ ? width : input_strides[row],
+                         input_contiguous_ ? 1 : input_strides[col],
+                         other_contiguous_ ? width : other_strides[row],
+                         other_contiguous_ ? 1 : other_strides[col]};
+          return;
+        }
+      }
+      inline_layout_ = true;
+      for (Tensor::Size axis = 0; axis < rank_; ++axis) {
+        layout_.shape[axis] = out.shape()[axis];
+        layout_.out_strides[axis] = out.strides()[axis];
+        layout_.input_strides[axis] = input_strides[axis];
+        layout_.other_strides[axis] = other_strides[axis];
+      }
+      return;
+    }
     const auto shape_bytes = rank_ * sizeof(Tensor::Size);
     const auto stride_bytes = rank_ * sizeof(Tensor::Stride);
     std::vector<std::byte> host(3 * (shape_bytes + stride_bytes));
@@ -70,6 +189,31 @@ public:
           constexpr int size = ListGet<1>(tag);
           const dim3 block(std::min(static_cast<Tensor::Size>(block_size_), elements_));
           const dim3 grid(utils::CeilDiv(elements_, block.x));
+          if (scalar_broadcast_ != ScalarBroadcast::None) {
+            auto *dst = static_cast<Storage *>(out);
+            auto *lhs = static_cast<const Storage *>(input);
+            auto *rhs = static_cast<const Storage *>(other);
+            if (scalar_broadcast_ == ScalarBroadcast::Left)
+              linear_scalar_binary_kernel<true, device, Storage, KernelPolicy>
+                  <<<grid, block, 0, stream>>>(dst, lhs, rhs, elements_, attrs...);
+            else
+              linear_scalar_binary_kernel<false, device, Storage, KernelPolicy>
+                  <<<grid, block, 0, stream>>>(dst, lhs, rhs, elements_, attrs...);
+            return;
+          }
+          if (row_layout_.columns) {
+            row_binary_kernel<device, Storage, KernelPolicy><<<grid, block, 0, stream>>>(
+                static_cast<Storage *>(out), static_cast<const Storage *>(input),
+                static_cast<const Storage *>(other), row_layout_, elements_, attrs...);
+            return;
+          }
+          if (inline_layout_) {
+            inline_binary_kernel<device, Storage, KernelPolicy><<<grid, block, 0, stream>>>(
+                static_cast<Storage *>(out), static_cast<const Storage *>(input),
+                static_cast<const Storage *>(other), layout_, elements_, rank_, out_contiguous_,
+                input_contiguous_, other_contiguous_, attrs...);
+            return;
+          }
           KernelPolicy::template launch<device, Storage, size>(grid, block, stream,
               static_cast<Storage *>(out), static_cast<const Storage *>(input),
               static_cast<const Storage *>(other), out_shape_, input_shape_, other_shape_,
@@ -92,6 +236,10 @@ private:
   Tensor::Size elements_, rank_;
   DataType dtype_;
   bool input_contiguous_, other_contiguous_, out_contiguous_;
+  bool inline_layout_ = false;
+  ScalarBroadcast scalar_broadcast_ = ScalarBroadcast::None;
+  RowBinaryLayout row_layout_{};
+  InlineBinaryLayout layout_{};
   CudaDeviceBuffer<Backend> metadata_;
   Tensor::Size *input_shape_ = nullptr, *other_shape_ = nullptr, *out_shape_ = nullptr;
   Tensor::Stride *input_strides_ = nullptr, *other_strides_ = nullptr, *out_strides_ = nullptr;

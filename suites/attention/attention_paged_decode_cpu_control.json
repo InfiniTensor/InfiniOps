@@ -1,0 +1,16 @@
+{
+  "contract": "infini.attention_paged_decode_cpu_control@1:HostControl.ReadOnly.Paged.out",
+  "external_driver": "ascend_atb_paged_attention.cpu_control",
+  "cases": [
+    {
+      "name": "host_controls_select_used_page_only",
+      "q": {"shape": [1, 1, 1, 1], "dtype": "float32", "values": [0]},
+      "k_cache": {"shape": [2, 2, 1, 1], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "v_cache": {"shape": [2, 2, 1, 1], "dtype": "float32", "values": [1, 2, 3, 4]},
+      "out": {"shape": [1, 1, 1, 1], "dtype": "float32", "values": [0], "expected": [3]},
+      "cache_seqlens": {"shape": [1], "dtype": "int32", "values": [1]},
+      "block_table": {"shape": [1, 2], "dtype": "int32", "values": [1, -1]},
+      "attributes": {"logical_kv_upper_bound": 4, "softmax_scale": 1}
+    }
+  ]
+}

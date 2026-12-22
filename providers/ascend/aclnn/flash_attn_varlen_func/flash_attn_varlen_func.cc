@@ -1,4 +1,7 @@
 #include "submission.h"
+#ifdef INFINIOPS_ASCEND_VARLEN_TRAINING
+#include "training.h"
+#endif
 
 #include "aclnnop/aclnn_copy.h"
 #include "aclnnop/aclnn_fused_infer_attention_score_v3.h"
@@ -31,7 +34,7 @@ AclTensor descriptor(void *data, std::array<int64_t, 3> shape, DataType dtype) {
                                  strides, 0, ACL_FORMAT_ND, shape.data(), shape.size(), data),
                    aclDestroyTensor);
   if (!tensor)
-    throw std::runtime_error("CANN 8.2 attention could not create a BSH descriptor");
+    throw std::runtime_error("CANN attention could not create a BSH descriptor");
   return tensor;
 }
 
@@ -39,7 +42,7 @@ AclTensorList tensor_list(AclTensor tensor) {
   const aclTensor *entry[]{tensor.get()};
   AclTensorList list(aclCreateTensorList(entry, 1), aclDestroyTensorList);
   if (!list)
-    throw std::runtime_error("CANN 8.2 attention could not create a KV descriptor list");
+    throw std::runtime_error("CANN attention could not create a KV descriptor list");
   tensor.release(); // CANN owns the entry through the list from this point.
   return list;
 }
@@ -57,7 +60,7 @@ AclTensor causal_mask(scratch::DeviceScratch::Lease &arena) {
   AclTensor mask(aclCreateTensor(shape, 2, ACL_BOOL, strides, 0, ACL_FORMAT_ND,
                                 shape, 2, data), aclDestroyTensor);
   if (!mask)
-    throw std::runtime_error("CANN 8.2 attention could not describe the causal mask");
+    throw std::runtime_error("CANN attention could not describe the causal mask");
   return mask;
 }
 
@@ -70,12 +73,12 @@ struct Sequences {
             std::optional<std::size_t> packed_rows) {
     if (prefixes[0] != 0 || prefixes[count] < 0 ||
         (packed_rows && std::size_t(prefixes[count]) != *packed_rows))
-      throw std::invalid_argument("CANN 8.2 attention received invalid cumulative endpoints");
+      throw std::invalid_argument("CANN attention received invalid cumulative endpoints");
     lengths.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {
       const auto length = int64_t(prefixes[i + 1]) - prefixes[i];
       if (length <= 0 || length > bound)
-        throw std::invalid_argument("CANN 8.2 BSH attention requires positive lengths within the declared bounds");
+        throw std::invalid_argument("CANN BSH attention requires positive lengths within the declared bounds");
       longest = std::max(longest, length);
       lengths.push_back(length);
       uniform = uniform && length == lengths.front();
@@ -85,14 +88,14 @@ struct Sequences {
   std::size_t scratch_bytes(std::size_t row_bytes) const {
     const auto padded_rows = lengths.size() * std::size_t(longest);
     if (padded_rows > (std::numeric_limits<std::size_t>::max() - 511) / row_bytes)
-      throw std::invalid_argument("CANN 8.2 attention padding size overflows");
+      throw std::invalid_argument("CANN attention padding size overflows");
     return (padded_rows * row_bytes + 511) & ~std::size_t{511};
   }
 
   AclLengths descriptor() const {
     AclLengths result(aclCreateIntArray(lengths.data(), lengths.size()), aclDestroyIntArray);
     if (!result)
-      throw std::runtime_error("CANN 8.2 attention could not describe sequence lengths");
+      throw std::runtime_error("CANN attention could not describe sequence lengths");
     return result;
   }
 };
@@ -121,15 +124,15 @@ void copy_pitched_rows(aclrtStream stream, scratch::DeviceScratch::Lease &arena,
   AclTensor from(ascend::BuildAclTensor(input), aclDestroyTensor);
   AclTensor to(ascend::BuildAclTensor(output), aclDestroyTensor);
   if (!from || !to)
-    throw std::runtime_error("CANN 8.2 attention could not describe the pitched copy");
+    throw std::runtime_error("CANN attention could not describe the pitched copy");
   uint64_t bytes = 0;
   aclOpExecutor *executor = nullptr;
   check(aclnnInplaceCopyGetWorkspaceSize(to.get(), from.get(), &bytes, &executor),
-        "prepare CANN 8.2 attention pitched copy");
+        "prepare CANN attention pitched copy");
   if (!executor)
-    throw std::runtime_error("CANN 8.2 pitched copy returned no executor");
+    throw std::runtime_error("CANN pitched copy returned no executor");
   check(aclnnInplaceCopy(arena.get(scratch::Slot::RowCopy, bytes), bytes, executor, stream),
-        "copy CANN 8.2 attention pitched rows");
+        "copy CANN attention pitched rows");
 }
 
 // The caller enqueues these copies with the vendor attention on one stream.
@@ -154,10 +157,13 @@ void reformat(aclrtStream stream, scratch::DeviceScratch::Lease &arena,
     const auto padded_offset = i * padded_stride;
     const auto *input = src + (to_padded ? compact_offset : padded_offset);
     auto *output = dst + (to_padded ? padded_offset : compact_offset);
-    if (compact_stride == width) {
+    // aclrtMemcpyAsync requires 64-byte aligned device addresses.
+    constexpr std::size_t alignment = 64;
+    if (compact_stride == width && reinterpret_cast<std::uintptr_t>(input) % alignment == 0 &&
+        reinterpret_cast<std::uintptr_t>(output) % alignment == 0) {
       const auto bytes = rows * width;
       check(aclrtMemcpyAsync(output, bytes, input, bytes, ACL_MEMCPY_DEVICE_TO_DEVICE,
-                            stream), "copy CANN 8.2 attention sequence");
+                            stream), "copy CANN attention sequence");
     } else {
       copy_pitched_rows(stream, arena, metadata, rows, width, compact_stride, input, output);
     }
@@ -207,7 +213,11 @@ void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tens
             const std::vector<int64_t> &window, const Tensor &out) {
   const auto stream = static_cast<aclrtStream>(execution_stream);
   if (!stream)
-    throw std::invalid_argument("CANN 8.2 BSH attention requires an explicit stream");
+    throw std::invalid_argument("CANN BSH attention requires an explicit stream");
+  int32_t ordinal = -1;
+  check(aclrtGetDevice(&ordinal), "read BSH scratch device");
+  if (ordinal != q.device().index())
+    throw std::invalid_argument("CANN BSH attention requires its owning device");
   const auto batch = cq.size(0) - 1;
   const auto prefix_count = batch + 1;
   std::vector<int32_t> prefixes(prefix_count * 2);
@@ -221,10 +231,15 @@ void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tens
   const Sequences q_sequences(prefixes.data(), batch, max_q, q.size(0));
   const Sequences kv_sequences(prefixes.data() + prefix_count, batch, max_k,
                                pages ? std::nullopt : std::optional<std::size_t>(k.size(0)));
-  int32_t ordinal = -1;
-  check(aclrtGetDevice(&ordinal), "read BSH scratch device");
-  if (ordinal != q.device().index())
-    throw std::invalid_argument("CANN 8.2 BSH attention requires its owning device");
+#if defined(INFINIOPS_ASCEND_VARLEN_CANN91_PREVIEW) && INFINIOPS_ASCEND_VARLEN_CANN91_PREVIEW
+  // A right-aligned causal window may leave entire leading rows masked.
+  if (causal) {
+    for (std::size_t i = 0; i < batch; ++i) {
+      if (q_sequences.lengths[i] > kv_sequences.lengths[i])
+        throw std::invalid_argument("BSH attention cannot guarantee zero fully masked rows");
+    }
+  }
+#endif
   auto arena = scratch::borrow_scratch(ordinal, stream);
 
   const auto heads = q.size(1), kv_heads = k.size(-2), width = q.size(2);
@@ -252,7 +267,7 @@ void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tens
   auto values = tensor_list(descriptor(packed_v, kv_shape, v.dtype()));
   AclTensor table(pages ? ascend::BuildAclTensor(*pages) : nullptr, aclDestroyTensor);
   if (pages && !table)
-    throw std::runtime_error("CANN 8.2 attention could not describe the page table");
+    throw std::runtime_error("CANN attention could not describe the page table");
   // A single bottom-right query can attend to the full prefix without a causal mask.
   const bool single_query_full_window = q_sequences.longest == 1 && window[0] < 0 && window[1] < 0;
   const bool use_causal_mask = causal && !single_query_full_window;
@@ -263,7 +278,7 @@ void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tens
   char layout[] = "BSH";
   const auto max_tokens = std::numeric_limits<int32_t>::max();
   const auto sparse_mode = !use_causal_mask ? 0 : window[0] < 0 ? 3 : 4;
-  // CANN 8.2 only accepts modes 0 and 1 when dispatching to incremental tiling.
+  // CANN only accepts modes 0 and 1 when dispatching to incremental tiling.
   const auto inner_precision = q.dtype() == DataType::kBFloat16 || single_query_full_window ? 0 : 2;
   uint64_t bytes = 0;
   aclOpExecutor *executor = nullptr;
@@ -275,9 +290,9 @@ void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tens
             nullptr, heads, scale.value_or(1.0 / std::sqrt(double(width))),
             window[0] < 0 ? max_tokens : window[0], use_causal_mask ? 0 : max_tokens, layout,
             kv_heads, sparse_mode, inner_precision, pages ? k.size(1) : 0, 0, false, 0, 0,
-            tout.get(), nullptr, &bytes, &executor), "prepare CANN 8.2 BSH attention");
+            tout.get(), nullptr, &bytes, &executor), "prepare CANN BSH attention");
   if (!executor)
-    throw std::runtime_error("CANN 8.2 attention returned no executor");
+    throw std::runtime_error("CANN attention returned no executor");
   auto *attention_workspace = arena.get(scratch::Slot::Attention, bytes);
   reformat(stream, arena, q_sequences, q_row_bytes, q_pitch, q, q.data(), packed_q, true);
   if (!pages) {
@@ -285,7 +300,7 @@ void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tens
     reformat(stream, arena, kv_sequences, kv_row_bytes, v_pitch, v, v.data(), packed_v, true);
   }
   check(aclnnFusedInferAttentionScoreV3(attention_workspace, bytes, executor, stream),
-        "execute CANN 8.2 BSH attention");
+        "execute CANN BSH attention");
   reformat(stream, arena, q_sequences, q_row_bytes, q_row_bytes, out, packed_out, const_cast<void *>(out.data()), false);
   arena.finish();
 }
@@ -298,6 +313,12 @@ class BshAttentionPlan final : public sdk::Kernel<Contract> {
 public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
+#ifdef INFINIOPS_ASCEND_VARLEN_TRAINING
+    if (args.softmax_lse) {
+      training::submit(context, args, attrs);
+      return;
+    }
+#endif
     submit(context.stream, args.q, args.k, args.v, args.cu_seqlens_q,
            args.cu_seqlens_k, args.block_table, attrs.max_seqlen_q, attrs.max_seqlen_k,
            attrs.softmax_scale, attrs.causal, attrs.window_size, args.out);
@@ -310,7 +331,11 @@ void register_varlen_attention(sdk::Registry &registry) {
       id, Contract::hash,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
         if (!context.stream)
-          return Support::No("CANN 8.2 BSH attention requires an explicit stream");
+          return Support::No("CANN BSH attention requires an explicit stream");
+#ifdef INFINIOPS_ASCEND_VARLEN_TRAINING
+        if (args.softmax_lse)
+          return training::supports(context, args, attrs) ? Support::Yes() : Support::No("provider rejected training metadata");
+#endif
         if (args.alibi_slopes || args.softmax_lse ||
             !supports(args.q, args.k, args.v, args.cu_seqlens_q, args.cu_seqlens_k,
                       args.block_table, attrs.max_seqlen_q, attrs.max_seqlen_k,
@@ -323,9 +348,12 @@ void register_varlen_attention(sdk::Registry &registry) {
       },
       device});
   registry.set_default<Contract>(device, id);
+#ifdef INFINIOPS_ASCEND_VARLEN_TRAINING
+  training::register_backward(registry);
+#endif
 }
 } // namespace
 } // namespace infini::ops::ascend::bsh
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_cann82_flash_attn_varlen_bsh,
+INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_flash_attn_varlen_bsh,
                                ::infini::ops::ascend::bsh::register_varlen_attention)

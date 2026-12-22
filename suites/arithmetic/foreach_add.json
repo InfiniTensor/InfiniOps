@@ -1,0 +1,24 @@
+{
+  "contract": "infini.foreach_add@1:TensorList.TensorList.alpha.inplace",
+  "component": {"header": "infini/ops/testing/cpu_tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_cpu_tensor_cases", "device": "cpu", "format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "two_shapes_with_scaled_add",
+      "self": [{"shape": [2], "values": [1, 2], "expected": [2.5, 4]}, {"shape": [1, 2], "values": [-1, 5], "expected": [2, 4]}],
+      "other": [{"shape": [2], "values": [3, 4]}, {"shape": [1, 2], "values": [6, -2]}],
+      "attributes": {"alpha": 0.5}
+    },
+    {
+      "name": "scalar_and_empty_entry",
+      "self": [{"shape": [], "values": [2], "expected": [-6]}, {"shape": [0], "values": [], "expected": []}],
+      "other": [{"shape": [], "values": [4]}, {"shape": [0], "values": []}],
+      "attributes": {"alpha": -2}
+    },
+    {
+      "name": "default_alpha",
+      "self": [{"shape": [3], "values": [1, -2, 0], "expected": [0, 2, 8]}],
+      "other": [{"shape": [3], "values": [-1, 4, 8]}],
+      "attributes": {}
+    }
+  ]
+}

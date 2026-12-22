@@ -1,0 +1,37 @@
+{
+  "contract": "infini.sin@1:Tensor.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "basic",
+      "input": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -1,
+          0,
+          1
+        ]
+      },
+      "out": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          0,
+          0,
+          0
+        ],
+        "expected": [
+          -0.8414709848078965,
+          0.0,
+          0.8414709848078965
+        ]
+      },
+      "attributes": {}
+    }
+  ]
+}

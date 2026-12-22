@@ -15,6 +15,8 @@ if(NOT EXISTS "${_mcflash_root}/lib/libmcFlashAttn.so" OR
   message(FATAL_ERROR "MetaX FlashAttention SDK is missing")
 endif()
 infiniops_add_provider_package(NAME metax_maca_mcflash_attention ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS attention/flash_attn_varlen_func attention/attention_with_kv_cache SOURCES attention.cc
+  REQUIRES_CONTRACTS attention/flash_attn_varlen_func attention/flash_attn_varlen_backward attention/attention_with_kv_cache
+  SOURCES attention.cc PRIVATE_HEADERS ../stream_context.h
   LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_mcflash_root}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${_mcflash_root}/lib/libmcFlashAttn.so")
+target_compile_options(infiniops_package_metax_maca_mcflash_attention PRIVATE -x maca -std=c++17)

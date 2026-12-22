@@ -32,12 +32,11 @@ class GemmSubmission {
   };
 
 public:
-  GemmSubmission(const Tensor &a, const Tensor &b, const Tensor &y, bool trans_a)
+  GemmSubmission(const Tensor &a, const Tensor &b, const Tensor &y, bool trans_a,
+                 bool allow_reduced_precision_reduction = false)
       : a_(a), b_(b), y_(y), m_(y.size(-2)), n_(y.size(-1)),
         k_(a.size(trans_a ? -2 : -1)), batch_(y.ndim() > 2 ? y.size(-3) : 1),
-        handle_(NvidiaGemmHandle::Acquire(y.device().index(),
-            static_cast<cublasMath_t>(CUBLAS_DEFAULT_MATH |
-                                     CUBLAS_MATH_DISALLOW_REDUCED_PRECISION_REDUCTION))) {}
+        handle_(NvidiaGemmHandle::Acquire(y.device().index(), math_mode(y.dtype(), allow_reduced_precision_reduction))) {}
 
   cublasHandle_t bind_stream(void *stream) const {
     const auto handle = handle_->get();
@@ -69,6 +68,12 @@ public:
   }
 
 private:
+  static cublasMath_t math_mode(DataType dtype, bool allow) {
+    if (allow && (dtype == DataType::kFloat16 || dtype == DataType::kBFloat16))
+      return CUBLAS_DEFAULT_MATH;
+    return static_cast<cublasMath_t>(CUBLAS_DEFAULT_MATH |
+                                    CUBLAS_MATH_DISALLOW_REDUCED_PRECISION_REDUCTION);
+  }
   static cudaDataType_t storage_type(DataType dtype) {
     if (dtype == DataType::kFloat16)
       return CUDA_R_16F;

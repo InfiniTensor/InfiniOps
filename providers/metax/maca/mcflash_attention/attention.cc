@@ -1,6 +1,11 @@
 #include <infini/ops/contracts/flash_attn_varlen_func.h>
 #include <infini/ops/contracts/attention_with_kv_cache.h>
 #include <flash_attn/flash_attn.h>
+#include <common/maca_bfloat16.h>
+#include <infini/ops/contracts/flash_attn_varlen_backward.h>
+#include "../stream_context.h"
+#include <initializer_list>
+#include <cstdint>
 
 #include <cmath>
 #include <limits>
@@ -13,9 +18,115 @@ using namespace infini::ops;
 using Contract = contracts::FlashAttnVarlenFunc;
 constexpr auto device = Device::Type::kMetax;
 
+constexpr std::size_t workspace_alignment = 256;
+
+std::size_t checked_add(std::size_t a, std::size_t b) {
+  if (a > std::numeric_limits<std::size_t>::max() - b)
+    throw std::overflow_error("attention workspace addition overflow");
+  return a + b;
+}
+
+std::size_t checked_multiply(std::size_t a, std::size_t b) {
+  if (b && a > std::numeric_limits<std::size_t>::max() / b)
+    throw std::overflow_error("attention workspace multiplication overflow");
+  return a * b;
+}
+
+std::size_t align_workspace(std::size_t offset) {
+  return checked_add(offset, workspace_alignment - 1) & ~(workspace_alignment - 1);
+}
+
+std::uint8_t *checked_workspace(const Context &context, std::size_t bytes,
+                           std::initializer_list<const infini::ops::Tensor *> tensors) {
+  if (!context.workspace || context.workspace_size_in_bytes < bytes)
+    throw std::invalid_argument("MetaX attention workspace is missing or undersized");
+  const auto base = reinterpret_cast<std::uintptr_t>(context.workspace);
+  const auto end = checked_add(base, bytes);
+  for (const auto *tensor : tensors) {
+    if (!tensor->numel()) continue;
+    std::size_t span = 1;
+    for (std::size_t i = 0; i < tensor->ndim(); ++i) {
+      if (tensor->stride(i) < 0)
+        throw std::invalid_argument("MetaX attention workspace check requires nonnegative strides");
+      span = checked_add(span, checked_multiply(tensor->size(i) - 1, tensor->stride(i)));
+    }
+    const auto begin = reinterpret_cast<std::uintptr_t>(tensor->data());
+    const auto limit = checked_add(begin, checked_multiply(span, tensor->element_size()));
+    if (base < limit && begin < end)
+      throw std::invalid_argument("MetaX attention workspace overlaps a tensor");
+  }
+  return reinterpret_cast<std::uint8_t *>(align_workspace(base));
+}
+
+
+using Backward = contracts::FlashAttnVarlenBackward;
+
+// The native [B,H,max_q] LSE has the same order as packed [H,T] only
+// for a single sequence. Keep this contract separate from inference.
+bool dense_aligned(const infini::ops::Tensor &t, std::size_t alignment) {
+  return t.IsContiguous() && reinterpret_cast<std::uintptr_t>(t.data()) % alignment == 0;
+}
+
+// Rotary embedding arithmetic may materialize Q and K head-major. Only
+// accept these dense permutations; explicit pitched/gapped views fall back.
+bool training_qkv(const infini::ops::Tensor &q, const infini::ops::Tensor &k,
+                  const infini::ops::Tensor &v) {
+  const auto by_head = [](const infini::ops::Tensor &t) {
+    return t.stride(2)==1 && t.stride(0)==128 &&
+         t.stride(1)==std::ptrdiff_t(t.size(0)*128) &&
+         reinterpret_cast<std::uintptr_t>(t.data())%16==0;
+  };
+  if (dense_aligned(q,16) && dense_aligned(k,16)) return dense_aligned(v,16);
+  return by_head(q) && by_head(k) && (dense_aligned(v,16) || by_head(v));
+}
+
+template<class Args, class Attrs>
+bool trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
+  const auto length = a.q.size(0);
+  const float scale = static_cast<float>(at.softmax_scale.value_or(1.0 / std::sqrt(128.0)));
+  return length >= 2 && length <= 1536 && a.k.size(0) == length &&
+         a.cu_seqlens_q.size(0) == 2 && a.cu_seqlens_k.size(0) == 2 &&
+         static_cast<std::size_t>(at.max_seqlen_q) == length &&
+         static_cast<std::size_t>(at.max_seqlen_k) == length &&
+         a.q.size(1) == 32 && (a.k.size(1) == 32 || a.k.size(1) == 8) &&
+         a.q.size(2) == 128 && a.q.dtype() == DataType::kBFloat16 &&
+         at.window_size.size() == 2 && at.window_size[0] == -1 && at.window_size[1] == -1 &&
+         scale > 0 && std::isfinite(scale) && training_qkv(a.q,a.k,a.v) &&
+         dense_aligned(a.out,16) &&
+         dense_aligned(a.cu_seqlens_q,4) && dense_aligned(a.cu_seqlens_k,4) &&
+         dense_aligned(lse,alignof(float));
+}
+
+struct TrainingWorkspace {
+  std::size_t rounded, lse_bytes, lse_region, d, accumulation, dk, dv, bytes;
+  TrainingWorkspace(std::size_t t, std::size_t heads, std::size_t width, bool grouped) {
+    // Sizes are bounded by trainable(). Reserve aligned padded rows for the
+    // vendor's vector accesses, and copy only logical LSE elements.
+    rounded = (t+127)/128*128;
+    lse_bytes = t*heads*sizeof(float);
+    lse_region = align_workspace(rounded*heads*sizeof(float)) + workspace_alignment;
+    d = lse_region;
+    accumulation = d + lse_region;
+    dk = accumulation + align_workspace((rounded+128)*heads*width*sizeof(float));
+    const auto expanded = grouped ? align_workspace(t*heads*width*sizeof(std::uint16_t)) : 0;
+    dv = dk + expanded;
+    bytes = dv + expanded + workspace_alignment - 1;
+  }
+};
+
+void training_check(mcError_t result, const char *operation) {
+  if (result != mcSuccess)
+    throw std::runtime_error(std::string(operation) + ": " + std::to_string(int(result)));
+}
+
 Support supports(const Contract::Args &args, const Contract::Attrs &attrs) {
   constexpr auto max = std::numeric_limits<int>::max();
-  if (args.block_table || args.alibi_slopes || args.softmax_lse ||
+  if (args.softmax_lse) {
+    if (args.alibi_slopes || args.block_table || !trainable(args,attrs,*args.softmax_lse))
+      return Support::No("MetaX native packed attention saved LSE unsupported");
+    return Support::Yes();
+  }
+  if (args.block_table || args.alibi_slopes ||
       attrs.max_seqlen_q <= 0 || attrs.max_seqlen_q > max ||
       attrs.max_seqlen_k <= 0 || attrs.max_seqlen_k > max ||
       attrs.window_size.size() != 2 || attrs.window_size[0] != -1 ||
@@ -68,6 +179,12 @@ public:
     Descriptor owner(result);
     current_.push_back(std::move(owner));
   }
+  // A descriptor may fail to construct after earlier ones succeeded.
+  // Submission moves ownership to pending_. Only unsubmitted entries remain.
+  struct SubmissionScope {
+    Descriptors &owner;
+    ~SubmissionScope() { owner.current_.clear(); }
+  };
   void submitted(mcStream_t stream) {
     mcEvent_t event{};
     try { pending_.emplace_back(); }
@@ -109,15 +226,23 @@ class VarlenPlan final : public sdk::Kernel<Contract> {
   Descriptors descriptors_;
   std::size_t bytes_;
 public:
-  explicit VarlenPlan(const Contract::Args &args) : bytes_(args.q.size(0) * args.q.size(1) * sizeof(float)) {}
+  explicit VarlenPlan(const Contract::Args &args) : bytes_(args.softmax_lse
+      ? TrainingWorkspace(args.q.size(0), args.q.size(1), args.q.size(2), false).lse_region + workspace_alignment - 1
+      : args.q.size(0) * args.q.size(1) * sizeof(float)) {}
   std::size_t workspace_size_in_bytes() const override { return bytes_; }
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {
     descriptors_.collect();
+    Descriptors::SubmissionScope submission{descriptors_};
+    auto *workspace = args.softmax_lse
+        ? checked_workspace(ctx, bytes_, {&args.q, &args.k, &args.v, &args.out,
+                                          &args.cu_seqlens_q, &args.cu_seqlens_k, &*args.softmax_lse})
+        : static_cast<std::uint8_t *>(ctx.workspace);
     const auto q = descriptors_.tensor(args.q), k = descriptors_.tensor(args.k), v = descriptors_.tensor(args.v), out = descriptors_.tensor(args.out);
     const auto cuq = descriptors_.tensor(args.cu_seqlens_q), cuk = descriptors_.tensor(args.cu_seqlens_k);
-    const auto lse = make_contiguous_tensor3d(ctx.workspace, MCFLASHATTN_DATATYPE_FP32,
-                                             int(args.q.size(1)), int(args.q.size(0)), 1);
+    const auto lse = args.softmax_lse
+        ? make_contiguous_tensor3d(workspace, MCFLASHATTN_DATATYPE_FP32, 1, int(args.q.size(1)), int(args.q.size(0)))
+        : make_contiguous_tensor3d(workspace, MCFLASHATTN_DATATYPE_FP32, int(args.q.size(1)), int(args.q.size(0)), 1);
     if (!lse) throw std::runtime_error("MetaX attention workspace descriptor creation failed");
     descriptors_.retain(lse);
     float scale = float(attrs.softmax_scale.value_or(1.0 / std::sqrt(double(args.q.size(-1)))));
@@ -128,6 +253,10 @@ public:
     descriptors_.submitted(static_cast<mcStream_t>(ctx.stream));
     if (status != MCFLASHATTN_STATUS_SUCCESS)
       throw std::runtime_error("MetaX mha_varlen_fwd failed: " + std::to_string(int(status)));
+    if (args.softmax_lse)
+      training_check(mcMemcpyAsync(const_cast<void *>(args.softmax_lse->data()), workspace,
+          args.softmax_lse->numel()*sizeof(float), mcMemcpyDeviceToDevice,
+          static_cast<mcStream_t>(ctx.stream)), "MetaX attention saved LSE output");
   }
 };
 
@@ -182,11 +311,96 @@ public:
   }
 };
 
+// The C ABI emits one BF16 dK and dV row per query head for GQA.
+// Collapse groups using float32 accumulation and one BF16 store.
+__global__ void collapse_groups(const __maca_bfloat16 *src_k, const __maca_bfloat16 *src_v,
+                                 __maca_bfloat16 *dst_k, __maca_bfloat16 *dst_v,
+                                 int elements, int width, int groups) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < elements) {
+    const int base = (i / width) * groups * width + i % width;
+    float dk = 0, dv = 0;
+    for (int g = 0; g < groups; ++g) {
+      dk += float(src_k[base + g*width]);
+      dv += float(src_v[base + g*width]);
+    }
+    dst_k[i] = __maca_bfloat16(dk);
+    dst_v[i] = __maca_bfloat16(dv);
+  }
+}
+
+class TrainingBackwardPlan final : public sdk::Kernel<Backward> {
+  Descriptors owner_;
+  TrainingWorkspace w_;
+public:
+  explicit TrainingBackwardPlan(const Backward::Args &a)
+      : w_(a.q.size(0), a.q.size(1), a.q.size(2), a.q.size(1) != a.k.size(1)) {}
+  std::size_t workspace_size_in_bytes() const override { return w_.bytes; }
+  bool capture_safe() const override { return false; }
+
+  void execute(const Context &ctx, const Backward::Args &a, const Backward::Attrs &at) override {
+    owner_.collect();
+    Descriptors::SubmissionScope submission{owner_};
+    auto *scratch = checked_workspace(ctx, w_.bytes, {&a.q,&a.k,&a.v,&a.cu_seqlens_q,&a.cu_seqlens_k,
+        &a.out,&a.softmax_lse,&a.grad_out,&a.dq,&a.dk,&a.dv});
+    const int t=int(a.q.size(0)), h=int(a.q.size(1)), hk=int(a.k.size(1)), dim=int(a.q.size(2));
+    const int rounded=int(w_.rounded);
+    auto stream=static_cast<mcStream_t>(ctx.stream);
+    auto owned = [&](Tensor_t t) { owner_.retain(t); return t; };
+    const auto q = owner_.tensor(a.q), k = owner_.tensor(a.k), v = owner_.tensor(a.v);
+    const auto out = owner_.tensor(a.out), dout=owner_.tensor(a.grad_out), dq=owner_.tensor(a.dq);
+    const auto cuq = owner_.tensor(a.cu_seqlens_q), cuk = owner_.tensor(a.cu_seqlens_k);
+    const auto lse = owned(make_contiguous_tensor3d(scratch, MCFLASHATTN_DATATYPE_FP32, 1, h, t));
+    const auto ds = owned(make_contiguous_tensor3d(scratch+w_.d, MCFLASHATTN_DATATYPE_FP32, 1, h, rounded));
+    const auto accum = owned(make_contiguous_tensor4d(scratch+w_.accumulation, MCFLASHATTN_DATATYPE_FP32,
+                                                       1, rounded, h, dim));
+    const auto dk = h==hk ? owner_.tensor(a.dk) : owned(make_contiguous_tensor3d(
+        scratch+w_.dk, MCFLASHATTN_DATATYPE_BF16, t, h, dim));
+    const auto dv = h==hk ? owner_.tensor(a.dv) : owned(make_contiguous_tensor3d(
+        scratch+w_.dv, MCFLASHATTN_DATATYPE_BF16, t, h, dim));
+    const float scale = static_cast<float>(at.softmax_scale.value_or(1.0/std::sqrt(double(dim))));
+    training_check(mcMemsetAsync(scratch+w_.accumulation,0,w_.dk-w_.accumulation,stream),
+                   "MetaX attention dQ accumulator initialization");
+    training_check(mcMemcpyAsync(scratch,a.softmax_lse.data(),w_.lse_bytes,mcMemcpyDeviceToDevice,stream),
+                   "MetaX attention saved LSE staging");
+    auto status=mha_varlen_bwd(1,t,h,t,hk,dim,dout,q,k,v,out,ds,lse,dq,dk,dv,accum,cuq,cuk,nullptr,
+                               nullptr,t,t,0,scale,at.causal,-1,-1,false,stream,nullptr);
+    owner_.submitted(stream);
+    if (status != MCFLASHATTN_STATUS_SUCCESS)
+      throw std::runtime_error("MetaX mha_varlen_bwd failed: " + std::to_string(int(status)));
+    if (h!=hk) {
+      using B = __maca_bfloat16;
+      const int elements = t*hk*dim;
+      collapse_groups<<<(elements+255)/256,256,0,stream>>>(
+          reinterpret_cast<const B *>(scratch+w_.dk),reinterpret_cast<const B *>(scratch+w_.dv),
+          static_cast<B *>(const_cast<void *>(a.dk.data())),static_cast<B *>(const_cast<void *>(a.dv.data())),
+          elements,dim,h/hk);
+      training_check(mcPeekAtLastError(),"MetaX attention grouped dK/dV reduction");
+    }
+  }
+};
+
 void register_attention(sdk::Registry &registry) {
+  const auto grad_id = std::string("metax.mcflash.varlen_backward:") + Backward::hash;
+  registry.add<Backward>({grad_id, Backward::hash,
+    [](const Context &ctx, const Backward::Args &a, const Backward::Attrs &at) {
+      if (!metax::owns_stream(ctx) || !trainable(a,at,a.softmax_lse) ||
+          !dense_aligned(a.grad_out,16) || !dense_aligned(a.dq,16) ||
+          !dense_aligned(a.dk,16) || !dense_aligned(a.dv,16))
+        return Support::No("MetaX native packed attention backward unsupported");
+      return Support::Yes();
+    },
+    [](const Context &, const Backward::Args &a, const Backward::Attrs &) {
+      return std::make_unique<TrainingBackwardPlan>(a);
+    }, device});
+  registry.set_default<Backward>(device, grad_id);
+
   const auto id = std::string("metax.mcflash.varlen:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
       if (!ctx.stream) return Support::No("MetaX native varlen attention requires an explicit stream");
+      if (args.softmax_lse && !metax::owns_stream(ctx))
+        return Support::No("MetaX native attention training requires an owning stream");
       return supports(args, attrs);
     },
     [](const Context &, const Contract::Args &args, const Contract::Attrs &) { return std::make_unique<VarlenPlan>(args); }, device});

@@ -2,6 +2,7 @@
 
 #include <acl/acl.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +25,7 @@ inline void check(aclError status, const char *operation) {
   }
 }
 
-enum class Slot : std::size_t { Q, K, V, Output, Mask, Attention, RowCopy, Count };
+enum class Slot : std::size_t { Q, K, V, Output, Mask, Attention, RowCopy, TrainingMax, TrainingSum, TrainingLog, TrainingLse, TrainingMask, TrainingDummy, TrainingWorkspace, Count };
 
 class ContextScope {
 public:
@@ -65,6 +66,7 @@ class DeviceScratch {
     std::array<Buffer, static_cast<std::size_t>(Slot::Count)> slots{};
     std::vector<void *> superseded;
     bool mask_uploaded = false;
+    int64_t training_mask_side = 0;
   };
 
 public:
@@ -98,6 +100,8 @@ public:
       slot = {buffer, bytes};
       if (name == Slot::Mask)
         arena_.mask_uploaded = false;
+      if (name == Slot::TrainingMask)
+        arena_.training_mask_side = 0;
       owner.restore();
       return slot.data;
     }
@@ -108,6 +112,20 @@ public:
         check(aclrtMemcpy(buffer, bytes, source, bytes, ACL_MEMCPY_HOST_TO_DEVICE),
               "upload CANN 8.2 attention mask");
         arena_.mask_uploaded = true;
+      }
+      return buffer;
+    }
+
+    void *training_mask(int64_t side) {
+      auto bytes = std::size_t(side) * std::size_t(side);
+      auto *buffer = get(Slot::TrainingMask, bytes);
+      if (arena_.training_mask_side != side) {
+        std::vector<uint8_t> host(bytes);
+        for (int64_t row = 0; row < side; ++row)
+          std::fill(host.begin() + row * side + row + 1, host.begin() + (row + 1) * side, uint8_t{1});
+        check(aclrtMemcpy(buffer, bytes, host.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE),
+              "upload CANN training attention mask");
+        arena_.training_mask_side = side;
       }
       return buffer;
     }
@@ -232,6 +250,7 @@ private:
       }
     }
     arena.mask_uploaded = false;
+    arena.training_mask_side = 0;
   }
 
   aclrtContext owner_ = nullptr;

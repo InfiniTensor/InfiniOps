@@ -1,0 +1,50 @@
+{
+  "contract": "infini.flip_axis@1:Tensor.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "rows",
+      "input": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "out": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "expected": [
+          3,
+          2,
+          1,
+          6,
+          5,
+          4
+        ]
+      },
+      "attributes": {
+        "axis": 1
+      }
+    }
+  ]
+}

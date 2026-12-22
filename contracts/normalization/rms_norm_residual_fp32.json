@@ -1,0 +1,23 @@
+{
+  "id": "infini.rms_norm_residual_fp32",
+  "version": 1,
+  "cpp_name": "RmsNormResidualFp32",
+  "functional_name": "rms_norm_residual_fp32",
+  "overload": "OptionalPost.TwoOutput",
+  "tensors": [
+    {"name": "input", "access": "read"},
+    {"name": "residual", "access": "read"},
+    {"name": "weight", "access": "read"},
+    {"name": "post_residual", "access": "read", "optional": true},
+    {"name": "out", "access": "write"},
+    {"name": "residual_out", "access": "write"}
+  ],
+  "attributes": [{"name": "eps", "type": "double", "default": 0.000001}],
+  "rule": {"header": "infini/ops/rules/rms_norm_residual_fp32_v1.h", "symbol": "infini::ops::rules::rms_norm_residual_fp32", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Convert input and residual independently to FP32, add in that order, then add optional post_residual converted to FP32. The unrounded FP32 sum feeds last-axis FP32 RMS variance, normalization and FP32 weight scaling; cast normalized output once to out dtype and independently cast the sum to residual_out dtype. Reduction order is provider-specific within the precision suite.",
+  "limits": "Contiguous rank-two input/residual of equal shape, optional post_residual of the same shape, and contiguous weight vector of width W; W is positive and zero rows are allowed. Each input may independently be FP16, BF16 or FP32. Out has input shape and dtype; residual_out has input shape and input dtype or FP32. Epsilon is finite, nonnegative and representable as FP32. All tensors use the context device; outputs are disjoint from every input and each other, while read inputs may alias."
+}

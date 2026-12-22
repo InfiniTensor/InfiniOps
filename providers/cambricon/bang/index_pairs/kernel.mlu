@@ -1,0 +1,54 @@
+#include "kernel.h"
+#include <bang.h>
+#include <cstdint>
+
+namespace infini::ops::cambricon {
+namespace {
+// Validate both little-endian words before narrowing to the qualified INT32
+// matrix domain. A zero low word alone also represents INT64_MIN or 2^32.
+__mlu_func__ int wrap(uint32_t lo, uint32_t hi, int extent) {
+  if (!hi && lo < uint32_t(extent)) return int(lo);
+  if (hi == 0xffffffffu && lo >= 0u - uint32_t(extent))
+    return extent - int(0u - lo);
+  return -1;
+}
+
+// A single task owns all stores. Validate every coordinate before committing
+// any writes, and serialize duplicate destinations in input order.
+__mlu_global__ void pairs(const float *input, const uint32_t *rows, const uint32_t *cols,
+                          float *out, int *status, int m, int n, int count, bool put) {
+  __nram__ int code[1];
+  __nram__ uint32_t row[2], col[2];
+  __nram__ float value[1];
+  code[0] = 0;
+  for (int i = 0; i < count; ++i) {
+    __memcpy(row, rows + 2 * i, sizeof(int64_t), GDRAM2NRAM);
+    __memcpy(col, cols + 2 * i, sizeof(int64_t), GDRAM2NRAM);
+    if (wrap(row[0], row[1], m) < 0 || wrap(col[0], col[1], n) < 0) {
+      code[0] = 1;
+      break;
+    }
+  }
+  if (!code[0]) {
+    for (int i = 0; i < count; ++i) {
+      __memcpy(row, rows + 2 * i, sizeof(int64_t), GDRAM2NRAM);
+      __memcpy(col, cols + 2 * i, sizeof(int64_t), GDRAM2NRAM);
+      const int r = wrap(row[0], row[1], m);
+      const int c = wrap(col[0], col[1], n);
+      const int offset = r * n + c;
+      __memcpy(value, input + (put ? i : offset), sizeof(float), GDRAM2NRAM);
+      __memcpy(out + (put ? offset : i), value, sizeof(float), NRAM2GDRAM);
+    }
+  }
+  __memcpy(status, code, sizeof(int), NRAM2GDRAM);
+}
+} // namespace
+
+void submit_pairs(cnrtQueue_t stream, const void *input, const void *rows, const void *columns,
+                  void *out, void *status, size_t m, size_t n, size_t count, bool put) {
+  const cnrtDim3_t grid{1, 1, 1};
+  pairs<<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const float *>(input),
+      static_cast<const uint32_t *>(rows), static_cast<const uint32_t *>(columns),
+      static_cast<float *>(out), static_cast<int *>(status), int(m), int(n), int(count), put);
+}
+} // namespace infini::ops::cambricon

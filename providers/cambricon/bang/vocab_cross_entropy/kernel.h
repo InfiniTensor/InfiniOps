@@ -1,0 +1,16 @@
+#pragma once
+#include <cnrt.h>
+namespace infini::ops::cambricon {
+struct Vocab {
+  const float *x;
+  const unsigned *targets;
+  float *loss;
+  float *maxima;
+  float *inverse;
+  const float *grad;
+  float *dx;
+  int rows;
+  int width;
+};
+void vocab(Vocab args, cnrtQueue_t queue);
+}

@@ -1,0 +1,65 @@
+#include "kernel.h"
+#include <bang.h>
+
+namespace infini::ops::cambricon::integer {
+namespace {
+constexpr int tile = 256;
+constexpr cnrtDim3_t grid{16, 1, 1};
+
+// MLU stores the low word first. Biasing the high word preserves the signed
+// INT64 order using two UINT32 comparisons, including values beyond 2^53.
+template <bool subtract>
+__mlu_global__ void scalar(const uint32_t *input, void *out, size_t count,
+                           uint32_t lo, uint32_t hi, bool less_than) {
+  __nram__ uint32_t words[2 * tile];
+  __nram__ uint8_t flags[tile];
+  for (size_t i = size_t(taskId) * tile; i < count; i += size_t(taskDim) * tile) {
+    const int n = count - i < tile ? int(count - i) : tile;
+    __memcpy(words, input + 2 * i, n * sizeof(int64_t), GDRAM2NRAM);
+    for (int j = 0; j < n; ++j) {
+      const uint32_t low = words[2 * j], high = words[2 * j + 1];
+      if constexpr (subtract) {
+        words[2 * j] = low - lo;
+        words[2 * j + 1] = high - hi - (low < lo);
+      } else {
+        const bool lt = high == hi ? low < lo : (high ^ 0x80000000u) < (hi ^ 0x80000000u);
+        flags[j] = lt == less_than;
+      }
+    }
+    if constexpr (subtract)
+      __memcpy(static_cast<uint32_t *>(out) + 2 * i, words, n * sizeof(int64_t), NRAM2GDRAM);
+    else
+      __memcpy(static_cast<uint8_t *>(out) + i, flags, n, NRAM2GDRAM);
+  }
+}
+
+__mlu_global__ void combine(const uint8_t *x, const uint8_t *y, uint8_t *z, size_t count) {
+  __nram__ uint8_t a[tile], b[tile];
+  for (size_t i = size_t(taskId) * tile; i < count; i += size_t(taskDim) * tile) {
+    const int n = count - i < tile ? int(count - i) : tile;
+    __memcpy(a, x + i, n, GDRAM2NRAM);
+    __memcpy(b, y + i, n, GDRAM2NRAM);
+    for (int j = 0; j < n; ++j) a[j] = (a[j] | b[j]) != 0;
+    __memcpy(z + i, a, n, NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void compare(const void *input, void *out, size_t count, int64_t threshold, bool less_than,
+             cnrtQueue_t stream) {
+  const auto bits = static_cast<uint64_t>(threshold);
+  scalar<false><<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const uint32_t *>(input),
+      out, count, uint32_t(bits), uint32_t(bits >> 32), less_than);
+}
+
+void subtract(const void *input, void *out, size_t count, int64_t value, cnrtQueue_t stream) {
+  const auto bits = static_cast<uint64_t>(value);
+  scalar<true><<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const uint32_t *>(input),
+      out, count, uint32_t(bits), uint32_t(bits >> 32), false);
+}
+
+void logical_or(const void *input, const void *other, void *out, size_t count, cnrtQueue_t stream) {
+  combine<<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const uint8_t *>(input),
+      static_cast<const uint8_t *>(other), static_cast<uint8_t *>(out), count);
+}
+} // namespace infini::ops::cambricon::integer

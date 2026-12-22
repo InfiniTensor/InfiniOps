@@ -1,0 +1,16 @@
+if(NOT InfiniRT_WITH_NVIDIA)
+  message(FATAL_ERROR "NVIDIA PyTorch DivScalar requires the NVIDIA InfiniRT SDK")
+endif()
+if(DEFINED _resolved_package_roots)
+  get_filename_component(_pytorch_div_mul_root "${CMAKE_CURRENT_LIST_DIR}/../mul" REALPATH)
+  get_filename_component(_pytorch_div_old_root "${CMAKE_CURRENT_LIST_DIR}/../div_scalar" REALPATH)
+  if(NOT _pytorch_div_mul_root IN_LIST _resolved_package_roots)
+    message(FATAL_ERROR "NVIDIA PyTorch DivScalar requires the nvidia/cuda/mul package")
+  endif()
+  if(_pytorch_div_old_root IN_LIST _resolved_package_roots)
+    message(FATAL_ERROR "NVIDIA PyTorch DivScalar cannot be combined with nvidia/cuda/div_scalar")
+  endif()
+endif()
+infiniops_add_provider_package(NAME nvidia_cuda_pytorch_div_scalar ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  REQUIRES_CONTRACTS arithmetic/div_scalar arithmetic/mul_scalar
+  SOURCES pytorch_div_scalar.cc LANGUAGES CXX)

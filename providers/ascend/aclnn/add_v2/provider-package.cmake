@@ -26,3 +26,4 @@ infiniops_add_provider_package(NAME ascend_aclnn_add_v2 ROOT "${CMAKE_CURRENT_LI
   INCLUDE_DIRS "${_add_native}" "${_add_toolkit}/include"
     "${_add_toolkit}/include/aclnn" "${_add_toolkit}/include/aclnnop"
   LINK_LIBRARIES ${_add_libraries})
+infiniops_ascend_decode_replay(ascend_aclnn_add_v2 "${_add_toolkit}")

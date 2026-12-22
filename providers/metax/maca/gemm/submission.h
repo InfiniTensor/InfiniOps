@@ -1,6 +1,6 @@
 #pragma once
 
-// Preserve the fixed mcBLAS storage and compute policies for both interfaces.
+// Preserve the fixed default policy; full FP32 requests use an explicit compute type.
 #include <infini/ops/runtime.h>
 
 #include <mcblas/mcblas.h>
@@ -53,7 +53,8 @@ public:
   }
 
   void run(mcblasHandle_t handle, const Tensor &a, const Tensor &b, const Tensor &y,
-           int transpose_a, int transpose_b, float alpha, float beta) const {
+           int transpose_a, int transpose_b, float alpha, float beta,
+           bool full_fp32 = false) const {
     // mcBLAS is column-major. Reverse the operands for a row-major output.
     const bool swap = y_.row_major;
     const bool left_transpose = swap ? b_.row_major == transpose_b : a_.row_major != transpose_a;
@@ -70,7 +71,8 @@ public:
                           left_layout.batch_stride, right.data(), gemm_storage_type(right.dtype()),
                           right_layout.leading, right_layout.batch_stride, &beta,
                           const_cast<void *>(y.data()), gemm_storage_type(y.dtype()), y_.leading,
-                          y_.batch_stride, batch_, gemm_compute_type(y.dtype()),
+                          y_.batch_stride, batch_,
+                          full_fp32 ? MCBLAS_COMPUTE_32F : gemm_compute_type(y.dtype()),
                           MCBLAS_GEMM_DEFAULT),
                       "submitting GEMM");
   }

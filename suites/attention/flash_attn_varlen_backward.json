@@ -1,0 +1,479 @@
+{
+  "contract": "infini.flash_attn_varlen_backward@1:Packed.NoDropout.out",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases",
+    "context_setup": "testing::provide_nvidia_test_workspace"
+  },
+  "cases": [
+    {
+      "name": "full_two_keys_uniform_scores",
+      "q": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              1
+            ],
+            [
+              64,
+              1
+            ]
+          ]
+        }
+      },
+      "k": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              1,
+              1
+            ],
+            [
+              65,
+              -1
+            ]
+          ]
+        }
+      },
+      "v": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              2
+            ],
+            [
+              64,
+              6
+            ]
+          ]
+        }
+      },
+      "cu_seqlens_q": {
+        "shape": [
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          0,
+          2
+        ]
+      },
+      "cu_seqlens_k": {
+        "shape": [
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          0,
+          2
+        ]
+      },
+      "out": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              4
+            ],
+            [
+              64,
+              4
+            ]
+          ]
+        }
+      },
+      "softmax_lse": {
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          0.6931471805599453,
+          0.6931471805599453
+        ]
+      },
+      "grad_out": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              1
+            ],
+            [
+              64,
+              1
+            ]
+          ]
+        }
+      },
+      "dq": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": -37,
+          "updates": []
+        },
+        "expected": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              1,
+              -2
+            ],
+            [
+              65,
+              -2
+            ]
+          ]
+        }
+      },
+      "dk": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": -37,
+          "updates": []
+        },
+        "expected": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              -2
+            ],
+            [
+              64,
+              2
+            ]
+          ]
+        }
+      },
+      "dv": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": -37,
+          "updates": []
+        },
+        "expected": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              1
+            ],
+            [
+              64,
+              1
+            ]
+          ]
+        }
+      },
+      "attributes": {
+        "max_seqlen_q": 2,
+        "max_seqlen_k": 2,
+        "softmax_scale": 1.0,
+        "causal": false,
+        "window_size": [
+          -1,
+          -1
+        ]
+      }
+    },
+    {
+      "name": "causal_two_keys_uniform_scores",
+      "q": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              1
+            ],
+            [
+              64,
+              1
+            ]
+          ]
+        }
+      },
+      "k": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              1,
+              1
+            ],
+            [
+              65,
+              -1
+            ]
+          ]
+        }
+      },
+      "v": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              2
+            ],
+            [
+              64,
+              6
+            ]
+          ]
+        }
+      },
+      "cu_seqlens_q": {
+        "shape": [
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          0,
+          2
+        ]
+      },
+      "cu_seqlens_k": {
+        "shape": [
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          0,
+          2
+        ]
+      },
+      "out": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              2
+            ],
+            [
+              64,
+              4
+            ]
+          ]
+        }
+      },
+      "softmax_lse": {
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          0,
+          0.6931471805599453
+        ]
+      },
+      "grad_out": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              1
+            ],
+            [
+              64,
+              1
+            ]
+          ]
+        }
+      },
+      "dq": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": -37,
+          "updates": []
+        },
+        "expected": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              65,
+              -2
+            ]
+          ]
+        }
+      },
+      "dk": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": -37,
+          "updates": []
+        },
+        "expected": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              -1
+            ],
+            [
+              64,
+              1
+            ]
+          ]
+        }
+      },
+      "dv": {
+        "shape": [
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": -37,
+          "updates": []
+        },
+        "expected": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              1.5
+            ],
+            [
+              64,
+              0.5
+            ]
+          ]
+        }
+      },
+      "attributes": {
+        "max_seqlen_q": 2,
+        "max_seqlen_k": 2,
+        "softmax_scale": 1.0,
+        "causal": true,
+        "window_size": [
+          -1,
+          -1
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "contract": "infini.rms_norm_residual_fp32@1:OptionalPost.TwoOutput",
+  "external_driver": "ascend.residual_rms_fp32",
+  "cases": [
+    {
+      "name": "two_outputs_fp32_sum",
+      "input": {"shape": [1, 2], "dtype": "float32", "values": [1, 2]},
+      "residual": {"shape": [1, 2], "dtype": "float32", "values": [1, 2]},
+      "weight": {"shape": [2], "dtype": "float32", "values": [1, 1]},
+      "post_residual": null,
+      "out": {"shape": [1, 2], "dtype": "float32", "values": [0, 0], "expected": [0.6324555320336759, 1.2649110640673518]},
+      "residual_out": {"shape": [1, 2], "dtype": "float32", "values": [0, 0], "expected": [2, 4]},
+      "attributes": {"eps": 0}
+    }
+  ]
+}

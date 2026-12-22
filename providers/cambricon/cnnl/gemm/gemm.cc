@@ -2,12 +2,51 @@
 
 #include "submission.h"
 
+#include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <stdexcept>
 
 namespace {
 using namespace infini::ops;
 using Contract = contracts::Gemm;
 constexpr auto device = Device::Type::kCambricon;
+
+// The process override takes precedence over the CNNL descriptor. Keep
+// unset and explicitly disabled distinct for execution of a prepared plan.
+enum class Tf32Override { Unset, Disabled, Unsupported };
+
+Tf32Override tf32_override() {
+  const char *value = std::getenv("CAMBRICON_TF32_OVERRIDE");
+  if (!value)
+    return Tf32Override::Unset;
+  return std::strcmp(value, "0") == 0 ? Tf32Override::Disabled : Tf32Override::Unsupported;
+}
+
+Tf32Override checked_override() {
+  const auto value = tf32_override();
+  if (value == Tf32Override::Unsupported)
+    throw std::invalid_argument("FullFp32 GEMM requires CAMBRICON_TF32_OVERRIDE unset or 0");
+  return value;
+}
+
+void configure_full_fp32(cnnlMatMulDescriptor_t descriptor) {
+#ifdef INFINIOPS_CAMBRICON_GEMM_FULL_FP32
+  const cnnlDataType_t compute = CNNL_DTYPE_FLOAT;
+  const std::int32_t allow_tf32 = 0;
+  cambricon::cnnl::check<true>(
+      cnnlSetMatMulDescAttr(descriptor, CNNL_MATMUL_DESC_COMPUTE_TYPE,
+                           &compute, sizeof(compute)) == CNNL_STATUS_SUCCESS,
+      "set FullFp32 GEMM compute type");
+  cambricon::cnnl::check<true>(
+      cnnlSetMatMulDescAttr(descriptor, CNNL_MATMUL_ALLOW_TF32,
+                           &allow_tf32, sizeof(allow_tf32)) == CNNL_STATUS_SUCCESS,
+      "disable FullFp32 GEMM TF32");
+#else
+  (void)descriptor;
+  throw std::invalid_argument("CNNL GEMM was built without the qualified FullFp32 policy");
+#endif
+}
 
 bool fits_cnnl_descriptor(const Tensor &matrix) {
   constexpr int limit = std::numeric_limits<int>::max();
@@ -22,8 +61,17 @@ bool fits_cnnl_descriptor(const Tensor &matrix) {
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
   if (context.device.type() != device)
     return Support::No("wrong provider device");
-  if (attrs.full_fp32)
-    return Support::No("Cambricon GEMM slot 0 has no FullFp32 precision policy");
+  if (attrs.full_fp32) {
+#ifdef INFINIOPS_CAMBRICON_GEMM_FULL_FP32
+    if (args.a.dtype() != DataType::kFloat32 || args.b.dtype() != DataType::kFloat32 ||
+        args.y.dtype() != DataType::kFloat32)
+      return Support::No("Cambricon FullFp32 GEMM requires FP32 matrices");
+    if (tf32_override() == Tf32Override::Unsupported)
+      return Support::No("Cambricon FullFp32 GEMM requires CAMBRICON_TF32_OVERRIDE unset or 0");
+#else
+    return Support::No("Cambricon GEMM was built without the qualified FullFp32 policy");
+#endif
+  }
   if (attrs.trans_a.value_or(0) || attrs.trans_b.value_or(0))
     return Support::No("Cambricon GEMM uses matrix strides instead of transpose flags");
   const auto dtype = args.y.dtype();
@@ -38,7 +86,10 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
 
 class GemmKernel final : public sdk::Kernel<Contract> {
 public:
-  explicit GemmKernel(const Contract::Args &args) : submission_(args.a, args.b, args.y) {}
+  GemmKernel(const Contract::Args &args, const Contract::Attrs &attrs)
+      : full_fp32_(attrs.full_fp32),
+        override_(full_fp32_ ? checked_override() : Tf32Override::Unset),
+        submission_(args.a, args.b, args.y, full_fp32_ ? configure_full_fp32 : nullptr) {}
 
   std::size_t workspace_size_in_bytes() const override {
     return submission_.workspace_size_in_bytes();
@@ -46,11 +97,15 @@ public:
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
+    if (full_fp32_ && tf32_override() != override_)
+      throw std::invalid_argument("FullFp32 GEMM's process TF32 override changed after preparation");
     submission_.execute(context.stream, context.workspace, context.workspace_size_in_bytes,
                         args.a, args.b, args.y, attrs.alpha.value_or(1.0F), 0.0F);
   }
 
 private:
+  const bool full_fp32_;
+  const Tf32Override override_;
   cambricon::GemmSubmission<true> submission_;
 };
 
@@ -58,8 +113,8 @@ void register_gemm(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.gemm.0:") + Contract::hash;
   registry.add<Contract>(
       {id, Contract::hash, supports,
-       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-         return std::make_unique<GemmKernel>(args);
+       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+         return std::make_unique<GemmKernel>(args, attrs);
        }, device});
   registry.set_default<Contract>(device, id);
 }
