@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/gemm.h>
 
 #include "submission.h"
+#include <cmath>
 #include <cstring>
 
 namespace {
@@ -102,9 +103,9 @@ Support supports(const Context &context, const Contract::Args &args,
       if (dtype != DataType::kFloat32 || args.a.ndim() != 3 || args.b.ndim() != 3 ||
           args.a.size(0) != args.y.size(0) || args.b.size(0) != args.y.size(0) ||
           !args.a.IsContiguous() || !args.b.IsContiguous() || !args.y.IsContiguous() ||
-          attrs.alpha.value_or(1.0f) != 1.0f || attrs.trans_a.value_or(0) != 0 ||
+          !std::isfinite(attrs.alpha.value_or(1.0f)) || attrs.trans_a.value_or(0) != 0 ||
           attrs.trans_b.value_or(0) != 0)
-        return Support::No("Ascend FullFp32 batched GEMM requires dense FP32 batches and alpha=1");
+        return Support::No("Ascend FullFp32 batched GEMM requires dense FP32 batches and finite alpha");
       return Support::Yes();
     }
     if (dtype != DataType::kFloat32 || args.a.ndim() != 2 || args.b.ndim() != 2 ||
