@@ -1,16 +1,11 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/relu.h>
 #include <infini/ops/testing/nvidia_unary_suite.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <cstdint>
 #include <iostream>
 #include <limits>
-#include <string>
 #include <vector>
 
 namespace {
@@ -83,26 +78,8 @@ void verify_overlap(const Context &original, const Context &rebound) {
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.relu.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.relu";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA ReLU provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_overlap(original, rebound);
-    std::cout << "NVIDIA_RELU_SHARED_AND_OVERLAP_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.relu", "lm.native.nvidia.relu.0:",
+      "unexpected NVIDIA ReLU provider",
+      "NVIDIA_RELU_SHARED_AND_OVERLAP_PASS", verify_overlap);
 }

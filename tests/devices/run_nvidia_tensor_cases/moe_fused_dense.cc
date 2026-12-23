@@ -1,16 +1,11 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/moe_fused_dense.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <cmath>
 #include <cstdint>
 #include <iostream>
-#include <string>
 #include <vector>
 
 namespace {
@@ -123,21 +118,11 @@ void verify_host_replay() {
 } // namespace
 
 int main() {
-  try {
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.moe_fused_dense.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cutlass.moe_fused_dense";
-#endif
-    require(registry.provider_ids<Contract>(nvidia) == std::vector<std::string>{id},
-            "unexpected NVIDIA fused MoE dense provider");
-#include "cases.inc"
-    verify_host_replay();
-    std::cout << "NVIDIA_MOE_FUSED_DENSE_SHARED_AND_HOST_REPLAY_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_component<Contract>(
+      "nvidia.cutlass.moe_fused_dense", "lm.native.nvidia.moe_fused_dense.0:",
+      "unexpected NVIDIA fused MoE dense provider", [](const sdk::Registry &registry) {
+        run_shared_cases(registry);
+        verify_host_replay();
+        std::cout << "NVIDIA_MOE_FUSED_DENSE_SHARED_AND_HOST_REPLAY_PASS\n";
+      });
 }

@@ -1,17 +1,10 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/i8_gemm.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <cstdint>
-#include <cstring>
-#include <iostream>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace {
@@ -23,14 +16,7 @@ template <class Invoke>
 void verify_graph(cudaStream_t stream, Buffer &out, const std::vector<float> &initial,
                   const std::vector<float> &expected, Invoke invoke) {
   Graph graph;
-  checked(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-  try {
-    invoke();
-  } catch (...) {
-    cudaStreamEndCapture(stream, &graph.graph);
-    throw;
-  }
-  checked(cudaStreamEndCapture(stream, &graph.graph));
+  capture_graph(graph, stream, invoke);
   std::size_t count = 0;
   checked(cudaGraphGetNodes(graph.graph, nullptr, &count));
   std::vector<cudaGraphNode_t> nodes(count);
@@ -124,37 +110,13 @@ void verify_workspace_and_rebind(Context &original, Context &rebound) {
   require(new_out.read() == expected, "legacy INT8 GEMM Call changed output");
 #endif
   require(old_out.read() == initial, "rebound INT8 GEMM wrote to its original output");
-  std::cout << "BITS";
-  for (auto value : new_out.read()) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    std::cout << ' ' << std::hex << bits;
-  }
-  std::cout << std::dec << '\n';
+  report_bits(new_out.read());
 }
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.i8_gemm.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cublas.i8_gemm";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA INT8 GEMM provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_workspace_and_rebind(original, rebound);
-    std::cout << "NVIDIA_I8_GEMM_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cublas.i8_gemm", "lm.native.nvidia.i8_gemm.0:",
+      "unexpected NVIDIA INT8 GEMM provider",
+      "NVIDIA_I8_GEMM_SHARED_AND_GRAPH_PASS", verify_workspace_and_rebind);
 }

@@ -1,11 +1,7 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/top_k_top_p_sampling_from_logits.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <array>
 #include <cstdint>
@@ -117,23 +113,13 @@ void verify_rng(cudaStream_t stream, bool top_k_first) {
 } // namespace
 
 int main() {
-  try {
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.top_k_top_p_sampling_from_logits.16:") + Contract::hash;
-#else
-    const std::string id = "nvidia.flashinfer.top_k_top_p_sampling_from_logits";
-#endif
-    require(registry.provider_ids<Contract>(nvidia) == std::vector<std::string>{id},
-            "unexpected NVIDIA sampling provider");
-#include "cases.inc"
-    Stream stream;
-    verify_rng(stream.handle, true);
-    verify_rng(stream.handle, false);
-    std::cout << "NVIDIA_FLASHINFER_SAMPLING_SHARED_AND_RNG_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_component<Contract>(
+      "nvidia.flashinfer.top_k_top_p_sampling_from_logits", "lm.native.nvidia.top_k_top_p_sampling_from_logits.16:",
+      "unexpected NVIDIA sampling provider", [](const sdk::Registry &registry) {
+        run_shared_cases(registry);
+        Stream stream;
+        verify_rng(stream.handle, true);
+        verify_rng(stream.handle, false);
+        std::cout << "NVIDIA_FLASHINFER_SAMPLING_SHARED_AND_RNG_PASS\n";
+      });
 }

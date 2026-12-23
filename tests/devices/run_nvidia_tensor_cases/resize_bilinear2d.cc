@@ -1,16 +1,9 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/resize_bilinear2d.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <cstdint>
-#include <cstring>
-#include <iostream>
-#include <string>
 #include <vector>
 
 namespace {
@@ -91,37 +84,13 @@ void verify_rebind(const Context &original, const Context &rebound) {
   require(moved.out.read() == expected, "legacy resize Call changed the output");
 #endif
   require(first.out.read() == first.initial_out, "resize graph wrote to its original output binding");
-  std::cout << "BITS";
-  for (auto value : moved.out.read()) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    std::cout << ' ' << std::hex << bits;
-  }
-  std::cout << std::dec << '\n';
+  report_bits(moved.out.read());
 }
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.upsample_bilinear2d.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.resize_bilinear2d";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA resize provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_rebind(original, rebound);
-    std::cout << "NVIDIA_RESIZE_BILINEAR2D_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.resize_bilinear2d", "lm.native.nvidia.upsample_bilinear2d.0:",
+      "unexpected NVIDIA resize provider",
+      "NVIDIA_RESIZE_BILINEAR2D_SHARED_AND_GRAPH_PASS", verify_rebind);
 }

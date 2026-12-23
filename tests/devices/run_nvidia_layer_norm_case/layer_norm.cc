@@ -1,15 +1,8 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/layer_norm.h>
 #include <infini/ops/testing/layer_norm_suite.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
+#include "../nvidia_component.h"
 
-#include "../cuda_device_fixture.h"
-
-#include <cstdint>
-#include <cstring>
-#include <iostream>
 #include <optional>
 #include <vector>
 
@@ -73,37 +66,13 @@ void verify_graph(const Context &original, const Context &rebound) {
   checked(cudaStreamSynchronize(stream));
   require(moved_input.read() == alias_expected, "legacy LayerNorm lost exact input alias support");
 #endif
-  std::cout << "BITS";
-  for (float element : out.read()) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &element, sizeof(bits));
-    std::cout << ' ' << std::hex << bits;
-  }
-  std::cout << std::dec << '\n';
+  report_bits(out.read());
 }
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.layer_norm.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.layer_norm";
-#endif
-    const auto &registry = sdk::global_registry();
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA LayerNorm provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_graph(original, rebound);
-    std::cout << "NVIDIA_LAYER_NORM_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.layer_norm", "lm.native.nvidia.layer_norm.0:",
+      "unexpected NVIDIA LayerNorm provider",
+      "NVIDIA_LAYER_NORM_SHARED_AND_GRAPH_PASS", verify_graph);
 }

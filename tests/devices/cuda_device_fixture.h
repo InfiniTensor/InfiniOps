@@ -18,7 +18,7 @@ struct Graph {
 };
 
 template <class Invoke>
-void capture_kernel_graph(Graph &graph, cudaStream_t stream, std::size_t kernel_count, Invoke invoke) {
+void capture_graph(Graph &graph, cudaStream_t stream, Invoke &&invoke) {
   checked(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
   try {
     invoke();
@@ -27,6 +27,11 @@ void capture_kernel_graph(Graph &graph, cudaStream_t stream, std::size_t kernel_
     throw;
   }
   checked(cudaStreamEndCapture(stream, &graph.graph));
+}
+
+template <class Invoke>
+void capture_kernel_graph(Graph &graph, cudaStream_t stream, std::size_t kernel_count, Invoke invoke) {
+  capture_graph(graph, stream, invoke);
   std::size_t count = 0;
   checked(cudaGraphGetNodes(graph.graph, nullptr, &count));
   require(count == kernel_count, "unexpected number of captured device nodes");

@@ -1,19 +1,11 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/softmax.h>
 #include <infini/ops/testing/nvidia_unary_suite.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "fixture.h"
 
 #include <cmath>
 #include <cstdint>
-#include <cstring>
-#include <iomanip>
-#include <iostream>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace {
@@ -23,13 +15,9 @@ using Contract = contracts::Softmax;
 
 void verify_graph(const Context &original, const Context &rebound) {
   const std::vector<float> values{0, -1, 99, 1, 2, 99};
-  const std::vector<float> initial(values.size(), -37.F);
-  Buffer input(values), moved_input(values), out(initial), moved_out(initial);
-  const auto view = [&](const Buffer &storage) {
-    return Tensor(storage.data.get(), {2, 2}, DataType::kFloat32, original.device, {3, 1});
-  };
-  const auto x = view(input), y = view(out);
-  const auto u = view(moved_input), v = view(moved_out);
+  auto [initial, input, moved_input, out, moved_out] = UnaryStorage(values);
+  const auto x = UnaryStorage::view(input, original.device), y = UnaryStorage::view(out, original.device);
+  const auto u = UnaryStorage::view(moved_input, original.device), v = UnaryStorage::view(moved_out, original.device);
   constexpr std::int64_t dim = -2;
   auto plan = functional::prepare_softmax(original, x, y, {dim});
   require(plan.capture_safe() && plan.workspace_size_in_bytes() == 0,
@@ -72,13 +60,7 @@ void verify_graph(const Context &original, const Context &rebound) {
   verify_single_kernel_graph(stream, moved_input, values, in_place_expected,
                              [&] { (*legacy)(handle, u, dim, dtype, u); });
 #endif
-  std::cout << "BITS";
-  for (float value : expected) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    std::cout << ' ' << std::hex << bits;
-  }
-  std::cout << std::dec << '\n';
+  report_bits(expected);
 }
 
 void verify_grid_and_empty(const Context &context) {
@@ -99,43 +81,19 @@ void verify_grid_and_empty(const Context &context) {
 void verify_reduced(const Context &context, DataType dtype,
                     const std::vector<std::uint16_t> &values,
                     const std::vector<std::uint16_t> &expected) {
-  auto first = testing::nvidia_suite::buffer(values);
-  const std::vector<std::uint16_t> init(values.size(), 0x5555);
-  auto second = testing::nvidia_suite::buffer(init);
-  Tensor x(first.get(), {values.size()}, dtype, context.device);
-  Tensor y(second.get(), {values.size()}, dtype, context.device);
-  functional::softmax(context, x, y, {-1});
-  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(context.stream)));
-  std::vector<std::uint16_t> result(values.size());
-  testing::nvidia_suite::download(second.get(), result);
-  require(result == expected, "Softmax changed reduced-precision intermediate rounding");
+  verify_reduced_bits(context, dtype, values, expected, "Softmax changed reduced-precision intermediate rounding",
+                      [&](const Tensor &x, const Tensor &y) { functional::softmax(context, x, y, {-1}); });
 }
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.softmax.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.softmax";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA Softmax provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_graph(original, rebound);
-    verify_grid_and_empty(original);
-    verify_reduced(original, DataType::kFloat16, {0x0000, 0x3c00, 0x4000}, {0x2dc4, 0x33d5, 0x3952});
-    verify_reduced(original, DataType::kBFloat16, {0x0000, 0x3f80, 0x4000}, {0x3db9, 0x3e7a, 0x3f2a});
-    std::cout << "NVIDIA_SOFTMAX_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.softmax", "lm.native.nvidia.softmax.0:",
+      "unexpected NVIDIA Softmax provider",
+      "NVIDIA_SOFTMAX_SHARED_AND_GRAPH_PASS", [](Context &original, Context &rebound) {
+        verify_graph(original, rebound);
+        verify_grid_and_empty(original);
+        verify_reduced(original, DataType::kFloat16, {0x0000, 0x3c00, 0x4000}, {0x2dc4, 0x33d5, 0x3952});
+        verify_reduced(original, DataType::kBFloat16, {0x0000, 0x3f80, 0x4000}, {0x3db9, 0x3e7a, 0x3f2a});
+      });
 }

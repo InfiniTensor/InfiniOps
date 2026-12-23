@@ -1,16 +1,11 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/gelu.h>
 #include <infini/ops/testing/nvidia_unary_suite.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "fixture.h"
 
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <iomanip>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -22,13 +17,9 @@ using Contract = contracts::Gelu;
 
 void verify_graph(const Context &original, const Context &rebound, bool tanh_approximation) {
   const std::vector<float> values{-2, -0.F, 99, 1, 2, 99};
-  const std::vector<float> initial(values.size(), -37.F);
-  Buffer input(values), moved_input(values), out(initial), moved_out(initial);
-  const auto view = [&](const Buffer &data) {
-    return Tensor(data.data.get(), {2, 2}, DataType::kFloat32, original.device, {3, 1});
-  };
-  const auto x = view(input), y = view(out);
-  const auto u = view(moved_input), v = view(moved_out);
+  auto [initial, input, moved_input, out, moved_out] = UnaryStorage(values);
+  const auto x = UnaryStorage::view(input, original.device), y = UnaryStorage::view(out, original.device);
+  const auto u = UnaryStorage::view(moved_input, original.device), v = UnaryStorage::view(moved_out, original.device);
   const Contract::Attrs attrs{tanh_approximation};
   auto plan = functional::prepare_gelu(original, x, y, attrs);
   require(plan.capture_safe() && plan.workspace_size_in_bytes() == 0,
@@ -79,27 +70,11 @@ void verify_graph(const Context &original, const Context &rebound, bool tanh_app
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.gelu.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.gelu";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA GELU provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_graph(original, rebound, false);
-    verify_graph(original, rebound, true);
-    std::cout << "NVIDIA_GELU_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.gelu", "lm.native.nvidia.gelu.0:",
+      "unexpected NVIDIA GELU provider",
+      "NVIDIA_GELU_SHARED_AND_GRAPH_PASS", [](Context &original, Context &rebound) {
+        verify_graph(original, rebound, false);
+        verify_graph(original, rebound, true);
+      });
 }

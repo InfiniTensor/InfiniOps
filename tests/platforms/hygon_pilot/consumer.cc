@@ -1,5 +1,5 @@
 #include "cases.h"
-#include <cuda_runtime.h>
+#include "device_fixture.h"
 #ifdef PILOT_OLD_REFERENCE
 #include "native/cuda/hygon/ops/add/kernel.h"
 #include "native/cuda/hygon/ops/gemm/cublas.h"
@@ -15,7 +15,6 @@
 #endif
 #include <array>
 #include <cmath>
-#include <fstream>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -28,38 +27,8 @@ namespace {
 using namespace infini::ops;
 using namespace infini::ops::testing;
 int device_index = 7;
-void check(cudaError_t result) {
-  if (result != cudaSuccess)
-    throw std::runtime_error(cudaGetErrorString(result));
-}
-struct Stream {
-  cudaStream_t value{};
-  Stream() { check(cudaStreamCreateWithFlags(&value, cudaStreamNonBlocking)); }
-  ~Stream() { cudaStreamDestroy(value); }
-};
-template <class T> struct DeviceBuffer {
-  void *value{};
-  std::size_t count;
-  explicit DeviceBuffer(const std::vector<T> &data) : count(data.size()) {
-    rms_require(count != 0, "fixture needs retained guard storage");
-    check(cudaMalloc(&value, count * sizeof(T)));
-    put(data);
-  }
-  ~DeviceBuffer() { cudaFree(value); }
-  DeviceBuffer(const DeviceBuffer &) = delete;
-  void put(const std::vector<T> &data) {
-    rms_require(data.size() == count, "buffer size");
-    check(cudaMemcpy(value, data.data(), count * sizeof(T),
-                   cudaMemcpyHostToDevice));
-  }
-  std::vector<T> get() const {
-    std::vector<T> data(count);
-    check(cudaMemcpy(data.data(), value, count * sizeof(T),
-                   cudaMemcpyDeviceToHost));
-    return data;
-  }
-};
-using Buffer = DeviceBuffer<float>;
+using namespace hygon_pilot;
+
 Tensor tensor(Buffer &buffer, Tensor::Shape shape,
               Tensor::Strides strides = {}) {
   if (strides.empty())
@@ -77,11 +46,7 @@ void equal(const std::vector<float> &actual,
 }
 void dump(const std::string &root, const std::string &name,
           const std::vector<float> &data) {
-  std::ofstream f(root + "/" + name + ".bin", std::ios::binary);
-  f.write(reinterpret_cast<const char *>(data.data()),
-          data.size() * sizeof(float));
-  if (!f)
-    throw std::runtime_error("dump failed");
+  record(root + "/" + name + ".bin", data);
 }
 template <class Key, class... Args> auto make(const Args &...args) {
 #ifdef PILOT_OLD_REFERENCE
@@ -116,44 +81,24 @@ void experimental_graph(Stream &stream, Buffer &output,
                         const std::function<void()> &verify,
                         const std::string &name) {
   output.put(initial);
-  cudaGraph_t graph{};
-  cudaGraphExec_t executable{};
-  check(cudaStreamBeginCapture(stream.value, cudaStreamCaptureModeRelaxed));
-  try {
-    execute();
-  } catch (...) {
-    cudaStreamEndCapture(stream.value, &graph);
-    if (graph)
-      cudaGraphDestroy(graph);
-    throw;
+  Graph graph;
+  graph.capture(stream, execute);
+  std::size_t nodes = 0;
+  check(cudaGraphGetNodes(graph.value, nullptr, &nodes));
+  rms_require(nodes > 0, "native graph contains no work");
+  rms_exact(output.get(), initial, "capture must not execute early");
+  graph.instantiate();
+  for (int replay = 0; replay < 2; ++replay) {
+    output.put(initial);
+    graph.replay(stream);
+    verify();
   }
-  check(cudaStreamEndCapture(stream.value, &graph));
-  try {
-    std::size_t nodes = 0;
-    check(cudaGraphGetNodes(graph, nullptr, &nodes));
-    rms_require(nodes > 0, "native graph contains no work");
-    rms_exact(output.get(), initial, "capture must not execute early");
-    check(cudaGraphInstantiate(&executable, graph, nullptr, nullptr, 0));
-    for (int replay = 0; replay < 2; ++replay) {
-      output.put(initial);
-      check(cudaGraphLaunch(executable, stream.value));
-      check(cudaStreamSynchronize(stream.value));
-      verify();
-    }
-    std::cout << "EXPERIMENT native_graph " << name << " nodes=" << nodes
-              << " replays=2 legacy_declaration_unchanged=false PASS\n";
-  } catch (...) {
-    if (executable)
-      cudaGraphExecDestroy(executable);
-    cudaGraphDestroy(graph);
-    throw;
-  }
-  check(cudaGraphExecDestroy(executable));
-  check(cudaGraphDestroy(graph));
+  std::cout << "EXPERIMENT native_graph " << name << " nodes=" << nodes
+            << " replays=2 legacy_declaration_unchanged=false PASS\n";
+  graph.close();
 }
 
 #ifndef PILOT_OLD_REFERENCE
-using hygon_pilot::AtenRoute;
 template <class Op, class Contract>
 hygon_pilot::Route installed_route() {
   constexpr auto device = Device::Type::kHygon;
@@ -1135,15 +1080,10 @@ int main(int argc, char **argv) {
     int ordinal = device_index;
     std::string expected_bdf = "0000:f5:00.0";
     if (explicit_device) {
-      std::size_t end = 0;
-      ordinal = std::stoi(argv[2], &end);
-      rms_require(ordinal >= 0 && argv[2][end] == '\0', "invalid device ordinal");
+      ordinal = parse_ordinal(argv[2]);
       expected_bdf = argv[3];
     }
-    char bus[32]{};
-    check(cudaDeviceGetPCIBusId(bus, sizeof(bus), ordinal));
-    rms_require(expected_bdf == bus, "physical DCU differs from admitted PCI BDF");
-    check(cudaSetDevice(ordinal));
+    const auto bus = select_device(ordinal, expected_bdf);
     device_index = ordinal;
     if (explicit_device)
       std::cout << "DEVICE ordinal=" << ordinal << " pci=" << bus << '\n';

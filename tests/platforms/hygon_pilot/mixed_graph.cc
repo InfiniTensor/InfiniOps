@@ -1,9 +1,8 @@
 #include "rms_norm_suite.h"
-#include <cuda_runtime.h>
+#include "device_fixture.h"
 #include <infini/ops.h>
 
 #include <algorithm>
-#include <fstream>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
@@ -15,62 +14,7 @@ namespace {
 using namespace infini::ops;
 using namespace infini::ops::testing;
 
-void check(cudaError_t status) {
-  if (status != cudaSuccess)
-    throw std::runtime_error(cudaGetErrorString(status));
-}
-
-struct Stream {
-  cudaStream_t value{};
-  Stream() { check(cudaStreamCreateWithFlags(&value, cudaStreamNonBlocking)); }
-  ~Stream() { cudaStreamDestroy(value); }
-};
-
-struct Graph {
-  cudaGraph_t value{};
-  cudaGraphExec_t executable{};
-  ~Graph() {
-    if (executable)
-      cudaGraphExecDestroy(executable);
-    if (value)
-      cudaGraphDestroy(value);
-  }
-};
-
-struct Buffer {
-  float *address{};
-  const std::size_t count;
-  explicit Buffer(const std::vector<float> &values) : count(values.size()) {
-    check(cudaMalloc(reinterpret_cast<void **>(&address), count * sizeof(float)));
-    try {
-      put(values);
-    } catch (...) {
-      cudaFree(address);
-      throw;
-    }
-  }
-  ~Buffer() { cudaFree(address); }
-  Buffer(const Buffer &) = delete;
-
-  void put(const std::vector<float> &values) const {
-    rms_require(values.size() == count, "input size mismatch");
-    check(cudaMemcpy(address, values.data(), count * sizeof(float),
-                     cudaMemcpyHostToDevice));
-  }
-  std::vector<float> get() const {
-    std::vector<float> values(count);
-    check(cudaMemcpy(values.data(), address, count * sizeof(float),
-                     cudaMemcpyDeviceToHost));
-    return values;
-  }
-};
-
-void record(const std::string &path, const std::vector<float> &values) {
-  std::ofstream file(path, std::ios::binary);
-  file.write(reinterpret_cast<const char *>(values.data()),
-             values.size() * sizeof(float));
-  rms_require(bool(file), "failed to write " + path);
-}
+using namespace hygon_pilot;
 
 // DTK may represent several submissions with fewer graph nodes.
 // The replay checks below verify the output of each operator.
@@ -97,7 +41,7 @@ void run_graph(const Device &device, const std::string &out_dir) {
   Buffer input(first), rhs(matrix), weight(weights), offset(bias);
   Buffer product(initial), normalized(initial), output(initial);
   auto tensor = [&](Buffer &buffer, Tensor::Shape shape) {
-    return Tensor(buffer.address, std::move(shape), DataType::kFloat32, device);
+    return Tensor(buffer.value, std::move(shape), DataType::kFloat32, device);
   };
   auto a = tensor(input, {2, 2}), b = tensor(rhs, {2, 2}),
        c = tensor(product, {2, 2}), w = tensor(weight, {2}),
@@ -151,19 +95,12 @@ void run_graph(const Device &device, const std::string &out_dir) {
   normalized.put(initial);
   output.put(initial);
   Graph graph;
-  check(cudaStreamBeginCapture(stream.value, cudaStreamCaptureModeRelaxed));
-  try {
-    execute();
-  } catch (...) {
-    cudaStreamEndCapture(stream.value, &graph.value);
-    throw;
-  }
-  check(cudaStreamEndCapture(stream.value, &graph.value));
+  graph.capture(stream, execute);
   rms_exact(product.get(), initial, "capture wrote GEMM output");
   rms_exact(normalized.get(), initial, "capture wrote RMSNorm output");
   rms_exact(output.get(), initial, "capture wrote Add output");
   verify_graph(graph.value);
-  check(cudaGraphInstantiate(&graph.executable, graph.value, nullptr, nullptr, 0));
+  graph.instantiate();
 
   const RmsNormLayout layout{{2, 2}, {2, 1}};
   const std::vector<float> products[] = {{19, 22, 43, 50}, {3, 4, -8, -10}};
@@ -172,8 +109,7 @@ void run_graph(const Device &device, const std::string &out_dir) {
     product.put(initial);
     normalized.put(initial);
     output.put(initial);
-    check(cudaGraphLaunch(graph.executable, stream.value));
-    check(cudaStreamSynchronize(stream.value));
+    graph.replay(stream);
     const auto expected_rms =
         rms_reference(products[replay], weights, initial, layout, layout, eps);
     auto expected_add = expected_rms;
@@ -208,11 +144,11 @@ void verify_fused_rms_rebind(const Device &device, const std::string &out_dir) {
   Buffer input(input_first), residual(residual_first), moved_input(input_second),
       moved_residual(residual_second), weight(weights);
   auto view = [&](Buffer &buffer, const RmsNormLayout &layout) {
-    return Tensor(buffer.address, layout.shape, DataType::kFloat32, device, layout.strides);
+    return Tensor(buffer.value, layout.shape, DataType::kFloat32, device, layout.strides);
   };
   Tensor a = view(input, input_layout), b = view(residual, residual_layout),
          a_next = view(moved_input, input_layout), b_next = view(moved_residual, residual_layout);
-  const std::optional<Tensor> w{Tensor(weight.address, {2}, DataType::kFloat32, device)};
+  const std::optional<Tensor> w{Tensor(weight.value, {2}, DataType::kFloat32, device)};
   Config config;
   config.set_implementation_index(0);
   rms_require(FusedAddRmsNorm::CanMake(config, a, b, w, prepared_epsilon),
@@ -258,13 +194,8 @@ int main(int argc, char **argv) {
     const bool fused_rms = argc == 5 && std::string(argv[4]) == "--fused-rms-rebind";
     rms_require(argc == 4 || fused_rms,
                 "usage: hygon_mixed_graph ORDINAL PCI_BDF EXISTING_OUT [--fused-rms-rebind]");
-    std::size_t end = 0;
-    const int ordinal = std::stoi(argv[1], &end);
-    rms_require(ordinal >= 0 && argv[1][end] == '\0', "invalid device ordinal");
-    char bdf[32]{};
-    check(cudaDeviceGetPCIBusId(bdf, sizeof(bdf), ordinal));
-    rms_require(std::string(bdf) == argv[2], "physical DCU differs from admitted PCI BDF");
-    check(cudaSetDevice(ordinal));
+    const int ordinal = parse_ordinal(argv[1]);
+    const auto bdf = select_device(ordinal, argv[2]);
     std::cout << "DEVICE ordinal=" << ordinal << " pci=" << bdf << '\n';
     const Device device(Device::Type::kHygon, ordinal);
     run_graph(device, argv[3]);

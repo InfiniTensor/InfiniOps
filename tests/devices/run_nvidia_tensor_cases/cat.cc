@@ -2,14 +2,8 @@
 #include <infini/ops/contracts/cat.h>
 #include <infini/ops/contracts/copy.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
+#include "../nvidia_component.h"
 
-#include "../cuda_device_fixture.h"
-
-#include <cstdint>
-#include <cstring>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -19,16 +13,6 @@ namespace {
 using namespace infini::ops;
 using namespace infini::ops::verification::cuda_fixture;
 using Contract = contracts::Cat;
-
-void report_bits(const std::vector<float> &values) {
-  std::cout << "BITS";
-  for (auto value : values) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    std::cout << ' ' << std::hex << bits;
-  }
-  std::cout << std::dec << '\n';
-}
 
 void verify_fast_without_copy(const Context &context) {
   const auto &registry = sdk::global_registry();
@@ -71,15 +55,10 @@ void verify_mixed_graph(const Context &original, const Context &rebound) {
           "prepared Cat or Copy lost graph eligibility");
   const auto stream = static_cast<cudaStream_t>(rebound.stream);
   Graph graph;
-  checked(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-  try {
+  capture_graph(graph, stream, [&] {
     cat.run(rebound, {{left2, right2}, mid2});
     copy.run(rebound, {mid2, out2});
-  } catch (...) {
-    cudaStreamEndCapture(stream, &graph.graph);
-    throw;
-  }
-  checked(cudaStreamEndCapture(stream, &graph.graph));
+  });
   std::size_t nodes = 0;
   checked(cudaGraphGetNodes(graph.graph, nullptr, &nodes));
   require(nodes == 3, "expected two prepared Copy child submissions and the explicit Copy");
@@ -128,30 +107,16 @@ void verify_mixed_graph(const Context &original, const Context &rebound) {
 } // namespace
 
 int main(int argc, char **argv) {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.cat.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.cat";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA Cat provider");
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    if (argc == 2 && std::string_view(argv[1]) == "--fast-only") {
-      verify_fast_without_copy(original);
-      return 0;
-    }
-#include "cases.inc"
-    verify_mixed_graph(original, rebound);
-    std::cout << "NVIDIA_CAT_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_component<Contract>(
+      "nvidia.cuda.cat", "lm.native.nvidia.cat.0:",
+      "unexpected NVIDIA Cat provider", [&](const sdk::Registry &registry) {
+        RebindFixture streams;
+        if (argc == 2 && std::string_view(argv[1]) == "--fast-only") {
+          verify_fast_without_copy(streams.original);
+          return;
+        }
+        run_shared_cases(registry);
+        verify_mixed_graph(streams.original, streams.rebound);
+        std::cout << "NVIDIA_CAT_SHARED_AND_GRAPH_PASS\n";
+      });
 }

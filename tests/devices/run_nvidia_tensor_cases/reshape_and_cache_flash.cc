@@ -1,16 +1,9 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/reshape_and_cache_flash.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <cstdint>
-#include <cstring>
-#include <iostream>
-#include <string>
 #include <vector>
 
 namespace {
@@ -49,23 +42,7 @@ void verify_live_graph(cudaStream_t stream, Bindings &moved, Invoke invoke) {
   moved.value_cache.reset(moved.initial_cache);
   moved.set_slots({-1, -1, -1, 99});
   Graph graph;
-  checked(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-  try {
-    invoke();
-  } catch (...) {
-    cudaStreamEndCapture(stream, &graph.graph);
-    throw;
-  }
-  checked(cudaStreamEndCapture(stream, &graph.graph));
-  std::size_t count = 0;
-  checked(cudaGraphGetNodes(graph.graph, nullptr, &count));
-  require(count == 1, "KV cache write graph should contain one node");
-  cudaGraphNode_t node{};
-  cudaGraphNodeType type{};
-  checked(cudaGraphGetNodes(graph.graph, &node, &count));
-  checked(cudaGraphNodeGetType(node, &type));
-  require(type == cudaGraphNodeTypeKernel, "KV cache write graph node must be a device kernel");
-  checked(cudaGraphInstantiate(&graph.executable, graph.graph, 0));
+  capture_kernel_graph(graph, stream, 1, invoke);
   const auto replay = [&](const std::vector<std::int64_t> &slots,
                           const std::vector<float> &expected_key, const std::vector<float> &expected_value) {
     moved.set_slots(slots);
@@ -133,38 +110,14 @@ void verify_rebind(const Context &original, const Context &rebound) {
   require(first.key_cache.read() == first.initial_cache && first.value_cache.read() == first.initial_cache,
           "KV cache graph modified an obsolete cache binding");
   for (const auto *cache : {&moved.key_cache, &moved.value_cache}) {
-    std::cout << "BITS";
-    for (auto value : cache->read()) {
-      std::uint32_t bits = 0;
-      std::memcpy(&bits, &value, sizeof(bits));
-      std::cout << ' ' << std::hex << bits;
-    }
-    std::cout << std::dec << '\n';
+    report_bits(cache->read());
   }
 }
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.reshape_and_cache_flash.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.reshape_and_cache_flash";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA KV cache write provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_rebind(original, rebound);
-    std::cout << "NVIDIA_RESHAPE_AND_CACHE_FLASH_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.reshape_and_cache_flash", "lm.native.nvidia.reshape_and_cache_flash.0:",
+      "unexpected NVIDIA KV cache write provider",
+      "NVIDIA_RESHAPE_AND_CACHE_FLASH_SHARED_AND_GRAPH_PASS", verify_rebind);
 }

@@ -38,3 +38,23 @@ LD_LIBRARY_PATH="$RT/lib:$SDK/lib" ctest --test-dir consumer --output-on-failure
   reservations, raw traces, timing samples and historical results externally,
   indexed by source revision and artifact digest. Host success does not
   qualify accelerator execution or performance.
+
+## Device-specific checks
+
+The NVIDIA `run_nvidia_*` consumers keep their executable names, suites and
+legacy expectations. [The common entry point](devices/nvidia_component.h)
+checks the complete provider list before it runs the generated explicit and
+default calls. Each source owns its expected IDs, graph or host replay,
+rejection cases, numerical checks and success marker. Cat `--fast-only` runs
+without Copy and skips the composed cases. The sampling probe uses legacy
+slot 16. Select one test per build directory because `cases.inc` belongs to
+that selection.
+
+The [Hygon pilot](platforms/hygon_pilot) has independent build modes.
+`PILOT_ROUTE_FIXTURE_ONLY=ON` runs the host inventory and frozen handle tests.
+`PILOT_INSTALLED_MIXED_GRAPH=ON` builds the DTK graph probe. The default
+reference consumer and installed consumer (`PILOT_OLD_REFERENCE=OFF`) retain
+their own route and numerical checks. Both device programs verify the PCI
+address before selecting a device. Their shared fixture manages allocations,
+streams and graphs. Keep graph dependencies, replay with changed inputs and
+fused residual updates in the mixed graph test.

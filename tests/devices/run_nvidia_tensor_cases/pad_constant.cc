@@ -1,17 +1,11 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/pad_constant.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <cstdint>
-#include <cstring>
 #include <iostream>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace {
@@ -67,13 +61,7 @@ void verify_graph(const Context &original, const Context &rebound) {
   checked(cudaStreamSynchronize(stream));
   require(input.read() == values && moved_input.read() == values && output.read() == initial,
           "Pad Graph modified read-only or obsolete bindings");
-  std::cout << "BITS replay";
-  for (const auto element : moved_output.read()) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &element, sizeof(bits));
-    std::cout << ' ' << std::hex << bits;
-  }
-  std::cout << std::dec << '\n';
+  report_bits(moved_output.read(), "BITS replay");
 }
 
 void verify_signed_zero(const Context &context) {
@@ -123,27 +111,11 @@ void verify_signed_zero(const Context &context) {
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.pad.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.pad";
-#endif
-    const auto &registry = sdk::global_registry();
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA Pad provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_graph(original, rebound);
-    verify_signed_zero(original);
-    std::cout << "NVIDIA_PAD_CONSTANT_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.pad", "lm.native.nvidia.pad.0:",
+      "unexpected NVIDIA Pad provider",
+      "NVIDIA_PAD_CONSTANT_SHARED_AND_GRAPH_PASS", [](Context &original, Context &rebound) {
+        verify_graph(original, rebound);
+        verify_signed_zero(original);
+      });
 }

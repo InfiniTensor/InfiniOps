@@ -1,17 +1,12 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/deepseek_moe.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
-#include <string>
 #include <vector>
 
 namespace {
@@ -103,22 +98,12 @@ void verify_binding(std::size_t tokens) {
 } // namespace
 
 int main() {
-  try {
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.deepseek_moe.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cublas.deepseek_moe";
-#endif
-    require(registry.provider_ids<Contract>(nvidia) == std::vector<std::string>{id},
-            "unexpected NVIDIA routed MoE provider");
-#include "cases.inc"
-    for (const auto tokens : {1, 33, 2048, 16385})
-      verify_binding(tokens);
-    std::cout << "NVIDIA_DEEPSEEK_MOE_SHARED_AND_HOST_REPLAY_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_component<Contract>(
+      "nvidia.cublas.deepseek_moe", "lm.native.nvidia.deepseek_moe.0:",
+      "unexpected NVIDIA routed MoE provider", [](const sdk::Registry &registry) {
+        run_shared_cases(registry);
+        for (const auto tokens : {1, 33, 2048, 16385})
+          verify_binding(tokens);
+        std::cout << "NVIDIA_DEEPSEEK_MOE_SHARED_AND_HOST_REPLAY_PASS\n";
+      });
 }

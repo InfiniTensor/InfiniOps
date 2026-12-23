@@ -1,17 +1,11 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/sum.h>
 #include <infini/ops/testing/nvidia_unary_suite.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
-
-#include "../cuda_device_fixture.h"
+#include "../nvidia_component.h"
 
 #include <cstdint>
-#include <cstring>
 #include <iostream>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace {
@@ -71,13 +65,7 @@ void verify_graph(const Context &original, const Context &rebound) {
   checked(cudaStreamSynchronize(stream));
   require(moved_output.read() == expected, "legacy Sum Call changed output");
 #endif
-  std::cout << "BITS";
-  for (float value : moved_output.read()) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    std::cout << ' ' << std::hex << bits;
-  }
-  std::cout << std::dec << '\n';
+  report_bits(moved_output.read());
 }
 
 void verify_reduced(const Context &context, DataType dtype, const char *label,
@@ -98,28 +86,12 @@ void verify_reduced(const Context &context, DataType dtype, const char *label,
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.sum.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.sum";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA Sum provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_graph(original, rebound);
-    verify_reduced(original, DataType::kFloat16, "fp16", {0x6800, 0x3c00, 0xe800}, 0x3c00);
-    verify_reduced(original, DataType::kBFloat16, "bf16", {0x4380, 0x3f80, 0xc380}, 0x3f80);
-    std::cout << "NVIDIA_SUM_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.sum", "lm.native.nvidia.sum.0:",
+      "unexpected NVIDIA Sum provider",
+      "NVIDIA_SUM_SHARED_AND_GRAPH_PASS", [](Context &original, Context &rebound) {
+        verify_graph(original, rebound);
+        verify_reduced(original, DataType::kFloat16, "fp16", {0x6800, 0x3c00, 0xe800}, 0x3c00);
+        verify_reduced(original, DataType::kBFloat16, "bf16", {0x4380, 0x3f80, 0xc380}, 0x3f80);
+      });
 }

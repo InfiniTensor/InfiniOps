@@ -1,16 +1,8 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/fused_gated_delta_net_gating.h>
 #include <infini/ops/testing/tensor_cases.h>
-#if INFINIOPS_ENABLE_LM_COMPAT
-#include <infini/ops.h>
-#endif
+#include "../nvidia_component.h"
 
-#include "../cuda_device_fixture.h"
-
-#include <cstdint>
-#include <cstring>
-#include <iostream>
-#include <string>
 #include <vector>
 
 namespace {
@@ -102,38 +94,14 @@ void verify_rebind(const Context &original, const Context &rebound) {
   require(first.g.read() == first.initial_g && first.beta.read() == first.initial_beta,
           "delta gating graph wrote to its original binding");
   for (const auto *output : {&moved.g, &moved.beta}) {
-    std::cout << "BITS";
-    for (auto value : output->read()) {
-      std::uint32_t bits = 0;
-      std::memcpy(&bits, &value, sizeof(bits));
-      std::cout << ' ' << std::hex << bits;
-    }
-    std::cout << std::dec << '\n';
+    report_bits(output->read());
   }
 }
 } // namespace
 
 int main() {
-  try {
-    constexpr auto device = Device::Type::kNvidia;
-    checked(cudaSetDevice(0));
-    const auto &registry = sdk::global_registry();
-#if INFINIOPS_ENABLE_LM_COMPAT
-    const auto id = std::string("lm.native.nvidia.fused_gated_delta_net_gating.0:") + Contract::hash;
-#else
-    const std::string id = "nvidia.cuda.fused_gated_delta_net_gating";
-#endif
-    require(registry.provider_ids<Contract>(device) == std::vector<std::string>{id},
-            "unexpected NVIDIA delta gating provider");
-#include "cases.inc"
-    Stream first, second;
-    Context original(Device(device, 0)), rebound(Device(device, 0));
-    original.stream = first.handle;
-    rebound.stream = second.handle;
-    verify_rebind(original, rebound);
-    std::cout << "NVIDIA_FUSED_GATED_DELTA_NET_GATING_SHARED_AND_GRAPH_PASS\n";
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  return run_rebind_component<Contract>(
+      "nvidia.cuda.fused_gated_delta_net_gating", "lm.native.nvidia.fused_gated_delta_net_gating.0:",
+      "unexpected NVIDIA delta gating provider",
+      "NVIDIA_FUSED_GATED_DELTA_NET_GATING_SHARED_AND_GRAPH_PASS", verify_rebind);
 }
