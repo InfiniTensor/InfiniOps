@@ -533,6 +533,7 @@ def generate(
     fixed_cpu_slots=None,
     declaration_overrides=None,
     fixed_device_slots=None,
+    extensions=None,
 ):
     if any(
         len({entry[field] for entry in entries}) != len(entries)
@@ -622,6 +623,32 @@ def generate(
             overloads, class_maps,
             hashlib.sha256(source_header.read_bytes()).hexdigest() if class_maps else "",
         )
+        # Keep the pinned ABI's indices and projection audit independent of
+        # additional source-level forms. A permutation reuses its target
+        # contract and cache; only a new semantic form gets a new tuple.
+        forwards = {}
+        frozen_count = len(overloads)
+        extra = extensions / (name + ".json") if extensions else None
+        if extra and extra.is_file():
+            specs = json.loads(extra.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+            for spec in specs:
+                args, = signatures(spec["signature"])
+                names = {a["name"]: a["type"] for a in args}
+                if len(names) != len(args) or any(
+                    [a["type"] for a in sig] == list(names.values()) for sig in overloads
+                ):
+                    raise ValueError("duplicate extended signature or argument")
+                if "forward" in spec:
+                    index = spec["forward"]
+                    if type(index) is not int or not 0 <= index < frozen_count:
+                        raise ValueError("invalid extended forwarding index")
+                    expected = {a["name"]: a["type"] for a in overloads[index]}
+                    if "when_false" in spec:
+                        expected[spec["when_false"]] = "bool"
+                    if expected != names:
+                        raise ValueError("incompatible extended forwarding signature")
+                    forwards[len(overloads)] = (index, spec.get("when_false"))
+                overloads.append(args)
         for _, mapped in preparations:
             included.append(
                 f"#include <infini/ops/contracts/{mapped['spec']['functional_name']}.h>"
@@ -706,6 +733,10 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
             plain_params = ", ".join(
                 "const " + a["type"] + "& " + a["name"] for a in args
             )
+            forwarding = forwards.get(index)
+            if forwarding:
+                original, flag = forwarding
+                ordered = ", ".join(a["name"] for a in overloads[original])
             # A consumer must not instantiate every contract's Registry/Plan/
             # cache merely by including ops.h. Export the non-template bridge
             # and compile its body once in the owning library instead.
@@ -750,9 +781,17 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
                 methods.append(
                     f"  static INFINIOPS_API {returns} {method}({prefix}{params});"
                 )
+                if forwarding:
+                    leading = {"make": "config, ", "can": "config, ", "call": "handle, config, ",
+                               "invoke": "op, handle, "}.get(method, "")
+                    redirect = f"return Binding<{cls}>::{method}({leading}{ordered});"
+                    body = f"if (!{flag}) {redirect} {body}" if flag else redirect
                 definitions.append(
                     f"{returns} Binding<{cls}>::{method}({prefix}{plain_params}) {{ {body} }}"
                 )
+            if index >= frozen_count:
+                # Extensions are registered by their owning package only.
+                continue
             registrations.append(
                 f'    add_overload<{cls}, Concrete, {contract}>(registry, "{cls}", id, device, slot, qualification...);'
             )
@@ -1130,6 +1169,7 @@ if __name__ == "__main__":
     parser.add_argument("--fixed-cpu-slots", type=Path)
     parser.add_argument("--fixed-device-slots", nargs=2, action="append", default=[],
                         metavar=("DEVICE", "MANIFEST"))
+    parser.add_argument("--extensions", type=Path)
     options = parser.parse_args()
     fixed_device_slots = {}
     for device, manifest in options.fixed_device_slots:
@@ -1168,4 +1208,5 @@ if __name__ == "__main__":
          if options.fixed_cpu_slots else None),
         options.declaration_overrides,
         fixed_device_slots,
+        options.extensions,
     )

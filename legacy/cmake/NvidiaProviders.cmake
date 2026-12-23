@@ -1,5 +1,6 @@
 function(infiniops_attach_fixed_lm_nvidia target package)
   target_compile_definitions(${target} PRIVATE WITH_NVIDIA=1)
+  target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/legacy/providers/nvidia/sequence_extensions.cu")
   target_link_libraries(${target} PRIVATE CUDA::cudart CUDA::cublas CUDA::cublasLt CUDA::cuda_driver)
   set_target_properties(${target} PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
   separate_arguments(_omp NATIVE_COMMAND "${OpenMP_CXX_FLAGS}")

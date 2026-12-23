@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 
@@ -26,16 +27,18 @@ struct HasExactNativeExecute<
 template <class Key, class Concrete, class Contract, bool Qualified = false>
 void execute_native(const Concrete &kernel,
                     const typename Contract::Args &args) {
-  std::apply(
-      [&](const auto &...values) {
-        if constexpr (Qualified &&
-                      HasExactNativeExecute<Concrete,
-                                            typename Contract::Values>::value)
-          kernel.Concrete::operator()(values...);
-        else
-          static_cast<const Key &>(kernel)(values...);
-      },
-      args);
+  if constexpr (Qualified && HasExactNativeExecute<Concrete, typename Contract::Values>::value) {
+    std::apply([&](const auto &...values) { kernel.Concrete::operator()(values...); }, args);
+  } else if constexpr (std::is_base_of_v<Key, Concrete>) {
+    std::apply([&](const auto &...values) {
+      if constexpr (std::is_invocable_v<const Key &, decltype(values)...>)
+        static_cast<const Key &>(kernel)(values...);
+      else
+        throw std::invalid_argument("unsupported invocation for this prepared overload");
+    }, args);
+  } else {
+    throw std::invalid_argument("unsupported invocation for this prepared overload");
+  }
 }
 
 } // namespace infini::ops::compat

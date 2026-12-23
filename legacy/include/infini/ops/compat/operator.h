@@ -452,8 +452,10 @@ public:
       const Handle default_handle;
       compat::Binding<Key>::invoke(
           *this, handle_ptr_ ? *handle_ptr_ : default_handle, first, args...);
-    } else
+    } else if constexpr (std::is_invocable_v<const Key &, const First &, const Args &...>)
       (*static_cast<const Key *>(this))(first, args...);
+    else
+      throw std::invalid_argument("extended invocation requires a prepared operator");
   }
 
 protected:

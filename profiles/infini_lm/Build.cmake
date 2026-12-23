@@ -174,6 +174,13 @@ set(INFINIOPS_PROFILE_REGISTRATION_DECLARATION
   "INFINIOPS_INTERNAL void register_lm_native_providers(Registry &);")
 set(INFINIOPS_PROFILE_REGISTRATION_CALL "    register_lm_native_providers(*result);")
 
+if(INFINIOPS_ENABLE_NVIDIA)
+  string(APPEND INFINIOPS_PROFILE_REGISTRATION_DECLARATION
+    "\nINFINIOPS_INTERNAL void register_sequence_extensions(Registry &);")
+  string(APPEND INFINIOPS_PROFILE_REGISTRATION_CALL
+    "\n    register_sequence_extensions(*result);")
+endif()
+
 function(infiniops_attach_lm_profile product builtin_providers)
   infiniops_attach_lm_compat(${product})
   foreach(_route IN LISTS _lm_direct_routes)

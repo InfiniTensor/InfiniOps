@@ -74,9 +74,12 @@ function(infiniops_prepare_lm_compat)
   endif()
   file(STRINGS "${_package}/dependencies.txt" _owners ENCODING UTF-8)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_owners})
+  file(GLOB _extensions CONFIGURE_DEPENDS "${_compatibility_root}/extensions/*.json")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_extensions})
   set(_compat_response "${PROJECT_BINARY_DIR}/generated/lm-compat.rsp")
   _infiniops_write_generator_response("${_compat_response}"
     --source "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
+    --extensions "${_compatibility_root}/extensions"
     --mapped-inventory "${_package}/source-manifest.json"
     --provider-root "${_package}/src" --output "${_compat}"
     --contract-catalog ${_contract_files} --compatibility-map ${_compatibility_maps})

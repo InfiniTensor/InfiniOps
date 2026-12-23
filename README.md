@@ -20,6 +20,20 @@ operator classes and 63 formal overloads. Its 64 pinned implementations (13 CPU,
 51 NVIDIA) execute through the new Registry/Plan; the original dispatcher and
 old Ops shared library are not imported. Use a fresh installation prefix.
 
+Rebuild all consumers, including out-of-tree providers and framework bridges,
+against the same installed SDK. The C++ Kernel virtual interface and Registry
+storage changed. Mixing old binaries with new headers or libraries is unsafe.
+After draining outstanding work and releasing captured graphs, owners of
+short-lived registries must call `clear_plan_cache()` before disposal. Worker
+caches reclaim those generations on their next cold sweep.
+
+The LM compatibility extensions in `legacy/lm/extensions/` preserve the
+original signatures and slots. The reordered recurrent call and disabled
+SiLU use their original implementations. The NVIDIA LM recipe also registers
+activated K4 causal convolution and packed recurrent delta with 128-wide heads
+and FP32 state. Other builds do not acquire those implementations by including
+the declarations. The paged layout query describes address order only.
+
 Build against an installed pinned InfiniRT SDK using CMake. See the build options
 and CTest suite in the root CMakeLists.txt. Generated interfaces belong to the
 build directory. Product builds use a fresh installation prefix and the
