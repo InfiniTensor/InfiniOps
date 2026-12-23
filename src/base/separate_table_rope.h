@@ -23,6 +23,8 @@ class SeparateTableRope : public Operator<SeparateTableRope> {
     // Preserve the CPU table dtype domain. NVIDIA additionally retains LM's
     // independently typed tables and padded per-batch position rows.
     const bool nvidia = input.device().type() == Device::Type::kNvidia;
+    const bool cuda_backend =
+        nvidia || input.device().type() == Device::Type::kHygon;
     if ((rank != 3 && rank != 4) || out.shape() != input.shape() ||
         out.dtype() != input.dtype() ||
         cos_table.dtype() != sin_table.dtype() ||
@@ -33,10 +35,11 @@ class SeparateTableRope : public Operator<SeparateTableRope> {
         input.dtype() != DataType::kFloat32 &&
         input.dtype() != DataType::kFloat64)
       return false;
-    if (nvidia && (input.dtype() == DataType::kFloat64 ||
-                   (sin_table.dtype() != DataType::kFloat16 &&
-                    sin_table.dtype() != DataType::kBFloat16 &&
-                    sin_table.dtype() != DataType::kFloat32)))
+    if (cuda_backend &&
+        (input.dtype() == DataType::kFloat64 ||
+         (sin_table.dtype() != DataType::kFloat16 &&
+          sin_table.dtype() != DataType::kBFloat16 &&
+          sin_table.dtype() != DataType::kFloat32)))
       return false;
     if (positions.dtype() != DataType::kInt8 &&
         positions.dtype() != DataType::kInt16 &&
@@ -47,7 +50,7 @@ class SeparateTableRope : public Operator<SeparateTableRope> {
         positions.dtype() != DataType::kUInt32 &&
         positions.dtype() != DataType::kUInt64)
       return false;
-    if (nvidia && positions.dtype() != DataType::kInt32 &&
+    if (cuda_backend && positions.dtype() != DataType::kInt32 &&
         positions.dtype() != DataType::kInt64)
       return false;
     if (input.device() != out.device() ||

@@ -4,6 +4,7 @@ import torch
 
 from tests.utils import (
     Payload,
+    cuda_family_platform,
     empty_strided,
     get_stream,
     randn_strided,
@@ -114,6 +115,33 @@ def test_separate_table_rope_rank4_shared_positions(
         rtol=rtol,
         atol=atol,
     )
+
+
+@pytest.mark.parametrize(
+    "dtype,index_dtype",
+    (
+        (torch.float32, torch.int32),
+        (torch.float64, torch.int64),
+        (torch.float32, torch.int16),
+        (torch.float32, torch.uint8),
+    ),
+)
+def test_separate_table_rope_hygon_dispatch(device, dtype, index_dtype):
+    if device != "cuda" or cuda_family_platform(infini.ops.SeparateTableRope) != "hygon":
+        pytest.skip("Requires the Hygon native provider")
+
+    x = torch.randn(4, 2, 64, dtype=dtype, device=device)
+    positions = torch.arange(4, dtype=index_dtype, device=device)
+    sin = torch.zeros(4, 32, dtype=dtype, device=device)
+    cos = torch.ones_like(sin)
+    out = torch.empty_like(x)
+    if dtype == torch.float64 or index_dtype not in (torch.int32, torch.int64):
+        with pytest.raises(ValueError, match="no active operator implementation"):
+            _separate_table_rope(x, positions, sin, cos, True, out)
+        return
+
+    _separate_table_rope(x, positions, sin, cos, True, out)
+    torch.testing.assert_close(out, x, rtol=0, atol=0)
 
 
 def _separate_table_rope(x, positions, sin_table, cos_table, is_neox, out, **kwargs):
