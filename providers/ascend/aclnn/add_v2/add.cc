@@ -29,6 +29,12 @@ public:
   AddPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : execution_(args.input, args.other, args.out, attrs.alpha, &context) {}
 
+  Support binding_support(const Context &context) const override {
+    if (const auto *error = execution_.binding_error(static_cast<aclrtStream>(context.stream)))
+      return Support::No(error);
+    return Support::Yes();
+  }
+
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
     execution_.run(static_cast<aclrtStream>(context.stream), args.input, args.other, args.out);

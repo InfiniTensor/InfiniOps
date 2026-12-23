@@ -16,7 +16,7 @@
 
 namespace infini::ops::cuda_style {
 
-template <class Backend> class EmbeddingSubmission {
+template <class Backend, unsigned NarrowThreads = 512> class EmbeddingSubmission {
   static constexpr auto device = Backend::kDeviceType;
   static constexpr unsigned renorm_block_size = 256;
 
@@ -48,7 +48,7 @@ public:
   EmbeddingSubmission(const Tensor &input, const Tensor &weight,
                       const Tensor &out, bool renorm)
       : indices_(input.numel()), vocabulary_(weight.size(0)), width_(weight.size(1)),
-        block_size_(width_ <= 64 ? 512 : (width_ >= 1024 ? 128 : 256)),
+        block_size_(width_ <= 64 ? NarrowThreads : (width_ >= 1024 ? 128 : 256)),
         index_dtype_(input.dtype()), weight_dtype_(weight.dtype()),
         row_stride_(weight.stride(0)), column_stride_(weight.stride(1)),
         input_(input), out_(out) {
