@@ -48,6 +48,37 @@ class ContractTests(unittest.TestCase):
                 "out": {"shape": [1], "values": [0], "expected": [16785408], "atol": 0}}
         self.assertEqual(variants.additional_cases(spec, [case]), [])
 
+    def test_dtype_probe_preserves_scalar_precision(self):
+        variants = module("dtype_variants")
+        spec = json.loads((ROOT / "contracts/arithmetic/mul_scalar.json").read_bytes())
+        case = {"name": "mul", "attributes": {"alpha": 0.1},
+                "input": {"shape": [1], "values": [3]},
+                "out": {"shape": [1], "values": [0], "expected": [0.30000001192092896]}}
+        # Rounding alpha before multiplication differs from rounding the product.
+        self.assertEqual(variants.additional_cases(spec, [case]), [])
+        spec["invocation"] = spec.pop("attributes")
+        case["invocation"] = case.pop("attributes")
+        self.assertEqual(variants.additional_cases(spec, [case]), [])
+        case["invocation"]["alpha"] = 0.5
+        case["out"]["expected"] = [1.5]
+        self.assertEqual(len(variants.additional_cases(spec, [case])), 2)
+
+    def test_integer_widening_and_host_controls_need_separate_cases(self):
+        variants = module("dtype_variants")
+        spec = {"dtypes": ["uint8", "uint16"],
+                "tensors": [{"name": "x", "access": "read"}, {"name": "out", "access": "write"}]}
+        case = {"name": "square", "attributes": {},
+                "x": {"dtype": "uint8", "storage": "integer", "shape": [1], "values": [20]},
+                "out": {"dtype": "uint8", "storage": "integer", "shape": [1],
+                        "values": [0], "expected": [144]}}
+        # 20 squared wraps to 144 in uint8 but is 400 in uint16.
+        self.assertEqual(variants.additional_cases(spec, [case]), [])
+        case["x"].update(dtype="uint16", values=[3])
+        case["out"].update(dtype="uint16", expected=[9])
+        self.assertEqual(len(variants.additional_cases(spec, [case])), 1)
+        spec["tensors"][0]["placement"] = "host"
+        self.assertEqual(variants.additional_cases(spec, [case]), [])
+
     def test_integer_probe_requires_integer_reference(self):
         variants = module("dtype_variants")
         spec = {"dtypes": ["float32", "int32", "uint8"],

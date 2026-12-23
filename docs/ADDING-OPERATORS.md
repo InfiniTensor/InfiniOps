@@ -320,5 +320,7 @@ local_default，后者使用局部 Registry 的默认策略并记录实际 ID。
 3. 运行 CPU 回归并用安装后的 SDK 构建仓外消费者。平台实现补受影响设备的共享套件。
    改动涉及默认路由、兼容协议或框架依赖时，再跑对应配方的框架回归。
 
+普通实现树自动声明设备。仓外手写 CMake 包如果未提供设备信息，混合配方需要用
+`INFINIOPS_REQUIRED_TEST_SUITES` 指定设备和契约，例如 `cpu=conversion/cast`。
 测试执行器的接入和命令行见 [共享测试入口](../testing/README.md)。
 每次变更只重跑受影响的合同、实现及发布配方。

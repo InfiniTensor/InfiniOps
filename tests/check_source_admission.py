@@ -25,6 +25,32 @@ def tree(root):
             for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
 
 
+def check_runner_selection(work, source, rt):
+    # Configure only. No accelerator SDK or device is needed to inspect CTest.
+    module = work / "runner.cmake"
+    module.write_text("add_library(mock_toolkit INTERFACE)\n"
+                      "infiniops_add_cuda_style_test_runner(ID iluvatar DEVICE iluvatar RUNTIME_TARGET mock_toolkit)\n")
+    native = "cpu/native/cat"
+    if not (source / "providers" / native / "provider-package.cmake").exists():
+        return  # Cropped source distributions need not include the standalone package.
+    package = work / "device-package"
+    package.mkdir()
+    (package / "provider-package.cmake").write_text(
+        'infiniops_add_provider_package(NAME mock_device ROOT "${CMAKE_CURRENT_LIST_DIR}" '
+        'REQUIRES_CONTRACTS movement/cat SOURCES mock.cc LANGUAGES CXX)\n'
+        'set_property(TARGET infiniops_package_mock_device PROPERTY INFINIOPS_REQUIRED_TEST_SUITES '
+        'iluvatar=movement/cat)\n')
+    (package / "mock.cc").write_text("INFINIOPS_REGISTER_PROVIDER(mock_device, descriptor)\n")
+    for name, platform in (("mixed", native), ("device", "")):
+        build = work / name
+        run("cmake", "-S", source, "-B", build, f"-DCMAKE_PREFIX_PATH={rt}", "-DBUILD_TESTING=ON",
+            "-DINFINIOPS_ENABLE_BUILTIN_CPU=OFF", f"-DINFINIOPS_TEST_RUNNER_PACKAGES={module}",
+            f"-DINFINIOPS_PACKAGE_PATHS={package}", f"-DINFINIOPS_PLATFORM_PACKAGES={platform}")
+        ctest = (build / "CTestTestfile.cmake").read_text(encoding="utf-8")
+        assert "public_shared_suites_iluvatar" in ctest
+        assert ('"--device" "cpu"' in ctest) == (name == "mixed")
+
+
 def check(work, rt, tuning, crypto):
     source, build, sdk = (work / name for name in ("source", "build", "sdk"))
     # Leave unrelated worktrees, local builds and downloaded SDKs outside the fixture.
@@ -37,6 +63,7 @@ def check(work, rt, tuning, crypto):
         if (ROOT / name).is_dir():
             shutil.copytree(ROOT / name, source / name,
                             ignore=shutil.ignore_patterns("__pycache__", ".build", "build", ".git"))
+    check_runner_selection(work, source, rt)
     options = [f"-DCMAKE_PREFIX_PATH={rt}", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON"]
     if tuning:
         options += ["-DINFINIOPS_ENABLE_TUNING=ON", "-DINFINIOPS_TUNING_DEPLOYMENT=admission"]

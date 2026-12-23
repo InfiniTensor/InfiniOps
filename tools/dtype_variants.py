@@ -86,12 +86,19 @@ def _convert(item, dtype, access, domain):
     check_tensor(item, access != "read", domain)
 
 
-def _fractional_scalar(spec, case):
-    # Scalar casts may change rounding behavior for another integer width.
+def _changes_scalar(spec, case, target):
+    # Providers may cast a scalar to the storage type before computing.
     for group in ("attributes", "invocation"):
         for field in spec.get(group, ()):
             value = case.get(group, {}).get(field["name"], field["default"])
-            if isinstance(value, float) and not value.is_integer():
+            if value is None or not (isinstance(value, float) or
+                                     field.get("type") in ("double", "float", "std::optional<double>",
+                                                           "std::optional<float>")):
+                continue
+            if target in INTEGER_WIDTHS:
+                if int(value) != value:
+                    return True
+            elif _number(value, target) != value:
                 return True
     return False
 
@@ -131,7 +138,8 @@ def additional_cases(spec, cases):
     names = {case["name"] for case in cases}
     for original in sorted(positives, key=rank):
         items = list(_entries(spec, original))
-        if not items or any(0 in item["shape"] or item.get("placement") == "host" for _, item in items):
+        if not items or any(0 in item["shape"] or field.get("placement") == "host" or
+                            item.get("placement") == "host" for field, item in items):
             continue
         mixed = len({_dtype(item) for _, item in items} - {"bool"}) > 1
         for old, nameset in _groups(items):
@@ -150,12 +158,16 @@ def additional_cases(spec, cases):
                 # in intermediate values. Require a separate integer fixture.
                 if (old in INTEGER_WIDTHS) != (target in INTEGER_WIDTHS):
                     continue
-                if not mixed and target in INTEGER_WIDTHS and _fractional_scalar(spec, original):
+                # A narrow integer oracle may already have wrapped.
+                if old in INTEGER_WIDTHS and INTEGER_WIDTHS[target] > INTEGER_WIDTHS[old]:
                     continue
                 if mixed and old in INTEGER_WIDTHS and min(INTEGER_WIDTHS[old], INTEGER_WIDTHS[target]) < 32:
                     continue
                 case = copy.deepcopy(original)
                 try:
+                    # In mixed probes, index width is independent of floating scalars.
+                    if (not mixed or target not in INTEGER_WIDTHS) and _changes_scalar(spec, original, target):
+                        continue
                     for field, item in _entries(spec, case):
                         if field["name"] in nameset and _dtype(item) == old:
                             _convert(item, target, field["access"], domain)
