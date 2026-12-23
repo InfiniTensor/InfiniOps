@@ -72,11 +72,11 @@ public:
                         "submitting GEMM");
     };
 
-    // DTK 26.04 can corrupt wide BF16 TN outputs after switching shapes.
+    // DTK 26.04 can corrupt wide BF16 TN and NN outputs after switching shapes.
     // Split independent BLAS columns only. Each dot product still covers all K.
     auto *out = const_cast<void *>(y.data());
     constexpr int tile = 64;
-    if (batch_ == 1 && left_transpose && !right_transpose &&
+    if (batch_ == 1 && !right_transpose &&
         y.dtype() == DataType::kBFloat16 && columns > tile) {
       // The layout gate bounds both columns and leading dimensions by INT_MAX.
       for (int col = 0; col < columns;) {
