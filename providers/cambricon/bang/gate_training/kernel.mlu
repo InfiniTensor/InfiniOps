@@ -18,6 +18,13 @@ __mlu_func__ Word pack(float x) {
   if ((b.u & 0x7fffffffU) > 0x7f800000U) return 0x7fc0;
   return static_cast<Word>((b.u + 0x7fffU + ((b.u >> 16) & 1U)) >> 16);
 }
+// CNCC does not provide device linkage for the host isfinite overload.
+__mlu_func__ bool finite_float(float x) {
+  union Bits { unsigned u; float f; };
+  Bits b;
+  b.f = x;
+  return (b.u & 0x7f800000U) != 0x7f800000U;
+}
 __mlu_func__ float read_value(float x) { return x; }
 __mlu_func__ float read_value(Word x) { return unpack(x); }
 __mlu_func__ void write_value(float &x, float v) { x = v; }
@@ -44,7 +51,7 @@ __mlu_global__ void gate_kernel(GateOp op, const T *src, const T *grad, T *out,
         const float t = tanhf(k * (x + c * x * x * x));
         // Avoid zero times infinity after tanh saturates on a finite input.
         const float scale = 1.0f + 3.0f*c*x*x;
-        const float slope = isfinite(x) && isinf(scale)
+        const float slope = finite_float(x) && !finite_float(scale)
                                 ? 0.0f
                                 : 0.5f * x * (1.0f - t*t) * k * scale;
         y = read_value(gradients[j]) * (0.5f * (1.0f+t) + slope);
