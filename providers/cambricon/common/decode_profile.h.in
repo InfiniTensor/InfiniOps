@@ -1,0 +1,13 @@
+#pragma once
+
+#include <cstddef>
+
+namespace infini::ops::cambricon::decode {
+inline constexpr char device[] = "@_device@";
+inline constexpr int cnrt_version[] = {@_cnrt@}, cnnl_version[] = {@_cnnl@};
+inline constexpr std::size_t max_batch = @_max_batch@;
+inline constexpr std::size_t head_width = @_head_width@, query_heads = @_query_heads@;
+inline constexpr std::size_t kv_heads = @_kv_heads@, page_size = @_page_size@;
+inline constexpr std::size_t activation_width = @_activation_width@, vocabulary = @_vocabulary@;
+inline constexpr int capacities[] = {@_capacities@};
+} // namespace infini::ops::cambricon::decode

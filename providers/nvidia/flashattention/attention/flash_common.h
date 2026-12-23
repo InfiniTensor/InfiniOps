@@ -20,6 +20,11 @@ bool vector_aligned(Tensor t);
 
 // Fixed FA specializations only: paged varlen and KV-cache share split-KV;
 // packed, nonpaged varlen must retain the separate forward kernel family.
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+void merge_grouped_gradients(const infini_ops_flash::Flash_bwd_params&,
+                             void* dk, void* dv, int keys, cudaStream_t stream);
+void launch_backward(infini_ops_flash::Flash_bwd_params& p, cudaStream_t stream);
+#endif
 void launch_splitkv(infini_ops_flash::Flash_fwd_params& p, cudaStream_t stream);
 void launch_varlen(infini_ops_flash::Flash_fwd_params& p, cudaStream_t stream);
 

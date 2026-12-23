@@ -31,7 +31,11 @@ public:
   }
 
 private:
+#ifdef INFINIOPS_NVIDIA_MUL_FROZEN_PROFILE
   cuda_style::MulSubmission<Backend, nvidia::PlanMetadata> submission_;
+#else
+  cuda_style::MulSubmission<Backend, nvidia::PlanMetadata, true> submission_;
+#endif
 };
 
 class ScalarPlan final : public sdk::Kernel<ScalarContract> {

@@ -10,6 +10,8 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_GELU_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_nvidia_gelu_native}" "GELU")
 
 infiniops_add_provider_package(NAME nvidia_cuda_gelu ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256 ../../../common/cuda_style/pointwise_layout.h
+    ../../../common/cuda_style/unary/submission.h ../../../common/cuda_style/gelu/submission.h
   REQUIRES_CONTRACTS activation/gelu
   SOURCES gelu.cu LANGUAGES CXX CUDA
   INCLUDE_DIRS "${_nvidia_gelu_native}" LINK_LIBRARIES CUDA::cudart)

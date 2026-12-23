@@ -1,0 +1,149 @@
+{
+  "contract": "infini.gated_delta_rule@1:Sequence.ZeroState.out",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases",
+    "context_setup": "testing::provide_nvidia_test_workspace"
+  },
+  "cases": [
+    {
+      "name": "two_token_zero_state",
+      "q": {
+        "shape": [
+          1,
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              1
+            ],
+            [
+              64,
+              1
+            ]
+          ]
+        }
+      },
+      "k": {
+        "shape": [
+          1,
+          2,
+          1,
+          64
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              1
+            ],
+            [
+              64,
+              1
+            ]
+          ]
+        }
+      },
+      "v": {
+        "shape": [
+          1,
+          2,
+          1,
+          32
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 64,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              2
+            ],
+            [
+              32,
+              3
+            ]
+          ]
+        }
+      },
+      "g": {
+        "shape": [
+          1,
+          2,
+          1
+        ],
+        "dtype": "float32",
+        "values": {
+          "count": 2,
+          "fill": 0,
+          "updates": []
+        }
+      },
+      "beta": {
+        "shape": [
+          1,
+          2,
+          1
+        ],
+        "dtype": "float32",
+        "values": {
+          "count": 2,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              0.5
+            ],
+            [
+              1,
+              0.5
+            ]
+          ]
+        }
+      },
+      "out": {
+        "shape": [
+          1,
+          2,
+          1,
+          32
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 64,
+          "fill": 0,
+          "updates": []
+        },
+        "expected": {
+          "count": 64,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              0.125
+            ],
+            [
+              32,
+              0.25
+            ]
+          ]
+        }
+      },
+      "attributes": {}
+    }
+  ]
+}

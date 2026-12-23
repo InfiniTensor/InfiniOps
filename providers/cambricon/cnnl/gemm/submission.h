@@ -21,6 +21,10 @@ template <bool Strict, bool CacheWorkspace = Strict> class GemmSubmission {
 
 public:
   GemmSubmission(const Tensor &a, const Tensor &b, const Tensor &out)
+      : GemmSubmission(a, b, out, nullptr) {}
+
+  GemmSubmission(const Tensor &a, const Tensor &b, const Tensor &out,
+                 void (*configure)(cnnlMatMulDescriptor_t))
       : handle_(create<cnnl::Handle>(cnnlCreate, "cnnlCreate")),
         a_(create<cnnl::Descriptor>(cnnlCreateTensorDescriptor, "cnnlCreateTensorDescriptor A")),
         b_(create<cnnl::Descriptor>(cnnlCreateTensorDescriptor, "cnnlCreateTensorDescriptor B")),
@@ -28,6 +32,9 @@ public:
         matmul_(create<MatMul>(cnnlCreateMatMulDescriptor, "cnnlCreateMatMulDescriptor")),
         algorithm_(create<Algorithm>(cnnlCreateMatMulAlgo, "cnnlCreateMatMulAlgo")),
         heuristic_(create<Heuristic>(cnnlCreateMatMulHeuristicResult, "cnnlCreateMatMulHeuristicResult")) {
+    // Descriptor policy must be set before selecting the algorithm and workspace.
+    if (configure)
+      configure(matmul_.get());
     int32_t use_stride = 1;
     check(cnnlSetMatMulDescAttr(matmul_.get(), CNNL_MATMUL_USE_STRIDE,
                               &use_stride, sizeof(use_stride)),
@@ -42,9 +49,13 @@ public:
     // following workspace query initializes and validates the selected algorithm.
     const auto status = cnnlGetBatchMatMulExAlgoHeuristic(
         handle_.get(), matmul_.get(), a_.get(), b_.get(), out_.get(), nullptr, 1, &result, &count);
-    if (result != heuristic_.get())
+    if constexpr (Strict) {
+      // Only the descriptor from Create is owned. The query must fill it in place.
+      check(status, "cnnlGetBatchMatMulExAlgoHeuristic");
+      cnnl::check<true>(result == heuristic_.get(), "CNNL replaced the GEMM heuristic descriptor");
+    } else if (result != heuristic_.get()) {
       heuristic_.reset(result);
-    check(status, "cnnlGetBatchMatMulExAlgoHeuristic");
+    }
 
     const auto bytes = initialize_workspace_size();
     if constexpr (!Strict) {
@@ -104,9 +115,9 @@ private:
   static Owner create(Create operation, const char *name) {
     typename Owner::pointer raw = nullptr;
     const auto status = operation(&raw);
-    Owner resource(raw);
-    check(status, name);
-    return resource;
+    if constexpr (Strict)
+      cnnl::check<true>(status == CNNL_STATUS_SUCCESS && raw, name);
+    return Owner(raw);
   }
 
   static void setup(cnnlTensorDescriptor_t descriptor, const Tensor &tensor,

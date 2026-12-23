@@ -13,13 +13,15 @@ Support qualify(const Context &ctx, const Contract::Args &a) {
   int current = -1;
   if (cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index())
     return Support::No("pinned spatial provider requires its owning NVIDIA device");
-  cudaDeviceProp property{};
-  if (cudaGetDeviceProperties(&property, current) != cudaSuccess || property.maxThreadsPerBlock < 128)
+  int max_threads = 0, max_grid_x = 0;
+  if (cudaDeviceGetAttribute(&max_threads, cudaDevAttrMaxThreadsPerBlock, current) != cudaSuccess ||
+      cudaDeviceGetAttribute(&max_grid_x, cudaDevAttrMaxGridDimX, current) != cudaSuccess ||
+      max_threads < 128 || max_grid_x < 1)
     return Support::No("pinned convolution device block capability is unavailable");
-  const auto block = static_cast<std::size_t>(nvidia_convolution::block_size(property.maxThreadsPerBlock));
+  const auto block = static_cast<std::size_t>(nvidia_convolution::block_size(max_threads));
   const auto outputs = a.out.numel();
   if (outputs > std::numeric_limits<unsigned int>::max() ||
-      (outputs && (outputs - 1) / block + 1 > static_cast<std::size_t>(property.maxGridSize[0])))
+      (outputs && (outputs - 1) / block + 1 > static_cast<std::size_t>(max_grid_x)))
     return Support::No("pinned convolution output exceeds the native grid/index domain");
   return Support::Yes();
 }

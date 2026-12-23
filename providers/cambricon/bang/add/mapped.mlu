@@ -1,0 +1,104 @@
+// Include the unchanged, hash-checked native implementation once. The dense
+// launch reuses its kernel and the mapped launch uses exactly its BangAdd.
+#include <cnrt.h>
+#include <stdexcept>
+
+// The pinned kernels use CNRT_CHECK. Override the SDK's process-exit
+// policy only inside this private device translation unit.
+#undef CNRT_CHECK_ERROR_BEHAVIOR
+#define CNRT_CHECK_ERROR_BEHAVIOR(status) throw std::runtime_error(cnrtGetErrorStr(status))
+#include "native/cambricon/ops/add/kernel.mlu"
+
+namespace infini::ops {
+namespace {
+
+template <class T>
+__mlu_global__ void AddMappedKernel(const T *input, const T *other, T *output,
+                                    std::size_t elements, AddMapping mapping,
+                                    AddAlpha<T> alpha) {
+  const auto elements_per_task = (elements + taskDim - 1) / taskDim;
+  const auto start = std::size_t(taskId) * elements_per_task;
+  if (start >= elements) return;
+  const auto remaining = elements - start;
+  const auto count = remaining < elements_per_task ? remaining : elements_per_task;
+
+  std::size_t block = (NRAM_MAX_SIZE - 256) / (3 * sizeof(T));
+  block = (block / 64) * 64;
+  if (!block) block = 64;
+  auto *a = reinterpret_cast<T *>(add_nram_buffer);
+  auto *b = a + block;
+  auto *result = b + block;
+
+  for (std::size_t done = 0; done < count;) {
+    const auto tail = count - done;
+    const auto current = tail < block ? tail : block;
+    for (std::size_t i = 0; i < current; ++i) {
+      auto flat = start + done + i;
+      std::ptrdiff_t input_offset = 0, other_offset = 0;
+      for (int axis = mapping.rank - 1; axis >= 0; --axis) {
+        const auto coordinate = static_cast<std::ptrdiff_t>(flat % mapping.shape[axis]);
+        flat /= mapping.shape[axis];
+        input_offset += coordinate * mapping.input[axis];
+        other_offset += coordinate * mapping.other[axis];
+      }
+      a[i] = input[input_offset];
+      b[i] = other[other_offset];
+    }
+    BangAdd(a, b, result, current, alpha);
+    if (mapping.out_contiguous) {
+      __memcpy(output + start + done, result, current * sizeof(T), NRAM2GDRAM);
+    } else {
+      for (std::size_t i = 0; i < current; ++i) {
+        auto flat = start + done + i;
+        std::ptrdiff_t output_offset = 0;
+        for (int axis = mapping.rank - 1; axis >= 0; --axis) {
+          const auto coordinate = static_cast<std::ptrdiff_t>(flat % mapping.shape[axis]);
+          flat /= mapping.shape[axis];
+          output_offset += coordinate * mapping.out[axis];
+        }
+        output[output_offset] = result[i];
+      }
+    }
+    done += current;
+  }
+}
+} // namespace
+
+template <class Storage>
+void AddMappedUnion(int core_per_cluster, int cluster_count, cnrtQueue_t queue,
+                    const void *input, const void *other, void *out,
+                    std::size_t elements, const AddMapping &mapping,
+                    bool dense, double alpha) {
+  using T = cambricon::NativeScalarType<Storage>;
+  if (!elements) return;
+  const cnrtDim3_t grid{static_cast<unsigned>(core_per_cluster),
+                       static_cast<unsigned>(cluster_count), 1};
+  const auto *lhs = static_cast<const T *>(input);
+  const auto *rhs = static_cast<const T *>(other);
+  auto *dst = static_cast<T *>(out);
+  const auto scale = static_cast<AddAlpha<T>>(alpha);
+  if (const auto prior = cnrtGetLastError(); prior != cnrtSuccess)
+    throw std::runtime_error(cnrtGetErrorStr(prior));
+  if (dense) {
+    // The existing fast-path branch returns before any metadata is accessed.
+    AddKernel<T><<<grid, cnrtFuncTypeUnion1, queue>>>(lhs, rhs, dst,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        elements, 0, true, true, scale);
+  } else {
+    AddMappedKernel<T><<<grid, cnrtFuncTypeUnion1, queue>>>(lhs, rhs, dst,
+        elements, mapping, scale);
+  }
+  if (const auto status = cnrtGetLastError(); status != cnrtSuccess)
+    throw std::runtime_error(cnrtGetErrorStr(status));
+}
+
+#define ADD_MAPPED_INSTANTIATE(T) \
+  template void AddMappedUnion<T>(int, int, cnrtQueue_t, const void *, const void *, \
+                                  void *, std::size_t, const AddMapping &, bool, double)
+ADD_MAPPED_INSTANTIATE(Float16);
+ADD_MAPPED_INSTANTIATE(BFloat16);
+ADD_MAPPED_INSTANTIATE(float);
+ADD_MAPPED_INSTANTIATE(int32_t);
+ADD_MAPPED_INSTANTIATE(int64_t);
+#undef ADD_MAPPED_INSTANTIATE
+} // namespace infini::ops

@@ -1,0 +1,40 @@
+{
+  "contract": "infini.foreach_div_scalar@1:TensorList.Scalar.inplace",
+  "component": {
+    "header": "infini/ops/testing/cpu_tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_cpu_tensor_cases",
+    "device": "cpu",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "pair_and_empty",
+      "attributes": {
+        "alpha": 2.0
+      },
+      "self": [
+        {
+          "shape": [
+            2
+          ],
+          "expected": [
+            2,
+            4
+          ],
+          "values": [
+            4,
+            8
+          ]
+        },
+        {
+          "shape": [
+            0
+          ],
+          "expected": [],
+          "values": []
+        }
+      ]
+    }
+  ]
+}

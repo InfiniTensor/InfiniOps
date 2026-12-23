@@ -1,0 +1,59 @@
+{
+  "cases": [
+    {
+      "attributes": {},
+      "input": {
+        "dtype": "float32",
+        "shape": [
+          3
+        ],
+        "values": [
+          1,
+          4,
+          -3
+        ]
+      },
+      "mask": {
+        "dtype": "bool",
+        "shape": [
+          3
+        ],
+        "values": [
+          1,
+          0,
+          1
+        ]
+      },
+      "name": "basic",
+      "other": {
+        "dtype": "float32",
+        "shape": [
+          3
+        ],
+        "values": [
+          1,
+          -2,
+          4
+        ]
+      },
+      "out": {
+        "dtype": "float32",
+        "expected": [
+          1,
+          -2,
+          -3
+        ],
+        "shape": [
+          3
+        ],
+        "values": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "contract": "infini.where_tensor@1:Tensor.out",
+  "external_driver": "cuda_style.tensor"
+}

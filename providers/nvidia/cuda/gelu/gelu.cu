@@ -23,7 +23,11 @@ public:
   }
 
 private:
+#ifdef INFINIOPS_NVIDIA_GELU_FROZEN_PROFILE
   cuda_style::GeluSubmission<Backend> submission_;
+#else
+  cuda_style::GeluSubmission<Backend, true> submission_;
+#endif
 };
 
 void register_gelu(sdk::Registry &registry) {

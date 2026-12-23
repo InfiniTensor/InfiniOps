@@ -13,9 +13,10 @@ if(NOT IS_ABSOLUTE "${INFINIOPS_ASCEND_RMS_PINNED_OPS}" OR
   message(FATAL_ERROR "Ascend RMSNorm requires the fixed InfiniOps source snapshot")
 endif()
 if(NOT IS_ABSOLUTE "${_rms_norm_toolkit}" OR
+   NOT EXISTS "${_rms_norm_toolkit}/include/aclnnop/aclnn_copy.h" OR
    NOT EXISTS "${_rms_norm_toolkit}/include/aclnnop/aclnn_cast.h" OR
    NOT EXISTS "${_rms_norm_toolkit}/include/aclnnop/aclnn_rms_norm.h")
-  message(FATAL_ERROR "Ascend RMSNorm requires CANN Cast and RMSNorm headers")
+  message(FATAL_ERROR "Ascend RMSNorm requires CANN Copy, Cast and RMSNorm headers")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/../common/PinnedInputs.cmake")
@@ -28,3 +29,4 @@ infiniops_add_provider_package(NAME ascend_aclnn_rms_norm ROOT "${CMAKE_CURRENT_
   INCLUDE_DIRS "${_rms_norm_native}" "${_rms_norm_toolkit}/include"
     "${_rms_norm_toolkit}/include/aclnn" "${_rms_norm_toolkit}/include/aclnnop"
   LINK_LIBRARIES ${_rms_norm_libraries})
+infiniops_ascend_decode_replay(ascend_aclnn_rms_norm "${_rms_norm_toolkit}")

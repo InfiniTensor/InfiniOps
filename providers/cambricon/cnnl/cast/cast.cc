@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/cast.h>
+#include <infini/ops/detail/dtype.h>
 
 #include "../common/runtime.h"
 
@@ -19,6 +20,8 @@ struct Conversion {
 };
 
 constexpr Conversion conversions[] = {
+    {Type::kInt64, Type::kFloat32, CNNL_CAST_INT64_TO_FLOAT},
+    {Type::kInt32, Type::kFloat32, CNNL_CAST_INT32_TO_FLOAT},
     {Type::kFloat32, Type::kFloat16, CNNL_CAST_FLOAT_TO_HALF},
     {Type::kFloat32, Type::kBFloat16, CNNL_CAST_FLOAT_TO_BFLOAT16},
     {Type::kFloat16, Type::kFloat32, CNNL_CAST_HALF_TO_FLOAT},
@@ -30,6 +33,22 @@ constexpr Conversion conversions[] = {
 };
 
 std::optional<cnnlCastDataType_t> select_conversion(const Contract::Args &args) {
+  const auto from = args.input.dtype(), to = args.out.dtype();
+  if (::infini::ops::detail::is_boolean_dtype(from)) {
+    switch (to) {
+    case Type::kInt64: return CNNL_CAST_BOOL_TO_INT64;
+    case Type::kInt32: return CNNL_CAST_BOOL_TO_INT32;
+    case Type::kFloat32: return CNNL_CAST_BOOL_TO_FLOAT;
+    default: return std::nullopt;
+    }
+  }
+  if (::infini::ops::detail::is_boolean_dtype(to)) {
+    switch (from) {
+    case Type::kInt64: return CNNL_CAST_INT64_TO_BOOL;
+    case Type::kInt32: return CNNL_CAST_INT32_TO_BOOL;
+    default: return std::nullopt;
+    }
+  }
   for (auto entry : conversions)
     if (entry.input == args.input.dtype() && entry.output == args.out.dtype()) return entry.mode;
   return std::nullopt;

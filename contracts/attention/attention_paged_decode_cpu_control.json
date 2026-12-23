@@ -1,0 +1,26 @@
+{
+  "id": "infini.attention_paged_decode_cpu_control",
+  "version": 1,
+  "cpp_name": "FlashPagedDecodeCpuControl",
+  "functional_name": "attention_paged_decode_cpu_control",
+  "overload": "HostControl.ReadOnly.Paged.out",
+  "tensors": [
+    {"name": "q", "access": "read"},
+    {"name": "k_cache", "access": "read"},
+    {"name": "v_cache", "access": "read"},
+    {"name": "out", "access": "write"},
+    {"name": "cache_seqlens", "access": "read", "placement": "host"},
+    {"name": "block_table", "access": "read", "placement": "host"}
+  ],
+  "attributes": [
+    {"name": "logical_kv_upper_bound", "type": "int64_t", "default": 0},
+    {"name": "softmax_scale", "type": "std::optional<double>", "default": null}
+  ],
+  "rule": {"header": "infini/ops/rules/attention_paged_decode_cpu_control_v1.h", "symbol": "infini::ops::rules::attention_paged_decode_cpu_control", "version": 1},
+  "dtypes": ["float16", "bfloat16", "float32", "int32"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Read-only grouped-query single-token paged attention. Host int32 lengths and page table are authoritative; no device mirror is required. Scale defaults to 1/sqrt(D). Output is disjoint from all inputs on the same device.",
+  "limits": "Q/out=(B,1,Hq,D), KV=(P,page,Hkv,D), contiguous CPU int32 lengths=(B), table=(B,N). Length is positive and at most page*N and any positive logical bound. Used page IDs must be in [0,P); unused entries are ignored. Support queries may omit control storage; execution requires it."
+}

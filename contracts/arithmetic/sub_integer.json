@@ -1,0 +1,20 @@
+{
+  "id": "infini.sub_integer",
+  "version": 1,
+  "cpp_name": "SubInteger",
+  "functional_name": "sub_integer",
+  "overload": "Tensor.Tensor.out",
+  "tensors": [
+    {"name": "input", "access": "read"},
+    {"name": "other", "access": "read"},
+    {"name": "out", "access": "write"}
+  ],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/binary_pointwise_v1.h", "symbol": "infini::ops::rules::binary_pointwise", "version": 1},
+  "dtypes": ["int32", "int64"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Subtract other from input after trailing-axis broadcasting. Use one signed integer dtype and return the signed two's-complement representative modulo 2^32 for INT32 or 2^64 for INT64.",
+  "limits": "Output has the broadcast shape, disjoint storage and no internal overlap. Providers qualify layout and broadcast support."
+}

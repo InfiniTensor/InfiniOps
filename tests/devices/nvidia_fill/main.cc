@@ -1,6 +1,6 @@
 #include <infini/ops/build_config.h>
 #include <infini/ops/contracts/fill.h>
-#include <infini/ops/testing/output_suite.h>
+#include <infini/ops/testing/tensor_cases.h>
 #if INFINIOPS_ENABLE_LM_COMPAT
 #include <infini/ops.h>
 #endif
@@ -8,20 +8,6 @@
 #include "../cuda_device_fixture.h"
 
 #include <iostream>
-
-namespace infini::ops::testing {
-template <class Invoke>
-void run_nvidia_fill_case(const OutputCase &fixture, double value, Invoke invoke) {
-  using namespace verification::cuda_fixture;
-  Buffer output(fixture.initial);
-  const Tensor out(output.data.get(), fixture.shape, DataType::kFloat32,
-                   Device(Device::Type::kNvidia, 0),
-                   suite_strides(fixture.shape, fixture.strides));
-  invoke(value, out);
-  checked(cudaStreamSynchronize(nullptr));
-  require(output.read() == fixture.expected, "Fill differs from the shared scalar fixture");
-}
-} // namespace infini::ops::testing
 
 namespace {
 using namespace infini::ops;

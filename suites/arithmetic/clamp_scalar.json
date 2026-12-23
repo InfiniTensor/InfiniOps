@@ -1,0 +1,40 @@
+{
+  "cases": [
+    {
+      "attributes": {
+        "lower": -1.0,
+        "upper": 1.0
+      },
+      "input": {
+        "dtype": "float32",
+        "shape": [
+          3
+        ],
+        "values": [
+          -2,
+          0,
+          2
+        ]
+      },
+      "name": "finite",
+      "out": {
+        "dtype": "float32",
+        "expected": [
+          -1,
+          0,
+          1
+        ],
+        "shape": [
+          3
+        ],
+        "values": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "contract": "infini.clamp_scalar@1:Tensor.Scalars.out",
+  "external_driver": "cuda_style.tensor"
+}

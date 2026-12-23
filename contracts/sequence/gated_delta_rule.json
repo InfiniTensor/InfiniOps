@@ -1,0 +1,50 @@
+{
+  "id": "infini.gated_delta_rule",
+  "version": 1,
+  "cpp_name": "GatedDeltaRule",
+  "functional_name": "gated_delta_rule",
+  "overload": "Sequence.ZeroState.out",
+  "tensors": [
+    {
+      "name": "q",
+      "access": "read"
+    },
+    {
+      "name": "k",
+      "access": "read"
+    },
+    {
+      "name": "v",
+      "access": "read"
+    },
+    {
+      "name": "g",
+      "access": "read"
+    },
+    {
+      "name": "beta",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/gated_delta_zero_state_v1.h",
+    "symbol": "infini::ops::rules::gated_delta_rule",
+    "version": 1
+  },
+  "dtypes": [
+    "bfloat16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "For each batch and head start S=0. At token t, R=exp(g)*S, S=R+beta*k*(v-R^T*k)^T, y=S^T*q/sqrt(Dk). FP32 working state and accumulation. No implicit Q/K normalization. No mutable state or final state output.",
+  "limits": "Q and K have shape (B,T,H,Dk), V and output (B,T,H,Dv), gates (B,T,H), positive sizes. Q,K,V and output share dtype, gates use FP32. Output buffers are disjoint. Implementations may restrict sizes, types and strides."
+}

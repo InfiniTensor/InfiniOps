@@ -2,6 +2,9 @@
 #include <mcdnn/mcdnn.h>
 #include <mcr/mc_runtime.h>
 #include <climits>
+#include <algorithm>
+#include <limits>
+#include "../training_backend.h"
 #include <stdexcept>
 
 namespace {
@@ -14,29 +17,95 @@ void check(mcdnnStatus_t status) {
     throw std::runtime_error(std::string("mcdnn Sum: ") + mcdnnGetErrorString(status));
 }
 
+std::size_t axis_index(const Tensor &x, const Contract::Attrs &attrs) {
+  const auto dim = attrs.dim->front();
+  return static_cast<std::size_t>(dim < 0 ? dim + static_cast<std::int64_t>(x.ndim()) : dim);
+}
+
 Support supports(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
   const auto &x = args.input, &y = args.out;
-  const bool axis0_shape = attrs.keepdim
-      ? y.ndim() == 2 && y.size(0) == 1 && x.ndim() == 2 && y.size(1) == x.size(1)
-      : y.ndim() == 1 && x.ndim() == 2 && y.size(0) == x.size(1);
-  const bool axis0 = x.ndim() == 2 && attrs.dim && attrs.dim->size() == 1 &&
-                     (*attrs.dim)[0] == 0 && axis0_shape;
-  const bool last_shape = x.ndim() == 3 &&
-      (attrs.keepdim ? y.ndim() == 3 && y.size(0) == x.size(0) && y.size(1) == x.size(1) && y.size(2) == 1
-                     : y.ndim() == 2 && y.size(0) == x.size(0) && y.size(1) == x.size(1));
-  const bool last = x.ndim() == 3 && attrs.dim && attrs.dim->size() == 1 &&
-                    ((*attrs.dim)[0] == 2 || (*attrs.dim)[0] == -1) && last_shape;
-  if ((!axis0 && !last) || !x.numel() || x.numel() > INT_MAX ||
-      !x.IsContiguous() || !y.IsContiguous() || x.dtype() != y.dtype() ||
+  // The public contract checks output shape, axes, dtype and disjointness.
+  if (!attrs.dim || attrs.dim->size() != 1 || !x.numel() || x.numel() > INT_MAX ||
+      !y.IsContiguous() || x.dtype() != y.dtype() ||
       (x.dtype() != DataType::kFloat32 && x.dtype() != DataType::kFloat16 &&
        x.dtype() != DataType::kBFloat16) || x.device() != y.device() ||
       (x.data() && y.data() && x.data() == y.data()))
-    return Support::No("MetaX Sum requires positive contiguous rank2 axis=0 or rank3 last-axis and disjoint floating output");
-  int current = -1;
-  if (mcGetDevice(&current) != mcSuccess || current != ctx.device.index())
+    return Support::No("MetaX Sum requires a nonempty single-axis reduction and disjoint floating output");
+  if (!x.IsContiguous() && x.size(axis_index(x, attrs)) > 256)
+    return Support::No("MetaX strided Sum supports reduction lines up to 256 elements");
+  if (!metax_training::Backend::current(ctx))
     return Support::No("MetaX Sum requires active tensor device");
   return Support::Yes();
 }
+
+// With at most INT_MAX elements, every non-singleton dimension accounts
+// for at least one bit in that bound. Skip singleton dimensions entirely.
+struct MiddleLayout {
+  static constexpr unsigned capacity = std::numeric_limits<int>::digits;
+  unsigned rank = 0;
+  unsigned extent[capacity]{};
+  std::size_t stride[capacity]{};
+  unsigned width;
+  std::size_t step;
+};
+
+template <class T>
+__global__ void sum_middle(const T *input, T *output, MiddleLayout layout, std::size_t count) {
+  for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+       i < count; i += std::size_t(blockDim.x) * gridDim.x) {
+    auto index = static_cast<unsigned>(i);
+    std::size_t offset = 0;
+    for (unsigned j = 0; j < layout.rank; ++j) {
+      offset += (index % layout.extent[j]) * layout.stride[j];
+      index /= layout.extent[j];
+    }
+    float value = 0.0f;
+    for (unsigned j = 0; j < layout.width; ++j)
+      value += float(input[offset + j * layout.step]);
+    output[i] = T(value);
+  }
+}
+
+class MiddlePlan final : public sdk::Kernel<Contract> {
+ public:
+  MiddlePlan(const Tensor &x, std::size_t axis) {
+    layout_.width = static_cast<unsigned>(x.size(axis));
+    layout_.step = x.stride(axis);
+    for (auto i = x.ndim(); i-- > 0;) {
+      if (i == axis || x.size(i) == 1) continue;
+      if (layout_.rank == MiddleLayout::capacity)
+        throw std::invalid_argument("MetaX Sum input exceeds the index bound");
+      layout_.extent[layout_.rank] = static_cast<unsigned>(x.size(i));
+      layout_.stride[layout_.rank++] = x.stride(i);
+    }
+  }
+
+  bool capture_safe() const override { return false; }
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    if (!metax_training::Backend::current(ctx) || args.input.device() != ctx.device)
+      throw std::invalid_argument("MetaX Sum rebound to a foreign stream or device");
+    auto stream = static_cast<mcStream_t>(ctx.stream);
+    switch (args.input.dtype()) {
+    case DataType::kFloat32: launch<float>(args, stream); break;
+    case DataType::kFloat16: launch<__half>(args, stream); break;
+    case DataType::kBFloat16: launch<__maca_bfloat16>(args, stream); break;
+    default: throw std::invalid_argument("Unsupported MetaX Sum dtype");
+    }
+    const auto status = mcPeekAtLastError();
+    if (status != mcSuccess) throw std::runtime_error(mcGetErrorString(status));
+  }
+
+ private:
+  template <class T> void launch(const Contract::Args &args, mcStream_t stream) const {
+    constexpr unsigned threads = 256;
+    const auto count = args.out.numel();
+    const auto blocks = static_cast<unsigned>(std::min<std::size_t>(65535, 1 + (count - 1) / threads));
+    sum_middle<T><<<blocks, threads, 0, stream>>>(
+        static_cast<const T *>(args.input.data()), static_cast<T *>(const_cast<void *>(args.out.data())),
+        layout_, count);
+  }
+  MiddleLayout layout_;
+};
 
 class SumPlan final : public sdk::Kernel<Contract> {
   mcdnnHandle_t handle_{};
@@ -50,7 +119,7 @@ class SumPlan final : public sdk::Kernel<Contract> {
     if (handle_) mcdnnDestroy(handle_);
   }
 public:
-  SumPlan(const Context &ctx, const Contract::Args &args) {
+  SumPlan(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
     try {
       check(mcdnnCreate(&handle_));
       check(mcdnnSetStream(handle_, static_cast<mcStream_t>(ctx.stream)));
@@ -59,12 +128,17 @@ public:
       check(mcdnnCreateReduceTensorDescriptor(&reduction_));
       auto dtype = args.input.dtype() == DataType::kFloat32 ? MCDNN_DATA_FLOAT :
                    args.input.dtype() == DataType::kFloat16 ? MCDNN_DATA_HALF : MCDNN_DATA_BFLOAT16;
-      const bool last = args.input.ndim() == 3;
-      int rows = last ? int(args.input.size(0) * args.input.size(1)) : int(args.input.size(0));
-      int columns = last ? int(args.input.size(2)) : int(args.input.size(1));
-      int in_dims[] = {rows, columns, 1, 1}, out_dims[] = {last ? rows : 1, last ? 1 : columns, 1, 1};
-      int in_strides[] = {columns, 1, 1, 1};
-      int out_strides[] = {last ? 1 : columns, 1, 1, 1};
+      // Collapse the dense dimensions on either side of the reduction.
+      // Products fit in int by the numel bound in supports().
+      const auto axis = axis_index(args.input, attrs);
+      int inner = 1;
+      for (auto d = axis + 1; d < args.input.ndim(); ++d)
+        inner *= static_cast<int>(args.input.size(d));
+      const int width = static_cast<int>(args.input.size(axis));
+      const int outer = static_cast<int>(args.input.numel()) / (width * inner);
+      int in_dims[] = {outer, width, inner, 1}, out_dims[] = {outer, 1, inner, 1};
+      int in_strides[] = {width * inner, inner, 1, 1};
+      int out_strides[] = {inner, inner, 1, 1};
       check(mcdnnSetTensorNdDescriptor(input_, dtype, 4, in_dims, in_strides));
       check(mcdnnSetTensorNdDescriptor(output_, dtype, 4, out_dims, out_strides));
       check(mcdnnSetReduceTensorDescriptor(reduction_, MCDNN_REDUCE_TENSOR_ADD,
@@ -91,8 +165,11 @@ public:
 void register_sum(sdk::Registry &registry) {
   const auto id = std::string("metax.mcdnn.sum:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
-    [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
-      return std::make_unique<SumPlan>(ctx, args);
+    [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs)
+        -> std::unique_ptr<sdk::Kernel<Contract>> {
+      if (!args.input.IsContiguous())
+        return std::make_unique<MiddlePlan>(args.input, axis_index(args.input, attrs));
+      return std::make_unique<SumPlan>(ctx, args, attrs);
     }, device});
   registry.set_default<Contract>(device, id);
 }

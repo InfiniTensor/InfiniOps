@@ -31,7 +31,7 @@ public:
 
 private:
   std::conditional_t<ExactAlias, cuda_style::ExactAliasAddSubmission<Backend>,
-                     cuda_style::AddSubmission<Backend>> submission_;
+                     cuda_style::AddSubmission<Backend, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true>> submission_;
 };
 
 void register_add(sdk::Registry &registry) {

@@ -1,0 +1,36 @@
+#include "indices.h"
+#include <bang.h>
+#include <cstdint>
+
+namespace infini::ops::cambricon {
+namespace {
+// Check before narrowing. Any nonzero high word is outside the nonnegative
+// CNNL index domain. The low word is unsigned to reject negative INT32 too.
+__mlu_global__ void pack(const uint32_t *src, int count, uint32_t rows, bool wide,
+                         uint32_t *dst, int *status) {
+  constexpr int tile = 256;
+  __nram__ uint32_t data[2 * tile];
+  __nram__ int code[1];
+  code[0] = 0;
+  const int stride = wide ? 2 : 1;
+  for (int i = 0; i < count; i += tile) {
+    const int n = count - i < tile ? count - i : tile;
+    __memcpy(data, src + stride * i, n * stride * sizeof(uint32_t), GDRAM2NRAM);
+    for (int j = 0; j < n; ++j) {
+      const auto value = data[stride * j];
+      if (value >= rows || (wide && data[2 * j + 1] != 0)) code[0] = 1;
+      data[j] = value;
+    }
+    __memcpy(dst + i, data, n * sizeof(uint32_t), NRAM2GDRAM);
+  }
+  __memcpy(status, code, sizeof(int), NRAM2GDRAM);
+}
+} // namespace
+
+void pack_embedding_indices(cnrtQueue_t stream, const void *indices, int count,
+                            int rows, bool wide, void *packed, void *status) {
+  const cnrtDim3_t grid{1, 1, 1};
+  pack<<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const uint32_t *>(indices), count,
+      uint32_t(rows), wide, static_cast<uint32_t *>(packed), static_cast<int *>(status));
+}
+} // namespace infini::ops::cambricon

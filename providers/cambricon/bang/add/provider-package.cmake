@@ -12,6 +12,8 @@ infiniops_stage_cambricon_bang_dispatch_headers(
   "${INFINIOPS_CAMBRICON_ADD_PINNED_OPS}" "${_cam_add_dir}")
 infiniops_add_cambricon_bang_kernel(infiniops_cambricon_add_kernel add
   "${CMAKE_CURRENT_LIST_DIR}" "${_cam_add_dir}"
+  SOURCE "${CMAKE_CURRENT_LIST_DIR}/mapped.mlu"
+  "${_cam_add_dir}/native/cambricon/ops/add/kernel.mlu"
   "${_cam_add_dir}/native/cambricon/common.h" "${_cam_add_dir}/data_type.h"
   "${_cam_add_dir}/device.h" "${_cam_add_dir}/common/traits.h")
 infiniops_add_cambricon_bang_kernel(infiniops_cambricon_add_int64_scalar_kernel add_int64_scalar
@@ -21,6 +23,9 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_add_int64_scalar_kernel 
 infiniops_add_provider_package(NAME cambricon_bang_add ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS arithmetic/add_v2
   SOURCES add.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_add_dir}" "${_cam_add_cnnl_headers}"
+  PRIVATE_HEADERS launch.h submission.h mapped.mlu device_include.h int64_scalar.h int64_scalar.mlu
+    ../common/binary_geometry.h ../common/PinnedKernel.cmake
+    ../../cnnl/common/pointwise.h ../../cnnl/common/runtime.h ../../cnnl/common/Runtime.cmake
   LINK_LIBRARIES infiniops_cambricon_add_kernel infiniops_cambricon_add_int64_scalar_kernel InfiniRT::BackendRuntime "${_cam_add_cnnl}")
 set_property(TARGET infiniops_package_cambricon_bang_add PROPERTY
   INFINIOPS_CAMBRICON_PINNED_INCLUDE_DIR "${_cam_add_dir}")

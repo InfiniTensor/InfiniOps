@@ -1,0 +1,16 @@
+{
+  "id": "infini.silu_backward",
+  "version": 1,
+  "cpp_name": "SiluBackward",
+  "functional_name": "silu_backward",
+  "overload": "Tensor.Tensor.out",
+  "tensors": [{"name": "grad_output", "access": "read"}, {"name": "input", "access": "read"}, {"name": "grad_input", "access": "write"}],
+  "attributes": [],
+  "rule": {"header": "infini/ops/rules/silu_backward_v1.h", "symbol": "infini::ops::rules::silu_backward", "version": 1},
+  "dtypes": ["float32", "float16", "bfloat16"],
+  "devices": ["any"],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "For each element, compute grad_input = grad_output * sigmoid(input) * (1 + input * (1 - sigmoid(input))). FP16 and BF16 storage use at least FP32 intermediates and a single final output storage rounding. Empty tensors perform no writes.",
+  "limits": "All tensors have equal shapes, matching floating dtypes and devices. Input strides may be zero; the output has non-overlapping logical elements and is disjoint from both inputs. Providers qualify layout, device and launch limits."
+}

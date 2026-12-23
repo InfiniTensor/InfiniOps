@@ -24,9 +24,14 @@ include("${CMAKE_CURRENT_LIST_DIR}/../common/PinnedInputs.cmake")
 set(_fused_rms_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_FUSED_RMS_PINNED_OPS}/src" "${_fused_rms_native}")
 infiniops_ascend_aclnn_libraries(_fused_rms_libraries "${_fused_rms_toolkit}")
-infiniops_add_provider_package(NAME ascend_aclnn_fused_add_rms_norm ROOT "${CMAKE_CURRENT_LIST_DIR}"
+set(_package_root ROOT "${CMAKE_CURRENT_LIST_DIR}")
+if(INFINIOPS_ASCEND_DYNAMIC_DECODE AND INFINIOPS_ASCEND_RESIDUAL_CANN91_CAPTURE)
+  infiniops_ascend_record_headers(_package_root fused_record.h)
+endif()
+infiniops_add_provider_package(NAME ascend_aclnn_fused_add_rms_norm ${_package_root}
   REQUIRES_CONTRACTS normalization/fused_add_rms_norm
-  LANGUAGES CXX SOURCES fused_add_rms_norm.cc
-  INCLUDE_DIRS "${_fused_rms_native}" "${_fused_rms_toolkit}/include"
+  LANGUAGES CXX SOURCES "${CMAKE_CURRENT_LIST_DIR}/fused_add_rms_norm.cc"
+  INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}" "${_fused_rms_native}" "${_fused_rms_toolkit}/include"
     "${_fused_rms_toolkit}/include/aclnn" "${_fused_rms_toolkit}/include/aclnnop"
   LINK_LIBRARIES ${_fused_rms_libraries})
+infiniops_ascend_decode_replay(ascend_aclnn_fused_add_rms_norm "${_fused_rms_toolkit}")

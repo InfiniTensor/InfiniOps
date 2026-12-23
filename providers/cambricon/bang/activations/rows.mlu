@@ -1,0 +1,32 @@
+#include "../common/rows.mlu.h"
+#include "native/cambricon/ops/gelu/kernel.mlu"
+
+namespace infini::ops::cambricon {
+template <class T> struct GeluRows {
+  const T *input;
+  bool approximate;
+  static constexpr std::size_t capacity = NRAM_MAX_SIZE / (2 * sizeof(T) + sizeof(float)) / 64 * 64;
+  __mlu_device__ T *operator()(Rows s, std::size_t row, std::size_t col, std::size_t n) {
+    auto *x = reinterpret_cast<T *>(gelu_nram_buffer);
+    auto *y = x + capacity;
+    auto *values = reinterpret_cast<float *>(y + capacity);
+    __memcpy(x, input + row * s.lhs + col, n * sizeof(T), GDRAM2NRAM);
+    ComputeGelu(x, y, values, n, approximate);
+    return y;
+  }
+};
+
+template <class Storage>
+void gelu_rows(cnrtQueue_t queue, cnrtDim3_t grid, Rows rows,
+               const void *a, void *out, bool approximate) {
+  using T = NativeScalarType<Storage>;
+  launch_rows(queue, grid, rows, static_cast<T *>(out),
+              GeluRows<T>{static_cast<const T *>(a), approximate});
+}
+
+#define INSTANTIATE(T) template void gelu_rows<T>(cnrtQueue_t, cnrtDim3_t, Rows, const void *a, void *out, bool approximate)
+INSTANTIATE(Float16);
+INSTANTIATE(BFloat16);
+INSTANTIATE(float);
+#undef INSTANTIATE
+} // namespace infini::ops::cambricon

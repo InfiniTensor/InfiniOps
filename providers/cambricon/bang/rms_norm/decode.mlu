@@ -1,0 +1,67 @@
+// Reuse the hash-checked device implementation. The original host launcher
+// stages three pageable host arrays with CNRT_CHECK and remains the eager path.
+#include "native/cambricon/ops/rms_norm/kernel.mlu"
+
+#include <stdexcept>
+
+namespace infini::ops {
+namespace {
+constexpr int max_rank = 3;
+struct DecodeLayout {
+  std::size_t shape[max_rank];
+  std::ptrdiff_t out[max_rank], input[max_rank];
+};
+
+// TaskTopo retains kernel arguments by value. Only device pointers enter the
+// graph. Each replay initializes its own caller-owned workspace on this queue.
+__mlu_global__ void materialize_layout(DecodeLayout layout, int rank, size_t *shape,
+                                       ptrdiff_t *out, ptrdiff_t *input) {
+  for (int i = 0; i < rank; ++i) {
+    shape[i] = layout.shape[i];
+    out[i] = layout.out[i];
+    input[i] = layout.input[i];
+  }
+}
+} // namespace
+
+void LaunchDecodeRmsNorm(void *workspace, int cores, int clusters, cnrtQueue_t queue,
+                         void *out, const void *input, const void *weight, bool promoted,
+                         const std::size_t *shape, const std::ptrdiff_t *out_strides,
+                         const std::ptrdiff_t *input_strides, float eps, int rank) {
+  if (rank < 2 || rank > max_rank)
+    throw std::invalid_argument("Cambricon RMSNorm decode requires rank two or three");
+  if (shape[rank - 1] > 1U << 30)
+    throw std::invalid_argument("Cambricon RMSNorm width exceeds signed reduction indexing");
+  DecodeLayout layout{};
+  for (int i = 0; i < rank; ++i) {
+    layout.shape[i] = shape[i];
+    layout.out[i] = out_strides[i];
+    layout.input[i] = input_strides[i];
+  }
+  auto *dims = static_cast<std::size_t *>(workspace);
+  auto *x_stride = reinterpret_cast<std::ptrdiff_t *>(dims + rank);
+  auto *y_stride = x_stride + rank;
+  const cnrtDim3_t one = {1, 1, 1};
+  materialize_layout<<<one, cnrtFuncTypeBlock, queue>>>(layout, rank, dims, y_stride, x_stride);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon RMSNorm layout launch failed");
+
+  int width = 128 / sizeof(float); // Reduction granularity in the pinned launcher.
+  while (static_cast<std::size_t>(width) < shape[rank - 1])
+    width *= 2;
+  const cnrtDim3_t grid = {static_cast<unsigned int>(cores), static_cast<unsigned int>(clusters), 1};
+  using BF = cambricon::NativeScalarType<BFloat16>;
+  const auto *w = static_cast<const BF *>(weight);
+  if (promoted) {
+    RmsNorm<float, BF><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const float *>(input), w, static_cast<float *>(out), dims,
+        y_stride, x_stride, eps, rank, width);
+  } else {
+    RmsNorm<BF, BF><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const BF *>(input), w, static_cast<BF *>(out), dims,
+        y_stride, x_stride, eps, rank, width);
+  }
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon RMSNorm decode launch failed");
+}
+} // namespace infini::ops

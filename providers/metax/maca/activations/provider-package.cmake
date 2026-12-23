@@ -15,6 +15,8 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_ACTIVATIONS_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_metax_activations_native}" "activations")
 
 infiniops_add_provider_package(NAME metax_maca_activations ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256 ../../../common/cuda_style/pointwise_layout.h
+    ../../../common/cuda_style/unary/submission.h ../../../common/cuda_style/gelu/submission.h
   REQUIRES_CONTRACTS activation/gelu activation/relu activation/sigmoid SOURCES activations.cc
   LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_metax_activations_native}"
   LINK_LIBRARIES InfiniRT::BackendRuntime)

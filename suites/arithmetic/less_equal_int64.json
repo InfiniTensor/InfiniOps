@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "attributes": {},
+      "input": {
+        "dtype": "int64",
+        "shape": [
+          3
+        ],
+        "values": [
+          1,
+          4,
+          -3
+        ]
+      },
+      "name": "basic",
+      "other": {
+        "dtype": "int64",
+        "shape": [
+          3
+        ],
+        "values": [
+          1,
+          -2,
+          4
+        ]
+      },
+      "out": {
+        "dtype": "bool",
+        "expected": [
+          1,
+          0,
+          1
+        ],
+        "shape": [
+          3
+        ],
+        "values": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "contract": "infini.less_equal_int64@1:Tensor.out",
+  "external_driver": "cuda_style.tensor"
+}

@@ -6,6 +6,7 @@
 #include "dispatcher.h"
 #include "native/cuda/device_buffer.h"
 #include "../metadata.h"
+#include "../pointwise_layout.h"
 #include "native/cuda/ops/fill/kernel.cuh"
 #include "native/cuda/runtime_utils.h"
 
@@ -30,10 +31,24 @@ __global__ void typed_fill_kernel(T *out, const Tensor::Size *shape,
   }
 }
 
+template <Device::Type device, class T, bool Direct>
+__global__ void strided_fill(T *out, PointwiseLayout<1> layout,
+                             Tensor::Size elements, Tensor::Size rank, double value) {
+  const auto i = static_cast<Tensor::Size>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= elements) return;
+  Tensor::Size offsets[1]{};
+  layout.offsets(i, rank, offsets);
+  const auto offset = offsets[0];
+  if constexpr (Direct && std::is_integral_v<T>)
+    out[offset] = static_cast<T>(value);
+  else
+    out[offset] = Caster<device>::template Cast<T>(value);
+}
+
 // Legacy Fill uses its frozen caster. Typed Fill validates the integer domain
 // before submission and converts the original double directly.
 template <class Backend, bool DirectIntegerConversion = false,
-          class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>> class FillSubmission {
+          class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>, bool Inline = false> class FillSubmission {
   static constexpr auto device = Backend::kDeviceType;
 
 public:
@@ -43,6 +58,10 @@ public:
         contiguous_(out.IsContiguous()) {
     if (!elements_ || contiguous_)
       return;
+    if (Inline && layout_.fits(out)) {
+      layout_.assign(out);
+      return;
+    }
     const auto shape_bytes = rank_ * sizeof(Tensor::Size);
     const auto stride_bytes = rank_ * sizeof(Tensor::Stride);
     std::vector<std::byte> host(shape_bytes + stride_bytes);
@@ -69,6 +88,11 @@ public:
           using T = TypeMapType<device, ListGet<0>(tag)>;
           constexpr auto block_size = ListGet<1>(tag);
           auto *data = static_cast<T *>(const_cast<void *>(out.data()));
+          if (Inline && layout_.shape[0]) {
+            strided_fill<device, T, DirectIntegerConversion><<<grid, block, 0, stream>>>(
+                data, layout_, elements_, rank_, value);
+            return;
+          }
           if constexpr (DirectIntegerConversion && std::is_integral_v<T>) {
             typed_fill_kernel<device, T><<<grid, block, 0, stream>>>(
                 data, shape_, strides_, elements_, rank_, contiguous_, value);
@@ -86,6 +110,7 @@ private:
   Tensor::Size elements_, rank_;
   DataType dtype_;
   bool contiguous_;
+  PointwiseLayout<1> layout_;
   Metadata metadata_;
   const Tensor::Size *shape_ = nullptr;
   const Tensor::Stride *strides_ = nullptr;

@@ -23,15 +23,17 @@ private:
 
 void register_cast(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_CAST_FROZEN_PROFILE
+  constexpr bool extended = false;
   const auto id = std::string("lm.native.nvidia.cast.0:") + Contract::hash;
 #else
+  constexpr bool extended = true;
   const std::string id = "nvidia.cuda.cast";
 #endif
   registry.add<Contract>({
       id, Contract::hash,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
-        if (context.device.type() != device || !nvidia::cast_detail::supports(args.input, args.out))
-          return Support::No("NVIDIA Cast requires contiguous compatible floats on its owning device");
+        if (context.device.type() != device || !nvidia::cast_detail::supports(args.input, args.out, extended))
+          return Support::No("NVIDIA Cast requires a supported contiguous dtype pair on its owning device");
         return Support::Yes();
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {

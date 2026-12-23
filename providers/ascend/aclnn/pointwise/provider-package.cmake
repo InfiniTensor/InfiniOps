@@ -24,8 +24,31 @@ set(_ascend_pointwise_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_POINTWISE_PINNED_OPS}/src" "${_ascend_pointwise_native}")
 infiniops_ascend_aclnn_libraries(_ascend_pointwise_libraries "${_ascend_pointwise_toolkit}")
 infiniops_add_provider_package(NAME ascend_aclnn_pointwise ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS conversion/cast arithmetic/mul
+  REQUIRES_CONTRACTS conversion/cast arithmetic/mul movement/copy
   LANGUAGES CXX
   INCLUDE_DIRS "${_ascend_pointwise_native}" "${_ascend_pointwise_toolkit}/include"
     "${_ascend_pointwise_toolkit}/include/aclnn" "${_ascend_pointwise_toolkit}/include/aclnnop"
   LINK_LIBRARIES ${_ascend_pointwise_libraries})
+infiniops_ascend_decode_replay(ascend_aclnn_pointwise "${_ascend_pointwise_toolkit}")
+
+option(INFINIOPS_ASCEND_CAST_CANN91_CAPTURE "Qualify CANN 9.1 BF16 decode Cast capture" OFF)
+if(INFINIOPS_ASCEND_CAST_CANN91_CAPTURE)
+  if(NOT INFINIOPS_ASCEND_ACLNN_DECODE_REPLAY)
+    message(FATAL_ERROR "Cast capture requires the pinned CANN 9.1 decode profile")
+  endif()
+  get_filename_component(_capture_common "${CMAKE_CURRENT_LIST_DIR}/../../common" REALPATH)
+file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../common/first_query_guard.h" _first_query)
+  set(_cast_capture "${_first_query}"
+                    "${CMAKE_CURRENT_LIST_DIR}/providers/cast_capture.h"
+                    "${_capture_common}/stream_binding.h"
+                    "${_capture_common}/stream_context.h")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_cast_capture})
+  set_property(TARGET infiniops_package_ascend_aclnn_pointwise APPEND PROPERTY
+    INFINIOPS_PROVIDER_SOURCES ${_cast_capture})
+  target_compile_definitions(infiniops_package_ascend_aclnn_pointwise PRIVATE
+    INFINIOPS_ASCEND_CAST_CANN91_CAPTURE=1)
+  if(INFINIOPS_ASCEND_DYNAMIC_DECODE)
+    target_compile_definitions(infiniops_package_ascend_aclnn_pointwise PRIVATE
+      INFINIOPS_ASCEND_DYNAMIC_DECODE=1)
+  endif()
+endif()

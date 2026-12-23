@@ -1,6 +1,9 @@
 #pragma once
 
 #include <infini/ops/runtime.h>
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+#include <infini/ops/provider_sdk.h>
+#endif
 #include <cuda_runtime_api.h>
 
 #include <cstdint>
@@ -10,6 +13,9 @@
 
 namespace infini::ops::nvidia_flashattention {
 
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+void register_varlen_backward(sdk::Registry &registry);
+#endif
 INFINIOPS_INTERNAL bool supports_device(const Device &device);
 
 class INFINIOPS_INTERNAL VarlenSubmission {
@@ -28,9 +34,11 @@ class INFINIOPS_INTERNAL VarlenSubmission {
                              bool causal, const std::vector<std::int64_t> &window) const;
   void run(cudaStream_t stream, void *workspace, std::size_t available, const Tensor &q,
            const Tensor &k, const Tensor &v, const Tensor &cu_q, const Tensor &cu_k,
-           const std::optional<Tensor> &blocks, const Tensor &out) const;
+           const std::optional<Tensor> &blocks, const Tensor &out,
+           const Tensor *saved_lse = nullptr) const;
 
  private:
+  friend class VarlenBackward;
   struct Impl;
   std::shared_ptr<Impl> impl_;
 };

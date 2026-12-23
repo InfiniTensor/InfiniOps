@@ -7,7 +7,11 @@
 
 namespace infini::ops::ascend::bsh {
 
+#if defined(INFINIOPS_ASCEND_VARLEN_CANN91_PREVIEW) && INFINIOPS_ASCEND_VARLEN_CANN91_PREVIEW
+inline constexpr char provider_id[] = "pilot.ascend.cann91.flash_attn_varlen_bsh.0";
+#else
 inline constexpr char provider_id[] = "pilot.ascend.cann82.flash_attn_varlen_bsh.0";
+#endif
 
 // Both entry points validate their public metadata before testing this layout.
 INFINIOPS_INTERNAL bool supports(const Tensor &q, const Tensor &k, const Tensor &v,

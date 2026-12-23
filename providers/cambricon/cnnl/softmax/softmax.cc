@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/softmax.h>
 
 #include "submission.h"
+#include "../common/workspace.h"
 
 namespace {
 using namespace infini::ops;
@@ -18,6 +19,7 @@ public:
 
   void execute(const Context &ctx, const Contract::Args &args,
                const Contract::Attrs &) override {
+    cambricon::cnnl::check_workspace(ctx, workspace_size_in_bytes(), {&args.input, &args.out});
     submission_.execute(ctx.stream, ctx.workspace, ctx.workspace_size_in_bytes, args.input, args.out);
   }
 

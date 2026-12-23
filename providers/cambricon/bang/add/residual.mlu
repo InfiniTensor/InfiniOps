@@ -1,0 +1,32 @@
+#include "residual.h"
+
+#include <bang.h>
+#include <stdexcept>
+
+namespace {
+// The qualified matrix flattens into complete vector tiles. Each task reads
+// both operands of its own tile before writing, including exact output aliases.
+constexpr auto tile = cambricon_add::residual_tile;
+__mlu_global__ void add_residual(const float *left, const float *right,
+                                float *out, std::size_t count) {
+  __nram__ float a[tile], b[tile];
+  for (std::size_t start = std::size_t(taskId) * tile; start < count;
+       start += std::size_t(taskDim) * tile) {
+    __memcpy(a, left + start, tile * sizeof(float), GDRAM2NRAM);
+    __memcpy(b, right + start, tile * sizeof(float), GDRAM2NRAM);
+    __bang_add(a, a, b, tile);
+    __memcpy(out + start, a, tile * sizeof(float), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void launch_cambricon_add_residual(const void *left, const void *right,
+                                    void *out, std::size_t count, cnrtQueue_t queue) {
+  if (!count || count % tile != 0)
+    throw std::invalid_argument("residual Add requires full vector tiles");
+  const cnrtDim3_t grid{4, 16, 1};
+  add_residual<<<grid, cnrtFuncTypeUnion1, queue>>>(static_cast<const float *>(left),
+      static_cast<const float *>(right), static_cast<float *>(out), count);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon residual Add launch failed");
+}

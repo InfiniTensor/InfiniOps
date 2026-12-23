@@ -4,6 +4,7 @@
 #include <infini/ops/contracts/silu.h>
 
 #include "activation_kernels.h"
+#include "../common/rows.h"
 #include "dispatcher.h"
 #include "native/cambricon/common.h"
 #include "native/cambricon/data_type_.h"
@@ -67,6 +68,7 @@ public:
 
   std::size_t workspace_size_in_bytes() const override {
     if constexpr (std::is_same_v<Contract, contracts::Gelu>) {
+      if ((input_contiguous_ && out_contiguous_) || row_layout()) return 0;
       return elements_ ? shape_.size() * (layout_bytes + sizeof(std::size_t)) : 0;
     } else if constexpr (std::is_same_v<Contract, contracts::Relu>) {
       return shape_.size() * layout_bytes + elements_ * element_size_;
@@ -92,9 +94,14 @@ public:
     if constexpr (std::is_same_v<Contract, contracts::Gelu>) {
       DispatchFunc<device, FloatingStorage>(dtype, [&](auto tag) {
         using Storage = typename decltype(tag)::type;
+        if (row_layout())
+          return cambricon::gelu_rows<Storage>(queue, grid,
+              {shape_[0], shape_[1], out_strides_[0], input_strides_[0], 0},
+              input, out, attrs.tanh_approximation);
         GeluUnion<Storage>(workspace, cores_, clusters_, queue, input, out, layout.shape,
                            layout.input_strides, layout.shape, layout.out_strides,
-                           layout.elements, layout.rank, attrs.tanh_approximation,
+                           layout.elements, input_contiguous_ && out_contiguous_ ? 0 : layout.rank,
+                           attrs.tanh_approximation,
                            layout.input_contiguous, layout.out_contiguous);
       }, "CambriconBangGelu");
     } else if constexpr (std::is_same_v<Contract, contracts::Relu>) {
@@ -124,6 +131,10 @@ public:
   }
 
 private:
+  bool row_layout() const {
+    return !(input_contiguous_ && out_contiguous_) && shape_.size() == 2 &&
+           out_strides_[1] == 1 && input_strides_[1] == 1;
+  }
   Tensor::Shape shape_;
   Tensor::Strides input_strides_, out_strides_;
   std::size_t elements_, element_size_;

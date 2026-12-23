@@ -1,6 +1,7 @@
 #pragma once
 
 #include <infini/ops/runtime.h>
+#include <infini/ops/detail/dtype.h>
 #include <cnnl.h>
 #include <cnrt.h>
 
@@ -31,6 +32,7 @@ using Descriptor = std::unique_ptr<std::remove_pointer_t<cnnlTensorDescriptor_t>
 using DeviceBuffer = std::unique_ptr<void, BufferDeleter>;
 
 inline cnnlDataType_t data_type(DataType dtype) {
+  if (::infini::ops::detail::is_boolean_dtype(dtype)) return CNNL_DTYPE_BOOL;
   switch (dtype) {
   case DataType::kInt8: return CNNL_DTYPE_INT8;
   case DataType::kUInt8: return CNNL_DTYPE_UINT8;

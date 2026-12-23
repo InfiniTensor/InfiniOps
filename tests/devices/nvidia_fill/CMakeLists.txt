@@ -15,7 +15,7 @@ get_filename_component(_tools "${InfiniOps_PROVIDER_ASSEMBLER}" DIRECTORY)
 set(_generate "${CMAKE_CURRENT_SOURCE_DIR}/../generate_cuda_component_cases.py")
 add_custom_command(OUTPUT "${_cases}"
   COMMAND "${Python3_EXECUTABLE}" -B "${_generate}" "${_tools}" "${_contract}" "${_suite}" "${_cases}"
-    "testing::run_nvidia_fill_case"
+    "testing::run_nvidia_tensor_cases"
   DEPENDS "${_generate}" "${_contract}" "${_suite}" "${_tools}/generate_suites.py" "${_tools}/generate_contracts.py"
   VERBATIM)
 add_executable(nvidia_fill main.cc "${_cases}")

@@ -1,0 +1,65 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+using Word = unsigned short;
+__mlu_func__ float unpack(Word x) {
+  union Bits { unsigned u; float f; };
+  Bits b;
+  b.u = static_cast<unsigned>(x) << 16;
+  return b.f;
+}
+__mlu_func__ Word pack(float x) {
+  union Bits { unsigned u; float f; };
+  Bits b;
+  b.f = x;
+  if ((b.u & 0x7fffffffU) > 0x7f800000U) return 0x7fc0;
+  return static_cast<Word>((b.u + 0x7fffU + ((b.u >> 16) & 1U)) >> 16);
+}
+
+__mlu_global__ void normalize(const Word *x, const Word *gamma, const Word *beta,
+                              Word *y, float *mean, float *rstd,
+                              int rows, int width, float eps) {
+  __nram__ Word row[norm_width_limit], scale[norm_width_limit], bias[norm_width_limit];
+  __nram__ float stats[2];
+  const int bytes = width * sizeof(Word);
+  if (gamma) __memcpy(scale, gamma, bytes, GDRAM2NRAM);
+  if (beta) __memcpy(bias, beta, bytes, GDRAM2NRAM);
+  for (int r = taskId; r < rows; r += taskDim) {
+    __memcpy(row, x + r * width, bytes, GDRAM2NRAM);
+    float sum = 0.0f;
+    for (int i = 0; i < width; ++i) sum += unpack(row[i]);
+    const float average = sum / width;
+    float squares = 0.0f;
+    for (int i = 0; i < width; ++i) {
+      const float delta = unpack(row[i]) - average;
+      squares += delta * delta;
+    }
+    const float inv = 1.0f / sqrtf(squares / width + eps);
+    stats[0] = average;
+    stats[1] = inv;
+    for (int i = 0; i < width; ++i) {
+      float value = (unpack(row[i]) - average) * inv;
+      if (gamma) value *= unpack(scale[i]);
+      if (beta) value += unpack(bias[i]);
+      row[i] = pack(value);
+    }
+    __memcpy(y + r * width, row, bytes, NRAM2GDRAM);
+    __memcpy(mean + r, stats, sizeof(float), NRAM2GDRAM);
+    __memcpy(rstd + r, stats + 1, sizeof(float), NRAM2GDRAM);
+  }
+}
+}
+void layer_norm(const void *x, const void *gamma, const void *beta, void *y,
+                void *mean, void *rstd, int rows, int width, float eps, cnrtQueue_t queue) {
+  const cnrtDim3_t grid{16,1,1};
+  normalize<<<grid, cnrtFuncTypeBlock, queue>>>(
+      static_cast<const Word *>(x), static_cast<const Word *>(gamma),
+      static_cast<const Word *>(beta), static_cast<Word *>(y),
+      static_cast<float *>(mean), static_cast<float *>(rstd), rows, width, eps);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon LayerNormTraining launch failed");
+}
+}

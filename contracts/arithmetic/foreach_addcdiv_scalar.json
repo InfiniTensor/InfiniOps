@@ -1,0 +1,47 @@
+{
+  "id": "infini.foreach_addcdiv_scalar",
+  "version": 1,
+  "cpp_name": "ForeachAddcdivScalar",
+  "functional_name": "foreach_addcdiv_scalar",
+  "overload": "TensorList.TensorList.TensorList.Scalar.inplace",
+  "tensors": [
+    {
+      "name": "self",
+      "access": "readwrite",
+      "list": true
+    },
+    {
+      "name": "other",
+      "access": "read",
+      "list": true
+    },
+    {
+      "name": "third",
+      "access": "read",
+      "list": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "alpha",
+      "type": "double",
+      "default": 1.0,
+      "equality": "representation"
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/foreach_pointwise_v1.h",
+    "symbol": "infini::ops::rules::foreach_ternary",
+    "version": 1
+  },
+  "dtypes": [
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Add alpha times the FP32 quotient of other and third to self. Nonempty equal-length lists of contiguous FP32 tensors on the context device. Entry shapes must agree; empty entries perform no accesses. Finite alpha must remain finite in FP32. Only exact same-entry read/write aliasing is allowed.",
+  "limits": "No broadcasting, mixed dtype, partial overlap or cross-entry dependencies. Providers may further qualify execution resources and indexing ranges. No physical ATen compute or device fallback is implied by unsupported inputs."
+}

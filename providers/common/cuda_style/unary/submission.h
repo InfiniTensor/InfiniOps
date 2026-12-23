@@ -5,6 +5,7 @@
 #include "common/generic_utils.h"
 #include "dispatcher.h"
 #include "native/cuda/device_buffer.h"
+#include "../pointwise_layout.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -15,7 +16,19 @@
 
 namespace infini::ops::cuda_style {
 
-template <class Backend, class Kernel, class StorageTypes = AllFloatTypes>
+struct NoInlineLayout {};
+
+template <Device::Type device, class T, class Op>
+__global__ void strided_unary(T *out, const T *input, PointwiseLayout<2> layout,
+                              Tensor::Size elements, Tensor::Size rank, Op op) {
+  const auto i = static_cast<Tensor::Size>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= elements) return;
+  Tensor::Size offsets[2]{};
+  layout.offsets(i, rank, offsets);
+  out[offsets[0]] = op.template apply<device>(input[offsets[1]]);
+}
+
+template <class Backend, class Kernel, class StorageTypes = AllFloatTypes, bool Inline = false>
 class UnarySubmission {
   static constexpr auto device = Backend::kDeviceType;
 
@@ -26,6 +39,12 @@ public:
     if (!elements_ || !rank_ || (input_contiguous_ && out_contiguous_))
       return;
 
+    if constexpr (Inline) {
+      if (layout_.fits(out) && input.shape() == out.shape()) {
+        layout_.assign(out, &input);
+        return;
+      }
+    }
     const auto shape_bytes = rank_ * sizeof(Tensor::Size);
     const auto stride_bytes = rank_ * sizeof(Tensor::Stride);
     std::vector<std::byte> host(2 * (shape_bytes + stride_bytes));
@@ -53,6 +72,14 @@ public:
         [&](auto tag) {
           using Storage = TypeMapType<device, ListGet<0>(tag)>;
           constexpr int block_size = ListGet<1>(tag);
+          if constexpr (Inline) {
+            if (layout_.shape[0]) {
+              strided_unary<device><<<grid, block, 0, stream>>>(
+                  static_cast<Storage *>(const_cast<void *>(out.data())),
+                  static_cast<const Storage *>(input.data()), layout_, elements_, rank_, kernel);
+              return;
+            }
+          }
           kernel.template launch<device, Storage, block_size>(
               grid, block, stream, static_cast<Storage *>(const_cast<void *>(out.data())),
               static_cast<const Storage *>(input.data()), out_shape_, input_shape_,
@@ -66,6 +93,7 @@ private:
   Tensor::Size elements_, rank_;
   DataType dtype_;
   bool input_contiguous_, out_contiguous_;
+  std::conditional_t<Inline, PointwiseLayout<2>, NoInlineLayout> layout_;
   CudaDeviceBuffer<Backend> metadata_;
   const Tensor::Size *input_shape_ = nullptr, *out_shape_ = nullptr;
   const Tensor::Stride *input_strides_ = nullptr, *out_strides_ = nullptr;

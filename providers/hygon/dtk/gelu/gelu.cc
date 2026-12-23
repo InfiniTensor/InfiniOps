@@ -21,7 +21,7 @@ public:
   }
 
 private:
-  cuda_style::GeluSubmission<Backend> submission_;
+  cuda_style::GeluSubmission<Backend, true> submission_;
 };
 
 void register_gelu(sdk::Registry &registry) {

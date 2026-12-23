@@ -14,6 +14,11 @@ struct GeluKernelPolicy {
 
   bool tanh_approximation;
 
+  template <Device::Type device, class Storage>
+  __device__ Storage apply(Storage value) const {
+    return tanh_approximation ? GeluTanhApprox<device>(value) : GeluInfinilmExact<device>(value);
+  }
+
   template <Device::Type device>
   static int block_size() {
     return std::min(RuntimeUtils<device>::GetOptimalBlockSize(), 1024);
@@ -28,7 +33,7 @@ struct GeluKernelPolicy {
   }
 };
 
-template <class Backend>
-using GeluSubmission = UnarySubmission<Backend, GeluKernelPolicy>;
+template <class Backend, bool Inline = false>
+using GeluSubmission = UnarySubmission<Backend, GeluKernelPolicy, AllFloatTypes, Inline>;
 
 } // namespace infini::ops::cuda_style

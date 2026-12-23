@@ -15,7 +15,7 @@ set(_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-training-fixed")
 infiniops_stage_ascend_aclnn_inputs("${_pinned}/src" "${_native}")
 infiniops_ascend_aclnn_libraries(_libraries "${_toolkit}")
 infiniops_add_provider_package(NAME ascend_aclnn_training ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS activation/relu activation/threshold_backward loss/mse reduction/sum
+  REQUIRES_CONTRACTS activation/relu activation/threshold_backward loss/mse reduction/sum movement/copy
   LANGUAGES CXX SOURCES training.cc
   INCLUDE_DIRS "${_native}" "${_toolkit}/include" "${_toolkit}/include/aclnn" "${_toolkit}/include/aclnnop"
   LINK_LIBRARIES ${_libraries})

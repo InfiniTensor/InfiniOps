@@ -55,28 +55,36 @@ bool vector_aligned(Tensor t) {
   return true;
 }
 
-#define DECLARE_FLASH_LAUNCHES(prefix, dimension)                         \
-  void prefix##_##dimension##_fp16_false(infini_ops_flash::Flash_fwd_params&, \
+#define DECLARE_FLASH_LAUNCHES(prefix, dimension, Params)                         \
+  void prefix##_##dimension##_fp16_false(infini_ops_flash::Params&, \
                                          cudaStream_t);                   \
-  void prefix##_##dimension##_fp16_true(infini_ops_flash::Flash_fwd_params&,  \
+  void prefix##_##dimension##_fp16_true(infini_ops_flash::Params&,  \
                                         cudaStream_t);                    \
-  void prefix##_##dimension##_bf16_false(infini_ops_flash::Flash_fwd_params&, \
+  void prefix##_##dimension##_bf16_false(infini_ops_flash::Params&, \
                                          cudaStream_t);                   \
-  void prefix##_##dimension##_bf16_true(infini_ops_flash::Flash_fwd_params&,  \
+  void prefix##_##dimension##_bf16_true(infini_ops_flash::Params&,  \
                                         cudaStream_t)
 
-DECLARE_FLASH_LAUNCHES(launch, 32);
-DECLARE_FLASH_LAUNCHES(launch, 64);
-DECLARE_FLASH_LAUNCHES(launch, 96);
-DECLARE_FLASH_LAUNCHES(launch, 128);
-DECLARE_FLASH_LAUNCHES(launch, 192);
-DECLARE_FLASH_LAUNCHES(launch, 256);
-DECLARE_FLASH_LAUNCHES(launch_varlen, 32);
-DECLARE_FLASH_LAUNCHES(launch_varlen, 64);
-DECLARE_FLASH_LAUNCHES(launch_varlen, 96);
-DECLARE_FLASH_LAUNCHES(launch_varlen, 128);
-DECLARE_FLASH_LAUNCHES(launch_varlen, 192);
-DECLARE_FLASH_LAUNCHES(launch_varlen, 256);
+DECLARE_FLASH_LAUNCHES(launch, 32, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch, 64, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch, 96, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch, 128, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch, 192, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch, 256, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch_varlen, 32, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch_varlen, 64, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch_varlen, 96, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch_varlen, 128, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch_varlen, 192, Flash_fwd_params);
+DECLARE_FLASH_LAUNCHES(launch_varlen, 256, Flash_fwd_params);
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+DECLARE_FLASH_LAUNCHES(launch_backward, 32, Flash_bwd_params);
+DECLARE_FLASH_LAUNCHES(launch_backward, 64, Flash_bwd_params);
+DECLARE_FLASH_LAUNCHES(launch_backward, 96, Flash_bwd_params);
+DECLARE_FLASH_LAUNCHES(launch_backward, 128, Flash_bwd_params);
+DECLARE_FLASH_LAUNCHES(launch_backward, 192, Flash_bwd_params);
+DECLARE_FLASH_LAUNCHES(launch_backward, 256, Flash_bwd_params);
+#endif
 #undef DECLARE_FLASH_LAUNCHES
 
 #define FLASH_LAUNCH_CASE(prefix, dimension)          \
@@ -119,6 +127,20 @@ void launch_varlen(infini_ops_flash::Flash_fwd_params& p, cudaStream_t stream) {
       throw std::logic_error("unsupported native Flash head dimension");
   }
 }
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+void launch_backward(infini_ops_flash::Flash_bwd_params& p, cudaStream_t stream) {
+  switch (p.d_rounded) {
+    FLASH_LAUNCH_CASE(launch_backward, 32);
+    FLASH_LAUNCH_CASE(launch_backward, 64);
+    FLASH_LAUNCH_CASE(launch_backward, 96);
+    FLASH_LAUNCH_CASE(launch_backward, 128);
+    FLASH_LAUNCH_CASE(launch_backward, 192);
+    FLASH_LAUNCH_CASE(launch_backward, 256);
+    default:
+      throw std::logic_error("unsupported native Flash head dimension");
+  }
+}
+#endif
 #undef FLASH_LAUNCH_CASE
 
 }  // namespace infini::ops::nvidia_flashattention

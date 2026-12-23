@@ -1,6 +1,7 @@
 #pragma once
 
 #include "launch.h"
+#include "../common/rows.h"
 #include <infini/ops/runtime.h>
 
 #include <cstdlib>
@@ -46,7 +47,7 @@ public:
 
   std::size_t workspace_size_in_bytes() const {
     return sizeof(std::uint64_t) +
-           shape_.size() * (sizeof(std::size_t) + sizeof(std::ptrdiff_t));
+           layout_rank() * (sizeof(std::size_t) + sizeof(std::ptrdiff_t));
   }
 
   void run(void *stream, void *workspace, const void *device_value,
@@ -93,13 +94,29 @@ public:
   }
 
 private:
+  bool row_layout() const {
+    return Strict && !contiguous_ && shape_.size() == 2 && strides_[1] == 1 &&
+           dtype_ != DataType::kInt64 && dtype_ != DataType::kUInt64;
+  }
+  int layout_rank() const {
+    return (Strict && contiguous_) || row_layout() ? 0 : static_cast<int>(shape_.size());
+  }
+
   template <class T>
   void submit(void *workspace, cnrtQueue_t queue, const void *device_value,
               double host_value, void *out) const {
+    if constexpr (Strict) {
+      if (row_layout()) {
+        const cnrtDim3_t grid{static_cast<unsigned>(core_per_cluster_),
+                              static_cast<unsigned>(cluster_count_), 1};
+        return fill_rows<T>(queue, grid, {shape_[0], shape_[1], strides_[0], 0, 0},
+                            device_value, host_value, out);
+      }
+    }
     FillUnion(workspace, queue, core_per_cluster_, cluster_count_,
               static_cast<const T *>(device_value), host_value,
               static_cast<T *>(out), shape_.data(), strides_.data(),
-              elements_, static_cast<int>(shape_.size()), contiguous_);
+              elements_, layout_rank(), contiguous_);
   }
 
   template <class T>
@@ -117,7 +134,7 @@ private:
     }
     FillRaw64Union(workspace, queue, core_per_cluster_, cluster_count_,
                    device_value, out, shape_.data(), strides_.data(),
-                   elements_, static_cast<int>(shape_.size()), contiguous_);
+                   elements_, layout_rank(), contiguous_);
   }
 
   const Tensor::Shape &shape_;

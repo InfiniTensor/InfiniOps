@@ -13,7 +13,13 @@ function(infiniops_add_hygon_unary_activation name root pinned_source)
   infiniops_stage_cuda_style_inputs("${${pinned_source}}"
     "${root}/native-source.sha256" "${native}" "${name}")
 
+  set(_unary_headers native-source.sha256 ../common/UnaryActivation.cmake
+      ../../../common/cuda_style/pointwise_layout.h ../../../common/cuda_style/unary/submission.h)
+  if(EXISTS "${root}/../../../common/cuda_style/${name}/submission.h")
+    list(APPEND _unary_headers "../../../common/cuda_style/${name}/submission.h")
+  endif()
   infiniops_add_provider_package(NAME "hygon_dtk_${name}" ROOT "${root}"
+    PRIVATE_HEADERS ${_unary_headers}
     REQUIRES_CONTRACTS "activation/${name}"
     SOURCES "${name}.cc" LANGUAGES CXX CUDA_RUNTIME dtk
     INCLUDE_DIRS "${native}" "${_hygon_dtk_include}"

@@ -24,7 +24,11 @@ public:
   }
 
 private:
+#ifdef INFINIOPS_NVIDIA_FILL_FROZEN_PROFILE
   cuda_style::FillSubmission<Backend, true, nvidia::PlanMetadata> submission_;
+#else
+  cuda_style::FillSubmission<Backend, true, nvidia::PlanMetadata, true> submission_;
+#endif
 };
 
 void register_fill(sdk::Registry &registry) {

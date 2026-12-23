@@ -13,8 +13,12 @@ infiniops_stage_cambricon_bang_input("${INFINIOPS_CAMBRICON_FILL_PINNED_OPS}" "$
   native/cambricon/data_type_.h
   03f66e3dc0e5458943009d5f4da0f0132e98e84de3eb1a2c84425ac57ff2d32a)
 infiniops_add_cambricon_bang_kernel(infiniops_cambricon_fill_kernel fill
-  "${CMAKE_CURRENT_LIST_DIR}" "${_fill_dir}" "${_fill_dir}/native/cambricon/kernel_utils.h")
+  "${CMAKE_CURRENT_LIST_DIR}" "${_fill_dir}"
+  SOURCE "${CMAKE_CURRENT_LIST_DIR}/rows.mlu"
+  "${_fill_dir}/native/cambricon/ops/fill/kernel.mlu"
+  "${CMAKE_CURRENT_LIST_DIR}/../common/rows.h" "${CMAKE_CURRENT_LIST_DIR}/../common/rows.mlu.h" "${_fill_dir}/native/cambricon/kernel_utils.h")
 infiniops_add_provider_package(NAME cambricon_bang_fill ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h submission.h
   REQUIRES_CONTRACTS creation/fill creation/fill_from_tensor
   SOURCES fill.cc LANGUAGES CXX
   LINK_LIBRARIES infiniops_cambricon_fill_kernel InfiniRT::BackendRuntime)

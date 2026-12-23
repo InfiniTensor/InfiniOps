@@ -39,7 +39,8 @@ public:
                 CNNL_STATUS_SUCCESS, "cnnlGetCopyWorkspaceSize output");
       copy_bytes_ = std::max(in_bytes, out_bytes);
       tensor_bytes_ = (out.numel() * out.element_size() + 127) / 128 * 128;
-      default_workspace_ = cnnl::allocate<Strict>(workspace_size_in_bytes());
+      if constexpr (!Strict)
+        default_workspace_ = cnnl::allocate<false>(workspace_size_in_bytes());
     }
   }
 
@@ -57,10 +58,16 @@ public:
       return;
     }
 
-    assert((!workspace || supplied_bytes >= workspace_size_in_bytes()) &&
-           "Cambricon Softmax workspace is too small");
-    (void)supplied_bytes;
-    auto *buffer = static_cast<char *>(workspace ? workspace : default_workspace_.get());
+    if constexpr (!Strict) {
+      if (!workspace) {
+        workspace = default_workspace_.get();
+        supplied_bytes = workspace_size_in_bytes();
+      }
+    }
+    cnnl::check<Strict>(!workspace_size_in_bytes() ||
+                            (workspace && supplied_bytes >= workspace_size_in_bytes()),
+                        "Cambricon Softmax requires a sufficiently large workspace");
+    auto *buffer = static_cast<char *>(workspace);
     auto *dense_out = buffer + tensor_bytes_;
     auto *copy_workspace = buffer + 2 * tensor_bytes_;
     copy(input_.get(), input.data(), dense_.get(), buffer, copy_workspace);

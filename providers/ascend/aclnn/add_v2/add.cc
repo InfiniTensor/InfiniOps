@@ -31,13 +31,14 @@ void register_add(sdk::Registry &registry) {
         const auto *out = args.out.data();
         const bool floating = dtype == DataType::kFloat16 || dtype == DataType::kBFloat16 ||
                               dtype == DataType::kFloat32;
-        const bool integer = dtype == DataType::kInt64 && attrs.alpha == 1 &&
+        const bool integer = (dtype == DataType::kInt32 || dtype == DataType::kInt64) &&
+                             attrs.alpha == 1 &&
                              args.input.IsContiguous() && args.other.IsContiguous() &&
                              args.out.IsContiguous();
         if (!context.stream || !args.out.numel() ||
             (out && (out == args.input.data() || out == args.other.data())) ||
             (!floating && !integer))
-          return Support::No("Ascend Add requires an explicit stream, nonempty disjoint floating tensors or contiguous INT64 with alpha=1");
+          return Support::No("Ascend Add requires an explicit stream, nonempty disjoint floating tensors or contiguous INT32/INT64 with alpha=1");
         return Support::Yes();
       },
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {

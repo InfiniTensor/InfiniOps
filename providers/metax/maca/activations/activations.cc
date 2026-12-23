@@ -60,7 +60,7 @@ void add_activation(sdk::Registry &registry, const char *physical_id) {
 }
 
 void register_activations(sdk::Registry &registry) {
-  add_activation<contracts::Gelu, cuda_style::GeluSubmission<Backend>>(
+  add_activation<contracts::Gelu, cuda_style::GeluSubmission<Backend, true>>(
       registry, "pilot.metax.gelu.0");
   add_activation<contracts::Relu, cuda_style::PreparedReluSubmission<Backend>>(
       registry, "pilot.metax.relu.0");

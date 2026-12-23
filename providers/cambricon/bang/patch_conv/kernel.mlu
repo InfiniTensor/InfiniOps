@@ -1,0 +1,92 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+using Word = unsigned short;
+constexpr int tile = 32;
+constexpr int capacity = 1024;
+
+__mlu_func__ float unpack(Word x) {
+  union Bits { unsigned u; float f; };
+  Bits b;
+  b.u = static_cast<unsigned>(x) << 16;
+  return b.f;
+}
+__mlu_func__ Word pack(float x) {
+  union Bits { unsigned u; float f; };
+  Bits b;
+  b.f = x;
+  if ((b.u & 0x7fffffffU) > 0x7f800000U) return 0x7fc0;
+  return static_cast<Word>((b.u + 0x7fffU + ((b.u >> 16) & 1U)) >> 16);
+}
+
+// A work item owns an output-channel tile across adjacent image patches.
+// Load a strip of input rows once. Keep the numerical order of Convolution v1.
+__mlu_global__ void patch_conv(const Word *x, const Word *w, const Word *bias,
+                                Word *out, PatchLayout p) {
+  __nram__ Word patch[tile * capacity];
+  __nram__ Word weight[capacity], output[tile], initial[1];
+  const int tiles = 1 + (p.pixels - 1) / tile;
+  const int taps = p.patch_width * p.rows;
+  for (int task = taskId; task < p.images * p.channels * tiles; task += taskDim) {
+    const int channel = task / tiles % p.channels;
+    const int image = task / tiles / p.channels;
+    const int start = (task % tiles) * tile;
+    const int len = p.pixels - start < tile ? p.pixels - start : tile;
+    const int width = len * p.patch_width;
+    const int stride = p.pixels * p.patch_width;
+    __memcpy(weight, w + channel * taps, taps * sizeof(Word), GDRAM2NRAM);
+    __memcpy(initial, bias + channel, sizeof(Word), GDRAM2NRAM);
+    __memcpy(patch, x + image * p.rows * stride + start * p.patch_width,
+             width * sizeof(Word), GDRAM2NRAM, width * sizeof(Word), stride * sizeof(Word), p.rows - 1);
+    for (int i = 0; i < len; ++i) {
+      float acc = unpack(initial[0]);
+      for (int r = 0; r < p.rows; ++r) {
+        for (int k = 0; k < p.patch_width; ++k)
+          acc += unpack(patch[r * width + i * p.patch_width + k]) * unpack(weight[r * p.patch_width + k]);
+      }
+      output[i] = pack(acc);
+    }
+    __memcpy(out + (image * p.channels + channel) * p.pixels + start, output,
+             len * sizeof(Word), NRAM2GDRAM);
+  }
+}
+}
+void launch_patch_conv(const void *x, const void *w, const void *b, void *out,
+                       PatchLayout layout, cnrtQueue_t queue) {
+  const cnrtDim3_t grid{4,16,1};
+  patch_conv<<<grid,cnrtFuncTypeUnion1,queue>>>(static_cast<const Word *>(x),static_cast<const Word *>(w),
+      static_cast<const Word *>(b),static_cast<Word *>(out),layout);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon patch Convolution launch failed");
+}
+}
+namespace infini::ops::cambricon {
+namespace {
+__mlu_global__ void depthwise_rows(const Word *x, const Word *kernel, Word *y, DepthwiseShape p) {
+  __nram__ Word row[max_line], weight[max_taps], out[max_line];
+  for (int i = taskId; i < p.rows; i += taskDim) {
+    __memcpy(row, x + i*p.width, p.width * sizeof(Word), GDRAM2NRAM);
+    __memcpy(weight, kernel + (i%p.channels)*p.taps, p.taps * sizeof(Word), GDRAM2NRAM);
+    for (int j = 0; j < p.outputs; ++j) {
+      float accum = 0;
+      for (int k = 0; k < p.taps; ++k) {
+        const int pos = j - p.padding + k;
+        if (pos >= 0 && pos < p.width) accum += unpack(row[pos]) * unpack(weight[k]);
+      }
+      out[j] = pack(accum);
+    }
+    __memcpy(y + i*p.outputs, out, p.outputs * sizeof(Word), NRAM2GDRAM);
+  }
+}
+}
+void depthwise(const void *x, const void *w, void *y, DepthwiseShape p, cnrtQueue_t stream) {
+  const cnrtDim3_t grid{16,1,1};
+  depthwise_rows<<<grid,cnrtFuncTypeBlock,stream>>>(static_cast<const Word *>(x),
+      static_cast<const Word *>(w), static_cast<Word *>(y), p);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon depthwise Convolution launch failed");
+}
+}

@@ -1,0 +1,34 @@
+#include "fp32_scalar.h"
+
+#include <bang.h>
+#include <stdexcept>
+
+namespace {
+__mlu_global__ void add_fp32_scalar(const float *input, const float *scalar,
+                                   float *output, std::size_t count) {
+  constexpr std::size_t tile = 4096;
+  __nram__ float values[tile], coefficient[1];
+  const auto first = std::size_t(taskId) * tile;
+  if (first >= count) return;
+  __memcpy(coefficient, scalar, sizeof(float), GDRAM2NRAM);
+  const float value = coefficient[0];
+  for (std::size_t start = first; start < count; start += std::size_t(taskDim) * tile) {
+    const auto remaining = count - start;
+    const auto length = remaining < tile ? remaining : tile;
+    const auto padded = (length + 63) / 64 * 64;
+    if (length != padded) __bang_write_value(values, padded, 0.0f);
+    __memcpy(values, input + start, length * sizeof(float), GDRAM2NRAM);
+    __bang_add_scalar(values, values, value, padded);
+    __memcpy(output + start, values, length * sizeof(float), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void launch_cambricon_add_fp32_scalar(const void *input, const void *scalar,
+                                     void *output, std::size_t count, cnrtQueue_t queue) {
+  const cnrtDim3_t grid{4, 16, 1};
+  add_fp32_scalar<<<grid, cnrtFuncTypeUnion1, queue>>>(static_cast<const float *>(input),
+      static_cast<const float *>(scalar), static_cast<float *>(output), count);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon FP32 scalar Add launch failed");
+}

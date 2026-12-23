@@ -1,0 +1,71 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+namespace infini::ops::cambricon {
+namespace {
+constexpr int tile = 512;
+__mlu_global__ void scan(Unary op, const unsigned *x, unsigned *y, LineParams p) {
+  __nram__ unsigned data[tile*2], out[tile*2];
+  for (int r = taskId; r < p.rows; r += taskDim) {
+    float acc = 0;
+    unsigned lo = 0, hi = 0;
+    const int start = r * p.width;
+    for (int i = 0; i < p.width; i += tile) {
+      const int n = p.width-i < tile ? p.width-i : tile;
+      const int base = start + (op == Unary::Flip ? p.width-i-n : i);
+      const int bytes = n*p.limbs*sizeof(unsigned);
+      __memcpy(data, x + base*p.limbs, bytes, GDRAM2NRAM);
+      for (int j = 0; j < n; ++j) {
+        if (op == Unary::Flip) {
+          for (int d = 0; d < p.limbs; ++d) out[j*p.limbs+d] = data[(n-1-j)*p.limbs+d];
+        } else if (op == Unary::ScanInt) {
+          const unsigned next = lo + data[j*p.limbs];
+          if (p.limbs == 2) {
+            hi += data[2*j+1] + (next < lo);
+            out[2*j+1] = hi;
+          }
+          lo = next;
+          out[j*p.limbs] = lo;
+        } else {
+          union Bits {float f; unsigned u;};
+          Bits v; v.u = data[j];
+          acc += v.f;
+          v.f = acc;
+          out[j] = v.u;
+        }
+      }
+      __memcpy(y+(start+i)*p.limbs, out, bytes, NRAM2GDRAM);
+    }
+  }
+}
+__mlu_global__ void classify(Unary op, const unsigned *x, void *y, LineParams p) {
+  __nram__ unsigned data[tile];
+  __nram__ unsigned char flags[tile];
+  for (int i = taskId*tile; i < p.width; i += taskDim*tile) {
+    const int n = p.width-i < tile ? p.width-i : tile;
+    __memcpy(data, x+i, n*sizeof(unsigned), GDRAM2NRAM);
+    for (int j = 0; j < n; ++j) {
+      const unsigned magnitude = data[j] & 0x7fffffffu;
+      if (op == Unary::Clamp) {
+        if (magnitude <= 0x7f800000u) {
+          union Bits {float f; unsigned u;};
+          Bits v; v.u=data[j];
+          if (v.f < p.lower) v.f = p.lower;
+          if (v.f > p.upper) v.f = p.upper;
+          data[j] = v.u;
+        }
+      } else flags[j] = op == Unary::IsInf ? magnitude == 0x7f800000u : magnitude > 0x7f800000u;
+    }
+    if (op == Unary::Clamp) __memcpy(static_cast<unsigned *>(y)+i, data, n*sizeof(unsigned), NRAM2GDRAM);
+    else __memcpy(static_cast<unsigned char *>(y)+i, flags, n, NRAM2GDRAM);
+  }
+}
+}
+void line_transform(Unary op, const void *src, void *dst, LineParams p, cnrtQueue_t queue) {
+  const cnrtDim3_t grid{16,1,1};
+  if (op == Unary::Flip || op == Unary::ScanInt || op == Unary::ScanFloat)
+    scan<<<grid,cnrtFuncTypeBlock,queue>>>(op,static_cast<const unsigned *>(src),static_cast<unsigned *>(dst),p);
+  else classify<<<grid,cnrtFuncTypeBlock,queue>>>(op,static_cast<const unsigned *>(src),dst,p);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("Cambricon line operation failed");
+}
+}

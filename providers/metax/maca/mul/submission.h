@@ -21,7 +21,7 @@ public:
                              void *out) const;
 
 private:
-  cuda_style::MulSubmission<Backend> implementation_;
+  cuda_style::MulSubmission<Backend, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true> implementation_;
 };
 
 }

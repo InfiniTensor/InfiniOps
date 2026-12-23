@@ -61,7 +61,9 @@ void verify_mixed_graph(const Context &original, const Context &rebound) {
   });
   std::size_t nodes = 0;
   checked(cudaGraphGetNodes(graph.graph, nullptr, &nodes));
-  require(nodes == 3, "expected two prepared Copy child submissions and the explicit Copy");
+  // Frozen LM retains both Copy children. The typed dense batch is a single kernel.
+  const bool batched = cat.provider_id() == "nvidia.cuda.cat";
+  require(nodes == (batched ? 2 : 3), "unexpected Cat and explicit Copy graph node count");
   checked(cudaGraphInstantiate(&graph.executable, graph.graph, 0));
   for (int replay = 0; replay < 2; ++replay) {
     intermediate2.reset(initial);

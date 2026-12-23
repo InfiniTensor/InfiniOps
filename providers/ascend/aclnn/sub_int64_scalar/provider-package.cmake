@@ -11,7 +11,7 @@ set(_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_SUBINT_PINNED_OPS}/src" "${_native}")
 infiniops_ascend_aclnn_libraries(_libraries "${INFINIOPS_ASCEND_SUBINT_CANN}")
 infiniops_add_provider_package(NAME ascend_aclnn_sub_int64_scalar ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS arithmetic/sub_int64_scalar SOURCES sub.cc LANGUAGES CXX
+  REQUIRES_CONTRACTS arithmetic/sub_int64_scalar arithmetic/sub_integer SOURCES sub.cc tensor.cc LANGUAGES CXX
   INCLUDE_DIRS "${_native}" "${INFINIOPS_ASCEND_SUBINT_CANN}/include"
     "${INFINIOPS_ASCEND_SUBINT_CANN}/include/aclnn" "${INFINIOPS_ASCEND_SUBINT_CANN}/include/aclnnop"
   LINK_LIBRARIES ${_libraries})

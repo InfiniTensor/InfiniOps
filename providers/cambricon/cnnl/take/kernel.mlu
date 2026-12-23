@@ -1,0 +1,49 @@
+#include <bang.h>
+#include "launch.h"
+
+namespace {
+constexpr int chunk = 256;
+
+__mlu_global__ void normalize(const std::int64_t *index, std::int64_t *normalized,
+                              std::int32_t *flags, int count, std::int64_t limit) {
+  // Device int64 tensors use little-endian word order. The indexed extent
+  // is <= INT_MAX, so only high word 0 or all ones can be in range.
+  __nram__ std::uint32_t words[chunk * 2];
+  __nram__ std::int32_t invalid[1];
+  invalid[0] = 0;
+  const auto length_limit = static_cast<std::uint32_t>(limit);
+  const auto negative_floor = std::uint32_t{0} - length_limit;
+  const auto *input_words = reinterpret_cast<const std::uint32_t *>(index);
+  auto *output_words = reinterpret_cast<std::uint32_t *>(normalized);
+  for (int start = taskId * chunk; start < count; start += taskDim * chunk) {
+    const int length = count - start < chunk ? count - start : chunk;
+    const auto word_offset = static_cast<std::size_t>(start) * 2;
+    __memcpy(words, input_words + word_offset, length * sizeof(*index), GDRAM2NRAM);
+    for (int i = 0; i < length; ++i) {
+      const auto low = words[i * 2];
+      const auto high = words[i * 2 + 1];
+      std::uint32_t slot = 0;
+      if (high == 0 && low < length_limit) {
+        slot = low;
+      } else if (high == 0xffffffffu && low >= negative_floor) {
+        slot = low + length_limit;
+      } else {
+        invalid[0] = 1;
+      }
+      words[i * 2] = slot;
+      words[i * 2 + 1] = 0;
+    }
+    __memcpy(output_words + word_offset, words, length * sizeof(*normalized), NRAM2GDRAM);
+  }
+  __memcpy(flags + taskId, invalid, sizeof(*flags), NRAM2GDRAM);
+}
+}
+
+cnrtRet_t cambricon_normalize_take_indices(const std::int64_t *indices,
+                                          std::int64_t *normalized,
+                                          std::int32_t *flags, int count,
+                                          std::int64_t limit, cnrtQueue_t queue) {
+  const cnrtDim3_t dim = {4, cambricon_take_validation_tasks / 4, 1};
+  normalize<<<dim, cnrtFuncTypeUnion1, queue>>>(indices, normalized, flags, count, limit);
+  return cnrtGetLastError();
+}

@@ -1,0 +1,38 @@
+#include "../common/rows.mlu.h"
+#include "native/cambricon/ops/mul/kernel.mlu"
+
+namespace infini::ops::cambricon {
+template <class T> struct MultiplyRows {
+  const T *a, *b;
+  static constexpr std::size_t capacity = NRAM_MAX_SIZE / (3 * sizeof(T)) / 64 * 64;
+  __mlu_device__ T *operator()(Rows s, std::size_t row, std::size_t col, std::size_t n) {
+    auto *x = reinterpret_cast<T *>(mul_nram_buffer);
+    auto *y = x + capacity;
+    auto *z = y + capacity;
+    __memcpy(x, a + row * s.lhs + col, n * sizeof(T), GDRAM2NRAM);
+    __memcpy(y, b + row * s.rhs + col, n * sizeof(T), GDRAM2NRAM);
+    Multiply(x, y, z, n);
+    return z;
+  }
+};
+
+template <class Storage>
+void multiply_rows(cnrtQueue_t queue, cnrtDim3_t grid, Rows rows,
+               const void *a, const void *b, void *out) {
+  using T = NativeScalarType<Storage>;
+  launch_rows(queue, grid, rows, static_cast<T *>(out),
+              MultiplyRows<T>{static_cast<const T *>(a), static_cast<const T *>(b)});
+}
+
+#define INSTANTIATE(T) template void multiply_rows<T>(cnrtQueue_t, cnrtDim3_t, Rows, const void *a, const void *b, void *out)
+INSTANTIATE(Float16);
+INSTANTIATE(BFloat16);
+INSTANTIATE(float);
+INSTANTIATE(int16_t);
+INSTANTIATE(int32_t);
+INSTANTIATE(uint16_t);
+INSTANTIATE(uint32_t);
+INSTANTIATE(int64_t);
+INSTANTIATE(uint64_t);
+#undef INSTANTIATE
+} // namespace infini::ops::cambricon

@@ -1,0 +1,207 @@
+{
+  "contract": "infini.stable_sort@1:Vector.ValuesIndices.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "signed_ties",
+      "input": {
+        "shape": [
+          7
+        ],
+        "dtype": "int64",
+        "values": [
+          -5,
+          7,
+          0,
+          -5,
+          7,
+          0,
+          1
+        ]
+      },
+      "values": {
+        "shape": [
+          7
+        ],
+        "dtype": "int64",
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "expected": [
+          -5,
+          -5,
+          0,
+          0,
+          1,
+          7,
+          7
+        ]
+      },
+      "indices": {
+        "shape": [
+          7
+        ],
+        "dtype": "int64",
+        "values": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "expected": [
+          0,
+          3,
+          2,
+          5,
+          6,
+          1,
+          4
+        ]
+      },
+      "attributes": {
+        "descending": false
+      }
+    },
+    {
+      "name": "descending_ties",
+      "input": {
+        "shape": [
+          6
+        ],
+        "dtype": "int64",
+        "values": [
+          1,
+          -4,
+          2,
+          1,
+          -4,
+          1
+        ]
+      },
+      "values": {
+        "shape": [
+          6
+        ],
+        "dtype": "int64",
+        "values": [
+          -37,
+          -37,
+          -37,
+          -37,
+          -37,
+          -37
+        ],
+        "expected": [
+          2,
+          1,
+          1,
+          1,
+          -4,
+          -4
+        ]
+      },
+      "indices": {
+        "shape": [
+          6
+        ],
+        "dtype": "int64",
+        "values": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "expected": [
+          2,
+          0,
+          3,
+          5,
+          1,
+          4
+        ]
+      },
+      "attributes": {
+        "descending": true
+      }
+    },
+    {
+      "name": "empty",
+      "input": {
+        "shape": [
+          0
+        ],
+        "dtype": "int64",
+        "values": []
+      },
+      "values": {
+        "shape": [
+          0
+        ],
+        "dtype": "int64",
+        "values": [],
+        "expected": []
+      },
+      "indices": {
+        "shape": [
+          0
+        ],
+        "dtype": "int64",
+        "values": [],
+        "expected": []
+      },
+      "attributes": {
+        "descending": false
+      }
+    },
+    {
+      "name": "singleton",
+      "input": {
+        "shape": [
+          1
+        ],
+        "dtype": "int64",
+        "values": [
+          9
+        ]
+      },
+      "values": {
+        "shape": [
+          1
+        ],
+        "dtype": "int64",
+        "values": [
+          -37
+        ],
+        "expected": [
+          9
+        ]
+      },
+      "indices": {
+        "shape": [
+          1
+        ],
+        "dtype": "int64",
+        "values": [
+          -1
+        ],
+        "expected": [
+          0
+        ]
+      },
+      "attributes": {
+        "descending": true
+      }
+    }
+  ]
+}

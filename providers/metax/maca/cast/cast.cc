@@ -4,7 +4,9 @@
 #include <maca_fp16.h>
 #include <common/maca_bfloat16.h>
 #include <algorithm>
+#include "../../../common/cuda_style/mask_cast/convert.cuh"
 #include <limits>
+#include <type_traits>
 
 namespace {
 using namespace infini::ops;
@@ -20,7 +22,7 @@ __global__ void kernel(const In *input, Out *out, std::size_t n) {
 template<class In, class Out>
 __global__ void integer_kernel(const In *input, Out *out, std::size_t n) {
   for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += std::size_t(gridDim.x) * blockDim.x) {
-    if constexpr (sizeof(In) == 8 && sizeof(Out) == 4) {
+    if constexpr (std::is_same_v<In, int64_t> && std::is_same_v<Out, int32_t>) {
       const auto bits = static_cast<uint32_t>(static_cast<uint64_t>(input[i]));
       const int64_t value = bits <= INT32_MAX ? int64_t(bits) : int64_t(bits) - (int64_t{1} << 32);
       out[i] = static_cast<Out>(value);
@@ -45,10 +47,16 @@ public:
     const auto n = args.out.numel();
     if (!n || (args.input.data() == args.out.data() && args.input.dtype() == args.out.dtype())) return;
     unsigned grid = unsigned(std::min<std::size_t>(1 + (n - 1) / 256, 65535));
-    if (integer(args.input.dtype())) {
+    if (cuda_style::mask_cast::supports(args.input.dtype(), args.out.dtype()))
+      cuda_style::mask_cast::launch(static_cast<mcStream_t>(ctx.stream), args.input, args.out);
+    else if (integer(args.input.dtype())) {
       auto stream = static_cast<mcStream_t>(ctx.stream);
       auto output = const_cast<void *>(args.out.data());
-      if (args.input.dtype() == DataType::kInt64 && args.out.dtype() == DataType::kInt32)
+      if (args.out.dtype() == DataType::kFloat32 && args.input.dtype() == DataType::kInt64)
+        integer_kernel<<<grid,256,0,stream>>>(static_cast<const int64_t *>(args.input.data()), static_cast<float *>(output), n);
+      else if (args.out.dtype() == DataType::kFloat32)
+        integer_kernel<<<grid,256,0,stream>>>(static_cast<const int32_t *>(args.input.data()), static_cast<float *>(output), n);
+      else if (args.input.dtype() == DataType::kInt64 && args.out.dtype() == DataType::kInt32)
         integer_kernel<<<grid,256,0,stream>>>(static_cast<const int64_t *>(args.input.data()), static_cast<int32_t *>(output), n);
       else if (args.input.dtype() == DataType::kInt32 && args.out.dtype() == DataType::kInt64)
         integer_kernel<<<grid,256,0,stream>>>(static_cast<const int32_t *>(args.input.data()), static_cast<int64_t *>(output), n);
@@ -56,7 +64,7 @@ public:
         integer_kernel<<<grid,256,0,stream>>>(static_cast<const int32_t *>(args.input.data()), static_cast<int32_t *>(output), n);
       else
         integer_kernel<<<grid,256,0,stream>>>(static_cast<const int64_t *>(args.input.data()), static_cast<int64_t *>(output), n);
-    } else if (args.input.dtype() == DataType::kBool) launch_out<bool>(ctx, args, grid);
+    } else if (::infini::ops::detail::is_boolean_dtype(args.input.dtype())) launch_out<bool>(ctx, args, grid);
     else if (args.input.dtype() == DataType::kFloat32) launch_out<float>(ctx, args, grid);
     else if (args.input.dtype() == DataType::kFloat16) launch_out<__half>(ctx, args, grid);
     else launch_out<__maca_bfloat16>(ctx, args, grid);
@@ -70,9 +78,10 @@ void register_provider(sdk::Registry &registry) {
     [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
       int current = -1;
       if (ctx.device.type() != device || args.input.device() != args.out.device() ||
-          !((floating(args.input.dtype()) && floating(args.out.dtype())) ||
-            (integer(args.input.dtype()) && integer(args.out.dtype())) ||
-            (args.input.dtype() == DataType::kBool && args.out.dtype() == DataType::kFloat32)) ||
+          !(cuda_style::mask_cast::supports(args.input.dtype(), args.out.dtype()) ||
+            (floating(args.input.dtype()) && floating(args.out.dtype())) ||
+            (integer(args.input.dtype()) && (integer(args.out.dtype()) || args.out.dtype() == DataType::kFloat32)) ||
+            (::infini::ops::detail::is_boolean_dtype(args.input.dtype()) && args.out.dtype() == DataType::kFloat32)) ||
           !args.input.IsContiguous() || !args.out.IsContiguous() ||
           args.input.numel() != args.out.numel() ||
           args.input.numel() > std::numeric_limits<std::ptrdiff_t>::max() / 8 ||

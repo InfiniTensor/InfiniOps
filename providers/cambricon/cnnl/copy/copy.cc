@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/copy.h>
 
 #include "submission.h"
+#include "../common/workspace.h"
 
 namespace {
 using namespace infini::ops;
@@ -21,6 +22,7 @@ public:
     if (args.input.data() == args.out.data() && args.input.shape() == args.out.shape() &&
         args.input.strides() == args.out.strides())
       return;
+    cambricon::cnnl::check_workspace(ctx, workspace_size_in_bytes(), {&args.input, &args.out});
     submission_.execute(ctx.stream, ctx.workspace, ctx.workspace_size_in_bytes, args.input, args.out);
   }
 

@@ -14,9 +14,13 @@ infiniops_stage_cambricon_bang_input("${_cam_mul_pinned}" "${_cam_mul_dir}"
   native/cambricon/kernel_utils.h cb6784355c9af388af7d6e764d6cce735cbc0e347b4e6dd074ec7f67df3e9419)
 infiniops_add_cambricon_bang_kernel(infiniops_cambricon_mul_kernel mul
   "${CMAKE_CURRENT_LIST_DIR}" "${_cam_mul_dir}"
+  SOURCE "${CMAKE_CURRENT_LIST_DIR}/rows.mlu"
+  "${_cam_mul_dir}/native/cambricon/ops/mul/kernel.mlu"
+  "${CMAKE_CURRENT_LIST_DIR}/../common/rows.h" "${CMAKE_CURRENT_LIST_DIR}/../common/rows.mlu.h"
   "${_cam_mul_dir}/native/cambricon/common.h" "${_cam_mul_dir}/native/cambricon/kernel_utils.h"
   "${_cam_mul_dir}/data_type.h" "${_cam_mul_dir}/device.h" "${_cam_mul_dir}/common/traits.h")
 infiniops_add_provider_package(NAME cambricon_bang_mul ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h submission.h launch.h ../common/binary_geometry.h ../../cnnl/common/pointwise.h ../../cnnl/common/runtime.h
   REQUIRES_CONTRACTS arithmetic/mul
   SOURCES mul.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_mul_dir}" "${_cam_mul_cnnl_headers}"
   LINK_LIBRARIES infiniops_cambricon_mul_kernel InfiniRT::BackendRuntime "${_cam_mul_cnnl}")

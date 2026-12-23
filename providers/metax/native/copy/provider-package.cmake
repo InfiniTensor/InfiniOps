@@ -34,6 +34,12 @@ endforeach()
 infiniops_add_provider_package(NAME metax_native_copy ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS movement/copy
   SOURCES copy.cc LANGUAGES CXX CUDA_RUNTIME maca
+  PRIVATE_HEADERS
+    native-source.sha256 launch.h execution.h
+    ../../../common/copy/inline_layout.h
+    ../../../common/cuda_style/copy/inline.cuh
+    ../../../common/copy/rows.h
+    ../../../common/cuda_style/copy/rows.cuh
   INCLUDE_DIRS "${_metax_copy_native}"
   LINK_LIBRARIES InfiniRT::BackendRuntime)
 target_compile_options(infiniops_package_metax_native_copy PRIVATE -x maca -std=c++17)

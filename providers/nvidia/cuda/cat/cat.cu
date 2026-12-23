@@ -1,11 +1,34 @@
 #include <infini/ops/contracts/cat.h>
 
 #include "submission.h"
+#ifndef INFINIOPS_NVIDIA_CAT_FROZEN_PROFILE
+#include "../plan_metadata.h"
+#include "../../../common/cuda_style/copy/cat.cuh"
+#endif
 
 namespace {
 using namespace infini::ops;
 using Contract = contracts::Cat;
 constexpr auto device = Device::Type::kNvidia;
+
+#ifndef INFINIOPS_NVIDIA_CAT_FROZEN_PROFILE
+class BatchedCatPlan final : public sdk::Kernel<Contract> {
+public:
+  explicit BatchedCatPlan(cuda_style::cat::Geometry shape) : shape_(shape) {}
+  bool capture_safe() const override { return true; }
+  void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    owner_.validate(stream);
+    owner_.check_launch();
+    shape_.launch(stream, a);
+    owner_.check_launch();
+  }
+
+private:
+  nvidia::PlanMetadata owner_;
+  cuda_style::cat::Geometry shape_;
+};
+#endif
 
 class CatPlan final : public sdk::Kernel<Contract> {
 public:
@@ -58,7 +81,13 @@ void register_cat(sdk::Registry &registry) {
       },
       [copy](const sdk::Registry &local, const Context &context,
              const Contract::Args &args, const Contract::Attrs &attrs) {
-        return std::make_unique<CatPlan>(local, context, args, attrs, copy);
+        std::unique_ptr<sdk::Kernel<Contract>> plan;
+#ifndef INFINIOPS_NVIDIA_CAT_FROZEN_PROFILE
+        const auto shape = cuda_style::cat::Geometry::describe(args, attrs.dim);
+        if (shape.rows) plan = std::make_unique<BatchedCatPlan>(shape);
+#endif
+        if (!plan) plan = std::make_unique<CatPlan>(local, context, args, attrs, copy);
+        return plan;
       });
 #ifdef INFINIOPS_NVIDIA_CAT_FROZEN_PROFILE
   registry.set_default<Contract>(device, id);

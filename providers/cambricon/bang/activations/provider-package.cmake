@@ -20,15 +20,22 @@ set(_cam_activation_headers
 foreach(_cam_unary IN ITEMS gelu relu)
   set(_cam_unary_header "${_cam_activation_dir}/native/cambricon/ops/${_cam_unary}/kernel.h")
   configure_file("${CMAKE_CURRENT_LIST_DIR}/device_include.h" "${_cam_unary_header}" COPYONLY)
+  set(_row_source)
+  if(_cam_unary STREQUAL "gelu")
+    set(_row_source SOURCE "${CMAKE_CURRENT_LIST_DIR}/rows.mlu"
+        "${_cam_activation_dir}/native/cambricon/ops/gelu/kernel.mlu"
+        "${CMAKE_CURRENT_LIST_DIR}/../common/rows.h" "${CMAKE_CURRENT_LIST_DIR}/../common/rows.mlu.h")
+  endif()
   infiniops_add_cambricon_bang_kernel("infiniops_cambricon_activation_${_cam_unary}" "${_cam_unary}"
     "${CMAKE_CURRENT_LIST_DIR}" "${_cam_activation_dir}" USES_SOURCE_HEADERS
-    OBJECT_NAME "${_cam_unary}.o" "${_cam_unary_header}" ${_cam_activation_headers})
+    ${_row_source} OBJECT_NAME "${_cam_unary}.o" "${_cam_unary_header}" ${_cam_activation_headers})
 endforeach()
 infiniops_add_cambricon_bang_kernel(infiniops_cambricon_activation_custom activations
   "${CMAKE_CURRENT_LIST_DIR}" "${_cam_activation_dir}" USES_SOURCE_HEADERS
   SOURCE "${CMAKE_CURRENT_LIST_DIR}/activation_kernels.mlu" OBJECT_NAME activations.o
   "${CMAKE_CURRENT_LIST_DIR}/activation_kernels.h" ${_cam_activation_headers})
 infiniops_add_provider_package(NAME cambricon_bang_activations ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h activation_kernels.h activation_kernels.mlu
   REQUIRES_CONTRACTS activation/gelu activation/relu activation/sigmoid activation/silu
   SOURCES activations.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_activation_dir}"
   LINK_LIBRARIES infiniops_cambricon_activation_gelu infiniops_cambricon_activation_relu

@@ -7,16 +7,22 @@ using namespace infini::ops;
 using Contract = contracts::Sum;
 constexpr auto device = Device::Type::kNvidia;
 
+#ifdef INFINIOPS_NVIDIA_SUM_FROZEN_PROFILE
+constexpr bool extended_layout = false;
+#else
+constexpr bool extended_layout = true;
+#endif
+
 class SumPlan final : public sdk::Kernel<Contract> {
 public:
   SumPlan(const Contract::Args &args, const Contract::Attrs &attrs)
-      : submission_(args.input, attrs.dim, attrs.keepdim, std::nullopt, args.out) {}
+      : submission_(args.input, attrs.dim, attrs.keepdim, std::nullopt, args.out, extended_layout) {}
 
   bool capture_safe() const override { return true; }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
-    nvidia_sum::Submission::validate(args.input, attrs.dim, attrs.keepdim, std::nullopt, args.out);
+    nvidia_sum::Submission::validate(args.input, attrs.dim, attrs.keepdim, std::nullopt, args.out, extended_layout);
     submission_.run(static_cast<cudaStream_t>(context.stream), args.input, args.out);
   }
 
@@ -36,7 +42,7 @@ void register_sum(sdk::Registry &registry) {
         if (!args.input.data() || !args.out.data())
           return Support::No("pinned Sum preparation requires storage");
         return nvidia_sum::Submission::supports(args.input, attrs.dim, attrs.keepdim,
-                                                 std::nullopt, args.out, false)
+                                                 std::nullopt, args.out, false, extended_layout)
                    ? Support::Yes()
                    : Support::No("provider rejected metadata");
       },

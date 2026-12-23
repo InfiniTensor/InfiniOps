@@ -32,23 +32,28 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
 class MulKernel final : public sdk::Kernel<Contract> {
 public:
   explicit MulKernel(const Contract::Args &args)
-      : geometry_(args.input, args.other, args.out), submission_(args.input.device()) {}
+      : geometry_(args.input, args.other, args.out), submission_(args.input.device(), true) {}
 
   std::size_t workspace_size_in_bytes() const override {
+    if (geometry_.fast_path || !geometry_.elements ||
+        cambricon::MulSubmission::is_row_layout(layout())) return 0;
     return cambricon::MulSubmission::workspace_size_in_bytes(geometry_.shape.size());
   }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
-    const auto &g = geometry_;
-    submission_.run(context.stream, context.workspace,
-                    {g.shape, g.out_strides, g.input_strides, g.other_strides,
-                     g.elements, g.fast_path, g.out_contiguous},
+    submission_.run<true>(context.stream, context.workspace, layout(),
                     args.out.dtype(), args.input.data(), args.other.data(),
                     const_cast<void *>(args.out.data()));
   }
 
 private:
+  cambricon::MulLayout layout() const {
+    const auto &g = geometry_;
+    return {g.shape, g.out_strides, g.input_strides, g.other_strides,
+            g.elements, g.fast_path, g.out_contiguous};
+  }
+
   cambricon::BinaryGeometry geometry_;
   cambricon::MulSubmission submission_;
 };

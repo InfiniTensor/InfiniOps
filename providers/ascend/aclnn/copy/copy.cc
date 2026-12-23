@@ -27,13 +27,15 @@ void register_copy(sdk::Registry &registry) {
       id, Contract::hash,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
         const auto dtype = args.out.dtype();
-        const bool int64_transpose = dtype == DataType::kInt64 &&
-            args.input.ndim() == 2 && args.out.ndim() == 2 && args.out.IsContiguous() &&
-            args.input.stride(0) == 1 && args.input.stride(1) == args.input.size(0);
+        // The existing ACLNN descriptor handles nonnegative input strides,
+        // including zero-stride expansion. Only write dense integer outputs.
+        const bool integer = (dtype == DataType::kInt64 || dtype == DataType::kInt32) &&
+                             args.input.ndim() <= 8 && args.out.ndim() <= 8 &&
+                             args.out.IsContiguous();
         if (!context.stream ||
             (dtype != DataType::kFloat16 && dtype != DataType::kBFloat16 &&
-             dtype != DataType::kFloat32 && !int64_transpose))
-          return Support::No("Ascend Copy requires an explicit stream and floating input or qualified int64 2D transpose");
+             dtype != DataType::kFloat32 && !integer))
+          return Support::No("Ascend Copy requires an explicit stream and floating input or dense I32/I64 output of rank at most eight");
         return Support::Yes();
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {

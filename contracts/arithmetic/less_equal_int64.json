@@ -1,0 +1,38 @@
+{
+  "attributes": [],
+  "cpp_name": "LessEqualInt64",
+  "devices": [
+    "any"
+  ],
+  "dtypes": [
+    "bool",
+    "int64"
+  ],
+  "functional_name": "less_equal_int64",
+  "id": "infini.less_equal_int64",
+  "limits": "Equal logical shapes. Broadcast views may have zero strides. Disjoint output storage.",
+  "output_aliasing": "disjoint",
+  "overload": "Tensor.out",
+  "rule": {
+    "header": "infini/ops/rules/less_equal_int64_v1.h",
+    "symbol": "infini::ops::rules::less_equal_int64",
+    "version": 1
+  },
+  "semantics": "Compare signed INT64 inputs elementwise, input <= other, with Bool output.",
+  "strides": "nonnegative",
+  "tensors": [
+    {
+      "access": "read",
+      "name": "input"
+    },
+    {
+      "access": "read",
+      "name": "other"
+    },
+    {
+      "access": "write",
+      "name": "out"
+    }
+  ],
+  "version": 1
+}

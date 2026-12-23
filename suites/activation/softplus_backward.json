@@ -1,0 +1,43 @@
+{
+  "cases": [
+    {
+      "attributes": {
+        "beta": 1.0,
+        "threshold": 20.0
+      },
+      "grad_input": {
+        "dtype": "float32",
+        "expected": [
+          1.0
+        ],
+        "shape": [
+          1
+        ],
+        "values": [
+          0.0
+        ]
+      },
+      "grad_output": {
+        "dtype": "float32",
+        "shape": [
+          1
+        ],
+        "values": [
+          2.0
+        ]
+      },
+      "input": {
+        "dtype": "float32",
+        "shape": [
+          1
+        ],
+        "values": [
+          0.0
+        ]
+      },
+      "name": "midpoint"
+    }
+  ],
+  "contract": "infini.softplus_backward@1:Tensor.Tensor.out",
+  "external_driver": "cuda_style.tensor"
+}

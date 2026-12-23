@@ -1,0 +1,35 @@
+{
+  "id": "infini.cast_accumulate",
+  "version": 1,
+  "cpp_name": "CastAccumulate",
+  "functional_name": "cast_accumulate",
+  "overload": "Tensor.inplace",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "readwrite"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/cast_accumulate_v1.h",
+    "symbol": "infini::ops::rules::cast_accumulate",
+    "version": 1
+  },
+  "dtypes": [
+    "bfloat16",
+    "float16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Add input converted to FP32 to the corresponding FP32 accumulator in place with one FP32 rounding.",
+  "limits": "Identical shapes. Input BF16 or FP16. No broadcasting or input/output storage overlap. Empty tensors perform no writes."
+}

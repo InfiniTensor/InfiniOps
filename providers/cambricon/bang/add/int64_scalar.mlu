@@ -4,26 +4,30 @@
 #include "int64_scalar.h"
 
 namespace {
-__mlu_global__ void add_scalar(const unsigned int *a, const unsigned int *b, unsigned int *out) {
-  __nram__ unsigned int x[2], y[2], result[2];
-  if (taskId == 0) {
-    // Load both complete values before writing, including for exact aliases.
-    __memcpy(x, a, 8, GDRAM2NRAM);
-    __memcpy(y, b, 8, GDRAM2NRAM);
-    // Add low words and carry into the high words without narrowing to float.
-    const unsigned int low = x[0] + y[0];
-    result[0] = low;
-    result[1] = x[1] + y[1] + (low < x[0]);
-    __memcpy(out, result, 8, NRAM2GDRAM);
+constexpr int tile = 512;
+__mlu_global__ void add_int64(const unsigned *a, const unsigned *b, unsigned *out,
+                              int count, bool left_scalar, bool right_scalar) {
+  __nram__ unsigned x[tile*2], y[tile*2], result[tile*2];
+  for (int i = taskId*tile; i < count; i += taskDim*tile) {
+    const int n = count-i < tile ? count-i : tile;
+    __memcpy(x, a + (left_scalar ? 0 : 2*i), left_scalar ? 8 : 8*n, GDRAM2NRAM);
+    __memcpy(y, b + (right_scalar ? 0 : 2*i), right_scalar ? 8 : 8*n, GDRAM2NRAM);
+    for (int j = 0; j < n; ++j) {
+      const int l = left_scalar ? 0 : 2*j;
+      const int r = right_scalar ? 0 : 2*j;
+      const unsigned low = x[l] + y[r];
+      result[2*j] = low;
+      result[2*j+1] = x[l+1] + y[r+1] + (low < x[l]);
+    }
+    __memcpy(out+2*i, result, 8*n, NRAM2GDRAM);
   }
 }
-} // namespace
-
-void launch_cambricon_add_int64_scalar(const void *a, const void *b, void *out,
-                                       cnrtQueue_t queue) {
-  const cnrtDim3_t dim = {1, 1, 1};
-  add_scalar<<<dim, cnrtFuncTypeBlock, queue>>>(static_cast<const unsigned int *>(a),
-      static_cast<const unsigned int *>(b), static_cast<unsigned int *>(out));
+}
+void launch_cambricon_add_int64(const void *a, const void *b, void *out,
+                                int count, bool left_scalar, bool right_scalar, cnrtQueue_t queue) {
+  const cnrtDim3_t dim = {count <= tile ? 1u : 16u, 1, 1};
+  add_int64<<<dim, cnrtFuncTypeBlock, queue>>>(static_cast<const unsigned *>(a),
+      static_cast<const unsigned *>(b), static_cast<unsigned *>(out), count, left_scalar, right_scalar);
   if (cnrtGetLastError() != cnrtSuccess)
-    throw std::runtime_error("Cambricon int64 scalar add launch failed");
+    throw std::runtime_error("Cambricon int64 add launch failed");
 }

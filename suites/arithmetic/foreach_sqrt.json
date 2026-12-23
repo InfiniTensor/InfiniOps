@@ -1,0 +1,55 @@
+{
+  "contract": "infini.foreach_sqrt@1:TensorList.out",
+  "component": {
+    "header": "infini/ops/testing/cpu_tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_cpu_tensor_cases",
+    "device": "cpu",
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "pair_and_empty",
+      "attributes": {},
+      "self": [
+        {
+          "shape": [
+            2
+          ],
+          "expected": [
+            2,
+            3
+          ],
+          "values": [
+            -1,
+            -1
+          ]
+        },
+        {
+          "shape": [
+            0
+          ],
+          "expected": [],
+          "values": []
+        }
+      ],
+      "other": [
+        {
+          "shape": [
+            2
+          ],
+          "values": [
+            4,
+            9
+          ]
+        },
+        {
+          "shape": [
+            0
+          ],
+          "values": []
+        }
+      ]
+    }
+  ]
+}

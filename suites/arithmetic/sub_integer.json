@@ -1,0 +1,16 @@
+{
+  "contract": "infini.sub_integer@1:Tensor.Tensor.out",
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {"name": "sequence_lengths",
+      "input": {"shape": [2], "dtype": "int32", "values": [196, 391]},
+      "other": {"shape": [2], "dtype": "int32", "values": [0, 196]},
+      "out": {"shape": [2], "dtype": "int32", "values": [-1, -1], "expected": [196, 195]},
+      "attributes": {}},
+    {"name": "signed_difference",
+      "input": {"shape": [3], "dtype": "int64", "values": [-7, 0, 2]},
+      "other": {"shape": [3], "dtype": "int64", "values": [9, 0, -21]},
+      "out": {"shape": [3], "dtype": "int64", "values": [-1, -1, -1], "expected": [-16, 0, 23]},
+      "attributes": {}}
+  ]
+}

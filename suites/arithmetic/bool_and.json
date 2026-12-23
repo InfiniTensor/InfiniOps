@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "attributes": {},
+      "input": {
+        "dtype": "bool",
+        "shape": [
+          3
+        ],
+        "values": [
+          1,
+          0,
+          1
+        ]
+      },
+      "name": "basic",
+      "other": {
+        "dtype": "bool",
+        "shape": [
+          3
+        ],
+        "values": [
+          1,
+          1,
+          0
+        ]
+      },
+      "out": {
+        "dtype": "bool",
+        "expected": [
+          1,
+          0,
+          0
+        ],
+        "shape": [
+          3
+        ],
+        "values": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "contract": "infini.bool_and@1:Tensor.out",
+  "external_driver": "cuda_style.tensor"
+}

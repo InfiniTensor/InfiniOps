@@ -159,7 +159,7 @@ private:
                      int(attrs.padding[1]), int(attrs.padding[1])};
     int stride[] = {int(attrs.stride[0]), int(attrs.stride[1])};
     int dilation[] = {int(attrs.dilation[0]), int(attrs.dilation[1])};
-    check(cnnlSetConvolutionDescriptor(raw, 4, padding, stride, dilation, 1, CNNL_DTYPE_FLOAT),
+    check(cnnlSetConvolutionDescriptor(raw, 4, padding, stride, dilation, int(attrs.groups), CNNL_DTYPE_FLOAT),
           "set convolution");
     check(cnnlSetConvolutionDescriptorAllowTF32(raw, 0), "disable tf32");
   }
@@ -219,10 +219,15 @@ private:
 Support qualify(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
   if (attrs.deterministic)
     return Support::No("CNNL direct backward not certified deterministic");
+  if (attrs.groups != 1 && (attrs.groups <= 0 || attrs.groups > INT_MAX ||
+      args.weight.size(1) != 1 || args.input.size(1) != std::size_t(attrs.groups) ||
+      args.weight.size(0) != args.input.size(1) || args.input.size(2) != 1 ||
+      args.weight.size(2) != 1 || args.grad_bias))
+    return Support::No("CNNL grouped backward requires depthwise rows without bias");
   int active = -1;
-  if (ctx.device.type() != device || attrs.groups != 1 || !ctx.stream ||
+  if (ctx.device.type() != device || !ctx.stream ||
       cnrtGetDevice(&active) != cnrtSuccess || active != ctx.device.index())
-    return Support::No("CNNL backward requires Cambricon group1 and current queue");
+    return Support::No("CNNL backward requires Cambricon and current queue");
   for (const auto *tensor : {&args.input, &args.weight, &args.grad_out,
                              args.grad_input ? &*args.grad_input : nullptr,
                              args.grad_weight ? &*args.grad_weight : nullptr,

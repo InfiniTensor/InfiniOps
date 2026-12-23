@@ -1,0 +1,200 @@
+#include "submission.h"
+#include <bang.h>
+
+namespace {
+using namespace infini::ops::cambricon_delta;
+constexpr int capacity = value_tile * key_cap;
+
+// State is value-major in NRAM. The FP32 product is transposed so that
+// sumpool reduces keys independently for each contiguous value lane.
+__mlu_func__ void dot(float *out, float *tmp, float *transposed,
+                     const float *state, const float *x, int key) {
+    __bang_cycle_mul(tmp, state, x, value_tile * key, key);
+    __bang_transpose(transposed, tmp, value_tile, key);
+    __bang_sumpool(out, transposed, value_tile, key, 1, key, 1);
+}
+
+__mlu_func__ void load_row(const bfloat16_t *q,const bfloat16_t *k,const bfloat16_t *v,
+                          int row,int K,int V,int col,float *qf,float *kf,float *vf,
+                          bfloat16_t *qb,bfloat16_t *kb,bfloat16_t *vb) {
+    __memcpy(qb,q+row*K,K*sizeof(bfloat16_t),GDRAM2NRAM);
+    __memcpy(kb,k+row*K,K*sizeof(bfloat16_t),GDRAM2NRAM);
+    __memcpy(vb,v+row*V+col,value_tile*sizeof(bfloat16_t),GDRAM2NRAM);
+    __bang_bfloat162float(qf,qb,K);
+    __bang_bfloat162float(kf,kb,K);
+    __bang_bfloat162float(vf,vb,value_tile);
+}
+
+__mlu_func__ void outer(float *tmp,const float *x,const float *y,int K) {
+    for(int j=0;j<value_tile;++j) __bang_mul_scalar(tmp+j*K,x,y[j],K);
+}
+
+__mlu_func__ void sum_values(float *out,float *tmp,const float *matrix,const float *weights,int K) {
+    for(int j=0;j<value_tile;++j) __bang_mul_scalar(tmp+j*K,matrix+j*K,weights[j],K);
+    __bang_sumpool(out,tmp,K,value_tile,1,value_tile,1);
+}
+
+__mlu_func__ void step(float *state,float *tmp,float *transposed,const float *k,const float *v,
+                      float *p,float *delta,float decay,float beta,int K) {
+    const int count=value_tile*K;
+    __bang_mul_scalar(state,state,decay,count);
+    dot(p,tmp,transposed,state,k,K);
+    __bang_sub(delta,v,p,value_tile);
+    __bang_mul_scalar(delta,delta,beta,value_tile);
+    outer(tmp,k,delta,K);
+    __bang_add(state,state,tmp,count);
+}
+
+__mlu_global__ void gdr_forward(const bfloat16_t *q, const bfloat16_t *k,
+                               const bfloat16_t *v, const float *g, const float *beta,
+                               bfloat16_t *out, int B, int T, int H, int K, int V,
+                               float scale) {
+    __nram__ float state[capacity], tmp[capacity], transposed[capacity];
+    __nram__ float qf[key_cap], kf[key_cap], vf[value_tile], proj[value_tile], delta[value_tile];
+    __nram__ bfloat16_t qb[key_cap], kb[key_cap], vb[value_tile], yb[value_tile];
+    const int tiles = V / value_tile;
+    const int count = value_tile * K;
+    for (int task = taskId; task < B*H*tiles; task += taskDim) {
+        const int batch = task / (H * tiles);
+        const int head = (task / tiles) % H;
+        const int col = task % tiles * value_tile;
+        __bang_write_value(state, count, 0.0f);
+        for (int t = 0; t < T; ++t) {
+            const int row = (batch*T+t)*H+head;
+            load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
+            step(state,tmp,transposed,kf,vf,proj,delta,expf(g[row]),beta[row],K);
+            dot(proj,tmp,transposed,state,qf,K);
+            __bang_mul_scalar(proj,proj,scale,value_tile);
+            __bang_float2bfloat16_rn(yb,proj,value_tile);
+            __memcpy(out+row*V+col,yb,value_tile*sizeof(bfloat16_t),NRAM2GDRAM);
+        }
+    }
+}
+}
+
+extern "C" cnrtRet_t gdr_forward_launch(const void *q,const void *k,const void *v,
+                                        const float *g,const float *beta,void *out,
+                                        int B,int T,int H,int K,int V,float scale,
+                                        int blocks,cnrtQueue_t queue) {
+    const cnrtDim3_t dim={static_cast<unsigned>(blocks),1,1};
+    gdr_forward<<<dim,cnrtFuncTypeBlock,queue>>>(
+        static_cast<const bfloat16_t *>(q),static_cast<const bfloat16_t *>(k),
+        static_cast<const bfloat16_t *>(v),g,beta,static_cast<bfloat16_t *>(out),
+        B,T,H,K,V,scale);
+    return cnrtGetLastError();
+}
+namespace {
+using namespace infini::ops::cambricon_delta;
+
+__mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const bfloat16_t *v,
+                                const float *g,const float *beta,const bfloat16_t *grad,
+                                bfloat16_t *dv,float *checkpoints,float *parts,
+                                int B,int T,int H,int K,int V,int W,float scale) {
+    __nram__ float state[capacity],adj[capacity],r[capacity],tmp[capacity],transposed[capacity];
+    __nram__ float replay[window_cap*capacity];
+    __nram__ float qf[key_cap],kf[key_cap],partial_q[key_cap],partial_k[key_cap],key_tmp[key_cap];
+    __nram__ float vf[value_tile],dy[value_tile],p[value_tile],e[value_tile],at_k[value_tile],grad_v[value_tile];
+    __nram__ bfloat16_t qb[key_cap],kb[key_cap],vb[value_tile],gb[value_tile];
+    const int tiles=V/value_tile,count=value_tile*K,stride=2*K+32;
+    const int checkpoint_count=(T-1)/W;
+    float *owned=checkpoints+static_cast<long long>(taskId)*checkpoint_count*count;
+    for(int task=taskId;task<B*H*tiles;task+=taskDim) {
+        const int batch=task/(H*tiles),head=(task/tiles)%H,tile=task%tiles,col=tile*value_tile;
+        __bang_write_value(state,count,0.0f);
+        // Checkpoint each window start; this per-task scratch is reused only after that tile completes.
+        for(int t=0;t<T;++t) {
+            if(t>0 && t%W==0) __memcpy(owned+static_cast<long long>(t/W-1)*count,state,count*sizeof(float),NRAM2GDRAM);
+            const int row=(batch*T+t)*H+head;
+            load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
+            step(state,tmp,transposed,kf,vf,p,e,expf(g[row]),beta[row],K);
+        }
+        __bang_write_value(adj,count,0.0f);
+        for(int begin=((T-1)/W)*W;begin>=0;begin-=W) {
+            const int end=begin+W<T?begin+W:T;
+            if(begin==0) __bang_write_value(state,count,0.0f);
+            else __memcpy(state,owned+static_cast<long long>(begin/W-1)*count,count*sizeof(float),GDRAM2NRAM);
+            // Replay states before each token in the current window.
+            for(int t=begin;t<end;++t) {
+                const int row=(batch*T+t)*H+head;
+                __memcpy(replay+(t-begin)*count,state,count*sizeof(float),NRAM2NRAM);
+                load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
+                step(state,tmp,transposed,kf,vf,p,e,expf(g[row]),beta[row],K);
+            }
+            for(int t=end-1;t>=begin;--t) {
+                const int row=(batch*T+t)*H+head;
+                const float decay=expf(g[row]),b=beta[row];
+                load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
+                __memcpy(gb,grad+row*V+col,value_tile*sizeof(bfloat16_t),GDRAM2NRAM);
+                __bang_bfloat162float(dy,gb,value_tile);
+                __bang_mul_scalar(dy,dy,scale,value_tile);
+                sum_values(partial_q,tmp,state,dy,K);
+                outer(tmp,qf,dy,K);
+                __bang_add(adj,adj,tmp,count);
+                // R is the decayed pre-token state. Recompute the same FP32 residual.
+                __bang_mul_scalar(r,replay+(t-begin)*count,decay,count);
+                dot(p,tmp,transposed,r,kf,K);
+                __bang_sub(e,vf,p,value_tile);
+                dot(at_k,tmp,transposed,adj,kf,K);
+                __bang_mul_scalar(grad_v,at_k,b,value_tile);
+                __bang_float2bfloat16_rn(gb,grad_v,value_tile);
+                __memcpy(dv+row*V+col,gb,value_tile*sizeof(bfloat16_t),NRAM2GDRAM);
+                float grad_beta=0.0f;
+                for(int j=0;j<value_tile;++j) grad_beta+=e[j]*at_k[j];
+                __bang_mul_scalar(e,e,b,value_tile);
+                sum_values(partial_k,tmp,adj,e,K);
+                sum_values(key_tmp,tmp,r,grad_v,K);
+                __bang_sub(partial_k,partial_k,key_tmp,K);
+                outer(tmp,kf,grad_v,K);
+                __bang_sub(adj,adj,tmp,count);
+                __bang_mul(tmp,adj,r,count);
+                __bang_sumpool(key_tmp,tmp,K,value_tile,1,value_tile,1);
+                float grad_g=0.0f;
+                for(int j=0;j<K;++j) grad_g+=key_tmp[j];
+                __bang_mul_scalar(adj,adj,decay,count);
+                float *part=parts+(static_cast<long long>(row)*tiles+tile)*stride;
+                __memcpy(part,partial_q,K*sizeof(float),NRAM2GDRAM);
+                __memcpy(part+K,partial_k,K*sizeof(float),NRAM2GDRAM);
+                part[2*K]=grad_g;
+                part[2*K+1]=grad_beta;
+                __memcpy(state,replay+(t-begin)*count,count*sizeof(float),NRAM2NRAM);
+            }
+        }
+    }
+}
+
+__mlu_global__ void gdr_reduce(const float *parts,bfloat16_t *dq,bfloat16_t *dk,float *dg,float *dbeta,
+                               int rows,int tiles,int K) {
+    __nram__ float qsum[key_cap],ksum[key_cap],tmp[key_cap];
+    __nram__ bfloat16_t result[key_cap];
+    const int stride=2*K+32;
+    for(int row=taskId;row<rows;row+=taskDim) {
+        __bang_write_value(qsum,K,0.0f);__bang_write_value(ksum,K,0.0f);
+        float sg=0.0f,sb=0.0f;
+        for(int tile=0;tile<tiles;++tile) {
+            const float *p=parts+(static_cast<long long>(row)*tiles+tile)*stride;
+            __memcpy(tmp,p,K*sizeof(float),GDRAM2NRAM);__bang_add(qsum,qsum,tmp,K);
+            __memcpy(tmp,p+K,K*sizeof(float),GDRAM2NRAM);__bang_add(ksum,ksum,tmp,K);
+            sg+=p[2*K];sb+=p[2*K+1];
+        }
+        __bang_float2bfloat16_rn(result,qsum,K);
+        __memcpy(dq+row*K,result,K*sizeof(bfloat16_t),NRAM2GDRAM);
+        __bang_float2bfloat16_rn(result,ksum,K);
+        __memcpy(dk+row*K,result,K*sizeof(bfloat16_t),NRAM2GDRAM);
+        dg[row]=sg;dbeta[row]=sb;
+    }
+}
+}
+
+extern "C" cnrtRet_t gdr_backward_launch(const void *q,const void *k,const void *v,const float *g,
+    const float *beta,const void *grad,void *dq,void *dk,void *dv,float *dg,float *dbeta,
+    float *checkpoints,float *parts,int B,int T,int H,int K,int V,int W,float scale,
+    int blocks,cnrtQueue_t queue) {
+    const cnrtDim3_t dim={static_cast<unsigned>(blocks),1,1};
+    gdr_backward<<<dim,cnrtFuncTypeBlock,queue>>>(
+        static_cast<const bfloat16_t*>(q),static_cast<const bfloat16_t*>(k),static_cast<const bfloat16_t*>(v),g,beta,
+        static_cast<const bfloat16_t*>(grad),static_cast<bfloat16_t*>(dv),checkpoints,parts,B,T,H,K,V,W,scale);
+    cnrtRet_t rc=cnrtGetLastError();
+    if(rc!=cnrtSuccess)return rc;
+    gdr_reduce<<<dim,cnrtFuncTypeBlock,queue>>>(parts,static_cast<bfloat16_t*>(dq),static_cast<bfloat16_t*>(dk),dg,dbeta,B*T*H,V/value_tile,K);
+    return cnrtGetLastError();
+}

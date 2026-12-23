@@ -1,0 +1,37 @@
+{
+  "attributes": [],
+  "cpp_name": "BoolAnd",
+  "devices": [
+    "any"
+  ],
+  "dtypes": [
+    "bool"
+  ],
+  "functional_name": "bool_and",
+  "id": "infini.bool_and",
+  "limits": "Equal logical shapes. Broadcast views may have zero strides. Disjoint output storage.",
+  "output_aliasing": "disjoint",
+  "overload": "Tensor.out",
+  "rule": {
+    "header": "infini/ops/rules/bool_and_v1.h",
+    "symbol": "infini::ops::rules::bool_and",
+    "version": 1
+  },
+  "semantics": "Elementwise logical AND of Bool tensors.",
+  "strides": "nonnegative",
+  "tensors": [
+    {
+      "access": "read",
+      "name": "input"
+    },
+    {
+      "access": "read",
+      "name": "other"
+    },
+    {
+      "access": "write",
+      "name": "out"
+    }
+  ],
+  "version": 1
+}

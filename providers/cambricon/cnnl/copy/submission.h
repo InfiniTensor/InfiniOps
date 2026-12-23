@@ -35,7 +35,8 @@ public:
     cnnl::check<Strict>(cnnlGetCopyWorkspaceSize(handle_.get(), input_.get(), out_.get(),
                                                  &workspace_size_) == CNNL_STATUS_SUCCESS,
                         "cnnlGetCopyWorkspaceSize");
-    default_workspace_ = cnnl::allocate<Strict>(workspace_size_);
+    if constexpr (!Strict)
+      default_workspace_ = cnnl::allocate<false>(workspace_size_);
   }
 
   std::size_t workspace_size_in_bytes() const { return workspace_size_; }
@@ -46,12 +47,18 @@ public:
       return;
     cnnl::check<Strict>(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(queue)) == CNNL_STATUS_SUCCESS,
                         "cnnlSetQueue");
-    assert((!workspace || supplied_bytes >= workspace_size_) &&
-           "Cambricon Copy workspace is too small");
-    (void)supplied_bytes;
+    if constexpr (!Strict) {
+      if (!workspace) {
+        workspace = default_workspace_.get();
+        supplied_bytes = workspace_size_in_bytes();
+      }
+    }
+    cnnl::check<Strict>(!workspace_size_in_bytes() ||
+                            (workspace && supplied_bytes >= workspace_size_in_bytes()),
+                        "Cambricon Copy requires a sufficiently large workspace");
     cnnl::check<Strict>(cnnlCopy_v2(handle_.get(), input_.get(), input.data(), out_.get(),
                                    const_cast<void *>(out.data()),
-                                   workspace ? workspace : default_workspace_.get(),
+                                   workspace,
                                    workspace_size_) == CNNL_STATUS_SUCCESS, "cnnlCopy_v2");
   }
 

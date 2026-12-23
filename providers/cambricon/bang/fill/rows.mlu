@@ -1,0 +1,42 @@
+#include "../common/rows.mlu.h"
+#include "native/cambricon/ops/fill/kernel.mlu"
+
+namespace infini::ops::cambricon {
+template <class T> struct FillRows {
+  const T *device;
+  T value;
+  static constexpr std::size_t capacity = NRAM_MAX_SIZE / sizeof(T) / 64 * 64;
+  __mlu_device__ T *operator()(Rows, std::size_t, std::size_t, std::size_t n) {
+    auto *z = reinterpret_cast<T *>(fill_nram_buffer);
+    FillBuffer(z, n, device, value);
+    return z;
+  }
+};
+
+template <class Storage>
+void fill_rows(cnrtQueue_t queue, cnrtDim3_t grid, Rows rows,
+               const void *a, double value, void *out) {
+  using T = NativeScalarType<Storage>;
+  T converted{};
+  if (!a) {
+    if constexpr (std::is_same_v<T, __half> || std::is_same_v<T, __bang_bfloat16>)
+      converted = static_cast<T>(static_cast<float>(value));
+    else
+      converted = static_cast<T>(value);
+  }
+  launch_rows(queue, grid, rows, static_cast<T *>(out),
+              FillRows<T>{static_cast<const T *>(a), converted});
+}
+
+#define INSTANTIATE(T) template void fill_rows<T>(cnrtQueue_t, cnrtDim3_t, Rows, const void *a, double value, void *out)
+INSTANTIATE(Float16);
+INSTANTIATE(BFloat16);
+INSTANTIATE(float);
+INSTANTIATE(int16_t);
+INSTANTIATE(int32_t);
+INSTANTIATE(uint16_t);
+INSTANTIATE(uint32_t);
+INSTANTIATE(int8_t);
+INSTANTIATE(uint8_t);
+#undef INSTANTIATE
+} // namespace infini::ops::cambricon
