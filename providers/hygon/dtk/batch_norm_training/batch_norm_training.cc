@@ -1,4 +1,5 @@
 #include "../../../common/checked_create.h"
+#include "../../../common/workspace.h"
 #include <infini/ops/contracts/batch_norm_training.h>
 #include <infini/ops/contracts/batch_norm_backward_v2.h>
 #include <infini/rt/device_guard.h>
@@ -83,9 +84,14 @@ class Resources {
   }
   ~Resources() noexcept { release(); }
   Resources(const Resources &) = delete;
-  void validate(const Context &c) const {
-    if (!active(c) || c.device.index() != index_ || c.stream != stream_)
+  void validate(const Context &c, bool allow_rebind = false) {
+    if (!active(c) || c.device.index() != index_ || (!allow_rebind && c.stream != stream_))
       throw std::runtime_error("MIOpen BatchNorm plan requires its owning device and stream");
+    if (c.stream != stream_) {
+      check(miopenSetStream(handle_, reinterpret_cast<miopenAcceleratorQueue_t>(c.stream)),
+            "rebind MIOpen BatchNorm stream");
+      stream_ = c.stream;
+    }
   }
   miopenHandle_t handle() const { return handle_; }
   miopenTensorDescriptor_t x() const { return x_; }
@@ -121,21 +127,48 @@ class ForwardPlan final : public sdk::Kernel<Forward> {
 };
 class BackwardPlan final : public sdk::Kernel<Backward> {
  public:
-  BackwardPlan(const Context &c, const Backward::Args &a) : r_(c, a.input) {}
+  BackwardPlan(const Context &c, const Backward::Args &a)
+      : r_(c, a.input), bytes_(sizeof(float) * a.input.size(1) *
+                                (!a.weight + !a.grad_weight + !a.grad_bias)) {}
   bool capture_safe() const override { return false; }
+  std::size_t workspace_size_in_bytes() const override { return bytes_; }
   void execute(const Context &c, const Backward::Args &a, const Backward::Attrs &v) override {
-    r_.validate(c); const float one=1, zero=0;
+    const float one=1, zero=0;
+    auto view = [](const std::optional<Tensor> &t) { return t ? &*t : nullptr; };
+    provider_detail::check_workspace(c, bytes_, alignof(float),
+        {&a.input, &a.grad_out, &a.saved_mean, &a.saved_invstd, view(a.weight),
+         &*a.grad_input, view(a.grad_weight), view(a.grad_bias)});
+    r_.validate(c, bytes_ != 0);
+    // MIOpen requires all channel vectors. Use separate caller-owned slices
+    // for missing ones, with gamma=1 initialized on the submission stream.
+    auto *next = static_cast<float *>(c.workspace);
+    const auto channels = a.input.size(1);
+    auto slice = [&] { auto *p = next; next += channels; return p; };
+    const void *weight = a.weight ? a.weight->data() : next;
+    if (!a.weight && hipMemsetD32Async(slice(), 0x3f800000, channels,
+                                       static_cast<hipStream_t>(c.stream)) != hipSuccess)
+      throw std::runtime_error("initialize MIOpen BatchNorm unit weight");
+    void *dw = a.grad_weight ? writable(*a.grad_weight) : slice();
+    void *db = a.grad_bias ? writable(*a.grad_bias) : slice();
     check_submission(miopenBatchNormalizationBackward(r_.handle(), miopenBNSpatial, &one, &zero, &one, &zero,
       r_.x(), a.input.data(), r_.x(), a.grad_out.data(), r_.x(), writable(*a.grad_input), r_.bn(),
-      a.weight->data(), writable(*a.grad_weight), writable(*a.grad_bias), *v.epsilon,
+      weight, dw, db, *v.epsilon,
       a.saved_mean.data(), a.saved_invstd.data()), c, "submit MIOpen BN backward");
   }
- private: Resources r_;
+ private:
+  Resources r_;
+  std::size_t bytes_;
 };
 bool vendor_backward(const Context &c, const Backward::Args &a, const Backward::Attrs &v) {
-  return a.weight && a.grad_input && a.grad_weight && a.grad_bias && v.epsilon && *v.epsilon == 1e-5 &&
-         tensors(c, {&a.input, &a.grad_out, &a.saved_mean, &a.saved_invstd, &*a.weight,
-                     &*a.grad_input, &*a.grad_weight, &*a.grad_bias});
+#ifndef INFINIOPS_BN_STRIDED_BACKWARD
+  if (!a.weight || !a.grad_weight || !a.grad_bias) return false;
+#endif
+  // Do not allocate a full NCHW scratch output for parameter-only gradients.
+  return a.grad_input && v.epsilon && *v.epsilon == 1e-5 &&
+         tensors(c, {&a.input, &a.grad_out, &a.saved_mean, &a.saved_invstd, &*a.grad_input}) &&
+         (!a.weight || a.weight->IsContiguous()) &&
+         (!a.grad_weight || a.grad_weight->IsContiguous()) &&
+         (!a.grad_bias || a.grad_bias->IsContiguous());
 }
 
 #ifdef INFINIOPS_BN_STRIDED_BACKWARD
