@@ -1,6 +1,6 @@
 {
   "contract": "infini.gemm@2:Matrix.Matrix.out",
-  "external_driver": "nvidia.gemm_v2",
+  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases", "context_setup": "testing::provide_nvidia_test_workspace"},
   "cases": [
     {"name":"fp16_disallow", "a":{"shape":[2,2],"dtype":"float16","values":[1,2,3,4]}, "b":{"shape":[2,2],"dtype":"float16","values":[1,0,0,1]}, "y":{"shape":[2,2],"dtype":"float16","values":[0,0,0,0],"expected":[1,2,3,4],"atol":0}, "attributes":{"allow_reduced_precision_reduction":false}},
     {"name":"fp16_allow", "a":{"shape":[2,2],"dtype":"float16","values":[1,2,3,4]}, "b":{"shape":[2,2],"dtype":"float16","values":[1,0,0,1]}, "y":{"shape":[2,2],"dtype":"float16","values":[0,0,0,0],"expected":[1,2,3,4],"atol":0}, "attributes":{"allow_reduced_precision_reduction":true}},

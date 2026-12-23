@@ -1,6 +1,6 @@
 {
   "contract": "infini.attention_paged_decode_cpu_control@1:HostControl.ReadOnly.Paged.out",
-  "external_driver": "ascend_atb_paged_attention.cpu_control",
+  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases", "context_setup": "testing::provide_nvidia_test_workspace"},
   "cases": [
     {
       "name": "host_controls_select_used_page_only",
@@ -8,9 +8,29 @@
       "k_cache": {"shape": [2, 2, 1, 1], "dtype": "float32", "values": [0, 0, 0, 0]},
       "v_cache": {"shape": [2, 2, 1, 1], "dtype": "float32", "values": [1, 2, 3, 4]},
       "out": {"shape": [1, 1, 1, 1], "dtype": "float32", "values": [0], "expected": [3]},
-      "cache_seqlens": {"shape": [1], "dtype": "int32", "values": [1]},
-      "block_table": {"shape": [1, 2], "dtype": "int32", "values": [1, -1]},
+      "cache_seqlens": {"placement": "host", "shape": [1], "dtype": "int32", "values": [1]},
+      "block_table": {"placement": "host", "shape": [1, 2], "dtype": "int32", "values": [1, -1]},
       "attributes": {"logical_kv_upper_bound": 4, "softmax_scale": 1}
+    },
+    {
+      "name": "used_page_64",
+      "q": {"shape": [1, 1, 40, 128], "dtype": "bfloat16", "values": {"count": 5120, "fill": 0, "updates": []}},
+      "k_cache": {"shape": [2, 64, 8, 128], "dtype": "bfloat16", "values": {"count": 131072, "fill": 0, "updates": []}},
+      "v_cache": {"shape": [2, 64, 8, 128], "dtype": "bfloat16", "values": {"count": 131072, "fill": 7, "updates": [[65536, 1], [65664, 2], [65792, 3], [65920, 4], [66048, 5], [66176, 6], [66304, 7], [66432, 8], [66560, 3], [66688, 4], [66816, 5], [66944, 6], [67072, 7], [67200, 8], [67328, 9], [67456, 10]]}},
+      "out": {"shape": [1, 1, 40, 128], "dtype": "bfloat16", "values": {"count": 5120, "fill": -37, "updates": []}, "expected": {"count": 5120, "fill": 7, "updates": [[0, 2], [128, 2], [256, 2], [384, 2], [512, 2], [640, 3], [768, 3], [896, 3], [1024, 3], [1152, 3], [1280, 4], [1408, 4], [1536, 4], [1664, 4], [1792, 4], [1920, 5], [2048, 5], [2176, 5], [2304, 5], [2432, 5], [2560, 6], [2688, 6], [2816, 6], [2944, 6], [3072, 6], [3200, 7], [3328, 7], [3456, 7], [3584, 7], [3712, 7], [3840, 8], [3968, 8], [4096, 8], [4224, 8], [4352, 8], [4480, 9], [4608, 9], [4736, 9], [4864, 9], [4992, 9]]}},
+      "cache_seqlens": {"shape": [1], "dtype": "int32", "placement": "host", "values": [2]},
+      "block_table": {"shape": [1, 2], "dtype": "int32", "placement": "host", "values": [1, -1]},
+      "attributes": {"logical_kv_upper_bound": 128, "softmax_scale": 1}
+    },
+    {
+      "name": "used_page_256",
+      "q": {"shape": [1, 1, 40, 128], "dtype": "bfloat16", "values": {"count": 5120, "fill": 0, "updates": []}},
+      "k_cache": {"shape": [2, 256, 8, 128], "dtype": "bfloat16", "values": {"count": 524288, "fill": 0, "updates": []}},
+      "v_cache": {"shape": [2, 256, 8, 128], "dtype": "bfloat16", "values": {"count": 524288, "fill": 7, "updates": [[262144, 1], [262272, 2], [262400, 3], [262528, 4], [262656, 5], [262784, 6], [262912, 7], [263040, 8], [263168, 3], [263296, 4], [263424, 5], [263552, 6], [263680, 7], [263808, 8], [263936, 9], [264064, 10]]}},
+      "out": {"shape": [1, 1, 40, 128], "dtype": "bfloat16", "values": {"count": 5120, "fill": -37, "updates": []}, "expected": {"count": 5120, "fill": 7, "updates": [[0, 2], [128, 2], [256, 2], [384, 2], [512, 2], [640, 3], [768, 3], [896, 3], [1024, 3], [1152, 3], [1280, 4], [1408, 4], [1536, 4], [1664, 4], [1792, 4], [1920, 5], [2048, 5], [2176, 5], [2304, 5], [2432, 5], [2560, 6], [2688, 6], [2816, 6], [2944, 6], [3072, 6], [3200, 7], [3328, 7], [3456, 7], [3584, 7], [3712, 7], [3840, 8], [3968, 8], [4096, 8], [4224, 8], [4352, 8], [4480, 9], [4608, 9], [4736, 9], [4864, 9], [4992, 9]]}},
+      "cache_seqlens": {"shape": [1], "dtype": "int32", "placement": "host", "values": [2]},
+      "block_table": {"shape": [1, 2], "dtype": "int32", "placement": "host", "values": [1, -1]},
+      "attributes": {"logical_kv_upper_bound": 512, "softmax_scale": 1}
     }
   ]
 }
