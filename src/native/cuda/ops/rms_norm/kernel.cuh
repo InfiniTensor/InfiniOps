@@ -59,6 +59,41 @@ __global__ void RmsNormKernel(TData* __restrict__ y, int64_t stride_y_batch,
   }
 }
 
+// Requires 32-lane synchronized shuffles. Launch four rows per block.
+template <Device::Type kDev, typename TData, typename TWeight>
+__global__ void RmsNormRows128Kernel(
+    TData* __restrict__ y, int64_t stride_y_batch, int64_t stride_y_nhead,
+    const TData* __restrict__ x, int64_t stride_x_batch, int64_t stride_x_nhead,
+    const TWeight* __restrict__ w, size_t nhead, size_t rows, float epsilon) {
+  constexpr unsigned kWarp = 32;
+  constexpr unsigned kRows = 4;
+  const size_t row = size_t(blockIdx.x) * kRows + threadIdx.x / kWarp;
+  if (row >= rows) return;
+  const unsigned lane = threadIdx.x % kWarp;
+  const size_t batch = row / nhead;
+  const size_t head = row % nhead;
+  const auto* src = x + batch * stride_x_batch + head * stride_x_nhead;
+  auto* dst = y + batch * stride_y_batch + head * stride_y_nhead;
+  float values[4];
+  float sum = 0.0f;
+#pragma unroll
+  for (unsigned i = 0; i < 4; ++i) {
+    values[i] = Caster<kDev>::template Cast<float>(src[lane + i * kWarp]);
+    sum += values[i] * values[i];
+  }
+#pragma unroll
+  for (unsigned offset = 16; offset; offset >>= 1)
+    sum += __shfl_down_sync(0xffffffffu, sum, offset, 32);
+  const float inv =
+      rsqrtf(__shfl_sync(0xffffffffu, sum, 0, 32) / 128.0f + epsilon);
+#pragma unroll
+  for (unsigned i = 0; i < 4; ++i) {
+    const auto column = lane + i * kWarp;
+    const float weight = Caster<kDev>::template Cast<float>(w[column]);
+    dst[column] = Caster<kDev>::template Cast<TData>(values[i] * weight * inv);
+  }
+}
+
 }  // namespace infini::ops
 
 #endif

@@ -11,6 +11,7 @@ from tests.utils import Payload, empty_strided, get_stream, randn_strided
     (
         ((1, 64), (64,), None, None, None),
         ((2, 128), (128,), None, None, None),
+        ((3, 8, 128), (128,), None, None, None),
         ((4, 48, 64), (64,), None, None, None),
         ((2, 4, 2048), (2048,), None, None, None),
         ((1, 64), (64,), (64, 1), (1,), (64, 1)),
@@ -212,6 +213,63 @@ def test_rms_norm_qkv_slice(
             torch.testing.assert_close(
                 actual_backing[:, -128:], expected_backing[:, -128:], rtol=0, atol=0
             )
+
+
+@pytest.mark.parametrize(
+    "rows, heads",
+    (
+        (1, 1),
+        (3, 1),
+        (4, 1),
+        (5, 1),
+        (16, 8),
+        (64, 32),
+        (127, 1),
+        (128, 1),
+        (129, 1),
+        (128, 4),
+    ),
+)
+@pytest.mark.parametrize(
+    "dtype, weight_dtype",
+    (
+        (torch.float16, torch.float16),
+        (torch.float16, torch.float32),
+        (torch.bfloat16, torch.bfloat16),
+    ),
+)
+def test_rms_norm_moore_rows128(
+    rows, heads, dtype, weight_dtype, device, implementation_index
+):
+    if device != "musa" or implementation_index != 0:
+        pytest.skip("Moore native RMSNorm specialization")
+
+    # Offset views with multiple heads exercise both row strides.
+    shape = (rows, 128) if heads == 1 else (rows // heads, heads, 128)
+    width = heads * 128
+    source = torch.randn(rows // heads, 3 * width, dtype=dtype)
+    weight = torch.randn(128, dtype=weight_dtype)
+    expected = _torch_rms_norm(
+        source[:, width : 2 * width].reshape(shape).float(), weight.float()
+    ).to(dtype)
+    stream = torch.musa.Stream()
+
+    with torch.musa.stream(stream):
+        storage = source.to(device)
+        x = storage[:, width : 2 * width].view(shape)
+        backing = torch.full(
+            (rows // heads, width + 32), -123.0, dtype=x.dtype, device=device
+        )
+        out = backing[:, 16:-16].view(shape)
+        _rms_norm(
+            x, weight.to(device), out=out, implementation_index=implementation_index
+        )
+
+    stream.synchronize()
+    torch.testing.assert_close(out.cpu(), expected, rtol=1e-2, atol=1e-2)
+    torch.testing.assert_close(storage.cpu(), source, rtol=0, atol=0)
+    actual = backing.cpu()
+    assert (actual[:, :16] == -123).all() and (actual[:, -16:] == -123).all()
 
 
 def test_rms_norm_strided_npu_stream(device, implementation_index):

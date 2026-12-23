@@ -3,9 +3,13 @@
 #include <tvm/ffi/container/array.h>
 
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 
 #include "linked/tvm_ffi/moore/mate.h"
+#include "linked/tvm_ffi/moore/prepared_tensor_pool.h"
+#include "native/cuda/moore/mudnn_utils.h"
+#include "native/cuda/moore/runtime_.h"
 #include "torch/moore/c10.h"
 #include "torch/tensor_.h"
 
@@ -43,12 +47,61 @@ void CallCombine(mate::MateFmhaRuntime& runtime,
 }  // namespace
 
 struct Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::MateState {
-  linked::tvm_ffi::moore::MateFmhaRuntime runtime_;
+  using Pool = mate::detail::PreparedTensorPool;
+  struct Plan {
+    mate::MateFmhaRuntime runtime;
+    Pool::Layout layout;
+    std::shared_ptr<const detail::CacheKey> key;
+  };
+  // InfiniLM runs an eager forward immediately before recording on the
+  // same worker. Keep a bounded, non-owning reference to its last plan.
+  inline static thread_local std::weak_ptr<Plan> recent;
+  explicit MateState(std::shared_ptr<Plan> p = std::make_shared<Plan>())
+      : plan(std::move(p)) {}
+  const std::shared_ptr<Plan> plan;
   std::optional<at::Tensor> scalar_cache_seqlens_;
   std::optional<at::Tensor> internal_lse_;
+  Pool scratch_;
 };
 
 Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::~Operator() = default;
+
+bool Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::capture_safe()
+    const {
+  std::lock_guard lock{runtime_mutex_};
+  return prepared_;
+}
+
+bool Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::PrepareCapture(
+    const HostInputLookup&) {
+  std::lock_guard lock{runtime_mutex_};
+  if (prepared_) return true;
+  auto plan = MateState::recent.lock();
+  if (!key_ || !plan || !std::equal_to<detail::CacheKey>{}(*key_, *plan->key))
+    return false;
+
+  // No model input is touched here. Only allocate the graph's private buffers.
+  const auto stream = c10::musa::getCurrentMUSAStream(device_index_);
+  const C10<Device::Type::kMoore>::StreamGuard guard{stream};
+  using Backend = Runtime<Device::Type::kMoore>;
+  if (!moore::CanWarmup(stream.stream())) return false;
+  auto next = std::make_shared<MateState>(plan);
+  if (!next->scratch_.Prepare(plan->layout, plan->runtime.Allocator()))
+    return false;
+  if (!has_softmax_lse_) {
+    next->internal_lse_ = at::empty(
+        {static_cast<int64_t>(q_shape_[0]), static_cast<int64_t>(q_shape_[2]),
+         1},
+        at::TensorOptions().dtype(at::kFloat).device(stream.device()));
+  }
+  // The allocator may reuse blocks from its current stream. Finish any
+  // pending work there before the recording stream can use these blocks.
+  if (Backend::StreamSynchronize(stream.stream()) != Backend::kSuccess)
+    return false;
+  state_ = std::move(next);
+  prepared_ = true;
+  return true;
+}
 
 void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::operator()(
     const Tensor q, Tensor k_cache, Tensor v_cache,
@@ -183,7 +236,7 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
   const auto max_seqlen_q = static_cast<int>(q_shape_[1]);
   const auto pack_gqa = q_shape_[2] != k_cache_shape_[2];
 
-  if (state.runtime_.Forward().Entry() == nullptr) {
+  if (state.plan->runtime.Forward().Entry() == nullptr) {
     py::gil_scoped_acquire gil;
     try {
       mate::detail::ModuleRecorder recorder;
@@ -221,7 +274,7 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
           py::arg("lse") = at_lse, py::arg("out") = at_out,
           py::arg("cp_world_size") = 1, py::arg("cp_rank") = 0,
           py::arg("cp_tot_seqused_k") = py::none(), py::arg("only_qv") = false);
-      state.runtime_.Load(recorder.ForwardName(), recorder.CombineName());
+      state.plan->runtime.Load(recorder.ForwardName(), recorder.CombineName());
     } catch (const py::error_already_set& error) {
       TORCH_CHECK(false, "MATE flash_attn_with_kvcache bootstrap failed: ",
                   error.what());
@@ -268,11 +321,21 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
                    : OptionalTensorView{};
       };
 
-  const mate::detail::TvmAllocatorGuard allocator_guard{
-      state.runtime_.Allocator()};
+  auto allocator = state.plan->runtime.Allocator();
+  std::optional<mate::detail::PreparedTensorPool::Scope> prepared_scope;
+  const bool record = key_ && !prepared_ && !state.plan->key;
+  if (record) state.plan->layout.reset();
+  if (record || prepared_) {
+    prepared_scope.emplace(state.scratch_, allocator,
+                           record ? &state.plan->layout : nullptr);
+    if (!prepared_scope->active())
+      moore::Fail("MATE scratch allocator initialization", -1);
+    allocator = &mate::detail::PreparedTensorPool::Allocate;
+  }
+  const mate::detail::TvmAllocatorGuard allocator_guard{allocator};
 
   auto result = tvm::ffi::Function::InvokeExternC(
-      nullptr, state.runtime_.Forward().Entry(),
+      nullptr, state.plan->runtime.Forward().Entry(),
       tvm::ffi::TensorView(dl_q.Get()), tvm::ffi::TensorView(dl_k_cache.Get()),
       tvm::ffi::TensorView(dl_v_cache.Get()), optional_view(dl_k),
       optional_view(dl_v), OptionalTensorView{}, OptionalTensorView{},
@@ -295,8 +358,13 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16>::Run(
   const auto accumulators =
       outputs[0].cast<tvm::ffi::Array<tvm::ffi::Tensor>>();
   const auto actual_num_splits = outputs[1].cast<int>();
-  CallCombine(state.runtime_, dl_out, dl_lse, accumulators, max_seqlen_q,
+  CallCombine(state.plan->runtime, dl_out, dl_lse, accumulators, max_seqlen_q,
               actual_num_splits);
+  // Publish only after both the forward and the optional split-KV combine.
+  if (key_ && !prepared_) {
+    if (record) state.plan->key = key_;
+    MateState::recent = state.plan;
+  }
 }
 
 }  // namespace infini::ops

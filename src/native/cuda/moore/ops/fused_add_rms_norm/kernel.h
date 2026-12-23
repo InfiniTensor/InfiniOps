@@ -17,6 +17,7 @@ template <>
 class Operator<FusedAddRmsNorm, Device::Type::kMoore>
     : public CudaFusedAddRmsNorm<Runtime<Device::Type::kMoore>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaFusedAddRmsNorm<Runtime<Device::Type::kMoore>>::CudaFusedAddRmsNorm;
 };
 

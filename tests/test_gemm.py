@@ -68,7 +68,23 @@ def test_gemm(
     if device == "mlu" and dtype == torch.bfloat16:
         pytest.skip("`bfloat16` is not supported by `cnnlBatchMatMulEx`")
 
-    if implementation_index == 1 and dtype in (torch.float16, torch.bfloat16):
+    if device == "musa" and implementation_index == 1:
+        if (
+            dtype != torch.bfloat16
+            or len(a_shape) != 2
+            or trans_a
+            or trans_b
+            or alpha != 1
+            or (a_strides is not None and a_strides != (a_shape[1], 1))
+            or (y_strides is not None and y_strides != (y_shape[1], 1))
+        ):
+            pytest.skip("muDNN GEMM requires dense 2D BF16 inputs and unit alpha")
+
+    if (
+        device == "cuda"
+        and implementation_index == 1
+        and dtype in (torch.float16, torch.bfloat16)
+    ):
         pytest.skip("cuBLASLt half-precision exceeds current tolerances")
 
     if (
@@ -126,6 +142,40 @@ def test_gemm(
         rtol=rtol,
         atol=atol,
     )
+
+
+@pytest.mark.smoke
+def test_moore_gemm_explicit_provider(device, implementation_index):
+    if device != "musa" or implementation_index not in (0, 1):
+        pytest.skip("Requires a native Moore GEMM implementation")
+
+    a = torch.randn((32, 128), dtype=torch.bfloat16)
+    weight = torch.randn((64, 128), dtype=torch.bfloat16)
+    expected = (a.float() @ weight.float().T).bfloat16()
+    stream = torch.musa.Stream()
+    with torch.musa.stream(stream):
+        x, w = a.to(device), weight.to(device).T
+        out = torch.empty((32, 64), device=device, dtype=a.dtype)
+        _gemm(x, w, None, 1.0, 0.0, False, False, out, implementation_index)
+        torch.testing.assert_close(out.cpu(), expected, rtol=1e-2, atol=1e-2)
+
+
+@pytest.mark.smoke
+@pytest.mark.parametrize("case", ["fp32", "alpha", "transpose", "strided", "batched"])
+def test_mudnn_rejects_unsupported_gemm(device, implementation_index, case):
+    if device != "musa" or implementation_index != 1:
+        pytest.skip("Requires Moore muDNN GEMM")
+
+    dtype = torch.float32 if case == "fp32" else torch.bfloat16
+    shape = (2, 32, 32) if case == "batched" else (32, 32)
+    a = torch.ones(shape, device=device, dtype=dtype)
+    b = torch.ones_like(a)
+    out = torch.zeros_like(a)
+    if case == "strided":
+        a = torch.ones((32, 64), device=device, dtype=dtype)[:, ::2]
+    alpha = 0.5 if case == "alpha" else 1.0
+    with pytest.raises(ValueError, match="does not support these parameters"):
+        _gemm(a, b, None, alpha, 0.0, case == "transpose", False, out, 1)
 
 
 def _gemm(a, b, c, alpha, beta, trans_a, trans_b, y, implementation_index=0):

@@ -14,6 +14,7 @@ template <>
 class Operator<Embedding, Device::Type::kMoore>
     : public CudaEmbedding<Runtime<Device::Type::kMoore>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaEmbedding<Runtime<Device::Type::kMoore>>::CudaEmbedding;
 };
 
