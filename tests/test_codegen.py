@@ -30,7 +30,7 @@ class ContractTests(unittest.TestCase):
         original = json.dumps(case)
         probes = variants.additional_cases(spec, [case])
         self.assertEqual(json.dumps(case), original)
-        self.assertEqual(len({x["name"] for x in probes}), 4)
+        self.assertEqual({x["x"]["dtype"] for x in probes}, {"float16", "bfloat16"})
         for probe in probes:
             self.assertEqual(probe["x"]["dtype"], probe["y"]["dtype"])
             self.assertEqual(probe["y"]["expected"], [2, 4])
@@ -41,25 +41,25 @@ class ContractTests(unittest.TestCase):
 
     def test_rounded_oracle_cannot_certify_a_wider_result(self):
         variants = module("dtype_variants")
-        spec = {"dtypes": ["float32", "float64"],
+        spec = {"dtypes": ["float32", "float64", "int32"],
                 "tensors": [{"name": "x", "access": "read"}, {"name": "out", "access": "write"}]}
         # 4097 squared rounds to 16785408 in FP32. The FP64 answer is 16785409.
         case = {"name": "square", "attributes": {}, "x": {"shape": [1], "values": [4097]},
                 "out": {"shape": [1], "values": [0], "expected": [16785408], "atol": 0}}
         self.assertEqual(variants.additional_cases(spec, [case]), [])
 
-    def test_dtype_probes_do_not_fake_integer_results(self):
+    def test_integer_probe_requires_integer_reference(self):
         variants = module("dtype_variants")
-        spec = {"dtypes": ["float32", "uint8"],
-                "tensors": [{"name": "out", "access": "write"}],
-                "attributes": [{"name": "scalar", "default": 3.99999999}]}
-        case = {"name": "fill", "attributes": {},
-                "out": {"shape": [1], "values": [-37], "expected": [4]}}
+        spec = {"dtypes": ["float32", "int32", "uint8"],
+                "tensors": [{"name": "out", "access": "write"}]}
+        case = {"name": "fill", "out": {"shape": [1], "values": [-37], "expected": [1]}}
         self.assertEqual(variants.additional_cases(spec, [case]), [])
-        case["attributes"]["scalar"] = 1
-        case["out"]["expected"] = [1]
-        out = variants.additional_cases(spec, [case])[0]["out"]
-        self.assertNotEqual(out["values"], out["expected"])
+        case["out"].update(dtype="int32", storage="integer")
+        probe, = variants.additional_cases(spec, [case])
+        self.assertEqual(probe["out"]["dtype"], "uint8")
+        self.assertNotEqual(probe["out"]["values"], probe["out"]["expected"])
+        spec["attributes"] = [{"name": "scalar", "default": 3.99999999}]
+        self.assertEqual(variants.additional_cases(spec, [case]), [])
 
     def test_dtype_probes_keep_mixed_state_and_index_types(self):
         variants = module("dtype_variants")
@@ -214,7 +214,7 @@ class ContractTests(unittest.TestCase):
     def test_generator_response_files_preserve_paths_and_output(self):
         fixtures = ROOT / "tests/fixtures/new_operator"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "外部 provider"
+            root = Path(directory) / "澶栭儴 provider"
             root.mkdir()
             fixture_names = ("mul.json", "mul_suite.json", "mul.cc")
             for name in fixture_names:

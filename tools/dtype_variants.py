@@ -86,16 +86,14 @@ def _convert(item, dtype, access, domain):
     check_tensor(item, access != "read", domain)
 
 
-def _exact_integer_scalars(spec, case, old):
-    # The original float oracle may already have rounded a scalar across an
-    # integer boundary. This also applies to omitted default arguments.
+def _fractional_scalar(spec, case):
+    # Scalar casts may change rounding behavior for another integer width.
     for group in ("attributes", "invocation"):
         for field in spec.get(group, ()):
             value = case.get(group, {}).get(field["name"], field["default"])
-            if isinstance(value, (int, float)) and (
-                    int(value) != value or _number(value, old) != value):
-                return False
-    return True
+            if isinstance(value, float) and not value.is_integer():
+                return True
+    return False
 
 
 def _groups(items):
@@ -148,15 +146,16 @@ def additional_cases(spec, cases):
                 if old not in INTEGER_WIDTHS and target not in INTEGER_WIDTHS and (
                         target == "float64" or old in ("float16", "bfloat16")):
                     continue
-                if old in INTEGER_WIDTHS and target not in INTEGER_WIDTHS:
+                # Even a small, integral float golden can hide rounding
+                # in intermediate values. Require a separate integer fixture.
+                if (old in INTEGER_WIDTHS) != (target in INTEGER_WIDTHS):
+                    continue
+                if not mixed and target in INTEGER_WIDTHS and _fractional_scalar(spec, original):
                     continue
                 if mixed and old in INTEGER_WIDTHS and min(INTEGER_WIDTHS[old], INTEGER_WIDTHS[target]) < 32:
                     continue
                 case = copy.deepcopy(original)
                 try:
-                    if target in INTEGER_WIDTHS and old not in INTEGER_WIDTHS:
-                        if mixed or not _exact_integer_scalars(spec, original, old):
-                            continue
                     for field, item in _entries(spec, case):
                         if field["name"] in nameset and _dtype(item) == old:
                             _convert(item, target, field["access"], domain)
