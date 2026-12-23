@@ -43,10 +43,9 @@ public:
         input.dtype() != DataType::kFloat32)
       return false;
     if (input.dtype() == DataType::kBFloat16) {
-      cudaDeviceProp properties{};
-      if (cudaGetDeviceProperties(&properties, input.device().index()) !=
-              cudaSuccess ||
-          properties.major < 8)
+      int major = 0;
+      if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor,
+                                 input.device().index()) != cudaSuccess || major < 8)
         return false;
     }
     const auto rank = input.shape().size();

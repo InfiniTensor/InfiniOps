@@ -145,9 +145,10 @@ Submission::Submission(const Tensor &input, const Tensor &weight, const std::opt
                        std::int64_t groups)
     : dtype_(out.dtype()), output_size_(out.numel()), spatial_dims_(input.ndim() - 2),
       groups_(groups), has_bias_(bias.has_value()), block_size_(128) {
-  cudaDeviceProp property{};
-  if (cudaGetDeviceProperties(&property, out.device().index()) == cudaSuccess)
-    block_size_ = block_size(property.maxThreadsPerBlock);
+  int max_threads = 0;
+  if (cudaDeviceGetAttribute(&max_threads, cudaDevAttrMaxThreadsPerBlock,
+                             out.device().index()) == cudaSuccess)
+    block_size_ = block_size(max_threads);
   for (std::size_t d = 0; d < spatial_dims_; ++d)
     kernel_elements_ *= weight.size(d + 2);
 
