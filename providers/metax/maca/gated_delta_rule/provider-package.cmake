@@ -5,6 +5,7 @@ infiniops_add_provider_package(NAME metax_maca_gated_delta_rule ROOT "${CMAKE_CU
   REQUIRES_CONTRACTS sequence/gated_delta_rule sequence/gated_delta_rule_backward
   PRIVATE_HEADERS ../../../common/cuda_style/gated_delta_rule/geometry.h
     ../../../common/cuda_style/gated_delta_rule/plan.h
+    ../../../common/gated_delta_workspace.h ../../../common/workspace.h
     ../../../common/cuda_style/gated_delta_rule/scan.cuh
   SOURCES provider.cc submission.cc LANGUAGES CXX CUDA_RUNTIME maca
   LINK_LIBRARIES InfiniRT::BackendRuntime)

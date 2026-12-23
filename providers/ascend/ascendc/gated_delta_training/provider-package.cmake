@@ -29,7 +29,12 @@ ExternalProject_Add(infiniops_ascend_gdr_device_build
     "CPLUS_INCLUDE_PATH=${_gdr_cxx_includes}"
     "${CMAKE_COMMAND}" --build <BINARY_DIR> --target gated_delta_training
   BUILD_BYPRODUCTS "${_gdr_archive}" ${_gdr_launchers}
-  BUILD_ALWAYS TRUE INSTALL_COMMAND "")
+  INSTALL_COMMAND "")
+# CANN consumes intermediate objects during linking. Re-enter the nested
+# build only if one of its actual device inputs changed.
+ExternalProject_Add_Step(infiniops_ascend_gdr_device_build device_inputs
+  DEPENDEES patch DEPENDERS configure
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/device/CMakeLists.txt" "${CMAKE_CURRENT_LIST_DIR}/device/device.cpp" "${CMAKE_CURRENT_LIST_DIR}/device/history_capacity.h")
 add_library(infiniops_ascend_gdr_device STATIC IMPORTED)
 set_target_properties(infiniops_ascend_gdr_device PROPERTIES IMPORTED_LOCATION "${_gdr_archive}")
 add_dependencies(infiniops_ascend_gdr_device infiniops_ascend_gdr_device_build)
@@ -40,6 +45,7 @@ endforeach()
 infiniops_add_provider_package(NAME ascend_ascendc_gated_delta_training
   ROOT "${CMAKE_CURRENT_LIST_DIR}" LANGUAGES CXX SOURCES provider.cc
   PRIVATE_HEADERS device/CMakeLists.txt device/device.cpp device/history_capacity.h
+    ../../../common/gated_delta_workspace.h ../../../common/workspace.h
   REQUIRES_CONTRACTS sequence/gated_delta_rule sequence/gated_delta_rule_backward
   INCLUDE_DIRS "${_gdr_include}" "${_gdr_toolkit}/include"
   LINK_LIBRARIES ${_gdr_libraries})
