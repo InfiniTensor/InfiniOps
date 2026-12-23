@@ -100,11 +100,30 @@ build-example/infiniops_shared_suites --device cpu --provider example_native.cpu
 
 ### 先定义什么，再实现什么
 
-以 Square 为例，先写一份 `contracts/arithmetic/square.json` 就能定义算子。它声明输入 `input`、
-输出 `out`、允许的类型、别名、布局和计算语义。这里的 `"rule": "unary_pointwise_v1"`
-复用一元逐元素规则，检查两个张量的形状和类型相同、存储范围合法、输出内部不重叠等关系。
-因此声明允许 FP32、FP64 时，FP32 输入配 FP64 输出仍然非法。生成器在计算契约身份前
-展开简写，已有长格式仍有效。采用简写时，文件 `infini/ops/rules/<name>_v<N>.h`
+先用一份 `contracts/arithmetic/square.json` 说明算子做什么、允许哪些数据类型和限制。
+
+```json
+{
+  "id": "example.square",
+  "version": 1,
+  "elementwise": "unary",
+  "dtypes": ["float32", "float64"],
+  "semantics": "Multiply each element by itself.",
+  "limits": "Input and output shapes match. No overlapping outputs."
+}
+```
+
+- `unary` 使用 `input → out`，输入输出形状和类型相同。
+- `binary` 使用 `input, other → out`，按尾维广播，三个张量的类型相同。
+- 两者都允许非负步长，默认输出和输入不重叠，允许任意设备声明实现。形状和存储检查由生成器绑定。
+  例如上述 Square 接受 FP32 和 FP64，但拒绝 FP32 输入配 FP64 输出。
+- 从 ID 末段推导函数名和类名，例如 `my_product` 生成 `my_product` 和 `MyProduct`。
+  如需保留缩写可指定 `cpp_name`。允许精确原位时显式写 `"output_aliasing": "disjoint_or_exact_input"`。
+- 自定义参数、混合类型或多输出用完整声明。不要把 `elementwise` 与 `rule`、参数或重载混用。
+  口头语义及 `limits` 供人阅读，机器可检查的关系来自选定规则。
+
+完整声明可写 `"rule": "unary_pointwise_v1"` 或完整引用。生成器在计算契约身份前
+展开简写，已有长格式仍有效。采用规则简写时，文件 `infini/ops/rules/<name>_v<N>.h`
 必须提供函数 `infini::ops::rules::<name><N>`。自定义符号或路径沿用完整的
 `header`、`symbol`、`version`。只有出现现有规则不能表达的新关系时才新增规则头。
 

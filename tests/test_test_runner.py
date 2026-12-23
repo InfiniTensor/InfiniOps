@@ -89,13 +89,27 @@ class TestRunner(unittest.TestCase):
 
     def test_short_rule_is_the_same_contract(self):
         path = ROOT / "examples/source_package/contracts/arithmetic/square.json"
-        spec = json.loads(path.read_text())
-        self.assertEqual(spec["rule"], "unary_pointwise_v1")
-        spec["rule"] = {"header": "infini/ops/rules/unary_pointwise_v1.h",
-                        "symbol": "infini::ops::rules::unary_pointwise", "version": 1}
-        self.assertEqual(generate_contracts.read_contract(path), spec)
-        self.assertEqual(generate_contracts.expand_rule(json.loads(path.read_text())),
-                         generate_contracts.expand_rule(spec))
+        short = json.loads(path.read_text())
+        spec = {k: v for k, v in short.items() if k != "elementwise"}
+        spec.update(cpp_name="Square", functional_name="square", overload="Tensor.out",
+                    tensors=[{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
+                    attributes=[], devices=["any"], strides="nonnegative", output_aliasing="disjoint",
+                    rule="unary_pointwise_v1")
+        self.assertEqual(generate_contracts.read_contract(path), generate_contracts.expand_rule(spec))
+        with tempfile.TemporaryDirectory() as temp:
+            other = Path(temp) / "binary.json"
+            other.write_text(json.dumps(dict(short, elementwise="binary", id="example.my_product")))
+            binary = generate_contracts.read_contract(other)
+            self.assertEqual(binary["cpp_name"], "MyProduct")
+            self.assertEqual(binary["overload"], "Tensor.Tensor.out")
+            self.assertEqual([t["name"] for t in binary["tensors"]], ["input", "other", "out"])
+            self.assertEqual(binary["rule"]["symbol"], "infini::ops::rules::binary_pointwise")
+            for invalid in ({"elementwise": "typographical_error"}, {"rule": "mul_v1"},
+                            {"tensors": []}, {"attributes": []}, {"invocation": []},
+                            {"output_aliasing": "overlap_with_input_snapshot"}, {"dtypes": []}):
+                other.write_text(json.dumps({**short, **invalid}))
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    generate_contracts.read_contract(other)
 
     def test_semantic_hash_and_custom_component_boundary(self):
         contract = ROOT / "contracts/arithmetic/add.json"

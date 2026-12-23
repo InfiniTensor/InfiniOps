@@ -1,16 +1,8 @@
 {
   "id": "example.square",
   "version": 1,
-  "cpp_name": "Square",
-  "functional_name": "square",
-  "overload": "Tensor.out",
-  "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
-  "attributes": [],
-  "rule": "unary_pointwise_v1",
+  "elementwise": "unary",
   "dtypes": ["float32", "float64"],
-  "devices": ["any"],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
   "semantics": "Multiply each element by itself.",
   "limits": "Input and output shapes match. No overlapping outputs."
 }

@@ -132,6 +132,30 @@ RESERVED = set(
     )
 
 def expand_rule(spec):
+    # Expand before validation and hashing, including in the release checker.
+    if "elementwise" in spec:
+        spec = spec.copy()
+        kind = spec.pop("elementwise")
+        if kind not in ("unary", "binary"):
+            raise ValueError("elementwise must be unary or binary")
+        if set(spec) & {"rule", "tensors", "overload", "attributes", "invocation"}:
+            raise ValueError("elementwise fixes the signature, use a full contract for custom arguments")
+        if not isinstance(spec.get("id"), str) or not spec["id"].split(".")[-1]:
+            raise ValueError("invalid elementwise contract ID")
+        if spec.get("output_aliasing", "disjoint") not in ("disjoint", "disjoint_or_exact_input"):
+            raise ValueError("elementwise permits only disjoint or exact input aliasing")
+        name = spec["id"].split(".")[-1]
+        inputs = ["input"] if kind == "unary" else ["input", "other"]
+        spec.setdefault("functional_name", name)
+        spec.setdefault("cpp_name", "".join(word.capitalize() for word in name.split("_")))
+        spec.setdefault("devices", ["any"])
+        spec.setdefault("strides", "nonnegative")
+        spec.setdefault("output_aliasing", "disjoint")
+        spec["overload"] = "Tensor." * len(inputs) + "out"
+        spec["tensors"] = [{"name": n, "access": "read"} for n in inputs] + [
+            {"name": "out", "access": "write"}]
+        spec["attributes"] = []
+        spec["rule"] = kind + "_pointwise_v1"
     # Built-in references have a canonical identity independent of spelling.
     rule = spec.get("rule")
     if isinstance(rule, str):
@@ -147,6 +171,8 @@ def expand_rule(spec):
 
 def read_contract(path):
     spec = read_json(path)
+    if isinstance(spec, dict):
+        spec = expand_rule(spec)
     expected = {
         "id",
         "version",
@@ -175,7 +201,6 @@ def read_contract(path):
         r"[A-Za-z_0-9.]+", spec["overload"]
     ):
         raise ValueError("invalid overload ID")
-    spec = expand_rule(spec)
     extension = isinstance(spec["rule"], dict)
     invocation = spec.get("invocation", [])
     if "invocation" in spec and (not extension or not isinstance(invocation, list) or not invocation):
