@@ -67,9 +67,13 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
     records = []
     case_hashes = {}
     contract_keys = {}
+    rejections = set()
     for key, cases in merged.items():
         spec = specs[key]
         component = components[key]
+        portable = component == {"format": "tensor_cases"}
+        if portable:
+            component = None
         for case in cases:
             # External drivers own additional semantics and must opt in explicitly.
             component_key = tuple(component.get(k) for k in ("header", "fixture", "runner", "context_setup")) if component else None
@@ -77,18 +81,20 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
             unsupported = key in external_drivers or not known
             case_hashes[key + '/' + case['name']] = canonical_case_hash(key, case)
             contract_keys[key + '/' + case['name']] = key
+            if portable and case.get("expect_reject"):
+                rejections.add(key + '/' + case['name'])
             fmt = ("external_driver" if key in external_drivers else "custom") if unsupported else "tensor_cases"
             body = ""
             if not unsupported:
                 # Standard flat fixtures are the same tensor/attribute schema.
                 body = emit_tensor_cases(spec, projected_case(spec, case, component), component or {
-                    "device": "cpu", "fixture": "testing::TensorCases", "runner": "unused"}, runner_mode=True)
+                    "device": "cpu", "fixture": "testing::TensorCases", "runner": "unused"}, runner_mode=True, portable=portable)
             legacy_header = None
             if not unsupported and component and component["device"] == "cpu" and component.get("format", "flat") == "flat":
                 # Keep component-owned extra oracles and storage poisoning intact.
                 body = "if (session.device().type() == Device::Type::kCpu) {\n" + emit_component_case(spec, case, component, runner_mode=True) + "\n} else {\n" + body + "\n}"
                 legacy_header = component["header"]
-            records.append((spec['functional_name'], key + '/' + case['name'], fmt, body, component['device'] if component else 'cpu', legacy_header))
+            records.append((spec['functional_name'], key + '/' + case['name'], fmt, body, "session" if portable else (component['device'] if component else 'cpu'), legacy_header))
     names = []
     written = set()
     for start in range(0, len(records), 64):
@@ -105,7 +111,7 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
             invoke = ('[](const sdk::Registry& registry, testing::Session& session, const testing::RunnerOptions& options) {\n' + body + '\n}') if body else '{}'
             cls = next(spec['cpp_name'] for spec in specs.values() if spec['functional_name'] == fn)
             provider_query = ('[](const sdk::Registry& registry, Device::Type device) { return registry.provider_ids<contracts::' + cls + '>(device); }') if body else '{}'
-            text += 'cases.push_back({' + json.dumps(case_id) + ', ' + json.dumps(fmt) + ', ' + invoke + ', ' + json.dumps(device) + ', ' + json.dumps(case_hashes[case_id]) + ', ' + provider_query + ', ' + ('false' if fmt == 'external_driver' else 'true') + ', ' + json.dumps(contract_keys[case_id]) + '});\n'
+            text += 'cases.push_back({' + json.dumps(case_id) + ', ' + json.dumps(fmt) + ', ' + invoke + ', ' + json.dumps(device) + ', ' + json.dumps(case_hashes[case_id]) + ', ' + provider_query + ', ' + ('false' if fmt == 'external_driver' else 'true') + ', ' + json.dumps(contract_keys[case_id]) + ', ' + json.dumps(case_id in rejections) + '});\n'
         text += '}\n'
         path = directory / (name + '.cc')
         write_changed(path, text)

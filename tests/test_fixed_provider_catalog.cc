@@ -193,6 +193,15 @@ int main() {
   try {
     check_registration();
     check_first_use();
+    sdk::Registry mixed;
+    FixedProviderAccess::attach<alternate>(mixed);
+    mixed.set_default<Contract>("b-cpu-alt");
+    mixed.add_primary(provider("source.gpu", gpu));
+    rejects<std::invalid_argument>([&] { mixed.add_primary(provider("duplicate", cpu)); },
+                                   "primary conflicts with fixed contract");
+    mixed.freeze();
+    require(mixed.has_default(Contract::key, cpu) && mixed.has_default(Contract::key, gpu),
+            "fixed and dynamic defaults must coexist");
     std::cout << "PASS fixed catalog, combined default policy, lazy binding and Plan ownership\n";
     return 0;
   } catch (const std::exception &error) {

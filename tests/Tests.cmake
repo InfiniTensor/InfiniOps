@@ -254,6 +254,12 @@ add_test(NAME public_test_runner_boundaries COMMAND "${Python3_EXECUTABLE}" -B "
 set(INFINIOPS_TEST_RT_SOURCE "" CACHE PATH "InfiniRT source root for external runner test")
 set(INFINIOPS_TEST_RT_PREFIX "" CACHE PATH "InfiniRT installation prefix for external runner test")
 option(INFINIOPS_TEST_REQUIRE_RT "Require external runner RT inputs" OFF)
+if(INFINIOPS_TEST_RT_PREFIX AND EXISTS "${PROJECT_SOURCE_DIR}/examples/source_package")
+  add_test(NAME source_admission_budget COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/check_source_admission.py" "${INFINIOPS_TEST_RT_PREFIX}")
+  set_tests_properties(source_admission_budget PROPERTIES TIMEOUT 600
+    ENVIRONMENT "CMAKE_GENERATOR=${CMAKE_GENERATOR};CXX=${CMAKE_CXX_COMPILER}")
+endif()
 set_property(TEST public_test_runner_boundaries PROPERTY ENVIRONMENT
   "INFINIOPS_TEST_RT_SOURCE=${INFINIOPS_TEST_RT_SOURCE}"
   "INFINIOPS_TEST_RT_PREFIX=${INFINIOPS_TEST_RT_PREFIX}"

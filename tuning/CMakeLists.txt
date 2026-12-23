@@ -33,6 +33,15 @@ file(SHA256 "${_generated}/providers.sha256" _lock)
 file(GLOB_RECURSE _rule_inputs CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/include/infini/ops/rules/*.h"
   "${PROJECT_SOURCE_DIR}/include/infini/ops/experimental/*.h")
+if(EXISTS "${PROJECT_SOURCE_DIR}/include/infini/ops/source_provider.h")
+  foreach(_package IN LISTS _provider_package_targets)
+    get_property(_source_units TARGET ${_package} PROPERTY INFINIOPS_IMPLEMENTATIONS)
+    if(_source_units)
+      list(APPEND _rule_inputs "${PROJECT_SOURCE_DIR}/include/infini/ops/source_provider.h")
+      break()
+    endif()
+  endforeach()
+endif()
 list(SORT _rule_inputs)
 foreach(_input IN ITEMS "${_generated}/contract-index.json"
     "${_generated}/catalog.cc" "${_generated}/provider_assembly.cc"

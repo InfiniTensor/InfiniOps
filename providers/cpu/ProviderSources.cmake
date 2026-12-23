@@ -1,4 +1,5 @@
 # Only the built-in baseline is selected here. Nested CPU packages are opt-in.
+set(_builtin_cpu_contracts arithmetic/add)
 file(GLOB _builtin_cpu_sources CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_LIST_DIR}/*.cc" "${CMAKE_CURRENT_LIST_DIR}/*.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/*.cxx")

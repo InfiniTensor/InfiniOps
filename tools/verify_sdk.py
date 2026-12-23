@@ -282,11 +282,15 @@ def perform(args, evidence):
     fixture = source / "tests/fixtures/new_operator"
     additions = {
         "contracts/arithmetic/example_mul.json": "mul.json",
-        "providers/cpu/mul.cc": "mul.cc",
+        "providers/cpu/native/ops/arithmetic/example_mul/strided.cc": "mul.cc",
         "suites/arithmetic/example_mul.json": "mul_suite.json",
     }
     for destination, filename in additions.items():
+        (copied / destination).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(fixture / filename, copied / destination)
+    leaf = copied / "providers/cpu/native/ops/arithmetic/example_mul/strided.cc"
+    leaf.write_text("#include <infini/ops/source_provider.h>\n" +
+                    leaf.read_text().replace("INFINIOPS_REGISTER_PROVIDER(", "INFINIOPS_REGISTER_PROVIDER_PRIMARY("))
     new_copy = tree_fingerprint(copied)
     if set(new_copy) - set(old_copy) != set(additions) or any(
         new_copy[k] != v for k, v in old_copy.items()
@@ -299,9 +303,10 @@ def perform(args, evidence):
         new_build,
         [rt],
         [f"-DCMAKE_INSTALL_PREFIX={new_sdk.as_posix()}", "-DBUILD_TESTING=ON",
-         "-DINFINIOPS_PUBLIC_CONTRACTS=arithmetic/example_mul"],
+         "-DINFINIOPS_PLATFORM_PACKAGES=cpu/native/ops",
+         "-DINFINIOPS_FILES_cpu_native=arithmetic/example_mul/strided.cc"],
     )
-    new_output = run([new_build / ("infiniops_shared_suites" + suffix)], [new_build])
+    new_output = run([new_build / ("infiniops_shared_suites" + suffix), "--device", "cpu"], [new_build])
     if not public_suite_executed(new_output, 2, 4):
         raise RuntimeError(
             "new contract did not execute its public suite and functional API"

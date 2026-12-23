@@ -1,0 +1,4 @@
+indexing/onnx_gather/impl_0001.cc
+normalization/batch_norm_inference/impl_0001.cc
+spatial/avg_pool2d/impl_0001.cc
+spatial/max_pool2d/impl_0001.cc

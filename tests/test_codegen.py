@@ -932,5 +932,48 @@ class ContractTests(unittest.TestCase):
             self.assertFalse((root / "multiple.cc").exists())
 
 
+class SourceAssemblyTests(unittest.TestCase):
+    def test_session_cases_require_valid_views_and_rejection_stage(self):
+        suites = module("generate_suites")
+        spec = {"tensors": [{"name": "x"}, {"name": "y"}]}
+        case = {"x": {"values": [2]}, "y": {"values": [2]}, "views": {"y": "x"},
+                "expect_reject": "contract"}
+        suites.check_case_options(spec, case)
+        for changes in ({"views": {"x": "y"}}, {"views": {"y": "z"}},
+                        {"y": {"values": [3]}}, {"expect_reject": "provider"}, {"expect_reject": None}):
+            with self.assertRaises(ValueError):
+                suites.check_case_options(spec, {**case, **changes})
+
+    def test_legacy_tensor_names_do_not_enable_session_options(self):
+        suites = module("generate_suites")
+        spec = {"cpp_name": "Example", "functional_name": "example", "attributes": [],
+                "tensors": [{"name": "views", "access": "read"},
+                            {"name": "expect_reject", "access": "write"}]}
+        case = {"views": {"shape": [1], "values": [1]},
+                "expect_reject": {"shape": [1], "values": [0], "expected": [1]}}
+        code = suites.emit_tensor_cases(spec, case, {"device": "cpu", "fixture": "testing::TensorCases"},
+                                        runner_mode=True)
+        self.assertNotIn("expected prepare rejection", code)
+        with self.assertRaisesRegex(ValueError, "conflicts with a tensor name"):
+            suites.check_case_options(spec, case)
+
+    def test_primary_precedes_variant_and_missing_anchors_fail(self):
+        ap = module("assemble_providers")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            primary, variant = root / "scalar.cc", root / "blocked.cc"
+            output = root / "assembly.cc"
+            primary.write_text("INFINIOPS_REGISTER_PROVIDER_PRIMARY(scalar, factory)")
+            variant.write_text("INFINIOPS_REGISTER_PROVIDER_VARIANT(blocked, factory)")
+            leaves = {p: ("key", "hash", "kCpu") for p in (primary, variant)}
+            ap.assemble([variant, primary], output, leaves=leaves)
+            generated = output.read_text()
+            self.assertLess(generated.index("register_scalar(registry"),
+                            generated.index("register_blocked(registry"))
+            variant.write_text("// no anchor")
+            with self.assertRaisesRegex(ValueError, "source provider"):
+                ap.assemble([primary, variant], output, leaves=leaves)
+
+
 if __name__ == "__main__":
     unittest.main()

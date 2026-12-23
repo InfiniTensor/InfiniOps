@@ -100,6 +100,39 @@ class ProviderPackageTests(unittest.TestCase):
                 assembly = (build / name / (name + "-provider-assembly.cc")).read_text()
                 self.assertEqual(assembly.count("register_one(registry);"), 1)
 
+    def test_migrated_source_selection_and_anchor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            native = root / "native"
+            shutil.copytree(ROOT / "providers/cpu/native/ops", native / "ops")
+            alias = native / "external"
+            alias.mkdir()
+            (alias / "provider-package.alias").write_text("../avg_pool2d\n")
+            # Both old roots resolve to ops/, but each consumer gets its
+            # original object only. A third consumer selects both units via the tree.
+            (root / "probe.cc").touch()
+            (root / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.18)\nproject(Migrated LANGUAGES CXX)\n"
+                "add_library(InfiniOps::infiniops INTERFACE IMPORTED)\n"
+                "add_library(InfiniOps::ProviderSDK INTERFACE IMPORTED)\n"
+                f'include("{(ROOT / "cmake/ProviderPackages.cmake").as_posix()}")\n'
+                f'set(InfiniOps_PROVIDER_ASSEMBLER "{(ROOT / "tools/assemble_providers.py").as_posix()}")\n'
+                'set(InfiniOps_PUBLIC_CONTRACTS spatial/avg_pool2d spatial/max_pool2d)\n'
+                'set(INFINIOPS_FILES_cpu_native spatial/avg_pool2d/impl_0001.cc spatial/max_pool2d/impl_0001.cc)\n'
+                'foreach(pkg avg_pool2d max_pool2d ops external)\n  add_executable(check_${pkg} probe.cc)\n'
+                f'  infiniops_attach_provider(TARGET check_${{pkg}} ROOT "{native.as_posix()}/${{pkg}}")\n'
+                'endforeach()\n')
+            build = root / "build"
+            self.command(self.configure_command(root, build))
+            for selected in ("avg_pool2d", "max_pool2d", "ops", "external"):
+                code = (build / f"check_{selected}-provider-assembly.cc").read_text()
+                for name in ("avg_pool2d", "max_pool2d"):
+                    self.assertEqual(code.count(f"register_cpu_native_{name}(registry);"),
+                                     int(selected in (name, "ops") or (selected == "external" and name == "avg_pool2d")))
+            helper = root / "probe.cc"
+            with self.assertRaisesRegex(ValueError, "preserved package anchor"):
+                ASSEMBLER.assemble([helper], root / "assembly.cc", package_anchors=[(helper, "old")])
+
     def test_device_policy_overrides_historical_default_in_either_order(self):
         spec = importlib.util.spec_from_file_location("compiler", ROOT / "tools/generate_contracts.py")
         compiler = importlib.util.module_from_spec(spec)
@@ -537,6 +570,7 @@ class ProviderPackageTests(unittest.TestCase):
             for name, source in (
                 ("InfiniOpsConfig.cmake", root / build / "InfiniOpsConfig.cmake"),
                 ("ProviderPackages.cmake", ROOT / "cmake" / "ProviderPackages.cmake"),
+                ("ProviderLeaves.cmake", ROOT / "cmake" / "ProviderLeaves.cmake"),
                 ("ProviderLinkInputs.cmake", ROOT / "cmake" / "ProviderLinkInputs.cmake"),
             ):
                 shutil.copyfile(source, config_dir / name)

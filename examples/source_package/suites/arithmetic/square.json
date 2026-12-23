@@ -1,0 +1,18 @@
+{
+  "contract": "example.square@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
+  "cases": [
+    {"name": "signed", "attributes": {},
+     "input": {"shape": [2], "values": [-2, 3]},
+     "out": {"shape": [2], "values": [0, 0], "expected": [4, 9]}},
+    {"name": "guard", "attributes": {},
+     "input": {"shape": [2], "strides": [2], "values": [3, -1, -5]},
+     "out": {"shape": [2], "strides": [2], "values": [0, 7, 0], "expected": [9, 7, 25]}},
+    {"name": "empty", "attributes": {},
+     "input": {"shape": [0], "values": [8]},
+     "out": {"shape": [0], "values": [7], "expected": [7]}},
+    {"name": "reject_alias", "attributes": {}, "expect_reject": "contract", "views": {"out": "input"},
+     "input": {"shape": [2], "values": [2, 3]},
+     "out": {"shape": [2], "values": [2, 3], "expected": [2, 3]}}
+  ]
+}

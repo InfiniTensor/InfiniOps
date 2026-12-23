@@ -1,4 +1,5 @@
 #include <infini/ops/provider_sdk.h>
+#include <infini/ops/source_provider.h>
 #include <iostream>
 #include <stdexcept>
 
@@ -293,6 +294,37 @@ int main() {
                 device_ambiguity.prepare<Contract>(gpu, 0, attrs, Policy{"gpu"})
                         .provider_id() == "gpu",
             "GPU ambiguity affected CPU selection or explicit GPU policy");
+    sdk::Registry supplemental;
+    supplemental.add(provider("portable"));
+    const auto type = cpu.device.type();
+    auto install = [&](auto p, bool primary = false) {
+      sdk::source::install(supplemental, std::move(p), Contract::key,
+                           Contract::hash, type, primary);
+    };
+    rejects([&] { install(provider("shadow"), true); });
+    rejects([&] { install(provider("wrong_device", Device::Type::kNvidia)); });
+    rejects([&] { install(provider<Other>("wrong_key")); });
+    install(provider("alternative"));
+    install(provider("unsupported", type, false));
+    sdk::source::install(supplemental, provider<Other>("only"),
+                         Other::key, Other::hash, type, false);
+    supplemental.freeze();
+    sdk::Registry across;
+    across.add_primary(provider("primary.cpu", Device::Type::kCpu));
+    across.set_default<Contract>("primary.cpu");
+    across.add_primary(provider("primary.gpu", Device::Type::kNvidia));
+    rejects([&] { across.add_primary(provider("duplicate", Device::Type::kCpu)); });
+    across.freeze();
+    require(across.prepare<Contract>(cpu, 0, attrs).provider_id() == "primary.cpu" &&
+                across.prepare<Contract>(gpu, 0, attrs).provider_id() == "primary.gpu",
+            "source defaults must be isolated by device");
+    require(supplemental.prepare<Contract>(cpu, 0, attrs).provider_id() == "portable" &&
+                supplemental.prepare<Contract>(cpu, 0, attrs, Policy{"alternative"}).provider_id() ==
+                    "alternative" && !supplemental.has_default(Other::key, type) &&
+                !supplemental.can_prepare<Other>(cpu, 0, attrs) &&
+                supplemental.can_prepare<Other>(cpu, 0, attrs, Policy{"only"}),
+            "source variant changed default selection");
+    rejects([&] { supplemental.prepare<Contract>(cpu, 0, attrs, Policy{"unsupported"}); });
     sdk::Registry ambiguous;
     ambiguous.add(provider("one"));
     ambiguous.add(provider("two"));

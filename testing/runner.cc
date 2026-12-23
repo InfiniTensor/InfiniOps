@@ -82,7 +82,7 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       std::cout << "{\"case\":" << quote(selected[i]->id) << ",\"case_hash\":" << quote(selected[i]->case_hash) << '}';
     }
     std::cout << "]}\n";
-    std::size_t executed = 0, unsupported = 0, unexecuted = 0;
+    std::size_t executed = 0, rejected = 0, unsupported = 0, unexecuted = 0;
     for (const auto *selected_entry : selected) {
       const auto &entry = *selected_entry;
       if (std::find(runner->formats.begin(), runner->formats.end(), entry.format) == runner->formats.end() || !entry.invoke) {
@@ -93,9 +93,10 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       if (options.explicit_provider) policies.push_back(options.provider);
       else {
         if (entry.providers) policies = entry.providers(registry, session->device().type());
-        policies.push_back({}); // Empty policy selects the default in the same registry.
+        if (entry.source_device != "session" || registry.has_default(entry.contract_key, session->device().type()))
+          policies.push_back({}); // Never promote an explicit-only implementation.
       }
-      const auto executed_before_case = executed;
+      const auto checked_before_case = executed + rejected;
       for (const auto &policy : policies) {
         auto invocation = options;
         invocation.provider = policy;
@@ -114,15 +115,17 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
           try { session->finish(); } catch (...) { std::terminate(); }
           throw std::runtime_error(entry.id + ": " + e.what());
         }
-        std::cout << "{\"status\":\"pass\",\"device\":" << quote(options.device)
+        std::cout << "{\"status\":" << quote(entry.rejection ? "expected_rejection" : "pass")
+                  << ",\"device\":" << quote(options.device)
                   << ",\"device_index\":" << options.device_index << ",\"case\":" << quote(entry.id)
                   << ",\"case_hash\":" << quote(entry.case_hash) << ",\"provider\":" << quote(session->provider_id())
                   << ",\"entry\":" << quote(invocation.functional_default ? "functional_default" :
                                        policy.empty() ? "local_default" : "provider")
                   << ",\"build_expected_sdk\":" << sdk_fingerprint() << ",\"qualification\":\"development\",\"runtime_identity\":\"unverified\"}\n";
-        ++executed;
+        if (entry.rejection) ++rejected;
+        else ++executed;
       }
-      if (executed == executed_before_case) {
+      if (executed + rejected == checked_before_case) {
         ++unexecuted;
         std::cerr << "required_case_not_executed: " << entry.id << '\n';
       }
@@ -134,7 +137,7 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       return 3;
     }
     std::cout << "{\"record\":\"run_summary\",\"status\":\"development_pass\",\"selected_cases\":" << selected.size()
-              << ",\"executed_invocations\":" << executed << ",\"unsupported_cases\":0}\n";
+              << ",\"executed_invocations\":" << executed << ",\"expected_rejections\":" << rejected << ",\"unsupported_cases\":0}\n";
     std::cout << "DEVELOPMENT_PASS device=" << options.device << " selected_cases=" << selected.size()
               << " executed_invocations=" << executed << '\n'; return 0;
   } catch (const std::exception &e) { std::cerr << e.what() << '\n'; return 2; }

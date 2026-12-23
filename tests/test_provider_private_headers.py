@@ -3,6 +3,7 @@ import hashlib
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -98,6 +99,19 @@ endif()
             (self.src / "CMakeLists.txt").write_text(PROJECT + fixture.replace("ORDER", order))
             self.configure("", error="unambiguous platform" if "other" in order else None)
 
+    def edit_after_configure(self, path, content):
+        # A configure followed immediately by a write may land on the same
+        # filesystem tick as the generated Makefile. Establish a real update
+        # without future-dating inputs or manually reconfiguring the project.
+        stamp = max(p.stat().st_mtime_ns for p in self.build.iterdir() if p.is_file())
+        deadline = time.monotonic() + 2
+        path.write_bytes(content)
+        while path.stat().st_mtime_ns <= stamp:
+            if time.monotonic() > deadline:
+                self.fail("cannot advance build input timestamp")
+            time.sleep(.01)
+            path.touch()
+
     def test_nested_local_header_invalidates_source_lock(self):
         (self.src / "CMakeLists.txt").write_text(PROJECT.replace("run.cc", "run.cxx"))
         (self.pkg / "run.cxx").write_text('#include "a/rows.h"\nint probe() { return 0; }\n')
@@ -107,7 +121,7 @@ endif()
         self.assertIn(record(header, "private/probe/0/b/rows.h"), self.lock.read_text())
         self.expected.write_bytes(self.lock.read_bytes())
         self.configure("", self.expected)
-        header.write_text("#pragma once\n// changed\n")
+        self.edit_after_configure(header, b"#pragma once\n// changed\n")
         self.cmake("--build", self.build, error="Provider source lock mismatch")
 
     def test_unchanged_source_only_lock(self):
@@ -162,13 +176,13 @@ endif()
         self.expected.write_bytes(self.lock.read_bytes())
         self.configure(EXTRA, self.expected)
         header = self.src / "common/rows.h"
-        header.write_bytes(b"#pragma once\n// changed\n")
+        self.edit_after_configure(header, b"#pragma once\n// changed\n")
         self.cmake("--build", self.build, error="Provider source lock mismatch")
         self.assertEqual(self.lock.read_bytes(), self.expected.read_bytes())
         self.configure(EXTRA)
         self.assertNotEqual(self.lock.read_bytes(), self.expected.read_bytes())
         current = self.lock.read_bytes()
-        (self.pkg / "a/rows.h").write_bytes(b"// second edit\n")
+        self.edit_after_configure(self.pkg / "a/rows.h", b"// second edit\n")
         self.cmake("--build", self.build)
         self.assertNotEqual(self.lock.read_bytes(), current)
 

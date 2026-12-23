@@ -197,7 +197,12 @@ def check_tensor(value, output=False, dtype_domain=None):
                 raise ValueError("integer tensor-case value must be exact in its fixture storage and dtype")
 
 
+PORTABLE_CASES = {"format": "tensor_cases"}
+
+
 def check_component(component):
+    if component == PORTABLE_CASES:
+        return
     if (
         not isinstance(component, dict)
         or set(component) - {"format", "context_setup"} != {"header", "fixture", "runner", "device"}
@@ -302,7 +307,30 @@ def emit_component_case(spec, case, component, *, runner_mode=False):
     return body
 
 
-def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, runner_mode=False):
+def check_case_options(spec, case):
+    if any(t["name"] in ("expect_reject", "views") for t in spec["tensors"]):
+        raise ValueError("portable case metadata conflicts with a tensor name")
+    if "expect_reject" in case and case["expect_reject"] != "contract":
+        raise ValueError("shared rejection cases must reject at the contract boundary")
+    views = case.get("views", {})
+    names = [t["name"] for t in spec["tensors"]]
+    if not isinstance(views, dict) or (views and any(t.get("list") for t in spec["tensors"])):
+        raise ValueError("views need named individual tensors")
+    if views and not case.get("expect_reject"):
+        raise ValueError("shared views are supported only for contract rejection")
+    for child, parent in views.items():
+        if (child not in names or parent not in names or names.index(parent) >= names.index(child)
+                or parent in views or not isinstance(case.get(child), dict)
+                or not isinstance(case.get(parent), dict)):
+            raise ValueError("view must refer to an earlier allocated tensor")
+        a, b = case[child], case[parent]
+        if ("placement" in a or "placement" in b or
+                any(a.get(k, default) != b.get(k, default) for k, default in (
+                    ("dtype", "float32"), ("storage", None), ("values", None)))):
+            raise ValueError("shared views must agree on initial storage")
+
+
+def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, runner_mode=False, portable=False):
     entries, bindings = [], []
     offset = 0
     for index, tensor in enumerate(spec["tensors"]):
@@ -367,6 +395,23 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
                     else f"functional::{fn}(ctx, {tensors}, attrs);")
     if runner_mode:
         fixture = "testing::TensorCases{" + ", ".join(entries) + "}"
+        view_arg = ""
+        if portable and case.get("views"):
+            names = [t["name"] for t in spec["tensors"]]
+            pairs = ["{%d,%d}" % (names.index(child), names.index(parent))
+                     for child, parent in case["views"].items()]
+            view_arg = ", {" + ", ".join(pairs) + "}"
+        rejection = ""
+        if portable and case.get("expect_reject"):
+            rejection = f"""
+            auto valid = contracts::{cls}::validate(ctx, {{{arguments}}}, attrs, false);
+            if (valid) throw std::runtime_error("unexpected rejection stage");
+            if (registry.can_prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}}))
+              throw std::runtime_error("expected support query rejection");
+            try {{
+              (void)registry.prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}});
+            }} catch (const std::invalid_argument&) {{ return; }}
+            throw std::runtime_error("expected prepare rejection");"""
         return f"""session.run({fixture}, contracts::{cls}::Attrs{{{attr_values}}},
           [&](const std::vector<std::optional<Tensor>>& values, const contracts::{cls}::Attrs& attrs) {{
             {" ".join(bindings)}
@@ -375,7 +420,7 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
             if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
             if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
               throw std::runtime_error("provider_missing: " + options.provider);
-            if (!options.explicit_provider && !options.provider.empty()) {{
+            {rejection}\n            if (!options.explicit_provider && !options.provider.empty()) {{
               auto qualified = registry.can_prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}});
               if (!qualified) throw testing::NotQualified(qualified.reason);
             }}
@@ -391,7 +436,7 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
             }} catch (const std::invalid_argument& error) {{
               throw std::runtime_error(std::string("domain_rejected: ") + error.what());
             }}
-          }});"""
+          }}{view_arg});"""
     return f"""    {{
       const auto providers = registry.provider_ids<contracts::{cls}>(Device::Type::{device});
       if (providers.empty()) throw std::runtime_error("declared {component["device"]} suite has no provider");
@@ -472,8 +517,10 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
             or not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", external_driver)
         ):
             raise ValueError("invalid external public suite driver")
+        portable = component == PORTABLE_CASES
         if component is not None:
             check_component(component)
+        if component is not None and not portable:
             (nvidia_headers if component["device"] == "nvidia" else headers).add(
                 component["header"]
             )
@@ -493,6 +540,9 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         for case in suite["cases"]:
             tensor_names = [t["name"] for t in spec["tensors"]]
             optional_fields = {"invocation"} if invocation else set()
+            if portable:
+                optional_fields.update(("expect_reject", "views"))
+                check_case_options(spec, case)
             if set(case) - optional_fields != {"name", "attributes", *tensor_names} or not isinstance(
                 case["name"], str
             ):
@@ -522,12 +572,12 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                 else:
                     entry = case[tensor["name"]]
                     if isinstance(entry, dict) and "placement" in entry:
-                        if (not tensor_cases or (component is not None and component["device"] != "nvidia") or writes
+                        if (not tensor_cases or (component is not None and not portable and component["device"] != "nvidia") or writes
                             or tensor.get("placement") not in ("host", "host_or_execution")
                             or entry["placement"] != "host"):
                             raise ValueError("invalid host suite tensor placement")
                         entry = {k: v for k, v in entry.items() if k != "placement"}
-                    elif tensor.get("placement") == "host" and component is not None and component["device"] != "cpu":
+                    elif tensor.get("placement") == "host" and component is not None and (portable or component["device"] != "cpu"):
                         raise ValueError("suite must explicitly place host control tensors")
                     check_tensor(entry, writes, dtype_domain)
             attrs = case["attributes"]
@@ -540,7 +590,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
             ]
             for attribute, value in zip(spec["attributes"], attr_values):
                 attribute_literal(attribute["type"], value)
-            if external_driver is not None:
+            if external_driver is not None or portable:
                 continue
             if output is None and component is not None:
                 nvidia_count += component["device"] == "nvidia"
@@ -614,15 +664,18 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         from runner_codegen import emit_runner_sources
         emit_runner_sources(runner_output_dir, specs, merged, components, external_drivers, emit_tensor_cases)
     nvidia_contracts = sum(
-        component is not None and component["device"] == "nvidia"
+        component is not None and component.get("device") == "nvidia"
         for component in components.values()
     )
     if nvidia_count_output is not None:
         write_changed(nvidia_count_output, f"{nvidia_count}\n")
     if output is None:
         return
-    generated_contracts = len(covered) - len(external_drivers)
+    portable_count = sum(c == PORTABLE_CASES for c in components.values())
+    generated_contracts = len(covered) - len(external_drivers) - portable_count
     external_summary = (f" external_suites_not_run={len(external_drivers)}" if external_drivers else "")
+    if portable_count:
+        external_summary += f" session_suites_not_run={portable_count}"
     main = "int main() {\n"
     cpu_summary = f'    std::cout << "PASS public_suites={generated_contracts} cases={count}{external_summary}\\n";\n'
     gpu_body = ""

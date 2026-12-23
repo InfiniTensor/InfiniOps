@@ -24,6 +24,8 @@ def selections(generated, assignments):
         if devices is None:
             if "external_driver" in suite:
                 continue
+            if suite.get("component") == {"format": "tensor_cases"}:
+                raise ValueError(f"portable suite requires a device assignment: {path}")
             devices = {suite.get("component", {}).get("device", "cpu")}
         for device in sorted(devices):
             for case in suite["cases"]:
