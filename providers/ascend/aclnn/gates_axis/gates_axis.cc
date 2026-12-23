@@ -35,7 +35,9 @@ template <class C> class Plan final : public sdk::Kernel<C> {
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> t_{nullptr, aclDestroyScalar};
   std::unique_ptr<aclIntArray, decltype(&aclDestroyIntArray)> dims_{nullptr, aclDestroyIntArray};
 public:
-  explicit Plan(const Args &a, const Attrs &at) : input_(a.input) {
+  explicit Plan(const Args &a, const Attrs &at) {
+    if (!a.input.numel()) return;
+    input_ = AclTensorCache(a.input);
     if constexpr (backward<C>) {
       grad_ = AclTensorCache(a.grad_output);
       output_ = AclTensorCache(a.grad_input);
@@ -104,9 +106,11 @@ template<class C> void add_plan(sdk::Registry &r, std::string id) {
         if (dtype != DataType::kInt32 && dtype != DataType::kInt64 &&
             dtype != DataType::kFloat32)
           return Support::No("Ascend Cumsum supports INT32, INT64 and FP32");
-      } else if (dtype != DataType::kFloat32 &&
-                 (dtype != DataType::kBFloat16 || std::is_same_v<C, FlipAxis>)) {
-        return Support::No("Ascend supports FP32 FlipAxis and BF16/FP32 gates");
+      } else if constexpr (std::is_same_v<C, FlipAxis>) {
+        if (dtype != DataType::kFloat32 && dtype != DataType::kInt64)
+          return Support::No("Ascend FlipAxis supports INT64 and FP32");
+      } else if (dtype != DataType::kFloat32 && dtype != DataType::kBFloat16) {
+        return Support::No("Ascend gates support BF16 and FP32");
       }
       if constexpr (backward<C>) {
         if (!a.grad_output.IsContiguous() || !a.grad_input.IsContiguous())
