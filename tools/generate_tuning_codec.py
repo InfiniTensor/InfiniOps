@@ -5,7 +5,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from generate_contracts import INVOCATION_TYPES, attribute_literal, canonical_contract, read_contract
+from generate_contracts import INVOCATION_TYPES, attribute_literal, canonical_contract, read_contract, write_changed
 
 SCALARS = {"float", "double", "bool", "int", "int64_t"}
 ATTRIBUTES = SCALARS | {f"std::optional<{kind}>" for kind in SCALARS} | {
@@ -107,12 +107,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--output-dir", action="store_true",
+                        help="name the key header from the normalized contract and print its C++ type")
     args = parser.parse_args()
     try:
-        output = generate(read_contract(args.manifest))
+        spec = read_contract(args.manifest)
+        output = generate(spec)
     except (ValueError, KeyError, TypeError, OSError) as error:
         parser.error(str(error))
-    args.output.write_text(output, encoding="utf-8")
+    if args.output_dir:
+        write_changed(args.output / (spec["cpp_name"] + "_key.h"), output)
+        print(spec["cpp_name"])
+    else:
+        args.output.write_text(output, encoding="utf-8")
 
 
 if __name__ == "__main__":
