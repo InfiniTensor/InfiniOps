@@ -29,4 +29,3 @@ global registry is separate and retains its own provider selection. The fixture 
 same-plan rebinding, exact output and guards, original-stream enforcement,
 and release with a recorded stream event. The ordinary 17-family Ascend
 recipe requires no changes and keeps its existing Add routes.
-[Executor ownership diagnostic](../../verification/evidence/contract-progress-20261117/ascend-add-executor-ownership-20261122.json)

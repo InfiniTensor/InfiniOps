@@ -1,6 +1,0 @@
-{
-  "device_qualified": false,
-  "git": "552c83a68b398016d6263233f518faa2cedcde0e",
-  "ops_sha256": "6ffd98489d65f234186e1cf705794f3f10e250733dff4a7b6069fca7d4a885a5",
-  "profile": "a100/tensor"
-}

@@ -1,5 +1,0 @@
-cmake_minimum_required(VERSION 3.20)
-project(InfiniOpsNvidiaKvWriteConformance LANGUAGES CXX)
-include(../NvidiaUnaryConsumer.cmake)
-enable_testing()
-infiniops_add_nvidia_component_consumer(reshape_and_cache_flash testing::run_nvidia_tensor_cases)

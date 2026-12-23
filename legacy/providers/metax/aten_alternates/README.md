@@ -15,5 +15,5 @@ linked Attention recipe also enables these adapters via
 `METAX_LEGACY_ATEN_ALTERNATES` and its existing source setting.
 
 The corresponding shared tests live in `suites/`. The
-[`metax_routed_ops` runner](../../../../verification/metax_routed_ops)
+[`metax_routed_ops` runner](../../../../tests/devices/metax_routed_ops)
 selects a contract, a provider ID and an explicit legacy slot.

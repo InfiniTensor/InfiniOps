@@ -118,7 +118,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/tools/generate_tuning_codec.py"
     "${PROJECT_SOURCE_DIR}/tests/test_tuning_codec.py")
 endif()
 if(INFINIOPS_BUILD_EXPERIMENTS)
-  add_subdirectory(verification/experiments)
+  add_subdirectory(tests/owned_metadata)
 endif()
 if(INFINIOPS_ENABLE_LM_COMPAT)
   file(GLOB _public_matrices CONFIGURE_DEPENDS
@@ -253,9 +253,27 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/profiles/base/products.lock.json")
   add_test(NAME base_product_recipes COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_base_profiles.py")
 endif()
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/verification/tests")
-  add_test(NAME verification_unit_tests COMMAND "${Python3_EXECUTABLE}" -B
-    -m unittest discover -s tests)
-  set_tests_properties(verification_unit_tests PROPERTIES
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/verification")
+# Every full-source build exercises the host-side device and SDK guards.
+add_test(NAME provider_host_regressions COMMAND "${Python3_EXECUTABLE}" -B
+  -m unittest discover -s "${PROJECT_SOURCE_DIR}/tests/devices" -p "test_*.py")
+set(INFINIOPS_TEST_OPS_SOURCE "" CACHE PATH "Pinned original Ops sources for importer tests")
+if(INFINIOPS_TEST_OPS_SOURCE)
+  set_property(TEST provider_host_regressions APPEND PROPERTY ENVIRONMENT
+    "INFINIOPS_TEST_OPS_SOURCE=${INFINIOPS_TEST_OPS_SOURCE}")
 endif()
+
+# Host-only importer tests. Trimmed packages need no unrelated platforms.
+file(GLOB _platform_test_dirs CONFIGURE_DEPENDS
+  "${PROJECT_SOURCE_DIR}/tests/platforms/*/tests")
+foreach(_dir IN LISTS _platform_test_dirs)
+  if(EXISTS "${_dir}/HostTests.cmake")
+    include("${_dir}/HostTests.cmake")
+  endif()
+endforeach()
+foreach(_op IN ITEMS batch_norm_inference max_pool2d)
+  if(TARGET infiniops_package_cpu_native_${_op})
+    add_executable(test_${_op}_boundaries tests/sdk/probes/${_op}_boundaries.cc)
+    target_link_libraries(test_${_op}_boundaries PRIVATE InfiniOps::infiniops)
+    add_test(NAME cpu_${_op}_boundaries COMMAND test_${_op}_boundaries)
+  endif()
+endforeach()

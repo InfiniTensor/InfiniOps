@@ -23,8 +23,9 @@ class ProjectionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         compiler = load("legacy/tools/generate_compat.py")
-        entries = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json")
-                             .read_text(encoding="utf-8"))["profile"]["entries"]
+        entries = compiler.mapped_entries(
+            ROOT / "legacy/frozen/infiniops-1ca4777", ROOT / "providers/lm_native/source-manifest.json",
+            sorted((ROOT / "legacy/lm/mappings").rglob("*.json")))
         cls.contracts = sorted((ROOT / "contracts").rglob("*.json"))
         with tempfile.TemporaryDirectory() as out:
             cls.catalog = compiler.generate(

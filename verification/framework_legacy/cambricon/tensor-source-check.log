@@ -1,8 +1,0 @@
-INFINIOPS_CXX11_ABI:STRING=1
-INFINIOPS_ROOT:PATH=/work/final-tensor/install
-USE_INFINIOPS_ATEN_KERNELS:BOOL=ON
-USE_INFINIOPS_KERNELS:BOOL=ON
-CMAKE_HOME_DIRECTORY:INTERNAL=/tensor
-/home/whj/codex-runs/infinicore-latest-20261017/cambricon/ic18-20261017/domestic-cambricon-ffn-20261121-r1/infinitensor-isolated-cpu-pools.sKtc5yJZ/tensor
-997
-1f70a1f777bd96ec5c4a72b93e96f14b98c93214cc25847912e1f6a24cb6c102  -

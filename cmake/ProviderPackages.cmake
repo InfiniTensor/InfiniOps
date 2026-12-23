@@ -2,6 +2,26 @@
 # binary. This is not a runtime loader or a cross-toolchain binary plugin ABI.
 include_guard(GLOBAL)
 include(CMakeParseArguments)
+
+# Both SDK consumers and source builds identify a package by its resolved root.
+function(_infiniops_resolve_package_alias _root _out)
+  set(_alias "${_root}/provider-package.alias")
+  if(EXISTS "${_alias}")
+    file(READ "${_alias}" _relative_package)
+    string(STRIP "${_relative_package}" _relative_package)
+    if(_relative_package STREQUAL "" OR IS_ABSOLUTE "${_relative_package}" OR
+        _relative_package MATCHES "[;\r\n]")
+      message(FATAL_ERROR "Provider package alias requires a single relative directory: ${_alias}")
+    endif()
+    get_filename_component(_root "${_relative_package}" REALPATH BASE_DIR "${_root}")
+    if(NOT EXISTS "${_root}/provider-package.cmake" OR
+        IS_DIRECTORY "${_root}/provider-package.cmake" OR EXISTS "${_root}/provider-package.alias")
+      message(FATAL_ERROR "Provider package alias must point directly to a package entry: ${_alias}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_alias}")
+  endif()
+  set(${_out} "${_root}" PARENT_SCOPE)
+endfunction()
 include("${CMAKE_CURRENT_LIST_DIR}/ProviderLinkInputs.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/platforms/RuntimeFamilies.cmake")
 
@@ -276,6 +296,9 @@ endfunction()
 
 function(_infiniops_finish_attachments target)
   get_property(_packages TARGET "${target}" PROPERTY INFINIOPS_LOCAL_PACKAGES)
+  # A real package and its compatibility alias identify one object target.
+  # Different targets still go through the assembler's registration checks.
+  list(REMOVE_DUPLICATES _packages)
   infiniops_assemble_provider_packages(TARGET "${target}" PACKAGES ${_packages})
 endfunction()
 
@@ -289,6 +312,7 @@ macro(infiniops_attach_provider)
   endif()
   if(_attach_ROOT)
     get_filename_component(_attach_root "${_attach_ROOT}" REALPATH BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    _infiniops_resolve_package_alias("${_attach_root}" _attach_root)
   else()
     set(_attach_root "${CMAKE_CURRENT_SOURCE_DIR}")
   endif()

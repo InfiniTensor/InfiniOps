@@ -29,9 +29,6 @@ These packages use the same MACA/bridge/Torch/extension inputs and need no
 legacy source or stack lock. The private supports checks enforce the fixed
 MetaX 256-token page alignment. The Plans consume live pointers on the
 caller's MACA stream through the vendor Torch guard.
-[Package layout checks](../../../../verification/evidence/contract-progress-20261117/metax-linked-legacy-layout-20261126.json)
-· [Installed SDK compatibility queries](../../../../verification/evidence/contract-progress-20261117/metax-linked-legacy-layout-installed-sdk-20261126.json)
-· [Fresh InfiniLM wheel and C500 comparison](../../../../verification/evidence/contract-progress-20261117/metax-linked-legacy-layout-lm-rebuild-20261126.json)
 
 The Torch-facing translation units use the GNU host compiler when the main
 recipe selects mxcc. The vendor headers, ABI, GNU host flags and dynamic
@@ -46,7 +43,6 @@ The tested vendor Torch-first import binds the two definitions independently
 and exits cleanly. Use the native-only recipe for standalone programs that
 use native operators. The linked recipe's validated host is the pinned
 vendor Torch process.
-[Loader evidence](../../../../verification/evidence/contract-progress-20261117/metax-linked-flash-tuning-table-symbol-preemption-20261122.json)
 
 The linked implementation reports zero external workspace and
 `capture_safe=false`. The typed varlen provider accepts the inference route
@@ -55,7 +51,7 @@ training-mask output. The legacy entry points retain their original metadata
 queries.
 
 Build the shared consumer in
-[`verification/metax_linked_attention`](../../../../verification/metax_linked_attention)
+[`tests/devices/metax_linked_attention`](../../../../tests/devices/metax_linked_attention)
 against each installed SDK in a separate CMake build. Enable `TEST_TYPED_API`
 and pass `--typed` to `compare.py` for the new SDK. The same C500 inputs cover
 both layouts, both precisions, legacy Call/Make/default dispatch and typed eager
@@ -66,7 +62,6 @@ The C500 manual capture fixture runs native Add, linked Varlen Attention,
 and native Add on one MACA stream. The legacy slot and typed Plan produced
 the same device graph and two replay results. The published capture policy
 remains `capture_safe=false` for automatic InfiniLM graph selection.
-[Mixed Graph evidence](../../../../verification/evidence/contract-progress-20261117/metax-maca-linked-strict-lm-20261126.json)
 
 Use `METAX_LEGACY_CPU_ARGMAX=ON` for the fixed CPU/MetaX SDK recipe with
 CPU ATen Argmax slot 8. The generated adapter preserves automatic selection

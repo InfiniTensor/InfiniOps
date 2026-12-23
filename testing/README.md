@@ -110,8 +110,7 @@ locations. Use `generate_suites.read_suite(path)` to load source fixtures.
 Only built-in recipes can request a generator from `suites/generators/`.
 The generator runs once per selected family per Python process. Every selected
 fixture must match its SHA256 over the original UTF-8, two-space-indented JSON
-and trailing LF. The CLI scripts under `verification/tools/generate_*_cases.py`
-can export the fixtures for a reference review. Installed and external test
+and trailing LF. Use `generate_suites.read_suite(path)` from `tools/` to inspect the expanded fixture. Installed and external test
 cases require no generators.
 
 For a product build without test data use a clean install prefix and configure

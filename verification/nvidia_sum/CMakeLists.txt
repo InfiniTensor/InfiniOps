@@ -1,5 +1,0 @@
-cmake_minimum_required(VERSION 3.20)
-project(InfiniOpsNvidiaSumConformance LANGUAGES CXX)
-include(../NvidiaUnaryConsumer.cmake)
-enable_testing()
-infiniops_add_nvidia_component_consumer(sum testing::run_nvidia_sum_case)

@@ -488,7 +488,7 @@ def perform(args, evidence):
         raise RuntimeError("product-only SDK did not isolate suites from contracts")
 
     # A green CPU run must not stand in for a selected NVIDIA or external suite.
-    installed_suite_source = source / "verification/installed_shared_suites"
+    installed_suite_source = source / "tests/sdk/installed_shared_suites"
     configure(
         installed_suite_source, work / "disabled-device-suites", [catalog_prefix, rt],
         ["-DINFINIOPS_INSTALLED_SUITES=add;softmax"],

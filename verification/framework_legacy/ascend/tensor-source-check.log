@@ -1,8 +1,0 @@
-INFINIOPS_CXX11_ABI:STRING=1
-INFINIOPS_ROOT:PATH=/tmp/ops-target.caEdl1qC/final-tensor/sdk
-USE_INFINIOPS_ATEN_KERNELS:BOOL=ON
-USE_INFINIOPS_KERNELS:BOOL=ON
-CMAKE_HOME_DIRECTORY:INTERNAL=/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/infinitensor-own-pins-ascend.U9vVMDZO/tensor-source
-/mnt/afs/whj/codex-runs/infiniops-ascend-cann-82rc1-20261121/infinitensor-own-pins-ascend.U9vVMDZO/tensor-source
-997
-1f70a1f777bd96ec5c4a72b93e96f14b98c93214cc25847912e1f6a24cb6c102  -

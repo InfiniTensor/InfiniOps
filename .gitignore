@@ -9,4 +9,3 @@ __pycache__/
 *.pyc
 # Raw cuobjdump names can exceed Windows checkout limits. The complete bytes
 # and manifests are retained in the adjacent committed device-product.tar.gz.
-verification/evidence/add-execution-abi-r1/device-product-comparison/

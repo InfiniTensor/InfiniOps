@@ -82,12 +82,16 @@ class ProviderPackageTests(unittest.TestCase):
                 f'include("{(ROOT / "cmake/ProviderPackages.cmake").as_posix()}")\n'
                 f'set(InfiniOps_PROVIDER_ASSEMBLER "{(ROOT / "tools/assemble_providers.py").as_posix()}")\n'
                 "add_subdirectory(app)\nadd_subdirectory(check)\n")
-            for name in ("app", "check"):
+            alias = root / "old"
+            alias.mkdir()
+            (alias / "provider-package.alias").write_text("../pkg\n")
+            for name, path in (("app", "pkg"), ("check", "old")):
                 folder = root / name
                 folder.mkdir()
                 (folder / "main.cc").write_text("int main() {}\n")
                 (folder / "CMakeLists.txt").write_text(
-                    f"add_executable({name} main.cc)\ninfiniops_attach_provider(TARGET {name} ROOT ../pkg)\n")
+                    f"add_executable({name} main.cc)\ninfiniops_attach_provider(TARGET {name} ROOT ../{path})\n"
+                    + ("infiniops_attach_provider(TARGET check ROOT ../pkg)\n" if name == "check" else ""))
             build = root / "build"
             self.command(self.configure_command(root, build))
             for name in ("app", "check"):

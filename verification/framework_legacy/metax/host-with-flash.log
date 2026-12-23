@@ -1,4 +1,0 @@
-/home/whj/metax-training/bootstrap-torch26-r1/venv/lib/python3.10/site-packages/torch/_subclasses/functional_tensor.py:275: UserWarning: Failed to initialize NumPy: No module named 'numpy' (Triggered internally at /workspace/framework/mcPytorch/torch/csrc/utils/tensor_numpy.cpp:81.)
-  cpu = _conversion_method_template(device=torch.device("cpu"))
-/tmp/ops-fw.YHX52nN0/fw-lm/site/_infinilm.cpython-310-x86_64-linux-gnu.so
-['/home/whj/infiniops-metax-linked-attention-20261120-r1/wheel-site-3.3.0.2/flash_attn_2_cuda.cpython-310-x86_64-linux-gnu.so', '/tmp/ops-fw.YHX52nN0/fw-lm/site/infinilm/_lib/libinfiniccl.so', '/tmp/ops-fw.YHX52nN0/fw-lm/site/infinilm/_lib/libinfinilm_runtime.so', '/tmp/ops-fw.YHX52nN0/fw-lm/site/infinilm/_lib/libinfiniops.so', '/tmp/ops-fw.YHX52nN0/fw-lm/site/infinilm/_lib/libinfinirt.so']

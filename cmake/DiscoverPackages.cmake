@@ -2,6 +2,7 @@
 # package.json is optional; unique-provider defaults need no package policy.
 # Packages may provide one provider-package.cmake to describe their private
 # toolchain/dependencies. Plain C++ directories retain their existing behavior.
+include("${CMAKE_CURRENT_LIST_DIR}/ProviderPackages.cmake")
 set(INFINIOPS_PACKAGE_PATHS "" CACHE STRING "External contract/provider/suite package roots")
 set(INFINIOPS_PLATFORM_PACKAGES "" CACHE STRING
   "In-tree provider packages relative to providers/, e.g. ascend/aclnn/softmax")
@@ -39,21 +40,7 @@ foreach(_root IN LISTS _package_roots)
   if(NOT IS_DIRECTORY "${_root}")
     message(FATAL_ERROR "Package directory does not exist: ${_root}")
   endif()
-  set(_alias "${_root}/provider-package.alias")
-  if(EXISTS "${_alias}")
-    file(READ "${_alias}" _relative_package)
-    string(STRIP "${_relative_package}" _relative_package)
-    if(_relative_package STREQUAL "" OR IS_ABSOLUTE "${_relative_package}" OR
-        _relative_package MATCHES "[;\r\n]")
-      message(FATAL_ERROR "Provider package alias requires a single relative directory: ${_alias}")
-    endif()
-    get_filename_component(_root "${_relative_package}" REALPATH BASE_DIR "${_root}")
-    if(NOT EXISTS "${_root}/provider-package.cmake" OR
-        IS_DIRECTORY "${_root}/provider-package.cmake" OR EXISTS "${_root}/provider-package.alias")
-      message(FATAL_ERROR "Provider package alias must point directly to a package entry: ${_alias}")
-    endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_alias}")
-  endif()
+  _infiniops_resolve_package_alias("${_root}" _root)
   list(APPEND _resolved_package_roots "${_root}")
 endforeach()
 list(REMOVE_DUPLICATES _resolved_package_roots)

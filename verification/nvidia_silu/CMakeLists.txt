@@ -1,5 +1,0 @@
-cmake_minimum_required(VERSION 3.20)
-project(InfiniOpsNvidiaUnarySiluConformance LANGUAGES CXX)
-include(../NvidiaUnaryConsumer.cmake)
-enable_testing()
-infiniops_add_nvidia_unary_consumer(silu)

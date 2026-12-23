@@ -1,9 +1,0 @@
-ADMITTED_CARD=7 PCI=0000:f1:00.0 session-1 2026-12-13T07:45:27Z
-RUNNING session-1 pair-1-0-old 2026-12-13T07:45:29Z
-FINISHED session-1 pair-1-0-old exit=0 2026-12-13T07:45:49Z
-RUNNING session-1 pair-1-1-candidate 2026-12-13T07:45:51Z
-FINISHED session-1 pair-1-1-candidate exit=0 2026-12-13T07:46:11Z
-RUNNING session-1 pair-2-0-candidate 2026-12-13T07:46:13Z
-FINISHED session-1 pair-2-0-candidate exit=0 2026-12-13T07:46:32Z
-RUNNING session-1 pair-2-1-old 2026-12-13T07:46:34Z
-FINISHED session-1 pair-2-1-old exit=0 2026-12-13T07:46:53Z

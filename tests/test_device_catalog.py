@@ -45,7 +45,8 @@ class DeviceCatalogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             command = [sys.executable, '-B', str(ROOT / 'legacy/tools/generate_compat.py'),
                        '--source', str(ROOT / 'legacy/frozen/infiniops-1ca4777'),
-                       '--inventory', str(ROOT / 'profiles/infini_lm/inputs/lm-inventory.json'),
+                       '--mapped-inventory', str(ROOT / 'providers/lm_native/source-manifest.json'),
+                       '--mapping-root', str(ROOT / 'legacy/lm/mappings'),
                        '--output', d, '--contract-catalog',
                        str(ROOT / 'contracts/activation/gelu.json')]
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)

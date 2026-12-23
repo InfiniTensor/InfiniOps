@@ -16,7 +16,34 @@ compiler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compiler)
 
 
+def mapped_entries():
+    return compiler.mapped_entries(
+        ROOT / "legacy/frozen/infiniops-1ca4777", ROOT / "providers/lm_native/source-manifest.json",
+        sorted((ROOT / "legacy/lm/mappings").rglob("*.json")))
+
+
 class CompatibilityGenerationTests(unittest.TestCase):
+    def test_inventory_rejects_missing_or_inconsistent_inputs(self):
+        frozen = ROOT / "legacy/frozen/infiniops-1ca4777"
+        manifest = ROOT / "providers/lm_native/source-manifest.json"
+        files = sorted((ROOT / "legacy/lm/mappings").rglob("*.json"))
+        with self.assertRaisesRegex(ValueError, "missing mapping"):
+            compiler.mapped_entries(frozen, manifest, [])
+        with tempfile.TemporaryDirectory() as tmp:
+            changed = Path(tmp) / "changed.json"
+            row = json.loads(files[0].read_bytes())
+            row["public_class"] += "Changed"
+            changed.write_text(json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "conflicting classes"):
+                compiler.mapped_entries(frozen, manifest, files + [changed])
+            with self.assertRaisesRegex(ValueError, "does not match frozen declaration"):
+                compiler.mapped_entries(frozen, manifest, [changed, *files[1:]])
+            data = json.loads(manifest.read_bytes())
+            data["capabilities"].append(data["capabilities"][0])
+            changed.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "duplicate capability"):
+                compiler.mapped_entries(frozen, changed, files)
+
     def test_fixed_infinitensor_header_adds_to_lm_compatibility_catalog(self):
         primary = ROOT / "legacy/frozen/infiniops-1ca4777"
         extra = ROOT / "legacy/frozen/infiniops-f43ba8c"
@@ -96,8 +123,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
     def test_sampling_keeps_frozen_rng_arguments_and_slot(self):
         name = "top_k_top_p_sampling_from_logits"
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [r for r in inventory["profile"]["entries"] if r["operator"] == name]
+        entries = [r for r in mapped_entries() if r["operator"] == name]
         contract = ROOT / f"contracts/sampling/{name}.json"
         mapping = ROOT / f"legacy/lm/mappings/{name}.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -120,12 +146,11 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_spatial_mappings_preserve_legacy_types_and_own_derived_options(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
         cases = (("convolution", "Convolution", "convolution"), ("pad", "Pad", "pad_constant"),
                  ("upsample_bilinear2d", "UpsampleBilinear2d", "resize_bilinear2d"))
         with tempfile.TemporaryDirectory() as directory:
             for name, cls, modern in cases:
-                entries = [r for r in inventory["profile"]["entries"] if r["class_name"] == cls]
+                entries = [r for r in mapped_entries() if r["class_name"] == cls]
                 contract = ROOT / f"contracts/spatial/{modern}.json"
                 mapping = ROOT / f"legacy/lm/mappings/{name}.json"
                 output = Path(directory) / name / "include"
@@ -140,8 +165,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_declaration_only_map_freezes_rejection_without_inventing_a_contract(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [r for r in inventory["profile"]["entries"] if r["class_name"] == "UpsampleBicubic2d"]
+        entries = [r for r in mapped_entries() if r["class_name"] == "UpsampleBicubic2d"]
         mapping = ROOT / "legacy/lm/mappings/upsample_bicubic2d.json"
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "include"
@@ -160,7 +184,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
                 invalid = Path(directory) / "invalid.json";invalid.write_text(json.dumps(data))
                 with self.assertRaises(ValueError):
                     compiler.read_mapping_inputs([invalid], [])
-            audit_spec = importlib.util.spec_from_file_location("audit_lm_contracts", ROOT / "verification/tools/audit_lm_contracts.py")
+            audit_spec = importlib.util.spec_from_file_location("audit_lm_contracts", ROOT / "legacy/tools/audit_lm_contracts.py")
             audit = importlib.util.module_from_spec(audit_spec);audit_spec.loader.exec_module(audit)
             manifest = {"capabilities": [{"operator": "upsample_bicubic2d", "devices": [], "public_api_only": True}], "providers": []}
             report = audit.audit(new, manifest)
@@ -177,12 +201,11 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_w4_optional_native_views_are_owned_and_frozen_signatures_unchanged(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
         cases = (("w4_marlin_parameters", "W4MarlinParameters"),
                  ("w4_marlin_repack", "W4MarlinRepack"), ("w4_marlin_gemm", "W4MarlinGemm"))
         with tempfile.TemporaryDirectory() as directory:
             for name, cls in cases:
-                entries = [r for r in inventory["profile"]["entries"] if r["class_name"] == cls]
+                entries = [r for r in mapped_entries() if r["class_name"] == cls]
                 contract = ROOT / f"contracts/quantization/{name}.json"
                 mapping = ROOT / f"legacy/lm/mappings/{name}.json"
                 output = Path(directory) / name / "include"
@@ -210,12 +233,11 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_state_pool_contracts_keep_frozen_signatures_and_own_chunk_hint(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
         cases = (("causal_conv1d", "CausalConv1d"), ("chunk_gated_delta_rule", "ChunkGatedDeltaRule"),
                  ("recurrent_gated_delta_rule", "RecurrentGatedDeltaRule"))
         with tempfile.TemporaryDirectory() as directory:
             for name, cls in cases:
-                entries = [r for r in inventory["profile"]["entries"] if r["class_name"] == cls]
+                entries = [r for r in mapped_entries() if r["class_name"] == cls]
                 contract = ROOT / f"contracts/sequence/{name}.json"
                 mapping = ROOT / f"legacy/lm/mappings/{name}.json"
                 output = Path(directory) / name / "include"
@@ -230,8 +252,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_kv_attention_short_defaults_and_configuration_preserve_frozen_abi(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [r for r in inventory["profile"]["entries"] if r["class_name"] == "FlashAttnWithKvcache"]
+        entries = [r for r in mapped_entries() if r["class_name"] == "FlashAttnWithKvcache"]
         contract = ROOT / "contracts/attention/attention_with_kv_cache.json"
         mapping = ROOT / "legacy/lm/mappings/flash_attn_with_kvcache.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -264,8 +285,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_varlen_inference_mapping_preserves_full_and_rejected_short_overloads(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [r for r in inventory["profile"]["entries"] if r["class_name"] == "FlashAttnVarlenFunc"]
+        entries = [r for r in mapped_entries() if r["class_name"] == "FlashAttnVarlenFunc"]
         contract = ROOT / "contracts/attention/flash_attn_varlen_func.json"
         mapping = ROOT / "legacy/lm/mappings/flash_attn_varlen_func.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -288,8 +308,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_cache_auto_projection_owns_metadata_without_changing_legacy_api(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [r for r in inventory["profile"]["entries"] if r["class_name"] == "ReshapeAndCacheFlash"]
+        entries = [r for r in mapped_entries() if r["class_name"] == "ReshapeAndCacheFlash"]
         contract = ROOT / "contracts/attention/reshape_and_cache_flash.json"
         mapping = ROOT / "legacy/lm/mappings/reshape_and_cache_flash.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -311,8 +330,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_expert_counts_are_inferred_without_changing_frozen_overloads(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [row for row in inventory["profile"]["entries"] if row["class_name"] == "DeepseekMoe"]
+        entries = [row for row in mapped_entries() if row["class_name"] == "DeepseekMoe"]
         contract = ROOT / "contracts/moe/deepseek_moe.json"
         mapping = ROOT / "legacy/lm/mappings/deepseek_moe.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -334,8 +352,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_rotary_mapping_preserves_frozen_default_arguments(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [row for row in inventory["profile"]["entries"] if row["class_name"] == "RotaryEmbedding"]
+        entries = [row for row in mapped_entries() if row["class_name"] == "RotaryEmbedding"]
         contract = ROOT / "contracts/position/rotary_embedding.json"
         mapping = ROOT / "legacy/lm/mappings/rotary_embedding.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -352,8 +369,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_gelu_projects_typed_mode_without_changing_the_legacy_signature(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [entry for entry in inventory["profile"]["entries"] if entry["class_name"] == "Gelu"]
+        entries = [entry for entry in mapped_entries() if entry["class_name"] == "Gelu"]
         contract = ROOT / "contracts/activation/gelu.json"
         mapping = ROOT / "legacy/lm/mappings/gelu.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -375,8 +391,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_split_contracts_keep_one_frozen_overload_family(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [entry for entry in inventory["profile"]["entries"] if entry["class_name"] == "Mul"]
+        entries = [entry for entry in mapped_entries() if entry["class_name"] == "Mul"]
         names = ("mul", "mul_scalar")
         contracts = [ROOT / f"contracts/arithmetic/{name}.json" for name in names]
         mappings = [ROOT / f"legacy/lm/mappings/{name}.json" for name in names]
@@ -404,8 +419,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_gemm_projects_native_configuration_without_changing_legacy_arity(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [entry for entry in inventory["profile"]["entries"] if entry["class_name"] == "Gemm"]
+        entries = [entry for entry in mapped_entries() if entry["class_name"] == "Gemm"]
         contract = ROOT / "contracts/linear_algebra/gemm.json"
         mapping = ROOT / "legacy/lm/mappings/gemm.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -423,8 +437,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_output_only_contract_preserves_legacy_metadata_and_rejected_overload(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        inventory = json.loads((ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text())
-        entries = [entry for entry in inventory["profile"]["entries"] if entry["class_name"] == "Fill"]
+        entries = [entry for entry in mapped_entries() if entry["class_name"] == "Fill"]
         contract = ROOT / "contracts/creation/fill.json"
         mapping = ROOT / "legacy/lm/mappings/fill.json"
         with tempfile.TemporaryDirectory() as directory:
@@ -448,9 +461,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_explicit_canonical_facades_and_native_mapping(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        entries = json.loads(
-            (ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text()
-        )["profile"]["entries"]
+        entries = mapped_entries()
         entries = [entry for entry in entries if entry["class_name"] == "RmsNorm"]
         contract = ROOT / "contracts/normalization/rms_norm.json"
         mapping_path = ROOT / "legacy/lm/mappings/rms_norm.json"
@@ -595,9 +606,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_fixed_53_generate_once_without_legacy_dispatch(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        entries = json.loads(
-            (ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text()
-        )["profile"]["entries"]
+        entries = mapped_entries()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "include"
             catalog = compiler.generate(source, entries, output)
@@ -830,9 +839,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
 
     def test_generated_bridge_incremental_stability_and_owned_cleanup(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
-        entries = json.loads(
-            (ROOT / "profiles/infini_lm/inputs/lm-inventory.json").read_text()
-        )["profile"]["entries"]
+        entries = mapped_entries()
         entries = [
             entry for entry in entries if entry["class_name"] in ("Copy", "Fill")
         ]

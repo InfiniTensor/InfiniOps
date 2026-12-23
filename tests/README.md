@@ -1,0 +1,40 @@
+# InfiniOps regression tests
+
+Use `bash tools/check_cpu_base.sh /work/InfiniRT /tmp/ops-cpu` on Linux for the
+installed SDK, extension and runner checks. The RT source and every build,
+install and test directory must be separate. Start with fresh directories.
+
+For the full host checks, configure once per Legacy mode. With the optional
+original Ops checkout, use the exact bytes of revision
+`1ca4777610d77e9063fffdb975ab35da8466104d` (no line-ending conversion).
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$RT" -DBUILD_TESTING=ON \
+  -DINFINIOPS_ENABLE_LEGACY=ON -DINFINIOPS_TEST_OPS_SOURCE="$OLD_OPS" \
+  '-DINFINIOPS_PLATFORM_PACKAGES=cpu/native/cat;cpu/native/max_pool2d;cpu/native/batch_norm_inference'
+cmake --build build
+ctest --test-dir build --output-on-failure --no-tests=error
+cmake --install build --prefix "$SDK"
+cmake -S tests/devices -B consumer -DINFINIOPS_DEVICE_TEST=cpu_cat \
+  "-DCMAKE_PREFIX_PATH=$SDK;$RT"
+cmake --build consumer
+LD_LIBRARY_PATH="$RT/lib:$SDK/lib" ctest --test-dir consumer --output-on-failure --no-tests=error
+```
+
+- Public inputs, reference outputs and tolerances live in [suites](../suites).
+  The installed SDK contains expanded data. The same fixtures drive
+  [independent consumers](sdk/installed_shared_suites) and provider tests.
+- [Legacy tests](../legacy/tests) protect overloads, Plan reuse, dispatch and
+  ownership. The 60-call Make signature matrix builds with Legacy.
+- [Device tests](devices) either provide a standalone project or a source in
+  `run_<device>_*/<operator>.cc`. Select the latter as `<device>_<operator>`.
+  Use one SDK, toolchain and runtime per build. Dedicated projects may need
+  device arguments, fixture paths or a vendor SDK. See their CMake options.
+- [Platform consumers](platforms) test importers and package-specific behavior.
+  [SDK probes](sdk/probes) include optional framework adapters requiring their
+  matching source and libraries. [Extension tests](sdk/extension_ab) exercise
+  provider choice and graph replay with an installed NVIDIA SDK.
+- Keep product regressions with the code. Store framework campaigns, device
+  reservations, raw traces, timing samples and historical results externally,
+  indexed by source revision and artifact digest. Host success does not
+  qualify accelerator execution or performance.

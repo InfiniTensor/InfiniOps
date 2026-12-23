@@ -1,7 +1,7 @@
 # InfiniOps next
 
 Start with the [development baseline](docs/DEVELOPMENT-BASE.md) for the
-CPU checks, ten pinned build recipes and results for this source tree.
+CPU checks, ten pinned build recipes and their limits.
 The [frozen product notes](docs/STABLE-BASE.md) describe the earlier
 InfiniLM and InfiniTensor products on A100, Ascend, Cambricon, MetaX and
 Hygon. Their hardware results apply to those specific binaries.
@@ -12,8 +12,8 @@ The [library architecture](docs/LIBRARY-ARCHITECTURE.md) defines the common
 contract, provider, legacy and release profile boundaries. The original
 [InfiniLM acceptance plan](docs/ARCHITECTURE.md) records the broader release
 requirements.
-Release profiles own the source locks and inventories. The
-[verification tools](verification/) test installed SDKs from independent builds.
+Release profiles own the source locks. See [tests](tests/README.md) for installed
+SDK checks, host regressions and optional platform tests.
 
 The fixed LM profile now has generated compatibility declarations for all 53
 operator classes and 63 formal overloads. Its 64 pinned implementations (13 CPU,
@@ -31,8 +31,9 @@ directories with `INFINIOPS_PROVIDER_PATHS`. Contracts and public suites are
 discovered automatically. Built-in shared cases live in `suites/` and are installed
 with the SDK. With `BUILD_TESTING=OFF`, SDK construction and installation can omit
 the source `tests/` directory. Helper translation units need no registration anchor.
-The fixed LM profile reads its immutable source lock and operator inventory from
-`profiles/infini_lm/inputs/`. SDK builds do not require the `verification/` source tree.
+The fixed LM profile reads the stack lock from `profiles/infini_lm/inputs/`.
+Legacy declarations derive from the native capability manifest, frozen headers
+and versioned mappings in `legacy/lm/mappings/`.
 Select additional built-in catalog entries with `INFINIOPS_PUBLIC_CONTRACTS`.
 For example, `linear_algebra/gemm;movement/copy` selects GEMM and Copy and their
 shared cases. A standalone build provides its own implementations of these
@@ -64,5 +65,4 @@ consumes it externally, then tests an entirely external new-contract package.
 The three-file workflow is exercised for the shared float32 binary rule.
 The same test suite covers a single-file additional implementation, multi-source
 external packages, their removal and a modern-only source tree with an external
-provider. See [the architecture review](docs/ARCHITECTURE-REVIEW.md)
-for the integration evidence.
+provider. See the [test guide](tests/README.md) for reproducible checks.

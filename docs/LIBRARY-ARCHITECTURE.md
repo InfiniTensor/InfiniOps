@@ -2,7 +2,7 @@
 
 本设计规定通用算子库的目录、构建和接口演进边界。固定 InfiniLM 的零修改重编、
 运行语义、默认选路、性能及恢复门槛继续采用 [首版验收基线](ARCHITECTURE.md)。
-下文中的目标目录和接口需要逐批落地，已实施范围以 [实施状态](STATUS.md) 为准。
+下文中的目标目录和接口需要逐批落地，已实施范围以 [开发基础版](DEVELOPMENT-BASE.md) 为准。
 
 ## 1. 目录与依赖
 
@@ -26,7 +26,7 @@ InfiniOps/
 ├── bindings/python/              # 可选的生成式 Python API 和张量互操作
 ├── examples/                     # 可独立使用的接入样例
 ├── tests/                        # 共用执行器、单元和安装 SDK 消费测试
-├── verification/                 # 实机矩阵、整模、性能、恢复和报告
+├── benchmarks/                   # 公开接口微基准，测量结果在仓外保存
 └── tools/                        # 契约、注册、绑定和共享用例生成器
 ```
 
@@ -60,7 +60,7 @@ NVIDIA 使用 CMAKE_CUDA_ARCHITECTURES。海光 DTK 使用 INFINIOPS_HYGON_ARCH�
 4. 计划和图由调用者保活。实际捕获前检查计划的捕获能力与工作区，回放沿用原计划，
    不再匹配型号。更新只影响后续准备，未提交前可拒绝，提交后禁止换实现重试。
 
-[双实现样例](../verification/extension_ab/target.cc)演示了发布、显式指定、恢复默认和新旧图共存。
+[双实现样例](../tests/sdk/extension_ab/target.cc)演示了发布、显式指定、恢复默认和新旧图共存。
 固定 LM 和 Tensor 产品没有打开实验策略，仍由原配方选择。多平台共用机制不表示所有型号已实测。
 
 算子族按语义归档，包括线性代数、逐元素、索引和搬运、规约、概率、归一化、
@@ -126,7 +126,7 @@ flowchart TD
   现代 SDK 可以构建；显式启用该配方会在探测厂商库之前报告缺失。
   迁移前后的 47 组配置结果一致。昇腾固定 ATen 配方的 107 份编译、链接及生成输入
   逐项一致，隐藏设备后完成构建、安装与独立消费。
-  [配方迁移回执](../verification/evidence/contract-progress-20261117/infinitensor-cmake-profile-selection-20261203.json)
+
 - 外部包通过一次路径或依赖选择加入。包级工具链、编译参数、头、库和 manifest
   归包维护。发布配方显式选择默认 provider，禁用的插件不会自动进入候选集合。
   当前 LM 继续聚合为原名 `libinfiniops.so` 和 `InfiniOps::infiniops`。
@@ -160,7 +160,6 @@ flowchart TD
 裁剪源码可以继续使用 `BUILD_TESTING=ON`。通用包发现、运行时隔离和安装消费
 检查继续执行。依赖特定 provider 源码的用例在对应模块被裁掉时登记跳过；
 模块存在时，缺文件或依赖验证失败仍报错。
-[NVIDIA 兼容装配对照与现代 SDK 裁剪回执](../verification/evidence/contract-progress-20261117/a100-nvidia-legacy-cmake-boundary-20261204.json)
 
 构建只在选中固定 LM 时进入 `profiles/infini_lm/Build.cmake`，由该入口拥有固定
 适配选项和 CUDA 工具链加载。每份 SDK 由 `providers/` 生成自己的 Registry
@@ -181,7 +180,7 @@ Add 声明和用例。公共声明和用例随所选契约安装，执行器由�
 C ABI 调用使用同一源码包与类型化注册机制，C 头和 ABI 留在包内。
 平台间共用的算法或模板放入显式私有目标，分别通过各平台编译器和实机验证。
 国产 provider 按同样方式从平台目录或已选的试验包进入配方。逐个平台对照
-拆分前后的编译闭包、设备域和旧入口。尚有六个沐曦试验包的现有入口要求 LM
+拆分前后的编译闭包、设备域和旧入口。`providers/metax/extensions/` 下九个扩展包沿用 LM
 兼容配方。迁移顺序是先分离平台的
 工具链及库目标，再分离现代实现与旧 slot 注册。每批同时构建现代独立包和原兼容
 配方，并验证各自的公开能力。仍被跨后端使用的原生源码先核对实际依赖，再抽取公共目标。
@@ -206,7 +205,6 @@ C ABI 调用使用同一源码包与类型化注册机制，C 头和 ABI 留在�
 明确选择对应包进入扩展配方。`INFINIOPS_PLATFORM_PACKAGES` 预选的 Copy、Fill、
 SiLU and Mul、AddV2 和 RMSNorm 目标会被兼容配方复用，Fill 和 SiLU and Mul
 的旧适配器使用对应目标已经核验的源码闭包。
-[沐曦配方及分派记录](../verification/evidence/contract-progress-20261117/metax-legacy-provider-selection-20261125.json)
 
 昇腾的 `providers/ascend/aclnn/fill/` 独立注册 Fill 的主机标量和设备标量重载，
 沿用 ACLNN 的两段提交和固定描述符辅助代码。主机标量在 prepare 时绑定，
@@ -255,7 +253,6 @@ false。复用和列表销毁规则参考 [CANN 张量列表接口](https://www.
 取得新的 ACLNN executor。旧适配器只登记原 slot 0，现代实现只登记公共契约。
 独立安装和双接口安装均通过 FP32、FP16、BF16 实机验证。FP32 复用了 NVIDIA 的
 共享用例，覆盖带步长的广播、标量、空输出和地址重绑。设备图资格为 false。
-[昇腾 Copy 安装与实机记录](../verification/evidence/contract-progress-20261117/ascend-copy-standalone-20261125.json)
 
 昇腾 `aclnn/add_v2/` 可以单独选装。现代 Plan 和旧 slot 0 复用 Add 的标量、
 张量描述符和提交逻辑。现代 Plan 从元数据准备可重复执行器，在原 stream 上绑定
@@ -264,14 +261,12 @@ false。复用和列表销毁规则参考 [CANN 张量列表接口](https://www.
 在提交前核对准备时的 context，释放执行器后恢复调用方的 context。CANN 8.2.RC1
 实机复测覆盖同卡不同 context、错误调用后的正常重放，以及两套接口在同进程交替提交。
 设备图资格为 false。
-[昇腾 AddV2 混用与安装记录](../verification/evidence/contract-progress-20261117/ascend-add-v2-standalone-20261125.json)
 
 昇腾双接口 SDK 通过兼容配方引用独立 ACLNN 包的对象目标。显式选装和随配方默认
 选装复用同一个目标，已选包只编译和注册一次。包的 ACLNN 链接库通过实际文件身份
 检查确保来自同一套 CANN。`profiles/infini_lm/ascend-legacy.cmake` 以原 17-family
 SDK 为兼容基线。选择 CANN 8.2 分页扩展时，现代分页契约保持可用，旧 R/W KV 和
 变长 Attention 分派仍按原 SDK 的支持范围返回。
-[昇腾配方装配验证](../verification/evidence/contract-progress-20261117/ascend-legacy-provider-selection-20261125.json)
 
 可选 CANN 8.2 分页分为 `ascend/ascendc/reshape_and_cache_flash` 和
 `ascend/aclnn/flash_attn_varlen_func` 两个独立包。AscendC 包编译固定 KV 内核并持有
@@ -558,25 +553,22 @@ bias 的卷积及多输出，索引算子验证值与索引的 dtype 约束。�
 迁移前后的固定 LM CPU 与 NVIDIA 注册生成物保持一致。CPU 双接口配方通过 37 项
 CTest，独立安装消费者复跑 13 个固定 LM CPU 算子。裁去 `legacy/`、发行配方及未选
 平台目录的现代 SDK，安装后通过池化和归一化的 3 套共享测试，共 16 个用例。
-[兼容目录迁移回执](../verification/evidence/contract-progress-20261117/legacy-lm-adapter-boundary-20261204.json)
+
 随后在 A100 构建机用封存的 1,927 份 LM 源码和 295 份安装头，仅叠加本次适配目录迁移，
 对照 51 条 NVIDIA 注册生成结果。7 个兼容桥和 6 个原生注册单元在迁移前后的预处理正文
 一致，迁移后均通过 CUDA 12.9、SM80、ABI 0 的对象编译。该轮隐藏加速设备。
-[A100 CUDA 编译回执](../verification/evidence/contract-progress-20261117/a100-legacy-adapters-nvcc-20261204.json)
 
 恢复并校验固定 FlashAttention、CUTLASS、Marlin、TVM FFI 和 sampling 输入后，
 A100 的完整 64 路配方已从空目录构建、链接及安装。259 个 Ops 安装头、12 条直接动态依赖
 及 718 个强导出与归档一致。其余 4 个导出是 NVCC 为 MoE 匿名命名空间生成的辅助符号，
 函数和类型相同，编译单元标识不同。独立 C++ 消费者加载完整安装前缀并通过 13 个固定 LM
 CPU 算子。构建和安装消费阶段隐藏设备。
-[A100 完整重建回执](../verification/evidence/contract-progress-20261117/a100-legacy-adapters-full-sdk-20261204.json) ·
-[原始构建与消费记录](../verification/evidence/contract-progress-20261117/a100-legacy-adapters-full-sdk-20261204-raw.tar.gz)
+A100 完整重建回执 ·
 
 固定版 InfiniTensor 使用同一重建 SDK 的安装前缀和原 CMake 入口重编。997 项固定输入
 一致，38 项非 ATen 实机测试通过，覆盖设备图捕获与重放、Copy 和 workspace 寿命。
 该配方保留原有的一项 BatchNorm／MaxPool 跳过。复算逐个核对加载的 Ops、RT 和
 框架库，并确认设备释放。正式性能回执仍按各自原制品归档。
-[同一重建 SDK 的 InfiniTensor 实机回执](../verification/evidence/contract-progress-20261117/a100-legacy-adapters-full-sdk-and-tensor-graph-20261204.json)
 
 固定版 InfiniLM 随后用同一份 Ops `3de074e5…` 和原 Xmake、打包入口重编。构建前后的
 1,799 项源码及 gitlink 输入一致。两份 wheel 从独立目录安装。对比固定旧 wheel，
@@ -584,7 +576,6 @@ CPU 算子。构建和安装消费阶段隐藏设备。
 128 容量的 Graph 请求继续返回 `no_matching_plan` 并执行 eager，512 容量的 Decode 执行
 设备图。三条路径均验证缓存重置，共比较 102 步，logits 逐位匹配，token 和执行报告一致。
 正式性能和更广的模型覆盖仍按各自原制品登记。
-[同一重建 SDK 的双框架实机复算](../verification/evidence/contract-progress-20261117/a100-legacy-adapters-fixed-frameworks-device-20261204.json)
 
 数字 slot、跨重载成员查询和旧选路归 `legacy/include/infini/ops/compat/registry.h`。
 兼容层用稳定 provider ID 在装配时解析同一个 Registry 的类型化 holder，并维护

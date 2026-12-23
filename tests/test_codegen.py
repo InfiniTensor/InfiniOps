@@ -24,7 +24,7 @@ class ContractTests(unittest.TestCase):
         source = ROOT / "suites"
         recipes = [path for path in source.rglob("*.json")
                    if "generator" in json.loads(path.read_text(encoding="utf-8"))]
-        self.assertEqual(len(recipes), 9)
+        self.assertGreaterEqual(len(recipes), 14)
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             contracts = [ROOT / "contracts" / path.relative_to(source) for path in recipes]
@@ -92,7 +92,7 @@ class ContractTests(unittest.TestCase):
     def test_optional_first_tensor_suite_does_not_dereference_absent_value(self):
         compiler, suites = module("generate_contracts"), module("generate_suites")
         spec = json.loads((ROOT / "contracts/attention/attention_with_kv_cache.json").read_text())
-        suite = json.loads((ROOT / "suites/attention/attention_with_kv_cache.json").read_text())
+        suite = suites.read_suite(ROOT / "suites/attention/attention_with_kv_cache.json")
         optional = next(t for t in spec["tensors"] if t["name"] == "cache_seqlens")
         self.assertTrue(optional["optional"])
         spec["tensors"] = [optional] + [t for t in spec["tensors"] if t is not optional]
@@ -151,11 +151,11 @@ class ContractTests(unittest.TestCase):
                                        root / "count.txt", root / "mul.cc"],
             }
             frozen = ROOT / "legacy/frozen/infiniops-1ca4777"
-            inventory = ROOT / "profiles/infini_lm/inputs/lm-inventory.json"
+            inventory = ROOT / "providers/lm_native/source-manifest.json"
             test_legacy = frozen.is_dir() and inventory.is_file()
             if test_legacy:
                 commands[ROOT / "legacy/tools/generate_compat.py"] = ["--source", frozen,
-                                    "--inventory", inventory,
+                                    "--mapped-inventory", inventory, "--mapping-root", ROOT / "legacy/lm/mappings",
                                     "--output", root / "compat", "--operators", "Add"]
             outputs = []
             for generator, args in commands.items():
@@ -182,7 +182,7 @@ class ContractTests(unittest.TestCase):
 
     def test_legacy_declaration_fragment_keeps_existing_dispatch(self):
         legacy = ROOT / "legacy"
-        lm_inventory = ROOT / "profiles/infini_lm/inputs/lm-inventory.json"
+        lm_inventory = ROOT / "providers/lm_native/source-manifest.json"
         tensor_dispatch = legacy / "infini_tensor/legacy-dispatch.json"
         tensor_inventory = legacy / "infini_tensor/legacy-inventory.json"
         if not (lm_inventory.is_file() and tensor_inventory.is_file()):
@@ -191,7 +191,8 @@ class ContractTests(unittest.TestCase):
             root = Path(directory)
             profile = json.loads(tensor_dispatch.read_text(encoding="utf-8"))
             common = [sys.executable, "-B", legacy / "tools/generate_compat.py",
-                      "--source", legacy / "frozen/infiniops-1ca4777", "--inventory", lm_inventory]
+                      "--source", legacy / "frozen/infiniops-1ca4777", "--mapped-inventory", lm_inventory,
+                      "--mapping-root", legacy / "lm/mappings"]
             lm_dispatch = legacy / "lm/legacy-dispatch.json"
             catalogs = []
             for name, extra in (

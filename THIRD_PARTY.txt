@@ -120,7 +120,8 @@ NVIDIA LM recipe
   in the build directory; original numerical compilation options are retained.
   Native sampling consumes the fixed FlashInfer sampling.so and libtvm_ffi.so.
   Source/binary provenance and actual artifact hashes are recorded under
-  verification/baseline/a100-sdk-build-inputs.lock.json. That record explicitly
+  verification/baseline/a100-sdk-build-inputs.lock.json in the archived R3 tree
+  (commit e20e6a36b7e45ea26743284add7f36c290946fc4). That record explicitly
   distinguishes verified deployed binary inputs from original wheel archives.
   Packaging includes the original third-party attribution and component notices.
 

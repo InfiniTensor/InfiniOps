@@ -1083,10 +1083,43 @@ Config Binding<{cls}>::default_config({default_config_argument}) {{
     return catalog
 
 
+def mapped_entries(source, manifest, mappings):
+    """Project an ordered public surface from the existing native capability lock."""
+    capabilities = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=unique_object)["capabilities"]
+    classes = {}
+    for path in mappings:
+        mapping = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+        digest = mapping["frozen_header_sha256"]
+        name = mapping["public_class"]
+        if classes.setdefault(digest, name) != name:
+            raise ValueError(f"conflicting classes for frozen header: {path}")
+    entries = []
+    seen = set()
+    for row in capabilities:
+        op = row["operator"]
+        if not re.fullmatch(r"[a-z][a-z_0-9]*", op) or op in seen:
+            raise ValueError(f"invalid or duplicate capability: {op}")
+        seen.add(op)
+        header = source / "src/base" / (op + ".h")
+        raw = header.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest not in classes:
+            raise ValueError(f"missing mapping for frozen capability: {op}")
+        names = re.findall(r"class\s+(\w+)\s*:\s*public\s+Operator\s*<", raw.decode("utf-8"))
+        if names != [classes.pop(digest)]:
+            raise ValueError(f"mapped class does not match frozen declaration: {op}")
+        entries.append({"operator": op, "class_name": names[0]})
+    if classes or not entries:
+        raise ValueError("mapping and capability sets disagree")
+    return entries
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
     parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--inventory", type=Path, required=True, action="append")
+    parser.add_argument("--inventory", type=Path, action="append", default=[])
+    parser.add_argument("--mapped-inventory", type=Path, metavar="SOURCE_MANIFEST")
+    parser.add_argument("--mapping-root", type=Path, help="Mapping inputs for inventory-only consumers")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--operators", nargs="*")
     parser.add_argument("--provider-root", type=Path)
@@ -1105,7 +1138,16 @@ if __name__ == "__main__":
         fixed_device_slots[device] = json.loads(
             Path(manifest).read_text(encoding="utf-8"), object_pairs_hook=unique_object
         )
-    entries = [
+    if not options.inventory and not options.mapped_inventory:
+        parser.error("expected --inventory or --mapped-inventory")
+    if options.mapping_root and (not options.mapped_inventory or options.compatibility_map):
+        parser.error("--mapping-root is only for declaration-only inventory projection")
+    entries = []
+    if options.mapped_inventory:
+        mappings = (sorted(options.mapping_root.rglob("*.json")) if options.mapping_root
+                    else options.compatibility_map)
+        entries = mapped_entries(options.source, options.mapped_inventory, mappings)
+    entries += [
         entry
         for inventory in options.inventory
         for entry in json.loads(inventory.read_text(encoding="utf-8"))["profile"]["entries"]

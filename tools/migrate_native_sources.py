@@ -155,8 +155,7 @@ def declaration_closure(source, providers):
 
 def migrate(source, destination, check=False, declarations=None):
     source, destination = source.resolve(), destination.resolve()
-    sys.path.insert(0, str(ROOT / "verification"))
-    from conformance.sources import check_sources
+    from pinned_sources import check_sources
 
     lock = ROOT / "profiles/infini_lm/inputs/stack.lock.json"
     # Check the complete pinned stack before deriving any source. The source

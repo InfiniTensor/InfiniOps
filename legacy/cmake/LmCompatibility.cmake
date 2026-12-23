@@ -87,7 +87,7 @@ function(infiniops_prepare_lm_compat)
   set(_compat_response "${PROJECT_BINARY_DIR}/generated/lm-compat.rsp")
   _infiniops_write_generator_response("${_compat_response}"
     --source "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
-    --inventory "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/lm-inventory.json"
+    --mapped-inventory "${_package}/source-manifest.json"
     --provider-root "${_package}/src" --output "${_compat}"
     --contract-catalog ${_contract_files} --compatibility-map ${_compatibility_maps})
   execute_process(COMMAND "${Python3_EXECUTABLE}" -X utf8
@@ -223,9 +223,9 @@ function(infiniops_prepare_lm_compat)
     "${PROJECT_SOURCE_DIR}/providers/common/weak_resource_cache.h"
     "${PROJECT_SOURCE_DIR}/tools/verify_native_inputs.py"
     "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"
-    "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/lm-inventory.json"
+    "${_package}/source-manifest.json"
     "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777/public-inputs.json"
-    "${_package}/source-manifest.json" "${_package}/THIRD_PARTY.txt")
+    "${_package}/THIRD_PARTY.txt")
 endfunction()
 
 function(infiniops_attach_lm_compat target)
