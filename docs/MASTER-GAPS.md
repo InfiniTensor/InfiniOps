@@ -1,6 +1,20 @@
 # InfiniOps-next 与 master 的能力差异
 
-## 增量审核范围
+## 当前兼容层增量
+
+对照 master `4d32ac4`，本轮保留固定旧版的调用方式，并补充三组接口。
+
+| 接口 | 可用范围 |
+| --- | --- |
+| `PagedCacheHeadMajorLayoutOf` 和 `PagedCacheHeadMajorLayout` | 安装头可独立查询。RT 含昆仑枚举时识别其布局，旧 RT 仍可编译。平台实现与 KV 执行需另验。 |
+| `CausalConv1d` | 保留旧签名，新增显式 `apply_silu`。NVIDIA LM 配方支持 K4 激活路径，重用对象时可切换开关。图重放要求捕获的开关保持不变。 |
+| `RecurrentGatedDeltaRule` | 两种 decode 参数顺序共用原实现及布局检查。NVIDIA LM 配方另支持 packed 调用，限定 128 宽的头和 FP32 状态。 |
+
+这些接口与固定版 InfiniLM 的兼容性可以独立验证。master `664ad7a` 新增的
+Qwen4 专用算子、其他平台实现和完整模型配方仍需单独移植、验证。
+下文记录早期对照的版本和范围，历史条目不代表当前全部差异。
+
+## 历史增量审核范围
 
 本次审核分支保留 `InfiniOps-next` 原历史，未合入 master。下文中的历史重放发生在
 独立开发目录。对齐上游时还需处理 [9d38d24 至 9ebedc4 的 12 个提交](https://github.com/InfiniTensor/InfiniOps/compare/9d38d24...9ebedc4)。
@@ -20,8 +34,8 @@ master 上统一了历史归属。下表仍按各自实际构建内容判断能�
 
 | 范围 | master 中的能力 | InfiniOps-next 的明确状态 |
 | --- | --- | --- |
-| 平台 | 另有昆仑 XPU、Iluvatar、T-Head、Moore、Mars 构建入口 | 基础版覆盖 CPU 和 NVIDIA、昇腾、寒武纪、沐曦、海光的固定配方。昆仑缺设备映射、配套 RT、平台包和实测，master 的 23 项算子配置与 head-major KV 查询未接入。其他四个后端未交付相应配方。设备名称可识别不代表能运行 |
-| 新公开入口 | 相对冻结源，新增六个 base 头，分别为 FusedQkNorm、FusedQkRmsNorm、MatmulWeightNz、TransMatmulWeightNz、MaxPool2d、OnnxGather。另有 `PagedCacheHeadMajorLayoutOf` | MaxPool2d 已有独立 typed 契约和实现，需对照 master 旧签名、默认与支持域。其余五个没有对应名称的现代契约或固定旧映射。KV layout 公开查询没有对应入口 |
+| 平台 | 另有昆仑 XPU、Iluvatar、T-Head、Moore、Mars 构建入口 | 基础版覆盖 CPU 和 NVIDIA、昇腾、寒武纪、沐曦、海光的固定配方。昆仑缺设备映射、配套 RT、平台包和实测，master 的 23 项算子配置仍未接入，布局查询已补。其他四个后端未交付相应配方。设备名称可识别不代表能运行 |
+| 新公开入口 | 相对冻结源，新增六个 base 头，分别为 FusedQkNorm、FusedQkRmsNorm、MatmulWeightNz、TransMatmulWeightNz、MaxPool2d、OnnxGather。另有 `PagedCacheHeadMajorLayoutOf` | MaxPool2d 已有独立 typed 契约和实现，需对照 master 旧签名、默认与支持域。其余五个没有对应名称的现代契约或固定旧映射。KV layout 公开查询现已提供 |
 | NVIDIA | 021 的 QK 归一化及 MLA；公开 NZ Matmul 入口；CUDA 13 的 Marlin 构建适配；Residual RMSNorm 向量化 | 基础版已有固定 SM80 的 Attention、W4 和归一化。021、NZ 接口、CUDA 13 重建和新增快路尚未获本版资格 |
 | 昇腾 | 310P 模型算子；FM9G70 分页 Attention、KV 写入与 NZ 权重路径；新 ATen stream 处理 | 已有固定版 Qwen3 BF16 推理及 Tensor Graph/eager。310P 与 FM9G70 新域未覆盖。已有同名 cache 和 GEMM 需比较布局、精度和 stream 语义 |
 | 寒武纪 | CNNL 变长 Attention、卷积和 TopK Softmax 含 16 位适配 | 已有 CNNL 变长 Attention 源码和若干 Tensor/provider 路径。需直接对照 CNNL 版本、精度、长度、mask 与 workspace。TopK/卷积同名入口和 Tensor 的 legacy 路径只能证明已有范围 |
