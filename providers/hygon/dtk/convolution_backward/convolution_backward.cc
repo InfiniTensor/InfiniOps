@@ -45,9 +45,9 @@ bool same(const Tensor &a, const Tensor &b) {
   return true;
 }
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
-  const auto no = [] { return Support::No("MIOpen convolution backward requires contiguous FP32, dense or depthwise groups, dilation=1 data/weight gradients"); };
-  if (!active(context) || !convolution_detail::supported_groups(args, attrs) || args.grad_bias ||
-      (!args.grad_input && !args.grad_weight) || attrs.stride.size() != 2 ||
+  const auto no = [] { return Support::No("MIOpen convolution backward requires contiguous FP32, dense or depthwise groups, dilation=1 gradients"); };
+  if (!active(context) || !convolution_detail::supported_groups(args, attrs) || (args.grad_bias && !args.grad_bias->IsContiguous()) ||
+      (!args.grad_input && !args.grad_weight && !args.grad_bias) || attrs.stride.size() != 2 ||
       attrs.padding.size() != 2 || attrs.dilation.size() != 2) return no();
   if (!tensor(context, args.input) || !tensor(context, args.weight) || !tensor(context, args.grad_out) ||
       (args.grad_input && (!tensor(context, *args.grad_input) || !same(args.input, *args.grad_input))) ||
@@ -82,7 +82,8 @@ class DeterministicPlan final : public sdk::Kernel<Contract> {
         a.grad_input ? const_cast<float *>(static_cast<const float *>(a.grad_input->data())) : nullptr,
         a.grad_input ? int(a.grad_input->numel()) : 0,
         a.grad_weight ? const_cast<float *>(static_cast<const float *>(a.grad_weight->data())) : nullptr,
-        a.grad_weight ? int(a.grad_weight->numel()) : 0, g, stream);
+        a.grad_weight ? int(a.grad_weight->numel()) : 0,
+        a.grad_bias ? static_cast<float *>(const_cast<void *>(a.grad_bias->data())) : nullptr, g, stream);
     if (status != cudaSuccess) {
       const auto drain = cudaStreamSynchronize(stream);
       std::string message = cudaGetErrorString(status);
@@ -203,7 +204,7 @@ void reg(sdk::Registry &registry) {
   const std::string id = "hygon.miopen.convolution_backward";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &c, const Contract::Args &a, const Contract::Attrs &v) {
-        if (v.deterministic || v.groups != 1)
+        if (v.deterministic || v.groups != 1 || a.grad_bias)
           return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<DeterministicPlan>(c));
         return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<Plan>(c, a, v));
       }, device});

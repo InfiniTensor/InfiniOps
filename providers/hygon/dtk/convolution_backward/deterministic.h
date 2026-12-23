@@ -5,4 +5,4 @@ struct HygonConvGeometry {
   bool depthwise;
 };
 cudaError_t hygon_deterministic_conv_backward(const float *, const float *, const float *,
-    float *, int, float *, int, HygonConvGeometry, cudaStream_t);
+    float *, int, float *, int, float *, HygonConvGeometry, cudaStream_t);

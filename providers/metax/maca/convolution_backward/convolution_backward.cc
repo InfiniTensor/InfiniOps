@@ -41,10 +41,10 @@ bool valid(const Context &context, const Tensor &tensor) {
 
 Support qualify(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
   if (context.device.type() != device || !context.stream || !valid(context, args.input) ||
-      !valid(context, args.weight) || !valid(context, args.grad_out) || args.grad_bias ||
-      (!args.grad_input && !args.grad_weight) || !convolution_detail::supported_groups(args, attrs) || attrs.stride.size() != 2 ||
+      !valid(context, args.weight) || !valid(context, args.grad_out) || (args.grad_bias && !args.grad_bias->IsContiguous()) ||
+      (!args.grad_input && !args.grad_weight && !args.grad_bias) || !convolution_detail::supported_groups(args, attrs) || attrs.stride.size() != 2 ||
       attrs.padding.size() != 2 || attrs.dilation.size() != 2)
-    return Support::No("MetaX convolution backward requires contiguous FP32 NCHW, dense or depthwise groups, dx or dw and no db");
+    return Support::No("MetaX convolution backward requires contiguous FP32 NCHW, dense or depthwise groups, dense gradients");
   if ((args.grad_input && !valid(context, *args.grad_input)) ||
       (args.grad_weight && !valid(context, *args.grad_weight)))
     return Support::No("MetaX convolution gradients require same-device contiguous FP32");
@@ -93,6 +93,11 @@ public:
       deterministic_input_gradient<<<blocks, reduction_threads, 0, stream>>>(
           static_cast<const float *>(a.weight.data()), dy,
           const_cast<float *>(static_cast<const float *>(a.grad_input->data())), g, count);
+      check_launch();
+    }
+    if (a.grad_bias) {
+      deterministic_weight_gradient<true><<<std::min(65535, g.cout), reduction_threads, 0, stream>>>(
+          nullptr, dy, static_cast<float *>(const_cast<void *>(a.grad_bias->data())), g, g.cout);
       check_launch();
     }
     if (a.grad_weight) {
@@ -207,7 +212,7 @@ void register_provider(sdk::Registry &registry) {
   const std::string id = "metax.mcdnn.convolution_backward";
   registry.add<Contract>({id, Contract::hash, qualify,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
-        if (attrs.deterministic || attrs.groups != 1)
+        if (attrs.deterministic || attrs.groups != 1 || args.grad_bias)
           return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<DeterministicPlan>(context));
         return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<Plan>(context, args, attrs));
       }, device});

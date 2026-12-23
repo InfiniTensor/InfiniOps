@@ -32,6 +32,7 @@ __global__ void deterministic_input_gradient(
   }
 }
 
+template<bool Bias = false>
 __global__ void deterministic_weight_gradient(
     const float *input, const float *dy, float *dw, Geometry g, int count) {
   __shared__ float partial[reduction_threads];
@@ -40,10 +41,14 @@ __global__ void deterministic_weight_gradient(
   for (long long i = blockIdx.x; i < count; i += gridDim.x) {
     const int fx = i % g.kw, fy = i / g.kw % g.kh;
     const int ic = i / (g.kw * g.kh) % g.cin;
-    const int oc = g.depthwise ? ic : i / (g.kw * g.kh * g.cin);
+    const int oc = Bias ? int(i) : (g.depthwise ? ic : i / (g.kw * g.kh * g.cin));
     float sum = 0.0f;
     for (long long j = lane; j < positions; j += reduction_threads) {
       const int ox = j % g.ow, oy = j / g.ow % g.oh, n = j / (g.ow * g.oh);
+      if constexpr (Bias) {
+        sum += dy[((n * g.cout + oc) * g.oh + oy) * g.ow + ox];
+        continue;
+      }
       const long long y = static_cast<long long>(oy) * g.sh - g.ph + fy;
       const long long x = static_cast<long long>(ox) * g.sw - g.pw + fx;
       if (y >= 0 && y < g.h && x >= 0 && x < g.w)
