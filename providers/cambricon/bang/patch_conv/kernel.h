@@ -1,7 +1,10 @@
 #pragma once
 #include <cnrt.h>
 namespace infini::ops::cambricon {
-struct PatchLayout { int images, channels, pixels, patch_width, rows; };
+inline constexpr int max_patch_elements = 1024;
+struct PatchLayout {
+  int images, channels, height, pixels, patch_width, patch_height, input_channels;
+};
 void launch_patch_conv(const void *, const void *, const void *, void *, PatchLayout, cnrtQueue_t);
 }
 namespace infini::ops::cambricon {

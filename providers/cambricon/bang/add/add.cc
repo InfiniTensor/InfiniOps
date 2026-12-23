@@ -13,6 +13,24 @@ using namespace infini::ops;
 using Contract = contracts::AddV2;
 constexpr auto device = Device::Type::kCambricon;
 
+// The tile reader handles packed rows and zero-stride expansion. Reject
+// gaps/transposes and use the physical span for overlap checks.
+std::size_t packed_elements(const Tensor &v) {
+  if (v.IsContiguous()) return v.numel();
+  std::size_t elements = 1;
+  for (auto d = v.ndim(); d > 0; --d) {
+    const auto axis = d - 1;
+    if (v.size(axis) == 1 || !v.stride(axis)) continue;
+    if (v.stride(axis) != static_cast<Tensor::Stride>(elements)) return 0;
+    elements *= v.size(axis);
+  }
+  return elements;
+}
+
+bool linear(const Tensor &v, const Tensor &out) {
+  return v.IsContiguous() && (v.numel() == 1 || v.numel() == out.numel());
+}
+
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
   if (context.device.type() != device)
     return Support::No("wrong provider device");
@@ -26,12 +44,12 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
     if (!context.stream)
       return Support::No("Cambricon int64 Add requires a valid queue");
     if (attrs.alpha == 1.0 && args.out.numel() <= 0x0fffffffu &&
-        (args.input.numel() == 1 || args.input.numel() == args.out.numel()) &&
-        (args.other.numel() == 1 || args.other.numel() == args.out.numel()) &&
-        args.input.IsContiguous() && args.other.IsContiguous() &&
+        ((linear(args.input, args.out) && linear(args.other, args.out)) ||
+         (args.out.ndim() <= Int64AddLayout::max_rank &&
+          packed_elements(args.input) && packed_elements(args.other))) &&
         args.out.IsContiguous())
       return Support::Yes();
-    return Support::No("Cambricon int64 Add requires contiguous dense or scalar inputs with alpha=1");
+    return Support::No("Cambricon int64 Add requires packed or expanded inputs with alpha=1 and broadcast rank <= 8");
   default:
     return Support::No("Cambricon BANG Add does not support this dtype");
   }
@@ -59,13 +77,24 @@ public:
       const auto dst = reinterpret_cast<std::uintptr_t>(args.out.data());
       for (const auto *a : {&args.input, &args.other}) {
         const auto src = reinterpret_cast<std::uintptr_t>(a->data());
-        if (src == dst && a->numel() == args.out.numel()) continue;
-        if (src < dst ? dst - src < a->numel() * 8 : src - dst < args.out.numel() * 8)
+        if (src == dst && a->IsContiguous() && a->numel() == args.out.numel()) continue;
+        if (src < dst ? dst - src < packed_elements(*a) * 8 : src - dst < args.out.numel() * 8)
           throw std::invalid_argument("Cambricon int64 Add partial/broadcast alias");
+      }
+      Int64AddLayout layout{};
+      if (!linear(args.input, args.out) || !linear(args.other, args.out)) {
+        // Pack only non-singleton axes. Dense/scalar pairs keep the flat path.
+        for (std::size_t d = 0; d < geometry_.shape.size(); ++d) {
+          if (geometry_.shape[d] == 1) continue;
+          const int slot = layout.rank++;
+          layout.extent[slot] = static_cast<int>(geometry_.shape[d]);
+          layout.lhs[slot] = static_cast<int>(geometry_.input_strides[d]);
+          layout.rhs[slot] = static_cast<int>(geometry_.other_strides[d]);
+        }
       }
       launch_cambricon_add_int64(
           args.input.data(), args.other.data(), const_cast<void *>(args.out.data()),
-          static_cast<int>(args.out.numel()), args.input.numel() == 1, args.other.numel() == 1,
+          layout, static_cast<int>(args.out.numel()), args.input.numel() == 1, args.other.numel() == 1,
           static_cast<cnrtQueue_t>(context.stream));
       return;
     }

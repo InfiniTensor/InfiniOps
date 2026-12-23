@@ -6,7 +6,7 @@ namespace infini::ops::cambricon {
 namespace {
 using Word = unsigned short;
 constexpr int tile = 32;
-constexpr int capacity = 1024;
+constexpr int capacity = max_patch_elements;
 
 __mlu_func__ float unpack(Word x) {
   union Bits { unsigned u; float f; };
@@ -29,27 +29,36 @@ __mlu_global__ void patch_conv(const Word *x, const Word *w, const Word *bias,
   __nram__ Word patch[tile * capacity];
   __nram__ Word weight[capacity], output[tile], initial[1];
   const int tiles = 1 + (p.pixels - 1) / tile;
-  const int taps = p.patch_width * p.rows;
-  for (int task = taskId; task < p.images * p.channels * tiles; task += taskDim) {
-    const int channel = task / tiles % p.channels;
-    const int image = task / tiles / p.channels;
+  const int rows = p.input_channels * p.patch_height;
+  const int taps = p.patch_width * rows;
+  for (int task = taskId; task < p.images * p.channels * p.height * tiles; task += taskDim) {
+    const int line = task / tiles;
+    const int y = line % p.height;
+    const int channel = line / p.height % p.channels;
+    const int image = line / p.height / p.channels;
     const int start = (task % tiles) * tile;
     const int len = p.pixels - start < tile ? p.pixels - start : tile;
     const int width = len * p.patch_width;
     const int stride = p.pixels * p.patch_width;
     __memcpy(weight, w + channel * taps, taps * sizeof(Word), GDRAM2NRAM);
-    __memcpy(initial, bias + channel, sizeof(Word), GDRAM2NRAM);
-    __memcpy(patch, x + image * p.rows * stride + start * p.patch_width,
-             width * sizeof(Word), GDRAM2NRAM, width * sizeof(Word), stride * sizeof(Word), p.rows - 1);
+    if (bias) __memcpy(initial, bias + channel, sizeof(Word), GDRAM2NRAM);
+    // NCHW planes are adjacent only when the patch spans the complete height.
+    const int planes = p.height == 1 ? 1 : p.input_channels;
+    const int strip = rows / planes;
+    for (int c = 0; c < planes; ++c) {
+      const int row = ((image * planes + c) * p.height + y) * strip;
+      __memcpy(patch + c * strip * width, x + row * stride + start * p.patch_width,
+               width * sizeof(Word), GDRAM2NRAM, width * sizeof(Word), stride * sizeof(Word), strip - 1);
+    }
     for (int i = 0; i < len; ++i) {
-      float acc = unpack(initial[0]);
-      for (int r = 0; r < p.rows; ++r) {
+      float acc = bias ? unpack(initial[0]) : 0.0f;
+      for (int r = 0; r < rows; ++r) {
         for (int k = 0; k < p.patch_width; ++k)
           acc += unpack(patch[r * width + i * p.patch_width + k]) * unpack(weight[r * p.patch_width + k]);
       }
       output[i] = pack(acc);
     }
-    __memcpy(out + (image * p.channels + channel) * p.pixels + start, output,
+    __memcpy(out + line * p.pixels + start, output,
              len * sizeof(Word), NRAM2GDRAM);
   }
 }

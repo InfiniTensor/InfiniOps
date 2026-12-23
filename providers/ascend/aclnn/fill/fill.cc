@@ -33,7 +33,7 @@ public:
              const contracts::Fill::Attrs &attrs)
       : out_(args.out) {
     if (args.out.numel()) {
-      scalar_.initialize(attrs.value);
+      scalar_.initialize(attrs.value, args.out.dtype() == DataType::kInt64);
       if (!scalar_.get())
         throw std::runtime_error("Ascend Fill could not create a scalar");
     }
@@ -68,10 +68,10 @@ template <class Contract>
 Support supports(const Context &context, const typename Contract::Args &args,
                  const typename Contract::Attrs &attrs) {
   const auto dtype = args.out.dtype();
-  bool int64_zero_scalar = false;
+  bool int64_scalar = false;
   if constexpr (std::is_same_v<Contract, contracts::Fill>)
-    int64_zero_scalar = dtype == DataType::kInt64 && args.out.ndim() == 0 && attrs.value == 0.0;
-  const bool supported = int64_zero_scalar || dtype == DataType::kFloat32 ||
+    int64_scalar = dtype == DataType::kInt64;
+  const bool supported = int64_scalar || dtype == DataType::kFloat32 ||
       (std::is_same_v<Contract, contracts::Fill> &&
        (dtype == DataType::kFloat16 || dtype == DataType::kBFloat16 ||
         dtype == DataType::kInt32));

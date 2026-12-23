@@ -30,13 +30,16 @@ void register_softmax(sdk::Registry &registry) {
   const std::string id = std::string("pilot.ascend.softmax.0:") + Contract::hash;
   registry.add<Contract>(
       {id, Contract::hash,
-       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
          if (context.device.type() != device)
            return Support::No("wrong provider device");
-         if (!context.stream || args.input.dtype() != DataType::kFloat32 ||
+         const bool bf16_last = args.input.dtype() == DataType::kBFloat16 &&
+             args.input.ndim() <= 8 &&
+             (attrs.dim == -1 || attrs.dim == static_cast<int64_t>(args.input.ndim()) - 1);
+         if (!context.stream || (args.input.dtype() != DataType::kFloat32 && !bf16_last) ||
              !args.out.numel() || !args.input.IsContiguous() || !args.out.IsContiguous() ||
              (args.out.data() && args.out.data() == args.input.data()))
-           return Support::No("Ascend Softmax requires disjoint, nonempty contiguous float32 tensors on an explicit stream");
+           return Support::No("Ascend Softmax requires disjoint, nonempty contiguous FP32 or last-axis BF16 (rank <= 8) tensors on an explicit stream");
          return Support::Yes();
        },
        [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {

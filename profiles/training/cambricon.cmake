@@ -74,6 +74,7 @@ set(INFINIOPS_PLATFORM_PACKAGES
   "cambricon/cnnl/layer_norm_backward"
   "cambricon/cnnl/masked_fill_scalar"
   "cambricon/cnnl/mse"
+  "cambricon/cnnl/mul_integer"
   "cambricon/cnnl/silu_and_mul_staged_v2"
   "cambricon/cnnl/softmax"
   "cambricon/cnnl/softmax_backward"
