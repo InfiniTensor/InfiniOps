@@ -9,8 +9,9 @@ if(NOT INFINIOPS_NVIDIA_CUBLASLT_WORKSPACE_LIMIT_BYTES MATCHES "^(0|[1-9][0-9]*)
   message(FATAL_ERROR "Addmm workspace limit must be an integer from 0 to 17179869184 bytes")
 endif()
 infiniops_add_provider_package(NAME nvidia_cublas_addmm ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../../../common/workspace.h ../common/handle_owner.h ../gemm/submission.h ../../../common/checked_create.h
   REQUIRES_CONTRACTS linear_algebra/addmm
-  SOURCES addmm.cc LANGUAGES CXX CUDA_RUNTIME nvidia
-  LINK_LIBRARIES CUDA::cublasLt CUDA::cuda_driver)
+  SOURCES addmm.cc layout.cu LANGUAGES CXX CUDA
+  LINK_LIBRARIES CUDA::cudart CUDA::cublas CUDA::cublasLt CUDA::cuda_driver)
 target_compile_definitions(infiniops_package_nvidia_cublas_addmm PRIVATE
   INFINIOPS_NVIDIA_CUBLASLT_WORKSPACE_LIMIT_BYTES=${INFINIOPS_NVIDIA_CUBLASLT_WORKSPACE_LIMIT_BYTES}ULL)

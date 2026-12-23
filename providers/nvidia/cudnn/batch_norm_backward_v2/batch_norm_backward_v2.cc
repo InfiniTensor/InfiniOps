@@ -1,3 +1,4 @@
+#include "../../../common/workspace.h"
 #include <infini/ops/contracts/batch_norm_backward_v2.h>
 
 #include "../common/runtime.h"
@@ -8,6 +9,10 @@
 #include <memory>
 #include <stdexcept>
 
+namespace infini::ops::nvidia {
+void parameter_gradients(const Context &, const contracts::BatchNormBackwardV2::Args &);
+}
+
 namespace {
 using namespace infini::ops;
 using Contract = contracts::BatchNormBackwardV2;
@@ -17,7 +22,7 @@ constexpr auto device = Device::Type::kNvidia;
 Support supports(const Context &context, const Contract::Args &args,
                  const Contract::Attrs &attrs) {
   if (!vendor::current_context(context) || !attrs.epsilon ||
-      *attrs.epsilon < CUDNN_BN_MIN_EPSILON)
+      (args.grad_input && *attrs.epsilon < CUDNN_BN_MIN_EPSILON))
     return Support::No("cuDNN BN backward requires an owning stream and explicit vendor-valid epsilon");
   std::size_t elements = 1;
   for (const auto extent : args.input.shape()) {
@@ -30,11 +35,21 @@ Support supports(const Context &context, const Contract::Args &args,
                              args.grad_input ? &*args.grad_input : nullptr,
                              args.grad_weight ? &*args.grad_weight : nullptr,
                              args.grad_bias ? &*args.grad_bias : nullptr}) {
-    if (tensor && (tensor->dtype() != DataType::kFloat32 || !tensor->IsContiguous()))
+    if (tensor && reinterpret_cast<std::uintptr_t>(tensor->data()) % alignof(float))
+      return Support::No("BN backward requires float-aligned storage");
+    if (tensor && args.grad_input && !tensor->IsContiguous())
       return Support::No("cuDNN BN backward requires contiguous FP32 NCHW and channel vectors");
   }
   return Support::Yes();
 }
+
+class ParameterPlan final : public sdk::Kernel<Contract> {
+ public:
+  bool capture_safe() const override { return false; }
+  void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
+    nvidia::parameter_gradients(ctx, a);
+  }
+};
 
 class BackwardPlan final : public sdk::Kernel<Contract> {
  public:
@@ -61,8 +76,10 @@ class BackwardPlan final : public sdk::Kernel<Contract> {
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
     if (!writes_) return;
-    if (workspace_ && reinterpret_cast<std::uintptr_t>(context.workspace) % alignof(float))
-      throw std::invalid_argument("cuDNN BN backward workspace is misaligned");
+    provider_detail::check_workspace(context, workspace_, alignof(float),
+        {&args.input, &args.grad_out, &args.saved_mean, &args.saved_invstd,
+         args.weight ? &*args.weight : nullptr, args.grad_input ? &*args.grad_input : nullptr,
+         args.grad_weight ? &*args.grad_weight : nullptr, args.grad_bias ? &*args.grad_bias : nullptr});
     const auto handle = owner_->get(vendor::current_context(context));
     vendor::check(cudnnSetStream(handle, static_cast<cudaStream_t>(context.stream)),
                   "set BN backward stream");
@@ -103,7 +120,9 @@ class BackwardPlan final : public sdk::Kernel<Contract> {
 void register_backward(sdk::Registry &registry) {
   const std::string id = "nvidia.cudnn.batch_norm_backward.v2";
   registry.add<Contract>({id, Contract::hash, supports,
-      [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
+          -> std::unique_ptr<sdk::Kernel<Contract>> {
+        if (!args.grad_input) return std::make_unique<ParameterPlan>();
         return std::make_unique<BackwardPlan>(context, args);
       }, device});
   registry.set_default<Contract>(device, id);

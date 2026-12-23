@@ -1,6 +1,9 @@
 #include "../../../common/checked_create.h"
 #include <infini/ops/contracts/addmm.h>
+#include "../../../common/workspace.h"
 
+#include "../gemm/submission.h"
+#include <optional>
 #include <cublasLt.h>
 #include <cuda.h>
 
@@ -12,6 +15,10 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+
+namespace infini::ops::nvidia {
+void addmm_copy(const Context &, const Tensor &, const Tensor &, float);
+}
 
 namespace {
 using namespace infini::ops;
@@ -97,28 +104,64 @@ bool float_aligned(const Tensor &tensor) {
   return reinterpret_cast<std::uintptr_t>(tensor.data()) % alignof(float) == 0;
 }
 
-Support supports(const Context &context, const Contract::Args &args,
-                 const Contract::Attrs &attrs) {
-  if (!attrs.full_fp32 || attrs.alpha != 1.f || attrs.beta != 1.f)
-    return Support::No("Lt Addmm requires FullFp32 and alpha=beta=1");
-  if (args.input.ndim() != 2 || args.other.ndim() != 2 || args.out.ndim() != 2 ||
-      args.bias.ndim() != 1 || !args.input.IsContiguous() || !args.out.IsContiguous())
-    return Support::No("Lt Addmm requires compact input/output and a vector bias");
-  const auto m = args.input.size(0), k = args.input.size(1), n = args.out.size(1);
+bool fused_layout(const Contract::Args &a, const Contract::Attrs &attrs) {
+  return attrs.full_fp32 && attrs.alpha == 1.f && attrs.beta == 1.f &&
+         a.out.numel() && a.input.size(1) && a.bias.ndim() == 1 &&
+         a.bias.size(0) == a.out.size(1) && a.bias.stride(0) == 1 &&
+         a.input.IsContiguous() && a.out.IsContiguous() &&
+         (a.other.IsContiguous() || (a.other.stride(0) == 1 &&
+          a.other.stride(1) == static_cast<Tensor::Stride>(a.input.size(1))));
+}
+
+Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &) {
   constexpr auto limit = std::numeric_limits<int>::max();
-  if (!m || !k || !n || m > limit || k > limit || n > limit ||
-      args.other.size(0) != k || args.other.size(1) != n || args.out.size(0) != m ||
-      args.bias.size(0) != n || args.bias.stride(0) != 1 ||
-      args.other.stride(0) != 1 || args.other.stride(1) != static_cast<Tensor::Stride>(k))
-    return Support::No("Lt Addmm requires a nonempty product, transposed-compact weight and int32 dimensions");
+  if (args.input.size(0) > limit || args.input.size(1) > limit || args.out.size(1) > limit ||
+      (args.out.numel() && !nvidia::gemm_blas_layout(args.out)))
+    return Support::No("Addmm requires int32 dimensions and a BLAS-compatible destination");
   for (const auto *tensor : {&args.input, &args.other, &args.bias, &args.out})
     if (tensor->dtype() != DataType::kFloat32 || tensor->device() != context.device ||
-        !float_aligned(*tensor) || tensor->numel() > std::numeric_limits<std::size_t>::max() / sizeof(float))
-      return Support::No("Lt Addmm requires FP32 operands on the context device with float-aligned storage");
+        !float_aligned(*tensor) || tensor->numel() > std::numeric_limits<std::size_t>::max() / (2 * sizeof(float)))
+      return Support::No("Addmm requires FP32 operands on the context device with float-aligned storage");
   if (!active_context(context))
-    return Support::No("Lt Addmm requires an explicit stream in its active CUDA context");
+    return Support::No("Addmm requires an explicit stream in its active CUDA context");
   return Support::Yes();
 }
+
+// Keep the fused Lt epilogue for compact linear layers. Other FP32 layouts
+// share the existing GEMM submission and never allocate outside Plan workspace.
+class BroadcastPlan final : public sdk::Kernel<Contract> {
+ public:
+  BroadcastPlan(const Contract::Args &a, const Contract::Attrs &attrs) {
+    if (!a.out.numel() || !a.input.size(1) || attrs.alpha == 0.f) return;
+    if (!nvidia::gemm_blas_layout(a.input)) left_ = a.input.numel();
+    if (!nvidia::gemm_blas_layout(a.other)) right_ = a.other.numel();
+    gemm_.emplace(left_ ? compact(a.input, nullptr) : a.input,
+                  right_ ? compact(a.other, nullptr) : a.other, a.out, false);
+  }
+  std::size_t workspace_size_in_bytes() const override { return (left_ + right_) * sizeof(float); }
+  bool capture_safe() const override { return false; }
+  void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
+    if (!a.out.numel()) return;
+    if (!gemm_) return nvidia::addmm_copy(ctx, a.bias, a.out, attrs.beta);
+    provider_detail::check_workspace(ctx, workspace_size_in_bytes(), alignof(float),
+                                     {&a.input, &a.other, &a.bias, &a.out});
+    const auto handle = gemm_->bind_stream(ctx.stream);
+    auto *work = static_cast<float *>(ctx.workspace);
+    const auto lhs = left_ ? compact(a.input, work) : a.input;
+    const auto rhs = right_ ? compact(a.other, work + left_) : a.other;
+    if (left_) nvidia::addmm_copy(ctx, a.input, lhs, 1.f);
+    if (right_) nvidia::addmm_copy(ctx, a.other, rhs, 1.f);
+    // beta=0 must not propagate NaNs or infinities from the bias.
+    if (attrs.beta != 0.f) nvidia::addmm_copy(ctx, a.bias, a.out, 1.f);
+    gemm_->submit(handle, lhs, rhs, a.out, attrs.alpha, attrs.beta, 0, 0, true);
+  }
+ private:
+  static Tensor compact(const Tensor &x, void *ptr) {
+    return Tensor(ptr, x.shape(), x.dtype(), x.device());
+  }
+  std::optional<nvidia::GemmSubmission> gemm_;
+  std::size_t left_ = 0, right_ = 0;
+};
 
 class AddmmPlan final : public sdk::Kernel<Contract> {
  public:
@@ -128,7 +171,9 @@ class AddmmPlan final : public sdk::Kernel<Contract> {
       provider_detail::checked_create(operation_, [&](auto *out) {
         return cublasLtMatmulDescCreate(out, CUBLAS_COMPUTE_32F, CUDA_R_32F);
       }, check, "create Addmm descriptor");
-      const cublasOperation_t trans_a = CUBLAS_OP_T, trans_b = CUBLAS_OP_N;
+      const bool compact = args.other.IsContiguous();
+      const cublasOperation_t trans_a = compact ? CUBLAS_OP_N : CUBLAS_OP_T;
+      const cublasOperation_t trans_b = CUBLAS_OP_N;
       check(cublasLtMatmulDescSetAttribute(operation_, CUBLASLT_MATMUL_DESC_TRANSA,
             &trans_a, sizeof(trans_a)), "set Addmm weight transpose");
       check(cublasLtMatmulDescSetAttribute(operation_, CUBLASLT_MATMUL_DESC_TRANSB,
@@ -139,6 +184,7 @@ class AddmmPlan final : public sdk::Kernel<Contract> {
       const auto m = args.input.size(0), k = args.input.size(1), n = args.out.size(1);
       // Column-major transposed output: weight^T [N,K] times input^T [K,M].
       provider_detail::checked_create(weight_, [&](auto *out) {
+        if (compact) return cublasLtMatrixLayoutCreate(out, CUDA_R_32F, n, k, n);
         return cublasLtMatrixLayoutCreate(out, CUDA_R_32F, k, n, k);
       }, check, "describe Addmm weight");
       provider_detail::checked_create(input_, [&](auto *out) {
@@ -179,19 +225,11 @@ class AddmmPlan final : public sdk::Kernel<Contract> {
     const auto handle = owner_->get(context);
     // The caller orders sequential runs. The handle checks the active
     // CUDA context and ownership of this stream at every submission.
-    if (workspace_ && (!context.workspace || context.workspace_size_in_bytes < workspace_ ||
-                      reinterpret_cast<std::uintptr_t>(context.workspace) % 256))
-      throw std::invalid_argument("Lt Addmm requires sufficient 256-byte-aligned workspace");
-    const auto workspace_address = reinterpret_cast<std::uintptr_t>(context.workspace);
-    for (const auto *tensor : {&args.input, &args.other, &args.bias, &args.out}) {
+    for (const auto *tensor : {&args.input, &args.other, &args.bias, &args.out})
       if (!tensor->data() || !float_aligned(*tensor))
         throw std::invalid_argument("Lt Addmm binding requires nonnull float-aligned storage");
-      const auto address = reinterpret_cast<std::uintptr_t>(tensor->data());
-      const auto bytes = tensor->numel() * sizeof(float);
-      if (workspace_ && (workspace_address <= address ? address - workspace_address < workspace_
-                                                       : workspace_address - address < bytes))
-        throw std::invalid_argument("Lt Addmm workspace must be disjoint from tensor storage");
-    }
+    provider_detail::check_workspace(context, workspace_, 256,
+                                     {&args.input, &args.other, &args.bias, &args.out});
     const void *bias = args.bias.data();
     check(cublasLtMatmulDescSetAttribute(operation_, CUBLASLT_MATMUL_DESC_BIAS_POINTER,
           &bias, sizeof(bias)), "bind Addmm bias");
@@ -230,7 +268,9 @@ class AddmmPlan final : public sdk::Kernel<Contract> {
 void register_addmm(sdk::Registry &registry) {
   const std::string id = "nvidia.cublaslt.addmm.f32";
   registry.add<Contract>({id, Contract::hash, supports,
-      [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
+          -> std::unique_ptr<sdk::Kernel<Contract>> {
+        if (!fused_layout(args, attrs)) return std::make_unique<BroadcastPlan>(args, attrs);
         return std::make_unique<AddmmPlan>(context, args);
       }, device});
   registry.set_default<Contract>(device, id);
