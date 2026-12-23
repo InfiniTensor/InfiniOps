@@ -8,6 +8,20 @@
       "input": {"shape": [1], "dtype": "float32", "values": [0]},
       "grad_input": {"shape": [1], "dtype": "float32", "values": [0], "expected": [1]},
       "attributes": {"tanh_approximation": false}
+    },
+    {
+      "name": "finite_saturated_tanh_float32",
+      "grad_output": {"shape": [2], "dtype": "float32", "values": [1, 1]},
+      "input": {"shape": [2], "dtype": "float32", "values": [-1e20, 1e20]},
+      "grad_input": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 1]},
+      "attributes": {"tanh_approximation": true}
+    },
+    {
+      "name": "finite_saturated_tanh_bfloat16",
+      "grad_output": {"shape": [2], "dtype": "bfloat16", "values": [1, 1]},
+      "input": {"shape": [2], "dtype": "bfloat16", "values": [-1e20, 1e20]},
+      "grad_input": {"shape": [2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 1]},
+      "attributes": {"tanh_approximation": true}
     }
   ]
 }

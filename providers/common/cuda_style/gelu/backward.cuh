@@ -24,8 +24,13 @@ __global__ void gelu_backward_kernel(const T *grad, const T *input, T *output,
     if (approximate) {
       const float x2 = x * x;
       const float t = tanhf(sqrt_2_over_pi * (x + k * x * x2));
-      derivative = 0.5f * (1.0f + t) +
-                   0.5f * x * (1.0f - t * t) * sqrt_2_over_pi * (1.0f + 3.0f * k * x2);
+      // A finite input can overflow x^2 after tanh has already saturated.
+      // Keep the ordinary formula (including its NaN/Inf behavior) otherwise.
+      if (isfinite(x) && isinf(x2))
+        derivative = 0.5f * (1.0f + t);
+      else
+        derivative = 0.5f * (1.0f + t) +
+                     0.5f * x * (1.0f - t * t) * sqrt_2_over_pi * (1.0f + 3.0f * k * x2);
     } else {
       derivative = 0.5f * (1.0f + erff(x * inv_sqrt_2)) +
                    x * expf(-0.5f * x * x) * inv_sqrt_2pi;
