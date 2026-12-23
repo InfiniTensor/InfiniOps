@@ -290,7 +290,7 @@ endif()
  # consume DLPack views and their own runtime. Discover Torch lazily only when
  # native Torch wrappers or a selected linked Torch transport need it.
 macro(infiniops_find_torch)
-    if(WITH_MARS AND WITH_TORCH AND WITH_LINKED)
+    if((WITH_MARS OR WITH_HYGON) AND WITH_TORCH AND WITH_LINKED)
         find_package(Python COMPONENTS Interpreter Development.Embed REQUIRED)
     else()
         find_package(Python COMPONENTS Interpreter REQUIRED)
@@ -358,10 +358,10 @@ macro(infiniops_find_torch)
             -Wl,--no-as-needed ${TORCH_HIP_LIB} ${C10_HIP_LIB} -Wl,--as-needed)
     endif()
 
-    if(WITH_MARS AND WITH_TORCH AND WITH_LINKED)
-        # The Mars FlashAttention wheel loads libtorch_python without declaring
+    if((WITH_MARS OR WITH_HYGON) AND WITH_TORCH AND WITH_LINKED)
+        # The Mars/Hygon FlashAttention wheels load libtorch_python without declaring
         # its libpython dependency, so keep the embedding library in our chain.
-        list(APPEND TORCH_LIBRARIES Python::Python)
+        list(APPEND TORCH_LIBRARIES -Wl,--no-as-needed Python::Python -Wl,--as-needed)
     endif()
 
     if(WITH_METAX)
@@ -535,6 +535,18 @@ if(WITH_HYGON)
     set(_HYGON_RULE_LAUNCH_ENV
         "${CMAKE_COMMAND} -E env CUDA_PATH=${HYGON_CUDA_ROOT} CUDA_HOME=${HYGON_CUDA_ROOT} PATH=${HYGON_CUDA_ROOT}/bin:$ENV{PATH}")
 
+    # nvcc treats its own include dir as a system path even with -I.
+    # Prefer its matched CUB and Thrust over the standalone DTK Thrust.
+    if(IS_DIRECTORY "${HYGON_CUDA_ROOT}/include/cub"
+            AND IS_DIRECTORY "${HYGON_CUDA_ROOT}/include/thrust")
+        set(_hygon_cccl_dir "${CMAKE_CURRENT_BINARY_DIR}/hygon-cccl")
+        file(MAKE_DIRECTORY "${_hygon_cccl_dir}")
+        foreach(_component cub thrust)
+            file(CREATE_LINK "${HYGON_CUDA_ROOT}/include/${_component}"
+                "${_hygon_cccl_dir}/${_component}" SYMBOLIC)
+        endforeach()
+        include_directories("${_hygon_cccl_dir}")
+    endif()
     include_directories("${DTK_ROOT}/include")
     include_directories("${HYGON_CUDA_ROOT}/include")
     link_directories("${DTK_ROOT}/lib")
@@ -622,6 +634,8 @@ endif()
 
 if(WITH_MOORE)
     add_compile_definitions(WITH_MOORE=1)
+    set(MOORE_ARCH "mp_31" CACHE STRING "Moore GPU architecture (S5000: mp_31)")
+    add_compile_options("--cuda-gpu-arch=${MOORE_ARCH}")
 
     set(MUSA_ROOT "")
     foreach(_musa_env MUSA_ROOT MUSA_HOME MUSA_PATH)

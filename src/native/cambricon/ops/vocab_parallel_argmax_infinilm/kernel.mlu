@@ -1,0 +1,76 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/vocab_parallel_argmax_infinilm/kernel.h"
+
+namespace infini::ops {
+namespace {
+__mlu_global__ void pack_shard(const void* logits, bool bf16,
+                               const int64_t* ids, float* pairs, int rows,
+                               int width, int ranks, int rank) {
+  __nram__ float buf[128];
+  for (int row = taskId; row < rows; row += taskDim) {
+    const int64_t id = ids[row];
+    const int64_t offset = static_cast<int64_t>(row) * width + id;
+    float score;
+    if (bf16) {
+      // BF16 stores exactly the high half of an IEEE binary32 value.
+      union {
+        uint32_t bits;
+        float value;
+      } word;
+      word.bits =
+          static_cast<uint32_t>(static_cast<const uint16_t*>(logits)[offset])
+          << 16;
+      score = word.value;
+    } else {
+      score = static_cast<const float*>(logits)[offset];
+    }
+    for (int start = 0; start < ranks; start += 64) {
+      int n = ranks - start < 64 ? ranks - start : 64;
+      __bang_write_value(buf, 128, 0.0f);
+      if (rank >= start && rank < start + n) {
+        buf[(rank - start) * 2] = score;
+        buf[(rank - start) * 2 + 1] = static_cast<float>(id);
+      }
+      __memcpy(pairs + (static_cast<int64_t>(row) * ranks + start) * 2, buf,
+               n * 2 * sizeof(float), NRAM2GDRAM);
+    }
+  }
+}
+
+__mlu_global__ void select_shard(const float* pairs, int64_t* out, int rows,
+                                 int ranks, int64_t width) {
+  __nram__ float buf[128];
+  for (int row = taskId; row < rows; row += taskDim) {
+    float best = 0;
+    int64_t winner = 0;
+    for (int start = 0; start < ranks; start += 64) {
+      int n = ranks - start < 64 ? ranks - start : 64;
+      __memcpy(buf, pairs + (static_cast<int64_t>(row) * ranks + start) * 2,
+               n * 2 * sizeof(float), GDRAM2NRAM);
+      for (int i = 0; i < n; ++i) {
+        float v = buf[2 * i];
+        if (start + i == 0 || v > best || (v != v && best == best)) {
+          best = v;
+          winner = (start + i) * width + static_cast<int64_t>(buf[2 * i + 1]);
+        }
+      }
+    }
+    out[row] = winner;
+  }
+}
+}  // namespace
+void MluVocabPack(cnrtQueue_t q, const void* x, bool bf16, const int64_t* ids,
+                  float* pairs, int rows, int width, int ranks, int rank) {
+  if (!rows) return;
+  cnrtDim3_t grid{static_cast<unsigned>(rows), 1, 1};
+  pack_shard<<<grid, cnrtFuncTypeBlock, q>>>(x, bf16, ids, pairs, rows, width,
+                                             ranks, rank);
+}
+void MluVocabSelect(cnrtQueue_t q, const float* pairs, int64_t* out, int rows,
+                    int ranks, int64_t width) {
+  if (!rows) return;
+  cnrtDim3_t grid{static_cast<unsigned>(rows), 1, 1};
+  select_shard<<<grid, cnrtFuncTypeBlock, q>>>(pairs, out, rows, ranks, width);
+}
+}  // namespace infini::ops

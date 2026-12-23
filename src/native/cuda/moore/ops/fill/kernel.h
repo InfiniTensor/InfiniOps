@@ -14,6 +14,7 @@ template <>
 class Operator<Fill, Device::Type::kMoore>
     : public CudaFill<Runtime<Device::Type::kMoore>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaFill<Runtime<Device::Type::kMoore>>::CudaFill;
 };
 
