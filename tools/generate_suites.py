@@ -358,24 +358,16 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
     attrs = spec["attributes"]
     attr_values = ", ".join(attribute_literal(a["type"], case["attributes"].get(a["name"], a["default"]))
                             for a in attrs)
-    fixture = component["fixture"] + "{" + ", ".join(entries) + "}"
+    fixture = ("testing::TensorCases" if runner_mode else component["fixture"]) + "{" + ", ".join(entries) + "}"
     tensors = ", ".join(f"binding_{i}" for i in range(len(spec["tensors"])))
     invocation = spec.get("invocation", [])
     live_values = [attribute_literal(field["type"], case.get("invocation", {}).get(field["name"], field["default"]))
                    for field in invocation]
     arguments = ", ".join([tensors, *live_values])
-    device = device_type or {"cpu": "kCpu", "nvidia": "kNvidia"}[component["device"]]
     cls, fn = spec["cpp_name"], spec["functional_name"]
-    setup = component["context_setup"] + "(ctx);" if "context_setup" in component else ""
-    call = fixture + f", contracts::{cls}::Attrs{{{attr_values}}}"
-    context_device = context or (f"Device(Device::Type::{device}, 0)" if (
-        spec["tensors"][0].get("optional", False) or any(
-            t.get("list", False) or "placement" in t for t in spec["tensors"]))
-        else "values.front().value().device()")
     call_default = (f"functional::{fn}_args(ctx, {{{arguments}}}, attrs);" if invocation
                     else f"functional::{fn}(ctx, {tensors}, attrs);")
     if runner_mode:
-        fixture = "testing::TensorCases{" + ", ".join(entries) + "}"
         view_arg = ""
         if portable and case.get("views"):
             names = [t["name"] for t in spec["tensors"]]
@@ -389,6 +381,13 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
             testing::run_contract_case<contracts::{cls}>(registry, session, options, {{{arguments}}}, attrs,
               [&](const Context& ctx) {{ {call_default} }}, {rejection});
           }}{view_arg});"""
+    device = device_type or {"cpu": "kCpu", "nvidia": "kNvidia"}[component["device"]]
+    setup = component["context_setup"] + "(ctx);" if "context_setup" in component else ""
+    call = fixture + f", contracts::{cls}::Attrs{{{attr_values}}}"
+    context_device = context or (f"Device(Device::Type::{device}, 0)" if (
+        spec["tensors"][0].get("optional", False) or any(
+            t.get("list", False) or "placement" in t for t in spec["tensors"]))
+        else "values.front().value().device()")
     return f"""    {{
       const auto providers = registry.provider_ids<contracts::{cls}>(Device::Type::{device});
       if (providers.empty()) throw std::runtime_error("declared {component["device"]} suite has no provider");

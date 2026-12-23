@@ -45,7 +45,7 @@ install(FILES tools/generate_contracts.py tools/assemble_providers.py
   tools/device_catalog.py tools/device_catalog.json
   DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/tools)
 if(INFINIOPS_INSTALL_TESTING)
-  install(FILES tools/generate_suites.py tools/runner_codegen.py
+  install(FILES tools/generate_suites.py tools/runner_codegen.py tools/dtype_variants.py
     DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/tools)
   install(DIRECTORY testing/ DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/testing)
 endif()

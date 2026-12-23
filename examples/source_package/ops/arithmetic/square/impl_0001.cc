@@ -8,13 +8,14 @@ using Op = contracts::Square;
 struct Impl final : sdk::Implementation<Op> {
   void execute(const Context &, const Args &args, const Attrs &) override {
     switch (args.input.dtype()) {
-    case DataType::kFloat32: return run<float>(args);
-    case DataType::kFloat64: return run<double>(args);
+    case DataType::kFloat32: return square_elements<float>(args);
+    case DataType::kFloat64: return square_elements<double>(args);
     default: throw std::invalid_argument("unexpected square dtype");
     }
   }
 
-  template <class T> static void run(const Args &args) {
+private:
+  template <class T> static void square_elements(const Args &args) {
     const auto *x = static_cast<const T *>(args.input.data());
     auto out = args.out;
     auto *y = static_cast<T *>(out.data());

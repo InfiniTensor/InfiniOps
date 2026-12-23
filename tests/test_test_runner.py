@@ -87,6 +87,16 @@ class TestRunner(unittest.TestCase):
             self.assertIn('{"second","cpu"', descriptors)
             self.assertIn('{"mock","iluvatar"', descriptors)
 
+    def test_short_rule_is_the_same_contract(self):
+        path = ROOT / "examples/source_package/contracts/arithmetic/square.json"
+        spec = json.loads(path.read_text())
+        self.assertEqual(spec["rule"], "unary_pointwise_v1")
+        spec["rule"] = {"header": "infini/ops/rules/unary_pointwise_v1.h",
+                        "symbol": "infini::ops::rules::unary_pointwise", "version": 1}
+        self.assertEqual(generate_contracts.read_contract(path), spec)
+        self.assertEqual(generate_contracts.expand_rule(json.loads(path.read_text())),
+                         generate_contracts.expand_rule(spec))
+
     def test_semantic_hash_and_custom_component_boundary(self):
         contract = ROOT / "contracts/arithmetic/add.json"
         spec = generate_contracts.load_catalog([contract])[0]
@@ -230,6 +240,26 @@ void infiniops_adapt_test_cases(std::vector<infini::ops::testing::SuiteCase>& ca
  }
  if(std::getenv("RUNNER_TEST_UNSUPPORTED")) cases.push_back({"external", "external_driver", {}, "cpu", "fixture"});
  if(std::getenv("RUNNER_TEST_EXTERNAL_CATALOG")) cases.push_back({"external", "external_driver", {}, "cpu", "fixture", {}, false});
+ if(std::getenv("RUNNER_TEST_DTYPE")) {
+  auto probe = cases.front();
+  auto rejection = probe;
+  rejection.id = "expected_failure";
+  rejection.rejection = true;
+  rejection.invoke=[](const auto&, auto&, const auto&) {};
+  cases.push_back(rejection);
+  probe.id = "wide";
+  probe.dtype_probe = true;
+  if (std::getenv("RUNNER_TEST_REJECT_ALL"))
+    probe.invoke=[](const auto&, auto& session, const auto& options) {
+      session.record_provider(options.provider);
+    };
+  cases.push_back(probe);
+  probe.id = "unsupported_dtype";
+  probe.invoke=[](const auto&, auto&, const auto&) {
+    throw infini::ops::testing::NotQualified("unavailable dtype");
+  };
+  cases.push_back(probe);
+ }
  if(std::getenv("RUNNER_TEST_UNQUALIFIED_CASE")) {
   cases.push_back({"unqualified", "tensor_cases", [](const auto&, auto&, const auto&) {
    throw infini::ops::testing::NotQualified("fixture has no qualified provider");
@@ -304,6 +334,24 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
                     self.assertIn("required_case_not_executed: absent-on-origin", result.stderr)
                 else:
                     self.assertEqual(json.loads(result.stdout.splitlines()[0])["selected_cases"], 4)
+            # A successful exploratory dtype cannot qualify a provider for
+            # which every mandatory case was outside its domain.
+            result = subprocess.run([str(executable), "--dtype-coverage"],
+                                    env={**os.environ, "RUNNER_TEST_DTYPE": "1", "RUNNER_TEST_REJECT_ALL": "1"},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+            self.assertIn("required_provider_not_executed", result.stderr)
+            for args, status in [([], 0), (["--dtype-coverage"], 0),
+                                 (["--case", "unsupported_dtype", "--case", "wide"], 3)]:
+                result = subprocess.run([str(executable), *args], env={**os.environ, "RUNNER_TEST_DTYPE": "1"},
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                if not status:
+                    summary = json.loads(result.stdout.splitlines()[-2])
+                    self.assertEqual(summary["dtype_cases_passed"], int(bool(args)))
+                    self.assertEqual(summary["dtype_cases_unqualified"], int(bool(args)))
+                else:
+                    self.assertIn("required_case_not_executed: unsupported_dtype", result.stderr)
             for discovery in ([], ["--include-registered"]):
                 result = subprocess.run([str(executable), "--device", "cpu", *discovery,
                                          "--case", "infini.add@1:Tensor.Tensor.alpha.out/broadcast"],

@@ -69,7 +69,8 @@ function(infiniops_add_test_runner name)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${R_CONTRACTS} ${R_SUITES}
     "${_INFINIOPS_TEST_TOOLS_ROOT}/generate_suites.py"
     "${_INFINIOPS_TEST_TOOLS_ROOT}/generate_contracts.py"
-    "${_INFINIOPS_TEST_TOOLS_ROOT}/runner_codegen.py")
+    "${_INFINIOPS_TEST_TOOLS_ROOT}/runner_codegen.py"
+    "${_INFINIOPS_TEST_TOOLS_ROOT}/dtype_variants.py")
   set(_includes "#include <infini/ops/testing/runner.h>\n")
   set(_entries "")
   set(_targets "")

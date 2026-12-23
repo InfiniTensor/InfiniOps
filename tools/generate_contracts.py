@@ -131,6 +131,20 @@ RESERVED = set(
         "alignas alignof and and_eq asm auto bitand bitor bool break case catch char char16_t char32_t class compl const constexpr const_cast continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq all".split()
     )
 
+def expand_rule(spec):
+    # Built-in references have a canonical identity independent of spelling.
+    rule = spec.get("rule")
+    if isinstance(rule, str):
+        match = re.fullmatch(r"([a-z][a-z0-9_]*)_v([1-9][0-9]*)", rule)
+        if match:
+            return {**spec, "rule": {
+                "header": f"infini/ops/rules/{match[0]}.h",
+                "symbol": f"infini::ops::rules::{match[1]}",
+                "version": int(match[2]),
+            }}
+    return spec
+
+
 def read_contract(path):
     spec = read_json(path)
     expected = {
@@ -161,6 +175,7 @@ def read_contract(path):
         r"[A-Za-z_0-9.]+", spec["overload"]
     ):
         raise ValueError("invalid overload ID")
+    spec = expand_rule(spec)
     extension = isinstance(spec["rule"], dict)
     invocation = spec.get("invocation", [])
     if "invocation" in spec and (not extension or not isinstance(invocation, list) or not invocation):

@@ -62,6 +62,15 @@ int main(int argc, char **) {
     if (other.provider_id() != primary) return 4;
     other.call(ctx, wide);
     if (output != input * input) return 5;
+    // An explicit choice takes priority even with a tuned winner installed.
+    auto forced = registry.prepare_for<contracts::Square>(
+        ctx, args, {}, sdk::Use::Immediate, Policy{primary});
+    if (forced.provider_id() != primary) return 6;
+    try {
+      (void)registry.prepare_for<contracts::Square>(
+          ctx, wide, {}, sdk::Use::Immediate, Policy{variant_id});
+      return 7;
+    } catch (const std::invalid_argument &) {}
     // Scripted durations test the offline decision workflow deterministically.
     // Never report these numbers as a measured speedup.
     std::cout << R"({"result":"9","elapsed_ns":)"

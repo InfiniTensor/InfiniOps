@@ -21,6 +21,58 @@ def module(name):
 
 
 class ContractTests(unittest.TestCase):
+    def test_dtype_probes_preserve_reference_and_never_rewrite_inputs(self):
+        variants = module("dtype_variants")
+        spec = {"dtypes": ["float32", "float16", "bfloat16", "int8", "uint8"],
+                "tensors": [{"name": "x", "access": "read"}, {"name": "y", "access": "write"}]}
+        case = {"name": "double", "x": {"shape": [2], "values": [1, 2]},
+                "y": {"shape": [2], "values": [-5, -5], "expected": [2, 4]}, "attributes": {}}
+        original = json.dumps(case)
+        probes = variants.additional_cases(spec, [case])
+        self.assertEqual(json.dumps(case), original)
+        self.assertEqual(len({x["name"] for x in probes}), 4)
+        for probe in probes:
+            self.assertEqual(probe["x"]["dtype"], probe["y"]["dtype"])
+            self.assertEqual(probe["y"]["expected"], [2, 4])
+        for unsafe in (dict(case, views={"y": "x"}), dict(case, expect_reject=True),
+                       dict(case, x={"shape": [2], "values": [1, 16777217]}),
+                       dict(case, x={"shape": [2], "values": [1, 0.1]})):
+            self.assertEqual(variants.additional_cases(spec, [unsafe]), [])
+
+    def test_rounded_oracle_cannot_certify_a_wider_result(self):
+        variants = module("dtype_variants")
+        spec = {"dtypes": ["float32", "float64"],
+                "tensors": [{"name": "x", "access": "read"}, {"name": "out", "access": "write"}]}
+        # 4097 squared rounds to 16785408 in FP32. The FP64 answer is 16785409.
+        case = {"name": "square", "attributes": {}, "x": {"shape": [1], "values": [4097]},
+                "out": {"shape": [1], "values": [0], "expected": [16785408], "atol": 0}}
+        self.assertEqual(variants.additional_cases(spec, [case]), [])
+
+    def test_dtype_probes_do_not_fake_integer_results(self):
+        variants = module("dtype_variants")
+        spec = {"dtypes": ["float32", "uint8"],
+                "tensors": [{"name": "out", "access": "write"}],
+                "attributes": [{"name": "scalar", "default": 3.99999999}]}
+        case = {"name": "fill", "attributes": {},
+                "out": {"shape": [1], "values": [-37], "expected": [4]}}
+        self.assertEqual(variants.additional_cases(spec, [case]), [])
+        case["attributes"]["scalar"] = 1
+        case["out"]["expected"] = [1]
+        out = variants.additional_cases(spec, [case])[0]["out"]
+        self.assertNotEqual(out["values"], out["expected"])
+
+    def test_dtype_probes_keep_mixed_state_and_index_types(self):
+        variants = module("dtype_variants")
+        path = "quantization/per_tensor_quant_i8.json"
+        spec = json.loads((ROOT / "contracts" / path).read_text())
+        data = json.loads((ROOT / "suites" / path).read_text())
+        probes = variants.additional_cases(spec, data["cases"])
+        mixed = [v for v in probes if v["scale"].get("dtype", "float32") == "float32"]
+        self.assertEqual({v["x"]["dtype"] for v in mixed}, {"float16", "bfloat16"})
+        self.assertTrue(all(v["packed"]["dtype"] == "int8" for v in mixed))
+        self.assertEqual(variants._number(1.00390625, "bfloat16"), 1.0)
+        self.assertEqual(variants._number(1.01171875, "bfloat16"), 1.015625)
+
     def test_release_suite_is_append_only(self):
         validate = module("check_operator_catalog").check_suite
         original = {"contract": "demo", "cases": [{"name": "first", "atol": 0, "expected": [7]}]}

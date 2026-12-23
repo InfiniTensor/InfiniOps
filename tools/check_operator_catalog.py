@@ -53,6 +53,8 @@ def compare_release(revision):
                 if any(new.get(k) != v for k, v in old.items()):
                     raise ValueError("released legacy dispatch changed")
             elif path.parts[0] != "suites":
+                if path.parts[0] == "contracts":
+                    old, new = contracts.expand_rule(old), contracts.expand_rule(new)
                 if contracts.canonical_contract(old) != contracts.canonical_contract(new):
                     raise ValueError(f"released contract changed: {path}, add a version instead")
             else:

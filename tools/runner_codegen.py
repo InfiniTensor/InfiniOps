@@ -64,7 +64,9 @@ def projected_case(spec, case, component):
 
 def emit_runner_sources(directory, specs, merged, components, external_drivers, emit_tensor_cases):
     from generate_suites import emit_component_case
+    from dtype_variants import additional_cases
     records = []
+    probes = set()
     case_hashes = {}
     contract_keys = {}
     rejections = set()
@@ -77,6 +79,7 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
                     external_drivers.get(key) == "cuda_style.tensor")
         if portable:
             component = None
+        projected = []
         for case in cases:
             component_key = tuple(component.get(k) for k in ("header", "fixture", "runner", "context_setup")) if component else None
             known = component is None or component_key in (STANDARD_TENSOR_CASES if component.get("format", "flat") == "tensor_cases" else STANDARD_FLAT)
@@ -89,7 +92,8 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
             body = ""
             if not unsupported:
                 # Standard flat fixtures are the same tensor/attribute schema.
-                body = emit_tensor_cases(spec, projected_case(spec, case, component), component or {
+                projected.append(projected_case(spec, case, component))
+                body = emit_tensor_cases(spec, projected[-1], component or {
                     "device": "cpu", "fixture": "testing::TensorCases", "runner": "unused"}, runner_mode=True, portable=portable)
             legacy_header = None
             if not unsupported and component and component["device"] == "cpu" and component.get("format", "flat") == "flat":
@@ -97,6 +101,15 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
                 body = "if (session.device().type() == Device::Type::kCpu) {\n" + emit_component_case(spec, case, component, runner_mode=True) + "\n} else {\n" + body + "\n}"
                 legacy_header = component["header"]
             records.append((spec['functional_name'], key + '/' + case['name'], fmt, body, "session" if portable else (component['device'] if component else 'cpu'), legacy_header))
+        for case in additional_cases(spec, projected):
+            case_id = key + '/' + case["name"]
+            if case_id in contract_keys:
+                raise ValueError("duplicate derived suite case " + case_id)
+            probes.add(case_id)
+            contract_keys[case_id] = key
+            case_hashes[case_id] = canonical_case_hash(key, case)
+            body = emit_tensor_cases(spec, case, None, runner_mode=True, portable=True)
+            records.append((spec["functional_name"], case_id, "tensor_cases", body, "session", None))
     names = []
     written = set()
     for start in range(0, len(records), 64):
@@ -119,7 +132,7 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
                 guard = f"if ({excluded}) return std::vector<std::string>{{}}; "
             provider_query = ('[](const sdk::Registry& registry, Device::Type device) { ' + guard +
                               'return registry.provider_ids<contracts::' + cls + '>(device); }')
-            text += 'cases.push_back({' + json.dumps(case_id) + ', ' + json.dumps(fmt) + ', ' + invoke + ', ' + json.dumps(device) + ', ' + json.dumps(case_hashes[case_id]) + ', ' + provider_query + ', ' + ('false' if fmt == 'external_driver' else 'true') + ', ' + json.dumps(contract_keys[case_id]) + ', ' + json.dumps(case_id in rejections) + '});\n'
+            text += 'cases.push_back({' + json.dumps(case_id) + ', ' + json.dumps(fmt) + ', ' + invoke + ', ' + json.dumps(device) + ', ' + json.dumps(case_hashes[case_id]) + ', ' + provider_query + ', ' + ('false' if fmt == 'external_driver' else 'true') + ', ' + json.dumps(contract_keys[case_id]) + ', ' + json.dumps(case_id in rejections) + ', ' + json.dumps(case_id in probes) + '});\n'
         text += '}\n'
         path = directory / (name + '.cc')
         write_changed(path, text)

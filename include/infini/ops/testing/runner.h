@@ -165,6 +165,7 @@ struct SuiteCase {
   bool required = true;
   std::string contract_key;
   bool rejection = false;
+  bool dtype_probe = false;
 };
 int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &,
                     const std::vector<SuiteCase> &, const std::vector<std::string> &known_devices = {},

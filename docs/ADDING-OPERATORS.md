@@ -98,6 +98,43 @@ build-example/infiniops_shared_suites --device cpu --provider example_native.cpu
 完整接入检查可运行 `python -B tests/check_source_admission.py <RT安装前缀>`，加
 `--tuning` 可覆盖调优构建。检查内容包括 3+1 文件差异、增量删除、默认隔离和安装后调用。
 
+### 先定义什么，再实现什么
+
+以 Square 为例，先写一份 `contracts/arithmetic/square.json` 就能定义算子。它声明输入 `input`、
+输出 `out`、允许的类型、别名、布局和计算语义。这里的 `"rule": "unary_pointwise_v1"`
+复用一元逐元素规则，检查两个张量的形状和类型相同、存储范围合法、输出内部不重叠等关系。
+因此声明允许 FP32、FP64 时，FP32 输入配 FP64 输出仍然非法。生成器在计算契约身份前
+展开简写，已有长格式仍有效。采用简写时，文件 `infini/ops/rules/<name>_v<N>.h`
+必须提供函数 `infini::ops::rules::<name><N>`。自定义符号或路径沿用完整的
+`header`、`symbol`、`version`。只有出现现有规则不能表达的新关系时才新增规则头。
+
+接着写首个实现和一份公共用例。普通类继承 `sdk::Implementation<Op>`，只需重写 `execute`。
+实现支持的输入范围小于契约时，还要写静态 `supports`，例如第二份 Square 只接收连续 FP32。
+工作区默认零，图捕获默认不安全。有准备资源、绑定限制或可以安全捕获时，才声明对应能力。
+`square_elements<T>` 是示例的私有函数，改名、内联或换成厂商库调用都可以。
+绑定完成后由调用方使用 `Plan::call` 或 `Plan::run`，不要求实现者再提供一个 `run`。
+
+```cpp
+#include <infini/ops/contracts/all.h>
+using namespace infini::ops;
+// 在持有 ctx、input 和 output 的函数中调用。
+const Policy only{"example_native.cpu.arithmetic.square.impl_0002"};
+current::square(ctx, input, output, {}, only);
+auto plan = current::prepare_square(ctx, input, output, {}, only);
+plan.call(ctx, {input, output});
+```
+
+按安装配方的 `--list-providers` 结果填写 ID。指定实现优先于调优表和默认策略。
+不存在、类型不符或布局不支持时调用失败。只想检查资格，可用
+`current::can_prepare_square(ctx, {input, output}, {}, only)`。旧接口保留已有数字槽位。
+仓外仅装配到局部 Registry 的实现需通过该 Registry 指定，不能从全局入口访问。
+
+测试程序默认对原始用例遍历已注册的实现。加 `--dtype-coverage` 后，额外用可精确转换的输入
+尝试契约声明的其他类型，实际结果仍与独立期望值比较。该模式只适用于标准张量用例。
+已有低精度结果不能推断高精度结果。提精度、FP16 与 BF16 互转、涉及布尔或特殊状态时，需在同一份套件中提供专用用例。
+`not_qualified` 表示没有执行该组合。用 `--case` 点名补充用例时，未运行即失败。
+不可把探测通过当作所有混合类型组合的保证。正式承诺的类型应写入必测用例。
+
 ### 按工具链选择普通实现目录
 
 在已配置对应 InfiniRT 的独立构建目录中，传入 `-DINFINIOPS_PLATFORM_PACKAGES=<入口>`。
