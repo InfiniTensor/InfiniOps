@@ -474,6 +474,36 @@
           -1
         ]
       }
+    },
+    {
+      "name": "causal_two_keys_uniform_scores_d128",
+      "q": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": [[0, 1], [128, 1]]}},
+      "k": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": [[1, 1], [129, -1]]}},
+      "v": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": [[0, 2], [128, 6]]}},
+      "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "out": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": [[0, 2], [128, 4]]}},
+      "softmax_lse": {"shape": [1, 2], "dtype": "float32", "values": [0, 0.6931471805599453]},
+      "grad_out": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": [[0, 1], [128, 1]]}},
+      "dq": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": -37, "updates": []}, "expected": {"count": 256, "fill": 0, "updates": [[129, -2]]}},
+      "dk": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": -37, "updates": []}, "expected": {"count": 256, "fill": 0, "updates": [[0, -1], [128, 1]]}},
+      "dv": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": -37, "updates": []}, "expected": {"count": 256, "fill": 0, "updates": [[0, 1.5], [128, 0.5]]}},
+      "attributes": {"max_seqlen_q": 2, "max_seqlen_k": 2, "softmax_scale": 1.0, "causal": true, "window_size": [-1, -1]}
+    },
+    {
+      "name": "causal_grouped_heads_single_upstream_gradient",
+      "q": {"shape": [2, 32, 128], "dtype": "bfloat16", "values": {"count": 8192, "fill": 0, "updates": [[0, 1], [4096, 1]]}},
+      "k": {"shape": [2, 8, 128], "dtype": "bfloat16", "values": {"count": 2048, "fill": 0, "updates": [[1, 1], [1025, -1]]}},
+      "v": {"shape": [2, 8, 128], "dtype": "bfloat16", "values": {"count": 2048, "fill": 0, "updates": [[0, 2], [1024, 6]]}},
+      "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "out": {"shape": [2, 32, 128], "dtype": "bfloat16", "values": {"count": 8192, "fill": 0, "updates": [[0, 2], [128, 2], [256, 2], [384, 2], [4096, 4], [4224, 4], [4352, 4], [4480, 4]]}},
+      "softmax_lse": {"shape": [32, 2], "dtype": "float32", "values": [0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453, 0, 0.6931471805599453]},
+      "grad_out": {"shape": [2, 32, 128], "dtype": "bfloat16", "values": {"count": 8192, "fill": 0, "updates": [[0, 1], [4096, 1]]}},
+      "dq": {"shape": [2, 32, 128], "dtype": "bfloat16", "values": {"count": 8192, "fill": -37, "updates": []}, "expected": {"count": 8192, "fill": 0, "updates": [[4097, -2]]}},
+      "dk": {"shape": [2, 8, 128], "dtype": "bfloat16", "values": {"count": 2048, "fill": -37, "updates": []}, "expected": {"count": 2048, "fill": 0, "updates": [[0, -1], [1024, 1]]}},
+      "dv": {"shape": [2, 8, 128], "dtype": "bfloat16", "values": {"count": 2048, "fill": -37, "updates": []}, "expected": {"count": 2048, "fill": 0, "updates": [[0, 1.5], [1024, 0.5]]}},
+      "attributes": {"max_seqlen_q": 2, "max_seqlen_k": 2, "softmax_scale": 1.0, "causal": true, "window_size": [-1, -1]}
     }
   ]
 }

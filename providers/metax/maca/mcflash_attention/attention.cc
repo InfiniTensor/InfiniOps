@@ -72,8 +72,8 @@ bool dense_aligned(const infini::ops::Tensor &t, std::size_t alignment) {
 bool training_qkv(const infini::ops::Tensor &q, const infini::ops::Tensor &k,
                   const infini::ops::Tensor &v) {
   const auto by_head = [](const infini::ops::Tensor &t) {
-    return t.stride(2)==1 && t.stride(0)==128 &&
-         t.stride(1)==std::ptrdiff_t(t.size(0)*128) &&
+    return t.stride(2)==1 && t.stride(0)==std::ptrdiff_t(t.size(2)) &&
+         t.stride(1)==std::ptrdiff_t(t.size(0)*t.size(2)) &&
          reinterpret_cast<std::uintptr_t>(t.data())%16==0;
   };
   if (dense_aligned(q,16) && dense_aligned(k,16)) return dense_aligned(v,16);
@@ -82,14 +82,13 @@ bool training_qkv(const infini::ops::Tensor &q, const infini::ops::Tensor &k,
 
 template<class Args, class Attrs>
 bool trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
-  const auto length = a.q.size(0);
-  const float scale = static_cast<float>(at.softmax_scale.value_or(1.0 / std::sqrt(128.0)));
+  const auto length = a.q.size(0), heads = a.q.size(1), width = a.q.size(2);
+  const float scale = static_cast<float>(at.softmax_scale.value_or(1.0 / std::sqrt(double(width))));
   return length >= 2 && length <= 1536 && a.k.size(0) == length &&
          a.cu_seqlens_q.size(0) == 2 && a.cu_seqlens_k.size(0) == 2 &&
          static_cast<std::size_t>(at.max_seqlen_q) == length &&
          static_cast<std::size_t>(at.max_seqlen_k) == length &&
-         a.q.size(1) == 32 && (a.k.size(1) == 32 || a.k.size(1) == 8) &&
-         a.q.size(2) == 128 && a.q.dtype() == DataType::kBFloat16 &&
+         heads <= 32 && (width == 64 || width == 128) && a.q.dtype() == DataType::kBFloat16 &&
          at.window_size.size() == 2 && at.window_size[0] == -1 && at.window_size[1] == -1 &&
          scale > 0 && std::isfinite(scale) && training_qkv(a.q,a.k,a.v) &&
          dense_aligned(a.out,16) &&

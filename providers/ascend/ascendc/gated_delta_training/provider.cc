@@ -2,6 +2,7 @@
 #include <infini/ops/contracts/gated_delta_rule_backward.h>
 #include <acl/acl_rt.h>
 #include "device/history_capacity.h"
+#include "../../../common/gated_delta_workspace.h"
 #include "aclrtlaunch_infini_gdr_checkpoint_bf16.h"
 #include "aclrtlaunch_infini_gdr_checkpoint_f32.h"
 #include "aclrtlaunch_infini_gdr_forward_bf16.h"
@@ -120,8 +121,7 @@ public:
       check(launch(blocks,stream,writable(a.q),writable(a.k),writable(a.v),writable(a.g),writable(a.beta),
                    writable(a.out),s.batch,s.tokens,s.heads,s.key,s.value,scale),"Gated delta forward");
     } else {
-      if(!ctx.workspace||ctx.workspace_size_in_bytes<workspace_||reinterpret_cast<std::uintptr_t>(ctx.workspace)%32)
-        throw std::invalid_argument("Gated delta needs aligned FP32 replay workspace");
+      provider_detail::check_gated_delta_workspace(ctx,a,workspace_,32);
       if(s.checkpoint_required()) {
         auto checkpoint=bf16?aclrtlaunch_infini_gdr_checkpoint_bf16:aclrtlaunch_infini_gdr_checkpoint_f32;
         check(checkpoint(blocks,stream,writable(a.q),writable(a.k),writable(a.v),writable(a.g),writable(a.beta),

@@ -1,6 +1,6 @@
 {
   "contract": "infini.mul_integer@1:Tensor.Tensor.out",
-  "external_driver": "cuda_style.tensor",
+  "component": {"header": "infini/ops/testing/cpu_tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_cpu_tensor_cases", "device": "cpu", "format": "tensor_cases"},
   "cases": [
     {
       "name": "int32_broadcast_wrap",

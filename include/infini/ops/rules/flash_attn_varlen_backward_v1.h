@@ -16,6 +16,12 @@ Support flash_attn_varlen_backward(const Context &ctx, const Args &a, const Attr
                       a.softmax_lse, std::nullopt, std::nullopt};
   auto valid = flash_attn_varlen_func<1>(ctx, primal, at, storage, false);
   if (!valid) return valid;
+  // Each packed tensor must fit batch * max_seqlen, without multiplying
+  // user-controlled bounds. Forward already checked positive lengths and batch.
+  const auto batch = a.cu_seqlens_q.size(0) - 1;
+  if ((a.q.size(0) - 1) / batch >= static_cast<std::uint64_t>(at.max_seqlen_q) ||
+      (a.k.size(0) - 1) / batch >= static_cast<std::uint64_t>(at.max_seqlen_k))
+    return Support::No("packed attention token counts exceed the batch length bounds");
   auto like = [](const Tensor &grad, const Tensor &t) {
     return grad.shape() == t.shape() && grad.dtype() == t.dtype();
   };

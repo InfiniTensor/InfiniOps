@@ -1,6 +1,6 @@
 {
   "contract": "infini.stable_sort@1:Vector.ValuesIndices.out",
-  "external_driver": "cuda_style.tensor",
+  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases", "context_setup": "testing::provide_nvidia_test_workspace"},
   "cases": [
     {
       "name": "signed_ties",

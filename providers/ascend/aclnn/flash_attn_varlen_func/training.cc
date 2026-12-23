@@ -60,7 +60,7 @@ AclArray endpoints(const Context &ctx, const Tensor &q, const Tensor &cq,
   check(status, "read training KV prefixes");
   if (host[0] || std::size_t(host[n - 1]) != q.size(0) ||
       !std::equal(host.begin(), host.begin() + n, host.begin() + n))
-    throw std::invalid_argument("CANN causal training attention requires equal Q/K endpoints");
+    throw std::invalid_argument("CANN training attention requires equal Q/K endpoints");
   for (std::size_t i = 1; i < n; ++i) {
     const int64_t len = int64_t(host[i]) - host[i - 1];
     if (len <= 0 || len > bound)
@@ -187,24 +187,35 @@ struct Stats {
 
 template<class A, class AT>
 bool geometry(const Context &ctx, const A &a, const AT &at, const Tensor &lse) {
-  if (!ctx.stream || ctx.device.type() != device || a.q.dtype() != DataType::kBFloat16 ||
+  int32_t ordinal = -1;
+  if (!ctx.stream || ctx.device.type() != device ||
+      aclrtGetDevice(&ordinal) != ACL_SUCCESS || ordinal < 0 ||
+      static_cast<std::size_t>(ordinal) != ctx.device.index() || a.q.dtype() != DataType::kBFloat16 ||
       !a.q.IsContiguous() || !a.k.IsContiguous() || !a.v.IsContiguous() ||
       !a.out.IsContiguous() || !lse.IsContiguous() ||
       !a.cu_seqlens_q.IsContiguous() || !a.cu_seqlens_k.IsContiguous() ||
       a.cu_seqlens_q.size(0) != a.cu_seqlens_k.size(0) || a.cu_seqlens_q.size(0) < 2 ||
       !a.q.size(0) || a.q.size(0) != a.k.size(0) || a.q.size(0) > std::numeric_limits<int32_t>::max() ||
-      a.q.size(2) != 128 || !a.q.size(1) || a.q.size(1) > 128 ||
+      (a.q.size(2) != 64 && a.q.size(2) != 128) || !a.q.size(1) || a.q.size(1) > 128 ||
       !a.k.size(1) || a.q.size(1) % a.k.size(1) ||
       a.q.size(0) > std::size_t(std::numeric_limits<int32_t>::max()) / (a.q.size(1) * 8) ||
-      !at.causal || at.window_size != std::vector<int64_t>{-1, -1} ||
+      at.window_size != std::vector<int64_t>{-1, -1} ||
       at.max_seqlen_q <= 0 || at.max_seqlen_q != at.max_seqlen_k || at.max_seqlen_q > 2048)
     return false;
   return true;
 }
 
-AclTensor mask(DeviceScratch::Lease &arena, int64_t side) {
-  return descriptor(arena.training_mask(side), {side, side}, ACL_BOOL);
-}
+// CANN sparse mode 0 uses both the optional mask and the visible token
+// window. Forward and backward must agree on both for full attention.
+struct Pattern {
+  AclTensor mask{nullptr, aclDestroyTensor};
+  int64_t next_tokens;
+  Pattern(DeviceScratch::Lease &arena, bool causal, int64_t side)
+      : next_tokens(causal ? 0 : std::numeric_limits<int32_t>::max()) {
+    if (causal)
+      mask = descriptor(arena.training_mask(side), {side, side}, ACL_BOOL);
+  }
+};
 
 using F = contracts::FlashAttnVarlenFunc;
 using G = contracts::FlashAttnVarlenBackward;
@@ -214,21 +225,22 @@ public:
   void execute(const Context &ctx, const G::Args &a, const G::Attrs &at) override {
     const auto stream = static_cast<aclrtStream>(ctx.stream);
     Shape ends;
+    const auto ordinal = owning_device(ctx);
     auto prefix = endpoints(ctx, a.q, a.cu_seqlens_q, a.cu_seqlens_k, at.max_seqlen_q, ends);
-    auto arena = borrow_scratch(owning_device(ctx), stream);
+    auto arena = borrow_scratch(ordinal, stream);
     auto q = bf16(a.q), k = bf16(a.k), v = bf16(a.v), y = bf16(a.out), dy = bf16(a.grad_out);
     auto dq = bf16(a.dq), dk = bf16(a.dk), dv = bf16(a.dv);
-    auto attention_mask = mask(arena, at.max_seqlen_q);
+    Pattern pattern(arena, at.causal, at.max_seqlen_q);
     auto empty = descriptor(arena.get(Slot::TrainingDummy, 64), {0}, ACL_BF16);
     Stats stats(arena, a.q);
     stats.import_lse(arena, stream, a.softmax_lse, ends);
     char layout[] = "TND";
     launch(arena, stream, [&](auto *bytes, auto **exec) {
       return aclnnFlashAttentionUnpaddingScoreGradGetWorkspaceSize(
-          q.get(), k.get(), v.get(), dy.get(), nullptr, nullptr, nullptr, attention_mask.get(),
+          q.get(), k.get(), v.get(), dy.get(), nullptr, nullptr, nullptr, pattern.mask.get(),
           stats.max.get(), stats.sum.get(), nullptr, y.get(), nullptr, prefix.get(), prefix.get(),
           at.softmax_scale.value_or(1. / std::sqrt(double(a.q.size(2)))), 1.,
-          std::numeric_limits<int32_t>::max(), 0, a.q.size(1), layout, 0, 0,
+          std::numeric_limits<int32_t>::max(), pattern.next_tokens, a.q.size(1), layout, 0, 0,
           dq.get(), dk.get(), dv.get(), empty.get(), bytes, exec);
     }, aclnnFlashAttentionUnpaddingScoreGrad, "CANN training attention backward");
     arena.finish();
@@ -243,18 +255,19 @@ bool supports(const Context &ctx, const F::Args &a, const F::Attrs &at) {
 void submit(const Context &ctx, const F::Args &a, const F::Attrs &at) {
   const auto stream = static_cast<aclrtStream>(ctx.stream);
   Shape ends;
+  const auto ordinal = owning_device(ctx);
   auto prefix = endpoints(ctx, a.q, a.cu_seqlens_q, a.cu_seqlens_k, at.max_seqlen_q, ends);
-  auto arena = borrow_scratch(owning_device(ctx), stream);
+  auto arena = borrow_scratch(ordinal, stream);
   auto q = bf16(a.q), k = bf16(a.k), v = bf16(a.v), y = bf16(a.out);
-  auto attention_mask = mask(arena, at.max_seqlen_q);
+  Pattern pattern(arena, at.causal, at.max_seqlen_q);
   auto empty = descriptor(arena.get(Slot::TrainingDummy, 64), {0}, ACL_BF16);
   Stats stats(arena, a.q);
   char layout[] = "TND";
   launch(arena, stream, [&](auto *bytes, auto **exec) {
     return aclnnFlashAttentionVarLenScoreGetWorkspaceSize(
-        q.get(), k.get(), v.get(), nullptr, nullptr, nullptr, attention_mask.get(), nullptr,
+        q.get(), k.get(), v.get(), nullptr, nullptr, nullptr, pattern.mask.get(), nullptr,
         prefix.get(), prefix.get(), at.softmax_scale.value_or(1. / std::sqrt(double(a.q.size(2)))),
-        1., std::numeric_limits<int32_t>::max(), 0, a.q.size(1), layout, 0, 0,
+        1., std::numeric_limits<int32_t>::max(), pattern.next_tokens, a.q.size(1), layout, 0, 0,
         stats.max.get(), stats.sum.get(), empty.get(), y.get(), bytes, exec);
   }, aclnnFlashAttentionVarLenScore, "CANN training attention forward");
   stats.export_lse(arena, stream, *a.softmax_lse, ends);
@@ -268,7 +281,7 @@ void register_backward(sdk::Registry &registry) {
       [](const Context &ctx, const G::Args &a, const G::Attrs &at) {
         if (!geometry(ctx, a, at, a.softmax_lse) || !a.grad_out.IsContiguous() ||
             !a.dq.IsContiguous() || !a.dk.IsContiguous() || !a.dv.IsContiguous())
-          return Support::No("CANN packed training attention requires supported dense causal geometry");
+          return Support::No("CANN packed training attention requires dense BF16 self-attention with D=64 or 128 and no local window");
         return Support::Yes();
       },
       [](const Context &, const G::Args &, const G::Attrs &) {

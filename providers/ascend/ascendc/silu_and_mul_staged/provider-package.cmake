@@ -12,31 +12,41 @@ foreach(_component IN ITEMS runtime profapi error_manager ascendalog platform mm
   list(APPEND _staged_libraries "${INFINIOPS_ASCEND_STAGED_SILU_CANN}/lib64/lib${_component}.so")
 endforeach()
 include(ExternalProject)
+# Keep the graph-qualified archive and its pin independent of the eager tail kernel.
+function(_infiniops_staged_kernel name entry subdir _staged_build)
+  set(_staged_archive "${_staged_build}/lib/lib${name}.a")
+  set(_staged_include "${_staged_build}/include/${name}")
+  set(_staged_launchers
+    "${_staged_include}/aclrtlaunch_infini_${entry}_bf16.h"
+    "${_staged_include}/aclrtlaunch_infini_${entry}_f16.h"
+    "${_staged_include}/aclrtlaunch_infini_${entry}_f32.h")
+  set(_staged_cxx_includes ${CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES})
+  list(FILTER _staged_cxx_includes INCLUDE REGEX "/c\\+\\+/")
+  list(JOIN _staged_cxx_includes ":" _staged_cxx_includes)
+  ExternalProject_Add(infiniops_ascend_${name}_device_build
+    SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/${subdir}"
+    BINARY_DIR "${_staged_build}"
+    CMAKE_GENERATOR "Unix Makefiles"
+    CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${INFINIOPS_ASCEND_STAGED_SILU_CANN}"
+      -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
+    BUILD_COMMAND "${CMAKE_COMMAND}" -E env
+      "PATH=${INFINIOPS_ASCEND_STAGED_SILU_CANN}/tools/ccec_compiler/bin:$ENV{PATH}"
+      "CPLUS_INCLUDE_PATH=${_staged_cxx_includes}"
+      "${CMAKE_COMMAND}" --build <BINARY_DIR> --target ${name}
+    BUILD_BYPRODUCTS "${_staged_archive}" ${_staged_launchers}
+    INSTALL_COMMAND "")
+  # CANN consumes intermediate objects during linking. Re-enter the nested
+  # build only if one of its actual device inputs changed.
+  ExternalProject_Add_Step(infiniops_ascend_${name}_device_build device_inputs
+    DEPENDEES patch DEPENDERS configure
+    DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${subdir}/CMakeLists.txt" "${CMAKE_CURRENT_LIST_DIR}/${subdir}/device.cpp")
+  add_library(infiniops_ascend_${name}_device STATIC IMPORTED)
+  set_target_properties(infiniops_ascend_${name}_device PROPERTIES IMPORTED_LOCATION "${_staged_archive}")
+  add_dependencies(infiniops_ascend_${name}_device infiniops_ascend_${name}_device_build)
+endfunction()
 set(_staged_build "${PROJECT_BINARY_DIR}/generated/ascend-staged-silu")
-set(_staged_archive "${_staged_build}/lib/libstaged_silu.a")
+_infiniops_staged_kernel(staged_silu staged device "${_staged_build}")
 set(_staged_include "${_staged_build}/include/staged_silu")
-set(_staged_launchers
-  "${_staged_include}/aclrtlaunch_infini_staged_bf16.h"
-  "${_staged_include}/aclrtlaunch_infini_staged_f16.h"
-  "${_staged_include}/aclrtlaunch_infini_staged_f32.h")
-set(_staged_cxx_includes ${CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES})
-list(FILTER _staged_cxx_includes INCLUDE REGEX "/c\\+\\+/")
-list(JOIN _staged_cxx_includes ":" _staged_cxx_includes)
-ExternalProject_Add(infiniops_ascend_staged_silu_device_build
-  SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/device"
-  BINARY_DIR "${_staged_build}"
-  CMAKE_GENERATOR "Unix Makefiles"
-  CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${INFINIOPS_ASCEND_STAGED_SILU_CANN}"
-    -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
-  BUILD_COMMAND "${CMAKE_COMMAND}" -E env
-    "PATH=${INFINIOPS_ASCEND_STAGED_SILU_CANN}/tools/ccec_compiler/bin:$ENV{PATH}"
-    "CPLUS_INCLUDE_PATH=${_staged_cxx_includes}"
-    "${CMAKE_COMMAND}" --build <BINARY_DIR> --target staged_silu
-  BUILD_BYPRODUCTS "${_staged_archive}" ${_staged_launchers}
-  BUILD_ALWAYS TRUE INSTALL_COMMAND "")
-add_library(infiniops_ascend_staged_silu_device STATIC IMPORTED)
-set_target_properties(infiniops_ascend_staged_silu_device PROPERTIES IMPORTED_LOCATION "${_staged_archive}")
-add_dependencies(infiniops_ascend_staged_silu_device infiniops_ascend_staged_silu_device_build)
 option(INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW "Enable pinned CANN 9.1.0 staged SiLU on Ascend910B2C" OFF)
 if(INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW)
   if(INFINIOPS_ENABLE_LEGACY OR INFINIOPS_ASCEND_STAGED_SILU_CAPTURE)
@@ -52,10 +62,16 @@ if(INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW)
   infiniops_require_cann82_input("${INFINIOPS_ASCEND_STAGED_SILU_CANN}/tools/tikcpp/ascendc_kernel_cmake/ascendc.cmake"
     c34a781f493f99469bf7761ddbde5fe6db621976e7c522b8bf4c0ea09d442d2d "CANN 9.1.0 AscendC entry")
   set(_staged_device_libs "")
+  _infiniops_staged_kernel(staged_silu_tail staged_tail eager
+    "${PROJECT_BINARY_DIR}/generated/ascend-staged-silu-tail")
+  set(_staged_tail_inputs eager/CMakeLists.txt eager/device.cpp)
 else()
   set(_staged_device_libs infiniops_ascend_staged_silu_device)
 endif()
 infiniops_add_provider_package(NAME ascend_ascendc_silu_and_mul_staged ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS device/CMakeLists.txt device/device.cpp ${_staged_tail_inputs}
+    ../../common/LazyKernel.cmake ../../common/WriteKernelPin.cmake
+    ../../common/lazy_ascendc.h ../../common/stream_binding.h ../../common/stream_context.h
   LANGUAGES CXX SOURCES staged.cc REQUIRES_CONTRACTS activation/silu_and_mul_staged_v2
   INCLUDE_DIRS "${_staged_include}" "${INFINIOPS_ASCEND_STAGED_SILU_CANN}/include"
   LINK_LIBRARIES ${_staged_device_libs} ${CMAKE_DL_LIBS} ${_staged_libraries})
@@ -64,6 +80,9 @@ if(INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW)
   infiniops_ascend_lazy_kernel(infiniops_package_ascend_ascendc_silu_and_mul_staged staged_silu
     infiniops_ascend_staged_silu_device "${INFINIOPS_ASCEND_STAGED_SILU_CANN}"
     aclrtlaunch_infini_staged_bf16 aclrtlaunch_infini_staged_f16 aclrtlaunch_infini_staged_f32)
+  infiniops_ascend_lazy_kernel(infiniops_package_ascend_ascendc_silu_and_mul_staged staged_silu_tail
+    infiniops_ascend_staged_silu_tail_device "${INFINIOPS_ASCEND_STAGED_SILU_CANN}"
+    aclrtlaunch_infini_staged_tail_bf16 aclrtlaunch_infini_staged_tail_f16 aclrtlaunch_infini_staged_tail_f32)
   target_compile_definitions(infiniops_package_ascend_ascendc_silu_and_mul_staged PRIVATE
     INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW=1)
 endif()

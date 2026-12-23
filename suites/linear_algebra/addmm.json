@@ -17,6 +17,14 @@
       "attributes": {"full_fp32": true}
     },
     {
+      "name": "transposed_compact_weight",
+      "bias": {"shape": [2], "values": [10, -10]},
+      "input": {"shape": [2, 3], "values": [1, 2, 3, 4, 5, 6]},
+      "other": {"shape": [3, 2], "strides": [1, 3], "values": [1, 0, 2, 0, 1, 3]},
+      "out": {"shape": [2, 2], "values": [-37, -37, -37, -37], "expected": [17, 1, 26, 13]},
+      "attributes": {"full_fp32": true}
+    },
+    {
       "name": "column_bias_with_coefficients",
       "bias": {"shape": [2, 1], "values": [2, -4]},
       "input": {"shape": [2, 3], "values": [1, 2, 3, 4, 5, 6]},

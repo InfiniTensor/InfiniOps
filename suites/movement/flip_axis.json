@@ -1,6 +1,6 @@
 {
   "contract": "infini.flip_axis@1:Tensor.out",
-  "external_driver": "cuda_style.tensor",
+  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases", "context_setup": "testing::provide_nvidia_test_workspace"},
   "cases": [
     {
       "name": "rows",
@@ -45,6 +45,12 @@
       "attributes": {
         "axis": 1
       }
+    },
+    {
+      "name": "rows_fp32",
+      "input": {"shape": [2, 3], "dtype": "float32", "values": [1, 2, 3, 4, 5, 6]},
+      "out": {"shape": [2, 3], "dtype": "float32", "values": [0, 0, 0, 0, 0, 0], "expected": [3, 2, 1, 6, 5, 4]},
+      "attributes": {"axis": 1}
     }
   ]
 }

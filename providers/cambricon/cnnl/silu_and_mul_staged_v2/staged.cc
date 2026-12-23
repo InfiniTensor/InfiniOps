@@ -17,8 +17,9 @@ bool valid(const Context &c, const Contract::Args &a) {
   return c.device.type() == device && c.stream &&
          cnrtGetDevice(&current) == cnrtSuccess && current >= 0 &&
          size_t(current) == c.device.index() && a.input.device() == c.device &&
-         a.out.device() == c.device && a.input.dtype() == DataType::kBFloat16 &&
-         a.out.dtype() == DataType::kBFloat16 && a.input.ndim() == 2 &&
+         a.out.device() == c.device && a.input.dtype() == a.out.dtype() &&
+         (a.out.dtype() == DataType::kBFloat16 || a.out.dtype() == DataType::kFloat16 ||
+          a.out.dtype() == DataType::kFloat32) && a.input.ndim() == 2 &&
          a.out.ndim() == 2 && a.input.IsContiguous() && a.out.IsContiguous() &&
          a.input.size(0) == a.out.size(0) &&
          a.out.size(1) <= std::numeric_limits<int>::max() / 2 &&
@@ -59,8 +60,8 @@ public:
     int64_t shape[2] = {int64_t(a.out.size(0)), int64_t(a.out.size(1))},
             ps[2] = {2 * shape[1], 1}, ds[2] = {shape[1], 1};
     h_ = cnnl::create_handle<true>();
-    packed_ = cnnl::create_descriptor<true>(DataType::kBFloat16, 2, shape, ps);
-    dense_ = cnnl::create_descriptor<true>(DataType::kBFloat16, 2, shape, ds);
+    packed_ = cnnl::create_descriptor<true>(a.out.dtype(), 2, shape, ps);
+    dense_ = cnnl::create_descriptor<true>(a.out.dtype(), 2, shape, ds);
     cnnlActivationDescriptor_t act = nullptr;
     check(cnnlCreateActivationDescriptor(&act), "activation create");
     act_.reset(act);
@@ -99,6 +100,11 @@ public:
   }
   size_t workspace_size_in_bytes() const override { return middle_ + scratch_; }
   bool capture_safe() const override { return capture_qualified_ && !failed_; }
+  Support binding_support(const Context &c) const override {
+    if (c.stream != stream_ || c.device.index() != ordinal_)
+      return Support::No("staged SiLU requires its prepared queue and device");
+    return Support::Yes();
+  }
   void execute(const Context &c, const Contract::Args &a,
                const Contract::Attrs &) override {
     if (failed_)
@@ -110,13 +116,13 @@ public:
     if (!a.out.numel())
       return;
     cnnl::check_workspace(c, workspace_size_in_bytes(), {&a.input, &a.out});
-    // The BF16 intermediate owns the aligned prefix. Both CNNL calls reuse only
+    // The storage-dtype intermediate owns the aligned prefix. Both CNNL calls reuse only
     // the disjoint scratch tail on the same stream. The bridge submit_plan path
     // retires this plan after stream completion, retaining its descriptors.
     auto *mid = static_cast<char *>(c.workspace);
     auto *ws = scratch_ ? mid + middle_ : nullptr;
     auto *v = static_cast<const char *>(a.input.data()) +
-              a.out.size(1) * sizeof(uint16_t);
+              a.out.size(1) * a.input.element_size();
     constexpr float one = 1, zero = 0;
     // Never reuse a partially submitted two-kernel plan.
     failed_ = true;
@@ -139,7 +145,7 @@ void reg(sdk::Registry &r) {
       {id, Contract::hash,
        [](const Context &c, const Contract::Args &a, const Contract::Attrs &) {
          return valid(c, a) ? Support::Yes()
-                            : Support::No("requires BF16 contiguous rank-two "
+                            : Support::No("requires BF16/FP16/FP32 contiguous rank-two "
                                           "views and owning stream");
        },
        [](const Context &c, const Contract::Args &a, const Contract::Attrs &) {

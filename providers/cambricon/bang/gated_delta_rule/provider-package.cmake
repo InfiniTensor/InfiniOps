@@ -10,5 +10,5 @@ infiniops_add_provider_package(
   NAME cambricon_bang_gated_delta_rule ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS sequence/gated_delta_rule sequence/gated_delta_rule_backward
   SOURCES provider.cc LANGUAGES CXX
-  PRIVATE_HEADERS submission.h submission.mlu ../common/PinnedKernel.cmake
+  PRIVATE_HEADERS ../../../common/gated_delta_workspace.h ../../../common/workspace.h submission.h submission.mlu ../common/PinnedKernel.cmake
   LINK_LIBRARIES infiniops_cambricon_gated_delta_rule_kernel InfiniRT::BackendRuntime)
