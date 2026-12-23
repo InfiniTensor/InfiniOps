@@ -35,8 +35,9 @@ private:
 
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
   if (args.out.dtype() != DataType::kFloat32 && args.out.dtype() != DataType::kFloat16 &&
-      args.out.dtype() != DataType::kBFloat16)
-    return Support::No("MetaX AddV2 requires FP32, FP16 or BF16 storage");
+      args.out.dtype() != DataType::kBFloat16 &&
+      !(args.out.dtype() == DataType::kInt32 && attrs.alpha == 1))
+    return Support::No("MetaX AddV2 requires FP32, FP16, BF16 or INT32 with alpha=1");
   constexpr auto max_elements = std::uint64_t{1} + std::numeric_limits<std::uint32_t>::max();
   if (args.out.numel() > max_elements)
     return Support::No("MetaX AddV2 exceeds the kernel index range");

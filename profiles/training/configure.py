@@ -21,7 +21,10 @@ def platform_options(target, inputs, env):
         cuda = env["CUDA_HOME"]
         options.update(CUDAToolkit_ROOT=cuda, CMAKE_CUDA_COMPILER=cuda + "/bin/nvcc",
                        INFINIOPS_CUDNN_ROOT=env["CUDNN_ROOT"])
-        packages = ["nvidia/cuda/gated_delta_rule"]
+        packages = ["nvidia/cuda/gelu", "nvidia/cuda/gelu_backward",
+                    "nvidia/cuda/layer_norm_training", "nvidia/cuda/gated_delta_rule", "nvidia/cuda/sub_integer",
+                    "nvidia/cuda/stable_sort", "nvidia/cuda/mask_indices",
+                    "nvidia/cuda/floor_divide_integer_scalar"]
     elif target == "metax":
         preset = json.loads((HERE / "metax.json").read_text())
         roots = dict(env, OUT=str(Path.cwd()))
@@ -33,7 +36,10 @@ def platform_options(target, inputs, env):
             mcdnn.symlink_to(env["MACA_PATH"])
         if not mcdnn.samefile(env["MACA_PATH"]):
             raise ValueError("mcdnn-root does not point to MACA_PATH")
-        packages = ["metax/maca/gated_delta_rule", "metax/maca/cast_accumulate"]
+        packages = ["metax/maca/gelu_backward", "metax/maca/layer_norm_training",
+                    "metax/maca/sub_integer", "metax/maca/stable_sort", "metax/maca/mask_indices",
+                    "metax/maca/floor_divide_integer_scalar",
+                    "metax/maca/gated_delta_rule", "metax/maca/cast_accumulate"]
     elif target == "hygon":
         dtk = env["DTK_ROOT"]
         cuda = dtk + "/cuda/cuda"
@@ -69,10 +75,16 @@ def main():
     parser.add_argument("--inputs", type=Path, default=Path("inputs"))
     parser.add_argument("--build", type=Path, default=Path("bops"))
     parser.add_argument("--prefix", type=Path, default=Path("sdk-ops"))
+    parser.add_argument("--with-flash-attention", action="store_true",
+                        help="Build the NVIDIA FlashAttention inference and fused Add/RMSNorm packages")
     args = parser.parse_args()
+    if args.with_flash_attention and args.target != "nvidia":
+        parser.error("--with-flash-attention selects NVIDIA provider packages")
     rt = args.rt.resolve(strict=True)
     env = dict(os.environ, RT_ROOT=str(rt), INFINI_RT_ROOT=str(rt))
     options, packages, preload = platform_options(args.target, args.inputs.resolve(), env)
+    if args.with_flash_attention:
+        packages.extend(["nvidia/flashattention/attention", "nvidia/cuda/fused_add_rms_norm"])
     contracts = SOURCE / "contracts"
     options.update(
         BUILD_TESTING="OFF", CMAKE_BUILD_TYPE="Release", CMAKE_INSTALL_LIBDIR="lib",

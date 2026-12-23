@@ -36,6 +36,13 @@ hygon/dtk/max_dim
 hygon/dtk/compare_int64_scalar
 hygon/dtk/bool_or
 hygon/dtk/sub_int64_scalar
+hygon/dtk/sub_integer
+hygon/dtk/stable_sort
+hygon/dtk/mask_indices
+hygon/dtk/floor_divide_integer_scalar
+hygon/dtk/layer_norm_training
+hygon/dtk/gelu
+hygon/dtk/gelu_backward
 hygon/dtk/exp
 hygon/dtk/log
 hygon/dtk/index_pairs

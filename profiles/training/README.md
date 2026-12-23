@@ -15,6 +15,13 @@ cmake --build bops --parallel 4
 cmake --install bops
 ```
 
+For NVIDIA inference, pass `--with-flash-attention` to the configure command
+in a clean workspace. This adds FlashAttention inference and fused Add/RMSNorm.
+CMake uses the source revisions and checksums in
+[FlashAttentionSource.cmake](../../providers/nvidia/flashattention/cmake/FlashAttentionSource.cmake).
+Build the framework extension against the resulting installation. The default
+training profile omits these packages.
+
 The configure command binds the RT library digest. Set `rt_commit` to the
 full revision used for that RT installation. Use a separate workspace per
 target and SDK revision. For CANN use a clean build tree when changing
