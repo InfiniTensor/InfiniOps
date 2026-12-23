@@ -51,9 +51,9 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kMars, 0>
                softmax_lse, s_dmask) &&
            block_table && !alibi_slopes && !return_attn_probs && !softmax_lse &&
            !s_dmask && k.shape() == v.shape() && max_seqlen_q <= INT_MAX &&
-           max_seqlen_k <= INT_MAX && q.size(2) <= 256 && FitsDescriptor(q) && FitsDescriptor(k) &&
-           FitsDescriptor(v) && FitsDescriptor(cu_seqlens_q) &&
-           FitsDescriptor(cu_seqlens_k) &&
+           max_seqlen_k <= INT_MAX && q.size(2) <= 256 && FitsDescriptor(q) &&
+           FitsDescriptor(k) && FitsDescriptor(v) &&
+           FitsDescriptor(cu_seqlens_q) && FitsDescriptor(cu_seqlens_k) &&
            q.size(1) <= INT_MAX / max_seqlen_q && FitsDescriptor(out) &&
            FitsDescriptor(*block_table) && max_seqlen_q <= q.size(0) &&
            k.size(1) > 0 && block_table->size(1) <= INT_MAX / k.size(1) &&

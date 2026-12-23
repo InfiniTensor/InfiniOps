@@ -16,17 +16,20 @@ namespace infini::ops::mars_embedding_detail {
 // Vectorized 16-byte (uint4) zero-barrier Mars Embedding kernel:
 // Replaces scalar 2-byte CudaEmbedding loads/stores for BF16/FP16/FP32.
 template <typename IndexT>
-__global__ void MarsEmbeddingVec16Kernel(
-    std::byte* __restrict__ out, const IndexT* __restrict__ indices,
-    const std::byte* __restrict__ weight, std::size_t num_indices,
-    std::ptrdiff_t weight_row_stride_b, std::size_t row_bytes,
-    std::size_t vocab_size) {
+__global__ void MarsEmbeddingVec16Kernel(std::byte* __restrict__ out,
+                                         const IndexT* __restrict__ indices,
+                                         const std::byte* __restrict__ weight,
+                                         std::size_t num_indices,
+                                         std::ptrdiff_t weight_row_stride_b,
+                                         std::size_t row_bytes,
+                                         std::size_t vocab_size) {
   const std::size_t row = static_cast<std::size_t>(blockIdx.x);
   if (row >= num_indices) return;
   const IndexT idx = __ldg(&indices[row]);
   if (idx < 0 || static_cast<std::size_t>(idx) >= vocab_size) return;
 
-  const std::byte* src = weight + static_cast<std::size_t>(idx) * weight_row_stride_b;
+  const std::byte* src =
+      weight + static_cast<std::size_t>(idx) * weight_row_stride_b;
   std::byte* dst = out + row * row_bytes;
   const std::size_t vecs = row_bytes >> 4;
   const uint4* src16 = reinterpret_cast<const uint4*>(src);
@@ -57,7 +60,8 @@ class Operator<Embedding, Device::Type::kMars>
     if (num_indices_ == 0) return;
     if (!max_norm.has_value() && input.IsContiguous() && out.IsContiguous() &&
         weight.stride(1) == 1 &&
-        (input_dtype_ == DataType::kInt64 || input_dtype_ == DataType::kInt32) &&
+        (input_dtype_ == DataType::kInt64 ||
+         input_dtype_ == DataType::kInt32) &&
         (weight_dtype_ == DataType::kBFloat16 ||
          weight_dtype_ == DataType::kFloat16 ||
          weight_dtype_ == DataType::kFloat32)) {
@@ -76,8 +80,10 @@ class Operator<Embedding, Device::Type::kMars>
         auto stream = static_cast<Runtime<Device::Type::kMars>::Stream>(
             stream_ ? stream_ : nullptr);
         const std::size_t vecs = row_bytes >> 4;
-        const unsigned threads =
-            (vecs <= 64u) ? 64u : (vecs <= 128u) ? 128u : (vecs <= 256u) ? 256u : 512u;
+        const unsigned threads = (vecs <= 64u)    ? 64u
+                                 : (vecs <= 128u) ? 128u
+                                 : (vecs <= 256u) ? 256u
+                                                  : 512u;
         const unsigned grid = static_cast<unsigned>(num_indices_);
         auto* op = reinterpret_cast<std::byte*>(out.data());
         const auto* wp = reinterpret_cast<const std::byte*>(weight.data());

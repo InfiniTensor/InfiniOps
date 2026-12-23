@@ -48,10 +48,12 @@ __device__ __forceinline__ void UnpackVec8(const uint4 u, float (&out)[8]) {
 }
 
 template <typename T>
-__global__ void Wave64FusedAddRmsNormRegKernel(
-    T* __restrict__ input, std::int64_t s_in,
-    T* __restrict__ residual, std::int64_t s_res,
-    const T* __restrict__ weight, std::size_t dim, float eps) {
+__global__ void Wave64FusedAddRmsNormRegKernel(T* __restrict__ input,
+                                               std::int64_t s_in,
+                                               T* __restrict__ residual,
+                                               std::int64_t s_res,
+                                               const T* __restrict__ weight,
+                                               std::size_t dim, float eps) {
   const std::size_t row = static_cast<std::size_t>(blockIdx.x);
   const int lane = static_cast<int>(threadIdx.x);
   const int off = lane * 8;
@@ -70,7 +72,8 @@ __global__ void Wave64FusedAddRmsNormRegKernel(
     UnpackVec8<T>(ur, res_f);
 #pragma unroll
     for (int e = 0; e < 8; ++e) {
-      const T s_t = Caster<Device::Type::kMars>::template Cast<T>(in_f[e] + res_f[e]);
+      const T s_t =
+          Caster<Device::Type::kMars>::template Cast<T>(in_f[e] + res_f[e]);
       out_res[e] = s_t;
       const float rv = Caster<Device::Type::kMars>::template Cast<float>(s_t);
       r_reg[e] = rv;
@@ -97,8 +100,8 @@ __global__ void Wave64FusedAddRmsNormRegKernel(
     } else {
 #pragma unroll
       for (int e = 0; e < 8; ++e) {
-        out_in[e] = Caster<Device::Type::kMars>::template Cast<T>(
-            r_reg[e] * inv_rms);
+        out_in[e] =
+            Caster<Device::Type::kMars>::template Cast<T>(r_reg[e] * inv_rms);
       }
     }
     uint4 uo;
@@ -109,9 +112,9 @@ __global__ void Wave64FusedAddRmsNormRegKernel(
 
 template <typename T, int kWaves>
 __global__ void WaveNFusedAddRmsNormSinglePassKernel(
-    T* __restrict__ input, std::int64_t s_in,
-    T* __restrict__ residual, std::int64_t s_res,
-    const T* __restrict__ weight, std::size_t dim, float eps) {
+    T* __restrict__ input, std::int64_t s_in, T* __restrict__ residual,
+    std::int64_t s_res, const T* __restrict__ weight, std::size_t dim,
+    float eps) {
   const std::size_t row = static_cast<std::size_t>(blockIdx.x);
   const int tid = static_cast<int>(threadIdx.x);
   const int wave = tid >> 6;
@@ -132,7 +135,8 @@ __global__ void WaveNFusedAddRmsNormSinglePassKernel(
     UnpackVec8<T>(ur, res_f);
 #pragma unroll
     for (int e = 0; e < 8; ++e) {
-      const T s_t = Caster<Device::Type::kMars>::template Cast<T>(in_f[e] + res_f[e]);
+      const T s_t =
+          Caster<Device::Type::kMars>::template Cast<T>(in_f[e] + res_f[e]);
       out_res[e] = s_t;
       const float rv = Caster<Device::Type::kMars>::template Cast<float>(s_t);
       r_reg[e] = rv;
@@ -166,8 +170,8 @@ __global__ void WaveNFusedAddRmsNormSinglePassKernel(
     } else {
 #pragma unroll
       for (int e = 0; e < 8; ++e) {
-        out_in[e] = Caster<Device::Type::kMars>::template Cast<T>(
-            r_reg[e] * inv_rms);
+        out_in[e] =
+            Caster<Device::Type::kMars>::template Cast<T>(r_reg[e] * inv_rms);
       }
     }
     uint4 uo;
@@ -178,9 +182,9 @@ __global__ void WaveNFusedAddRmsNormSinglePassKernel(
 
 template <typename T>
 __global__ void Wave256FusedAddRmsNormGenericVec8Kernel(
-    T* __restrict__ input, std::int64_t s_in,
-    T* __restrict__ residual, std::int64_t s_res,
-    const T* __restrict__ weight, std::size_t dim, float eps) {
+    T* __restrict__ input, std::int64_t s_in, T* __restrict__ residual,
+    std::int64_t s_res, const T* __restrict__ weight, std::size_t dim,
+    float eps) {
   const std::size_t row = static_cast<std::size_t>(blockIdx.x);
   const int tid = static_cast<int>(threadIdx.x);
   const int wave = tid >> 6;
@@ -190,7 +194,8 @@ __global__ void Wave256FusedAddRmsNormGenericVec8Kernel(
   T* res_ptr = residual + row * s_res;
 
   float ss = 0.0f;
-  for (std::size_t off = static_cast<std::size_t>(tid) * 8; off < dim; off += 256 * 8) {
+  for (std::size_t off = static_cast<std::size_t>(tid) * 8; off < dim;
+       off += 256 * 8) {
     float in_f[8], res_f[8];
     T out_res[8];
     const uint4 ui = *reinterpret_cast<const uint4*>(in_ptr + off);
@@ -199,7 +204,8 @@ __global__ void Wave256FusedAddRmsNormGenericVec8Kernel(
     UnpackVec8<T>(ur, res_f);
 #pragma unroll
     for (int e = 0; e < 8; ++e) {
-      const T s_t = Caster<Device::Type::kMars>::template Cast<T>(in_f[e] + res_f[e]);
+      const T s_t =
+          Caster<Device::Type::kMars>::template Cast<T>(in_f[e] + res_f[e]);
       out_res[e] = s_t;
       const float rv = Caster<Device::Type::kMars>::template Cast<float>(s_t);
       ss = fmaf(rv, rv, ss);
@@ -216,7 +222,8 @@ __global__ void Wave256FusedAddRmsNormGenericVec8Kernel(
   const float total = (s_waves[0] + s_waves[1]) + (s_waves[2] + s_waves[3]);
   const float inv_rms = rsqrtf(total / static_cast<float>(dim) + eps);
 
-  for (std::size_t off = static_cast<std::size_t>(tid) * 8; off < dim; off += 256 * 8) {
+  for (std::size_t off = static_cast<std::size_t>(tid) * 8; off < dim;
+       off += 256 * 8) {
     float res_f[8];
     T out_in[8];
     const uint4 ur = *reinterpret_cast<const uint4*>(res_ptr + off);
@@ -233,8 +240,8 @@ __global__ void Wave256FusedAddRmsNormGenericVec8Kernel(
     } else {
 #pragma unroll
       for (int e = 0; e < 8; ++e) {
-        out_in[e] = Caster<Device::Type::kMars>::template Cast<T>(
-            res_f[e] * inv_rms);
+        out_in[e] =
+            Caster<Device::Type::kMars>::template Cast<T>(res_f[e] * inv_rms);
       }
     }
     uint4 uo;
@@ -258,16 +265,17 @@ class Operator<FusedAddRmsNorm, Device::Type::kMars>
   void operator()(Tensor input, Tensor residual, std::optional<Tensor> weight,
                   float epsilon) const override {
     const std::size_t hidden_size = input.size(-1);
-    const std::size_t num_tokens = (hidden_size > 0) ? (input.numel() / hidden_size) : 0;
+    const std::size_t num_tokens =
+        (hidden_size > 0) ? (input.numel() / hidden_size) : 0;
     if ((input.dtype() == DataType::kBFloat16 ||
          input.dtype() == DataType::kFloat16) &&
         residual.dtype() == input.dtype() &&
         (!weight.has_value() || weight->dtype() == input.dtype()) &&
         input.stride(-1) == 1 && residual.stride(-1) == 1 &&
         (hidden_size % 8 == 0) && hidden_size >= 64) {
-      const std::int64_t s_in = input.IsContiguous()
-                                    ? static_cast<std::int64_t>(hidden_size)
-                                    : static_cast<std::int64_t>(input.stride(-2));
+      const std::int64_t s_in =
+          input.IsContiguous() ? static_cast<std::int64_t>(hidden_size)
+                               : static_cast<std::int64_t>(input.stride(-2));
       const std::int64_t s_res =
           residual.IsContiguous()
               ? static_cast<std::int64_t>(hidden_size)
@@ -290,36 +298,41 @@ class Operator<FusedAddRmsNorm, Device::Type::kMars>
               using T = TypeMapType<Device::Type::kMars, ListGet<0>(list_tag)>;
               auto* ip = reinterpret_cast<T*>(input.data());
               auto* rp = reinterpret_cast<T*>(residual.data());
-              const auto* wp =
-                  weight.has_value()
-                      ? reinterpret_cast<const T*>(weight->data())
-                      : nullptr;
+              const auto* wp = weight.has_value()
+                                   ? reinterpret_cast<const T*>(weight->data())
+                                   : nullptr;
               if (hidden_size <= 512) {
                 mars_fused_add_rmsnorm_detail::Wave64FusedAddRmsNormRegKernel<T>
                     <<<grid, 64, 0, stream>>>(ip, s_in, rp, s_res, wp,
                                               hidden_size, epsilon);
               } else if (hidden_size <= 1536) {
-                mars_fused_add_rmsnorm_detail::WaveNFusedAddRmsNormSinglePassKernel<T, 3>
+                mars_fused_add_rmsnorm_detail::
+                    WaveNFusedAddRmsNormSinglePassKernel<T, 3>
                     <<<grid, 192, 0, stream>>>(ip, s_in, rp, s_res, wp,
                                                hidden_size, epsilon);
               } else if (hidden_size <= 2048) {
-                mars_fused_add_rmsnorm_detail::WaveNFusedAddRmsNormSinglePassKernel<T, 4>
+                mars_fused_add_rmsnorm_detail::
+                    WaveNFusedAddRmsNormSinglePassKernel<T, 4>
                     <<<grid, 256, 0, stream>>>(ip, s_in, rp, s_res, wp,
                                                hidden_size, epsilon);
               } else if (hidden_size <= 2560) {
-                mars_fused_add_rmsnorm_detail::WaveNFusedAddRmsNormSinglePassKernel<T, 5>
+                mars_fused_add_rmsnorm_detail::
+                    WaveNFusedAddRmsNormSinglePassKernel<T, 5>
                     <<<grid, 320, 0, stream>>>(ip, s_in, rp, s_res, wp,
                                                hidden_size, epsilon);
               } else if (hidden_size <= 4096) {
-                mars_fused_add_rmsnorm_detail::WaveNFusedAddRmsNormSinglePassKernel<T, 8>
+                mars_fused_add_rmsnorm_detail::
+                    WaveNFusedAddRmsNormSinglePassKernel<T, 8>
                     <<<grid, 512, 0, stream>>>(ip, s_in, rp, s_res, wp,
                                                hidden_size, epsilon);
               } else if (hidden_size <= 5632) {
-                mars_fused_add_rmsnorm_detail::WaveNFusedAddRmsNormSinglePassKernel<T, 11>
+                mars_fused_add_rmsnorm_detail::
+                    WaveNFusedAddRmsNormSinglePassKernel<T, 11>
                     <<<grid, 704, 0, stream>>>(ip, s_in, rp, s_res, wp,
                                                hidden_size, epsilon);
               } else {
-                mars_fused_add_rmsnorm_detail::Wave256FusedAddRmsNormGenericVec8Kernel<T>
+                mars_fused_add_rmsnorm_detail::
+                    Wave256FusedAddRmsNormGenericVec8Kernel<T>
                     <<<grid, 256, 0, stream>>>(ip, s_in, rp, s_res, wp,
                                                hidden_size, epsilon);
               }

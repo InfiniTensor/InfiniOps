@@ -13,8 +13,7 @@ class Operator<GeluTanhAndMul, Device::Type::kNvidia>
  public:
   bool capture_safe() const override { return true; }
 
-  using CudaGeluTanhAndMul<
-      Runtime<Device::Type::kNvidia>>::CudaGeluTanhAndMul;
+  using CudaGeluTanhAndMul<Runtime<Device::Type::kNvidia>>::CudaGeluTanhAndMul;
 };
 
 }  // namespace infini::ops

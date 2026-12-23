@@ -30,10 +30,9 @@ template <typename T, int kVec>
 __global__ void Wave64FusedQkRmsNormKernel(
     const T* __restrict__ q, std::int64_t sq0, std::int64_t sq1,
     const T* __restrict__ k, std::int64_t sk0, std::int64_t sk1,
-    const T* __restrict__ qw, const T* __restrict__ kw,
-    T* __restrict__ qo, std::int64_t sqo0, std::int64_t sqo1,
-    T* __restrict__ ko, std::int64_t sko0, std::int64_t sko1,
-    std::size_t nq, std::size_t dim, float eps) {
+    const T* __restrict__ qw, const T* __restrict__ kw, T* __restrict__ qo,
+    std::int64_t sqo0, std::int64_t sqo1, T* __restrict__ ko, std::int64_t sko0,
+    std::int64_t sko1, std::size_t nq, std::size_t dim, float eps) {
   const std::size_t h_lin = static_cast<std::size_t>(blockIdx.x);
   const std::size_t tok = static_cast<std::size_t>(blockIdx.y);
   const int lane = static_cast<int>(threadIdx.x);
@@ -56,12 +55,14 @@ __global__ void Wave64FusedQkRmsNormKernel(
       const uint2 u = *reinterpret_cast<const uint2*>(x_ptr + off);
       std::memcpy(x_raw, &u, 8);
     } else {
-      const std::uint32_t u = *reinterpret_cast<const std::uint32_t*>(x_ptr + off);
+      const std::uint32_t u =
+          *reinterpret_cast<const std::uint32_t*>(x_ptr + off);
       std::memcpy(x_raw, &u, 4);
     }
 #pragma unroll
     for (int e = 0; e < kVec; ++e) {
-      const float v = Caster<Device::Type::kMars>::template Cast<float>(x_raw[e]);
+      const float v =
+          Caster<Device::Type::kMars>::template Cast<float>(x_raw[e]);
       x_reg[e] = v;
       ss = fmaf(v, v, ss);
     }
@@ -78,14 +79,16 @@ __global__ void Wave64FusedQkRmsNormKernel(
       const uint2 uw = *reinterpret_cast<const uint2*>(w_ptr + off);
       std::memcpy(w_raw, &uw, 8);
     } else {
-      const std::uint32_t uw = *reinterpret_cast<const std::uint32_t*>(w_ptr + off);
+      const std::uint32_t uw =
+          *reinterpret_cast<const std::uint32_t*>(w_ptr + off);
       std::memcpy(w_raw, &uw, 4);
     }
 #pragma unroll
     for (int e = 0; e < kVec; ++e) {
-      const float wv = Caster<Device::Type::kMars>::template Cast<float>(w_raw[e]);
-      y_raw[e] = Caster<Device::Type::kMars>::template Cast<T>(
-          x_reg[e] * inv_rms * wv);
+      const float wv =
+          Caster<Device::Type::kMars>::template Cast<float>(w_raw[e]);
+      y_raw[e] = Caster<Device::Type::kMars>::template Cast<T>(x_reg[e] *
+                                                               inv_rms * wv);
     }
     if constexpr (kVec == 8) {
       uint4 uy;
@@ -145,7 +148,8 @@ class Operator<FusedQkRmsNorm, Device::Type::kMars>
       if (aligned) {
         auto stream = static_cast<Runtime<Device::Type::kMars>::Stream>(
             stream_ ? stream_ : nullptr);
-        dim3 grid(static_cast<unsigned>(nq + nkv), static_cast<unsigned>(tokens));
+        dim3 grid(static_cast<unsigned>(nq + nkv),
+                  static_cast<unsigned>(tokens));
         DispatchFunc<ReducedFloatTypes>(
             {static_cast<int64_t>(q.dtype())},
             [&](auto list_tag) {

@@ -13,8 +13,7 @@ class Operator<GeluTanhAndMul, Device::Type::kHygon>
  public:
   bool capture_safe() const override { return true; }
 
-  using CudaGeluTanhAndMul<
-      Runtime<Device::Type::kHygon>>::CudaGeluTanhAndMul;
+  using CudaGeluTanhAndMul<Runtime<Device::Type::kHygon>>::CudaGeluTanhAndMul;
 };
 
 }  // namespace infini::ops

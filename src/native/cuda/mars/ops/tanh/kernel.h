@@ -40,7 +40,8 @@ __global__ void TanhContiguousVec8Kernel(T* __restrict__ out,
     std::memcpy(in_raw, &u, 16);
 #pragma unroll
     for (int e = 0; e < 8; ++e) {
-      const float v = Caster<Device::Type::kMars>::template Cast<float>(in_raw[e]);
+      const float v =
+          Caster<Device::Type::kMars>::template Cast<float>(in_raw[e]);
       out_raw[e] = Caster<Device::Type::kMars>::template Cast<T>(tanhf(v));
     }
     uint4 uo;
@@ -125,7 +126,8 @@ class Operator<Tanh, Device::Type::kMars> : public Tanh {
         stream_ ? stream_ : nullptr);
     const bool vec8_ok =
         layout_.contiguous &&
-        (input_type_ == DataType::kBFloat16 || input_type_ == DataType::kFloat16) &&
+        (input_type_ == DataType::kBFloat16 ||
+         input_type_ == DataType::kFloat16) &&
         ((count_ & 7u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(input.data()) & 15u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(out.data()) & 15u) == 0u);

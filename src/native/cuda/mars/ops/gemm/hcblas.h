@@ -28,25 +28,33 @@ __device__ __forceinline__ float Wave64Sum(float v) {
 }
 
 __device__ __forceinline__ float Dot8Bf16Pair(const uint4 ua, const uint4 ub) {
-  float s0 = fmaf(__uint_as_float(ua.x << 16), __uint_as_float(ub.x << 16), 0.0f);
-  float s1 = fmaf(__uint_as_float(ua.x & 0xFFFF0000u), __uint_as_float(ub.x & 0xFFFF0000u), 0.0f);
+  float s0 =
+      fmaf(__uint_as_float(ua.x << 16), __uint_as_float(ub.x << 16), 0.0f);
+  float s1 = fmaf(__uint_as_float(ua.x & 0xFFFF0000u),
+                  __uint_as_float(ub.x & 0xFFFF0000u), 0.0f);
   s0 = fmaf(__uint_as_float(ua.y << 16), __uint_as_float(ub.y << 16), s0);
-  s1 = fmaf(__uint_as_float(ua.y & 0xFFFF0000u), __uint_as_float(ub.y & 0xFFFF0000u), s1);
+  s1 = fmaf(__uint_as_float(ua.y & 0xFFFF0000u),
+            __uint_as_float(ub.y & 0xFFFF0000u), s1);
   s0 = fmaf(__uint_as_float(ua.z << 16), __uint_as_float(ub.z << 16), s0);
-  s1 = fmaf(__uint_as_float(ua.z & 0xFFFF0000u), __uint_as_float(ub.z & 0xFFFF0000u), s1);
+  s1 = fmaf(__uint_as_float(ua.z & 0xFFFF0000u),
+            __uint_as_float(ub.z & 0xFFFF0000u), s1);
   s0 = fmaf(__uint_as_float(ua.w << 16), __uint_as_float(ub.w << 16), s0);
-  s1 = fmaf(__uint_as_float(ua.w & 0xFFFF0000u), __uint_as_float(ub.w & 0xFFFF0000u), s1);
+  s1 = fmaf(__uint_as_float(ua.w & 0xFFFF0000u),
+            __uint_as_float(ub.w & 0xFFFF0000u), s1);
   return s0 + s1;
 }
 
-// V8 3-Wave (192-thread) 1-Row-Per-Block 2x K-Unrolled Fast-BitUnpack BF16 GEMV:
-// Beats hcBLAS on all small-N (N <= 512, e.g. PLE gate: 3.82us vs 8.56us) AND
-// wide-K reduction shapes (K >= 2*N, e.g. 31B down_proj 146.0us vs 153.7us, E4B down_proj 36.6us vs 38.2us)!
-__global__ void Wave64GemvW3R1Bf16Kernel(
-    __hpcc_bfloat16* __restrict__ y, const __hpcc_bfloat16* __restrict__ a,
-    const __hpcc_bfloat16* __restrict__ b, int n_size, int k_size,
-    std::int64_t a_stride_m, std::int64_t b_stride_n, std::int64_t y_stride_m,
-    float alpha) {
+// V8 3-Wave (192-thread) 1-Row-Per-Block 2x K-Unrolled Fast-BitUnpack BF16
+// GEMV: Beats hcBLAS on all small-N (N <= 512, e.g. PLE gate: 3.82us vs 8.56us)
+// AND wide-K reduction shapes (K >= 2*N, e.g. 31B down_proj 146.0us vs 153.7us,
+// E4B down_proj 36.6us vs 38.2us)!
+__global__ void Wave64GemvW3R1Bf16Kernel(__hpcc_bfloat16* __restrict__ y,
+                                         const __hpcc_bfloat16* __restrict__ a,
+                                         const __hpcc_bfloat16* __restrict__ b,
+                                         int n_size, int k_size,
+                                         std::int64_t a_stride_m,
+                                         std::int64_t b_stride_n,
+                                         std::int64_t y_stride_m, float alpha) {
   const int n = static_cast<int>(blockIdx.x);
   const int m = static_cast<int>(blockIdx.y);
   if (n >= n_size) return;
@@ -168,16 +176,21 @@ __global__ void Wave256SubWave32K256Bf16Kernel(
   if (row >= N) return;
   const int m = static_cast<int>(blockIdx.y);
   const uint4 av = reinterpret_cast<const uint4*>(a + m * a_stride_m)[sub];
-  const uint4 bv = reinterpret_cast<const uint4*>(b + static_cast<std::int64_t>(row) * b_stride_n)[sub];
+  const uint4 bv = reinterpret_cast<const uint4*>(
+      b + static_cast<std::int64_t>(row) * b_stride_n)[sub];
   float v = 0.0f;
-  v = fmaf(__uint_as_float(av.x << 16),          __uint_as_float(bv.x << 16),          v);
-  v = fmaf(__uint_as_float(av.x & 0xFFFF0000u),  __uint_as_float(bv.x & 0xFFFF0000u),  v);
-  v = fmaf(__uint_as_float(av.y << 16),          __uint_as_float(bv.y << 16),          v);
-  v = fmaf(__uint_as_float(av.y & 0xFFFF0000u),  __uint_as_float(bv.y & 0xFFFF0000u),  v);
-  v = fmaf(__uint_as_float(av.z << 16),          __uint_as_float(bv.z << 16),          v);
-  v = fmaf(__uint_as_float(av.z & 0xFFFF0000u),  __uint_as_float(bv.z & 0xFFFF0000u),  v);
-  v = fmaf(__uint_as_float(av.w << 16),          __uint_as_float(bv.w << 16),          v);
-  v = fmaf(__uint_as_float(av.w & 0xFFFF0000u),  __uint_as_float(bv.w & 0xFFFF0000u),  v);
+  v = fmaf(__uint_as_float(av.x << 16), __uint_as_float(bv.x << 16), v);
+  v = fmaf(__uint_as_float(av.x & 0xFFFF0000u),
+           __uint_as_float(bv.x & 0xFFFF0000u), v);
+  v = fmaf(__uint_as_float(av.y << 16), __uint_as_float(bv.y << 16), v);
+  v = fmaf(__uint_as_float(av.y & 0xFFFF0000u),
+           __uint_as_float(bv.y & 0xFFFF0000u), v);
+  v = fmaf(__uint_as_float(av.z << 16), __uint_as_float(bv.z << 16), v);
+  v = fmaf(__uint_as_float(av.z & 0xFFFF0000u),
+           __uint_as_float(bv.z & 0xFFFF0000u), v);
+  v = fmaf(__uint_as_float(av.w << 16), __uint_as_float(bv.w << 16), v);
+  v = fmaf(__uint_as_float(av.w & 0xFFFF0000u),
+           __uint_as_float(bv.w & 0xFFFF0000u), v);
   v += __shfl_xor_sync(UINT64_MAX, v, 16, 64);
   v += __shfl_xor_sync(UINT64_MAX, v, 8, 64);
   v += __shfl_xor_sync(UINT64_MAX, v, 4, 64);
@@ -206,9 +219,8 @@ class Operator<Gemm, Device::Type::kMars>
                   Tensor y) const override {
     const float eff_beta = EffectiveBeta(c, beta);
     const bool small_n_shape = (n_ <= 512 && k_ >= 512);
-    const bool wide_k_shape =
-        (m_ == 1 && a_type_ == DataType::kBFloat16 && k_ >= 2 * n_ &&
-         k_ >= 5120);
+    const bool wide_k_shape = (m_ == 1 && a_type_ == DataType::kBFloat16 &&
+                               k_ >= 2 * n_ && k_ >= 5120);
     const bool k256_shape =
         (m_ == 1 && a_type_ == DataType::kBFloat16 && k_ == 256 && n_ >= 512);
     if (!c.has_value() && eff_beta == 0.0f && batch_count_ == 1 && m_ >= 1 &&
@@ -241,11 +253,12 @@ class Operator<Gemm, Device::Type::kMars>
         dim3 grid(static_cast<unsigned>(n_i), m_u);
         if (k256_shape) {
           dim3 grid_k256(static_cast<unsigned>((n_i + 7) / 8), m_u);
-          mars_gemv_detail::Wave256SubWave32K256Bf16Kernel<<<grid_k256, 256, 0, stream>>>(
-              reinterpret_cast<__hpcc_bfloat16*>(y.data()),
-              reinterpret_cast<const __hpcc_bfloat16*>(a.data()),
-              reinterpret_cast<const __hpcc_bfloat16*>(b.data()), n_i,
-              a_stride_m, b_stride_n, y_stride_m, eff_alpha);
+          mars_gemv_detail::
+              Wave256SubWave32K256Bf16Kernel<<<grid_k256, 256, 0, stream>>>(
+                  reinterpret_cast<__hpcc_bfloat16*>(y.data()),
+                  reinterpret_cast<const __hpcc_bfloat16*>(a.data()),
+                  reinterpret_cast<const __hpcc_bfloat16*>(b.data()), n_i,
+                  a_stride_m, b_stride_n, y_stride_m, eff_alpha);
           return;
         }
         if (a_type_ == DataType::kBFloat16) {

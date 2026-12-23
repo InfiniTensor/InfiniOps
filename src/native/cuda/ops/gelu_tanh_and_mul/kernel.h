@@ -20,7 +20,8 @@ namespace infini::ops {
 
 namespace gelu_tanh_and_mul_detail {
 
-// 2D-grid vectorized (8 bf16/fp16 per thread, ZERO integer division) fused gate+up kernel.
+// 2D-grid vectorized (8 bf16/fp16 per thread, ZERO integer division) fused
+// gate+up kernel.
 template <Device::Type kDev, typename T>
 __global__ void GeluTanhAndMulVec8Kernel(T* __restrict__ out,
                                          const T* __restrict__ input,
@@ -147,7 +148,8 @@ class CudaGeluTanhAndMul : public GeluTanhAndMul {
     auto stream = static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
     const std::size_t num_rows = output_size_ / hidden_size_;
     const bool vec8_ok =
-        (input_type_ == DataType::kBFloat16 || input_type_ == DataType::kFloat16) &&
+        (input_type_ == DataType::kBFloat16 ||
+         input_type_ == DataType::kFloat16) &&
         ((hidden_size_ & 7u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(input.data()) & 15u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(out.data()) & 15u) == 0u);
@@ -159,8 +161,9 @@ class CudaGeluTanhAndMul : public GeluTanhAndMul {
           if constexpr (sizeof(T) == 2) {
             if (vec8_ok && num_rows <= 65535) {
               const std::size_t d_vec = hidden_size_ / 8;
-              dim3 grid(static_cast<unsigned>((d_vec + kThreads - 1) / kThreads),
-                        static_cast<unsigned>(num_rows));
+              dim3 grid(
+                  static_cast<unsigned>((d_vec + kThreads - 1) / kThreads),
+                  static_cast<unsigned>(num_rows));
               gelu_tanh_and_mul_detail::GeluTanhAndMulVec8Kernel<
                   Backend::kDeviceType, T><<<grid, kThreads, 0, stream>>>(
                   reinterpret_cast<T*>(out.data()),
@@ -168,8 +171,9 @@ class CudaGeluTanhAndMul : public GeluTanhAndMul {
               return;
             }
           }
-          dim3 grid(static_cast<unsigned>((hidden_size_ + kThreads - 1) / kThreads),
-                    static_cast<unsigned>(num_rows));
+          dim3 grid(
+              static_cast<unsigned>((hidden_size_ + kThreads - 1) / kThreads),
+              static_cast<unsigned>(num_rows));
           gelu_tanh_and_mul_detail::GeluTanhAndMulContiguousKernel<
               Backend::kDeviceType, T><<<grid, kThreads, 0, stream>>>(
               reinterpret_cast<T*>(out.data()),
@@ -184,7 +188,8 @@ class CudaGeluTanhAndMul : public GeluTanhAndMul {
     assert(gate.IsContiguous() && up.IsContiguous() && out.IsContiguous());
     auto stream = static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
     const bool vec8_ok =
-        (input_type_ == DataType::kBFloat16 || input_type_ == DataType::kFloat16) &&
+        (input_type_ == DataType::kBFloat16 ||
+         input_type_ == DataType::kFloat16) &&
         ((output_size_ & 7u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(gate.data()) & 15u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(up.data()) & 15u) == 0u) &&

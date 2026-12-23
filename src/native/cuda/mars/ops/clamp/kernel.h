@@ -36,9 +36,9 @@ __device__ __forceinline__ float ClampVal(float v, float lo, float hi,
 
 template <typename T>
 __global__ void ClampContiguousVec8Kernel(T* __restrict__ out,
-                                          const T* __restrict__ input,
-                                          float lo, float hi, bool has_lo,
-                                          bool has_hi, std::size_t vec_count) {
+                                          const T* __restrict__ input, float lo,
+                                          float hi, bool has_lo, bool has_hi,
+                                          std::size_t vec_count) {
   const auto start =
       static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   const auto step = static_cast<std::size_t>(gridDim.x) * blockDim.x;
@@ -128,7 +128,8 @@ class Operator<Clamp, Device::Type::kMars> : public Clamp {
            const std::optional<double> max, Tensor out)
       : Clamp{input, min, max, out}, count_{out.numel()} {
     if (!supports(input, min, max, out)) {
-      throw std::invalid_argument("Unsupported Mars native Clamp configuration");
+      throw std::invalid_argument(
+          "Unsupported Mars native Clamp configuration");
     }
     layout_.ndim = static_cast<std::int64_t>(out.ndim());
     layout_.contiguous = input.IsContiguous() && out.IsContiguous();
@@ -142,7 +143,8 @@ class Operator<Clamp, Device::Type::kMars> : public Clamp {
   Operator(const Tensor input, const std::optional<Tensor> min,
            const std::optional<Tensor> max, Tensor out)
       : Clamp{input, min, max, out} {
-    throw std::invalid_argument("Mars native Clamp supports scalar bounds only");
+    throw std::invalid_argument(
+        "Mars native Clamp supports scalar bounds only");
   }
 
   bool capture_safe() const override { return true; }
@@ -158,7 +160,8 @@ class Operator<Clamp, Device::Type::kMars> : public Clamp {
     const float hi = has_hi ? static_cast<float>(*max) : INFINITY;
     const bool vec8_ok =
         layout_.contiguous &&
-        (input_type_ == DataType::kBFloat16 || input_type_ == DataType::kFloat16) &&
+        (input_type_ == DataType::kBFloat16 ||
+         input_type_ == DataType::kFloat16) &&
         ((count_ & 7u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(input.data()) & 15u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(out.data()) & 15u) == 0u);
@@ -201,7 +204,8 @@ class Operator<Clamp, Device::Type::kMars> : public Clamp {
 
   void operator()(const Tensor, const std::optional<Tensor>,
                   const std::optional<Tensor>, Tensor) const override {
-    throw std::invalid_argument("Mars native Clamp supports scalar bounds only");
+    throw std::invalid_argument(
+        "Mars native Clamp supports scalar bounds only");
   }
 
  private:

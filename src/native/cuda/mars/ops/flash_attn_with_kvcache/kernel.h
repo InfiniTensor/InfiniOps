@@ -106,10 +106,11 @@ __device__ __forceinline__ void StoreVec(TData* __restrict__ ptr,
   }
 }
 
-// V8 SubWave16 (4-Tokens-Per-Wavefront) Split-KV Kernel for aligned BF16 head_dim in {256, 512}:
-// Splits each 64-lane wavefront into four 16-lane sub-waves processing 4 KV tokens in parallel
-// with 100% coalesced uint4 loads, fast BF16 bit-unpack, 4-step sub-wave shuffle reduction,
-// and 2-step in-register sub-wave merge (zero shared memory, zero barriers).
+// V8 SubWave16 (4-Tokens-Per-Wavefront) Split-KV Kernel for aligned BF16
+// head_dim in {256, 512}: Splits each 64-lane wavefront into four 16-lane
+// sub-waves processing 4 KV tokens in parallel with 100% coalesced uint4 loads,
+// fast BF16 bit-unpack, 4-step sub-wave shuffle reduction, and 2-step
+// in-register sub-wave merge (zero shared memory, zero barriers).
 template <int kHeadDim>
 __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
     float* __restrict__ partial_acc, float* __restrict__ partial_m,
@@ -124,13 +125,15 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
     std::int64_t k_stride_head, std::int64_t v_stride_block,
     std::int64_t v_stride_slot, std::int64_t v_stride_head,
     std::int64_t bt_stride_b) {
-  static_assert(kHeadDim == 256 || kHeadDim == 512, "SubWave16 supports hd 256/512");
-  constexpr int kChunks = kHeadDim / 128;  // 2 for hd=256 (16 elems), 4 for hd=512 (32 elems)
+  static_assert(kHeadDim == 256 || kHeadDim == 512,
+                "SubWave16 supports hd 256/512");
+  constexpr int kChunks =
+      kHeadDim / 128;  // 2 for hd=256 (16 elems), 4 for hd=512 (32 elems)
   constexpr int kElems = kChunks * 8;
 
   const int lane = static_cast<int>(threadIdx.x);
-  const int sub_id = lane >> 4;     // 0..3 (which parallel token)
-  const int sub_lane = lane & 15;   // 0..15 (within token)
+  const int sub_id = lane >> 4;    // 0..3 (which parallel token)
+  const int sub_lane = lane & 15;  // 0..15 (within token)
   const int head = static_cast<int>(blockIdx.x);
   if (head >= num_heads) return;
   const int b = static_cast<int>(blockIdx.y);
@@ -138,14 +141,16 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
   const int kv_head = head / (num_heads / num_kv_heads);
 
   const int seq_len = static_cast<int>(cache_seqlens[b]);
-  const int start_pos =
-      (window_left >= 0 && seq_len > window_left + 1) ? (seq_len - 1 - window_left) : 0;
+  const int start_pos = (window_left >= 0 && seq_len > window_left + 1)
+                            ? (seq_len - 1 - window_left)
+                            : 0;
   const int span = seq_len > start_pos ? (seq_len - start_pos) : 0;
   const int chunk = (span + num_splits - 1) / num_splits;
   const int t_start = start_pos + split * chunk;
-  const int t_end = (t_start < seq_len)
-                        ? ((t_start + chunk < seq_len) ? (t_start + chunk) : seq_len)
-                        : t_start;
+  const int t_end =
+      (t_start < seq_len)
+          ? ((t_start + chunk < seq_len) ? (t_start + chunk) : seq_len)
+          : t_start;
 
   const std::size_t ml_idx =
       (static_cast<std::size_t>(b) * num_heads + head) * num_splits + split;
@@ -182,8 +187,10 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
 
   const std::int32_t* bt_row =
       block_table + static_cast<std::int64_t>(b) * bt_stride_b;
-  const std::int64_t k_head_off = static_cast<std::int64_t>(kv_head) * k_stride_head;
-  const std::int64_t v_head_off = static_cast<std::int64_t>(kv_head) * v_stride_head;
+  const std::int64_t k_head_off =
+      static_cast<std::int64_t>(kv_head) * k_stride_head;
+  const std::int64_t v_head_off =
+      static_cast<std::int64_t>(kv_head) * v_stride_head;
   const float scale_log2e = scale * 1.4426950408889634074f;
 
   int blk_idx = t_start / block_size;
@@ -191,7 +198,9 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
   int remaining = t_end - t_start;
 
   while (remaining > 0) {
-    const int n_in_blk = (block_size - slot_start < remaining) ? (block_size - slot_start) : remaining;
+    const int n_in_blk = (block_size - slot_start < remaining)
+                             ? (block_size - slot_start)
+                             : remaining;
     const std::int64_t phys_blk = static_cast<std::int64_t>(bt_row[blk_idx]);
     const __hpcc_bfloat16* k_blk =
         k_cache + phys_blk * k_stride_block +
@@ -203,8 +212,10 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
     for (int s_base = 0; s_base < n_in_blk; s_base += 4) {
       const int s_i = s_base + sub_id;
       if (s_i < n_in_blk) {
-        const __hpcc_bfloat16* kp = k_blk + static_cast<std::int64_t>(s_i) * k_stride_slot;
-        const __hpcc_bfloat16* vp = v_blk + static_cast<std::int64_t>(s_i) * v_stride_slot;
+        const __hpcc_bfloat16* kp =
+            k_blk + static_cast<std::int64_t>(s_i) * k_stride_slot;
+        const __hpcc_bfloat16* vp =
+            v_blk + static_cast<std::int64_t>(s_i) * v_stride_slot;
         uint4 uk[kChunks], uv[kChunks];
 #pragma unroll
         for (int c = 0; c < kChunks; ++c) {
@@ -215,13 +226,17 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
 #pragma unroll
         for (int c = 0; c < kChunks; ++c) {
           d0 = fmaf(q_reg[8 * c + 0], __uint_as_float(uk[c].x << 16), d0);
-          d1 = fmaf(q_reg[8 * c + 1], __uint_as_float(uk[c].x & 0xFFFF0000u), d1);
+          d1 = fmaf(q_reg[8 * c + 1], __uint_as_float(uk[c].x & 0xFFFF0000u),
+                    d1);
           d0 = fmaf(q_reg[8 * c + 2], __uint_as_float(uk[c].y << 16), d0);
-          d1 = fmaf(q_reg[8 * c + 3], __uint_as_float(uk[c].y & 0xFFFF0000u), d1);
+          d1 = fmaf(q_reg[8 * c + 3], __uint_as_float(uk[c].y & 0xFFFF0000u),
+                    d1);
           d0 = fmaf(q_reg[8 * c + 4], __uint_as_float(uk[c].z << 16), d0);
-          d1 = fmaf(q_reg[8 * c + 5], __uint_as_float(uk[c].z & 0xFFFF0000u), d1);
+          d1 = fmaf(q_reg[8 * c + 5], __uint_as_float(uk[c].z & 0xFFFF0000u),
+                    d1);
           d0 = fmaf(q_reg[8 * c + 6], __uint_as_float(uk[c].w << 16), d0);
-          d1 = fmaf(q_reg[8 * c + 7], __uint_as_float(uk[c].w & 0xFFFF0000u), d1);
+          d1 = fmaf(q_reg[8 * c + 7], __uint_as_float(uk[c].w & 0xFFFF0000u),
+                    d1);
         }
         const float sc = SubWave16ReduceSum(d0 + d1) * scale_log2e;
         const float m_new = fmaxf(m, sc);
@@ -231,14 +246,22 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
         m = m_new;
 #pragma unroll
         for (int c = 0; c < kChunks; ++c) {
-          acc[8 * c + 0] = fmaf(acc[8 * c + 0], eo, __uint_as_float(uv[c].x << 16) * p);
-          acc[8 * c + 1] = fmaf(acc[8 * c + 1], eo, __uint_as_float(uv[c].x & 0xFFFF0000u) * p);
-          acc[8 * c + 2] = fmaf(acc[8 * c + 2], eo, __uint_as_float(uv[c].y << 16) * p);
-          acc[8 * c + 3] = fmaf(acc[8 * c + 3], eo, __uint_as_float(uv[c].y & 0xFFFF0000u) * p);
-          acc[8 * c + 4] = fmaf(acc[8 * c + 4], eo, __uint_as_float(uv[c].z << 16) * p);
-          acc[8 * c + 5] = fmaf(acc[8 * c + 5], eo, __uint_as_float(uv[c].z & 0xFFFF0000u) * p);
-          acc[8 * c + 6] = fmaf(acc[8 * c + 6], eo, __uint_as_float(uv[c].w << 16) * p);
-          acc[8 * c + 7] = fmaf(acc[8 * c + 7], eo, __uint_as_float(uv[c].w & 0xFFFF0000u) * p);
+          acc[8 * c + 0] =
+              fmaf(acc[8 * c + 0], eo, __uint_as_float(uv[c].x << 16) * p);
+          acc[8 * c + 1] = fmaf(acc[8 * c + 1], eo,
+                                __uint_as_float(uv[c].x & 0xFFFF0000u) * p);
+          acc[8 * c + 2] =
+              fmaf(acc[8 * c + 2], eo, __uint_as_float(uv[c].y << 16) * p);
+          acc[8 * c + 3] = fmaf(acc[8 * c + 3], eo,
+                                __uint_as_float(uv[c].y & 0xFFFF0000u) * p);
+          acc[8 * c + 4] =
+              fmaf(acc[8 * c + 4], eo, __uint_as_float(uv[c].z << 16) * p);
+          acc[8 * c + 5] = fmaf(acc[8 * c + 5], eo,
+                                __uint_as_float(uv[c].z & 0xFFFF0000u) * p);
+          acc[8 * c + 6] =
+              fmaf(acc[8 * c + 6], eo, __uint_as_float(uv[c].w << 16) * p);
+          acc[8 * c + 7] = fmaf(acc[8 * c + 7], eo,
+                                __uint_as_float(uv[c].w & 0xFFFF0000u) * p);
         }
       }
     }
@@ -269,10 +292,10 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
     float* oa = partial_acc + ml_idx * kHeadDim;
 #pragma unroll
     for (int c = 0; c < kChunks; ++c) {
-      *reinterpret_cast<float4*>(oa + base_off + c * 128) =
-          make_float4(acc[8 * c + 0], acc[8 * c + 1], acc[8 * c + 2], acc[8 * c + 3]);
-      *reinterpret_cast<float4*>(oa + base_off + c * 128 + 4) =
-          make_float4(acc[8 * c + 4], acc[8 * c + 5], acc[8 * c + 6], acc[8 * c + 7]);
+      *reinterpret_cast<float4*>(oa + base_off + c * 128) = make_float4(
+          acc[8 * c + 0], acc[8 * c + 1], acc[8 * c + 2], acc[8 * c + 3]);
+      *reinterpret_cast<float4*>(oa + base_off + c * 128 + 4) = make_float4(
+          acc[8 * c + 4], acc[8 * c + 5], acc[8 * c + 6], acc[8 * c + 7]);
     }
     if (sub_lane == 0) {
       partial_m[ml_idx] = m;
@@ -281,7 +304,8 @@ __global__ void PagedDecodeSplitKvSubWave16Bf16Kernel(
   }
 }
 
-// Generic GQA Register-Shared 2-Token Unrolled Split-KV Kernel (for FP16 / hd=64,128 / unaligned).
+// Generic GQA Register-Shared 2-Token Unrolled Split-KV Kernel (for FP16 /
+// hd=64,128 / unaligned).
 template <typename TData, int kHeadDim, int kQGroup, bool kAligned>
 __global__ void PagedDecodeSplitKvGqaKernel(
     float* __restrict__ partial_acc, float* __restrict__ partial_m,
@@ -309,21 +333,25 @@ __global__ void PagedDecodeSplitKvGqaKernel(
   const int kv_head = head0 / kv_group;
 
   const int seq_len = static_cast<int>(cache_seqlens[b]);
-  const int start_pos =
-      (window_left >= 0 && seq_len > window_left + 1) ? (seq_len - 1 - window_left) : 0;
+  const int start_pos = (window_left >= 0 && seq_len > window_left + 1)
+                            ? (seq_len - 1 - window_left)
+                            : 0;
   const int span = seq_len > start_pos ? (seq_len - start_pos) : 0;
   const int chunk = (span + num_splits - 1) / num_splits;
   const int t_start = start_pos + split * chunk;
-  const int t_end = (t_start < seq_len)
-                        ? ((t_start + chunk < seq_len) ? (t_start + chunk) : seq_len)
-                        : t_start;
+  const int t_end =
+      (t_start < seq_len)
+          ? ((t_start + chunk < seq_len) ? (t_start + chunk) : seq_len)
+          : t_start;
 
   if (t_start >= t_end) {
     if (lane == 0) {
 #pragma unroll
       for (int qg = 0; qg < kQGroup; ++qg) {
         const std::size_t ml_idx =
-            (static_cast<std::size_t>(b) * num_heads + (head0 + qg)) * num_splits + split;
+            (static_cast<std::size_t>(b) * num_heads + (head0 + qg)) *
+                num_splits +
+            split;
         partial_m[ml_idx] = -INFINITY;
         partial_l[ml_idx] = 0.0f;
       }
@@ -336,7 +364,8 @@ __global__ void PagedDecodeSplitKvGqaKernel(
   float m[kQGroup];
   float l[kQGroup];
 
-  const TData* q_base = q + static_cast<std::int64_t>(b) * q_stride_b + lane_off;
+  const TData* q_base =
+      q + static_cast<std::int64_t>(b) * q_stride_b + lane_off;
 #pragma unroll
   for (int qg = 0; qg < kQGroup; ++qg) {
     TData q_raw[kElems];
@@ -344,7 +373,8 @@ __global__ void PagedDecodeSplitKvGqaKernel(
         q_base + static_cast<std::int64_t>(head0 + qg) * q_stride_h, q_raw);
 #pragma unroll
     for (int e = 0; e < kElems; ++e) {
-      q_reg[qg][e] = Caster<Device::Type::kMars>::template Cast<float>(q_raw[e]);
+      q_reg[qg][e] =
+          Caster<Device::Type::kMars>::template Cast<float>(q_raw[e]);
       acc_reg[qg][e] = 0.0f;
     }
     m[qg] = -INFINITY;
@@ -366,7 +396,9 @@ __global__ void PagedDecodeSplitKvGqaKernel(
   int remaining = t_end - t_start;
 
   while (remaining > 0) {
-    const int n_in_blk = (block_size - slot_start < remaining) ? (block_size - slot_start) : remaining;
+    const int n_in_blk = (block_size - slot_start < remaining)
+                             ? (block_size - slot_start)
+                             : remaining;
     const std::int64_t phys_blk = static_cast<std::int64_t>(bt_row[blk_idx]);
     const TData* k_ptr = k_cache + phys_blk * k_stride_block +
                          static_cast<std::int64_t>(slot_start) * k_stride_slot +
@@ -429,7 +461,8 @@ __global__ void PagedDecodeSplitKvGqaKernel(
         const float p1 = w1[qg];
 #pragma unroll
         for (int e = 0; e < kElems; ++e) {
-          acc_reg[qg][e] = fmaf(acc_reg[qg][e], eo, fmaf(v0_f[e], p0, v1_f[e] * p1));
+          acc_reg[qg][e] =
+              fmaf(acc_reg[qg][e], eo, fmaf(v0_f[e], p0, v1_f[e] * p1));
         }
       }
     }
@@ -472,7 +505,8 @@ __global__ void PagedDecodeSplitKvGqaKernel(
 #pragma unroll
   for (int qg = 0; qg < kQGroup; ++qg) {
     const std::size_t ml_idx =
-        (static_cast<std::size_t>(b) * num_heads + (head0 + qg)) * num_splits + split;
+        (static_cast<std::size_t>(b) * num_heads + (head0 + qg)) * num_splits +
+        split;
     float* out_acc = partial_acc + ml_idx * kHeadDim + lane_off;
 #pragma unroll
     for (int e = 0; e < kElems; ++e) {
@@ -584,11 +618,10 @@ __global__ void PagedDecodeCombineWaveKernel(
     TData out_raw[kElems];
 #pragma unroll
     for (int e = 0; e < kElems; ++e) {
-      const float sum =
-          ((s_acc[0][lane_off + e] + s_acc[1][lane_off + e]) +
-           (s_acc[2][lane_off + e] + s_acc[3][lane_off + e])) +
-          ((s_acc[4][lane_off + e] + s_acc[5][lane_off + e]) +
-           (s_acc[6][lane_off + e] + s_acc[7][lane_off + e]));
+      const float sum = ((s_acc[0][lane_off + e] + s_acc[1][lane_off + e]) +
+                         (s_acc[2][lane_off + e] + s_acc[3][lane_off + e])) +
+                        ((s_acc[4][lane_off + e] + s_acc[5][lane_off + e]) +
+                         (s_acc[6][lane_off + e] + s_acc[7][lane_off + e]));
       out_raw[e] =
           Caster<Device::Type::kMars>::template Cast<TData>(sum * inv_l);
     }
@@ -605,12 +638,11 @@ __global__ void PagedDecodeSinglePassGqaKernel(
     const std::int32_t* __restrict__ block_table,
     const std::int32_t* __restrict__ cache_seqlens, int num_heads,
     int num_kv_heads, int block_size, float scale, int window_left,
-    std::int64_t q_stride_b, std::int64_t q_stride_h,
-    std::int64_t o_stride_b, std::int64_t o_stride_h,
-    std::int64_t k_stride_block, std::int64_t k_stride_slot,
-    std::int64_t k_stride_head, std::int64_t v_stride_block,
-    std::int64_t v_stride_slot, std::int64_t v_stride_head,
-    std::int64_t bt_stride_b) {
+    std::int64_t q_stride_b, std::int64_t q_stride_h, std::int64_t o_stride_b,
+    std::int64_t o_stride_h, std::int64_t k_stride_block,
+    std::int64_t k_stride_slot, std::int64_t k_stride_head,
+    std::int64_t v_stride_block, std::int64_t v_stride_slot,
+    std::int64_t v_stride_head, std::int64_t bt_stride_b) {
   constexpr int kElems = kHeadDim / kWaveSize;
   const int head0 = static_cast<int>(blockIdx.x) * kQGroup;
   if (head0 >= num_heads) return;
@@ -621,8 +653,9 @@ __global__ void PagedDecodeSinglePassGqaKernel(
   const int kv_group = num_heads / num_kv_heads;
   const int kv_head = head0 / kv_group;
   const int seq_len = static_cast<int>(cache_seqlens[b]);
-  const int start_pos =
-      (window_left >= 0 && seq_len > window_left + 1) ? (seq_len - 1 - window_left) : 0;
+  const int start_pos = (window_left >= 0 && seq_len > window_left + 1)
+                            ? (seq_len - 1 - window_left)
+                            : 0;
 
   TData* o_base = out + static_cast<std::int64_t>(b) * o_stride_b + lane_off;
   if (seq_len <= start_pos) {
@@ -643,7 +676,8 @@ __global__ void PagedDecodeSinglePassGqaKernel(
   float acc_reg[kQGroup][kElems];
   float m[kQGroup];
   float l[kQGroup];
-  const TData* q_base = q + static_cast<std::int64_t>(b) * q_stride_b + lane_off;
+  const TData* q_base =
+      q + static_cast<std::int64_t>(b) * q_stride_b + lane_off;
 #pragma unroll
   for (int qg = 0; qg < kQGroup; ++qg) {
     TData q_raw[kElems];
@@ -651,7 +685,8 @@ __global__ void PagedDecodeSinglePassGqaKernel(
         q_base + static_cast<std::int64_t>(head0 + qg) * q_stride_h, q_raw);
 #pragma unroll
     for (int e = 0; e < kElems; ++e) {
-      q_reg[qg][e] = Caster<Device::Type::kMars>::template Cast<float>(q_raw[e]);
+      q_reg[qg][e] =
+          Caster<Device::Type::kMars>::template Cast<float>(q_raw[e]);
       acc_reg[qg][e] = 0.0f;
     }
     m[qg] = -INFINITY;
@@ -672,7 +707,9 @@ __global__ void PagedDecodeSinglePassGqaKernel(
   int remaining = seq_len - start_pos;
 
   while (remaining > 0) {
-    const int n_in_blk = (block_size - slot_start < remaining) ? (block_size - slot_start) : remaining;
+    const int n_in_blk = (block_size - slot_start < remaining)
+                             ? (block_size - slot_start)
+                             : remaining;
     const std::int64_t phys_blk = static_cast<std::int64_t>(bt_row[blk_idx]);
     const TData* k_ptr = k_cache + phys_blk * k_stride_block +
                          static_cast<std::int64_t>(slot_start) * k_stride_slot +
@@ -733,7 +770,8 @@ __global__ void PagedDecodeSinglePassGqaKernel(
         const float p1 = w1[qg];
 #pragma unroll
         for (int e = 0; e < kElems; ++e) {
-          acc_reg[qg][e] = fmaf(acc_reg[qg][e], eo, fmaf(v0_f[e], p0, v1_f[e] * p1));
+          acc_reg[qg][e] =
+              fmaf(acc_reg[qg][e], eo, fmaf(v0_f[e], p0, v1_f[e] * p1));
         }
       }
     }
@@ -777,8 +815,8 @@ __global__ void PagedDecodeSinglePassGqaKernel(
     TData out_raw[kElems];
 #pragma unroll
     for (int e = 0; e < kElems; ++e) {
-      out_raw[e] =
-          Caster<Device::Type::kMars>::template Cast<TData>(acc_reg[qg][e] * inv_l);
+      out_raw[e] = Caster<Device::Type::kMars>::template Cast<TData>(
+          acc_reg[qg][e] * inv_l);
     }
     StoreVec<TData, kElems>(
         o_base + static_cast<std::int64_t>(head0 + qg) * o_stride_h, out_raw);
@@ -787,25 +825,25 @@ __global__ void PagedDecodeSinglePassGqaKernel(
 
 }  // namespace infini::ops::mars_flash_kvcache_detail
 
-#define INFINI_MARS_KVCACHE_PARAMS(Lengths)                                    \
-  const Tensor q, Tensor k_cache, Tensor v_cache,                              \
-      const std::optional<Tensor> k, const std::optional<Tensor> v,            \
-      const std::optional<Tensor> rotary_cos,                                  \
-      const std::optional<Tensor> rotary_sin, const Lengths cache_seqlens,     \
-      const std::optional<Tensor> cache_batch_idx,                             \
-      const std::optional<Tensor> cache_leftpad,                               \
-      const std::optional<Tensor> block_table,                                 \
-      const std::optional<Tensor> alibi_slopes,                                \
-      const std::optional<double> softmax_scale, const bool causal,            \
-      const std::vector<int64_t> window_size, const double softcap,            \
-      const bool rotary_interleaved, const int64_t num_splits,                 \
-      const bool return_softmax_lse, Tensor out,                               \
+#define INFINI_MARS_KVCACHE_PARAMS(Lengths)                                \
+  const Tensor q, Tensor k_cache, Tensor v_cache,                          \
+      const std::optional<Tensor> k, const std::optional<Tensor> v,        \
+      const std::optional<Tensor> rotary_cos,                              \
+      const std::optional<Tensor> rotary_sin, const Lengths cache_seqlens, \
+      const std::optional<Tensor> cache_batch_idx,                         \
+      const std::optional<Tensor> cache_leftpad,                           \
+      const std::optional<Tensor> block_table,                             \
+      const std::optional<Tensor> alibi_slopes,                            \
+      const std::optional<double> softmax_scale, const bool causal,        \
+      const std::vector<int64_t> window_size, const double softcap,        \
+      const bool rotary_interleaved, const int64_t num_splits,             \
+      const bool return_softmax_lse, Tensor out,                           \
       std::optional<Tensor> softmax_lse
 
-#define INFINI_MARS_KVCACHE_VALUES                                             \
-  q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,            \
-      cache_batch_idx, cache_leftpad, block_table, alibi_slopes,               \
-      softmax_scale, causal, window_size, softcap, rotary_interleaved,         \
+#define INFINI_MARS_KVCACHE_VALUES                                     \
+  q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,    \
+      cache_batch_idx, cache_leftpad, block_table, alibi_slopes,       \
+      softmax_scale, causal, window_size, softcap, rotary_interleaved, \
       num_splits, return_softmax_lse, out, softmax_lse
 
 namespace infini::ops {
@@ -917,7 +955,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
       num_kv_heads_ = static_cast<int>(k_cache.size(2));
       head_dim_ = static_cast<int>(q.size(3));
       block_size_ = static_cast<int>(k_cache.size(1));
-      window_left_ = (window_size[0] >= 0) ? static_cast<int>(window_size[0]) : -1;
+      window_left_ =
+          (window_size[0] >= 0) ? static_cast<int>(window_size[0]) : -1;
       scale_ = static_cast<float>(softmax_scale.value_or(
           1.0 / std::sqrt(static_cast<double>(head_dim_))));
 
@@ -951,8 +990,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
       }
 
       if (num_splits > 0) {
-        effective_splits_ = std::min<int>(
-            static_cast<int>(num_splits), mars_flash_kvcache_detail::kMaxSplits);
+        effective_splits_ =
+            std::min<int>(static_cast<int>(num_splits),
+                          mars_flash_kvcache_detail::kMaxSplits);
       } else {
         const std::size_t total_heads =
             batch_size_ * static_cast<std::size_t>(num_heads_);
@@ -962,7 +1002,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
           if (max_kv <= 64 || total_heads >= 128) {
             effective_splits_ = 1;
           } else if (total_heads <= 16) {
-            effective_splits_ = (max_kv > 512) ? 64 : ((max_kv >= 256) ? 32 : 16);
+            effective_splits_ =
+                (max_kv > 512) ? 64 : ((max_kv >= 256) ? 32 : 16);
           } else {
             effective_splits_ = (max_kv >= 256) ? 32 : 16;
           }
@@ -972,7 +1013,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
           if (max_kv <= 64 || num_q_groups >= 64) {
             effective_splits_ = 1;
           } else if (num_q_groups <= 4) {
-            effective_splits_ = (max_kv >= 1024) ? 128 : ((max_kv >= 512) ? 64 : 32);
+            effective_splits_ =
+                (max_kv >= 1024) ? 128 : ((max_kv >= 512) ? 64 : 32);
           } else if (num_q_groups <= 16) {
             effective_splits_ = (max_kv >= 1024) ? 64 : 32;
           } else {
@@ -982,9 +1024,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
       }
 
       if (effective_splits_ > 1) {
-        const std::size_t n =
-            batch_size_ * static_cast<std::size_t>(num_heads_) *
-            static_cast<std::size_t>(effective_splits_);
+        const std::size_t n = batch_size_ *
+                              static_cast<std::size_t>(num_heads_) *
+                              static_cast<std::size_t>(effective_splits_);
         workspace_bytes_ =
             n * (static_cast<std::size_t>(head_dim_) + 2) * sizeof(float);
       } else {
@@ -1018,10 +1060,12 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
 
   void operator()(INFINI_MARS_KVCACHE_PARAMS(int64_t)) const override {
     throw std::invalid_argument(
-        "Mars native FlashAttnWithKvcache requires device cache_seqlens tensor");
+        "Mars native FlashAttnWithKvcache requires device cache_seqlens "
+        "tensor");
   }
 
-  void operator()(INFINI_MARS_KVCACHE_PARAMS(std::optional<Tensor>)) const override {
+  void operator()(
+      INFINI_MARS_KVCACHE_PARAMS(std::optional<Tensor>)) const override {
     (void)k;
     (void)v;
     (void)rotary_cos;
@@ -1054,20 +1098,22 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
         ((k_stride_head_ & 7) == 0) && ((v_stride_block_ & 7) == 0) &&
         ((v_stride_slot_ & 7) == 0) && ((v_stride_head_ & 7) == 0);
 
-    // V8 Fast Path: BF16 aligned head_dim 256/512 -> SubWave16 (4 tokens/wave) + float4 8-wave Combine!
+    // V8 Fast Path: BF16 aligned head_dim 256/512 -> SubWave16 (4 tokens/wave)
+    // + float4 8-wave Combine!
     if (use_split && align16 && q_dtype_ == DataType::kBFloat16 &&
         (head_dim_ == 256 || head_dim_ == 512)) {
       const auto* q_ptr = reinterpret_cast<const __hpcc_bfloat16*>(q.data());
-      const auto* k_ptr = reinterpret_cast<const __hpcc_bfloat16*>(k_cache.data());
-      const auto* v_ptr = reinterpret_cast<const __hpcc_bfloat16*>(v_cache.data());
+      const auto* k_ptr =
+          reinterpret_cast<const __hpcc_bfloat16*>(k_cache.data());
+      const auto* v_ptr =
+          reinterpret_cast<const __hpcc_bfloat16*>(v_cache.data());
       const auto* bt_ptr =
           reinterpret_cast<const std::int32_t*>(block_table->data());
       const auto* seq_ptr =
           reinterpret_cast<const std::int32_t*>(cache_seqlens->data());
       auto* o_ptr = reinterpret_cast<__hpcc_bfloat16*>(out.data());
-      const std::size_t n =
-          batch_size_ * static_cast<std::size_t>(num_heads_) *
-          static_cast<std::size_t>(effective_splits_);
+      const std::size_t n = batch_size_ * static_cast<std::size_t>(num_heads_) *
+                            static_cast<std::size_t>(effective_splits_);
       float* ws = static_cast<float*>(workspace_);
       float* partial_acc = ws;
       float* partial_m = partial_acc + n * static_cast<std::size_t>(head_dim_);
@@ -1079,16 +1125,18 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
       dim3 grid_combine(static_cast<unsigned>(num_heads_),
                         static_cast<unsigned>(batch_size_));
       constexpr int kWave = mars_flash_kvcache_detail::kWaveSize;
-      constexpr int kCThreads = kWave * mars_flash_kvcache_detail::kCombineWaves;
+      constexpr int kCThreads =
+          kWave * mars_flash_kvcache_detail::kCombineWaves;
       if (head_dim_ == 256) {
         mars_flash_kvcache_detail::PagedDecodeSplitKvSubWave16Bf16Kernel<256>
             <<<grid_split, kWave, 0, stream>>>(
                 partial_acc, partial_m, partial_l, q_ptr, k_ptr, v_ptr, bt_ptr,
                 seq_ptr, num_heads_, num_kv_heads_, block_size_, scale_,
                 window_left_, effective_splits_, q_stride_b_, q_stride_h_,
-                k_stride_block_, k_stride_slot_, k_stride_head_, v_stride_block_,
-                v_stride_slot_, v_stride_head_, bt_stride_b_);
-        mars_flash_kvcache_detail::PagedDecodeCombineWaveKernel<__hpcc_bfloat16, 256>
+                k_stride_block_, k_stride_slot_, k_stride_head_,
+                v_stride_block_, v_stride_slot_, v_stride_head_, bt_stride_b_);
+        mars_flash_kvcache_detail::PagedDecodeCombineWaveKernel<__hpcc_bfloat16,
+                                                                256>
             <<<grid_combine, kCThreads, 0, stream>>>(
                 o_ptr, partial_acc, partial_m, partial_l, num_heads_,
                 effective_splits_, o_stride_b_, o_stride_h_);
@@ -1098,9 +1146,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
                 partial_acc, partial_m, partial_l, q_ptr, k_ptr, v_ptr, bt_ptr,
                 seq_ptr, num_heads_, num_kv_heads_, block_size_, scale_,
                 window_left_, effective_splits_, q_stride_b_, q_stride_h_,
-                k_stride_block_, k_stride_slot_, k_stride_head_, v_stride_block_,
-                v_stride_slot_, v_stride_head_, bt_stride_b_);
-        mars_flash_kvcache_detail::PagedDecodeCombineWaveKernel<__hpcc_bfloat16, 512>
+                k_stride_block_, k_stride_slot_, k_stride_head_,
+                v_stride_block_, v_stride_slot_, v_stride_head_, bt_stride_b_);
+        mars_flash_kvcache_detail::PagedDecodeCombineWaveKernel<__hpcc_bfloat16,
+                                                                512>
             <<<grid_combine, kCThreads, 0, stream>>>(
                 o_ptr, partial_acc, partial_m, partial_l, num_heads_,
                 effective_splits_, o_stride_b_, o_stride_h_);
@@ -1112,14 +1161,20 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
     const std::uintptr_t align_mask = vec_elems * 2 - 1;
     const bool aligned =
         ((reinterpret_cast<std::uintptr_t>(q.data()) & align_mask) == 0u) &&
-        ((reinterpret_cast<std::uintptr_t>(k_cache.data()) & align_mask) == 0u) &&
-        ((reinterpret_cast<std::uintptr_t>(v_cache.data()) & align_mask) == 0u) &&
+        ((reinterpret_cast<std::uintptr_t>(k_cache.data()) & align_mask) ==
+         0u) &&
+        ((reinterpret_cast<std::uintptr_t>(v_cache.data()) & align_mask) ==
+         0u) &&
         ((q_stride_b_ % vec_elems) == 0) && ((q_stride_h_ % vec_elems) == 0) &&
-        ((k_stride_block_ % vec_elems) == 0) && ((k_stride_slot_ % vec_elems) == 0) &&
-        ((k_stride_head_ % vec_elems) == 0) && ((v_stride_block_ % vec_elems) == 0) &&
-        ((v_stride_slot_ % vec_elems) == 0) && ((v_stride_head_ % vec_elems) == 0);
+        ((k_stride_block_ % vec_elems) == 0) &&
+        ((k_stride_slot_ % vec_elems) == 0) &&
+        ((k_stride_head_ % vec_elems) == 0) &&
+        ((v_stride_block_ % vec_elems) == 0) &&
+        ((v_stride_slot_ % vec_elems) == 0) &&
+        ((v_stride_head_ % vec_elems) == 0);
 
-    DispatchFunc<ReducedFloatTypes, List<64, 128, 256, 512>, List<1, 2, 4>, List<0, 1>>(
+    DispatchFunc<ReducedFloatTypes, List<64, 128, 256, 512>, List<1, 2, 4>,
+                 List<0, 1>>(
         {static_cast<int64_t>(q_dtype_), static_cast<int64_t>(head_dim_),
          static_cast<int64_t>(q_group_), static_cast<int64_t>(aligned ? 1 : 0)},
         [&](auto list_tag) {
@@ -1142,9 +1197,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
             auto* o_ptr = reinterpret_cast<TData*>(out.data());
 
             if (use_split) {
-              const std::size_t n =
-                  batch_size_ * static_cast<std::size_t>(num_heads_) *
-                  static_cast<std::size_t>(effective_splits_);
+              const std::size_t n = batch_size_ *
+                                    static_cast<std::size_t>(num_heads_) *
+                                    static_cast<std::size_t>(effective_splits_);
               float* ws = static_cast<float*>(workspace_);
               float* partial_acc = ws;
               float* partial_m = partial_acc + n * kHeadDim;
@@ -1167,9 +1222,11 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
                                 static_cast<unsigned>(batch_size_));
               mars_flash_kvcache_detail::PagedDecodeCombineWaveKernel<TData,
                                                                       kHeadDim>
-                  <<<grid_combine, kWave * mars_flash_kvcache_detail::kCombineWaves, 0, stream>>>(
-                      o_ptr, partial_acc, partial_m, partial_l, num_heads_,
-                      effective_splits_, o_stride_b_, o_stride_h_);
+                  <<<grid_combine,
+                     kWave * mars_flash_kvcache_detail::kCombineWaves, 0,
+                     stream>>>(o_ptr, partial_acc, partial_m, partial_l,
+                               num_heads_, effective_splits_, o_stride_b_,
+                               o_stride_h_);
             } else {
               dim3 grid(static_cast<unsigned>(num_heads_ / kQGroup),
                         static_cast<unsigned>(batch_size_));

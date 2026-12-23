@@ -54,8 +54,10 @@ __global__ void GluLastDimKernel(T* __restrict__ out,
       static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (col >= d) return;
   const T* row_in = input + row * (2 * d);
-  const float a = Caster<Device::Type::kMars>::template Cast<float>(row_in[col]);
-  const float b = Caster<Device::Type::kMars>::template Cast<float>(row_in[col + d]);
+  const float a =
+      Caster<Device::Type::kMars>::template Cast<float>(row_in[col]);
+  const float b =
+      Caster<Device::Type::kMars>::template Cast<float>(row_in[col + d]);
   const float sig = 1.0f / (1.0f + expf(-b));
   out[row * d + col] = Caster<Device::Type::kMars>::template Cast<T>(a * sig);
 }
@@ -73,7 +75,8 @@ class Operator<Glu, Device::Type::kMars> : public Glu {
         !input.IsContiguous() || !out.IsContiguous()) {
       return false;
     }
-    const int64_t norm_dim = dim < 0 ? dim + static_cast<int64_t>(input.ndim()) : dim;
+    const int64_t norm_dim =
+        dim < 0 ? dim + static_cast<int64_t>(input.ndim()) : dim;
     if (norm_dim != static_cast<int64_t>(input.ndim()) - 1) return false;
     if (input.size(-1) != 2 * out.size(-1)) return false;
     for (std::size_t i = 0; i + 1 < out.ndim(); ++i) {
@@ -95,13 +98,15 @@ class Operator<Glu, Device::Type::kMars> : public Glu {
 
   bool capture_safe() const override { return true; }
 
-  void operator()(const Tensor input, const int64_t, Tensor out) const override {
+  void operator()(const Tensor input, const int64_t,
+                  Tensor out) const override {
     if (out_numel_ == 0 || hidden_size_ == 0) return;
     auto stream = static_cast<Runtime<Device::Type::kMars>::Stream>(
         stream_ ? stream_ : nullptr);
     const std::size_t num_rows = out_numel_ / hidden_size_;
     const bool vec8_ok =
-        (input_type_ == DataType::kBFloat16 || input_type_ == DataType::kFloat16) &&
+        (input_type_ == DataType::kBFloat16 ||
+         input_type_ == DataType::kFloat16) &&
         ((hidden_size_ & 7u) == 0u) && num_rows <= 65535 &&
         ((reinterpret_cast<std::uintptr_t>(input.data()) & 15u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(out.data()) & 15u) == 0u);
@@ -113,8 +118,9 @@ class Operator<Glu, Device::Type::kMars> : public Glu {
           if constexpr (sizeof(T) == 2) {
             if (vec8_ok) {
               const std::size_t d_vec = hidden_size_ / 8;
-              dim3 grid(static_cast<unsigned>((d_vec + kThreads - 1) / kThreads),
-                        static_cast<unsigned>(num_rows));
+              dim3 grid(
+                  static_cast<unsigned>((d_vec + kThreads - 1) / kThreads),
+                  static_cast<unsigned>(num_rows));
               mars_glu_detail::GluLastDimVec8Kernel<T>
                   <<<grid, kThreads, 0, stream>>>(
                       reinterpret_cast<T*>(out.data()),
@@ -122,8 +128,9 @@ class Operator<Glu, Device::Type::kMars> : public Glu {
               return;
             }
           }
-          dim3 grid(static_cast<unsigned>((hidden_size_ + kThreads - 1) / kThreads),
-                    static_cast<unsigned>(num_rows));
+          dim3 grid(
+              static_cast<unsigned>((hidden_size_ + kThreads - 1) / kThreads),
+              static_cast<unsigned>(num_rows));
           mars_glu_detail::GluLastDimKernel<T><<<grid, kThreads, 0, stream>>>(
               reinterpret_cast<T*>(out.data()),
               reinterpret_cast<const T*>(input.data()), num_rows, hidden_size_);

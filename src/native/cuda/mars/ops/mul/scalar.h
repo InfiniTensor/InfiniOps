@@ -40,7 +40,8 @@ __global__ void MulScalarContiguousVec8Kernel(T* __restrict__ out,
     std::memcpy(in_raw, &u, 16);
 #pragma unroll
     for (int e = 0; e < 8; ++e) {
-      const float v = Caster<Device::Type::kMars>::template Cast<float>(in_raw[e]);
+      const float v =
+          Caster<Device::Type::kMars>::template Cast<float>(in_raw[e]);
       out_raw[e] = Caster<Device::Type::kMars>::template Cast<T>(v * alpha);
     }
     uint4 uo;
@@ -153,9 +154,11 @@ class MarsScalarMul {
                 const std::size_t vc = count_ / 8;
                 const auto vblocks = static_cast<unsigned>(
                     std::min<std::size_t>((vc - 1) / kThreads + 1, 65535));
-                const float alpha_f = static_cast<float>(Caster<Device::Type::kMars>::Cast<float>(scalar));
+                const float alpha_f = static_cast<float>(
+                    Caster<Device::Type::kMars>::Cast<float>(scalar));
                 mars_mul_scalar_detail::MulScalarContiguousVec8Kernel<T>
-                    <<<vblocks, kThreads, 0, stream>>>(d_out, d_input, alpha_f, vc);
+                    <<<vblocks, kThreads, 0, stream>>>(d_out, d_input, alpha_f,
+                                                       vc);
                 return;
               }
             }

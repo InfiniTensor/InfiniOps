@@ -17,7 +17,10 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
   static constexpr bool kAutomaticDefault = true;
 
   static constexpr size_t mhaHeadDimCap(Device::Type device_type) {
-    return (device_type == Device::Type::kMetax || device_type == Device::Type::kMars) ? 512 : 256;
+    return (device_type == Device::Type::kMetax ||
+            device_type == Device::Type::kMars)
+               ? 512
+               : 256;
   }
 
   // Common metadata, not native layout/capacity or capture qualification.
@@ -71,7 +74,8 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
     // checks below and served by the MLA provider.
     if (q.size(1) == 0 || k.size(-2) == 0 || q.size(1) % k.size(-2) != 0 ||
         q.size(2) == 0 || q.size(2) % 8 != 0 ||
-        (!mla_layout && (q.size(2) > mhaHeadDimCap(q.device().type()) || q.size(2) != k.size(-1))) ||
+        (!mla_layout && (q.size(2) > mhaHeadDimCap(q.device().type()) ||
+                         q.size(2) != k.size(-1))) ||
         // The MLA layout covers exactly the packed latent pair the MLA
         // provider serves (576/512 for 021); any other differing k/v head
         // dims stay rejected, since every provider here reads K, V, and O
@@ -218,12 +222,15 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
     assert(q.size(1) > 0 && k.size(-2) > 0 && q.size(2) == k.size(-1) &&
            q.size(1) % k.size(-2) == 0 &&
            "`FlashAttnVarlenFunc` requires compatible Q and KV heads");
-    assert(q.size(2) > 0 && q.size(2) <= (constructor_mla_layout ? 576 : mhaHeadDimCap(q.device().type())) &&
-           q.size(2) % 8 == 0 &&
-           (!constructor_mla_layout || v_shape_.back() == 512) &&
-           "`FlashAttnVarlenFunc` requires a head dimension divisible by 8, "
-           "no greater than the layout's cap, and for the MLA layout the "
-           "exact 576/512 latent pair");
+    assert(
+        q.size(2) > 0 &&
+        q.size(2) <=
+            (constructor_mla_layout ? 576 : mhaHeadDimCap(q.device().type())) &&
+        q.size(2) % 8 == 0 &&
+        (!constructor_mla_layout || v_shape_.back() == 512) &&
+        "`FlashAttnVarlenFunc` requires a head dimension divisible by 8, "
+        "no greater than the layout's cap, and for the MLA layout the "
+        "exact 576/512 latent pair");
     assert((out.size(0) == q.size(0) && out.size(1) == q.size(1) &&
             out.size(2) == v.size(-1)) &&
            "`FlashAttnVarlenFunc` output must match Q outside the MLA value "

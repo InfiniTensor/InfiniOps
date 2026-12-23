@@ -124,8 +124,8 @@ __global__ void Wave64RmsNormRegKernel(
   }
 }
 
-// Multi-wavefront, SINGLE-READ single-iteration register-cached vectorized RMSNorm:
-// Each thread holds exactly 1 uint4 (8 elems):
+// Multi-wavefront, SINGLE-READ single-iteration register-cached vectorized
+// RMSNorm: Each thread holds exactly 1 uint4 (8 elems):
 // - kWaves=3  (192 thr): exact fit for E2B dim=1536
 // - kWaves=4  (256 thr): dim <= 2048
 // - kWaves=5  (320 thr): exact fit for E4B dim=2560
@@ -199,7 +199,8 @@ __global__ void Wave256RmsNormGenericVec8Kernel(
   T* y_ptr = y + b * sy_b + h * sy_h;
 
   float ss = 0.0f;
-  for (std::size_t off = static_cast<std::size_t>(tid) * 8; off < dim; off += 256 * 8) {
+  for (std::size_t off = static_cast<std::size_t>(tid) * 8; off < dim;
+       off += 256 * 8) {
     float x_reg[8];
     const uint4 u = *reinterpret_cast<const uint4*>(x_ptr + off);
     UnpackVec8<T>(u, x_reg);
@@ -216,7 +217,8 @@ __global__ void Wave256RmsNormGenericVec8Kernel(
   const float total = (s_waves[0] + s_waves[1]) + (s_waves[2] + s_waves[3]);
   const float inv_rms = rsqrtf(total / static_cast<float>(dim) + eps);
 
-  for (std::size_t off = static_cast<std::size_t>(tid) * 8; off < dim; off += 256 * 8) {
+  for (std::size_t off = static_cast<std::size_t>(tid) * 8; off < dim;
+       off += 256 * 8) {
     float x_reg[8], w_reg[8];
     T y_raw[8];
     const uint4 ux = *reinterpret_cast<const uint4*>(x_ptr + off);
@@ -250,15 +252,17 @@ class Operator<RmsNorm, Device::Type::kMars>
                   Tensor y) const override {
     if (x.dtype() == weight.dtype() && x.dtype() == y.dtype() &&
         (x.dtype() == DataType::kBFloat16 || x.dtype() == DataType::kFloat16) &&
-        (x.ndim() == 2 || x.ndim() == 3) && x.stride(-1) == 1 && y.stride(-1) == 1 &&
-        dim_ >= 64 && (dim_ % 4 == 0)) {
+        (x.ndim() == 2 || x.ndim() == 3) && x.stride(-1) == 1 &&
+        y.stride(-1) == 1 && dim_ >= 64 && (dim_ % 4 == 0)) {
       const std::size_t nd = x.ndim();
       const std::size_t nhead = (nd == 3) ? x.size(1) : 1;
       const std::size_t batch = x.size(0);
       const std::int64_t sx_b = static_cast<std::int64_t>(x.stride(0));
-      const std::int64_t sx_h = (nd == 3) ? static_cast<std::int64_t>(x.stride(1)) : 0;
+      const std::int64_t sx_h =
+          (nd == 3) ? static_cast<std::int64_t>(x.stride(1)) : 0;
       const std::int64_t sy_b = static_cast<std::int64_t>(y.stride(0));
-      const std::int64_t sy_h = (nd == 3) ? static_cast<std::int64_t>(y.stride(1)) : 0;
+      const std::int64_t sy_h =
+          (nd == 3) ? static_cast<std::int64_t>(y.stride(1)) : 0;
       const bool align16 =
           (dim_ % 8 == 0) && (sx_b % 8 == 0) && (sx_h % 8 == 0) &&
           (sy_b % 8 == 0) && (sy_h % 8 == 0) &&
@@ -321,7 +325,8 @@ class Operator<RmsNorm, Device::Type::kMars>
         return;
       }
     }
-    CudaRmsNorm<Runtime<Device::Type::kMars>>::operator()(x, weight, epsilon, y);
+    CudaRmsNorm<Runtime<Device::Type::kMars>>::operator()(x, weight, epsilon,
+                                                          y);
   }
 };
 

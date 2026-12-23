@@ -44,7 +44,10 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
   static constexpr bool kAutomaticDefault = true;
 
   static constexpr size_t mhaHeadDimCap(Device::Type device_type) {
-    return (device_type == Device::Type::kMetax || device_type == Device::Type::kMars) ? 512 : 256;
+    return (device_type == Device::Type::kMetax ||
+            device_type == Device::Type::kMars)
+               ? 512
+               : 256;
   }
 
   // Common metadata contract only; each provider retains its own qualification.
@@ -103,7 +106,8 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
         // the packed latent pair the MLA provider serves (576/512 for 021),
         // since every provider here reads K, V, and O through one head
         // dimension and any other differing k/v head dims stay rejected.
-        (q.size(3) == v_cache.size(3) && q.size(3) > mhaHeadDimCap(q.device().type())) ||
+        (q.size(3) == v_cache.size(3) &&
+         q.size(3) > mhaHeadDimCap(q.device().type())) ||
         v_cache.size(3) == 0 ||
         (q.size(3) != v_cache.size(3) &&
          (q.size(3) != 576 || v_cache.size(3) != 512)) ||

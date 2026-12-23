@@ -36,7 +36,8 @@ __global__ void AddContiguousVec8Kernel(T* __restrict__ out,
     for (int e = 0; e < 8; ++e) {
       const float fa = Caster<Device::Type::kMars>::template Cast<float>(ra[e]);
       const float fb = Caster<Device::Type::kMars>::template Cast<float>(rb[e]);
-      ro[e] = Caster<Device::Type::kMars>::template Cast<T>(fmaf(alpha, fb, fa));
+      ro[e] =
+          Caster<Device::Type::kMars>::template Cast<T>(fmaf(alpha, fb, fa));
     }
     uint4 uo;
     std::memcpy(&uo, ro, 16);
@@ -59,7 +60,8 @@ class Operator<Add, Device::Type::kMars>
   void operator()(const Tensor input, const Tensor other, const double alpha,
                   Tensor out) const override {
     if (is_input_contiguous_ && is_other_contiguous_ && is_out_contiguous_ &&
-        (input_type_ == DataType::kBFloat16 || input_type_ == DataType::kFloat16) &&
+        (input_type_ == DataType::kBFloat16 ||
+         input_type_ == DataType::kFloat16) &&
         output_size_ > 0 && ((output_size_ & 7u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(input.data()) & 15u) == 0u) &&
         ((reinterpret_cast<std::uintptr_t>(other.data()) & 15u) == 0u) &&

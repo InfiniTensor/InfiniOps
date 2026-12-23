@@ -17,7 +17,8 @@
 namespace infini::ops::mars_rope_detail {
 
 template <typename T, int kElems>
-__device__ __forceinline__ void LoadSmall(const T* __restrict__ p, T (&dst)[kElems]) {
+__device__ __forceinline__ void LoadSmall(const T* __restrict__ p,
+                                          T (&dst)[kElems]) {
   if constexpr (kElems == 4) {
     if ((reinterpret_cast<std::uintptr_t>(p) & 7u) == 0u) {
       const uint2 u = *reinterpret_cast<const uint2*>(p);
@@ -36,7 +37,8 @@ __device__ __forceinline__ void LoadSmall(const T* __restrict__ p, T (&dst)[kEle
 }
 
 template <typename T, int kElems>
-__device__ __forceinline__ void StoreSmall(T* __restrict__ p, const T (&src)[kElems]) {
+__device__ __forceinline__ void StoreSmall(T* __restrict__ p,
+                                           const T (&src)[kElems]) {
   if constexpr (kElems == 4) {
     if ((reinterpret_cast<std::uintptr_t>(p) & 7u) == 0u) {
       uint2 u;
@@ -56,7 +58,8 @@ __device__ __forceinline__ void StoreSmall(T* __restrict__ p, const T (&src)[kEl
   for (int e = 0; e < kElems; ++e) p[e] = src[e];
 }
 
-// 1 wavefront (64 threads) per (head, token) for NeoX RoPE, ZERO integer division.
+// 1 wavefront (64 threads) per (head, token) for NeoX RoPE, ZERO integer
+// division.
 template <typename T, int kEmbedDim>
 __global__ void Wave64NeoxRopeFixedKernel(
     const int64_t* __restrict__ positions, T* __restrict__ query,
@@ -74,8 +77,8 @@ __global__ void Wave64NeoxRopeFixedKernel(
   const int64_t pos = positions[tok];
   const T* cache = cos_sin_cache + pos * cache_token_stride;
   T* data = (h_lin < num_heads)
-                ? (query + tok * query_token_stride + h_lin * query_head_stride +
-                   rope_dim_offset)
+                ? (query + tok * query_token_stride +
+                   h_lin * query_head_stride + rope_dim_offset)
                 : (key + tok * key_token_stride +
                    (h_lin - num_heads) * key_head_stride + rope_dim_offset);
 
@@ -113,18 +116,25 @@ __global__ void Wave64NeoxRopeGenericKernel(
   const int64_t pos = positions[tok];
   const T* cache = cos_sin_cache + pos * cache_token_stride;
   T* data = (h_lin < num_heads)
-                ? (query + tok * query_token_stride + h_lin * query_head_stride +
-                   rope_dim_offset)
+                ? (query + tok * query_token_stride +
+                   h_lin * query_head_stride + rope_dim_offset)
                 : (key + tok * key_token_stride +
                    (h_lin - num_heads) * key_head_stride + rope_dim_offset);
-  for (size_t off = static_cast<size_t>(threadIdx.x); off < embed_dim; off += 64) {
-    const float c = Caster<Device::Type::kMars>::template Cast<float>(cache[off]);
-    float s = Caster<Device::Type::kMars>::template Cast<float>(cache[embed_dim + off]);
+  for (size_t off = static_cast<size_t>(threadIdx.x); off < embed_dim;
+       off += 64) {
+    const float c =
+        Caster<Device::Type::kMars>::template Cast<float>(cache[off]);
+    float s = Caster<Device::Type::kMars>::template Cast<float>(
+        cache[embed_dim + off]);
     if (inverse) s = -s;
-    const float x = Caster<Device::Type::kMars>::template Cast<float>(data[off]);
-    const float y = Caster<Device::Type::kMars>::template Cast<float>(data[embed_dim + off]);
-    data[off] = Caster<Device::Type::kMars>::template Cast<T>(fmaf(x, c, -y * s));
-    data[embed_dim + off] = Caster<Device::Type::kMars>::template Cast<T>(fmaf(y, c, x * s));
+    const float x =
+        Caster<Device::Type::kMars>::template Cast<float>(data[off]);
+    const float y = Caster<Device::Type::kMars>::template Cast<float>(
+        data[embed_dim + off]);
+    data[off] =
+        Caster<Device::Type::kMars>::template Cast<T>(fmaf(x, c, -y * s));
+    data[embed_dim + off] =
+        Caster<Device::Type::kMars>::template Cast<T>(fmaf(y, c, x * s));
   }
 }
 
@@ -146,7 +156,8 @@ class Operator<RotaryEmbedding, Device::Type::kMars>
                   bool inverse) const override {
     if (num_tokens_ == 0) return;
     if (is_neox_ && query_type_ == cos_sin_cache_type_ &&
-        (query_type_ == DataType::kBFloat16 || query_type_ == DataType::kFloat16)) {
+        (query_type_ == DataType::kBFloat16 ||
+         query_type_ == DataType::kFloat16)) {
       const size_t total_heads =
           num_heads_ + (key.has_value() ? num_kv_heads_ : 0);
       const size_t embed_dim = static_cast<size_t>(rot_dim_) / 2;
@@ -169,27 +180,30 @@ class Operator<RotaryEmbedding, Device::Type::kMars>
               mars_rope_detail::Wave64NeoxRopeFixedKernel<T, 64>
                   <<<grid, 64, 0, stream>>>(
                       pos_ptr, q_ptr, k_ptr, cs_ptr, cos_sin_cache_strides_[0],
-                      query_token_stride_, key_token_stride_, query_head_stride_,
-                      key_head_stride_, num_heads_, rope_dim_offset_, inverse_);
+                      query_token_stride_, key_token_stride_,
+                      query_head_stride_, key_head_stride_, num_heads_,
+                      rope_dim_offset_, inverse_);
             } else if (embed_dim == 128) {
               mars_rope_detail::Wave64NeoxRopeFixedKernel<T, 128>
                   <<<grid, 64, 0, stream>>>(
                       pos_ptr, q_ptr, k_ptr, cs_ptr, cos_sin_cache_strides_[0],
-                      query_token_stride_, key_token_stride_, query_head_stride_,
-                      key_head_stride_, num_heads_, rope_dim_offset_, inverse_);
+                      query_token_stride_, key_token_stride_,
+                      query_head_stride_, key_head_stride_, num_heads_,
+                      rope_dim_offset_, inverse_);
             } else if (embed_dim == 256) {
               mars_rope_detail::Wave64NeoxRopeFixedKernel<T, 256>
                   <<<grid, 64, 0, stream>>>(
                       pos_ptr, q_ptr, k_ptr, cs_ptr, cos_sin_cache_strides_[0],
-                      query_token_stride_, key_token_stride_, query_head_stride_,
-                      key_head_stride_, num_heads_, rope_dim_offset_, inverse_);
+                      query_token_stride_, key_token_stride_,
+                      query_head_stride_, key_head_stride_, num_heads_,
+                      rope_dim_offset_, inverse_);
             } else {
               mars_rope_detail::Wave64NeoxRopeGenericKernel<T>
                   <<<grid, 64, 0, stream>>>(
                       pos_ptr, q_ptr, k_ptr, cs_ptr, cos_sin_cache_strides_[0],
-                      query_token_stride_, key_token_stride_, query_head_stride_,
-                      key_head_stride_, num_heads_, embed_dim, rope_dim_offset_,
-                      inverse_);
+                      query_token_stride_, key_token_stride_,
+                      query_head_stride_, key_head_stride_, num_heads_,
+                      embed_dim, rope_dim_offset_, inverse_);
             }
           },
           "MarsWave64RotaryEmbedding");

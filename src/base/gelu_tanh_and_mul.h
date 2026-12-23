@@ -9,8 +9,9 @@
 namespace infini::ops {
 
 // Aligned with vLLM `vllm._custom_ops.gelu_tanh_and_mul` / `GeluAndMul`:
-// Overload 1 (fused gate+up): `input` [..., 2*D] -> `out = gelu_tanh(input[..., :D]) * input[..., D:]` [..., D].
-// Overload 2 (separate gate, up): `gate` [..., D], `up` [..., D] -> `out = gelu_tanh(gate) * up` [..., D].
+// Overload 1 (fused gate+up): `input` [..., 2*D] -> `out = gelu_tanh(input[...,
+// :D]) * input[..., D:]` [..., D]. Overload 2 (separate gate, up): `gate` [...,
+// D], `up` [..., D] -> `out = gelu_tanh(gate) * up` [..., D].
 class GeluTanhAndMul : public Operator<GeluTanhAndMul> {
  public:
   GeluTanhAndMul(const Tensor input, Tensor out)
@@ -31,8 +32,9 @@ class GeluTanhAndMul : public Operator<GeluTanhAndMul> {
            "`GeluTanhAndMul` requires input and output ranks to match");
     assert(input_type_ == out_type_ &&
            "`GeluTanhAndMul` requires input and output dtypes to match");
-    assert(input.size(-1) == 2 * hidden_size_ &&
-           "`GeluTanhAndMul` requires input last dim to be twice output last dim");
+    assert(
+        input.size(-1) == 2 * hidden_size_ &&
+        "`GeluTanhAndMul` requires input last dim to be twice output last dim");
     for (Tensor::Size i = 0; i + 1 < ndim_; ++i) {
       assert(input.size(i) == out.size(i) &&
              "`GeluTanhAndMul` requires matching leading dimensions");
