@@ -112,13 +112,6 @@ __global__ void convert_integer(const InT *input, OutT *out, std::size_t first,
   if (local < count) out[first + local] = static_cast<OutT>(input[first + local]);
 }
 
-__global__ void narrow_int64(const std::int64_t *input, std::uint32_t *out,
-                             std::size_t first, std::size_t count) {
-  const auto local = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (local < count)
-    out[first + local] = static_cast<std::uint32_t>(static_cast<std::uint64_t>(input[first + local]));
-}
-
 inline void submit_integer(cudaStream_t stream, const Tensor &input, const Tensor &out,
                            std::size_t elements) {
   constexpr std::size_t cap = 65535u * 256u;
@@ -127,7 +120,8 @@ inline void submit_integer(cudaStream_t stream, const Tensor &input, const Tenso
     const auto blocks = static_cast<unsigned>((count + 255) / 256);
     auto *dst = const_cast<void *>(out.data());
     if (input.dtype() == DataType::kInt64 && out.dtype() == DataType::kInt32)
-      narrow_int64<<<blocks, 256, 0, stream>>>(static_cast<const std::int64_t *>(input.data()), static_cast<std::uint32_t *>(dst), first, count);
+      // Unsigned conversion is modulo 2^32, including negative values.
+      convert_integer<<<blocks, 256, 0, stream>>>(static_cast<const std::int64_t *>(input.data()), static_cast<std::uint32_t *>(dst), first, count);
     else if (input.dtype() == DataType::kInt64 && out.dtype() == DataType::kFloat32)
       convert_integer<<<blocks, 256, 0, stream>>>(static_cast<const std::int64_t *>(input.data()), static_cast<float *>(dst), first, count);
     else if (input.dtype() == DataType::kInt64)
