@@ -162,15 +162,33 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
                     reinterpret_cast<const int*>(ids.data()),
                     reinterpret_cast<T*>(activated), num_tokens, topk,
                     hidden_size, intermediate_size, num_experts);
-            moe_fused_dense_gelu_detail::DecodeDownWeightedKernel<
-                Backend::kDeviceType, T>
-                <<<((num_tokens * hidden_size + 7) / 8), 256, 0, stream>>>(
-                    reinterpret_cast<const T*>(activated),
-                    reinterpret_cast<const T*>(w2.data()),
-                    reinterpret_cast<const float*>(weights.data()),
-                    reinterpret_cast<const int*>(ids.data()),
-                    reinterpret_cast<T*>(output.data()), num_tokens, topk,
-                    hidden_size, intermediate_size, num_experts);
+            const bool expert_par_ok =
+                (hidden_states.dtype() == DataType::kBFloat16) &&
+                ((intermediate_size & 7) == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(activated) & 15u) == 0u) &&
+                ((reinterpret_cast<std::uintptr_t>(w2.data()) & 15u) == 0u);
+            if (expert_par_ok) {
+              dim3 down_grid(static_cast<unsigned>((hidden_size + 1) / 2),
+                             static_cast<unsigned>(num_tokens));
+              moe_fused_dense_gelu_detail::DecodeDownExpertParallelR2Kernel<
+                  Backend::kDeviceType, T><<<down_grid, 256, 0, stream>>>(
+                  reinterpret_cast<const T*>(activated),
+                  reinterpret_cast<const T*>(w2.data()),
+                  reinterpret_cast<const float*>(weights.data()),
+                  reinterpret_cast<const int*>(ids.data()),
+                  reinterpret_cast<T*>(output.data()), num_tokens, topk,
+                  hidden_size, intermediate_size, num_experts);
+            } else {
+              moe_fused_dense_gelu_detail::DecodeDownWeightedKernel<
+                  Backend::kDeviceType, T>
+                  <<<((num_tokens * hidden_size + 7) / 8), 256, 0, stream>>>(
+                      reinterpret_cast<const T*>(activated),
+                      reinterpret_cast<const T*>(w2.data()),
+                      reinterpret_cast<const float*>(weights.data()),
+                      reinterpret_cast<const int*>(ids.data()),
+                      reinterpret_cast<T*>(output.data()), num_tokens, topk,
+                      hidden_size, intermediate_size, num_experts);
+            }
           },
           "CudaMoeFusedDenseGelu::Decode");
       return;

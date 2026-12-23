@@ -219,8 +219,8 @@ class Operator<Gemm, Device::Type::kMars>
                   Tensor y) const override {
     const float eff_beta = EffectiveBeta(c, beta);
     const bool small_n_shape = (n_ <= 512 && k_ >= 512);
-    const bool wide_k_shape = (m_ == 1 && a_type_ == DataType::kBFloat16 &&
-                               k_ >= 2 * n_ && k_ >= 5120);
+    const bool wide_k_shape =
+        (m_ == 1 && a_type_ == DataType::kBFloat16 && k_ >= n_ && k_ >= 2048);
     const bool k256_shape =
         (m_ == 1 && a_type_ == DataType::kBFloat16 && k_ == 256 && n_ >= 512);
     if (!c.has_value() && eff_beta == 0.0f && batch_count_ == 1 && m_ >= 1 &&
