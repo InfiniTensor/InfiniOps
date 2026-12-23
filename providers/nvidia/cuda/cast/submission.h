@@ -21,8 +21,16 @@ inline bool supported_dtype(DataType type) {
          type == DataType::kBFloat16;
 }
 
+inline bool supported_pair(DataType input, DataType out) {
+  if (supported_dtype(input) && supported_dtype(out)) return true;
+  return (input == DataType::kInt64 && (out == DataType::kInt32 || out == DataType::kInt64)) ||
+         (input == DataType::kInt32 && (out == DataType::kInt64 || out == DataType::kInt32 ||
+                                        out == DataType::kFloat32));
+}
+
 inline std::size_t width(DataType type) {
-  return type == DataType::kFloat32 ? 4 : 2;
+  return type == DataType::kInt64 ? 8 :
+         (type == DataType::kFloat32 || type == DataType::kInt32 ? 4 : 2);
 }
 
 inline bool contiguous_bytes(const Tensor &view, std::size_t &bytes) {
@@ -67,8 +75,7 @@ inline bool same_view(const Tensor &input, const Tensor &out) {
 
 inline bool supports(const Tensor &input, const Tensor &out) {
   if (input.device().type() != Device::Type::kNvidia || input.device() != out.device() ||
-      input.shape() != out.shape() || !supported_dtype(input.dtype()) ||
-      !supported_dtype(out.dtype()))
+      input.shape() != out.shape() || !supported_pair(input.dtype(), out.dtype()))
     return false;
   std::size_t input_bytes = 0, out_bytes = 0;
   if (!contiguous_bytes(input, input_bytes) || !contiguous_bytes(out, out_bytes) ||
@@ -93,10 +100,52 @@ __global__ void convert(const InT *input, OutT *out, std::size_t first,
     out[first + local] = Caster<Device::Type::kNvidia>::template Cast<OutT>(input[first + local]);
 }
 
+template <typename InT, typename OutT>
+__global__ void convert_integer(const InT *input, OutT *out, std::size_t first,
+                                std::size_t count) {
+  const auto local = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (local < count) out[first + local] = static_cast<OutT>(input[first + local]);
+}
+
+__global__ void narrow_int64(const std::int64_t *input, std::uint32_t *out,
+                             std::size_t first, std::size_t count) {
+  const auto local = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (local < count)
+    out[first + local] = static_cast<std::uint32_t>(static_cast<std::uint64_t>(input[first + local]));
+}
+
+inline void submit_integer(cudaStream_t stream, const Tensor &input, const Tensor &out,
+                           std::size_t elements) {
+  constexpr std::size_t cap = 65535u * 256u;
+  for (std::size_t first = 0; first < elements;) {
+    const auto count = std::min(cap, elements - first);
+    const auto blocks = static_cast<unsigned>((count + 255) / 256);
+    auto *dst = const_cast<void *>(out.data());
+    if (input.dtype() == DataType::kInt64 && out.dtype() == DataType::kInt32)
+      narrow_int64<<<blocks, 256, 0, stream>>>(static_cast<const std::int64_t *>(input.data()), static_cast<std::uint32_t *>(dst), first, count);
+    else if (input.dtype() == DataType::kInt64)
+      convert_integer<<<blocks, 256, 0, stream>>>(static_cast<const std::int64_t *>(input.data()), static_cast<std::int64_t *>(dst), first, count);
+    else if (out.dtype() == DataType::kInt64)
+      convert_integer<<<blocks, 256, 0, stream>>>(static_cast<const std::int32_t *>(input.data()), static_cast<std::int64_t *>(dst), first, count);
+    else if (out.dtype() == DataType::kInt32)
+      convert_integer<<<blocks, 256, 0, stream>>>(static_cast<const std::int32_t *>(input.data()), static_cast<std::int32_t *>(dst), first, count);
+    else
+      convert_integer<<<blocks, 256, 0, stream>>>(static_cast<const std::int32_t *>(input.data()), static_cast<float *>(dst), first, count);
+    const auto status = cudaGetLastError();
+    if (status != cudaSuccess)
+      throw std::runtime_error(std::string("NVIDIA Cast: launch failed: ") + cudaGetErrorString(status));
+    first += count;
+  }
+}
+
 inline void submit(cudaStream_t stream, const Tensor &input, const Tensor &out,
                    std::size_t elements) {
   if (!elements || same_view(input, out))
     return;
+  if (!supported_dtype(input.dtype())) {
+    submit_integer(stream, input, out, elements);
+    return;
+  }
   constexpr auto device = Device::Type::kNvidia;
   using FloatTypes = List<DataType::kFloat32, DataType::kFloat16, DataType::kBFloat16>;
   DispatchFunc<FloatTypes, FloatTypes>(

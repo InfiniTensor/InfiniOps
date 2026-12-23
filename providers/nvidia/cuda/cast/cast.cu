@@ -31,7 +31,7 @@ void register_cast(sdk::Registry &registry) {
       id, Contract::hash,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
         if (context.device.type() != device || !nvidia::cast_detail::supports(args.input, args.out))
-          return Support::No("NVIDIA Cast requires contiguous compatible floats on its owning device");
+          return Support::No("NVIDIA Cast requires a supported contiguous dtype pair on its owning device");
         return Support::Yes();
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {

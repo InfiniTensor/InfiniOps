@@ -11,5 +11,6 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_CAST_PINNED_OPS}"
 
 infiniops_add_provider_package(NAME nvidia_cuda_cast ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS conversion/cast
-  SOURCES cast.cu LANGUAGES CXX CUDA
+  SOURCES cast.cu PRIVATE_HEADERS submission.h native-source.sha256
+  LANGUAGES CXX CUDA
   INCLUDE_DIRS "${_nvidia_cast_native}" LINK_LIBRARIES CUDA::cudart)
