@@ -73,8 +73,34 @@ class ProviderLock(unittest.TestCase):
                    f"-DMODULES={MODULES.as_posix()}", f"-DEXTRA={extra}",
                    f"-DINFINIOPS_EXPECTED_PROVIDER_LOCK={expected}", error=error)
 
+    def test_capture_policy_inheritance(self):
+        discover = (MODULES.parent / "tuning/Discover.cmake").as_posix()
+        if not Path(discover).exists():
+            self.skipTest("tuning module was omitted")
+        fixture = """
+set(_selected_public_contracts movement/test)
+set(_contract_files test.json)
+foreach(t IN ITEMS owner external other)
+  add_library(${t} INTERFACE)
+  set_target_properties(${t} PROPERTIES INFINIOPS_PACKAGE_ROOT "${pkg}/${t}"
+    INFINIOPS_REQUIRED_CONTRACTS movement/test)
+endforeach()
+set_target_properties(owner other PROPERTIES INFINIOPS_TUNING_TARGET id.h)
+set_target_properties(external PROPERTIES INFINIOPS_TUNING_IDS external.test
+  INFINIOPS_TUNING_CAPTURE ON)
+set(_provider_package_targets ORDER)
+include("DISCOVER")
+if(NOT _selection_capture_owner_test.json)
+  message(FATAL_ERROR "inherited capture requirement lost")
+endif()
+""".replace("DISCOVER", discover)
+        for order in ("owner external", "external owner", "owner external other"):
+            (self.src / "CMakeLists.txt").write_text(PROJECT + fixture.replace("ORDER", order))
+            self.configure("", error="unambiguous platform" if "other" in order else None)
+
     def test_nested_local_header_invalidates_source_lock(self):
-        (self.pkg / "run.cc").write_text('#include "a/rows.h"\nint probe() { return 0; }\n')
+        (self.src / "CMakeLists.txt").write_text(PROJECT.replace("run.cc", "run.cxx"))
+        (self.pkg / "run.cxx").write_text('#include "a/rows.h"\nint probe() { return 0; }\n')
         (self.pkg / "a/rows.h").write_text('#pragma once\n#include "../b/rows.h"\n')
         header = self.pkg / "b/rows.h"
         self.configure("")
