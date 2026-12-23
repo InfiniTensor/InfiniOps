@@ -15,7 +15,7 @@ inline bool packed_supported(const PackedViews &a, bool storage) {
   using namespace rules::state_pool_detail;
   for (const auto *t : a)
     if (t->device() != q.device() || t->strides().size() != t->ndim()) return false;
-  if (q.ndim() != 4 || q.size(0) != 1 || q.size(1) > INT64_MAX ||
+  if (q.ndim() != 4 || q.size(0) != 1 || !q.size(1) || q.size(1) > INT64_MAX ||
       q.size(3) != 128 || !q.size(2) ||
       k.shape() != q.shape() || v.ndim() != 4 || v.size(0) != 1 ||
       v.size(1) != q.size(1) || v.size(3) != 128 || !v.size(2) ||

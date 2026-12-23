@@ -63,9 +63,37 @@ int main() {
   replay();
   compare(rebound.download(), std::vector<float>(2 * d), "invalid slots");
   compare(state.download(), initial, "no invalid write");
-  const auto index = std::optional<Tensor>{read.view({1, 2})};
-  // Both spellings must agree, including on rejected metadata.
-  require(Rule::CanMake(config, qt, kt, vt, gt, bt, st, index, none, false, y.view({1, 2, 1, d}), none)
-          == Rule::CanMake(config, qt, kt, vt, gt, bt, st, index, none, y.view({1, 2, 1, d}), none, false),
-          "old and reordered support queries differ");
+  write.upload({1, 2});
+  cu.upload({-1, 3, 3});
+  rebound.upload(value);
+  replay();
+  compare(rebound.download(), value, "malformed ranges preserve output");
+  compare(state.download(), initial, "malformed ranges preserve state");
+
+  // The reordered single-token spelling must reach the frozen decode route.
+  const Tensor::Shape one{1, 1, 1, d};
+  std::vector<float> row(d);
+  row[0] = 1;
+  Buffer<float> query(s, row), key(s, row), val(s, row), decoded(s, d);
+  Buffer<float> gate(s, std::vector<float>{0}), factor(s, std::vector<float>{1});
+  Buffer<int> src(s, std::vector<int>{0}), dst(s, std::vector<int>{1});
+  const std::optional<Tensor> src_slot{src.view({1})}, dst_slot{dst.view({1})};
+  row[0] = expected[0];
+  initial[d * d] = 1;
+  auto decode_reset = [&] {
+    auto clean = initial;
+    clean[d * d] = 0;
+    state.upload(clean);
+    decoded.poison();
+  };
+  auto verify = [&] {
+    compare(decoded.download(), row, "decode output");
+    compare(state.download(), initial, "decode state");
+  };
+  both<Rule>(s, decode_reset, verify, query.view(one), key.view(one), val.view(one),
+             gate.view({1, 1, 1}), factor.view({1, 1, 1}), st, src_slot, dst_slot,
+             false, decoded.view(one), none);
+  both<Rule>(s, decode_reset, verify, query.view(one), key.view(one), val.view(one),
+             gate.view({1, 1, 1}), factor.view({1, 1, 1}), st, src_slot, dst_slot,
+             decoded.view(one), none, false);
 }
