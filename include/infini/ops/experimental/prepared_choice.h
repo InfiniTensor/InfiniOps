@@ -131,6 +131,9 @@ public:
       std::unique_ptr<PreparedChoice> owner;
       explicit Lease(std::unique_ptr<PreparedChoice> value) : owner(std::move(value)) {}
       bool capture_safe() const override { return owner->entry_->plan.capture_safe(); }
+      Support binding_support(const Context &ctx) const override {
+        return owner->entry_->plan.kernel_->binding_support(ctx);
+      }
       void execute(const Context &context, const Args &args, const Attrs &attrs) override {
         owner->submit_checked(context, args, attrs);
       }

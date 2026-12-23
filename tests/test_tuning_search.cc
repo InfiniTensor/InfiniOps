@@ -75,7 +75,11 @@ void protocol() {
 // change the product registry, the Add contract or its numerical policy.
 int builds = 0, drains = 0;
 bool fail_after_write = false;
+bool reject_binding = false;
 struct Dense final : sdk::Kernel<Op> {
+  Support binding_support(const Context &) const override {
+    return reject_binding ? Support::No("test binding expired") : Support::Yes();
+  }
   void execute(const Context &, const Op::Args &a, const Op::Attrs &attrs) override {
     const auto *x = static_cast<const float *>(a.input.data());
     const auto *y = static_cast<const float *>(a.other.data());
@@ -209,6 +213,9 @@ void roundtrip(Lifetime lifetime, bool overhead) {
       {
         auto modern = unified.prepare_for<Op>(ctx, args, attrs, sdk::Use::Cached);
         check(modern.provider_id() == variant);
+        reject_binding = true;
+        check(!modern.run_if_supported(ctx, args, attrs));
+        reject_binding = false;
         modern.call(ctx, args);
         auto simultaneous = unified.try_automatic<Op>(ctx, args, attrs, sdk::Use::Cached, false);
         check(simultaneous && simultaneous->provider_id() == variant && builds == start + 2);

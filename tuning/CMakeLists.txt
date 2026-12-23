@@ -31,7 +31,8 @@ file(SHA256 "${_generated}/providers.sha256" _lock)
 # Selection tables also depend on resolved defaults, validation and encoding.
 # Hash contents, never include build-directory paths in the deployment ID.
 file(GLOB_RECURSE _rule_inputs CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/infini/ops/rules/*.h")
+  "${PROJECT_SOURCE_DIR}/include/infini/ops/rules/*.h"
+  "${PROJECT_SOURCE_DIR}/include/infini/ops/experimental/*.h")
 list(SORT _rule_inputs)
 foreach(_input IN ITEMS "${_generated}/contract-index.json"
     "${_generated}/catalog.cc" "${_generated}/provider_assembly.cc"
@@ -68,13 +69,13 @@ foreach(_target IN LISTS _provider_package_targets)
   if(_platform AND _selection_inputs_${_target})
     get_property(_root TARGET ${_target} PROPERTY INFINIOPS_PACKAGE_ROOT)
     get_property(_graph TARGET ${_target} PROPERTY INFINIOPS_TUNING_CAPTURE)
-    set(_capture false)
-    if(_graph)
-      set(_capture true)
-    endif()
     set(_headers "")
     set(_body "")
     foreach(_spec IN LISTS _selection_inputs_${_target})
+      set(_capture false)
+      if(_graph OR _selection_capture_${_target}_${_spec})
+        set(_capture true)
+      endif()
       set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_spec}")
       file(READ "${_spec}" _json)
       string(JSON _type GET "${_json}" cpp_name)
