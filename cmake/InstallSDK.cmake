@@ -60,6 +60,7 @@ install(EXPORT InfiniOpsTargets NAMESPACE InfiniOps:: DESTINATION "${_package_di
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/InfiniOpsConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/InfiniOpsConfigVersion.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ProviderPackages.cmake"
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ProviderLeaves.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/LocalProviders.h.in"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ProviderLinkInputs.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VerifyProviderLink.cmake"

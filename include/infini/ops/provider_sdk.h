@@ -505,6 +505,31 @@ public:
   template <class Contract> void add(Provider<Contract> provider) {
     add_provider(std::move(provider), {});
   }
+  // Source extensions participate in the same freeze as legacy assemblies.
+  // A new primary cannot shadow a portable implementation or a product slot.
+  template <class Contract> void add_primary(Provider<Contract> provider) {
+    require_mutable();
+    const auto device = provider.device;
+    if (!device)
+      throw std::invalid_argument("primary requires a device");
+    fixed_catalogs_.each_provider([&](const auto &record) {
+      if (record.contract_key == Contract::key && (!record.device || record.device == device))
+        throw std::invalid_argument("primary conflicts with fixed contract");
+    });
+    const auto current = registration_contracts_.find(Contract::key);
+    if (current != registration_contracts_.end()) {
+      for (const auto &[id, other] : providers_) {
+        if (other->contract_type() == std::type_index(typeid(Contract)) &&
+            (!other->declared_device() || other->declared_device() == device) &&
+            !current->second.is_variant(other.get()))
+          throw std::invalid_argument("primary conflicts with registered contract");
+      }
+    }
+    add(std::move(provider));
+  }
+  template <class Contract> void add_variant(Provider<Contract> provider) {
+    add_provider(std::move(provider), {}, true);
+  }
   // Some implementations require a stricter address alignment than the
   // default. They may serve an explicit policy, an immediate invocation, or
   // a projection which retains the original implementation for rebindings.
@@ -566,8 +591,8 @@ private:
       }
       const auto dynamic = registration_contracts_.find(contract.contract_key);
       if (dynamic != registration_contracts_.end() &&
-          (dynamic->second->contract_type() != contract.contract_type() ||
-           dynamic->second->contract_hash() != contract.contract_hash))
+          (dynamic->second.representative->contract_type() != contract.contract_type() ||
+           dynamic->second.representative->contract_hash() != contract.contract_hash))
         throw std::invalid_argument("conflicting public contract identity");
       if (const auto *fixed = fixed_catalogs_.find_contract(contract.contract_key);
           fixed && (fixed->contract_type() != contract.contract_type() ||
@@ -579,7 +604,8 @@ private:
 
   template <class Contract>
   void add_provider(Provider<Contract> provider,
-                    std::unique_ptr<typename ProviderHolder<Contract>::Composition> composition) {
+                    std::unique_ptr<typename ProviderHolder<Contract>::Composition> composition,
+                    bool variant = false) {
     require_mutable();
     if (provider.id.empty() || !provider.supports ||
         (composition ? !composition->supports || !composition->prepare : !provider.prepare))
@@ -590,8 +616,8 @@ private:
       throw std::invalid_argument("duplicate provider ID: " + provider.id);
     const auto contract = registration_contracts_.find(Contract::key);
     if (contract != registration_contracts_.end() &&
-        (contract->second->contract_type() != std::type_index(typeid(Contract)) ||
-         contract->second->contract_hash() != Contract::hash))
+        (contract->second.representative->contract_type() != std::type_index(typeid(Contract)) ||
+         contract->second.representative->contract_hash() != Contract::hash))
       throw std::invalid_argument("conflicting public contract identity");
     if (const auto *fixed = fixed_catalogs_.find_contract(Contract::key);
         fixed && (fixed->contract_type() != std::type_index(typeid(Contract)) ||
@@ -601,13 +627,18 @@ private:
     auto holder = std::make_shared<ProviderHolder<Contract>>(
         std::move(provider), std::move(composition));
     const auto inserted = providers_.emplace(std::move(id), std::move(holder)).first;
-    if (contract == registration_contracts_.end()) {
-      try {
-        registration_contracts_.emplace(Contract::key, inserted->second.get());
-      } catch (...) {
-        providers_.erase(inserted);
-        throw;
-      }
+    try {
+      auto record = contract;
+      if (record == registration_contracts_.end())
+        record = registration_contracts_.emplace(Contract::key,
+            Registration{inserted->second.get(), {}}).first;
+      if (variant)
+        record->second.variants.push_back(inserted->second.get());
+    } catch (...) {
+      if (contract == registration_contracts_.end())
+        registration_contracts_.erase(Contract::key);
+      providers_.erase(inserted);
+      throw;
     }
   }
 
@@ -685,6 +716,8 @@ public:
         if (alternatives.count(id))
           continue;
         auto key = provider->contract_key();
+        if (registration_contracts_.at(key).is_variant(provider.get()))
+          continue;
         const auto group = profile_ ? candidates.find(key)
                                     : candidates.try_emplace(std::move(key)).first;
         if (group == candidates.end())
@@ -739,6 +772,18 @@ public:
     frozen_ = true;
   }
   bool frozen() const { return frozen_; }
+  // Policy introspection only. A default may still reject a specific binding.
+  bool has_default(const std::string &key, Device::Type device) const {
+    require_frozen();
+    const auto by_device = device_defaults_.find(key);
+    if (by_device != device_defaults_.end() && by_device->second.count(device))
+      return true;
+    const auto global = defaults_.find(key);
+    if (global == defaults_.end())
+      return false;
+    const auto declared = check_default(key, global->second, "invalid default");
+    return !declared || *declared == device;
+  }
   template <class Contract>
   bool is_composed(const std::string &id, Device::Type device) const {
     require_frozen();
@@ -1198,8 +1243,14 @@ private:
   const std::shared_ptr<std::atomic<std::size_t>> cache_generation_ =
       std::make_shared<std::atomic<std::size_t>>(0);
   // Mutable-phase index. The providers table owns each representative.
-  std::map<std::string, const ProviderBase *, std::less<>>
-      registration_contracts_;
+  struct Registration {
+    const ProviderBase *representative;
+    std::vector<const ProviderBase *> variants;
+    bool is_variant(const ProviderBase *value) const {
+      return std::find(variants.begin(), variants.end(), value) != variants.end();
+    }
+  };
+  std::map<std::string, Registration, std::less<>> registration_contracts_;
   detail::FixedProviderCatalogs fixed_catalogs_;
   std::map<std::pair<std::type_index, Device::Type>, std::shared_ptr<const void>> selectors_;
 };

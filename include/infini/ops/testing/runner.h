@@ -1,5 +1,6 @@
 #pragma once
 #include <infini/ops/testing/cpu_tensor_cases.h>
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -34,24 +35,37 @@ public:
   const std::string &provider_id() const { return provider_id_; }
   void finish() { synchronize(); retained_.clear(); }
   template<class Attr, class Invoke>
-  void run(const TensorCases &cases, const Attr &attrs, Invoke invoke) {
+  void run(const TensorCases &cases, const Attr &attrs, Invoke invoke,
+           const std::vector<std::pair<std::size_t, std::size_t>> &views = {}) {
     using Half = infini::rt::Float16;
     using BFloat = infini::rt::BFloat16;
     std::vector<BasicTensorCaseStorage<Half, BFloat>> storage;
     std::vector<std::optional<Tensor>> tensors;
     std::vector<void *> pointers;
+    std::vector<std::size_t> lengths;
     storage.reserve(cases.size()); tensors.reserve(cases.size());
     try {
       for (const auto &entry : cases) {
-        if (!entry.present) { tensors.emplace_back(std::nullopt); pointers.push_back(nullptr); continue; }
+        if (!entry.present) { tensors.emplace_back(std::nullopt); pointers.push_back(nullptr); lengths.push_back(0); continue; }
         storage.push_back(make_tensor_case_storage(entry, &Half::FromFloat, &BFloat::FromFloat));
+        const auto view = std::find_if(views.begin(), views.end(),
+            [&](const auto &v) { return v.first == pointers.size(); });
         void *data = std::visit([&](auto &values) -> void * {
+          if (view != views.end()) {
+            const auto owner = view->second;
+            if (owner >= pointers.size() || !cases[owner].present ||
+                entry.host || cases[owner].host || cases[owner].dtype != entry.dtype ||
+                lengths[owner] != values.size())
+              throw std::invalid_argument("incompatible session view");
+            return pointers[owner];
+          }
           const auto bytes = values.size() * sizeof(typename std::decay_t<decltype(values)>::value_type);
           if (entry.host) return values.data();
           auto memory = allocate(bytes); void *pointer = memory.get(); retained_.push_back(std::move(memory));
           if (bytes) upload(pointer, values.data(), bytes);
           return pointer;
         }, storage.back());
+        lengths.push_back(std::visit([](const auto &v) { return v.size(); }, storage.back()));
         pointers.push_back(data);
         tensors.emplace_back(std::in_place, data, entry.shape, entry.dtype,
           entry.host ? Device(Device::Type::kCpu) : device(), suite_strides(entry.shape, entry.strides));
@@ -104,6 +118,7 @@ struct SuiteCase {
   std::function<std::vector<std::string>(const sdk::Registry &, Device::Type)> providers;
   bool required = true;
   std::string contract_key;
+  bool rejection = false;
 };
 int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &,
                     const std::vector<SuiteCase> &, const std::vector<std::string> &known_devices = {},

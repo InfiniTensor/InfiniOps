@@ -7,7 +7,7 @@
 
 | 场景 | 最小改动 | 何时需要额外改动 |
 | --- | --- | --- |
-| 给已有契约增加实现 | 在已配置的自动发现源码包中加一个实现文件，使用 `INFINIOPS_REGISTER_PROVIDER` | 包显式列出源码时更新包自己的入口。新增支持域时补共享用例。用户明确要求改变发行默认时更新对应配方 |
+| 给已有契约增加实现 | 在已配置的普通实现树中加一个文件，使用 `INFINIOPS_REGISTER_PROVIDER_VARIANT` | 包显式列出源码时更新包自己的入口。新增支持域时补共享用例。用户明确要求改变发行默认时更新对应配方 |
 | 增加一个新算子 | `contracts/<family>/<op>.json`、一个 provider 实现、`suites/<family>/<op>.json` | 复用已有规则才能保持三份内容。新语义需要额外校验规则，多文件内核或厂商库需要包配置 |
 | 为现有算子接入一个新平台 | 首次建立平台包与工具链配置，此后按契约逐项添加实现 | 有新 InfiniRT 设备类型时更新设备目录并固定 RT 版本。新增平台的测试资源适配由该平台测试包注册 |
 | 迁入 master 的旧接口 | 保持原签名、可用性和 slot，增加或复用现代契约、实现与共享套件 | 对应 `legacy/` 生成映射和配方需单独更新，并做固定调用方的零源码修改重编 |
@@ -16,13 +16,68 @@
 [`tests/fixtures/new_operator`](../tests/fixtures/new_operator) 下的契约、实现和用例。
 已有契约的单文件实现见 [Add 仓外样例](../examples/external_provider/add_reverse.cc)。
 
+## 普通实现的目录约定
+
+平台和编译工具链各配置一次。普通实现按
+`providers/<platform>/<toolchain>/ops/<family>/<op>/<algorithm>.<ext>` 放置。
+`algorithm` 描述实现方式，例如 `strided.cc`、`contiguous.cc`、`warp_reduce.cu`。
+不使用 `main.cc`、模型名称或文件顺序来选择默认实现。文件名、注册锚和 provider ID
+有各自的作用，显式请求使用稳定 ID。
+
+以 [Square 仓外包](../examples/source_package) 为例。在已配置的目录中只加入以下三份内容。
+
+```text
+contracts/arithmetic/square.json
+ops/arithmetic/square/strided.cc
+suites/arithmetic/square.json
+```
+
+新增连续布局实现时，只加入 `ops/arithmetic/square/contiguous.cc`。
+仓内使用相同结构，将 `ops/` 放在 `providers/cpu/native/` 下，声明和用例放在项目根下对应目录。
+新文件由原构建命令自动发现，不用逐项修改 CMake 或手写注册清单。
+
+```sh
+# 选一条路径。先令 CMAKE_PREFIX_PATH 指向可用的 InfiniRT。
+cmake -S . -B build-local -DINFINIOPS_PLATFORM_PACKAGES=cpu/native/ops
+cmake -S . -B build-example -DINFINIOPS_PACKAGE_PATHS="$PWD/examples/source_package"
+cmake --build build-example --parallel
+ctest --test-dir build-example -R public_shared_suites --output-on-failure
+build-example/infiniops_shared_suites --device cpu --provider example.cpu.square.contiguous --case example.square@1:Tensor.out/signed
+```
+
+- 包入口只需一次 `infiniops_add_implementation_tree`。已有 CPU、CUDA 示例分别选择
+  `cpu/native/ops`、`nvidia/cuda/ops`。工具链包声明语言、后缀、库、编译参数与共享头。
+  普通路径每个文件必须有一个无条件注册锚，工厂返回 `sdk::Provider<C>`。
+  推荐显式声明设备。与目录声明不一致的设备、契约或摘要在初始化时被拒绝。
+- 用 `INFINIOPS_REGISTER_PROVIDER_PRIMARY` 注册新契约的首实现。
+  同一设备已有首实现，或已有设备无关实现时，拒绝重复申请。其他实现使用 `INFINIOPS_REGISTER_PROVIDER_VARIANT`，
+  允许显式选择，排除在隐式默认推断之外。新增第二实现不会自动获得调优、捕获、复用资格或旧 slot。
+  只有备选时请显式给出 ID。自动调优产品换版后需核对部署摘要，失配的离线表必须重新验证。
+- 开发时仅扫描选中的实现树。发布时使用 `INFINIOPS_FILES_<树名>` 选择精确成员，
+  例如 `-DINFINIOPS_FILES_example_native=arithmetic/square/strided.cc`，并固定来源锁。
+  采用上述目录的仓外包按选中实现所需的契约路径裁剪声明和用例。不同公开面用不同安装前缀。
+- 安装后用 `infiniops_attach_provider(TARGET app ROOT <包目录>)` 装配已发布契约。
+  调用 `sdk::register_local_providers(registry)`，按需设定显式策略，再调用 `registry.freeze()`。
+  局部装配不修改全局注册表。同一构建内，各消费目标可从同一目录独立选择实现，重叠的实现只编译一次。
+  需要更严格的地址对齐条件时，使用显式包和 `add_binding_limited`，避免重绑时放宽资格。
+- 新的设备无关套件可声明 `"component": {"format": "tensor_cases"}`，通过 Session
+  运行，设备来自测试配方。仅在 `"expect_reject":"contract"` 反例中用 `views` 描述同起点、同类型、同初值视图。
+  候选的窄域拒绝用 `--provider` 和 `--case` 单独测试。每个新增实现须显式跑通至少一项正例。
+  拒绝用例单列，不计入执行数。仍保留旧组件和外部驱动的额外检查。
+- [九齿 AOT 扩展](../examples/external_ninetoothed_rms/variants) 在已有 FP32 行归一化绑定下，
+  每个变体只增加一个 `.py`。编译器、架构、宽度和镜像锁由专用包处理。需要新 ABI、
+  多契约或资源协议的复杂算子保留显式包，普通实现不需要复制这些构建规则。
+
+完整接入检查可运行 `python -B tests/check_source_admission.py <RT安装前缀>`，加
+`--tuning` 可覆盖调优构建。检查内容包括 3+1 文件差异、增量删除、默认隔离和安装后调用。
+
 ## 1. 先确认公共语义
 
 1. 在 `contracts/` 按数学语义找已有算子，优先复用契约及其 `suites/`。
 2. 新契约写明稳定 ID、版本、重载、输入输出、dtype、shape、stride、别名、写入范围、
    状态和精度。复杂规则使用独立的纯校验函数。改变舍入、状态、别名或精度语义时，
    新增契约版本或语义入口，保留现有调用的行为。
-3. 通过 `INFINIOPS_PUBLIC_CONTRACTS=<family>/<op>` 选择仓内契约。平台包可用
+3. 普通实现树自动选择同路径契约。需要单独选择声明时可传 `INFINIOPS_PUBLIC_CONTRACTS=<family>/<op>`。平台包可用
    `REQUIRES_CONTRACTS` 声明其依赖。公共 C++ 接口和套件调用由构建生成。
 
 ## 2. 实现只负责本平台的能力

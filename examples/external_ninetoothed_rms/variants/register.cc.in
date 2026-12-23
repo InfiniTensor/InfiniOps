@@ -1,0 +1,9 @@
+// @inputs@
+#include "variant.h"
+
+namespace {
+auto describe() {
+  return nine::variants::describe("@id@", "@entry@", nine::@entry@);
+}
+} // namespace
+INFINIOPS_REGISTER_PROVIDER_VARIANT(@entry@, describe)

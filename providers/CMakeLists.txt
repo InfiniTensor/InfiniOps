@@ -1,6 +1,7 @@
+_infiniops_implementation_args(_leaves "${_generated}/contract-index.json" ${_provider_package_targets})
 _infiniops_write_generator_response("${_generated}/providers.rsp"
   --output "${_generated}/provider_assembly.cc"
-  --count-output "${_generated}/provider_count.txt" ${_provider_sources})
+  --count-output "${_generated}/provider_count.txt" ${_leaves} ${_provider_sources})
 execute_process(COMMAND "${Python3_EXECUTABLE}" -X utf8
   "${PROJECT_SOURCE_DIR}/tools/assemble_providers.py"
   "@${_generated}/providers.rsp"

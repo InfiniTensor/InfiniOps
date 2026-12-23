@@ -537,6 +537,7 @@ class ProviderPackageTests(unittest.TestCase):
             for name, source in (
                 ("InfiniOpsConfig.cmake", root / build / "InfiniOpsConfig.cmake"),
                 ("ProviderPackages.cmake", ROOT / "cmake" / "ProviderPackages.cmake"),
+                ("ProviderLeaves.cmake", ROOT / "cmake" / "ProviderLeaves.cmake"),
                 ("ProviderLinkInputs.cmake", ROOT / "cmake" / "ProviderLinkInputs.cmake"),
             ):
                 shutil.copyfile(source, config_dir / name)

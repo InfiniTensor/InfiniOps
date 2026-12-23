@@ -1,0 +1,168 @@
+"""End-to-end authoring budget. Run against a disposable source copy and a real RT."""
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "examples/source_package"
+
+
+def run(*args, fail=False):
+    proc = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if bool(proc.returncode) != fail:
+        raise RuntimeError(f"{args} exited {proc.returncode}\n{proc.stdout[-4000:]}")
+    return proc.stdout
+
+
+def tree(root):
+    return {p.relative_to(root): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+
+
+def check(work, rt, tuning, crypto):
+    source, build, sdk = (work / name for name in ("source", "build", "sdk"))
+    # Leave unrelated worktrees, local builds and downloaded SDKs outside the fixture.
+    source.mkdir()
+    for name in ("CMakeLists.txt", "LICENSE", "THIRD_PARTY.txt", "package.json"):
+        if (ROOT / name).is_file():
+            shutil.copyfile(ROOT / name, source / name)
+    for name in ("cmake", "contracts", "examples", "include", "legacy", "profiles", "providers",
+                 "src", "suites", "testing", "tests", "tools", "tuning"):
+        if (ROOT / name).is_dir():
+            shutil.copytree(ROOT / name, source / name,
+                            ignore=shutil.ignore_patterns("__pycache__", ".build", "build", ".git"))
+    options = [f"-DCMAKE_PREFIX_PATH={rt}", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON"]
+    if tuning:
+        options += ["-DINFINIOPS_ENABLE_TUNING=ON", "-DINFINIOPS_TUNING_DEPLOYMENT=admission"]
+        if crypto:
+            options.append(f"-DINFINIOPS_TUNING_CRYPTO_LIBRARY={crypto.resolve()}")
+    run("cmake", "-S", source, "-B", build, *options, "-DINFINIOPS_PLATFORM_PACKAGES=cpu/native/ops")
+    generated = build / "generated"
+    runner = build / ("infiniops_shared_suites" + (".exe" if os.name == "nt" else ""))
+
+    def rebuild():
+        run("cmake", "--build", build, "--target", "infiniops_shared_suites")
+        return {name: (generated / name).read_bytes() for name in (
+            "providers.sha256", "provider_assembly.cc", "contract-index.json")}
+
+    def invoke(provider, case, *, fail=False):
+        out = run(runner, "--device", "cpu", "--provider", provider,
+                  "--case", "example.square@1:Tensor.out/" + case, fail=fail)
+        if fail:
+            assert "domain_rejected" in out, out
+            return
+        passes = [json.loads(s) for s in out.splitlines() if s.startswith('{"status":"pass"')]
+        assert len(passes) == 1 and passes[0]["provider"] == provider, out
+
+    frozen = work / "frozen"
+    run("cmake", "-S", source, "-B", frozen, *options)
+    initial = rebuild()
+    frozen_files = {name: (frozen / "generated" / name).read_bytes() for name in initial}
+    baseline = tree(source)
+    ops = Path("ops/arithmetic/square")
+    added = {}
+    for rel in (Path("contracts/arithmetic/square.json"), Path("suites/arithmetic/square.json"),
+                ops / "strided.cc", ops / "contiguous.cc"):
+        dest = Path("providers/cpu/native") / rel if rel.parent == ops else rel
+        (source / dest).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(EXAMPLE / rel, source / dest)
+        added[dest] = hashlib.sha256((EXAMPLE / rel).read_bytes()).hexdigest()
+        if len(added) == 3:
+            first = rebuild()
+            assert tree(source) == {**baseline, **added}
+            invoke("example.cpu.square.strided", "guard")
+            rejected = run(runner, "--device", "cpu", "--provider", "example.cpu.square.strided",
+                           "--case", "example.square@1:Tensor.out/reject_alias", fail=True)
+            assert "expected_rejection" in rejected and "zero_execution" in rejected, rejected
+            assert "DEVELOPMENT_PASS" in run(runner, "--device", "cpu")
+    second = rebuild()
+    assert tree(source) == {**baseline, **added}
+    assert first["contract-index.json"] == second["contract-index.json"]
+    assert first["providers.sha256"] != second["providers.sha256"]
+    invoke("example.cpu.square.contiguous", "signed")
+    invoke("example.cpu.square.contiguous", "guard", fail=True)
+    assert "DEVELOPMENT_PASS" in run(runner, "--device", "cpu")
+
+    # Leaving files in the tree must not affect products that did not opt in.
+    run("cmake", "-S", source, "-B", frozen, *options)
+    for name, data in frozen_files.items():
+        assert (frozen / "generated" / name).read_bytes() == data, name
+    run("cmake", "--build", frozen, "--target", "infiniops")
+    run("cmake", "--install", build, "--prefix", sdk)
+    client = work / "client"
+    client.mkdir()
+    (client / "CMakeLists.txt").write_text(
+        'cmake_minimum_required(VERSION 3.18)\nproject(Check LANGUAGES CXX)\n'
+        'find_package(InfiniOps REQUIRED CONFIG)\nadd_executable(probe probe.cc)\n'
+        'target_link_libraries(probe PRIVATE InfiniOps::infiniops)\n'
+        'infiniops_attach_provider(TARGET probe ROOT "${PACKAGE}")\n'
+        'include("${InfiniOps_TESTING_MODULE}")\n'
+        'infiniops_add_test_runner(installed_cases RUNNERS cpu '
+        'CONTRACTS "${InfiniOps_CONTRACT_DIR}/square.contract.json" '
+        'SUITES "${InfiniOps_SUITE_DIR}/square.json")\n'
+        'infiniops_attach_provider(TARGET installed_cases ROOT "${PACKAGE}")\n'
+        'set(INFINIOPS_FILES_example_native arithmetic/square/contiguous.cc)\n'
+        'add_executable(other probe.cc)\n'
+        'target_compile_definitions(other PRIVATE VARIANT_ONLY=1)\n'
+        'target_link_libraries(other PRIVATE InfiniOps::infiniops)\n'
+        'infiniops_attach_provider(TARGET other ROOT "${PACKAGE}")\n')
+    shutil.copyfile(ROOT / "tests/sdk/probes/source_admission.cc", client / "probe.cc")
+    out = work / "consumer"
+    run("cmake", "-S", client, "-B", out, f"-DCMAKE_PREFIX_PATH={sdk};{rt}", f"-DPACKAGE={EXAMPLE}")
+    run("cmake", "--build", out)
+    run(out / ("probe.exe" if os.name == "nt" else "probe"))
+    installed = run(out / ("installed_cases.exe" if os.name == "nt" else "installed_cases"),
+                    "--device", "cpu")
+    def records(log):
+        return sorted((r["case"], r["case_hash"], r["status"])
+                      for r in (json.loads(line) for line in log.splitlines() if line.startswith('{'))
+                      if r.get("case", "").startswith("example.square@"))
+    checks = records(installed)
+    assert checks and checks == records(run(runner, "--device", "cpu")), installed
+    assert "expected_rejection" in installed and "local_default" in installed, installed
+
+    run(out / ("other.exe" if os.name == "nt" else "other"))
+
+    external = work / "package"
+    shutil.copytree(EXAMPLE, external)
+    for directory in ("contracts", "suites"):
+        (external / directory / "unused.json").write_text("invalid unselected input")
+    cropped = work / "cropped"
+    run("cmake", "-S", ROOT, "-B", cropped, *options, f"-DINFINIOPS_PACKAGE_PATHS={external}",
+        "-DINFINIOPS_FILES_example_native=arithmetic/square/contiguous.cc")
+    run("cmake", "--build", cropped, "--target", "infiniops_shared_suites")
+    only = run(cropped / runner.name, "--device", "cpu", "--case", "example.square@1:Tensor.out/signed")
+    assert "executed_invocations=1" in only and "example.cpu.square.contiguous" in only, only
+
+    (source / dest).unlink()
+    assert rebuild() == first
+    for path in added:
+        if path != dest:
+            (source / path).unlink()
+    assert rebuild() == initial
+    assert tree(source) == baseline
+    assert not (generated / "include/infini/ops/contracts/square.h").exists()
+    assert not (generated / "suites/square.json").exists()
+    print("PASS files=3+1 default=unchanged explicit=checked isolated=1 installed=1 removed=1")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Admission tests require Python assertions")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("rt", type=Path)
+    parser.add_argument("--tuning", action="store_true")
+    parser.add_argument("--crypto", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        rt, crypto, cwd = args.rt.resolve(), args.crypto and args.crypto.resolve(), Path.cwd()
+        try:
+            os.chdir(tmp)  # Avoid loading the outer CTest SDK through a relative library path.
+            check(Path(tmp), rt, args.tuning, crypto)
+        finally:
+            os.chdir(cwd)
