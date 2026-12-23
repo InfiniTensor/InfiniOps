@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::cuinfer::vllm_paged_attention_mla(at::Tensor&, at::Tensor&, at::Tensor&, double, at::Tensor&, at::Tensor&, long, bool, at::Tensor&)
