@@ -1,3 +1,4 @@
+#include "../../../common/deterministic_convolution_backward/groups.h"
 #include "../../../common/checked_create.h"
 #include <infini/ops/contracts/convolution_backward.h>
 #include <infini/rt/device_guard.h>
@@ -44,14 +45,14 @@ bool same(const Tensor &a, const Tensor &b) {
   return true;
 }
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
-  const auto no = [] { return Support::No("MIOpen convolution backward requires contiguous FP32, groups=1, dilation=1 data/weight gradients"); };
-  if (!active(context) || attrs.groups != 1 || args.grad_bias ||
+  const auto no = [] { return Support::No("MIOpen convolution backward requires contiguous FP32, dense or depthwise groups, dilation=1 data/weight gradients"); };
+  if (!active(context) || !convolution_detail::supported_groups(args, attrs) || args.grad_bias ||
       (!args.grad_input && !args.grad_weight) || attrs.stride.size() != 2 ||
       attrs.padding.size() != 2 || attrs.dilation.size() != 2) return no();
   if (!tensor(context, args.input) || !tensor(context, args.weight) || !tensor(context, args.grad_out) ||
       (args.grad_input && (!tensor(context, *args.grad_input) || !same(args.input, *args.grad_input))) ||
       (args.grad_weight && (!tensor(context, *args.grad_weight) || !same(args.weight, *args.grad_weight)))) return no();
-  if (args.input.size(1) != args.weight.size(1) || args.grad_out.size(0) != args.input.size(0) ||
+  if ((attrs.groups == 1 && args.input.size(1) != args.weight.size(1)) || args.grad_out.size(0) != args.input.size(0) ||
       args.grad_out.size(1) != args.weight.size(0)) return no();
   for (int i = 0; i < 2; ++i) {
     if (attrs.dilation[i] != 1 || attrs.stride[i] <= 0 || attrs.stride[i] > INT_MAX ||
@@ -73,7 +74,7 @@ class DeterministicPlan final : public sdk::Kernel<Contract> {
     HygonConvGeometry g{int(a.input.size(0)), int(a.input.size(1)), int(a.weight.size(0)),
         int(a.input.size(2)), int(a.input.size(3)), int(a.grad_out.size(2)),
         int(a.grad_out.size(3)), int(a.weight.size(2)), int(a.weight.size(3)),
-        int(v.stride[0]), int(v.stride[1]), int(v.padding[0]), int(v.padding[1])};
+        int(v.stride[0]), int(v.stride[1]), int(v.padding[0]), int(v.padding[1]), v.groups != 1};
     auto stream = static_cast<cudaStream_t>(stream_);
     const auto status = hygon_deterministic_conv_backward(
         static_cast<const float *>(a.input.data()), static_cast<const float *>(a.weight.data()),
@@ -202,7 +203,7 @@ void reg(sdk::Registry &registry) {
   const std::string id = "hygon.miopen.convolution_backward";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &c, const Contract::Args &a, const Contract::Attrs &v) {
-        if (v.deterministic)
+        if (v.deterministic || v.groups != 1)
           return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<DeterministicPlan>(c));
         return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<Plan>(c, a, v));
       }, device});

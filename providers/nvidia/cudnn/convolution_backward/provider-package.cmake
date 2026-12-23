@@ -13,6 +13,7 @@ find_library(INFINIOPS_CUDNN_LIBRARY NAMES cudnn libcudnn.so.9
   PATH_SUFFIXES lib lib64 REQUIRED)
 infiniops_add_provider_package(NAME nvidia_cudnn_convolution_backward ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS spatial/convolution_backward
+  PRIVATE_HEADERS ../../../common/deterministic_convolution_backward/groups.h
   SOURCES convolution_backward.cc LANGUAGES CXX CUDA_RUNTIME nvidia
   INCLUDE_DIRS "${INFINIOPS_CUDNN_INCLUDE_DIR}"
   LINK_LIBRARIES "${INFINIOPS_CUDNN_LIBRARY}" CUDA::cuda_driver)

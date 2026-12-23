@@ -1,3 +1,4 @@
+#include "../../../common/deterministic_convolution_backward/groups.h"
 #include <infini/ops/contracts/convolution_backward.h>
 #include "../common/runtime.h"
 #ifdef INFINIOPS_NVIDIA_CUDNN_CONVOLUTION_BACKEND
@@ -30,9 +31,9 @@ bool valid_tensor(const Tensor &tensor) {
 }
 
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
-  if (attrs.groups != 1 || !valid_tensor(args.input) || !valid_tensor(args.weight) ||
+  if (!convolution_detail::supported_groups(args, attrs) || !valid_tensor(args.input) || !valid_tensor(args.weight) ||
       !valid_tensor(args.grad_out))
-    return Support::No("cuDNN convolution backward requires contiguous FP32 NCHW and groups=1");
+    return Support::No("cuDNN convolution backward requires contiguous FP32 NCHW and dense or depthwise groups");
   for (const auto *tensor : {args.grad_input ? &*args.grad_input : nullptr,
                             args.grad_weight ? &*args.grad_weight : nullptr,
                             args.grad_bias ? &*args.grad_bias : nullptr})
@@ -90,6 +91,9 @@ class Plan final : public sdk::Kernel<Contract> {
     vendor::check(cudnnSetConvolution2dDescriptor(convolution_.get(), attrs.padding[0], attrs.padding[1],
         attrs.stride[0], attrs.stride[1], attrs.dilation[0], attrs.dilation[1],
         CUDNN_CROSS_CORRELATION, CUDNN_DATA_FLOAT), "set backward convolution descriptor");
+    if (attrs.groups > 1)
+      vendor::check(cudnnSetConvolutionGroupCount(convolution_.get(), static_cast<int>(attrs.groups)),
+                    "set backward convolution groups");
     vendor::check(cudnnSetConvolutionMathType(convolution_.get(), CUDNN_FMA_MATH), "set backward FP32 math");
     if (args.grad_bias)
       vendor::check(cudnnSetTensor4dDescriptor(bias_.get(), CUDNN_TENSOR_NCHW, CUDNN_DATA_FLOAT,

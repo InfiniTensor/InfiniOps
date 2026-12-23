@@ -3,6 +3,7 @@
 struct Geometry {
   int batch, cin, cout, h, w, oh, ow, kh, kw;
   int sh, sw, ph, pw;
+  bool depthwise;
 };
 
 constexpr int reduction_threads = 256;
@@ -18,11 +19,13 @@ __global__ void deterministic_input_gradient(
     const int x_start = tx < g.kw ? 0 : (tx - g.kw) / g.sw + 1;
     const int y_end = min(g.oh - 1, ty / g.sh), x_end = min(g.ow - 1, tx / g.sw);
     float sum = 0.0f;
-    for (int oc = 0; oc < g.cout; ++oc)
+    const int first = g.depthwise ? ic : 0;
+    const int end = g.depthwise ? ic + 1 : g.cout;
+    for (int oc = first; oc < end; ++oc)
       for (int oy = y_start; oy <= y_end; ++oy)
         for (int ox = x_start; ox <= x_end; ++ox) {
           const int fy = ty - oy * g.sh, fx = tx - ox * g.sw;
-          sum = fmaf(weight[((oc * g.cin + ic) * g.kh + fy) * g.kw + fx],
+          sum = fmaf(weight[((g.depthwise ? ic : oc * g.cin + ic) * g.kh + fy) * g.kw + fx],
                      dy[((n * g.cout + oc) * g.oh + oy) * g.ow + ox], sum);
         }
     dx[i] = sum;
@@ -36,7 +39,8 @@ __global__ void deterministic_weight_gradient(
   const int positions = g.batch * g.oh * g.ow;
   for (long long i = blockIdx.x; i < count; i += gridDim.x) {
     const int fx = i % g.kw, fy = i / g.kw % g.kh;
-    const int ic = i / (g.kw * g.kh) % g.cin, oc = i / (g.kw * g.kh * g.cin);
+    const int ic = i / (g.kw * g.kh) % g.cin;
+    const int oc = g.depthwise ? ic : i / (g.kw * g.kh * g.cin);
     float sum = 0.0f;
     for (long long j = lane; j < positions; j += reduction_threads) {
       const int ox = j % g.ow, oy = j / g.ow % g.oh, n = j / (g.ow * g.oh);

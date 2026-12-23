@@ -9,6 +9,8 @@ if(NOT HYGON_DTK_MIOPEN_ROOT OR
 endif()
 infiniops_add_provider_package(NAME hygon_dtk_convolution_backward ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS spatial/convolution_backward
+  PRIVATE_HEADERS ../../../common/deterministic_convolution_backward/groups.h
+    ../../../common/deterministic_convolution_backward/kernels.h deterministic.h
   SOURCES convolution_backward.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_dtk_include}" "${HYGON_DTK_MIOPEN_ROOT}/include"
   LINK_LIBRARIES CUDA::cudart "${HYGON_DTK_MIOPEN_ROOT}/lib/libMIOpen.so")

@@ -15,6 +15,8 @@ if(NOT EXISTS "${INFINIOPS_METAX_MCDNN_ROOT}/include/mcdnn/mcdnn.h" OR
 endif()
 infiniops_add_provider_package(NAME metax_maca_convolution_backward ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS spatial/convolution_backward
+  PRIVATE_HEADERS ../../../common/deterministic_convolution_backward/groups.h
+    ../../../common/deterministic_convolution_backward/kernels.h
   SOURCES convolution_backward.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${INFINIOPS_METAX_MCDNN_ROOT}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${INFINIOPS_METAX_MCDNN_ROOT}/lib/libmcdnn.so")
