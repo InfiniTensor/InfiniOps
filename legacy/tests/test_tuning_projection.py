@@ -4,9 +4,12 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from fixed_inputs import fixed_inputs
 
 
 def load(path):
@@ -24,7 +27,7 @@ class ProjectionTest(unittest.TestCase):
     def setUpClass(cls):
         compiler = load("legacy/tools/generate_compat.py")
         entries = compiler.mapped_entries(
-            ROOT / "legacy/frozen/infiniops-1ca4777", ROOT / "providers/lm_native/source-manifest.json",
+            ROOT / "legacy/frozen/infiniops-1ca4777", fixed_inputs() / "source-manifest.json",
             sorted((ROOT / "legacy/lm/mappings").rglob("*.json")))
         cls.contracts = sorted((ROOT / "contracts").rglob("*.json"))
         with tempfile.TemporaryDirectory() as out:

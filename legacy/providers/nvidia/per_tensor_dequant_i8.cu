@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/per_tensor_i8/submission.h"
 
@@ -33,12 +32,6 @@ private:
   nvidia_per_tensor_i8_detail::Submission submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_per_tensor_dequant_i8_0(Registry &registry) {
-  compat::add_overload<PerTensorDequantI8, NvidiaPerTensorDequantI8, compat::PerTensorDequantI8Overload0>(
-      registry, "PerTensorDequantI8", "lm.native.nvidia.per_tensor_dequant_i8.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_per_tensor_dequant_i8_0, NvidiaPerTensorDequantI8)

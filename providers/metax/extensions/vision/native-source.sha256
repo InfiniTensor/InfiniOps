@@ -1,0 +1,2 @@
+4d7f10b4651eab7fc949afe3d246327a5ca18cfc544c6778397c0dfa6ed29484 native/cuda/nvidia/ops/layer_norm/kernel.h
+8e53947aadd8812dd1eae852bad937f97e78b2d5b9b45728480ef908738fefcd native/cuda/nvidia/ops/layer_norm/kernel.cu

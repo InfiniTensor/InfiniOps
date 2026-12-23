@@ -1,13 +1,10 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "dispatcher.h"
 #include "../../../providers/cpu/native/gemm/submission.h"
 
 namespace infini::ops {
 namespace {
-constexpr auto device = Device::Type::kCpu;
-
 class CpuGemm final : public Gemm {
  public:
   using Gemm::Gemm;
@@ -26,14 +23,6 @@ class CpuGemm final : public Gemm {
   }
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_cpu_gemm_0(Registry &registry) {
-  constexpr auto id = "lm.native.cpu.gemm.0";
-  compat::add_overload<Gemm, CpuGemm, compat::GemmOverload0>(
-      registry, "Gemm", id, device, 0, compat::legacy_interface_only);
-  compat::add_overload<Gemm, CpuGemm, compat::GemmOverload1>(
-      registry, "Gemm", id, device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(cpu_gemm_0, CpuGemm, compat::GemmOverload1)

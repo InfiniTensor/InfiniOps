@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/reshape_and_cache_flash/submission.h"
 
@@ -24,12 +23,6 @@ public:
   }
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_reshape_and_cache_flash_0(Registry &registry) {
-  compat::add_overload<ReshapeAndCacheFlash, NvidiaCacheWrite, compat::ReshapeAndCacheFlashOverload0>(
-      registry, "ReshapeAndCacheFlash", "lm.native.nvidia.reshape_and_cache_flash.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_reshape_and_cache_flash_0, NvidiaCacheWrite)

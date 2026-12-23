@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from fixed_inputs import fixed_inputs, has_fixed_profile
 sys.path.insert(0, str(ROOT / 'tools'))
 import device_catalog as catalog
 import generate_contracts as gen
@@ -41,11 +43,12 @@ class DeviceCatalogTest(unittest.TestCase):
                 with self.assertRaises(ValueError): catalog.load_catalog(p)
         with self.assertRaises(ValueError): catalog.canonical_name([])
 
+    @unittest.skipUnless(has_fixed_profile(), "requires the fixed LM profile")
     def test_legacy_import_in_fresh_process(self):
         with tempfile.TemporaryDirectory() as d:
             command = [sys.executable, '-B', str(ROOT / 'legacy/tools/generate_compat.py'),
                        '--source', str(ROOT / 'legacy/frozen/infiniops-1ca4777'),
-                       '--mapped-inventory', str(ROOT / 'providers/lm_native/source-manifest.json'),
+                       '--mapped-inventory', str(fixed_inputs() / "source-manifest.json"),
                        '--mapping-root', str(ROOT / 'legacy/lm/mappings'),
                        '--output', d, '--contract-catalog',
                        str(ROOT / 'contracts/activation/gelu.json')]

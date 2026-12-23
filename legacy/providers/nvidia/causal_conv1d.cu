@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/causal_conv1d/submission.h"
 
@@ -53,12 +52,6 @@ private:
   nvidia_causal_conv::Layout layout_{};
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_causal_conv1d_0(Registry &registry) {
-  compat::add_overload<CausalConv1d, NvidiaCausalConv, compat::CausalConv1dOverload0>(
-      registry, "CausalConv1d", "lm.native.nvidia.causal_conv1d.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_causal_conv1d_0, NvidiaCausalConv)

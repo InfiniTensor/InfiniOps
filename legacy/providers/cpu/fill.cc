@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/cpu/native/fill/submission.h"
 
@@ -38,13 +37,6 @@ class CpuFill final : public Fill {
   }
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_cpu_fill_0(Registry &registry) {
-  compat::add_overload<Fill, CpuFill, compat::FillOverload0>(
-      registry, "Fill", "lm.native.cpu.fill.0", Device::Type::kCpu, 0, compat::legacy_interface_only);
-  compat::add_overload<Fill, CpuFill, compat::FillOverload1>(
-      registry, "Fill", "lm.native.cpu.fill.0", Device::Type::kCpu, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(cpu_fill_0, CpuFill, compat::FillOverload1)

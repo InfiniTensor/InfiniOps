@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "native/cuda/nvidia/data_type_.h"
 #include "native/cuda/nvidia/caster.cuh"
@@ -30,17 +29,12 @@ private:
 } // namespace infini::ops
 
 namespace infini::ops::sdk {
-
 INFINIOPS_INTERNAL void register_lm_native_nvidia_silu_and_mul_0(Registry &registry) {
-  constexpr auto device = Device::Type::kNvidia;
-  using Legacy = NvidiaSiluAndMul;
 #ifdef INFINIOPS_LEGACY_NVIDIA_SILU_FUSED
-  constexpr auto lifetime = compat::legacy_fused_object;
+  constexpr auto qualification = compat::legacy_fused_object;
 #else
-  constexpr auto lifetime = compat::legacy_interface_only;
+  constexpr auto qualification = compat::legacy_interface_only;
 #endif
-  compat::add_overload<SiluAndMul, Legacy, compat::SiluAndMulOverload0>(
-      registry, "SiluAndMul", "lm.native.nvidia.silu_and_mul.0", device, 0, lifetime);
+  compat::direct::nvidia_silu_and_mul_0<NvidiaSiluAndMul>::add(registry, qualification);
 }
-
 } // namespace infini::ops::sdk

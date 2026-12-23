@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/moe_topk/submission.h"
 
@@ -22,12 +21,6 @@ public:
   }
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_topk_sigmoid_0(Registry &registry) {
-  compat::add_overload<TopkSigmoid, NvidiaTopkSigmoid, compat::TopkSigmoidOverload0>(
-      registry, "TopkSigmoid", "lm.native.nvidia.topk_sigmoid.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_topk_sigmoid_0, NvidiaTopkSigmoid)

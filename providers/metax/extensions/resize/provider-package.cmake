@@ -7,7 +7,7 @@ if(NOT _metax_resize_compat)
   message(FATAL_ERROR "The MetaX resize extension needs the LM compatibility SDK")
 endif()
 
-set(METAX_RESIZE_SHARED_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../lm_native/adapters/resize_bilinear2d"
+set(METAX_RESIZE_SHARED_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../common/cuda_style/resize_bilinear2d"
   CACHE PATH "Private device implementation for bilinear resize")
 if(NOT EXISTS "${METAX_RESIZE_SHARED_ROOT}/device_kernel.cuh")
   message(FATAL_ERROR "Missing the private bilinear device header: ${METAX_RESIZE_SHARED_ROOT}")

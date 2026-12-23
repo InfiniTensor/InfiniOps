@@ -1,12 +1,9 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cublas/gemm/submission.h"
 
 namespace infini::ops {
 namespace {
-constexpr auto device = Device::Type::kNvidia;
-
 class NvidiaGemm final : public Gemm {
 public:
   template <typename... Tail>
@@ -49,16 +46,12 @@ private:
 
 namespace sdk {
 INFINIOPS_INTERNAL void register_lm_native_nvidia_gemm_0(Registry &registry) {
-  constexpr auto id = "lm.native.nvidia.gemm.0";
 #if INFINIOPS_NVIDIA_GEMM_FUSED_GRAPH
   constexpr auto qualification = compat::legacy_fused_object;
 #else
   constexpr auto qualification = compat::legacy_interface_only;
 #endif
-  compat::add_overload<Gemm, NvidiaGemm, compat::GemmOverload0>(
-      registry, "Gemm", id, device, 0, qualification);
-  compat::add_overload<Gemm, NvidiaGemm, compat::GemmOverload1>(
-      registry, "Gemm", id, device, 0, qualification);
+  compat::direct::nvidia_gemm_0<NvidiaGemm, compat::GemmOverload1>::add(registry, qualification);
 }
 } // namespace sdk
 } // namespace infini::ops

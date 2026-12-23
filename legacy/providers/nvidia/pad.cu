@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/pad/submission.h"
 
@@ -43,12 +42,6 @@ private:
   nvidia_pad_detail::Submission submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_pad_0(Registry &registry) {
-  compat::add_overload<Pad, NvidiaPad, compat::PadOverload0>(
-      registry, "Pad", "lm.native.nvidia.pad.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_pad_0, NvidiaPad)

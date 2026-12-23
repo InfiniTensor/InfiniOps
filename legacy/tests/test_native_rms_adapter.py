@@ -4,9 +4,12 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from fixed_inputs import fixed_inputs
 
 
 def module(name):
@@ -32,14 +35,14 @@ class NativeRmsAdapterTests(unittest.TestCase):
             (ROOT / "legacy/lm/adapters/rms_norm/recipe.json").read_text()
         )
         for scope, origin, target in (
-            ("native_inputs", ROOT / "providers/lm_native", self.native),
+            ("native_inputs", fixed_inputs(), self.native),
             ("public_inputs", ROOT / "legacy/frozen/infiniops-1ca4777", self.public),
         ):
             for name in recipe[scope]:
                 (target / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(origin / name, target / name)
         shutil.copyfile(
-            ROOT / "providers/lm_native/source-manifest.json",
+            fixed_inputs() / "source-manifest.json",
             self.native / "source-manifest.json",
         )
         shutil.copytree(ROOT / "legacy/lm/adapters/rms_norm", self.native / "adapters/rms_norm")

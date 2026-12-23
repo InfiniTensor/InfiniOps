@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/flashinfer/top_k_top_p_sampling_from_logits/submission.h"
 
@@ -28,13 +27,6 @@ private:
   nvidia_flashinfer::Submission submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_top_k_top_p_sampling_from_logits_16(Registry &registry) {
-  compat::add_overload<TopKTopPSamplingFromLogits, FlashInferSampling,
-                       compat::TopKTopPSamplingFromLogitsOverload0>(
-      registry, "TopKTopPSamplingFromLogits", "lm.native.nvidia.top_k_top_p_sampling_from_logits.16",
-      Device::Type::kNvidia, 16, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_top_k_top_p_sampling_from_logits_16, FlashInferSampling)

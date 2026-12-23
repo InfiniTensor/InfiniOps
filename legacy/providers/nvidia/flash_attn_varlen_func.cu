@@ -1,7 +1,6 @@
 #include <memory>
 
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/flashattention/attention/submission.h"
 
@@ -93,15 +92,7 @@ class NvidiaVarlenAttention
 
 #undef INFINI_NATIVE_VARLEN_ARGS
 #undef INFINI_NATIVE_VARLEN_VALUES
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_flash_attn_varlen_func_0(Registry &registry) {
-  constexpr auto storage = compat::legacy_interface_only;
-  constexpr auto id = "lm.native.nvidia.flash_attn_varlen_func.0";
-  compat::add_overload<FlashAttnVarlenFunc, NvidiaVarlenAttention, compat::FlashAttnVarlenFuncOverload0>(
-      registry, "FlashAttnVarlenFunc", id, Device::Type::kNvidia, 0, storage);
-  compat::add_overload<FlashAttnVarlenFunc, NvidiaVarlenAttention, compat::FlashAttnVarlenFuncOverload1>(
-      registry, "FlashAttnVarlenFunc", id, Device::Type::kNvidia, 0, storage);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_flash_attn_varlen_func_0,
+                         NvidiaVarlenAttention, compat::FlashAttnVarlenFuncOverload1)

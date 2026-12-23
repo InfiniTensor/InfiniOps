@@ -10,9 +10,10 @@ Pinned InfiniOps native migration package (optional LM recipe)
   Direct source: https://github.com/InfiniTensor/InfiniOps
   Revision: 1ca4777610d77e9063fffdb975ab35da8466104d
   License: Apache-2.0, with original component notices retained.
-  providers/lm_native/source-manifest.json records every imported source byte.
+  profiles/infini_lm/inputs/stack.lock.json pins the original input bytes.
+  The compatibility build derives source-manifest.json from the package inputs.
   legacy/frozen/infiniops-1ca4777/public-inputs.json records public declaration inputs.
-  providers/lm_native/THIRD_PARTY.txt retains the donor's detailed upstream
+  legacy/frozen/infiniops-1ca4777-notices/THIRD_PARTY.txt retains the donor's detailed upstream
   attribution, including InfiniCore, Marlin, FlashAttention and state/MoE ports.
   Its LICENSES directory is installed with the SDK without removing original notices.
 

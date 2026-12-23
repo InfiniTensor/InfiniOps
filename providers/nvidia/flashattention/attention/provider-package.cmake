@@ -2,11 +2,12 @@ if(NOT InfiniRT_WITH_NVIDIA)
   message(FATAL_ERROR "FlashAttention requires the NVIDIA InfiniRT SDK")
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/../cmake/FlashAttentionSource.cmake")
+get_filename_component(_flash_source_module "${CMAKE_CURRENT_LIST_DIR}/../cmake/FlashAttentionSource.cmake" ABSOLUTE)
+include("${_flash_source_module}")
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 find_program(_flash_patch NAMES patch REQUIRED)
-set(_flash_prepare "${CMAKE_CURRENT_LIST_DIR}/../scripts/prepare_flash_attention_inference.py")
-set(_flash_adaptation "${CMAKE_CURRENT_LIST_DIR}/../patches/flash-attention/inference.patch")
+get_filename_component(_flash_prepare "${CMAKE_CURRENT_LIST_DIR}/../scripts/prepare_flash_attention_inference.py" ABSOLUTE)
+get_filename_component(_flash_adaptation "${CMAKE_CURRENT_LIST_DIR}/../patches/flash-attention/inference.patch" ABSOLUTE)
 set(_flash_prepared "${CMAKE_CURRENT_BINARY_DIR}/nvidia-flashattention")
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_flash_prepare}"
   --source-dir "${flash_attention_SOURCE_DIR}" --output "${_flash_prepared}"

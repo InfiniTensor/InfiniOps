@@ -2,8 +2,7 @@
 #include <memory>
 #include <type_traits>
 
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/flashattention/attention/submission.h"
 
@@ -199,17 +198,12 @@ class NvidiaKvAttention
 namespace sdk {
 INFINIOPS_INTERNAL void register_lm_native_nvidia_flash_attn_with_kvcache_0(Registry &registry) {
 #if INFINIOPS_LEGACY_NVIDIA_KV_ATTENTION_FUSED
-  constexpr auto storage = compat::legacy_fused_object;
+  constexpr auto qualification = compat::legacy_fused_object;
 #else
-  constexpr auto storage = compat::legacy_interface_only;
+  constexpr auto qualification = compat::legacy_interface_only;
 #endif
-  constexpr auto id = "lm.native.nvidia.flash_attn_with_kvcache.0";
-  compat::add_overload<FlashAttnWithKvcache, NvidiaKvAttention, compat::FlashAttnWithKvcacheOverload0>(
-      registry, "FlashAttnWithKvcache", id, Device::Type::kNvidia, 0, storage);
-  compat::add_overload<FlashAttnWithKvcache, NvidiaKvAttention, compat::FlashAttnWithKvcacheOverload1>(
-      registry, "FlashAttnWithKvcache", id, Device::Type::kNvidia, 0, storage);
-  compat::add_overload<FlashAttnWithKvcache, NvidiaKvAttention, compat::FlashAttnWithKvcacheOverload2>(
-      registry, "FlashAttnWithKvcache", id, Device::Type::kNvidia, 0, storage);
+  compat::direct::nvidia_flash_attn_with_kvcache_0<
+      NvidiaKvAttention, compat::FlashAttnWithKvcacheOverload1, compat::FlashAttnWithKvcacheOverload2>::add(registry, qualification);
 }
 } // namespace sdk
 } // namespace infini::ops

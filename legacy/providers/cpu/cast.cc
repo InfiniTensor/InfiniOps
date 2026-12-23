@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/cpu/native/cast/submission.h"
 
@@ -16,11 +15,6 @@ class CpuCast final : public Cast {
   }
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_cpu_cast_0(Registry &registry) {
-  compat::add_overload<Cast, CpuCast, compat::CastOverload0>(
-      registry, "Cast", "lm.native.cpu.cast.0", Device::Type::kCpu, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(cpu_cast_0, CpuCast)

@@ -5,10 +5,13 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import sys
 import unittest
 import copy
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from fixed_inputs import fixed_inputs
 spec = importlib.util.spec_from_file_location(
     "generate_compat", ROOT / "legacy/tools/generate_compat.py"
 )
@@ -18,14 +21,14 @@ spec.loader.exec_module(compiler)
 
 def mapped_entries():
     return compiler.mapped_entries(
-        ROOT / "legacy/frozen/infiniops-1ca4777", ROOT / "providers/lm_native/source-manifest.json",
+        ROOT / "legacy/frozen/infiniops-1ca4777", fixed_inputs() / "source-manifest.json",
         sorted((ROOT / "legacy/lm/mappings").rglob("*.json")))
 
 
 class CompatibilityGenerationTests(unittest.TestCase):
     def test_inventory_rejects_missing_or_inconsistent_inputs(self):
         frozen = ROOT / "legacy/frozen/infiniops-1ca4777"
-        manifest = ROOT / "providers/lm_native/source-manifest.json"
+        manifest = fixed_inputs() / "source-manifest.json"
         files = sorted((ROOT / "legacy/lm/mappings").rglob("*.json"))
         with self.assertRaisesRegex(ValueError, "missing mapping"):
             compiler.mapped_entries(frozen, manifest, [])

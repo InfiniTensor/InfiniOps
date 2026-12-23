@@ -1,12 +1,9 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/rotary_embedding/submission.h"
 
 namespace infini::ops {
 namespace {
-constexpr auto device = Device::Type::kNvidia;
-
 class NvidiaRotaryEmbedding final : public RotaryEmbedding {
 public:
   using RotaryEmbedding::RotaryEmbedding;
@@ -32,8 +29,7 @@ INFINIOPS_INTERNAL void register_lm_native_nvidia_rotary_embedding_0(Registry &r
 #else
   constexpr auto qualification = compat::legacy_interface_only;
 #endif
-  compat::add_overload<RotaryEmbedding, NvidiaRotaryEmbedding, compat::RotaryEmbeddingOverload0>(
-      registry, "RotaryEmbedding", "lm.native.nvidia.rotary_embedding.0", device, 0, qualification);
+  compat::direct::nvidia_rotary_embedding_0<NvidiaRotaryEmbedding>::add(registry, qualification);
 }
 } // namespace sdk
 } // namespace infini::ops

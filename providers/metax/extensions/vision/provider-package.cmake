@@ -7,8 +7,14 @@ if(NOT _metax_vision_compat)
   message(FATAL_ERROR "The MetaX vision extension needs the LM compatibility SDK")
 endif()
 
-set(METAX_VISION_NATIVE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../lm_native/src"
+set(METAX_VISION_NATIVE_ROOT ""
   CACHE PATH "Verified native source root for MetaX vision kernels")
+include("${CMAKE_CURRENT_LIST_DIR}/../../../common/cuda_style/PinnedInputs.cmake")
+if(NOT METAX_VISION_NATIVE_ROOT)
+  set(METAX_VISION_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated/pinned-vision")
+  infiniops_stage_cuda_style_inputs("" "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256"
+    "${METAX_VISION_NATIVE_ROOT}" "MetaX vision")
+endif()
 set(_norm_dir "${METAX_VISION_NATIVE_ROOT}/native/cuda/nvidia/ops/layer_norm")
 function(_metax_vision_read output path digest)
   file(SHA256 "${path}" actual)

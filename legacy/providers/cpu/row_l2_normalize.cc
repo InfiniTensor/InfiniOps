@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "dispatcher.h"
 #include "../../../providers/cpu/native/row_l2_normalize/submission.h"
@@ -51,12 +50,6 @@ private:
   std::size_t bytes_ = 0;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_cpu_row_l2_normalize_0(Registry &registry) {
-  compat::add_overload<RowL2Normalize, CpuRowL2Normalize, compat::RowL2NormalizeOverload0>(
-      registry, "RowL2Normalize", "lm.native.cpu.row_l2_normalize.0", device, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(cpu_row_l2_normalize_0, CpuRowL2Normalize)

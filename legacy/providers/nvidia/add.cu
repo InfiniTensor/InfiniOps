@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "host_range_profiler.h"
 #include "native/cuda/nvidia/caster.cuh"
@@ -49,14 +48,6 @@ INFINIOPS_INTERNAL void execute_native<Add, NvidiaAdd, AddOverload0, true>(
   kernel.run(std::get<0>(args), std::get<1>(args), std::get<2>(args), std::get<3>(args));
 }
 } // namespace compat
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_add_0(Registry &registry) {
-  constexpr auto id = "lm.native.nvidia.add.0";
-  compat::add_overload<Add, NvidiaAdd, compat::AddOverload0>(
-      registry, "Add", id, device, 0, compat::legacy_interface_only);
-  compat::add_overload<Add, NvidiaAdd, compat::AddOverload1>(
-      registry, "Add", id, device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_add_0, NvidiaAdd, compat::AddOverload1)

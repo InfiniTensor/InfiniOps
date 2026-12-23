@@ -1,12 +1,9 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/cpu/native/embedding/submission.h"
 
 namespace infini::ops {
 namespace {
-constexpr auto device = Device::Type::kCpu;
-
 class CpuEmbedding final : public Embedding {
  public:
   CpuEmbedding(Tensor input, Tensor weight, std::optional<std::int64_t> padding,
@@ -40,16 +37,6 @@ class CpuEmbedding final : public Embedding {
   }
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_cpu_embedding_0(Registry &registry) {
-  constexpr auto id = "lm.native.cpu.embedding.0";
-  compat::add_overload<Embedding, CpuEmbedding, compat::EmbeddingOverload0>(
-      registry, "Embedding", id, device, 0, compat::legacy_interface_only);
-  compat::add_overload<Embedding, CpuEmbedding, compat::EmbeddingOverload1>(
-      registry, "Embedding", id, device, 0, compat::legacy_interface_only);
-  compat::add_overload<Embedding, CpuEmbedding, compat::EmbeddingOverload2>(
-      registry, "Embedding", id, device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(cpu_embedding_0, CpuEmbedding, compat::EmbeddingOverload1, compat::EmbeddingOverload2)

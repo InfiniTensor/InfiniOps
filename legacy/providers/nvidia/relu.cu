@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
@@ -24,11 +23,6 @@ private:
   cuda_style::ReluSubmission<Backend, nvidia::PlanMetadata> submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_relu_0(Registry &registry) {
-  compat::add_overload<Relu, NvidiaRelu, compat::ReluOverload0>(
-      registry, "Relu", "lm.native.nvidia.relu.0", device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_relu_0, NvidiaRelu)

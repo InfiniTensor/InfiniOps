@@ -7,8 +7,14 @@ if(NOT _metax_i8_compat)
   message(FATAL_ERROR "The MetaX I8 extension needs the LM compatibility SDK")
 endif()
 
-set(METAX_I8_NATIVE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../lm_native/src"
+set(METAX_I8_NATIVE_ROOT ""
   CACHE PATH "Verified native source root for the shared I8 device code")
+include("${CMAKE_CURRENT_LIST_DIR}/../../../common/cuda_style/PinnedInputs.cmake")
+if(NOT METAX_I8_NATIVE_ROOT)
+  set(METAX_I8_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated/pinned-i8")
+  infiniops_stage_cuda_style_inputs("" "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256"
+    "${METAX_I8_NATIVE_ROOT}" "MetaX i8")
+endif()
 set(_metax_i8_nvidia "${METAX_I8_NATIVE_ROOT}/native/cuda/nvidia/ops")
 include("${CMAKE_CURRENT_LIST_DIR}/../../maca/VerifySDK.cmake")
 infiniops_verify_maca_sdk("${METAX_LINKED_SDK_ROOT}")

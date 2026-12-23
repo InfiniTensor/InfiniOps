@@ -1,0 +1,2 @@
+c96fd4a4d2a4c9976d3128735792084192cbb9d5f698095ec75179b8f386bfb1 native/cuda/nvidia/ops/per_channel_quant_i8/kernel.cu
+d5d0296f12adcc41dbb66d76293a1db3f770855cda4c91dc1e082fa133b5847f native/cuda/nvidia/ops/i8_gemm/kernel.cu

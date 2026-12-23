@@ -18,7 +18,7 @@ if(INFINIOPS_ENABLE_NVIDIA)
   add_executable(infiniops_copy_shared_metadata legacy/tests/test_copy_shared_metadata.cc)
   target_compile_features(infiniops_copy_shared_metadata PRIVATE cxx_std_17)
   target_include_directories(infiniops_copy_shared_metadata PRIVATE
-      providers providers/lm_native/src)
+      providers "${_fixed_source_view}/src")
   target_link_libraries(infiniops_copy_shared_metadata PRIVATE
     infiniops CUDA::cudart CUDA::cuda_driver)
   add_test(NAME copy_shared_metadata_nvidia COMMAND infiniops_copy_shared_metadata)
@@ -65,7 +65,7 @@ if(INFINIOPS_ENABLE_LM_COMPAT)
     ${_protocol_bridges})
   target_include_directories(infiniops_compat_protocol_tests PRIVATE
     "${INFINIOPS_LM_COMPAT_INCLUDE}" "${PROJECT_BINARY_DIR}/generated/include"
-    include "${_legacy_include}" "${PROJECT_SOURCE_DIR}/providers/lm_native/src")
+    include "${_legacy_include}" "${_fixed_source_view}/src")
   target_compile_definitions(infiniops_compat_protocol_tests PRIVATE INFINIOPS_BUILDING_LIBRARY=1 WITH_CPU=1)
   target_compile_features(infiniops_compat_protocol_tests PRIVATE cxx_std_17)
   if(INFINIOPS_ENABLE_NVIDIA)
@@ -110,7 +110,7 @@ if(INFINIOPS_ENABLE_LM_COMPAT)
     src/runtime.cc ${_configuration_bridges})
   target_include_directories(infiniops_legacy_configuration_tests PRIVATE
     "${INFINIOPS_LM_COMPAT_INCLUDE}" "${PROJECT_BINARY_DIR}/generated/include" include "${_legacy_include}"
-    "${PROJECT_SOURCE_DIR}/providers/lm_native/src")
+    "${_fixed_source_view}/src")
   target_compile_definitions(infiniops_legacy_configuration_tests PRIVATE
     INFINIOPS_BUILDING_LIBRARY=1 WITH_CPU=1)
   target_compile_features(infiniops_legacy_configuration_tests PRIVATE cxx_std_17)
@@ -154,8 +154,8 @@ if(INFINIOPS_ENABLE_LM_COMPAT)
     src/runtime.cc ${_fused_bridges})
   target_include_directories(infiniops_legacy_fused_object PRIVATE
     "${INFINIOPS_LM_COMPAT_INCLUDE}" "${PROJECT_BINARY_DIR}/generated/include" include "${_legacy_include}"
-    "${PROJECT_SOURCE_DIR}/providers/lm_native/src"
-    "${PROJECT_SOURCE_DIR}/providers/lm_native"
+    "${_fixed_source_view}/src"
+    "${_fixed_source_view}"
     "${INFINIOPS_LM_RMS_ADAPTER_DIR}")
   target_compile_definitions(infiniops_legacy_fused_object PRIVATE
     INFINIOPS_BUILDING_LIBRARY=1 WITH_CPU=1)
@@ -172,8 +172,8 @@ if(INFINIOPS_ENABLE_LM_COMPAT)
     src/runtime.cc ${_fused_bridges})
   target_include_directories(infiniops_prepared_rms_metadata PRIVATE
     "${INFINIOPS_LM_COMPAT_INCLUDE}" "${PROJECT_BINARY_DIR}/generated/include" include "${_legacy_include}"
-    "${PROJECT_SOURCE_DIR}/providers/lm_native/src"
-    "${PROJECT_SOURCE_DIR}/providers/lm_native"
+    "${_fixed_source_view}/src"
+    "${_fixed_source_view}"
     "${PROJECT_SOURCE_DIR}/legacy/lm/adapters"
     "${INFINIOPS_LM_RMS_ADAPTER_DIR}")
   target_compile_definitions(infiniops_prepared_rms_metadata PRIVATE
@@ -192,6 +192,17 @@ if(INFINIOPS_ENABLE_LM_COMPAT)
   add_executable(infiniops_native_execute_tests legacy/tests/test_native_execute.cc)
   target_link_libraries(infiniops_native_execute_tests PRIVATE InfiniOps::infiniops)
   add_test(NAME pinned_native_execution_overloads COMMAND infiniops_native_execute_tests)
+endif()
+# Standalone Tensor distributions can retain the old public declarations
+# without shipping the frozen LM profile or its complete provider sources.
+if(NOT INFINIOPS_ENABLE_LM_COMPAT)
+  foreach(_module profiles/infini_lm providers/nvidia providers/common/cuda_style
+                  providers/cpu/native legacy/frozen/infiniops-1ca4777)
+    if(NOT IS_DIRECTORY "${PROJECT_SOURCE_DIR}/${_module}")
+      message(STATUS "Skipping fixed LM tests in trimmed source tree (absent: ${_module})")
+      return()
+    endif()
+  endforeach()
 endif()
 add_test(NAME private_copy_adaptation_boundaries COMMAND "${Python3_EXECUTABLE}"
   -B "${PROJECT_SOURCE_DIR}/legacy/tests/test_native_copy_adapter.py")

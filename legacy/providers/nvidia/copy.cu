@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
@@ -39,8 +38,7 @@ INFINIOPS_INTERNAL void register_lm_native_nvidia_copy_0(Registry &registry) {
 #else
   constexpr auto qualification = compat::legacy_interface_only;
 #endif
-  compat::add_overload<Copy, NvidiaCopy, compat::CopyOverload0>(
-      registry, "Copy", "lm.native.nvidia.copy.0", device, 0, qualification);
+  compat::direct::nvidia_copy_0<NvidiaCopy>::add(registry, qualification);
 }
 } // namespace sdk
 } // namespace infini::ops

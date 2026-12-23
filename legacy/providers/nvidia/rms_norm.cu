@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
@@ -61,16 +60,12 @@ INFINIOPS_INTERNAL void execute_native<RmsNorm, NvidiaRmsNorm, RmsNormOverload1,
 
 namespace sdk {
 INFINIOPS_INTERNAL void register_lm_native_nvidia_rms_norm_0(Registry &registry) {
-  constexpr auto id = "lm.native.nvidia.rms_norm.0";
 #if INFINIOPS_NVIDIA_RMS_NORM_FUSED
   constexpr auto qualification = compat::legacy_fused_object;
 #else
   constexpr auto qualification = compat::legacy_interface_only;
 #endif
-  compat::add_overload<RmsNorm, NvidiaRmsNorm, compat::RmsNormOverload0>(
-      registry, "RmsNorm", id, device, 0, qualification);
-  compat::add_overload<RmsNorm, NvidiaRmsNorm, compat::RmsNormOverload1>(
-      registry, "RmsNorm", id, device, 0, qualification);
+  compat::direct::nvidia_rms_norm_0<NvidiaRmsNorm, compat::RmsNormOverload1>::add(registry, qualification);
 }
 } // namespace sdk
 } // namespace infini::ops

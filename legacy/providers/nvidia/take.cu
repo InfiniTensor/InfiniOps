@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/take/submission.h"
 
@@ -29,12 +28,6 @@ public:
   }
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_take_0(Registry &registry) {
-  compat::add_overload<Take, NvidiaTake, compat::TakeOverload0>(
-      registry, "Take", "lm.native.nvidia.take.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_take_0, NvidiaTake)

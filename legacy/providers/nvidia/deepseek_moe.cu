@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cublas/deepseek_moe/engine.h"
 
@@ -49,12 +48,6 @@ private:
   const nvidia_deepseek_moe::Execution execution_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_deepseek_moe_0(Registry &registry) {
-  compat::add_overload<DeepseekMoe, NvidiaDeepseekMoe, compat::DeepseekMoeOverload0>(
-      registry, "DeepseekMoe", "lm.native.nvidia.deepseek_moe.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_deepseek_moe_0, NvidiaDeepseekMoe)

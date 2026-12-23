@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/layer_norm/submission.h"
 
@@ -35,12 +34,6 @@ private:
   nvidia_layer_norm::Submission submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_layer_norm_0(Registry &registry) {
-  compat::add_overload<LayerNorm, NvidiaLayerNorm, compat::LayerNormOverload0>(
-      registry, "LayerNorm", "lm.native.nvidia.layer_norm.0",
-      Device::Type::kNvidia, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_layer_norm_0, NvidiaLayerNorm)

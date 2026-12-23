@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "dispatcher.h"
 #include "../../../providers/cpu/native/separate_table_rope/submission.h"
@@ -27,12 +26,6 @@ class CpuSeparateTableRope final : public SeparateTableRope {
   }
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_cpu_separate_table_rope_0(Registry &registry) {
-  compat::add_overload<SeparateTableRope, CpuSeparateTableRope, compat::SeparateTableRopeOverload0>(
-      registry, "SeparateTableRope", "lm.native.cpu.separate_table_rope.0", device, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(cpu_separate_table_rope_0, CpuSeparateTableRope)

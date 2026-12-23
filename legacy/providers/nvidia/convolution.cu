@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/convolution/submission.h"
 
@@ -27,12 +26,6 @@ private:
   nvidia_convolution::Submission submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_convolution_0(Registry &registry) {
-  compat::add_overload<Convolution, NvidiaConvolution, compat::ConvolutionOverload0>(
-      registry, "Convolution", "lm.native.nvidia.convolution.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_convolution_0, NvidiaConvolution)

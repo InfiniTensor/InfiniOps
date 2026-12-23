@@ -7,8 +7,14 @@ if(NOT _metax_mrope_compat OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   message(FATAL_ERROR "The MetaX MRoPE extension requires the Linux LM compatibility SDK")
 endif()
 
-set(METAX_MROPE_SHARED_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../lm_native/src"
+set(METAX_MROPE_SHARED_ROOT ""
   CACHE PATH "Source root containing the shared MRoPE device implementation")
+include("${CMAKE_CURRENT_LIST_DIR}/../../../common/cuda_style/PinnedInputs.cmake")
+if(NOT METAX_MROPE_SHARED_ROOT)
+  set(METAX_MROPE_SHARED_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated/pinned-mrope")
+  infiniops_stage_cuda_style_inputs("" "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256"
+    "${METAX_MROPE_SHARED_ROOT}" "MetaX mrope")
+endif()
 set(METAX_MROPE_CAST_ROOT "${PILOT_OLD_SOURCE}/src"
   CACHE PATH "Source root containing the pinned MetaX native caster")
 set(_metax_mrope_sources "${CMAKE_CURRENT_BINARY_DIR}/generated/metax-mrope")

@@ -7,8 +7,14 @@ if(NOT _metax_state_compat)
   message(FATAL_ERROR "The MetaX state extension needs the LM compatibility SDK")
 endif()
 
-set(METAX_STATE_NATIVE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../lm_native/src"
+set(METAX_STATE_NATIVE_ROOT ""
   CACHE PATH "Verified native source root for state kernels")
+include("${CMAKE_CURRENT_LIST_DIR}/../../../common/cuda_style/PinnedInputs.cmake")
+if(NOT METAX_STATE_NATIVE_ROOT)
+  set(METAX_STATE_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated/pinned-state")
+  infiniops_stage_cuda_style_inputs("" "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256"
+    "${METAX_STATE_NATIVE_ROOT}" "MetaX state")
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../../maca/VerifySDK.cmake")
 infiniops_verify_maca_sdk("${METAX_LINKED_SDK_ROOT}")
 set(_metax_state_runtime "${METAX_LINKED_SDK_ROOT}/lib/libmcruntime.so")

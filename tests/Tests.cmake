@@ -154,6 +154,11 @@ add_test(NAME sdk_verification_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_verify_sdk.py")
 add_test(NAME provider_package_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_provider_packages.py")
+if(IS_DIRECTORY "${PROJECT_SOURCE_DIR}/providers/common/cuda_style")
+  add_test(NAME provider_pinned_inputs COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_pinned_inputs.py")
+  set_tests_properties(provider_pinned_inputs PROPERTIES ENVIRONMENT "INFINIOPS_TEST_CMAKE=${CMAKE_COMMAND}")
+endif()
 add_test(NAME provider_private_headers COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_provider_private_headers.py")
 add_test(NAME cuda_package_verification_boundaries COMMAND "${Python3_EXECUTABLE}"

@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
@@ -44,13 +43,8 @@ INFINIOPS_INTERNAL void register_lm_native_nvidia_embedding_0(Registry &registry
 #else
   constexpr auto qualification = compat::legacy_interface_only;
 #endif
-  constexpr auto id = "lm.native.nvidia.embedding.0";
-  compat::add_overload<Embedding, NvidiaEmbedding, compat::EmbeddingOverload0>(
-      registry, "Embedding", id, device, 0, qualification);
-  compat::add_overload<Embedding, NvidiaEmbedding, compat::EmbeddingOverload1>(
-      registry, "Embedding", id, device, 0, qualification);
-  compat::add_overload<Embedding, NvidiaEmbedding, compat::EmbeddingOverload2>(
-      registry, "Embedding", id, device, 0, qualification);
+  compat::direct::nvidia_embedding_0<
+      NvidiaEmbedding, compat::EmbeddingOverload1, compat::EmbeddingOverload2>::add(registry, qualification);
 }
 } // namespace sdk
 } // namespace infini::ops

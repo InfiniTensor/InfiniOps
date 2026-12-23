@@ -183,6 +183,7 @@ struct ThrowingMetadata {
   explicit ThrowingMetadata(Contract::Metadata value)
       : value(std::move(value)) {}
   ThrowingMetadata(const ThrowingMetadata &) = default;
+  bool operator==(const ThrowingMetadata &other) const { return value == other.value; }
   ThrowingMetadata(ThrowingMetadata &&other) : value(std::move(other.value)) {
     if (fail_move)
       throw std::runtime_error("member state metadata move sentinel");

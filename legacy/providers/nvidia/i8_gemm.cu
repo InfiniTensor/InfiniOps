@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cublas/i8_gemm/submission.h"
 
@@ -30,12 +29,6 @@ private:
   Submission submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_i8_gemm_0(Registry &registry) {
-  compat::add_overload<I8Gemm, NvidiaI8Gemm, compat::I8GemmOverload0>(
-      registry, "I8Gemm", "lm.native.nvidia.i8_gemm.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_i8_gemm_0, NvidiaI8Gemm)

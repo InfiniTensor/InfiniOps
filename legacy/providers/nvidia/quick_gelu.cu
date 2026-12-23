@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/quick_gelu/submission.h"
 
@@ -29,12 +28,6 @@ private:
   nvidia_quick_gelu::Submission submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_quick_gelu_0(Registry &registry) {
-  compat::add_overload<QuickGelu, NvidiaQuickGelu, compat::QuickGeluOverload0>(
-      registry, "QuickGelu", "lm.native.nvidia.quick_gelu.0",
-      Device::Type::kNvidia, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_quick_gelu_0, NvidiaQuickGelu)

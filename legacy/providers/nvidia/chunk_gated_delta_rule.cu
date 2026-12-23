@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/chunk_gated_delta_rule/engine.h"
 
@@ -44,12 +43,6 @@ private:
   nvidia_chunk_delta::Execution execution_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_chunk_gated_delta_rule_0(Registry &registry) {
-  compat::add_overload<ChunkGatedDeltaRule, NvidiaChunkDelta, compat::ChunkGatedDeltaRuleOverload0>(
-      registry, "ChunkGatedDeltaRule", "lm.native.nvidia.chunk_gated_delta_rule.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_chunk_gated_delta_rule_0, NvidiaChunkDelta)

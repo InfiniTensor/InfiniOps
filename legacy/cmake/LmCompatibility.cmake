@@ -34,25 +34,12 @@ function(infiniops_apply_lm_direct_registrations registration)
       infiniops_replace_legacy_registration(
         "${registration}/register_lm_native_${_device}_${_operator}_${_slot}.${_extension}" "${_adapter}")
 
-      if(_route MATCHES "^(CPU|NVIDIA)_RMS_NORM$")
-        set_source_files_properties("${_adapter}" PROPERTIES
-          COMPILE_DEFINITIONS "INFINIOPS_${_route}_FUSED=$<BOOL:${INFINIOPS_LM_FUSED_RMS}>")
-      elseif(_route STREQUAL "NVIDIA_COPY")
-        set_source_files_properties("${_adapter}" PROPERTIES
-          INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/providers"
-          COMPILE_DEFINITIONS
-          "INFINIOPS_NVIDIA_COPY_FUSED_GRAPH=$<BOOL:${INFINIOPS_LM_FUSED_GRAPH_OBJECTS}>;INFINIOPS_NVIDIA_COPY_SHARED_METADATA=$<BOOL:${INFINIOPS_LM_SHARED_COPY_METADATA}>")
-      elseif(INFINIOPS_LM_FUSED_GRAPH_OBJECTS)
-        if(_operator STREQUAL "flash_attn_with_kvcache")
-          set_source_files_properties("${_adapter}" PROPERTIES
-            COMPILE_DEFINITIONS INFINIOPS_LEGACY_NVIDIA_KV_ATTENTION_FUSED=1)
-        elseif(_route STREQUAL "NVIDIA_SILU")
-          set_source_files_properties("${_adapter}" PROPERTIES
-            COMPILE_DEFINITIONS INFINIOPS_LEGACY_NVIDIA_SILU_FUSED=1)
-        elseif(_route MATCHES "^NVIDIA_(GEMM|ROTARY|EMBEDDING|FUSED_ADD_RMS_NORM)$")
-          set_source_files_properties("${_adapter}" PROPERTIES
-            COMPILE_DEFINITIONS INFINIOPS_${_route}_FUSED_GRAPH=1)
-        endif()
+      set(_key "${_device}_${_operator}")
+      if(_lm_includes_${_key})
+        set_property(SOURCE "${_adapter}" PROPERTY INCLUDE_DIRECTORIES "${_lm_includes_${_key}}")
+      endif()
+      if(_lm_definitions_${_key})
+        set_property(SOURCE "${_adapter}" PROPERTY COMPILE_DEFINITIONS "${_lm_definitions_${_key}}")
       endif()
     endforeach()
   endforeach()
@@ -62,7 +49,7 @@ endfunction()
 # Migration declarations and registration are generated in the build tree.
 # Native sources never bring their former dispatcher into this target.
 function(infiniops_prepare_lm_compat)
-  set(_package "${PROJECT_SOURCE_DIR}/providers/lm_native")
+  set(_package "${_fixed_source_view}")
   set(_compatibility_root "${PROJECT_SOURCE_DIR}/legacy/lm")
   set(_compat "${PROJECT_BINARY_DIR}/generated/compat/include")
   set(_registration "${PROJECT_BINARY_DIR}/generated/lm-native")
@@ -78,12 +65,15 @@ function(infiniops_prepare_lm_compat)
   endif()
   execute_process(COMMAND "${Python3_EXECUTABLE}"
     "${PROJECT_SOURCE_DIR}/tools/verify_native_inputs.py"
+    --stage-from "${PROJECT_SOURCE_DIR}"
     --native "${_package}" --declarations "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
     --lock "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"
     RESULT_VARIABLE _result)
   if(NOT _result EQUAL 0)
     message(FATAL_ERROR "Native/public migration input integrity verification failed")
   endif()
+  file(STRINGS "${_package}/dependencies.txt" _owners ENCODING UTF-8)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_owners})
   set(_compat_response "${PROJECT_BINARY_DIR}/generated/lm-compat.rsp")
   _infiniops_write_generator_response("${_compat_response}"
     --source "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
@@ -188,17 +178,12 @@ function(infiniops_prepare_lm_compat)
     --add-adapter-audit "${_add_adapter}/add-execution-audit.json"
     --rms-adapter-audit "${_rms_adapter}/rms-execution-audit.json"
     --fused-rms "${_fused_rms_enabled}"
-    --fused-graph "${_fused_graph_enabled}"
+    --fused-graph "${_fused_graph_enabled}" ${_lm_storage_args}
     RESULT_VARIABLE _result)
   if(NOT _result EQUAL 0)
     message(FATAL_ERROR "Direct native provider registration generation failed")
   endif()
   include("${_registration}/sources.cmake")
-  if(INFINIOPS_ENABLE_NVIDIA AND NOT INFINIOPS_LM_DIRECT_NVIDIA_COPY)
-    set_source_files_properties("${_registration}/register_lm_native_nvidia_copy_0.cu" PROPERTIES
-      INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/providers"
-      COMPILE_DEFINITIONS "INFINIOPS_NVIDIA_COPY_SHARED_METADATA=$<BOOL:${INFINIOPS_LM_SHARED_COPY_METADATA}>")
-  endif()
   infiniops_apply_lm_direct_registrations("${_registration}")
   set(INFINIOPS_LM_COMPAT_INCLUDE "${_compat}" PARENT_SCOPE)
   set(INFINIOPS_LM_REGISTRATION_SOURCES "${INFINIOPS_LM_REGISTRATION_SOURCES}" PARENT_SCOPE)
@@ -209,8 +194,7 @@ function(infiniops_prepare_lm_compat)
   set(INFINIOPS_LM_PROVIDER_OVERRIDE_AUDIT "${_registration}/provider-overrides-audit.json" PARENT_SCOPE)
   file(GLOB_RECURSE _inputs CONFIGURE_DEPENDS
     "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777/src/*"
-    "${_package}/src/*" "${_package}/scripts/*" "${_package}/patches/*"
-    "${_package}/cmake/*" "${_package}/LICENSES/*" "${_compatibility_root}/adapters/*")
+    "${_compatibility_root}/adapters/*")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_inputs}
     "${_dispatch_generator}" "${_dispatch_profile}"
     ${_contract_files} ${_compatibility_maps}
@@ -229,11 +213,12 @@ function(infiniops_prepare_lm_compat)
 endfunction()
 
 function(infiniops_attach_lm_compat target)
-  set(_package "${PROJECT_SOURCE_DIR}/providers/lm_native")
+  set(_package "${_fixed_source_view}")
   target_sources(${target} PRIVATE ${INFINIOPS_LM_REGISTRATION_SOURCES}
     ${INFINIOPS_LM_COMPAT_BRIDGE_SOURCES} "${INFINIOPS_LM_DISPATCH_SOURCE}")
   target_include_directories(${target} SYSTEM BEFORE PUBLIC
     $<BUILD_INTERFACE:${INFINIOPS_LM_COMPAT_INCLUDE}>)
+  target_include_directories(${target} PRIVATE "${PROJECT_BINARY_DIR}/generated/lm-native")
   target_include_directories(${target} SYSTEM PRIVATE "${_package}/src"
     "${PROJECT_SOURCE_DIR}/legacy/lm" "${_package}" "${PROJECT_SOURCE_DIR}/providers/common"
     "${INFINIOPS_LM_ADD_ADAPTER_DIR}" "${INFINIOPS_LM_RMS_ADAPTER_DIR}")

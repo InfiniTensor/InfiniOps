@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
@@ -35,9 +34,7 @@ INFINIOPS_INTERNAL void register_lm_native_nvidia_fused_add_rms_norm_0(Registry 
 #else
   constexpr auto qualification = compat::legacy_interface_only;
 #endif
-  compat::add_overload<FusedAddRmsNorm, NvidiaFusedAddRmsNorm, compat::FusedAddRmsNormOverload0>(
-      registry, "FusedAddRmsNorm", "lm.native.nvidia.fused_add_rms_norm.0", device, 0,
-      qualification);
+  compat::direct::nvidia_fused_add_rms_norm_0<NvidiaFusedAddRmsNorm>::add(registry, qualification);
 }
 } // namespace sdk
 } // namespace infini::ops

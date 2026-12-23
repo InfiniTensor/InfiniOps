@@ -9,8 +9,14 @@ if(NOT _metax_moe_compat)
   message(FATAL_ERROR "The MetaX MoE extension needs the LM compatibility SDK")
 endif()
 
-set(METAX_MOE_NATIVE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../lm_native/src"
+set(METAX_MOE_NATIVE_ROOT ""
   CACHE PATH "Verified native source root for the shared MoE device kernel")
+include("${CMAKE_CURRENT_LIST_DIR}/../../../common/cuda_style/PinnedInputs.cmake")
+if(NOT METAX_MOE_NATIVE_ROOT)
+  set(METAX_MOE_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated/pinned-moe")
+  infiniops_stage_cuda_style_inputs("" "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256"
+    "${METAX_MOE_NATIVE_ROOT}" "MetaX moe")
+endif()
 set(_alignment_dir "${METAX_MOE_NATIVE_ROOT}/native/cuda/nvidia/ops/moe_align_block_size")
 set(_alignment_kernel "${_alignment_dir}/kernel.cuh")
 include("${CMAKE_CURRENT_LIST_DIR}/../../maca/VerifySDK.cmake")

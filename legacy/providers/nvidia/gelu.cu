@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
@@ -36,11 +35,6 @@ private:
   cuda_style::GeluSubmission<Backend> submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_gelu_0(Registry &registry) {
-  compat::add_overload<Gelu, NvidiaGelu, compat::GeluOverload0>(
-      registry, "Gelu", "lm.native.nvidia.gelu.0", device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_gelu_0, NvidiaGelu)

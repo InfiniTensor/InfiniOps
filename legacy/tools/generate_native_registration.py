@@ -151,6 +151,7 @@ def generate(
     fused_graph=False,
     *,
     compatibility_root=None,
+    object_only_routes=(),
 ):
     if type(fused_rms) is not bool:
         raise ValueError("Fused RMS option must be a boolean")
@@ -175,7 +176,16 @@ def generate(
         raise ValueError("No native providers selected")
     overrides = provider_overrides(manifest_path, manifest, compatibility_root)
 
+    def route_id(provider):
+        return f"{provider['device']}.{provider['operator']}.{provider['slot']}"
+
+    object_only = set(object_only_routes)
+    if not object_only.issubset(map(route_id, chosen)):
+        raise ValueError("Unknown object-only native route")
+
     def fused(provider):
+        if route_id(provider) in object_only:
+            return False
         return (fused_rms and provider["operator"] == "rms_norm") or (
             fused_graph
             and (provider["device"], provider["operator"], provider["slot"])
@@ -232,7 +242,7 @@ def generate(
                 raise ValueError(
                     "Private RmsNorm adaptation requires the unchanged single original slot"
                 )
-    sources, symbols, seen = [], [], set()
+    sources, symbols, direct_routes, seen = [], [], [], set()
     output.mkdir(parents=True, exist_ok=True)
     for provider in chosen:
         op, cls, device, slot, header = (
@@ -251,6 +261,16 @@ def generate(
         if symbol in seen:
             raise ValueError("Duplicate native registration")
         seen.add(symbol)
+        # Direct adapters register only the frozen overloads they implement.
+        # Binding::add would also publish canonical views. Keep the physical
+        # identity here, and leave any extra overloads to the concrete adapter.
+        route = f"{device}_{op}_{slot}"
+        direct_routes.append(
+            f'constexpr char {route}_id[] = "lm.native.{device}.{op}.{slot}";\n'
+            f"template<class Concrete, class... Extra> using {route} = "
+            f"fixed_import::PinnedOverloads<{route}_id, {cls}, Concrete, "
+            f"Device::Type::{DEVICES[device]}, {slot}, {cls}Overload0, Extra...>;"
+        )
         # The fixed NVIDIA recipe instantiated CPU kernels in CUDA dispatch
         # units too. Keep its host frontend; CPU-only builds remain plain C++.
         suffix = ".cu" if "nvidia" in devices else ".cc"
@@ -288,6 +308,16 @@ INFINIOPS_INTERNAL void {symbol}(Registry& registry) {{
         write_changed(output / filename, text)
         sources.append(filename)
         symbols.append(symbol)
+    direct_header = "lm_direct_routes.h"
+    write_changed(
+        output / direct_header,
+        "// Generated from the pinned native source manifest; do not edit.\n"
+        "#pragma once\n"
+        "#include <infini/ops/compat/generated.h>\n"
+        "namespace infini::ops::compat::direct {\nnamespace {\n"
+        + "\n".join(direct_routes)
+        + "\n} // namespace\n} // namespace infini::ops::compat::direct\n",
+    )
     aggregate = "lm_native_registry.cc"
     declarations = "\n".join(
         f"INFINIOPS_INTERNAL void {s}(Registry&);" for s in symbols
@@ -349,7 +379,7 @@ INFINIOPS_INTERNAL void {symbol}(Registry& registry) {{
         "physical_routes_preserved": True,
         "overrides": [value for route, value in sorted(overrides.items()) if route[1] in devices],
     }, indent=2, sort_keys=True) + "\n")
-    expected = set(sources) | {"sources.cmake", storage_audit, override_audit, ".generated-files.json"}
+    expected = set(sources) | {direct_header, "sources.cmake", storage_audit, override_audit, ".generated-files.json"}
     owned = output / ".generated-files.json"
     if owned.exists():
         for name in json.loads(owned.read_text(encoding="utf-8")):
@@ -371,6 +401,7 @@ if __name__ == "__main__":
     parser.add_argument("--rms-adapter-audit", type=Path)
     parser.add_argument("--fused-rms", choices=("ON", "OFF"), default="OFF")
     parser.add_argument("--fused-graph", choices=("ON", "OFF"), default="OFF")
+    parser.add_argument("--object-only-route", action="append", default=[])
     args = parser.parse_args()
     print(
         generate(
@@ -382,5 +413,6 @@ if __name__ == "__main__":
             fused_rms=args.fused_rms == "ON",
             fused_graph=args.fused_graph == "ON",
             compatibility_root=args.compatibility_root,
+            object_only_routes=args.object_only_route,
         )
     )

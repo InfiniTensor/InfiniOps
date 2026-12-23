@@ -8,6 +8,8 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from fixed_inputs import fixed_inputs, has_fixed_profile
 
 
 def module(name):
@@ -151,9 +153,9 @@ class ContractTests(unittest.TestCase):
                                        root / "count.txt", root / "mul.cc"],
             }
             frozen = ROOT / "legacy/frozen/infiniops-1ca4777"
-            inventory = ROOT / "providers/lm_native/source-manifest.json"
-            test_legacy = frozen.is_dir() and inventory.is_file()
+            test_legacy = has_fixed_profile()
             if test_legacy:
+                inventory = fixed_inputs() / "source-manifest.json"
                 commands[ROOT / "legacy/tools/generate_compat.py"] = ["--source", frozen,
                                     "--mapped-inventory", inventory, "--mapping-root", ROOT / "legacy/lm/mappings",
                                     "--output", root / "compat", "--operators", "Add"]
@@ -182,11 +184,11 @@ class ContractTests(unittest.TestCase):
 
     def test_legacy_declaration_fragment_keeps_existing_dispatch(self):
         legacy = ROOT / "legacy"
-        lm_inventory = ROOT / "providers/lm_native/source-manifest.json"
         tensor_dispatch = legacy / "infini_tensor/legacy-dispatch.json"
         tensor_inventory = legacy / "infini_tensor/legacy-inventory.json"
-        if not (lm_inventory.is_file() and tensor_inventory.is_file()):
+        if not (tensor_inventory.is_file() and has_fixed_profile()):
             self.skipTest("requires both legacy source profiles")
+        lm_inventory = fixed_inputs() / "source-manifest.json"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             profile = json.loads(tensor_dispatch.read_text(encoding="utf-8"))

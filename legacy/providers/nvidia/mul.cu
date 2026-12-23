@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
@@ -51,14 +50,6 @@ private:
   std::variant<TensorSubmission, ScalarSubmission> submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_mul_0(Registry &registry) {
-  constexpr auto id = "lm.native.nvidia.mul.0";
-  compat::add_overload<Mul, NvidiaMul, compat::MulOverload0>(
-      registry, "Mul", id, device, 0, compat::legacy_interface_only);
-  compat::add_overload<Mul, NvidiaMul, compat::MulOverload1>(
-      registry, "Mul", id, device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_mul_0, NvidiaMul, compat::MulOverload1)

@@ -12,6 +12,7 @@ option(INFINIOPS_LM_SHARED_COPY_METADATA "Share immutable NVIDIA Copy preparatio
 option(INFINIOPS_LM_FUSED_GRAPH_OBJECTS "Use audited private storage for eight pinned NVIDIA Graph operator routes" ON)
 option(INFINIOPS_LM_USE_MIGRATED_PROVIDERS "Enable all migrated providers for the enabled fixed LM backends" OFF)
 list(APPEND _legacy_contract_profiles infini_lm)
+set(_fixed_source_view "${PROJECT_BINARY_DIR}/generated/fixed-inputs")
 set(_infiniops_profile_rt_revision "cd1d48258f0a6b8d9f66111d5d6cb1664205e78d")
 
 # Each route binds an opt-in switch, a standalone package and one or more
@@ -32,7 +33,7 @@ macro(infiniops_lm_direct_route route package adapter description)
       endif()
       foreach(_unit IN ITEMS ${ARGN})
         list(APPEND _lm_replaced_nvidia_native_sources
-          "${PROJECT_SOURCE_DIR}/providers/lm_native/src/native/cuda/nvidia/${_unit}")
+          "${_fixed_source_view}/src/native/cuda/nvidia/${_unit}")
       endforeach()
     endif()
     list(APPEND _profile_platform_packages "${package}")
@@ -131,6 +132,35 @@ infiniops_lm_direct_route(NVIDIA_FLASHATTENTION nvidia/flashattention/attention
   "flash_attn_varlen_func;flash_attn_with_kvcache" "FlashAttention varlen and KV inference")
 infiniops_lm_direct_route(NVIDIA_W4_MARLIN nvidia/marlin/w4a16
   "w4_marlin_parameters;w4_marlin_repack;w4_marlin_gemm" "Marlin AWQ and GPTQ W4A16")
+
+# Only this profile owns the compile policy of the fixed adapters. An
+# implementation selected by another consumer keeps its normal build flags.
+set(_lm_definitions_cpu_rms_norm "INFINIOPS_CPU_RMS_NORM_FUSED=$<BOOL:${INFINIOPS_LM_FUSED_RMS}>")
+set(_lm_definitions_nvidia_rms_norm "INFINIOPS_NVIDIA_RMS_NORM_FUSED=$<BOOL:${INFINIOPS_LM_FUSED_RMS}>")
+set(_lm_includes_nvidia_copy "${PROJECT_SOURCE_DIR}/providers")
+set(_lm_definitions_nvidia_copy
+  "INFINIOPS_NVIDIA_COPY_FUSED_GRAPH=$<BOOL:${INFINIOPS_LM_FUSED_GRAPH_OBJECTS}>"
+  "INFINIOPS_NVIDIA_COPY_SHARED_METADATA=$<BOOL:${INFINIOPS_LM_SHARED_COPY_METADATA}>")
+if(INFINIOPS_LM_FUSED_GRAPH_OBJECTS)
+  set(_lm_definitions_nvidia_flash_attn_with_kvcache INFINIOPS_LEGACY_NVIDIA_KV_ATTENTION_FUSED=1)
+  set(_lm_definitions_nvidia_silu_and_mul INFINIOPS_LEGACY_NVIDIA_SILU_FUSED=1)
+  foreach(_route GEMM ROTARY EMBEDDING FUSED_ADD_RMS_NORM)
+    if(INFINIOPS_LM_DIRECT_NVIDIA_${_route})
+      set(_op "${_lm_direct_adapter_NVIDIA_${_route}}")
+      set(_lm_definitions_nvidia_${_op} INFINIOPS_NVIDIA_${_route}_FUSED_GRAPH=1)
+    endif()
+  endforeach()
+endif()
+set(_lm_storage_args)
+if(INFINIOPS_LM_DIRECT_NVIDIA_KV_WRITE)
+  # The replacement is capture-safe but deliberately has no fused Make factory.
+  list(APPEND _lm_storage_args --object-only-route nvidia.reshape_and_cache_flash.0)
+endif()
+if(INFINIOPS_ENABLE_NVIDIA AND NOT INFINIOPS_LM_DIRECT_NVIDIA_COPY)
+  set_source_files_properties("${PROJECT_BINARY_DIR}/generated/lm-native/register_lm_native_nvidia_copy_0.cu" PROPERTIES
+    INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/providers"
+    COMPILE_DEFINITIONS "INFINIOPS_NVIDIA_COPY_SHARED_METADATA=$<BOOL:${INFINIOPS_LM_SHARED_COPY_METADATA}>")
+endif()
 
 if(INFINIOPS_ENABLE_NVIDIA)
   set(_profile_cuda_runtime nvidia)

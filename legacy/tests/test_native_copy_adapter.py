@@ -5,11 +5,13 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from fixed_inputs import fixed_inputs
 sys.path.insert(0, str(ROOT / "tools"))
 # The private generator is tested from its owning source directory.
 import prepare_native_copy as module  # noqa: E402
 
-NATIVE = ROOT / "providers/lm_native"
+NATIVE = fixed_inputs()
 DECL = ROOT / "legacy/frozen/infiniops-1ca4777"
 LOCK = ROOT / "profiles/infini_lm/inputs/stack.lock.json"
 RECIPE = ROOT / "legacy/lm/adapters/copy/recipe.json"

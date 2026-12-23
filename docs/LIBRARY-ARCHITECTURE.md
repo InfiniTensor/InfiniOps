@@ -337,8 +337,8 @@ Attention 兼容配方选择共享掩码时加入。纯现代构建能够物理�
 Tril。严格双接口配方只加入 Add、RMSNorm 的旧适配。静态 Attention 扩展配方
 在明确启用后才加入 Triu、Tril 的旧适配。每个注册入口只出现一次。
 
-NVIDIA 源码包按各自的固定清单校验内核字节。默认从仓库的
-`providers/lm_native` 读取镜像输入，并暂存到构建目录。裁剪源码树可以用各包的
+NVIDIA 源码包按各自的固定清单校验内核字节。默认根据
+`providers/common/pinned/1ca4777.inputs` 从标准包读取对应源码，只暂存本包锁定的输入。裁剪源码树可以用各包的
 `INFINIOPS_NVIDIA_*_PINNED_OPS` 变量提供独立副本，校验规则相同。
 例如，NVIDIA 融合 SiLU 可以单独选择 `nvidia/cuda/silu_and_mul`，
 其镜像覆盖变量为 `INFINIOPS_NVIDIA_SILU_PINNED_OPS`。包用 NVCC 编译与沐曦、
@@ -548,8 +548,19 @@ bias 的卷积及多输出，索引算子验证值与索引的 dtype 约束。�
 检查和失败语义。兼容声明、旧 Dispatcher 和固定原生对象注册生成器归入
 `legacy/tools/`。专项测试跟随 `legacy/tests/`，公共语义用例留在 `suites/`。
 固定 LM 的旧签名适配、资格检查、覆盖清单和生成配方归 `legacy/lm/adapters/`。
-原生输入校验继续读取 `providers/lm_native/` 的冻结清单。兼容生成器显式接收这两处
-输入，跨平台共享头由私有构建依赖提供，独立的现代 provider 不依赖该适配目录。
+固定来源按算子包归属，`pinned/` 中保留与冻结实现有差异的旧变体。需单独编译的冻结
+翻译单元用 `.in` 后缀避免包自动发现时重复编译。原始来源名与现路径的对应关系分为
+共享输入和 `profiles/infini_lm/inputs/compatibility.inputs` 两组，后者仅供兼容配方使用。
+配置时按原 stack.lock.json 核对字节，按冻结声明与类型特化推导能力和注册槽位，
+在构建目录生成固定包含路径和清单，清单必须与原 Graph 审计摘要完全相符。
+直接适配器从生成头取得原设备、ID、首个重载和槽位，额外重载和特殊对象协议显式保留。
+普通新增算子不登记这些固定输入。独立现代包不读取兼容目录。
+沐曦扩展和 NVIDIA 同时使用的固定设备代码归入对应的 `common/cuda_style/<算子>/pinned`。
+旧构建目录可能缓存已移走的源根。建议使用新构建目录。若需复用旧目录，只清除
+仍指向旧默认值的 `METAX_{I8,MOE,STATE,VISION}_NATIVE_ROOT`、
+`METAX_{MROPE,RESIZE}_SHARED_ROOT` 缓存项后重新配置，保留显式指定的外部源。
+旧对象是否启用融合存储按最终适配器记录。直连 KV 写入保留独立存储，
+不占用融合工厂名额，捕获资格按原对象的 `capture_safe()` 判断。
 迁移前后的固定 LM CPU 与 NVIDIA 注册生成物保持一致。CPU 双接口配方通过 37 项
 CTest，独立安装消费者复跑 13 个固定 LM CPU 算子。裁去 `legacy/`、发行配方及未选
 平台目录的现代 SDK，安装后通过池化和归一化的 3 套共享测试，共 16 个用例。

@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/argmax/submission.h"
 
@@ -35,11 +34,6 @@ private:
   nvidia::ArgmaxSubmission submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_argmax_0(Registry &registry) {
-  compat::add_overload<Argmax, NvidiaArgmax, compat::ArgmaxOverload0>(
-      registry, "Argmax", "lm.native.nvidia.argmax.0", device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_argmax_0, NvidiaArgmax)

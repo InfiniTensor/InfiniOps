@@ -7,9 +7,12 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from fixed_inputs import fixed_inputs
 
 
 def module(name):
@@ -24,7 +27,7 @@ class LegacyFusedRegistrationTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.manifest = ROOT / "providers/lm_native/source-manifest.json"
+        self.manifest = fixed_inputs() / "source-manifest.json"
         name = "generate_native_registration"
         spec = importlib.util.spec_from_file_location(
             name, ROOT / "legacy/tools" / (name + ".py")
@@ -44,32 +47,60 @@ class LegacyFusedRegistrationTests(unittest.TestCase):
             p.name: p.read_bytes() for p in self.output.glob("register_lm_native_*")
         }
 
-    def test_direct_nvidia_adapters_preserve_generated_physical_id_and_slot(self):
-        self.generate(False, devices=("nvidia",))
-        adapters = sorted((ROOT / "legacy/providers/nvidia").glob("*.cu"))
-        self.assertTrue(adapters)
-        for adapter in adapters:
-            with self.subTest(adapter=adapter.name):
+    def test_direct_adapters_preserve_generated_physical_id_and_slot(self):
+        self.generate(False)
+        aliases = (self.output / "lm_direct_routes.h").read_text()
+        # Five CPU files also build in the standalone Tensor profile without
+        # the LM generator. They keep a local fixed-import declaration.
+        standalone = {"add", "cat", "relu", "rms_norm", "silu"}
+        manifest = json.loads(self.manifest.read_text())
+        self.assertEqual(len(manifest["providers"]), 64)
+        for item in manifest["providers"]:
+            device, op, slot, cls = (item[k] for k in ("device", "operator", "slot", "cpp_name"))
+            with self.subTest(device=device, op=op):
+                route = f"{device}_{op}_{slot}"
+                symbol = f"register_lm_native_{route}"
+                physical_id = f'"lm.native.{device}.{op}.{slot}"'
+                device_type = {"cpu": "kCpu", "nvidia": "kNvidia"}[device]
+                generated = (self.output / (symbol + ".cu")).read_text()
+                self.assertIn(f"registry, {physical_id}, Device::Type::{device_type}, {slot},", generated)
+                suffix = ".cu" if device == "nvidia" else ".cc"
+                adapter = ROOT / "legacy/providers" / device / (op + suffix)
                 source = adapter.read_text(encoding="utf-8")
-                entry = re.search(r"\bvoid (register_lm_native_nvidia_\w+)\(Registry &registry\)", source)
-                self.assertIsNotNone(entry)
-                generated = (self.output / (entry[1] + ".cu")).read_text(encoding="utf-8")
-                expected = re.search(r'registry,\s*"([^"]+)",\s*Device::Type::kNvidia,\s*(\d+)', generated)
-                self.assertIsNotNone(expected)
-
-                # Inspect the actual arguments to each registration, including local ID constants.
-                # Both call chains append the hash of the selected legacy overload in add_overload.
-                body = source[entry.end():]
-                constants = dict(re.findall(r'constexpr auto (\w+)\s*=\s*"([^"]+)";', body))
-                calls = re.findall(
-                    r'\bregistry,\s*"[^"]+",\s*("[^"]+"|\w+),\s*(?:Device::Type::kNvidia|device),\s*(\d+),',
-                    body,
+                if device == "cpu" and op in standalone:
+                    self.assertIn(f"void {symbol}(", source)
+                    self.assertIn(f"id[] = {physical_id}", source)
+                    self.assertNotIn("direct_registration.h", source)
+                    continue
+                self.assertIn(f'char {route}_id[] = {physical_id};', aliases)
+                self.assertIn(
+                    f"using {route} = fixed_import::PinnedOverloads<{route}_id, {cls}, Concrete, "
+                    f"Device::Type::{device_type}, {slot}, {cls}Overload0, Extra...>;",
+                    aliases,
                 )
-                self.assertGreater(len(calls), 0)
-                self.assertEqual(len(calls), body.count("compat::add_overload<"))
-                for id_argument, slot in calls:
-                    actual_id = id_argument.strip('"') if id_argument.startswith('"') else constants[id_argument]
-                    self.assertEqual((actual_id, slot), expected.groups())
+                declarations = re.findall(r"INFINIOPS_LEGACY_DIRECT\((\w+),", source)
+                if not declarations:
+                    self.assertIn(f"void {symbol}(", source)
+                    declarations = re.findall(r"compat::direct::(\w+)<", source)
+                self.assertEqual(declarations, [route])
+                self.assertNotIn("compat::add_overload<", source)
+                # Freeze the direct surface independently of generated aliases.
+                # Mul spans two mappings and NVIDIA Fill accepts scalar only.
+                extra = {"add": 1, "embedding": 2, "flash_attn_varlen_func": 1,
+                         "flash_attn_with_kvcache": 2, "gemm": 1, "mul": 1,
+                         "rms_norm": 1, "fill": int(device == "cpu")}
+                self.assertEqual(re.findall(r"compat::(\w+Overload\d+)", source),
+                                 [f"{cls}Overload{i+1}" for i in range(extra.get(op, 0))])
+
+    def test_object_only_adapter_cannot_claim_fused_factory(self):
+        route = "nvidia.reshape_and_cache_flash.0"
+        self.generate(False, fused_graph=True, object_only_routes=[route])
+        audit = json.loads((self.output / "legacy-object-storage-audit.json").read_text())
+        ids = [item["physical_provider_id"] for item in audit["qualified_factory_routes"]]
+        self.assertEqual(len(ids), 7)
+        self.assertNotIn("lm.native." + route, ids)
+        with self.assertRaisesRegex(ValueError, "Unknown object-only"):
+            self.generate(False, object_only_routes=[route + "1"])
 
     def test_only_two_physical_routes_change_and_unchanged_files_keep_mtime(self):
         self.assertEqual(self.generate(False), 64)
@@ -183,7 +214,7 @@ class LegacyFusedRegistrationTests(unittest.TestCase):
     def test_borrowed_execution_and_storage_are_independent(self):
         output = self.root / "rms"
         module("prepare_native_rms").prepare(
-            ROOT / "providers/lm_native",
+            fixed_inputs(),
             ROOT / "legacy/frozen/infiniops-1ca4777",
             ROOT / "profiles/infini_lm/inputs/stack.lock.json",
             ROOT / "legacy/lm/adapters/rms_norm/recipe.json",

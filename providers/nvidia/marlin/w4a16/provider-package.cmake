@@ -2,11 +2,12 @@ if(NOT InfiniRT_WITH_NVIDIA)
   message(FATAL_ERROR "W4 Marlin requires the NVIDIA InfiniRT SDK")
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/../cmake/MarlinSource.cmake")
+get_filename_component(_marlin_source_module "${CMAKE_CURRENT_LIST_DIR}/../cmake/MarlinSource.cmake" ABSOLUTE)
+include("${_marlin_source_module}")
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 find_program(_marlin_patch NAMES patch REQUIRED)
-set(_marlin_prepare "${CMAKE_CURRENT_LIST_DIR}/../scripts/prepare_marlin.py")
-set(_marlin_adaptation "${CMAKE_CURRENT_LIST_DIR}/../patches/marlin/w4a16.patch")
+get_filename_component(_marlin_prepare "${CMAKE_CURRENT_LIST_DIR}/../scripts/prepare_marlin.py" ABSOLUTE)
+get_filename_component(_marlin_adaptation "${CMAKE_CURRENT_LIST_DIR}/../patches/marlin/w4a16.patch" ABSOLUTE)
 set(_marlin_prepared "${CMAKE_CURRENT_BINARY_DIR}/nvidia-marlin-w4a16")
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_marlin_prepare}"
   --source-dir "${vllm_marlin_SOURCE_DIR}" --output "${_marlin_prepared}"

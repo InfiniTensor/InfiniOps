@@ -1,12 +1,9 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/cast/submission.h"
 
 namespace infini::ops {
 namespace {
-constexpr auto device = Device::Type::kNvidia;
-
 class NvidiaCast final : public Cast {
 public:
   static bool supports(const Tensor &input, const Tensor &out) {
@@ -35,11 +32,6 @@ private:
   Device device_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_cast_0(Registry &registry) {
-  compat::add_overload<Cast, NvidiaCast, compat::CastOverload0>(
-      registry, "Cast", "lm.native.nvidia.cast.0", device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_cast_0, NvidiaCast)

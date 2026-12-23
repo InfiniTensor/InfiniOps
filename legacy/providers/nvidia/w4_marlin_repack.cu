@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/marlin/w4a16/submission.h"
 
@@ -21,12 +20,6 @@ class NvidiaMarlinRepack final : public W4MarlinRepack {
   nvidia_marlin::Repack submission_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_nvidia_w4_marlin_repack_0(Registry &registry) {
-  compat::add_overload<W4MarlinRepack, NvidiaMarlinRepack, compat::W4MarlinRepackOverload0>(
-      registry, "W4MarlinRepack", "lm.native.nvidia.w4_marlin_repack.0", Device::Type::kNvidia, 0,
-      compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(nvidia_w4_marlin_repack_0, NvidiaMarlinRepack)

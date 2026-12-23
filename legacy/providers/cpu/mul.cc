@@ -1,5 +1,4 @@
-#include <infini/ops/compat/generated.h>
-#include <infini/ops/compat/provider.h>
+#include "../../common/direct_registration.h"
 
 #include "../../../providers/cpu/native/mul/submission.h"
 
@@ -32,15 +31,6 @@ class CpuMul final : public Mul {
   std::optional<cpu::ScalarMul> scalar_;
 };
 } // namespace
-
-namespace sdk {
-INFINIOPS_INTERNAL void register_lm_native_cpu_mul_0(Registry &registry) {
-  constexpr auto id = "lm.native.cpu.mul.0";
-  constexpr auto device = Device::Type::kCpu;
-  compat::add_overload<Mul, CpuMul, compat::MulOverload0>(
-      registry, "Mul", id, device, 0, compat::legacy_interface_only);
-  compat::add_overload<Mul, CpuMul, compat::MulOverload1>(
-      registry, "Mul", id, device, 0, compat::legacy_interface_only);
-}
-} // namespace sdk
 } // namespace infini::ops
+
+INFINIOPS_LEGACY_DIRECT(cpu_mul_0, CpuMul, compat::MulOverload1)
