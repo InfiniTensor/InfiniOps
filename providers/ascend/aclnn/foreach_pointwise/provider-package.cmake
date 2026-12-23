@@ -16,8 +16,8 @@ if(INFINIOPS_ASCEND_FOREACH_OPTIMIZER)
   if(NOT INFINIOPS_ASCEND_FOREACH_POINTWISE)
     message(FATAL_ERROR "Ascend foreach optimizer requires the qualified pointwise package")
   endif()
-  # Export the full optimizer contract group. No batched div or addcdiv
-  # implementation is registered until the CANN quotient path qualifies.
+  # Export the full optimizer contract group. For strict FP32 division, select
+  # ascend/ascendc/foreach_quotient separately from these ACLNN kernels.
   list(APPEND _foreach_optimizer_contracts
     arithmetic/foreach_lerp_scalar
     arithmetic/foreach_addcmul_scalar
