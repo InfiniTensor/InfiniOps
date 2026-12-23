@@ -91,7 +91,9 @@ class ProviderPackageTests(unittest.TestCase):
                 (folder / "main.cc").write_text("int main() {}\n")
                 (folder / "CMakeLists.txt").write_text(
                     f"add_executable({name} main.cc)\ninfiniops_attach_provider(TARGET {name} ROOT ../{path})\n"
-                    + ("infiniops_attach_provider(TARGET check ROOT ../pkg)\n" if name == "check" else ""))
+                    "if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.19 AND TARGET check)\n"
+                    "  infiniops_attach_provider(TARGET check ROOT ../pkg)\n"
+                    "endif()\n")
             build = root / "build"
             self.command(self.configure_command(root, build))
             for name in ("app", "check"):
