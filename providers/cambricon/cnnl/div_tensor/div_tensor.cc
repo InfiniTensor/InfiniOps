@@ -19,6 +19,12 @@ struct DeleteDiv {
 using DivDescriptor = std::unique_ptr<std::remove_pointer_t<cnnlDivDescriptor_t>, DeleteDiv>;
 
 cnnl::Descriptor descriptor(const Tensor &t) {
+  // CNNL descriptors require a positive rank. A dense scalar and a single
+  // element vector are identical for pointwise division and broadcasting.
+  if (!t.ndim()) {
+    const int64_t one = 1;
+    return cnnl::create_descriptor<true>(t.dtype(), 1, &one, &one);
+  }
   const std::vector<int64_t> shape(t.shape().begin(), t.shape().end());
   const std::vector<int64_t> strides(t.strides().begin(), t.strides().end());
   return cnnl::create_descriptor<true>(t.dtype(), static_cast<int>(t.ndim()), shape.data(), strides.data());
@@ -85,10 +91,10 @@ Support supports_div(const Context &ctx, const Contract::Args &a, const Contract
     return Support::No("CNNL Div requires the current device");
   for (const auto *t : {&a.input, &a.other, &a.out}) {
     std::size_t n = 0;
-    if (t->dtype() != DataType::kFloat32 || !t->IsContiguous() || !t->ndim() ||
+    if (t->dtype() != DataType::kFloat32 || !t->IsContiguous() ||
         t->ndim() > 4 || !rules::unary_detail::element_count(*t, n) || !n ||
         n > std::numeric_limits<int>::max())
-      return Support::No("CNNL Div requires nonempty contiguous FP32 rank 1-4 with int32 indexing");
+      return Support::No("CNNL Div requires nonempty contiguous FP32 rank 0-4 with int32 indexing");
   }
   return Support::Yes();
 }

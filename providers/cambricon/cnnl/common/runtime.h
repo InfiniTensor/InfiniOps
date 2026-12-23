@@ -34,6 +34,7 @@ inline cnnlDataType_t data_type(DataType dtype) {
   switch (dtype) {
   case DataType::kInt8: return CNNL_DTYPE_INT8;
   case DataType::kUInt8: return CNNL_DTYPE_UINT8;
+  case DataType::kBool: return CNNL_DTYPE_BOOL;
   case DataType::kInt32: return CNNL_DTYPE_INT32;
   case DataType::kInt64: return CNNL_DTYPE_INT64;
   case DataType::kFloat16: return CNNL_DTYPE_HALF;

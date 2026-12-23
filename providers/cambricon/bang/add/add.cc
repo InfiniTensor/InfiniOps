@@ -1,5 +1,8 @@
 #include <infini/ops/contracts/add_v2.h>
 
+#include <cstdint>
+#include <stdexcept>
+
 #include "../common/binary_geometry.h"
 #include "../../cnnl/common/pointwise.h"
 #include "submission.h"
@@ -22,12 +25,13 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   case DataType::kInt64:
     if (!context.stream)
       return Support::No("Cambricon int64 Add requires a valid queue");
-    if (attrs.alpha == 1.0 && args.input.numel() == 1 &&
-        args.other.numel() == 1 && args.out.numel() == 1 &&
+    if (attrs.alpha == 1.0 && args.out.numel() <= 0x0fffffffu &&
+        (args.input.numel() == 1 || args.input.numel() == args.out.numel()) &&
+        (args.other.numel() == 1 || args.other.numel() == args.out.numel()) &&
         args.input.IsContiguous() && args.other.IsContiguous() &&
         args.out.IsContiguous())
       return Support::Yes();
-    return Support::No("Cambricon int64 Add supports contiguous single-element tensors with alpha=1");
+    return Support::No("Cambricon int64 Add requires contiguous dense or scalar inputs with alpha=1");
   default:
     return Support::No("Cambricon BANG Add does not support this dtype");
   }
@@ -46,8 +50,19 @@ public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
     if (args.out.dtype() == DataType::kInt64) {
-      launch_cambricon_add_int64_scalar(
+      if (!args.out.numel()) return;
+      // Recheck live pointers on plan rebind. A broadcast operand must not
+      // alias the destination, which may be written concurrently by tiles.
+      const auto dst = reinterpret_cast<std::uintptr_t>(args.out.data());
+      for (const auto *a : {&args.input, &args.other}) {
+        const auto src = reinterpret_cast<std::uintptr_t>(a->data());
+        if (src == dst && a->numel() == args.out.numel()) continue;
+        if (src < dst ? dst - src < a->numel() * 8 : src - dst < args.out.numel() * 8)
+          throw std::invalid_argument("Cambricon int64 Add partial/broadcast alias");
+      }
+      launch_cambricon_add_int64(
           args.input.data(), args.other.data(), const_cast<void *>(args.out.data()),
+          static_cast<int>(args.out.numel()), args.input.numel() == 1, args.other.numel() == 1,
           static_cast<cnrtQueue_t>(context.stream));
       return;
     }

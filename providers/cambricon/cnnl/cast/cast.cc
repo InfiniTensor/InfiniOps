@@ -19,12 +19,19 @@ struct Conversion {
 };
 
 constexpr Conversion conversions[] = {
+    {Type::kInt64, Type::kFloat32, CNNL_CAST_INT64_TO_FLOAT},
+    {Type::kInt32, Type::kBool, CNNL_CAST_INT32_TO_BOOL},
+    {Type::kInt64, Type::kBool, CNNL_CAST_INT64_TO_BOOL},
+    {Type::kBool, Type::kInt64, CNNL_CAST_BOOL_TO_INT64},
+    {Type::kBool, Type::kInt32, CNNL_CAST_BOOL_TO_INT32},
     {Type::kFloat32, Type::kFloat16, CNNL_CAST_FLOAT_TO_HALF},
     {Type::kFloat32, Type::kBFloat16, CNNL_CAST_FLOAT_TO_BFLOAT16},
     {Type::kFloat16, Type::kFloat32, CNNL_CAST_HALF_TO_FLOAT},
     {Type::kFloat16, Type::kBFloat16, CNNL_CAST_HALF_TO_BFLOAT16},
     {Type::kBFloat16, Type::kFloat32, CNNL_CAST_BFLOAT16_TO_FLOAT},
     {Type::kBFloat16, Type::kFloat16, CNNL_CAST_BFLOAT16_TO_HALF},
+    {Type::kBool, Type::kFloat32, CNNL_CAST_BOOL_TO_FLOAT},
+    {Type::kInt32, Type::kFloat32, CNNL_CAST_INT32_TO_FLOAT},
     {Type::kInt32, Type::kInt64, CNNL_CAST_INT32_TO_INT64},
     {Type::kInt64, Type::kInt32, CNNL_CAST_INT64_TO_INT32},
 };

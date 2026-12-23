@@ -5,9 +5,10 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 extern "C" void cam_cat_copy_rows(cnrtQueue_t, const char*, char*,
-                                  std::size_t, std::size_t, std::size_t);
+                                  std::size_t, std::size_t, std::size_t, std::size_t);
 
 namespace {
 using namespace infini::ops;
@@ -15,7 +16,31 @@ using Contract = contracts::Cat;
 namespace rt = infini::rt::runtime;
 constexpr auto device = Device::Type::kCambricon;
 
-Support supports(const Context& context, const Contract::Args& args, const Contract::Attrs&) {
+// Cat's contract validates rank, axis, strides and the addressable byte span.
+// Flatten the prefix only if each successive row starts one fixed pitch later.
+// Return zero for an unsupported nonempty view. data() already includes its offset.
+std::size_t input_pitch(const Tensor& input, int64_t dim) {
+  if (!input.numel()) return 0;
+  const auto rank = static_cast<int64_t>(input.ndim());
+  const auto axis = dim < 0 ? dim + rank : dim;
+  std::size_t expected = 1, pitch = 0;
+  for (auto i = rank; i-- > 0;) {
+    const auto extent = input.size(i);
+    if (extent == 1) continue;
+    const auto stride = static_cast<std::size_t>(input.stride(i));
+    if (i < axis && !pitch) {
+      if (stride < expected) return 0;
+      pitch = stride;
+    } else if (stride != expected) {
+      return 0;
+    }
+    if (stride > std::numeric_limits<std::size_t>::max() / extent) return 0;
+    expected = stride * extent;
+  }
+  return (pitch ? pitch : expected) * input.element_size();
+}
+
+Support supports(const Context& context, const Contract::Args& args, const Contract::Attrs& attrs) {
   if (context.device.type() != device || !context.stream || args.out.device() != context.device ||
       !args.out.IsContiguous())
     return Support::No("Cambricon Cat requires a stream and contiguous output on its device");
@@ -26,15 +51,21 @@ Support supports(const Context& context, const Contract::Args& args, const Contr
   if (!width || args.out.numel() > std::numeric_limits<std::size_t>::max() / width)
     return Support::No("Cambricon Cat output byte size overflows");
   for (const auto& input : args.inputs) {
-    if (input.device() != context.device || !input.IsContiguous() ||
-        input.numel() > std::numeric_limits<std::size_t>::max() / width)
-      return Support::No("Cambricon Cat requires contiguous inputs on its device");
+    if (input.device() != context.device || (input.numel() && !input_pitch(input, attrs.dim)))
+      return Support::No("Cambricon Cat requires dense rows with a uniform non-overlapping pitch on its device");
   }
   return Support::Yes();
 }
 
 class Plan final : public sdk::Kernel<Contract> {
+  std::vector<std::size_t> pitches_;
+
  public:
+  Plan(const Contract::Args& args, const Contract::Attrs& attrs) {
+    pitches_.reserve(args.inputs.size());
+    for (const auto& input : args.inputs) pitches_.push_back(input_pitch(input, attrs.dim));
+  }
+
   void execute(const Context& context, const Contract::Args& args, const Contract::Attrs& attrs) override {
     if (!args.out.numel()) return;
     const auto rank = static_cast<int64_t>(args.out.ndim());
@@ -45,7 +76,8 @@ class Plan final : public sdk::Kernel<Contract> {
     const auto output_pitch = (args.out.numel() / outer) * element_size;
     auto* output = static_cast<char*>(const_cast<void*>(args.out.data()));
     std::size_t offset = 0;
-    for (const auto& input : args.inputs) {
+    for (std::size_t i = 0; i < args.inputs.size(); ++i) {
+      const auto& input = args.inputs[i];
       if (!input.numel()) continue;
       const auto bytes = (input.numel() / outer) * element_size;
       const auto* source = static_cast<const char*>(input.data());
@@ -55,7 +87,7 @@ class Plan final : public sdk::Kernel<Contract> {
           throw std::runtime_error("Cambricon Cat device copy failed");
       } else {
         cam_cat_copy_rows(static_cast<cnrtQueue_t>(context.stream), source, output + offset,
-                          bytes, output_pitch, outer);
+                          bytes, pitches_[i], output_pitch, outer);
         if (cnrtGetLastError() != cnrtSuccess)
           throw std::runtime_error("Cambricon Cat pitched copy launch failed");
       }
@@ -67,8 +99,8 @@ class Plan final : public sdk::Kernel<Contract> {
 void register_provider(sdk::Registry& registry) {
   const auto id = std::string("cambricon.bang.cat:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
-      [](const Context&, const Contract::Args&, const Contract::Attrs&) {
-        return std::make_unique<Plan>();
+      [](const Context&, const Contract::Args& args, const Contract::Attrs& attrs) {
+        return std::make_unique<Plan>(args, attrs);
       }, device});
   registry.set_default<Contract>(device, id);
 }

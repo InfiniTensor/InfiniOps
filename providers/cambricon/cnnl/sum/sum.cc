@@ -1,59 +1,155 @@
 #include <infini/ops/contracts/sum.h>
 #include "../common/runtime.h"
+#include "../common/workspace.h"
+
+#include <algorithm>
+#include <array>
 #include <climits>
+#include <limits>
+#include <memory>
+#include <type_traits>
 
 namespace {
 using namespace infini::ops;
 using namespace cambricon;
 using Contract = contracts::Sum;
 constexpr auto device = Device::Type::kCambricon;
+
+bool single_axis(const Tensor &input, const Contract::Attrs &attrs, std::size_t &axis) {
+  return attrs.dim && attrs.dim->size() == 1 &&
+         rules::reduction_detail::axis_index(input, attrs.dim->front(), axis);
+}
+
+Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+  const auto &x = a.input;
+  if (ctx.device.type() != device || x.device() != ctx.device || a.out.device() != ctx.device ||
+      !ctx.stream)
+    return Support::No("CNNL Sum requires an explicit stream on its device");
+  std::size_t axis = 0, elements = 0;
+  if (!single_axis(x, attrs, axis))
+    return Support::No("CNNL Sum requires one reduction axis");
+  if ((x.dtype() != DataType::kFloat32 && x.dtype() != DataType::kBFloat16) ||
+      !rules::unary_detail::element_count(x, elements) || !elements ||
+      elements > INT_MAX || !a.out.IsContiguous())
+    return Support::No("CNNL Sum requires nonempty FP32/BF16, contiguous output and int32 indexing");
+  if (!x.IsContiguous()) {
+    std::size_t span = 0;
+    if (x.ndim() > CNNL_DIM_MAX || !rules::unary_detail::nonoverlapping(x) ||
+        !rules::unary_detail::byte_span(x, span) || span / x.element_size() > INT_MAX)
+      return Support::No("CNNL Sum requires nonoverlapping input within CNNL rank and index limits");
+  }
+  int ordinal = -1;
+  cnnl::check<true>(cnrtGetDevice(&ordinal) == cnrtSuccess, "cnrtGetDevice");
+  if (ordinal < 0 || static_cast<std::size_t>(ordinal) != ctx.device.index())
+    return Support::No("CNNL Sum requires its owning current device");
+  return Support::Yes();
+}
+
+struct ReduceDeleter {
+  void operator()(cnnlReduceDescriptor_t desc) const noexcept { (void)cnnlDestroyReduceDescriptor(desc); }
+};
+
 class SumKernel final : public sdk::Kernel<Contract> {
 public:
-  explicit SumKernel(const Contract::Args &a) {
-    const std::int64_t rows=a.input.size(0), cols=a.input.size(1);
-    const std::int64_t input_dims[]={rows,cols}, output_dims[]={1,cols}, strides[]={cols,1};
-    handle_=cnnl::create_handle<true>();
-    input_=cnnl::create_descriptor<true>(a.input.dtype(),2,input_dims,strides);
-    output_=cnnl::create_descriptor<true>(a.out.dtype(),2,output_dims,strides);
-    cnnl::check<true>(cnnlCreateReduceDescriptor(&reduce_) == CNNL_STATUS_SUCCESS,"cnnlCreateReduceDescriptor");
-    try {
-      int axis=0;
-      cnnl::check<true>(cnnlSetReduceDescriptor_v2(reduce_,&axis,1,CNNL_REDUCE_ADD,CNNL_DTYPE_FLOAT,
-          CNNL_PROPAGATE_NAN,CNNL_REDUCE_NO_INDICES,CNNL_32BIT_INDICES,0) == CNNL_STATUS_SUCCESS,"cnnlSetReduceDescriptor_v2");
-      cnnl::check<true>(cnnlGetReduceOpWorkspaceSize_v2(handle_.get(),input_.get(),output_.get(),nullptr,reduce_,&workspace_)
-          == CNNL_STATUS_SUCCESS,"cnnlGetReduceOpWorkspaceSize_v2");
-    } catch (...) { cnnlDestroyReduceDescriptor(reduce_); reduce_=nullptr; throw; }
-  }
-  ~SumKernel() override { if(reduce_) cnnlDestroyReduceDescriptor(reduce_); }
-  std::size_t workspace_size_in_bytes() const override { return workspace_; }
-  bool capture_safe() const override { return false; }
-  void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &) override {
-    cnnl::check<true>(cnnlSetQueue(handle_.get(),static_cast<cnrtQueue_t>(ctx.stream)) == CNNL_STATUS_SUCCESS,"cnnlSetQueue");
-    cnnl::check<true>(cnnlReduce_v2(handle_.get(),reduce_,input_.get(),a.input.data(),nullptr,nullptr,
-       ctx.workspace,ctx.workspace_size_in_bytes,output_.get(),const_cast<void*>(a.out.data()),nullptr,nullptr)
-       == CNNL_STATUS_SUCCESS,"cnnlReduce_v2");
-  }
-private:
-  cnnl::Handle handle_; cnnl::Descriptor input_,output_; cnnlReduceDescriptor_t reduce_{}; std::size_t workspace_{};
-};
-void register_sum(sdk::Registry &registry) {
-  const auto id=std::string("cambricon.cnnl.sum:")+Contract::hash;
-  registry.add<Contract>({id,Contract::hash,
-    [](const Context &ctx,const Contract::Args &a,const Contract::Attrs &attrs) {
-      const auto &x=a.input,&y=a.out;
-      const bool shape=x.ndim()==2 && (attrs.keepdim ? y.ndim()==2 && y.size(0)==1 && y.size(1)==x.size(1)
-                                                : y.ndim()==1 && y.size(0)==x.size(1));
-      if(!shape || !attrs.dim || attrs.dim->size()!=1 || (*attrs.dim)[0]!=0 || x.size(0)<=0 || x.size(1)<=0 ||
-         x.size(0)>INT_MAX || x.size(1)>INT_MAX/x.size(0) || (x.dtype()!=DataType::kFloat32 && x.dtype()!=DataType::kBFloat16) || y.dtype()!=x.dtype() ||
-         !x.IsContiguous() || !y.IsContiguous() || x.device()!=y.device() || (x.data() && x.data()==y.data()))
-        return Support::No("CNNL Sum requires disjoint positive contiguous FP32/BF16 rank2 axis 0");
-      int ordinal=-1;
-      if(cnrtGetDevice(&ordinal)!=cnrtSuccess || ordinal!=ctx.device.index()) return Support::No("CNNL Sum requires its owning device");
-      return Support::Yes();
-    },
-    [](const Context &,const Contract::Args &a,const Contract::Attrs &) {return std::make_unique<SumKernel>(a);},device});
-  registry.set_default<Contract>(device,id);
-}
-}
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_sum, register_sum)
+  SumKernel(const Contract::Args &a, const Contract::Attrs &attrs) {
+    std::size_t dim = 0;
+    if (!single_axis(a.input, attrs, dim))
+      throw std::invalid_argument("CNNL Sum requires one reduction axis");
 
+    // Reduce dense data as [prefix, axis, suffix]. The output descriptor
+    // works for both keepdim values since the reduced extent becomes one.
+    std::int64_t outer = 1;
+    for (std::size_t i = 0; i < dim; ++i) outer *= a.input.size(i);
+    const std::int64_t extent = a.input.size(dim);
+    const auto inner = static_cast<std::int64_t>(a.out.numel()) / outer;
+    const std::int64_t input_dims[] = {outer, extent, inner};
+    const std::int64_t output_dims[] = {outer, 1, inner};
+    const std::int64_t input_strides[] = {extent * inner, inner, 1};
+    const std::int64_t output_strides[] = {inner, inner, 1};
+
+    // Preserve the matrix descriptors for leading/trailing reductions.
+    const int start = dim == 0 ? 1 : 0;
+    const int rank = dim == 0 || dim + 1 == a.input.ndim() ? 2 : 3;
+    handle_ = cnnl::create_handle<true>();
+    input_ = cnnl::create_descriptor<true>(a.input.dtype(), rank, input_dims + start,
+                                           input_strides + start);
+    output_ = cnnl::create_descriptor<true>(a.out.dtype(), rank, output_dims + start,
+                                            output_strides + start);
+    cnnlReduceDescriptor_t raw = nullptr;
+    const auto status = cnnlCreateReduceDescriptor(&raw);
+    cnnl::check<true>(status == CNNL_STATUS_SUCCESS && raw, "cnnlCreateReduceDescriptor");
+    reduce_.reset(raw);
+    int axis = 1 - start;
+    cnnl::check<true>(cnnlSetReduceDescriptor_v2(reduce_.get(), &axis, 1, CNNL_REDUCE_ADD,
+        CNNL_DTYPE_FLOAT, CNNL_PROPAGATE_NAN, CNNL_REDUCE_NO_INDICES, CNNL_32BIT_INDICES, 0) ==
+        CNNL_STATUS_SUCCESS, "cnnlSetReduceDescriptor_v2");
+    cnnl::check<true>(cnnlGetReduceOpWorkspaceSize_v2(handle_.get(), input_.get(), output_.get(),
+        nullptr, reduce_.get(), &reduce_bytes_) == CNNL_STATUS_SUCCESS, "cnnlGetReduceOpWorkspaceSize_v2");
+    total_ = reduce_bytes_;
+    if (!a.input.IsContiguous()) prepare_copy(a.input);
+  }
+
+  std::size_t workspace_size_in_bytes() const override { return total_; }
+  bool capture_safe() const override { return false; }
+
+  void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
+    cnnl::check_workspace(ctx, total_, {&a.input, &a.out});
+    cnnl::check<true>(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(ctx.stream)) ==
+                      CNNL_STATUS_SUCCESS, "cnnlSetQueue");
+    const void *source = a.input.data();
+    if (strided_) {
+      auto *dense = static_cast<char *>(ctx.workspace) + offset_;
+      cnnl::check<true>(cnnlCopy_v2(handle_.get(), strided_.get(), source, packed_.get(), dense,
+          copy_bytes_ ? ctx.workspace : nullptr, copy_bytes_) == CNNL_STATUS_SUCCESS, "cnnlCopy_v2");
+      source = dense;
+    }
+    cnnl::check<true>(cnnlReduce_v2(handle_.get(), reduce_.get(), input_.get(), source, nullptr,
+        nullptr, reduce_bytes_ ? ctx.workspace : nullptr, reduce_bytes_, output_.get(),
+        const_cast<void *>(a.out.data()), nullptr, nullptr) == CNNL_STATUS_SUCCESS, "cnnlReduce_v2");
+  }
+
+private:
+  void prepare_copy(const Tensor &x) {
+    // Copy with the original rank: a permuted prefix/suffix need not be collapsible.
+    std::array<std::int64_t, CNNL_DIM_MAX> shape{}, strides{}, packed{};
+    std::int64_t count = 1;
+    for (auto i = x.ndim(); i-- > 0;) {
+      shape[i] = static_cast<std::int64_t>(x.size(i));
+      packed[i] = count;
+      strides[i] = shape[i] == 1 ? packed[i] : x.stride(i);
+      count *= shape[i];
+    }
+    const auto rank = static_cast<int>(x.ndim());
+    strided_ = cnnl::create_descriptor<true>(x.dtype(), rank, shape.data(), strides.data());
+    packed_ = cnnl::create_descriptor<true>(x.dtype(), rank, shape.data(), packed.data());
+    cnnl::check<true>(cnnlGetCopyWorkspaceSize(handle_.get(), strided_.get(), packed_.get(),
+        &copy_bytes_) == CNNL_STATUS_SUCCESS, "cnnlGetCopyWorkspaceSize");
+
+    // Both operations use one queue. Reuse scratch after Copy, retaining the
+    // disjoint packed input until Reduce completes on the caller's workspace.
+    constexpr std::size_t alignment = 256;
+    constexpr auto limit = std::numeric_limits<std::size_t>::max();
+    const auto scratch = std::max(copy_bytes_, reduce_bytes_);
+    if (scratch > limit - (alignment - 1)) throw std::overflow_error("CNNL Sum scratch");
+    offset_ = (scratch + alignment - 1) & ~(alignment - 1);
+    if (x.numel() > (limit - offset_) / x.element_size()) throw std::overflow_error("CNNL Sum input");
+    total_ = offset_ + x.numel() * x.element_size();
+  }
+
+  cnnl::Handle handle_;
+  cnnl::Descriptor input_, output_, strided_, packed_;
+  std::unique_ptr<std::remove_pointer_t<cnnlReduceDescriptor_t>, ReduceDeleter> reduce_;
+  std::size_t copy_bytes_ = 0, reduce_bytes_ = 0, offset_ = 0, total_ = 0;
+};
+
+void register_sum(sdk::Registry &registry) {
+  const auto id = std::string("cambricon.cnnl.sum:") + Contract::hash;
+  registry.add<Contract>({id, Contract::hash, supports,
+      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+        return std::make_unique<SumKernel>(args, attrs);
+      }, device});
+  registry.set_default<Contract>(device, id);
+}
+} // namespace
+
+INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_sum, register_sum)

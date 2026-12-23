@@ -2,6 +2,10 @@
 #include <infini/ops/contracts/bool_or.h>
 #include <infini/ops/contracts/compare_int64_scalar.h>
 #include <infini/ops/contracts/sub_int64_scalar.h>
+#include <infini/ops/contracts/floor_divide_integer_scalar.h>
+#include <infini/ops/contracts/equal_int64_scalar.h>
+#include <infini/ops/contracts/bool_row_indices.h>
+#include <infini/ops/contracts/sub_integer.h>
 
 #include <memory>
 #include <stdexcept>
@@ -24,6 +28,14 @@ Support supports(const Context &ctx, const typename Contract::Args &a,
   if constexpr (std::is_same_v<Contract, contracts::BoolOr>) {
     if (!dense(a.other)) return Support::No("BoolOr requires a dense right operand on the same device");
   }
+  if constexpr (std::is_same_v<Contract, contracts::SubInteger>) {
+    if (!dense(a.other) || a.other.shape() != a.input.shape())
+      return Support::No("SubInteger requires matching contiguous inputs");
+  }
+  if constexpr (std::is_same_v<Contract, contracts::BoolRowIndices>) {
+    if (a.input.numel() > integer::mask_limit)
+      return Support::No("BANG BoolRowIndices exceeds the on-chip mask capacity");
+  }
   int ordinal = -1;
   if (cnrtGetDevice(&ordinal) != cnrtSuccess)
     throw std::runtime_error("BANG integer pointwise failed to query the current device");
@@ -44,6 +56,15 @@ template <class Contract> class Plan final : public sdk::Kernel<Contract> {
       integer::compare(a.input.data(), out, n, attrs.threshold, attrs.less_than, queue);
     else if constexpr (std::is_same_v<Contract, contracts::SubInt64Scalar>)
       integer::subtract(a.input.data(), out, n, attrs.value, queue);
+    else if constexpr (std::is_same_v<Contract, contracts::SubInteger>)
+      integer::difference(a.input.data(), a.other.data(), out, n,
+                          a.input.dtype() == DataType::kInt64, queue);
+    else if constexpr (std::is_same_v<Contract, contracts::FloorDivideIntegerScalar>)
+      integer::floor_divide(a.input.data(), out, n, a.input.dtype() == DataType::kInt64, attrs.divisor, queue);
+    else if constexpr (std::is_same_v<Contract, contracts::EqualInt64Scalar>)
+      integer::equal(a.input.data(), out, n, attrs.threshold, queue);
+    else if constexpr (std::is_same_v<Contract, contracts::BoolRowIndices>)
+      integer::row_indices(a.input.data(), out, n, attrs.scatter, queue);
     else
       integer::logical_or(a.input.data(), a.other.data(), out, n, queue);
     if (cnrtGetLastError() != cnrtSuccess)
@@ -63,6 +84,10 @@ template <class Contract> void add(sdk::Registry &registry, const char *name) {
 void register_providers(sdk::Registry &registry) {
   add<contracts::CompareInt64Scalar>(registry, "compare_int64_scalar");
   add<contracts::SubInt64Scalar>(registry, "sub_int64_scalar");
+  add<contracts::SubInteger>(registry, "sub_integer");
+  add<contracts::FloorDivideIntegerScalar>(registry, "floor_divide_integer_scalar");
+  add<contracts::EqualInt64Scalar>(registry, "equal_int64_scalar");
+  add<contracts::BoolRowIndices>(registry, "bool_row_indices");
   add<contracts::BoolOr>(registry, "bool_or");
 }
 } // namespace

@@ -10,7 +10,7 @@ add_library(infiniops_cambricon_integer_pointwise_kernel STATIC "${_obj}")
 set_target_properties(infiniops_cambricon_integer_pointwise_kernel PROPERTIES LINKER_LANGUAGE CXX)
 infiniops_add_provider_package(
   NAME cambricon_bang_integer_pointwise ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS arithmetic/compare_int64_scalar arithmetic/sub_int64_scalar arithmetic/bool_or
+  REQUIRES_CONTRACTS arithmetic/compare_int64_scalar arithmetic/sub_int64_scalar arithmetic/sub_integer arithmetic/floor_divide_integer_scalar arithmetic/equal_int64_scalar indexing/bool_row_indices arithmetic/bool_or
   SOURCES provider.cc LANGUAGES CXX
   LINK_LIBRARIES infiniops_cambricon_integer_pointwise_kernel InfiniRT::BackendRuntime)
 set_property(TARGET infiniops_package_cambricon_bang_integer_pointwise APPEND PROPERTY

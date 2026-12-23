@@ -33,6 +33,85 @@ __mlu_global__ void scalar(const uint32_t *input, void *out, size_t count,
   }
 }
 
+// Use the low-word-first layout of scalar() to handle an INT64 borrow.
+template <bool wide>
+__mlu_global__ void difference_kernel(const uint32_t *x, const uint32_t *y,
+                                     uint32_t *z, size_t count) {
+  constexpr int words = wide ? 2 : 1;
+  __nram__ uint32_t a[words * tile], b[words * tile];
+  for (size_t i = size_t(taskId) * tile; i < count; i += size_t(taskDim) * tile) {
+    const int n = count - i < tile ? int(count - i) : tile;
+    const int bytes = n * words * sizeof(uint32_t);
+    __memcpy(a, x + words * i, bytes, GDRAM2NRAM);
+    __memcpy(b, y + words * i, bytes, GDRAM2NRAM);
+    for (int j = 0; j < n; ++j) {
+      const int k = words * j;
+      if constexpr (wide) a[k + 1] -= b[k + 1] + (a[k] < b[k]);
+      a[k] -= b[k];
+    }
+    __memcpy(z + words * i, a, bytes, NRAM2GDRAM);
+  }
+}
+
+// For a negative two's-complement input x, floor(x/d) equals ~(~x/d).
+// This also covers INT_MIN without forming a signed positive magnitude.
+template <int limbs>
+__mlu_global__ void floor_rows(const uint32_t *input, uint32_t *out, size_t count,
+                                uint32_t dlo, uint32_t dhi) {
+  __nram__ uint32_t a[tile * limbs];
+  for (size_t i = size_t(taskId) * tile; i < count; i += size_t(taskDim) * tile) {
+    const int n = count - i < tile ? int(count - i) : tile;
+    const int bytes = n * limbs * sizeof(uint32_t);
+    __memcpy(a, input + limbs * i, bytes, GDRAM2NRAM);
+    for (int j = 0; j < n; ++j) {
+      const uint32_t mask = 0u - (a[limbs*j + limbs-1] >> 31);
+      uint32_t lo = 0, hi = 0;
+      for (int k = limbs-1; k >= 0; --k) {
+        const uint32_t src = a[limbs*j+k] ^ mask;
+        uint32_t quotient = 0;
+        for (int bit = 31; bit >= 0; --bit) {
+          hi = (hi << 1) | (lo >> 31);
+          lo = (lo << 1) | ((src >> bit) & 1);
+          if (hi > dhi || (hi == dhi && lo >= dlo)) {
+            hi -= dhi + (lo < dlo);
+            lo -= dlo;
+            quotient |= 1u << bit;
+          }
+        }
+        a[limbs*j+k] = quotient ^ mask;
+      }
+    }
+    __memcpy(out + limbs * i, a, bytes, NRAM2GDRAM);
+  }
+}
+__mlu_global__ void equal_rows(const uint32_t *input, uint8_t *out, size_t count,
+                               uint32_t lo, uint32_t hi) {
+  __nram__ uint32_t words[2 * tile];
+  __nram__ uint8_t flags[tile];
+  for (size_t i = size_t(taskId) * tile; i < count; i += size_t(taskDim) * tile) {
+    const int n = count - i < tile ? int(count - i) : tile;
+    __memcpy(words, input + 2*i, n * sizeof(int64_t), GDRAM2NRAM);
+    for (int j = 0; j < n; ++j) flags[j] = words[2*j] == lo && words[2*j+1] == hi;
+    __memcpy(out + i, flags, n, NRAM2GDRAM);
+  }
+}
+__mlu_global__ void pack_rows(const uint8_t *input, uint32_t *out, int n, bool scatter) {
+  __nram__ uint8_t hit[mask_limit];
+  __nram__ uint32_t rows[2*(mask_limit+1)];
+  for(int i = 0; i <= n; ++i) rows[2*i+1] = 0;
+  __memcpy(hit, input, n, GDRAM2NRAM);
+  int count = 0;
+  for (int i = 0; i < n; ++i) {
+    if (scatter) rows[2*i+2] = hit[i] ? n+count : i;
+    else if (hit[i]) rows[2*count+2] = i;
+    if (hit[i]) ++count;
+  }
+  if (!scatter)
+    for (int i = count; i < n; ++i) rows[2*i+2] = 0;
+  rows[0] = count;
+  __memcpy(out, rows, (n+1)*sizeof(uint64_t), NRAM2GDRAM);
+}
+
 __mlu_global__ void combine(const uint8_t *x, const uint8_t *y, uint8_t *z, size_t count) {
   __nram__ uint8_t a[tile], b[tile];
   for (size_t i = size_t(taskId) * tile; i < count; i += size_t(taskDim) * tile) {
@@ -56,6 +135,35 @@ void subtract(const void *input, void *out, size_t count, int64_t value, cnrtQue
   const auto bits = static_cast<uint64_t>(value);
   scalar<true><<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const uint32_t *>(input),
       out, count, uint32_t(bits), uint32_t(bits >> 32), false);
+}
+
+void difference(const void *lhs, const void *rhs, void *out, size_t count,
+                bool wide, cnrtQueue_t stream) {
+  const auto *x = static_cast<const uint32_t *>(lhs);
+  const auto *y = static_cast<const uint32_t *>(rhs);
+  auto *z = static_cast<uint32_t *>(out);
+  if (wide)
+    difference_kernel<true><<<grid, cnrtFuncTypeBlock, stream>>>(x, y, z, count);
+  else
+    difference_kernel<false><<<grid, cnrtFuncTypeBlock, stream>>>(x, y, z, count);
+}
+
+void floor_divide(const void *x, void *y, size_t n, bool wide, int64_t d, cnrtQueue_t q) {
+  const auto lo = uint32_t(d), hi = uint32_t(uint64_t(d) >> 32);
+  const auto *input = static_cast<const uint32_t *>(x);
+  auto *out = static_cast<uint32_t *>(y);
+  if (wide) floor_rows<2><<<grid,cnrtFuncTypeBlock,q>>>(input,out,n,lo,hi);
+  else floor_rows<1><<<grid,cnrtFuncTypeBlock,q>>>(input,out,n,lo,hi);
+}
+void equal(const void *x, void *y, size_t n, int64_t threshold, cnrtQueue_t q) {
+  const auto bits = static_cast<uint64_t>(threshold);
+  equal_rows<<<grid,cnrtFuncTypeBlock,q>>>(static_cast<const uint32_t *>(x),
+      static_cast<uint8_t *>(y),n,uint32_t(bits),uint32_t(bits>>32));
+}
+void row_indices(const void *x, void *y, size_t n, bool scatter, cnrtQueue_t q) {
+  const cnrtDim3_t one{1,1,1};
+  pack_rows<<<one,cnrtFuncTypeBlock,q>>>(static_cast<const uint8_t *>(x),
+      static_cast<uint32_t *>(y),int(n),scatter);
 }
 
 void logical_or(const void *input, const void *other, void *out, size_t count, cnrtQueue_t stream) {

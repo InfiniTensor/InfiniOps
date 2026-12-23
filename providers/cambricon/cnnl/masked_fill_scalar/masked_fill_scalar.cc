@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <string>
 
@@ -17,10 +18,24 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   if (ctx.device.type() != device || !ctx.stream || a.input.device() != ctx.device ||
       a.mask.device() != ctx.device || a.out.device() != ctx.device)
     return Support::No("CNNL MaskedFill requires an explicit stream on its device");
-  if (a.input.dtype() != DataType::kFloat32 || a.out.ndim() > CNNL_DIM_MAX ||
-      !a.input.IsContiguous() || !a.mask.IsContiguous() || !a.out.IsContiguous() ||
+  if ((a.input.dtype() != DataType::kFloat32 && a.input.dtype() != DataType::kBFloat16) ||
+      a.out.ndim() > CNNL_DIM_MAX || !a.out.IsContiguous() ||
       a.out.numel() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-    return Support::No("CNNL MaskedFill requires dense FP32, a dense bool mask and CNNL rank and size limits");
+    return Support::No("CNNL MaskedFill requires dense FP32/BF16 output within CNNL rank and size limits");
+  for (const auto *t : {&a.input, &a.mask}) {
+    std::size_t bytes = 0;
+    if (!rules::unary_detail::byte_span(*t,bytes) || bytes > std::numeric_limits<int>::max())
+      return Support::No("CNNL MaskedFill input span exceeds int32 range");
+  }
+  // Normalize expanded views to broadcast dimensions. CNNL needs at least
+  // one operand to explicitly determine every non-singleton output extent.
+  for (std::size_t k = 0; k < a.out.ndim(); ++k) {
+    const auto expands = [k](const Tensor &t) {
+      return k >= t.ndim() || t.size(t.ndim()-1-k) == 1 || !t.stride(t.ndim()-1-k);
+    };
+    if (a.out.size(a.out.ndim()-1-k) > 1 && expands(a.input) && expands(a.mask))
+      return Support::No("CNNL MaskedFill cannot infer an axis expanded in both inputs");
+  }
   if (std::isfinite(attrs.value) && std::abs(attrs.value) > std::numeric_limits<float>::max())
     return Support::No("CNNL MaskedFill scalar is outside FP32 range");
   int ordinal = -1;
@@ -36,18 +51,25 @@ vendor::Descriptor descriptor(const Tensor &t) {
   std::array<int64_t, CNNL_DIM_MAX> dims{1}, strides{1};
   int64_t span = 1;
   for (auto i = t.ndim(); i-- > 0;) {
-    dims[i] = static_cast<int64_t>(t.size(i));
-    strides[i] = span;
+    dims[i] = t.stride(i) == 0 ? 1 : static_cast<int64_t>(t.size(i));
+    strides[i] = dims[i] == 1 ? span : static_cast<int64_t>(t.stride(i));
     span *= dims[i];
   }
   return vendor::create_descriptor<true>(t.dtype(), t.ndim() ? static_cast<int>(t.ndim()) : 1,
                                           dims.data(), strides.data());
 }
 
+std::uint16_t as_bf16(float value) {
+  std::uint32_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  if ((bits & 0x7fffffffu) > 0x7f800000u) return 0x7fc0u;
+  return static_cast<std::uint16_t>((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16);
+}
+
 class MaskedFill final : public sdk::Kernel<Contract> {
 public:
   MaskedFill(const Contract::Args &a, const Contract::Attrs &attrs)
-      : value_(static_cast<float>(attrs.value)) {
+      : value_(static_cast<float>(attrs.value)), narrow_(as_bf16(value_)) {
     if (!a.out.numel()) return;
     handle_ = vendor::create_handle<true>();
     input_ = descriptor(a.input);
@@ -61,7 +83,7 @@ public:
     scalar_.reset(raw);
     vendor::check<true>(cnnlSetTensorDescriptorPointerMode(scalar_.get(), CNNL_POINTER_MODE_HOST) ==
                         CNNL_STATUS_SUCCESS, "cnnlSetTensorDescriptorPointerMode");
-    vendor::check<true>(cnnlSetTensorDescriptor_v2(scalar_.get(), CNNL_LAYOUT_ARRAY, CNNL_DTYPE_FLOAT,
+    vendor::check<true>(cnnlSetTensorDescriptor_v2(scalar_.get(), CNNL_LAYOUT_ARRAY, vendor::data_type(a.input.dtype()),
                         0, nullptr) == CNNL_STATUS_SUCCESS, "cnnlSetTensorDescriptor_v2");
     vendor::check<true>(cnnlGetMaskedWorkspaceSize(handle_.get(), CNNL_MASKED_FILL_HOST,
         input_.get(), mask_.get(), scalar_.get(), output_.get(), &scratch_) == CNNL_STATUS_SUCCESS,
@@ -73,9 +95,9 @@ public:
     constexpr auto limit = std::numeric_limits<std::size_t>::max();
     if (scratch_ > limit - (alignment - 1)) throw std::overflow_error("CNNL MaskedFill scratch");
     offset_ = (scratch_ + alignment - 1) & ~(alignment - 1);
-    if (a.out.numel() > (limit - offset_) / sizeof(float))
+    if (a.out.numel() > (limit - offset_) / a.out.element_size())
       throw std::overflow_error("CNNL MaskedFill output");
-    total_ = offset_ + a.out.numel() * sizeof(float);
+    total_ = offset_ + a.out.numel() * a.out.element_size();
   }
 
   std::size_t workspace_size_in_bytes() const override { return total_; }
@@ -88,8 +110,10 @@ public:
     auto *out = const_cast<void *>(a.out.data());
     const bool alias = out == a.input.data();
     auto *target = alias ? static_cast<char *>(ctx.workspace) + offset_ : out;
+    const void *scalar = a.input.dtype() == DataType::kBFloat16 ?
+        static_cast<const void *>(&narrow_) : static_cast<const void *>(&value_);
     vendor::check<true>(cnnlMasked_v5(handle_.get(), CNNL_MASKED_FILL_HOST, input_.get(),
-        a.input.data(), mask_.get(), a.mask.data(), scalar_.get(), &value_,
+        a.input.data(), mask_.get(), a.mask.data(), scalar_.get(), scalar,
         scratch_ ? ctx.workspace : nullptr, scratch_, output_.get(), target, nullptr) ==
         CNNL_STATUS_SUCCESS, "cnnlMasked_v5");
     if (alias)
@@ -99,6 +123,7 @@ public:
 
 private:
   const float value_;
+  const std::uint16_t narrow_;
   vendor::Handle handle_;
   vendor::Descriptor input_, mask_, scalar_, output_;
   std::size_t scratch_ = 0, offset_ = 0, total_ = 0;
