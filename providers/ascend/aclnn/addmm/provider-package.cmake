@@ -17,13 +17,14 @@ set(_addmm_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-addmm-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_GEMM_PINNED_OPS}/src" "${_addmm_native}")
 infiniops_ascend_aclnn_libraries(_addmm_libraries "${_addmm_toolkit}")
 option(INFINIOPS_ASCEND_ADDMM_FULL_FP32
-  "Enable qualified KEEP_DTYPE FP32 vector-bias Addmm on Ascend910B2C" OFF)
+  "Enable qualified KEEP_DTYPE FP32 Addmm on Ascend910B2C" OFF)
 if(INFINIOPS_ASCEND_ADDMM_FULL_FP32)
   include("${CMAKE_CURRENT_LIST_DIR}/../FullFp32.cmake")
   infiniops_require_ascend_full_fp32("${_addmm_toolkit}")
 endif()
 infiniops_add_provider_package(NAME ascend_aclnn_addmm ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS ../common/launch.h ../common/status.h gemm_submission.h
+  PRIVATE_HEADERS ../../../common/workspace.h ../../common/stream_binding.h ../../common/stream_context.h
+    ../common/launch.h ../common/status.h gemm_submission.h
   REQUIRES_CONTRACTS linear_algebra/addmm
   LANGUAGES CXX SOURCES addmm.cc
   INCLUDE_DIRS "${_addmm_native}" "${_addmm_toolkit}/include"
@@ -32,4 +33,7 @@ infiniops_add_provider_package(NAME ascend_aclnn_addmm ROOT "${CMAKE_CURRENT_LIS
 if(INFINIOPS_ASCEND_ADDMM_FULL_FP32)
   target_compile_definitions(infiniops_package_ascend_aclnn_addmm
     PRIVATE INFINIOPS_ASCEND_ADDMM_FULL_FP32)
+  if(INFINIOPS_ASCEND_FULL_FP32_CANN91_PREVIEW)
+    target_compile_definitions(infiniops_package_ascend_aclnn_addmm PRIVATE INFINIOPS_ASCEND_ADDMM_CANN91)
+  endif()
 endif()
