@@ -112,6 +112,33 @@ def check(work, rt, tuning, crypto):
         'target_link_libraries(other PRIVATE InfiniOps::infiniops)\n'
         'infiniops_attach_provider(TARGET other ROOT "${PACKAGE}")\n')
     shutil.copyfile(ROOT / "tests/sdk/probes/source_admission.cc", client / "probe.cc")
+    # A second project selects a subset before its sibling needs a new
+    # source. The imported target is visible only where the package is loaded.
+    siblings = work / "siblings"
+    private = siblings / "private"
+    shutil.copytree(EXAMPLE, private)
+    entry = private / "provider-package.cmake"
+    entry.write_text("add_library(Vendor::Runtime INTERFACE IMPORTED)\n" +
+                     entry.read_text().replace("LANGUAGES CXX", "LANGUAGES CXX LINK_LIBRARIES Vendor::Runtime"))
+    (siblings / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.18)\nproject(Siblings LANGUAGES CXX)\n"
+        "find_package(InfiniOps CONFIG REQUIRED)\nadd_subdirectory(narrow)\nadd_subdirectory(all_ops)\n")
+    for name in ("narrow", "all_ops"):
+        part = siblings / name
+        part.mkdir()
+        (part / "CMakeLists.txt").write_text(
+            f'add_executable({name} "${{PROBE}}")\n'
+            + ("set(INFINIOPS_FILES_example_native arithmetic/square/contiguous.cc)\n"
+               "target_compile_definitions(narrow PRIVATE VARIANT_ONLY=1)\n" if name == "narrow" else "")
+            + f"target_link_libraries({name} PRIVATE InfiniOps::infiniops)\n"
+            + f'infiniops_attach_provider(TARGET {name} ROOT "${{PACKAGE}}")\n')
+    split = work / "split"
+    run("cmake", "-S", siblings, "-B", split, f"-DCMAKE_PREFIX_PATH={sdk};{rt}",
+        f"-DPACKAGE={private}", f"-DPROBE={client / 'probe.cc'}")
+    run("cmake", "--build", split)
+    for name in ("narrow", "all_ops"):
+        run(split / name / (name + (".exe" if os.name == "nt" else "")))
+
     out = work / "consumer"
     run("cmake", "-S", client, "-B", out, f"-DCMAKE_PREFIX_PATH={sdk};{rt}", f"-DPACKAGE={EXAMPLE}")
     run("cmake", "--build", out)

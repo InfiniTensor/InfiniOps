@@ -115,7 +115,7 @@ macro(infiniops_add_implementation_tree)
   if(DEFINED _infiniops_local_tree_key)
     # Cache declarations, not the first consumer's file selection.
     string(SHA256 _tree_id "${_infiniops_local_tree_key}|${ARGN}")
-    set_property(GLOBAL APPEND PROPERTY "INFINIOPS_LOCAL_TREES_${_infiniops_local_tree_key}" "${_tree_id}")
+    set_property(DIRECTORY APPEND PROPERTY "INFINIOPS_LOCAL_TREES_${_infiniops_local_tree_key}" "${_tree_id}")
     set_property(GLOBAL PROPERTY "INFINIOPS_TREE_ARGS_${_tree_id}" "${ARGN}")
   else()
     _infiniops_create_implementation_tree("" ${ARGN})

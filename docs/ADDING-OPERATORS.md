@@ -59,6 +59,7 @@ build-example/infiniops_shared_suites --device cpu --provider example.cpu.square
 - 安装后用 `infiniops_attach_provider(TARGET app ROOT <包目录>)` 装配已发布契约。
   调用 `sdk::register_local_providers(registry)`，按需设定显式策略，再调用 `registry.freeze()`。
   局部装配不修改全局注册表。同一构建内，各消费目标可从同一目录独立选择实现，重叠的实现只编译一次。
+  纯实现树按消费目录初始化工具链。混合显式目标和实现树时，共用的语言与导入依赖须在共同父目录准备。
   需要更严格的地址对齐条件时，使用显式包和 `add_binding_limited`，避免重绑时放宽资格。
 - 新的设备无关套件可声明 `"component": {"format": "tensor_cases"}`，通过 Session
   运行，设备来自测试配方。仅在 `"expect_reject":"contract"` 反例中用 `views` 描述同起点、同类型、同初值视图。
