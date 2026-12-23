@@ -24,6 +24,8 @@ def platform_options(target, inputs, env):
         packages = ["nvidia/cuda/gelu", "nvidia/cuda/gelu_backward",
                     "nvidia/cuda/layer_norm_training", "nvidia/cuda/gated_delta_rule", "nvidia/cuda/sub_integer",
                     "nvidia/cuda/stable_sort", "nvidia/cuda/mask_indices",
+                    "nvidia/cuda/mask_predicates", "nvidia/cuda/sigmoid",
+                    "nvidia/cuda/gate_training",
                     "nvidia/cuda/floor_divide_integer_scalar"]
     elif target == "metax":
         preset = json.loads((HERE / "metax.json").read_text())
@@ -38,6 +40,7 @@ def platform_options(target, inputs, env):
             raise ValueError("mcdnn-root does not point to MACA_PATH")
         packages = ["metax/maca/gelu_backward", "metax/maca/layer_norm_training",
                     "metax/maca/sub_integer", "metax/maca/stable_sort", "metax/maca/mask_indices",
+                    "metax/maca/mask_predicates", "metax/maca/gate_training",
                     "metax/maca/floor_divide_integer_scalar",
                     "metax/maca/gated_delta_rule", "metax/maca/cast_accumulate"]
     elif target == "hygon":

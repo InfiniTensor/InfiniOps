@@ -9,8 +9,10 @@
 namespace infini::ops::hygon {
 inline Support qualify_copy(const Context &context, const contracts::Copy::Args &args,
                             int current) {
-  if (args.input.dtype() != DataType::kFloat32 && args.input.dtype() != DataType::kBFloat16)
-    return Support::No("Hygon Copy requires float32 or bfloat16");
+  const auto type = args.input.dtype();
+  if (type != DataType::kFloat32 && type != DataType::kBFloat16 &&
+      type != DataType::kInt32 && type != DataType::kInt64)
+    return Support::No("Hygon Copy requires FP32, BF16, INT32 or INT64");
   constexpr auto max_elements =
       std::uint64_t{1} + std::numeric_limits<std::uint32_t>::max();
   if (args.out.numel() > max_elements)

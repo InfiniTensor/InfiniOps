@@ -8,6 +8,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include "../../../common/cuda_style/mask_cast/convert.cuh"
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -22,13 +23,16 @@ inline bool supported_dtype(DataType type) {
 }
 
 inline bool supported_pair(DataType input, DataType out) {
+  if (cuda_style::mask_cast::supports(input, out)) return true;
   if (supported_dtype(input) && supported_dtype(out)) return true;
-  return (input == DataType::kInt64 && (out == DataType::kInt32 || out == DataType::kInt64)) ||
+  return (input == DataType::kInt64 && (out == DataType::kInt32 || out == DataType::kInt64 ||
+                                        out == DataType::kFloat32)) ||
          (input == DataType::kInt32 && (out == DataType::kInt64 || out == DataType::kInt32 ||
                                         out == DataType::kFloat32));
 }
 
 inline std::size_t width(DataType type) {
+  if (type == DataType::kBool) return 1;
   return type == DataType::kInt64 ? 8 :
          (type == DataType::kFloat32 || type == DataType::kInt32 ? 4 : 2);
 }
@@ -123,6 +127,8 @@ inline void submit_integer(cudaStream_t stream, const Tensor &input, const Tenso
     auto *dst = const_cast<void *>(out.data());
     if (input.dtype() == DataType::kInt64 && out.dtype() == DataType::kInt32)
       narrow_int64<<<blocks, 256, 0, stream>>>(static_cast<const std::int64_t *>(input.data()), static_cast<std::uint32_t *>(dst), first, count);
+    else if (input.dtype() == DataType::kInt64 && out.dtype() == DataType::kFloat32)
+      convert_integer<<<blocks, 256, 0, stream>>>(static_cast<const std::int64_t *>(input.data()), static_cast<float *>(dst), first, count);
     else if (input.dtype() == DataType::kInt64)
       convert_integer<<<blocks, 256, 0, stream>>>(static_cast<const std::int64_t *>(input.data()), static_cast<std::int64_t *>(dst), first, count);
     else if (out.dtype() == DataType::kInt64)
@@ -142,6 +148,12 @@ inline void submit(cudaStream_t stream, const Tensor &input, const Tensor &out,
                    std::size_t elements) {
   if (!elements || same_view(input, out))
     return;
+  if (cuda_style::mask_cast::supports(input.dtype(), out.dtype())) {
+    cuda_style::mask_cast::launch(stream, input, out);
+    const auto status = cudaPeekAtLastError();
+    if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+    return;
+  }
   if (!supported_dtype(input.dtype())) {
     submit_integer(stream, input, out, elements);
     return;

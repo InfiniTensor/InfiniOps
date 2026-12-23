@@ -15,6 +15,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_ADD_PINNED_OPS}"
 
 infiniops_add_provider_package(NAME metax_maca_add_v2 ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS arithmetic/add_v2
+  PRIVATE_HEADERS ../training_backend.h
   SOURCES add_v2.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_add_native}"
   LINK_LIBRARIES InfiniRT::BackendRuntime)

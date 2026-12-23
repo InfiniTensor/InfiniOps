@@ -3,6 +3,7 @@
 #include <cuda_runtime.h>
 #include <cuda_bf16.h>
 #include <algorithm>
+#include "../../../common/cuda_style/mask_cast/convert.cuh"
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -35,7 +36,8 @@ bool supports(const Context &ctx,const Contract::Args &a) {
   if (ctx.device.type()!=device || a.input.device()!=ctx.device || a.out.device()!=ctx.device ||
       a.input.shape()!=a.out.shape()) return false;
   auto i=a.input.dtype(), o=a.out.dtype();
-  if (!((i==DataType::kInt64 && o==DataType::kInt32) ||
+  if (!(cuda_style::mask_cast::supports(i, o) ||
+        (i==DataType::kInt64 && o==DataType::kInt32) ||
         (i==DataType::kInt32 && o==DataType::kInt64) ||
         ((i==DataType::kInt32 || i==DataType::kInt64) && o==DataType::kFloat32) ||
         (i==DataType::kBool && o==DataType::kFloat32) ||
@@ -72,11 +74,18 @@ __global__ void float_to_bf16(const float *src,__nv_bfloat16 *dst,std::size_t fi
 class Plan final : public sdk::Kernel<Contract> {
  public:
   explicit Plan(const Contract::Args &args)
-      : n_(args.out.numel()), capture_(args.out.dtype() != DataType::kFloat32 ||
-                                      args.input.dtype() == DataType::kBFloat16) {}
+      : n_(args.out.numel()), capture_(!cuda_style::mask_cast::supports(args.input.dtype(), args.out.dtype()) &&
+                                      (args.out.dtype() != DataType::kFloat32 ||
+                                       args.input.dtype() == DataType::kBFloat16)) {}
   // New integer-to-float conversions have eager qualification only.
   bool capture_safe() const override { return n_ > 0 && capture_; }
   void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &) override {
+    if (cuda_style::mask_cast::supports(a.input.dtype(), a.out.dtype())) {
+      cuda_style::mask_cast::launch(static_cast<cudaStream_t>(ctx.stream), a.input, a.out);
+      const auto status = cudaPeekAtLastError();
+      if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+      return;
+    }
     constexpr std::size_t cap=65535u*256u;
     for(std::size_t first=0;first<n_;) {
       auto n=std::min(cap,n_-first); auto blocks=static_cast<unsigned>((n+255)/256);
