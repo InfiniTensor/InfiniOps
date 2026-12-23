@@ -9,7 +9,7 @@ struct Activation {
   }
 };
 template <class T>
-void submit_activated(const Views &views, std::size_t requests, cudaStream_t stream) {
+void submit_activated(const Views &views, std::size_t requests, bool silu, cudaStream_t stream) {
   if (!requests || !views[0]->size(2)) return;
   const auto p = make_layout(views);
   auto pointer = [&](size_t i) { return views[i] ? const_cast<void *>(views[i]->data()) : nullptr; };
@@ -22,6 +22,6 @@ void submit_activated(const Views &views, std::size_t requests, cudaStream_t str
       static_cast<const T*>(pointer(0)), static_cast<const T*>(pointer(1)),
       static_cast<T*>(pointer(2)), static_cast<const T*>(pointer(3)),
       pointer(4), pointer(5), pointer(6), static_cast<T*>(pointer(7)),
-      static_cast<T*>(pointer(8)), p, true);
+      static_cast<T*>(pointer(8)), p, silu);
 }
 } // namespace infini::ops::nvidia_causal_conv

@@ -28,9 +28,9 @@ short-lived registries must call `clear_plan_cache()` before disposal. Worker
 caches reclaim those generations on their next cold sweep.
 
 The LM compatibility extensions in `legacy/lm/extensions/` preserve the
-original signatures and slots. The reordered recurrent call and disabled
-SiLU use their original implementations. The NVIDIA LM recipe also registers
-activated K4 causal convolution and packed recurrent delta with 128-wide heads
+original signatures and slots. The reordered recurrent call shares the
+original implementation. The NVIDIA LM recipe also registers K4 causal
+convolution with optional SiLU and packed recurrent delta with 128-wide heads
 and FP32 state. Other builds do not acquire those implementations by including
 the declarations. The paged layout query describes address order only.
 

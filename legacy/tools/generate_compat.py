@@ -626,7 +626,7 @@ def generate(
         # Keep the pinned ABI's indices and projection audit independent of
         # additional source-level forms. A permutation reuses its target
         # contract and cache; only a new semantic form gets a new tuple.
-        forwards = {}
+        forwards, guards, dynamic_extensions = {}, {}, {}
         frozen_count = len(overloads)
         extra = extensions / (name + ".json") if extensions else None
         if extra and extra.is_file():
@@ -643,11 +643,19 @@ def generate(
                     if type(index) is not int or not 0 <= index < frozen_count:
                         raise ValueError("invalid extended forwarding index")
                     expected = {a["name"]: a["type"] for a in overloads[index]}
-                    if "when_false" in spec:
-                        expected[spec["when_false"]] = "bool"
                     if expected != names:
                         raise ValueError("incompatible extended forwarding signature")
-                    forwards[len(overloads)] = (index, spec.get("when_false"))
+                    forwards[len(overloads)] = index
+                    if "forward_guard" in spec:
+                        symbol = spec["forward_guard"]
+                        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", symbol) or index in guards:
+                            raise ValueError("invalid overload guard")
+                        guards[index] = symbol
+                else:
+                    runtime = spec.get("dynamic_arguments", [])
+                    if not isinstance(runtime, list) or not set(runtime) <= names.keys():
+                        raise ValueError("invalid dynamic arguments")
+                    dynamic_extensions[len(overloads)] = runtime
                 overloads.append(args)
         for _, mapped in preparations:
             included.append(
@@ -676,6 +684,7 @@ def generate(
             runtime_args = (by_index[index][1].get("canonical_invocation", {}).values()
                             if index in by_index else
                             ("seed", "offset") if cls == "TopKTopPSamplingFromLogits" else ())
+            runtime_args = dynamic_extensions.get(index, runtime_args)
             dynamic = [i for i, a in enumerate(args) if a["name"] in runtime_args]
             ignored = (
                 ", std::index_sequence<" + ", ".join(map(str, dynamic)) + ">"
@@ -734,9 +743,8 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
                 "const " + a["type"] + "& " + a["name"] for a in args
             )
             forwarding = forwards.get(index)
-            if forwarding:
-                original, flag = forwarding
-                ordered = ", ".join(a["name"] for a in overloads[original])
+            if forwarding is not None:
+                ordered = ", ".join(a["name"] for a in overloads[forwarding])
             # A consumer must not instantiate every contract's Registry/Plan/
             # cache merely by including ops.h. Export the non-template bridge
             # and compile its body once in the owning library instead.
@@ -781,11 +789,15 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
                 methods.append(
                     f"  static INFINIOPS_API {returns} {method}({prefix}{params});"
                 )
-                if forwarding:
+                if index in guards:
+                    failure = ('return false;' if method == "can" else
+                               'throw std::invalid_argument("unsupported legacy tensor layout");')
+                    body = f"if (!native_qualification::{guards[index]}({values})) {failure} {body}"
+                if forwarding is not None:
                     leading = {"make": "config, ", "can": "config, ", "call": "handle, config, ",
                                "invoke": "op, handle, "}.get(method, "")
                     redirect = f"return Binding<{cls}>::{method}({leading}{ordered});"
-                    body = f"if (!{flag}) {redirect} {body}" if flag else redirect
+                    body = redirect
                 definitions.append(
                     f"{returns} Binding<{cls}>::{method}({prefix}{plain_params}) {{ {body} }}"
                 )

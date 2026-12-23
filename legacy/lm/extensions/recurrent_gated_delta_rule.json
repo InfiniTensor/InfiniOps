@@ -4,6 +4,7 @@
   },
   {
     "signature": "void operator()(Tensor q, Tensor k, Tensor v, Tensor g, Tensor beta, Tensor initial_state, std::optional<Tensor> initial_state_indices, std::optional<Tensor> final_state_indices, bool use_qk_l2norm, Tensor out, std::optional<Tensor> final_state) const;",
-    "forward": 0
+    "forward": 0,
+    "forward_guard": "valid_recurrent_decode_layout"
   }
 ]

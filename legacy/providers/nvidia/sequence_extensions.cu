@@ -23,7 +23,7 @@ struct Activated {
              &x, &w, &pool, pointer(bias), pointer(cu), pointer(read), pointer(write), &out, pointer(final)})
       if (view && (view->device() != x.device() || view->strides().size() != view->ndim()))
         return false;
-    if (!silu || !Op::validate(Context(x.device()), {x, w, pool, bias, cu, read, write, out, final},
+    if (!Op::validate(Context(x.device()), {x, w, pool, bias, cu, read, write, out, final},
                                {}, storage)) return false;
     for (const auto *idx : {&cu, &read, &write})
       if (*idx && !(*idx)->IsContiguous()) return false;
@@ -35,7 +35,7 @@ struct Activated {
     const auto &[x, w, pool, bias, cu, read, write, silu, out, final] = args;
     nvidia_causal_conv::submit_activated<T>(
         {&x, &w, &pool, pointer(bias), pointer(cu), pointer(read), pointer(write), &out, pointer(final)},
-        cu ? cu->size(0) - 1 : x.size(0), stream);
+        cu ? cu->size(0) - 1 : x.size(0), silu, stream);
   }
 };
 

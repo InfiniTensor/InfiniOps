@@ -1,7 +1,6 @@
 [
   {
     "signature": "void operator()(Tensor qkv, Tensor weight, Tensor conv_state, std::optional<Tensor> bias, std::optional<Tensor> cu_seqlens, std::optional<Tensor> initial_state_indices, std::optional<Tensor> final_state_indices, bool apply_silu, Tensor out, std::optional<Tensor> final_conv_state) const;",
-    "forward": 0,
-    "when_false": "apply_silu"
+    "dynamic_arguments": ["apply_silu"]
   }
 ]

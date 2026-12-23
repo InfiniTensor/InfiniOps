@@ -52,6 +52,20 @@ INFINIOPS_INTERNAL inline Support delta_layout_v1(const Context &ctx, const Tens
     return Support::No("pinned gated delta requires NVIDIA equal D64/128, contiguous inner data/indices and a bounded grid");
   return Support::Yes();
 }
+// Both legacy CUDA implementations index the last axis directly.
+INFINIOPS_INTERNAL inline bool valid_recurrent_decode_layout(
+    const Tensor &q, const Tensor &k, const Tensor &v, const Tensor &, const Tensor &, const Tensor &,
+    const std::optional<Tensor> &read, const std::optional<Tensor> &write, const Tensor &out,
+    const std::optional<Tensor> &, bool) {
+  if (q.device().type() != Device::Type::kNvidia) return true;
+  for (const auto *t : {&q, &k, &v, &out})
+    if (t->ndim() != 4 || t->strides().size() != 4 ||
+        (t->numel() && t->stride(3) != 1)) return false;
+  for (const auto *t : {&read, &write})
+    if (*t && ((*t)->ndim() != 1 || (*t)->strides().size() != 1 || !(*t)->IsContiguous()))
+      return false;
+  return true;
+}
 INFINIOPS_INTERNAL inline Support recurrent_gated_delta_rule_v1(const Context &ctx,
     const Tensor &q, const Tensor &k, const Tensor &v, const Tensor &, const Tensor &, const Tensor &,
     const std::optional<Tensor> &read, const std::optional<Tensor> &write, const Tensor &out,

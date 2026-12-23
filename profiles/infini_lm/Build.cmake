@@ -174,7 +174,20 @@ set(INFINIOPS_PROFILE_REGISTRATION_DECLARATION
   "INFINIOPS_INTERNAL void register_lm_native_providers(Registry &);")
 set(INFINIOPS_PROFILE_REGISTRATION_CALL "    register_lm_native_providers(*result);")
 
+# Account for extensions separately from the immutable upstream inventory.
+file(GLOB _extension_specs CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/legacy/lm/extensions/*.json")
+list(APPEND _profile_lock_inputs ${_extension_specs}
+  "${PROJECT_SOURCE_DIR}/legacy/tools/generate_compat.py"
+  "${PROJECT_SOURCE_DIR}/legacy/lm/adapters/sequence_state/qualification.h")
 if(INFINIOPS_ENABLE_NVIDIA)
+  list(APPEND _profile_lock_inputs
+    "${PROJECT_SOURCE_DIR}/legacy/providers/nvidia/sequence_extensions.cu"
+    "${PROJECT_SOURCE_DIR}/providers/nvidia/cuda/plan_metadata.h"
+    "${PROJECT_SOURCE_DIR}/providers/nvidia/cuda/causal_conv1d/submission.h"
+    "${PROJECT_SOURCE_DIR}/providers/nvidia/cuda/causal_conv1d/activated.cuh"
+    "${PROJECT_SOURCE_DIR}/providers/nvidia/cuda/recurrent_gated_delta_rule/packed.cuh"
+    "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/causal_conv1d/activated.cuh"
+    "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/recurrent_gated_delta_rule/packed.cuh")
   string(APPEND INFINIOPS_PROFILE_REGISTRATION_DECLARATION
     "\nINFINIOPS_INTERNAL void register_sequence_extensions(Registry &);")
   string(APPEND INFINIOPS_PROFILE_REGISTRATION_CALL

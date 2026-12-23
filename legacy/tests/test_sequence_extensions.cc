@@ -21,6 +21,26 @@ int main() {
        std::optional<Tensor>{final.view({1, 1, 3})});
   }
 
+  auto act = CausalConv1d::Make(configuration<CausalConv1d>(), x.view({1, 2, 1}),
+      w.view({1, 1, 4}), pool.view({1, 1, 3}), none, none, none, none, false,
+      out.view({1, 2, 1}), std::optional<Tensor>{final.view({1, 1, 3})});
+  Handle handle;
+  handle.set_stream(s.value);
+  auto apply = [&](bool enabled) {
+    (*act)(handle, x.view({1, 2, 1}), w.view({1, 1, 4}), pool.view({1, 1, 3}),
+           none, none, none, none, enabled, out.view({1, 2, 1}),
+           std::optional<Tensor>{final.view({1, 1, 3})});
+  };
+  apply(false);
+  require(act->capture_safe(), "activated convolution replay support");
+  capture_and_replay(s, [&] { apply(true); }, [&] {
+    compare(out.download(), std::vector<float>{1, 2}, "before SiLU replay");
+  }, [&] {
+    compare(out.download(), std::vector<float>{.7310586f, 1.7615942f}, "SiLU replay");
+  });
+  apply(false);
+  compare(out.download(), std::vector<float>{1, 2}, "restored raw convolution");
+
   using Rule = RecurrentGatedDeltaRule;
   constexpr int d = 128;
   std::vector<float> unit(2 * d), value(2 * d), expected(2 * d);
@@ -47,8 +67,6 @@ int main() {
     compare(state.download(), updated, "state commit including empty interval");
   }, qt, kt, vt, gt, bt, st, bounds, from, to, false, y.view({1, 2, 1, d}));
   auto plan = Rule::Make(config, qt, kt, vt, gt, bt, st, bounds, from, to, false, y.view({1, 2, 1, d}));
-  Handle handle;
-  handle.set_stream(s.value);
   auto replay = [&] {
     (*plan)(handle, qt, kt, vt, gt, bt, st, bounds, from, to, false, rebound.view({1, 2, 1, d}));
   };
@@ -78,6 +96,13 @@ int main() {
   Buffer<float> gate(s, std::vector<float>{0}), factor(s, std::vector<float>{1});
   Buffer<int> src(s, std::vector<int>{0}), dst(s, std::vector<int>{1});
   const std::optional<Tensor> src_slot{src.view({1})}, dst_slot{dst.view({1})};
+  const auto strided = q.strided(one, {2 * d, 2 * d, 2 * d, 2});
+  require(!Rule::CanMake(config, strided, key.view(one), val.view(one), gate.view({1, 1, 1}),
+          factor.view({1, 1, 1}), st, src_slot, dst_slot, false, decoded.view(one), none),
+          "reordered decode accepted non-unit innermost stride");
+  require(!Rule::CanMake(config, query.view(one), key.view(one), val.view(one), gate.view({1, 1, 1}),
+          factor.view({1, 1, 1}), st, src_slot, dst_slot, strided, none, false),
+          "original decode accepted non-unit output stride");
   row[0] = expected[0];
   initial[d * d] = 1;
   auto decode_reset = [&] {
