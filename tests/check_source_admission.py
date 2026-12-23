@@ -101,6 +101,12 @@ def check(work, rt, tuning, crypto):
         'find_package(InfiniOps REQUIRED CONFIG)\nadd_executable(probe probe.cc)\n'
         'target_link_libraries(probe PRIVATE InfiniOps::infiniops)\n'
         'infiniops_attach_provider(TARGET probe ROOT "${PACKAGE}")\n'
+        'if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.19)\n'
+        '  set(INFINIOPS_FILES_cpu_native spatial/avg_pool2d/impl_0001.cc spatial/max_pool2d/impl_0001.cc)\n'
+        '  infiniops_attach_provider(TARGET probe ROOT "${NATIVE}/avg_pool2d")\n'
+        '  infiniops_attach_provider(TARGET probe ROOT "${NATIVE}/ops")\n'
+        '  file(TOUCH "${CMAKE_BINARY_DIR}/overlap")\n'
+        'endif()\n'
         'include("${InfiniOps_TESTING_MODULE}")\n'
         'infiniops_add_test_runner(installed_cases RUNNERS cpu '
         'CONTRACTS "${InfiniOps_CONTRACT_DIR}/square.contract.json" '
@@ -143,7 +149,12 @@ def check(work, rt, tuning, crypto):
         run(split / name / (name + (".exe" if os.name == "nt" else "")))
 
     out = work / "consumer"
-    run("cmake", "-S", client, "-B", out, f"-DCMAKE_PREFIX_PATH={sdk};{rt}", f"-DPACKAGE={EXAMPLE}")
+    run("cmake", "-S", client, "-B", out, f"-DCMAKE_PREFIX_PATH={sdk};{rt}",
+        f"-DPACKAGE={EXAMPLE}", f"-DNATIVE={source / 'providers/cpu/native'}")
+    if (out / "overlap").exists():
+        assembly = (out / "probe-provider-assembly.cc").read_text()
+        for name in ("avg_pool2d", "max_pool2d"):
+            assert assembly.count(f"register_cpu_native_{name}(registry);") == 1, assembly
     run("cmake", "--build", out)
     run(out / ("probe.exe" if os.name == "nt" else "probe"))
     installed = run(out / ("installed_cases.exe" if os.name == "nt" else "installed_cases"),

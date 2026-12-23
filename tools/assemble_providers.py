@@ -85,13 +85,17 @@ def leaf_metadata(index, records):
     return leaves
 
 
-def assemble(sources, output, count_output=None, leaves=None):
+def assemble(sources, output, count_output=None, leaves=None, package_anchors=None):
+    preserved = {Path(path): anchor for path, anchor in package_anchors or ()}
     pending = dict(leaves or {})
     implementations = []
     names = []
     has_sets = False
     for source in sources:
         entry = _anchor(source)
+        expected = preserved.pop(source, None)
+        if expected and (not entry or entry[0] != expected or entry[1] not in (None, "_SET")):
+            raise ValueError(f"{source}: expected preserved package anchor {expected}")
         metadata = pending.pop(source, None)
         if bool(metadata) != bool(entry and entry[1] in ("_PRIMARY", "_VARIANT")):
             raise ValueError(f"{source}: expected a source provider with matching package metadata")
@@ -104,7 +108,7 @@ def assemble(sources, output, count_output=None, leaves=None):
         has_sets |= role == "_SET"
         if metadata:
             implementations.append((role, name, metadata))
-    if pending:
+    if pending or preserved:
         raise ValueError("source provider absent from assembly")
     if not names:
         raise ValueError("source package contains no provider registration anchor")
@@ -144,7 +148,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--count-output", type=Path)
     parser.add_argument("--index", type=Path)
+    parser.add_argument("--package-anchor", nargs=2, action="append")
     parser.add_argument("--implementation", nargs=3, action="append")
     parser.add_argument("sources", type=Path, nargs="+")
     args = parser.parse_args()
-    assemble(args.sources, args.output, args.count_output, leaf_metadata(args.index, args.implementation))
+    assemble(args.sources, args.output, args.count_output, leaf_metadata(args.index, args.implementation),
+             args.package_anchor)

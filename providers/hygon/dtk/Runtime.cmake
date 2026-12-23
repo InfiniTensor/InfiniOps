@@ -51,7 +51,7 @@ endif()
 
 # Only targets that compile DTK device code require the toolkit's frontend.
 # A CXX compiler launcher can wrap this compiler without changing its identity.
-function(infiniops_hygon_dtk_device_code target)
+function(infiniops_hygon_dtk_options out target)
   set(_expected "${HYGON_DTK_CUDA_ROOT}/bin/nvcc")
   if(NOT EXISTS "${_expected}" OR IS_DIRECTORY "${_expected}")
     message(FATAL_ERROR "Hygon device target ${target} requires the DTK frontend at ${_expected}.")
@@ -67,5 +67,10 @@ function(infiniops_hygon_dtk_device_code target)
   if(NOT INFINIOPS_HYGON_ARCH MATCHES "^gfx[0-9][0-9a-f]+$")
     message(FATAL_ERROR "Expected one DTK device architecture, got ${INFINIOPS_HYGON_ARCH}")
   endif()
-  target_compile_options(${target} PRIVATE -x cu "-arch=${INFINIOPS_HYGON_ARCH}" -std=c++17)
+  set(${out} -x cu "-arch=${INFINIOPS_HYGON_ARCH}" -std=c++17 PARENT_SCOPE)
+endfunction()
+
+function(infiniops_hygon_dtk_device_code target)
+  infiniops_hygon_dtk_options(_options "${target}")
+  target_compile_options(${target} PRIVATE ${_options})
 endfunction()

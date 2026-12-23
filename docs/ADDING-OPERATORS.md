@@ -53,7 +53,7 @@ build-example/infiniops_shared_suites --device cpu --provider example.cpu.square
 ```
 
 - 包入口只需一次 `infiniops_add_implementation_tree`。已有 CPU、CUDA 示例分别选择
-  `cpu/native/ops`、`nvidia/cuda/ops`。工具链包声明语言、后缀、库、编译参数与共享头。
+  `cpu/native/ops`、`nvidia/cuda/ops`。其他平台入口见下表。工具链包声明语言、后缀、库、编译参数与共享头。
   普通路径每个文件必须有一个无条件注册锚，工厂返回 `sdk::Provider<C>`。
   推荐显式声明设备。与目录声明不一致的设备、契约或摘要在初始化时被拒绝。
 - 用 `INFINIOPS_REGISTER_PROVIDER_PRIMARY` 注册新契约的首实现。
@@ -78,6 +78,34 @@ build-example/infiniops_shared_suites --device cpu --provider example.cpu.square
 
 完整接入检查可运行 `python -B tests/check_source_admission.py <RT安装前缀>`，加
 `--tuning` 可覆盖调优构建。检查内容包括 3+1 文件差异、增量删除、默认隔离和安装后调用。
+
+### 按工具链选择普通实现目录
+
+在已配置对应 InfiniRT 的独立构建目录中，传入 `-DINFINIOPS_PLATFORM_PACKAGES=<入口>`。
+仅需一个实现时，再传入 `-DINFINIOPS_FILES_<树名>=<族>/<契约>/impl_0001.<后缀>`。
+路径相对于该工具链的 `ops/`。开发树会发现所有匹配的实现，精确选择可避免其他契约的依赖。
+
+| 入口 | 树名 | 文件 | 编译环境 |
+|---|---|---|---|
+| `cpu/native/ops` | `cpu_native` | cc、cpp、cxx | C++17 |
+| `nvidia/cuda/ops` | `nvidia_cuda` | cu | CMake CUDA 和对应 NVIDIA SDK |
+| `ascend/aclnn/ops` | `ascend_aclnn` | cc、cpp、cxx | CANN 与已固定的 ACLNN 公共头，设置 `INFINIOPS_ASCEND_ACLNN_CANN` 和 `INFINIOPS_ASCEND_ACLNN_PINNED_OPS` 为绝对目录 |
+| `cambricon/cnnl/ops` | `cambricon_cnnl` | cc、cpp、cxx | `NEUWARE_HOME` 下的 CNNL 和与 RT 匹配的 CNRT |
+| `metax/maca/ops` | `metax_maca` | cc、cpp、cxx | CXX 选择 mxcc，使用 MACA 模式 |
+| `hygon/dtk/ops` | `hygon_dtk` | cc、cpp、cxx | CXX 选择 DTK 的 nvcc，设置 `HYGON_DTK_CUDA_ROOT` 和 `INFINIOPS_HYGON_ARCH` |
+
+新文件不需要编辑 CMake 或清单。比如向 `metax/maca/ops/arithmetic/mul_scalar/` 添加
+`impl_0002.cc` 时声明 VARIANT 并使用唯一注册锚和 ID。旧配方继续选择
+`metax/maca/mul_scalar`，只获得其历史实现。需要测试备选时显式启用普通树。
+厂商库的 C++ 调用入口与 BANG、AscendC、原生 HIP 等专用编译流程分开，后者保留专用包。
+
+各树的 `compat.txt` 固定已迁入的历史文件，保留旧包名、注册方式和默认策略。
+仅迁移已有显式包时维护。旧包选择与新树精确选择同时存在时取并集，重复项只编译一次。
+仓外 SDK 消费在 CMake 3.19 及以上可对同一目标多次调用 `infiniops_attach_provider`。
+CMake 3.18 请通过一次 `ROOT` 选择 `ops`，用 `INFINIOPS_FILES_<树名>` 指定所需文件的并集。
+构建开关和 SDK 装配入口可识别旧包名。直接打开原源码路径或自行 include 已移除的
+`provider-package.cmake` 的脚本应改用公开选包入口。源码路径变化会更新来源锁；
+只在审核新锁后替换发行输入，不跳过旧锁校验。未选迁移包的配方无需加入任何新实现。
 
 ## 1. 先确认公共语义
 
