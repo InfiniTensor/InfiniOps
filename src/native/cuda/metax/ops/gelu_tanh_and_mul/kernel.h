@@ -15,8 +15,7 @@ class Operator<GeluTanhAndMul, Device::Type::kMetax>
  public:
   bool capture_safe() const override { return true; }
 
-  using CudaGeluTanhAndMul<
-      Runtime<Device::Type::kMetax>>::CudaGeluTanhAndMul;
+  using CudaGeluTanhAndMul<Runtime<Device::Type::kMetax>>::CudaGeluTanhAndMul;
 };
 
 }  // namespace infini::ops

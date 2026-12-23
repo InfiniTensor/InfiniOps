@@ -36,9 +36,9 @@ __device__ __forceinline__ float ClampVal(float v, float lo, float hi,
 
 template <typename T>
 __global__ void ClampContiguousVec8Kernel(T* __restrict__ out,
-                                          const T* __restrict__ input,
-                                          float lo, float hi, bool has_lo,
-                                          bool has_hi, std::size_t vec_count) {
+                                          const T* __restrict__ input, float lo,
+                                          float hi, bool has_lo, bool has_hi,
+                                          std::size_t vec_count) {
   const auto start =
       static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   const auto step = static_cast<std::size_t>(gridDim.x) * blockDim.x;
@@ -50,8 +50,7 @@ __global__ void ClampContiguousVec8Kernel(T* __restrict__ out,
     std::memcpy(ra, &u, 16);
 #pragma unroll
     for (int e = 0; e < 8; ++e) {
-      const float v =
-          Caster<Device::Type::kMetax>::template Cast<float>(ra[e]);
+      const float v = Caster<Device::Type::kMetax>::template Cast<float>(ra[e]);
       ro[e] = Caster<Device::Type::kMetax>::template Cast<T>(
           ClampVal(v, lo, hi, has_lo, has_hi));
     }

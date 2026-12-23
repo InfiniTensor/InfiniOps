@@ -13,6 +13,7 @@ template <>
 class Operator<Argmax, Device::Type::kMetax>
     : public CudaArgmax<Runtime<Device::Type::kMetax>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaArgmax<Runtime<Device::Type::kMetax>>::CudaArgmax;
 };
 

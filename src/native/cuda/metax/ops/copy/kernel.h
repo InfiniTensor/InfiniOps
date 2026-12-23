@@ -13,6 +13,7 @@ template <>
 class Operator<Copy, Device::Type::kMetax>
     : public CudaCopy<Runtime<Device::Type::kMetax>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaCopy<Runtime<Device::Type::kMetax>>::CudaCopy;
 };
 

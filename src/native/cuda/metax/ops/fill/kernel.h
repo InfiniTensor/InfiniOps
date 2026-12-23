@@ -13,6 +13,7 @@ template <>
 class Operator<Fill, Device::Type::kMetax>
     : public CudaFill<Runtime<Device::Type::kMetax>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaFill<Runtime<Device::Type::kMetax>>::CudaFill;
 };
 

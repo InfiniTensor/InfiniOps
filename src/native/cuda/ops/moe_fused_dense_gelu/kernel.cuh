@@ -2,6 +2,8 @@
 #define INFINI_OPS_CUDA_MOE_FUSED_DENSE_GELU_KERNEL_CUH_
 
 #include <cmath>
+#include <cstdint>
+#include <type_traits>
 
 #include "native/cuda/kernel_commons.cuh"
 
@@ -154,8 +156,39 @@ __global__ void ApplyShuffleMulSumKernel(
   }
 }
 
-// Decode fast path for small token counts: one warp per (token-expert pair,
-// intermediate column) computes both gate and up dot products for one expert.
+__device__ __forceinline__ float MoeDot8Bf16(const uint4 ua, const uint4 ub) {
+  float s0 =
+      fmaf(__uint_as_float(ua.x << 16), __uint_as_float(ub.x << 16), 0.0f);
+  float s1 = fmaf(__uint_as_float(ua.x & 0xFFFF0000u),
+                  __uint_as_float(ub.x & 0xFFFF0000u), 0.0f);
+  s0 = fmaf(__uint_as_float(ua.y << 16), __uint_as_float(ub.y << 16), s0);
+  s1 = fmaf(__uint_as_float(ua.y & 0xFFFF0000u),
+            __uint_as_float(ub.y & 0xFFFF0000u), s1);
+  s0 = fmaf(__uint_as_float(ua.z << 16), __uint_as_float(ub.z << 16), s0);
+  s1 = fmaf(__uint_as_float(ua.z & 0xFFFF0000u),
+            __uint_as_float(ub.z & 0xFFFF0000u), s1);
+  s0 = fmaf(__uint_as_float(ua.w << 16), __uint_as_float(ub.w << 16), s0);
+  s1 = fmaf(__uint_as_float(ua.w & 0xFFFF0000u),
+            __uint_as_float(ub.w & 0xFFFF0000u), s1);
+  return s0 + s1;
+}
+
+template <Device::Type kDev>
+__device__ __forceinline__ float SubWarp32Sum(float v) {
+#pragma unroll
+  for (int offset = 16; offset > 0; offset >>= 1) {
+    if constexpr (kDev == Device::Type::kMars || kDev == Device::Type::kMetax) {
+      v += __shfl_down_sync(UINT64_MAX, v, offset, 32);
+    } else {
+      v += __shfl_down_sync(0xffffffffu, v, offset, 32);
+    }
+  }
+  return v;
+}
+
+// Decode fast path for small token counts: one 32-lane sub-warp per
+// (token-expert pair, intermediate column) computes both gate and up dot
+// products using 128-bit vectorized BF16 loads when aligned.
 template <Device::Type kDev, typename T>
 __global__ void DecodeGateUpGeluKernel(
     const T* __restrict__ hidden, const T* __restrict__ w13,
@@ -186,21 +219,48 @@ __global__ void DecodeGateUpGeluKernel(
   float sum_gate = 0.0f;
   float sum_up = 0.0f;
   if (valid) {
-    for (int i = lane; i < hidden_size; i += 32) {
-      const float h = Caster<kDev>::template Cast<float>(hptr[i]);
-      sum_gate += h * Caster<kDev>::template Cast<float>(w_gate[i]);
-      sum_up += h * Caster<kDev>::template Cast<float>(w_up[i]);
-    }
-  }
-  for (int offset = 16; offset > 0; offset >>= 1) {
-    if constexpr (kDev == Device::Type::kMars || kDev == Device::Type::kMetax) {
-      sum_gate += __shfl_down_sync(UINT64_MAX, sum_gate, offset, 32);
-      sum_up += __shfl_down_sync(UINT64_MAX, sum_up, offset, 32);
+    constexpr bool kIsBf16 =
+        std::is_same_v<T, TypeMapType<kDev, DataType::kBFloat16>>;
+    if constexpr (kIsBf16) {
+      if (((hidden_size & 7) == 0) &&
+          ((reinterpret_cast<uintptr_t>(hptr) & 15u) == 0u) &&
+          ((reinterpret_cast<uintptr_t>(w_gate) & 15u) == 0u) &&
+          ((reinterpret_cast<uintptr_t>(w_up) & 15u) == 0u)) {
+        const uint4* h4 = reinterpret_cast<const uint4*>(hptr);
+        const uint4* wg4 = reinterpret_cast<const uint4*>(w_gate);
+        const uint4* wu4 = reinterpret_cast<const uint4*>(w_up);
+        const int k4 = hidden_size >> 3;
+        int i = lane;
+        for (; i + 32 < k4; i += 64) {
+          const uint4 hv0 = h4[i];
+          const uint4 hv1 = h4[i + 32];
+          sum_gate += MoeDot8Bf16(hv0, wg4[i]) + MoeDot8Bf16(hv1, wg4[i + 32]);
+          sum_up += MoeDot8Bf16(hv0, wu4[i]) + MoeDot8Bf16(hv1, wu4[i + 32]);
+        }
+        if (i < k4) {
+          const uint4 hv = h4[i];
+          sum_gate += MoeDot8Bf16(hv, wg4[i]);
+          sum_up += MoeDot8Bf16(hv, wu4[i]);
+        }
+      } else {
+        for (int i = lane; i < hidden_size; i += 32) {
+          const float h = Caster<kDev>::template Cast<float>(hptr[i]);
+          sum_gate =
+              fmaf(h, Caster<kDev>::template Cast<float>(w_gate[i]), sum_gate);
+          sum_up = fmaf(h, Caster<kDev>::template Cast<float>(w_up[i]), sum_up);
+        }
+      }
     } else {
-      sum_gate += __shfl_down_sync(0xffffffffu, sum_gate, offset, 32);
-      sum_up += __shfl_down_sync(0xffffffffu, sum_up, offset, 32);
+      for (int i = lane; i < hidden_size; i += 32) {
+        const float h = Caster<kDev>::template Cast<float>(hptr[i]);
+        sum_gate =
+            fmaf(h, Caster<kDev>::template Cast<float>(w_gate[i]), sum_gate);
+        sum_up = fmaf(h, Caster<kDev>::template Cast<float>(w_up[i]), sum_up);
+      }
     }
   }
+  sum_gate = SubWarp32Sum<kDev>(sum_gate);
+  sum_up = SubWarp32Sum<kDev>(sum_up);
   if (lane == 0) {
     const float gate = Caster<kDev>::template Cast<float>(
         Caster<kDev>::template Cast<T>(sum_gate));
@@ -214,8 +274,9 @@ __global__ void DecodeGateUpGeluKernel(
   }
 }
 
-// Weighted down-projection for the decode fast path: one warp computes one
-// output element across all top-k experts for a token.
+// Weighted down-projection for the decode fast path: one 32-lane sub-warp
+// computes one output element across all top-k experts using 128-bit
+// vectorized BF16 loads when aligned.
 template <Device::Type kDev, typename T>
 __global__ void DecodeDownWeightedKernel(
     const T* __restrict__ activated, const T* __restrict__ w2,
@@ -230,6 +291,9 @@ __global__ void DecodeDownWeightedKernel(
   const int token = idx / hidden_size;
   const int h = idx - token * hidden_size;
   float total = 0.0f;
+  constexpr bool kIsBf16 =
+      std::is_same_v<T, TypeMapType<kDev, DataType::kBFloat16>>;
+  const int k4 = intermediate_size >> 3;
   for (int k = 0; k < topk; ++k) {
     const int pair = token * topk + k;
     const int expert = ids[pair];
@@ -239,19 +303,29 @@ __global__ void DecodeDownWeightedKernel(
                                 intermediate_size;
       const T* a_row =
           activated + static_cast<size_t>(pair) * intermediate_size;
-      for (int i = lane; i < intermediate_size; i += 32) {
-        local += Caster<kDev>::template Cast<float>(w_row[i]) *
-                 Caster<kDev>::template Cast<float>(a_row[i]);
-      }
-    }
-    for (int offset = 16; offset > 0; offset >>= 1) {
-      if constexpr (kDev == Device::Type::kMars ||
-                    kDev == Device::Type::kMetax) {
-        local += __shfl_down_sync(UINT64_MAX, local, offset, 32);
+      if constexpr (kIsBf16) {
+        if (((intermediate_size & 7) == 0) &&
+            ((reinterpret_cast<uintptr_t>(w_row) & 15u) == 0u) &&
+            ((reinterpret_cast<uintptr_t>(a_row) & 15u) == 0u)) {
+          const uint4* w4 = reinterpret_cast<const uint4*>(w_row);
+          const uint4* a4 = reinterpret_cast<const uint4*>(a_row);
+          for (int i = lane; i < k4; i += 32) {
+            local += MoeDot8Bf16(w4[i], a4[i]);
+          }
+        } else {
+          for (int i = lane; i < intermediate_size; i += 32) {
+            local = fmaf(Caster<kDev>::template Cast<float>(w_row[i]),
+                         Caster<kDev>::template Cast<float>(a_row[i]), local);
+          }
+        }
       } else {
-        local += __shfl_down_sync(0xffffffffu, local, offset, 32);
+        for (int i = lane; i < intermediate_size; i += 32) {
+          local = fmaf(Caster<kDev>::template Cast<float>(w_row[i]),
+                       Caster<kDev>::template Cast<float>(a_row[i]), local);
+        }
       }
     }
+    local = SubWarp32Sum<kDev>(local);
     if (lane == 0) {
       const float dot = Caster<kDev>::template Cast<float>(
           Caster<kDev>::template Cast<T>(local));

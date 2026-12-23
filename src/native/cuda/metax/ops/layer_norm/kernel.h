@@ -13,6 +13,7 @@ template <>
 class Operator<LayerNorm, Device::Type::kMetax, 0>
     : public CudaLayerNorm<Runtime<Device::Type::kMetax>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaLayerNorm<Runtime<Device::Type::kMetax>>::CudaLayerNorm;
 };
 

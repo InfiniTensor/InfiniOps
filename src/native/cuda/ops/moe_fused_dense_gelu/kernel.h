@@ -31,25 +31,25 @@ namespace infini::ops {
 template <typename Backend>
 class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
  public:
-  CudaMoeFusedDenseGelu(Tensor output, const Tensor hidden_states, const Tensor w13,
-                    const Tensor w2, const Tensor topk_weights,
-                    const Tensor topk_ids, const Tensor sorted_token_ids,
-                    const Tensor expert_ids,
-                    const Tensor num_tokens_post_padded, size_t block_size,
-                    const std::optional<Tensor> bias1 = std::nullopt,
-                    const std::optional<Tensor> bias2 = std::nullopt)
+  CudaMoeFusedDenseGelu(Tensor output, const Tensor hidden_states,
+                        const Tensor w13, const Tensor w2,
+                        const Tensor topk_weights, const Tensor topk_ids,
+                        const Tensor sorted_token_ids, const Tensor expert_ids,
+                        const Tensor num_tokens_post_padded, size_t block_size,
+                        const std::optional<Tensor> bias1 = std::nullopt,
+                        const std::optional<Tensor> bias2 = std::nullopt)
       : MoeFusedDenseGelu{output,
-                      hidden_states,
-                      w13,
-                      w2,
-                      topk_weights,
-                      topk_ids,
-                      sorted_token_ids,
-                      expert_ids,
-                      num_tokens_post_padded,
-                      block_size,
-                      bias1,
-                      bias2} {
+                          hidden_states,
+                          w13,
+                          w2,
+                          topk_weights,
+                          topk_ids,
+                          sorted_token_ids,
+                          expert_ids,
+                          num_tokens_post_padded,
+                          block_size,
+                          bias1,
+                          bias2} {
     moe_detail::Require(
         hidden_states.IsContiguous() && w13.IsContiguous() &&
         w2.IsContiguous() && topk_weights.IsContiguous() &&
@@ -68,6 +68,17 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
 
   ~CudaMoeFusedDenseGelu() override = default;
 
+  static constexpr std::size_t kDecodeFastPathMaxTokens = 16;
+
+  bool use_decode_fast_path() const {
+    const auto& metadata_ = MoeFusedDenseGelu::metadata_;
+    return metadata_[1].size(0) <= kDecodeFastPathMaxTokens &&
+           !bias1_.has_value() && !bias2_.has_value() &&
+           metadata_[1].dtype() == DataType::kBFloat16 &&
+           metadata_[4].dtype() == DataType::kFloat32 &&
+           metadata_[5].dtype() == DataType::kInt32;
+  }
+
   std::size_t workspace_size_in_bytes() const override {
     const auto& metadata_ = MoeFusedDenseGelu::metadata_;
     const auto dtype = metadata_[1].dtype();
@@ -76,8 +87,11 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
     const std::size_t hidden_size = metadata_[1].size(1);
     const std::size_t intermediate_size = metadata_[3].size(2);
     const std::size_t topk = metadata_[5].size(1);
-    const std::size_t max_num_tokens_padded = metadata_[6].numel();
     const std::size_t pairs = num_tokens * topk;
+    if (use_decode_fast_path()) {
+      return AlignUp(pairs * intermediate_size * dtype_size);
+    }
+    const std::size_t max_num_tokens_padded = metadata_[6].numel();
     std::size_t bytes = 0;
     bytes += AlignUp((num_experts() + 1) * sizeof(int));
     bytes += AlignUp((num_experts() + 1) * sizeof(int));
@@ -130,32 +144,12 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
       self->workspace_size_in_bytes_ = workspace_size_in_bytes();
     }
 
-    // Workspace layout: counts, offsets, permutation, then data buffers.
-    std::uint8_t* ptr = reinterpret_cast<std::uint8_t*>(workspace_ptr);
-    int* counts = Advance<int>(ptr, num_experts + 1);
-    int* offsets = Advance<int>(ptr, num_experts + 1);
-    int* output_permutation = Advance<int>(ptr, pairs);
-    void* packed_hidden =
-        AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
-                              hidden_size * dtype_size);
-    void* gate_up =
-        AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
-                              intermediate_size * 2 * dtype_size);
-    void* activated =
-        AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
-                              intermediate_size * dtype_size);
-    void* expert_out =
-        AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
-                              hidden_size * dtype_size);
-
-    // Small decode batches: avoid the per-expert GEMM host loop and its
-    // device synchronization. Each routed pair is a single token, so direct
-    // per-pair GEMV kernels are memory-bandwidth bound and much cheaper than
-    // 30 host-device barriers per decoded token.
-    if (num_tokens <= 2 && !bias1.has_value() && !bias2.has_value() &&
-        hidden_states.dtype() == DataType::kBFloat16 &&
-        weights.dtype() == DataType::kFloat32 &&
-        ids.dtype() == DataType::kInt32 && pairs <= num_tokens_padded) {
+    // Small decode batches: avoid the per-expert GEMM host loop, large padded
+    // workspace allocations, and host-device barriers. Each routed pair is
+    // evaluated directly via vectorized GEMV kernels, making decode up to
+    // kDecodeFastPathMaxTokens graph-capturable with minimal workspace.
+    if (use_decode_fast_path()) {
+      void* activated = workspace_ptr;
       DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
           {static_cast<int64_t>(hidden_states.dtype())},
           [&](auto type_tag) {
@@ -182,6 +176,24 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
       return;
     }
 
+    // Workspace layout: counts, offsets, permutation, then data buffers.
+    std::uint8_t* ptr = reinterpret_cast<std::uint8_t*>(workspace_ptr);
+    int* counts = Advance<int>(ptr, num_experts + 1);
+    int* offsets = Advance<int>(ptr, num_experts + 1);
+    int* output_permutation = Advance<int>(ptr, pairs);
+    void* packed_hidden =
+        AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
+                              hidden_size * dtype_size);
+    void* gate_up =
+        AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
+                              intermediate_size * 2 * dtype_size);
+    void* activated =
+        AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
+                              intermediate_size * dtype_size);
+    void* expert_out =
+        AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
+                              hidden_size * dtype_size);
+
     auto& blas_handle = GetHandle();
     Backend::BlasSetStream(blas_handle, stream);
 
@@ -206,20 +218,20 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
         (num_blocks_aligned + 255) / 256, 256, 0, stream>>>(
         reinterpret_cast<const int*>(expert_ids.data()),
         num_tokens_post_padded_host, counts, num_experts, block_size_i);
-    moe_fused_dense_gelu_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
+    moe_fused_dense_gelu_detail::ExclusivePrefixCountsKernel<
+        Backend::kDeviceType>
         <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
 
     DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
         {static_cast<int64_t>(hidden_states.dtype())},
         [&](auto type_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
-          moe_fused_dense_gelu_detail::PackHiddenAlignedKernel<Backend::kDeviceType,
-                                                          T>
-              <<<num_tokens_padded, 256, 0, stream>>>(
-                  reinterpret_cast<const T*>(hidden_states.data()),
-                  reinterpret_cast<const int*>(sorted_token_ids.data()),
-                  output_permutation, reinterpret_cast<T*>(packed_hidden),
-                  pairs, topk, hidden_size, num_tokens_padded);
+          moe_fused_dense_gelu_detail::PackHiddenAlignedKernel<
+              Backend::kDeviceType, T><<<num_tokens_padded, 256, 0, stream>>>(
+              reinterpret_cast<const T*>(hidden_states.data()),
+              reinterpret_cast<const int*>(sorted_token_ids.data()),
+              output_permutation, reinterpret_cast<T*>(packed_hidden), pairs,
+              topk, hidden_size, num_tokens_padded);
         },
         "CudaMoeFusedDenseGelu::PackHiddenAligned");
 
@@ -331,8 +343,8 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
         {static_cast<int64_t>(hidden_states.dtype())},
         [&](auto type_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
-          moe_fused_dense_gelu_detail::ApplyShuffleMulSumKernel<Backend::kDeviceType,
-                                                           T>
+          moe_fused_dense_gelu_detail::ApplyShuffleMulSumKernel<
+              Backend::kDeviceType, T>
               <<<num_tokens, std::min(hidden_size, 1024), 0, stream>>>(
                   reinterpret_cast<const T*>(expert_out),
                   reinterpret_cast<T*>(output.data()), output_permutation,

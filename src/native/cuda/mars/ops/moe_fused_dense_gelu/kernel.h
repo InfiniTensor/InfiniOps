@@ -15,10 +15,7 @@ template <>
 class Operator<MoeFusedDenseGelu, Device::Type::kMars>
     : public CudaMoeFusedDenseGelu<Blas<Device::Type::kMars>> {
  public:
-  bool capture_safe() const override {
-    return metadata_[1].size(0) <= 2 && !bias1_.has_value() &&
-           !bias2_.has_value() && metadata_[1].dtype() == DataType::kBFloat16;
-  }
+  bool capture_safe() const override { return this->use_decode_fast_path(); }
 
   using CudaMoeFusedDenseGelu<Blas<Device::Type::kMars>>::CudaMoeFusedDenseGelu;
 };

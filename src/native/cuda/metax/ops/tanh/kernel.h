@@ -108,7 +108,8 @@ class Operator<Tanh, Device::Type::kMetax> : public Tanh {
   Operator(const Tensor input, Tensor out)
       : Tanh{input, out}, count_{out.numel()} {
     if (!supports(input, out)) {
-      throw std::invalid_argument("Unsupported MetaX native Tanh configuration");
+      throw std::invalid_argument(
+          "Unsupported MetaX native Tanh configuration");
     }
     layout_.ndim = static_cast<std::int64_t>(out.ndim());
     layout_.contiguous = input.IsContiguous() && out.IsContiguous();

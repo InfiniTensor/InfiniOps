@@ -13,6 +13,7 @@ template <>
 class Operator<Sigmoid, Device::Type::kMetax>
     : public CudaSigmoid<Runtime<Device::Type::kMetax>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaSigmoid<Runtime<Device::Type::kMetax>>::CudaSigmoid;
 };
 

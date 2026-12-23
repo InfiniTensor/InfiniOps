@@ -15,7 +15,10 @@ template <>
 class Operator<MoeFusedDenseGelu, Device::Type::kMetax>
     : public CudaMoeFusedDenseGelu<Blas<Device::Type::kMetax>> {
  public:
-  using CudaMoeFusedDenseGelu<Blas<Device::Type::kMetax>>::CudaMoeFusedDenseGelu;
+  bool capture_safe() const override { return this->use_decode_fast_path(); }
+
+  using CudaMoeFusedDenseGelu<
+      Blas<Device::Type::kMetax>>::CudaMoeFusedDenseGelu;
 };
 
 }  // namespace infini::ops

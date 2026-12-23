@@ -100,7 +100,8 @@ class Operator<Glu, Device::Type::kMetax> : public Glu {
 
   bool capture_safe() const override { return true; }
 
-  void operator()(const Tensor input, const int64_t, Tensor out) const override {
+  void operator()(const Tensor input, const int64_t,
+                  Tensor out) const override {
     if (out_numel_ == 0 || hidden_size_ == 0) return;
     auto stream = static_cast<Runtime<Device::Type::kMetax>::Stream>(
         stream_ ? stream_ : nullptr);

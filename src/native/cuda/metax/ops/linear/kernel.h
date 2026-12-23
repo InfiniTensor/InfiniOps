@@ -11,6 +11,7 @@ template <>
 class Operator<Linear, Device::Type::kMetax>
     : public CudaLinear<Device::Type::kMetax> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaLinear<Device::Type::kMetax>::CudaLinear;
 };
 
