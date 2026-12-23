@@ -29,7 +29,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   }
 }
 
-class MulKernel final : public sdk::Kernel<Contract> {
+class MulKernel final : public sdk::Implementation<Contract> {
 public:
   explicit MulKernel(const Contract::Args &args)
       : geometry_(args.input, args.other, args.out), submission_(args.input.device(), true) {}

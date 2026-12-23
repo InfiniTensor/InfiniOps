@@ -44,7 +44,7 @@ Support qualify(const Contract::Args &args) {
   return Support::Yes();
 }
 
-class MambaScanPlan final : public sdk::Kernel<Contract> {
+class MambaScanPlan final : public sdk::Implementation<Contract> {
 public:
   explicit MambaScanPlan(const Contract::Args &args)
       : layout_{args.x.size(0), args.x.size(1), args.x.size(2), args.b.size(2), {}, true} {

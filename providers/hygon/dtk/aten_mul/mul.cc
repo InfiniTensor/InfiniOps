@@ -11,7 +11,7 @@ using namespace infini::ops;
 namespace torch_view = infini::ops::hygon::linked_torch;
 
 template <class Contract>
-class AtenMulPlan final : public sdk::Kernel<Contract> {
+class AtenMulPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const typename Contract::Args &args,
                const typename Contract::Attrs &attrs) override {

@@ -24,7 +24,7 @@ __global__ void add_integer(const std::uint64_t *x, const std::uint64_t *y,
     z[i] = x[sx ? 0 : i] + y[sy ? 0 : i];
 }
 
-class IntegerAddPlan final : public sdk::Kernel<Contract> {
+class IntegerAddPlan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
@@ -40,7 +40,7 @@ public:
   }
 };
 
-class AddPlan final : public sdk::Kernel<Contract> {
+class AddPlan final : public sdk::Implementation<Contract> {
 public:
   explicit AddPlan(const Contract::Args &args)
       : submission_(args.input, args.other, args.out) {}

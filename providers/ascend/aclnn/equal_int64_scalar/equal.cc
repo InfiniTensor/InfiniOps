@@ -17,7 +17,7 @@ using infini::ops::ascend::aclnn::check;
 using Contract = contracts::EqualInt64Scalar;
 constexpr auto device = Device::Type::kAscend;
 
-class EqualityPlan final : public sdk::Kernel<Contract> {
+class EqualityPlan final : public sdk::Implementation<Contract> {
 public:
   EqualityPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : input_(args.input),

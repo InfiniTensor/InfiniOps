@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::SiluAndMul;
 constexpr auto device = Device::Type::kCpu;
 
-template <class T> class SiluAndMulPlan final : public sdk::Kernel<Contract> {
+template <class T> class SiluAndMulPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SiluAndMulPlan(const Contract::Args &args)
       : layout_{args.out.numel(), args.out.size(-1), args.out.ndim(),

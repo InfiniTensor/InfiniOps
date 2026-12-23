@@ -63,7 +63,7 @@ Support qualify_topk_softmax(const Context &context, const Contract::Args &args)
   return Support::Yes();
 }
 
-class TopkSoftmaxPlan final : public sdk::Kernel<Contract> {
+class TopkSoftmaxPlan final : public sdk::Implementation<Contract> {
 public:
   explicit TopkSoftmaxPlan(const Contract::Args &args)
       : tokens_(args.input.size(0)), experts_(args.input.size(1)), topk_(args.weights.size(1)) {}

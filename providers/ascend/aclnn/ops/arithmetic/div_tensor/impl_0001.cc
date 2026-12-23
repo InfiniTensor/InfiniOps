@@ -16,7 +16,7 @@ using infini::ops::ascend::aclnn::check;
 using Contract = contracts::DivTensor;
 constexpr auto device = Device::Type::kAscend;
 
-class DivTensorPlan final : public sdk::Kernel<Contract> {
+class DivTensorPlan final : public sdk::Implementation<Contract> {
 public:
   explicit DivTensorPlan(const Contract::Args &args)
       : input_(args.input), other_(args.other), output_(args.out) {}

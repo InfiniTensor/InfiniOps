@@ -26,7 +26,7 @@ __global__ void matmul(T *out, const T *x, const T *y, Layout l) {
   if (!threadIdx.x) out[p.dst] = static_cast<T>(partial[0]);
 }
 
-class Product final : public sdk::Kernel<Op> {
+class Product final : public sdk::Implementation<Op> {
   Layout layout;
 public:
   explicit Product(const Op::Args &a) : layout(a) {}

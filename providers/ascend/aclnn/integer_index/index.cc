@@ -33,7 +33,7 @@ void submit(const Context &ctx, uint64_t bytes, aclOpExecutor *exec, Launch laun
   check(launch(scratch.buf, bytes, exec, stream), label);
 }
 
-class FloorPlan final : public sdk::Kernel<Divide> {
+class FloorPlan final : public sdk::Implementation<Divide> {
 public:
   FloorPlan(const Divide::Args &a, const Divide::Attrs &at)
       : input_(a.input), output_(a.out), divisor_(at.divisor),
@@ -57,7 +57,7 @@ private:
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> scalar_;
 };
 
-class SortPlan final : public sdk::Kernel<Sort> {
+class SortPlan final : public sdk::Implementation<Sort> {
 public:
   explicit SortPlan(const Sort::Args &a)
       : input_(a.input), values_(a.values), indices_(a.indices) {}

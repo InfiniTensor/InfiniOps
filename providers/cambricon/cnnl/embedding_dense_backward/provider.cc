@@ -38,7 +38,7 @@ vendor::Descriptor matrix(const Tensor &t, DataType dtype) {
   return vendor::create_descriptor<true>(dtype, 2, dims, strides);
 }
 
-class Plan final : public sdk::Kernel<Op> {
+class Plan final : public sdk::Implementation<Op> {
   vendor::Handle handle_;
   vendor::Descriptor indices_, gradient_, output_, narrow_in_, narrow_out_;
   std::size_t packed_, in_ = 0, out_ = 0, workspace_ = 0;

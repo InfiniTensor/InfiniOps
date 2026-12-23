@@ -208,7 +208,7 @@ AclTensor mask(DeviceScratch::Lease &arena, int64_t side) {
 
 using F = contracts::FlashAttnVarlenFunc;
 using G = contracts::FlashAttnVarlenBackward;
-class Backward final : public sdk::Kernel<G> {
+class Backward final : public sdk::Implementation<G> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const G::Args &a, const G::Attrs &at) override {

@@ -116,7 +116,7 @@ IntArray int_array(const std::vector<std::int64_t> &values) {
   return descriptor;
 }
 
-class ConvolutionPlan final : public sdk::Kernel<contracts::Convolution> {
+class ConvolutionPlan final : public sdk::Implementation<contracts::Convolution> {
 public:
   ConvolutionPlan(const contracts::Convolution::Args &a, const contracts::Convolution::Attrs &attrs)
       : input_(a.input), weight_(a.weight), out_(a.out), stride_(int_array(attrs.stride)),
@@ -140,7 +140,7 @@ private:
   IntArray stride_, padding_, dilation_, output_padding_;
 };
 
-class ConvolutionBackwardPlan final : public sdk::Kernel<contracts::ConvolutionBackward> {
+class ConvolutionBackwardPlan final : public sdk::Implementation<contracts::ConvolutionBackward> {
 public:
   ConvolutionBackwardPlan(const contracts::ConvolutionBackward::Args &a,
                           const contracts::ConvolutionBackward::Attrs &attrs)
@@ -183,7 +183,7 @@ private:
   std::unique_ptr<aclBoolArray, decltype(&aclDestroyBoolArray)> mask_;
 };
 
-class BatchNormPlan final : public sdk::Kernel<contracts::BatchNormInference> {
+class BatchNormPlan final : public sdk::Implementation<contracts::BatchNormInference> {
 public:
   explicit BatchNormPlan(const contracts::BatchNormInference::Args &a)
       : input_(a.input), out_(a.out), mean_(a.mean), variance_(a.variance) {
@@ -230,7 +230,7 @@ private:
   std::unique_ptr<aclOpExecutor, decltype(&aclDestroyAclOpExecutor)> executor_{nullptr, aclDestroyAclOpExecutor};
 };
 
-class BatchNormTrainingPlan final : public sdk::Kernel<contracts::BatchNormTraining> {
+class BatchNormTrainingPlan final : public sdk::Implementation<contracts::BatchNormTraining> {
 public:
   BatchNormTrainingPlan(const contracts::BatchNormTraining::Args &a,
                         const contracts::BatchNormTraining::Attrs &attrs)
@@ -273,7 +273,7 @@ private:
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> epsilon_scalar_, one_scalar_;
 };
 
-class BatchNormBackwardPlan final : public sdk::Kernel<contracts::BatchNormBackward> {
+class BatchNormBackwardPlan final : public sdk::Implementation<contracts::BatchNormBackward> {
 public:
   explicit BatchNormBackwardPlan(const contracts::BatchNormBackward::Args &a)
       : grad_out_(a.grad_out), input_(a.input), mean_(a.saved_mean), invstd_(a.saved_invstd),
@@ -347,7 +347,7 @@ private:
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> count_;
 };
 
-class MaxPoolPlan final : public sdk::Kernel<contracts::MaxPool2d> {
+class MaxPoolPlan final : public sdk::Implementation<contracts::MaxPool2d> {
 public:
   MaxPoolPlan(const contracts::MaxPool2d::Args &a, const contracts::MaxPool2d::Attrs &attrs)
       : input_(a.input), out_(a.out), indices_(*a.indices), kernel_(int_array(attrs.kernel)),
@@ -366,7 +366,7 @@ private:
   IntArray kernel_, stride_, padding_, dilation_;
 };
 
-class MaxPoolBackwardPlan final : public sdk::Kernel<contracts::MaxPool2dBackward> {
+class MaxPoolBackwardPlan final : public sdk::Implementation<contracts::MaxPool2dBackward> {
 public:
   MaxPoolBackwardPlan(const contracts::MaxPool2dBackward::Args &a,
                       const contracts::MaxPool2dBackward::Attrs &attrs)
@@ -398,7 +398,7 @@ private:
   IntArray kernel_, stride_, padding_, dilation_;
 };
 
-class AvgPoolPlan final : public sdk::Kernel<contracts::AvgPool2d> {
+class AvgPoolPlan final : public sdk::Implementation<contracts::AvgPool2d> {
 public:
   AvgPoolPlan(const contracts::AvgPool2d::Args &a, const contracts::AvgPool2d::Attrs &attrs)
       : input_(a.input), out_(a.out), kernel_(int_array(attrs.kernel)),

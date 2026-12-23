@@ -63,7 +63,7 @@ void submit_inline(const Context &context, const Contract::Args &args,
   check_launch();
 }
 
-class CopyPlan final : public sdk::Kernel<Contract> {
+class CopyPlan final : public sdk::Implementation<Contract> {
 public:
   CopyPlan(const Contract::Args &args, std::optional<movement::CopyRows> rows) : rows_(rows) {
     if (!rows_)

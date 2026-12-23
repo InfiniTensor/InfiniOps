@@ -86,7 +86,7 @@ struct QueueDrain {
   }
 };
 
-class ConvolutionBackwardPlan final : public sdk::Kernel<Contract> {
+class ConvolutionBackwardPlan final : public sdk::Implementation<Contract> {
 public:
   ConvolutionBackwardPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : handle_(cambricon::cnnl::create_handle<true>()),

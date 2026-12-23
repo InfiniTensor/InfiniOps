@@ -28,7 +28,7 @@ Support supports(const Context &, const Contract::Args &args, const Contract::At
   return Support::Yes();
 }
 
-class AtenFillPlan final : public sdk::Kernel<Contract> {
+class AtenFillPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {

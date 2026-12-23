@@ -116,7 +116,7 @@ AttentionInput bind(const Paged::Args &args, const Paged::Attrs &attrs) {
   return result;
 }
 
-template<class Contract> class Plan final : public sdk::Kernel<Contract> {
+template<class Contract> class Plan final : public sdk::Implementation<Contract> {
  public:
   explicit Plan(const Context &ctx) : owner_(ctx.device), stream_(ctx.stream) {}
   // Paged decode launches one kernel on its owning stream. Lengths and

@@ -19,7 +19,7 @@ using namespace infini::ops;
 using Contract = contracts::Mul;
 constexpr auto device = Device::Type::kMetax;
 
-class MulPlan final : public sdk::Kernel<Contract> {
+class MulPlan final : public sdk::Implementation<Contract> {
 public:
   explicit MulPlan(const Contract::Args &args) : submission_(args.input, args.other, args.out) {}
 

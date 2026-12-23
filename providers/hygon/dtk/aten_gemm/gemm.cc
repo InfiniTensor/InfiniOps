@@ -22,7 +22,7 @@ Support qualify_gemm(const Contract::Args &args, const Contract::Attrs &attrs) {
   return Support::Yes();
 }
 
-class AtenGemmPlan final : public sdk::Kernel<Contract> {
+class AtenGemmPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {

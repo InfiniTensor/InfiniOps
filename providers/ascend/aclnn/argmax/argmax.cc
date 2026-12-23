@@ -32,7 +32,7 @@ struct Executor {
   std::uint64_t bytes = 0;
 };
 
-class ArgmaxPlan final : public sdk::Kernel<Contract> {
+class ArgmaxPlan final : public sdk::Implementation<Contract> {
 public:
   ArgmaxPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : stream_(static_cast<aclrtStream>(context.stream)),

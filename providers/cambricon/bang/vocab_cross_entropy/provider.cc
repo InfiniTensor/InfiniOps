@@ -26,7 +26,7 @@ Support supports(const Context &ctx, const typename Op::Args &a, const typename 
   return Support::Yes();
 }
 float *write(const Tensor &v) { return static_cast<float *>(const_cast<void *>(v.data())); }
-template<class Op> class Plan final : public sdk::Kernel<Op> {
+template<class Op> class Plan final : public sdk::Implementation<Op> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &) override {

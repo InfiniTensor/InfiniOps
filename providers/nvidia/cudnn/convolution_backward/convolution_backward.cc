@@ -79,7 +79,7 @@ void set_tensor(const vendor::TensorDescriptor &descriptor, const Tensor &tensor
       tensor.size(0), tensor.size(1), tensor.size(2), tensor.size(3)), "set convolution gradient descriptor");
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   Plan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : owner_(vendor::Handle::acquire(vendor::current_context(context), context.device.index())) {

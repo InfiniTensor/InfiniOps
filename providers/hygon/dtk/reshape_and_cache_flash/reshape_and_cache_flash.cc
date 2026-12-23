@@ -42,7 +42,7 @@ void submit_cache_write(void *stream, const cuda_style::KvWriteGeometry &layout,
 namespace {
 using Contract = contracts::ReshapeAndCacheFlash;
 
-class CacheWritePlan final : public sdk::Kernel<Contract> {
+class CacheWritePlan final : public sdk::Implementation<Contract> {
 public:
   explicit CacheWritePlan(const Contract::Args &args)
       : layout_(cuda_style::kv_write_geometry(args)) {}

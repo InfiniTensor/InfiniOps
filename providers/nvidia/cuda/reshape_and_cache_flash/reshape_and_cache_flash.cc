@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::ReshapeAndCacheFlash;
 constexpr auto device = Device::Type::kNvidia;
 
-class CacheWritePlan final : public sdk::Kernel<Contract> {
+class CacheWritePlan final : public sdk::Implementation<Contract> {
 public:
   explicit CacheWritePlan(const Contract::Args &a)
       : layout_(cuda_style::kv_write_geometry(a)) {}

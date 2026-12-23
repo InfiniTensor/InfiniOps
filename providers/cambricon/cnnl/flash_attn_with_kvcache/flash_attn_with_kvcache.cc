@@ -52,7 +52,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
         return Support::No("Cambricon cached attention exceeds CNNL descriptor range");
   return Support::Yes();
 }
-class Attention final : public sdk::Kernel<Contract> {
+class Attention final : public sdk::Implementation<Contract> {
 public:
   Attention(const Contract::Args &a, const Contract::Attrs &attrs)
       : handle_(cnnl::create_handle<true>()), q_(descriptor(a.q)), k_(cache_descriptor(a.k_cache)),

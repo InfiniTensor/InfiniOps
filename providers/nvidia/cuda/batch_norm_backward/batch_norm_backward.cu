@@ -137,7 +137,7 @@ void check_launch(const char *operation) {
     throw std::runtime_error(std::string(operation) + ": " + cudaGetErrorString(status));
 }
 
-class BatchNormBackwardPlan final : public sdk::Kernel<Contract> {
+class BatchNormBackwardPlan final : public sdk::Implementation<Contract> {
  public:
   explicit BatchNormBackwardPlan(const Contract::Args &args)
       : elements_(static_cast<int>(args.input.numel())),

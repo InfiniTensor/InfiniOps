@@ -51,7 +51,7 @@ struct Release {
   }
 };
 
-template <class Op> class Plan final : public sdk::Kernel<Op> {
+template <class Op> class Plan final : public sdk::Implementation<Op> {
   vendor::Handle handle_;
   vendor::Descriptor fp32_, bf16_;
   std::unique_ptr<std::remove_pointer_t<cnnlActivationDescriptor_t>, Release> activation_;

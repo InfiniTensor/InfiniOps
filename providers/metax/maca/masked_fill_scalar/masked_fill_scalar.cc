@@ -42,7 +42,7 @@ void launch(const Context &ctx, const Contract::Args &a, const Contract::Attrs &
       static_cast<float>(attrs.value));
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
     const auto n = a.out.numel();

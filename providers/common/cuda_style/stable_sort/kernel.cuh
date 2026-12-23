@@ -55,7 +55,7 @@ __global__ void stable_sort_kernel(const I *keys, I *values, I *indices, I n, bo
 }
 
 template<class Backend>
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   bool capture_safe() const override { return false; }
 

@@ -263,7 +263,7 @@ Support qualify_backward(const Context &ctx, const Backward::Args &a,
 }
 }  // namespace
 
-class VarlenBackward final : public sdk::Kernel<Backward> {
+class VarlenBackward final : public sdk::Implementation<Backward> {
   BwdParams params_{};
   std::size_t bytes_, delta_, accum_, grouped_k_ = 0, grouped_v_ = 0;
 

@@ -37,7 +37,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   }
 }
 
-class AddKernel final : public sdk::Kernel<Contract> {
+class AddKernel final : public sdk::Implementation<Contract> {
 public:
   explicit AddKernel(const Contract::Args &args)
       : geometry_(args.input, args.other, args.out),

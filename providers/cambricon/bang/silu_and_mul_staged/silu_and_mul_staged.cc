@@ -30,7 +30,7 @@ Support supports(const Context &context, const Contract::Args &a,
   return Support::Yes();
 }
 
-class StagedSiluPlan final : public sdk::Kernel<Contract> {
+class StagedSiluPlan final : public sdk::Implementation<Contract> {
 public:
   StagedSiluPlan(const Context &context, const Contract::Args &a)
       : rows_(a.out.size(0)), width_(a.out.size(1)) {

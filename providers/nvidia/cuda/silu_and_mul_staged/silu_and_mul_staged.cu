@@ -62,7 +62,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   // Qualified with both fixed-address bindings and changed data on A100.
   bool capture_safe() const override { return true; }

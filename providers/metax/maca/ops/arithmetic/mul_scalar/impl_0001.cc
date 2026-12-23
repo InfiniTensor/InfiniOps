@@ -31,7 +31,7 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {

@@ -75,7 +75,7 @@ struct PoolValuesAndCopy : MaxPool2d {
 };
 #endif
 
-template <class Contract> class AscendMaxPool final : public sdk::Kernel<Contract> {
+template <class Contract> class AscendMaxPool final : public sdk::Implementation<Contract> {
 public:
   explicit AscendMaxPool(const typename Contract::Args &args) : input_(args.input), output_(args.out) {}
 

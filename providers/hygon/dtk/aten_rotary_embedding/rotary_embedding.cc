@@ -42,7 +42,7 @@ using namespace infini::ops;
 using Contract = contracts::RotaryEmbedding;
 namespace torch_view = infini::ops::hygon::linked_torch;
 
-class AtenRotaryPlan final : public sdk::Kernel<Contract> {
+class AtenRotaryPlan final : public sdk::Implementation<Contract> {
 public:
   AtenRotaryPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : geometry_(cuda_style::packed_rotary_geometry(

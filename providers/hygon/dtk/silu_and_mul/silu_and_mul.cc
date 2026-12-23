@@ -11,7 +11,7 @@ using namespace infini::ops;
 using Contract = contracts::SiluAndMul;
 constexpr auto device = Device::Type::kHygon;
 
-class SiluAndMulPlan final : public sdk::Kernel<Contract> {
+class SiluAndMulPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SiluAndMulPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

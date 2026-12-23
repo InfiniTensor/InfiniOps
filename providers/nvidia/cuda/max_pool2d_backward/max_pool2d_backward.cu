@@ -49,7 +49,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   for (auto x : a.input.shape()) if (x > INT_MAX / 4) return Support::No("MaxPool2dBackward dimensions out of range");
   return Support::Yes();
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &v) override {

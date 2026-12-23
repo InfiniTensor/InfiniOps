@@ -86,7 +86,7 @@ Launch launcher(DataType dtype, aclrtStream stream) {
 #endif
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   Plan(const Context &context, const Contract::Args &args)
       : owner_(active_context(context)), stream_(static_cast<aclrtStream>(context.stream)),

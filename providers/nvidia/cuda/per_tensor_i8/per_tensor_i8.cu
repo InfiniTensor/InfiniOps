@@ -17,7 +17,7 @@ bool static_scale(const typename Contract::Attrs &attrs) {
 }
 
 template <class Contract, bool Quantizing>
-class ConversionPlan final : public sdk::Kernel<Contract> {
+class ConversionPlan final : public sdk::Implementation<Contract> {
 public:
   ConversionPlan(const typename Contract::Args &args, const typename Contract::Attrs &attrs)
       : submission_(args.x, args.packed, args.scale, Quantizing,

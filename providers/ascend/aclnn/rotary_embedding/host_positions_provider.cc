@@ -74,7 +74,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   using Launch = decltype(&aclrtlaunch_infini_rope_bf16_inline_positions);
 #ifdef INFINIOPS_ASCEND_ROPE_CANN91_PREVIEW
   ascend::cann91::Binding binding_;
@@ -103,7 +103,7 @@ class Plan final : public sdk::Kernel<Contract> {
   }
 #endif
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
-    if (auto support = supports(ctx, a, attrs); !support) throw std::invalid_argument(support.reason);
+    if (auto support = ::supports(ctx, a, attrs); !support) throw std::invalid_argument(support.reason);
 #ifdef INFINIOPS_ASCEND_ROPE_CANN91_PREVIEW
     binding_.validate(ctx);
 #endif

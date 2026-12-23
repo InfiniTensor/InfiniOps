@@ -13,7 +13,7 @@ using namespace infini::ops;
 using Contract = contracts::MaxDim;
 constexpr auto device = Device::Type::kCambricon;
 
-class MaxDimKernel final : public sdk::Kernel<Contract> {
+class MaxDimKernel final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &args,
                const Contract::Attrs &) override {

@@ -7,7 +7,7 @@
 #include <limits>
 namespace {
 using namespace infini::ops;using Contract=contracts::Exp;constexpr auto device=Device::Type::kMetax;
-class Plan final:public sdk::Kernel<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
+class Plan final:public sdk::Implementation<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
  auto n=a.out.numel();if(!n)return;auto blocks=unsigned(std::min<std::size_t>(1+(n-1)/256,65535));
  unary_math_kernel<false><<<blocks,256,0,static_cast<mcStream_t>(ctx.stream)>>>(static_cast<const float*>(a.input.data()),static_cast<float*>(const_cast<void*>(a.out.data())),n);
  auto status=mcPeekAtLastError();if(status!=mcSuccess)throw std::runtime_error(mcGetErrorString(status));}};

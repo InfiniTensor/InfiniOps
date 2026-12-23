@@ -18,7 +18,7 @@ using infini::ops::ascend::aclnn::check;
 using Contract = contracts::CompareInt64Scalar;
 constexpr auto device = Device::Type::kAscend;
 
-class ComparePlan final : public sdk::Kernel<Contract> {
+class ComparePlan final : public sdk::Implementation<Contract> {
 public:
   ComparePlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : input_(args.input),

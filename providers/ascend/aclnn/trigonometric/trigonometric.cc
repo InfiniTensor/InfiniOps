@@ -47,7 +47,7 @@ bool valid(const Context &c, const typename Op<Cosine>::Args &a) {
 }
 
 template<bool Cosine>
-class Plan final : public sdk::Kernel<Op<Cosine>> {
+class Plan final : public sdk::Implementation<Op<Cosine>> {
   using Args = typename Op<Cosine>::Args;
   using Attrs = typename Op<Cosine>::Attrs;
   aclrtContext owner_ = nullptr;

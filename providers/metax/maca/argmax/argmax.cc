@@ -39,7 +39,7 @@ Support supported(const Context &context, const Contract::Args &args, const Cont
   return Support::Yes();
 }
 
-class ArgmaxPlan final : public sdk::Kernel<Contract> {
+class ArgmaxPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const Contract::Args &args, const Contract::Attrs &) override {
     const auto rows = args.input.ndim() == 1 ? 1 : args.input.size(0);

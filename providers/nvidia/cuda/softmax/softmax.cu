@@ -11,7 +11,7 @@ using Contract = contracts::Softmax;
 constexpr auto device = Device::Type::kNvidia;
 using Backend = Runtime<device>;
 
-class SoftmaxPlan final : public sdk::Kernel<Contract> {
+class SoftmaxPlan final : public sdk::Implementation<Contract> {
 public:
   SoftmaxPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.input, normalize_axis(args.input, attrs.dim), args.out) {}

@@ -13,7 +13,7 @@ using Contract = contracts::Fill;
 constexpr auto device = Device::Type::kMetax;
 using Backend = Runtime<device>;
 
-class FillPlan final : public sdk::Kernel<Contract> {
+class FillPlan final : public sdk::Implementation<Contract> {
 public:
   explicit FillPlan(const Tensor &out) : submission_(out) {}
 

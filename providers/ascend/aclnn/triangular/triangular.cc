@@ -8,7 +8,7 @@ using namespace infini::ops;
 constexpr auto device = Device::Type::kAscend;
 
 template <class Contract, bool Upper>
-class TriangularPlan final : public sdk::Kernel<Contract> {
+class TriangularPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const typename Contract::Args &args,
                const typename Contract::Attrs &attrs) override {

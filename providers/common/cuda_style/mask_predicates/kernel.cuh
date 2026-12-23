@@ -83,7 +83,7 @@ void select_tensor(const WhereTensor::Args &a, unsigned blocks, Stream stream, B
 }
 
 template <class Backend, class C>
-class Plan final : public sdk::Kernel<C> {
+class Plan final : public sdk::Implementation<C> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const typename C::Args &a, const typename C::Attrs &) override {

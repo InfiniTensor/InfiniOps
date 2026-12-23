@@ -4,7 +4,7 @@
 #include "launch.h"
 namespace {
 using namespace infini::ops;using Contract=contracts::ThresholdBackward;
-class Plan final:public sdk::Kernel<Contract>{public:
+class Plan final:public sdk::Implementation<Contract>{public:
  void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &) override {
   launch_cambricon_threshold_backward(a.input.data(),a.other.data(),const_cast<void*>(a.out.data()),static_cast<int>(a.out.numel()),a.input.dtype()==DataType::kBFloat16 ? 1 : 0,static_cast<cnrtQueue_t>(c.stream));
  }

@@ -45,7 +45,7 @@ void launch(const Context &ctx, const Contract::Args &a, unsigned grid, bool app
       static_cast<T *>(const_cast<void *>(a.grad_input.data())), a.grad_input.numel(), approximate);
 }
 template<class Backend>
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
     const auto n = a.grad_input.numel();

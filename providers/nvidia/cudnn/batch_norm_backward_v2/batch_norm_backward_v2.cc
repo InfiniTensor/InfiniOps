@@ -36,7 +36,7 @@ Support supports(const Context &context, const Contract::Args &args,
   return Support::Yes();
 }
 
-class BackwardPlan final : public sdk::Kernel<Contract> {
+class BackwardPlan final : public sdk::Implementation<Contract> {
  public:
   BackwardPlan(const Context &context, const Contract::Args &args)
       : owner_(vendor::Handle::acquire(vendor::current_context(context), context.device.index())),

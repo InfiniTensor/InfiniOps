@@ -129,7 +129,7 @@ template <class T> Scalar scalar(T value, aclDataType type) {
   return result;
 }
 
-template <class Contract> class Plan final : public sdk::Kernel<Contract> {
+template <class Contract> class Plan final : public sdk::Implementation<Contract> {
   using Args = typename Contract::Args;
   static constexpr bool backward = std::is_same_v<Contract, Backward>;
 

@@ -49,7 +49,7 @@ Support qualify(const Context &ctx, const Contract::Args &a, const Contract::Att
   return Support::Yes();
 }
 
-class DensePlan final : public sdk::Kernel<Contract> {
+class DensePlan final : public sdk::Implementation<Contract> {
 public:
   DensePlan(const Contract::Args &a, const Contract::Attrs &attrs)
       : geometry_(geometry(a, attrs)), bytes_(nvidia_moe_dense::workspace_size(geometry_)) {}

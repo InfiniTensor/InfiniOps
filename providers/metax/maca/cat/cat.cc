@@ -64,7 +64,7 @@ void submit(rt::Stream stream, char *dst, const char *src, std::size_t rows,
     launch<std::uint8_t>(static_cast<mcStream_t>(stream), dst, src, rows, bytes, pitch);
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   cuda_style::cat::Geometry shape_;
 public:
   Plan(const Contract::Args &a, const Contract::Attrs &attrs)

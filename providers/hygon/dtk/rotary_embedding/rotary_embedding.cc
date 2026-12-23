@@ -50,7 +50,7 @@ void submit_rotary_embedding(
 namespace {
 using Contract = contracts::RotaryEmbedding;
 
-class RotaryPlan final : public sdk::Kernel<Contract> {
+class RotaryPlan final : public sdk::Implementation<Contract> {
 public:
   RotaryPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : geometry_(cuda_style::packed_rotary_geometry(

@@ -15,7 +15,7 @@ struct Blas {
   static constexpr auto BlasDestroy = cublasDestroy;
 };
 
-class GemmPlan final : public sdk::Kernel<Contract> {
+class GemmPlan final : public sdk::Implementation<Contract> {
 public:
   GemmPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : transpose_a_(attrs.trans_a.value_or(0)), transpose_b_(attrs.trans_b.value_or(0)),

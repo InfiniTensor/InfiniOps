@@ -48,7 +48,7 @@ using namespace infini::ops;
 namespace native = metax::mrope;
 using Contract = native::Contract;
 
-class MropePlan final : public sdk::Kernel<Contract> {
+class MropePlan final : public sdk::Implementation<Contract> {
 public:
   MropePlan(const Context &context, const Contract::Args &args) {
     if (args.q.size(0)) {

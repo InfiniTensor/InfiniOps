@@ -80,7 +80,7 @@ Support supports(const Context &ctx, const typename Op::Args &a, const typename 
 }
 
 template<class Op, Device::Type Type>
-class Plan final : public sdk::Kernel<Op> {
+class Plan final : public sdk::Implementation<Op> {
   Owner owner_;
   Layout layout_{};
 public:

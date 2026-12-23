@@ -39,7 +39,7 @@ using namespace infini::ops;
 using Contract = contracts::Silu;
 constexpr auto device = Device::Type::kCpu;
 
-class SiluPlan final : public sdk::Kernel<Contract> {
+class SiluPlan final : public sdk::Implementation<Contract> {
  public:
   explicit SiluPlan(const Contract::Args &a) : geometry_(a.input, a.out) {}
 

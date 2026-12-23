@@ -73,7 +73,7 @@ T *destination(const Tensor &t) {
 }
 
 template <class Backend, class Op>
-class Plan final : public sdk::Kernel<Op> {
+class Plan final : public sdk::Implementation<Op> {
   template <class T>
   static void launch(const typename Op::Args &a, typename Backend::Stream stream) {
     const auto rows = a.logits.size(0), width = a.logits.size(1);

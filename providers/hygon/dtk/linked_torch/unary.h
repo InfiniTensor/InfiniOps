@@ -18,7 +18,7 @@ inline Support qualify_floating(DataType type) {
 }
 
 template <class Contract, class Submit>
-class UnaryPlan final : public sdk::Kernel<Contract> {
+class UnaryPlan final : public sdk::Implementation<Contract> {
 public:
   explicit UnaryPlan(Submit submit) : submit_(std::move(submit)) {}
 

@@ -54,7 +54,7 @@ struct State {
     return safe;
   }
 };
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   Plan(const Context &ctx,const Contract::Args &args,const Contract::Attrs &attrs)
       : state_(std::make_unique<State>()) {

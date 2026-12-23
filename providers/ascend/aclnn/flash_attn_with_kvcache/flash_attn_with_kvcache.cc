@@ -21,7 +21,7 @@ aclrtContext owning_context(const Context &ctx) {
   return owner;
 }
 
-class CachedAttentionPlan final : public sdk::Kernel<Contract> {
+class CachedAttentionPlan final : public sdk::Implementation<Contract> {
 public:
   CachedAttentionPlan(const Context &ctx, const Contract::Args &args)
       : owner_(owning_context(ctx)), stream_(static_cast<aclrtStream>(ctx.stream)),

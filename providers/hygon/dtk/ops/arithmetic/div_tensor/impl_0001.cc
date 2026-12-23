@@ -39,7 +39,7 @@ Support supports(const Context &ctx,const Contract::Args &a,const Contract::Attr
     return Support::No("Hygon DivTensor requires valid active-device launch limits");
   return Support::Yes();
 }
-class Plan final:public sdk::Kernel<Contract> {
+class Plan final:public sdk::Implementation<Contract> {
  public:
   explicit Plan(unsigned max_blocks):max_blocks_(max_blocks){}
   void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &) override {

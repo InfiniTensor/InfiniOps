@@ -21,7 +21,7 @@ Support qualify(const Context &context, const Contract::Args &args, const Contra
     return Support::No("Cambricon maxpool backward requires bounded contiguous FP32 NCHW and current queue");
   return Support::Yes();
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   void execute(const Context &context, const Contract::Args &args, const Contract::Attrs &) override {
     launch_maxpool_backward(args.grad_out.data(), args.indices.data(), const_cast<void *>(args.grad_input.data()),

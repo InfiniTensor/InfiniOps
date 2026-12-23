@@ -16,7 +16,7 @@ using infini::ops::ascend::aclnn::check;
 using Contract = contracts::Log;
 constexpr auto device = Device::Type::kAscend;
 
-class LogPlan final : public sdk::Kernel<Contract> {
+class LogPlan final : public sdk::Implementation<Contract> {
 public:
   explicit LogPlan(const Contract::Args &args) : input_(args.input), output_(args.out) {}
 

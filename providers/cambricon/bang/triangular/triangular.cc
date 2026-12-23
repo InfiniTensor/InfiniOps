@@ -8,7 +8,7 @@ using namespace infini::ops;
 constexpr auto device = Device::Type::kCambricon;
 
 template <class Contract, bool Lower>
-class TriangleKernel final : public sdk::Kernel<Contract> {
+class TriangleKernel final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const typename Contract::Args &args,
                const typename Contract::Attrs &attrs) override {

@@ -13,7 +13,7 @@ template<class T> __global__ void kernel(const T *input,const bool *mask,const T
  for(std::size_t i=std::size_t(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=std::size_t(gridDim.x)*blockDim.x)
   out[i]=mask[i/inner]?value[0]:input[i];
 }
-class Plan final:public sdk::Kernel<Contract> {
+class Plan final:public sdk::Implementation<Contract> {
  public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &) override {
   const auto n=a.out.numel();if(!n)return;
   const auto inner=n/a.mask.numel();

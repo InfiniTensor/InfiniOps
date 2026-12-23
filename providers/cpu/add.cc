@@ -2,7 +2,7 @@
 
 namespace {
 using namespace infini::ops;
-class CpuAdd final : public sdk::Kernel<contracts::Add> {
+class CpuAdd final : public sdk::Implementation<contracts::Add> {
 public:
   void execute(const Context &, const contracts::Add::Args &args,
                const contracts::Add::Attrs &attrs) override {

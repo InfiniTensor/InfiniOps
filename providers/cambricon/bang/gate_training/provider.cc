@@ -32,7 +32,7 @@ Support supports(const Context &ctx, const typename Op::Args &a, const typename 
 }
 
 template<class Op>
-class Plan final : public sdk::Kernel<Op> {
+class Plan final : public sdk::Implementation<Op> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &v) override {

@@ -10,7 +10,7 @@ using namespace infini::ops;
 using Contract = contracts::Relu;
 using Backend = Runtime<Device::Type::kHygon>;
 
-class ReluPlan final : public sdk::Kernel<Contract> {
+class ReluPlan final : public sdk::Implementation<Contract> {
 public:
   explicit ReluPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

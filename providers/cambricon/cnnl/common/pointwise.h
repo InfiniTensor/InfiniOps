@@ -58,7 +58,7 @@ struct OpTensorDeleter {
   }
 };
 
-template <class Contract> class PointwiseKernel final : public sdk::Kernel<Contract> {
+template <class Contract> class PointwiseKernel final : public sdk::Implementation<Contract> {
 public:
   PointwiseKernel(const Context &ctx, const typename Contract::Args &args,
                   cnnlOpTensorDesc_t operation, float scale)

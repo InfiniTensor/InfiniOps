@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::TopKTopPSamplingFromLogits;
 constexpr auto device = Device::Type::kCambricon;
 
-class SamplingPlan final : public sdk::Kernel<Contract> {
+class SamplingPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SamplingPlan(const Contract::Args &args) : submission_(args.logits, args.out) {}
 

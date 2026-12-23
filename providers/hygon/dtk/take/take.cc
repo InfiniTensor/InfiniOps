@@ -103,7 +103,7 @@ void launch(const void *input, const std::int64_t *indices, void *output,
                                          static_cast<T *>(output), count, input_count);
 }
 
-class TakePlan final : public sdk::Kernel<Contract> {
+class TakePlan final : public sdk::Implementation<Contract> {
  public:
   explicit TakePlan(const Contract::Args &args)
       : workspace_bytes_(args.index.numel() * sizeof(std::int64_t)) {}

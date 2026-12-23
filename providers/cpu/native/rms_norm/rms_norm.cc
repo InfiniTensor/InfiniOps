@@ -48,7 +48,7 @@ using namespace infini::ops;
 using Contract = contracts::RmsNorm;
 constexpr auto device = Device::Type::kCpu;
 
-class RmsNormPlan final : public sdk::Kernel<Contract> {
+class RmsNormPlan final : public sdk::Implementation<Contract> {
  public:
   explicit RmsNormPlan(const Contract::Args &a)
       : layout_(cpu::rms_norm_layout(a.out.ndim() == 2 ? a.out.size(-2) : a.out.size(-3),

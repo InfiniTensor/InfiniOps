@@ -16,7 +16,7 @@ using infini::ops::ascend::aclnn::check;
 using Contract = contracts::SubInteger;
 constexpr auto device = Device::Type::kAscend;
 
-class SubIntegerPlan final : public sdk::Kernel<Contract> {
+class SubIntegerPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SubIntegerPlan(const Contract::Args &args)
       : input_(args.input), other_(args.other), output_(args.out),

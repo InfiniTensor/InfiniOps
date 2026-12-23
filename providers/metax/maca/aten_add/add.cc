@@ -39,7 +39,7 @@ Tensor::Strides broadcast_strides(const Tensor &input, const Tensor &out) {
   return strides;
 }
 
-template <Device::Type DeviceType> class AtenAddPlan final : public sdk::Kernel<Contract> {
+template <Device::Type DeviceType> class AtenAddPlan final : public sdk::Implementation<Contract> {
 public:
   explicit AtenAddPlan(const Contract::Args &args)
       : out_shape_(args.out.shape()), input_strides_(broadcast_strides(args.input, args.out)),

@@ -12,7 +12,7 @@ constexpr auto device = Device::Type::kAscend;
 constexpr std::size_t tile_width = 5120;
 constexpr std::size_t max_rows = 8;
 constexpr std::size_t address_alignment = 32;
-class Rounded final : public sdk::Kernel<Contract> {
+class Rounded final : public sdk::Implementation<Contract> {
   void* stream_;
   aclrtContext owner_{};
   std::thread::id thread_ = std::this_thread::get_id();

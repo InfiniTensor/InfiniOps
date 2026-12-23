@@ -16,7 +16,7 @@ using infini::ops::ascend::aclnn::check;
 using Contract = contracts::Exp;
 constexpr auto device = Device::Type::kAscend;
 
-class ExpPlan final : public sdk::Kernel<Contract> {
+class ExpPlan final : public sdk::Implementation<Contract> {
 public:
   explicit ExpPlan(const Contract::Args &args) : input_(args.input), output_(args.out) {}
 

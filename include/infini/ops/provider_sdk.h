@@ -118,6 +118,18 @@ public:
                        const typename Contract::Attrs &) = 0;
 };
 
+// One local class per translation unit. The registration site knows the
+// concrete class, so it need not appear in its own base list.
+template <class C>
+struct Implementation : Kernel<C> {
+  using Contract = C;
+  using Args = typename C::Args;
+  using Attrs = typename C::Attrs;
+  static Support supports(const Context &, const Args &, const Attrs &) {
+    return Support::Yes();
+  }
+};
+
 namespace detail {
 // Shared by a public Plan and the private legacy facade's storage adapter.
 // Neither path may catch an execution failure to reprepare or change provider.

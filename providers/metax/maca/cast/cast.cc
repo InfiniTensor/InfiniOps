@@ -41,7 +41,7 @@ void launch_out(const Context &ctx, const Contract::Args &args, unsigned grid) {
   else if (args.out.dtype() == DataType::kFloat16) kernel<<<grid,256,0,stream>>>(in, static_cast<__half *>(out), n);
   else kernel<<<grid,256,0,stream>>>(in, static_cast<__maca_bfloat16 *>(out), n);
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
     const auto n = args.out.numel();

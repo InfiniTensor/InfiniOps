@@ -8,7 +8,7 @@
 namespace {
 using namespace infini::ops;using namespace cambricon;
 constexpr auto device=Device::Type::kCambricon;
-template<class C> class Plan final:public sdk::Kernel<C>{
+template<class C> class Plan final:public sdk::Implementation<C>{
  using Args=typename C::Args;using Attrs=typename C::Attrs;
  cnnl::Handle h_;cnnl::Descriptor d_;std::size_t scratch_{},temporary_{};
 public:

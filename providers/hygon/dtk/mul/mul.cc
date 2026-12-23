@@ -13,7 +13,7 @@ using namespace infini::ops;
 using Contract=contracts::Mul;
 constexpr auto device=Device::Type::kHygon;
 using Backend=Runtime<device>;
-class MulPlan final : public sdk::Kernel<Contract> {
+class MulPlan final : public sdk::Implementation<Contract> {
  public:
   explicit MulPlan(const Contract::Args &a): submission_(a.input,a.other,a.out) {}
   void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &) override {

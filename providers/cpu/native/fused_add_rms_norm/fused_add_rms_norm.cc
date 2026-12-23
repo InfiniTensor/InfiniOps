@@ -37,7 +37,7 @@ namespace {
 using namespace infini::ops;
 using Op = cpu::ResidualNorm;
 constexpr auto device = Device::Type::kCpu;
-class Plan final : public sdk::Kernel<Op> {
+class Plan final : public sdk::Implementation<Op> {
 public:
   void execute(const Context &, const Op::Args &a, const Op::Attrs &c) override {
     cpu::submit_residual_norm(a, c.epsilon);

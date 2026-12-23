@@ -18,7 +18,7 @@ using aclnn::check;
 constexpr auto device = Device::Type::kAscend;
 
 template<class Contract>
-class RandomFillPlan final : public sdk::Kernel<Contract> {
+class RandomFillPlan final : public sdk::Implementation<Contract> {
   static constexpr bool uniform = std::is_same_v<Contract, contracts::Uniform>;
   using Args = typename Contract::Args;
   using Attrs = typename Contract::Attrs;

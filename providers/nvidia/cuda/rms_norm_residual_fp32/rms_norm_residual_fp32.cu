@@ -234,7 +234,7 @@ void launch_for_output(const Context& context, const Contract::Args& args, float
     launch<Residual, BFloat>(context, args, epsilon);
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   bool capture_safe() const override { return true; }
   void execute(const Context& context, const Contract::Args& args, const Contract::Attrs& attrs) override {

@@ -29,7 +29,7 @@ using namespace infini::ops;
 using Contract = contracts::AddV2;
 constexpr auto device = Device::Type::kCpu;
 
-class AddPlan final : public sdk::Kernel<Contract> {
+class AddPlan final : public sdk::Implementation<Contract> {
  public:
   explicit AddPlan(const Contract::Args &a) : geometry_(a.input, a.other, a.out) {}
 

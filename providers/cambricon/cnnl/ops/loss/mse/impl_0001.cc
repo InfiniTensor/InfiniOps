@@ -8,7 +8,7 @@ using namespace cambricon;
 using Contract = contracts::Mse;
 constexpr auto device = Device::Type::kCambricon;
 
-class MseKernel final : public sdk::Kernel<Contract> {
+class MseKernel final : public sdk::Implementation<Contract> {
 public:
   explicit MseKernel(const Contract::Args &a) {
     const auto n = static_cast<std::int64_t>(a.input.numel());

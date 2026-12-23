@@ -45,7 +45,7 @@ Support supports(const Context& c,const Contract::Args& a,const Contract::Attrs&
  int current=-1;if(cudaGetDevice(&current)!=cudaSuccess||current!=c.device.index())return Support::No("DTK softmax backward wrong device");
  return Support::Yes();
 }
-class Plan final:public sdk::Kernel<Contract>{
+class Plan final:public sdk::Implementation<Contract>{
  public:explicit Plan(const Contract::Args&a):width_(a.output.size(a.output.ndim()-1)),rows_(width_?a.output.numel()/width_:0),dtype_(a.output.dtype()){}
  void execute(const Context& c,const Contract::Args&a,const Contract::Attrs&) override{
   constexpr std::size_t cap=65535;

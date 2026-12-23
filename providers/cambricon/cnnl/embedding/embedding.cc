@@ -11,7 +11,7 @@ using Contract = contracts::Embedding;
 namespace embedding = cambricon::embedding;
 constexpr auto device = Device::Type::kCambricon;
 
-class EmbeddingKernel final : public sdk::Kernel<Contract> {
+class EmbeddingKernel final : public sdk::Implementation<Contract> {
 public:
   EmbeddingKernel(const Contract::Args &args, const Contract::Attrs &attrs)
       : input_shape_(args.input.shape()), weight_shape_(args.weight.shape()),

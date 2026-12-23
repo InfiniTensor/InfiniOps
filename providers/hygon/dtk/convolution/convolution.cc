@@ -42,7 +42,7 @@ void submit_convolution(void *stream, const cuda_style::ConvolutionMetadata &vie
 namespace {
 using Contract = contracts::Convolution;
 
-class ConvolutionPlan final : public sdk::Kernel<Contract> {
+class ConvolutionPlan final : public sdk::Implementation<Contract> {
 public:
   ConvolutionPlan(const Contract::Args &a, const Contract::Attrs &attrs)
       : outputs_(a.out.numel()), dimensions_(a.input.ndim() - 2), groups_(attrs.groups),

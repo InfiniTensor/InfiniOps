@@ -222,7 +222,7 @@ public:
   }
 };
 
-class VarlenPlan final : public sdk::Kernel<Contract> {
+class VarlenPlan final : public sdk::Implementation<Contract> {
   Descriptors descriptors_;
   std::size_t bytes_;
 public:
@@ -286,7 +286,7 @@ Support supports_kv(const KV::Args &args, const KV::Attrs &attrs) {
   return Support::Yes();
 }
 
-class KVPlan final : public sdk::Kernel<KV> {
+class KVPlan final : public sdk::Implementation<KV> {
   Descriptors descriptors_;
   std::size_t bytes_;
 public:
@@ -329,7 +329,7 @@ __global__ void collapse_groups(const __maca_bfloat16 *src_k, const __maca_bfloa
   }
 }
 
-class TrainingBackwardPlan final : public sdk::Kernel<Backward> {
+class TrainingBackwardPlan final : public sdk::Implementation<Backward> {
   Descriptors owner_;
   TrainingWorkspace w_;
 public:

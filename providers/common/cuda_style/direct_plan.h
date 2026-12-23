@@ -7,7 +7,7 @@ namespace infini::ops::cuda_style {
 // For single-launch, workspace-free kernels. The plan owns prepared
 // parameters only. Bind every tensor and the caller stream on each run.
 template <class Submission, class Backend>
-class DirectPlan final : public sdk::Kernel<typename Submission::Contract> {
+class DirectPlan final : public sdk::Implementation<typename Submission::Contract> {
   using Contract = typename Submission::Contract;
   Submission submission_;
 

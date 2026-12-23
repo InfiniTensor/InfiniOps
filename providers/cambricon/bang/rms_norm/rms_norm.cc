@@ -54,7 +54,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-class RmsNormKernel final : public sdk::Kernel<Contract> {
+class RmsNormKernel final : public sdk::Implementation<Contract> {
 public:
   explicit RmsNormKernel(const Contract::Args &args)
       : shape_(args.out.shape()), out_strides_(args.out.strides()),

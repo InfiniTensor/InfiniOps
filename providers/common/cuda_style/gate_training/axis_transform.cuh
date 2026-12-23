@@ -33,7 +33,7 @@ __global__ void transform_lines(const T* src, T* dst, std::size_t lines,
   }
 }
 
-template <class Backend, class Op> class AxisPlan final : public sdk::Kernel<Op> {
+template <class Backend, class Op> class AxisPlan final : public sdk::Implementation<Op> {
   using Args = typename Op::Args;
   using Attrs = typename Op::Attrs;
   template <class T>

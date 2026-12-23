@@ -12,7 +12,7 @@ __global__ void sub_kernel(const std::uint64_t *in, std::uint64_t *out, std::siz
   for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
        i < n; i += std::size_t(gridDim.x) * blockDim.x) out[i] = in[i] - value;
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
     const auto n = a.out.numel(); if (!n) return;

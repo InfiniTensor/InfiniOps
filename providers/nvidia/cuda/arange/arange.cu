@@ -19,7 +19,7 @@ __global__ void arange_kernel(T *out, std::size_t count, std::uint64_t start,
     out[i] = static_cast<T>(start + std::uint64_t(i) * step);
 }
 
-class ArangePlan final : public sdk::Kernel<Contract> {
+class ArangePlan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return true; }
   void execute(const Context &ctx, const Contract::Args &args,

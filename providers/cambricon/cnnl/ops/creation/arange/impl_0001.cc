@@ -32,7 +32,7 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   Plan(const Contract::Args &args, const Contract::Attrs &attrs)
       : start64_(attrs.start), step64_(attrs.step), is32_(args.out.dtype() == DataType::kInt32) {

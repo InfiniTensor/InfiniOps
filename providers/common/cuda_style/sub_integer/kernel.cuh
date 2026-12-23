@@ -20,7 +20,7 @@ __global__ void subtract(const Word *lhs, const Word *rhs, Word *out, std::size_
 }
 
 template<class Backend>
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   template<class Word>
   static void run(const Context &ctx, const Contract::Args &a) {
     const auto n = a.out.numel();

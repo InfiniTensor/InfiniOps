@@ -32,7 +32,7 @@ __global__ void reduce_rows(const float *input,float *values,std::int64_t *indic
   __syncthreads();
  }
 }
-class Plan final:public sdk::Kernel<Contract>{
+class Plan final:public sdk::Implementation<Contract>{
  public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &) override {
   const auto width=a.input.size(-1),rows=a.input.numel()/width;if(!rows)return;
   const auto blocks=static_cast<unsigned>(std::min<std::size_t>(rows,65535));

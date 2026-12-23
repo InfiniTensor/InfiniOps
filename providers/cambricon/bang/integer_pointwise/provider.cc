@@ -44,7 +44,7 @@ Support supports(const Context &ctx, const typename Contract::Args &a,
   return Support::Yes();
 }
 
-template <class Contract> class Plan final : public sdk::Kernel<Contract> {
+template <class Contract> class Plan final : public sdk::Implementation<Contract> {
  public:
   void execute(const Context &ctx, const typename Contract::Args &a,
                const typename Contract::Attrs &attrs) override {

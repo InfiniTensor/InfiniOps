@@ -34,7 +34,7 @@ Support supports(const Context &context, const Contract::Args &args,
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   Plan(const Context &context, const typename Contract::Args &args)
       : owner_(vendor::Handle::acquire(vendor::current_context(context), context.device.index())) {

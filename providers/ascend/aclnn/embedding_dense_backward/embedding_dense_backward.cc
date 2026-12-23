@@ -30,7 +30,7 @@ Desc descriptor(const Tensor &tensor) {
   check(op(scratch.buf, bytes, executor, stream), #op " submission"); \
 } while (false)
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   explicit Plan(const Contract::Args &args)
       : bytes_((args.indices.numel() + args.grad_output.numel() + args.grad_weight.numel()) * 4) {}

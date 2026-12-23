@@ -28,7 +28,7 @@ using namespace infini::ops;
 using Contract = contracts::Cast;
 constexpr auto device = Device::Type::kCpu;
 
-class CastPlan final : public sdk::Kernel<Contract> {
+class CastPlan final : public sdk::Implementation<Contract> {
  public:
   explicit CastPlan(const Contract::Args &a)
       : input_(a.input), output_(a.out), count_(a.out.numel()),

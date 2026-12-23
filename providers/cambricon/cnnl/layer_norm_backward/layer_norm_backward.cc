@@ -25,7 +25,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
 struct NormDeleter {
   void operator()(cnnlNormDescriptor_t desc) const noexcept { (void)cnnlDestroyNormDesc(desc); }
 };
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   vendor::Handle handle_;
   vendor::Descriptor input_, stats_, params_;
   std::unique_ptr<std::remove_pointer_t<cnnlNormDescriptor_t>, NormDeleter> norm_;

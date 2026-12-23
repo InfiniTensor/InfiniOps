@@ -68,7 +68,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   explicit Plan(const Context &context) : index_(context.device.index()), stream_(context.stream) {}
   bool capture_safe() const override { return false; }

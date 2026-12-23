@@ -12,7 +12,7 @@ __global__ void threshold_backward(const float *gradient, const float *other, fl
        i < count; i += std::size_t(gridDim.x) * blockDim.x)
     out[i] = other[i] <= threshold ? 0.0f : gradient[i];
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return true; }
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {

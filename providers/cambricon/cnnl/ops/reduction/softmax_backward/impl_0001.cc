@@ -25,7 +25,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
-class SoftmaxBackward final : public sdk::Kernel<Contract> {
+class SoftmaxBackward final : public sdk::Implementation<Contract> {
 public:
   SoftmaxBackward(const Contract::Args &a, const Contract::Attrs &attrs) {
     if (!a.output.numel()) return;

@@ -18,8 +18,8 @@ template <bool Cosine>
 using Contract = std::conditional_t<Cosine, contracts::Cos, contracts::Sin>;
 
 template <bool Cosine>
-Support supports(const Context &ctx, const typename Contract<Cosine>::Args &args,
-                 const typename Contract<Cosine>::Attrs &) {
+Support supports(const Context &ctx, const typename ::Contract<Cosine>::Args &args,
+                 const typename ::Contract<Cosine>::Attrs &) {
   if (ctx.device.type() != device || !ctx.stream ||
       args.input.device() != ctx.device || args.out.device() != ctx.device ||
       args.input.dtype() != DataType::kFloat32 || args.out.dtype() != DataType::kFloat32 ||
@@ -34,9 +34,9 @@ Support supports(const Context &ctx, const typename Contract<Cosine>::Args &args
 }
 
 template <bool Cosine>
-class Plan final : public sdk::Kernel<Contract<Cosine>> {
+class Plan final : public sdk::Implementation<::Contract<Cosine>> {
 public:
-  explicit Plan(const typename Contract<Cosine>::Args &args) {
+  explicit Plan(const typename ::Contract<Cosine>::Args &args) {
     if (!args.input.numel()) return;
     const auto length = static_cast<std::int64_t>(args.input.numel());
     const std::int64_t stride = 1;
@@ -59,8 +59,8 @@ public:
 
   // The caller retains the plan until stream completion, as for the other
   // CNNL packages. No private allocation, synchronization or graph claim.
-  void execute(const Context &ctx, const typename Contract<Cosine>::Args &args,
-               const typename Contract<Cosine>::Attrs &) override {
+  void execute(const Context &ctx, const typename ::Contract<Cosine>::Args &args,
+               const typename ::Contract<Cosine>::Attrs &) override {
     if (!args.input.numel()) return;
     vendor::check<true>(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(ctx.stream)) ==
                            CNNL_STATUS_SUCCESS, "set CNNL trigonometric queue");
@@ -81,7 +81,7 @@ private:
 
 template <bool Cosine>
 void add(sdk::Registry &registry, const char *name) {
-  using Op = Contract<Cosine>;
+  using Op = ::Contract<Cosine>;
   const auto id = std::string(name) + ":" + Op::hash;
   registry.add<Op>({id, Op::hash, supports<Cosine>,
       [](const Context &, const typename Op::Args &args, const typename Op::Attrs &) {

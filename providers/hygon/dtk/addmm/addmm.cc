@@ -69,7 +69,7 @@ bool use_row_bias_sgemm(const Contract::Args &args) {
          args.out.stride(1) == 1 && args.out.stride(0) == args.out.size(1);
 }
 
-class AddmmPlan final : public sdk::Kernel<Contract> {
+class AddmmPlan final : public sdk::Implementation<Contract> {
  public:
   AddmmPlan(const Context &context, const Contract::Args &args)
       : gemm_(args.input, args.other, args.out, false),

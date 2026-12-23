@@ -41,7 +41,7 @@ struct SiluLaunch : cuda_style::SiluKernelPolicy {
   }
 };
 
-class SiluPlan final : public sdk::Kernel<Contract> {
+class SiluPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SiluPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

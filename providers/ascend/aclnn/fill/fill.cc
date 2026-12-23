@@ -27,7 +27,7 @@ struct CheckedFill {
   static void status(int code, const char *operation) { check(code, operation); }
 };
 
-class ScalarFill final : public sdk::Kernel<contracts::Fill> {
+class ScalarFill final : public sdk::Implementation<contracts::Fill> {
 public:
   ScalarFill(const contracts::Fill::Args &args,
              const contracts::Fill::Attrs &attrs)
@@ -49,7 +49,7 @@ private:
   FillScalar scalar_;
 };
 
-class DeviceScalarFill final : public sdk::Kernel<contracts::FillFromTensor> {
+class DeviceScalarFill final : public sdk::Implementation<contracts::FillFromTensor> {
 public:
   explicit DeviceScalarFill(const contracts::FillFromTensor::Args &args)
       : value_(args.value), out_(args.out) {}

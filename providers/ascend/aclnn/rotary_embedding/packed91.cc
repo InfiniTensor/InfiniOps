@@ -38,7 +38,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
 
  private:
@@ -56,7 +56,7 @@ class Plan final : public sdk::Kernel<Contract> {
   bool capture_safe() const override { return false; }
 
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
-    if (auto s = supports(ctx, a, attrs); !s) throw std::invalid_argument(s.reason);
+    if (auto s = ::supports(ctx, a, attrs); !s) throw std::invalid_argument(s.reason);
     binding_.validate(ctx);
     const auto stream = static_cast<aclrtStream>(ctx.stream);
     const auto rows = a.positions.numel();

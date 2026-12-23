@@ -39,7 +39,7 @@ void submit_topk_softmax(void *stream, const TopkSoftmaxLaunch &launch,
 namespace {
 using Contract = contracts::TopkSoftmax;
 
-class TopkSoftmaxPlan final : public sdk::Kernel<Contract> {
+class TopkSoftmaxPlan final : public sdk::Implementation<Contract> {
 public:
   explicit TopkSoftmaxPlan(const Contract::Args &args)
       : tokens_(args.input.size(0)), experts_(args.input.size(1)), topk_(args.weights.size(1)) {}

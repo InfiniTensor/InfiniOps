@@ -4,7 +4,7 @@
 #include <limits>
 namespace {
 using namespace infini::ops;using Contract=contracts::MaxDim;constexpr auto device=Device::Type::kMetax;
-class Plan final:public sdk::Kernel<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
+class Plan final:public sdk::Implementation<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
  const auto width=a.input.size(-1),rows=a.input.numel()/width;if(!rows)return;const auto blocks=unsigned(rows<65535?rows:65535);
  argmax_kernel<<<blocks,256,0,static_cast<mcStream_t>(ctx.stream)>>>(static_cast<const float*>(a.input.data()),static_cast<std::int64_t*>(const_cast<void*>(a.indices.data())),rows,width,static_cast<float*>(const_cast<void*>(a.values.data())));
  auto status=mcPeekAtLastError();if(status!=mcSuccess)throw std::runtime_error(mcGetErrorString(status));}};

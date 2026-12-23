@@ -61,7 +61,7 @@ __global__ void fill_kernel(T *out, std::size_t count, unsigned long long seed,
 }
 
 template<class Contract>
-class RandomFillPlan final : public sdk::Kernel<Contract> {
+class RandomFillPlan final : public sdk::Implementation<Contract> {
   using Args = typename Contract::Args;
   using Attrs = typename Contract::Attrs;
   static constexpr bool uniform = std::is_same_v<Contract, contracts::Uniform>;

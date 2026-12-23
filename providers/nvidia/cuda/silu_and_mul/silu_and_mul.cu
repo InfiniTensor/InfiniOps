@@ -15,7 +15,7 @@ using Contract = contracts::SiluAndMul;
 constexpr auto device = Device::Type::kNvidia;
 using Backend = Runtime<device>;
 
-class SiluAndMulPlan final : public sdk::Kernel<Contract> {
+class SiluAndMulPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SiluAndMulPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

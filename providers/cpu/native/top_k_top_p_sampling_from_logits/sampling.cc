@@ -8,7 +8,7 @@ using namespace infini::ops;
 using Contract = contracts::TopKTopPSamplingFromLogits;
 constexpr auto device = Device::Type::kCpu;
 
-class SamplingPlan final : public sdk::Kernel<Contract> {
+class SamplingPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SamplingPlan(const Contract::Args &args)
       : layout_{args.out.size(0), args.logits.size(1)} {}

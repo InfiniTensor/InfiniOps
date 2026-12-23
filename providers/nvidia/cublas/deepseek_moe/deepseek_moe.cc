@@ -15,7 +15,7 @@ nvidia_deepseek_moe::Operands operands(const Contract::Args &a) {
   return {a.output, a.hidden, a.ids, a.weights, a.gate, a.up, a.down};
 }
 
-class DeepseekPlan final : public sdk::Kernel<Contract> {
+class DeepseekPlan final : public sdk::Implementation<Contract> {
 public:
   DeepseekPlan(const Context &ctx, const Contract::Args &a)
       : execution_(nvidia_deepseek_moe::Execution::prepare_modern(ctx.device.index(), geometry(a))) {}

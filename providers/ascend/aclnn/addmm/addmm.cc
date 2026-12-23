@@ -58,7 +58,7 @@ Support supports(const Context &context, const Contract::Args &args,
 #endif
 }
 
-class AddmmPlan final : public sdk::Kernel<Contract> {
+class AddmmPlan final : public sdk::Implementation<Contract> {
  public:
   AddmmPlan(const Context &context, const Contract::Args &args)
       : owner_(active_context(context)), stream_(static_cast<aclrtStream>(context.stream)),

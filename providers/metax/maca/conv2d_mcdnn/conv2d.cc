@@ -52,7 +52,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   }
   return Support::Yes();
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   mcdnnTensorDescriptor_t x_{}, y_{};
   mcdnnFilterDescriptor_t w_{};
   mcdnnConvolutionDescriptor_t conv_{};

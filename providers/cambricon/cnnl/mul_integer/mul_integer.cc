@@ -28,7 +28,7 @@ vendor::Descriptor descriptor(const Tensor &t, std::size_t rank) {
                                          shape.data(), strides.data());
 }
 
-class MulPlan final : public sdk::Kernel<Contract> {
+class MulPlan final : public sdk::Implementation<Contract> {
 public:
   explicit MulPlan(const Contract::Args &a)
       : handle_(vendor::create_handle<true>()),

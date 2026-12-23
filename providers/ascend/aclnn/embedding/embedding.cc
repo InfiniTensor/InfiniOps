@@ -10,7 +10,7 @@ using namespace infini::ops;
 using Contract = contracts::Embedding;
 constexpr auto device = Device::Type::kAscend;
 
-class EmbeddingPlan final : public sdk::Kernel<Contract> {
+class EmbeddingPlan final : public sdk::Implementation<Contract> {
 public:
   explicit EmbeddingPlan(const Contract::Args &args)
       : execution_(args.input, args.weight, args.out) {}

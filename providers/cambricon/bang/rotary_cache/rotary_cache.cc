@@ -10,7 +10,7 @@ using namespace infini::ops;
 using Contract = contracts::RotaryCache;
 constexpr auto device = Device::Type::kCambricon;
 
-class RotaryCacheKernel final : public sdk::Kernel<Contract> {
+class RotaryCacheKernel final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {

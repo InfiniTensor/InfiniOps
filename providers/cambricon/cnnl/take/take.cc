@@ -40,7 +40,7 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
   return Support::Yes();
 }
 
-class TakeKernel final : public sdk::Kernel<Contract> {
+class TakeKernel final : public sdk::Implementation<Contract> {
 public:
   TakeKernel(const Context &ctx, const Contract::Args &args)
       : count_(args.index.numel()), input_count_(args.input.numel()) {

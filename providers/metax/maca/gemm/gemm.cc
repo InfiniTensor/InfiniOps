@@ -20,7 +20,7 @@ struct GemmLibrary {
   static constexpr auto destroy = mcblasDestroy;
 };
 
-class GemmPlan final : public sdk::Kernel<Contract> {
+class GemmPlan final : public sdk::Implementation<Contract> {
 public:
   GemmPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0)),

@@ -19,7 +19,7 @@ nvidia_chunk_delta::Views views(const Contract::Args &a) {
           &a.out, pointer(a.final_state)};
 }
 
-class ChunkDeltaPlan final : public sdk::Kernel<Contract> {
+class ChunkDeltaPlan final : public sdk::Implementation<Contract> {
 public:
   ChunkDeltaPlan(const Context &context, const Contract::Args &a, const Contract::Attrs &attrs)
       : execution_(nvidia_chunk_delta::Execution::prepare_modern(

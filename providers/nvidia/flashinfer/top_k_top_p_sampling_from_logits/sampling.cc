@@ -30,7 +30,7 @@ Support qualify(const Context &ctx, const Contract::Args &a) {
   return Support::Yes();
 }
 
-class SamplingPlan final : public sdk::Kernel<Contract> {
+class SamplingPlan final : public sdk::Implementation<Contract> {
 public:
   SamplingPlan(const Contract::Args &a, const Contract::Attrs &attrs)
       : order_(attrs.top_k_first ? "top_k_first" : "joint"),

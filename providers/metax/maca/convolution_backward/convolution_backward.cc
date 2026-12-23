@@ -63,7 +63,7 @@ Support qualify(const Context &context, const Contract::Args &args, const Contra
 
 #include "../../../common/deterministic_convolution_backward/kernels.h"
 
-class DeterministicPlan final : public sdk::Kernel<Contract> {
+class DeterministicPlan final : public sdk::Implementation<Contract> {
 public:
   explicit DeterministicPlan(const Context &context)
       : lease_(context), stream_(context.stream) {}
@@ -113,7 +113,7 @@ private:
   void *stream_;
 };
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   Plan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : lease_(context), stream_(context.stream), thread_(std::this_thread::get_id()) {

@@ -8,7 +8,7 @@ using namespace infini::ops;
 using Contract = contracts::AddV2;
 constexpr auto device = Device::Type::kAscend;
 
-class AddPlan final : public sdk::Kernel<Contract> {
+class AddPlan final : public sdk::Implementation<Contract> {
 public:
   AddPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : execution_(args.input, args.other, args.out, attrs.alpha, &context) {}

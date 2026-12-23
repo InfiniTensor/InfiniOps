@@ -120,7 +120,7 @@ Support supports(const Context &context, const Contract::Args &args,
   return Support::Yes();
 }
 
-class AddmmPlan final : public sdk::Kernel<Contract> {
+class AddmmPlan final : public sdk::Implementation<Contract> {
  public:
   AddmmPlan(const Context &context, const Contract::Args &args)
       : owner_(LtOwner::acquire(context)) {

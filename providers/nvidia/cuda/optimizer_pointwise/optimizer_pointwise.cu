@@ -73,18 +73,18 @@ void launch(const Context &context, const Tensor &input, const Tensor *left, con
   if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
 }
 
-class SqrtPlan final : public sdk::Kernel<contracts::Sqrt> {
+class SqrtPlan final : public sdk::Implementation<contracts::Sqrt> {
   void execute(const Context &c, const contracts::Sqrt::Args &a, const contracts::Sqrt::Attrs &) override {
     launch<Operation::Sqrt>(c, a.input, nullptr, nullptr, a.out, 0);
   }
 };
-class LerpPlan final : public sdk::Kernel<contracts::LerpScalar> {
+class LerpPlan final : public sdk::Implementation<contracts::LerpScalar> {
   void execute(const Context &c, const contracts::LerpScalar::Args &a, const contracts::LerpScalar::Attrs &attrs) override {
     launch<Operation::Lerp>(c, a.input, &a.end, nullptr, a.out, attrs.weight);
   }
 };
 template <class Contract, Operation Op>
-class TernaryPlan final : public sdk::Kernel<Contract> {
+class TernaryPlan final : public sdk::Implementation<Contract> {
   void execute(const Context &c, const typename Contract::Args &a, const typename Contract::Attrs &attrs) override {
     launch<Op>(c, a.input, &a.left, &a.right, a.out, attrs.value);
   }

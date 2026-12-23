@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::LayerNorm;
 constexpr auto device = Device::Type::kNvidia;
 
-class LayerNormPlan final : public sdk::Kernel<Contract> {
+class LayerNormPlan final : public sdk::Implementation<Contract> {
 public:
   LayerNormPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.input, args.weight, args.bias, attrs.eps, args.out) {}

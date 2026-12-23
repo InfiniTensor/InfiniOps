@@ -11,7 +11,7 @@ using Contract = contracts::Mrope;
 constexpr auto device = Device::Type::kNvidia;
 using Backend = Runtime<device>;
 
-class MropePlan final : public sdk::Kernel<Contract> {
+class MropePlan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return false; }
 

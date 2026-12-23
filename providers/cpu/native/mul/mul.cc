@@ -145,7 +145,7 @@ using Mul = contracts::Mul;
 using MulScalar = contracts::MulScalar;
 constexpr auto device = Device::Type::kCpu;
 
-class MulPlan final : public sdk::Kernel<Mul> {
+class MulPlan final : public sdk::Implementation<Mul> {
  public:
   explicit MulPlan(const Mul::Args &a) : geometry_(a.input, a.other, a.out) {}
 
@@ -157,7 +157,7 @@ class MulPlan final : public sdk::Kernel<Mul> {
   const cpu::BinaryGeometry geometry_;
 };
 
-class ScalarPlan final : public sdk::Kernel<MulScalar> {
+class ScalarPlan final : public sdk::Implementation<MulScalar> {
  public:
   ScalarPlan(const MulScalar::Args &a, const MulScalar::Attrs &attrs)
       : submission_(a.input, attrs.alpha, a.out) {}

@@ -65,7 +65,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
       reinterpret_cast<std::uintptr_t>(args.out.data()) % alignment) return no();
   return Support::Yes();
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   Plan(const Context &context, const Contract::Args &args)
       : index_(context.device.index()),

@@ -37,7 +37,7 @@ struct StreamSync {
   check(op(workspace.buf, bytes, executor, stream), #op " submission"); \
 } while(false)
 
-class IndexPairsPlan final : public sdk::Kernel<Contract> {
+class IndexPairsPlan final : public sdk::Implementation<Contract> {
 public:
   explicit IndexPairsPlan(const Contract::Args &args) : bytes_(args.out.numel() * 16) {}
   std::size_t workspace_size_in_bytes() const override { return bytes_; }

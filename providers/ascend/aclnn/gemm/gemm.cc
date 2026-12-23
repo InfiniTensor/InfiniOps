@@ -21,7 +21,7 @@ aclrtContext owning_context(const Context &context) {
   return owner;
 }
 
-class GemmPlan final : public sdk::Kernel<Contract> {
+class GemmPlan final : public sdk::Implementation<Contract> {
 public:
   GemmPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : owner_(owning_context(context)), stream_(static_cast<aclrtStream>(context.stream)),

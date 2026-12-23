@@ -53,7 +53,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
       return Support::No("MetaX MaxPool2dBackward dimensions exceed safe int arithmetic");
   return Support::Yes();
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   Device owner_; void *stream_;
  public:
   explicit Plan(const Context &ctx) : owner_(ctx.device), stream_(ctx.stream) {}

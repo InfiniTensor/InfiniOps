@@ -93,7 +93,7 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
     return Support::No("Hygon Sum requires one valid axis and representable contiguous geometry");
   return Support::Yes();
 }
-class Plan final:public sdk::Kernel<Contract> {
+class Plan final:public sdk::Implementation<Contract> {
  public:
   void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &attrs) override {
     if(nd_qualified(a,attrs)){

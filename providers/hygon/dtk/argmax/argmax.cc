@@ -23,7 +23,7 @@ using Backend = infini::rt::runtime::Runtime<device>;
 constexpr char modern_id[] = "pilot.hygon.argmax.nan.0";
 using Contract = contracts::Argmax;
 
-class ArgmaxKernel final : public sdk::Kernel<Contract> {
+class ArgmaxKernel final : public sdk::Implementation<Contract> {
 public:
   ArgmaxKernel(unsigned rows, int width)
       : rows_(rows), width_(width), chunks_(1 + (width - 1) / reduction::kChunkWidth) {}

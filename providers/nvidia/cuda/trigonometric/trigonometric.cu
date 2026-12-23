@@ -45,7 +45,7 @@ __global__ void transform(const float *input, float *out, std::uint64_t count) {
 }
 
 template <class Op>
-class Plan final : public sdk::Kernel<Op> {
+class Plan final : public sdk::Implementation<Op> {
  public:
   bool capture_safe() const override { return false; }
 

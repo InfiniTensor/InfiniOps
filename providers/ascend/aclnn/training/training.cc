@@ -46,7 +46,7 @@ bool on_active_device(const Context &context) {
          aclrtGetDevice(&ordinal) == ACL_SUCCESS && ordinal == context.device.index();
 }
 
-class ReluPlan final : public sdk::Kernel<contracts::Relu> {
+class ReluPlan final : public sdk::Implementation<contracts::Relu> {
 public:
   explicit ReluPlan(const contracts::Relu::Args &args) : input_(args.input), out_(args.out) {}
 
@@ -61,7 +61,7 @@ private:
   AclTensorCache input_, out_;
 };
 
-class ThresholdPlan final : public sdk::Kernel<contracts::ThresholdBackward> {
+class ThresholdPlan final : public sdk::Implementation<contracts::ThresholdBackward> {
 public:
   explicit ThresholdPlan(const contracts::ThresholdBackward::Args &args)
       : grad_(args.input), input_(args.other), out_(args.out),
@@ -84,7 +84,7 @@ private:
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> threshold_;
 };
 
-class MsePlan final : public sdk::Kernel<contracts::Mse> {
+class MsePlan final : public sdk::Implementation<contracts::Mse> {
 public:
   explicit MsePlan(const contracts::Mse::Args &args)
       : input_(args.input), target_(args.target), out_(args.out) {
@@ -126,7 +126,7 @@ Tensor sum_view(const Tensor &input, void *data = nullptr) {
   return stage_input(input) ? Tensor(data, input.shape(), input.dtype(), input.device()) : input;
 }
 
-class SumPlan final : public sdk::Kernel<contracts::Sum> {
+class SumPlan final : public sdk::Implementation<contracts::Sum> {
 public:
   SumPlan(const sdk::Registry &local, const Context &context,
           const Sum::Args &args, const Sum::Attrs &attrs)

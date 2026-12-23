@@ -57,7 +57,7 @@ aclTensorList *make_list(const std::vector<Tensor> &tensors, std::size_t first,
   }
 }
 
-template<class Contract> class Plan final : public sdk::Kernel<Contract> {
+template<class Contract> class Plan final : public sdk::Implementation<Contract> {
   static constexpr bool is_add = std::is_same_v<Contract, contracts::ForeachAdd>;
 #ifdef INFINIOPS_ASCEND_FOREACH_OPTIMIZER
   static constexpr bool is_sqrt = std::is_same_v<Contract, contracts::ForeachSqrt>;

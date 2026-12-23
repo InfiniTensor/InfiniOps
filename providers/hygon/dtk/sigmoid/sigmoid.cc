@@ -10,7 +10,7 @@ using namespace infini::ops;
 using Contract = contracts::Sigmoid;
 using Backend = Runtime<Device::Type::kHygon>;
 
-class SigmoidPlan final : public sdk::Kernel<Contract> {
+class SigmoidPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SigmoidPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

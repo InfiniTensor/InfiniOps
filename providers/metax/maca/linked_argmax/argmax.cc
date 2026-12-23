@@ -24,7 +24,7 @@ void submit_argmax(void *stream, int ordinal, const void *input, ArgmaxView inpu
 namespace {
 using Contract = contracts::Argmax;
 
-class ArgmaxPlan final : public sdk::Kernel<Contract> {
+class ArgmaxPlan final : public sdk::Implementation<Contract> {
 public:
   explicit ArgmaxPlan(const Contract::Args &args)
       : input_shape_(args.input.shape()), out_shape_(args.out.shape()),

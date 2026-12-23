@@ -8,7 +8,7 @@ using namespace infini::ops;
 using Contract = contracts::AddV2;
 namespace torch_view = infini::ops::hygon::linked_torch;
 
-class AtenAddPlan final : public sdk::Kernel<Contract> {
+class AtenAddPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {

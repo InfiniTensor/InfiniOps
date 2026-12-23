@@ -26,7 +26,7 @@ Support qualify(const Contract::Args &args, const Contract::Attrs &attrs) {
   return Support::Yes();
 }
 
-class AlignmentPlan final : public sdk::Kernel<Contract> {
+class AlignmentPlan final : public sdk::Implementation<Contract> {
 public:
   AlignmentPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : geometry_{args.topk_ids.device().index(), args.topk_ids.numel(), args.sorted_token_ids.numel(),

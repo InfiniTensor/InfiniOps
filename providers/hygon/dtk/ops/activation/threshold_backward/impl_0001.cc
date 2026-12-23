@@ -21,7 +21,7 @@ __global__ void threshold_backward(const float *gradient, const float *other, fl
        i < count; i += std::size_t(gridDim.x) * blockDim.x)
     out[i] = other[i] <= threshold ? 0.0f : gradient[uniform ? 0 : i];
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   explicit Plan(const Contract::Args &args) : uniform_(uniform_gradient(args.input)) {}
   bool capture_safe() const override { return true; }

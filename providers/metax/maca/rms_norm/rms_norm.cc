@@ -12,7 +12,7 @@ using Contract = contracts::RmsNorm;
 constexpr auto device = Device::Type::kMetax;
 using Backend = Runtime<device>;
 
-class RmsNormPlan final : public sdk::Kernel<Contract> {
+class RmsNormPlan final : public sdk::Implementation<Contract> {
 public:
   explicit RmsNormPlan(const Contract::Args &args, int block)
       : submission_(args.input, args.out, block) {}

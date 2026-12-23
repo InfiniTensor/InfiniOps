@@ -4,18 +4,6 @@
 
 namespace infini::ops::sdk {
 
-// One local class per translation unit. The registration site knows the
-// concrete class, so it need not appear in its own base list.
-template <class C>
-struct Implementation : Kernel<C> {
-  using Contract = C;
-  using Args = typename C::Args;
-  using Attrs = typename C::Attrs;
-  static Support supports(const Context &, const Args &, const Attrs &) {
-    return Support::Yes();
-  }
-};
-
 namespace source {
 template <class Impl, class C = typename Impl::Contract>
 Provider<C> make_provider(std::string_view id) {
@@ -27,6 +15,15 @@ Provider<C> make_provider(std::string_view id) {
             else
               return std::make_unique<Impl>();
           }};
+}
+
+// Fixed catalogs use the same construction and qualification defaults while
+// keeping their published identifiers and lazy registry binding.
+template <class Impl>
+Provider<typename Impl::Contract> bind_fixed(const detail::FixedProviderDescriptor &record) {
+  auto provider = make_provider<Impl>(record.id);
+  provider.device = record.device;
+  return provider;
 }
 
 // Keep explicitly named source packages source-compatible.

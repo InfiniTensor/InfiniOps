@@ -66,7 +66,7 @@ __global__ void sum_middle(const T *input, T *output, MiddleLayout layout, std::
   }
 }
 
-class MiddlePlan final : public sdk::Kernel<Contract> {
+class MiddlePlan final : public sdk::Implementation<Contract> {
  public:
   MiddlePlan(const Tensor &x, std::size_t axis) {
     layout_.width = static_cast<unsigned>(x.size(axis));
@@ -107,7 +107,7 @@ class MiddlePlan final : public sdk::Kernel<Contract> {
   MiddleLayout layout_;
 };
 
-class SumPlan final : public sdk::Kernel<Contract> {
+class SumPlan final : public sdk::Implementation<Contract> {
   mcdnnHandle_t handle_{};
   mcdnnTensorDescriptor_t input_{}, output_{};
   mcdnnReduceTensorDescriptor_t reduction_{};

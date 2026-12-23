@@ -86,7 +86,7 @@ struct Stage {
   aclTensor *out = nullptr;
 };
 template<bool Backward>
-class Plan final : public sdk::Kernel<Op<Backward>> {
+class Plan final : public sdk::Implementation<Op<Backward>> {
   using Args = typename Op<Backward>::Args;
   using Attrs = typename Op<Backward>::Attrs;
   aclrtContext owner_ = nullptr;

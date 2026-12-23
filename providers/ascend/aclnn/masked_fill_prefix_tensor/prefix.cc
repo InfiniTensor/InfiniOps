@@ -24,7 +24,7 @@ std::vector<std::int64_t> mask_shape(const Contract::Args &args) {
   return result;
 }
 
-class PrefixPlan final : public sdk::Kernel<Contract> {
+class PrefixPlan final : public sdk::Implementation<Contract> {
 public:
   explicit PrefixPlan(const Contract::Args &args)
       : input_(args.input), mask_(mask_shape(args), ACL_BOOL, nullptr),

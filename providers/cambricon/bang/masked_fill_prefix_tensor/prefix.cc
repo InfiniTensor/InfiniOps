@@ -23,7 +23,7 @@ int element_bytes(DataType dtype) {
   }
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   void execute(const Context& context, const Contract::Args& args, const Contract::Attrs&) override {
     const auto count = args.out.numel();

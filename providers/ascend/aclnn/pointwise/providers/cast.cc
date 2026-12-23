@@ -15,7 +15,7 @@ using ascend::aclnn::bind;
 using ascend::aclnn::CastSubmission;
 constexpr auto device = Device::Type::kAscend;
 
-class CastPlan final : public sdk::Kernel<Contract> {
+class CastPlan final : public sdk::Implementation<Contract> {
 public:
   explicit CastPlan(const Contract::Args &args)
       : submission_(args.input, args.out) {}
@@ -32,7 +32,7 @@ private:
 
 // The shared dtype adapter does not describe ACL_BOOL. Both operands were
 // checked contiguous, so these explicit descriptors can use dense strides.
-class BoolCastPlan final : public sdk::Kernel<Contract> {
+class BoolCastPlan final : public sdk::Implementation<Contract> {
   static aclDataType dtype(const Tensor &t) {
     return t.dtype() == DataType::kBool ? ACL_BOOL : ascend::ToAclDtype(t.dtype());
   }

@@ -22,7 +22,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-class SiluAndMulKernel final : public sdk::Kernel<Contract> {
+class SiluAndMulKernel final : public sdk::Implementation<Contract> {
 public:
   explicit SiluAndMulKernel(const Contract::Args &args)
       : shape_(args.out.shape()), input_strides_(args.input.strides()),

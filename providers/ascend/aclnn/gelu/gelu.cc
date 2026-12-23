@@ -20,7 +20,7 @@ constexpr auto device=Device::Type::kAscend;
   auto &scratch=GetWorkspacePool().Ensure(stream, bytes); \
   check(op(scratch.buf,bytes,executor,stream), #op " submission"); \
 } while(false)
-class Forward final:public sdk::Kernel<F>{
+class Forward final:public sdk::Implementation<F>{
   AclTensorCache x_,y_;
 public:
   explicit Forward(const F::Args &a):x_(a.input),y_(a.out){}
@@ -30,7 +30,7 @@ public:
     SUBMIT(aclnnGeluV2,bind(x_,a.input),int64_t{attrs.tanh_approximation ? 1 : 0},bind(y_,a.out));
   }
 };
-class Backward final:public sdk::Kernel<B>{
+class Backward final:public sdk::Implementation<B>{
   AclTensorCache dy_,x_,dx_;
 public:
   explicit Backward(const B::Args &a):dy_(a.grad_output),x_(a.input),dx_(a.grad_input){}

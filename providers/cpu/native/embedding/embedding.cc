@@ -74,7 +74,7 @@ using namespace infini::ops;
 using Contract = contracts::Embedding;
 constexpr auto device = Device::Type::kCpu;
 
-class EmbeddingPlan final : public sdk::Kernel<Contract> {
+class EmbeddingPlan final : public sdk::Implementation<Contract> {
  public:
   explicit EmbeddingPlan(const Contract::Args &a)
       : num_indices_(a.input.numel()), vocab_size_(a.weight.size(0)), embedding_dim_(a.weight.size(1)) {}

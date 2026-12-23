@@ -14,7 +14,7 @@ __global__ void compare_kernel(const std::int64_t *input, bool *out, std::size_t
        i < n; i += std::size_t(gridDim.x) * blockDim.x)
     out[i] = less_than ? input[i] < threshold : input[i] >= threshold;
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {
     const auto n = args.out.numel();

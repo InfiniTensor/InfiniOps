@@ -123,7 +123,7 @@ public:
     pending_.push_back(std::move(p));
   }
 };
-class Forward final : public sdk::Kernel<F> {
+class Forward final : public sdk::Implementation<F> {
   Pending pending_;
   std::size_t bytes_;
 public:
@@ -169,7 +169,7 @@ public:
     }
   }
 };
-class Backward final : public sdk::Kernel<B> {
+class Backward final : public sdk::Implementation<B> {
   Pending pending_;
   std::size_t bytes_;
 public:

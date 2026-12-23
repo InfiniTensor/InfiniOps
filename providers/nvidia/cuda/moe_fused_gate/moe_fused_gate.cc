@@ -23,7 +23,7 @@ Support qualify(const Contract::Args &args, const Contract::Attrs &attrs) {
   return Support::Yes();
 }
 
-class GatePlan final : public sdk::Kernel<Contract> {
+class GatePlan final : public sdk::Implementation<Contract> {
 public:
   GatePlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : layout_{args.input.size(0), args.input.size(1), args.weights.size(1),

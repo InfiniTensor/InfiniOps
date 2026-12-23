@@ -128,7 +128,7 @@ using namespace infini::ops;
 using Contract = contracts::Argmax;
 constexpr auto device = Device::Type::kNvidia;
 
-class ArgmaxPlan final : public sdk::Kernel<Contract> {
+class ArgmaxPlan final : public sdk::Implementation<Contract> {
 public:
   ArgmaxPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.input, attrs.dim, attrs.keepdim, args.out) {}

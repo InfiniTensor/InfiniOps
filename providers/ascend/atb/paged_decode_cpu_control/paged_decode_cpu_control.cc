@@ -136,7 +136,7 @@ struct State {
   }
 };
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   std::unique_ptr<State> state_;
   std::thread::id owner_thread_;
 

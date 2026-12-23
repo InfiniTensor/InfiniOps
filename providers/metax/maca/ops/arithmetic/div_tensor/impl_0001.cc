@@ -10,7 +10,7 @@ __global__ void kernel(const float *input,const float *other,float *out,std::siz
  for(std::size_t i=std::size_t(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=std::size_t(gridDim.x)*blockDim.x){
   auto rem=i;std::size_t a=0,b=0;for(int j=3;j>=0;--j){auto coord=rem%g.shape[j];rem/=g.shape[j];a+=coord*g.input_stride[j];b+=coord*g.other_stride[j];}out[i]=input[a]/other[b];}
 }
-class Plan final:public sdk::Kernel<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
+class Plan final:public sdk::Implementation<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
  const auto n=a.out.numel();if(!n)return;Geometry g{{1,1,1,1},{0,0,0,0},{0,0,0,0}};auto rank=a.out.ndim();
  for(std::size_t i=0;i<rank;++i){auto j=4-rank+i;g.shape[j]=a.out.size(i);auto ip=rank-a.input.ndim(),op=rank-a.other.ndim();
   if(i>=ip && a.input.size(i-ip)!=1)g.input_stride[j]=a.input.stride(i-ip);

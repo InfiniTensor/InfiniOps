@@ -23,7 +23,7 @@ aclrtContext owning_context(const Context &context) {
   return owner;
 }
 
-class MatmulPlan final : public sdk::Kernel<Contract> {
+class MatmulPlan final : public sdk::Implementation<Contract> {
 public:
   MatmulPlan(const Context &context, const Contract::Args &args)
       : owner_(owning_context(context)), stream_(static_cast<aclrtStream>(context.stream)),

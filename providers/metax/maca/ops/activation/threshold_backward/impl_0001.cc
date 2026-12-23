@@ -14,7 +14,7 @@ __global__ void kernel(const T *gradient, const T *input, T *out, std::size_t n,
   for (std::size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += std::size_t(gridDim.x) * blockDim.x)
     out[i] = float(input[i]) <= threshold ? T(0.0f) : gradient[i];
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attr) override {
     auto n = a.out.numel(); if (!n) return;

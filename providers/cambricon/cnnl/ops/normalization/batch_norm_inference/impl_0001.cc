@@ -46,7 +46,7 @@ Transpose transpose_descriptor(const std::array<int, 4> &axes) {
   return result;
 }
 
-class BatchNormInferencePlan final : public sdk::Kernel<Contract> {
+class BatchNormInferencePlan final : public sdk::Implementation<Contract> {
 public:
   explicit BatchNormInferencePlan(const Contract::Args &args)
       : handle_(cambricon::cnnl::create_handle<true>()),

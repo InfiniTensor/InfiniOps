@@ -45,7 +45,7 @@ void submit_index(const Context &ctx, const Contract::Args &a, float *table, std
   if (a.indices.dtype() == DataType::kInt32) submit<T, std::int32_t>(ctx, a, table, padding);
   else submit<T, std::int64_t>(ctx, a, table, padding);
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   std::size_t bytes_;
 public:
   explicit Plan(const Contract::Args &a)

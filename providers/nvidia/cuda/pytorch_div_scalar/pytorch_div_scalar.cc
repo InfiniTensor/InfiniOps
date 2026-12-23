@@ -15,7 +15,7 @@ double reciprocal(double divisor) {
   return static_cast<double>(static_cast<float>(1.0 / divisor));
 }
 
-class DivPlan final : public sdk::Kernel<Contract> {
+class DivPlan final : public sdk::Implementation<Contract> {
 public:
   explicit DivPlan(sdk::Plan<Child> child) : child_(std::move(child)) {}
   bool capture_safe() const override { return child_.capture_safe(); }

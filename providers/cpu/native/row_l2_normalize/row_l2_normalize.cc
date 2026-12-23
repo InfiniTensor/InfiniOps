@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::RowL2Normalize;
 constexpr auto device = Device::Type::kCpu;
 
-template <class T> class RowL2NormalizePlan final : public sdk::Kernel<Contract> {
+template <class T> class RowL2NormalizePlan final : public sdk::Implementation<Contract> {
 public:
   explicit RowL2NormalizePlan(const Contract::Args &args)
       : rows_(args.out.size(0)), cols_(args.out.size(1)) {}

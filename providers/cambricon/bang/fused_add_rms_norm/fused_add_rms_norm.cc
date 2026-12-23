@@ -35,7 +35,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-class FusedAddRmsNormKernel final : public sdk::Kernel<Contract> {
+class FusedAddRmsNormKernel final : public sdk::Implementation<Contract> {
 public:
   explicit FusedAddRmsNormKernel(const Contract::Args &args)
       : layout_{args.input.numel() / args.input.size(-1), args.input.size(-1),
@@ -66,7 +66,7 @@ Support resident_support(const Context &ctx, const Contract::Args &a, const Cont
   return Support::Yes();
 }
 
-class ResidentRows final : public sdk::Kernel<Contract> {
+class ResidentRows final : public sdk::Implementation<Contract> {
 public:
   ResidentRows(Device device, std::size_t rows, bool block)
       : type_(block ? cnrtFuncTypeBlock : cnrtFuncTypeUnion1) {

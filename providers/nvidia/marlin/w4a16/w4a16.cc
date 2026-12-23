@@ -18,7 +18,7 @@ nvidia_marlin::GemmBindings bind(const Gemm::Args &a) {
   return {a.a, a.packed_weight, a.scales, a.out, view(a.zeros), view(a.g_idx), view(a.perm), view(a.bias)};
 }
 
-class ParametersPlan final : public sdk::Kernel<Parameters> {
+class ParametersPlan final : public sdk::Implementation<Parameters> {
  public:
   ParametersPlan(const Parameters::Args &a, const Parameters::Attrs &at)
       : submission_(a.scales, {at.scheme, at.size_k, static_cast<std::int64_t>(a.scales.size(1)), at.group_size}) {}
@@ -29,7 +29,7 @@ class ParametersPlan final : public sdk::Kernel<Parameters> {
   nvidia_marlin::Parameters submission_;
 };
 
-class RepackPlan final : public sdk::Kernel<Repack> {
+class RepackPlan final : public sdk::Implementation<Repack> {
  public:
   RepackPlan(const Repack::Args &a, const Repack::Attrs &at)
       : submission_(a.qweight, view(a.perm),
@@ -41,7 +41,7 @@ class RepackPlan final : public sdk::Kernel<Repack> {
   nvidia_marlin::Repack submission_;
 };
 
-class GemmPlan final : public sdk::Kernel<Gemm> {
+class GemmPlan final : public sdk::Implementation<Gemm> {
  public:
   GemmPlan(const Gemm::Args &a, const Gemm::Attrs &at)
       : submission_(bind(a), {at.scheme, at.group_size, at.is_k_full, at.alpha}) {}

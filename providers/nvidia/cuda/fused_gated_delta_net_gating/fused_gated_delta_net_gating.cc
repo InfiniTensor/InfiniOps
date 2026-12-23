@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::FusedGatedDeltaNetGating;
 constexpr auto device = Device::Type::kNvidia;
 
-class DeltaGatingPlan final : public sdk::Kernel<Contract> {
+class DeltaGatingPlan final : public sdk::Implementation<Contract> {
 public:
   DeltaGatingPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : layout_(nvidia_delta_gating::make_layout({args.a_log, args.a, args.b, args.dt_bias,

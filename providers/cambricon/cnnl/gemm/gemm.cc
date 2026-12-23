@@ -84,7 +84,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-class GemmKernel final : public sdk::Kernel<Contract> {
+class GemmKernel final : public sdk::Implementation<Contract> {
 public:
   GemmKernel(const Contract::Args &args, const Contract::Attrs &attrs)
       : full_fp32_(attrs.full_fp32),

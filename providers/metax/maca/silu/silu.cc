@@ -34,7 +34,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-class SiluPlan final : public sdk::Kernel<Contract> {
+class SiluPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SiluPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

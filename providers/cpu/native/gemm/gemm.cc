@@ -37,7 +37,7 @@ using namespace infini::ops;
 using Contract = contracts::Gemm;
 constexpr auto device = Device::Type::kCpu;
 
-class GemmPlan final : public sdk::Kernel<Contract> {
+class GemmPlan final : public sdk::Implementation<Contract> {
  public:
   GemmPlan(const Contract::Args &a, const Contract::Attrs &attrs)
       : layout_(cpu::gemm_layout(a.y.ndim() == 3 ? a.y.size(-3) : 1, a.y.size(-2), a.y.size(-1),

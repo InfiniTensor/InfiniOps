@@ -8,7 +8,7 @@ using Contract = contracts::FlashAttnWithKvcache;
 namespace torch_view = infini::ops::metax::linked_torch;
 constexpr auto device = Device::Type::kMetax;
 
-class LinkedKvAttentionPlan final : public sdk::Kernel<Contract> {
+class LinkedKvAttentionPlan final : public sdk::Implementation<Contract> {
 public:
   LinkedKvAttentionPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : scale_(static_cast<float>(attrs.softmax_scale.value_or(

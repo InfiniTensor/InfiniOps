@@ -52,19 +52,19 @@ bool eligible(const Context &c,std::initializer_list<const Tensor*> tensors){
 }
 unsigned blocks(std::size_t n){return static_cast<unsigned>(std::min<std::size_t>(65535,1+(n-1)/256));}
 void check(){auto s=mcPeekAtLastError();if(s!=mcSuccess)throw std::runtime_error(mcGetErrorString(s));}
-class BatchNorm final:public sdk::Kernel<contracts::BatchNormInference>{
+class BatchNorm final:public sdk::Implementation<contracts::BatchNormInference>{
   void execute(const Context&c,const contracts::BatchNormInference::Args&a,const contracts::BatchNormInference::Attrs&v) override {
     if(!a.out.numel())return;int channels=a.input.size(1),spatial=a.input.size(2)*a.input.size(3);
     batch_norm<<<blocks(a.out.numel()),256,0,static_cast<mcStream_t>(c.stream)>>>(read<float>(a.input),read<float>(a.mean),read<float>(a.variance),optional_read<float>(a.scale),optional_read<float>(a.bias),write<float>(a.out),a.out.numel(),channels,spatial,float(v.epsilon));check();
   }
 };
-class MaxPool final:public sdk::Kernel<contracts::MaxPool2d>{
+class MaxPool final:public sdk::Implementation<contracts::MaxPool2d>{
   void execute(const Context&c,const contracts::MaxPool2d::Args&a,const contracts::MaxPool2d::Attrs&v) override {
     if(!a.out.numel())return;int sh=v.stride.empty()?v.kernel[0]:v.stride[0],sw=v.stride.empty()?v.kernel[1]:v.stride[1];
     max_pool<<<blocks(a.out.numel()),256,0,static_cast<mcStream_t>(c.stream)>>>(read<float>(a.input),write<float>(a.out),a.indices?write<int64_t>(*a.indices):nullptr,a.input.size(0),a.input.size(1),a.input.size(2),a.input.size(3),a.out.size(2),a.out.size(3),v.kernel[0],v.kernel[1],sh,sw,v.padding[0],v.padding[1],v.dilation[0],v.dilation[1]);check();
   }
 };
-class AvgPool final:public sdk::Kernel<contracts::AvgPool2d>{
+class AvgPool final:public sdk::Implementation<contracts::AvgPool2d>{
   void execute(const Context&c,const contracts::AvgPool2d::Args&a,const contracts::AvgPool2d::Attrs&) override {
     int count=a.input.size(0)*a.input.size(1),spatial=a.input.size(2)*a.input.size(3);if(!count)return;
     global_avg<<<blocks(count),256,0,static_cast<mcStream_t>(c.stream)>>>(read<float>(a.input),write<float>(a.out),count,spatial);check();

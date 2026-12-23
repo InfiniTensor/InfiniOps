@@ -68,7 +68,7 @@ template void submit_aten_rotary<Device::Type::kMetax>(
 namespace {
 using Contract = contracts::RotaryEmbedding;
 
-template <Device::Type DeviceType> class AtenRotaryPlan final : public sdk::Kernel<Contract> {
+template <Device::Type DeviceType> class AtenRotaryPlan final : public sdk::Implementation<Contract> {
 public:
   AtenRotaryPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : geometry_(cuda_style::packed_rotary_geometry(

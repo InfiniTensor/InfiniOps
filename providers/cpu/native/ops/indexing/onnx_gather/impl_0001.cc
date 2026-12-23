@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/onnx_gather.h>
 #include <cstring>
 
@@ -5,7 +6,7 @@ namespace {
 using namespace infini::ops;
 using Contract = contracts::OnnxGather;
 
-class Gather final : public sdk::Kernel<Contract> {
+class Gather final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &, const Contract::Args &a,
                const Contract::Attrs &attr) override {
@@ -38,17 +39,8 @@ public:
   }
 };
 
-sdk::Provider<Contract> bind(const sdk::detail::FixedProviderDescriptor &record) {
-  return {std::string(record.id), Contract::hash,
-          [](const Context &, const Contract::Args &, const Contract::Attrs &) {
-            return Support::Yes();
-          },
-          [](const Context &, const Contract::Args &, const Contract::Attrs &) {
-            return std::make_unique<Gather>();
-          }, record.device};
-}
 constexpr sdk::detail::FixedProviderCatalog catalog{std::array{
-    sdk::detail::FixedProviderDescriptor::describe<Contract, bind>(
+    sdk::detail::FixedProviderDescriptor::describe<Contract, sdk::source::bind_fixed<Gather>>(
         "builtin.cpu.onnx_gather", Device::Type::kCpu)}};
 auto cpu_onnx_gather() { return sdk::detail::LinkedProvider::from<catalog>(); }
 } // namespace

@@ -54,7 +54,7 @@ std::optional<cnnlCastDataType_t> select_conversion(const Contract::Args &args) 
   return std::nullopt;
 }
 
-class CastKernel final : public sdk::Kernel<Contract> {
+class CastKernel final : public sdk::Implementation<Contract> {
 public:
   explicit CastKernel(const Contract::Args &args)
       : mode_(select_conversion(args).value()) {

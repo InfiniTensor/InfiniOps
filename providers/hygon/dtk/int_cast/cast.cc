@@ -71,7 +71,7 @@ __global__ void float_to_bf16(const float *src,__nv_bfloat16 *dst,std::size_t fi
   auto i=static_cast<std::size_t>(blockIdx.x)*blockDim.x+threadIdx.x;
   if(i<n) dst[first+i]=__float2bfloat16_rn(src[first+i]);
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   explicit Plan(const Contract::Args &args)
       : n_(args.out.numel()), capture_(!cuda_style::mask_cast::supports(args.input.dtype(), args.out.dtype()) &&

@@ -38,7 +38,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   mcdnnHandle_t handle_{};
   mcdnnTensorDescriptor_t descriptor_{};
   bool empty_ = false;

@@ -34,7 +34,7 @@ Support supports_rope(const Context &context, const Contract::Args &args,
   return Support::Yes();
 }
 
-class SeparateTableRopePlan final : public sdk::Kernel<Contract> {
+class SeparateTableRopePlan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return false; }
 

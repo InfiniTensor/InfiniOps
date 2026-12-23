@@ -60,7 +60,7 @@ struct ActivationDeleter {
 using Activation = std::unique_ptr<std::remove_pointer_t<cnnlActivationDescriptor_t>, ActivationDeleter>;
 std::size_t align(std::size_t n) { return (n + 255) & ~std::size_t(255); }
 
-template <class C> class Plan final : public sdk::Kernel<C> {
+template <class C> class Plan final : public sdk::Implementation<C> {
   using Args = typename C::Args;
   using Attrs = typename C::Attrs;
   static constexpr bool backward = std::is_same_v<C, contracts::BatchNormBackward>;

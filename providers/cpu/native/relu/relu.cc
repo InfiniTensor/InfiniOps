@@ -41,7 +41,7 @@ using namespace infini::ops;
 using Contract = contracts::Relu;
 constexpr auto device = Device::Type::kCpu;
 
-class ReluPlan final : public sdk::Kernel<Contract> {
+class ReluPlan final : public sdk::Implementation<Contract> {
  public:
   explicit ReluPlan(const Contract::Args &a)
       : geometry_(a.input, a.out), same_layout_(a.input.strides() == a.out.strides()) {

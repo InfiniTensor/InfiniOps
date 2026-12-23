@@ -26,7 +26,7 @@ constexpr auto device = Device::Type::kAscend;
 template <class C>
 constexpr bool backward = std::is_same_v<C, SigmoidBackward> || std::is_same_v<C, SoftplusBackward>;
 
-template <class C> class Plan final : public sdk::Kernel<C> {
+template <class C> class Plan final : public sdk::Implementation<C> {
   using Args = typename C::Args;
   using Attrs = typename C::Attrs;
   AclTensorCache input_, output_, grad_;

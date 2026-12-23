@@ -13,7 +13,7 @@ using Contract = contracts::Sigmoid;
 constexpr auto device = Device::Type::kNvidia;
 using Backend = Runtime<device>;
 
-class SigmoidPlan final : public sdk::Kernel<Contract> {
+class SigmoidPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SigmoidPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
   bool capture_safe() const override { return true; }

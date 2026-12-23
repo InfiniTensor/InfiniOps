@@ -18,7 +18,7 @@ nvidia_recurrent_delta::Views views(const Contract::Args &a) {
           pointer(a.final_state)};
 }
 
-class RecurrentDeltaPlan final : public sdk::Kernel<Contract> {
+class RecurrentDeltaPlan final : public sdk::Implementation<Contract> {
 public:
   RecurrentDeltaPlan(const Context &context, const Contract::Args &a, const Contract::Attrs &attrs)
       : execution_(nvidia_recurrent_delta::Execution::prepare_modern(

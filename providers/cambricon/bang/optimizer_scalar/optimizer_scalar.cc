@@ -7,7 +7,7 @@
 #include "launch.h"
 namespace {
 using namespace infini::ops;constexpr auto device=Device::Type::kCambricon;
-template<class C>class Plan final:public sdk::Kernel<C>{void execute(const Context&c,const typename C::Args&a,const typename C::Attrs&v)override{
+template<class C>class Plan final:public sdk::Implementation<C>{void execute(const Context&c,const typename C::Args&a,const typename C::Attrs&v)override{
  if constexpr(std::is_same_v<C,contracts::DivScalar>)launch_optimizer_scalar(a.input.data(),nullptr,const_cast<void*>(a.out.data()),a.out.numel(),float(v.divisor),0,static_cast<cnrtQueue_t>(c.stream));
  else launch_optimizer_scalar(a.input.data(),a.end.data(),const_cast<void*>(a.out.data()),a.out.numel(),float(v.weight),1,static_cast<cnrtQueue_t>(c.stream));
 }};

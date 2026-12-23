@@ -13,7 +13,7 @@ constexpr auto device = Device::Type::kHygon;
 using Backend = Runtime<device>;
 
 template <bool NativePolicy = false>
-class RmsNormPlan final : public sdk::Kernel<Contract> {
+class RmsNormPlan final : public sdk::Implementation<Contract> {
 public:
   explicit RmsNormPlan(const Contract::Args &args, int block = 0)
       : submission_(args.input, args.out, block) {}

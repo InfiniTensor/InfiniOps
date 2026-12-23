@@ -55,7 +55,7 @@ Support qualify(const Context &ctx,const typename C::Args &a,const typename C::A
 void *writable(const Tensor &t) {return const_cast<void *>(t.data());}
 
 template<class C>
-class Plan final : public sdk::Kernel<C> {
+class Plan final : public sdk::Implementation<C> {
     int B_,T_,H_,K_,V_,W_,blocks_;
     float scale_;
     std::size_t checkpoint_elements_=0,workspace_bytes_=0;

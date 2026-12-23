@@ -6,7 +6,7 @@ using namespace infini::ops;
 using namespace infini::ops::matmul_detail;
 constexpr auto device = Device::Type::kCpu;
 
-class Product final : public sdk::Kernel<Op> {
+class Product final : public sdk::Implementation<Op> {
   Layout layout;
 public:
   explicit Product(const Op::Args &a) : layout(a) {}

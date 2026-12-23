@@ -41,7 +41,7 @@ AclTensorCache descriptor(const Tensor &x) {
   return AclTensorCache(std::move(shape), dtype, nullptr);
 }
 
-template <class C> class Plan final : public sdk::Kernel<C> {
+template <class C> class Plan final : public sdk::Implementation<C> {
   AclTensorCache x_, y_, z_, mask_;
 public:
   explicit Plan(const typename C::Args &a)

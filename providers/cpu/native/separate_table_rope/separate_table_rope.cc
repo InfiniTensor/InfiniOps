@@ -49,7 +49,7 @@ using namespace infini::ops;
 using Contract = contracts::SeparateTableRope;
 constexpr auto device = Device::Type::kCpu;
 
-class SeparateTableRopePlan final : public sdk::Kernel<Contract> {
+class SeparateTableRopePlan final : public sdk::Implementation<Contract> {
  public:
   void execute(const Context &, const Contract::Args &a, const Contract::Attrs &attrs) override {
     cpu::submit_separate_table_rope(a.input, a.positions, a.sin_table, a.cos_table, attrs.is_neox, a.out);

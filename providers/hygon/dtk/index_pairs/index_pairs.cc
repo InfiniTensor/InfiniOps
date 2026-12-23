@@ -13,7 +13,7 @@ __global__ void gather_or_write(const std::uint32_t *matrix,std::uint32_t *value
   if(hygon_pairs::normalize(r,c,h,w)) { value[i]=matrix[std::size_t(r)*std::size_t(w)+std::size_t(c)]; }
  }
 }
-class Plan final:public sdk::Kernel<Contract> {
+class Plan final:public sdk::Implementation<Contract> {
  public:
   bool capture_safe() const override { return false; }
   std::size_t workspace_size_in_bytes() const override { return sizeof(int); }

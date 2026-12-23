@@ -13,7 +13,7 @@ constexpr bool extended_layout = false;
 constexpr bool extended_layout = true;
 #endif
 
-class SumPlan final : public sdk::Kernel<Contract> {
+class SumPlan final : public sdk::Implementation<Contract> {
 public:
   SumPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.input, attrs.dim, attrs.keepdim, std::nullopt, args.out, extended_layout) {}

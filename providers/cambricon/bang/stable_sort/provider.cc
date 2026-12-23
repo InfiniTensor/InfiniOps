@@ -16,7 +16,7 @@ Support qualify(const Context &ctx, const Contract::Args &a, const Contract::Att
     return Support::No("BANG StableSort requires its owning device");
   return Support::Yes();
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attr) override {

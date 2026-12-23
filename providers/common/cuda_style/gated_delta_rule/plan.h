@@ -39,7 +39,7 @@ Support supports(const Context &ctx, const typename Contract::Args &a,
 inline void *writable(const Tensor &t) { return const_cast<void *>(t.data()); }
 
 template<class Contract, class Backend>
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   Shape shape_;
   std::size_t scratch_ = 0;
 public:

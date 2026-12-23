@@ -39,7 +39,7 @@ std::size_t staging_bytes(const Tensor &tensor) {
   return (tensor.numel() * sizeof(float) + alignment - 1) & ~(alignment - 1);
 }
 
-class Conv2dPlan final : public sdk::Kernel<Contract> {
+class Conv2dPlan final : public sdk::Implementation<Contract> {
 public:
   Conv2dPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : handle_(cambricon::cnnl::create_handle<true>()),

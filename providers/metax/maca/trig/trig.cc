@@ -21,7 +21,7 @@ __global__ void trig(const float *input, float *out, std::size_t count) {
 }
 
 template<class Contract, bool Cosine>
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const typename Contract::Args &args,

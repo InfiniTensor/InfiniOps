@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::PadConstant;
 constexpr auto device = Device::Type::kNvidia;
 
-class PadPlan final : public sdk::Kernel<Contract> {
+class PadPlan final : public sdk::Implementation<Contract> {
 public:
   PadPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.input, attrs.padding, attrs.value, args.out) {}

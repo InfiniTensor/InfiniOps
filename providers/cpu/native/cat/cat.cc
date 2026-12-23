@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::Cat;
 constexpr auto device = Device::Type::kCpu;
 
-class CatPlan final : public sdk::Kernel<Contract> {
+class CatPlan final : public sdk::Implementation<Contract> {
  public:
   CatPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : axis_(attrs.dim < 0 ? attrs.dim + static_cast<std::int64_t>(args.out.ndim()) : attrs.dim) {}

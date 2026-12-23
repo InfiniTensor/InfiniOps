@@ -58,7 +58,7 @@ bool scratch_size(const Tensor &out, std::size_t &bytes) {
   bytes = (4 * h + n + 3 * n * h) * sizeof(float);
   return true;
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   std::size_t bytes_;
 public:
   explicit Plan(const Contract::Args &a) {

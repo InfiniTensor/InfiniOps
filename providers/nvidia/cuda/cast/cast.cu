@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::Cast;
 constexpr auto device = Device::Type::kNvidia;
 
-class CastPlan final : public sdk::Kernel<Contract> {
+class CastPlan final : public sdk::Implementation<Contract> {
 public:
   explicit CastPlan(const Tensor &out) : elements_(out.numel()) {}
 

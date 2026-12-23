@@ -41,7 +41,7 @@ void launch(const Tensor &out, float base, mcStream_t stream) {
                                                 count, out.size(1) / 2, base);
 }
 
-class RotaryCachePlan final : public sdk::Kernel<Contract> {
+class RotaryCachePlan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return true; }
 

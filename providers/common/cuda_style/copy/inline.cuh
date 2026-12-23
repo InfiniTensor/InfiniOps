@@ -42,7 +42,7 @@ struct Stateless {
 };
 
 template <Submit submit, bool CaptureSafe = false, class Validate = Stateless>
-class Plan final : public sdk::Kernel<Copy> {
+class Plan final : public sdk::Implementation<Copy> {
 public:
   explicit Plan(Layout layout) : layout_(layout) {}
   bool capture_safe() const override { return CaptureSafe; }

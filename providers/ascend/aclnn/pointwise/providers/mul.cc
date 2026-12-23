@@ -52,7 +52,7 @@ std::size_t scratch(const Tensor &src) {
   return (bytes + alignment - 1) / alignment * alignment;
 }
 
-class MulPlan final : public sdk::Kernel<Contract> {
+class MulPlan final : public sdk::Implementation<Contract> {
 public:
   MulPlan(const sdk::Registry &local, const Context &context, const Contract::Args &args)
       : first_(scratch(args.input)), bytes_(first_ + scratch(args.other)),

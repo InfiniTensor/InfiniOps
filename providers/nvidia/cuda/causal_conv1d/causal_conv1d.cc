@@ -31,7 +31,7 @@ Support qualify(const Context &context, const Contract::Args &args) {
   return Support::Yes();
 }
 
-class CausalConvPlan final : public sdk::Kernel<Contract> {
+class CausalConvPlan final : public sdk::Implementation<Contract> {
 public:
   CausalConvPlan(const Context &context, const Contract::Args &args)
       : requests_(requests(args)),

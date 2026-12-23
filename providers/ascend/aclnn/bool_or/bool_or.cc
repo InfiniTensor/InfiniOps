@@ -21,7 +21,7 @@ std::vector<std::int64_t> shape(const Tensor &tensor) {
   return {tensor.shape().begin(), tensor.shape().end()};
 }
 
-class BoolOrPlan final : public sdk::Kernel<Contract> {
+class BoolOrPlan final : public sdk::Implementation<Contract> {
 public:
   explicit BoolOrPlan(const Contract::Args &args)
       : input_(shape(args.input), ACL_BOOL, nullptr),

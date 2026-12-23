@@ -55,7 +55,7 @@ Support qualify_kv(const Context &, const Kv::Args &a, const Kv::Attrs &attrs) {
   return Support::Yes();
 }
 
-class VarlenPlan final : public sdk::Kernel<Varlen> {
+class VarlenPlan final : public sdk::Implementation<Varlen> {
  public:
   VarlenPlan(const Varlen::Args &a, const Varlen::Attrs &attrs)
       : saved_lse_(a.softmax_lse.has_value()) {
@@ -74,7 +74,7 @@ class VarlenPlan final : public sdk::Kernel<Varlen> {
   VarlenSubmission submission_;
 };
 
-class KvPlan final : public sdk::Kernel<Kv> {
+class KvPlan final : public sdk::Implementation<Kv> {
  public:
   KvPlan(const Kv::Args &a, const Kv::Attrs &attrs) {
     submission_.prepare(a.q, a.k_cache, a.v_cache, a.cache_seqlens, a.block_table,

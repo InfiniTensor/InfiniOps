@@ -13,7 +13,7 @@ __global__ void gather_or_write(std::uint32_t *matrix,const std::uint32_t *value
   if(hygon_pairs::normalize(r,c,h,w)) { atomicExch(matrix+std::size_t(r)*std::size_t(w)+std::size_t(c),value[i]); }
  }
 }
-class Plan final:public sdk::Kernel<Contract> {
+class Plan final:public sdk::Implementation<Contract> {
  public:
   bool capture_safe() const override { return false; }
   std::size_t workspace_size_in_bytes() const override { return sizeof(int); }

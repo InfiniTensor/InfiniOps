@@ -41,7 +41,7 @@ aclrtContext owning_context(const Context &ctx) {
   return actual;
 }
 
-class RotaryPlan final : public sdk::Kernel<Contract> {
+class RotaryPlan final : public sdk::Implementation<Contract> {
 public:
   RotaryPlan(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs)
       : owner_(owning_context(ctx)), stream_(static_cast<aclrtStream>(ctx.stream)),
@@ -85,7 +85,7 @@ bool can_use_packed(const Contract::Args& args, const Contract::Attrs& attrs) {
          args.key->size(1) <= 128 * 256;
 }
 
-class PackedRotaryPlan final : public sdk::Kernel<Contract> {
+class PackedRotaryPlan final : public sdk::Implementation<Contract> {
 public:
   explicit PackedRotaryPlan(const Context& ctx)
       : owner_(owning_context(ctx)), stream_(static_cast<aclrtStream>(ctx.stream)) {}

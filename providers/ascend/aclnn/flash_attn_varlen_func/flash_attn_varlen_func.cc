@@ -309,7 +309,7 @@ namespace {
 using Contract = contracts::FlashAttnVarlenFunc;
 constexpr auto device = Device::Type::kAscend;
 
-class BshAttentionPlan final : public sdk::Kernel<Contract> {
+class BshAttentionPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {

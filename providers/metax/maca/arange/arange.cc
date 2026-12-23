@@ -8,7 +8,7 @@ using namespace infini::ops;using Contract=contracts::Arange;constexpr auto devi
 template<class T> __global__ void kernel(T *out,std::size_t n,std::uint64_t start,std::uint64_t step){
  for(std::size_t i=std::size_t(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=std::size_t(gridDim.x)*blockDim.x)out[i]=T(start+std::uint64_t(i)*step);
 }
-class Plan final:public sdk::Kernel<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &attrs)override{
+class Plan final:public sdk::Implementation<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &attrs)override{
  auto n=a.out.numel();if(!n)return;auto grid=unsigned(std::min<std::size_t>(1+(n-1)/256,65535));auto stream=static_cast<mcStream_t>(ctx.stream);
  if(a.out.dtype()==DataType::kInt64)kernel<<<grid,256,0,stream>>>(static_cast<std::uint64_t*>(const_cast<void*>(a.out.data())),n,std::uint64_t(attrs.start),std::uint64_t(attrs.step));
  else kernel<<<grid,256,0,stream>>>(static_cast<std::uint32_t*>(const_cast<void*>(a.out.data())),n,std::uint64_t(attrs.start),std::uint64_t(attrs.step));

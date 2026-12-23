@@ -17,7 +17,7 @@ MatrixStrides matrix_strides(const Tensor &tensor, bool transpose = false) {
           static_cast<std::size_t>(tensor.stride(transpose ? -2 : -1))};
 }
 
-class CpuGemmAccumulate final : public sdk::Kernel<Contract> {
+class CpuGemmAccumulate final : public sdk::Implementation<Contract> {
 public:
   CpuGemmAccumulate(const Contract::Args &args, const Contract::Attrs &attrs)
       : a_(matrix_strides(args.a, attrs.trans_a)),

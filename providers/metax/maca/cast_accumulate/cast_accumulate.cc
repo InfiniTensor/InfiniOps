@@ -21,7 +21,7 @@ __global__ void accumulate_cast(const T* src, float* dst, std::size_t count) {
 // The contract checks overlap, shape and natural alignment on each binding.
 // The caller qualifies its stream and destination using the existing device guard.
 template <class Runtime>
-class CastAccumulatePlan final : public sdk::Kernel<contracts::CastAccumulate> {
+class CastAccumulatePlan final : public sdk::Implementation<contracts::CastAccumulate> {
   using C = contracts::CastAccumulate;
  public:
   static Support supports(const Context& ctx, const C::Args& a, bool output_supported) {

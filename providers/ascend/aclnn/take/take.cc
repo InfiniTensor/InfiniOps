@@ -19,7 +19,7 @@ using ascend::aclnn::check;
 using Contract = contracts::Take;
 constexpr auto device = Device::Type::kAscend;
 
-class TakePlan final : public sdk::Kernel<Contract> {
+class TakePlan final : public sdk::Implementation<Contract> {
 public:
   explicit TakePlan(const Contract::Args &args)
       : input_(args.input), output_(args.out),

@@ -16,7 +16,7 @@ using infini::ops::ascend::aclnn::check;
 using Contract = contracts::SoftmaxBackward;
 constexpr auto device = Device::Type::kAscend;
 
-class SoftmaxBackwardPlan final : public sdk::Kernel<Contract> {
+class SoftmaxBackwardPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SoftmaxBackwardPlan(const Contract::Args &args)
       : grad_(args.grad_output), output_(args.output), result_(args.grad_input) {}

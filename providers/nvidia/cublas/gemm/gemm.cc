@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::Gemm;
 constexpr auto device = Device::Type::kNvidia;
 
-class GemmPlan final : public sdk::Kernel<Contract> {
+class GemmPlan final : public sdk::Implementation<Contract> {
 public:
   GemmPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0) != 0) {}

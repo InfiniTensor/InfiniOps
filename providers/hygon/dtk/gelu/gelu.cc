@@ -10,7 +10,7 @@ using namespace infini::ops;
 using Contract = contracts::Gelu;
 using Backend = Runtime<Device::Type::kHygon>;
 
-class GeluPlan final : public sdk::Kernel<Contract> {
+class GeluPlan final : public sdk::Implementation<Contract> {
 public:
   explicit GeluPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

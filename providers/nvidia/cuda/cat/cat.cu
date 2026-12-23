@@ -12,7 +12,7 @@ using Contract = contracts::Cat;
 constexpr auto device = Device::Type::kNvidia;
 
 #ifndef INFINIOPS_NVIDIA_CAT_FROZEN_PROFILE
-class BatchedCatPlan final : public sdk::Kernel<Contract> {
+class BatchedCatPlan final : public sdk::Implementation<Contract> {
 public:
   explicit BatchedCatPlan(cuda_style::cat::Geometry shape) : shape_(shape) {}
   bool capture_safe() const override { return true; }
@@ -30,7 +30,7 @@ private:
 };
 #endif
 
-class CatPlan final : public sdk::Kernel<Contract> {
+class CatPlan final : public sdk::Implementation<Contract> {
 public:
   CatPlan(const sdk::Registry &registry, const Context &context,
           const Contract::Args &args, const Contract::Attrs &attrs, const Policy &copy)

@@ -11,7 +11,7 @@ using Contract = contracts::FusedAddRmsNorm;
 constexpr auto device = Device::Type::kMetax;
 using Backend = Runtime<device>;
 
-class FusedAddRmsNormPlan final : public sdk::Kernel<Contract> {
+class FusedAddRmsNormPlan final : public sdk::Implementation<Contract> {
 public:
   FusedAddRmsNormPlan(const Contract::Args &args, const Contract::Attrs &attrs, int block)
       : dtype_(args.input.dtype()), width_(args.input.size(-1)),

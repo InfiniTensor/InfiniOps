@@ -83,7 +83,7 @@ using namespace infini::ops;
 namespace native = metax::resize_bilinear2d;
 using Contract = native::Contract;
 
-class ResizePlan final : public sdk::Kernel<Contract> {
+class ResizePlan final : public sdk::Implementation<Contract> {
 public:
   ResizePlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : owner_(native::require_context(context)),

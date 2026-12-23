@@ -22,7 +22,7 @@ aclrtContext owning_context(const Context &context) {
   return owner;
 }
 
-class RmsNormPlan final : public sdk::Kernel<Contract> {
+class RmsNormPlan final : public sdk::Implementation<Contract> {
 public:
   RmsNormPlan(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs)
       : owner_(owning_context(ctx)), stream_(static_cast<aclrtStream>(ctx.stream)) {

@@ -38,7 +38,7 @@ inline Support current(const Context &ctx) {
 // Stateless launchers only. Recheck native stream ownership on rebind and
 // never retain a tensor address, stream or borrowed workspace in the plan.
 template<class Op, class Launcher>
-class Plan final : public sdk::Kernel<Op> {
+class Plan final : public sdk::Implementation<Op> {
   size_t scratch_;
 public:
   explicit Plan(size_t bytes) : scratch_(bytes) {}

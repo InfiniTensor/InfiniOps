@@ -12,7 +12,7 @@ template<class T> __global__ void kernel(const T *input,const bool *mask,const T
 template<class T> void launch(const Context &ctx,const Contract::Args &a,std::size_t n,std::size_t inner,unsigned grid){
  kernel<<<grid,256,0,static_cast<mcStream_t>(ctx.stream)>>>(static_cast<const T*>(a.input.data()),static_cast<const bool*>(a.mask.data()),static_cast<const T*>(a.value.data()),static_cast<T*>(const_cast<void*>(a.out.data())),n,inner);
 }
-class Plan final:public sdk::Kernel<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
+class Plan final:public sdk::Implementation<Contract>{public:void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
  const auto n=a.out.numel();if(!n)return;const auto inner=n/a.mask.numel();const auto grid=unsigned(std::min<std::size_t>(1+(n-1)/256,65535));
  if(a.out.element_size()==2)launch<std::uint16_t>(ctx,a,n,inner,grid);
  else if(a.out.element_size()==4)launch<std::uint32_t>(ctx,a,n,inner,grid);

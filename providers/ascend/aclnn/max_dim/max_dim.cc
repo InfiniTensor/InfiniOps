@@ -18,7 +18,7 @@ using Desc=std::unique_ptr<aclTensor,decltype(&aclDestroyTensor)>;
 using Scalar=std::unique_ptr<aclScalar,decltype(&aclDestroyScalar)>;
 Desc desc(const Tensor &t){Desc d(BuildAclTensor(t),aclDestroyTensor);if(!d)throw std::runtime_error("Ascend MaxDim descriptor failed");return d;}
 #define SUBMIT(op,...) do {uint64_t bytes=0;aclOpExecutor *e=nullptr;check(op##GetWorkspaceSize(__VA_ARGS__,&bytes,&e),#op " query");if(!e)throw std::runtime_error(#op " missing executor");auto &w=GetWorkspacePool().Ensure(stream,bytes);check(op(w.buf,bytes,e,stream),#op " submit");}while(false)
-class Plan final:public sdk::Kernel<C>{
+class Plan final:public sdk::Implementation<C>{
   std::size_t bytes_;
 public:
   explicit Plan(const C::Args &a):bytes_(a.input.numel()*5){}

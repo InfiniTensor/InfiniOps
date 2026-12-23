@@ -27,7 +27,7 @@ Support qualify(const Context &ctx, const Contract::Args &a) {
   return Support::Yes();
 }
 
-class ConvolutionPlan final : public sdk::Kernel<Contract> {
+class ConvolutionPlan final : public sdk::Implementation<Contract> {
 public:
   ConvolutionPlan(const Contract::Args &a, const Contract::Attrs &at)
       : submission_(a.input, a.weight, a.bias, a.out, at.stride, at.padding, at.dilation, at.groups) {}

@@ -23,7 +23,7 @@ Support qualify(const Context &context, const Contract::Args &args, const Contra
   return Support::Yes();
 }
 
-class MulScalarKernel final : public sdk::Kernel<Contract> {
+class MulScalarKernel final : public sdk::Implementation<Contract> {
 public:
   explicit MulScalarKernel(const Context &context) {
     int cores = 0, clusters = 0;

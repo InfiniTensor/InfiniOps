@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::Take;
 constexpr auto device = Device::Type::kNvidia;
 
-class TakePlan final : public sdk::Kernel<Contract> {
+class TakePlan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return true; }
 

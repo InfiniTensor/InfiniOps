@@ -54,7 +54,7 @@ Support qualify(const Context &ctx, const typename C::Args &a, const typename C:
     return Support::No("BANG predicates require the owning device");
   return Support::Yes();
 }
-template<class C> class Plan final : public sdk::Kernel<C> {
+template<class C> class Plan final : public sdk::Implementation<C> {
   LineLayout layout_{};
 public:
   explicit Plan(const typename C::Args &a) {

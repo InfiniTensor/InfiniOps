@@ -17,7 +17,7 @@ template <class Contract>
 constexpr bool max_pool = std::is_same_v<Contract, contracts::MaxPool2d>;
 
 template <class Contract>
-class PoolPlan final : public sdk::Kernel<Contract> {
+class PoolPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const typename Contract::Args &args,
                const typename Contract::Attrs &attrs) override {
@@ -47,7 +47,7 @@ void check_pool_status(cnnlStatus_t status, const char *operation) {
     throw std::runtime_error(std::string("CNNL pooling failed: ") + operation);
 }
 
-class CnnlMaxPool112Plan final : public sdk::Kernel<contracts::MaxPool2d> {
+class CnnlMaxPool112Plan final : public sdk::Implementation<contracts::MaxPool2d> {
 public:
   CnnlMaxPool112Plan(const contracts::MaxPool2d::Args &args)
       : handle_(cambricon::cnnl::create_handle<true>()) {

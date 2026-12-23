@@ -17,7 +17,7 @@ using TensorContract = contracts::Mul;
 using ScalarContract = contracts::MulScalar;
 using cuda_style::mul_scalar::ScalarSubmission;
 
-class MulPlan final : public sdk::Kernel<TensorContract> {
+class MulPlan final : public sdk::Implementation<TensorContract> {
 public:
   explicit MulPlan(const TensorContract::Args &args)
       : submission_(args.input, args.other, args.out) {}
@@ -38,7 +38,7 @@ private:
 #endif
 };
 
-class ScalarPlan final : public sdk::Kernel<ScalarContract> {
+class ScalarPlan final : public sdk::Implementation<ScalarContract> {
 public:
   ScalarPlan(const ScalarContract::Args &args, const ScalarContract::Attrs &attrs)
       : submission_(args.input, attrs.alpha, args.out) {}

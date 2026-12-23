@@ -28,7 +28,7 @@ Support qualify(const Args &args) {
 }
 
 template <class Contract>
-class TopkPlan final : public sdk::Kernel<Contract> {
+class TopkPlan final : public sdk::Implementation<Contract> {
   static constexpr bool is_softmax = std::is_same_v<Contract, SoftmaxContract>;
 
 public:

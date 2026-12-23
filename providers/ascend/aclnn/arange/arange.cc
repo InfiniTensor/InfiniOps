@@ -18,7 +18,7 @@ using Contract = contracts::Arange;
 constexpr auto device = Device::Type::kAscend;
 using Scalar = std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)>;
 
-class ArangePlan final : public sdk::Kernel<Contract> {
+class ArangePlan final : public sdk::Implementation<Contract> {
 public:
   ArangePlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : output_(args.out), start_(attrs.start), end_(attrs.end), step_(attrs.step),

@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/avg_pool2d.h>
 
 namespace {
@@ -15,8 +16,12 @@ Window window(std::int64_t index, std::int64_t input, std::int64_t kernel,
   return {std::max<std::int64_t>(begin, 0), std::min(end, input), end - begin};
 }
 
-class CpuAvgPool2d final : public sdk::Kernel<Contract> {
+class CpuAvgPool2d final : public sdk::Implementation<Contract> {
 public:
+  static Support supports(const Context &, const Args &args, const Attrs &) {
+    return args.out.dtype() == DataType::kFloat32 ? Support::Yes()
+        : Support::No("CPU AvgPool2d requires FP32 storage");
+  }
   void execute(const Context &, const Contract::Args &args, const Contract::Attrs &attrs) override {
     const auto &input = args.input;
     auto out = args.out;
@@ -44,19 +49,8 @@ public:
   }
 };
 
-sdk::Provider<Contract> bind(const sdk::detail::FixedProviderDescriptor &record) {
-  return {
-      std::string(record.id), Contract::hash,
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-        return args.out.dtype() == DataType::kFloat32 ? Support::Yes()
-            : Support::No("CPU AvgPool2d requires FP32 storage");
-      },
-      [](const Context &, const Contract::Args &, const Contract::Attrs &) {
-        return std::make_unique<CpuAvgPool2d>();
-      }, record.device};
-}
 constexpr sdk::detail::FixedProviderCatalog catalog{std::array{
-    sdk::detail::FixedProviderDescriptor::describe<Contract, bind>(
+    sdk::detail::FixedProviderDescriptor::describe<Contract, sdk::source::bind_fixed<CpuAvgPool2d>>(
         "builtin.cpu.avg_pool2d.f32", Device::Type::kCpu)}};
 
 auto cpu_avg_pool2d() { return sdk::detail::LinkedProvider::from<catalog>(); }

@@ -13,7 +13,7 @@ __global__ void kernel(const std::uint32_t *src,const std::int64_t *rows,const s
   if(!normalize_index_pair(r,c,height,width)){atomicExch(bad,1);continue;}
   out[i]=src[std::size_t(r)*std::size_t(width)+std::size_t(c)];}
 }
-class Plan final:public sdk::Kernel<Contract>{public:bool capture_safe()const override{return false;}
+class Plan final:public sdk::Implementation<Contract>{public:bool capture_safe()const override{return false;}
  void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
   const auto n=a.out.numel();if(!n)return;auto stream=static_cast<mcStream_t>(ctx.stream);int *status=nullptr;int host=0;check(mcMalloc(reinterpret_cast<void**>(&status),sizeof(int)));
   try{check(mcMemsetAsync(status,0,sizeof(int),stream));auto blocks=unsigned(std::min<std::size_t>(1+(n-1)/256,65535));

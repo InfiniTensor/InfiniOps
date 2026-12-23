@@ -11,7 +11,7 @@ __global__ void validate(const std::int64_t *rows,const std::int64_t *cols,std::
  for(std::size_t i=std::size_t(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=std::size_t(gridDim.x)*blockDim.x){auto r=rows[i],c=cols[i];if(!normalize_index_pair(r,c,h,w))atomicExch(bad,1);}}
 __global__ void write_pairs(std::uint32_t *out,const std::int64_t *rows,const std::int64_t *cols,const std::uint32_t *values,std::size_t n,std::int64_t h,std::int64_t w){
  for(std::size_t i=std::size_t(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=std::size_t(gridDim.x)*blockDim.x){auto r=rows[i],c=cols[i];if(normalize_index_pair(r,c,h,w))atomicExch(out+std::size_t(r)*std::size_t(w)+std::size_t(c),values[i]);}}
-class Plan final:public sdk::Kernel<Contract>{public:bool capture_safe()const override{return false;}
+class Plan final:public sdk::Implementation<Contract>{public:bool capture_safe()const override{return false;}
  void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &)override{
  const auto n=a.rows.numel();if(!n)return;auto stream=static_cast<mcStream_t>(ctx.stream);int *status=nullptr,host=0;check(mcMalloc(reinterpret_cast<void**>(&status),sizeof(int)));
  const auto blocks=unsigned(std::min<std::size_t>(1+(n-1)/256,65535));

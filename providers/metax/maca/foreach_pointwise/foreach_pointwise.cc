@@ -108,7 +108,7 @@ Support supports(const Context& context, const std::vector<Tensor>& self) {
 }
 
 template<class Contract, Operation Op>
-class ForeachPlan final : public sdk::Kernel<Contract> {
+class ForeachPlan final : public sdk::Implementation<Contract> {
  public:
   explicit ForeachPlan(const typename Contract::Args& args) {
     Batch batch;

@@ -55,7 +55,7 @@ private:
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> scalar_;
 };
 
-class SqrtPlan final : public sdk::Kernel<contracts::Sqrt> {
+class SqrtPlan final : public sdk::Implementation<contracts::Sqrt> {
 public:
   explicit SqrtPlan(const contracts::Sqrt::Args &a) : input_(a.input), out_(a.out) {}
   void execute(const Context &c, const contracts::Sqrt::Args &a, const contracts::Sqrt::Attrs &) override {
@@ -65,7 +65,7 @@ private:
   AclTensorCache input_, out_;
 };
 
-class DivPlan final : public sdk::Kernel<contracts::DivScalar> {
+class DivPlan final : public sdk::Implementation<contracts::DivScalar> {
 public:
   DivPlan(const contracts::DivScalar::Args &a, const contracts::DivScalar::Attrs &attrs)
       : input_(a.input), out_(a.out), divisor_(attrs.divisor) {}
@@ -77,7 +77,7 @@ private:
   Scalar divisor_;
 };
 
-class LerpPlan final : public sdk::Kernel<contracts::LerpScalar> {
+class LerpPlan final : public sdk::Implementation<contracts::LerpScalar> {
 public:
   LerpPlan(const contracts::LerpScalar::Args &a, const contracts::LerpScalar::Attrs &attrs)
       : input_(a.input), end_(a.end), out_(a.out), weight_(attrs.weight) {}
@@ -94,7 +94,7 @@ private:
 };
 
 template <class Contract, bool Divide>
-class TernaryPlan final : public sdk::Kernel<Contract> {
+class TernaryPlan final : public sdk::Implementation<Contract> {
 public:
   TernaryPlan(const typename Contract::Args &a, const typename Contract::Attrs &attrs)
       : input_(a.input), left_(a.left), right_(a.right), out_(a.out), value_(attrs.value) {}

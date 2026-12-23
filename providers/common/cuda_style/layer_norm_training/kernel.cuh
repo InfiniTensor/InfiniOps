@@ -111,7 +111,7 @@ template <class T, class Backend> void launch_backward(const Context &ctx, const
 }
 
 template <class Backend>
-class Forward final : public sdk::Kernel<contracts::LayerNormTraining> {
+class Forward final : public sdk::Implementation<contracts::LayerNormTraining> {
   void execute(const Context &ctx, const contracts::LayerNormTraining::Args &a,
                const contracts::LayerNormTraining::Attrs &attrs) override {
     switch (a.input.dtype()) {
@@ -123,7 +123,7 @@ class Forward final : public sdk::Kernel<contracts::LayerNormTraining> {
   }
 };
 template <class Backend>
-class Backward final : public sdk::Kernel<contracts::LayerNormBackward> {
+class Backward final : public sdk::Implementation<contracts::LayerNormBackward> {
   void execute(const Context &ctx, const contracts::LayerNormBackward::Args &a,
                const contracts::LayerNormBackward::Attrs &) override {
     switch (a.input.dtype()) {

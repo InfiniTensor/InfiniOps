@@ -45,7 +45,7 @@ __global__ void bool_row_indices(const bool *input, bool scatter,
 }
 
 template<class Backend, class Contract>
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const typename Contract::Args &a,
                const typename Contract::Attrs &attrs) override {

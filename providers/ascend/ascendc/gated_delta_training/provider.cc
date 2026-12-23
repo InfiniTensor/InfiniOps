@@ -91,7 +91,7 @@ Support supports(const Context& ctx,const typename Contract::Args& a,const typen
 }
 
 template<class Contract>
-class Plan final:public sdk::Kernel<Contract> {
+class Plan final:public sdk::Implementation<Contract> {
   Geometry shape_;
   std::size_t workspace_=0;
 public:

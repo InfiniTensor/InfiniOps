@@ -8,7 +8,7 @@ using Contract = contracts::ReshapeAndCacheFlash;
 namespace cache = cambricon::cache;
 constexpr auto device = Device::Type::kCambricon;
 
-class CacheKernel final : public sdk::Kernel<Contract> {
+class CacheKernel final : public sdk::Implementation<Contract> {
 public:
   explicit CacheKernel(const Contract::Args &args)
       : geometry_{args.key.dtype(), args.slot_mapping.size(0), args.key.size(1),

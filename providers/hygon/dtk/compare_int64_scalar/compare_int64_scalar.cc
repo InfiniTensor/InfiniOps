@@ -12,7 +12,7 @@ constexpr auto device=Device::Type::kHygon;
 __global__ void kernel(const std::int64_t *a, bool *o, std::size_t n, std::int64_t t, bool lt) {
  for(std::size_t i=std::size_t(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=std::size_t(gridDim.x)*blockDim.x) { o[i]=lt ? a[i]<t : a[i]>=t; }
 }
-class Plan final:public sdk::Kernel<Contract>{public:
+class Plan final:public sdk::Implementation<Contract>{public:
  void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &attrs) override {
   auto n=a.out.numel();if(!n)return;
   auto blocks=static_cast<unsigned>(std::min<std::size_t>(1+(n-1)/256,65535));

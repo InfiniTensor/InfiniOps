@@ -64,7 +64,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   }
   return Support::Yes();
 }
-class DeterministicPlan final : public sdk::Kernel<Contract> {
+class DeterministicPlan final : public sdk::Implementation<Contract> {
  public:
   explicit DeterministicPlan(const Context &c) : device_(c.device), stream_(c.stream) {}
   bool capture_safe() const override { return false; }
@@ -95,7 +95,7 @@ class DeterministicPlan final : public sdk::Kernel<Contract> {
   Device device_;
   void *stream_;
 };
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   Plan(const Context &c, const Contract::Args &a, const Contract::Attrs &v)
       : index_(c.device.index()), stream_(c.stream), data_(bool(a.grad_input)),

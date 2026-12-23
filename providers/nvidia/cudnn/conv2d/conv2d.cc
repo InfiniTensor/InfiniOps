@@ -161,7 +161,7 @@ void set_tensor(const TensorDescriptor &descriptor, const Tensor &tensor) {
         "set cuDNN tensor descriptor");
 }
 
-class Conv2dPlan final : public sdk::Kernel<Contract> {
+class Conv2dPlan final : public sdk::Implementation<Contract> {
  public:
   Conv2dPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : owner_(Handle::acquire(current_context(context), context.device.index())) {

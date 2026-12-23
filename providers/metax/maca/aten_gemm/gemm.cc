@@ -56,7 +56,7 @@ template void submit_aten_gemm<Device::Type::kMetax>(int, AtenGemmView, AtenGemm
 namespace {
 using Contract = contracts::Gemm;
 
-template <Device::Type DeviceType> class AtenGemmPlan final : public sdk::Kernel<Contract> {
+template <Device::Type DeviceType> class AtenGemmPlan final : public sdk::Implementation<Contract> {
 public:
   explicit AtenGemmPlan(const Contract::Args &args)
       : a_shape_(args.a.shape()), b_shape_(args.b.shape()), y_shape_(args.y.shape()),

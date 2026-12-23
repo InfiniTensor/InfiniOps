@@ -12,7 +12,7 @@ using namespace infini::ops;
 using Contract = contracts::Cat;
 constexpr auto device = Device::Type::kAscend;
 
-class CatPlan final : public sdk::Kernel<Contract> {
+class CatPlan final : public sdk::Implementation<Contract> {
 public:
   CatPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : execution_(args.inputs,
@@ -28,7 +28,7 @@ private:
   ascend::aclnn::CatExecution<true> execution_;
 };
 
-class RoutedPlan final : public sdk::Kernel<Contract> {
+class RoutedPlan final : public sdk::Implementation<Contract> {
 public:
   explicit RoutedPlan(sdk::Plan<Contract> plan) : plan_(std::move(plan)) {}
   bool capture_safe() const override { return plan_.capture_safe(); }

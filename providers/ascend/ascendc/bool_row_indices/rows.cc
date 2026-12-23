@@ -14,7 +14,7 @@ using Binding = ascend::cann91::Binding;
 using Launch = decltype(&aclrtlaunch_infini_bool_rows);
 constexpr auto device = Device::Type::kAscend;
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   explicit Plan(const Context &context)
       : binding_(Binding::require(context)),

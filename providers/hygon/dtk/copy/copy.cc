@@ -13,7 +13,7 @@ using Contract = contracts::Copy;
 constexpr auto device = Device::Type::kHygon;
 using Backend = hygon::CopyRuntime;
 
-class CopyPlan final : public sdk::Kernel<Contract> {
+class CopyPlan final : public sdk::Implementation<Contract> {
 public:
   explicit CopyPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

@@ -11,7 +11,7 @@ using Contract = contracts::Embedding;
 constexpr auto device = Device::Type::kMetax;
 using Backend = Runtime<device>;
 
-class EmbeddingPlan final : public sdk::Kernel<Contract> {
+class EmbeddingPlan final : public sdk::Implementation<Contract> {
 public:
   EmbeddingPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.input, args.weight, args.out, attrs.max_norm.has_value()) {}

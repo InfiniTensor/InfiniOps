@@ -100,7 +100,7 @@ namespace native = nvidia_resize_bilinear2d;
 using Contract = contracts::ResizeBilinear2d;
 constexpr auto device = Device::Type::kNvidia;
 
-class ResizePlan final : public sdk::Kernel<Contract> {
+class ResizePlan final : public sdk::Implementation<Contract> {
 public:
   ResizePlan(const Contract::Args &a, const Contract::Attrs &attrs)
       : layout_(native::prepare_layout(a.input, a.out, attrs.align_corners)), count_(a.out.numel()) {}

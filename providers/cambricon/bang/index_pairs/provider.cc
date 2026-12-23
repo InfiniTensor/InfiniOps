@@ -20,7 +20,7 @@ template <bool Put> const Tensor &input(const typename Op<Put>::Args &a) {
   else return a.input;
 }
 
-template <bool Put> class Plan final : public sdk::Kernel<Op<Put>> {
+template <bool Put> class Plan final : public sdk::Implementation<Op<Put>> {
   std::size_t bytes_;
 
  public:

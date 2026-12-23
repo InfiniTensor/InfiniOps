@@ -47,7 +47,7 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
   return Support::No("DTK embedding backward requires contiguous FP32/BF16, active stream, <=4096 tokens and no frequency scaling");
  return Support::Yes();
 }
-class Plan final:public sdk::Kernel<Contract>{
+class Plan final:public sdk::Implementation<Contract>{
  public:std::size_t workspace_size_in_bytes()const override{return sizeof(int);}
  bool capture_safe()const override{return false;}
  void execute(const Context&c,const Contract::Args&a,const Contract::Attrs&v)override{

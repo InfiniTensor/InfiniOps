@@ -16,7 +16,7 @@ using infini::ops::ascend::aclnn::check;
 using Contract = contracts::SubInt64Scalar;
 constexpr auto device = Device::Type::kAscend;
 
-class SubInt64Plan final : public sdk::Kernel<Contract> {
+class SubInt64Plan final : public sdk::Implementation<Contract> {
 public:
   SubInt64Plan(const Contract::Args &args, const Contract::Attrs &attrs)
       : input_(args.input), output_(args.out), value_(attrs.value),

@@ -8,7 +8,7 @@ using Contract = contracts::I8Gemm;
 using Submission = nvidia_i8_gemm_detail::Submission;
 constexpr auto device = Device::Type::kNvidia;
 
-class I8GemmPlan final : public sdk::Kernel<Contract> {
+class I8GemmPlan final : public sdk::Implementation<Contract> {
 public:
   explicit I8GemmPlan(const Contract::Args &args)
       : submission_(args.c, args.a, args.a_scale, args.b, args.b_scale, args.bias) {}

@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::PerChannelQuantI8;
 constexpr auto device = Device::Type::kNvidia;
 
-class PerChannelPlan final : public sdk::Kernel<Contract> {
+class PerChannelPlan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return true; }
 

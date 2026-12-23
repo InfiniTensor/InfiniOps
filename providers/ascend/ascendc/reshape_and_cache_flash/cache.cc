@@ -63,7 +63,7 @@ constexpr auto device = Device::Type::kAscend;
 using ascend::cann91::Binding;
 #endif
 
-class CacheKernel final : public sdk::Kernel<Contract> {
+class CacheKernel final : public sdk::Implementation<Contract> {
 public:
 
   CacheKernel(const Context &context, const Contract::Args &args)

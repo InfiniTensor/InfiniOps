@@ -12,7 +12,7 @@ using Contract = contracts::FusedAddRmsNorm;
 constexpr auto device = Device::Type::kHygon;
 using Backend = Runtime<device>;
 
-class FusedAddRmsNormPlan final : public sdk::Kernel<Contract> {
+class FusedAddRmsNormPlan final : public sdk::Implementation<Contract> {
 public:
   FusedAddRmsNormPlan(const Contract::Args &args, const Contract::Attrs &attrs, int block = 0)
       : dtype_(args.input.dtype()), width_(args.input.size(-1)),

@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/batch_norm_inference.h>
 
 #include <cmath>
@@ -10,8 +11,12 @@ float channel_value(const Tensor &tensor, std::size_t channel) {
   return static_cast<const float *>(tensor.data())[channel * tensor.stride(0)];
 }
 
-class CpuBatchNormInference final : public sdk::Kernel<Contract> {
+class CpuBatchNormInference final : public sdk::Implementation<Contract> {
 public:
+  static Support supports(const Context &, const Args &args, const Attrs &) {
+    return args.out.dtype() == DataType::kFloat32 ? Support::Yes()
+        : Support::No("CPU BatchNormInference requires FP32 storage");
+  }
   void execute(const Context &, const Contract::Args &args, const Contract::Attrs &attrs) override {
     const auto elements = args.out.numel();
     if (!elements)
@@ -43,19 +48,8 @@ public:
   }
 };
 
-sdk::Provider<Contract> bind(const sdk::detail::FixedProviderDescriptor &record) {
-  return {
-      std::string(record.id), Contract::hash,
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-        return args.out.dtype() == DataType::kFloat32 ? Support::Yes()
-            : Support::No("CPU BatchNormInference requires FP32 storage");
-      },
-      [](const Context &, const Contract::Args &, const Contract::Attrs &) {
-        return std::make_unique<CpuBatchNormInference>();
-      }, record.device};
-}
 constexpr sdk::detail::FixedProviderCatalog catalog{std::array{
-    sdk::detail::FixedProviderDescriptor::describe<Contract, bind>(
+    sdk::detail::FixedProviderDescriptor::describe<Contract, sdk::source::bind_fixed<CpuBatchNormInference>>(
         "builtin.cpu.batch_norm_inference.f32", Device::Type::kCpu)}};
 
 auto cpu_batch_norm_inference() { return sdk::detail::LinkedProvider::from<catalog>(); }

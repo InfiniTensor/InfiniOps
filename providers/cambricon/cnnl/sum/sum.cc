@@ -49,7 +49,7 @@ struct ReduceDeleter {
   void operator()(cnnlReduceDescriptor_t desc) const noexcept { (void)cnnlDestroyReduceDescriptor(desc); }
 };
 
-class SumKernel final : public sdk::Kernel<Contract> {
+class SumKernel final : public sdk::Implementation<Contract> {
 public:
   SumKernel(const Contract::Args &a, const Contract::Attrs &attrs) {
     std::size_t dim = 0;

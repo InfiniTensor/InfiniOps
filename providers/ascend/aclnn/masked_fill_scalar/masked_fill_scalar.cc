@@ -15,7 +15,7 @@ using ascend::aclnn::bind;
 using ascend::aclnn::check;
 constexpr auto device = Device::Type::kAscend;
 
-class MaskedFillPlan final : public sdk::Kernel<Contract> {
+class MaskedFillPlan final : public sdk::Implementation<Contract> {
 public:
   MaskedFillPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : mask_(std::vector<std::int64_t>(args.mask.shape().begin(), args.mask.shape().end()), ACL_BOOL, nullptr),

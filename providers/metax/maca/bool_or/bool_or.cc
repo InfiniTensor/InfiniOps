@@ -12,7 +12,7 @@ __global__ void bool_or_kernel(const bool *a, const bool *b, bool *out, std::siz
        i < n; i += std::size_t(gridDim.x) * blockDim.x)
     out[i] = a[i] || b[i];
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     const auto n = a.out.numel();

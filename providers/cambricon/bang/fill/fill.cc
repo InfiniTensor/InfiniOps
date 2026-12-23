@@ -9,7 +9,7 @@ namespace {
 using namespace infini::ops;
 constexpr auto device = Device::Type::kCambricon;
 
-template <class Contract> class FillKernel final : public sdk::Kernel<Contract> {
+template <class Contract> class FillKernel final : public sdk::Implementation<Contract> {
 public:
   explicit FillKernel(const Tensor &out)
       : shape_(out.shape()), strides_(out.strides()), fill_(out, shape_, strides_) {}

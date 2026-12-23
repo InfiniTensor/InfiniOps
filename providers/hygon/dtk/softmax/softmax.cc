@@ -15,7 +15,7 @@ using Contract = contracts::Softmax;
 constexpr auto device = Device::Type::kHygon;
 using Backend = Runtime<device>;
 
-class SoftmaxPlan final : public sdk::Kernel<Contract> {
+class SoftmaxPlan final : public sdk::Implementation<Contract> {
 public:
   SoftmaxPlan(const Contract::Args &args, std::size_t axis)
       : submission_(args.input, axis, args.out) {}

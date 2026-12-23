@@ -61,7 +61,7 @@ __global__ void apply(const T *input, const T *grad, T *out, std::uint64_t n,
 }
 
 template<class Backend, class Op>
-class Plan final : public sdk::Kernel<Op> {
+class Plan final : public sdk::Implementation<Op> {
  public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const typename Op::Args &a,

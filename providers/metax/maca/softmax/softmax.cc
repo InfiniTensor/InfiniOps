@@ -25,7 +25,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-class SoftmaxPlan final : public sdk::Kernel<Contract> {
+class SoftmaxPlan final : public sdk::Implementation<Contract> {
 public:
   SoftmaxPlan(const Contract::Args &args, std::size_t axis)
       : submission_(args.input, axis, args.out) {}

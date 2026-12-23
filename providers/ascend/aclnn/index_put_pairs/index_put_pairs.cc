@@ -31,7 +31,7 @@ struct StreamSync {
   ~StreamSync() { if (aclrtSynchronizeStream(stream) != ACL_SUCCESS) std::terminate(); }
 };
 
-class IndexPutPairsPlan final : public sdk::Kernel<Contract> {
+class IndexPutPairsPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {

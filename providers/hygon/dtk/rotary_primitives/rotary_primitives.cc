@@ -52,7 +52,7 @@ void check_launch() {
   if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
 }
 
-class RangePlan final : public sdk::Kernel<contracts::Arange> {
+class RangePlan final : public sdk::Implementation<contracts::Arange> {
  public:
   void execute(const Context &context, const contracts::Arange::Args &args,
                const contracts::Arange::Attrs &attrs) override {
@@ -73,7 +73,7 @@ template<bool IsCos>
 using Trig = std::conditional_t<IsCos, contracts::Cos, contracts::Sin>;
 
 template<bool IsCos>
-class TrigPlan final : public sdk::Kernel<Trig<IsCos>> {
+class TrigPlan final : public sdk::Implementation<Trig<IsCos>> {
  public:
   void execute(const Context &context, const typename Trig<IsCos>::Args &args,
                const typename Trig<IsCos>::Attrs &) override {

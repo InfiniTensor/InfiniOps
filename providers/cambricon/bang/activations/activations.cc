@@ -49,7 +49,7 @@ Support supports(const Context &context, const typename Contract::Args &args,
   return Support::Yes();
 }
 
-template <class Contract> class ActivationKernel final : public sdk::Kernel<Contract> {
+template <class Contract> class ActivationKernel final : public sdk::Implementation<Contract> {
 public:
   explicit ActivationKernel(const typename Contract::Args &args)
       : shape_(args.out.shape()), input_strides_(args.input.strides()),

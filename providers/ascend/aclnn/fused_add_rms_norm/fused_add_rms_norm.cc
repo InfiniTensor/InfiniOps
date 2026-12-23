@@ -18,7 +18,7 @@ aclrtContext owning_context(const Context &context) {
   return owner;
 }
 
-class FusedRmsPlan final : public sdk::Kernel<Contract> {
+class FusedRmsPlan final : public sdk::Implementation<Contract> {
 public:
   FusedRmsPlan(const Context &context, const Contract::Args &args)
       : owner_(owning_context(context)), stream_(static_cast<aclrtStream>(context.stream)),

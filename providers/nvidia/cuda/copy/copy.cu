@@ -31,7 +31,7 @@ struct BoundContext {
   }
 };
 
-class RowCopyPlan final : public sdk::Kernel<Contract> {
+class RowCopyPlan final : public sdk::Implementation<Contract> {
 public:
   explicit RowCopyPlan(movement::CopyRows rows)
       : rows_(rows), block_(rows.width <= 2 * warp ? dim3(warp, threads / warp)
@@ -88,7 +88,7 @@ void submit_inline(const Context &context, const Contract::Args &args,
 }
 #endif
 
-class CopyPlan final : public sdk::Kernel<Contract> {
+class CopyPlan final : public sdk::Implementation<Contract> {
 public:
   explicit CopyPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

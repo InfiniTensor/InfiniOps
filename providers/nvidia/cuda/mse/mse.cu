@@ -59,7 +59,7 @@ __global__ void finish_reduction(float *out, int count, int reduction) {
     *out /= float(count);
 }
 
-class MsePlan final : public sdk::Kernel<Contract> {
+class MsePlan final : public sdk::Implementation<Contract> {
 public:
   MsePlan(const Contract::Args &args, const Contract::Attrs &attrs) {
     const auto count = static_cast<int>(args.input.numel());

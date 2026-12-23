@@ -30,7 +30,7 @@ cnnl::Descriptor descriptor(const Tensor &t) {
   return cnnl::create_descriptor<true>(t.dtype(), static_cast<int>(t.ndim()), shape.data(), strides.data());
 }
 
-class DivPlan final : public sdk::Kernel<Contract> {
+class DivPlan final : public sdk::Implementation<Contract> {
 public:
   explicit DivPlan(const Contract::Args &a)
       : handle_(cnnl::create_handle<true>()), lhs_(descriptor(a.input)),

@@ -8,7 +8,7 @@ using Contract = contracts::FlashAttnVarlenFunc;
 namespace torch_view = infini::ops::metax::linked_torch;
 constexpr auto device = Device::Type::kMetax;
 
-class LinkedVarlenAttentionPlan final : public sdk::Kernel<Contract> {
+class LinkedVarlenAttentionPlan final : public sdk::Implementation<Contract> {
 public:
   LinkedVarlenAttentionPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : scale_(static_cast<float>(attrs.softmax_scale.value_or(

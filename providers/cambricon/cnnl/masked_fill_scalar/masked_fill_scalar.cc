@@ -66,7 +66,7 @@ std::uint16_t as_bf16(float value) {
   return static_cast<std::uint16_t>((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16);
 }
 
-class MaskedFill final : public sdk::Kernel<Contract> {
+class MaskedFill final : public sdk::Implementation<Contract> {
 public:
   MaskedFill(const Contract::Args &a, const Contract::Attrs &attrs)
       : value_(static_cast<float>(attrs.value)), narrow_(as_bf16(value_)) {

@@ -18,7 +18,7 @@ constexpr auto device = Device::Type::kMetax;
 using Backend = Runtime<device>;
 
 template <class Contract, class Submission>
-class ActivationPlan final : public sdk::Kernel<Contract> {
+class ActivationPlan final : public sdk::Implementation<Contract> {
 public:
   explicit ActivationPlan(const typename Contract::Args &args)
       : submission_(args.input, args.out) {}

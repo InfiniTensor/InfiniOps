@@ -70,7 +70,7 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
       reinterpret_cast<std::uintptr_t>(args.out.data()) % alignment) return no();
   return Support::Yes();
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   explicit Plan(const Context &context) : index_(context.device.index()), stream_(context.stream) {}
   // One launch on the bound stream, with geometry passed by value.

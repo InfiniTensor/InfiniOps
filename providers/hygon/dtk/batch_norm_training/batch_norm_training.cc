@@ -97,7 +97,7 @@ class Resources {
 };
 void *writable(const Tensor &t) { return const_cast<void *>(t.data()); }
 
-class ForwardPlan final : public sdk::Kernel<Forward> {
+class ForwardPlan final : public sdk::Implementation<Forward> {
  public:
   ForwardPlan(const Context &c, const Forward::Args &a) : r_(c, a.input) {}
   bool capture_safe() const override { return false; }
@@ -110,7 +110,7 @@ class ForwardPlan final : public sdk::Kernel<Forward> {
   }
  private: Resources r_;
 };
-class BackwardPlan final : public sdk::Kernel<Backward> {
+class BackwardPlan final : public sdk::Implementation<Backward> {
  public:
   BackwardPlan(const Context &c, const Backward::Args &a) : r_(c, a.input) {}
   bool capture_safe() const override { return false; }

@@ -14,7 +14,7 @@ constexpr auto device = Device::Type::kHygon;
 using Backend = Runtime<device>;
 
 template <bool ExactAlias = false>
-class AddPlan final : public sdk::Kernel<Contract> {
+class AddPlan final : public sdk::Implementation<Contract> {
 public:
   explicit AddPlan(const Contract::Args &args)
       : submission_(args.input, args.other, args.out) {}

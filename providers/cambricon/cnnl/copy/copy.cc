@@ -8,7 +8,7 @@ using namespace infini::ops;
 using Contract = contracts::Copy;
 constexpr auto device = Device::Type::kCambricon;
 
-class CopyKernel final : public sdk::Kernel<Contract> {
+class CopyKernel final : public sdk::Implementation<Contract> {
 public:
   explicit CopyKernel(const Contract::Args &args)
       : submission_(args.input.dtype(), broadcast_strides(args.input, args.out), args.out) {}

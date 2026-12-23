@@ -27,7 +27,7 @@ Support qualify(const Context &ctx, const Contract::Args &a, const Contract::Att
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   bool capture_safe() const override { return true; }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {

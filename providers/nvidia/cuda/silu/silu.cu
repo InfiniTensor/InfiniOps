@@ -11,7 +11,7 @@ using Contract = contracts::Silu;
 constexpr auto device = Device::Type::kNvidia;
 using Backend = Runtime<device>;
 
-class SiluPlan final : public sdk::Kernel<Contract> {
+class SiluPlan final : public sdk::Implementation<Contract> {
 public:
   explicit SiluPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
   bool capture_safe() const override { return true; }

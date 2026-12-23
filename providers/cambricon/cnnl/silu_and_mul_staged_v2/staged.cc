@@ -38,7 +38,7 @@ struct OpFree {
       cnnlDestroyOpTensorDescriptor(x);
   }
 };
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
   bool capture_qualified_ = false, failed_ = false;
   void *stream_;
   size_t ordinal_;

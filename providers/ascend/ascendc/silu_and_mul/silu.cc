@@ -11,7 +11,7 @@ namespace {
 using namespace infini::ops;
 using Contract = contracts::SiluAndMul;
 
-class PackedSilu final : public sdk::Kernel<Contract> {
+class PackedSilu final : public sdk::Implementation<Contract> {
 public:
   PackedSilu(const Contract::Args &args, uint32_t tile)
       : tile_(tile), width_(args.out.size(-1)), tiles_(args.out.numel() / tile) {}

@@ -7,7 +7,7 @@ namespace {
 using namespace infini::ops;
 using Contract = contracts::Argmax;
 
-class CpuAtenArgmaxPlan final : public sdk::Kernel<Contract> {
+class CpuAtenArgmaxPlan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &, const Contract::Args &args,
                const Contract::Attrs &attrs) override {

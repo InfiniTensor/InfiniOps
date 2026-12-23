@@ -125,7 +125,7 @@ void launch_for_output(const Context &context, const Contract::Args &args, float
     launch<Residual, BFloat>(context, args, eps);
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   // This plan issues a single kernel with fixed launch geometry. Tensor
   // addresses stay bound, and every replay reads the current device data.

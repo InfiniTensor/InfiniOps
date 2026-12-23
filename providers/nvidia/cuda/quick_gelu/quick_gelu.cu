@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Contract = contracts::QuickGelu;
 constexpr auto device = Device::Type::kNvidia;
 
-class QuickGeluPlan final : public sdk::Kernel<Contract> {
+class QuickGeluPlan final : public sdk::Implementation<Contract> {
 public:
   explicit QuickGeluPlan(const Contract::Args &args) : submission_(args.input, args.out) {}
 

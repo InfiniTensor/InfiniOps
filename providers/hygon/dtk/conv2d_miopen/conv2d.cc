@@ -56,7 +56,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
  public:
   Plan(const Context &ctx, const Contract::Args &a, const Contract::Attrs &v)
       : ordinal_(ctx.device.index()) {

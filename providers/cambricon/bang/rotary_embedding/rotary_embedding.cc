@@ -37,7 +37,7 @@ cambricon::RotaryGeometry prepare_geometry(const Contract::Args &args, const Con
           attrs.is_neox, attrs.inverse};
 }
 
-class RotaryKernel final : public sdk::Kernel<Contract> {
+class RotaryKernel final : public sdk::Implementation<Contract> {
 public:
   RotaryKernel(const Contract::Args &args, const Contract::Attrs &attrs)
       : geometry_(prepare_geometry(args, attrs)), submission_(args.query.device()) {}

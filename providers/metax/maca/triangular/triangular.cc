@@ -8,7 +8,7 @@ using namespace infini::ops;
 constexpr auto device = Device::Type::kMetax;
 
 template <class Contract, bool Upper>
-class MaskPlan final : public sdk::Kernel<Contract> {
+class MaskPlan final : public sdk::Implementation<Contract> {
 public:
   MaskPlan(const typename Contract::Args &args, const typename Contract::Attrs &attrs)
       : metadata_(triangular_detail::Validate(args.input, attrs.diagonal, args.out)) {}

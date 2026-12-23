@@ -30,7 +30,7 @@ template<class C> Support qualify(const Context &ctx, const typename C::Args &a,
     return Support::No("CUDA pooling requires its owning current device");
   return Support::Yes();
 }
-template<class C> class Plan final : public sdk::Kernel<C> {
+template<class C> class Plan final : public sdk::Implementation<C> {
 public:
   bool capture_safe() const override {return true;}
   void execute(const Context &ctx,const typename C::Args &a,const typename C::Attrs &at) override {

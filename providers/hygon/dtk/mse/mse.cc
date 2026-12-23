@@ -25,7 +25,7 @@ __global__ void reduced(const float *input, const float *target, float *out, std
   for (int offset = 128; offset; offset /= 2) { if (threadIdx.x < offset) partial[threadIdx.x] += partial[threadIdx.x + offset]; __syncthreads(); }
   if (!threadIdx.x) out[0] = reduction == 1 ? (n ? partial[0] / float(n) : NAN) : partial[0];
 }
-class Plan final : public sdk::Kernel<Contract> {
+class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
     auto n = a.input.numel(); auto stream = static_cast<cudaStream_t>(ctx.stream);
