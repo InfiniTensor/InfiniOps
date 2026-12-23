@@ -1,6 +1,9 @@
 #include "../training_backend.h"
 #include "../../../common/cuda_style/paged_attention/submit.cuh"
 
+#include <stdexcept>
+#include <string>
+
 namespace infini::ops::cuda_style::paged {
 namespace {
 struct Native : metax_training::Backend {
@@ -11,9 +14,24 @@ struct Native : metax_training::Backend {
 } // namespace
 
 template<> bool Runtime<Native::device>::current(const Context &ctx, Owner &owner) {
-  mcCtx_t current{};
-  if (!Native::current(ctx) || mcCtxGetCurrent(&current) != mcSuccess || !current)
+  const auto check = [](mcError_t status, const char *api) {
+    if (status != mcSuccess)
+      throw std::runtime_error(std::string(api) + " failed: " + std::to_string(status));
+  };
+  int index = -1;
+  check(mcGetDevice(&index), "mcGetDevice");
+  if (index != ctx.device.index())
     return false;
+  mcCtx_t current{};
+  check(mcCtxGetCurrent(&current), "mcCtxGetCurrent");
+  if (!current)
+    return false;
+  if (ctx.stream) {
+    mcCtx_t stream_context{};
+    check(mcStreamGetCtx(static_cast<Native::Stream>(ctx.stream), &stream_context), "mcStreamGetCtx");
+    if (stream_context != current)
+      return false;
+  }
   owner.context = current;
   return true;
 }

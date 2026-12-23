@@ -103,6 +103,16 @@ def derive_prepared_metadata(raw):
             1,
         ),
         (
+            " public:\n",
+            " public:\n"
+            "  template <class Key = RmsNorm, class... Args>\n"
+            "  static auto supports(const Args &...args) -> decltype(Key::supports(args...)) {\n"
+            "    return Key::supports(args...);\n"
+            "  }\n",
+            "forward optional public qualification without inheriting public storage",
+            1,
+        ),
+        (
             "RmsNorm(const Tensor input, const Tensor weight, float eps, Tensor out)",
             "LmRmsPreparedMetadata(const Tensor &input, const Tensor &weight, float eps, const Tensor &out)",
             "full constructor references",

@@ -115,6 +115,7 @@ class NativeRmsAdapterTests(unittest.TestCase):
         generated = (self.output / "lm_rms_prepared_metadata.h").read_text()
         self.assertIn("LmRmsPreparedMetadata : public OperatorBase", generated)
         self.assertNotIn("Operator<RmsNorm>", generated)
+        self.assertIn("return Key::supports(args...);", generated)
         self.assertNotIn("Tensor &input_", generated)
         self.assertIn(
             "LmRmsPreparedMetadata(const Tensor &input, const Tensor &weight, float eps, const Tensor &out)",
@@ -137,7 +138,7 @@ class NativeRmsAdapterTests(unittest.TestCase):
         self.assertEqual(fields.count(";"), 9)
         record = audit["generated"]["lm_rms_prepared_metadata.h"]
         self.assertEqual(record["source_sha256"], self.tool.BASE_HASH)
-        self.assertEqual(len(record["transformations"]), 5)
+        self.assertEqual(len(record["transformations"]), 6)
         self.assertEqual(
             set(record["preserved_body_sha256"]),
             {"initializer_and_assertion", "nine_owning_fields"},

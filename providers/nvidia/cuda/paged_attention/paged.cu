@@ -1,5 +1,5 @@
 #include "../training_backend.h"
-#include "../plan_metadata.h"
+#include "../common/checked_context.cuh"
 #include "../../../common/cuda_style/paged_attention/submit.cuh"
 
 namespace infini::ops::cuda_style::paged {
@@ -13,11 +13,7 @@ struct Native : nvidia_training::Backend {
 
 template<> bool Runtime<Native::device>::current(const Context &ctx, Owner &owner) {
   CUcontext current = nullptr;
-  CUdevice device = -1;
-  if (cuCtxGetCurrent(&current) != CUDA_SUCCESS || !current ||
-      cuCtxGetDevice(&device) != CUDA_SUCCESS || device != ctx.device.index() ||
-      !nvidia::PlanMetadata::matches(current, static_cast<Native::Stream>(ctx.stream)) ||
-      cuCtxGetId(current, &owner.id) != CUDA_SUCCESS) return false;
+  if (!nvidia::checked_context(ctx, current, &owner.id)) return false;
   owner.context = current;
   return true;
 }

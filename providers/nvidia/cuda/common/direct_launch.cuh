@@ -5,9 +5,8 @@
 #include <cuda_fp16.h>
 #include <cuda_bf16.h>
 #include <stdexcept>
-#include <string>
 #include <type_traits>
-#include "../plan_metadata.h"
+#include "checked_context.cuh"
 
 namespace infini::ops::nvidia::direct_launch {
 template<class T> const T *in(const Tensor &t) { return static_cast<const T *>(t.data()); }
@@ -32,26 +31,8 @@ inline void check_status() {
 }
 
 inline Support current(const Context &ctx) {
-  if (ctx.device.type() != Device::Type::kNvidia)
-    return Support::No("expected a CUDA device");
-  auto checked = [](CUresult result, const char *api) {
-    if (result != CUDA_SUCCESS)
-      throw std::runtime_error(std::string(api) + " failed: " + std::to_string(result));
-  };
   CUcontext owner = nullptr;
-  checked(cuCtxGetCurrent(&owner), "cuCtxGetCurrent");
-  if (!owner) return Support::No("no current CUDA context");
-  const auto stream = static_cast<CUstream>(ctx.stream);
-  if (stream && stream != CU_STREAM_LEGACY && stream != CU_STREAM_PER_THREAD) {
-    CUcontext actual = nullptr;
-    checked(cuStreamGetCtx(stream, &actual), "cuStreamGetCtx");
-    if (actual != owner) return Support::No("stream belongs to a different CUDA context");
-  }
-  CUdevice ordinal = -1;
-  checked(cuCtxGetDevice(&ordinal), "cuCtxGetDevice");
-  if (ordinal < 0 || static_cast<size_t>(ordinal) != ctx.device.index())
-    return Support::No("device differs from the current CUDA context");
-  return Support::Yes();
+  return checked_context(ctx, owner);
 }
 
 // Stateless launchers only. Recheck native stream ownership on rebind and
