@@ -1,0 +1,15 @@
+{
+  "class": "RmsNormGateMul",
+  "signature": "Tensor input, Tensor weight, Tensor gate, float eps, bool sigmoid_gate, Tensor out",
+  "contract": "infini.rms_norm_gate_mul",
+  "arguments": {
+    "input": "input",
+    "weight": "weight",
+    "gate": "gate",
+    "out": "out"
+  },
+  "attributes": {
+    "eps": "eps",
+    "sigmoid_gate": "sigmoid_gate"
+  }
+}

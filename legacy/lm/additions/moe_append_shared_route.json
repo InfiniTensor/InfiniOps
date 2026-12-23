@@ -1,0 +1,15 @@
+{
+  "class": "MoeAppendSharedRoute",
+  "signature": "Tensor topk_weights, Tensor topk_ids, Tensor shared_weight, int64_t shared_expert, Tensor out_weights, Tensor out_ids",
+  "contract": "infini.moe_append_shared_route",
+  "arguments": {
+    "topk_weights": "topk_weights",
+    "topk_ids": "topk_ids",
+    "shared_weight": "shared_weight",
+    "out_weights": "out_weights",
+    "out_ids": "out_ids"
+  },
+  "attributes": {
+    "shared_expert": "shared_expert"
+  }
+}

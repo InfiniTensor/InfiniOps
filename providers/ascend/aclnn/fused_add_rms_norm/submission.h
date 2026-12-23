@@ -11,7 +11,7 @@
 
 namespace infini::ops::ascend::aclnn {
 
-// The fixed slot retains its repeatable executor protocol. The modern Plan
+// The fixed FP32 slot retains its repeatable executor protocol. The modern Plan
 // binds a fresh executor to both live in-place outputs on each submission.
 template <bool Owned>
 class FusedAddRmsNormSubmission {
@@ -25,8 +25,8 @@ public:
         staged_input_(!input.IsContiguous()), staged_residual_(!residual.IsContiguous()) {
     std::vector<int64_t> shape(input.shape().begin(), input.shape().end());
     const auto dtype = ToAclDtype(input.dtype());
-    input_ = staged_input_ ? AclTensorCache(shape, dtype, nullptr) : AclTensorCache(input);
-    residual_ = staged_residual_ ? AclTensorCache(shape, dtype, nullptr) : AclTensorCache(residual);
+    input_.cache = staged_input_ ? AclTensorCache(shape, dtype, nullptr) : AclTensorCache(input);
+    residual_.cache = staged_residual_ ? AclTensorCache(shape, dtype, nullptr) : AclTensorCache(residual);
     rstd_shape_ = std::move(shape);
     rstd_shape_.back() = 1;
     if constexpr (Owned) {
@@ -34,9 +34,9 @@ public:
         rounded_.emplace(input);
     }
     if (weight) {
-      weight_ = AclTensorCache(*weight);
+      weight_.cache = AclTensorCache(*weight);
     } else {
-      weight_ = AclTensorCache({static_cast<int64_t>(width_)}, dtype, nullptr);
+      weight_.cache = AclTensorCache({static_cast<int64_t>(width_)}, dtype, nullptr);
       unit_weight_ = allocate_weight(input.dtype());
     }
   }
@@ -47,21 +47,21 @@ public:
   }
 
   void release(bool runtime_alive) {
-    const bool destroy = Owned && runtime_alive;
+    // Only a repeatable executor retains descriptors past the call. Both
+    // the modern Plan and the legacy rounded path use one-shot executors.
+    const bool destroy = runtime_alive && !executor_;
     if constexpr (Owned) {
       if (rounded_)
         rounded_->release(runtime_alive);
     }
-    for (auto *descriptor : {&input_, &residual_, &weight_}) {
-      if (destroy)
-        descriptor->destroy();
-      else
-        descriptor->release();
-    }
+    for (auto *operand : {&input_, &residual_, &weight_})
+      operand->release(destroy);
     if (destroy && rstd_)
       aclDestroyTensor(rstd_);
+    rstd_ = nullptr;
     if (runtime_alive && unit_weight_)
       aclrtFree(unit_weight_);
+    unit_weight_ = nullptr;
   }
 
   void run(aclrtStream stream, const Tensor &input, const Tensor &residual,
@@ -85,8 +85,6 @@ public:
     auto *residual_desc = residual_.get(live_residual);
     auto *weight_desc = weight_.get(live_weight);
     if constexpr (Owned) {
-      if (!input_desc || !residual_desc || !weight_desc)
-        throw std::runtime_error("Ascend fused RMSNorm could not bind its operands");
       if (rounded_) {
         rounded_->run(stream, input_desc, residual_desc, weight_desc, epsilon);
       } else {
@@ -97,6 +95,15 @@ public:
                                rstd_descriptor(rstd_address), epsilon, &bytes);
         launch(stream, executor, bytes);
       }
+    } else if (input.dtype() == DataType::kBFloat16 || input.dtype() == DataType::kFloat16) {
+      // The fused kernel can normalize an unrounded intermediate. Use the
+      // stored residual as RMSNorm input for both low-precision formats.
+      auto *rstd = GetWorkspacePool().Ensure(stream, rows_ * sizeof(float),
+                                             "fused_add_rms_norm_rstd").buf;
+      if (!rstd)
+        throw std::runtime_error("Ascend rounded RMSNorm could not reserve rstd");
+      RoundedResidualRms::run_native(stream, input_desc, residual_desc, weight_desc,
+                                     rstd_descriptor(rstd), epsilon);
     } else {
       auto *rstd_address = GetWorkspacePool().Ensure(stream, rows_ * sizeof(float),
                                                     "fused_add_rms_norm_rstd").buf;
@@ -106,10 +113,13 @@ public:
                           &workspace_bytes_);
         aclSetAclOpExecutorRepeatable(executor_);
       } else {
-        aclSetInputTensorAddr(executor_, 0, input_desc, live_input);
-        aclSetInputTensorAddr(executor_, 1, residual_desc, live_residual);
-        aclSetInputTensorAddr(executor_, 2, weight_desc, live_weight);
-        aclSetOutputTensorAddr(executor_, 0, rstd_desc, rstd_address);
+        check(aclSetInputTensorAddr(executor_, 0, input_desc, live_input), "rebind input");
+        check(aclSetInputTensorAddr(executor_, 1, residual_desc, live_residual), "rebind residual");
+        check(aclSetInputTensorAddr(executor_, 2, weight_desc, live_weight), "rebind weight");
+        // InplaceAddRmsNorm exposes both mutable inputs as outputs around rstd.
+        check(aclSetOutputTensorAddr(executor_, 0, input_desc, live_input), "rebind input output");
+        check(aclSetOutputTensorAddr(executor_, 1, rstd_desc, rstd_address), "rebind rstd output");
+        check(aclSetOutputTensorAddr(executor_, 2, residual_desc, live_residual), "rebind residual output");
       }
       launch(stream, executor_, workspace_bytes_);
     }
@@ -158,8 +168,10 @@ private:
       rstd_ = aclCreateTensor(rstd_shape_.data(), rank, ACL_FLOAT, nullptr, 0, ACL_FORMAT_ND,
                              rstd_shape_.data(), rank, address);
     } else {
-      vendor_status(aclSetRawTensorAddr(rstd_, address), "rebind fused RMSNorm rstd descriptor");
+      check(aclSetRawTensorAddr(rstd_, address), "rebind fused RMSNorm rstd descriptor");
     }
+    if (!rstd_)
+      throw std::runtime_error("Ascend fused RMSNorm could not create its rstd descriptor");
     return rstd_;
   }
 
@@ -216,7 +228,32 @@ private:
   std::size_t width_, rows_, element_bytes_, row_bytes_;
   bool staged_input_, staged_residual_;
   void *unit_weight_ = nullptr;
-  mutable AclTensorCache input_, residual_, weight_;
+  // AclTensorCache::get ignores the return code on rebinding. Keep the
+  // borrowed pointer from the first bind and check every subsequent update
+  // before passing the descriptor to CANN.
+  struct Operand {
+    AclTensorCache cache;
+    aclTensor *bound = nullptr;
+
+    aclTensor *get(void *address) {
+      if (bound)
+        check(aclSetRawTensorAddr(bound, address), "rebind fused RMSNorm operand");
+      else
+        bound = cache.get(address);
+      if (!bound)
+        throw std::runtime_error("Ascend fused RMSNorm could not bind an operand");
+      return bound;
+    }
+
+    void release(bool destroy) {
+      if (destroy)
+        cache.destroy();
+      else
+        cache.release();
+      bound = nullptr;
+    }
+  };
+  mutable Operand input_, residual_, weight_;
   std::vector<int64_t> rstd_shape_;
   mutable aclTensor *rstd_ = nullptr;
   mutable aclOpExecutor *executor_ = nullptr;

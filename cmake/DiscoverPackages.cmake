@@ -11,8 +11,9 @@ set(INFINIOPS_PUBLIC_CONTRACTS "" CACHE STRING "Additional in-tree contract path
 set(_contract_files)
 set(_external_contracts)
 set(_public_package_headers)
-set(_provider_sources)
-set(_plain_provider_sources)
+# Profile-owned C++ adapters use the same assembly and lock as source packages.
+set(_provider_sources ${_profile_provider_sources})
+set(_plain_provider_sources ${_profile_provider_sources})
 set(_provider_package_targets)
 option(INFINIOPS_ENABLE_SUITES "Generate and install shared test data" ON)
 if(BUILD_TESTING AND NOT INFINIOPS_ENABLE_SUITES)

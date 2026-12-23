@@ -1,0 +1,80 @@
+{
+  "id": "infini.topk_softmax_shared_route",
+  "version": 1,
+  "cpp_name": "TopkSoftmaxSharedRoute",
+  "functional_name": "topk_softmax_shared_route",
+  "overload": "Logits.OptionalMask.Shared.out",
+  "tensors": [
+    {
+      "name": "gating_output",
+      "access": "read"
+    },
+    {
+      "name": "bias",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "is_padding",
+      "access": "read",
+      "optional": true
+    },
+    {
+      "name": "shared_logits",
+      "access": "read"
+    },
+    {
+      "name": "topk_weights",
+      "access": "write"
+    },
+    {
+      "name": "topk_indices",
+      "access": "write"
+    },
+    {
+      "name": "token_expert_indices",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "renormalize",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "name": "shared_expert",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "softcap",
+      "type": "float",
+      "default": 0.0
+    },
+    {
+      "name": "min_sum",
+      "type": "float",
+      "default": 0.0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/topk_softmax_shared_route_v1.h",
+    "symbol": "infini::ops::rules::topk_softmax_shared_route",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32",
+    "bool"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Apply optional softcap and select top-k experts with lower IDs winning ties. Optionally renormalize using the selected sum clamped to min_sum. Append the sigmoid of a shared logit. Padding sets IDs to -1 and shared weight to zero. Token offsets use rank*tokens+token.",
+  "limits": "No bias. Contiguous logits and optional boolean padding, one possibly pitched shared logit per token. FP32 weights and I32 indices [T,K+1]."
+}

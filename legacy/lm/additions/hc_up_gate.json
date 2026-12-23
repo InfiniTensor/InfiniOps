@@ -1,0 +1,17 @@
+{
+  "class": "HcUpGate",
+  "signature": "Tensor down, Tensor weight, Tensor normed, Tensor inject_logits, size_t hidden_size, size_t hc_count, Tensor mixed_out, Tensor inject_out",
+  "contract": "infini.hc_up_gate",
+  "arguments": {
+    "down": "down",
+    "weight": "weight",
+    "normed": "normed",
+    "inject_logits": "inject_logits",
+    "mixed_out": "mixed_out",
+    "inject_out": "inject_out"
+  },
+  "attributes": {
+    "hidden_size": "hidden_size",
+    "hc_count": "hc_count"
+  }
+}

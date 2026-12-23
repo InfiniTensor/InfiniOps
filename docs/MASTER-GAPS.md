@@ -10,8 +10,30 @@
 | `CausalConv1d` | 保留旧签名，新增显式 `apply_silu`。NVIDIA LM 配方支持 K4 激活路径，重用对象时可切换开关。图重放要求捕获的开关保持不变。 |
 | `RecurrentGatedDeltaRule` | 两种 decode 参数顺序共用原实现及布局检查。NVIDIA LM 配方另支持 packed 调用，限定 128 宽的头和 FP32 状态。 |
 
-这些接口与固定版 InfiniLM 的兼容性可以独立验证。master `664ad7a` 新增的
-Qwen4 专用算子、其他平台实现和完整模型配方仍需单独移植、验证。
+### 新增入口的构建方式
+
+扩展包默认关闭。沿用对应的 Legacy 配方，在干净的安装目录构建。启用下列选项后，先用安装头重编调用方，再核对实际加载的 SDK。不同产品配方、编译器 ABI 和生成头不能混装。
+
+| 选项 | 范围 | 仍需核对的边界 |
+| --- | --- | --- |
+| `INFINIOPS_LEGACY_ADDITIONS=ON` | LM 增加 Cast 自动默认标记、RMSNorm 查询、图回放回调及调优状态查询，增加 26 个 C++ 入口。Tensor 生成式兼容配方增加 MaxPool2d 和 OnnxGather | LM 的 `internal::Softmax`、MatmulWeightNz 和 TransMatmulWeightNz 只有声明。Tensor 新增的两项接入 CPU 实现。查询以构建的 provider 为准 |
+| `INFINIOPS_LM_EXTENDED_PROVIDERS=ON` | 与 LM 新增入口一起启用。CPU 增加 Matmul、FusedAddRmsNorm。NVIDIA 增加 Matmul 和 14 个归一化、门控、PLE 和 MoE 实现 | 仅选用新增入口时 NVIDIA 装入两种 QK 归一化及六项 Clover，海光 DTK 装入六项 Clover。平台间不自动继承支持域 |
+| `INFINIOPS_LM_PAGED_ATTENTION=ON` | 独立启用 NVIDIA 或沐曦异宽 K/V 的缓存写入、分页 Prefill 及 Decode | 等宽保留原实现。只支持已声明的推理参数组合。NVIDIA 要求启用迁移后的直接缓存写入，沐曦使用对应的 MACA 包 |
+
+Matmul 复用公共契约。CPU 和 CUDA 对向量先补轴，右对齐广播批维，再按各自的归约顺序以 FP32 累加。旧接口保留默认精度。CPU 融合归一化先将残差舍入到原存储精度，随后计算方差。
+
+九齿 QK 的可选包位于 [examples/external_ninetoothed_qk](../examples/external_ninetoothed_qk)。将该目录加入 `INFINIOPS_PACKAGE_PATHS`，指定构建期 `NINE_AOT_PYTHON`、`NINE_AOT_QK_WIDTHS` 和单个数值 CUDA 架构。运行时没有 Python 编译步骤。注册了备选实现不代表它已获选或实测更快。
+
+NVIDIA 扩展配方同时启用 `INFINIOPS_LEGACY_ADDITIONS` 和 `INFINIOPS_LM_EXTENDED_PROVIDERS` 后，已选用的 MRoPE 和 RecurrentGatedDeltaRule 直接适配器可进入设备图。重放时必须保持捕获地址和准备参数稳定。原配方保留原有回放路径。
+
+### 后续增加相同类型的入口
+
+1. 先检查已有契约的 ID、版本、重载、别名及精度。等价时复用契约。新增语义在 `contracts/<类别>` 与 `suites/<类别>` 各自定义一次。
+2. 在对应平台包内声明实现及私有输入。只有实际共用的代码进入共享组件。产品配方显式选择包。不要为模型名、设备编号或样例大小修改 Registry。
+3. 需要新旧接口同时支持时，在 [LM](../legacy/lm/additions) 或 [Tensor](../legacy/infini_tensor/additions) 的 JSON 中给出原签名和参数投影。投影必须覆盖所有参数。仅有声明的条目明确标记 `declaration_only`。有状态对象和多重载要单独验证重绑行为。
+4. 新增桥复用 typed 的 provider 选择和 Plan。显式槽 0 固定装配默认，自动选择仅用于允许自动分派的配置。专用配置必须显式消费。缓存失效使用独立代际，活动调用结束前不回收。不要把清缓存的次数做成普通形状键。
+5. 运行共享数值用例和安装后消费者。覆盖拒绝输入、显式槽、同形换址、改变布局、配置及清缓存。图路径按具体 provider 与准备状态核验。仅有模型编译结果不能证明所有新增入口都执行过。
+
 下文记录早期对照的版本和范围，历史条目不代表当前全部差异。
 
 ## 历史增量审核范围

@@ -534,6 +534,8 @@ def generate(
     declaration_overrides=None,
     fixed_device_slots=None,
     extensions=None,
+    additions=(),
+    public_members=(),
 ):
     if any(
         len({entry[field] for entry in entries}) != len(entries)
@@ -548,6 +550,11 @@ def generate(
     def header_source(name):
         return additional_headers.get(name, primary_source / "src" / name)
 
+    members = {f"base/{p.stem}.h": p.read_text(encoding="utf8") for p in public_members}
+    if len(members) != len(public_members) or members.keys() - {
+        "base/" + entry["operator"] + ".h" for entry in entries
+    }:
+        raise ValueError("public member extension must match a selected legacy class")
     mappings = read_mapping_inputs(compatibility_maps, contract_catalog)
     if set(mappings) - {entry["class_name"] for entry in entries}:
         raise ValueError("compatibility map class is absent from the selected catalog")
@@ -595,6 +602,11 @@ def generate(
             text = strip_cache_builders(raw).replace(
                 '"operator.h"', "<infini/ops/compat/operator.h>"
             )
+        if name in members:
+            text, count = re.subn(r"(class \w+ : public Operator<\w+> \{\s*public:)",
+                                  lambda m: m[0] + "\n" + members[name], text)
+            if count != 1:
+                raise ValueError(f"cannot extend public class in {name}")
         destination = output / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         write_changed(destination, text)
@@ -973,7 +985,7 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
                 + ">(registry, id, device, slot, canonical_qualification(qualification)...);"
             )
         automatic = (
-            "true" if re.search(r"kAutomaticDefault\s*=\s*true", raw) else "false"
+            "true" if re.search(r"kAutomaticDefault\s*=\s*true", raw + members.get(f"base/{name}.h", "")) else "false"
         )
         slot_literal = "".join(
             f"  inline static constexpr std::size_t fixed_{device.lower()}_slot = {slot};\n"
@@ -1032,6 +1044,15 @@ Config Binding<{cls}>::default_config({default_config_argument}) {{
 {chr(10).join(definitions)}
 {bridge_canonical_definition}}}
 '''
+    if additions:
+        from typed_additions import emit
+        emit(additions, contract_catalog, signatures, unique_object, included, fragments, bridges)
+        for addition in additions:
+            header = f"base/{addition.stem}.h"
+            if header in copied:
+                raise ValueError(f"addition shadows a frozen header: {header}")
+            write_changed(output / header, "#pragma once\n#include <infini/ops/compat/generated.h>\n")
+            copied.add(header)
     target = output / "infini/ops/compat/generated.h"
     target.parent.mkdir(parents=True, exist_ok=True)
     # The original installed umbrella is also a public include path. Keep it
@@ -1182,6 +1203,8 @@ if __name__ == "__main__":
     parser.add_argument("--fixed-device-slots", nargs=2, action="append", default=[],
                         metavar=("DEVICE", "MANIFEST"))
     parser.add_argument("--extensions", type=Path)
+    parser.add_argument("--public-members", type=Path, nargs="+", default=[])
+    parser.add_argument("--typed-additions", type=Path, nargs="+", default=[])
     options = parser.parse_args()
     fixed_device_slots = {}
     for device, manifest in options.fixed_device_slots:
@@ -1221,4 +1244,6 @@ if __name__ == "__main__":
         options.declaration_overrides,
         fixed_device_slots,
         options.extensions,
+        options.typed_additions,
+        options.public_members,
     )

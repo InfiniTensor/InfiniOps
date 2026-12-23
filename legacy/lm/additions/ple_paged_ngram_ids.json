@@ -1,0 +1,20 @@
+{
+  "class": "PlePagedNgramIds",
+  "signature": "Tensor ids, Tensor history, Tensor state_indices, Tensor multipliers, Tensor vocab_sizes, Tensor vocab_offsets, int64_t sequence, int64_t eos_token_id, int64_t ngram_size, int64_t heads_per_ngram, Tensor out",
+  "contract": "infini.ple_paged_ngram_ids",
+  "arguments": {
+    "ids": "ids",
+    "history": "history",
+    "state_indices": "state_indices",
+    "multipliers": "multipliers",
+    "vocab_sizes": "vocab_sizes",
+    "vocab_offsets": "vocab_offsets",
+    "out": "out"
+  },
+  "attributes": {
+    "sequence": "sequence",
+    "eos_token_id": "eos_token_id",
+    "ngram_size": "ngram_size",
+    "heads_per_ngram": "heads_per_ngram"
+  }
+}

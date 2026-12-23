@@ -15,6 +15,11 @@ public:
                                 final_state_indices, out, final_state, use_qk_l2norm),
         execution_(prepare_execution(q, v)) {}
 
+#if defined(INFINIOPS_EXTENDED_DEVICE_CAPTURE)
+  // Prepared layout and device-resident inputs are retained by the graph
+  // owner. Submission enqueues only the kernel on the supplied stream.
+  bool capture_safe() const override { return true; }
+#endif
   // The legacy and public contracts differ for invalid device indices
   // and omitted state updates. Never infer their equivalence from shapes.
   template<class Args>

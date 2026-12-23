@@ -1,0 +1,14 @@
+{
+  "contract": "infini.hc_combine_weighted@1:Tensor.Block.Weight.out",
+  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "combined",
+      "hyper_input": {"shape": [1, 4], "dtype": "float32", "values": [0, 2, 6, 2]},
+      "block_output": {"shape": [1, 2], "dtype": "float32", "values": [1, -1]},
+      "injection_weight": {"shape": [1, 2], "dtype": "float32", "values": [1, -2]},
+      "out": {"shape": [1, 4], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [1, 1, 4, 4]},
+      "attributes": {"hidden_size": 2, "hc_count": 2}
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "class": "GroupedRmsNorm",
+  "signature": "Tensor input, Tensor weight, double eps, size_t group_size, Tensor out",
+  "contract": "infini.grouped_rms_norm",
+  "arguments": {
+    "input": "input",
+    "weight": "weight",
+    "out": "out"
+  },
+  "attributes": {
+    "eps": "eps",
+    "group_size": "group_size"
+  }
+}

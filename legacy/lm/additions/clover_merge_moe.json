@@ -1,0 +1,12 @@
+{
+  "class": "CloverMergeMoe",
+  "signature": "Tensor fresh, Tensor live, Tensor cache, Tensor out",
+  "contract": "infini.clover_merge_moe",
+  "arguments": {
+    "fresh": "fresh",
+    "live": "live",
+    "cache": "cache",
+    "out": "out"
+  },
+  "attributes": {}
+}

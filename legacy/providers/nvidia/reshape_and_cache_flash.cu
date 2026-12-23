@@ -1,10 +1,13 @@
 #include "../../common/direct_registration.h"
 
 #include "../../../providers/nvidia/cuda/reshape_and_cache_flash/submission.h"
+#ifdef INFINIOPS_LM_PAGED_ATTENTION
+#include "../../lm/adapters/attention/paged_write.h"
+#endif
 
 namespace infini::ops {
 namespace {
-class NvidiaCacheWrite final : public ReshapeAndCacheFlash {
+class OriginalCacheWrite final : public ReshapeAndCacheFlash {
 public:
   using ReshapeAndCacheFlash::ReshapeAndCacheFlash;
 
@@ -22,6 +25,11 @@ public:
         key_cache.data(), value_cache.data());
   }
 };
+#ifdef INFINIOPS_LM_PAGED_ATTENTION
+using NvidiaCacheWrite = compat::PagedWrite<OriginalCacheWrite, Device::Type::kNvidia>;
+#else
+using NvidiaCacheWrite = OriginalCacheWrite;
+#endif
 } // namespace
 } // namespace infini::ops
 

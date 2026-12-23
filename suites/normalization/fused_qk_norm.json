@@ -1,0 +1,11 @@
+{
+  "contract": "infini.fused_qk_norm@1:Qkv.Inplace",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [{"name": "packed_with_gap_float16", "attributes": {"num_heads_q": 1, "num_heads_k": 1, "num_heads_v": 1, "head_dim": 2, "eps": 0}, "qkv": {"dtype": "float16", "shape": [2, 6], "values": [2, -2, 4, 4, 8, 9, 99, 3, 3, -2, 2, -1, -3], "strides": [7, 1], "expected": [2, -3, 1, 4, 8, 9, 99, 2, 3, -1, 4, -1, -3]}, "q_weight": {"dtype": "float16", "shape": [2], "values": [2, 3]}, "k_weight": {"dtype": "float16", "shape": [2], "values": [1, 4]}}, {"name": "packed_with_gap_bfloat16", "attributes": {"num_heads_q": 1, "num_heads_k": 1, "num_heads_v": 1, "head_dim": 2, "eps": 0}, "qkv": {"dtype": "bfloat16", "shape": [2, 6], "values": [2, -2, 4, 4, 8, 9, 99, 3, 3, -2, 2, -1, -3], "strides": [7, 1], "expected": [2, -3, 1, 4, 8, 9, 99, 2, 3, -1, 4, -1, -3]}, "q_weight": {"dtype": "bfloat16", "shape": [2], "values": [2, 3]}, "k_weight": {"dtype": "bfloat16", "shape": [2], "values": [1, 4]}}]
+}

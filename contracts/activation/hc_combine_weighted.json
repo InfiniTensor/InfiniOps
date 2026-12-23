@@ -1,0 +1,54 @@
+{
+  "id": "infini.hc_combine_weighted",
+  "version": 1,
+  "cpp_name": "HcCombineWeighted",
+  "functional_name": "hc_combine_weighted",
+  "overload": "Tensor.Block.Weight.out",
+  "tensors": [
+    {
+      "name": "hyper_input",
+      "access": "read"
+    },
+    {
+      "name": "block_output",
+      "access": "read"
+    },
+    {
+      "name": "injection_weight",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "hidden_size",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "hc_count",
+      "type": "int64_t",
+      "default": 0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/hc_combine_weighted_v1.h",
+    "symbol": "infini::ops::rules::hc_combine_weighted",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Update every group of the residual stream by adding block_output times that group injection weight.",
+  "limits": "Contiguous inputs with final widths G*H, H and G. Output has the residual shape."
+}

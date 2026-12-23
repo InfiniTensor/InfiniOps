@@ -102,13 +102,19 @@ void check_cache_generation(const Context &cpu) {
   registry.freeze();
   int streams[2] = {-1, -1};
   int prepared = 0;
+  static std::size_t epoch = 0;
+  struct Domain {
+    static std::size_t cache_epoch() { return epoch; }
+  };
   const auto run = [&](int shape, int stream) {
     auto ctx = cpu;
     ctx.stream = &streams[stream];
-    sdk::cached_call<Contract>(registry, ctx, shape, 0, [&] {
+    auto prepare = [&] {
       ++prepared;
       return registry.prepare<Contract>(ctx, shape, {});
-    });
+    };
+    sdk::cached_call<Contract, int, decltype(prepare), sdk::PlanCacheHasher<int, int>,
+                     sdk::StrictPlanSubmit, Domain>(registry, ctx, shape, 0, std::move(prepare));
     require(streams[stream] == shape, "cached plan ignored the submission stream");
   };
   int confirmations = 0;
@@ -149,6 +155,13 @@ void check_cache_generation(const Context &cpu) {
     run(4, 0);
     require(live == 1 && drains == 2, "idle plans survived confirmed retirement");
   }
+  for (int i = 0; i < 32; ++i) {
+    ++epoch;
+    const auto before = prepared;
+    run(4, 0);
+    run(4, 0);
+    require(prepared == before + 1 && live == 1, "cache domain failed to retire stale plans");
+  }
 }
 void check_retired_registries(const Context &cpu) {
   struct Bound final : sdk::Kernel<Contract> {
@@ -185,8 +198,8 @@ void check_retired_registries(const Context &cpu) {
 } // namespace
 int main() {
   try {
-    const Context cpu(Device(Device::Type::kCpu)),
-        gpu(Device(Device::Type::kNvidia)), other(Device(Device::Type::kMoore));
+    const Context cpu{Device{Device::Type::kCpu}}, gpu{Device{Device::Type::kNvidia}},
+        other{Device{Device::Type::kMoore}};
     check_device_images();
     check_cache_generation(cpu);
     check_retired_registries(cpu);

@@ -117,6 +117,22 @@ endif()
         self.configure("PRIVATE_HEADERS")
         self.assertEqual(self.lock.read_bytes(), original)
 
+    def test_linked_package_uses_same_inputs_as_real_directory(self):
+        self.configure(EXTRA)
+        self.expected.write_bytes(self.lock.read_bytes())
+        alias = self.src / "external/alias"
+        try:
+            alias.symlink_to(self.pkg, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"directory symlink unavailable: {exc}")
+        linked = PROJECT.replace('ROOT "${pkg}"', 'ROOT "${CMAKE_CURRENT_SOURCE_DIR}/external/alias"')
+        (self.src / "CMakeLists.txt").write_text(linked)
+        self.configure(EXTRA, self.expected)
+        self.cmake("--build", self.build)
+        self.assertEqual(self.expected.read_bytes(), self.lock.read_bytes())
+        (alias / "a/rows.h").write_bytes(b"// changed through alias\n")
+        self.cmake("--build", self.build, error="Provider source lock mismatch")
+
     def test_paths_and_deduplication(self):
         self.configure(EXTRA)
         lines = [self.source_record]

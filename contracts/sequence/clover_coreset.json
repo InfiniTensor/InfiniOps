@@ -1,0 +1,51 @@
+{
+  "id": "infini.clover_coreset",
+  "version": 1,
+  "cpp_name": "CloverCoreset",
+  "functional_name": "clover_coreset",
+  "overload": "Logits.Block.out",
+  "tensors": [
+    {
+      "name": "logits",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "block_size",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "top_k",
+      "type": "int64_t",
+      "default": 8
+    },
+    {
+      "name": "top_p",
+      "type": "double",
+      "default": 1.0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/clover_coreset_v1.h",
+    "symbol": "infini::ops::rules::clover_coreset",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Aggregate per-row top-k softmax probability mass by block. Keep highest-mass experts until reaching top_p and mask other logits with negative infinity. At top_p=1 retain positive-mass experts and the first sorted expert. NaN and negative infinity contribute no routing mass. Positive infinities split row probability equally. An entirely masked row contributes zero mass.",
+  "limits": "Contiguous rank-two floating logits and disjoint output. Block size divides the token count. The sorting kernel can further restrict routing width and expert count."
+}

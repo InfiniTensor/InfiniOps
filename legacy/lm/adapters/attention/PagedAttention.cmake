@@ -1,0 +1,38 @@
+# The fixed profiles retain the old constructors, slots and provider selection.
+option(INFINIOPS_LM_PAGED_ATTENTION "Add independent-width paged attention to the selected legacy SDK" OFF)
+if(INFINIOPS_LM_PAGED_ATTENTION)
+  set(_paged_adapter "${CMAKE_CURRENT_LIST_DIR}/paged.cc")
+  if(INFINIOPS_ENABLE_NVIDIA)
+    if(NOT INFINIOPS_LM_DIRECT_NVIDIA_KV_WRITE)
+      message(FATAL_ERROR "Paged attention requires migrated NVIDIA cache writes")
+    endif()
+    list(APPEND _profile_platform_packages nvidia/cuda/paged_attention)
+    list(APPEND _lm_definitions_nvidia_reshape_and_cache_flash INFINIOPS_LM_PAGED_ATTENTION=1)
+    set(_paged_device kNvidia)
+    set(_paged_slot 1)
+  elseif(InfiniRT_WITH_METAX)
+    list(APPEND _profile_platform_packages metax/maca/paged_attention)
+    set(_paged_device kMetax)
+    set(_paged_slot 0)
+  else()
+    message(FATAL_ERROR "Select an SDK with a paged attention compatibility package")
+  endif()
+  set_property(SOURCE "${_paged_adapter}" PROPERTY COMPILE_DEFINITIONS
+    "INFINIOPS_PAGED_DEVICE=${_paged_device}" "INFINIOPS_PAGED_SLOT=${_paged_slot}")
+  list(APPEND _profile_lock_inputs "${CMAKE_CURRENT_LIST_FILE}" "${_paged_adapter}"
+    "${CMAKE_CURRENT_LIST_DIR}/paged_write.h")
+  string(APPEND INFINIOPS_PROFILE_REGISTRATION_DECLARATION
+    "\nINFINIOPS_INTERNAL void register_paged_attention(Registry &);")
+  string(APPEND INFINIOPS_PROFILE_REGISTRATION_CALL
+    "\n    register_paged_attention(*result);")
+endif()
+
+function(infiniops_attach_paged_attention product)
+  target_sources(${product} PRIVATE "${_paged_adapter}")
+  if(_paged_device STREQUAL "kMetax")
+    if(NOT TARGET infiniops_package_metax_pilot)
+      message(FATAL_ERROR "Legacy MACA paged attention requires the MACA cache writer")
+    endif()
+    target_compile_definitions(infiniops_package_metax_pilot PRIVATE INFINIOPS_LM_PAGED_ATTENTION=1)
+  endif()
+endfunction()

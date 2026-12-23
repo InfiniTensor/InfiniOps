@@ -11,6 +11,11 @@ using Backend = Runtime<device>;
 
 class NvidiaMrope final : public Mrope {
 public:
+#if defined(INFINIOPS_EXTENDED_DEVICE_CAPTURE)
+  // Prepared layout and device-resident inputs are retained by the graph
+  // owner. Submission enqueues only the kernel on the supplied stream.
+  bool capture_safe() const override { return true; }
+#endif
   using Mrope::Mrope;
 
   void operator()(Tensor q, Tensor k, Tensor cos, Tensor sin, Tensor p,

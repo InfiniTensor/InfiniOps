@@ -1,0 +1,251 @@
+{
+  "contract": "infini.attention_with_kv_cache@2:Paged.Causal.IndependentWidths.out",
+  "component": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases",
+    "context_setup": "testing::provide_nvidia_test_workspace"
+  },
+  "cases": [
+    {
+      "name": "paged_float16_64_32",
+      "attributes": {
+        "softmax_scale": 1.0986122886681098
+      },
+      "block_table": {
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          1,
+          0
+        ]
+      },
+      "q": {
+        "shape": [
+          1,
+          1,
+          1,
+          64
+        ],
+        "dtype": "float16",
+        "values": {
+          "count": 64,
+          "fill": 0,
+          "updates": [
+            [
+              63,
+              1
+            ]
+          ]
+        }
+      },
+      "k_cache": {
+        "shape": [
+          2,
+          1,
+          1,
+          64
+        ],
+        "dtype": "float16",
+        "values": {
+          "count": 128,
+          "fill": 0,
+          "updates": [
+            [
+              63,
+              1
+            ]
+          ]
+        }
+      },
+      "v_cache": {
+        "shape": [
+          2,
+          1,
+          1,
+          32
+        ],
+        "dtype": "float16",
+        "values": {
+          "count": 64,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              6
+            ],
+            [
+              31,
+              8
+            ],
+            [
+              32,
+              2
+            ]
+          ]
+        }
+      },
+      "cache_seqlens": {
+        "shape": [
+          1
+        ],
+        "dtype": "int32",
+        "values": [
+          2
+        ]
+      },
+      "out": {
+        "shape": [
+          1,
+          1,
+          1,
+          32
+        ],
+        "dtype": "float16",
+        "values": {
+          "count": 32,
+          "fill": 0,
+          "updates": []
+        },
+        "expected": {
+          "count": 32,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              5
+            ],
+            [
+              31,
+              6
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "name": "paged_bfloat16_576_512",
+      "attributes": {
+        "softmax_scale": 1.0986122886681098
+      },
+      "block_table": {
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "int32",
+        "values": [
+          1,
+          0
+        ]
+      },
+      "q": {
+        "shape": [
+          1,
+          1,
+          1,
+          576
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 576,
+          "fill": 0,
+          "updates": [
+            [
+              575,
+              1
+            ]
+          ]
+        }
+      },
+      "k_cache": {
+        "shape": [
+          2,
+          1,
+          1,
+          576
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 1152,
+          "fill": 0,
+          "updates": [
+            [
+              575,
+              1
+            ]
+          ]
+        }
+      },
+      "v_cache": {
+        "shape": [
+          2,
+          1,
+          1,
+          512
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 1024,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              6
+            ],
+            [
+              511,
+              8
+            ],
+            [
+              512,
+              2
+            ]
+          ]
+        }
+      },
+      "cache_seqlens": {
+        "shape": [
+          1
+        ],
+        "dtype": "int32",
+        "values": [
+          2
+        ]
+      },
+      "out": {
+        "shape": [
+          1,
+          1,
+          1,
+          512
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 512,
+          "fill": 0,
+          "updates": []
+        },
+        "expected": {
+          "count": 512,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              5
+            ],
+            [
+              511,
+              6
+            ]
+          ]
+        }
+      }
+    }
+  ]
+}

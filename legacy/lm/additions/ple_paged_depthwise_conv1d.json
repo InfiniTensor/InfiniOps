@@ -1,0 +1,16 @@
+{
+  "class": "PlePagedDepthwiseConv1d",
+  "signature": "Tensor input, Tensor weight, Tensor state, Tensor init_indices, Tensor final_indices, int64_t dilation, Tensor out",
+  "contract": "infini.ple_paged_depthwise_conv1d",
+  "arguments": {
+    "input": "input",
+    "weight": "weight",
+    "state": "state",
+    "init_indices": "init_indices",
+    "final_indices": "final_indices",
+    "out": "out"
+  },
+  "attributes": {
+    "dilation": "dilation"
+  }
+}

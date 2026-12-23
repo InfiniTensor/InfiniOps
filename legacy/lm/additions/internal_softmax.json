@@ -1,0 +1,5 @@
+{
+  "class": "internal::Softmax",
+  "signature": "Tensor input, int64_t dim, bool half_to_float, Tensor out",
+  "declaration_only": true
+}

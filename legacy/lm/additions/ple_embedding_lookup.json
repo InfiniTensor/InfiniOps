@@ -1,0 +1,14 @@
+{
+  "class": "PleEmbeddingLookup",
+  "signature": "Tensor ids, std::vector<Tensor> shards, int64_t rows_per_shard, int64_t first_shard, Tensor out",
+  "contract": "infini.ple_embedding_lookup",
+  "arguments": {
+    "ids": "ids",
+    "shards": "shards",
+    "out": "out"
+  },
+  "attributes": {
+    "rows_per_shard": "rows_per_shard",
+    "first_shard": "first_shard"
+  }
+}

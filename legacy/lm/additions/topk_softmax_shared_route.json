@@ -1,0 +1,22 @@
+{
+  "class": "TopkSoftmaxSharedRoute",
+  "signature": "Tensor gating_output, std::optional<Tensor> bias, std::optional<Tensor> is_padding, Tensor shared_logits, bool renormalize, int64_t shared_expert, Tensor topk_weights, Tensor topk_indices, Tensor token_expert_indices",
+  "contract": "infini.topk_softmax_shared_route",
+  "arguments": {
+    "gating_output": "gating_output",
+    "bias": "bias",
+    "is_padding": "is_padding",
+    "shared_logits": "shared_logits",
+    "topk_weights": "topk_weights",
+    "topk_indices": "topk_indices",
+    "token_expert_indices": "token_expert_indices"
+  },
+  "attributes": {
+    "renormalize": "renormalize",
+    "shared_expert": "shared_expert"
+  },
+  "config_attributes": {
+    "softcap": "TopkSoftmaxConfig::SoftcapFrom",
+    "min_sum": "TopkSoftmaxConfig::MinSumFrom"
+  }
+}

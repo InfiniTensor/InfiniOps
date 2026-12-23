@@ -1,0 +1,5 @@
+{
+  "class": "MatmulWeightNz",
+  "signature": "Tensor input, Tensor weight, Tensor out",
+  "declaration_only": true
+}

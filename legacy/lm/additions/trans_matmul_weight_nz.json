@@ -1,0 +1,5 @@
+{
+  "class": "TransMatmulWeightNz",
+  "signature": "Tensor input, Tensor output",
+  "declaration_only": true
+}

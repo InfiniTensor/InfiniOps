@@ -1,6 +1,9 @@
 set(_infinitensor_legacy_root "${CMAKE_CURRENT_LIST_DIR}")
 set(_infinitensor_generated_compat "${PROJECT_BINARY_DIR}/generated/infinitensor-compat")
 function(infiniops_prepare_infinitensor_legacy)
+  if(_typed_facades)
+    set(_typed_catalog --contract-catalog ${_contract_files})
+  endif()
   set(_legacy "${PROJECT_SOURCE_DIR}/legacy")
   set(_frozen "${_legacy}/frozen/infiniops-f43ba8c")
   set(_include "${_infinitensor_generated_compat}/include")
@@ -13,7 +16,7 @@ function(infiniops_prepare_infinitensor_legacy)
     --source "${_legacy}/frozen/infiniops-1ca4777" --additional-source "${_frozen}"
     --declaration-overrides "${_overrides}"
     --inventory "${_inventory}" --inventory "${_shared_inventory}" ${_infinitensor_extra_inventory_arguments}
-    --output "${_include}" ${_infinitensor_slot_arguments}
+    --output "${_include}" ${_infinitensor_slot_arguments} ${_typed_facades} ${_typed_catalog}
     RESULT_VARIABLE _result)
   if(NOT _result STREQUAL "0")
     message(FATAL_ERROR "Fixed InfiniTensor compatibility generation failed: ${_result}")

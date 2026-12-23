@@ -79,7 +79,7 @@ function(infiniops_prepare_lm_compat)
   set(_compat_response "${PROJECT_BINARY_DIR}/generated/lm-compat.rsp")
   _infiniops_write_generator_response("${_compat_response}"
     --source "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
-    --extensions "${_compatibility_root}/extensions"
+    --extensions "${_compatibility_root}/extensions" ${_typed_facades}
     --mapped-inventory "${_package}/source-manifest.json"
     --provider-root "${_package}/src" --output "${_compat}"
     --contract-catalog ${_contract_files} --compatibility-map ${_compatibility_maps})

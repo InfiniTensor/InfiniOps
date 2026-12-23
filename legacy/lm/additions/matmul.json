@@ -1,0 +1,7 @@
+{
+  "class": "Matmul",
+  "signature": "Tensor input, Tensor other, Tensor out",
+  "contract": "infini.matmul",
+  "arguments": {"input": "input", "other": "other", "out": "out"},
+  "attributes": {"full_fp32": null}
+}

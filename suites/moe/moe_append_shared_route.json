@@ -1,0 +1,24 @@
+{
+  "contract": "infini.moe_append_shared_route@1:Routes.Shared.out",
+  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "append_sigmoid",
+      "topk_weights": {"shape": [1, 2], "dtype": "float32", "values": [0.25, 0.75]},
+      "topk_ids": {"shape": [1, 2], "dtype": "int64", "values": [2, 1]},
+      "shared_weight": {"shape": [1], "dtype": "bfloat16", "values": [0]},
+      "out_weights": {"shape": [1, 3], "dtype": "float32", "values": [-5, -5, -5], "expected": [0.25, 0.75, 0.5]},
+      "out_ids": {"shape": [1, 3], "dtype": "int64", "values": [-5, -5, -5], "expected": [2, 1, 3]},
+      "attributes": {"shared_expert": -4}
+    },
+    {
+      "name": "append_weight",
+      "topk_weights": {"shape": [1, 1], "dtype": "float32", "values": [0.5]},
+      "topk_ids": {"shape": [1, 1], "dtype": "int32", "values": [2]},
+      "shared_weight": {"shape": [1], "dtype": "float32", "values": [0.75]},
+      "out_weights": {"shape": [1, 2], "dtype": "float32", "values": [-5, -5], "expected": [0.5, 0.75]},
+      "out_ids": {"shape": [1, 2], "dtype": "int32", "values": [-5, -5], "expected": [2, 7]},
+      "attributes": {"shared_expert": 7}
+    }
+  ]
+}

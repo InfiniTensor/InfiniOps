@@ -67,6 +67,18 @@ class LegacyRegistry {
   };
 
 public:
+  // New legacy declarations expose precisely one product slot. Resolve it
+  // through the typed registry, never through provider insertion order.
+  template <class Contract>
+  static std::string typed_default(Device::Type device) {
+    const auto &registry = sdk::global_registry();
+    registry.require_frozen();
+    try {
+      return registry.select<Contract>(Context(Device(device, 0)), {})->value.id;
+    } catch (const std::invalid_argument &) {
+      return {};
+    }
+  }
   template <auto &Catalog> static void attach_fixed_routes(Registry &registry) {
     attach_fixed_catalog(registry, Catalog);
   }

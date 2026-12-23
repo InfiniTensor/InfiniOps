@@ -151,6 +151,16 @@ if(INFINIOPS_LM_FUSED_GRAPH_OBJECTS)
     endif()
   endforeach()
 endif()
+# The original recipe promises host replay for these two adapters. Only
+# the extended recipe opts into their device-graph qualification.
+if(INFINIOPS_LEGACY_ADDITIONS AND INFINIOPS_LM_EXTENDED_PROVIDERS AND INFINIOPS_ENABLE_NVIDIA)
+  foreach(_route IN ITEMS NVIDIA_MROPE NVIDIA_RECURRENT_DELTA)
+    if(INFINIOPS_LM_DIRECT_${_route})
+      set(_op "${_lm_direct_adapter_${_route}}")
+      list(APPEND _lm_definitions_nvidia_${_op} INFINIOPS_EXTENDED_DEVICE_CAPTURE=1)
+    endif()
+  endforeach()
+endif()
 set(_lm_storage_args)
 if(INFINIOPS_LM_DIRECT_NVIDIA_KV_WRITE)
   # The replacement is capture-safe but deliberately has no fused Make factory.
@@ -174,6 +184,8 @@ set(INFINIOPS_PROFILE_REGISTRATION_DECLARATION
   "INFINIOPS_INTERNAL void register_lm_native_providers(Registry &);")
 set(INFINIOPS_PROFILE_REGISTRATION_CALL "    register_lm_native_providers(*result);")
 
+include("${PROJECT_SOURCE_DIR}/legacy/lm/adapters/attention/PagedAttention.cmake")
+
 # Account for extensions separately from the immutable upstream inventory.
 file(GLOB _extension_specs CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/legacy/lm/extensions/*.json")
 list(APPEND _profile_lock_inputs ${_extension_specs}
@@ -196,6 +208,9 @@ endif()
 
 function(infiniops_attach_lm_profile product builtin_providers)
   infiniops_attach_lm_compat(${product})
+  if(INFINIOPS_LM_PAGED_ATTENTION)
+    infiniops_attach_paged_attention(${product})
+  endif()
   foreach(_route IN LISTS _lm_direct_routes)
     string(REPLACE "/" "_" _package_name "${_lm_direct_package_${_route}}")
     target_compile_definitions(infiniops_package_${_package_name} PRIVATE

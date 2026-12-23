@@ -1,0 +1,22 @@
+{
+  "contract": "infini.ple_history_update@1:History.Ids.Slots.inplace",
+  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "shift_and_rebind",
+      "history": {"shape": [3, 3], "dtype": "int64", "values": [1, 2, 3, 4, 5, 6, 7, 8, 9], "expected": [3, 10, 11, 4, 5, 6, 6, 12, 13]},
+      "ids": {"shape": [4], "dtype": "int64", "values": [10, 11, 12, 13]},
+      "init_indices": {"shape": [2], "dtype": "int32", "values": [0, 1]},
+      "final_indices": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "attributes": {"sequence": 2}
+    },
+    {
+      "name": "replace_short_history",
+      "history": {"shape": [2, 2], "dtype": "int64", "values": [0, 1, 2, 3], "expected": [0, 1, 13, 14]},
+      "ids": {"shape": [3], "dtype": "int64", "values": [12, 13, 14]},
+      "init_indices": {"shape": [1], "dtype": "int64", "values": [0]},
+      "final_indices": {"shape": [1], "dtype": "int64", "values": [1]},
+      "attributes": {"sequence": 3}
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "id": "infini.clover_live_mask",
+  "version": 1,
+  "cpp_name": "CloverLiveMask",
+  "functional_name": "clover_live_mask",
+  "overload": "Ids.Snapshot.out",
+  "tensors": [
+    {
+      "name": "ids",
+      "access": "read"
+    },
+    {
+      "name": "previous",
+      "access": "readwrite"
+    },
+    {
+      "name": "live",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "mask_id",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "refresh",
+      "type": "bool",
+      "default": false
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/clover_live_mask_v1.h",
+    "symbol": "infini::ops::rules::clover_live_mask",
+    "version": 1
+  },
+  "dtypes": [
+    "int32",
+    "int64",
+    "int8"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Write live[i] if refresh is true or current or prior id equals mask_id. Overwrite previous with ids after reading the prior id.",
+  "limits": "Disjoint contiguous equal-length buffers. Signed ids and previous share dtype. Live flags use int8."
+}

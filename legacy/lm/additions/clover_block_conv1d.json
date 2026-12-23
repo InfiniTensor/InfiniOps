@@ -1,0 +1,17 @@
+{
+  "class": "CloverBlockConv1d",
+  "signature": "Tensor input, Tensor state, Tensor indices, Tensor weight, Tensor valid, Tensor right_weight, size_t block_size, Tensor out",
+  "contract": "infini.clover_block_conv1d",
+  "arguments": {
+    "input": "input",
+    "state": "state",
+    "indices": "indices",
+    "weight": "weight",
+    "valid": "valid",
+    "right_weight": "right_weight",
+    "out": "out"
+  },
+  "attributes": {
+    "block_size": "block_size"
+  }
+}

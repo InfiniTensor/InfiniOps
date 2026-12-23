@@ -1,0 +1,16 @@
+{
+  "contract": "infini.moe_decode_dense@1:Hidden.Experts.Routes.out",
+  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases", "context_setup": "testing::provide_nvidia_test_workspace"},
+  "cases": [
+    {
+      "name": "sparse_weights_and_invalid_route",
+      "hidden": {"shape": [1, 256], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": [[0, 1]]}},
+      "w13": {"shape": [1, 512, 256], "dtype": "bfloat16", "values": {"count": 131072, "fill": 0, "updates": [[0, 1], [65536, 2]]}},
+      "w2": {"shape": [1, 256, 256], "dtype": "bfloat16", "values": {"count": 65536, "fill": 0, "updates": [[0, 1]]}},
+      "topk_weights": {"shape": [1, 2], "dtype": "float32", "values": [0.5, 0.5]},
+      "topk_ids": {"shape": [1, 2], "dtype": "int32", "values": [0, -1]},
+      "out": {"shape": [1, 256], "dtype": "bfloat16", "values": {"count": 256, "fill": -3, "updates": []}, "expected": {"count": 256, "fill": 0, "updates": [[0, 0.73046875]]}, "atol": 0.004},
+      "attributes": {}
+    }
+  ]
+}

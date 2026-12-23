@@ -1,0 +1,13 @@
+{
+  "class": "CloverMaskRoutes",
+  "signature": "Tensor ids, Tensor live, int64_t num_experts, Tensor out",
+  "contract": "infini.clover_mask_routes",
+  "arguments": {
+    "ids": "ids",
+    "live": "live",
+    "out": "out"
+  },
+  "attributes": {
+    "num_experts": "num_experts"
+  }
+}

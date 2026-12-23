@@ -1,0 +1,75 @@
+{
+  "id": "infini.ple_paged_ngram_ids",
+  "version": 1,
+  "cpp_name": "PlePagedNgramIds",
+  "functional_name": "ple_paged_ngram_ids",
+  "overload": "Tokens.History.Vocab.out",
+  "tensors": [
+    {
+      "name": "ids",
+      "access": "read"
+    },
+    {
+      "name": "history",
+      "access": "read"
+    },
+    {
+      "name": "state_indices",
+      "access": "read"
+    },
+    {
+      "name": "multipliers",
+      "access": "read"
+    },
+    {
+      "name": "vocab_sizes",
+      "access": "read"
+    },
+    {
+      "name": "vocab_offsets",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "sequence",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "eos_token_id",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "ngram_size",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "heads_per_ngram",
+      "type": "int64_t",
+      "default": 0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/ple_paged_ngram_ids_v1.h",
+    "symbol": "infini::ops::rules::ple_paged_ngram_ids",
+    "version": 1
+  },
+  "dtypes": [
+    "int32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Hash current and previous tokens by XOR of their modulo-2^64 weighted values. Stop history at EOS. Apply signed positive-modulo vocabulary sizes and offsets for each ngram head. Nonpositive sizes yield -1. Invalid state indices leave their output rows untouched.",
+  "limits": "I64 tokens [B*sequence], history [pool,ngram_size-1], vector state indices. Vocabulary offsets plus valid remainders must fit int64."
+}

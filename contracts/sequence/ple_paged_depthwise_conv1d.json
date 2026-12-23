@@ -1,0 +1,59 @@
+{
+  "id": "infini.ple_paged_depthwise_conv1d",
+  "version": 1,
+  "cpp_name": "PlePagedDepthwiseConv1d",
+  "functional_name": "ple_paged_depthwise_conv1d",
+  "overload": "Tensor.Weight.State.Slots.out",
+  "tensors": [
+    {
+      "name": "input",
+      "access": "read"
+    },
+    {
+      "name": "weight",
+      "access": "read"
+    },
+    {
+      "name": "state",
+      "access": "readwrite"
+    },
+    {
+      "name": "init_indices",
+      "access": "read"
+    },
+    {
+      "name": "final_indices",
+      "access": "read"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "dilation",
+      "type": "int64_t",
+      "default": 0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/ple_paged_depthwise_conv1d_v1.h",
+    "symbol": "infini::ops::rules::ple_paged_depthwise_conv1d",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Compute dilated depthwise causal cross-correlation from history and input. Write the trailing input window to the selected destination slot. Invalid slot pairs leave destinations untouched.",
+  "limits": "Contiguous [B,T,C], [C,1,K] and [P,C,(K-1)*dilation]. Initial and final slots may coincide within a request. Concurrent requests must not have conflicting writes or read/write dependencies."
+}

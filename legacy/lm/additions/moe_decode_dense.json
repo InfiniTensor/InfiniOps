@@ -1,0 +1,14 @@
+{
+  "class": "MoeDecodeDense",
+  "signature": "Tensor hidden, Tensor w13, Tensor w2, Tensor topk_weights, Tensor topk_ids, Tensor out",
+  "contract": "infini.moe_decode_dense",
+  "arguments": {
+    "hidden": "hidden",
+    "w13": "w13",
+    "w2": "w2",
+    "topk_weights": "topk_weights",
+    "topk_ids": "topk_ids",
+    "out": "out"
+  },
+  "attributes": {}
+}

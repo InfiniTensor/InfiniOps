@@ -1,13 +1,16 @@
 #include <infini/ops/compat/generated.h>
 
 #include "../../../../../providers/metax/maca/reshape_and_cache_flash/submission.h"
+#ifdef INFINIOPS_LM_PAGED_ATTENTION
+#include "../../../../lm/adapters/attention/paged_write.h"
+#endif
 
 namespace {
 using namespace infini::ops;
 constexpr auto device = Device::Type::kMetax;
 constexpr char provider_id[] = "pilot.metax.reshape_and_cache_flash.0";
 
-class MetaXCacheWrite final : public ReshapeAndCacheFlash {
+class OriginalCacheWrite final : public ReshapeAndCacheFlash {
 public:
   using ReshapeAndCacheFlash::ReshapeAndCacheFlash;
 
@@ -26,6 +29,11 @@ private:
       value_cache_page_stride_, key_cache_head_stride_, value_cache_head_stride_};
 };
 
+#ifdef INFINIOPS_LM_PAGED_ATTENTION
+using MetaXCacheWrite = compat::PagedWrite<OriginalCacheWrite, Device::Type::kMetax>;
+#else
+using MetaXCacheWrite = OriginalCacheWrite;
+#endif
 void register_cache(sdk::Registry &registry) {
   compat::add_overload<ReshapeAndCacheFlash, MetaXCacheWrite, compat::ReshapeAndCacheFlashOverload0>(
       registry, "ReshapeAndCacheFlash", provider_id, device, 0, compat::legacy_fused_object);

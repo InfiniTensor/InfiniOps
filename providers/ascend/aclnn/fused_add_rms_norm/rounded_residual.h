@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <utility>
 
 namespace infini::ops::ascend::aclnn {
@@ -69,6 +70,34 @@ public:
                                                 y32, rstd, &calls[3].bytes, &calls[3].executor));
     calls[4].accept(aclnnCastGetWorkspaceSize(y32, output_type_, input,
                                               &calls[4].bytes, &calls[4].executor));
+    submit_sequence(stream, calls);
+  }
+
+  // The legacy composition uses native RMSNorm on the stored sum, just
+  // as separate Add and RMSNorm calls do. Do not promote its weight or
+  // normalized result: that would change the original rounding boundaries.
+  static void run_native(aclrtStream stream, aclTensor *input, aclTensor *residual,
+                         aclTensor *weight, aclTensor *rstd, float epsilon) {
+    float one = 1.f;
+    std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> alpha(
+        aclCreateScalar(&one, ACL_FLOAT), aclDestroyScalar);
+    if (!alpha || !input || !residual || !weight || !rstd)
+      throw std::runtime_error("Ascend rounded RMSNorm could not bind its operands");
+    std::array<CannCall, 2> calls{{
+        {aclnnInplaceAdd, "add rounded RMSNorm residual"},
+        {aclnnRmsNorm, "normalize stored residual"},
+    }};
+    calls[0].accept(aclnnInplaceAddGetWorkspaceSize(
+        residual, input, alpha.get(), &calls[0].bytes, &calls[0].executor));
+    calls[1].accept(aclnnRmsNormGetWorkspaceSize(
+        residual, weight, static_cast<double>(epsilon), input, rstd,
+        &calls[1].bytes, &calls[1].executor));
+    submit_sequence(stream, calls);
+  }
+
+private:
+  template <class Calls>
+  static void submit_sequence(aclrtStream stream, Calls &calls) {
     std::uint64_t bytes = 0;
     for (const auto &call : calls)
       bytes = std::max(bytes, call.bytes);
@@ -79,7 +108,6 @@ public:
       call.submit(workspace.buf, stream);
   }
 
-private:
   struct CannCall {
     decltype(&aclnnCast) run;
     const char *operation;

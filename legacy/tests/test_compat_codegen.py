@@ -26,6 +26,33 @@ def mapped_entries():
 
 
 class CompatibilityGenerationTests(unittest.TestCase):
+    def test_typed_facade_preserves_projection_and_rejects_incomplete_maps(self):
+        source = ROOT / "legacy/infini_tensor/additions/max_pool2d.json"
+        if not source.exists():
+            self.skipTest("Tensor additions not packaged")
+        catalog = [ROOT / "contracts/spatial/max_pool2d.json"]
+        frozen = ROOT / "legacy/frozen/infiniops-1ca4777"
+        sys.path.insert(0, str(ROOT / "legacy/tools"))
+        self.addCleanup(sys.path.pop, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / source.name
+            out = Path(tmp) / "generated"
+            def generate(spec):
+                path.write_text(json.dumps(spec))
+                compiler.generate(frozen, [{"operator": "cast", "class_name": "Cast"}],
+                                  out, contract_catalog=catalog, additions=[path])
+            spec = json.loads(source.read_bytes())
+            generate(spec)
+            self.assertIn("generated.h", (out / "base/max_pool2d.h").read_text())
+            invalid = copy.deepcopy(spec)
+            del invalid["attributes"]["ceil_mode"]
+            with self.assertRaisesRegex(ValueError, "incomplete typed projection"):
+                generate(invalid)
+            invalid = copy.deepcopy(spec)
+            invalid["arguments"].update(input=None, indices="input")
+            with self.assertRaisesRegex(ValueError, "missing required tensor"):
+                generate(invalid)
+
     def test_inventory_rejects_missing_or_inconsistent_inputs(self):
         frozen = ROOT / "legacy/frozen/infiniops-1ca4777"
         manifest = fixed_inputs() / "source-manifest.json"

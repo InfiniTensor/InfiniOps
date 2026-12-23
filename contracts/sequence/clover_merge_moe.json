@@ -1,0 +1,44 @@
+{
+  "id": "infini.clover_merge_moe",
+  "version": 1,
+  "cpp_name": "CloverMergeMoe",
+  "functional_name": "clover_merge_moe",
+  "overload": "Rows.Cache.out",
+  "tensors": [
+    {
+      "name": "fresh",
+      "access": "read"
+    },
+    {
+      "name": "live",
+      "access": "read"
+    },
+    {
+      "name": "cache",
+      "access": "readwrite"
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/clover_merge_moe_v1.h",
+    "symbol": "infini::ops::rules::clover_merge_moe",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int8"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "For live rows write fresh values through to cache and output. For inactive rows copy cache to output.",
+  "limits": "Flat contiguous rows with one int8 flag each. Fresh and cache are disjoint. Output may equal either buffer exactly."
+}

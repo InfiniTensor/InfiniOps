@@ -7,6 +7,7 @@
 #include <infini/ops.h>
 #endif
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -23,6 +24,69 @@ namespace {
 using namespace infini::ops;
 using namespace infini::ops::testing;
 using namespace infini::ops::testing::ascend_fixture;
+
+#if defined(INFINIOPS_TEST_LEGACY_RMS) && !defined(INFINIOPS_TEST_OLD_SDK)
+void check_fused_rebind(Device device, rt::Stream stream) {
+  // The repeatable executor writes both in-place outputs, even after rebinding.
+  constexpr size_t width = 64;
+  auto row = [](float value) { return std::vector<float>(width, value); };
+  Buffer<float> x(stream, row(1)), r(stream, row(1)), w(stream, row(2));
+  Buffer<float> next(stream, row(3)), skip(stream, row(1)), scale(stream, row(-1));
+  auto view = [&](const Buffer<float> &b) {
+    return b.view(device, {1, width}, DataType::kFloat32);
+  };
+  auto weight = [&](const Buffer<float> &b) {
+    return std::optional<Tensor>{b.view(device, {width}, DataType::kFloat32)};
+  };
+  Handle handle;
+  handle.set_stream(stream);
+  const auto config = FusedAddRmsNorm::DefaultConfig(device.type());
+  auto plan = FusedAddRmsNorm::Make(config, view(x), view(r), weight(w), 0.0f);
+  (*plan)(handle, view(x), view(r), weight(w), 0.0f);
+  (*plan)(handle, view(next), view(skip), weight(scale), 0.0f);
+  for (auto value : next.read())
+    require(std::abs(value + 1.0f) < 1e-5f, "rebound normalized output not updated");
+  skip.compare(row(4));
+  for (auto value : x.read())
+    require(std::abs(value - 2.0f) < 1e-5f, "previous normalized output overwritten");
+  r.compare(row(2));
+  w.compare(row(2));
+  scale.compare(row(-1));
+}
+
+// Mixed signs and nonuniform weights expose the stored residual's rounding.
+template <class T>
+void check_rounded_residual(Device device, rt::Stream stream, DataType dtype) {
+  constexpr size_t width = 1024;
+  std::vector<T> initial(width), offsets(width), weights(width, T::FromFloat(1.f));
+  for (size_t i = 0; i < width; ++i) {
+    weights[i] = T::FromFloat(1.f + (i % 122) * .00367f);
+    initial[i] = T::FromFloat((static_cast<float>((i * 13) % 127) - 63) / 32);
+    offsets[i] = T::FromFloat((static_cast<float>((i * 29) % 97) - 48) / 64);
+  }
+  Buffer<T> x(stream, initial), r(stream, offsets), gamma(stream, weights);
+  Buffer<T> reference(stream, initial), skip(stream, offsets);
+  auto view = [&](const Buffer<T> &b) { return b.view(device, {1, width}, dtype); };
+  auto weight = gamma.view(device, {width}, dtype);
+  Handle handle;
+  handle.set_stream(stream);
+  const auto cfg = FusedAddRmsNorm::DefaultConfig(device.type());
+  auto plan = FusedAddRmsNorm::Make(cfg, view(x), view(r), std::optional<Tensor>{weight}, 1e-6f);
+  Add::Call(handle, Add::DefaultConfig(device.type()), view(reference), view(skip), view(skip));
+  RmsNorm::Call(handle, RmsNorm::DefaultConfig(device.type()), view(skip), weight, 1e-6f, view(reference));
+  Buffer<T> next(stream, initial), next_residual(stream, offsets), next_gamma(stream, weights);
+  auto verify = [&](const Buffer<T> &in, const Buffer<T> &res, const Buffer<T> &scale) {
+    auto rebound = scale.view(device, {width}, dtype);
+    (*plan)(handle, view(in), view(res), std::optional<Tensor>{rebound}, 1e-6f);
+    require(std::memcmp(res.read().data(), skip.read().data(), width * sizeof(T)) == 0,
+            "residual mismatch after low-precision addition");
+    require(std::memcmp(in.read().data(), reference.read().data(), width * sizeof(T)) == 0,
+            "normalization did not use the rounded residual");
+  };
+  verify(x, r, gamma);
+  verify(next, next_residual, next_gamma);
+}
+#endif
 
 template <class T>
 Tensor view(Device device, const Buffer<T> &buffer, const RmsNormLayout &layout, DataType dtype) {
@@ -170,6 +234,13 @@ int main(int argc, char **argv) {
 #endif
     const auto device = select_device(std::stoi(argv[1]));
     Stream stream;
+#if defined(INFINIOPS_TEST_LEGACY_RMS) && !defined(INFINIOPS_TEST_OLD_SDK)
+    if (mode == "legacy-plan") {
+      check_fused_rebind(device, stream.value);
+      check_rounded_residual<infini::rt::BFloat16>(device, stream.value, DataType::kBFloat16);
+      check_rounded_residual<infini::rt::Float16>(device, stream.value, DataType::kFloat16);
+    }
+#endif
     const auto invoke = [&](const RmsNormCase &fixture, float eps) {
       const RmsNormLayout input{fixture.input_shape, fixture.input_strides.empty() ?
           rms_contiguous(fixture.input_shape) : fixture.input_strides};

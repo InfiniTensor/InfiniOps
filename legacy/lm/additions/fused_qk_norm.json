@@ -1,0 +1,17 @@
+{
+  "class": "FusedQkNorm",
+  "signature": "Tensor qkv, int64_t num_heads_q, int64_t num_heads_k, int64_t num_heads_v, int64_t head_dim, float eps, Tensor q_weight, Tensor k_weight",
+  "contract": "infini.fused_qk_norm",
+  "arguments": {
+    "qkv": "qkv",
+    "q_weight": "q_weight",
+    "k_weight": "k_weight"
+  },
+  "attributes": {
+    "num_heads_q": "num_heads_q",
+    "num_heads_k": "num_heads_k",
+    "num_heads_v": "num_heads_v",
+    "head_dim": "head_dim",
+    "eps": "eps"
+  }
+}

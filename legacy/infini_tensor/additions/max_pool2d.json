@@ -1,0 +1,17 @@
+{
+  "class": "MaxPool2d",
+  "signature": "Tensor input, std::vector<int64_t> kernel_size, std::vector<int64_t> stride, std::vector<int64_t> padding, std::vector<int64_t> dilation, bool ceil_mode, Tensor out",
+  "contract": "infini.max_pool2d",
+  "arguments": {
+    "input": "input",
+    "out": "out",
+    "indices": null
+  },
+  "attributes": {
+    "kernel": "kernel_size",
+    "stride": "stride",
+    "padding": "padding",
+    "dilation": "dilation",
+    "ceil_mode": "ceil_mode"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "id": "infini.reshape_and_cache_flash",
+  "version": 2,
+  "cpp_name": "ReshapeAndCacheFlashV2",
+  "functional_name": "reshape_and_cache_flash_v2",
+  "overload": "Tokens.IndependentWidths.InplaceCache",
+  "tensors": [
+    {
+      "name": "key",
+      "access": "read"
+    },
+    {
+      "name": "value",
+      "access": "read"
+    },
+    {
+      "name": "slot_mapping",
+      "access": "read"
+    },
+    {
+      "name": "key_cache",
+      "access": "readwrite"
+    },
+    {
+      "name": "value_cache",
+      "access": "readwrite"
+    }
+  ],
+  "attributes": [],
+  "rule": {
+    "header": "infini/ops/rules/paged_attention_v2.h",
+    "symbol": "infini::ops::rules::paged_write",
+    "version": 2
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Copy key[t,h,d] and value[t,h,d] to the corresponding cache slot. Negative slot IDs skip the token. All untouched cache elements, padding and input buffers are preserved. Only same-precision auto-mode cache storage is represented; no scale input or quantization is implied.",
+  "limits": "K=(Tk,H,Dk), V=(Tv,H,Dv), slots=(N), N<=min(Tk,Tv). Caches=(P,B,H,Dk) and (P,B,H,Dv). P,B,H,Dk,Dv positive. Slots are int64. Nonnegative slots must be unique and less than P*B. These device data preconditions are not scanned in prepare. Writable views must be injective and disjoint from all other views. Narrow, disjoint slices of interleaved cache rows are permitted."
+}

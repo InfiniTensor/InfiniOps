@@ -1,0 +1,48 @@
+{
+  "id": "infini.ple_history_update",
+  "version": 1,
+  "cpp_name": "PleHistoryUpdate",
+  "functional_name": "ple_history_update",
+  "overload": "History.Ids.Slots.inplace",
+  "tensors": [
+    {
+      "name": "history",
+      "access": "readwrite"
+    },
+    {
+      "name": "ids",
+      "access": "read"
+    },
+    {
+      "name": "init_indices",
+      "access": "read"
+    },
+    {
+      "name": "final_indices",
+      "access": "read"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "sequence",
+      "type": "int64_t",
+      "default": 0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/ple_history_update_v1.h",
+    "symbol": "infini::ops::rules::ple_history_update",
+    "version": 1
+  },
+  "dtypes": [
+    "int32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Replace each final slot with the trailing history window of its initial slot concatenated with the new sequence. Invalid slot pairs leave history untouched.",
+  "limits": "Contiguous I64 history [P,W] and token IDs [batch*sequence]. I32/I64 slot vectors. Initial and final slots may coincide within a request. Concurrent requests must not have conflicting writes or read/write dependencies."
+}

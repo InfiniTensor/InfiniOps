@@ -1380,9 +1380,11 @@ private:
   inline static thread_local ScopedPlanCacheRetirement *current_ = nullptr;
 };
 
+// Multiple source interfaces may share a typed contract but expose independent
+// clear operations. A cache domain supplies only its generation counter.
 template <class Contract, class Key, class Prepare,
           class Hasher = PlanCacheHasher<typename Contract::Metadata, Key>,
-          class Submit = StrictPlanSubmit>
+          class Submit = StrictPlanSubmit, class CacheDomain = Contract>
 void cached_call(const Registry &registry, const Context &ctx,
                  const typename Contract::Args &args, const Key &key,
                  Prepare &&prepare, Hasher hasher = {}, Submit submit = {}) {
@@ -1413,7 +1415,7 @@ void cached_call(const Registry &registry, const Context &ctx,
   };
   static thread_local Store store;
   const auto current_generation = [&] {
-    return Generation{registry.cache_generation(), ContractCacheEpoch<Contract>::get()};
+    return Generation{registry.cache_generation(), ContractCacheEpoch<CacheDomain>::get()};
   };
   auto generation = current_generation();
   // Borrow only during this synchronous lookup. A newly retained Entry below

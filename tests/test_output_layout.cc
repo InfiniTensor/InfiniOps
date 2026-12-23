@@ -1,5 +1,6 @@
 #include <infini/ops/contracts/add.h>
 #include <infini/ops/detail/output_layout.h>
+#include <infini/ops/rules/row_views_v1.h>
 // Exercise the real factory in a local Registry without publishing a second
 // registration anchor that could preempt the installed product's symbol.
 #undef INFINIOPS_REGISTER_PROVIDER
@@ -22,7 +23,7 @@ Tensor view(void *p, const Tensor::Shape &shape, const Tensor::Strides &strides)
 int main() {
   using detail::OutputLayout;
   // Independent small-layout oracle; include zero strides and singleton axes.
-  std::mt19937 random(712039);
+  std::mt19937 random(712039), placement(1221);
   for (int trial = 0; trial < 1200; ++trial) {
     const std::size_t rank = 1 + random() % 4;
     Tensor::Shape shape(rank); Tensor::Strides strides(rank);
@@ -38,6 +39,16 @@ int main() {
     const bool distinct = std::set<std::size_t>(offsets.begin(), offsets.end()).size() == offsets.size();
     require(detail::classify_output_layout(view(nullptr, shape, strides)) ==
             (distinct ? OutputLayout::Disjoint : OutputLayout::Overlapping));
+    // The multi-view proof may be more conservative than the exact classifier.
+    // Compare with the original individual view and pair checks on live ranges.
+    float data[512]{};
+    const auto read = view(data, shape, strides);
+    const auto write = view(data + placement() % 160, shape, strides);
+    const bool expected = rules::stateful_detail::view(read, false, true) &&
+                          rules::stateful_detail::view(write, true, true) &&
+                          rules::stateful_detail::relationship(read, write, true);
+    require(rules::multi_view_detail::validate({&read}, {&write}, true).supported == expected);
+    require(!expected || distinct);
   }
   require(detail::classify_output_layout(view(nullptr, {2,3}, {3,2}), 0) == OutputLayout::Disjoint);
   require(detail::classify_output_layout(view(nullptr, {2,3}, {4,2}), 0) == OutputLayout::Overlapping);
@@ -47,6 +58,28 @@ int main() {
   require(detail::classify_output_layout(view(nullptr, {2,2,2}, {2,3,5}), 8) == OutputLayout::Overlapping);
   require(detail::classify_output_layout(view(nullptr, {0,3}, {0,0}), 0) == OutputLayout::Disjoint);
   require(detail::classify_output_layout(view(nullptr, {1,3}, {0,1}), 0) == OutputLayout::Disjoint);
+
+  // Shared multi-view rules allow absent inputs and overlapping readers,
+  // but must validate every writable layout and every live alias on rebind.
+  {
+    using rules::row_views::validate;
+    float buffer[20]{};
+    auto src = view(buffer, {2, 3}, {0, 1});
+    auto dst = view(buffer + 3, {2, 3}, {1, 2});
+    auto next = view(buffer + 9, {2, 3}, {4, 1});
+    auto overlap = view(buffer + 8, {2, 3}, {4, 1});
+    auto repeated = view(buffer + 9, {2, 3}, {0, 1});
+    auto missing = view(nullptr, {2, 3}, {3, 1});
+    require(validate({&src, nullptr, &src}, {&dst, &next}, true).supported);
+    require(!validate({&src}, {&dst, &overlap}, true));
+    require(!validate({}, {&dst, &dst}, true));
+    require(!validate({&dst}, {&dst}, true));
+    require(validate({&dst}, {&dst}, true, {{&dst, &dst}}).supported);
+    require(!validate({nullptr, &overlap}, {&dst}, true));
+    require(!validate({}, {&dst, &repeated}, true));
+    require(!validate({&missing}, {&dst}, true));
+    require(validate({&missing}, {&dst}, false).supported);
+  }
 
   // Run the real provider through the real generated public contract and Plan.
   Context context(Device(Device::Type::kCpu));

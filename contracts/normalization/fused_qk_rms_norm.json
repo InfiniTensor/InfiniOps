@@ -1,0 +1,56 @@
+{
+  "id": "infini.fused_qk_rms_norm",
+  "version": 1,
+  "cpp_name": "FusedQkRmsNorm",
+  "functional_name": "fused_qk_rms_norm",
+  "overload": "Q.Kv.out",
+  "tensors": [
+    {
+      "name": "q",
+      "access": "read"
+    },
+    {
+      "name": "kv",
+      "access": "read"
+    },
+    {
+      "name": "q_weight",
+      "access": "read"
+    },
+    {
+      "name": "kv_weight",
+      "access": "read"
+    },
+    {
+      "name": "q_output",
+      "access": "write"
+    },
+    {
+      "name": "kv_output",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "eps",
+      "type": "float",
+      "default": 1e-06
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/fused_qk_rms_norm_v1.h",
+    "symbol": "infini::ops::rules::fused_qk_rms_norm",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Apply independent per-head RMS normalization to rank-three q and kv using their weight vectors. Accumulate, normalize and scale in FP32, then round to the common storage dtype.",
+  "limits": "Common token count, unit last stride, distinct outputs with independently chosen head counts and widths. No output aliases an input."
+}

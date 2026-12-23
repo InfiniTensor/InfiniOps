@@ -1,0 +1,16 @@
+{
+  "class": "FusedQkRmsNorm",
+  "signature": "Tensor q, Tensor kv, Tensor q_weight, Tensor kv_weight, float eps, Tensor q_output, Tensor kv_output",
+  "contract": "infini.fused_qk_rms_norm",
+  "arguments": {
+    "q": "q",
+    "kv": "kv",
+    "q_weight": "q_weight",
+    "kv_weight": "kv_weight",
+    "q_output": "q_output",
+    "kv_output": "kv_output"
+  },
+  "attributes": {
+    "eps": "eps"
+  }
+}

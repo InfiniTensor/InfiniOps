@@ -1,0 +1,52 @@
+{
+  "id": "infini.ple_embedding_lookup",
+  "version": 1,
+  "cpp_name": "PleEmbeddingLookup",
+  "functional_name": "ple_embedding_lookup",
+  "overload": "Ids.TensorList.out",
+  "tensors": [
+    {
+      "name": "ids",
+      "access": "read"
+    },
+    {
+      "name": "shards",
+      "access": "read",
+      "list": true
+    },
+    {
+      "name": "out",
+      "access": "write"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "rows_per_shard",
+      "type": "int64_t",
+      "default": 0
+    },
+    {
+      "name": "first_shard",
+      "type": "int64_t",
+      "default": 0
+    }
+  ],
+  "rule": {
+    "header": "infini/ops/rules/ple_embedding_lookup_v1.h",
+    "symbol": "infini::ops::rules::ple_embedding_lookup",
+    "version": 1
+  },
+  "dtypes": [
+    "float16",
+    "bfloat16",
+    "float32",
+    "int64"
+  ],
+  "devices": [
+    "any"
+  ],
+  "strides": "nonnegative",
+  "output_aliasing": "disjoint",
+  "semantics": "Gather embedding rows from consecutive equally sized local shards. Negative IDs and rows outside the resident range contribute zeros. Concatenate the head vectors.",
+  "limits": "Contiguous I64 IDs [T,H], nonempty list of shards [R,D], output [T,H*D]. Keep backing tables alive through graph replay."
+}
