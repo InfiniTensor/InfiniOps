@@ -190,6 +190,7 @@ include("${PROJECT_SOURCE_DIR}/legacy/lm/adapters/attention/PagedAttention.cmake
 file(GLOB _extension_specs CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/legacy/lm/extensions/*.json")
 list(APPEND _profile_lock_inputs ${_extension_specs}
   "${PROJECT_SOURCE_DIR}/legacy/tools/generate_compat.py"
+  "${PROJECT_SOURCE_DIR}/legacy/tools/cache_schema.json"
   "${PROJECT_SOURCE_DIR}/legacy/lm/adapters/sequence_state/qualification.h")
 if(INFINIOPS_ENABLE_NVIDIA)
   list(APPEND _profile_lock_inputs

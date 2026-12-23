@@ -634,6 +634,21 @@ class CompatibilityGenerationTests(unittest.TestCase):
         self.assertIn("class Foo", cleaned)
         self.assertNotIn("CacheKeyBuilder", cleaned)
 
+    def test_configuration_schema_projects_only_selected_types(self):
+        field = ["value", "ValueFrom", "exact"]
+        spec = {"tag": 11, "fields": [field]}
+        generated = "\n".join(compiler.configuration_code({"Probe"}, {
+            "Probe": spec, "Excluded": dict(spec, tag=12)}))
+        for expression in ("typeid(ProbeConfig)", "typed.value()",
+                           "make_shared<const ProbeConfig>", "ProbeConfig::ValueFrom(config)"):
+            self.assertIn(expression, generated)
+        self.assertNotIn("Excluded", generated)
+        with self.assertRaisesRegex(ValueError, "configuration declaration"):
+            compiler.configuration_code({"Probe"}, {"Probe": spec, "Other": spec})
+        with self.assertRaisesRegex(ValueError, "key encoding"):
+            compiler.configuration_code({"Probe"}, {
+                "Probe": dict(spec, fields=[["value", "ValueFrom", "invalid"]])})
+
     def test_fixed_53_generate_once_without_legacy_dispatch(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
         entries = mapped_entries()

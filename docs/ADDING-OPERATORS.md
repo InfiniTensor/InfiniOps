@@ -3,6 +3,23 @@
 公共声明归算子族，实现归平台包，共享测试归算子族。旧签名、数字 slot 和默认选路归
 `legacy/` 与发布配方。新实现由同一 Registry 选择成 Plan，由 provider 准备和执行。
 
+## 普通算子的默认写法
+
+参考 [Square](../examples/source_package/ops/arithmetic/square/impl_0001.cc)。继承
+`sdk::source::Implementation<Op, MyKernel>`，给出稳定的 `id` 和 `execute`。
+基类提供契约摘要、工厂、零工作区、默认不可捕获及契约范围内的支持判定。
+只支持连续张量等子集时再写 `supports`。准备几何信息时可提供接收
+`const Context &, const Args &, const Attrs &` 的构造函数，执行时从实参读取地址。
+只在有额外资源、状态或图能力时实现相应协议。
+
+同一工具链先用 PRIMARY 注册默认实现，其他实现用 VARIANT。默认共享测试会枚举
+注册的实现，各实现至少要实际算对一个正例。全部拒绝或仅收到预期负例都会报缺项。
+狭窄实现没有可命中的共同输入时，需要扩充一次公共数据。保留 `--provider ID` 定向诊断。
+新代码包含 `<infini/ops/contracts/all.h>` 可使用 `infini::ops::current::add`。
+同一算子和重载下取本 SDK 中最新声明，版本选择发生在生成时，不会根据输入切换精度。
+原 `functional` 名称、锁定契约与默认实现均保留，声明可见不等于当前设备有实现。
+生产安装可以指定 `-DINFINIOPS_INSTALL_TESTING=OFF` 排除测试工具、执行器头和用例。
+
 ## 接入时改哪些文件
 
 | 场景 | 最小改动 | 何时需要额外改动 |

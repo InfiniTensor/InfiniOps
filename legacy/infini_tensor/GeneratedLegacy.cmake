@@ -39,7 +39,8 @@ function(infiniops_prepare_infinitensor_legacy)
     ${_headers} "${_frozen}/public-inputs.json" "${_overrides}/public-inputs.json"
     ${_infinitensor_slot_manifests} ${_infinitensor_extra_dispatch_inputs} ${_infinitensor_extra_inventory_inputs}
     "${_inventory}" "${_dispatch_profile}" "${_shared_inventory}" "${_shared_dispatch_profile}"
-    "${_legacy}/tools/generate_compat.py" "${_legacy}/tools/generate_dispatch_compat.py")
+    "${_legacy}/tools/generate_compat.py" "${_legacy}/tools/generate_dispatch_compat.py"
+    "${_legacy}/tools/cache_schema.json")
 endfunction()
 
 function(infiniops_attach_infinitensor_generated_bridge target)

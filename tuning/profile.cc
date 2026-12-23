@@ -67,6 +67,8 @@ const Profile &profile() {
 }
 } // namespace
 
+bool tracing() { return profile().trace; }
+
 bool enabled() { return profile().trace || profile().data.has_value(); }
 
 void report(const char *action, const std::string &key, const std::string &id) {
@@ -95,10 +97,13 @@ const std::string *lookup(const tuning::DeviceTarget &target, const std::string 
   const auto found = p.data->records.find(key);
   if (found == p.data->records.end())
     return nullptr;
+  return &found->second;
+}
+
+bool qualified_id(const std::string &name) {
   for (const auto id : qualified)
-    if (found->second == id)
-      return &found->second;
-  return nullptr;
+    if (name == id) return true;
+  return false;
 }
 } // namespace infini::ops::selection
 

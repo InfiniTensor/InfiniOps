@@ -50,6 +50,17 @@ without Copy and skips the composed cases. The sampling probe uses legacy
 slot 16. Select one test per build directory because `cases.inc` belongs to
 that selection.
 
+With `nvidia/cuda/arange` selected, the [installed Arange probe](sdk/probes/nvidia_arange_graph.cc)
+checks default and explicit selection, stream and address rebinding, capture and replay.
+Use the SDK's C++ ABI and an isolated visible device.
+
+```sh
+c++ -std=c++17 tests/sdk/probes/nvidia_arange_graph.cc -I"$SDK/include" -I"$RT/include" \
+  -I"$CUDA_HOME/include" -L"$SDK/lib" -L"$RT/lib" -L"$CUDA_HOME/lib64" \
+  -linfiniops -linfinirt -lcudart -o "$BUILD/arange_graph"
+LD_LIBRARY_PATH="$SDK/lib:$RT/lib:$CUDA_HOME/lib64" "$BUILD/arange_graph"
+```
+
 The [Hygon pilot](platforms/hygon_pilot) has independent build modes.
 `PILOT_ROUTE_FIXTURE_ONLY=ON` runs the host inventory and frozen handle tests.
 `PILOT_INSTALLED_MIXED_GRAPH=ON` builds the DTK graph probe. The default

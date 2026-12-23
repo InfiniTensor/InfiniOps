@@ -16,7 +16,7 @@ from fixed_inputs import fixed_inputs
 
 
 def module(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, ROOT / "legacy/tools" / (name + ".py"))
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result

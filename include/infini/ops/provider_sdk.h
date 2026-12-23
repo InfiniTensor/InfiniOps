@@ -768,7 +768,15 @@ public:
       defaults_ = std::move(resolved);
       device_defaults_ = std::move(resolved_devices);
     }
-    registration_contracts_.clear();
+    // Keep only variant membership when a deployment selector is active.
+    if (selectors_.empty()) {
+      registration_contracts_.clear();
+    } else {
+      for (auto it = registration_contracts_.begin(); it != registration_contracts_.end();) {
+        if (it->second.variants.empty()) it = registration_contracts_.erase(it);
+        else ++it;
+      }
+    }
     frozen_ = true;
   }
   bool frozen() const { return frozen_; }
@@ -796,6 +804,13 @@ public:
   std::size_t registered_provider_count() const {
     require_frozen();
     return providers_.size() + fixed_catalogs_.size();
+  }
+  template<class Contract> bool is_tuning_variant(const std::string &id) const {
+    require_frozen();
+    const auto provider = providers_.find(id);
+    const auto contract = registration_contracts_.find(Contract::key);
+    return provider != providers_.end() && contract != registration_contracts_.end() &&
+           contract->second.is_variant(provider->second.get());
   }
   template <class Contract> std::vector<std::string> provider_ids() const {
     require_frozen();

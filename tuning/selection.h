@@ -16,7 +16,14 @@ inline char tag(sdk::Use use, bool capture) {
   throw std::invalid_argument("unknown preparation lifetime");
 }
 
+inline bool valid_id(const std::string &name) {
+  constexpr auto alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-";
+  return !name.empty() && name.size() <= 256 && name.find_first_not_of(alphabet) == std::string::npos;
+}
+
 INFINIOPS_INTERNAL bool enabled();
+INFINIOPS_INTERNAL bool tracing();
+INFINIOPS_INTERNAL bool qualified_id(const std::string &);
 INFINIOPS_INTERNAL const std::string *lookup(const tuning::DeviceTarget &, const std::string &,
                                             tuning::Scope &);
 INFINIOPS_INTERNAL bool recyclable(const std::string &);
@@ -49,13 +56,28 @@ void attach(sdk::Registry &registry, Device::Type device, bool capture_safe,
         if (key.size() > 16384) return std::nullopt;
         tuning::Scope scope;
         const auto *id = lookup(*target, key, scope);
-        if (!id) return std::nullopt;
+        // Enumeration only happens during offline discovery. A saved choice
+        // still passes the baseline, binding, workspace and capture guards.
+        const bool one_shot_or_guarded = use == sdk::Use::Immediate || capture.has_value();
+        // Explicitly qualified packages retain their existing rebind policy.
+        // An ordinary source variant may depend on an address alignment.
+        const auto eligible = [&](const std::string &name) {
+          return valid_id(name) && (qualified_id(name) ||
+                 (one_shot_or_guarded && reg.is_tuning_variant<Contract>(name)));
+        };
+        if (tracing() && !id) {
+          for (const auto &candidate : reg.provider_ids<Contract>(ctx.device.type()))
+            if (eligible(candidate) &&
+                reg.can_replace<Contract>(ctx, args, attrs, Policy{candidate}, one_shot_or_guarded))
+              report("candidate", key, candidate);
+        }
+        if (!id || !eligible(*id)) return std::nullopt;
         using Choice = tuning::PreparedChoice<Contract>;
         auto choice = std::make_unique<Choice>();
         // Projected objects pass their original capture flag and retain
         // their baseline. Standalone retained plans have no such fallback.
         const auto result = choice->bind(reg, ctx, args, attrs, scope, *id, recyclable(*id),
-                                         intent, *aliases, use == sdk::Use::Immediate || capture.has_value());
+                                         intent, *aliases, one_shot_or_guarded);
         if (result == Choice::Result::Miss) {
           report("unsupported", key, *id);
           return std::nullopt;

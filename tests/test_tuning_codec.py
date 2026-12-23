@@ -128,6 +128,9 @@ class RegionIdentity(unittest.TestCase):
                 self.assertNotIn("args." + field["name"], codec)
             scalar = dict(spec["invocation"][0], name="runtime_data")
             self.assertNotIn("args.runtime_data", generate(dict(spec, invocation=[scalar])))
+            for kind in ("float", "double", "std::optional<double>"):
+                live = dict(scalar, type=kind, default=0.25)
+                self.assertNotIn("args.runtime_data", generate(dict(spec, invocation=[live])))
             for invalid in (dict(scalar, extra=True), dict(scalar, type="std::vector<int64_t>"),
                             dict(scalar, default=1 << 64)):
                 with self.assertRaises(ValueError):

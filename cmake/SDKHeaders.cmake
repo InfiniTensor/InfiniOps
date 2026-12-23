@@ -1,7 +1,12 @@
 # Each module registers its headers once for installation and build verification.
 function(infiniops_install_headers root)
   set_property(TARGET infiniops APPEND PROPERTY INFINIOPS_HEADER_ROOTS "${root}")
-  install(DIRECTORY "${root}/" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  if(INFINIOPS_INSTALL_TESTING OR NOT DEFINED INFINIOPS_INSTALL_TESTING)
+    install(DIRECTORY "${root}/" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  else()
+    install(DIRECTORY "${root}/" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+      PATTERN "infini/ops/testing" EXCLUDE)
+  endif()
 endfunction()
 
 function(infiniops_seal_sdk)
@@ -13,6 +18,9 @@ function(infiniops_seal_sdk)
     file(GLOB_RECURSE _files RELATIVE "${_root}" LIST_DIRECTORIES FALSE CONFIGURE_DEPENDS "${_root}/*")
     list(APPEND _relative ${_files})
   endforeach()
+  if(NOT INFINIOPS_INSTALL_TESTING)
+    list(FILTER _relative EXCLUDE REGEX "^infini/ops/testing/")
+  endif()
   list(REMOVE_DUPLICATES _relative)
   list(SORT _relative)
   string(SHA256 _surface "${_relative}")

@@ -173,7 +173,7 @@ def prepare(native, declarations, lock, recipe_path, output, enabled, devices):
         files["native/cuda/nvidia/ops/copy/kernel.h"] = derive_nvidia(
             (native / NVIDIA).read_bytes()
         )
-        providers = Path(__file__).resolve().parents[1] / "providers"
+        providers = Path(__file__).resolve().parents[2] / "providers"
         files["copy/shared_metadata.h"] = (
             providers / "nvidia/cuda/copy/shared_metadata.h"
         ).read_bytes()

@@ -5,16 +5,11 @@
 #include <infini/ops/compat/registry.h>
 #include <new>
 
-namespace infini::ops {
-class Gemm;
-}
-
 namespace infini::ops::compat {
 template <class Contract> struct ContractTag {
   using type = Contract;
 };
 template <class Key> struct ExecutionFamily;
-struct SoftmaxOverload0;
 struct ConfigurationKey {
   bool known = false;
   // The four frozen Config types need at most 21 bytes. Keep hot Call keys
@@ -47,7 +42,7 @@ inline ConfigurationKey configuration_key(const Config &config);
 inline std::shared_ptr<const Config>
 configuration_snapshot(const Config &config);
 // The old float hash equates signed zero. These finite typed-config fields
-// retain that rule; Mul/RowL2 scalar keys deliberately keep their raw bits.
+// retain that rule. Declared bitwise scalar keys keep their raw bits.
 inline float legacy_config_float(float value) {
   return value == 0 ? 0.f : value;
 }
@@ -392,18 +387,17 @@ struct TupleContract<Tag, std::tuple<T...>, std::index_sequence<Ignored...>> {
   // This view is borrowed only for the synchronous prepare/execute call.
   // Plans retain Metadata and Configuration, never these argument references.
   using Values = std::tuple<T...>;
+  using InvocationOnly = std::index_sequence<Ignored...>;
   using Args = std::tuple<const T &...>;
   using Attrs = Configuration;
   using Metadata = typename Snapshot<Values>::Type;
   inline static constexpr const char *key = Tag::key;
   inline static constexpr const char *hash = Tag::hash;
   static Metadata metadata(const Args &args) {
-    return Snapshot<Values>::take_ignoring(args,
-                                           std::index_sequence<Ignored...>{});
+    return Snapshot<Values>::take_ignoring(args, InvocationOnly{});
   }
   static bool matches_metadata(const Args &args, const Metadata &stored) {
-    return Snapshot<Values>::matches_ignoring(
-        args, stored, std::index_sequence<Ignored...>{});
+    return Snapshot<Values>::matches_ignoring(args, stored, InvocationOnly{});
   }
   static Support validate(const Context &ctx, const Args &args,
                           const Attrs &attrs, bool) {
@@ -700,29 +694,48 @@ template <class Contract> struct LegacyPlanSubmit {
   }
 };
 
-// The attention GEMM and Softmax Calls cycle through the static KV lengths.
-// Hash their live arguments after a recent lookup miss. Bucket lookup still
-// compares all metadata and the configuration key before reusing an entry.
-struct AttentionCallCacheHash : sdk::detail::LivePlanCacheHash {
-  template <class Args>
+// Borrow all metadata while probing. Invocation-only arguments must hash
+// exactly like their default-initialized fields in the owning snapshot.
+// The cache still checks full metadata and the configuration on collisions.
+template <class Contract> struct LiveCallCacheHash : sdk::detail::LivePlanCacheHash {
+  using Args = typename Contract::Args;
   std::size_t hash_args(const Args &args, const ConfigurationKey &key) const {
-    auto seed = std::tuple_size_v<Args>;
-    std::apply([&](const auto &...value) {
-      (sdk::cache_hash_combine(seed, argument_hash(value)), ...);
-    }, args);
+    auto seed = hash_tuple(args, std::make_index_sequence<std::tuple_size_v<Args>>{});
     sdk::cache_hash_combine(seed, key.cache_hash());
     return seed;
   }
 
 private:
+  template <std::size_t... I>
+  static std::size_t hash_tuple(const Args &args, std::index_sequence<I...>) {
+    std::size_t seed = sizeof...(I);
+    (sdk::cache_hash_combine(seed, hash_one<I>(args, typename Contract::InvocationOnly{})), ...);
+    return seed;
+  }
+  template <std::size_t I, std::size_t... Ignored>
+  static std::size_t hash_one(const Args &args, std::index_sequence<Ignored...>) {
+    if constexpr (((I == Ignored) || ...)) {
+      using Stored = std::tuple_element_t<I, typename Contract::Metadata>;
+      return sdk::CacheHash<Stored>::get(Stored{});
+    } else {
+      return argument_hash(std::get<I>(args));
+    }
+  }
   template <class T> static std::size_t argument_hash(const T &value) {
-    static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>,
-                  "live hash requires a scalar, optional, or Tensor");
     using Stored = typename Snapshot<T>::Type;
-    return sdk::CacheHash<Stored>::get(Snapshot<T>::take(value));
+    if constexpr (std::is_same_v<T, Stored>)
+      return sdk::CacheHash<Stored>::get(value);
+    else
+      return sdk::CacheHash<Stored>::get(Snapshot<T>::take(value));
   }
   static std::size_t argument_hash(const Tensor &value) {
     return TensorSnapshot::hash_view(value);
+  }
+  template <class T> static std::size_t argument_hash(const std::vector<T> &values) {
+    std::size_t seed = values.size();
+    for (const auto &value : values)
+      sdk::cache_hash_combine(seed, argument_hash(value));
+    return seed;
   }
   template <class T> static std::size_t argument_hash(const std::optional<T> &value) {
     std::size_t seed = value.has_value();
@@ -763,13 +776,8 @@ void call(const Handle &handle, const Config &config,
     auto plan = prepare();
     submit(plan, ctx, args);
   } else {
-    using Key = typename Contract::OperatorKey;
-    constexpr bool attention_lookup =
-        (std::is_same_v<Key, Gemm> && std::tuple_size_v<typename Contract::Args> == 8) ||
-        std::is_same_v<Contract, SoftmaxOverload0>;
-    using Hasher = std::conditional_t<attention_lookup, AttentionCallCacheHash,
-        sdk::PlanCacheHasher<typename Contract::Metadata, ConfigurationKey>>;
-    sdk::cached_call<Contract>(registry, ctx, args, key, prepare, Hasher{}, submit);
+    sdk::cached_call<Contract>(registry, ctx, args, key, prepare,
+                               LiveCallCacheHash<Contract>{}, submit);
   }
 }
 template <class Key, class Contract>

@@ -173,7 +173,7 @@ class ProviderPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid device_defaults"):
                 generate([policy])
 
-    def test_generated_coverage_targets_requested_device_and_retains_cpu(self):
+    def test_recipe_forces_only_assigned_cases_and_discovery_handles_the_rest(self):
         spec = importlib.util.spec_from_file_location("selection", ROOT / "tests/required_suites.py")
         selection = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(selection)
@@ -189,15 +189,23 @@ class ProviderPackageTests(unittest.TestCase):
             (output / "contract-index.json").write_text(json.dumps({"contracts": records}))
             required = ["nvidia=linear_algebra/gemm", "nvidia=loss/mse"]
             cases = list(selection.selections(output, required))
-            self.assertEqual(sum(x.startswith("cpu=infini.add@") for x in cases), 2)
+            self.assertFalse(any(x.startswith("cpu=") for x in cases))
             self.assertEqual(sum(x.startswith("nvidia=infini.gemm@") for x in cases), 3)
-            self.assertEqual(len(cases), 6)
+            self.assertEqual(len(cases), 4)
             self.assertIn("nvidia=infini.mse@1:Tensor.out/sum", cases)
             both = list(selection.selections(output, required + ["cpu=linear_algebra/gemm"]))
-            self.assertEqual(len(both), 9)
+            self.assertEqual(len(both), 7)
+            portable = output / "suites/fill_from_tensor.json"
+            old = portable.read_text()
+            case = json.loads(old)
+            case.pop("external_driver")
+            case["component"] = {"format": "tensor_cases"}
+            portable.write_text(json.dumps(case))
+            self.assertEqual(list(selection.selections(output, required)), cases)
+            portable.write_text(old)
             # An explicit external case reaches the runner, where absence of its adapter fails.
             self.assertEqual(len(list(selection.selections(output, ["cambricon=creation/fill_from_tensor"]))),
-                             len(cases) + len(suite["cases"]))
+                             len(suite["cases"]))
             with self.assertRaisesRegex(ValueError, "invalid required"):
                 list(selection.selections(output, ["nvidia=missing"]))
 

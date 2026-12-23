@@ -106,9 +106,11 @@ public:
     auto plan = registry.try_prepare_preferred<Contract>(ctx, args, attrs,
         [&](const auto &) { return &preference; }, allow_limited);
     if (!plan) return Result::Miss;
-    if (plan->provider_id() != id || plan->workspace_size_in_bytes() ||
-        (scope.mode == ExecutionMode::DeviceGraph && !plan->capture_safe()))
+    if (plan->provider_id() != id)
       throw std::logic_error("tuning provider broke its qualification");
+    if (plan->workspace_size_in_bytes() ||
+        (scope.mode == ExecutionMode::DeviceGraph && !plan->capture_safe()))
+      return Result::Miss;
     // Aliasing partitions decisions and idle leases. A live Plan is already
     // bound to an implementation. Its combined baseline + candidate supports
     // guard checks every new address, including legal changes in aliasing.

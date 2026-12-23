@@ -1,0 +1,23 @@
+{
+  "configurations": {
+    "Gemm": {
+      "tag": 1,
+      "fields": [["fp32_precision", "PrecisionFrom", "integer"]]
+    },
+    "FlashAttnWithKvcache": {
+      "tag": 2,
+      "fields": [["logical_kv_upper_bound", "BoundFrom", "exact"]]
+    },
+    "TopkSoftmax": {
+      "tag": 3,
+      "fields": [["softcap", "SoftcapFrom", "float"], ["min_sum", "MinSumFrom", "float"]]
+    }
+  },
+  "invocation": {
+    "TopKTopPSamplingFromLogits": ["seed", "offset"]
+  },
+  "bitwise": {
+    "Mul": {"other": "double"},
+    "RowL2Normalize": {"eps": "double"}
+  }
+}

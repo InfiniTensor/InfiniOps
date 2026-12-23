@@ -5,7 +5,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from generate_contracts import attribute_literal, canonical_contract, read_contract
+from generate_contracts import INVOCATION_TYPES, attribute_literal, canonical_contract, read_contract
 
 SCALARS = {"float", "double", "bool", "int", "int64_t"}
 ATTRIBUTES = SCALARS | {f"std::optional<{kind}>" for kind in SCALARS} | {
@@ -31,7 +31,7 @@ def generate(spec):
             raise ValueError("invalid invocation schema")
         for field in fields:
             if (not isinstance(field, dict) or set(field) != {"name", "type", "default"}
-                    or field["type"] not in ("int64_t", "std::optional<int64_t>")):
+                    or not isinstance(field["type"], str) or field["type"] not in INVOCATION_TYPES):
                 raise ValueError("unsupported tuning invocation schema")
             identifier(field["name"])
             attribute_literal(field["type"], field["default"])

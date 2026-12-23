@@ -2,6 +2,28 @@
 
 同一份 InfiniLM 源码通过原构建脚本重编。调用方继续使用 DefaultConfig、Call、CanMake、Make 和算子对象。产品默认关闭此实验功能。旧接口覆盖与可替换实现的范围分别管理。当前试验涉及 NVIDIA 的归一化、融合归一化和循环状态，沐曦和海光的归一化与融合归一化，寒武纪的融合归一化及昇腾的门控激活。具体资格取决于构建配方、语义映射及实测结果。未覆盖的调用保留原配方。参见[统一选择的目标与现状](UNIFIED-SELECTION.md)。仅启用构建选项不会自动生成调优表。
 
+## 单机部署
+
+开启 `INFINIOPS_ENABLE_TUNING` 后，可直接使用安装目录的 `share/InfiniOps/tools/tuning/deploy.py`。
+普通实现树上的 VARIANT 自动参加即时调用候选筛选，显式指定的实现优先。
+保留计划的替换需要通过重绑约束。零工作区或捕获要求不满足时，在提交前保留默认路径。
+
+```sh
+python "$tool" tune --dir "$deployment" -- ./benchmark
+python "$tool" run --dir "$deployment" -- ./application
+python "$tool" clear --dir "$deployment"
+```
+
+benchmark 在最后一行打印 JSON，例如 `{"result":"output-checked","elapsed_ns":31234}`。
+每次都应校验全部输出，失败时退出非零。result 取确定的校验摘要。
+elapsed_ns 用同步完成的真实业务窗口。即时调用包含准备，重复使用计划的稳态窗口单独测，
+图重放计时应覆盖实际更新与重放。调优工具通过独立进程验证命中，再针对每个键做 ABBA，
+最后复验组合结果并做一次独立 ABBA，仅安装更快的决策。不要把短测当作正式性能保证。
+每次只调一台机器、一种设备环境和一种模式。图资格使用 `--mode graph`，调优与运行使用同一选项。
+默认目录为用户缓存目录下的 infiniops。更换工具链、设备、配置或模型配方后清空并重新调优，
+已经启动的进程需要重启。校验值由启动工具读取本地表后生成，仅用于检查读取一致性。
+缓存目录由部署所有者维护。手工管理受信任的外部表仍可使用下文接口。
+
 ## 使用方法
 
 调优构建要求 CMake 3.19 或更高版本。以下示例以 NVIDIA 为例，在原有固定 SDK 的 CMake 参数基础上添加选项。保留原 ABI、RT、工具链和第三方依赖锁。默认使用静态 OpenSSL Crypto。已有配方也可通过 `INFINIOPS_TUNING_CRYPTO_LIBRARY` 显式提供绝对库路径，使用动态库时需验证实际加载的依赖。

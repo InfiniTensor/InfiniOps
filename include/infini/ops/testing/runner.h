@@ -101,6 +101,52 @@ private:
   std::vector<std::shared_ptr<void>> retained_;
 };
 struct NotQualified : std::runtime_error { using std::runtime_error::runtime_error; };
+// SDKs built on an older RT can still compile a catalog containing unselected
+// boolean cases. A selected case must use a real boolean dtype.
+template <class DType = DataType>
+DType boolean_case_dtype() {
+  if constexpr (infini::ops::detail::HasBoolDType<DType>::value) return DType::kBool;
+  throw std::runtime_error("boolean dtype unavailable in this runtime");
+}
+
+// Flat and tensor fixtures share dispatch and rejection semantics. Only the
+// normal user API call varies with a contract's public function signature.
+template <class Contract, class DefaultCall>
+void run_contract_case(const sdk::Registry &registry, Session &session, const RunnerOptions &options,
+                       const typename Contract::Args &args, const typename Contract::Attrs &attrs,
+                       DefaultCall call_default, bool rejection = false) {
+  auto ctx = session.context();
+  const auto providers = registry.provider_ids<Contract>(ctx.device.type());
+  if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
+  if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
+    throw std::runtime_error("provider_missing: " + options.provider);
+  const Policy policy{options.provider};
+  if (rejection) {
+    if (Contract::validate(ctx, args, attrs, false)) throw std::runtime_error("unexpected rejection stage");
+    if (registry.can_prepare<Contract>(ctx, args, attrs, policy))
+      throw std::runtime_error("expected support query rejection");
+    try {
+      (void)registry.prepare<Contract>(ctx, args, attrs, policy);
+    } catch (const std::invalid_argument &) { return; }
+    throw std::runtime_error("expected prepare rejection");
+  }
+  if (!options.explicit_provider && !options.provider.empty()) {
+    auto qualified = registry.can_prepare<Contract>(ctx, args, attrs, policy);
+    if (!qualified) throw NotQualified(qualified.reason);
+  }
+  try {
+    if (options.functional_default) {
+      session.record_provider("policy_default");
+      call_default(ctx);
+    } else {
+      auto plan = registry.prepare<Contract>(ctx, args, attrs, policy);
+      session.record_provider(plan.provider_id());
+      plan.call(ctx, args);
+    }
+  } catch (const std::invalid_argument &error) {
+    throw std::runtime_error(std::string("domain_rejected: ") + error.what());
+  }
+}
 using SessionFactory = std::unique_ptr<Session> (*)(int);
 struct RunnerDescriptor {
   const char *id;

@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples/source_package"
@@ -88,6 +89,16 @@ def check(work, rt, tuning, crypto):
     invoke("example.cpu.square.contiguous", "guard", fail=True)
     assert "DEVELOPMENT_PASS" in run(runner, "--device", "cpu")
 
+    # An unexercised variant must fail even while the primary passes every case.
+    variant = source / dest
+    original = variant.read_bytes()
+    variant.write_bytes(original.replace(b"return args.input.IsContiguous()", b"return false && args.input.IsContiguous()"))
+    rebuild()
+    missed = run(runner, "--device", "cpu", fail=True)
+    assert "required_provider_not_executed" in missed and "example.cpu.square.contiguous" in missed, missed
+    variant.write_bytes(original)
+    assert rebuild() == second
+
     # Leaving files in the tree must not affect products that did not opt in.
     run("cmake", "-S", source, "-B", frozen, *options)
     for name, data in frozen_files.items():
@@ -156,7 +167,17 @@ def check(work, rt, tuning, crypto):
         for name in ("avg_pool2d", "max_pool2d"):
             assert assembly.count(f"register_cpu_native_{name}(registry);") == 1, assembly
     run("cmake", "--build", out)
-    run(out / ("probe.exe" if os.name == "nt" else "probe"))
+    probe = out / ("probe.exe" if os.name == "nt" else "probe")
+    run(probe)
+    if tuning:
+        driver = [sys.executable, "-B", sdk / "share/InfiniOps/tools/tuning/deploy.py"]
+        cache = work / "deployment"
+        command = ["--dir", cache, "--", probe, "decision"]
+        assert json.loads(run(*driver, "run", *command))["elapsed_ns"] == 2
+        assert "installed 1" in run(*driver, "tune", *command)
+        assert json.loads(run(*driver, "run", *command))["elapsed_ns"] == 1
+        run(*driver, "clear", "--dir", cache)
+        assert json.loads(run(*driver, "run", *command))["elapsed_ns"] == 2
     installed = run(out / ("installed_cases.exe" if os.name == "nt" else "installed_cases"),
                     "--device", "cpu")
     def records(log):

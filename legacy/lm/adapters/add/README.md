@@ -4,7 +4,7 @@
 
 `INFINIOPS_LM_BORROWED_ADD` 默认 ON；OFF 在配置时恢复两个原始具体类型。两者不会同时注册，其他 62 个 native provider 保持原注册代码。CPU-only 构建只有原 13 个 native provider。
 
-`tools/prepare_native_add.py` 根据 `recipe.json`、原 source manifest 和固定 source lock 验证四个 native Add 输入及公共 base/Add 输入。仅对 build 目录内的副本执行固定次数的类型/形参变换；输入 hash 或匹配次数变化立即拒绝。原 192 个 native 输入、CPU OpenMP Compute 计算体、CUDA 提交体和 kernel.cuh 均不修改。非模板 CPU 类避免 GCC 8 泛型 lambda 隐式 this 捕获缺陷，执行类型仍是同一个借用代理，计算体无任何改写。
+`legacy/tools/prepare_native_add.py` 根据 `recipe.json`、原 source manifest 和固定 source lock 验证四个 native Add 输入及公共 base/Add 输入。仅对 build 目录内的副本执行固定次数的类型/形参变换；输入 hash 或匹配次数变化立即拒绝。原 192 个 native 输入、CPU OpenMP Compute 计算体、CUDA 提交体和 kernel.cuh 均不修改。非模板 CPU 类避免 GCC 8 泛型 lambda 隐式 this 捕获缺陷，执行类型仍是同一个借用代理，计算体无任何改写。
 
 原构造器仍接收拥有元数据的 Tensor，base/Add 保存完整 shape/stride/dtype，CUDA 构造器仍拥有设备元数据 buffer。`BorrowedTensor` 只在同步主机提交表达式中借用现存 TensorView；禁止从临时 Tensor 构造。原 Compute/OpenMP 完成后才返回，CUDA 仅收到数据和设备元数据指针，不收到主机代理。没有任何准备对象保存该代理。
 

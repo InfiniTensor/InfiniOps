@@ -13,7 +13,7 @@ from fixed_inputs import fixed_inputs
 
 
 def module(name):
-    tools = ROOT / ("legacy/tools" if name == "generate_native_registration" else "tools")
+    tools = ROOT / "legacy/tools"
     spec = importlib.util.spec_from_file_location(name, tools / (name + ".py"))
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)

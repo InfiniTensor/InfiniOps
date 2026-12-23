@@ -5,7 +5,7 @@ No values/goldens live here; all typed calls still use Registry.prepare/Plan.cal
 import hashlib
 import copy
 import json
-from generate_contracts import write_changed
+from generate_contracts import cpp_enum, write_changed
 
 
 # These exact legacy components have known storage semantics. A new/custom
@@ -71,14 +71,16 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
     for key, cases in merged.items():
         spec = specs[key]
         component = components[key]
-        portable = component == {"format": "tensor_cases"}
+        # The original generic tensor driver used this same fixture schema.
+        # Other external drivers own additional semantics and stay opt-in.
+        portable = (component == {"format": "tensor_cases"} or
+                    external_drivers.get(key) == "cuda_style.tensor")
         if portable:
             component = None
         for case in cases:
-            # External drivers own additional semantics and must opt in explicitly.
             component_key = tuple(component.get(k) for k in ("header", "fixture", "runner", "context_setup")) if component else None
             known = component is None or component_key in (STANDARD_TENSOR_CASES if component.get("format", "flat") == "tensor_cases" else STANDARD_FLAT)
-            unsupported = key in external_drivers or not known
+            unsupported = (key in external_drivers and not portable) or not known
             case_hashes[key + '/' + case['name']] = canonical_case_hash(key, case)
             contract_keys[key + '/' + case['name']] = key
             if portable and case.get("expect_reject"):
@@ -109,8 +111,14 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
         text += 'using namespace infini::ops;\n'
         for fn, case_id, fmt, body, device, legacy_header in chunk:
             invoke = ('[](const sdk::Registry& registry, testing::Session& session, const testing::RunnerOptions& options) {\n' + body + '\n}') if body else '{}'
-            cls = next(spec['cpp_name'] for spec in specs.values() if spec['functional_name'] == fn)
-            provider_query = ('[](const sdk::Registry& registry, Device::Type device) { return registry.provider_ids<contracts::' + cls + '>(device); }') if body else '{}'
+            spec = specs[contract_keys[case_id]]
+            cls = spec['cpp_name']
+            guard = ""
+            if spec["devices"] != ["any"]:
+                excluded = " && ".join(f"device != Device::Type::{cpp_enum(d)}" for d in spec["devices"])
+                guard = f"if ({excluded}) return std::vector<std::string>{{}}; "
+            provider_query = ('[](const sdk::Registry& registry, Device::Type device) { ' + guard +
+                              'return registry.provider_ids<contracts::' + cls + '>(device); }') if body else '{}'
             text += 'cases.push_back({' + json.dumps(case_id) + ', ' + json.dumps(fmt) + ', ' + invoke + ', ' + json.dumps(device) + ', ' + json.dumps(case_hashes[case_id]) + ', ' + provider_query + ', ' + ('false' if fmt == 'external_driver' else 'true') + ', ' + json.dumps(contract_keys[case_id]) + ', ' + json.dumps(case_id in rejections) + '});\n'
         text += '}\n'
         path = directory / (name + '.cc')

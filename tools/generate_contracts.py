@@ -43,39 +43,44 @@ ATTRIBUTE_TYPES = {
 }
 
 
-def functional_args_overloads(cls, fn):
+INVOCATION_TYPES = {"bool", "int", "int64_t", "float", "double",
+                    "std::optional<int64_t>", "std::optional<double>"}
+
+
+def functional_args_overloads(cls, fn, contract):
     """Named tensor bundles avoid long positional calls without new dispatch."""
-    return f'''using {cls}Args = contracts::{cls}::Args;
+    return f'''using {cls}Args = contracts::{contract}::Args;
 inline Support can_prepare_{fn}(const Context& ctx, const {cls}Args& args,
                                 {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  return sdk::global_registry().can_prepare<contracts::{cls}>(ctx, args, attrs, policy);
+  return sdk::global_registry().can_prepare<contracts::{contract}>(ctx, args, attrs, policy);
 }}
 inline {cls}Plan prepare_{fn}_args(const Context& ctx, const {cls}Args& args,
                               {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  return sdk::global_registry().prepare<contracts::{cls}>(ctx, args, attrs, policy);
+  return sdk::global_registry().prepare<contracts::{contract}>(ctx, args, attrs, policy);
 }}
 inline void {fn}_args(const Context& ctx, const {cls}Args& args,
                  {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = sdk::global_registry().prepare_for<contracts::{cls}>(ctx, args, attrs, sdk::Use::Immediate, policy);
+  auto plan = sdk::global_registry().prepare_for<contracts::{contract}>(ctx, args, attrs, sdk::Use::Immediate, policy);
   plan.call(ctx, args);
 }}
 '''
 
 
-def functional_interface(cls, fn, params, names):
-    return f'''namespace infini::ops::functional {{
-using {cls}Attrs = contracts::{cls}::Attrs;
-using {cls}Plan = sdk::Plan<contracts::{cls}>;
-{functional_args_overloads(cls, fn)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
+def functional_interface(cls, fn, params, names, *, namespace="functional", contract=None):
+    contract = contract or cls
+    return f'''namespace infini::ops::{namespace} {{
+using {cls}Attrs = contracts::{contract}::Attrs;
+using {cls}Plan = sdk::Plan<contracts::{contract}>;
+{functional_args_overloads(cls, fn, contract)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
                               {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  return sdk::global_registry().prepare<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, policy);
+  return sdk::global_registry().prepare<contracts::{contract}>(ctx, {{{", ".join(names)}}}, attrs, policy);
 }}
 inline void {fn}(const Context& ctx, {params},
                  {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = sdk::global_registry().prepare_for<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, sdk::Use::Immediate, policy);
+  auto plan = sdk::global_registry().prepare_for<contracts::{contract}>(ctx, {{{", ".join(names)}}}, attrs, sdk::Use::Immediate, policy);
   plan.call(ctx, {{{", ".join(names)}}});
 }}
-}} // namespace infini::ops::functional
+}} // namespace infini::ops::{namespace}
 '''
 
 
@@ -122,6 +127,10 @@ def tensor_cpp_type(tensor):
     return "std::optional<Tensor>" if tensor.get("optional", False) else "Tensor"
 
 
+RESERVED = set(
+        "alignas alignof and and_eq asm auto bitand bitor bool break case catch char char16_t char32_t class compl const constexpr const_cast continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq all".split()
+    )
+
 def read_contract(path):
     spec = read_json(path)
     expected = {
@@ -159,8 +168,7 @@ def read_contract(path):
     for field in invocation:
         if (not isinstance(field, dict) or set(field) != {"name", "type", "default"}
             or not isinstance(field["type"], str)
-            or field["type"] not in {"bool", "int", "int64_t", "float", "double",
-                                     "std::optional<int64_t>", "std::optional<double>"}):
+            or field["type"] not in INVOCATION_TYPES):
             raise ValueError("unsupported invocation scalar")
         attribute_literal(field["type"], field["default"])
     if (
@@ -244,9 +252,6 @@ def read_contract(path):
         or [x["access"] for x in spec["tensors"]] != ["read", "read", "write"]
     ):
         raise ValueError("contract uses a rule or type outside the supported subset")
-    reserved = set(
-        "alignas alignof and and_eq asm auto bitand bitor bool break case catch char char16_t char32_t class compl const constexpr const_cast continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq all".split()
-    )
     names = [
         spec["cpp_name"],
         spec["functional_name"],
@@ -257,7 +262,7 @@ def read_contract(path):
     if any(
         not isinstance(name, str)
         or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name)
-        or name in reserved
+        or name in RESERVED
         for name in names
     ):
         raise ValueError("invalid or reserved C++ identifier")
@@ -303,52 +308,14 @@ def emit(spec, source_name, output):
     canonical = canonical_contract(spec)
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     cls, fn = spec["cpp_name"], spec["functional_name"]
-    names = [x["name"] for x in spec["tensors"]]
-    if isinstance(spec["rule"], dict):
-        emit_extension(spec, source_name, output, digest)
-        return
-    first, second, out = names
-    attr = spec["attributes"][0] if spec["attributes"] else None
-    fields = f"double {attr['name']} = {float(attr['default'])!r};" if attr else ""
-    equals = f"{attr['name']} == rhs.{attr['name']}" if attr else "true"
-    rhs = "rhs" if attr else "/*rhs*/"
-    scalar = f"attrs.{attr['name']}" if attr else "1.0"
-    attrs_param = "attrs" if attr else "/*attrs*/"
-    params = ", ".join(f"Tensor {name}" for name in names)
-    metadata = ", ".join(f"TensorMetadata(args.{name})" for name in names)
-    text = f'''// Generated from {source_name}; do not edit. Contract SHA256: {digest}
-#pragma once
-#include <infini/ops/provider_sdk.h>
-namespace infini::ops::contracts {{
-struct {cls} {{
-  inline static constexpr const char* id = {json.dumps(spec["id"])};
-  inline static constexpr const char* overload = {json.dumps(spec["overload"])};
-  inline static constexpr unsigned version = {spec["version"]};
-  inline static constexpr const char* key = {json.dumps(contract_key(spec))};
-  inline static constexpr const char* hash = "{digest}";
-  struct Attrs {{
-    {fields}
-    bool operator==(const Attrs& {rhs}) const {{ return {equals}; }}
-  }};
-  struct Args {{ {" ".join(f"Tensor {name};" for name in names)} }};
-  using Metadata = std::array<TensorMetadata, 3>;
-  static Metadata metadata(const Args& args) {{ return {{{metadata}}}; }}
-  static Support validate(const Context& ctx, const Args& args,
-                          const Attrs& {attrs_param}, bool execution) {{
-    return detail::validate_binary_broadcast_f32(ctx, args.{first}, args.{second},
-                                                args.{out}, {scalar}, execution);
-  }}
-}};
-}} // namespace infini::ops::contracts
-{functional_interface(cls, fn, params, names)}'''
-    write_changed(output / f"{fn}.h", text)
-    write_changed(output / f"{fn}.contract.json", canonical + "\n")
-
-
-def emit_extension(spec, source_name, output, digest):
-    """No operator-name dispatch: a typed rule owns its pure validation."""
-    cls, fn = spec["cpp_name"], spec["functional_name"]
     names = [t["name"] for t in spec["tensors"]]
+    # Only the frozen shorthand uses the original by-value function ABI.
+    # Keep the wire declaration intact for its digest and installed manifest.
+    compact = isinstance(spec["rule"], str)
+    rule = spec["rule"] if not compact else {
+        "header": "infini/ops/rules/binary_broadcast.h",
+        "symbol": "infini::ops::rules::binary_broadcast", "version": 1,
+    }
     invocation = spec.get("invocation", [])
     fields = "\n    ".join(
         f"{a['type']} {a['name']} = {attribute_literal(a['type'], a['default'])};"
@@ -375,6 +342,8 @@ def emit_extension(spec, source_name, output, digest):
     has_list = any(t.get("list", False) for t in spec["tensors"])
     composite_metadata = has_optional or has_list
     params = ", ".join(f"const {tensor_cpp_type(t)}& {t['name']}" for t in spec["tensors"])
+    if compact:
+        params = ", ".join(f"Tensor {name}" for name in names)
     metadata_fields, metadata_values, metadata_matches, tensor_pointers = [], [], [], []
     for i, tensor in enumerate(spec["tensors"]):
         name = tensor["name"]
@@ -455,6 +424,9 @@ def emit_extension(spec, source_name, output, digest):
       return Support::Yes();
     }};
 ''' + "\n".join(checks)
+    if compact:
+        # The original rule provides its own ordered diagnostics.
+        devices, validation = "true", ""
     alias = "false" if spec["output_aliasing"] == "disjoint" else "true"
     policy = {"disjoint": "Disjoint", "disjoint_or_exact_input": "ExactInput",
               "overlap_with_input_snapshot": "SnapshotInput"}[spec["output_aliasing"]]
@@ -462,15 +434,15 @@ def emit_extension(spec, source_name, output, digest):
 #pragma once
 #include <infini/ops/provider_sdk.h>
 #include <infini/ops/detail/rule_traits.h>
-{equality_header}{list_header}{dtype_header}#include <{spec["rule"]["header"]}>
+{equality_header}{list_header}{dtype_header}#include <{rule["header"]}>
 namespace infini::ops::contracts {{
 struct {cls} {{
   inline static constexpr const char* id = {json.dumps(spec["id"])};
   inline static constexpr const char* overload = {json.dumps(spec["overload"])};
   inline static constexpr unsigned version = {spec["version"]};
-  inline static constexpr unsigned rule_version = {spec["rule"]["version"]};
+  inline static constexpr unsigned rule_version = {rule["version"]};
 private:
-  template<class T> static auto traits_for(T tag) -> decltype({spec["rule"]["symbol"]}<{spec["rule"]["version"]}>(tag));
+  template<class T> static auto traits_for(T tag) -> decltype({rule["symbol"]}<{rule["version"]}>(tag));
   static ::infini::ops::detail::RuleTraits traits_for(...);
 public:
   using RuleTraits = decltype(traits_for(::infini::ops::detail::RuleQuery{{}}));
@@ -493,14 +465,13 @@ public:
                           const Attrs& attrs, bool execution) {{
     if (!({devices})) return Support::No("device outside public contract");
 {validation}
-    return {spec["rule"]["symbol"]}<{spec["rule"]["version"]}>(ctx, args, attrs, execution,
+    return {rule["symbol"]}<{rule["version"]}>(ctx, args, attrs, execution,
                                                      permits_exact_input_alias);
   }}
 }};
 }} // namespace infini::ops::contracts
 {functional_interface(cls, fn, params, names)}'''
     write_changed(output / f"{fn}.h", text)
-    canonical = canonical_contract(spec)
     write_changed(output / f"{fn}.contract.json", canonical + "\n")
 
 
@@ -508,6 +479,43 @@ def generate(path, output):
     spec = read_contract(path)
     emit(spec, Path(path).name, Path(output))
     return spec
+
+
+def exported_symbols(name, cls):
+    return (f"{cls}Args", f"{cls}Attrs", f"{cls}Plan", name, f"{name}_args",
+            f"can_prepare_{name}", f"prepare_{name}", f"prepare_{name}_args")
+
+
+def current_interface(specs):
+    """Expose one spelling per wire overload. Never join unrelated overloads."""
+    families = {}
+    for spec in specs:
+        families.setdefault((spec["id"], spec["overload"]), []).append(spec)
+    exports = []
+    claimed = {symbol for s in specs
+               for symbol in exported_symbols(s["functional_name"], s["cpp_name"])}
+    for _, versions in sorted(families.items()):
+        base = min(versions, key=lambda s: s["version"])
+        latest = max(versions, key=lambda s: s["version"])
+        name, cls = base["functional_name"], base["cpp_name"]
+        # A cropped SDK may contain just the versioned spelling. The
+        # unversioned spelling must not shadow a distinct overload or type.
+        suffix, tag = f"_v{base['version']}", f"V{base['version']}"
+        if base["version"] > 1 and name.endswith(suffix) and cls.endswith(tag):
+            stem, short = name[:-len(suffix)], cls[:-len(tag)]
+            if (stem and short and stem not in RESERVED and claimed.isdisjoint(exported_symbols(stem, short))
+                    and base["id"].split(".")[-1] == stem):
+                name, cls = stem, short
+                claimed.update(exported_symbols(name, cls))
+        if base is latest and name == base["functional_name"]:
+            exports.extend(f"namespace infini::ops::current {{ using functional::{symbol}; }}\n"
+                           for symbol in exported_symbols(name, cls))
+        else:
+            ts = latest["tensors"]
+            params = ", ".join(f"const {tensor_cpp_type(t)}& {t['name']}" for t in ts)
+            exports.append(functional_interface(cls, name, params, [t["name"] for t in ts],
+                                                namespace="current", contract=latest["cpp_name"]))
+    return "".join(exports)
 
 
 def load_catalog(paths):
@@ -523,9 +531,7 @@ def load_catalog(paths):
     for spec in specs:
         name = spec["functional_name"]
         cls = spec["cpp_name"]
-        for entrypoint in (f"{cls}Args", f"{cls}Attrs", f"{cls}Plan",
-                           name, f"{name}_args", f"can_prepare_{name}",
-                           f"prepare_{name}", f"prepare_{name}_args"):
+        for entrypoint in exported_symbols(name, cls):
             if entrypoint in entrypoints:
                 raise ValueError(f"duplicate generated functional entry point: {entrypoint}")
             entrypoints.add(entrypoint)
@@ -595,7 +601,7 @@ def generate_catalog(paths, output, defaults, catalog_source, previous_catalog=N
     write_changed(
         output / "all.h",
         "#pragma once\n"
-        + "".join(f"#include <infini/ops/contracts/{name}.h>\n" for name in names),
+        + "".join(f"#include <infini/ops/contracts/{name}.h>\n" for name in names) + current_interface(specs),
     )
     lines = "\n".join(
         f"  registry.set_default({json.dumps(key)}, {json.dumps(provider)});"

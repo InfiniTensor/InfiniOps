@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/arange.h>
+#include "../common/checked_context.cuh"
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <cstdint>
@@ -45,17 +46,20 @@ void register_arange(sdk::Registry &registry) {
   registry.add<Contract>({
       id, Contract::hash,
       [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
-        int current = -1;
-        if (ctx.device.type() != device || args.out.device() != ctx.device || !args.out.IsContiguous() ||
-            cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index())
+        if (ctx.device.type() != device || args.out.device() != ctx.device || !args.out.IsContiguous())
           return Support::No("NVIDIA Arange requires a contiguous vector on the active device");
-        if (ctx.stream) {
-          int stream_device = -1;
-          if (cudaStreamGetDevice(static_cast<cudaStream_t>(ctx.stream), &stream_device) != cudaSuccess ||
-              stream_device != current)
-            return Support::No("NVIDIA Arange requires a stream on the active device");
+        // A default-stream query can precede creation of the CUDA context.
+        const auto stream = static_cast<cudaStream_t>(ctx.stream);
+        if (!stream || stream == cudaStreamLegacy || stream == cudaStreamPerThread) {
+          int current = -1;
+          if (cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index())
+            return Support::No("NVIDIA Arange requires a contiguous vector on the active device");
+          return Support::Yes();
         }
-        return Support::Yes();
+        // Validation runs again during capture. Query the stream's owner
+        // without invalidating capture, even for two contexts on one device.
+        CUcontext owner = nullptr;
+        return nvidia::checked_context(ctx, owner);
       },
       [](const Context &, const Contract::Args &, const Contract::Attrs &) {
         return std::make_unique<ArangePlan>();

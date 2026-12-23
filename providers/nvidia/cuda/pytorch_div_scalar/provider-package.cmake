@@ -13,4 +13,4 @@ if(DEFINED _resolved_package_roots)
 endif()
 infiniops_add_provider_package(NAME nvidia_cuda_pytorch_div_scalar ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS arithmetic/div_scalar arithmetic/mul_scalar
-  SOURCES pytorch_div_scalar.cc LANGUAGES CXX)
+  SOURCES pytorch_div_scalar.cc LANGUAGES CXX CUDA_RUNTIME nvidia)

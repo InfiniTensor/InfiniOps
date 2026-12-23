@@ -28,6 +28,7 @@ function(infiniops_mark_implementation target source contract device)
   if(NOT _absolute IN_LIST _sources OR NOT contract IN_LIST _contracts)
     message(FATAL_ERROR "Implementation does not belong to ${target}: ${source} (${contract})")
   endif()
+  set_property(TARGET "${target}" PROPERTY INFINIOPS_SOURCE_DEVICE "${device}")
   set_property(TARGET "${target}" APPEND PROPERTY INFINIOPS_IMPLEMENTATIONS
     --implementation "${_absolute}" "${contract}" "${device}")
   set_property(TARGET "${target}" APPEND PROPERTY INFINIOPS_REQUIRED_TEST_SUITES

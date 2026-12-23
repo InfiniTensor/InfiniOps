@@ -263,27 +263,8 @@ def emit_component_case(spec, case, component, *, runner_mode=False):
     if runner_mode:
         return f"""{component["runner"]}({call_args},
           [&]( {arguments}) {{
-            auto ctx = session.context();
-            const auto providers = registry.provider_ids<contracts::{cls}>(ctx.device.type());
-            if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
-            if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
-              throw std::runtime_error("provider_missing: " + options.provider);
-            if (!options.explicit_provider && !options.provider.empty()) {{
-              auto qualified = registry.can_prepare<contracts::{cls}>(ctx, {{{invocation}}}, {{{attr_names}}}, Policy{{options.provider}});
-              if (!qualified) throw testing::NotQualified(qualified.reason);
-            }}
-            try {{
-              if (options.functional_default) {{
-                session.record_provider("policy_default");
-                functional::{fn}(ctx, {invocation}, {{{attr_names}}});
-              }} else {{
-                auto plan = registry.prepare<contracts::{cls}>(ctx, {{{invocation}}}, {{{attr_names}}}, Policy{{options.provider}});
-                session.record_provider(plan.provider_id());
-                plan.call(ctx, {{{invocation}}});
-              }}
-            }} catch (const std::invalid_argument& error) {{
-              throw std::runtime_error(std::string("domain_rejected: ") + error.what());
-            }}
+            testing::run_contract_case<contracts::{cls}>(registry, session, options, {{{invocation}}}, {{{attr_names}}},
+              [&](const Context& ctx) {{ functional::{fn}(ctx, {invocation}, {{{attr_names}}}); }});
           }});"""
     body = f"""    {{
       const auto providers = registry.provider_ids<contracts::{cls}>(Device::Type::{device});
@@ -349,7 +330,7 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
                     "{}" if typed_storage else tensor_values(entry["values"]),
                     "{}" if typed_storage else tensor_values(expected),
                     dimensions(entry["shape"]), dimensions(entry.get("strides", [])),
-                    "true", "DataType::" + RULE_DTYPES[entry.get("dtype", "float32")],
+                    "true", "testing::boolean_case_dtype()" if runner_mode and entry.get("dtype") == "bool" else "DataType::" + RULE_DTYPES[entry.get("dtype", "float32")],
                     attribute_literal("float", entry.get("atol", 1e-6)),
                 ]
                 host = "true" if entry.get("placement") == "host" else "false"
@@ -401,41 +382,12 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
             pairs = ["{%d,%d}" % (names.index(child), names.index(parent))
                      for child, parent in case["views"].items()]
             view_arg = ", {" + ", ".join(pairs) + "}"
-        rejection = ""
-        if portable and case.get("expect_reject"):
-            rejection = f"""
-            auto valid = contracts::{cls}::validate(ctx, {{{arguments}}}, attrs, false);
-            if (valid) throw std::runtime_error("unexpected rejection stage");
-            if (registry.can_prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}}))
-              throw std::runtime_error("expected support query rejection");
-            try {{
-              (void)registry.prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}});
-            }} catch (const std::invalid_argument&) {{ return; }}
-            throw std::runtime_error("expected prepare rejection");"""
+        rejection = "true" if portable and case.get("expect_reject") else "false"
         return f"""session.run({fixture}, contracts::{cls}::Attrs{{{attr_values}}},
           [&](const std::vector<std::optional<Tensor>>& values, const contracts::{cls}::Attrs& attrs) {{
             {" ".join(bindings)}
-            auto ctx = session.context();
-            const auto providers = registry.provider_ids<contracts::{cls}>(ctx.device.type());
-            if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
-            if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
-              throw std::runtime_error("provider_missing: " + options.provider);
-            {rejection}\n            if (!options.explicit_provider && !options.provider.empty()) {{
-              auto qualified = registry.can_prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}});
-              if (!qualified) throw testing::NotQualified(qualified.reason);
-            }}
-            try {{
-              if (options.functional_default) {{
-                session.record_provider("policy_default");
-                {call_default}
-              }} else {{
-                auto plan = registry.prepare<contracts::{cls}>(ctx, {{{arguments}}}, attrs, Policy{{options.provider}});
-                session.record_provider(plan.provider_id());
-                plan.call(ctx, {{{arguments}}});
-              }}
-            }} catch (const std::invalid_argument& error) {{
-              throw std::runtime_error(std::string("domain_rejected: ") + error.what());
-            }}
+            testing::run_contract_case<contracts::{cls}>(registry, session, options, {{{arguments}}}, attrs,
+              [&](const Context& ctx) {{ {call_default} }}, {rejection});
           }}{view_arg});"""
     return f"""    {{
       const auto providers = registry.provider_ids<contracts::{cls}>(Device::Type::{device});

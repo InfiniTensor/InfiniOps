@@ -25,7 +25,7 @@ function(infiniops_attach_fixed_lm_nvidia target package)
     include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/NvidiaMarlin.cmake")
     infiniops_attach_fixed_lm_marlin(${target} "${package}")
   endif()
-  set(_variant_tool "${PROJECT_SOURCE_DIR}/tools/prepare_native_contract_variants.py")
+  set(_variant_tool "${PROJECT_SOURCE_DIR}/legacy/tools/prepare_native_contract_variants.py")
   set(_variant_output "${PROJECT_BINARY_DIR}/generated/lm-strict-nvidia")
   execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_variant_tool}"
     --native "${package}" --lock "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"

@@ -7,7 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 from fixed_inputs import fixed_inputs
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "legacy/tools"))
 # The private generator is tested from its owning source directory.
 import prepare_native_copy as module  # noqa: E402
 

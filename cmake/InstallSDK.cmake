@@ -1,4 +1,5 @@
 # Install the public product and its source-provider SDK.
+option(INFINIOPS_INSTALL_TESTING "Ship shared cases, test generators and executor SDK" ON)
 add_library(provider_sdk INTERFACE)
 add_library(InfiniOps::ProviderSDK ALIAS provider_sdk)
 set_target_properties(provider_sdk PROPERTIES EXPORT_NAME ProviderSDK)
@@ -35,15 +36,19 @@ infiniops_install_headers("${_generated}/include")
 install(DIRECTORY "${_generated}/include/infini/ops/contracts/"
   DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/contracts
   FILES_MATCHING PATTERN "*.contract.json")
-if(INFINIOPS_ENABLE_SUITES)
+if(INFINIOPS_ENABLE_SUITES AND INFINIOPS_INSTALL_TESTING)
   install(DIRECTORY "${_generated}/suites/" DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/suites)
 endif()
 install(FILES LICENSE THIRD_PARTY.txt
   DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/InfiniOps)
-install(FILES tools/generate_contracts.py tools/assemble_providers.py tools/generate_suites.py
-  tools/device_catalog.py tools/device_catalog.json tools/runner_codegen.py
+install(FILES tools/generate_contracts.py tools/assemble_providers.py
+  tools/device_catalog.py tools/device_catalog.json
   DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/tools)
-install(DIRECTORY testing/ DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/testing)
+if(INFINIOPS_INSTALL_TESTING)
+  install(FILES tools/generate_suites.py tools/runner_codegen.py
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/tools)
+  install(DIRECTORY testing/ DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/testing)
+endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_tuning_codec.py")
   install(FILES tools/generate_tuning_codec.py
     DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/tools)

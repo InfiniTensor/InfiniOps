@@ -21,6 +21,20 @@ def module(name):
 
 
 class ContractTests(unittest.TestCase):
+    def test_current_interface_groups_only_matching_overloads(self):
+        cg = module("generate_contracts")
+        root = ROOT / "contracts/arithmetic"
+        old, new = cg.load_catalog([root / "add.json", root / "add_v2.json"])
+        for catalog in ([old, new], [new, old]):
+            api = cg.current_interface(catalog)
+            self.assertIn("using AddAttrs = contracts::AddV2::Attrs;", api)
+            self.assertIn("inline void add(", api)
+            self.assertNotIn("void add_v2(", api)
+        self.assertIn("inline void add(", cg.current_interface([new]))
+        distinct = cg.current_interface([old, dict(new, overload="different.out")])
+        self.assertIn("using functional::add;", distinct)
+        self.assertIn("using functional::add_v2;", distinct)
+
     def test_recipe_integrity_and_standalone_data(self):
         suites = module("generate_suites")
         source = ROOT / "suites"

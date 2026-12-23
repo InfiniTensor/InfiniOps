@@ -1072,8 +1072,27 @@ int main() {
       require(counts->prepared == 18, "live lookup reused an invalidated entry");
     }
     {
+      // Probe dynamic and list arguments with the same hasher as scalar Calls.
+      using Contract = compat::TupleContract<
+          CacheEpochPlainTag,
+          std::tuple<std::vector<Tensor>, std::string, std::optional<std::int64_t>>,
+          std::index_sequence<2>>;
+      const compat::LiveCallCacheHash<Contract> live;
+      const sdk::PlanCacheHasher<Contract::Metadata, compat::ConfigurationKey> stored;
+      const auto key = compat::configuration_key(config);
+      const std::vector<Tensor> views{a, b};
+      const std::string order("invocation-only");
+      const std::optional<std::int64_t> dynamic{29}, absent;
+      const Contract::Args first{views, order, dynamic}, second{views, order, absent};
+      const auto snapshot = Contract::metadata(first);
+      require(Contract::matches_metadata(second, snapshot) &&
+                  live.hash_args(first, key) == stored(snapshot, key) &&
+                  live.hash_args(second, key) == stored(snapshot, key),
+              "list or invocation-only argument changed the live hash");
+    }
+    {
       using Contract = compat::GemmOverload0;
-      const compat::AttentionCallCacheHash borrowed;
+      const compat::LiveCallCacheHash<Contract> borrowed;
       const sdk::PlanCacheHasher<Contract::Metadata, compat::ConfigurationKey> owning;
       compat::ConfigurationKey key;
       key.known = true;
@@ -1091,7 +1110,7 @@ int main() {
     }
     {
       using Contract = compat::SoftmaxOverload0;
-      const compat::AttentionCallCacheHash live;
+      const compat::LiveCallCacheHash<Contract> live;
       const sdk::PlanCacheHasher<Contract::Metadata, compat::ConfigurationKey> stored;
       auto key = compat::configuration_key(config);
       for (const auto axis : {int64_t{-1}, int64_t{0}, int64_t{2}}) {

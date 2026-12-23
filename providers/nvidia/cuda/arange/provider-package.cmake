@@ -3,4 +3,5 @@ if(NOT InfiniRT_WITH_NVIDIA)
 endif()
 infiniops_add_provider_package(NAME nvidia_cuda_arange ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS creation/arange
-  SOURCES arange.cu LANGUAGES CXX CUDA LINK_LIBRARIES CUDA::cudart)
+  PRIVATE_HEADERS ../common/checked_context.cuh
+  SOURCES arange.cu LANGUAGES CXX CUDA LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)

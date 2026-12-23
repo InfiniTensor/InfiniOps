@@ -1,6 +1,7 @@
 #include <infini/ops/testing/runner.h>
 #include <algorithm>
 #include <iostream>
+#include <map>
 #include <fstream>
 #include <sstream>
 #include <set>
@@ -29,8 +30,10 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
                     const sdk::Registry *local_registry) {
   try {
     RunnerOptions options;
+    bool include_registered = false;
     for (int i = 1; i < argc; ++i) {
       std::string arg = argv[i];
+      if (arg == "--include-registered") { include_registered = true; continue; }
       if (arg == "--nvidia") { options.device = "nvidia"; options.compat_group = "nvidia"; continue; }
       if (i + 1 == argc) throw std::runtime_error("usage: option requires a value: " + arg);
       std::string value = argv[++i];
@@ -51,17 +54,29 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       throw std::runtime_error("unknown_device: " + options.device);
     const auto runner = std::find_if(runners.begin(), runners.end(), [&](const auto &r) { return r.device == options.device; });
     if (runner == runners.end()) throw std::runtime_error("runner_not_compiled: " + options.device);
+    const auto &registry = local_registry ? *local_registry : sdk::global_registry();
     std::vector<const SuiteCase *> selected;
     std::size_t external_catalog = 0;
     std::set<std::string> selected_contracts;
     for (const auto &entry : cases) {
       external_catalog += entry.format == "external_driver";
-      if (options.selected_cases.empty() ? !entry.required :
-          std::find(options.selected_cases.begin(), options.selected_cases.end(), entry.id) == options.selected_cases.end()) continue;
-      if (!options.compat_group.empty() && entry.source_device != options.compat_group) continue;
+      // Fixture origin only constrains adapters without a registry query.
+      // An explicit recipe/case stays mandatory even if its provider vanished.
+      const bool projected = entry.providers && entry.invoke;
+      if (!options.compat_group.empty() && !projected && entry.source_device != options.compat_group) continue;
+      const bool requested = std::find(options.selected_cases.begin(), options.selected_cases.end(), entry.id) != options.selected_cases.end();
+      if (!requested) {
+        if (!entry.required || (!options.selected_cases.empty() && !(include_registered && projected))) continue;
+        if (entry.providers) {
+          const auto ids = entry.providers(registry, runner->device_type);
+          if (ids.empty() || (options.explicit_provider && std::find(ids.begin(), ids.end(), options.provider) == ids.end())) continue;
+        }
+      }
       selected.push_back(&entry);
       if (!entry.contract_key.empty()) selected_contracts.insert(entry.contract_key);
     }
+    if (options.explicit_provider && options.selected_cases.empty() && selected.empty())
+      throw std::runtime_error("provider_missing: " + options.provider);
     for (const auto &id : options.selected_cases) {
       if (std::none_of(selected.begin(), selected.end(), [&](const auto *entry) { return entry->id == id; }))
         throw std::runtime_error("case_not_selected: " + id);
@@ -83,25 +98,29 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
     }
     std::cout << "]}\n";
     std::size_t executed = 0, rejected = 0, unsupported = 0, unexecuted = 0;
+    // A case may be outside a narrow implementation's domain. Each named
+    // implementation still needs a successful result for this contract.
+    std::map<std::pair<std::string, std::string>, bool> coverage;
     for (const auto *selected_entry : selected) {
       const auto &entry = *selected_entry;
       if (std::find(runner->formats.begin(), runner->formats.end(), entry.format) == runner->formats.end() || !entry.invoke) {
         ++unsupported; std::cerr << "format_not_supported: " << entry.id << " format=" << entry.format << '\n'; continue;
       }
-      const auto &registry = local_registry ? *local_registry : sdk::global_registry();
       std::vector<std::string> policies;
       if (options.explicit_provider) policies.push_back(options.provider);
       else {
         if (entry.providers) policies = entry.providers(registry, session->device().type());
-        if (entry.source_device != "session" || registry.has_default(entry.contract_key, session->device().type()))
+        if (!entry.providers || (!policies.empty() && registry.has_default(entry.contract_key, session->device().type())))
           policies.push_back({}); // Never promote an explicit-only implementation.
       }
       const auto checked_before_case = executed + rejected;
       for (const auto &policy : policies) {
+        const auto key = std::make_pair(entry.contract_key, policy);
+        if (!policy.empty()) coverage.try_emplace(key, false);
         auto invocation = options;
         invocation.provider = policy;
         invocation.functional_default = !local_registry && policy.empty();
-        session->record_provider(policy);
+        session->record_provider(entry.rejection ? policy : std::string{});
         try { entry.invoke(registry, *session, invocation); session->finish(); }
         catch (const NotQualified &e) {
           session->finish();
@@ -114,6 +133,11 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         catch (const std::exception &e) {
           try { session->finish(); } catch (...) { std::terminate(); }
           throw std::runtime_error(entry.id + ": " + e.what());
+        }
+        if (!entry.rejection && !policy.empty()) {
+          if (session->provider_id() != policy)
+            throw std::runtime_error("provider_mismatch: " + entry.id + " expected " + policy);
+          coverage.at(key) = true;
         }
         std::cout << "{\"status\":" << quote(entry.rejection ? "expected_rejection" : "pass")
                   << ",\"device\":" << quote(options.device)
@@ -130,13 +154,20 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         std::cerr << "required_case_not_executed: " << entry.id << '\n';
       }
     }
+    std::size_t missing = 0;
+    for (const auto &[key, passed] : coverage) {
+      if (passed) continue;
+      ++missing;
+      std::cerr << "required_provider_not_executed: " << key.first << " " << key.second << '\n';
+    }
     if (!executed) throw std::runtime_error("zero_execution: no supported case executed");
-    if (unsupported || unexecuted) {
+    if (unsupported || unexecuted || missing) {
       std::cerr << "INCOMPLETE executed=" << executed << " unsupported=" << unsupported
-                << " unexecuted=" << unexecuted << '\n';
+                << " unexecuted=" << unexecuted << " missing_providers=" << missing << '\n';
       return 3;
     }
     std::cout << "{\"record\":\"run_summary\",\"status\":\"development_pass\",\"selected_cases\":" << selected.size()
+              << ",\"verified_contract_providers\":" << coverage.size()
               << ",\"executed_invocations\":" << executed << ",\"expected_rejections\":" << rejected << ",\"unsupported_cases\":0}\n";
     std::cout << "DEVELOPMENT_PASS device=" << options.device << " selected_cases=" << selected.size()
               << " executed_invocations=" << executed << '\n'; return 0;

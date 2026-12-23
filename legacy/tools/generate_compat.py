@@ -522,6 +522,70 @@ def strip_cache_builders(text):
     return text
 
 
+def configuration_code(class_names, declarations):
+    # All three protocols must cover the same set of exact dynamic types.
+    # Fixed Calls use the historical projection from Config, while typed
+    # providers retain the complete object, including its original fields.
+    exact_keys, snapshots, projected_keys = [], [], []
+    tags = {0}  # base Config
+    for cls, declaration in declarations.items():
+        tag = declaration["tag"]
+        if (type(tag) is not int or tag <= 0 or tag in tags or not declaration["fields"]):
+            raise ValueError(f"invalid legacy configuration declaration: {cls}")
+        tags.add(tag)
+        if cls not in class_names:
+            continue
+        config_cls = cls + "Config"
+        fields, projections = [], []
+        for getter, project, encoding in declaration["fields"]:
+            if not all(re.fullmatch(r"[a-zA-Z_]\w*", value) for value in (getter, project)):
+                raise ValueError(f"invalid legacy configuration field: {cls}")
+            value = f"{config_cls}::{project}(config)"
+            if encoding == "integer":
+                value = f"static_cast<int>({value})"
+            elif encoding == "float":
+                value = f"legacy_config_float({value})"
+            elif encoding != "exact":
+                raise ValueError(f"unknown legacy key encoding: {encoding}")
+            fields.append(f"result.append(typed.{getter}());")
+            projections.append(f"result.append({value});")
+        exact_keys.append(
+            f"  else if (typeid(config) == typeid({config_cls})) {{ "
+            f"const auto& typed = static_cast<const {config_cls}&>(config); "
+            f"result.known = true; result.append({tag}); {' '.join(fields)} }}"
+        )
+        snapshots.append(
+            f"  if (typeid(config) == typeid({config_cls})) "
+            f"return std::make_shared<const {config_cls}>(static_cast<const {config_cls}&>(config));"
+        )
+        projected_keys.append(
+            f"  if constexpr (std::is_same_v<Key, {cls}>) {{ {' '.join(projections)} }}"
+        )
+    return [
+        "inline ConfigurationKey configuration_key(const Config& config) {",
+        "  ConfigurationKey result;",
+        "  if (typeid(config) == typeid(Config)) { result.known = true; result.append(0); }",
+        *exact_keys,
+        "  result.append(config.implementation_index());",
+        "  result.append(config.needs_implementation_resolution());",
+        "  result.append(config.is_product_default());",
+        "  return result;",
+        "}",
+        "inline std::shared_ptr<const Config> configuration_snapshot(const Config& config) {",
+        "  if (typeid(config) == typeid(Config)) return std::make_shared<const Config>(static_cast<const Config&>(config));",
+        *snapshots,
+        "  return {}; // Unknown dynamic objects are never sliced.",
+        "}",
+        "template<class Key> ConfigurationKey legacy_configuration_key(const Config& config) {",
+        "  ConfigurationKey result; result.known = true;",
+        "  result.append(config.implementation_index());",
+        "  result.append(config.is_product_default());",
+        *projected_keys,
+        "  return result;",
+        "}",
+    ]
+
+
 def generate(
     primary_source,
     entries,
@@ -560,6 +624,8 @@ def generate(
         raise ValueError("compatibility map class is absent from the selected catalog")
     fixed_slots = {"Cpu": {} if fixed_cpu_slots is None else fixed_cpu_slots}
     class_names = {entry["class_name"] for entry in entries}
+    cache_schema = json.loads(Path(__file__).with_name("cache_schema.json").read_bytes(),
+                              object_pairs_hook=unique_object)
     for device, by_class in (fixed_device_slots or {}).items():
         if device == "Cpu" or not re.fullmatch("[A-Z][A-Za-z0-9]*", device):
             raise ValueError(f"invalid fixed-slot device: {device}")
@@ -695,7 +761,7 @@ def generate(
             # Keep the frozen import convention only for inventory-only consumers.
             runtime_args = (by_index[index][1].get("canonical_invocation", {}).values()
                             if index in by_index else
-                            ("seed", "offset") if cls == "TopKTopPSamplingFromLogits" else ())
+                            cache_schema["invocation"].get(cls, ()))
             runtime_args = dynamic_extensions.get(index, runtime_args)
             dynamic = [i for i, a in enumerate(args) if a["name"] in runtime_args]
             ignored = (
@@ -716,12 +782,8 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
     return CacheEpoch<{cls}>::value.load(std::memory_order_relaxed);
   }}
 }};''')
-            bitwise = [
-                i
-                for i, a in enumerate(args)
-                if (cls == "Mul" and a["type"] == "double")
-                or (cls == "RowL2Normalize" and a["name"] == "eps")
-            ]
+            exact_args = cache_schema["bitwise"].get(cls, {})
+            bitwise = [i for i, a in enumerate(args) if exact_args.get(a["name"]) == a["type"]]
             if bitwise:
                 appends = " ".join(f"key.append(std::get<{i}>(args));" for i in bitwise)
                 contracts.append(
@@ -1061,78 +1123,7 @@ Config Binding<{cls}>::default_config({default_config_argument}) {{
     write_changed(output / umbrella,
                   "#pragma once\n#include <infini/ops/compat/generated.h>\n")
     copied.add(umbrella)
-    configuration = [
-        "inline ConfigurationKey configuration_key(const Config& config) {",
-        "  ConfigurationKey result;",
-        "  if (typeid(config) == typeid(Config)) { result.known = true; result.append(0); }",
-    ]
-    classes = {entry["class_name"] for entry in entries}
-    for cls, config_cls, tag, fields in (
-        ("Gemm", "GemmConfig", 1, ["typed.fp32_precision()"]),
-        (
-            "FlashAttnWithKvcache",
-            "FlashAttnWithKvcacheConfig",
-            2,
-            ["typed.logical_kv_upper_bound()"],
-        ),
-        ("TopkSoftmax", "TopkSoftmaxConfig", 3, ["typed.softcap()", "typed.min_sum()"]),
-    ):
-        if cls in classes:
-            values = " ".join(f"result.append({field});" for field in fields)
-            configuration.append(
-                f"  else if (typeid(config) == typeid({config_cls})) {{ const auto& typed = static_cast<const {config_cls}&>(config); result.known = true; result.append({tag}); {values} }}"
-            )
-    configuration.extend(
-        [
-            "  result.append(config.implementation_index());",
-            "  result.append(config.needs_implementation_resolution());",
-            "  result.append(config.is_product_default());",
-            "  return result;",
-            "}",
-        ]
-    )
-    configuration.extend(
-        [
-            "inline std::shared_ptr<const Config> configuration_snapshot(const Config& config) {",
-            "  if (typeid(config) == typeid(Config)) return std::make_shared<const Config>(static_cast<const Config&>(config));",
-        ]
-    )
-    for cls, config_cls in (
-        ("Gemm", "GemmConfig"),
-        ("FlashAttnWithKvcache", "FlashAttnWithKvcacheConfig"),
-        ("TopkSoftmax", "TopkSoftmaxConfig"),
-    ):
-        if cls in classes:
-            configuration.append(
-                f"  if (typeid(config) == typeid({config_cls})) return std::make_shared<const {config_cls}>(static_cast<const {config_cls}&>(config));"
-            )
-    configuration.extend(
-        [
-            "  return {}; // Unknown dynamic objects are never sliced.",
-            "}",
-            "template<class Key> ConfigurationKey legacy_configuration_key(const Config& config) {",
-            "  ConfigurationKey result; result.known = true;",
-            "  result.append(config.implementation_index());",
-            "  result.append(config.is_product_default());",
-        ]
-    )
-    for cls, fields in (
-        ("Gemm", ["static_cast<int>(GemmConfig::PrecisionFrom(config))"]),
-        ("FlashAttnWithKvcache", ["FlashAttnWithKvcacheConfig::BoundFrom(config)"]),
-        (
-            "TopkSoftmax",
-            [
-                "legacy_config_float(TopkSoftmaxConfig::SoftcapFrom(config))",
-                "legacy_config_float(TopkSoftmaxConfig::MinSumFrom(config))",
-            ],
-        ),
-    ):
-        if cls in classes:
-            values = " ".join(f"result.append({field});" for field in fields)
-            configuration.append(
-                f"  if constexpr (std::is_same_v<Key, {cls}>) {{ {values} }}"
-            )
-    configuration.extend(["  return result;", "}"])
+    configuration = configuration_code(class_names, cache_schema["configurations"])
     write_changed(
         target,
         "#pragma once\n#include <variant>\n#include <utility>\n"

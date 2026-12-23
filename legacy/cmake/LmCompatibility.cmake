@@ -64,7 +64,7 @@ function(infiniops_prepare_lm_compat)
     message(FATAL_ERROR "Fixed LM requires the legacy signature mappings and dispatch profile")
   endif()
   execute_process(COMMAND "${Python3_EXECUTABLE}"
-    "${PROJECT_SOURCE_DIR}/tools/verify_native_inputs.py"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/verify_native_inputs.py"
     --stage-from "${PROJECT_SOURCE_DIR}"
     --native "${_package}" --declarations "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
     --lock "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"
@@ -118,7 +118,7 @@ function(infiniops_prepare_lm_compat)
   # reviewed execution adapter is derived only in the build directory. OFF
   # removes tool-owned derived headers and restores exactly the original slot.
   execute_process(COMMAND "${Python3_EXECUTABLE}"
-    "${PROJECT_SOURCE_DIR}/tools/prepare_native_add.py"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/prepare_native_add.py"
     --native "${_package}" --declarations "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
     --lock "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"
     --recipe "${_compatibility_root}/adapters/add/recipe.json" --output "${_add_adapter}"
@@ -138,7 +138,7 @@ function(infiniops_prepare_lm_compat)
     set(_rms_prepared_metadata OFF)
   endif()
   execute_process(COMMAND "${Python3_EXECUTABLE}"
-    "${PROJECT_SOURCE_DIR}/tools/prepare_native_rms.py"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/prepare_native_rms.py"
     --native "${_package}" --declarations "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
     --lock "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"
     --recipe "${_compatibility_root}/adapters/rms_norm/recipe.json" --output "${_rms_adapter}"
@@ -159,7 +159,7 @@ function(infiniops_prepare_lm_compat)
     set(_shared_copy_enabled OFF)
   endif()
   execute_process(COMMAND "${Python3_EXECUTABLE}"
-    "${PROJECT_SOURCE_DIR}/tools/prepare_native_copy.py"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/prepare_native_copy.py"
     --native "${_package}" --declarations "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777"
     --lock "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"
     --recipe "${_compatibility_root}/adapters/copy/recipe.json" --output "${_copy_adapter}"
@@ -202,13 +202,14 @@ function(infiniops_prepare_lm_compat)
     "${_dispatch_generator}" "${_dispatch_profile}"
     ${_contract_files} ${_compatibility_maps}
     "${_compat_generator}"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/cache_schema.json"
     "${PROJECT_SOURCE_DIR}/legacy/tools/generate_native_registration.py"
-    "${PROJECT_SOURCE_DIR}/tools/prepare_native_add.py"
-    "${PROJECT_SOURCE_DIR}/tools/prepare_native_rms.py"
-    "${PROJECT_SOURCE_DIR}/tools/prepare_native_copy.py"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/prepare_native_add.py"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/prepare_native_rms.py"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/prepare_native_copy.py"
     "${PROJECT_SOURCE_DIR}/providers/nvidia/cuda/copy/shared_metadata.h"
     "${PROJECT_SOURCE_DIR}/providers/common/weak_resource_cache.h"
-    "${PROJECT_SOURCE_DIR}/tools/verify_native_inputs.py"
+    "${PROJECT_SOURCE_DIR}/legacy/tools/verify_native_inputs.py"
     "${PROJECT_SOURCE_DIR}/profiles/infini_lm/inputs/stack.lock.json"
     "${_package}/source-manifest.json"
     "${PROJECT_SOURCE_DIR}/legacy/frozen/infiniops-1ca4777/public-inputs.json"

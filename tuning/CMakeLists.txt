@@ -1,4 +1,4 @@
-set(INFINIOPS_TUNING_DEPLOYMENT "" CACHE STRING "Immutable kernel, numerical policy and runner revision")
+set(INFINIOPS_TUNING_DEPLOYMENT "local" CACHE STRING "Immutable kernel, numerical policy and runner revision")
 set(INFINIOPS_TUNING_EMBED "" CACHE FILEPATH "Qualified IOT1 table to embed")
 if(NOT INFINIOPS_TUNING_DEPLOYMENT MATCHES "^[a-zA-Z0-9._-]+$")
   message(FATAL_ERROR "Specify INFINIOPS_TUNING_DEPLOYMENT for the qualified build")
@@ -20,7 +20,8 @@ if(UNIX AND NOT APPLE AND (NOT INFINIOPS_TUNING_CRYPTO_LIBRARY OR INFINIOPS_TUNI
   # Do not interpose the host's EVP/OpenSSL symbols from a private archive.
   target_link_options(infiniops PRIVATE "LINKER:--exclude-libs,libcrypto.a")
 endif()
-install(FILES "${PROJECT_SOURCE_DIR}/tools/tuning/legacy_table.py"
+install(FILES "${PROJECT_SOURCE_DIR}/tools/tuning/deploy.py"
+              "${PROJECT_SOURCE_DIR}/tools/tuning/legacy_table.py"
               "${PROJECT_SOURCE_DIR}/tools/tuning/legacy_search.py"
               "${PROJECT_SOURCE_DIR}/tools/tuning/search.h"
   DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/tools/tuning)
@@ -75,8 +76,13 @@ set(_tool "${PROJECT_SOURCE_DIR}/tools/generate_tuning_codec.py")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_tool}")
 foreach(_target IN LISTS _provider_package_targets)
   get_property(_platform TARGET ${_target} PROPERTY INFINIOPS_TUNING_TARGET)
-  if(_platform AND _selection_inputs_${_target})
+  if(_selection_builtin_${_target})
+    set(_platform "${_selection_builtin_${_target}}")
+    set(_root "${PROJECT_SOURCE_DIR}")
+  else()
     get_property(_root TARGET ${_target} PROPERTY INFINIOPS_PACKAGE_ROOT)
+  endif()
+  if(_platform AND _selection_inputs_${_target})
     get_property(_graph TARGET ${_target} PROPERTY INFINIOPS_TUNING_CAPTURE)
     set(_headers "")
     set(_body "")
@@ -119,6 +125,8 @@ foreach(_target IN LISTS _provider_package_targets)
     string(APPEND _allowed "\"${_id}\",")
   endforeach()
 endforeach()
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _config)
+string(APPEND _lock "/${CMAKE_SYSTEM_PROCESSOR}/${_config}/${CMAKE_CXX_COMPILER_ID}/${CMAKE_CXX_FLAGS}/${CMAKE_CXX_FLAGS_${_config}}/${CMAKE_CUDA_FLAGS}/${CMAKE_CUDA_FLAGS_${_config}}")
 string(SHA256 _stamp "${INFINIOPS_TUNING_DEPLOYMENT}/${_lock}/${INFINIOPS_PINNED_RT_SHA256}/${INFINIOPS_LIBSTDCXX_ABI}/${CMAKE_CXX_COMPILER_VERSION}/${CMAKE_CUDA_COMPILER_VERSION}")
 configure_file(profile.inc.in profile.inc @ONLY)
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/deployment.txt" CONTENT "@_stamp@\n" @ONLY)
