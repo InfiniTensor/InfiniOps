@@ -25,3 +25,8 @@ jobs:
       - name: Check released contracts and shared fixtures
         run: python3 -B ops/tools/check_operator_catalog.py --baseline d54cefb13913a19218139134428b7704c70dd5b0
       - run: bash ops/tools/check_cpu_base.sh rt "$RUNNER_TEMP/ops-base"
+      - name: Verify installed tuning with an external operator
+        env:
+          CMAKE_GENERATOR: Ninja
+          CMAKE_BUILD_PARALLEL_LEVEL: '4'
+        run: python3 -B ops/tests/check_source_admission.py "$RUNNER_TEMP/ops-base/rt" --tuning

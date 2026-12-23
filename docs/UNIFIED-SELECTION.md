@@ -61,7 +61,7 @@ InfiniOps 的决策单位是一次有确定语义和执行约束的调用。新�
 
 ### 接入新的实现包
 
-1. 包通过 `REQUIRES_CONTRACTS` 声明所需契约，用 `INFINIOPS_TUNING_IDS` 列出经过审核的候选。仓内从包目录向上查找平台的 `tuning_target.h`，仓外可以显式设置 `INFINIOPS_TUNING_TARGET` 或继承已有的唯一平台身份。每个设备共用一份身份头。同一契约在多平台都有实现时，仓外包应声明所属平台。只有无状态且可安全回收的候选才声明 `INFINIOPS_RECYCLABLE_PLAN_IDS`。
+1. 包通过 `REQUIRES_CONTRACTS` 声明所需契约，用 `INFINIOPS_TUNING_IDS` 列出经过审核的候选。普通源码树的 `VARIANT` 无需逐项列出即可参与即时调用和保留原实现的 Legacy 投影。独立的类型化缓存或持有计划仍要求包显式列出候选。仓内从包目录向上查找平台的 `tuning_target.h`，仓外可以显式设置 `INFINIOPS_TUNING_TARGET` 或继承已有的唯一平台身份。每个设备共用一份身份头。同一契约在多平台都有实现时，仓外包应声明所属平台。只有无状态且可安全回收的候选才声明 `INFINIOPS_RECYCLABLE_PLAN_IDS`。
 2. [构建发现](../tuning/Discover.cmake) 收集已选契约。[投影生成器](../legacy/tuning/project.py) 读取已有兼容映射，自动关联旧入口。无需再维护旧端的候选清单。缺省属性、可选张量、派生参数和配置需要能还原成相同语义。短签名若在执行时继承构造参数，通过兼容映射声明 `invoke_with_prepared_attributes`，避免把构造默认值当成实时输入。检查安装后的 `share/InfiniOps/projections.json`。其中 `generated` 表示已生成适配，`disabled` 表示此配方没选对应契约，`unsupported` 表示原配方不支持。无法确认等价的输入保留原实现。
 3. 按[离线调优说明](LEGACY-TUNING.md)采集实际调用、分开计时、验证结果并发布表。离线测试可以使用手写、厂商库或生成的实现。候选验证属于实现包。仅启用构建选项不代表已调优。
 4. 安装后在相同上下文和生命周期对照两个入口，覆盖自动选择、显式固定、未匹配、输入重绑和错误摘要。记录命中、复用、实际提交和关闭诊断时的性能。关闭 Legacy 后仍应能使用现代接口和仓外实现。
