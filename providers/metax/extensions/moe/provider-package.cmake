@@ -35,6 +35,7 @@ if(NOT _alignment_sha STREQUAL "23c62582c94cba988de438ef8875741c4ad60947eb615692
 endif()
 
 infiniops_add_provider_package(NAME metax_moe ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_alignment_dir}" "${PROJECT_BINARY_DIR}/generated/compat/include"
   LINK_LIBRARIES "${_maca_runtime}")

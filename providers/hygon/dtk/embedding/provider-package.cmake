@@ -11,6 +11,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_EMBEDDING_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_embedding_native}" "Embedding")
 
 infiniops_add_provider_package(NAME hygon_dtk_embedding ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS indexing/embedding
   SOURCES embedding.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_embedding_native}" "${_hygon_dtk_include}"

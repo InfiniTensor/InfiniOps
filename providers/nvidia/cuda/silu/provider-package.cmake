@@ -10,6 +10,7 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_UNARY_SILU_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_nvidia_unary_silu_native}" "SiLU")
 
 infiniops_add_provider_package(NAME nvidia_cuda_silu ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS activation/silu
   SOURCES silu.cu LANGUAGES CXX CUDA
   INCLUDE_DIRS "${_nvidia_unary_silu_native}" LINK_LIBRARIES CUDA::cudart)

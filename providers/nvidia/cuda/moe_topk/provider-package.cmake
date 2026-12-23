@@ -9,6 +9,7 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_MOE_TOPK_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_moe_topk_native}" "MoE top-k")
 
 infiniops_add_provider_package(NAME nvidia_cuda_moe_topk ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS moe/topk_softmax moe/topk_sigmoid
   SOURCES moe_topk.cc submission.cu LANGUAGES CXX CUDA
   INCLUDE_DIRS "${_moe_topk_native}" LINK_LIBRARIES CUDA::cudart)

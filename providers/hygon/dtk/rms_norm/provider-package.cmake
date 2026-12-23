@@ -12,6 +12,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_RMS_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_rms_native}" "RMSNorm")
 
 infiniops_add_provider_package(NAME hygon_dtk_rms_norm ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS normalization/rms_norm
   SOURCES rms_norm.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_rms_native}" "${_hygon_dtk_include}"

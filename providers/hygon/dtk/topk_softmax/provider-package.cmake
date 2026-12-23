@@ -11,6 +11,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_TOPK_SOFTMAX_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_topk_softmax_native}" "TopkSoftmax")
 
 infiniops_add_provider_package(NAME hygon_dtk_topk_softmax ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS moe/topk_softmax
   SOURCES topk_softmax.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_topk_softmax_native}" "${_hygon_dtk_include}"

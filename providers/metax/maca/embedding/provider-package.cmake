@@ -15,6 +15,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_EMBEDDING_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_metax_embedding_native}" "Embedding")
 
 infiniops_add_provider_package(NAME metax_maca_embedding ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS indexing/embedding SOURCES embedding.cc
   LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_metax_embedding_native}"
   LINK_LIBRARIES InfiniRT::BackendRuntime)

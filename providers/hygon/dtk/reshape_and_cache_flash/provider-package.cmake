@@ -11,6 +11,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_KV_WRITE_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_kv_write_native}" "KV write")
 
 infiniops_add_provider_package(NAME hygon_dtk_reshape_and_cache_flash ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS attention/reshape_and_cache_flash
   SOURCES reshape_and_cache_flash.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_kv_write_native}" "${_hygon_dtk_include}"

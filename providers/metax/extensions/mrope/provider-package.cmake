@@ -57,6 +57,7 @@ if(NOT EXISTS "${_metax_mrope_runtime}" OR
   message(FATAL_ERROR "Select the MACA SDK via METAX_LINKED_SDK_ROOT")
 endif()
 infiniops_add_provider_package(NAME metax_mrope ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_mrope_sources}" "${PROJECT_BINARY_DIR}/generated/compat/include"
   LINK_LIBRARIES "${_metax_mrope_runtime}")

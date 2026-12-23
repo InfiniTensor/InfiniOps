@@ -8,6 +8,7 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_MROPE_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_mrope_native}" "MRoPE")
 
 infiniops_add_provider_package(NAME nvidia_cuda_mrope ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS position/mrope
   SOURCES mrope.cu LANGUAGES CXX CUDA
   INCLUDE_DIRS "${_mrope_native}" LINK_LIBRARIES CUDA::cudart)

@@ -10,6 +10,7 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_EMBEDDING_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_nvidia_embedding_native}" "Embedding")
 
 infiniops_add_provider_package(NAME nvidia_cuda_embedding ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS indexing/embedding
   SOURCES embedding.cu LANGUAGES CXX CUDA
   INCLUDE_DIRS "${_nvidia_embedding_native}" LINK_LIBRARIES CUDA::cudart)

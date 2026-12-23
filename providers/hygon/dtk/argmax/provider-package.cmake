@@ -11,6 +11,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_ARGMAX_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_argmax_native}" "Argmax")
 
 infiniops_add_provider_package(NAME hygon_dtk_argmax ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS reduction/argmax SOURCES argmax.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_argmax_native}" "${_hygon_dtk_include}"
   LINK_LIBRARIES CUDA::cudart)

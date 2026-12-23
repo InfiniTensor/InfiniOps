@@ -13,6 +13,7 @@ infiniops_stage_cuda_style_silu_inputs("${INFINIOPS_METAX_SILU_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_metax_silu_native}")
 
 infiniops_add_provider_package(NAME metax_maca_silu_and_mul ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS activation/silu_and_mul
   SOURCES silu_and_mul.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_silu_native}"

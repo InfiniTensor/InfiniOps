@@ -11,6 +11,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_CONVOLUTION_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_convolution_native}" "Convolution")
 
 infiniops_add_provider_package(NAME hygon_dtk_convolution ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS spatial/convolution
   SOURCES convolution.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_convolution_native}" "${_hygon_dtk_include}"

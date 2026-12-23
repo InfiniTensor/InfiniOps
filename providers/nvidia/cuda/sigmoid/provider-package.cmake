@@ -10,6 +10,7 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_SIGMOID_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_nvidia_sigmoid_native}" "Sigmoid")
 
 infiniops_add_provider_package(NAME nvidia_cuda_sigmoid ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   REQUIRES_CONTRACTS activation/sigmoid
   SOURCES sigmoid.cu LANGUAGES CXX CUDA
   INCLUDE_DIRS "${_nvidia_sigmoid_native}" LINK_LIBRARIES CUDA::cudart)

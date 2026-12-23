@@ -47,6 +47,7 @@ if(NOT EXISTS "${_maca_runtime}")
   message(FATAL_ERROR "MetaX vision runtime missing: ${_maca_runtime}")
 endif()
 infiniops_add_provider_package(NAME metax_vision ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
   LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_private}" "${PROJECT_BINARY_DIR}/generated/compat/include"
   LINK_LIBRARIES "${_maca_runtime}")

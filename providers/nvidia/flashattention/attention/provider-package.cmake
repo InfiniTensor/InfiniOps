@@ -25,7 +25,8 @@ if(INFINIOPS_NVIDIA_FLASH_TRAINING)
   set(_bwd_root "${flash_attention_SOURCE_DIR}/csrc/flash_attn/src")
   execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_bwd_prepare}" "${_bwd_root}" "${_flash_prepared}"
                   COMMAND_ERROR_IS_FATAL ANY)
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  # Track local FetchContent overrides without scanning vendor headers for registration.
+  list(APPEND _profile_lock_inputs
     "${_bwd_root}/flash_bwd_kernel.h" "${_bwd_root}/flash_bwd_preprocess_kernel.h"
     "${_bwd_root}/flash_bwd_launch_template.h" "${_bwd_root}/alibi.h")
   set(_bwd_contract attention/flash_attn_varlen_backward)
