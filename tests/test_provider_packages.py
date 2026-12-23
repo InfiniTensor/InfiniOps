@@ -66,6 +66,28 @@ class ProviderPackageTests(unittest.TestCase):
             src.write_text("INFINIOPS_REGISTER_PROVIDER (valid, factory)\n")
             self.assertEqual(ASSEMBLER.registration(src), ("valid", False))
 
+    def test_generated_anchors_are_per_source_and_legacy_names_still_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = [root / name for name in ("impl_0001.cc", "impl_0002.cc", "old.cc")]
+            for source, role in zip(files, ("PRIMARY", "VARIANT")):
+                source.write_text(f"INFINIOPS_REGISTER_IMPL_{role}(Impl)")
+            files[2].write_text("INFINIOPS_REGISTER_PROVIDER_VARIANT(old, Existing::provider)")
+            leaves = {source: ("demo", "hash", "kCpu") for source in files}
+            anchors = [(files[0], "leaf_one"), (files[1], "leaf_two")]
+            path = root / "generated.cc"
+            ASSEMBLER.assemble(files, path, leaves=leaves, leaf_anchors=anchors)
+            self.assertIn("register_leaf_one(registry,", path.read_text())
+            self.assertIn("register_old(registry,", path.read_text())
+            before = path.read_bytes()
+            ASSEMBLER.assemble(files[::-1], path, leaves=leaves, leaf_anchors=anchors)
+            self.assertEqual(before, path.read_bytes())
+            with self.assertRaisesRegex(ValueError, "numbered implementation"):
+                ASSEMBLER.assemble(files, path, leaves=leaves)
+            with self.assertRaisesRegex(ValueError, "duplicate provider"):
+                ASSEMBLER.assemble(files, path, leaves=leaves,
+                                   leaf_anchors=[(f, "leaf_same") for f in files])
+
     def test_sibling_directories_attach_one_named_package(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -6,7 +6,8 @@
 ## 普通算子的默认写法
 
 参考 [Square](../examples/source_package/ops/arithmetic/square/impl_0001.cc)。继承
-`sdk::source::Implementation<Op, MyKernel>`，给出稳定的 `id` 和 `execute`。
+`sdk::Implementation<Op>`，在匿名命名空间里写 `struct Impl`，实现 `execute`。
+用 `INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)` 或 `INFINIOPS_REGISTER_IMPL_VARIANT(Impl)` 指明角色。
 基类提供契约摘要、工厂、零工作区、默认不可捕获及契约范围内的支持判定。
 只支持连续张量等子集时再写 `supports`。准备几何信息时可提供接收
 `const Context &, const Args &, const Attrs &` 的构造函数，执行时从实参读取地址。
@@ -24,7 +25,7 @@
 
 | 场景 | 最小改动 | 何时需要额外改动 |
 | --- | --- | --- |
-| 给已有契约增加实现 | 在已配置的普通实现树中加一个文件，使用 `INFINIOPS_REGISTER_PROVIDER_VARIANT` | 包显式列出源码时更新包自己的入口。新增支持域时补共享用例。用户明确要求改变发行默认时更新对应配方 |
+| 给已有契约增加实现 | 在已配置的普通实现树中加一个文件，使用 `INFINIOPS_REGISTER_IMPL_VARIANT` | 包显式列出源码时更新包自己的入口。新增支持域时补共享用例。用户明确要求改变发行默认时更新对应配方 |
 | 增加一个新算子 | `contracts/<family>/<op>.json`、一个 provider 实现、`suites/<family>/<op>.json` | 复用已有规则才能保持三份内容。新语义需要额外校验规则，多文件内核或厂商库需要包配置 |
 | 为现有算子接入一个新平台 | 首次建立平台包与工具链配置，此后按契约逐项添加实现 | 有新 InfiniRT 设备类型时更新设备目录并固定 RT 版本。新增平台的测试资源适配由该平台测试包注册 |
 | 迁入 master 的旧接口 | 保持原签名、可用性和 slot，增加或复用现代契约、实现与共享套件 | 对应 `legacy/` 生成映射和配方需单独更新，并做固定调用方的零源码修改重编 |
@@ -39,8 +40,9 @@
 
 - 编号只在当前包的算子目录内分配，允许跳号。新增时选未使用的编号，不重排、不复用。
   已有描述性文件名继续有效。文件名参与构建选集和来源锁，发布后应保持稳定。
-- 注册锚在链接范围内唯一，provider ID 在 Registry 内唯一。新实现可分别使用
-  `acme_cpu_square_impl_0003` 和 `acme.cpu.square.impl_0003`。保留已发布的 ID。
+- 普通实现的 ID 由 `<树名>.<设备>.<族>.<契约文件名>.<实现文件名>` 自动生成，文件名不含扩展名。
+  链接符号由同一构建目标派生。发布后不得改动身份字段，同目录不同扩展名也不能复用同一编号。
+  旧的显式工厂和注册名保持可用。`sdk::source` 只供源码装配及兼容旧工厂，新增普通实现无需使用它。
   编号不表达默认、快慢、版本、调优优先级或 Legacy slot，不需要中央编号表。
 - 形状、布局和对齐资格写在支持判定中。仅 tile 参数不同、共享实现且由内部策略选择时，
   可在准备阶段决定参数并保存在 Plan 中。需要独立调优或显式选择时，为每个候选提供稳定 ID，
@@ -55,8 +57,8 @@ ops/arithmetic/square/impl_0001.cc
 suites/arithmetic/square.json
 ```
 
-新增连续布局实现时，只加入 `ops/arithmetic/square/impl_0002.cc`。两份实现仍使用原有的
-`example.cpu.square.strided` 和 `example.cpu.square.contiguous` 作为显式 ID。
+新增连续布局实现时，只加入 `ops/arithmetic/square/impl_0002.cc`。此示例的首实现支持 FP32 和 FP64，
+第二实现只支持连续 FP32。`--list-providers` 可查构建后的实际 ID。
 仓内使用相同结构，将 `ops/` 放在 `providers/cpu/native/` 下，声明和用例放在项目根下对应目录。
 新文件由原构建命令自动发现，不用逐项修改 CMake 或手写注册清单。
 
@@ -66,16 +68,16 @@ cmake -S . -B build-local -DINFINIOPS_PLATFORM_PACKAGES=cpu/native/ops
 cmake -S . -B build-example -DINFINIOPS_PACKAGE_PATHS="$PWD/examples/source_package"
 cmake --build build-example --parallel
 ctest --test-dir build-example -R public_shared_suites --output-on-failure
-build-example/infiniops_shared_suites --device cpu --provider example.cpu.square.contiguous --case example.square@1:Tensor.out/signed
+build-example/infiniops_shared_suites --device cpu --list-providers
+build-example/infiniops_shared_suites --device cpu --provider example_native.cpu.arithmetic.square.impl_0002 --case example.square@1:Tensor.out/signed
 ```
 
 - 包入口只需一次 `infiniops_add_implementation_tree`。已有 CPU、CUDA 示例分别选择
   `cpu/native/ops`、`nvidia/cuda/ops`。其他平台入口见下表。工具链包声明语言、后缀、库、编译参数与共享头。
-  普通路径每个文件必须有一个无条件注册锚，工厂返回 `sdk::Provider<C>`。
-  推荐显式声明设备。与目录声明不一致的设备、契约或摘要在初始化时被拒绝。
-- 用 `INFINIOPS_REGISTER_PROVIDER_PRIMARY` 注册新契约的首实现。
-  同一设备已有首实现，或已有设备无关实现时，拒绝重复申请。其他实现使用 `INFINIOPS_REGISTER_PROVIDER_VARIANT`，
-  允许显式选择，排除在隐式默认推断之外。新增第二实现不会自动获得调优、捕获、复用资格或旧 slot。
+  普通路径每个文件只写一次无条件注册。设备来自工具链包；契约来自所在目录并与实现类型核对。
+- 用 `INFINIOPS_REGISTER_IMPL_PRIMARY` 注册新契约的首实现。
+  同一设备已有首实现，或已有设备无关实现时，拒绝重复申请。其他实现使用 `INFINIOPS_REGISTER_IMPL_VARIANT`，
+  允许显式选择，排除在隐式默认推断之外。启用调优后，普通备选自动参与即时调用的资格检查。捕获、长期复用和旧 slot 各有单独约束。
   只有备选时请显式给出 ID。自动调优产品换版后需核对部署摘要，失配的离线表必须重新验证。
 - 开发时仅扫描选中的实现树。发布时使用 `INFINIOPS_FILES_<树名>` 选择精确成员，
   例如 `-DINFINIOPS_FILES_example_native=arithmetic/square/impl_0001.cc`，并固定来源锁。
@@ -123,6 +125,32 @@ CMake 3.18 请通过一次 `ROOT` 选择 `ops`，用 `INFINIOPS_FILES_<树名>` 
 构建开关和 SDK 装配入口可识别旧包名。直接打开原源码路径或自行 include 已移除的
 `provider-package.cmake` 的脚本应改用公开选包入口。源码路径变化会更新来源锁；
 只在审核新锁后替换发行输入，不跳过旧锁校验。未选迁移包的配方无需加入任何新实现。
+
+## 共享语义和发布保护
+
+用参数表示能同时出现的性质。普通、分组、空洞和深度卷积都能通过 `Convolution` 的
+`groups`、`dilation` 及权重形状表达。校验逻辑见 [公共卷积规则](../include/infini/ops/rules/convolution_v1.h)。
+`Conv2d` 沿用自己的 FP32、四维限制，再调用相同规则。
+[反向卷积](../include/infini/ops/rules/convolution_backward_v1.h) 复用正向几何并校验梯度。
+公共契约间不要求 C++ 继承。共享计算可用纯函数或包私有模板；改变输出、状态、精度语义需单独声明。
+
+`dtypes` 表达张量可能使用的类型集合。类型之间的关系由规则校验，如相同输入输出类型、
+整型索引与浮点值、不同累加与输出精度。实现的 `supports` 只能收窄这个范围。
+不要仅凭输入 dtype 推断混合类型输出；加速实现应在提交前拒绝不适用的组合。
+相同几何的不同 dtype 使用独立调优键。按 [部署说明](LEGACY-TUNING.md) 实测再选择。
+
+完整仓库可运行以下命令。基线取本次冻结的已发布提交，CI 采用同一检查。
+不在普通安装或裁剪构建中读取 Git 历史。新算子无需改基线或另写清单。
+
+```sh
+python3 -B tools/check_operator_catalog.py --baseline d54cefb13913a19218139134428b7704c70dd5b0 --output ../catalog
+```
+
+旧契约及 Legacy 映射保持原定义，原有测试的输入、预期、容差和绑定不得变更。
+普通套件可追加新用例。生成式套件校验原有配方和展开内容摘要。更新发布基线需单独审核。
+`operators.tsv` 和 `registrations.tsv` 记录源码关联，包依赖可能包含子算子。
+实际已装配的实现用测试程序的 `--device <设备> --list-providers` 查询，列举不执行计算。
+设备和输入支持还需实际调用或 `can_prepare` 检查。
 
 ## 1. 先确认公共语义
 

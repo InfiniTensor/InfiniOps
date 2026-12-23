@@ -127,6 +127,13 @@ function(_infiniops_create_implementation_tree local_key)
         --package-anchor "${_file}" "${_name}")
     else()
       infiniops_mark_implementation(infiniops_package_${_name} "${_file}" "${_contract}" "${TREE_DEVICE}")
+      get_filename_component(_stem "${_member}" NAME_WE)
+      string(REPLACE "/" "." _family_op "${_contract}")
+      set(_provider_id "${TREE_NAME}.${TREE_DEVICE}.${_family_op}.${_stem}")
+      target_compile_definitions(infiniops_package_${_name} PRIVATE
+        "INFINIOPS_LEAF_ANCHOR=leaf_${_name}" "INFINIOPS_LEAF_ID=\"${_provider_id}\"")
+      set_property(TARGET infiniops_package_${_name} APPEND PROPERTY INFINIOPS_IMPLEMENTATIONS
+        --leaf-anchor "${_file}" "leaf_${_name}")
     endif()
   endforeach()
   if(local_key)

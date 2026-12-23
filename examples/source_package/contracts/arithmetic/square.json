@@ -7,7 +7,7 @@
   "tensors": [{"name": "input", "access": "read"}, {"name": "out", "access": "write"}],
   "attributes": [],
   "rule": {"header": "infini/ops/rules/unary_pointwise_v1.h", "symbol": "infini::ops::rules::unary_pointwise", "version": 1},
-  "dtypes": ["float32"],
+  "dtypes": ["float32", "float64"],
   "devices": ["any"],
   "strides": "nonnegative",
   "output_aliasing": "disjoint",

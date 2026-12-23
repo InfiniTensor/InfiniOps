@@ -103,7 +103,7 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
         name = f"infiniops_runner_cases_{start // 64}"
         names.append(name)
         chunk = records[start:start + 64]
-        headers = sorted({f"infini/ops/contracts/{fn}.h" for fn, _, _, body, _, _ in chunk if body})
+        headers = sorted({f"infini/ops/contracts/{fn}.h" for fn, _, _, _, _, _ in chunk})
         headers += sorted({header for _, _, _, _, _, header in chunk if header})
         text = '#include <infini/ops/testing/runner.h>\n#include <algorithm>\n'
         text += ''.join(f'#include <{header}>\n' for header in headers)
@@ -118,7 +118,7 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
                 excluded = " && ".join(f"device != Device::Type::{cpp_enum(d)}" for d in spec["devices"])
                 guard = f"if ({excluded}) return std::vector<std::string>{{}}; "
             provider_query = ('[](const sdk::Registry& registry, Device::Type device) { ' + guard +
-                              'return registry.provider_ids<contracts::' + cls + '>(device); }') if body else '{}'
+                              'return registry.provider_ids<contracts::' + cls + '>(device); }')
             text += 'cases.push_back({' + json.dumps(case_id) + ', ' + json.dumps(fmt) + ', ' + invoke + ', ' + json.dumps(device) + ', ' + json.dumps(case_hashes[case_id]) + ', ' + provider_query + ', ' + ('false' if fmt == 'external_driver' else 'true') + ', ' + json.dumps(contract_keys[case_id]) + ', ' + json.dumps(case_id in rejections) + '});\n'
         text += '}\n'
         path = directory / (name + '.cc')

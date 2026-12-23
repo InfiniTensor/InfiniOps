@@ -30,9 +30,10 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
                     const sdk::Registry *local_registry) {
   try {
     RunnerOptions options;
-    bool include_registered = false;
+    bool include_registered = false, list_providers = false;
     for (int i = 1; i < argc; ++i) {
       std::string arg = argv[i];
+      if (arg == "--list-providers") { list_providers = true; continue; }
       if (arg == "--include-registered") { include_registered = true; continue; }
       if (arg == "--nvidia") { options.device = "nvidia"; options.compat_group = "nvidia"; continue; }
       if (i + 1 == argc) throw std::runtime_error("usage: option requires a value: " + arg);
@@ -55,6 +56,23 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
     const auto runner = std::find_if(runners.begin(), runners.end(), [&](const auto &r) { return r.device == options.device; });
     if (runner == runners.end()) throw std::runtime_error("runner_not_compiled: " + options.device);
     const auto &registry = local_registry ? *local_registry : sdk::global_registry();
+    if (list_providers) {
+      if (options.explicit_provider || !options.selected_cases.empty() || include_registered)
+        throw std::runtime_error("usage: --list-providers is separate from test execution");
+      std::set<std::string> seen;
+      for (const auto &entry : cases) {
+        if (!entry.providers || !seen.insert(entry.contract_key).second) continue;
+        auto ids = entry.providers(registry, runner->device_type);
+        std::sort(ids.begin(), ids.end());
+        std::cout << "{\"contract\":" << quote(entry.contract_key) << ",\"device\":" << quote(options.device)
+                  << ",\"fixture\":" << quote(entry.format) << ",\"providers\":[";
+        for (std::size_t i = 0; i < ids.size(); ++i)
+          std::cout << (i ? "," : "") << quote(ids[i]);
+        std::cout << "]}\n";
+      }
+      if (seen.empty()) throw std::runtime_error("no contracts available for inspection");
+      return 0;
+    }
     std::vector<const SuiteCase *> selected;
     std::size_t external_catalog = 0;
     std::set<std::string> selected_contracts;

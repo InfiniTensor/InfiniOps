@@ -76,8 +76,8 @@ def check(work, rt, tuning, crypto):
         if len(added) == 3:
             first = rebuild()
             assert tree(source) == {**baseline, **added}
-            invoke("example.cpu.square.strided", "guard")
-            rejected = run(runner, "--device", "cpu", "--provider", "example.cpu.square.strided",
+            invoke("cpu_native.cpu.arithmetic.square.impl_0001", "guard")
+            rejected = run(runner, "--device", "cpu", "--provider", "cpu_native.cpu.arithmetic.square.impl_0001",
                            "--case", "example.square@1:Tensor.out/reject_alias", fail=True)
             assert "expected_rejection" in rejected and "zero_execution" in rejected, rejected
             assert "DEVELOPMENT_PASS" in run(runner, "--device", "cpu")
@@ -85,8 +85,14 @@ def check(work, rt, tuning, crypto):
     assert tree(source) == {**baseline, **added}
     assert first["contract-index.json"] == second["contract-index.json"]
     assert first["providers.sha256"] != second["providers.sha256"]
-    invoke("example.cpu.square.contiguous", "signed")
-    invoke("example.cpu.square.contiguous", "guard", fail=True)
+    inventory = [json.loads(row) for row in run(runner, "--device", "cpu", "--list-providers").splitlines()]
+    square, = [r for r in inventory if r["contract"] == "example.square@1:Tensor.out"]
+    assert square["providers"] == ["cpu_native.cpu.arithmetic.square.impl_0001",
+                                   "cpu_native.cpu.arithmetic.square.impl_0002"], square
+    invoke("cpu_native.cpu.arithmetic.square.impl_0002", "signed")
+    invoke("cpu_native.cpu.arithmetic.square.impl_0001", "fp64")
+    invoke("cpu_native.cpu.arithmetic.square.impl_0002", "fp64", fail=True)
+    invoke("cpu_native.cpu.arithmetic.square.impl_0002", "guard", fail=True)
     assert "DEVELOPMENT_PASS" in run(runner, "--device", "cpu")
 
     # An unexercised variant must fail even while the primary passes every case.
@@ -95,7 +101,7 @@ def check(work, rt, tuning, crypto):
     variant.write_bytes(original.replace(b"return args.input.IsContiguous()", b"return false && args.input.IsContiguous()"))
     rebuild()
     missed = run(runner, "--device", "cpu", fail=True)
-    assert "required_provider_not_executed" in missed and "example.cpu.square.contiguous" in missed, missed
+    assert "required_provider_not_executed" in missed and "cpu_native.cpu.arithmetic.square.impl_0002" in missed, missed
     variant.write_bytes(original)
     assert rebuild() == second
 
@@ -134,8 +140,8 @@ def check(work, rt, tuning, crypto):
     siblings = work / "siblings"
     private = siblings / "private"
     shutil.copytree(EXAMPLE, private)
-    # Reverse file order in this disposable copy. The primary and explicit
-    # IDs must remain unchanged for both local registries.
+    # Renumbering creates a new ID. Reverse file order to verify that it
+    # cannot silently promote a variant to primary.
     (private / ops / "impl_0001.cc").rename(private / ops / "impl_0007.cc")
     entry = private / "provider-package.cmake"
     entry.write_text("add_library(Vendor::Runtime INTERFACE IMPORTED)\n" +
@@ -150,6 +156,7 @@ def check(work, rt, tuning, crypto):
             f'add_executable({name} "${{PROBE}}")\n'
             + ("set(INFINIOPS_FILES_example_native arithmetic/square/impl_0002.cc)\n"
                "target_compile_definitions(narrow PRIVATE VARIANT_ONLY=1)\n" if name == "narrow" else "")
+            + 'target_compile_definitions(' + name + ' PRIVATE RENUMBERED=1)\n'
             + f"target_link_libraries({name} PRIVATE InfiniOps::infiniops)\n"
             + f'infiniops_attach_provider(TARGET {name} ROOT "${{PACKAGE}}")\n')
     split = work / "split"
@@ -199,7 +206,7 @@ def check(work, rt, tuning, crypto):
         "-DINFINIOPS_FILES_example_native=arithmetic/square/impl_0002.cc")
     run("cmake", "--build", cropped, "--target", "infiniops_shared_suites")
     only = run(cropped / runner.name, "--device", "cpu", "--case", "example.square@1:Tensor.out/signed")
-    assert "executed_invocations=1" in only and "example.cpu.square.contiguous" in only, only
+    assert "executed_invocations=1" in only and "example_native.cpu.arithmetic.square.impl_0002" in only, only
 
     (source / dest).unlink()
     assert rebuild() == first

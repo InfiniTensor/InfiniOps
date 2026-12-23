@@ -18,13 +18,13 @@ def write_changed(path, text):
 _SKIP = re.compile(
     r'//[^\n]*|/\*.*?\*/|R"(?P<delim>[^ \t\n()\\]{0,16})\(.*?\)(?P=delim)"'
     r'|"(?:\\.|[^"\\\n])*"|(?<!\w)\'(?:\\.|[^\'\\\n])*\'', re.DOTALL)
-_MARKER = re.compile(r'\bINFINIOPS_REGISTER_PROVIDER(_SET|_PRIMARY|_VARIANT)?\b')
+_MARKER = re.compile(r'\bINFINIOPS_REGISTER_(?:PROVIDER(_SET|_PRIMARY|_VARIANT)?|IMPL(_PRIMARY|_VARIANT))\b')
 _NAME = re.compile(r'\s*\(\s*([A-Za-z_][A-Za-z_0-9]*)\s*,')
 
 
 def _anchor(source):
     text = re.sub(r"\\\n", "", source.read_text(encoding="utf-8-sig"))
-    if "INFINIOPS_REGISTER_PROVIDER" not in text:
+    if "INFINIOPS_REGISTER_" not in text:
         return None
     text = _SKIP.sub(lambda m: " " + "\n" * m.group().count("\n"),
                      text)
@@ -55,6 +55,11 @@ def _anchor(source):
             for marker in _MARKER.finditer(line):
                 if active is None or line.lstrip().startswith("#"):
                     raise ValueError(f"{source}:{number}: select conditional provider sources in CMake")
+                if marker[2]:
+                    if found or not re.match(r"\s*\(\s*[A-Za-z_][A-Za-z_0-9]*\s*\)", text[offset + marker.end():]):
+                        raise ValueError(f"{source}:{number}: expected one implementation class")
+                    found = None, marker[2]
+                    continue
                 name = _NAME.match(text, offset + marker.end())
                 if not name:
                     raise ValueError(f"{source}:{number}: invalid provider registration anchor")
@@ -85,7 +90,8 @@ def leaf_metadata(index, records):
     return leaves
 
 
-def assemble(sources, output, count_output=None, leaves=None, package_anchors=None):
+def assemble(sources, output, count_output=None, leaves=None, package_anchors=None, leaf_anchors=None):
+    anchors = {Path(path): name for path, name in leaf_anchors or ()}
     preserved = {Path(path): anchor for path, anchor in package_anchors or ()}
     pending = dict(leaves or {})
     implementations = []
@@ -102,6 +108,10 @@ def assemble(sources, output, count_output=None, leaves=None, package_anchors=No
         if entry is None:
             continue  # An ordinary helper translation unit needs no registration.
         name, role = entry
+        if name is None:
+            name = anchors.get(source)
+            if not name or not re.fullmatch(r"leaf_[a-zA-Z0-9_]+", name) or not re.fullmatch(r"impl_[0-9]{4,}", source.stem):
+                raise ValueError(f"{source}: automatic registration requires a numbered implementation tree source")
         if name in names:
             raise ValueError(f"duplicate provider registration anchor: {name}")
         names.append(name)
@@ -148,9 +158,10 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--count-output", type=Path)
     parser.add_argument("--index", type=Path)
+    parser.add_argument("--leaf-anchor", nargs=2, action="append")
     parser.add_argument("--package-anchor", nargs=2, action="append")
     parser.add_argument("--implementation", nargs=3, action="append")
     parser.add_argument("sources", type=Path, nargs="+")
     args = parser.parse_args()
     assemble(args.sources, args.output, args.count_output, leaf_metadata(args.index, args.implementation),
-             args.package_anchor)
+             args.package_anchor, args.leaf_anchor)

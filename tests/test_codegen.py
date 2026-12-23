@@ -21,6 +21,15 @@ def module(name):
 
 
 class ContractTests(unittest.TestCase):
+    def test_release_suite_is_append_only(self):
+        validate = module("check_operator_catalog").check_suite
+        original = {"contract": "demo", "cases": [{"name": "first", "atol": 0, "expected": [7]}]}
+        validate(original, {**original, "cases": [*original["cases"], {"name": "extra"}]}, "example")
+        for change in ({"cases": []}, {"contract": "another"},
+                       {"cases": [{"name": "first", "atol": 1, "expected": [7]}]}):
+            with self.assertRaisesRegex(ValueError, "released"):
+                validate(original, {**original, **change}, "example")
+
     def test_current_interface_groups_only_matching_overloads(self):
         cg = module("generate_contracts")
         root = ROOT / "contracts/arithmetic"

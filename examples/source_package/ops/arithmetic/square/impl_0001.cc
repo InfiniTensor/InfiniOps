@@ -5,17 +5,24 @@ namespace {
 using namespace infini::ops;
 using Op = contracts::Square;
 
-struct Strided final : sdk::source::Implementation<Op, Strided> {
-  static constexpr auto id = "example.cpu.square.strided";
-  void execute(const Context &, const Op::Args &args, const Op::Attrs &) override {
-    const auto *x = static_cast<const float *>(args.input.data());
+struct Impl final : sdk::Implementation<Op> {
+  void execute(const Context &, const Args &args, const Attrs &) override {
+    switch (args.input.dtype()) {
+    case DataType::kFloat32: return run<float>(args);
+    case DataType::kFloat64: return run<double>(args);
+    default: throw std::invalid_argument("unexpected square dtype");
+    }
+  }
+
+  template <class T> static void run(const Args &args) {
+    const auto *x = static_cast<const T *>(args.input.data());
     auto out = args.out;
-    auto *y = static_cast<float *>(out.data());
+    auto *y = static_cast<T *>(out.data());
     for (std::size_t i = 0; i < out.numel(); ++i) {
-      const float value = x[detail::strided_offset(args.input, i)];
+      const T value = x[detail::strided_offset(args.input, i)];
       y[detail::strided_offset(out, i)] = value * value;
     }
   }
 };
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_PRIMARY(example_square_strided, Strided::provider)
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
