@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -191,10 +192,12 @@ def identity(spec):
 
 
 def generate(catalog, paths):
-    selected = {}
-    for path in paths:
-        spec = json.loads(path.read_text(encoding="utf-8"))
-        selected[identity(spec)] = spec
+    # Use the same expanded signatures and identities as the public SDK.
+    module = importlib.util.spec_from_file_location(
+        "_projection_contracts", Path(__file__).resolve().parents[2] / "tools/generate_contracts.py")
+    contracts = importlib.util.module_from_spec(module)
+    module.loader.exec_module(contracts)
+    selected = {identity(spec): spec for spec in contracts.load_catalog(paths)}
     headers = set()
     text = ['namespace infini::ops::compat {', """
 inline bool projection_equal(const Tensor &a, const Tensor &b) {
@@ -224,7 +227,7 @@ inline std::optional<Tensor> projected_optional(const Tensor &value) {
             if spec is None:
                 record.update(status="disabled")
                 continue
-            raw = json.dumps(spec, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            raw = contracts.canonical_contract(spec)
             if hashlib.sha256(raw.encode()).hexdigest() != contract["hash"]:
                 raise ValueError(f"stale canonical contract: {identity(contract)}")
             try:

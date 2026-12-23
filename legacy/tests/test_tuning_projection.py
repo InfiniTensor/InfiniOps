@@ -46,6 +46,20 @@ class ProjectionTest(unittest.TestCase):
         self.assertIn("projection_equal(std::get<", code)
         self.assertIn("std::numeric_limits<int64_t>", code)
 
+    def test_normalized_contract_drives_projection(self):
+        source = ROOT / "contracts/activation/silu.json"
+        fields = json.loads(source.read_text(encoding="utf-8"))
+        short = {k: fields[k] for k in ("id", "version", "dtypes", "output_aliasing", "semantics", "limits")}
+        short["elementwise"] = "unary"
+        with tempfile.TemporaryDirectory() as out:
+            path = Path(out) / "short.json"
+            path.write_text(json.dumps(short), encoding="utf-8")
+            expected = project.generate(self.catalog, [source])
+            self.assertGreater(expected[1]["counts"].get("generated", 0), 0)
+            self.assertEqual(project.generate(self.catalog, [path]), expected)
+            with self.assertRaisesRegex(ValueError, "duplicate catalog identity"):
+                project.generate(self.catalog, [source, path])
+
     def test_selection_is_per_contract(self):
         code, report = project.generate(self.catalog, [ROOT / "contracts/normalization/rms_norm.json"])
         self.assertEqual(report["counts"], {"generated": 2, "disabled": 57, "unsupported": 4})
