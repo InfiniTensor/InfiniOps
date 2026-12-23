@@ -66,7 +66,7 @@ __global__ void pointwise(LaunchPack pack) {
     if constexpr (Op == Operation::Sqrt) {
       output = sqrtf(pack.other[slot][i]);
     } else if constexpr (Op == Operation::Add) {
-      output = __fadd_rn(output, __fmul_rn(alpha, pack.other[slot][i]));
+      output = fmaf(alpha, pack.other[slot][i], output);
     } else if constexpr (Op == Operation::Mul) {
       output = __fmul_rn(output, alpha);
     } else if constexpr (Op == Operation::Lerp) {
@@ -93,7 +93,7 @@ __global__ void pointwise(LaunchPack pack) {
 
 Support supports(const Context& context, const std::vector<Tensor>& self) {
   if (context.device.type() != device || !context.stream)
-    return Support::No("Hygon foreach requires an explicit stream and NVIDIA device");
+    return Support::No("Hygon foreach requires an explicit stream and Hygon device");
   int current = -1;
   if (cudaGetDevice(&current) != cudaSuccess || current < 0 ||
       static_cast<std::size_t>(current) != context.device.index())

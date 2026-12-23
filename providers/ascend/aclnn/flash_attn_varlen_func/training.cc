@@ -187,7 +187,10 @@ struct Stats {
 
 template<class A, class AT>
 bool geometry(const Context &ctx, const A &a, const AT &at, const Tensor &lse) {
-  if (!ctx.stream || ctx.device.type() != device || a.q.dtype() != DataType::kBFloat16 ||
+  int32_t ordinal = -1;
+  if (!ctx.stream || ctx.device.type() != device ||
+      aclrtGetDevice(&ordinal) != ACL_SUCCESS || ordinal < 0 ||
+      static_cast<std::size_t>(ordinal) != ctx.device.index() || a.q.dtype() != DataType::kBFloat16 ||
       !a.q.IsContiguous() || !a.k.IsContiguous() || !a.v.IsContiguous() ||
       !a.out.IsContiguous() || !lse.IsContiguous() ||
       !a.cu_seqlens_q.IsContiguous() || !a.cu_seqlens_k.IsContiguous() ||
@@ -214,8 +217,9 @@ public:
   void execute(const Context &ctx, const G::Args &a, const G::Attrs &at) override {
     const auto stream = static_cast<aclrtStream>(ctx.stream);
     Shape ends;
+    const auto ordinal = owning_device(ctx);
     auto prefix = endpoints(ctx, a.q, a.cu_seqlens_q, a.cu_seqlens_k, at.max_seqlen_q, ends);
-    auto arena = borrow_scratch(owning_device(ctx), stream);
+    auto arena = borrow_scratch(ordinal, stream);
     auto q = bf16(a.q), k = bf16(a.k), v = bf16(a.v), y = bf16(a.out), dy = bf16(a.grad_out);
     auto dq = bf16(a.dq), dk = bf16(a.dk), dv = bf16(a.dv);
     auto attention_mask = mask(arena, at.max_seqlen_q);
@@ -243,8 +247,9 @@ bool supports(const Context &ctx, const F::Args &a, const F::Attrs &at) {
 void submit(const Context &ctx, const F::Args &a, const F::Attrs &at) {
   const auto stream = static_cast<aclrtStream>(ctx.stream);
   Shape ends;
+  const auto ordinal = owning_device(ctx);
   auto prefix = endpoints(ctx, a.q, a.cu_seqlens_q, a.cu_seqlens_k, at.max_seqlen_q, ends);
-  auto arena = borrow_scratch(owning_device(ctx), stream);
+  auto arena = borrow_scratch(ordinal, stream);
   auto q = bf16(a.q), k = bf16(a.k), v = bf16(a.v), y = bf16(a.out);
   auto attention_mask = mask(arena, at.max_seqlen_q);
   auto empty = descriptor(arena.get(Slot::TrainingDummy, 64), {0}, ACL_BF16);
