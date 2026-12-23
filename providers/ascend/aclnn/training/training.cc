@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/mse.h>
+#include <infini/ops/contracts/copy.h>
 #include <infini/ops/contracts/relu.h>
 #include <infini/ops/contracts/sum.h>
 #include <infini/ops/contracts/threshold_backward.h>
@@ -11,6 +12,7 @@
 #include "aclnnop/aclnn_relu.h"
 #include "aclnnop/aclnn_threshold_backward.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -109,24 +111,58 @@ private:
   std::optional<AclTensorCache> grad_;
 };
 
+using Sum = contracts::Sum;
+using Copy = contracts::Copy;
+
+// Retain the existing direct uniform reduction. Other non-contiguous
+// inputs use the prepared Copy child and the caller's stream-ordered scratch.
+bool stage_input(const Tensor &input) {
+  const bool uniform = input.ndim() == 2 && input.dtype() == DataType::kFloat32 &&
+                       input.stride(0) == 0 && input.stride(1) == 0;
+  return !uniform && !input.IsContiguous();
+}
+
+Tensor sum_view(const Tensor &input, void *data = nullptr) {
+  return stage_input(input) ? Tensor(data, input.shape(), input.dtype(), input.device()) : input;
+}
+
 class SumPlan final : public sdk::Kernel<contracts::Sum> {
 public:
-  SumPlan(const contracts::Sum::Args &args, const contracts::Sum::Attrs &attrs)
-      : input_(args.input), out_(args.out),
+  SumPlan(const sdk::Registry &local, const Context &context,
+          const Sum::Args &args, const Sum::Attrs &attrs)
+      : input_(sum_view(args.input)), out_(args.out),
         axis_value_((*attrs.dim)[0] < 0 ? (*attrs.dim)[0] + args.input.ndim() : (*attrs.dim)[0]),
         axis_(aclCreateIntArray(&axis_value_, 1), aclDestroyIntArray), keepdim_(attrs.keepdim) {
     if (!axis_)
       throw std::runtime_error("Ascend ReduceSum could not allocate its axis descriptor");
+    if (stage_input(args.input)) {
+      bytes_ = args.input.numel() * args.input.element_size();
+      copy_.emplace(local.prepare<Copy>(context, {args.input, sum_view(args.input)}, {}));
+    }
   }
 
-  void execute(const Context &context, const contracts::Sum::Args &args,
-               const contracts::Sum::Attrs &) override {
+  std::size_t workspace_size_in_bytes() const override { return bytes_; }
+
+  void execute(const Context &context, const Sum::Args &args, const Sum::Attrs &) override {
+    const auto input = sum_view(args.input, context.workspace);
+    if (copy_) {
+      if (reinterpret_cast<std::uintptr_t>(context.workspace) % 256 ||
+          !rules::unary_detail::validate_storage(args.input, input, true, rules::unary_detail::Aliasing::Disjoint) ||
+          !rules::unary_detail::validate_storage(args.out, input, true, rules::unary_detail::Aliasing::Disjoint))
+        throw std::invalid_argument("Ascend Sum requires aligned, disjoint workspace");
+      auto child = context;
+      child.workspace = nullptr;
+      child.workspace_size_in_bytes = 0;
+      copy_->run(child, {args.input, input});
+    }
     submit<aclnnReduceSumGetWorkspaceSize, aclnnReduceSum>(
-        context, "ACLNN ReduceSum", bind(input_, args.input), axis_.get(), keepdim_,
+        context, "ACLNN ReduceSum", bind(input_, input), axis_.get(), keepdim_,
         args.out.dtype() == DataType::kFloat32 ? ACL_FLOAT : ACL_BF16, bind(out_, args.out));
   }
 
 private:
+  std::size_t bytes_ = 0;
+  std::optional<sdk::Plan<Copy>> copy_;
   AclTensorCache input_, out_;
   std::int64_t axis_value_;
   std::unique_ptr<aclIntArray, decltype(&aclDestroyIntArray)> axis_;
@@ -164,17 +200,30 @@ void register_training(sdk::Registry &registry) {
             ? Support::Yes() : Support::No("Ascend MSE requires nonempty contiguous FP32 or BF16 and mean reduction");
       }, [](const Context &, const auto &a, const auto &) { return std::make_unique<MsePlan>(a); });
 
-  add<contracts::Sum>(registry, "ascend.aclnn.sum",
-      [](const Context &ctx, const auto &a, const auto &attrs) {
-        const bool axis0 = a.input.ndim() == 2 && attrs.dim && attrs.dim->size() == 1 &&
-                           (*attrs.dim)[0] == 0;
-        const bool last_axis = a.input.ndim() == 3 && a.input.dtype() == DataType::kFloat32 &&
-                               attrs.dim && attrs.dim->size() == 1 &&
-                               ((*attrs.dim)[0] == 2 || (*attrs.dim)[0] == -1);
-        return on_active_device(ctx) && a.input.numel() && (axis0 || last_axis) &&
-                       training_tensor(a.input) && training_tensor(a.out)
-            ? Support::Yes() : Support::No("Ascend Sum requires contiguous rank 2 axis 0 or FP32 rank 3 last axis");
-      }, [](const Context &, const auto &a, const auto &attrs) { return std::make_unique<SumPlan>(a, attrs); });
+  const auto id = std::string("ascend.aclnn.sum:") + Sum::hash;
+  registry.add_composed<Sum>(id, device,
+      [](const Context &ctx, const Sum::Args &a, const Sum::Attrs &attrs) {
+        if (!on_active_device(ctx) || !a.input.numel() || !training_tensor(a.out) ||
+            !attrs.dim || attrs.dim->size() != 1)
+          return Support::No("Ascend Sum requires one axis and a contiguous result on the owning device");
+        const auto axis = attrs.dim->front();
+        const auto rank = static_cast<std::int64_t>(a.input.ndim());
+        if (rank < 1 || rank > 8 || axis < -rank || axis >= rank ||
+            (a.input.dtype() != DataType::kFloat32 && a.input.dtype() != DataType::kBFloat16))
+          return Support::No("Ascend Sum requires a valid axis and rank 1-8 FP32 or BF16 input");
+        if (stage_input(a.input) &&
+            a.input.numel() > rules::unary_detail::max_span / a.input.element_size())
+          return Support::No("Ascend Sum workspace exceeds addressable range");
+        return Support::Yes();
+      },
+      [](const sdk::Registry &local, const Context &ctx, const Sum::Args &a, const Sum::Attrs &) {
+        return stage_input(a.input)
+            ? local.can_prepare<Copy>(ctx, {a.input, sum_view(a.input)}, {}) : Support::Yes();
+      },
+      [](const sdk::Registry &local, const Context &ctx, const Sum::Args &a, const Sum::Attrs &attrs) {
+        return std::make_unique<SumPlan>(local, ctx, a, attrs);
+      });
+  registry.set_default<Sum>(device, id);
 }
 } // namespace
 

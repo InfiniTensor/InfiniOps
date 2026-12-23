@@ -54,6 +54,7 @@ set(_ascend_packages
   ascend/aclnn/cat
   ascend/aclnn/matmul
   ascend/aclnn/training
+  ascend/aclnn/vocab_cross_entropy
   ascend/aclnn/copy
   ascend/ascendc/reshape_and_cache_flash
   ascend/aclnn/rotary_embedding
