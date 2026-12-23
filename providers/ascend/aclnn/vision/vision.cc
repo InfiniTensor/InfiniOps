@@ -418,15 +418,23 @@ private:
   IntArray kernel_, stride_, padding_;
 };
 
+// A unit-height depthwise convolution has one filter per input channel.
+template<class Args, class Attrs>
+bool supported_groups(const Args &a, const Attrs &attrs) {
+  return attrs.groups == 1 ||
+         (attrs.groups == a.input.size(1) && a.input.size(2) == 1 &&
+          a.weight.size(0) == a.input.size(1) && a.weight.size(1) == 1 && a.weight.size(2) == 1);
+}
+
 void register_vision(sdk::Registry &r) {
   using Conv = contracts::Convolution;
   const auto conv_id = std::string("ascend.aclnn.conv2d:") + Conv::hash;
   r.add<Conv>({conv_id, Conv::hash, [](const Context &c, const Conv::Args &a, const Conv::Attrs &attrs) {
     const auto dtype = a.input.dtype();
-    return active_stream(c) && nchw(a.input) && nchw(a.weight) && nchw(a.out) && attrs.groups == 1 &&
+    return active_stream(c) && nchw(a.input) && nchw(a.weight) && nchw(a.out) && supported_groups(a, attrs) &&
            (dtype == DataType::kFloat32 || dtype == DataType::kBFloat16) &&
            (!a.bias || a.bias->IsContiguous())
-        ? Support::Yes() : Support::No("Ascend convolution requires contiguous NCHW FP32 or BF16 groups=1");
+        ? Support::Yes() : Support::No("Ascend convolution requires contiguous NCHW FP32 or BF16 with one group or single-filter depthwise 1D");
   }, [](const Context &, const Conv::Args &a, const Conv::Attrs &attrs) {
     return std::make_unique<ConvolutionPlan>(a, attrs);
   }, device});
@@ -436,10 +444,10 @@ void register_vision(sdk::Registry &r) {
   const auto conv_backward_id = std::string("ascend.aclnn.conv2d_backward:") + ConvBackward::hash;
   r.add<ConvBackward>({conv_backward_id, ConvBackward::hash,
       [](const Context &c, const ConvBackward::Args &a, const ConvBackward::Attrs &attrs) {
-        if (!active_stream(c) || !nchw(a.grad_out) || !nchw(a.input) || !nchw(a.weight) || attrs.groups != 1 ||
+        if (!active_stream(c) || !nchw(a.grad_out) || !nchw(a.input) || !nchw(a.weight) || !supported_groups(a, attrs) ||
             (a.grad_input && !nchw(*a.grad_input)) || (a.grad_weight && !nchw(*a.grad_weight)) ||
             (a.grad_bias && !a.grad_bias->IsContiguous()))
-          return Support::No("Ascend convolution backward requires contiguous NCHW FP32 groups=1");
+          return Support::No("Ascend convolution backward requires contiguous NCHW FP32 with one group or single-filter depthwise 1D");
         return attrs.deterministic ? deterministic_context() : Support::Yes();
       }, [](const Context &, const ConvBackward::Args &a, const ConvBackward::Attrs &attrs) {
         return std::make_unique<ConvolutionBackwardPlan>(a, attrs);
