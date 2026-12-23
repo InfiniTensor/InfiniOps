@@ -1,5 +1,6 @@
 #include <infini/ops/contracts/softmax.h>
 
+#include "../plan_metadata.h"
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
 #include "../../../common/cuda_style/softmax/submission.h"
@@ -14,6 +15,10 @@ class SoftmaxPlan final : public sdk::Kernel<Contract> {
 public:
   SoftmaxPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.input, normalize_axis(args.input, attrs.dim), args.out) {}
+  Support binding_support(const Context &ctx) const override {
+    return submission_.metadata().compatible(static_cast<cudaStream_t>(ctx.stream))
+        ? Support::Yes() : Support::No("softmax context or stream mismatch");
+  }
   bool capture_safe() const override { return true; }
   void execute(const Context &context, const Contract::Args &args, const Contract::Attrs &) override {
     submission_.run(static_cast<Backend::Stream>(context.stream), args.input, args.out);
@@ -27,7 +32,7 @@ private:
     return axis;
   }
 
-  cuda_style::SoftmaxSubmission<Backend> submission_;
+  cuda_style::SoftmaxSubmission<Backend, nvidia::PlanMetadata> submission_;
 };
 
 void register_softmax(sdk::Registry &registry) {
@@ -41,7 +46,8 @@ void register_softmax(sdk::Registry &registry) {
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
         int current = -1;
         if (context.device.type() != device ||
-            Backend::GetDevice(&current) != Backend::kSuccess || current != context.device.index())
+            Backend::GetDevice(&current) != Backend::kSuccess || current != context.device.index() ||
+            !nvidia::PlanMetadata::accepts(static_cast<cudaStream_t>(context.stream)))
           return Support::No("NVIDIA Softmax requires its owning device");
         return cuda_style::softmax_domain(args.input, args.out, attrs.dim);
       },

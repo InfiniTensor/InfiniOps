@@ -73,6 +73,17 @@ class ProviderLock(unittest.TestCase):
                    f"-DMODULES={MODULES.as_posix()}", f"-DEXTRA={extra}",
                    f"-DINFINIOPS_EXPECTED_PROVIDER_LOCK={expected}", error=error)
 
+    def test_nested_local_header_invalidates_source_lock(self):
+        (self.pkg / "run.cc").write_text('#include "a/rows.h"\nint probe() { return 0; }\n')
+        (self.pkg / "a/rows.h").write_text('#pragma once\n#include "../b/rows.h"\n')
+        header = self.pkg / "b/rows.h"
+        self.configure("")
+        self.assertIn(record(header, "private/probe/0/b/rows.h"), self.lock.read_text())
+        self.expected.write_bytes(self.lock.read_bytes())
+        self.configure("", self.expected)
+        header.write_text("#pragma once\n// changed\n")
+        self.cmake("--build", self.build, error="Provider source lock mismatch")
+
     def test_unchanged_source_only_lock(self):
         self.configure("")
         self.assertEqual(self.lock.read_text(), self.source_record + "\n")

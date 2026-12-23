@@ -11,7 +11,8 @@ constexpr auto device = Device::Type::kNvidia;
 
 Support qualify(const Context &ctx, const Contract::Args &a) {
   int current = -1;
-  if (cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index())
+  if (cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index() ||
+      !nvidia::PlanMetadata::accepts(static_cast<cudaStream_t>(ctx.stream)))
     return Support::No("pinned spatial provider requires its owning NVIDIA device");
   int max_threads = 0, max_grid_x = 0;
   if (cudaDeviceGetAttribute(&max_threads, cudaDevAttrMaxThreadsPerBlock, current) != cudaSuccess ||
@@ -31,6 +32,10 @@ public:
   ConvolutionPlan(const Contract::Args &a, const Contract::Attrs &at)
       : submission_(a.input, a.weight, a.bias, a.out, at.stride, at.padding, at.dilation, at.groups) {}
 
+  Support binding_support(const Context &ctx) const override {
+    return submission_.compatible(static_cast<cudaStream_t>(ctx.stream))
+        ? Support::Yes() : Support::No("convolution context or stream mismatch");
+  }
   bool capture_safe() const override { return true; }
 
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {

@@ -111,6 +111,9 @@ public:
     else
       return nullptr;
   }
+  // Check restrictions that depend on the prepared instance, before any
+  // submission. No allocation, selection, mutation or device work here.
+  virtual Support binding_support(const Context &) const { return Support::Yes(); }
   virtual void execute(const Context &, const typename Contract::Args &,
                        const typename Contract::Attrs &) = 0;
 };
@@ -378,6 +381,8 @@ private:
       return Support::No("prepared tensor metadata changed");
     if (context.device != prepared_device_)
       return Support::No("execution differs from prepared device");
+    auto binding = kernel_->binding_support(context);
+    if (!binding) return binding;
     auto support = provider_->value.supports(context, args, strict_->attrs);
     if (!support) return support;
     const auto required = workspace_size_in_bytes();
@@ -480,14 +485,22 @@ class Registry {
   friend struct detail::FixedProviderAccess;
 
 public:
+  Registry() = default;
+  Registry(const Registry &) = delete;
+  Registry &operator=(const Registry &) = delete;
   const std::shared_ptr<const int> &cache_identity() const {
     return cache_identity_;
   }
   std::size_t cache_generation() const {
-    return cache_generation_.load(std::memory_order_relaxed);
+    return cache_generation_->load(std::memory_order_acquire);
+  }
+  std::shared_ptr<const std::atomic<std::size_t>> cache_epoch() const {
+    return cache_generation_;
   }
   void clear_plan_cache() const {
-    cache_generation_.fetch_add(1, std::memory_order_relaxed);
+    // The owner has drained all users, including captured graphs. Publish
+    // retirement even if this registry will never be looked up again.
+    cache_generation_->fetch_add(1, std::memory_order_release);
   }
   template <class Contract> void add(Provider<Contract> provider) {
     add_provider(std::move(provider), {});
@@ -1182,7 +1195,8 @@ private:
       device_defaults_;
   std::unique_ptr<detail::RegistryProfile> profile_;
   std::shared_ptr<const int> cache_identity_ = std::make_shared<const int>(0);
-  mutable std::atomic<std::size_t> cache_generation_{0};
+  const std::shared_ptr<std::atomic<std::size_t>> cache_generation_ =
+      std::make_shared<std::atomic<std::size_t>>(0);
   // Mutable-phase index. The providers table owns each representative.
   std::map<std::string, const ProviderBase *, std::less<>>
       registration_contracts_;
@@ -1382,6 +1396,7 @@ void cached_call(const Registry &registry, const Context &ctx,
   };
   struct Entry {
     std::shared_ptr<const int> registry_identity;
+    std::shared_ptr<const std::atomic<std::size_t>> epoch;
     Generation generation{0, 0};
     typename Contract::Metadata metadata;
     Key key;
@@ -1420,8 +1435,11 @@ void cached_call(const Registry &registry, const Context &ctx,
     store.deferred_cleanup = true;
     for (auto it = store.entries.begin(); it != store.entries.end();) {
       const auto &entry = *it->second;
-      if (entry.generation !=
-          store.observed_generations.at(entry.registry_identity)) {
+      // A destroyed registry may still own in-flight work. Destruction
+      // alone is never a drain acknowledgement. Observe explicit clears
+      // across identities on this cold sweep without touching the hot path.
+      if (entry.generation.registry != entry.epoch->load(std::memory_order_acquire) ||
+          entry.generation.contract != generation.contract) {
         if (entry.active) {
           active_stale_entry = true;
           ++it;
@@ -1483,7 +1501,7 @@ void cached_call(const Registry &registry, const Context &ctx,
         return nullptr;
       }
       auto created = std::make_unique<Entry>(
-          Entry{identity, generation, metadata, key,
+          Entry{identity, registry.cache_epoch(), generation, metadata, key,
                 std::make_unique<Plan<Contract>>(std::move(prepared)), false});
       auto *result = created.get();
       store.entries.emplace(hash, std::move(created));

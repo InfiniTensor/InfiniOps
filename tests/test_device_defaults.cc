@@ -150,6 +150,38 @@ void check_cache_generation(const Context &cpu) {
     require(live == 1 && drains == 2, "idle plans survived confirmed retirement");
   }
 }
+void check_retired_registries(const Context &cpu) {
+  struct Bound final : sdk::Kernel<Contract> {
+    int &live;
+    explicit Bound(int &count) : live(count) { ++live; }
+    ~Bound() override { --live; }
+    Support binding_support(const Context &ctx) const override {
+      return ctx.stream ? Support::No("foreign stream") : Support::Yes();
+    }
+    void execute(const Context &, const int &, const Contract::Attrs &) override {}
+  };
+  static int live = 0;
+  for (int i = 0; i < 256; ++i) {
+    sdk::Registry registry;
+    auto p = provider("bound");
+    p.prepare = [](const Context &, int, const Contract::Attrs &) {
+      return std::make_unique<Bound>(live);
+    };
+    registry.add(std::move(p));
+    registry.freeze();
+    sdk::cached_call<Contract>(registry, cpu, 7, 0, [&] {
+      return registry.prepare<Contract>(cpu, 7, {});
+    });
+    require(live == 1, "explicitly drained registry retained a kernel");
+    auto plan = registry.prepare<Contract>(cpu, 7, {});
+    auto foreign = cpu;
+    foreign.stream = &live;
+    rejects([&]{ plan.validate_execution(foreign, 7); });
+    require(!plan.run_if_supported(foreign, 7, {}), "foreign stream admitted");
+    plan.run(cpu, 7);
+    registry.clear_plan_cache();
+  }
+}
 } // namespace
 int main() {
   try {
@@ -157,6 +189,7 @@ int main() {
         gpu(Device(Device::Type::kNvidia)), other(Device(Device::Type::kMoore));
     check_device_images();
     check_cache_generation(cpu);
+    check_retired_registries(cpu);
     const Contract::Attrs attrs{};
     sdk::Registry registry;
     registry.add(provider("cpu", Device::Type::kCpu));

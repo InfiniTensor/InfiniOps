@@ -8,6 +8,7 @@
 #include "../../providers/nvidia/binary_metadata.h"
 #include "cuda_activations.h"
 #include "cuda_softmax.h"
+#include "../../../providers/nvidia/cuda/plan_metadata.h"
 #include "../../providers/nvidia/convolution.h"
 #include "../../../providers/common/cuda_style/mul/submission.h"
 
@@ -47,7 +48,7 @@ INFINIOPS_INTERNAL void register_infinitensor_nvidia_native(Registry &registry) 
       registry, "nvidia.cuda.legacy_sigmoid", device, 0, legacy_interface_only);
   Binding<Silu>::add<LegacyCudaSilu<Backend>>(
       registry, "nvidia.cuda.legacy_silu", device, 0, legacy_interface_only);
-  Binding<Softmax>::add<LegacyCudaSoftmax<Backend>>(
+  Binding<Softmax>::add<LegacyCudaSoftmax<Backend, cuda_style::SoftmaxSubmission<Backend, nvidia::PlanMetadata>>>(
       registry, "nvidia.cuda.legacy_softmax", device, 0, legacy_interface_only);
   Binding<Convolution>::add<NvidiaConvolution>(
       registry, "nvidia.cuda.legacy_convolution", device, 0, legacy_interface_only);

@@ -7,7 +7,8 @@
 #include <cassert>
 
 namespace infini::ops::compat {
-template <class Backend> class LegacyCudaSoftmax final : public Softmax {
+template <class Backend, class Submission = cuda_style::SoftmaxSubmission<Backend>>
+class LegacyCudaSoftmax final : public Softmax {
 public:
   LegacyCudaSoftmax(Tensor input, std::int64_t dim, std::optional<DataType> dtype, Tensor out)
       : Softmax(input, dim, dtype, out), submission_(input, checked_axis(input, out), out) {}
@@ -28,6 +29,6 @@ private:
     return static_cast<std::size_t>(dim_);
   }
 
-  cuda_style::SoftmaxSubmission<Backend> submission_;
+  Submission submission_;
 };
 } // namespace infini::ops::compat

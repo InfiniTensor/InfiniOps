@@ -1,6 +1,7 @@
 #pragma once
 
 #include "domain.h"
+#include "../metadata.h"
 
 #include "common/generic_utils.h"
 #include "dispatcher.h"
@@ -17,7 +18,7 @@
 
 namespace infini::ops::cuda_style {
 
-template <class Backend>
+template <class Backend, class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>>
 class SoftmaxSubmission {
   static constexpr auto device = Backend::kDeviceType;
 
@@ -39,11 +40,16 @@ public:
     std::memcpy(host.data() + shape_bytes + stride_bytes, out.strides().data(), stride_bytes);
     if (Backend::Memcpy(data, host.data(), host.size(), Backend::kMemcpyHostToDevice) != Backend::kSuccess)
       throw std::runtime_error("CudaSoftmax metadata copy failed");
+    metadata_.publish();
   }
+
+  const Metadata &metadata() const { return metadata_; }
 
   void run(typename Backend::Stream stream, const Tensor &input, const Tensor &out) const {
     if (!rows_)
       return;
+    metadata_.validate(stream);
+    metadata_.check_launch();
     const auto grid_x = static_cast<unsigned>(std::min(rows_, softmax_grid_extent));
     const auto grid_y = static_cast<unsigned>(utils::CeilDiv(rows_, static_cast<Tensor::Size>(grid_x)));
     DispatchFunc<AllFloatTypes, List<128, 256, 512, 1024>>(
@@ -57,13 +63,14 @@ public:
               rows_, width_, rank_, axis_);
         },
         "CudaSoftmax::operator()");
+    metadata_.check_launch();
   }
 
 private:
   const int block_size_ = std::min(RuntimeUtils<device>::GetOptimalBlockSize(), 1024);
   std::size_t axis_, rank_, width_, rows_;
   DataType dtype_;
-  CudaDeviceBuffer<Backend> metadata_;
+  Metadata metadata_;
   const Tensor::Size *shape_ = nullptr;
   const Tensor::Stride *input_strides_ = nullptr, *out_strides_ = nullptr;
 };

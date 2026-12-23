@@ -33,12 +33,16 @@ public:
       aclrtSetCurrentContext(caller);
   }
 
-  void execute(const Context &context, const Contract::Args &args,
-               const Contract::Attrs &attrs) override {
+  Support binding_support(const Context &context) const override {
     aclrtContext current = nullptr;
     if (context.stream != stream_ || aclrtGetCurrentContext(&current) != ACL_SUCCESS ||
         current != owner_)
-      throw std::invalid_argument("Ascend fused RMSNorm requires its original stream and CANN context");
+      return Support::No("Ascend fused RMSNorm requires its original stream and CANN context");
+    return Support::Yes();
+  }
+
+  void execute(const Context &, const Contract::Args &args,
+               const Contract::Attrs &attrs) override {
     submission_.run(stream_, args.input, args.residual, args.weight, attrs.epsilon);
   }
 

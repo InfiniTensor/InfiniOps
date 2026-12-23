@@ -2,6 +2,7 @@
 
 #include <infini/ops/runtime.h>
 #include <cuda_runtime_api.h>
+#include "../plan_metadata.h"
 #include "../../../common/cuda_style/convolution/metadata.h"
 
 #include <cstddef>
@@ -24,7 +25,7 @@ public:
              const Tensor &out, const std::vector<std::int64_t> &stride,
              const std::vector<std::int64_t> &padding, const std::vector<std::int64_t> &dilation,
              std::int64_t groups);
-  ~Submission();
+  bool compatible(cudaStream_t stream) const { return metadata_.compatible(stream); }
   Submission(const Submission &) = delete;
   Submission &operator=(const Submission &) = delete;
 
@@ -44,7 +45,7 @@ private:
   std::int64_t groups_;
   bool has_bias_;
   int block_size_;
-  std::byte *metadata_ = nullptr;
+  nvidia::PlanMetadata metadata_;
   cuda_style::ConvolutionMetadata views_;
 };
 

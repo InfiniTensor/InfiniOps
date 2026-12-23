@@ -3,6 +3,7 @@
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
 #include "../../../providers/common/cuda_style/softmax/submission.h"
+#include "../../../providers/nvidia/cuda/plan_metadata.h"
 
 #include <cassert>
 
@@ -31,7 +32,7 @@ private:
     return static_cast<std::size_t>(dim_);
   }
 
-  cuda_style::SoftmaxSubmission<Backend> submission_;
+  cuda_style::SoftmaxSubmission<Backend, nvidia::PlanMetadata> submission_;
 };
 } // namespace
 } // namespace infini::ops

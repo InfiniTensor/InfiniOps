@@ -10,10 +10,10 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_SOFTMAX_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_nvidia_softmax_native}" "Softmax")
 
 infiniops_add_provider_package(NAME nvidia_cuda_softmax ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS native-source.sha256 ../../../common/cuda_style/softmax/domain.h
+  PRIVATE_HEADERS native-source.sha256 ../plan_metadata.h ../../../common/cuda_style/metadata.h ../../../common/cuda_style/softmax/domain.h
     ../../../common/cuda_style/softmax/submission.h
   REQUIRES_CONTRACTS reduction/softmax
   SOURCES softmax.cu LANGUAGES CXX CUDA
-  INCLUDE_DIRS "${_nvidia_softmax_native}" LINK_LIBRARIES CUDA::cudart)
+  INCLUDE_DIRS "${_nvidia_softmax_native}" LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)
 set_property(TARGET infiniops_package_nvidia_cuda_softmax PROPERTY
   INFINIOPS_NVIDIA_PINNED_INCLUDE_DIR "${_nvidia_softmax_native}")

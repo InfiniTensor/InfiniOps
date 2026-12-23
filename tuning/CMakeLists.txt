@@ -38,12 +38,13 @@ foreach(_input IN ITEMS "${_generated}/contract-index.json"
     "${PROJECT_SOURCE_DIR}/tools/generate_tuning_codec.py"
     "${PROJECT_SOURCE_DIR}/tools/generate_contracts.py"
     "${PROJECT_SOURCE_DIR}/include/infini/ops/detail/rule_traits.h"
+    "${PROJECT_SOURCE_DIR}/include/infini/ops/provider_sdk.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/attach.cc.in" "${CMAKE_CURRENT_SOURCE_DIR}/profile.cc" "${CMAKE_CURRENT_SOURCE_DIR}/profile.inc.in"
     "${CMAKE_CURRENT_SOURCE_DIR}/selection.h" ${_rule_inputs})
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_input}")
   file(SHA256 "${_input}" _digest)
   string(APPEND _lock "/${_digest}")
 endforeach()
-string(SHA256 _stamp "${INFINIOPS_TUNING_DEPLOYMENT}/${_lock}/${INFINIOPS_PINNED_RT_SHA256}/${INFINIOPS_LIBSTDCXX_ABI}/${CMAKE_CXX_COMPILER_VERSION}/${CMAKE_CUDA_COMPILER_VERSION}")
 set(_bytes "")
 if(INFINIOPS_TUNING_EMBED)
   file(SIZE "${INFINIOPS_TUNING_EMBED}" _length)
@@ -85,6 +86,9 @@ foreach(_target IN LISTS _provider_package_targets)
     endforeach()
     set(_unit "${CMAKE_CURRENT_BINARY_DIR}/${_target}_selection.cc")
     configure_file(attach.cc.in "${_unit}" @ONLY)
+    # Hash the semantic inputs instead of _unit, which embeds the package path.
+    string(SHA256 _attachment "${_platform}/${_headers}/${_body}")
+    string(APPEND _lock "/${_target}/${_attachment}")
     target_sources(${_target} PRIVATE "${_unit}")
     target_include_directories(${_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
     string(APPEND _declarations "INFINIOPS_INTERNAL void attach_${_target}(Registry &);\n")
@@ -92,6 +96,9 @@ foreach(_target IN LISTS _provider_package_targets)
   endif()
   get_property(_reusable TARGET ${_target} PROPERTY INFINIOPS_RECYCLABLE_PLAN_IDS)
   get_property(_ids TARGET ${_target} PROPERTY INFINIOPS_TUNING_IDS)
+  # Include resolved policy, even if the provider sources are unchanged.
+  get_property(_capture_policy TARGET ${_target} PROPERTY INFINIOPS_TUNING_CAPTURE)
+  string(APPEND _lock "/${_target}/${_capture_policy}/${_ids}/${_reusable}")
   foreach(_id IN LISTS _ids)
     if(NOT _id MATCHES "^[a-zA-Z0-9_.:-]+$")
       message(FATAL_ERROR "Invalid tuning candidate ID")
@@ -102,6 +109,7 @@ foreach(_target IN LISTS _provider_package_targets)
     string(APPEND _allowed "\"${_id}\",")
   endforeach()
 endforeach()
+string(SHA256 _stamp "${INFINIOPS_TUNING_DEPLOYMENT}/${_lock}/${INFINIOPS_PINNED_RT_SHA256}/${INFINIOPS_LIBSTDCXX_ABI}/${CMAKE_CXX_COMPILER_VERSION}/${CMAKE_CUDA_COMPILER_VERSION}")
 configure_file(profile.inc.in profile.inc @ONLY)
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/deployment.txt" CONTENT "@_stamp@\n" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/deployment.txt" DESTINATION "${CMAKE_INSTALL_DATADIR}/InfiniOps")

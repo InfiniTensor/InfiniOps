@@ -45,10 +45,14 @@ public:
       throw std::runtime_error("NVIDIA metadata upload did not complete");
   }
 
-  void validate(cudaStream_t stream) const {
+  bool compatible(cudaStream_t stream) const noexcept {
     CUcontext current = nullptr;
-    if (cuCtxGetCurrent(&current) != CUDA_SUCCESS || current != owner_ ||
-        !alive() || !matches(current, stream))
+    return cuCtxGetCurrent(&current) == CUDA_SUCCESS && current == owner_ &&
+           alive() && matches(current, stream);
+  }
+
+  void validate(cudaStream_t stream) const {
+    if (!compatible(stream))
       throw std::invalid_argument("NVIDIA plan context or stream mismatch");
   }
 

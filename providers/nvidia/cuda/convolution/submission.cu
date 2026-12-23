@@ -154,21 +154,13 @@ Submission::Submission(const Tensor &input, const Tensor &weight, const std::opt
 
   views_ = cuda_style::stage_convolution_metadata(input, weight, bias, out, stride, padding,
       dilation, [&](const std::byte *host, std::size_t bytes) {
-        const auto allocation = cudaMalloc(reinterpret_cast<void **>(&metadata_), bytes);
-        if (allocation != cudaSuccess || !metadata_) {
-          if (metadata_)
-            cudaFree(metadata_);
-          throw std::runtime_error("CudaConv failed to allocate device metadata");
-        }
-        if (cudaMemcpy(metadata_, host, bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
-          cudaFree(metadata_);
+        auto *data = metadata_.Allocate(bytes);
+        if (cudaMemcpy(data, host, bytes, cudaMemcpyHostToDevice) != cudaSuccess)
           throw std::runtime_error("CudaConv failed to upload device metadata");
-        }
-        return metadata_;
+        metadata_.publish();
+        return data;
       });
 }
-
-Submission::~Submission() { cudaFree(metadata_); }
 
 template <class T, unsigned int Block>
 void Submission::launch(cudaStream_t stream, const void *input, const void *weight,
@@ -198,12 +190,15 @@ void Submission::dispatch_block(cudaStream_t stream, const void *input, const vo
 void Submission::run(cudaStream_t stream, const void *input, const void *weight,
                      const void *bias, void *out) const {
   if (!output_size_) return;
+  metadata_.validate(stream);
+  metadata_.check_launch();
   switch (dtype_) {
     case DataType::kFloat32: dispatch_block<float>(stream, input, weight, bias, out); break;
     case DataType::kFloat16: dispatch_block<half>(stream, input, weight, bias, out); break;
     case DataType::kBFloat16: dispatch_block<__nv_bfloat16>(stream, input, weight, bias, out); break;
     default: throw std::invalid_argument("CudaConv::operator()");
   }
+  metadata_.check_launch();
 }
 
 } // namespace infini::ops::nvidia_convolution
