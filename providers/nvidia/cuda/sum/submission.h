@@ -14,8 +14,10 @@
 namespace infini::ops::nvidia_sum {
 
 struct Layout {
-  std::int64_t shape[4]{};
-  std::int64_t stride[4]{};
+  // Bounded by-value descriptor, matching the other strided device reductions.
+  static constexpr std::size_t capacity = 8;
+  std::int64_t shape[capacity]{};
+  std::int64_t stride[capacity]{};
   std::int32_t rank{};
   std::int32_t axis{};
   std::int64_t reduce_length{};
@@ -33,7 +35,7 @@ public:
         input.device() != out.device() || input.dtype() != out.dtype() ||
         !dim || dim->size() != 1 ||
         (dtype && *dtype != input.dtype()) || input.shape().size() < 1 ||
-        input.shape().size() > 4 ||
+        input.shape().size() > Layout::capacity ||
         out.shape().size() != input.shape().size() - (keepdim ? 0 : 1))
       return false;
     if (input.dtype() != DataType::kFloat16 &&
