@@ -43,6 +43,7 @@ hygon/dtk/mask_predicates
 hygon/dtk/sigmoid
 hygon/dtk/gate_training
 hygon/dtk/gated_delta_rule
+hygon/dtk/vocab_cross_entropy
 hygon/dtk/floor_divide_integer_scalar
 hygon/dtk/layer_norm_training
 hygon/dtk/gelu

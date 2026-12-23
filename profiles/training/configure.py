@@ -41,6 +41,7 @@ def platform_options(target, inputs, env):
         packages = ["metax/maca/gelu_backward", "metax/maca/layer_norm_training",
                     "metax/maca/sub_integer", "metax/maca/stable_sort", "metax/maca/mask_indices",
                     "metax/maca/mask_predicates", "metax/maca/gate_training",
+                    "metax/maca/vocab_cross_entropy",
                     "metax/maca/floor_divide_integer_scalar",
                     "metax/maca/gated_delta_rule", "metax/maca/cast_accumulate"]
     elif target == "hygon":
