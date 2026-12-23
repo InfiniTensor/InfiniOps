@@ -30,11 +30,21 @@ private:
   ascend::aclnn::DescriptorExecution<CastSubmission, false> submission_;
 };
 
-class BoolToFloatPlan final : public sdk::Kernel<Contract> {
+// The shared dtype adapter does not describe ACL_BOOL. Both operands were
+// checked contiguous, so these explicit descriptors can use dense strides.
+class BoolCastPlan final : public sdk::Kernel<Contract> {
+  static aclDataType dtype(const Tensor &t) {
+    return t.dtype() == DataType::kBool ? ACL_BOOL : ascend::ToAclDtype(t.dtype());
+  }
+
 public:
-  explicit BoolToFloatPlan(const Contract::Args &args)
+  explicit BoolCastPlan(const Contract::Args &args)
       : input_(std::vector<std::int64_t>(args.input.shape().begin(), args.input.shape().end()),
-               ACL_BOOL, nullptr), output_(args.out) {}
+               dtype(args.input), nullptr),
+        output_(std::vector<std::int64_t>(args.out.shape().begin(), args.out.shape().end()),
+                dtype(args.out), nullptr) {}
+
+  bool capture_safe() const override { return false; }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
@@ -42,13 +52,13 @@ public:
     auto *output = bind(output_, args.out);
     std::uint64_t bytes = 0;
     aclOpExecutor *executor = nullptr;
-    ascend::aclnn::check(aclnnCastGetWorkspaceSize(input, ACL_FLOAT, output, &bytes, &executor),
-                         "Ascend BoolToFloat Cast query");
-    if (!executor) throw std::runtime_error("Ascend BoolToFloat Cast missing executor");
+    ascend::aclnn::check(aclnnCastGetWorkspaceSize(input, dtype(args.out), output, &bytes, &executor),
+                         "Ascend boolean Cast query");
+    if (!executor) throw std::runtime_error("Ascend boolean Cast missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
     auto &scratch = ascend::GetWorkspacePool().Ensure(stream, bytes);
     ascend::aclnn::check(aclnnCast(scratch.buf, bytes, executor, stream),
-                         "Ascend BoolToFloat Cast submission");
+                         "Ascend boolean Cast submission");
   }
 private:
   ascend::AclTensorCache input_, output_;
@@ -70,7 +80,9 @@ void register_cast(sdk::Registry &registry) {
          };
          const auto supported = from != to &&
              ((floating(from) && floating(to)) || (integer(from) && integer(to)) ||
-              (from == DataType::kBool && to == DataType::kFloat32));
+              (integer(from) && to == DataType::kFloat32) ||
+              (integer(from) && to == DataType::kBool) ||
+              (from == DataType::kBool && (integer(to) || to == DataType::kFloat32)));
          if (!context.stream || !supported || !args.out.numel() ||
              args.input.shape() != args.out.shape() || !args.input.IsContiguous() ||
              !args.out.IsContiguous())
@@ -78,8 +90,8 @@ void register_cast(sdk::Registry &registry) {
          return Support::Yes();
        },
        [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-         if (args.input.dtype() == DataType::kBool)
-           return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<BoolToFloatPlan>(args));
+         if (args.input.dtype() == DataType::kBool || args.out.dtype() == DataType::kBool)
+           return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<BoolCastPlan>(args));
          return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<CastPlan>(args));
        }, device});
   registry.set_default<Contract>(device, id);
@@ -87,5 +99,3 @@ void register_cast(sdk::Registry &registry) {
 } // namespace
 
 INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_cast, register_cast)
-
-
