@@ -330,6 +330,16 @@ void projected_construction_counts() {
   RmsNorm::Call(Handle{}, pinned, in.input, in.weight, in.eps, in.out);
   counts(4, 3);
   in.check(in.eps);
+  // A value-initialized configuration and a pinned zero slot share the same
+  // numeric index, never the same prepared selection.
+  RmsNorm::Call(Handle{}, Config{}, in.input, in.weight, in.eps, in.out);
+  counts(5, 4);
+  require(in.y[0] == 4, "unset configuration did not select a qualified alternative");
+  RmsNorm::Call(Handle{}, pinned, in.input, in.weight, in.eps, in.out);
+  in.check(in.eps);
+  auto implicit = RmsNorm::Make(Config{}, in.input, in.weight, in.eps, in.out);
+  (*implicit)(Handle{}, in.input, in.weight, in.eps, in.out);
+  require(in.y[0] == 5, "implicit Make lost its projection");
   RmsNorm::clear_cache();
   sdk::Registry disabled;
   compat::add_overload<RmsNorm, Probe, C>(disabled, "RmsNorm", "test.original", cpu,
@@ -338,7 +348,7 @@ void projected_construction_counts() {
   RegistryScope disabled_scope(disabled);
   auto original = RmsNorm::Make(cfg, in.input, in.weight, in.eps, in.out);
   (*original)(Handle{}, in.input, in.weight, in.eps, in.out);
-  counts(5, 3);
+  counts(7, 5);
   in.check(in.eps);
 }
 

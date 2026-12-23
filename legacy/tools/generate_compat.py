@@ -580,6 +580,7 @@ def configuration_code(class_names, declarations):
         "  ConfigurationKey result; result.known = true;",
         "  result.append(config.implementation_index());",
         "  result.append(config.is_product_default());",
+        "  result.append(config.needs_implementation_resolution());",
         *projected_keys,
         "  return result;",
         "}",

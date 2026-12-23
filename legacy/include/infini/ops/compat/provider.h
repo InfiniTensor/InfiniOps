@@ -163,7 +163,11 @@ public:
     if constexpr (!Qualified)
       kernel_->bind_imported_context(context);
     if constexpr (Qualified && Projection::available) {
-      if (attrs.get().is_product_default() && attrs.preparation() != Preparation::Other &&
+      // The generated projection still checks the resolved product slot.
+      // Calling the numeric setter, including with zero, always pins it.
+      const auto &config = attrs.get();
+      if ((config.is_product_default() || config.needs_implementation_resolution()) &&
+          attrs.preparation() != Preparation::Other &&
           sdk::global_registry().has_selector<typename Projection::View>(context.device.type()) &&
           projection_allowed(0, *kernel_, args, false))
         Projection::bind(context, args, attrs.preparation(), kernel_->capture_safe(), slot, attrs.get());
