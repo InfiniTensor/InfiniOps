@@ -42,7 +42,11 @@ __mlu_global__ void gate_kernel(GateOp op, const T *src, const T *grad, T *out,
         constexpr float k = 0.7978845608028654f;
         constexpr float c = 0.044715f;
         const float t = tanhf(k * (x + c * x * x * x));
-        const float slope = 0.5f * x * (1.0f - t*t) * k * (1.0f + 3.0f*c*x*x);
+        // Avoid zero times infinity after tanh saturates on a finite input.
+        const float scale = 1.0f + 3.0f*c*x*x;
+        const float slope = isfinite(x) && isinf(scale)
+                                ? 0.0f
+                                : 0.5f * x * (1.0f - t*t) * k * scale;
         y = read_value(gradients[j]) * (0.5f * (1.0f+t) + slope);
       } else if (op == GateOp::SigmoidGrad) {
         y = read_value(gradients[j]) * (1.0f-x) * x;
