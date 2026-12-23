@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <iostream>
+#include <memory>
 #include <random>
+#include <vector>
 
 namespace {
 using namespace infini::ops;
@@ -59,12 +61,15 @@ void exercise(Device device, std::size_t rows, int rounds) {
       const Tensor b(w.get(), {s.n, s.k}, DataType::kBFloat16, device);
       const Tensor out(y.get(), {s.m, s.n}, DataType::kBFloat16, device);
       auto plan = functional::prepare_gemm(ctx, a, b, out, attrs);
-      checked(cudaMemcpy(x.get(), s.x.data(), s.x.size() * sizeof(BF16), cudaMemcpyHostToDevice));
-      checked(cudaMemcpy(w.get(), s.w.data(), s.w.size() * sizeof(BF16), cudaMemcpyHostToDevice));
+      checked(cudaMemcpyAsync(x.get(), s.x.data(), s.x.size() * sizeof(BF16),
+                              cudaMemcpyHostToDevice, stream.handle));
+      checked(cudaMemcpyAsync(w.get(), s.w.data(), s.w.size() * sizeof(BF16),
+                              cudaMemcpyHostToDevice, stream.handle));
       const auto bytes = s.expected.size() * sizeof(BF16);
-      checked(cudaMemsetAsync(y.get(), 0, bytes, stream.handle));
       // Check the first submission after each switch as well as steady reuse.
       for (int repeat = 0; repeat < 7; ++repeat) {
+        // A stale or partially written result cannot match the previous iteration.
+        checked(cudaMemsetAsync(y.get(), 0xff, bytes, stream.handle));
         plan.run(ctx, {a, b, out});
         checked(cudaMemcpyAsync(result.data(), y.get(), bytes, cudaMemcpyDeviceToHost, stream.handle));
         checked(cudaStreamSynchronize(stream.handle));
