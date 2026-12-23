@@ -12,7 +12,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_COPY_PINNED_OPS}"
 
 infiniops_add_provider_package(NAME hygon_dtk_copy ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS movement/copy SOURCES copy.cc LANGUAGES CXX CUDA_RUNTIME dtk
-  PRIVATE_HEADERS qualification.h submission.h ../../../common/cuda_style/copy/submission.h
+  PRIVATE_HEADERS native-source.sha256 qualification.h submission.h ../../../common/cuda_style/copy/submission.h
   INCLUDE_DIRS "${_hygon_copy_native}" "${_hygon_dtk_include}"
   LINK_LIBRARIES CUDA::cudart)
 set_property(TARGET infiniops_package_hygon_dtk_copy PROPERTY

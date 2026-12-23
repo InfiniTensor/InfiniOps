@@ -12,6 +12,7 @@ infiniops_stage_cambricon_bang_input("${INFINIOPS_CAMBRICON_KV_PINNED_OPS}" "${_
 infiniops_add_cambricon_bang_kernel(infiniops_cambricon_kv_write_kernel reshape_and_cache_flash
   "${CMAKE_CURRENT_LIST_DIR}" "${_cache_dir}")
 infiniops_add_provider_package(NAME cambricon_bang_cache ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS device_include.h launch.h ../common/PinnedKernel.cmake
   REQUIRES_CONTRACTS attention/reshape_and_cache_flash
   SOURCES cache.cc LANGUAGES CXX
   LINK_LIBRARIES infiniops_cambricon_kv_write_kernel InfiniRT::BackendRuntime)

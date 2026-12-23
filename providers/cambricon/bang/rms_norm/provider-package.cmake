@@ -13,6 +13,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_rms_norm_kernel rms_norm
   "${_rms_dir}/native/cambricon/common.h" "${_rms_dir}/data_type.h" "${_rms_dir}/device.h"
   "${_rms_dir}/common/traits.h")
 infiniops_add_provider_package(NAME cambricon_bang_rms_norm ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS device_include.h launch.h ../common/PinnedKernel.cmake
   REQUIRES_CONTRACTS normalization/rms_norm
   SOURCES rms_norm.cc LANGUAGES CXX INCLUDE_DIRS "${_rms_dir}"
   LINK_LIBRARIES infiniops_cambricon_rms_norm_kernel InfiniRT::BackendRuntime)

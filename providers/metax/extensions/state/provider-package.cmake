@@ -69,7 +69,7 @@ execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_metax_delta_import}"
   COMMAND_ERROR_IS_FATAL ANY)
 
 infiniops_add_provider_package(NAME metax_state ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS providers/context.h providers/gated_delta.h
+  PRIVATE_HEADERS native-source.sha256 providers/context.h providers/gated_delta.h
   LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_state_private}" "${PROJECT_BINARY_DIR}/generated/compat/include"
   LINK_LIBRARIES "${_metax_state_runtime}")

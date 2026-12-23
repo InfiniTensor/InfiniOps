@@ -20,7 +20,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_mul_kernel mul
   "${_cam_mul_dir}/native/cambricon/common.h" "${_cam_mul_dir}/native/cambricon/kernel_utils.h"
   "${_cam_mul_dir}/data_type.h" "${_cam_mul_dir}/device.h" "${_cam_mul_dir}/common/traits.h")
 infiniops_add_provider_package(NAME cambricon_bang_mul ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h submission.h launch.h ../common/binary_geometry.h ../../cnnl/common/pointwise.h ../../cnnl/common/runtime.h
+  PRIVATE_HEADERS device_include.h ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h submission.h launch.h ../common/binary_geometry.h ../../cnnl/common/pointwise.h ../../cnnl/common/runtime.h
   REQUIRES_CONTRACTS arithmetic/mul
   SOURCES mul.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_mul_dir}" "${_cam_mul_cnnl_headers}"
   LINK_LIBRARIES infiniops_cambricon_mul_kernel InfiniRT::BackendRuntime "${_cam_mul_cnnl}")

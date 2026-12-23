@@ -35,7 +35,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_activation_custom activa
   SOURCE "${CMAKE_CURRENT_LIST_DIR}/activation_kernels.mlu" OBJECT_NAME activations.o
   "${CMAKE_CURRENT_LIST_DIR}/activation_kernels.h" ${_cam_activation_headers})
 infiniops_add_provider_package(NAME cambricon_bang_activations ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h activation_kernels.h activation_kernels.mlu
+  PRIVATE_HEADERS device_include.h ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h activation_kernels.h activation_kernels.mlu
   REQUIRES_CONTRACTS activation/gelu activation/relu activation/sigmoid activation/silu
   SOURCES activations.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_activation_dir}"
   LINK_LIBRARIES infiniops_cambricon_activation_gelu infiniops_cambricon_activation_relu

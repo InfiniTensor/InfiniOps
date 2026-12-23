@@ -15,6 +15,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_sampling_kernel top_k_to
   "${_cam_sampling_dir}/native/cambricon/common.h" "${_cam_sampling_dir}/data_type.h"
   "${_cam_sampling_dir}/device.h" "${_cam_sampling_dir}/common/traits.h")
 infiniops_add_provider_package(NAME cambricon_bang_sampling ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS device_include.h launch.h ../common/PinnedKernel.cmake
   REQUIRES_CONTRACTS sampling/top_k_top_p_sampling_from_logits
   SOURCES sampling.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_sampling_dir}"
   LINK_LIBRARIES infiniops_cambricon_sampling_kernel InfiniRT::BackendRuntime)

@@ -18,7 +18,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_fill_kernel fill
   "${_fill_dir}/native/cambricon/ops/fill/kernel.mlu"
   "${CMAKE_CURRENT_LIST_DIR}/../common/rows.h" "${CMAKE_CURRENT_LIST_DIR}/../common/rows.mlu.h" "${_fill_dir}/native/cambricon/kernel_utils.h")
 infiniops_add_provider_package(NAME cambricon_bang_fill ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h submission.h
+  PRIVATE_HEADERS device_include.h launch.h ../common/PinnedKernel.cmake rows.mlu ../common/rows.h ../common/rows.mlu.h submission.h
   REQUIRES_CONTRACTS creation/fill creation/fill_from_tensor
   SOURCES fill.cc LANGUAGES CXX
   LINK_LIBRARIES infiniops_cambricon_fill_kernel InfiniRT::BackendRuntime)

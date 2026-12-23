@@ -26,6 +26,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_embedding_kernel embeddi
   "${_embedding_dir}/dispatcher.h" "${_embedding_dir}/data_type.h"
   "${_embedding_dir}/device.h" "${_embedding_dir}/common/traits.h")
 infiniops_add_provider_package(NAME cambricon_cnnl_embedding ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS device_include.h launch.h ../../bang/common/PinnedKernel.cmake
   REQUIRES_CONTRACTS indexing/embedding
   SOURCES embedding.cc LANGUAGES CXX INCLUDE_DIRS "${_embedding_headers}"
   LINK_LIBRARIES infiniops_cambricon_embedding_kernel InfiniRT::BackendRuntime "${_embedding_cnnl}")

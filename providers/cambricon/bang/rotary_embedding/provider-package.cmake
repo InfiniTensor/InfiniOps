@@ -13,6 +13,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_rotary_kernel rotary_emb
   "${_cam_rotary_dir}/native/cambricon/common.h" "${_cam_rotary_dir}/data_type.h"
   "${_cam_rotary_dir}/device.h" "${_cam_rotary_dir}/common/traits.h")
 infiniops_add_provider_package(NAME cambricon_bang_rotary_embedding ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS device_include.h launch.h ../common/PinnedKernel.cmake
   REQUIRES_CONTRACTS position/rotary_embedding
   SOURCES rotary_embedding.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_rotary_dir}"
   LINK_LIBRARIES infiniops_cambricon_rotary_kernel InfiniRT::BackendRuntime)

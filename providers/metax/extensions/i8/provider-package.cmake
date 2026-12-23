@@ -60,7 +60,7 @@ _metax_i8_extract("${_metax_i8_nvidia}/i8_gemm/kernel.cu"
   "${_metax_i8_private}/gemm_epilogue.inl")
 
 infiniops_add_provider_package(NAME metax_i8 ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS ../../maca/common/blas_handle.h
+  PRIVATE_HEADERS native-source.sha256 ../../maca/common/blas_handle.h
   LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_i8_private}" "${CMAKE_CURRENT_LIST_DIR}/../../maca/common"
     "${PROJECT_BINARY_DIR}/generated/compat/include"
