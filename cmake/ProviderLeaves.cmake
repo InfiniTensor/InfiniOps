@@ -1,4 +1,4 @@
-# A toolchain owns one tree. Each <family>/<contract>/<algorithm> source
+# A toolchain owns one tree. Each <family>/<contract>/<implementation> source
 # produces an independent package using the ordinary object/lock machinery.
 function(infiniops_mark_implementation target source contract device)
   get_filename_component(_absolute "${source}" ABSOLUTE)
@@ -53,7 +53,7 @@ function(_infiniops_create_implementation_tree local_key)
   list(SORT _members)
   foreach(_member IN LISTS _members)
     if(NOT _member MATCHES "^([a-z][a-z0-9_]*/[a-z][a-z0-9_]*)/[a-z][a-z0-9_]*[.]([a-z]+)$")
-      message(FATAL_ERROR "Expected family/contract/algorithm.ext: ${_member}")
+      message(FATAL_ERROR "Expected family/contract/implementation.ext: ${_member}")
     endif()
     set(_contract "${CMAKE_MATCH_1}")
     set(_extension "${CMAKE_MATCH_2}")

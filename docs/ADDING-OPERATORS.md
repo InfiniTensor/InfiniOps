@@ -12,27 +12,34 @@
 | 为现有算子接入一个新平台 | 首次建立平台包与工具链配置，此后按契约逐项添加实现 | 有新 InfiniRT 设备类型时更新设备目录并固定 RT 版本。新增平台的测试资源适配由该平台测试包注册 |
 | 迁入 master 的旧接口 | 保持原签名、可用性和 slot，增加或复用现代契约、实现与共享套件 | 对应 `legacy/` 生成映射和配方需单独更新，并做固定调用方的零源码修改重编 |
 
-三文件做法已通过普通 CPU 二元算子样例验证。样例是
-[`tests/fixtures/new_operator`](../tests/fixtures/new_operator) 下的契约、实现和用例。
-已有契约的单文件实现见 [Add 仓外样例](../examples/external_provider/add_reverse.cc)。
+可直接参照 [Square 仓外包](../examples/source_package) 的三文件首实现和单文件备选。
+[Add 仓外样例](../examples/external_provider/add_reverse.cc) 演示已有契约的显式包接入。
 
 ## 普通实现的目录约定
 
-平台和编译工具链各配置一次。普通实现按
-`providers/<platform>/<toolchain>/ops/<family>/<op>/<algorithm>.<ext>` 放置。
-`algorithm` 描述实现方式，例如 `strided.cc`、`contiguous.cc`、`warp_reduce.cu`。
-不使用 `main.cc`、模型名称或文件顺序来选择默认实现。文件名、注册锚和 provider ID
-有各自的作用，显式请求使用稳定 ID。
+平台和编译工具链各配置一次。普通实现推荐按
+`providers/<platform>/<toolchain>/ops/<family>/<op>/impl_0001.<ext>` 放置。
+
+- 编号只在当前包的算子目录内分配，允许跳号。新增时选未使用的编号，不重排、不复用。
+  已有描述性文件名继续有效。文件名参与构建选集和来源锁，发布后应保持稳定。
+- 注册锚在链接范围内唯一，provider ID 在 Registry 内唯一。新实现可分别使用
+  `acme_cpu_square_impl_0003` 和 `acme.cpu.square.impl_0003`。保留已发布的 ID。
+  编号不表达默认、快慢、版本、调优优先级或 Legacy slot，不需要中央编号表。
+- 形状、布局和对齐资格写在支持判定中。仅 tile 参数不同、共享实现且由内部策略选择时，
+  可在准备阶段决定参数并保存在 Plan 中。需要独立调优或显式选择时，为每个候选提供稳定 ID，
+  可复用同一份模板或由 DSL 包批量生成。变更候选内容时重新核对来源锁和调优表。
+  任何选择都在提交前完成，重绑仍须满足原 Plan 的资格。
 
 以 [Square 仓外包](../examples/source_package) 为例。在已配置的目录中只加入以下三份内容。
 
 ```text
 contracts/arithmetic/square.json
-ops/arithmetic/square/strided.cc
+ops/arithmetic/square/impl_0001.cc
 suites/arithmetic/square.json
 ```
 
-新增连续布局实现时，只加入 `ops/arithmetic/square/contiguous.cc`。
+新增连续布局实现时，只加入 `ops/arithmetic/square/impl_0002.cc`。两份实现仍使用原有的
+`example.cpu.square.strided` 和 `example.cpu.square.contiguous` 作为显式 ID。
 仓内使用相同结构，将 `ops/` 放在 `providers/cpu/native/` 下，声明和用例放在项目根下对应目录。
 新文件由原构建命令自动发现，不用逐项修改 CMake 或手写注册清单。
 
@@ -54,7 +61,7 @@ build-example/infiniops_shared_suites --device cpu --provider example.cpu.square
   允许显式选择，排除在隐式默认推断之外。新增第二实现不会自动获得调优、捕获、复用资格或旧 slot。
   只有备选时请显式给出 ID。自动调优产品换版后需核对部署摘要，失配的离线表必须重新验证。
 - 开发时仅扫描选中的实现树。发布时使用 `INFINIOPS_FILES_<树名>` 选择精确成员，
-  例如 `-DINFINIOPS_FILES_example_native=arithmetic/square/strided.cc`，并固定来源锁。
+  例如 `-DINFINIOPS_FILES_example_native=arithmetic/square/impl_0001.cc`，并固定来源锁。
   采用上述目录的仓外包按选中实现所需的契约路径裁剪声明和用例。不同公开面用不同安装前缀。
 - 安装后用 `infiniops_attach_provider(TARGET app ROOT <包目录>)` 装配已发布契约。
   调用 `sdk::register_local_providers(registry)`，按需设定显式策略，再调用 `registry.freeze()`。
@@ -66,7 +73,7 @@ build-example/infiniops_shared_suites --device cpu --provider example.cpu.square
   候选的窄域拒绝用 `--provider` 和 `--case` 单独测试。每个新增实现须显式跑通至少一项正例。
   拒绝用例单列，不计入执行数。仍保留旧组件和外部驱动的额外检查。
 - [九齿 AOT 扩展](../examples/external_ninetoothed_rms/variants) 在已有 FP32 行归一化绑定下，
-  每个变体只增加一个 `.py`。编译器、架构、宽度和镜像锁由专用包处理。需要新 ABI、
+  每个变体只增加一个 `.py`。该示例从文件名生成 ID，已发布的文件不可随意改名。编译器、架构、宽度和镜像锁由专用包处理。需要新 ABI、
   多契约或资源协议的复杂算子保留显式包，普通实现不需要复制这些构建规则。
 
 完整接入检查可运行 `python -B tests/check_source_admission.py <RT安装前缀>`，加

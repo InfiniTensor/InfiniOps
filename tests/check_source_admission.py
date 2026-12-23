@@ -67,7 +67,7 @@ def check(work, rt, tuning, crypto):
     ops = Path("ops/arithmetic/square")
     added = {}
     for rel in (Path("contracts/arithmetic/square.json"), Path("suites/arithmetic/square.json"),
-                ops / "strided.cc", ops / "contiguous.cc"):
+                ops / "impl_0001.cc", ops / "impl_0002.cc"):
         dest = Path("providers/cpu/native") / rel if rel.parent == ops else rel
         (source / dest).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(EXAMPLE / rel, source / dest)
@@ -106,7 +106,7 @@ def check(work, rt, tuning, crypto):
         'CONTRACTS "${InfiniOps_CONTRACT_DIR}/square.contract.json" '
         'SUITES "${InfiniOps_SUITE_DIR}/square.json")\n'
         'infiniops_attach_provider(TARGET installed_cases ROOT "${PACKAGE}")\n'
-        'set(INFINIOPS_FILES_example_native arithmetic/square/contiguous.cc)\n'
+        'set(INFINIOPS_FILES_example_native arithmetic/square/impl_0002.cc)\n'
         'add_executable(other probe.cc)\n'
         'target_compile_definitions(other PRIVATE VARIANT_ONLY=1)\n'
         'target_link_libraries(other PRIVATE InfiniOps::infiniops)\n'
@@ -117,6 +117,9 @@ def check(work, rt, tuning, crypto):
     siblings = work / "siblings"
     private = siblings / "private"
     shutil.copytree(EXAMPLE, private)
+    # Reverse file order in this disposable copy. The primary and explicit
+    # IDs must remain unchanged for both local registries.
+    (private / ops / "impl_0001.cc").rename(private / ops / "impl_0007.cc")
     entry = private / "provider-package.cmake"
     entry.write_text("add_library(Vendor::Runtime INTERFACE IMPORTED)\n" +
                      entry.read_text().replace("LANGUAGES CXX", "LANGUAGES CXX LINK_LIBRARIES Vendor::Runtime"))
@@ -128,7 +131,7 @@ def check(work, rt, tuning, crypto):
         part.mkdir()
         (part / "CMakeLists.txt").write_text(
             f'add_executable({name} "${{PROBE}}")\n'
-            + ("set(INFINIOPS_FILES_example_native arithmetic/square/contiguous.cc)\n"
+            + ("set(INFINIOPS_FILES_example_native arithmetic/square/impl_0002.cc)\n"
                "target_compile_definitions(narrow PRIVATE VARIANT_ONLY=1)\n" if name == "narrow" else "")
             + f"target_link_libraries({name} PRIVATE InfiniOps::infiniops)\n"
             + f'infiniops_attach_provider(TARGET {name} ROOT "${{PACKAGE}}")\n')
@@ -161,7 +164,7 @@ def check(work, rt, tuning, crypto):
         (external / directory / "unused.json").write_text("invalid unselected input")
     cropped = work / "cropped"
     run("cmake", "-S", ROOT, "-B", cropped, *options, f"-DINFINIOPS_PACKAGE_PATHS={external}",
-        "-DINFINIOPS_FILES_example_native=arithmetic/square/contiguous.cc")
+        "-DINFINIOPS_FILES_example_native=arithmetic/square/impl_0002.cc")
     run("cmake", "--build", cropped, "--target", "infiniops_shared_suites")
     only = run(cropped / runner.name, "--device", "cpu", "--case", "example.square@1:Tensor.out/signed")
     assert "executed_invocations=1" in only and "example.cpu.square.contiguous" in only, only
