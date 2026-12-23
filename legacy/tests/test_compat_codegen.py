@@ -26,6 +26,33 @@ def mapped_entries():
 
 
 class CompatibilityGenerationTests(unittest.TestCase):
+    def test_typed_facade_uses_normalized_contract(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            compact = folder / "compact.json"
+            compact.write_text(json.dumps({
+                "id": "example.square", "version": 1, "elementwise": "unary",
+                "dtypes": ["float32"], "semantics": "Square", "limits": "Disjoint",
+            }))
+            full = folder / "full.json"
+            _, (spec,) = compiler._read_mapping_inputs([], [compact])
+            full.write_text(json.dumps(spec))
+            facade = folder / "square.json"
+            facade.write_text(json.dumps({
+                "class": "Square", "signature": "Tensor input, Tensor out",
+                "contract": "example.square", "attributes": {},
+                "arguments": {"input": "input", "out": "out"},
+            }))
+
+            def bridge(contract):
+                out = folder / contract.stem
+                compiler.generate(ROOT / "legacy/frozen/infiniops-1ca4777",
+                                  [{"operator": "cast", "class_name": "Cast"}],
+                                  out / "include", contract_catalog=[contract], additions=[facade])
+                return (out / "src/compat_square.cc").read_bytes()
+
+            self.assertEqual(bridge(compact), bridge(full))
+
     def test_typed_facade_preserves_projection_and_rejects_incomplete_maps(self):
         source = ROOT / "legacy/infini_tensor/additions/max_pool2d.json"
         if not source.exists():

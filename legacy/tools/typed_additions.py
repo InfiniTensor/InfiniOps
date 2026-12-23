@@ -6,8 +6,7 @@ import re
 
 def emit(paths, catalog, signatures, unique, included, fragments, bridges):
     contracts = {}
-    for path in catalog:
-        spec = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    for spec in catalog:
         contracts.setdefault(spec["id"], []).append(spec)
     seen = set()
     for path in paths:

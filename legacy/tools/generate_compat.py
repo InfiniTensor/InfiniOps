@@ -28,7 +28,11 @@ def unique_object(pairs):
 
 
 def read_mapping_inputs(paths, contracts):
-    """Read explicit facade maps. No operator-name-specific generation branch."""
+    return _read_mapping_inputs(paths, contracts)[0]
+
+
+def _read_mapping_inputs(paths, contracts):
+    """Resolve facade mappings and typed additions against one normalized catalog."""
     catalog = {}
     reader_spec = importlib.util.spec_from_file_location(
         "_compat_canonical_contract_reader",
@@ -303,7 +307,7 @@ def read_mapping_inputs(paths, contracts):
             "path": Path(path).name,
             "mapping_hash": map_hash,
         })
-    return mappings
+    return mappings, [spec for spec, _ in catalog.values()]
 
 
 def match_legacy_overloads(overloads, mappings, frozen_digest):
@@ -620,7 +624,7 @@ def generate(
         "base/" + entry["operator"] + ".h" for entry in entries
     }:
         raise ValueError("public member extension must match a selected legacy class")
-    mappings = read_mapping_inputs(compatibility_maps, contract_catalog)
+    mappings, normalized = _read_mapping_inputs(compatibility_maps, contract_catalog)
     if set(mappings) - {entry["class_name"] for entry in entries}:
         raise ValueError("compatibility map class is absent from the selected catalog")
     fixed_slots = {"Cpu": {} if fixed_cpu_slots is None else fixed_cpu_slots}
@@ -1109,7 +1113,7 @@ Config Binding<{cls}>::default_config({default_config_argument}) {{
 '''
     if additions:
         from typed_additions import emit
-        emit(additions, contract_catalog, signatures, unique_object, included, fragments, bridges)
+        emit(additions, normalized, signatures, unique_object, included, fragments, bridges)
         for addition in additions:
             header = f"base/{addition.stem}.h"
             if header in copied:

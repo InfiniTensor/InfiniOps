@@ -214,7 +214,7 @@ class ContractTests(unittest.TestCase):
     def test_generator_response_files_preserve_paths_and_output(self):
         fixtures = ROOT / "tests/fixtures/new_operator"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "澶栭儴 provider"
+            root = Path(directory) / "外部 provider"
             root.mkdir()
             fixture_names = ("mul.json", "mul_suite.json", "mul.cc")
             for name in fixture_names:
