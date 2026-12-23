@@ -28,6 +28,7 @@ if(INFINIOPS_ASCEND_FOREACH_OPTIMIZER)
   )
 endif()
 infiniops_add_provider_package(NAME ascend_aclnn_foreach_pointwise ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../../common/stream_context.h ../common/first_query_guard.h ../common/status.h
   REQUIRES_CONTRACTS arithmetic/foreach_add arithmetic/foreach_mul_scalar ${_foreach_optimizer_contracts}
   LANGUAGES CXX SOURCES foreach_pointwise.cc
   INCLUDE_DIRS "${_foreach_toolkit}/include" "${_foreach_toolkit}/include/aclnn" "${_foreach_toolkit}/include/aclnnop"

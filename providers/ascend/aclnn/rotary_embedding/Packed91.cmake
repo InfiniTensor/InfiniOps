@@ -42,12 +42,20 @@ ExternalProject_Add(infiniops_ascend_rope_device_build
   BUILD_BYPRODUCTS "${_rope_archive}" "${_rope_include}/aclrtlaunch_infini_checked_rope_bf16_single_round.h"
     "${_rope_include}/aclrtlaunch_infini_rope_bf16_contiguous_positions.h"
     "${_rope_include}/aclrtlaunch_infini_rope_bf16_inline_positions.h"
-  BUILD_ALWAYS TRUE INSTALL_COMMAND "")
+  INSTALL_COMMAND "")
+# CANN consumes intermediate objects during linking. Re-enter the nested
+# build only if one of its actual device inputs changed.
+ExternalProject_Add_Step(infiniops_ascend_rope_device_build device_inputs
+  DEPENDEES patch DEPENDERS configure
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/device/CMakeLists.txt" "${_rope_dir}/checked_rope.cpp")
 add_library(infiniops_ascend_rope_device STATIC IMPORTED)
 set_target_properties(infiniops_ascend_rope_device PROPERTIES IMPORTED_LOCATION "${_rope_archive}")
 add_dependencies(infiniops_ascend_rope_device infiniops_ascend_rope_device_build)
 
 infiniops_add_provider_package(NAME ascend_ascendc_rope ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS Packed91.cmake device/CMakeLists.txt ../common/status.h
+    ../../common/stream_binding.h ../../common/stream_context.h ../../common/lazy_ascendc.h
+    ../../common/LazyKernel.cmake ../../common/WriteKernelPin.cmake
   LANGUAGES CXX SOURCES packed91.cc host_positions_provider.cc
   REQUIRES_CONTRACTS position/rotary_embedding position/rotary_embedding_host_positions
   INCLUDE_DIRS "${_rope_include}" "${_rope_root}/include"

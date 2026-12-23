@@ -61,6 +61,7 @@ if(INFINIOPS_ASCEND_VARLEN_TRAINING)
 endif()
 
 infiniops_add_provider_package(NAME ascend_aclnn_${_bsh_version}_varlen_bsh ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS bsh_scratch.h submission.h training.h
   SOURCES flash_attn_varlen_func.cc ${_train_sources} LANGUAGES CXX
   REQUIRES_CONTRACTS attention/flash_attn_varlen_func ${_train_contracts}
   INCLUDE_DIRS "${_bsh_native}" "${_bsh_toolkit}/include" "${_bsh_toolkit}/include/aclnn"

@@ -23,6 +23,7 @@ if(INFINIOPS_ASCEND_ADDMM_FULL_FP32)
   infiniops_require_ascend_full_fp32("${_addmm_toolkit}")
 endif()
 infiniops_add_provider_package(NAME ascend_aclnn_addmm ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/launch.h ../common/status.h gemm_submission.h
   REQUIRES_CONTRACTS linear_algebra/addmm
   LANGUAGES CXX SOURCES addmm.cc
   INCLUDE_DIRS "${_addmm_native}" "${_addmm_toolkit}/include"

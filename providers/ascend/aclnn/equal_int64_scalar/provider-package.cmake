@@ -11,6 +11,7 @@ set(_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_COMPARE_PINNED_OPS}/src" "${_native}")
 infiniops_ascend_aclnn_libraries(_libraries "${INFINIOPS_ASCEND_COMPARE_CANN}")
 infiniops_add_provider_package(NAME ascend_aclnn_equal_int64_scalar ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/launch.h ../common/status.h
   REQUIRES_CONTRACTS arithmetic/equal_int64_scalar SOURCES equal.cc LANGUAGES CXX
   INCLUDE_DIRS "${_native}" "${INFINIOPS_ASCEND_COMPARE_CANN}/include"
     "${INFINIOPS_ASCEND_COMPARE_CANN}/include/aclnn" "${INFINIOPS_ASCEND_COMPARE_CANN}/include/aclnnop"

@@ -16,7 +16,9 @@ function(infiniops_cambricon_decode_profile target)
   set_property(TARGET ${target} APPEND PROPERTY INFINIOPS_PROVIDER_SOURCES
     "${_dir}/cambricon_decode_profile.h" "${_root}/decode.h")
   if(target MATCHES "_cnnl_|_bang_add$")
+    # Match the include scanner's path in Ninja's CMake regeneration rule.
+    get_filename_component(_capture_header "${_root}/../cnnl/common/capture.h" ABSOLUTE)
     set_property(TARGET ${target} APPEND PROPERTY INFINIOPS_PROVIDER_SOURCES
-      "${_root}/../cnnl/common/capture.h")
+      "${_capture_header}")
   endif()
 endfunction()

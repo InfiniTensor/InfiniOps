@@ -33,7 +33,12 @@ ExternalProject_Add(infiniops_ascend_staged_silu_device_build
     "CPLUS_INCLUDE_PATH=${_staged_cxx_includes}"
     "${CMAKE_COMMAND}" --build <BINARY_DIR> --target staged_silu
   BUILD_BYPRODUCTS "${_staged_archive}" ${_staged_launchers}
-  BUILD_ALWAYS TRUE INSTALL_COMMAND "")
+  INSTALL_COMMAND "")
+# CANN consumes intermediate objects during linking. Re-enter the nested
+# build only if one of its actual device inputs changed.
+ExternalProject_Add_Step(infiniops_ascend_staged_silu_device_build device_inputs
+  DEPENDEES patch DEPENDERS configure
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/device/CMakeLists.txt" "${CMAKE_CURRENT_LIST_DIR}/device/device.cpp")
 add_library(infiniops_ascend_staged_silu_device STATIC IMPORTED)
 set_target_properties(infiniops_ascend_staged_silu_device PROPERTIES IMPORTED_LOCATION "${_staged_archive}")
 add_dependencies(infiniops_ascend_staged_silu_device infiniops_ascend_staged_silu_device_build)
@@ -56,6 +61,9 @@ else()
   set(_staged_device_libs infiniops_ascend_staged_silu_device)
 endif()
 infiniops_add_provider_package(NAME ascend_ascendc_silu_and_mul_staged ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS device/CMakeLists.txt device/device.cpp
+    ../../common/LazyKernel.cmake ../../common/WriteKernelPin.cmake
+    ../../common/lazy_ascendc.h ../../common/stream_binding.h ../../common/stream_context.h
   LANGUAGES CXX SOURCES staged.cc REQUIRES_CONTRACTS activation/silu_and_mul_staged_v2
   INCLUDE_DIRS "${_staged_include}" "${INFINIOPS_ASCEND_STAGED_SILU_CANN}/include"
   LINK_LIBRARIES ${_staged_device_libs} ${CMAKE_DL_LIBS} ${_staged_libraries})
