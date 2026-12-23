@@ -80,6 +80,19 @@ void check_floating_attributes(testing::Session &session, const Policy &policy) 
                        std::numeric_limits<double>::quiet_NaN()}) {
     Contract::Attrs attrs{value};
     auto plan = functional::prepare_fill(ctx, out, attrs, policy);
+    if (value == 0.0) {
+      check(!plan.run_if_supported(ctx, {out}, {-value}),
+            "Fill accepted the opposite sign of zero");
+      bool rejected = false;
+      try {
+        plan.run(ctx, {out}, {-value});
+      } catch (const std::invalid_argument &) {
+        rejected = true;
+      }
+      check(rejected, "Fill strict run accepted the opposite sign of zero");
+    }
+    check(plan.run_if_supported(ctx, {out}, attrs), "Fill rejected its original bit pattern");
+    plan.run(ctx, {out}, attrs);
     attrs.value = 1.0;
     plan.run(ctx, {out});
     session.synchronize();

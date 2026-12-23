@@ -3,6 +3,7 @@ if(NOT InfiniRT_WITH_NVIDIA)
 endif()
 
 infiniops_add_provider_package(NAME nvidia_cublas_deepseek_moe ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS submission.h engine.h ../common/handle_owner.h ../../cuda/common/moe_device_guard.h
   REQUIRES_CONTRACTS moe/deepseek_moe
   SOURCES deepseek_moe.cc submission.cu LANGUAGES CXX CUDA
   LINK_LIBRARIES CUDA::cudart CUDA::cublas CUDA::cuda_driver)

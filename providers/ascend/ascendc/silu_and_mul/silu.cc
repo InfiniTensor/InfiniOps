@@ -31,7 +31,7 @@ private:
 
 void register_packed_silu(sdk::Registry &registry) {
   for (uint32_t tile : {128u, 512u}) {
-    registry.add<Contract>({
+    registry.add_binding_limited<Contract>({
         "ascend.ascendc.silu_and_mul.t" + std::to_string(tile), Contract::hash,
         [tile](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
           if (!ctx.stream || args.input.dtype() != DataType::kBFloat16 ||

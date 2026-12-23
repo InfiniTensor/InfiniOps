@@ -1,3 +1,0 @@
-{"mode":"call","invocations":100,"allocations":700,"bytes":8000}
-{"mode":"prepared","invocations":100,"allocations":200,"bytes":6400}
-{"output_verified":true}

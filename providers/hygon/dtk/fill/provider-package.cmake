@@ -11,6 +11,8 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_FILL_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_fill_native}" "Fill")
 
 infiniops_add_provider_package(NAME hygon_dtk_fill ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
+    ../../../common/cuda_style/metadata.h ../../../common/cuda_style/fill/submission.h ../../../common/cuda_style/fill/domain.h
   REQUIRES_CONTRACTS creation/fill
   SOURCES fill.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_fill_native}" "${_hygon_dtk_include}"

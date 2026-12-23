@@ -3,6 +3,7 @@
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
+#include "../../../providers/nvidia/cuda/plan_metadata.h"
 #include "../../../providers/common/cuda_style/fill/submission.h"
 
 #include <cassert>
@@ -28,7 +29,7 @@ public:
   }
 
 private:
-  cuda_style::FillSubmission<Backend> submission_;
+  cuda_style::FillSubmission<Backend, false, nvidia::PlanMetadata> submission_;
 };
 } // namespace
 

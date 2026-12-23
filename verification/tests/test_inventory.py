@@ -1,6 +1,7 @@
 """Lexical inventory behavior and frozen source inventory regression tests."""
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import sys
@@ -223,12 +224,16 @@ class PinnedInventoryTests(unittest.TestCase):
         )
         for form in ("submit", "Call", "Make", "CanMake"):
             self.assertGreater(report["summary"]["call_form_counts"][form], 0)
-        self.assertTrue(
-            all(
-                r["line"] > 0 and r["path"] and r["source"]
-                for r in report["references"]
-            )
-        )
+        self.assertEqual(report["kind"], "legacy-abi-projection")
+        self.assertEqual(len(report["source_inventory_sha256"]), 64)
+        root = baseline.parents[3]
+        headers = {hashlib.sha256(p.read_bytes()).hexdigest(): p.stem
+                   for p in (root / "legacy/frozen/infiniops-1ca4777/src/base").glob("*.h")}
+        mapped = {(headers[m["frozen_header_sha256"]], m["public_class"])
+                  for path in (root / "legacy/lm/mappings").glob("*.json")
+                  for m in [json.loads(path.read_bytes())]}
+        self.assertEqual(sorted(mapped), [(r["operator"], r["class_name"])
+                                         for r in report["profile"]["entries"]])
 
     def test_local_pinned_source_rescan_matches_baseline_when_available(self):
         repo = Path(__file__).resolve().parents[2]
@@ -239,7 +244,10 @@ class PinnedInventoryTests(unittest.TestCase):
             )
         sources, lock, baseline = inputs
         report = collect_inventory(sources, lock)
-        self.assertEqual(report, json.loads(baseline.read_text(encoding="utf-8")))
+        projection = json.loads(baseline.read_bytes())
+        encoded = json.dumps(report, sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(hashlib.sha256(encoded).hexdigest(), projection["source_inventory_sha256"])
+        self.assertTrue(all(r["line"] > 0 and r["path"] and r["source"] for r in report["references"]))
 
     def test_default_inventory_cache_remains_optional(self):
         self.assertIsNone(pinned_inventory_inputs(self.root, {}))

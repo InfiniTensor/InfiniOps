@@ -235,7 +235,7 @@ function(infiniops_attach_lm_compat target)
   target_include_directories(${target} SYSTEM BEFORE PUBLIC
     $<BUILD_INTERFACE:${INFINIOPS_LM_COMPAT_INCLUDE}>)
   target_include_directories(${target} SYSTEM PRIVATE "${_package}/src"
-    "${_package}" "${PROJECT_SOURCE_DIR}/legacy/lm" "${PROJECT_SOURCE_DIR}/providers/common"
+    "${PROJECT_SOURCE_DIR}/legacy/lm" "${_package}" "${PROJECT_SOURCE_DIR}/providers/common"
     "${INFINIOPS_LM_ADD_ADAPTER_DIR}" "${INFINIOPS_LM_RMS_ADAPTER_DIR}")
   # Only this build-private NVIDIA header overrides its pinned source. Other
   # CUDA-like platforms and all public declarations keep the original path.

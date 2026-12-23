@@ -52,8 +52,10 @@ void attach(sdk::Registry &registry, Device::Type device, bool capture_safe,
         if (!id) return std::nullopt;
         using Choice = tuning::PreparedChoice<Contract>;
         auto choice = std::make_unique<Choice>();
+        // Projected objects pass their original capture flag and retain
+        // their baseline. Standalone retained plans have no such fallback.
         const auto result = choice->bind(reg, ctx, args, attrs, scope, *id, recyclable(*id),
-                                         intent, *aliases);
+                                         intent, *aliases, use == sdk::Use::Immediate || capture.has_value());
         if (result == Choice::Result::Miss) {
           report("unsupported", key, *id);
           return std::nullopt;

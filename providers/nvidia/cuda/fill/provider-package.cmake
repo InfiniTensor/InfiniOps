@@ -12,4 +12,6 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_FILL_PINNED_OPS}"
 infiniops_add_provider_package(NAME nvidia_cuda_fill ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS creation/fill
   SOURCES fill.cu LANGUAGES CXX CUDA
-  INCLUDE_DIRS "${_nvidia_fill_native}" LINK_LIBRARIES CUDA::cudart)
+  PRIVATE_HEADERS ../../../common/cuda_style/fill/domain.h ../plan_metadata.h native-source.sha256 ../../../common/cuda_style/metadata.h
+    ../../../common/cuda_style/fill/submission.h
+  INCLUDE_DIRS "${_nvidia_fill_native}" LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)

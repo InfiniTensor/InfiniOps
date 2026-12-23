@@ -100,3 +100,31 @@ with `_exit` nor replace provider computation with host-framework fallback.
 See `examples/external_test_runner/host_bootstrap.py` for the minimal ABI caller.
 
 The CUDA-style helper derives the runtime enum from the device catalog. Optional `DEVICE_ENUM` is checked for consistency. Custom runner packages may declare an exclusive `RUNTIME_GROUP`; selecting two packages in the same group is rejected during configuration. CUDA-style packages use the shared `cuda_style_runtime` group.
+
+## Fixture generation and product builds
+
+By default the SDK validates selected public suites and installs ordinary
+JSON cases in `share/InfiniOps/suites`. The source tree stores larger spatial,
+state-pool and Marlin fixtures as compact recipes in the same per-contract
+locations. Use `generate_suites.read_suite(path)` to load source fixtures.
+Only built-in recipes can request a generator from `suites/generators/`.
+The generator runs once per selected family per Python process. Every selected
+fixture must match its SHA256 over the original UTF-8, two-space-indented JSON
+and trailing LF. The CLI scripts under `verification/tools/generate_*_cases.py`
+can export the fixtures for a reference review. Installed and external test
+cases require no generators.
+
+For a product build without test data use a clean install prefix and configure
+with `-DBUILD_TESTING=OFF -DINFINIOPS_ENABLE_SUITES=OFF`. This source package
+may omit the `suites/` directory. It still generates and installs the public
+contract catalog. Enabling tests requires the shared suites.
+
+## Required cases by device
+
+Set `INFINIOPS_REQUIRED_TEST_SUITES` to semicolon-separated pairs of the form
+`device=contract/path`. An assignment replaces the original grouping for that
+contract. To require both CPU and NVIDIA use
+`cpu=linear_algebra/gemm;nvidia=linear_algebra/gemm`. Other contracts retain
+their original groups. An unavailable required runner fails configuration.
+An installed product-only SDK exposes `InfiniOps_ENABLE_SUITES=OFF` and an
+empty `InfiniOps_SUITE_DIR`.

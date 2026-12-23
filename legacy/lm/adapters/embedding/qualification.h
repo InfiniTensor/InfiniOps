@@ -1,6 +1,6 @@
 #pragma once
 #include <infini/ops/runtime.h>
-#include "cuda_style/embedding/domain.h"
+#include "../../../../providers/common/cuda_style/embedding/domain.h"
 
 #include <cstdint>
 #include <optional>

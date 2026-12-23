@@ -1,0 +1,10 @@
+{
+  "name": "metax_maca_vocab_cross_entropy",
+  "defaults": {},
+  "fallback_device_defaults": {
+    "metax": {
+      "infini.vocab_cross_entropy@1:Matrix.Int64Targets.out": "metax.maca.vocab_cross_entropy:{hash}",
+      "infini.vocab_cross_entropy_backward@1:Matrix.Int64Targets.SavedStatistics.out": "metax.maca.vocab_cross_entropy_backward:{hash}"
+    }
+  }
+}

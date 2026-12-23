@@ -10,6 +10,8 @@ infiniops_nvidia_stage_kernel_inputs("${INFINIOPS_NVIDIA_RELU_PINNED_OPS}"
 infiniops_add_provider_package(NAME nvidia_cuda_relu ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS activation/relu
   SOURCES relu.cu LANGUAGES CXX CUDA
-  INCLUDE_DIRS "${_relu_native}" LINK_LIBRARIES CUDA::cudart)
+  PRIVATE_HEADERS ../plan_metadata.h native-source.sha256 ../../../common/cuda_style/metadata.h
+    ../../../common/cuda_style/relu/submission.h
+  INCLUDE_DIRS "${_relu_native}" LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)
 set_property(TARGET infiniops_package_nvidia_cuda_relu PROPERTY
   INFINIOPS_NVIDIA_PINNED_INCLUDE_DIR "${_relu_native}")

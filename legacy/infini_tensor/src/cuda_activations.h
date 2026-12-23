@@ -33,7 +33,8 @@ private:
   cuda_style::GeluSubmission<Backend> submission_;
 };
 
-template <class Backend> class LegacyCudaRelu final : public Relu {
+template <class Backend, class Submission = cuda_style::ReluSubmission<Backend>>
+class LegacyCudaRelu final : public Relu {
 public:
   LegacyCudaRelu(Tensor input, Tensor out) : Relu(input, out), submission_(input, out) {}
 
@@ -43,7 +44,7 @@ public:
   }
 
 private:
-  cuda_style::ReluSubmission<Backend> submission_;
+  Submission submission_;
 };
 
 template <class Backend> class LegacyCudaSigmoid final : public Sigmoid {

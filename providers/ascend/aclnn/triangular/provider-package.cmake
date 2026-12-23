@@ -24,6 +24,8 @@ set(_triangular_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_TRIANGULAR_PINNED_OPS}/src" "${_triangular_native}")
 infiniops_ascend_aclnn_libraries(_triangular_libraries "${_triangular_toolkit}")
 infiniops_add_provider_package(NAME ascend_aclnn_triangular ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS execution.h ../common/launch.h ../common/status.h
+    ../common/native-source.sha256 ../common/workspace_pool.h ../common/workspace_pool_pinned.h
   REQUIRES_CONTRACTS movement/tril movement/triu
   SOURCES triangular.cc LANGUAGES CXX
   INCLUDE_DIRS "${_triangular_native}" "${_triangular_toolkit}/include"

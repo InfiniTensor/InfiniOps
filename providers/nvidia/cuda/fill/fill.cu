@@ -2,6 +2,7 @@
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
+#include "../plan_metadata.h"
 #include "../../../common/cuda_style/fill/domain.h"
 #include "../../../common/cuda_style/fill/submission.h"
 
@@ -23,7 +24,7 @@ public:
   }
 
 private:
-  cuda_style::FillSubmission<Backend, true> submission_;
+  cuda_style::FillSubmission<Backend, true, nvidia::PlanMetadata> submission_;
 };
 
 void register_fill(sdk::Registry &registry) {
@@ -41,6 +42,8 @@ void register_fill(sdk::Registry &registry) {
         if (Backend::GetDevice(&current) != Backend::kSuccess || current < 0 ||
             context.device.index() != current)
           return Support::No("NVIDIA Fill requires its owning device");
+        if (!nvidia::PlanMetadata::accepts(static_cast<Backend::Stream>(context.stream)))
+          return Support::No("NVIDIA stream does not belong to the current context");
         return cuda_style::fill_domain(args.out);
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {

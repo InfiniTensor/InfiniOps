@@ -24,7 +24,7 @@ void experiment(Worker &worker, Fixture &data, Lifetime life, size_t calls,
       graph ? ExecutionMode::DeviceGraph : ExecutionMode::Eager, ctx.workspace_size_in_bytes);
   const auto args = data.args();
   const auto attrs = data.attrs();
-  const auto base = reg.prepare<Op>(ctx, args, attrs).provider_id();
+  const auto base = reg.prepare_fixed<Op>(ctx, args, attrs).provider_id();
   bool baseline_ok = false;
   std::map<std::string, size_t> requirements;
   std::vector<std::string> candidates;
@@ -93,7 +93,7 @@ void experiment(Worker &worker, Fixture &data, Lifetime life, size_t calls,
     const bool product = id == base && !force_session;
     auto prepare = [&] {
       if (product)
-        return reg.prepare<Op>(ctx, args, attrs);
+        return reg.prepare_fixed<Op>(ctx, args, attrs);
       if (phase == Phase::Search)
         return reg.prepare<Op>(ctx, args, attrs, explicit_id);
       return session.prepare<Op>(ctx, args, attrs);

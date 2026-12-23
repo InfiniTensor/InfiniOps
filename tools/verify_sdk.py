@@ -465,6 +465,28 @@ def perform(args, evidence):
     )
     configure(catalog_consumer, work / "catalog-consumer-build", [catalog_prefix, rt])
 
+    # Public fixtures expand to plain data in the SDK. The product-only
+    # build is also checked with the entire suites/ tree physically absent.
+    installed_data = catalog_prefix / "share/InfiniOps/suites"
+    for name in contract_names:
+        data = json.loads((installed_data / (name + ".json")).read_text(encoding="utf-8"))
+        if not data.get("cases") or "generator" in data:
+            raise RuntimeError(f"incomplete installed fixture: {name}")
+    product = work / "product-only-source"
+    copy_source(product, [folder for folder in minimal if folder != "suites"])
+    shutil.copytree(pruned / "providers", product / "providers")
+    product_build, product_sdk = work / "product-only-build", work / "product-only-sdk"
+    configure(product, product_build, [rt], [
+        "-DBUILD_TESTING=OFF", "-DINFINIOPS_ENABLE_SUITES=OFF",
+        "-DINFINIOPS_ENABLE_BUILTIN_CPU=OFF",
+        f"-DINFINIOPS_PACKAGE_PATHS={pruned_package.as_posix()}",
+        f"-DCMAKE_INSTALL_PREFIX={product_sdk.as_posix()}",
+    ])
+    run([args.cmake, "--install", product_build])
+    if ((product_sdk / "share/InfiniOps/suites").exists() or
+            not (product_sdk / "include/infini/ops/contracts/add.h").is_file()):
+        raise RuntimeError("product-only SDK did not isolate suites from contracts")
+
     # A green CPU run must not stand in for a selected NVIDIA or external suite.
     installed_suite_source = source / "verification/installed_shared_suites"
     configure(

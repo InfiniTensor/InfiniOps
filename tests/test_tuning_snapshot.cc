@@ -299,6 +299,96 @@ void test_target_admission() {
           "target execution reentered preparation");
 }
 
+void test_selector_boundary() {
+  const Context ctx(Device(Device::Type::kCpu, 0));
+  sdk::Registry registry, foreign;
+  Calls original, alt;
+  for (auto *reg : {&registry, &foreign}) {
+    add<First>(*reg, "base", original);
+    add<First>(*reg, "alt", alt);
+    reg->set_default<First>("base");
+  }
+  foreign.freeze();
+  int selectors = 0;
+  registry.install_selector<First>(ctx.device.type(),
+      [&](const sdk::Registry &reg, const Context &c, int x, int a,
+          sdk::Use, std::optional<bool>) {
+        ++selectors;
+        const auto &owner = x == 2 ? foreign : reg;
+        return owner.prepare_fixed<First>(c, x, a + (x == 3), {"alt"});
+      });
+  registry.freeze();
+  original.unsupported = 1;
+  require(!registry.can_prepare<First>(ctx, 1, 0), "unsupported baseline");
+  rejects<std::invalid_argument>([&] { registry.prepare<First>(ctx, 1, 0); }, "provider declined");
+  require(selectors == 0 && alt.prepares == 0, "ineligible selector ran");
+  original.unsupported = 0;
+  rejects<std::invalid_argument>([&] { registry.prepare<First>(ctx, 2, 0); },
+                                 "selector returned a foreign plan");
+  rejects<std::invalid_argument>([&] { registry.prepare<First>(ctx, 3, 0); },
+                                 "selector returned an incompatible plan");
+  auto selected = registry.prepare<First>(ctx, 1, 0);
+  require(selected.provider_id() == "alt", "valid selector was ignored");
+  original.unsupported = 1;
+  require(!selected.run_if_supported(ctx, 1, 0) && !alt.runs,
+          "custom selector lost baseline guard");
+  auto forced = registry.prepare<First>(ctx, 1, 0, {"alt"});
+  forced.run(ctx, 1);
+  require(alt.runs == 1, "explicit choice inherited baseline constraint");
+}
+
+void test_binding_limit() {
+  struct Binding : First {
+    static Shape metadata(int) { return {1}; } // equal geometry, different addresses
+  };
+  const Context ctx(Device(Device::Type::kCpu, 0));
+  sdk::Registry registry;
+  Calls baseline, aligned;
+  add<Binding>(registry, "base", baseline);
+  registry.add_binding_limited<Binding>({
+      "aligned", Binding::hash,
+      [](const Context &, int x, int) {
+        return x % 32 ? Support::No("unaligned") : Support::Yes();
+      },
+      [&](const Context &, int, int) {
+        ++aligned.prepares;
+        return std::make_unique<Kernel<Binding>>(aligned);
+      }});
+  registry.set_default<Binding>("base");
+  registry.install_selector<Binding>(ctx.device.type(),
+      [](const sdk::Registry &r, const Context &c, int x, int a,
+         sdk::Use use, std::optional<bool> projection) {
+        if (x == 35) // Unwrapped provider Plan prepared against another address.
+          return std::make_optional(r.prepare_fixed<Binding>(c, 32, a, {"aligned"}));
+        auto pref = r.resolve_preference<Binding>(c, {"aligned"});
+        // Same metadata as 34, but a different binding domain.
+        return r.try_prepare_preferred<Binding>(c, x == 34 ? 32 : x, a, [&](auto &) { return &pref; },
+                                               use == sdk::Use::Immediate || projection.has_value());
+      });
+  registry.freeze();
+  auto retained = registry.prepare<Binding>(ctx, 32, 0);
+  require(retained.provider_id() == "base" && aligned.prepares == 0,
+          "retained selection narrowed rebindings");
+  retained.run(ctx, 34);
+  for (int address : {34, 35}) {
+    rejects<std::invalid_argument>([&] {
+      registry.prepare_for<Binding>(ctx, address, 0, sdk::Use::Immediate);
+    }, "selector returned an unsupported binding");
+  }
+  auto immediate = registry.prepare_for<Binding>(ctx, 32, 0, sdk::Use::Immediate);
+  require(immediate.provider_id() == "aligned", "immediate candidate lost");
+  auto projection = registry.try_automatic<Binding>(ctx, 32, 0, sdk::Use::Retained, false);
+  require(projection && projection->run_if_supported(ctx, 32, 0) &&
+              !projection->run_if_supported(ctx, 34, 0) && aligned.runs == 1,
+          "projection cannot return to its retained baseline");
+  const tuning::Scope scope{"example", tuning::ExecutionMode::Eager, 0};
+  tuning::SelectionSnapshot::Builder builder(registry, scope);
+  builder.add_qualified<Binding>(ctx.device, {1}, 0, {"aligned"});
+  auto table = std::move(builder).finish();
+  require(table->prepare<Binding>(registry, scope, ctx, 32, 0).provider_id() == "base",
+          "snapshot narrowed rebindings");
+}
+
 void test_selection() {
   Calls baseline, candidate, second;
   sdk::Registry registry;
@@ -407,6 +497,8 @@ int main() {
   try {
     test_target_admission();
     test_session();
+    test_selector_boundary();
+    test_binding_limit();
     test_selection();
     return 0;
   } catch (const std::exception &error) {

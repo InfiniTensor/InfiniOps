@@ -54,7 +54,10 @@ void reg(sdk::Registry &r){
   const std::string f=std::string("ascend.aclnn.gelu:")+F::hash,b=std::string("ascend.aclnn.gelu_backward:")+B::hash;
   r.add<F>({f,F::hash,[](const Context &c,const F::Args &a,const F::Attrs &at){return supports(c,a,at)&&a.out.IsContiguous()?Support::Yes():Support::No("Ascend GELU unsupported geometry");},[](const Context &,const F::Args &a,const F::Attrs &){return std::make_unique<Forward>(a);},device});
   r.add<B>({b,B::hash,[](const Context &c,const B::Args &a,const B::Attrs &at){return supports(c,a,at)&&a.grad_input.IsContiguous()&&a.grad_output.IsContiguous()?Support::Yes():Support::No("Ascend GELU backward unsupported geometry");},[](const Context &,const B::Args &a,const B::Attrs &){return std::make_unique<Backward>(a);},device});
+#ifndef INFINIOPS_BUILDING_LIBRARY
+  // Standalone source attachments have no product recipe.
   r.set_default<F>(device,f); r.set_default<B>(device,b);
+#endif
 }
 }
 INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_gelu,reg)

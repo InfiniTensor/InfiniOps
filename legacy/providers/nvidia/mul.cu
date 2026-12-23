@@ -3,6 +3,7 @@
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
+#include "binary_metadata.h"
 #include "../../../providers/common/cuda_style/mul/submission.h"
 #include "../../../providers/nvidia/cuda/mul/scalar_submission.h"
 
@@ -12,7 +13,7 @@ namespace infini::ops {
 namespace {
 constexpr auto device = Device::Type::kNvidia;
 using Backend = Runtime<device>;
-using TensorSubmission = cuda_style::MulSubmission<Backend>;
+using TensorSubmission = cuda_style::MulSubmission<Backend, nvidia::LegacyBinaryMetadata>;
 using cuda_style::mul_scalar::ScalarSubmission;
 
 class NvidiaMul final : public Mul {

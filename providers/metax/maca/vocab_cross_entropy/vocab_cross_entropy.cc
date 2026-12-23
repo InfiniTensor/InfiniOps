@@ -84,7 +84,10 @@ void reg(sdk::Registry &r) {
  const std::string f=std::string("metax.maca.vocab_cross_entropy:")+F::hash,b=std::string("metax.maca.vocab_cross_entropy_backward:")+B::hash;
  r.add<F>({f,F::hash,[](const Context &c,const F::Args &a,const F::Attrs &){if(!a.loss.IsContiguous()||!a.row_max.IsContiguous()||!a.inverse_sum.IsContiguous())return Support::No("contiguous outputs required");return support(c,a);},[](const Context &,const F::Args &,const F::Attrs &){return std::make_unique<Forward>();},device});
  r.add<B>({b,B::hash,[](const Context &c,const B::Args &a,const B::Attrs &){if(!a.row_max.IsContiguous()||!a.inverse_sum.IsContiguous()||!a.grad_loss.IsContiguous()||!a.grad_logits.IsContiguous())return Support::No("contiguous inputs and output required");return support(c,a);},[](const Context &,const B::Args &,const B::Attrs &){return std::make_unique<Backward>();},device});
+#ifndef INFINIOPS_BUILDING_LIBRARY
+  // Standalone source attachments have no product recipe.
  r.set_default<F>(device,f);r.set_default<B>(device,b);
+#endif
 }
 }
 INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_vocab_cross_entropy,reg)

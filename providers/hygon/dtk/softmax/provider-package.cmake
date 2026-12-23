@@ -11,6 +11,8 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_SOFTMAX_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_softmax_native}" "Softmax")
 
 infiniops_add_provider_package(NAME hygon_dtk_softmax ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256 ../../../common/cuda_style/softmax/domain.h
+    ../../../common/cuda_style/softmax/submission.h
   REQUIRES_CONTRACTS reduction/softmax SOURCES softmax.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_softmax_native}" "${_hygon_dtk_include}"
   LINK_LIBRARIES CUDA::cudart)

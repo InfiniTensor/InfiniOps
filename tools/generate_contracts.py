@@ -62,6 +62,23 @@ inline void {fn}_args(const Context& ctx, const {cls}Args& args,
 '''
 
 
+def functional_interface(cls, fn, params, names):
+    return f'''namespace infini::ops::functional {{
+using {cls}Attrs = contracts::{cls}::Attrs;
+using {cls}Plan = sdk::Plan<contracts::{cls}>;
+{functional_args_overloads(cls, fn)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
+                              {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  return sdk::global_registry().prepare<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, policy);
+}}
+inline void {fn}(const Context& ctx, {params},
+                 {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  auto plan = sdk::global_registry().prepare_for<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, sdk::Use::Immediate, policy);
+  plan.call(ctx, {{{", ".join(names)}}});
+}}
+}} // namespace infini::ops::functional
+'''
+
+
 def attribute_literal(cpp_type, value):
     if cpp_type == "std::vector<int64_t>" and isinstance(value, list):
         return cpp_type + "{" + ", ".join(attribute_literal("int64_t", item) for item in value) + "}"
@@ -125,7 +142,7 @@ def read_contract(path):
     }
     if not isinstance(spec, dict) or set(spec) - {"invocation"} != expected:
         raise ValueError("unknown or missing contract fields")
-    if type(spec["version"]) is not int or spec["version"] < 1:
+    if type(spec["version"]) is not int or not 1 <= spec["version"] <= 0xffffffff:
         raise ValueError("invalid contract version")
     if not isinstance(spec["id"], str) or not re.fullmatch(
         r"[A-Za-z_][A-Za-z_0-9.]*", spec["id"]
@@ -187,7 +204,7 @@ def read_contract(path):
         if (
             set(rule) != {"header", "symbol", "version"}
             or type(rule["version"]) is not int
-            or rule["version"] < 1
+            or not 1 <= rule["version"] <= 0xffffffff
             or not isinstance(rule["header"], str)
             or not re.fullmatch(
                 r"[A-Za-z_][A-Za-z_0-9]*(?:/[A-Za-z_][A-Za-z_0-9]*)*\.h", rule["header"]
@@ -244,6 +261,16 @@ def read_contract(path):
         for name in names
     ):
         raise ValueError("invalid or reserved C++ identifier")
+    if spec["functional_name"].lower() == "all":
+        raise ValueError("functional name conflicts with the aggregate header")
+    if spec["cpp_name"] in {"Args", "Attrs", "Metadata", "Tensor", "TensorMetadata",
+                            "TensorListMetadata", "Device", "DataType", "Support", "Context",
+                            "Policy", "RuleTraits", "RuleQuery", "id", "overload", "version",
+                            "key", "hash", "metadata", "validate", "rule_version",
+                            "matches_metadata", "traits_for", "permits_exact_input_alias"}:
+        raise ValueError("C++ type conflicts with a generated binding")
+    if {"name", "attributes", "invocation"}.intersection(t["name"] for t in spec["tensors"]):
+        raise ValueError("tensor argument conflicts with suite metadata")
     arguments = [x["name"] for x in spec["tensors"] + spec["attributes"] + invocation]
     if len(set(arguments)) != len(arguments):
         raise ValueError("duplicate argument name")
@@ -313,20 +340,7 @@ struct {cls} {{
   }}
 }};
 }} // namespace infini::ops::contracts
-namespace infini::ops::functional {{
-using {cls}Attrs = contracts::{cls}::Attrs;
-using {cls}Plan = sdk::Plan<contracts::{cls}>;
-{functional_args_overloads(cls, fn)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
-                              {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  return sdk::global_registry().prepare<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, policy);
-}}
-inline void {fn}(const Context& ctx, {params},
-                 {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = sdk::global_registry().prepare_for<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, sdk::Use::Immediate, policy);
-  plan.call(ctx, {{{", ".join(names)}}});
-}}
-}} // namespace infini::ops::functional
-'''
+{functional_interface(cls, fn, params, names)}'''
     write_changed(output / f"{fn}.h", text)
     write_changed(output / f"{fn}.contract.json", canonical + "\n")
 
@@ -340,16 +354,19 @@ def emit_extension(spec, source_name, output, digest):
         f"{a['type']} {a['name']} = {attribute_literal(a['type'], a['default'])};"
         for a in spec["attributes"]
     )
-    comparisons = []
+    comparisons, bitwise = [], []
     for attribute in spec["attributes"]:
         name = attribute["name"]
-        if attribute.get("equality") == "representation":
-            comparisons.append(f"std::memcmp(&{name}, &rhs.{name}, sizeof({name})) == 0")
-        else:
-            comparisons.append(f"{name} == rhs.{name}")
+        value = f"{name} == rhs.{name}"
+        exact = (f"std::memcmp(&{name}, &rhs.{name}, sizeof({name})) == 0"
+                 if attribute["type"] in ("float", "double") else value)
+        bitwise.append(exact)
+        comparisons.append(exact if attribute.get("equality") == "representation" else value)
     equals = " && ".join(comparisons) or "true"
+    if comparisons != bitwise:
+        equals = f"RuleTraits::representation ? {' && '.join(bitwise)} : {equals}"
     equality_header = ("#include <cstring>\n" if any(
-        a.get("equality") == "representation" for a in spec["attributes"]
+        a["type"] in ("float", "double") for a in spec["attributes"]
     ) else "")
     rhs = "rhs" if spec["attributes"] else "/*rhs*/"
     # Only the synchronous functional parameters borrow. Public Args still
@@ -439,9 +456,12 @@ def emit_extension(spec, source_name, output, digest):
     }};
 ''' + "\n".join(checks)
     alias = "false" if spec["output_aliasing"] == "disjoint" else "true"
+    policy = {"disjoint": "Disjoint", "disjoint_or_exact_input": "ExactInput",
+              "overlap_with_input_snapshot": "SnapshotInput"}[spec["output_aliasing"]]
     text = f'''// Generated from {source_name}; do not edit. Contract SHA256: {digest}
 #pragma once
 #include <infini/ops/provider_sdk.h>
+#include <infini/ops/detail/rule_traits.h>
 {equality_header}{list_header}{dtype_header}#include <{spec["rule"]["header"]}>
 namespace infini::ops::contracts {{
 struct {cls} {{
@@ -449,6 +469,13 @@ struct {cls} {{
   inline static constexpr const char* overload = {json.dumps(spec["overload"])};
   inline static constexpr unsigned version = {spec["version"]};
   inline static constexpr unsigned rule_version = {spec["rule"]["version"]};
+private:
+  template<class T> static auto traits_for(T tag) -> decltype({spec["rule"]["symbol"]}<{spec["rule"]["version"]}>(tag));
+  static ::infini::ops::detail::RuleTraits traits_for(...);
+public:
+  using RuleTraits = decltype(traits_for(::infini::ops::detail::RuleQuery{{}}));
+  static_assert(RuleTraits::accepts(::infini::ops::detail::Aliasing::{policy}),
+                "alias policy incompatible with validation rule");
   inline static constexpr bool permits_exact_input_alias = {alias};
   inline static constexpr const char* key = {json.dumps(contract_key(spec))};
   inline static constexpr const char* hash = "{digest}";
@@ -471,20 +498,7 @@ struct {cls} {{
   }}
 }};
 }} // namespace infini::ops::contracts
-namespace infini::ops::functional {{
-using {cls}Attrs = contracts::{cls}::Attrs;
-using {cls}Plan = sdk::Plan<contracts::{cls}>;
-{functional_args_overloads(cls, fn)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
-                              {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  return sdk::global_registry().prepare<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, policy);
-}}
-inline void {fn}(const Context& ctx, {params},
-                 {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = sdk::global_registry().prepare_for<contracts::{cls}>(ctx, {{{", ".join(names)}}}, attrs, sdk::Use::Immediate, policy);
-  plan.call(ctx, {{{", ".join(names)}}});
-}}
-}} // namespace infini::ops::functional
-'''
+{functional_interface(cls, fn, params, names)}'''
     write_changed(output / f"{fn}.h", text)
     canonical = canonical_contract(spec)
     write_changed(output / f"{fn}.contract.json", canonical + "\n")
@@ -501,14 +515,16 @@ def load_catalog(paths):
     for field, values in (
         ("identity", [contract_key(s) for s in specs]),
         ("C++ name", [s["cpp_name"] for s in specs]),
-        ("functional name", [s["functional_name"] for s in specs]),
+        ("functional name", [s["functional_name"].lower() for s in specs]),
     ):
         if len(set(values)) != len(values):
             raise ValueError(f"duplicate catalog {field}")
     entrypoints = set()
     for spec in specs:
         name = spec["functional_name"]
-        for entrypoint in (name, f"{name}_args", f"can_prepare_{name}",
+        cls = spec["cpp_name"]
+        for entrypoint in (f"{cls}Args", f"{cls}Attrs", f"{cls}Plan",
+                           name, f"{name}_args", f"can_prepare_{name}",
                            f"prepare_{name}", f"prepare_{name}_args"):
             if entrypoint in entrypoints:
                 raise ValueError(f"duplicate generated functional entry point: {entrypoint}")
@@ -533,27 +549,46 @@ def generate_catalog(paths, output, defaults, catalog_source, previous_catalog=N
     specs = load_catalog(paths)
     if previous_catalog is not None:
         check_previous_catalog(specs, previous_catalog)
-    policies = {}
+    # Resolve deployment choices independently of package discovery order.
+    # A package may retain its historical choice as a low-priority fallback.
+    policies, devices, fallbacks = {}, {}, {}
+    catalog = {contract_key(s): s for s in specs}
     for path in defaults:
         package = read_json(path)
-        if (
-            set(package) != {"name", "defaults"}
-            or not isinstance(package["name"], str)
-            or not isinstance(package["defaults"], dict)
-        ):
+        if (not isinstance(package, dict)
+                or set(package) - {"device_defaults", "fallback_device_defaults"} != {"name", "defaults"}
+                or not isinstance(package["name"], str)
+                or not isinstance(package["defaults"], dict)):
             raise ValueError("unsupported package default policy")
         for key, provider in package["defaults"].items():
             if key in policies:
                 raise ValueError("duplicate package default policy")
-            if (
-                key not in {contract_key(s) for s in specs}
-                or not isinstance(provider, str)
-                or not provider
-            ):
-                raise ValueError(
-                    "default refers to unknown contract or invalid provider"
-                )
+            if key not in catalog or not isinstance(provider, str) or not provider:
+                raise ValueError("default refers to unknown contract or invalid provider")
             policies[key] = provider
+        for field, target in (("device_defaults", devices), ("fallback_device_defaults", fallbacks)):
+            groups = package.get(field, {})
+            if not isinstance(groups, dict):
+                raise ValueError(f"invalid {field} policy")
+            for device, choices in groups.items():
+                if device not in device_names() or not isinstance(choices, dict):
+                    raise ValueError(f"invalid {field} device: {device}")
+                for key, provider in choices.items():
+                    if key not in catalog or not isinstance(provider, str) or not provider:
+                        raise ValueError("device default refers to unknown contract or invalid provider")
+                    spec = catalog[key]
+                    if spec["devices"] != ["any"] and device not in spec["devices"]:
+                        raise ValueError(f"device outside default contract domain: {key} on {device}")
+                    if (device, key) in target:
+                        raise ValueError(f"duplicate {field} for {key} on {device}")
+                    if provider.endswith(":{hash}"):
+                        provider = provider[:-6] + hashlib.sha256(canonical_contract(spec).encode()).hexdigest()
+                    target[device, key] = provider
+    # Device policy > global policy > compatibility fallback. Only the
+    # last tier is suppressed by a global entry for the same contract.
+    for pair, provider in fallbacks.items():
+        if pair[1] not in policies:
+            devices.setdefault(pair, provider)
     for path, spec in zip(paths, specs):
         emit(spec, Path(path).name, output)
     names = sorted(spec["functional_name"] for spec in specs)
@@ -566,6 +601,9 @@ def generate_catalog(paths, output, defaults, catalog_source, previous_catalog=N
         f"  registry.set_default({json.dumps(key)}, {json.dumps(provider)});"
         for key, provider in sorted(policies.items())
     )
+    for (device, key), provider in sorted(devices.items()):
+        lines += (f"\n  registry.set_default({json.dumps(key)}, Device::Type::{cpp_enum(device)}, "
+                  f"{json.dumps(provider)});")
     write_changed(
         catalog_source,
         "#include <infini/ops/provider_sdk.h>\nnamespace infini::ops::sdk {\nINFINIOPS_INTERNAL void apply_assembled_defaults(Registry& registry) {\n  (void)registry;\n"

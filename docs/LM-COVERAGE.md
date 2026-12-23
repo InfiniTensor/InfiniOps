@@ -1,6 +1,6 @@
 # 固定 InfiniLM 的模型与执行路径覆盖审计
 
-本文件以 InfiniLM `1b005e15ad3a0f965935a645d46f3b69abe12314` 为唯一模型源码基线。目录、注册和算子引用来自 [lm-inventory.json](../verification/baseline/lm-inventory.json)，不是按当前上游分支推断。固定代码位于 `verification/.cache/sources/InfiniLM`；下文 `csrc/...:行号` 均指该快照，也可在[固定 GitHub 源码](https://github.com/InfiniTensor/InfiniLM/tree/1b005e15ad3a0f965935a645d46f3b69abe12314)核对。
+本文件以 InfiniLM `1b005e15ad3a0f965935a645d46f3b69abe12314` 为唯一模型源码基线。目录、注册和算子引用来自 [lm-inventory.json](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/profiles/infini_lm/inputs/lm-inventory.json)，不是按当前上游分支推断。固定代码位于 `verification/.cache/sources/InfiniLM`；下文 `csrc/...:行号` 均指该快照，也可在[固定 GitHub 源码](https://github.com/InfiniTensor/InfiniLM/tree/1b005e15ad3a0f965935a645d46f3b69abe12314)核对。
 
 **139 个原始翻译单元重编、53 个算子类和 4 个 Config 类型编译通过，不等于所有模型或所有分支已经执行。** r7历史上只完成4/25目录的选定模型对照。最终功能候选r9已完成下述36个成功配置及4个原版拒绝配置的同源对照：24/25目录至少一种合法机制执行一致，Kimi3明确保留原版拒绝。这仍不等于所有模型参数、注册别名、视觉/量化/并行分支或生产质量已通过。
 

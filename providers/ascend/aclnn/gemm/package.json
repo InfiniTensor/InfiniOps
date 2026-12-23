@@ -1,0 +1,9 @@
+{
+  "name": "ascend_aclnn_gemm",
+  "defaults": {},
+  "fallback_device_defaults": {
+    "ascend": {
+      "infini.gemm@1:Matrix.Matrix.out": "pilot.ascend.gemm.0:{hash}"
+    }
+  }
+}

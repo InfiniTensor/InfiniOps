@@ -1,0 +1,10 @@
+{
+  "name": "ascend_aclnn_gelu",
+  "defaults": {},
+  "fallback_device_defaults": {
+    "ascend": {
+      "infini.gelu@1:Tensor.out": "ascend.aclnn.gelu:{hash}",
+      "infini.gelu_backward@1:Tensor.Tensor.out": "ascend.aclnn.gelu_backward:{hash}"
+    }
+  }
+}

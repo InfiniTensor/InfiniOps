@@ -2,6 +2,9 @@
 """Generate shared calls from independent contract-owned data/goldens."""
 
 import argparse
+from functools import lru_cache
+import hashlib
+import runpy
 import json
 import math
 import re
@@ -11,6 +14,43 @@ from pathlib import Path
 from generate_contracts import RULE_DTYPES, attribute_literal, contract_key, load_catalog, read_json, tensor_cpp_type, write_changed
 
 CASES_PER_SOURCE = 64
+
+
+@lru_cache(maxsize=None)
+def _goldens(group):
+    if not re.fullmatch(r"[a-z][a-z_0-9]*", group):
+        raise ValueError("invalid public fixture generator")
+    recipe = Path(__file__).resolve().parents[1] / "suites/generators" / (group + ".py")
+    if not recipe.is_file():
+        raise ValueError(f"missing public fixture generator: {group}")
+    return {name: (json.dumps(suite, indent=2, allow_nan=False) + "\n").encode()
+            for name, suite in runpy.run_path(str(recipe))["build_suites"]().items()}
+
+
+def export_goldens(group):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, required=True)
+    output = parser.parse_args().output
+    output.mkdir(parents=True, exist_ok=True)
+    for name, raw in _goldens(group).items():
+        (output / (name + ".json")).write_bytes(raw)
+
+
+def read_suite(path):
+    data = read_json(path)
+    if not isinstance(data, dict) or "generator" not in data:
+        return data
+    # Only source-tree fixtures can request a recipe. Installed data and
+    # external packages stay ordinary JSON with no executable inputs.
+    path = Path(path)
+    root = Path(__file__).resolve().parents[1] / "suites"
+    if (set(data) != {"generator", "sha256"} or not isinstance(data["generator"], str)
+            or root not in path.resolve().parents):
+        raise ValueError("invalid built-in fixture recipe")
+    raw = _goldens(data["generator"]).get(path.stem)
+    if raw is None or hashlib.sha256(raw).hexdigest() != data["sha256"]:
+        raise ValueError(f"public fixture golden digest mismatch: {path}")
+    return json.loads(raw)
 
 
 def numbers(values, *, double_precision=False):
@@ -182,7 +222,7 @@ def check_component(component):
 
 def emit_component_case(spec, case, component, *, runner_mode=False):
     if component.get("format") == "tensor_cases":
-        return emit_tensor_cases(spec, case, component)
+        return emit_tensor_cases(spec, case, component, runner_mode=runner_mode)
     names = [t["name"] for t in spec["tensors"]]
     access = [t["access"] for t in spec["tensors"]]
     if not access or access[-1] not in ("write", "readwrite") or any(
@@ -265,9 +305,10 @@ def emit_component_case(spec, case, component, *, runner_mode=False):
 def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, runner_mode=False):
     entries, bindings = [], []
     offset = 0
-    for tensor in spec["tensors"]:
-        name = tensor["name"]
-        value = case[name]
+    for index, tensor in enumerate(spec["tensors"]):
+        # Contract names such as "values" may also name runner parameters.
+        name = f"binding_{index}"
+        value = case[tensor["name"]]
         values = value if tensor.get("list", False) else [value]
         for entry in values:
             if entry is None:
@@ -309,7 +350,7 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
     attr_values = ", ".join(attribute_literal(a["type"], case["attributes"].get(a["name"], a["default"]))
                             for a in attrs)
     fixture = component["fixture"] + "{" + ", ".join(entries) + "}"
-    tensors = ", ".join(t["name"] for t in spec["tensors"])
+    tensors = ", ".join(f"binding_{i}" for i in range(len(spec["tensors"])))
     invocation = spec.get("invocation", [])
     live_values = [attribute_literal(field["type"], case.get("invocation", {}).get(field["name"], field["default"]))
                    for field in invocation]
@@ -411,7 +452,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
     headers = set()
     nvidia_headers = set()
     for path in suites:
-        suite = read_json(path)
+        suite = read_suite(path)
         if (
             not isinstance(suite, dict)
             or not {"contract", "cases"} <= set(suite)
@@ -501,6 +542,9 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                 attribute_literal(attribute["type"], value)
             if external_driver is not None:
                 continue
+            if output is None and component is not None:
+                nvidia_count += component["device"] == "nvidia"
+                continue
             if component is not None:
                 target = nvidia_emitted if component["device"] == "nvidia" else emitted
                 target.append((
@@ -514,6 +558,8 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                 raise ValueError(
                     "versioned rule needs an explicit public suite component"
                 )
+            if output is None:
+                continue
             attr_literal = "{" + ",".join(repr(float(v)) for v in attr_values) + "}"
             a, b, out = (case[name] for name in tensor_names)
             binary_parts = [numbers(t["values"]) for t in (a, b, out)] + [
@@ -573,6 +619,8 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
     )
     if nvidia_count_output is not None:
         write_changed(nvidia_count_output, f"{nvidia_count}\n")
+    if output is None:
+        return
     generated_contracts = len(covered) - len(external_drivers)
     external_summary = (f" external_suites_not_run={len(external_drivers)}" if external_drivers else "")
     main = "int main() {\n"
@@ -643,11 +691,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
     parser.add_argument("--contracts", type=Path, nargs="+", required=True)
     parser.add_argument("--suites", type=Path, nargs="+", required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--suite-output-dir", type=Path)
     parser.add_argument("--chunk-dir", type=Path)
     parser.add_argument("--nvidia-count-output", type=Path)
     parser.add_argument("--runner-output-dir", type=Path)
     args = parser.parse_args()
+    if args.output is None and (args.runner_output_dir is None or args.chunk_dir is not None):
+        parser.error("--output is required unless generating only a runner")
     generate(args.contracts, args.suites, args.output, args.suite_output_dir,
              args.chunk_dir, args.nvidia_count_output, args.runner_output_dir)

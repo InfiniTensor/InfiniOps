@@ -3,6 +3,7 @@
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
+#include "../plan_metadata.h"
 #include "../../../common/cuda_style/mul/submission.h"
 #include "scalar_submission.h"
 
@@ -30,7 +31,7 @@ public:
   }
 
 private:
-  cuda_style::MulSubmission<Backend> submission_;
+  cuda_style::MulSubmission<Backend, nvidia::PlanMetadata> submission_;
 };
 
 class ScalarPlan final : public sdk::Kernel<ScalarContract> {
@@ -42,7 +43,9 @@ public:
 
   void execute(const Context &context, const ScalarContract::Args &args,
                const ScalarContract::Attrs &attrs) override {
+    nvidia::PlanMetadata::check_launch();
     submission_.Run(args.input, attrs.alpha, args.out, static_cast<Backend::Stream>(context.stream));
+    nvidia::PlanMetadata::check_launch();
   }
 
 private:
@@ -71,6 +74,8 @@ void register_mul(sdk::Registry &registry) {
         if (args.out.numel() && args.out.data() &&
             (args.out.data() == args.input.data() || args.out.data() == args.other.data()))
           return Support::No("pinned NVIDIA tensor Mul requires disjoint output storage");
+        if (!nvidia::PlanMetadata::accepts(static_cast<Backend::Stream>(context.stream)))
+          return Support::No("NVIDIA stream does not belong to the current context");
         return Support::Yes();
       },
       [](const Context &, const TensorContract::Args &args, const TensorContract::Attrs &) {
@@ -79,7 +84,9 @@ void register_mul(sdk::Registry &registry) {
       device});
   registry.add<ScalarContract>({
       scalar_id, ScalarContract::hash,
-      [](const Context &, const ScalarContract::Args &args, const ScalarContract::Attrs &attrs) {
+      [](const Context &context, const ScalarContract::Args &args, const ScalarContract::Attrs &attrs) {
+        if (!nvidia::PlanMetadata::accepts(static_cast<Backend::Stream>(context.stream)))
+          return Support::No("NVIDIA scalar Mul requires its owning stream");
         return ScalarSubmission::supports(args.input, attrs.alpha, args.out)
                    ? Support::Yes()
                    : Support::No("provider rejected metadata");

@@ -6,7 +6,8 @@
 #include "../../../providers/common/cuda_style/rms_norm/submission.h"
 
 namespace infini::ops::compat {
-template <class Backend> class LegacyCudaAdd final : public Add {
+template <class Backend, class Submission = cuda_style::AddSubmission<Backend>>
+class LegacyCudaAdd final : public Add {
 public:
   LegacyCudaAdd(Tensor input, Tensor other, double alpha, Tensor out)
       : Add(input, other, alpha, out),
@@ -22,7 +23,7 @@ public:
   }
 
 private:
-  cuda_style::AddSubmission<Backend> submission_;
+  Submission submission_;
 };
 
 template <class Backend> class LegacyCudaRmsNorm : public RmsNorm {

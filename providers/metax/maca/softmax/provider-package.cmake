@@ -14,6 +14,8 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_SOFTMAX_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_metax_softmax_native}" "Softmax")
 
 infiniops_add_provider_package(NAME metax_maca_softmax ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256 ../../../common/cuda_style/softmax/domain.h
+    ../../../common/cuda_style/softmax/submission.h
   REQUIRES_CONTRACTS reduction/softmax SOURCES softmax.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_softmax_native}" LINK_LIBRARIES InfiniRT::BackendRuntime)
 target_compile_options(infiniops_package_metax_maca_softmax PRIVATE -x maca -std=c++17)

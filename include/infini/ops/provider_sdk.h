@@ -167,6 +167,7 @@ struct ProviderBase {
 };
 
 template <class Contract> struct ProviderHolder final : ProviderBase {
+  static_assert(std::is_same_v<Contract, std::decay_t<Contract>>, "expected an unqualified contract");
   struct Composition {
     std::function<Support(const Registry &, const Context &,
                           const typename Contract::Args &, const typename Contract::Attrs &)> supports;
@@ -491,6 +492,14 @@ public:
   template <class Contract> void add(Provider<Contract> provider) {
     add_provider(std::move(provider), {});
   }
+  // Some implementations require a stricter address alignment than the
+  // default. They may serve an explicit policy, an immediate invocation, or
+  // a projection which retains the original implementation for rebindings.
+  template <class Contract> void add_binding_limited(Provider<Contract> provider) {
+    if (provider.supports)
+      provider.supports = BindingLimited<Contract>{std::move(provider.supports)};
+    add(std::move(provider));
+  }
   void add(detail::LinkedProvider provider) {
     provider.attach_(*this);
   }
@@ -510,6 +519,17 @@ public:
   }
 
 private:
+  template <class Contract> struct BindingLimited {
+    typename Provider<Contract>::Supports supports;
+    Support operator()(const Context &ctx, const typename Contract::Args &args,
+                       const typename Contract::Attrs &attrs) const {
+      return supports(ctx, args, attrs);
+    }
+  };
+  template <class Contract> static bool binding_limited(const ProviderHolder<Contract> &provider) {
+    return provider.value.supports.template target<BindingLimited<Contract>>() != nullptr;
+  }
+
   void attach_fixed_catalog(detail::FixedProviderCatalogView catalog) {
     require_mutable();
     for (std::size_t i = 0; i < catalog.size; ++i) {
@@ -767,6 +787,23 @@ public:
       return false;
     }
   }
+  template <class Contract>
+  bool can_replace(const Context &ctx, const typename Contract::Args &args,
+                   const typename Contract::Attrs &attrs, const Policy &candidate,
+                   bool allow_limited = false) const {
+    require_frozen();
+    if (candidate.provider_id.empty() || !Contract::validate(ctx, args, attrs, false))
+      return false;
+    std::shared_ptr<const ProviderHolder<Contract>> baseline, provider;
+    try {
+      baseline = select<Contract>(ctx, {});
+      provider = select<Contract>(ctx, candidate);
+    } catch (const std::invalid_argument &) {
+      return false;
+    }
+    return replaceable(*baseline) && check_preparation(*baseline, ctx, args, attrs) &&
+           eligible_candidate(*provider, ctx, args, attrs, allow_limited);
+  }
   // Assembly-owned strategies are immutable after freeze. A missing decision
   // means no provider construction or submission has started.
   template <class Contract>
@@ -803,8 +840,42 @@ public:
     const auto it = selectors_.find({std::type_index(typeid(Contract)), ctx.device.type()});
     if (it == selectors_.end() || !active_compositions().empty() ||
         !Contract::validate(ctx, args, attrs, false)) return std::nullopt;
-    return (*static_cast<const Selector<Contract> *>(it->second.get()))(
+    std::shared_ptr<const ProviderHolder<Contract>> baseline;
+    try {
+      baseline = select<Contract>(ctx, {});
+    } catch (const std::invalid_argument &) {
+      return std::nullopt;
+    }
+    if (!replaceable(*baseline) || !check_preparation(*baseline, ctx, args, attrs))
+      return std::nullopt;
+    auto plan = (*static_cast<const Selector<Contract> *>(it->second.get()))(
         *this, ctx, args, attrs, use, require_capture);
+    if (!plan) return std::nullopt;
+    plan->require_strict();
+    if (plan->configuration_updated_ || plan->prepared_device_ != ctx.device ||
+        !(plan->strict_->attrs == attrs) ||
+        !MetadataMatches<Contract>::get(args, plan->strict_->metadata) ||
+        (require_capture.value_or(false) && !plan->capture_safe()))
+      throw std::invalid_argument("selector returned an incompatible plan");
+    // A custom selector may return an explicitly prepared Plan. Require
+    // registrations from this assembly and apply the same rebind guard as
+    // prepare_preferred. Never retry after a selector has returned a Plan.
+    auto provider = lookup<Contract>(plan->provider_id(), ctx.device.type());
+    if (const auto *guard = plan->provider_->value.supports.template target<Guard<Contract>>()) {
+      if (guard->baseline != baseline || guard->provider != provider)
+        throw std::invalid_argument("selector returned a foreign plan");
+    } else {
+      if (plan->provider_ != provider)
+        throw std::invalid_argument("selector returned a foreign plan");
+      plan->provider_ = guarded_registration(baseline, provider);
+    }
+    // A selector can prepare with different addresses and identical metadata.
+    if (!check_preparation(*provider, ctx, args, attrs))
+      throw std::invalid_argument("selector returned an unsupported binding");
+    if (binding_limited(*provider) && provider != baseline &&
+        use != Use::Immediate && !require_capture.has_value())
+      throw std::invalid_argument("selector narrowed the prepared binding domain");
+    return plan;
   }
 
   template <class Contract>
@@ -883,8 +954,9 @@ public:
   template <class Contract, class Lookup>
   std::optional<Plan<Contract>> try_prepare_preferred(
       const Context &ctx, const typename Contract::Args &args,
-      const typename Contract::Attrs &attrs, Lookup lookup_policy) const {
-    return prepare_decision<Contract, true>(ctx, args, attrs, lookup_policy);
+      const typename Contract::Attrs &attrs, Lookup lookup_policy,
+      bool allow_limited = false) const {
+    return prepare_decision<Contract, true>(ctx, args, attrs, lookup_policy, allow_limited);
   }
 
 private:
@@ -892,9 +964,35 @@ private:
   static bool replaceable(const ProviderHolder<Contract> &baseline) {
     return !baseline.composition;
   }
+  template <class Contract>
+  bool eligible_candidate(const ProviderHolder<Contract> &provider, const Context &ctx,
+                          const typename Contract::Args &args, const typename Contract::Attrs &attrs,
+                          bool allow_limited) const {
+    return (allow_limited || !binding_limited(provider)) &&
+           check_preparation(provider, ctx, args, attrs);
+  }
+  template <class Contract> struct Guard {
+    std::shared_ptr<const ProviderHolder<Contract>> baseline, provider;
+    Support operator()(const Context &ctx, const typename Contract::Args &args,
+                       const typename Contract::Attrs &attrs) const {
+      auto eligible = baseline->value.supports(ctx, args, attrs);
+      if (!eligible) return eligible;
+      return provider->value.supports(ctx, args, attrs);
+    }
+  };
+  template <class Contract>
+  static std::shared_ptr<const ProviderHolder<Contract>> guarded_registration(
+      const std::shared_ptr<const ProviderHolder<Contract>> &baseline,
+      const std::shared_ptr<const ProviderHolder<Contract>> &provider) {
+    if (provider == baseline) return provider;
+    Provider<Contract> guarded{provider->value.id, provider->value.contract_hash,
+                               Guard<Contract>{baseline, provider}, {}, provider->value.device};
+    return std::make_shared<ProviderHolder<Contract>>(std::move(guarded));
+  }
   template <class Contract, bool HasBaseline, class Lookup>
   auto prepare_decision(const Context &ctx, const typename Contract::Args &args,
-                        const typename Contract::Attrs &attrs, Lookup &lookup_policy) const
+                        const typename Contract::Attrs &attrs, Lookup &lookup_policy,
+                        bool allow_limited = false) const
       -> std::conditional_t<HasBaseline, std::optional<Plan<Contract>>, Plan<Contract>> {
     require_frozen();
     auto valid = Contract::validate(ctx, args, attrs, false);
@@ -932,26 +1030,12 @@ private:
     }
     // A composed baseline may depend on the Registry for its child checks.
     // Do not let a standalone replacement outlive that capability.
-    if (!provider || !replaceable(*baseline) || !check_preparation(*provider, ctx, args, attrs)) {
+    if (!provider || !replaceable(*baseline) ||
+        !eligible_candidate(*provider, ctx, args, attrs, allow_limited)) {
       if constexpr (HasBaseline) return std::nullopt;
       provider = baseline;
     }
-    auto execution = provider;
-    if (provider != baseline) {
-      // Keep both registrations alive without borrowing Registry. Ordinary
-      // (including explicitly selected) plans have no additional dispatch.
-      Provider<Contract> guarded;
-      guarded.id = provider->value.id;
-      guarded.contract_hash = provider->value.contract_hash;
-      guarded.device = provider->value.device;
-      guarded.supports = [baseline, provider](const Context &live, const auto &bindings,
-                                              const auto &attributes) {
-        auto eligible = baseline->value.supports(live, bindings, attributes);
-        if (!eligible) return eligible;
-        return provider->value.supports(live, bindings, attributes);
-      };
-      execution = std::make_shared<ProviderHolder<Contract>>(std::move(guarded));
-    }
+    auto execution = guarded_registration(baseline, provider);
     auto kernel = make_kernel<Contract>(provider, ctx, args, attrs);
     return Plan<Contract>(std::move(execution), std::move(kernel), ctx, std::move(state));
   }
@@ -1058,6 +1142,8 @@ private:
   template <class Contract>
   static const ProviderHolder<Contract> &checked_holder(
       const ProviderBase &provider) {
+    // typeid discards cv/ref qualifiers, whereas ProviderHolder<T> does not.
+    static_assert(std::is_same_v<Contract, std::decay_t<Contract>>, "expected an unqualified contract");
     // Only Registry::add can populate the private provider table, and it
     // creates the final ProviderHolder<C> with this exact contract_type().
     // Preserve the checked type boundary without traversing its RTTI tree.
@@ -1219,6 +1305,67 @@ namespace detail {
 struct LivePlanCacheHash {};
 } // namespace detail
 
+// Optional worker-local pressure policy for cached_call. The owner must
+// permit reconstruction of the named contract AND confirm completion of all
+// its earlier submissions, including any graph users, before returning true.
+// A synchronous owner can explicitly supply that guarantee. A declined
+// retirement keeps the old objects and still admits the new shape.
+class ScopedPlanCacheRetirement {
+public:
+  using Confirm = std::function<bool(std::string_view)>;
+  ScopedPlanCacheRetirement(const Registry &registry, std::size_t per_site, Confirm confirm)
+      : registry_(registry), limit_(per_site), confirm_(std::move(confirm)), previous_(current_) {
+    if (!limit_ || !confirm_) throw std::invalid_argument("invalid plan cache retirement policy");
+    current_ = this;
+  }
+  ScopedPlanCacheRetirement(const ScopedPlanCacheRetirement &) = delete;
+  ScopedPlanCacheRetirement &operator=(const ScopedPlanCacheRetirement &) = delete;
+  ~ScopedPlanCacheRetirement() {
+    if (current_ != this) std::terminate();
+    current_ = previous_;
+  }
+
+  template <class Store>
+  static void before_miss(const Registry &registry, std::string_view contract, Store &store) {
+    auto *policy = current_;
+    if (!policy || &registry != &policy->registry_ || policy->busy_ ||
+        store.entries.size() < policy->limit_) return;
+    const auto &identity = registry.cache_identity();
+    std::size_t owned = 0;
+    for (const auto &item : store.entries)
+      if (item.second->registry_identity == identity) ++owned;
+    if (owned < policy->limit_) return;
+    struct Reset {
+      bool &busy;
+      ~Reset() { busy = false; }
+    } reset{policy->busy_};
+    policy->busy_ = true;
+    if (!policy->confirm_(contract)) return;
+    // The callback can re-enter this site. Start iterating only after it
+    // returns. Detach before invoking destructors and protect active calls.
+    const auto keep = std::min(policy->limit_ / 2, store.recent.size());
+    const auto end = store.recent.begin() + keep;
+    std::fill(end, store.recent.end(), nullptr);
+    std::vector<typename decltype(store.entries)::mapped_type> retired;
+    for (auto it = store.entries.begin(); it != store.entries.end();) {
+      auto *entry = it->second.get();
+      if (entry->registry_identity == identity && !entry->active &&
+          std::find(store.recent.begin(), end, entry) == end) {
+        retired.push_back(std::move(it->second));
+        it = store.entries.erase(it);
+      } else ++it;
+    }
+  }
+
+private:
+  const Registry &registry_;
+  std::size_t limit_;
+  Confirm confirm_;
+  ScopedPlanCacheRetirement *previous_;
+  bool busy_ = false;
+  inline static thread_local ScopedPlanCacheRetirement *current_ = nullptr;
+};
+
 template <class Contract, class Key, class Prepare,
           class Hasher = PlanCacheHasher<typename Contract::Metadata, Key>,
           class Submit = StrictPlanSubmit>
@@ -1243,7 +1390,7 @@ void cached_call(const Registry &registry, const Context &ctx,
   };
   struct Store {
     std::unordered_multimap<std::size_t, std::unique_ptr<Entry>> entries;
-    std::map<const int *, Generation> observed_generations;
+    std::map<std::weak_ptr<const int>, Generation, std::owner_less<void>> observed_generations;
     bool deferred_cleanup = false;
     // A lookup hint into the same owning cache, not another plan/selector.
     // Compare the full live metadata before reuse; tensor addresses stay live.
@@ -1258,19 +1405,23 @@ void cached_call(const Registry &registry, const Context &ctx,
   // still copies the shared owner, so Registry destruction/address reuse
   // cannot alias a surviving cache entry.
   const auto &identity = registry.cache_identity();
-  auto observed = store.observed_generations.find(identity.get());
+  auto observed = store.observed_generations.find(identity);
   if (store.deferred_cleanup || observed == store.observed_generations.end() ||
       observed->second != generation) {
     // Cleanup may erase the hinted entry (including another Registry's).
     store.recent.fill(nullptr);
-    store.observed_generations[identity.get()] = generation;
+    for (auto it = store.observed_generations.begin(); it != store.observed_generations.end();) {
+      if (it->first.expired()) it = store.observed_generations.erase(it);
+      else ++it;
+    }
+    store.observed_generations[identity] = generation;
     std::vector<std::unique_ptr<Entry>> retired;
     bool active_stale_entry = false;
     store.deferred_cleanup = true;
     for (auto it = store.entries.begin(); it != store.entries.end();) {
       const auto &entry = *it->second;
       if (entry.generation !=
-          store.observed_generations.at(entry.registry_identity.get())) {
+          store.observed_generations.at(entry.registry_identity)) {
         if (entry.active) {
           active_stale_entry = true;
           ++it;
@@ -1287,7 +1438,7 @@ void cached_call(const Registry &registry, const Context &ctx,
       // entries before invoking it, then use the generation after callbacks.
       retired.clear();
       generation = current_generation();
-      if (store.observed_generations.at(identity.get()) != generation)
+      if (store.observed_generations.at(identity) != generation)
         store.deferred_cleanup = true;
     }
   }
@@ -1321,6 +1472,7 @@ void cached_call(const Registry &registry, const Context &ctx,
     };
     const auto prepare_and_store = [&](std::size_t hash,
                                        const typename Contract::Metadata &metadata) -> Entry * {
+      ScopedPlanCacheRetirement::before_miss(registry, Contract::key, store);
       auto prepared = prepare();
       // Preparation can invalidate the cache or recursively publish this key.
       // This invocation keeps its own plan, but must not cache an entry that

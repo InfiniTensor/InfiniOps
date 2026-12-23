@@ -63,7 +63,7 @@ public:
   Result bind(const sdk::Registry &registry, const Context &ctx, const Args &args,
               const Attrs &attrs, const Scope &scope, const std::string &id,
               bool recycle = false, char intent = 0,
-              const std::string &aliases = {}) {
+              const std::string &aliases = {}, bool allow_limited = false) {
     if (entry_) throw std::logic_error("already bound");
     reusable_ = false;
     owner_.reset();
@@ -96,15 +96,15 @@ public:
         auto lease = std::move(entries[i-1]);
         std::swap(entries[i-1], entries.back());
         entries.pop_back();
-        if (!registry.can_prepare<Contract>(ctx, args, attrs) ||
-            !registry.can_prepare<Contract>(ctx, args, attrs, Policy{id})) return Result::Miss;
+        if (!registry.can_replace<Contract>(ctx, args, attrs, Policy{id}, allow_limited))
+          return Result::Miss;
         entry_ = std::move(lease);
         return Result::Reused;
       }
     }
     typename sdk::Registry::Preference<Contract> preference(ctx.device, Policy{id});
     auto plan = registry.try_prepare_preferred<Contract>(ctx, args, attrs,
-        [&](const auto &) { return &preference; });
+        [&](const auto &) { return &preference; }, allow_limited);
     if (!plan) return Result::Miss;
     if (plan->provider_id() != id || plan->workspace_size_in_bytes() ||
         (scope.mode == ExecutionMode::DeviceGraph && !plan->capture_safe()))

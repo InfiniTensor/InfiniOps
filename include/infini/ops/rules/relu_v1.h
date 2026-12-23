@@ -1,7 +1,19 @@
 #pragma once
+#include <infini/ops/detail/rule_traits.h>
 #include <infini/ops/rules/unary_pointwise_v1.h>
 
 namespace infini::ops::rules {
+struct ReluRuleTraits : ::infini::ops::detail::RuleTraits {
+  static constexpr bool accepts(::infini::ops::detail::Aliasing policy) {
+    return policy == ::infini::ops::detail::Aliasing::SnapshotInput;
+  }
+};
+template <unsigned Version>
+constexpr ReluRuleTraits relu(::infini::ops::detail::RuleQuery) {
+  static_assert(Version == 1);
+  return {};
+}
+
 template <unsigned Version, class Args, class Attrs>
 Support relu(const Context &, const Args &args, const Attrs &, bool require_storage,
              bool) {

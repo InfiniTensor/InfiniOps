@@ -14,6 +14,8 @@ endif()
 find_package(CUDAToolkit 12.3 REQUIRED)
 
 infiniops_add_provider_package(NAME nvidia_cublas_gemm ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS submission.h ../common/handle_owner.h native-source.sha256
   REQUIRES_CONTRACTS linear_algebra/gemm
   SOURCES gemm.cc LANGUAGES CXX CUDA_RUNTIME nvidia
   LINK_LIBRARIES CUDA::cublas CUDA::cuda_driver)
+set_property(TARGET infiniops_package_nvidia_cublas_gemm PROPERTY INFINIOPS_REQUIRED_TEST_SUITES nvidia=linear_algebra/gemm)

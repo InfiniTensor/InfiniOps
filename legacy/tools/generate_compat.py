@@ -645,12 +645,11 @@ def generate(
             key = f"infini.compat.{name}@1:{signature}"
             digest = hashlib.sha256((source_hash + signature).encode()).hexdigest()
             tag = contract + "Tag"
-            dynamic = [
-                i
-                for i, a in enumerate(args)
-                if cls == "TopKTopPSamplingFromLogits"
-                and a["name"] in ("seed", "offset")
-            ]
+            # Keep the frozen import convention only for inventory-only consumers.
+            runtime_args = (by_index[index][1].get("canonical_invocation", {}).values()
+                            if index in by_index else
+                            ("seed", "offset") if cls == "TopKTopPSamplingFromLogits" else ())
+            dynamic = [i for i, a in enumerate(args) if a["name"] in runtime_args]
             ignored = (
                 ", std::index_sequence<" + ", ".join(map(str, dynamic)) + ">"
                 if dynamic

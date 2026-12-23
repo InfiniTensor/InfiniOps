@@ -98,7 +98,9 @@ elseif(INFINIOPS_ENABLE_INFINITENSOR_GENERATED_LEGACY)
   infiniops_prepare_infinitensor_legacy()
 endif()
 add_subdirectory(providers)
-add_subdirectory(suites)
+if(INFINIOPS_ENABLE_SUITES)
+  add_subdirectory(suites)
+endif()
 add_subdirectory(src)
 
 # The shipped LM artifact remains one DSO. The pinned bridge/native recipe

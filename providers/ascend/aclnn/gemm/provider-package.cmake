@@ -23,6 +23,8 @@ set(_gemm_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_GEMM_PINNED_OPS}/src" "${_gemm_native}")
 infiniops_ascend_aclnn_libraries(_gemm_libraries "${_gemm_toolkit}")
 infiniops_add_provider_package(NAME ascend_aclnn_gemm ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS submission.h ../common/launch.h ../common/status.h
+    ../common/native-source.sha256 ../common/workspace_pool.h ../common/workspace_pool_pinned.h
   REQUIRES_CONTRACTS linear_algebra/gemm
   LANGUAGES CXX SOURCES gemm.cc
   INCLUDE_DIRS "${_gemm_native}" "${_gemm_toolkit}/include"

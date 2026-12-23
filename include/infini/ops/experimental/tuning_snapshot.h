@@ -122,8 +122,7 @@ private:
     const auto *candidate = rules->find(ctx.device, Contract::metadata(args), attrs);
     // A recorded choice cannot widen the original support domain. Recheck both
     // sides before preparing any implementation or submitting any work.
-    if (candidate && registry.replaceable<Contract>(ctx) && registry.can_prepare<Contract>(ctx, args, attrs, requested) &&
-        registry.can_prepare<Contract>(ctx, args, attrs, candidate->policy()))
+    if (candidate && registry.can_replace<Contract>(ctx, args, attrs, candidate->policy()))
       return &candidate->policy();
     return nullptr;
   }
@@ -192,7 +191,7 @@ public:
           (scope_.mode == ExecutionMode::DeviceGraph && !image.graph_qualified))
         continue;
       Policy policy{image.provider_id};
-      if (!registry.can_prepare<Contract>(ctx, args, attrs, policy))
+      if (!registry.can_replace<Contract>(ctx, args, attrs, policy))
         continue;
       insert<Contract>(ctx.device, Contract::metadata(args), attrs,
                        registry.resolve_preference<Contract>(ctx, std::move(policy)));

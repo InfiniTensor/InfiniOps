@@ -49,6 +49,119 @@ class ProviderPackageTests(unittest.TestCase):
             self.assertIn("register_renamed_cuda_rms(registry)", assembly.read_text())
             self.assertEqual(count.stat().st_mtime_ns, timestamps[1])
 
+    def test_registration_skips_inactive_code_and_rejects_ambiguous_guards(self):
+        with tempfile.TemporaryDirectory() as directory:
+            src = Path(directory) / "probe.cc"
+            src.write_text(
+                "/*\nINFINIOPS_REGISTER_PROVIDER(comment, other)\n*/\n"
+                'auto s = R"tag(\nINFINIOPS_REGISTER_PROVIDER(raw, other)\n)tag";\n'
+                "#if 0\n#if VENDOR\nINFINIOPS_REGISTER_PROVIDER(inactive, other)\n#endif\n"
+                "#else\nINFINIOPS_REGISTER_PROVIDER_SET /* gap */ (\n  active, factory)\n#endif\n")
+            self.assertEqual(ASSEMBLER.registration(src), ("active", True))
+            src.write_text("#if VENDOR\nINFINIOPS_REGISTER_PROVIDER(ambiguous, other)\n#endif\n")
+            with self.assertRaisesRegex(ValueError, "conditional provider"):
+                ASSEMBLER.registration(src)
+            src.write_text("INFINIOPS_REGISTER_PROV\\\nIDER(joined, factory)\n")
+            self.assertEqual(ASSEMBLER.registration(src), ("joined", False))
+            src.write_text("INFINIOPS_REGISTER_PROVIDER (valid, factory)\n")
+            self.assertEqual(ASSEMBLER.registration(src), ("valid", False))
+
+    def test_sibling_directories_attach_one_named_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "pkg"
+            package.mkdir()
+            (package / "provider-package.cmake").write_text(
+                'include_guard(GLOBAL)\n'
+                f'infiniops_add_provider_package(NAME shared ROOT "{package.as_posix()}" SOURCES one.cc)\n')
+            (package / "one.cc").write_text("INFINIOPS_REGISTER_PROVIDER(one, factory)\n")
+            (root / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.18)\nproject(Siblings LANGUAGES CXX)\n"
+                "add_library(InfiniOps::infiniops INTERFACE IMPORTED)\n"
+                "add_library(InfiniOps::ProviderSDK INTERFACE IMPORTED)\n"
+                f'include("{(ROOT / "cmake/ProviderPackages.cmake").as_posix()}")\n'
+                f'set(InfiniOps_PROVIDER_ASSEMBLER "{(ROOT / "tools/assemble_providers.py").as_posix()}")\n'
+                "add_subdirectory(app)\nadd_subdirectory(check)\n")
+            for name in ("app", "check"):
+                folder = root / name
+                folder.mkdir()
+                (folder / "main.cc").write_text("int main() {}\n")
+                (folder / "CMakeLists.txt").write_text(
+                    f"add_executable({name} main.cc)\ninfiniops_attach_provider(TARGET {name} ROOT ../pkg)\n")
+            build = root / "build"
+            self.command(self.configure_command(root, build))
+            for name in ("app", "check"):
+                assembly = (build / name / (name + "-provider-assembly.cc")).read_text()
+                self.assertEqual(assembly.count("register_one(registry);"), 1)
+
+    def test_device_policy_overrides_historical_default_in_either_order(self):
+        spec = importlib.util.spec_from_file_location("compiler", ROOT / "tools/generate_contracts.py")
+        compiler = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(compiler)
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            contract = ROOT / "contracts/linear_algebra/gemm.json"
+            key = compiler.contract_key(compiler.read_contract(contract))
+            digest = hashlib.sha256(compiler.canonical_contract(compiler.read_contract(contract)).encode()).hexdigest()
+            legacy = ROOT / "providers/ascend/aclnn/gemm/package.json"
+            policy = work / "policy.json"
+            policy.write_text(json.dumps({"name": "alternate", "defaults": {},
+                                          "device_defaults": {"ascend": {key: "vendor.alt"}}}))
+
+            def generate(files):
+                compiler.generate_catalog([contract], work / "include", files, work / "catalog.cc")
+                return (work / "catalog.cc").read_text()
+
+            self.assertIn("pilot.ascend.gemm.0:" + digest, generate([legacy]))
+            first = generate([legacy, policy])
+            self.assertEqual(first, generate([policy, legacy]))
+            self.assertIn('Device::Type::kAscend, "vendor.alt"', first)
+            self.assertNotIn("pilot.ascend", first)
+            global_policy = work / "global.json"
+            global_policy.write_text(json.dumps({"name": "global", "defaults": {key: "vendor.global"}}))
+            for files in ([legacy, global_policy], [global_policy, legacy]):
+                result = generate(files)
+                self.assertIn('"vendor.global"', result)
+                self.assertNotIn("pilot.ascend", result)
+                self.assertNotIn("Device::Type::kAscend", result)
+            both = generate([policy, global_policy, legacy])
+            self.assertIn('"vendor.global"', both)
+            self.assertIn('Device::Type::kAscend, "vendor.alt"', both)
+            self.assertNotIn("pilot.ascend", both)
+            with self.assertRaisesRegex(ValueError, "duplicate device_defaults"):
+                generate([policy, policy])
+            policy.write_text(policy.read_text().replace("ascend", "unknown_device"))
+            with self.assertRaisesRegex(ValueError, "invalid device_defaults"):
+                generate([policy])
+
+    def test_generated_coverage_targets_requested_device_and_retains_cpu(self):
+        spec = importlib.util.spec_from_file_location("selection", ROOT / "tests/required_suites.py")
+        selection = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(selection)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            (output / "suites").mkdir()
+            records = []
+            for name in ("arithmetic/add", "linear_algebra/gemm", "loss/mse", "creation/fill_from_tensor"):
+                suite = json.loads((ROOT / "suites" / (name + ".json")).read_text())
+                stem = Path(name).name
+                records.append(dict(path=name, header=stem + ".h", key=suite["contract"]))
+                (output / "suites" / (stem + ".json")).write_text(json.dumps(suite))
+            (output / "contract-index.json").write_text(json.dumps({"contracts": records}))
+            required = ["nvidia=linear_algebra/gemm", "nvidia=loss/mse"]
+            cases = list(selection.selections(output, required))
+            self.assertEqual(sum(x.startswith("cpu=infini.add@") for x in cases), 2)
+            self.assertEqual(sum(x.startswith("nvidia=infini.gemm@") for x in cases), 3)
+            self.assertEqual(len(cases), 6)
+            self.assertIn("nvidia=infini.mse@1:Tensor.out/sum", cases)
+            both = list(selection.selections(output, required + ["cpu=linear_algebra/gemm"]))
+            self.assertEqual(len(both), 9)
+            # An explicit external case reaches the runner, where absence of its adapter fails.
+            self.assertEqual(len(list(selection.selections(output, ["cambricon=creation/fill_from_tensor"]))),
+                             len(cases) + len(suite["cases"]))
+            with self.assertRaisesRegex(ValueError, "invalid required"):
+                list(selection.selections(output, ["nvidia=missing"]))
+
     def configure_command(self, root, build, *options):
         cmake = os.environ.get("INFINIOPS_TEST_CMAKE") or shutil.which("cmake")
         if not cmake:

@@ -13,8 +13,11 @@ public:
 
   void operator()(Tensor input, std::int64_t diagonal, Tensor out) const override {
     ascend::aclnn::submit_triangular<Upper>(static_cast<aclrtStream>(this->stream_),
-                                          input, diagonal, out);
+                                          input, diagonal, out, poisoned_);
   }
+
+private:
+  mutable bool poisoned_ = false;
 };
 
 void register_triangular(sdk::Registry &registry) {

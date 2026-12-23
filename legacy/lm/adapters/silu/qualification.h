@@ -1,7 +1,7 @@
 #pragma once
 #include <infini/ops/runtime.h>
 
-#include "cuda_style/silu/domain.h"
+#include "../../../../providers/common/cuda_style/silu/domain.h"
 
 namespace infini::ops::compat::native_qualification {
 INFINIOPS_INTERNAL inline Support silu_v1(const Context &context,

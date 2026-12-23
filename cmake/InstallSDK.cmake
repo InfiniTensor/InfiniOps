@@ -35,7 +35,9 @@ infiniops_install_headers("${_generated}/include")
 install(DIRECTORY "${_generated}/include/infini/ops/contracts/"
   DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/contracts
   FILES_MATCHING PATTERN "*.contract.json")
-install(DIRECTORY "${_generated}/suites/" DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/suites)
+if(INFINIOPS_ENABLE_SUITES)
+  install(DIRECTORY "${_generated}/suites/" DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/suites)
+endif()
 install(FILES LICENSE THIRD_PARTY.txt
   DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/InfiniOps)
 install(FILES tools/generate_contracts.py tools/assemble_providers.py tools/generate_suites.py

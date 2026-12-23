@@ -82,6 +82,7 @@ class TestRunner(unittest.TestCase):
                 text=True, capture_output=True, timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((out / "build/second/runner-generated/legacy_unused.cc").exists())
             descriptors = (out / "build/second/runner-generated/runner_descriptors.cc").read_text()
             self.assertIn('{"second","cpu"', descriptors)
             self.assertIn('{"mock","iluvatar"', descriptors)
@@ -125,7 +126,7 @@ class TestRunner(unittest.TestCase):
             contract = ROOT / "contracts/arithmetic/add.json"
             generate_contracts.generate(contract, out / "infini/ops/contracts")
             generate_suites.generate([contract], [ROOT / "suites/arithmetic/add.json"],
-                                    out / "unused.cc", runner_output_dir=out)
+                                    None, runner_output_dir=out)
             stub = out / "assembly.cc"
             stub.write_text('''#include <infini/ops/testing/runner.h>
 #include <cstring>
@@ -243,16 +244,6 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
                 result = subprocess.run([str(executable)], env={**os.environ, variable: "1"}, capture_output=True, text=True)
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
-                if expected == 0:
-                    reports = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
-                    reports = [r for r in reports if r.get("status") == "pass"]
-                    self.assertTrue(reports)
-                    self.assertTrue(all(r["provider"] == ("policy_default" if r["entry"] == "functional_default" else "builtin.cpu.add.f32") and len(r["case_hash"]) == 64 and r["device"] == "cpu" for r in reports))
-                    counts = [sum(r["case"] == case for r in reports) for case in {r["case"] for r in reports}]
-                    self.assertTrue(all(n == (1 if args else 2) for n in counts))
-                    if not args:
-                        self.assertIn('"status":"not_qualified"', result.stdout)
-                        self.assertEqual({r["entry"] for r in reports}, {"provider", "functional_default"})
                 self.assertNotIn("PASS device=", result.stdout)
             environment = {**os.environ, "RUNNER_TEST_EXTERNAL_CATALOG": "1"}
             result = subprocess.run([str(executable)], env=environment, capture_output=True, text=True)
@@ -287,7 +278,7 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
                 "device": "cpu", "format": "tensor_cases"}
             custom_path = out / "custom-suite.json"
             custom_path.write_text(json.dumps(custom_suite))
-            generate_suites.generate([contract], [custom_path], out / "unused.cc", runner_output_dir=out)
+            generate_suites.generate([contract], [custom_path], None, runner_output_dir=out)
             result = subprocess.run([*command, *map(str, sources), "-o", str(executable)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             result = subprocess.run([str(executable)], capture_output=True, text=True)

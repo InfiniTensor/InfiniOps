@@ -3,6 +3,7 @@
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
+#include "../../../providers/nvidia/cuda/plan_metadata.h"
 #include "../../../providers/common/cuda_style/relu/submission.h"
 
 namespace infini::ops {
@@ -20,7 +21,7 @@ public:
   }
 
 private:
-  cuda_style::ReluSubmission<Backend> submission_;
+  cuda_style::ReluSubmission<Backend, nvidia::PlanMetadata> submission_;
 };
 } // namespace
 

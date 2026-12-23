@@ -17,8 +17,8 @@
 - 本轮读取工作树时间：2026-10-30 20:01:46 UTC，即北京时间 2026-10-31 04:01:46。
 - 工作树包含并发实施中的未提交修改。第 8 节记录逐文件读取时的 SHA256；它是
   审查定位记录，不是假称一次原子、已通过测试的源码快照。
-- 已读取实际证据：[Linux SDK r3 报告](../verification/evidence/2026-10-31/linux-foundation-r3/sdk-integration.json)
-  与 [Linux foundation r3 报告](../verification/evidence/2026-10-31/linux-foundation-r3/foundation-report.json)。
+- 已读取实际证据：[Linux SDK r3 报告](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/2026-10-31/linux-foundation-r3/sdk-integration.json)
+  与 [Linux foundation r3 报告](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/2026-10-31/linux-foundation-r3/foundation-report.json)。
   SDK 报告明确限定 `S1 CPU float32 Add only; not LM replacement`。
 - r3 记录 4 个基础正例、8 个扩展正例、外部包仅 `add_reverse.cc`、核心修改数 0。
   公共套件另有每 provider 两个非法 alpha 负例。这里的 8 不包括这些负例。
@@ -140,13 +140,13 @@ B01 的修复不得把原 Handle 的借用上下文缓存到超出提交生命�
 
 | 项目 | 新源码/产物指纹 | 命令与实际报告路径 | 结果及状态变化 |
 | --- | --- | --- | --- |
-| B01 Clone 切片兼容与 allocator 生命周期 | r6报告source_sha256记录逐文件hash | [SDK实编](../verification/evidence/unified-a100-26-r6/sdk-integration.json) | 同步CPU切片/非零workspace回归通过；GPU异步生命周期仍未验证 |
+| B01 Clone 切片兼容与 allocator 生命周期 | r6报告source_sha256记录逐文件hash | [SDK实编](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/unified-a100-26-r6/sdk-integration.json) | 同步CPU切片/非零workspace回归通过；GPU异步生命周期仍未验证 |
 | B02 外部包发现、三份内容新增算子、公共套件自动接入 | 同上；与当前核心源码逐字复核一致 | 同上37条真实命令 | 受限二元规则三文件接Mul、外部新契约+helper、删除重配、安装消费通过；不是任意schema验证 |
-| A01–A04 本轮安装消费/单文件实现/默认映射回归 | r6安装与源指纹 | [foundation](../verification/evidence/unified-a100-26-r6/foundation-report.json) | CPU回归通过；完整legacy/多硬件仍不完整 |
-| 坏实现、缺套件、重复身份等实际失败样例 | 工具/源码包对应r6 | [故障注入](../verification/evidence/unified-a100-26-r6/adversarial.json)及代码生成单测 | 控制组及非默认错值/NaN/输入修改真实实编验证通过；缺suite/重复身份/关键词由生成器负例覆盖 |
-| 单仓库 verification 迁移后的统一入口与证据路径 | 无嵌套.git；历史checkout已归档 | [CTest](../verification/evidence/unified-a100-26-r6/ctest.log) | 78个验收工具单测、16个SDK Python单测、5个CTest通过；不重复计成GPU/模型覆盖 |
-| Linux ELF内部符号抢占 | r6公开global_registry导出保持，内部assembly/defaults/anchor不导出 | [符号审计](../verification/evidence/unified-a100-26-r6/symbol-audit.json)；[原失败](../verification/evidence/elf-r5-mixed-repro/report.json) | 安装消费者custom→global functional→custom混用回归通过；未全局隐藏RTTI |
-| B04 固定LM真实编译 | 安装Ops/RT DSO及头指纹见报告 | [LM审计](../verification/evidence/unified-a100-26-r6/lm-audit/report.json) | NOT_COMPATIBLE：Add submit 0；53/4引用清单1（52op+3typedConfig缺失）；原copy.cc 1；坏语法负控正确拒绝 |
+| A01–A04 本轮安装消费/单文件实现/默认映射回归 | r6安装与源指纹 | [foundation](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/unified-a100-26-r6/foundation-report.json) | CPU回归通过；完整legacy/多硬件仍不完整 |
+| 坏实现、缺套件、重复身份等实际失败样例 | 工具/源码包对应r6 | [故障注入](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/unified-a100-26-r6/adversarial.json)及代码生成单测 | 控制组及非默认错值/NaN/输入修改真实实编验证通过；缺suite/重复身份/关键词由生成器负例覆盖 |
+| 单仓库 verification 迁移后的统一入口与证据路径 | 无嵌套.git；历史checkout已归档 | [CTest](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/unified-a100-26-r6/ctest.log) | 78个验收工具单测、16个SDK Python单测、5个CTest通过；不重复计成GPU/模型覆盖 |
+| Linux ELF内部符号抢占 | r6公开global_registry导出保持，内部assembly/defaults/anchor不导出 | [符号审计](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/unified-a100-26-r6/symbol-audit.json)；[原失败](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/elf-r5-mixed-repro/report.json) | 安装消费者custom→global functional→custom混用回归通过；未全局隐藏RTTI |
+| B04 固定LM真实编译 | 安装Ops/RT DSO及头指纹见报告 | [LM审计](https://github.com/InfiniTensor/InfiniOps/blob/75a1c81ac842dbf095f73ee391a5d644a2889520/verification/evidence/unified-a100-26-r6/lm-audit/report.json) | NOT_COMPATIBLE：Add submit 0；53/4引用清单1（52op+3typedConfig缺失）；原copy.cc 1；坏语法负控正确拒绝 |
 
 最终源码包SHA256为`5a8975a76494bfe99dae798a8006df91cca3801794ec20cb03a67d953afab73b`。
 本轮新增了LM实际打包要求的许可证目录安装与字节检查，但完整LM链接/wheel仍未通过。

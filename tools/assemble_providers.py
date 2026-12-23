@@ -12,28 +12,70 @@ def write_changed(path, text):
     path.write_text(text, encoding="utf-8")
 
 
+# Registration is a translation-unit declaration. Resolve literal branches,
+# but never guess compiler definitions or vendor-preprocessor behavior.
+_SKIP = re.compile(
+    r'//[^\n]*|/\*.*?\*/|R"(?P<delim>[^ \t\n()\\]{0,16})\(.*?\)(?P=delim)"'
+    r'|"(?:\\.|[^"\\\n])*"|(?<!\w)\'(?:\\.|[^\'\\\n])*\'', re.DOTALL)
+_MARKER = re.compile(r'\bINFINIOPS_REGISTER_PROVIDER(_SET)?\b')
+_NAME = re.compile(r'\s*\(\s*([A-Za-z_][A-Za-z_0-9]*)\s*,')
+
+
+def registration(source):
+    text = re.sub(r"\\\n", "", source.read_text(encoding="utf-8-sig"))
+    if "INFINIOPS_REGISTER_PROVIDER" not in text:
+        return None
+    text = _SKIP.sub(lambda m: " " + "\n" * m.group().count("\n"),
+                     text)
+    active, stack, found = True, [], None
+    lines = text.splitlines(keepends=True)
+    offset = 0
+    for number, line in enumerate(lines, 1):
+        directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+        if directive:
+            kind, test = directive.groups()
+            if kind in ("elif", "else", "endif") and not stack:
+                raise ValueError(f"{source}:{number}: unmatched #{kind}")
+            if kind == "endif":
+                active, _ = stack.pop()
+            else:
+                if kind in ("elif", "else"):
+                    parent, remaining = stack.pop()
+                else:
+                    parent, remaining = active, active
+                if kind == "else" or test.strip() == "1":
+                    active, remaining = remaining, False
+                elif test.strip() == "0" or remaining is False:
+                    active = False
+                else:
+                    active = remaining = None  # Unknown branches require a compiler.
+                stack.append((parent, remaining))
+        elif active is not False:
+            for marker in _MARKER.finditer(line):
+                if active is None or line.lstrip().startswith("#"):
+                    raise ValueError(f"{source}:{number}: select conditional provider sources in CMake")
+                name = _NAME.match(text, offset + marker.end())
+                if not name:
+                    raise ValueError(f"{source}:{number}: invalid provider registration anchor")
+                if found:
+                    raise ValueError(f"{source}: expected at most one provider registration anchor")
+                found = name[1], bool(marker[1])
+        offset += len(line)
+    return found
+
+
 def assemble(sources, output, count_output=None):
     names = []
     has_sets = False
     for source in sources:
-        text = source.read_text(encoding="utf-8")
-        found = re.findall(
-            r"^\s*INFINIOPS_REGISTER_PROVIDER(?:_SET)?\(\s*([A-Za-z_][A-Za-z_0-9]*)\s*,",
-            text,
-            re.MULTILINE,
-        )
-        has_sets = has_sets or bool(re.search(
-            r"^\s*INFINIOPS_REGISTER_PROVIDER_SET\(", text, re.MULTILINE
-        ))
-        if len(found) > 1:
-            raise ValueError(
-                f"{source}: expected at most one provider registration anchor"
-            )
-        if not found:
+        entry = registration(source)
+        if entry is None:
             continue  # An ordinary helper translation unit needs no registration.
-        if found[0] in names:
-            raise ValueError(f"duplicate provider registration anchor: {found[0]}")
-        names.extend(found)
+        name, is_set = entry
+        if name in names:
+            raise ValueError(f"duplicate provider registration anchor: {name}")
+        names.append(name)
+        has_sets |= is_set
     if not names:
         raise ValueError("source package contains no provider registration anchor")
     declarations = "\n".join(

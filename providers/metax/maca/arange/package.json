@@ -1,0 +1,9 @@
+{
+  "name": "metax_maca_arange",
+  "defaults": {},
+  "fallback_device_defaults": {
+    "metax": {
+      "infini.arange@1:Scalar.out": "metax.maca.arange:{hash}"
+    }
+  }
+}

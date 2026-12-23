@@ -1,0 +1,10 @@
+{
+  "name": "ascend_aclnn_triangular",
+  "defaults": {},
+  "fallback_device_defaults": {
+    "ascend": {
+      "infini.tril@1:Tensor.out": "pilot.ascend.tril.0:{hash}",
+      "infini.triu@1:Tensor.out": "pilot.ascend.triu.0:{hash}"
+    }
+  }
+}

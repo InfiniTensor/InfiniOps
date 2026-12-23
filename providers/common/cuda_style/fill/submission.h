@@ -5,6 +5,7 @@
 #include "common/generic_utils.h"
 #include "dispatcher.h"
 #include "native/cuda/device_buffer.h"
+#include "../metadata.h"
 #include "native/cuda/ops/fill/kernel.cuh"
 #include "native/cuda/runtime_utils.h"
 
@@ -31,7 +32,8 @@ __global__ void typed_fill_kernel(T *out, const Tensor::Size *shape,
 
 // Legacy Fill uses its frozen caster. Typed Fill validates the integer domain
 // before submission and converts the original double directly.
-template <class Backend, bool DirectIntegerConversion = false> class FillSubmission {
+template <class Backend, bool DirectIntegerConversion = false,
+          class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>> class FillSubmission {
   static constexpr auto device = Backend::kDeviceType;
 
 public:
@@ -49,6 +51,7 @@ public:
     std::memcpy(host.data() + shape_bytes, out.strides().data(), stride_bytes);
     if (Backend::Memcpy(data, host.data(), host.size(), Backend::kMemcpyHostToDevice) != Backend::kSuccess)
       throw std::runtime_error("CudaFill metadata copy failed");
+    metadata_.publish();
     shape_ = reinterpret_cast<const Tensor::Size *>(data);
     strides_ = reinterpret_cast<const Tensor::Stride *>(data + shape_bytes);
   }
@@ -56,6 +59,8 @@ public:
   void run(typename Backend::Stream stream, const Tensor &out, double value) const {
     if (!elements_)
       return;
+    metadata_.validate(stream);
+    Metadata::check_launch();
     const dim3 block(std::min(static_cast<Tensor::Size>(block_size_), elements_));
     const dim3 grid(utils::CeilDiv(elements_, block.x));
     DispatchFunc<AllTypes, List<128, 256, 512, 1024>>(
@@ -73,6 +78,7 @@ public:
           }
         },
         "CudaFill::operator()");
+    Metadata::check_launch();
   }
 
 private:
@@ -80,7 +86,7 @@ private:
   Tensor::Size elements_, rank_;
   DataType dtype_;
   bool contiguous_;
-  CudaDeviceBuffer<Backend> metadata_;
+  Metadata metadata_;
   const Tensor::Size *shape_ = nullptr;
   const Tensor::Stride *strides_ = nullptr;
 };

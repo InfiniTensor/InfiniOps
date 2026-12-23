@@ -5,6 +5,7 @@
 #include "common/generic_utils.h"
 #include "dispatcher.h"
 #include "native/cuda/device_buffer.h"
+#include "../metadata.h"
 #include "native/cuda/kernel_commons.cuh"
 #include "native/cuda/runtime_utils.h"
 
@@ -16,7 +17,8 @@
 
 namespace infini::ops::cuda_style {
 
-template <class Backend, class KernelPolicy> class BinarySubmission {
+template <class Backend, class KernelPolicy,
+          class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>> class BinarySubmission {
   static constexpr auto device = Backend::kDeviceType;
 
 public:
@@ -33,7 +35,7 @@ public:
       : elements_(out.numel()), rank_(out.ndim()), dtype_(out.dtype()),
         input_contiguous_(input_contiguous), other_contiguous_(other_contiguous),
         out_contiguous_(out.IsContiguous()) {
-    if (!rank_)
+    if (!rank_ || !elements_ || (input_contiguous_ && other_contiguous_ && out_contiguous_))
       return;
     const auto shape_bytes = rank_ * sizeof(Tensor::Size);
     const auto stride_bytes = rank_ * sizeof(Tensor::Stride);
@@ -54,6 +56,7 @@ public:
     append(out.strides().data(), out_strides_, stride_bytes);
     if (Backend::Memcpy(data, host.data(), host.size(), Backend::kMemcpyHostToDevice) != Backend::kSuccess)
       throw std::runtime_error(KernelPolicy::metadata_error);
+    metadata_.publish();
   }
 
   bool empty() const { return elements_ == 0; }
@@ -63,6 +66,8 @@ public:
            void *out, Attributes... attrs) const {
     if (empty())
       return;
+    metadata_.validate(stream);
+    Metadata::check_launch();
     DispatchFunc<AllTypes, AllCudaBlockSizes>(
         {static_cast<int64_t>(dtype_), block_size_},
         [&](auto tag) {
@@ -77,6 +82,7 @@ public:
               input_contiguous_, other_contiguous_, attrs...);
         },
         KernelPolicy::dispatch_name);
+    Metadata::check_launch();
   }
 
 private:
@@ -92,7 +98,7 @@ private:
   Tensor::Size elements_, rank_;
   DataType dtype_;
   bool input_contiguous_, other_contiguous_, out_contiguous_;
-  CudaDeviceBuffer<Backend> metadata_;
+  Metadata metadata_;
   Tensor::Size *input_shape_ = nullptr, *other_shape_ = nullptr, *out_shape_ = nullptr;
   Tensor::Stride *input_strides_ = nullptr, *other_strides_ = nullptr, *out_strides_ = nullptr;
 };

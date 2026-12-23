@@ -103,7 +103,10 @@ void register_gemm(sdk::Registry &registry) {
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
         return std::make_unique<GemmPlan>(context, args, attrs);
       }, device});
+#ifndef INFINIOPS_BUILDING_LIBRARY
+  // Standalone source attachments have no product recipe.
   registry.set_default<Contract>(device, id);
+#endif
 }
 } // namespace
 

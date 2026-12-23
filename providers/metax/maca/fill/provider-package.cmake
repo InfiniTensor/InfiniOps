@@ -14,6 +14,8 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_FILL_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_metax_fill_native}" "Fill")
 
 infiniops_add_provider_package(NAME metax_maca_fill ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS native-source.sha256
+    ../../../common/cuda_style/metadata.h ../../../common/cuda_style/fill/submission.h ../../../common/cuda_style/fill/domain.h
   REQUIRES_CONTRACTS creation/fill
   SOURCES fill.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_fill_native}"

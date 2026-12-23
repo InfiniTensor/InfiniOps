@@ -59,7 +59,7 @@ function(infiniops_add_test_runner name)
       string(APPEND _rsp "${_path}\n")
     endforeach()
   endforeach()
-  string(APPEND _rsp "--output\n${_out}/legacy_unused.cc\n--runner-output-dir\n${_out}\n")
+  string(APPEND _rsp "--runner-output-dir\n${_out}\n")
   file(WRITE "${_out}/runner.rsp" "${_rsp}")
   execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_INFINIOPS_TEST_TOOLS_ROOT}/generate_suites.py"
     "@${_out}/runner.rsp" RESULT_VARIABLE _result)

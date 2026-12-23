@@ -13,8 +13,11 @@ public:
   void execute(const Context &context, const typename Contract::Args &args,
                const typename Contract::Attrs &attrs) override {
     ascend::aclnn::submit_triangular<Upper>(static_cast<aclrtStream>(context.stream),
-                                          args.input, attrs.diagonal, args.out);
+                                          args.input, attrs.diagonal, args.out, poisoned_);
   }
+
+private:
+  bool poisoned_ = false;
 };
 
 template <class Contract, bool Upper>
@@ -35,7 +38,9 @@ void register_mask(sdk::Registry &registry, const char *provider_id) {
         return std::make_unique<TriangularPlan<Contract, Upper>>();
       },
       device});
+#ifndef INFINIOPS_BUILDING_LIBRARY
   registry.set_default<Contract>(device, id);
+#endif
 }
 
 void register_triangular(sdk::Registry &registry) {

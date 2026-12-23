@@ -19,6 +19,55 @@ def module(name):
 
 
 class ContractTests(unittest.TestCase):
+    def test_recipe_integrity_and_standalone_data(self):
+        suites = module("generate_suites")
+        source = ROOT / "suites"
+        recipes = [path for path in source.rglob("*.json")
+                   if "generator" in json.loads(path.read_text(encoding="utf-8"))]
+        self.assertEqual(len(recipes), 9)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            contracts = [ROOT / "contracts" / path.relative_to(source) for path in recipes]
+            suites.generate(contracts, recipes, output / "test.cc", output / "installed")
+            for path in recipes:
+                expanded = json.loads((output / "installed" / path.name).read_text(encoding="utf-8"))
+                self.assertEqual(expanded, suites.read_suite(path))
+                self.assertNotIn("generator", expanded)
+            path = recipes[0]
+            group = json.loads(path.read_text())["generator"]
+            suites._goldens(group)[path.stem] += b" "
+            with self.assertRaisesRegex(ValueError, "golden digest mismatch"):
+                suites.read_suite(path)
+            external = output / path.name
+            shutil.copy(path, external)
+            with self.assertRaisesRegex(ValueError, "invalid built-in fixture"):
+                suites.read_suite(external)
+
+    def test_tensor_case_port_cannot_shadow_lambda_binding(self):
+        suites = module("generate_suites")
+        for op in ("reduction/max_dim", "indexing/index_put_pairs"):
+            spec = suites.load_catalog([ROOT / "contracts" / (op + ".json")])[0]
+            case = suites.read_suite(ROOT / "suites" / (op + ".json"))["cases"][0]
+            code = suites.emit_tensor_cases(spec, case, {"device": "cpu", "fixture": "testing::TensorCases"},
+                                            runner_mode=True)
+            self.assertNotIn("const auto& values =", code)
+            self.assertIn("binding_0 = values.at(0)", code)
+
+    def test_portable_interface_names_and_version_width(self):
+        compiler = module("generate_contracts")
+        fill = ROOT / "contracts/creation/fill.json"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "other.json"
+            for change in ({"functional_name": "FillArgs"}, {"functional_name": "FillPlan"},
+                           {"functional_name": "FILL"}, {"functional_name": "ALL"},
+                           {"cpp_name": "id"}, {"cpp_name": "Tensor"}, {"version": 1 << 32},
+                           {"rule": dict(json.loads(fill.read_text())["rule"], version=1 << 32)}):
+                data = dict(json.loads(fill.read_text()), id="example.other",
+                            cpp_name="Other", functional_name="other")
+                path.write_text(json.dumps(dict(data, **change)))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    compiler.load_catalog([path, fill])
+
     def test_external_binary_suite_uses_declared_tensor_names(self):
         compiler, suites = module("generate_contracts"), module("generate_suites")
         fixture = ROOT / "tests/fixtures/new_operator"
@@ -376,9 +425,9 @@ class ContractTests(unittest.TestCase):
             self.assertIn("matches_tensor_list_metadata(args.inputs", header)
             suites.generate([contract], [suite], output / "suite.cc")
             text = (output / "suite.cc").read_text()
-            self.assertIn("inputs.reserve(3)", text)
-            self.assertIn("inputs.emplace_back(values.at(2).value())", text)
-            self.assertIn("const auto& out = values.at(3).value()", text)
+            self.assertIn("binding_0.reserve(3)", text)
+            self.assertIn("binding_0.emplace_back(values.at(2).value())", text)
+            self.assertIn("const auto& binding_1 = values.at(3).value()", text)
             for mutation in ({"list": "yes"}, {"optional": True}):
                 spec = json.loads(contract.read_text())
                 spec["tensors"][0].update(mutation)
@@ -496,7 +545,7 @@ class ContractTests(unittest.TestCase):
             suites.generate([contract], [suite], output / "suite.cc")
             generated = (output / "suite.cc").read_text()
             self.assertIn("testing::TensorCase", generated)
-            self.assertIn("const auto& residual = values.at(1).value();", generated)
+            self.assertIn("const auto& binding_1 = values.at(1).value();", generated)
             self.assertIn("functional::fused_add_rms_norm", generated)
             data = json.loads(suite.read_text())
             del data["cases"][0]["residual"]["expected"]

@@ -1,5 +1,5 @@
 #pragma once
-#include "cuda_style/fused_add_rms_norm/qualification.h"
+#include "../../../../providers/common/cuda_style/fused_add_rms_norm/qualification.h"
 
 namespace infini::ops::compat::native_qualification {
 INFINIOPS_INTERNAL inline Support fused_add_rms_norm_v1(

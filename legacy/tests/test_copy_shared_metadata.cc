@@ -1,4 +1,5 @@
 #include "nvidia/cuda/copy/shared_metadata.h"
+#include "nvidia/cuda/plan_metadata.h"
 #include <array>
 #include <cuda_runtime.h>
 #ifndef INFINIOPS_COPY_METADATA_ONLY
@@ -140,10 +141,29 @@ void descriptor_ownership() {
   CUdevice device;
   driver(cuDeviceGet(&device, 0));
   CUcontext secondary = nullptr;
+  nvidia::PlanMetadata original;
+  auto *packed = original.Allocate(bytes.size());
+  check(cudaMemcpy(packed, bytes.data(), bytes.size(), cudaMemcpyHostToDevice));
+  original.publish();
+  cudaStream_t first = nullptr;
+  check(cudaStreamCreateWithFlags(&first, cudaStreamNonBlocking));
+  original.validate(first);
+  auto readback = std::vector<std::byte>(bytes.size());
+  check(cudaMemcpyAsync(readback.data(), packed, bytes.size(), cudaMemcpyDeviceToHost, first));
+  check(cudaStreamSynchronize(first));
+  require(readback == bytes, "first nonblocking use raced metadata upload");
   driver(cuCtxCreate(&secondary, 0, device));
+  require(!nvidia::PlanMetadata::accepts(first), "foreign stream accepted");
+  bool rejected = false;
+  try { original.validate(nullptr); } catch (const std::invalid_argument &) { rejected = true; }
+  require(rejected, "same-device foreign context accepted");
+  auto temporary = std::make_unique<nvidia::PlanMetadata>();
+  temporary->Allocate(16);
   auto separate = acquire<CountedBackend>(bytes);
   require(separate != a, "resources crossed CUDA contexts on the same device");
   driver(cuCtxSetCurrent(primary));
+  temporary.reset();
+  check(cudaStreamDestroy(first));
   separate.reset();
   CUcontext restored = nullptr;
   driver(cuCtxGetCurrent(&restored));

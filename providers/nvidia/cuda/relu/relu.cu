@@ -2,6 +2,7 @@
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
+#include "../plan_metadata.h"
 #include "../../../common/cuda_style/relu/submission.h"
 
 #include <cstdint>
@@ -39,7 +40,7 @@ public:
   }
 
 private:
-  cuda_style::ReluSubmission<Backend> submission_;
+  cuda_style::ReluSubmission<Backend, nvidia::PlanMetadata> submission_;
   bool exact_alias_layout_;
   std::size_t input_bytes_ = 0;
   std::size_t out_bytes_ = 0;
@@ -60,6 +61,8 @@ void register_relu(sdk::Registry &registry) {
         constexpr auto max_elements = std::uint64_t{1} + std::numeric_limits<std::uint32_t>::max();
         if (args.out.numel() > max_elements)
           return Support::No("pinned NVIDIA ReLU exceeds the kernel index range");
+        if (!nvidia::PlanMetadata::accepts(static_cast<Backend::Stream>(context.stream)))
+          return Support::No("NVIDIA stream does not belong to the current context");
         return Support::Yes();
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {

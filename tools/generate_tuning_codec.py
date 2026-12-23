@@ -61,7 +61,11 @@ def generate(spec):
                 or (equality == "representation" and kind not in {"float", "double"})):
             raise ValueError(f"unsupported tuning attribute schema: {attr}")
         method = "representation" if equality == "representation" else "append"
-        fields.append(f"  key.{method}(attrs.{attr});")
+        if isinstance(spec["rule"], dict) and kind in ("float", "double") and equality == "value":
+            fields.append(f"  if constexpr (contracts::{name}::RuleTraits::representation) "
+                          f"key.representation(attrs.{attr}); else key.append(attrs.{attr});")
+        else:
+            fields.append(f"  key.{method}(attrs.{attr});")
     canonical = canonical_contract(spec)
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     attrs = "attrs" if spec["attributes"] else "/*attrs*/"

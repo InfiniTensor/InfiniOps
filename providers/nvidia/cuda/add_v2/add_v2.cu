@@ -2,6 +2,7 @@
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
+#include "../plan_metadata.h"
 #include "../../../common/cuda_style/add/submission.h"
 
 #include <limits>
@@ -26,7 +27,7 @@ public:
   }
 
 private:
-  cuda_style::AddSubmission<Backend> submission_;
+  cuda_style::AddSubmission<Backend, nvidia::PlanMetadata> submission_;
 };
 
 void register_add(sdk::Registry &registry) {
@@ -50,6 +51,8 @@ void register_add(sdk::Registry &registry) {
         if (Backend::GetDevice(&current) != Backend::kSuccess || current < 0 ||
             context.device.index() != current)
           return Support::No("NVIDIA Add requires its owning device");
+        if (!nvidia::PlanMetadata::accepts(static_cast<Backend::Stream>(context.stream)))
+          return Support::No("NVIDIA stream does not belong to the current context");
         return Support::Yes();
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {

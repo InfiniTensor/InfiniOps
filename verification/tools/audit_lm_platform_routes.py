@@ -101,7 +101,7 @@ def audit(source, source_lock, inventory_path, manifest_path):
     candidate_classes = {item["operator"] for item in manifest["capabilities"]}
     if classes.keys() != candidate_classes:
         raise ValueError("LM operator names and canonical build recipe differ")
-    referenced = Counter(
+    referenced = Counter(catalog["lm_class_references"]) if catalog.get("kind") == "legacy-abi-projection" else Counter(
         (entry["template_argument"] or entry["target"]).removeprefix("infini::ops::")
         for entry in catalog["call_forms"]
         if entry["project"] == "InfiniLM"

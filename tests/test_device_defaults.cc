@@ -82,10 +82,12 @@ void check_device_images() {
 }
 // Host protocol only. Stream tokens are never dereferenced by a device runtime.
 void check_cache_generation(const Context &cpu) {
+  static std::function<void()> nested;
   struct CountingKernel final : sdk::Kernel<Contract> {
     explicit CountingKernel(int &count) : live(count) { ++live; }
     ~CountingKernel() override { --live; }
     void execute(const Context &ctx, const int &shape, const Contract::Attrs &) override {
+      if (nested) std::exchange(nested, {})();
       *static_cast<int *>(ctx.stream) = shape;
     }
     int &live;
@@ -109,14 +111,44 @@ void check_cache_generation(const Context &cpu) {
     });
     require(streams[stream] == shape, "cached plan ignored the submission stream");
   };
-  for (int shape = 0; shape < 4096; ++shape)
+  int confirmations = 0;
+  bool drained = false;
+  sdk::ScopedPlanCacheRetirement budget(registry, 16, [&](std::string_view key) {
+    require(key == Contract::key, "wrong cache site");
+    ++confirmations;
+    return drained;
+  });
+  for (int shape = 0; shape < 18; ++shape)
+    run(shape, 0);
+  require(confirmations == 2 && live == 18, "retired an unconfirmed plan or rejected a miss");
+  run(0, 1);
+  require(confirmations == 2 && prepared == 18, "a cache hit requested a drain");
+  drained = true;
+  for (int shape = 18; shape < 4096; ++shape)
     run(shape, 0);
   run(4095, 1);
-  require(prepared == 4096 && live > 0 && live <= prepared,
+  require(prepared == 4096 && live > 0 && live <= 16,
           "unexpected preparation or shape retention");
   registry.clear_plan_cache();
   run(1, 1);
   require(live == 1 && prepared == 4097, "obsolete cache generation survived the next call");
+  {
+    int drains = 0;
+    sdk::ScopedPlanCacheRetirement small(registry, 1, [&](auto) {
+      ++drains;
+      run(3, 0); // No recursive retirement while checking completion.
+      return true;
+    });
+    nested = [&] {
+      run(2, 0);
+      require(live == 2 && drains == 1, "retired the active plan or recursively drained");
+    };
+    run(1, 1);
+    run(1, 0);
+    require(drains == 1, "active plan was not retained");
+    run(4, 0);
+    require(live == 1 && drains == 2, "idle plans survived confirmed retirement");
+  }
 }
 } // namespace
 int main() {

@@ -17,6 +17,10 @@ void register_provider(sdk::Registry &registry){const auto id=std::string("metax
  registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){int current=-1;mcCtx_t active{};
  if(ctx.device.type()!=device || !a.out.IsContiguous() || mcGetDevice(&current)!=mcSuccess || current!=ctx.device.index() || mcCtxGetCurrent(&active)!=mcSuccess || !active)return Support::No("MetaX Arange requires a contiguous vector on its active device");
  if(ctx.stream){mcCtx_t owner{};if(mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream),&owner)!=mcSuccess || owner!=active)return Support::No("MetaX Arange requires a stream on the active context");}return Support::Yes();},
- [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});registry.set_default<Contract>(device,id);}
+ [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});
+#ifndef INFINIOPS_BUILDING_LIBRARY
+ registry.set_default<Contract>(device,id);
+#endif
+}
 }
 INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_arange,register_provider)

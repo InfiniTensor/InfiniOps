@@ -16,6 +16,7 @@ if(NOT EXISTS "${_metax_gemm_mcblas}")
 endif()
 
 infiniops_add_provider_package(NAME metax_maca_gemm ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS submission.h ../common/primary_handle.h ../../../common/cuda_style/gemm/layout.h
   REQUIRES_CONTRACTS linear_algebra/gemm SOURCES gemm.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_gemm_root}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${_metax_gemm_mcblas}")

@@ -4,6 +4,7 @@
 #include "host_range_profiler.h"
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
+#include "binary_metadata.h"
 #include "../../../providers/common/cuda_style/add/submission.h"
 
 namespace infini::ops {
@@ -37,7 +38,7 @@ public:
   }
 
 private:
-  cuda_style::AddSubmission<Backend> submission_;
+  cuda_style::AddSubmission<Backend, nvidia::LegacyBinaryMetadata> submission_;
 };
 } // namespace
 

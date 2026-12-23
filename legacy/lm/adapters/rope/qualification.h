@@ -1,7 +1,7 @@
 #pragma once
 #include <infini/ops/runtime.h>
-#include "cuda_style/mrope/domain.h"
-#include "cuda_style/rotary_embedding/domain.h"
+#include "../../../../providers/common/cuda_style/mrope/domain.h"
+#include "../../../../providers/common/cuda_style/rotary_embedding/domain.h"
 
 #include <limits>
 #include <optional>

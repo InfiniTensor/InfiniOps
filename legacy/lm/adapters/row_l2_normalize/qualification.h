@@ -1,6 +1,6 @@
 #pragma once
 #include <infini/ops/runtime.h>
-#include "native/cpu/dense_view.h"
+#include "../../../../providers/lm_native/src/native/cpu/dense_view.h"
 
 namespace infini::ops::compat::native_qualification {
 INFINIOPS_INTERNAL inline Support row_l2_normalize_v1(

@@ -15,6 +15,8 @@ set(_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_GELU_PINNED_OPS}/src" "${_native}")
 infiniops_ascend_aclnn_libraries(_libraries "${INFINIOPS_ASCEND_GELU_CANN}")
 infiniops_add_provider_package(NAME ascend_aclnn_gelu ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/launch.h ../common/status.h
+    ../common/native-source.sha256 ../common/workspace_pool.h ../common/workspace_pool_pinned.h
   REQUIRES_CONTRACTS activation/gelu activation/gelu_backward
   SOURCES gelu.cc LANGUAGES CXX
   INCLUDE_DIRS "${_native}" "${INFINIOPS_ASCEND_GELU_CANN}/include"

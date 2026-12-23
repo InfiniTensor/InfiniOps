@@ -15,7 +15,7 @@ struct MulKernelPolicy {
   }
 };
 
-template <class Backend>
-using MulSubmission = BinarySubmission<Backend, MulKernelPolicy>;
+template <class Backend, class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>>
+using MulSubmission = BinarySubmission<Backend, MulKernelPolicy, Metadata>;
 
 } // namespace infini::ops::cuda_style

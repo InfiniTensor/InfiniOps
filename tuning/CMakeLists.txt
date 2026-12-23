@@ -28,6 +28,21 @@ target_sources(infiniops PRIVATE profile.cc)
 set_property(SOURCE profile.cc TARGET_DIRECTORY infiniops
   APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 file(SHA256 "${_generated}/providers.sha256" _lock)
+# Selection tables also depend on resolved defaults, validation and encoding.
+# Hash contents, never include build-directory paths in the deployment ID.
+file(GLOB_RECURSE _rule_inputs CONFIGURE_DEPENDS
+  "${PROJECT_SOURCE_DIR}/include/infini/ops/rules/*.h")
+list(SORT _rule_inputs)
+foreach(_input IN ITEMS "${_generated}/contract-index.json"
+    "${_generated}/catalog.cc" "${_generated}/provider_assembly.cc"
+    "${PROJECT_SOURCE_DIR}/tools/generate_tuning_codec.py"
+    "${PROJECT_SOURCE_DIR}/tools/generate_contracts.py"
+    "${PROJECT_SOURCE_DIR}/include/infini/ops/detail/rule_traits.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/selection.h" ${_rule_inputs})
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_input}")
+  file(SHA256 "${_input}" _digest)
+  string(APPEND _lock "/${_digest}")
+endforeach()
 string(SHA256 _stamp "${INFINIOPS_TUNING_DEPLOYMENT}/${_lock}/${INFINIOPS_PINNED_RT_SHA256}/${INFINIOPS_LIBSTDCXX_ABI}/${CMAKE_CXX_COMPILER_VERSION}/${CMAKE_CUDA_COMPILER_VERSION}")
 set(_bytes "")
 if(INFINIOPS_TUNING_EMBED)

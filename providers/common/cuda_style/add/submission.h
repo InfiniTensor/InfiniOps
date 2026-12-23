@@ -15,7 +15,7 @@ struct AddKernelPolicy {
   }
 };
 
-template <class Backend>
-using AddSubmission = BinarySubmission<Backend, AddKernelPolicy>;
+template <class Backend, class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>>
+using AddSubmission = BinarySubmission<Backend, AddKernelPolicy, Metadata>;
 
 } // namespace infini::ops::cuda_style

@@ -13,13 +13,37 @@
 #include <cstddef>
 #include <cstring>
 #include <vector>
+#include <new>
+#include <stdexcept>
+#include "../metadata.h"
 
 namespace infini::ops::cuda_style {
 
 using ReluStorageTypes =
     ConcatType<ConcatType<AllFloatTypes, IntTypes>, List<DataType::kUInt8>>;
 
-template <class Backend>
+template <class Backend> class ReluBuffer {
+public:
+  ReluBuffer() = default;
+  ReluBuffer(const ReluBuffer &) = delete;
+  ReluBuffer &operator=(const ReluBuffer &) = delete;
+  std::byte *Allocate(std::size_t bytes) {
+    if (Backend::Malloc(&data_, bytes) != Backend::kSuccess || !data_)
+      throw std::bad_alloc();
+    return static_cast<std::byte *>(data_);
+  }
+  void release() {
+    auto *ptr = data_;
+    data_ = nullptr;
+    if (ptr && Backend::Free(ptr) != Backend::kSuccess)
+      throw std::runtime_error("ReLU snapshot release failed");
+  }
+  ~ReluBuffer() { if (data_) (void)Backend::Free(data_); }
+private:
+  void *data_ = nullptr;
+};
+
+template <class Backend, class Metadata = LocalMetadata<ReluBuffer<Backend>>>
 class ReluSubmission {
 public:
   ReluSubmission(const Tensor &input, const Tensor &out)
@@ -29,13 +53,13 @@ public:
     size_t strides_size = ndim_ * sizeof(*d_input_strides_);
     const size_t metadata_size = 2 * (shape_size + strides_size);
 
-    if (metadata_size == 0) {
+    if (!output_size_ || !metadata_size || (is_input_contiguous_ && is_out_contiguous_)) {
       return;
     }
 
     std::vector<std::byte> metadata(metadata_size);
 
-    Backend::Malloc((void**)&d_metadata_, metadata_size);
+    auto *d_metadata_ = metadata_.Allocate(metadata_size);
 
     size_t offset = 0;
     d_input_shape_ = reinterpret_cast<Tensor::Size*>(d_metadata_ + offset);
@@ -53,14 +77,10 @@ public:
     d_out_strides_ = reinterpret_cast<Tensor::Stride*>(d_metadata_ + offset);
     std::memcpy(metadata.data() + offset, out.strides().data(), strides_size);
 
-    Backend::Memcpy(d_metadata_, metadata.data(), metadata_size,
-                    Backend::kMemcpyHostToDevice);
-  }
-
-  ~ReluSubmission() {
-    if (d_metadata_ != nullptr) {
-      Backend::Free(d_metadata_);
-    }
+    if (Backend::Memcpy(d_metadata_, metadata.data(), metadata_size,
+                        Backend::kMemcpyHostToDevice) != Backend::kSuccess)
+      throw std::runtime_error("ReLU metadata upload failed");
+    metadata_.publish();
   }
 
   ReluSubmission(const ReluSubmission &) = delete;
@@ -73,6 +93,8 @@ public:
       return;
     }
 
+    metadata_.validate(cuda_stream);
+    Metadata::check_launch();
     [[maybe_unused]] HostRangeScope host_range_backend_submit{
         HostRangeLayer::kBackendSubmit};
 
@@ -89,17 +111,17 @@ public:
 
           auto* out_ptr = static_cast<T*>(const_cast<void *>(out.data()));
           const auto* input_ptr = reinterpret_cast<const T*>(input.data());
-          T* input_copy = nullptr;
+          ReluBuffer<Backend> snapshot;
           bool input_contiguous = is_input_contiguous_;
 
           if (needs_input_copy()) {
-            Backend::Malloc(reinterpret_cast<void**>(&input_copy),
-                            output_size_ * sizeof(T));
+            auto *input_copy = reinterpret_cast<T *>(snapshot.Allocate(output_size_ * sizeof(T)));
             ReluKernel<Backend::kDeviceType, T, kBlockSize>
                 <<<grid, block, 0, cuda_stream>>>(
                     input_copy, input_ptr, d_out_shape_, d_input_shape_,
                     d_out_strides_, d_input_strides_, output_size_, ndim_, true,
                     is_input_contiguous_);
+            Metadata::check_launch();
             input_ptr = input_copy;
             input_contiguous = true;
           }
@@ -110,9 +132,8 @@ public:
                   d_out_strides_, d_input_strides_, output_size_, ndim_,
                   is_out_contiguous_, input_contiguous);
 
-          if (input_copy != nullptr) {
-            Backend::Free(input_copy);
-          }
+          Metadata::check_launch();
+          snapshot.release();
         },
         "CudaRelu::operator()");
   }
@@ -121,7 +142,7 @@ private:
   Tensor::Size ndim_, output_size_;
   DataType out_type_;
   bool is_input_contiguous_, is_out_contiguous_;
-  std::byte* d_metadata_{nullptr};
+  Metadata metadata_;
 
   Tensor::Size* d_input_shape_{nullptr};
 

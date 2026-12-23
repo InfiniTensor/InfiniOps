@@ -5,6 +5,7 @@
 #include "native/cuda/ops/rotary_embedding_infinilm/kernel.h"
 
 #include "cuda_native.h"
+#include "../../providers/nvidia/binary_metadata.h"
 #include "cuda_activations.h"
 #include "cuda_softmax.h"
 #include "../../providers/nvidia/convolution.h"
@@ -28,17 +29,17 @@ public:
   }
 
 private:
-  cuda_style::MulSubmission<Backend> submission_;
+  cuda_style::MulSubmission<Backend, nvidia::LegacyBinaryMetadata> submission_;
 };
 } // namespace
 
 INFINIOPS_INTERNAL void register_infinitensor_nvidia_native(Registry &registry) {
   using namespace compat;
-  Binding<Add>::add<LegacyCudaAdd<Backend>>(
+  Binding<Add>::add<LegacyCudaAdd<Backend, cuda_style::AddSubmission<Backend, nvidia::LegacyBinaryMetadata>>>(
       registry, "nvidia.cuda.legacy_add", device, 0, legacy_interface_only);
   Binding<Mul>::add<NvidiaMul>(
       registry, "nvidia.cuda.legacy_mul", device, 0, legacy_interface_only);
-  Binding<Relu>::add<LegacyCudaRelu<Backend>>(
+  Binding<Relu>::add<LegacyCudaRelu<Backend, cuda_style::ReluSubmission<Backend, nvidia::PlanMetadata>>>(
       registry, "nvidia.cuda.legacy_relu", device, 0, legacy_interface_only);
   Binding<Gelu>::add<LegacyCudaGelu<Backend>>(
       registry, "nvidia.cuda.legacy_gelu", device, 0, legacy_interface_only);

@@ -1,3 +1,5 @@
+file(GLOB _recipes CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/generators/*.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_recipes})
 _infiniops_write_generator_response("${_generated}/suites.rsp"
   --contracts ${_contract_files} --suites ${_suite_files}
   --output "${_generated}/shared_suites.cc"
