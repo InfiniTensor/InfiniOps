@@ -26,7 +26,8 @@ jobs:
         run: |
           python3 -B ops/tools/check_operator_catalog.py \
             --baseline d54cefb13913a19218139134428b7704c70dd5b0 \
-            --stable-baseline 7dba27f2775d535cecf949b664436176efa6ec34
+            --stable-baseline 7dba27f2775d535cecf949b664436176efa6ec34 \
+              e072c683e5a1c58bbecc9fb838b3c9f81b1dfe66c952fe52b6068e24a5893add
       - run: bash ops/tools/check_cpu_base.sh rt "$RUNNER_TEMP/ops-base"
       - name: Verify installed tuning with an external operator
         env:

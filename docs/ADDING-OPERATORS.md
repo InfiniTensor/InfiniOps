@@ -238,15 +238,21 @@ CMake 3.18 请通过一次 `ROOT` 选择 `ops`，用 `INFINIOPS_FILES_<树名>` 
 不要仅凭输入 dtype 推断混合类型输出；加速实现应在提交前拒绝不适用的组合。
 相同几何的不同 dtype 使用独立调优键。按 [部署说明](LEGACY-TUNING.md) 实测再选择。
 
-完整仓库可运行以下命令。基线取本次冻结的已发布提交，CI 采用同一检查。
+完整仓库可运行以下命令，CI 采用同一检查。`--baseline` 校验历史迁移，
+`--stable-baseline` 固定稳定提交及其展开后的公开声明摘要。摘要只覆盖该提交中的契约，
+用于发现生成器对默认名称、参数和规则绑定的意外更改。
 不在普通安装或裁剪构建中读取 Git 历史。新算子无需改基线或另写清单。
 
 ```sh
-python3 -B tools/check_operator_catalog.py --baseline d54cefb13913a19218139134428b7704c70dd5b0 --output ../catalog
+python3 -B tools/check_operator_catalog.py --output ../catalog \
+  --baseline d54cefb13913a19218139134428b7704c70dd5b0 \
+  --stable-baseline 7dba27f2775d535cecf949b664436176efa6ec34 \
+    e072c683e5a1c58bbecc9fb838b3c9f81b1dfe66c952fe52b6068e24a5893add
 ```
 
 旧契约及 Legacy 映射保持原定义，原有测试的输入、预期、容差和绑定不得变更。
-普通套件可追加新用例。生成式套件校验原有配方和展开内容摘要。更新发布基线需单独审核。
+普通套件可追加新用例。生成式套件的配方和展开内容摘要整体受保护。更新发布基线需单独审核。
+规则实现、默认路由和图执行行为还要用相应配方的运行测试检查。
 `operators.tsv` 和 `registrations.tsv` 记录源码关联，包依赖可能包含子算子。
 实际已装配的实现用测试程序的 `--device <设备> --list-providers` 查询，列举不执行计算。
 设备和输入支持还需实际调用或 `can_prepare` 检查。

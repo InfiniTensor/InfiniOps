@@ -172,17 +172,26 @@ class StableReleaseTests(unittest.TestCase):
                 path.write_text(json.dumps(value))
                 archive.add(path, arcname=path.relative_to(root))
 
+        digest = catalog.surface_digest({
+            contract.relative_to(root).as_posix(): catalog.contracts.expand_rule(spec),
+        })
+
         def compare(path, replacement):
             path.write_text(json.dumps(replacement))
             try:
                 with patch.object(catalog, "ROOT", root), \
                         patch.object(catalog.subprocess, "check_output", return_value=buf.getvalue()):
-                    return catalog.compare_release("0" * 40, stable=True)
+                    return catalog.compare_release("0" * 40, stable_digest=digest)
             finally:
                 path.write_text(json.dumps(original[path]))
 
         extra = dict(cases, cases=[*cases["cases"], {"name": "extra"}])
         self.assertEqual(compare(suite, extra), 3)
+        defaults = catalog.contracts._signature_defaults
+        with patch.object(catalog.contracts, "_signature_defaults",
+                          lambda s: dict(defaults(s), cpp_name="ChangedDefault")):
+            with self.assertRaisesRegex(ValueError, "stable declaration expansion"):
+                compare(suite, extra)
         for path, value, error in (
             (suite, dict(cases, cases=cases["cases"][:1]), "released case"),
             (contract, dict(spec, cpp_name="OtherName"), "released contract"),

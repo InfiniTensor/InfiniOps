@@ -51,12 +51,18 @@ def check_suite(old, new, path, *, migrated=False, case_names=None, session_migr
                 raise ValueError(f"released case changed or missing: {path}/{case['name']}")
 
 
-def compare_release(revision, *, stable=False):
+def surface_digest(declarations):
+    """Hash expanded public declarations, including inferred names and defaults."""
+    return hashlib.sha256(contracts.serialized(declarations).encode()).hexdigest()
+
+
+def compare_release(revision, *, stable_digest=None):
     """Check historical wire compatibility or the stable public source surface.
 
     Only the historical baseline permits audited renames and consolidations.
     A stable contract also protects its current C++ and functional names.
     """
+    stable = stable_digest is not None
     # Read data only. Never execute a previous revision's generators or build files.
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("expected a full release commit")
@@ -91,6 +97,7 @@ def compare_release(revision, *, stable=False):
     def fingerprint(spec):
         return hashlib.sha256(contracts.canonical_contract(spec).encode()).hexdigest()
 
+    released = {}
     moved = {}
     checked = set()
     with tarfile.open(fileobj=io.BytesIO(data)) as files:
@@ -103,6 +110,7 @@ def compare_release(revision, *, stable=False):
             transition = None
             if path.parts[0] == "contracts":
                 old = contracts.expand_rule(old)
+                released[entry.name] = old
                 transition = transitions.get(fingerprint(old))
                 key = transition["target"] if transition else contracts.contract_key(old)
                 if key not in current:
@@ -146,6 +154,10 @@ def compare_release(revision, *, stable=False):
              for folder in ("contracts", "suites")}
     if not pairs["contracts"] or pairs["contracts"] != pairs["suites"]:
         raise ValueError("incomplete release catalog")
+    # Both sides use today's expander. Anchor only the archived input set so
+    # generator drift is visible without pinning future additions to the catalog.
+    if stable and surface_digest(released) != stable_digest:
+        raise ValueError(f"stable declaration expansion changed at {revision}")
     return len(checked)
 
 
@@ -489,11 +501,13 @@ def check(output=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", help="historical release with audited transitions")
-    parser.add_argument("--stable-baseline", help="stable release without transition exceptions")
+    parser.add_argument("--stable-baseline", nargs=2, metavar=("COMMIT", "SURFACE_SHA256"),
+                        help="stable release and digest of its expanded declarations")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.baseline:
         print(f"protected_files={compare_release(args.baseline)}")
     if args.stable_baseline is not None:
-        print(f"stable_protected_files={compare_release(args.stable_baseline, stable=True)}")
+        commit, digest = args.stable_baseline
+        print(f"stable_protected_files={compare_release(commit, stable_digest=digest)}")
     check(args.output)
