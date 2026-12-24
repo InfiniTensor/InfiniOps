@@ -118,7 +118,7 @@ public:
     if (!rank_ || !elements_ ||
         (input_contiguous_ && other_contiguous_ && out_contiguous_))
       return;
-    if (Inline && rank_ <= kInlineBinaryRank) {
+    if constexpr (Inline) {
       if (out_contiguous_) {
         if (other_contiguous_ && constant_broadcast_offset(out, input_strides))
           scalar_broadcast_ = ScalarBroadcast::Left;
@@ -127,6 +127,9 @@ public:
         if (scalar_broadcast_ != ScalarBroadcast::None)
           return;
       }
+      // Row layout only needs two non-singleton axes.  It is valid for a
+      // higher-rank tensor with singleton leading or middle axes as well, so
+      // do not force such tensors through the device metadata path.
       if (elements_ <= std::numeric_limits<std::uint32_t>::max()) {
         Tensor::Size row = rank_, col = rank_;
         for (Tensor::Size axis = 0; axis < rank_; ++axis) {
@@ -149,14 +152,16 @@ public:
           return;
         }
       }
-      inline_layout_ = true;
-      for (Tensor::Size axis = 0; axis < rank_; ++axis) {
-        layout_.shape[axis] = out.shape()[axis];
-        layout_.out_strides[axis] = out.strides()[axis];
-        layout_.input_strides[axis] = input_strides[axis];
-        layout_.other_strides[axis] = other_strides[axis];
+      if (rank_ <= kInlineBinaryRank) {
+        inline_layout_ = true;
+        for (Tensor::Size axis = 0; axis < rank_; ++axis) {
+          layout_.shape[axis] = out.shape()[axis];
+          layout_.out_strides[axis] = out.strides()[axis];
+          layout_.input_strides[axis] = input_strides[axis];
+          layout_.other_strides[axis] = other_strides[axis];
+        }
+        return;
       }
-      return;
     }
     const auto shape_bytes = rank_ * sizeof(Tensor::Size);
     const auto stride_bytes = rank_ * sizeof(Tensor::Stride);

@@ -37,6 +37,11 @@ class Delta {
   LocalTensor<float> state,adj,product_scratch,other,key_broadcast,query_broadcast;
   LocalTensor<float> input,gate,value,residual,u,du,dr,dy,partial,reduce_work,scalar,history;
   LocalTensor<T> raw;
+  // A one-head sequence has contiguous gate rows. Cache up to eight values in
+  // VECCALC so forward/checkpoint replay uses one DMA per block. Multi-head
+  // rows are interleaved in GM and retain the scalar-safe path.
+  uint64_t gate_cache_next=~uint64_t(0);
+  int gate_cache_pos=0, gate_cache_count=0;
   GlobalTensor<T> q,k,v,out,grad_out,dv;
   GlobalTensor<float> g,beta,scratch;
   Geometry shape;
@@ -64,15 +69,34 @@ class Delta {
     barrier();
   }
   __aicore__ inline void read_gates(uint64_t row,float& decay,float& strength) {
-    DataCopyExtParams p{1,4,0,0,0};
     DataCopyPadExtParams<float> pad{false,0,0,0};
-    DataCopyPad(gate,g[row],p,pad);
-    DataCopyPad(gate[8],beta[row],p,pad);
-    barrier();
-    Exp(gate[16],gate,1);
-    barrier();
-    decay=gate[16].GetValue(0);
-    strength=gate[8].GetValue(0);
+    if(shape.heads==1 && gate_cache_next==~uint64_t(0)) {
+      const int left=shape.tokens-static_cast<int>(row%uint64_t(shape.tokens));
+      const int count=left<8?left:8;
+      DataCopyExtParams block{static_cast<uint16_t>(count),4,0,0,0};
+      DataCopyPad(gate,g[row],block,pad);
+      DataCopyPad(gate[8],beta[row],block,pad);
+      barrier();
+      Exp(gate[16],gate,count);
+      barrier();
+      gate_cache_pos=0;
+      gate_cache_count=count;
+    } else if(shape.heads!=1 || row!=gate_cache_next || gate_cache_pos>=gate_cache_count) {
+      DataCopyExtParams one{1,4,0,0,0};
+      DataCopyPad(gate,g[row],one,pad);
+      DataCopyPad(gate[8],beta[row],one,pad);
+      barrier();
+      Exp(gate[16],gate,1);
+      barrier();
+      gate_cache_pos=0;
+      gate_cache_count=1;
+    }
+    const int pos=gate_cache_pos;
+    decay=gate[16+pos].GetValue(0);
+    strength=gate[8+pos].GetValue(0);
+    ++gate_cache_pos;
+    gate_cache_next=row+1;
+    if(gate_cache_pos>=gate_cache_count) gate_cache_next=~uint64_t(0);
   }
   __aicore__ inline void load_vector(LocalTensor<float> dst,GlobalTensor<T>& src,uint64_t row) {
     load(input,src,row*shape.key,shape.key);
