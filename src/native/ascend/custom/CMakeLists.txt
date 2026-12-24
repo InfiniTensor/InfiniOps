@@ -70,6 +70,7 @@ ascendc_library(no_workspace_kernel STATIC
     qwen4_fused/op_kernel/qsa_gbsa.cpp
     qwen4_fused/op_kernel/qsa_pack.cpp
     qwen4_fused/op_kernel/qsa_visible_lengths.cpp
+    qwen4_fused/op_kernel/qwen4_b3_scan.cpp
     qwen4_fused/op_kernel/qwen4_fused_ops.cpp
 )
 

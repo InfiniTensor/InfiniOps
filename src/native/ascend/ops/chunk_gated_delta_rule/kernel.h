@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "acl/acl.h"
+#include "aclrtlaunch_qwen4_b3_scan.h"
 #include "aclrtlaunch_qwen4_gdn_prep_bf16.h"
 #include "aclrtlaunch_qwen4_state_xfer_f32_bf16.h"
 #include "base/chunk_gated_delta_rule.h"
@@ -342,6 +343,17 @@ class Operator<ChunkGatedDeltaRule, Device::Type::kAscend>
             q_bf16_p, k_bf16_p, v_bf16_p, g_f32_p, beta_bf16_p,
             init_st_bf16_p, o_bf16_p, final_st_bf16_p, seq_lens_h.data(),
             num_reqs, total_tokens, Hk, Dk, Hv, Dv, q_scale, stream);
+      } else if (Hk == 4 && Hv == 8 && Dk == 128 && Dv == 128 &&
+                 std::getenv("INFINIOPS_QWEN4_B3_SCAN") &&
+                 std::string(std::getenv("INFINIOPS_QWEN4_B3_SCAN")) == "1") {
+        int64_t start = 0;
+        for (int64_t r = 0; r < num_reqs; ++r) {
+          ascend::CheckAcl(aclrtlaunch_qwen4_b3_scan(
+              32, stream, q_bf16_p, k_bf16_p, v_bf16_p, g_f32_p, beta_bf16_p,
+              init_st_bf16_p, final_st_bf16_p, o_bf16_p, start, seq_lens_h[r],
+              r, q_scale), "Qwen4 910B3 scan");
+          start += seq_lens_h[r];
+        }
       } else {
         ascend::qwen4::RunGdnScan(
             q_bf16_p, k_bf16_p, v_bf16_p, g_f32_p, beta_bf16_p,

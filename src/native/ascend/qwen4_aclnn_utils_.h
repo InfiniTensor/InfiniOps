@@ -13,7 +13,9 @@
 #include "aclnnop/aclnn_abs.h"
 #include "aclnnop/aclnn_add.h"
 #include "aclnnop/aclnn_cast.h"
+#if __has_include("aclnnop/aclnn_chunk_gated_delta_rule.h")
 #include "aclnnop/aclnn_chunk_gated_delta_rule.h"
+#endif
 #include "aclnnop/aclnn_copy.h"
 #include "aclnnop/aclnn_div.h"
 #include "aclnnop/aclnn_exp.h"
@@ -604,6 +606,7 @@ inline void RunFlaChunkGatedDeltaRule(
   }
 }
 
+#if __has_include("aclnnop/aclnn_chunk_gated_delta_rule.h")
 inline void RunChunkGatedDeltaRule(
     const aclTensor* query, const aclTensor* key, const aclTensor* value,
     const aclTensor* beta, const aclTensor* initial_state,
@@ -620,6 +623,7 @@ inline void RunChunkGatedDeltaRule(
   CheckAcl(aclnnChunkGatedDeltaRule(arena.buf, ws, exec, stream),
            "aclnnChunkGatedDeltaRule exec");
 }
+#endif
 
 
 using FlaRecurrentGatedDeltaRuleFn = int (*)(
