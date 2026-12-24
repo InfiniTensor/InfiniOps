@@ -69,8 +69,12 @@ inline at::ScalarType ToAtenDataType(DataType dtype) {
       return at::kByte;
     case DataType::kBool:
       return at::kBool;
+    case DataType::kComplex32:
+      return at::kComplexHalf;
     case DataType::kComplex64:
       return at::kComplexFloat;
+    case DataType::kComplex128:
+      return at::kComplexDouble;
     case DataType::kUInt16:
     case DataType::kUInt32:
     case DataType::kUInt64:
