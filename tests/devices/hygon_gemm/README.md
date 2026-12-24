@@ -18,3 +18,18 @@ Run each executable with its matching installed libraries on the same idle
 device. Pass the device ordinal, PCI BDF and a fresh output directory.
 Check exit status and loaded libraries separately. Compare both directories
 with `python3 -B tests/devices/hygon_gemm/compare.py OLD_OUTPUT NEW_OUTPUT`.
+
+## Interleaved BF16 regression
+
+For a typed-only training SDK, configure with `-DHYGON_GEMM_MODERN=ON` and
+build just `--target hygon_gemm_interleave` in Release mode. Run
+`hygon_gemm_interleave ORDINAL ROWS ROUNDS` on an idle device. For example,
+`hygon_gemm_interleave 0 134 600` checks 16,800 submissions. Repeat on
+other admitted devices with different row counts, including 200 and 173. The default is the physical BLAS TN layout.
+Also run `hygon_gemm_interleave 0 144 600 NN` for the NN layout used by
+input gradients, including widths 109 and 144 on separate devices.
+
+The probe reuses the same device addresses while changing shape and data.
+It checks every output against integer dot products rounded once to BF16.
+A run on one fixed shape can miss failures on the first calls after a switch.
+This is an optional correctness stress test, not a timing benchmark.

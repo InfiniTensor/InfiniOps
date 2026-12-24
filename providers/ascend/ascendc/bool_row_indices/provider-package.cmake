@@ -31,7 +31,12 @@ ExternalProject_Add(infiniops_ascend_bool_rows_device_build
     "CPLUS_INCLUDE_PATH=${_rows_cxx_includes}"
     "${CMAKE_COMMAND}" --build <BINARY_DIR> --target bool_rows
   BUILD_BYPRODUCTS "${_rows_archive}" ${_rows_launchers}
-  BUILD_ALWAYS TRUE INSTALL_COMMAND "")
+  INSTALL_COMMAND "")
+# CANN consumes intermediate objects during linking. Re-enter the nested
+# build only if one of its actual device inputs changed.
+ExternalProject_Add_Step(infiniops_ascend_bool_rows_device_build device_inputs
+  DEPENDEES patch DEPENDERS configure
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/device/CMakeLists.txt" "${CMAKE_CURRENT_LIST_DIR}/device/device.cpp")
 add_library(infiniops_ascend_bool_rows_device STATIC IMPORTED)
 set_target_properties(infiniops_ascend_bool_rows_device PROPERTIES IMPORTED_LOCATION "${_rows_archive}")
 add_dependencies(infiniops_ascend_bool_rows_device infiniops_ascend_bool_rows_device_build)
@@ -56,6 +61,9 @@ else()
       c34a781f493f99469bf7761ddbde5fe6db621976e7c522b8bf4c0ea09d442d2d "CANN 9.1.0 AscendC entry")
 endif()
 infiniops_add_provider_package(NAME ascend_ascendc_bool_row_indices ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS device/CMakeLists.txt device/device.cpp
+    ../../common/LazyKernel.cmake ../../common/WriteKernelPin.cmake
+    ../../common/lazy_ascendc.h ../../common/stream_binding.h ../../common/stream_context.h
   LANGUAGES CXX SOURCES rows.cc REQUIRES_CONTRACTS indexing/bool_row_indices
   INCLUDE_DIRS "${_rows_include}" "${INFINIOPS_ASCEND_BOOL_ROWS_CANN}/include"
   LINK_LIBRARIES ${CMAKE_DL_LIBS} ${_rows_libraries})

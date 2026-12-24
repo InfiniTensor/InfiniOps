@@ -22,8 +22,8 @@ Support supports(const Context &context, const Contract::Args &a,
   const auto rows = a.out.size(0);
   const auto width = a.out.size(1);
   if (rows == 0 || width == 0) return Support::Yes();
-  if (width % 64 || rows > std::numeric_limits<std::size_t>::max() / 4 / width)
-    return Support::No("staged SiLU requires a multiple of 64 columns and representable extents");
+  if (rows > std::numeric_limits<std::size_t>::max() / 4 / width)
+    return Support::No("staged SiLU requires representable extents");
   if (reinterpret_cast<std::uintptr_t>(a.input.data()) % 128 ||
       reinterpret_cast<std::uintptr_t>(a.out.data()) % 128)
     return Support::No("staged SiLU requires 128-byte-aligned input and output addresses");

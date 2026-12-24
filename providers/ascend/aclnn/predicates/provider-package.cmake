@@ -11,6 +11,7 @@ set(_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_PREDICATES_PINNED_OPS}/src" "${_native}")
 infiniops_ascend_aclnn_libraries(_libraries "${INFINIOPS_ASCEND_PREDICATES_CANN}")
 infiniops_add_provider_package(NAME ascend_aclnn_predicates ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/launch.h ../common/status.h
   REQUIRES_CONTRACTS arithmetic/less_equal_int64 arithmetic/bool_and arithmetic/where_tensor SOURCES predicates.cc LANGUAGES CXX
   INCLUDE_DIRS "${_native}" "${INFINIOPS_ASCEND_PREDICATES_CANN}/include"
     "${INFINIOPS_ASCEND_PREDICATES_CANN}/include/aclnn" "${INFINIOPS_ASCEND_PREDICATES_CANN}/include/aclnnop"

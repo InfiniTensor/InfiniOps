@@ -1,5 +1,5 @@
 #include <infini/ops/contracts/sum.h>
-#include <mcdnn/mcdnn.h>
+#include "../common/synchronous_dnn.h"
 #include <mcr/mc_runtime.h>
 #include <climits>
 #include <algorithm>
@@ -33,7 +33,7 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
     return Support::No("MetaX Sum requires a nonempty single-axis reduction and disjoint floating output");
   if (!x.IsContiguous() && x.size(axis_index(x, attrs)) > 256)
     return Support::No("MetaX strided Sum supports reduction lines up to 256 elements");
-  if (!metax_training::Backend::current(ctx))
+  if (!metax_training::Backend::current(ctx) || (x.IsContiguous() && !metax::current_context().context))
     return Support::No("MetaX Sum requires active tensor device");
   return Support::Yes();
 }
@@ -108,7 +108,7 @@ class MiddlePlan final : public sdk::Implementation<Contract> {
 };
 
 class SumPlan final : public sdk::Implementation<Contract> {
-  mcdnnHandle_t handle_{};
+  metax::SynchronousDnn dnn_;
   mcdnnTensorDescriptor_t input_{}, output_{};
   mcdnnReduceTensorDescriptor_t reduction_{};
   std::size_t workspace_{};
@@ -116,13 +116,10 @@ class SumPlan final : public sdk::Implementation<Contract> {
     if (reduction_) mcdnnDestroyReduceTensorDescriptor(reduction_);
     if (output_) mcdnnDestroyTensorDescriptor(output_);
     if (input_) mcdnnDestroyTensorDescriptor(input_);
-    if (handle_) mcdnnDestroy(handle_);
   }
 public:
   SumPlan(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
     try {
-      check(mcdnnCreate(&handle_));
-      check(mcdnnSetStream(handle_, static_cast<mcStream_t>(ctx.stream)));
       check(mcdnnCreateTensorDescriptor(&input_));
       check(mcdnnCreateTensorDescriptor(&output_));
       check(mcdnnCreateReduceTensorDescriptor(&reduction_));
@@ -143,22 +140,26 @@ public:
       check(mcdnnSetTensorNdDescriptor(output_, dtype, 4, out_dims, out_strides));
       check(mcdnnSetReduceTensorDescriptor(reduction_, MCDNN_REDUCE_TENSOR_ADD,
           MCDNN_DATA_FLOAT, MCDNN_PROPAGATE_NAN, MCDNN_REDUCE_TENSOR_NO_INDICES, MCDNN_32BIT_INDICES));
-      check(mcdnnGetReductionWorkspaceSize(handle_, reduction_, input_, output_, &workspace_));
+      dnn_.with_handle(ctx, [&](mcdnnHandle_t handle) {
+        check(mcdnnGetReductionWorkspaceSize(handle, reduction_, input_, output_, &workspace_));
+      });
     } catch (...) { destroy(); throw; }
   }
   ~SumPlan() override { destroy(); }
+  Support binding_support(const Context &) const override { return dnn_.binding_support(); }
   std::size_t workspace_size_in_bytes() const override { return workspace_; }
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
-    check(mcdnnSetStream(handle_, static_cast<mcStream_t>(ctx.stream)));
-    float alpha = 1, beta = 0;
-    auto status = mcdnnReduceTensor(handle_, reduction_, nullptr, 0, ctx.workspace,
-        ctx.workspace_size_in_bytes, &alpha, input_, args.input.data(), &beta, output_,
-        const_cast<void *>(args.out.data()));
-    // The documented descriptor lifetime is unspecified; keep it until completion.
-    auto sync = mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream));
-    if (sync != mcSuccess) throw std::runtime_error(mcGetErrorString(sync));
-    check(status);
+    dnn_.with_handle(ctx, [&](mcdnnHandle_t handle) {
+      float alpha = 1, beta = 0;
+      auto status = mcdnnReduceTensor(handle, reduction_, nullptr, 0, ctx.workspace,
+          ctx.workspace_size_in_bytes, &alpha, input_, args.input.data(), &beta, output_,
+          const_cast<void *>(args.out.data()));
+      // The documented descriptor lifetime is unspecified; keep it until completion.
+      auto sync = mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream));
+      if (sync != mcSuccess) throw std::runtime_error(mcGetErrorString(sync));
+      check(status);
+    });
   }
 };
 

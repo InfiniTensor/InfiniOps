@@ -23,8 +23,21 @@ include("${CMAKE_CURRENT_LIST_DIR}/../common/PinnedInputs.cmake")
 set(_ascend_pointwise_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_POINTWISE_PINNED_OPS}/src" "${_ascend_pointwise_native}")
 infiniops_ascend_aclnn_libraries(_ascend_pointwise_libraries "${_ascend_pointwise_toolkit}")
+option(INFINIOPS_ASCEND_MUL_INTEGER_CANN91 "Enable wrapping integer Mul on pinned CANN 9.1" OFF)
+set(_pointwise_sources providers/cast.cc providers/mul.cc)
+set(_pointwise_contracts conversion/cast arithmetic/mul movement/copy)
+set(_pointwise_headers execution.h mul_submission.h)
+if(INFINIOPS_ASCEND_MUL_INTEGER_CANN91)
+  include("${CMAKE_CURRENT_LIST_DIR}/../FullFp32.cmake")
+  infiniops_verify_ascend_aclnn_bundle("${_ascend_pointwise_toolkit}" ON)
+  list(APPEND _pointwise_sources providers/mul_integer.cc)
+  list(APPEND _pointwise_contracts arithmetic/mul_integer)
+  list(APPEND _pointwise_headers ../../common/stream_binding.h ../../common/stream_context.h)
+endif()
 infiniops_add_provider_package(NAME ascend_aclnn_pointwise ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS conversion/cast arithmetic/mul movement/copy
+  SOURCES ${_pointwise_sources}
+  REQUIRES_CONTRACTS ${_pointwise_contracts}
+  PRIVATE_HEADERS ${_pointwise_headers}
   LANGUAGES CXX
   INCLUDE_DIRS "${_ascend_pointwise_native}" "${_ascend_pointwise_toolkit}/include"
     "${_ascend_pointwise_toolkit}/include/aclnn" "${_ascend_pointwise_toolkit}/include/aclnnop"

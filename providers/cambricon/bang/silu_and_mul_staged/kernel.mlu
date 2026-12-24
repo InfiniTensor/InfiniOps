@@ -21,13 +21,21 @@ __mlu_global__ void packed_staged_silu(const half *input, half *out,
     const auto col = block % row_tiles * tile_size;
     const auto count = width - col < tile_size ? width - col : tile_size;
     const auto bytes = count * sizeof(half);
+    const auto padded = (count + 63) / 64 * 64;
+    if (count != padded) {
+      __bang_write_value(gate, padded, static_cast<half>(0));
+      __bang_write_value(up, padded, static_cast<half>(0));
+    }
     __memcpy(gate, input + row * 2 * width + col, bytes, GDRAM2NRAM);
     __memcpy(up, input + row * 2 * width + width + col, bytes, GDRAM2NRAM);
-    __bang_half2float(gate_f32, gate, count);
-    __bang_active_sigmoid(sigmoid_f32, gate_f32, count);
-    __bang_mul(sigmoid_f32, sigmoid_f32, gate_f32, count);
-    __bang_float2half(staged, sigmoid_f32, count);
-    __bang_mul(staged, staged, up, count);
+    __bang_half2float(gate_f32, gate, padded);
+    __bang_mul_scalar(sigmoid_f32, gate_f32, -1.0f, padded);
+    __bang_exp(sigmoid_f32, sigmoid_f32, padded);
+    __bang_add_scalar(sigmoid_f32, sigmoid_f32, 1.0f, padded);
+    __bang_div(sigmoid_f32, 1.0f, sigmoid_f32, padded);
+    __bang_mul(sigmoid_f32, sigmoid_f32, gate_f32, padded);
+    __bang_float2half_rn(staged, sigmoid_f32, padded);
+    __bang_mul(staged, staged, up, padded);
     __memcpy(out + row * width + col, staged, bytes, NRAM2GDRAM);
   }
 }

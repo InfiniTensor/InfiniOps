@@ -24,7 +24,8 @@ public:
   }
 
 private:
-  cuda_style::EmbeddingSubmission<Backend> submission_;
+  // DTK compiles this kernel with max_flat_workgroup_size = 256 on gfx936.
+  cuda_style::EmbeddingSubmission<Backend, 256> submission_;
 };
 
 void register_embedding(sdk::Registry &registry) {

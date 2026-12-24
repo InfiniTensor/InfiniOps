@@ -4,7 +4,7 @@
 namespace {
 void register_layer_norm_training(infini::ops::sdk::Registry &registry) {
   using namespace infini::ops;
-  cuda_style::layer_norm_training::add<metax_training::Backend>(registry, "metax.maca");
+  cuda_style::layer_norm_training::add<metax_training::Backend, 128>(registry, "metax.maca");
 }
 } // namespace
 INFINIOPS_REGISTER_PACKAGE(register_layer_norm_training)

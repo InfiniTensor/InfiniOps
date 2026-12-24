@@ -64,7 +64,7 @@ void register_mul(sdk::Registry &registry) {
       id, Contract::hash, supports,
       [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &)
           -> std::unique_ptr<sdk::Kernel<Contract>> {
-        if (cambricon::cnnl::can_use_pointwise(ctx, args.input, args.other, args.out))
+        if (cambricon::cnnl::can_use_pointwise(ctx, args.input, args.other, args.out, true))
           return std::make_unique<cambricon::cnnl::PointwiseKernel<Contract>>(
               ctx, args, CNNL_OP_TENSOR_MUL, 1.0f);
         return std::make_unique<MulKernel>(args);

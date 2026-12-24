@@ -29,27 +29,36 @@ __mlu_global__ void patch_conv(const Word *x, const Word *w, const Word *bias,
   __nram__ Word patch[tile * capacity];
   __nram__ Word weight[capacity], output[tile], initial[1];
   const int tiles = 1 + (p.pixels - 1) / tile;
-  const int taps = p.patch_width * p.rows;
-  for (int task = taskId; task < p.images * p.channels * tiles; task += taskDim) {
-    const int channel = task / tiles % p.channels;
-    const int image = task / tiles / p.channels;
+  const int rows = p.inputs * p.patch_height;
+  const int taps = p.patch_width * rows;
+  for (int task = taskId; task < p.images * p.channels * p.patch_rows * tiles; task += taskDim) {
+    const int row = task / tiles % p.patch_rows;
+    const int channel = task / tiles / p.patch_rows % p.channels;
+    const int image = task / tiles / p.patch_rows / p.channels;
     const int start = (task % tiles) * tile;
     const int len = p.pixels - start < tile ? p.pixels - start : tile;
     const int width = len * p.patch_width;
     const int stride = p.pixels * p.patch_width;
     __memcpy(weight, w + channel * taps, taps * sizeof(Word), GDRAM2NRAM);
-    __memcpy(initial, bias + channel, sizeof(Word), GDRAM2NRAM);
-    __memcpy(patch, x + image * p.rows * stride + start * p.patch_width,
-             width * sizeof(Word), GDRAM2NRAM, width * sizeof(Word), stride * sizeof(Word), p.rows - 1);
+    if (bias) __memcpy(initial, bias + channel, sizeof(Word), GDRAM2NRAM);
+    else initial[0] = 0;
+    // NCHW strips from different input channels are separated by the other patch rows.
+    const int strips = p.patch_rows == 1 ? 1 : p.inputs;
+    const int height = rows / strips;
+    for (int c = 0; c < strips; ++c) {
+      const int top = ((image * p.inputs + c) * p.patch_rows + row) * p.patch_height;
+      __memcpy(patch + c * height * width, x + top * stride + start * p.patch_width,
+               width * sizeof(Word), GDRAM2NRAM, width * sizeof(Word), stride * sizeof(Word), height - 1);
+    }
     for (int i = 0; i < len; ++i) {
       float acc = unpack(initial[0]);
-      for (int r = 0; r < p.rows; ++r) {
+      for (int r = 0; r < rows; ++r) {
         for (int k = 0; k < p.patch_width; ++k)
           acc += unpack(patch[r * width + i * p.patch_width + k]) * unpack(weight[r * p.patch_width + k]);
       }
       output[i] = pack(acc);
     }
-    __memcpy(out + (image * p.channels + channel) * p.pixels + start, output,
+    __memcpy(out + ((image * p.channels + channel) * p.patch_rows + row) * p.pixels + start, output,
              len * sizeof(Word), NRAM2GDRAM);
   }
 }

@@ -1,5 +1,5 @@
 #include <infini/ops/contracts/softmax_backward.h>
-#include <mcdnn/mcdnn.h>
+#include "../common/synchronous_dnn.h"
 #include <mcr/mc_runtime.h>
 #include <mcr/mc_runtime_api_deprecated.h>
 #include <climits>
@@ -29,29 +29,27 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   const auto width = x.size(x.ndim() - 1);
   if (width > INT_MAX || (width && x.numel() / width > std::size_t(INT_MAX) / width))
     return Support::No("MetaX SoftmaxBackward exceeds MCDNN int32 geometry");
-  if (ctx.stream) {
-    mcCtx_t active{}, owner{};
-    if (mcCtxGetCurrent(&active) != mcSuccess || !active ||
-        mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream), &owner) != mcSuccess || owner != active)
-      return Support::No("MetaX SoftmaxBackward requires a stream on the active context");
-  }
+  const auto active = metax::current_context();
+  mcCtx_t owner{};
+  if ((x.numel() && !active.context) ||
+      (ctx.stream && (mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream), &owner) != mcSuccess ||
+                      !active.context || owner != active.context)))
+    return Support::No("MetaX SoftmaxBackward requires a stream on the active context");
   return Support::Yes();
 }
 
 class Plan final : public sdk::Implementation<Contract> {
-  mcdnnHandle_t handle_{};
+  metax::SynchronousDnn dnn_;
   mcdnnTensorDescriptor_t descriptor_{};
   bool empty_ = false;
   std::mutex mutex_;
   void destroy() noexcept {
     if (descriptor_) mcdnnDestroyTensorDescriptor(descriptor_);
-    if (handle_) mcdnnDestroy(handle_);
   }
 public:
   explicit Plan(const Contract::Args &a) : empty_(a.output.numel() == 0) {
     if (empty_) return;
     try {
-      check(mcdnnCreate(&handle_));
       check(mcdnnCreateTensorDescriptor(&descriptor_));
       const auto type = a.output.dtype() == DataType::kFloat32 ? MCDNN_DATA_FLOAT :
                         a.output.dtype() == DataType::kFloat16 ? MCDNN_DATA_HALF : MCDNN_DATA_BFLOAT16;
@@ -61,21 +59,25 @@ public:
     } catch (...) { destroy(); throw; }
   }
   ~Plan() override { destroy(); }
+  Support binding_support(const Context &) const override {
+    return empty_ ? Support::Yes() : dnn_.binding_support();
+  }
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     if (empty_) return;
     std::lock_guard<std::mutex> lock(mutex_);
     const auto stream = static_cast<mcStream_t>(ctx.stream);
-    check(mcdnnSetStream(handle_, stream));
-    float alpha = 1, beta = 0;
-    const auto status = mcdnnSoftmaxBackward(handle_, MCDNN_SOFTMAX_ACCURATE,
-        MCDNN_SOFTMAX_MODE_INSTANCE, &alpha, descriptor_, a.output.data(),
-        descriptor_, a.grad_output.data(), &beta, descriptor_,
-        const_cast<void *>(a.grad_input.data()));
-    // MCDNN does not document descriptor lifetime after asynchronous submission.
-    const auto sync = mcStreamSynchronize(stream);
-    if (sync != mcSuccess) throw std::runtime_error(mcGetErrorString(sync));
-    check(status);
+    dnn_.with_handle(ctx, [&](mcdnnHandle_t handle) {
+      float alpha = 1, beta = 0;
+      const auto status = mcdnnSoftmaxBackward(handle, MCDNN_SOFTMAX_ACCURATE,
+          MCDNN_SOFTMAX_MODE_INSTANCE, &alpha, descriptor_, a.output.data(),
+          descriptor_, a.grad_output.data(), &beta, descriptor_,
+          const_cast<void *>(a.grad_input.data()));
+      // MCDNN does not document descriptor lifetime after asynchronous submission.
+      const auto sync = mcStreamSynchronize(stream);
+      if (sync != mcSuccess) throw std::runtime_error(mcGetErrorString(sync));
+      check(status);
+    });
   }
 };
 void register_provider(sdk::Registry &registry) {

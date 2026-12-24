@@ -69,6 +69,8 @@ if(INFINIOPS_ASCEND_INLINE_ROPE)
   list(APPEND _rope_contracts position/rotary_embedding_host_positions)
 endif()
 infiniops_add_provider_package(NAME ascend_aclnn_cann82_rotary ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../../common/lazy_ascendc.h ../../common/stream_binding.h ../../common/stream_context.h
+    ../common/launch.h ../common/status.h submission.h
   SOURCES ${_rope_sources} LANGUAGES CXX REQUIRES_CONTRACTS ${_rope_contracts}
   INCLUDE_DIRS "${_rope_native}" "${_rope_toolkit}/include" "${_rope_toolkit}/include/aclnn"
     "${_rope_toolkit}/include/aclnnop"

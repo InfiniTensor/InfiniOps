@@ -9,6 +9,9 @@
 #include <aclnnop/aclnn_foreach_sqrt.h>
 #endif
 #include <infini/ops/contracts/foreach_add.h>
+#ifdef INFINIOPS_ASCEND_FOREACH_SCALED_ADD
+#include "../../ascendc/foreach_quotient/arithmetic.h"
+#endif
 #include <infini/ops/contracts/foreach_mul_scalar.h>
 #include "../common/status.h"
 #include "../common/first_query_guard.h"
@@ -140,15 +143,20 @@ template<class Contract> class Plan final : public sdk::Implementation<Contract>
   ~Plan() noexcept override { release(); }
   bool capture_safe() const override { return false; }
   std::size_t workspace_size_in_bytes() const override { return workspace_; }
+  Support binding_support(const Context &ctx) const override {
+    const auto active = Binding::current(ctx);
+    if (worker_ != std::this_thread::get_id() || active.owner != binding_.owner ||
+        active.stream != binding_.stream || active.stream_id != binding_.stream_id)
+      return Support::No("Ascend foreach requires the original worker, context and stream");
+    return Support::Yes();
+  }
   void execute(const Context &ctx, const typename Contract::Args &args,
                const typename Contract::Attrs &) override {
     first_query.check();
-    binding_.validate(ctx);
-    if (worker_ != std::this_thread::get_id())
-      throw std::invalid_argument("Ascend foreach requires its original worker, context and stream");
     if (failed_) throw std::runtime_error("Ascend foreach Plan cannot be reused after failure");
     const auto base = reinterpret_cast<std::uintptr_t>(ctx.workspace);
-    if (workspace_ && (!ctx.workspace || ctx.workspace_size_in_bytes < workspace_ || base % 512))
+    if (workspace_ && (!ctx.workspace || ctx.workspace_size_in_bytes < workspace_ || base % 512 ||
+                       workspace_ > std::numeric_limits<std::uintptr_t>::max() - base))
       throw std::invalid_argument("Ascend foreach requires sufficient aligned workspace");
     const auto check_tensor = [&](const Tensor &tensor) {
       if (!tensor.numel()) return;
@@ -239,9 +247,11 @@ template<class Contract> void add(sdk::Registry &registry, const char *id) {
       for (const auto &tensor : args.self)
         if (tensor.numel() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
           return Support::No("Ascend foreach requires at most INT32_MAX elements per entry");
+#ifndef INFINIOPS_ASCEND_FOREACH_SCALED_ADD
       if constexpr (std::is_same_v<Contract, contracts::ForeachAdd>)
         if (attrs.alpha != 1.0 && attrs.alpha != -1.0)
           return Support::No("Ascend foreach add requires alpha +1 or -1");
+#endif
 #ifdef INFINIOPS_ASCEND_FOREACH_OPTIMIZER
       if constexpr (std::is_same_v<Contract, contracts::ForeachAddcmulScalar>) {
         if (static_cast<float>(attrs.alpha) == 1.0f)
@@ -252,7 +262,14 @@ template<class Contract> void add(sdk::Registry &registry, const char *id) {
           ? Support::Yes() : Support::No("Ascend foreach requires qualified device, context and stream");
 #endif
     },
-    [](const Context &ctx, const auto &args, const auto &attrs) { return std::make_unique<Plan<Contract>>(ctx, args, attrs); }, device});
+    [](const Context &ctx, const auto &args, const auto &attrs) -> std::unique_ptr<sdk::Implementation<Contract>> {
+#ifdef INFINIOPS_ASCEND_FOREACH_SCALED_ADD
+      if constexpr (std::is_same_v<Contract, contracts::ForeachAdd>)
+        if (attrs.alpha != 1.0 && attrs.alpha != -1.0)
+          return std::make_unique<ascend::cann91::ForeachPlan<Contract, 2>>(ctx);
+#endif
+      return std::make_unique<Plan<Contract>>(ctx, args, attrs);
+    }, device});
   registry.set_default<Contract>(device, id);
 }
 void register_foreach(sdk::Registry &registry) {

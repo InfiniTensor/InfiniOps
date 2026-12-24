@@ -12,7 +12,9 @@ if(NOT EXISTS "${_metax_sum_root}/lib/libmcdnn.so")
   message(FATAL_ERROR "MetaX Sum requires libmcdnn.so")
 endif()
 infiniops_add_provider_package(NAME metax_maca_sum ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS reduction/sum SOURCES sum.cc PRIVATE_HEADERS ../training_backend.h LANGUAGES CXX CUDA_RUNTIME maca
+  REQUIRES_CONTRACTS reduction/sum SOURCES sum.cc
+  PRIVATE_HEADERS ../training_backend.h ../common/primary_handle.h ../common/synchronous_dnn.h
+  LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_sum_root}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${_metax_sum_root}/lib/libmcdnn.so")
 target_compile_options(infiniops_package_metax_maca_sum PRIVATE -x maca -std=c++17)

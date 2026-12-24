@@ -19,6 +19,14 @@ inline int block_size(int max_threads) {
   return 128;
 }
 
+// Compact value parameters for spatial 2D, including arbitrary valid strides.
+struct Layout2D {
+  std::size_t input_h, input_w, out_channels, out_h, out_w;
+  std::size_t channels_per_group, outputs_per_group, kernel_h, kernel_w;
+  std::int64_t pad_h, pad_w, step_h, step_w, dil_h, dil_w;
+  Tensor::Stride x[4], w[4], y[4], bias;
+};
+
 class INFINIOPS_INTERNAL Submission {
 public:
   Submission(const Tensor &input, const Tensor &weight, const std::optional<Tensor> &bias,
@@ -46,7 +54,8 @@ private:
   bool has_bias_;
   int block_size_;
   nvidia::PlanMetadata metadata_;
-  cuda_style::ConvolutionMetadata views_;
+  cuda_style::ConvolutionMetadata views_{};
+  Layout2D layout_{};
 };
 
 } // namespace infini::ops::nvidia_convolution

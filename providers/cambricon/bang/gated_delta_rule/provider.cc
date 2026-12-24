@@ -1,4 +1,5 @@
 #include "submission.h"
+#include "../../../common/gated_delta_workspace.h"
 #include <infini/ops/contracts/gated_delta_rule.h>
 #include <infini/ops/contracts/gated_delta_rule_backward.h>
 
@@ -89,9 +90,7 @@ public:
                                   B_,T_,H_,K_,V_,scale_,blocks_,queue);
         } else {
             constexpr auto alignment=gd::value_tile*sizeof(float);
-            if(!ctx.workspace||ctx.workspace_size_in_bytes<workspace_bytes_||
-               reinterpret_cast<std::uintptr_t>(ctx.workspace)%alignment)
-                throw std::invalid_argument("BANG gated delta requires aligned FP32 workspace");
+            provider_detail::check_gated_delta_workspace(ctx,a,workspace_bytes_,alignment);
             auto *base=static_cast<float *>(ctx.workspace);
             rc=gdr_backward_launch(a.q.data(),a.k.data(),a.v.data(),g,beta,a.grad_out.data(),
                                    writable(a.dq),writable(a.dk),writable(a.dv),

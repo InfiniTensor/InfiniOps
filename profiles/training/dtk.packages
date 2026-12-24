@@ -26,6 +26,7 @@ hygon/dtk/fused_add_rms_norm
 hygon/dtk/int_cast
 hygon/dtk/take
 runtime/contiguous_cat
+hygon/dtk/cat
 hygon/dtk/silu_backward
 hygon/dtk/rotary_primitives
 hygon/dtk/mul
@@ -37,6 +38,7 @@ hygon/dtk/compare_int64_scalar
 hygon/dtk/bool_or
 hygon/dtk/sub_int64_scalar
 hygon/dtk/sub_integer
+hygon/dtk/mul_integer
 hygon/dtk/stable_sort
 hygon/dtk/mask_indices
 hygon/dtk/mask_predicates

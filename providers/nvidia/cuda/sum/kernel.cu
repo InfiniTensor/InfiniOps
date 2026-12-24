@@ -1,6 +1,9 @@
 // Ported from InfiniOps 1ca4777610d77e9063fffdb975ab35da8466104d, MIT.
 #include "submission.h"
 #include "kernel.cuh"
+#ifndef INFINIOPS_NVIDIA_SUM_FROZEN_PROFILE
+#include "../../../common/cuda_style/sum/parallel.cuh"
+#endif
 
 #include <cuda_runtime.h>
 
@@ -9,9 +12,49 @@
 
 namespace infini::ops::nvidia_sum {
 namespace {
+#ifndef INFINIOPS_NVIDIA_SUM_FROZEN_PROFILE
+// In the strided-reduction case, the innermost non-reduced dimension
+// must be unit stride so adjacent output lanes load adjacent input elements.
+bool has_contiguous_output_axis(const Layout &layout, std::size_t tile) {
+  for (int d = layout.rank - 1; d >= 0; --d) {
+    if (d == layout.axis || layout.shape[d] == 1) continue;
+    return layout.stride[d] == 1 && std::size_t(layout.shape[d]) >= tile;
+  }
+  return false;
+}
+
+template <unsigned OutputLanes, unsigned ReduceLanes, typename T>
+void SubmitParallel(const void *input, void *out, Layout layout,
+                    std::size_t output_count, cudaStream_t stream) {
+  const dim3 block = OutputLanes == 1 ? dim3(ReduceLanes) : dim3(OutputLanes, ReduceLanes);
+  const auto blocks = static_cast<unsigned>((output_count - 1) / OutputLanes + 1);
+  cuda_style::parallel_sum_kernel<T, Layout, SumConversion<T>, OutputLanes, ReduceLanes>
+      <<<blocks, block, 0, stream>>>(static_cast<const T *>(input), static_cast<T *>(out),
+                                    layout, output_count);
+}
+
+#endif
+
 template <typename T>
 void Submit(const void* input, void* out, Layout layout,
             std::size_t output_count, cudaStream_t stream) {
+#ifndef INFINIOPS_NVIDIA_SUM_FROZEN_PROFILE
+  // Many independent outputs already saturate the one-thread path.
+  // Bound outputs per reduced element more tightly for strided reads.
+  // Divide the bounded output count to avoid overflow with large extents.
+  if (layout.reduce_length >= 256 && output_count >= 64 && output_count <= 8192) {
+    const auto length = static_cast<std::size_t>(layout.reduce_length);
+    if (layout.stride[layout.axis] == 1 && (output_count - 1) / 16 < length) {
+      SubmitParallel<1, 256, T>(input, out, layout, output_count, stream);
+      return;
+    }
+    if (layout.stride[layout.axis] > 1 && (output_count - 1) / 4 < length &&
+        has_contiguous_output_axis(layout, 8)) {
+      SubmitParallel<8, 32, T>(input, out, layout, output_count, stream);
+      return;
+    }
+  }
+#endif
   constexpr unsigned kThreads = 256;
   const auto blocks = static_cast<unsigned>(
       std::min<std::size_t>((output_count - 1) / kThreads + 1, 65535));

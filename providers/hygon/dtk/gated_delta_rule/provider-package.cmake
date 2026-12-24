@@ -6,6 +6,7 @@ infiniops_add_provider_package(NAME hygon_dtk_gated_delta_rule ROOT "${CMAKE_CUR
   REQUIRES_CONTRACTS sequence/gated_delta_rule sequence/gated_delta_rule_backward
   PRIVATE_HEADERS ../training_backend.h ../../../common/cuda_style/gated_delta_rule/geometry.h
     ../../../common/cuda_style/gated_delta_rule/plan.h
+    ../../../common/gated_delta_workspace.h ../../../common/workspace.h
     ../../../common/cuda_style/gated_delta_rule/scan.cuh
   SOURCES provider.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_dtk_include}" LINK_LIBRARIES CUDA::cudart)

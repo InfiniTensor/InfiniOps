@@ -18,7 +18,13 @@ public:
       aclDestroyScalar(scalar_);
   }
 
-  void initialize(double value) {
+  void initialize(double value, bool int64_output = false) {
+    if (int64_output) {
+      // The Fill contract validates representability after truncation.
+      integer_ = static_cast<std::int64_t>(value);
+      scalar_ = aclCreateScalar(&integer_, ACL_INT64);
+      return;
+    }
     value_ = value;
     scalar_ = aclCreateScalar(&value_, ACL_DOUBLE);
   }
@@ -26,6 +32,7 @@ public:
 
 private:
   double value_{};
+  std::int64_t integer_{};
   aclScalar *scalar_ = nullptr;
 };
 

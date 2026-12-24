@@ -8,7 +8,7 @@ namespace detail {
 
 template <bool Checked> struct AddExecutionContext {
   explicit AddExecutionContext(const Context *) noexcept {}
-  void validate(aclrtStream) const noexcept {}
+  const char *binding_error(aclrtStream) const noexcept { return nullptr; }
 };
 
 template <> struct AddExecutionContext<true> {
@@ -23,12 +23,13 @@ template <> struct AddExecutionContext<true> {
     stream = static_cast<aclrtStream>(context->stream);
   }
 
-  void validate(aclrtStream current_stream) const {
+  const char *binding_error(aclrtStream current_stream) const {
     if (current_stream != stream)
-      throw std::invalid_argument("Ascend Add plan requires its original stream");
+      return "Ascend Add plan requires its original stream";
     aclrtContext current = nullptr;
     if (aclrtGetCurrentContext(&current) != ACL_SUCCESS || current != owner)
-      throw std::invalid_argument("Ascend Add plan requires its owning CANN context");
+      return "Ascend Add plan requires its owning CANN context";
+    return nullptr;
   }
 
   aclrtContext owner = nullptr;
@@ -83,9 +84,12 @@ public:
     }
   }
 
+  using Binding::binding_error;
+
   void run(aclrtStream stream, const Tensor &input, const Tensor &other,
            const Tensor &out) const {
-    this->validate(stream);
+    if (const auto *error = binding_error(stream))
+      throw std::invalid_argument(error);
     const bool first = !executor_;
     aclTensor *a = nullptr, *b = nullptr, *y = nullptr;
     if constexpr (!Checked) {

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <type_traits>
+#include <stdexcept>
 
 namespace infini::ops::cambricon {
 namespace {
@@ -47,6 +48,46 @@ template <class T> __mlu_device__ float to_float(T value) {
     return __bfloat162float(value);
   else
     return value;
+}
+
+// Use one FP32 vector pipeline for both storage formats and FP32 itself.
+// Keep unaligned tails in NRAM and store only the live elements.
+template <class T, bool silu>
+__mlu_global__ void sigmoid_dense(const T *input, T *out, std::size_t elements) {
+  if (__is_mpu()) return;
+  constexpr std::size_t tile = 4096;
+  __nram__ T packed[tile];
+  __nram__ float x[tile], y[tile];
+  for (std::size_t start = taskId * tile; start < elements; start += taskDim * tile) {
+    const auto n = elements - start < tile ? elements - start : tile;
+    const auto padded = (n + 63) / 64 * 64;
+    if constexpr (std::is_same_v<T, float>) {
+      if (n != padded) __bang_write_value(x, padded, 0.0f);
+      __memcpy(x, input + start, n * sizeof(T), GDRAM2NRAM);
+    } else {
+      if (n != padded) __bang_write_value(reinterpret_cast<unsigned short *>(packed), padded, 0);
+      __memcpy(packed, input + start, n * sizeof(T), GDRAM2NRAM);
+      if constexpr (std::is_same_v<T, __half>)
+        __bang_half2float(x, reinterpret_cast<half *>(packed), padded);
+      else
+        __bang_bfloat162float(x, packed, padded);
+    }
+    // Use FP32 exp/div rather than the reduced-precision activation table.
+    __bang_mul_scalar(y, x, -1.0f, padded);
+    __bang_exp(y, y, padded);
+    __bang_add_scalar(y, y, 1.0f, padded);
+    __bang_div(y, 1.0f, y, padded);
+    if constexpr (silu) __bang_mul(y, y, x, padded);
+    if constexpr (std::is_same_v<T, float>) {
+      __memcpy(out + start, y, n * sizeof(T), NRAM2GDRAM);
+    } else {
+      if constexpr (std::is_same_v<T, __half>)
+        __bang_float2half_rn(reinterpret_cast<half *>(packed), y, padded);
+      else
+        __bang_float2bfloat16_rn(packed, y, padded);
+      __memcpy(out + start, packed, n * sizeof(T), NRAM2GDRAM);
+    }
+  }
 }
 
 template <class T, bool silu>
@@ -98,10 +139,16 @@ void LaunchSigmoidFamily(cnrtQueue_t queue, cnrtDim3_t grid,
                          UnaryLayout layout) {
   using T = NativeScalarType<Storage>;
   layout = stage_layout(queue, workspace, layout);
-  (void)cnrtGetLastError();
-  sigmoid_family<T, silu><<<grid, cnrtFuncTypeUnion1, queue>>>(
-      static_cast<const T *>(input), static_cast<T *>(out), layout);
-  CNRT_CHECK(cnrtGetLastError());
+  if (const auto prior = cnrtGetLastError(); prior != cnrtSuccess)
+    throw std::runtime_error(cnrtGetErrorStr(prior));
+  if (layout.input_contiguous && layout.out_contiguous)
+    sigmoid_dense<T, silu><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const T *>(input), static_cast<T *>(out), layout.elements);
+  else
+    sigmoid_family<T, silu><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const T *>(input), static_cast<T *>(out), layout);
+  if (const auto status = cnrtGetLastError(); status != cnrtSuccess)
+    throw std::runtime_error(cnrtGetErrorStr(status));
 }
 
 void LaunchWideRelu(cnrtQueue_t queue, cnrtDim3_t grid,

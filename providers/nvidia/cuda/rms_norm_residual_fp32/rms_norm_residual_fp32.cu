@@ -26,9 +26,9 @@ template <class T> __device__ T as_output(float value);
 template <> __device__ float as_output<float>(float value) { return value; }
 template <> __device__ BFloat as_output<BFloat>(float value) { return __float2bfloat16_rn(value); }
 
-template <class Residual, class ResidualOutput>
+template <class Input, class Residual, class ResidualOutput>
 __global__ void rms_norm_residual_fp32_kernel(
-    const BFloat* input, const Residual* residual, const BFloat* weight, BFloat* output,
+    const Input* input, const Residual* residual, const Input* weight, Input* output,
     ResidualOutput* residual_output, std::size_t rows, std::size_t width, float epsilon) {
   using BlockReduce = cub::BlockReduce<float, threads>;
   __shared__ typename BlockReduce::TempStorage reduction;
@@ -50,7 +50,7 @@ __global__ void rms_norm_residual_fp32_kernel(
       // Recompute the FP32 sum so a BF16 residual output never feeds normalization.
       const float sum = as_float(input[index]) + as_float(residual[index]);
       const float normalized = sum * inv_rms;
-      output[index] = as_output<BFloat>(normalized * as_float(weight[column]));
+      output[index] = as_output<Input>(normalized * as_float(weight[column]));
     }
     __syncthreads();
   }
@@ -192,13 +192,25 @@ bool owned_stream(const Context& context) {
 Support supports(const Context& context, const Contract::Args& args, const Contract::Attrs&) {
   if (!owned_stream(context))
     return Support::No("NVIDIA FP32 residual RMSNorm requires an owning device stream");
-  if (args.weight.dtype() != DataType::kBFloat16 || args.input.dtype() != DataType::kBFloat16 ||
+  if (args.weight.dtype() != args.input.dtype() ||
+      (args.input.dtype() != DataType::kBFloat16 && args.input.dtype() != DataType::kFloat32) ||
       args.post_residual || (args.residual.dtype() != DataType::kBFloat16 &&
                               args.residual.dtype() != DataType::kFloat32))
-    return Support::No("NVIDIA residual RMSNorm requires BF16 input and weight, BF16 or FP32 residual, and no post-residual");
+    return Support::No("NVIDIA residual RMSNorm requires matching BF16 or FP32 input and weight, BF16 or FP32 residual, and no post-residual");
   if (args.input.numel() > static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) / sizeof(float))
     return Support::No("NVIDIA FP32 residual RMSNorm exceeds the qualified byte span");
   return Support::Yes();
+}
+
+template <class Input, class Residual, class ResidualOutput>
+void launch_scalar(const Context& context, const Contract::Args& args, float epsilon,
+                   unsigned blocks, std::size_t rows) {
+  rms_norm_residual_fp32_kernel
+      <<<blocks, threads, 0, static_cast<cudaStream_t>(context.stream)>>>(
+      static_cast<const Input*>(args.input.data()), static_cast<const Residual*>(args.residual.data()),
+      static_cast<const Input*>(args.weight.data()), static_cast<Input*>(const_cast<void*>(args.out.data())),
+      static_cast<ResidualOutput*>(const_cast<void*>(args.residual_out.data())),
+      rows, args.input.size(1), epsilon);
 }
 
 template <class Residual, class ResidualOutput>
@@ -218,17 +230,16 @@ void launch(const Context& context, const Contract::Args& args, float epsilon) {
         static_cast<unsigned>(width), epsilon);
     return;
   }
-  rms_norm_residual_fp32_kernel<Residual, ResidualOutput>
-      <<<blocks, threads, 0, static_cast<cudaStream_t>(context.stream)>>>(
-      static_cast<const BFloat*>(args.input.data()), static_cast<const Residual*>(args.residual.data()),
-      static_cast<const BFloat*>(args.weight.data()), static_cast<BFloat*>(const_cast<void*>(args.out.data())),
-      static_cast<ResidualOutput*>(const_cast<void*>(args.residual_out.data())),
-      rows, args.input.size(1), epsilon);
+  launch_scalar<BFloat, Residual, ResidualOutput>(context, args, epsilon, blocks, rows);
 }
 
 template <class Residual>
 void launch_for_output(const Context& context, const Contract::Args& args, float epsilon) {
-  if (args.residual_out.dtype() == DataType::kFloat32)
+  if (args.input.dtype() == DataType::kFloat32) {
+    const auto rows = args.input.size(0);
+    const auto blocks = static_cast<unsigned>(std::min<std::size_t>(rows, max_blocks));
+    launch_scalar<float, Residual, float>(context, args, epsilon, blocks, rows);
+  } else if (args.residual_out.dtype() == DataType::kFloat32)
     launch<Residual, float>(context, args, epsilon);
   else
     launch<Residual, BFloat>(context, args, epsilon);

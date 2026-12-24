@@ -2,8 +2,15 @@
 
 #include "qualification.h"
 #include "submission.h"
+#include "../../../common/cuda_style/copy/inline.cuh"
+#include "../../../common/cuda_style/copy/rows.cuh"
 
+// DTK's CUDA frontend cannot also include HIP headers.
+extern "C" int hipStreamGetDevice(void *, int *);
+
+#include <algorithm>
 #include <memory>
+#include <type_traits>
 #include <stdexcept>
 #include <string>
 
@@ -26,6 +33,38 @@ private:
   hygon::CopySubmission submission_;
 };
 
+// Neither fast path owns device metadata or retains the caller's addresses.
+template <class Layout>
+class LayoutPlan final : public sdk::Implementation<Contract> {
+  Layout layout_;
+
+  template <class Word>
+  void submit(cudaStream_t stream, const Contract::Args &args) const {
+    if constexpr (std::is_same_v<Layout, movement::CopyRows>) {
+      const unsigned x = std::min<std::size_t>(256, layout_.width);
+      cuda_style::launch_copy_rows<Word>(layout_, dim3(x, 256 / x), stream, args.input, args.out);
+    } else {
+      cuda_style::inline_copy::launch<Word>(layout_, stream, args.input, args.out);
+    }
+  }
+
+public:
+  explicit LayoutPlan(Layout layout) : layout_(layout) {}
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    if (args.input.data() == args.out.data()) return; // Only exact alias passes the rule.
+    const auto check = [] {
+      const auto status = cudaGetLastError();
+      if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+    };
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    check();
+    if (args.input.element_size() == 8) submit<std::uint64_t>(stream, args);
+    else if (args.input.element_size() == 4) submit<std::uint32_t>(stream, args);
+    else submit<std::uint16_t>(stream, args);
+    check();
+  }
+};
+
 void register_copy(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.copy.0:") + Contract::hash;
   registry.add<Contract>({
@@ -34,14 +73,26 @@ void register_copy(sdk::Registry &registry) {
         int current = -1;
         if (Backend::GetDevice(&current) != Backend::kSuccess)
           current = -1;
+        int owner = -1;
+        if (context.stream && (hipStreamGetDevice(context.stream, &owner) != 0 || owner != current))
+          return Support::No("DTK Copy requires a stream on the active device");
         return hygon::qualify_copy(context, args, current);
       },
-      [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
+          -> std::unique_ptr<sdk::Kernel<Contract>> {
         cudaDeviceProp properties{};
         if (cudaGetDeviceProperties(&properties, context.device.index()) != cudaSuccess)
           throw std::invalid_argument("Hygon Copy requires valid device launch limits");
         hygon::require_copy_launch_limits(args.out.numel(), properties.maxThreadsPerBlock,
                                           properties.maxGridSize[0]);
+        if (properties.maxThreadsPerBlock >= 256) {
+          if (auto rows = movement::copy_rows(args.input, args.out);
+              rows && rows->rows <= static_cast<std::size_t>(properties.maxGridSize[1]) &&
+              properties.maxThreadsDim[1] >= 256)
+            return std::make_unique<LayoutPlan<movement::CopyRows>>(*rows);
+          if (auto layout = movement::inline_copy_layout(args.input, args.out))
+            return std::make_unique<LayoutPlan<movement::InlineCopyLayout>>(*layout);
+        }
         return std::make_unique<CopyPlan>(args);
       },
       device});

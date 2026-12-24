@@ -31,6 +31,7 @@
 #endif
 #endif
 
+#include <algorithm>
 #include <iostream>
 #include <optional>
 #include <sstream>
@@ -96,6 +97,37 @@ void run_modern(Plan plan, Context context, const Args &first_args,
 #endif
 
 #if !defined(TEST_MODERN_KV_ONLY) && !defined(TEST_MODERN_EMBEDDING_ONLY) && !defined(TEST_MODERN_TRIANGULAR_ONLY) && !defined(TEST_MODERN_ROTARY_ONLY) && !defined(TEST_MODERN_SILU_AND_MUL_ONLY)
+#ifndef TEST_FIXED_SDK
+// Rebind independent outputs while every command borrows the same scratch.
+// A synchronous write outside the bound queue can corrupt the previous fill.
+void verify_fill_order(Context ctx, DataType dtype) {
+  constexpr std::size_t repeats = 64, spacing = 32;
+  Buffer results(2 * repeats * spacing * sizeof(std::uint64_t));
+  Queue queue;
+  ctx.stream = queue.value;
+  auto at = [&](std::size_t i) {
+    return Tensor(static_cast<std::uint64_t *>(results.data) + i * spacing, {1},
+                  dtype, ctx.device);
+  };
+  const double x = dtype == DataType::kInt64 ? -1.0 : 0x1p63;
+  const auto expected = dtype == DataType::kInt64 ? UINT64_MAX : UINT64_C(1) << 63;
+  auto first = functional::prepare_fill_args(ctx, {at(0)}, {x});
+  auto second = functional::prepare_fill_args(ctx, {at(1)}, {37.0});
+  Buffer workspace(std::max(first.workspace_size_in_bytes(), second.workspace_size_in_bytes()));
+  ctx.workspace = workspace.data;
+  ctx.workspace_size_in_bytes = workspace.bytes;
+  for (std::size_t i = 0; i < repeats; ++i) {
+    first.call(ctx, {at(2 * i)});
+    second.call(ctx, {at(2 * i + 1)});
+  }
+  check(cnrtQueueSync(queue.value));
+  const auto values = results.get<std::uint64_t>();
+  for (std::size_t i = 0; i < repeats; ++i)
+    require(values[2 * i * spacing] == expected && values[(2 * i + 1) * spacing] == 37,
+            "64-bit Fill lost high bits or overwrote a previous queued scalar");
+}
+#endif
+
 template <class Word>
 void run_fill(const std::string &mode, DataType dtype, std::istream &source) {
   int device_scalar;
@@ -121,6 +153,8 @@ void run_fill(const std::string &mode, DataType dtype, std::istream &source) {
       run_modern(functional::prepare_fill_from_tensor_args(ctx, {value.a, out.a}, {}),
                  ctx, Args{value.a, out.a}, Args{value.b, out.b}, "pilot.cambricon.fill.0:", record);
     } else {
+      if (dtype == DataType::kInt64 || dtype == DataType::kUInt64)
+        verify_fill_order(ctx, dtype);
       using Args = contracts::Fill::Args;
       require(bool(functional::can_prepare_fill(ctx, {out.a}, {literal})),
               "modern host-scalar Fill rejected");

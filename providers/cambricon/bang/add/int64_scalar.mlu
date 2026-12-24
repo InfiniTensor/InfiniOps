@@ -5,6 +5,28 @@
 
 namespace {
 constexpr int tile = 512;
+
+// Keep the high half independent of CNCC's restricted 64-bit arithmetic.
+__mlu_global__ void mapped_int64(const unsigned *a, const unsigned *b, unsigned *out,
+                                 int count, infini::ops::AddMapping mapping) {
+  for (int i = taskId; i < count; i += taskDim) {
+    std::ptrdiff_t left = 0, right = 0, dst = 0;
+    auto flat = static_cast<std::size_t>(i);
+    for (int d = mapping.rank - 1; d >= 0; --d) {
+      const auto index = static_cast<std::ptrdiff_t>(flat % mapping.shape[d]);
+      flat /= mapping.shape[d];
+      left += index * mapping.input[d];
+      right += index * mapping.other[d];
+      dst += index * mapping.out[d];
+    }
+    const auto x = a[2 * left], y = b[2 * right];
+    const auto low = x + y;
+    const auto high = a[2 * left + 1] + b[2 * right + 1] + (low < x);
+    out[2 * dst] = low;
+    out[2 * dst + 1] = high;
+  }
+}
+
 __mlu_global__ void add_int64(const unsigned *a, const unsigned *b, unsigned *out,
                               int count, bool left_scalar, bool right_scalar) {
   __nram__ unsigned x[tile*2], y[tile*2], result[tile*2];
@@ -23,6 +45,18 @@ __mlu_global__ void add_int64(const unsigned *a, const unsigned *b, unsigned *ou
   }
 }
 }
+void launch_cambricon_add_int64_mapped(const void *a, const void *b, void *out,
+                                       int count, const infini::ops::AddMapping &mapping,
+                                       cnrtQueue_t queue) {
+  if (const auto prior = cnrtGetLastError(); prior != cnrtSuccess)
+    throw std::runtime_error(cnrtGetErrorStr(prior));
+  const cnrtDim3_t dim{16, 1, 1};
+  mapped_int64<<<dim, cnrtFuncTypeBlock, queue>>>(static_cast<const unsigned *>(a),
+      static_cast<const unsigned *>(b), static_cast<unsigned *>(out), count, mapping);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon mapped int64 add launch failed");
+}
+
 void launch_cambricon_add_int64(const void *a, const void *b, void *out,
                                 int count, bool left_scalar, bool right_scalar, cnrtQueue_t queue) {
   const cnrtDim3_t dim = {count <= tile ? 1u : 16u, 1, 1};

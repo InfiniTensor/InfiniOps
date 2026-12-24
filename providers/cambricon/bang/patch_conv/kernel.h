@@ -1,7 +1,7 @@
 #pragma once
 #include <cnrt.h>
 namespace infini::ops::cambricon {
-struct PatchLayout { int images, channels, pixels, patch_width, rows; };
+struct PatchLayout { int images, channels, pixels, patch_width, patch_height, patch_rows, inputs; };
 void launch_patch_conv(const void *, const void *, const void *, void *, PatchLayout, cnrtQueue_t);
 }
 namespace infini::ops::cambricon {

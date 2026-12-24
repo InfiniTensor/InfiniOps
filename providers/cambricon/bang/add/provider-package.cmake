@@ -19,7 +19,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_add_kernel add
 infiniops_add_cambricon_bang_kernel(infiniops_cambricon_add_int64_scalar_kernel add_int64_scalar
   "${CMAKE_CURRENT_LIST_DIR}" "${_cam_add_dir}" USES_SOURCE_HEADERS
   SOURCE "${CMAKE_CURRENT_LIST_DIR}/int64_scalar.mlu" OBJECT_NAME int64_scalar.o
-  "${CMAKE_CURRENT_LIST_DIR}/int64_scalar.h")
+  "${CMAKE_CURRENT_LIST_DIR}/int64_scalar.h" "${CMAKE_CURRENT_LIST_DIR}/launch.h")
 infiniops_add_provider_package(NAME cambricon_bang_add ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS arithmetic/add
   SOURCES add.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_add_dir}" "${_cam_add_cnnl_headers}"

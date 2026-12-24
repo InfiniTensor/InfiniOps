@@ -19,6 +19,36 @@
       "self": [{"shape": [3], "values": [1, -2, 0], "expected": [0, 2, 8]}],
       "other": [{"shape": [3], "values": [-1, 4, 8]}],
       "attributes": {}
+    },
+    {
+      "name": "single_rounding_cancellation",
+      "self": [
+        {
+          "shape": [
+            1
+          ],
+          "values": [
+            -16777216
+          ],
+          "expected": [
+            -0.25
+          ],
+          "atol": 0
+        }
+      ],
+      "other": [
+        {
+          "shape": [
+            1
+          ],
+          "values": [
+            16775168
+          ]
+        }
+      ],
+      "attributes": {
+        "alpha": 1.0001220703125
+      }
     }
   ]
 }

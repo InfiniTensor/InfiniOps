@@ -46,6 +46,7 @@ void register_mask(sdk::Registry &registry, const char *id) {
          return std::make_unique<MaskPlan<Contract, Upper>>(args, attrs);
        },
        device});
+  registry.set_default<Contract>(device, id);
 }
 
 void register_masks(sdk::Registry &registry) {

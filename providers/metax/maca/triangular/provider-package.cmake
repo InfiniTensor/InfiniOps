@@ -13,6 +13,7 @@ foreach(_header metadata.h device_kernel.cuh)
 endforeach()
 infiniops_add_provider_package(NAME metax_maca_triangular ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS movement/triu movement/tril
+  PRIVATE_HEADERS submission.h ../../../common/triangular/device_kernel.cuh ../../../common/triangular/metadata.h
   SOURCES triangular.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_triangular_common}"
   LINK_LIBRARIES InfiniRT::BackendRuntime)

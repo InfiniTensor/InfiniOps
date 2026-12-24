@@ -20,6 +20,66 @@
       "input": {"shape": [2, 4], "dtype": "float32", "values": [1, 0, 2, -3, -1, 0.5, 2, 3]},
       "out": {"shape": [2, 2], "dtype": "float32", "values": [-37, -37, -37, -37], "expected": [1.4621171951293945, 0, -0.5378828644752502, 0.9336889982223511], "atol": 0.000001},
       "attributes": {}
+    },
+    {
+      "name": "bf16_aligned_row_intermediate_round",
+      "input": {
+        "shape": [
+          1,
+          512
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 512,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              0.5
+            ],
+            [
+              255,
+              0.5
+            ],
+            [
+              256,
+              3
+            ],
+            [
+              511,
+              3
+            ]
+          ]
+        }
+      },
+      "out": {
+        "shape": [
+          1,
+          256
+        ],
+        "dtype": "bfloat16",
+        "values": {
+          "count": 256,
+          "fill": -37,
+          "updates": []
+        },
+        "expected": {
+          "count": 256,
+          "fill": 0,
+          "updates": [
+            [
+              0,
+              0.9296875
+            ],
+            [
+              255,
+              0.9296875
+            ]
+          ]
+        },
+        "atol": 0
+      },
+      "attributes": {}
     }
   ]
 }

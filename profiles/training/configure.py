@@ -23,7 +23,7 @@ def platform_options(target, inputs, env):
                        INFINIOPS_CUDNN_ROOT=env["CUDNN_ROOT"])
         packages = ["nvidia/cuda/gelu", "nvidia/cuda/gelu_backward",
                     "nvidia/cuda/layer_norm_training", "nvidia/cuda/gated_delta_rule", "nvidia/cuda/sub_integer",
-                    "nvidia/cuda/stable_sort", "nvidia/cuda/mask_indices",
+                    "nvidia/cuda/mul_integer", "nvidia/cuda/stable_sort", "nvidia/cuda/mask_indices",
                     "nvidia/cuda/mask_predicates", "nvidia/cuda/sigmoid",
                     "nvidia/cuda/gate_training",
                     "nvidia/cuda/floor_divide_integer_scalar"]
@@ -39,8 +39,9 @@ def platform_options(target, inputs, env):
         if not mcdnn.samefile(env["MACA_PATH"]):
             raise ValueError("mcdnn-root does not point to MACA_PATH")
         packages = ["metax/maca/gelu_backward", "metax/maca/layer_norm_training",
-                    "metax/maca/sub_integer", "metax/maca/stable_sort", "metax/maca/mask_indices",
-                    "metax/maca/mask_predicates", "metax/maca/gate_training",
+                    "metax/maca/sub_integer", "metax/maca/mul_integer",
+                    "metax/maca/stable_sort", "metax/maca/mask_indices",
+                    "metax/maca/mask_predicates", "metax/maca/triangular", "metax/maca/gate_training",
                     "metax/maca/vocab_cross_entropy",
                     "metax/maca/floor_divide_integer_scalar",
                     "metax/maca/gated_delta_rule", "metax/maca/cast_accumulate"]
@@ -81,7 +82,11 @@ def main():
     parser.add_argument("--prefix", type=Path, default=Path("sdk-ops"))
     parser.add_argument("--with-flash-attention", action="store_true",
                         help="Build the NVIDIA FlashAttention inference and fused Add/RMSNorm packages")
+    parser.add_argument("--with-flash-backward", action="store_true",
+                        help="Also build NVIDIA packed variable-length backward kernels")
     args = parser.parse_args()
+    if args.with_flash_backward:
+        args.with_flash_attention = True
     if args.with_flash_attention and args.target != "nvidia":
         parser.error("--with-flash-attention selects NVIDIA provider packages")
     rt = args.rt.resolve(strict=True)
@@ -89,6 +94,8 @@ def main():
     options, packages, preload = platform_options(args.target, args.inputs.resolve(), env)
     if args.with_flash_attention:
         options["FETCHCONTENT_FULLY_DISCONNECTED"] = "OFF"
+        if args.with_flash_backward:
+            options["INFINIOPS_NVIDIA_FLASH_TRAINING"] = "ON"
         packages.extend(["nvidia/flashattention/attention", "nvidia/cuda/fused_add_rms_norm"])
     contracts = SOURCE / "contracts"
     options.update(

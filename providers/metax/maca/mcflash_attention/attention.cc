@@ -72,8 +72,8 @@ bool dense_aligned(const infini::ops::Tensor &t, std::size_t alignment) {
 bool training_qkv(const infini::ops::Tensor &q, const infini::ops::Tensor &k,
                   const infini::ops::Tensor &v) {
   const auto by_head = [](const infini::ops::Tensor &t) {
-    return t.stride(2)==1 && t.stride(0)==128 &&
-         t.stride(1)==std::ptrdiff_t(t.size(0)*128) &&
+    return t.stride(2)==1 && t.stride(0)==std::ptrdiff_t(t.size(2)) &&
+         t.stride(1)==std::ptrdiff_t(t.size(0)*t.size(2)) &&
          reinterpret_cast<std::uintptr_t>(t.data())%16==0;
   };
   if (dense_aligned(q,16) && dense_aligned(k,16)) return dense_aligned(v,16);
@@ -82,14 +82,16 @@ bool training_qkv(const infini::ops::Tensor &q, const infini::ops::Tensor &k,
 
 template<class Args, class Attrs>
 bool trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
-  const auto length = a.q.size(0);
-  const float scale = static_cast<float>(at.softmax_scale.value_or(1.0 / std::sqrt(128.0)));
-  return length >= 2 && length <= 1536 && a.k.size(0) == length &&
+  const auto length = a.q.size(0), heads = a.q.size(1), width = a.q.size(2);
+  const float scale = static_cast<float>(at.softmax_scale.value_or(1.0 / std::sqrt(double(width))));
+  const auto keys = a.k.size(0);
+  // Rectangular causal masks need verified bottom-right alignment in both vendor calls.
+  return length >= 2 && length <= 1536 && keys >= 2 && keys <= 1536 &&
+         (!at.causal || keys == length) &&
          a.cu_seqlens_q.size(0) == 2 && a.cu_seqlens_k.size(0) == 2 &&
          static_cast<std::size_t>(at.max_seqlen_q) == length &&
-         static_cast<std::size_t>(at.max_seqlen_k) == length &&
-         a.q.size(1) == 32 && (a.k.size(1) == 32 || a.k.size(1) == 8) &&
-         a.q.size(2) == 128 && a.q.dtype() == DataType::kBFloat16 &&
+         static_cast<std::size_t>(at.max_seqlen_k) == keys &&
+         heads <= 32 && (width == 64 || width == 128) && a.q.dtype() == DataType::kBFloat16 &&
          at.window_size.size() == 2 && at.window_size[0] == -1 && at.window_size[1] == -1 &&
          scale > 0 && std::isfinite(scale) && training_qkv(a.q,a.k,a.v) &&
          dense_aligned(a.out,16) &&
@@ -99,7 +101,7 @@ bool trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
 
 struct TrainingWorkspace {
   std::size_t rounded, lse_bytes, lse_region, d, accumulation, dk, dv, bytes;
-  TrainingWorkspace(std::size_t t, std::size_t heads, std::size_t width, bool grouped) {
+  TrainingWorkspace(std::size_t t, std::size_t keys, std::size_t heads, std::size_t width, bool grouped) {
     // Sizes are bounded by trainable(). Reserve aligned padded rows for the
     // vendor's vector accesses, and copy only logical LSE elements.
     rounded = (t+127)/128*128;
@@ -108,7 +110,7 @@ struct TrainingWorkspace {
     d = lse_region;
     accumulation = d + lse_region;
     dk = accumulation + align_workspace((rounded+128)*heads*width*sizeof(float));
-    const auto expanded = grouped ? align_workspace(t*heads*width*sizeof(std::uint16_t)) : 0;
+    const auto expanded = grouped ? align_workspace(keys*heads*width*sizeof(std::uint16_t)) : 0;
     dv = dk + expanded;
     bytes = dv + expanded + workspace_alignment - 1;
   }
@@ -227,7 +229,7 @@ class VarlenPlan final : public sdk::Implementation<Contract> {
   std::size_t bytes_;
 public:
   explicit VarlenPlan(const Contract::Args &args) : bytes_(args.softmax_lse
-      ? TrainingWorkspace(args.q.size(0), args.q.size(1), args.q.size(2), false).lse_region + workspace_alignment - 1
+      ? TrainingWorkspace(args.q.size(0), args.k.size(0), args.q.size(1), args.q.size(2), false).lse_region + workspace_alignment - 1
       : args.q.size(0) * args.q.size(1) * sizeof(float)) {}
   std::size_t workspace_size_in_bytes() const override { return bytes_; }
   bool capture_safe() const override { return false; }
@@ -334,7 +336,7 @@ class TrainingBackwardPlan final : public sdk::Implementation<Backward> {
   TrainingWorkspace w_;
 public:
   explicit TrainingBackwardPlan(const Backward::Args &a)
-      : w_(a.q.size(0), a.q.size(1), a.q.size(2), a.q.size(1) != a.k.size(1)) {}
+      : w_(a.q.size(0), a.k.size(0), a.q.size(1), a.q.size(2), a.q.size(1) != a.k.size(1)) {}
   std::size_t workspace_size_in_bytes() const override { return w_.bytes; }
   bool capture_safe() const override { return false; }
 
@@ -344,6 +346,7 @@ public:
     auto *scratch = checked_workspace(ctx, w_.bytes, {&a.q,&a.k,&a.v,&a.cu_seqlens_q,&a.cu_seqlens_k,
         &a.out,&a.softmax_lse,&a.grad_out,&a.dq,&a.dk,&a.dv});
     const int t=int(a.q.size(0)), h=int(a.q.size(1)), hk=int(a.k.size(1)), dim=int(a.q.size(2));
+    const int keys = int(a.k.size(0));
     const int rounded=int(w_.rounded);
     auto stream=static_cast<mcStream_t>(ctx.stream);
     auto owned = [&](Tensor_t t) { owner_.retain(t); return t; };
@@ -355,22 +358,22 @@ public:
     const auto accum = owned(make_contiguous_tensor4d(scratch+w_.accumulation, MCFLASHATTN_DATATYPE_FP32,
                                                        1, rounded, h, dim));
     const auto dk = h==hk ? owner_.tensor(a.dk) : owned(make_contiguous_tensor3d(
-        scratch+w_.dk, MCFLASHATTN_DATATYPE_BF16, t, h, dim));
+        scratch+w_.dk, MCFLASHATTN_DATATYPE_BF16, keys, h, dim));
     const auto dv = h==hk ? owner_.tensor(a.dv) : owned(make_contiguous_tensor3d(
-        scratch+w_.dv, MCFLASHATTN_DATATYPE_BF16, t, h, dim));
+        scratch+w_.dv, MCFLASHATTN_DATATYPE_BF16, keys, h, dim));
     const float scale = static_cast<float>(at.softmax_scale.value_or(1.0/std::sqrt(double(dim))));
     training_check(mcMemsetAsync(scratch+w_.accumulation,0,w_.dk-w_.accumulation,stream),
                    "MetaX attention dQ accumulator initialization");
     training_check(mcMemcpyAsync(scratch,a.softmax_lse.data(),w_.lse_bytes,mcMemcpyDeviceToDevice,stream),
                    "MetaX attention saved LSE staging");
-    auto status=mha_varlen_bwd(1,t,h,t,hk,dim,dout,q,k,v,out,ds,lse,dq,dk,dv,accum,cuq,cuk,nullptr,
-                               nullptr,t,t,0,scale,at.causal,-1,-1,false,stream,nullptr);
+    auto status=mha_varlen_bwd(1,t,h,keys,hk,dim,dout,q,k,v,out,ds,lse,dq,dk,dv,accum,cuq,cuk,nullptr,
+                               nullptr,t,keys,0,scale,at.causal,-1,-1,false,stream,nullptr);
     owner_.submitted(stream);
     if (status != MCFLASHATTN_STATUS_SUCCESS)
       throw std::runtime_error("MetaX mha_varlen_bwd failed: " + std::to_string(int(status)));
     if (h!=hk) {
       using B = __maca_bfloat16;
-      const int elements = t*hk*dim;
+      const int elements = keys*hk*dim;
       collapse_groups<<<(elements+255)/256,256,0,stream>>>(
           reinterpret_cast<const B *>(scratch+w_.dk),reinterpret_cast<const B *>(scratch+w_.dv),
           static_cast<B *>(const_cast<void *>(a.dk.data())),static_cast<B *>(const_cast<void *>(a.dv.data())),

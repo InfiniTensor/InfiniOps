@@ -13,6 +13,7 @@ if(NOT IS_ABSOLUTE "${INFINIOPS_ASCEND_ATB_CANN}" OR
   message(FATAL_ERROR "ATB CPU-control attention needs absolute matching CANN and ATB SDK paths")
 endif()
 infiniops_add_provider_package(NAME ascend_atb_paged_decode_cpu_control ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../../../common/checked_create.h
   REQUIRES_CONTRACTS attention/attention_paged_decode_cpu_control
   LANGUAGES CXX SOURCES paged_decode_cpu_control.cc
   INCLUDE_DIRS "${INFINIOPS_ASCEND_ATB_CANN}/include" "${INFINIOPS_ASCEND_ATB_ROOT}/include"

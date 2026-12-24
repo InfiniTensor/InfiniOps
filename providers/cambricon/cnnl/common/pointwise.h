@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime.h"
+#include <infini/ops/rules/unary_pointwise_v1.h>
 
 #include <algorithm>
 #include <array>
@@ -36,7 +37,7 @@ inline std::size_t represented_extent(const Tensor &tensor, std::size_t axis_fro
 }
 
 inline bool can_use_pointwise(const Context &ctx, const Tensor &a, const Tensor &b,
-                              const Tensor &out) {
+                              const Tensor &out, bool allow_pitched = false) {
   const auto dtype = out.dtype();
   if (!ctx.stream || !out.numel() || out.numel() > INT_MAX || out.ndim() > CNNL_DIM_MAX ||
       !out.IsContiguous() || a.ndim() > out.ndim() || b.ndim() > out.ndim() ||
@@ -47,9 +48,17 @@ inline bool can_use_pointwise(const Context &ctx, const Tensor &a, const Tensor 
     if (represented_extent(a, axis) != extent && represented_extent(b, axis) != extent)
       return false;
   }
+  const auto supported_input = [allow_pitched](const Tensor &t) {
+    if (is_dense_broadcast(t)) return true;
+    // A packed projection can expose a contiguous inner slice with a row pitch.
+    std::size_t span = 0;
+    return allow_pitched && t.ndim() >= 2 && t.stride(t.ndim() - 1) == 1 &&
+           rules::unary_detail::byte_span(t, span) && span <= INT_MAX &&
+           rules::unary_detail::nonoverlapping(t);
+  };
   int current = -1;
   return cnrtGetDevice(&current) == cnrtSuccess && current == ctx.device.index() &&
-         is_dense_broadcast(a) && is_dense_broadcast(b);
+         supported_input(a) && supported_input(b);
 }
 
 struct OpTensorDeleter {

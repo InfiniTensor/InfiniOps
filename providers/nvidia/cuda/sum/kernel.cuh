@@ -37,6 +37,13 @@ __device__ inline __nv_bfloat16 FromFloat<__nv_bfloat16>(float value) {
   return __float2bfloat16_rn(value);
 }
 
+#ifndef INFINIOPS_NVIDIA_SUM_FROZEN_PROFILE
+template <typename T> struct SumConversion {
+  static __device__ float load(T value) { return ToFloat(value); }
+  static __device__ T store(float value) { return FromFloat<T>(value); }
+};
+#endif
+
 template <typename T>
 __global__ void SumKernel(const T* input, T* out, Layout layout,
                           std::size_t output_count) {

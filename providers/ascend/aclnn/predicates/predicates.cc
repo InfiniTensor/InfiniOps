@@ -33,25 +33,58 @@ bool broadcast_dense(const Tensor &x) {
   return true;
 }
 
-AclTensorCache descriptor(const Tensor &x) {
-  std::vector<int64_t> shape(x.shape().begin(), x.shape().end());
-  for (size_t i = 0; i < shape.size(); ++i)
-    if (shape[i] > 1 && !x.strides()[i]) shape[i] = 1;
-  auto dtype = x.dtype() == DataType::kBool ? ACL_BOOL : ToAclDtype(x.dtype());
-  return AclTensorCache(std::move(shape), dtype, nullptr);
-}
+// Keep logical extents even when every input expands along the same axis.
+// The pinned Tensor cache maps numeric types but has no Bool dtype mapping.
+class Descriptor {
+  struct Release {
+    void operator()(aclTensor *tensor) const {
+      if (IsAclRuntimeAlive()) aclDestroyTensor(tensor);
+    }
+  };
+  AclTensorCache cache_;
+  std::unique_ptr<aclTensor, Release> expanded_bool_;
+
+public:
+  Descriptor() = default;
+  explicit Descriptor(const Tensor &x) {
+    if (x.dtype() != DataType::kBool)
+      cache_ = AclTensorCache(x);
+    else if (x.IsContiguous())
+      cache_ = AclTensorCache({x.shape().begin(), x.shape().end()}, ACL_BOOL, nullptr);
+  }
+
+  aclTensor *get(const Tensor &x) {
+    if (x.dtype() != DataType::kBool || x.IsContiguous())
+      return bind(cache_, x);
+    auto *data = const_cast<void *>(x.data());
+    if (expanded_bool_) {
+      check(aclSetRawTensorAddr(expanded_bool_.get(), data), "Ascend expanded Bool rebind");
+    } else {
+      std::vector<int64_t> shape(x.shape().begin(), x.shape().end());
+      std::vector<int64_t> strides(x.strides().begin(), x.strides().end());
+      int64_t storage = 1;
+      for (size_t i = 0; i < shape.size(); ++i)
+        if (strides[i]) storage *= shape[i];  // packed span checked by broadcast_dense
+      expanded_bool_.reset(aclCreateTensor(shape.data(), shape.size(), ACL_BOOL,
+          strides.data(), 0, ACL_FORMAT_ND, &storage, 1, data));
+      if (!expanded_bool_)
+        throw std::runtime_error("Ascend could not bind an expanded Bool descriptor");
+    }
+    return expanded_bool_.get();
+  }
+};
 
 template <class C> class Plan final : public sdk::Implementation<C> {
-  AclTensorCache x_, y_, z_, mask_;
+  Descriptor x_, y_, z_, mask_;
 public:
   explicit Plan(const typename C::Args &a)
-      : x_(descriptor(a.input)), y_(descriptor(a.other)), z_(descriptor(a.out)) {
-    if constexpr (std::is_same_v<C, Where>) mask_ = descriptor(a.mask);
+      : x_(a.input), y_(a.other), z_(a.out) {
+    if constexpr (std::is_same_v<C, Where>) mask_ = Descriptor(a.mask);
   }
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const typename C::Args &a, const typename C::Attrs &) override {
     if (!a.out.numel()) return;
-    auto *x = bind(x_, a.input), *y = bind(y_, a.other), *z = bind(z_, a.out);
+    auto *x = x_.get(a.input), *y = y_.get(a.other), *z = z_.get(a.out);
     auto stream = static_cast<aclrtStream>(ctx.stream);
     uint64_t bytes = 0;
     aclOpExecutor *exec = nullptr;
@@ -61,7 +94,7 @@ public:
       check(launch(scratch.buf, bytes, exec, stream), name);
     };
     if constexpr (std::is_same_v<C, Where>) {
-      check(aclnnSWhereGetWorkspaceSize(bind(mask_, a.mask), x, y, z, &bytes, &exec),
+      check(aclnnSWhereGetWorkspaceSize(mask_.get(a.mask), x, y, z, &bytes, &exec),
             "Ascend WhereTensor query");
       submit(aclnnSWhere, "Ascend WhereTensor");
     } else if constexpr (std::is_same_v<C, Le>) {

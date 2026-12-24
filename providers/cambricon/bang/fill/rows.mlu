@@ -1,6 +1,39 @@
 #include "../common/rows.mlu.h"
 #include "native/cambricon/ops/fill/kernel.mlu"
 
+namespace infini::ops {
+// Pass both integer types as their raw bits. A host write to reusable scratch
+// would race a previous consumer on this queue. Only the layout needs staging.
+// CNCC can truncate 64-bit scalar arguments to 48 bits on MLU590.
+// Keep both words independent, including the sign bits of negative values.
+struct FillWords { std::uint32_t low, high; };
+static_assert(sizeof(FillWords) == sizeof(std::uint64_t));
+
+void FillHost64(void *workspace, cnrtQueue_t queue, cnrtDim3_t grid,
+                std::uint64_t value, void *out, const std::size_t *shape,
+                const std::ptrdiff_t *strides, std::size_t elements, int rank,
+                bool contiguous) {
+  cambricon::check_row_launch();
+  std::size_t *dims = nullptr;
+  std::ptrdiff_t *steps = nullptr;
+  if (!contiguous && rank) {
+    dims = reinterpret_cast<std::size_t *>(static_cast<std::uint64_t *>(workspace) + 1);
+    steps = reinterpret_cast<std::ptrdiff_t *>(dims + rank);
+    if (cnrtMemcpyAsync(dims, const_cast<std::size_t *>(shape), rank * sizeof(*dims),
+                        queue, cnrtMemcpyHostToDev) != cnrtSuccess ||
+        cnrtMemcpyAsync(steps, const_cast<std::ptrdiff_t *>(strides), rank * sizeof(*steps),
+                        queue, cnrtMemcpyHostToDev) != cnrtSuccess)
+      throw std::runtime_error("Cambricon Fill could not upload output layout");
+  }
+  const FillWords words{static_cast<std::uint32_t>(value),
+                        static_cast<std::uint32_t>(value >> 32)};
+  FillKernel<FillWords><<<grid, cnrtFuncTypeUnion1, queue>>>(
+      nullptr, words, static_cast<FillWords *>(out), dims, steps,
+      elements, rank, contiguous);
+  cambricon::check_row_launch();
+}
+} // namespace infini::ops
+
 namespace infini::ops::cambricon {
 template <class T> struct FillRows {
   const T *device;

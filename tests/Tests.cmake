@@ -49,6 +49,19 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/relu/overlap.h")
   target_link_libraries(infiniops_relu_overlap PRIVATE InfiniRT::infinirt)
   add_test(NAME relu_overlap_rebinding COMMAND infiniops_relu_overlap)
 endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/gated_delta_workspace.h"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/contracts/sequence/gated_delta_rule_backward.json")
+  set(_gdr_test "${CMAKE_CURRENT_BINARY_DIR}/test-gdr/infini/ops/contracts")
+  add_custom_command(OUTPUT "${_gdr_test}/gated_delta_rule_backward.h"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/generate_contracts.py"
+      --contract "${PROJECT_SOURCE_DIR}/contracts/sequence/gated_delta_rule_backward.json" --output "${_gdr_test}"
+    DEPENDS contracts/sequence/gated_delta_rule_backward.json tools/generate_contracts.py
+      tools/device_catalog.py tools/device_catalog.json VERBATIM)
+  add_executable(infiniops_gdr_workspace tests/test_gated_delta_workspace.cc "${_gdr_test}/gated_delta_rule_backward.h")
+  target_include_directories(infiniops_gdr_workspace PRIVATE providers "${CMAKE_CURRENT_BINARY_DIR}/test-gdr")
+  target_link_libraries(infiniops_gdr_workspace PRIVATE InfiniOps::infiniops)
+  add_test(NAME gated_delta_workspace COMMAND infiniops_gdr_workspace)
+endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/weak_resource_cache.h")
   add_executable(infiniops_weak_resource_cache tests/test_weak_resource_cache.cc)
   target_compile_features(infiniops_weak_resource_cache PRIVATE cxx_std_17)

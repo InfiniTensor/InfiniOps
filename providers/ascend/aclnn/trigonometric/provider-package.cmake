@@ -16,6 +16,7 @@ set(_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_TRIG_PINNED_OPS}/src" "${_native}")
 infiniops_ascend_aclnn_libraries(_libraries "${INFINIOPS_ASCEND_TRIG_CANN}")
 infiniops_add_provider_package(NAME ascend_aclnn_trigonometric ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/first_query_guard.h ../common/launch.h ../common/status.h
   REQUIRES_CONTRACTS arithmetic/sin arithmetic/cos SOURCES trigonometric.cc LANGUAGES CXX
   INCLUDE_DIRS "${_native}" "${INFINIOPS_ASCEND_TRIG_CANN}/include"
     "${INFINIOPS_ASCEND_TRIG_CANN}/include/aclnn" "${INFINIOPS_ASCEND_TRIG_CANN}/include/aclnnop"

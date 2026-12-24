@@ -13,6 +13,10 @@ using namespace infini::ops;
 using Contract = contracts::Add;
 constexpr auto device = Device::Type::kCambricon;
 
+bool linear_or_scalar(const Tensor &t, const Tensor &out) {
+  return t.IsContiguous() && (t.numel() == 1 || t.numel() == out.numel());
+}
+
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
   if (context.device.type() != device)
     return Support::No("wrong provider device");
@@ -25,13 +29,19 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   case DataType::kInt64:
     if (!context.stream)
       return Support::No("Cambricon int64 Add requires a valid queue");
-    if (attrs.alpha == 1.0 && args.out.numel() <= 0x0fffffffu &&
-        (args.input.numel() == 1 || args.input.numel() == args.out.numel()) &&
-        (args.other.numel() == 1 || args.other.numel() == args.out.numel()) &&
-        args.input.IsContiguous() && args.other.IsContiguous() &&
-        args.out.IsContiguous())
+    if (args.out.numel()) {
+      for (const auto *t : {&args.input, &args.other, &args.out}) {
+        std::size_t bytes = 0;
+        if (!rules::unary_detail::byte_span(*t, bytes) || bytes > 0x7fffffffu)
+          return Support::No("Cambricon int64 Add requires int32 byte offsets");
+      }
+    }
+    if (attrs.alpha == 1.0 &&
+        (!args.out.numel() || args.out.ndim() <= kAddPackedRank ||
+         (linear_or_scalar(args.input, args.out) && linear_or_scalar(args.other, args.out) &&
+          args.out.IsContiguous())))
       return Support::Yes();
-    return Support::No("Cambricon int64 Add requires contiguous dense or scalar inputs with alpha=1");
+    return Support::No("Cambricon int64 Add requires alpha=1 and rank <=8 for mapped views");
   default:
     return Support::No("Cambricon BANG Add does not support this dtype");
   }
@@ -41,10 +51,11 @@ class AddKernel final : public sdk::Implementation<Contract> {
 public:
   explicit AddKernel(const Contract::Args &args)
       : geometry_(args.input, args.other, args.out),
-        submission_(args.input.device()) {}
+        submission_(args.input.device()),
+        int64_(args.out.dtype() == DataType::kInt64) {}
 
   std::size_t workspace_size_in_bytes() const override {
-    if (!geometry_.elements ||
+    if (int64_ || !geometry_.elements ||
         cambricon::AddSubmission::can_pack(geometry_.shape.size(), geometry_.fast_path))
       return 0;
     return cambricon::AddSubmission::workspace_size_in_bytes(geometry_.shape.size());
@@ -54,14 +65,16 @@ public:
                const Contract::Attrs &attrs) override {
     if (args.out.dtype() == DataType::kInt64) {
       if (!args.out.numel()) return;
-      // Recheck live pointers on plan rebind. A broadcast operand must not
-      // alias the destination, which may be written concurrently by tiles.
-      const auto dst = reinterpret_cast<std::uintptr_t>(args.out.data());
-      for (const auto *a : {&args.input, &args.other}) {
-        const auto src = reinterpret_cast<std::uintptr_t>(a->data());
-        if (src == dst && a->numel() == args.out.numel()) continue;
-        if (src < dst ? dst - src < a->numel() * 8 : src - dst < args.out.numel() * 8)
-          throw std::invalid_argument("Cambricon int64 Add partial/broadcast alias");
+      // The binary contract rechecks disjoint or exact aliasing on every binding.
+      if (!linear_or_scalar(args.input, args.out) || !linear_or_scalar(args.other, args.out) ||
+          !args.out.IsContiguous()) {
+        const auto &g = geometry_;
+        const auto mapping = cambricon::AddSubmission::pack(
+            {g.shape, g.shape, g.shape, g.out_strides, g.input_strides, g.other_strides,
+             g.elements, false, g.out_contiguous});
+        return launch_cambricon_add_int64_mapped(
+            args.input.data(), args.other.data(), const_cast<void *>(args.out.data()),
+            static_cast<int>(g.elements), mapping, static_cast<cnrtQueue_t>(context.stream));
       }
       launch_cambricon_add_int64(
           args.input.data(), args.other.data(), const_cast<void *>(args.out.data()),
@@ -81,6 +94,7 @@ public:
 private:
   cambricon::BinaryGeometry geometry_;
   cambricon::AddSubmission submission_;
+  bool int64_;
 };
 
 void register_add(sdk::Registry &registry) {

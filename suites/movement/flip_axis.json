@@ -45,6 +45,50 @@
       "attributes": {
         "axis": 1
       }
+    },
+    {
+      "name": "rows_fp32",
+      "input": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "out": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "expected": [
+          3,
+          2,
+          1,
+          6,
+          5,
+          4
+        ]
+      },
+      "attributes": {
+        "axis": 1
+      }
     }
   ]
 }

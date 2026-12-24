@@ -7,7 +7,7 @@ infiniops_hygon_hip_archive(infiniops_hygon_gdr_archive "${CMAKE_CURRENT_LIST_DI
 
 infiniops_add_provider_package(NAME hygon_hip_gated_delta ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS sequence/gated_delta_rule sequence/gated_delta_rule_backward
-  PRIVATE_HEADERS gdr.h device.hip ../Runtime.cmake
+  PRIVATE_HEADERS ../../../common/gated_delta_workspace.h ../../../common/workspace.h gdr.h device.hip ../Runtime.cmake
     ../../../common/cuda_style/gated_delta_rule/geometry.h
     ../../../common/cuda_style/gated_delta_rule/plan.h
     ../../../common/cuda_style/gated_delta_rule/scan.cuh

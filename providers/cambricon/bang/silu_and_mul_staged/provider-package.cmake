@@ -7,5 +7,6 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_staged_silu_kernel silu_
   "${CMAKE_CURRENT_LIST_DIR}" "${_staged_silu_dir}" USES_SOURCE_HEADERS
   SOURCE "${CMAKE_CURRENT_LIST_DIR}/kernel.mlu" "${CMAKE_CURRENT_LIST_DIR}/launch.h")
 infiniops_add_provider_package(NAME cambricon_bang_silu_and_mul_staged ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS kernel.mlu launch.h ../common/PinnedKernel.cmake
   REQUIRES_CONTRACTS activation/silu_and_mul_staged_sigmoid SOURCES silu_and_mul_staged.cc LANGUAGES CXX
   LINK_LIBRARIES infiniops_cambricon_staged_silu_kernel InfiniRT::BackendRuntime)

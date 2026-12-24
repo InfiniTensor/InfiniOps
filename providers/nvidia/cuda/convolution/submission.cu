@@ -139,6 +139,38 @@ __global__ void ConvKernel(T* __restrict__ out, const T* __restrict__ input,
 }
 
 
+#ifndef INFINIOPS_NVIDIA_CONVOLUTION_FROZEN_PROFILE
+template <typename T>
+__global__ void conv2d(T *out, const T *input, const T *weight, const T *bias,
+                       Layout2D l, size_t count) {
+  using Convert = Caster<Device::Type::kNvidia>;
+  const auto i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= count) return;
+  const size_t ox = i % l.out_w, oy = (i / l.out_w) % l.out_h;
+  const size_t nc = i / (l.out_w * l.out_h);
+  const size_t n = nc / l.out_channels, oc = nc % l.out_channels;
+  const size_t first = (oc / l.outputs_per_group) * l.channels_per_group;
+  const auto y0 = int64_t(oy) * l.step_h - l.pad_h;
+  const auto x0 = int64_t(ox) * l.step_w - l.pad_w;
+  float acc = bias ? Convert::Cast<float>(bias[oc * l.bias]) : 0.f;
+  for (size_t ic = 0; ic < l.channels_per_group; ++ic) {
+    const auto xbase = n * l.x[0] + (first + ic) * l.x[1];
+    const auto wbase = oc * l.w[0] + ic * l.w[1];
+    for (size_t ky = 0; ky < l.kernel_h; ++ky) {
+      const auto y = size_t(y0 + int64_t(ky) * l.dil_h);
+      if (y >= l.input_h) continue;
+      for (size_t kx = 0; kx < l.kernel_w; ++kx) {
+        const auto x = size_t(x0 + int64_t(kx) * l.dil_w);
+        if (x >= l.input_w) continue;
+        acc += Convert::Cast<float>(input[xbase + y * l.x[2] + x * l.x[3]]) *
+               Convert::Cast<float>(weight[wbase + ky * l.w[2] + kx * l.w[3]]);
+      }
+    }
+  }
+  out[n * l.y[0] + oc * l.y[1] + oy * l.y[2] + ox * l.y[3]] = Convert::Cast<T>(acc);
+}
+#endif
+
 Submission::Submission(const Tensor &input, const Tensor &weight, const std::optional<Tensor> &bias,
                        const Tensor &out, const std::vector<std::int64_t> &stride,
                        const std::vector<std::int64_t> &padding, const std::vector<std::int64_t> &dilation,
@@ -152,6 +184,20 @@ Submission::Submission(const Tensor &input, const Tensor &weight, const std::opt
   for (std::size_t d = 0; d < spatial_dims_; ++d)
     kernel_elements_ *= weight.size(d + 2);
 
+#ifndef INFINIOPS_NVIDIA_CONVOLUTION_FROZEN_PROFILE
+  if (spatial_dims_ == 2) {
+    layout_ = {input.size(2), input.size(3), out.size(1), out.size(2), out.size(3),
+               weight.size(1), weight.size(0) / size_t(groups), weight.size(2), weight.size(3),
+               padding[0], padding[1], stride[0], stride[1], dilation[0], dilation[1],
+               {}, {}, {}, bias ? bias->stride(0) : 0};
+    for (int i = 0; i < 4; ++i) {
+      layout_.x[i] = input.stride(i);
+      layout_.w[i] = weight.stride(i);
+      layout_.y[i] = out.stride(i);
+    }
+    return;
+  }
+#endif
   views_ = cuda_style::stage_convolution_metadata(input, weight, bias, out, stride, padding,
       dilation, [&](const std::byte *host, std::size_t bytes) {
         auto *data = metadata_.Allocate(bytes);
@@ -168,6 +214,13 @@ void Submission::launch(cudaStream_t stream, const void *input, const void *weig
   const auto width = std::min<std::size_t>(Block, output_size_);
   const dim3 block(static_cast<unsigned int>(width));
   const dim3 grid(static_cast<unsigned int>((output_size_ - 1) / width + 1));
+#ifndef INFINIOPS_NVIDIA_CONVOLUTION_FROZEN_PROFILE
+  if (spatial_dims_ == 2) {
+    conv2d<T><<<grid, block, 0, stream>>>(static_cast<T *>(out), static_cast<const T *>(input),
+        static_cast<const T *>(weight), static_cast<const T *>(bias), layout_, output_size_);
+    return;
+  }
+#endif
   ConvKernel<Device::Type::kNvidia, T, Block><<<grid, block, 0, stream>>>(
       static_cast<T *>(out), static_cast<const T *>(input), static_cast<const T *>(weight),
       static_cast<const T *>(bias), views_.input_shape, views_.weight_shape, views_.out_shape,

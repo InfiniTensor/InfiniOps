@@ -123,14 +123,10 @@ private:
   void submit_raw(void *workspace, cnrtQueue_t queue, const void *device_value,
                   double host_value, void *out) const {
     if (!device_value) {
-      T value = static_cast<T>(host_value);
-      if constexpr (Strict) {
-        if (cnrtMemcpy(workspace, &value, sizeof(value), cnrtMemcpyHostToDev) != cnrtSuccess)
-          throw std::runtime_error("Cambricon Fill could not stage its host scalar");
-      } else {
-        CNRT_CHECK(cnrtMemcpy(workspace, &value, sizeof(value), cnrtMemcpyHostToDev));
-      }
-      device_value = workspace;
+      const cnrtDim3_t grid{static_cast<unsigned>(core_per_cluster_),
+                            static_cast<unsigned>(cluster_count_), 1};
+      return FillHost64(workspace, queue, grid, static_cast<T>(host_value), out,
+                        shape_.data(), strides_.data(), elements_, layout_rank(), contiguous_);
     }
     FillRaw64Union(workspace, queue, core_per_cluster_, cluster_count_,
                    device_value, out, shape_.data(), strides_.data(),

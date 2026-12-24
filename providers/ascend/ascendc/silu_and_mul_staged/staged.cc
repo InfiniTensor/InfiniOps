@@ -8,6 +8,7 @@
 #include "../../common/lazy_ascendc.h"
 #include "../../common/stream_binding.h"
 #include "staged_silu_pin.h"
+#include "staged_silu_tail_pin.h"
 #ifdef INFINIOPS_ASCEND_STAGED_SILU_CANN91_CAPTURE
 #include <string_view>
 // Lazy loading verifies the generated digest against the installed DSO.
@@ -44,10 +45,14 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
       !args.input.IsContiguous() || !args.out.IsContiguous())
     return Support::No("Ascend staged SiLU requires contiguous rank-two tensors on the context device");
   const auto width = args.out.size(1), rows = args.out.size(0);
-  if (width % 256 || width > std::size_t(std::numeric_limits<std::int32_t>::max()) ||
+#ifndef INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW
+  if (width % 256)
+    return Support::No("Ascend staged SiLU requires a width divisible by 256 on this toolkit");
+#endif
+  if (width > std::size_t(std::numeric_limits<std::int32_t>::max()) ||
       rows > std::size_t(std::numeric_limits<std::int32_t>::max()) ||
       (width && rows > std::size_t(std::numeric_limits<std::int64_t>::max()) / (2 * width)))
-    return Support::No("Ascend staged SiLU requires a width divisible by 256 within its index range");
+    return Support::No("Ascend staged SiLU exceeds its index range");
   if ((args.input.data() && reinterpret_cast<std::uintptr_t>(args.input.data()) % 32) ||
       (args.out.data() && reinterpret_cast<std::uintptr_t>(args.out.data()) % 32))
     return Support::No("Ascend staged SiLU requires 32-byte-aligned tensor addresses");
@@ -64,19 +69,23 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
 
 using Launch = decltype(&aclrtlaunch_infini_staged_bf16);
 
-Launch launcher(DataType dtype, aclrtStream stream) {
+Launch launcher(DataType dtype, aclrtStream stream, bool tail) {
 #ifdef INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW
   const char *symbol;
   switch (dtype) {
-  case DataType::kBFloat16: symbol = "aclrtlaunch_infini_staged_bf16"; break;
-  case DataType::kFloat16: symbol = "aclrtlaunch_infini_staged_f16"; break;
-  case DataType::kFloat32: symbol = "aclrtlaunch_infini_staged_f32"; break;
+  case DataType::kBFloat16: symbol = tail ? "aclrtlaunch_infini_staged_tail_bf16" : "aclrtlaunch_infini_staged_bf16"; break;
+  case DataType::kFloat16: symbol = tail ? "aclrtlaunch_infini_staged_tail_f16" : "aclrtlaunch_infini_staged_f16"; break;
+  case DataType::kFloat32: symbol = tail ? "aclrtlaunch_infini_staged_tail_f32" : "aclrtlaunch_infini_staged_f32"; break;
   default: throw std::invalid_argument("Ascend staged SiLU unsupported dtype");
   }
+  if (tail)
+    return ascend::cann91::resolve<Launch>("libinfiniops_ascend_staged_silu_tail.so",
+                                          INFINIOPS_STAGED_SILU_TAIL_SHA256, symbol, stream);
   return ascend::cann91::resolve<Launch>("libinfiniops_ascend_staged_silu.so",
                                         INFINIOPS_STAGED_SILU_SHA256, symbol, stream);
 #else
   (void)stream;
+  (void)tail;
   switch (dtype) {
   case DataType::kBFloat16: return &aclrtlaunch_infini_staged_bf16;
   case DataType::kFloat16: return &aclrtlaunch_infini_staged_f16;
@@ -94,7 +103,12 @@ class Plan final : public sdk::Implementation<Contract> {
 #ifdef INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW
     binding_ = ascend::cann91::Binding::require(context);
 #endif
-    launch_ = launcher(dtype_, stream_);
+    // The original kernel already handles partial tiles if every half-row
+    // is a whole number of 32-byte DMA blocks.
+    const bool tail = args.out.size(1) % (dtype_ == DataType::kFloat32 ? 8 : 16) != 0;
+    launch_ = launcher(dtype_, stream_, tail);
+    const auto tiles = (args.out.size(1) + (tail ? 1023 : 255)) / (tail ? 1024 : 256);
+    blocks_ = static_cast<std::uint32_t>(std::min<std::int64_t>(args.out.size(0) * tiles, 32));
 #if defined(INFINIOPS_ASCEND_STAGED_SILU_CAPTURE) || \
     (defined(INFINIOPS_ASCEND_STAGED_SILU_CANN91_CAPTURE) && defined(INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW))
     const auto rows = args.out.size(0), width = args.out.size(1);
@@ -110,21 +124,24 @@ class Plan final : public sdk::Implementation<Contract> {
 #endif
   }
   bool capture_safe() const override { return capture_qualified_ && !failed_; }
-  void execute(const Context &context, const Contract::Args &args, const Contract::Attrs &) override {
+  Support binding_support(const Context &context) const override {
     if (worker_ != std::this_thread::get_id() || context.stream != stream_ || active_context(context) != owner_)
-      throw std::invalid_argument("Ascend staged SiLU requires its original worker, context and stream");
-    if (failed_) throw std::runtime_error("Ascend staged SiLU Plan cannot be reused after a launch failure");
+      return Support::No("Ascend staged SiLU requires its original worker, context and stream");
 #ifdef INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW
-    binding_.validate(context);
+    if (ascend::cann91::Binding::current(context).stream_id != binding_.stream_id)
+      return Support::No("Ascend staged SiLU stream ID changed");
 #endif
+    return Support::Yes();
+  }
+  void execute(const Context &, const Contract::Args &args, const Contract::Attrs &) override {
+    if (failed_) throw std::runtime_error("Ascend staged SiLU Plan cannot be reused after a launch failure");
     if (args.out.dtype() != dtype_) throw std::invalid_argument("Ascend staged SiLU dtype changed");
     if (!args.out.numel()) return;
     auto *input = const_cast<void *>(args.input.data());
     auto *out = const_cast<void *>(args.out.data());
     const auto rows = static_cast<std::int64_t>(args.out.size(0));
     const auto width = static_cast<std::int64_t>(args.out.size(1));
-    const auto blocks = static_cast<std::uint32_t>(std::min<std::int64_t>(rows * (width / 256), 32));
-    const auto status = launch_(blocks, stream_, input, out, rows, width);
+    const auto status = launch_(blocks_, stream_, input, out, rows, width);
     if (status != ACL_SUCCESS) {
       failed_ = true;
       throw std::runtime_error("Ascend staged SiLU launch failed: " + std::to_string(status));
@@ -136,6 +153,7 @@ class Plan final : public sdk::Implementation<Contract> {
   std::thread::id worker_;
   DataType dtype_;
   Launch launch_;
+  std::uint32_t blocks_;
 #ifdef INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW
   ascend::cann91::Binding binding_;
 #endif

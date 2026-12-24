@@ -1,5 +1,6 @@
 #pragma once
 #include "geometry.h"
+#include "../../gated_delta_workspace.h"
 #include <infini/ops/contracts/gated_delta_rule.h>
 #include <infini/ops/contracts/gated_delta_rule_backward.h>
 #include <climits>
@@ -60,9 +61,7 @@ public:
     if constexpr (std::is_same_v<Contract, Forward>) {
       Backend::launch(shape_,x,writable(a.out),nullptr,{},nullptr,ctx.stream);
     } else {
-      if (!ctx.workspace || ctx.workspace_size_in_bytes < scratch_ ||
-          reinterpret_cast<std::uintptr_t>(ctx.workspace)%alignof(float))
-        throw std::invalid_argument("gated delta needs aligned FP32 workspace");
+      provider_detail::check_gated_delta_workspace(ctx,a,scratch_,alignof(float));
       Gradients grad{writable(a.dq),writable(a.dk),writable(a.dv),
                          static_cast<float *>(writable(a.dg)),static_cast<float *>(writable(a.dbeta))};
       Backend::launch(shape_,x,nullptr,a.grad_out.data(),grad,ctx.workspace,ctx.stream);

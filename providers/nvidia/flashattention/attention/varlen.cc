@@ -213,7 +213,7 @@ namespace {
 using Backward = contracts::FlashAttnVarlenBackward;
 using BwdParams = infini_ops_flash::Flash_bwd_params;
 
-// Offsets and strides are still verified by the public contract on every rebind.
+// Rebinding validates tensor metadata. The caller supplies valid device prefix sums.
 // Grouped heads use plan-owned offsets into per-call external scratch.
 Support qualify_backward(const Context &ctx, const Backward::Args &a,
                          const Backward::Attrs &at) {

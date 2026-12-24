@@ -12,6 +12,75 @@
       "out": {"shape": [1, 2], "dtype": "float32", "values": [0, 0], "expected": [0.6324555320336759, 1.2649110640673518]},
       "residual_out": {"shape": [1, 2], "dtype": "float32", "values": [0, 0], "expected": [2, 4]},
       "attributes": {"eps": 0}
+    },
+    {
+      "name": "bf16_input_fp32_residual",
+      "input": {
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "bfloat16",
+        "values": [
+          1,
+          1
+        ]
+      },
+      "residual": {
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          1,
+          1
+        ]
+      },
+      "weight": {
+        "shape": [
+          2
+        ],
+        "dtype": "bfloat16",
+        "values": [
+          1,
+          1
+        ]
+      },
+      "post_residual": null,
+      "out": {
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "bfloat16",
+        "values": [
+          0,
+          0
+        ],
+        "expected": [
+          1,
+          1
+        ]
+      },
+      "residual_out": {
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          0,
+          0
+        ],
+        "expected": [
+          2,
+          2
+        ]
+      },
+      "attributes": {
+        "eps": 0
+      }
     }
   ]
 }

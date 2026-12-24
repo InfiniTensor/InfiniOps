@@ -35,6 +35,23 @@ public:
     return dense || rank <= kAddPackedRank;
   }
 
+  static AddMapping pack(const AddLayout &layout) {
+    if (!can_pack(layout.out_shape.size(), layout.fast_path))
+      throw std::invalid_argument("Cambricon Add layout exceeds packed rank");
+    AddMapping mapping;
+    if (!layout.fast_path) {
+      mapping.rank = static_cast<int>(layout.out_shape.size());
+      mapping.out_contiguous = layout.out_contiguous;
+      for (int axis = 0; axis < mapping.rank; ++axis) {
+        mapping.shape[axis] = layout.out_shape[axis];
+        mapping.out[axis] = layout.out_strides[axis];
+        mapping.input[axis] = layout.input_strides[axis];
+        mapping.other[axis] = layout.other_strides[axis];
+      }
+    }
+    return mapping;
+  }
+
   void run_normalized(void *stream, void *workspace, const AddLayout &layout, DataType out_type,
                       const void *input, const void *other, void *out, double alpha) const {
     if (!layout.elements) return;
@@ -47,17 +64,7 @@ public:
       return;
     }
 
-    AddMapping mapping;
-    if (!layout.fast_path) {
-      mapping.rank = static_cast<int>(layout.out_shape.size());
-      mapping.out_contiguous = layout.out_contiguous;
-      for (int axis = 0; axis < mapping.rank; ++axis) {
-        mapping.shape[axis] = layout.out_shape[axis];
-        mapping.out[axis] = layout.out_strides[axis];
-        mapping.input[axis] = layout.input_strides[axis];
-        mapping.other[axis] = layout.other_strides[axis];
-      }
-    }
+    const auto mapping = pack(layout);
     DispatchFunc<Device::Type::kCambricon, Types>(
         {out_type},
         [&](auto tag) {

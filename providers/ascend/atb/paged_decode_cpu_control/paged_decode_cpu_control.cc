@@ -207,15 +207,16 @@ public:
       (void)state_.release();
     }
   }
+  Support binding_support(const Context &ctx) const override {
+    if (std::this_thread::get_id() != owner_thread_ || ctx.stream != state_->stream ||
+        current_context(ctx) != state_->owner || !ctx.acquire_workspace)
+      return Support::No("ATB decode requires its original worker, context, stream and a lease allocator");
+    return Support::Yes();
+  }
   // CPU tiling is explicit; this provider has no graph-capture qualification.
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     auto &s = *state_;
-    if (std::this_thread::get_id()!=owner_thread_) throw std::invalid_argument("ATB CPU-control plan changed host thread");
     if (s.failed || s.scratch->failed) throw std::runtime_error("ATB CPU-control attention plan is retired");
-    if (ctx.stream != s.stream || current_context(ctx) != s.owner)
-      throw std::invalid_argument("ATB CPU-control attention requires its original context and stream");
-    if (!ctx.acquire_workspace)
-      throw std::invalid_argument("ATB CPU-control attention requires a stream-ordered lease allocator");
     try {
       auto &lane = acquire_lane();
       const auto b = a.q.size(0), h = a.q.size(2), d = a.q.size(3);
@@ -271,8 +272,62 @@ public:
   }
 };
 
+// A single finite attention score has unit softmax weight. Outside the
+// BF16 ATB domain, gather V directly without a device copy of the controls.
+// Lengths and page IDs are live host values, not part of a plan's metadata.
+bool single_key(const Contract::Args &a) {
+  const auto *lengths = static_cast<const int32_t *>(a.cache_seqlens.data());
+  return lengths && std::all_of(lengths, lengths + a.q.size(0),
+                                [](int32_t n) { return n == 1; });
+}
+
+class SingleKeyPlan final : public sdk::Implementation<Contract> {
+  const aclrtContext owner_;
+  const rt::Stream stream_;
+  bool failed_ = false;
+
+public:
+  explicit SingleKeyPlan(const Context &ctx)
+      : owner_(current_context(ctx)), stream_(static_cast<rt::Stream>(ctx.stream)) {}
+
+  Support binding_support(const Context &ctx) const override {
+    if (ctx.stream != stream_ || current_context(ctx) != owner_)
+      return Support::No("single-key paged decode requires the original context and stream");
+    return Support::Yes();
+  }
+
+  void execute(const Context &, const Contract::Args &a, const Contract::Attrs &) override {
+    if (failed_) throw std::runtime_error("single-key paged decode plan is retired");
+
+    // The contract checks every used page before submission. Never inspect
+    // the unused tail of a row, even when it contains negative sentinels.
+    const auto *pages = static_cast<const int32_t *>(a.block_table.data());
+    const auto *values = static_cast<const float *>(a.v_cache.data());
+    auto *out = static_cast<float *>(const_cast<void *>(a.out.data()));
+    const auto heads = a.q.size(2), kv_heads = a.v_cache.size(2), dim = a.q.size(3);
+    const auto group = heads / kv_heads;
+    const auto span = group == 1 ? heads * dim : dim;
+    failed_ = true;
+    for (std::size_t row = 0; row < a.q.size(0); ++row) {
+      const auto page = static_cast<std::size_t>(pages[row * a.block_table.size(1)]);
+      const auto *first = values + page * a.v_cache.size(1) * kv_heads * dim;
+      for (std::size_t offset = 0; offset < heads * dim; offset += span)
+        check(rt::MemcpyAsync(out + row * heads * dim + offset, first + (offset / dim / group) * dim,
+                              span * sizeof(float), rt::kMemcpyDeviceToDevice, stream_), "gather V");
+    }
+    failed_ = false;
+  }
+};
+
 Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &at) {
   const double scale = at.softmax_scale.value_or(1.0 / std::sqrt(double(a.q.size(3))));
+  if (a.q.dtype() == DataType::kFloat32) {
+    if (ctx.device.type() != device || !ctx.stream || !a.v_cache.IsContiguous() ||
+        !a.out.IsContiguous() || !std::isfinite(float(scale)) || float(scale) <= 0 ||
+        (at.logical_kv_upper_bound != 1 && !single_key(a)))
+      return Support::No("FP32 decode requires one visible key per row, contiguous V/output and a stream");
+    return Support::Yes();
+  }
   if (ctx.device.type() != device || !ctx.stream || a.q.dtype() != DataType::kBFloat16 ||
       a.q.size(0) > 8 || a.q.size(2) != 40 || a.q.size(3) != 128 ||
       a.k_cache.size(2) != 8 || !a.q.IsContiguous() || !a.k_cache.IsContiguous() ||
@@ -288,7 +343,9 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
 }
 void register_provider(sdk::Registry &registry) {
   registry.add<Contract>({"ascend.atb.paged_decode_cpu_control.1", Contract::hash, supports,
-      [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &at) {
+      [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &at)
+          -> std::unique_ptr<sdk::Implementation<Contract>> {
+        if (a.q.dtype() == DataType::kFloat32) return std::make_unique<SingleKeyPlan>(ctx);
         return std::make_unique<Plan>(ctx, a, at);
       }, device});
 }

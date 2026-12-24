@@ -64,7 +64,18 @@ void verify(Device device, int physical, bool observe) {
   plan->run(context, {lhs, rhs, out});
   output.compare({3, 6, 9, 12});
 
+  Stream other;
+  Context changed(device);
+  changed.stream = other.value;
+  if (!observe) {
+    plan->validate_execution(context, {lhs, rhs, sentinel});
+    require(!plan->run_if_supported(changed, {lhs, rhs, sentinel}, {1.0}),
+            "changed stream must be rejected during preflight");
+  }
   foreign.enter();
+  if (!observe)
+    require(!plan->run_if_supported(context, {lhs, rhs, sentinel}, {1.0}),
+            "foreign context must be rejected during preflight");
   bool rejected = false;
   try {
     plan->run(context, {lhs, rhs, sentinel});
