@@ -44,10 +44,19 @@ Support flash_attn_with_kvcache(const Context &, const Args &a, const Attrs &at,
   } else if (!a.cache_batch_idx && kc.size(0) < batch) {
     return Support::No("KV cache has too few dense batch rows");
   }
-  if (at.logical_kv_upper_bound &&
-      (std::uint64_t(at.logical_kv_upper_bound) > capacity ||
-       (!a.cache_seqlens && std::uint64_t(at.logical_kv_upper_bound) != capacity)))
+  const auto bound = at.logical_kv_upper_bound ? std::uint64_t(at.logical_kv_upper_bound) : capacity;
+  if (bound > capacity || (!a.cache_seqlens && bound != capacity))
     return Support::No("KV logical bound must cover full implicit lengths and fit cache capacity");
+  // Device lengths are not read here. Reject shapes that cannot fit even
+  // when the starting length is zero.
+  if (a.k && a.k->size(1) > bound)
+    return Support::No("KV append exceeds the effective cache bound");
+  if (a.rotary_cos) {
+    const auto rows = a.rotary_cos->size(0);
+    const bool local = at.window_size[0] >= 0 || at.window_size[1] >= 0;
+    if (a.k->size(1) > rows || ((at.causal || local) && length > rows))
+      return Support::No("KV rotary tables cannot cover the appended keys or query positions");
+  }
   if (a.alibi_slopes && (a.alibi_slopes->dtype() != DataType::kFloat32 ||
       (a.alibi_slopes->shape() != Tensor::Shape{heads} &&
        a.alibi_slopes->shape() != Tensor::Shape{batch, heads})))
