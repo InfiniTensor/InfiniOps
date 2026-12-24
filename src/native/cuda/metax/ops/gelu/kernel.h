@@ -14,6 +14,8 @@ class Operator<Gelu, Device::Type::kMetax>
     : public CudaGelu<Runtime<Device::Type::kMetax>> {
  public:
   using CudaGelu<Runtime<Device::Type::kMetax>>::CudaGelu;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

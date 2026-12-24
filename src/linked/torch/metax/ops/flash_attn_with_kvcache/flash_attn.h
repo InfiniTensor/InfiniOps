@@ -2,6 +2,7 @@
 #define INFINI_OPS_LINKED_TORCH_METAX_OPS_FLASH_ATTN_WITH_KVCACHE_FLASH_ATTN_H_
 
 #include <memory>
+#include <vector>
 
 #include "base/flash_attn_with_kvcache.h"
 
@@ -13,6 +14,11 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMetax, 16>
  public:
   using FlashAttnWithKvcache::FlashAttnWithKvcache;
   using FlashAttnWithKvcache::operator();
+
+  bool capture_safe() const override {
+    return q_shape_[1] == 1 && k_shape_.empty() && block_table_shape_.empty() &&
+           !cache_seqlens_shape_.empty() && !cache_batch_idx_shape_.empty();
+  }
 
   void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
                   const std::optional<Tensor> k, const std::optional<Tensor> v,
@@ -45,6 +51,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMetax, 16>
                   std::optional<Tensor> softmax_lse) const override;
 
  private:
+  class CapturePool;
+  mutable std::vector<std::shared_ptr<CapturePool>> capture_pools_;
   mutable std::unique_ptr<FlashAttnWithKvcache> delegate_;
 };
 

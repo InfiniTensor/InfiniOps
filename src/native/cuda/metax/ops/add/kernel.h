@@ -14,6 +14,8 @@ class Operator<Add, Device::Type::kMetax>
     : public CudaAdd<Runtime<Device::Type::kMetax>> {
  public:
   using CudaAdd<Runtime<Device::Type::kMetax>>::CudaAdd;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

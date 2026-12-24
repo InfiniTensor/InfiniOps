@@ -10,10 +10,10 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
 
 import yaml
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import ops_config  # noqa: E402
@@ -31,6 +31,7 @@ _BINDING_KEYS = {
     "library",
     "link_libraries",
     "required_symbols",
+    "symbol_fallback",
     "operator_schema",
     "dispatch_key",
 }
@@ -79,6 +80,12 @@ class LibraryConfig:
 
 
 @dataclasses.dataclass(frozen=True)
+class SymbolFallback:
+    required_symbols: tuple[str, ...]
+    compile_definition: str
+
+
+@dataclasses.dataclass(frozen=True)
 class BindingConfig:
     device: str
     transport: str
@@ -91,6 +98,7 @@ class BindingConfig:
     operator_schema: str | None
     dispatch_key: str | None
     link_libraries: tuple[str, ...] = ()
+    symbol_fallback: SymbolFallback | None = None
 
 
 def _load_yaml_mapping(path, expected_keys, required_keys=None):
@@ -213,6 +221,42 @@ def _binding_is_selected(name, header, selected_ops, config):
     return selected_ops is None or name in selected_ops
 
 
+def _parse_required_symbols(path, key, symbols):
+    if (
+        not isinstance(symbols, list)
+        or not symbols
+        or any(not isinstance(symbol, str) or not symbol.strip() for symbol in symbols)
+    ):
+        raise ResolutionError(f"{path}: {key} must be a non-empty list of strings")
+    result = tuple(symbol.strip() for symbol in symbols)
+    if len(result) != len(set(result)):
+        raise ResolutionError(f"{path}: {key} contains duplicates")
+    return result
+
+
+def _load_symbol_fallback(path, fallback):
+    if not isinstance(fallback, dict) or set(fallback) != {
+        "required_symbols",
+        "compile_definition",
+    }:
+        raise ResolutionError(
+            f"{path}: symbol_fallback must contain required_symbols and compile_definition"
+        )
+    define = fallback["compile_definition"]
+    if not isinstance(define, str) or not re.fullmatch(
+        r"[A-Za-z_][A-Za-z_0-9]*", define
+    ):
+        raise ResolutionError(
+            f"{path}: symbol_fallback compile_definition must be a C identifier"
+        )
+    return SymbolFallback(
+        _parse_required_symbols(
+            path, "symbol_fallback.required_symbols", fallback["required_symbols"]
+        ),
+        define,
+    )
+
+
 def _load_bindings(platform_dir, device, transport, selected_ops, config):
     bindings = []
     for path in sorted((platform_dir / "ops").glob("*/*.yaml")):
@@ -251,6 +295,7 @@ def _load_bindings(platform_dir, device, transport, selected_ops, config):
         symbols = data.get("required_symbols")
         operator_schema = data.get("operator_schema")
         dispatch_key = data.get("dispatch_key")
+        symbol_fallback = None
 
         link_libraries = data.get("link_libraries", [])
         if not isinstance(link_libraries, list) or any(
@@ -271,22 +316,15 @@ def _load_bindings(platform_dir, device, transport, selected_ops, config):
         if symbols is not None:
             if dispatch_key is not None:
                 raise ResolutionError(f"{path}: dispatch_key requires operator_schema")
-            if (
-                not isinstance(symbols, list)
-                or not symbols
-                or any(
-                    not isinstance(symbol, str) or not symbol.strip()
-                    for symbol in symbols
-                )
-            ):
-                raise ResolutionError(
-                    f"{path}: required_symbols must be a non-empty list of strings"
-                )
-            symbols = tuple(symbol.strip() for symbol in symbols)
-            if len(symbols) != len(set(symbols)):
-                raise ResolutionError(f"{path}: required_symbols contains duplicates")
+            symbols = _parse_required_symbols(path, "required_symbols", symbols)
+            if "symbol_fallback" in data:
+                symbol_fallback = _load_symbol_fallback(path, data["symbol_fallback"])
             operator_schema = None
         else:
+            if "symbol_fallback" in data:
+                raise ResolutionError(
+                    f"{path}: symbol_fallback requires required_symbols"
+                )
             symbols = ()
             operator_schema = _require_string(data, "operator_schema", path)
             if dispatch_key is None:
@@ -306,6 +344,7 @@ def _load_bindings(platform_dir, device, transport, selected_ops, config):
                 operator_schema=operator_schema,
                 dispatch_key=dispatch_key,
                 link_libraries=link_libraries,
+                symbol_fallback=symbol_fallback,
             )
         )
 
@@ -566,21 +605,29 @@ def _matches_required_symbol(exported, required):
 
 
 def _verify_required_symbols(config, library_path, nm_symbols, readelf_symbols):
-    for required in config.required_symbols:
-        missing_from = []
-        if not any(
-            _matches_required_symbol(exported, required) for exported in nm_symbols
-        ):
-            missing_from.append("nm")
-        if not any(
-            _matches_required_symbol(exported, required) for exported in readelf_symbols
-        ):
-            missing_from.append("readelf")
-        if missing_from:
-            raise ResolutionError(
-                f"{config.path}: required symbol {required!r} is not exported by "
-                f"{library_path} according to {' and '.join(missing_from)}"
+    def missing_tools(required):
+        return [
+            tool
+            for tool, symbols in (("nm", nm_symbols), ("readelf", readelf_symbols))
+            if not any(
+                _matches_required_symbol(exported, required) for exported in symbols
             )
+        ]
+
+    for required in config.required_symbols:
+        missing_from = missing_tools(required)
+        if not missing_from:
+            continue
+        fallback = config.symbol_fallback
+        if fallback and not any(
+            missing_tools(symbol) for symbol in fallback.required_symbols
+        ):
+            return fallback.required_symbols, fallback.compile_definition
+        raise ResolutionError(
+            f"{config.path}: required symbol {required!r} is not exported by "
+            f"{library_path} according to {' and '.join(missing_from)}"
+        )
+    return config.required_symbols, None
 
 
 def _verify_dispatcher_contracts(contracts):
@@ -694,6 +741,20 @@ def _render_cmake_manifest(payload):
     return "\n".join(lines)
 
 
+def _render_symbol_definitions(payload):
+    definitions = {
+        operator["compile_definition"]
+        for operator in payload["operators"]
+        if "compile_definition" in operator
+    }
+    lines = [
+        "// Generated by scripts/resolve_linked_ops.py. Do not edit.",
+        "#pragma once",
+    ]
+    lines.extend(f"#define {name} 1" for name in sorted(definitions))
+    return "\n".join(lines) + "\n"
+
+
 def _write_if_changed(path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.read_text(encoding="utf-8") == content:
@@ -774,6 +835,7 @@ def resolve_linked_ops(
     )
     resolved_libraries = {}
     inspected_symbols = {}
+    symbol_contracts = {}
     dispatcher_contracts = []
     for binding in bindings:
         for library_name in (binding.library, *binding.link_libraries):
@@ -797,14 +859,16 @@ def resolve_linked_ops(
                     library_path, nm, readelf, cxxfilt
                 )
             nm_symbols, readelf_symbols = inspected_symbols[key]
-            _verify_required_symbols(binding, library_path, nm_symbols, readelf_symbols)
+            symbol_contracts[binding] = _verify_required_symbols(
+                binding, library_path, nm_symbols, readelf_symbols
+            )
         else:
             dispatcher_contracts.append((binding, library_path))
 
     if dispatcher_contracts:
         _verify_dispatcher_contracts(dispatcher_contracts)
     required_symbols = {
-        symbol for binding in bindings for symbol in binding.required_symbols
+        symbol for symbols, _ in symbol_contracts.values() for symbol in symbols
     }
     for required_symbol in sorted(required_symbols):
         exporters = {
@@ -873,7 +937,10 @@ def resolve_linked_ops(
         if binding.link_libraries:
             operator["link_libraries"] = list(binding.link_libraries)
         if binding.required_symbols:
-            operator["required_symbols"] = list(binding.required_symbols)
+            symbols, compile_definition = symbol_contracts[binding]
+            operator["required_symbols"] = list(symbols)
+            if compile_definition is not None:
+                operator["compile_definition"] = compile_definition
         else:
             operator["operator_schema"] = binding.operator_schema
             operator["dispatch_key"] = binding.dispatch_key
@@ -885,6 +952,9 @@ def resolve_linked_ops(
         "operators": operators,
     }
     _write_if_changed(output_dir / "manifest.cmake", _render_cmake_manifest(payload))
+    _write_if_changed(
+        output_dir / "symbol_definitions.h", _render_symbol_definitions(payload)
+    )
     _write_if_changed(
         output_dir / "resolved.json",
         json.dumps(payload, indent=2, sort_keys=True) + "\n",

@@ -58,6 +58,10 @@ class BlasGemm : public Gemm {
     if constexpr (Backend::kDeviceType == Device::Type::kNvidia) {
       compute_type = BlasUtils<Backend::kDeviceType>::GetComputeType(
           y.dtype(), fp32_precision(a, b, y));
+    } else if constexpr (Backend::kDeviceType == Device::Type::kMetax) {
+      if (fp32_precision(a, b, y) == GemmConfig::Fp32Precision::FullFp32) {
+        compute_type = Backend::BLAS_COMPUTE_32F;
+      }
     }
 
     CheckStatus(

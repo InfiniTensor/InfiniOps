@@ -235,6 +235,25 @@ __global__ void swiglu_kernel(const T *gate_up, T *activated, int rows, int inte
 }
 
 template <typename T>
+__global__ void geglu_tanh_kernel(const T *gate_up, T *activated, int rows, int intermediate_size) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int total = rows * intermediate_size;
+    if (idx >= total) {
+        return;
+    }
+    int row = idx / intermediate_size;
+    int col = idx - row * intermediate_size;
+    const T *base = gate_up + static_cast<size_t>(row) * intermediate_size * 2;
+    float gate = to_float<T>(base[col]);
+    float up = to_float<T>(base[intermediate_size + col]);
+    constexpr float kSqrt2OverPi = 0.7978845608028654f;
+    constexpr float kCoeff = 0.044715f;
+    float inner = kSqrt2OverPi * (gate + kCoeff * gate * gate * gate);
+    float gelu = 0.5f * gate * (1.0f + tanhf(inner));
+    activated[idx] = from_float<T>(up * to_float<T>(from_float<T>(gelu)));
+}
+
+template <typename T>
 __global__ void apply_shuffle_mul_sum_kernel(const T *__restrict__ expert_out,
                                              T *__restrict__ out,
                                              const int *__restrict__ output_permutation,
@@ -527,6 +546,7 @@ MoeStatus calculate_typed(const MoeFusedDenseInfo &info,
                                const void *num_tokens_post_padded,
                                const void *bias1,
                                const void *bias2,
+                               bool use_geglu,
                                cudaStream_t stream) {
     const int num_tokens = static_cast<int>(info.num_tokens);
     const int hidden_size = static_cast<int>(info.hidden_size);
@@ -593,7 +613,14 @@ MoeStatus calculate_typed(const MoeFusedDenseInfo &info,
             topk, grouped_problems, grouped_ptr_a, grouped_ptr_b, grouped_ptr_c, grouped_ptr_d,
             grouped_lda, grouped_ldb, grouped_ldc, grouped_ldd, true, bias1 != nullptr, stream));
 
-        swiglu_kernel<T><<<(topk * intermediate_size + 255) / 256, 256, 0, stream>>>(gate_up, activated, topk, intermediate_size);
+        const int act_blocks = (topk * intermediate_size + 255) / 256;
+        if (use_geglu) {
+            geglu_tanh_kernel<T><<<act_blocks, 256, 0, stream>>>(
+                gate_up, activated, topk, intermediate_size);
+        } else {
+            swiglu_kernel<T><<<act_blocks, 256, 0, stream>>>(
+                gate_up, activated, topk, intermediate_size);
+        }
 
         setup_decode_gemm2_aligned_compact_kernel<T><<<(max_num_tokens_padded + 255) / 256, 256, 0, stream>>>(
             grouped_problems, grouped_ptr_a, grouped_ptr_b, grouped_ptr_c, grouped_ptr_d,
@@ -657,8 +684,14 @@ MoeStatus calculate_typed(const MoeFusedDenseInfo &info,
         num_experts, grouped_problems, grouped_ptr_a, grouped_ptr_b, grouped_ptr_c, grouped_ptr_d,
         grouped_lda, grouped_ldb, grouped_ldc, grouped_ldd, false, bias1 != nullptr, stream));
 
-    swiglu_kernel<T><<<(max_num_tokens_padded * intermediate_size + 255) / 256, 256, 0, stream>>>(
-        gate_up, activated, max_num_tokens_padded, intermediate_size);
+    const int act_blocks = (max_num_tokens_padded * intermediate_size + 255) / 256;
+    if (use_geglu) {
+        geglu_tanh_kernel<T><<<act_blocks, 256, 0, stream>>>(
+            gate_up, activated, max_num_tokens_padded, intermediate_size);
+    } else {
+        swiglu_kernel<T><<<act_blocks, 256, 0, stream>>>(
+            gate_up, activated, max_num_tokens_padded, intermediate_size);
+    }
 
     setup_prefill_gemm2_kernel<T><<<(num_experts + 255) / 256, 256, 0, stream>>>(
         grouped_problems, grouped_ptr_a, grouped_ptr_b, grouped_ptr_c, grouped_ptr_d,
@@ -675,22 +708,36 @@ MoeStatus calculate_typed(const MoeFusedDenseInfo &info,
 }
 
 } // namespace
-Operator<MoeFusedDense, Device::Type::kNvidia, 0>::Operator(Tensor output, const Tensor hidden, const Tensor w13, const Tensor w2, const Tensor weights, const Tensor ids, const Tensor sorted, const Tensor experts, const Tensor total, size_t block_size, const std::optional<Tensor> bias1, const std::optional<Tensor> bias2) : MoeFusedDense(output, hidden, w13, w2, weights, ids, sorted, experts, total, block_size, bias1, bias2) { moe_detail::Require(SupportsLayout(hidden,w13,w2)); }
+Operator<MoeFusedDense, Device::Type::kNvidia, 0>::Operator(Tensor output, const Tensor hidden, const Tensor w13, const Tensor w2, const Tensor weights, const Tensor ids, const Tensor sorted, const Tensor experts, const Tensor total, size_t block_size, const std::optional<Tensor> bias1, const std::optional<Tensor> bias2, const std::string activation) : MoeFusedDense(output, hidden, w13, w2, weights, ids, sorted, experts, total, block_size, bias1, bias2, activation) { moe_detail::Require(SupportsLayout(hidden,w13,w2)); }
 size_t Operator<MoeFusedDense, Device::Type::kNvidia, 0>::workspace_size_in_bytes() const {
   const auto& v=metadata_; MoeFusedDenseInfo info{v[1].size(0),v[1].size(1),v[2].size(0),v[3].size(2),v[5].size(1),v[6].numel(),v[7].numel(),block_size_,v[1].dtype()};
   return workspace_size(info);
 }
-void Operator<MoeFusedDense, Device::Type::kNvidia, 0>::operator()(Tensor output, const Tensor hidden, const Tensor w13, const Tensor w2, const Tensor weights, const Tensor ids, const Tensor sorted, const Tensor experts, const Tensor total, size_t block_size, const std::optional<Tensor> bias1, const std::optional<Tensor> bias2) const {
+void Operator<MoeFusedDense, Device::Type::kNvidia, 0>::operator()(Tensor output, const Tensor hidden, const Tensor w13, const Tensor w2, const Tensor weights, const Tensor ids, const Tensor sorted, const Tensor experts, const Tensor total, size_t block_size, const std::optional<Tensor> bias1, const std::optional<Tensor> bias2, const std::string activation) const {
   MoeDeviceGuard device_guard{metadata_[0].device().index()};
-  Invocation(output, hidden, w13, w2, weights, ids, sorted, experts, total, block_size, bias1, bias2); MoeFusedDenseInfo info{hidden.size(0),hidden.size(1),w13.size(0),w2.size(2),ids.size(1),sorted.numel(),experts.numel(),block_size,hidden.dtype()};
+  Invocation(output, hidden, w13, w2, weights, ids, sorted, experts, total, block_size, bias1, bias2, activation); MoeFusedDenseInfo info{hidden.size(0),hidden.size(1),w13.size(0),w2.size(2),ids.size(1),sorted.numel(),experts.numel(),block_size,hidden.dtype()};
   moe_detail::Require(SupportsLayout(hidden,w13,w2));
   std::vector<Tensor> views{output, hidden, w13, w2, weights, ids, sorted, experts, total};
   if (bias1) views.push_back(*bias1);
   if (bias2) views.push_back(*bias2);
   moe_detail::Workspace(workspace_,workspace_size_in_bytes_,workspace_size(info),views);
-  auto stream=static_cast<cudaStream_t>(stream_);
-  if(hidden.dtype()==DataType::kFloat16) Check(calculate_typed<half,cutlass::half_t>(info,workspace_,workspace_size_in_bytes_,output.data(),hidden.data(),w13.data(),w2.data(),weights.data(),ids.data(),sorted.data(),experts.data(),total.data(),bias1 ? bias1->data() : nullptr,bias2 ? bias2->data() : nullptr,stream));
-  else Check(calculate_typed<__nv_bfloat16,cutlass::bfloat16_t>(info,workspace_,workspace_size_in_bytes_,output.data(),hidden.data(),w13.data(),w2.data(),weights.data(),ids.data(),sorted.data(),experts.data(),total.data(),bias1 ? bias1->data() : nullptr,bias2 ? bias2->data() : nullptr,stream));
+  auto stream = static_cast<cudaStream_t>(stream_);
+  const bool use_geglu = (activation == "gelu_pytorch_tanh");
+  if (hidden.dtype() == DataType::kFloat16) {
+    Check(calculate_typed<half, cutlass::half_t>(
+        info, workspace_, workspace_size_in_bytes_, output.data(),
+        hidden.data(), w13.data(), w2.data(), weights.data(), ids.data(),
+        sorted.data(), experts.data(), total.data(),
+        bias1 ? bias1->data() : nullptr, bias2 ? bias2->data() : nullptr,
+        use_geglu, stream));
+  } else {
+    Check(calculate_typed<__nv_bfloat16, cutlass::bfloat16_t>(
+        info, workspace_, workspace_size_in_bytes_, output.data(),
+        hidden.data(), w13.data(), w2.data(), weights.data(), ids.data(),
+        sorted.data(), experts.data(), total.data(),
+        bias1 ? bias1->data() : nullptr, bias2 ? bias2->data() : nullptr,
+        use_geglu, stream));
+  }
   MOE_CHECK_CUDA(cudaGetLastError());
 }
 

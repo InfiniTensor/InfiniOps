@@ -2,8 +2,17 @@
 
 #include <ATen/core/Generator.h>
 
+#include "linked/symbol_definitions.h"
 #include "linked/torch/ops/flash_attn_varlen_func.h"
 #include "torch/metax/c10.h"
+
+#ifdef INFINI_OPS_METAX_FLASH_ATTN_VARLEN_LEGACY_ABI
+#define METAX_VARLEN_MAX_LOGIT_PARAMETER
+#define METAX_VARLEN_MAX_LOGIT_ARGUMENT
+#else
+#define METAX_VARLEN_MAX_LOGIT_PARAMETER , bool return_max_logit
+#define METAX_VARLEN_MAX_LOGIT_ARGUMENT , /*return_max_logit=*/false
+#endif
 
 std::vector<at::Tensor> mha_varlen_fwd(
     at::Tensor& q, const at::Tensor& k, const at::Tensor& v,
@@ -15,25 +24,8 @@ std::vector<at::Tensor> mha_varlen_fwd(
     float dropout_p, float softmax_scale, bool zero_tensors, bool causal,
     int window_size_left, int window_size_right, float softcap,
     bool return_softmax, std::optional<at::Generator> generator,
-    std::optional<at::Tensor>& flash_attn_mars_ext);
-
-inline std::vector<at::Tensor> mha_varlen_fwd(
-    at::Tensor& q, const at::Tensor& k, const at::Tensor& v,
-    std::optional<at::Tensor>& out, const at::Tensor& cu_seqlens_q,
-    const at::Tensor& cu_seqlens_k, std::optional<at::Tensor>& seqused_k,
-    std::optional<const at::Tensor>& leftpad_k,
-    std::optional<at::Tensor>& block_table,
-    std::optional<at::Tensor>& alibi_slopes, int max_seqlen_q, int max_seqlen_k,
-    float dropout_p, float softmax_scale, bool zero_tensors, bool causal,
-    int window_size_left, int window_size_right, float softcap,
-    bool return_softmax, std::optional<at::Generator> generator,
-    std::optional<at::Tensor>& flash_attn_mars_ext, bool return_max_logit) {
-  return mha_varlen_fwd(q, k, v, out, cu_seqlens_q, cu_seqlens_k, seqused_k,
-                        leftpad_k, block_table, alibi_slopes, max_seqlen_q,
-                        max_seqlen_k, dropout_p, softmax_scale, zero_tensors,
-                        causal, window_size_left, window_size_right, softcap,
-                        return_softmax, generator, flash_attn_mars_ext);
-}
+    std::optional<at::Tensor>& flash_attn_mars_ext
+        METAX_VARLEN_MAX_LOGIT_PARAMETER);
 
 namespace infini::ops::linked::torch::metax {
 
@@ -49,17 +41,19 @@ struct FlashAttnVarlen : C10<Device::Type::kMetax> {
       bool causal, int window_size_left, int window_size_right, float softcap,
       bool return_softmax, std::optional<at::Generator> generator) {
     std::optional<at::Tensor> flash_attn_mars_ext;
-    return ::mha_varlen_fwd(q, k, v, out, cu_seqlens_q, cu_seqlens_k, seqused_k,
-                            leftpad_k, block_table, alibi_slopes, max_seqlen_q,
-                            max_seqlen_k, dropout_p, softmax_scale,
-                            zero_tensors, causal, window_size_left,
-                            window_size_right, softcap, return_softmax,
-                            generator, flash_attn_mars_ext,
-                            /*return_max_logit=*/false);
+    return ::mha_varlen_fwd(
+        q, k, v, out, cu_seqlens_q, cu_seqlens_k, seqused_k, leftpad_k,
+        block_table, alibi_slopes, max_seqlen_q, max_seqlen_k, dropout_p,
+        softmax_scale, zero_tensors, causal, window_size_left,
+        window_size_right, softcap, return_softmax, generator,
+        flash_attn_mars_ext METAX_VARLEN_MAX_LOGIT_ARGUMENT);
   }
 };
 
 }  // namespace infini::ops::linked::torch::metax
+
+#undef METAX_VARLEN_MAX_LOGIT_PARAMETER
+#undef METAX_VARLEN_MAX_LOGIT_ARGUMENT
 
 namespace infini::ops {
 

@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <string>
 
 #include "base/moe_compute_common.h"
 namespace infini::ops {
@@ -8,16 +9,40 @@ class MoeFusedDense : public Operator<MoeFusedDense> {
   MoeFusedDense(Tensor output, const Tensor hidden, const Tensor w13,
                 const Tensor w2, const Tensor weights, const Tensor ids,
                 const Tensor sorted, const Tensor experts, const Tensor total,
-                size_t block_size,
-                const std::optional<Tensor> bias1 = std::nullopt,
-                const std::optional<Tensor> bias2 = std::nullopt)
+                size_t block_size, const std::optional<Tensor> bias1,
+                const std::optional<Tensor> bias2, const std::string activation)
       : metadata_{output, hidden, w13,     w2,   weights,
                   ids,    sorted, experts, total},
         block_size_(block_size),
         bias1_(bias1),
-        bias2_(bias2) {
+        bias2_(bias2),
+        activation_(activation) {
     Validate(output, hidden, w13, w2, weights, ids, sorted, experts, total,
-             block_size, bias1, bias2);
+             block_size, bias1, bias2, activation);
+  }
+  MoeFusedDense(Tensor output, const Tensor hidden, const Tensor w13,
+                const Tensor w2, const Tensor weights, const Tensor ids,
+                const Tensor sorted, const Tensor experts, const Tensor total,
+                size_t block_size,
+                const std::optional<Tensor> bias1 = std::nullopt,
+                const std::optional<Tensor> bias2 = std::nullopt)
+      : MoeFusedDense{output, hidden, w13,     w2,    weights,
+                      ids,    sorted, experts, total, block_size,
+                      bias1,  bias2,  "silu"} {}
+  static bool supports(Tensor output, const Tensor hidden, const Tensor w13,
+                       const Tensor w2, const Tensor weights, const Tensor ids,
+                       const Tensor sorted, const Tensor experts,
+                       const Tensor total, size_t block_size,
+                       const std::optional<Tensor> bias1,
+                       const std::optional<Tensor> bias2,
+                       const std::string activation) {
+    try {
+      Validate(output, hidden, w13, w2, weights, ids, sorted, experts, total,
+               block_size, bias1, bias2, activation);
+      return true;
+    } catch (const std::invalid_argument&) {
+      return false;
+    }
   }
   static bool supports(Tensor output, const Tensor hidden, const Tensor w13,
                        const Tensor w2, const Tensor weights, const Tensor ids,
@@ -25,13 +50,20 @@ class MoeFusedDense : public Operator<MoeFusedDense> {
                        const Tensor total, size_t block_size,
                        const std::optional<Tensor> bias1 = std::nullopt,
                        const std::optional<Tensor> bias2 = std::nullopt) {
-    try {
-      Validate(output, hidden, w13, w2, weights, ids, sorted, experts, total,
-               block_size, bias1, bias2);
-      return true;
-    } catch (const std::invalid_argument&) {
-      return false;
-    }
+    return supports(output, hidden, w13, w2, weights, ids, sorted, experts,
+                    total, block_size, bias1, bias2, "silu");
+  }
+  virtual void operator()(Tensor output, const Tensor hidden, const Tensor w13,
+                          const Tensor w2, const Tensor weights,
+                          const Tensor ids, const Tensor sorted,
+                          const Tensor experts, const Tensor total,
+                          size_t block_size, const std::optional<Tensor> bias1,
+                          const std::optional<Tensor> bias2,
+                          const std::string activation) const {
+    // Legacy providers only implement SiLU.
+    moe_detail::Require(activation == "silu");
+    (*this)(output, hidden, w13, w2, weights, ids, sorted, experts, total,
+            block_size, bias1, bias2);
   }
   virtual void operator()(
       Tensor output, const Tensor hidden, const Tensor w13, const Tensor w2,
@@ -45,8 +77,10 @@ class MoeFusedDense : public Operator<MoeFusedDense> {
                   const Tensor w2, const Tensor weights, const Tensor ids,
                   const Tensor sorted, const Tensor experts, const Tensor total,
                   size_t block_size, const std::optional<Tensor> bias1,
-                  const std::optional<Tensor> bias2) const {
+                  const std::optional<Tensor> bias2,
+                  const std::string& activation = "silu") const {
     moe_detail::Require(block_size == block_size_);
+    moe_detail::Require(activation == activation_);
     moe_detail::Same(metadata_, {output, hidden, w13, w2, weights, ids, sorted,
                                  experts, total});
     moe_detail::Require(bias1.has_value() == bias1_.has_value() &&
@@ -54,15 +88,17 @@ class MoeFusedDense : public Operator<MoeFusedDense> {
     if (bias1) moe_detail::Require(std::equal_to<Tensor>{}(*bias1, *bias1_));
     if (bias2) moe_detail::Require(std::equal_to<Tensor>{}(*bias2, *bias2_));
     Validate(output, hidden, w13, w2, weights, ids, sorted, experts, total,
-             block_size, bias1, bias2);
+             block_size, bias1, bias2, activation);
   }
   static void Validate(Tensor output, const Tensor hidden, const Tensor w13,
                        const Tensor w2, const Tensor weights, const Tensor ids,
                        const Tensor sorted, const Tensor experts,
                        const Tensor total, size_t block_size,
                        const std::optional<Tensor> bias1,
-                       const std::optional<Tensor> bias2) {
+                       const std::optional<Tensor> bias2,
+                       const std::string& activation) {
     using namespace moe_detail;
+    Require(activation == "silu" || activation == "gelu_pytorch_tanh");
     Require(hidden.ndim() == 2 && output.ndim() == 2 && w13.ndim() == 3 &&
             w2.ndim() == 3 && weights.ndim() == 2 && ids.ndim() == 2 &&
             sorted.ndim() == 1 && experts.ndim() == 1 && total.ndim() == 1);
@@ -115,5 +151,6 @@ class MoeFusedDense : public Operator<MoeFusedDense> {
   std::vector<Tensor> metadata_;
   size_t block_size_;
   std::optional<Tensor> bias1_, bias2_;
+  std::string activation_;
 };
 }  // namespace infini::ops

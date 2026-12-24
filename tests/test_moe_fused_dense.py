@@ -316,3 +316,82 @@ def test_moe_fused_dense_clover(
             atol=atol,
             msg=lambda m: f"implementation {implementation}: {m}",
         )
+
+
+@pytest.mark.parametrize(
+    "dtype, rtol, atol",
+    ((torch.float16, 2e-2, 2e-2), (torch.bfloat16, 4e-2, 4e-2)),
+)
+@pytest.mark.parametrize("num_tokens, num_experts, topk", [(1, 8, 2), (5, 8, 2)])
+def test_moe_fused_dense_gelu_pytorch_tanh(
+    device, dtype, rtol, atol, num_tokens, num_experts, topk
+):
+    if device != "cuda":
+        pytest.skip("`moe_fused_dense` numeric test targets the metax/cuda backend")
+
+    torch.manual_seed(0)
+    hidden_size, intermediate_size, block_size = 64, 32, 16
+    hidden = torch.randn(num_tokens, hidden_size, device=device, dtype=dtype)
+    w13 = (
+        torch.randn(
+            num_experts, 2 * intermediate_size, hidden_size, device=device, dtype=dtype
+        )
+        * 0.5
+    )
+    w2 = (
+        torch.randn(
+            num_experts, hidden_size, intermediate_size, device=device, dtype=dtype
+        )
+        * 0.5
+    )
+    logits = torch.randn(num_tokens, num_experts, device=device, dtype=torch.float32)
+    probs = torch.softmax(logits, dim=-1)
+    topk_weights, topk_ids = torch.topk(probs, k=topk, dim=-1)
+    topk_weights = (
+        (topk_weights / topk_weights.sum(dim=-1, keepdim=True))
+        .to(torch.float32)
+        .contiguous()
+    )
+    topk_ids = topk_ids.to(torch.int32).contiguous()
+    sorted_ids, expert_ids, num_post = _make_routing(
+        topk_ids, num_experts, block_size, device
+    )
+
+    out = torch.empty_like(hidden)
+    infini.ops.moe_fused_dense(
+        out,
+        hidden,
+        w13,
+        w2,
+        topk_weights,
+        topk_ids,
+        sorted_ids,
+        expert_ids,
+        num_post,
+        block_size,
+        None,
+        None,
+        "gelu_pytorch_tanh",
+        stream=get_stream(device),
+    )
+
+    ref = torch.zeros_like(hidden, dtype=torch.float32)
+    silu_ref = torch.zeros_like(ref)
+
+    for t in range(num_tokens):
+        for k in range(topk):
+            e = int(topk_ids[t, k].item())
+            w = float(topk_weights[t, k].item())
+            gu = torch.nn.functional.linear(hidden[t : t + 1], w13[e])
+            gate, up = gu.chunk(2, dim=-1)
+            act = torch.nn.functional.gelu(gate, approximate="tanh") * up
+            down = torch.nn.functional.linear(act, w2[e])
+            ref[t] += down[0].float() * w
+            silu_act = (torch.nn.functional.silu(gate.float()) * up.float()).to(dtype)
+            silu_down = torch.nn.functional.linear(silu_act, w2[e])
+            silu_ref[t] += silu_down[0].float() * w
+
+    silu_ref = silu_ref.to(dtype).float()
+    assert out.abs().max() > 0.2
+    assert (out.float() - silu_ref).abs().max() > 0.1
+    torch.testing.assert_close(out.float(), ref, atol=atol, rtol=rtol)

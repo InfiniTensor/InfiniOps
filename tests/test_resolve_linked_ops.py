@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 
 
 def _load_resolver_module():
@@ -97,6 +98,60 @@ def test_resolve_collects_selected_implementation_and_library(monkeypatch, tmp_p
     assert str(library_path).replace("\\", "/") in manifest
     assert '"torch"' in manifest
     assert "ignored" not in manifest
+
+
+@pytest.mark.parametrize(
+    ("nm_variants", "readelf_variants", "expected"),
+    [
+        ({"legacy"}, {"legacy"}, "legacy"),
+        ({"current"}, {"current"}, "current"),
+        ({"legacy", "current"}, {"legacy", "current"}, "current"),
+        ({"current", "legacy"}, {"legacy"}, "legacy"),
+        ({"current"}, {"legacy"}, None),
+        ({"legacy"}, {"current"}, None),
+        (set(), {"legacy"}, None),
+        (set(), set(), None),
+    ],
+)
+def test_resolve_metax_flash_attention_varlen_abi(
+    monkeypatch, tmp_path, nm_variants, readelf_variants, expected
+):
+    module = _load_resolver_module()
+    source_root = pathlib.Path(__file__).resolve().parents[1] / "src" / "linked"
+    name = "flash_attn_varlen_func"
+    binding = source_root / "torch" / "metax" / "ops" / name / "flash_attn.yaml"
+    current = yaml.safe_load(binding.read_text(encoding="utf-8"))["required_symbols"][0]
+    assert current.endswith(", bool)")
+    signatures = {"current": current, "legacy": current.removesuffix(", bool)") + ")"}
+    library_path = tmp_path / "flash_attn_2_cuda.so"
+    library_path.touch()
+    monkeypatch.setattr(
+        module, "_locate_distribution_library", lambda config: library_path
+    )
+    monkeypatch.setattr(
+        module,
+        "_inspect_dynamic_symbols",
+        lambda *args: tuple(
+            {signatures[variant] for variant in variants}
+            for variants in (nm_variants, readelf_variants)
+        ),
+    )
+    kwargs = {"source_root": source_root, "output_dir": tmp_path / "generated"}
+    if expected is None:
+        with pytest.raises(module.ResolutionError, match="required symbol"):
+            module.resolve_linked_ops(["metax"], [name], **kwargs)
+        return
+
+    [operator] = module.resolve_linked_ops(["metax"], [name], **kwargs)["operators"]
+    assert operator["required_symbols"] == [signatures[expected]]
+    definition = "INFINI_OPS_METAX_FLASH_ATTN_VARLEN_LEGACY_ABI"
+    header = (kwargs["output_dir"] / "symbol_definitions.h").read_text(encoding="utf-8")
+    if expected == "legacy":
+        assert operator["compile_definition"] == definition
+        assert f"#define {definition} 1" in header.splitlines()
+    else:
+        assert "compile_definition" not in operator
+        assert definition not in header
 
 
 def test_resolve_validates_dispatcher_contract_and_force_loads_library(

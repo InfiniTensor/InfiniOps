@@ -6,6 +6,7 @@
 #include <optional>
 #include <vector>
 
+#include "common/op_utils/flash_attn.h"
 #include "operator.h"
 
 namespace infini::ops {
@@ -62,12 +63,13 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
     for (const auto& tensor : {alibi_slopes, block_table, softmax_lse, s_dmask})
       if (tensor && !metadata(*tensor)) return false;
     // Span validation above establishes stride cardinality before axis access.
-    // The 256 cap applies to the pinned kernels' head dimension; an MLA
-    // packed q/k head dim (576 for 021) is admitted through the MLA layout
-    // checks below and served by the MLA provider.
+    // Dense MetaX supports 512 with nonpaged K/V. MLA layout qualification is
+    // separate from the dense head-size check.
     if (q.size(1) == 0 || k.size(-2) == 0 || q.size(1) % k.size(-2) != 0 ||
         q.size(2) == 0 || q.size(2) % 8 != 0 ||
-        (!mla_layout && (q.size(2) > 256 || q.size(2) != k.size(-1))) ||
+        (!mla_layout && (!flash_attn_detail::SupportsDenseHeadSize(
+                             q, block_table.has_value()) ||
+                         q.size(2) != k.size(-1))) ||
         // The MLA layout covers exactly the packed latent pair the MLA
         // provider serves (576/512 for 021); any other differing k/v head
         // dims stay rejected, since every provider here reads K, V, and O
@@ -214,7 +216,10 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
     assert(q.size(1) > 0 && k.size(-2) > 0 && q.size(2) == k.size(-1) &&
            q.size(1) % k.size(-2) == 0 &&
            "`FlashAttnVarlenFunc` requires compatible Q and KV heads");
-    assert(q.size(2) > 0 && q.size(2) <= (constructor_mla_layout ? 576 : 256) &&
+    assert(q.size(2) > 0 &&
+           (constructor_mla_layout ? q.size(2) <= 576
+                                   : flash_attn_detail::SupportsDenseHeadSize(
+                                         q, block_table.has_value())) &&
            q.size(2) % 8 == 0 &&
            (!constructor_mla_layout || v_shape_.back() == 512) &&
            "`FlashAttnVarlenFunc` requires a head dimension divisible by 8, "

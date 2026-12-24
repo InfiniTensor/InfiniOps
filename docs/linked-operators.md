@@ -61,6 +61,12 @@ dispatch_key: CUDA
 Each implementation uses exactly one contract form. The resolver rejects a
 partial Dispatcher contract or a binding that mixes both forms.
 
+A symbol binding may declare `symbol_fallback` with another `required_symbols`
+list and a `compile_definition`. The resolver selects it only when the primary
+contract fails and both symbol tools confirm every fallback symbol. The
+adapter includes `linked/symbol_definitions.h` from the generated include path
+to select the corresponding typed declaration and call.
+
 ## Adapter Boundary
 
 Keep ABI behavior in `<implementation>.cc` or `.cu`, not in YAML. Shared
@@ -83,8 +89,9 @@ distribution. It verifies C++ symbols with both `nm` and `readelf`; raw
 `readelf` symbols are demangled with GNU or LLVM `c++filt` before exact
 comparison. Dispatcher contracts are verified in an isolated Python process by
 loading the DSO, comparing the registered schema exactly, and checking the
-requested dispatch key. The resolver writes a CMake manifest and diagnostic
-JSON under `generated/linked/`. Generated files are not committed.
+requested dispatch key. The resolver writes a CMake manifest, diagnostic JSON,
+and a symbol-definition header under `generated/linked/`. Generated files are
+not committed.
 
 DSOs that provide Dispatcher registrations and DSOs named in
 `link_libraries` are retained with `--no-as-needed` only for their own link

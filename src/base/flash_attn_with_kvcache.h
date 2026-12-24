@@ -8,6 +8,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "common/op_utils/flash_attn.h"
 #include "operator.h"
 
 namespace infini::ops {
@@ -95,11 +96,11 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
         q.size(2) == 0 || k_cache.size(0) == 0 || k_cache.size(1) == 0 ||
         k_cache.size(2) == 0 || q.size(2) % k_cache.size(2) != 0 ||
         q.size(3) == 0 || q.size(3) != k_cache.size(3) ||
-        // The 256 caps cover the pinned kernels; the MLA layout is exactly
-        // the packed latent pair the MLA provider serves (576/512 for 021),
-        // since every provider here reads K, V, and O through one head
-        // dimension and any other differing k/v head dims stay rejected.
-        (q.size(3) == v_cache.size(3) && q.size(3) > 256) ||
+        // MetaX admits 512 for dense K/V. MLA has an independent packed
+        // 576/512 layout contract.
+        (q.size(3) == v_cache.size(3) &&
+         !flash_attn_detail::SupportsDenseHeadSize(q,
+                                                   block_table.has_value())) ||
         v_cache.size(3) == 0 ||
         (q.size(3) != v_cache.size(3) &&
          (q.size(3) != 576 || v_cache.size(3) != 512)) ||
@@ -369,10 +370,11 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
            "`FlashAttnWithKvcache` requires compatible Q and KV heads");
     assert(head_size_ > 0 &&
            (q.size(3) == v_cache.size(3)
-                ? head_size_ <= 256
+                ? flash_attn_detail::SupportsDenseHeadSize(
+                      q, block_table.has_value())
                 : (head_size_ == 576 && v_cache.size(3) == 512)) &&
            "`FlashAttnWithKvcache` requires a head dimension no greater than "
-           "256, or the exact packed latent pair (576/512)");
+           "256, 512 on nonpaged MetaX, or the packed latent pair (576/512)");
     assert(v_cache.size(3) > 0 &&
            "`FlashAttnWithKvcache` requires a non-empty value head dimension");
     assert((out.shape() ==

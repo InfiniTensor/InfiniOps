@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "base/moe_fused_dense.h"
@@ -36,8 +37,9 @@ class CudaMoeFusedDense : public MoeFusedDense {
                     const Tensor topk_ids, const Tensor sorted_token_ids,
                     const Tensor expert_ids,
                     const Tensor num_tokens_post_padded, size_t block_size,
-                    const std::optional<Tensor> bias1 = std::nullopt,
-                    const std::optional<Tensor> bias2 = std::nullopt)
+                    const std::optional<Tensor> bias1,
+                    const std::optional<Tensor> bias2,
+                    const std::string activation)
       : MoeFusedDense{output,
                       hidden_states,
                       w13,
@@ -49,7 +51,8 @@ class CudaMoeFusedDense : public MoeFusedDense {
                       num_tokens_post_padded,
                       block_size,
                       bias1,
-                      bias2} {
+                      bias2,
+                      activation} {
     moe_detail::Require(
         hidden_states.IsContiguous() && w13.IsContiguous() &&
         w2.IsContiguous() && topk_weights.IsContiguous() &&
@@ -64,6 +67,37 @@ class CudaMoeFusedDense : public MoeFusedDense {
     if (bias2) {
       moe_detail::Require(bias2->IsContiguous());
     }
+  }
+
+  CudaMoeFusedDense(Tensor output, const Tensor hidden_states, const Tensor w13,
+                    const Tensor w2, const Tensor topk_weights,
+                    const Tensor topk_ids, const Tensor sorted_token_ids,
+                    const Tensor expert_ids,
+                    const Tensor num_tokens_post_padded, size_t block_size,
+                    const std::optional<Tensor> bias1 = std::nullopt,
+                    const std::optional<Tensor> bias2 = std::nullopt)
+      : CudaMoeFusedDense{output,
+                          hidden_states,
+                          w13,
+                          w2,
+                          topk_weights,
+                          topk_ids,
+                          sorted_token_ids,
+                          expert_ids,
+                          num_tokens_post_padded,
+                          block_size,
+                          bias1,
+                          bias2,
+                          "silu"} {}
+
+  void operator()(
+      Tensor output, const Tensor hidden, const Tensor w13, const Tensor w2,
+      const Tensor weights, const Tensor ids, const Tensor sorted,
+      const Tensor experts, const Tensor total, size_t block_size,
+      const std::optional<Tensor> bias1 = std::nullopt,
+      const std::optional<Tensor> bias2 = std::nullopt) const override {
+    (*this)(output, hidden, w13, w2, weights, ids, sorted, experts, total,
+            block_size, bias1, bias2, "silu");
   }
 
   ~CudaMoeFusedDense() override = default;
@@ -97,9 +131,11 @@ class CudaMoeFusedDense : public MoeFusedDense {
                   const Tensor sorted_token_ids, const Tensor expert_ids,
                   const Tensor num_tokens_post_padded, size_t block_size,
                   const std::optional<Tensor> bias1,
-                  const std::optional<Tensor> bias2) const override {
+                  const std::optional<Tensor> bias2,
+                  const std::string activation) const override {
     Invocation(output, hidden_states, w13, w2, weights, ids, sorted_token_ids,
-               expert_ids, num_tokens_post_padded, block_size, bias1, bias2);
+               expert_ids, num_tokens_post_padded, block_size, bias1, bias2,
+               activation);
 
     const int num_tokens = static_cast<int>(hidden_states.size(0));
     const int hidden_size = static_cast<int>(hidden_states.size(1));
@@ -167,6 +203,23 @@ class CudaMoeFusedDense : public MoeFusedDense {
                     sizeof(int), Backend::kMemcpyDeviceToHost);
     int num_blocks_aligned =
         (num_tokens_post_padded_host + block_size_i - 1) / block_size_i;
+
+    if (num_tokens_post_padded_host <= 0 || num_blocks_aligned <= 0) {
+      DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
+          {static_cast<int64_t>(hidden_states.dtype())},
+          [&](auto type_tag) {
+            using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
+            moe_fused_dense_detail::ApplyShuffleMulSumKernel<
+                Backend::kDeviceType, T>
+                <<<num_tokens, std::min(hidden_size, 1024), 0, stream>>>(
+                    reinterpret_cast<const T*>(expert_out),
+                    reinterpret_cast<T*>(output.data()), output_permutation,
+                    reinterpret_cast<const float*>(weights.data()), num_tokens,
+                    topk, hidden_size);
+          },
+          "CudaMoeFusedDense::ApplyShuffleMulSumEmpty");
+      return;
+    }
 
     moe_fused_dense_detail::CountAlignedExpertsKernel<<<
         (num_blocks_aligned + 255) / 256, 256, 0, stream>>>(
@@ -253,17 +306,27 @@ class CudaMoeFusedDense : public MoeFusedDense {
       }
     }
 
+    const int active_rows =
+        std::min(num_tokens_post_padded_host, num_tokens_padded);
+    const bool use_geglu = (activation == "gelu_pytorch_tanh");
     DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
         {static_cast<int64_t>(hidden_states.dtype())},
         [&](auto type_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
-          moe_fused_dense_detail::SwigluKernel<Backend::kDeviceType, T>
-              <<<num_tokens_padded * intermediate_size / 256 + 1, 256, 0,
-                 stream>>>(reinterpret_cast<const T*>(gate_up),
-                           reinterpret_cast<T*>(activated), num_tokens_padded,
-                           intermediate_size);
+          const int grid = (active_rows * intermediate_size + 255) / 256;
+          if (use_geglu) {
+            moe_fused_dense_detail::GegluTanhKernel<Backend::kDeviceType, T>
+                <<<grid, 256, 0, stream>>>(reinterpret_cast<const T*>(gate_up),
+                                           reinterpret_cast<T*>(activated),
+                                           active_rows, intermediate_size);
+          } else {
+            moe_fused_dense_detail::SwigluKernel<Backend::kDeviceType, T>
+                <<<grid, 256, 0, stream>>>(reinterpret_cast<const T*>(gate_up),
+                                           reinterpret_cast<T*>(activated),
+                                           active_rows, intermediate_size);
+          }
         },
-        "CudaMoeFusedDense::Swiglu");
+        "CudaMoeFusedDense::Activation");
 
     // GEMM2: expert_out (m x H) = w2^T (H x I) @ activated^T.
     // w2 is col-major, dimensions (I, H) -> OP_T with lda = I.
