@@ -246,3 +246,68 @@ request/state-pool arguments for inference; the causal GDN recurrence is the
 packed form of `RecurrentGatedDeltaRule`. Each contract is documented in the
 operator's base header, and the source provenance of the preview kernels in
 `THIRD_PARTY.txt`.
+
+## Qwen4 QSA on Mars
+
+The public reference is vLLM 0.30.0, package path
+`vllm/models/qwen4_exp/nvidia/ops/`. The source of each wrapper is identified
+below. These are public Python wrappers from the installed distribution,
+not individual Triton functions. No vendor implementation is vendored.
+
+Signatures below omit type annotations on tensors. Integer attributes are
+int64_t in C++, eps is float and use_prefill_config is bool. The C++ call
+uses the same name in PascalCase. infini.ops uses the snake_case name.
+Each Call receives Handle and Config before the listed arguments. Optional
+arguments are explicit in the generated API (None / std::nullopt). Callers
+supply writable tensors for all returned values in return order. No input
+is modified unless marked writable. Use disjoint buffers, distinct valid
+write slots, and one state page per live request. All launches use the handle
+stream. No host synchronization or host data transfer is required.
+
+### qsa.py
+
+- `qsa_store_cache_rows(cache, slot_mapping, rows) -> None`.
+  Same order, mutates cache. Rank 2 or singleton-head rank 3 rows, rank 4
+  paged cache, unit inner stride, equal FP16 or BF16 dtype, contiguous
+  int32/int64 slots. Negative and out-of-pool slots do not write.
+- `qsa_compress_groups_with_ratio(raw_keys, raw_positions, compressor_state_cache, compressor_state_block_table, token_to_req, query_start_loc, logical_positions, compressed_slots, compress_ratio, rope_cache=None) -> (pooled, first_positions)`.
+  Pass optional rope_cache before compress_ratio, append BF16 pooled
+  [N,1,128] and int64 first_positions [N,3]. Reads previous rows from the
+  state ring and current rows from raw_keys. Does not commit the ring.
+- `qsa_sparse_paged_attention(q, k_cache, v_cache, logical_indices, block_table, token_to_req, use_prefill_config, out=None, *, output_gate) -> out`.
+  Pass output_gate before use_prefill_config and supply out last. Contiguous
+  BF16 [N,H,256] queries, paged KV, contiguous BF16 gate with the same
+  element count, int32 packed metadata. Both tuning modes use one online
+  softmax implementation. The last index column stores the row count.
+  This version includes sigmoid gating. The vllm_mars plugin has a different
+  wrapper and applies the gate outside attention. Do not gate twice.
+
+### qsa_indexer.py
+
+- `expand_qsa_block_indices(block_indices, query_positions, visible_blocks, compress_ratio, token_topk, out) -> None`.
+  Same order. Writes int32 out [N,token_topk+compress_ratio], padding
+  unused selection columns with -1 and appending the count.
+- `qsa_select_paged_decode(q, k_cache, page_table, visible_blocks, token_topk, compress_ratio, decode_query_len, block_indices) -> None`.
+  Same order. The table capacity must fit 1024 compressed keys.
+- `qsa_select_paged_prefill(q, k_cache, page_table, query_start_loc, visible_blocks, token_topk, compress_ratio, max_query_len, block_indices, max_seq_len) -> None`.
+  Keep block_indices before max_seq_len. Offsets may have a nonzero base.
+  Both selection operators write int32 block_indices [N,token_topk/compress_ratio].
+  Mars supports contiguous BF16 [N,4,128] queries, singleton-head keys and
+  contiguous int32 metadata. Provide valid lengths, with at most 1024 visible
+  compressed keys per row (4096 tokens at ratio 4). max_query_len is a
+  positive scheduling hint. Equal scores favor smaller logical indices.
+
+### qsa_pre_indexer.py
+
+`qsa_pre_indexer(q, k, positions, cos_sin_cache, q_norm_weight, k_norm_weight, eps, q_out, state_cache, state_slots, state_block_table, query_start_loc, logical_positions, compressed_cache, compressed_slots, k_work_metadata, *, compress_ratio, mrope_section, rope_pos_offset) -> None`.
+
+In C++ and generated Python place the read-only tensors in original order
+first, then eps, compress_ratio, mrope_section (optional three integers),
+rope_pos_offset (optional integer), then writable q_out, state_cache and
+compressed_cache in that order. Mars supports contiguous BF16 Q [N,512],
+K [N,128], Q output [N,4,128], ratio 4, BF16 rotary table [L,64],
+int64 positions, logical positions and slots, int32 table, query starts
+and work metadata. Use int64 positions [3,N] for MRoPE. With offset 128,
+reserve 12 additional BF16 elements per state row for three int64 coordinates.
+Work items are unique (request, group) pairs. Group zero commits the raw
+suffix. Cache writes follow the upstream grouping and slot conventions.

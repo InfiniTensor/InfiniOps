@@ -10,7 +10,13 @@ template <>
 class Operator<Gemm, Device::Type::kMars>
     : public BlasGemm<Blas<Device::Type::kMars>> {
  public:
-  using BlasGemm<Blas<Device::Type::kMars>>::BlasGemm;
+  using Base = BlasGemm<Blas<Device::Type::kMars>>;
+  using Base::Base;
+
+  // Initialize the worker's thread-local handle before stream capture.
+  bool capture_safe() const override {
+    return this->GetHandle() != nullptr;
+  }
 };
 
 }  // namespace infini::ops

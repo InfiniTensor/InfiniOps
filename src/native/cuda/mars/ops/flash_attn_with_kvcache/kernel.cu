@@ -44,10 +44,10 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
       k_cache.strides() != k_cache_strides_ ||
       v_cache.shape() != v_cache_shape_ ||
       v_cache.strides() != v_cache_strides_ ||
-      cache_seqlens->shape() != cache_seqlens_shape_ ||
-      cache_seqlens->strides() != cache_seqlens_strides_ ||
-      block_table->shape() != block_table_shape_ ||
-      block_table->strides() != block_table_strides_ ||
+      (cache_seqlens && cache_seqlens->shape() != cache_seqlens_shape_) ||
+      (cache_seqlens && cache_seqlens->strides() != cache_seqlens_strides_) ||
+      (block_table && block_table->shape() != block_table_shape_) ||
+      (block_table && block_table->strides() != block_table_strides_) ||
       out.shape() != out_shape_ || out.strides() != out_strides_) {
     assert(false && "Mars FlashAttention prepared metadata changed");
     std::abort();
@@ -60,8 +60,7 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
   Tensor_t hc_k_cache = mars_flash_attn::MakeHcTensor(k_cache);
   Tensor_t hc_v_cache = mars_flash_attn::MakeHcTensor(v_cache);
   Tensor_t hc_out = mars_flash_attn::MakeHcTensor(out);
-  Tensor_t hc_seqlens = mars_flash_attn::MakeHcTensor(*cache_seqlens);
-  Tensor_t hc_block_table = mars_flash_attn::MakeHcTensor(*block_table);
+
   const int batch = static_cast<int>(q.size(0));
   const int heads = static_cast<int>(q.size(2));
   const int query_length = static_cast<int>(q.size(1));
@@ -71,6 +70,22 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
   const float scale = mars_flash_attn::SoftmaxScaleOrDefault(
       softmax_scale, static_cast<std::size_t>(q.size(3)));
 
+  if (!block_table) {
+    const auto status = mha_fwd(
+        batch, query_length, heads, query_length, heads, q.size(3), hc_q,
+        hc_k_cache, hc_v_cache, hc_out, nullptr, nullptr, hc_softmax_lse,
+        nullptr, nullptr, 0.0f, scale, false, -1, -1,
+        mars_flash_attn::ToHcStream(stream_));
+    mars_flash_attn::ReleaseHcTensor(hc_softmax_lse);
+    mars_flash_attn::ReleaseHcTensor(hc_out);
+    mars_flash_attn::ReleaseHcTensor(hc_v_cache);
+    mars_flash_attn::ReleaseHcTensor(hc_k_cache);
+    mars_flash_attn::ReleaseHcTensor(hc_q);
+    mars_flash_attn::CheckHcStatus(status, "mha_fwd");
+    return;
+  }
+  Tensor_t hc_seqlens = mars_flash_attn::MakeHcTensor(*cache_seqlens);
+  Tensor_t hc_block_table = mars_flash_attn::MakeHcTensor(*block_table);
   // Map automatic splitting (0) to the single-split HPCC path.
   const auto status = mha_fwd_kvcache(
       hc_q, hc_k_cache, hc_v_cache, nullptr, nullptr, hc_seqlens, nullptr,

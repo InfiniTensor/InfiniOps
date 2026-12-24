@@ -9,10 +9,12 @@ namespace infini::ops {
 
 template <>
 class Operator<TopkSoftmaxSharedRoute, Device::Type::kNvidia>
-    : public CudaTopkSoftmaxSharedRoute<Runtime<Device::Type::kNvidia>> {
+    : public CudaTopkSoftmaxSharedRoute<Runtime<Device::Type::kNvidia>,
+                                        cudaGetLastError> {
  public:
   using CudaTopkSoftmaxSharedRoute<
-      Runtime<Device::Type::kNvidia>>::CudaTopkSoftmaxSharedRoute;
+      Runtime<Device::Type::kNvidia>,
+      cudaGetLastError>::CudaTopkSoftmaxSharedRoute;
   bool capture_safe() const override { return true; }
 };
 

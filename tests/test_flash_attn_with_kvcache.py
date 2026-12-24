@@ -1024,3 +1024,30 @@ def test_flash_attn_with_kvcache_mla_decode_requires_seqlens(
             stream=get_stream(q.device),
             implementation_index=implementation_index,
         )
+
+
+@pytest.mark.parametrize("batch_stride_zero", [False, True])
+def test_mars_vision_attention(device, implementation_index, batch_stride_zero):
+    if (
+        device != "cuda"
+        or cuda_family_platform(infini.ops.FlashAttnWithKvcache) != "mars"
+    ):
+        pytest.skip("requires Mars FlashAttention")
+
+    def make_input():
+        data = torch.randn(1, 256, 16, 72, device=device, dtype=torch.bfloat16)
+        if batch_stride_zero:
+            return data.as_strided(data.shape, (0, *data.stride()[1:]))
+        return data
+
+    torch.manual_seed(42)
+    q, k, v = (make_input() for _ in range(3))
+    actual = torch.empty(q.shape, dtype=q.dtype, device=device)
+    expected = _reference_decode(q, k, v, [q.size(1)])
+    infini.ops.flash_attn_with_kvcache(
+        q, k, v, None, None, None, None, None, None, None, None, None,
+        72 ** -0.5, False, (-1, -1), 0.0, True, 0, False, actual, None,
+        stream=get_stream(q.device),
+        implementation_index=implementation_index,
+    )
+    torch.testing.assert_close(actual, expected, rtol=0.02, atol=0.002)

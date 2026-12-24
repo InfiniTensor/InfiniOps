@@ -15,7 +15,7 @@ import pytest
 
 import infini.ops
 
-from tests.utils import get_stream
+from tests.utils import cuda_family_platform, get_stream
 
 
 if not hasattr(infini.ops, "chunk_gated_delta_rule"):
@@ -205,8 +205,8 @@ def test_chunk_gated_delta_rule_state_pool(dtype, gate_dtype, rtol, atol, device
 
 
 def test_chunk_gated_delta_rule_packed_tile_boundaries(device):
-    if device != "cuda" or not torch.version.cuda:
-        pytest.skip("NVIDIA packed BF16 kernel")
+    if device != "cuda" or cuda_family_platform(infini.ops.ChunkGatedDeltaRule) not in ("nvidia", "mars"):
+        pytest.skip("NVIDIA or Mars packed BF16 kernel")
     offsets = [0, 1, 16, 32, 49, 82]
     q, k, v, g, beta, _ = _make_inputs(
         1, offsets[-1], 1, 2, 128, 128, torch.bfloat16, torch.float32, device, seed=19

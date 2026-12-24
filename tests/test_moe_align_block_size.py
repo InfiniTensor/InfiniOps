@@ -452,3 +452,18 @@ _DESCRIPTOR_REUSE_SCRIPT = textwrap.dedent(
     torch.cuda.synchronize()
     """
 )
+
+
+@pytest.mark.parametrize("routes", [144, 512, 513, 73728])
+def test_moe_align_block_size_stable_routes(device, implementation_index, routes):
+    if device != "cuda":
+        pytest.skip("requires CUDA-family backend")
+    rng = torch.Generator().manual_seed(19)
+    ids = torch.randint(-3, 260, (1, routes), generator=rng, dtype=torch.int32)
+    ids[:, ::9] = 256
+    inputs = ids.to(device)
+    outputs = _make_outputs(inputs, 257, 16)
+    _moe_align_block_size(
+        inputs, None, 257, 16, *outputs, implementation_index=implementation_index
+    )
+    _assert_matches_reference(ids, None, 257, 16, *(x.cpu() for x in outputs))

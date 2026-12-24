@@ -14,7 +14,7 @@
 
 namespace infini::ops {
 
-template <typename Backend>
+template <typename Backend, auto LastError>
 class CudaTopkSoftmaxSharedRoute : public TopkSoftmaxSharedRoute {
  public:
   using TopkSoftmaxSharedRoute::TopkSoftmaxSharedRoute;
@@ -54,8 +54,8 @@ class CudaTopkSoftmaxSharedRoute : public TopkSoftmaxSharedRoute {
                   static_cast<int32_t>(topk_ + 1));
         },
         "CudaTopkSoftmaxSharedRoute::operator()");
-    if (cudaGetLastError() != cudaSuccess) {
-      INFINI_OPS_INVALID("TopkSoftmaxSharedRoute CUDA launch failed");
+    if (LastError() != Backend::kSuccess) {
+      INFINI_OPS_INVALID("TopkSoftmaxSharedRoute launch failed");
     }
   }
 };

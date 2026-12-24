@@ -828,7 +828,11 @@ def _generate_pybind11(operator):
         call_params = _generate_params(call)
         call_args = _generate_arguments(call)
 
-        needs_workspace = op_name in ("moe_fused_dense", "moe_decode_dense")
+        needs_workspace = op_name in (
+            "moe_fused_dense",
+            "moe_decode_dense",
+            "qsa_sparse_paged_attention",
+        )
         if not method or needs_workspace:
             first_tensor_arg = _first_tensor_arg(call)
             converted_first_tensor_name = None

@@ -165,6 +165,17 @@ def test_moe_fused_dense(dtype, rtol, atol, device):
     expected = _reference(hidden, w13, w2, topk_weights, topk_ids, block_size)
     torch.testing.assert_close(output, expected.to(dtype), rtol=rtol, atol=atol)
 
+    if device == "cuda" and torch.version.cuda:
+        # Replay with a different expert distribution at the same addresses.
+        topk_ids.copy_((topk_ids + 1) % e)
+        routing = _make_routing(topk_ids, e, block_size, device)
+        for dst, src in zip((sorted_ids, expert_ids, num_post), routing):
+            dst.copy_(src)
+        output.fill_(float("nan"))
+        graph.replay()
+        expected = _reference(hidden, w13, w2, topk_weights, topk_ids, block_size)
+        torch.testing.assert_close(output, expected.to(dtype), rtol=rtol, atol=atol)
+
 
 # ---------------------------------------------------------------------------
 # The Triton kernels on every backend that has them, and the native gfx936
@@ -316,3 +327,58 @@ def test_moe_fused_dense_clover(
             atol=atol,
             msg=lambda m: f"implementation {implementation}: {m}",
         )
+
+
+@pytest.mark.parametrize("n,topk", [(1, 9), (16, 8), (256, 9)])
+def test_mars_routed_bf16(device, implementation_index, n, topk):
+    from tests.utils import cuda_family_platform
+
+    if device != "cuda" or cuda_family_platform(infini.ops.MoeFusedDense) != "mars":
+        pytest.skip("requires Mars MoE")
+    torch.manual_seed(45)
+    experts, hidden, mid, block = 32, 2048, 128, 16
+
+    def rand(*shape):
+        return (torch.randn(*shape, device=device) * 0.02).bfloat16()
+
+    x = rand(n, hidden) * 32
+    w13 = rand(experts, 2 * mid, hidden)
+    w2 = rand(experts, hidden, mid)
+    ids = torch.randint(experts, (n, topk), dtype=torch.int32, device=device)
+    weights = torch.rand(n, topk, device=device) / topk
+    weights[:, -1] = 0.5
+    out = torch.empty_like(x)
+    routing = _make_routing(ids, experts, block, device)
+    scratch = torch.empty(48 * 1024**2, dtype=torch.uint8, device=device)
+
+    def run():
+        infini.ops.moe_fused_dense(
+            out, x, w13, w2, weights, ids, *routing, block,
+            stream=get_stream(device), implementation_index=implementation_index,
+            workspace=scratch,
+        )
+
+    if n <= 16:
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            run()
+        ids.copy_((ids + 1) % experts)
+        for dst, src in zip(routing, _make_routing(ids, experts, block, device)):
+            dst.copy_(src)
+        graph.replay()
+    else:
+        run()
+    rows = torch.arange(0, n, max(1, n // 16), device=device)
+    ref = torch.zeros_like(x[rows], dtype=torch.float32)
+    for j in range(topk):
+        idx = ids[rows, j].long()
+        gu = torch.bmm(w13[idx].float(), x[rows].float().unsqueeze(-1))
+        if n > 16:
+            gu = gu.bfloat16().float()
+        gate, up = gu.chunk(2, 1)
+        act = torch.nn.functional.silu(gate) * up
+        if n > 16:
+            act = act.bfloat16().float()
+        down = torch.bmm(w2[idx].float(), act).squeeze(-1)
+        ref += weights[rows, j, None] * down
+    torch.testing.assert_close(out[rows].float(), ref, rtol=0.02, atol=0.003)

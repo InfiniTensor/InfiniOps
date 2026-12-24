@@ -51,19 +51,34 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
                        const int64_t num_splits, const bool return_softmax_lse,
                        Tensor out, std::optional<Tensor> softmax_lse) {
     using namespace mars_flash_attn;
+    // unsqueeze(0) creates a singleton batch with zero stride.
+    const auto packed = [](const Tensor& t) {
+      return t.IsContiguous() ||
+             (t.size(0) == 1 && t.stride(0) == 0 &&
+              t.stride(3) == 1 && t.stride(2) == t.size(3) &&
+              t.stride(1) == t.size(2) * t.size(3));
+    };
     return FlashAttnWithKvcache::supports(
                q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
                softmax_scale, causal, window_size, softcap, rotary_interleaved,
                num_splits, return_softmax_lse, out, softmax_lse) &&
-           cache_seqlens && block_table && !k && !v && !rotary_cos &&
+           ((cache_seqlens && block_table && FitsDescriptor(*cache_seqlens) &&
+             FitsDescriptor(*block_table)) ||
+            (!cache_seqlens && !block_table && !causal &&
+             window_size[0] == -1 && window_size[1] == -1 &&
+             q.shape() == k_cache.shape() && q.size(3) == 72 &&
+             q.dtype() == DataType::kBFloat16 && packed(q) &&
+             packed(k_cache) && packed(v_cache) &&
+             out.IsContiguous())) &&
+           !k && !v && !rotary_cos &&
            !rotary_sin && !cache_batch_idx && !cache_leftpad && !alibi_slopes &&
            !return_softmax_lse && !softmax_lse && softcap == 0.0 &&
            num_splits <= 1 && k_cache.shape() == v_cache.shape() &&
            FitsDescriptor(q) && FitsDescriptor(k_cache) &&
-           FitsDescriptor(v_cache) && FitsDescriptor(*cache_seqlens) &&
+           FitsDescriptor(v_cache) &&
            q.size(2) <= INT_MAX / q.size(1) && FitsDescriptor(out) &&
-           FitsDescriptor(*block_table) && ValidScale(softmax_scale) &&
+           ValidScale(softmax_scale) &&
            window_size[0] <= INT_MAX && window_size[1] <= INT_MAX;
   }
 
