@@ -2,6 +2,8 @@
 #define INFINI_OPS_ASCEND_RMS_NORM_KERNEL_H_
 
 #include <cstdint>
+#include <cstdlib>
+#include <dlfcn.h>
 #include <vector>
 
 #include "acl/acl.h"
@@ -20,6 +22,8 @@ namespace infini::ops {
 template <>
 class Operator<RmsNorm, Device::Type::kAscend> : public RmsNorm {
  public:
+  using RmsBridgeFn = int (*)(void*, void*, void*, int64_t, int64_t, float,
+                              int, void*);
   static bool supports(const Tensor input, const Tensor weight, float,
                        const Tensor out) {
     return Valid(input, weight, out) && input.ndim() >= 2 &&
@@ -27,7 +31,20 @@ class Operator<RmsNorm, Device::Type::kAscend> : public RmsNorm {
   }
 
   Operator(const Tensor input, const Tensor weight, float eps, Tensor out)
-      : RmsNorm(input, weight, eps, out), weight_cache_(weight) {
+      : RmsNorm(input, weight, eps, out), weight_cache_(weight), eps_(eps) {
+    const char* bridge_path = std::getenv("INFINILM_RMS_BRIDGE");
+    if (bridge_path != nullptr && *bridge_path != '\0') {
+      void* handle = dlopen(bridge_path, RTLD_NOW | RTLD_LOCAL);
+      if (handle != nullptr) {
+        rms_bridge_ = reinterpret_cast<RmsBridgeFn>(
+            dlsym(handle, "infinilm_npu_rms_norm"));
+      }
+      if (rms_bridge_ != nullptr) {
+        bridge_enabled_ = true;
+        logical_rows_ = input.numel() / dim_;
+        return;
+      }
+    }
     assert(ndim_ >= 2 && "`RmsNorm` Ascend path requires rank >= 2");
     assert(input.strides().back() == 1 && out.strides().back() == 1 &&
            "`RmsNorm` Ascend path requires a contiguous last dimension");
@@ -66,7 +83,8 @@ class Operator<RmsNorm, Device::Type::kAscend> : public RmsNorm {
                                                   ACL_FLOAT, weight_fp32_data_);
     }
 
-    rstd_shape_.assign(input.shape().begin(), input.shape().end() - 1);
+    rstd_shape_ = input_shape;
+    rstd_shape_.back() = 1;
     rstd_strides_.resize(rstd_shape_.size());
     int64_t rstd_stride = 1;
     for (int64_t axis = static_cast<int64_t>(rstd_shape_.size()) - 1; axis >= 0;
@@ -128,6 +146,15 @@ class Operator<RmsNorm, Device::Type::kAscend> : public RmsNorm {
   void operator()(const Tensor input, const Tensor weight, float eps,
                   Tensor out) const override {
     auto stream = static_cast<aclrtStream>(stream_);
+    if (bridge_enabled_) {
+      if (rms_bridge_(const_cast<void*>(input.data()),
+                      const_cast<void*>(weight.data()), out.data(),
+                      logical_rows_, dim_, eps_,
+                      weight.dtype() == DataType::kFloat32 ? 1 : 0, stream) != 0) {
+        throw std::runtime_error("NPU RMSNorm bridge failed");
+      }
+      return;
+    }
     void* input_data = const_cast<void*>(input.data());
     void* out_data = out.data();
 
@@ -214,6 +241,9 @@ class Operator<RmsNorm, Device::Type::kAscend> : public RmsNorm {
   mutable ascend::AclTensorCache weight_cache_;
   mutable ascend::AclTensorCache norm_out_cache_;
   mutable ascend::AclTensorCache weight_fp32_cache_;
+  bool bridge_enabled_{false};
+  RmsBridgeFn rms_bridge_{nullptr};
+  float eps_{0.0f};
   bool needs_input_staging_{false};
   bool needs_out_staging_{false};
   bool needs_weight_cast_{false};

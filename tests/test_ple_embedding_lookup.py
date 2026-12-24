@@ -94,3 +94,23 @@ def test_graph_replay(device, implementation_index):
         graph.replay()
         expected = torch.cat([shards[0][row], shards[-1][row]])
         torch.testing.assert_close(output[0], expected)
+
+
+@pytest.mark.parametrize("rows", [17, 65, 4096])
+def test_ascend_prefill_shard_boundaries(device, implementation_index, rows):
+    if device != "npu":
+        pytest.skip("Requires Ascend")
+    gen = torch.Generator().manual_seed(656)
+    ids = torch.randint(0, 4096, (rows, 16), generator=gen)
+    ids[0, :4] = torch.tensor([1023, 1024, 3071, 3072])
+    vocab = torch.randn(2048, 128, generator=gen).bfloat16()
+    shards = list(vocab.to(device).chunk(32))
+    out = torch.empty(rows, 2048, dtype=vocab.dtype, device=device)
+    infini.ops.ple_embedding_lookup(
+        ids.to(device), shards, 64, 16, out, stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    expected = torch.zeros(rows, 16, 128, dtype=vocab.dtype)
+    mask = (ids >= 1024) & (ids < 3072)
+    expected[mask] = vocab[ids[mask] - 1024]
+    assert torch.equal(out.cpu(), expected.flatten(1))

@@ -113,3 +113,51 @@ def test_rejects_invalid_metadata(bad, device, implementation_index):
             stream=get_stream(device),
             implementation_index=implementation_index,
         )
+
+
+@pytest.mark.parametrize("renormalize", [False, True])
+def test_ascend_shared_decode(device, implementation_index, renormalize):
+    if device != "npu":
+        pytest.skip("Requires Ascend")
+    gate = torch.arange(256).float().div(64).bfloat16().view(1, -1)
+    logits = torch.tensor([[-0.75]], dtype=torch.bfloat16)
+    weights = torch.empty(1, 9, device=device, dtype=torch.float32)
+    ids = torch.empty_like(weights, dtype=torch.int32)
+    positions = torch.empty_like(ids)
+    infini.ops.topk_softmax_shared_route(
+        gate.to(device), None, None, logits.to(device), renormalize, 256,
+        weights, ids, positions, stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    values, indices = gate.float().softmax(-1).topk(8)
+    if renormalize:
+        values /= values.sum()
+    expected = torch.cat((values, logits.float().sigmoid()), 1)
+    torch.testing.assert_close(weights.cpu(), expected, atol=1e-5, rtol=1e-4)
+    torch.testing.assert_close(ids.cpu()[0, :8], indices.int()[0])
+    assert ids.cpu()[0, 8].item() == 256
+    torch.testing.assert_close(positions.cpu()[0], torch.arange(9, dtype=torch.int32))
+
+
+@pytest.mark.parametrize("rows", [4, 65, 4096])
+def test_ascend_prefill_shared_route(device, implementation_index, rows):
+    if device != "npu":
+        pytest.skip("Requires Ascend")
+    gen = torch.Generator().manual_seed(341)
+    x = torch.randn(rows, 256, generator=gen).bfloat16()
+    shared = torch.randn(rows, 1, generator=gen).bfloat16()
+    weights = torch.empty(rows, 9, device=device)
+    ids = torch.empty_like(weights, dtype=torch.int32)
+    positions = torch.empty_like(ids)
+    infini.ops.topk_softmax_shared_route(
+        x.to(device), None, None, shared.to(device), True, 256,
+        weights, ids, positions, stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    values = x.float().topk(8).values
+    torch.testing.assert_close(x.float().gather(1, ids.cpu()[:, :8].long()), values)
+    torch.testing.assert_close(weights.cpu()[:, :8], values.softmax(1))
+    torch.testing.assert_close(weights.cpu()[:, 8:], shared.float().sigmoid())
+    assert (ids.cpu()[:, 8] == 256).all()
+    expected = torch.arange(rows * 9, dtype=torch.int32).view(9, rows).T
+    torch.testing.assert_close(positions.cpu(), expected)

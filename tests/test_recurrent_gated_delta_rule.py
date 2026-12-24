@@ -10,6 +10,7 @@ dim):
     s_row   = decay * s_row + delta_v * k_hat
 """
 
+
 import infini.ops
 import pytest
 import torch
@@ -187,3 +188,37 @@ def test_recurrent_gated_delta_rule_state_pool(dtype, gate_dtype, rtol, atol, de
     # Untouched slots 1 and 3 keep their original values.
     torch.testing.assert_close(state_pool[1], before[1])
     torch.testing.assert_close(state_pool[3], before[3])
+
+
+@pytest.mark.parametrize("batch", [1, 2, 3, 4, 8])
+def test_ascend_gdn_state_slots(device, implementation_index, batch):
+    if device != "npu":
+        pytest.skip("Requires Ascend")
+    rng = torch.Generator().manual_seed(32)
+    b, t = batch, 1
+    packed = torch.randn(b, t, 8, 128, generator=rng).bfloat16()
+    g = -torch.rand(b, t, 4, generator=rng)
+    beta = torch.rand(b, t, 4, generator=rng).bfloat16()
+    state = (torch.randn(2 * b + 1, 4, 128, 128, generator=rng) * 0.05).bfloat16()
+    src = torch.arange(b, 0, -1, dtype=torch.int32)
+    dst = torch.arange(b + 1, 2 * b + 1, dtype=torch.int32)
+    ref, final = _reference(
+        *packed.split([2, 2, 4], dim=2), g, beta, state[src], True
+    )
+    q, k, v = packed.to(device).split([2, 2, 4], dim=2)
+    for slot in (implementation_index, None):
+        pool = state.to(device)
+        out = torch.empty(v.shape, dtype=v.dtype, device=device)
+        infini.ops.recurrent_gated_delta_rule(
+            q, k, v, g.to(device), beta.float().to(device), pool,
+            initial_state_indices=src.to(device),
+            final_state_indices=dst.to(device),
+            out=out,
+            use_qk_l2norm=True,
+            stream=get_stream(device),
+            implementation_index=slot,
+        )
+        actual = pool.cpu()
+        torch.testing.assert_close(actual[: b + 1], state[: b + 1], rtol=0, atol=0)
+        torch.testing.assert_close(out.cpu().double(), ref, atol=0.001, rtol=0.02)
+        torch.testing.assert_close(actual[dst].double(), final, atol=0.005, rtol=0.02)

@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -13,10 +14,13 @@
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_incre_flash_attention_v4.h"
+#include "aclnnop/aclnn_prompt_flash_attention_v3.h"
+#include <limits>
 #include "base/flash_attn_with_kvcache.h"
 #include "capture_handle.h"
 #include "native/ascend/common.h"
 #include "native/ascend/runtime_.h"
+#include "native/ascend/qwen4_aclnn_utils_.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
 
@@ -84,6 +88,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                              block_table, alibi_slopes, softmax_scale, causal,
                              window_size, softcap, rotary_interleaved,
                              num_splits, return_softmax_lse, out, softmax_lse) {
+    is_causal_ = causal;
     Initialize(q, k_cache, v_cache, k, v, rotary_cos, rotary_sin,
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
                window_size, softcap, num_splits, return_softmax_lse, out,
@@ -109,6 +114,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                              block_table, alibi_slopes, softmax_scale, causal,
                              window_size, softcap, rotary_interleaved,
                              num_splits, return_softmax_lse, out, softmax_lse) {
+    is_causal_ = causal;
     Initialize(q, k_cache, v_cache, k, v, rotary_cos, rotary_sin,
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
                window_size, softcap, num_splits, return_softmax_lse, out,
@@ -166,8 +172,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                              cache_leftpad, alibi_slopes, window_size, softcap,
                              num_splits, return_softmax_lse, softmax_lse);
     Run(q, k_cache, v_cache, std::nullopt, cache_seqlens, block_table,
-        softmax_scale, out);
-    (void)causal;
+        softmax_scale, causal, out);
     (void)rotary_interleaved;
   }
 
@@ -189,8 +194,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                              cache_leftpad, alibi_slopes, window_size, softcap,
                              num_splits, return_softmax_lse, softmax_lse);
     Run(q, k_cache, v_cache, cache_seqlens, std::nullopt, block_table,
-        softmax_scale, out);
-    (void)causal;
+        softmax_scale, causal, out);
     (void)rotary_interleaved;
   }
 
@@ -226,10 +230,10 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                   const std::vector<int64_t>& window_size, double softcap,
                   int64_t num_splits, bool return_softmax_lse, const Tensor out,
                   const std::optional<Tensor>& softmax_lse) {
-    assert(q.size(1) == 1 &&
-           "Ascend `FlashAttnWithKvcache` supports single-token decode");
-    assert(q.IsContiguous() && k_cache.IsContiguous() &&
-           v_cache.IsContiguous() && out.IsContiguous() &&
+    assert((!block_table.has_value() || q.size(1) == 1) &&
+           "Ascend `FlashAttnWithKvcache` paged mode supports single-token decode");
+    assert((!block_table || (q.IsContiguous() && k_cache.IsContiguous() &&
+           v_cache.IsContiguous())) && out.IsContiguous() &&
            "Ascend `FlashAttnWithKvcache` requires contiguous tensors");
     assert(!k.has_value() && !v.has_value() && !rotary_cos.has_value() &&
            !rotary_sin.has_value() && !cache_batch_idx.has_value() &&
@@ -244,14 +248,17 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     paged_ = block_table.has_value();
     auto q_view = paged_ ? BnsdView(q) : q;
     auto out_view = paged_ ? BnsdView(out) : out;
-    query_cache_ = ascend::AclTensorCache(q_view);
+    query_cache_ = ascend::AclTensorCache(
+        paged_ ? q_view : Tensor{const_cast<void*>(q.data()), q.shape(),
+                                 q.dtype(), q.device()});
     out_cache_ = ascend::AclTensorCache(out_view);
     if (paged_) block_table_cache_ = ascend::AclTensorCache(*block_table);
     seq_i32_host_.resize(batch_size_);
     seq_i64_host_.resize(batch_size_);
 #ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
     if (paged_ && q.dtype() == DataType::kBFloat16 &&
-        q.size(2) == k_cache.size(2) && q.size(3) == k_cache.size(3) &&
+        k_cache.size(2) > 0 && (q.size(2) % k_cache.size(2) == 0) &&
+        (q.size(2) / k_cache.size(2) <= 128) && q.size(3) == k_cache.size(3) &&
         block_table->IsContiguous() && k_cache.IsContiguous() &&
         v_cache.IsContiguous()) {
       ascend::CheckAcl(aclrtMalloc(&fai_tiling_, sizeof(InfinilmFaiTiling),
@@ -265,7 +272,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
            const std::optional<Tensor> cache_seqlens,
            const std::optional<int64_t> scalar_cache_seqlens,
            const std::optional<Tensor> block_table,
-           const std::optional<double> softmax_scale, Tensor out) const {
+           const std::optional<double> softmax_scale, const bool causal,
+           Tensor out) const {
     auto stream = static_cast<aclrtStream>(stream_);
     assert(block_table.has_value() == paged_ &&
            "Ascend `FlashAttnWithKvcache` cache mode changed between calls");
@@ -296,15 +304,17 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
       lengths = host_lengths_.get();
     }
     RunVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
-              block_table, softmax_scale, out, lengths, capture, nullptr);
+              block_table, softmax_scale, causal, out, lengths, capture,
+              nullptr);
   }
 
   void RunVendor(const Tensor q, const Tensor k_cache, const Tensor v_cache,
                  const std::optional<Tensor> cache_seqlens,
                  const std::optional<int64_t> scalar_cache_seqlens,
                  const std::optional<Tensor> block_table,
-                 const std::optional<double> softmax_scale, Tensor out,
-                 const int32_t* lengths, const CaptureHandle* capture,
+                 const std::optional<double> softmax_scale, const bool causal,
+                 Tensor out, const int32_t* lengths,
+                 const CaptureHandle* capture,
                  AscendRuntime::GraphTaskGroup group) const {
     const bool recording_group = capture && lengths;
     auto stream = static_cast<aclrtStream>(stream_);
@@ -323,9 +333,22 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                        }) &&
            "Ascend `FlashAttnWithKvcache` received invalid sequence lengths");
 
-    auto query_view = paged_ ? BnsdView(q) : q;
-    auto key_view = paged_ ? BnsdView(k_cache) : k_cache;
-    auto value_view = paged_ ? BnsdView(v_cache) : v_cache;
+    // The vision encoder can supply views into a packed QKV projection.
+    // Stage only non-dense inputs, keeping all three live through the launch.
+    auto dense = [&](const Tensor& x, const char* name) -> Tensor {
+      if (paged_) return BnsdView(x);
+      if (x.IsContiguous()) return x;
+      auto& buf = ascend::GetWorkspacePool().Ensure(
+          stream, x.numel() * x.element_size(), name);
+      Tensor tmp{buf.buf, x.shape(), x.dtype(), x.device()};
+      ascend::qwen4::AclTensorGuard src(ascend::BuildAclTensor(x));
+      ascend::qwen4::AclTensorGuard dst(ascend::BuildAclTensor(tmp));
+      ascend::qwen4::RunCopy(dst, src, stream);
+      return tmp;
+    };
+    auto query_view = dense(q, "flash_q");
+    auto key_view = dense(k_cache, "flash_k");
+    auto value_view = dense(v_cache, "flash_v");
     auto out_view = paged_ ? BnsdView(out) : out;
     auto t_query = query_cache_.get(const_cast<void*>(query_view.data()));
     auto t_key = ascend::BuildAclTensor(key_view);
@@ -351,6 +374,39 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     auto block_size = paged_ ? static_cast<int64_t>(k_cache.size(1)) : 0;
     auto* layout = paged_ ? bnsd_layout_.data() : bsnd_layout_.data();
 
+    if (!paged_ && q.size(1) > 1) {
+      aclOpExecutor* executor = nullptr;
+      uint64_t workspace_size = 0;
+      const int64_t pre_tokens = std::numeric_limits<int32_t>::max();
+      const int64_t next_tokens =
+          causal ? 0 : std::numeric_limits<int32_t>::max();
+      const int64_t sparse_mode = causal ? 3 : 0;
+      auto ret = aclnnPromptFlashAttentionV3GetWorkspaceSize(
+          t_query, t_key, t_value, nullptr, nullptr, actual_seq_lengths,
+          actual_seq_lengths, nullptr, nullptr, nullptr, nullptr, nullptr,
+          num_heads, scale, pre_tokens, next_tokens, bsnd_layout_.data(),
+          num_kv_heads, sparse_mode, 0, t_out, &workspace_size, &executor);
+      auto destroy_prompt = [&] {
+        aclDestroyTensorList(key_list);
+        aclDestroyTensorList(value_list);
+        if (actual_seq_lengths) aclDestroyIntArray(actual_seq_lengths);
+      };
+      if (ret != ACL_SUCCESS) {
+        destroy_prompt();
+        throw std::runtime_error(
+            "Ascend prompt attention workspace query failed: " +
+            std::to_string(ret));
+      }
+      auto& arena = ascend::GetWorkspacePool().Ensure(stream, workspace_size);
+      ret = aclnnPromptFlashAttentionV3(arena.buf, workspace_size, executor,
+                                        stream);
+      destroy_prompt();
+      if (ret != ACL_SUCCESS) {
+        throw std::runtime_error("Ascend prompt attention task failed: " +
+                                 std::to_string(ret));
+      }
+      return;
+    }
     aclOpExecutor* executor = nullptr;
     uint64_t workspace_size = 0;
     auto ret = aclnnIncreFlashAttentionV4GetWorkspaceSize(
@@ -391,7 +447,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
         throw std::runtime_error("missing Ascend attention task group");
       capture->BeforeReplay([=] {
         RunVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
-                  block_table, softmax_scale, out, lengths, nullptr, group);
+                  block_table, softmax_scale, causal, out, lengths, nullptr,
+                  group);
       });
     }
   }
@@ -402,9 +459,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                  const std::optional<int64_t>& scalar_cache_seqlens,
                  const std::optional<Tensor>& block_table,
                  const Tensor out) const {
+    // The FAI decode kernel faults on large variable-length batches.
+    // Use the strided paged kernel outside the validated small-batch range.
+    if (q.size(0) > 4) return false;
     return !scalar_cache_seqlens.has_value() && cache_seqlens.has_value() &&
            block_table.has_value() && q.dtype() == DataType::kBFloat16 &&
-           q.size(1) == k_cache.size(2) &&
+           k_cache.size(2) > 0 && (q.size(1) % k_cache.size(2) == 0) &&
+           (q.size(1) / k_cache.size(2) <= 128) &&
            cache_seqlens->dtype() == DataType::kInt32 &&
            cache_seqlens->IsContiguous() && block_table->IsContiguous() &&
            q.stride(1) == q.size(2) && q.stride(2) == 1 &&
@@ -430,7 +491,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     tiling.embeddingSizeV = static_cast<uint32_t>(out.size(2));
     tiling.blockSize = static_cast<uint32_t>(k_cache.size(1));
     tiling.maxNumBlocksPerBatch = static_cast<uint32_t>(block_table.size(1));
-    tiling.firstBatchTaskNum = tiling.batch <= 4 ? tiling.kvHeads : 1;
+    const uint32_t groupSize = tiling.numHeads / tiling.kvHeads;
+    const uint32_t kvTile =
+        tiling.batch <= 4
+            ? 1u
+            : std::max<uint32_t>(
+                  1u, std::min<uint32_t>(128u / groupSize, tiling.kvHeads));
+    tiling.firstBatchTaskNum = (tiling.kvHeads + kvTile - 1u) / kvTile;
     tiling.totalTaskNum = tiling.batch * tiling.firstBatchTaskNum;
     tiling.scaleValue = static_cast<float>(
         softmax_scale.value_or(1.0 / std::sqrt(double(q.size(2)))));
@@ -438,9 +505,14 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     tiling.nextToken = std::numeric_limits<int64_t>::max();
     tiling.qStride = static_cast<uint64_t>(q.stride(0));
     tiling.oStride = static_cast<uint64_t>(out.stride(0));
-    ascend::CheckAcl(aclrtMemcpy(fai_tiling_, sizeof(tiling), &tiling,
-                                 sizeof(tiling), ACL_MEMCPY_HOST_TO_DEVICE),
-                     "FAI paged attention tiling upload");
+    if (!fai_tiling_uploaded_ ||
+        std::memcmp(&tiling, &fai_tiling_cached_, sizeof(tiling)) != 0) {
+      ascend::CheckAcl(aclrtMemcpy(fai_tiling_, sizeof(tiling), &tiling,
+                                   sizeof(tiling), ACL_MEMCPY_HOST_TO_DEVICE),
+                       "FAI paged attention tiling upload");
+      fai_tiling_cached_ = tiling;
+      fai_tiling_uploaded_ = true;
+    }
     auto& arena = ascend::GetWorkspacePool().Ensure(stream, kSegmentBytes * 4,
                                                     "fai_paged_decode");
     const auto ret = aclrtlaunch_infinilm_paged_attention_fai_bf16_i32(
@@ -467,8 +539,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
            q.stride(1) == q.size(2) && q.stride(2) == 1 &&
            out.stride(1) == out.size(2) && out.stride(2) == 1 &&
            k_cache.IsContiguous() && v_cache.IsContiguous() &&
-           (q.dtype() == DataType::kFloat16 ||
-            q.dtype() == DataType::kBFloat16) &&
+           q.dtype() == DataType::kBFloat16 &&
            q.dtype() == k_cache.dtype() && q.dtype() == v_cache.dtype();
   }
 
@@ -590,10 +661,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
   std::optional<Tensor> vendor_lengths_;
   std::shared_ptr<const int32_t> host_lengths_;
   bool paged_{false};
+  bool is_causal_{false};
   mutable ascend::AclTensorCache query_cache_;
   mutable ascend::AclTensorCache out_cache_;
   mutable ascend::AclTensorCache block_table_cache_;
   void* fai_tiling_ = nullptr;
+  mutable bool fai_tiling_uploaded_ = false;
+  mutable InfinilmFaiTiling fai_tiling_cached_{};
   mutable std::vector<int32_t> seq_i32_host_;
   mutable std::vector<int64_t> seq_i64_host_;
   mutable std::array<char, 5> bsnd_layout_{'B', 'S', 'N', 'D', '\0'};

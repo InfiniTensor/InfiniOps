@@ -1,4 +1,4 @@
-"""CUDA unit tests for the MoE fused-dense operator.
+"""CUDA and Ascend unit tests for the MoE fused-dense operator.
 
 Builds the packed-routing inputs the same way `moe_align_block_size`
 produces them (sequential expert buckets, aligned to `block_size`),
@@ -103,21 +103,32 @@ def _reference(hidden, w13, w2, topk_weights, topk_ids, block_size):
     ),
 )
 def test_moe_fused_dense(dtype, rtol, atol, device):
-    if device != "cuda":
-        pytest.skip("`moe_fused_dense` numeric test targets the metax/cuda backend")
+    if device not in ("cuda", "npu"):
+        pytest.skip("`moe_fused_dense` numeric test targets the metax/cuda and Ascend backends")
     torch.manual_seed(0)
     n, h, m, e, topk, block_size = 4, 8, 6, 3, 2, 4
     if torch.version.cuda:
         h, m = 16, 16
+    if device == "npu":
+        h, m = 256, 128
     hidden = torch.randn(n, h, dtype=dtype, device=device).contiguous()
     w13 = torch.randn(e, 2 * m, h, dtype=dtype, device=device).contiguous()
     w2 = torch.randn(e, h, m, dtype=dtype, device=device).contiguous()
+    if device == "npu":
+        w13.mul_(0.05)
+        w2.mul_(0.05)
     logits = torch.randn(n, e, device=device)
     topk_weights, topk_ids = torch.topk(torch.softmax(logits, -1), topk, dim=-1)
     topk_weights = topk_weights.contiguous()
     topk_ids = topk_ids.to(torch.int32).contiguous()
 
     sorted_ids, expert_ids, num_post = _make_routing(topk_ids, e, block_size, device)
+    if device == "npu":
+        # Ascend consumes local expert IDs produced by its paired routing op.
+        infini.ops.moe_align_block_size(
+            topk_ids, None, e, block_size, sorted_ids, expert_ids, num_post,
+            stream=get_stream(device),
+        )
 
     output = torch.empty(n, h, dtype=dtype, device=device)
 

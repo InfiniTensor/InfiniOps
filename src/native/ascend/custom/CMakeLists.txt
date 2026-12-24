@@ -45,10 +45,6 @@ if(CCACHE_PROGRAM)
     set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
 endif()
 
-# `CMAKE_LIBRARY_OUTPUT_DIRECTORY` is set by `build.sh` so that the
-# standalone `libascend_kernel.so` lands next to `libno_workspace_kernel.a`
-# under `<repo>/build/build_ascend_custom/output/`.
-
 # Host-side files.
 file(GLOB OP_SRCS
     ${PROJECT_OP_SRC_BASE}/torch_binding.cpp
@@ -56,8 +52,6 @@ file(GLOB OP_SRCS
     ${PROJECT_OP_SRC_BASE}/add_rms_norm/op_host/add_rms_norm.cpp
 )
 
-# Shared library name — consumed by `kernel_custom.h` variants and by the
-# Python side via `import ascend_kernel`.
 set(OP_PLUGIN_NAME ascend_kernel)
 
 # Kernel-side files (device code compiled by the `AscendC` toolchain).
@@ -67,10 +61,18 @@ ascendc_library(no_workspace_kernel STATIC
     reshape_and_cache_flash/op_kernel/reshape_and_cache_flash.cpp
     paged_attention/op_kernel/paged_attention.cpp
     paged_attention/op_kernel/paged_attention_fai.cpp
+    qwen4_fused/op_kernel/qwen4_ple_ngram_ids.cpp
+    qwen4_fused/op_kernel/qsa_union_inputs.cpp
+    qwen4_fused/op_kernel/ple_copy_rows.cpp
+    qwen4_fused/op_kernel/ple_gather.cpp
+    qwen4_fused/op_kernel/qsa_lengths.cpp
+    qwen4_fused/op_kernel/qsa_store.cpp
+    qwen4_fused/op_kernel/qsa_gbsa.cpp
+    qwen4_fused/op_kernel/qsa_pack.cpp
+    qwen4_fused/op_kernel/qsa_visible_lengths.cpp
+    qwen4_fused/op_kernel/qwen4_fused_ops.cpp
 )
 
-# `CANN 8.5.1` installs host objects under `objects-<CONFIG>/`, while
-# `recompile_binary.py` only scans the host directory root.
 if(TARGET no_workspace_kernel_host)
     add_custom_command(TARGET no_workspace_kernel_host POST_BUILD
         COMMAND ${CMAKE_COMMAND}
@@ -79,15 +81,6 @@ if(TARGET no_workspace_kernel_host)
         VERBATIM)
 endif()
 
-# The kernel translation units include `"data_type_enum.h"` from the main
-# project's `src/` so that launcher and device code share one `DataType`
-# enum.  `ascendc_library` forwards the interface target's `INCLUDES`
-# property to the nested `ExternalProject_Add` (see
-# `${ASCEND_HOME_PATH}/tools/tikcpp/ascendc_kernel_cmake/legacy_modules/function.cmake`),
-# so register the main `src/` dir and repository root here. Resolve the
-# repository root through the symlinked source directory used by the outer
-# build. Resolve the symlink before appending `..`; CMake otherwise
-# normalizes those components lexically.
 get_filename_component(CUSTOM_SOURCE_DIR "${PROJECT_SOURCE_DIR}" REALPATH)
 get_filename_component(INFINIOPS_ROOT
     "${CUSTOM_SOURCE_DIR}/../../../.." REALPATH)
@@ -97,7 +90,6 @@ ascendc_include_directories(no_workspace_kernel INTERFACE
     ${OPS_TRANSFORMER_ROOT}
 )
 
-# Create the shared library `libascend_kernel.so`.
 add_library(${OP_PLUGIN_NAME} SHARED ${OP_SRCS})
 
 target_link_libraries(${OP_PLUGIN_NAME} PRIVATE

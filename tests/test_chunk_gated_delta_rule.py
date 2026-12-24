@@ -13,6 +13,7 @@ head) a running state s[Dv, Dk] (one row per value dim) evolves as
 import torch
 import pytest
 
+
 import infini.ops
 
 from tests.utils import get_stream
@@ -240,4 +241,74 @@ def test_chunk_gated_delta_rule_packed_tile_boundaries(device):
         )
         torch.testing.assert_close(
             state[5 + row], final[0].to(q.dtype), rtol=0.04, atol=0.04
+        )
+
+
+def test_ascend_gdn_state_slots(device, implementation_index):
+    if device != "npu":
+        pytest.skip("Requires Ascend")
+    rng = torch.Generator().manual_seed(32)
+    b, t = 2, 3
+    packed = torch.randn(b, t, 8, 128, generator=rng).bfloat16()
+    g = -torch.rand(b, t, 4, generator=rng)
+    beta = torch.rand(b, t, 4, generator=rng).bfloat16()
+    state = (torch.randn(5, 4, 128, 128, generator=rng) * 0.05).bfloat16()
+    src = torch.tensor([2, 1], dtype=torch.int32)
+    dst = torch.tensor([3, 4], dtype=torch.int32)
+    ref, final = _reference(
+        *packed.split([2, 2, 4], dim=2), g, beta, state[src], True
+    )
+    q, k, v = packed.to(device).split([2, 2, 4], dim=2)
+    for slot in (implementation_index, None):
+        pool = state.to(device)
+        out = torch.empty(v.shape, dtype=v.dtype, device=device)
+        infini.ops.chunk_gated_delta_rule(
+            q, k, v, g.to(device), beta.float().to(device), pool,
+            initial_state_indices=src.to(device),
+            final_state_indices=dst.to(device),
+            out=out,
+            use_qk_l2norm=True,
+            chunk_size=64,
+            stream=get_stream(device),
+            implementation_index=slot,
+        )
+        actual = pool.cpu()
+        torch.testing.assert_close(actual[:3], state[:3], rtol=0, atol=0)
+        torch.testing.assert_close(out.cpu().double(), ref, atol=0.001, rtol=0.02)
+        torch.testing.assert_close(actual[dst].double(), final, atol=0.005, rtol=0.02)
+
+
+def test_ascend_gdn_packed_boundary(device, implementation_index):
+    if device != "npu":
+        pytest.skip("Requires Ascend")
+    rng = torch.Generator().manual_seed(73)
+    offsets = [0, 1, 66]
+    packed = torch.randn(1, offsets[-1], 8, 128, generator=rng).bfloat16()
+    g = -torch.rand(1, offsets[-1], 4, generator=rng)
+    beta = torch.rand(1, offsets[-1], 4, generator=rng).bfloat16()
+    initial = (torch.randn(2, 4, 128, 128, generator=rng) * 0.05).bfloat16()
+    q, k, v = packed.to(device).split([2, 2, 4], dim=2)
+    pool = initial.to(device)
+    out = torch.empty(v.shape, dtype=v.dtype, device=device)
+    infini.ops.chunk_gated_delta_rule(
+        q, k, v, g.to(device), beta.float().to(device), pool,
+        cu_seqlens=torch.tensor(offsets, dtype=torch.int32, device=device),
+        initial_state_indices=torch.tensor([0, 1], dtype=torch.int32, device=device),
+        final_state_indices=torch.tensor([1, 0], dtype=torch.int32, device=device),
+        out=out,
+        use_qk_l2norm=True,
+        chunk_size=64,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    for row, (start, end) in enumerate(zip(offsets, offsets[1:])):
+        ref, final = _reference(
+            *packed[:, start:end].split([2, 2, 4], dim=2),
+            g[:, start:end], beta[:, start:end], initial[row : row + 1], True
+        )
+        torch.testing.assert_close(
+            out[:, start:end].cpu().double(), ref, atol=0.003, rtol=0.04
+        )
+        torch.testing.assert_close(
+            pool[1 - row].cpu().double(), final[0], atol=0.01, rtol=0.04
         )

@@ -423,3 +423,22 @@ def test_topk_softmax_warp_reduction(device, renormalize):
         values /= values.sum(dim=-1, keepdim=True)
     torch.testing.assert_close(result[0], values, atol=1e-6, rtol=1e-5)
     torch.testing.assert_close(result[1], ids.int())
+
+
+@pytest.mark.parametrize("tokens", [1, 3, 256])
+@pytest.mark.parametrize("renormalize", [True, False])
+def test_topk_softmax_ascend(device, implementation_index, tokens, renormalize):
+    if device != "npu":
+        pytest.skip("Ascend MoE router")
+    rng = torch.Generator().manual_seed(19)
+    logits = torch.randn(tokens, 256, generator=rng)
+    ref = _reference(logits, None, None, 8, renormalize)
+    x = logits.to(device)
+    for slot in (implementation_index, None):
+        outputs = _make_outputs(x, 8, torch.int32)
+        infini.ops.topk_softmax(
+            x, None, None, renormalize, *outputs,
+            stream=get_stream(device), implementation_index=slot,
+        )
+        for actual, expected in zip(outputs, ref):
+            torch.testing.assert_close(actual.cpu(), expected.to(actual.dtype))

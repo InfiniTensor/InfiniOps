@@ -1008,3 +1008,20 @@ def test_flash_attn_with_kvcache_mla_decode_requires_seqlens(
             stream=get_stream(q.device),
             implementation_index=implementation_index,
         )
+
+
+def test_flash_attn_with_kvcache_ascend_vision_views(device, implementation_index):
+    if device != "npu":
+        pytest.skip("Ascend packed vision QKV")
+    packed = torch.randn(1, 64, 3, 4, 64).bfloat16()
+    q, k, v = packed.to(device).unbind(2)
+    actual = torch.empty(q.shape, dtype=q.dtype, device=device)
+    infini.ops.flash_attn_with_kvcache(
+        q, k, v, None, None, None, None, None, None, None, None, None,
+        0.125, False, (-1, -1), 0.0, True, 0, False, actual, None,
+        stream=get_stream(device), implementation_index=implementation_index,
+    )
+    expected = torch.nn.functional.scaled_dot_product_attention(
+        *(t.transpose(1, 2).float() for t in packed.unbind(2))
+    ).transpose(1, 2)
+    torch.testing.assert_close(actual.cpu().float(), expected, atol=0.01, rtol=0.02)

@@ -86,3 +86,24 @@ def test_ple_conv_slot_and_alias(device, implementation_index):
     torch.testing.assert_close(y, torch.zeros_like(y))
     with pytest.raises((ValueError, RuntimeError), match="overlap"):
         run(x)
+
+
+@pytest.mark.parametrize("index_dtype", [torch.int32, torch.int64])
+def test_ple_conv_mixed_slots(device, implementation_index, index_dtype):
+    # The invalid requests must leave both the destination and output intact.
+    x = torch.ones((3, 1, 512), device=device, dtype=torch.bfloat16)
+    w = torch.ones((512, 1, 3), device=device, dtype=x.dtype)
+    state = torch.full((3, 512, 4), 2, device=device, dtype=x.dtype)
+    y = torch.full_like(x, -7)
+    initial = torch.tensor([0, -1, 1], device=device, dtype=index_dtype)
+    final = torch.tensor([2, 0, 3], device=device, dtype=index_dtype)
+    expected = state.clone()
+    expected[2, :, -1] = 1
+    infini.ops.ple_paged_depthwise_conv1d(
+        x, w, state, initial, final, 2, y,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    torch.testing.assert_close(y[0], torch.full_like(y[0], 5))
+    torch.testing.assert_close(y[1:], torch.full_like(y[1:], -7))
+    torch.testing.assert_close(state, expected)

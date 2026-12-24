@@ -11,6 +11,8 @@ namespace infini::ops::ascend {
 
 inline aclDataType ToAclDtype(DataType dt) {
   switch (dt) {
+    case DataType::kBool:
+      return ACL_BOOL;
     case DataType::kFloat16:
       return ACL_FLOAT16;
     case DataType::kBFloat16:

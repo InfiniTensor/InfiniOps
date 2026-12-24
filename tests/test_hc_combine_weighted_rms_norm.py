@@ -79,3 +79,25 @@ def test_hc_combine_weighted_rms_norm(device, implementation_index, h, dtype, of
         rtol=0.02,
         atol=0.003,
     )
+
+
+def test_ascend_single_decode_group_weights(device, implementation_index):
+    if device != "npu":
+        pytest.skip("Requires Ascend")
+    gen = torch.Generator().manual_seed(234)
+    x, block, inj, w = [
+        torch.randn(shape, generator=gen).bfloat16()
+        for shape in ((1, 8192), (1, 2048), (1, 4), (8192,))
+    ]
+    z = torch.empty_like(x, device=device)
+    y = torch.empty_like(z)
+    infini.ops.hc_combine_weighted_rms_norm(
+        x.to(device), block.to(device), inj.to(device), w.to(device),
+        2048, 4, EPS, y, z, stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    r = (x.view(4, -1).float() + block.float() * inj.view(4, 1).float()).bfloat16()
+    scale = torch.rsqrt(r.float().square().mean(-1, keepdim=True) + EPS)
+    norm = (r.float() * scale).view_as(x) * w.float()
+    torch.testing.assert_close(y.cpu(), r.view_as(x), rtol=0, atol=0)
+    torch.testing.assert_close(z.cpu(), norm.bfloat16())
