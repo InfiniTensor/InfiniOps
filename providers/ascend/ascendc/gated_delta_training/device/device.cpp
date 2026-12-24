@@ -182,6 +182,7 @@ public:
   __aicore__ inline void Init(Geometry geometry,float multiplier,GM_ADDR Q,GM_ADDR K,GM_ADDR V,
                               GM_ADDR G,GM_ADDR Beta,GM_ADDR Out,GM_ADDR GradOut,GM_ADDR DV,GM_ADDR Workspace,bool allocate_history) {
     shape=geometry;size=shape.state_size();scale=multiplier;
+    gate_cache_next=~uint64_t(0);gate_cache_pos=0;gate_cache_count=0;
     pipe.InitBuffer(state_buf,kMaxState*sizeof(float));pipe.InitBuffer(adj_buf,kMaxState*sizeof(float));
     pipe.InitBuffer(temp_buf,kMaxState*sizeof(float));pipe.InitBuffer(other_buf,kMaxState*sizeof(float));
     pipe.InitBuffer(key_buf,kMaxState*sizeof(float));pipe.InitBuffer(query_buf,kMaxState*sizeof(float));
