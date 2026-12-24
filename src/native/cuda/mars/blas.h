@@ -41,8 +41,14 @@ struct Blas<Device::Type::kMars> : public Runtime<Device::Type::kMars> {
 
   static constexpr auto BlasDestroy = hcblasDestroy;
 
+  static constexpr bool kHasGroupedBatchedEx = true;
+
   static constexpr auto BlasGemmStridedBatchedEx = [](auto&&... args) {
     return hcblasGemmStridedBatchedEx(std::forward<decltype(args)>(args)...);
+  };
+
+  static constexpr auto BlasGemmGroupedBatchedEx = [](auto&&... args) {
+    return hcblasGemmGroupedBatchedEx(std::forward<decltype(args)>(args)...);
   };
 };
 

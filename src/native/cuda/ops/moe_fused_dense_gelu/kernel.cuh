@@ -45,6 +45,25 @@ __global__ void CountAlignedExpertsKernel(const int* expert_ids,
   }
 }
 
+// Device-side variant reading `*num_tokens_post_padded_ptr` directly on GPU to
+// eliminate the first blocking host-device synchronization during MoE prefill.
+__global__ void CountAlignedExpertsDeviceKernel(
+    const int* expert_ids, const int* num_tokens_post_padded_ptr, int* counts,
+    int num_experts, int block_size, int max_blocks) {
+  int block = blockIdx.x * blockDim.x + threadIdx.x;
+  if (block >= max_blocks) {
+    return;
+  }
+  int num_blocks = (*num_tokens_post_padded_ptr + block_size - 1) / block_size;
+  if (block >= num_blocks) {
+    return;
+  }
+  int expert = expert_ids[block];
+  if (expert >= 0 && expert < num_experts) {
+    atomicAdd(counts + expert, block_size);
+  }
+}
+
 // Gathers hidden states into a packed, expert-bucketed buffer. Each output
 // row `row` maps to `pair = sorted_token_ids[row]`, and its hidden state is
 // copied from the source token `pair / topk`. Rows pointing past the valid

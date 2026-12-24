@@ -320,6 +320,11 @@ class Operator<FusedAddRmsNorm, Device::Type::kMars>
                     WaveNFusedAddRmsNormSinglePassKernel<T, 5>
                     <<<grid, 320, 0, stream>>>(ip, s_in, rp, s_res, wp,
                                                hidden_size, epsilon);
+              } else if (hidden_size <= 3072) {
+                mars_fused_add_rmsnorm_detail::
+                    WaveNFusedAddRmsNormSinglePassKernel<T, 6>
+                    <<<grid, 384, 0, stream>>>(ip, s_in, rp, s_res, wp,
+                                               hidden_size, epsilon);
               } else if (hidden_size <= 4096) {
                 mars_fused_add_rmsnorm_detail::
                     WaveNFusedAddRmsNormSinglePassKernel<T, 8>

@@ -298,6 +298,10 @@ class Operator<RmsNorm, Device::Type::kMetax>
                 metax_rmsnorm_detail::WaveNRmsNormSinglePassKernel<T, 5>
                     <<<grid, 320, 0, stream>>>(yp, sy_b, sy_h, xp, sx_b, sx_h,
                                                wp, nhead, dim_, epsilon);
+              } else if (align16 && dim_ <= 3072) {
+                metax_rmsnorm_detail::WaveNRmsNormSinglePassKernel<T, 6>
+                    <<<grid, 384, 0, stream>>>(yp, sy_b, sy_h, xp, sx_b, sx_h,
+                                               wp, nhead, dim_, epsilon);
               } else if (align16 && dim_ <= 4096) {
                 metax_rmsnorm_detail::WaveNRmsNormSinglePassKernel<T, 8>
                     <<<grid, 512, 0, stream>>>(yp, sy_b, sy_h, xp, sx_b, sx_h,

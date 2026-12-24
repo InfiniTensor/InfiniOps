@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 #include "base/moe_fused_dense_gelu.h"
@@ -15,6 +16,18 @@
 #include "native/cuda/runtime_utils.h"
 
 namespace infini::ops {
+
+namespace moe_fused_dense_gelu_detail {
+
+template <typename Backend, typename = void>
+struct HasGroupedBatchedEx : std::false_type {};
+
+template <typename Backend>
+struct HasGroupedBatchedEx<Backend,
+                           std::enable_if_t<Backend::kHasGroupedBatchedEx>>
+    : std::true_type {};
+
+}  // namespace moe_fused_dense_gelu_detail
 
 // MoE fused-dense reference for CUDA-like backends without a
 // grouped GEMM (e.g. Metax): sorted tokens are packed into
@@ -96,6 +109,7 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
     bytes += AlignUp((num_experts() + 1) * sizeof(int));
     bytes += AlignUp((num_experts() + 1) * sizeof(int));
     bytes += AlignUp(pairs * sizeof(int));
+    bytes += AlignUp(3 * num_experts() * sizeof(void*));
     bytes += AlignUp(max_num_tokens_padded * hidden_size * dtype_size);
     bytes +=
         AlignUp(max_num_tokens_padded * intermediate_size * 2 * dtype_size);
@@ -194,11 +208,15 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
       return;
     }
 
-    // Workspace layout: counts, offsets, permutation, then data buffers.
+    // Workspace layout: counts, offsets, permutation, grouped ptr arrays, then
+    // data buffers.
     std::uint8_t* ptr = reinterpret_cast<std::uint8_t*>(workspace_ptr);
     int* counts = Advance<int>(ptr, num_experts + 1);
     int* offsets = Advance<int>(ptr, num_experts + 1);
     int* output_permutation = Advance<int>(ptr, pairs);
+    const void** ptr_a_dev = Advance<const void*>(ptr, num_experts);
+    const void** ptr_b_dev = Advance<const void*>(ptr, num_experts);
+    void** ptr_c_dev = Advance<void*>(ptr, num_experts);
     void* packed_hidden =
         AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
                               hidden_size * dtype_size);
@@ -220,22 +238,21 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
 
     Backend::Memset(output_permutation, 0xFF, pairs * sizeof(int));
     Backend::Memset(counts, 0, (num_experts + 1) * sizeof(int));
-    Backend::Memset(
-        expert_out, 0,
-        static_cast<std::size_t>(num_tokens_padded) * hidden_size * dtype_size);
+    // ApplyShuffleMulSumKernel only reads rows present in output_permutation,
+    // which GEMM2 overwrites completely (beta=0 without bias2). Skip zeroing
+    // the full expert_out buffer unless bias2 requires clean padding.
+    if (has_bias2) {
+      Backend::Memset(expert_out, 0,
+                      static_cast<std::size_t>(num_tokens_padded) *
+                          hidden_size * dtype_size);
+    }
 
-    // Read num_tokens_post_padded on the host before launching the
-    // counting / packing kernels.
-    int num_tokens_post_padded_host = 0;
-    Backend::Memcpy(&num_tokens_post_padded_host, num_tokens_post_padded.data(),
-                    sizeof(int), Backend::kMemcpyDeviceToHost);
-    int num_blocks_aligned =
-        (num_tokens_post_padded_host + block_size_i - 1) / block_size_i;
-
-    moe_fused_dense_gelu_detail::CountAlignedExpertsKernel<<<
-        (num_blocks_aligned + 255) / 256, 256, 0, stream>>>(
+    const int max_blocks_aligned = static_cast<int>(expert_ids.numel());
+    moe_fused_dense_gelu_detail::CountAlignedExpertsDeviceKernel<<<
+        (max_blocks_aligned + 255) / 256, 256, 0, stream>>>(
         reinterpret_cast<const int*>(expert_ids.data()),
-        num_tokens_post_padded_host, counts, num_experts, block_size_i);
+        reinterpret_cast<const int*>(num_tokens_post_padded.data()), counts,
+        num_experts, block_size_i, max_blocks_aligned);
     moe_fused_dense_gelu_detail::ExclusivePrefixCountsKernel<
         Backend::kDeviceType>
         <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
@@ -253,9 +270,8 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
         },
         "CudaMoeFusedDenseGelu::PackHiddenAligned");
 
-    // Per-expert GEMMs launch from the host, so copy counts/offsets
-    // back and wait for the counting / packing kernels as well as the
-    // D2H copies.
+    // Copy counts/offsets back to host once so active expert GEMMs can be
+    // scheduled via GroupedBatchedEx (or per-expert StridedBatchedEx fallback).
     std::vector<int> host_counts(num_experts + 1);
     std::vector<int> host_offsets(num_experts + 1);
     Backend::Memcpy(host_counts.data(), counts, (num_experts + 1) * sizeof(int),
@@ -264,6 +280,9 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
                     (num_experts + 1) * sizeof(int),
                     Backend::kMemcpyDeviceToHost);
     Backend::DeviceSynchronize();
+
+    const int active_rows =
+        std::min(num_tokens_padded, std::max(0, host_offsets[num_experts]));
 
     const auto blas_dtype = (hidden_states.dtype() == DataType::kFloat16)
                                 ? Backend::R_16F
@@ -282,78 +301,170 @@ class CudaMoeFusedDenseGelu : public MoeFusedDenseGelu {
                 has_bias2 ? reinterpret_cast<T*>(expert_out) : nullptr,
                 has_bias1 ? reinterpret_cast<const T*>(bias1->data()) : nullptr,
                 has_bias2 ? reinterpret_cast<const T*>(bias2->data()) : nullptr,
-                host_counts.data(), host_offsets.data(), intermediate_size,
-                hidden_size);
+                counts, offsets, intermediate_size, hidden_size);
           },
           "CudaMoeFusedDenseGelu::FillBias");
     }
 
+    // Collect active experts once for both GEMM1 and GEMM2.
+    std::vector<int> active_experts;
+    active_experts.reserve(num_experts);
+    for (int e = 0; e < num_experts; ++e) {
+      if (host_counts[e] > 0) {
+        active_experts.push_back(e);
+      }
+    }
+    const int num_active = static_cast<int>(active_experts.size());
+
     // GEMM1: gate_up (m x 2*I) = w13^T (2*I x H) @ packed_hidden^T.
-    // w13 is col-major, dimensions (H, 2*I) -> OP_T with lda = H.
-    {
-      const float alpha = 1.0f;
-      const float beta = 0.0f;
-      for (int e = 0; e < num_experts; ++e) {
-        const int m = host_counts[e];
-        if (m <= 0) {
-          continue;
+    if (num_active > 0) {
+      if constexpr (moe_fused_dense_gelu_detail::HasGroupedBatchedEx<
+                        Backend>::value) {
+        using BlasOp = std::remove_cv_t<decltype(Backend::BLAS_OP_T)>;
+        std::vector<BlasOp> ta(num_active, Backend::BLAS_OP_T);
+        std::vector<BlasOp> tb(num_active, Backend::BLAS_OP_N);
+        std::vector<int> ms(num_active, intermediate_size * 2);
+        std::vector<int> ns(num_active);
+        std::vector<int> ks(num_active, hidden_size);
+        std::vector<int> lda(num_active, hidden_size);
+        std::vector<int> ldb(num_active, hidden_size);
+        std::vector<int> ldc(num_active, intermediate_size * 2);
+        std::vector<int> gs(num_active, 1);
+        std::vector<float> alphas(num_active, 1.0f);
+        std::vector<float> betas(num_active, has_bias1 ? 1.0f : 0.0f);
+        std::vector<const void*> hA(num_active);
+        std::vector<const void*> hB(num_active);
+        std::vector<void*> hC(num_active);
+        for (int idx_e = 0; idx_e < num_active; ++idx_e) {
+          const int e = active_experts[idx_e];
+          const int off = host_offsets[e];
+          ns[idx_e] = host_counts[e];
+          hA[idx_e] = reinterpret_cast<const std::uint8_t*>(w13.data()) +
+                      static_cast<std::size_t>(e) * intermediate_size * 2 *
+                          hidden_size * dtype_size;
+          hB[idx_e] = reinterpret_cast<const std::uint8_t*>(packed_hidden) +
+                      static_cast<std::size_t>(off) * hidden_size * dtype_size;
+          hC[idx_e] = reinterpret_cast<std::uint8_t*>(gate_up) +
+                      static_cast<std::size_t>(off) * intermediate_size * 2 *
+                          dtype_size;
         }
-        const int off = host_offsets[e];
-        Backend::BlasGemmStridedBatchedEx(
-            blas_handle, Backend::BLAS_OP_T, Backend::BLAS_OP_N,
-            intermediate_size * 2, m, hidden_size, &alpha,
-            reinterpret_cast<const std::uint8_t*>(w13.data()) +
-                static_cast<std::size_t>(e) * intermediate_size * 2 *
-                    hidden_size * dtype_size,
-            blas_dtype, hidden_size, 0,
-            reinterpret_cast<const std::uint8_t*>(packed_hidden) +
-                static_cast<std::size_t>(off) * hidden_size * dtype_size,
-            blas_dtype, hidden_size, 0, &beta,
-            reinterpret_cast<std::uint8_t*>(gate_up) +
-                static_cast<std::size_t>(off) * intermediate_size * 2 *
-                    dtype_size,
-            blas_dtype, intermediate_size * 2, 0, /*batch_count=*/1,
-            Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT);
+        Backend::Memcpy(ptr_a_dev, hA.data(), num_active * sizeof(void*),
+                        Backend::kMemcpyHostToDevice);
+        Backend::Memcpy(ptr_b_dev, hB.data(), num_active * sizeof(void*),
+                        Backend::kMemcpyHostToDevice);
+        Backend::Memcpy(ptr_c_dev, hC.data(), num_active * sizeof(void*),
+                        Backend::kMemcpyHostToDevice);
+        Backend::BlasGemmGroupedBatchedEx(
+            blas_handle, ta.data(), tb.data(), ms.data(), ns.data(), ks.data(),
+            alphas.data(), ptr_a_dev, blas_dtype, lda.data(), ptr_b_dev,
+            blas_dtype, ldb.data(), betas.data(), ptr_c_dev, blas_dtype,
+            ldc.data(), num_active, gs.data(), Backend::BLAS_COMPUTE_32F);
+      } else {
+        const float alpha = 1.0f;
+        const float beta = has_bias1 ? 1.0f : 0.0f;
+        for (int idx_e = 0; idx_e < num_active; ++idx_e) {
+          const int e = active_experts[idx_e];
+          const int m = host_counts[e];
+          const int off = host_offsets[e];
+          Backend::BlasGemmStridedBatchedEx(
+              blas_handle, Backend::BLAS_OP_T, Backend::BLAS_OP_N,
+              intermediate_size * 2, m, hidden_size, &alpha,
+              reinterpret_cast<const std::uint8_t*>(w13.data()) +
+                  static_cast<std::size_t>(e) * intermediate_size * 2 *
+                      hidden_size * dtype_size,
+              blas_dtype, hidden_size, 0,
+              reinterpret_cast<const std::uint8_t*>(packed_hidden) +
+                  static_cast<std::size_t>(off) * hidden_size * dtype_size,
+              blas_dtype, hidden_size, 0, &beta,
+              reinterpret_cast<std::uint8_t*>(gate_up) +
+                  static_cast<std::size_t>(off) * intermediate_size * 2 *
+                      dtype_size,
+              blas_dtype, intermediate_size * 2, 0, /*batch_count=*/1,
+              Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT);
+        }
       }
     }
 
-    DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
-        {static_cast<int64_t>(hidden_states.dtype())},
-        [&](auto type_tag) {
-          using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
-          moe_fused_dense_gelu_detail::GeluTanhKernel<Backend::kDeviceType, T>
-              <<<num_tokens_padded * intermediate_size / 256 + 1, 256, 0,
-                 stream>>>(reinterpret_cast<const T*>(gate_up),
-                           reinterpret_cast<T*>(activated), num_tokens_padded,
-                           intermediate_size);
-        },
-        "CudaMoeFusedDenseGelu::GeluTanh");
+    if (active_rows > 0) {
+      DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
+          {static_cast<int64_t>(hidden_states.dtype())},
+          [&](auto type_tag) {
+            using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
+            moe_fused_dense_gelu_detail::GeluTanhKernel<Backend::kDeviceType, T>
+                <<<(active_rows * intermediate_size + 255) / 256, 256, 0,
+                   stream>>>(reinterpret_cast<const T*>(gate_up),
+                             reinterpret_cast<T*>(activated), active_rows,
+                             intermediate_size);
+          },
+          "CudaMoeFusedDenseGelu::GeluTanh");
+    }
 
     // GEMM2: expert_out (m x H) = w2^T (H x I) @ activated^T.
-    // w2 is col-major, dimensions (I, H) -> OP_T with lda = I.
-    {
-      const float alpha = 1.0f;
-      const float beta = 0.0f;
-      for (int e = 0; e < num_experts; ++e) {
-        const int m = host_counts[e];
-        if (m <= 0) {
-          continue;
+    if (num_active > 0) {
+      if constexpr (moe_fused_dense_gelu_detail::HasGroupedBatchedEx<
+                        Backend>::value) {
+        using BlasOp = std::remove_cv_t<decltype(Backend::BLAS_OP_T)>;
+        std::vector<BlasOp> ta(num_active, Backend::BLAS_OP_T);
+        std::vector<BlasOp> tb(num_active, Backend::BLAS_OP_N);
+        std::vector<int> ms(num_active, hidden_size);
+        std::vector<int> ns(num_active);
+        std::vector<int> ks(num_active, intermediate_size);
+        std::vector<int> lda(num_active, intermediate_size);
+        std::vector<int> ldb(num_active, intermediate_size);
+        std::vector<int> ldc(num_active, hidden_size);
+        std::vector<int> gs(num_active, 1);
+        std::vector<float> alphas(num_active, 1.0f);
+        std::vector<float> betas(num_active, has_bias2 ? 1.0f : 0.0f);
+        std::vector<const void*> hA(num_active);
+        std::vector<const void*> hB(num_active);
+        std::vector<void*> hC(num_active);
+        for (int idx_e = 0; idx_e < num_active; ++idx_e) {
+          const int e = active_experts[idx_e];
+          const int off = host_offsets[e];
+          ns[idx_e] = host_counts[e];
+          hA[idx_e] = reinterpret_cast<const std::uint8_t*>(w2.data()) +
+                      static_cast<std::size_t>(e) * hidden_size *
+                          intermediate_size * dtype_size;
+          hB[idx_e] =
+              reinterpret_cast<const std::uint8_t*>(activated) +
+              static_cast<std::size_t>(off) * intermediate_size * dtype_size;
+          hC[idx_e] = reinterpret_cast<std::uint8_t*>(expert_out) +
+                      static_cast<std::size_t>(off) * hidden_size * dtype_size;
         }
-        const int off = host_offsets[e];
-        Backend::BlasGemmStridedBatchedEx(
-            blas_handle, Backend::BLAS_OP_T, Backend::BLAS_OP_N, hidden_size, m,
-            intermediate_size, &alpha,
-            reinterpret_cast<const std::uint8_t*>(w2.data()) +
-                static_cast<std::size_t>(e) * hidden_size * intermediate_size *
-                    dtype_size,
-            blas_dtype, intermediate_size, 0,
-            reinterpret_cast<const std::uint8_t*>(activated) +
-                static_cast<std::size_t>(off) * intermediate_size * dtype_size,
-            blas_dtype, intermediate_size, 0, &beta,
-            reinterpret_cast<std::uint8_t*>(expert_out) +
-                static_cast<std::size_t>(off) * hidden_size * dtype_size,
-            blas_dtype, hidden_size, 0, /*batch_count=*/1,
-            Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT);
+        Backend::Memcpy(ptr_a_dev, hA.data(), num_active * sizeof(void*),
+                        Backend::kMemcpyHostToDevice);
+        Backend::Memcpy(ptr_b_dev, hB.data(), num_active * sizeof(void*),
+                        Backend::kMemcpyHostToDevice);
+        Backend::Memcpy(ptr_c_dev, hC.data(), num_active * sizeof(void*),
+                        Backend::kMemcpyHostToDevice);
+        Backend::BlasGemmGroupedBatchedEx(
+            blas_handle, ta.data(), tb.data(), ms.data(), ns.data(), ks.data(),
+            alphas.data(), ptr_a_dev, blas_dtype, lda.data(), ptr_b_dev,
+            blas_dtype, ldb.data(), betas.data(), ptr_c_dev, blas_dtype,
+            ldc.data(), num_active, gs.data(), Backend::BLAS_COMPUTE_32F);
+      } else {
+        const float alpha = 1.0f;
+        const float beta = has_bias2 ? 1.0f : 0.0f;
+        for (int idx_e = 0; idx_e < num_active; ++idx_e) {
+          const int e = active_experts[idx_e];
+          const int m = host_counts[e];
+          const int off = host_offsets[e];
+          Backend::BlasGemmStridedBatchedEx(
+              blas_handle, Backend::BLAS_OP_T, Backend::BLAS_OP_N, hidden_size,
+              m, intermediate_size, &alpha,
+              reinterpret_cast<const std::uint8_t*>(w2.data()) +
+                  static_cast<std::size_t>(e) * hidden_size *
+                      intermediate_size * dtype_size,
+              blas_dtype, intermediate_size, 0,
+              reinterpret_cast<const std::uint8_t*>(activated) +
+                  static_cast<std::size_t>(off) * intermediate_size *
+                      dtype_size,
+              blas_dtype, intermediate_size, 0, &beta,
+              reinterpret_cast<std::uint8_t*>(expert_out) +
+                  static_cast<std::size_t>(off) * hidden_size * dtype_size,
+              blas_dtype, hidden_size, 0, /*batch_count=*/1,
+              Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT);
+        }
       }
     }
 
