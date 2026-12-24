@@ -12,6 +12,7 @@
 
 #include "flash_common.h"
 #include "flash_head_dim.h"
+#include "flash_limits.h"
 #include "flash_workspace.h"
 #include "infini_flash_cuda.h"
 
@@ -63,11 +64,6 @@ bool VarlenSubmission::supports_layout(
     std::int64_t max_seqlen_q, std::int64_t max_seqlen_k,
     const std::vector<std::int64_t> &window_size, const Tensor &out) {
   const bool paged = block_table.has_value();
-  const bool valid_window = window_size.size() == 2 &&
-      ((window_size[0] == -1 && window_size[1] == -1) ||
-       (window_size[0] >= 0 &&
-        window_size[0] <= std::numeric_limits<int>::max() - 127 &&
-        window_size[1] == 0));
   if (!plain_layout(q, 3) || !plain_layout(out, 3) ||
       !plain_layout(k, paged ? 4 : 3) || !plain_layout(v, paged ? 4 : 3) ||
       !nvidia_flashattention::head_dim_bin(q.size(2)) ||
@@ -77,15 +73,13 @@ bool VarlenSubmission::supports_layout(
       // The pinned launch grid uses batch and query heads for y and z.
       cu_seqlens_q.size(0) - 1 > 65535 || q.size(1) > 65535 ||
       !int_aligned(cu_seqlens_q) || !int_aligned(cu_seqlens_k) ||
-      max_seqlen_q > std::numeric_limits<int>::max() - 127 ||
-      max_seqlen_k > std::numeric_limits<int>::max() - 127 ||
+      max_seqlen_q > kMaxLength || max_seqlen_k > kMaxLength ||
       max_seqlen_q > q.size(0) ||
-      !valid_window)
+      !supported_window(window_size))
     return false;
   if (paged) {
     if (!plain_layout(*block_table, 2) || !int_aligned(*block_table) ||
-        block_table->size(1) >
-            (std::numeric_limits<int>::max() - 127) / k.size(1) ||
+        block_table->size(1) > kMaxLength / k.size(1) ||
         max_seqlen_k > block_table->size(1) * k.size(1))
       return false;
   } else if (max_seqlen_k > k.size(0)) {
@@ -123,8 +117,8 @@ void VarlenSubmission::prepare(const Tensor &q, const Tensor &k, const Tensor &v
   p.d_rounded = nvidia_flashattention::head_dim_bin(p.d);
   p.seqlen_q = max_seqlen_q;
   p.seqlen_k = max_seqlen_k;
-  p.seqlen_q_rounded = ((p.seqlen_q + 127) / 128) * 128;
-  p.seqlen_k_rounded = ((p.seqlen_k + 127) / 128) * 128;
+  p.seqlen_q_rounded = rounded_length(p.seqlen_q);
+  p.seqlen_k_rounded = rounded_length(p.seqlen_k);
   p.total_q = q.size(0);
   p.q_row_stride = q.stride(0);
   p.q_head_stride = q.stride(1);

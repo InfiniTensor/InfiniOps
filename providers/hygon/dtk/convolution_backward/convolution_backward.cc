@@ -211,4 +211,4 @@ void reg(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_convolution_backward,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

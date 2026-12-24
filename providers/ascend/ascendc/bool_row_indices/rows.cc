@@ -55,4 +55,4 @@ void register_rows(sdk::Registry &r) {
   r.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_ascendc_bool_row_indices, register_rows)
+INFINIOPS_REGISTER_PACKAGE(register_rows)

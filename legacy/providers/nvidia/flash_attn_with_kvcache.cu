@@ -1,9 +1,9 @@
-#include <limits>
 #include <memory>
 #include <type_traits>
 
 #include "../../common/direct_registration.h"
 
+#include "../../../providers/nvidia/flashattention/attention/flash_limits.h"
 #include "../../../providers/nvidia/flashattention/attention/submission.h"
 
 // These macros only spell the existing public overloads, not a second API.
@@ -43,11 +43,8 @@ class NvidiaKvAttention
       return FlashAttnWithKvcache::supports(INFINI_NATIVE_KVCACHE_VALUES) &&
              !k && !v && !rotary_cos && !rotary_sin && !cache_batch_idx &&
              !cache_leftpad && !alibi_slopes &&
-             ((window_size[0] == -1 && window_size[1] == -1) ||
-              (window_size[0] >= 0 &&
-               window_size[0] <= std::numeric_limits<int>::max() - 127 &&
-               window_size[1] == 0)) &&
-             softcap == 0.0 && num_splits <= 128 && !return_softmax_lse &&
+             !return_softmax_lse &&
+             nvidia_flashattention::supported_kv_options(window_size, softcap, num_splits) &&
              nvidia_flashattention::KvSubmission::supports_layout(q, k_cache, v_cache, cache_seqlens, block_table,
                               out);
     }
@@ -67,13 +64,9 @@ class NvidiaKvAttention
     } else {
       if (!supports(INFINI_NATIVE_KVCACHE_VALUES)) return false;
       const auto bound = FlashAttnWithKvcacheConfig::BoundFrom(config);
-      if (bound == 0) return true;
       const auto capacity = block_table ? block_table->size(1) * k_cache.size(1)
                                         : k_cache.size(1);
-      return bound <= std::numeric_limits<int>::max() - 127 &&
-             static_cast<std::uint64_t>(bound) <= capacity &&
-             (cache_seqlens.has_value() ||
-              static_cast<std::uint64_t>(bound) == capacity);
+      return nvidia_flashattention::supported_kv_bound(bound, capacity, cache_seqlens.has_value());
     }
   }
 
@@ -81,9 +74,7 @@ class NvidiaKvAttention
                        Tensor v_cache, Tensor out) {
     const auto bound = FlashAttnWithKvcacheConfig::BoundFrom(config);
     return supports(q, k_cache, v_cache, out) &&
-           (bound == 0 ||
-            (bound <= std::numeric_limits<int>::max() - 127 &&
-             static_cast<std::uint64_t>(bound) == k_cache.size(1)));
+           nvidia_flashattention::supported_kv_bound(bound, k_cache.size(1), false);
   }
 
   template <typename Lengths>

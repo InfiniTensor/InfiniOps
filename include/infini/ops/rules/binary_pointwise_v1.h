@@ -4,7 +4,8 @@
 namespace infini::ops::rules {
 template <unsigned Version, class Args, class Attrs>
 Support binary_pointwise(const Context &, const Args &args, const Attrs &,
-                         bool require_storage, bool permits_exact_input_alias) {
+                         bool require_storage, bool permits_exact_input_alias,
+                         bool allow_interleaved = false) {
   static_assert(Version == 1, "unsupported binary pointwise rule version");
   const auto &input = args.input;
   const auto &other = args.other;
@@ -26,9 +27,6 @@ Support binary_pointwise(const Context &, const Args &args, const Attrs &,
     return Support::No("binary pointwise element count exceeds indexing range");
   const auto aliasing = permits_exact_input_alias ? unary_detail::Aliasing::ExactInput
                                                   : unary_detail::Aliasing::Disjoint;
-  auto valid = unary_detail::validate_storage(input, out, require_storage, aliasing);
-  if (!valid)
-    return valid;
-  return unary_detail::validate_storage(other, out, require_storage, aliasing);
+  return unary_detail::validate_inputs({&input, &other}, out, require_storage, aliasing, allow_interleaved);
 }
 } // namespace infini::ops::rules

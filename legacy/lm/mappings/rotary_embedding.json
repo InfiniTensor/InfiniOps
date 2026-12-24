@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "rope/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::rotary_embedding_v1",
+    "symbol": "rotary_embedding",
     "version": 1
   },
   "overloads": [

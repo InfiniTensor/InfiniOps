@@ -49,4 +49,4 @@ void register_cache(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_cache, register_cache)
+INFINIOPS_REGISTER_PACKAGE(register_cache)

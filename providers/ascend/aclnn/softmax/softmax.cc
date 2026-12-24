@@ -34,6 +34,7 @@ void register_softmax(sdk::Registry &registry) {
          if (context.device.type() != device)
            return Support::No("wrong provider device");
          if (!context.stream || args.input.dtype() != DataType::kFloat32 ||
+             args.input.dtype() != args.out.dtype() ||
              !args.out.numel() || !args.input.IsContiguous() || !args.out.IsContiguous() ||
              (args.out.data() && args.out.data() == args.input.data()))
            return Support::No("Ascend Softmax requires disjoint, nonempty contiguous float32 tensors on an explicit stream");
@@ -46,4 +47,4 @@ void register_softmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_softmax, register_softmax)
+INFINIOPS_REGISTER_PACKAGE(register_softmax)

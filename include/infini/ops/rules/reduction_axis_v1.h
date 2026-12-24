@@ -20,28 +20,11 @@ Support softmax(const Context &context, const Args &args, const Attrs &attrs,
   if (!reduction_detail::axis_index(args.input, attrs.dim, axis) ||
       !unary_detail::element_count(args.input, elements))
     return Support::No("Softmax axis or input size is out of range");
-  return unary_pointwise<1>(context, args, attrs, require_storage,
-                            permits_exact_input_alias);
-}
-
-template <unsigned Version, class Args, class Attrs>
-Support softmax_cast(const Context &, const Args &args, const Attrs &attrs,
-                     bool require_storage, bool) {
-  static_assert(Version == 1, "unsupported Softmax cast rule version");
-  const auto floating = [](DataType type) {
-    return type == DataType::kFloat16 || type == DataType::kBFloat16 ||
-           type == DataType::kFloat32 || type == DataType::kFloat64;
-  };
-  const auto &input = args.input;
-  const auto &out = args.out;
-  if (!floating(input.dtype()) || !floating(out.dtype()) ||
-      input.dtype() == out.dtype() || input.shape() != out.shape())
-    return Support::No("Softmax cast requires identical shapes and distinct floating dtypes");
-  std::size_t axis = 0, elements = 0;
-  if (!reduction_detail::axis_index(input, attrs.dim, axis) ||
-      !unary_detail::element_count(input, elements))
-    return Support::No("Softmax axis or input size is out of range");
-  return unary_detail::validate_storage(input, out, require_storage,
+  if (args.input.dtype() == args.out.dtype())
+    return unary_pointwise<1>(context, args, attrs, require_storage, permits_exact_input_alias);
+  if (args.input.shape() != args.out.shape())
+    return Support::No("Softmax requires identical input and output shapes");
+  return unary_detail::validate_storage(args.input, args.out, require_storage,
                                         unary_detail::Aliasing::Disjoint);
 }
 
@@ -114,18 +97,9 @@ Support argmax(const Context &, const Args &args, const Attrs &attrs,
   static_assert(Version == 1, "unsupported Argmax rule version");
   if (args.out.dtype() != DataType::kInt64 ||
       (args.input.dtype() != DataType::kFloat16 && args.input.dtype() != DataType::kBFloat16 &&
-       args.input.dtype() != DataType::kFloat32))
-    return Support::No("Argmax requires floating input and int64 output");
-  return reduction_detail::argmax_geometry(args, attrs, require_storage);
-}
-
-template <unsigned Version, class Args, class Attrs>
-Support argmax_numeric(const Context &, const Args &args, const Attrs &attrs,
-                       bool require_storage, bool) {
-  static_assert(Version == 1, "unsupported numeric Argmax rule version");
-  if (args.out.dtype() != DataType::kInt64 ||
-      (args.input.dtype() != DataType::kFloat64 && args.input.dtype() != DataType::kInt32))
-    return Support::No("Numeric Argmax requires float64 or int32 input and int64 output");
+       args.input.dtype() != DataType::kFloat32 && args.input.dtype() != DataType::kFloat64 &&
+       args.input.dtype() != DataType::kInt32))
+    return Support::No("Argmax requires floating or int32 input and int64 output");
   return reduction_detail::argmax_geometry(args, attrs, require_storage);
 }
 } // namespace infini::ops::rules

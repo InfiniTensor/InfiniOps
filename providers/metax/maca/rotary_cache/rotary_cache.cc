@@ -77,4 +77,4 @@ void register_rotary_cache(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_rotary_cache, register_rotary_cache)
+INFINIOPS_REGISTER_PACKAGE(register_rotary_cache)

@@ -80,7 +80,7 @@ NVIDIA 使用 CMAKE_CUDA_ARCHITECTURES。海光 DTK 使用 INFINIOPS_HYGON_ARCH�
 同一外部包可提供契约、实现和共享用例中的任意部分，所依赖的契约由装配后的 SDK 提供。
 模型拥有算子选择、张量布局和业务配置，公共库拥有可复用语义和实现。例如同一个
 线性代数契约可以同时进入推理和图像配方，两个配方各自固定默认实现、实现依赖及需验收的形状。
-仓内声明与用例必须采用相同的算子族路径。最小配方默认选择 `arithmetic/add`。
+仓内声明与用例必须采用相同的算子族路径。内置 CPU 配方从标准包选择 `arithmetic/add`。
 其余契约由发布配方、`INFINIOPS_PUBLIC_CONTRACTS` 或已选实现包的
 `REQUIRES_CONTRACTS` 引入。依赖使用 `linear_algebra/gemm_accumulate` 这类公共目录标识，
 同时选择对应声明和共享用例。实现包无需另列同一算子的路径，也无需依赖另一实现包。
@@ -203,7 +203,7 @@ C ABI 调用使用同一源码包与类型化注册机制，C 头和 ABI 留在�
 该配方可从移除 `examples/` 的源码树构建。保留该目录时，老包路径仍可转发到正式入口。
 额外模型能力通过调用者
 明确选择对应包进入扩展配方。`INFINIOPS_PLATFORM_PACKAGES` 预选的 Copy、Fill、
-SiLU and Mul、AddV2 和 RMSNorm 目标会被兼容配方复用，Fill 和 SiLU and Mul
+SiLU and Mul、Add 和 RMSNorm 目标会被兼容配方复用，Fill 和 SiLU and Mul
 的旧适配器使用对应目标已经核验的源码闭包。
 
 昇腾的 `providers/ascend/aclnn/fill/` 独立注册 Fill 的主机标量和设备标量重载，
@@ -329,11 +329,11 @@ Attention 兼容配方选择共享掩码时加入。纯现代构建能够物理�
 海光 RMSNorm 也可通过 `hygon/dtk/rms_norm` 显式选装。现代 Plan 使用固定
 设备内核与共用提交组件，保留此前已登记的 FP32、输出不重叠及发射范围限制。
 两条旧重载保留原对象执行路径和 slot 0，绑定在 `legacy/providers/hygon/`。
-海光 AddV2 可显式选装 `hygon/dtk/add_v2`，复用 CUDA 风格的广播元数据和
+海光 Add 可显式选装 `hygon/dtk/add_v2`，复用 CUDA 风格的广播元数据和
 冻结内核。既有兼容配方的 Add slot 0 保留其原始实现与重载。现代 Plan 使用同一
 设备内核，继续核对 FP32、输出别名和设备发射范围。
 
-三种组合的注册生成均已验证。纯现代 SDK 可同时装配 AddV2、RMSNorm、Triu 和
+三种组合的注册生成均已验证。纯现代 SDK 可同时装配 Add、RMSNorm、Triu 和
 Tril。严格双接口配方只加入 Add、RMSNorm 的旧适配。静态 Attention 扩展配方
 在明确启用后才加入 Triu、Tril 的旧适配。每个注册入口只出现一次。
 
@@ -360,7 +360,7 @@ CPU 融合 SiLU 由 `cpu/native/silu_and_mul` 独立选装。兼容配方由
 同时启用 CPU 和 NVIDIA 路由。该选项默认关闭。单独验证某项迁移时使用
 相应的 `INFINIOPS_LM_DIRECT_*` 选项。
 
-CPU AddV2 的独立包为 `cpu/native/add_v2`。它与 CPU Mul 共用私有
+CPU Add 的独立包为 `cpu/native/add_v2`。它与 CPU Mul 共用私有
 广播布局准备，现代和兼容入口共用 Add 提交。固定配方的旧 slot 0
 兼容适配位于 `legacy/providers/cpu/`，保留两个重载的执行语义。
 共享验收消费端支持用 `INFINIOPS_VALIDATION_SUITE_DIR` 为多个已安装
@@ -504,10 +504,29 @@ plan.call(context, {next_a, next_b, next_out});
 
 公共契约的身份由 ID、版本、重载键组成。稳定版发布需冻结已发布签名与默认值、
 数学规则、错误分类和生成头路径。改变既有行为时增加版本，使用独立的生成类型和
-函数名。固定兼容 SDK 现已同时生成 `Add`、`AddV2` 两个版本。两者各自绑定
-能力域、provider 视图和公共用例。已有无版本拼写 `functional::add` 继续绑定
-原版本，`functional::add_v2` 显式选择后续版本。同族的不同重载当前也使用独立
-生成名，前端可按参数类型提供词法重载。C++ 源码兼容和
+函数名。默认名称表示最通用的稳定语义，特殊限制和额外策略用可读的后缀表达。
+`Add` 提供跨设备多类型接口。旧的 CPU 单精度限制仅在 Legacy 入口校验。
+`current` 和 `functional` 始终共用同一个函数。裁剪后缺失的声明不再导出，
+也不让已有名称指向另一份契约。已有契约改名时用 `published_names` 还原历史指纹中的绑定名称和与绑定同名的规则函数名，
+新算子不用填写此字段。改变参数或语义仍需新身份。
+
+本次调整涉及开发期的类型化 API。已有客户端按使用的语义更换头文件、类型名和函数名后重新编译，
+再重新构建依赖这些类型的外部实现包。Legacy 的 `infini::ops::Add` 和数字槽位保持原样。
+
+| 原类型 | 现类型 | 选择依据 |
+| --- | --- | --- |
+| AddV2 / Add | Add | 统一处理 CPU 单精度、其他数值类型、广播、alpha 与合法原位操作。 |
+| ArgmaxNumeric / Argmax | Argmax | 输入类型由实现声明，索引始终为 int64。 |
+| `infini.silu_and_mul_staged@1`，早期 SiluAndMulStaged、其后 SiluAndMulStagedFp16 | SiluAndMulStagedSigmoid | 先求 sigmoid 近似再乘 gate，按原 FP16 规则舍入。 |
+| `infini.silu_and_mul_staged@2`，早期 SiluAndMulStagedV2、其后 SiluAndMulStaged | SiluAndMulStaged | 按除法计算并舍入到存储类型。迁移时先核对契约键，同名旧类型可能对应上一行。 |
+| GemmV2 / GemmWithReductionPolicy | Gemm | 在属性末尾设置降精度归约及 split-K 许可。省略时沿用原策略，未支持该选项的实现拒绝请求。原 cuBLAS 独立包已并入 `nvidia/cublas/gemm`。 |
+| BatchNormBackwardV2 / BatchNormBackwardWithEpsilon | BatchNormBackward | epsilon 为可选属性。调用方传入与前向一致的值，需要它的实现检查支持范围，缺失时拒绝。CUDA 与 cuDNN 共存时默认沿用 CUDA，要求 cuDNN 路径时显式指定实现。 |
+| SoftmaxCast | Softmax | 输出类型指定转换目标。类型不同的调用只由支持先转换再归一化的实现接收。 |
+| FlashAttnWithKvcacheV2 | PagedCausalDecode | 仅分页因果解码，通用接口还支持追加等操作。 |
+| FlashAttnVarlenFuncV2 | PagedCausalPrefill | 固定分页因果预填充路径，其他变长场景仍由原通用接口处理。 |
+| ReshapeAndCacheFlashV2 | WritePagedKv | 描述分页缓存写入，保留独立键值宽度等约束。 |
+
+C++ 源码兼容和
 C++ ABI 分开约定，Provider SDK 先按匹配工具链源码重编，长期二进制互操作如有需要
 另定义版本化 C 入口。发布时运行历史客户端重编、契约及生成清单差异、数值及
 拒绝域回归。

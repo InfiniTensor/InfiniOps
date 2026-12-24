@@ -2,7 +2,7 @@
 #include <infini/ops/runtime.h>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support cast_v1(const Context &context,
+INFINIOPS_INTERNAL inline Support cast(const Context &context,
                                          const Tensor &input, const Tensor &out) {
   if (context.device.type() == Device::Type::kCpu) {
     if (context.device.index() != 0 || context.stream)

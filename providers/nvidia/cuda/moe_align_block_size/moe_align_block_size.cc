@@ -70,4 +70,4 @@ void register_moe_alignment(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_moe_align_block_size, register_moe_alignment)
+INFINIOPS_REGISTER_PACKAGE(register_moe_alignment)

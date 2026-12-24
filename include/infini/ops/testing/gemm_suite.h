@@ -24,9 +24,11 @@ void run_matrix_case(const BinaryCase &fixture, Invoke invoke) {
 template <class Invoke>
 void run_gemm_case(const BinaryCase &fixture, std::optional<float> alpha,
                    std::optional<int> trans_a, std::optional<int> trans_b,
-                   bool full_fp32, Invoke invoke) {
+                   bool full_fp32, bool allow_reduced_precision_reduction,
+                   bool allow_split_k, Invoke invoke) {
   run_matrix_case(fixture, [&](const Tensor &a, const Tensor &b, const Tensor &out) {
-    invoke(a, b, alpha, trans_a, trans_b, full_fp32, out);
+    invoke(a, b, alpha, trans_a, trans_b, full_fp32,
+           allow_reduced_precision_reduction, allow_split_k, out);
   });
 }
 

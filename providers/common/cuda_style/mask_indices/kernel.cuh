@@ -24,13 +24,13 @@ __global__ void equal_int64_scalar(const std::int64_t *input, std::int64_t thres
 __global__ void bool_row_indices(const bool *input, bool scatter,
                                  std::int64_t *out, std::size_t n) {
   using Scan = cub::BlockScan<int, 256>;
-  __shared__ typename Scan::TempStorage temp;
+  __shared__ typename Scan::TempStorage scan_storage;
   std::int64_t count = 0;
   for (std::size_t start = 0; start < n; start += blockDim.x) {
     const std::size_t i = start + threadIdx.x;
     const bool hit = i < n && input[i];
     int rank, total;
-    Scan(temp).ExclusiveSum(int(hit), rank, total);
+    Scan(scan_storage).ExclusiveSum(int(hit), rank, total);
     if (scatter && i < n)
       out[1 + i] = hit ? n + count + rank : i;
     if (!scatter && hit)

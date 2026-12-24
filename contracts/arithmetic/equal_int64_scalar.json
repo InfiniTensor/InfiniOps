@@ -1,40 +1,10 @@
 {
-  "attributes": [
-    {
-      "default": 0,
-      "name": "threshold",
-      "type": "int64_t"
-    }
-  ],
-  "cpp_name": "EqualInt64Scalar",
-  "devices": [
-    "any"
-  ],
-  "dtypes": [
-    "bool",
-    "int64"
-  ],
-  "functional_name": "equal_int64_scalar",
   "id": "infini.equal_int64_scalar",
-  "limits": "Matching shapes. Input and output are disjoint.",
-  "output_aliasing": "disjoint",
+  "version": 1,
   "overload": "Tensor.Scalar.out",
-  "rule": {
-    "header": "infini/ops/rules/equal_int64_scalar_v1.h",
-    "symbol": "infini::ops::rules::equal_int64_scalar",
-    "version": 1
-  },
+  "signature": ["input", {"write": "out"}],
+  "attributes": [{"default": 0, "name": "threshold", "type": "int64_t"}],
+  "dtypes": ["bool", "int64"],
   "semantics": "Compare each INT64 element to the signed threshold with exact integer equality and write Bool.",
-  "strides": "nonnegative",
-  "tensors": [
-    {
-      "access": "read",
-      "name": "input"
-    },
-    {
-      "access": "write",
-      "name": "out"
-    }
-  ],
-  "version": 1
+  "limits": "Matching shapes. Input and output are disjoint."
 }

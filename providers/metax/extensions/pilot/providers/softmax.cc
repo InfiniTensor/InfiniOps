@@ -10,6 +10,8 @@ using Native = Operator<Softmax, device>;
 struct Mapping : compat::SoftmaxCanonicalMapping {
   static Support supports(const Context &, const Contract::Args &args,
                           const Contract::Attrs &attrs) {
+    if (args.input.dtype() != args.out.dtype())
+      return Support::No("legacy Softmax requires matching storage types");
     std::size_t axis = 0;
     if (!rules::reduction_detail::axis_index(args.input, attrs.dim, axis))
       return Support::No("MetaX Softmax axis is out of range");

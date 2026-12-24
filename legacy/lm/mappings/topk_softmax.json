@@ -11,12 +11,12 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "moe_topk/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::topk_softmax_v1",
+    "symbol": "topk_softmax",
     "version": 1,
     "check_native_support": true,
     "native_config": {
       "type": "TopkSoftmaxConfig",
-      "symbol": "infini::ops::compat::native_qualification::topk_softmax_config_v1",
+      "symbol": "topk_softmax_config",
       "attributes": [
         "softcap",
         "min_sum"

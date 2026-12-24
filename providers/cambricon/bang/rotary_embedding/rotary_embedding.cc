@@ -64,4 +64,4 @@ void register_rotary_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_rotary_embedding, register_rotary_embedding)
+INFINIOPS_REGISTER_PACKAGE(register_rotary_embedding)

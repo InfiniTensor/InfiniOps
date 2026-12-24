@@ -1,6 +1,6 @@
 # Ascend typed Add source package
 
-This optional package implements the existing `AddV2` contract through a
+This optional package implements the existing `Add` contract through a
 typed plan that owns its CANN tensor descriptors and a repeatable executor.
 It prepares once, binds the live operands on each call and submits on the
 original context and stream. It requires no caller workspace for the tested

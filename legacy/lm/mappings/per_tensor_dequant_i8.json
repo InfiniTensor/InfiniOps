@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "quant_i8/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::quant_i8_storage_v1",
+    "symbol": "quant_i8_storage",
     "version": 1,
     "check_native_support": true
   },

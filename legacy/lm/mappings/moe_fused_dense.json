@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "moe_compute/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::moe_fused_dense_v1",
+    "symbol": "moe_fused_dense",
     "version": 1,
     "check_native_support": true
   },
@@ -85,7 +85,7 @@
       "canonical_attributes": {
         "block_size": {
           "argument": "block_size",
-          "native_conversion": "infini::ops::compat::native_qualification::moe_size_v1"
+          "native_conversion": "moe_size"
         }
       },
       "execution": "native_overload"

@@ -32,7 +32,8 @@ def generate(tools, declaration, suite, output, runner, device="nvidia", *, fixt
     sys.path.insert(0, str(root / "tools") if local else tools)
     from generate_suites import check_component, emit_component_case
 
-    spec = json.loads(declaration.read_text(encoding="utf-8"))
+    from generate_contracts import read_contract
+    spec = read_contract(declaration)
     if local:
         from generate_suites import read_suite
         data = read_suite(suite)

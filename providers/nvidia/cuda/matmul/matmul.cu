@@ -60,4 +60,4 @@ void register_product(sdk::Registry &registry) {
   registry.set_default<Op>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_matmul, register_product)
+INFINIOPS_REGISTER_PACKAGE(register_product)

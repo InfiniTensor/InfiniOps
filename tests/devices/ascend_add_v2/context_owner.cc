@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 #include <acl/acl.h>
 
@@ -60,7 +60,7 @@ void verify(Device device, int physical, bool observe) {
   require(foreign.get() != owner, "expected two CANN contexts on the same device");
   foreign.leave();
 
-  std::optional plan{functional::prepare_add_v2(context, lhs, rhs, out)};
+  std::optional plan{functional::prepare_add(context, lhs, rhs, out)};
   plan->run(context, {lhs, rhs, out});
   output.compare({3, 6, 9, 12});
 

@@ -11,12 +11,12 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "attention/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::flash_attn_with_kvcache_v1",
+    "symbol": "flash_attn_with_kvcache",
     "version": 1,
     "check_native_support": true,
     "native_config": {
       "type": "FlashAttnWithKvcacheConfig",
-      "symbol": "infini::ops::compat::native_qualification::attention_kv_config_v1",
+      "symbol": "attention_kv_config",
       "attributes": [
         "logical_kv_upper_bound"
       ]
@@ -304,7 +304,7 @@
       },
       "derived_arguments": {
         "return_softmax_lse": {
-          "symbol": "infini::ops::compat::native_qualification::attention_has_lse_v1",
+          "symbol": "attention_has_lse",
           "inputs": [
             "softmax_lse"
           ]

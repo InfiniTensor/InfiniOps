@@ -3,7 +3,6 @@
 #include <infini/ops.h>
 #if __has_include(<infini/ops/functional.h>)
 #include <infini/ops/functional.h>
-#define INFINIOPS_TEST_FUNCTIONAL 1
 #endif
 #if __has_include(<infini/ops/compat/generated_dispatch.h>)
 #include <infini/ops/compat/generated_dispatch.h>
@@ -713,13 +712,13 @@ int main() {
     Add::Call(handle, config<Add>(), x, y, x); // original legal exact alias
     equal(a, {6, 8, 10, 12}, "add_alias");
     a = {1, 2, 3, 4};
-#if __has_include(<infini/ops/contracts/add_v2.h>)
+#if __has_include(<infini/ops/contracts/add.h>)
     const Context add_context(cpu);
     int8_t narrow[2]{1, 2}, result[2]{};
     auto narrow_input = view(narrow, {2}, DataType::kInt8);
     auto narrow_out = view(result, {2}, DataType::kInt8);
     for (const double invalid_alpha : {0.5, 128.0, std::numeric_limits<double>::infinity()})
-      if (sdk::global_registry().can_prepare<contracts::AddV2>(
+      if (sdk::global_registry().can_prepare<contracts::Add>(
               add_context, {narrow_input, narrow_input, narrow_out}, {invalid_alpha}))
         throw std::runtime_error("modern integer Add accepted invalid alpha");
 #endif
@@ -1045,17 +1044,6 @@ int main() {
              view(sine.data(), {2, 2}), view(cosine.data(), {2, 2}),
              view(rope_input.data(), {2, 1, 4})}, {}))
       throw std::runtime_error("modern separate-table RoPE accepted output alias");
-#endif
-    // The new functional entry remains installed alongside the legacy API.
-#if defined(INFINIOPS_TEST_FUNCTIONAL)
-    functional::add(Context(cpu), x, y, z);
-    equal(out, {6, 8, 10, 12}, "functional_add");
-    const functional::AddArgs tensor_args{x, y, z};
-    auto bundled = functional::prepare_add_args(Context(cpu), tensor_args);
-    bundled.run(Context(cpu), tensor_args);
-    equal(out, {6, 8, 10, 12}, "functional_add_argument_bundle_plan");
-    functional::add_args(Context(cpu), tensor_args);
-    equal(out, {6, 8, 10, 12}, "functional_add_argument_bundle_call");
 #endif
     std::cout << "PASS native_cpu_operators=13\n";
     return 0;

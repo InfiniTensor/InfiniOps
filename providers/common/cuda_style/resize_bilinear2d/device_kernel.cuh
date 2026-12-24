@@ -58,16 +58,16 @@ __global__ void UpsampleBilinear2dKernel(const T* input, T* out, Layout layout,
     const auto w0 = Clamp(w0_raw, layout.input_width - 1);
     const auto w1 = Clamp(w0_raw + 1, layout.input_width - 1);
     const auto base = n * layout.input_strides[0] + c * layout.input_strides[1];
-    const float v00 = static_cast<float>(input[base + h0 * layout.input_strides[2] +
+    const float top_left = static_cast<float>(input[base + h0 * layout.input_strides[2] +
                                     w0 * layout.input_strides[3]]);
-    const float v01 = static_cast<float>(input[base + h0 * layout.input_strides[2] +
+    const float top_right = static_cast<float>(input[base + h0 * layout.input_strides[2] +
                                     w1 * layout.input_strides[3]]);
-    const float v10 = static_cast<float>(input[base + h1 * layout.input_strides[2] +
+    const float bottom_left = static_cast<float>(input[base + h1 * layout.input_strides[2] +
                                     w0 * layout.input_strides[3]]);
-    const float v11 = static_cast<float>(input[base + h1 * layout.input_strides[2] +
+    const float bottom_right = static_cast<float>(input[base + h1 * layout.input_strides[2] +
                                     w1 * layout.input_strides[3]]);
-    const float top = (1.0F - w1_weight) * v00 + w1_weight * v01;
-    const float bottom = (1.0F - w1_weight) * v10 + w1_weight * v11;
+    const float top = (1.0F - w1_weight) * top_left + w1_weight * top_right;
+    const float bottom = (1.0F - w1_weight) * bottom_left + w1_weight * bottom_right;
     out[pos] = static_cast<T>((1.0F - h1_weight) * top + h1_weight * bottom);
   }
 }

@@ -1,25 +1,14 @@
 {
   "id": "infini.addmm",
   "version": 1,
-  "cpp_name": "Addmm",
-  "functional_name": "addmm",
   "overload": "Tensor.Matrix.Matrix.out",
-  "tensors": [
-    {"name": "bias", "access": "read"},
-    {"name": "input", "access": "read"},
-    {"name": "other", "access": "read"},
-    {"name": "out", "access": "write"}
-  ],
+  "signature": ["bias", "input", "other", {"write": "out"}],
   "attributes": [
     {"name": "alpha", "type": "float", "default": 1.0},
     {"name": "beta", "type": "float", "default": 1.0},
     {"name": "full_fp32", "type": "bool", "default": false}
   ],
-  "rule": {"header": "infini/ops/rules/addmm_v1.h", "symbol": "infini::ops::rules::addmm", "version": 1},
   "dtypes": ["float16", "bfloat16", "float32"],
-  "devices": ["any"],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
   "semantics": "Overwrite out with alpha times input times other plus beta times trailing-dimension broadcast bias. The two matrices and out have rank two and all tensors have matching storage dtype. Finite float32 coefficients and tensor metadata bind the plan. With beta zero bias values are not read; with alpha zero or a zero reduction extent matrix values are not read. If both terms are absent write positive zero. Empty outputs perform no value reads or writes. Accumulation uses at least float32 precision; fusion and reduction order may vary by provider. FullFp32 requires float32 storage and no reduction of operand precision.",
   "limits": "input[M,K], other[K,N], out[M,N]; zero extents are allowed. Bias has rank zero, one or two and broadcasts to [M,N]. Strides are nonnegative, output axes have disjoint spans, and output storage is disjoint from every nonempty input. Providers qualify layouts, coefficients, dtypes and execution resources; no reduced-precision alternative is implied by an unsupported FullFp32 request."
 }

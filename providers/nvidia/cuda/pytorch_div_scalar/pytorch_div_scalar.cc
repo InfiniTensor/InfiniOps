@@ -57,4 +57,4 @@ void register_div(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_pytorch_div_scalar, register_div)
+INFINIOPS_REGISTER_PACKAGE(register_div)

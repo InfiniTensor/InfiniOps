@@ -23,4 +23,4 @@ void register_provider(sdk::Registry &registry){const auto id=std::string("metax
 #endif
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_arange,register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

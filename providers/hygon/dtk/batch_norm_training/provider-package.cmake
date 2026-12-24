@@ -9,7 +9,7 @@ if(NOT HYGON_DTK_MIOPEN_ROOT OR
   message(FATAL_ERROR "Hygon BatchNorm training requires DTK MIOpen headers and library")
 endif()
 infiniops_add_provider_package(NAME hygon_dtk_batch_norm_training ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS normalization/batch_norm_training normalization/batch_norm_backward_v2
+  REQUIRES_CONTRACTS normalization/batch_norm_training normalization/batch_norm_backward
   SOURCES batch_norm_training.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_dtk_include}" "${HYGON_DTK_MIOPEN_ROOT}/include"
   LINK_LIBRARIES CUDA::cudart "${HYGON_DTK_MIOPEN_ROOT}/lib/libMIOpen.so")

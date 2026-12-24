@@ -34,4 +34,4 @@ void register_provider(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.moe_append_shared_route");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_moe_append_shared_route, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

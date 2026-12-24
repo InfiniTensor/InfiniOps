@@ -57,4 +57,4 @@ void register_ops(sdk::Registry &r) {
   add<contracts::VocabCrossEntropyBackward>(r,"cambricon.bang.vocab_cross_entropy_backward");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_vocab_cross_entropy, register_ops)
+INFINIOPS_REGISTER_PACKAGE(register_ops)

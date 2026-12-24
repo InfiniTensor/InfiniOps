@@ -87,4 +87,4 @@ void register_rotary(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_rotary_embedding, ::infini::ops::hygon::register_rotary)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::hygon::register_rotary)

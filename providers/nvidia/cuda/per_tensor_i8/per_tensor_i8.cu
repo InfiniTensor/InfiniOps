@@ -67,4 +67,4 @@ void register_per_tensor_i8(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_per_tensor_i8, register_per_tensor_i8)
+INFINIOPS_REGISTER_PACKAGE(register_per_tensor_i8)

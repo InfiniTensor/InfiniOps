@@ -30,9 +30,9 @@ __mlu_global__ void merge_keys(const unsigned *src, unsigned *values, unsigned *
         else out[i] = in[left++];
       }
     }
-    int *temp = out;
+    int *previous_output = out;
     out = in;
-    in = temp;
+    in = previous_output;
   }
   for (int i = 0; i < n; ++i) {
     result[2*i] = keys[2*in[i]];

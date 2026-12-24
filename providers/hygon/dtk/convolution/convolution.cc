@@ -117,4 +117,4 @@ prepare_convolution(const contracts::Convolution::Args &args,
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_convolution, ::infini::ops::hygon::register_convolution)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::hygon::register_convolution)

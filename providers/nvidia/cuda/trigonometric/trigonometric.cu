@@ -79,4 +79,4 @@ void register_ops(sdk::Registry &registry) {
   add<contracts::Sin>(registry, "nvidia.cuda.sin");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_trigonometric, register_ops)
+INFINIOPS_REGISTER_PACKAGE(register_ops)

@@ -51,10 +51,7 @@ Support matmul(const Context &, const Args &args, const Attrs &attrs,
   }
 
   const auto aliasing = unary_detail::Aliasing::Disjoint;
-  auto valid = unary_detail::validate_storage(input, out, require_storage, aliasing);
-  if (!valid)
-    return valid;
-  return unary_detail::validate_storage(other, out, require_storage, aliasing);
+  return unary_detail::validate_inputs({&input, &other}, out, require_storage, aliasing);
 }
 
 } // namespace infini::ops::rules

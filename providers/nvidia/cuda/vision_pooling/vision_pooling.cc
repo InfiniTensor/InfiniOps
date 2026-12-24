@@ -49,4 +49,4 @@ template<class C> void add(sdk::Registry &r,const char *name) {
 }
 void register_pool(sdk::Registry &r) {add<contracts::MaxPool2d>(r,"nvidia.cuda.max_pool2d"); add<contracts::AvgPool2d>(r,"nvidia.cuda.avg_pool2d");}
 }
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_vision_pooling,register_pool)
+INFINIOPS_REGISTER_PACKAGE(register_pool)

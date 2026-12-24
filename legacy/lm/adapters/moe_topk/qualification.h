@@ -3,7 +3,7 @@
 #include <limits>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support moe_topk_v1(
+INFINIOPS_INTERNAL inline Support moe_topk(
     const Context &context, const Tensor &input, const std::optional<Tensor> &bias,
     const std::optional<Tensor> &padding, const Tensor &weights,
     const Tensor &indices, const Tensor &token_indices) {
@@ -21,19 +21,19 @@ INFINIOPS_INTERNAL inline Support moe_topk_v1(
   }
   return Support::Yes();
 }
-INFINIOPS_INTERNAL inline Support topk_softmax_v1(
+INFINIOPS_INTERNAL inline Support topk_softmax(
     const Context &context, const Tensor &input, const std::optional<Tensor> &bias,
     const std::optional<Tensor> &padding, const Tensor &weights,
     const Tensor &indices, const Tensor &token_indices, bool, float, float) {
-  return moe_topk_v1(context, input, bias, padding, weights, indices, token_indices);
+  return moe_topk(context, input, bias, padding, weights, indices, token_indices);
 }
-INFINIOPS_INTERNAL inline Support topk_sigmoid_v1(
+INFINIOPS_INTERNAL inline Support topk_sigmoid(
     const Context &context, const Tensor &input, const std::optional<Tensor> &bias,
     const std::optional<Tensor> &padding, const Tensor &weights,
     const Tensor &indices, const Tensor &token_indices, bool, double) {
-  return moe_topk_v1(context, input, bias, padding, weights, indices, token_indices);
+  return moe_topk(context, input, bias, padding, weights, indices, token_indices);
 }
-INFINIOPS_INTERNAL inline TopkSoftmaxConfig topk_softmax_config_v1(float softcap, float min_sum) {
+INFINIOPS_INTERNAL inline TopkSoftmaxConfig topk_softmax_config(float softcap, float min_sum) {
   return TopkSoftmaxConfig(softcap, min_sum);
 }
 } // namespace infini::ops::compat::native_qualification

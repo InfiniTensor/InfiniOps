@@ -19,4 +19,4 @@ template<class C>void add(sdk::Registry&r,const char*name){const auto id=std::st
   int dev=-1;if(cnrtGetDevice(&dev)!=cnrtSuccess||dev!=c.device.index())return Support::No("Cambricon scalar op requires current device");return Support::Yes();},[](const Context&,const typename C::Args&,const typename C::Attrs&){return std::make_unique<Plan<C>>();},device});r.set_default<C>(device,id);}
 void reg(sdk::Registry&r){add<contracts::DivScalar>(r,"cambricon.bang.div_scalar:");add<contracts::LerpScalar>(r,"cambricon.bang.lerp_scalar:");}
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_optimizer_scalar,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

@@ -122,4 +122,4 @@ void reg(sdk::Registry &r) {
   r.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_int_cast,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

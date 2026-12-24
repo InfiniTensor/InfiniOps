@@ -227,4 +227,4 @@ void register_training(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_training, register_training)
+INFINIOPS_REGISTER_PACKAGE(register_training)

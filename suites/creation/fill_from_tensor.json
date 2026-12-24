@@ -1,5 +1,6 @@
 {
   "contract": "infini.fill@1:DeviceScalar.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cambricon.tensor",
   "cases": [
     {

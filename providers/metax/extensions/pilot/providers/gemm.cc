@@ -146,6 +146,8 @@ private:
 struct Mapping : compat::GemmCanonicalMapping {
   static Support supports(const Context &context, const Contract::Args &args,
                           const Contract::Attrs &attrs) {
+    if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+      return Support::No("legacy GEMM requires the default reduction policy");
     if (attrs.full_fp32)
       return Support::No("MetaX native GEMM uses the frozen precision policy");
     int current = -1;

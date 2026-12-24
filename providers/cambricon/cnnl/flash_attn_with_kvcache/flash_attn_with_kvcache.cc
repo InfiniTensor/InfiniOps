@@ -93,4 +93,4 @@ void register_attention(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_flash_attn_with_kvcache, register_attention)
+INFINIOPS_REGISTER_PACKAGE(register_attention)

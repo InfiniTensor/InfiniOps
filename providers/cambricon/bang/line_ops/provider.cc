@@ -68,4 +68,4 @@ void register_ops(sdk::Registry &r) {
   add<contracts::ClampScalar>(r,"cambricon.bang.clamp_scalar");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_line_ops, register_ops)
+INFINIOPS_REGISTER_PACKAGE(register_ops)

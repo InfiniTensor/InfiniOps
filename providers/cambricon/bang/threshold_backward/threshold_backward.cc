@@ -15,6 +15,6 @@ void reg(sdk::Registry &r){const auto id=std::string("cambricon.bang.threshold_b
    return Support::No("Cambricon threshold backward requires nonempty contiguous FP32/BF16, threshold zero and current device");
   return Support::Yes();},[](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},Device::Type::kCambricon});r.set_default<Contract>(Device::Type::kCambricon,id);}
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_threshold_backward,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)
 
 

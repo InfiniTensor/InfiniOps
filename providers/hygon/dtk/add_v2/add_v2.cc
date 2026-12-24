@@ -9,7 +9,7 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 constexpr auto device = Device::Type::kHygon;
 using Backend = Runtime<device>;
 
@@ -50,16 +50,16 @@ void register_add(sdk::Registry &registry) {
 } // namespace
 
 namespace infini::ops::hygon {
-std::unique_ptr<sdk::Kernel<contracts::AddV2>> prepare_add(const contracts::AddV2::Args &args) {
+std::unique_ptr<sdk::Kernel<contracts::Add>> prepare_add(const contracts::Add::Args &args) {
   return std::make_unique<AddPlan<true>>(args);
 }
 
-std::unique_ptr<sdk::Kernel<contracts::AddV2>>
-prepare_add(const contracts::AddV2::Args &args, const Tensor::Strides &input_strides,
+std::unique_ptr<sdk::Kernel<contracts::Add>>
+prepare_add(const contracts::Add::Args &args, const Tensor::Strides &input_strides,
             const Tensor::Strides &other_strides, bool input_contiguous, bool other_contiguous) {
   return std::make_unique<AddPlan<>>(args, input_strides, other_strides,
                                     input_contiguous, other_contiguous);
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_add_v2, register_add)
+INFINIOPS_REGISTER_PACKAGE(register_add)

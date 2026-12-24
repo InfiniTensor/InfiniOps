@@ -1,5 +1,5 @@
 #include <infini/ops/build_config.h>
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 #include <infini/ops/testing/binary_suite.h>
 #if INFINIOPS_ENABLE_LM_COMPAT
 #include <infini/ops.h>
@@ -14,7 +14,7 @@
 namespace {
 using namespace infini::ops;
 using namespace infini::ops::testing::ascend_fixture;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 
 struct TestContext {
   Context execution;
@@ -64,7 +64,7 @@ void run_case(const TestContext &test, const testing::BinaryCase &fixture, doubl
   if (test.legacy) {
     run_legacy(y, z);
   } else {
-    auto plan = functional::prepare_add_v2(context, a, b, y, {alpha});
+    auto plan = functional::prepare_add(context, a, b, y, {alpha});
     require(!plan.capture_safe(), "unexpected graph capture capability");
     plan.run(context, {a, b, y});
     plan.run(context, {a, b, z});
@@ -83,7 +83,7 @@ void run_case(const TestContext &test, const testing::BinaryCase &fixture, doubl
   rebound.compare(fixture.expected);
   input.compare(fixture.input);
   other.compare(fixture.other);
-  std::cout << "PASS shared AddV2 alpha=" << alpha << '\n';
+  std::cout << "PASS shared Add alpha=" << alpha << '\n';
 }
 
 void check_reduced(const TestContext &test, DataType dtype,
@@ -95,11 +95,11 @@ void check_reduced(const TestContext &test, DataType dtype,
   const auto b = other.view(context.device, {1}, dtype);
   const auto y = output.view(context.device, {2}, dtype);
   if (!test.legacy) {
-    functional::add_v2(context, a, b, y);
+    functional::add(context, a, b, y);
     const auto &registry = sdk::global_registry();
     require(!registry.can_prepare<Contract>(context, {a, b, a}, {}) &&
                 !registry.can_prepare<Contract>(Context(context.device), {a, b, y}, {}),
-            "AddV2 accepted aliasing output or an implicit stream");
+            "Add accepted aliasing output or an implicit stream");
   } else {
 #if INFINIOPS_ENABLE_LM_COMPAT
     Handle handle;
@@ -110,7 +110,7 @@ void check_reduced(const TestContext &test, DataType dtype,
 #endif
   }
   output.compare({two, three});
-  std::cout << "PASS AddV2 reduced dtype " << int(dtype) << '\n';
+  std::cout << "PASS Add reduced dtype " << int(dtype) << '\n';
 }
 } // namespace
 
@@ -119,12 +119,12 @@ int main(int argc, char **argv) {
     require(argc == 2 || argc == 3, "pass the physical Ascend device index and optional mode");
     const auto legacy = argc == 3 && std::string_view(argv[2]) == "legacy";
     const auto mixed = argc == 3 && std::string_view(argv[2]) == "mixed";
-    require(argc == 2 || legacy || mixed, "unknown AddV2 test mode");
+    require(argc == 2 || legacy || mixed, "unknown Add test mode");
     const auto device = select_device(std::stoi(argv[1]));
     if (!legacy) {
       const auto ids = sdk::global_registry().provider_ids<Contract>(device.type());
       require(ids == std::vector<std::string>{std::string("pilot.ascend.add.0:") + Contract::hash},
-              "expected one modern Ascend AddV2 provider");
+              "expected one modern Ascend Add provider");
     }
     Stream stream;
     TestContext context{Context(device), legacy, mixed};

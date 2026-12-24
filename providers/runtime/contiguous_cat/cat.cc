@@ -20,4 +20,4 @@ void register_provider(sdk::Registry &registry) {
     std::nullopt});
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(runtime_contiguous_cat, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

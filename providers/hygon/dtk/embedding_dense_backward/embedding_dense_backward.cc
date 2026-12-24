@@ -92,4 +92,4 @@ class Plan final:public sdk::Implementation<Contract>{
 void reg(sdk::Registry&r){auto id=std::string("hygon.dtk.embedding_dense_backward:")+Contract::hash;
  r.add<Contract>({id,Contract::hash,supports,[](const Context&,const Contract::Args&,const Contract::Attrs&){return std::make_unique<Plan>();},device});r.set_default<Contract>(device,id);}
 }
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_embedding_dense_backward,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

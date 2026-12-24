@@ -15,6 +15,8 @@ Support gemm_accumulate(const Context &context, const Args &args,
   struct MatrixOptions {
     std::optional<int> trans_a, trans_b;
     bool full_fp32 = true;
+    bool allow_reduced_precision_reduction = false;
+    bool allow_split_k = true;
   };
   return gemm<1>(context, args, MatrixOptions{int(attrs.trans_a), int(attrs.trans_b)},
                  require_storage, false);

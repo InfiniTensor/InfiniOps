@@ -1,6 +1,7 @@
 {
   "name": "infiniops.builtin",
-  "defaults": {
-    "infini.add@1:Tensor.Tensor.alpha.out": "builtin.cpu.add.f32"
+  "defaults": {},
+  "fallback_device_defaults": {
+    "cpu": {"infini.add@2:Tensor.Tensor.alpha.out": "cpu.native.add_v2"}
   }
 }

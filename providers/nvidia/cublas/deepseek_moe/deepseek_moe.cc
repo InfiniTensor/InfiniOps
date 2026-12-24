@@ -57,4 +57,4 @@ void register_deepseek(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cublas_deepseek_moe, register_deepseek)
+INFINIOPS_REGISTER_PACKAGE(register_deepseek)

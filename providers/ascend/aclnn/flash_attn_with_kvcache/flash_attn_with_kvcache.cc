@@ -92,4 +92,4 @@ void register_cached_attention(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_flash_attn_with_kvcache, register_cached_attention)
+INFINIOPS_REGISTER_PACKAGE(register_cached_attention)

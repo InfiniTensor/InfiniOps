@@ -62,4 +62,4 @@ void register_masks(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_triangular, register_masks)
+INFINIOPS_REGISTER_PACKAGE(register_masks)

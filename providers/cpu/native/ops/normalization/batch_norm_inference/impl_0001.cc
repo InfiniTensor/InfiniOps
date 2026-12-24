@@ -5,19 +5,20 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::BatchNormInference;
+using Op = contracts::BatchNormInference;
 
 float channel_value(const Tensor &tensor, std::size_t channel) {
   return static_cast<const float *>(tensor.data())[channel * tensor.stride(0)];
 }
 
-class CpuBatchNormInference final : public sdk::Implementation<Contract> {
-public:
+struct Impl final : sdk::Implementation<Op> {
+  static constexpr sdk::source::Fixed registration{"builtin.cpu.batch_norm_inference.f32", Device::Type::kCpu};
+
   static Support supports(const Context &, const Args &args, const Attrs &) {
     return args.out.dtype() == DataType::kFloat32 ? Support::Yes()
         : Support::No("CPU BatchNormInference requires FP32 storage");
   }
-  void execute(const Context &, const Contract::Args &args, const Contract::Attrs &attrs) override {
+  void execute(const Context &, const Args &args, const Attrs &attrs) override {
     const auto elements = args.out.numel();
     if (!elements)
       return;
@@ -47,12 +48,6 @@ public:
     }
   }
 };
-
-constexpr sdk::detail::FixedProviderCatalog catalog{std::array{
-    sdk::detail::FixedProviderDescriptor::describe<Contract, sdk::source::bind_fixed<CpuBatchNormInference>>(
-        "builtin.cpu.batch_norm_inference.f32", Device::Type::kCpu)}};
-
-auto cpu_batch_norm_inference() { return sdk::detail::LinkedProvider::from<catalog>(); }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER(cpu_native_batch_norm_inference, cpu_batch_norm_inference)
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)

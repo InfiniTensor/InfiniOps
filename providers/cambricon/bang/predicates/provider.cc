@@ -84,4 +84,4 @@ void register_provider(sdk::Registry &r) {
   add<WhereTensor>(r, "where_tensor");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_predicates, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

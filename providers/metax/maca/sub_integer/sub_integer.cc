@@ -7,4 +7,4 @@ void register_sub_integer(infini::ops::sdk::Registry &registry) {
   cuda_style::sub_integer::add<metax_training::Backend>(registry, "metax.maca.sub_integer");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_sub_integer, register_sub_integer)
+INFINIOPS_REGISTER_PACKAGE(register_sub_integer)

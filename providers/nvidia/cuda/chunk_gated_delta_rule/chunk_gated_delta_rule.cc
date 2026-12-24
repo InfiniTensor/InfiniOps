@@ -65,4 +65,4 @@ void register_chunk_delta(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_chunk_gated_delta_rule, register_chunk_delta)
+INFINIOPS_REGISTER_PACKAGE(register_chunk_delta)

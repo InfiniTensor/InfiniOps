@@ -10,7 +10,8 @@ constexpr auto device = Device::Type::kNvidia;
 class GemmPlan final : public sdk::Implementation<Contract> {
 public:
   GemmPlan(const Contract::Args &args, const Contract::Attrs &attrs)
-      : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0) != 0) {}
+      : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0) != 0,
+                    attrs.allow_reduced_precision_reduction) {}
 
   bool capture_safe() const override { return true; }
 
@@ -33,7 +34,13 @@ void register_gemm(sdk::Registry &registry) {
 #endif
   registry.add<Contract>({
       id, Contract::hash,
-      [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
+        if (!attrs.allow_split_k)
+          return Support::No("cuBLAS GEMM does not qualify disabling split-K");
+#ifdef INFINIOPS_NVIDIA_GEMM_FROZEN_PROFILE
+        if (attrs.allow_reduced_precision_reduction)
+          return Support::No("fixed GEMM requires the original reduction precision");
+#endif
         if (context.device.type() != device)
           return Support::No("NVIDIA GEMM requires an NVIDIA context");
         const auto dtype = args.y.dtype();
@@ -59,4 +66,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cublas_gemm, register_gemm)
+INFINIOPS_REGISTER_PACKAGE(register_gemm)

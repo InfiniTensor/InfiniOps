@@ -136,6 +136,9 @@ function(_infiniops_create_provider_package)
     endif()
   endforeach()
   add_library(${_target} OBJECT ${_sources})
+  # One optional package entry. Helpers and explicitly named entries do not
+  # use this definition. Never leak it to a consumer or another package.
+  target_compile_definitions(${_target} PRIVATE "INFINIOPS_PACKAGE_ANCHOR=register_${PKG_NAME}")
   set_target_properties(${_target} PROPERTIES POSITION_INDEPENDENT_CODE ON
     INFINIOPS_PACKAGE_ID "${PKG_NAME}"
     INFINIOPS_PROVIDER_SOURCES "${_sources}" INFINIOPS_PACKAGE_ROOT "${_root}"

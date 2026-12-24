@@ -7,7 +7,7 @@
 #include <optional>
 
 namespace infini::ops::compat::native_qualification {
-inline GemmConfig gemm_config_v1(bool full_fp32) {
+inline GemmConfig gemm_config(bool full_fp32) {
   using Precision = GemmConfig::Fp32Precision;
   return GemmConfig(full_fp32 ? Precision::FullFp32 : Precision::DefaultFast);
 }
@@ -25,7 +25,7 @@ inline bool gemm_blas_layout(const Tensor &tensor) {
                          : row_stride == 1 && col_stride >= static_cast<Tensor::Stride>(rows);
 }
 
-INFINIOPS_INTERNAL inline Support gemm_v1(
+INFINIOPS_INTERNAL inline Support gemm(
     const Context &ctx, const Tensor &a, const Tensor &b, const Tensor &y,
     std::optional<float>, std::optional<int>, std::optional<int>, bool) {
   // The pinned CPU implementation reads both operands using the output type.

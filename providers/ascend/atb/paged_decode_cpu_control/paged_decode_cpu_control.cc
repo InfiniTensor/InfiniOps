@@ -293,4 +293,4 @@ void register_provider(sdk::Registry &registry) {
       }, device});
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_atb_paged_decode_cpu_control, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

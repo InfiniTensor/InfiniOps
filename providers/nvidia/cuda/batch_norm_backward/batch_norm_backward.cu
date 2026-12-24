@@ -199,4 +199,4 @@ void register_batch_norm_backward(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_batch_norm_backward, register_batch_norm_backward)
+INFINIOPS_REGISTER_PACKAGE(register_batch_norm_backward)

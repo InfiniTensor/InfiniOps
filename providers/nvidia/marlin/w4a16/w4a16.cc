@@ -87,4 +87,4 @@ void register_w4(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_marlin_w4a16, register_w4)
+INFINIOPS_REGISTER_PACKAGE(register_w4)

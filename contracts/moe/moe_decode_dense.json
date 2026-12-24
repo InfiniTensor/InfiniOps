@@ -1,52 +1,9 @@
 {
   "id": "infini.moe_decode_dense",
   "version": 1,
-  "cpp_name": "MoeDecodeDense",
-  "functional_name": "moe_decode_dense",
   "overload": "Hidden.Experts.Routes.out",
-  "tensors": [
-    {
-      "name": "hidden",
-      "access": "read"
-    },
-    {
-      "name": "w13",
-      "access": "read"
-    },
-    {
-      "name": "w2",
-      "access": "read"
-    },
-    {
-      "name": "topk_weights",
-      "access": "read"
-    },
-    {
-      "name": "topk_ids",
-      "access": "read"
-    },
-    {
-      "name": "out",
-      "access": "write"
-    }
-  ],
-  "attributes": [],
-  "rule": {
-    "header": "infini/ops/rules/moe_decode_dense_v1.h",
-    "symbol": "infini::ops::rules::moe_decode_dense",
-    "version": 1
-  },
-  "dtypes": [
-    "float16",
-    "bfloat16",
-    "float32",
-    "int32"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
+  "signature": ["hidden", "w13", "w2", "topk_weights", "topk_ids", {"write": "out"}],
+  "dtypes": ["float16", "bfloat16", "float32", "int32"],
   "semantics": "Apply a gate/up projection, SiLU gating and a down projection for each routed expert. Sum weighted expert contributions per token. Invalid expert IDs contribute zero.",
   "limits": "Contiguous hidden [T,H], packed [E,2*I,H] and [E,H,I] expert weights, FP32 probabilities and I32 expert IDs [T,K]. A scratch tensor [T,K,I] is needed by the two-step implementation."
 }

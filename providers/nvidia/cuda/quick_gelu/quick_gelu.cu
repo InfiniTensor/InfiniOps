@@ -44,4 +44,4 @@ void register_quick_gelu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_quick_gelu, register_quick_gelu)
+INFINIOPS_REGISTER_PACKAGE(register_quick_gelu)

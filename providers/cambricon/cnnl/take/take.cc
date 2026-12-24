@@ -112,4 +112,4 @@ void register_take(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_take, register_take)
+INFINIOPS_REGISTER_PACKAGE(register_take)

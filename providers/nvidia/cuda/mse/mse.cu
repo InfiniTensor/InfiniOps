@@ -116,4 +116,4 @@ void register_mse(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_mse, register_mse)
+INFINIOPS_REGISTER_PACKAGE(register_mse)

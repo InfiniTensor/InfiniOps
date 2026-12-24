@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 #include <infini/ops/contracts/fused_add_rms_norm.h>
 #include <infini/ops/contracts/rms_norm.h>
 #include <cuda_runtime_api.h>
@@ -6,7 +6,7 @@
 namespace {
 using namespace infini::ops;
 using Parent = contracts::FusedAddRmsNorm;
-using Add = contracts::AddV2;
+using Add = contracts::Add;
 using Norm = contracts::RmsNorm;
 
 struct Bindings {

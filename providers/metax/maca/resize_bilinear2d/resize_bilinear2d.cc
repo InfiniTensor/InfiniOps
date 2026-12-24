@@ -117,4 +117,4 @@ void register_resize(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_resize_bilinear2d, register_resize)
+INFINIOPS_REGISTER_PACKAGE(register_resize)

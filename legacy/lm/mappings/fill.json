@@ -5,7 +5,7 @@
   "frozen_header_sha256": "eb36b9f3321563623cc5431ddd1d6ee2063aadf2b01dd136db278fae3aef4eb9",
   "canonical_prepare_overload": 0,
   "default_implementation_index": 0,
-  "provider_qualification": {"header": "fill/qualification.h", "symbol": "infini::ops::compat::native_qualification::fill_v1", "version": 1, "check_native_support": true},
+  "provider_qualification": {"header": "fill/qualification.h", "symbol": "fill", "version": 1, "check_native_support": true},
   "overloads": [
     {
       "arguments": [{"name": "input", "type": "Tensor"}, {"name": "value", "type": "double"}, {"name": "out", "type": "Tensor"}],

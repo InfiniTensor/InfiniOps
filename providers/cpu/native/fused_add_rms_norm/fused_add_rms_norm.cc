@@ -59,4 +59,4 @@ void register_residual(sdk::Registry &registry) {
   registry.set_default<Op>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_fused_add_rms_norm, register_residual)
+INFINIOPS_REGISTER_PACKAGE(register_residual)

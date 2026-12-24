@@ -17,8 +17,10 @@
 注册的实现，各实现至少要实际算对一个正例。全部拒绝或仅收到预期负例都会报缺项。
 狭窄实现没有可命中的共同输入时，需要扩充一次公共数据。保留 `--provider ID` 定向诊断。
 新代码包含 `<infini/ops/contracts/all.h>` 可使用 `infini::ops::current::add`。
-同一算子和重载下取本 SDK 中最新声明，版本选择发生在生成时，不会根据输入切换精度。
-原 `functional` 名称、锁定契约与默认实现均保留，声明可见不等于当前设备有实现。
+`current` 直接引用同名的 `functional` 函数。公共名称由声明指定，裁剪 SDK 不会让同一个名字改指其他语义。
+例如 `add` 同时支持 CPU FP32 和其他数据类型。实现是否可用以当前设备的支持查询为准。
+普通实现无需填写包注册名。多文件包用 `INFINIOPS_REGISTER_PACKAGE(callback)`，构建工具按包名生成唯一注册符号。
+多个入口或需脱离包独立编译时用显式注册宏。单独摘取自动注册的翻译单元时需要同一包的 `INFINIOPS_PACKAGE_ANCHOR=register_<NAME>`。
 生产安装可以指定 `-DINFINIOPS_INSTALL_TESTING=OFF` 排除测试工具、执行器头和用例。
 
 ## 接入时改哪些文件
@@ -122,6 +124,46 @@ build-example/infiniops_shared_suites --device cpu --provider example_native.cpu
 - 自定义参数、混合类型或多输出用完整声明。不要把 `elementwise` 与 `rule`、参数或重载混用。
   口头语义及 `limits` 供人阅读，机器可检查的关系来自选定规则。
 
+### 其他算子族也可以从已有定义开始
+
+归约、矩阵乘、卷积、归一化、注意力和状态算子都可以直接从相近契约导出一份精简声明。
+例如在仓库根目录执行以下命令，输出到终端，确认参数语义后另存为自己的 JSON。
+
+```sh
+python tools/generate_contracts.py --contract contracts/linear_algebra/matmul.json --compact
+```
+
+导出的文件独立可用。新增算子要修改 ID 并核对版本、重载、类型、语义与限制。
+若导出时保留了 `cpp_name` 或 `functional_name`，也要改成自己的名称或移除以使用推导值。
+如果只是实现同一个矩阵乘的另一种算法，直接添加实现文件即可。
+
+```json
+{
+  "id": "example.matrix_product",
+  "version": 1,
+  "overload": "Tensor.Tensor.out",
+  "signature": ["input", "other", {"write": "out"}],
+  "attributes": [{"name": "full_fp32", "type": "bool", "default": false}],
+  "rule": "matmul_v1",
+  "dtypes": ["float32"],
+  "semantics": "Compute a matrix product with broadcast batch dimensions.",
+  "limits": "All extents positive. Output disjoint from both inputs."
+}
+```
+
+- `signature` 按调用顺序列出张量。字符串表示只读，写出用 `{"write":"out"}`，原位更新用
+  `{"readwrite":"state"}`。可选值、列表与主机参数分别写成 `{"read":"bias","optional":true}`、
+  `{"read":"inputs","list":true}`、`{"read":"lengths","placement":"host"}`。
+  这些写法只描述已有的对象协议，必须和所引用的规则接受的字段一致。
+- 默认不带属性、允许任意设备、步长非负、输出不重叠。非默认别名、精度、标量类型、调用时参数及重载仍须明确声明。
+  `signature`、完整 `tensors` 和 `elementwise` 三种写法互斥。
+- 仓内声明以 `signature` 统一描述参数。省略 `rule` 时，固定查找与函数同名的第一版校验函数和头文件，缺失会报错。导出模板始终保留规则引用，便于改名复用。已发布的按值传参接口保留 `builtin` 的序列化身份，新算子无需使用。
+- `rule` 复用同一套形状、精度及存储校验。一份规则头含多个函数时，可写
+  `{"file":"gate_training_v1","function":"softplus"}`。头文件版本与规则版本不同、
+  路径或命名空间不符合约定时保留完整引用。生成器不会根据算子名或框架推断计算语义。
+- 新声明、已安装 SDK 中的完整声明、兼容桥、测试和调优都读取同一份展开结果。
+  原始按值传参的早期声明保持原样。导出时逐项确认展开结果与原契约身份相同。
+
 完整声明可写 `"rule": "unary_pointwise_v1"` 或完整引用。生成器在计算契约身份前
 展开简写，已有长格式仍有效。采用规则简写时，文件 `infini/ops/rules/<name>_v<N>.h`
 必须提供函数 `infini::ops::rules::<name><N>`。自定义符号或路径沿用完整的
@@ -148,7 +190,7 @@ plan.call(ctx, {input, output});
 `current::can_prepare_square(ctx, {input, output}, {}, only)`。旧接口保留已有数字槽位。
 仓外仅装配到局部 Registry 的实现需通过该 Registry 指定，不能从全局入口访问。
 
-测试程序默认对原始用例遍历已注册的实现。加 `--dtype-coverage` 后，额外用可精确转换的输入
+测试程序默认对 `cases` 和 `session_cases` 遍历已注册的实现。将所有实现都应覆盖的基础输入写入 `cases`，适用范围有限的手写输入写入 `session_cases`。后者会尝试已注册实现及默认入口，拒绝的组合单列，不能代替基础用例。加 `--dtype-coverage` 后，额外用可精确转换的输入
 尝试契约声明的其他类型，实际结果仍与独立期望值比较。该模式只适用于标准张量用例。
 已有低精度结果不能推断高精度结果。浮点和整数不互相派生，即使期望值看起来是整数，中间步骤也可能已经舍入。
 跨整数和浮点类型、提精度、FP16 与 BF16 互转、涉及布尔或特殊状态时，需在同一份套件中提供专用用例。
@@ -250,7 +292,7 @@ ctest --test-dir build-provider --output-on-failure
 
 ### 从已安装 SDK 增加一个实现
 
-下面的程序使用宿主 SDK 已经发布的 Add。消费工程只需配置一次，后续可以在自动发现的
+下面的程序使用宿主 SDK 的 Add。消费工程只需配置一次，后续可以在自动发现的
 `providers/` 目录中增加文件。单文件接入方式如下。
 
 ```cmake
@@ -320,7 +362,7 @@ local_default，后者使用局部 Registry 的默认策略并记录实际 ID。
 3. 运行 CPU 回归并用安装后的 SDK 构建仓外消费者。平台实现补受影响设备的共享套件。
    改动涉及默认路由、兼容协议或框架依赖时，再跑对应配方的框架回归。
 
-普通实现树自动声明设备。仓外手写 CMake 包如果未提供设备信息，混合配方需要用
+普通实现树自动声明设备。迁入普通实现树的历史包沿用原有调优和测试选择，目录迁移不会改变发行配方。仓外手写 CMake 包如果未提供设备信息，混合配方需要用
 `INFINIOPS_REQUIRED_TEST_SUITES` 指定设备和契约，例如 `cpu=conversion/cast`。
 测试执行器的接入和命令行见 [共享测试入口](../testing/README.md)。
 每次变更只重跑受影响的合同、实现及发布配方。

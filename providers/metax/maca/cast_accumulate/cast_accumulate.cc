@@ -86,4 +86,4 @@ void register_cast_accumulate(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_cast_accumulate, register_cast_accumulate)
+INFINIOPS_REGISTER_PACKAGE(register_cast_accumulate)

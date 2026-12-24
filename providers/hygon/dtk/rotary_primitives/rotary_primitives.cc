@@ -122,4 +122,4 @@ void register_provider(sdk::Registry &registry) {
   register_trig<true>(registry, "hygon.dtk.cos");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_rotary_primitives, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

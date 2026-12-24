@@ -98,4 +98,4 @@ void register_mrope(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_mrope, register_mrope)
+INFINIOPS_REGISTER_PACKAGE(register_mrope)

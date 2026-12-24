@@ -80,4 +80,4 @@ void register_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_rms_norm, register_rms_norm)
+INFINIOPS_REGISTER_PACKAGE(register_rms_norm)

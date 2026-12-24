@@ -7,4 +7,4 @@ void register_loss(infini::ops::sdk::Registry &registry) {
   cuda_style::vocab_loss::install<hygon_training::Backend>(registry, "hygon.dtk");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_vocab_cross_entropy, register_loss)
+INFINIOPS_REGISTER_PACKAGE(register_loss)

@@ -14,6 +14,8 @@ inline bool projection(const Gemm::Args &args, const Gemm::Attrs &attrs) {
 #ifndef INFINIOPS_METAX_GEMM_BATCHED_DECODE
   constexpr std::size_t max_decode_rows = 1;
 #endif
+  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+    return false;
   if (attrs.full_fp32 || attrs.alpha.value_or(1.f) != 1.f ||
       attrs.trans_a.value_or(0) || attrs.trans_b.value_or(0) ||
       a.dtype() != DataType::kBFloat16 || b.dtype() != a.dtype() || y.dtype() != a.dtype() ||

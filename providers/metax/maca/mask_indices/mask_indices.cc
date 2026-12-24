@@ -7,4 +7,4 @@ void register_mask_indices(infini::ops::sdk::Registry &registry) {
   cuda_style::mask_indices::add<metax_training::Backend>(registry, "metax.maca");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_mask_indices, register_mask_indices)
+INFINIOPS_REGISTER_PACKAGE(register_mask_indices)

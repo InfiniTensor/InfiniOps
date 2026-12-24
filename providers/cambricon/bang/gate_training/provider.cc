@@ -71,4 +71,4 @@ void register_ops(sdk::Registry &r) {
   add<contracts::SoftplusBackward>(r,"cambricon.bang.softplus_backward");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_gate_training, register_ops)
+INFINIOPS_REGISTER_PACKAGE(register_ops)

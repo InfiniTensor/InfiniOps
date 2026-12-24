@@ -83,5 +83,4 @@ void register_cache_write(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_reshape_and_cache_flash,
-                               ::infini::ops::metax::register_cache_write)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_cache_write)

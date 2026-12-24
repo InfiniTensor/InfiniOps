@@ -110,4 +110,4 @@ void register_convolution(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_convolution, ::infini::ops::metax::register_convolution)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_convolution)

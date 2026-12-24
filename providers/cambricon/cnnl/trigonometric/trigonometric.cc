@@ -96,4 +96,4 @@ void register_trigonometric(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_trigonometric, register_trigonometric)
+INFINIOPS_REGISTER_PACKAGE(register_trigonometric)

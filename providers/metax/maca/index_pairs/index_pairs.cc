@@ -28,5 +28,5 @@ void register_provider(sdk::Registry &registry){const auto id=std::string("metax
  if(ctx.stream){mcCtx_t owner{};if(mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream),&owner)!=mcSuccess || owner!=active)return Support::No("MetaX IndexPairs requires a stream on the active context");}return Support::Yes();},
  [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});registry.set_default<Contract>(device,id);}
 }
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_index_pairs,register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)
 

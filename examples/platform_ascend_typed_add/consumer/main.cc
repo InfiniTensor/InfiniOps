@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 #include <acl/acl.h>
 
@@ -16,7 +16,7 @@ INFINIOPS_INTERNAL void register_assembled_providers(Registry &);
 
 namespace {
 using namespace infini::ops;
-using Add = contracts::AddV2;
+using Add = contracts::Add;
 constexpr std::size_t elements = 256 * 1024;
 constexpr std::size_t guard = 16;
 constexpr float sentinel = -897.0f;

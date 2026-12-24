@@ -43,9 +43,9 @@ __global__ void stable_sort_kernel(const I *keys, I *values, I *indices, I n, bo
       dst[base + (i - own) + (lo - other)] = source;
     }
     __syncthreads();
-    I *tmp = src;
+    I *previous_source = src;
     src = dst;
-    dst = tmp;
+    dst = previous_source;
   }
   if (src != indices) {
     for (I i = threadIdx.x; i < n; i += blockDim.x) indices[i] = src[i];

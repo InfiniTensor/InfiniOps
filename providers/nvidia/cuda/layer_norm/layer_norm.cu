@@ -52,4 +52,4 @@ void register_layer_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_layer_norm, register_layer_norm)
+INFINIOPS_REGISTER_PACKAGE(register_layer_norm)

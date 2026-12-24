@@ -35,6 +35,8 @@ void register_softmax(sdk::Registry &registry) {
         const auto dtype = args.input.dtype();
         if (dtype != DataType::kFloat32 && dtype != DataType::kFloat16 && dtype != DataType::kBFloat16)
           return Support::No("Cambricon Softmax requires FP16, BF16 or FP32");
+        if (args.input.dtype() != args.out.dtype())
+          return Support::No("Softmax requires matching storage types");
         std::size_t axis = 0;
         if (!rules::reduction_detail::axis_index(args.input, attrs.dim, axis))
           return Support::No("Cambricon Softmax axis is out of range");
@@ -51,4 +53,4 @@ void register_softmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_softmax, register_softmax)
+INFINIOPS_REGISTER_PACKAGE(register_softmax)

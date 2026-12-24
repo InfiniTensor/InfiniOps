@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "w4_marlin/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::w4_parameters_v1",
+    "symbol": "w4_parameters",
     "version": 1,
     "check_native_support": true
   },
@@ -64,7 +64,7 @@
         "scales_out": "scales_out",
         "qzeros": {
           "argument": "qzeros",
-          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "native_conversion": "w4_optional_i32",
           "inputs": [
             "qzeros",
             "scales"
@@ -72,7 +72,7 @@
         },
         "zeros_out": {
           "argument": "zeros_out",
-          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "native_conversion": "w4_optional_i32",
           "inputs": [
             "zeros_out",
             "scales"
@@ -93,7 +93,7 @@
       "execution": "native_overload",
       "derived_arguments": {
         "size_n": {
-          "symbol": "infini::ops::compat::native_qualification::w4_columns_v1",
+          "symbol": "w4_columns",
           "inputs": [
             "scales"
           ]

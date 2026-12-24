@@ -95,4 +95,4 @@ void register_cat(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_cat, register_cat)
+INFINIOPS_REGISTER_PACKAGE(register_cat)

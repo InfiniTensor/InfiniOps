@@ -56,4 +56,4 @@ void register_sum(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_sum, register_sum)
+INFINIOPS_REGISTER_PACKAGE(register_sum)

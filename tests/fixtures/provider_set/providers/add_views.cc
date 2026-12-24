@@ -1,4 +1,6 @@
 #include <infini/ops/contracts/add.h>
+#include <cmath>
+#include <limits>
 
 namespace provider_set_fixture {
 using namespace infini::ops;
@@ -30,7 +32,12 @@ void register_views(sdk::Registry &registry) {
   for (const auto *id : {"fixture.cpu.add.view_a", "fixture.cpu.add.view_b"}) {
     sdk::Provider<Contract> provider{
         id, Contract::hash,
-        [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+        [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
+          if (ctx.device.type() != Device::Type::kCpu || ctx.device.index() != 0 ||
+              ctx.stream || args.out.dtype() != DataType::kFloat32)
+            return Support::No("requires CPU 0 FP32 with no stream");
+          if (!(std::abs(attrs.alpha) <= std::numeric_limits<float>::max()))
+            return Support::No("requires a finite FP32 scale");
           return Support::Yes();
         },
         [](const Context &, const Contract::Args &, const Contract::Attrs &) {

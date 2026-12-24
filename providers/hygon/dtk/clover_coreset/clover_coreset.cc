@@ -17,4 +17,4 @@ void register_clover_coreset(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_clover_coreset, register_clover_coreset)
+INFINIOPS_REGISTER_PACKAGE(register_clover_coreset)

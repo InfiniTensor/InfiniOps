@@ -1,11 +1,11 @@
 #include "../linked_torch/tensor_view.h"
 #include "../../../common/aten/add_execution.h"
 
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 namespace torch_view = infini::ops::hygon::linked_torch;
 
 class AtenAddPlan final : public sdk::Implementation<Contract> {

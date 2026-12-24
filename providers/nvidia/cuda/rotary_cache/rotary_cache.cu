@@ -83,4 +83,4 @@ void register_cache(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_rotary_cache, register_cache)
+INFINIOPS_REGISTER_PACKAGE(register_cache)

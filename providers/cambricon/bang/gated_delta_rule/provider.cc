@@ -116,4 +116,4 @@ void register_delta(sdk::Registry &r) {
     add<Backward>(r,"gated_delta_rule_backward");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_gated_delta_rule,register_delta)
+INFINIOPS_REGISTER_PACKAGE(register_delta)

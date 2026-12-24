@@ -36,14 +36,14 @@ struct Launcher {
       auto run = [&](auto alignment) {
         constexpr bool aligned = decltype(alignment)::value;
         const dim3 activation(tokens, topk, inner / kWarps);
-        auto *tmp = static_cast<T *>(workspace);
+        auto *expert_activations = static_cast<T *>(workspace);
         moe_decode_act_kernel<T, aligned><<<activation, kWarps*32, hidden*sizeof(T), stream>>>(
-            tmp, in<T>(a.hidden), in<T>(a.w13), in<int>(a.topk_ids), experts, hidden, inner, topk);
+            expert_activations, in<T>(a.hidden), in<T>(a.w13), in<int>(a.topk_ids), experts, hidden, inner, topk);
         check_status();
         const dim3 combine(tokens, hidden / (kWarps/2));
         auto finish = [&](auto distance) {
           moe_decode_combine_kernel<T, decltype(distance)::value, aligned>
-              <<<combine, kWarps*32, 0, stream>>>(out<T>(a.out), tmp, in<T>(a.w2),
+              <<<combine, kWarps*32, 0, stream>>>(out<T>(a.out), expert_activations, in<T>(a.w2),
                   in<float>(a.topk_weights), in<int>(a.topk_ids), experts, hidden, inner, topk);
         };
         if (topk <= 10) finish(std::integral_constant<int, 5>{});
@@ -60,4 +60,4 @@ void register_provider(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.moe_decode_dense");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_moe_decode_dense, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

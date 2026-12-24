@@ -26,10 +26,10 @@ public:
   cnnl::check<true>(cnnlSetQueue(h_.get(),static_cast<cnrtQueue_t>(c.stream))==CNNL_STATUS_SUCCESS,"cnnlSetQueue");
   void* out=const_cast<void*>(a.out.data());
   if constexpr(std::is_same_v<C,contracts::Sqrt>){cnnl::check<true>(cnnlSqrt(h_.get(),d_.get(),a.input.data(),d_.get(),out)==CNNL_STATUS_SUCCESS,"cnnlSqrt");}
-  else{float alpha=static_cast<float>(v.value);void* tmp=temporary_?static_cast<char*>(c.workspace)+temporary_:out;
-   auto rc=std::is_same_v<C,contracts::AddcmulScalar>?cnnlAddcmul(h_.get(),d_.get(),a.input.data(),&alpha,d_.get(),a.left.data(),d_.get(),a.right.data(),c.workspace,scratch_,d_.get(),tmp):cnnlAddcdiv(h_.get(),d_.get(),a.input.data(),&alpha,d_.get(),a.left.data(),d_.get(),a.right.data(),c.workspace,scratch_,d_.get(),tmp);
+  else{float alpha=static_cast<float>(v.value);void* result_buffer=temporary_?static_cast<char*>(c.workspace)+temporary_:out;
+   auto rc=std::is_same_v<C,contracts::AddcmulScalar>?cnnlAddcmul(h_.get(),d_.get(),a.input.data(),&alpha,d_.get(),a.left.data(),d_.get(),a.right.data(),c.workspace,scratch_,d_.get(),result_buffer):cnnlAddcdiv(h_.get(),d_.get(),a.input.data(),&alpha,d_.get(),a.left.data(),d_.get(),a.right.data(),c.workspace,scratch_,d_.get(),result_buffer);
    cnnl::check<true>(rc==CNNL_STATUS_SUCCESS,"CNNL scaled ternary");
-   if(temporary_)cnnl::check<true>(cnrtMemcpyAsync(out,tmp,dsize_,static_cast<cnrtQueue_t>(c.stream),cnrtMemcpyDevToDev)==cnrtSuccess,"cnrtMemcpyAsync");
+   if(temporary_)cnnl::check<true>(cnrtMemcpyAsync(out,result_buffer,dsize_,static_cast<cnrtQueue_t>(c.stream),cnrtMemcpyDevToDev)==cnrtSuccess,"cnrtMemcpyAsync");
   }
  }
 private:std::size_t dsize_{};
@@ -42,6 +42,6 @@ template<class C> void reg(sdk::Registry&r,const char*name){const auto id=std::s
   [](const Context &,const typename C::Args&a,const typename C::Attrs &){auto p=std::make_unique<Plan<C>>(a);p->set_size(a.input.numel());return p;},device});r.set_default<C>(device,id);}
 void register_provider(sdk::Registry&r){reg<contracts::Sqrt>(r,"cambricon.cnnl.sqrt:");reg<contracts::AddcmulScalar>(r,"cambricon.cnnl.addcmul:");reg<contracts::AddcdivScalar>(r,"cambricon.cnnl.addcdiv:");}
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_adamw_pointwise,register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)
 
 

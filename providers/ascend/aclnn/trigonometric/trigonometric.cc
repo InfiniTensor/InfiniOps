@@ -154,4 +154,4 @@ void add(sdk::Registry &r, const char *name) {
 }
 void reg(sdk::Registry &r) { add<false>(r, "ascend.aclnn.sin"); add<true>(r, "ascend.aclnn.cos"); }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_trigonometric, reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

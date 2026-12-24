@@ -159,4 +159,4 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_argmax, register_argmax)
+INFINIOPS_REGISTER_PACKAGE(register_argmax)

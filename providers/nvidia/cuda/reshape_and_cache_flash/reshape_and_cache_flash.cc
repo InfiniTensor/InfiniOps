@@ -48,4 +48,4 @@ void register_cache_write(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_reshape_and_cache_flash, register_cache_write)
+INFINIOPS_REGISTER_PACKAGE(register_cache_write)

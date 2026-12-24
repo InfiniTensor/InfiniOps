@@ -1,10 +1,10 @@
 #include "tensor_fixture.h"
 #ifndef TEST_FIXED_SDK
-#if __has_include(<infini/ops/contracts/add_v2.h>)
-#include <infini/ops/contracts/add_v2.h>
+#if __has_include(<infini/ops/contracts/add.h>)
+#include <infini/ops/contracts/add.h>
 #define CAMBRICON_TEST_HAS_ADD
 #else
-namespace infini::ops::contracts { struct AddV2; }
+namespace infini::ops::contracts { struct Add; }
 #endif
 #if __has_include(<infini/ops/contracts/mul.h>)
 #include <infini/ops/contracts/mul.h>
@@ -23,7 +23,7 @@ using namespace infini::ops;
 using namespace cambricon_test;
 
 #ifdef TEST_MODERN_ONLY
-using Add = contracts::AddV2;
+using Add = contracts::Add;
 using Mul = contracts::Mul;
 #else
 template <class Operation, class Call>
@@ -59,7 +59,7 @@ void verify(const std::string &mode, DataType dtype, std::istream &fixture) {
 
 #ifndef TEST_FIXED_SDK
   constexpr bool is_add = std::is_same_v<Operation, Add>;
-  using Contract = std::conditional_t<is_add, contracts::AddV2, contracts::Mul>;
+  using Contract = std::conditional_t<is_add, contracts::Add, contracts::Mul>;
   typename Contract::Attrs attrs{};
   if constexpr (is_add)
     attrs.alpha = alpha;

@@ -8,6 +8,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from generate_contracts import read_contract
 
 
 def run(*argv, expect=None):
@@ -28,8 +30,9 @@ def main(rt, work):
     shutil.copyfile(fixture / "mul_suite.json", pkg / "suites/arithmetic/example_mul.json")
     shutil.copyfile(fixture / "mul.cc", pkg / "providers/mul.cc")
     # Existing flat contract packages still work alongside canonical family paths.
-    declaration = (ROOT / "contracts/creation/fill.json").read_text()
-    (pkg / "contracts/fill.json").write_text(declaration.replace("infini/ops/rules/fill_v1.h", "acme/rule.h"))
+    declaration = read_contract(ROOT / "contracts/creation/fill.json")
+    declaration["rule"]["header"] = "acme/rule.h"
+    (pkg / "contracts/fill.json").write_text(json.dumps(declaration), encoding="utf-8")
     shutil.copyfile(ROOT / "suites/creation/fill.json", pkg / "suites/fill.json")
     shutil.copyfile(ROOT / "include/infini/ops/rules/fill_v1.h", pkg / "include/acme/detail.h")
     (pkg / "include/acme/rule.h").write_text("#include <acme/detail.h>\n")

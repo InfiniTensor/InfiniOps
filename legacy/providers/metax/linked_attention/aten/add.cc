@@ -21,7 +21,7 @@ public:
   }
 };
 
-struct Mapping : compat::AddToAddV2CanonicalMapping {
+struct Mapping : compat::AddCanonicalMapping {
   static Support supports(const Context &context, const Contract::Args &args,
                           const Contract::Attrs &) {
     if (!rules::scalar_detail::floating_storage(args.out.dtype()))

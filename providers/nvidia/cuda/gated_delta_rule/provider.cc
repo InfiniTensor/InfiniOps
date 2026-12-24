@@ -26,4 +26,4 @@ void register_delta(sdk::Registry &r) {
 } // namespace
 } // namespace infini::ops::cuda_delta
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_gated_delta_rule, infini::ops::cuda_delta::register_delta)
+INFINIOPS_REGISTER_PACKAGE(infini::ops::cuda_delta::register_delta)

@@ -1,23 +1,34 @@
 set(_infinitensor_legacy_root "${CMAKE_CURRENT_LIST_DIR}")
 set(_infinitensor_generated_compat "${PROJECT_BINARY_DIR}/generated/infinitensor-compat")
 function(infiniops_prepare_infinitensor_legacy)
-  if(_typed_facades)
+  if(_typed_facades OR _selection_specs)
     set(_typed_catalog --contract-catalog ${_contract_files})
   endif()
   set(_legacy "${PROJECT_SOURCE_DIR}/legacy")
   set(_frozen "${_legacy}/frozen/infiniops-f43ba8c")
   set(_include "${_infinitensor_generated_compat}/include")
+  if(_selection_specs)
+    # Reuse only matching declarations. The native registrations and slots
+    # belong to this profile, not to the catalog supplying the projections.
+    if(_compatibility_maps)
+      set(_projections --projection-map ${_compatibility_maps})
+      set(_legacy_projection_catalog "${_include}/compat-catalog.json" PARENT_SCOPE)
+      set(_profile_tuning_inputs ${_infinitensor_slot_manifests} PARENT_SCOPE)
+    endif()
+  endif()
   set(_inventory "${_infinitensor_legacy_root}/legacy-inventory.json")
   set(_shared_inventory "${_infinitensor_legacy_root}/shared-inventory.json")
   set(_dispatch_profile "${_infinitensor_legacy_root}/legacy-dispatch.json")
   set(_shared_dispatch_profile "${_infinitensor_legacy_root}/shared-dispatch.json")
   set(_overrides "${_frozen}/shared-replacements")
-  execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_legacy}/tools/generate_compat.py"
+  set(_response "${_infinitensor_generated_compat}/compat.rsp")
+  _infiniops_write_generator_response("${_response}"
     --source "${_legacy}/frozen/infiniops-1ca4777" --additional-source "${_frozen}"
     --declaration-overrides "${_overrides}"
     --inventory "${_inventory}" --inventory "${_shared_inventory}" ${_infinitensor_extra_inventory_arguments}
-    --output "${_include}" ${_infinitensor_slot_arguments} ${_typed_facades} ${_typed_catalog}
-    RESULT_VARIABLE _result)
+    --output "${_include}" ${_infinitensor_slot_arguments} ${_typed_facades} ${_typed_catalog} ${_projections})
+  execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_legacy}/tools/generate_compat.py"
+    "@${_response}" RESULT_VARIABLE _result)
   if(NOT _result STREQUAL "0")
     message(FATAL_ERROR "Fixed InfiniTensor compatibility generation failed: ${_result}")
   endif()
@@ -36,7 +47,7 @@ function(infiniops_prepare_infinitensor_legacy)
     "${_legacy}/frozen/infiniops-1ca4777/src/*.h" "${_frozen}/src/*.h"
     "${_overrides}/src/*.h")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    ${_headers} "${_frozen}/public-inputs.json" "${_overrides}/public-inputs.json"
+    ${_headers} ${_compatibility_maps} "${_frozen}/public-inputs.json" "${_overrides}/public-inputs.json"
     ${_infinitensor_slot_manifests} ${_infinitensor_extra_dispatch_inputs} ${_infinitensor_extra_inventory_inputs}
     "${_inventory}" "${_dispatch_profile}" "${_shared_inventory}" "${_shared_dispatch_profile}"
     "${_legacy}/tools/generate_compat.py" "${_legacy}/tools/generate_dispatch_compat.py"

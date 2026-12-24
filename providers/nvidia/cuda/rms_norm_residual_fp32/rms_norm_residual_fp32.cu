@@ -257,4 +257,4 @@ void register_residual_rms_norm(sdk::Registry& registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_rms_norm_residual_fp32, register_residual_rms_norm)
+INFINIOPS_REGISTER_PACKAGE(register_residual_rms_norm)

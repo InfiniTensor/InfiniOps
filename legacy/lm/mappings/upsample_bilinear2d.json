@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "spatial/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::resize_bilinear2d_v1",
+    "symbol": "resize_bilinear2d",
     "version": 1,
     "check_native_support": true
   },
@@ -66,7 +66,7 @@
       },
       "derived_arguments": {
         "output_size": {
-          "symbol": "infini::ops::compat::native_qualification::resize_output_size_v1",
+          "symbol": "resize_output_size",
           "inputs": [
             "out"
           ]

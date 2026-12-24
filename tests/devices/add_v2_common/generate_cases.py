@@ -1,4 +1,4 @@
-"""Emit the installed AddV2 shared fixtures for a device consumer."""
+"""Emit the installed Add shared fixtures for a device consumer."""
 
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ def generate(tools, suite, output):
 
     data = json.loads(suite.read_text(encoding="utf-8"))
     if data["contract"] != "infini.add@2:Tensor.Tensor.alpha.out" or not data["cases"]:
-        raise ValueError("Expected public AddV2 cases")
+        raise ValueError("Expected public Add cases")
     lines = []
     for row in data["cases"]:
         tensors = [row[name] for name in ("input", "other", "out")]

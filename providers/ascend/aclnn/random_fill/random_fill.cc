@@ -86,4 +86,4 @@ void register_random_fill(sdk::Registry &registry) {
   register_fill<contracts::BernoulliScalar>(registry, "ascend.aclnn.bernoulli_scalar");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_random_fill, register_random_fill)
+INFINIOPS_REGISTER_PACKAGE(register_random_fill)

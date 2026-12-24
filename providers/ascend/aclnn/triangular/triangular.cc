@@ -49,4 +49,4 @@ void register_triangular(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_triangular, register_triangular)
+INFINIOPS_REGISTER_PACKAGE(register_triangular)

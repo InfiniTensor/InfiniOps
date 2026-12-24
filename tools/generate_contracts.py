@@ -127,9 +127,33 @@ def tensor_cpp_type(tensor):
     return "std::optional<Tensor>" if tensor.get("optional", False) else "Tensor"
 
 
-RESERVED = set(
-        "alignas alignof and and_eq asm auto bitand bitor bool break case catch char char16_t char32_t class compl const constexpr const_cast continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq all".split()
+CPP_KEYWORDS = set(
+        "alignas alignof and and_eq asm auto bitand bitor bool break case catch char char16_t char32_t class compl const constexpr const_cast continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq".split()
     )
+RESERVED = CPP_KEYWORDS | {"all"}
+
+
+def _tensor_field(field):
+    if isinstance(field, str):
+        return {"name": field, "access": "read"}
+    if isinstance(field, dict):
+        roles = field.keys() & {"read", "write", "readwrite"}
+        if len(roles) == 1 and field.keys() - roles <= {"optional", "list", "placement"}:
+            role, = roles
+            return {"name": field[role], "access": role,
+                    **{k: v for k, v in field.items() if k != role}}
+    raise ValueError("signature expects an input name or one read/write/readwrite field")
+
+
+def _signature_defaults(spec):
+    if not isinstance(spec.get("id"), str) or not spec["id"].split(".")[-1]:
+        raise ValueError("invalid signature contract ID")
+    name = spec["id"].split(".")[-1]
+    return {"functional_name": name,
+            "cpp_name": "".join(word.capitalize() for word in name.split("_")),
+            "devices": ["any"], "strides": "nonnegative", "output_aliasing": "disjoint",
+            "attributes": []}
+
 
 def expand_rule(spec):
     # Expand before validation and hashing, including in the release checker.
@@ -138,35 +162,76 @@ def expand_rule(spec):
         kind = spec.pop("elementwise")
         if kind not in ("unary", "binary"):
             raise ValueError("elementwise must be unary or binary")
-        if set(spec) & {"rule", "tensors", "overload", "attributes", "invocation"}:
+        if set(spec) & {"rule", "tensors", "signature", "overload", "attributes", "invocation"}:
             raise ValueError("elementwise fixes the signature, use a full contract for custom arguments")
-        if not isinstance(spec.get("id"), str) or not spec["id"].split(".")[-1]:
-            raise ValueError("invalid elementwise contract ID")
         if spec.get("output_aliasing", "disjoint") not in ("disjoint", "disjoint_or_exact_input"):
             raise ValueError("elementwise permits only disjoint or exact input aliasing")
-        name = spec["id"].split(".")[-1]
         inputs = ["input"] if kind == "unary" else ["input", "other"]
-        spec.setdefault("functional_name", name)
-        spec.setdefault("cpp_name", "".join(word.capitalize() for word in name.split("_")))
-        spec.setdefault("devices", ["any"])
-        spec.setdefault("strides", "nonnegative")
-        spec.setdefault("output_aliasing", "disjoint")
         spec["overload"] = "Tensor." * len(inputs) + "out"
-        spec["tensors"] = [{"name": n, "access": "read"} for n in inputs] + [
-            {"name": "out", "access": "write"}]
-        spec["attributes"] = []
+        spec["signature"] = inputs + [{"write": "out"}]
         spec["rule"] = kind + "_pointwise_v1"
-    # Built-in references have a canonical identity independent of spelling.
+    # A versioned filename supplies the namespace and revision. A shared
+    # header may export several validators under distinct function names.
+    if "signature" in spec and "rule" not in spec:
+        # A local validator has the functional name and the initial rule revision.
+        # Never select the newest file on disk. A change of revision is explicit.
+        stem = spec.get("functional_name", _signature_defaults(spec)["functional_name"])
+        if not isinstance(stem, str):
+            raise ValueError("invalid functional name")
+        spec = {**spec, "rule": stem + "_v1"}
     rule = spec.get("rule")
-    if isinstance(rule, str):
-        match = re.fullmatch(r"([a-z][a-z0-9_]*)_v([1-9][0-9]*)", rule)
+    if isinstance(rule, dict) and set(rule) == {"file", "function"}:
+        stem, function = rule["file"], rule["function"]
+        if not isinstance(function, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", function):
+            raise ValueError("invalid rule function")
+    else:
+        stem, function = rule, None
+    if isinstance(stem, str):
+        match = re.fullmatch(r"([a-z][a-z0-9_]*)_v([1-9][0-9]*)", stem)
         if match:
-            return {**spec, "rule": {
-                "header": f"infini/ops/rules/{match[0]}.h",
-                "symbol": f"infini::ops::rules::{match[1]}",
+            spec = {**spec, "rule": {
+                "header": f"infini/ops/rules/{stem}.h",
+                "symbol": f"infini::ops::rules::{function or match[1]}",
                 "version": int(match[2]),
             }}
+    if "signature" in spec:
+        if "tensors" in spec or not isinstance(spec["signature"], list) or not spec["signature"]:
+            raise ValueError("signature requires an ordered list instead of tensors")
+        if spec.get("rule") == {"builtin": "binary_broadcast"}:
+            # Preserve the original by-value ABI and serialized identity.
+            spec = {**spec, "rule": "binary_broadcast"}
+        elif not isinstance(spec.get("rule"), dict):
+            raise ValueError("signature requires a versioned rule")
+        spec = {**_signature_defaults(spec), **spec}
+        spec["tensors"] = [_tensor_field(field) for field in spec.pop("signature")]
     return spec
+
+
+def compact_contract(spec, *, local_rule=False):
+    """Export an editable standalone declaration, never a link to another op."""
+    rule = spec["rule"]
+    defaults = _signature_defaults(spec)
+    result = {k: v for k, v in spec.items() if k not in defaults or defaults[k] != v}
+    fields = []
+    for tensor in result.pop("tensors"):
+        role, name = tensor["access"], tensor["name"]
+        options = {k: v for k, v in tensor.items() if k not in ("name", "access")}
+        fields.append(name if role == "read" and not options else {role: name, **options})
+    result["signature"] = fields
+    if not isinstance(rule, dict):
+        result["rule"] = {"builtin": rule}
+    else:
+        stem = Path(rule["header"]).stem
+        function = rule["symbol"].split("::")[-1]
+        for short in (stem, {"file": stem, "function": function}):
+            if expand_rule({"rule": short})["rule"] == rule:
+                result["rule"] = short
+                break
+        if local_rule and result["rule"] == spec["functional_name"] + "_v1":
+            del result["rule"]
+    if expand_rule(result) != spec:
+        raise ValueError("contract cannot be shortened without changing its identity")
+    return result
 
 
 def read_contract(path):
@@ -189,7 +254,7 @@ def read_contract(path):
         "semantics",
         "limits",
     }
-    if not isinstance(spec, dict) or set(spec) - {"invocation"} != expected:
+    if not isinstance(spec, dict) or set(spec) - {"invocation", "published_names"} != expected:
         raise ValueError("unknown or missing contract fields")
     if type(spec["version"]) is not int or not 1 <= spec["version"] <= 0xffffffff:
         raise ValueError("invalid contract version")
@@ -263,6 +328,8 @@ def read_contract(path):
             )
         ):
             raise ValueError("invalid versioned validation rule reference")
+        if any(part in CPP_KEYWORDS for part in rule["symbol"].split("::")):
+            raise ValueError("C++ keyword in rule symbol")
         for field, allowed in (
             ("dtypes", RULE_DTYPES),
             ("devices", set(device_names()) | {"any"}),
@@ -292,6 +359,17 @@ def read_contract(path):
         or [x["access"] for x in spec["tensors"]] != ["read", "read", "write"]
     ):
         raise ValueError("contract uses a rule or type outside the supported subset")
+    if "published_names" in spec:
+        published = spec["published_names"]
+        if (not isinstance(published, dict) or set(published) - {"rule_function"} != {"cpp_name", "functional_name"}
+                or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name)
+                       or name in RESERVED for name in published.values())):
+            raise ValueError("invalid published binding names")
+        if "rule_function" in published and (
+                not extension or not isinstance(spec["functional_name"], str)
+                or published["rule_function"] != published["functional_name"]
+                or rule["symbol"] != "infini::ops::rules::" + spec["functional_name"]):
+            raise ValueError("only a validator named after the binding can follow its rename")
     names = [
         spec["cpp_name"],
         spec["functional_name"],
@@ -340,8 +418,25 @@ def write_changed(path, text):
         path.write_text(text, encoding="utf-8")
 
 
-def canonical_contract(spec):
+def serialized(spec):
     return json.dumps(spec, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def wire_contract(spec):
+    """Keep pre-rename fingerprints without changing argument or rule semantics."""
+    if "published_names" not in spec:
+        return spec
+    wire = dict(spec)
+    original = wire.pop("published_names")
+    wire["cpp_name"] = original["cpp_name"]
+    wire["functional_name"] = original["functional_name"]
+    if "rule_function" in original:
+        wire["rule"] = dict(spec["rule"], symbol="infini::ops::rules::" + original["rule_function"])
+    return wire
+
+
+def canonical_contract(spec):
+    return serialized(wire_contract(spec))
 
 
 def emit(spec, source_name, output):
@@ -512,7 +607,7 @@ public:
 }} // namespace infini::ops::contracts
 {functional_interface(cls, fn, params, names)}'''
     write_changed(output / f"{fn}.h", text)
-    write_changed(output / f"{fn}.contract.json", canonical + "\n")
+    write_changed(output / f"{fn}.contract.json", serialized(spec) + "\n")
 
 
 def generate(path, output):
@@ -527,35 +622,12 @@ def exported_symbols(name, cls):
 
 
 def current_interface(specs):
-    """Expose one spelling per wire overload. Never join unrelated overloads."""
-    families = {}
-    for spec in specs:
-        families.setdefault((spec["id"], spec["overload"]), []).append(spec)
-    exports = []
-    claimed = {symbol for s in specs
-               for symbol in exported_symbols(s["functional_name"], s["cpp_name"])}
-    for _, versions in sorted(families.items()):
-        base = min(versions, key=lambda s: s["version"])
-        latest = max(versions, key=lambda s: s["version"])
-        name, cls = base["functional_name"], base["cpp_name"]
-        # A cropped SDK may contain just the versioned spelling. The
-        # unversioned spelling must not shadow a distinct overload or type.
-        suffix, tag = f"_v{base['version']}", f"V{base['version']}"
-        if base["version"] > 1 and name.endswith(suffix) and cls.endswith(tag):
-            stem, short = name[:-len(suffix)], cls[:-len(tag)]
-            if (stem and short and stem not in RESERVED and claimed.isdisjoint(exported_symbols(stem, short))
-                    and base["id"].split(".")[-1] == stem):
-                name, cls = stem, short
-                claimed.update(exported_symbols(name, cls))
-        if base is latest and name == base["functional_name"]:
-            exports.extend(f"namespace infini::ops::current {{ using functional::{symbol}; }}\n"
-                           for symbol in exported_symbols(name, cls))
-        else:
-            ts = latest["tensors"]
-            params = ", ".join(f"const {tensor_cpp_type(t)}& {t['name']}" for t in ts)
-            exports.append(functional_interface(cls, name, params, [t["name"] for t in ts],
-                                                namespace="current", contract=latest["cpp_name"]))
-    return "".join(exports)
+    """The declaration owns each spelling, independent of the SDK selection."""
+    return "".join(
+        f"namespace infini::ops::current {{ using functional::{symbol}; }}\n"
+        for spec in sorted(specs, key=contract_key)
+        for symbol in exported_symbols(spec["functional_name"], spec["cpp_name"])
+    )
 
 
 def load_catalog(paths):
@@ -692,7 +764,9 @@ def export_index(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
     parser.add_argument("--contract", type=Path, nargs="+", required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--output", type=Path)
+    destination.add_argument("--compact", action="store_true", help="print one editable contract to stdout")
     parser.add_argument("--defaults", type=Path, nargs="*", default=[])
     parser.add_argument("--catalog-source", type=Path)
     parser.add_argument("--previous-catalog", type=Path,
@@ -704,6 +778,13 @@ if __name__ == "__main__":
     parser.add_argument("--public-paths", nargs="+")
     parser.add_argument("--public-headers", nargs="*", default=[])
     args = parser.parse_args()
+    if args.compact:
+        if (len(args.contract) != 1 or args.index or args.catalog_source or args.previous_catalog
+                or args.defaults or args.include_root or args.public_paths or args.public_headers
+                or args.legacy or args.lm_compat):
+            parser.error("--compact accepts only a single --contract")
+        print(json.dumps(compact_contract(read_contract(args.contract[0])), indent=2))
+        raise SystemExit(0)
     if args.index:
         export_index(args)
     if args.catalog_source:

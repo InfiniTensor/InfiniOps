@@ -165,7 +165,7 @@ class BaseProfiles(unittest.TestCase):
                     "tensor": "703596a91fc20288d0cb17bd1993b011721ef378"}
         catalog = generate_contracts.load_catalog(sorted((ROOT / "contracts").rglob("*.json")))
         digests = {s["functional_name"]: hashlib.sha256(
-            (generate_contracts.canonical_contract(s) + "\n").encode()).hexdigest() for s in catalog}
+            (generate_contracts.serialized(s) + "\n").encode()).hexdigest() for s in catalog}
         for name, product in products.items():
             with self.subTest(profile=name):
                 kind = name.split("/")[1]

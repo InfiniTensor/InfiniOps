@@ -44,4 +44,4 @@ void register_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_embedding, register_embedding)
+INFINIOPS_REGISTER_PACKAGE(register_embedding)

@@ -151,4 +151,4 @@ void register_delta(sdk::Registry& registry) {
   add<Backward>(registry,"ascend.ascendc.gated_delta_rule_backward");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_ascendc_gated_delta_training, register_delta)
+INFINIOPS_REGISTER_PACKAGE(register_delta)

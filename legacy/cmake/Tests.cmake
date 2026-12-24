@@ -214,7 +214,7 @@ endif()
 # Standalone Tensor distributions can retain the old public declarations
 # without shipping the frozen LM profile or its complete provider sources.
 if(NOT INFINIOPS_ENABLE_LM_COMPAT)
-  foreach(_module profiles/infini_lm providers/nvidia providers/common/cuda_style
+  foreach(_module profiles/infini_lm legacy/lm/mappings providers/nvidia providers/common/cuda_style
                   providers/cpu/native legacy/frozen/infiniops-1ca4777)
     if(NOT IS_DIRECTORY "${PROJECT_SOURCE_DIR}/${_module}")
       message(STATUS "Skipping fixed LM tests in trimmed source tree (absent: ${_module})")

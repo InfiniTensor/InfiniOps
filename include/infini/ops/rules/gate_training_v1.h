@@ -16,11 +16,7 @@ Support gradients(const Args &a, bool storage) {
       a.grad_output.dtype() != dtype || a.grad_input.dtype() != dtype ||
       a.grad_output.shape() != a.input.shape() || a.grad_input.shape() != a.input.shape())
     return Support::No("Gate backward requires equal shapes and matching FP32 or BF16 dtypes");
-  auto support = unary_detail::validate_storage(a.input, a.grad_input, storage,
-                                                unary_detail::Aliasing::Disjoint);
-  if (!support) return support;
-  return unary_detail::validate_storage(a.grad_output, a.grad_input, storage,
-                                        unary_detail::Aliasing::Disjoint);
+  return unary_detail::validate_inputs({&a.input, &a.grad_output}, a.grad_input, storage);
 }
 } // namespace gate_detail
 

@@ -2,6 +2,7 @@
 #include <infini/ops/contracts/add.h>
 
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -80,12 +81,14 @@ inline std::size_t run_add_suite(const sdk::Registry &registry,
     plan.call(ctx, {a, b, out});
     ++cases;
   }
+  // Add limits the range of integer alpha. Floating-point scales follow
+  // the provider's computation precision.
   for (double alpha : {1e100, -1e100}) {
-    std::vector<float> a{7}, b{0}, out{81};
-    auto av = tensor(a, {1}, {1}), bv = tensor(b, {1}, {1}),
-         ov = tensor(out, {1}, {1});
-    require(!registry.can_prepare<contracts::Add>(ctx, {av, bv, ov}, {alpha},
-                                                  policy),
+    std::int32_t a = 7, b = 0, out = 81;
+    Tensor av(&a, {1}, DataType::kInt32, ctx.device);
+    Tensor bv(&b, {1}, DataType::kInt32, ctx.device);
+    Tensor ov(&out, {1}, DataType::kInt32, ctx.device);
+    require(!registry.can_prepare<contracts::Add>(ctx, {av, bv, ov}, {alpha}, policy),
             "out-of-range alpha accepted by query");
     bool rejected = false;
     try {
@@ -94,9 +97,7 @@ inline std::size_t run_add_suite(const sdk::Registry &registry,
       rejected = true;
     }
     require(rejected, "out-of-range alpha accepted by prepare");
-    equal_values(out, {81});
-    equal_values(a, {7});
-    equal_values(b, {0});
+    require(out == 81 && a == 7 && b == 0, "rejected integer Add mutated storage");
   }
   std::cout << "provider=" << provider << " shared_cases=" << cases
             << " shared_negative_cases=2\n";

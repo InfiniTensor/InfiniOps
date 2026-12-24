@@ -1,35 +1,9 @@
 {
   "id": "infini.onnx_gather",
   "version": 1,
-  "cpp_name": "OnnxGather",
-  "functional_name": "onnx_gather",
   "overload": "Tensor.Indices.axis.out",
-  "tensors": [
-    {
-      "name": "input",
-      "access": "read"
-    },
-    {
-      "name": "indices",
-      "access": "read"
-    },
-    {
-      "name": "out",
-      "access": "write"
-    }
-  ],
-  "attributes": [
-    {
-      "name": "axis",
-      "type": "int64_t",
-      "default": 0
-    }
-  ],
-  "rule": {
-    "header": "infini/ops/rules/onnx_gather_v1.h",
-    "symbol": "infini::ops::rules::onnx_gather",
-    "version": 1
-  },
+  "signature": ["input", "indices", {"write": "out"}],
+  "attributes": [{"name": "axis", "type": "int64_t", "default": 0}],
   "dtypes": [
     "float16",
     "bfloat16",
@@ -44,11 +18,6 @@
     "uint32",
     "uint64"
   ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
   "semantics": "Gather-13 inserts the indices dimensions at the selected axis. Negative axes count from rank. Negative indices count from the selected extent. Values are copied bitwise.",
   "limits": "Indices use int32 or int64 and lie in [-extent, extent). Storage of the output is disjoint from both inputs."
 }

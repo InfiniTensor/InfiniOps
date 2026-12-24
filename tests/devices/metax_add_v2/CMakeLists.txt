@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(MetaxAddV2Conformance LANGUAGES CXX)
+project(MetaxAddConformance LANGUAGES CXX)
 
 find_package(InfiniOps CONFIG REQUIRED)
 get_target_property(_runtime InfiniOps::infiniops INFINIOPS_CUDA_RUNTIME)
@@ -15,5 +15,5 @@ else()
   add_executable(metax_add_v2 main.cc)
 endif()
 include("../add_v2_common/Suites.cmake")
-infiniops_attach_add_v2_cases(metax_add_v2)
+infiniops_attach_add_cases(metax_add_v2)
 target_link_libraries(metax_add_v2 PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)

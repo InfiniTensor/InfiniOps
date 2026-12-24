@@ -17,4 +17,4 @@ void register_clover_merge_moe(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_clover_merge_moe, register_clover_merge_moe)
+INFINIOPS_REGISTER_PACKAGE(register_clover_merge_moe)

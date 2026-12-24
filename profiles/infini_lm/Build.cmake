@@ -58,7 +58,7 @@ infiniops_lm_direct_route(CPU_SEPARATE_TABLE_ROPE cpu/native/separate_table_rope
   separate_table_rope "CPU separate-table RoPE")
 infiniops_lm_direct_route(CPU_GEMM cpu/native/gemm gemm "CPU GEMM")
 infiniops_lm_direct_route(NVIDIA_SILU nvidia/cuda/silu_and_mul silu_and_mul "modern CUDA packed SiLU")
-infiniops_lm_direct_route(NVIDIA_ADD nvidia/cuda/add_v2 add "modern CUDA AddV2")
+infiniops_lm_direct_route(NVIDIA_ADD nvidia/cuda/add_v2 add "modern CUDA Add")
 infiniops_lm_direct_route(NVIDIA_GEMM nvidia/cublas/gemm gemm "cuBLAS GEMM")
 infiniops_lm_direct_route(NVIDIA_COPY nvidia/cuda/copy copy "CUDA Copy")
 infiniops_lm_direct_route(NVIDIA_ROTARY nvidia/cuda/rotary_embedding rotary_embedding "CUDA packed rotary")
@@ -166,6 +166,9 @@ if(INFINIOPS_LM_DIRECT_NVIDIA_KV_WRITE)
   # The replacement is capture-safe but deliberately has no fused Make factory.
   list(APPEND _lm_storage_args --object-only-route nvidia.reshape_and_cache_flash.0)
 endif()
+if(INFINIOPS_LM_DIRECT_NVIDIA_CONVOLUTION)
+  list(APPEND _profile_lock_inputs "${PROJECT_SOURCE_DIR}/legacy/providers/nvidia/convolution.h")
+endif()
 if(INFINIOPS_ENABLE_NVIDIA AND NOT INFINIOPS_LM_DIRECT_NVIDIA_COPY)
   set_source_files_properties("${PROJECT_BINARY_DIR}/generated/lm-native/register_lm_native_nvidia_copy_0.cu" PROPERTIES
     INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/providers"
@@ -191,6 +194,7 @@ file(GLOB _extension_specs CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/legacy/lm/ex
 list(APPEND _profile_lock_inputs ${_extension_specs}
   "${PROJECT_SOURCE_DIR}/legacy/tools/generate_compat.py"
   "${PROJECT_SOURCE_DIR}/legacy/tools/cache_schema.json"
+  "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/causal_conv1d/domain.h"
   "${PROJECT_SOURCE_DIR}/legacy/lm/adapters/sequence_state/qualification.h")
 if(INFINIOPS_ENABLE_NVIDIA)
   list(APPEND _profile_lock_inputs
@@ -221,11 +225,16 @@ function(infiniops_attach_lm_profile product builtin_providers)
     target_compile_definitions(infiniops_package_nvidia_cuda_copy PRIVATE
       INFINIOPS_NVIDIA_COPY_SHARED_METADATA=$<BOOL:${INFINIOPS_LM_SHARED_COPY_METADATA}>)
   endif()
-  target_include_directories(${builtin_providers} SYSTEM BEFORE PRIVATE "${INFINIOPS_LM_COMPAT_INCLUDE}")
-  target_compile_definitions(${builtin_providers} PRIVATE WITH_CPU=1)
-  if(INFINIOPS_ENABLE_NVIDIA)
-    target_compile_definitions(${builtin_providers} PRIVATE WITH_NVIDIA=1)
+  if(_builtin_numeric_add)
+    target_link_libraries(infiniops_package_cpu_native_add_v2 PRIVATE OpenMP::OpenMP_CXX)
   endif()
-  # Match the original frontend flags on the built-in CPU provider units.
-  target_link_libraries(${builtin_providers} PRIVATE OpenMP::OpenMP_CXX)
+  if(TARGET ${builtin_providers})
+    target_include_directories(${builtin_providers} SYSTEM BEFORE PRIVATE "${INFINIOPS_LM_COMPAT_INCLUDE}")
+    target_compile_definitions(${builtin_providers} PRIVATE WITH_CPU=1)
+    if(INFINIOPS_ENABLE_NVIDIA)
+      target_compile_definitions(${builtin_providers} PRIVATE WITH_NVIDIA=1)
+    endif()
+    # Match the original frontend flags on the built-in CPU provider units.
+    target_link_libraries(${builtin_providers} PRIVATE OpenMP::OpenMP_CXX)
+  endif()
 endfunction()

@@ -1,5 +1,6 @@
 {
   "contract": "infini.matmul@1:Tensor.Tensor.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "linear_algebra.matmul",
   "cases": [
     {

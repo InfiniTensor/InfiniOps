@@ -80,6 +80,8 @@ private:
 
 Support qualify_gemm(const Context &context, const Contract::Args &args,
                      const Contract::Attrs &attrs) {
+  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+    return Support::No("GEMM implementation only qualifies the default reduction policy");
   if (attrs.full_fp32 && args.a.dtype() != DataType::kFloat32)
     return Support::No("MetaX full FP32 GEMM requires FP32 storage");
   int current = -1;
@@ -113,4 +115,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_gemm, register_gemm)
+INFINIOPS_REGISTER_PACKAGE(register_gemm)

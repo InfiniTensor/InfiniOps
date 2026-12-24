@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "moe_compute/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::moe_fused_gate_v1",
+    "symbol": "moe_fused_gate",
     "version": 1,
     "check_native_support": true
   },
@@ -64,15 +64,15 @@
       "canonical_attributes": {
         "groups": {
           "argument": "groups",
-          "native_conversion": "infini::ops::compat::native_qualification::moe_size_v1"
+          "native_conversion": "moe_size"
         },
         "selected_groups": {
           "argument": "selected_groups",
-          "native_conversion": "infini::ops::compat::native_qualification::moe_size_v1"
+          "native_conversion": "moe_size"
         },
         "shared": {
           "argument": "shared",
-          "native_conversion": "infini::ops::compat::native_qualification::moe_size_v1"
+          "native_conversion": "moe_size"
         },
         "scale": {
           "argument": "scale"

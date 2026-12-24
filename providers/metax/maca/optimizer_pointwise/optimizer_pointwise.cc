@@ -112,4 +112,4 @@ void register_optimizer(sdk::Registry &r) {
       [](const Context &, const auto &, const auto &) { return std::make_unique<TernaryPlan<contracts::AddcdivScalar, Operation::Addcdiv>>(); });
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_optimizer_pointwise, register_optimizer)
+INFINIOPS_REGISTER_PACKAGE(register_optimizer)

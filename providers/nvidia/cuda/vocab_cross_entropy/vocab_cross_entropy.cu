@@ -145,4 +145,4 @@ void register_ops(sdk::Registry &r) {
   add<Backward>(r, "nvidia.cuda.vocab_cross_entropy_backward");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_vocab_cross_entropy, register_ops)
+INFINIOPS_REGISTER_PACKAGE(register_ops)

@@ -11,6 +11,28 @@ SCRIPT = Path(__file__).with_name("generate_cuda_component_cases.py")
 
 
 class SuiteInputTests(unittest.TestCase):
+    def test_compact_declaration_uses_same_fixture(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        self.addCleanup(sys.path.pop, 0)
+        from generate_contracts import compact_contract, read_contract
+
+        path = Path("normalization/rms_norm.json")
+        spec = read_contract(ROOT / "contracts" / path)
+        with tempfile.TemporaryDirectory() as tmp:
+            full = Path(tmp) / "full.json"
+            full.write_text(json.dumps(spec), encoding="utf-8")
+            compact = Path(tmp) / "compact.json"
+            compact.write_text(json.dumps(compact_contract(spec)), encoding="utf-8")
+            self.assertNotEqual(json.loads(full.read_bytes()), json.loads(compact.read_bytes()))
+            def render(declaration):
+                out = declaration.with_suffix(".inc").name
+                output = Path(tmp) / out
+                subprocess.run([sys.executable, "-B", str(SCRIPT), str(ROOT / "tools"),
+                                str(declaration), str(ROOT / "suites" / path), str(output),
+                                "testing::run_nvidia_tensor_cases", "--fixture-calls"], check=True)
+                return output.read_bytes()
+            self.assertEqual(render(full), render(compact))
+
     def test_consumer_fixture_equivalence(self):
         sys.path.insert(0, str(ROOT / "tools"))
         self.addCleanup(sys.path.pop, 0)

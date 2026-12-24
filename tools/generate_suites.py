@@ -443,6 +443,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
     count = 0
     nvidia_count = 0
     merged = {}
+    session_cases = {}
     components = {}
     external_drivers = {}
     headers = set()
@@ -452,7 +453,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         if (
             not isinstance(suite, dict)
             or not {"contract", "cases"} <= set(suite)
-            or set(suite) - {"contract", "cases", "component", "external_driver"}
+            or set(suite) - {"contract", "cases", "component", "external_driver", "session_cases"}
         ):
             raise ValueError("invalid public suite fields")
         key = suite["contract"]
@@ -464,13 +465,21 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         component = suite.get("component")
         external_driver = suite.get("external_driver")
         if "external_driver" in suite and (
-            "component" in suite or not isinstance(external_driver, str)
+            ("component" in suite and component != PORTABLE_CASES)
+            or not isinstance(external_driver, str)
             or not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", external_driver)
         ):
             raise ValueError("invalid external public suite driver")
         portable = component == PORTABLE_CASES
         if component is not None:
             check_component(component)
+        extra = suite.get("session_cases", [])
+        if "session_cases" in suite:
+            if (not (portable or external_driver == "cuda_style.tensor" or
+                     (component and component.get("format", "flat") == "flat"))
+                    or not isinstance(extra, list) or not extra or not all(isinstance(c, dict) for c in extra)):
+                raise ValueError("session_cases requires a flat or portable tensor fixture")
+            session_cases.setdefault(key, []).extend(extra)
         if component is not None and not portable:
             (nvidia_headers if component["device"] == "nvidia" else headers).add(
                 component["header"]
@@ -482,13 +491,16 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         if external_driver is not None:
             external_drivers[key] = external_driver
         invocation = spec.get("invocation", [])
-        tensor_cases = external_driver is not None or (
+        uses_tensor_cases = external_driver is not None or (
             component is not None and component.get("format") == "tensor_cases")
-        if invocation and not tensor_cases:
+        if invocation and not uses_tensor_cases:
             raise ValueError("invocation scalar suites require tensor_cases")
         covered.add(key)
         merged.setdefault(key, []).extend(suite["cases"])
-        for case in suite["cases"]:
+        # Domain-specific fixtures use the session adapter, including for flat suites.
+        for index_in_suite, case in enumerate(suite["cases"] + extra):
+            portable = component == PORTABLE_CASES or index_in_suite >= len(suite["cases"])
+            tensor_cases = uses_tensor_cases or portable
             tensor_names = [t["name"] for t in spec["tensors"]]
             optional_fields = {"invocation"} if invocation else set()
             if portable:
@@ -528,7 +540,8 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                             or entry["placement"] != "host"):
                             raise ValueError("invalid host suite tensor placement")
                         entry = {k: v for k, v in entry.items() if k != "placement"}
-                    elif tensor.get("placement") == "host" and component is not None and (portable or component["device"] != "cpu"):
+                    elif (tensor.get("placement") == "host" and external_driver is None
+                          and component is not None and (portable or component["device"] != "cpu")):
                         raise ValueError("suite must explicitly place host control tensors")
                     check_tensor(entry, writes, dtype_domain)
             attrs = case["attributes"]
@@ -591,6 +604,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                     {
                         "contract": key,
                         "cases": cases,
+                        **({"session_cases": session_cases[key]} if key in session_cases else {}),
                         **({"external_driver": external_drivers[key]} if key in external_drivers else {}),
                         **(
                             {"component": components[key]}
@@ -613,7 +627,8 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         write_changed(manifest, json.dumps(current) + "\n")
     if runner_output_dir is not None:
         from runner_codegen import emit_runner_sources
-        emit_runner_sources(runner_output_dir, specs, merged, components, external_drivers, emit_tensor_cases)
+        emit_runner_sources(runner_output_dir, specs, merged, components, external_drivers,
+                            emit_tensor_cases, session_cases)
     nvidia_contracts = sum(
         component is not None and component.get("device") == "nvidia"
         for component in components.values()
@@ -622,7 +637,8 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         write_changed(nvidia_count_output, f"{nvidia_count}\n")
     if output is None:
         return
-    portable_count = sum(c == PORTABLE_CASES for c in components.values())
+    portable_count = sum(c == PORTABLE_CASES and key not in external_drivers
+                         for key, c in components.items())
     generated_contracts = len(covered) - len(external_drivers) - portable_count
     external_summary = (f" external_suites_not_run={len(external_drivers)}" if external_drivers else "")
     if portable_count:

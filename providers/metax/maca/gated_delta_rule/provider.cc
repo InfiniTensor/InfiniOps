@@ -32,4 +32,4 @@ void register_delta(sdk::Registry &r) {
 } // namespace
 } // namespace infini::ops::metax_delta
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_gated_delta_rule, infini::ops::metax_delta::register_delta)
+INFINIOPS_REGISTER_PACKAGE(infini::ops::metax_delta::register_delta)

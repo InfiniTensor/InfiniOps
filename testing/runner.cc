@@ -80,7 +80,7 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
     auto requested = [&](const SuiteCase &entry) {
       return std::find(options.selected_cases.begin(), options.selected_cases.end(), entry.id) != options.selected_cases.end();
     };
-    auto required = [&](const SuiteCase &entry) { return !entry.dtype_probe || requested(entry); };
+    auto required = [&](const SuiteCase &entry) { return (!entry.dtype_probe && !entry.domain_case) || requested(entry); };
     for (const auto &entry : cases) {
       external_catalog += entry.format == "external_driver";
       // Fixture origin only constrains adapters without a registry query.
@@ -144,13 +144,18 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       const auto checked_before_case = executed + rejected;
       for (const auto &policy : policies) {
         const auto key = std::make_pair(entry.contract_key, policy);
-        if (!policy.empty() && required(entry)) coverage.try_emplace(key, false);
+        // A named domain case must run, but may apply to only one of several
+        // providers. Only base cases certify coverage of the entire registry.
+        const bool certify = !policy.empty() && required(entry) &&
+                             (!entry.domain_case || options.explicit_provider);
+        if (certify) coverage.try_emplace(key, false);
         auto invocation = options;
         invocation.provider = policy;
         // A generated type is a candidate, not a promise that a particular
         // provider accepts it. An explicitly requested case remains strict.
         if (!required(entry)) invocation.explicit_provider = false;
         invocation.functional_default = !local_registry && policy.empty();
+        invocation.check_default_support = entry.domain_case;
         session->record_provider(entry.rejection ? policy : std::string{});
         try { entry.invoke(registry, *session, invocation); session->finish(); }
         catch (const NotQualified &e) {
@@ -170,7 +175,7 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
             throw std::runtime_error("provider_mismatch: " + entry.id + " expected " + policy);
           // A speculative dtype must never rescue a provider which failed
           // qualification for every mandatory fixture.
-          if (required(entry)) coverage.at(key) = true;
+          if (certify) coverage.at(key) = true;
         }
         std::cout << "{\"status\":" << quote(entry.rejection ? "expected_rejection" : "pass")
                   << ",\"device\":" << quote(options.device)

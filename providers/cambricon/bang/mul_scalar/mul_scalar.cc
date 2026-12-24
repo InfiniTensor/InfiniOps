@@ -56,4 +56,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_mul_scalar, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

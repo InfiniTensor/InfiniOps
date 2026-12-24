@@ -96,14 +96,14 @@ template <class Op> class Plan final : public sdk::Implementation<Op> {
       void *dx = out;
       if (bf16_) {
         vendor::check_workspace(ctx, workspace_size_in_bytes(), {&a.input, &a.grad_output, &a.grad_input});
-        auto *tmp = static_cast<unsigned char *>(ctx.workspace);
-        check(cnnlCastDataType(handle, bf16_.get(), x, CNNL_CAST_BFLOAT16_TO_FLOAT, fp, tmp),
+        auto *fp32_workspace = static_cast<unsigned char *>(ctx.workspace);
+        check(cnnlCastDataType(handle, bf16_.get(), x, CNNL_CAST_BFLOAT16_TO_FLOAT, fp, fp32_workspace),
               "CNNL promote SiLU input");
-        check(cnnlCastDataType(handle, bf16_.get(), dy, CNNL_CAST_BFLOAT16_TO_FLOAT, fp, tmp + stride_),
+        check(cnnlCastDataType(handle, bf16_.get(), dy, CNNL_CAST_BFLOAT16_TO_FLOAT, fp, fp32_workspace + stride_),
               "CNNL promote SiLU gradient");
-        x = tmp;
-        dy = tmp + stride_;
-        dx = tmp + 2 * stride_;
+        x = fp32_workspace;
+        dy = fp32_workspace + stride_;
+        dx = fp32_workspace + 2 * stride_;
       }
       check(cnnlActivationBackward(handle, activation_.get(), nullptr, nullptr, nullptr,
                                   fp, dy, fp, x, nullptr, fp, dx), "CNNL SiLU backward");
@@ -140,4 +140,4 @@ void register_pointwise(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_training_pointwise, register_pointwise)
+INFINIOPS_REGISTER_PACKAGE(register_pointwise)

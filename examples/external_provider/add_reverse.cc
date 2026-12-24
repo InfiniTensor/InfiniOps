@@ -1,5 +1,7 @@
 // A complete source extension: no private headers, contracts, tests or CMake.
 #include <infini/ops/contracts/add.h>
+#include <cmath>
+#include <limits>
 namespace {
 using namespace infini::ops;
 class ReverseAdd final : public sdk::Kernel<contracts::Add> {
@@ -35,12 +37,20 @@ public:
 };
 sdk::Provider<contracts::Add> reverse_provider() {
   return {"external.cpu.add.reverse", contracts::Add::hash,
-          [](const Context &, const contracts::Add::Args &,
-             const contracts::Add::Attrs &) { return Support::Yes(); },
+          [](const Context &ctx, const contracts::Add::Args &args,
+             const contracts::Add::Attrs &attrs) {
+            if (ctx.device.type() != Device::Type::kCpu || ctx.device.index() != 0 ||
+                ctx.stream || args.out.dtype() != DataType::kFloat32)
+              return Support::No("requires CPU 0 FP32 with no stream");
+            if (!(std::abs(attrs.alpha) <= std::numeric_limits<float>::max()))
+              return Support::No("requires a finite FP32 scale");
+            return Support::Yes();
+          },
           [](const Context &, const contracts::Add::Args &,
              const contracts::Add::Attrs &) {
             return std::make_unique<ReverseAdd>();
-          }};
+          },
+          Device::Type::kCpu};
 }
 } // namespace
 INFINIOPS_REGISTER_PROVIDER(external_cpu_add_reverse, reverse_provider)

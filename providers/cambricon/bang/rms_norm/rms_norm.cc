@@ -87,4 +87,4 @@ void register_rms(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_rms_norm, register_rms)
+INFINIOPS_REGISTER_PACKAGE(register_rms)

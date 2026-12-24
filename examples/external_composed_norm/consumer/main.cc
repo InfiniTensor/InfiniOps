@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 #include <infini/ops/contracts/fused_add_rms_norm.h>
 #include <infini/ops/contracts/rms_norm.h>
 #include <infini/ops/experimental/session.h>
@@ -121,7 +121,7 @@ void check(const sdk::Registry &registry, const Case &fixture) {
   }
   std::cout << fixture.name << " passed (golden, padding, rebind, rejected binding)\n";
 }
-using Add = contracts::AddV2;
+using Add = contracts::Add;
 using Norm = contracts::RmsNorm;
 
 // Private child implementations restricted to this dense 1x2 test fixture.

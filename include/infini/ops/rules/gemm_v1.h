@@ -38,6 +38,13 @@ Support gemm(const Context &, const Args &args, const Attrs &attrs,
   if (attrs.full_fp32 && (a.dtype() != DataType::kFloat32 ||
                          b.dtype() != DataType::kFloat32 || y.dtype() != DataType::kFloat32))
     return Support::No("FullFp32 GEMM requires float32 operands and output");
+  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k) {
+    const auto reduced = [](DataType t) {
+      return t == DataType::kFloat16 || t == DataType::kBFloat16;
+    };
+    if (!reduced(a.dtype()) || !reduced(b.dtype()) || !reduced(y.dtype()))
+      return Support::No("nondefault reduction or split-K policy requires FP16 or BF16 tensors");
+  }
   auto valid = unary_detail::validate_storage(a, y, require_storage,
                                               unary_detail::Aliasing::Disjoint);
   if (!valid)

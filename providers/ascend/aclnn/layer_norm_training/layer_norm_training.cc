@@ -233,5 +233,5 @@ void reg(sdk::Registry &r){
   r.set_default<F>(device,f);r.set_default<B>(device,b);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_layer_norm_training,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)
 

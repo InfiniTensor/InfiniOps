@@ -65,4 +65,4 @@ void register_separate_table_rope(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_separate_table_rope, register_separate_table_rope)
+INFINIOPS_REGISTER_PACKAGE(register_separate_table_rope)

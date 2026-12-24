@@ -61,5 +61,5 @@ void reg(sdk::Registry &r){
 #endif
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_gelu,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)
 

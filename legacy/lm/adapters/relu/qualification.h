@@ -5,7 +5,7 @@
 #include <limits>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support relu_v1(const Context &context, const Tensor &,
+INFINIOPS_INTERNAL inline Support relu(const Context &context, const Tensor &,
                                          const Tensor &out) {
   if (context.device.type() == Device::Type::kCpu) {
     if (context.device.index() != 0 || context.stream)

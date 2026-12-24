@@ -4,12 +4,13 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::OnnxGather;
+using Op = contracts::OnnxGather;
 
-class Gather final : public sdk::Implementation<Contract> {
-public:
-  void execute(const Context &, const Contract::Args &a,
-               const Contract::Attrs &attr) override {
+struct Impl final : sdk::Implementation<Op> {
+  static constexpr sdk::source::Fixed registration{"builtin.cpu.onnx_gather", Device::Type::kCpu};
+
+  void execute(const Context &, const Args &a,
+               const Attrs &attr) override {
     if (!a.out.numel()) return;
     const auto axis = attr.axis < 0 ? attr.axis + static_cast<int64_t>(a.input.ndim()) : attr.axis;
     const auto extent = static_cast<int64_t>(a.input.size(axis));
@@ -38,11 +39,6 @@ public:
     }
   }
 };
-
-constexpr sdk::detail::FixedProviderCatalog catalog{std::array{
-    sdk::detail::FixedProviderDescriptor::describe<Contract, sdk::source::bind_fixed<Gather>>(
-        "builtin.cpu.onnx_gather", Device::Type::kCpu)}};
-auto cpu_onnx_gather() { return sdk::detail::LinkedProvider::from<catalog>(); }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER(cpu_native_onnx_gather, cpu_onnx_gather)
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)

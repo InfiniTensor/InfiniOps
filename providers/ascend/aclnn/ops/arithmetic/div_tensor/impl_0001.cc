@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/div_tensor.h>
 
 #include "../../../common/launch.h"
@@ -13,16 +14,29 @@ using namespace infini::ops;
 using namespace infini::ops::ascend;
 using infini::ops::ascend::aclnn::bind;
 using infini::ops::ascend::aclnn::check;
-using Contract = contracts::DivTensor;
+using Op = contracts::DivTensor;
 constexpr auto device = Device::Type::kAscend;
 
-class DivTensorPlan final : public sdk::Implementation<Contract> {
-public:
-  explicit DivTensorPlan(const Contract::Args &args)
+struct Impl final : sdk::Implementation<Op> {
+  static constexpr sdk::source::DeviceDefault registration{"ascend.aclnn.div_tensor:", device, Op::hash};
+
+  static Support supports(const Context &context, const Args &args, const Attrs &) {
+    int current = -1;
+    const bool aliases_other_only = args.out.data() == args.other.data() &&
+                                    args.out.data() != args.input.data();
+    if (context.device.type() != device || !context.stream || aliases_other_only ||
+        args.input.ndim() > 4 || args.other.ndim() > 4 || args.out.ndim() > 4 ||
+        !args.input.IsContiguous() || !args.other.IsContiguous() || !args.out.IsContiguous() ||
+        aclrtGetDevice(&current) != ACL_SUCCESS || current != context.device.index())
+      return Support::No("Ascend DivTensor requires contiguous FP32 rank <= 4 and disjoint output or exact input alias");
+    return Support::Yes();
+  }
+
+  Impl(const Context &, const Args &args, const Attrs &)
       : input_(args.input), other_(args.other), output_(args.out) {}
 
-  void execute(const Context &context, const Contract::Args &args,
-               const Contract::Attrs &) override {
+  void execute(const Context &context, const Args &args,
+               const Attrs &) override {
     if (!args.out.numel()) return;
     const bool alias = args.input.data() == args.out.data();
     auto *output = bind(output_, args.out);
@@ -44,25 +58,6 @@ public:
 private:
   AclTensorCache input_, other_, output_;
 };
-
-void register_div_tensor(sdk::Registry &registry) {
-  const std::string id = std::string("ascend.aclnn.div_tensor:") + Contract::hash;
-  registry.add<Contract>({id, Contract::hash,
-    [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
-      int current = -1;
-      const bool aliases_other_only = args.out.data() == args.other.data() &&
-                                      args.out.data() != args.input.data();
-      if (context.device.type() != device || !context.stream || aliases_other_only ||
-          args.input.ndim() > 4 || args.other.ndim() > 4 || args.out.ndim() > 4 ||
-          !args.input.IsContiguous() || !args.other.IsContiguous() || !args.out.IsContiguous() ||
-          aclrtGetDevice(&current) != ACL_SUCCESS || current != context.device.index())
-        return Support::No("Ascend DivTensor requires contiguous FP32 rank <= 4 and disjoint output or exact input alias");
-      return Support::Yes();
-    },
-    [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-      return std::make_unique<DivTensorPlan>(args);
-    }, device});
-  registry.set_default<Contract>(device, id);
-}
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_div_tensor, register_div_tensor)
+
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)

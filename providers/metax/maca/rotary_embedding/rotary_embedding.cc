@@ -90,4 +90,4 @@ void register_rotary(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_rotary_embedding, ::infini::ops::metax::register_rotary)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_rotary)

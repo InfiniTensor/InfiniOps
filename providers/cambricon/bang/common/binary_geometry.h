@@ -6,13 +6,21 @@ namespace infini::ops::cambricon {
 
 // The public contract validates shape and broadcasting before preparation.
 struct BinaryGeometry {
+  // A broadcast input can be contiguous in its own shape. Only use the
+  // linear kernel when both operands cover exactly the output shape.
+  template <class InputShape, class OutputShape>
+  static bool linear(const InputShape &input, const InputShape &other, const OutputShape &out,
+                     bool input_contiguous, bool other_contiguous, bool out_contiguous) {
+    return input_contiguous && other_contiguous && out_contiguous && input == out && other == out;
+  }
+
   BinaryGeometry(const Tensor &input, const Tensor &other, const Tensor &out)
       : shape(out.shape()), out_strides(out.strides()),
         input_strides(broadcast_strides(input, shape.size())),
         other_strides(broadcast_strides(other, shape.size())), elements(out.numel()),
         out_contiguous(out.IsContiguous()),
-        fast_path(out_contiguous && input.IsContiguous() && other.IsContiguous() &&
-                  input.shape() == shape && other.shape() == shape) {}
+        fast_path(linear(input.shape(), other.shape(), shape,
+                         input.IsContiguous(), other.IsContiguous(), out_contiguous)) {}
 
   Tensor::Shape shape;
   Tensor::Strides out_strides, input_strides, other_strides;

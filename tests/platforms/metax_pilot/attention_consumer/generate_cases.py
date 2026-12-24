@@ -33,8 +33,9 @@ def storage_bytes(dtype, values):
 
 def generate(source, output):
     sys.path.insert(0, str(source / "tools"))
+    from generate_contracts import read_contract
     from generate_suites import (RULE_DTYPES, attribute_literal, check_tensor,
-                                 dimensions, expand_tensor_values, read_json, read_suite, write_changed)
+                                 dimensions, expand_tensor_values, read_suite, write_changed)
 
     def tensor(entry, writes, domains, tolerance=0.0):
         if entry is None:
@@ -50,7 +51,7 @@ def generate(source, output):
 
     lines = ["const std::vector<Fixture> shared_cases{"]
     for kind, path in SUITES.items():
-        spec = read_json(source / "contracts" / path)
+        spec = read_contract(source / "contracts" / path)
         suite = read_suite(source / "suites" / path)
         def tensors(case):
             entries = []

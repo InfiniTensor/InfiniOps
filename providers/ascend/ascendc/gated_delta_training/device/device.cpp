@@ -34,7 +34,7 @@ class Delta {
   TBuf<TPosition::VECCALC> state_buf,adj_buf,temp_buf,other_buf,key_buf,query_buf;
   TBuf<TPosition::VECCALC> input_buf,raw_buf,gate_buf,val_buf,res_buf,u_buf,du_buf,dr_buf,dy_buf;
   TBuf<TPosition::VECCALC> partial_buf,reduce_buf,scalar_buf,history_buf;
-  LocalTensor<float> state,adj,temp,other,key_broadcast,query_broadcast;
+  LocalTensor<float> state,adj,product_scratch,other,key_broadcast,query_broadcast;
   LocalTensor<float> input,gate,value,residual,u,du,dr,dy,partial,reduce_work,scalar,history;
   LocalTensor<T> raw;
   GlobalTensor<T> q,k,v,out,grad_out,dv;
@@ -92,19 +92,19 @@ class Delta {
     barrier();
   }
   __aicore__ inline void predict_residual(uint64_t row,int col,float strength) {
-    Mul(temp,state,key_broadcast,size);
+    Mul(product_scratch,state,key_broadcast,size);
     barrier();
-    reduce_rows(temp);
+    reduce_rows(product_scratch);
     load(value,v,row*shape.value+col,kTile);
-    Sub(residual,value,temp,kTile);
+    Sub(residual,value,product_scratch,kTile);
     barrier();
     Muls(u,residual,strength,kTile);
     barrier();
   }
   __aicore__ inline void advance(uint64_t row,int col,float strength) {
     predict_residual(row,col,strength);
-    mul_columns(temp,key_broadcast,u);
-    Add(state,state,temp,size);
+    mul_columns(product_scratch,key_broadcast,u);
+    Add(state,state,product_scratch,size);
     barrier();
   }
   __aicore__ inline float sum_vector(LocalTensor<float> x,int count) {
@@ -119,34 +119,34 @@ class Delta {
     Muls(dy,dy,scale,kTile);
     barrier();
     // A = adjoint of updated state including the observed output.
-    mul_columns(temp,query_broadcast,dy);
-    Add(adj,adj,temp,size);
+    mul_columns(product_scratch,query_broadcast,dy);
+    Add(adj,adj,product_scratch,size);
     barrier();
     predict_residual(row,col,strength);
-    Mul(temp,adj,key_broadcast,size);
+    Mul(product_scratch,adj,key_broadcast,size);
     barrier();
-    reduce_rows(temp);
-    DataCopy(du,temp,kTile); barrier();
+    reduce_rows(product_scratch);
+    DataCopy(du,product_scratch,kTile); barrier();
     Muls(dr,du,strength,kTile); barrier();
     store(dv,row*shape.value+col,dr,kTile);
     Duplicate(partial,0.0f,shape.partial_size()); barrier();
     // dq tile: sum value columns of (R + k*u) * dy/sqrt(Dk).
-    mul_columns(temp,key_broadcast,u);
-    Add(temp,temp,state,size);barrier();
-    mul_columns(temp,temp,dy);
-    BlockReduceSum(partial,temp,shape.key/8,64,1,1,8);barrier();
+    mul_columns(product_scratch,key_broadcast,u);
+    Add(product_scratch,product_scratch,state,size);barrier();
+    mul_columns(product_scratch,product_scratch,dy);
+    BlockReduceSum(partial,product_scratch,shape.key/8,64,1,1,8);barrier();
     // dk tile: sum value columns of A*u - R*dr.
-    mul_columns(temp,adj,u);
+    mul_columns(product_scratch,adj,u);
     mul_columns(other,state,dr);
-    Sub(temp,temp,other,size);barrier();
-    BlockReduceSum(partial[shape.key],temp,shape.key/8,64,1,1,8);barrier();
+    Sub(product_scratch,product_scratch,other,size);barrier();
+    BlockReduceSum(partial[shape.key],product_scratch,shape.key/8,64,1,1,8);barrier();
     // The reverse state update and both scalar gate derivatives.
     mul_columns(other,key_broadcast,dr);
     Sub(adj,adj,other,size);barrier();
-    Mul(temp,adj,state,size);barrier();
-    const float dg=sum_vector(temp,size);
-    Mul(temp,du,residual,kTile);barrier();
-    const float dbeta=sum_vector(temp,kTile);
+    Mul(product_scratch,adj,state,size);barrier();
+    const float dg=sum_vector(product_scratch,size);
+    Mul(product_scratch,du,residual,kTile);barrier();
+    const float dbeta=sum_vector(product_scratch,kTile);
     partial.SetValue(2*shape.key,dg);
     partial.SetValue(2*shape.key+1,dbeta);
     barrier();
@@ -166,7 +166,7 @@ public:
     pipe.InitBuffer(u_buf,32);pipe.InitBuffer(du_buf,32);pipe.InitBuffer(dr_buf,32);pipe.InitBuffer(dy_buf,32);
     pipe.InitBuffer(partial_buf,kMaxPartial*sizeof(float));pipe.InitBuffer(reduce_buf,kMaxState*sizeof(float));
     pipe.InitBuffer(scalar_buf,32);
-    state=state_buf.Get<float>();adj=adj_buf.Get<float>();temp=temp_buf.Get<float>();other=other_buf.Get<float>();
+    state=state_buf.Get<float>();adj=adj_buf.Get<float>();product_scratch=temp_buf.Get<float>();other=other_buf.Get<float>();
     key_broadcast=key_buf.Get<float>();query_broadcast=query_buf.Get<float>();input=input_buf.Get<float>();
     raw=raw_buf.Get<T>();gate=gate_buf.Get<float>();value=val_buf.Get<float>();residual=res_buf.Get<float>();
     u=u_buf.Get<float>();du=du_buf.Get<float>();dr=dr_buf.Get<float>();dy=dy_buf.Get<float>();
@@ -196,10 +196,10 @@ public:
       Muls(state,state,decay,size);barrier();
       advance(row,col,strength);
       load_vector(query_broadcast,q,row);
-      Mul(temp,state,query_broadcast,size);barrier();
-      reduce_rows(temp);
-      Muls(temp,temp,scale,kTile);barrier();
-      store(out,row*shape.value+col,temp,kTile);
+      Mul(product_scratch,state,query_broadcast,size);barrier();
+      reduce_rows(product_scratch);
+      Muls(product_scratch,product_scratch,scale,kTile);barrier();
+      store(out,row*shape.value+col,product_scratch,kTile);
     }
   }
   __aicore__ inline void reconstruct_token(int group,int token,int col) {

@@ -110,4 +110,4 @@ void register_backward(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_embedding_dense_backward, register_backward)
+INFINIOPS_REGISTER_PACKAGE(register_backward)

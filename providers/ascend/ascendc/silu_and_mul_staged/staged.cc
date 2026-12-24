@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/silu_and_mul_staged_v2.h>
+#include <infini/ops/contracts/silu_and_mul_staged.h>
 #include <acl/acl.h>
 #include <algorithm>
 #include "aclrtlaunch_infini_staged_bf16.h"
@@ -25,7 +25,7 @@ static_assert(std::string_view(INFINIOPS_STAGED_SILU_SHA256) ==
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::SiluAndMulStagedV2;
+using Contract = contracts::SiluAndMulStaged;
 constexpr auto device = Device::Type::kAscend;
 
 aclrtContext active_context(const Context &context) {
@@ -152,4 +152,4 @@ void register_staged(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_ascendc_silu_and_mul_staged, register_staged)
+INFINIOPS_REGISTER_PACKAGE(register_staged)

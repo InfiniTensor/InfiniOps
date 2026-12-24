@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "w4_marlin/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::w4_gemm_v1",
+    "symbol": "w4_gemm",
     "version": 1,
     "check_native_support": true
   },
@@ -86,7 +86,7 @@
         "out": "out",
         "zeros": {
           "argument": "zeros",
-          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "native_conversion": "w4_optional_i32",
           "inputs": [
             "zeros",
             "a"
@@ -94,7 +94,7 @@
         },
         "g_idx": {
           "argument": "g_idx",
-          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "native_conversion": "w4_optional_i32",
           "inputs": [
             "g_idx",
             "a"
@@ -102,7 +102,7 @@
         },
         "perm": {
           "argument": "perm",
-          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "native_conversion": "w4_optional_i32",
           "inputs": [
             "perm",
             "a"
@@ -110,7 +110,7 @@
         },
         "bias": {
           "argument": "bias",
-          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_float_v1",
+          "native_conversion": "w4_optional_float",
           "inputs": [
             "bias",
             "a"

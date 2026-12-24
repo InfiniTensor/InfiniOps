@@ -1,15 +1,13 @@
 {
   "id": "infini.foreach_mul",
   "version": 1,
+  "overload": "TensorList.Scalar.inplace",
   "cpp_name": "ForeachMulScalar",
   "functional_name": "foreach_mul_scalar",
-  "overload": "TensorList.Scalar.inplace",
-  "tensors": [{"name": "self", "access": "readwrite", "list": true}],
+  "signature": [{"readwrite": "self", "list": true}],
   "attributes": [{"name": "alpha", "type": "double", "default": 1.0, "equality": "representation"}],
-  "rule": {"header": "infini/ops/rules/foreach_pointwise_v1.h", "symbol": "infini::ops::rules::foreach_mul_scalar", "version": 1},
+  "rule": {"file": "foreach_pointwise_v1", "function": "foreach_mul_scalar"},
   "dtypes": ["float32"],
-  "devices": ["any"],
-  "strides": "nonnegative",
   "output_aliasing": "disjoint_or_exact_input",
   "semantics": "Multiply every self element in place by float32(alpha), with one FP32 product rounding. The tensor list is nonempty, FP32 and contiguous on the Context device. Alpha must be finite and remain finite after conversion to FP32; underflow to signed zero is permitted. NaN and infinity values follow FP32 multiplication. Empty tensors perform no reads or writes. Self tensors have mutually disjoint storage; duplicates and partial overlaps are rejected before submission. Metadata, list length/order and alpha bind the plan; storage addresses may be rebound.",
   "limits": "No mixed dtype or cross-entry dependencies. Providers qualify execution resources and indexing ranges; no device fallback is implied by unsupported input."

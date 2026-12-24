@@ -2,7 +2,6 @@
 #include "../../../common/aten/reduction_execution.h"
 
 #include <infini/ops/contracts/softmax.h>
-#include <infini/ops/contracts/softmax_cast.h>
 
 namespace {
 using namespace infini::ops;
@@ -12,20 +11,17 @@ using Contract = contracts::Softmax;
 void register_softmax(sdk::Registry &registry) {
   add_unary<Contract>(registry, "hygon.aten.softmax",
     [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-      return qualify_floating(args.input.dtype());
-    },
-    [](at::Tensor &out, const at::Tensor &input, const Contract::Attrs &attrs) {
-      aten::softmax_out(out, input, attrs.dim, std::nullopt);
-    });
-  using Cast = contracts::SoftmaxCast;
-  add_unary<Cast>(registry, "hygon.aten.softmax",
-    [](const Context &, const Cast::Args &args, const Cast::Attrs &) {
+      if (args.input.dtype() == args.out.dtype())
+        return qualify_floating(args.input.dtype());
       return args.input.dtype() == DataType::kFloat32 && args.out.dtype() == DataType::kFloat64
                  ? Support::Yes()
-                 : Support::No("Hygon ATen Softmax cast qualifies FP32 to FP64");
+                 : Support::No("Hygon ATen Softmax only qualifies FP32 to FP64 conversion");
     },
-    [](at::Tensor &out, const at::Tensor &input, const Cast::Attrs &attrs) {
-      aten::softmax_out(out, input, attrs.dim, std::optional{out.scalar_type()});
+    [](at::Tensor &out, const at::Tensor &input, const Contract::Attrs &attrs) {
+      std::optional<at::ScalarType> dtype;
+      if (input.scalar_type() != out.scalar_type())
+        dtype = out.scalar_type();
+      aten::softmax_out(out, input, attrs.dim, dtype);
     });
 }
 } // namespace

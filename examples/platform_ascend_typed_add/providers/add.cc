@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 #include <acl/acl.h>
 #include <aclnn/acl_meta.h>
@@ -12,7 +12,7 @@
 
 namespace {
 using namespace infini::ops;
-using Add = contracts::AddV2;
+using Add = contracts::Add;
 constexpr auto device = Device::Type::kAscend;
 constexpr std::array<int64_t, 2> shape{256, 1024};
 constexpr std::array<int64_t, 2> strides{shape[1], 1};
@@ -125,4 +125,4 @@ sdk::Provider<Add> provider() {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER(example_ascend_add_v2_cann82, provider)
+INFINIOPS_REGISTER_PROVIDER(example_ascend_typed_add, provider)

@@ -157,4 +157,4 @@ void register_attention(sdk::Registry &registry) {
 }
 }  // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_native_attention, register_attention)
+INFINIOPS_REGISTER_PACKAGE(register_attention)

@@ -12,7 +12,7 @@ def has_fixed_profile():
     # Tensor uses the same public declarations even in source distributions
     # that deliberately omit the fixed LM implementation packages.
     return all((ROOT / name).is_dir() for name in (
-        "legacy/frozen/infiniops-1ca4777", "profiles/infini_lm",
+        "legacy/frozen/infiniops-1ca4777", "profiles/infini_lm", "legacy/lm/mappings",
         "providers/nvidia", "providers/common/cuda_style", "providers/cpu/native",
     ))
 

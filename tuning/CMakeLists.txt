@@ -51,7 +51,7 @@ foreach(_input IN ITEMS "${_generated}/contract-index.json"
     "${PROJECT_SOURCE_DIR}/include/infini/ops/detail/rule_traits.h"
     "${PROJECT_SOURCE_DIR}/include/infini/ops/provider_sdk.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/attach.cc.in" "${CMAKE_CURRENT_SOURCE_DIR}/profile.cc" "${CMAKE_CURRENT_SOURCE_DIR}/profile.inc.in"
-    "${CMAKE_CURRENT_SOURCE_DIR}/selection.h" ${_rule_inputs})
+    "${CMAKE_CURRENT_SOURCE_DIR}/selection.h" ${_rule_inputs} ${_profile_tuning_inputs})
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_input}")
   file(SHA256 "${_input}" _digest)
   string(APPEND _lock "/${_digest}")

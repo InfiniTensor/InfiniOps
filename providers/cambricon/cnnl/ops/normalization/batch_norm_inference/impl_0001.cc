@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/batch_norm_inference.h>
 
 #include "../../../common/runtime.h"
@@ -13,7 +14,7 @@
 namespace {
 using namespace infini::ops;
 using cambricon::cnnl::Descriptor;
-using Contract = contracts::BatchNormInference;
+using Op = contracts::BatchNormInference;
 constexpr auto device = Device::Type::kCambricon;
 
 void check(cnnlStatus_t status, const char *operation) {
@@ -46,9 +47,26 @@ Transpose transpose_descriptor(const std::array<int, 4> &axes) {
   return result;
 }
 
-class BatchNormInferencePlan final : public sdk::Implementation<Contract> {
-public:
-  explicit BatchNormInferencePlan(const Contract::Args &args)
+struct Impl final : sdk::Implementation<Op> {
+  static constexpr sdk::source::DeviceDefault registration{"cambricon.cnnl.batch_norm_inference:", device, Op::hash};
+
+  static Support supports(const Context &context, const Args &args, const Attrs &attrs) {
+    int active = -1;
+    if (!context.stream || cnrtGetDevice(&active) != cnrtSuccess || active != context.device.index())
+      return Support::No("CNNL BatchNorm inference requires the current device and queue");
+    const auto eps = static_cast<float>(attrs.epsilon);
+    if (args.input.ndim() != 4 || !args.input.numel() || args.input.numel() > INT_MAX ||
+        !std::isfinite(eps) || eps <= 0)
+      return Support::No("CNNL BatchNorm inference requires nonempty NCHW and a positive FP32 epsilon");
+    for (const auto *tensor : {&args.input, &args.out, &args.mean, &args.variance,
+                              args.scale ? &*args.scale : nullptr, args.bias ? &*args.bias : nullptr}) {
+      if (tensor && (!tensor->IsContiguous() || tensor->dtype() != DataType::kFloat32))
+        return Support::No("CNNL BatchNorm inference requires FP32 contiguous tensors");
+    }
+    return Support::Yes();
+  }
+
+  Impl(const Context &, const Args &args, const Attrs &)
       : handle_(cambricon::cnnl::create_handle<true>()),
         nchw_(tensor_descriptor(CNNL_LAYOUT_ARRAY, {int(args.input.size(0)), int(args.input.size(1)),
                                                    int(args.input.size(2)), int(args.input.size(3))})),
@@ -69,7 +87,7 @@ public:
 
   std::size_t workspace_size_in_bytes() const override { return 2 * staging_bytes_ + scratch_bytes_; }
 
-  void execute(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) override {
+  void execute(const Context &context, const Args &args, const Attrs &attrs) override {
     check(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(context.stream)), "set BatchNorm queue");
     auto *input = static_cast<char *>(context.workspace);
     auto *output = input + staging_bytes_;
@@ -94,31 +112,6 @@ private:
   Descriptor params_;
   std::size_t scratch_bytes_{};
 };
-
-Support qualify(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
-  int active = -1;
-  if (!context.stream || cnrtGetDevice(&active) != cnrtSuccess || active != context.device.index())
-    return Support::No("CNNL BatchNorm inference requires the current device and queue");
-  const auto eps = static_cast<float>(attrs.epsilon);
-  if (args.input.ndim() != 4 || !args.input.numel() || args.input.numel() > INT_MAX ||
-      !std::isfinite(eps) || eps <= 0)
-    return Support::No("CNNL BatchNorm inference requires nonempty NCHW and a positive FP32 epsilon");
-  for (const auto *tensor : {&args.input, &args.out, &args.mean, &args.variance,
-                            args.scale ? &*args.scale : nullptr, args.bias ? &*args.bias : nullptr}) {
-    if (tensor && (!tensor->IsContiguous() || tensor->dtype() != DataType::kFloat32))
-      return Support::No("CNNL BatchNorm inference requires FP32 contiguous tensors");
-  }
-  return Support::Yes();
-}
-
-void register_provider(sdk::Registry &registry) {
-  const auto id = std::string("cambricon.cnnl.batch_norm_inference:") + Contract::hash;
-  registry.add<Contract>({id, Contract::hash, qualify,
-    [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-      return std::make_unique<BatchNormInferencePlan>(args);
-    }, device});
-  registry.set_default<Contract>(device, id);
-}
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_batch_norm_inference, register_provider)
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)

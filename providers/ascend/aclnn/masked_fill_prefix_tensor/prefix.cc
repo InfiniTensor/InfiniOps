@@ -38,15 +38,15 @@ public:
     if (!args.out.numel()) return;
     const auto stream = static_cast<aclrtStream>(context.stream);
     Tensor temporary(context.workspace, args.out.shape(), args.out.dtype(), context.device);
-    std::unique_ptr<aclTensor, decltype(&aclDestroyTensor)> temp(BuildAclTensor(temporary), aclDestroyTensor);
-    if (!temp) throw std::runtime_error("Ascend MaskedFillPrefixTensor scratch descriptor failed");
+    std::unique_ptr<aclTensor, decltype(&aclDestroyTensor)> scratch_descriptor(BuildAclTensor(temporary), aclDestroyTensor);
+    if (!scratch_descriptor) throw std::runtime_error("Ascend MaskedFillPrefixTensor scratch descriptor failed");
     auto *input = bind(input_, args.input);
     auto *mask = bind(mask_, args.mask);
     auto *value = bind(value_, args.value);
     std::uint64_t bytes = 0;
     aclOpExecutor *executor = nullptr;
     try {
-      check(aclnnSWhereGetWorkspaceSize(mask, value, input, temp.get(), &bytes, &executor),
+      check(aclnnSWhereGetWorkspaceSize(mask, value, input, scratch_descriptor.get(), &bytes, &executor),
             "Ascend MaskedFillPrefixTensor query");
       if (!executor) throw std::runtime_error("Ascend MaskedFillPrefixTensor missing executor");
       auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
@@ -85,4 +85,4 @@ void register_prefix(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_masked_fill_prefix_tensor, register_prefix)
+INFINIOPS_REGISTER_PACKAGE(register_prefix)

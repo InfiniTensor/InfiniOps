@@ -1,6 +1,7 @@
 include("${CMAKE_CURRENT_LIST_DIR}/CudaNative.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/CudaCopy.cmake")
 set(_infinitensor_nvidia_slots "${CMAKE_CURRENT_LIST_DIR}/cuda-aten-slots.json")
+list(APPEND _profile_lock_inputs "${PROJECT_SOURCE_DIR}/legacy/providers/nvidia/convolution.h")
 list(APPEND _infinitensor_slot_arguments --fixed-device-slots Nvidia "${_infinitensor_nvidia_slots}")
 list(APPEND _infinitensor_slot_manifests "${_infinitensor_nvidia_slots}")
 string(APPEND INFINIOPS_PROFILE_REGISTRATION_DECLARATION

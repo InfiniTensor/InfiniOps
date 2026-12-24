@@ -72,4 +72,4 @@ void register_provider(sdk::Registry &r) {
   r.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_patch_conv, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

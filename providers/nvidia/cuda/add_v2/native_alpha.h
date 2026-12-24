@@ -24,7 +24,7 @@ struct NativeAlphaAddPolicy : cuda_style::AddKernelPolicy {
   template<Device::Type device,class Storage,int BlockSize,class Stream,class... Args>
   static void launch(dim3 grid,dim3 block,Stream stream,Storage *out,
                      const Storage *input,const Storage *other,Args... args) {
-    // No restrict: the public AddV2 contract admits exact nonbroadcast aliases.
+    // No restrict: the public Add contract admits exact nonbroadcast aliases.
     native_alpha_add<device,Storage><<<grid,block,0,stream>>>(out,input,other,args...);
   }
 };

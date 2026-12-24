@@ -101,4 +101,4 @@ void register_index(sdk::Registry &r) {
   r.set_default<Sort>(device, sort_id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_integer_index, register_index)
+INFINIOPS_REGISTER_PACKAGE(register_index)

@@ -74,8 +74,8 @@ int main(int argc, char **argv) {
             throw std::runtime_error("old Add object policy changed");
 #endif
 #ifdef INFINIOPS_TEST_ADD_DOMAIN
-          auto plan = functional::prepare_add_v2(context, a0, b0, out0, {alpha});
-          if (plan.provider_id() != std::string("pilot.hygon.add.0:") + contracts::AddV2::hash || plan.capture_safe())
+          auto plan = functional::prepare_add(context, a0, b0, out0, {alpha});
+          if (plan.provider_id() != std::string("pilot.hygon.add.0:") + contracts::Add::hash || plan.capture_safe())
             throw std::runtime_error("unexpected Add provider or capture policy");
 #endif
           std::vector<int> modes{0};
@@ -106,7 +106,7 @@ int main(int argc, char **argv) {
                 input.upload(x); other.upload(y); output.upload(initial);
 #ifdef INFINIOPS_TEST_ADD_MODERN_ONLY
                 if (path == 0) plan.run(context, {a, b, out});
-                else functional::add_v2(context, a, b, out, {alpha});
+                else functional::add(context, a, b, out, {alpha});
 #else
                 if (path == 0) {
                   if (alpha == 1) Add::Call(handle, config, a, b, out);
@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
                 }
 #ifdef INFINIOPS_TEST_ADD_DOMAIN
                 else if (path == 2) plan.run(context, {a, b, out});
-                else functional::add_v2(context, a, b, out, {alpha});
+                else functional::add(context, a, b, out, {alpha});
 #endif
 #endif
                 check(cudaStreamSynchronize(stream)); check(cudaGetLastError());
@@ -153,11 +153,11 @@ int main(int argc, char **argv) {
   const Bytes marker(1024, std::byte{0x5a}); a.upload(marker); b.upload(marker); out.upload(marker);
   const AddDomainLayout shape{{2, 4}, {6, 1}}, row{{4}, {1}};
   const auto x = a.view(DataType::kFloat32, shape, 0), y = b.view(DataType::kFloat32, row, 0), z = out.view(DataType::kFloat32, shape, 0);
-  const auto reject = [&](const contracts::AddV2::Args &args, double alpha) {
-    if (sdk::global_registry().can_prepare<contracts::AddV2>(context, args, {alpha}))
+  const auto reject = [&](const contracts::Add::Args &args, double alpha) {
+    if (sdk::global_registry().can_prepare<contracts::Add>(context, args, {alpha}))
       throw std::runtime_error("invalid Add query accepted");
     bool failed = false;
-    try { sdk::global_registry().prepare<contracts::AddV2>(context, args, {alpha}); }
+    try { sdk::global_registry().prepare<contracts::Add>(context, args, {alpha}); }
     catch (const std::invalid_argument &) { failed = true; }
     if (!failed) throw std::runtime_error("invalid Add prepare accepted");
     if (a.download(1024) != marker || b.download(1024) != marker || out.download(1024) != marker)
@@ -175,10 +175,10 @@ int main(int argc, char **argv) {
   const std::uint64_t limit = std::uint64_t{1} << 32;
   const auto metadata = [&](std::uint64_t count) {
     Tensor view(nullptr, {static_cast<Tensor::Size>(count)}, DataType::kFloat32, context.device, {1});
-    return contracts::AddV2::Args{view, view, view};
+    return contracts::Add::Args{view, view, view};
   };
-  if (!sdk::global_registry().can_prepare<contracts::AddV2>(context, metadata(limit), {1}) ||
-      sdk::global_registry().can_prepare<contracts::AddV2>(context, metadata(limit + 1), {1}))
+  if (!sdk::global_registry().can_prepare<contracts::Add>(context, metadata(limit), {1}) ||
+      sdk::global_registry().can_prepare<contracts::Add>(context, metadata(limit + 1), {1}))
     throw std::runtime_error("Add native index boundary changed");
 #endif
   record.close(); if (!record) throw std::runtime_error("Add output write failed");

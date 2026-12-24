@@ -123,4 +123,4 @@ void register_fused_add_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_fused_add_rms_norm, register_fused_add_rms_norm)
+INFINIOPS_REGISTER_PACKAGE(register_fused_add_rms_norm)

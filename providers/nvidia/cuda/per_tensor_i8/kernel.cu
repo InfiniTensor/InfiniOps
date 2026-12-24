@@ -17,12 +17,12 @@ __device__ std::int64_t Offset(std::size_t linear, const Layout& l,
 }
 __device__ void AtomicMax(float* ptr, float value) {
   auto bits = reinterpret_cast<int*>(ptr);
-  int old = *bits, assumed;
+  int observed_bits = *bits, assumed;
   do {
-    assumed = old;
-    old = atomicCAS(bits, assumed,
+    assumed = observed_bits;
+    observed_bits = atomicCAS(bits, assumed,
                     __float_as_int(fmaxf(value, __int_as_float(assumed))));
-  } while (old != assumed);
+  } while (observed_bits != assumed);
 }
 template <typename T> __global__ void Absmax(const T* x, float* scale,
                                              Layout l, std::size_t count) {

@@ -26,7 +26,7 @@ public:
 
 private:
   bool empty_;
-  std::unique_ptr<sdk::Kernel<contracts::AddV2>> kernel_;
+  std::unique_ptr<sdk::Kernel<contracts::Add>> kernel_;
 };
 
 void register_add(sdk::Registry &registry) {

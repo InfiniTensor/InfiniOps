@@ -63,4 +63,4 @@ void register_silu_and_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_silu_and_mul, register_silu_and_mul)
+INFINIOPS_REGISTER_PACKAGE(register_silu_and_mul)

@@ -60,4 +60,4 @@ class Plan final:public sdk::Implementation<Contract>{
 void reg(sdk::Registry&r){const auto id=std::string("hygon.dtk.softmax_backward:")+Contract::hash;
  r.add<Contract>({id,Contract::hash,supports,[](const Context&,const Contract::Args&a,const Contract::Attrs&){return std::make_unique<Plan>(a);},device});r.set_default<Contract>(device,id);}
 }
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_softmax_backward,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

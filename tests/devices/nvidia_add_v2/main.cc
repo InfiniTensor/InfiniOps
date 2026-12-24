@@ -1,5 +1,5 @@
 #include <infini/ops/build_config.h>
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 #include <infini/ops/testing/binary_suite.h>
 #if INFINIOPS_ENABLE_LM_COMPAT
 #include <infini/ops.h>
@@ -14,7 +14,7 @@
 namespace {
 using namespace infini::ops;
 using namespace infini::ops::verification::cuda_fixture;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 
 void run_case(const Context &context, const testing::BinaryCase &fixture, double alpha) {
   const auto stream = static_cast<cudaStream_t>(context.stream);
@@ -26,17 +26,17 @@ void run_case(const Context &context, const testing::BinaryCase &fixture, double
   const auto b = make_view(other.data.get(), fixture.other_shape, fixture.other_strides);
   const auto y = make_view(output.data.get(), fixture.output_shape, fixture.output_strides);
   const auto z = make_view(rebound.data.get(), fixture.output_shape, fixture.output_strides);
-  auto plan = functional::prepare_add_v2(context, a, b, y, {alpha});
-  require(plan.capture_safe() && plan.workspace_size_in_bytes() == 0, "wrong AddV2 plan capabilities");
+  auto plan = functional::prepare_add(context, a, b, y, {alpha});
+  require(plan.capture_safe() && plan.workspace_size_in_bytes() == 0, "wrong Add plan capabilities");
   plan.call(context, {a, b, y});
   checked(cudaStreamSynchronize(stream));
   const auto values = output.read();
-  require(values == fixture.expected, "AddV2 eager output differs from shared golden");
+  require(values == fixture.expected, "Add eager output differs from shared golden");
   verify_single_kernel_graph(stream, rebound, fixture.initial, values,
                              [&] { plan.call(context, {a, b, z}); });
   const auto alias = make_view(input.data.get(), fixture.output_shape, fixture.output_strides);
   require(!sdk::global_registry().can_prepare<Contract>(context, {a, b, alias}, {alpha}),
-          "NVIDIA AddV2 accepted an aliased output");
+          "NVIDIA Add accepted an aliased output");
 #if INFINIOPS_ENABLE_LM_COMPAT
   const auto config = Add::DefaultConfig(context.device.type());
   require(config.implementation_index() == 0 && Add::CanMake(config, a, b, alpha, y),
@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
 #else
     const std::string id = "nvidia.cuda.add_v2";
 #endif
-    require(ids == std::vector<std::string>{id}, "wrong NVIDIA AddV2 provider ID");
+    require(ids == std::vector<std::string>{id}, "wrong NVIDIA Add provider ID");
     std::cout << "PROVIDER " << id << '\n';
     if (argc == 2 && std::string_view(argv[1]) == "--registry")
       return 0;

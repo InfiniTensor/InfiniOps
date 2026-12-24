@@ -89,4 +89,4 @@ void register_dense(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cutlass_moe_fused_dense, register_dense)
+INFINIOPS_REGISTER_PACKAGE(register_dense)

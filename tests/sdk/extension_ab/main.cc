@@ -62,16 +62,16 @@ void run(size_t rows, cudaStream_t stream) {
   };
   auto av = view(a), bv = view(b), yv = view(y), zv = view(z);
   Tensor weight(w.ptr, {cols}, DataType::kFloat32, dev);
-  contracts::AddV2::Args add_args{av, bv, yv};
+  contracts::Add::Args add_args{av, bv, yv};
   contracts::RmsNorm::Args norm_args{yv, weight, zv};
-  auto prepare = [&] { return functional::prepare_add_v2(ctx, av, bv, yv); };
+  auto prepare = [&] { return functional::prepare_add(ctx, av, bv, yv); };
   auto add = prepare();
   auto norm = functional::prepare_rms_norm(ctx, yv, weight, zv);
   if (add.provider_id() != "nvidia.cuda.add_v2" || norm.provider_id() != "nvidia.cuda.rms_norm"
       || !add.capture_safe() || !norm.capture_safe())
     throw std::runtime_error("unexpected route or capture capability");
   measure(rows, "prepare_destroy", stream, [&] { auto plan = prepare(); });
-  measure(rows, "add_eager", stream, [&] { functional::add_v2(ctx, av, bv, yv); });
+  measure(rows, "add_eager", stream, [&] { functional::add(ctx, av, bv, yv); });
   y.verify(n, 3);
   measure(rows, "add_plan", stream, [&] { add.call(ctx, add_args); });
   measure(rows, "rms_plan", stream, [&] { norm.call(ctx, norm_args); });

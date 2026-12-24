@@ -17,4 +17,4 @@ void register_clover_local_memory(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_clover_local_memory, register_clover_local_memory)
+INFINIOPS_REGISTER_PACKAGE(register_clover_local_memory)

@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "quant_i8/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::per_tensor_quant_i8_v1",
+    "symbol": "per_tensor_quant_i8",
     "version": 1,
     "check_native_support": true
   },

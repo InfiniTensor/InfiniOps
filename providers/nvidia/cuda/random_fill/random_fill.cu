@@ -131,4 +131,4 @@ void register_random_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_random_fill, register_random_fill)
+INFINIOPS_REGISTER_PACKAGE(register_random_fill)

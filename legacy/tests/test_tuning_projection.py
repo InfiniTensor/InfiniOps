@@ -48,7 +48,7 @@ class ProjectionTest(unittest.TestCase):
 
     def test_normalized_contract_drives_projection(self):
         source = ROOT / "contracts/activation/silu.json"
-        fields = json.loads(source.read_text(encoding="utf-8"))
+        fields = load("tools/generate_contracts.py").read_contract(source)
         short = {k: fields[k] for k in ("id", "version", "dtypes", "output_aliasing", "semantics", "limits")}
         short["elementwise"] = "unary"
         with tempfile.TemporaryDirectory() as out:
@@ -70,6 +70,45 @@ class ProjectionTest(unittest.TestCase):
         self.assertIn("projects_invocation<RmsNormOverload1, RmsNormOverload0>", code)
         self.assertIn("route.run(ctx, inputs, prepared)", code)
         self.assertNotIn("projects_invocation<AddOverload", project.generate(self.catalog, self.contracts)[0])
+
+    @unittest.skipUnless((ROOT / "legacy/infini_tensor/shared-inventory.json").is_file(),
+                         "Tensor inventory not packaged")
+    def test_shared_projections_leave_the_receiving_facade_unchanged(self):
+        compiler = load("legacy/tools/generate_compat.py")
+        profile = ROOT / "legacy/infini_tensor"
+        frozen = ROOT / "legacy/frozen/infiniops-f43ba8c"
+        entries = [entry for inventory in ("legacy-inventory", "shared-inventory")
+                   for entry in json.loads((profile / (inventory + ".json")).read_bytes())["profile"]["entries"]]
+        maps = sorted((ROOT / "legacy/lm/mappings").glob("*.json"))
+        rms = [ROOT / "contracts/normalization/rms_norm.json"]
+        with tempfile.TemporaryDirectory() as out:
+            def emit(name, paths=(), specs=()):
+                folder = Path(out) / name
+                catalog = compiler.generate(
+                    ROOT / "legacy/frozen/infiniops-1ca4777", entries, folder / "include",
+                    additional_source=frozen, declaration_overrides=frozen / "shared-replacements",
+                    fixed_cpu_slots=json.loads((profile / "cpu-aten-slots.json").read_bytes()),
+                    projection_maps=paths, contract_catalog=specs)
+                files = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*")
+                         if p.suffix in (".h", ".cc", ".cmake")}
+                return files, project.generate(catalog, specs)
+
+            baseline, _ = emit("plain")
+            files, (code, report) = emit("rms", maps, rms)
+            self.assertEqual(files, baseline)
+            self.assertEqual(report["counts"]["generated"], 2)
+            self.assertIn("projects_invocation<RmsNormOverload0, RmsNormOverload1>", code)
+            self.assertIn("if (slot != 0) return;", code)
+            self.assertNotIn("CanonicalMapping", code)
+
+            files, (_, report) = emit("all", maps, self.contracts)
+            self.assertEqual(files, baseline)
+            # Same class name, different frozen header. Conversions without
+            # the originating adapter also stay on the receiving product.
+            rows = report["overloads"]
+            self.assertTrue(any(r["key"].startswith("infini.compat.mul@") and
+                                r["status"] == "unmapped" for r in rows))
+            self.assertTrue(any(r.get("reason") == "requires_native_adapter" for r in rows))
 
     def test_uncertified_inverse_and_stale_contract(self):
         row = copy.deepcopy(next(row for row in self.catalog if row["dynamic_arguments"]))

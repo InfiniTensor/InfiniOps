@@ -16,7 +16,7 @@ infiniops_add_provider_package(NAME hygon_dtk_addmm ROOT "${CMAKE_CURRENT_LIST_D
   PRIVATE_HEADERS ../add_v2/native-source.sha256 ../../../common/cuda_style/metadata.h
     ../../../common/cuda_style/add/exact_alias.h ../../../common/cuda_style/add/submission.h
     ../../../common/cuda_style/binary/submission.h
-  REQUIRES_CONTRACTS linear_algebra/addmm linear_algebra/gemm arithmetic/add_v2
+  REQUIRES_CONTRACTS linear_algebra/addmm linear_algebra/gemm arithmetic/add
   SOURCES addmm.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_addmm_native}" "${_hygon_dtk_include}"
   LINK_LIBRARIES CUDA::cudart "${_hygon_dtk_cublas}")

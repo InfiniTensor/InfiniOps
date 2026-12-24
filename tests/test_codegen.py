@@ -21,6 +21,66 @@ def module(name):
 
 
 class ContractTests(unittest.TestCase):
+    def test_ordered_signatures_preserve_all_catalog_identities(self):
+        compiler = module("generate_contracts")
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "compact.json"
+            for path in sorted((ROOT / "contracts").rglob("*.json")):
+                with self.subTest(contract=path.stem):
+                    spec = compiler.read_contract(path)
+                    short = compiler.compact_contract(spec, local_rule=True)
+                    self.assertIn("signature", short)
+                    declaration = compiler.read_json(path)
+                    # Both public shorthands are supported. Explicit shared
+                    # rules from --compact must remain usable after a rename.
+                    self.assertTrue("signature" in declaration or "elementwise" in declaration)
+                    self.assertEqual(compiler.expand_rule(declaration), compiler.expand_rule(short))
+                    copy.write_text(json.dumps(short), encoding="utf-8")
+                    self.assertEqual(compiler.canonical_contract(compiler.read_contract(copy)),
+                                     compiler.canonical_contract(spec))
+
+    def test_compact_export_is_standalone(self):
+        compiler = module("generate_contracts")
+        src = ROOT / "contracts/linear_algebra/matmul.json"
+        command = [sys.executable, "-B", compiler.__file__, "--compact", "--contract", str(src)]
+        compact = json.loads(subprocess.check_output(command))
+        self.assertEqual(compact["signature"], ["input", "other", {"write": "out"}])
+        self.assertEqual(compact["rule"], "matmul_v1")
+        self.assertEqual(compiler.expand_rule(compact), compiler.read_contract(src))
+        self.assertNotEqual(subprocess.run([*command, "--include-root", "unused"],
+                                           capture_output=True).returncode, 0)
+
+    def test_signature_preserves_order_and_rejects_ambiguous_roles(self):
+        compiler = module("generate_contracts")
+        declaration = dict(id="example.test_step", version=1, overload="Update",
+                           signature=[{"readwrite": "state"}, "x", {"read": "bias", "optional": True},
+                                      {"read": "ids", "placement": "host"}, {"write": "out"}],
+                           rule={"file": "update_group_v2", "function": "step"},
+                           dtypes=["float32"], semantics="Update state", limits="Distinct buffers")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "update.json"
+
+            def parse(**changes):
+                path.write_text(json.dumps({**declaration, **changes}))
+                return compiler.read_contract(path)
+
+            spec = parse()
+            self.assertEqual(spec["cpp_name"], "TestStep")
+            self.assertEqual([t["name"] for t in spec["tensors"]], ["state", "x", "bias", "ids", "out"])
+            self.assertEqual(spec["rule"], dict(header="infini/ops/rules/update_group_v2.h",
+                                                symbol="infini::ops::rules::step", version=2))
+            for changes in (dict(tensors=[]), dict(elementwise="binary"), dict(signature=[]),
+                            dict(signature=[{"write": "out", "read": "x"}]),
+                            dict(signature=["x", {"write": "x"}]),
+                            dict(signature=[{"read": "x", "access": "write"}]),
+                            dict(signature=[{"write": "out", "placement": "host"}]),
+                            dict(rule="unversioned"), dict(rule="binary_broadcast"),
+                            dict(rule={"file": "../invalid_v1", "function": "run"}),
+                            dict(rule={"file": "group_v1", "function": "class"}),
+                            dict(rule={"file": "group_v1", "function": "a::run"})):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    parse(**changes)
+
     def test_dtype_probes_preserve_reference_and_never_rewrite_inputs(self):
         variants = module("dtype_variants")
         spec = {"dtypes": ["float32", "float16", "bfloat16", "int8", "uint8"],
@@ -50,7 +110,7 @@ class ContractTests(unittest.TestCase):
 
     def test_dtype_probe_preserves_scalar_precision(self):
         variants = module("dtype_variants")
-        spec = json.loads((ROOT / "contracts/arithmetic/mul_scalar.json").read_bytes())
+        spec = module("generate_contracts").read_contract(ROOT / "contracts/arithmetic/mul_scalar.json")
         case = {"name": "mul", "attributes": {"alpha": 0.1},
                 "input": {"shape": [1], "values": [3]},
                 "out": {"shape": [1], "values": [0], "expected": [0.30000001192092896]}}
@@ -95,7 +155,7 @@ class ContractTests(unittest.TestCase):
     def test_dtype_probes_keep_mixed_state_and_index_types(self):
         variants = module("dtype_variants")
         path = "quantization/per_tensor_quant_i8.json"
-        spec = json.loads((ROOT / "contracts" / path).read_text())
+        spec = module("generate_contracts").read_contract(ROOT / "contracts" / path)
         data = json.loads((ROOT / "suites" / path).read_text())
         probes = variants.additional_cases(spec, data["cases"])
         mixed = [v for v in probes if v["scale"].get("dtype", "float32") == "float32"]
@@ -108,24 +168,52 @@ class ContractTests(unittest.TestCase):
         validate = module("check_operator_catalog").check_suite
         original = {"contract": "demo", "cases": [{"name": "first", "atol": 0, "expected": [7]}]}
         validate(original, {**original, "cases": [*original["cases"], {"name": "extra"}]}, "example")
+        merged = {"contract": "successor", "cases": [], "session_cases": original["cases"]}
+        validate(original, merged, "example", migrated=True)
+        for before, migrated in ((original, True), (merged, False)):
+            with self.assertRaisesRegex(ValueError, "released case"):
+                validate(before, dict(merged, session_cases=[]), "example", migrated=migrated)
+        external = dict(original, external_driver="example.tensor")
+        dual = dict(external, component={"format": "tensor_cases"})
+        validate(external, dual, "example")
+        for changed in (dict(dual, external_driver="other.tensor"), external, original):
+            with self.assertRaisesRegex(ValueError, "released"):
+                validate(dual, changed, "example")
         for change in ({"cases": []}, {"contract": "another"},
                        {"cases": [{"name": "first", "atol": 1, "expected": [7]}]}):
             with self.assertRaisesRegex(ValueError, "released"):
                 validate(original, {**original, **change}, "example")
 
-    def test_current_interface_groups_only_matching_overloads(self):
+    def test_default_names_are_independent_of_profile_and_order(self):
         cg = module("generate_contracts")
-        root = ROOT / "contracts/arithmetic"
-        old, new = cg.load_catalog([root / "add.json", root / "add_v2.json"])
-        for catalog in ([old, new], [new, old]):
-            api = cg.current_interface(catalog)
-            self.assertIn("using AddAttrs = contracts::AddV2::Attrs;", api)
-            self.assertIn("inline void add(", api)
-            self.assertNotIn("void add_v2(", api)
-        self.assertIn("inline void add(", cg.current_interface([new]))
-        distinct = cg.current_interface([old, dict(new, overload="different.out")])
-        self.assertIn("using functional::add;", distinct)
-        self.assertIn("using functional::add_v2;", distinct)
+        root = ROOT / "contracts/activation"
+        old, new = cg.load_catalog([root / "silu_and_mul_staged_sigmoid.json", root / "silu_and_mul_staged.json"])
+        self.assertEqual(cg.current_interface([new, old]), cg.current_interface([old, new]))
+        self.assertNotIn("using functional::silu_and_mul_staged;", cg.current_interface([old]))
+        self.assertIn("using functional::silu_and_mul_staged;", cg.current_interface([new]))
+        self.assertIn("using functional::silu_and_mul_staged_sigmoid;", cg.current_interface([old]))
+        self.assertNotEqual(cg.canonical_contract(new), cg.canonical_contract(old))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "renamed.json"
+            for invalid in ({"rule_function": "another_rule"}, {"version": 1}, {"cpp_name": "a::b"}):
+                spec = dict(new, published_names={**new["published_names"], **invalid})
+                path.write_text(json.dumps(spec))
+                with self.assertRaises(ValueError):
+                    cg.read_contract(path)
+
+    def test_specializations_never_occupy_a_missing_default(self):
+        cg = module("generate_contracts")
+        specs = cg.load_catalog(sorted((ROOT / "contracts").glob("*/*.json")))
+        for spec in specs:
+            with self.subTest(key=cg.contract_key(spec)):
+                name = spec["functional_name"]
+                api = cg.current_interface([spec])
+                self.assertIn(f"using functional::{name};", api)
+                self.assertNotRegex(name, r"_v[0-9]+$")
+                self.assertNotRegex(spec["cpp_name"], r"V[0-9]+$")
+                for other in specs:
+                    if other["id"] == spec["id"] and other != spec:
+                        self.assertNotIn(f'using functional::{other["functional_name"]};', api)
 
     def test_recipe_integrity_and_standalone_data(self):
         suites = module("generate_suites")
@@ -169,8 +257,8 @@ class ContractTests(unittest.TestCase):
             for change in ({"functional_name": "FillArgs"}, {"functional_name": "FillPlan"},
                            {"functional_name": "FILL"}, {"functional_name": "ALL"},
                            {"cpp_name": "id"}, {"cpp_name": "Tensor"}, {"version": 1 << 32},
-                           {"rule": dict(json.loads(fill.read_text())["rule"], version=1 << 32)}):
-                data = dict(json.loads(fill.read_text()), id="example.other",
+                           {"rule": dict(compiler.read_contract(fill)["rule"], version=1 << 32)}):
+                data = dict(compiler.read_contract(fill), id="example.other",
                             cpp_name="Other", functional_name="other")
                 path.write_text(json.dumps(dict(data, **change)))
                 with self.subTest(change=change), self.assertRaises(ValueError):
@@ -199,7 +287,7 @@ class ContractTests(unittest.TestCase):
 
     def test_optional_first_tensor_suite_does_not_dereference_absent_value(self):
         compiler, suites = module("generate_contracts"), module("generate_suites")
-        spec = json.loads((ROOT / "contracts/attention/attention_with_kv_cache.json").read_text())
+        spec = module("generate_contracts").read_contract(ROOT / "contracts/attention/attention_with_kv_cache.json")
         suite = suites.read_suite(ROOT / "suites/attention/attention_with_kv_cache.json")
         optional = next(t for t in spec["tensors"] if t["name"] == "cache_seqlens")
         self.assertTrue(optional["optional"])
@@ -220,32 +308,32 @@ class ContractTests(unittest.TestCase):
 
     def test_published_catalog_keeps_old_contract_when_adding_a_version(self):
         generator = module("generate_contracts")
-        add = ROOT / "contracts/arithmetic/add.json"
-        add_v2 = ROOT / "contracts/arithmetic/add_v2.json"
+        base = ROOT / "contracts/activation/silu_and_mul_staged_sigmoid.json"
+        extended = ROOT / "contracts/activation/silu_and_mul_staged.json"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             previous = root / "installed"
-            generator.generate(add, previous)
+            generator.generate(base, previous)
             def generate(paths):
                 generator.generate_catalog(paths, root / "headers", [], root / "catalog.cc", previous)
 
-            generate([add, add_v2])
-            self.assertTrue((root / "headers/add.h").is_file())
-            self.assertTrue((root / "headers/add_v2.h").is_file())
+            generate([base, extended])
+            self.assertTrue((root / "headers/silu_and_mul_staged_sigmoid.h").is_file())
+            self.assertTrue((root / "headers/silu_and_mul_staged.h").is_file())
 
-            with self.assertRaisesRegex(ValueError, r"released public contract is missing: infini.add@1"):
-                generate([add_v2])
-            changed = root / "add.json"
-            spec = json.loads(add.read_text(encoding="utf-8"))
-            spec["attributes"][0]["default"] = 2.0
+            with self.assertRaisesRegex(ValueError, r"released public contract is missing: infini.silu_and_mul_staged@1"):
+                generate([extended])
+            changed = root / "silu_and_mul_staged_sigmoid.json"
+            spec = json.loads(base.read_text(encoding="utf-8"))
+            spec["semantics"] += " Changed."
             changed.write_text(json.dumps(spec), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, r"released public contract changed: infini.add@1"):
-                generate([changed, add_v2])
+            with self.assertRaisesRegex(ValueError, r"released public contract changed: infini.silu_and_mul_staged@1"):
+                generate([changed, extended])
 
     def test_generator_response_files_preserve_paths_and_output(self):
         fixtures = ROOT / "tests/fixtures/new_operator"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "外部 provider"
+            root = Path(directory) / "澶栭儴 provider"
             root.mkdir()
             fixture_names = ("mul.json", "mul_suite.json", "mul.cc")
             for name in fixture_names:
@@ -404,7 +492,7 @@ class ContractTests(unittest.TestCase):
             for mutation in (lambda d: d["tensors"][3].update(placement="host"),
                              lambda d: d["invocation"][0].update(name="top_k_first"),
                              lambda d: d["invocation"][0].update(type="Tensor")):
-                data = json.loads(contract.read_text())
+                data = contracts.read_contract(contract)
                 mutation(data)
                 invalid = output / "invalid.json"
                 invalid.write_text(json.dumps(data))
@@ -538,7 +626,7 @@ class ContractTests(unittest.TestCase):
             self.assertIn("binding_0.emplace_back(values.at(2).value())", text)
             self.assertIn("const auto& binding_1 = values.at(3).value()", text)
             for mutation in ({"list": "yes"}, {"optional": True}):
-                spec = json.loads(contract.read_text())
+                spec = contracts.read_contract(contract)
                 spec["tensors"][0].update(mutation)
                 invalid = output / "bad.json"
                 invalid.write_text(json.dumps(spec))
@@ -680,7 +768,7 @@ class ContractTests(unittest.TestCase):
             text = (output / "suite.cc").read_text()
             self.assertIn("std::optional<Tensor> bias", text)
             self.assertIn("functional::layer_norm", text)
-            bad = json.loads(contract.read_text())
+            bad = compiler.read_contract(contract)
             bad["tensors"][2]["optional"] = 1
             invalid = output / "invalid.json"
             invalid.write_text(json.dumps(bad))
@@ -706,7 +794,7 @@ class ContractTests(unittest.TestCase):
             text = (output / "mul_scalar.h").read_text()
             self.assertIn("#include <cstring>", text)
             self.assertIn("std::memcmp(&alpha, &rhs.alpha, sizeof(alpha)) == 0", text)
-            data = json.loads(contract.read_text())
+            data = compiler.read_contract(contract)
             data["attributes"][0].update(type="bool", default=False)
             bad = output / "bad.json"
             bad.write_text(json.dumps(data))
@@ -753,7 +841,7 @@ class ContractTests(unittest.TestCase):
                 "struct Args { Tensor input; Tensor weight; Tensor out; };", text
             )
             # A second name/function uses the same compiler without central edits.
-            spec = json.loads(contract.read_text())
+            spec = compiler.read_contract(contract)
             spec.update(
                 id="example.other_norm",
                 cpp_name="OtherNorm",
@@ -773,19 +861,18 @@ class ContractTests(unittest.TestCase):
                 "const Tensor& input, const Tensor& weight, const Tensor& out", second
             )
 
-    def test_binary_functional_arguments_keep_the_original_value_signature(self):
+    def test_binary_fixture_keeps_the_original_value_signature(self):
         compiler = module("generate_contracts")
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-            compiler.generate(ROOT / "contracts/arithmetic/add.json", output)
-            text = (output / "add.h").read_text()
+            compiler.generate(ROOT / "tests/fixtures/new_operator/mul.json", output)
+            text = (output / "example_mul.h").read_text()
             self.assertIn("Tensor input, Tensor other, Tensor out", text)
             self.assertNotIn("const Tensor&", text)
 
     def test_versioned_rule_references_reject_code_injection_and_invalid_domains(self):
         compiler = module("generate_contracts")
         contract = ROOT / "contracts/normalization/rms_norm.json"
-        original = contract.read_text()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.json"
             for transform in (
@@ -805,7 +892,7 @@ class ContractTests(unittest.TestCase):
                 lambda s: s["attributes"][0].update(name="rhs"),
                 lambda s: s["attributes"][0].update(name="attrs"),
             ):
-                spec = json.loads(original)
+                spec = compiler.read_contract(contract)
                 transform(spec)
                 path.write_text(json.dumps(spec))
                 with self.assertRaises(ValueError):
@@ -843,9 +930,9 @@ class ContractTests(unittest.TestCase):
                 output / "mixed-suites",
             )
             mixed = (output / "mixed.cc").read_text()
-            self.assertIn("testing::run_binary_case", mixed)
+            self.assertIn("testing::run_binary_storage_case", mixed)
             self.assertIn("testing::run_rms_norm_cpu_case", mixed)
-            self.assertIn("public_suites=2 cases=6", mixed)
+            self.assertIn("public_suites=2 cases=9", mixed)
             self.assertEqual(
                 json.loads((output / "mixed-suites/rms_norm.json").read_text()),
                 json.loads(public_suite.read_text()),
@@ -871,7 +958,7 @@ class ContractTests(unittest.TestCase):
             copy_case_count = len(json.loads(public_suite.read_text(encoding="utf-8"))["cases"])
             self.assertEqual(int((output / "nvidia_count.txt").read_text()), copy_case_count)
             self.assertIn(f"nvidia_public_suites=1 cases={copy_case_count}", text)
-            self.assertIn(f"public_suites=1 cases=2 nvidia_cases_not_run={copy_case_count}", text)
+            self.assertIn(f"public_suites=1 cases=5 nvidia_cases_not_run={copy_case_count}", text)
             self.assertEqual(
                 json.loads((output / "suites/copy.json").read_text()),
                 json.loads(public_suite.read_text()),
@@ -897,7 +984,7 @@ class ContractTests(unittest.TestCase):
 
     def test_duplicate_fields_unknown_fields_types_and_keywords(self):
         compiler = module("generate_contracts")
-        original = json.loads((ROOT / "contracts/arithmetic/add.json").read_text())
+        original = compiler.read_contract(ROOT / "contracts/arithmetic/add.json")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.json"
             text = json.dumps(original)
@@ -978,7 +1065,7 @@ class ContractTests(unittest.TestCase):
         compiler = module("generate_contracts")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            spec = json.loads((ROOT / "contracts/arithmetic/add.json").read_text())
+            spec = compiler.read_contract(ROOT / "contracts/arithmetic/add.json")
             path = root / "add.json"
             path.write_text(json.dumps(spec))
             compiler.generate(path, root / "first")
@@ -995,7 +1082,7 @@ class ContractTests(unittest.TestCase):
         compiler = module("generate_contracts")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            spec = json.loads((ROOT / "contracts/arithmetic/add.json").read_text())
+            spec = compiler.read_contract(ROOT / "contracts/arithmetic/add.json")
             spec["rule"] = "invented"
             path = root / "add.json"
             path.write_text(json.dumps(spec))

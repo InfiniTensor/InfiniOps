@@ -5,7 +5,7 @@
 #include <limits>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support mul_tensor_v1(
+INFINIOPS_INTERNAL inline Support mul_tensor(
     const Context &ctx, const Tensor &input, const Tensor &other, const Tensor &out) {
   if (ctx.device.type() == Device::Type::kCpu) {
     if (ctx.device.index() != 0 || ctx.stream)
@@ -23,7 +23,7 @@ INFINIOPS_INTERNAL inline Support mul_tensor_v1(
   return Support::Yes();
 }
 
-INFINIOPS_INTERNAL inline Support mul_scalar_v1(
+INFINIOPS_INTERNAL inline Support mul_scalar(
     const Context &ctx, const Tensor &, const Tensor &, double) {
   if (ctx.device.type() == Device::Type::kCpu) {
     if (ctx.device.index() != 0 || ctx.stream)

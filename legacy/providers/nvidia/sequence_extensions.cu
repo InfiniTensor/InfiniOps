@@ -1,11 +1,11 @@
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cuda_bf16.h>
-#include <climits>
 #include <infini/ops/compat/generated.h>
 #include <infini/ops/contracts/causal_conv1d.h>
 #include "../../../providers/nvidia/cuda/plan_metadata.h"
 #include "../../../providers/nvidia/cuda/causal_conv1d/activated.cuh"
+#include "../../../providers/common/cuda_style/causal_conv1d/domain.h"
 #include "../../../providers/nvidia/cuda/recurrent_gated_delta_rule/packed.cuh"
 
 namespace infini::ops::sdk {
@@ -25,17 +25,14 @@ struct Activated {
         return false;
     if (!Op::validate(Context(x.device()), {x, w, pool, bias, cu, read, write, out, final},
                                {}, storage)) return false;
-    for (const auto *idx : {&cu, &read, &write})
-      if (*idx && !(*idx)->IsContiguous()) return false;
-    return w.size(2) == 4 && (cu ? cu->size(0) - 1 : x.size(0)) < INT_MAX &&
-           x.size(1) <= std::size_t(INT64_MAX - 3) && x.size(2) <= 65535;
+    return bool(cuda_style::causal_conv::qualify_geometry(x, w, cu, read, write));
   }
   template <class T> static void submit(const Contract::Args &args, cudaStream_t stream) {
     using rules::state_pool_detail::pointer;
     const auto &[x, w, pool, bias, cu, read, write, silu, out, final] = args;
     nvidia_causal_conv::submit_activated<T>(
         {&x, &w, &pool, pointer(bias), pointer(cu), pointer(read), pointer(write), &out, pointer(final)},
-        cu ? cu->size(0) - 1 : x.size(0), silu, stream);
+        cuda_style::causal_conv::request_count(x, cu), silu, stream);
   }
 };
 

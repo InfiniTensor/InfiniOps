@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
@@ -9,7 +9,7 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 constexpr auto device = Device::Type::kNvidia;
 using Backend = Runtime<device>;
 
@@ -69,4 +69,4 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_add_v2, register_add)
+INFINIOPS_REGISTER_PACKAGE(register_add)

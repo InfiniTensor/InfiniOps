@@ -11,7 +11,7 @@
   "default_implementation_index": 16,
   "provider_qualification": {
     "header": "sampling/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::sampling_v1",
+    "symbol": "sampling",
     "version": 1
   },
   "overloads": [
@@ -78,7 +78,7 @@
       "canonical_attributes": {
         "top_k_first": {
           "argument": "filter_apply_order",
-          "native_conversion": "infini::ops::compat::native_qualification::sampling_filter_order_v1"
+          "native_conversion": "sampling_filter_order"
         },
         "deterministic": {
           "argument": "deterministic"
@@ -90,7 +90,7 @@
       },
       "derived_arguments": {
         "check_nan": {
-          "symbol": "infini::ops::compat::native_qualification::sampling_check_nan_v1",
+          "symbol": "sampling_check_nan",
           "inputs": [
             "logits"
           ]

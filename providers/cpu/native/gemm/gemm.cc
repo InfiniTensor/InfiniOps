@@ -63,6 +63,8 @@ void register_gemm(sdk::Registry &registry) {
   registry.add<Contract>({
       id, Contract::hash,
       [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+        if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+          return Support::No("GEMM implementation only qualifies the default reduction policy");
         if (ctx.device.type() != device || ctx.device.index() != 0 || ctx.stream)
           return Support::No("pinned CPU GEMM requires device 0 and null stream");
         if (a.a.dtype() != a.y.dtype() || a.b.dtype() != a.y.dtype())
@@ -81,4 +83,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_gemm, register_gemm)
+INFINIOPS_REGISTER_PACKAGE(register_gemm)

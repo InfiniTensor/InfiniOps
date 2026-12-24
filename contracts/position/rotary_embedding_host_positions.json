@@ -1,27 +1,13 @@
 {
   "id": "infini.rotary_embedding_host_positions",
   "version": 1,
-  "cpp_name": "RotaryEmbeddingHostPositions",
-  "functional_name": "rotary_embedding_host_positions",
   "overload": "HostPositions.InplaceQuery.InplaceKey.PackedCache",
-  "tensors": [
-    {"name": "query", "access": "readwrite"},
-    {"name": "key", "access": "readwrite"},
-    {"name": "cos_sin_cache", "access": "read"}
-  ],
+  "signature": [{"readwrite": "query"}, {"readwrite": "key"}, "cos_sin_cache"],
   "attributes": [
     {"name": "positions", "type": "std::vector<int64_t>", "default": []},
     {"name": "head_size", "type": "int64_t", "default": 128}
   ],
-  "rule": {
-    "header": "infini/ops/rules/rotary_embedding_host_positions_v1.h",
-    "symbol": "infini::ops::rules::rotary_embedding_host_positions",
-    "version": 1
-  },
   "dtypes": ["float16", "bfloat16", "float32"],
-  "devices": ["any"],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
   "semantics": "Apply full-head NeoX rotary embeddings to each query/key row using the authoritative host positions. Each row uses its own position. Reject an invalid position anywhere in the batch before writing Q or K. Products and sum or difference are computed in FP32, with a final rounding to storage precision.",
   "limits": "Q and K are contiguous [rows, heads * head_size] with a positive integral Q/K head ratio. The packed cosine-then-sine table is [positions, head_size]. The positive even head size, floating dtype and device match across all views."
 }

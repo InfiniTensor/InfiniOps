@@ -1,64 +1,19 @@
 {
   "id": "infini.ple_gate",
   "version": 1,
-  "cpp_name": "PleGate",
-  "functional_name": "ple_gate",
   "overload": "Key.Value.Hidden.Norm.out",
-  "tensors": [
-    {
-      "name": "key",
-      "access": "read"
-    },
-    {
-      "name": "value",
-      "access": "read"
-    },
-    {
-      "name": "hidden",
-      "access": "read"
-    },
-    {
-      "name": "norm_key_w",
-      "access": "read"
-    },
-    {
-      "name": "norm_query_w",
-      "access": "read"
-    },
-    {
-      "name": "norm_conv_w",
-      "access": "read"
-    },
-    {
-      "name": "gated",
-      "access": "write"
-    },
-    {
-      "name": "normed",
-      "access": "write"
-    }
+  "signature": [
+    "key",
+    "value",
+    "hidden",
+    "norm_key_w",
+    "norm_query_w",
+    "norm_conv_w",
+    {"write": "gated"},
+    {"write": "normed"}
   ],
-  "attributes": [
-    {
-      "name": "eps",
-      "type": "float",
-      "default": 1e-06
-    }
-  ],
-  "rule": {
-    "header": "infini/ops/rules/ple_gate_v1.h",
-    "symbol": "infini::ops::rules::ple_gate",
-    "version": 1
-  },
-  "dtypes": [
-    "float16",
-    "bfloat16"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}],
+  "dtypes": ["float16", "bfloat16"],
   "semantics": "Use RMS normalized key and query to compute a scaled dot product per group. Multiply value by sigmoid(sign(dot)*sqrt(max(abs(dot),1e-6))). Return this gated value and its RMS normalization, using 1+weight at each normalization.",
   "limits": "Key and hidden have equal shape [T,H]. Value width divides H. Key and value rows may be pitched. The three weights have length H."
 }

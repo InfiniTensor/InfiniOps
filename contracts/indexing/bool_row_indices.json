@@ -1,40 +1,10 @@
 {
-  "attributes": [
-    {
-      "default": false,
-      "name": "scatter",
-      "type": "bool"
-    }
-  ],
-  "cpp_name": "BoolRowIndices",
-  "devices": [
-    "any"
-  ],
-  "dtypes": [
-    "bool",
-    "int64"
-  ],
-  "functional_name": "bool_row_indices",
   "id": "infini.bool_row_indices",
-  "limits": "Nonempty vector, INT64 output vector of length n+1. n must not exceed INT64_MAX/2. Input and output are disjoint.",
-  "output_aliasing": "disjoint",
+  "version": 1,
   "overload": "Tensor.out",
-  "rule": {
-    "header": "infini/ops/rules/bool_row_indices_v1.h",
-    "symbol": "infini::ops::rules::bool_row_indices",
-    "version": 1
-  },
+  "signature": ["input", {"write": "out"}],
+  "attributes": [{"default": false, "name": "scatter", "type": "bool"}],
+  "dtypes": ["bool", "int64"],
   "semantics": "For a Bool vector of length n, out[0] is the number k of true elements. Selection mode writes their zero-based indices in order to out[1:1+k] and pads with zero. Scatter mode writes n gather indices into a table consisting of n original rows followed by k replacement rows. False rows retain their index and true rows receive n plus their zero-based rank among true rows.",
-  "strides": "nonnegative",
-  "tensors": [
-    {
-      "access": "read",
-      "name": "input"
-    },
-    {
-      "access": "write",
-      "name": "out"
-    }
-  ],
-  "version": 1
+  "limits": "Nonempty vector, INT64 output vector of length n+1. n must not exceed INT64_MAX/2. Input and output are disjoint."
 }

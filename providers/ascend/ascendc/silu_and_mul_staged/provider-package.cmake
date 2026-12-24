@@ -56,7 +56,7 @@ else()
   set(_staged_device_libs infiniops_ascend_staged_silu_device)
 endif()
 infiniops_add_provider_package(NAME ascend_ascendc_silu_and_mul_staged ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  LANGUAGES CXX SOURCES staged.cc REQUIRES_CONTRACTS activation/silu_and_mul_staged_v2
+  LANGUAGES CXX SOURCES staged.cc REQUIRES_CONTRACTS activation/silu_and_mul_staged
   INCLUDE_DIRS "${_staged_include}" "${INFINIOPS_ASCEND_STAGED_SILU_CANN}/include"
   LINK_LIBRARIES ${_staged_device_libs} ${CMAKE_DL_LIBS} ${_staged_libraries})
 if(INFINIOPS_ASCEND_STAGED_SILU_CANN91_PREVIEW)

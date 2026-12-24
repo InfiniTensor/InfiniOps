@@ -88,4 +88,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_div_tensor, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

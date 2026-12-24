@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "attention/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::flash_attn_varlen_func_v1",
+    "symbol": "flash_attn_varlen_func",
     "version": 1,
     "check_native_support": true
   },
@@ -163,31 +163,31 @@
       },
       "derived_arguments": {
         "dropout_p": {
-          "symbol": "infini::ops::compat::native_qualification::attention_zero_v1",
+          "symbol": "attention_zero",
           "inputs": [
             "q"
           ]
         },
         "softcap": {
-          "symbol": "infini::ops::compat::native_qualification::attention_zero_v1",
+          "symbol": "attention_zero",
           "inputs": [
             "q"
           ]
         },
         "deterministic": {
-          "symbol": "infini::ops::compat::native_qualification::attention_false_v1",
+          "symbol": "attention_false",
           "inputs": [
             "q"
           ]
         },
         "return_attn_probs": {
-          "symbol": "infini::ops::compat::native_qualification::attention_has_lse_v1",
+          "symbol": "attention_has_lse",
           "inputs": [
             "softmax_lse"
           ]
         },
         "s_dmask": {
-          "symbol": "infini::ops::compat::native_qualification::attention_empty_mask_v1",
+          "symbol": "attention_empty_mask",
           "inputs": [
             "q",
             "softmax_lse"

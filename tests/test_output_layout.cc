@@ -1,12 +1,6 @@
 #include <infini/ops/contracts/add.h>
 #include <infini/ops/detail/output_layout.h>
 #include <infini/ops/rules/row_views_v1.h>
-// Exercise the real factory in a local Registry without publishing a second
-// registration anchor that could preempt the installed product's symbol.
-#undef INFINIOPS_REGISTER_PROVIDER
-#define INFINIOPS_REGISTER_PROVIDER(name, factory)
-#include "../providers/cpu/add.cc"
-
 #include <iostream>
 #include <random>
 #include <set>
@@ -83,8 +77,8 @@ int main() {
 
   // Run the real provider through the real generated public contract and Plan.
   Context context(Device(Device::Type::kCpu));
-  sdk::Registry registry; registry.add(cpu_add()); registry.freeze();
-  float a[6] = {1,2,3,4,5,6}, b[3] = {10,20,30};
+  const auto &registry = sdk::global_registry();
+  float a[7] = {1,2,3,4,5,6}, b[3] = {10,20,30};
   std::vector<float> storage(10, -99), rebound(10, -77);
   auto input = view(a, {2,3}, {3,1});
   auto other = view(b, {3}, {1});
@@ -103,6 +97,8 @@ int main() {
   require(!Contract::validate(context, {input, other, collision}, {}, true));
   auto negative = view(storage.data()+1, {2,3}, {3,-1});
   require(!Contract::validate(context, {input, other, negative}, {}, true));
-  require(!Contract::validate(context, {input, other, input}, {}, true));
+  require(Contract::validate(context, {input, other, input}, {}, true).supported);
+  auto partial = view(a + 1, {2,3}, {3,1});
+  require(!Contract::validate(context, {input, other, partial}, {}, true));
   std::cout << "OUTPUT_LAYOUT_AND_REAL_ADD_PASSED trials=1200\n";
 }

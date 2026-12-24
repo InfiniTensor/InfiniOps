@@ -3,7 +3,7 @@
 #include "../../../../providers/cpu/native/common/dense_view.h"
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support row_l2_normalize_v1(
+INFINIOPS_INTERNAL inline Support row_l2_normalize(
     const Context &context, const Tensor &input, const Tensor &out, double) {
   if (context.device.type() != Device::Type::kCpu || context.device.index() != 0 ||
       context.stream)

@@ -5,7 +5,7 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::MaxPool2d;
+using Op = contracts::MaxPool2d;
 
 struct Window {
   std::int64_t first, end;
@@ -20,13 +20,14 @@ Window window(std::int64_t index, std::int64_t input, std::int64_t kernel,
   return {clipped_start, end};
 }
 
-class CpuMaxPool2d final : public sdk::Implementation<Contract> {
-public:
+struct Impl final : sdk::Implementation<Op> {
+  static constexpr sdk::source::Fixed registration{"builtin.cpu.max_pool2d.f32", Device::Type::kCpu};
+
   static Support supports(const Context &, const Args &args, const Attrs &) {
     return args.out.dtype() == DataType::kFloat32 ? Support::Yes()
         : Support::No("CPU MaxPool2d requires FP32 storage");
   }
-  void execute(const Context &, const Contract::Args &args, const Contract::Attrs &attrs) override {
+  void execute(const Context &, const Args &args, const Attrs &attrs) override {
     const auto &input = args.input;
     const auto &out = args.out;
     const auto *source = static_cast<const float *>(input.data());
@@ -62,12 +63,6 @@ public:
     }
   }
 };
-
-constexpr sdk::detail::FixedProviderCatalog catalog{std::array{
-    sdk::detail::FixedProviderDescriptor::describe<Contract, sdk::source::bind_fixed<CpuMaxPool2d>>(
-        "builtin.cpu.max_pool2d.f32", Device::Type::kCpu)}};
-
-auto cpu_max_pool2d() { return sdk::detail::LinkedProvider::from<catalog>(); }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER(cpu_native_max_pool2d, cpu_max_pool2d)
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)

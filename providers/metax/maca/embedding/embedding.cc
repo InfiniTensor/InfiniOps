@@ -46,4 +46,4 @@ void register_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_embedding, register_embedding)
+INFINIOPS_REGISTER_PACKAGE(register_embedding)

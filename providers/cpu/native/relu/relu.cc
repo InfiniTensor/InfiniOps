@@ -89,4 +89,4 @@ void register_relu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_relu, register_relu)
+INFINIOPS_REGISTER_PACKAGE(register_relu)

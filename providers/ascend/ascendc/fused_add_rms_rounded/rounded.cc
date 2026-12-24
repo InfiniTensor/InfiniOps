@@ -47,4 +47,4 @@ void install(sdk::Registry& registry) {
         return std::make_unique<Rounded>(ctx);},device});
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_native_rounded,install)
+INFINIOPS_REGISTER_PACKAGE(install)

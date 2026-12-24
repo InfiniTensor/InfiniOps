@@ -81,4 +81,4 @@ void register_moe_topk(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_moe_topk, register_moe_topk)
+INFINIOPS_REGISTER_PACKAGE(register_moe_topk)

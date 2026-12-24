@@ -1,47 +1,14 @@
 {
-  "attributes": [
-    {
-      "default": 1.0,
-      "equality": "representation",
-      "name": "beta",
-      "type": "double"
-    },
-    {
-      "default": 20.0,
-      "equality": "representation",
-      "name": "threshold",
-      "type": "double"
-    }
-  ],
-  "cpp_name": "Softplus",
-  "devices": [
-    "any"
-  ],
-  "dtypes": [
-    "float32",
-    "bfloat16"
-  ],
-  "functional_name": "softplus",
   "id": "infini.softplus",
-  "limits": "Matching shapes and dtypes. Output disjoint from inputs. Positive beta and finite parameters required in FP32. Extreme thresholds permit overflow of the exponential.",
-  "output_aliasing": "disjoint",
+  "version": 1,
   "overload": "Tensor.out",
-  "rule": {
-    "header": "infini/ops/rules/gate_training_v1.h",
-    "symbol": "infini::ops::rules::softplus",
-    "version": 1
-  },
-  "semantics": "Return x if z=beta*x exceeds threshold, otherwise log1p(exp(z))/beta. Intermediates are FP32 including rounding of attributes.",
-  "strides": "nonnegative",
-  "tensors": [
-    {
-      "access": "read",
-      "name": "input"
-    },
-    {
-      "access": "write",
-      "name": "out"
-    }
+  "signature": ["input", {"write": "out"}],
+  "attributes": [
+    {"default": 1.0, "equality": "representation", "name": "beta", "type": "double"},
+    {"default": 20.0, "equality": "representation", "name": "threshold", "type": "double"}
   ],
-  "version": 1
+  "rule": {"file": "gate_training_v1", "function": "softplus"},
+  "dtypes": ["float32", "bfloat16"],
+  "semantics": "Return x if z=beta*x exceeds threshold, otherwise log1p(exp(z))/beta. Intermediates are FP32 including rounding of attributes.",
+  "limits": "Matching shapes and dtypes. Output disjoint from inputs. Positive beta and finite parameters required in FP32. Extreme thresholds permit overflow of the exponential."
 }

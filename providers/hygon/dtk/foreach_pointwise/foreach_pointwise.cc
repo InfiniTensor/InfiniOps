@@ -197,4 +197,4 @@ void register_foreach(sdk::Registry& registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_foreach_pointwise, register_foreach)
+INFINIOPS_REGISTER_PACKAGE(register_foreach)

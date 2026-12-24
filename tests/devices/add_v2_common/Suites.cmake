@@ -1,10 +1,10 @@
-function(infiniops_attach_add_v2_cases target)
+function(infiniops_attach_add_cases target)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
-  set(INFINIOPS_VALIDATION_SUITE "${InfiniOps_SUITE_DIR}/add_v2.json" CACHE FILEPATH
-    "Shared AddV2 cases used by all SDKs in the comparison")
+  set(INFINIOPS_VALIDATION_SUITE "${InfiniOps_SUITE_DIR}/add.json" CACHE FILEPATH
+    "Shared Add cases used by all SDKs in the comparison")
   set(_suite "${INFINIOPS_VALIDATION_SUITE}")
   if(NOT EXISTS "${_suite}" OR IS_DIRECTORY "${_suite}")
-    message(FATAL_ERROR "Missing shared AddV2 suite: ${_suite}")
+    message(FATAL_ERROR "Missing shared Add suite: ${_suite}")
   endif()
   set(_cases "${CMAKE_CURRENT_BINARY_DIR}/cases.inc")
   get_filename_component(_tools "${InfiniOps_PROVIDER_ASSEMBLER}" DIRECTORY)

@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/attention_with_kv_cache.h>
 #include <infini/ops/contracts/flash_attn_varlen_func.h>
 
+#include "flash_limits.h"
 #include "submission.h"
 
 #include <cmath>
@@ -19,12 +20,6 @@ bool reduced(DataType dtype) {
 
 bool supported_scale(std::optional<double> scale) {
   return !scale || std::abs(*scale) <= std::numeric_limits<float>::max();
-}
-
-bool supported_window(const std::vector<std::int64_t> &window) {
-  return window.size() == 2 &&
-         ((window[0] == -1 && window[1] == -1) ||
-          (window[0] >= 0 && window[0] <= std::numeric_limits<int>::max() - 127 && window[1] == 0));
 }
 
 Support qualify_varlen(const Context &ctx, const Varlen::Args &a, const Varlen::Attrs &attrs) {
@@ -46,9 +41,9 @@ Support qualify_varlen(const Context &ctx, const Varlen::Args &a, const Varlen::
 Support qualify_kv(const Context &, const Kv::Args &a, const Kv::Attrs &attrs) {
   if (a.k || a.v || a.rotary_cos || a.rotary_sin || a.cache_batch_idx || a.cache_leftpad ||
       a.alibi_slopes || a.softmax_lse || !reduced(a.q.dtype()) ||
-      !supported_scale(attrs.softmax_scale) || !supported_window(attrs.window_size) ||
-      attrs.softcap != 0.0 || attrs.num_splits > 128 ||
-      attrs.logical_kv_upper_bound > std::numeric_limits<int>::max() - 127 ||
+      !supported_scale(attrs.softmax_scale) ||
+      !supported_kv_options(attrs.window_size, attrs.softcap, attrs.num_splits) ||
+      attrs.logical_kv_upper_bound > kMaxLength ||
       (a.block_table && (!a.block_table->IsContiguous() || a.k_cache.size(1) % 256)) ||
       !KvSubmission::supports_layout(a.q, a.k_cache, a.v_cache, a.cache_seqlens, a.block_table, a.out))
     return Support::No("FlashAttention KV requires SM80+, reduced precision and the pinned read-only cache layout");
@@ -117,4 +112,4 @@ void register_flash(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_flashattention_attention, register_flash)
+INFINIOPS_REGISTER_PACKAGE(register_flash)

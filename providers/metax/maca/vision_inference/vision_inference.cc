@@ -85,4 +85,4 @@ void reg(sdk::Registry&r){
    [](const Context&,const auto&,const auto&){return std::make_unique<AvgPool>();});
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_vision_inference,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

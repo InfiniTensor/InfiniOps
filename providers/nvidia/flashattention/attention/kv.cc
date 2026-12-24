@@ -7,6 +7,7 @@
 
 #include "flash_common.h"
 #include "flash_head_dim.h"
+#include "flash_limits.h"
 #include "flash_workspace.h"
 #include "infini_flash_cuda.h"
 #include "num_splits.h"
@@ -53,7 +54,7 @@ bool KvSubmission::supports_layout(const Tensor &q, const Tensor &k, const Tenso
   if ((lengths && !plain_layout(*lengths, 1)) ||
       (blocks &&
        (!plain_layout(*blocks, 2) ||
-        blocks->size(1) > (std::numeric_limits<int>::max() - 127) / k.size(1))))
+        blocks->size(1) > kMaxLength / k.size(1))))
     return false;
   return supports_device(q.device());
 }
@@ -112,8 +113,8 @@ void KvSubmission::prepare(const Tensor &q, const Tensor &cache, const Tensor &v
   p.v_batch_stride = value_cache.stride(0);
   p.v_row_stride = value_cache.stride(1);
   p.v_head_stride = value_cache.stride(2);
-  p.seqlen_q_rounded = ((p.seqlen_q + 127) / 128) * 128;
-  p.seqlen_k_rounded = ((p.seqlen_k + 127) / 128) * 128;
+  p.seqlen_q_rounded = rounded_length(p.seqlen_q);
+  p.seqlen_k_rounded = rounded_length(p.seqlen_k);
   // Finite right-zero masking is causal via the local kernel, not the global
   // causal specialization. Keep the real single-token query geometry.
   p.is_causal = !finite_window && causal && q.size(1) != 1;

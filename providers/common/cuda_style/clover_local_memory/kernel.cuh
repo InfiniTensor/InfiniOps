@@ -176,7 +176,7 @@ __global__ void __launch_bounds__(
   __shared__ float norm_k[kMaxRows];
   __shared__ int8_t valid_s[kMaxRows];
 
-  const int v0 = static_cast<int>(blockIdx.x) * kTileV;
+  const int value_tile_start = static_cast<int>(blockIdx.x) * kTileV;
   const int row_tiles = (block_size + kRowsPerBlock - 1) / kRowsPerBlock;
   const int request = static_cast<int>(blockIdx.y) / row_tiles;
   const int row_tile = static_cast<int>(blockIdx.y) % row_tiles;
@@ -199,7 +199,7 @@ __global__ void __launch_bounds__(
     for (int i = tid; i < rows * kTileV; i += kWarps * kWarpLanes)
       head_out[static_cast<int64_t>(row_tile * kRowsPerBlock + i / kTileV) *
                    out_t_stride +
-               static_cast<int64_t>(v0 + i % kTileV) * out_v_stride] = Data(0);
+               static_cast<int64_t>(value_tile_start + i % kTileV) * out_v_stride] = Data(0);
     return;
   }
   const int64_t safe_slot = cache_index;
@@ -235,7 +235,7 @@ __global__ void __launch_bounds__(
     if (j < block_size && valid[row_base + j]) {
       const Data* src = v + (row_base + j) * v_stride_t +
                         value_head * v_stride_h +
-                        static_cast<int64_t>(v0 + 2 * lane) * v_stride_v;
+                        static_cast<int64_t>(value_tile_start + 2 * lane) * v_stride_v;
       value = Float2{Caster<kDevice>::template Cast<float>(src[0]),
                      Caster<kDevice>::template Cast<float>(
                          src[static_cast<int64_t>(1) * v_stride_v])};
@@ -308,7 +308,7 @@ __global__ void __launch_bounds__(
       const int c = (tid % (kHalf / 4)) * 4;
       const float* col0 =
           state + safe_slot * state_slot_stride + value_head * state_h_stride +
-          static_cast<int64_t>(v0 + 2 * pair) * state_v_stride +
+          static_cast<int64_t>(value_tile_start + 2 * pair) * state_v_stride +
           static_cast<int64_t>(half * kHalf + c) * state_k_stride;
       const float* col1 = col0 + state_v_stride;
       float* dst = st_s + pair * kPairStride + 2 * c;
@@ -388,7 +388,7 @@ __global__ void __launch_bounds__(
                  (history_1[0] + history_1[1]) * gain + local[1])
            : Data(0)};
   Data* const dst = head_out + static_cast<int64_t>(row) * out_t_stride +
-                    static_cast<int64_t>(v0 + 2 * lane) * out_v_stride;
+                    static_cast<int64_t>(value_tile_start + 2 * lane) * out_v_stride;
   if (out_v_stride == 1 && (reinterpret_cast<uintptr_t>(dst) & 3) == 0) {
     // Adjacent columns: one 32-bit store for the coalesced pair.
     *reinterpret_cast<uint32_t*>(dst) =

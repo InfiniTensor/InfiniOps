@@ -17,4 +17,4 @@ void register_clover_block_conv1d(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_clover_block_conv1d, register_clover_block_conv1d)
+INFINIOPS_REGISTER_PACKAGE(register_clover_block_conv1d)

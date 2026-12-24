@@ -1,55 +1,10 @@
 {
   "id": "infini.moe_append_shared_route",
   "version": 1,
-  "cpp_name": "MoeAppendSharedRoute",
-  "functional_name": "moe_append_shared_route",
   "overload": "Routes.Shared.out",
-  "tensors": [
-    {
-      "name": "topk_weights",
-      "access": "read"
-    },
-    {
-      "name": "topk_ids",
-      "access": "read"
-    },
-    {
-      "name": "shared_weight",
-      "access": "read"
-    },
-    {
-      "name": "out_weights",
-      "access": "write"
-    },
-    {
-      "name": "out_ids",
-      "access": "write"
-    }
-  ],
-  "attributes": [
-    {
-      "name": "shared_expert",
-      "type": "int64_t",
-      "default": 0
-    }
-  ],
-  "rule": {
-    "header": "infini/ops/rules/moe_append_shared_route_v1.h",
-    "symbol": "infini::ops::rules::moe_append_shared_route",
-    "version": 1
-  },
-  "dtypes": [
-    "float16",
-    "bfloat16",
-    "float32",
-    "int32",
-    "int64"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
+  "signature": ["topk_weights", "topk_ids", "shared_weight", {"write": "out_weights"}, {"write": "out_ids"}],
+  "attributes": [{"name": "shared_expert", "type": "int64_t", "default": 0}],
+  "dtypes": ["float16", "bfloat16", "float32", "int32", "int64"],
   "semantics": "Append one shared expert to each row of top-k routes. A negative shared_expert encodes -(id+1) and selects a sigmoid on the supplied logit. Otherwise copy the shared weight as given.",
   "limits": "Contiguous FP32 weights and I32/I64 IDs [T,K], one floating point shared value per token. Outputs [T,K+1]."
 }

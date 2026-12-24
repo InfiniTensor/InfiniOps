@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/silu_and_mul_staged_v2.h>
+#include <infini/ops/contracts/silu_and_mul_staged.h>
 #include "../stream_context.h"
 #include <common/maca_fp16.h>
 #include <common/maca_bfloat16.h>
@@ -11,7 +11,7 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::SiluAndMulStagedV2;
+using Contract = contracts::SiluAndMulStaged;
 constexpr auto device = Device::Type::kMetax;
 
 template<class T> __device__ float as_float(T value);
@@ -99,4 +99,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_silu_and_mul_staged, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

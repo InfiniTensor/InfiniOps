@@ -92,4 +92,4 @@ void register_providers(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_integer_pointwise, register_providers)
+INFINIOPS_REGISTER_PACKAGE(register_providers)

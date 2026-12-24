@@ -17,7 +17,7 @@ INFINIOPS_INTERNAL inline Support nvidia_disjoint_unary(
   return Support::Yes();
 }
 
-INFINIOPS_INTERNAL inline Support gelu_v1(
+INFINIOPS_INTERNAL inline Support gelu(
     const Context &context, const Tensor &input, const Tensor &out, bool) {
   return nvidia_disjoint_unary(context, input, out);
 }
@@ -26,7 +26,7 @@ INFINIOPS_INTERNAL inline std::string gelu_legacy_mode(bool tanh_approximation) 
   return tanh_approximation ? "tanh" : "none";
 }
 
-INFINIOPS_INTERNAL inline Support quick_gelu_v1(
+INFINIOPS_INTERNAL inline Support quick_gelu(
     const Context &context, const Tensor &, const Tensor &) {
   return context.device.type() == Device::Type::kNvidia
              ? Support::Yes()

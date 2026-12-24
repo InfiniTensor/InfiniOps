@@ -1,8 +1,7 @@
 #include "../../common/direct_registration.h"
 
+#include "../../../providers/common/cuda_style/causal_conv1d/domain.h"
 #include "../../../providers/nvidia/cuda/causal_conv1d/submission.h"
-
-#include <limits>
 
 namespace infini::ops {
 namespace {
@@ -16,12 +15,13 @@ public:
                      final_state_indices, out, final_conv_state) {
     if (device_.type() != Device::Type::kNvidia)
       throw std::invalid_argument("causal conv requires NVIDIA");
-    if (weight.size(2) != 4 || conv_state.size(2) != 3)
+    if (weight.size(2) != cuda_style::causal_conv::kHistory + 1 ||
+        conv_state.size(2) != cuda_style::causal_conv::kHistory)
       throw std::invalid_argument("NVIDIA causal conv kernel requires K4 and state_len3");
-    if (tokens_ > std::size_t(std::numeric_limits<std::int64_t>::max() - 3))
+    if (!cuda_style::causal_conv::history_fits(tokens_))
       throw std::overflow_error("NVIDIA causal conv history index exceeds int64");
     nvidia_causal_conv::check_device(device_.index());
-    if (requests_ >= std::size_t(std::numeric_limits<int>::max()) || channels_ > 65535)
+    if (!cuda_style::causal_conv::grid_fits(requests_, channels_))
       throw std::invalid_argument("causal conv request/channel launch extent unsupported");
     nvidia_causal_conv::Views views{};
     for (std::size_t i = 0; i < metadata_.size(); ++i)

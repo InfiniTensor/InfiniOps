@@ -1,0 +1,17 @@
+{
+  "id": "infini.attention_with_kv_cache",
+  "version": 2,
+  "overload": "Paged.Causal.IndependentWidths.out",
+  "cpp_name": "PagedCausalDecode",
+  "functional_name": "paged_causal_decode",
+  "signature": ["q", "k_cache", "v_cache", "cache_seqlens", "block_table", {"write": "out"}],
+  "attributes": [
+    {"name": "logical_kv_upper_bound", "type": "int64_t", "default": 0},
+    {"name": "softmax_scale", "type": "std::optional<double>", "default": null}
+  ],
+  "rule": {"file": "paged_attention_v2", "function": "paged_decode"},
+  "dtypes": ["float16", "bfloat16", "float32", "int32"],
+  "semantics": "Read-only grouped-query attention softmax(Q @ K.T * scale) @ V over paged keys and values. Causal rows align to the bottom right. An empty visible row returns zero. Scale defaults to 1/sqrt(Dk). No KV append, rotary or auxiliary outputs.",
+  "limits": "Q=(batch,1,Hq,Dk), out=(batch,1,Hq,Dv). Device int32 cache_seqlens=(batch) includes the query. Lengths fit any positive logical_kv_upper_bound. K=(P,B,Hkv,Dk), V=(P,B,Hkv,Dv), int32 page table=(batch,logical_pages). All dimensions positive. Hq is a multiple of Hkv. Nonnegative sequence lengths fit logical_pages*B and referenced page IDs belong to [0,P). These live device data preconditions are not scanned in prepare. Output is injective and disjoint from all reads.",
+  "published_names": {"cpp_name": "FlashAttnWithKvcacheV2", "functional_name": "attention_with_kv_cache_v2"}
+}

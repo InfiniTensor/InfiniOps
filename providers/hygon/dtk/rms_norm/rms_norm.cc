@@ -74,4 +74,4 @@ void submit_rms_norm(const RmsNormNativeLayout &layout, const Context &context,
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_rms_norm, register_rms_norm)
+INFINIOPS_REGISTER_PACKAGE(register_rms_norm)

@@ -30,4 +30,4 @@ void register_delta(sdk::Registry &r) {
 }
 } // namespace
 } // namespace infini::ops::hygon_delta
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_hip_gated_delta, infini::ops::hygon_delta::register_delta)
+INFINIOPS_REGISTER_PACKAGE(infini::ops::hygon_delta::register_delta)

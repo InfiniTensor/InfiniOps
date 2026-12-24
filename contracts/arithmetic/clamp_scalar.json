@@ -1,46 +1,13 @@
 {
-  "attributes": [
-    {
-      "default": 0.0,
-      "equality": "representation",
-      "name": "lower",
-      "type": "double"
-    },
-    {
-      "default": 0.0,
-      "equality": "representation",
-      "name": "upper",
-      "type": "double"
-    }
-  ],
-  "cpp_name": "ClampScalar",
-  "devices": [
-    "any"
-  ],
-  "dtypes": [
-    "float32"
-  ],
-  "functional_name": "clamp_scalar",
   "id": "infini.clamp_scalar",
-  "limits": "Same-shaped disjoint input and output tensors.",
-  "output_aliasing": "disjoint",
+  "version": 1,
   "overload": "Tensor.Scalars.out",
-  "rule": {
-    "header": "infini/ops/rules/clamp_scalar_v1.h",
-    "symbol": "infini::ops::rules::clamp_scalar",
-    "version": 1
-  },
-  "semantics": "Clamp to lower then upper after rounding bounds to FP32. NaN inputs propagate. Bounds cannot be NaN. Inverted bounds return upper for every non-NaN.",
-  "strides": "nonnegative",
-  "tensors": [
-    {
-      "access": "read",
-      "name": "input"
-    },
-    {
-      "access": "write",
-      "name": "out"
-    }
+  "signature": ["input", {"write": "out"}],
+  "attributes": [
+    {"default": 0.0, "equality": "representation", "name": "lower", "type": "double"},
+    {"default": 0.0, "equality": "representation", "name": "upper", "type": "double"}
   ],
-  "version": 1
+  "dtypes": ["float32"],
+  "semantics": "Clamp to lower then upper after rounding bounds to FP32. NaN inputs propagate. Bounds cannot be NaN. Inverted bounds return upper for every non-NaN.",
+  "limits": "Same-shaped disjoint input and output tensors."
 }

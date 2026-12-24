@@ -1,0 +1,50 @@
+[
+  {
+    "target": "infini.add@2:Tensor.Tensor.alpha.out",
+    "sha256": "21b7741edbd05c3f0853ba3343c656b7eff740a738b6946505190e31eb97c832",
+    "predecessors": [
+      "eb6aabdcd52c49377f7a1b4a9e460a9fe43aafa97d16b6d6c6a9f86a067d8182",
+      "e9c7fd5031a430203f9fc4bbe329d889f5ef44b99fef556fcb474e3528b6833f"
+    ]
+  },
+  {
+    "target": "infini.argmax@1:Tensor.out",
+    "sha256": "1b0162856005bfb296b78360305fb1a65c96a152e5142c8ab6049adcfe9de372",
+    "predecessors": [
+      "d6562349d28c4cd212b5934666e2b0ebe46337bcf6265f19bd3633d0f58fdec9",
+      "e41b6919fb4dd94f7b4ff851f834435e140dfa1b43b7d5731adc044e0380bc71"
+    ]
+  },
+  {
+    "target": "infini.gemm@1:Matrix.Matrix.out",
+    "sha256": "8281764ecfc35dc7dc9c951837e169239a64cec63a8525e67aae2c5888479719",
+    "predecessors": [
+      "bb690a482de214e8bb66a08f460c7ba8a0f42fd528b57ea4b62da8774852da08",
+      "8b932e67b2e55319b92885aa54376707e8d1b5425081c88c77c4aa4052c818d5"
+    ],
+    "projection": {
+      "before": "3dac59481b1a9a7050e8bc53149be2af16cf7fe3be864494ee6b4e8de0a0d732",
+      "after": "8158313c2659c6325c9e60f3af38705f21716c669a229dc0794fa0128346d661"
+    }
+  },
+  {
+    "target": "infini.softmax@1:Tensor.out",
+    "sha256": "644b0cfc77a70281f46fdcb956fd651b5695bc8d032d3ba648686460cf29fb5c",
+    "predecessors": [
+      "fbe64be85dfda6ec8bed2efd176e53662b09cfcfb9281d6e2bc3abee1bb45f98",
+      "414a9f9615c69e0c0bf74072fe4096548de7aa0f9d7097b959ae57a510b150d0"
+    ]
+  },
+  {
+    "target": "infini.batch_norm_backward@1:NCHW.SavedStats.OptionalOutputs",
+    "sha256": "d84fa0a3ebd80f3b0fc826a973a6f6fa7d47756be99e3a04c4b4b3a78744e899",
+    "predecessors": [
+      "fa10b450df13b9efd53bb5c24724a9326cfd4d70d100063d235f06bf973dcc8f",
+      "d827e3764dcfb3c8eff7f11a6bbaaa818eebaff6c2adc34f560caefcf7c3d4fd"
+    ],
+    "session_migrations": ["all_normalization_gradients"],
+    "case_names": {
+      "all_normalization_gradients": "all_normalization_gradients_explicit_epsilon"
+    }
+  }
+]

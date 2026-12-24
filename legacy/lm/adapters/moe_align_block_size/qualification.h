@@ -3,7 +3,7 @@
 #include <infini/ops/rules/moe_align_block_size_v1.h>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support moe_align_block_size_v1(
+INFINIOPS_INTERNAL inline Support moe_align_block_size(
     const Context &context, const Tensor &topk_ids, const std::optional<Tensor> &expert_map,
     const Tensor &sorted_token_ids, const Tensor &experts_ids, const Tensor &num_tokens_post_pad,
     int64_t num_experts, int64_t block_size) {

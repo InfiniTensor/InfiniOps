@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "triangular/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::triangular_v1",
+    "symbol": "triangular",
     "version": 1
   },
   "overloads": [

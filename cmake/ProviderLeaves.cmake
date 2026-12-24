@@ -1,7 +1,7 @@
 # A toolchain owns one tree. Each <family>/<contract>/<implementation> source
 # produces an independent package using the ordinary object/lock machinery.
 # Frozen exceptions for packages moved into a tree. Only these original
-# units retain their package identity and registration protocol. Never infer
+# units retain their package identity and selection policy. Never infer
 # an alias from the lowest implementation number or from a directory glob.
 function(_infiniops_read_compat tree out)
   set(_file "${tree}/compat.txt")
@@ -21,16 +21,20 @@ function(_infiniops_read_compat tree out)
   set(${out} "${_entries}" PARENT_SCOPE)
 endfunction()
 
-function(infiniops_mark_implementation target source contract device)
+function(_infiniops_record_implementation target source contract device)
   get_filename_component(_absolute "${source}" ABSOLUTE)
   get_target_property(_sources "${target}" INFINIOPS_PROVIDER_SOURCES)
   get_target_property(_contracts "${target}" INFINIOPS_REQUIRED_CONTRACTS)
   if(NOT _absolute IN_LIST _sources OR NOT contract IN_LIST _contracts)
     message(FATAL_ERROR "Implementation does not belong to ${target}: ${source} (${contract})")
   endif()
-  set_property(TARGET "${target}" PROPERTY INFINIOPS_SOURCE_DEVICE "${device}")
   set_property(TARGET "${target}" APPEND PROPERTY INFINIOPS_IMPLEMENTATIONS
     --implementation "${_absolute}" "${contract}" "${device}")
+endfunction()
+
+function(infiniops_mark_implementation target source contract device)
+  _infiniops_record_implementation("${target}" "${source}" "${contract}" "${device}")
+  set_property(TARGET "${target}" PROPERTY INFINIOPS_SOURCE_DEVICE "${device}")
   set_property(TARGET "${target}" APPEND PROPERTY INFINIOPS_REQUIRED_TEST_SUITES
     "${device}=${contract}")
 endfunction()
@@ -40,6 +44,13 @@ function(_infiniops_implementation_args out index)
   foreach(_pkg IN LISTS ARGN)
     get_property(_items TARGET "${_pkg}" PROPERTY INFINIOPS_IMPLEMENTATIONS)
     list(APPEND _leaves ${_items})
+    get_property(_id TARGET "${_pkg}" PROPERTY INFINIOPS_PACKAGE_ID)
+    get_property(_sources TARGET "${_pkg}" PROPERTY INFINIOPS_PROVIDER_SOURCES)
+    if(NOT "${_id}" STREQUAL "")
+      foreach(_source IN LISTS _sources)
+        list(APPEND _leaves --package-source "${_source}" "${_id}")
+      endforeach()
+    endif()
   endforeach()
   if("--implementation" IN_LIST _leaves)
     list(APPEND _leaves --index "${index}")
@@ -122,18 +133,22 @@ function(_infiniops_create_implementation_tree local_key)
     if(TREE_COMPILE_OPTIONS)
       target_compile_options(infiniops_package_${_name} PRIVATE ${TREE_COMPILE_OPTIONS})
     endif()
+    set(_target "infiniops_package_${_name}")
+    target_compile_definitions(${_target} PRIVATE "INFINIOPS_LEAF_ANCHOR=leaf_${_name}")
+    set_property(TARGET ${_target} APPEND PROPERTY INFINIOPS_IMPLEMENTATIONS
+      --leaf-anchor "${_file}" "leaf_${_name}")
     if(_member IN_LIST _preserved)
-      set_property(TARGET infiniops_package_${_name} APPEND PROPERTY INFINIOPS_IMPLEMENTATIONS
+      # Preserve published test and tuning policies. Auto-discovery is for new leaves.
+      _infiniops_record_implementation(${_target} "${_file}" "${_contract}" "${TREE_DEVICE}")
+      target_compile_definitions(${_target} PRIVATE INFINIOPS_PRESERVED_LEAF=1)
+      set_property(TARGET ${_target} APPEND PROPERTY INFINIOPS_IMPLEMENTATIONS
         --package-anchor "${_file}" "${_name}")
     else()
-      infiniops_mark_implementation(infiniops_package_${_name} "${_file}" "${_contract}" "${TREE_DEVICE}")
+      infiniops_mark_implementation(${_target} "${_file}" "${_contract}" "${TREE_DEVICE}")
       get_filename_component(_stem "${_member}" NAME_WE)
       string(REPLACE "/" "." _family_op "${_contract}")
       set(_provider_id "${TREE_NAME}.${TREE_DEVICE}.${_family_op}.${_stem}")
-      target_compile_definitions(infiniops_package_${_name} PRIVATE
-        "INFINIOPS_LEAF_ANCHOR=leaf_${_name}" "INFINIOPS_LEAF_ID=\"${_provider_id}\"")
-      set_property(TARGET infiniops_package_${_name} APPEND PROPERTY INFINIOPS_IMPLEMENTATIONS
-        --leaf-anchor "${_file}" "leaf_${_name}")
+      target_compile_definitions(${_target} PRIVATE "INFINIOPS_LEAF_ID=\"${_provider_id}\"")
     endif()
   endforeach()
   if(local_key)

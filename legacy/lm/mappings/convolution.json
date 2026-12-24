@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "spatial/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::convolution_v1",
+    "symbol": "convolution",
     "version": 1,
     "check_native_support": true
   },
@@ -91,13 +91,13 @@
       },
       "derived_arguments": {
         "transposed": {
-          "symbol": "infini::ops::compat::native_qualification::convolution_transposed_v1",
+          "symbol": "convolution_transposed",
           "inputs": [
             "input"
           ]
         },
         "output_padding": {
-          "symbol": "infini::ops::compat::native_qualification::convolution_output_padding_v1",
+          "symbol": "convolution_output_padding",
           "inputs": [
             "input"
           ]

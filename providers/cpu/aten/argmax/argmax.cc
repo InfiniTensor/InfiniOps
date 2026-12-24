@@ -22,7 +22,10 @@ void register_argmax(sdk::Registry &registry) {
   const auto id = std::string("cpu.aten.argmax:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
-      [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+      [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
+        const auto dtype = args.input.dtype();
+        if (dtype != DataType::kFloat16 && dtype != DataType::kBFloat16 && dtype != DataType::kFloat32)
+          return Support::No("ATen Argmax requires FP16, BF16 or FP32 input");
         return Support::Yes();
       },
       [](const Context &, const Contract::Args &, const Contract::Attrs &) {

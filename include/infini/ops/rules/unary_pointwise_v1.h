@@ -1,4 +1,6 @@
 #pragma once
+#include <infini/ops/detail/output_layout.h>
+#include <initializer_list>
 #include <infini/ops/runtime.h>
 
 #include <algorithm>
@@ -60,7 +62,8 @@ inline bool nonoverlapping(const Tensor &out) {
   return true;
 }
 inline Support validate_storage(const Tensor &input, const Tensor &out,
-                                bool require_storage, Aliasing aliasing) {
+                                bool require_storage, Aliasing aliasing,
+                                bool allow_interleaved = false) {
   if (!detail::has_matching_strides(input) || !detail::has_matching_strides(out))
     return Support::No("shape/stride cardinality mismatch");
   bool empty = false;
@@ -77,7 +80,8 @@ inline Support validate_storage(const Tensor &input, const Tensor &out,
   std::size_t input_bytes = 0, out_bytes = 0;
   if (!unary_detail::byte_span(input, input_bytes) ||
       !unary_detail::byte_span(out, out_bytes) ||
-      !unary_detail::nonoverlapping(out))
+      (!unary_detail::nonoverlapping(out) &&
+       !(allow_interleaved && detail::classify_output_layout(out) == detail::OutputLayout::Disjoint)))
     return Support::No("unary layout is overlapping or exceeds the addressable span");
   if (!input.data() || !out.data())
     return require_storage ? Support::No("unary execution requires storage")
@@ -95,6 +99,21 @@ inline Support validate_storage(const Tensor &input, const Tensor &out,
       aliasing != Aliasing::SnapshotInput &&
       !(aliasing == Aliasing::ExactInput && exact_input))
     return Support::No("unary input and output storage overlap");
+  return Support::Yes();
+}
+// Validate each read against the destination in declaration order. Reads
+// may alias each other. Callers with mixed alias permissions check separately.
+inline Support validate_inputs(std::initializer_list<const Tensor *> inputs,
+                               const Tensor &out, bool require_storage,
+                               Aliasing aliasing = Aliasing::Disjoint,
+                               bool allow_interleaved = false) {
+  for (const auto *input : inputs) {
+    if (!input)
+      return Support::No("missing required input");
+    auto support = validate_storage(*input, out, require_storage, aliasing, allow_interleaved);
+    if (!support)
+      return support;
+  }
   return Support::Yes();
 }
 } // namespace unary_detail

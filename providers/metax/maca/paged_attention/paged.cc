@@ -56,4 +56,4 @@ void register_provider(sdk::Registry &r) {
 } // namespace
 } // namespace infini::ops::cuda_style::paged
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_paged_attention, infini::ops::cuda_style::paged::register_provider)
+INFINIOPS_REGISTER_PACKAGE(infini::ops::cuda_style::paged::register_provider)

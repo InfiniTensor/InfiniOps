@@ -11,7 +11,7 @@ else()
 endif()
 infiniops_verify_maca_sdk("${_metax_staged_root}")
 infiniops_add_provider_package(NAME metax_maca_silu_and_mul_staged ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS activation/silu_and_mul_staged_v2 SOURCES silu_and_mul_staged.cc
+  REQUIRES_CONTRACTS activation/silu_and_mul_staged SOURCES silu_and_mul_staged.cc
   LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_metax_staged_root}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime)
 target_compile_options(infiniops_package_metax_maca_silu_and_mul_staged PRIVATE -x maca -std=c++17)

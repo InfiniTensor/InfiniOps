@@ -275,4 +275,4 @@ void reg(sdk::Registry &r) {
   add<true>(r, "ascend.aclnn.silu_backward");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_silu_backward, reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

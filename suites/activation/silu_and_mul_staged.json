@@ -1,56 +1,24 @@
 {
-  "contract": "infini.silu_and_mul_staged@1:PackedTensor.out",
-  "external_driver": "cambricon.staged_silu",
+  "contract": "infini.silu_and_mul_staged@2:PackedTensor.out",
+  "component": {"format": "tensor_cases"},
+  "external_driver": "nvidia.staged_silu_v2",
   "cases": [
     {
-      "name": "staged_fp16_with_saturated_gate",
-      "input": {
-        "shape": [1, 128],
-        "dtype": "float16",
-        "values": [
-          -8, 8, -1, 1, -0.5, 0.5, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          1, 1, 2, -2, 0.5, 0.5, 1, 1,
-          1, 1, 1, 1, 1, 1, 1, 1,
-          1, 1, 1, 1, 1, 1, 1, 1,
-          1, 1, 1, 1, 1, 1, 1, 1,
-          1, 1, 1, 1, 1, 1, 1, 1,
-          1, 1, 1, 1, 1, 1, 1, 1,
-          1, 1, 1, 1, 1, 1, 1, 1,
-          1, 1, 1, 1, 1, 1, 1, 1
-        ]
-      },
-      "out": {
-        "shape": [1, 64],
-        "dtype": "float16",
-        "values": [
-          -1, -1, -1, -1, -1, -1, -1, -1,
-          -1, -1, -1, -1, -1, -1, -1, -1,
-          -1, -1, -1, -1, -1, -1, -1, -1,
-          -1, -1, -1, -1, -1, -1, -1, -1,
-          -1, -1, -1, -1, -1, -1, -1, -1,
-          -1, -1, -1, -1, -1, -1, -1, -1,
-          -1, -1, -1, -1, -1, -1, -1, -1,
-          -1, -1, -1, -1, -1, -1, -1, -1
-        ],
-        "expected": [
-          0, 8, -0.537109375, -1.462890625, -0.09429931640625, 0.1556396484375, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, 0, 0, 0, 0, 0, 0
-        ],
-        "atol": 0
-      },
+      "name": "bf16_intermediate_round_changes_product",
+      "input": {"shape": [1, 2], "dtype": "bfloat16", "values": [0.5, 3]},
+      "out": {"shape": [1, 1], "dtype": "bfloat16", "values": [-37], "expected": [0.9296875], "atol": 0},
+      "attributes": {}
+    },
+    {
+      "name": "fp16_staged_round_and_zero_gate",
+      "input": {"shape": [1, 4], "dtype": "float16", "values": [1, 0, 2, -3]},
+      "out": {"shape": [1, 2], "dtype": "float16", "values": [-37, -37], "expected": [1.4619140625, 0], "atol": 0},
+      "attributes": {}
+    },
+    {
+      "name": "fp32_two_packed_rows",
+      "input": {"shape": [2, 4], "dtype": "float32", "values": [1, 0, 2, -3, -1, 0.5, 2, 3]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-37, -37, -37, -37], "expected": [1.4621171951293945, 0, -0.5378828644752502, 0.9336889982223511], "atol": 0.000001},
       "attributes": {}
     }
   ]

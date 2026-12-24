@@ -63,4 +63,4 @@ void register_trig(sdk::Registry &r) {
   add<contracts::Sin, false>(r, "metax.maca.sin");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_trig, register_trig)
+INFINIOPS_REGISTER_PACKAGE(register_trig)

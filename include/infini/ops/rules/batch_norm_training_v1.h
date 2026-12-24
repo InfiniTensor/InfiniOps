@@ -73,9 +73,11 @@ Support batch_norm_training(const Context &ctx, const Args &args, const Attrs &a
 }
 
 template <unsigned Version, class Args, class Attrs>
-Support batch_norm_backward(const Context &ctx, const Args &args, const Attrs &,
+Support batch_norm_backward(const Context &ctx, const Args &args, const Attrs &attrs,
                             bool require_storage, bool) {
   static_assert(Version == 1, "unsupported BatchNormBackward rule version");
+  if (attrs.epsilon && (!std::isfinite(*attrs.epsilon) || *attrs.epsilon < 0))
+    return Support::No("BatchNormBackward requires finite nonnegative epsilon when supplied");
   const auto &input = args.input;
   const auto matches_input = [&](const Tensor &t) {
     return t.shape() == input.shape() && t.dtype() == input.dtype() && t.device() == input.device();

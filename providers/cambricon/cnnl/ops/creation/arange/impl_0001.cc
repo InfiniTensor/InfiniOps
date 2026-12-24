@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/arange.h>
 #include "../../../common/runtime.h"
 #include <cstdint>
@@ -8,33 +9,34 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::Arange;
+using Op = contracts::Arange;
 namespace vendor = cambricon::cnnl;
 constexpr auto device = Device::Type::kCambricon;
 
-Support supports(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
-  const auto dtype = args.out.dtype();
-  if (ctx.device.type() != device || args.out.device() != ctx.device || !ctx.stream ||
-      args.out.ndim() != 1 || !args.out.IsContiguous() ||
-      (dtype != DataType::kInt32 && dtype != DataType::kInt64) ||
-      args.out.numel() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-    return Support::No("CNNL Arange requires an int32/int64 contiguous vector on the current device and explicit stream");
-  if (dtype == DataType::kInt32 &&
-      (attrs.start < std::numeric_limits<std::int32_t>::min() || attrs.start > std::numeric_limits<std::int32_t>::max() ||
-       attrs.step < std::numeric_limits<std::int32_t>::min() || attrs.step > std::numeric_limits<std::int32_t>::max()))
-    return Support::No("CNNL Arange int32 start and step must be representable");
-  int ordinal = -1;
-  const auto status = cnrtGetDevice(&ordinal);
-  if (status != cnrtSuccess)
-    throw std::runtime_error("CNNL Arange cnrtGetDevice failed: " + std::to_string(static_cast<int>(status)));
-  if (ordinal < 0 || static_cast<std::size_t>(ordinal) != ctx.device.index())
-    return Support::No("CNNL Arange requires its owning current device");
-  return Support::Yes();
-}
+struct Impl final : sdk::Implementation<Op> {
+  static constexpr sdk::source::DeviceDefault registration{"cambricon.cnnl.arange:", device, Op::hash};
 
-class Plan final : public sdk::Implementation<Contract> {
-public:
-  Plan(const Contract::Args &args, const Contract::Attrs &attrs)
+  static Support supports(const Context &ctx, const Args &args, const Attrs &attrs) {
+    const auto dtype = args.out.dtype();
+    if (ctx.device.type() != device || args.out.device() != ctx.device || !ctx.stream ||
+        args.out.ndim() != 1 || !args.out.IsContiguous() ||
+        (dtype != DataType::kInt32 && dtype != DataType::kInt64) ||
+        args.out.numel() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+      return Support::No("CNNL Arange requires an int32/int64 contiguous vector on the current device and explicit stream");
+    if (dtype == DataType::kInt32 &&
+        (attrs.start < std::numeric_limits<std::int32_t>::min() || attrs.start > std::numeric_limits<std::int32_t>::max() ||
+         attrs.step < std::numeric_limits<std::int32_t>::min() || attrs.step > std::numeric_limits<std::int32_t>::max()))
+      return Support::No("CNNL Arange int32 start and step must be representable");
+    int ordinal = -1;
+    const auto status = cnrtGetDevice(&ordinal);
+    if (status != cnrtSuccess)
+      throw std::runtime_error("CNNL Arange cnrtGetDevice failed: " + std::to_string(static_cast<int>(status)));
+    if (ordinal < 0 || static_cast<std::size_t>(ordinal) != ctx.device.index())
+      return Support::No("CNNL Arange requires its owning current device");
+    return Support::Yes();
+  }
+
+  Impl(const Context &, const Args &args, const Attrs &attrs)
       : start64_(attrs.start), step64_(attrs.step), is32_(args.out.dtype() == DataType::kInt32) {
     if (is32_) { start32_ = static_cast<std::int32_t>(attrs.start); step32_ = static_cast<std::int32_t>(attrs.step); }
     if (!args.out.numel()) return;
@@ -44,7 +46,7 @@ public:
     desc_ = vendor::create_descriptor<true>(args.out.dtype(), 1, &size, &stride);
   }
   bool capture_safe() const override { return false; }
-  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+  void execute(const Context &ctx, const Args &args, const Attrs &) override {
     if (!args.out.numel()) return;
     vendor::check<true>(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(ctx.stream)) == CNNL_STATUS_SUCCESS, "set CNNL Arange queue");
     const void *start = is32_ ? static_cast<const void *>(&start32_) : static_cast<const void *>(&start64_);
@@ -58,11 +60,6 @@ private:
   vendor::Handle handle_;
   vendor::Descriptor desc_;
 };
-void register_arange(sdk::Registry &registry) {
-  const auto id = std::string("cambricon.cnnl.arange:") + Contract::hash;
-  registry.add<Contract>({id, Contract::hash, supports,
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) { return std::make_unique<Plan>(args, attrs); }, device});
-  registry.set_default<Contract>(device, id);
-}
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_arange, register_arange)
+
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)

@@ -2,7 +2,7 @@
 # share the generated sources' compiler properties and SDK smoke tools use
 # the existing executable paths in the build root.
 if(INFINIOPS_ENABLE_BUILTIN_CPU
-   AND EXISTS "${PROJECT_SOURCE_DIR}/providers/cpu/add.cc"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/providers/cpu/native/add_v2/add_v2.cc"
    AND EXISTS "${_generated}/include/infini/ops/contracts/add.h")
   add_executable(infiniops_output_layout tests/test_output_layout.cc)
   target_link_libraries(infiniops_output_layout PRIVATE InfiniOps::infiniops)
@@ -56,6 +56,26 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/weak_resource_cache.h")
   target_link_libraries(infiniops_weak_resource_cache PRIVATE Threads::Threads)
   add_test(NAME shared_prepared_resource_cache COMMAND infiniops_weak_resource_cache)
   set_tests_properties(shared_prepared_resource_cache PROPERTIES TIMEOUT 30)
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/providers/nvidia/flashattention/attention/flash_limits.h")
+  add_executable(infiniops_flash_limits tests/test_flash_limits.cc)
+  target_compile_features(infiniops_flash_limits PRIVATE cxx_std_17)
+  target_include_directories(infiniops_flash_limits PRIVATE providers)
+  add_test(NAME flash_attention_launch_limits COMMAND infiniops_flash_limits)
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/causal_conv1d/domain.h")
+  add_executable(infiniops_causal_conv_geometry tests/test_causal_conv_geometry.cc)
+  target_compile_features(infiniops_causal_conv_geometry PRIVATE cxx_std_17)
+  target_include_directories(infiniops_causal_conv_geometry PRIVATE providers include)
+  target_link_libraries(infiniops_causal_conv_geometry PRIVATE InfiniRT::infinirt)
+  add_test(NAME causal_conv_geometry COMMAND infiniops_causal_conv_geometry)
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/providers/cambricon/bang/common/binary_geometry.h")
+  add_executable(infiniops_cambricon_binary_geometry tests/test_cambricon_binary_geometry.cc)
+  target_compile_features(infiniops_cambricon_binary_geometry PRIVATE cxx_std_17)
+  target_include_directories(infiniops_cambricon_binary_geometry PRIVATE providers include)
+  target_link_libraries(infiniops_cambricon_binary_geometry PRIVATE InfiniRT::infinirt)
+  add_test(NAME cambricon_binary_geometry COMMAND infiniops_cambricon_binary_geometry)
 endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/rotary_embedding/geometry.h")
   add_executable(infiniops_rotary_device_geometry tests/test_rotary_device_geometry.cc)
@@ -159,6 +179,8 @@ elseif(INFINIOPS_ENABLE_BUILTIN_CPU AND NOT INFINIOPS_ENABLE_INFINITENSOR_GENERA
 endif()
 add_test(NAME contract_codegen_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_codegen.py")
+add_test(NAME operator_catalog_boundaries COMMAND "${Python3_EXECUTABLE}" -B
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_operator_catalog.py")
 add_test(NAME sdk_verification_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_verify_sdk.py")
 add_test(NAME provider_package_boundaries COMMAND "${Python3_EXECUTABLE}"

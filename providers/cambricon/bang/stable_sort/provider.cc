@@ -34,4 +34,4 @@ void register_provider(sdk::Registry &r) {
   r.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_stable_sort, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

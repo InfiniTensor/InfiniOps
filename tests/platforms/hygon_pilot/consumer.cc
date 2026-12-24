@@ -168,7 +168,7 @@ void check_argmax_route() {
 }
 
 void check_core_routes(AtenRoute aten) {
-  check_native_aten<Add, contracts::AddV2>("add", 1, aten);
+  check_native_aten<Add, contracts::Add>("add", 1, aten);
   check_native_aten<Gemm, contracts::Gemm>("gemm", 2, aten);
   check_route<Copy, contracts::Copy>("pilot.hygon.copy.0");
   check_route<Embedding, contracts::Embedding>("pilot.hygon.embedding.0");
@@ -243,7 +243,7 @@ void check_combined_routes() {
   const Device device(Device::Type::kHygon, std::numeric_limits<int>::max());
   const Context context(device);
   const Tensor half(nullptr, {1}, DataType::kFloat16, device);
-  check_native_default<contracts::AddV2>("add", context, {half, half, half}, {1.0});
+  check_native_default<contracts::Add>("add", context, {half, half, half}, {1.0});
   const Tensor matrix(nullptr, {2, 2}, DataType::kFloat32, device);
   check_native_default<contracts::Gemm>("gemm", context, {matrix, matrix, matrix}, {});
   const Tensor positions(nullptr, {0}, DataType::kInt64, device),
@@ -305,7 +305,7 @@ void check_modern_add(Stream &stream) {
   const auto b = tensor(other, {2});
   const auto y = tensor(output, {2, 2}, {3, 1});
   const auto z = tensor(rebound, {2, 2}, {3, 1});
-  using Contract = contracts::AddV2;
+  using Contract = contracts::Add;
   const Contract::Args args{x, b, y};
   const Contract::Attrs attrs{2.0};
   rms_require(static_cast<bool>(registry.can_prepare<Contract>(context, args, attrs)),
@@ -1113,7 +1113,7 @@ int main(int argc, char **argv) {
       return 0;
     }
     if (mode == "--check-modern-add") {
-      check_native_aten<Add, contracts::AddV2>("add", 1, AtenRoute::optional);
+      check_native_aten<Add, contracts::Add>("add", 1, AtenRoute::optional);
       check_modern_add(stream);
       std::cout << "PASS Hygon typed Add and legacy route\n";
       return 0;

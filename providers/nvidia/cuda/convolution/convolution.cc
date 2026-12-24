@@ -68,4 +68,4 @@ void register_convolution(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_convolution, register_convolution)
+INFINIOPS_REGISTER_PACKAGE(register_convolution)

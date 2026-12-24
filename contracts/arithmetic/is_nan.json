@@ -1,34 +1,10 @@
 {
-  "attributes": [],
-  "cpp_name": "IsNan",
-  "devices": [
-    "any"
-  ],
-  "dtypes": [
-    "float32",
-    "bool"
-  ],
-  "functional_name": "is_nan",
   "id": "infini.is_nan",
-  "limits": "Same-shaped disjoint input and output tensors.",
-  "output_aliasing": "disjoint",
+  "version": 1,
   "overload": "Tensor.out",
-  "rule": {
-    "header": "infini/ops/rules/floating_predicate_v1.h",
-    "symbol": "infini::ops::rules::floating_predicate",
-    "version": 1
-  },
+  "signature": ["input", {"write": "out"}],
+  "rule": "floating_predicate_v1",
+  "dtypes": ["float32", "bool"],
   "semantics": "Return true for NaN and false for all other values.",
-  "strides": "nonnegative",
-  "tensors": [
-    {
-      "access": "read",
-      "name": "input"
-    },
-    {
-      "access": "write",
-      "name": "out"
-    }
-  ],
-  "version": 1
+  "limits": "Same-shaped disjoint input and output tensors."
 }

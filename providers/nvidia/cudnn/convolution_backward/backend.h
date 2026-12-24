@@ -217,7 +217,7 @@ class AlignedBackwardBindings {
  public:
   enum Slot { Input, Weight, GradOut, GradInput, GradWeight, GradBias, Count };
   using Offsets = std::array<std::size_t,Count>;
-  static constexpr auto unused = std::numeric_limits<std::size_t>::max();
+  static constexpr auto kNoStaging = std::numeric_limits<std::size_t>::max();
   static std::array<const Tensor *,Count> tensors(const contracts::ConvolutionBackward::Args &args) {
     return {&args.input,&args.weight,&args.grad_out,
             args.grad_input ? &*args.grad_input : nullptr,
@@ -225,16 +225,16 @@ class AlignedBackwardBindings {
             args.grad_bias ? &*args.grad_bias : nullptr};
   }
   static Offsets reserve(const contracts::ConvolutionBackward::Args &args, std::size_t &bytes) {
-    Offsets offsets; offsets.fill(unused);
+    Offsets offsets; offsets.fill(kNoStaging);
     const auto operands = tensors(args);
     const bool any = args.grad_input || args.grad_weight || args.grad_bias;
     const std::array<bool,Count> needed{bool(args.grad_weight),bool(args.grad_input),any,
         bool(args.grad_input),bool(args.grad_weight),bool(args.grad_bias)};
     for (std::size_t i=0;i<Count;++i) if (needed[i]) {
-      if (bytes > unused-31) throw std::invalid_argument("convolution staging offset overflow");
+      if (bytes > kNoStaging-31) throw std::invalid_argument("convolution staging offset overflow");
       bytes = (bytes+31)&~std::size_t{31};
       const auto count = operands[i]->numel();
-      if (count > (unused-bytes)/sizeof(float))
+      if (count > (kNoStaging-bytes)/sizeof(float))
         throw std::invalid_argument("convolution staging size overflow");
       offsets[i] = bytes;
       bytes += count*sizeof(float);
@@ -246,7 +246,7 @@ class AlignedBackwardBindings {
     if (context.workspace && reinterpret_cast<std::uintptr_t>(context.workspace)%32)
       throw std::invalid_argument("convolution workspace requires 32-byte alignment");
     for (std::size_t i=0;i<Count;++i)
-      if (offsets[i]!=unused && reinterpret_cast<std::uintptr_t>(original_[i]->data())%32) {
+      if (offsets[i]!=kNoStaging && reinterpret_cast<std::uintptr_t>(original_[i]->data())%32) {
         auto *pointer = static_cast<std::byte *>(context.workspace)+offsets[i];
         staged_[i].emplace(pointer,original_[i]->shape(),original_[i]->dtype(),
                            original_[i]->device(),original_[i]->strides());

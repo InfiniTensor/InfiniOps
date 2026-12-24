@@ -204,4 +204,4 @@ void register_foreach(sdk::Registry& registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_foreach_pointwise, register_foreach)
+INFINIOPS_REGISTER_PACKAGE(register_foreach)

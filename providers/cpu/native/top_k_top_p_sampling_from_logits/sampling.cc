@@ -43,4 +43,4 @@ void register_sampling(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_top_k_top_p_sampling_from_logits, register_sampling)
+INFINIOPS_REGISTER_PACKAGE(register_sampling)

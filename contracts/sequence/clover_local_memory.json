@@ -1,76 +1,10 @@
 {
   "id": "infini.clover_local_memory",
   "version": 1,
-  "cpp_name": "CloverLocalMemory",
-  "functional_name": "clover_local_memory",
   "overload": "Block.History.out",
-  "tensors": [
-    {
-      "name": "q",
-      "access": "read"
-    },
-    {
-      "name": "k",
-      "access": "read"
-    },
-    {
-      "name": "v",
-      "access": "read"
-    },
-    {
-      "name": "state",
-      "access": "read"
-    },
-    {
-      "name": "indices",
-      "access": "read"
-    },
-    {
-      "name": "valid",
-      "access": "read"
-    },
-    {
-      "name": "logit_scale",
-      "access": "read"
-    },
-    {
-      "name": "history_bias",
-      "access": "read"
-    },
-    {
-      "name": "history_c",
-      "access": "read"
-    },
-    {
-      "name": "out",
-      "access": "write"
-    }
-  ],
-  "attributes": [
-    {
-      "name": "block_size",
-      "type": "int64_t",
-      "default": 0
-    }
-  ],
-  "rule": {
-    "header": "infini/ops/rules/clover_local_memory_v1.h",
-    "symbol": "infini::ops::rules::clover_local_memory",
-    "version": 1
-  },
-  "dtypes": [
-    "float16",
-    "bfloat16",
-    "float32",
-    "int32",
-    "int64",
-    "int8"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
+  "signature": ["q", "k", "v", "state", "indices", "valid", "logit_scale", "history_bias", "history_c", {"write": "out"}],
+  "attributes": [{"name": "block_size", "type": "int64_t", "default": 0}],
+  "dtypes": ["float16", "bfloat16", "float32", "int32", "int64", "int8"],
   "semantics": "Local attention over valid tokens and a history bucket, with separately grouped L2-normalized Q/K and an FP32 state. History logit is bias + c * log(valid_count / 32). Normalized rows and local softmax probabilities are rounded to storage precision. Invalid rows or slots yield zeros.",
   "limits": "Single packed batch, grouped heads, one index per block and per-value-head scalars. The reference bucket capacity is 32 tokens. State is read-only."
 }

@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/cast.h>
 #include <infini/ops/detail/dtype.h>
 
@@ -9,7 +10,7 @@
 namespace {
 using namespace infini::ops;
 using namespace cambricon;
-using Contract = contracts::Cast;
+using Op = contracts::Cast;
 constexpr auto device = Device::Type::kCambricon;
 using Type = DataType;
 
@@ -32,7 +33,7 @@ constexpr Conversion conversions[] = {
     {Type::kInt64, Type::kInt32, CNNL_CAST_INT64_TO_INT32},
 };
 
-std::optional<cnnlCastDataType_t> select_conversion(const Contract::Args &args) {
+std::optional<cnnlCastDataType_t> select_conversion(const Op::Args &args) {
   const auto from = args.input.dtype(), to = args.out.dtype();
   if (::infini::ops::detail::is_boolean_dtype(from)) {
     switch (to) {
@@ -54,9 +55,20 @@ std::optional<cnnlCastDataType_t> select_conversion(const Contract::Args &args) 
   return std::nullopt;
 }
 
-class CastKernel final : public sdk::Implementation<Contract> {
-public:
-  explicit CastKernel(const Contract::Args &args)
+struct Impl final : sdk::Implementation<Op> {
+  static constexpr sdk::source::DeviceDefault registration{"cambricon.cnnl.cast:", device, Op::hash};
+
+  static Support supports(const Context &ctx, const Args &args, const Attrs &) {
+    if (!select_conversion(args) || !args.input.IsContiguous() || !args.out.IsContiguous() ||
+        args.out.numel() > std::numeric_limits<int>::max())
+      return Support::No("CNNL Cast requires a supported dtype pair and contiguous tensors");
+    int ordinal = -1;
+    if (cnrtGetDevice(&ordinal) != cnrtSuccess || ordinal != ctx.device.index())
+      return Support::No("CNNL Cast requires its owning device");
+    return Support::Yes();
+  }
+
+  Impl(const Context &, const Args &args, const Attrs &)
       : mode_(select_conversion(args).value()) {
     if (!args.out.numel()) return;
     const auto length = static_cast<std::int64_t>(args.out.numel());
@@ -66,7 +78,7 @@ public:
     output_ = cnnl::create_descriptor<true>(args.out.dtype(), 1, &length, &stride);
   }
 
-  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+  void execute(const Context &ctx, const Args &args, const Attrs &) override {
     if (!args.out.numel()) return;
     cnnl::check<true>(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(ctx.stream)) ==
                       CNNL_STATUS_SUCCESS, "cnnlSetQueue");
@@ -80,25 +92,6 @@ private:
   cnnl::Descriptor input_, output_;
   cnnlCastDataType_t mode_;
 };
-
-void register_cast(sdk::Registry &registry) {
-  const auto id = std::string("cambricon.cnnl.cast:") + Contract::hash;
-  registry.add<Contract>({
-      id, Contract::hash,
-      [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
-        if (!select_conversion(args) || !args.input.IsContiguous() || !args.out.IsContiguous() ||
-            args.out.numel() > std::numeric_limits<int>::max())
-          return Support::No("CNNL Cast requires a supported dtype pair and contiguous tensors");
-        int ordinal = -1;
-        if (cnrtGetDevice(&ordinal) != cnrtSuccess || ordinal != ctx.device.index())
-          return Support::No("CNNL Cast requires its owning device");
-        return Support::Yes();
-      },
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-        return std::make_unique<CastKernel>(args);
-      }, device});
-  registry.set_default<Contract>(device, id);
-}
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_cast, register_cast)
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)

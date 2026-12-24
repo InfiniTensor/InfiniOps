@@ -29,7 +29,7 @@ public:
     return rank * (3 * sizeof(std::size_t) + 3 * sizeof(std::ptrdiff_t));
   }
 
-  // Only AddV2 normalizes both inputs to the output rank with broadcast
+  // Only Add normalizes both inputs to the output rank with broadcast
   // strides. The legacy entry below keeps its original workspace and layout.
   static bool can_pack(std::size_t rank, bool dense) {
     return dense || rank <= kAddPackedRank;

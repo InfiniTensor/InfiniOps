@@ -7,7 +7,7 @@ int main() {
     using namespace infini::ops;
     const auto &registry = sdk::global_registry();
     const std::vector<std::string> expected{
-        "builtin.cpu.add.f32", "fixture.cpu.add.view_a", "fixture.cpu.add.view_b"};
+        "cpu.native.add_v2", "fixture.cpu.add.view_a", "fixture.cpu.add.view_b"};
     testing::require(registry.frozen(), "global registry was not frozen");
     testing::require(registry.provider_ids<contracts::Add>() == expected,
                      "provider set runtime inventory differs");
@@ -22,7 +22,7 @@ int main() {
     Add::Call(av, bv, 2.0, ov);
     testing::equal_values(out, {7, 10});
     auto plan = functional::prepare_add(Context(Device(Device::Type::kCpu)), av, bv, ov);
-    testing::require(plan.provider_id() == "builtin.cpu.add.f32",
+    testing::require(plan.provider_id() == "cpu.native.add_v2",
                      "provider set changed the production default");
     testing::require(&registry == &sdk::global_registry(), "global registry changed");
     std::cout << "PASS installed provider set descriptors=3 shared_cases=12 default_unchanged=true\n";

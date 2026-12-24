@@ -99,6 +99,9 @@ Support supports_argmax(const Context &context, const Contract::Args &args,
   if (context.device.type() != device)
     return Support::No("wrong Hygon Argmax device");
   const auto &input = args.input;
+  if (input.dtype() != DataType::kFloat16 && input.dtype() != DataType::kBFloat16 &&
+      input.dtype() != DataType::kFloat32)
+    return Support::No("Hygon native Argmax requires FP16, BF16 or FP32 input");
   if (!input.IsContiguous() || !args.out.IsContiguous() ||
       (attrs.dim && (input.ndim() != 2 || (*attrs.dim != 1 && *attrs.dim != -1))))
     return Support::No("Hygon Argmax requires a contiguous flat or last-axis matrix reduction");
@@ -128,4 +131,4 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_argmax, register_argmax)
+INFINIOPS_REGISTER_PACKAGE(register_argmax)

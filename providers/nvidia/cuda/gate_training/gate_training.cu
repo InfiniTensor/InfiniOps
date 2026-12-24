@@ -11,4 +11,4 @@ void register_gate_training(infini::ops::sdk::Registry &registry) {
   cuda_style::classify_clamp::install_all<nvidia_training::Backend>(registry, "nvidia.cuda");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_gate_training, register_gate_training)
+INFINIOPS_REGISTER_PACKAGE(register_gate_training)

@@ -102,10 +102,21 @@ private:
 };
 #endif
 
+// A valid package callback can have the same name as its generated anchor.
+namespace {
+void register_name_collision(sdk::Registry &local) { local.freeze(); }
+}
+#define INFINIOPS_PACKAGE_ANCHOR register_name_collision
+INFINIOPS_REGISTER_PACKAGE(register_name_collision)
+#undef INFINIOPS_PACKAGE_ANCHOR
+
 int main() {
   try {
+    sdk::Registry local_package;
+    sdk::register_name_collision(local_package);
+    require(local_package.frozen(), "package callback was shadowed");
     const auto &registry = sdk::global_registry();
-    auto providers = registry.provider_ids<Contract>();
+    auto providers = registry.provider_ids<Contract>(Device::Type::kCpu);
     // Batch registration can expose multiple contracts/views per source
     // anchor. Its package consumer checks the exact expected runtime IDs;
     // the assembler deliberately reports -1 instead of guessing that count.
@@ -129,7 +140,7 @@ int main() {
     null_out.data() = nullptr;
     auto plan =
         registry.prepare<Contract>(ctx, {null_a, null_b, null_out}, {2});
-    require(plan.provider_id() == "builtin.cpu.add.f32",
+    require(plan.provider_id() == "cpu.native.add_v2",
             "default changed due to extra providers");
     plan.run(ctx, args);
     testing::equal_values(out, {9, 12, 15});
@@ -147,8 +158,13 @@ int main() {
     rejects([&] { plan.run(ctx, args, {3}); }, "attribute change was accepted");
     rejects([&] { plan.run(ctx, {null_a, bv, ov}); },
             "null storage execution was accepted");
-    require(!registry.can_prepare<Contract>(ctx, {av, bv, av}, {}),
-            "output alias accepted");
+    require(registry.can_prepare<Contract>(ctx, {av, bv, av}, {}).supported,
+            "exact input alias rejected");
+    std::vector<float> overlap(4);
+    auto src = tensor(overlap, {3}, {1}), dst = src;
+    dst.data() = overlap.data() + 1;
+    require(!registry.can_prepare<Contract>(ctx, {src, bv, dst}, {}),
+            "partial output alias accepted");
     auto broadcast_out = tensor(out, {3}, {0});
     require(!registry.can_prepare<Contract>(ctx, {av, bv, broadcast_out}, {}),
             "overlapping output accepted");
@@ -158,10 +174,11 @@ int main() {
     auto bad_dtype =
         Tensor(a.data(), Tensor::Shape{3}, DataType::kInt32, ctx.device);
     require(!registry.can_prepare<Contract>(ctx, {bad_dtype, bv, ov}, {}),
-            "unsupported dtype accepted");
+            "mixed dtypes accepted");
+    auto integers = Tensor(nullptr, Tensor::Shape{3}, DataType::kInt32, ctx.device);
     require(!registry.can_prepare<Contract>(
-                ctx, args, {std::numeric_limits<double>::infinity()}),
-            "nonfinite alpha accepted");
+                ctx, {integers, integers, integers}, {std::numeric_limits<double>::infinity()}),
+            "nonfinite integer alpha accepted");
     require(!registry.can_prepare<Contract>(ctx, args, {}, Policy{"missing"}),
             "unknown provider accepted");
     auto wrong_device = Context(Device(Device::Type::kCpu, 1));
@@ -272,6 +289,15 @@ int main() {
     // Actual old spelling and new spelling share the same assembled registry.
     const auto config = Add::DefaultConfig(Device::Type::kCpu);
     require(Add::CanMake(config, av, bv, 2.0, ov), "legacy CanMake failed");
+    require(!Add::CanMake(config, av, bv, 1.0, av) &&
+            !Add::CanMake(config, integers, integers, 1.0, integers) &&
+            !Add::CanMake(config, av, bv, 1e100, ov),
+            "legacy support widened after unifying Add");
+    auto zero = Add::Make(config, av, bv, 0.0, ov);
+    (*zero)(handle, av, bv, -0.0, ov);
+    testing::equal_values(out, {1, 2, 3});
+    rejects([&] { (*zero)(handle, av, bv, 0.0, av); },
+            "legacy rebind accepted output aliasing");
     Add::Call(handle, config, av, bv, 2.0, ov);
     testing::equal_values(out, {9, 12, 15});
     std::unique_ptr<Operator<Add>> legacy =

@@ -49,4 +49,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(Device::Type::kNvidia, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_batch_norm_inference, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

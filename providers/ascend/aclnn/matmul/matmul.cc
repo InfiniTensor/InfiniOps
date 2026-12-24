@@ -80,4 +80,4 @@ void register_matmul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_matmul, register_matmul)
+INFINIOPS_REGISTER_PACKAGE(register_matmul)

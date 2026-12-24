@@ -62,6 +62,6 @@ void reg(sdk::Registry&r){const auto id=std::string("ascend.aclnn.max_dim:")+C::
   r.set_default<C>(device,id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_max_dim,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)
 
 

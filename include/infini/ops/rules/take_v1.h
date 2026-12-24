@@ -17,11 +17,6 @@ Support take(const Context &, const Args &args, const Attrs &,
       !unary_detail::element_count(out, output_count) ||
       (output_count && !input_count))
     return Support::No("Take requires a representable nonempty indexed domain");
-  auto support = unary_detail::validate_storage(input, out, require_storage,
-                                                unary_detail::Aliasing::Disjoint);
-  if (!support)
-    return support;
-  return unary_detail::validate_storage(index, out, require_storage,
-                                        unary_detail::Aliasing::Disjoint);
+  return unary_detail::validate_inputs({&input, &index}, out, require_storage);
 }
 } // namespace infini::ops::rules

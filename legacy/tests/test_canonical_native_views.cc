@@ -1,5 +1,4 @@
 #include <infini/ops.h>
-#include <infini/ops/contracts/add.h>
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -171,12 +170,6 @@ void argument_ownership_protocol(const Context &ctx,
   static_assert(std::is_same_v<decltype(&functional::rms_norm), Function>);
   static_assert(
       std::is_same_v<decltype(&functional::prepare_rms_norm), Prepare>);
-  // Historical Add's public value-parameter and owning-Args signatures stay.
-  using AddFunction = void (*)(const Context &, Tensor, Tensor, Tensor,
-                               contracts::Add::Attrs, const Policy &);
-  static_assert(std::is_same_v<decltype(&functional::add), AddFunction>);
-  static_assert(std::is_same_v<decltype(contracts::Add::Args::input), Tensor>);
-
   // This exceeds RT's inline metadata capacity. Args still owns the overflow
   // storage after all source views and source shape vectors have died. It is a
   // metadata ownership check, not a claim that rank 10 RMS is executable.

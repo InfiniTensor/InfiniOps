@@ -212,4 +212,4 @@ void register_conv2d(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cudnn_conv2d, register_conv2d)
+INFINIOPS_REGISTER_PACKAGE(register_conv2d)

@@ -2,7 +2,7 @@
 #include <infini/ops/runtime.h>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support take_v1(
+INFINIOPS_INTERNAL inline Support take(
     const Context &context, const Tensor &input, const Tensor &index,
     const Tensor &out) {
   if (context.device.type() != Device::Type::kNvidia)

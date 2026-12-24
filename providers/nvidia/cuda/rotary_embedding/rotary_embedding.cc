@@ -53,4 +53,4 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_rotary_embedding, register_rotary)
+INFINIOPS_REGISTER_PACKAGE(register_rotary)

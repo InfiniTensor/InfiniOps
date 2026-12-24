@@ -198,4 +198,4 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_cann82_rotary, register_rotary)
+INFINIOPS_REGISTER_PACKAGE(register_rotary)

@@ -49,6 +49,10 @@ def projected_case(spec, case, component):
     for tensor in tensors:
         entries = result[tensor["name"]] if tensor.get("list", False) else [result[tensor["name"]]]
         for entry in entries:
+            # External fixtures may predate placement fields. A required host
+            # input has only one legal placement. Never guess host_or_execution.
+            if entry is not None and tensor.get("placement") == "host":
+                entry.setdefault("placement", "host")
             if entry is not None and tensor["access"] != "read" and "expected" not in entry:
                 entry["expected"] = copy.deepcopy(entry["values"])
     if runner == "testing::run_float_to_double_case":
@@ -62,11 +66,13 @@ def projected_case(spec, case, component):
     return result
 
 
-def emit_runner_sources(directory, specs, merged, components, external_drivers, emit_tensor_cases):
+def emit_runner_sources(directory, specs, merged, components, external_drivers, emit_tensor_cases,
+                        session_cases=None):
     from generate_suites import emit_component_case
     from dtype_variants import additional_cases
     records = []
     probes = set()
+    authored = set()
     case_hashes = {}
     contract_keys = {}
     rejections = set()
@@ -101,11 +107,15 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
                 body = "if (session.device().type() == Device::Type::kCpu) {\n" + emit_component_case(spec, case, component, runner_mode=True) + "\n} else {\n" + body + "\n}"
                 legacy_header = component["header"]
             records.append((spec['functional_name'], key + '/' + case['name'], fmt, body, "session" if portable else (component['device'] if component else 'cpu'), legacy_header))
-        for case in additional_cases(spec, projected):
+        # Explicit dtype probes take precedence over synthesized variants.
+        extra = (session_cases or {}).get(key, [])
+        for index, case in enumerate(extra + additional_cases(spec, projected + extra)):
             case_id = key + '/' + case["name"]
             if case_id in contract_keys:
                 raise ValueError("duplicate derived suite case " + case_id)
-            probes.add(case_id)
+            (authored if index < len(extra) else probes).add(case_id)
+            if case.get("expect_reject"):
+                rejections.add(case_id)
             contract_keys[case_id] = key
             case_hashes[case_id] = canonical_case_hash(key, case)
             body = emit_tensor_cases(spec, case, None, runner_mode=True, portable=True)
@@ -132,7 +142,7 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
                 guard = f"if ({excluded}) return std::vector<std::string>{{}}; "
             provider_query = ('[](const sdk::Registry& registry, Device::Type device) { ' + guard +
                               'return registry.provider_ids<contracts::' + cls + '>(device); }')
-            text += 'cases.push_back({' + json.dumps(case_id) + ', ' + json.dumps(fmt) + ', ' + invoke + ', ' + json.dumps(device) + ', ' + json.dumps(case_hashes[case_id]) + ', ' + provider_query + ', ' + ('false' if fmt == 'external_driver' else 'true') + ', ' + json.dumps(contract_keys[case_id]) + ', ' + json.dumps(case_id in rejections) + ', ' + json.dumps(case_id in probes) + '});\n'
+            text += 'cases.push_back({' + json.dumps(case_id) + ', ' + json.dumps(fmt) + ', ' + invoke + ', ' + json.dumps(device) + ', ' + json.dumps(case_hashes[case_id]) + ', ' + provider_query + ', ' + ('false' if fmt == 'external_driver' else 'true') + ', ' + json.dumps(contract_keys[case_id]) + ', ' + json.dumps(case_id in rejections) + ', ' + json.dumps(case_id in probes) + ', ' + json.dumps(case_id in authored) + '});\n'
         text += '}\n'
         path = directory / (name + '.cc')
         write_changed(path, text)

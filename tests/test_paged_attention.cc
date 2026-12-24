@@ -1,6 +1,6 @@
-#include "test-paged/attention_with_kv_cache_v2.h"
-#include "test-paged/flash_attn_varlen_func_v2.h"
-#include "test-paged/reshape_and_cache_flash_v2.h"
+#include "test-paged/paged_causal_decode.h"
+#include "test-paged/paged_causal_prefill.h"
+#include "test-paged/write_paged_kv.h"
 
 #include <array>
 #include <stdexcept>
@@ -13,9 +13,9 @@ void check(bool ok) {
 } // namespace
 
 int main() {
-  using Write = contracts::ReshapeAndCacheFlashV2;
-  using Prefill = contracts::FlashAttnVarlenFuncV2;
-  using Decode = contracts::FlashAttnWithKvcacheV2;
+  using Write = contracts::WritePagedKv;
+  using Prefill = contracts::PagedCausalPrefill;
+  using Decode = contracts::PagedCausalDecode;
   const Device device(Device::Type::kCpu, 0);
   const Context ctx(device);
   constexpr auto f = DataType::kFloat32, i = DataType::kInt32;

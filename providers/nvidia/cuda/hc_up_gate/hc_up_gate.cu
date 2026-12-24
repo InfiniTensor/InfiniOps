@@ -42,4 +42,4 @@ void register_provider(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.hc_up_gate");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_hc_up_gate, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

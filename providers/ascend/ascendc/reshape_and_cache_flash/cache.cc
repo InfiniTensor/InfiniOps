@@ -156,4 +156,4 @@ void register_cache(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_ascendc_cache, register_cache)
+INFINIOPS_REGISTER_PACKAGE(register_cache)

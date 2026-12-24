@@ -11,6 +11,8 @@ using Contract = contracts::Gemm;
 namespace torch_view = infini::ops::hygon::linked_torch;
 
 Support qualify_gemm(const Contract::Args &args, const Contract::Attrs &attrs) {
+  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+    return Support::No("GEMM implementation only qualifies the default reduction policy");
   const auto alpha = attrs.alpha.value_or(1.0F);
   if (attrs.full_fp32 || alpha == 0 || !std::isfinite(alpha))
     return Support::No("Hygon ATen Gemm requires default precision and finite nonzero alpha");

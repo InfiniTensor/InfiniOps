@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "fused_add_rms_norm/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::fused_add_rms_norm_v1",
+    "symbol": "fused_add_rms_norm",
     "version": 1
   },
   "overloads": [

@@ -20,7 +20,7 @@ public:
   }
 
 private:
-  std::unique_ptr<sdk::Kernel<contracts::AddV2>> kernel_;
+  std::unique_ptr<sdk::Kernel<contracts::Add>> kernel_;
 };
 
 class HygonRmsNormAdapter final : public RmsNorm {

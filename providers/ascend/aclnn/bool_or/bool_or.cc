@@ -66,5 +66,5 @@ void register_bool_or(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_bool_or, register_bool_or)
+INFINIOPS_REGISTER_PACKAGE(register_bool_or)
 

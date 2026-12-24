@@ -55,4 +55,4 @@ void register_provider(sdk::Registry& registry) {
 }
 }  // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_masked_fill_prefix_tensor, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

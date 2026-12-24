@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/silu_and_mul_staged.h>
+#include <infini/ops/contracts/silu_and_mul_staged_sigmoid.h>
 
 #include "launch.h"
 
@@ -10,7 +10,7 @@
 namespace {
 
 using namespace infini::ops;
-using Contract = contracts::SiluAndMulStaged;
+using Contract = contracts::SiluAndMulStagedSigmoid;
 constexpr auto device = Device::Type::kCambricon;
 
 Support supports(const Context &context, const Contract::Args &a,
@@ -70,4 +70,4 @@ void register_staged_silu(sdk::Registry &registry) {
 
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_silu_and_mul_staged, register_staged_silu)
+INFINIOPS_REGISTER_PACKAGE(register_staged_silu)

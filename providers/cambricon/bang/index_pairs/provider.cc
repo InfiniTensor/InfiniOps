@@ -80,4 +80,4 @@ void register_pairs(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_index_pairs, register_pairs)
+INFINIOPS_REGISTER_PACKAGE(register_pairs)

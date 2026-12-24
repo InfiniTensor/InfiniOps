@@ -127,4 +127,4 @@ void register_sum(sdk::Registry &registry) {
  registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_sum_axis,register_sum)
+INFINIOPS_REGISTER_PACKAGE(register_sum)

@@ -3,7 +3,7 @@
 #include "../../../../providers/common/cuda_style/fill/domain.h"
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support fill_v1(const Context &context, const Tensor &out,
+INFINIOPS_INTERNAL inline Support fill(const Context &context, const Tensor &out,
                                           double) {
   if (context.device.type() == Device::Type::kCpu) {
     if (context.device.index() != 0 || context.stream)

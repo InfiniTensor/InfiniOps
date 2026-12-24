@@ -1,18 +1,11 @@
 {
   "id": "infini.foreach_add",
   "version": 1,
-  "cpp_name": "ForeachAdd",
-  "functional_name": "foreach_add",
   "overload": "TensorList.TensorList.alpha.inplace",
-  "tensors": [
-    {"name": "self", "access": "readwrite", "list": true},
-    {"name": "other", "access": "read", "list": true}
-  ],
+  "signature": [{"readwrite": "self", "list": true}, {"read": "other", "list": true}],
   "attributes": [{"name": "alpha", "type": "double", "default": 1.0, "equality": "representation"}],
-  "rule": {"header": "infini/ops/rules/foreach_pointwise_v1.h", "symbol": "infini::ops::rules::foreach_add", "version": 1},
+  "rule": {"file": "foreach_pointwise_v1", "function": "foreach_add"},
   "dtypes": ["float32"],
-  "devices": ["any"],
-  "strides": "nonnegative",
   "output_aliasing": "disjoint_or_exact_input",
   "semantics": "Update each self[i] element with fma(float32(alpha), other[i], self[i]), with one final FP32 rounding. Lists are nonempty and have the same length. Each pair has identical shape and FP32 storage. All tensors are contiguous on the Context device. Alpha must be finite and remain finite after conversion to FP32; underflow to signed zero is permitted. NaN and infinity values follow FP32 FMA, including alpha zero. Empty tensors perform no reads or writes. Each self tensor has independent storage; other[i] may exactly alias self[i], but any other read/write overlap is rejected before submission. Metadata, list order and alpha bind the plan; storage addresses may be rebound.",
   "limits": "No broadcasting, mixed dtype, partial overlap or cross-entry dependencies. Providers may further qualify execution resources and indexing ranges. No physical ATen compute or device fallback is implied by unsupported inputs."

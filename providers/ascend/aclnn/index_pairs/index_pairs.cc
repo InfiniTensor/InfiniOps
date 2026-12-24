@@ -114,5 +114,5 @@ void register_index_pairs(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_index_pairs, register_index_pairs)
+INFINIOPS_REGISTER_PACKAGE(register_index_pairs)
 

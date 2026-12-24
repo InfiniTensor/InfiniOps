@@ -1,7 +1,7 @@
 # CPU 组合残差归一化
 
 源码包为既有 `FusedAddRmsNorm` 契约增加一个显式选择的 FP32 CPU provider。
-它使用本次装配的冻结 Registry 准备 `AddV2` 和 `RmsNorm`，依次把和写回 residual，
+它使用本次装配的冻结 Registry 准备 `Add` 和 `RmsNorm`，依次把和写回 residual，
 再把归一化结果写回 input。省略权重时，计划拥有一份长度等于归一化宽度的全 1 权重。
 当前子计划均无需临时 workspace。准备和执行使用相同设备，执行失败直接向调用者传播。
 

@@ -206,4 +206,4 @@ void register_backward(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cudnn_convolution_backward, register_backward)
+INFINIOPS_REGISTER_PACKAGE(register_backward)

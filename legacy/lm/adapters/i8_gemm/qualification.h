@@ -4,7 +4,7 @@
 #include <optional>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support i8_gemm_v1(
+INFINIOPS_INTERNAL inline Support i8_gemm(
     const Context &context, const Tensor &c, const Tensor &a, const Tensor &a_scale,
     const Tensor &b, const Tensor &b_scale, const std::optional<Tensor> &bias) {
   if (context.device.type() != Device::Type::kNvidia)

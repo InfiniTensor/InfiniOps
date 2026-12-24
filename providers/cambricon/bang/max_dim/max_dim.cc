@@ -52,4 +52,4 @@ void register_max_dim(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_max_dim, register_max_dim)
+INFINIOPS_REGISTER_PACKAGE(register_max_dim)

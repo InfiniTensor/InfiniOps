@@ -1,4 +1,5 @@
 #include "flash_common.h"
+#include "flash_limits.h"
 
 #include <algorithm>
 #include <array>
@@ -25,7 +26,7 @@ bool plain_layout(Tensor t, int dimensions) {
   int count = 0;
   for (int axis = 0; axis < dimensions; ++axis) {
     if (t.size(axis) <= 0 ||
-        t.size(axis) > std::numeric_limits<int>::max() - 127 ||
+        t.size(axis) > kMaxLength ||
         t.stride(axis) < 0)
       return false;
     // A singleton is never indexed away from zero, including LM unsqueeze

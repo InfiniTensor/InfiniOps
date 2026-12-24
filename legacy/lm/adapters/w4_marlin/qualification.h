@@ -7,15 +7,15 @@
 namespace infini::ops::compat::native_qualification {
 // Empty views are only the legacy ABI representation of a missing operand.
 // The returned metadata belongs to the generated argument tuple, not a cache.
-INFINIOPS_INTERNAL inline Tensor w4_optional_i32_v1(const std::optional<Tensor> &t, const Tensor &reference) {
+INFINIOPS_INTERNAL inline Tensor w4_optional_i32(const std::optional<Tensor> &t, const Tensor &reference) {
   return t ? *t : Tensor(nullptr, {0}, DataType::kInt32, reference.device());
 }
-INFINIOPS_INTERNAL inline Tensor w4_optional_float_v1(const std::optional<Tensor> &t, const Tensor &reference) {
+INFINIOPS_INTERNAL inline Tensor w4_optional_float(const std::optional<Tensor> &t, const Tensor &reference) {
   return t ? *t : Tensor(nullptr, {0}, reference.dtype(), reference.device());
 }
-INFINIOPS_INTERNAL inline int64_t w4_columns_v1(const Tensor &scales) { return scales.size(1); }
-INFINIOPS_INTERNAL inline int64_t w4_repack_k_v1(const Tensor &out) { return out.size(0) * 16; }
-INFINIOPS_INTERNAL inline int64_t w4_repack_n_v1(const Tensor &out) { return out.size(1) / 2; }
+INFINIOPS_INTERNAL inline int64_t w4_columns(const Tensor &scales) { return scales.size(1); }
+INFINIOPS_INTERNAL inline int64_t w4_repack_k(const Tensor &out) { return out.size(0) * 16; }
+INFINIOPS_INTERNAL inline int64_t w4_repack_n(const Tensor &out) { return out.size(1) / 2; }
 namespace w4_detail {
 inline bool dims(std::size_t k, std::size_t n) {
   const auto limit = std::size_t(std::numeric_limits<int>::max());
@@ -46,7 +46,7 @@ inline Support device(const Context &ctx) {
 #endif
 }
 } // namespace w4_detail
-INFINIOPS_INTERNAL inline Support w4_parameters_v1(const Context &ctx, const Tensor &scales,
+INFINIOPS_INTERNAL inline Support w4_parameters(const Context &ctx, const Tensor &scales,
     const Tensor &scales_out, const std::optional<Tensor> &qzeros, const std::optional<Tensor> &zeros_out,
     int64_t scheme, int64_t k, int64_t group) {
   (void)scheme;
@@ -57,14 +57,14 @@ INFINIOPS_INTERNAL inline Support w4_parameters_v1(const Context &ctx, const Ten
     return Support::No("pinned Marlin parameter dimensions, contiguous layout or alignment are unsupported");
   return w4_detail::device(ctx);
 }
-INFINIOPS_INTERNAL inline Support w4_repack_v1(const Context &ctx, const Tensor &qweight,
+INFINIOPS_INTERNAL inline Support w4_repack(const Context &ctx, const Tensor &qweight,
     const Tensor &out, const std::optional<Tensor> &perm, int64_t) {
   if (!w4_detail::dims(out.size(0) * 16, out.size(1) / 2) ||
       !w4_detail::buffer(qweight, 16) || !w4_detail::buffer(out, 16) || !w4_detail::buffer(perm, 16))
     return Support::No("pinned Marlin repack dimensions, contiguous layout or alignment are unsupported");
   return w4_detail::device(ctx);
 }
-INFINIOPS_INTERNAL inline Support w4_gemm_v1(const Context &ctx, const Tensor &a, const Tensor &weight,
+INFINIOPS_INTERNAL inline Support w4_gemm(const Context &ctx, const Tensor &a, const Tensor &weight,
     const Tensor &scales, const Tensor &out, const std::optional<Tensor> &zeros,
     const std::optional<Tensor> &g_idx, const std::optional<Tensor> &perm, const std::optional<Tensor> &bias,
     int64_t, int64_t group, bool full, float) {

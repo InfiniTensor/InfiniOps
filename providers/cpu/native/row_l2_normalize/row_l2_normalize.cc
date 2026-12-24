@@ -54,4 +54,4 @@ void register_row_l2_normalize(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_row_l2_normalize, register_row_l2_normalize)
+INFINIOPS_REGISTER_PACKAGE(register_row_l2_normalize)

@@ -11,4 +11,4 @@ void register_gate_training(infini::ops::sdk::Registry &registry) {
   cuda_style::classify_clamp::install_all<metax_training::Backend>(registry, "metax.maca");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_gate_training, register_gate_training)
+INFINIOPS_REGISTER_PACKAGE(register_gate_training)

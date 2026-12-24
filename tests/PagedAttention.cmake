@@ -1,7 +1,7 @@
 # Validate the contract on a CPU-only host even when the accelerator SDKs
 # are absent. Keep generated test declarations outside the product catalog.
 set(_paged_headers)
-foreach(_name flash_attn_varlen_func_v2 attention_with_kv_cache_v2 reshape_and_cache_flash_v2)
+foreach(_name paged_causal_prefill paged_causal_decode write_paged_kv)
   set(_spec "${PROJECT_SOURCE_DIR}/contracts/attention/${_name}.json")
   if(NOT EXISTS "${_spec}")
     return()

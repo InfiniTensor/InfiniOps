@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "layer_norm/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::layer_norm_v1",
+    "symbol": "layer_norm",
     "version": 1,
     "check_native_support": true
   },

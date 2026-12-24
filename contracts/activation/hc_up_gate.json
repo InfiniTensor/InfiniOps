@@ -1,61 +1,13 @@
 {
   "id": "infini.hc_up_gate",
   "version": 1,
-  "cpp_name": "HcUpGate",
-  "functional_name": "hc_up_gate",
   "overload": "Tensor.Projection.Normed.Inject.out",
-  "tensors": [
-    {
-      "name": "down",
-      "access": "read"
-    },
-    {
-      "name": "weight",
-      "access": "read"
-    },
-    {
-      "name": "normed",
-      "access": "read"
-    },
-    {
-      "name": "inject_logits",
-      "access": "read"
-    },
-    {
-      "name": "mixed_out",
-      "access": "write"
-    },
-    {
-      "name": "inject_out",
-      "access": "write"
-    }
-  ],
+  "signature": ["down", "weight", "normed", "inject_logits", {"write": "mixed_out"}, {"write": "inject_out"}],
   "attributes": [
-    {
-      "name": "hidden_size",
-      "type": "int64_t",
-      "default": 0
-    },
-    {
-      "name": "hc_count",
-      "type": "int64_t",
-      "default": 0
-    }
+    {"name": "hidden_size", "type": "int64_t", "default": 0},
+    {"name": "hc_count", "type": "int64_t", "default": 0}
   ],
-  "rule": {
-    "header": "infini/ops/rules/hc_up_gate_v1.h",
-    "symbol": "infini::ops::rules::hc_up_gate",
-    "version": 1
-  },
-  "dtypes": [
-    "float16",
-    "bfloat16"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
+  "dtypes": ["float16", "bfloat16"],
   "semantics": "Apply SiLU to the low rank down projection, multiply by the projection weight, then sigmoid and mix normalization channels. Emit twice the sigmoid of each injection logit.",
   "limits": "Weights [G*H,R]. Down [rows,R] and injection logits [rows,G] may be pitched. Output widths H and G."
 }

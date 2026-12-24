@@ -1,3 +1,10 @@
+# The original signature catalog also describes identical facades in other
+# products. A pruned checkout may omit it outside its owning profile.
+if(INFINIOPS_ENABLE_LM_COMPAT OR INFINIOPS_ENABLE_TUNING)
+  file(GLOB_RECURSE _compatibility_maps CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/legacy/lm/mappings/*.json")
+endif()
+
 # Extending the source interface is independent of installing a particular
 # device provider. Unavailable slots must stay unavailable to CanMake.
 option(INFINIOPS_LEGACY_ADDITIONS "Expose additional upstream C++ signatures" OFF)

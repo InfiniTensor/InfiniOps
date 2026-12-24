@@ -60,4 +60,4 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_fill, register_fill)
+INFINIOPS_REGISTER_PACKAGE(register_fill)

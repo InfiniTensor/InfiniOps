@@ -1,14 +1,14 @@
 #pragma once
 
-#include <infini/ops/contracts/attention_with_kv_cache_v2.h>
-#include <infini/ops/contracts/flash_attn_varlen_func_v2.h>
-#include <infini/ops/contracts/reshape_and_cache_flash_v2.h>
+#include <infini/ops/contracts/paged_causal_decode.h>
+#include <infini/ops/contracts/paged_causal_prefill.h>
+#include <infini/ops/contracts/write_paged_kv.h>
 #include <climits>
 
 namespace infini::ops::cuda_style::paged {
-using Prefill = contracts::FlashAttnVarlenFuncV2;
-using Decode = contracts::FlashAttnWithKvcacheV2;
-using Write = contracts::ReshapeAndCacheFlashV2;
+using Prefill = contracts::PagedCausalPrefill;
+using Decode = contracts::PagedCausalDecode;
+using Write = contracts::WritePagedKv;
 
 // All widths must fit one warp's register tile. Keep this launch constraint
 // out of the public contracts and the registry.

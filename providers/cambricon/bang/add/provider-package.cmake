@@ -21,7 +21,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_add_int64_scalar_kernel 
   SOURCE "${CMAKE_CURRENT_LIST_DIR}/int64_scalar.mlu" OBJECT_NAME int64_scalar.o
   "${CMAKE_CURRENT_LIST_DIR}/int64_scalar.h")
 infiniops_add_provider_package(NAME cambricon_bang_add ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS arithmetic/add_v2
+  REQUIRES_CONTRACTS arithmetic/add
   SOURCES add.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_add_dir}" "${_cam_add_cnnl_headers}"
   PRIVATE_HEADERS launch.h submission.h mapped.mlu device_include.h int64_scalar.h int64_scalar.mlu
     ../common/binary_geometry.h ../common/PinnedKernel.cmake

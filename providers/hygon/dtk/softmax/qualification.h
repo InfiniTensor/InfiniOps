@@ -10,6 +10,8 @@ namespace infini::ops::hygon {
 template <class Backend>
 Support qualify_softmax(const Context &context, const contracts::Softmax::Args &args,
                         const contracts::Softmax::Attrs &attrs) {
+  if (args.input.dtype() != args.out.dtype())
+    return Support::No("Softmax requires matching storage types");
   std::size_t axis = 0;
   if (!rules::reduction_detail::axis_index(args.input, attrs.dim, axis))
     return Support::No("Hygon Softmax axis is out of range");

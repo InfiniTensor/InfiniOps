@@ -11,6 +11,7 @@ are removed: they are never part of new dispatch or caching.
 """
 
 import argparse
+import copy
 import hashlib
 import importlib.util
 import json
@@ -31,7 +32,42 @@ def read_mapping_inputs(paths, contracts):
     return _read_mapping_inputs(paths, contracts)[0]
 
 
-def _read_mapping_inputs(paths, contracts):
+def wire_mapping(value, *, private=False):
+    """Expand short adapter names without changing the published mapping.
+
+    Only a bare identifier opts in. Qualified names, including external
+    adapters, are literal. The old suffix used the contract revision, not
+    the qualification calling protocol. It belongs only in the wire record.
+    """
+    if "provider_qualification" not in value:
+        return value
+    result = copy.deepcopy(value)
+    suffix = "" if private else f"_v{value['contract']['version']}"
+
+    def expand(node, key="symbol"):
+        name = node.get(key) if isinstance(node, dict) else None
+        if isinstance(name, str) and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name):
+            if re.search(r"_v[0-9]+$", name):
+                raise ValueError("short adapter names cannot have a version suffix")
+            node[key] = f"infini::ops::compat::native_qualification::{name}{suffix}"
+
+    qualification = result["provider_qualification"]
+    if not isinstance(qualification, dict) or not isinstance(result["overloads"], list):
+        raise ValueError("invalid qualification or overload collection")
+    expand(qualification)
+    expand(qualification.get("native_config"))
+    for projection in result["overloads"]:
+        if not isinstance(projection, dict):
+            raise ValueError("invalid compatibility overload mapping")
+        for field in ("canonical_arguments", "canonical_attributes", "derived_arguments"):
+            items = projection.get(field)
+            if isinstance(items, dict):
+                for node in items.values():
+                    expand(node, "symbol" if field == "derived_arguments" else "native_conversion")
+    return result
+
+
+def _read_mapping_inputs(paths, contracts, *, shared_headers=None):
     """Resolve facade mappings and typed additions against one normalized catalog."""
     catalog = {}
     reader_spec = importlib.util.spec_from_file_location(
@@ -45,15 +81,21 @@ def _read_mapping_inputs(paths, contracts):
         identity = (spec["id"], spec["version"], spec["overload"])
         if identity in catalog:
             raise ValueError("duplicate canonical contract identity")
-        canonical = json.dumps(
-            spec, sort_keys=True, separators=(",", ":"), allow_nan=False
-        )
+        canonical = reader.canonical_contract(spec)
         catalog[identity] = (spec, hashlib.sha256(canonical.encode()).hexdigest())
     mappings = {}
     for path in paths:
         value = json.loads(
             Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_object
         )
+        if shared_headers is not None:
+            if not isinstance(value, dict) or not all(isinstance(value.get(key), str)
+                                                       for key in ("public_class", "frozen_header_sha256")):
+                raise ValueError("invalid shared projection identity")
+            if (value["public_class"], value["frozen_header_sha256"]) not in shared_headers:
+                continue
+            if value.get("declaration_only") is True:
+                continue  # A different product's rejection is not transferable.
         if isinstance(value, dict) and value.get("declaration_only") is True:
             if (set(value) != {"version", "declaration_only", "public_class", "frozen_header_sha256", "overloads"}
                 or type(value["version"]) is not int or value["version"] != 1
@@ -99,6 +141,8 @@ def _read_mapping_inputs(paths, contracts):
             raise ValueError("invalid canonical contract reference")
         identity = (reference["id"], reference["version"], reference["overload"])
         if identity not in catalog:
+            if shared_headers is not None:
+                continue  # Not in the selected typed product.
             raise ValueError(
                 "compatibility mapping references an absent canonical contract"
             )
@@ -115,6 +159,8 @@ def _read_mapping_inputs(paths, contracts):
             or not 0 <= value["default_implementation_index"] < 32
         ):
             raise ValueError("invalid compatibility constructor/default index")
+        original = value
+        value = wire_mapping(original)
         qualification = value["provider_qualification"]
         # Version 1 is the pure qualification calling protocol, not a selector
         # for semantic implementations. Those are named by symbol/contract.
@@ -289,7 +335,7 @@ def _read_mapping_inputs(paths, contracts):
         if any(source is None for source in selected["canonical_arguments"].values()):
             raise ValueError("canonical preparation requires explicit tensor arguments")
         if any(
-            "argument" not in source
+            "argument" not in source and not ("literal" in source and source["type"] == "bool")
             for source in selected["canonical_attributes"].values()
         ):
             raise ValueError(
@@ -302,6 +348,7 @@ def _read_mapping_inputs(paths, contracts):
         ).hexdigest()
         mappings.setdefault(value["public_class"], []).append({
             "mapping": value,
+            "native": wire_mapping(original, private=True),
             "spec": spec,
             "hash": digest,
             "path": Path(path).name,
@@ -310,7 +357,7 @@ def _read_mapping_inputs(paths, contracts):
     return mappings, [spec for spec, _ in catalog.values()]
 
 
-def match_legacy_overloads(overloads, mappings, frozen_digest):
+def match_legacy_overloads(overloads, mappings, frozen_digest, *, require_complete=True):
     """Audit each declared projection and keep the frozen header's ordinals."""
     by_types = {tuple(arg["type"] for arg in signature): index
                 for index, signature in enumerate(overloads)}
@@ -334,7 +381,7 @@ def match_legacy_overloads(overloads, mappings, frozen_digest):
             raise ValueError("explicit compatibility signatures differ from the frozen header order")
         if not mapping.get("declaration_only"):
             preparations.append((indices[mapping["canonical_prepare_overload"]], mapped))
-    if mappings and len(by_index) != len(overloads):
+    if require_complete and mappings and len(by_index) != len(overloads):
         raise ValueError("explicit compatibility signatures do not cover the frozen header")
     return by_index, sorted(preparations)
 
@@ -605,6 +652,7 @@ def generate(
     extensions=None,
     additions=(),
     public_members=(),
+    projection_maps=(),
 ):
     if any(
         len({entry[field] for entry in entries}) != len(entries)
@@ -624,7 +672,12 @@ def generate(
         "base/" + entry["operator"] + ".h" for entry in entries
     }:
         raise ValueError("public member extension must match a selected legacy class")
-    mappings, normalized = _read_mapping_inputs(compatibility_maps, contract_catalog)
+    if projection_maps and compatibility_maps:
+        raise ValueError("shared projections cannot replace canonical registrations")
+    shared = {(e["class_name"], hashlib.sha256(header_source(f"base/{e['operator']}.h").read_bytes()).hexdigest())
+              for e in entries} if projection_maps else None
+    mappings, normalized = _read_mapping_inputs(projection_maps or compatibility_maps, contract_catalog,
+                                                shared_headers=shared)
     if set(mappings) - {entry["class_name"] for entry in entries}:
         raise ValueError("compatibility map class is absent from the selected catalog")
     fixed_slots = {"Cpu": {} if fixed_cpu_slots is None else fixed_cpu_slots}
@@ -705,7 +758,14 @@ def generate(
         by_index, preparations = match_legacy_overloads(
             overloads, class_maps,
             hashlib.sha256(source_header.read_bytes()).hexdigest() if class_maps else "",
+            require_complete=not projection_maps,
         )
+        if projection_maps:
+            # Only borrow successful projections. Rejections belong to the
+            # originating profile and cannot describe a different product.
+            by_index = {i: item for i, item in by_index.items()
+                        if item[1]["execution"] != "legacy_unsupported"}
+            preparations = []  # No canonical view, qualification or second registration.
         # Keep the pinned ABI's indices and projection audit independent of
         # additional source-level forms. A permutation reuses its target
         # contract and cache; only a new semantic form gets a new tuple.
@@ -765,7 +825,7 @@ def generate(
             tag = contract + "Tag"
             # Keep the frozen import convention only for inventory-only consumers.
             runtime_args = (by_index[index][1].get("canonical_invocation", {}).values()
-                            if index in by_index else
+                            if not projection_maps and index in by_index else
                             cache_schema["invocation"].get(cls, ()))
             runtime_args = dynamic_extensions.get(index, runtime_args)
             dynamic = [i for i, a in enumerate(args) if a["name"] in runtime_args]
@@ -930,7 +990,8 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
                     "hash": mapped["mapping_hash"],
                     "projection": projection,
                     "provider_qualification": mapping["provider_qualification"],
-                    "physical_provider_identity": "shared native base ID; distinct typed view IDs",
+                    **({"projection_slot": mapping["default_implementation_index"]} if projection_maps else
+                       {"physical_provider_identity": "shared native base ID; distinct typed view IDs"}),
                 }
         fragments.extend(contracts)
         alternatives = ", ".join(
@@ -958,8 +1019,8 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
   }}
 }};""")
         for prepare_index, mapped in preparations:
-            mapping = mapped["mapping"]
-            _, projection = by_index[prepare_index]
+            mapping = mapped["native"]
+            projection = mapping["overloads"][mapping["canonical_prepare_overload"]]
             expressions = {
                 argument: "args." + field
                 for field, argument in projection["canonical_arguments"].items()
@@ -990,6 +1051,9 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
                 inputs = ", ".join("args." + field for field in source["inputs"])
                 expressions[argument] = f"{source['symbol']}({inputs})"
             for field, source in projection["canonical_attributes"].items():
+                if "literal" in source:
+                    # The legacy constructor has no argument for this attribute.
+                    continue
                 expression = "attrs." + field
                 if "native_conversion" in source:
                     expression = f"{source['native_conversion']}({expression})"
@@ -1022,7 +1086,8 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
             qualification_args = ", ".join(
                 ["ctx"]
                 + ["args." + field["name"] for field in mapped["spec"]["tensors"]]
-                + ["attrs." + field["name"] for field in mapped["spec"]["attributes"]]
+                + ["attrs." + field["name"] for field in mapped["spec"]["attributes"]
+                   if "literal" not in projection["canonical_attributes"].get(field["name"], {})]
             )
             config_declaration, config_definition = "", ""
             native_config = mapping["provider_qualification"].get("native_config")
@@ -1041,10 +1106,15 @@ struct {contract} : TupleContract<{tag}, std::tuple<{types}>{ignored}> {{
   {argument_declaration}
   static INFINIOPS_API Support supports(const Context& ctx, const Contract::Args& args, const Contract::Attrs& attrs);{config_declaration}
 }};""")
+            fixed_checks = "".join(
+                f'if (attrs.{field} != Contract::Attrs{{}}.{field}) '
+                f'return Support::No("attribute is fixed by the compatibility mapping: {field}"); '
+                for field, source in projection["canonical_attributes"].items() if "literal" in source
+            )
             canonical_definitions.append(
                 f"Support {mapping_name}::supports(const Context& ctx, "
                 f"const Contract::Args& args, const Contract::Attrs& {attr_parameter}) {{ "
-                f"return {mapping['provider_qualification']['symbol']}({qualification_args}); }}{config_definition}"
+                f"{fixed_checks}return {mapping['provider_qualification']['symbol']}({qualification_args}); }}{config_definition}"
             )
             registrations.append(
                 f"    add_canonical_native_view<{cls}, Concrete, {mapping_name}"
@@ -1133,7 +1203,7 @@ Config Binding<{cls}>::default_config({default_config_argument}) {{
         target,
         "#pragma once\n#include <variant>\n#include <utility>\n"
         "#include <infini/ops/compat/fixed_import.h>\n"
-        + ("#include <infini/ops/compat/canonical_provider.h>\n" if mappings else "")
+        + ("#include <infini/ops/compat/canonical_provider.h>\n" if mappings and not projection_maps else "")
         + "\n".join(included)
         + "\nnamespace infini::ops::compat {\n"
         + "\n".join(configuration)
@@ -1193,6 +1263,7 @@ if __name__ == "__main__":
     parser.add_argument("--provider-root", type=Path)
     parser.add_argument("--contract-catalog", type=Path, nargs="*", default=[])
     parser.add_argument("--compatibility-map", type=Path, nargs="*", default=[])
+    parser.add_argument("--projection-map", type=Path, nargs="+", default=[])
     parser.add_argument("--additional-source", type=Path)
     parser.add_argument("--declaration-overrides", type=Path)
     parser.add_argument("--fixed-cpu-slots", type=Path)
@@ -1242,4 +1313,5 @@ if __name__ == "__main__":
         options.extensions,
         options.typed_additions,
         options.public_members,
+        options.projection_map,
     )

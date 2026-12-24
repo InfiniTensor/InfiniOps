@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/batch_norm_backward_v2.h>
+#include <infini/ops/contracts/batch_norm_backward.h>
 
 #include "../common/runtime.h"
 
@@ -10,7 +10,7 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::BatchNormBackwardV2;
+using Contract = contracts::BatchNormBackward;
 namespace vendor = infini::ops::nvidia::cudnn;
 constexpr auto device = Device::Type::kNvidia;
 
@@ -106,8 +106,8 @@ void register_backward(sdk::Registry &registry) {
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
         return std::make_unique<BackwardPlan>(context, args);
       }, device});
-  registry.set_default<Contract>(device, id);
+  // A sole provider is inferred. When CUDA is present it owns the saved-statistics default.
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cudnn_batch_norm_backward_v2, register_backward)
+INFINIOPS_REGISTER_PACKAGE(register_backward)

@@ -55,4 +55,4 @@ void register_packed_silu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_ascendc_silu, register_packed_silu)
+INFINIOPS_REGISTER_PACKAGE(register_packed_silu)

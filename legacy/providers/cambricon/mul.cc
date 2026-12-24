@@ -1,5 +1,6 @@
 #include <infini/ops/compat/generated.h>
 
+#include "../../../providers/cambricon/bang/common/binary_geometry.h"
 #include "../../../providers/cambricon/bang/mul/submission.h"
 #include "native/cambricon/cnrt_utils.h"
 
@@ -16,8 +17,8 @@ public:
   void operator()(const Tensor input, const Tensor other, Tensor out) const override {
     if (output_size_ == 0)
       return;
-    const bool fast = is_input_contiguous_ && is_other_contiguous_ &&
-                      is_out_contiguous_ && input.shape() == out.shape() && other.shape() == out.shape();
+    const bool fast = cambricon::BinaryGeometry::linear(input.shape(), other.shape(), out.shape(),
+        is_input_contiguous_, is_other_contiguous_, is_out_contiguous_);
     submission_.run(stream_, workspace_ ? workspace_ : default_workspace_.get(),
                     {out_shape_, out_strides_, input_strides_, other_strides_,
                      output_size_, fast, is_out_contiguous_},

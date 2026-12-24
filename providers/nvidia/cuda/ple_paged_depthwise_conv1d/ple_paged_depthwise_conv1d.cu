@@ -40,4 +40,4 @@ void register_provider(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.ple_paged_depthwise_conv1d");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_ple_paged_depthwise_conv1d, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

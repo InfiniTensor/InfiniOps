@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "moe_align_block_size/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::moe_align_block_size_v1",
+    "symbol": "moe_align_block_size",
     "version": 1,
     "check_native_support": true
   },

@@ -1,64 +1,16 @@
 {
   "id": "infini.fused_qk_norm",
   "version": 1,
-  "cpp_name": "FusedQkNorm",
-  "functional_name": "fused_qk_norm",
   "overload": "Qkv.Inplace",
-  "tensors": [
-    {
-      "name": "qkv",
-      "access": "readwrite"
-    },
-    {
-      "name": "q_weight",
-      "access": "read"
-    },
-    {
-      "name": "k_weight",
-      "access": "read"
-    }
-  ],
+  "signature": [{"readwrite": "qkv"}, "q_weight", "k_weight"],
   "attributes": [
-    {
-      "name": "num_heads_q",
-      "type": "int64_t",
-      "default": 0
-    },
-    {
-      "name": "num_heads_k",
-      "type": "int64_t",
-      "default": 0
-    },
-    {
-      "name": "num_heads_v",
-      "type": "int64_t",
-      "default": 0
-    },
-    {
-      "name": "head_dim",
-      "type": "int64_t",
-      "default": 0
-    },
-    {
-      "name": "eps",
-      "type": "float",
-      "default": 1e-06
-    }
+    {"name": "num_heads_q", "type": "int64_t", "default": 0},
+    {"name": "num_heads_k", "type": "int64_t", "default": 0},
+    {"name": "num_heads_v", "type": "int64_t", "default": 0},
+    {"name": "head_dim", "type": "int64_t", "default": 0},
+    {"name": "eps", "type": "float", "default": 1e-06}
   ],
-  "rule": {
-    "header": "infini/ops/rules/fused_qk_norm_v1.h",
-    "symbol": "infini::ops::rules::fused_qk_norm",
-    "version": 1
-  },
-  "dtypes": [
-    "float16",
-    "bfloat16"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
+  "dtypes": ["float16", "bfloat16"],
   "semantics": "Normalize each Q and K head of packed [tokens, (Hq+Hk+Hv)*D] in place with its respective scale vector. Leave V and padding unchanged. Multiply by reciprocal RMS then weight in FP32 and round once to storage.",
   "limits": "Unit inner stride, one dtype, positive Q and K head counts and width, nonnegative V count. Weights must be disjoint from qkv."
 }

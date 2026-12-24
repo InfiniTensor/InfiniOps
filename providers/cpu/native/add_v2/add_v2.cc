@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 #include "../common/numeric.h"
 #include "submission.h"
@@ -12,7 +12,9 @@ void submit_add(const void *input, const void *other, void *out, DataType dtype,
     const auto *a = static_cast<const T *>(input);
     const auto *b = static_cast<const T *>(other);
     auto *c = static_cast<T *>(out);
+#ifdef _OPENMP
 #pragma omp parallel for
+#endif
     for (std::size_t i = 0; i < count; ++i) {
       const auto ai = layout.input_contiguous ? i : strided_index(i, rank, layout.shape, layout.input_strides);
       const auto bi = layout.other_contiguous ? i : strided_index(i, rank, layout.shape, layout.other_strides);
@@ -26,7 +28,7 @@ void submit_add(const void *input, const void *other, void *out, DataType dtype,
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 constexpr auto device = Device::Type::kCpu;
 
 class AddPlan final : public sdk::Implementation<Contract> {
@@ -65,4 +67,4 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_add_v2, register_add)
+INFINIOPS_REGISTER_PACKAGE(register_add)

@@ -54,4 +54,4 @@ void register_sigmoid(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_sigmoid, register_sigmoid)
+INFINIOPS_REGISTER_PACKAGE(register_sigmoid)

@@ -26,6 +26,37 @@ def mapped_entries():
 
 
 class CompatibilityGenerationTests(unittest.TestCase):
+    def test_short_adapters_preserve_wire_catalog_and_explicit_names(self):
+        source = ROOT / "legacy/frozen/infiniops-1ca4777"
+        entries = mapped_entries()
+        contracts = sorted((ROOT / "contracts").rglob("*.json"))
+        maps = sorted((ROOT / "legacy/lm/mappings").glob("*.json"))
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            expanded = []
+            for path in maps:
+                full = folder / path.name
+                value = json.loads(path.read_bytes())
+                wire = compiler.wire_mapping(value)
+                self.assertEqual(compiler.wire_mapping(wire), wire)
+                full.write_text(json.dumps(wire))
+                expanded.append(full)
+
+            def emit(name, files):
+                out = folder / name
+                catalog = compiler.generate(source, entries, out / "include",
+                                            contract_catalog=contracts, compatibility_maps=files)
+                return catalog, "\n".join(p.read_text() for p in (out / "src").glob("*.cc"))
+
+            current, private = emit("short", maps)
+            previous, literal = emit("explicit", expanded)
+            self.assertEqual(current, previous)
+            self.assertNotRegex(private, r"native_qualification::\w+_v\d+\(")
+            self.assertIn("native_qualification::add(", private)
+            self.assertIn("native_qualification::add_v2(", literal)
+            self.assertIn("native_qualification::gelu_legacy_mode(", private)
+            self.assertIn("native_qualification::gelu_legacy_mode(", literal)
+
     def test_typed_facade_uses_normalized_contract(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -271,11 +302,11 @@ class CompatibilityGenerationTests(unittest.TestCase):
                 self.assertEqual([(r["key"], r["hash"]) for r in old], [(r["key"], r["hash"]) for r in new])
                 self.assertIn("canonical_contract", new[0])
                 bridge = (output.parent / f"src/compat_{name}.cc").read_text()
-                self.assertIn("w4_optional_i32_v1(args.", bridge)
+                self.assertIn("w4_optional_i32(args.", bridge)
                 # Converted views are values, never references to temporaries.
                 if name == "w4_marlin_gemm":
                     self.assertIn("const Tensor&, const Tensor&, const Tensor&, Tensor, Tensor, Tensor, Tensor,", bridge)
-                    self.assertIn("w4_optional_float_v1(args.bias, args.a)", bridge)
+                    self.assertIn("w4_optional_float(args.bias, args.a)", bridge)
             contract = ROOT / "contracts/quantization/w4_marlin_gemm.json"
             original = json.loads((ROOT / "legacy/lm/mappings/w4_marlin_gemm.json").read_text())
             for change in ({"native_conversion": "f();"}, {"argument": "a"}, {"inputs": []},
@@ -304,7 +335,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
                 self.assertIn("canonical_contract", new[0])
                 if name == "chunk_gated_delta_rule":
                     bridge = (output.parent / f"src/compat_{name}.cc").read_text()
-                    self.assertIn("state_chunk_size_v1(attrs.chunk_size)", bridge)
+                    self.assertIn("state_chunk_size(attrs.chunk_size)", bridge)
                     self.assertIn("const bool&, size_t> ChunkGatedDeltaRuleCanonicalMapping::arguments", bridge)
 
     def test_kv_attention_short_defaults_and_configuration_preserve_frozen_abi(self):
@@ -321,8 +352,8 @@ class CompatibilityGenerationTests(unittest.TestCase):
             self.assertIn("legacy_unsupported", new[1])
             self.assertIn("canonical_contract", new[2])
             bridge = (output.parent / "src/compat_flash_attn_with_kvcache.cc").read_text()
-            self.assertIn("attention_kv_config_v1(attrs.logical_kv_upper_bound)", bridge)
-            self.assertIn("attention_has_lse_v1(args.softmax_lse)", bridge)
+            self.assertIn("attention_kv_config(attrs.logical_kv_upper_bound)", bridge)
+            self.assertIn("attention_has_lse(args.softmax_lse)", bridge)
             for index, field, value, message in (
                 (0, "q", None, "mapped tensor type differs"),
                 (0, "cache_seqlens", {"expression": "nullopt"}, "mapped tensor type differs"),
@@ -353,8 +384,8 @@ class CompatibilityGenerationTests(unittest.TestCase):
             self.assertIn("legacy_unsupported", new[0])
             self.assertEqual(new[1]["canonical_contract"]["id"], "infini.flash_attn_varlen_func")
             bridge = (output.parent / "src/compat_flash_attn_varlen_func.cc").read_text()
-            self.assertIn("attention_empty_mask_v1(args.q, args.softmax_lse)", bridge)
-            self.assertIn("attention_has_lse_v1(args.softmax_lse)", bridge)
+            self.assertIn("attention_empty_mask(args.q, args.softmax_lse)", bridge)
+            self.assertIn("attention_has_lse(args.softmax_lse)", bridge)
             self.assertIn("const std::optional<Tensor>&, std::optional<Tensor>> FlashAttnVarlenFuncCanonicalMapping::arguments", bridge)
             data = json.loads(mapping.read_text())
             data["canonical_prepare_overload"] = 0
@@ -375,8 +406,8 @@ class CompatibilityGenerationTests(unittest.TestCase):
             self.assertEqual([(r["key"], r["hash"]) for r in old], [(r["key"], r["hash"]) for r in new])
             bridge = (output.parent / "src/compat_reshape_and_cache_flash.cc").read_text()
             self.assertIn("const Tensor&, const Tensor&, const Tensor&, Tensor, Tensor, std::string, const Tensor&, const Tensor&", bridge)
-            self.assertEqual(bridge.count("cache_auto_scale_v1(args.key)"), 2)
-            self.assertIn("cache_auto_mode_v1(args.key)", bridge)
+            self.assertEqual(bridge.count("cache_auto_scale(args.key)"), 2)
+            self.assertIn("cache_auto_mode(args.key)", bridge)
             for change in ({"symbol": "get_scale();"}, {"inputs": ["missing"]}):
                 invalid = json.loads(mapping.read_text())
                 invalid["overloads"][0]["derived_arguments"]["k_scale"].update(change)
@@ -396,8 +427,8 @@ class CompatibilityGenerationTests(unittest.TestCase):
             new = compiler.generate(source, entries, output, contract_catalog=[contract], compatibility_maps=[mapping])
             self.assertEqual([(r["key"], r["hash"]) for r in old], [(r["key"], r["hash"]) for r in new])
             bridge = (output.parent / "src/compat_deepseek_moe.cc").read_text()
-            self.assertIn("deepseek_intermediate_v1(args.gate)", bridge)
-            self.assertIn("deepseek_experts_v1(args.gate)", bridge)
+            self.assertIn("deepseek_intermediate(args.gate)", bridge)
+            self.assertIn("deepseek_experts(args.gate)", bridge)
             self.assertIn("size_t, size_t> DeepseekMoeCanonicalMapping::arguments", bridge)
             for change in ({"symbol": "execute();"}, {"inputs": ["missing"]}):
                 data = json.loads(mapping.read_text())
@@ -490,7 +521,16 @@ class CompatibilityGenerationTests(unittest.TestCase):
             self.assertIn("static const std::optional<float> fixed_4 = std::nullopt;", header)
             self.assertIn("args.a, args.b, fixed_2, attrs.alpha, fixed_4, attrs.trans_a, attrs.trans_b, args.y", header)
             bridge = (output.parent / "src/compat_gemm.cc").read_text()
-            self.assertIn("gemm_config_v1(attrs.full_fp32)", bridge)
+            self.assertIn("gemm_config(attrs.full_fp32)", bridge)
+            for field in ("allow_reduced_precision_reduction", "allow_split_k"):
+                self.assertIn(f"attrs.{field} != Contract::Attrs{{}}.{field}", bridge)
+                self.assertNotIn(f"attrs.{field}", header)
+            invalid = json.loads(mapping.read_text(encoding="utf-8"))
+            invalid["overloads"][0]["canonical_attributes"]["allow_split_k"]["literal"] = False
+            wrong = Path(directory) / "wrong.json"
+            wrong.write_text(json.dumps(invalid))
+            with self.assertRaisesRegex(ValueError, "mapped default differs"):
+                compiler.read_mapping_inputs([wrong], [contract])
 
     def test_output_only_contract_preserves_legacy_metadata_and_rejected_overload(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
@@ -562,7 +602,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
                 header,
             )
             self.assertIn("static INFINIOPS_API Support supports(", header)
-            qualifier = mapping["provider_qualification"]
+            qualifier = compiler.wire_mapping(mapping, private=True)["provider_qualification"]
             self.assertNotIn(qualifier["header"], header)
             self.assertNotIn(qualifier["symbol"], header)
             bridge = (output.parent / "src/compat_rms_norm.cc").read_text()
@@ -586,6 +626,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
                 lambda x: x.update(canonical_prepare_overload=1),
                 lambda x: x["provider_qualification"].update(header="../private.h"),
                 lambda x: x["provider_qualification"].update(version=2),
+                lambda x: x["provider_qualification"].update(symbol="bad_v3"),
                 lambda x: x.update(unexpected=True),
                 lambda x: x["contract"].update(version=999),
             ]

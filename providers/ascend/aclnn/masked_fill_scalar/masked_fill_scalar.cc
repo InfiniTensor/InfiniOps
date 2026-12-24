@@ -76,4 +76,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_masked_fill_scalar, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

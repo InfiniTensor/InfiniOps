@@ -29,6 +29,8 @@ struct Mapping : compat::GemmCanonicalMapping {
   static Support supports(const Context &context, const Contract::Args &args,
                           const Contract::Attrs &attrs) {
     const auto alpha = attrs.alpha.value_or(1.0f);
+    if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+      return Support::No("legacy GEMM requires the default reduction policy");
     if (attrs.full_fp32 || alpha == 0 || !std::isfinite(alpha))
       return Support::No("ATen GEMM requires default precision and finite nonzero alpha");
     if (args.a.dtype() != args.y.dtype() || args.b.dtype() != args.y.dtype() ||

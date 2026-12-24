@@ -18,11 +18,21 @@ Policy legacy_policy(const Config &config) {
   if (index != 0 && index != Config::kAutomaticImplementation)
     throw std::invalid_argument(
         "legacy Add implementation index is not available");
-  return {"builtin.cpu.add.f32"};
+  return {"cpu.native.add_v2"};
 }
+// The legacy slice accepts only disjoint FP32 output, including on rebind.
+void check_legacy_add(const Context &context, const Tensor &a, const Tensor &b,
+                      double alpha, const Tensor &out, bool execution) {
+  auto support = detail::validate_binary_broadcast_f32(context, a, b, out, alpha,
+                                                       execution);
+  if (!support)
+    throw std::invalid_argument(support.reason);
+}
+
 class LegacyAdd final : public Add {
 public:
-  explicit LegacyAdd(sdk::Plan<contracts::Add> plan) : plan_(std::move(plan)) {}
+  LegacyAdd(sdk::Plan<contracts::Add> plan, double alpha)
+      : plan_(std::move(plan)), alpha_(alpha) {}
   std::size_t workspace_size_in_bytes() const override {
     return plan_.workspace_size_in_bytes();
   }
@@ -31,12 +41,17 @@ public:
 protected:
   void invoke(const Handle &handle, Tensor a, Tensor b, double alpha,
               Tensor out) override {
-    plan_.run(detail::context_from_handle(handle, a.device()), {a, b, out},
-              {alpha});
+    const auto context = detail::context_from_handle(handle, a.device());
+    // Legacy compares by value, then executes with the prepared sign of zero.
+    if (alpha != alpha_)
+      throw std::invalid_argument("prepared attributes changed");
+    check_legacy_add(context, a, b, alpha, out, true);
+    plan_.run(context, {a, b, out});
   }
 
 private:
   sdk::Plan<contracts::Add> plan_;
+  const double alpha_;
 };
 #endif
 } // namespace
@@ -78,8 +93,10 @@ Operator<Add>::active_implementation_indices(Device::Type device) {
 bool Operator<Add>::CanMake(const Config &config, Tensor a, Tensor b,
                             double alpha, Tensor out) {
   try {
+    const Context context(a.device());
+    check_legacy_add(context, a, b, alpha, out, false);
     return static_cast<bool>(sdk::global_registry().can_prepare<contracts::Add>(
-        Context(a.device()), {a, b, out}, {alpha}, legacy_policy(config)));
+        context, {a, b, out}, {alpha}, legacy_policy(config)));
   } catch (const std::invalid_argument &) {
     return false;
   }
@@ -87,13 +104,16 @@ bool Operator<Add>::CanMake(const Config &config, Tensor a, Tensor b,
 std::unique_ptr<Operator<Add>> Operator<Add>::Make(const Config &config,
                                                    Tensor a, Tensor b,
                                                    double alpha, Tensor out) {
+  const Context context(a.device());
+  check_legacy_add(context, a, b, alpha, out, false);
   auto plan = sdk::global_registry().prepare<contracts::Add>(
-      Context(a.device()), {a, b, out}, {alpha}, legacy_policy(config));
-  return std::make_unique<LegacyAdd>(std::move(plan));
+      context, {a, b, out}, {alpha}, legacy_policy(config));
+  return std::make_unique<LegacyAdd>(std::move(plan), alpha);
 }
 void Operator<Add>::Call(const Handle &handle, const Config &config, Tensor a,
                          Tensor b, double alpha, Tensor out) {
   auto context = detail::context_from_handle(handle, a.device());
+  check_legacy_add(context, a, b, alpha, out, true);
   functional::add(context, a, b, out, {alpha}, legacy_policy(config));
 }
 #else

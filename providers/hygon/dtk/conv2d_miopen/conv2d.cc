@@ -138,4 +138,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }  // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_conv2d_miopen, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

@@ -45,4 +45,4 @@ void register_sampling(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_sampling, register_sampling)
+INFINIOPS_REGISTER_PACKAGE(register_sampling)

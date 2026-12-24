@@ -4,7 +4,7 @@
 #include <optional>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support layer_norm_v1(
+INFINIOPS_INTERNAL inline Support layer_norm(
     const Context &context, const Tensor &input, const Tensor &weight,
     const std::optional<Tensor> &bias, const Tensor &out, float) {
   if (context.device.type() != Device::Type::kNvidia)

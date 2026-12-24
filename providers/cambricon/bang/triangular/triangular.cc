@@ -41,4 +41,4 @@ void register_triangular(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_triangular, register_triangular)
+INFINIOPS_REGISTER_PACKAGE(register_triangular)

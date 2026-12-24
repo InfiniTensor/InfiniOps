@@ -17,4 +17,4 @@ void register_provider(sdk::Registry &registry) {
     },device});
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_rms_norm_context_workspace, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

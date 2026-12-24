@@ -51,4 +51,4 @@ prepare_softmax(const contracts::Softmax::Args &args, std::size_t axis) {
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_softmax, register_softmax)
+INFINIOPS_REGISTER_PACKAGE(register_softmax)

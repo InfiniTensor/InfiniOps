@@ -39,6 +39,8 @@ constexpr auto get_device = cudaGetDevice;
 // Qualified on DTK 26.04 gfx936 only. The leading dimension of a row vector
 // matters to BLAS even though a singleton dimension is contiguous for PyTorch.
 inline bool qualified(const Gemm::Args &a, const Gemm::Attrs &attrs) {
+  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+    return false;
   if (attrs.trans_a.value_or(false) || attrs.trans_b.value_or(false) ||
       attrs.alpha.value_or(1.f) != 1.f || attrs.full_fp32 ||
       a.a.ndim() != 2 || a.b.ndim() != 2 || a.y.ndim() != 2 ||

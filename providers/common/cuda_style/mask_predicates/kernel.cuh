@@ -67,10 +67,10 @@ __global__ void choose(const T *a, const T *b, const bool *mask, T *out,
                        std::size_t n, Broadcast values, Broadcast masks) {
   for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
        i < n; i += std::size_t(gridDim.x) * blockDim.x) {
-    std::size_t lhs, rhs, test, unused;
+    std::size_t lhs, rhs, mask_offset, ignored_offset;
     offsets(values, i, lhs, rhs);
-    offsets(masks, i, test, unused);
-    out[i] = mask[test] ? a[lhs] : b[rhs];
+    offsets(masks, i, mask_offset, ignored_offset);
+    out[i] = mask[mask_offset] ? a[lhs] : b[rhs];
   }
 }
 

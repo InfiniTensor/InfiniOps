@@ -59,6 +59,8 @@ bool fits_cnnl_descriptor(const Tensor &matrix) {
 }
 
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
+  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+    return Support::No("GEMM implementation only qualifies the default reduction policy");
   if (context.device.type() != device)
     return Support::No("wrong provider device");
   if (attrs.full_fp32) {
@@ -120,4 +122,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_gemm, register_gemm)
+INFINIOPS_REGISTER_PACKAGE(register_gemm)

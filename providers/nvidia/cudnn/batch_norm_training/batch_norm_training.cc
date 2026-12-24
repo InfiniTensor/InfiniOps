@@ -77,4 +77,4 @@ void register_batch_norm(sdk::Registry &registry) {
 }
 
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cudnn_batch_norm_training, register_batch_norm)
+INFINIOPS_REGISTER_PACKAGE(register_batch_norm)

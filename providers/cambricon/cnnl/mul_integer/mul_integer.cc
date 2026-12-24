@@ -102,4 +102,4 @@ void register_mul(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_mul_integer, register_mul)
+INFINIOPS_REGISTER_PACKAGE(register_mul)

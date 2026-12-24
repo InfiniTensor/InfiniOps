@@ -55,4 +55,4 @@ void register_silu_and_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_silu_and_mul, register_silu_and_mul)
+INFINIOPS_REGISTER_PACKAGE(register_silu_and_mul)

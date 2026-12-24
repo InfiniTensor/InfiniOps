@@ -1,6 +1,6 @@
 #include "../../../common/checked_create.h"
 #include <infini/ops/contracts/batch_norm_training.h>
-#include <infini/ops/contracts/batch_norm_backward_v2.h>
+#include <infini/ops/contracts/batch_norm_backward.h>
 #include <infini/rt/device_guard.h>
 #include <cuda_runtime.h>
 #include <miopen/miopen.h>
@@ -16,7 +16,7 @@ namespace {
 using namespace infini::ops;
 using provider_detail::checked_create;
 using Forward = contracts::BatchNormTraining;
-using Backward = contracts::BatchNormBackwardV2;
+using Backward = contracts::BatchNormBackward;
 constexpr auto device = Device::Type::kHygon;
 
 void check(miopenStatus_t status, const char *where) {
@@ -141,4 +141,4 @@ void reg(sdk::Registry &r) {
   r.set_default<Backward>(device,b);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_batch_norm_training,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

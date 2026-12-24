@@ -1,11 +1,11 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 #include "../common/native_backend.h"
 #include "execution.h"
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 constexpr auto device = Device::Type::kAscend;
 
 class AddPlan final : public sdk::Implementation<Contract> {
@@ -49,4 +49,4 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_add_v2, register_add)
+INFINIOPS_REGISTER_PACKAGE(register_add)

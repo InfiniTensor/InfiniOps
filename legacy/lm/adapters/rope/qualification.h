@@ -7,14 +7,14 @@
 #include <optional>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support mrope_v1(
+INFINIOPS_INTERNAL inline Support mrope(
     const Context &context, const Tensor &q, const Tensor &k, const Tensor &cos,
     const Tensor &sin, const Tensor &p, const Tensor &qo, const Tensor &ko,
     int, int rot, int, int, int, bool) {
   return cuda_style::mrope_domain(context, q, k, cos, sin, p, qo, ko, rot);
 }
 
-INFINIOPS_INTERNAL inline Support rotary_embedding_v1(
+INFINIOPS_INTERNAL inline Support rotary_embedding(
     const Context &context, const Tensor &positions, const Tensor &query,
     const std::optional<Tensor> &key, const Tensor &cache,
     std::int64_t, bool, std::int64_t, bool) {
@@ -23,7 +23,7 @@ INFINIOPS_INTERNAL inline Support rotary_embedding_v1(
   return cuda_style::packed_rotary_domain(positions, query, key, cache);
 }
 
-INFINIOPS_INTERNAL inline Support separate_table_rope_v1(
+INFINIOPS_INTERNAL inline Support separate_table_rope(
     const Context &context, const Tensor &input, const Tensor &positions,
     const Tensor &sine, const Tensor &cosine, const Tensor &out, bool) {
   if (context.device.type() == Device::Type::kCpu) {

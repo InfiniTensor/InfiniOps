@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 #include <cstdint>
 #include <stdexcept>
@@ -10,7 +10,7 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 constexpr auto device = Device::Type::kCambricon;
 
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -99,4 +99,4 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_add, register_add)
+INFINIOPS_REGISTER_PACKAGE(register_add)

@@ -143,4 +143,4 @@ void register_optimizer(sdk::Registry &r) {
       [](const Context &, const auto &a, const auto &attrs) { return std::make_unique<TernaryPlan<contracts::AddcdivScalar, true>>(a, attrs); });
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_optimizer_pointwise, register_optimizer)
+INFINIOPS_REGISTER_PACKAGE(register_optimizer)

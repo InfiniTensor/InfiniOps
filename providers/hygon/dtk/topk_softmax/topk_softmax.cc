@@ -84,4 +84,4 @@ void register_topk_softmax(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_topk_softmax, ::infini::ops::hygon::register_topk_softmax)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::hygon::register_topk_softmax)

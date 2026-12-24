@@ -271,4 +271,4 @@ void register_loss(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_vocab_cross_entropy, register_loss)
+INFINIOPS_REGISTER_PACKAGE(register_loss)

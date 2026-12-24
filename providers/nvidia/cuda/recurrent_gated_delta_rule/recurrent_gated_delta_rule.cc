@@ -61,4 +61,4 @@ void register_recurrent_delta(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_recurrent_gated_delta_rule, register_recurrent_delta)
+INFINIOPS_REGISTER_PACKAGE(register_recurrent_delta)

@@ -134,4 +134,4 @@ void pool_values_and_copy(const Context &context, const Tensor &input, const Ten
 } // namespace infini::ops::ascend::torch_npu
 #endif
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_torch_npu_max_pool2d, register_pooling)
+INFINIOPS_REGISTER_PACKAGE(register_pooling)

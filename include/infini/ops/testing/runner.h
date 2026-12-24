@@ -11,6 +11,7 @@ struct RunnerOptions {
   std::vector<std::string> selected_cases;
   int device_index = 0;
   bool explicit_provider = false, functional_default = false;
+  bool check_default_support = false;
 };
 // One adapter owns one device/stream. Workspace and tensor allocations stay
 // alive until all copies and submissions complete, including exceptional exits.
@@ -130,7 +131,11 @@ void run_contract_case(const sdk::Registry &registry, Session &session, const Ru
     } catch (const std::invalid_argument &) { return; }
     throw std::runtime_error("expected prepare rejection");
   }
-  if (!options.explicit_provider && !options.provider.empty()) {
+  if (options.check_default_support) {
+    const auto valid = Contract::validate(ctx, args, attrs, true);
+    if (!valid) throw std::runtime_error("invalid_domain_case: " + valid.reason);
+  }
+  if (!options.explicit_provider && (!options.provider.empty() || options.check_default_support)) {
     auto qualified = registry.can_prepare<Contract>(ctx, args, attrs, policy);
     if (!qualified) throw NotQualified(qualified.reason);
   }
@@ -166,6 +171,7 @@ struct SuiteCase {
   std::string contract_key;
   bool rejection = false;
   bool dtype_probe = false;
+  bool domain_case = false;  // Authored case for a restricted provider domain.
 };
 int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &,
                     const std::vector<SuiteCase> &, const std::vector<std::string> &known_devices = {},

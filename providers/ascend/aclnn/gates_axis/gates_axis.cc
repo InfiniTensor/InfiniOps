@@ -130,4 +130,4 @@ void register_plans(sdk::Registry &r) {
   add_plan<FlipAxis>(r, "ascend.aclnn.flip_axis:");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_gates_axis, register_plans)
+INFINIOPS_REGISTER_PACKAGE(register_plans)

@@ -57,4 +57,4 @@ void register_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_embedding, register_embedding)
+INFINIOPS_REGISTER_PACKAGE(register_embedding)

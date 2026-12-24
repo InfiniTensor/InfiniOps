@@ -7,6 +7,8 @@ namespace infini::ops::cuda_style {
 inline constexpr std::size_t softmax_grid_extent = 65535;
 
 inline Support softmax_domain(const Tensor &input, const Tensor &out, std::int64_t dim) {
+  if (input.dtype() != out.dtype())
+    return Support::No("Softmax requires matching storage types");
   std::size_t axis = 0;
   if (!rules::reduction_detail::axis_index(input, dim, axis))
     return Support::No("pinned NVIDIA Softmax axis is out of range");

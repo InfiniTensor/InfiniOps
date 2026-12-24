@@ -3,9 +3,9 @@
 #include <infini/ops/experimental/prepared_choice.h>
 #include "add_key.h"
 
-#undef INFINIOPS_REGISTER_PROVIDER
-#define INFINIOPS_REGISTER_PROVIDER(name, factory)
-#include "../providers/cpu/add.cc"
+#undef INFINIOPS_REGISTER_PACKAGE
+#define INFINIOPS_REGISTER_PACKAGE(callback)
+#include "../providers/cpu/native/add_v2/add_v2.cc"
 
 #include <iostream>
 #include <sstream>
@@ -94,9 +94,12 @@ struct Dense final : sdk::Kernel<Op> {
 constexpr auto variant = "test.cpu.add.dense";
 void assemble(sdk::Registry &reg, sdk::Registry::Selector<Op> chooser = {}) {
   if (chooser) reg.install_selector<Op>(Device::Type::kCpu, std::move(chooser));
-  reg.add(cpu_add());
+  register_add(reg);
   reg.add<Op>({variant, Op::hash,
-      [](const Context &, const Op::Args &a, const auto &) {
+      [](const Context &ctx, const Op::Args &a, const auto &) {
+        if (ctx.device.index() != 0 || ctx.stream || a.out.dtype() != DataType::kFloat32 ||
+            a.out.ndim() != 1)
+          return Support::No("requires CPU 0 FP32 vectors on the default stream");
         for (const auto *v : {&a.input, &a.other, &a.out})
           if (v->ndim() != 1 || v->size(0) != a.out.size(0) || v->stride(0) != 1)
             return Support::No("requires equal dense vectors");
@@ -180,7 +183,7 @@ void roundtrip(Lifetime lifetime, bool overhead) {
     return id == "base" ? 1.0 : 2.0;
   }, [](const auto &, const auto &) { return true; });
   check(!trial.winner && trial.trials.size()==1);
-  check(workload_key(ctx.device, metadata, {0.}) == workload_key(ctx.device, metadata, {-0.}));
+  check(workload_key(ctx.device, metadata, {0.}) != workload_key(ctx.device, metadata, {-0.}));
   const QualifiedImage image{variant, ctx.device.type(), target.runtime, target.architecture,
                              {}, 0, false};
   auto admit = [&](auto &builder, const auto &reg) {

@@ -115,6 +115,11 @@ def projection(spec, row, siblings=()):
         raise ValueError("incomplete projection")
 
     body = guards + [f'const View::Args inputs{{{", ".join(inputs)}}};', 'View::Attrs attrs{};', *assignments]
+    # A profile sharing just the facade has no private forward conversion
+    # helpers. Do not guess an inverse or import the other product's code.
+    slot = facade.get("projection_slot", f"{canonical}::default_implementation_index")
+    if "projection_slot" in facade and (inverse or config):
+        raise LegacyOnly("requires_native_adapter")
     if inverse:
         # Only the canonical preparation overload exposes a forward projector.
         # Validate before invoking helpers that index dimensions. Probe both
@@ -171,7 +176,7 @@ def projection(spec, row, siblings=()):
   }}
   void bind(const Context &ctx, const LegacyArgs &args, Preparation purpose,
             bool graph, std::size_t slot, [[maybe_unused]] const Config &config) {{
-    if (slot != {canonical}::default_implementation_index) return;{config_bind}
+    if (slot != {slot}) return;{config_bind}
     project(ctx, args, false, [&](const auto &inputs, const auto &attrs) {{
       route.bind(ctx, inputs, attrs, purpose, graph);{remember}
       return true;
@@ -236,6 +241,8 @@ inline std::optional<Tensor> projected_optional(const Tensor &value) {
                 record.update(status="legacy_only", reason=str(reason))
             else:
                 record.update(status="generated", category=category)
+                if "projection_slot" in row["compatibility_mapping"]:
+                    headers.add(f'#include <infini/ops/contracts/{spec["functional_name"]}.h>')
                 qualification = row["compatibility_mapping"]["provider_qualification"]
                 if qualification.get("native_config"):
                     header = Path(qualification["header"]).with_name("projection.h").as_posix()

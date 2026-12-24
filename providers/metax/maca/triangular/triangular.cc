@@ -54,4 +54,4 @@ void register_masks(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_triangular, register_masks)
+INFINIOPS_REGISTER_PACKAGE(register_masks)

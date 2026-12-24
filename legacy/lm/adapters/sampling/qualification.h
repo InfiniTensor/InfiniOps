@@ -7,12 +7,12 @@
 #endif
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline std::string sampling_filter_order_v1(bool top_k_first) {
+INFINIOPS_INTERNAL inline std::string sampling_filter_order(bool top_k_first) {
   return top_k_first ? "top_k_first" : "joint";
 }
-INFINIOPS_INTERNAL inline bool sampling_check_nan_v1(const Tensor &) { return false; }
+INFINIOPS_INTERNAL inline bool sampling_check_nan(const Tensor &) { return false; }
 
-INFINIOPS_INTERNAL inline Support sampling_v1(const Context &ctx, const Tensor &logits,
+INFINIOPS_INTERNAL inline Support sampling(const Context &ctx, const Tensor &logits,
     const Tensor &, const Tensor &, const Tensor &out, const std::optional<Tensor> &indices,
     bool, bool) {
   const auto limit = std::size_t(std::numeric_limits<int32_t>::max());

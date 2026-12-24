@@ -82,5 +82,4 @@ void register_cache_write(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_reshape_and_cache_flash,
-                               ::infini::ops::hygon::register_cache_write)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::hygon::register_cache_write)

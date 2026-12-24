@@ -43,4 +43,4 @@ void install(sdk::Registry &registry) {
   registry.set_default<Op>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_matmul, install)
+INFINIOPS_REGISTER_PACKAGE(install)

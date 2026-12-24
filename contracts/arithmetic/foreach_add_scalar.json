@@ -1,36 +1,11 @@
 {
   "id": "infini.foreach_add_scalar",
   "version": 1,
-  "cpp_name": "ForeachAddScalar",
-  "functional_name": "foreach_add_scalar",
   "overload": "TensorList.Scalar.inplace",
-  "tensors": [
-    {
-      "name": "self",
-      "access": "readwrite",
-      "list": true
-    }
-  ],
-  "attributes": [
-    {
-      "name": "alpha",
-      "type": "double",
-      "default": 1.0,
-      "equality": "representation"
-    }
-  ],
-  "rule": {
-    "header": "infini/ops/rules/foreach_pointwise_v1.h",
-    "symbol": "infini::ops::rules::foreach_mul_scalar",
-    "version": 1
-  },
-  "dtypes": [
-    "float32"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
+  "signature": [{"readwrite": "self", "list": true}],
+  "attributes": [{"name": "alpha", "type": "double", "default": 1.0, "equality": "representation"}],
+  "rule": {"file": "foreach_pointwise_v1", "function": "foreach_mul_scalar"},
+  "dtypes": ["float32"],
   "output_aliasing": "disjoint_or_exact_input",
   "semantics": "Add float32(alpha) to every self element. A nonempty list of contiguous FP32 tensors on the Context device. Entries may have different shapes, but storage must be pairwise disjoint. Empty entries are untouched. Alpha must remain finite in FP32.",
   "limits": "No broadcasting, mixed dtype, partial overlap or cross-entry dependencies. Providers may further qualify execution resources and indexing ranges. No physical ATen compute or device fallback is implied by unsupported inputs."

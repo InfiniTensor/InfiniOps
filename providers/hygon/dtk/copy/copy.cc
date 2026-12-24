@@ -49,4 +49,4 @@ void register_copy(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_copy, register_copy)
+INFINIOPS_REGISTER_PACKAGE(register_copy)

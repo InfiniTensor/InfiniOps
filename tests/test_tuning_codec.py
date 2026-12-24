@@ -140,7 +140,7 @@ class RegionIdentity(unittest.TestCase):
         def spec(path):
             return read_contract(ROOT / "contracts" / (path + ".json"))
         add = spec("arithmetic/add")
-        self.assertIn("key.append(attrs.alpha)", generate(add))
+        self.assertIn("key.representation(attrs.alpha)", generate(add))
         fill = generate(spec("creation/fill"))
         self.assertIn("contracts::Fill::RuleTraits::representation", fill)
         self.assertIn("key.representation(attrs.value)", fill)

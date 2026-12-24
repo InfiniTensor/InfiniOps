@@ -1,45 +1,9 @@
 {
-  "attributes": [],
-  "cpp_name": "WhereTensor",
-  "devices": [
-    "any"
-  ],
-  "dtypes": [
-    "bool",
-    "float16",
-    "bfloat16",
-    "float32",
-    "int64"
-  ],
-  "functional_name": "where_tensor",
   "id": "infini.where_tensor",
-  "limits": "Equal logical shapes. Broadcast views may have zero strides. Disjoint output storage.",
-  "output_aliasing": "disjoint",
+  "version": 1,
   "overload": "Tensor.out",
-  "rule": {
-    "header": "infini/ops/rules/where_tensor_v1.h",
-    "symbol": "infini::ops::rules::where_tensor",
-    "version": 1
-  },
+  "signature": ["input", "other", "mask", {"write": "out"}],
+  "dtypes": ["bool", "float16", "bfloat16", "float32", "int64"],
   "semantics": "Select input for true mask entries and other for false entries, preserving their bits.",
-  "strides": "nonnegative",
-  "tensors": [
-    {
-      "access": "read",
-      "name": "input"
-    },
-    {
-      "access": "read",
-      "name": "other"
-    },
-    {
-      "access": "read",
-      "name": "mask"
-    },
-    {
-      "access": "write",
-      "name": "out"
-    }
-  ],
-  "version": 1
+  "limits": "Equal logical shapes. Broadcast views may have zero strides. Disjoint output storage."
 }

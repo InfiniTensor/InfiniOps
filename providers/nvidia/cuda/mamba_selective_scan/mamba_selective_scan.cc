@@ -94,4 +94,4 @@ void register_mamba_scan(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_mamba_selective_scan, register_mamba_scan)
+INFINIOPS_REGISTER_PACKAGE(register_mamba_scan)

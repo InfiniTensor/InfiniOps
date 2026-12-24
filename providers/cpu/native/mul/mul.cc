@@ -204,4 +204,4 @@ void register_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_native_mul, register_mul)
+INFINIOPS_REGISTER_PACKAGE(register_mul)

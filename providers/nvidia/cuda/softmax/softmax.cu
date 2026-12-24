@@ -61,4 +61,4 @@ void register_softmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_softmax, register_softmax)
+INFINIOPS_REGISTER_PACKAGE(register_softmax)

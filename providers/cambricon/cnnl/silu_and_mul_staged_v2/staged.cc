@@ -1,12 +1,12 @@
 #include "../common/capture.h"
 #include "../common/workspace.h"
 #include <algorithm>
-#include <infini/ops/contracts/silu_and_mul_staged_v2.h>
+#include <infini/ops/contracts/silu_and_mul_staged.h>
 #include <limits>
 #include <stdexcept>
 using namespace infini::ops;
 namespace cnnl = infini::ops::cambricon::cnnl;
-using Contract = contracts::SiluAndMulStagedV2;
+using Contract = contracts::SiluAndMulStaged;
 namespace {
 constexpr auto device = Device::Type::kCambricon;
 void check(cnnlStatus_t s, const char *m) {
@@ -149,4 +149,4 @@ void reg(sdk::Registry &r) {
   r.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_silu_and_mul_staged_v2, reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

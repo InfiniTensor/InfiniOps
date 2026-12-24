@@ -16,4 +16,4 @@ void register_loss(infini::ops::sdk::Registry &registry) {
       registry, std::string("metax.maca.vocab_cross_entropy_backward:") + Backward::hash, standalone);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_vocab_cross_entropy, register_loss)
+INFINIOPS_REGISTER_PACKAGE(register_loss)

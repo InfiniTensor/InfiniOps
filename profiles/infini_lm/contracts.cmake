@@ -8,7 +8,6 @@ list(APPEND _profile_public_contracts
   activation/silu
   activation/silu_and_mul
   arithmetic/add
-  arithmetic/add_v2
   arithmetic/mul
   arithmetic/mul_scalar
   attention/attention_with_kv_cache

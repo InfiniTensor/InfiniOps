@@ -42,4 +42,4 @@ void register_provider(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.rms_norm_gate_mul");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_rms_norm_gate_mul, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

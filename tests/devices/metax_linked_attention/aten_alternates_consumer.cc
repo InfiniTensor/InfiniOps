@@ -1,6 +1,6 @@
 #include <infini/ops.h>
 #ifdef TEST_TYPED_API
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 #include <infini/ops/contracts/gemm.h>
 #include <infini/ops/contracts/rotary_embedding.h>
 #endif
@@ -82,7 +82,7 @@ extern "C" int run_aten_alternate(int gpu, int operation, int mode, int dtype,
         legacy<Add>(device, 1, 0, prepared, stream, x, rhs, out);
 #ifdef TEST_TYPED_API
       else if (mode == 2)
-        run_typed<contracts::AddV2>(device, "add", stream, {x, rhs, out}, {-0.5}, false);
+        run_typed<contracts::Add>(device, "add", stream, {x, rhs, out}, {-0.5}, false);
 #endif
       else
         legacy<Add>(device, 1, 0, prepared, stream, x, rhs, -0.5, out);

@@ -13,8 +13,8 @@
         "libtvm_ffi.so": "7657c74066e959a038324d618d92647a23c79433b3f7a9fbf4fd6354c4d3f9be",
         "sampling.so": "4aa059811da929fac4a4b25b26153649965d9d84ce35f29f06119fa874846c77"
       },
-      "contracts_sha256": "aa7280e86b2d547a4c9759a726e15e926dc252c82402eb78aae66c8ef75fb747",
-      "contract_count": 55,
+      "contracts_sha256": "5d534603300e25b049673b58ec2cad4aa7402fe64d392aebb496efe5dbd1a338",
+      "contract_count": 54,
       "reference": {
         "cache_sha256": "aa12faa2788b1d411aea5760e1ea60a1950b07be4bb2979b8636f62fadaba731",
         "buildinfo_sha256": "85918cc353607fb2aabc8fb893d98420c74180cf83b81fe14a2998ce7258bb55",
@@ -36,7 +36,6 @@
       },
       "contracts": [
         "add",
-        "add_v2",
         "argmax",
         "attention_with_kv_cache",
         "cast",
@@ -105,8 +104,8 @@
         "libtorch_cpu.so": "983eb2be34562243516f23d8f5efcc34a98d2bed3a022faac6a62823cf5a2599",
         "libtorch_cuda.so": "c2005a7d09ca24d5c40bb575a0166a22051ed92e04425b4313033d906c4d5508"
       },
-      "contracts_sha256": "caaf815e2e89a9ded94eb57f1924cccab74d479b75dff6063d379a96a6994408",
-      "contract_count": 14,
+      "contracts_sha256": "6972b004fa0696e9c49141a256fcfcf413bc5ad19bcda9da2a77d91c5e6f02a0",
+      "contract_count": 13,
       "reference": {
         "cache_sha256": "e69ad43bda507e733085f3e05d88168ae1123c65ce8b64057d321235ef898223",
         "buildinfo_sha256": "a21b261b5d15f225aa69cd42239863d6d7eeeea03667fe8f68dd244fd5d20ed3",
@@ -126,7 +125,6 @@
       },
       "contracts": [
         "add",
-        "add_v2",
         "avg_pool2d",
         "batch_norm_inference",
         "convolution",
@@ -149,8 +147,8 @@
         "libinfiniccl.so": "3aa19a85253cdcef735ba797ec49ea7bbff7a7b9bb9517e9b65428870f329f66",
         "libinfinirt.so": "bbe7aee2d03713b9fa5dabc8a14d60796b56600eb1df3a1cf492c930c5c47f92"
       },
-      "contracts_sha256": "efd42ccabc5245034261a4a3edbad77272802b4f4bfc07a1dbd8bc655f7bebca",
-      "contract_count": 56,
+      "contracts_sha256": "0f2e7e5cda994fb8782ef6c3276fd8123466e91530c009560adfc37ed703fe4b",
+      "contract_count": 55,
       "reference": {
         "cache_sha256": "13bae1b7aec92b9af1060f042aec335d2925c3efb5d9263799667fb6aec329b6",
         "buildinfo_sha256": "703b47e1e0365b49564719c9b813bcbe6df95e924f347ca1f2ce1f95ac6ab562",
@@ -172,7 +170,6 @@
       },
       "contracts": [
         "add",
-        "add_v2",
         "argmax",
         "attention_with_kv_cache",
         "cast",
@@ -236,7 +233,7 @@
       "dependencies": {
         "libinfinirt.so": "90a5c843c59cc6161fa69da9150cdd9b37902530c3ee3e0e58b50edd6753d221"
       },
-      "contracts_sha256": "27f227013cd7260ebb66a926eda413d194c9e3823957117ee02d6ecf29ec38c4",
+      "contracts_sha256": "19a54b2b1de56055d0dd896319bd406e2307afec043d0e472b2f7d13f300c147",
       "contract_count": 11,
       "reference": {
         "cache_sha256": "c517f82ab280a1d2d8cdc8ba410eaf6fa97685664ca104046f7473a316d042b0",
@@ -256,7 +253,7 @@
         }
       },
       "contracts": [
-        "add_v2",
+        "add",
         "avg_pool2d",
         "batch_norm_inference",
         "cat",
@@ -277,8 +274,8 @@
         "libinfiniccl.so": "fc7ce9bbc1618b3ddc09791caaa0791fd01da3852a025b7dbdd2af186b9b4ae8",
         "libinfinirt.so": "f7d1e8fa25a198b4dcfe91e3c608cf7b71afb5c10a1dd908fa5bdab72e475766"
       },
-      "contracts_sha256": "aa7280e86b2d547a4c9759a726e15e926dc252c82402eb78aae66c8ef75fb747",
-      "contract_count": 55,
+      "contracts_sha256": "5d534603300e25b049673b58ec2cad4aa7402fe64d392aebb496efe5dbd1a338",
+      "contract_count": 54,
       "reference": {
         "cache_sha256": "5be7fe14c9d683fa1ad1b1ed6df2c139ee05cb352444c9ad07c4de8719c2deef",
         "buildinfo_sha256": "f20df5d218e52a69d2270e36ef7981b02272288559cf32838b76f6971b7b7751",
@@ -301,7 +298,6 @@
       },
       "contracts": [
         "add",
-        "add_v2",
         "argmax",
         "attention_with_kv_cache",
         "cast",
@@ -364,8 +360,8 @@
       "dependencies": {
         "libinfinirt.so": "42c771f49fafb54a1fded06cfecf9eb5c92223c5e45e65832306241246f0c743"
       },
-      "contracts_sha256": "4de465c1b89331c5520a1b2a385e029a1771aed2223a484ee7379c05230fb58d",
-      "contract_count": 10,
+      "contracts_sha256": "f493e733e1e50c2ca3f6366b71e3755e0f71c3e41672fc04adbe607e085979ca",
+      "contract_count": 9,
       "reference": {
         "cache_sha256": "2225cd67d54ce99664a8f838ae758f183a559fd4cfd5b6f8c9eb96703f26d552",
         "buildinfo_sha256": "d8028322a4a52a10ec0cf06c1cf646007c9a877f24e5a87995a196f330d7967e",
@@ -386,7 +382,6 @@
       },
       "contracts": [
         "add",
-        "add_v2",
         "avg_pool2d",
         "batch_norm_inference",
         "max_pool2d",
@@ -414,8 +409,8 @@
         "libtorch_cpu.so": "a8a3d40b4b2327fedf4e3815df6c42f8d782c592ae1059d6b0881bfcc4605544",
         "libtorch_cuda.so": "76143e11318e56017054767c6e7b9b2e90f44775aaeed195755c8a7aac2ea5ee"
       },
-      "contracts_sha256": "aa7280e86b2d547a4c9759a726e15e926dc252c82402eb78aae66c8ef75fb747",
-      "contract_count": 55,
+      "contracts_sha256": "5d534603300e25b049673b58ec2cad4aa7402fe64d392aebb496efe5dbd1a338",
+      "contract_count": 54,
       "reference": {
         "cache_sha256": "aa752bfefe368e72812196aef610b4c516e0c8f6bdb5629ae99d1008d2ce1a5a",
         "buildinfo_sha256": "7a0fdf094f20e0f39dcc2a0faf7182cbfdc56eb71e87f9573d960491358cae7c",
@@ -436,7 +431,6 @@
       },
       "contracts": [
         "add",
-        "add_v2",
         "argmax",
         "attention_with_kv_cache",
         "cast",
@@ -507,8 +501,8 @@
         "libtorch_cpu.so": "a8a3d40b4b2327fedf4e3815df6c42f8d782c592ae1059d6b0881bfcc4605544",
         "libtorch_cuda.so": "76143e11318e56017054767c6e7b9b2e90f44775aaeed195755c8a7aac2ea5ee"
       },
-      "contracts_sha256": "caaf815e2e89a9ded94eb57f1924cccab74d479b75dff6063d379a96a6994408",
-      "contract_count": 14,
+      "contracts_sha256": "6972b004fa0696e9c49141a256fcfcf413bc5ad19bcda9da2a77d91c5e6f02a0",
+      "contract_count": 13,
       "reference": {
         "cache_sha256": "d3447df924d013f92a126eeb45e8d4c0e5335ae06e2c088d09ca81392c240fd2",
         "buildinfo_sha256": "f5abe3bf3559820b5dceebaa9a7ee17bfe543f0afdb7e97e558e53d531391a71",
@@ -528,7 +522,6 @@
       },
       "contracts": [
         "add",
-        "add_v2",
         "avg_pool2d",
         "batch_norm_inference",
         "convolution",
@@ -557,8 +550,8 @@
         "libtorch_cpu.so": "32efb2fd95c72494860ef3123644feac77b98b6d8b438cd27515e8ff5e4c2c9e",
         "libtorch_hip.so": "9fc2dbd42b8c9a393f125729ebf430bc7b68e791570770ca7ee33b92eaf357dc"
       },
-      "contracts_sha256": "e29dd6369ba688f3a82aadf743752e60d6ede2e8fff501e199e22521bfc2f687",
-      "contract_count": 57,
+      "contracts_sha256": "5d534603300e25b049673b58ec2cad4aa7402fe64d392aebb496efe5dbd1a338",
+      "contract_count": 54,
       "reference": {
         "cache_sha256": "6f69d710927d04c2638e05435fe749f43c27518627238be128fddaaeb3360051",
         "buildinfo_sha256": "5a94ebe04250d9061e97342cc02885c984d31c3f708e42caed5f9a38bfacff22",
@@ -579,9 +572,7 @@
       },
       "contracts": [
         "add",
-        "add_v2",
         "argmax",
-        "argmax_numeric",
         "attention_with_kv_cache",
         "cast",
         "cat",
@@ -624,7 +615,6 @@
         "silu",
         "silu_and_mul",
         "softmax",
-        "softmax_cast",
         "sum",
         "take",
         "top_k_top_p_sampling_from_logits",
@@ -646,7 +636,7 @@
         "libgalaxyhip.so.5": "b125b6b4153f5d25dd8e445b43b2f57b0eab9b6305eb765430a82a4359e1870b",
         "libinfinirt.so": "b1c78962dc14bbe02187be3a581b69335b8c46c27e2af27dab6d75502527a563"
       },
-      "contracts_sha256": "b1f0931ceb89ea181e72cb0f1df9f9c108b966493d79e9b656f53ca46fe31431",
+      "contracts_sha256": "68faf3994f838d223ed19b46c4e8c308acaf95960c799e38004c1857b251c293",
       "contract_count": 11,
       "reference": {
         "cache_sha256": "d40d39cbfb42caaf467a824616d5b0a97c4db23855cf4effbe3f5cbf34e41026",
@@ -666,7 +656,7 @@
         }
       },
       "contracts": [
-        "add_v2",
+        "add",
         "cat",
         "convolution",
         "gelu",

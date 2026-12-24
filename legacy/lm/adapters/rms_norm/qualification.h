@@ -9,8 +9,8 @@
 
 namespace infini::ops::compat::native_qualification {
 INFINIOPS_INTERNAL inline Support
-rms_norm_v1(const Context &context, const Tensor &input, const Tensor &weight,
-            const Tensor &out, float /*eps*/) {
+rms_norm(const Context &context, const Tensor &input, const Tensor &weight,
+         const Tensor &out, float /*eps*/) {
   if (context.device.type() == Device::Type::kCpu) {
     if (context.device.index() != 0 || context.stream)
       return Support::No(

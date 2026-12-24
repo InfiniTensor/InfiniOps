@@ -17,6 +17,7 @@ import sys
 import tempfile
 import traceback
 
+from generate_contracts import read_contract
 from rt_provenance import binary_hashes, verify_installed, verify_source
 
 
@@ -307,7 +308,7 @@ def perform(args, evidence):
          "-DINFINIOPS_FILES_cpu_native=arithmetic/example_mul/strided.cc"],
     )
     new_output = run([new_build / ("infiniops_shared_suites" + suffix), "--device", "cpu"], [new_build])
-    if not public_suite_executed(new_output, 2, 4):
+    if not public_suite_executed(new_output, 2, 7):
         raise RuntimeError(
             "new contract did not execute its public suite and functional API"
         )
@@ -325,7 +326,7 @@ def perform(args, evidence):
         [new_sdk / "bin", new_sdk / "lib"],
     )
 
-    if not public_suite_executed(installed_output, 2, 4):
+    if not public_suite_executed(installed_output, 2, 7):
         raise RuntimeError("installed new contract did not execute all cases")
 
     # The same new contract lives entirely out of tree. A helper TU has no
@@ -357,7 +358,7 @@ def perform(args, evidence):
     external_output = run(
         [external_build / ("infiniops_shared_suites" + suffix)], [external_build]
     )
-    if not public_suite_executed(external_output, 2, 4):
+    if not public_suite_executed(external_output, 2, 7):
         raise RuntimeError("external new-contract/helper package did not execute")
     run([external_build / ("infiniops_runtime_tests" + suffix)], [external_build])
     for relative in (
@@ -415,7 +416,7 @@ def perform(args, evidence):
     ])
     pruned_output = run([pruned_consumer / ("installed_public_suite" + suffix)],
                         [pruned_sdk / "bin", pruned_sdk / "lib"])
-    if not public_suite_executed(pruned_output, 1, 2):
+    if not public_suite_executed(pruned_output, 1, 5):
         raise RuntimeError("pruned SDK did not execute the external Add provider")
     configure(pruned, work / "pruned-missing-infinitensor-profile", [rt], [
         "-DINFINIOPS_ENABLE_INFINITENSOR_CPU_ATEN=ON",
@@ -430,7 +431,7 @@ def perform(args, evidence):
         for declaration in declarations
     ]
     contract_names = {
-        json.loads(declaration.read_text(encoding="utf-8"))["functional_name"]
+        read_contract(declaration)["functional_name"]
         for declaration in declarations
     }
     catalog_prefix = work / "catalog-sdk"

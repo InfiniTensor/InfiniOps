@@ -86,6 +86,8 @@ private:
 };
 
 Support qualify(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
+  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+    return Support::No("GEMM implementation only qualifies the default reduction policy");
   const auto alpha = attrs.alpha.value_or(1.0f);
   if (attrs.full_fp32 || alpha == 0 || !std::isfinite(alpha))
     return Support::No("ATen GEMM requires default precision and finite nonzero alpha");
@@ -114,4 +116,4 @@ void register_gemm(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_aten_gemm, ::infini::ops::metax::register_gemm)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_gemm)

@@ -161,4 +161,4 @@ void register_addmm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_addmm, register_addmm)
+INFINIOPS_REGISTER_PACKAGE(register_addmm)

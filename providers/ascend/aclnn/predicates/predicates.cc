@@ -101,4 +101,4 @@ void register_predicates(sdk::Registry &r) {
   add<Where>(r, "ascend.aclnn.where_tensor:");
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_predicates, register_predicates)
+INFINIOPS_REGISTER_PACKAGE(register_predicates)

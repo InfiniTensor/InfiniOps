@@ -15,6 +15,8 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   if (context.device.type() != device || Backend::GetDevice(&current) != Backend::kSuccess ||
       current != context.device.index())
     return Support::No("MetaX Softmax requires its owning device");
+  if (args.input.dtype() != args.out.dtype())
+    return Support::No("Softmax requires matching storage types");
   std::size_t axis = 0;
   if (!rules::reduction_detail::axis_index(args.input, attrs.dim, axis))
     return Support::No("MetaX Softmax axis is out of range");
@@ -53,4 +55,4 @@ void register_softmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_softmax, register_softmax)
+INFINIOPS_REGISTER_PACKAGE(register_softmax)

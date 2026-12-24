@@ -1,6 +1,7 @@
 #include <infini/ops/compat/generated.h>
 
 #include "../../../providers/cambricon/bang/add/submission.h"
+#include "../../../providers/cambricon/bang/common/binary_geometry.h"
 
 namespace infini::ops {
 
@@ -18,8 +19,8 @@ public:
   ~Operator() { (void)cnrtFree(default_workspace_); }
 
   void operator()(const Tensor input, const Tensor other, double alpha, Tensor out) const override {
-    const bool fast = is_input_contiguous_ && is_other_contiguous_ &&
-                      is_out_contiguous_ && input_shape_ == out_shape_ && other_shape_ == out_shape_;
+    const bool fast = cambricon::BinaryGeometry::linear(input_shape_, other_shape_, out_shape_,
+        is_input_contiguous_, is_other_contiguous_, is_out_contiguous_);
     submission_.run(stream_, workspace_ ? workspace_ : default_workspace_,
                     {out_shape_, input_shape_, other_shape_, out_strides_, input_strides_,
                      other_strides_, output_size_, fast, is_out_contiguous_},

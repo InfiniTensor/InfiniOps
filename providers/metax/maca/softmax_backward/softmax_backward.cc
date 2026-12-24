@@ -87,4 +87,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_softmax_backward, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

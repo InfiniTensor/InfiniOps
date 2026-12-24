@@ -1,4 +1,4 @@
-"""Storage-domain tests for the installed AddV2 contract."""
+"""Storage-domain tests for the installed Add contract."""
 import json
 from pathlib import Path
 import sys

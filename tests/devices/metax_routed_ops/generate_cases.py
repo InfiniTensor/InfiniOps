@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
+from generate_contracts import read_contract
 from generate_suites import (
     RULE_DTYPES,
     read_suite,
@@ -159,7 +160,7 @@ def generate(output, state=False, vision=False, resize=False, mrope=False):
     for relative in operators:
         contract_path = ROOT / "contracts" / f"{relative}.json"
         suite_path = ROOT / "suites" / f"{relative}.json"
-        spec = json.loads(contract_path.read_text(encoding="utf-8"))
+        spec = read_contract(contract_path)
         suite = read_suite(suite_path)
         if suite["contract"] != f"{spec['id']}@{spec['version']}:{spec['overload']}":
             raise ValueError(f"Fixture contract mismatch in {suite_path}")

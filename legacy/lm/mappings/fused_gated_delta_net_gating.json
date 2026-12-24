@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "sequence_state/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::fused_gated_delta_net_gating_v1",
+    "symbol": "fused_gated_delta_net_gating",
     "version": 1
   },
   "overloads": [

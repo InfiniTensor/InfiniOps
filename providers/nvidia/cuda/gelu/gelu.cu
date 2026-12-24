@@ -58,4 +58,4 @@ void register_gelu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_gelu, register_gelu)
+INFINIOPS_REGISTER_PACKAGE(register_gelu)

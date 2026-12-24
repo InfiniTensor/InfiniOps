@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 
 #include "submission.h"
 #include "torch/metax/c10.h"
@@ -29,7 +29,7 @@ template void submit_aten_add<Device::Type::kMetax>(int, const void *, AddView, 
                                                    AddView, double, void *, AddView);
 
 namespace {
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 
 Tensor::Strides broadcast_strides(const Tensor &input, const Tensor &out) {
   Tensor::Strides strides(out.ndim(), 0);
@@ -90,4 +90,4 @@ void register_add(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_aten_add, ::infini::ops::metax::register_add)
+INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_add)

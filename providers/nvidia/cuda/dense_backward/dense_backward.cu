@@ -167,4 +167,4 @@ void register_ops(sdk::Registry &registry) {
   add<Embedding>(registry, "nvidia.cuda.embedding_dense_backward");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_dense_backward, register_ops)
+INFINIOPS_REGISTER_PACKAGE(register_ops)

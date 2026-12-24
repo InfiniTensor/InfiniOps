@@ -533,4 +533,4 @@ void register_vision(sdk::Registry &r) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_vision, register_vision)
+INFINIOPS_REGISTER_PACKAGE(register_vision)

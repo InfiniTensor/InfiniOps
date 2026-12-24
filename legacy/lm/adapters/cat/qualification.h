@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <limits>
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support cat_v1(const Context &context,
+INFINIOPS_INTERNAL inline Support cat(const Context &context,
     const std::vector<Tensor> &inputs, const Tensor &out, int64_t dim) {
   if (context.device.type() == Device::Type::kCpu)
     return context.device.index() == 0 && !context.stream ? Support::Yes()

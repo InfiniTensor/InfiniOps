@@ -26,7 +26,20 @@ class OutputLayoutTest(unittest.TestCase):
             command = [compiler, "-std=c++17", "-pedantic-errors", "-pthread",
                        "-DINFINIOPS_BUILDING_LIBRARY=1"]
             command += ["-I" + str(p) for p in (root, ROOT / "include", prefix, rt)]
-            command += [str(ROOT / "tests/test_output_layout.cc"), str(ROOT / "src/runtime.cc"),
+            assembly = root / "assembly.cc"
+            assembly.write_text("""#include <infini/ops/provider_sdk.h>
+namespace infini::ops::sdk {
+void register_cpu_add(Registry &);
+const Registry &global_registry() {
+  static Registry registry;
+  static const bool ready = (register_cpu_add(registry), registry.freeze(), true);
+  return registry;
+}
+}
+""")
+            command += ["-DINFINIOPS_PACKAGE_ANCHOR=register_cpu_add", str(assembly),
+                        str(ROOT / "providers/cpu/native/add_v2/add_v2.cc"),
+                        str(ROOT / "tests/test_output_layout.cc"), str(ROOT / "src/runtime.cc"),
                         str(rt / "tensor_view.cc"), "-o", str(executable)]
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

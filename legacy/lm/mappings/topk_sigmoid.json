@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "moe_topk/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::topk_sigmoid_v1",
+    "symbol": "topk_sigmoid",
     "version": 1,
     "check_native_support": true
   },

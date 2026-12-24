@@ -1,41 +1,11 @@
 {
   "id": "infini.cumsum",
   "version": 1,
-  "cpp_name": "Cumsum",
-  "functional_name": "cumsum",
   "overload": "Tensor.out",
-  "tensors": [
-    {
-      "name": "input",
-      "access": "read"
-    },
-    {
-      "name": "out",
-      "access": "write"
-    }
-  ],
-  "attributes": [
-    {
-      "name": "axis",
-      "type": "int64_t",
-      "default": 0
-    }
-  ],
-  "rule": {
-    "header": "infini/ops/rules/single_axis_v1.h",
-    "symbol": "infini::ops::rules::single_axis",
-    "version": 1
-  },
-  "dtypes": [
-    "int32",
-    "int64",
-    "float32"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
+  "signature": ["input", {"write": "out"}],
+  "attributes": [{"name": "axis", "type": "int64_t", "default": 0}],
+  "rule": "single_axis_v1",
+  "dtypes": ["int32", "int64", "float32"],
   "semantics": "Inclusive cumulative sum along a single axis. Integer arithmetic is modulo the bit width of the input. FP32 accumulation for floating point.",
   "limits": "Positive rank, same shape and dtype, disjoint output, zero-based axis in [0, rank). Providers qualify stride support."
 }

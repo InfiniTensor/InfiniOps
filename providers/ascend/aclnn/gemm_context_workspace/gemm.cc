@@ -130,6 +130,8 @@ class Plan final : public sdk::Implementation<Contract> {
 void register_provider(sdk::Registry &registry) {
   registry.add<Contract>({"ascend.aclnn.gemm.context_workspace.v1",Contract::hash,
     [](const Context &ctx,const Contract::Args &args,const Contract::Attrs &attrs) {
+      if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+        return Support::No("GEMM implementation only qualifies the default reduction policy");
       const auto dtype=args.y.dtype();
       if (ctx.device.type()!=device || !ctx.stream || attrs.full_fp32 || args.y.ndim()!=2 ||
           !args.y.IsContiguous() || !compact(args.a) || !compact(args.b) || args.a.dtype()!=dtype ||
@@ -142,4 +144,4 @@ void register_provider(sdk::Registry &registry) {
     },device});
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_gemm_context_workspace, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

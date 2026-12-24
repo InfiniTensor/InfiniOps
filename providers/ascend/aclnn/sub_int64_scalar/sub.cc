@@ -65,5 +65,5 @@ void register_sub(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_sub_int64_scalar, register_sub)
+INFINIOPS_REGISTER_PACKAGE(register_sub)
 

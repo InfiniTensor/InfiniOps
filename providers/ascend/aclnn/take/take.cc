@@ -85,4 +85,4 @@ void register_take(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_take, register_take)
+INFINIOPS_REGISTER_PACKAGE(register_take)

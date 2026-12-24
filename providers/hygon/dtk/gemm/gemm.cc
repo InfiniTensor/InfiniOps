@@ -40,7 +40,9 @@ void register_gemm(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.gemm.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
-      [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
+        if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+          return Support::No("GEMM implementation only qualifies the default reduction policy");
         int current = -1;
         if (Blas::GetDevice(&current) != Blas::kSuccess)
           current = -1;
@@ -54,4 +56,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_gemm, register_gemm)
+INFINIOPS_REGISTER_PACKAGE(register_gemm)

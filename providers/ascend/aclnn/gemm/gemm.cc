@@ -83,6 +83,8 @@ private:
 
 Support supports(const Context &context, const Contract::Args &args,
                  const Contract::Attrs &attrs) {
+  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+    return Support::No("GEMM implementation only qualifies the default reduction policy");
   if (!context.stream)
     return Support::No("Ascend GEMM requires an explicit stream");
   const auto dtype = args.y.dtype();
@@ -150,4 +152,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_gemm, register_gemm)
+INFINIOPS_REGISTER_PACKAGE(register_gemm)

@@ -1648,17 +1648,24 @@ INFINIOPS_API const Registry &global_registry();
 // One source file is a complete source-provider extension. The assembly tool
 // creates explicit references, so registration does not depend on constructors
 // or a linker retaining unreferenced objects from a static archive.
-#define INFINIOPS_REGISTER_PROVIDER(name, factory)                             \
+#define INFINIOPS_SOURCE_ENTRY(symbol, statement)                              \
   namespace infini::ops::sdk {                                                 \
-  void register_##name(Registry &registry) { registry.add(factory()); }        \
+  void symbol(Registry &registry) { statement; }                                \
   }
 
-// One physical implementation can expose multiple typed/compatibility views.
-// The assembly invokes this callback once on its sole mutable Registry before
-// freeze. It introduces no additional registry, selector, cache or loader.
-// registration must be callable as void(Registry&); duplicate IDs/routes are
-// still checked by Registry. This macro is source-SDK only, like the one above.
+// Explicit anchors remain available to standalone sources and to packages
+// with multiple entries. A factory contributes a single descriptor.
+#define INFINIOPS_REGISTER_PROVIDER(name, factory)                             \
+  INFINIOPS_SOURCE_ENTRY(register_##name, registry.add(factory()))
 #define INFINIOPS_REGISTER_PROVIDER_SET(name, registration)                    \
-  namespace infini::ops::sdk {                                                 \
-  void register_##name(Registry &registry) { registration(registry); }         \
-  }
+  INFINIOPS_SOURCE_ENTRY(register_##name, registration(registry))
+
+// A package may declare one callback void(Registry&) using its CMake NAME.
+// All views share the same Registry, without static constructors or a loader.
+// Bind in the declaring scope before introducing either the SDK anchor or
+// its parameter. The user callback may itself be named register_<package>.
+#define INFINIOPS_REGISTER_PACKAGE(registration)                               \
+  static constexpr void (*infiniops_package_callback)(                         \
+      ::infini::ops::sdk::Registry &) = registration;                          \
+  INFINIOPS_SOURCE_ENTRY(INFINIOPS_PACKAGE_ANCHOR,                             \
+                         ::infiniops_package_callback(registry))

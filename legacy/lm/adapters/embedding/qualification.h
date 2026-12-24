@@ -6,7 +6,7 @@
 #include <optional>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support embedding_v1(
+INFINIOPS_INTERNAL inline Support embedding(
     const Context &ctx, const Tensor &input, const Tensor &weight, const Tensor &out,
     std::optional<int64_t>, std::optional<double> max_norm, double, bool, bool) {
   if (ctx.device.type() == Device::Type::kCpu) {

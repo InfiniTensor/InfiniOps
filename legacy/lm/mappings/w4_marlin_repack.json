@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "w4_marlin/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::w4_repack_v1",
+    "symbol": "w4_repack",
     "version": 1,
     "check_native_support": true
   },
@@ -54,7 +54,7 @@
         "out": "out",
         "perm": {
           "argument": "perm",
-          "native_conversion": "infini::ops::compat::native_qualification::w4_optional_i32_v1",
+          "native_conversion": "w4_optional_i32",
           "inputs": [
             "perm",
             "qweight"
@@ -69,13 +69,13 @@
       "execution": "native_overload",
       "derived_arguments": {
         "size_k": {
-          "symbol": "infini::ops::compat::native_qualification::w4_repack_k_v1",
+          "symbol": "w4_repack_k",
           "inputs": [
             "out"
           ]
         },
         "size_n": {
-          "symbol": "infini::ops::compat::native_qualification::w4_repack_n_v1",
+          "symbol": "w4_repack_n",
           "inputs": [
             "out"
           ]

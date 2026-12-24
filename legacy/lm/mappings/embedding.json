@@ -5,7 +5,7 @@
   "frozen_header_sha256": "89c200cc632214dcffd1bd9cbb4f0dbe15c909d937b4e8e09c312b970fc2fd1f",
   "canonical_prepare_overload": 0,
   "default_implementation_index": 0,
-  "provider_qualification": {"header": "embedding/qualification.h", "symbol": "infini::ops::compat::native_qualification::embedding_v1", "version": 1},
+  "provider_qualification": {"header": "embedding/qualification.h", "symbol": "embedding", "version": 1},
   "overloads": [
     {
       "arguments": [{"name": "input", "type": "Tensor"}, {"name": "weight", "type": "Tensor"}, {"name": "padding_idx", "type": "std::optional<int64_t>"}, {"name": "max_norm", "type": "std::optional<double>"}, {"name": "norm_type", "type": "double"}, {"name": "scale_grad_by_freq", "type": "bool"}, {"name": "sparse", "type": "bool"}, {"name": "out", "type": "Tensor"}],

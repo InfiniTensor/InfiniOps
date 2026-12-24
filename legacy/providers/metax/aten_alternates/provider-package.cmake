@@ -13,7 +13,7 @@ set(_metax_aten_maca "${CMAKE_CURRENT_LIST_DIR}/../../../../providers/metax/maca
 include("${_metax_aten_maca}/linked_torch/TorchProvider.cmake")
 
 infiniops_add_provider_package(NAME metax_legacy_aten_alternates ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS arithmetic/add_v2 linear_algebra/gemm position/rotary_embedding
+  REQUIRES_CONTRACTS arithmetic/add linear_algebra/gemm position/rotary_embedding
   LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${PROJECT_BINARY_DIR}/generated/compat/include")
 infiniops_configure_metax_linked_torch(infiniops_package_metax_legacy_aten_alternates)

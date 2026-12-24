@@ -1,5 +1,6 @@
 {
   "contract": "infini.rms_norm_residual_fp32@1:OptionalPost.TwoOutput",
+  "component": {"format": "tensor_cases"},
   "external_driver": "ascend.residual_rms_fp32",
   "cases": [
     {

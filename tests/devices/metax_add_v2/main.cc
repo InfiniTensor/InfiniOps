@@ -1,5 +1,5 @@
 #include <infini/ops/build_config.h>
-#include <infini/ops/contracts/add_v2.h>
+#include <infini/ops/contracts/add.h>
 #include <infini/ops/testing/binary_suite.h>
 #if INFINIOPS_ENABLE_LM_COMPAT
 #include <infini/ops.h>
@@ -16,7 +16,7 @@
 namespace {
 using namespace infini::ops;
 using namespace infini::ops::verification::metax_fixture;
-using Contract = contracts::AddV2;
+using Contract = contracts::Add;
 const std::string native_provider = std::string("pilot.metax.add.0:") + Contract::hash;
 
 void run_case(const Context &context, const testing::BinaryCase &fixture, double alpha) {
@@ -30,17 +30,17 @@ void run_case(const Context &context, const testing::BinaryCase &fixture, double
   const auto y = view(original, fixture.output_shape, fixture.output_strides);
   const auto z = view(rebound, fixture.output_shape, fixture.output_strides);
   const auto stream = static_cast<mcStream_t>(context.stream);
-  auto plan = functional::prepare_add_v2(context, a, b, y, {alpha});
-  require(plan.provider_id() == native_provider, "MACA AddV2 default provider changed");
+  auto plan = functional::prepare_add(context, a, b, y, {alpha});
+  require(plan.provider_id() == native_provider, "MACA Add default provider changed");
   require(!plan.capture_safe() && plan.workspace_size_in_bytes() == 0,
-          "unexpected MACA AddV2 capture or workspace capability");
+          "unexpected MACA Add capture or workspace capability");
   plan.call(context, {a, b, z});
   check(mcStreamSynchronize(stream));
-  require(original.matches(fixture.initial), "AddV2 wrote the preparation-only output");
-  require(rebound.matches(fixture.expected), "AddV2 differs from the shared fixture");
+  require(original.matches(fixture.initial), "Add wrote the preparation-only output");
+  require(rebound.matches(fixture.expected), "Add differs from the shared fixture");
   const auto alias = view(input, fixture.output_shape, fixture.output_strides);
   require(!sdk::global_registry().can_prepare<Contract>(context, {a, b, alias}, {alpha}),
-          "MACA AddV2 accepted an aliased output");
+          "MACA Add accepted an aliased output");
 
 #if INFINIOPS_ENABLE_LM_COMPAT
   const auto config = Add::DefaultConfig(context.device.type());
@@ -50,7 +50,7 @@ void run_case(const Context &context, const testing::BinaryCase &fixture, double
   handle.set_stream(context.stream);
   Add::Call(handle, config, a, b, alpha, y);
   check(mcStreamSynchronize(stream));
-  require(original.matches(fixture.expected), "legacy Add Call differs from AddV2");
+  require(original.matches(fixture.expected), "legacy Add Call differs from Add");
   Buffer legacy_rebound(fixture.initial);
   const auto legacy_out = view(legacy_rebound, fixture.output_shape, fixture.output_strides);
   if (alpha == 1.0) {
@@ -67,7 +67,7 @@ void run_case(const Context &context, const testing::BinaryCase &fixture, double
     (*prepared)(handle, a, b, alpha, legacy_out);
     check(mcStreamSynchronize(stream));
   }
-  require(legacy_rebound.matches(fixture.expected), "legacy Add plan differs from AddV2");
+  require(legacy_rebound.matches(fixture.expected), "legacy Add plan differs from Add");
 #endif
   require(input.matches(fixture.input) && other.matches(fixture.other), "Add modified its inputs");
   std::cout << "PASS SHARED ADDV2 CASE\n";
@@ -100,7 +100,7 @@ extern "C" int metax_add_v2_main(int argc, char **argv) {
     auto providers = sdk::global_registry().provider_ids<Contract>(device.type());
     std::sort(expected.begin(), expected.end());
     std::sort(providers.begin(), providers.end());
-    require(providers == expected, "wrong MACA AddV2 provider identities");
+    require(providers == expected, "wrong MACA Add provider identities");
 #include "cases.inc"
     return 0;
   } catch (const std::exception &error) {

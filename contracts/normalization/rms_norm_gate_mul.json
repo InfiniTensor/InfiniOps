@@ -1,54 +1,13 @@
 {
   "id": "infini.rms_norm_gate_mul",
   "version": 1,
-  "cpp_name": "RmsNormGateMul",
-  "functional_name": "rms_norm_gate_mul",
   "overload": "Tensor.Weight.Gate.out",
-  "tensors": [
-    {
-      "name": "input",
-      "access": "read"
-    },
-    {
-      "name": "weight",
-      "access": "read"
-    },
-    {
-      "name": "gate",
-      "access": "read"
-    },
-    {
-      "name": "out",
-      "access": "write"
-    }
-  ],
+  "signature": ["input", "weight", "gate", {"write": "out"}],
   "attributes": [
-    {
-      "name": "eps",
-      "type": "float",
-      "default": 1e-06
-    },
-    {
-      "name": "sigmoid_gate",
-      "type": "bool",
-      "default": false
-    }
+    {"name": "eps", "type": "float", "default": 1e-06},
+    {"name": "sigmoid_gate", "type": "bool", "default": false}
   ],
-  "rule": {
-    "header": "infini/ops/rules/rms_norm_gate_mul_v1.h",
-    "symbol": "infini::ops::rules::rms_norm_gate_mul",
-    "version": 1
-  },
-  "dtypes": [
-    "float16",
-    "bfloat16",
-    "float32"
-  ],
-  "devices": [
-    "any"
-  ],
-  "strides": "nonnegative",
-  "output_aliasing": "disjoint",
+  "dtypes": ["float16", "bfloat16", "float32"],
   "semantics": "Normalize each input row in FP32, apply weight and round to the input dtype. Multiply by a separately rounded sigmoid or SiLU gate.",
   "limits": "Input and output [B*H,D], gate [B,H,D] with unit final stride, vector weight [D] may have a different float dtype."
 }

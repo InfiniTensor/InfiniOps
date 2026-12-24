@@ -48,4 +48,4 @@ void register_i8_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cublas_i8_gemm, register_i8_gemm)
+INFINIOPS_REGISTER_PACKAGE(register_i8_gemm)

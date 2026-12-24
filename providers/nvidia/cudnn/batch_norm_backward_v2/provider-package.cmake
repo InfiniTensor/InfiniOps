@@ -8,7 +8,7 @@ find_path(INFINIOPS_CUDNN_INCLUDE_DIR cudnn.h
 find_library(INFINIOPS_CUDNN_LIBRARY NAMES cudnn libcudnn.so.9
   HINTS "${INFINIOPS_CUDNN_ROOT}" "$ENV{CUDNN_ROOT}" PATH_SUFFIXES lib lib64 REQUIRED)
 infiniops_add_provider_package(NAME nvidia_cudnn_batch_norm_backward_v2 ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  REQUIRES_CONTRACTS normalization/batch_norm_backward_v2
+  REQUIRES_CONTRACTS normalization/batch_norm_backward
   SOURCES batch_norm_backward_v2.cc LANGUAGES CXX CUDA_RUNTIME nvidia
   INCLUDE_DIRS "${INFINIOPS_CUDNN_INCLUDE_DIR}"
   LINK_LIBRARIES "${INFINIOPS_CUDNN_LIBRARY}" CUDA::cuda_driver)

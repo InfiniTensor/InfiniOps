@@ -17,6 +17,12 @@ if(INFINIOPS_ENABLE_LM_COMPAT AND INFINIOPS_LEGACY_ADDITIONS)
 endif()
 if(INFINIOPS_ENABLE_TUNING)
   add_subdirectory(tuning)
+  if(_legacy_projection_catalog AND _selection_specs)
+    # Slot defaults are product inputs and are not encoded in the catalog.
+    set(_profile_tuning_inputs ${_profile_tuning_inputs} "${_legacy_projection_catalog}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tuning/project.py" "${CMAKE_CURRENT_SOURCE_DIR}/tuning/profile.h"
+      "${CMAKE_CURRENT_SOURCE_DIR}/include/infini/ops/compat/provider.h" PARENT_SCOPE)
+  endif()
 endif()
 if(INFINIOPS_ENABLE_INFINITENSOR_ATEN_HOOKS OR INFINIOPS_ENABLE_INFINITENSOR_GENERATED_ATEN
    OR INFINIOPS_ENABLE_INFINITENSOR_ASCEND_ATEN_HOOKS)

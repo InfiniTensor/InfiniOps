@@ -1,4 +1,4 @@
-#include <infini/ops/contracts/silu_and_mul_staged_v2.h>
+#include <infini/ops/contracts/silu_and_mul_staged.h>
 #include <cuda.h>
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
@@ -10,7 +10,7 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::SiluAndMulStagedV2;
+using Contract = contracts::SiluAndMulStaged;
 constexpr auto device = Device::Type::kNvidia;
 
 template<class T> __device__ T rounded(float value);
@@ -86,4 +86,4 @@ void register_staged(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_silu_and_mul_staged, register_staged)
+INFINIOPS_REGISTER_PACKAGE(register_staged)

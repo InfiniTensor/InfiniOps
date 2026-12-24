@@ -133,7 +133,7 @@ public:
       check(cnnlBatchNormBackward_v2(handle_.get(), activation_.get(), CNNL_BATCHNORM_SPATIAL,
             CNNL_BATCHNORM_OPS_BN, nullptr, nullptr, nullptr, nullptr, nhwc_.get(), input, nullptr,
             nullptr, nhwc_.get(), grad, param_.get(), scale, nullptr, args.saved_mean.data(),
-            args.saved_invstd.data(), 0.00001f, nullptr, nullptr, nhwc_.get(), output, gw, gb,
+            args.saved_invstd.data(), static_cast<float>(attrs.epsilon.value_or(1e-5)), nullptr, nullptr, nhwc_.get(), output, gw, gb,
             scratch, scratch_bytes_, nullptr, 0), "batchnorm backward");
       if (args.grad_input)
         check(cnnlTranspose_v2(handle_.get(), unpack_.get(), nhwc_.get(), output, nchw_.get(),
@@ -164,7 +164,10 @@ Support qualify(const Context &ctx, const typename C::Args &args, const typename
   if (!ctx.stream || cnrtGetDevice(&active) != cnrtSuccess || active != ctx.device.index() ||
       args.input.ndim() != 4 || !args.input.numel() || args.input.numel() > INT_MAX)
     return Support::No("CNNL BatchNorm requires current device queue and nonempty rank4");
-  if constexpr (!std::is_same_v<C, contracts::BatchNormBackward>) {
+  if constexpr (std::is_same_v<C, contracts::BatchNormBackward>) {
+    if (attrs.epsilon && *attrs.epsilon != 1e-5)
+      return Support::No("CNNL BatchNormBackward only qualifies explicit epsilon 1e-5");
+  } else {
     const float epsilon = static_cast<float>(attrs.epsilon);
     if (!std::isfinite(epsilon) || epsilon <= 0)
       return Support::No("CNNL BatchNorm requires epsilon representable as positive FP32");
@@ -198,4 +201,4 @@ void register_provider(sdk::Registry &registry) {
   add<contracts::BatchNormBackward>(registry, "cambricon.cnnl.batch_norm_backward");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_batch_norm_training, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

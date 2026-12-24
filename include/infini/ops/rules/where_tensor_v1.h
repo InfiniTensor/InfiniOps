@@ -9,10 +9,6 @@ Support where_tensor(const Context &, const Args &a, const Attrs &, bool storage
       a.mask.dtype() != DataType::kBool || a.mask.shape() != a.out.shape() ||
       a.input.shape() != a.out.shape() || a.other.shape() != a.out.shape())
     return Support::No("WhereTensor requires compatible dtypes and matching shapes");
-  for (const auto *x : {&a.input, &a.other, &a.mask}) {
-    auto valid = unary_detail::validate_storage(*x, a.out, storage, unary_detail::Aliasing::Disjoint);
-    if (!valid) return valid;
-  }
-  return Support::Yes();
+  return unary_detail::validate_inputs({&a.input, &a.other, &a.mask}, a.out, storage);
 }
 } // namespace infini::ops::rules

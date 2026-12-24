@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support triangular_v1(
+INFINIOPS_INTERNAL inline Support triangular(
     const Context &context, const Tensor &input, const Tensor &out, std::int64_t) {
   if (context.device.type() != Device::Type::kNvidia)
     return Support::No("pinned triangular implementation requires NVIDIA");

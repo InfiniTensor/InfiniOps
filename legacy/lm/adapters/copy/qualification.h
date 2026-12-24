@@ -5,7 +5,7 @@
 #include <limits>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support copy_v1(
+INFINIOPS_INTERNAL inline Support copy(
     const Context &ctx, const Tensor &, const Tensor &out, bool) {
   if (ctx.device.type() != Device::Type::kNvidia)
     return Support::No("pinned Copy device is unavailable");

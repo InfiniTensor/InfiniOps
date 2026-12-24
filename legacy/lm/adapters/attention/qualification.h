@@ -10,21 +10,21 @@
 namespace infini::ops::compat::native_qualification {
 // The pinned auto-mode launcher ignores scale storage. Keep these historical
 // metadata arguments private and owned by the generated invocation tuple.
-INFINIOPS_INTERNAL inline Tensor cache_auto_scale_v1(const Tensor &key) {
+INFINIOPS_INTERNAL inline Tensor cache_auto_scale(const Tensor &key) {
   return Tensor(nullptr, {1}, DataType::kFloat32, key.device());
 }
-INFINIOPS_INTERNAL inline std::string cache_auto_mode_v1(const Tensor &) {
+INFINIOPS_INTERNAL inline std::string cache_auto_mode(const Tensor &) {
   return "auto";
 }
-INFINIOPS_INTERNAL inline double attention_zero_v1(const Tensor &) { return 0.0; }
-INFINIOPS_INTERNAL inline bool attention_false_v1(const Tensor &) { return false; }
-INFINIOPS_INTERNAL inline bool attention_has_lse_v1(const std::optional<Tensor> &lse) {
+INFINIOPS_INTERNAL inline double attention_zero(const Tensor &) { return 0.0; }
+INFINIOPS_INTERNAL inline bool attention_false(const Tensor &) { return false; }
+INFINIOPS_INTERNAL inline bool attention_has_lse(const std::optional<Tensor> &lse) {
   return lse.has_value();
 }
-INFINIOPS_INTERNAL inline FlashAttnWithKvcacheConfig attention_kv_config_v1(int64_t bound) {
+INFINIOPS_INTERNAL inline FlashAttnWithKvcacheConfig attention_kv_config(int64_t bound) {
   return FlashAttnWithKvcacheConfig(bound);
 }
-INFINIOPS_INTERNAL inline Support flash_attn_with_kvcache_v1(
+INFINIOPS_INTERNAL inline Support flash_attn_with_kvcache(
     const Context &context, const Tensor &, const Tensor &, const Tensor &, const Tensor &,
     const std::optional<Tensor> &, const std::optional<Tensor> &, const std::optional<Tensor> &,
     const std::optional<Tensor> &, const std::optional<Tensor> &, const std::optional<Tensor> &,
@@ -38,12 +38,12 @@ INFINIOPS_INTERNAL inline Support flash_attn_with_kvcache_v1(
     return Support::No("pinned KV attention requires NVIDIA and an FP32-representable scale");
   return Support::Yes();
 }
-INFINIOPS_INTERNAL inline std::optional<Tensor> attention_empty_mask_v1(
+INFINIOPS_INTERNAL inline std::optional<Tensor> attention_empty_mask(
     const Tensor &q, const std::optional<Tensor> &lse) {
   if (!lse) return std::nullopt;
   return Tensor(nullptr, {0}, q.dtype(), q.device());
 }
-INFINIOPS_INTERNAL inline Support flash_attn_varlen_func_v1(
+INFINIOPS_INTERNAL inline Support flash_attn_varlen_func(
     const Context &context, const Tensor &, const Tensor &, const Tensor &, const Tensor &,
     const Tensor &, const Tensor &, const std::optional<Tensor> &, const std::optional<Tensor> &,
     const std::optional<Tensor> &, int64_t, int64_t, std::optional<double> scale, bool,
@@ -56,7 +56,7 @@ INFINIOPS_INTERNAL inline Support flash_attn_varlen_func_v1(
     return Support::No("pinned varlen attention requires NVIDIA and an FP32-representable scale");
   return Support::Yes();
 }
-INFINIOPS_INTERNAL inline Support reshape_and_cache_flash_v1(
+INFINIOPS_INTERNAL inline Support reshape_and_cache_flash(
     const Context &context, const Tensor &key, const Tensor &value, const Tensor &slots,
     const Tensor &kc, const Tensor &vc) {
   if (context.device.type() != Device::Type::kNvidia || slots.stride(0) != 1 ||

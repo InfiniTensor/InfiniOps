@@ -58,4 +58,4 @@ void register_silu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_silu, register_silu)
+INFINIOPS_REGISTER_PACKAGE(register_silu)

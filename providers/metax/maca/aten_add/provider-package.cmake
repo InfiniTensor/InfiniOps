@@ -12,6 +12,6 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_ATEN_ADD_PINNED_OPS}"
 
 infiniops_add_provider_package(NAME metax_maca_aten_add ROOT "${CMAKE_CURRENT_LIST_DIR}"
   PRIVATE_HEADERS native-source.sha256
-  REQUIRES_CONTRACTS arithmetic/add_v2 SOURCES add.cc LANGUAGES CXX CUDA_RUNTIME maca
+  REQUIRES_CONTRACTS arithmetic/add SOURCES add.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_add_native}" LINK_LIBRARIES ${_metax_add_libraries})
 infiniops_configure_metax_linked_torch(infiniops_package_metax_maca_aten_add)

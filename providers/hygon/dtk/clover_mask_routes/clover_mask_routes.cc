@@ -17,4 +17,4 @@ void register_clover_mask_routes(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_clover_mask_routes, register_clover_mask_routes)
+INFINIOPS_REGISTER_PACKAGE(register_clover_mask_routes)

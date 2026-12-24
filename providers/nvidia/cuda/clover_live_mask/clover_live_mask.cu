@@ -14,4 +14,4 @@ void register_clover_live_mask(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_clover_live_mask, register_clover_live_mask)
+INFINIOPS_REGISTER_PACKAGE(register_clover_live_mask)

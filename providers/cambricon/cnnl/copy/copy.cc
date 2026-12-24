@@ -55,4 +55,4 @@ void register_copy(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_copy, register_copy)
+INFINIOPS_REGISTER_PACKAGE(register_copy)

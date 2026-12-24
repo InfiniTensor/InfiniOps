@@ -161,4 +161,4 @@ void register_activations(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_bang_activations, register_activations)
+INFINIOPS_REGISTER_PACKAGE(register_activations)

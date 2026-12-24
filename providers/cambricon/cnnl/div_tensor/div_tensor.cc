@@ -108,4 +108,4 @@ void register_div(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(cambricon_cnnl_div_tensor, register_div)
+INFINIOPS_REGISTER_PACKAGE(register_div)

@@ -7,4 +7,4 @@ void register_sub_integer(infini::ops::sdk::Registry &registry) {
   cuda_style::sub_integer::add<hygon_training::Backend>(registry, "hygon.dtk.sub_integer");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_sub_integer, register_sub_integer)
+INFINIOPS_REGISTER_PACKAGE(register_sub_integer)

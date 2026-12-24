@@ -267,4 +267,4 @@ void register_foreach(sdk::Registry &registry) {
 
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_foreach_pointwise, register_foreach)
+INFINIOPS_REGISTER_PACKAGE(register_foreach)

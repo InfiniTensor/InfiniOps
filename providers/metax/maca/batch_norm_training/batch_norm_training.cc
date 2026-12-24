@@ -2,7 +2,7 @@
 #include <infini/ops/contracts/batch_norm_training.h>
 #include "../common/context_guard.h"
 #include "../common/mcdnn_completion.h"
-#include <infini/ops/contracts/batch_norm_backward_v2.h>
+#include <infini/ops/contracts/batch_norm_backward.h>
 #include <infini/rt/device_guard.h>
 #include <mcr/mc_runtime.h>
 #include <mcdnn/mcdnn.h>
@@ -19,7 +19,7 @@ namespace {
 using namespace infini::ops;
 using provider_detail::checked_create;
 using Forward = contracts::BatchNormTraining;
-using Backward = contracts::BatchNormBackwardV2;
+using Backward = contracts::BatchNormBackward;
 constexpr auto device = Device::Type::kMetax;
 
 void check(mcdnnStatus_t status, const char *where) {
@@ -152,4 +152,4 @@ void reg(sdk::Registry &r) {
   r.set_default<Backward>(device,b);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_batch_norm_training,reg)
+INFINIOPS_REGISTER_PACKAGE(reg)

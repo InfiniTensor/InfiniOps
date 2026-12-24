@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/exp.h>
 #include <cuda_runtime.h>
 #include <algorithm>
@@ -6,30 +7,43 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+
 namespace {
-using namespace infini::ops; using Contract=contracts::Exp;
-constexpr auto device=Device::Type::kHygon;
-__global__ void kernel(const float *a,float *o,std::size_t n) {
- for(std::size_t i=std::size_t(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=std::size_t(gridDim.x)*blockDim.x) { o[i]=expf(a[i]); }
+using namespace infini::ops;
+using Op = contracts::Exp;
+constexpr auto device = Device::Type::kHygon;
+
+__global__ void kernel(const float *a, float *o, std::size_t n) {
+  for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+       i < n; i += std::size_t(gridDim.x) * blockDim.x) {
+    o[i] = expf(a[i]);
+  }
 }
-class Plan final:public sdk::Implementation<Contract>{public:
- void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &attrs) override {
-  auto n=a.out.numel();if(!n)return;
-  auto blocks=static_cast<unsigned>(std::min<std::size_t>(1+(n-1)/256,65535));
-  kernel<<<blocks,256,0,static_cast<cudaStream_t>(ctx.stream)>>>(static_cast<const float*>(a.input.data()),static_cast<float*>(const_cast<void*>(a.out.data())),n);
-  auto status=cudaPeekAtLastError();if(status!=cudaSuccess)throw std::runtime_error(cudaGetErrorString(status));
- }};
-void reg(sdk::Registry &registry){
- const auto id=std::string("hygon.dtk.exp:")+Contract::hash;
- registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){
-  int current=-1;
-  if(ctx.device.type()!=device || !ctx.stream || a.out.device()!=ctx.device || !a.out.IsContiguous() ||
-     a.out.numel()>std::numeric_limits<std::ptrdiff_t>::max()/8 || a.input.device()!=ctx.device || !a.input.IsContiguous() || a.input.dtype()!=DataType::kFloat32 ||
-     cudaGetDevice(&current)!=cudaSuccess || current!=ctx.device.index())
-   return Support::No("Hygon exp requires contiguous tensors on the active device and stream");
-  return Support::Yes();},
- [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});
- registry.set_default<Contract>(device,id);
-}
-}
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_exp,reg)
+
+struct Impl final : sdk::Implementation<Op> {
+  static constexpr sdk::source::DeviceDefault registration{"hygon.dtk.exp:", device, Op::hash};
+
+  static Support supports(const Context &ctx, const Args &a, const Attrs &) {
+    int current = -1;
+    if (ctx.device.type() != device || !ctx.stream || a.out.device() != ctx.device || !a.out.IsContiguous() ||
+        a.out.numel() > std::numeric_limits<std::ptrdiff_t>::max() / 8 ||
+        a.input.device() != ctx.device || !a.input.IsContiguous() || a.input.dtype() != DataType::kFloat32 ||
+        cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index())
+      return Support::No("Hygon exp requires contiguous tensors on the active device and stream");
+    return Support::Yes();
+  }
+
+  void execute(const Context &ctx, const Args &a, const Attrs &attrs) override {
+    auto n = a.out.numel();
+    if (!n) return;
+    auto blocks = static_cast<unsigned>(std::min<std::size_t>(1 + (n - 1) / 256, 65535));
+    kernel<<<blocks, 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
+        static_cast<const float *>(a.input.data()),
+        static_cast<float *>(const_cast<void *>(a.out.data())), n);
+    auto status = cudaPeekAtLastError();
+    if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+  }
+};
+} // namespace
+
+INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)

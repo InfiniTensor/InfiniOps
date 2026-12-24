@@ -415,4 +415,4 @@ void register_attention(sdk::Registry &registry) {
   registry.set_default<KV>(device, kv_id);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_mcflash_attention, register_attention)
+INFINIOPS_REGISTER_PACKAGE(register_attention)

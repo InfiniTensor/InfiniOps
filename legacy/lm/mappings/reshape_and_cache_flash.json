@@ -11,7 +11,7 @@
   "default_implementation_index": 0,
   "provider_qualification": {
     "header": "attention/qualification.h",
-    "symbol": "infini::ops::compat::native_qualification::reshape_and_cache_flash_v1",
+    "symbol": "reshape_and_cache_flash",
     "version": 1,
     "check_native_support": true
   },
@@ -61,19 +61,19 @@
       "canonical_attributes": {},
       "derived_arguments": {
         "k_scale": {
-          "symbol": "infini::ops::compat::native_qualification::cache_auto_scale_v1",
+          "symbol": "cache_auto_scale",
           "inputs": [
             "key"
           ]
         },
         "v_scale": {
-          "symbol": "infini::ops::compat::native_qualification::cache_auto_scale_v1",
+          "symbol": "cache_auto_scale",
           "inputs": [
             "key"
           ]
         },
         "kv_cache_dtype": {
-          "symbol": "infini::ops::compat::native_qualification::cache_auto_mode_v1",
+          "symbol": "cache_auto_mode",
           "inputs": [
             "key"
           ]

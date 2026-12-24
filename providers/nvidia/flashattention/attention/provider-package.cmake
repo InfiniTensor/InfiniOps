@@ -56,7 +56,7 @@ endforeach()
 infiniops_add_provider_package(NAME nvidia_flashattention_attention ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS attention/attention_with_kv_cache attention/flash_attn_varlen_func ${_bwd_contract}
   SOURCES attention.cc flash_common.cc kv.cc varlen.cc ${_bwd_helpers} ${_flash_launches} LANGUAGES CXX CUDA
-  PRIVATE_HEADERS flash_common.h flash_head_dim.h flash_workspace.h infini_flash_cuda.h submission.h
+  PRIVATE_HEADERS flash_common.h flash_head_dim.h flash_limits.h flash_workspace.h infini_flash_cuda.h submission.h
     launch_kv.cu.in launch_varlen.cu.in ../scripts/prepare_flash_attention_inference.py
     ../cmake/FlashAttentionSource.cmake ../patches/flash-attention/inference.patch ${_bwd_files}
   INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}" "${_flash_prepared}" "${flash_attention_cutlass_SOURCE_DIR}/include"

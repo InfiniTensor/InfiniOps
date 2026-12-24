@@ -85,4 +85,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_silu_backward, register_provider)
+INFINIOPS_REGISTER_PACKAGE(register_provider)

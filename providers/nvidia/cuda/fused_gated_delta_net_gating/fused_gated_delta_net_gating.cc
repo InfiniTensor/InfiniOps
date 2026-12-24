@@ -52,4 +52,4 @@ void register_delta_gating(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_cuda_fused_gated_delta_net_gating, register_delta_gating)
+INFINIOPS_REGISTER_PACKAGE(register_delta_gating)

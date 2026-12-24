@@ -59,4 +59,4 @@ void register_fused_add_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_fused_add_rms_norm, register_fused_add_rms_norm)
+INFINIOPS_REGISTER_PACKAGE(register_fused_add_rms_norm)

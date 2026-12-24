@@ -5,7 +5,7 @@
 #include <limits>
 
 namespace infini::ops::compat::native_qualification {
-INFINIOPS_INTERNAL inline Support add_v2(
+INFINIOPS_INTERNAL inline Support add(
     const Context &ctx, const Tensor &input, const Tensor &other,
     const Tensor &out, double) {
   if (ctx.device.type() == Device::Type::kCpu) {

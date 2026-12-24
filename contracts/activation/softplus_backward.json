@@ -1,51 +1,14 @@
 {
-  "attributes": [
-    {
-      "default": 1.0,
-      "equality": "representation",
-      "name": "beta",
-      "type": "double"
-    },
-    {
-      "default": 20.0,
-      "equality": "representation",
-      "name": "threshold",
-      "type": "double"
-    }
-  ],
-  "cpp_name": "SoftplusBackward",
-  "devices": [
-    "any"
-  ],
-  "dtypes": [
-    "float32",
-    "bfloat16"
-  ],
-  "functional_name": "softplus_backward",
   "id": "infini.softplus_backward",
-  "limits": "Matching shapes and dtypes. Output disjoint from inputs. Positive beta and finite parameters required in FP32. Extreme thresholds permit overflow of the exponential.",
-  "output_aliasing": "disjoint",
+  "version": 1,
   "overload": "Tensor.Tensor.out",
-  "rule": {
-    "header": "infini/ops/rules/gate_training_v1.h",
-    "symbol": "infini::ops::rules::softplus_backward",
-    "version": 1
-  },
-  "semantics": "The input is pre-activation x. For z=beta*x return grad_output when z exceeds threshold, otherwise grad_output * exp(z)/(1 + exp(z)). Intermediates are FP32 including rounding of attributes.",
-  "strides": "nonnegative",
-  "tensors": [
-    {
-      "access": "read",
-      "name": "grad_output"
-    },
-    {
-      "access": "read",
-      "name": "input"
-    },
-    {
-      "access": "write",
-      "name": "grad_input"
-    }
+  "signature": ["grad_output", "input", {"write": "grad_input"}],
+  "attributes": [
+    {"default": 1.0, "equality": "representation", "name": "beta", "type": "double"},
+    {"default": 20.0, "equality": "representation", "name": "threshold", "type": "double"}
   ],
-  "version": 1
+  "rule": {"file": "gate_training_v1", "function": "softplus_backward"},
+  "dtypes": ["float32", "bfloat16"],
+  "semantics": "The input is pre-activation x. For z=beta*x return grad_output when z exceeds threshold, otherwise grad_output * exp(z)/(1 + exp(z)). Intermediates are FP32 including rounding of attributes.",
+  "limits": "Matching shapes and dtypes. Output disjoint from inputs. Positive beta and finite parameters required in FP32. Extreme thresholds permit overflow of the exponential."
 }

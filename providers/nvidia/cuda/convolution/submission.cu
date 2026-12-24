@@ -67,12 +67,12 @@ __global__ void ConvKernel(T* __restrict__ out, const T* __restrict__ input,
   }
 
   size_t coords[5] = {0, 0, 0, 0, 0};
-  size_t tmp = linear;
+  size_t remaining_index = linear;
   size_t ndim = spatial_ndim + 2;
   for (size_t axis = ndim; axis > 0; --axis) {
     size_t i = axis - 1;
-    coords[i] = tmp % out_shape[i];
-    tmp /= out_shape[i];
+    coords[i] = remaining_index % out_shape[i];
+    remaining_index /= out_shape[i];
   }
 
   size_t batch = coords[0];
