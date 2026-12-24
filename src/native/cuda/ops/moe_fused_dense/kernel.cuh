@@ -122,6 +122,29 @@ __global__ void SwigluKernel(const T* gate_up, T* activated, int rows,
   activated[idx] = Caster<kDev>::template Cast<T>(up * silu);
 }
 
+// GeGLU activation (tanh approximation): out = up * gelu_pytorch_tanh(gate).
+template <Device::Type kDev, typename T>
+__global__ void GegluTanhKernel(const T* gate_up, T* activated, int rows,
+                                int intermediate_size) {
+  int idx = blockIdx.x * blockDim.x + threadIdx.x;
+  int total = rows * intermediate_size;
+  if (idx >= total) {
+    return;
+  }
+  int row = idx / intermediate_size;
+  int col = idx - row * intermediate_size;
+  const T* base = gate_up + static_cast<size_t>(row) * intermediate_size * 2;
+  float gate = Caster<kDev>::template Cast<float>(base[col]);
+  float up = Caster<kDev>::template Cast<float>(base[intermediate_size + col]);
+  constexpr float kSqrt2OverPi = 0.7978845608028654f;
+  constexpr float kCoeff = 0.044715f;
+  float inner = kSqrt2OverPi * (gate + kCoeff * gate * gate * gate);
+  float gelu = 0.5f * gate * (1.0f + tanhf(inner));
+  float gelu_rounded =
+      Caster<kDev>::template Cast<float>(Caster<kDev>::template Cast<T>(gelu));
+  activated[idx] = Caster<kDev>::template Cast<T>(up * gelu_rounded);
+}
+
 // Scatters the weighted expert outputs back to the original token rows. For
 // each token `token`, sums over its `topk` pairs, gathering rows through
 // `output_permutation` and weighting by `topk_weights`.

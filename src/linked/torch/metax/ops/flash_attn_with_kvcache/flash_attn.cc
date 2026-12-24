@@ -1,5 +1,9 @@
 #include "linked/torch/metax/ops/flash_attn_with_kvcache/flash_attn.h"
 
+#include <ATen/cuda/CUDAGraph.h>
+#include <c10/cuda/CUDACachingAllocator.h>
+#include <c10/util/ScopeExit.h>
+
 #include "linked/torch/ops/flash_attn_with_kvcache.h"
 #include "torch/metax/c10.h"
 
@@ -45,6 +49,31 @@ struct FlashAttnKvcache : C10<Device::Type::kMetax> {
 }  // namespace infini::ops::linked::torch::metax
 
 namespace infini::ops {
+
+class Operator<FlashAttnWithKvcache, Device::Type::kMetax, 16>::CapturePool {
+ public:
+  explicit CapturePool(c10::DeviceIndex device) : device_(device) {}
+
+  void begin(cudaStream_t stream) {
+    c10::cuda::CUDACachingAllocator::beginAllocateToPool(
+        device_, id_,
+        [stream](cudaStream_t candidate) { return candidate == stream; });
+    retained_ = true;
+  }
+
+  void end() const {
+    c10::cuda::CUDACachingAllocator::endAllocateToPool(device_, id_);
+  }
+
+  ~CapturePool() {
+    if (retained_) c10::cuda::CUDACachingAllocator::releasePool(device_, id_);
+  }
+
+ private:
+  c10::DeviceIndex device_;
+  c10::MempoolId_t id_ = at::cuda::graph_pool_handle();
+  bool retained_ = false;
+};
 
 void Operator<FlashAttnWithKvcache, Device::Type::kMetax, 16>::operator()(
     const Tensor q, Tensor k_cache, Tensor v_cache,
@@ -100,6 +129,23 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMetax, 16>::operator()(
         softmax_scale, causal, window_size, softcap, rotary_interleaved,
         num_splits, return_softmax_lse, out, softmax_lse);
   }
+  CapturePool* pool = nullptr;
+  if (capture_safe() && stream_) {
+    const auto stream = static_cast<cudaStream_t>(stream_);
+    cudaStreamCaptureStatus status;
+    C10_CUDA_CHECK(cudaStreamIsCapturing(stream, &status));
+    if (status == cudaStreamCaptureStatusActive) {
+      // The linked kernel allocates temporary ATen tensors. Keep their pool
+      // alive with the prepared operator for the lifetime of the graph.
+      capture_pools_.push_back(
+          std::make_shared<CapturePool>(q.device().index()));
+      capture_pools_.back()->begin(stream);
+      pool = capture_pools_.back().get();
+    }
+  }
+  const auto end_pool = c10::make_scope_exit([pool] {
+    if (pool) pool->end();
+  });
   delegate_->set_stream(stream_);
   (*delegate_)(q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
