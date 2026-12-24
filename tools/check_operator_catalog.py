@@ -51,20 +51,26 @@ def check_suite(old, new, path, *, migrated=False, case_names=None, session_migr
                 raise ValueError(f"released case changed or missing: {path}/{case['name']}")
 
 
-def compare_release(revision):
+def compare_release(revision, *, stable=False):
+    """Check historical wire compatibility or the stable public source surface.
+
+    Only the historical baseline permits audited renames and consolidations.
+    A stable contract also protects its current C++ and functional names.
+    """
     # Read data only. Never execute a previous revision's generators or build files.
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("expected a full release commit")
     data = subprocess.check_output(["git", "archive", revision, "contracts", "suites",
                                     "legacy/lm/mappings", "legacy/lm/additions", "legacy/lm/extensions",
                                     "legacy/lm/legacy-dispatch.json"], cwd=ROOT)
-    adapter = importlib.util.spec_from_file_location(
-        "_compat", ROOT / "legacy/tools/generate_compat.py")
-    compat = importlib.util.module_from_spec(adapter)
-    adapter.loader.exec_module(compat)
+    if not stable:
+        adapter = importlib.util.spec_from_file_location(
+            "_compat", ROOT / "legacy/tools/generate_compat.py")
+        compat = importlib.util.module_from_spec(adapter)
+        adapter.loader.exec_module(compat)
     # A binding rename can move a declaration and its suite together. Resolve
     # by identity, never infer a successor from a filename or a higher version.
-    paths = sorted((ROOT / "contracts").glob("*/*.json"))
+    paths = sorted((ROOT / "contracts").rglob("*.json"))
     current = {contracts.contract_key(contracts.read_contract(p)): p for p in paths}
     if len(current) != len(paths):
         raise ValueError("duplicate contract identity")
@@ -72,7 +78,8 @@ def compare_release(revision):
     # table is not used by the SDK, registration, or runtime dispatch.
     transitions = {}
     projections = {}
-    for change in contracts.read_json(ROOT / "profiles/base/contract-transitions.json"):
+    changes = [] if stable else contracts.read_json(ROOT / "profiles/base/contract-transitions.json")
+    for change in changes:
         if "projection" in change:
             pair = change["projection"]
             projections[pair["before"]] = pair["after"]
@@ -107,16 +114,19 @@ def compare_release(revision):
                 target = ROOT / "suites" / destination
             new = contracts.read_json(target)
             if path == Path("legacy/lm/legacy-dispatch.json"):
-                if any(new.get(k) != v for k, v in old.items()):
+                if any(k not in new or new[k] != v for k, v in old.items()):
                     raise ValueError("released legacy dispatch changed")
             elif path.parts[0] == "contracts" and transition:
                 if fingerprint(contracts.expand_rule(new)) != transition["sha256"]:
                     raise ValueError(f"unapproved contract transition: {path}")
             elif path.parts[0] != "suites":
                 if path.parts[0] == "contracts":
-                    old = contracts.wire_contract(old)
-                    new = contracts.wire_contract(contracts.expand_rule(new))
-                elif path.parts[:3] == ("legacy", "lm", "mappings"):
+                    new = contracts.expand_rule(new)
+                    if not stable:
+                        old, new = contracts.wire_contract(old), contracts.wire_contract(new)
+                    elif path != target.relative_to(ROOT):
+                        raise ValueError(f"released public contract path changed: {path}")
+                elif not stable and path.parts[:3] == ("legacy", "lm", "mappings"):
                     old, new = compat.wire_mapping(old), compat.wire_mapping(new)
                     before = hashlib.sha256(contracts.serialized(old).encode()).hexdigest()
                     if before in projections:
@@ -478,9 +488,12 @@ def check(output=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline")
+    parser.add_argument("--baseline", help="historical release with audited transitions")
+    parser.add_argument("--stable-baseline", help="stable release without transition exceptions")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.baseline:
         print(f"protected_files={compare_release(args.baseline)}")
+    if args.stable_baseline is not None:
+        print(f"stable_protected_files={compare_release(args.stable_baseline, stable=True)}")
     check(args.output)

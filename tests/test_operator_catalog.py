@@ -1,6 +1,9 @@
 """Source catalog checks. No vendor SDK or configured build is required."""
+import io
+import json
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -145,6 +148,48 @@ class RegistrationTests(unittest.TestCase):
                 template<class X, class Y> void add(sdk::Registry &r) { r.add<X>({}); }
                 void install(sdk::Registry &r) { add<contracts::A, contracts::B>(r); }
             """)
+
+
+class StableReleaseTests(unittest.TestCase):
+    def test_stable_public_names_cases_and_legacy_dispatch(self):
+        # Model an immutable release without requiring .git or a Legacy build.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        contract = root / "contracts/demo/example.json"
+        suite = root / "suites/demo/example.json"
+        dispatch = root / "legacy/lm/legacy-dispatch.json"
+        spec = {"id": "demo.example", "version": 1, "elementwise": "unary",
+                "dtypes": ["float32"], "semantics": "Identity.", "limits": "Dense.",
+                "published_names": {"cpp_name": "OldName", "functional_name": "old_name"}}
+        cases = {"contract": catalog.contracts.contract_key(catalog.contracts.expand_rule(spec)),
+                 "cases": [{"name": "first"}, {"name": "added"}]}
+        original = {contract: spec, suite: cases, dispatch: {"Example": ["Tensor"]}}
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as archive:
+            for path, value in original.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(value))
+                archive.add(path, arcname=path.relative_to(root))
+
+        def compare(path, replacement):
+            path.write_text(json.dumps(replacement))
+            try:
+                with patch.object(catalog, "ROOT", root), \
+                        patch.object(catalog.subprocess, "check_output", return_value=buf.getvalue()):
+                    return catalog.compare_release("0" * 40, stable=True)
+            finally:
+                path.write_text(json.dumps(original[path]))
+
+        extra = dict(cases, cases=[*cases["cases"], {"name": "extra"}])
+        self.assertEqual(compare(suite, extra), 3)
+        for path, value, error in (
+            (suite, dict(cases, cases=cases["cases"][:1]), "released case"),
+            (contract, dict(spec, cpp_name="OtherName"), "released contract"),
+            (dispatch, {}, "legacy dispatch"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                compare(path, value)
 
 
 class SourceDistributionTests(unittest.TestCase):
