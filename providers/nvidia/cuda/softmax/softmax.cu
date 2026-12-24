@@ -32,7 +32,7 @@ private:
     return axis;
   }
 
-  cuda_style::SoftmaxSubmission<Backend, nvidia::PlanMetadata> submission_;
+  cuda_style::SoftmaxSubmission<Backend, nvidia::PlanMetadata, true> submission_;
 };
 
 void register_softmax(sdk::Registry &registry) {

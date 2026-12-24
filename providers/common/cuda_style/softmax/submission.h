@@ -62,7 +62,8 @@ __global__ void SoftmaxContiguousKernel(T *out, const T *input,
   }
 }
 
-template <class Backend, class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>>
+template <class Backend, class Metadata = LocalMetadata<CudaDeviceBuffer<Backend>>,
+          bool EnableContiguousKernel = false>
 class SoftmaxSubmission {
   static constexpr auto device = Backend::kDeviceType;
 
@@ -70,7 +71,8 @@ public:
   SoftmaxSubmission(const Tensor &input, std::size_t axis, const Tensor &out)
       : axis_(axis), rank_(out.ndim()), width_(out.size(axis)),
         rows_(width_ ? out.numel() / width_ : 0), dtype_(out.dtype()),
-        contiguous_last_axis_(rank_ && axis + 1 == rank_ && input.IsContiguous() && out.IsContiguous()) {
+        contiguous_last_axis_(EnableContiguousKernel && rank_ && axis + 1 == rank_ &&
+                             input.IsContiguous() && out.IsContiguous()) {
     if (!rows_)
       return;
     if (contiguous_last_axis_)
