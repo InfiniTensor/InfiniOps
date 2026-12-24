@@ -73,7 +73,7 @@ class Delta {
     if(shape.heads==1 && gate_cache_next==~uint64_t(0)) {
       const int left=shape.tokens-static_cast<int>(row%uint64_t(shape.tokens));
       const int count=left<8?left:8;
-      DataCopyExtParams block{static_cast<uint16_t>(count),4,0,0,0};
+      DataCopyExtParams block{1,static_cast<uint32_t>(count*sizeof(float)),0,0,0};
       DataCopyPad(gate,g[row],block,pad);
       DataCopyPad(gate[8],beta[row],block,pad);
       barrier();
