@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "base/rms_norm.h"
+#include "common/generic_utils.h"
 #include "data_type.h"
 #include "dispatcher.h"
 #include "native/cuda/kernel_commons.cuh"
@@ -66,6 +67,29 @@ class CudaRmsNorm : public RmsNorm {
                   eps);
         },
         "CudaRmsNorm::operator()");
+  }
+
+ protected:
+  void LaunchRows128(const Tensor& input, const Tensor& weight, float eps,
+                     Tensor& out) const {
+    const auto stream = static_cast<typename Backend::Stream>(stream_);
+    const size_t rows = batch_size_ * nhead_;
+    using Types = ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>;
+    DispatchFunc<Types, Types>(
+        {static_cast<int64_t>(out.dtype()),
+         static_cast<int64_t>(weight.dtype())},
+        [&](auto tag) {
+          constexpr auto kDev = Backend::kDeviceType;
+          using T = TypeMapType<kDev, ListGet<0>(tag)>;
+          using W = TypeMapType<kDev, ListGet<1>(tag)>;
+          RmsNormRows128Kernel<kDev, T, W>
+              <<<utils::CeilDiv(rows, 4u), 128, 0, stream>>>(
+                  reinterpret_cast<T*>(out.data()), out_strides_[0],
+                  out_strides_[1], reinterpret_cast<const T*>(input.data()),
+                  input_strides_[0], input_strides_[1],
+                  reinterpret_cast<const W*>(weight.data()), nhead_, rows, eps);
+        },
+        "CudaRmsNorm::LaunchRows128");
   }
 };
 

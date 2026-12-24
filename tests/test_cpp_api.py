@@ -53,6 +53,182 @@ def test_cpp_returning_call_smoke(tmp_path):
     _run([str(binary)])
 
 
+def test_moore_mate_nullopt(tmp_path):
+    # Compile the provider itself so nullopt cannot be normalized by a wrapper.
+    source = tmp_path / "mate_nullopt.cc"
+    source.write_text(
+        textwrap.dedent(
+            r"""
+            #include "linked/tvm_ffi/moore/ops/flash_attn_with_kvcache/mate.h"
+
+            using namespace infini::ops;
+            void CheckNullopt(const Tensor& q, Tensor k, Tensor v, Tensor lengths, Tensor out) {
+              Operator<FlashAttnWithKvcache, Device::Type::kMoore, 16> op(
+                  FlashAttnWithKvcacheConfig(512), q, k, v, std::nullopt, std::nullopt,
+                  std::nullopt, std::nullopt, lengths, std::nullopt, std::nullopt,
+                  std::nullopt, std::nullopt, std::nullopt, true, {-1, -1}, 0.0, true, 2,
+                  false, out, std::nullopt);
+            }
+            """
+        )
+    )
+    sdk = Path(os.environ.get("MUSA_ROOT", "/usr/local/musa"))
+    _run(
+        [
+            _compiler("CXX", "c++"),
+            "-std=c++17",
+            "-fsyntax-only",
+            *(f"-I{prefix / 'include'}" for prefix in _install_prefixes()),
+            f"-I{Path(__file__).resolve().parents[1] / 'src'}",
+            f"-I{sdk}/include",
+            str(source),
+        ]
+    )
+
+
+def test_moore_mate_capture(tmp_path, pytestconfig):
+    import ctypes
+
+    import infini.ops
+    import torch
+
+    devices = pytestconfig.getoption("--devices")
+    if devices and not {"moore", "musa"}.intersection(devices):
+        pytest.skip("Moore was not selected")
+    op = getattr(infini.ops, "FlashAttnWithKvcache", None)
+    if (
+        not op
+        or 16 not in op.active_implementation_indices("moore")
+        or not torch.musa.is_available()
+    ):
+        pytest.skip("requires Moore MATE")
+
+    from tests.test_flash_attn_with_kvcache import _reference_decode
+
+    sdk = Path(os.environ.get("MUSA_ROOT", "/usr/local/musa"))
+    lib = _compile_cpp(
+        tmp_path,
+        "mate_capture",
+        _MATE_CAPTURE_SOURCE,
+        extra_flags=["-shared", "-fPIC", f"-I{sdk}/include"],
+    )
+    capture = ctypes.PyDLL(str(lib)).capture
+    capture.argtypes = [ctypes.c_int] + [ctypes.c_void_p] * 9
+    stream = torch.musa.Stream()
+    with torch.musa.stream(stream):
+        q = torch.randn(1, 1, 4, 128, device="musa", dtype=torch.bfloat16)
+        k = torch.randn(4, 256, 2, 128, device="musa", dtype=q.dtype)
+        v = torch.randn_like(k)
+        lengths = torch.tensor([270], dtype=torch.int32, device="musa")
+        table = torch.tensor([[1, 0]], dtype=torch.int32, device="musa")
+        out = torch.zeros_like(q)
+        first = torch.empty_like(out)
+        next_q = torch.randn_like(q)
+        original = q.clone()
+        tensors = (q, k, v, lengths, table, out, next_q, first)
+        args = [t.data_ptr() for t in tensors]
+        assert capture(q.device.index, stream.musa_stream, *args) == 0
+        for result, query, length, blocks in (
+            (first, original, 270, [1, 0]),
+            (out, next_q, 383, [2, 3]),
+        ):
+            ref = _reference_decode(
+                query.cpu(), k.cpu(), v.cpu(), [length], torch.tensor([blocks])
+            )
+            torch.testing.assert_close(result.cpu(), ref, rtol=0.02, atol=0.02)
+
+
+_MATE_CAPTURE_SOURCE = textwrap.dedent(
+    r"""
+    #include <capture_handle.h>
+    #include <infini/ops.h>
+    #include <infini/rt/device_guard.h>
+
+    using namespace infini::ops;
+    namespace rt = infini::rt::runtime;
+
+    extern "C" int capture(int current, rt::Stream stream, void* q, void* k, void* v,
+                           void* lengths, void* table, void* out, void* next_q,
+                           void* first) {
+      infini::rt::DeviceGuard guard{Device::Type::kMoore, current};
+      if (!guard.active()) return -1;
+      const Device dev{Device::Type::kMoore, current};
+      const auto bf16 = DataType::kBFloat16;
+      const std::optional<Tensor> none;
+      const std::optional<Tensor> blocks{Tensor(table, {1, 2}, DataType::kInt32, dev)};
+      auto args = std::make_tuple(
+          Tensor(q, {1, 1, 4, 128}, bf16, dev), Tensor(k, {4, 256, 2, 128}, bf16, dev),
+          Tensor(v, {4, 256, 2, 128}, bf16, dev), none, none, none, none,
+          std::optional<Tensor>{Tensor(lengths, {1}, DataType::kInt32, dev)},
+          none, none, blocks, none, std::optional<double>{}, true,
+          std::vector<int64_t>{-1, -1}, 0.0, true, int64_t{2}, false,
+          Tensor(out, {1, 1, 4, 128}, bf16, dev), none);
+      FlashAttnWithKvcacheConfig cfg(512);
+      cfg.set_implementation_index(16);
+      Handle h;
+      h.set_stream(stream);
+      return std::apply([&](const auto&... a) {
+        // First call loads MATE, the first native dispatch records its layout.
+        auto eager = FlashAttnWithKvcache::Make(cfg, a...);
+        (*eager)(h, a...);
+        (*eager)(h, a...);
+        if (rt::StreamSynchronize(stream) != rt::kSuccess) return 1;
+        // The public graph path must reject missing storage and a plan
+        // for another split count, even after a successful eager forward.
+        auto rejects = [&] {
+          auto other = FlashAttnWithKvcache::Make(cfg, a...);
+          auto* prep = dynamic_cast<CapturePreparation*>(other.get());
+          return prep && !prep->PrepareCapture({}) && !other->capture_safe();
+        };
+        std::get<10>(args).emplace(Tensor(nullptr, {1, 2}, DataType::kInt32, dev));
+        if (!rejects()) return 7;
+        std::get<10>(args).emplace(*blocks);
+        std::get<17>(args) = 1;
+        if (!rejects()) return 8;
+        std::get<17>(args) = 2;
+        auto op = FlashAttnWithKvcache::Make(cfg, a...);
+        auto* setup = dynamic_cast<CapturePreparation*>(op.get());
+        if (!setup || op->capture_safe() || !setup->PrepareCapture({}) ||
+            !op->capture_safe() || !setup->PrepareCapture({})) return 2;
+        eager.reset();
+        rt::Graph graph{};
+        rt::GraphExec exec{};
+        if (rt::StreamBeginCapture(stream, rt::StreamCaptureMode::kStreamCaptureModeThreadLocal)
+            != rt::kSuccess) return 3;
+        (*op)(h, a...);
+        if (rt::StreamEndCapture(stream, &graph) != rt::kSuccess) return 4;
+        if (rt::GraphInstantiate(&exec, graph) != rt::kSuccess) {
+          rt::GraphDestroy(graph);
+          return 5;
+        }
+
+        constexpr auto bytes = 4 * 128 * sizeof(uint16_t);
+        auto replay = [&] {
+          return rt::MemsetAsync(out, 0, bytes, stream) == rt::kSuccess &&
+                 rt::GraphLaunch(exec, stream) == rt::kSuccess;
+        };
+        const int32_t new_len = 383;
+        const int32_t new_table[] = {2, 3};
+        const bool ok =
+            replay() &&
+            rt::MemcpyAsync(first, out, bytes, rt::kMemcpyDeviceToDevice, stream) == rt::kSuccess &&
+            rt::MemcpyAsync(q, next_q, bytes, rt::kMemcpyDeviceToDevice, stream) == rt::kSuccess &&
+            rt::MemcpyAsync(lengths, &new_len, sizeof(new_len),
+                            rt::kMemcpyHostToDevice, stream) == rt::kSuccess &&
+            rt::MemcpyAsync(table, new_table, sizeof(new_table),
+                            rt::kMemcpyHostToDevice, stream) == rt::kSuccess &&
+            replay();
+        const auto sync = rt::StreamSynchronize(stream);
+        const auto release_exec = rt::GraphExecDestroy(exec);
+        const auto release_graph = rt::GraphDestroy(graph);
+        return ok && sync == rt::kSuccess && release_exec == rt::kSuccess &&
+               release_graph == rt::kSuccess ? 0 : 6;
+      }, args);
+    }
+    """
+)
+
+
 def test_iluvatar_gemm_graph_replay(tmp_path, pytestconfig):
     import infini.ops
 
@@ -259,7 +435,7 @@ def test_tuning_disabled_by_default(tmp_path):
         assert not cache_path.exists()
 
 
-def _compile_cpp(tmp_path, name, source_text):
+def _compile_cpp(tmp_path, name, source_text, *, extra_flags=()):
     install_prefixes = _install_prefixes()
     include_dirs = [prefix / "include" for prefix in install_prefixes]
     library_dirs = list(
@@ -286,6 +462,7 @@ def _compile_cpp(tmp_path, name, source_text):
             "-linfiniops",
             "-linfinirt",
             *(f"-Wl,-rpath,{library_dir}" for library_dir in library_dirs),
+            *extra_flags,
             "-o",
             str(binary),
         ]

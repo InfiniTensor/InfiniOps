@@ -15,7 +15,7 @@
   "fused_add_rms_norm": {"implementations": [0]},
   "fused_gated_delta_net_gating": {"public_api_only": true},
   "gelu": {"public_api_only": true},
-  "gemm": {"implementations": [0]},
+  "gemm": {"implementations": [0, 1]},
   "i8_gemm": {"public_api_only": true},
   "layer_norm": {"public_api_only": true},
   "mamba_selective_scan": {"public_api_only": true},

@@ -25,6 +25,7 @@
 #include "native/cambricon/runtime_.h"
 #elif WITH_MOORE
 #include "native/cuda/moore/ops/gemm/mublas.h"
+#include "native/cuda/moore/ops/gemm/mudnn.h"
 #include "native/cuda/moore/runtime_.h"
 #elif WITH_ASCEND
 #include "native/ascend/ops/gemm/kernel.h"

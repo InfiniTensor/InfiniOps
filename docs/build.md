@@ -60,6 +60,9 @@ Use the Llama 3.1 8B Instruct profiles in [`scripts/configs`](../scripts/configs
 as starting points. Copy the JSON file for your backend and edit the operator
 entries and `implementations` slots for your workload.
 
+Moore builds require muDNN C++ headers and both `libmudnncxx.so`
+and `libmudnn.so`. Tested with MUSA 5.2.0 and muDNN 3.4.0.0.
+
 The Moore profile uses ATen slot 8 for `argmax`, `tril`, and `triu` because the
 tested revision lacks native Moore providers for these operators. Set
 `WITH_TORCH=ON` to build the ATen providers and `WITH_CPU=ON` to link the CPU
