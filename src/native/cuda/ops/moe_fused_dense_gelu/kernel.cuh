@@ -26,6 +26,37 @@ __global__ void ExclusivePrefixCountsKernel(const int* counts, int* offsets,
   }
 }
 
+// Populates all 6 grouped-GEMM pointer tables (GEMM1 A/B/C + GEMM2 A/B/C)
+// directly on device from `counts` and `offsets`, avoiding H2D transfers and
+// default-stream synchronization between PackHidden and GEMM1.
+__global__ void BuildGroupedGemmPtrsKernel(
+    const int* __restrict__ counts, const int* __restrict__ offsets,
+    void** __restrict__ ptr_all_dev, int num_experts, int num_active,
+    const std::uint8_t* w13, std::uint8_t* packed_hidden, std::uint8_t* gate_up,
+    const std::uint8_t* w2, std::uint8_t* activated, std::uint8_t* expert_out,
+    size_t w13_expert_bytes, size_t w2_expert_bytes, size_t hidden_row_bytes,
+    size_t gate_up_row_bytes, size_t act_row_bytes) {
+  if (threadIdx.x != 0) {
+    return;
+  }
+  int idx_e = 0;
+  for (int e = 0; e < num_experts; ++e) {
+    if (counts[e] > 0) {
+      const size_t off = static_cast<size_t>(offsets[e]);
+      ptr_all_dev[0 * num_active + idx_e] = const_cast<std::uint8_t*>(
+          w13 + static_cast<size_t>(e) * w13_expert_bytes);
+      ptr_all_dev[1 * num_active + idx_e] =
+          packed_hidden + off * hidden_row_bytes;
+      ptr_all_dev[2 * num_active + idx_e] = gate_up + off * gate_up_row_bytes;
+      ptr_all_dev[3 * num_active + idx_e] = const_cast<std::uint8_t*>(
+          w2 + static_cast<size_t>(e) * w2_expert_bytes);
+      ptr_all_dev[4 * num_active + idx_e] = activated + off * act_row_bytes;
+      ptr_all_dev[5 * num_active + idx_e] = expert_out + off * hidden_row_bytes;
+      ++idx_e;
+    }
+  }
+}
+
 // For each aligned block of `block_size` tokens, atomically adds `block_size`
 // to the count of the expert that owns the block. Rows whose expert id is
 // out of range (padding rows) are skipped. `num_tokens_post_padded` is read
@@ -69,31 +100,51 @@ __global__ void CountAlignedExpertsDeviceKernel(
 // copied from the source token `pair / topk`. Rows pointing past the valid
 // pair range (padding) are zero-filled.
 template <Device::Type kDev, typename T>
-__global__ void PackHiddenAlignedKernel(const T* hidden,
-                                        const int* sorted_token_ids,
-                                        int* output_permutation,
-                                        T* packed_hidden, int pairs, int topk,
-                                        int hidden_size,
-                                        int max_num_tokens_padded) {
+__global__ void PackHiddenAlignedKernel(
+    const T* __restrict__ hidden, const int* __restrict__ sorted_token_ids,
+    int* __restrict__ output_permutation, T* __restrict__ packed_hidden,
+    int pairs, int topk, int hidden_size, int max_num_tokens_padded) {
   int row = blockIdx.x;
   int tid = threadIdx.x;
   if (row >= max_num_tokens_padded) {
     return;
   }
   int pair = sorted_token_ids[row];
+  T* dst_row = packed_hidden + static_cast<size_t>(row) * hidden_size;
+  const bool vec8_ok = (sizeof(T) == 2) && ((hidden_size & 7) == 0) &&
+                       ((reinterpret_cast<uintptr_t>(dst_row) & 15u) == 0u) &&
+                       ((reinterpret_cast<uintptr_t>(hidden) & 15u) == 0u);
   if (pair >= 0 && pair < pairs) {
     if (tid == 0) {
       output_permutation[pair] = row;
     }
     int token = pair / topk;
-    for (int h = tid; h < hidden_size; h += blockDim.x) {
-      packed_hidden[static_cast<size_t>(row) * hidden_size + h] =
-          hidden[static_cast<size_t>(token) * hidden_size + h];
+    const T* src_row = hidden + static_cast<size_t>(token) * hidden_size;
+    if (vec8_ok) {
+      const int k4 = hidden_size >> 3;
+      uint4* d4 = reinterpret_cast<uint4*>(dst_row);
+      const uint4* s4 = reinterpret_cast<const uint4*>(src_row);
+      for (int h = tid; h < k4; h += blockDim.x) {
+        d4[h] = s4[h];
+      }
+    } else {
+      for (int h = tid; h < hidden_size; h += blockDim.x) {
+        dst_row[h] = src_row[h];
+      }
     }
   } else {
-    for (int h = tid; h < hidden_size; h += blockDim.x) {
-      packed_hidden[static_cast<size_t>(row) * hidden_size + h] =
-          Caster<kDev>::template Cast<T>(0.0f);
+    if (vec8_ok) {
+      const int k4 = hidden_size >> 3;
+      uint4* d4 = reinterpret_cast<uint4*>(dst_row);
+      const uint4 zero4 = make_uint4(0u, 0u, 0u, 0u);
+      for (int h = tid; h < k4; h += blockDim.x) {
+        d4[h] = zero4;
+      }
+    } else {
+      const T z = Caster<kDev>::template Cast<T>(0.0f);
+      for (int h = tid; h < hidden_size; h += blockDim.x) {
+        dst_row[h] = z;
+      }
     }
   }
 }
@@ -126,40 +177,123 @@ __global__ void FillPrefillBiasKernel(T* gate_up, T* expert_out, const T* bias1,
 }
 
 // GELU-tanh activation: out = up * gelu_tanh(gate).
+// Uses 128-bit uint4 vectorized BF16/FP16 loads/stores when aligned (1 block
+// per row -> zero integer division per element).
 template <Device::Type kDev, typename T>
-__global__ void GeluTanhKernel(const T* gate_up, T* activated, int rows,
+__global__ void GeluTanhKernel(const T* __restrict__ gate_up,
+                               T* __restrict__ activated, int rows,
                                int intermediate_size) {
-  int idx = blockIdx.x * blockDim.x + threadIdx.x;
-  int total = rows * intermediate_size;
-  if (idx >= total) {
+  const int row = static_cast<int>(blockIdx.x);
+  if (row >= rows) {
     return;
   }
-  int row = idx / intermediate_size;
-  int col = idx - row * intermediate_size;
   const T* base = gate_up + static_cast<size_t>(row) * intermediate_size * 2;
-  float gate = Caster<kDev>::template Cast<float>(base[col]);
-  float up = Caster<kDev>::template Cast<float>(base[intermediate_size + col]);
+  T* out_row = activated + static_cast<size_t>(row) * intermediate_size;
   constexpr float kSqrt2OverPi = 0.7978845608028654f;
-  float inner = kSqrt2OverPi * (gate + 0.044715f * gate * gate * gate);
-  float gelu = 0.5f * gate * (1.0f + tanhf(inner));
-  activated[idx] = Caster<kDev>::template Cast<T>(up * gelu);
+  const bool vec8_ok = (sizeof(T) == 2) && ((intermediate_size & 7) == 0) &&
+                       ((reinterpret_cast<uintptr_t>(base) & 15u) == 0u) &&
+                       ((reinterpret_cast<uintptr_t>(out_row) & 15u) == 0u);
+  if (vec8_ok) {
+    const int k4 = intermediate_size >> 3;
+    const uint4* g4 = reinterpret_cast<const uint4*>(base);
+    const uint4* u4 = reinterpret_cast<const uint4*>(base + intermediate_size);
+    uint4* o4 = reinterpret_cast<uint4*>(out_row);
+    for (int col4 = static_cast<int>(threadIdx.x); col4 < k4;
+         col4 += static_cast<int>(blockDim.x)) {
+      T g_raw[8], u_raw[8], o_raw[8];
+      const uint4 vg = g4[col4];
+      const uint4 vu = u4[col4];
+      memcpy(g_raw, &vg, 16);
+      memcpy(u_raw, &vu, 16);
+#pragma unroll
+      for (int e = 0; e < 8; ++e) {
+        const float gate = Caster<kDev>::template Cast<float>(g_raw[e]);
+        const float up = Caster<kDev>::template Cast<float>(u_raw[e]);
+        const float inner =
+            kSqrt2OverPi * (gate + 0.044715f * gate * gate * gate);
+        const float gelu = 0.5f * gate * (1.0f + tanhf(inner));
+        o_raw[e] = Caster<kDev>::template Cast<T>(up * gelu);
+      }
+      uint4 vo;
+      memcpy(&vo, o_raw, 16);
+      o4[col4] = vo;
+    }
+  } else {
+    for (int col = static_cast<int>(threadIdx.x); col < intermediate_size;
+         col += static_cast<int>(blockDim.x)) {
+      const float gate = Caster<kDev>::template Cast<float>(base[col]);
+      const float up =
+          Caster<kDev>::template Cast<float>(base[intermediate_size + col]);
+      const float inner =
+          kSqrt2OverPi * (gate + 0.044715f * gate * gate * gate);
+      const float gelu = 0.5f * gate * (1.0f + tanhf(inner));
+      out_row[col] = Caster<kDev>::template Cast<T>(up * gelu);
+    }
+  }
 }
 
 // Scatters the weighted expert outputs back to the original token rows. For
 // each token `token`, sums over its `topk` pairs, gathering rows through
-// `output_permutation` and weighting by `topk_weights`.
+// `output_permutation` and weighting by `topk_weights`. Uses 128-bit uint4
+// vectorized loads/stores and shared-memory metadata caching when aligned.
 template <Device::Type kDev, typename T>
 __global__ void ApplyShuffleMulSumKernel(
     const T* __restrict__ expert_out, T* __restrict__ out,
     const int* __restrict__ output_permutation,
     const float* __restrict__ topk_weights, int num_tokens, int topk,
     int hidden_size) {
-  int token = blockIdx.x;
+  const int token = static_cast<int>(blockIdx.x);
   if (token >= num_tokens) {
     return;
   }
+  T* out_row = out + static_cast<size_t>(token) * hidden_size;
+  const bool vec8_ok =
+      (sizeof(T) == 2) && (topk <= 32) && ((hidden_size & 7) == 0) &&
+      ((reinterpret_cast<uintptr_t>(expert_out) & 15u) == 0u) &&
+      ((reinterpret_cast<uintptr_t>(out_row) & 15u) == 0u);
+  if (vec8_ok) {
+    __shared__ int s_rows[32];
+    __shared__ float s_wts[32];
+    if (static_cast<int>(threadIdx.x) < topk) {
+      const int pair = token * topk + static_cast<int>(threadIdx.x);
+      s_rows[threadIdx.x] = output_permutation[pair];
+      s_wts[threadIdx.x] = topk_weights[pair];
+    }
+    __syncthreads();
+    const int k4 = hidden_size >> 3;
+    const uint4* eo4 = reinterpret_cast<const uint4*>(expert_out);
+    uint4* o4 = reinterpret_cast<uint4*>(out_row);
+    for (int h4 = static_cast<int>(threadIdx.x); h4 < k4;
+         h4 += static_cast<int>(blockDim.x)) {
+      float acc[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+      for (int k = 0; k < topk; ++k) {
+        const int src_row = s_rows[k];
+        if (src_row >= 0) {
+          const float wk = s_wts[k];
+          const uint4 v = eo4[static_cast<size_t>(src_row) * k4 + h4];
+          T raw[8];
+          memcpy(raw, &v, 16);
+#pragma unroll
+          for (int e = 0; e < 8; ++e) {
+            acc[e] =
+                fmaf(Caster<kDev>::template Cast<float>(raw[e]), wk, acc[e]);
+          }
+        }
+      }
+      T out_raw[8];
+#pragma unroll
+      for (int e = 0; e < 8; ++e) {
+        out_raw[e] = Caster<kDev>::template Cast<T>(acc[e]);
+      }
+      uint4 vo;
+      memcpy(&vo, out_raw, 16);
+      o4[h4] = vo;
+    }
+    return;
+  }
 
-  for (int h = threadIdx.x; h < hidden_size; h += blockDim.x) {
+  for (int h = static_cast<int>(threadIdx.x); h < hidden_size;
+       h += static_cast<int>(blockDim.x)) {
     float sum = 0.0f;
     for (int k = 0; k < topk; ++k) {
       int pair = token * topk + k;
@@ -170,8 +304,7 @@ __global__ void ApplyShuffleMulSumKernel(
                topk_weights[pair];
       }
     }
-    out[static_cast<size_t>(token) * hidden_size + h] =
-        Caster<kDev>::template Cast<T>(sum);
+    out_row[h] = Caster<kDev>::template Cast<T>(sum);
   }
 }
 
@@ -432,6 +565,125 @@ __global__ void DecodeDownExpertParallelR2Kernel(
           (s1[0] + s1[1]) + (s1[2] + s1[3]) + (s1[4] + s1[5]) + (s1[6] + s1[7]);
       out[static_cast<size_t>(token) * hidden_size + h1] =
           Caster<kDev>::template Cast<T>(sum1);
+    }
+  }
+}
+
+// Zero-barrier Wave64 8-experts x 8-lanes 4-rows/wave (16 rows/block) weighted
+// down-projection for Mars/MetaX aligned BF16 decode with topk == 8:
+// Each 64-lane wavefront evaluates all 8 routed experts concurrently (8 lanes
+// per expert, 0 idle lanes when intermediate_size % 64 == 0, e.g. I=704 -> 11
+// exact uint4 iterations), performs 3-step intra-expert + 3-step cross-expert
+// shuffle reductions with exact per-expert BF16 dot rounding, and uses zero
+// shared memory and zero __syncthreads().
+template <Device::Type kDev, typename T>
+__global__ void DecodeDownWave64_8x8_R4Kernel(
+    const T* __restrict__ activated, const T* __restrict__ w2,
+    const float* __restrict__ weights, const int* __restrict__ ids,
+    T* __restrict__ out, int num_tokens, int hidden_size, int intermediate_size,
+    int num_experts) {
+  if constexpr (kDev == Device::Type::kMars || kDev == Device::Type::kMetax) {
+    const int token = static_cast<int>(blockIdx.y);
+    const int wave = static_cast<int>(threadIdx.x) >> 6;
+    const int lane = static_cast<int>(threadIdx.x) & 63;
+    const int k = lane >> 3;
+    const int sub = lane & 7;
+    const int r0 = (static_cast<int>(blockIdx.x) * 4 + wave) * 4;
+    if (token >= num_tokens || r0 >= hidden_size) {
+      return;
+    }
+
+    const int pair = token * 8 + k;
+    const int expert = ids[pair];
+    const float wk = weights[pair];
+    float d0 = 0.0f;
+    float d1 = 0.0f;
+    float d2 = 0.0f;
+    float d3 = 0.0f;
+
+    if (expert >= 0 && expert < num_experts) {
+      const int k4 = intermediate_size >> 3;
+      const size_t base = static_cast<size_t>(expert) * hidden_size;
+      const uint4* w0 =
+          reinterpret_cast<const uint4*>(w2 + (base + r0) * intermediate_size);
+      const uint4* w1 = (r0 + 1 < hidden_size)
+                            ? reinterpret_cast<const uint4*>(
+                                  w2 + (base + r0 + 1) * intermediate_size)
+                            : w0;
+      const uint4* w2p = (r0 + 2 < hidden_size)
+                             ? reinterpret_cast<const uint4*>(
+                                   w2 + (base + r0 + 2) * intermediate_size)
+                             : w0;
+      const uint4* w3 = (r0 + 3 < hidden_size)
+                            ? reinterpret_cast<const uint4*>(
+                                  w2 + (base + r0 + 3) * intermediate_size)
+                            : w0;
+      const uint4* a4 = reinterpret_cast<const uint4*>(
+          activated + static_cast<size_t>(pair) * intermediate_size);
+
+      float l0 = 0.0f;
+      float l1 = 0.0f;
+      float l2 = 0.0f;
+      float l3 = 0.0f;
+      int i = sub;
+      for (; i + 8 < k4; i += 16) {
+        const uint4 av0 = a4[i];
+        const uint4 av1 = a4[i + 8];
+        l0 += MoeDot8Bf16(w0[i], av0) + MoeDot8Bf16(w0[i + 8], av1);
+        l1 += MoeDot8Bf16(w1[i], av0) + MoeDot8Bf16(w1[i + 8], av1);
+        l2 += MoeDot8Bf16(w2p[i], av0) + MoeDot8Bf16(w2p[i + 8], av1);
+        l3 += MoeDot8Bf16(w3[i], av0) + MoeDot8Bf16(w3[i + 8], av1);
+      }
+      if (i < k4) {
+        const uint4 av0 = a4[i];
+        l0 += MoeDot8Bf16(w0[i], av0);
+        l1 += MoeDot8Bf16(w1[i], av0);
+        l2 += MoeDot8Bf16(w2p[i], av0);
+        l3 += MoeDot8Bf16(w3[i], av0);
+      }
+
+      auto reduce8 = [](float v) {
+        v += __shfl_xor_sync(UINT64_MAX, v, 4, 64);
+        v += __shfl_xor_sync(UINT64_MAX, v, 2, 64);
+        v += __shfl_xor_sync(UINT64_MAX, v, 1, 64);
+        return v;
+      };
+      d0 = Caster<kDev>::template Cast<float>(
+               Caster<kDev>::template Cast<T>(reduce8(l0))) *
+           wk;
+      d1 = Caster<kDev>::template Cast<float>(
+               Caster<kDev>::template Cast<T>(reduce8(l1))) *
+           wk;
+      d2 = Caster<kDev>::template Cast<float>(
+               Caster<kDev>::template Cast<T>(reduce8(l2))) *
+           wk;
+      d3 = Caster<kDev>::template Cast<float>(
+               Caster<kDev>::template Cast<T>(reduce8(l3))) *
+           wk;
+    }
+
+    auto reduce_exp = [](float v) {
+      v += __shfl_xor_sync(UINT64_MAX, v, 32, 64);
+      v += __shfl_xor_sync(UINT64_MAX, v, 16, 64);
+      v += __shfl_xor_sync(UINT64_MAX, v, 8, 64);
+      return v;
+    };
+    const float s0 = reduce_exp(d0);
+    const float s1 = reduce_exp(d1);
+    const float s2 = reduce_exp(d2);
+    const float s3 = reduce_exp(d3);
+    if (lane == 0) {
+      T* row_out = out + static_cast<size_t>(token) * hidden_size;
+      row_out[r0] = Caster<kDev>::template Cast<T>(s0);
+      if (r0 + 1 < hidden_size) {
+        row_out[r0 + 1] = Caster<kDev>::template Cast<T>(s1);
+      }
+      if (r0 + 2 < hidden_size) {
+        row_out[r0 + 2] = Caster<kDev>::template Cast<T>(s2);
+      }
+      if (r0 + 3 < hidden_size) {
+        row_out[r0 + 3] = Caster<kDev>::template Cast<T>(s3);
+      }
     }
   }
 }

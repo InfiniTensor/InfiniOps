@@ -56,24 +56,59 @@ class CudaMoeAlignBlockSize : public MoeAlignBlockSize {
         static_cast<int>(topk_ids_metadata_.device().index())};
 
     constexpr int32_t kThreads = 256;
+    auto stream =
+        static_cast<typename Backend::Stream>(stream_ ? stream_ : nullptr);
+    const auto* topk_ptr = reinterpret_cast<const int32_t*>(topk_ids.data());
+    const auto* map_ptr =
+        maybe_expert_map
+            ? reinterpret_cast<const int32_t*>(maybe_expert_map->data())
+            : nullptr;
+    auto* sorted_ptr = reinterpret_cast<int32_t*>(sorted_token_ids.data());
+    auto* experts_ptr = reinterpret_cast<int32_t*>(experts_ids.data());
+    auto* num_pad_ptr = reinterpret_cast<int32_t*>(num_tokens_post_pad.data());
+    const int32_t num_experts_i = static_cast<int32_t>(num_experts_);
+    const int32_t block_size_i = static_cast<int32_t>(block_size_);
+    const int32_t map_size_i =
+        maybe_expert_map ? static_cast<int32_t>(maybe_expert_map->numel()) : 0;
+
+    if (num_experts_i >= 1 && num_experts_i <= 256 && numel_ >= 128u &&
+        numel_ <= 65535u) {
+      const int32_t count_stride =
+          (num_experts_i & 1) == 0 ? (num_experts_i + 1) : num_experts_i;
+      const size_t base_bytes =
+          ((static_cast<size_t>(num_experts_i + 1) * sizeof(int32_t) + 15u) &
+           ~15u);
+      if (num_experts_i <= 128) {
+        constexpr int32_t kChunks = 128;
+        const size_t smem_bytes =
+            base_bytes +
+            static_cast<size_t>(kChunks * count_stride) * sizeof(uint16_t);
+        moe_align_block_size_detail::MoeAlignBlockSizeChunkParallelKernel<
+            Backend::kDeviceType, kChunks><<<1, kThreads, smem_bytes, stream>>>(
+            topk_ptr, map_ptr, sorted_ptr, experts_ptr, num_pad_ptr, numel_,
+            num_experts_i, block_size_i, sorted_token_ids_size_,
+            experts_ids_size_, map_size_i, count_stride);
+      } else {
+        constexpr int32_t kChunks = 64;
+        const size_t smem_bytes =
+            base_bytes +
+            static_cast<size_t>(kChunks * count_stride) * sizeof(uint16_t);
+        moe_align_block_size_detail::MoeAlignBlockSizeChunkParallelKernel<
+            Backend::kDeviceType, kChunks><<<1, kThreads, smem_bytes, stream>>>(
+            topk_ptr, map_ptr, sorted_ptr, experts_ptr, num_pad_ptr, numel_,
+            num_experts_i, block_size_i, sorted_token_ids_size_,
+            experts_ids_size_, map_size_i, count_stride);
+      }
+      return;
+    }
+
     const auto shared_memory_size =
         static_cast<size_t>(num_experts_) * sizeof(int32_t);
     moe_align_block_size_detail::MoeAlignBlockSizeKernel<Backend::kDeviceType>
-        <<<1, kThreads, shared_memory_size,
-           static_cast<typename Backend::Stream>(stream_ ? stream_
-                                                         : nullptr)>>>(
-            reinterpret_cast<const int32_t*>(topk_ids.data()),
-            maybe_expert_map
-                ? reinterpret_cast<const int32_t*>(maybe_expert_map->data())
-                : nullptr,
-            reinterpret_cast<int32_t*>(sorted_token_ids.data()),
-            reinterpret_cast<int32_t*>(experts_ids.data()),
-            reinterpret_cast<int32_t*>(num_tokens_post_pad.data()), numel_,
-            static_cast<int32_t>(num_experts_),
-            static_cast<int32_t>(block_size_), sorted_token_ids_size_,
-            experts_ids_size_,
-            maybe_expert_map ? static_cast<int32_t>(maybe_expert_map->numel())
-                             : 0);
+        <<<1, kThreads, shared_memory_size, stream>>>(
+            topk_ptr, map_ptr, sorted_ptr, experts_ptr, num_pad_ptr, numel_,
+            num_experts_i, block_size_i, sorted_token_ids_size_,
+            experts_ids_size_, map_size_i);
   }
 };
 

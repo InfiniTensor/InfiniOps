@@ -542,30 +542,46 @@ __global__ void PagedDecodeCombineWaveKernel(
   __shared__ float s_wave_l[2];
   __shared__ float s_acc[kCombineWaves][kHeadDim];
 
-  float ms = -INFINITY;
-  float ls = 0.0f;
-  if (tid < num_splits) {
-    ls = partial_l[base_ml + tid];
-    if (ls > 0.0f) {
-      ms = partial_m[base_ml + tid];
+  float total_l = 0.0f;
+  if (num_splits <= kWaveSize) {
+    if (wave == 0) {
+      const float ls = (lane < num_splits) ? partial_l[base_ml + lane] : 0.0f;
+      const float ms = (ls > 0.0f) ? partial_m[base_ml + lane] : -INFINITY;
+      const float max_m = Wave64ReduceMax(ms);
+      const float w = (ls > 0.0f) ? exp2f(ms - max_m) : 0.0f;
+      if (lane < num_splits) s_w[lane] = w;
+      const float wl = Wave64ReduceSum(ls * w);
+      if (lane == 0) s_wave_l[0] = wl;
     }
-  }
-  if (wave < 2) {
-    const float wm = Wave64ReduceMax(ms);
-    if (lane == 0) s_wave_max[wave] = wm;
-  }
-  __syncthreads();
+    __syncthreads();
+    total_l = s_wave_l[0];
+  } else {
+    float ms = -INFINITY;
+    float ls = 0.0f;
+    if (tid < num_splits) {
+      ls = partial_l[base_ml + tid];
+      if (ls > 0.0f) {
+        ms = partial_m[base_ml + tid];
+      }
+    }
+    if (wave < 2) {
+      const float wm = Wave64ReduceMax(ms);
+      if (lane == 0) s_wave_max[wave] = wm;
+    }
+    __syncthreads();
 
-  const float max_m = fmaxf(s_wave_max[0], s_wave_max[1]);
-  if (wave < 2) {
-    const float w = (tid < num_splits && ls > 0.0f) ? exp2f(ms - max_m) : 0.0f;
-    if (tid < num_splits) s_w[tid] = w;
-    const float wl = Wave64ReduceSum(ls * w);
-    if (lane == 0) s_wave_l[wave] = wl;
-  }
-  __syncthreads();
+    const float max_m = fmaxf(s_wave_max[0], s_wave_max[1]);
+    if (wave < 2) {
+      const float w =
+          (tid < num_splits && ls > 0.0f) ? exp2f(ms - max_m) : 0.0f;
+      if (tid < num_splits) s_w[tid] = w;
+      const float wl = Wave64ReduceSum(ls * w);
+      if (lane == 0) s_wave_l[wave] = wl;
+    }
+    __syncthreads();
 
-  const float total_l = s_wave_l[0] + s_wave_l[1];
+    total_l = s_wave_l[0] + s_wave_l[1];
+  }
 
   if constexpr (kElems == 4 || kElems == 8) {
     float4 a0 = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1003,7 +1019,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
             effective_splits_ = 1;
           } else if (total_heads <= 16) {
             effective_splits_ =
-                (max_kv > 512) ? 64 : ((max_kv >= 256) ? 32 : 16);
+                (max_kv > 1024) ? 64 : ((max_kv >= 256) ? 32 : 16);
           } else {
             effective_splits_ = (max_kv >= 256) ? 32 : 16;
           }
