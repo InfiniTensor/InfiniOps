@@ -35,11 +35,10 @@ class SeparateTableRope : public Operator<SeparateTableRope> {
         input.dtype() != DataType::kFloat32 &&
         input.dtype() != DataType::kFloat64)
       return false;
-    if (cuda_backend &&
-        (input.dtype() == DataType::kFloat64 ||
-         (sin_table.dtype() != DataType::kFloat16 &&
-          sin_table.dtype() != DataType::kBFloat16 &&
-          sin_table.dtype() != DataType::kFloat32)))
+    if (cuda_backend && (input.dtype() == DataType::kFloat64 ||
+                         (sin_table.dtype() != DataType::kFloat16 &&
+                          sin_table.dtype() != DataType::kBFloat16 &&
+                          sin_table.dtype() != DataType::kFloat32)))
       return false;
     if (positions.dtype() != DataType::kInt8 &&
         positions.dtype() != DataType::kInt16 &&

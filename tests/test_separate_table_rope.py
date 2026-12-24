@@ -127,7 +127,10 @@ def test_separate_table_rope_rank4_shared_positions(
     ),
 )
 def test_separate_table_rope_hygon_dispatch(device, dtype, index_dtype):
-    if device != "cuda" or cuda_family_platform(infini.ops.SeparateTableRope) != "hygon":
+    if (
+        device != "cuda"
+        or cuda_family_platform(infini.ops.SeparateTableRope) != "hygon"
+    ):
         pytest.skip("Requires the Hygon native provider")
 
     x = torch.randn(4, 2, 64, dtype=dtype, device=device)
