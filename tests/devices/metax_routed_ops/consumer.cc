@@ -8,7 +8,7 @@
 #include <infini/ops/contracts/fused_gated_delta_net_gating.h>
 #include <infini/ops/contracts/i8_gemm.h>
 #include <infini/ops/contracts/layer_norm.h>
-#include <infini/ops/contracts/mamba_selective_scan.h>
+#include <infini/ops/contracts/selective_scan.h>
 #include <infini/ops/contracts/moe_fused_dense.h>
 #include <infini/ops/contracts/mrope.h>
 #include <infini/ops/contracts/per_channel_quant_i8.h>
@@ -175,7 +175,7 @@ void run_case(const sdk::Registry &registry, const Context &context, const char 
   if constexpr (std::is_same_v<Modern, contracts::CausalConv1d> ||
                 std::is_same_v<Modern, contracts::FusedGatedDeltaNetGating> ||
                 std::is_same_v<Modern, contracts::RecurrentGatedDeltaRule> ||
-                std::is_same_v<Modern, contracts::MambaSelectiveScan> ||
+                std::is_same_v<Modern, contracts::SelectiveScan> ||
                 std::is_same_v<Modern, contracts::LayerNorm> ||
                 std::is_same_v<Modern, contracts::ResizeBilinear2d> ||
                 std::is_same_v<Modern, contracts::Mrope>) {

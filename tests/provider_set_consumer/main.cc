@@ -1,4 +1,4 @@
-#include <infini/ops.h>
+#include <infini/ops/contracts/add.h>
 #include <infini/ops/testing/add_suite.h>
 #include <iostream>
 
@@ -19,9 +19,10 @@ int main() {
     auto av = testing::tensor(a, {2}, {1});
     auto bv = testing::tensor(b, {2}, {1});
     auto ov = testing::tensor(out, {2}, {1});
-    Add::Call(av, bv, 2.0, ov);
+    const Context ctx{Device(Device::Type::kCpu)};
+    functional::add(ctx, av, bv, ov, {2.0});
     testing::equal_values(out, {7, 10});
-    auto plan = functional::prepare_add(Context(Device(Device::Type::kCpu)), av, bv, ov);
+    auto plan = functional::prepare_add(ctx, av, bv, ov);
     testing::require(plan.provider_id() == "cpu.native.add",
                      "provider set changed the production default");
     testing::require(&registry == &sdk::global_registry(), "global registry changed");

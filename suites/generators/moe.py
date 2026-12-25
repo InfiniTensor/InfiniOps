@@ -123,7 +123,7 @@ def moe_fused_dense():
     ]
 
 
-def deepseek_moe():
+def routed_swiglu_moe():
     return [
         {
             "name": 'fp16_weighted_activation',
@@ -220,5 +220,5 @@ def deepseek_moe():
 def build_cases():
     return {
         "moe_fused_dense": moe_fused_dense(),
-        "deepseek_moe": deepseek_moe(),
+        "routed_swiglu_moe": routed_swiglu_moe(),
     }

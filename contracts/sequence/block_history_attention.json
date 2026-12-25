@@ -1,0 +1,13 @@
+{
+  "id": "infini.block_history_attention",
+  "version": 1,
+  "overload": "Block.History.out",
+  "signature": ["q", "k", "v", "state", "indices", "valid", "logit_scale", "history_bias", "history_scale", {"write": "out"}],
+  "attributes": [
+    {"name": "block_size", "type": "int64_t", "default": 0},
+    {"name": "reference_count", "type": "int64_t", "default": 1}
+  ],
+  "dtypes": ["float16", "bfloat16", "float32", "int32", "int64", "int8"],
+  "semantics": "Block attention with grouped L2-normalized Q/K and one extra history entry. Its logit is history_bias + history_scale * log(valid_count / reference_count), and its value is state times normalized Q divided by sqrt(key_width). Before the dot products round normalized Q/K, state and local probabilities to the input dtype. Invalid queries and slots yield zero.",
+  "limits": "Packed [1, tokens, heads, width] projections. Value head count must be divisible by both query and key head counts. Read-only FP32 state per slot and value head. One slot index per block, one mask value per token, one scale and bias per value head. Both block_size and reference_count must be positive."
+}

@@ -2,7 +2,7 @@
 #include <common/maca_fp16.h>
 
 #include <infini/ops/compat/generated.h>
-#include <infini/ops/contracts/mamba_selective_scan.h>
+#include <infini/ops/contracts/selective_scan.h>
 
 #include <algorithm>
 #include <array>
@@ -13,7 +13,7 @@
 
 namespace {
 using namespace infini::ops;
-using Contract = contracts::MambaSelectiveScan;
+using Contract = contracts::SelectiveScan;
 using Key = MambaSelectiveScan;
 constexpr auto device = Device::Type::kMetax;
 constexpr char provider_id[] = "pilot.metax.mamba_selective_scan.0";
@@ -131,7 +131,7 @@ private:
   const std::size_t capacity_;
 };
 
-struct Mapping : compat::MambaSelectiveScanCanonicalMapping {
+struct Mapping : compat::MambaSelectiveScanToSelectiveScanCanonicalMapping {
   static Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &) {
     const auto valid = qualify_layout(args);
     return valid ? metax_state::qualify_context(context) : valid;

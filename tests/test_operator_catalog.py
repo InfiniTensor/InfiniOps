@@ -12,6 +12,52 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import check_operator_catalog as catalog
 
 
+class DtypeFixtureTests(unittest.TestCase):
+    spec = {"dtypes": ["int32", "bool"],
+            "tensors": [{"name": "ids", "list": True}, {"name": "mask"}]}
+
+    def test_rejection_does_not_count_as_positive_coverage(self):
+        suite = {"cases": [{"ids": [{"dtype": "int32"}], "mask": None}],
+                 "shared_cases": [{"mask": {"dtype": "bool"}, "expect_reject": "contract"}]}
+        with self.assertRaisesRegex(ValueError, "bool"):
+            catalog.check_dtype_fixtures("sample", self.spec, suite)
+
+    def test_list_and_optional_tensor_coverage(self):
+        suite = {"cases": [{"ids": [{"dtype": "int32"}], "mask": None}],
+                 "shared_cases": [{"ids": [], "mask": {"dtype": "bool"}}]}
+        catalog.check_dtype_fixtures("sample", self.spec, suite)
+
+    def test_derived_probe_counts_towards_source_coverage(self):
+        suite = {"cases": [{"ids": [{"dtype": "int32"}], "mask": None}]}
+        probe = {"ids": [], "mask": {"dtype": "bool"}}
+        with patch.object(catalog.dtype_variants, "additional_cases", return_value=[probe]):
+            catalog.check_dtype_fixtures("sample", self.spec, suite)
+
+
+class FamilyLayoutTests(unittest.TestCase):
+    def test_architecture_and_fusion_use_existing_families(self):
+        catalog.check_family_layout([
+            "moe/routed_swiglu_moe", "sequence/selective_scan",
+            "normalization/qk_rms_rope_backward", "normalization/qk_rms_rope",
+            "activation/threshold_backward",
+        ])
+
+    def test_nonsemantic_and_nested_directories_are_rejected(self):
+        for path in ("fused/x", "models/x", "sequence/models/x", "x", "nvidia/x"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "semantic family"):
+                catalog.check_family_layout([path])
+
+    def test_duplicate_owners_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "multiple public families"):
+            catalog.check_family_layout(["sequence/mix", "activation/mix"])
+
+    def test_backward_stays_with_forward_in_either_source_order(self):
+        for paths in (["spatial/x", "activation/x_backward"],
+                      ["activation/x_backward", "spatial/x"]):
+            with self.assertRaisesRegex(ValueError, "keep x_backward with x in spatial"):
+                catalog.check_family_layout(paths)
+
+
 class RegistrationTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -165,6 +211,86 @@ class RegistrationTests(unittest.TestCase):
 
 
 class StableReleaseTests(unittest.TestCase):
+    def test_dtype_correction_is_a_strict_ordered_subset(self):
+        path = Path("contracts/demo/example.json")
+        old = {"id": "demo.example", "dtypes": ["float16", "bfloat16", "int32"],
+               "semantics": "Packed words."}
+        new = dict(old, dtypes=["float16", "int32"])
+        change = {"path": path.as_posix(), "target": path.as_posix(),
+                  "before": [catalog.surface_digest(old)], "after": catalog.surface_digest(new),
+                  "removed_dtypes": ["bfloat16"]}
+        catalog.check_dtype_correction(path, old, new, change)
+        for altered in (dict(new, id="demo.changed"), dict(new, semantics="Other."),
+                        dict(new, dtypes=["int32", "float16"]), dict(new, dtypes=["int32"]),
+                        dict(new, dtypes=["float16", "int32", "float32"]), old):
+            with self.subTest(altered=altered), self.assertRaisesRegex(ValueError, "dtype-only"):
+                catalog.check_dtype_correction(path, old, altered,
+                                              dict(change, after=catalog.surface_digest(altered)))
+        for edit in ({"target": "contracts/other/example.json"}, {"path": "other.json"},
+                     {"tensors": {}}, {"before": []}, {"after": "0" * 64},
+                     {"removed_dtypes": []}, {"removed_dtypes": ["unknown"]},
+                     {"removed_dtypes": ["bfloat16", "bfloat16"]},
+                     {"removed_dtypes": old["dtypes"]}):
+            with self.subTest(edit=edit), self.assertRaisesRegex(ValueError, "dtype"):
+                catalog.check_dtype_correction(path, old, new, dict(change, **edit))
+
+    def test_dtype_correction_preserves_release_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "contracts/demo/example.json"
+            suite = root / "suites/demo/example.json"
+            spec = {"id": "demo.example", "version": 1, "elementwise": "unary",
+                    "dtypes": ["float32", "int32"], "semantics": "Identity.", "limits": "Dense."}
+            old = catalog.contracts.expand_rule(spec)
+            key = catalog.contracts.contract_key(old)
+            cases = {"contract": key, "cases": [{"name": "first"}]}
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as archive:
+                for file, data in ((path, spec), (suite, cases)):
+                    file.parent.mkdir(parents=True)
+                    file.write_text(json.dumps(data))
+                    archive.add(file, arcname=file.relative_to(root))
+
+            location = path.relative_to(root).as_posix()
+            path.write_text(json.dumps(dict(spec, dtypes=["int32"])))
+            correction = {"path": location, "target": location, "removed_dtypes": ["float32"],
+                          "before": [catalog.surface_digest(old)],
+                          "after": catalog.surface_digest(catalog.contracts.read_contract(path))}
+            digest = catalog.surface_digest({location: old})
+
+            def compare(change):
+                return catalog.compare_release("0" * 40, stable_digest=digest, migrations={key: change})
+
+            with patch.object(catalog, "ROOT", root), \
+                    patch.object(catalog.subprocess, "check_output", return_value=buf.getvalue()):
+                self.assertEqual(compare(correction), 2)
+                with self.assertRaisesRegex(ValueError, "invalid source migration"):
+                    compare({k: v for k, v in correction.items() if k != "removed_dtypes"})
+                suite.write_text(json.dumps(dict(cases, contract="changed")))
+                with self.assertRaisesRegex(ValueError, "released suite binding"):
+                    compare(correction)
+                suite.write_text(json.dumps(dict(cases, cases=[])))
+                with self.assertRaisesRegex(ValueError, "released case"):
+                    compare(correction)
+                path.rename(path.with_name("moved.json"))
+                with self.assertRaisesRegex(ValueError, "identity or path"):
+                    compare(correction)
+
+    def test_migration_preserves_values_and_rejects_collisions(self):
+        original = {"shape": [1], "values": [7], "expected": [7]}
+        case = {"name": "old", "x": original, "attributes": {"level": 2}, "atol": 0.0}
+        suite = {"session_cases": [case]}
+        change = {"tensors": {"x": "source"}, "attributes": {"level": "scale"},
+                  "constants": {"capacity": 5}}
+        catalog.migrate_fixture(suite, change)
+        self.assertEqual(suite["session_cases"], [
+            {"name": "old", "source": original, "attributes": {"scale": 2, "capacity": 5},
+             "atol": 0.0}])
+        with self.assertRaisesRegex(ValueError, "collides"):
+            catalog.migrate_fixture({"cases": [dict(case, source={})]}, change)
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            catalog.migrate_fixture(suite, change)
+
     def test_stable_public_names_cases_and_legacy_dispatch(self):
         # Model an immutable release without requiring .git or a Legacy build.
         tmp = tempfile.TemporaryDirectory()

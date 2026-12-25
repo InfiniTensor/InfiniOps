@@ -5,7 +5,7 @@
   "signature": ["qweight", {"write": "out"}, {"read": "perm", "optional": true}],
   "attributes": [{"name": "scheme", "type": "int64_t", "default": 0}],
   "rule": {"file": "w4_marlin_v1", "function": "w4_marlin_repack"},
-  "dtypes": ["float16", "bfloat16", "int32"],
+  "dtypes": ["int32"],
   "semantics": "Repack AWQ N-packed (scheme=0) or GPTQ K-packed (scheme=1) unsigned 4-bit checkpoint values into the versioned Marlin W4A16 16x64 tile layout, with public nibble interleave 0,2,4,6,1,3,5,7. Optional GPTQ perm maps each destination K row to its original checkpoint row; None is identity. Every bit in each I32 storage word is significant, including the sign bit.",
   "limits": "qweight=(K,N/8) for AWQ or (K/8,N) for GPTQ; out=(K/16,2N), all I32. Infer K,N from out; K%16=0,N%64=0. Optional perm=(K) I32 must be a verified bijection, never host-scanned by support queries. Output is disjoint. The exact tile formula and independent layout oracle are shipped with the shared suite. Pinned NVIDIA requires SM80+, K%128=0, groups -1/32/64/128, bounded Int32 indexing and the original contiguous/alignment restrictions. All three native operations retain capture_safe=false and explicit host replay; GEMM uses aligned external workspace with per-call lock reset."
 }

@@ -127,7 +127,7 @@ infiniops_lm_direct_route(NVIDIA_MOE_FUSED_GATE nvidia/cuda/moe_fused_gate
   moe_fused_gate "CUDA grouped MoE gate" ops/moe_fused_gate/kernel.cu)
 infiniops_lm_direct_route(NVIDIA_MOE_FUSED_DENSE nvidia/cutlass/moe_fused_dense
   moe_fused_dense "CUTLASS grouped MoE expert compute" ops/moe_fused_dense/kernel.cu)
-infiniops_lm_direct_route(NVIDIA_DEEPSEEK_MOE nvidia/cublas/deepseek_moe
+infiniops_lm_direct_route(NVIDIA_DEEPSEEK_MOE nvidia/cublas/routed_swiglu_moe
   deepseek_moe "cuBLAS separate-expert MoE" ops/deepseek_moe/kernel.cu)
 infiniops_lm_direct_route(NVIDIA_DELTA_GATING nvidia/cuda/fused_gated_delta_net_gating
   fused_gated_delta_net_gating "CUDA fused Gated Delta gating")
@@ -137,7 +137,7 @@ infiniops_lm_direct_route(NVIDIA_RECURRENT_DELTA nvidia/cuda/recurrent_gated_del
   recurrent_gated_delta_rule "CUDA recurrent gated delta with indexed state")
 infiniops_lm_direct_route(NVIDIA_CHUNK_DELTA nvidia/cuda/chunk_gated_delta_rule
   chunk_gated_delta_rule "CUDA chunk gated delta with indexed state")
-infiniops_lm_direct_route(NVIDIA_MAMBA_SCAN nvidia/cuda/mamba_selective_scan
+infiniops_lm_direct_route(NVIDIA_MAMBA_SCAN nvidia/cuda/selective_scan
   mamba_selective_scan "CUDA Mamba selective scan with FP32 state")
 infiniops_lm_direct_route(NVIDIA_RESIZE_BILINEAR nvidia/cuda/resize_bilinear2d
   upsample_bilinear2d "CUDA NCHW bilinear resize" ops/upsample_bilinear2d/kernel.cu)

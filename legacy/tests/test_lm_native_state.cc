@@ -12,13 +12,13 @@
 #include <infini/ops/contracts/reshape_and_cache_flash.h>
 #define INFINIOPS_TEST_MODERN_KV_WRITE 1
 #endif
-#if __has_include(<infini/ops/contracts/deepseek_moe.h>)
-#include <infini/ops/contracts/deepseek_moe.h>
+#if __has_include(<infini/ops/contracts/routed_swiglu_moe.h>)
+#include <infini/ops/contracts/routed_swiglu_moe.h>
 #define INFINIOPS_TEST_MODERN_DEEPSEEK 1
 #endif
 #if __has_include(<infini/ops/contracts/fused_gated_delta_net_gating.h>)
 #include <infini/ops/contracts/fused_gated_delta_net_gating.h>
-#include <infini/ops/contracts/mamba_selective_scan.h>
+#include <infini/ops/contracts/selective_scan.h>
 #define INFINIOPS_TEST_MODERN_SEQUENCE_STATE 1
 #endif
 #if __has_include(<infini/ops/contracts/moe_fused_gate.h>)
@@ -629,12 +629,12 @@ void gating_and_scan(Suite &suite) {
     context.stream = s.value;
     state.upload(initial);
     out.poison();
-    auto plan = functional::prepare_mamba_selective_scan(context, out.view({B, T, C}),
+    auto plan = functional::prepare_selective_scan(context, out.view({B, T, C}),
         xd.view({B, T, C}), dtd.view({B, T, C}), bd.view({B, T, S}), cd.view({B, T, S}),
         ad.view({C, S}), dd.view({C}), gd.view({B, T, C}), biasd.view({C}), state.view({pool, C, S}));
     require(!plan.capture_safe(), "Mamba scan changed original host-replay capability");
     expect(state, initial, "Mamba preparation must not update state");
-    const contracts::MambaSelectiveScan::Args args{out.view({B, T, C}), xd.view({B, T, C}),
+    const contracts::SelectiveScan::Args args{out.view({B, T, C}), xd.view({B, T, C}),
         dtd.view({B, T, C}), bd.view({B, T, S}), cd.view({B, T, S}), ad.view({C, S}),
         dd.view({C}), gd.view({B, T, C}), biasd.view({C}), state.view({pool, C, S})};
     plan.run(context, args);
@@ -966,10 +966,10 @@ void moe_dense(Suite &suite) {
     context.stream = s.value;
     const std::vector<Tensor> gs{g0.view({M, H}), g1.view({M, H})},
         us{u0.view({M, H}), u1.view({M, H})}, ds{d0.view({H, M}), d1.view({H, M})};
-    auto plan = functional::prepare_deepseek_moe(context, out.view({N, H}), x.view({N, H}),
+    auto plan = functional::prepare_routed_swiglu_moe(context, out.view({N, H}), x.view({N, H}),
         routes.view({N, K}), route_weights.view({N, K}), gs, us, ds);
     require(!plan.capture_safe(), "routed MoE changed its host-replay requirement");
-    const contracts::DeepseekMoe::Args args{out.view({N, H}), x.view({N, H}),
+    const contracts::RoutedSwigluMoe::Args args{out.view({N, H}), x.view({N, H}),
         routes.view({N, K}), route_weights.view({N, K}), gs, us, ds};
     out.poison();
     bool rejected = false;
@@ -1015,7 +1015,7 @@ void moe_dense(Suite &suite) {
       }, ly.view({tokens, H}), lx.view({tokens, H}), li.view({tokens, K}), lw.view({tokens, K}),
           gs, us, ds, M, E);
       const auto legacy_result = ly.download();
-      auto modern = functional::prepare_deepseek_moe(context, ly.view({tokens, H}), lx.view({tokens, H}),
+      auto modern = functional::prepare_routed_swiglu_moe(context, ly.view({tokens, H}), lx.view({tokens, H}),
           li.view({tokens, K}), lw.view({tokens, K}), gs, us, ds);
       Storage scratch(modern.workspace_size_in_bytes());
       Context execution(context.device);

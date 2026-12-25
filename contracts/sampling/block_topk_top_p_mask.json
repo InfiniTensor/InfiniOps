@@ -1,0 +1,14 @@
+{
+  "id": "infini.block_topk_top_p_mask",
+  "version": 1,
+  "overload": "Logits.Block.out",
+  "signature": ["logits", {"write": "out"}],
+  "attributes": [
+    {"name": "block_size", "type": "int64_t", "default": 0},
+    {"name": "top_k", "type": "int64_t", "default": 1},
+    {"name": "top_p", "type": "double", "default": 1.0}
+  ],
+  "dtypes": ["float16", "bfloat16", "float32"],
+  "semantics": "Accumulate the top-k entries of each row of softmax(logits) by column in each block. In descending order of accumulated mass retain columns until reaching top_p times the total accumulated mass. Keep at least the first column. Ties prefer lower indices. At top_p=1 retain all positive masses. Mask other logits with negative infinity. NaNs and negative infinities contribute no mass. Positive infinities split row mass equally.",
+  "limits": "Contiguous floating logits and disjoint output of shape [rows, columns]. Block size divides rows. 1 <= top_k <= columns and 0 < top_p <= 1."
+}

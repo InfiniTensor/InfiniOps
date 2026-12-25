@@ -1,5 +1,5 @@
 #pragma once
-#include "../sequence/device.h"
+#include "../routed_kernel.h"
 #include "../../workspace.h"
 
 namespace {

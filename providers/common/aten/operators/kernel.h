@@ -2,6 +2,7 @@
 #include <infini/ops/source_provider.h>
 #include <ATen/ATen.h>
 #include <ATen/core/grad_mode.h>
+#include <c10/core/StreamGuard.h>
 #include <c10/core/impl/LocalDispatchKeySet.h>
 
 namespace infini::ops::aten_ops {
@@ -9,6 +10,10 @@ namespace infini::ops::aten_ops {
 Device::Type backend();
 at::Tensor view(const Tensor &t);
 Support check_context(const Context &ctx);
+void bind_stream(c10::OptionalStreamGuard &guard, void *handle, c10::DeviceIndex index);
+#ifdef INFINIOPS_ATEN_NPU_VIEWS
+void flush_submissions();
+#endif
 template<class C> using Kernel = sdk::Implementation<C>;
 
 template<class Impl>
@@ -19,9 +24,24 @@ void bind(sdk::Registry &registry) {
                  const typename C::Attrs &v) override {
       if (auto status = check_context(ctx); !status)
         throw std::runtime_error(status.reason);
+      c10::OptionalStreamGuard stream;
+      if (ctx.stream) bind_stream(stream, ctx.stream, ctx.device.index());
       at::NoGradGuard guard;
       // Respect the contract even when the caller enables mixed precision.
       c10::impl::ExcludeDispatchKeyGuard no_autocast(c10::autocast_dispatch_keyset);
+#ifdef INFINIOPS_ATEN_NPU_VIEWS
+      if (ctx.stream) {
+        try {
+          Impl::run(a, v);
+        } catch (...) {
+          // A failed invocation can already have queued work.
+          flush_submissions();
+          throw;
+        }
+        flush_submissions();
+        return;
+      }
+#endif
       Impl::run(a, v);
     }
   };

@@ -24,6 +24,12 @@ def _dtype(item):
     return item.get("dtype", "float32")
 
 
+def fixture_dtypes(spec, cases):
+    """Return storage types used by non-rejection fixtures, including tensor lists."""
+    return {_dtype(item) for case in cases if not case.get("expect_reject")
+            for _, item in _entries(spec, case)}
+
+
 def _number(value, dtype):
     if dtype in INTEGER_WIDTHS:
         if int(value) != value:
@@ -124,11 +130,25 @@ def _groups(items):
             yield dtype, primary
 
 
-def additional_cases(spec, cases):
+def _checked_rejection(spec, case, mandatory):
+    # A rejected call leaves every output (including padding) untouched.
+    # Match the complete fixture, never just its name, dtype or shape.
+    if not mandatory:
+        return False
+    rejected = copy.deepcopy(case)
+    rejected.pop("name")
+    rejected["expect_reject"] = "contract"
+    for field, item in _entries(spec, rejected):
+        if field["access"] != "read":
+            item["expected"] = item["values"]
+    return rejected in mandatory
+
+
+def additional_cases(spec, cases, *, shared_cases=()):
     """Return named probes for uncovered storage types, never a Cartesian product."""
     positives = [case for case in cases if not case.get("expect_reject") and not case.get("views")]
     domain = spec["dtypes"]
-    observed = {_dtype(item) for case in positives for _, item in _entries(spec, case)}
+    observed = fixture_dtypes(spec, positives)
     missing = [d for d in domain if d not in observed and d != "bool"]
     if not missing:
         return []
@@ -183,4 +203,8 @@ def additional_cases(spec, cases):
                 names.add(name)
                 case["name"] = name
                 probes[key] = case
-    return list(probes.values())
+    # Mandatory negative fixtures are already checked by the session runner.
+    # Do this after naming all probes so published positive case IDs stay stable.
+    mandatory = [{k: v for k, v in c.items() if k != "name"}
+                 for c in shared_cases if c.get("expect_reject") == "contract"]
+    return [c for c in probes.values() if not _checked_rejection(spec, c, mandatory)]

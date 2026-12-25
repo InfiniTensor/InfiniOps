@@ -19,7 +19,7 @@ list(APPEND _profile_public_contracts
   indexing/embedding
   indexing/take
   linear_algebra/gemm
-  moe/deepseek_moe
+  moe/routed_swiglu_moe
   moe/moe_align_block_size
   moe/moe_fused_dense
   moe/moe_fused_gate
@@ -50,7 +50,7 @@ list(APPEND _profile_public_contracts
   sequence/causal_conv1d
   sequence/chunk_gated_delta_rule
   sequence/fused_gated_delta_net_gating
-  sequence/mamba_selective_scan
+  sequence/selective_scan
   sequence/recurrent_gated_delta_rule
   spatial/convolution
   spatial/pad_constant

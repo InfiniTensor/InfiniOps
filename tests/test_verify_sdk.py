@@ -13,22 +13,46 @@ import verify_sdk
 
 class EvidenceTests(unittest.TestCase):
     def test_runner_coverage_uses_logical_cases_and_actual_default_results(self):
-        selected=[{'case':'c/one','case_hash':'a'*64},{'case':'c/two','case_hash':'b'*64}]
-        records=[{'record':'run_manifest','selected_contracts':1,'selected_cases':2,'required_selected':selected}]
-        records += [{'status':'pass','entry':'functional_default',**r} for r in selected]
+        required = {"case": "c/one", "case_hash": "a" * 64}
+        records = [
+            {"record": "run_manifest", "selected_contracts": 1, "selected_cases": 2,
+             "required_selected": [required]},
+            {"status": "pass", "entry": "functional_default", **required},
+            {"status": "pass", "entry": "functional_default", "case": "c/two", "case_hash": "b" * 64},
+        ]
+
         def output(rows):
             summary = {"record": "run_summary", "status": "development_pass",
-                       "executed_invocations": len(rows)-1, "selected_cases": 2, "unsupported_cases": 0}
-            return '\n'.join(json.dumps(r) for r in [*rows, summary])+'\nDEVELOPMENT_PASS device=cpu cases=4\n'
-        self.assertTrue(verify_sdk.public_suite_executed(output(records),1,2))
-        self.assertFalse(verify_sdk.public_suite_executed(output(records[:-1]),1,2))
-        self.assertFalse(verify_sdk.public_suite_executed(output(records + [records[-1]]), 1, 2))
-        self.assertFalse(verify_sdk.public_suite_executed(output(records + [{"status": "fail"}]), 1, 2))
-        self.assertFalse(verify_sdk.public_suite_executed("INCOMPLETE\nPASS public_suites=1 cases=2", 1, 2))
-        records[-1]['case_hash']='c'*64
-        self.assertFalse(verify_sdk.public_suite_executed(output(records),1,2))
-        self.assertTrue(verify_sdk.public_suite_executed('PASS public_suites=1 cases=2',1,2))
-        self.assertFalse(verify_sdk.public_suite_executed('PASS public_suites=1 cases=20',1,2))
+                       "executed_invocations": 1, "expected_rejections": 1,
+                       "selected_cases": 2, "unsupported_cases": 0}
+            return "\n".join(json.dumps(r) for r in [*rows, summary])
+
+        expected = {"c/one": ("cases", "a" * 64, "pass"),
+                    "c/two": ("session_cases", "b" * 64, "expected_rejection")}
+        self.assertTrue(verify_sdk.standalone_suite_executed("PASS public_suites=1 cases=1", expected))
+        self.assertFalse(verify_sdk.standalone_suite_executed("PASS public_suites=1 cases=10", expected))
+
+        def complete(rows):
+            return verify_sdk.public_suite_executed(output(rows), expected)
+
+        self.assertFalse(complete(records))
+        records[-1]["status"] = "expected_rejection"
+        self.assertTrue(complete(records))
+        self.assertFalse(complete(records[:-1]))
+        self.assertFalse(complete(records + [records[-1]]))
+        self.assertFalse(complete(records + [{"status": "fail"}]))
+        self.assertFalse(verify_sdk.public_suite_executed("PASS public_suites=1 cases=2", expected))
+        records[-1]["case_hash"] = "c" * 64
+        self.assertFalse(complete(records))
+
+    def test_suite_expectations_include_rejections_and_session_cases(self):
+        suite = Path(__file__).resolve().parents[1] / "suites/arithmetic/add.json"
+        expected = verify_sdk.suite_expectations(suite)
+        self.assertEqual(expected["infini.add@2:Tensor.Tensor.alpha.out/reject_dtype_mismatch"][2],
+                         "expected_rejection")
+        self.assertEqual(expected["infini.add@2:Tensor.Tensor.alpha.out/storage_uint8"][2], "pass")
+        with self.assertRaisesRegex(ValueError, "duplicate suite case"):
+            verify_sdk.suite_expectations(suite, suite)
 
     def args(self, root):
         return argparse.Namespace(

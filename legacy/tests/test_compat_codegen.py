@@ -419,7 +419,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
     def test_expert_counts_are_inferred_without_changing_frozen_overloads(self):
         source = ROOT / "legacy/frozen/infiniops-1ca4777"
         entries = [row for row in mapped_entries() if row["class_name"] == "DeepseekMoe"]
-        contract = ROOT / "contracts/moe/deepseek_moe.json"
+        contract = ROOT / "contracts/moe/routed_swiglu_moe.json"
         mapping = ROOT / "legacy/lm/mappings/deepseek_moe.json"
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "include"
@@ -429,7 +429,7 @@ class CompatibilityGenerationTests(unittest.TestCase):
             bridge = (output.parent / "src/compat_deepseek_moe.cc").read_text()
             self.assertIn("deepseek_intermediate(args.gate)", bridge)
             self.assertIn("deepseek_experts(args.gate)", bridge)
-            self.assertIn("size_t, size_t> DeepseekMoeCanonicalMapping::arguments", bridge)
+            self.assertIn("size_t, size_t> DeepseekMoeToRoutedSwigluMoeCanonicalMapping::arguments", bridge)
             for change in ({"symbol": "execute();"}, {"inputs": ["missing"]}):
                 data = json.loads(mapping.read_text())
                 data["overloads"][0]["derived_arguments"]["intermediate"].update(change)

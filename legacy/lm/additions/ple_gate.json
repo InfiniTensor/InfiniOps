@@ -1,7 +1,7 @@
 {
   "class": "PleGate",
   "signature": "Tensor key, Tensor value, Tensor hidden, Tensor norm_key_w, Tensor norm_query_w, Tensor norm_conv_w, float eps, Tensor gated, Tensor normed",
-  "contract": "infini.ple_gate",
+  "contract": "infini.grouped_dot_rms_gate",
   "arguments": {
     "key": "key",
     "value": "value",

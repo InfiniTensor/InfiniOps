@@ -1,5 +1,5 @@
 #pragma once
-#include "device.h"
+#include "../routed_kernel.h"
 
 namespace {
 // Resolve all dynamic slot IDs and packed boundaries on the execution stream.

@@ -208,9 +208,14 @@ class TestRunner(unittest.TestCase):
             suite = ROOT / "suites/arithmetic/add.json"
             data = json.loads(suite.read_text())
             base_cases = data["cases"]
-            base_ids = {data["contract"] + "/" + c["name"] for c in base_cases + data.get("shared_cases", [])}
-            discovered_ids = base_ids | {"other-origin", "portable"}
-            probes = dtype_variants.additional_cases(generate_contracts.read_contract(contract), base_cases)
+            shared = data.get("shared_cases", [])
+            domain = data.get("session_cases", [])
+            mandatory_ids = {data["contract"] + "/" + c["name"] for c in base_cases + shared}
+            all_cases = base_cases + shared + domain
+            positives = [c for c in all_cases if not c.get("expect_reject")]
+            discovered_ids = mandatory_ids | {"other-origin", "portable"}
+            probes = dtype_variants.additional_cases(generate_contracts.read_contract(contract),
+                                                      base_cases + domain, shared_cases=shared)
             generate_suites.generate([contract], [suite], None, runner_output_dir=out)
             stub = out / "assembly.cc"
             stub.write_text('''#include <infini/ops/testing/runner.h>
@@ -383,13 +388,18 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
                     reports = [r for r in reports if r.get("status") == "pass"]
                     self.assertTrue(reports)
                     self.assertTrue(all(len(r["case_hash"]) == 64 and r["device"] == "cpu" for r in reports))
-                    self.assertEqual(len(reports), 1 if "--case" in args else (
-                        len(base_cases) if args else 2 * len(base_cases) + 3))
-                    for case in {r["case"] for r in reports}:
-                        expected_ids = {args[1]} if args else {"policy_default", "cpu.native.add"}
-                        if not args and case.endswith(("/broadcast", "/default_alpha_and_broadcast", "/row_broadcast_padded_output_with_alpha")):
-                            expected_ids.add("reject")
-                        self.assertEqual({r["provider"] for r in reports if r["case"] == case}, expected_ids)
+                    expected_pairs = []
+                    for case in positives:
+                        key = data["contract"] + "/" + case["name"]
+                        if "--case" in args and key != args[args.index("--case") + 1]:
+                            continue
+                        providers = [args[1]] if args else ["policy_default", "cpu.native.add"]
+                        # Match the shape predicate of the restricted test provider.
+                        shape = case["input"]["shape"]
+                        if not args and len(shape) == 2 and shape[0] == 2 and len(case["other"]["shape"]) == 1:
+                            providers.append("reject")
+                        expected_pairs.extend((key, p) for p in providers)
+                    self.assertCountEqual([(r["case"], r["provider"]) for r in reports], expected_pairs)
                     if not args:
                         self.assertIn('"status":"not_qualified"', result.stdout)
                         self.assertEqual({r["entry"] for r in reports}, {"provider", "functional_default"})
@@ -397,13 +407,13 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
                                      capture_output=True, text=True)
             self.assertEqual(profile.returncode, 0, profile.stdout + profile.stderr)
             timed = [json.loads(line) for line in profile.stdout.splitlines() if '"synchronized_call_us"' in line]
-            self.assertEqual(len(timed), len(base_cases))
+            self.assertEqual(len(timed), len(positives))
             for row in timed:
                 self.assertEqual(len(row["synchronized_call_us"]), 7)
                 self.assertTrue(all(x >= 0 for x in row["synchronized_call_us"]))
             checked = subprocess.run([str(executable), "--check-contracts"], capture_output=True, text=True)
             self.assertEqual(checked.returncode, 0, checked.stderr)
-            self.assertIn(f"positive={len(base_cases)} negative={len(base_ids)} failures=0", checked.stdout)
+            self.assertIn(f"positive={len(positives)} negative={len(all_cases)} failures=0", checked.stdout)
             for variable, status, diagnostic in [
                 ("RUNNER_TEST_REJECT_ALL", 3, "required_provider_not_executed: infini.add@2:Tensor.Tensor.alpha.out reject"),
                 ("RUNNER_TEST_MISMATCH", 2, "runner_device_mismatch"),
@@ -422,7 +432,7 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
                 if status:
                     self.assertIn("required_case_not_executed: absent-on-origin", result.stderr)
                 else:
-                    self.assertEqual(json.loads(result.stdout.splitlines()[0])["selected_cases"], len(discovered_ids))
+                    self.assertEqual(json.loads(result.stdout.splitlines()[0])["selected_cases"], len(discovered_ids) + len(domain))
             for flag, code, message in [
                 ("RUNNER_TEST_REJECT_ALL", 0, "not_qualified"),
                 ("RUNNER_TEST_BAD_DOMAIN", 2, "invalid_domain_case"),
@@ -465,7 +475,7 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
             manifest = json.loads(result.stdout.splitlines()[0])
             self.assertEqual(manifest["external_driver_catalog_cases"], 1)
             self.assertEqual(manifest["selected_contracts"], 1)
-            self.assertEqual(manifest["selected_cases"], manifest["required_selected_cases"])
+            self.assertEqual(manifest["selected_cases"], manifest["required_selected_cases"] + len(domain))
             self.assertEqual(manifest["unselected_catalog_cases"], len(probes) + 1)
             result = subprocess.run([str(executable), "--case", "external"], env=environment, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
@@ -488,6 +498,8 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
             self.assertIn("DEVELOPMENT_PASS", result.stdout)
             custom_suite = json.loads((ROOT / "suites/arithmetic/add.json").read_text())
             custom_suite.pop("oracle")
+            # The unknown component deliberately has no standard session adapter.
+            custom_suite.pop("session_cases", None)
             custom_suite["component"] = {"header": "infini/ops/testing/cpu_tensor_cases.h",
                 "fixture": "testing::TensorCases", "runner": "testing::unknown_custom_runner",
                 "device": "cpu", "format": "tensor_cases"}

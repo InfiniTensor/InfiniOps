@@ -69,5 +69,37 @@
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "typed_float16_strided_quarter_scale",
+      "x": {"values": [-37, -37, -37, -37, -37, -37, -37], "shape": [2, 3], "expected": [-32, -0.5, -0.25, -37, 0.25, 0.5, 31.75], "strides": [4, 1], "dtype": "float16"},
+      "packed": {"values": [-128, -2, -1, 91, 1, 2, 127], "shape": [2, 3], "dtype": "int8", "strides": [4, 1]},
+      "scale": {"values": [0.25], "shape": [1]},
+      "attributes": {}
+    },
+    {
+      "name": "typed_bfloat16_strided_quarter_scale",
+      "x": {"values": [-37, -37, -37, -37, -37, -37, -37], "shape": [2, 3], "expected": [-32, -0.5, -0.25, -37, 0.25, 0.5, 31.75], "strides": [4, 1], "dtype": "bfloat16"},
+      "packed": {"values": [-128, -2, -1, 91, 1, 2, 127], "shape": [2, 3], "dtype": "int8", "strides": [4, 1]},
+      "scale": {"values": [0.25], "shape": [1]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_dtype_float32_to_float16_strided_signed_codes_and_output_guard",
+      "x": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "shape": [2, 3], "expected": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "strides": [4, 1], "dtype": "float16"},
+      "packed": {"values": [-128, -2, -1, 91, 1, 2, 127], "shape": [2, 3], "dtype": "int8", "strides": [4, 1]},
+      "scale": {"values": [0.5], "shape": [1], "dtype": "float16"},
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_dtype_float32_to_bfloat16_strided_signed_codes_and_output_guard",
+      "x": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "shape": [2, 3], "expected": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "strides": [4, 1], "dtype": "bfloat16"},
+      "packed": {"values": [-128, -2, -1, 91, 1, 2, 127], "shape": [2, 3], "dtype": "int8", "strides": [4, 1]},
+      "scale": {"values": [0.5], "shape": [1], "dtype": "bfloat16"},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

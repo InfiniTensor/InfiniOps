@@ -40,7 +40,7 @@ src/native/cuda/ops/fill/kernel.cuh providers/common/cuda_style/fill/pinned/kern
 src/native/cuda/ops/fused_add_rms_norm/kernel.cuh providers/common/cuda_style/fused_add_rms_norm/pinned/kernel.cuh
 src/native/cuda/ops/gelu_infinilm/kernel.cuh providers/common/cuda_style/gelu/pinned/kernel.cuh
 src/native/cuda/ops/gelutanh_infinilm/kernel.cuh providers/common/cuda_style/gelu/pinned/gelutanh/kernel.cuh
-src/native/cuda/ops/mamba_selective_scan/kernel.h providers/common/cuda_style/mamba_selective_scan/pinned/kernel.h
+src/native/cuda/ops/mamba_selective_scan/kernel.h providers/common/cuda_style/selective_scan/pinned/kernel.h
 src/native/cuda/ops/mrope/kernel.cuh providers/common/cuda_style/mrope/pinned/kernel.cuh
 src/native/cuda/ops/mul/kernel.cuh providers/common/cuda_style/mul/pinned/kernel.cuh
 src/native/cuda/ops/relu/kernel.cuh providers/common/cuda_style/relu/pinned/kernel.cuh

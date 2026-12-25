@@ -27,8 +27,8 @@ src/native/cuda/nvidia/ops/cat/kernel.cu providers/nvidia/cuda/cat/pinned/kernel
 src/native/cuda/nvidia/ops/cat/kernel.h providers/nvidia/cuda/cat/pinned/kernel.h
 src/native/cuda/nvidia/ops/convolution/kernel.h providers/nvidia/cuda/convolution/pinned/kernel.h
 src/native/cuda/nvidia/ops/copy/kernel.h providers/nvidia/cuda/copy/pinned/kernel.h
-src/native/cuda/nvidia/ops/deepseek_moe/kernel.cu providers/nvidia/cublas/deepseek_moe/pinned/kernel.cu.in
-src/native/cuda/nvidia/ops/deepseek_moe/kernel.h providers/nvidia/cublas/deepseek_moe/pinned/kernel.h
+src/native/cuda/nvidia/ops/deepseek_moe/kernel.cu providers/nvidia/cublas/routed_swiglu_moe/pinned/kernel.cu.in
+src/native/cuda/nvidia/ops/deepseek_moe/kernel.h providers/nvidia/cublas/routed_swiglu_moe/pinned/kernel.h
 src/native/cuda/nvidia/ops/embedding/kernel.h providers/nvidia/cuda/embedding/pinned/kernel.h
 src/native/cuda/nvidia/ops/fill/kernel.h providers/nvidia/cuda/fill/pinned/kernel.h
 src/native/cuda/nvidia/ops/flash_attn_varlen_func/kernel.cc providers/nvidia/flashattention/attention/pinned/flash_attn_varlen_func/kernel.cc.in
@@ -45,7 +45,7 @@ src/native/cuda/nvidia/ops/fused_add_rms_norm/kernel.h providers/nvidia/cuda/fus
 src/native/cuda/nvidia/ops/gelu/kernel.h providers/nvidia/cuda/gelu/pinned/kernel.h
 src/native/cuda/nvidia/ops/gemm/cublas.h providers/nvidia/cublas/gemm/pinned/cublas.h
 src/native/cuda/nvidia/ops/infini_flash_cuda.h providers/nvidia/flashattention/attention/infini_flash_cuda.h
-src/native/cuda/nvidia/ops/mamba_selective_scan/kernel.h providers/nvidia/cuda/mamba_selective_scan/pinned/kernel.h
+src/native/cuda/nvidia/ops/mamba_selective_scan/kernel.h providers/nvidia/cuda/selective_scan/pinned/kernel.h
 src/native/cuda/nvidia/ops/moe_align_block_size/kernel.cu providers/nvidia/cuda/moe_align_block_size/pinned/kernel.cu.in
 src/native/cuda/nvidia/ops/moe_align_block_size/kernel.h providers/nvidia/cuda/moe_align_block_size/pinned/kernel.h
 src/native/cuda/nvidia/ops/moe_fused_dense/kernel.cu providers/nvidia/cutlass/moe_fused_dense/pinned/kernel.cu.in

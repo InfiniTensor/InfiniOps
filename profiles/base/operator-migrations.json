@@ -1,0 +1,194 @@
+{
+  "infini.clover_block_conv1d@1:Block.State.out": {
+    "path": "contracts/sequence/clover_block_conv1d.json",
+    "target": "contracts/sequence/block_depthwise_conv1d_silu.json",
+    "before": [
+      "b1ea08bf625ff160d3a68a7a9fcc17968f6f86559079853256160f167e3c84c1"
+    ],
+    "after": "3270ec5e1dcfa0671bb85113221057c4d39916e3bb6623f7c9a7387b1f6bdb33"
+  },
+  "infini.clover_coreset@1:Logits.Block.out": {
+    "path": "contracts/sequence/clover_coreset.json",
+    "target": "contracts/sampling/block_topk_top_p_mask.json",
+    "before": [
+      "93f5455b7eab2f2fcbb61e5b32aba3b3848d9235d6d751673a9d80a0b099c5e0"
+    ],
+    "after": "24a1ae400c8cf6a0f9b2c3fe6fb6b4aee1fe5738973be9d6de23efb6d2898036"
+  },
+  "infini.clover_live_mask@1:Ids.Snapshot.out": {
+    "path": "contracts/sequence/clover_live_mask.json",
+    "target": "contracts/sequence/update_id_mask.json",
+    "before": [
+      "9a832817d2a81f61c95e8b721dcb1d80befed4319a6e3fe4e43b80b94106bf9b"
+    ],
+    "after": "83d0886d9d6798998aef153c2b9d631cabac49e21c63c2c3dbb2a19f869e36f7",
+    "tensors": {
+      "live": "mask"
+    }
+  },
+  "infini.clover_local_memory@1:Block.History.out": {
+    "path": "contracts/sequence/clover_local_memory.json",
+    "target": "contracts/sequence/block_history_attention.json",
+    "before": [
+      "481580930f6d603048382aa1d489a57caccf249943a35386188ade9954d881d7"
+    ],
+    "after": "743f9b86716cec3add20a79d831dd9657cd7ef755aa7202df61c0440c245b1ab",
+    "tensors": {
+      "history_c": "history_scale"
+    },
+    "constants": {
+      "reference_count": 32
+    }
+  },
+  "infini.clover_mask_routes@1:Ids.Live.out": {
+    "path": "contracts/sequence/clover_mask_routes.json",
+    "target": "contracts/movement/masked_fill_rows.json",
+    "before": [
+      "8648691325af10bea37fbc20854d9a177dcd31c380cb7c44e282f69d34a4fceb"
+    ],
+    "after": "9ab1dcd7c461bc12ae79d812578786a97276bfdaa75ccffe9f74ac16fa1373bf",
+    "tensors": {
+      "live": "mask"
+    },
+    "attributes": {
+      "num_experts": "fill_value"
+    }
+  },
+  "infini.clover_merge_moe@1:Rows.Cache.out": {
+    "path": "contracts/sequence/clover_merge_moe.json",
+    "target": "contracts/sequence/masked_update_rows.json",
+    "before": [
+      "dc8add6e1193a63c123ae7962e28ad52e64146c306f652ea2903f0bbfd424ddf"
+    ],
+    "after": "af8214b352dc8341c1930124ed308cd28f6c7124e50fa74d5c9a688fefb1511d",
+    "tensors": {
+      "live": "mask"
+    }
+  },
+  "infini.deepseek_moe@1:RoutedSeparateExperts.out": {
+    "path": "contracts/moe/deepseek_moe.json",
+    "target": "contracts/moe/routed_swiglu_moe.json",
+    "before": [
+      "3cb824af4126c6b98a0f9d01bed6589a5522c3a83710014b157162c6b5703bb3"
+    ],
+    "after": "acf8b5697eaabacc94145024392df59cb15fa95fb676e5722a6c27d9d2fc7ca0"
+  },
+  "infini.hc_block_gate@1:Tensor.Normed.Inject.out": {
+    "path": "contracts/activation/hc_block_gate.json",
+    "target": "contracts/activation/grouped_sigmoid_mix.json",
+    "before": [
+      "388542e568df09cca4fa3db3941efb2c2abdda525932ee937e8c1961a618fbe8"
+    ],
+    "after": "ac8853523a65b524de801085c829968b5854b1fe464eb8483a104119434c33bc",
+    "attributes": {
+      "hc_count": "groups"
+    }
+  },
+  "infini.hc_combine_weighted@1:Tensor.Block.Weight.out": {
+    "path": "contracts/activation/hc_combine_weighted.json",
+    "target": "contracts/activation/grouped_weighted_add.json",
+    "before": [
+      "4be0a430d80f044b22d909afda69365b3b6541871779a933ee11e9f4f8cd6d0b"
+    ],
+    "after": "b806d933fcb4f4dcf89f318ecc35f8e94c2ad6ba1fa070d048aca68b7f203a1b",
+    "tensors": {
+      "hyper_input": "residual"
+    },
+    "attributes": {
+      "hc_count": "groups"
+    }
+  },
+  "infini.hc_combine_weighted_rms_norm@1:Tensor.Block.Weight.Norm.out": {
+    "path": "contracts/activation/hc_combine_weighted_rms_norm.json",
+    "target": "contracts/activation/grouped_weighted_add_rms_norm.json",
+    "before": [
+      "213bc0ac8af975734d53ec1ce47d9597338ff39b4848f297fd38d154d62b8b93"
+    ],
+    "after": "5d56d6228d36409bc959e39f88029b7c6960de14d3a659a16ce0a50e85f173f0",
+    "tensors": {
+      "hyper_input": "residual"
+    },
+    "attributes": {
+      "hc_count": "groups"
+    }
+  },
+  "infini.hc_up_gate@1:Tensor.Projection.Normed.Inject.out": {
+    "path": "contracts/activation/hc_up_gate.json",
+    "target": "contracts/activation/projected_sigmoid_mix.json",
+    "before": [
+      "550cfced9ef686d23584a1364078a3beeed0222bb45aace529c3b4b68d892d15"
+    ],
+    "after": "520e1a83e1ffcf1b2bba43032dc83bd9f3f4ae17a325129040c7a4a5c0dd8462",
+    "attributes": {
+      "hc_count": "groups"
+    }
+  },
+  "infini.mamba_selective_scan@1:Sequence.Parameters.InplaceState.out": {
+    "path": "contracts/sequence/mamba_selective_scan.json",
+    "target": "contracts/sequence/selective_scan.json",
+    "before": [
+      "111ef4ea24f059a3604e668bf9d73147c777d3c2e2a634cbf8cca7e8b1ce4cc4"
+    ],
+    "after": "eb7f0eefd20fee3f4bd13d8cce1259eb33c7c6d9dbc5a11f85021e249c84f2d7"
+  },
+  "infini.onnx_gather@1:Tensor.Indices.axis.out": {
+    "path": "contracts/indexing/onnx_gather.json",
+    "target": "contracts/indexing/gather_axis.json",
+    "before": [
+      "186aed51e397bccdf3f0bc3bfe1d2b7fc315d3edd33f379cbc2835798d6fd418"
+    ],
+    "after": "3ca16824bd899f9ad3a4099375be37279c714e54ff30c49adecf4a3dda90eb9e"
+  },
+  "infini.ple_embedding_lookup@1:Ids.TensorList.out": {
+    "path": "contracts/sequence/ple_embedding_lookup.json",
+    "target": "contracts/indexing/sharded_embedding.json",
+    "before": [
+      "7bd902b6f0d537897c51835f3cd36ef180eb801a3f15ede3d13ccd54e5805be1"
+    ],
+    "after": "94b75e0c3257de3f5c513d876a0e7441767c93e5ade3380f5106a6e5d11749a9"
+  },
+  "infini.ple_gate@1:Key.Value.Hidden.Norm.out": {
+    "path": "contracts/sequence/ple_gate.json",
+    "target": "contracts/normalization/grouped_dot_rms_gate.json",
+    "before": [
+      "42026f7a4aded12ef3075ae245ea16760932f293c5890f2381fbb96fed5e090f"
+    ],
+    "after": "62c8c60d53f753c99ddca4151d6052c3ad93c2a9da9bdb495acce385c730f7bd"
+  },
+  "infini.ple_history_update@1:History.Ids.Slots.inplace": {
+    "path": "contracts/sequence/ple_history_update.json",
+    "target": "contracts/sequence/update_sliding_window.json",
+    "before": [
+      "8dd46c46db036ea172a7e923956cc2e17270f14c7204abd4dce89868fc0a4d95"
+    ],
+    "after": "2d9f04694279217200a8f0997a624de6e0ad7a1e208872c1e8b853436baa8599"
+  },
+  "infini.ple_paged_depthwise_conv1d@1:Tensor.Weight.State.Slots.out": {
+    "path": "contracts/sequence/ple_paged_depthwise_conv1d.json",
+    "target": "contracts/sequence/paged_depthwise_conv1d.json",
+    "before": [
+      "3337e439f06def6d6853ded8aff1d6a755dc1378ee162d59380e2845a218332f"
+    ],
+    "after": "2ad18e0a0d2d2e21f603c037087999d46c0505251f29d4516c5971f2f4fbe0be"
+  },
+  "infini.ple_paged_ngram_ids@1:Tokens.History.Vocab.out": {
+    "path": "contracts/sequence/ple_paged_ngram_ids.json",
+    "target": "contracts/sequence/paged_ngram_hash.json",
+    "before": [
+      "c312ddbf961625689c01945da54557b049cd1c24fe04a91d54095218ceb44df5"
+    ],
+    "after": "fa9676173e990d18b293f3c93e832f8ad8a5e4ac872d6e0b7735fd1a23570b4e"
+  },
+  "infini.w4_marlin_repack@1:Checkpoint.MarlinV1.out": {
+    "path": "contracts/quantization/w4_marlin_repack.json",
+    "target": "contracts/quantization/w4_marlin_repack.json",
+    "before": [
+      "0f3bf1860d231b9f53f9ec795725af43a283767d309b579ad7c7e0e009d45b5e"
+    ],
+    "after": "8976ea7ed4d981bf841ea3f12c8657bbc008f21e7d6403b0b5c0ed8ed9d76bbd",
+    "removed_dtypes": [
+      "float16",
+      "bfloat16"
+    ]
+  }
+}

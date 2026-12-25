@@ -113,5 +113,37 @@
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "typed_float16_row_scales_and_half_rounding",
+      "x": {"values": [-127, -0.5, 0.5, 127, -254, -1, 1, 254], "shape": [2, 4], "dtype": "float16"},
+      "packed": {"values": [-99, -99, -99, -99, -99, -99, -99, -99], "shape": [2, 4], "expected": [-127, -1, 1, 127, -127, -1, 1, 127], "dtype": "int8"},
+      "scale": {"values": [-37, -37], "shape": [2, 1], "expected": [1, 2], "atol": 0},
+      "attributes": {}
+    },
+    {
+      "name": "typed_bfloat16_row_scales_and_half_rounding",
+      "x": {"values": [-127, -0.5, 0.5, 127, -254, -1, 1, 254], "shape": [2, 4], "dtype": "bfloat16"},
+      "packed": {"values": [-99, -99, -99, -99, -99, -99, -99, -99], "shape": [2, 4], "expected": [-127, -1, 1, 127, -127, -1, 1, 127], "dtype": "int8"},
+      "scale": {"values": [-37, -37], "shape": [2, 1], "expected": [1, 2], "atol": 0},
+      "attributes": {}
+    },
+    {
+      "name": "reject_dtype_float32_to_float16_zero_row_scale_floor",
+      "x": {"values": [0.0, 0.0], "shape": [1, 2], "dtype": "float16"},
+      "packed": {"values": [-99, -99], "shape": [1, 2], "expected": [-99, -99], "dtype": "int8"},
+      "scale": {"values": [-37.0], "shape": [1, 1], "expected": [-37.0], "atol": 0, "dtype": "float16"},
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_dtype_float32_to_bfloat16_zero_row_scale_floor",
+      "x": {"values": [0.0, 0.0], "shape": [1, 2], "dtype": "bfloat16"},
+      "packed": {"values": [-99, -99], "shape": [1, 2], "expected": [-99, -99], "dtype": "int8"},
+      "scale": {"values": [-37.0], "shape": [1, 1], "expected": [-37.0], "atol": 0, "dtype": "bfloat16"},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

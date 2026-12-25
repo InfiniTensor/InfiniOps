@@ -1,15 +1,15 @@
 {
   "class": "HcCombineWeighted",
   "signature": "Tensor hyper_input, Tensor block_output, Tensor injection_weight, size_t hidden_size, size_t hc_count, Tensor out",
-  "contract": "infini.hc_combine_weighted",
+  "contract": "infini.grouped_weighted_add",
   "arguments": {
-    "hyper_input": "hyper_input",
+    "residual": "hyper_input",
     "block_output": "block_output",
     "injection_weight": "injection_weight",
     "out": "out"
   },
   "attributes": {
     "hidden_size": "hidden_size",
-    "hc_count": "hc_count"
+    "groups": "hc_count"
   }
 }

@@ -18,11 +18,25 @@ C++ 入口和预分配的输出。ATen 和厂商内核是实现细节。公共�
 - `categorical_sample` 接收 logits、外部均匀随机数和温度，输出索引与对数概率。
   `indexed_log_softmax_backward` 接收外部梯度和索引，重复索引的梯度累加。
   采样和求导可单独使用。随机数生成、标签评价、梯度来源由调用者决定。
-- 当前实现要求对应设备已激活，`Context::stream` 为空，实际提交使用后端当前流。
-  显式流暂不支持。调用者负责保证当前流可见的数据已就绪，并保持输入、输出和
-  工作区存活直至完成。非 CPU 后端需要预先初始化匹配的设备运行时。
+- 调用前初始化相应运行时并激活目标设备。可以把 InfiniRT 的原生流或队列句柄
+  传入 `Context::stream`。留空时沿用当前 ATen 流。CPU 仅接受空流。
 - 在实现文件包含契约头并通过类型化的 `bind<Impl>` 注册。构建系统从实现包含的
   头文件发现依赖。新增契约与用例遵循 [算子开发指南](ADDING-OPERATORS.md)。
+
+## 显式流和内存顺序
+
+`make_context(client)` 使用 InfiniRT 内存客户端的分配流。手动构造上下文时，
+`ctx.stream` 同样借用原生流句柄。流须来自当前设备和上下文，调用者要保证
+该流、张量及工作区存活到设备完成访问。在 InfiniRT 可查询流的归属时，算子包
+检查它与当前上下文是否一致。海光通过 HIP 检查流所属的设备。仅能查询当前
+上下文的平台（例如昇腾）仍由调用者保证流归属。跨流生产者和消费者之间的
+依赖交给 InfiniRT 管理。
+
+直调和预编译计划在每次执行时临时切换 ATen 流。这个范围覆盖原生内核、库调用
+和临时张量的分配，正常返回和抛出异常时均恢复调用线程原来的流。算子包不拥有、
+销毁或同步调用方的设备流。昇腾显式流在返回前下发该流的宿主队列，
+设备端执行仍是异步的。沐曦的工具链没有配套的 CUDA 兼容头，使用 MACA
+外部流地址注册到 c10，并在提交前从当前 mcBLAS 句柄回读队列核对。
 
 ## 单独构建与检查
 
@@ -52,6 +66,25 @@ build-aten/infiniops_shared_suites --device cpu --include-registered --profile-n
 | cambricon | `-DINFINIOPS_ATEN_MLU_ARCH=mtp_592` |
 | ascend | `-DINFINIOPS_ATEN_NPU=$NPU_ROOT -DINFINIOPS_ATEN_ASCENDC_ARCH=dav-c220` |
 | hygon | `-DINFINIOPS_ATEN_DTK_ARCH=gfx936` |
+
+### 独立流测试
+
+[流测试](../tests/test_aten_stream/)通过公开接口执行 Bias Activation，分别覆盖
+连续输入和有行间距的输入。测试在一个非默认 ATen 流内调用算子，验证调用者的
+流得以恢复。显式流路径另由 InfiniRT 创建流，依次提交清零、直接调用、设备端
+快照、再次清零、计划调用和第二份快照，最后只同步测试创建的流并检查四份输出。
+CPU 测试检查非空流会被拒绝。
+
+在对应的构建环境中将 `LIB` 指向算子包构建目录。以下以 NVIDIA 为例。
+沐曦、海光的设备名同样为 `cuda:0`，对应的枚举值改用 `kMetax`、`kHygon`。
+寒武纪用 `kCambricon` 和 `mlu:0`，昇腾用 `kAscend` 和 `npu:0`。
+
+```sh
+cmake -S tests/test_aten_stream -B build-stream \
+  -DCMAKE_PREFIX_PATH="$RT_PREFIX" -DSOURCE="$PWD" -DLIB="$LIB" -DDEVICE=kNvidia
+cmake --build build-stream
+python3 tests/test_aten_stream/run.py --device cuda:0 --library build-stream/libcheck_stream.so
+```
 
 ## 单算子基准
 

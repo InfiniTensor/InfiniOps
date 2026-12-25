@@ -1,0 +1,13 @@
+{
+  "id": "infini.update_id_mask",
+  "version": 1,
+  "overload": "Ids.Snapshot.out",
+  "signature": ["ids", {"readwrite": "previous"}, {"write": "mask"}],
+  "attributes": [
+    {"name": "mask_id", "type": "int64_t", "default": 0},
+    {"name": "refresh", "type": "bool", "default": false}
+  ],
+  "dtypes": ["int32", "int64", "int8"],
+  "semantics": "Set mask[i] to 1 if refresh is true or either ids[i] or previous[i] equals mask_id, otherwise 0. Then replace previous[i] with ids[i].",
+  "limits": "Disjoint contiguous equal-length buffers. Signed ids and previous share dtype. The mask has int8 elements."
+}

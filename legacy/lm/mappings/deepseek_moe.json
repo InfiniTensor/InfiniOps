@@ -1,7 +1,7 @@
 {
   "version": 1,
   "contract": {
-    "id": "infini.deepseek_moe",
+    "id": "infini.routed_swiglu_moe",
     "version": 1,
     "overload": "RoutedSeparateExperts.out"
   },

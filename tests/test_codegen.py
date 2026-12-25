@@ -164,6 +164,40 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(variants._number(1.00390625, "bfloat16"), 1.0)
         self.assertEqual(variants._number(1.01171875, "bfloat16"), 1.015625)
 
+    def test_mandatory_rejections_match_only_the_exact_typed_call(self):
+        variants = module("dtype_variants")
+        path = "quantization/per_tensor_quant_i8.json"
+        spec = module("generate_contracts").read_contract(ROOT / "contracts" / path)
+        suite = module("generate_suites").read_suite(ROOT / "suites" / path)
+        cases = suite["cases"]
+        derived = variants.additional_cases(spec, cases)
+        checked = variants.additional_cases(spec, cases, shared_cases=suite["shared_cases"])
+        # The state must stay FP32. Legal probes retain their exact ID and golden.
+        self.assertEqual(checked, [c for c in derived if c["scale"].get("dtype", "float32") == "float32"])
+        self.assertEqual({c["x"]["dtype"] for c in checked}, {"float16", "bfloat16"})
+        mandatory = [c for c in suite["shared_cases"] if not c.get("expect_reject")]
+        self.assertEqual({c["x"]["dtype"] for c in mandatory}, {"float16", "bfloat16"})
+        for c in mandatory:
+            self.assertEqual(c["scale"].get("dtype", "float32"), "float32")
+            self.assertEqual(c["packed"]["dtype"], "int8")
+            self.assertNotEqual(c["scale"]["values"], c["scale"]["expected"])
+        rejected = next(c for c in suite["shared_cases"] if c.get("expect_reject"))
+        changed = dict(rejected, x=dict(rejected["x"], values=[0] * len(rejected["x"]["values"])))
+        for other in (changed, dict(rejected, attributes={"is_static": True}),
+                      dict(rejected, packed=dict(rejected["packed"], expected=[0] * 4))):
+            self.assertEqual(variants.additional_cases(spec, cases, shared_cases=[other]), derived)
+        # The mandatory negative is still emitted and must fail in Contract::validate.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            module("generate_suites").generate([ROOT / "contracts" / path], [ROOT / "suites" / path],
+                                              None, runner_output_dir=out)
+            source = (out / "infiniops_runner_cases_0.cc").read_text().splitlines()
+            for case in suite["shared_cases"]:
+                digest = module("runner_codegen").canonical_case_hash(suite["contract"], case)
+                line, = [s for s in source if digest in s]
+                self.assertTrue(line.endswith("true, false, false});" if case.get("expect_reject")
+                                               else "false, false, false});"))
+
     def test_release_suite_is_append_only(self):
         validate = module("check_operator_catalog").check_suite
         original = {"contract": "demo", "cases": [{"name": "first", "atol": 0, "expected": [7]}]}

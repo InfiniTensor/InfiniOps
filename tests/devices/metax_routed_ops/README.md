@@ -17,7 +17,7 @@ This mode additionally exercises the SDK's public `DefaultConfig`, `CanMake`, `C
 `Make` interfaces and confirms the expected shared libraries are loaded.
 
 Set `INFINIOPS_METAX_TEST_STATE=ON` to add the shared CausalConv1d, FusedGatedDeltaNetGating,
-ChunkGatedDeltaRule, RecurrentGatedDeltaRule and MambaSelectiveScan cases. The recurrent suite checks distinct
+ChunkGatedDeltaRule, RecurrentGatedDeltaRule and SelectiveScan cases. The recurrent suite checks distinct
 values across all logical 32-lane groups on MACA. In source mode, set `METAX_STATE_NATIVE_ROOT`
 to the verified native source root when working outside the checkout. In installed mode,
 select a full SDK containing the state package.

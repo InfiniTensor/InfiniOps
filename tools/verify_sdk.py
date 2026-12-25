@@ -18,6 +18,7 @@ import tempfile
 import traceback
 
 from generate_contracts import read_contract
+from runner_codegen import canonical_case_hash
 from rt_provenance import binary_hashes, verify_installed, verify_source
 
 
@@ -282,6 +283,8 @@ def perform(args, evidence):
 
     old_copy = tree_fingerprint(copied)
     fixture = source / "tests/fixtures/new_operator"
+    add_suite = source / "suites/arithmetic/add.json"
+    combined = suite_expectations(add_suite, fixture / "mul_suite.json")
     additions = {
         "contracts/arithmetic/example_mul.json": "mul.json",
         "providers/cpu/native/ops/arithmetic/example_mul/strided.cc": "mul_primary.cc",
@@ -306,7 +309,7 @@ def perform(args, evidence):
          "-DINFINIOPS_FILES_cpu_native=arithmetic/example_mul/strided.cc"],
     )
     new_output = run([new_build / ("infiniops_shared_suites" + suffix), "--device", "cpu"], [new_build])
-    if not public_suite_executed(new_output, 2, 7):
+    if not public_suite_executed(new_output, combined):
         raise RuntimeError(
             "new contract did not execute its public suite and functional API"
         )
@@ -324,7 +327,7 @@ def perform(args, evidence):
         [new_sdk / "bin", new_sdk / "lib"],
     )
 
-    if not public_suite_executed(installed_output, 2, 7):
+    if not standalone_suite_executed(installed_output, combined):
         raise RuntimeError("installed new contract did not execute all cases")
 
     # The same new contract lives entirely out of tree. A helper TU has no
@@ -356,7 +359,7 @@ def perform(args, evidence):
     external_output = run(
         [external_build / ("infiniops_shared_suites" + suffix)], [external_build]
     )
-    if not public_suite_executed(external_output, 2, 7):
+    if not public_suite_executed(external_output, combined):
         raise RuntimeError("external new-contract/helper package did not execute")
     run([external_build / ("infiniops_runtime_tests" + suffix)], [external_build])
     for relative in (
@@ -414,7 +417,8 @@ def perform(args, evidence):
     ])
     pruned_output = run([pruned_consumer / ("installed_public_suite" + suffix)],
                         [pruned_sdk / "bin", pruned_sdk / "lib"])
-    if not public_suite_executed(pruned_output, 1, 5):
+    pruned_cases = suite_expectations(add_suite)
+    if not standalone_suite_executed(pruned_output, pruned_cases):
         raise RuntimeError("pruned SDK did not execute the external Add provider")
     configure(pruned, work / "pruned-missing-infinitensor-profile", [rt], [
         "-DINFINIOPS_ENABLE_INFINITENSOR_CPU_ATEN=ON",
@@ -528,7 +532,7 @@ def perform(args, evidence):
         "installed_provider_set_shared_cases": 12,
         "removed_provider_set_reconfigure": True,
         "removed_provider_and_contract_reconfigure": True,
-        "pruned_modern_sdk_external_provider_cases": 2,
+        "pruned_modern_sdk_external_provider_cases": len(standalone_cases(pruned_cases)),
         "pruned_sdk_rejects_missing_selected_infinitensor_profile": True,
         "pruned_modern_catalog_contracts": len(declarations),
         "pruned_modern_catalog_headers": len(expected_headers),
@@ -581,8 +585,36 @@ def verify(args):
     print(f"PASS reproducible SDK integration: {args.report}")
 
 
-def public_suite_executed(output, contracts, cases):
+def suite_expectations(*suites):
+    """Use the authored cases as an independent oracle for installed runners."""
+    expected = {}
+    for path in suites:
+        suite = json.loads(path.read_text(encoding="utf-8"))
+        for group in ("cases", "shared_cases", "session_cases"):
+            for case in suite.get(group, []):
+                key = f"{suite['contract']}/{case['name']}"
+                if key in expected:
+                    raise ValueError(f"duplicate suite case: {key}")
+                status = "expected_rejection" if case.get("expect_reject") else "pass"
+                expected[key] = (group, canonical_case_hash(suite["contract"], case), status)
+    return expected
+
+
+def standalone_cases(expected):
+    return [key for key, (group, _, _) in expected.items() if group == "cases"]
+
+
+def standalone_suite_executed(output, expected):
+    """The installed standalone C++ oracle runs only the primary cases."""
+    primary = standalone_cases(expected)
+    contracts = len({key.split("/", 1)[0] for key in primary})
+    return contracts > 0 and output.strip() == f"PASS public_suites={contracts} cases={len(primary)}"
+
+
+def public_suite_executed(output, expected):
     """Development execution coverage only; SDK load identity is checked separately."""
+    cases = len(expected)
+    contracts = len({name.split("/", 1)[0] for name in expected})
     records = []
     for line in output.splitlines():
         if line.startswith('{'):
@@ -595,8 +627,6 @@ def public_suite_executed(output, contracts, cases):
     if not all(isinstance(r, dict) for r in records):
         return False
     manifests = [r for r in records if r.get('record') == 'run_manifest']
-    if not manifests:
-        return not records and output.strip() == f"PASS public_suites={contracts} cases={cases}"
     summaries = [r for r in records if r.get("record") == "run_summary"]
     if len(manifests) != 1 or len(summaries) != 1:
         return False
@@ -605,25 +635,41 @@ def public_suite_executed(output, contracts, cases):
             or summary.get("selected_cases") != cases or summary.get("unsupported_cases") != 0
             or summary.get("status") != "development_pass" or records[-1] != summary):
         return False
+    # Session cases are optional in the general runner manifest. These CPU
+    # fixtures have full support, so also require a default result for each.
+    required = {key: digest for key, (group, digest, _) in expected.items()
+                if group != "session_cases"}
     selected = manifest.get("required_selected")
-    if not isinstance(selected, list) or len(selected) != cases:
+    if not isinstance(selected, list) or len(selected) != len(required):
         return False
-    identities = {}
     for row in selected:
-        if not isinstance(row, dict) or not isinstance(row.get("case"), str) or not row["case"]:
+        if not isinstance(row, dict) or not isinstance(row.get("case"), str):
             return False
-        digest = row.get("case_hash")
-        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+        if row["case"] not in required or required.pop(row["case"]) != row.get("case_hash"):
             return False
-        identities[row["case"]] = digest
-    results = [r for r in records if "record" not in r]
-    if (len(identities) != cases or len(results) != summary.get("executed_invocations")
-            or any(r.get("status") != "pass" or not isinstance(r.get("case"), str)
-                   or r["case"] not in identities or identities[r["case"]] != r.get("case_hash")
-                   for r in results)):
-        return False
-    defaults = [r["case"] for r in results if r.get("entry") == "functional_default"]
-    return len(defaults) == cases and set(defaults) == set(identities)
+    passed = rejected = 0
+    defaults = set()
+    for row in records:
+        if "record" in row:
+            continue
+        key = row.get("case")
+        if not isinstance(key, str) or key not in expected:
+            return False
+        _, digest, status = expected[key]
+        if row.get("case_hash") != digest or row.get("status") != status:
+            return False
+        if row.get("entry") == "functional_default":
+            if key in defaults:
+                return False
+            defaults.add(key)
+        elif row.get("entry") != "provider":
+            return False
+        if status == "pass":
+            passed += 1
+        else:
+            rejected += 1
+    return (defaults == expected.keys() and passed == summary.get("executed_invocations")
+            and rejected == summary.get("expected_rejections"))
 
 
 if __name__ == "__main__":

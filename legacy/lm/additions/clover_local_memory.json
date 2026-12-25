@@ -1,7 +1,7 @@
 {
   "class": "CloverLocalMemory",
   "signature": "Tensor q, Tensor k, Tensor v, Tensor state, Tensor indices, Tensor valid, Tensor logit_scale, Tensor history_bias, Tensor history_c, size_t block_size, Tensor out",
-  "contract": "infini.clover_local_memory",
+  "contract": "infini.block_history_attention",
   "arguments": {
     "q": "q",
     "k": "k",
@@ -11,10 +11,11 @@
     "valid": "valid",
     "logit_scale": "logit_scale",
     "history_bias": "history_bias",
-    "history_c": "history_c",
+    "history_scale": "history_c",
     "out": "out"
   },
   "attributes": {
-    "block_size": "block_size"
+    "block_size": "block_size",
+    "reference_count": 32
   }
 }

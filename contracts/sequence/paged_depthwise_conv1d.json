@@ -1,0 +1,10 @@
+{
+  "id": "infini.paged_depthwise_conv1d",
+  "version": 1,
+  "overload": "Tensor.Weight.State.Slots.out",
+  "signature": ["input", "weight", {"readwrite": "state"}, "init_indices", "final_indices", {"write": "out"}],
+  "attributes": [{"name": "dilation", "type": "int64_t", "default": 0}],
+  "dtypes": ["float16", "bfloat16", "float32", "int32", "int64"],
+  "semantics": "Compute dilated depthwise causal cross-correlation from history and input. Write the trailing input window to the selected destination slot. Invalid slot pairs leave destinations untouched.",
+  "limits": "Contiguous [B,T,C], [C,1,K] and [P,C,(K-1)*dilation]. Initial and final slots may coincide within a request. Concurrent requests must not have conflicting writes or read/write dependencies."
+}

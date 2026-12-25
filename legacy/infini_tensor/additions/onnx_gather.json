@@ -1,7 +1,7 @@
 {
   "class": "OnnxGather",
   "signature": "Tensor input, Tensor indices, int64_t axis, Tensor out",
-  "contract": "infini.onnx_gather",
+  "contract": "infini.gather_axis",
   "arguments": {
     "input": "input",
     "indices": "indices",

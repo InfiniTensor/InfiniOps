@@ -5,6 +5,8 @@
 
 算子之间存在维数限制、可选参数或不同数值承诺时，先阅读[算子族与可替换性](OPERATOR-FAMILIES.md)。
 
+新增架构或融合算子前，先按[目录归属](OPERATOR-FAMILIES.md#如何选择唯一的目录)选择语义族，并对照[命名与特化边界](OPERATOR-NAMING.md)确定公开签名。
+
 ## 关联算子的组织
 
 先按公开语义划分契约。可通过参数组合的语义，例如卷积的步幅、膨胀和分组，在同一规则中校验。保持独立签名的入口可以共享参数规范化和形状推导。新建实现时按支持域选择角色，扩展布局或类型的实现用 `DOMAIN`，与现有实现重叠且允许同一次调用互换的实现用 `CANDIDATE`。产品包在需要显式组织发布策略时使用 `GROUP`。不要用版本后缀区分内核的限制。
@@ -262,6 +264,8 @@ infini::ops::functional::add(ctx, a, b, c);
 `dtypes` 表达张量可能使用的类型集合。类型之间的关系由规则校验，如相同输入输出类型、
 整型索引与浮点值、不同累加与输出精度。实现的 `supports` 只能收窄这个范围。
 不要仅凭输入 dtype 推断混合类型输出；加速实现应在提交前拒绝不适用的组合。
+完整目录的源码检查要求每个声明的存储类型至少出现于一个正例或派生探测中。
+预期拒绝的调用不计入覆盖，设备是否实际支持相应组合由执行结果确认。
 相同几何的不同 dtype 使用独立调优键。按 [部署说明](LEGACY-TUNING.md) 实测再选择。
 
 完整仓库可运行以下命令，CI 采用同一检查。`--baseline` 校验历史迁移，
@@ -270,13 +274,17 @@ infini::ops::functional::add(ctx, a, b, c);
 不在普通安装或裁剪构建中读取 Git 历史。新算子无需改基线或另写清单。
 
 ```sh
-python3 -B tools/check_operator_catalog.py --output ../catalog \
+python3 -B tools/check_operator_catalog.py \
+  --migrations-sha256 a7388deacd961e7e75fad426d1ad5bf99c58dfb2cb8aed44f3cf59b1fb97d66b \
   --baseline d54cefb13913a19218139134428b7704c70dd5b0 \
   --stable-baseline 7dba27f2775d535cecf949b664436176efa6ec34 \
-    e072c683e5a1c58bbecc9fb838b3c9f81b1dfe66c952fe52b6068e24a5893add
+    e072c683e5a1c58bbecc9fb838b3c9f81b1dfe66c952fe52b6068e24a5893add \
+  --stable-baseline 392251fa598d8a27d8a388aacb163e0a0e616bef \
+    a904a62e6ce00dc0ea1115921396ce623d5237362fd9a40e42d3e37d0a992c33 --output ../catalog
 ```
 
-旧契约及 Legacy 映射保持原定义，原有测试的输入、预期、容差和绑定不得变更。
+经审核的迁移以 `profiles/base/operator-migrations.json` 记录原始声明、目标声明与变更范围。
+CI 固定该文件的 SHA256。原有测试的输入、预期与容差必须保留，绑定只允许按清单迁移。
 普通套件可追加新用例。生成式套件的配方和展开内容摘要整体受保护。更新发布基线需单独审核。
 规则实现、默认路由和图执行行为还要用相应配方的运行测试检查。
 `operators.tsv` 和 `registrations.tsv` 记录源码关联，包依赖可能包含子算子。

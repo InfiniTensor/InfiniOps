@@ -1,5 +1,5 @@
 #pragma once
-#include "device.h"
+#include "../routed_kernel.h"
 #include <infini/ops/contracts/fused_gated_delta_net_gating.h>
 
 namespace {

@@ -1,10 +1,10 @@
 {
   "class": "CloverMergeMoe",
   "signature": "Tensor fresh, Tensor live, Tensor cache, Tensor out",
-  "contract": "infini.clover_merge_moe",
+  "contract": "infini.masked_update_rows",
   "arguments": {
     "fresh": "fresh",
-    "live": "live",
+    "mask": "live",
     "cache": "cache",
     "out": "out"
   },

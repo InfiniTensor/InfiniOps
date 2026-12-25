@@ -1,7 +1,7 @@
 {
   "class": "CloverCoreset",
   "signature": "Tensor logits, size_t block_size, size_t top_k, double top_p, Tensor out",
-  "contract": "infini.clover_coreset",
+  "contract": "infini.block_topk_top_p_mask",
   "arguments": {
     "logits": "logits",
     "out": "out"

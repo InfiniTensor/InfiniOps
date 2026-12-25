@@ -160,7 +160,11 @@ endif()
     # InfiniTensor hooks add headers and symbols without changing contract IDs.
     if (ROOT / "legacy/infini_tensor/CMakeLists.txt").exists():
         hooks = work / "hooks"
-        run(*config, "-DINFINIOPS_PACKAGE_PATHS=", "-DINFINIOPS_ENABLE_INFINITENSOR_ATEN_HOOKS=ON")
+        hook_config = [*config, "-DINFINIOPS_PACKAGE_PATHS=",
+                       "-DINFINIOPS_ENABLE_INFINITENSOR_ATEN_HOOKS=ON"]
+        run(*hook_config, "-DINFINIOPS_ENABLE_LEGACY=OFF",
+            expect="InfiniTensor compatibility requires INFINIOPS_ENABLE_LEGACY")
+        run(*hook_config, "-DINFINIOPS_ENABLE_LEGACY=ON")
         run("cmake", "--install", build, "--prefix", hooks, expect="Rebuild InfiniOps")
         assert not hooks.exists()
         run("cmake", "--build", build, "-j3")

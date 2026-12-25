@@ -50,8 +50,9 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
             records.append((spec["functional_name"], case_id, "tensor_cases", body, "session", header))
         # Explicit dtype probes take precedence over synthesized variants.
         extra = (session_cases or {}).get(key, [])
-        derived = additional_cases(spec, (cases if standard else []) + extra)
-        for index, case in enumerate(extra + derived + (shared_cases or {}).get(key, [])):
+        shared = (shared_cases or {}).get(key, [])
+        derived = additional_cases(spec, (cases if standard else []) + extra, shared_cases=shared)
+        for index, case in enumerate(extra + derived + shared):
             case_id = key + '/' + case["name"]
             if case_id in contract_keys:
                 raise ValueError("duplicate derived suite case " + case_id)

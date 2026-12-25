@@ -267,5 +267,91 @@
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "typed_float16_fp32_scales_no_bias",
+      "c": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [-2.0, 14, 3, 5.0, -37, -37, -1.5, 1.0, 2.5, 2.25, -37, -37], "shape": [2, 4], "strides": [6, 1], "atol": 0, "dtype": "float16"},
+      "a": {"values": [1, 2, -1, 3, -2, 1, 0, 4], "shape": [2, 4], "dtype": "int8"},
+      "a_scale": {"values": [1, 99, 0.5], "shape": [2, 1], "strides": [2, 1]},
+      "b": {"values": [1, 0, 2, -1, 2, 1, 0, 1, -1, 3, 2, 0, 0, 1, -2, 2], "shape": [4, 4], "strides": [1, 4], "dtype": "int8"},
+      "b_scale": {"values": [0.5, 2, 1, 0.5], "shape": [4, 1]},
+      "bias": null,
+      "attributes": {}
+    },
+    {
+      "name": "typed_float16_fp32_scales_padded_bias",
+      "c": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [-1.0, 13, 5, 3.0, -37, -37, -1.0, 0.5, 5.5, -0.75, -37, -37], "shape": [2, 4], "strides": [6, 1], "atol": 0, "dtype": "float16"},
+      "a": {"values": [1, 2, -1, 3, -2, 1, 0, 4], "shape": [2, 4], "dtype": "int8"},
+      "a_scale": {"values": [1, 99, 0.5], "shape": [2, 1], "strides": [2, 1]},
+      "b": {"values": [1, 0, 2, -1, 2, 1, 0, 1, -1, 3, 2, 0, 0, 1, -2, 2], "shape": [4, 4], "strides": [1, 4], "dtype": "int8"},
+      "b_scale": {"values": [0.5, 2, 1, 0.5], "shape": [4, 1]},
+      "bias": {"values": [1, -1, 2, -2, 79, 79, 0.5, -0.5, 3, -3, 79, 79], "shape": [2, 4], "strides": [6, 1], "dtype": "float16"},
+      "attributes": {}
+    },
+    {
+      "name": "typed_bfloat16_fp32_scales_no_bias",
+      "c": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [-2.0, 14, 3, 5.0, -37, -37, -1.5, 1.0, 2.5, 2.25, -37, -37], "shape": [2, 4], "strides": [6, 1], "atol": 0, "dtype": "bfloat16"},
+      "a": {"values": [1, 2, -1, 3, -2, 1, 0, 4], "shape": [2, 4], "dtype": "int8"},
+      "a_scale": {"values": [1, 99, 0.5], "shape": [2, 1], "strides": [2, 1]},
+      "b": {"values": [1, 0, 2, -1, 2, 1, 0, 1, -1, 3, 2, 0, 0, 1, -2, 2], "shape": [4, 4], "strides": [1, 4], "dtype": "int8"},
+      "b_scale": {"values": [0.5, 2, 1, 0.5], "shape": [4, 1]},
+      "bias": null,
+      "attributes": {}
+    },
+    {
+      "name": "typed_bfloat16_fp32_scales_padded_bias",
+      "c": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [-1.0, 13, 5, 3.0, -37, -37, -1.0, 0.5, 5.5, -0.75, -37, -37], "shape": [2, 4], "strides": [6, 1], "atol": 0, "dtype": "bfloat16"},
+      "a": {"values": [1, 2, -1, 3, -2, 1, 0, 4], "shape": [2, 4], "dtype": "int8"},
+      "a_scale": {"values": [1, 99, 0.5], "shape": [2, 1], "strides": [2, 1]},
+      "b": {"values": [1, 0, 2, -1, 2, 1, 0, 1, -1, 3, 2, 0, 0, 1, -2, 2], "shape": [4, 4], "strides": [1, 4], "dtype": "int8"},
+      "b_scale": {"values": [0.5, 2, 1, 0.5], "shape": [4, 1]},
+      "bias": {"values": [1, -1, 2, -2, 79, 79, 0.5, -0.5, 3, -3, 79, 79], "shape": [2, 4], "strides": [6, 1], "dtype": "bfloat16"},
+      "attributes": {}
+    },
+    {
+      "name": "reject_dtype_float32_to_float16_scaled_gemm_without_bias",
+      "c": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "shape": [2, 4], "strides": [6, 1], "atol": 0, "dtype": "float16"},
+      "a": {"values": [1, 2, -1, 3, -2, 1, 0, 4], "shape": [2, 4], "dtype": "int8"},
+      "a_scale": {"values": [0.5, 99.0, 2.0], "shape": [2, 1], "strides": [2, 1], "dtype": "float16"},
+      "b": {"values": [1, 0, 2, -1, 2, 1, 0, 1, -1, 3, 2, 0, 0, 1, -2, 2], "shape": [4, 4], "strides": [1, 4], "dtype": "int8"},
+      "b_scale": {"values": [1.0, 0.5, 2.0, 0.25], "shape": [4, 1], "dtype": "float16"},
+      "bias": null,
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_dtype_float32_to_bfloat16_scaled_gemm_without_bias",
+      "c": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "shape": [2, 4], "strides": [6, 1], "atol": 0, "dtype": "bfloat16"},
+      "a": {"values": [1, 2, -1, 3, -2, 1, 0, 4], "shape": [2, 4], "dtype": "int8"},
+      "a_scale": {"values": [0.5, 99.0, 2.0], "shape": [2, 1], "strides": [2, 1], "dtype": "bfloat16"},
+      "b": {"values": [1, 0, 2, -1, 2, 1, 0, 1, -1, 3, 2, 0, 0, 1, -2, 2], "shape": [4, 4], "strides": [1, 4], "dtype": "int8"},
+      "b_scale": {"values": [1.0, 0.5, 2.0, 0.25], "shape": [4, 1], "dtype": "bfloat16"},
+      "bias": null,
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_dtype_float32_to_float16_scaled_gemm_with_padded_bias_and_output",
+      "c": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "shape": [2, 4], "strides": [6, 1], "atol": 0, "dtype": "float16"},
+      "a": {"values": [1, 2, -1, 3, -2, 1, 0, 4], "shape": [2, 4], "dtype": "int8"},
+      "a_scale": {"values": [0.5, 99.0, 2.0], "shape": [2, 1], "strides": [2, 1], "dtype": "float16"},
+      "b": {"values": [1, 0, 2, -1, 2, 1, 0, 1, -1, 3, 2, 0, 0, 1, -2, 2], "shape": [4, 4], "strides": [1, 4], "dtype": "int8"},
+      "b_scale": {"values": [1.0, 0.5, 2.0, 0.25], "shape": [4, 1], "dtype": "float16"},
+      "bias": {"values": [1.0, -1.0, 2.0, -2.0, 79.0, 79.0, 0.5, -0.5, 3.0, -3.0, 79.0, 79.0], "shape": [2, 4], "strides": [6, 1], "dtype": "float16"},
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_dtype_float32_to_bfloat16_scaled_gemm_with_padded_bias_and_output",
+      "c": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "shape": [2, 4], "strides": [6, 1], "atol": 0, "dtype": "bfloat16"},
+      "a": {"values": [1, 2, -1, 3, -2, 1, 0, 4], "shape": [2, 4], "dtype": "int8"},
+      "a_scale": {"values": [0.5, 99.0, 2.0], "shape": [2, 1], "strides": [2, 1], "dtype": "bfloat16"},
+      "b": {"values": [1, 0, 2, -1, 2, 1, 0, 1, -1, 3, 2, 0, 0, 1, -2, 2], "shape": [4, 4], "strides": [1, 4], "dtype": "int8"},
+      "b_scale": {"values": [1.0, 0.5, 2.0, 0.25], "shape": [4, 1], "dtype": "bfloat16"},
+      "bias": {"values": [1.0, -1.0, 2.0, -2.0, 79.0, 79.0, 0.5, -0.5, 3.0, -3.0, 79.0, 79.0], "shape": [2, 4], "strides": [6, 1], "dtype": "bfloat16"},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

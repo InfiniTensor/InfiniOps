@@ -1,7 +1,7 @@
 {
   "class": "HcBlockGate",
   "signature": "Tensor up, Tensor normed, Tensor inject_logits, size_t hidden_size, size_t hc_count, Tensor mixed_out, Tensor inject_out",
-  "contract": "infini.hc_block_gate",
+  "contract": "infini.grouped_sigmoid_mix",
   "arguments": {
     "up": "up",
     "normed": "normed",
@@ -11,6 +11,6 @@
   },
   "attributes": {
     "hidden_size": "hidden_size",
-    "hc_count": "hc_count"
+    "groups": "hc_count"
   }
 }

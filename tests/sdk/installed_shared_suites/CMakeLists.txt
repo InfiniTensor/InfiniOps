@@ -30,11 +30,11 @@ foreach(_name IN LISTS INFINIOPS_INSTALLED_SUITES)
   if(NOT _no_driver)
     message(FATAL_ERROR "Suite ${_name} requires the separate execution driver ${_driver}")
   endif()
-  # The original binary fixture format has no component and executes on CPU.
-  string(JSON _component ERROR_VARIABLE _no_component GET "${_suite_document}" component)
-  set(_device cpu)
-  if(NOT _no_component)
-    string(JSON _device GET "${_component}" device)
+  # The component describes the data format. Only an explicit standalone
+  # oracle can select a device for this consumer.
+  string(JSON _device ERROR_VARIABLE _no_oracle GET "${_suite_document}" oracle device)
+  if(_no_oracle)
+    message(FATAL_ERROR "Suite ${_name} requires the session test runner")
   endif()
   if(_device STREQUAL "nvidia")
     if(NOT INFINIOPS_INSTALLED_SUITE_NVIDIA)

@@ -1,7 +1,7 @@
 {
   "class": "PleHistoryUpdate",
   "signature": "Tensor history, Tensor ids, Tensor init_indices, Tensor final_indices, int64_t sequence",
-  "contract": "infini.ple_history_update",
+  "contract": "infini.update_sliding_window",
   "arguments": {
     "history": "history",
     "ids": "ids",

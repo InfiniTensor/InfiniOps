@@ -1,0 +1,28 @@
+{
+  "contract": "infini.masked_fill_rows@1:Ids.Live.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
+  "cases": [{"name": "route_width_2", "attributes": {"fill_value": 7}, "ids": {"dtype": "int32", "shape": [2, 2], "values": [-1, 1, 2, 3], "storage": "integer"}, "mask": {"dtype": "int8", "shape": [2], "values": [1, 0], "storage": "integer"}, "out": {"dtype": "int32", "shape": [2, 2], "values": [0, 0, 0, 0], "expected": [-1, 1, 7, 7], "storage": "integer"}}, {"name": "route_width_3", "attributes": {"fill_value": 7}, "ids": {"dtype": "int32", "shape": [2, 3], "values": [-1, 1, 2, 3, 4, 5], "storage": "integer"}, "mask": {"dtype": "int8", "shape": [2], "values": [1, 0], "storage": "integer"}, "out": {"dtype": "int32", "shape": [2, 3], "values": [0, 0, 0, 0, 0, 0], "expected": [-1, 1, 2, 7, 7, 7], "storage": "integer"}}],
+  "session_cases": [
+    {
+      "name": "int64_rows_and_large_sentinel",
+      "ids": {"shape": [2, 2], "dtype": "int64", "values": [8589934593, 4, 7, 8], "storage": "integer"},
+      "mask": {"shape": [2], "dtype": "int8", "values": [1, 0], "storage": "integer"},
+      "out": {"shape": [2, 2], "dtype": "int64", "values": [-37, -37, -37, -37], "expected": [8589934593, 4, 17179869184, 17179869184], "storage": "integer"},
+      "attributes": {"fill_value": 17179869184}
+    },
+    {
+      "name": "negative_fill_value",
+      "attributes": {"fill_value": -11},
+      "ids": {"dtype": "int32", "shape": [2, 3], "values": [-3, 4, 6, 5, -2, 7], "storage": "integer"},
+      "mask": {"dtype": "int8", "shape": [2], "values": [0, 1], "storage": "integer"},
+      "out": {"dtype": "int32", "shape": [2, 3], "values": [0, 0, 0, 0, 0, 0], "expected": [-11, -11, -11, 5, -2, 7], "storage": "integer"}
+    }
+  ]
+}

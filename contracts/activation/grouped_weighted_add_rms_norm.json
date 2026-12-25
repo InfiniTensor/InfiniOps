@@ -1,0 +1,14 @@
+{
+  "id": "infini.grouped_weighted_add_rms_norm",
+  "version": 1,
+  "overload": "Tensor.Block.Weight.Norm.out",
+  "signature": ["residual", "block_output", "injection_weight", "weight", {"write": "combined"}, {"write": "normed"}],
+  "attributes": [
+    {"name": "hidden_size", "type": "int64_t", "default": 0},
+    {"name": "groups", "type": "int64_t", "default": 0},
+    {"name": "eps", "type": "double", "default": 1e-06}
+  ],
+  "dtypes": ["float16", "bfloat16", "float32"],
+  "semantics": "Emit the updated residual and its groupwise RMS normalization. Use FP32 reductions over each group of H elements, applying the corresponding normalization weights.",
+  "limits": "Contiguous inputs with final widths G*H, H and G. Normalization weights [G*H]. Both outputs have the residual shape."
+}

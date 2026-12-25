@@ -1,7 +1,7 @@
 {
   "version": 1,
   "contract": {
-    "id": "infini.mamba_selective_scan",
+    "id": "infini.selective_scan",
     "version": 1,
     "overload": "Sequence.Parameters.InplaceState.out"
   },

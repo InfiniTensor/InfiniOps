@@ -24,5 +24,5 @@ to run the [convolution cases](../../../../suites/sequence/causal_conv1d.json) a
 [gating cases](../../../../suites/sequence/fused_gated_delta_net_gating.json), plus the
 [chunk](../../../../suites/sequence/chunk_gated_delta_rule.json) and
 [recurrent](../../../../suites/sequence/recurrent_gated_delta_rule.json) cases and the
-[Mamba scan cases](../../../../suites/sequence/mamba_selective_scan.json) through typed
+[Mamba scan cases](../../../../suites/sequence/selective_scan.json) through typed
 and legacy routes.

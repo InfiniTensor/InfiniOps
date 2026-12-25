@@ -82,5 +82,28 @@
         "eps": 0
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "typed_float16_residual_bfloat16_input_float32_sum",
+      "input": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, 1]},
+      "residual": {"shape": [1, 2], "dtype": "float16", "values": [0.5, -2.5]},
+      "weight": {"shape": [2], "dtype": "bfloat16", "values": [1, 1]},
+      "post_residual": null,
+      "out": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [1, -1]},
+      "residual_out": {"shape": [1, 2], "dtype": "float32", "values": [0, 0], "expected": [1.5, -1.5]},
+      "attributes": {"eps": 0}
+    },
+    {
+      "name": "reject_dtype_float32_to_float16_bf16_input_fp32_residual",
+      "input": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, 1]},
+      "residual": {"shape": [1, 2], "dtype": "float16", "values": [1.0, 1.0]},
+      "weight": {"shape": [2], "dtype": "bfloat16", "values": [1, 1]},
+      "post_residual": null,
+      "out": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 0]},
+      "residual_out": {"shape": [1, 2], "dtype": "float16", "values": [0.0, 0.0], "expected": [0.0, 0.0]},
+      "attributes": {"eps": 0},
+      "expect_reject": "contract"
+    }
   ]
 }

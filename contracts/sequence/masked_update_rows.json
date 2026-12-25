@@ -1,0 +1,10 @@
+{
+  "id": "infini.masked_update_rows",
+  "version": 1,
+  "overload": "Rows.Cache.out",
+  "signature": ["fresh", "mask", {"readwrite": "cache"}, {"write": "out"}],
+  "dtypes": ["float16", "bfloat16", "float32", "int8"],
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "For each nonzero mask entry update the corresponding cache row with fresh data. Return the resulting cache in out.",
+  "limits": "Flat contiguous rows with one int8 flag each. Fresh and cache are disjoint. Output may equal either buffer exactly."
+}

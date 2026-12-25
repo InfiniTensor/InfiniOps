@@ -14,6 +14,7 @@ import tempfile
 
 import assemble_providers
 import device_catalog
+import dtype_variants
 import generate_contracts as contracts
 import generate_suites as suites
 import generate_tuning_codec
@@ -94,12 +95,48 @@ def surface_digest(declarations):
     return hashlib.sha256(contracts.serialized(declarations).encode()).hexdigest()
 
 
-def compare_release(revision, *, stable_digest=None):
-    """Check historical wire compatibility or the stable public source surface.
+def project_fields(data, fields):
+    values = {fields.get(name, name): value for name, value in data.items()}
+    if len(values) != len(data):
+        raise ValueError("operator migration collides with an existing field")
+    return values
 
-    Only the historical baseline permits audited renames and consolidations.
-    A stable contract also protects its current C++ and functional names.
-    """
+
+def migrate_fixture(suite, migration):
+    """Translate audited names for comparison only. Preserve every archived value."""
+    for section in ("cases", "session_cases", "shared_cases"):
+        for i, case in enumerate(suite.get(section, [])):
+            row = project_fields(case, migration.get("tensors", {}))
+            if "attributes" in row or migration.get("constants"):
+                attrs = project_fields(row.get("attributes", {}), migration.get("attributes", {}))
+                for key, value in migration.get("constants", {}).items():
+                    if key in attrs:
+                        raise ValueError("fixed migration attribute conflicts with archived value")
+                    attrs[key] = value
+                row["attributes"] = attrs
+            suite[section][i] = row
+
+
+def check_dtype_correction(path, old, new, change):
+    """Only remove pinned, unreachable storage types from the existing declaration."""
+    removed = change["removed_dtypes"]
+    if (not isinstance(removed, list) or not removed or
+            not all(isinstance(dtype, str) and dtype in old["dtypes"] for dtype in removed) or
+            len(set(removed)) != len(removed)):
+        raise ValueError(f"invalid dtype removals: {path}")
+    retained = [dtype for dtype in old["dtypes"] if dtype not in removed]
+    expected = dict(old, dtypes=retained)
+    record = {"path": path.as_posix(), "target": path.as_posix(),
+              "before": [surface_digest(old)], "after": surface_digest(expected),
+              "removed_dtypes": removed}
+    if not retained or change != record or contracts.serialized(new) != contracts.serialized(expected):
+        raise ValueError(f"invalid dtype-only correction: {path}")
+
+
+def compare_release(revision, *, stable_digest=None, migrations=None):
+    """Check archived inputs. Public replacements require a separately pinned manifest."""
+    migrations = migrations or {}
+    bindings = {}
     stable = stable_digest is not None
     # Read data only. Never execute a previous revision's generators or build files.
     if not re.fullmatch("[0-9a-f]{40}", revision):
@@ -146,18 +183,56 @@ def compare_release(revision, *, stable_digest=None):
             old = json.loads(files.extractfile(entry).read())
             target = ROOT / path
             transition = None
+            migration = None
             if path.parts[0] == "contracts":
                 old = contracts.expand_rule(old)
                 released[entry.name] = old
+                name = contracts.contract_key(old)
+                if name in migrations:
+                    migration = migrations[name]
+                    if "removed_dtypes" in migration:
+                        if current.get(name) != target:
+                            raise ValueError(f"dtype correction cannot change identity or path: {path}")
+                        check_dtype_correction(path, old, contracts.read_contract(target), migration)
+                        # Keep strict suite and Legacy comparisons. No field or ID projection.
+                        relative = path.relative_to("contracts")
+                        moved[relative] = relative, None, None
+                        checked.add(path)
+                        continue
+                    target = ROOT / migration["target"]
+                    if (entry.name != migration["path"] or
+                            surface_digest(old) not in migration["before"] or
+                            target not in paths or name in current):
+                        raise ValueError(f"invalid source migration: {path}")
+                    replacement = contracts.read_contract(target)
+                    if surface_digest(replacement) != migration["after"]:
+                        raise ValueError(f"changed operator migration target: {target}")
+                    bindings[old["id"]] = (replacement["id"], migration)
+                    moved[path.relative_to("contracts")] = (
+                        target.relative_to(ROOT / "contracts"), None, migration)
+                    checked.add(path)
+                    continue
                 transition = transitions.get(fingerprint(old))
                 key = transition["target"] if transition else contracts.contract_key(old)
                 if key not in current:
                     raise ValueError(f"missing released contract: {key}")
                 target = current[key]
-                moved[path.relative_to("contracts")] = target.relative_to(ROOT / "contracts"), transition
+                moved[path.relative_to("contracts")] = target.relative_to(ROOT / "contracts"), transition, None
             elif path.parts[0] == "suites":
-                destination, transition = moved[path.relative_to("suites")]
+                destination, transition, migration = moved[path.relative_to("suites")]
                 target = ROOT / "suites" / destination
+            elif path.parts[:3] in (("legacy", "lm", "additions"), ("legacy", "lm", "mappings")):
+                binding = old.get("contract")
+                name = binding.get("id") if isinstance(binding, dict) else binding
+                if name in bindings:
+                    replacement, change = bindings[name]
+                    if isinstance(binding, dict):
+                        binding["id"] = replacement
+                    else:
+                        old["contract"] = replacement
+                        for key, field in (("arguments", "tensors"), ("attributes", "attributes")):
+                            old[key] = project_fields(old[key], change.get(field, {}))
+                        old["attributes"].update(change.get("constants", {}))
             new = contracts.read_json(target)
             if path == Path("legacy/lm/legacy-dispatch.json"):
                 if any(k not in new or new[k] != v for k, v in old.items()):
@@ -188,7 +263,11 @@ def compare_release(revision, *, stable_digest=None):
                     if old.get("generator") != new["generator"] and "generator" in old:
                         raise ValueError(f"released fixture generator changed: {path}")
                     new = suites.read_suite(target)
-                old = released_suite(old, new, spec, path)
+                original = dict(new, contract=contracts.contract_key(spec)) if migration else new
+                old = released_suite(old, original, spec, path)
+                if migration:
+                    migrate_fixture(old, migration)
+                    old["contract"] = new["contract"]
                 check_suite(old, new, path,
                             migrated=transition is not None and old["contract"] != new["contract"],
                             case_names=transition.get("case_names") if transition else None,
@@ -497,10 +576,55 @@ def registrations(catalog, routes=None):
         yield source, anchor, basis, sorted({key for _, key in entries})
 
 
+# A new semantic family is a catalog design decision. Individual operators
+# and backend packages are discovered from source, never enumerated here.
+PUBLIC_FAMILIES = frozenset({
+    "activation", "arithmetic", "attention", "conversion", "creation",
+    "indexing", "linear_algebra", "loss", "moe", "movement", "normalization",
+    "optimizer", "position", "quantization", "reduction", "sampling",
+    "sequence", "spatial",
+})
+
+
+def check_family_layout(names):
+    """Validate public paths without coupling the runtime to source layout."""
+    owners = {}
+    for name in names:
+        parts = name.split("/")
+        if len(parts) != 2 or parts[0] not in PUBLIC_FAMILIES:
+            raise ValueError(f"expected <semantic family>/<operator>, see docs/OPERATOR-FAMILIES.md: {name}")
+        family, op = parts
+        if op in owners:
+            raise ValueError(f"multiple public families for {op}: {owners[op]}, {family}")
+        owners[op] = family
+
+    for op, family in owners.items():
+        if op.endswith("_backward"):
+            forward = op[:-len("_backward")]
+            if forward in owners and owners[forward] != family:
+                raise ValueError(f"keep {op} with {forward} in {owners[forward]}")
+
+
+def check_dtype_fixtures(name, spec, suite):
+    """Require a fixture or probe for each storage type, excluding rejection tests.
+
+    Presence here does not certify a dtype combination on hardware. The
+    device runner independently reports actual qualification of each probe.
+    """
+    cases = suite["cases"] + suite.get("session_cases", [])
+    shared = suite.get("shared_cases", [])
+    derived = dtype_variants.additional_cases(spec, cases, shared_cases=shared)
+    observed = dtype_variants.fixture_dtypes(spec, cases + shared + derived)
+    missing = sorted(set(spec["dtypes"]) - observed)
+    if missing:
+        raise ValueError(f"missing positive fixture or dtype probe for {name}: {missing}")
+
+
 def check(output=None):
     paths = sorted((ROOT / "contracts").rglob("*.json"))
     catalog = {p.relative_to(ROOT / "contracts").with_suffix("").as_posix(): spec
                for p, spec in zip(paths, contracts.load_catalog(paths))}
+    check_family_layout(catalog)
     for path, (name, spec) in zip(paths, catalog.items()):
         declaration = contracts.read_json(path)
         if not ("signature" in declaration or "elementwise" in declaration):
@@ -523,6 +647,7 @@ def check(output=None):
         generate_tuning_codec.generate(spec)
         if suite.get("component") != suites.PORTABLE_CASES:
             raise ValueError(f"public suites must directly declare tensor_cases: {name}")
+        check_dtype_fixtures(name, spec, suite)
         normalized[name] = {k: v for k, v in suite.items() if k not in ("oracle", "external_driver")}
         rows.append((key, name, ",".join(spec["dtypes"]), len(suite["cases"]) + len(suite.get("session_cases", [])) + len(suite.get("shared_cases", [])),
                      suite["component"]["format"]))
@@ -568,13 +693,19 @@ def check(output=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", help="historical release with audited transitions")
-    parser.add_argument("--stable-baseline", nargs=2, metavar=("COMMIT", "SURFACE_SHA256"),
+    parser.add_argument("--stable-baseline", nargs=2, action="append", metavar=("COMMIT", "SURFACE_SHA256"),
                         help="stable release and digest of its expanded declarations")
+    parser.add_argument("--migrations-sha256", help="pin audited public replacements for release checks")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    migrations = {}
+    if args.migrations_sha256:
+        manifest = ROOT / "profiles/base/operator-migrations.json"
+        if hashlib.sha256(manifest.read_bytes()).hexdigest() != args.migrations_sha256:
+            raise ValueError("unexpected operator migration manifest")
+        migrations = contracts.read_json(manifest)
     if args.baseline:
-        print(f"protected_files={compare_release(args.baseline)}")
-    if args.stable_baseline is not None:
-        commit, digest = args.stable_baseline
-        print(f"stable_protected_files={compare_release(commit, stable_digest=digest)}")
+        print(f"protected_files={compare_release(args.baseline, migrations=migrations)}")
+    for commit, digest in args.stable_baseline or ():
+        print(f"stable_protected_files={compare_release(commit, stable_digest=digest, migrations=migrations)}")
     check(args.output)

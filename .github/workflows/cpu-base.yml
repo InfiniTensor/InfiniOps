@@ -25,9 +25,12 @@ jobs:
       - name: Check released contracts and shared fixtures
         run: |
           python3 -B ops/tools/check_operator_catalog.py \
+            --migrations-sha256 a7388deacd961e7e75fad426d1ad5bf99c58dfb2cb8aed44f3cf59b1fb97d66b \
             --baseline d54cefb13913a19218139134428b7704c70dd5b0 \
             --stable-baseline 7dba27f2775d535cecf949b664436176efa6ec34 \
-              e072c683e5a1c58bbecc9fb838b3c9f81b1dfe66c952fe52b6068e24a5893add
+              e072c683e5a1c58bbecc9fb838b3c9f81b1dfe66c952fe52b6068e24a5893add \
+            --stable-baseline 392251fa598d8a27d8a388aacb163e0a0e616bef \
+              a904a62e6ce00dc0ea1115921396ce623d5237362fd9a40e42d3e37d0a992c33
       - run: bash ops/tools/check_cpu_base.sh rt "$RUNNER_TEMP/ops-base"
       - name: Verify installed tuning with an external operator
         env:

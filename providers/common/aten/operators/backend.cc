@@ -1,4 +1,5 @@
 #include "kernel.h"
+#include <infini/rt/extensions.h>
 #include "../tensor_view.h"
 #include <c10/core/impl/VirtualGuardImpl.h>
 #include <c10/util/SmallVector.h>
@@ -18,13 +19,41 @@ static c10::DeviceType torch_device() {
   }
 }
 
+#ifdef INFINIOPS_ATEN_HIP_STREAM
+bool owns_hip_stream(void *stream, c10::DeviceIndex index);
+#endif
+
 Support check_context(const Context &ctx) {
-  if (ctx.device.type() != backend() || ctx.stream)
-    return Support::No("ATen operators require the configured backend and its current stream");
+  if (ctx.device.type() != backend())
+    return Support::No("ATen operators require the configured backend");
   if (backend() != Device::Type::kCpu) {
     if (!c10::impl::hasDeviceGuardImpl(torch_device()) ||
         c10::impl::VirtualGuardImpl(torch_device()).getDevice().index() != ctx.device.index())
       return Support::No("ATen operators require the active device");
+  }
+  if (ctx.stream) {
+    namespace runtime = infini::rt::runtime;
+    if (backend() == Device::Type::kCpu || rt::runtime_device_type() != backend())
+      return Support::No("external streams require the active InfiniRT accelerator");
+#ifdef INFINIOPS_ATEN_HIP_STREAM
+    // The DTK CUDA compatibility driver can lack a usable stream context
+    // query. Validate the borrowed HIP handle directly in that build.
+    if (!owns_hip_stream(ctx.stream, ctx.device.index()))
+      return Support::No("incompatible HIP stream or device");
+#else
+    const auto stream = static_cast<runtime::Stream>(ctx.stream);
+    const auto owner = runtime::CurrentGraphContext(stream);
+    if (!owner.valid() || owner.device != ctx.device)
+      return Support::No("incompatible InfiniRT stream or context");
+    // Some SDKs can identify only the current context. On those platforms
+    // the caller must guarantee ownership of the borrowed native stream.
+    if (owner.scope == runtime::GraphContext::Scope::Current &&
+        runtime::GetExtensionCapabilities().stream_id) {
+      unsigned long long id{};
+      if (runtime::StreamGetId(stream, &id) != runtime::kSuccess)
+        return Support::No("invalid InfiniRT stream handle");
+    }
+#endif
   }
   return Support::Yes();
 }

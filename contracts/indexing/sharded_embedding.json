@@ -1,0 +1,13 @@
+{
+  "id": "infini.sharded_embedding",
+  "version": 1,
+  "overload": "Ids.TensorList.out",
+  "signature": ["ids", {"read": "shards", "list": true}, {"write": "out"}],
+  "attributes": [
+    {"name": "rows_per_shard", "type": "int64_t", "default": 0},
+    {"name": "first_shard", "type": "int64_t", "default": 0}
+  ],
+  "dtypes": ["float16", "bfloat16", "float32", "int64"],
+  "semantics": "Gather embedding rows from consecutive equally sized local shards. Negative IDs and rows outside the resident range contribute zeros. Concatenate the head vectors.",
+  "limits": "Contiguous I64 IDs [T,H], nonempty list of shards [R,D], output [T,H*D]. Keep backing tables alive through graph replay."
+}

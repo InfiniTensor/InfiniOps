@@ -18,7 +18,7 @@ set(_inputs)
 set(_specs moe/moe_fused_dense quantization/per_channel_quant_i8 quantization/i8_gemm)
 if(INFINIOPS_METAX_TEST_STATE)
   list(APPEND _specs sequence/causal_conv1d sequence/fused_gated_delta_net_gating
-    sequence/chunk_gated_delta_rule sequence/recurrent_gated_delta_rule sequence/mamba_selective_scan)
+    sequence/chunk_gated_delta_rule sequence/recurrent_gated_delta_rule sequence/selective_scan)
   list(APPEND _case_options --state)
 endif()
 if(INFINIOPS_METAX_TEST_VISION)

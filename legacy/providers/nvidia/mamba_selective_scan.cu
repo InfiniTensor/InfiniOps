@@ -1,6 +1,6 @@
 #include "../../common/direct_registration.h"
 
-#include "../../../providers/nvidia/cuda/mamba_selective_scan/submission.h"
+#include "../../../providers/nvidia/cuda/selective_scan/submission.h"
 
 #include <cstring>
 
@@ -31,7 +31,7 @@ public:
   void operator()(Tensor out, Tensor x, Tensor dt, Tensor b, Tensor c, Tensor a_log,
                   Tensor d, Tensor gate, Tensor dt_bias, Tensor state) const override {
     const std::array<Tensor, 10> tensors{out, x, dt, b, c, a_log, d, gate, dt_bias, state};
-    nvidia_mamba::Buffers buffers{};
+    nvidia_selective_scan::Buffers buffers{};
     for (std::size_t i = 0; i < tensors.size(); ++i) {
       const auto &t = tensors[i];
       const auto &cached = prepared_[i];
@@ -40,11 +40,11 @@ public:
         throw std::invalid_argument("MambaSelectiveScan metadata changed or nonempty storage is null");
       buffers[i] = t.data();
     }
-    nvidia_mamba::submit(static_cast<cudaStream_t>(stream_), dtype_, a_log.dtype(), submission_layout_, buffers);
+    nvidia_selective_scan::submit(static_cast<cudaStream_t>(stream_), dtype_, a_log.dtype(), submission_layout_, buffers);
   }
 
 private:
-  nvidia_mamba::MambaScanLayout submission_layout_;
+  nvidia_selective_scan::ScanLayout submission_layout_;
   std::array<Tensor, 10> prepared_;
 };
 } // namespace

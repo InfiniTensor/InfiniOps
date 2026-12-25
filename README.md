@@ -6,6 +6,8 @@ Use the [operator guide](docs/ADDING-OPERATORS.md) to add a definition,
 implementation and shared tensor suite. See [operator families](docs/OPERATOR-FAMILIES.md)
 for related APIs and [online tuning](docs/EXPERIMENTAL-TUNING.md) for candidate
 selection. Keep compatibility bindings in the optional `legacy/` tree.
+See the [migration guide](docs/OPERATOR-MIGRATIONS.md) for renamed contracts,
+argument changes and stream ownership.
 
 For the optional [ATen operator package](docs/ATEN-OPERATORS.md), use the
 generated C++ API and benchmark individual calls with device synchronization.

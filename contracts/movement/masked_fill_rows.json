@@ -1,0 +1,11 @@
+{
+  "id": "infini.masked_fill_rows",
+  "version": 1,
+  "overload": "Ids.Live.out",
+  "signature": ["ids", "mask", {"write": "out"}],
+  "attributes": [{"name": "fill_value", "type": "int64_t", "default": 0}],
+  "dtypes": ["int32", "int64", "int8"],
+  "output_aliasing": "disjoint_or_exact_input",
+  "semantics": "Copy rows of ids when mask is nonzero, otherwise fill each element of the row with fill_value. Negative fill values are allowed.",
+  "limits": "Contiguous signed rank-two ids and one int8 flag per row. Output may alias ids exactly."
+}

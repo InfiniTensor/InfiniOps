@@ -150,7 +150,7 @@ def generate(output, state=False, vision=False, resize=False, mrope=False):
     if state:
         operators.extend(("sequence/causal_conv1d", "sequence/fused_gated_delta_net_gating",
                           "sequence/chunk_gated_delta_rule", "sequence/recurrent_gated_delta_rule",
-                          "sequence/mamba_selective_scan"))
+                          "sequence/selective_scan"))
     if vision:
         operators.append("normalization/layer_norm")
     if resize:
@@ -190,7 +190,10 @@ def generate(output, state=False, vision=False, resize=False, mrope=False):
                             tensor["dtype"] = dtype
                     cases.append(converted)
         cls = spec["cpp_name"]
-        mapping = "UpsampleBilinear2dToResizeBilinear2d" if cls == "ResizeBilinear2d" else cls
+        mapping = {
+            "ResizeBilinear2d": "UpsampleBilinear2dToResizeBilinear2d",
+            "SelectiveScan": "MambaSelectiveScanToSelectiveScan",
+        }.get(cls, cls)
         bindings = ", ".join(("" if t.get("optional") else "*") + f"views[{i}]"
                              for i, t in enumerate(spec["tensors"]))
         for case in cases:

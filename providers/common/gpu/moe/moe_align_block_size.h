@@ -1,5 +1,5 @@
 #pragma once
-#include "../sequence/device.h"
+#include "../routed_kernel.h"
 #include <infini/ops/contracts/moe_align_block_size.h>
 
 namespace {

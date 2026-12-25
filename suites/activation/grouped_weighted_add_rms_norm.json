@@ -1,0 +1,50 @@
+{
+  "contract": "infini.grouped_weighted_add_rms_norm@1:Tensor.Block.Weight.Norm.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "combined_and_normalized",
+      "residual": {"shape": [1, 4], "dtype": "float32", "values": [0, 2, 6, 2]},
+      "block_output": {"shape": [1, 2], "dtype": "float32", "values": [1, -1]},
+      "injection_weight": {"shape": [1, 2], "dtype": "float32", "values": [1, -2]},
+      "weight": {"shape": [4], "dtype": "float32", "values": [2, -1, 1, 2]},
+      "combined": {"shape": [1, 4], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [1, 1, 4, 4]},
+      "normed": {"shape": [1, 4], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [2, -1, 1, 2]},
+      "attributes": {"hidden_size": 2, "groups": 2, "eps": 0}
+    },
+    {
+      "name": "packed_residual",
+      "residual": {"shape": [1, 1024], "dtype": "bfloat16", "values": {"count": 1024, "fill": 1, "updates": []}},
+      "block_output": {"shape": [1, 1024], "dtype": "bfloat16", "values": {"count": 1024, "fill": 1, "updates": []}},
+      "injection_weight": {"shape": [1, 1], "dtype": "bfloat16", "values": [1]},
+      "weight": {"shape": [1024], "dtype": "bfloat16", "values": {"count": 1024, "fill": 3, "updates": []}},
+      "combined": {"shape": [1, 1024], "dtype": "bfloat16", "values": {"count": 1024, "fill": 0, "updates": []}, "expected": {"count": 1024, "fill": 2, "updates": []}},
+      "normed": {"shape": [1, 1024], "dtype": "bfloat16", "values": {"count": 1024, "fill": 0, "updates": []}, "expected": {"count": 1024, "fill": 3, "updates": []}},
+      "attributes": {"groups": 1, "hidden_size": 1024, "eps": 0}
+    }
+  ],
+  "shared_cases": [
+    {
+      "name": "typed_float16_signed_groups",
+      "residual": {"shape": [1, 4], "dtype": "float16", "values": [2, 4, -2, 2]},
+      "block_output": {"shape": [1, 2], "dtype": "float16", "values": [1, -1]},
+      "injection_weight": {"shape": [1, 2], "dtype": "float16", "values": [1, -2]},
+      "weight": {"shape": [4], "dtype": "float16", "values": [2, -1, 1, 2]},
+      "combined": {"shape": [1, 4], "dtype": "float16", "values": [-5, -5, -5, -5], "expected": [3, 3, -4, 4]},
+      "normed": {"shape": [1, 4], "dtype": "float16", "values": [-5, -5, -5, -5], "expected": [2, -1, -1, 2]},
+      "attributes": {"hidden_size": 2, "groups": 2, "eps": 0}
+    },
+    {
+      "name": "reject_dtype_float32_to_float16_combined_and_normalized",
+      "residual": {"shape": [1, 4], "dtype": "float16", "values": [0.0, 2.0, 6.0, 2.0]},
+      "block_output": {"shape": [1, 2], "dtype": "float32", "values": [1, -1]},
+      "injection_weight": {"shape": [1, 2], "dtype": "float32", "values": [1, -2]},
+      "weight": {"shape": [4], "dtype": "float16", "values": [2.0, -1.0, 1.0, 2.0]},
+      "combined": {"shape": [1, 4], "dtype": "float16", "values": [-5.0, -5.0, -5.0, -5.0], "expected": [-5.0, -5.0, -5.0, -5.0]},
+      "normed": {"shape": [1, 4], "dtype": "float16", "values": [-5.0, -5.0, -5.0, -5.0], "expected": [-5.0, -5.0, -5.0, -5.0]},
+      "attributes": {"hidden_size": 2, "groups": 2, "eps": 0},
+      "expect_reject": "contract"
+    }
+  ]
+}

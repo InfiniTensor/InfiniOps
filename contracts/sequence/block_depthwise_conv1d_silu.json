@@ -1,0 +1,10 @@
+{
+  "id": "infini.block_depthwise_conv1d_silu",
+  "version": 1,
+  "overload": "Block.State.out",
+  "signature": ["input", "state", "indices", "weight", "valid", "right_weight", {"write": "out"}],
+  "attributes": [{"name": "block_size", "type": "int64_t", "default": 0}],
+  "dtypes": ["float16", "bfloat16", "int32", "int64", "int8"],
+  "semantics": "Apply per-channel cross-correlation with left taps ending at the current row and right taps starting at the following row, then SiLU. Read prior rows from the selected history slot and zero-pad after each block. Masked rows contribute zero. Invalid output rows or slots yield zero. State is read-only.",
+  "limits": "Input and output [tokens,C] share dtype with weight [C,1,L], right_weight [C,1,R] and state [slots,C,L-1]. L and R are positive. One signed slot index per block and one int8 flag per row. Block size divides tokens."
+}

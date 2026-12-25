@@ -80,10 +80,11 @@ def projector(cls, spec, op, fields):
     tensors = op["arguments"]
     attrs = op["attributes"]
     config = op.get("config_attributes", {})
+    constants = {k: v for k, v in attrs.items() if type(v) is int}
     if (set(tensors) != {x["name"] for x in spec["tensors"]} or
             set(attrs).intersection(config) or
             set(attrs).union(config) != {x["name"] for x in spec["attributes"]} or
-            (set(tensors.values()).union(attrs.values()) - {None}) != set(fields)):
+            (set(tensors.values()).union(v for k, v in attrs.items() if k not in constants) - {None}) != set(fields)):
         raise ValueError(f"incomplete typed projection for {cls}")
     expr = {k: f"std::get<{i}>(v)" for i, k in enumerate(fields)}
     args = []
@@ -96,7 +97,12 @@ def projector(cls, spec, op, fields):
     consumers = set()
     for field in spec["attributes"]:
         key = field["name"]
-        if key in config:
+        if key in constants:
+            n = constants[key]
+            if field["type"] != "int64_t" or not -(1 << 63) < n < (1 << 63):
+                raise ValueError(f"invalid fixed attribute for {cls}.{key}")
+            value = f"int64_t{{{n}}}"
+        elif key in config:
             if not re.fullmatch(r"\w+::\w+", config[key]):
                 raise ValueError(f"invalid configuration accessor for {cls}")
             consumers.add(config[key].split("::")[0])

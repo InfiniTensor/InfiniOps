@@ -365,9 +365,9 @@ int main() {
         throw std::runtime_error("KV write metadata ownership, storage, alias or device qualification failed");
     }
 #endif
-#if __has_include(<infini/ops/contracts/deepseek_moe.h>)
+#if __has_include(<infini/ops/contracts/routed_swiglu_moe.h>)
     {
-      using C = contracts::DeepseekMoe;
+      using C = contracts::RoutedSwigluMoe;
       static_assert(std::is_empty_v<C::Attrs>, "redundant expert counts leaked into modern attributes");
       uint16_t hidden[32]{}, output[16]{}, matrices[64]{};
       int32_t ids[4]{};
@@ -378,7 +378,7 @@ int main() {
           view(weights, {2, 2}), {matrix, matrix}, {matrix, matrix}, {matrix, matrix}};
       const Context context(cpu);
       const auto valid = [&](const C::Args &a) { return static_cast<bool>(C::validate(context, a, {}, true)); };
-      const auto native = compat::DeepseekMoeCanonicalMapping::arguments(args, {});
+      const auto native = compat::DeepseekMoeToRoutedSwigluMoeCanonicalMapping::arguments(args, {});
       static_assert(std::is_same_v<std::tuple_element_t<7, std::remove_cv_t<decltype(native)>>, std::size_t>);
       if (std::get<7>(native) != 8 || std::get<8>(native) != 2 || !valid(args) ||
           !valid({args.hidden, args.hidden, args.ids, args.weights, args.gate, args.up, args.down}) ||
@@ -451,9 +451,9 @@ int main() {
         throw std::runtime_error("delta gate attributes, multi-output alias or device validation failed");
     }
 #endif
-#if __has_include(<infini/ops/contracts/mamba_selective_scan.h>)
+#if __has_include(<infini/ops/contracts/selective_scan.h>)
     {
-      using Scan = contracts::MambaSelectiveScan;
+      using Scan = contracts::SelectiveScan;
       float x[4]{}, dt[4]{}, b[4]{}, c[4]{}, a[4]{}, d[2]{}, gate[4]{}, bias[2]{},
           out_scan[4]{}, state[8]{};
       const Scan::Args args{view(out_scan, {1, 2, 2}), view(x, {1, 2, 2}),

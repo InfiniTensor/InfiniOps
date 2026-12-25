@@ -1,0 +1,33 @@
+{
+  "contract": "infini.grouped_dot_rms_gate@1:Key.Value.Hidden.Norm.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "two_gates",
+      "key": {"shape": [1, 4], "dtype": "bfloat16", "values": [1, 1, 1, -1]},
+      "value": {"shape": [1, 2], "dtype": "bfloat16", "values": [2, -2]},
+      "hidden": {"shape": [1, 4], "dtype": "bfloat16", "values": [1, -1, 1, 1]},
+      "norm_key_w": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "norm_query_w": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "norm_conv_w": {"shape": [4], "dtype": "bfloat16", "values": [1, 0, 0, -1]},
+      "gated": {"shape": [1, 4], "dtype": "bfloat16", "values": [-5, -5, -5, -5], "expected": [1, -1, 1, -1]},
+      "normed": {"shape": [1, 4], "dtype": "bfloat16", "values": [-5, -5, -5, -5], "expected": [2, -1, 1, 0]},
+      "attributes": {"eps": 1e-06}
+    }
+  ],
+  "session_cases": [
+    {
+      "name": "opposing_fp16_gates_and_pitched_values",
+      "key": {"shape": [1, 8], "dtype": "float16", "values": [1, 1, 1, 1, 1, 1, 1, 1]},
+      "value": {"shape": [1, 4], "dtype": "float16", "values": [2, -2, 2, -2], "strides": [8, 1]},
+      "hidden": {"shape": [1, 8], "dtype": "float16", "values": [1, 1, 1, -1, -1, -1, -1, 1]},
+      "norm_key_w": {"shape": [8], "dtype": "float16", "values": [0, 0, 0, 0, 0, 0, 0, 0]},
+      "norm_query_w": {"shape": [8], "dtype": "float16", "values": [0, 0, 0, 0, 0, 0, 0, 0]},
+      "norm_conv_w": {"shape": [8], "dtype": "float16", "values": [0, 1, -1, 0, 0, 1, -1, 0]},
+      "gated": {"shape": [1, 8], "dtype": "float16", "values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [1.4619140625, -1.4619140625, 1.4619140625, -1.4619140625, 0.5380859375, -0.5380859375, 0.5380859375, -0.5380859375], "atol": 0},
+      "normed": {"shape": [1, 8], "dtype": "float16", "values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [1, -2, 0, -1, 1, -2, 0, -1], "atol": 0},
+      "attributes": {"eps": 0}
+    }
+  ]
+}

@@ -1,11 +1,11 @@
 {
   "class": "CloverLiveMask",
   "signature": "Tensor ids, Tensor previous, int64_t mask_id, bool refresh, Tensor live",
-  "contract": "infini.clover_live_mask",
+  "contract": "infini.update_id_mask",
   "arguments": {
     "ids": "ids",
     "previous": "previous",
-    "live": "live"
+    "mask": "live"
   },
   "attributes": {
     "mask_id": "mask_id",
