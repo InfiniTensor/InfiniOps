@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -16,7 +17,19 @@ namespace {
 using Json = nlohmann::json;
 
 constexpr int kTuningCacheVersion = 1;
-constexpr char kDefaultTuningPath[] = "tuning.json";
+
+std::string DefaultTuningPath() {
+#if defined(_WIN32)
+  const char* base = std::getenv("LOCALAPPDATA");
+  if (base && *base) return std::string{base} + "\\infini_ops\\tuning.json";
+#else
+  const char* xdg = std::getenv("XDG_CACHE_HOME");
+  if (xdg && *xdg) return std::string{xdg} + "/infini_ops/tuning.json";
+  const char* home = std::getenv("HOME");
+  if (home && *home) return std::string{home} + "/.cache/infini_ops/tuning.json";
+#endif
+  return "tuning.json";
+}
 
 bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
   return value.size() == expected.size() &&
@@ -129,7 +142,7 @@ void TuningManager::InitializeFromEnvironment() {
   repeat_count_ = EnvInt("INFINI_OPS_TUNING_REPEAT", kDefaultRepeatCount);
 
   const char* path = std::getenv("INFINI_OPS_TUNING_PATH");
-  LoadTuningCache(path && *path ? path : kDefaultTuningPath);
+  LoadTuningCache(path && *path ? std::string{path} : DefaultTuningPath());
 }
 
 void TuningManager::LoadTuningCache(const std::string& json_path) {
@@ -212,6 +225,11 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
 }
 
 void TuningManager::FlushToDiskLocked() const {
+  const auto parent = std::filesystem::path(json_path_).parent_path();
+  if (!parent.empty()) {
+    std::error_code ignored;
+    std::filesystem::create_directories(parent, ignored);
+  }
   std::ofstream out(json_path_, std::ios::trunc);
   if (!out.is_open()) {
     std::cerr << "[TuningManager] Warning: cannot write tuning cache to "
