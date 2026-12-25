@@ -653,7 +653,15 @@ class Operator : public OperatorBase {
   }
 
   static Config ImplicitConfig(Device::Type dev_type) {
-    if (TuningManager::Instance().IsEnabled()) return Config{};
+    if (TuningManager::Instance().IsEnabled()) {
+      // Automatic-default operators keep their metadata-driven selection
+      // semantics while tuning is enabled; an empty Config would send them
+      // through online tuning and pin a recorded implementation instead.
+      if constexpr (detail::AutomaticDefault<Key>::value) {
+        return Config::Automatic();
+      }
+      return Config{};
+    }
     return DefaultConfig(dev_type);
   }
 
