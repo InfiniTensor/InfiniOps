@@ -2,11 +2,9 @@
 #define INFINI_OPS_ASCEND_COPY_KERNEL_H_
 
 #include "acl/acl.h"
-#include "aclnn/aclnn_base.h"
-#include "aclnn_copy.h"
 #include "base/copy.h"
 #include "native/ascend/common.h"
-#include "native/ascend/workspace_pool_.h"
+#include "native/ascend/ops/copy/strided_copy.h"
 #include "operator.h"
 
 namespace infini::ops {
@@ -29,15 +27,7 @@ class Operator<Copy, Device::Type::kAscend> : public Copy {
     auto t_in = in_cache_.get(const_cast<void*>(src.data()));
     auto t_out = out_cache_.get(out.data());
 
-    // InplaceCopy executors are consumed by CANN even after marking them
-    // repeatable. Reusing the pointer causes a double-free or use-after-free
-    // on a later model layer, so acquire an executor for every invocation.
-    aclOpExecutor* executor = nullptr;
-    uint64_t workspace_size = 0;
-    aclnnInplaceCopyGetWorkspaceSize(t_out, t_in, &workspace_size, &executor);
-
-    auto& arena = ascend::GetWorkspacePool().Ensure(stream, workspace_size);
-    aclnnInplaceCopy(arena.buf, workspace_size, executor, stream);
+    ascend::CopyStrided(t_out, t_in, stream);
   }
 
  private:

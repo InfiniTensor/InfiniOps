@@ -12,6 +12,11 @@
 #endif
 
 namespace infini::ops {
+#ifdef INFINI_OPS_ASCEND_OPTIMIZED
+namespace ascend310p {
+bool BuildingGraph();
+}
+#endif
 
 template <Device::Type kDev>
 Operator<ScaledDotProductAttention, kDev, 1>::Operator(
@@ -54,6 +59,25 @@ void Operator<ScaledDotProductAttention, kDev, 1>::operator()(
         attn_mask_strides_, attn_mask_type_, device_index_));
   }
 
+#ifdef INFINI_OPS_ASCEND_OPTIMIZED
+  // Unfused SDPA for dense, single-head batches on Ascend. Keep the
+  // score and probability rounding boundaries of the FP16 math backend.
+  if constexpr (kDev == Device::Type::kAscend) {
+    if (ascend310p::BuildingGraph() && at_query.dim() == 3 && at_key.dim() == 3 && at_value.dim() == 3 &&
+        at_query.size(0) == at_key.size(0) &&
+        at_query.size(0) == at_value.size(0) && at_query.size(-1) > 0 &&
+        at_query.scalar_type() == at::kHalf && !is_causal && !enable_gqa &&
+        dropout_p == 0.0 && at_attn_mask &&
+        at_attn_mask->scalar_type() == at::kHalf && scale) {
+      auto scores = at::empty({at_query.size(0), at_query.size(1),
+                               at_key.size(1)}, at_query.options());
+      at::baddbmm_out(scores, scores, at_query, at_key.transpose(1, 2), 0, 1);
+      auto probs = at::softmax(scores * *scale + *at_attn_mask, -1);
+      at::baddbmm_out(at_out, at_out, probs, at_value, 0, 1);
+      return;
+    }
+  }
+#endif
   c10::optional<double> at_scale;
   if (scale.has_value()) {
     at_scale = *scale;

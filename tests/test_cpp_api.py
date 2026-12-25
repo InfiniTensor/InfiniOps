@@ -48,6 +48,52 @@ def test_cpp_operator_call_trace_is_json(tmp_path):
     ]
 
 
+def test_cpp_constant_pad(tmp_path):
+    header = _install_prefix() / "include/infini/operator_call_instantiations.h"
+    if 'include "base/pad.h"' not in header.read_text():
+        pytest.skip("Pad was excluded from the installed SDK")
+    source = r"""
+    #include <infini/ops.h>
+    #include <cassert>
+    using namespace infini::ops;
+
+    int main() {
+      const Device cpu{Device::Type::kCpu, 0};
+      float x[] = {1, 2, 3, 4};
+      float y[20]{};
+      Tensor input{x, Tensor::Shape{2, 2}, DataType::kFloat32, cpu};
+      Tensor output{y, Tensor::Shape{4, 5}, DataType::kFloat32, cpu};
+      const std::vector<int64_t> pad{1, 2, 2, 0};
+      const std::string mode{"constant"};
+      const auto config = Pad::DefaultConfig(cpu.type());
+      for (auto value : {std::optional<double>{}, std::optional<double>{-1.25}}) {
+        assert(Pad::CanMake(config, input, pad, mode, value, output));
+        Pad::Call(Handle{}, config, input, pad, mode, value, output);
+        for (int i = 0; i < 20; ++i) {
+          const int row = i / 5 - 2, col = i % 5 - 1;
+          const bool inside = row >= 0 && col >= 0 && col < 2;
+          assert(y[i] == (inside ? x[row * 2 + col] : value.value_or(0)));
+        }
+      }
+      const std::optional<double> fill{0};
+      assert(!Pad::CanMake(config, input, pad, mode, fill, input));
+      Tensor strided{y, Tensor::Shape{4, 5}, DataType::kFloat32, cpu, {1, 4}};
+      assert(!Pad::CanMake(config, input, pad, mode, fill, strided));
+      Tensor empty{x, Tensor::Shape{0, 2}, DataType::kFloat32, cpu};
+      const std::vector<int64_t> border{1, 2, 2, 2};
+      assert(Pad::CanMake(config, empty, border, mode, fill, output));
+      Pad::Call(Handle{}, config, empty, border, mode, fill, output);
+      for (float element : y) assert(element == 0);
+      Tensor alias{y + 1, Tensor::Shape{2, 2}, DataType::kFloat32, cpu};
+      assert(!Pad::CanMake(config, alias, pad, mode, fill, output));
+      assert(!Pad::CanMake(config, input, pad, std::string{"reflect"}, fill, output));
+      assert(!Pad::CanMake(config, input, std::vector<int64_t>{-1, 4, 2, 0},
+                           mode, fill, output));
+    }
+    """
+    _run([str(_compile_cpp(tmp_path, "constant_pad", source))])
+
+
 def test_cpp_returning_call_smoke(tmp_path):
     binary = _compile_cpp(tmp_path, "add_return_smoke", _ADD_RETURN_SMOKE_SOURCE)
     _run([str(binary)])
