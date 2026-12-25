@@ -1,0 +1,101 @@
+#include "../gpu/vision.h"
+#include <bang.h>
+#include <cnrt.h>
+#include <stdexcept>
+
+namespace torch_mlu { cnrtQueue_t getCurMLUStream(int8_t); }
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+using BF = __bang_bfloat16;
+constexpr int tile = 64, height = 128, count = tile * height;
+
+__mlu_func__ void round_value(float *x, BF *tmp, int n) {
+  __bang_float2bfloat16_rn(tmp, x, n);
+  __bang_bfloat162float(x, tmp, n);
+}
+
+// Retain the framework's BF16 intermediates for QuickGELU, including
+// sigmoid_backward and the second gradient path before their addition.
+template<bool Reverse>
+__mlu_global__ void quick(const BF *input, const BF *aux, BF *out, BF *other,
+                         int rows, int width) {
+  __nram__ BF buf[count];
+  __nram__ float x[count], s[count], u[count], v[count], b[tile], sum[tile];
+  const int c = taskId * tile;
+  if constexpr (Reverse) {
+    __bang_write_value(b, tile, 0.f);
+  } else {
+    __memcpy(buf, aux+c, tile*sizeof(BF), GDRAM2NRAM);
+    __bang_bfloat162float(b, buf, tile);
+  }
+  for (int i = 0; i < rows; i += height) {
+    const int r = rows-i < height ? rows-i : height, n = r * tile;
+    const int start = i * width + c;
+    __memcpy(buf, input+start, tile*sizeof(BF), GDRAM2NRAM,
+             tile*sizeof(BF), width*sizeof(BF), r-1);
+    __bang_bfloat162float(x, buf, n);
+    if constexpr (!Reverse) {
+      __bang_cycle_add(x, x, b, n, tile);
+      round_value(x, buf, n);
+      if (other) __memcpy(other+start, buf, tile*sizeof(BF), NRAM2GDRAM,
+                          width*sizeof(BF), tile*sizeof(BF), r-1);
+    }
+    __bang_mul_scalar(s, x, -1.702f, n);
+    round_value(s, buf, n);
+    __bang_exp(s, s, n);
+    __bang_add_scalar(s, s, 1.f, n);
+    __bang_div(s, 1.f, s, n);
+    round_value(s, buf, n);
+    if constexpr (Reverse) {
+      __memcpy(buf, aux+start, tile*sizeof(BF), GDRAM2NRAM,
+               tile*sizeof(BF), width*sizeof(BF), r-1);
+      __bang_bfloat162float(u, buf, n);
+      __bang_mul(x, x, u, n);
+      round_value(x, buf, n);
+      __bang_mul(u, u, s, n);
+      round_value(u, buf, n);
+      __bang_mul_scalar(v, s, -1.f, n);
+      __bang_add_scalar(v, v, 1.f, n);
+      __bang_mul(x, x, s, n);
+      __bang_mul(x, x, v, n);
+      round_value(x, buf, n);
+      __bang_mul_scalar(x, x, 1.702f, n);
+      round_value(x, buf, n);
+      __bang_add(x, x, u, n);
+    } else {
+      __bang_mul(x, x, s, n);
+    }
+    __bang_float2bfloat16_rn(buf, x, n);
+    __memcpy(out+start, buf, tile*sizeof(BF), NRAM2GDRAM,
+             width*sizeof(BF), tile*sizeof(BF), r-1);
+    if (Reverse && other) {
+      __bang_bfloat162float(x, buf, n);
+      __bang_sumpool(sum, x, tile, r, 1, r, 1);
+      __bang_add(b, b, sum, tile);
+    }
+  }
+  if (Reverse && other) {
+    __bang_float2bfloat16_rn(buf, b, tile);
+    __memcpy(other+c, buf, tile*sizeof(BF), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void bias_activation(const void *x, const void *bias, void *y, void *pre, int rows, int width, int) {
+  auto queue = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{unsigned(width/tile), 1, 1};
+  quick<false><<<grid, cnrtFuncTypeBlock, queue>>>(static_cast<const BF *>(x),
+      static_cast<const BF *>(bias), static_cast<BF *>(y), static_cast<BF *>(pre), rows, width);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU QuickGELU failed");
+}
+
+void bias_gradient(const void *dy, const void *pre, void *dx, void *dbias,
+                   int rows, int width, int, float *) {
+  auto queue = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{unsigned(width/tile), 1, 1};
+  quick<true><<<grid, cnrtFuncTypeBlock, queue>>>(static_cast<const BF *>(pre),
+      static_cast<const BF *>(dy), static_cast<BF *>(dx), static_cast<BF *>(dbias), rows, width);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU QuickGELU backward failed");
+}
+} // namespace infini::ops::aten_ops::gpu

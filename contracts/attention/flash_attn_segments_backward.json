@@ -1,0 +1,11 @@
+{
+  "id": "infini.flash_attn_segments_backward",
+  "version": 1,
+  "overload": "CausalOrSegment.out",
+  "signature": ["q", "k", "v", "cu_seqlens_q", "cu_seqlens_k", "segment", "out", "softmax_lse", "grad_out", {"write": "dq"}, {"write": "dk"}, {"write": "dv"}],
+  "attributes": [{"name": "scale", "type": "double", "default": 1.0}, {"name": "window_tokens", "type": "int64_t", "default": -1}],
+  "rule": {"file": "masked_attention_v1", "function": "flash_attn_segments_backward"},
+  "dtypes": ["bfloat16", "float32", "int32"],
+  "semantics": "VJP of flash_attn_segments for Q/K/V only. Reuse the exact forward tensors, scale, segment IDs and visibility mask. Sum all grouped contributions for each KV head before BF16 writeback.",
+  "limits": "Single nonempty BF16 self-attention sequence, Q=(T,Q,D), K/V=(T,J,D), Q heads a multiple of J. Int32 prefix arrays equal [0,T], segment=(T) with -1 for ungrouped positions and nonnegative segment IDs. These are device-data preconditions. Window is -1 or positive, scale finite. FP32 LSE=(Q,T). Disjoint injective writes."
+}

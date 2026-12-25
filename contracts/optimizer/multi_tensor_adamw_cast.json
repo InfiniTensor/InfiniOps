@@ -1,0 +1,69 @@
+{
+  "id": "infini.multi_tensor_adamw_cast",
+  "version": 1,
+  "overload": "TensorLists.DecoupledWeightDecay.inplace",
+  "signature": [
+    {
+      "read": "grad",
+      "list": true
+    },
+    {
+      "readwrite": "master",
+      "list": true
+    },
+    {
+      "readwrite": "m",
+      "list": true
+    },
+    {
+      "readwrite": "v",
+      "list": true
+    },
+    {
+      "readwrite": "step",
+      "list": true
+    },
+    {
+      "write": "param",
+      "list": true
+    }
+  ],
+  "attributes": [
+    {
+      "name": "lr",
+      "type": "double",
+      "default": 1e-05
+    },
+    {
+      "name": "beta1",
+      "type": "double",
+      "default": 0.9
+    },
+    {
+      "name": "beta2",
+      "type": "double",
+      "default": 0.999
+    },
+    {
+      "name": "eps",
+      "type": "double",
+      "default": 1e-08
+    },
+    {
+      "name": "wd",
+      "type": "double",
+      "default": 0.01
+    }
+  ],
+  "rule": {
+    "file": "projection_v1",
+    "function": "multi_tensor_adamw_cast"
+  },
+  "dtypes": [
+    "bfloat16",
+    "float32",
+    "int64"
+  ],
+  "semantics": "No-grad optimizer update for each active shard. Increment its step t. Convert grad to FP32, decay master by (1-lr*wd), update m=beta1*m+(1-beta1)*grad and v=beta2*v+(1-beta2)*grad^2. Subtract lr*m/(1-beta1^t)/(sqrt(v)/sqrt(1-beta2^t)+eps) from master and overwrite param with BF16(master).",
+  "limits": "Six equal-length nonempty lists. BF16 grad and param, FP32 master, m and v are nonempty contiguous tensors of equal element count per entry. Step is a device Int64 scalar in [0,INT64_MAX). All buffers must be independent within and across entries. The caller omits absent gradients and empty shards, and includes real all-zero gradients. No CPU offload or implicit gradient scaling."
+}

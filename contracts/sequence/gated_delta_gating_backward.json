@@ -1,0 +1,11 @@
+{
+  "id": "infini.gated_delta_gating_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dg", "dbeta", "a", "b0", "a_log", "dt_bias", {"write": "da"}, {"write": "db0"}, {"write": "da_log", "optional": true}, {"write": "ddt_bias", "optional": true}],
+  "attributes": [{"name": "softplus_beta", "type": "float", "default": 1.0}, {"name": "threshold", "type": "float", "default": 20.0}],
+  "rule": {"file": "norm_gate_v1", "function": "gated_delta_gating_backward"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "For z=float(a)+float(dt_bias) differentiate softplus including its linear branch. Compute dz=-dg*exp(float(a_log))*softplus_derivative(z), da=bf16(dz), db0=sigmoid_backward(bf16(dbeta),bf16(sigmoid(b0))). Reduce dg*g and dz in FP32 over batches and tokens for optional da_log and ddt_bias before casting to BF16.",
+  "limits": "BF16 a,b0 [N,T,B] and vectors a_log,dt_bias [B]. FP32 g,beta [N,T,B]. Adjoints have their corresponding primal type and shape. softplus_beta is finite positive, threshold is finite. Positive dimensions and disjoint outputs are required."
+}

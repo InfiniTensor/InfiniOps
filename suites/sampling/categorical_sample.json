@@ -1,0 +1,23 @@
+{
+  "contract": "infini.categorical_sample@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "ties_and_repeated_indices",
+      "attributes": {},
+      "logits": {"shape": [2], "dtype": "float32", "values": [0, 0]},
+      "uniforms": {"shape": [3, 2], "dtype": "float32", "values": [0.5, 0.5, 0.1, 0.9, 0.25, 0.5]},
+      "indices": {"shape": [3], "dtype": "int32", "values": [0, 0, 0], "expected": [0, 1, 1]},
+      "logp": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [-0.69314718, -0.69314718], "atol": 1e-05}
+    },
+    {
+      "name": "reject_bad_temperature",
+      "attributes": {"temperature": 0},
+      "logits": {"shape": [2], "dtype": "float32", "values": [0, 0]},
+      "uniforms": {"shape": [3, 2], "dtype": "float32", "values": [0.5, 0.5, 0.1, 0.9, 0.25, 0.5]},
+      "indices": {"shape": [3], "dtype": "int32", "values": [0, 0, 0], "expected": [0, 0, 0]},
+      "logp": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0], "atol": 1e-05},
+      "expect_reject": "contract"
+    }
+  ]
+}

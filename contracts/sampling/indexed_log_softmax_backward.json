@@ -1,0 +1,30 @@
+{
+  "id": "infini.indexed_log_softmax_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": [
+    "dy",
+    "indices",
+    "logp",
+    {
+      "write": "dlogits"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "temperature",
+      "type": "float",
+      "default": 1.0
+    }
+  ],
+  "rule": {
+    "file": "categorical_v1",
+    "function": "indexed_log_softmax_backward"
+  },
+  "dtypes": [
+    "float32",
+    "int32"
+  ],
+  "semantics": "VJP of log_softmax(logits/temperature)[indices]. Sum repeated dy by index and subtract exp(logp)*sum(dy), then divide by temperature.",
+  "limits": "Positive finite temperature. Positive N and K. FP32 logp[K] and Int32 indices[N]. Disjoint outputs. FP32 dy[N], dlogits[K]. Caller supplies indices in [0,K)."
+}

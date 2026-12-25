@@ -1,0 +1,11 @@
+{
+  "id": "infini.patch_projection",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["x", "w", {"read": "bias", "optional": true}, {"write": "y"}],
+  "attributes": [],
+  "rule": {"file": "spatial_fusion_v1", "function": "patch_projection"},
+  "dtypes": ["bfloat16"],
+  "semantics": "Non-overlapping patch correlation, optional channel bias, no padding. Flatten spatial patches in row-major order or keep prepacked token order.",
+  "limits": "BF16 [N,D,H,W] with [C,D,h,w] dividing both axes, P=N*(H/h)*(W/w) in batch-major order, or packed [P,D*t*h*w] with [C,D,t,h,w]. Output [P,C]. Positive extents."
+}

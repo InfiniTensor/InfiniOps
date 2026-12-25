@@ -1,0 +1,30 @@
+{
+  "id": "infini.linear_cross_entropy",
+  "version": 1,
+  "overload": "Matrix.Weight.Int64Targets.out",
+  "signature": [
+    "x",
+    "w",
+    "target",
+    {
+      "write": "loss"
+    },
+    {
+      "write": "row_max"
+    },
+    {
+      "write": "inverse_sum"
+    }
+  ],
+  "rule": {
+    "file": "projection_v1",
+    "function": "linear_cross_entropy"
+  },
+  "dtypes": [
+    "bfloat16",
+    "int64",
+    "float32"
+  ],
+  "semantics": "Project the selected rows as BF16(x @ w.T). Compute cross entropy over all vocabulary columns, returning loss, maximum and reciprocal exponential sum per row. No mean reduction. Logits are transient and are not saved for backward.",
+  "limits": "x[N,H] and w[V,H] are BF16, target[N] is Int64, and statistics and loss vectors are FP32. N,H,V are positive. Invalid targets yield NaN loss and NaN gradient rows. All output buffers must be disjoint."
+}

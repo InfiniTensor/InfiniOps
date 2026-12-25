@@ -1,17 +1,23 @@
 # InfiniOps next
 
-## R5 development baseline
+## Operator development
 
 Use the [operator guide](docs/ADDING-OPERATORS.md) to add a definition,
 implementation and shared tensor suite. See [operator families](docs/OPERATOR-FAMILIES.md)
 for related APIs and [online tuning](docs/EXPERIMENTAL-TUNING.md) for candidate
 selection. Keep compatibility bindings in the optional `legacy/` tree.
 
-For device regression, follow the [training profiles](profiles/training/README.md)
+For the optional [ATen operator package](docs/ATEN-OPERATORS.md), use the
+generated C++ API and benchmark individual calls with device synchronization.
+
+For device regression, follow the [native operator profiles](profiles/native/README.md)
 and build one `--full-native` SDK per target against its matching InfiniRT.
 Run the [validation consumer](benchmarks/portable/README.md) with
-`--native-only` and verify each named implementation. R5 covers 157 contracts
-on NVIDIA, MetaX, Cambricon, Ascend and Hygon. Check the implementation's
+`--native-only` and verify each named implementation. The native profiles cover
+157 contracts on NVIDIA, MetaX, Cambricon, Ascend and Hygon. The optional ATen
+package provides 47 contracts, six shared with those profiles, for 198 distinct
+contracts in the catalog. Test each package separately to attribute timings and
+failures to the selected implementation. Check the implementation's
 support predicate for the specific dtype, shape and layout before deployment.
 
 ## Build and compatibility references
@@ -26,8 +32,9 @@ ports and their order.
 
 The [library architecture](docs/LIBRARY-ARCHITECTURE.md) defines the common
 contract, provider, legacy and release profile boundaries. The original
-[InfiniLM acceptance plan](docs/ARCHITECTURE.md) records the broader release
-requirements.
+[InfiniLM acceptance plan](docs/ARCHITECTURE.md) is a historical record of
+an earlier integration. Operator acceptance uses tensor suites and synchronized
+single-operator calls. Model execution and service metrics belong downstream.
 Release profiles own the source locks. See [tests](tests/README.md) for installed
 SDK checks, host regressions and optional platform tests.
 
@@ -77,9 +84,9 @@ A package's `REQUIRES_CONTRACTS` includes those public declarations and suites
 when building an SDK. A package built against an installed SDK checks that the
 SDK already includes them.
 `INFINIOPS_ENABLE_LEGACY` controls the original headers and entry points.
-A fresh build defaults to enabling it when the `legacy/` source directory exists.
-Select `OFF` or omit that directory for a modern-only build and use a fresh
-installation prefix. The fixed LM compatibility profile requires legacy.
+A fresh build uses the modern interface by default. Select
+`-DINFINIOPS_ENABLE_LEGACY=ON` explicitly when building compatibility adapters
+and use a fresh installation prefix. The fixed LM compatibility profile requires legacy.
 CMake consumers can ask for `Modern`, `ProviderSDK` or `Legacy` with
 `find_package(InfiniOps CONFIG REQUIRED COMPONENTS ...)`.
 Modern contracts are organized by operator family under `contracts/`, with

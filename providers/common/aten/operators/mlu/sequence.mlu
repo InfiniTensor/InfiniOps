@@ -1,0 +1,183 @@
+#include "../gpu/sequence.h"
+#include <bang.h>
+#include <cnrt.h>
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+
+namespace torch_mlu { cnrtQueue_t getCurMLUStream(int8_t); }
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+using BF = __bang_bfloat16;
+constexpr int capacity = 256;
+
+// A task owns one complete time series. No global intermediate or atomics
+// are needed for the two optional per-head parameter gradients.
+__mlu_func__ void read_series(float *dst, BF *tmp, const Raw *src, int pitch, int n) {
+  __bang_write_value(reinterpret_cast<Raw *>(tmp), capacity, 0);
+  __memcpy(tmp, src, sizeof(BF), GDRAM2NRAM, sizeof(BF), pitch * sizeof(BF), n - 1);
+  __bang_bfloat162float(dst, tmp, capacity);
+}
+
+__mlu_func__ void read_grad(float *dst, const float *src, int pitch, int n) {
+  __bang_write_value(dst, capacity, 0.f);
+  __memcpy(dst, src, sizeof(float), GDRAM2NRAM, sizeof(float), pitch * sizeof(float), n - 1);
+}
+
+__mlu_func__ void round_series(float *dst, BF *tmp) {
+  __bang_float2bfloat16_rn(tmp, dst, capacity);
+  __bang_bfloat162float(dst, tmp, capacity);
+}
+
+__mlu_func__ void save_param(Raw *dst, float *src, BF *tmp) {
+  float sum = __bang_sum(src, capacity);
+  __bang_write_value(src, 64, sum);
+  __bang_float2bfloat16_rn(tmp, src, 64);
+  __memcpy(dst, tmp, sizeof(BF), NRAM2GDRAM);
+}
+
+template<bool Reverse>
+__mlu_global__ void decay(DeltaGateArgs a) {
+  __nram__ BF tmp[capacity];
+  __nram__ float z[capacity], rate[capacity], soft[capacity], slope[capacity];
+  __nram__ float grad[capacity], delta[capacity], aux[capacity];
+  const int n = a.tokens, pitch = a.heads, h = taskId;
+  const float log_w = __bfloat162float(reinterpret_cast<const BF *>(a.log_weight)[h]);
+  const float bias = __bfloat162float(reinterpret_cast<const BF *>(a.bias)[h]);
+  const float coeff = -expf(log_w);
+  read_series(z, tmp, a.a + h, pitch, n);
+  read_series(rate, tmp, a.b + h, pitch, n);
+  __bang_add_scalar(z, z, bias, capacity);
+  __bang_mul_scalar(rate, rate, -1.f, capacity);
+  __bang_exp(rate, rate, capacity);
+  __bang_add_scalar(rate, rate, 1.f, capacity);
+  __bang_div(rate, 1.f, rate, capacity);
+  round_series(rate, tmp);
+  if (!Reverse || a.dlog) {
+    // exp is only evaluated on nonpositive arguments. For the far
+    // negative tail avoid losing the entire signal in 1 + exp(x).
+    for (int i = 0; i < capacity; ++i) aux[i] = z[i] > 0.f ? -z[i] : z[i];
+    __bang_exp(aux, aux, capacity);
+    for (int i = 0; i < capacity; ++i) {
+      float x = z[i], u = aux[i];
+      float correction = u < 0.0005f ? u * (1.f - 0.5f * u) : logf(1.f + u);
+      soft[i] = x > a.threshold ? x : (x > 0.f ? x : 0.f) + correction;
+    }
+  }
+  if constexpr (!Reverse) {
+    __bang_mul_scalar(soft, soft, coeff, capacity);
+    __memcpy(a.decay + h, soft, sizeof(float), NRAM2GDRAM,
+             pitch * sizeof(float), sizeof(float), n - 1);
+    __memcpy(a.rate + h, rate, sizeof(float), NRAM2GDRAM,
+             pitch * sizeof(float), sizeof(float), n - 1);
+  } else {
+    read_grad(grad, a.dg + h, pitch, n);
+    read_grad(delta, a.dbeta + h, pitch, n);
+    __bang_mul_scalar(grad, grad, coeff, capacity);
+    __bang_mul_scalar(slope, z, -1.f, capacity);
+    __bang_exp(slope, slope, capacity);
+    __bang_add_scalar(slope, slope, 1.f, capacity);
+    __bang_div(slope, grad, slope, capacity);
+    __bang_float2bfloat16_rn(tmp, slope, capacity);
+    __memcpy(a.da + h, tmp, sizeof(BF), NRAM2GDRAM, pitch * sizeof(BF), sizeof(BF), n - 1);
+    round_series(delta, tmp);
+    __bang_mul_scalar(aux, rate, -1.f, capacity);
+    __bang_add_scalar(aux, aux, 1.f, capacity);
+    __bang_mul(delta, delta, rate, capacity);
+    __bang_mul(delta, delta, aux, capacity);
+    __bang_float2bfloat16_rn(tmp, delta, capacity);
+    __memcpy(a.db + h, tmp, sizeof(BF), NRAM2GDRAM, pitch * sizeof(BF), sizeof(BF), n - 1);
+    if (a.dbias) save_param(a.dbias + h, slope, tmp);
+    if (a.dlog) {
+      __bang_mul(soft, soft, grad, capacity);
+      save_param(a.dlog + h, soft, tmp);
+    }
+  }
+}
+// A worker owns all time steps for 64 channels. Keeping the three halo
+// rows in NRAM avoids a padded tensor and all inter-worker reductions.
+template<bool Backward>
+__mlu_global__ void conv4(Convolution a) {
+  constexpr int width = 64, rows = 160, size = rows * width;
+  __nram__ BF tmp[size], taps[4 * width];
+  __nram__ float x[size + 3*width], z[size + 3*width], u[size], v[size], s[size];
+  __nram__ float filter[4*width], grad[4*width], ordered[4*width];
+  const int c = taskId * width, n = a.tokens * width;
+  __memcpy(taps, a.weight + 4*c, 4*width*sizeof(BF), GDRAM2NRAM);
+  __bang_bfloat162float(ordered, taps, 4*width);
+  for (int j = 0; j < 4; ++j)
+    __memcpy(filter+j*width, ordered+j, sizeof(float), NRAM2NRAM,
+             sizeof(float), 4*sizeof(float), width-1);
+  __bang_write_value(x, 3*width, 0.f);
+  __memcpy(tmp, a.input+c, width*sizeof(BF), GDRAM2NRAM,
+           width*sizeof(BF), a.token_stride*sizeof(BF), a.tokens-1);
+  __bang_bfloat162float(x + 3*width, tmp, n);
+  __bang_cycle_mul(z, x, filter, n, width);
+  for (int j = 1; j < 4; ++j) {
+    __bang_cycle_mul(u, x+j*width, filter+j*width, n, width);
+    __bang_add(z, z, u, n);
+  }
+  __bang_float2bfloat16_rn(tmp, z, n);
+  __bang_bfloat162float(z, tmp, n);
+  __bang_mul_scalar(s, z, -1.f, n);
+  __bang_exp(s, s, n);
+  __bang_add_scalar(s, s, 1.f, n);
+  __bang_div(s, 1.f, s, n);
+  if constexpr (Backward) {
+    __memcpy(tmp, a.dy+c, width*sizeof(BF), GDRAM2NRAM,
+             width*sizeof(BF), a.channels*sizeof(BF), a.tokens-1);
+    __bang_bfloat162float(v, tmp, n);
+    __bang_mul_scalar(u, s, -1.f, n);
+    __bang_add_scalar(u, u, 1.f, n);
+    __bang_mul(u, u, z, n);
+    __bang_add_scalar(u, u, 1.f, n);
+    __bang_mul(u, u, s, n);
+    __bang_mul(u, u, v, n);
+    // Backward through BF16 SiLU rounds before the filter gradient.
+    __bang_float2bfloat16_rn(tmp, u, n);
+    __bang_bfloat162float(z, tmp, n);
+    __bang_write_value(z+n, 3*width, 0.f);
+    __bang_cycle_mul(v, z, filter+3*width, n, width);
+    for (int j = 0; j < 4; ++j) {
+      if (j < 3) {
+        __bang_cycle_mul(u, z+(3-j)*width, filter+j*width, n, width);
+        __bang_add(v, v, u, n);
+      }
+      if (a.dw) {
+        __bang_mul(u, z, x+j*width, n);
+        __bang_sumpool(grad+j*width, u, width, a.tokens, 1, a.tokens, 1);
+      }
+    }
+    if (a.dw) {
+      for (int j = 0; j < 4; ++j)
+        __memcpy(ordered+j, grad+j*width, sizeof(float), NRAM2NRAM,
+                 4*sizeof(float), sizeof(float), width-1);
+      __bang_float2bfloat16_rn(taps, ordered, 4*width);
+      __memcpy(a.dw+4*c, taps, 4*width*sizeof(BF), NRAM2GDRAM);
+    }
+  } else {
+    __bang_mul(v, z, s, n);
+  }
+  __bang_float2bfloat16_rn(tmp, v, n);
+  __memcpy(a.output+c, tmp, width*sizeof(BF), NRAM2GDRAM,
+           a.channels*sizeof(BF), width*sizeof(BF), a.tokens-1);
+}
+} // namespace
+
+void depthwise(Convolution a) {
+  auto queue = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{unsigned(a.channels / 64), 1, 1};
+  if (a.dy) conv4<true><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  else conv4<false><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU causal convolution failed");
+}
+
+void delta_gate(DeltaGateArgs a) {
+  auto queue = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{unsigned(a.heads), 1, 1};
+  if (a.dg) decay<true><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  else decay<false><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU delta gate failed");
+}
+} // namespace infini::ops::aten_ops::gpu

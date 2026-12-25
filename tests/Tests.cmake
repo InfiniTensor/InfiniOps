@@ -204,6 +204,8 @@ add_test(NAME deployment_boundaries COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_deployment.py")
 add_test(NAME device_catalog_boundaries COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_device_catalog.py")
+add_test(NAME operator_dependency_boundaries COMMAND "${Python3_EXECUTABLE}" -B
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_operator_boundaries.py")
 add_test(NAME operator_catalog_boundaries COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_operator_catalog.py")
 add_test(NAME sdk_verification_boundaries COMMAND "${Python3_EXECUTABLE}"

@@ -1,0 +1,46 @@
+{
+  "contract": "infini.lora_linear_backward@1:Gradient.Matrix.FrozenWeight.out",
+  "component": {"format": "tensor_cases"},
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "frozen_base_gradients",
+      "dy": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "w": {"shape": [2, 2], "dtype": "bfloat16", "values": [2, 1, 1, -1]},
+      "a": {"shape": [8, 2], "dtype": "bfloat16", "values": [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      "b0": {"shape": [2, 8], "dtype": "bfloat16", "values": [2, 1, 0, 0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0, 0]},
+      "z": {"shape": [1, 8], "dtype": "bfloat16", "values": [1, -2, 0, 0, 0, 0, 0, 0]},
+      "dx": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 9]},
+      "da": {"shape": [8, 2], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0, 0, 6, -12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      "db0": {"shape": [2, 8], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [2, -4, 0, 0, 0, 0, 0, 0, -4, 8, 0, 0, 0, 0, 0, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "skip_input_gradient",
+      "dy": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "w": {"shape": [2, 2], "dtype": "bfloat16", "values": [2, 1, 1, -1]},
+      "a": {"shape": [8, 2], "dtype": "bfloat16", "values": [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      "b0": {"shape": [2, 8], "dtype": "bfloat16", "values": [2, 1, 0, 0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0, 0]},
+      "z": {"shape": [1, 8], "dtype": "bfloat16", "values": [1, -2, 0, 0, 0, 0, 0, 0]},
+      "dx": null,
+      "da": {"shape": [8, 2], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0, 0, 6, -12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      "db0": {"shape": [2, 8], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [2, -4, 0, 0, 0, 0, 0, 0, -4, 8, 0, 0, 0, 0, 0, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "rank_one_vjp",
+      "attributes": {},
+      "dy": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, 2]},
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "w": {"shape": [2, 2], "dtype": "bfloat16", "values": [2, 1, 1, -1]},
+      "a": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, 0]},
+      "b0": {"shape": [2, 1], "dtype": "bfloat16", "values": [1, 1]},
+      "z": {"shape": [1, 1], "dtype": "bfloat16", "values": [1]},
+      "dx": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [10, -1]},
+      "da": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [6, -12]},
+      "db0": {"shape": [2, 1], "dtype": "bfloat16", "values": [0, 0], "expected": [2, 4]}
+    }
+  ]
+}

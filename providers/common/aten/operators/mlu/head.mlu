@@ -1,0 +1,276 @@
+#include "../gpu/head.h"
+#include "../gpu/gates.h"
+#include <bang.h>
+#include <cnrt.h>
+#include <cmath>
+#include <stdexcept>
+
+// torch_mlu exports the current execution queue for the active device.
+namespace torch_mlu { cnrtQueue_t getCurMLUStream(int8_t); }
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+using BF = __bang_bfloat16;
+cnrtQueue_t queue() { return torch_mlu::getCurMLUStream(-1); }
+void check() {
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU operator kernel launch failed");
+}
+
+__mlu_func__ void load(float *dst, BF *tmp, const BF *src, int n, int padded) {
+  if (n < padded) __bang_write_value(reinterpret_cast<unsigned short *>(tmp), padded, 0);
+  __memcpy(tmp, src, n * sizeof(BF), GDRAM2NRAM);
+  __bang_bfloat162float(dst, tmp, padded);
+}
+
+__mlu_func__ void load(float *dst, BF *, const float *src, int n, int padded) {
+  if (n < padded) __bang_write_value(dst, padded, 0.f);
+  __memcpy(dst, src, n * sizeof(float), GDRAM2NRAM);
+}
+
+__mlu_func__ void store(BF *dst, BF *tmp, float *src, int n, int padded) {
+  __bang_float2bfloat16_rn(tmp, src, padded);
+  __memcpy(dst, tmp, n * sizeof(BF), NRAM2GDRAM);
+}
+
+__mlu_func__ void store(float *dst, BF *, float *src, int n, int) {
+  __memcpy(dst, src, n * sizeof(float), NRAM2GDRAM);
+}
+
+__mlu_func__ float as_float(BF x) { return __bfloat162float(x); }
+__mlu_func__ float as_float(float x) { return x; }
+
+__mlu_global__ void linear(const BF *x, const BF *w, const int64_t *ids,
+                           float *scores, int width, int64_t pitch) {
+  __nram__ float a[ce_block], b[ce_block];
+  __nram__ BF tmp[ce_block];
+  int64_t offset = ids[taskId] * pitch;
+  float total = 0;
+  for (int j = 0; j < width; j += ce_block) {
+    int n = width - j < ce_block ? width - j : ce_block;
+    int padded = (n + 63) & ~63;
+    load(a, tmp, x + j, n, padded);
+    load(b, tmp, w + offset + j, n, padded);
+    __bang_mul(a, a, b, padded);
+    total += __bang_sum(a, padded);
+  }
+  scores[taskId] = as_float(static_cast<BF>(total));
+}
+
+__mlu_global__ void linear_grad(const BF *x, const BF *w, const int64_t *ids, const float *dscores,
+                                BF *dx, BF *dw, int width, int k, int64_t pitch) {
+  constexpr int block = 1024;
+  __nram__ float a[block], b[block], c[block];
+  __nram__ BF tmp[block];
+  for (int j = taskId * block; j < width; j += taskDim * block) {
+    int n = width - j < block ? width - j : block;
+    int padded = (n + 63) & ~63;
+    __bang_write_value(c, padded, 0.f);
+    if (dw) load(a, tmp, x + j, n, padded);
+    for (int i = 0; i < k; ++i) {
+      float scale = as_float(static_cast<BF>(dscores[i]));
+      load(b, tmp, w + ids[i] * pitch + j, n, padded);
+      __bang_mul_scalar(b, b, scale, padded);
+      __bang_add(c, c, b, padded);
+      if (dw) {
+        __bang_mul_scalar(b, a, scale, padded);
+        store(dw + i * width + j, tmp, b, n, padded);
+      }
+    }
+    store(dx + j, tmp, c, n, padded);
+  }
+}
+
+template<class T, bool Backward>
+__mlu_global__ void project(const T *z, int rows, int width, int64_t pitch, int tiles, float *scratch,
+                            const float *maximum, const float *inverse, const int64_t *target,
+                            const float *dy, T *out, int64_t start, int64_t vocab) {
+  __nram__ BF tmp[ce_block];
+  __nram__ float buf[ce_block], meta[64];
+  for (int t = taskId; t < rows * tiles; t += taskDim) {
+    int row = t / tiles, col = (t % tiles) * ce_block;
+    int n = width - col < ce_block ? width - col : ce_block;
+    int padded = (n + 63) & ~63;
+    load(buf, tmp, z + row * pitch + col, n, padded);
+    if constexpr (Backward) {
+      int64_t id = target[row];
+      __bang_add_scalar(buf, buf, -maximum[row], padded);
+      __bang_exp(buf, buf, padded);
+      __bang_mul_scalar(buf, buf, inverse[row], padded);
+      if (id >= start + col && id < start + col + n) buf[id - start - col] -= 1;
+      float scale = id < 0 || id >= vocab ? NAN : dy[row];
+      __bang_mul_scalar(buf, buf, scale, padded);
+      store(out + int64_t(row) * width + col, tmp, buf, n, padded);
+    } else {
+      for (int i = n; i < padded; ++i) buf[i] = -INFINITY;
+      __bang_argmax(meta, buf, padded);
+      float m = meta[0];
+      __bang_add_scalar(buf, buf, -m, padded);
+      __bang_exp(buf, buf, padded);
+      scratch[2 * t] = m;
+      scratch[2 * t + 1] = m == -INFINITY ? 0.f : __bang_sum(buf, padded);
+    }
+  }
+}
+
+template<class T>
+__mlu_global__ void merge(const T *z, const int64_t *target, float *maximum, float *inverse,
+                          float *loss, const float *scratch, int rows, int width, int64_t pitch, int tiles) {
+  __nram__ float partial[512], values[256], sums[256], meta[64];
+  for (int row = taskId; row < rows; row += taskDim) {
+    __memcpy(partial, scratch + row * tiles * 2, tiles * 2 * sizeof(float), GDRAM2NRAM);
+    int padded = (tiles + 63) & ~63;
+    for (int i = 0; i < padded; ++i) {
+      values[i] = i < tiles ? partial[2 * i] : -INFINITY;
+      sums[i] = i < tiles ? partial[2 * i + 1] : 0.f;
+    }
+    __bang_argmax(meta, values, padded);
+    float m = meta[0];
+    __bang_add_scalar(values, values, -m, padded);
+    __bang_exp(values, values, padded);
+    __bang_mul(values, values, sums, padded);
+    float sum = __bang_sum(values, padded);
+    int64_t id = target[row];
+    maximum[row] = m;
+    inverse[row] = 1.f / sum;
+    loss[row] = id < 0 || id >= width ? NAN : m - as_float(z[row * pitch + id]) + logf(sum);
+  }
+}
+
+cnrtDim3_t grid(int count) { return {static_cast<unsigned>(count < 64 ? count : 64), 1, 1}; }
+
+template<class T>
+void ce(const T *logits, const int64_t *target, float *maximum, float *inverse, float *loss,
+        int rows, int width, int64_t pitch, float *partial) {
+  int tiles = (width + ce_block - 1) / ce_block;
+  auto q = queue();
+  project<T, false><<<grid(rows * tiles), cnrtFuncTypeBlock, q>>>(
+      logits, rows, width, pitch, tiles, partial, nullptr, nullptr, target, nullptr, nullptr, 0, width);
+  check();
+  merge<T><<<grid(rows), cnrtFuncTypeBlock, q>>>(
+      logits, target, maximum, inverse, loss, partial, rows, width, pitch, tiles);
+  check();
+}
+} // namespace
+
+void candidates(const void *x, const void *w, const int64_t *ids, float *scores,
+                int width, int k, int64_t pitch) {
+  linear<<<grid(k), cnrtFuncTypeBlock, queue()>>>(
+      static_cast<const BF *>(x), static_cast<const BF *>(w), ids, scores, width, pitch);
+  check();
+}
+
+void candidates_backward(const void *x, const void *w, const int64_t *ids, const float *dscores,
+                         void *dx, void *dw, int width, int k, int64_t pitch) {
+  linear_grad<<<grid((width + 1023) / 1024), cnrtFuncTypeBlock, queue()>>>(
+      static_cast<const BF *>(x), static_cast<const BF *>(w), ids, dscores,
+      static_cast<BF *>(dx), static_cast<BF *>(dw), width, k, pitch);
+  check();
+}
+
+void entropy(const void *logits, bool bf16, const int64_t *target, float *maximum,
+             float *inverse, float *loss, int rows, int width, int64_t pitch, float *partial) {
+  if (bf16) ce(static_cast<const BF *>(logits), target, maximum, inverse, loss, rows, width, pitch, partial);
+  else ce(static_cast<const float *>(logits), target, maximum, inverse, loss, rows, width, pitch, partial);
+}
+
+void entropy_backward(const void *logits, bool bf16, const int64_t *target,
+                      const float *maximum, const float *inverse, const float *dy, void *out,
+                      int rows, int width, int64_t pitch, int64_t start, int64_t vocab) {
+  int tiles = (width + ce_block - 1) / ce_block;
+  auto launch = grid(rows * tiles);
+  if (bf16)
+    project<BF, true><<<launch, cnrtFuncTypeBlock, queue()>>>(
+        static_cast<const BF *>(logits), rows, width, pitch, tiles, nullptr, maximum, inverse,
+        target, dy, static_cast<BF *>(out), start, vocab);
+  else
+    project<float, true><<<launch, cnrtFuncTypeBlock, queue()>>>(
+        static_cast<const float *>(logits), rows, width, pitch, tiles, nullptr, maximum, inverse,
+        target, dy, static_cast<float *>(out), start, vocab);
+  check();
+}
+} // namespace infini::ops::aten_ops::gpu
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+template<bool Reverse, bool Sigmoid>
+__mlu_global__ void apply_gate(const BF *g, const BF *u, const BF *dy, BF *y, BF *dup,
+                               int rows, int width, int gp, int up) {
+  constexpr int tile = 4096;
+  __nram__ BF tmp[tile];
+  __nram__ float x[tile], other[tile], sig[tile], a[tile], d[tile], da[tile];
+  int per = width <= tile ? tile / width : 1;
+  int chunks = (width + tile - 1) / tile;
+  int blocks = (rows + per - 1) / per;
+  for (int idx = taskId; idx < blocks * chunks; idx += taskDim) {
+    int row = idx / chunks * per;
+    int col = idx % chunks * tile;
+    int count = rows - row < per ? rows - row : per;
+    int length = width - col < tile ? width - col : tile;
+    int n = count * length;
+    int offset = row * width + col;
+    if (count == 1) {
+      load(x, tmp, g + row * gp + col, n, n);
+      load(other, tmp, u + row * up + col, n, n);
+    } else {
+      __memcpy(tmp, g + row * gp, length * sizeof(BF), GDRAM2NRAM,
+               length * sizeof(BF), gp * sizeof(BF), count - 1);
+      __bang_bfloat162float(x, tmp, n);
+      __memcpy(tmp, u + row * up, length * sizeof(BF), GDRAM2NRAM,
+               length * sizeof(BF), up * sizeof(BF), count - 1);
+      __bang_bfloat162float(other, tmp, n);
+    }
+    __bang_mul_scalar(sig, x, -1.f, n);
+    __bang_exp(sig, sig, n);
+    __bang_add_scalar(sig, sig, 1.f, n);
+    __bang_div(sig, 1.f, sig, n);
+    if constexpr (Sigmoid) __bang_float2bfloat16_rn(tmp, sig, n);
+    else {
+      __bang_mul(a, x, sig, n);
+      __bang_float2bfloat16_rn(tmp, a, n);
+    }
+    __bang_bfloat162float(a, tmp, n);
+    if constexpr (Reverse) {
+      load(d, tmp, dy + offset, n, n);
+      __bang_mul(da, d, other, n);
+      __bang_float2bfloat16_rn(tmp, da, n);
+      __bang_bfloat162float(da, tmp, n);
+      __bang_mul(d, d, a, n);
+      store(dup + offset, tmp, d, n, n);
+      if constexpr (Sigmoid) {
+        __bang_mul_scalar(d, a, -1.f, n);
+        __bang_add_scalar(d, d, 1.f, n);
+        __bang_mul(d, d, a, n);
+      } else {
+        __bang_mul_scalar(d, sig, -1.f, n);
+        __bang_add_scalar(d, d, 1.f, n);
+        __bang_mul(d, d, x, n);
+        __bang_add_scalar(d, d, 1.f, n);
+        __bang_mul(d, d, sig, n);
+      }
+      __bang_mul(d, d, da, n);
+      store(y + offset, tmp, d, n, n);
+    } else {
+      __bang_mul(a, a, other, n);
+      store(y + offset, tmp, a, n, n);
+    }
+  }
+}
+} // namespace
+
+void gate(int kind, int rows, int width, int gp, int up, const void *gate,
+          const void *other, const void *dy, void *y, void *dup) {
+  auto x = static_cast<const BF *>(gate), u = static_cast<const BF *>(other);
+  auto dst = static_cast<BF *>(y), du = static_cast<BF *>(dup);
+  auto d = static_cast<const BF *>(dy);
+  auto launch = grid(64);
+  auto q = queue();
+  if (kind == 2) {
+    if (dy) apply_gate<true, true><<<launch, cnrtFuncTypeBlock, q>>>(x, u, d, dst, du, rows, width, gp, up);
+    else apply_gate<false, true><<<launch, cnrtFuncTypeBlock, q>>>(x, u, d, dst, du, rows, width, gp, up);
+  } else {
+    if (dy) apply_gate<true, false><<<launch, cnrtFuncTypeBlock, q>>>(x, u, d, dst, du, rows, width, gp, up);
+    else apply_gate<false, false><<<launch, cnrtFuncTypeBlock, q>>>(x, u, d, dst, du, rows, width, gp, up);
+  }
+  check();
+}
+} // namespace infini::ops::aten_ops::gpu

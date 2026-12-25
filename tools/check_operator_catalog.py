@@ -291,6 +291,12 @@ def _registered(file, registration, cpp, mapped, device, forwarded=None):
                              file.read_text(encoding="utf8")))
     aliases = defaultdict(set)
     for text in texts.values():
+        # In a typed provider group bind<Impl> takes its contract from the
+        # implementation base. Require the actual registration to use it.
+        if group:
+            for alias, key in re.findall(
+                    r"\bstruct\s+(\w+)\s*:\s*[\w:]+\s*<\s*contracts::(\w+)\s*>", text):
+                aliases[alias].add(cpp[key])
         for alias, key in re.findall(r"\busing\s+(\w+)\s*=\s*(?:[\w:]+::)?contracts::(\w+)\s*;", text):
             aliases[alias].add(cpp[key])
         for key in re.findall(r"\busing\s+[\w:]*contracts::(\w+)\s*;", text):
@@ -393,6 +399,10 @@ def _registered(file, registration, cpp, mapped, device, forwarded=None):
                     impl = _body(t, m.end())
                     if "::add_canonical_native_view<" in impl:
                         bound.add(route)
+                    for alias, owner in re.findall(
+                            r"\busing\s+(\w+)\s*=\s*typename\s+(\w+)::Contract\s*;", impl):
+                        if owner in params and resolve(params[owner]):
+                            params[alias] = params[owner]
                     for arg, actual in _add_calls(impl, m[1], route):
                         if args[0] not in ("true", "false") and resolve(params.get(arg, arg)) not in types:
                             raise ValueError(f"conflicting typed registrar {helper}: {file}")
@@ -453,7 +463,9 @@ def _inventory(catalog):
         registration = entry[0], entry[1] == "_SET"
         package = next((p for p in file.parents if p in packages), file.parent)
         device = file.relative_to(providers).parts[0]
-        if device != "runtime":
+        # Shared packages select a device at build time. Keep their routes
+        # distinct from evidence of a registration on a specific device.
+        if device not in ("runtime", "common"):
             device = device_catalog.canonical_name(device)
         anchor = registration[0]
         if package.name == "ops" and file.parent.parent.parent == package:

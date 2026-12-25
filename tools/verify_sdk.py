@@ -159,7 +159,8 @@ def perform(args, evidence):
         source,
         base,
         [rt],
-        [f"-DCMAKE_INSTALL_PREFIX={sdk.as_posix()}", "-DBUILD_TESTING=ON"],
+        [f"-DCMAKE_INSTALL_PREFIX={sdk.as_posix()}", "-DBUILD_TESTING=ON",
+         "-DINFINIOPS_ENABLE_LEGACY=ON"],
     )
     suffix = ".exe" if os.name == "nt" else ""
     output = run([base / ("infiniops_runtime_tests" + suffix)], [base])

@@ -1,0 +1,123 @@
+# Native operator profiles
+
+These profiles use the typed registry, installed InfiniRT CMake target and
+provider packages. Legacy adapters, LM compatibility and automatic CPU
+selection are off. A public contract header alone does not qualify a kernel.
+Use the installed package manifest and query the actual device, dtype, layout
+and binding with the registry.
+
+### Package discovery
+
+Run `configure.py` for the target. The `*.packages` manifests keep the fixed
+package selections separate from compiler options. The Hygon manifest is
+named `dtk.packages`. Changes to the fixed selection take effect at configure
+time. New implementations under a configured `ops/<family>/<op>/` tree do
+not need a manifest entry. CMake discovers them on the next build.
+
+### Single native SDK for regression
+
+Use `configure.py <target> --full-native` with the same installed RT, RT revision
+and input paths as the primary build. This takes the union of the target's
+primary and supplemental packages, preserving the primary order. Cambricon
+already uses one manifest. Use a separate build directory when switching
+profiles. Diagnostics, adapters and optional FlashAttention packages are
+excluded. Run the installed SDK's validation consumer with
+`--native-only --check-contracts`, then run `--native-only --dtype-coverage
+--keep-going --profile-native` on an idle device. Check explicit implementation
+hits as well as the default entry. Check unqualified signatures against the
+public validators before counting a dtype gap.
+
+### Optional host implementations for development
+
+Pass `--with-portable` to add bounded synchronous implementations for the
+selected device. The default is off. This option requires legacy to be disabled.
+Host implementations are explicit variants. Select them by their
+`portable.host.*` identifier for diagnosis. A default request that misses
+every native domain reports a rejection. Execution exceptions propagate to
+the caller. The native gate requires a build with this option disabled.
+
+These implementations synchronize the stream and stage logical values in
+host memory. They are unsuitable for graph capture and device performance
+comparisons. The staging limit is 262144 logical elements in aggregate, with
+a special case for a constant broadcast input. Strided views are limited to
+4096 elements each. Additional limits vary by operation. Run the installed
+consumer with `measure DEVICE_INDEX --native-only` to exclude host timings.
+Always retain the full validation log, including named implementation records.
+
+From a clean workspace containing this checkout under `ops-src`, the RT
+installation under `rt` and any provider inputs under `inputs`, run
+
+```bash
+python3 -IBS ops-src/profiles/native/configure.py "$target" --rt-revision "$rt_commit"
+cmake --build bops --parallel 4
+cmake --install bops
+```
+
+For NVIDIA inference, pass `--with-flash-attention` to the configure command
+in a clean workspace. This adds FlashAttention inference and fused Add/RMSNorm.
+CMake uses the source revisions and checksums in
+[FlashAttentionSource.cmake](../../providers/nvidia/flashattention/cmake/FlashAttentionSource.cmake).
+Build the framework extension against the resulting installation. The default
+primary profile omits these packages. Use `--with-flash-backward` to include
+the same packages and their packed variable-length backward kernels.
+
+The configure command binds the RT library digest. Set `rt_commit` to the
+full revision used for that RT installation. Use a separate workspace per
+target and SDK revision. For CANN use a clean build tree when changing
+sources so that the vendor precompiler regenerates its intermediate objects.
+
+| Target | Toolchain and inputs |
+| --- | --- |
+| nvidia | SM80, CUDA_HOME and CUDNN_ROOT |
+| ascend | Ascend910B2C, ASCEND_HOME_PATH (CANN 9.1), ASCEND_TOOLKIT_LINK, ASCEND_DRIVER_ROOT and the files in INPUTS.sha256 |
+| cambricon | MLU590, NEUWARE_HOME, fixed headers rooted at inputs/src |
+| metax | C500, MACA_PATH, PIN_BASE, PIN_SERVE, PIN_SILU and PIN_SOFTMAX under inputs |
+| hygon | gfx936, DTK_ROOT with the DTK 26.04 compatibility toolchain, fixed headers rooted at inputs/src |
+
+For DTK, expose only the runtime libraries that the installed SDK links.
+The toolchain lib64 directory also contains a libcuda.so.1 shim which can
+intercept the framework's independent CUDA driver discovery. Keep it off
+the loader path. In a fresh deployment directory run
+
+```bash
+mkdir dtk-runtime
+for lib in libcudart.so.12 libcublas.so.12; do
+    ln -s "$DTK_ROOT/cuda/cuda/lib64/$lib" "dtk-runtime/$lib"
+done
+export LD_LIBRARY_PATH="$PWD/dtk-runtime:${LD_LIBRARY_PATH:-}"
+```
+
+The package lists and native input inventories derive from the previous
+primary builds. For a reproducible input source use the
+[archived native inputs](https://github.com/whjthu/InfiniPlugins/tree/7715b9f7a2e3ab42c9ac8ee05cfc27f0ab53c3f1/.inputs).
+Extract only the target archive into inputs. No checkout of a previous
+runtime or operator SDK is required. Drivers, toolkit libraries and their
+redistribution terms are independent of this repository.
+
+Configuration is intentionally scoped. In particular the SM80 recipe does
+not request the optional FlashAttention training package. A capability
+reported by a different build cannot be assumed available here.
+
+## Development and compatibility options
+
+The native configure script tracks all public contracts and new implementation
+files for its device. Existing published packages remain explicitly selected.
+Incremental additions under a configured toolchain need no package list edit.
+Use a fresh build directory when switching a product profile or toolchain.
+
+* `--with-tuning` builds the selector and deployment tool. See
+  [deployment procedure](../../docs/LEGACY-TUNING.md) for the replay protocol.
+* `--with-train-compat` selects the NVIDIA training adapter in `legacy/infini_train`.
+  It supplies the short include paths used by the training adapter and the
+  handle-based Add and Gemm calls. The destination is the addend for nonzero
+  beta. Accumulation currently requires FP32 and BLAS-compatible strides.
+  The fixed LM and Tensor adapters have separate signatures and builds.
+
+Compile the training smoke test as an installed SDK consumer. Select a free
+physical card before execution.
+
+```bash
+cmake -S ops-src/legacy/infini_train -B smoke -DCMAKE_PREFIX_PATH="$PWD/sdk-ops;$PWD/rt"
+cmake --build smoke
+./smoke/train_smoke "$device_index"
+```

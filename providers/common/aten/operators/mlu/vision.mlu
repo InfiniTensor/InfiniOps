@@ -1,0 +1,196 @@
+#include "../gpu/patch.h"
+#include "../gpu/vision.h"
+#include <cmath>
+#include <bang.h>
+#include <cnrt.h>
+#include <stdexcept>
+
+namespace torch_mlu { cnrtQueue_t getCurMLUStream(int8_t); }
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+using BF = __bang_bfloat16;
+
+// Resolve the source once per token before reading any text embedding.
+__mlu_global__ void replace_rows(const int64_t *ids, const BF *table, const BF *image,
+                                 const int *positions, BF *out,
+                                 int rows, int width, int count, float scale) {
+  __nram__ BF src[8192];
+  __nram__ float value[8192];
+  __nram__ int pos[2048];
+  __memcpy(pos, positions, count * sizeof(int), GDRAM2NRAM);
+  for (int i = taskId; i < rows; i += taskDim) {
+    int lo = 0, hi = count;
+    while (lo < hi) {
+      const int mid = lo + (hi - lo) / 2;
+      if (pos[mid] < i) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo < count && pos[lo] == i) {
+      __memcpy(src, image + lo * width, width * sizeof(BF), GDRAM2NRAM);
+    } else {
+      __memcpy(src, table + ids[i] * width, width * sizeof(BF), GDRAM2NRAM);
+      if (scale != 1.f) {
+        __bang_bfloat162float(value, src, width);
+        __bang_mul_scalar(value, value, scale, width);
+        __bang_float2bfloat16_rn(src, value, width);
+      }
+    }
+    __memcpy(out + i * width, src, width * sizeof(BF), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void embed(const int64_t *ids, const void *table, const void *image, const int *positions,
+           void *y, int rows, int width, int count, float scale) {
+  auto q = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{64, 1, 1};
+  replace_rows<<<grid, cnrtFuncTypeBlock, q>>>(ids, static_cast<const BF *>(table),
+      static_cast<const BF *>(image), positions, static_cast<BF *>(y), rows, width, count, scale);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU embedding replacement failed");
+}
+} // namespace infini::ops::aten_ops::gpu
+
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+// Gather four adjacent 4-pixel strips and reduce the 16 FP32 samples.
+__mlu_global__ void pool_rows(PatchRows a) {
+  constexpr int channels = 1280;
+  __nram__ BF data[16 * channels];
+  __nram__ float values[16 * channels], w[channels], x[channels], tmp[channels];
+  const int n = a.width, tiles = a.grid_width / 4;
+  __memcpy(data, a.weight, n * sizeof(BF), GDRAM2NRAM);
+  __bang_bfloat162float(w, data, n);
+  __bang_add_scalar(w, w, 1.f, n);
+  for (int i = taskId; i < a.rows; i += taskDim) {
+    const int start = (i / tiles * a.grid_width + i % tiles) * 4 * n;
+    __memcpy(data, a.x + start, 4 * n * sizeof(BF), GDRAM2NRAM,
+             4 * n * sizeof(BF), a.grid_width * n * sizeof(BF), 3);
+    __bang_bfloat162float(values, data, 16 * n);
+    __bang_sumpool(x, values, n, 16, 1, 16, 1);
+    __bang_mul_scalar(x, x, 0.0625f, n);
+    __bang_float2bfloat16_rn(data, x, n);
+    __memcpy(a.pooled + i * n, data, n * sizeof(BF), NRAM2GDRAM);
+    __bang_bfloat162float(x, data, n);
+    __bang_mul(tmp, x, x, n);
+    const float r = 1.f / sqrtf(__bang_sum(tmp, n) / n + a.eps);
+    a.inverse[i] = r;
+    __bang_mul_scalar(x, x, r, n);
+    __bang_mul(x, x, w, n);
+    __bang_float2bfloat16_rn(data, x, n);
+    __memcpy(a.out + i * n, data, n * sizeof(BF), NRAM2GDRAM);
+  }
+}
+
+__mlu_global__ void expand_rows(const BF *grad, BF *out, int rows, int n, int grid_width) {
+  __nram__ BF block[4 * 1280];
+  __nram__ float tmp[1280];
+  const int tiles = grid_width / 4;
+  for (int i = taskId; i < rows; i += taskDim) {
+    const int start = (i / tiles * grid_width + i % tiles) * 4 * n;
+    __memcpy(block, grad + i * n, n * sizeof(BF), GDRAM2NRAM);
+    __bang_bfloat162float(tmp, block, n);
+    __bang_mul_scalar(tmp, tmp, 0.0625f, n);
+    __bang_float2bfloat16_rn(block, tmp, n);
+    __memcpy(block + n, block, n * sizeof(BF), NRAM2NRAM);
+    __memcpy(block + 2*n, block, 2*n * sizeof(BF), NRAM2NRAM);
+    for (int r = 0; r < 4; ++r)
+      __memcpy(out + start + r * grid_width * n, block, 4 * n * sizeof(BF), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void pool_norm(const PatchRows &a) {
+  auto q = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{64, 1, 1};
+  if (a.dy)
+    expand_rows<<<grid, cnrtFuncTypeBlock, q>>>(reinterpret_cast<const BF *>(a.dy),
+        reinterpret_cast<BF *>(a.out), a.rows, a.width, a.grid_width);
+  else pool_rows<<<grid, cnrtFuncTypeBlock, q>>>(a);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU pool RMS normalization failed");
+}
+} // namespace infini::ops::aten_ops::gpu
+
+// One transfer describes a complete 14x14 channel plane. The image and the
+// flattened patch use opposite strides in the adjoint.
+namespace infini::ops::aten_ops::gpu {
+namespace {
+__mlu_global__ void patch_transpose(const BF *x, BF *packed, const BF *dp, BF *dx,
+                                    int width, int patches) {
+  constexpr int side = 14, area = side * side;
+  __nram__ BF block[3 * area];
+  const int cols = width / side;
+  for (int i = taskId; i < patches; i += taskDim) {
+    const int base = (i / cols * width + i % cols) * side;
+    if (dp) {
+      __memcpy(block, dp + i * 3 * area, 3 * area * sizeof(BF), GDRAM2NRAM);
+      for (int c = 0; c < 3; ++c)
+        __memcpy(dx + c * area * patches + base, block + c * area, side * sizeof(BF),
+                 NRAM2GDRAM, width * sizeof(BF), side * sizeof(BF), side - 1);
+    }
+    for (int c = 0; c < 3; ++c)
+      __memcpy(block + c * area, x + c * area * patches + base, side * sizeof(BF),
+               GDRAM2NRAM, side * sizeof(BF), width * sizeof(BF), side - 1);
+    __memcpy(packed + i * 3 * area, block, 3 * area * sizeof(BF), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void project_layout(const void *x, void *packed, const void *dp, void *dx,
+                    int width, int count, const void *, void *, int) {
+  auto q = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{64, 1, 1};
+  patch_transpose<<<grid, cnrtFuncTypeBlock, q>>>(static_cast<const BF *>(x),
+      static_cast<BF *>(packed), static_cast<const BF *>(dp), static_cast<BF *>(dx),
+      width, count / (3 * 14 * 14));
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU patch transpose failed");
+}
+} // namespace infini::ops::aten_ops::gpu
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+__mlu_global__ void split_rows(const int64_t *ids, const int *positions, int images,
+                               const BF *dy, BF *table, BF *dimage, int rows, int width,
+                               int64_t padding, float scale) {
+  __nram__ int64_t keys[512];
+  __nram__ int pos[512];
+  __nram__ BF data[8192];
+  __nram__ float x[8192], sum[8192];
+  __memcpy(keys, ids, rows * sizeof(int64_t), GDRAM2NRAM);
+  __memcpy(pos, positions, images * sizeof(int), GDRAM2NRAM);
+  for (int i = 0; i < images; ++i) keys[pos[i]] = -1 - i;
+  for (int i = taskId; i < rows; i += taskDim) {
+    const int64_t key = keys[i];
+    if (key < 0) {
+      __memcpy(data, dy + i * width, width * sizeof(BF), GDRAM2NRAM);
+      __memcpy(dimage + (-1-key) * width, data, width * sizeof(BF), NRAM2GDRAM);
+      continue;
+    }
+    if (key == padding) continue;
+    int first = 0;
+    while (first < i && keys[first] != key) ++first;
+    if (first < i) continue;
+    __bang_write_value(sum, width, 0.f);
+    for (int j = i; j < rows; ++j) {
+      if (keys[j] != key) continue;
+      __memcpy(data, dy + j * width, width * sizeof(BF), GDRAM2NRAM);
+      __bang_bfloat162float(x, data, width);
+      __bang_add(sum, sum, x, width);
+    }
+    __bang_mul_scalar(sum, sum, scale, width);
+    __bang_float2bfloat16_rn(data, sum, width);
+    __memcpy(table + key * width, data, width * sizeof(BF), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void split_embeddings(const int64_t *ids, const int *pos, int images, const void *dy,
+                      void *table, void *dimage, int rows, int width, int64_t padding, float scale) {
+  auto q = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{64, 1, 1};
+  split_rows<<<grid, cnrtFuncTypeBlock, q>>>(ids, pos, images, static_cast<const BF *>(dy),
+      static_cast<BF *>(table), static_cast<BF *>(dimage), rows, width, padding, scale);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU embedding split failed");
+}
+} // namespace infini::ops::aten_ops::gpu

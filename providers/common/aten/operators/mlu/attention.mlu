@@ -1,0 +1,62 @@
+#include "../gpu/attention.h"
+#include <bang.h>
+#include <cnrt.h>
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+
+namespace torch_mlu { cnrtQueue_t getCurMLUStream(int8_t); }
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+constexpr int max_tokens = 384;
+
+// One task owns a query position across all heads, reusing the visibility
+// row. Image visibility is a union with the causal window, even for future
+// keys and discontinuous image spans. The diagonal is always visible.
+template<bool Reverse>
+__mlu_global__ void segment_rows(float *scores, float *lse, const int *image,
+                                 int rows, int n, int left, float scale) {
+  __nram__ int labels[max_tokens];
+  __nram__ float mask[max_tokens], z[max_tokens], stats[64];
+  const int padded = (n + 63) & ~63;
+  const int i = taskId;
+  __memcpy(labels, image, n*sizeof(int), GDRAM2NRAM);
+  __bang_write_value(mask, padded, -INFINITY);
+  const int first = left < 0 || left > i ? 0 : i-left;
+  for (int j = 0; j < n; ++j)
+    if ((j >= first && j <= i) || (labels[i] >= 0 && labels[j] == labels[i]))
+      mask[j] = 0.f;
+  __bang_write_value(z, padded, 0.f);
+  for (int row = i; row < rows; row += n) {
+    __memcpy(z, scores + row*n, n*sizeof(float), GDRAM2NRAM);
+    __bang_mul_scalar(z, z, scale, padded);
+    __bang_add(z, z, mask, padded);
+    if constexpr (Reverse) {
+      __bang_add_scalar(z, z, -lse[row], padded);
+      __bang_exp(z, z, padded);
+    } else {
+      __bang_argmax(stats, z, padded);
+      const float peak = stats[0];
+      __bang_add_scalar(z, z, -peak, padded);
+      __bang_exp(z, z, padded);
+      const float sum = __bang_sum(z, padded);
+      __bang_mul_scalar(z, z, 1.f / sum, padded);
+      lse[row] = peak + logf(sum);
+    }
+    __memcpy(scores + row*n, z, n*sizeof(float), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void normalize(float *scores, float *lse, const int *image, int rows, int n,
+               int left, int right, float scale, bool backward) {
+  auto queue = torch_mlu::getCurMLUStream(-1);
+  cnrtDim3_t grid{unsigned(n), 1, 1};
+  if (backward)
+    segment_rows<true><<<grid, cnrtFuncTypeBlock, queue>>>(scores, lse, image, rows, n, left, scale);
+  else
+    segment_rows<false><<<grid, cnrtFuncTypeBlock, queue>>>(scores, lse, image, rows, n, left, scale);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU segment attention failed");
+}
+} // namespace infini::ops::aten_ops::gpu

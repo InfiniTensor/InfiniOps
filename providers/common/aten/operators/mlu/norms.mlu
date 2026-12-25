@@ -1,0 +1,257 @@
+#include "../gpu/norms.h"
+#include <bang.h>
+#include <cnrt.h>
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+
+namespace torch_mlu { cnrtQueue_t getCurMLUStream(int8_t); }
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+using BF = __bang_bfloat16;
+constexpr int limit = 5120;
+
+__mlu_func__ void read_row(float *data, BF *tmp, const unsigned short *src, int width) {
+  __memcpy(tmp, src, width * sizeof(BF), GDRAM2NRAM);
+  __bang_bfloat162float(data, tmp, width);
+}
+
+__mlu_func__ void round_row(float *data, BF *tmp, int width) {
+  __bang_float2bfloat16_rn(tmp, data, width);
+  __bang_bfloat162float(data, tmp, width);
+}
+
+// The two BF16 products precede the BF16 sum. In the adjoint the sine
+// comes from the partner lane, including when the two table halves differ.
+template<bool Backward>
+__mlu_func__ void rotate(float *value, BF *tmp, float *table, float *mix, float *partner,
+                         const RmsRows &a, int row) {
+  const int n = a.rotary, split = n / 2, start = (row / a.heads) * n;
+  read_row(table, tmp, a.sine + start, n);
+  if constexpr (Backward) {
+    __bang_mul(mix, table, value, n);
+    __memcpy(partner, mix + split, split * sizeof(float), NRAM2NRAM);
+    __memcpy(partner + split, mix, split * sizeof(float), NRAM2NRAM);
+    __bang_mul_scalar(partner + split, partner + split, -1.f, split);
+  } else {
+    __memcpy(mix, value + split, split * sizeof(float), NRAM2NRAM);
+    __memcpy(mix + split, value, split * sizeof(float), NRAM2NRAM);
+    __bang_mul_scalar(mix, mix, -1.f, split);
+    __bang_mul(partner, table, mix, n);
+  }
+  round_row(partner, tmp, n);
+  read_row(table, tmp, a.cosine + start, n);
+  __bang_mul(value, value, table, n);
+  round_row(value, tmp, n);
+  __bang_add(value, value, partner, n);
+  if constexpr (Backward) round_row(value, tmp, n);
+}
+
+template<bool Backward>
+__mlu_global__ void rms_rows(RmsRows a, float *partials) {
+  __nram__ BF tmp[limit];
+  __nram__ float x[limit], w[limit], dy[limit], aux[limit], p[limit], grad[limit];
+  __nram__ float f[limit], z[limit], s[limit];
+  int n = a.width;
+  read_row(w, tmp, a.weight, n);
+  if (a.offset) __bang_add_scalar(w, w, 1.f, n);
+  if (a.dw) __bang_write_value(grad, n, 0.f);
+  for (int row = taskId; row < a.rows; row += taskDim) {
+    int start = row * n;
+    read_row(x, tmp, a.x + row * a.pitch, n);
+    if constexpr (Backward) {
+      float r = a.inverse[row];
+      __bang_mul_scalar(x, x, r, n);
+      read_row(dy, tmp, a.dy + start, n);
+      if (a.rotary) rotate<true>(dy, tmp, f, z, s, a, row);
+      if (a.gate) {
+        read_row(z, tmp, a.gate + start, n);
+        __bang_mul_scalar(s, z, -1.f, n);
+        __bang_exp(s, s, n);
+        __bang_add_scalar(s, s, 1.f, n);
+        __bang_div(s, 1.f, s, n);
+        __bang_float2bfloat16_rn(tmp, x, n);
+        __bang_bfloat162float(aux, tmp, n);
+        __bang_mul(aux, aux, w, n);
+        round_row(aux, tmp, n);
+        __bang_mul(aux, aux, dy, n);
+        __bang_mul_scalar(f, s, -1.f, n);
+        __bang_add_scalar(f, f, 1.f, n);
+        __bang_mul(f, f, z, n);
+        __bang_add_scalar(f, f, 1.f, n);
+        __bang_mul(f, f, s, n);
+        __bang_mul(aux, aux, f, n);
+        __bang_float2bfloat16_rn(tmp, aux, n);
+        __memcpy(a.dgate + start, tmp, n * sizeof(BF), NRAM2GDRAM);
+        __bang_mul(f, z, s, n);
+        __bang_mul(dy, dy, f, n);
+        round_row(dy, tmp, n);
+      }
+      if (a.dw) {
+        if (a.offset) __bang_mul(aux, dy, x, n);
+        else {
+          __bang_float2bfloat16_rn(tmp, x, n);
+          __bang_bfloat162float(aux, tmp, n);
+          __bang_mul(aux, dy, aux, n);
+        }
+        __bang_add(grad, grad, aux, n);
+      }
+      __bang_mul(p, dy, w, n);
+      if (!a.offset) round_row(p, tmp, n);
+      __bang_mul(aux, p, x, n);
+      float projection = __bang_sum(aux, n) / n;
+      __bang_mul_scalar(x, x, -projection, n);
+      __bang_add(x, p, x, n);
+      __bang_mul_scalar(x, x, r, n);
+      if (a.residual) {
+        round_row(x, tmp, n);
+        read_row(aux, tmp, a.residual + start, n);
+        __bang_add(x, x, aux, n);
+      }
+    } else {
+      if (a.residual) {
+        read_row(aux, tmp, a.residual + start, n);
+        __bang_add(x, x, aux, n);
+        round_row(x, tmp, n);
+        __memcpy(a.sum + start, tmp, n * sizeof(BF), NRAM2GDRAM);
+      }
+      __bang_mul(aux, x, x, n);
+      float r = 1.f / sqrtf(__bang_sum(aux, n) / n + a.eps);
+      a.inverse[row] = r;
+      __bang_mul_scalar(x, x, r, n);
+      if (!a.offset) round_row(x, tmp, n);
+      __bang_mul(x, x, w, n);
+      if (a.rotary) {
+        round_row(x, tmp, a.rotary);
+        rotate<false>(x, tmp, f, z, s, a, row);
+      }
+      if (a.gate) {
+        round_row(x, tmp, n);
+        read_row(z, tmp, a.gate + start, n);
+        __bang_mul_scalar(s, z, -1.f, n);
+        __bang_exp(s, s, n);
+        __bang_add_scalar(s, s, 1.f, n);
+        __bang_div(f, z, s, n);
+        __bang_mul(x, x, f, n);
+      }
+    }
+    __bang_float2bfloat16_rn(tmp, x, n);
+    __memcpy(a.out + start, tmp, n * sizeof(BF), NRAM2GDRAM);
+    if (Backward && a.sum) __memcpy(a.sum + start, tmp, n * sizeof(BF), NRAM2GDRAM);
+  }
+  if (a.dw) __memcpy(partials + taskId * n, grad, n * sizeof(float), NRAM2GDRAM);
+}
+
+// Hoist table reads out of the head loop. A worker owns one token
+// at a time, including all of its paired Q (or K) rows.
+template<bool Reverse>
+__mlu_global__ void rope_rows(RmsRows a, float *partials) {
+  constexpr int cap = 24*256;
+  __nram__ BF buf[cap];
+  __nram__ float x[cap], tmp[cap], partner[cap], rotated[cap], dx[cap];
+  __nram__ float weight[256], cosine[256], sine[256], inverse[64], accum[256], sums[256];
+  const int heads = a.heads, n = a.width, rotary = a.rotary, half_n = rotary/2;
+  const int total = heads*n, count = heads*rotary;
+  read_row(weight, buf, a.weight, n);
+  if (a.offset) __bang_add_scalar(weight, weight, 1.f, n);
+  if (a.dw) __bang_write_value(accum, n, 0.f);
+  for (int token = taskId; token < a.rows/heads; token += taskDim) {
+    const int row = token*heads;
+    __memcpy(buf, a.x+row*a.pitch, n*sizeof(BF), GDRAM2NRAM,
+             n*sizeof(BF), a.pitch*sizeof(BF), heads-1);
+    __bang_bfloat162float(x, buf, total);
+    read_row(cosine, buf, a.cosine+token*rotary, rotary);
+    read_row(sine, buf, a.sine+token*rotary, rotary);
+    if constexpr (Reverse) {
+      __memcpy(inverse, a.inverse+row, heads*sizeof(float), GDRAM2NRAM);
+      read_row(dx, buf, a.dy+row*n, total);
+    } else {
+      __bang_mul(tmp, x, x, total);
+      for (int h = 0; h < heads; ++h)
+        inverse[h] = 1.f/sqrtf(__bang_sum(tmp+h*n, n)/n + a.eps);
+      __memcpy(a.inverse+row, inverse, heads*sizeof(float), NRAM2GDRAM);
+    }
+    for (int h = 0; h < heads; ++h)
+      __bang_mul_scalar(x+h*n, x+h*n, inverse[h], n);
+    if constexpr (!Reverse) {
+      if (!a.offset) round_row(x, buf, total);
+      __bang_cycle_mul(dx, x, weight, total, n);
+      round_row(dx, buf, total);
+    }
+    __memcpy(rotated, dx, rotary*sizeof(float), NRAM2NRAM,
+             rotary*sizeof(float), n*sizeof(float), heads-1);
+    // Adjoints use the partner's sine, not the destination's sine.
+    __bang_mul_scalar(sine, sine, -1.f, half_n);
+    if constexpr (Reverse) __bang_cycle_mul(tmp, rotated, sine, count, rotary);
+    float *source = Reverse ? tmp : rotated;
+    __memcpy(partner, source+half_n, half_n*sizeof(float), NRAM2NRAM,
+             rotary*sizeof(float), rotary*sizeof(float), heads-1);
+    __memcpy(partner+half_n, source, half_n*sizeof(float), NRAM2NRAM,
+             rotary*sizeof(float), rotary*sizeof(float), heads-1);
+    if constexpr (!Reverse) __bang_cycle_mul(partner, partner, sine, count, rotary);
+    round_row(partner, buf, count);
+    __bang_cycle_mul(rotated, rotated, cosine, count, rotary);
+    round_row(rotated, buf, count);
+    __bang_add(rotated, rotated, partner, count);
+    __memcpy(dx, rotated, rotary*sizeof(float), NRAM2NRAM,
+             n*sizeof(float), rotary*sizeof(float), heads-1);
+    if constexpr (Reverse) {
+      round_row(dx, buf, total);
+      if (a.dw) {
+        __memcpy(tmp, x, total*sizeof(float), NRAM2NRAM);
+        if (!a.offset) round_row(tmp, buf, total);
+        __bang_mul(tmp, tmp, dx, total);
+        __bang_sumpool(sums, tmp, n, heads, 1, heads, 1);
+        __bang_add(accum, accum, sums, n);
+      }
+      __bang_cycle_mul(dx, dx, weight, total, n);
+      if (!a.offset) round_row(dx, buf, total);
+      __bang_mul(tmp, dx, x, total);
+      for (int h = 0; h < heads; ++h) {
+        const float proj = __bang_sum(tmp+h*n, n)/n;
+        __bang_mul_scalar(x+h*n, x+h*n, -proj, n);
+        __bang_add(dx+h*n, dx+h*n, x+h*n, n);
+        __bang_mul_scalar(dx+h*n, dx+h*n, inverse[h], n);
+      }
+    }
+    __bang_float2bfloat16_rn(buf, dx, total);
+    __memcpy(a.out+row*n, buf, total*sizeof(BF), NRAM2GDRAM);
+  }
+  if (a.dw) __memcpy(partials+taskId*n, accum, n*sizeof(float), NRAM2GDRAM);
+}
+
+// The second pass is parallel by column. One compact FP32 partial per
+// worker bounds workspace independently of the number of token rows.
+__mlu_global__ void weight_gradient(const float *partials, unsigned short *dw, int width, int parts) {
+  constexpr int tile = 128;
+  __nram__ float block[64 * tile], sum[tile];
+  __nram__ BF tmp[tile];
+  int start = taskId * tile;
+  int n = width - start < tile ? width - start : tile;
+  __memcpy(block, partials + start, n * sizeof(float), GDRAM2NRAM,
+           n * sizeof(float), width * sizeof(float), parts - 1);
+  __bang_sumpool(sum, block, n, parts, 1, parts, 1);
+  __bang_float2bfloat16_rn(tmp, sum, n);
+  __memcpy(dw + start, tmp, n * sizeof(BF), NRAM2GDRAM);
+}
+} // namespace
+
+void rms(const RmsRows &a, float *partials) {
+  auto q = torch_mlu::getCurMLUStream(-1);
+  unsigned parts = a.rows < 64 ? unsigned(a.rows) : 64;
+  cnrtDim3_t grid{parts, 1, 1};
+  if (a.rotary && a.heads >= 2 && a.heads <= 32 && a.width <= 256 &&
+      a.width * a.heads <= 6144) {
+    if (a.dy) rope_rows<true><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
+    else rope_rows<false><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
+  } else if (a.dy) rms_rows<true><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
+  else rms_rows<false><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU RMS normalization failed");
+  if (a.dw) {
+    cnrtDim3_t tiles{unsigned(a.width + 127) / 128, 1, 1};
+    weight_gradient<<<tiles, cnrtFuncTypeBlock, q>>>(partials, a.dw, a.width, parts);
+    if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU RMS weight gradient failed");
+  }
+}
+} // namespace infini::ops::aten_ops::gpu

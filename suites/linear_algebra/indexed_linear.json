@@ -1,0 +1,40 @@
+{
+  "contract": "infini.indexed_linear@1:Matrix.Weight.Int64Indices.out",
+  "component": {"format": "tensor_cases"},
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "reordered_candidates",
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [2, -1]},
+      "w": {"shape": [3, 2], "dtype": "bfloat16", "values": [1, 2, 3, 4, 5, 6]},
+      "ids": {"shape": [2], "dtype": "int64", "values": [2, 0]},
+      "scores": {"shape": [1, 2], "dtype": "float32", "values": [0, 0], "expected": [4, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "single_index",
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [2, -1]},
+      "w": {"shape": [3, 2], "dtype": "bfloat16", "values": [1, 2, 3, 4, 5, 6]},
+      "ids": {"shape": [1], "dtype": "int64", "values": [0]},
+      "scores": {"shape": [1, 1], "dtype": "float32", "values": [0], "expected": [0]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_index_type",
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [2, -1]},
+      "w": {"shape": [3, 2], "dtype": "bfloat16", "values": [1, 2, 3, 4, 5, 6]},
+      "ids": {"shape": [1], "dtype": "float32", "values": [0]},
+      "scores": {"shape": [1, 1], "dtype": "float32", "values": [0], "expected": [0]},
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "multi_row",
+      "attributes": {},
+      "x": {"shape": [3, 4], "dtype": "bfloat16", "values": [-0.34765625, 0.041748046875, -0.0045166015625, 0.0830078125, 0.107421875, 0.1298828125, -0.197265625, 0.038818359375, -0.019775390625, 0.064453125, -0.1337890625, -0.068359375]},
+      "w": {"shape": [7, 4], "dtype": "bfloat16", "values": [-0.12255859375, 0.302734375, -0.1474609375, -0.2314453125, 0.2412109375, -0.1015625, 0.06884765625, -0.037353515625, -0.2255859375, 0.029052734375, -0.076171875, 0.12109375, 0.1904296875, -0.5234375, 0.296875, -0.2275390625, 0.1708984375, 0.212890625, -0.419921875, 0.018310546875, -0.349609375, 0.01177978515625, 0.41015625, 0.02978515625, 0.1484375, 0.1171875, -0.169921875, 0.033935546875]},
+      "ids": {"shape": [3], "dtype": "int64", "values": [2, 0, 4]},
+      "scores": {"shape": [3, 3], "dtype": "float32", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0.08984375, 0.03662109375, -0.047119140625, -0.000732421875, 0.046142578125, 0.1298828125, 0.00823974609375, 0.057373046875, 0.0654296875], "atol": 0.002}
+    }
+  ]
+}

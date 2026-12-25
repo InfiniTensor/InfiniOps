@@ -1,0 +1,38 @@
+{
+  "contract": "infini.lora_linear@1:Matrix.FrozenWeight.out",
+  "component": {"format": "tensor_cases"},
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "rank_eight_projection",
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "w": {"shape": [2, 2], "dtype": "bfloat16", "values": [2, 1, 1, -1]},
+      "a": {"shape": [8, 2], "dtype": "bfloat16", "values": [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      "b0": {"shape": [2, 8], "dtype": "bfloat16", "values": [2, 1, 0, 0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0, 0]},
+      "y": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 9]},
+      "z": {"shape": [1, 8], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0], "expected": [1, -2, 0, 0, 0, 0, 0, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "rank_one",
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "w": {"shape": [2, 2], "dtype": "bfloat16", "values": [2, 1, 1, -1]},
+      "a": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, 0]},
+      "b0": {"shape": [2, 1], "dtype": "bfloat16", "values": [1, 1]},
+      "y": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [2, 5]},
+      "z": {"shape": [1, 1], "dtype": "bfloat16", "values": [0], "expected": [1]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_inconsistent_rank",
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "w": {"shape": [2, 2], "dtype": "bfloat16", "values": [2, 1, 1, -1]},
+      "a": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, 0]},
+      "b0": {"shape": [2, 1], "dtype": "bfloat16", "values": [1, 1]},
+      "y": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 0]},
+      "z": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 0]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
+}

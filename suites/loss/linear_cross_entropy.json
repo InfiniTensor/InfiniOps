@@ -1,0 +1,28 @@
+{
+  "contract": "infini.linear_cross_entropy@1:Matrix.Weight.Int64Targets.out",
+  "component": {"format": "tensor_cases"},
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "shift_invariant_equal_logits",
+      "x": {"shape": [2, 2], "dtype": "bfloat16", "values": [1, 0, 0, 1]},
+      "w": {"shape": [3, 2], "dtype": "bfloat16", "values": [0, 1, 0, 1, 0, 1]},
+      "target": {"shape": [2], "dtype": "int64", "values": [2, 1]},
+      "loss": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [1.09861229, 1.09861229]},
+      "row_max": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 1]},
+      "inverse_sum": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0.3333333333333333, 0.3333333333333333]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_targets_rank",
+      "x": {"shape": [2, 2], "dtype": "bfloat16", "values": [1, 0, 0, 1]},
+      "w": {"shape": [3, 2], "dtype": "bfloat16", "values": [0, 1, 0, 1, 0, 1]},
+      "target": {"shape": [2, 1], "dtype": "int64", "values": [2, 1]},
+      "loss": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]},
+      "row_max": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]},
+      "inverse_sum": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
+}

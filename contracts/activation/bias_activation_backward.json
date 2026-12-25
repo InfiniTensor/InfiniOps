@@ -1,0 +1,11 @@
+{
+  "id": "infini.bias_activation_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "pre", {"write": "dx"}, {"write": "dbias", "optional": true}],
+  "attributes": [{"name": "act", "type": "int64_t", "default": 0}],
+  "rule": {"file": "norm_gate_v1", "function": "bias_activation_backward"},
+  "dtypes": ["bfloat16"],
+  "semantics": "Given saved pre, write dx=bf16(act_backward(dy,pre)). Reduce dx over rows in FP32 for the optional BF16 bias gradient.",
+  "limits": "All data BF16 [L,C], bias [C]. act 0 is Gaussian CDF GELU, 1 is tanh GELU, 2 is QuickGELU x*sigmoid(1.702*x) with BF16 intermediates. Positive dimensions and disjoint outputs are required."
+}

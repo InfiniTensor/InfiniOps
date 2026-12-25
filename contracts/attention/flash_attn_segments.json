@@ -1,0 +1,11 @@
+{
+  "id": "infini.flash_attn_segments",
+  "version": 1,
+  "overload": "CausalOrSegment.out",
+  "signature": ["q", "k", "v", "cu_seqlens_q", "cu_seqlens_k", "segment", {"write": "out"}, {"write": "softmax_lse"}],
+  "attributes": [{"name": "scale", "type": "double", "default": 1.0}, {"name": "window_tokens", "type": "int64_t", "default": -1}],
+  "rule": {"file": "masked_attention_v1", "function": "flash_attn_segments"},
+  "dtypes": ["bfloat16", "float32", "int32"],
+  "semantics": "Grouped self-attention with natural-log LSE. Query i sees causal positions j with unlimited window or i-j < window_tokens, plus every j sharing its nonnegative segment ID. KV head floor(h/(Q/J)). Score scale applies before masking. No dropout.",
+  "limits": "Single nonempty BF16 self-attention sequence, Q=(T,Q,D), K/V=(T,J,D), Q heads a multiple of J. Int32 prefix arrays equal [0,T], segment=(T) with -1 for ungrouped positions and nonnegative segment IDs. These are device-data preconditions. Window is -1 or positive, scale finite. FP32 LSE=(Q,T). Disjoint injective writes."
+}

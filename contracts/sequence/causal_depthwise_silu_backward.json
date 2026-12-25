@@ -1,0 +1,10 @@
+{
+  "id": "infini.causal_depthwise_silu_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "x", "w", {"write": "dx"}, {"write": "dw", "optional": true}],
+  "rule": {"file": "norm_gate_v1", "function": "causal_depthwise_silu_backward"},
+  "dtypes": ["bfloat16"],
+  "semantics": "Recompute rounded u and take BF16 du=silu_backward(dy,u). Accumulate dx[t,c]=sum_j du[t+K-1-j,c]*w[c,0,j] and optional dw[c,0,j]=sum_{n,t} du[n,t,c]*x[n,t-K+1+j,c] in FP32 with out-of-range terms zero, then cast to BF16.",
+  "limits": "All data BF16 [N,T,C], weights [C,1,K], including views of transposed inputs. Positive dimensions and disjoint outputs are required."
+}

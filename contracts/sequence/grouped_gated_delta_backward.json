@@ -1,0 +1,11 @@
+{
+  "id": "infini.grouped_gated_delta_backward",
+  "version": 1,
+  "overload": "Grouped.L2Staged.out",
+  "signature": ["q", "k", "v", "g", "beta", "grad_out", {"write": "dq"}, {"write": "dk"}, {"write": "dv"}, {"write": "dg"}, {"write": "dbeta"}],
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}],
+  "rule": {"file": "grouped_delta_v1", "function": "grouped_gated_delta_backward"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "VJP of grouped_gated_delta for each primal, from grad_out alone. Compute recurrence derivatives in FP32. Per value head, differentiate staged BF16 L2 normalization before reducing the grouped BF16 gradients to the original Q and K heads.",
+  "limits": "Q/K BF16 (B,T,G,D), V and output BF16 (B,T,H,D) with all dimensions positive and H divisible by G. g and beta FP32 (B,T,H), positive finite eps. Zero initial state with no final-state output. Disjoint injective writes."
+}

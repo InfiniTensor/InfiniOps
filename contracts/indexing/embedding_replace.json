@@ -1,0 +1,11 @@
+{
+  "id": "infini.embedding_replace",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["ids", "table", "updates", "pos", {"write": "y"}],
+  "attributes": [{"name": "padding_idx", "type": "int64_t", "default": -1}, {"name": "scale", "type": "float", "default": 1.0}],
+  "rule": {"file": "spatial_fusion_v1", "function": "embedding_replace"},
+  "dtypes": ["bfloat16", "int64", "int32"],
+  "semantics": "Gather BF16 table rows, scale in FP32, round to BF16 and replace selected rows by unscaled replacement rows. Never look up placeholder IDs.",
+  "limits": "INT64 ids [T], BF16 table [V,H], updates [M,H], INT32 pos [M], output [T,H]. Nonempty. Sorted unique positions in [0,T), remaining IDs in [0,V). Finite scale. Padding -1 disables suppression. Request at least one gradient."
+}

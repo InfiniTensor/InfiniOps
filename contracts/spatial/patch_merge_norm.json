@@ -1,0 +1,11 @@
+{
+  "id": "infini.patch_merge_norm",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["x", "w", "bias", {"write": "y"}, {"write": "mean"}, {"write": "rstd"}],
+  "attributes": [{"name": "grid", "type": "std::vector<int64_t>", "default": []}, {"name": "order", "type": "int64_t", "default": 0}, {"name": "norm", "type": "int64_t", "default": 0}, {"name": "eps", "type": "float", "default": 1e-05}],
+  "rule": {"file": "spatial_fusion_v1", "function": "patch_merge_norm"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Pack 2x2 patches and apply affine LayerNorm with population variance after packing (norm=0) or before (1). Save flat FP32 mean and reciprocal standard deviation.",
+  "limits": "Even positive grid [H,W]. BF16 [H*W,C] to [H*W/4,4*C]. Order 0 row-major or 1 already block-major. LayerNorm width 4*C for POST or C for PRE. Epsilon positive and finite."
+}

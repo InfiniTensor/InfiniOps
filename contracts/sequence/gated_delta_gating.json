@@ -1,0 +1,11 @@
+{
+  "id": "infini.gated_delta_gating",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["a", "b0", "a_log", "dt_bias", {"write": "g"}, {"write": "beta"}],
+  "attributes": [{"name": "softplus_beta", "type": "float", "default": 1.0}, {"name": "threshold", "type": "float", "default": 20.0}],
+  "rule": {"file": "norm_gate_v1", "function": "gated_delta_gating"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Let z=float(a)+float(dt_bias). Write g=-exp(float(a_log))*softplus(z) and beta=float(bf16(sigmoid(b0))). softplus(z) is linear when softplus_beta*z exceeds threshold.",
+  "limits": "BF16 a,b0 [N,T,B] and vectors a_log,dt_bias [B]. FP32 g,beta [N,T,B]. Adjoints have their corresponding primal type and shape. softplus_beta is finite positive, threshold is finite. Positive dimensions and disjoint outputs are required."
+}

@@ -1,0 +1,32 @@
+{
+  "id": "infini.categorical_sample",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": [
+    "logits",
+    "uniforms",
+    {
+      "write": "indices"
+    },
+    {
+      "write": "logp"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "temperature",
+      "type": "float",
+      "default": 1.0
+    }
+  ],
+  "rule": {
+    "file": "categorical_v1",
+    "function": "categorical_sample"
+  },
+  "dtypes": [
+    "float32",
+    "int32"
+  ],
+  "semantics": "Compute logp=log_softmax(logits/temperature). Return the first argmax of logp-log(-log(max(uniforms,FP32_tiny))) per row. All randomness is caller supplied.",
+  "limits": "Positive finite temperature. Positive N and K. FP32 logp[K] and Int32 indices[N]. Disjoint outputs. FP32 logits[K] and uniforms[N,K] in [0,1)."
+}

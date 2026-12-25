@@ -13,11 +13,7 @@ endif()
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 find_package(InfiniRT CONFIG REQUIRED)
 find_package(Threads REQUIRED)
-set(_legacy_default OFF)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/legacy/CMakeLists.txt")
-  set(_legacy_default ON)
-endif()
-option(INFINIOPS_ENABLE_LEGACY "Build and install the original InfiniOps C++ interface" ${_legacy_default})
+option(INFINIOPS_ENABLE_LEGACY "Build and install the original InfiniOps C++ interface" OFF)
 # Register the preflight before profiles and packages can add install rules.
 # Its contents depend on the public headers discovered below.
 install(SCRIPT "${PROJECT_BINARY_DIR}/generated/CheckInstall-$<CONFIG>.cmake")

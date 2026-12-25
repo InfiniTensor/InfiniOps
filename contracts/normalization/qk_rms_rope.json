@@ -1,0 +1,11 @@
+{
+  "id": "infini.qk_rms_rope",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["q", "k", "wq", "wk", "cos", "sin", {"write": "qo"}, {"write": "ko"}, {"write": "rq"}, {"write": "rk"}],
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}, {"name": "mode", "type": "int64_t", "default": 0}, {"name": "rotary_dim", "type": "int64_t", "default": 0}],
+  "rule": {"file": "norm_gate_v1", "function": "qk_rms_rope"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Compute r=rsqrt(mean(float(x)^2)+eps) and u=float(x)*r per row. Mode 0 (STD) writes bf16(bf16(u)*w), mode 1 (OFFSET) writes bf16(u*(1+float(w))). Normalize Q and K separately over the full head. Given BF16 normalized a, rotate its first R values using a*cos+rotate_half(a)*sin with BF16 products and sum. rotate_half(left,right)=(-right,left). Preserve the tail.",
+  "limits": "Q and K are BF16 [T,H,D] with independent positive head counts. Weights [D], preselected cos and sin [T,R] are BF16. Saved rq and rk are FP32 [T,H]. rotary_dim=0 selects D, otherwise specify an even R in (0,D]. Finite positive eps and mode 0 (STD) or 1 (OFFSET). Positive dimensions and disjoint outputs are required."
+}

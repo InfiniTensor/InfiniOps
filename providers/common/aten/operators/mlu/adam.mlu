@@ -1,0 +1,62 @@
+#include "../gpu/head.h"
+#include <bang.h>
+#include <cnrt.h>
+#include <cmath>
+#include <stdexcept>
+
+namespace torch_mlu { cnrtQueue_t getCurMLUStream(int8_t); }
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+using BF = __bang_bfloat16;
+
+__mlu_global__ void update_shards(AdamBatch batch, float lr, float decay, float alpha,
+                                  float gamma, float log1, float log2, float eps) {
+  constexpr int tile = 4096;
+  __nram__ float w[tile], m[tile], v[tile], g[tile], tmp[tile];
+  __nram__ BF buf[tile];
+  // One task per shard, including its device-side optimizer counter.
+  const auto s = batch.shards[taskId];
+  const int64_t t = *s.step + 1;
+  *s.step = t;
+  const float rate = lr / -expm1f(t * log1);
+  const float inv = 1.f / -expm1f(t * log2);
+  for (int i = 0; i < s.n; i += tile) {
+    int n = s.n - i < tile ? s.n - i : tile;
+    int pad = (n + 63) & ~63;
+    __memcpy(buf, static_cast<const BF *>(s.grad) + i, n * sizeof(BF), GDRAM2NRAM);
+    __memcpy(w, s.master + i, n * sizeof(float), GDRAM2NRAM);
+    __memcpy(m, s.m + i, n * sizeof(float), GDRAM2NRAM);
+    __memcpy(v, s.v + i, n * sizeof(float), GDRAM2NRAM);
+    __bang_bfloat162float(g, buf, pad);
+    __bang_mul_scalar(w, w, decay, pad);
+    __bang_mul_scalar(m, m, 1.f - alpha, pad);
+    __bang_mul_scalar(tmp, g, alpha, pad);
+    __bang_add(m, m, tmp, pad);
+    __bang_mul(g, g, g, pad);
+    __bang_mul_scalar(g, g, gamma, pad);
+    __bang_mul_scalar(v, v, 1.f - gamma, pad);
+    __bang_add(v, v, g, pad);
+    __memcpy(s.m + i, m, n * sizeof(float), NRAM2GDRAM);
+    __memcpy(s.v + i, v, n * sizeof(float), NRAM2GDRAM);
+    __bang_mul_scalar(tmp, v, inv, pad);
+    __bang_sqrt(tmp, tmp, pad);
+    __bang_add_scalar(tmp, tmp, eps, pad);
+    __bang_mul_scalar(g, m, rate, pad);
+    __bang_div(g, g, tmp, pad);
+    __bang_sub(w, w, g, pad);
+    __bang_float2bfloat16_rn(buf, w, pad);
+    __memcpy(s.master + i, w, n * sizeof(float), NRAM2GDRAM);
+    __memcpy(static_cast<BF *>(s.param) + i, buf, n * sizeof(BF), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void adam(AdamBatch batch, int count, double lr, double wd, double beta1, double beta2, double eps) {
+  cnrtDim3_t grid{static_cast<unsigned>(count), 1, 1};
+  update_shards<<<grid, cnrtFuncTypeBlock, torch_mlu::getCurMLUStream(-1)>>>(
+      batch, lr, 1. - lr * wd, 1. - beta1, 1. - beta2,
+      beta1 ? std::log(beta1) : -INFINITY, beta2 ? std::log(beta2) : -INFINITY, eps);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU AdamW update failed");
+}
+} // namespace infini::ops::aten_ops::gpu

@@ -1,0 +1,39 @@
+{
+  "contract": "infini.multi_tensor_adamw_cast@1:TensorLists.DecoupledWeightDecay.inplace",
+  "component": {"format": "tensor_cases"},
+  "external_driver": "cuda_style.tensor",
+  "cases": [
+    {
+      "name": "independent_steps_with_zero_gradient",
+      "grad": [{"shape": [2], "dtype": "bfloat16", "values": [1, -1]}, {"shape": [1], "dtype": "bfloat16", "values": [0]}],
+      "master": [{"shape": [1, 2], "dtype": "float32", "values": [2, -3], "expected": [1.5, -2.375]}, {"shape": [1], "dtype": "float32", "values": [8], "expected": [7]}],
+      "m": [{"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [1, -1]}, {"shape": [1], "dtype": "float32", "values": [1], "expected": [0]}],
+      "v": [{"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [1, 1]}, {"shape": [1], "dtype": "float32", "values": [2], "expected": [0]}],
+      "step": [{"shape": [], "dtype": "int64", "values": [0], "expected": [1]}, {"shape": [], "dtype": "int64", "values": [3], "expected": [4]}],
+      "param": [{"shape": [2], "dtype": "bfloat16", "values": [0, 0], "expected": [1.5, -2.375]}, {"shape": [1], "dtype": "bfloat16", "values": [0], "expected": [7]}],
+      "attributes": {"lr": 0.5, "beta1": 0.0, "beta2": 0.0, "eps": 1.0, "wd": 0.25}
+    },
+    {
+      "name": "reject_unequal_lists",
+      "grad": [{"shape": [2], "dtype": "bfloat16", "values": [1, -1]}, {"shape": [1], "dtype": "bfloat16", "values": [0]}],
+      "master": [{"shape": [1, 2], "dtype": "float32", "values": [2, -3], "expected": [2, -3]}, {"shape": [1], "dtype": "float32", "values": [8], "expected": [8]}],
+      "m": [{"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]}, {"shape": [1], "dtype": "float32", "values": [1], "expected": [1]}],
+      "v": [{"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]}, {"shape": [1], "dtype": "float32", "values": [2], "expected": [2]}],
+      "step": [{"shape": [], "dtype": "int64", "values": [0], "expected": [0]}, {"shape": [], "dtype": "int64", "values": [3], "expected": [3]}],
+      "param": [{"shape": [2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 0]}],
+      "attributes": {"lr": 0.5, "beta1": 0.0, "beta2": 0.0, "eps": 1.0, "wd": 0.25},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_empty_entry",
+      "grad": [{"shape": [0], "dtype": "bfloat16", "values": []}, {"shape": [1], "dtype": "bfloat16", "values": [0]}],
+      "master": [{"shape": [1, 2], "dtype": "float32", "values": [2, -3], "expected": [2, -3]}, {"shape": [1], "dtype": "float32", "values": [8], "expected": [8]}],
+      "m": [{"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]}, {"shape": [1], "dtype": "float32", "values": [1], "expected": [1]}],
+      "v": [{"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]}, {"shape": [1], "dtype": "float32", "values": [2], "expected": [2]}],
+      "step": [{"shape": [], "dtype": "int64", "values": [0], "expected": [0]}, {"shape": [], "dtype": "int64", "values": [3], "expected": [3]}],
+      "param": [{"shape": [2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 0]}, {"shape": [1], "dtype": "bfloat16", "values": [0], "expected": [0]}],
+      "attributes": {"lr": 0.5, "beta1": 0.0, "beta2": 0.0, "eps": 1.0, "wd": 0.25},
+      "expect_reject": "contract"
+    }
+  ]
+}

@@ -44,6 +44,26 @@ class RegistrationTests(unittest.TestCase):
         row, = catalog.registrations(self.specs)
         self.assertEqual((row[1], row[3]), ("selected", ["x/b"]))
 
+    def test_typed_group_follows_inherited_contract(self):
+        self.assertEqual(self.scan("""
+            struct Unused : Kernel<contracts::A> {};
+            struct Active : Kernel<contracts::B> {};
+            template<class Impl> void bind(sdk::Registry &r) {
+                using Op = typename Impl::Contract;
+                r.add<Op>({});
+            }
+            void install(sdk::Registry &r) { bind<Active>(r); }
+        """), {("cpu", "x/b")})
+
+    def test_shared_package_does_not_claim_a_specific_device(self):
+        self.package = self.root / "providers/common/backend/kernels"
+        self.package.mkdir(parents=True)
+        (self.package / "provider-package.cmake").write_text(
+            "infiniops_add_provider_package(NAME kernels REQUIRES_CONTRACTS x/a)\n")
+        self.assertEqual(self.scan("""
+            void install(sdk::Registry &r) { r.add<contracts::A>({}); }
+        """), {("common", "x/a")})
+
     def test_dependencies_and_unused_registrars(self):
         self.assertEqual(self.scan("""
             void unused(sdk::Registry &r) { r.add<contracts::B>({}); }

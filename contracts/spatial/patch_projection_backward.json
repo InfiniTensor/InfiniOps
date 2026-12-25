@@ -1,0 +1,11 @@
+{
+  "id": "infini.patch_projection_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "x", "w", {"write": "dx", "optional": true}, {"write": "dw", "optional": true}, {"write": "dbias", "optional": true}],
+  "attributes": [],
+  "rule": {"file": "spatial_fusion_v1", "function": "patch_projection_backward"},
+  "dtypes": ["bfloat16"],
+  "semantics": "Return requested inverse-patch, weight and channel-bias gradients. Weight and bias gradients reduce across patches.",
+  "limits": "BF16 [N,D,H,W] with [C,D,h,w] dividing both axes, P=N*(H/h)*(W/w) in batch-major order, or packed [P,D*t*h*w] with [C,D,t,h,w]. Output [P,C]. Positive extents. Request at least one gradient."
+}

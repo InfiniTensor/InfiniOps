@@ -981,9 +981,11 @@ public:
     require_frozen();
     std::vector<std::string> result;
     for (const auto &entry : providers_) {
-      auto typed = std::dynamic_pointer_cast<const ProviderHolder<Contract>>(
-          entry.second);
-      if (typed && (!typed->value.device || *typed->value.device == device))
+      // Match has_implementation across shared library boundaries. Optimized
+      // casts to a final holder can compare local vtable addresses on macOS.
+      const auto &provider = *entry.second;
+      if (provider.contract_type() == std::type_index(typeid(Contract)) &&
+          (!provider.declared_device() || *provider.declared_device() == device))
         result.push_back(entry.first);
     }
     append_fixed_provider_ids<Contract>(result, device);

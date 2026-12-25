@@ -1,0 +1,10 @@
+{
+  "id": "infini.causal_depthwise_silu",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["x", "w", {"write": "y"}],
+  "rule": {"file": "norm_gate_v1", "function": "causal_depthwise_silu"},
+  "dtypes": ["bfloat16"],
+  "semantics": "Apply independent length-K cross-correlations with K-1 left zeros per channel, no bias or state, and unit stride and dilation. Round the FP32 sum u to BF16 before SiLU and round the result to BF16.",
+  "limits": "All data BF16 [N,T,C], weights [C,1,K], including views of transposed inputs. Positive dimensions and disjoint outputs are required."
+}

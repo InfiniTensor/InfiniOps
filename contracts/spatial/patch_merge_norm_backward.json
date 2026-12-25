@@ -1,0 +1,11 @@
+{
+  "id": "infini.patch_merge_norm_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "x", "w", "mean", "rstd", {"write": "dx"}, {"write": "dw", "optional": true}, {"write": "dbias", "optional": true}],
+  "attributes": [{"name": "grid", "type": "std::vector<int64_t>", "default": []}, {"name": "order", "type": "int64_t", "default": 0}, {"name": "norm", "type": "int64_t", "default": 0}, {"name": "eps", "type": "float", "default": 1e-05}],
+  "rule": {"file": "spatial_fusion_v1", "function": "patch_merge_norm_backward"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Reverse affine LayerNorm and spatial packing in the corresponding order. Use saved statistics and accumulate in FP32.",
+  "limits": "Even positive grid [H,W]. BF16 [H*W,C] to [H*W/4,4*C]. Order 0 row-major or 1 already block-major. LayerNorm width 4*C for POST or C for PRE. Epsilon positive and finite."
+}

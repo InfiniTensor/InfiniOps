@@ -1,0 +1,11 @@
+{
+  "id": "infini.grouped_gated_delta",
+  "version": 1,
+  "overload": "Grouped.L2Staged.out",
+  "signature": ["q", "k", "v", "g", "beta", {"write": "out"}],
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}],
+  "rule": {"file": "grouped_delta_v1", "function": "grouped_gated_delta"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "For each head h, normalize Q/K at head floor(h/(H/G)) by rsqrt(sum(x*x)+eps). Round square, sum, addition, rsqrt and multiplication separately to BF16. With normalized q,k and FP32 state S apply R=exp(g)S, S=R+beta*k*(v-R^T*k)^T, out=S^T*q/sqrt(D).",
+  "limits": "Q/K BF16 (B,T,G,D), V and output BF16 (B,T,H,D) with all dimensions positive and H divisible by G. g and beta FP32 (B,T,H), positive finite eps. Zero initial state with no final-state output. Disjoint injective writes."
+}

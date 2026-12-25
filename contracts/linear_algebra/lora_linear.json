@@ -1,0 +1,33 @@
+{
+  "id": "infini.lora_linear",
+  "version": 1,
+  "overload": "Matrix.FrozenWeight.out",
+  "signature": [
+    "x",
+    "w",
+    "a",
+    "b0",
+    {
+      "write": "y"
+    },
+    {
+      "write": "z"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "scale",
+      "type": "float",
+      "default": 2.0
+    }
+  ],
+  "rule": {
+    "file": "projection_v1",
+    "function": "lora_linear"
+  },
+  "dtypes": [
+    "bfloat16"
+  ],
+  "semantics": "Set z=BF16(X @ A.T). Return y=BF16(BF16(X @ W.T)+BF16(scale * BF16(z @ B0.T))) and z. Preserve each indicated rounding boundary.",
+  "limits": "X[T,F], W[H,F], A[R,F], B0[H,R] are BF16 matrices with positive extents. The base W is frozen. Scale is a finite FP32 scalar. Outputs must be disjoint."
+}

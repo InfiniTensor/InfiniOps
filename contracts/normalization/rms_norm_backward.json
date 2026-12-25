@@ -1,0 +1,11 @@
+{
+  "id": "infini.rms_norm_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "x", "w", "r", {"write": "dx"}, {"write": "dw", "optional": true}],
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}, {"name": "mode", "type": "int64_t", "default": 0}],
+  "rule": {"file": "norm_gate_v1", "function": "rms_norm_backward"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Use FP32 u=float(x)*r and p=bf16(dy*w) in STD or p=float(dy)*(1+float(w)) in OFFSET. Write bf16(r*(p-u*mean(p*u))) to dx. Reduce float(dy)*float(bf16(u)) in STD or float(dy)*u in OFFSET over all rows for optional dw, accumulating in FP32.",
+  "limits": "BF16 data [L,C] and weight [C], FP32 inverse RMS [L]. Finite positive eps, mode 0 (STD) or 1 (OFFSET). Positive dimensions and disjoint outputs are required."
+}

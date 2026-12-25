@@ -1,0 +1,11 @@
+{
+  "id": "infini.gated_activation",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["gate", "up", {"write": "y"}],
+  "attributes": [{"name": "act", "type": "int64_t", "default": 0}],
+  "rule": {"file": "norm_gate_v1", "function": "gated_activation"},
+  "dtypes": ["bfloat16"],
+  "semantics": "Compute a=bf16(act(gate)) then y=bf16(a*up). Each operand may be a separate strided slice.",
+  "limits": "All tensors BF16 [T,F]. act 0 is SiLU, 1 is tanh GELU with cubic coefficient 0.044715. Staged rounding is mandatory. Positive dimensions and disjoint outputs are required."
+}

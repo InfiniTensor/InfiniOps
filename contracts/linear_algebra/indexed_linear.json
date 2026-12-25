@@ -1,0 +1,24 @@
+{
+  "id": "infini.indexed_linear",
+  "version": 1,
+  "overload": "Matrix.Weight.Int64Indices.out",
+  "signature": [
+    "x",
+    "w",
+    "ids",
+    {
+      "write": "scores"
+    }
+  ],
+  "rule": {
+    "file": "projection_v1",
+    "function": "indexed_linear"
+  },
+  "dtypes": [
+    "bfloat16",
+    "int64",
+    "float32"
+  ],
+  "semantics": "scores[N,K]=FP32(BF16(x @ w[ids].T)). Only the candidate rows are consumed. This operation does not compute whole-vocabulary scores.",
+  "limits": "BF16 x[N,H], w[V,H]. Int64 ids[K] are unique and in [0,V) by caller contract, with 1 <= K <= V. Preserve order. N,H > 0. Outputs do not alias inputs or each other."
+}

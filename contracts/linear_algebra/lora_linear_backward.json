@@ -1,0 +1,39 @@
+{
+  "id": "infini.lora_linear_backward",
+  "version": 1,
+  "overload": "Gradient.Matrix.FrozenWeight.out",
+  "signature": [
+    "dy",
+    "x",
+    "w",
+    "a",
+    "b0",
+    "z",
+    {
+      "write": "dx",
+      "optional": true
+    },
+    {
+      "write": "da"
+    },
+    {
+      "write": "db0"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "scale",
+      "type": "float",
+      "default": 2.0
+    }
+  ],
+  "rule": {
+    "file": "projection_v1",
+    "function": "lora_linear_backward"
+  },
+  "dtypes": [
+    "bfloat16"
+  ],
+  "semantics": "Given the saved z, dU=BF16(scale*dy), db0=dU.T @ z, dz=dU @ B0, da=dz.T @ X and optional dx=dy @ W + dz @ A. Products and the sum are rounded to BF16 separately.",
+  "limits": "X[T,F], W[H,F], A[R,F], B0[H,R] are BF16 matrices with positive extents. The base W is frozen. Scale is a finite FP32 scalar. Outputs must be disjoint. No gradient for W. Gradient outputs match the corresponding inputs."
+}

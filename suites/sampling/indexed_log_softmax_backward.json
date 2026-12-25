@@ -1,0 +1,23 @@
+{
+  "contract": "infini.indexed_log_softmax_backward@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "ties_and_repeated_indices",
+      "attributes": {},
+      "dy": {"shape": [3], "dtype": "float32", "values": [1, 2, -1]},
+      "indices": {"shape": [3], "dtype": "int32", "values": [1, 1, 0]},
+      "logp": {"shape": [2], "dtype": "float32", "values": [-0.69314718, -0.69314718]},
+      "dlogits": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [-2, 2], "atol": 1e-05}
+    },
+    {
+      "name": "reject_bad_temperature",
+      "attributes": {"temperature": 0},
+      "dy": {"shape": [3], "dtype": "float32", "values": [1, 2, -1]},
+      "indices": {"shape": [3], "dtype": "int32", "values": [1, 1, 0]},
+      "logp": {"shape": [2], "dtype": "float32", "values": [-0.69314718, -0.69314718]},
+      "dlogits": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0], "atol": 1e-05},
+      "expect_reject": "contract"
+    }
+  ]
+}

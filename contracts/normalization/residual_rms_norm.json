@@ -1,0 +1,11 @@
+{
+  "id": "infini.residual_rms_norm",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["x", "skip", "w", {"write": "sum"}, {"write": "y"}, {"write": "r"}],
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}, {"name": "mode", "type": "int64_t", "default": 0}],
+  "rule": {"file": "norm_gate_v1", "function": "residual_rms_norm"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Write sum=bf16(x+skip) then normalize with this sum as input. Compute r=rsqrt(mean(float(x)^2)+eps) and u=float(x)*r per row. Mode 0 (STD) writes bf16(bf16(u)*w), mode 1 (OFFSET) writes bf16(u*(1+float(w))).",
+  "limits": "BF16 data [L,C] and weight [C], FP32 inverse RMS [L]. Finite positive eps, mode 0 (STD) or 1 (OFFSET). Positive dimensions and disjoint outputs are required."
+}

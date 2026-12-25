@@ -1,0 +1,66 @@
+#include "../gpu/lora.h"
+#include <bang.h>
+#include <cnrt.h>
+#include <cstdint>
+#include <stdexcept>
+
+namespace torch_mlu { cnrtQueue_t getCurMLUStream(int8_t); }
+
+namespace infini::ops::aten_ops::gpu {
+namespace {
+using BF = __bang_bfloat16;
+constexpr int limit = 5120, tokens = 384;
+
+template<bool Reverse>
+__mlu_global__ void rank_eight(const BF *z, const BF *weight, BF *out,
+                               int rows, int width, float scale) {
+  const int tile = width;
+  __nram__ BF temp[8 * limit];
+  __nram__ BF coeff[8 * tokens];
+  __nram__ float w[8 * limit], tmp[limit], y[limit];
+  __memcpy(coeff, z, rows * 8 * sizeof(BF), GDRAM2NRAM);
+  __memcpy(temp, weight, 8 * tile * sizeof(BF), GDRAM2NRAM);
+  if constexpr (Reverse) {
+    __bang_bfloat162float(w, temp, 8 * tile);
+  } else {
+    __nram__ BF order[8 * limit];
+    __bang_transpose(order, temp, tile, 8);
+    __bang_bfloat162float(w, order, 8 * tile);
+  }
+  for (int row = taskId; row < rows; row += taskDim) {
+    __bang_mul_scalar(y, w, __bfloat162float(coeff[row * 8]), tile);
+#pragma unroll
+    for (int k = 1; k < 8; ++k) {
+      __bang_mul_scalar(tmp, w + k * tile, __bfloat162float(coeff[row * 8 + k]), tile);
+      __bang_add(y, y, tmp, tile);
+    }
+    const int offset = row * width;
+    __bang_float2bfloat16_rn(temp, y, tile);
+    __bang_bfloat162float(y, temp, tile);
+    if constexpr (!Reverse) {
+      __bang_mul_scalar(y, y, scale, tile);
+      __bang_float2bfloat16_rn(temp, y, tile);
+      __bang_bfloat162float(y, temp, tile);
+    }
+    __memcpy(temp, out + offset, tile * sizeof(BF), GDRAM2NRAM);
+    __bang_bfloat162float(tmp, temp, tile);
+    __bang_add(y, y, tmp, tile);
+    __bang_float2bfloat16_rn(temp, y, tile);
+    __memcpy(out + offset, temp, tile * sizeof(BF), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void add_adapter(const void *left, const void *right, void *base, int rows,
+                 int width, float scale, bool reverse) {
+  cnrtDim3_t grid = {static_cast<unsigned>(rows < 64 ? rows : 64), 1, 1};
+  const auto queue = torch_mlu::getCurMLUStream(-1);
+  auto x = static_cast<const BF *>(left), w = static_cast<const BF *>(right);
+  auto y = static_cast<BF *>(base);
+  if (reverse)
+    rank_eight<true><<<grid, cnrtFuncTypeBlock, queue>>>(x, w, y, rows, width, scale);
+  else
+    rank_eight<false><<<grid, cnrtFuncTypeBlock, queue>>>(x, w, y, rows, width, scale);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU adapter launch failed");
+}
+} // namespace infini::ops::aten_ops::gpu

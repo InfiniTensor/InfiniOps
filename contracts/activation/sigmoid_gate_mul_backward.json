@@ -1,0 +1,10 @@
+{
+  "id": "infini.sigmoid_gate_mul_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "x", "gate", {"write": "dx"}, {"write": "dgate"}],
+  "rule": {"file": "norm_gate_v1", "function": "sigmoid_gate_mul_backward"},
+  "dtypes": ["bfloat16"],
+  "semantics": "Compute s=bf16(sigmoid(gate)), dx=bf16(dy*s) and dgate=bf16(sigmoid_backward(bf16(dy*x),s)).",
+  "limits": "All tensors BF16 [T,Q,D]. Actual strides describe interleaved gate and split projections. Positive dimensions and disjoint outputs are required."
+}

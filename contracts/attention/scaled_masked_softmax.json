@@ -1,0 +1,11 @@
+{
+  "id": "infini.scaled_masked_softmax",
+  "version": 1,
+  "overload": "Additive.out",
+  "signature": ["score", "mask", {"write": "prob"}, {"write": "p32"}],
+  "attributes": [{"name": "scale", "type": "float", "default": 1.0}],
+  "rule": {"file": "masked_attention_v1", "function": "scaled_masked_softmax"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Round score times scale to BF16, then add the mask and round to BF16. Save FP32 row softmax in p32 and return the BF16 cast in prob.",
+  "limits": "BF16 score and prob, FP32 p32 of shape [N,H,Q,K] with positive extents. BF16 additive mask [M,G,Q,K], M=1 or N, G=1 or H, no gradient. Each row must have a finite visible logit and no NaN or positive infinity. These are data preconditions. Finite FP32 scale. Disjoint writes."
+}

@@ -1,0 +1,11 @@
+{
+  "id": "infini.rms_norm_gate_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "x", "w", "z", "r", {"write": "dx"}, {"write": "dw", "optional": true}, {"write": "dz"}],
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}],
+  "rule": {"file": "norm_gate_v1", "function": "rms_norm_gate_backward"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "With h the BF16 STD normalization result, write dz=bf16(silu_backward(float(dy)*float(h),float(z))). Feed bf16(float(dy)*silu(float(z))) to STD normalization backward. Use FP32 u=float(x)*r and p=bf16(dy*w) in STD or p=float(dy)*(1+float(w)) in OFFSET. Write bf16(r*(p-u*mean(p*u))) to dx. Reduce float(dy)*float(bf16(u)) in STD or float(dy)*u in OFFSET over all rows for optional dw, accumulating in FP32.",
+  "limits": "BF16 x,z,data gradients [L,C] and weight [C]. FP32 inverse RMS [L], finite positive eps. Only STD normalization is used. Positive dimensions and disjoint outputs are required."
+}

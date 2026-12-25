@@ -1,0 +1,11 @@
+{
+  "id": "infini.scaled_masked_softmax_backward",
+  "version": 1,
+  "overload": "Additive.out",
+  "signature": ["dprob", "p32", {"write": "dscore"}],
+  "attributes": [{"name": "scale", "type": "float", "default": 1.0}],
+  "rule": {"file": "masked_attention_v1", "function": "scaled_masked_softmax_backward"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Compute the FP32 softmax VJP using the unmodified p32 and BF16 dprob. Round to BF16 before multiplying by scale, then write BF16 dscore.",
+  "limits": "BF16 score and prob, FP32 p32 of shape [N,H,Q,K] with positive extents. BF16 additive mask [M,G,Q,K], M=1 or N, G=1 or H, no gradient. Each row must have a finite visible logit and no NaN or positive infinity. These are data preconditions. Finite FP32 scale. Disjoint writes."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "infini.sigmoid_gate_mul",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["x", "gate", {"write": "y"}],
+  "rule": {"file": "norm_gate_v1", "function": "sigmoid_gate_mul"},
+  "dtypes": ["bfloat16"],
+  "semantics": "Compute s=bf16(sigmoid(gate)) then y=bf16(x*s).",
+  "limits": "All tensors BF16 [T,Q,D]. Actual strides describe interleaved gate and split projections. Positive dimensions and disjoint outputs are required."
+}

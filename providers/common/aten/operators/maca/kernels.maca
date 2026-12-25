@@ -1,0 +1,36 @@
+#include "../gpu/gates.h"
+#include "../gpu/vision.h"
+#include <mcr/mc_runtime.h>
+#include <mcblas/mcblas.h>
+#include <stdexcept>
+
+// torch_cuda on MACA exports the stream-bound handle even in SDKs that
+// lack CUDA compatibility headers. Keep framework headers out of mxcc.
+namespace at::cuda { mcblasHandle_t getCurrentCUDABlasHandle(); }
+
+namespace {
+mcStream_t current_stream() {
+  mcStream_t stream;
+  auto handle = at::cuda::getCurrentCUDABlasHandle();
+  if (mcblasGetStream(handle, &stream) != MCBLAS_STATUS_SUCCESS)
+    throw std::runtime_error("Cannot resolve the active MACA stream");
+  return stream;
+}
+
+void check_launch() {
+  auto status = mcGetLastError();
+  if (status != mcSuccess) throw std::runtime_error(mcGetErrorString(status));
+}
+} // namespace
+
+#define GPU_STREAM() current_stream()
+#define GPU_CHECK() check_launch()
+#include "../gpu/gates.inl"
+#include "../gpu/vision.inl"
+#include "../gpu/attention.inl"
+#include "../gpu/head.inl"
+#include "../gpu/norms.inl"
+#define INFINIOPS_ATEN_INVERSE_ROWS
+#include "../gpu/sequence.inl"
+#include "../gpu/patch.inl"
+#include "../gpu/scaled_adapter.inl"

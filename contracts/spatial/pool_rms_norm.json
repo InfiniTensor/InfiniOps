@@ -1,0 +1,11 @@
+{
+  "id": "infini.pool_rms_norm",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["x", "w", {"write": "y"}, {"write": "pooled"}, {"write": "r"}],
+  "attributes": [{"name": "grid", "type": "std::vector<int64_t>", "default": []}, {"name": "eps", "type": "float", "default": 1e-06}],
+  "rule": {"file": "spatial_fusion_v1", "function": "pool_rms_norm"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Average each spatial 4x4 block in FP32. Round pooled values to BF16 before OFFSET RMSNorm with (1+w). Save FP32 inverse RMS.",
+  "limits": "Positive grid [H,W] divisible by four. BF16 x [H*W,C], w [C], pooled and y [H*W/16,C], r [H*W/16]. Positive finite epsilon."
+}

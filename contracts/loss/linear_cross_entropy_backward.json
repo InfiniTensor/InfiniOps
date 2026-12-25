@@ -1,0 +1,31 @@
+{
+  "id": "infini.linear_cross_entropy_backward",
+  "version": 1,
+  "overload": "Matrix.Weight.Int64Targets.SavedStatistics.out",
+  "signature": [
+    "x",
+    "w",
+    "target",
+    "row_max",
+    "inverse_sum",
+    "dloss",
+    {
+      "write": "dx"
+    },
+    {
+      "write": "dw",
+      "optional": true
+    }
+  ],
+  "rule": {
+    "file": "projection_v1",
+    "function": "linear_cross_entropy_backward"
+  },
+  "dtypes": [
+    "bfloat16",
+    "int64",
+    "float32"
+  ],
+  "semantics": "Recompute the BF16 projection in blocks, apply the saved-statistics vocabulary CE derivative in FP32 and round dlogits to BF16. Compute dx=dlogits @ w and optional dw=dlogits.T @ x, with FP32 accumulation across vocabulary blocks.",
+  "limits": "x[N,H] and w[V,H] are BF16, target[N] is Int64, and statistics and loss vectors are FP32. N,H,V are positive. Invalid targets yield NaN loss and NaN gradient rows. All output buffers must be disjoint. dx matches x. Optional dw matches w and overwrites any previous gradient."
+}

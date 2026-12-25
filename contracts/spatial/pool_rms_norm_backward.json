@@ -1,0 +1,11 @@
+{
+  "id": "infini.pool_rms_norm_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "pooled", "w", "r", {"write": "dx"}, {"write": "dw", "optional": true}],
+  "attributes": [{"name": "grid", "type": "std::vector<int64_t>", "default": []}, {"name": "eps", "type": "float", "default": 1e-06}],
+  "rule": {"file": "spatial_fusion_v1", "function": "pool_rms_norm_backward"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Differentiate OFFSET RMSNorm using saved BF16 pooled values and FP32 inverse RMS. Distribute rounded pooled gradient equally over each 4x4 block.",
+  "limits": "Positive grid [H,W] divisible by four. BF16 x [H*W,C], w [C], pooled and y [H*W/16,C], r [H*W/16]. Positive finite epsilon."
+}
