@@ -9,13 +9,14 @@
 #include "aclnnop/aclnn_argmax.h"
 #include "aclnnop/aclnn_cast.h"
 #include "base/argmax.h"
+#include "common/contract.h"
 #include "native/ascend/common.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
 
 namespace infini::ops {
 
-// Greedy sampling reduction for one contiguous vocabulary vector. CANN
+// Greedy sampling reduction for a vector or contiguous rows. CANN
 // ArgMax does not accept BF16, so that dtype is promoted before reduction.
 template <>
 class Operator<Argmax, Device::Type::kAscend> : public Argmax {
@@ -26,14 +27,19 @@ class Operator<Argmax, Device::Type::kAscend> : public Argmax {
         input_cache_(input),
         out_cache_(out),
         use_cast_(input.dtype() == DataType::kBFloat16) {
-    assert(input.ndim() == 1 && input.numel() > 0 && input.IsContiguous() &&
-           !dim.has_value() && !keepdim && out.ndim() == 0 &&
-           out.numel() == 1 && out.dtype() == DataType::kInt64 &&
-           (input.dtype() == DataType::kFloat16 ||
-            input.dtype() == DataType::kBFloat16 ||
-            input.dtype() == DataType::kFloat32) &&
-           "Ascend `Argmax` provider 0 supports contiguous 1D float logits, "
-           "no dim, keepdim=false, and a scalar int64 output");
+    const bool scalar = input.ndim() == 1 && !dim && out.ndim() == 0;
+    const bool rows = input.ndim() == 2 && (dim == 1 || dim == -1) &&
+                      out.ndim() == 1 && input.size(0) == out.size(0);
+    if ((!scalar && !rows) || keepdim || !input.numel() ||
+        !input.IsContiguous() || !out.IsContiguous() ||
+        input.device() != out.device() || out.dtype() != DataType::kInt64 ||
+        (input.dtype() != DataType::kFloat16 &&
+         input.dtype() != DataType::kBFloat16 &&
+         input.dtype() != DataType::kFloat32)) {
+      INFINI_OPS_INVALID(
+          "Expected contiguous float vector or row-wise Argmax "
+          "and matching int64 output, keepdim=false");
+    }
 
     if (use_cast_) {
       const auto bytes = input.numel() * sizeof(float);
@@ -41,7 +47,8 @@ class Operator<Argmax, Device::Type::kAscend> : public Argmax {
       assert(ret == ACL_SUCCESS &&
              "Ascend `Argmax` failed to allocate BF16 promotion buffer");
       cast_cache_ = ascend::AclTensorCache(
-          {static_cast<int64_t>(input.numel())}, ACL_FLOAT, cast_data_);
+          std::vector<int64_t>(input_shape_.begin(), input_shape_.end()),
+          ACL_FLOAT, cast_data_);
     }
   }
 
@@ -84,8 +91,9 @@ class Operator<Argmax, Device::Type::kAscend> : public Argmax {
     }
 
     if (!argmax_executor_) {
-      auto ret = aclnnArgMaxGetWorkspaceSize(
-          t_arg_input, 0, false, t_out, &argmax_ws_size_, &argmax_executor_);
+      auto ret = aclnnArgMaxGetWorkspaceSize(t_arg_input, input.ndim() - 1,
+                                             false, t_out, &argmax_ws_size_,
+                                             &argmax_executor_);
       assert(ret == ACL_SUCCESS && "Ascend `Argmax` workspace query failed");
       aclSetAclOpExecutorRepeatable(argmax_executor_);
     } else {

@@ -635,7 +635,10 @@ if(WITH_ASCEND)
     # Prefer the real driver HAL; fall back to the toolkit stub for build-only
     # environments (e.g., Docker CI images without hardware drivers installed).
     # CANN <= 8.0: stub at runtime/lib64/stub/; CANN >= 8.5: devlib/<arch>-linux/devlib/.
-    set(ASCEND_HAL_REAL   "${ASCEND_ROOT}/driver/lib64/driver/libascend_hal.so")
+    set(ASCEND_HAL_REAL "${ASCEND_ROOT}/driver/lib64/driver/libascend_hal.so")
+    if(NOT EXISTS "${ASCEND_HAL_REAL}" AND EXISTS "/usr/local/Ascend/driver/lib64/libascend_hal.so")
+        set(ASCEND_HAL_REAL "/usr/local/Ascend/driver/lib64/libascend_hal.so")
+    endif()
     set(ASCEND_HAL_STUB   "${ASCEND_HOME}/runtime/lib64/stub/libascend_hal.so")
     set(ASCEND_HAL_DEVLIB "${ASCEND_HOME}/${CMAKE_SYSTEM_PROCESSOR}-linux/devlib/libascend_hal.so")
     if(EXISTS "${ASCEND_HAL_REAL}")
@@ -684,7 +687,15 @@ if(WITH_ASCEND)
     list(APPEND DEVICE_LIST "ascend")
 
     # Custom `AscendC` kernels (PyTorch extension, requires `torch_npu`).
-    if(BUILD_ASCEND_CUSTOM)
+    if(BUILD_ASCEND_CUSTOM AND (NOT DEFINED SOC_VERSION OR "${SOC_VERSION}" STREQUAL ""))
+        include(${CMAKE_CURRENT_SOURCE_DIR}/native/ascend/custom/cmake/detect_soc.cmake)
+        infiniops_detect_soc(SOC_VERSION)
+    endif()
+    if(BUILD_ASCEND_CUSTOM AND SOC_VERSION MATCHES "^Ascend310P[0-9]+(vir[0-9]+)?$")
+        if(WITH_TORCH)
+            include(native/ascend/custom/optimized/Integration.cmake)
+        endif()
+    elseif(BUILD_ASCEND_CUSTOM)
         set(_ops_transformer_root
             "${PROJECT_SOURCE_DIR}/third_party/ops-transformer")
         option(INFINIOPS_FETCH_OPS_TRANSFORMER
@@ -741,11 +752,6 @@ if(WITH_ASCEND)
         set(_custom_build_dir "${CMAKE_SOURCE_DIR}/build/build_ascend_custom")
         set(_custom_lib "${_custom_build_dir}/lib/libno_workspace_kernel.a")
         set(_custom_source_dir "${CMAKE_CURRENT_BINARY_DIR}/ascend_custom_source")
-
-        if(NOT DEFINED SOC_VERSION OR "${SOC_VERSION}" STREQUAL "")
-            include(${CMAKE_CURRENT_SOURCE_DIR}/native/ascend/custom/cmake/detect_soc.cmake)
-            infiniops_detect_soc(SOC_VERSION)
-        endif()
 
         # Drive `build.sh` as a build-phase target with explicit source
         # dependencies so that editing any `op_host/` or `op_kernel/`
@@ -1916,7 +1922,7 @@ if(GENERATE_PYTHON_BINDINGS)
     # `WITH_ASCEND` block above, so this branch must mirror that gate;
     # otherwise non-Ascend builds error out with "No target
     # no_workspace_kernel".
-    if(WITH_ASCEND AND BUILD_ASCEND_CUSTOM)
+    if(WITH_ASCEND AND TARGET no_workspace_kernel)
         target_include_directories(ops PRIVATE
             "${_custom_build_dir}/include/no_workspace_kernel")
         target_link_libraries(ops PRIVATE

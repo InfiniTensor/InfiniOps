@@ -12,6 +12,12 @@
 
 namespace infini::ops {
 
+#ifdef INFINI_OPS_ASCEND_OPTIMIZED
+namespace ascend {
+bool TryPackedLinear(Tensor input, Tensor weight, Tensor out, void* stream);
+}
+#endif
+
 template <>
 class Operator<Linear, Device::Type::kAscend> : public Linear {
  public:
@@ -49,6 +55,9 @@ class Operator<Linear, Device::Type::kAscend> : public Linear {
 
   void operator()(const Tensor input, const Tensor weight,
                   std::optional<Tensor> bias, Tensor out) const override {
+#ifdef INFINI_OPS_ASCEND_OPTIMIZED
+    if (!bias && ascend::TryPackedLinear(input, weight, out, stream_)) return;
+#endif
     auto stream = static_cast<aclrtStream>(stream_);
     auto t_input = input_cache_.get(const_cast<void*>(input.data()));
     auto t_weight = weight_cache_.get(const_cast<void*>(weight.data()));

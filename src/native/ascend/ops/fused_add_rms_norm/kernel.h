@@ -19,6 +19,12 @@
 #include "operator.h"
 
 namespace infini::ops {
+#ifdef INFINI_OPS_ASCEND_OPTIMIZED
+namespace ascend {
+bool TryResidualNorm(Tensor input, Tensor residual, Tensor weight,
+                     float epsilon, void* stream);
+}
+#endif
 namespace ascend_fused_add_rms_norm_detail {
 
 inline void* AllocateOnes(Tensor::Size dim, DataType dtype) {
@@ -111,6 +117,11 @@ class Operator<FusedAddRmsNorm, Device::Type::kAscend>
                   const std::optional<Tensor> weight,
                   float epsilon) const override {
     auto stream = static_cast<aclrtStream>(stream_);
+#ifdef INFINI_OPS_ASCEND_OPTIMIZED
+    if (weight &&
+        ascend::TryResidualNorm(input, residual, *weight, epsilon, stream_))
+      return;
+#endif
     void* input_data = input.data();
     void* residual_data = residual.data();
 
