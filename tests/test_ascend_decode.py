@@ -38,14 +38,26 @@ def bridge(tmp_path_factory, sdk):
     output = build / (module + sysconfig.get_config_var("EXT_SUFFIX"))
     subprocess.run(
         [
-            os.environ.get("CXX", "c++"), "-std=c++17", "-shared", "-fPIC",
+            os.environ.get("CXX", "c++"),
+            "-std=c++17",
+            "-shared",
+            "-fPIC",
             f"-D_GLIBCXX_USE_CXX11_ABI={int(torch.compiled_with_cxx11_abi())}",
-            f"-I{sysconfig.get_path('include')}", f"-I{root}/include",
+            f"-I{sysconfig.get_path('include')}",
+            f"-I{root}/include",
             f"-I{prefix}/include",
             f"-I{os.environ.get('ASCEND_HOME_PATH', '/usr/local/Ascend/ascend-toolkit/latest')}/include",
             str(Path(__file__).with_name("ascend_graph_bridge.cc")),
-            f"-L{prefix}/lib", f"-L{root}/lib", f"-Wl,-rpath,{prefix}/lib",
-            "-linfiniops", "-linfinirt", "-ltorch_python", "-ltorch_cpu", "-lc10", "-o", str(output),
+            f"-L{prefix}/lib",
+            f"-L{root}/lib",
+            f"-Wl,-rpath,{prefix}/lib",
+            "-linfiniops",
+            "-linfinirt",
+            "-ltorch_python",
+            "-ltorch_cpu",
+            "-lc10",
+            "-o",
+            str(output),
         ],
         check=True,
     )
@@ -53,7 +65,10 @@ def bridge(tmp_path_factory, sdk):
     api = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(api)
     mapped = Path("/proc/self/maps").read_text()
-    assert any(str(prefix / name) in mapped for name in ("lib/libinfiniops.so", "libinfiniops.so"))
+    assert any(
+        str(prefix / name) in mapped
+        for name in ("lib/libinfiniops.so", "libinfiniops.so")
+    )
     return api
 
 
@@ -83,9 +98,16 @@ def sample(*shape):
 def compressed_inputs():
     phase = torch.zeros(16, 1, 32)
     phase[..., 16:] = 1
-    return (sample(16, 40, 96), sample(16, 256), sample(16, 32),
-            torch.zeros(16, 256, 288).half().npu(), torch.zeros(16, dtype=torch.int32).npu(),
-            phase.npu(), sample(40, 64, 256) * 0, sample(40, 256, 64) * 0.01)
+    return (
+        sample(16, 40, 96),
+        sample(16, 256),
+        sample(16, 32),
+        torch.zeros(16, 256, 288).half().npu(),
+        torch.zeros(16, dtype=torch.int32).npu(),
+        phase.npu(),
+        sample(40, 64, 256) * 0,
+        sample(40, 256, 64) * 0.01,
+    )
 
 
 def pack(weight):
@@ -155,7 +177,9 @@ def test_graph_weight_reuse(graph_stream):
         results = ops.capture_weights(x, w)
         assert len(results) == 4
         for y, batch in zip(results, [1, 4, 1, 4]):
-            torch.testing.assert_close(y.cpu(), expected[:batch], rtol=0.003, atol=0.003)
+            torch.testing.assert_close(
+                y.cpu(), expected[:batch], rtol=0.003, atol=0.003
+            )
 
 
 def test_slot_error_recovery(graph_stream):
@@ -188,42 +212,76 @@ def test_compressed_slots(small, slot):
     cache = torch.zeros(16, 256, 288).half().npu()
     index = torch.full((16,), slot, dtype=torch.int32).npu()
     phase = torch.zeros(16, 1, 32).npu()
-    args = (sample(16, 40, 96), lat, sample(16, 32), cache, index, phase,
-            sample(40, 64, 256), sample(40, 256, 64))
+    args = (
+        sample(16, 40, 96),
+        lat,
+        sample(16, 32),
+        cache,
+        index,
+        phase,
+        sample(40, 64, 256),
+        sample(40, 256, 64),
+    )
     if slot < 0 or slot >= 256:
         with pytest.raises(RuntimeError, match="MLA slot"):
             small.compressed(*args)
         assert not cache.cpu().count_nonzero()
     else:
         small.compressed(*args)
-        torch.testing.assert_close(cache.cpu()[:, slot, :256], lat.cpu(), rtol=0, atol=0)
+        torch.testing.assert_close(
+            cache.cpu()[:, slot, :256], lat.cpu(), rtol=0, atol=0
+        )
 
 
 @pytest.mark.parametrize("slot", [-1, 384])
 def test_paged_slots(small, slot):
     index = torch.tensor([slot], dtype=torch.int32).npu()
     with pytest.raises(RuntimeError, match="MLA slot"):
-        small.paged_bad(sample(1, 40, 96), sample(1, 256), sample(1, 32), index,
-                        torch.zeros(1, 1, 32).npu(), pack(sample(5120, 256)), 0)
+        small.paged_bad(
+            sample(1, 40, 96),
+            sample(1, 256),
+            sample(1, 32),
+            index,
+            torch.zeros(1, 1, 32).npu(),
+            pack(sample(5120, 256)),
+            0,
+        )
 
 
 @pytest.mark.parametrize("bad", ["index_type", "cache_size", "phase"])
 def test_compressed_contract(small, bad):
     small.plan(2)
     cache = torch.zeros(16, 255 if bad == "cache_size" else 256, 288).half().npu()
-    index = torch.zeros(16, dtype=torch.int64 if bad == "index_type" else torch.int32).npu()
+    index = torch.zeros(
+        16, dtype=torch.int64 if bad == "index_type" else torch.int32
+    ).npu()
     phase = torch.zeros(16, 1, 16 if bad == "phase" else 32).npu()
     with pytest.raises(RuntimeError, match="compressed|rotary"):
-        small.compressed(sample(16, 40, 96), sample(16, 256), sample(16, 32),
-                         cache, index, phase, sample(40, 64, 256), sample(40, 256, 64))
+        small.compressed(
+            sample(16, 40, 96),
+            sample(16, 256),
+            sample(16, 32),
+            cache,
+            index,
+            phase,
+            sample(40, 64, 256),
+            sample(40, 256, 64),
+        )
 
 
 @pytest.mark.parametrize("overlap", [1, 2], ids=["same", "partial"])
 def test_paged_overlap(small, overlap):
     index = torch.zeros(1, dtype=torch.int32).npu()
     with pytest.raises(RuntimeError, match="separate storage"):
-        small.paged_bad(sample(1, 40, 96), sample(1, 256), sample(1, 32), index,
-                        torch.zeros(1, 1, 32).npu(), pack(sample(5120, 256)), overlap)
+        small.paged_bad(
+            sample(1, 40, 96),
+            sample(1, 256),
+            sample(1, 32),
+            index,
+            torch.zeros(1, 1, 32).npu(),
+            pack(sample(5120, 256)),
+            overlap,
+        )
 
 
 @pytest.mark.parametrize("kind", ["independent", "offset", "stride", "dtype"])
@@ -231,10 +289,16 @@ def test_rotary_layout(small, kind):
     small.plan(2)
     args = compressed_inputs()
     phase = args[5]
-    sine = {"independent": phase[..., 16:].clone(), "offset": phase[..., 15:31],
-            "stride": phase[..., ::2], "dtype": phase[..., 16:].half()}[kind]
+    sine = {
+        "independent": phase[..., 16:].clone(),
+        "offset": phase[..., 15:31],
+        "stride": phase[..., ::2],
+        "dtype": phase[..., 16:].half(),
+    }[kind]
     with pytest.raises(RuntimeError, match="rotary"):
-        small.compressed_custom(*args, sine, torch.zeros(16, 1, 1, 256).half().npu(), False)
+        small.compressed_custom(
+            *args, sine, torch.zeros(16, 1, 1, 256).half().npu(), False
+        )
     assert not args[3].cpu().count_nonzero()
 
 
@@ -246,11 +310,13 @@ def test_rotated_key_and_query(small):
     key = torch.cat((-pe.cpu()[:, 16:], pe.cpu()[:, :16]), -1)
     torch.testing.assert_close(cache.cpu()[:, 0, 256:], key, rtol=0, atol=0)
     query = torch.cat((-q.cpu()[..., 80:], q.cpu()[..., 64:80]), -1)
-    score = (query.float() * key[:, None].float()).sum(-1) / (96 ** 0.5)
+    score = (query.float() * key[:, None].float()).sum(-1) / (96**0.5)
     prob = score.exp() / (score.exp() + 255)
     z = (prob[..., None] * lat.cpu()[:, None].float()).half()
     ref = torch.einsum("bhk,hkd->bhd", z.float(), wv.cpu().float())
-    torch.testing.assert_close(out.cpu(), ref.reshape(16, -1).half(), rtol=0.01, atol=0.00005)
+    torch.testing.assert_close(
+        out.cpu(), ref.reshape(16, -1).half(), rtol=0.01, atol=0.00005
+    )
 
 
 def test_bridge_compressed_mla(bridge):
@@ -278,26 +344,34 @@ def test_joint_projection(decode, batch):
     qa, ka = sample(768), sample(256)
     packed = pack(w)
     raw = decode.decode_linear(x, packed)
-    torch.testing.assert_close(raw.cpu(), (x.cpu().float() @ w.cpu().float().T).half(), rtol=0.003, atol=0.003)
+    torch.testing.assert_close(
+        raw.cpu(), (x.cpu().float() @ w.cpu().float().T).half(), rtol=0.003, atol=0.003
+    )
     actual = decode.joint_mla_projection(x, packed, qa, ka)
     q, k, pe = raw.cpu().split([768, 256, 32], dim=1)
     for part, weight, result in zip((q, k), (qa, ka), actual[:2]):
         z = part.float()
         ref = z * torch.rsqrt(z.square().mean(-1, keepdim=True) + 1e-6)
-        torch.testing.assert_close(result.cpu(), (ref * weight.cpu()).half(), rtol=0.003, atol=1e-4)
+        torch.testing.assert_close(
+            result.cpu(), (ref * weight.cpu()).half(), rtol=0.003, atol=1e-4
+        )
     torch.testing.assert_close(actual[2].cpu(), pe, rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("width", [256, 768, 1025])
 def test_joint_rejects_unsplittable_layout(decode, width):
     with pytest.raises(RuntimeError, match="joint input"):
-        decode.joint_mla_projection(sample(4, width), pack(sample(1056, width)), sample(768), sample(256))
+        decode.joint_mla_projection(
+            sample(4, width), pack(sample(1056, width)), sample(768), sample(256)
+        )
 
 
 @pytest.mark.parametrize("q_len,k_len", [(767, 256), (768, 255)])
 def test_short_norm(decode, q_len, k_len):
     with pytest.raises(RuntimeError, match="norm"):
-        decode.joint_mla_projection(sample(1, 2560), pack(sample(1056, 2560)), sample(q_len), sample(k_len))
+        decode.joint_mla_projection(
+            sample(1, 2560), pack(sample(1056, 2560)), sample(q_len), sample(k_len)
+        )
 
 
 @pytest.mark.parametrize("kind", ["short", "dtype", "device", "rank"])
@@ -321,7 +395,9 @@ def test_attention_padding(decode, batch):
     w = pack(sample(2560, 2560))
     y = decode.decode_linear(x, w)
     dense = x[:, :, :64].contiguous().view(batch, 2560)
-    torch.testing.assert_close(y.cpu(), decode.decode_linear(dense, w).cpu(), atol=0, rtol=0)
+    torch.testing.assert_close(
+        y.cpu(), decode.decode_linear(dense, w).cpu(), atol=0, rtol=0
+    )
 
 
 @pytest.mark.parametrize("batch", [1, 4])
@@ -345,7 +421,9 @@ def test_fallback_and_plan_switch(small):
 def test_weight_reuse(decode):
     x, w = sample(4, 2560), pack(sample(12800, 2560))
     first = decode.decode_linear(x[:1], w)
-    torch.testing.assert_close(decode.decode_linear(x, w)[:1].cpu(), first.cpu(), rtol=0.002, atol=0.002)
+    torch.testing.assert_close(
+        decode.decode_linear(x, w)[:1].cpu(), first.cpu(), rtol=0.002, atol=0.002
+    )
     w.zero_()
     assert not decode.decode_linear(x[:1], w).cpu().count_nonzero()
 

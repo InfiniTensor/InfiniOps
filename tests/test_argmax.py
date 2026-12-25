@@ -99,6 +99,12 @@ def test_ascend_argmax_rows(batch, dim, dtype, device, implementation_index):
         x[:, 17] = 1
         logits = x.to(device)
         out = torch.full((batch,), -1, dtype=torch.int64, device=device)
-        infini.ops.argmax(logits, dim, False, out, stream=get_stream(logits.device),
-                          implementation_index=implementation_index)
+        infini.ops.argmax(
+            logits,
+            dim,
+            False,
+            out,
+            stream=get_stream(logits.device),
+            implementation_index=implementation_index,
+        )
         assert torch.equal(out.cpu(), x.argmax(dim=dim))
