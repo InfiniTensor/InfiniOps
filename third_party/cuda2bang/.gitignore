@@ -1,0 +1,5 @@
+/bin/
+/lib/
+/clang-resource/
+/licenses/
+*.mlu
