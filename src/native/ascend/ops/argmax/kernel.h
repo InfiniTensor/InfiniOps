@@ -36,8 +36,9 @@ class Operator<Argmax, Device::Type::kAscend> : public Argmax {
         (input.dtype() != DataType::kFloat16 &&
          input.dtype() != DataType::kBFloat16 &&
          input.dtype() != DataType::kFloat32)) {
-      INFINI_OPS_INVALID("Expected contiguous float vector or row-wise Argmax "
-                         "and matching int64 output, keepdim=false");
+      INFINI_OPS_INVALID(
+          "Expected contiguous float vector or row-wise Argmax "
+          "and matching int64 output, keepdim=false");
     }
 
     if (use_cast_) {
@@ -90,8 +91,9 @@ class Operator<Argmax, Device::Type::kAscend> : public Argmax {
     }
 
     if (!argmax_executor_) {
-      auto ret = aclnnArgMaxGetWorkspaceSize(
-          t_arg_input, input.ndim() - 1, false, t_out, &argmax_ws_size_, &argmax_executor_);
+      auto ret = aclnnArgMaxGetWorkspaceSize(t_arg_input, input.ndim() - 1,
+                                             false, t_out, &argmax_ws_size_,
+                                             &argmax_executor_);
       assert(ret == ACL_SUCCESS && "Ascend `Argmax` workspace query failed");
       aclSetAclOpExecutorRepeatable(argmax_executor_);
     } else {

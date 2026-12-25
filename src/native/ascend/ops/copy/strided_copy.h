@@ -16,8 +16,8 @@ inline void CopyStrided(aclTensor* out, aclTensor* input, aclrtStream stream) {
   if (!input || !out) INFINI_OPS_INVALID("Copy tensor creation failed");
   aclOpExecutor* executor = nullptr;
   uint64_t workspace_size = 0;
-  if (aclnnInplaceCopyGetWorkspaceSize(out, input, &workspace_size, &executor) !=
-          ACL_SUCCESS ||
+  if (aclnnInplaceCopyGetWorkspaceSize(out, input, &workspace_size,
+                                       &executor) != ACL_SUCCESS ||
       !executor) {
     INFINI_OPS_INVALID("Copy workspace query failed");
   }

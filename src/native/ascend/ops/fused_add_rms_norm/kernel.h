@@ -118,8 +118,9 @@ class Operator<FusedAddRmsNorm, Device::Type::kAscend>
                   float epsilon) const override {
     auto stream = static_cast<aclrtStream>(stream_);
 #ifdef INFINI_OPS_ASCEND_OPTIMIZED
-    if (weight && ascend::TryResidualNorm(input, residual, *weight, epsilon,
-                                         stream_)) return;
+    if (weight &&
+        ascend::TryResidualNorm(input, residual, *weight, epsilon, stream_))
+      return;
 #endif
     void* input_data = input.data();
     void* residual_data = residual.data();

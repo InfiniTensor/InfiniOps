@@ -44,7 +44,8 @@ class Operator<Pad, Device::Type::kCpu> : public Pad {
         offset += (index % input.size(axis - 1)) * view.stride(axis - 1);
         index /= input.size(axis - 1);
       }
-      std::memcpy(dst + offset * input.element_size(), src + row * bytes, bytes);
+      std::memcpy(dst + offset * input.element_size(), src + row * bytes,
+                  bytes);
     }
   }
 };

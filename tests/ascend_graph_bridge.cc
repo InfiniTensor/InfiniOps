@@ -1,8 +1,9 @@
-#include <pybind11/stl.h>
 #include <c10/util/ScopeExit.h>
-#include <infini/ascend/graph.hpp>
 #include <infini/ops.h>
+#include <pybind11/stl.h>
 #include <torch/csrc/utils/pybind.h>
+
+#include <infini/ascend/graph.hpp>
 
 #include "../src/torch/ascend/decode_context.hpp"
 
@@ -40,7 +41,7 @@ T CompressedMlaDecode(T q, T latent, T pe, T cache, T slots, T phase, T mask,
   CheckTensor(mask, at::kHalf, {batch, 1, 1, 256}, "MLA mask");
   CheckTensor(wk, at::kHalf, {40, 64, 256}, "MLA key projection");
   CheckTensor(wv, at::kHalf, {40, 256, 64}, "MLA value projection");
-  for (const auto &input : {q, latent, pe, slots, phase, mask, wk, wv}) {
+  for (const auto& input : {q, latent, pe, slots, phase, mask, wk, wv}) {
     TORCH_CHECK(!cache.is_alias_of(input), "MLA cache must not alias inputs");
   }
   Step step{};
@@ -86,16 +87,19 @@ std::shared_ptr<TestGraph> Capture(
     api_graph::Weights weights = api_graph::make_weights()) {
   auto result = std::make_shared<TestGraph>();
   result->storage = api_graph::warmup(plan, std::move(weights), fn);
-  TORCH_CHECK(rt::StreamBeginCapture(result->stream,
-      rt::StreamCaptureMode::kStreamCaptureModeThreadLocal) == rt::kSuccess);
-  auto cleanup = c10::make_scope_exit([&] {
-    rt::StreamEndCapture(result->stream, &result->graph);
-  });
+  TORCH_CHECK(rt::StreamBeginCapture(
+                  result->stream,
+                  rt::StreamCaptureMode::kStreamCaptureModeThreadLocal) ==
+              rt::kSuccess);
+  auto cleanup = c10::make_scope_exit(
+      [&] { rt::StreamEndCapture(result->stream, &result->graph); });
   api_graph::record(result->storage, fn);
   cleanup.release();
-  TORCH_CHECK(rt::StreamEndCapture(result->stream, &result->graph) == rt::kSuccess);
+  TORCH_CHECK(rt::StreamEndCapture(result->stream, &result->graph) ==
+              rt::kSuccess);
   api_graph::finish_capture(result->storage);
-  TORCH_CHECK(rt::GraphInstantiate(&result->exec, result->graph) == rt::kSuccess);
+  TORCH_CHECK(rt::GraphInstantiate(&result->exec, result->graph) ==
+              rt::kSuccess);
   return result;
 }
 }  // namespace
@@ -109,11 +113,12 @@ PYBIND11_MODULE(_test_310p, m) {
     namespace api = infini::ops;
     namespace graph = api::ascend::graph;
     const api::Device device(api::Device::Type::kAscend, 0);
-    auto view = [&](const T &t) {
+    auto view = [&](const T& t) {
       TORCH_CHECK(t.is_contiguous() && t.scalar_type() == at::kHalf &&
                   t.device() == at::Device(at::kPrivateUse1, 0));
-      return api::Tensor(t.data_ptr(), api::Tensor::Shape(t.sizes().begin(),
-                         t.sizes().end()), api::DataType::kFloat16, device);
+      return api::Tensor(t.data_ptr(),
+                         api::Tensor::Shape(t.sizes().begin(), t.sizes().end()),
+                         api::DataType::kFloat16, device);
     };
     auto weights = graph::make_weights();
     graph::Value parameter;
@@ -123,12 +128,15 @@ PYBIND11_MODULE(_test_310p, m) {
       parameter = graph::upload_weight(weights, dense);
     }
     auto weight = parameter ? graph::view(parameter) : view(w);
-    return Capture([&] {
-      api::Handle handle;
-      handle.set_stream(graph::current_stream());
-      api::Linear::Call(handle, api::Linear::DefaultConfig(api::Device::Type::kAscend),
-                        view(x), weight, std::optional<api::Tensor>{}, view(y));
-    }, weights);
+    return Capture(
+        [&] {
+          api::Handle handle;
+          handle.set_stream(graph::current_stream());
+          api::Linear::Call(
+              handle, api::Linear::DefaultConfig(api::Device::Type::kAscend),
+              view(x), weight, std::optional<api::Tensor>{}, view(y));
+        },
+        weights);
   });
   m.def("plan", [](int mode) {
     plan = static_cast<api_graph::Plan>(mode);

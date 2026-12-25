@@ -23,7 +23,8 @@ class Operator<Pad, Device::Type::kAscend> : public Pad {
   }
 
   Operator(const Tensor input, const std::vector<int64_t> pad,
-           const std::string mode, const std::optional<double> value, Tensor out)
+           const std::string mode, const std::optional<double> value,
+           Tensor out)
       : Pad(input, pad, mode, value, out) {
     if (!supports(input, pad, mode, value, out))
       INFINI_OPS_INVALID("Unsupported Ascend constant Pad layout");
@@ -31,7 +32,8 @@ class Operator<Pad, Device::Type::kAscend> : public Pad {
       fill_ = std::make_unique<FillOp>(out, value_, out);
     if (input.numel()) {
       source_ = ascend::AclTensorCache(input);
-      interior_ = ascend::AclTensorCache(constant_pad::Interior(input, pad, out));
+      interior_ =
+          ascend::AclTensorCache(constant_pad::Interior(input, pad, out));
     }
   }
 
@@ -43,8 +45,7 @@ class Operator<Pad, Device::Type::kAscend> : public Pad {
         input.shape() != input_meta_.shape() ||
         input.strides() != input_meta_.strides() ||
         out.strides() != out_meta_.strides() ||
-        input.dtype() != input_meta_.dtype() ||
-        input.device() != device_ ||
+        input.dtype() != input_meta_.dtype() || input.device() != device_ ||
         (scalar != value_ && !(std::isnan(scalar) && std::isnan(value_))))
       INFINI_OPS_INVALID("Ascend Pad arguments changed after Make");
     // Both launches use the caller's stream. The prepared operators retain

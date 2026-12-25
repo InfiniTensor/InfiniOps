@@ -24,8 +24,8 @@ inline bool Supports(Device::Type device, const Tensor input,
       out.strides().size() != rank)
     return false;
 
-  const auto limit = std::numeric_limits<std::ptrdiff_t>::max() /
-                     input.element_size();
+  const auto limit =
+      std::numeric_limits<std::ptrdiff_t>::max() / input.element_size();
   std::size_t count = 1;
   for (std::size_t i = 0; i < rank; ++i) {
     const auto axis = rank - 1 - i;
