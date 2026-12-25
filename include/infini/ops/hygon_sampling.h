@@ -21,3 +21,10 @@ extern "C" const char* infiniops_hcu_sample_v1(
     int device, void* stream, HcuLogitsType dtype, const void* logits,
     int64_t positions, int vocab, int batch, const HcuSampleRow* rows,
     int64_t* ids, int candidates, float* scores, int32_t* candidate_ids);
+
+// Same layout. Score destinations must be pinned and remain live until stream
+// completion. The caller must wait before reading them.
+extern "C" const char* infiniops_hcu_sample_async_v1(
+    int device, void* stream, HcuLogitsType dtype, const void* logits,
+    int64_t positions, int vocab, int batch, const HcuSampleRow* rows,
+    int64_t* ids, int candidates, float* scores, int32_t* candidate_ids);
