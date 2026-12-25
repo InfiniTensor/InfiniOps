@@ -39,6 +39,10 @@ def _reference(q, k, v, g, beta, initial_state, use_qk_l2norm):
     session-wide TF32 matmul setting (`tests/conftest.py`) and does not
     itself become the source of float32 divergence.
     """
+    if q.device.type == "npu":
+        q, k, v, g, beta, initial_state = (
+            tensor.cpu() for tensor in (q, k, v, g, beta, initial_state)
+        )
     B, T, Hk, Dk = q.shape
     Hv = v.shape[2]
     ratio = Hv // Hk
@@ -133,8 +137,8 @@ def test_chunk_gated_delta_rule(dtype, gate_dtype, use_qk_l2norm, rtol, atol, de
     )
 
     ref_out, ref_final = _reference(q, k, v, g, beta, initial, use_qk_l2norm)
-    torch.testing.assert_close(out, ref_out.to(dtype), rtol=rtol, atol=atol)
-    torch.testing.assert_close(final, ref_final.to(dtype), rtol=rtol, atol=atol)
+    torch.testing.assert_close(out, ref_out.to(out), rtol=rtol, atol=atol)
+    torch.testing.assert_close(final, ref_final.to(final), rtol=rtol, atol=atol)
 
 
 @pytest.mark.parametrize(
@@ -176,7 +180,7 @@ def test_chunk_gated_delta_rule_state_pool(dtype, gate_dtype, rtol, atol, device
     ref_out, _ = _reference(
         q, k, v, g, beta, state_pool[initial_indices.long()].clone(), False
     )
-    torch.testing.assert_close(out, ref_out.to(dtype), rtol=rtol, atol=atol)
+    torch.testing.assert_close(out, ref_out.to(out), rtol=rtol, atol=atol)
     ref0, final0 = _reference(
         q[0:1],
         k[0:1],
@@ -196,12 +200,170 @@ def test_chunk_gated_delta_rule_state_pool(dtype, gate_dtype, rtol, atol, device
         False,
     )
     # Seq0 read slot 1 and wrote its final state to slot 2.
-    torch.testing.assert_close(state_pool[2], final0[0].to(dtype), rtol=rtol, atol=atol)
+    torch.testing.assert_close(
+        state_pool[2], final0[0].to(state_pool), rtol=rtol, atol=atol
+    )
     # Seq1 read slot 3 and wrote its final state to slot 0.
-    torch.testing.assert_close(state_pool[0], final1[0].to(dtype), rtol=rtol, atol=atol)
+    torch.testing.assert_close(
+        state_pool[0], final1[0].to(state_pool), rtol=rtol, atol=atol
+    )
     # Untouched slots 1 and 3 keep their original values.
     torch.testing.assert_close(state_pool[1], before[1])
     torch.testing.assert_close(state_pool[3], before[3])
+
+
+@pytest.mark.parametrize("dtype", (torch.float32, torch.bfloat16))
+def test_chunk_gated_delta_rule_ascend_packed_tail_and_swapped_slots(
+    dtype, device, implementation_index
+):
+    if device != "npu" or implementation_index != 1:
+        pytest.skip("requires Ascend slot 1")
+
+    q, k, v, g, beta, _ = _make_inputs(
+        1, 129, 2, 4, 64, 64, dtype, torch.float32, device, seed=18
+    )
+    # This gate input exercises signed decay differences, including positive values.
+    g = g + 0.03
+    pool = torch.randn(3, 4, 64, 64, generator=torch.Generator().manual_seed(11))
+    pool = pool.to(device=device, dtype=dtype)
+    before = pool.clone()
+    out = torch.empty_like(v)
+    offsets = torch.tensor([0, 65, 129], device=device, dtype=torch.int64)
+    read_slots = torch.tensor([0, 1], device=device, dtype=torch.int32)
+    write_slots = torch.tensor([1, 0], device=device, dtype=torch.int64)
+
+    infini.ops.chunk_gated_delta_rule(
+        q,
+        k,
+        v,
+        g,
+        beta,
+        pool,
+        cu_seqlens=offsets,
+        initial_state_indices=read_slots,
+        final_state_indices=write_slots,
+        out=out,
+        use_qk_l2norm=True,
+        chunk_size=64,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+
+    rtol, atol = (1e-4, 1e-4) if dtype == torch.float32 else (4e-2, 4e-2)
+    for begin, end, read, write in ((0, 65, 0, 1), (65, 129, 1, 0)):
+        ref_out, ref_state = _reference(
+            q[:, begin:end],
+            k[:, begin:end],
+            v[:, begin:end],
+            g[:, begin:end],
+            beta[:, begin:end],
+            before[read : read + 1],
+            True,
+        )
+        torch.testing.assert_close(
+            out[:, begin:end], ref_out.to(out), rtol=rtol, atol=atol
+        )
+        torch.testing.assert_close(
+            pool[write], ref_state[0].to(pool), rtol=rtol, atol=atol
+        )
+
+    torch.testing.assert_close(pool[2], before[2], rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    "case, message",
+    (
+        ("short_offsets", "cu_seqlens"),
+        ("short_read_slots", "initial_state_indices"),
+        ("strided_read_slots", "initial_state_indices"),
+        ("float_write_slots", "final_state_indices"),
+        ("missing_destination", "exactly one"),
+        ("both_destinations", "exactly one"),
+        ("overlapping_out", "must not overlap"),
+    ),
+)
+def test_chunk_gated_delta_rule_ascend_rejects_invalid_arguments(
+    case, message, device, implementation_index
+):
+    if device != "npu" or implementation_index != 1:
+        pytest.skip("requires Ascend slot 1")
+
+    q, k, v, g, beta, state = _make_inputs(
+        2, 4, 1, 1, 64, 64, torch.float32, torch.float32, device
+    )
+    before = state.clone()
+    out = torch.zeros_like(v)
+    final = torch.zeros_like(state)
+    options = {"final_state": final}
+
+    if case == "short_offsets":
+        q, k, v, g, beta, out = (tensor[:1] for tensor in (q, k, v, g, beta, out))
+        options["cu_seqlens"] = torch.tensor([0], dtype=torch.int64, device=device)
+    elif case == "short_read_slots":
+        options["initial_state_indices"] = torch.tensor([0], device=device)
+    elif case == "strided_read_slots":
+        options["initial_state_indices"] = torch.arange(4, device=device)[::2]
+    elif case == "float_write_slots":
+        options = {"final_state_indices": torch.zeros(2, device=device)}
+    elif case == "missing_destination":
+        options = {}
+    elif case == "both_destinations":
+        options["final_state_indices"] = torch.arange(2, device=device)
+    elif case == "overlapping_out":
+        buffer = torch.zeros(2, 5, 1, 64, device=device)
+        v, out = buffer[:, :-1], buffer[:, 1:]
+
+    with pytest.raises(RuntimeError, match=message):
+        infini.ops.chunk_gated_delta_rule(
+            q,
+            k,
+            v,
+            g,
+            beta,
+            state,
+            out=out,
+            use_qk_l2norm=False,
+            chunk_size=2,
+            stream=get_stream(device),
+            implementation_index=implementation_index,
+            **options,
+        )
+
+    torch.testing.assert_close(state, before, rtol=0, atol=0)
+    torch.testing.assert_close(out, torch.zeros_like(out), rtol=0, atol=0)
+    torch.testing.assert_close(final, torch.zeros_like(final), rtol=0, atol=0)
+
+
+def test_chunk_gated_delta_rule_ascend_decay_after_reset(device, implementation_index):
+    if device != "npu" or implementation_index != 1:
+        pytest.skip("requires Ascend slot 1")
+
+    q = torch.zeros(1, 2, 1, 64, device=device)
+    q[..., 0] = 1
+    k = q.clone()
+    v = q.clone()
+    g = torch.tensor([[[-1e8], [-1.0]]], device=device)
+    beta = torch.tensor([[[1.0], [0.0]]], device=device)
+    state = torch.zeros(1, 1, 64, 64, device=device)
+    out = torch.empty_like(v)
+    final = torch.empty_like(state)
+    infini.ops.chunk_gated_delta_rule(
+        q,
+        k,
+        v,
+        g,
+        beta,
+        state,
+        out=out,
+        final_state=final,
+        use_qk_l2norm=False,
+        chunk_size=2,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    ref_out, ref_final = _reference(q, k, v, g, beta, state, False)
+    torch.testing.assert_close(out, ref_out.to(out), rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(final, ref_final.to(final), rtol=1e-5, atol=1e-6)
 
 
 def test_chunk_gated_delta_rule_packed_tile_boundaries(device):
