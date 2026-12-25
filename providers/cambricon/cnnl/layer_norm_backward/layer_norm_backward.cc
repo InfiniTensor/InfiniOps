@@ -79,7 +79,11 @@ public:
         address(a.grad_weight,w_),address(a.grad_bias,b_)) == CNNL_STATUS_SUCCESS,"cnnlLayerNormBackward_v3");
   }
 };
-void register_provider(sdk::Registry &registry) {
+struct cambricon_cnnl_layer_norm_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_layer_norm_backward::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.layer_norm_backward:")+Contract::hash;
   registry.add<Contract>({id,Contract::hash,supports,
       [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
@@ -88,4 +92,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_layer_norm_backward)

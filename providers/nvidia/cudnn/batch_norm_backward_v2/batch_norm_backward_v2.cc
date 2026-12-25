@@ -117,7 +117,11 @@ class BackwardPlan final : public sdk::Implementation<Contract> {
   std::size_t workspace_ = 0, gamma_ = 0, dx_ = 0, dw_ = 0, db_ = 0;
 };
 
-void register_backward(sdk::Registry &registry) {
+struct nvidia_cudnn_batch_norm_backward_v2 final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cudnn_batch_norm_backward_v2::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cudnn.batch_norm_backward.v2";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
@@ -129,4 +133,4 @@ void register_backward(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_backward)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cudnn_batch_norm_backward_v2)

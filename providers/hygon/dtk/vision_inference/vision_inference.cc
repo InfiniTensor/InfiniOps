@@ -86,7 +86,11 @@ class AvgPool final:public sdk::Implementation<contracts::AvgPool2d>{
   }
 };
 template<class C,class E,class P>void add(sdk::Registry&r,const char*name,E eligible_fn,P prepare){auto id=std::string(name)+':'+C::hash;r.add<C>({id,C::hash,eligible_fn,prepare,device});r.set_default<C>(device,id);}
-void reg(sdk::Registry&r){
+struct hygon_dtk_vision_inference final {
+  static void publish(sdk::Registry&r);
+};
+
+void hygon_dtk_vision_inference::publish(sdk::Registry&r) {
  auto no=[](){return Support::No("Hygon vision requires supported contiguous FP32 NCHW tensors on the active stream");};
  add<contracts::BatchNormInference>(r,"hygon.dtk.batch_norm_inference",[=](const Context&c,const auto&a,const auto&v){
    float e=float(v.epsilon);
@@ -107,4 +111,4 @@ void reg(sdk::Registry&r){
    [](const Context&,const auto&,const auto&){return std::make_unique<AvgPool>();});
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_vision_inference)

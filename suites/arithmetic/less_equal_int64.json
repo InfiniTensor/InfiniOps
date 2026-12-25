@@ -44,5 +44,6 @@
     }
   ],
   "contract": "infini.less_equal_int64@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor"
 }

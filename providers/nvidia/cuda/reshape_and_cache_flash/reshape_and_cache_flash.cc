@@ -25,7 +25,11 @@ private:
   nvidia_kv_write::Geometry layout_;
 };
 
-void register_cache_write(sdk::Registry &registry) {
+struct nvidia_cuda_reshape_and_cache_flash final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_reshape_and_cache_flash::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_KV_WRITE_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.reshape_and_cache_flash.0:") + Contract::hash;
 #else
@@ -48,4 +52,4 @@ void register_cache_write(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_cache_write)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_reshape_and_cache_flash)

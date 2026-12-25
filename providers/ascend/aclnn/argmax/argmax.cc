@@ -56,8 +56,7 @@ public:
     const bool in_owner = aclrtGetCurrentContext(&caller) == ACL_SUCCESS && caller &&
                           (caller == owner_ || aclrtSetCurrentContext(owner_) == ACL_SUCCESS);
     const bool argmax_released = in_owner && argmax_.destroy();
-    const bool cast_released = in_owner && cast_.destroy();
-    if (argmax_released && cast_released) {
+    if (argmax_released) {
       submission_.input.destroy();
       submission_.out.destroy();
       submission_.promoted.destroy();
@@ -77,31 +76,36 @@ public:
         current != owner_)
       throw std::invalid_argument("Ascend Argmax plan requires its original stream and CANN context");
 
-    if (!argmax_.handle)
-      prepare_executors();
-
-    auto *input = bind(submission_.input, args.input);
-    auto *out = bind(submission_.out, args.out);
-    auto *input_address = const_cast<void *>(args.input.data());
-    auto *out_address = const_cast<void *>(args.out.data());
-    auto &workspace = GetWorkspacePool().Ensure(stream_, std::max(cast_.bytes, argmax_.bytes));
     if (submission_.promote) {
+      // The CANN cast executor can be cached internally and refuse promotion
+      // to repeatable mode. Query one-shot executors with their live bindings.
       auto &staging = GetWorkspacePool().Ensure(stream_, submission_.bytes, "argmax_bf16");
       if (!staging.buf)
         throw std::runtime_error("Ascend Argmax could not allocate promotion storage");
       auto *promoted = submission_.promoted.get(staging.buf);
       if (!promoted)
         throw std::runtime_error("Ascend Argmax could not bind its promotion descriptor");
-      check(aclSetInputTensorAddr(cast_.handle, 0, input, input_address), "bind Argmax BF16 input");
-      check(aclSetOutputTensorAddr(cast_.handle, 0, promoted, staging.buf),
-            "bind Argmax promotion output");
-      input = promoted;
-      input_address = staging.buf;
+      auto *input = bind(submission_.input, args.input);
+      auto *out = bind(submission_.out, args.out);
+      std::uint64_t bytes = 0;
+      aclOpExecutor *op = nullptr;
+      check(submission_.query_cast(input, promoted, &bytes, &op), "aclnnCastGetWorkspaceSize");
+      check(aclnnCast(GetWorkspacePool().Ensure(stream_, bytes).buf, bytes, op, stream_), "aclnnCast");
+      op = nullptr;
+      check(submission_.query_argmax(promoted, out, dim_, keepdim_, &bytes, &op),
+            "aclnnArgMaxGetWorkspaceSize");
+      check(aclnnArgMax(GetWorkspacePool().Ensure(stream_, bytes).buf, bytes, op, stream_), "aclnnArgMax");
+      return;
     }
+    if (!argmax_.handle)
+      prepare_executors();
+    auto *input = bind(submission_.input, args.input);
+    auto *out = bind(submission_.out, args.out);
+    auto *input_address = const_cast<void *>(args.input.data());
+    auto *out_address = const_cast<void *>(args.out.data());
+    auto &workspace = GetWorkspacePool().Ensure(stream_, argmax_.bytes);
     check(aclSetInputTensorAddr(argmax_.handle, 0, input, input_address), "bind Argmax input");
     check(aclSetOutputTensorAddr(argmax_.handle, 0, out, out_address), "bind Argmax output");
-    if (submission_.promote)
-      check(aclnnCast(workspace.buf, cast_.bytes, cast_.handle, stream_), "aclnnCast");
     check(aclnnArgMax(workspace.buf, argmax_.bytes, argmax_.handle, stream_), "aclnnArgMax");
   }
 
@@ -113,16 +117,6 @@ private:
     auto *out = submission_.out.get(nullptr);
     if (!input || !out)
       throw std::runtime_error("Ascend Argmax could not create its descriptors");
-    if (submission_.promote) {
-      auto *promoted = submission_.promoted.get(nullptr);
-      if (!promoted)
-        throw std::runtime_error("Ascend Argmax could not create its promotion descriptor");
-      if (!cast_.handle)
-        cast_.prepare([&](auto *bytes, auto **executor) {
-          return submission_.query_cast(input, promoted, bytes, executor);
-        }, "aclnnCastGetWorkspaceSize");
-      input = promoted;
-    }
     argmax_.prepare([&](auto *bytes, auto **executor) {
       return submission_.query_argmax(input, out, dim_, keepdim_, bytes, executor);
     }, "aclnnArgMaxGetWorkspaceSize");
@@ -133,10 +127,14 @@ private:
   ArgmaxSubmission submission_;
   std::int64_t dim_;
   bool keepdim_;
-  Executor cast_, argmax_;
+  Executor argmax_;
 };
 
-void register_argmax(sdk::Registry &registry) {
+struct ascend_aclnn_argmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_argmax::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.ascend.argmax.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -159,4 +157,4 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_argmax)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_argmax)

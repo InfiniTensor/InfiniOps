@@ -129,7 +129,11 @@ private:
   std::size_t scratch_ = 0, offset_ = 0, total_ = 0;
 };
 
-void register_provider(sdk::Registry &registry) {
+struct cambricon_cnnl_masked_fill_scalar final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_masked_fill_scalar::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.masked_fill_scalar:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -139,4 +143,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_masked_fill_scalar)

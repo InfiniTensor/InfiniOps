@@ -8,10 +8,14 @@
 namespace {
 using namespace infini::ops;
 using Backend = Runtime<Device::Type::kNvidia>;
-void register_clover_local_memory(sdk::Registry &registry) {
+struct nvidia_cuda_clover_local_memory final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_clover_local_memory::publish(sdk::Registry &registry) {
   cuda_style::register_direct<cuda_style::CloverLocalMemorySubmission<Backend>, Backend>(
       registry, "nvidia.cuda.clover_local_memory", nvidia::owns_direct_stream);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_clover_local_memory)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_clover_local_memory)

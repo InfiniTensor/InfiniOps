@@ -60,7 +60,11 @@ void add(sdk::Registry &r, const char *id) {
       }, device});
   r.set_default<Op>(device,id);
 }
-void register_ops(sdk::Registry &r) {
+struct cambricon_bang_line_ops final {
+  static void publish(sdk::Registry &r);
+};
+
+void cambricon_bang_line_ops::publish(sdk::Registry &r) {
   add<contracts::FlipAxis>(r,"cambricon.bang.flip_axis");
   add<contracts::Cumsum>(r,"cambricon.bang.cumsum");
   add<contracts::IsNan>(r,"cambricon.bang.is_nan");
@@ -68,4 +72,4 @@ void register_ops(sdk::Registry &r) {
   add<contracts::ClampScalar>(r,"cambricon.bang.clamp_scalar");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_ops)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_line_ops)

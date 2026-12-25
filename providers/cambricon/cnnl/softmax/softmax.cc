@@ -27,7 +27,11 @@ private:
   cambricon::SoftmaxSubmission<true> submission_;
 };
 
-void register_softmax(sdk::Registry &registry) {
+struct cambricon_cnnl_softmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_softmax::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.softmax.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -53,4 +57,4 @@ void register_softmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_softmax)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_softmax)

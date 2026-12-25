@@ -21,7 +21,9 @@ cnnl::Descriptor descriptor(const Tensor &tensor) {
 cnnl::Descriptor cache_descriptor(const Tensor &tensor) {
   const std::int64_t shape[] = {std::int64_t(tensor.size(0)), std::int64_t(tensor.size(2)),
                                 std::int64_t(tensor.size(1)), std::int64_t(tensor.size(3))};
-  const std::int64_t stride[] = {tensor.stride(0), tensor.stride(2), tensor.stride(1), tensor.stride(3)};
+  // Singleton axes do not constrain the physical layout. Give CNNL a
+  // canonical dense PHBD descriptor even for a single KV head.
+  const std::int64_t stride[] = {shape[1] * shape[2] * shape[3], shape[2] * shape[3], shape[3], 1};
   return cnnl::create_descriptor<true>(tensor.dtype(), 4, shape, stride);
 }
 bool cache_layout(const Tensor &t) {
@@ -30,7 +32,8 @@ bool cache_layout(const Tensor &t) {
       heads > std::size_t(INT32_MAX) / width || page > std::size_t(INT32_MAX) / (heads * width))
     return false;
   return t.stride(3) == 1 && t.stride(1) == int64_t(width) &&
-         t.stride(2) == int64_t(page * width) && t.stride(0) == int64_t(page * heads * width);
+         (heads == 1 || t.stride(2) == int64_t(page * width)) &&
+         (t.size(0) == 1 || t.stride(0) == int64_t(page * heads * width));
 }
 Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
   if (ctx.device.type() != device || !ctx.stream || !a.cache_seqlens || !a.block_table ||
@@ -84,7 +87,11 @@ private:
   float scale_;
   std::size_t bytes_ = 0;
 };
-void register_attention(sdk::Registry &registry) {
+struct cambricon_cnnl_flash_attn_with_kvcache final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_flash_attn_with_kvcache::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.flash_attn_with_kvcache:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &, const Contract::Args &a, const Contract::Attrs &attrs) {
@@ -93,4 +100,4 @@ void register_attention(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_attention)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_flash_attn_with_kvcache)

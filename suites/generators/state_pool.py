@@ -56,15 +56,6 @@ def tensor(values, shape, dtype="float32", expected=None, strides=None, atol=1e-
     return result
 
 
-def suite(operator, cases, workspace=False):
-    component = {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases",
-                 "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"}
-    if workspace:
-        component["context_setup"] = "testing::provide_nvidia_test_workspace"
-    return {"contract": f"infini.{operator}@1:Sequence.IndexedOrSeparateState.out",
-            "component": component, "cases": cases}
-
-
 def causal_case(name, dtype, packed=False, indexed=False, invalid=False, empty=False, pitched=False):
     batches, tokens, channels, requests, pool = (1 if packed else 2), (0 if empty else 4 if packed else 2), 2, 2, 3
     reads, cu = [1, -1 if invalid else 0], [0, 2, tokens]
@@ -167,20 +158,20 @@ def delta_case(name, chunk, dtype, gate_dtype, dim=64, packed=False, indexed=Fal
     return result
 
 
-def build_suites():
+def build_cases():
     suites = {
-        "causal_conv1d": suite("causal_conv1d", [
+        "causal_conv1d": [
             causal_case("fp32_dense_pitched_separate", "float32", pitched=True),
             causal_case("fp16_packed_indexed", "float16", packed=True, indexed=True),
             causal_case("bf16_packed_invalid_slot_preserved", "bfloat16", packed=True, invalid=True),
-            causal_case("fp32_zero_tokens_copy_history", "float32", empty=True)]),
-        "chunk_gated_delta_rule": suite("chunk_gated_delta_rule", [
+            causal_case("fp32_zero_tokens_copy_history", "float32", empty=True)],
+        "chunk_gated_delta_rule": [
             delta_case("fp32_dense_indexed", True, "float32", "float32", indexed=True),
             delta_case("fp16_packed_normalized", True, "float16", "bfloat16", packed=True, normalized=True),
             delta_case("bf16_dim128_empty_packed_request", True, "bfloat16", "float32", dim=128, packed=True, empty_request=True),
-            delta_case("fp32_zero_tokens_copy_state", True, "float32", "float32", empty=True)], workspace=True),
-        "recurrent_gated_delta_rule": suite("recurrent_gated_delta_rule", [
+            delta_case("fp32_zero_tokens_copy_state", True, "float32", "float32", empty=True)],
+        "recurrent_gated_delta_rule": [
             delta_case("fp32_indexed", False, "float32", "float32", indexed=True),
             delta_case("fp16_dim128_normalized", False, "float16", "float32", dim=128, normalized=True),
-            delta_case("bf16_invalid_slot_preserved", False, "bfloat16", "float16", invalid=True, indexed=True)])}
+            delta_case("bf16_invalid_slot_preserved", False, "bfloat16", "float16", invalid=True, indexed=True)]}
     return suites

@@ -50,11 +50,15 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
     return Support::No("Hygon Mul exceeds launch limits");
   return Support::Yes();
 }
-void reg(sdk::Registry &r) {
+struct hygon_dtk_mul final {
+  static void publish(sdk::Registry &r);
+};
+
+void hygon_dtk_mul::publish(sdk::Registry &r) {
  const auto id=std::string("pilot.hygon.mul.0:")+Contract::hash;
  r.add<Contract>({id,Contract::hash,supports,
   [](const Context &,const Contract::Args &a,const Contract::Attrs &){return std::make_unique<MulPlan>(a);},device});
  r.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_mul)

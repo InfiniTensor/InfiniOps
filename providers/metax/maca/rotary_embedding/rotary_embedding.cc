@@ -69,7 +69,11 @@ private:
   cuda_style::RotaryGeometry geometry_;
 };
 
-void register_rotary(sdk::Registry &registry) {
+struct metax_maca_rotary_embedding final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_rotary_embedding::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.metax.rotary_embedding.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -90,4 +94,5 @@ void register_rotary(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_rotary)
+using metax_maca_rotary_embedding = ::infini::ops::metax::metax_maca_rotary_embedding;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_rotary_embedding)

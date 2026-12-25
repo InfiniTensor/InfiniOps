@@ -283,15 +283,12 @@ def perform(args, evidence):
     fixture = source / "tests/fixtures/new_operator"
     additions = {
         "contracts/arithmetic/example_mul.json": "mul.json",
-        "providers/cpu/native/ops/arithmetic/example_mul/strided.cc": "mul.cc",
+        "providers/cpu/native/ops/arithmetic/example_mul/strided.cc": "mul_primary.cc",
         "suites/arithmetic/example_mul.json": "mul_suite.json",
     }
     for destination, filename in additions.items():
         (copied / destination).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(fixture / filename, copied / destination)
-    leaf = copied / "providers/cpu/native/ops/arithmetic/example_mul/strided.cc"
-    leaf.write_text("#include <infini/ops/source_provider.h>\n" +
-                    leaf.read_text().replace("INFINIOPS_REGISTER_PROVIDER(", "INFINIOPS_REGISTER_PROVIDER_PRIMARY("))
     new_copy = tree_fingerprint(copied)
     if set(new_copy) - set(old_copy) != set(additions) or any(
         new_copy[k] != v for k, v in old_copy.items()

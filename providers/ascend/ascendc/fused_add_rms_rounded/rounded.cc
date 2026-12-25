@@ -32,7 +32,11 @@ class Rounded final : public sdk::Implementation<Contract> {
     if (status) throw std::runtime_error("rounded RMS AscendC launch failed "+std::to_string(status));
   }
 };
-void install(sdk::Registry& registry) {
+struct ascend_native_rounded final {
+  static void publish(sdk::Registry& registry);
+};
+
+void ascend_native_rounded::publish(sdk::Registry& registry) {
   registry.add<Contract>({"ascend.ascendc.rounded_row_rms.v1",Contract::hash,
     [](const Context& ctx,const Contract::Args& a,const Contract::Attrs&){
       auto soc=aclrtGetSocName();
@@ -47,4 +51,4 @@ void install(sdk::Registry& registry) {
         return std::make_unique<Rounded>(ctx);},device});
 }
 }
-INFINIOPS_REGISTER_PACKAGE(install)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_native_rounded)

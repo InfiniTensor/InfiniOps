@@ -63,4 +63,9 @@ void register_host_sampling(sdk::Registry &registry) {
   }
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_host_sampling, register_host_sampling)
+struct pilot_cambricon_host_sampling final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_host_sampling(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_host_sampling)

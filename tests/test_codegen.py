@@ -215,6 +215,18 @@ class ContractTests(unittest.TestCase):
                     if other["id"] == spec["id"] and other != spec:
                         self.assertNotIn(f'using functional::{other["functional_name"]};', api)
 
+    def test_public_sources_are_direct_tensor_cases(self):
+        suites = module("generate_suites")
+        for path in sorted((ROOT / "suites").glob("*/*.json")):
+            with self.subTest(suite=path.stem):
+                declaration = json.loads(path.read_text())
+                self.assertEqual(declaration["component"], {"format": "tensor_cases"})
+                self.assertIn("contract", declaration)
+                if "generator" in declaration:
+                    data = json.loads(suites._goldens(declaration["generator"])[path.stem])
+                    self.assertIsInstance(data, list)
+                    self.assertEqual(data, suites.read_suite(path)["cases"])
+
     def test_recipe_integrity_and_standalone_data(self):
         suites = module("generate_suites")
         source = ROOT / "suites"
@@ -685,7 +697,7 @@ class ContractTests(unittest.TestCase):
             self.assertIn("testing::provide_nvidia_test_workspace(ctx);", text)
             self.assertIn("plan.call(ctx", text)
             data = json.loads(suite.read_text())
-            data["component"]["context_setup"] = "setup(ctx); execute"
+            data["oracle"]["context_setup"] = "setup(ctx); execute"
             path = output / "invalid.json"
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError, "invalid public suite component symbol"):
@@ -917,7 +929,7 @@ class ContractTests(unittest.TestCase):
             installed = json.loads((output / "suites/rms_norm.json").read_text())
             self.assertEqual(installed, json.loads(public_suite.read_text()))
             invalid = json.loads(public_suite.read_text())
-            invalid["component"]["runner"] = "example::run(); evil"
+            invalid["oracle"]["runner"] = "example::run(); evil"
             path = output / "invalid.json"
             path.write_text(json.dumps(invalid))
             with self.assertRaises(ValueError):
@@ -1052,10 +1064,11 @@ class ContractTests(unittest.TestCase):
             root = Path(directory)
             provider = root / "provider.cc"
             helper = root / "helper.cc"
-            provider.write_text("INFINIOPS_REGISTER_PROVIDER(example, factory)\n")
+            provider.write_text("INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)\n")
             helper.write_text("float helper(float x) {return x;}\n")
             assembler.assemble(
-                [provider, helper], root / "assembly.cc", root / "count.txt"
+                [provider, helper], root / "assembly.cc", root / "count.txt",
+                leaves={provider: ("key", "hash", "kCpu")}, leaf_anchors=[(provider, "leaf_example")]
             )
             self.assertEqual((root / "count.txt").read_text(), "1")
             with self.assertRaises(ValueError):
@@ -1096,7 +1109,7 @@ class ContractTests(unittest.TestCase):
             root = Path(directory)
             first = root / "a.cc"
             second = root / "b.cc"
-            first.write_text("INFINIOPS_REGISTER_PROVIDER(duplicate, factory)\n")
+            first.write_text("INFINIOPS_IMPLEMENTATION(GROUP, duplicate)\n")
             second.write_text(first.read_text())
             with self.assertRaises(ValueError):
                 assembler.assemble([first, second], root / "out.cc")
@@ -1107,20 +1120,21 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             first, second, helper = (root / name for name in ("set.cc", "one.cc", "helper.cc"))
-            first.write_text("INFINIOPS_REGISTER_PROVIDER_SET(native_views, register_views)\n")
-            second.write_text("INFINIOPS_REGISTER_PROVIDER(ordinary, factory)\n")
+            first.write_text("INFINIOPS_IMPLEMENTATION(GROUP, native_views)\n")
+            second.write_text("INFINIOPS_IMPLEMENTATION(VARIANT, Impl)\n")
             helper.write_text("int helper() { return 1; }\n")
-            assembler.assemble([first, second, helper], root / "assembly.cc", root / "count")
+            assembler.assemble([first, second, helper], root / "assembly.cc", root / "count",
+                               leaves={second: ("key", "hash", "kCpu")}, leaf_anchors=[(second, "leaf_ordinary")])
             text = (root / "assembly.cc").read_text()
             self.assertEqual(text.count("register_native_views(registry);"), 1)
-            self.assertEqual(text.count("register_ordinary(registry);"), 1)
+            self.assertEqual(text.count("register_leaf_ordinary(registry,"), 1)
             self.assertEqual((root / "count").read_text(), "-1")
-            second.write_text("INFINIOPS_REGISTER_PROVIDER(native_views, factory)\n")
+            second.write_text("INFINIOPS_IMPLEMENTATION(GROUP, native_views)\n")
             with self.assertRaisesRegex(ValueError, "duplicate provider registration anchor"):
                 assembler.assemble([first, second], root / "duplicate.cc")
             self.assertFalse((root / "duplicate.cc").exists())
-            first.write_text(first.read_text() + "INFINIOPS_REGISTER_PROVIDER(other, factory)\n")
-            with self.assertRaisesRegex(ValueError, "at most one"):
+            first.write_text(first.read_text() + "INFINIOPS_IMPLEMENTATION(GROUP, other)\n")
+            with self.assertRaisesRegex(ValueError, "one implementation class"):
                 assembler.assemble([first], root / "multiple.cc")
             self.assertFalse((root / "multiple.cc").exists())
 
@@ -1156,16 +1170,17 @@ class SourceAssemblyTests(unittest.TestCase):
             root = Path(d)
             primary, variant = root / "scalar.cc", root / "blocked.cc"
             output = root / "assembly.cc"
-            primary.write_text("INFINIOPS_REGISTER_PROVIDER_PRIMARY(scalar, factory)")
-            variant.write_text("INFINIOPS_REGISTER_PROVIDER_VARIANT(blocked, factory)")
+            primary.write_text("INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)")
+            variant.write_text("INFINIOPS_IMPLEMENTATION(VARIANT, Impl)")
             leaves = {p: ("key", "hash", "kCpu") for p in (primary, variant)}
-            ap.assemble([variant, primary], output, leaves=leaves)
+            anchors = [(primary, "leaf_scalar"), (variant, "leaf_blocked")]
+            ap.assemble([variant, primary], output, leaves=leaves, leaf_anchors=anchors)
             generated = output.read_text()
-            self.assertLess(generated.index("register_scalar(registry"),
-                            generated.index("register_blocked(registry"))
+            self.assertLess(generated.index("register_leaf_scalar(registry"),
+                            generated.index("register_leaf_blocked(registry"))
             variant.write_text("// no anchor")
             with self.assertRaisesRegex(ValueError, "source provider"):
-                ap.assemble([primary, variant], output, leaves=leaves)
+                ap.assemble([primary, variant], output, leaves=leaves, leaf_anchors=anchors)
 
 
 if __name__ == "__main__":

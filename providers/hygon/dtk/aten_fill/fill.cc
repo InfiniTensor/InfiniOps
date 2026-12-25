@@ -43,7 +43,11 @@ public:
   }
 };
 
-void register_fill(sdk::Registry &registry) {
+struct hygon_dtk_aten_fill final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_fill::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       std::string("hygon.aten.fill:") + Contract::hash, Contract::hash, supports,
       [](const Context &, const Contract::Args &, const Contract::Attrs &) {
@@ -53,4 +57,4 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_fill, register_fill)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_fill)

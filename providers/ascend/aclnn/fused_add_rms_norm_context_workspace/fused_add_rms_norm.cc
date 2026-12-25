@@ -2,7 +2,11 @@
 
 namespace {
 using namespace fused_workspace;
-void register_provider(sdk::Registry &registry) {
+struct ascend_aclnn_fused_add_rms_norm_context_workspace final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_fused_add_rms_norm_context_workspace::publish(sdk::Registry &registry) {
   registry.add<Contract>({"ascend.aclnn.fused_add_rms_norm.context_workspace.v1", Contract::hash,
     [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
       if (ctx.device.type() != device || !ctx.stream || !args.input.numel() ||
@@ -16,4 +20,4 @@ void register_provider(sdk::Registry &registry) {
     }, device});
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_fused_add_rms_norm_context_workspace)

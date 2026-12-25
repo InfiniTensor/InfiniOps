@@ -15,7 +15,7 @@ SAMPLING = "src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits"
 
 def write_changed(path, text):
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        path.write_bytes(text.encode("utf-8"))
 
 
 def replace(text, before, after):

@@ -17,9 +17,6 @@
 namespace infini::ops::experimental::tuning {
 template <class> class PreparedChoice;
 }
-namespace infini::ops::compat {
-class LegacyRegistry;
-}
 
 namespace infini::ops::sdk {
 // An explicitly qualified provider may expose an additional typed object
@@ -131,7 +128,7 @@ struct Implementation : Kernel<C> {
 };
 
 namespace detail {
-// Shared by a public Plan and the private legacy facade's storage adapter.
+// All consumers of a prepared execution binding use the same live checks.
 // Neither path may catch an execution failure to reprepare or change provider.
 template <class Family>
 void run_prepared_binding(PreparedExecutionBinding<Family> *binding,
@@ -386,7 +383,7 @@ private:
   Support execution_support(const Context &context, const typename Contract::Args &args) const {
     require_strict();
     if (configuration_updated_)
-      return Support::No("legacy configuration update invalidated strict execution");
+      return Support::No("binding configuration update invalidated strict execution");
     auto valid = Contract::validate(context, args, strict_->attrs, true);
     if (!valid) return valid;
     if (!MetadataMatches<Contract>::get(args, strict_->metadata))
@@ -445,7 +442,6 @@ public:
 private:
   friend class Registry;
   friend class experimental::tuning::PreparedChoice<Contract>;
-  friend class compat::LegacyRegistry;
   Plan(std::shared_ptr<const ProviderHolder<Contract>> provider,
        std::unique_ptr<Kernel<Contract>> kernel, const Context &context,
        StrictState &&state)
@@ -493,10 +489,115 @@ public:
 enum class Use { Immediate, Cached, Retained };
 
 class Registry {
-  friend class compat::LegacyRegistry;
   friend struct detail::FixedProviderAccess;
 
 public:
+  // Assembly metadata is owned by this registry. A failed type check must
+  // never reinterpret another product's profile, even during registration.
+  template <class Profile> Profile *edit_profile() {
+    require_mutable();
+    return checked_profile<Profile>();
+  }
+  template <class Profile> Profile &install_profile(std::unique_ptr<Profile> profile) {
+    require_mutable();
+    if (!profile || profile_)
+      throw std::invalid_argument("empty or duplicate registry profile");
+    auto &result = *profile;
+    profile_ = std::move(profile);
+    return result;
+  }
+  template <class Profile> const Profile *profile() const {
+    require_frozen();
+    return checked_profile<Profile>();
+  }
+  template <class C> std::string default_id(Device::Type device) const {
+    require_frozen();
+    return select<C>(Context(Device(device, 0)), {})->value.id;
+  }
+
+  // Stable, read-only registration metadata for assembly indexes. Linked
+  // recipes remain lazy. A view can only resolve through its owning registry.
+  class ProviderRef {
+    friend class Registry;
+    std::shared_ptr<const int> identity_;
+    const std::shared_ptr<const ProviderBase> *dynamic_ = nullptr;
+    detail::FixedProviderReference fixed_;
+    void check(const Registry &registry) const {
+      if (!*this || identity_ != registry.cache_identity_)
+        throw std::invalid_argument("foreign or empty provider reference");
+    }
+  public:
+    explicit operator bool() const { return dynamic_ || bool(fixed_); }
+    bool fixed() const { return bool(fixed_); }
+    const void *identity() const {
+      return fixed_ ? static_cast<const void *>(fixed_.descriptor) : static_cast<const void *>(dynamic_);
+    }
+    bool matches(const Registry &registry, std::string_view key,
+                 const std::type_info *type = nullptr) const {
+      check(registry);
+      if (fixed_)
+        return fixed_->contract_key == key && (!type || fixed_->contract_type() == *type);
+      return (*dynamic_)->contract_key() == key && (!type || (*dynamic_)->contract_type() == *type);
+    }
+    const std::shared_ptr<const ProviderBase> &owner(const Registry &registry) const {
+      registry.require_frozen();
+      check(registry);
+      return fixed_ ? fixed_.get() : *dynamic_;
+    }
+    template <class C> const ProviderHolder<C> &typed(const Registry &registry) const {
+      check(registry);
+      if (fixed_ && fixed_->contract_type() != std::type_index(typeid(C)))
+        throw std::invalid_argument("provider belongs to another contract");
+      return checked_holder<C>(*owner(registry));
+    }
+  };
+
+  ProviderRef registration(std::string_view id) const {
+    ProviderRef result;
+    result.identity_ = cache_identity_;
+    if (auto it = providers_.find(id); it != providers_.end())
+      result.dynamic_ = &it->second;
+    else
+      result.fixed_ = fixed_catalogs_.find_id(id);
+    return result;
+  }
+
+  // A profile may order candidates before structural validation. Keep the
+  // successful capability check local to this invocation. The continuation
+  // may request a strict plan or just an available execution binding.
+  template <class C, class Choose, class Finish>
+  auto prepare_from_profile(const Context &ctx, const typename C::Args &args,
+                            const typename C::Attrs &attrs, Choose choose, Finish finish) const {
+    require_frozen();
+    std::shared_ptr<const ProviderHolder<C>> accepted;
+    std::shared_ptr<const void> resource = choose([&](const ProviderRef &ref) {
+      if (accepted) throw std::logic_error("multiple accepted providers");
+      const auto &candidate = ref.typed<C>(*this);
+      if (!explicit_only(C::key))
+        throw std::invalid_argument("contract is outside the registry profile");
+      if (candidate.value.device && *candidate.value.device != ctx.device.type()) return false;
+      if (!check_preparation(candidate, ctx, args, attrs)) return false;
+      accepted = {ref.owner(*this), &candidate};
+      return true;
+    });
+    if (!accepted) throw std::invalid_argument("profile selected no provider");
+    auto valid = C::validate(ctx, args, attrs, false);
+    if (!valid) throw std::invalid_argument(valid.reason);
+    // A profile can supply additional lifetime dependencies but can never
+    // substitute a provider or its ownership after qualification.
+    if (resource) {
+      using Anchor = std::pair<std::shared_ptr<const ProviderBase>, std::shared_ptr<const void>>;
+      auto anchor = std::make_shared<Anchor>(accepted, std::move(resource));
+      accepted = {anchor, accepted.get()};
+    }
+    return finish(std::shared_ptr<const ProviderBase>(accepted), [&](bool binding_only) {
+      if (!accepted) throw std::logic_error("provider already prepared");
+      auto provider = std::move(accepted);
+      auto kernel = make_kernel<C>(provider, ctx, args, attrs);
+      return Plan<C>(std::move(provider), std::move(kernel), ctx, args, attrs, binding_only);
+    });
+  }
+
   Registry() = default;
   Registry(const Registry &) = delete;
   Registry &operator=(const Registry &) = delete;
@@ -517,7 +618,7 @@ public:
   template <class Contract> void add(Provider<Contract> provider) {
     add_provider(std::move(provider), {});
   }
-  // Source extensions participate in the same freeze as legacy assemblies.
+  // Source extensions participate in the same freeze as linked providers.
   // A new primary cannot shadow a portable implementation or a product slot.
   template <class Contract> void add_primary(Provider<Contract> provider) {
     require_mutable();
@@ -541,6 +642,48 @@ public:
   }
   template <class Contract> void add_variant(Provider<Contract> provider) {
     add_provider(std::move(provider), {}, true);
+  }
+  template<class C> bool has_implementation(Device::Type device) const {
+    for (const auto &entry : providers_) {
+      const auto &p = *entry.second;
+      if (p.contract_type() == std::type_index(typeid(C)) &&
+          (!p.declared_device() || *p.declared_device() == device)) return true;
+    }
+    std::vector<std::string> fixed;
+    append_fixed_provider_ids<C>(fixed, device);
+    return !fixed.empty();
+  }
+  // Domain extensions are considered only when the chosen default rejects
+  // the binding. They never intercept a pinned ID or an execution failure.
+  template<class C> void add_domain(Provider<C> provider) {
+    if (!provider.device) throw std::invalid_argument("domain requires a device");
+    const auto key = std::make_pair(std::type_index(typeid(C)), *provider.device);
+    const auto id = provider.id;
+    add_variant(std::move(provider));
+    domains_[key].push_back(id);
+  }
+  template<class C> using Online = bool (*)(const Registry &, const Context &,
+      const typename C::Args &, const typename C::Attrs &, const std::vector<std::string> &);
+
+  template<class C> void add_challenger(Provider<C> provider, Online<C> invoke) {
+    if (!provider.device || !invoke) throw std::invalid_argument("invalid online candidate");
+    const auto key = std::make_pair(std::type_index(typeid(C)), *provider.device);
+    const auto id = provider.id;
+    add_variant(std::move(provider));
+    auto &group = online_[key];
+    group.ids.push_back(id);
+    group.invoke = std::make_shared<Online<C>>(invoke);
+  }
+  template<class C>
+  bool invoke_online(const Context &ctx, const typename C::Args &args,
+                     const typename C::Attrs &attrs, const Policy &policy) const {
+    if (online_.empty() || !policy.provider_id.empty() ||
+        has_selector<C>(ctx.device.type()) || !active_compositions().empty()) return false;
+    require_frozen();
+    if (explicit_only(C::key)) return false;
+    const auto it = online_.find({std::type_index(typeid(C)), ctx.device.type()});
+    return it != online_.end() && (*static_cast<const Online<C> *>(it->second.invoke.get()))(
+        *this, ctx, args, attrs, it->second.ids);
   }
   // Some implementations require a stricter address alignment than the
   // default. They may serve an explicit policy, an immediate invocation, or
@@ -713,7 +856,7 @@ public:
     };
     std::map<std::string, Candidates, std::less<>> candidates;
     if (profile_) {
-      // A compatibility profile publishes only explicit defaults for the
+      // An assembly profile publishes only explicit defaults for the
       // contracts it owns. Omit their candidate groups altogether.
       for (const auto &entry : registration_contracts_)
         if (!profile_->requires_explicit_default(entry.first))
@@ -860,7 +1003,7 @@ public:
     } catch (const std::invalid_argument &error) {
       return Support::No(error.what());
     }
-    return check_preparation(*provider, ctx, args, attrs);
+    return qualify(provider, ctx, args, attrs, policy.provider_id.empty());
   }
   // A detached replacement cannot recheck a composition's children if
   // the original Registry no longer exists. Never advertise such a swap.
@@ -979,7 +1122,7 @@ public:
       if (auto selected = try_automatic<Contract>(ctx, args, attrs, use))
         return std::move(*selected);
     }
-    return prepare_fixed<Contract>(ctx, args, attrs, policy);
+    return prepare_impl<Contract>(ctx, args, attrs, policy, policy.provider_id.empty());
   }
   // Offline controls and pinned sessions must not inherit a deployment
   // preference on a miss or feed a previously chosen variant into timing.
@@ -987,12 +1130,36 @@ public:
   Plan<Contract> prepare_fixed(const Context &ctx, const typename Contract::Args &args,
                                const typename Contract::Attrs &attrs,
                                const Policy &policy = {}) const {
+    return prepare_impl<Contract>(ctx, args, attrs, policy, false);
+  }
+private:
+  template<class C>
+  Support qualify(std::shared_ptr<const ProviderHolder<C>> &provider, const Context &ctx,
+                  const typename C::Args &args, const typename C::Attrs &attrs, bool extend) const {
+    auto status = check_preparation(*provider, ctx, args, attrs);
+    if (status || !extend || domains_.empty() || explicit_only(C::key) || !active_compositions().empty())
+      return status;
+    const auto it = domains_.find({std::type_index(typeid(C)), ctx.device.type()});
+    if (it != domains_.end()) {
+      for (const auto &id : it->second) {
+        auto choice = lookup<C>(id, ctx.device.type());
+        if (check_preparation(*choice, ctx, args, attrs)) {
+          provider = std::move(choice);
+          return Support::Yes();
+        }
+      }
+    }
+    return status;
+  }
+  template<class Contract>
+  Plan<Contract> prepare_impl(const Context &ctx, const typename Contract::Args &args,
+                              const typename Contract::Attrs &attrs, const Policy &policy,
+                              bool allow_domain) const {
     require_frozen();
     auto valid = Contract::validate(ctx, args, attrs, false);
-    if (!valid)
-      throw std::invalid_argument(valid.reason);
+    if (!valid) throw std::invalid_argument(valid.reason);
     auto provider = select<Contract>(ctx, policy);
-    auto supported = check_preparation(*provider, ctx, args, attrs);
+    auto supported = qualify(provider, ctx, args, attrs, allow_domain);
     if (!supported)
       throw std::invalid_argument(supported.reason);
     auto kernel = make_kernel<Contract>(provider, ctx, args, attrs);
@@ -1000,6 +1167,7 @@ public:
                           attrs);
   }
 
+public:
   // Bind immutable registration records once, never kernels, streams or
   // support results. An unresolved preference is also valid for offline
   // records whose provider might be absent from the local deployment.
@@ -1197,6 +1365,15 @@ private:
       throw std::runtime_error("provider returned a null plan");
     return kernel;
   }
+  template <class Profile> Profile *checked_profile() const {
+    static_assert(std::is_base_of_v<detail::RegistryProfile, Profile>);
+    if (!profile_) return nullptr;
+    if (auto *profile = dynamic_cast<Profile *>(profile_.get())) return profile;
+    throw std::logic_error("registry profile type mismatch");
+  }
+  bool explicit_only(std::string_view key) const {
+    return profile_ && profile_->requires_explicit_default(key);
+  }
   void require_mutable() const {
     if (frozen_)
       throw std::logic_error("provider registration is frozen");
@@ -1259,6 +1436,13 @@ private:
       throw std::invalid_argument("no explicit default provider");
     return lookup<Contract>(it->second, device);
   }
+  using DispatchKey = std::pair<std::type_index, Device::Type>;
+  struct OnlineGroup {
+    std::vector<std::string> ids;
+    std::shared_ptr<const void> invoke;
+  };
+  std::map<DispatchKey, OnlineGroup> online_;
+  std::map<DispatchKey, std::vector<std::string>> domains_;
   bool frozen_ = false;
   std::map<std::string, std::shared_ptr<const ProviderBase>, std::less<>>
       providers_;
@@ -1653,19 +1837,7 @@ INFINIOPS_API const Registry &global_registry();
   void symbol(Registry &registry) { statement; }                                \
   }
 
-// Explicit anchors remain available to standalone sources and to packages
-// with multiple entries. A factory contributes a single descriptor.
-#define INFINIOPS_REGISTER_PROVIDER(name, factory)                             \
-  INFINIOPS_SOURCE_ENTRY(register_##name, registry.add(factory()))
-#define INFINIOPS_REGISTER_PROVIDER_SET(name, registration)                    \
-  INFINIOPS_SOURCE_ENTRY(register_##name, registration(registry))
-
-// A package may declare one callback void(Registry&) using its CMake NAME.
-// All views share the same Registry, without static constructors or a loader.
-// Bind in the declaring scope before introducing either the SDK anchor or
-// its parameter. The user callback may itself be named register_<package>.
-#define INFINIOPS_REGISTER_PACKAGE(registration)                               \
-  static constexpr void (*infiniops_package_callback)(                         \
-      ::infini::ops::sdk::Registry &) = registration;                          \
-  INFINIOPS_SOURCE_ENTRY(INFINIOPS_PACKAGE_ANCHOR,                             \
-                         ::infiniops_package_callback(registry))
+// The role selects the registration policy. Groups publish coordinated typed views.
+#define INFINIOPS_IMPLEMENTATION(role, impl) INFINIOPS_DETAIL_##role(impl)
+#define INFINIOPS_DETAIL_GROUP(impl) \
+  INFINIOPS_SOURCE_ENTRY(register_##impl, ::impl::publish(registry))

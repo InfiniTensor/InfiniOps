@@ -383,7 +383,11 @@ public:
   }
 };
 
-void register_attention(sdk::Registry &registry) {
+struct metax_maca_mcflash_attention final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_mcflash_attention::publish(sdk::Registry &registry) {
   const auto grad_id = std::string("metax.mcflash.varlen_backward:") + Backward::hash;
   registry.add<Backward>({grad_id, Backward::hash,
     [](const Context &ctx, const Backward::Args &a, const Backward::Attrs &at) {
@@ -418,4 +422,4 @@ void register_attention(sdk::Registry &registry) {
   registry.set_default<KV>(device, kv_id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_attention)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_mcflash_attention)

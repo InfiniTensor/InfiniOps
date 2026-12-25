@@ -48,7 +48,11 @@ template<> void Runtime<Native::device>::write(const Context &ctx, const Write::
 }
 
 namespace {
-void register_provider(sdk::Registry &r) {
+struct metax_maca_paged_attention final {
+  static void publish(sdk::Registry &r);
+};
+
+void metax_maca_paged_attention::publish(sdk::Registry &r) {
   add<Write, Native::device>(r, "metax.maca.paged_write");
   add<Prefill, Native::device>(r, "metax.maca.paged_prefill");
   add<Decode, Native::device>(r, "metax.maca.paged_decode");
@@ -56,4 +60,5 @@ void register_provider(sdk::Registry &r) {
 } // namespace
 } // namespace infini::ops::cuda_style::paged
 
-INFINIOPS_REGISTER_PACKAGE(infini::ops::cuda_style::paged::register_provider)
+using metax_maca_paged_attention = infini::ops::cuda_style::paged::metax_maca_paged_attention;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_paged_attention)

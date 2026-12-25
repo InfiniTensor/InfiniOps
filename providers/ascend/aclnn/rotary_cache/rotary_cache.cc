@@ -7,6 +7,7 @@
 #include <aclnnop/aclnn_cos.h>
 #include <aclnnop/aclnn_sin.h>
 #include <aclnnop/aclnn_cast.h>
+#include <aclnnop/aclnn_copy.h>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -108,8 +109,13 @@ public:
       SUBMIT(aclnnMul,p.get(),ir.get(),a0.get());
       SUBMIT(aclnnCos,a0.get(),cs.get());
       SUBMIT(aclnnSin,a0.get(),sn.get());
-      SUBMIT(aclnnCast,cs.get(),ToAclDtype(a.out.dtype()),co.get());
-      SUBMIT(aclnnCast,sn.get(),ToAclDtype(a.out.dtype()),so.get());
+      if (a.out.dtype() == DataType::kFloat32) {
+        SUBMIT(aclnnInplaceCopy,co.get(),cs.get());
+        SUBMIT(aclnnInplaceCopy,so.get(),sn.get());
+      } else {
+        SUBMIT(aclnnCast,cs.get(),ToAclDtype(a.out.dtype()),co.get());
+        SUBMIT(aclnnCast,sn.get(),ToAclDtype(a.out.dtype()),so.get());
+      }
       check(aclrtSynchronizeStream(stream), "RotaryCache stream completion");
     } catch (...) {
       // Do not release descriptors while any earlier operation may still use them.
@@ -124,25 +130,25 @@ public:
   }
 };
 #undef SUBMIT
-void register_provider(sdk::Registry &registry) {
+struct ascend_aclnn_rotary_cache final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_rotary_cache::publish(sdk::Registry &registry) {
   const auto id = std::string("ascend.aclnn.rotary_cache:") + Contract::hash;
   registry.add<Contract>({id,Contract::hash,
     [](const Context &ctx,const Contract::Args &a,const Contract::Attrs &) {
       std::size_t bytes = 0;
       int current = -1;
       if(ctx.device.type()!=device || !ctx.stream ||
-         (a.out.dtype()!=DataType::kFloat16 && a.out.dtype()!=DataType::kBFloat16) ||
+         (a.out.dtype()!=DataType::kFloat16 && a.out.dtype()!=DataType::kBFloat16 && a.out.dtype()!=DataType::kFloat32) ||
          !scratch_size(a.out,bytes) ||
          aclrtGetDevice(&current)!=ACL_SUCCESS || current!=ctx.device.index())
-        return Support::No("Ascend RotaryCache requires FP16/BF16, an explicit stream, active device and bounded FP32 geometry");
+        return Support::No("Ascend RotaryCache requires FP16/BF16/FP32, an explicit stream, active device and bounded FP32 geometry");
       return Support::Yes();
     },
     [](const Context &,const Contract::Args &a,const Contract::Attrs &) {return std::make_unique<Plan>(a);},device});
   registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
-
-
-
-
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_rotary_cache)

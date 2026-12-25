@@ -94,7 +94,11 @@ Support qualify(const Context &context, const Contract::Args &args) {
   return Support::Yes();
 }
 
-void register_convolution(sdk::Registry &registry) {
+struct metax_maca_convolution final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_convolution::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.metax.convolution.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -110,4 +114,5 @@ void register_convolution(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_convolution)
+using metax_maca_convolution = ::infini::ops::metax::metax_maca_convolution;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_convolution)

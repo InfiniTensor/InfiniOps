@@ -31,7 +31,7 @@ FUSED_GRAPH_ROUTES = frozenset(
 def write_changed(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        path.write_bytes(text.encode("utf-8"))
 
 
 def _adapter_enabled(audit_path, devices, operator, stem, full_hash, protocol=1):
@@ -152,6 +152,7 @@ def generate(
     *,
     compatibility_root=None,
     object_only_routes=(),
+    nvidia_linear=False,
 ):
     if type(fused_rms) is not bool:
         raise ValueError("Fused RMS option must be a boolean")
@@ -172,6 +173,15 @@ def generate(
     if manifest.get("old_dispatch_imported") is not False:
         raise ValueError("Native migration must exclude the old dispatcher")
     chosen = [p for p in manifest["providers"] if p["device"] in devices]
+    if nvidia_linear:
+        if set(devices) != {"cpu"}:
+            raise ValueError("The NVIDIA linear subset extends only the CPU inventory")
+        linear = {"add", "gemm", "copy"}
+        routes = [p for p in manifest["providers"] if p["device"] == "nvidia"
+                  and p["operator"] in linear and p["slot"] == 0]
+        if {p["operator"] for p in routes} != linear:
+            raise ValueError("Incomplete pinned linear inventory")
+        chosen.extend(routes)
     if not chosen:
         raise ValueError("No native providers selected")
     overrides = provider_overrides(manifest_path, manifest, compatibility_root)
@@ -273,7 +283,7 @@ def generate(
         )
         # The fixed NVIDIA recipe instantiated CPU kernels in CUDA dispatch
         # units too. Keep its host frontend; CPU-only builds remain plain C++.
-        suffix = ".cu" if "nvidia" in devices else ".cc"
+        suffix = ".cu" if device == "nvidia" or "nvidia" in devices else ".cc"
         filename = symbol + suffix
         concrete = f"Operator<{cls}, Device::Type::{DEVICES[device]}, {slot}>"
         if borrowed_add and op == "add":
@@ -345,7 +355,7 @@ INFINIOPS_INTERNAL void {symbol}(Registry& registry) {{
         json.dumps(
             {
                 "version": 1,
-                "enabled": fused_rms or (fused_graph and "nvidia" in devices),
+                "enabled": fused_rms or (fused_graph and ("nvidia" in devices or nvidia_linear)),
                 "fused_rms_requested": fused_rms,
                 "fused_graph_requested": fused_graph,
                 "borrowed_rms_execution": borrowed_rms,
@@ -402,6 +412,7 @@ if __name__ == "__main__":
     parser.add_argument("--fused-rms", choices=("ON", "OFF"), default="OFF")
     parser.add_argument("--fused-graph", choices=("ON", "OFF"), default="OFF")
     parser.add_argument("--object-only-route", action="append", default=[])
+    parser.add_argument("--nvidia-linear", action="store_true")
     args = parser.parse_args()
     print(
         generate(
@@ -414,5 +425,6 @@ if __name__ == "__main__":
             fused_graph=args.fused_graph == "ON",
             compatibility_root=args.compatibility_root,
             object_only_routes=args.object_only_route,
+            nvidia_linear=args.nvidia_linear,
         )
     )

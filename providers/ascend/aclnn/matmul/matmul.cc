@@ -69,7 +69,11 @@ Support supports(const Context &context, const Contract::Args &args,
   return Support::Yes();
 }
 
-void register_matmul(sdk::Registry &registry) {
+struct ascend_aclnn_matmul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_matmul::publish(sdk::Registry &registry) {
   const auto id = std::string("ascend.aclnn.matmul:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
@@ -80,4 +84,4 @@ void register_matmul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_matmul)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_matmul)

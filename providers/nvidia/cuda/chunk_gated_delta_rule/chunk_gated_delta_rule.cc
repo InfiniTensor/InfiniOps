@@ -44,7 +44,11 @@ private:
   nvidia_chunk_delta::Execution execution_;
 };
 
-void register_chunk_delta(sdk::Registry &registry) {
+struct nvidia_cuda_chunk_gated_delta_rule final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_chunk_gated_delta_rule::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_CHUNK_DELTA_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.chunk_gated_delta_rule.0:") + Contract::hash;
 #else
@@ -65,4 +69,4 @@ void register_chunk_delta(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_chunk_delta)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_chunk_gated_delta_rule)

@@ -168,7 +168,11 @@ class TakePlan final : public sdk::Implementation<Contract> {
   std::size_t workspace_bytes_;
 };
 
-void register_take(sdk::Registry &registry) {
+struct metax_maca_take final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_take::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       "metax.maca.take", Contract::hash,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -185,4 +189,4 @@ void register_take(sdk::Registry &registry) {
 }
 }  // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_take)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_take)

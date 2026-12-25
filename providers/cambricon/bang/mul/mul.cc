@@ -58,7 +58,11 @@ private:
   cambricon::MulSubmission submission_;
 };
 
-void register_mul(sdk::Registry &registry) {
+struct cambricon_bang_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_mul::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.mul.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
@@ -73,4 +77,4 @@ void register_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_mul)

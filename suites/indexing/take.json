@@ -1,6 +1,7 @@
 {
   "contract": "infini.take@1:Tensor.Indices.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/nvidia_binary_suite.h",
     "fixture": "testing::BinaryCase",
     "runner": "testing::run_nvidia_indexed_case",
@@ -10,85 +11,72 @@
     {
       "name": "negative_and_duplicate_indices",
       "input": {
-        "values": [
-          11,
-          22,
-          33,
-          44,
-          55,
-          66
-        ],
-        "shape": [
-          2,
-          3
-        ]
+        "values": [11, 22, 33, 44, 55, 66],
+        "shape": [2, 3]
       },
       "index": {
-        "values": [
-          -6,
-          5,
-          -1,
-          2,
-          2,
-          0
-        ],
-        "shape": [
-          2,
-          3
-        ]
+        "values": [-6, 5, -1, 2, 2, 0],
+        "shape": [2, 3],
+        "dtype": "int64"
       },
       "out": {
-        "values": [
-          -37,
-          -37,
-          -37,
-          -37,
-          -37,
-          -37
-        ],
-        "expected": [
-          11,
-          66,
-          66,
-          33,
-          33,
-          11
-        ],
-        "shape": [
-          2,
-          3
-        ]
+        "values": [-37, -37, -37, -37, -37, -37],
+        "expected": [11, 66, 66, 33, 33, 11],
+        "shape": [2, 3]
       },
       "attributes": {}
     },
     {
       "name": "scalar_index",
       "input": {
-        "values": [
-          11,
-          22,
-          33
-        ],
-        "shape": [
-          3
-        ]
+        "values": [11, 22, 33],
+        "shape": [3]
       },
       "index": {
-        "values": [
-          -2
-        ],
-        "shape": []
+        "values": [-2],
+        "shape": [],
+        "dtype": "int64"
       },
       "out": {
-        "values": [
-          -37
-        ],
-        "expected": [
-          22
-        ],
+        "values": [-37],
+        "expected": [22],
         "shape": []
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "flat_reordered",
+      "input": {
+        "shape": [4],
+        "dtype": "float32",
+        "values": [1, -2, 3, 4]
+      },
+      "index": {
+        "shape": [3],
+        "dtype": "int64",
+        "values": [3, 0, 1]
+      },
+      "out": {
+        "shape": [3],
+        "dtype": "float32",
+        "values": [-9, -9, -9],
+        "expected": [4, 1, -2]
+      },
+      "attributes": {}
+    }
+  ],
+  "session_cases": [
+    {"name": "storage_float64", "input": {"dtype": "float64", "shape": [3], "values": [11, 22, 33]}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"dtype": "float64", "shape": [], "values": [0], "expected": [22]}, "attributes": {}},
+    {"name": "storage_int16", "input": {"dtype": "int16", "shape": [3], "values": [11, 22, 33], "storage": "integer"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"dtype": "int16", "shape": [], "values": [0], "expected": [22], "storage": "integer"}, "attributes": {}},
+    {"name": "storage_int32", "input": {"dtype": "int32", "shape": [3], "values": [11, 22, 33], "storage": "integer"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"dtype": "int32", "shape": [], "values": [0], "expected": [22], "storage": "integer"}, "attributes": {}},
+    {"name": "storage_int8", "input": {"dtype": "int8", "shape": [3], "values": [11, 22, 33], "storage": "integer"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"dtype": "int8", "shape": [], "values": [0], "expected": [22], "storage": "integer"}, "attributes": {}},
+    {"name": "storage_uint16", "input": {"dtype": "uint16", "shape": [3], "values": [11, 22, 33], "storage": "integer"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"dtype": "uint16", "shape": [], "values": [0], "expected": [22], "storage": "integer"}, "attributes": {}},
+    {"name": "storage_uint32", "input": {"dtype": "uint32", "shape": [3], "values": [11, 22, 33], "storage": "integer"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"dtype": "uint32", "shape": [], "values": [0], "expected": [22], "storage": "integer"}, "attributes": {}},
+    {"name": "storage_uint64", "input": {"dtype": "uint64", "shape": [3], "values": [11, 22, 33], "storage": "integer"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"dtype": "uint64", "shape": [], "values": [0], "expected": [22], "storage": "integer"}, "attributes": {}},
+    {"name": "storage_uint8", "input": {"dtype": "uint8", "shape": [3], "values": [11, 22, 33], "storage": "integer"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"dtype": "uint8", "shape": [], "values": [0], "expected": [22], "storage": "integer"}, "attributes": {}},
+    {"name": "dtype_float32_to_float16_scalar_index", "input": {"values": [11.0, 22.0, 33.0], "shape": [3], "dtype": "float16"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"values": [-37.0], "expected": [22.0], "shape": [], "dtype": "float16"}, "attributes": {}},
+    {"name": "dtype_float32_to_bfloat16_scalar_index", "input": {"values": [11.0, 22.0, 33.0], "shape": [3], "dtype": "bfloat16"}, "index": {"values": [-2], "shape": [], "dtype": "int64"}, "out": {"values": [-37.0], "expected": [22.0], "shape": [], "dtype": "bfloat16"}, "attributes": {}}
   ]
 }

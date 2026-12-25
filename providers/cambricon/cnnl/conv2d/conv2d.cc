@@ -147,7 +147,11 @@ Support qualify(const Context &context, const Contract::Args &args, const Contra
   return Support::Yes();
 }
 
-void register_provider(sdk::Registry &registry) {
+struct cambricon_cnnl_conv2d final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_conv2d::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.conv2d:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, qualify,
     [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -157,4 +161,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_conv2d)

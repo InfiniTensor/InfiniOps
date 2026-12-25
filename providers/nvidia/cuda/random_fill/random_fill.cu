@@ -125,10 +125,14 @@ void register_fill(sdk::Registry &registry, const char *name) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_random_fill(sdk::Registry &registry) {
+struct nvidia_cuda_random_fill final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_random_fill::publish(sdk::Registry &registry) {
   register_fill<contracts::Uniform>(registry, "nvidia.cuda.uniform");
   register_fill<contracts::BernoulliScalar>(registry, "nvidia.cuda.bernoulli_scalar");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_random_fill)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_random_fill)

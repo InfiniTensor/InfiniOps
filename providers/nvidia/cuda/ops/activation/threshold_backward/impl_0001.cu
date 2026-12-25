@@ -15,7 +15,7 @@ __global__ void threshold_backward(const float *gradient, const float *other, fl
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"nvidia.cuda.threshold_backward", Device::Type::kNvidia};
+  static std::string provider_id() { return std::string("nvidia.cuda.threshold_backward"); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     if (ctx.device.type() != Device::Type::kNvidia)
@@ -44,4 +44,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

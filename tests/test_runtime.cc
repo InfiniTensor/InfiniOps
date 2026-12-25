@@ -102,13 +102,14 @@ private:
 };
 #endif
 
-// A valid package callback can have the same name as its generated anchor.
+// A same-name SDK declaration must not shadow the implementation group.
+namespace infini::ops::sdk { struct name_collision; }
 namespace {
-void register_name_collision(sdk::Registry &local) { local.freeze(); }
+struct name_collision final {
+  static void publish(sdk::Registry &local) { local.freeze(); }
+};
 }
-#define INFINIOPS_PACKAGE_ANCHOR register_name_collision
-INFINIOPS_REGISTER_PACKAGE(register_name_collision)
-#undef INFINIOPS_PACKAGE_ANCHOR
+INFINIOPS_IMPLEMENTATION(GROUP, name_collision)
 
 int main() {
   try {
@@ -127,7 +128,7 @@ int main() {
     std::size_t shared_cases = 0;
     for (const auto &provider : providers)
       shared_cases += testing::run_add_suite(registry, provider);
-    Context ctx(Device(Device::Type::kCpu));
+    Context ctx{Device(Device::Type::kCpu)};
     std::vector<float> a{1, 2, 3}, b{4, 5, 6}, out(3, -1);
     auto av = tensor(a, {3}, {1}), bv = tensor(b, {3}, {1}),
          ov = tensor(out, {3}, {1});
@@ -140,7 +141,7 @@ int main() {
     null_out.data() = nullptr;
     auto plan =
         registry.prepare<Contract>(ctx, {null_a, null_b, null_out}, {2});
-    require(plan.provider_id() == "cpu.native.add_v2",
+    require(plan.provider_id() == "cpu.native.add",
             "default changed due to extra providers");
     plan.run(ctx, args);
     testing::equal_values(out, {9, 12, 15});

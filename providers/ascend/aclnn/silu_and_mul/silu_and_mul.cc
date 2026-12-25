@@ -1,3 +1,4 @@
+#include "../../../common/copy/strided_unary.h"
 #include <infini/ops/contracts/silu_and_mul.h>
 
 #include "submission.h"
@@ -20,7 +21,12 @@ private:
   ascend::aclnn::SiluAndMulSubmission submission_;
 };
 
-void register_silu_and_mul(sdk::Registry &registry) {
+struct ascend_aclnn_silu_and_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_silu_and_mul::publish(sdk::Registry &registry) {
+  movement::register_strided<Contract, SiluAndMulPlan>(registry, device, "ascend.aclnn.views.");
   const std::string id = std::string("pilot.ascend.silu_and_mul.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -49,4 +55,4 @@ void register_silu_and_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_silu_and_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_silu_and_mul)

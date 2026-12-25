@@ -25,6 +25,7 @@ infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_CAT_PINNED_OPS}/src" "${
 infiniops_ascend_aclnn_libraries(_cat_libraries "${_cat_toolkit}")
 infiniops_add_provider_package(NAME ascend_aclnn_cat ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS movement/cat
+  PRIVATE_HEADERS ../../../common/copy/transfer.h
   LANGUAGES CXX SOURCES cat.cc
   INCLUDE_DIRS "${_cat_native}" "${_cat_toolkit}/include"
     "${_cat_toolkit}/include/aclnn" "${_cat_toolkit}/include/aclnnop"

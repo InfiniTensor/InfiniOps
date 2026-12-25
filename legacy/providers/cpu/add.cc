@@ -2,7 +2,7 @@
 #include <infini/ops/compat/provider.h>
 
 #include "dispatcher.h"
-#include "../../../providers/cpu/native/add_v2/submission.h"
+#include "../../../providers/cpu/native/add/submission.h"
 
 namespace infini::ops {
 namespace {

@@ -1,4 +1,46 @@
 {
+  "contract": "infini.moe_fused_dense@1:RoutedSwiGLU.OptionalBiases.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases",
+    "context_setup": "testing::provide_nvidia_test_workspace"
+  },
   "generator": "moe",
-  "sha256": "0ed2c5de23c091aeeca485bfe480332024b55d5f09215be520f0c90e56bb03bf"
+  "sha256": "3622deaf5fe0e69eeade0f420cd2f169976ec6742042cabdc0a92ef3656218df",
+  "session_cases": [
+    {
+      "name": "float16_permuted_expert_columns",
+      "hidden": {"shape": [1, 8], "dtype": "float16", "values": [1, -1, 0, 0, 0, 0, 0, 0]},
+      "w13": {"shape": [2, 16, 8], "dtype": "float16", "values": {"count": 256, "fill": 0, "updates": [[0, 1], [65, 2], [129, 1], [192, 1]]}},
+      "w2": {"shape": [2, 8, 8], "dtype": "float16", "values": {"count": 128, "fill": 0, "updates": [[0, 1], [72, -2]]}},
+      "weights": {"shape": [1, 2], "dtype": "float32", "values": [0.25, 0.75]},
+      "ids": {"shape": [1, 2], "dtype": "int32", "values": [1, 0], "storage": "integer"},
+      "sorted": {"shape": [2], "dtype": "int32", "values": [1, 0], "storage": "integer"},
+      "experts": {"shape": [2], "dtype": "int32", "values": [0, 1], "storage": "integer"},
+      "total": {"shape": [1], "dtype": "int32", "values": [2], "storage": "integer"},
+      "bias1": null,
+      "bias2": null,
+      "output": {"shape": [1, 8], "dtype": "float16", "values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [-1.0966796875, 0.134521484375, 0, 0, 0, 0, 0, 0], "atol": 0},
+      "attributes": {"block_size": 1}
+    },
+    {
+      "name": "bfloat16_permuted_expert_columns",
+      "hidden": {"shape": [1, 8], "dtype": "bfloat16", "values": [1, -1, 0, 0, 0, 0, 0, 0]},
+      "w13": {"shape": [2, 16, 8], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": [[0, 1], [65, 2], [129, 1], [192, 1]]}},
+      "w2": {"shape": [2, 8, 8], "dtype": "bfloat16", "values": {"count": 128, "fill": 0, "updates": [[0, 1], [72, -2]]}},
+      "weights": {"shape": [1, 2], "dtype": "float32", "values": [0.25, 0.75]},
+      "ids": {"shape": [1, 2], "dtype": "int32", "values": [1, 0], "storage": "integer"},
+      "sorted": {"shape": [2], "dtype": "int32", "values": [1, 0], "storage": "integer"},
+      "experts": {"shape": [2], "dtype": "int32", "values": [0, 1], "storage": "integer"},
+      "total": {"shape": [1], "dtype": "int32", "values": [2], "storage": "integer"},
+      "bias1": null,
+      "bias2": null,
+      "output": {"shape": [1, 8], "dtype": "bfloat16", "values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [-1.09375, 0.134765625, 0, 0, 0, 0, 0, 0], "atol": 0},
+      "attributes": {"block_size": 1}
+    }
+  ]
 }

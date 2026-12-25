@@ -8,7 +8,11 @@ using namespace infini::ops;
 using namespace infini::ops::hygon::linked_torch;
 using Contract = contracts::Sigmoid;
 
-void register_sigmoid(sdk::Registry &registry) {
+struct hygon_dtk_aten_sigmoid final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_sigmoid::publish(sdk::Registry &registry) {
   add_unary<Contract>(registry, "hygon.aten.sigmoid",
     [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
       return qualify_floating(args.input.dtype());
@@ -19,4 +23,4 @@ void register_sigmoid(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_sigmoid, register_sigmoid)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_sigmoid)

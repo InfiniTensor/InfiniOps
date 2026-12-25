@@ -31,7 +31,7 @@ function(infiniops_attach_infinitensor_hygon_native_bridge target)
   set_target_properties(infiniops_infinitensor_hygon_native PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_include_directories(infiniops_infinitensor_hygon_native SYSTEM BEFORE PRIVATE
     "${_infinitensor_generated_compat}/include" "${PROJECT_SOURCE_DIR}/legacy/include")
-  foreach(_package add_v2 gelu relu rms_norm sigmoid silu softmax)
+  foreach(_package add gelu relu rms_norm sigmoid silu softmax)
     get_target_property(_stage "infiniops_package_hygon_dtk_${_package}" INFINIOPS_HYGON_PINNED_INCLUDE_DIR)
     target_include_directories(infiniops_infinitensor_hygon_native PRIVATE "${_stage}")
   endforeach()

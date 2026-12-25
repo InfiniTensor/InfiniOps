@@ -49,7 +49,11 @@ private:
   nvidia_moe_alignment::Geometry geometry_;
 };
 
-void register_moe_alignment(sdk::Registry &registry) {
+struct nvidia_cuda_moe_align_block_size final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_moe_align_block_size::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_MOE_ALIGNMENT_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.moe_align_block_size.0:") + Contract::hash;
 #else
@@ -70,4 +74,4 @@ void register_moe_alignment(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_moe_alignment)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_moe_align_block_size)

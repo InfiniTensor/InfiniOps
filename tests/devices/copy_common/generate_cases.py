@@ -21,7 +21,7 @@ def generate(tools, suite, output):
         hint = attribute_literal("bool", row["attributes"].get("non_blocking", False))
         lines.append("run_case(context, rebound, testing::UnaryCase{" + ", ".join(fields)
                      + "}, " + hint + ");")
-    output.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    output.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 if __name__ == "__main__":

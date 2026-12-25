@@ -22,7 +22,11 @@ private:
   cpu::SamplingLayout layout_;
 };
 
-void register_sampling(sdk::Registry &registry) {
+struct cpu_native_top_k_top_p_sampling_from_logits final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_top_k_top_p_sampling_from_logits::publish(sdk::Registry &registry) {
   // Retain the already published typed ID as well as the frozen RNG algorithm.
   const auto id = std::string("pilot.cambricon_host.top_k_top_p_sampling_from_logits.0:") + Contract::hash;
   registry.add<Contract>({
@@ -43,4 +47,4 @@ void register_sampling(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_sampling)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_top_k_top_p_sampling_from_logits)

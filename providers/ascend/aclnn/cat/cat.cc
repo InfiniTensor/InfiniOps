@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/cat.h>
+#include "../../../common/copy/transfer.h"
 
 #include "../common/native_backend.h"
 #include "execution.h"
@@ -37,11 +38,16 @@ public:
 private:
   sdk::Plan<Contract> plan_;
 };
-void register_cat(sdk::Registry &registry) {
+struct ascend_aclnn_cat final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_cat::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.ascend.cat.0:") + Contract::hash;
   registry.add<Contract>(
       {id, Contract::hash,
        [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+         if (auto ok = movement::transfer::supports(context); !ok) return ok;
          const auto dtype = args.out.dtype();
          const bool supported_dtype = dtype == DataType::kFloat32 || dtype == DataType::kFloat16 ||
                                dtype == DataType::kBFloat16 || dtype == DataType::kInt32 || dtype == DataType::kInt64;
@@ -71,5 +77,4 @@ void register_cat(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_cat)
-
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_cat)

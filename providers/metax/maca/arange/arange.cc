@@ -13,7 +13,11 @@ class Plan final:public sdk::Implementation<Contract>{public:void execute(const 
  if(a.out.dtype()==DataType::kInt64)kernel<<<grid,256,0,stream>>>(static_cast<std::uint64_t*>(const_cast<void*>(a.out.data())),n,std::uint64_t(attrs.start),std::uint64_t(attrs.step));
  else kernel<<<grid,256,0,stream>>>(static_cast<std::uint32_t*>(const_cast<void*>(a.out.data())),n,std::uint64_t(attrs.start),std::uint64_t(attrs.step));
  auto status=mcPeekAtLastError();if(status!=mcSuccess)throw std::runtime_error(mcGetErrorString(status));}};
-void register_provider(sdk::Registry &registry){const auto id=std::string("metax.maca.arange:")+Contract::hash;
+struct metax_maca_arange final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_arange::publish(sdk::Registry &registry) {const auto id=std::string("metax.maca.arange:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){int current=-1;mcCtx_t active{};
  if(ctx.device.type()!=device || !a.out.IsContiguous() || mcGetDevice(&current)!=mcSuccess || current!=ctx.device.index() || mcCtxGetCurrent(&active)!=mcSuccess || !active)return Support::No("MetaX Arange requires a contiguous vector on its active device");
  if(ctx.stream){mcCtx_t owner{};if(mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream),&owner)!=mcSuccess || owner!=active)return Support::No("MetaX Arange requires a stream on the active context");}return Support::Yes();},
@@ -23,4 +27,4 @@ void register_provider(sdk::Registry &registry){const auto id=std::string("metax
 #endif
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_arange)

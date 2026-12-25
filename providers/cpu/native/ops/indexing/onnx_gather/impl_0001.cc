@@ -7,7 +7,7 @@ using namespace infini::ops;
 using Op = contracts::OnnxGather;
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::Fixed registration{"builtin.cpu.onnx_gather", Device::Type::kCpu};
+  static std::string provider_id() { return std::string("builtin.cpu.onnx_gather"); }
 
   void execute(const Context &, const Args &a,
                const Attrs &attr) override {
@@ -41,4 +41,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

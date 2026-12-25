@@ -37,6 +37,7 @@ install(DIRECTORY "${_generated}/include/infini/ops/contracts/"
   DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/contracts
   FILES_MATCHING PATTERN "*.contract.json")
 if(INFINIOPS_ENABLE_SUITES AND INFINIOPS_INSTALL_TESTING)
+  install(DIRECTORY "${_generated}/tensor_cases/" DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/tensor_cases)
   install(DIRECTORY "${_generated}/suites/" DESTINATION ${CMAKE_INSTALL_DATADIR}/InfiniOps/suites)
 endif()
 install(FILES LICENSE THIRD_PARTY.txt

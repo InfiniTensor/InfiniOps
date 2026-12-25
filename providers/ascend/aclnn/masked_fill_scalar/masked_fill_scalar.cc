@@ -54,7 +54,11 @@ private:
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> scalar_;
 };
 
-void register_provider(sdk::Registry &registry) {
+struct ascend_aclnn_masked_fill_scalar final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_masked_fill_scalar::publish(sdk::Registry &registry) {
   const auto id = std::string("ascend.aclnn.masked_fill_scalar:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -76,4 +80,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_masked_fill_scalar)

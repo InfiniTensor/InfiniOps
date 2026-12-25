@@ -172,7 +172,11 @@ bool supported_context(const Context &ctx) {
   return ctx.device.type() == device && ctx.device.index() == 0 && !ctx.stream;
 }
 
-void register_mul(sdk::Registry &registry) {
+struct cpu_native_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_mul::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_MUL_FROZEN_PROFILE
   const auto tensor_id = std::string("lm.native.cpu.mul.0:") + Mul::hash;
   const auto scalar_id = std::string("lm.native.cpu.mul.0:") + MulScalar::hash;
@@ -204,4 +208,4 @@ void register_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_mul)

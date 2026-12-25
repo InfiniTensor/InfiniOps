@@ -64,7 +64,11 @@ class RmsNormPlan final : public sdk::Implementation<Contract> {
   const cpu::RmsNormLayout layout_;
 };
 
-void register_rms_norm(sdk::Registry &registry) {
+struct cpu_native_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_rms_norm::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_RMS_NORM_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.rms_norm.0:") + Contract::hash;
 #else
@@ -89,4 +93,4 @@ void register_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_rms_norm)

@@ -120,11 +120,15 @@ class Plan final:public sdk::Implementation<Contract> {
     if(status!=cudaSuccess)throw std::runtime_error(cudaGetErrorString(status));
   }
 };
-void register_sum(sdk::Registry &registry) {
+struct hygon_dtk_sum_axis final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_sum_axis::publish(sdk::Registry &registry) {
  const auto id=std::string("hygon.dtk.sum_axis:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,supports,
   [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});
  registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_sum)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_sum_axis)

@@ -2,9 +2,13 @@
 #include "../../../common/cuda_style/stable_sort/kernel.cuh"
 
 namespace {
-void register_stable_sort(infini::ops::sdk::Registry &registry) {
+struct metax_maca_stable_sort final {
+  static void publish(infini::ops::sdk::Registry &registry);
+};
+
+void metax_maca_stable_sort::publish(infini::ops::sdk::Registry &registry) {
   using namespace infini::ops;
   cuda_style::stable_sort::add<metax_training::Backend>(registry, "metax.maca.stable_sort");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_stable_sort)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_stable_sort)

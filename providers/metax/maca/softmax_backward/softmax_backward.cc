@@ -80,7 +80,11 @@ public:
     });
   }
 };
-void register_provider(sdk::Registry &registry) {
+struct metax_maca_softmax_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_softmax_backward::publish(sdk::Registry &registry) {
   const auto id = std::string("metax.mcdnn.softmax_backward:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
@@ -89,4 +93,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_softmax_backward)

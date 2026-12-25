@@ -144,7 +144,11 @@ private:
   nvidia::ArgmaxSubmission submission_;
 };
 
-void register_argmax(sdk::Registry &registry) {
+struct nvidia_cuda_argmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_argmax::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_ARGMAX_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.argmax.0:") + Contract::hash;
 #else
@@ -168,4 +172,4 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_argmax)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_argmax)

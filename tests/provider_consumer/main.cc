@@ -17,12 +17,12 @@ int main() {
     using namespace infini::ops;
     const auto &global = sdk::global_registry();
     testing::require(global.provider_ids<contracts::Add>() ==
-                         std::vector<std::string>{"cpu.native.add_v2"},
+                         std::vector<std::string>{"cpu.native.add"},
                      "custom assembly replaced the host provider registry");
     std::vector<float> a{2, 3}, b{4, 5}, out(2);
     auto av = testing::tensor(a, {2}, {1}), bv = testing::tensor(b, {2}, {1});
     auto ov = testing::tensor(out, {2}, {1});
-    Context ctx(Device(Device::Type::kCpu));
+    Context ctx{Device(Device::Type::kCpu)};
     std::int32_t value = 3;
     Tensor iv(&value, {1}, DataType::kInt32, ctx.device);
     testing::require(global.can_prepare<contracts::Add>(ctx, {iv, iv, iv}, {}) &&

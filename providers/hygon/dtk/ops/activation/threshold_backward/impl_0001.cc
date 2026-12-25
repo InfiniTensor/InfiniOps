@@ -24,7 +24,7 @@ __global__ void threshold_backward(const float *gradient, const float *other, fl
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"hygon.dtk.threshold_backward", Device::Type::kHygon};
+  static std::string provider_id() { return std::string("hygon.dtk.threshold_backward"); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &attrs) {
     if (!ctx.stream || ctx.device.type() != Device::Type::kHygon)
@@ -67,4 +67,4 @@ private:
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

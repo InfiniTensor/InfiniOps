@@ -28,3 +28,15 @@ if(INFINIOPS_ENABLE_INFINITENSOR_ATEN_HOOKS OR INFINIOPS_ENABLE_INFINITENSOR_GEN
    OR INFINIOPS_ENABLE_INFINITENSOR_ASCEND_ATEN_HOOKS)
   add_subdirectory(infini_tensor)
 endif()
+
+option(INFINIOPS_ENABLE_TRAIN_COMPAT "Expose the NVIDIA training Add and accumulating Gemm calls" OFF)
+if(INFINIOPS_ENABLE_TRAIN_COMPAT)
+  if(INFINIOPS_ENABLE_LM_COMPAT OR INFINIOPS_ENABLE_INFINITENSOR_GENERATED_LEGACY
+     OR NOT InfiniRT_WITH_NVIDIA)
+    message(FATAL_ERROR "Select the independent NVIDIA training profile for Train compatibility")
+  endif()
+  target_compile_definitions(infiniops PRIVATE INFINIOPS_TRAIN_ADAPTER=1)
+  target_include_directories(infiniops PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/infini_train/include>)
+  infiniops_install_headers("${CMAKE_CURRENT_SOURCE_DIR}/infini_train/include")
+endif()

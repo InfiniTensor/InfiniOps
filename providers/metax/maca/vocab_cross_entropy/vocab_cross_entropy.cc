@@ -2,7 +2,11 @@
 #include "../../../common/cuda_style/vocab_loss/compute.cuh"
 
 namespace {
-void register_loss(infini::ops::sdk::Registry &registry) {
+struct metax_maca_vocab_cross_entropy final {
+  static void publish(infini::ops::sdk::Registry &registry);
+};
+
+void metax_maca_vocab_cross_entropy::publish(infini::ops::sdk::Registry &registry) {
   using namespace infini::ops;
   using namespace cuda_style::vocab_loss;
 #ifdef INFINIOPS_BUILDING_LIBRARY
@@ -16,4 +20,4 @@ void register_loss(infini::ops::sdk::Registry &registry) {
       registry, std::string("metax.maca.vocab_cross_entropy_backward:") + Backward::hash, standalone);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_loss)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_vocab_cross_entropy)

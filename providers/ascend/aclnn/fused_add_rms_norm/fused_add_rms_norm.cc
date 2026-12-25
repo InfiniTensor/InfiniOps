@@ -65,7 +65,11 @@ bool has_row_layout(const Tensor &tensor) {
   return true;
 }
 
-void register_fused(sdk::Registry &registry) {
+struct ascend_aclnn_fused_add_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_fused_add_rms_norm::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.ascend.fused_add_rms_norm.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -83,4 +87,4 @@ void register_fused(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fused)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_fused_add_rms_norm)

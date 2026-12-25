@@ -30,5 +30,6 @@
     }
   ],
   "contract": "infini.softplus@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor"
 }

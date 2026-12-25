@@ -2,7 +2,7 @@ src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.cu pro
 src/linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.h providers/nvidia/flashinfer/top_k_top_p_sampling_from_logits/pinned/flashinfer.h
 src/native/cpu/caster_.h providers/cpu/native/common/pinned/caster_.h
 src/native/cpu/dense_view.h providers/cpu/native/common/dense_view.h
-src/native/cpu/ops/add/add.h providers/cpu/native/add_v2/pinned/add.h
+src/native/cpu/ops/add/add.h providers/cpu/native/add/pinned/add.h
 src/native/cpu/ops/cast/cast.h providers/cpu/native/cast/pinned/cast.h
 src/native/cpu/ops/cat/cat.h providers/cpu/native/cat/pinned/cat.h
 src/native/cpu/ops/embedding/kernel.h providers/cpu/native/embedding/pinned/kernel.h
@@ -21,7 +21,7 @@ src/native/cuda/blas.h providers/common/cuda_style/pinned/blas.h
 src/native/cuda/blas_utils.h providers/common/cuda_style/pinned/blas_utils.h
 src/native/cuda/nvidia/blas.h providers/nvidia/cublas/common/pinned/blas.h
 src/native/cuda/nvidia/blas_utils.h providers/nvidia/cublas/common/pinned/blas_utils.h
-src/native/cuda/nvidia/ops/add/kernel.h providers/nvidia/cuda/add_v2/pinned/kernel.h
+src/native/cuda/nvidia/ops/add/kernel.h providers/nvidia/cuda/add/pinned/kernel.h
 src/native/cuda/nvidia/ops/argmax/kernel.h providers/nvidia/cuda/argmax/pinned/kernel.h
 src/native/cuda/nvidia/ops/cat/kernel.cu providers/nvidia/cuda/cat/pinned/kernel.cu.in
 src/native/cuda/nvidia/ops/cat/kernel.h providers/nvidia/cuda/cat/pinned/kernel.h

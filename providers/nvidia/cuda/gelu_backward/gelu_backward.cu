@@ -2,9 +2,13 @@
 #include "../../../common/cuda_style/gelu/backward.cuh"
 
 namespace {
-void register_gelu_backward(infini::ops::sdk::Registry &registry) {
+struct nvidia_cuda_gelu_backward final {
+  static void publish(infini::ops::sdk::Registry &registry);
+};
+
+void nvidia_cuda_gelu_backward::publish(infini::ops::sdk::Registry &registry) {
   using namespace infini::ops;
   cuda_style::gelu_backward::add<nvidia_training::Backend>(registry, "nvidia.cuda");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_gelu_backward)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_gelu_backward)

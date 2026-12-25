@@ -82,7 +82,11 @@ Support supports(const Context &ctx, const Contract::Args &args,
   return Support::Yes();
 }
 
-void register_cached_attention(sdk::Registry &registry) {
+struct ascend_aclnn_flash_attn_with_kvcache final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_flash_attn_with_kvcache::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.ascend.flash_attn_with_kvcache.0:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
@@ -92,4 +96,4 @@ void register_cached_attention(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_cached_attention)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_flash_attn_with_kvcache)

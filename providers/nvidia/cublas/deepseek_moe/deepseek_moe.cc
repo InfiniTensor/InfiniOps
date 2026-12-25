@@ -36,7 +36,11 @@ private:
   const nvidia_deepseek_moe::Execution execution_;
 };
 
-void register_deepseek(sdk::Registry &registry) {
+struct nvidia_cublas_deepseek_moe final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cublas_deepseek_moe::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_DEEPSEEK_MOE_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.deepseek_moe.0:") + Contract::hash;
 #else
@@ -57,4 +61,4 @@ void register_deepseek(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_deepseek)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cublas_deepseek_moe)

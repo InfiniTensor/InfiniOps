@@ -8,7 +8,11 @@ using namespace infini::ops;
 using namespace infini::ops::hygon::linked_torch;
 using Contract = contracts::Softmax;
 
-void register_softmax(sdk::Registry &registry) {
+struct hygon_dtk_aten_softmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_softmax::publish(sdk::Registry &registry) {
   add_unary<Contract>(registry, "hygon.aten.softmax",
     [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
       if (args.input.dtype() == args.out.dtype())
@@ -26,4 +30,4 @@ void register_softmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_softmax, register_softmax)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_softmax)

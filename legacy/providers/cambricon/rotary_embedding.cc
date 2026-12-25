@@ -45,4 +45,9 @@ void register_rotary_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_rotary_embedding, register_rotary_embedding)
+struct pilot_cambricon_rotary_embedding final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_rotary_embedding(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_rotary_embedding)

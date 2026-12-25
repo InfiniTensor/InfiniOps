@@ -1,0 +1,7 @@
+#include <infini/ops/provider_sdk.h>
+namespace infini::ops::sdk {
+@declarations@
+void register_portable(Registry &r) {
+@calls@
+}
+}

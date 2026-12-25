@@ -87,7 +87,11 @@ class EmbeddingPlan final : public sdk::Implementation<Contract> {
   const std::size_t num_indices_, vocab_size_, embedding_dim_;
 };
 
-void register_embedding(sdk::Registry &registry) {
+struct cpu_native_embedding final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_embedding::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_EMBEDDING_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.embedding.0:") + Contract::hash;
 #else
@@ -112,4 +116,4 @@ void register_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_embedding)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_embedding)

@@ -40,10 +40,10 @@ ExternalProject_Add(infiniops_ascend_quotient_device_build
   BINARY_DIR "${_quotient_build}" CMAKE_GENERATOR "Unix Makefiles"
   CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${_quotient_toolkit}"
     -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
-  BUILD_COMMAND "${CMAKE_COMMAND}" -E env
-    "PATH=${_quotient_toolkit}/tools/ccec_compiler/bin:$ENV{PATH}"
-    "CPLUS_INCLUDE_PATH=${_quotient_cxx_includes}"
-    "${CMAKE_COMMAND}" --build <BINARY_DIR> --target foreach_quotient
+BUILD_COMMAND "${CMAKE_COMMAND}"
+    "-Dcompiler_bin=${_quotient_toolkit}/tools/ccec_compiler/bin" "-Dcxx_includes=${_quotient_cxx_includes}"
+    "-Dbinary_dir=<BINARY_DIR>" "-Dkernel_target=foreach_quotient"
+    -P "${CMAKE_CURRENT_LIST_DIR}/../../common/BuildDevice.cmake"
   BUILD_BYPRODUCTS "${_quotient_archive}" ${_quotient_launcher}
   INSTALL_COMMAND "")
 # CANN consumes intermediate objects during linking. Re-enter the nested

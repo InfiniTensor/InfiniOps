@@ -23,9 +23,13 @@ void add(sdk::Registry &registry, const char *id) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_quotients(sdk::Registry &registry) {
+struct ascend_ascendc_foreach_quotient final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_ascendc_foreach_quotient::publish(sdk::Registry &registry) {
   add<contracts::ForeachDivScalar, 1>(registry, "ascend.ascendc.foreach_div_scalar.f32");
   add<contracts::ForeachAddcdivScalar, 3>(registry, "ascend.ascendc.foreach_addcdiv_scalar.f32");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_quotients)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_foreach_quotient)

@@ -162,9 +162,13 @@ void add(sdk::Registry &registry, const std::string &id) {
   registry.set_default<Op>(device, id);
 }
 
-void register_ops(sdk::Registry &registry) {
+struct nvidia_cuda_dense_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_dense_backward::publish(sdk::Registry &registry) {
   add<Softmax>(registry, "nvidia.cuda.softmax_backward");
   add<Embedding>(registry, "nvidia.cuda.embedding_dense_backward");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_ops)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_dense_backward)

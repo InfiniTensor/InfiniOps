@@ -30,4 +30,9 @@ sdk::Provider<Op> describe() {
       }, Device::Type::kNvidia};
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER(external_nine_fused_rms, describe)
+struct external_nine_fused_rms final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    registry.add(describe());
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, external_nine_fused_rms)

@@ -202,7 +202,11 @@ class Conv2dPlan final : public sdk::Implementation<Contract> {
   ConvDescriptor convolution_;
 };
 
-void register_conv2d(sdk::Registry &registry) {
+struct nvidia_cudnn_conv2d final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cudnn_conv2d::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cudnn.conv2d";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -212,4 +216,4 @@ void register_conv2d(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_conv2d)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cudnn_conv2d)

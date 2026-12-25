@@ -140,9 +140,13 @@ void add(sdk::Registry &r, const std::string &id) {
       }, device});
   r.set_default<Op>(device, id);
 }
-void register_ops(sdk::Registry &r) {
+struct nvidia_cuda_vocab_cross_entropy final {
+  static void publish(sdk::Registry &r);
+};
+
+void nvidia_cuda_vocab_cross_entropy::publish(sdk::Registry &r) {
   add<Forward>(r, "nvidia.cuda.vocab_cross_entropy");
   add<Backward>(r, "nvidia.cuda.vocab_cross_entropy_backward");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_ops)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_vocab_cross_entropy)

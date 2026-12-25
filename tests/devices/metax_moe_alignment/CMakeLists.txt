@@ -26,6 +26,6 @@ if(INFINIOPS_METAX_MOE_TEST_INSTALLED)
   target_link_libraries(metax_moe_alignment_conformance PRIVATE InfiniOps::infiniops
     "${METAX_LINKED_SDK_ROOT}/lib/libmcruntime.so")
 else()
-  include("${_root}/providers/metax/extensions/moe/provider-package.cmake")
+  include("${_root}/legacy/providers/metax/extensions/moe/provider-package.cmake")
   infiniops_assemble_provider_packages(TARGET metax_moe_alignment_conformance PACKAGES infiniops_package_metax_moe)
 endif()

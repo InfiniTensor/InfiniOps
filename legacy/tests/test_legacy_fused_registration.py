@@ -47,6 +47,19 @@ class LegacyFusedRegistrationTests(unittest.TestCase):
             p.name: p.read_bytes() for p in self.output.glob("register_lm_native_*")
         }
 
+    def test_linear_subset_keeps_cpu_routes_and_cleans_up(self):
+        self.generate(False, devices=("cpu",))
+        original = self.registrations()
+        self.generate(False, devices=("cpu",), nvidia_linear=True)
+        added = {f"register_lm_native_nvidia_{name}_0.cu" for name in ("add", "gemm", "copy")}
+        self.assertEqual(set(self.registrations()), set(original) | added)
+        for path, contents in original.items():
+            self.assertEqual((self.output / path).read_bytes(), contents)
+        self.generate(False, devices=("cpu",))
+        self.assertEqual(original, self.registrations())
+        with self.assertRaises(ValueError):
+            self.generate(False, nvidia_linear=True)
+
     def test_direct_adapters_preserve_generated_physical_id_and_slot(self):
         self.generate(False)
         aliases = (self.output / "lm_direct_routes.h").read_text()

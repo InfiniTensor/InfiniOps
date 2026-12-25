@@ -76,7 +76,7 @@ int main() {
   }
 
   // Run the real provider through the real generated public contract and Plan.
-  Context context(Device(Device::Type::kCpu));
+  Context context{Device(Device::Type::kCpu)};
   const auto &registry = sdk::global_registry();
   float a[7] = {1,2,3,4,5,6}, b[3] = {10,20,30};
   std::vector<float> storage(10, -99), rebound(10, -77);

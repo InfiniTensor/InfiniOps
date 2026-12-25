@@ -40,7 +40,11 @@ public:
     auto status = cudaPeekAtLastError(); if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
   }
 };
-void register_provider(sdk::Registry &registry) {
+struct hygon_dtk_mse final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_mse::publish(sdk::Registry &registry) {
   auto id = std::string("hygon.dtk.mse:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
@@ -61,4 +65,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_mse)

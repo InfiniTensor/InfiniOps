@@ -1,3 +1,4 @@
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/avg_pool2d.h>
 #include <infini/ops/contracts/max_pool2d.h>
 
@@ -131,6 +132,54 @@ Support qualify(const Context &context, const typename Contract::Args &args,
   return Support::Yes();
 }
 
+template<class C> struct Windows final : sdk::Implementation<C> {
+  static Support supports(const Context &ctx, const typename C::Args &a, const typename C::Attrs &v) {
+    int active = -1;
+    if (!ctx.stream || a.input.dtype() != DataType::kFloat32 ||
+        a.out.numel() > 65536 || v.kernel[0] > 256 || v.kernel[1] > 256 ||
+        cnrtGetDevice(&active) != cnrtSuccess || active != ctx.device.index())
+      return Support::No("small FP32 windows on the active MLU only");
+    return Support::Yes();
+  }
+  void execute(const Context &ctx, const typename C::Args &a, const typename C::Attrs &v) override {
+    const auto &stride = v.stride.empty() ? v.kernel : v.stride;
+    PoolWindow w{};
+    w.h = a.input.size(-2);
+    w.w = a.input.size(-1);
+    w.oh = a.out.size(-2);
+    w.ow = a.out.size(-1);
+    w.channels = a.out.size(-3);
+    w.count = a.out.numel();
+    w.kh = v.kernel[0];
+    w.kw = v.kernel[1];
+    w.sh = stride[0];
+    w.sw = stride[1];
+    w.ph = v.padding[0];
+    w.pw = v.padding[1];
+    const auto set = [](long long *target, const Tensor &x) {
+      for (std::size_t i = 0; i < x.ndim(); ++i) target[4 - x.ndim() + i] = x.stride(i);
+    };
+    set(w.x, a.input);
+    set(w.y, a.out);
+    void *indices = nullptr;
+    if constexpr (max_pool<C>) {
+      w.maximum = 1;
+      w.dh = v.dilation[0];
+      w.dw = v.dilation[1];
+      if (a.indices) {
+        set(w.idx, *a.indices);
+        indices = const_cast<void *>(a.indices->data());
+      }
+    } else {
+      w.dh = w.dw = 1;
+      w.divisor = v.divisor_override.value_or(0);
+      w.include = v.count_include_pad;
+    }
+    launch_windows(a.input.data(), const_cast<void *>(a.out.data()), indices, w,
+                   static_cast<cnrtQueue_t>(ctx.stream));
+  }
+};
+
 template <class Contract>
 void add(sdk::Registry &registry, const char *name) {
   const auto id = std::string(name) + Contract::hash;
@@ -146,13 +195,20 @@ void add(sdk::Registry &registry, const char *name) {
       }
       return std::make_unique<PoolPlan<Contract>>();
     }, device});
+  auto windows = sdk::source::make_provider<Windows<Contract>>(id + ".windows");
+  windows.device = device;
+  registry.add_domain(std::move(windows));
   registry.set_default<Contract>(device, id);
 }
 
-void register_provider(sdk::Registry &registry) {
+struct cambricon_bang_vision_pooling final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_vision_pooling::publish(sdk::Registry &registry) {
   add<contracts::MaxPool2d>(registry, "cambricon.bang.max_pool2d:");
   add<contracts::AvgPool2d>(registry, "cambricon.bang.avg_pool2d:");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_vision_pooling)

@@ -67,7 +67,11 @@ class Plan final : public sdk::Implementation<Contract> {
   vendor::TensorDescriptor input_, parameters_;
 };
 
-void register_batch_norm(sdk::Registry &registry) {
+struct nvidia_cudnn_batch_norm_training final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cudnn_batch_norm_training::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cudnn.batch_norm_training";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const typename Contract::Args &args, const typename Contract::Attrs &) {
@@ -77,4 +81,4 @@ void register_batch_norm(sdk::Registry &registry) {
 }
 
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_batch_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cudnn_batch_norm_training)

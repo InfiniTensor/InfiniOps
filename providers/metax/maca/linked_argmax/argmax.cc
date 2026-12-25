@@ -45,7 +45,11 @@ private:
   const DataType input_type_, out_type_;
 };
 
-void register_argmax(sdk::Registry &registry) {
+struct metax_maca_linked_argmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_linked_argmax::publish(sdk::Registry &registry) {
   const auto id = std::string("metax.aten.argmax:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -64,4 +68,5 @@ void register_argmax(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_argmax)
+using metax_maca_linked_argmax = ::infini::ops::metax::metax_maca_linked_argmax;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_linked_argmax)

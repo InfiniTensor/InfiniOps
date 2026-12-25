@@ -8,7 +8,11 @@ using namespace infini::ops;
 using namespace infini::ops::hygon::linked_torch;
 using Contract = contracts::Argmax;
 
-void register_argmax(sdk::Registry &registry) {
+struct hygon_dtk_aten_argmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_argmax::publish(sdk::Registry &registry) {
   const auto submit = [](at::Tensor &out, const at::Tensor &input, const auto &attrs) {
     aten::argmax_out(out, input, attrs.dim, attrs.keepdim);
   };
@@ -28,4 +32,4 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_argmax, register_argmax)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_argmax)

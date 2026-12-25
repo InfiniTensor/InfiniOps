@@ -28,4 +28,9 @@ void register_copy(sdk::Registry &registry) {
       registry, "Copy", provider_id, device, 0, compat::legacy_interface_only);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_pilot_copy, register_copy)
+struct metax_pilot_copy final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_copy(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_pilot_copy)

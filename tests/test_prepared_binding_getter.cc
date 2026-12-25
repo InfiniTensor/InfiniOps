@@ -1,11 +1,5 @@
 // Public Kernel getter boundaries; no native operators or device execution.
-#include <infini/ops/build_config.h>
-#if INFINIOPS_ENABLE_LEGACY
-#include <infini/ops/compat/registry.h>
-#else
 #include <infini/ops/provider_sdk.h>
-#endif
-
 #include <iostream>
 #include <memory>
 #include <new>
@@ -158,46 +152,22 @@ static_assert(noexcept(
     std::declval<sdk::Kernel<Contract> &>().prepared_execution_binding()));
 static_assert(!std::is_move_constructible_v<sdk::Registry>);
 
-#if INFINIOPS_ENABLE_LEGACY
-struct PlacementRegistry {
-  alignas(sdk::Registry) unsigned char bytes[sizeof(sdk::Registry)];
-  sdk::Registry *value = nullptr;
-  ~PlacementRegistry() { reset(); }
-  void reset() {
-    if (value) {
-      value->~Registry();
-      value = nullptr;
-    }
-  }
-  sdk::Registry &create() {
-    reset();
-    value = new (bytes) sdk::Registry();
-    return *value;
+struct Profile final : sdk::detail::RegistryProfile {
+  bool ready = false;
+  void prepare_freeze() override { ready = true; }
+  bool requires_explicit_default(std::string_view key) const override {
+    return key == Contract::key;
   }
 };
-void add_route(sdk::Registry &registry, std::shared_ptr<Counts> counts,
-               bool accepted) {
-  sdk::Provider<Contract> descriptor{
-      "same-id", Contract::hash,
-      [counts, accepted](const Context &, const int &, const int &) {
-        ++counts->queries;
-        return accepted ? Support::Yes() : Support::No("rejected");
-      },
-      [counts](const Context &, const int &, const int &) {
-        return std::make_unique<DirectMI>(counts);
-      }};
-  registry.add(std::move(descriptor));
-  compat::LegacyRegistry::add_route(registry, Contract::operator_name, Contract::key,
-                            Device::Type::kCpu, 0, "same-id", true);
-  registry.freeze();
-}
-#endif
+struct OtherProfile final : sdk::detail::RegistryProfile {
+  bool requires_explicit_default(std::string_view) const override { return false; }
+};
 } // namespace
 
 int main() {
   try {
     int cases = 0;
-    const Context context(Device(Device::Type::kCpu));
+    const Context context{Device(Device::Type::kCpu)};
     unsigned char workspace[16]{};
     auto ready = context;
     ready.workspace = workspace;
@@ -321,33 +291,60 @@ int main() {
               "failed binding initialization leaked/retried native");
       ++cases;
     }
-#if INFINIOPS_ENABLE_LEGACY
     {
-      PlacementRegistry owner;
       auto counts = std::make_shared<Counts>();
-      std::weak_ptr<Counts> observed = counts;
-      auto &first = owner.create();
-      add_route(first, counts, true);
-      compat::LegacyRegistry::policy<Contract>(first, context, 1, 0, 0);
-      counts.reset();
-      owner.reset();
-      require(observed.expired(),
-              "TLS routing memo retained provider resource");
-      auto replacement_counts = std::make_shared<Counts>();
-      auto &second = owner.create();
-      add_route(second, replacement_counts, false);
-      rejects([&] {
-                compat::LegacyRegistry::prepare<Contract>(second, context, 1, 0, 0);
-              },
-              "requested operator implementation does not support these "
-              "parameters");
-      require(replacement_counts->queries == 1 &&
-                  replacement_counts->constructed == 0,
-              "same Registry address reused stale routing metadata");
+      auto resource = std::make_shared<int>(42);
+      std::weak_ptr<int> lifetime = resource;
+      sdk::Registry::ProviderRef stale;
+      {
+        auto binding = [&] {
+          sdk::Registry registry;
+          registry.install_profile(std::make_unique<Profile>());
+          add<DirectMI>(registry, counts);
+          require(registry.profile<Profile>()->ready, "profile was not frozen");
+          try {
+            registry.profile<OtherProfile>();
+            throw std::runtime_error("profile type confusion");
+          } catch (const std::logic_error &) {}
+          stale = registry.registration("provider");
+          return registry.prepare_from_profile<Contract>(context, 1, 0,
+              [&](auto check) {
+                require(check(stale), "profile selection failed");
+                return std::move(resource);
+              }, [](const auto &, auto prepare) { return prepare(true); });
+        }();
+        require(!lifetime.expired() && counts->queries == 1 && counts->constructed == 1,
+                "profile dropped resources or repeated selection");
+        binding.run_binding<Family>(ready, 1);
+        rejects([&] { binding.run(ready, 1); }, "prepared plan has no strict execution snapshot");
+        sdk::Registry other;
+        other.freeze();
+        rejects([&] { stale.typed<Contract>(other); }, "foreign or empty provider reference");
+      }
+      require(lifetime.expired() && counts->destroyed == 1, "profile resource leaked");
       ++cases;
     }
-#endif
-    constexpr auto expected = INFINIOPS_ENABLE_LEGACY ? 8 : 7;
+    {
+      sdk::Registry registry;
+      registry.install_profile(std::make_unique<Profile>());
+      constexpr auto cpu = Device::Type::kCpu;
+      auto counts = std::make_shared<Counts>();
+      auto candidate = [&](const char *id, bool yes) {
+        return sdk::Provider<NoFamilyContract>{id, NoFamilyContract::hash,
+            [yes](const Context &, int, int) { return yes ? Support::Yes() : Support::No("refused"); },
+            [counts](const Context &, int, int) { return std::make_unique<NoFamilyKernel>(counts); }, cpu};
+      };
+      registry.add(candidate("primary", false));
+      registry.add_domain(candidate("domain", true));
+      registry.add_challenger<NoFamilyContract>(candidate("alternate", true),
+          [](const auto &, const Context &, const int &, const int &, const auto &) { return true; });
+      registry.freeze();
+      require(registry.prepare<NoFamilyContract>(context, 1, 0).provider_id() == "domain" &&
+                  registry.invoke_online<NoFamilyContract>(context, 1, 0, {}),
+              "unrelated profile suppressed domain or online selection");
+      ++cases;
+    }
+    constexpr auto expected = 9;
     require(cases == expected, "getter boundary cases were omitted");
     std::cout << "PASS prepared binding getter boundaries " << cases << "/"
               << expected << '\n';

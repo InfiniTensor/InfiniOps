@@ -29,7 +29,11 @@ class Plan final:public sdk::Implementation<Contract> {
   auto e=cudaPeekAtLastError();if(e!=cudaSuccess)throw std::runtime_error(cudaGetErrorString(e));
  }
 };
-void reg(sdk::Registry &registry) {
+struct hygon_dtk_masked_fill_prefix_tensor final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_masked_fill_prefix_tensor::publish(sdk::Registry &registry) {
  const auto id=std::string("hygon.dtk.masked_fill_prefix_tensor:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){
   if (ctx.device.type() != device || !ctx.stream)
@@ -50,4 +54,4 @@ void reg(sdk::Registry &registry) {
  registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_masked_fill_prefix_tensor)

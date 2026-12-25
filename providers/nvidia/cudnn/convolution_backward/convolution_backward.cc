@@ -197,7 +197,11 @@ class Plan final : public sdk::Implementation<Contract> {
   std::size_t workspace_ = 0;
 };
 
-void register_backward(sdk::Registry &registry) {
+struct nvidia_cudnn_convolution_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cudnn_convolution_backward::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cudnn.convolution_backward";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -206,4 +210,4 @@ void register_backward(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_backward)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cudnn_convolution_backward)

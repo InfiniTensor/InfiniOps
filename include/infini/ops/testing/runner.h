@@ -1,6 +1,8 @@
 #pragma once
 #include <infini/ops/testing/cpu_tensor_cases.h>
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -11,7 +13,8 @@ struct RunnerOptions {
   std::vector<std::string> selected_cases;
   int device_index = 0;
   bool explicit_provider = false, functional_default = false;
-  bool check_default_support = false;
+  bool check_default_support = false, contracts_only = false;
+  double *elapsed_us = nullptr;
 };
 // One adapter owns one device/stream. Workspace and tensor allocations stay
 // alive until all copies and submissions complete, including exceptional exits.
@@ -44,6 +47,12 @@ public:
     std::vector<std::optional<Tensor>> tensors;
     std::vector<void *> pointers;
     std::vector<std::size_t> lengths;
+    // Preserve common device alignments, including for vectorized kernels.
+    using Fence = std::array<unsigned char, 256>;
+    Fence pattern;
+    pattern.fill(0xa5);
+    std::vector<std::pair<unsigned char *, Fence>> fences;
+    fences.reserve(2 * cases.size());
     storage.reserve(cases.size()); tensors.reserve(cases.size());
     try {
       for (const auto &entry : cases) {
@@ -62,7 +71,17 @@ public:
           }
           const auto bytes = values.size() * sizeof(typename std::decay_t<decltype(values)>::value_type);
           if (entry.host) return values.data();
-          auto memory = allocate(bytes); void *pointer = memory.get(); retained_.push_back(std::move(memory));
+          if (bytes > std::numeric_limits<std::size_t>::max() - 2 * pattern.size())
+            throw std::length_error("guarded tensor allocation overflow");
+          auto memory = allocate(bytes + 2 * pattern.size());
+          auto *base = static_cast<unsigned char *>(memory.get());
+          if (!base) throw std::bad_alloc();
+          retained_.push_back(std::move(memory));
+          auto *pointer = base + pattern.size();
+          for (auto *p : {base, pointer + bytes}) {
+            fences.emplace_back(p, Fence{});
+            upload(p, pattern.data(), pattern.size());
+          }
           if (bytes) upload(pointer, values.data(), bytes);
           return pointer;
         }, storage.back());
@@ -72,6 +91,10 @@ public:
           entry.host ? Device(Device::Type::kCpu) : device(), suite_strides(entry.shape, entry.strides));
       }
       invoke(tensors, attrs);
+      for (auto &fence : fences) download(fence.second.data(), fence.first, pattern.size());
+      synchronize();
+      for (const auto &fence : fences)
+        if (fence.second != pattern) throw std::runtime_error("tensor storage guard modified");
       for (std::size_t i = 0, j = 0; i < cases.size(); ++i) {
         if (!cases[i].present) continue;
         std::visit([&](auto &values) {
@@ -101,6 +124,8 @@ private:
   std::string provider_id_;
   std::vector<std::shared_ptr<void>> retained_;
 };
+// This signal exits before result comparison. No kernel ran.
+struct MetadataChecked {};
 struct NotQualified : std::runtime_error { using std::runtime_error::runtime_error; };
 // SDKs built on an older RT can still compile a catalog containing unselected
 // boolean cases. A selected case must use a real boolean dtype.
@@ -117,6 +142,22 @@ void run_contract_case(const sdk::Registry &registry, Session &session, const Ru
                        const typename Contract::Args &args, const typename Contract::Attrs &attrs,
                        DefaultCall call_default, bool rejection = false) {
   auto ctx = session.context();
+  if (options.contracts_only) {
+    const auto valid = Contract::validate(ctx, args, attrs, true);
+    if (bool(valid) == rejection)
+      throw std::runtime_error("unexpected contract result: " + valid.reason);
+    if (!rejection) {
+      const auto metadata = Contract::metadata(args);
+      if (!Contract::matches_metadata(args, metadata))
+        throw std::runtime_error("metadata roundtrip failed");
+      Context foreign(Device(ctx.device.type(), ctx.device.index() == 0 ? 1 : 0));
+      if (Contract::validate(foreign, args, attrs, false) ||
+          Contract::validate(foreign, args, attrs, true) ||
+          registry.can_prepare<Contract>(foreign, args, attrs))
+        throw std::runtime_error("foreign-device binding accepted");
+    }
+    throw MetadataChecked{};
+  }
   const auto providers = registry.provider_ids<Contract>(ctx.device.type());
   if (providers.empty()) throw std::runtime_error("device_not_supported: no provider for contract");
   if (!options.provider.empty() && std::find(providers.begin(), providers.end(), options.provider) == providers.end())
@@ -146,7 +187,16 @@ void run_contract_case(const sdk::Registry &registry, Session &session, const Ru
     } else {
       auto plan = registry.prepare<Contract>(ctx, args, attrs, policy);
       session.record_provider(plan.provider_id());
-      plan.call(ctx, args);
+      if (options.elapsed_us) {
+        session.synchronize();
+        const auto start = std::chrono::steady_clock::now();
+        plan.call(ctx, args);
+        session.synchronize();
+        *options.elapsed_us = std::chrono::duration<double, std::micro>(
+            std::chrono::steady_clock::now() - start).count();
+      } else {
+        plan.call(ctx, args);
+      }
     }
   } catch (const std::invalid_argument &error) {
     throw std::runtime_error(std::string("domain_rejected: ") + error.what());

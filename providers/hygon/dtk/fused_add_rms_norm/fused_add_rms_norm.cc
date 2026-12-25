@@ -35,7 +35,11 @@ private:
   int block_;
 };
 
-void register_fused_add_rms_norm(sdk::Registry &registry) {
+struct hygon_dtk_fused_add_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_fused_add_rms_norm::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.fused_add_rms_norm.0:") + Contract::hash;
   sdk::Provider<Contract> base{
       id, Contract::hash,
@@ -63,4 +67,4 @@ void register_fused_add_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fused_add_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_fused_add_rms_norm)

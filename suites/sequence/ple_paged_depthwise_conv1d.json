@@ -1,6 +1,7 @@
 {
   "contract": "infini.ple_paged_depthwise_conv1d@1:Tensor.Weight.State.Slots.out",
-  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
   "cases": [
     {
       "name": "dilated_inplace",

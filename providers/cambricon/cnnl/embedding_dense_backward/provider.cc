@@ -100,7 +100,11 @@ class Plan final : public sdk::Implementation<Op> {
   }
 };
 
-void register_backward(sdk::Registry &registry) {
+struct cambricon_cnnl_embedding_dense_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_embedding_dense_backward::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.embedding_dense_backward:") + Op::hash;
   registry.add<Op>({id, Op::hash, supports,
       [](const Context &, const Op::Args &a, const Op::Attrs &) {
@@ -110,4 +114,4 @@ void register_backward(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_backward)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_embedding_dense_backward)

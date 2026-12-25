@@ -46,7 +46,11 @@ private:
   cnrtDim3_t grid_{};
 };
 
-void register_provider(sdk::Registry &registry) {
+struct cambricon_bang_mul_scalar final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_mul_scalar::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.bang.mul_scalar:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, qualify,
     [](const Context &context, const Contract::Args &, const Contract::Attrs &) {
@@ -56,4 +60,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_mul_scalar)

@@ -142,7 +142,11 @@ private:
   std::size_t copy_bytes_ = 0, reduce_bytes_ = 0, offset_ = 0, total_ = 0;
 };
 
-void register_sum(sdk::Registry &registry) {
+struct cambricon_cnnl_sum final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_sum::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.sum:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -152,4 +156,4 @@ void register_sum(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_sum)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_sum)

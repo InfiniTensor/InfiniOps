@@ -1,5 +1,10 @@
 {
   "contract": "infini.threshold_backward@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
-  "cases": [{"name": "threshold_and_tie", "input": {"shape": [4], "values": [1, 2, 3, 4]}, "other": {"shape": [4], "values": [-1, 0, 0.5, 2]}, "out": {"shape": [4], "values": [-1, -1, -1, -1], "expected": [0, 0, 3, 4]}, "attributes": {"threshold": 0.0}}]
+  "cases": [{"name": "threshold_and_tie", "input": {"shape": [4], "values": [1, 2, 3, 4]}, "other": {"shape": [4], "values": [-1, 0, 0.5, 2]}, "out": {"shape": [4], "values": [-1, -1, -1, -1], "expected": [0, 0, 3, 4]}, "attributes": {"threshold": 0.0}}],
+  "session_cases": [
+    {"name": "dtype_float32_to_float16_threshold_and_tie", "input": {"shape": [4], "values": [1.0, 2.0, 3.0, 4.0], "dtype": "float16"}, "other": {"shape": [4], "values": [-1.0, 0.0, 0.5, 2.0], "dtype": "float16"}, "out": {"shape": [4], "values": [-1.0, -1.0, -1.0, -1.0], "expected": [0.0, 0.0, 3.0, 4.0], "dtype": "float16"}, "attributes": {"threshold": 0.0}},
+    {"name": "dtype_float32_to_bfloat16_threshold_and_tie", "input": {"shape": [4], "values": [1.0, 2.0, 3.0, 4.0], "dtype": "bfloat16"}, "other": {"shape": [4], "values": [-1.0, 0.0, 0.5, 2.0], "dtype": "bfloat16"}, "out": {"shape": [4], "values": [-1.0, -1.0, -1.0, -1.0], "expected": [0.0, 0.0, 3.0, 4.0], "dtype": "bfloat16"}, "attributes": {"threshold": 0.0}}
+  ]
 }

@@ -31,7 +31,11 @@ class Plan final:public sdk::Implementation<Contract> {
   hygon_pairs::check(cudaPeekAtLastError());
  }
 };
-void reg(sdk::Registry &registry) {
+struct hygon_dtk_index_put_pairs final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_index_put_pairs::publish(sdk::Registry &registry) {
  const auto id=std::string("hygon.dtk.index_put_pairs:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){
   int current=-1;
@@ -47,4 +51,4 @@ void reg(sdk::Registry &registry) {
  registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_index_put_pairs)

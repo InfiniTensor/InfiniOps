@@ -1,5 +1,6 @@
 {
   "contract": "infini.batch_norm_backward@1:NCHW.SavedStats.OptionalOutputs",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {

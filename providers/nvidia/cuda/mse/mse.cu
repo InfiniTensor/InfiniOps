@@ -99,7 +99,11 @@ private:
   std::size_t workspace_size_ = 0;
 };
 
-void register_mse(sdk::Registry &registry) {
+struct nvidia_cuda_mse final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_mse::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cuda.mse";
   registry.add<Contract>({id, Contract::hash,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -116,4 +120,4 @@ void register_mse(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_mse)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_mse)

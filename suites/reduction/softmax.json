@@ -1,6 +1,7 @@
 {
   "contract": "infini.softmax@1:Tensor.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/nvidia_unary_suite.h",
     "fixture": "testing::UnaryCase",
     "runner": "testing::run_nvidia_unary_case",
@@ -329,5 +330,10 @@
         "dim": -1
       }
     }
+  ],
+  "shared_cases": [
+    {"name": "mixed_round_before_max", "input": {"shape": [2], "dtype": "float32", "values": [4096, 4097]}, "out": {"shape": [2], "dtype": "float16", "values": [-1, -1], "expected": [0.5, 0.5]}, "attributes": {"dim": -1}},
+    {"name": "reject_axis", "input": {"shape": [2], "dtype": "float32", "values": [4096, 4097]}, "out": {"shape": [2], "dtype": "float16", "values": [-1, -1], "expected": [-1, -1]}, "attributes": {"dim": 1}, "expect_reject": "contract"},
+    {"name": "reject_disallowed_alias", "input": {"shape": [2], "dtype": "float32", "values": [1, 2]}, "out": {"shape": [2], "dtype": "float32", "values": [1, 2], "expected": [1, 2]}, "attributes": {"dim": -1}, "expect_reject": "contract", "views": {"out": "input"}}
   ]
 }

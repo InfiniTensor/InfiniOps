@@ -38,7 +38,11 @@ public:
   }
 };
 
-void register_gemm(sdk::Registry &registry) {
+struct hygon_dtk_aten_gemm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_gemm::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       std::string("hygon.aten.gemm:") + Contract::hash, Contract::hash,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -50,4 +54,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_gemm, register_gemm)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_gemm)

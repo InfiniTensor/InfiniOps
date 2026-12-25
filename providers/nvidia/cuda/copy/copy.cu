@@ -1,4 +1,7 @@
 #include <infini/ops/contracts/copy.h>
+#ifndef INFINIOPS_NVIDIA_COPY_FROZEN_PROFILE
+#include "../../../common/copy/direct_copy.h"
+#endif
 #include <cuda.h>
 
 #include "native/cuda/nvidia/caster.cuh"
@@ -105,7 +108,11 @@ private:
   cuda_style::CopySubmission<Backend, Metadata> submission_;
 };
 
-void register_copy(sdk::Registry &registry) {
+struct nvidia_cuda_copy final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_copy::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_COPY_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.copy.0:") + Contract::hash;
 #else
@@ -129,9 +136,10 @@ void register_copy(sdk::Registry &registry) {
           return Support::No("NVIDIA Copy requires a stream in the current CUDA context");
         return Support::Yes();
       },
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &)
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
           -> std::unique_ptr<sdk::Kernel<Contract>> {
 #ifndef INFINIOPS_NVIDIA_COPY_FROZEN_PROFILE
+        if (auto direct = movement::DirectCopy::prepare(context, args)) return direct;
         // Frozen Cat can delegate to this provider. Keep its original CopyPlan.
         // The element limit bounds grid.x to 2^24, including the narrow path.
         constexpr std::size_t max_grid_y = 65535;
@@ -150,4 +158,4 @@ void register_copy(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_copy)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_copy)

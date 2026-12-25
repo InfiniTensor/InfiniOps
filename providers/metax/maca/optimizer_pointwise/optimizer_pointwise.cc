@@ -93,7 +93,11 @@ void add(sdk::Registry &r, const char *name, Eligible eligible_fn, Prepare prepa
   r.add<Contract>({id, Contract::hash, eligible_fn, prepare, device});
   r.set_default<Contract>(device, id);
 }
-void register_optimizer(sdk::Registry &r) {
+struct metax_maca_optimizer_pointwise final {
+  static void publish(sdk::Registry &r);
+};
+
+void metax_maca_optimizer_pointwise::publish(sdk::Registry &r) {
   auto no = [] { return Support::No("MetaX optimizer pointwise requires contiguous FP32 tensors on the active device"); };
   add<contracts::Sqrt>(r, "metax.maca.sqrt",
       [=](const Context &c, const auto &a, const auto &) { return eligible(c, {&a.input, &a.out}) ? Support::Yes() : no(); },
@@ -112,4 +116,4 @@ void register_optimizer(sdk::Registry &r) {
       [](const Context &, const auto &, const auto &) { return std::make_unique<TernaryPlan<contracts::AddcdivScalar, Operation::Addcdiv>>(); });
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_optimizer)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_optimizer_pointwise)

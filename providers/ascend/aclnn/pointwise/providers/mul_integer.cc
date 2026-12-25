@@ -47,7 +47,11 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
-void register_wrapped_mul(sdk::Registry &registry) {
+struct ascend_aclnn_mul_integer final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_mul_integer::publish(sdk::Registry &registry) {
   constexpr auto device = Device::Type::kAscend;
   const auto id = std::string("ascend.aclnn.mul_integer:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
@@ -58,4 +62,4 @@ void register_wrapped_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_mul_integer, register_wrapped_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_mul_integer)

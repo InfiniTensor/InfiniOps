@@ -35,7 +35,11 @@ std::unique_ptr<sdk::Kernel<Contract>> prepare_silu_and_mul(const Context &,
   }
 }
 
-void register_silu_and_mul(sdk::Registry &registry) {
+struct cpu_native_silu_and_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_silu_and_mul::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_SILU_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.silu_and_mul.0:") + Contract::hash;
 #else
@@ -55,4 +59,4 @@ void register_silu_and_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_silu_and_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_silu_and_mul)

@@ -51,7 +51,11 @@ void register_mask(sdk::Registry &registry, const std::string &id) {
 #endif
 }
 
-void register_masks(sdk::Registry &registry) {
+struct nvidia_cuda_triangular final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_triangular::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_TRIANGULAR_FROZEN_PROFILE
   register_mask<contracts::Triu, true>(registry, std::string("lm.native.nvidia.triu.0:") + contracts::Triu::hash);
   register_mask<contracts::Tril, false>(registry, std::string("lm.native.nvidia.tril.0:") + contracts::Tril::hash);
@@ -62,4 +66,4 @@ void register_masks(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_masks)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_triangular)

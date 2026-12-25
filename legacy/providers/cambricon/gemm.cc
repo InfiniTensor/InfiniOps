@@ -54,4 +54,9 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_gemm, register_gemm)
+struct pilot_cambricon_gemm final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_gemm(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_gemm)

@@ -55,4 +55,9 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_aten_add, register_add)
+struct hygon_aten_add final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_add(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_aten_add)

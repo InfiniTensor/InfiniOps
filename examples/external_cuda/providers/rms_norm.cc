@@ -43,4 +43,9 @@ sdk::Provider<Contract> descriptor() {
       Device::Type::kNvidia};
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER(external_nvidia_rms_norm_f32, descriptor)
+struct external_nvidia_rms_norm_f32 final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    registry.add(descriptor());
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, external_nvidia_rms_norm_f32)

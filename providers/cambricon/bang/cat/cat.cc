@@ -1,8 +1,10 @@
 #include <infini/ops/contracts/cat.h>
 #include <infini/rt.h>
+#include "../../../common/copy/contiguous_cat.h"
 #include <cnrt.h>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -40,33 +42,38 @@ std::size_t input_pitch(const Tensor& input, int64_t dim) {
   return (pitch ? pitch : expected) * input.element_size();
 }
 
+bool pitched(const Contract::Args &args, const Contract::Attrs &attrs) {
+  if (!args.out.IsContiguous()) return false;
+  for (const auto &x : args.inputs)
+    if (x.numel() && !input_pitch(x, attrs.dim)) return false;
+  return true;
+}
+
 Support supports(const Context& context, const Contract::Args& args, const Contract::Attrs& attrs) {
-  if (context.device.type() != device || !context.stream || args.out.device() != context.device ||
-      !args.out.IsContiguous())
-    return Support::No("Cambricon Cat requires a stream and contiguous output on its device");
-  int current = -1;
-  if (rt::GetDevice(&current) != rt::kSuccess || current != context.device.index())
-    return Support::No("Cambricon Cat requires its owning current device");
-  const auto width = args.out.element_size();
-  if (!width || args.out.numel() > std::numeric_limits<std::size_t>::max() / width)
-    return Support::No("Cambricon Cat output byte size overflows");
-  for (const auto& input : args.inputs) {
-    if (input.device() != context.device || (input.numel() && !input_pitch(input, attrs.dim)))
-      return Support::No("Cambricon Cat requires dense rows with a uniform non-overlapping pitch on its device");
-  }
-  return Support::Yes();
+  if (context.device.type() != device)
+    return Support::No("Cambricon Cat requires a Cambricon device");
+  if (pitched(args, attrs)) return movement::transfer::supports(context);
+  return movement::contiguous_cat::supports(context, args, attrs);
 }
 
 class Plan final : public sdk::Implementation<Contract> {
   std::vector<std::size_t> pitches_;
+  std::optional<movement::contiguous_cat::Layout> strided_;
 
  public:
   Plan(const Contract::Args& args, const Contract::Attrs& attrs) {
+    if (!pitched(args, attrs)) {
+      strided_.emplace(args, attrs);
+      return;
+    }
     pitches_.reserve(args.inputs.size());
     for (const auto& input : args.inputs) pitches_.push_back(input_pitch(input, attrs.dim));
   }
 
   void execute(const Context& context, const Contract::Args& args, const Contract::Attrs& attrs) override {
+    if (strided_)
+      return strided_->execute(static_cast<rt::Stream>(context.stream), args,
+                               movement::contiguous_cat::copy_rows);
     if (!args.out.numel()) return;
     const auto rank = static_cast<int64_t>(args.out.ndim());
     const auto axis = attrs.dim < 0 ? attrs.dim + rank : attrs.dim;
@@ -82,9 +89,7 @@ class Plan final : public sdk::Implementation<Contract> {
       const auto bytes = (input.numel() / outer) * element_size;
       const auto* source = static_cast<const char*>(input.data());
       if (outer == 1) {
-        if (rt::MemcpyAsync(output + offset, source, bytes, rt::kMemcpyDeviceToDevice,
-                            static_cast<rt::Stream>(context.stream)) != rt::kSuccess)
-          throw std::runtime_error("Cambricon Cat device copy failed");
+        movement::transfer::submit(static_cast<rt::Stream>(context.stream), output + offset, source, bytes);
       } else {
         cam_cat_copy_rows(static_cast<cnrtQueue_t>(context.stream), source, output + offset,
                           bytes, pitches_[i], output_pitch, outer);
@@ -96,7 +101,11 @@ class Plan final : public sdk::Implementation<Contract> {
   }
 };
 
-void register_provider(sdk::Registry& registry) {
+struct cambricon_bang_cat final {
+  static void publish(sdk::Registry& registry);
+};
+
+void cambricon_bang_cat::publish(sdk::Registry& registry) {
   const auto id = std::string("cambricon.bang.cat:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context&, const Contract::Args& args, const Contract::Attrs& attrs) {
@@ -106,4 +115,4 @@ void register_provider(sdk::Registry& registry) {
 }
 }  // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_cat)

@@ -93,7 +93,11 @@ Support supports_mul(const Context &ctx, const Contract::Args &a, const Contract
   return Support::Yes();
 }
 
-void register_mul(sdk::Registry &registry) {
+struct cambricon_cnnl_mul_integer final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_mul_integer::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.mul_integer:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports_mul,
     [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
@@ -102,4 +106,4 @@ void register_mul(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_mul_integer)

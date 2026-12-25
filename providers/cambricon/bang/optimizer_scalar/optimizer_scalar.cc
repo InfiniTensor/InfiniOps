@@ -17,6 +17,10 @@ template<class C>void add(sdk::Registry&r,const char*name){const auto id=std::st
   if constexpr(std::is_same_v<C,contracts::LerpScalar>){if(!a.end.IsContiguous()||!std::isfinite(v.weight)||!std::isfinite(float(v.weight)))return Support::No("Cambricon lerp requires contiguous end and finite weight");}
   else if(!std::isfinite(v.divisor)||!std::isfinite(float(v.divisor))||float(v.divisor)==0)return Support::No("Cambricon division requires finite nonzero divisor");
   int dev=-1;if(cnrtGetDevice(&dev)!=cnrtSuccess||dev!=c.device.index())return Support::No("Cambricon scalar op requires current device");return Support::Yes();},[](const Context&,const typename C::Args&,const typename C::Attrs&){return std::make_unique<Plan<C>>();},device});r.set_default<C>(device,id);}
-void reg(sdk::Registry&r){add<contracts::DivScalar>(r,"cambricon.bang.div_scalar:");add<contracts::LerpScalar>(r,"cambricon.bang.lerp_scalar:");}
+struct cambricon_bang_optimizer_scalar final {
+  static void publish(sdk::Registry&r);
+};
+
+void cambricon_bang_optimizer_scalar::publish(sdk::Registry&r) {add<contracts::DivScalar>(r,"cambricon.bang.div_scalar:");add<contracts::LerpScalar>(r,"cambricon.bang.lerp_scalar:");}
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_optimizer_scalar)

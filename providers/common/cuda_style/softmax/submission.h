@@ -25,18 +25,25 @@ namespace infini::ops::cuda_style {
 // traffic.  The generic strided kernel remains the fallback for every other
 // legal layout, so this is a layout property rather than a provider special
 // case.
-template <unsigned int block_size, Device::Type kDev, typename T>
-__global__ void SoftmaxContiguousKernel(T *out, const T *input,
-                                        Tensor::Size row_count,
-                                        Tensor::Size dim_size) {
+template <unsigned int block_size, Device::Type kDev, typename T, bool Dense>
+__global__ void SoftmaxRows(T *out, const T *input, Tensor::Size row_count,
+                            Tensor::Size dim_size, const Tensor::Size *shape,
+                            const Tensor::Stride *out_strides,
+                            const Tensor::Stride *input_strides,
+                            Tensor::Size rank, Tensor::Size axis) {
   const Tensor::Size row = static_cast<Tensor::Size>(blockIdx.x) +
                            static_cast<Tensor::Size>(blockIdx.y) * gridDim.x;
   if (row >= row_count) return;
-  const auto base = row * dim_size;
+  const auto src = Dense ? row * dim_size :
+      SoftmaxInfinilmRowOffset(row, rank, axis, shape, input_strides);
+  const auto dst = Dense ? row * dim_size :
+      SoftmaxInfinilmRowOffset(row, rank, axis, shape, out_strides);
+  const auto sx = Dense ? 1 : input_strides[axis];
+  const auto sy = Dense ? 1 : out_strides[axis];
 
   float thread_max = -FLT_MAX;
   for (Tensor::Size i = threadIdx.x; i < dim_size; i += block_size) {
-    const float value = Caster<kDev>::template Cast<float>(input[base + i]);
+    const float value = Caster<kDev>::template Cast<float>(input[src + i * sx]);
     thread_max = thread_max > value ? thread_max : value;
   }
   const float block_max = BlockMax<block_size>(thread_max);
@@ -46,10 +53,11 @@ __global__ void SoftmaxContiguousKernel(T *out, const T *input,
 
   float thread_sum = 0.0f;
   for (Tensor::Size i = threadIdx.x; i < dim_size; i += block_size) {
-    const float value = Caster<kDev>::template Cast<float>(input[base + i]);
+    const float value = Caster<kDev>::template Cast<float>(input[src + i * sx]);
     const float exp_value = expf(value - max_value);
     thread_sum += exp_value;
-    out[base + i] = Caster<kDev>::template Cast<T>(exp_value);
+    if constexpr (sizeof(T) >= sizeof(float))
+      out[dst + i * sy] = Caster<kDev>::template Cast<T>(exp_value);
   }
   const float block_sum = BlockSum<block_size>(thread_sum);
   __shared__ float sum_value;
@@ -57,8 +65,14 @@ __global__ void SoftmaxContiguousKernel(T *out, const T *input,
   __syncthreads();
 
   for (Tensor::Size i = threadIdx.x; i < dim_size; i += block_size) {
-    const float value = Caster<kDev>::template Cast<float>(out[base + i]);
-    out[base + i] = Caster<kDev>::template Cast<T>(value / sum_value);
+    // Keep the numerator in FP32 until normalization. Storing it in a
+    // narrow output first causes a second, avoidable rounding.
+    float value;
+    if constexpr (sizeof(T) < sizeof(float))
+      value = expf(Caster<kDev>::template Cast<float>(input[src + i * sx]) - max_value);
+    else
+      value = Caster<kDev>::template Cast<float>(out[dst + i * sy]);
+    out[dst + i * sy] = Caster<kDev>::template Cast<T>(value / sum_value);
   }
 }
 
@@ -107,9 +121,14 @@ public:
           using Storage = TypeMapType<device, ListGet<0>(tag)>;
           constexpr int block = ListGet<1>(tag);
           if (contiguous_last_axis_) {
-            SoftmaxContiguousKernel<block, device, Storage><<<dim3(grid_x, grid_y), block, 0, stream>>>(
+            SoftmaxRows<block, device, Storage, true><<<dim3(grid_x, grid_y), block, 0, stream>>>(
                 static_cast<Storage *>(const_cast<void *>(out.data())),
-                static_cast<const Storage *>(input.data()), rows_, width_);
+                static_cast<const Storage *>(input.data()), rows_, width_, nullptr, nullptr, nullptr, rank_, axis_);
+          } else if constexpr (sizeof(Storage) < sizeof(float)) {
+            SoftmaxRows<block, device, Storage, false><<<dim3(grid_x, grid_y), block, 0, stream>>>(
+                static_cast<Storage *>(const_cast<void *>(out.data())),
+                static_cast<const Storage *>(input.data()), rows_, width_, shape_, out_strides_, input_strides_,
+                rank_, axis_);
           } else {
             SoftmaxInfinilmKernel<block, device, Storage><<<dim3(grid_x, grid_y), block, 0, stream>>>(
                 static_cast<Storage *>(const_cast<void *>(out.data())),

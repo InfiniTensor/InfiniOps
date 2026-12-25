@@ -64,7 +64,11 @@ bool floating_dtype(DataType dtype) {
          dtype == DataType::kFloat32;
 }
 
-void register_rms_norm(sdk::Registry &registry) {
+struct ascend_aclnn_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_rms_norm::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.ascend.rms_norm.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -80,4 +84,4 @@ void register_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_rms_norm)

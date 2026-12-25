@@ -6,18 +6,26 @@ namespace cat = movement::contiguous_cat;
 using Contract = contracts::Cat;
 
 class Plan final : public sdk::Implementation<Contract> {
+  cat::Layout layout_;
 public:
-  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {
-    cat::execute(ctx, args, attrs, cat::copy_rows);
+  Plan(const Contract::Args &args, const Contract::Attrs &attrs) : layout_(args, attrs) {}
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    layout_.execute(static_cast<cat::rt::Stream>(ctx.stream), args, cat::copy_rows);
   }
 };
 
-void register_provider(sdk::Registry &registry) {
+struct runtime_contiguous_cat final {
+  static void publish(sdk::Registry &registry);
+};
+
+void runtime_contiguous_cat::publish(sdk::Registry &registry) {
   const auto id = std::string("runtime.contiguous.cat:") + Contract::hash;
   // Published device-specific Cat defaults still take precedence.
   registry.add<Contract>({id, Contract::hash, cat::supports,
-    [](const Context &, const Contract::Args &, const Contract::Attrs &) { return std::make_unique<Plan>(); },
+    [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+      return std::make_unique<Plan>(args, attrs);
+    },
     std::nullopt});
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, runtime_contiguous_cat)

@@ -1,5 +1,6 @@
 {
   "contract": "infini.stable_sort@1:Vector.ValuesIndices.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {

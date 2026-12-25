@@ -18,7 +18,11 @@ public:
   }
 };
 
-void register_argmax(sdk::Registry &registry) {
+struct cpu_aten_argmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_aten_argmax::publish(sdk::Registry &registry) {
   const auto id = std::string("cpu.aten.argmax:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -35,4 +39,4 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(cpu_aten_argmax, register_argmax)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_aten_argmax)

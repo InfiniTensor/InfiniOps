@@ -30,7 +30,11 @@ private:
 #endif
 };
 
-void register_gelu(sdk::Registry &registry) {
+struct nvidia_cuda_gelu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_gelu::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_GELU_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.gelu.0:") + Contract::hash;
 #else
@@ -58,4 +62,4 @@ void register_gelu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_gelu)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_gelu)

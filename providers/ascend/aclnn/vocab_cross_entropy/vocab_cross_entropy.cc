@@ -265,10 +265,14 @@ template <class Contract> void add(sdk::Registry &registry, const char *name) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_loss(sdk::Registry &registry) {
+struct ascend_aclnn_vocab_cross_entropy final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_vocab_cross_entropy::publish(sdk::Registry &registry) {
   add<Forward>(registry, "ascend.aclnn.vocab_cross_entropy");
   add<Backward>(registry, "ascend.aclnn.vocab_cross_entropy_backward");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_loss)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_vocab_cross_entropy)

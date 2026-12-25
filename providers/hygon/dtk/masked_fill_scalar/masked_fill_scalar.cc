@@ -65,7 +65,11 @@ public:
   }
 };
 
-void register_provider(sdk::Registry &registry) {
+struct hygon_dtk_masked_fill_scalar final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_masked_fill_scalar::publish(sdk::Registry &registry) {
   const auto id = std::string("hygon.dtk.masked_fill_scalar:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &) {
@@ -91,4 +95,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_masked_fill_scalar)

@@ -96,7 +96,11 @@ private:
   const Layout input_, output_;
 };
 
-void register_pooling(sdk::Registry &registry) {
+struct ascend_torch_npu_max_pool2d final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_torch_npu_max_pool2d::publish(sdk::Registry &registry) {
   registry.add<MaxPool2d>({
       kValues, MaxPool2d::hash,
       [](const Context &, const MaxPool2d::Args &args, const MaxPool2d::Attrs &) {
@@ -134,4 +138,4 @@ void pool_values_and_copy(const Context &context, const Tensor &input, const Ten
 } // namespace infini::ops::ascend::torch_npu
 #endif
 
-INFINIOPS_REGISTER_PACKAGE(register_pooling)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_torch_npu_max_pool2d)

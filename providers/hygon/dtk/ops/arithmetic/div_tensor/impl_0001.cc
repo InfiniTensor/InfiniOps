@@ -21,7 +21,7 @@ __global__ void divide(const float *input, const float *other, float *output,
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"hygon.dtk.div_tensor:", device, Op::hash};
+  static std::string provider_id() { return std::string("hygon.dtk.div_tensor:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     if (!ctx.stream || ctx.device.type() != device)
@@ -73,4 +73,4 @@ private:
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

@@ -67,7 +67,11 @@ class ReluPlan final : public sdk::Implementation<Contract> {
   std::size_t input_bytes_ = 0, out_bytes_ = 0;
 };
 
-void register_relu(sdk::Registry &registry) {
+struct cpu_native_relu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_relu::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_RELU_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.relu.0:") + Contract::hash;
 #else
@@ -89,4 +93,4 @@ void register_relu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_relu)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_relu)

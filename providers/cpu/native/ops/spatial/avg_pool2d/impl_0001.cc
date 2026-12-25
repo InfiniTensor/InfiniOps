@@ -17,7 +17,7 @@ Window window(std::int64_t index, std::int64_t input, std::int64_t kernel,
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::Fixed registration{"builtin.cpu.avg_pool2d.f32", Device::Type::kCpu};
+  static std::string provider_id() { return std::string("builtin.cpu.avg_pool2d.f32"); }
 
   static Support supports(const Context &, const Args &args, const Attrs &) {
     return args.out.dtype() == DataType::kFloat32 ? Support::Yes()
@@ -51,4 +51,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

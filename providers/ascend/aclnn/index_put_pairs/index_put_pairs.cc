@@ -89,7 +89,11 @@ public:
   bool capture_safe() const override { return false; }
 };
 
-void register_index_put_pairs(sdk::Registry &registry) {
+struct ascend_aclnn_index_put_pairs final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_index_put_pairs::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.index_put_pairs:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -110,4 +114,4 @@ void register_index_put_pairs(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_index_put_pairs)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_index_put_pairs)

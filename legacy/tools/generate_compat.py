@@ -389,7 +389,7 @@ def match_legacy_overloads(overloads, mappings, frozen_digest, *, require_comple
 def write_changed(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        path.write_bytes(text.encode("utf-8"))
 
 
 def update_header_ownership(output, headers):

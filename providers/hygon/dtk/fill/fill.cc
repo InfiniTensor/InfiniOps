@@ -27,7 +27,11 @@ private:
   cuda_style::FillSubmission<Backend, true, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true> submission_;
 };
 
-void register_fill(sdk::Registry &registry) {
+struct hygon_dtk_fill final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_fill::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.hygon.fill.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -45,4 +49,4 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fill)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_fill)

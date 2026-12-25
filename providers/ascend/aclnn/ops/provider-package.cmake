@@ -46,6 +46,6 @@ infiniops_add_implementation_tree(NAME ascend_aclnn DEVICE ascend
   INCLUDE_DIRS "${_aclnn_native}" "${_aclnn_toolkit}/include"
     "${_aclnn_toolkit}/include/aclnn" "${_aclnn_toolkit}/include/aclnnop"
   LINK_LIBRARIES ${_aclnn_libraries}
-  PRIVATE_HEADERS ../common/PinnedInputs.cmake ../common/native-source.sha256
+  PRIVATE_HEADERS reduced.h spatial/direct_convolution.h ../common/PinnedInputs.cmake ../common/native-source.sha256
     ../common/workspace_pool.h ../common/workspace_pool_pinned.h
     ../common/launch.h ../common/status.h)

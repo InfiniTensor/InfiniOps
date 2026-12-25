@@ -58,7 +58,11 @@ private:
   cuda_style::KvWriteGeometry layout_;
 };
 
-void register_cache_write(sdk::Registry &registry) {
+struct hygon_dtk_reshape_and_cache_flash final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_reshape_and_cache_flash::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.reshape_and_cache_flash.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -82,4 +86,5 @@ void register_cache_write(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::hygon::register_cache_write)
+using hygon_dtk_reshape_and_cache_flash = ::infini::ops::hygon::hygon_dtk_reshape_and_cache_flash;
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_reshape_and_cache_flash)

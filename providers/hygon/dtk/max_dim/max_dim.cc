@@ -42,7 +42,11 @@ class Plan final:public sdk::Implementation<Contract>{
   auto status=cudaPeekAtLastError();if(status!=cudaSuccess)throw std::runtime_error(cudaGetErrorString(status));
  }
 };
-void reg(sdk::Registry &registry){
+struct hygon_dtk_max_dim final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_max_dim::publish(sdk::Registry &registry) {
  const auto id=std::string("hygon.dtk.max_dim:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,
  [](const Context &ctx,const Contract::Args &a,const Contract::Attrs &attrs){
@@ -60,4 +64,4 @@ void reg(sdk::Registry &registry){
  registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_max_dim)

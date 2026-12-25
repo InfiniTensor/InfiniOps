@@ -2,9 +2,13 @@
 #include "../../../common/cuda_style/mask_indices/kernel.cuh"
 
 namespace {
-void register_mask_indices(infini::ops::sdk::Registry &registry) {
+struct metax_maca_mask_indices final {
+  static void publish(infini::ops::sdk::Registry &registry);
+};
+
+void metax_maca_mask_indices::publish(infini::ops::sdk::Registry &registry) {
   using namespace infini::ops;
   cuda_style::mask_indices::add<metax_training::Backend>(registry, "metax.maca");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_mask_indices)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_mask_indices)

@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/copy.h>
+#include "../../../common/copy/direct_copy.h"
 #include <infini/rt/metax/runtime_.h>
 
 #include "launch.h"
@@ -107,7 +108,11 @@ private:
   std::unique_ptr<metax::CopyExecution<Runtime, false>> execution_;
 };
 
-void register_copy(sdk::Registry &registry) {
+struct metax_native_copy final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_native_copy::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.metax.copy.0:") + Contract::hash;
   registry.add<Contract>(
       {id, Contract::hash,
@@ -132,8 +137,9 @@ void register_copy(sdk::Registry &registry) {
          }
          return Support::Yes();
        },
-       [](const Context &, const Contract::Args &args, const Contract::Attrs &)
+       [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
            -> std::unique_ptr<sdk::Kernel<Contract>> {
+         if (auto direct = movement::DirectCopy::prepare(context, args)) return direct;
          const auto rows = row_layout(args);
          if (rows) return std::make_unique<CopyPlan>(args, rows);
          if (auto layout = movement::inline_copy_layout(args.input, args.out))
@@ -145,5 +151,5 @@ void register_copy(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_copy)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_native_copy)
 

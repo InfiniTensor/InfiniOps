@@ -5,6 +5,7 @@
 #include "../common/launch.h"
 
 #include <cstdint>
+#include <cstring>
 
 namespace infini::ops::ascend::aclnn {
 
@@ -27,6 +28,11 @@ public:
     }
     value_ = value;
     scalar_ = aclCreateScalar(&value_, ACL_DOUBLE);
+  }
+  void initialize_bits(double value) {
+    static_assert(sizeof(integer_) == sizeof(value));
+    std::memcpy(&integer_, &value, sizeof(value));
+    scalar_ = aclCreateScalar(&integer_, ACL_INT64);
   }
   aclScalar *get() const { return scalar_; }
 

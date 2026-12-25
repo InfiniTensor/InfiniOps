@@ -2,6 +2,13 @@
 
 同一份 InfiniLM 源码通过原构建脚本重编。调用方继续使用 DefaultConfig、Call、CanMake、Make 和算子对象。产品默认关闭此实验功能。旧接口覆盖与可替换实现的范围分别管理。当前试验涉及 NVIDIA 的归一化、融合归一化和循环状态，沐曦和海光的归一化与融合归一化，寒武纪的融合归一化及昇腾的门控激活。具体资格取决于构建配方、语义映射及实测结果。未覆盖的调用保留原配方。参见[统一选择的目标与现状](UNIFIED-SELECTION.md)。仅启用构建选项不会自动生成调优表。
 
+## InfiniLM 的显式请求
+
+启用 `INFINIOPS_LEGACY_ADDITIONS` 后，`LoadTuningCache(path)` 保留宿主显式请求自动选择的意图。
+缺失文件表示冷启动，随后初始化 Runtime 也会保持该选择。旧缓存中的实现序号跨构建不稳定，
+非空旧文件会报告提示并忽略其内容。实际选择由新 SDK 的注册表和经过校验的部署表决定。
+本入口不读写旧 JSON 决策，也不启用额外的执行缓存。
+
 ## InfiniTensor 旧接口
 
 固定 InfiniTensor 配方保留原 ABI、实现槽位和框架源码。沿用原有的生成式 Legacy 构建，
@@ -29,6 +36,18 @@ python "$tool" tune --dir "$deployment" -- ./benchmark
 python "$tool" run --dir "$deployment" -- ./application
 python "$tool" clear --dir "$deployment"
 ```
+
+也可把独立的校准程序接入启动命令，由部署方一次配置。
+`python "$tool" run --dir "$deployment" --calibrate ./benchmark -- ./application`
+先用校准程序记录当前输入，已有决策默认复用，只为新键搜索。校准失败时保留磁盘表，
+本次使用默认实现。应用仅启动一次，校准诊断写入标准错误。校准程序须自行准备输入和校验结果。
+
+默认按观测次数降序最多测 8 个键与候选组合。用 `--max-trials` 修改上限。包括发现、检查和组合复验，
+最多发起 `5 × max_trials + 6` 次独立进程。默认总预算为 60 秒，`--seconds` 可覆盖。
+两对相邻的基线与候选测量都须超过 `--min-gain` 指定的相对节省量，默认 0.02。
+超时返回 124，校验错误退出，保留原表。相同目标与模式的已缓存键默认复用，`--refresh` 可重新挑战。
+键包括精确形状和布局。未出现的旧键继续保留。不同部署用不同目录，同一目录由单个调优进程写入。
+只将能独立复位和反复执行的基准交给 `tune`。在线请求本身只执行已选中的路径。
 
 benchmark 在最后一行打印 JSON，例如 `{"result":"output-checked","elapsed_ns":31234}`。
 每次都应校验全部输出，失败时退出非零。result 取确定的校验摘要。

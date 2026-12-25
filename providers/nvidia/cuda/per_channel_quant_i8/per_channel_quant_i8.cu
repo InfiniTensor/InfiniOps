@@ -18,7 +18,11 @@ public:
   }
 };
 
-void register_per_channel_i8(sdk::Registry &registry) {
+struct nvidia_cuda_per_channel_quant_i8 final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_per_channel_quant_i8::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_PER_CHANNEL_I8_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.per_channel_quant_i8.0:") + Contract::hash;
 #else
@@ -40,4 +44,4 @@ void register_per_channel_i8(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_per_channel_i8)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_per_channel_quant_i8)

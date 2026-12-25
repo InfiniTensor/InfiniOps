@@ -67,7 +67,11 @@ private:
   std::size_t tokens_, experts_, topk_;
 };
 
-void register_topk_softmax(sdk::Registry &registry) {
+struct hygon_dtk_topk_softmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_topk_softmax::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.topk_softmax.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -84,4 +88,5 @@ void register_topk_softmax(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::hygon::register_topk_softmax)
+using hygon_dtk_topk_softmax = ::infini::ops::hygon::hygon_dtk_topk_softmax;
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_topk_softmax)

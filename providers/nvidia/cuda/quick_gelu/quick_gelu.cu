@@ -21,7 +21,11 @@ private:
   nvidia_quick_gelu::Submission submission_;
 };
 
-void register_quick_gelu(sdk::Registry &registry) {
+struct nvidia_cuda_quick_gelu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_quick_gelu::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_QUICK_GELU_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.quick_gelu.0:") + Contract::hash;
 #else
@@ -44,4 +48,4 @@ void register_quick_gelu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_quick_gelu)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_quick_gelu)

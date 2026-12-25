@@ -24,7 +24,11 @@ public:
     if (status != mcSuccess) throw std::runtime_error(mcGetErrorString(status));
   }
 };
-void register_provider(sdk::Registry &registry) {
+struct metax_maca_bool_or final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_bool_or::publish(sdk::Registry &registry) {
   const auto id = std::string("metax.maca.bool_or:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &) {
@@ -45,4 +49,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_bool_or)

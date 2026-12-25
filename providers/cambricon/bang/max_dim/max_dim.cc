@@ -29,7 +29,11 @@ public:
   }
 };
 
-void register_max_dim(sdk::Registry &registry) {
+struct cambricon_bang_max_dim final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_max_dim::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.bang.max_dim:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
       [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -52,4 +56,4 @@ void register_max_dim(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_max_dim)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_max_dim)

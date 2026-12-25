@@ -41,4 +41,9 @@ void register_legacy_fused_add_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_fused_add_rms_norm, register_legacy_fused_add_rms_norm)
+struct pilot_cambricon_fused_add_rms_norm final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_legacy_fused_add_rms_norm(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_fused_add_rms_norm)

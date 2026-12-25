@@ -23,12 +23,18 @@ ExternalProject_Add(infiniops_ascend_silu_device_build
   CMAKE_GENERATOR "Unix Makefiles"
   CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${_silu_cann}"
     -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
-  BUILD_COMMAND "${CMAKE_COMMAND}" -E env
-    "PATH=${_silu_cann}/tools/ccec_compiler/bin:$ENV{PATH}"
-    "CPLUS_INCLUDE_PATH=${_silu_includes}"
-    "${CMAKE_COMMAND}" --build <BINARY_DIR> --target infini_packed_silu
+BUILD_COMMAND "${CMAKE_COMMAND}"
+    "-Dcompiler_bin=${_silu_cann}/tools/ccec_compiler/bin" "-Dcxx_includes=${_silu_includes}"
+    "-Dbinary_dir=<BINARY_DIR>" "-Dkernel_target=infini_packed_silu"
+    -P "${CMAKE_CURRENT_LIST_DIR}/../../common/BuildDevice.cmake"
   BUILD_BYPRODUCTS "${_silu_archive}" "${_silu_launchers}/aclrtlaunch_infini_silu_bf16.h"
-  BUILD_ALWAYS TRUE INSTALL_COMMAND "")
+  INSTALL_COMMAND "")
+# CANN consumes intermediate objects at link time. Re-enter the
+# nested project only when actual device inputs change.
+ExternalProject_Add_Step(infiniops_ascend_silu_device_build device_inputs
+  DEPENDEES patch DEPENDERS configure
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/device/CMakeLists.txt"
+    "${CMAKE_CURRENT_LIST_DIR}/device/packed_silu.cpp")
 add_library(infiniops_ascend_silu_device STATIC IMPORTED)
 set_target_properties(infiniops_ascend_silu_device PROPERTIES IMPORTED_LOCATION "${_silu_archive}")
 add_dependencies(infiniops_ascend_silu_device infiniops_ascend_silu_device_build)

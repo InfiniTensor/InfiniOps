@@ -79,11 +79,15 @@ class Plan final : public sdk::Implementation<Contract> {
     if (error != cudaSuccess) throw std::runtime_error(cudaGetErrorString(error));
   }
 };
-void register_staged(sdk::Registry &registry) {
+struct nvidia_cuda_silu_and_mul_staged final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_silu_and_mul_staged::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cuda.silu_and_mul_staged.v2";
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &, const Contract::Args &, const Contract::Attrs &) { return std::make_unique<Plan>(); }, device});
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_staged)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_silu_and_mul_staged)

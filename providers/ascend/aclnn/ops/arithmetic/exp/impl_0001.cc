@@ -18,7 +18,7 @@ using Op = contracts::Exp;
 constexpr auto device = Device::Type::kAscend;
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"ascend.aclnn.exp:", device, Op::hash};
+  static std::string provider_id() { return std::string("ascend.aclnn.exp:").append(Op::hash); }
 
   static Support supports(const Context &context, const Args &args, const Attrs &) {
     int current = -1;
@@ -55,4 +55,4 @@ private:
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

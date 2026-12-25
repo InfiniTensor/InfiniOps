@@ -111,7 +111,11 @@ private:
   cambricon::GemmSubmission<true> submission_;
 };
 
-void register_gemm(sdk::Registry &registry) {
+struct cambricon_cnnl_gemm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_gemm::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.gemm.0:") + Contract::hash;
   registry.add<Contract>(
       {id, Contract::hash, supports,
@@ -122,4 +126,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_gemm)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_gemm)

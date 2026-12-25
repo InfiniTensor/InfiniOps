@@ -45,4 +45,9 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_fill, register_fill)
+struct hygon_pilot_fill final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_fill(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_fill)

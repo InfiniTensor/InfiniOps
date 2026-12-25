@@ -54,4 +54,9 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_aten_rotary_embedding, register_rotary)
+struct hygon_aten_rotary_embedding final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_rotary(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_aten_rotary_embedding)

@@ -97,7 +97,11 @@ private:
   bool int64_;
 };
 
-void register_add(sdk::Registry &registry) {
+struct cambricon_bang_add final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_add::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.add.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
@@ -113,4 +117,4 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_add)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_add)

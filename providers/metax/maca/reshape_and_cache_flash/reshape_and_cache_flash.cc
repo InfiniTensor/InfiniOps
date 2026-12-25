@@ -59,7 +59,11 @@ private:
   const cuda_style::KvWriteGeometry layout_;
 };
 
-void register_cache_write(sdk::Registry &registry) {
+struct metax_maca_reshape_and_cache_flash final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_reshape_and_cache_flash::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.metax.reshape_and_cache_flash.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -83,4 +87,5 @@ void register_cache_write(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_cache_write)
+using metax_maca_reshape_and_cache_flash = ::infini::ops::metax::metax_maca_reshape_and_cache_flash;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_reshape_and_cache_flash)

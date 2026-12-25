@@ -1,6 +1,30 @@
 # 实验性自动选型与离线测量
 
-默认产品保持固定配方。本文介绍主动使用新接口的宿主。旧接口可通过[可选的离线调优桥](LEGACY-TUNING.md)使用已验证的结果。
+## 即时调用的在线选择
+
+普通实现树内使用 `INFINIOPS_IMPLEMENTATION(CANDIDATE, Impl)` 的实现参与选择。参考
+[CUDA 向量加法](../providers/nvidia/cuda/ops/arithmetic/add/packed.cu)。
+调用方照常使用 `functional::add` 或 `functional::add_args`。显式 ID、部署选择器、固定产品目录及组合算子沿用原策略。
+已准备的 Plan 在其生命周期内保持原绑定。通过 `INFINIOPS_ONLINE=0` 在进程启动前禁用采样。
+
+- 仅允许已验证且可互换的无副作用实现。实现必须检查设备、布局、地址对齐和类型。随机、带外部状态、原地修改和有额外别名要求的实现不要声明为候选。
+- 按线程、注册表代次、契约、设备序号、张量元数据、低八位地址和属性隔离结果。每个契约最多缓存 32 项。前四次走默认实现。在设备上再用一次真实请求预热候选，避免把模块加载成本计入稳态比较。
+- 每个键顺序检查至多八个候选，最多比较其中两个符合条件的实现。事件按键独立，慢流不阻塞其他形状的选型。对每个候选按 ABBA 和 BAAB 在连续的可采样请求上比较。A 为原默认，B 为候选。
+  候选计分包含设备事件耗时和额外的流状态、契约与替换资格检查耗时，排除查询事件本身的开销。两轮都快过 2% 才有机会采用。每个请求只执行一次，执行出错直接向调用方报告。
+- CPU 使用稳态时钟。设备要求 RT 具备事件计时和捕获状态查询，且显式流未在捕获。只轮询上一笔事件，未完成时继续使用默认实现。
+  不主动同步，不回放输入。每线程最多采样 128 次，累计提交耗时达到 20 ms 后停止新增测量。该软预算不包含设备排队和全部资格检查。
+- 通过 `benchmarks/portable` 的 `check_online` 目标检查选择逻辑。无参数运行计数测试。设备测试用 `check_online <设备序号> <偶数边长> <算子名>`，边长最大 2048。分别设置 `INFINIOPS_ONLINE=0` 和 `1`，比较同一台设备上的结果。非零 `online_dispatches` 表示候选曾执行，不能证明它最终胜出。
+
+| 平台 | 算子名 | 候选适用条件 |
+| --- | --- | --- |
+| NVIDIA、沐曦、海光 | `add`、`mul`、`silu` | 稠密、同形状、满足向量地址对齐和长度约束的 FP32 张量，各实现另行检查属性 |
+| 上述三端、寒武纪、昇腾 | `fill` | 稠密、非空、正零值、InfiniRT 设备与流匹配 |
+
+`fill` 使用调用方的流提交 InfiniRT `MemsetAsync`。负零、非零和有填充的布局沿用类型化实现，执行失败直接上报。海光通过 HIP 确认流归属，并由 InfiniRT 核对活动设备。其他平台使用 InfiniRT 上下文查询。候选不保存张量地址，不创建流，不申请临时内存。
+
+## 离线选择
+
+旧接口可通过[离线调优桥](LEGACY-TUNING.md)使用已验证的结果。
 
 ## 接入一个实现
 
@@ -50,7 +74,7 @@ Linux、CMake、Ninja、Python 及固定版本 CPU InfiniRT 已安装，`RT` 指
 ```bash
 cmake -S . -B build-tune -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$RT" -DBUILD_TESTING=ON \
-  '-DINFINIOPS_PLATFORM_PACKAGES=cpu/native/add_v2;cpu/native/rms_norm' \
+  '-DINFINIOPS_PLATFORM_PACKAGES=cpu/native/add;cpu/native/rms_norm' \
   -DINFINIOPS_PUBLIC_CONTRACTS=normalization/fused_add_rms_norm
 cmake --build build-tune -j4
 ctest --test-dir build-tune -R experimental_tuning -V

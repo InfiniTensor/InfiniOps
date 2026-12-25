@@ -100,7 +100,11 @@ class Plan final : public sdk::Implementation<Contract> {
   int index_;
   void *stream_;
 };
-void reg(sdk::Registry &registry) {
+struct hygon_dtk_silu_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_silu_backward::publish(sdk::Registry &registry) {
   const std::string id = "hygon.dtk.silu_backward";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &, const Contract::Attrs &) {
@@ -109,4 +113,4 @@ void reg(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_silu_backward)

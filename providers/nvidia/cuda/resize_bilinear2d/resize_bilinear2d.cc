@@ -117,7 +117,11 @@ private:
   std::size_t count_;
 };
 
-void register_resize(sdk::Registry &registry) {
+struct nvidia_cuda_resize_bilinear2d final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_resize_bilinear2d::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_RESIZE_BILINEAR_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.upsample_bilinear2d.0:") + Contract::hash;
 #else
@@ -143,4 +147,4 @@ void register_resize(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_resize)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_resize_bilinear2d)

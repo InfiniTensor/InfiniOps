@@ -31,4 +31,9 @@ void register_cast(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_cast, register_cast)
+struct pilot_ascend_cast final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_cast(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_cast)

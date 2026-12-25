@@ -12,7 +12,7 @@ float channel_value(const Tensor &tensor, std::size_t channel) {
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::Fixed registration{"builtin.cpu.batch_norm_inference.f32", Device::Type::kCpu};
+  static std::string provider_id() { return std::string("builtin.cpu.batch_norm_inference.f32"); }
 
   static Support supports(const Context &, const Args &args, const Attrs &) {
     return args.out.dtype() == DataType::kFloat32 ? Support::Yes()
@@ -50,4 +50,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

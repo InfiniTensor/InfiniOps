@@ -26,14 +26,13 @@ void check_runtime(cnrtRet_t result, const char *operation) {
 
 Support supports(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
   using Limits = std::numeric_limits<int>;
-  if (!ctx.stream || args.input.ndim() != 1 || args.index.ndim() != 1 ||
-      args.out.ndim() != 1 || args.input.device() != ctx.device ||
+  if (!ctx.stream || args.input.device() != ctx.device ||
       args.index.device() != ctx.device || args.out.device() != ctx.device ||
       !args.input.IsContiguous() || !args.index.IsContiguous() || !args.out.IsContiguous() ||
       (args.input.dtype() != DataType::kInt32 && args.input.dtype() != DataType::kInt64 &&
        args.input.dtype() != DataType::kFloat32) ||
       args.input.numel() > Limits::max() || args.index.numel() > Limits::max() - 16384)
-    return Support::No("Cambricon Take requires contiguous one-dimensional int32/int64/float32 data");
+    return Support::No("Cambricon Take requires contiguous int32/int64/float32 data");
   int current = -1;
   if (cnrtGetDevice(&current) != cnrtSuccess || current != ctx.device.index())
     return Support::No("Cambricon Take requires its owning current device");
@@ -103,7 +102,11 @@ private:
   cnnl::Descriptor input_, index_, output_;
 };
 
-void register_take(sdk::Registry &registry) {
+struct cambricon_cnnl_take final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_take::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.take:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
@@ -112,4 +115,4 @@ void register_take(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_take)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_take)

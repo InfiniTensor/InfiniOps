@@ -1,6 +1,7 @@
 {
   "contract": "infini.foreach_addcdiv_scalar@1:TensorList.TensorList.TensorList.Scalar.inplace",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/cpu_tensor_cases.h",
     "fixture": "testing::TensorCases",
     "runner": "testing::run_cpu_tensor_cases",

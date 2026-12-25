@@ -66,7 +66,11 @@ private:
   cuda_style::RotaryGeometry geometry_;
 };
 
-void register_rotary(sdk::Registry &registry) {
+struct hygon_dtk_aten_rotary_embedding final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_rotary_embedding::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       std::string("hygon.aten.rotary_embedding:") + Contract::hash, Contract::hash,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -78,4 +82,4 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_rotary_embedding, register_rotary)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_rotary_embedding)

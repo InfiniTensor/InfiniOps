@@ -8,8 +8,12 @@ struct Backend : nvidia_training::Backend {
   static bool current(const Context &ctx) { return nvidia::owns_stream(ctx); }
 };
 
-void register_mul_integer(sdk::Registry &registry) {
+struct nvidia_cuda_mul_integer final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_mul_integer::publish(sdk::Registry &registry) {
   cuda_style::mul_integer::add<Backend>(registry, "nvidia.cuda.mul_integer");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_mul_integer)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_mul_integer)

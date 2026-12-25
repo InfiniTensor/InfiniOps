@@ -56,7 +56,11 @@ private:
   ScalarSubmission submission_;
 };
 
-void register_mul(sdk::Registry &registry) {
+struct nvidia_cuda_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_mul::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_MUL_FROZEN_PROFILE
   const std::string physical_id = "lm.native.nvidia.mul.0:";
   const auto tensor_id = physical_id + TensorContract::hash;
@@ -106,4 +110,4 @@ void register_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_mul)

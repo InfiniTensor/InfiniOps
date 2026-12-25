@@ -23,7 +23,7 @@ class PackageEvidenceTests(unittest.TestCase):
             set(inputs),
             {"launch.h", "launch_config.cc", "rms_kernel.cu", "rms_norm.cc"},
         )
-        self.assertEqual(body.count("INFINIOPS_REGISTER_PROVIDER("), 1)
+        self.assertEqual(body.count("INFINIOPS_IMPLEMENTATION(GROUP, external_nvidia_rms_norm_single)"), 1)
         self.assertIn("__global__", body)
         self.assertIn("rows<<<", body)
         self.assertIn("int launch_threads()", body)

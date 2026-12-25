@@ -1,7 +1,7 @@
 #include <infini/ops/compat/generated.h>
 
 #include "host_range_profiler.h"
-#include "../../../providers/hygon/dtk/add_v2/kernel.h"
+#include "../../../providers/hygon/dtk/add/kernel.h"
 
 namespace {
 using namespace infini::ops;
@@ -38,4 +38,9 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_add, register_add)
+struct hygon_pilot_add final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_add(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_add)

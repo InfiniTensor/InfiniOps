@@ -31,4 +31,9 @@ void register_rotary(sdk::Registry &registry) {
       registry, "RotaryEmbedding", provider_id, device, 0, compat::legacy_interface_only);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_pilot_rotary_embedding, register_rotary)
+struct metax_pilot_rotary_embedding final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_rotary(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_pilot_rotary_embedding)

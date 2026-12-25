@@ -1,5 +1,0 @@
-activation/threshold_backward/impl_0001.cc
-arithmetic/div_tensor/impl_0001.cc
-arithmetic/exp/impl_0001.cc
-arithmetic/log/impl_0001.cc
-arithmetic/sub_int64_scalar/impl_0001.cc

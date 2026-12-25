@@ -22,7 +22,11 @@ private:
   cambricon::SamplingSubmission<true> submission_;
 };
 
-void register_sampling(sdk::Registry &registry) {
+struct cambricon_bang_sampling final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_sampling::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.cambricon.top_k_top_p_sampling_from_logits.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -30,11 +34,13 @@ void register_sampling(sdk::Registry &registry) {
         constexpr auto limit = std::size_t(std::numeric_limits<std::int32_t>::max());
         if (!attrs.deterministic || args.logits.dtype() == DataType::kFloat64 ||
             !args.logits.IsContiguous() || !args.out.IsContiguous() ||
-            !args.top_k.IsContiguous() || !args.top_p.IsContiguous() ||
-            (args.indices && !args.indices->IsContiguous()) ||
+            // Host controls are gathered with their logical strides. Only
+            // device row indices use the dense device-to-host transfer.
+            (args.indices && args.indices->device().type() != Device::Type::kCpu &&
+             !args.indices->IsContiguous()) ||
             args.logits.size(0) > limit || args.logits.size(1) > limit || args.out.size(0) > limit ||
             (args.out.size(0) && !args.logits.size(0)))
-          return Support::No("Cambricon sampling requires deterministic mode, contiguous controls and bounded A16/F32 logits");
+          return Support::No("Cambricon sampling requires deterministic mode, dense logits, output and device indices and bounded A16/F32 logits");
         return Support::Yes();
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -45,4 +51,4 @@ void register_sampling(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_sampling)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_sampling)

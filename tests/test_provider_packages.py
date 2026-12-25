@@ -28,11 +28,11 @@ class ProviderPackageTests(unittest.TestCase):
             assembly = root / "assembly.cc"
             count = root / "count"
             cuda.write_text(
-                "INFINIOPS_REGISTER_PROVIDER(external_cuda_rms, descriptor)\n"
+                "INFINIOPS_IMPLEMENTATION(GROUP, external_cuda_rms)\n"
             )
             helper.write_text("int helper() {return 3;}\n")
             ASSEMBLER.assemble([cuda, helper], assembly, count)
-            self.assertEqual(count.read_text(), "1")
+            self.assertEqual(count.read_text(), "-1")
             self.assertIn(
                 "register_external_cuda_rms(registry)",
                 assembly.read_text(),
@@ -44,7 +44,7 @@ class ProviderPackageTests(unittest.TestCase):
             helper.write_text("int helper() {return 4;}\n")
             ASSEMBLER.assemble([cuda, helper], assembly, count)
             self.assertEqual([path.stat().st_mtime_ns for path in outputs], timestamps)
-            cuda.write_text("INFINIOPS_REGISTER_PROVIDER(renamed_cuda_rms, descriptor)\n")
+            cuda.write_text("INFINIOPS_IMPLEMENTATION(GROUP, renamed_cuda_rms)\n")
             ASSEMBLER.assemble([cuda, helper], assembly, count)
             self.assertIn("register_renamed_cuda_rms(registry)", assembly.read_text())
             self.assertEqual(count.stat().st_mtime_ns, timestamps[1])
@@ -53,105 +53,75 @@ class ProviderPackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             src = Path(directory) / "probe.cc"
             src.write_text(
-                "/*\nINFINIOPS_REGISTER_PROVIDER(comment, other)\n*/\n"
-                'auto s = R"tag(\nINFINIOPS_REGISTER_PROVIDER(raw, other)\n)tag";\n'
-                "#if 0\n#if VENDOR\nINFINIOPS_REGISTER_PROVIDER(inactive, other)\n#endif\n"
-                "#else\nINFINIOPS_REGISTER_PROVIDER_SET /* gap */ (\n  active, factory)\n#endif\n")
+                "/*\nINFINIOPS_IMPLEMENTATION(GROUP, comment)\n*/\n"
+                'auto s = R"tag(\nINFINIOPS_IMPLEMENTATION(GROUP, raw)\n)tag";\n'
+                "#if 0\n#if VENDOR\nINFINIOPS_IMPLEMENTATION(GROUP, inactive)\n#endif\n"
+                "#else\nINFINIOPS_IMPLEMENTATION /* gap */ (\n  GROUP, active)\n#endif\n")
             self.assertEqual(ASSEMBLER.registration(src), ("active", True))
-            src.write_text("#if VENDOR\nINFINIOPS_REGISTER_PROVIDER(ambiguous, other)\n#endif\n")
+            src.write_text("#if VENDOR\nINFINIOPS_IMPLEMENTATION(GROUP, ambiguous)\n#endif\n")
             with self.assertRaisesRegex(ValueError, "conditional provider"):
                 ASSEMBLER.registration(src)
-            src.write_text("INFINIOPS_REGISTER_PROV\\\nIDER(joined, factory)\n")
-            self.assertEqual(ASSEMBLER.registration(src), ("joined", False))
-            src.write_text("INFINIOPS_REGISTER_PROVIDER (valid, factory)\n")
-            self.assertEqual(ASSEMBLER.registration(src), ("valid", False))
+            src.write_text("INFINIOPS_IMPLEMEN\\\nTATION(GROUP, joined)\n")
+            self.assertEqual(ASSEMBLER.registration(src), ("joined", True))
+            src.write_text("INFINIOPS_IMPLEMENTATION(GROUP, valid)\n")
+            self.assertEqual(ASSEMBLER.registration(src), ("valid", True))
 
-    def test_generated_anchors_are_per_source_and_legacy_names_still_work(self):
+    def test_generated_anchors_are_per_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            files = [root / name for name in ("impl_0001.cc", "impl_0002.cc", "old.cc")]
-            for source, role in zip(files, ("PRIMARY", "VARIANT")):
-                source.write_text(f"INFINIOPS_REGISTER_IMPL_{role}(Impl)")
-            files[2].write_text("INFINIOPS_REGISTER_PROVIDER_VARIANT(old, Existing::provider)")
+            files = [root / name for name in ("scalar.cc", "vectorized.cc", "window.cc")]
+            for source, role in zip(files, ("PRIMARY", "VARIANT", "DOMAIN")):
+                source.write_text(f"INFINIOPS_IMPLEMENTATION({role}, Impl)")
             leaves = {source: ("demo", "hash", "kCpu") for source in files}
-            anchors = [(files[0], "leaf_one"), (files[1], "leaf_two")]
+            anchors = [(files[0], "leaf_one"), (files[1], "leaf_two"), (files[2], "leaf_three")]
             path = root / "generated.cc"
             ASSEMBLER.assemble(files, path, leaves=leaves, leaf_anchors=anchors)
             self.assertIn("register_leaf_one(registry,", path.read_text())
-            self.assertIn("register_old(registry,", path.read_text())
+            self.assertIn("register_leaf_three(registry,", path.read_text())
             before = path.read_bytes()
             ASSEMBLER.assemble(files[::-1], path, leaves=leaves, leaf_anchors=anchors)
             self.assertEqual(before, path.read_bytes())
-            with self.assertRaisesRegex(ValueError, "numbered implementation"):
+            with self.assertRaisesRegex(ValueError, "named implementation"):
                 ASSEMBLER.assemble(files, path, leaves=leaves)
             with self.assertRaisesRegex(ValueError, "duplicate provider"):
                 ASSEMBLER.assemble(files, path, leaves=leaves,
                                    leaf_anchors=[(f, "leaf_same") for f in files])
 
-    def test_published_leaf_keeps_registration_order_and_requires_metadata(self):
+    def test_group_and_tree_registration_are_unambiguous(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            old, leaf, added = (root / name for name in ("set.cc", "impl_0001.cc", "impl_0002.cc"))
-            old.write_text("INFINIOPS_REGISTER_PROVIDER_SET(group, register_all)")
-            leaf.write_text("INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)")
-            added.write_text("INFINIOPS_REGISTER_IMPL_VARIANT(Impl)")
-            output = root / "assembly.cc"
-            anchors = [(leaf, "leaf_existing"), (added, "leaf_new")]
-            records = {f: ("test", "digest", "kCpu") for f in (leaf, added)}
+            group, leaf = root / "group.cc", root / "leaf.cc"
+            group.write_text("INFINIOPS_IMPLEMENTATION(GROUP, views)")
+            leaf.write_text("INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)")
+            out = root / "assembly.cc"
+            metadata = {leaf: ("test", "digest", "kCpu")}
+            anchors = [(leaf, "leaf_test")]
 
             def assemble():
-                ASSEMBLER.assemble([added, old, leaf], output, leaves=records,
-                                   package_anchors=[(leaf, "existing")], leaf_anchors=anchors)
+                ASSEMBLER.assemble([group, leaf], out, leaves=metadata, leaf_anchors=anchors)
 
             assemble()
-            code = output.read_text()
-            self.assertIn('register_leaf_existing(registry, "test", "digest", Device::Type::kCpu);', code)
-            self.assertLess(code.index("register_group(registry);"), code.index("register_existing(registry);"))
-            self.assertLess(code.index("register_existing(registry);"), code.index("register_leaf_new(registry,"))
-            old.write_text("INFINIOPS_REGISTER_PROVIDER(existing, descriptor)")
+            code = out.read_text()
+            self.assertIn('register_leaf_test(registry, "test", "digest", Device::Type::kCpu);', code)
+            self.assertLess(code.index("register_views(registry);"), code.index("register_leaf_test(registry,"))
+            group.write_text("INFINIOPS_IMPLEMENTATION(GROUP, leaf_test)")
             with self.assertRaisesRegex(ValueError, "duplicate provider"):
                 assemble()
-            old.write_text("INFINIOPS_REGISTER_PROVIDER(group, descriptor)")
-            del records[leaf]
+            group.write_text("INFINIOPS_IMPLEMENTATION(GROUP, views)")
+            del metadata[leaf]
             with self.assertRaisesRegex(ValueError, "metadata"):
                 assemble()
-            leaf.write_text("INFINIOPS_REGISTER_IMPL_VARIANT(Impl)")
-            with self.assertRaisesRegex(ValueError, "preserved package anchor"):
-                assemble()
 
-    def test_package_registration_ownership_and_collisions(self):
+    def test_only_typed_registration_markers_are_accepted(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            first, second = root / "one.cc", root / "two.cc"
-            out, count = root / "assembly.cc", root / "count"
-            first.write_text("INFINIOPS_REGISTER_PROVIDER_SET(alpha, ::ns::install)")
-            second.write_text("INFINIOPS_REGISTER_PROVIDER_SET(extra, install_extra)")
-            ASSEMBLER.assemble([first, second], out, count)
-            before = out.read_bytes()
-            first.write_text("INFINIOPS_REGISTER_PACKAGE(::ns::install)")
-
-            def assemble(*owners):
-                ASSEMBLER.assemble([first, second], out, count, package_sources=owners)
-
-            assemble((first, "alpha"), (second, "alpha"))
-            self.assertEqual(out.read_bytes(), before)
-            self.assertEqual(count.read_text(), "-1")
-            with self.assertRaisesRegex(ValueError, "one package owner"):
-                assemble()
-            with self.assertRaisesRegex(ValueError, "one package owner"):
-                assemble((first, "alpha"), (first, "beta"))
-            with self.assertRaisesRegex(ValueError, "invalid package anchor"):
-                assemble((first, "bad-id"))
-            with self.assertRaisesRegex(ValueError, "duplicate provider"):
-                assemble((first, "extra"))
-            second.write_text("INFINIOPS_REGISTER_PACKAGE(install)")
-            with self.assertRaisesRegex(ValueError, "duplicate provider"):
-                assemble((first, "alpha"), (second, "alpha"))
-            assemble((first, "alpha"), (second, "beta"))
-            self.assertIn("register_beta(registry);", out.read_text())
-            second.write_text("INFINIOPS_REGISTER_PACKAGE(extra, install)")
-            with self.assertRaisesRegex(ValueError, "package callback"):
-                assemble((first, "alpha"), (second, "beta"))
+            source = Path(directory) / "bad.cc"
+            for marker in ("INFINIOPS_REGISTER_PROVIDER(old, factory)", "INFINIOPS_REGISTER_PACKAGE(install)",
+                           "INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)", "INFINIOPS_REGISTER_PROVIDER_SET(old, callback)",
+                           "INFINIOPS_IMPLEMENTATION(GROUP, bad-id)", "INFINIOPS_IMPLEMENTATION(GROUP)",
+                           "INFINIOPS_IMPLEMENTATION(PRIMARY, explicit_id, Impl)"):
+                with self.subTest(marker=marker), self.assertRaises(ValueError):
+                    source.write_text(marker)
+                    ASSEMBLER._anchor(source)
 
     def test_sibling_directories_attach_one_named_package(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -161,18 +131,15 @@ class ProviderPackageTests(unittest.TestCase):
             (package / "provider-package.cmake").write_text(
                 'include_guard(GLOBAL)\n'
                 f'infiniops_add_provider_package(NAME shared ROOT "{package.as_posix()}" SOURCES one.cc two.cc)\n')
-            (package / "one.cc").write_text("INFINIOPS_REGISTER_PROVIDER(one, factory)\n")
-            (package / "two.cc").write_text("INFINIOPS_REGISTER_PACKAGE(install)\n")
+            (package / "one.cc").write_text("INFINIOPS_IMPLEMENTATION(GROUP, one)\n")
+            (package / "two.cc").write_text("INFINIOPS_IMPLEMENTATION(GROUP, shared)\n")
             (root / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 3.18)\nproject(Siblings LANGUAGES CXX)\n"
                 "add_library(InfiniOps::infiniops INTERFACE IMPORTED)\n"
                 "add_library(InfiniOps::ProviderSDK INTERFACE IMPORTED)\n"
                 f'include("{(ROOT / "cmake/ProviderPackages.cmake").as_posix()}")\n'
                 f'set(InfiniOps_PROVIDER_ASSEMBLER "{(ROOT / "tools/assemble_providers.py").as_posix()}")\n'
-                "add_subdirectory(app)\nadd_subdirectory(check)\n"
-                "get_target_property(defs infiniops_package_shared COMPILE_DEFINITIONS)\n"
-                "if(NOT INFINIOPS_PACKAGE_ANCHOR=register_shared IN_LIST defs)\n"
-                "  message(FATAL_ERROR \"Package entry does not match assembly\")\nendif()\n")
+                "add_subdirectory(app)\nadd_subdirectory(check)\n")
             alias = root / "old"
             alias.mkdir()
             (alias / "provider-package.alias").write_text("../pkg\n")
@@ -192,23 +159,18 @@ class ProviderPackageTests(unittest.TestCase):
                 self.assertEqual(assembly.count("register_one(registry);"), 1)
                 self.assertEqual(assembly.count("register_shared(registry);"), 1)
 
-    def test_migrated_source_selection_and_anchor(self):
+    def test_tree_selection_creates_per_source_entries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             native = root / "native"
             shutil.copytree(ROOT / "providers/cpu/native/ops", native / "ops")
-            alias = native / "external"
-            alias.mkdir()
-            (alias / "provider-package.alias").write_text("../avg_pool2d\n")
-            # Both old roots resolve to ops/, but each consumer gets its
-            # original object only. A third consumer selects both units via the tree.
             (root / "probe.cc").touch()
             index = root / "index.json"
             index.write_text(json.dumps({"contracts": [
                 {"path": "spatial/" + name, "key": name, "sha256": "hash-" + name}
                 for name in ("avg_pool2d", "max_pool2d")]}))
             (root / "CMakeLists.txt").write_text(
-                "cmake_minimum_required(VERSION 3.18)\nproject(Migrated LANGUAGES CXX)\n"
+                "cmake_minimum_required(VERSION 3.18)\nproject(Selected LANGUAGES CXX)\n"
                 "add_library(InfiniOps::infiniops INTERFACE IMPORTED)\n"
                 "add_library(InfiniOps::ProviderSDK INTERFACE IMPORTED)\n"
                 f'include("{(ROOT / "cmake/ProviderPackages.cmake").as_posix()}")\n'
@@ -216,23 +178,13 @@ class ProviderPackageTests(unittest.TestCase):
                 f'set(InfiniOps_CONTRACT_INDEX "{index.as_posix()}")\n'
                 'set(InfiniOps_PUBLIC_CONTRACTS spatial/avg_pool2d spatial/max_pool2d)\n'
                 'set(INFINIOPS_FILES_cpu_native spatial/avg_pool2d/impl_0001.cc spatial/max_pool2d/impl_0001.cc)\n'
-                'foreach(pkg avg_pool2d max_pool2d ops external)\n  add_executable(check_${pkg} probe.cc)\n'
-                f'  infiniops_attach_provider(TARGET check_${{pkg}} ROOT "{native.as_posix()}/${{pkg}}")\n'
-                'endforeach()\n'
-                'get_property(automatic TARGET infiniops_package_cpu_native_avg_pool2d PROPERTY INFINIOPS_SOURCE_DEVICE SET)\n'
-                'if(automatic)\n  message(FATAL_ERROR "Unexpected tuning discovery for migrated provider")\nendif()\n')
+                'add_executable(check_ops probe.cc)\n'
+                f'infiniops_attach_provider(TARGET check_ops ROOT "{native.as_posix()}/ops")\n')
             build = root / "build"
             self.command(self.configure_command(root, build))
-            for selected in ("avg_pool2d", "max_pool2d", "ops", "external"):
-                code = (build / f"check_{selected}-provider-assembly.cc").read_text()
-                for name in ("avg_pool2d", "max_pool2d"):
-                    expected = int(selected in (name, "ops") or (selected == "external" and name == "avg_pool2d"))
-                    self.assertEqual(code.count(f"register_cpu_native_{name}(registry);"), expected)
-                    self.assertEqual(code.count(f'register_leaf_cpu_native_{name}(registry, "{name}", '
-                                                f'"hash-{name}", Device::Type::kCpu);'), expected)
-            helper = root / "probe.cc"
-            with self.assertRaisesRegex(ValueError, "preserved package anchor"):
-                ASSEMBLER.assemble([helper], root / "assembly.cc", package_anchors=[(helper, "old")])
+            code = (build / "check_ops-provider-assembly.cc").read_text()
+            for name in ("avg_pool2d", "max_pool2d"):
+                self.assertEqual(code.count(f'(registry, "{name}", "hash-{name}", Device::Type::kCpu);'), 1)
 
     def test_device_policy_overrides_historical_default_in_either_order(self):
         spec = importlib.util.spec_from_file_location("compiler", ROOT / "tools/generate_contracts.py")
@@ -337,7 +289,7 @@ class ProviderPackageTests(unittest.TestCase):
                 "suites/arithmetic/add.json",
                 "suites/linear_algebra/gemm.json",
                 "suites/movement/copy.json",
-                "providers/cpu/native/add_v2/add_v2.cc",
+                "providers/cpu/native/add/add.cc",
                 "providers/cpu/native/probe/providers/optional.cc",
                 "external/contracts/nested/probe.json",
                 "external/suites/nested/probe.json",
@@ -348,7 +300,7 @@ class ProviderPackageTests(unittest.TestCase):
                 path.touch()
             shutil.copyfile(ROOT / "providers/cpu/ProviderSources.cmake",
                             root / "providers/cpu/ProviderSources.cmake")
-            entry = "providers/cpu/native/add_v2/provider-package.cmake"
+            entry = "providers/cpu/native/add/provider-package.cmake"
             shutil.copyfile(ROOT / entry, root / entry)
             profile = root / "profiles/infini_lm"
             profile.mkdir(parents=True)
@@ -381,17 +333,17 @@ class ProviderPackageTests(unittest.TestCase):
 
             self.command(command + ["-DINFINIOPS_ENABLE_LM_COMPAT=OFF"])
             assert_selection(defaults)
-            self.assertEqual(Path((build / "providers.txt").read_text()).name, "add_v2.cc")
+            self.assertEqual(Path((build / "providers.txt").read_text()).name, "add.cc")
             self.command(command + [
                 f"-DINFINIOPS_PACKAGE_PATHS={root / 'external'};{root / 'providers/cpu/native/probe'}",
             ])
             selected = (build / "providers.txt").read_text().split(";")
-            self.assertCountEqual([Path(path).name for path in selected], ["add_v2.cc", "optional.cc"])
+            self.assertCountEqual([Path(path).name for path in selected], ["add.cc", "optional.cc"])
             self.command(command + ["-DINFINIOPS_PUBLIC_CONTRACTS=linear_algebra/gemm"])
             assert_selection(defaults | {"gemm.json"})
             self.command(command + ["-DINFINIOPS_CONTRACT_PROFILES=infini_lm"])
             assert_selection(defaults | {"gemm.json", "copy.json"})
-            self.assertEqual(Path((build / "providers.txt").read_text()).name, "add_v2.cc")
+            self.assertEqual(Path((build / "providers.txt").read_text()).name, "add.cc")
             self.command(command + ["-DINFINIOPS_ENABLE_LM_COMPAT=ON"])
             assert_selection(defaults | {"gemm.json", "copy.json"})
             self.command(command + ["-DINFINIOPS_CONTRACT_PROFILES="])
@@ -433,11 +385,11 @@ class ProviderPackageTests(unittest.TestCase):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.touch()
             cpu = root / "providers/cpu"
-            native = cpu / "native/add_v2"
+            native = cpu / "native/add"
             native.mkdir(parents=True)
-            for name in ("ProviderSources.cmake", "native/add_v2/provider-package.cmake"):
+            for name in ("ProviderSources.cmake", "native/add/provider-package.cmake"):
                 shutil.copyfile(ROOT / "providers/cpu" / name, cpu / name)
-            (native / "add_v2.cc").touch()
+            (native / "add.cc").touch()
             (root / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 3.18)\nproject(CpuAdd LANGUAGES CXX)\n"
                 "add_library(infiniops_build_settings INTERFACE)\n"
@@ -659,7 +611,7 @@ class ProviderPackageTests(unittest.TestCase):
                 package = root / name
                 package.mkdir()
                 (package / "provider.cc").write_text(
-                    f"INFINIOPS_REGISTER_PROVIDER(probe_{name}, descriptor)\n"
+                    f"INFINIOPS_IMPLEMENTATION(GROUP, probe_{name})\n"
                 )
                 runtime_option = f" CUDA_RUNTIME {runtime}" if runtime else ""
                 link_option = ""

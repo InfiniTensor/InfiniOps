@@ -33,7 +33,11 @@ private:
   cuda_style::RmsNormSubmission<Backend, NativePolicy> submission_;
 };
 
-void register_rms_norm(sdk::Registry &registry) {
+struct hygon_dtk_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_rms_norm::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.rms_norm.0:") + Contract::hash;
   sdk::Provider<Contract> base{
       id, Contract::hash,
@@ -74,4 +78,4 @@ void submit_rms_norm(const RmsNormNativeLayout &layout, const Context &context,
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PACKAGE(register_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_rms_norm)

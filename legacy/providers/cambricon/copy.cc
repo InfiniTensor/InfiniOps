@@ -33,4 +33,9 @@ void register_copy(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_copy, register_copy)
+struct pilot_cambricon_copy final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_copy(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_copy)

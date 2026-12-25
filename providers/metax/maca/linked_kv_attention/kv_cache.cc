@@ -44,7 +44,11 @@ private:
   float scale_;
 };
 
-void register_kv_attention(sdk::Registry &registry) {
+struct metax_maca_linked_kv_attention final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_linked_kv_attention::publish(sdk::Registry &registry) {
   const auto id = std::string("metax.flash_attention.linked.kv_cache:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -58,4 +62,4 @@ void register_kv_attention(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_linked_kv_attention, register_kv_attention)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_linked_kv_attention)

@@ -1,7 +1,11 @@
 #include "context_plan.h"
 namespace {
 using namespace embedding_workspace;
-void register_provider(sdk::Registry &registry) {
+struct ascend_aclnn_embedding_context_workspace final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_embedding_context_workspace::publish(sdk::Registry &registry) {
   registry.add<Contract>({"ascend.aclnn.embedding.context_workspace.v1", Contract::hash,
     [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
       if (ctx.device.type() != device || !ctx.stream || attrs.max_norm || !args.input.numel() ||
@@ -15,4 +19,4 @@ void register_provider(sdk::Registry &registry) {
     }, device});
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_embedding_context_workspace)

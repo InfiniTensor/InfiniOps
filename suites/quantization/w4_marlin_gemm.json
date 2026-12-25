@@ -1,4 +1,14 @@
 {
+  "contract": "infini.w4_marlin_gemm@1:MarlinV1.OptionalOperands.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases",
+    "context_setup": "testing::provide_nvidia_test_workspace"
+  },
   "generator": "w4_marlin",
-  "sha256": "5cc0d6a1a24673e144d3b7d7b8aecaefc4bd7a02937bfd187b132724dcefa2d8"
+  "sha256": "d8a46a17b87f7ec98783bb61819f49c3284fc9e096d7ce5b0708636187504e27"
 }

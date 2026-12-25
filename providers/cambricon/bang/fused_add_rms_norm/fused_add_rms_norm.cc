@@ -100,7 +100,11 @@ private:
 };
 #endif
 
-void register_fused_add_rms_norm(sdk::Registry &registry) {
+struct cambricon_bang_fused_add_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_fused_add_rms_norm::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.fused_add_rms_norm.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
@@ -123,4 +127,4 @@ void register_fused_add_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fused_add_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_fused_add_rms_norm)

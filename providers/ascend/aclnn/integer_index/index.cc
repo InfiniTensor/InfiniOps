@@ -76,7 +76,11 @@ private:
   AclTensorCache input_, values_, indices_;
 };
 
-void register_index(sdk::Registry &r) {
+struct ascend_aclnn_integer_index final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_integer_index::publish(sdk::Registry &r) {
   const auto div_id = std::string("ascend.aclnn.floor_divide_integer_scalar:") + Divide::hash;
   const auto sort_id = std::string("ascend.aclnn.stable_sort:") + Sort::hash;
   r.add<Divide>({div_id, Divide::hash,
@@ -101,4 +105,4 @@ void register_index(sdk::Registry &r) {
   r.set_default<Sort>(device, sort_id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_index)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_integer_index)

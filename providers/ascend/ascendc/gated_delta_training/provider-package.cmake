@@ -24,10 +24,10 @@ ExternalProject_Add(infiniops_ascend_gdr_device_build
   BINARY_DIR "${_gdr_build}" CMAKE_GENERATOR "Unix Makefiles"
   CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${_gdr_toolkit}"
     -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
-  BUILD_COMMAND "${CMAKE_COMMAND}" -E env
-    "PATH=${_gdr_toolkit}/tools/ccec_compiler/bin:$ENV{PATH}"
-    "CPLUS_INCLUDE_PATH=${_gdr_cxx_includes}"
-    "${CMAKE_COMMAND}" --build <BINARY_DIR> --target gated_delta_training
+BUILD_COMMAND "${CMAKE_COMMAND}"
+    "-Dcompiler_bin=${_gdr_toolkit}/tools/ccec_compiler/bin" "-Dcxx_includes=${_gdr_cxx_includes}"
+    "-Dbinary_dir=<BINARY_DIR>" "-Dkernel_target=gated_delta_training"
+    -P "${CMAKE_CURRENT_LIST_DIR}/../../common/BuildDevice.cmake"
   BUILD_BYPRODUCTS "${_gdr_archive}" ${_gdr_launchers}
   INSTALL_COMMAND "")
 # CANN consumes intermediate objects during linking. Re-enter the nested

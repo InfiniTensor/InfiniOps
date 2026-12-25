@@ -14,8 +14,12 @@ struct Backend : hygon_training::Backend {
   }
 };
 
-void register_mul_integer(sdk::Registry &registry) {
+struct hygon_dtk_mul_integer final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_mul_integer::publish(sdk::Registry &registry) {
   cuda_style::mul_integer::add<Backend>(registry, "hygon.dtk.mul_integer");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_mul_integer)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_mul_integer)

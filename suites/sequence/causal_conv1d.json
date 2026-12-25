@@ -1,4 +1,13 @@
 {
+  "contract": "infini.causal_conv1d@1:Sequence.IndexedOrSeparateState.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
   "generator": "state_pool",
-  "sha256": "f71f186903d5138c33fad98f7a809d8fc7c015391b1424337004ec3092627af9"
+  "sha256": "6b0aac9e23df3203aa95dcdb678eb371c567e0d8dea88be740c6f41641396882"
 }

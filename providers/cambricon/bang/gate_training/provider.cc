@@ -64,11 +64,15 @@ void add(sdk::Registry &r, const char *id) {
       }, device});
   r.set_default<Op>(device,id);
 }
-void register_ops(sdk::Registry &r) {
+struct cambricon_bang_gate_training final {
+  static void publish(sdk::Registry &r);
+};
+
+void cambricon_bang_gate_training::publish(sdk::Registry &r) {
   add<contracts::GeluBackward>(r,"cambricon.bang.gelu_backward");
   add<contracts::SigmoidBackward>(r,"cambricon.bang.sigmoid_backward");
   add<contracts::Softplus>(r,"cambricon.bang.softplus");
   add<contracts::SoftplusBackward>(r,"cambricon.bang.softplus_backward");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_ops)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_gate_training)

@@ -1,6 +1,7 @@
 {
   "contract": "infini.top_k_top_p_sampling_from_logits@1:Logits.HostControls.RuntimeRng.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/tensor_cases.h",
     "fixture": "testing::TensorCases",
     "runner": "testing::run_nvidia_tensor_cases",
@@ -304,5 +305,8 @@
       },
       "indices": null
     }
+  ],
+  "session_cases": [
+    {"name": "storage_float64", "attributes": {"top_k_first": false}, "invocation": {"seed": -123, "offset": 17}, "logits": {"values": [1.0, 3.0, -2.0, 0.0, 5.0, 4.0, 2.0, 1.0], "shape": [2, 4], "dtype": "float64"}, "top_k": {"values": [1, 1], "shape": [2], "dtype": "int32", "placement": "host"}, "top_p": {"values": [0.75, 1], "shape": [2], "dtype": "float32", "placement": "host"}, "out": {"values": [-7, -7, -7], "shape": [2], "dtype": "int32", "expected": [1, 0, -7]}, "indices": null}
   ]
 }

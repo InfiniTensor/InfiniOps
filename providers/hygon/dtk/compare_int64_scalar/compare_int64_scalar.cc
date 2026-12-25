@@ -19,7 +19,11 @@ class Plan final:public sdk::Implementation<Contract>{public:
   kernel<<<blocks,256,0,static_cast<cudaStream_t>(ctx.stream)>>>(static_cast<const std::int64_t*>(a.input.data()),static_cast<bool*>(const_cast<void*>(a.out.data())),n,attrs.threshold,attrs.less_than);
   auto status=cudaPeekAtLastError();if(status!=cudaSuccess)throw std::runtime_error(cudaGetErrorString(status));
  }};
-void reg(sdk::Registry &registry){
+struct hygon_dtk_compare_int64_scalar final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_compare_int64_scalar::publish(sdk::Registry &registry) {
  const auto id=std::string("hygon.dtk.compare_int64_scalar:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){
   int current=-1;
@@ -32,4 +36,4 @@ void reg(sdk::Registry &registry){
  registry.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_compare_int64_scalar)

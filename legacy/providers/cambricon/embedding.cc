@@ -55,4 +55,9 @@ void register_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_embedding, register_embedding)
+struct pilot_cambricon_embedding final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_embedding(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_embedding)

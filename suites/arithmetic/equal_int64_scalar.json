@@ -35,5 +35,6 @@
     }
   ],
   "contract": "infini.equal_int64_scalar@1:Tensor.Scalar.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor"
 }

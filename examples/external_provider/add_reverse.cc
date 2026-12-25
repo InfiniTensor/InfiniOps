@@ -53,4 +53,9 @@ sdk::Provider<contracts::Add> reverse_provider() {
           Device::Type::kCpu};
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER(external_cpu_add_reverse, reverse_provider)
+struct external_cpu_add_reverse final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    registry.add(reverse_provider());
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, external_cpu_add_reverse)

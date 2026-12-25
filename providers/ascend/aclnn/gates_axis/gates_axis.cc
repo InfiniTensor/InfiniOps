@@ -1,3 +1,4 @@
+#include "../../../common/copy/strided_unary.h"
 #include <infini/ops/contracts/sigmoid.h>
 #include <infini/ops/contracts/sigmoid_backward.h>
 #include <infini/ops/contracts/softplus.h>
@@ -125,7 +126,12 @@ template<class C> void add_plan(sdk::Registry &r, std::string id) {
     }, device});
   r.set_default<C>(device, id);
 }
-void register_plans(sdk::Registry &r) {
+struct ascend_aclnn_gates_axis final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_gates_axis::publish(sdk::Registry &r) {
+  movement::register_strided<Sigmoid, Plan<Sigmoid>>(r, device, "ascend.aclnn.views.");
   add_plan<Sigmoid>(r, "ascend.aclnn.sigmoid:");
   add_plan<SigmoidBackward>(r, "ascend.aclnn.sigmoid_backward:");
   add_plan<Softplus>(r, "ascend.aclnn.softplus:");
@@ -134,4 +140,4 @@ void register_plans(sdk::Registry &r) {
   add_plan<FlipAxis>(r, "ascend.aclnn.flip_axis:");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_plans)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_gates_axis)

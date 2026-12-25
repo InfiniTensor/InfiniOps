@@ -5,6 +5,7 @@
 #include "../../common/stream_binding.h"
 #include "../../common/lazy_ascendc.h"
 #include "packed_rope_pin.h"
+#include "general91.h"
 
 #include <algorithm>
 #include <limits>
@@ -17,7 +18,7 @@ using ascend::aclnn::check;
 constexpr auto device = Device::Type::kAscend;
 constexpr std::size_t width = 128; // Fixed vector width in checked_rope.cpp.
 
-Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+Support supports_packed(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
   if (!ascend::cann91::Binding::current(ctx).owner)
     return Support::No("AscendC RoPE requires an active 910B2C context and explicit stream");
   if (!a.key || !attrs.is_neox || attrs.inverse || attrs.rope_dim_offset || attrs.head_size != width ||
@@ -36,6 +37,13 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   if (reinterpret_cast<std::uintptr_t>(a.positions.data()) % alignof(int64_t))
     return Support::No("AscendC RoPE requires aligned int64 positions");
   return Support::Yes();
+}
+
+Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+  if (!ascend::cann91::Binding::current(ctx).owner)
+    return Support::No("Ascend RoPE requires an active context and explicit stream");
+  if (supports_packed(ctx, a, attrs)) return Support::Yes();
+  return ascend::rope::supports(a);
 }
 
 class Plan final : public sdk::Implementation<Contract> {
@@ -60,6 +68,7 @@ class Plan final : public sdk::Implementation<Contract> {
     binding_.validate(ctx);
     const auto stream = static_cast<aclrtStream>(ctx.stream);
     const auto rows = a.positions.numel();
+    if (!rows) return;
     const auto table_rows = a.cos_sin_cache.size(0);
     // Device positions can change between calls. Validate the live indices before
     // any in-place update. Host-position calls use the existing metadata provider.
@@ -72,7 +81,10 @@ class Plan final : public sdk::Implementation<Contract> {
       if (index < 0 || std::size_t(index) >= table_rows)
         throw std::invalid_argument("AscendC RoPE position outside packed cache");
 
-    submit(ctx, a, launch_);
+    if (supports_packed(ctx, a, attrs))
+      submit(ctx, a, launch_);
+    else
+      ascend::rope::Rotation(stream).execute(a, attrs);
   }
 
  private:
@@ -90,7 +102,11 @@ class Plan final : public sdk::Implementation<Contract> {
   }
 };
 
-void register_rotary(sdk::Registry &registry) {
+struct ascend_ascendc_rope final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_ascendc_rope::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.ascend.cann91.bf16_neox:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &ctx, const Contract::Args &, const Contract::Attrs &) {
@@ -100,4 +116,4 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_ascendc_rope, register_rotary)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_rope)

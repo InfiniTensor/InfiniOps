@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <limits>
+#include <sstream>
 #include <type_traits>
 #include <variant>
 
@@ -130,8 +131,16 @@ void check_tensor_case(const TensorCase &entry, const std::vector<Element> &actu
       const float value = to_float(actual[i]);
       matches = std::isfinite(value) && std::abs(value - entry.expected[i]) <= entry.absolute_tolerance;
     }
-    if (!matches)
-      throw std::runtime_error("independent tensor-case golden mismatch");
+    if (!matches) {
+      std::ostringstream reason;
+      reason.precision(17);
+      reason << "independent tensor-case golden mismatch at element " << i;
+      if constexpr (std::is_same_v<Element, double>)
+        reason << " actual=" << actual[i] << " expected=" << entry.double_expected[i];
+      else if constexpr (!std::is_integral_v<Element>)
+        reason << " actual=" << to_float(actual[i]) << " expected=" << entry.expected[i];
+      throw std::runtime_error(reason.str());
+    }
   }
 }
 } // namespace infini::ops::testing

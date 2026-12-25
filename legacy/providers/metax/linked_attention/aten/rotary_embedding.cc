@@ -66,4 +66,9 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_linked_aten_alternate_rotary, register_rotary)
+struct metax_linked_aten_alternate_rotary final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_rotary(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_linked_aten_alternate_rotary)

@@ -37,11 +37,16 @@ struct Backend : hygon_training::Backend {
     return Support::Yes();
   }
 };
-void register_delta(sdk::Registry &r) {
+struct hygon_dtk_gated_delta_rule final {
+  static void publish(sdk::Registry &r);
+};
+
+void hygon_dtk_gated_delta_rule::publish(sdk::Registry &r) {
   gd::add<gd::Forward, Backend>(r, "hygon.dtk.gated_delta_rule");
   gd::add<gd::Backward, Backend>(r, "hygon.dtk.gated_delta_rule_backward");
 }
 } // namespace
 } // namespace infini::ops::dtk_delta
 
-INFINIOPS_REGISTER_PACKAGE(infini::ops::dtk_delta::register_delta)
+using hygon_dtk_gated_delta_rule = infini::ops::dtk_delta::hygon_dtk_gated_delta_rule;
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_gated_delta_rule)

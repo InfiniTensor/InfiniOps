@@ -70,15 +70,15 @@ struct Sequences {
   bool uniform = true;
 
   Sequences(const int32_t *prefixes, std::size_t count, int64_t bound,
-            std::optional<std::size_t> packed_rows) {
+            std::optional<std::size_t> packed_rows, bool empty_allowed = false) {
     if (prefixes[0] != 0 || prefixes[count] < 0 ||
         (packed_rows && std::size_t(prefixes[count]) != *packed_rows))
       throw std::invalid_argument("CANN attention received invalid cumulative endpoints");
     lengths.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {
       const auto length = int64_t(prefixes[i + 1]) - prefixes[i];
-      if (length <= 0 || length > bound)
-        throw std::invalid_argument("CANN BSH attention requires positive lengths within the declared bounds");
+      if (length < 0 || (!empty_allowed && !length) || length > bound)
+        throw std::invalid_argument("invalid CANN BSH sequence length");
       longest = std::max(longest, length);
       lengths.push_back(length);
       uniform = uniform && length == lengths.front();
@@ -93,7 +93,11 @@ struct Sequences {
   }
 
   AclLengths descriptor() const {
-    AclLengths result(aclCreateIntArray(lengths.data(), lengths.size()), aclDestroyIntArray);
+    // CANN needs a positive length. Empty packed KV sequences get a
+    // synthetic zero key and value in the padded scratch buffer.
+    auto physical = lengths;
+    for (auto &length : physical) if (!length) length = 1;
+    AclLengths result(aclCreateIntArray(physical.data(), physical.size()), aclDestroyIntArray);
     if (!result)
       throw std::runtime_error("CANN attention could not describe sequence lengths");
     return result;
@@ -155,6 +159,11 @@ void reformat(aclrtStream stream, scratch::DeviceScratch::Lease &arena,
   for (std::size_t i = 0; i < sequences.lengths.size(); ++i) {
     const auto rows = std::size_t(sequences.lengths[i]);
     const auto padded_offset = i * padded_stride;
+    if (!rows) {
+      check(aclrtMemsetAsync(dst+padded_offset, padded_stride, 0, padded_stride, stream),
+            "initialize empty attention sequence");
+      continue;
+    }
     const auto *input = src + (to_padded ? compact_offset : padded_offset);
     auto *output = dst + (to_padded ? padded_offset : compact_offset);
     // aclrtMemcpyAsync requires 64-byte aligned device addresses.
@@ -230,12 +239,12 @@ void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tens
   check(ck_status, "copy KV prefix lengths");
   const Sequences q_sequences(prefixes.data(), batch, max_q, q.size(0));
   const Sequences kv_sequences(prefixes.data() + prefix_count, batch, max_k,
-                               pages ? std::nullopt : std::optional<std::size_t>(k.size(0)));
+                               pages ? std::nullopt : std::optional<std::size_t>(k.size(0)), !pages);
 #if defined(INFINIOPS_ASCEND_VARLEN_CANN91_PREVIEW) && INFINIOPS_ASCEND_VARLEN_CANN91_PREVIEW
   // A right-aligned causal window may leave entire leading rows masked.
   if (causal) {
     for (std::size_t i = 0; i < batch; ++i) {
-      if (q_sequences.lengths[i] > kv_sequences.lengths[i])
+      if (kv_sequences.lengths[i] && q_sequences.lengths[i] > kv_sequences.lengths[i])
         throw std::invalid_argument("BSH attention cannot guarantee zero fully masked rows");
     }
   }
@@ -302,6 +311,12 @@ void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tens
   check(aclnnFusedInferAttentionScoreV3(attention_workspace, bytes, executor, stream),
         "execute CANN BSH attention");
   reformat(stream, arena, q_sequences, q_row_bytes, q_row_bytes, out, packed_out, const_cast<void *>(out.data()), false);
+  if (!pages) for (std::size_t i = 0; i < batch; ++i) {
+    if (kv_sequences.lengths[i]) continue;
+    const auto bytes = std::size_t(q_sequences.lengths[i]) * q_row_bytes;
+    auto *row = static_cast<char *>(const_cast<void *>(out.data())) + prefixes[i] * q_row_bytes;
+    check(aclrtMemsetAsync(row, bytes, 0, bytes, stream), "zero empty attention output");
+  }
   arena.finish();
 }
 
@@ -325,7 +340,11 @@ public:
   }
 };
 
-void register_varlen_attention(sdk::Registry &registry) {
+struct ascend_aclnn_flash_attn_varlen_bsh final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_flash_attn_varlen_bsh::publish(sdk::Registry &registry) {
   const auto id = std::string(provider_id) + ":" + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -355,5 +374,5 @@ void register_varlen_attention(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::ascend::bsh
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_flash_attn_varlen_bsh,
-                               ::infini::ops::ascend::bsh::register_varlen_attention)
+using ascend_aclnn_flash_attn_varlen_bsh = ::infini::ops::ascend::bsh::ascend_aclnn_flash_attn_varlen_bsh;
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_flash_attn_varlen_bsh)

@@ -175,7 +175,7 @@ function(infiniops_prepare_lm_compat)
     "${PROJECT_SOURCE_DIR}/legacy/tools/generate_native_registration.py"
     --manifest "${_package}/source-manifest.json"
     --compatibility-root "${_compatibility_root}"
-    --output "${_registration}" --devices ${_devices}
+    --output "${_registration}" --devices ${_devices} ${_lm_linear_args}
     --add-adapter-audit "${_add_adapter}/add-execution-audit.json"
     --rms-adapter-audit "${_rms_adapter}/rms-execution-audit.json"
     --fused-rms "${_fused_rms_enabled}"
@@ -239,6 +239,10 @@ function(infiniops_attach_lm_compat target)
       PROPERTIES LANGUAGE CUDA)
     include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/NvidiaProviders.cmake")
     infiniops_attach_fixed_lm_nvidia(${target} "${_package}")
+  elseif(INFINIOPS_LM_NVIDIA_LINEAR)
+    target_link_libraries(${target} PRIVATE CUDA::cudart CUDA::cublas CUDA::cublasLt CUDA::cuda_driver)
+    target_compile_definitions(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CUDA>:WITH_NVIDIA=1>")
+    set_target_properties(${target} PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
   endif()
   infiniops_install_headers("${INFINIOPS_LM_COMPAT_INCLUDE}")
   install(DIRECTORY "${_package}/LICENSES/"

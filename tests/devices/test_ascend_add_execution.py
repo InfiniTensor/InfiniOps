@@ -6,10 +6,10 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-HOST = ROOT / "tests/devices/ascend_add_v2/host"
+HOST = ROOT / "tests/devices/ascend_add/host"
 
 
-@unittest.skipUnless((ROOT / "providers/ascend/aclnn/add_v2").is_dir(), "providers/ascend/aclnn/add_v2 omitted from source tree")
+@unittest.skipUnless((ROOT / "providers/ascend/aclnn/add").is_dir(), "providers/ascend/aclnn/add omitted from source tree")
 class AscendAddExecutionTest(unittest.TestCase):
     def test_real_submission_storage(self):
         compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
@@ -17,9 +17,9 @@ class AscendAddExecutionTest(unittest.TestCase):
             self.skipTest("CXX, g++, and clang++ are unavailable")
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp)
-            for directory in ("common", "add_v2", "infini/ops", "aclnnop", "acl"):
+            for directory in ("common", "add", "infini/ops", "aclnnop", "acl"):
                 (path / directory).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / "providers/ascend/aclnn/add_v2/submission.h", path / "add_v2/submission.h")
+            shutil.copyfile(ROOT / "providers/ascend/aclnn/add/submission.h", path / "add/submission.h")
             shutil.copyfile(ROOT / "providers/ascend/aclnn/common/status.h", path / "common/status.h")
             (path / "acl/acl.h").write_text("#pragma once\n#define ACL_SUCCESS 0\n")
             (path / "infini/ops/runtime.h").write_text("#pragma once\nnamespace infini::ops::ascend::aclnn { struct Tensor { int dtype() const {return 0;} }; }\n")
@@ -37,7 +37,7 @@ inline int aclnnAddGetWorkspaceSize(aclTensor *,aclTensor *,aclScalar *,aclTenso
 inline int aclnnAdd(void *,std::uint64_t,aclOpExecutor *,aclrtStream) {return 0;}
 """)
             (path / "test.cc").write_text("""
-#include "add_v2/submission.h"
+#include "add/submission.h"
 #include <type_traits>
 using namespace infini::ops::ascend::aclnn;
 struct Workspace {void *buf=nullptr;};
@@ -70,11 +70,11 @@ int main() {
             self.skipTest("CXX, g++, and clang++ are unavailable")
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp)
-            (path / "add_v2").mkdir()
+            (path / "add").mkdir()
             (path / "common").mkdir()
-            shutil.copyfile(ROOT / "providers/ascend/aclnn/add_v2/execution.h", path / "add_v2/execution.h")
+            shutil.copyfile(ROOT / "providers/ascend/aclnn/add/execution.h", path / "add/execution.h")
             shutil.copyfile(ROOT / "providers/ascend/aclnn/common/descriptor_binding.h", path / "common/descriptor_binding.h")
-            shutil.copyfile(HOST / "submission.h", path / "add_v2/submission.h")
+            shutil.copyfile(HOST / "submission.h", path / "add/submission.h")
             shutil.copyfile(HOST / "test_execution.cc", path / "test_execution.cc")
             executable = path / ("test.exe" if os.name == "nt" else "test")
             compile_result = subprocess.run(

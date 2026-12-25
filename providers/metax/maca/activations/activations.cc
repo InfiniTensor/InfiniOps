@@ -59,7 +59,11 @@ void add_activation(sdk::Registry &registry, const char *physical_id) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_activations(sdk::Registry &registry) {
+struct metax_maca_activations final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_activations::publish(sdk::Registry &registry) {
   add_activation<contracts::Gelu, cuda_style::GeluSubmission<Backend, true>>(
       registry, "pilot.metax.gelu.0");
   add_activation<contracts::Relu, cuda_style::PreparedReluSubmission<Backend>>(
@@ -69,4 +73,4 @@ void register_activations(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_activations)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_activations)

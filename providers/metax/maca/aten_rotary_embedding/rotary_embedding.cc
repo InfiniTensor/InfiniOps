@@ -133,11 +133,16 @@ template <Device::Type DeviceType> void add_route(sdk::Registry &registry, const
     registry.set_default<Contract>(DeviceType, id);
 }
 
-void register_rotary(sdk::Registry &registry) {
+struct metax_maca_aten_rotary_embedding final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_aten_rotary_embedding::publish(sdk::Registry &registry) {
   add_route<Device::Type::kCpu>(registry, "cpu.aten.rotary_embedding");
   add_route<Device::Type::kMetax>(registry, "metax.aten.rotary_embedding");
 }
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_rotary)
+using metax_maca_aten_rotary_embedding = ::infini::ops::metax::metax_maca_aten_rotary_embedding;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_aten_rotary_embedding)

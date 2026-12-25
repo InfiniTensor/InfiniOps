@@ -12,7 +12,7 @@ using Op = contracts::SoftmaxBackward;
 constexpr auto device = Device::Type::kCambricon;
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"cambricon.cnnl.softmax_backward:", device, Op::hash};
+  static std::string provider_id() { return std::string("cambricon.cnnl.softmax_backward:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     if (ctx.device.type() != device || !ctx.stream || a.grad_output.device() != ctx.device ||
@@ -59,4 +59,4 @@ private:
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

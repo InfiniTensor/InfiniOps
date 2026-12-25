@@ -26,7 +26,11 @@ private:
   nvidia::GemmSubmission submission_;
 };
 
-void register_gemm(sdk::Registry &registry) {
+struct nvidia_cublas_gemm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cublas_gemm::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_GEMM_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.gemm.0:") + Contract::hash;
 #else
@@ -66,4 +70,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_gemm)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cublas_gemm)

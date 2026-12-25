@@ -19,7 +19,7 @@ def generate(tools, suite, output):
         fields += [dimensions(tensor["shape"]) for tensor in (source, target)]
         fields += [dimensions(tensor.get("strides", [])) for tensor in (source, target)]
         lines.append("run_case(context, testing::UnaryCase{" + ", ".join(fields) + "});")
-    output.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    output.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 if __name__ == "__main__":

@@ -72,11 +72,15 @@ class Plan final : public sdk::Implementation<Contract> {
     auto status=mcGetLastError(); if(status!=mcSuccess) throw std::runtime_error(mcGetErrorString(status));
   }
 };
-void register_provider(sdk::Registry &registry) {
+struct metax_maca_max_pool2d_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_max_pool2d_backward::publish(sdk::Registry &registry) {
   const std::string id="metax.maca.max_pool2d_backward";
   registry.add<Contract>({id,Contract::hash,supports,
     [](const Context &ctx,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>(ctx);},Device::Type::kMetax});
   registry.set_default<Contract>(Device::Type::kMetax,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_max_pool2d_backward)

@@ -1,20 +1,61 @@
 {
   "contract": "infini.embedding@1:Indices.Table.out",
-  "component": {"header": "infini/ops/testing/embedding_suite.h", "fixture": "testing::BinaryCase", "runner": "testing::run_embedding_case", "device": "cpu"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/embedding_suite.h",
+    "fixture": "testing::BinaryCase",
+    "runner": "testing::run_embedding_case",
+    "device": "cpu"
+  },
   "cases": [
     {
       "name": "repeated_indices_and_forward_padding_row",
-      "input": {"values": [2, 0, 2, 1], "shape": [2, 2]},
-      "weight": {"values": [3, 4, 5, 6, 7, 8], "shape": [3, 2]},
-      "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [7, 8, 3, 4, 7, 8, 5, 6, -37], "shape": [2, 2, 2]},
-      "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}
+      "input": {
+        "values": [2, 0, 2, 1],
+        "shape": [2, 2],
+        "dtype": "int32"
+      },
+      "weight": {
+        "values": [3, 4, 5, 6, 7, 8],
+        "shape": [3, 2],
+        "expected": [3, 4, 5, 6, 7, 8]
+      },
+      "out": {
+        "values": [-37, -37, -37, -37, -37, -37, -37, -37, -37],
+        "expected": [7, 8, 3, 4, 7, 8, 5, 6, -37],
+        "shape": [2, 2, 2]
+      },
+      "attributes": {
+        "padding_idx": -1,
+        "scale_grad_by_freq": true,
+        "sparse": true
+      }
     },
     {
       "name": "empty_index_batch_preserves_storage",
-      "input": {"values": [7], "shape": [0]},
-      "weight": {"values": [3, 4], "shape": [1, 2]},
-      "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
+      "input": {
+        "values": [7],
+        "shape": [0],
+        "dtype": "int32"
+      },
+      "weight": {
+        "values": [3, 4],
+        "shape": [1, 2],
+        "expected": [3, 4]
+      },
+      "out": {
+        "values": [-37],
+        "expected": [-37],
+        "shape": [0, 2]
+      },
       "attributes": {}
     }
+  ],
+  "session_cases": [
+    {"name": "storage_int64", "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "int64", "storage": "integer"}, "weight": {"values": [3, 4, 5, 6, 7, 8], "shape": [3, 2], "expected": [3, 4, 5, 6, 7, 8]}, "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [7, 8, 3, 4, 7, 8, 5, 6, -37], "shape": [2, 2, 2]}, "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}},
+    {"name": "storage_uint64", "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "uint64", "storage": "integer"}, "weight": {"values": [3, 4, 5, 6, 7, 8], "shape": [3, 2], "expected": [3, 4, 5, 6, 7, 8]}, "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [7, 8, 3, 4, 7, 8, 5, 6, -37], "shape": [2, 2, 2]}, "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}},
+    {"name": "dtype_float32_to_float16_repeated_indices_and_forward_padding_row", "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "int32"}, "weight": {"values": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "shape": [3, 2], "expected": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "dtype": "float16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [7.0, 8.0, 3.0, 4.0, 7.0, 8.0, 5.0, 6.0, -37.0], "shape": [2, 2, 2], "dtype": "float16"}, "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}},
+    {"name": "dtype_float32_to_bfloat16_repeated_indices_and_forward_padding_row", "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "int32"}, "weight": {"values": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "shape": [3, 2], "expected": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "dtype": "bfloat16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [7.0, 8.0, 3.0, 4.0, 7.0, 8.0, 5.0, 6.0, -37.0], "shape": [2, 2, 2], "dtype": "bfloat16"}, "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}},
+    {"name": "dtype_int32_to_uint32_repeated_indices_and_forward_padding_row", "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "uint32", "storage": "integer"}, "weight": {"values": [3, 4, 5, 6, 7, 8], "shape": [3, 2], "expected": [3, 4, 5, 6, 7, 8]}, "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [7, 8, 3, 4, 7, 8, 5, 6, -37], "shape": [2, 2, 2]}, "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}}
   ]
 }

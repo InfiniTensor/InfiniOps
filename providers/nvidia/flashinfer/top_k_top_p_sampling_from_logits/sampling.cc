@@ -49,7 +49,11 @@ private:
   nvidia_flashinfer::Submission submission_;
 };
 
-void register_sampling(sdk::Registry &registry) {
+struct nvidia_flashinfer_sampling final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_flashinfer_sampling::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_SAMPLING_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.top_k_top_p_sampling_from_logits.16:") + Contract::hash;
 #else
@@ -68,4 +72,4 @@ void register_sampling(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(nvidia_flashinfer_sampling, register_sampling)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_flashinfer_sampling)

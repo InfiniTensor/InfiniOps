@@ -1,6 +1,7 @@
 {
   "contract": "infini.fill@1:Scalar.out",
-  "component": {"header": "infini/ops/testing/cpu_tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_cpu_tensor_cases", "device": "cpu", "format": "tensor_cases"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/cpu_tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_cpu_tensor_cases", "device": "cpu", "format": "tensor_cases"},
   "cases": [
     {
       "name": "scalar_fill_preserves_padding",
@@ -52,5 +53,15 @@
       "out": {"dtype": "float64", "values": [-37], "expected": [16777217], "shape": [1], "atol": 0},
       "attributes": {"value": 16777217}
     }
+  ],
+  "session_cases": [
+    {"attributes": {"value": 5}, "out": {"dtype": "int16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [5, 5, 5, 5], "storage": "integer"}, "name": "storage_int16"},
+    {"attributes": {"value": 5}, "out": {"dtype": "uint16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [5, 5, 5, 5], "storage": "integer"}, "name": "storage_uint16"},
+    {"attributes": {"value": 5}, "out": {"dtype": "uint64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [5, 5, 5, 5], "storage": "integer"}, "name": "storage_uint64"},
+    {"attributes": {"value": 5}, "out": {"dtype": "uint8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [5, 5, 5, 5], "storage": "integer"}, "name": "storage_uint8"},
+    {"name": "dense_clear", "out": {"values": [-3, 9, 0.25, 1], "expected": [0, 0, 0, 0], "shape": [2, 2]}, "attributes": {"value": 0.0}},
+    {"name": "dtype_float32_to_float16_rank_zero_scalar_output", "out": {"values": [-37.0], "expected": [5.0], "shape": [], "dtype": "float16"}, "attributes": {"value": 5}},
+    {"name": "dtype_float32_to_bfloat16_rank_zero_scalar_output", "out": {"values": [-37.0], "expected": [5.0], "shape": [], "dtype": "bfloat16"}, "attributes": {"value": 5}},
+    {"name": "dtype_int32_to_uint32_signed_i32_maximum_is_representable", "out": {"dtype": "uint32", "storage": "integer", "values": [0], "expected": [2147483647], "shape": [1]}, "attributes": {"value": 2147483647}}
   ]
 }

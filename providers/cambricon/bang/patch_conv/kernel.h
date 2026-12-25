@@ -10,3 +10,12 @@ inline constexpr int max_taps = 128;
 struct DepthwiseShape { int rows, channels, width, outputs, taps, padding; };
 void depthwise(const void *, const void *, void *, DepthwiseShape, cnrtQueue_t);
 }
+
+namespace infini::ops::cambricon {
+struct SpatialLayout {
+  long long x[5], w[5], y[5], bias;
+  int extent[3], filter[3], output[3], stride[3], padding[3], dilation[3];
+  int rank, count, channels, inputs, groups, plane, taps;
+};
+void spatial(const void *, const void *, const void *, void *, SpatialLayout, int, cnrtQueue_t);
+}

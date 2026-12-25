@@ -46,7 +46,11 @@ class CastPlan final : public sdk::Implementation<Contract> {
   const bool dense_input_, dense_output_;
 };
 
-void register_cast(sdk::Registry &registry) {
+struct cpu_native_cast final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_cast::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_CAST_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.cast.0:") + Contract::hash;
 #else
@@ -71,4 +75,4 @@ void register_cast(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_cast)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_cast)

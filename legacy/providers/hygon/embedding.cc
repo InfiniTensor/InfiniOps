@@ -47,4 +47,9 @@ void register_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_embedding, register_embedding)
+struct hygon_pilot_embedding final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_embedding(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_embedding)

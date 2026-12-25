@@ -20,7 +20,7 @@ class FaultFixtureTests(unittest.TestCase):
         for mode in ("control", "wrong_result", "nan", "input_mutation"):
             mutated = adversarial.faulty_provider(source, mode)
             self.assertIn('"verification.bad.add"', mutated)
-            self.assertIn("INFINIOPS_REGISTER_PROVIDER(verification_bad_add,", mutated)
+            self.assertIn("INFINIOPS_IMPLEMENTATION(GROUP, verification_bad_add)", mutated)
         self.assertEqual(before, path.read_bytes())
         self.assertIn("quiet_NaN", adversarial.faulty_provider(source, "nan"))
         self.assertIn(

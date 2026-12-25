@@ -128,7 +128,7 @@ def resize_case(name, shape, output_hw, corners, dtype="float32", input_strides=
             "out": tensor([-11.] * len(expected), shape[:2] + output_hw, dtype, expected)}
 
 
-def build_suites():
+def build_cases():
     conv = [convolution_case("grouped_1d_dilated_f16", [2, 4, 7], [6, 2, 3], [2], [1], [2], 2, "float16"),
             convolution_case("grouped_2d_strided_and_output_holes", [1, 4, 3, 4], [4, 2, 2, 2], [1, 2], [1, 0], [1, 1], 2,
                              "float32", input_strides=[64, 16, 4, 1], output_strides=[64, 16, 3, 1]),
@@ -147,12 +147,4 @@ def build_suites():
               resize_case("corner_output_one", [1, 1, 3, 2], [1, 1], True),
               resize_case("half_pixel_output_one", [1, 1, 3, 2], [1, 1], False),
               resize_case("single_input_pixel", [1, 2, 1, 1], [3, 4], False)]
-    suites = {}
-    for name, overload, cases in [("convolution", "GroupedSpatial.CrossCorrelation.out", conv),
-                                  ("pad_constant", "Floating.NonnegativePads.out", pads),
-                                  ("resize_bilinear2d", "NCHW.ExplicitOutput.out", resize)]:
-        component = {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases",
-                     "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"}
-        suite = {"contract": "infini." + name + "@1:" + overload, "component": component, "cases": cases}
-        suites[name] = suite
-    return suites
+    return {"convolution": conv, "pad_constant": pads, "resize_bilinear2d": resize}

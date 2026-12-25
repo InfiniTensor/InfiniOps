@@ -55,5 +55,9 @@
     }
   ],
   "contract": "infini.where_tensor@1:Tensor.out",
-  "external_driver": "cuda_style.tensor"
+  "component": {"format": "tensor_cases"},
+  "external_driver": "cuda_style.tensor",
+  "session_cases": [
+    {"attributes": {}, "input": {"dtype": "int64", "shape": [3], "values": [1, 4, -3], "storage": "integer"}, "mask": {"dtype": "bool", "shape": [3], "values": [1, 0, 1]}, "name": "storage_int64", "other": {"dtype": "int64", "shape": [3], "values": [1, -2, 4], "storage": "integer"}, "out": {"dtype": "int64", "expected": [1, -2, -3], "shape": [3], "values": [0, 0, 0], "storage": "integer"}}
+  ]
 }

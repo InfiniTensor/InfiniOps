@@ -71,7 +71,11 @@ private:
   const std::size_t bytes_;
 };
 
-void register_dense(sdk::Registry &registry) {
+struct nvidia_cutlass_moe_fused_dense final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cutlass_moe_fused_dense::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_MOE_FUSED_DENSE_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.moe_fused_dense.0:") + Contract::hash;
 #else
@@ -89,4 +93,4 @@ void register_dense(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_dense)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cutlass_moe_fused_dense)

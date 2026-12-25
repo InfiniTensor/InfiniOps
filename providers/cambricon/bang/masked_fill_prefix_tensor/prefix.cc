@@ -36,7 +36,11 @@ class Plan final : public sdk::Implementation<Contract> {
   }
 };
 
-void register_provider(sdk::Registry& registry) {
+struct cambricon_bang_masked_fill_prefix_tensor final {
+  static void publish(sdk::Registry& registry);
+};
+
+void cambricon_bang_masked_fill_prefix_tensor::publish(sdk::Registry& registry) {
   const auto id = std::string("pilot.cambricon.masked_fill_prefix_tensor.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -55,4 +59,4 @@ void register_provider(sdk::Registry& registry) {
 }
 }  // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_masked_fill_prefix_tensor)

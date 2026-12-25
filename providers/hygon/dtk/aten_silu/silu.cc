@@ -8,7 +8,11 @@ using namespace infini::ops;
 using namespace infini::ops::hygon::linked_torch;
 using Contract = contracts::Silu;
 
-void register_silu(sdk::Registry &registry) {
+struct hygon_dtk_aten_silu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_silu::publish(sdk::Registry &registry) {
   add_unary<Contract>(registry, "hygon.aten.silu",
     [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
       return qualify_floating(args.input.dtype());
@@ -19,4 +23,4 @@ void register_silu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_silu, register_silu)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_silu)

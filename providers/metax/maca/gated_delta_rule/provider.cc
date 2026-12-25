@@ -23,7 +23,11 @@ struct Backend {
     return Support::Yes();
   }
 };
-void register_delta(sdk::Registry &r) {
+struct metax_maca_gated_delta_rule final {
+  static void publish(sdk::Registry &r);
+};
+
+void metax_maca_gated_delta_rule::publish(sdk::Registry &r) {
   gd::add<gd::Forward, Backend>(r, "metax.maca.gated_delta_rule");
   gd::add<gd::Backward, Backend>(r, "metax.maca.gated_delta_rule_backward");
   r.set_default<gd::Forward>(Backend::device, "metax.maca.gated_delta_rule");
@@ -32,4 +36,5 @@ void register_delta(sdk::Registry &r) {
 } // namespace
 } // namespace infini::ops::metax_delta
 
-INFINIOPS_REGISTER_PACKAGE(infini::ops::metax_delta::register_delta)
+using metax_maca_gated_delta_rule = infini::ops::metax_delta::metax_maca_gated_delta_rule;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_gated_delta_rule)

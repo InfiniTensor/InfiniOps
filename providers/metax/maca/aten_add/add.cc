@@ -83,11 +83,16 @@ template <Device::Type DeviceType> void add_route(sdk::Registry &registry, const
       DeviceType});
 }
 
-void register_add(sdk::Registry &registry) {
+struct metax_maca_aten_add final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_aten_add::publish(sdk::Registry &registry) {
   add_route<Device::Type::kCpu>(registry, "cpu.aten.add");
   add_route<Device::Type::kMetax>(registry, "metax.aten.add");
 }
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_add)
+using metax_maca_aten_add = ::infini::ops::metax::metax_maca_aten_add;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_aten_add)

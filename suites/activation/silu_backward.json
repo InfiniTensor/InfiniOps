@@ -1,5 +1,6 @@
 {
   "contract": "infini.silu_backward@1:Tensor.Tensor.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {
@@ -9,5 +10,9 @@
       "grad_input": {"shape": [1], "dtype": "float32", "values": [-37], "expected": [1]},
       "attributes": {}
     }
+  ],
+  "session_cases": [
+    {"name": "dtype_float32_to_float16_gradient_at_zero", "grad_output": {"shape": [1], "dtype": "float16", "values": [2.0]}, "input": {"shape": [1], "dtype": "float16", "values": [0.0]}, "grad_input": {"shape": [1], "dtype": "float16", "values": [-37.0], "expected": [1.0]}, "attributes": {}},
+    {"name": "dtype_float32_to_bfloat16_gradient_at_zero", "grad_output": {"shape": [1], "dtype": "bfloat16", "values": [2.0]}, "input": {"shape": [1], "dtype": "bfloat16", "values": [0.0]}, "grad_input": {"shape": [1], "dtype": "bfloat16", "values": [-37.0], "expected": [1.0]}, "attributes": {}}
   ]
 }

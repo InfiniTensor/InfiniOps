@@ -11,6 +11,7 @@ set_target_properties(infiniops_cambricon_cat_kernel PROPERTIES LINKER_LANGUAGE 
 infiniops_add_provider_package(
     NAME cambricon_bang_cat ROOT "${CMAKE_CURRENT_LIST_DIR}"
     REQUIRES_CONTRACTS movement/cat SOURCES cat.cc LANGUAGES CXX
+    PRIVATE_HEADERS ../../../common/copy/contiguous_cat.h ../../../common/copy/transfer.h
     LINK_LIBRARIES infiniops_cambricon_cat_kernel InfiniRT::BackendRuntime)
 set_property(TARGET infiniops_package_cambricon_bang_cat APPEND PROPERTY
   INFINIOPS_PROVIDER_SOURCES "${CMAKE_CURRENT_LIST_DIR}/kernel.mlu")

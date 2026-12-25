@@ -1,6 +1,7 @@
 {
   "contract": "infini.reshape_and_cache_flash@2:Tokens.IndependentWidths.InplaceCache",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/tensor_cases.h",
     "fixture": "testing::TensorCases",
     "runner": "testing::run_nvidia_tensor_cases",
@@ -255,5 +256,8 @@
         }
       }
     }
+  ],
+  "session_cases": [
+    {"name": "storage_float32", "attributes": {}, "key": {"shape": [3, 1, 64], "dtype": "float32", "values": {"count": 192, "fill": 0.0, "updates": [[0, 2.0], [64, 3.0], [191, 5.0]]}}, "value": {"shape": [3, 1, 32], "dtype": "float32", "values": {"count": 96, "fill": 0.0, "updates": [[0, 7.0], [32, 8.0], [95, 9.0]]}}, "slot_mapping": {"shape": [3], "dtype": "int64", "values": [1, -1, 0]}, "key_cache": {"shape": [2, 1, 1, 64], "dtype": "float32", "values": {"count": 128, "fill": 0.0, "updates": []}, "expected": {"count": 128, "fill": 0.0, "updates": [[63, 5.0], [64, 2.0]]}}, "value_cache": {"shape": [2, 1, 1, 32], "dtype": "float32", "values": {"count": 64, "fill": 0.0, "updates": []}, "expected": {"count": 64, "fill": 0.0, "updates": [[31, 9.0], [32, 7.0]]}}}
   ]
 }

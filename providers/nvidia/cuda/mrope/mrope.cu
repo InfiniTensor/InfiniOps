@@ -23,7 +23,11 @@ public:
   }
 };
 
-void register_mrope(sdk::Registry &registry) {
+struct nvidia_cuda_mrope final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_mrope::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_MROPE_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.mrope.0:") + Contract::hash;
 #else
@@ -51,4 +55,4 @@ void register_mrope(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_mrope)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_mrope)

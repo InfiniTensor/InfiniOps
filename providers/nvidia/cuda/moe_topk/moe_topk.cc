@@ -75,10 +75,14 @@ void register_topk(sdk::Registry &registry, const char *name) {
 #endif
 }
 
-void register_moe_topk(sdk::Registry &registry) {
+struct nvidia_cuda_moe_topk final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_moe_topk::publish(sdk::Registry &registry) {
   register_topk<SoftmaxContract>(registry, "topk_softmax");
   register_topk<SigmoidContract>(registry, "topk_sigmoid");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_moe_topk)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_moe_topk)

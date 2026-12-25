@@ -153,7 +153,11 @@ template <class Contract> void register_activation(sdk::Registry &registry, cons
   registry.set_default<Contract>(device, id);
 }
 
-void register_activations(sdk::Registry &registry) {
+struct cambricon_bang_activations final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_activations::publish(sdk::Registry &registry) {
   register_activation<contracts::Gelu>(registry, "pilot.cambricon.gelu.0");
   register_activation<contracts::Relu>(registry, "pilot.cambricon.relu.0");
   register_activation<contracts::Sigmoid>(registry, "pilot.cambricon.sigmoid.0");
@@ -161,4 +165,4 @@ void register_activations(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_activations)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_activations)

@@ -55,4 +55,9 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_argmax, register_argmax)
+struct hygon_pilot_argmax final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_argmax(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_argmax)

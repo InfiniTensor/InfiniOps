@@ -23,6 +23,7 @@ infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_COPY_PINNED_OPS}/src" "$
 infiniops_ascend_aclnn_libraries(_copy_libraries "${_copy_toolkit}")
 infiniops_add_provider_package(NAME ascend_aclnn_copy ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS movement/copy
+  PRIVATE_HEADERS ../../../common/copy/direct_copy.h ../../../common/copy/transfer.h
   LANGUAGES CXX SOURCES copy.cc
   INCLUDE_DIRS "${_copy_native}" "${_copy_toolkit}/include"
     "${_copy_toolkit}/include/aclnn" "${_copy_toolkit}/include/aclnnop"

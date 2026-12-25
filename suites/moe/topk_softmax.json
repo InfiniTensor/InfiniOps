@@ -1,6 +1,7 @@
 {
   "contract": "infini.topk_softmax@1:Logits.OptionalBias.OptionalPadding.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/tensor_cases.h",
     "fixture": "testing::TensorCases",
     "runner": "testing::run_nvidia_tensor_cases",

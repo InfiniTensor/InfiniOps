@@ -1,6 +1,7 @@
 {
   "contract": "infini.ple_paged_ngram_ids@1:Tokens.History.Vocab.out",
-  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
   "cases": [
     {
       "name": "stop_at_eos",
@@ -11,6 +12,19 @@
       "vocab_sizes": {"shape": [2], "dtype": "int64", "values": [10, 11]},
       "vocab_offsets": {"shape": [2], "dtype": "int64", "values": [0, 10]},
       "out": {"shape": [2, 2], "dtype": "int64", "values": [-5, -5, -5, -5], "expected": [2, 12, 7, 17]},
+      "attributes": {"sequence": 2, "eos_token_id": 0, "ngram_size": 3, "heads_per_ngram": 1}
+    }
+  ],
+  "session_cases": [
+    {
+      "name": "negative_token_and_skipped_slot",
+      "ids": {"shape": [4], "dtype": "int64", "values": [-3, 2, 7, 8], "storage": "integer"},
+      "history": {"shape": [1, 2], "dtype": "int64", "values": [2, 3], "storage": "integer"},
+      "state_indices": {"shape": [2], "dtype": "int64", "values": [0, -1], "storage": "integer"},
+      "multipliers": {"shape": [3], "dtype": "int64", "values": [1, 2, 3], "storage": "integer"},
+      "vocab_sizes": {"shape": [2], "dtype": "int64", "values": [11, 0], "storage": "integer"},
+      "vocab_offsets": {"shape": [2], "dtype": "int64", "values": [100, 200], "storage": "integer"},
+      "out": {"shape": [4, 2], "dtype": "int64", "values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [106, -1, 103, -1, -37, -37, -37, -37], "storage": "integer"},
       "attributes": {"sequence": 2, "eos_token_id": 0, "ngram_size": 3, "heads_per_ngram": 1}
     }
   ]

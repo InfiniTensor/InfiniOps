@@ -2,6 +2,7 @@
 // This checks observable failure order and exception types, not timing.
 #include <infini/ops/compat/registry.h>
 #include <iostream>
+#include <new>
 #include <stdexcept>
 #include <typeinfo>
 
@@ -174,10 +175,26 @@ void fixed_legacy_route(const Context &context) {
           "registration treated a literal legacy slot like an automatic query");
   trace({});
 }
+struct PlacementRegistry {
+  alignas(sdk::Registry) unsigned char bytes[sizeof(sdk::Registry)];
+  sdk::Registry *value = nullptr;
+  ~PlacementRegistry() { reset(); }
+  void reset() {
+    if (value) {
+      value->~Registry();
+      value = nullptr;
+    }
+  }
+  sdk::Registry &create() {
+    reset();
+    value = new (bytes) sdk::Registry();
+    return *value;
+  }
+};
 } // namespace
 int main() {
   try {
-    const Context ctx(Device(Device::Type::kCpu));
+    const Context ctx{Device(Device::Type::kCpu)};
     fixed_legacy_route(ctx);
     executions = 0;
     sdk::Registry registry;
@@ -548,6 +565,32 @@ int main() {
         trace({"supports:yes", "outer supports:no", "supports:yes", "validate",
                "construct"});
       }
+    }
+    {
+      PlacementRegistry storage;
+      auto register_route = [&](bool accepted) {
+        auto &current = storage.create();
+        auto dependency = std::make_shared<int>(42);
+        auto descriptor = provider("same-id", accepted);
+        descriptor.supports = [dependency, check = descriptor.supports](const auto &c, int x, const auto &v) {
+          return check(c, x, v);
+        };
+        current.add(std::move(descriptor));
+        compat::LegacyRegistry::add_route(current, Contract::operator_name, Contract::key,
+                                          Device::Type::kCpu, 0, "same-id", true);
+        current.freeze();
+        return std::weak_ptr<int>(dependency);
+      };
+      auto observed = register_route(true);
+      compat::LegacyRegistry::policy<Contract>(*storage.value, ctx, 1, {}, 0);
+      trace({"supports:yes"});
+      storage.reset();
+      require(observed.expired(), "TLS routing memo retained provider resources");
+      register_route(false);
+      rejects<std::invalid_argument>(
+          [&] { compat::LegacyRegistry::prepare<Contract>(*storage.value, ctx, 1, {}, 0); },
+          "requested operator implementation does not support these parameters");
+      trace({"supports:no"});
     }
     std::cout
         << "PASS immediate typed legacy preparation and exact failure order\n";

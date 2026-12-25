@@ -13,7 +13,7 @@ function(infiniops_attach_infinitensor_metax_native_bridge target)
   infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_NATIVE_PINNED_OPS}"
     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cuda-native-rope.sha256" "${_rope_stage}"
     "fixed InfiniTensor MACA RoPE")
-  get_target_property(_add_stage infiniops_package_metax_maca_add_v2
+  get_target_property(_add_stage infiniops_package_metax_maca_add
     INFINIOPS_METAX_PINNED_INCLUDE_DIR)
   get_target_property(_mul_stage infiniops_package_metax_maca_mul
     INFINIOPS_METAX_PINNED_INCLUDE_DIR)

@@ -173,7 +173,11 @@ void add_foreach(sdk::Registry& registry, const std::string& id) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_foreach(sdk::Registry& registry) {
+struct nvidia_cuda_foreach_pointwise final {
+  static void publish(sdk::Registry& registry);
+};
+
+void nvidia_cuda_foreach_pointwise::publish(sdk::Registry& registry) {
   add_foreach<contracts::ForeachAdd, Operation::Add>(
       registry, "nvidia.cuda.foreach_add.f32");
   add_foreach<contracts::ForeachMulScalar, Operation::Mul>(
@@ -193,4 +197,4 @@ void register_foreach(sdk::Registry& registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_foreach)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_foreach_pointwise)

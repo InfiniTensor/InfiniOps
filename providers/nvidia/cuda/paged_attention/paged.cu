@@ -30,7 +30,11 @@ template<> void Runtime<Native::device>::write(const Context &ctx, const Write::
 }
 
 namespace {
-void register_provider(sdk::Registry &r) {
+struct nvidia_cuda_paged_attention final {
+  static void publish(sdk::Registry &r);
+};
+
+void nvidia_cuda_paged_attention::publish(sdk::Registry &r) {
   add<Write, Native::device>(r, "nvidia.cuda.paged_write");
   add<Prefill, Native::device>(r, "nvidia.cuda.paged_prefill");
   add<Decode, Native::device>(r, "nvidia.cuda.paged_decode");
@@ -38,4 +42,5 @@ void register_provider(sdk::Registry &r) {
 } // namespace
 } // namespace infini::ops::cuda_style::paged
 
-INFINIOPS_REGISTER_PACKAGE(infini::ops::cuda_style::paged::register_provider)
+using nvidia_cuda_paged_attention = infini::ops::cuda_style::paged::nvidia_cuda_paged_attention;
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_paged_attention)

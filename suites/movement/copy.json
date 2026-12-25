@@ -1,6 +1,7 @@
 {
   "contract": "infini.copy@1:Tensor.out",
-  "component": {"header": "infini/ops/testing/nvidia_unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_nvidia_unary_case", "device": "nvidia"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/nvidia_unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_nvidia_unary_case", "device": "nvidia"},
   "cases": [
     {
       "name": "broadcast_strided_input_and_padded_output",
@@ -26,5 +27,16 @@
       "out": {"values": [], "expected": [], "shape": [0]},
       "attributes": {}
     }
+  ],
+  "session_cases": [
+    {"input": {"dtype": "float64", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "float64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4]}, "name": "storage_float64"},
+    {"input": {"dtype": "int16", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "int16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int16"},
+    {"input": {"dtype": "int32", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "int32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int32"},
+    {"input": {"dtype": "int64", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "int64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int64"},
+    {"input": {"dtype": "int8", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "int8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int8"},
+    {"input": {"dtype": "uint16", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint16"},
+    {"input": {"dtype": "uint32", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint32"},
+    {"input": {"dtype": "uint64", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint64"},
+    {"input": {"dtype": "uint8", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint8"}
   ]
 }

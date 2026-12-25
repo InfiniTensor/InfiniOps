@@ -23,7 +23,11 @@ private:
   cuda_style::SigmoidSubmission<Backend> submission_;
 };
 
-void register_sigmoid(sdk::Registry &registry) {
+struct hygon_dtk_sigmoid final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_sigmoid::publish(sdk::Registry &registry) {
   hygon::add_activation<Contract, Backend>(registry, "pilot.hygon.sigmoid.0", hygon::prepare_sigmoid);
 }
 } // namespace
@@ -35,4 +39,4 @@ prepare_sigmoid(const contracts::Sigmoid::Args &args) {
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_sigmoid, register_sigmoid)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_sigmoid)

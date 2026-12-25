@@ -64,7 +64,7 @@ if(InfiniRT_WITH_METAX)
     include("${PROJECT_SOURCE_DIR}/providers/metax/${package}/provider-package.cmake")
   endfunction()
 
-  _infiniops_attach_pilot_metax(maca/add_v2 metax_maca_add_v2 INFINIOPS_METAX_ADD_PINNED_OPS)
+  _infiniops_attach_pilot_metax(maca/add metax_maca_add INFINIOPS_METAX_ADD_PINNED_OPS)
   _infiniops_attach_pilot_metax(maca/rms_norm metax_maca_rms_norm INFINIOPS_METAX_RMS_PINNED_OPS)
   _infiniops_attach_pilot_metax(native/copy metax_native_copy INFINIOPS_METAX_COPY_PINNED_OPS)
   _infiniops_attach_pilot_metax(maca/silu_and_mul metax_maca_silu_and_mul INFINIOPS_METAX_SILU_PINNED_OPS)

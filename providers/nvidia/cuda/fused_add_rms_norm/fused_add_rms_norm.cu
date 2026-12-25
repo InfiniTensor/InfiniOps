@@ -35,7 +35,11 @@ private:
   float epsilon_;
 };
 
-void register_fused_add_rms_norm(sdk::Registry &registry) {
+struct nvidia_cuda_fused_add_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_fused_add_rms_norm::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_FUSED_ADD_RMS_NORM_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.fused_add_rms_norm.0:") + Contract::hash;
 #else
@@ -63,4 +67,4 @@ void register_fused_add_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fused_add_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_fused_add_rms_norm)

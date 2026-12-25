@@ -48,7 +48,7 @@ Transpose transpose_descriptor(const std::array<int, 4> &axes) {
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"cambricon.cnnl.batch_norm_inference:", device, Op::hash};
+  static std::string provider_id() { return std::string("cambricon.cnnl.batch_norm_inference:").append(Op::hash); }
 
   static Support supports(const Context &context, const Args &args, const Attrs &attrs) {
     int active = -1;
@@ -114,4 +114,4 @@ private:
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

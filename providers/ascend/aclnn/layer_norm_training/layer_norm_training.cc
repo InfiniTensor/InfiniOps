@@ -225,7 +225,11 @@ public:
   }
 };
 #undef SUBMIT
-void reg(sdk::Registry &r){
+struct ascend_aclnn_layer_norm_training final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_layer_norm_training::publish(sdk::Registry &r) {
   const std::string f=std::string("ascend.aclnn.layer_norm_training:")+F::hash;
   const std::string b=std::string("ascend.aclnn.layer_norm_backward:")+B::hash;
   r.add<F>({f,F::hash,[](const Context &c,const F::Args &a,const F::Attrs &){return supports(c,a);},[](const Context &,const F::Args &a,const F::Attrs &){return std::make_unique<Forward>(a);},device});
@@ -233,5 +237,5 @@ void reg(sdk::Registry &r){
   r.set_default<F>(device,f);r.set_default<B>(device,b);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_layer_norm_training)
 

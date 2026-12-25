@@ -156,7 +156,11 @@ private:
   const bool capture_;
 };
 
-void register_residual_rms_norm(sdk::Registry &registry) {
+struct metax_maca_rms_norm_residual_fp32 final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_rms_norm_residual_fp32::publish(sdk::Registry &registry) {
   const std::string id = "metax.maca.rms_norm_residual_fp32";
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -166,4 +170,4 @@ void register_residual_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_residual_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_rms_norm_residual_fp32)

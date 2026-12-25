@@ -74,7 +74,11 @@ class Plan final : public sdk::Implementation<Contract> {
     if (error != cudaSuccess) throw std::runtime_error(cudaGetErrorString(error));
   }
 };
-void register_cache(sdk::Registry &registry) {
+struct nvidia_cuda_rotary_cache final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_rotary_cache::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cuda.rotary_cache";
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &, const Contract::Args &, const Contract::Attrs &) {
@@ -83,4 +87,4 @@ void register_cache(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_cache)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_rotary_cache)

@@ -107,7 +107,11 @@ void register_trig(sdk::Registry &registry, const char *id) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_provider(sdk::Registry &registry) {
+struct hygon_dtk_rotary_primitives final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_rotary_primitives::publish(sdk::Registry &registry) {
   using Contract = contracts::Arange;
   constexpr const char *range_id = "hygon.dtk.arange";
   registry.add<Contract>({range_id, Contract::hash,
@@ -122,4 +126,4 @@ void register_provider(sdk::Registry &registry) {
   register_trig<true>(registry, "hygon.dtk.cos");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_rotary_primitives)

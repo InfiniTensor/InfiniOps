@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/cast.h>
 
 #include "../execution.h"
+#include "../../common/view_copy.h"
 
 #include <cstdint>
 #include <memory>
@@ -15,6 +16,12 @@ using ascend::aclnn::bind;
 using ascend::aclnn::CastSubmission;
 constexpr auto device = Device::Type::kAscend;
 
+// Empty conversions never submit an ACLNN query or touch backing storage.
+class EmptyCast final : public sdk::Implementation<Contract> {
+public:
+  void execute(const Context &, const Args &, const Attrs &) override {}
+};
+
 class CastPlan final : public sdk::Implementation<Contract> {
 public:
   explicit CastPlan(const Contract::Args &args)
@@ -28,6 +35,41 @@ public:
 
 private:
   ascend::aclnn::DescriptorExecution<CastSubmission, false> submission_;
+};
+
+// Flatten the logical iteration order. The shared dtype adapter does not
+// expose ACL_DOUBLE, so the widening conversion owns both ACL descriptors.
+class WidenFloat final : public sdk::Implementation<Contract> {
+  ascend::AclTensorCache input_, output_;
+  std::size_t input_bytes_, total_;
+public:
+  explicit WidenFloat(const Args &a)
+      : input_({std::int64_t(a.input.numel())}, ACL_FLOAT, nullptr),
+        output_({std::int64_t(a.out.numel())}, ACL_DOUBLE, nullptr),
+        input_bytes_(a.input.IsContiguous() ? 0 : (a.input.numel() * 4 + 255) & ~std::size_t(255)),
+        total_(input_bytes_ + (a.out.IsContiguous() ? 0 : a.out.numel() * 8)) {}
+
+  std::size_t workspace_size_in_bytes() const override { return total_; }
+
+  void execute(const Context &c, const Args &a, const Attrs &) override {
+    if (total_ && (!c.workspace || c.workspace_size_in_bytes < total_))
+      throw std::invalid_argument("Ascend Cast requires device scratch for non-contiguous views");
+    auto *x = input_bytes_ ? c.workspace : const_cast<void *>(a.input.data());
+    auto *y = total_ > input_bytes_ ? static_cast<char *>(c.workspace) + input_bytes_
+                                  : const_cast<void *>(a.out.data());
+    auto *in = input_.get(x), *out = output_.get(y);
+    if (!in || !out) throw std::runtime_error("Ascend widening Cast cannot bind tensors");
+    std::uint64_t bytes = 0;
+    aclOpExecutor *executor = nullptr;
+    ascend::aclnn::check(aclnnCastGetWorkspaceSize(in, ACL_DOUBLE, out, &bytes, &executor),
+                         "Ascend widening Cast query");
+    if (!executor) throw std::runtime_error("Ascend widening Cast missing executor");
+    const auto stream = static_cast<aclrtStream>(c.stream);
+    auto &scratch = ascend::GetWorkspacePool().Ensure(stream, bytes);
+    if (input_bytes_) ascend::aclnn::transfer_view(c, a.input, x, false);
+    ascend::aclnn::check(aclnnCast(scratch.buf, bytes, executor, stream), "Ascend widening Cast");
+    if (total_ > input_bytes_) ascend::aclnn::transfer_view(c, a.out, y, true);
+  }
 };
 
 // The shared dtype adapter does not describe ACL_BOOL. Both operands were
@@ -64,13 +106,21 @@ private:
   ascend::AclTensorCache input_, output_;
 };
 
-void register_cast(sdk::Registry &registry) {
+struct ascend_aclnn_cast final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_cast::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.ascend.cast.0:") + Contract::hash;
   registry.add<Contract>(
       {id, Contract::hash,
        [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+         if (context.stream && !args.out.numel()) return Support::Yes();
          const auto from = args.input.dtype();
          const auto to = args.out.dtype();
+         if (context.stream && from == DataType::kFloat32 && to == DataType::kFloat64 &&
+             (args.out.numel() <= 4096 || (args.input.IsContiguous() && args.out.IsContiguous())))
+           return Support::Yes();
          const auto floating = [](DataType type) {
            return type == DataType::kFloat16 || type == DataType::kFloat32 ||
                   type == DataType::kBFloat16;
@@ -90,6 +140,10 @@ void register_cast(sdk::Registry &registry) {
          return Support::Yes();
        },
        [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
+         if (!args.out.numel())
+           return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<EmptyCast>());
+         if (args.out.dtype() == DataType::kFloat64)
+           return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<WidenFloat>(args));
          if (args.input.dtype() == DataType::kBool || args.out.dtype() == DataType::kBool)
            return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<BoolCastPlan>(args));
          return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<CastPlan>(args));
@@ -98,4 +152,4 @@ void register_cast(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_cast, register_cast)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_cast)

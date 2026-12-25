@@ -123,7 +123,11 @@ private:
   bool capture_qualified_ = false;
 };
 
-void register_cache(sdk::Registry &registry) {
+struct ascend_ascendc_cache final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_ascendc_cache::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_ASCEND_KV_CANN91_PREVIEW
   const std::string id = std::string("pilot.ascend.cann91.reshape_and_cache_flash.0:") + Contract::hash;
 #elif defined(INFINIOPS_ASCEND_ATB_KV)
@@ -156,4 +160,4 @@ void register_cache(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_cache)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_cache)

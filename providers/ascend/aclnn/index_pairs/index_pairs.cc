@@ -93,7 +93,11 @@ private:
 };
 #undef SUBMIT
 
-void register_index_pairs(sdk::Registry &registry) {
+struct ascend_aclnn_index_pairs final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_index_pairs::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.index_pairs:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -114,5 +118,4 @@ void register_index_pairs(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_index_pairs)
-
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_index_pairs)

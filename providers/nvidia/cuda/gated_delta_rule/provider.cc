@@ -19,11 +19,16 @@ struct Backend {
     return Support::Yes();
   }
 };
-void register_delta(sdk::Registry &r) {
+struct nvidia_cuda_gated_delta_rule final {
+  static void publish(sdk::Registry &r);
+};
+
+void nvidia_cuda_gated_delta_rule::publish(sdk::Registry &r) {
   gd::add<gd::Forward, Backend>(r, "nvidia.cuda.gated_delta_rule");
   gd::add<gd::Backward, Backend>(r, "nvidia.cuda.gated_delta_rule_backward");
 }
 } // namespace
 } // namespace infini::ops::cuda_delta
 
-INFINIOPS_REGISTER_PACKAGE(infini::ops::cuda_delta::register_delta)
+using nvidia_cuda_gated_delta_rule = infini::ops::cuda_delta::nvidia_cuda_gated_delta_rule;
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_gated_delta_rule)

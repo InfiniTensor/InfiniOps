@@ -177,7 +177,7 @@ struct Kernel final : sdk::Kernel<Contract>,
   }
 };
 using Plan = sdk::Plan<Contract>;
-const Context context(Device(Device::Type::kCpu));
+const Context context{Device(Device::Type::kCpu)};
 Arguments args(Stats &stats, int value = 1) {
   return {value, stats.observed, &stats};
 }

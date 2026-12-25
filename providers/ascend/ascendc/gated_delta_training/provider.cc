@@ -146,9 +146,13 @@ void add(sdk::Registry& registry,const char* id) {
      },Device::Type::kAscend});
   registry.set_default<Contract>(Device::Type::kAscend,id);
 }
-void register_delta(sdk::Registry& registry) {
+struct ascend_ascendc_gated_delta_training final {
+  static void publish(sdk::Registry& registry);
+};
+
+void ascend_ascendc_gated_delta_training::publish(sdk::Registry& registry) {
   add<Forward>(registry,"ascend.ascendc.gated_delta_rule");
   add<Backward>(registry,"ascend.ascendc.gated_delta_rule_backward");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_delta)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_gated_delta_training)

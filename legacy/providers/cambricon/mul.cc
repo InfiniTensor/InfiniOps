@@ -46,4 +46,9 @@ void register_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_mul, register_mul)
+struct pilot_cambricon_mul final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_mul(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_mul)

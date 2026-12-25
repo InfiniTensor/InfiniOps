@@ -21,7 +21,7 @@ __global__ void multiply(const float *input, float *out, std::size_t count, floa
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"metax.maca.mul_scalar", device};
+  static std::string provider_id() { return std::string("metax.maca.mul_scalar"); }
 
   static Support supports(const Context &ctx, const Args &args, const Attrs &attrs) {
     if (!metax::owns_stream(ctx) || args.input.device() != ctx.device || args.out.device() != ctx.device ||
@@ -49,4 +49,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

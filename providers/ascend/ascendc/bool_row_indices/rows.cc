@@ -39,7 +39,11 @@ private:
   bool failed_ = false;
 };
 
-void register_rows(sdk::Registry &r) {
+struct ascend_ascendc_bool_row_indices final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_ascendc_bool_row_indices::publish(sdk::Registry &r) {
   const std::string id = "ascend.ascendc.bool_row_indices.v1";
   r.add<Contract>({id, Contract::hash,
       [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &) {
@@ -55,4 +59,4 @@ void register_rows(sdk::Registry &r) {
   r.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_rows)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_bool_row_indices)

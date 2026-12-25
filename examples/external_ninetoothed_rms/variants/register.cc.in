@@ -6,4 +6,11 @@ auto describe() {
   return nine::variants::describe("@id@", "@entry@", nine::@entry@);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_VARIANT(@entry@, describe)
+struct @entry@ final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    auto provider = describe();
+    provider.device = ::infini::ops::Device::Type::kNvidia;
+    registry.add_variant(std::move(provider));
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, @entry@)

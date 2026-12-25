@@ -6,5 +6,5 @@ foreach(_operation ADD MUL RMS)
   endif()
 endforeach()
 list(APPEND _profile_platform_packages
-  metax/maca/add_v2 metax/maca/mul metax/maca/rms_norm)
+  metax/maca/add metax/maca/mul metax/maca/rms_norm)
 include("${PROJECT_SOURCE_DIR}/legacy/infini_tensor/MetaxNative.cmake")

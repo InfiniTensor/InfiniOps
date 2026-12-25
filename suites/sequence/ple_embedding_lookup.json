@@ -1,6 +1,7 @@
 {
   "contract": "infini.ple_embedding_lookup@1:Ids.TensorList.out",
-  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
   "cases": [
     {
       "name": "two_shards_and_nonlocal",

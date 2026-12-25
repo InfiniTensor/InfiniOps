@@ -48,7 +48,11 @@ private:
   nvidia_causal_conv::Layout layout_;
 };
 
-void register_causal_conv(sdk::Registry &registry) {
+struct nvidia_cuda_causal_conv1d final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_causal_conv1d::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_CAUSAL_CONV_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.causal_conv1d.0:") + Contract::hash;
 #else
@@ -69,4 +73,4 @@ void register_causal_conv(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_causal_conv)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_causal_conv1d)

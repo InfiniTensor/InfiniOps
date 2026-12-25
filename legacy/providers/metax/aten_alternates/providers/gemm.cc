@@ -48,4 +48,9 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_linked_aten_alternate_gemm, register_gemm)
+struct metax_linked_aten_alternate_gemm final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_gemm(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_linked_aten_alternate_gemm)

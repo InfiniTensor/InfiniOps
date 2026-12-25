@@ -29,10 +29,10 @@ function(_infiniops_staged_kernel name entry subdir _staged_build)
     CMAKE_GENERATOR "Unix Makefiles"
     CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${INFINIOPS_ASCEND_STAGED_SILU_CANN}"
       -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
-    BUILD_COMMAND "${CMAKE_COMMAND}" -E env
-      "PATH=${INFINIOPS_ASCEND_STAGED_SILU_CANN}/tools/ccec_compiler/bin:$ENV{PATH}"
-      "CPLUS_INCLUDE_PATH=${_staged_cxx_includes}"
-      "${CMAKE_COMMAND}" --build <BINARY_DIR> --target ${name}
+BUILD_COMMAND "${CMAKE_COMMAND}"
+      "-Dcompiler_bin=${INFINIOPS_ASCEND_STAGED_SILU_CANN}/tools/ccec_compiler/bin" "-Dcxx_includes=${_staged_cxx_includes}"
+      "-Dbinary_dir=<BINARY_DIR>" "-Dkernel_target=${name}"
+      -P "${CMAKE_CURRENT_LIST_DIR}/../../common/BuildDevice.cmake"
     BUILD_BYPRODUCTS "${_staged_archive}" ${_staged_launchers}
     INSTALL_COMMAND "")
   # CANN consumes intermediate objects during linking. Re-enter the nested

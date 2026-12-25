@@ -110,9 +110,13 @@ void add(sdk::Registry &r,const char *name) {
         },device});
     r.set_default<C>(device,id);
 }
-void register_delta(sdk::Registry &r) {
+struct cambricon_bang_gated_delta_rule final {
+  static void publish(sdk::Registry &r);
+};
+
+void cambricon_bang_gated_delta_rule::publish(sdk::Registry &r) {
     add<Forward>(r,"gated_delta_rule");
     add<Backward>(r,"gated_delta_rule_backward");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_delta)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_gated_delta_rule)

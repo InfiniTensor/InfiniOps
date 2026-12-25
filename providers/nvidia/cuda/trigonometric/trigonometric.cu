@@ -72,11 +72,15 @@ void add(sdk::Registry &registry, const std::string &id) {
   registry.set_default<Op>(device, id);
 }
 
-void register_ops(sdk::Registry &registry) {
+struct nvidia_cuda_trigonometric final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_trigonometric::publish(sdk::Registry &registry) {
   add<contracts::Cos>(registry, "nvidia.cuda.cos");
   add<contracts::Exp>(registry, "nvidia.cuda.exp");
   add<contracts::Log>(registry, "nvidia.cuda.log");
   add<contracts::Sin>(registry, "nvidia.cuda.sin");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_ops)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_trigonometric)

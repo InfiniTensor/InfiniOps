@@ -27,7 +27,7 @@ def generate(tools, suite, output):
         ]
         body.append("run_case(context, testing::BinaryCase{" + ", ".join(fields)
                     + "}, {" + ", ".join(attributes) + "});")
-    output.write_text("\n".join(body) + "\n", encoding="utf-8", newline="\n")
+    output.write_bytes(("\n".join(body) + "\n").encode("utf-8"))
 
 
 if __name__ == "__main__":

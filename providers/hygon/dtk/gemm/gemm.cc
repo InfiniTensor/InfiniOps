@@ -36,7 +36,11 @@ private:
   int owner_;
 };
 
-void register_gemm(sdk::Registry &registry) {
+struct hygon_dtk_gemm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_gemm::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.gemm.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -56,4 +60,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_gemm)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_gemm)

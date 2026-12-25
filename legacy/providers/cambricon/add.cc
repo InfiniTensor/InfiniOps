@@ -51,4 +51,9 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_add, register_add)
+struct pilot_cambricon_add final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_add(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_add)

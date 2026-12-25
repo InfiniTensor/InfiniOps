@@ -59,9 +59,13 @@ private:
   std::size_t batches_, rows_, columns_, reduction_;
 };
 
-sdk::Provider<Contract> cpu_gemm_accumulate() {
+struct cpu_native_gemm_accumulate final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_gemm_accumulate::publish(sdk::Registry &registry) {
   constexpr auto cpu = Device::Type::kCpu;
-  return {"cpu.native.gemm_accumulate.f32", Contract::hash,
+  registry.add<Contract>({"cpu.native.gemm_accumulate.f32", Contract::hash,
           [](const Context &context, const Contract::Args &, const Contract::Attrs &) {
             return context.device.type() == cpu && context.device.index() == 0 && !context.stream
                        ? Support::Yes()
@@ -70,8 +74,8 @@ sdk::Provider<Contract> cpu_gemm_accumulate() {
           [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
             return std::make_unique<CpuGemmAccumulate>(args, attrs);
           },
-          cpu};
+          cpu});
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER(cpu_native_gemm_accumulate, cpu_gemm_accumulate)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_gemm_accumulate)

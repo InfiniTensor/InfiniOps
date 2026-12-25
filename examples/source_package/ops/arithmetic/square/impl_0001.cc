@@ -26,4 +26,4 @@ private:
   }
 };
 } // namespace
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

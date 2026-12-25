@@ -60,7 +60,9 @@ inline {cls}Plan prepare_{fn}_args(const Context& ctx, const {cls}Args& args,
 }}
 inline void {fn}_args(const Context& ctx, const {cls}Args& args,
                  {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = sdk::global_registry().prepare_for<contracts::{contract}>(ctx, args, attrs, sdk::Use::Immediate, policy);
+  const auto& registry = sdk::global_registry();
+  if (registry.invoke_online<contracts::{contract}>(ctx, args, attrs, policy)) return;
+  auto plan = registry.prepare_for<contracts::{contract}>(ctx, args, attrs, sdk::Use::Immediate, policy);
   plan.call(ctx, args);
 }}
 '''
@@ -77,8 +79,7 @@ using {cls}Plan = sdk::Plan<contracts::{contract}>;
 }}
 inline void {fn}(const Context& ctx, {params},
                  {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
-  auto plan = sdk::global_registry().prepare_for<contracts::{contract}>(ctx, {{{", ".join(names)}}}, attrs, sdk::Use::Immediate, policy);
-  plan.call(ctx, {{{", ".join(names)}}});
+  {fn}_args(ctx, {{{", ".join(names)}}}, attrs, policy);
 }}
 }} // namespace infini::ops::{namespace}
 '''
@@ -476,6 +477,18 @@ def emit(spec, source_name, output):
     has_optional = any(t.get("optional", False) for t in spec["tensors"])
     has_list = any(t.get("list", False) for t in spec["tensors"])
     composite_metadata = has_optional or has_list
+    visits = []
+    for tensor in spec["tensors"]:
+        name = tensor["name"]
+        access = tensor["access"]
+        value = f"args.{name}"
+        prefix = ""
+        if tensor.get("list"):
+            prefix, value = f"for (const auto& t : {value}) ", "t"
+        elif tensor.get("optional"):
+            prefix, value = f"if ({value}) ", "*" + value
+        visits.append(f'{prefix}visit("{name}", {value}, "{access}");')
+    visit_body = "\n    ".join(visits)
     params = ", ".join(f"const {tensor_cpp_type(t)}& {t['name']}" for t in spec["tensors"])
     if compact:
         params = ", ".join(f"Tensor {name}" for name in names)
@@ -591,6 +604,9 @@ public:
     bool operator==(const Attrs& {rhs}) const {{ return {equals}; }}
   }};
   struct Args {{ {args_fields} }};
+  template<class Visitor> static void visit_tensors(const Args& args, Visitor&& visit) {{
+    {visit_body}
+  }}
   using Metadata = {metadata_type};
   static Metadata metadata(const Args& args) {{ return {{{metadata}}}; }}
   static bool matches_metadata(const Args& args, const Metadata& stored) {{

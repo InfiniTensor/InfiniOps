@@ -66,18 +66,23 @@ void submit(rt::Stream stream, char *dst, const char *src, std::size_t rows,
 
 class Plan final : public sdk::Implementation<Contract> {
   cuda_style::cat::Geometry shape_;
+  cat::Layout layout_;
 public:
   Plan(const Contract::Args &a, const Contract::Attrs &attrs)
-      : shape_(cuda_style::cat::Geometry::describe(a, attrs.dim)) {}
-  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {
-    if (!shape_.rows) return cat::execute(ctx, args, attrs, submit);
+      : shape_(cuda_style::cat::Geometry::describe(a, attrs.dim)), layout_(a, attrs) {}
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    if (!shape_.rows) return layout_.execute(static_cast<cat::rt::Stream>(ctx.stream), args, submit);
     check_launch();
     shape_.launch(static_cast<mcStream_t>(ctx.stream), args);
     check_launch();
   }
 };
 
-void register_provider(sdk::Registry &registry) {
+struct metax_maca_cat final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_cat::publish(sdk::Registry &registry) {
   const auto id = std::string("metax.maca.cat:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &, const Contract::Args &a, const Contract::Attrs &at) { return std::make_unique<Plan>(a, at); },
@@ -86,4 +91,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_cat)

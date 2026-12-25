@@ -28,7 +28,11 @@ private:
   cuda_style::EmbeddingSubmission<Backend, 256> submission_;
 };
 
-void register_embedding(sdk::Registry &registry) {
+struct hygon_dtk_embedding final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_embedding::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.embedding.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -45,4 +49,4 @@ void register_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_embedding)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_embedding)

@@ -152,6 +152,10 @@ void add(sdk::Registry &r, const char *name) {
     }, device});
   r.set_default<Contract>(device, id);
 }
-void reg(sdk::Registry &r) { add<false>(r, "ascend.aclnn.sin"); add<true>(r, "ascend.aclnn.cos"); }
+struct ascend_aclnn_trigonometric final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_trigonometric::publish(sdk::Registry &r) { add<false>(r, "ascend.aclnn.sin"); add<true>(r, "ascend.aclnn.cos"); }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_trigonometric)

@@ -29,10 +29,9 @@ __mlu_global__ void packed_staged_silu(const half *input, half *out,
     __memcpy(gate, input + row * 2 * width + col, bytes, GDRAM2NRAM);
     __memcpy(up, input + row * 2 * width + width + col, bytes, GDRAM2NRAM);
     __bang_half2float(gate_f32, gate, padded);
-    __bang_mul_scalar(sigmoid_f32, gate_f32, -1.0f, padded);
-    __bang_exp(sigmoid_f32, sigmoid_f32, padded);
-    __bang_add_scalar(sigmoid_f32, sigmoid_f32, 1.0f, padded);
-    __bang_div(sigmoid_f32, 1.0f, sigmoid_f32, padded);
+    // Version 1 uses the saturating native sigmoid. The FP32 exponential
+    // formula is a separate contract implemented by the version 2 package.
+    __bang_active_sigmoid(sigmoid_f32, gate_f32, padded);
     __bang_mul(sigmoid_f32, sigmoid_f32, gate_f32, padded);
     __bang_float2half_rn(staged, sigmoid_f32, padded);
     __bang_mul(staged, staged, up, padded);

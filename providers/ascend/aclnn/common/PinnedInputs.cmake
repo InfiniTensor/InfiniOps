@@ -95,12 +95,12 @@ function(infiniops_ascend_decode_replay package toolkit)
   endif()
   set(_common "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
   list(APPEND _headers "${_common}/workspace_pool.h" "${_common}/workspace_pool_pinned.h")
-  if(package STREQUAL "ascend_aclnn_add_v2")
+  if(package STREQUAL "ascend_aclnn_add")
     list(APPEND _headers "${_common}/first_query_guard.h" "${CMAKE_CURRENT_LIST_DIR}/execution.h"
          "${CMAKE_CURRENT_LIST_DIR}/submission.h" "${_common}/descriptor_binding.h")
   endif()
   if(INFINIOPS_ASCEND_RESIDUAL_CANN91_CAPTURE AND
-     (package STREQUAL "ascend_aclnn_rms_norm" OR package STREQUAL "ascend_aclnn_add_v2" OR
+     (package STREQUAL "ascend_aclnn_rms_norm" OR package STREQUAL "ascend_aclnn_add" OR
       (INFINIOPS_ASCEND_DYNAMIC_DECODE AND package STREQUAL "ascend_aclnn_fused_add_rms_norm")))
     if(NOT INFINIOPS_ASCEND_ACLNN_DECODE_REPLAY)
       message(FATAL_ERROR "Native residual capture requires pinned CANN 9.1 decode replay")

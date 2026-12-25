@@ -49,7 +49,11 @@ public:
   }
 };
 #undef SUBMIT
-void reg(sdk::Registry&r){const auto id=std::string("ascend.aclnn.max_dim:")+C::hash;
+struct ascend_aclnn_max_dim final {
+  static void publish(sdk::Registry&r);
+};
+
+void ascend_aclnn_max_dim::publish(sdk::Registry&r) {const auto id=std::string("ascend.aclnn.max_dim:")+C::hash;
   r.add<C>({id,C::hash,[](const Context &c,const C::Args &a,const C::Attrs &at){
     int current=-1;auto rank=a.input.ndim();
     if(c.device.type()!=device||!c.stream||!rank||a.input.dtype()!=DataType::kFloat32||
@@ -62,6 +66,4 @@ void reg(sdk::Registry&r){const auto id=std::string("ascend.aclnn.max_dim:")+C::
   r.set_default<C>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
-
-
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_max_dim)

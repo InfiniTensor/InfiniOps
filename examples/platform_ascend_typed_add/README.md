@@ -23,7 +23,7 @@ example outside a production package until that failure path is resolved.
 Configure `consumer/` with `CMAKE_PREFIX_PATH` pointing to the installed
 InfiniOps SDK and `ASCEND_TYPED_ADD_CANN` to the verified toolkit directory.
 The executable assembles this package into its own SDK registry and
-selects `example.ascend.add_v2.cann82` explicitly. The local registry
+selects `example.ascend.add.cann82` explicitly. The local registry
 infers a default when it contains a single provider. The installed SDK's
 global registry is separate and retains its own provider selection. The fixture checks
 same-plan rebinding, exact output and guards, original-stream enforcement,

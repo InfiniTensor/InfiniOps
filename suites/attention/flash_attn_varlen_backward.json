@@ -1,6 +1,7 @@
 {
   "contract": "infini.flash_attn_varlen_backward@1:Packed.NoDropout.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/tensor_cases.h",
     "fixture": "testing::TensorCases",
     "runner": "testing::run_nvidia_tensor_cases",
@@ -1023,5 +1024,8 @@
         ]
       }
     }
+  ],
+  "session_cases": [
+    {"name": "storage_float16", "q": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[0, 1.0], [64, 1.0]]}}, "k": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[1, 1.0], [65, -1.0]]}}, "v": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[0, 2.0], [64, 6.0]]}}, "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 2]}, "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 2]}, "out": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[0, 2.0], [64, 4.0]]}}, "softmax_lse": {"shape": [1, 2], "dtype": "float32", "values": [0, 0.6931471805599453]}, "grad_out": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[0, 1.0], [64, 1.0]]}}, "dq": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": -37.0, "updates": []}, "expected": {"count": 128, "fill": 0.0, "updates": [[65, -2.0]]}}, "dk": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": -37.0, "updates": []}, "expected": {"count": 128, "fill": 0.0, "updates": [[0, -1.0], [64, 1.0]]}}, "dv": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": -37.0, "updates": []}, "expected": {"count": 128, "fill": 0.0, "updates": [[0, 1.5], [64, 0.5]]}}, "attributes": {"max_seqlen_q": 2, "max_seqlen_k": 2, "softmax_scale": 1.0, "causal": true, "window_size": [-1, -1]}}
   ]
 }

@@ -180,7 +180,11 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
   return Support::Yes();
 }
 
-void register_rotary(sdk::Registry &registry) {
+struct ascend_aclnn_cann82_rotary final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_cann82_rotary::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_ASCEND_PACKED_ROPE
   const std::string id = std::string("ascend.rotary_embedding.packed_or_aclnn:") + Contract::hash;
 #else
@@ -198,4 +202,4 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_rotary)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_cann82_rotary)

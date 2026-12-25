@@ -89,7 +89,11 @@ class Plan final:public sdk::Implementation<Contract>{
   check(cudaGetLastError());
  }
 };
-void reg(sdk::Registry&r){auto id=std::string("hygon.dtk.embedding_dense_backward:")+Contract::hash;
+struct hygon_dtk_embedding_dense_backward final {
+  static void publish(sdk::Registry&r);
+};
+
+void hygon_dtk_embedding_dense_backward::publish(sdk::Registry&r) {auto id=std::string("hygon.dtk.embedding_dense_backward:")+Contract::hash;
  r.add<Contract>({id,Contract::hash,supports,[](const Context&,const Contract::Args&,const Contract::Attrs&){return std::make_unique<Plan>();},device});r.set_default<Contract>(device,id);}
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_embedding_dense_backward)

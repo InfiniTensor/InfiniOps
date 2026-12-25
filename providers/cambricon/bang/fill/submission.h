@@ -7,12 +7,13 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 
 namespace infini::ops::cambricon::fill {
 inline bool supports_dtype(DataType dtype) {
-  return dtype >= DataType::kInt8 && dtype <= DataType::kFloat32;
+  return (dtype >= DataType::kInt8 && dtype <= DataType::kFloat32) || dtype == DataType::kFloat64;
 }
 
 struct FreeBuffer {
@@ -64,6 +65,8 @@ public:
       return submit<infini::rt::Float16>(workspace, queue, device_value, host_value, out);
     case DataType::kBFloat16:
       return submit<infini::rt::BFloat16>(workspace, queue, device_value, host_value, out);
+    case DataType::kFloat64:
+      return submit_raw<double>(workspace, queue, device_value, host_value, out);
     case DataType::kFloat32:
       return submit<float>(workspace, queue, device_value, host_value, out);
     case DataType::kInt8:
@@ -96,7 +99,7 @@ public:
 private:
   bool row_layout() const {
     return Strict && !contiguous_ && shape_.size() == 2 && strides_[1] == 1 &&
-           dtype_ != DataType::kInt64 && dtype_ != DataType::kUInt64;
+           dtype_ != DataType::kInt64 && dtype_ != DataType::kUInt64 && dtype_ != DataType::kFloat64;
   }
   int layout_rank() const {
     return (Strict && contiguous_) || row_layout() ? 0 : static_cast<int>(shape_.size());
@@ -125,7 +128,11 @@ private:
     if (!device_value) {
       const cnrtDim3_t grid{static_cast<unsigned>(core_per_cluster_),
                             static_cast<unsigned>(cluster_count_), 1};
-      return FillHost64(workspace, queue, grid, static_cast<T>(host_value), out,
+      const auto scalar = static_cast<T>(host_value);
+      std::uint64_t bits;
+      static_assert(sizeof(bits) == sizeof(scalar));
+      std::memcpy(&bits, &scalar, sizeof(bits));
+      return FillHost64(workspace, queue, grid, bits, out,
                         shape_.data(), strides_.data(), elements_, layout_rank(), contiguous_);
     }
     FillRaw64Union(workspace, queue, core_per_cluster_, cluster_count_,

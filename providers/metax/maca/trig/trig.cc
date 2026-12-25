@@ -58,9 +58,13 @@ void add(sdk::Registry &registry, const char *name) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_trig(sdk::Registry &r) {
+struct metax_maca_trig final {
+  static void publish(sdk::Registry &r);
+};
+
+void metax_maca_trig::publish(sdk::Registry &r) {
   add<contracts::Cos, true>(r, "metax.maca.cos");
   add<contracts::Sin, false>(r, "metax.maca.sin");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_trig)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_trig)

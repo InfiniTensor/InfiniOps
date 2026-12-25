@@ -93,7 +93,11 @@ class Plan final : public sdk::Implementation<Contract> {
   int index_;
   void *stream_;
 };
-void register_provider(sdk::Registry &registry) {
+struct hygon_dtk_silu_and_mul_staged final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_silu_and_mul_staged::publish(sdk::Registry &registry) {
   const std::string id = "hygon.dtk.silu_and_mul_staged.v2";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &, const Contract::Attrs &) {
@@ -102,4 +106,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_silu_and_mul_staged)

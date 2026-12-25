@@ -30,7 +30,11 @@ private:
   cuda_style::RotaryGeometry geometry_;
 };
 
-void register_rotary(sdk::Registry &registry) {
+struct nvidia_cuda_rotary_embedding final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_rotary_embedding::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_ROTARY_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.rotary_embedding.0:") + Contract::hash;
 #else
@@ -53,4 +57,4 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_rotary)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_rotary_embedding)

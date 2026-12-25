@@ -28,4 +28,9 @@ void register_silu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_pilot_silu, register_silu)
+struct metax_pilot_silu final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_silu(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_pilot_silu)

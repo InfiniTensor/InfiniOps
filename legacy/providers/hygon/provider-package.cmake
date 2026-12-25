@@ -81,7 +81,7 @@ function(_infiniops_attach_pilot_hygon name pinned_source)
 endfunction()
 
 _infiniops_attach_pilot_hygon(rms_norm INFINIOPS_HYGON_RMS_PINNED_OPS)
-_infiniops_attach_pilot_hygon(add_v2 INFINIOPS_HYGON_ADD_PINNED_OPS)
+_infiniops_attach_pilot_hygon(add INFINIOPS_HYGON_ADD_PINNED_OPS)
 if(INFINIOPS_HYGON_LM_PRIMITIVES)
   target_compile_definitions(infiniops_package_hygon_pilot PRIVATE
     INFINIOPS_HYGON_LM_PRIMITIVES=1)

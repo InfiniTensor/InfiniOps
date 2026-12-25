@@ -54,4 +54,9 @@ void register_varlen(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_linked_flash_varlen, register_varlen)
+struct hygon_linked_flash_varlen final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_varlen(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_linked_flash_varlen)

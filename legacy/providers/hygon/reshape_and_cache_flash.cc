@@ -31,4 +31,9 @@ void register_cache(sdk::Registry &registry) {
       registry, "ReshapeAndCacheFlash", provider_id, device, 0, compat::legacy_interface_only);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_reshape_and_cache_flash, register_cache)
+struct hygon_pilot_reshape_and_cache_flash final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_cache(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_reshape_and_cache_flash)

@@ -1,0 +1,55 @@
+#ifdef INFINIOPS_ASCEND_KERNEL
+extern "C" __global__ __aicore__ void infini_mrope(
+    GM_ADDR q, GM_ADDR k, GM_ADDR cos_tab, GM_ADDR sin_tab, GM_ADDR pos, GM_ADDR qo, GM_ADDR ko,
+    int64_t tokens, int64_t qwidth, int64_t kwidth, int64_t positions, int64_t width, int64_t pairs,
+    int64_t t, int64_t h, int64_t w, int axes, int interleaved, int dtype, int it) {
+  using namespace infini_vector;
+  for (int which = 0; which < 2; ++which) {
+    GM_ADDR x = which ? k : q; GM_ADDR y = which ? ko : qo;
+    int64_t dim = which ? kwidth : qwidth;
+    for (int64_t r = 0; r < tokens; ++r) {
+      for (int64_t start = r * dim; start < (r + 1) * dim; start += width) {
+        for (int64_t j = 0; j < pairs; ++j) {
+          int axis = j < t ? 0 : j < t + h ? 1 : 2;
+          if (interleaved)
+            axis = j % 3 == 1 && j / 3 < h ? 1 : j % 3 == 2 && j / 3 < w ? 2 : 0;
+          int64_t row = index(pos, axes ? axis * tokens + r : r, it);
+          if (row < 0 || row >= positions) row = 0;
+          float s = read(sin_tab, row * pairs + j, dtype);
+          float c = read(cos_tab, row * pairs + j, dtype);
+          float a = read(x, start + j, dtype), b = read(x, start + pairs + j, dtype);
+          write(y, start + j, dtype, a * c - b * s);
+          write(y, start + pairs + j, dtype, a * s + b * c);
+        }
+        for (int64_t j = pairs * 2; j < width; ++j)
+          write(y, start + j, dtype, read(x, start + j, dtype));
+      }
+    }
+  }
+}
+#else
+#include "../../launch.h"
+#include <infini/ops/contracts/mrope.h>
+#include "aclrtlaunch_infini_mrope.h"
+
+namespace {
+using namespace infini::ops;
+using namespace infini::ops::ascend::vector;
+struct Native final : sdk::Implementation<contracts::Mrope> {
+  static Support supports(const Context &c, const Args &a, const Attrs &v) {
+    return active(c) && (type(a.q) >= 0 && a.q.IsContiguous() && a.k.IsContiguous() &&
+                        a.cos.IsContiguous() && a.sin.IsContiguous() && a.p.IsContiguous() &&
+                        a.qo.IsContiguous() && a.ko.IsContiguous())
+        ? Support::Yes() : Support::No("AscendC Mrope requires a supported Ascend910B2C binding");
+  }
+  void execute(const Context &c, const Args &a, const Attrs &v) override {
+    check(aclrtlaunch_infini_mrope(1, static_cast<aclrtStream>(c.stream),
+        ptr(a.q), ptr(a.k), ptr(a.cos), ptr(a.sin), ptr(a.p), ptr(a.qo), ptr(a.ko),
+        a.q.size(0), a.q.size(1), a.k.size(1), a.cos.size(0), v.head_size, v.rotary_dim / 2,
+        v.sections_t, v.sections_h, v.sections_w, a.p.ndim() == 2, v.interleaved, type(a.q), type(a.p)));
+  }
+};
+} // namespace
+
+#endif
+INFINIOPS_IMPLEMENTATION(PRIMARY, Native)

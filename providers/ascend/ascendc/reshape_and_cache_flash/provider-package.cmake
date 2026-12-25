@@ -84,13 +84,18 @@ ExternalProject_Add(infiniops_ascend_kv_device_build
     "-DKV_ENABLE_ATB:BOOL=${_ascend_kv_atb}"
     -DCMAKE_BUILD_TYPE:STRING=Release
     -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
-  BUILD_COMMAND "${CMAKE_COMMAND}" -E env
-    "PATH=${INFINIOPS_ASCEND_KV_CANN}/tools/ccec_compiler/bin:$ENV{PATH}"
-    "CPLUS_INCLUDE_PATH=${_ascend_kv_standard_includes}"
-    "${CMAKE_COMMAND}" --build <BINARY_DIR> --target kv_scatter
+BUILD_COMMAND "${CMAKE_COMMAND}"
+    "-Dcompiler_bin=${INFINIOPS_ASCEND_KV_CANN}/tools/ccec_compiler/bin" "-Dcxx_includes=${_ascend_kv_standard_includes}"
+    "-Dbinary_dir=<BINARY_DIR>" "-Dkernel_target=kv_scatter"
+    -P "${CMAKE_CURRENT_LIST_DIR}/../../common/BuildDevice.cmake"
   BUILD_BYPRODUCTS "${_ascend_kv_archive}" ${_ascend_kv_launchers}
-  BUILD_ALWAYS TRUE
   INSTALL_COMMAND "")
+# CANN consumes intermediate objects at link time. Re-enter the
+# nested project only when actual device inputs change.
+ExternalProject_Add_Step(infiniops_ascend_kv_device_build device_inputs
+  DEPENDEES patch DEPENDERS configure
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/device/CMakeLists.txt"
+    "${_ascend_kv_dir}/reshape_and_cache_flash_ascendc.cpp" "${CMAKE_CURRENT_LIST_DIR}/device/normalize_slots.cpp")
 add_library(infiniops_ascend_kv_device STATIC IMPORTED)
 set_target_properties(infiniops_ascend_kv_device PROPERTIES IMPORTED_LOCATION "${_ascend_kv_archive}")
 add_dependencies(infiniops_ascend_kv_device infiniops_ascend_kv_device_build)

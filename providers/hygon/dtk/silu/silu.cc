@@ -54,7 +54,11 @@ private:
   cuda_style::UnarySubmission<Backend, SiluLaunch> submission_;
 };
 
-void register_silu(sdk::Registry &registry) {
+struct hygon_dtk_silu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_silu::publish(sdk::Registry &registry) {
   hygon::add_activation<Contract, Backend>(registry, "pilot.hygon.silu.0", hygon::prepare_silu);
 }
 } // namespace
@@ -66,4 +70,4 @@ prepare_silu(const contracts::Silu::Args &args) {
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_silu, register_silu)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_silu)

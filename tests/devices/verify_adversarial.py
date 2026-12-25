@@ -36,8 +36,8 @@ def faulty_provider(source, mode):
     source = source.replace(
         '"external.cpu.add.reverse"', '"verification.bad.add"'
     ).replace(
-        "INFINIOPS_REGISTER_PROVIDER(external_cpu_add_reverse,",
-        "INFINIOPS_REGISTER_PROVIDER(verification_bad_add,",
+        "external_cpu_add_reverse",
+        "verification_bad_add",
     )
     statement = "y[yi] = a[ai] + static_cast<float>(attrs.alpha) * b[bi];"
     if source.count(statement) != 1:

@@ -52,9 +52,13 @@ template<class Op> void add(sdk::Registry &r, const char *name) {
       }, device});
   r.set_default<Op>(device,id);
 }
-void register_ops(sdk::Registry &r) {
+struct cambricon_bang_vocab_cross_entropy final {
+  static void publish(sdk::Registry &r);
+};
+
+void cambricon_bang_vocab_cross_entropy::publish(sdk::Registry &r) {
   add<contracts::VocabCrossEntropy>(r,"cambricon.bang.vocab_cross_entropy");
   add<contracts::VocabCrossEntropyBackward>(r,"cambricon.bang.vocab_cross_entropy_backward");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_ops)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_vocab_cross_entropy)

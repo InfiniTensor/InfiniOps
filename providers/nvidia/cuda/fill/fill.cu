@@ -31,7 +31,11 @@ private:
 #endif
 };
 
-void register_fill(sdk::Registry &registry) {
+struct nvidia_cuda_fill final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_fill::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_FILL_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.fill.0:") + Contract::hash;
 #else
@@ -60,4 +64,4 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fill)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_fill)

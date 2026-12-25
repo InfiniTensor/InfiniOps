@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/copy.h>
+#include "../../../common/copy/direct_copy.h"
 
 #include "qualification.h"
 #include "submission.h"
@@ -65,7 +66,11 @@ public:
   }
 };
 
-void register_copy(sdk::Registry &registry) {
+struct hygon_dtk_copy final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_copy::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.copy.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -80,6 +85,7 @@ void register_copy(sdk::Registry &registry) {
       },
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
           -> std::unique_ptr<sdk::Kernel<Contract>> {
+        if (auto direct = movement::DirectCopy::prepare(context, args)) return direct;
         cudaDeviceProp properties{};
         if (cudaGetDeviceProperties(&properties, context.device.index()) != cudaSuccess)
           throw std::invalid_argument("Hygon Copy requires valid device launch limits");
@@ -100,4 +106,4 @@ void register_copy(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_copy)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_copy)

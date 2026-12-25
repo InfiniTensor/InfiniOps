@@ -29,7 +29,7 @@ inline Tensor tensor(std::vector<float> &values, Tensor::Shape shape,
 // Every assembled provider runs all cases, with no skip/unsupported success.
 inline std::size_t run_add_suite(const sdk::Registry &registry,
                                  const std::string &provider) {
-  Context ctx(Device(Device::Type::kCpu));
+  Context ctx{Device(Device::Type::kCpu)};
   const Policy policy{provider};
   std::size_t cases = 0;
   {

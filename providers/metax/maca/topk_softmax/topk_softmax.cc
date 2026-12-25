@@ -91,7 +91,11 @@ private:
   const std::size_t tokens_, experts_, topk_;
 };
 
-void register_topk_softmax(sdk::Registry &registry) {
+struct metax_maca_topk_softmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_topk_softmax::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.metax.topk_softmax.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -107,4 +111,5 @@ void register_topk_softmax(sdk::Registry &registry) {
 } // namespace
 } // namespace infini::ops::metax
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::metax::register_topk_softmax)
+using metax_maca_topk_softmax = ::infini::ops::metax::metax_maca_topk_softmax;
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_topk_softmax)

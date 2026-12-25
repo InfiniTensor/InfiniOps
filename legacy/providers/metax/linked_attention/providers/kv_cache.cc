@@ -121,4 +121,9 @@ void register_attention(sdk::Registry &registry) {
   compat::add_overload<FlashAttnWithKvcache,Native,compat::FlashAttnWithKvcacheOverload2>(registry,"FlashAttnWithKvcache",id,device,slot,compat::legacy_interface_only);
 }
 }
-INFINIOPS_REGISTER_PROVIDER_SET(metax_linked_flash_kv_attention,register_attention)
+struct metax_linked_flash_kv_attention final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_attention(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_linked_flash_kv_attention)

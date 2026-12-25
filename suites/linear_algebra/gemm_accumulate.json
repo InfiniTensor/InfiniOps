@@ -1,6 +1,7 @@
 {
   "contract": "infini.gemm@1:Matrix.Matrix.accumulate.out",
-  "component": {"header": "infini/ops/testing/gemm_suite.h", "fixture": "testing::BinaryCase", "runner": "testing::run_gemm_accumulate_case", "device": "cpu"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/gemm_suite.h", "fixture": "testing::BinaryCase", "runner": "testing::run_gemm_accumulate_case", "device": "cpu"},
   "cases": [
     {
       "name": "transposed_left_accumulates_into_padded_output",
@@ -29,6 +30,13 @@
       "b": {"values": [1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1], "shape": [2, 2, 3]},
       "y": {"values": [1, 1, 1, 1, -37, 2, 2, 2, 2, -37], "expected": [1.5, 4.5, 2.5, 5.5, -37, 4, 7, 7, 16, -37], "shape": [2, 2, 2], "strides": [5, 1, 2]},
       "attributes": {"trans_b": true, "beta": 0.5}
+    },
+    {
+      "name": "unit_beta_accumulates_prefilled_bias",
+      "a": {"shape": [2, 2], "values": [1, 2, 3, 4]},
+      "b": {"shape": [2, 2], "values": [5, 6, 7, 8]},
+      "y": {"shape": [2, 2], "values": [10, -1, 10, -1], "expected": [29, 21, 53, 49]},
+      "attributes": {"beta": 1}
     }
   ]
 }

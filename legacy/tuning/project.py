@@ -257,7 +257,7 @@ inline std::optional<Tensor> projected_optional(const Tensor &value) {
 
 def write_changed(path, text):
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        path.write_bytes(text.encode("utf-8"))
 
 
 if __name__ == "__main__":

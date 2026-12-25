@@ -1,13 +1,12 @@
 hygon/dtk/convolution
 hygon/dtk/addmm
 hygon/dtk/gemm
-hygon/dtk/add_v2
+hygon/dtk/add
 hygon/dtk/relu
 hygon/dtk/copy
 hygon/dtk/fill
 hygon/dtk/vision_inference
 hygon/dtk/mse
-hygon/dtk/threshold_backward
 hygon/dtk/optimizer_pointwise
 hygon/dtk/sum_axis
 hygon/dtk/batch_norm_training
@@ -30,13 +29,11 @@ hygon/dtk/cat
 hygon/dtk/silu_backward
 hygon/dtk/rotary_primitives
 hygon/dtk/mul
-hygon/dtk/div_tensor
 hygon/dtk/masked_fill_scalar
 hygon/dtk/silu
 hygon/dtk/max_dim
 hygon/dtk/compare_int64_scalar
 hygon/dtk/bool_or
-hygon/dtk/sub_int64_scalar
 hygon/dtk/sub_integer
 hygon/dtk/mul_integer
 hygon/dtk/stable_sort
@@ -50,8 +47,6 @@ hygon/dtk/floor_divide_integer_scalar
 hygon/dtk/layer_norm_training
 hygon/dtk/gelu
 hygon/dtk/gelu_backward
-hygon/dtk/exp
-hygon/dtk/log
 hygon/dtk/index_pairs
 hygon/dtk/index_put_pairs
 hygon/dtk/masked_fill_prefix_tensor

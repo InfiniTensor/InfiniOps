@@ -1,6 +1,7 @@
 {
   "contract": "infini.addmm@1:Tensor.Matrix.Matrix.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/cpu_tensor_cases.h",
     "fixture": "testing::TensorCases",
     "runner": "testing::run_cpu_tensor_cases",
@@ -137,5 +138,9 @@
         "full_fp32": true
       }
     }
+  ],
+  "session_cases": [
+    {"name": "dtype_float32_to_float16_zero_alpha_scales_matrix_bias", "bias": {"shape": [2, 2], "values": [1.0, 2.0, 3.0, 4.0], "dtype": "float16"}, "input": {"shape": [2, 1], "values": [99.0, 99.0], "dtype": "float16"}, "other": {"shape": [1, 2], "values": [99.0, 99.0], "dtype": "float16"}, "out": {"shape": [2, 2], "values": [-37.0, -37.0, -37.0, -37.0], "expected": [-2.0, -4.0, -6.0, -8.0], "dtype": "float16"}, "attributes": {"alpha": 0, "beta": -2}},
+    {"name": "dtype_float32_to_bfloat16_zero_alpha_scales_matrix_bias", "bias": {"shape": [2, 2], "values": [1.0, 2.0, 3.0, 4.0], "dtype": "bfloat16"}, "input": {"shape": [2, 1], "values": [99.0, 99.0], "dtype": "bfloat16"}, "other": {"shape": [1, 2], "values": [99.0, 99.0], "dtype": "bfloat16"}, "out": {"shape": [2, 2], "values": [-37.0, -37.0, -37.0, -37.0], "expected": [-2.0, -4.0, -6.0, -8.0], "dtype": "bfloat16"}, "attributes": {"alpha": 0, "beta": -2}}
   ]
 }

@@ -29,7 +29,11 @@ private:
   cuda_style::SoftmaxSubmission<Backend> submission_;
 };
 
-void register_softmax(sdk::Registry &registry) {
+struct hygon_dtk_softmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_softmax::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.softmax.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, hygon::qualify_softmax<Backend>,
@@ -51,4 +55,4 @@ prepare_softmax(const contracts::Softmax::Args &args, std::size_t axis) {
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PACKAGE(register_softmax)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_softmax)

@@ -110,4 +110,9 @@ void register_qk(sdk::Registry &registry) {
   install<Separate>(registry, "external.nvidia.fused_qk_rms_norm.ninetoothed_aot");
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(external_nine_qk, register_qk)
+struct external_nine_qk final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_qk(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, external_nine_qk)

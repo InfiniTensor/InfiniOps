@@ -31,21 +31,18 @@ class RegistrationTests(unittest.TestCase):
 
     def scan(self, code):
         (self.package / "provider.cc").write_text(
-            code + "\nINFINIOPS_REGISTER_PROVIDER_SET(sample, install)\n")
+            code.replace("void install(", "void sample::publish(") + "\nINFINIOPS_IMPLEMENTATION(GROUP, sample)\n")
         routes = []
         list(catalog.registrations(self.specs, routes))
         return {(d, k) for _, _, _, d, k in routes}
 
-    def test_automatic_package_anchor_uses_real_callback(self):
+    def test_group_uses_declared_type_and_real_publish_function(self):
         unit = self.package / "provider.cc"
-        unit.write_text("void install(sdk::Registry &r) { r.add<contracts::B>({}); }\n"
-                        "INFINIOPS_REGISTER_PACKAGE(install)\n")
+        unit.write_text("void unused::publish(sdk::Registry &r) { r.add<contracts::A>({}); }\n"
+                        "void selected::publish(sdk::Registry &r) { r.add<contracts::B>({}); }\n"
+                        "INFINIOPS_IMPLEMENTATION(GROUP, selected)\n")
         row, = catalog.registrations(self.specs)
-        self.assertEqual((row[1], row[3]), ("sample", ["x/b"]))
-        (self.package / "provider-package.cmake").write_text(
-            "infiniops_add_provider_package(NAME ${dynamic} ROOT here)\n")
-        with self.assertRaisesRegex(ValueError, "literal package NAME"):
-            list(catalog.registrations(self.specs))
+        self.assertEqual((row[1], row[3]), ("selected", ["x/b"]))
 
     def test_dependencies_and_unused_registrars(self):
         self.assertEqual(self.scan("""
@@ -121,20 +118,17 @@ class RegistrationTests(unittest.TestCase):
                 void install(sdk::Registry &r) { bind<contracts::A>(r); }
             """)
 
-    def test_preserved_entry_requires_automatic_primary(self):
+    def test_tree_source_role_does_not_change_contract_identity(self):
         tree = self.package.parent / "ops"
-        source = tree / "x/a/impl_0001.cc"
+        source = tree / "x/a/strided.cc"
         source.parent.mkdir(parents=True)
         (tree / "provider-package.cmake").write_text(
             "infiniops_add_implementation_tree(NAME cpu_native DEVICE cpu)")
-        (tree / "compat.txt").write_text("x/a/impl_0001.cc\n")
-        for macro in ("PROVIDER_SET(cpu_native_a, install)", "IMPL_VARIANT(Impl)"):
-            source.write_text("INFINIOPS_REGISTER_" + macro)
-            with self.subTest(macro=macro), self.assertRaisesRegex(ValueError, "preserved package anchor"):
-                list(catalog.registrations(self.specs))
-        source.write_text("INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)")
-        entry, = catalog.registrations(self.specs)
-        self.assertEqual(entry[1:], ("cpu_native_a", "compat-tree", ["x/a"]))
+        for role in ("PRIMARY", "VARIANT", "DOMAIN", "CANDIDATE"):
+            source.write_text(f"INFINIOPS_IMPLEMENTATION({role}, Impl)")
+            with self.subTest(role=role):
+                entry, = catalog.registrations(self.specs)
+                self.assertEqual(entry[3], ["x/a"])
 
     def test_no_inference_from_required_contracts_or_partial_registration(self):
         for code in ["", "r.add<contracts::A>({}); unknown(r);", "r.add<Missing>({});",
@@ -202,22 +196,24 @@ class StableReleaseTests(unittest.TestCase):
 
 
 class SourceDistributionTests(unittest.TestCase):
-    def test_overloads_composition_and_preserved_tree_names(self):
+    def test_overloads_composition_and_tree_names(self):
         root = catalog.ROOT / "contracts"
         specs = {p.relative_to(root).with_suffix("").as_posix(): catalog.contracts.read_contract(p)
                  for p in root.rglob("*.json")}
         sources = list(catalog.registrations(specs))
         by_anchor = {a: names for _, a, _, names in sources}
         providers = catalog.ROOT / "providers"
-        if (providers / "metax/extensions/pilot/providers/mul.cc").is_file():
-            self.assertEqual(by_anchor["metax_pilot_mul"], ["arithmetic/mul"])
+        self.assertNotIn("metax_pilot_mul", by_anchor)
+        for path in providers.rglob("*"):
+            if path.suffix in {".h", ".hpp", ".cc", ".cu", ".cpp", ".cxx", ".cuh"}:
+                self.assertNotIn("infini/ops/compat/", path.read_text(encoding="utf-8"), str(path))
         if (providers / "nvidia/cuda/cat/cat.cu").is_file():
             self.assertEqual(by_anchor["nvidia_cuda_cat"], ["movement/cat"])
         if (providers / "nvidia/flashattention/attention/attention.cc").is_file():
             self.assertIn("attention/flash_attn_varlen_backward", by_anchor["nvidia_flashattention_attention"])
         if (providers / "ascend/aclnn/flash_attn_varlen_func/flash_attn_varlen_func.cc").is_file():
             self.assertIn("attention/flash_attn_varlen_backward", by_anchor["ascend_aclnn_flash_attn_varlen_bsh"])
-        self.assertTrue(all(a != "automatic" for _, a, basis, _ in sources if basis == "compat-tree"))
+        self.assertFalse(any(basis == "compat-tree" for _, _, basis, _ in sources))
 
 
 if __name__ == "__main__":

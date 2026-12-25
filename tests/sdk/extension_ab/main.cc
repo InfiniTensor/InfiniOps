@@ -67,7 +67,7 @@ void run(size_t rows, cudaStream_t stream) {
   auto prepare = [&] { return functional::prepare_add(ctx, av, bv, yv); };
   auto add = prepare();
   auto norm = functional::prepare_rms_norm(ctx, yv, weight, zv);
-  if (add.provider_id() != "nvidia.cuda.add_v2" || norm.provider_id() != "nvidia.cuda.rms_norm"
+  if (add.provider_id() != "nvidia.cuda.add" || norm.provider_id() != "nvidia.cuda.rms_norm"
       || !add.capture_safe() || !norm.capture_safe())
     throw std::runtime_error("unexpected route or capture capability");
   measure(rows, "prepare_destroy", stream, [&] { auto plan = prepare(); });

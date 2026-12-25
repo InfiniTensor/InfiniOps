@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/copy.h>
+#include "../../../common/copy/direct_copy.h"
 
 #include "submission.h"
 #include "../common/workspace.h"
@@ -39,7 +40,11 @@ private:
   cambricon::CopySubmission<true> submission_;
 };
 
-void register_copy(sdk::Registry &registry) {
+struct cambricon_cnnl_copy final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_copy::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.copy.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -48,11 +53,17 @@ void register_copy(sdk::Registry &registry) {
           return Support::No("Copy dtype has no Cambricon CNNL descriptor");
         return Support::Yes();
       },
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
+          -> std::unique_ptr<sdk::Kernel<Contract>> {
+        // For a small transfer CNNL has lower submission overhead
+        // than querying an RT context and creating a separate DMA plan.
+        if (args.out.numel() >= 64) {
+          if (auto direct = movement::DirectCopy::prepare(context, args)) return direct;
+        }
         return std::make_unique<CopyKernel>(args);
       }, device});
   registry.set_default<Contract>(device, id);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_copy)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_copy)

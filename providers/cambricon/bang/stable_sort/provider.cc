@@ -25,7 +25,11 @@ public:
         static_cast<cnrtQueue_t>(ctx.stream));
   }
 };
-void register_provider(sdk::Registry &r) {
+struct cambricon_bang_stable_sort final {
+  static void publish(sdk::Registry &r);
+};
+
+void cambricon_bang_stable_sort::publish(sdk::Registry &r) {
   const auto id = std::string("cambricon.bang.stable_sort:") + Contract::hash;
   r.add<Contract>({id, Contract::hash, qualify,
       [](const Context &, const Contract::Args &, const Contract::Attrs &) {
@@ -34,4 +38,4 @@ void register_provider(sdk::Registry &r) {
   r.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_stable_sort)

@@ -36,4 +36,9 @@ void install_cpu_residual(sdk::Registry &registry) {
 }
 } // namespace
 } // namespace infini::ops
-INFINIOPS_REGISTER_PROVIDER_SET(legacy_cpu_residual_norm, install_cpu_residual)
+struct legacy_cpu_residual_norm final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    install_cpu_residual(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, legacy_cpu_residual_norm)

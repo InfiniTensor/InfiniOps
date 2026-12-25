@@ -1,17 +1,85 @@
 {
   "contract": "infini.cast@1:Tensor.out",
-  "component": {"header": "infini/ops/testing/unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_float_to_double_case", "device": "cpu"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/unary_suite.h",
+    "fixture": "testing::UnaryCase",
+    "runner": "testing::run_float_to_double_case",
+    "device": "cpu"
+  },
   "cases": [
     {
       "name": "cast_reshape_contiguous_input_to_strided_output",
-      "input": {"values": [-3.25, 0, 1.5, 12.125], "shape": [4]},
-      "out": {"values": [-37, -37, -37, -37, -37, -37], "expected": [-3.25, 0, -37, 1.5, 12.125, -37], "shape": [2, 2], "strides": [3, 1]},
+      "input": {
+        "values": [-3.25, 0, 1.5, 12.125],
+        "shape": [4]
+      },
+      "out": {
+        "values": [-37, -37, -37, -37, -37, -37],
+        "expected": [-3.25, 0, -37, 1.5, 12.125, -37],
+        "shape": [2, 2],
+        "strides": [3, 1],
+        "dtype": "float64"
+      },
       "attributes": {}
     },
     {
       "name": "empty_output_preserves_storage",
-      "input": {"values": [11], "shape": [0]},
-      "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
+      "input": {
+        "values": [11],
+        "shape": [0]
+      },
+      "out": {
+        "values": [-37],
+        "expected": [-37],
+        "shape": [0, 2],
+        "dtype": "float64"
+      },
+      "attributes": {}
+    }
+  ],
+  "shared_cases": [
+    {
+      "name": "dense_signed_f32_to_bf16",
+      "input": {
+        "shape": [4],
+        "dtype": "float32",
+        "values": [1, -2, 4, 8]
+      },
+      "out": {
+        "shape": [4],
+        "dtype": "bfloat16",
+        "values": [-9, -9, -9, -9],
+        "expected": [1, -2, 4, 8]
+      },
+      "attributes": {}
+    }
+  ],
+  "session_cases": [
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [0, 1, 1, 0]}, "attributes": {}, "out": {"dtype": "bool", "shape": [2, 2], "values": [0, 0, 0, 0], "expected": [0, 1, 1, 0]}, "name": "storage_bool"},
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "int16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int16"},
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "int32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int32"},
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "int64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int64"},
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "int8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int8"},
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "uint16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint16"},
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "uint32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint32"},
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "uint64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint64"},
+    {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "uint8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint8"},
+    {"name": "dtype_float32_to_float16_contiguous_float_to_bfloat16", "input": {"shape": [2, 2], "values": [-3.25, 0.0, 1.5, 12.125], "dtype": "float16"}, "out": {"shape": [2, 2], "values": [-7, -7, -7, -7], "expected": [-3.25, 0, 1.5, 12.125], "dtype": "bfloat16"}, "attributes": {}},
+    {"name": "dtype_float64_to_float16_cast_reshape_contiguous_input_to_strided_output", "input": {"values": [-3.25, 0, 1.5, 12.125], "shape": [4]}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-3.25, 0.0, -37.0, 1.5, 12.125, -37.0], "shape": [2, 2], "strides": [3, 1], "dtype": "float16"}, "attributes": {}},
+    {
+      "name": "contiguous_float_to_bfloat16",
+      "input": {
+        "shape": [2, 2],
+        "values": [-3.25, 0, 1.5, 12.125],
+        "dtype": "float32"
+      },
+      "out": {
+        "shape": [2, 2],
+        "values": [-7, -7, -7, -7],
+        "expected": [-3.25, 0, 1.5, 12.125],
+        "dtype": "bfloat16"
+      },
       "attributes": {}
     }
   ]

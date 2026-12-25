@@ -32,7 +32,11 @@ std::unique_ptr<sdk::Kernel<Contract>> prepare_row_l2_normalize(
   }
 }
 
-void register_row_l2_normalize(sdk::Registry &registry) {
+struct cpu_native_row_l2_normalize final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_row_l2_normalize::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_ROW_L2_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.row_l2_normalize.0:") + Contract::hash;
 #else
@@ -54,4 +58,4 @@ void register_row_l2_normalize(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_row_l2_normalize)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_row_l2_normalize)

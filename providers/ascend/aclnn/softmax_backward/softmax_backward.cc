@@ -41,7 +41,11 @@ private:
   AclTensorCache grad_, output_, result_;
 };
 
-void register_softmax_backward(sdk::Registry &registry) {
+struct ascend_aclnn_softmax_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_softmax_backward::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.softmax_backward:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -62,4 +66,4 @@ void register_softmax_backward(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_softmax_backward)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_softmax_backward)

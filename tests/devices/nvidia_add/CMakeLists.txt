@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaAddConformance LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit REQUIRED)
+add_executable(nvidia_add main.cc)
+target_link_libraries(nvidia_add PRIVATE InfiniOps::infiniops CUDA::cudart)
+include("${CMAKE_CURRENT_LIST_DIR}/../add_common/Suites.cmake")
+infiniops_attach_add_cases(nvidia_add)

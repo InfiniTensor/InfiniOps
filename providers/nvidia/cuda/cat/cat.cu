@@ -49,7 +49,11 @@ private:
   nvidia_cat::Submission submission_;
 };
 
-void register_cat(sdk::Registry &registry) {
+struct nvidia_cuda_cat final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_cat::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_CAT_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.cat.0:") + Contract::hash;
   const auto copy = nvidia_cat::frozen_copy_policy();
@@ -95,4 +99,4 @@ void register_cat(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_cat)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_cat)

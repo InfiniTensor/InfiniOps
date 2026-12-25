@@ -1,4 +1,4 @@
-set(INFINIOPS_HYGON_ADD_PINNED_OPS "$ENV{HYGON_FIXED_OPS}" CACHE PATH "Locked native inputs for add_v2")
+set(INFINIOPS_HYGON_ADD_PINNED_OPS "$ENV{HYGON_FIXED_OPS}" CACHE PATH "Locked native inputs for add")
 set(INFINIOPS_HYGON_ARGMAX_PINNED_OPS "$ENV{HYGON_FIXED_OPS}" CACHE PATH "Locked native inputs for argmax")
 set(INFINIOPS_HYGON_CONVOLUTION_PINNED_OPS "$ENV{HYGON_FIXED_OPS}" CACHE PATH "Locked native inputs for convolution")
 set(INFINIOPS_HYGON_COPY_PINNED_OPS "$ENV{HYGON_FIXED_OPS}" CACHE PATH "Locked native inputs for copy")

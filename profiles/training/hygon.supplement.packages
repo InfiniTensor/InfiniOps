@@ -1,0 +1,9 @@
+hygon/dtk/clover_block_conv1d
+hygon/dtk/clover_coreset
+hygon/dtk/clover_live_mask
+hygon/dtk/clover_local_memory
+hygon/dtk/clover_mask_routes
+hygon/dtk/clover_merge_moe
+hygon/dtk/foreach_pointwise
+hygon/dtk/topk_softmax
+hygon/dtk/triangular

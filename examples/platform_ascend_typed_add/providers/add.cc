@@ -108,7 +108,7 @@ bool matches_fixture(const Tensor &tensor) {
 
 sdk::Provider<Add> provider() {
   return {
-      "example.ascend.add_v2.cann82", Add::hash,
+      "example.ascend.add.cann82", Add::hash,
       [](const Context &context, const Add::Args &args, const Add::Attrs &attrs) {
         if (!context.stream || attrs.alpha != alpha ||
             !matches_fixture(args.input) || !matches_fixture(args.other) || !matches_fixture(args.out))
@@ -125,4 +125,9 @@ sdk::Provider<Add> provider() {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER(example_ascend_typed_add, provider)
+struct example_ascend_typed_add final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    registry.add(provider());
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, example_ascend_typed_add)

@@ -113,7 +113,11 @@ Support supports_argmax(const Context &context, const Contract::Args &args,
   return hygon::qualify_current_device<Backend>(context, "Argmax");
 }
 
-void register_argmax(sdk::Registry &registry) {
+struct hygon_dtk_argmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_argmax::publish(sdk::Registry &registry) {
   sdk::Provider<Contract> provider;
   provider.id = modern_id;
   provider.device = device;
@@ -131,4 +135,4 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_argmax)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_argmax)

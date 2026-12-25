@@ -1,5 +1,6 @@
 {
   "contract": "infini.flip_axis@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {
@@ -90,5 +91,8 @@
         "axis": 1
       }
     }
+  ],
+  "session_cases": [
+    {"name": "dtype_int64_to_int32_rows", "input": {"shape": [2, 3], "dtype": "int32", "values": [1, 2, 3, 4, 5, 6], "storage": "integer"}, "out": {"shape": [2, 3], "dtype": "int32", "values": [0, 0, 0, 0, 0, 0], "expected": [3, 2, 1, 6, 5, 4], "storage": "integer"}, "attributes": {"axis": 1}}
   ]
 }

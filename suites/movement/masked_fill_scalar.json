@@ -1,5 +1,6 @@
 {
   "contract": "infini.masked_fill@1:Tensor.BoolTensor.Scalar.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {
@@ -9,5 +10,10 @@
       "out": {"shape": [2, 2], "dtype": "float32", "values": [0, 0, 0, 0], "expected": [1, -5, 3, -5]},
       "attributes": {"value": -5.0}
     }
+  ],
+  "session_cases": [
+    {"name": "storage_float64", "input": {"shape": [2, 2], "dtype": "float64", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [1, 2], "dtype": "bool", "values": [0, 1]}, "out": {"shape": [2, 2], "dtype": "float64", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, -5.0, 3.0, -5.0]}, "attributes": {"value": -5.0}},
+    {"name": "dtype_float32_to_float16_broadcast_bool_mask", "input": {"shape": [2, 2], "dtype": "float16", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [1, 2], "dtype": "bool", "values": [0, 1]}, "out": {"shape": [2, 2], "dtype": "float16", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, -5.0, 3.0, -5.0]}, "attributes": {"value": -5.0}},
+    {"name": "dtype_float32_to_bfloat16_broadcast_bool_mask", "input": {"shape": [2, 2], "dtype": "bfloat16", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [1, 2], "dtype": "bool", "values": [0, 1]}, "out": {"shape": [2, 2], "dtype": "bfloat16", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, -5.0, 3.0, -5.0]}, "attributes": {"value": -5.0}}
   ]
 }

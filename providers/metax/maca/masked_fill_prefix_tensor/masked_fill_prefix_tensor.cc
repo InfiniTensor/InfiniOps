@@ -18,12 +18,14 @@ class Plan final:public sdk::Implementation<Contract>{public:void execute(const 
  else if(a.out.element_size()==4)launch<std::uint32_t>(ctx,a,n,inner,grid);
  else launch<std::uint64_t>(ctx,a,n,inner,grid);
  const auto status=mcPeekAtLastError();if(status!=mcSuccess)throw std::runtime_error(mcGetErrorString(status));}};
-void register_provider(sdk::Registry &registry){const auto id=std::string("metax.maca.masked_fill_prefix_tensor:")+Contract::hash;
+struct metax_maca_masked_fill_prefix_tensor final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_masked_fill_prefix_tensor::publish(sdk::Registry &registry) {const auto id=std::string("metax.maca.masked_fill_prefix_tensor:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){int current=-1;
  if(ctx.device.type()!=device || !a.input.IsContiguous() || !a.mask.IsContiguous() || !a.value.IsContiguous() || !a.out.IsContiguous() || a.out.numel()>std::numeric_limits<std::ptrdiff_t>::max()/a.out.element_size() || mcGetDevice(&current)!=mcSuccess || current!=ctx.device.index())return Support::No("MetaX MaskedFillPrefixTensor requires contiguous tensors on the active device");
  if(ctx.stream){mcCtx_t active{},owner{};if(mcCtxGetCurrent(&active)!=mcSuccess || !active || mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream),&owner)!=mcSuccess || owner!=active)return Support::No("MetaX MaskedFillPrefixTensor requires a stream on the active context");}return Support::Yes();},
  [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});registry.set_default<Contract>(device,id);}
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
-
-
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_masked_fill_prefix_tensor)

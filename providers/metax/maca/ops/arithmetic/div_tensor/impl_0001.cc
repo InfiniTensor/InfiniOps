@@ -30,7 +30,7 @@ __global__ void kernel(const float *input, const float *other, float *out, std::
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"metax.maca.div_tensor:", device, Op::hash};
+  static std::string provider_id() { return std::string("metax.maca.div_tensor:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     int current = -1;
@@ -71,4 +71,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

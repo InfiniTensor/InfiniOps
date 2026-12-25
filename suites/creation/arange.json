@@ -1,1 +1,2 @@
-{"contract":"infini.arange@1:Scalar.out","external_driver":"cuda_style.tensor","cases":[{"name":"ascending","out":{"shape":[4],"dtype":"int64","values":[0,0,0,0],"expected":[1,3,5,7]},"attributes":{"start":1,"end":9,"step":2}}]}
+{"contract":"infini.arange@1:Scalar.out","component": {"format": "tensor_cases"},
+  "external_driver":"cuda_style.tensor","cases":[{"name":"ascending","out":{"shape":[4],"dtype":"int64","values":[0,0,0,0],"expected":[1,3,5,7]},"attributes":{"start":1,"end":9,"step":2}}]}

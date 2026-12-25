@@ -1,3 +1,4 @@
+#include "../../../common/copy/strided_unary.h"
 #include <infini/ops/contracts/tril.h>
 #include <infini/ops/contracts/triu.h>
 
@@ -32,13 +33,19 @@ void register_mask(sdk::Registry &registry, const char *physical_id) {
       [](const Context &, const typename Contract::Args &, const typename Contract::Attrs &) {
         return std::make_unique<TriangleKernel<Contract, Lower>>();
       }, device});
+  movement::register_strided<Contract, TriangleKernel<Contract, Lower>>(
+      registry, device, "cambricon.bang.views.");
   registry.set_default<Contract>(device, id);
 }
 
-void register_triangular(sdk::Registry &registry) {
+struct cambricon_bang_triangular final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_triangular::publish(sdk::Registry &registry) {
   register_mask<contracts::Tril, true>(registry, "pilot.cambricon.tril.0");
   register_mask<contracts::Triu, false>(registry, "pilot.cambricon.triu.0");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_triangular)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_triangular)

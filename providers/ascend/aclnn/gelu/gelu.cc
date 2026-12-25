@@ -1,3 +1,4 @@
+#include "../../../common/copy/strided_unary.h"
 #include <infini/ops/contracts/gelu.h>
 #include <infini/ops/contracts/gelu_backward.h>
 #include "../common/launch.h"
@@ -51,7 +52,12 @@ template<class A> Support supports(const Context &c,const A &a){
     return Support::No("Ascend GELU requires FP32/BF16 contiguous tensors and active device with explicit stream");
   return Support::Yes();
 }
-void reg(sdk::Registry &r){
+struct ascend_aclnn_gelu final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_gelu::publish(sdk::Registry &r) {
+  movement::register_strided<F, Forward>(r, device, "ascend.aclnn.views.");
   const std::string f=std::string("ascend.aclnn.gelu:")+F::hash,b=std::string("ascend.aclnn.gelu_backward:")+B::hash;
   r.add<F>({f,F::hash,[](const Context &c,const F::Args &a,const F::Attrs &){return supports(c,a)&&a.out.IsContiguous()?Support::Yes():Support::No("Ascend GELU unsupported geometry");},[](const Context &,const F::Args &a,const F::Attrs &){return std::make_unique<Forward>(a);},device});
   r.add<B>({b,B::hash,[](const Context &c,const B::Args &a,const B::Attrs &){return supports(c,a)&&a.grad_input.IsContiguous()&&a.grad_output.IsContiguous()?Support::Yes():Support::No("Ascend GELU backward unsupported geometry");},[](const Context &,const B::Args &a,const B::Attrs &){return std::make_unique<Backward>(a);},device});
@@ -61,5 +67,4 @@ void reg(sdk::Registry &r){
 #endif
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
-
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_gelu)

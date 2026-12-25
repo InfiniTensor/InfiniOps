@@ -9,3 +9,11 @@ void launch_vision_pool(const void *input, void *output, void *indices,
 
 
 void launch_pool_index_fix(const void*, void*, const void*, void*, int, cnrtQueue_t);
+
+struct PoolWindow {
+  long long h, w, oh, ow, channels, count;
+  long long kh, kw, sh, sw, ph, pw, dh, dw, divisor;
+  long long x[4], y[4], idx[4];
+  int maximum, include;
+};
+void launch_windows(const void *, void *, void *, PoolWindow, cnrtQueue_t);

@@ -46,7 +46,11 @@ private:
   cuda_style::SiluSubmission<Backend> submission_;
 };
 
-void register_silu(sdk::Registry &registry) {
+struct metax_maca_silu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_silu::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.metax.silu.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
@@ -58,4 +62,4 @@ void register_silu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_silu)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_silu)

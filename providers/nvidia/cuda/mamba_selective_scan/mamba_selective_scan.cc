@@ -73,7 +73,11 @@ private:
   nvidia_mamba::MambaScanLayout layout_;
 };
 
-void register_mamba_scan(sdk::Registry &registry) {
+struct nvidia_cuda_mamba_selective_scan final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_mamba_selective_scan::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_MAMBA_SCAN_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.mamba_selective_scan.0:") + Contract::hash;
 #else
@@ -94,4 +98,4 @@ void register_mamba_scan(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_mamba_scan)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_mamba_selective_scan)

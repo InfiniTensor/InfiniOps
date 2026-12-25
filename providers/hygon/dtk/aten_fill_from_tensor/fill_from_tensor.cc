@@ -21,7 +21,11 @@ public:
   }
 };
 
-void register_device_fill(sdk::Registry &registry) {
+struct hygon_dtk_aten_fill_from_tensor final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_fill_from_tensor::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       std::string("hygon.aten.fill_from_tensor:") + Contract::hash, Contract::hash,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -44,4 +48,4 @@ void register_device_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_fill_from_tensor, register_device_fill)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_fill_from_tensor)

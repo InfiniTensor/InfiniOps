@@ -34,7 +34,11 @@ private:
   int block_;
 };
 
-void register_fused_add_rms_norm(sdk::Registry &registry) {
+struct metax_maca_fused_add_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_fused_add_rms_norm::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.metax.fused_add_rms_norm.0:") + Contract::hash;
   auto add = [&](const std::string &name, int block) {
     registry.add<Contract>({
@@ -59,4 +63,4 @@ void register_fused_add_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fused_add_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_fused_add_rms_norm)

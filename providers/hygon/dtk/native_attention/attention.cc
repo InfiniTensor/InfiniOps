@@ -151,10 +151,14 @@ void add(sdk::Registry &registry, const char *id) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_attention(sdk::Registry &registry) {
+struct hygon_dtk_native_attention final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_native_attention::publish(sdk::Registry &registry) {
   add<Varlen>(registry, "hygon.dtk.attention.varlen");
   add<Paged>(registry, "hygon.dtk.attention.paged");
 }
 }  // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_attention)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_native_attention)

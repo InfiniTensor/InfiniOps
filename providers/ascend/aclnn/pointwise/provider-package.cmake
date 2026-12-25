@@ -26,7 +26,7 @@ infiniops_ascend_aclnn_libraries(_ascend_pointwise_libraries "${_ascend_pointwis
 option(INFINIOPS_ASCEND_MUL_INTEGER_CANN91 "Enable wrapping integer Mul on pinned CANN 9.1" OFF)
 set(_pointwise_sources providers/cast.cc providers/mul.cc)
 set(_pointwise_contracts conversion/cast arithmetic/mul movement/copy)
-set(_pointwise_headers execution.h mul_submission.h)
+set(_pointwise_headers execution.h mul_submission.h ../common/view_copy.h)
 if(INFINIOPS_ASCEND_MUL_INTEGER_CANN91)
   include("${CMAKE_CURRENT_LIST_DIR}/../FullFp32.cmake")
   infiniops_verify_ascend_aclnn_bundle("${_ascend_pointwise_toolkit}" ON)

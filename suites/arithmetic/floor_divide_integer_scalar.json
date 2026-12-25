@@ -1,5 +1,6 @@
 {
   "contract": "infini.floor_divide_integer_scalar@1:Tensor.Scalar.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {"name": "rank_zero",

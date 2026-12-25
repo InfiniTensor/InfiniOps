@@ -48,7 +48,11 @@ private:
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> alpha_;
 };
 
-void register_sub(sdk::Registry &registry) {
+struct ascend_aclnn_sub_integer final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_sub_integer::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.sub_integer:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -66,4 +70,4 @@ void register_sub(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_aclnn_sub_integer, register_sub)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_sub_integer)

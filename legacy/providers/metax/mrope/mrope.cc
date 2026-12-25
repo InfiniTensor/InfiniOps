@@ -83,4 +83,9 @@ void register_mrope(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_mrope, register_mrope)
+struct metax_mrope final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_mrope(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_mrope)

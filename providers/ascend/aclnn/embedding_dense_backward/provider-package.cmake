@@ -14,6 +14,9 @@ if(NOT IS_ABSOLUTE "${INFINIOPS_ASCEND_EMBEDDING_BACKWARD_PINNED_OPS}" OR
   message(FATAL_ERROR "Ascend EmbeddingBackward requires the fixed InfiniOps source snapshot")
 endif()
 if(NOT IS_ABSOLUTE "${_embedding_dense_backward_toolkit}" OR
+   NOT EXISTS "${_embedding_dense_backward_toolkit}/include/aclnnop/aclnn_clamp.h" OR
+   NOT EXISTS "${_embedding_dense_backward_toolkit}/include/aclnnop/aclnn_ne_tensor.h" OR
+   NOT EXISTS "${_embedding_dense_backward_toolkit}/include/aclnnop/aclnn_masked_fill_scalar.h" OR
    NOT EXISTS "${_embedding_dense_backward_toolkit}/include/aclnnop/aclnn_embedding_dense_backward.h")
   message(FATAL_ERROR "Ascend EmbeddingBackward requires the CANN EmbeddingBackward header")
 endif()

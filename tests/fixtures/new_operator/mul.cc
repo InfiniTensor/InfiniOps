@@ -25,5 +25,8 @@ sdk::Provider<contracts::ExampleMul> multiply_provider() {
             return std::make_unique<Multiply>();
           }};
 }
+struct example_cpu_mul final {
+  static void publish(sdk::Registry &registry) { registry.add(multiply_provider()); }
+};
 } // namespace
-INFINIOPS_REGISTER_PROVIDER(example_cpu_mul, multiply_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, example_cpu_mul)

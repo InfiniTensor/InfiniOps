@@ -199,4 +199,9 @@ INFINIOPS_INTERNAL void register_composed_attention_using_host(sdk::Registry &re
 }
 } // namespace infini::ops::examples
 
-INFINIOPS_REGISTER_PROVIDER_SET(external_nvidia_composed_attention, register_local_attention)
+struct external_nvidia_composed_attention final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_local_attention(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, external_nvidia_composed_attention)

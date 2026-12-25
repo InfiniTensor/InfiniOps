@@ -61,7 +61,11 @@ public:
   }
 };
 
-void register_rotary_cache(sdk::Registry &registry) {
+struct metax_maca_rotary_cache final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_rotary_cache::publish(sdk::Registry &registry) {
   registry.add<Contract>({"metax.maca.rotary_cache", Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
       if (args.out.numel() > std::numeric_limits<std::uint32_t>::max())
@@ -77,4 +81,4 @@ void register_rotary_cache(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_rotary_cache)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_rotary_cache)

@@ -1,5 +1,6 @@
 {
   "contract": "infini.sub_integer@1:Tensor.Tensor.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {"name": "sequence_lengths",

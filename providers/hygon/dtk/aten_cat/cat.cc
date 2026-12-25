@@ -24,7 +24,11 @@ public:
   }
 };
 
-void register_cat(sdk::Registry &registry) {
+struct hygon_dtk_aten_cat final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_cat::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       std::string("hygon.aten.cat:") + Contract::hash, Contract::hash,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -45,4 +49,4 @@ void register_cat(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_cat, register_cat)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_cat)

@@ -85,4 +85,9 @@ void register_generated_aten(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_aten_fixed_generated, register_generated_aten)
+struct hygon_aten_fixed_generated final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_generated_aten(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_aten_fixed_generated)

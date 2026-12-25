@@ -81,10 +81,38 @@ private:
   aclOpExecutor *executor_ = nullptr;
 };
 
+// Reuse a rank-two executor and rebind addresses for broadcast batches.
+// The descriptor for a shared matrix never acquires an artificial batch stride.
+class BroadcastGemm final : public sdk::Implementation<Contract> {
+  static Tensor slice(const Tensor &t, std::size_t i) {
+    if (t.ndim() == 2) return t;
+    auto *base = static_cast<char *>(const_cast<void *>(t.data()));
+    if (base && t.size(0) > 1) base += i * t.stride(0) * t.element_size();
+    return Tensor(base, {t.size(1), t.size(2)}, t.dtype(), t.device());
+  }
+  static Args matrix(const Args &a, std::size_t i) {
+    return {slice(a.a, i), slice(a.b, i), slice(a.y, i)};
+  }
+  GemmPlan plan_;
+public:
+  BroadcastGemm(const Context &c, const Args &a, const Attrs &v) : plan_(c, matrix(a, 0), v) {}
+  void execute(const Context &c, const Args &a, const Attrs &v) override {
+    for (std::size_t i = 0; i < a.y.size(0); ++i)
+      plan_.execute(c, matrix(a, i), v);
+  }
+};
+
+bool broadcast_batch(const Contract::Args &a) {
+  return a.y.ndim() == 3 && (a.a.ndim() == 2 || a.b.ndim() == 2 ||
+      a.a.size(0) != a.y.size(0) || a.b.size(0) != a.y.size(0));
+}
+
 Support supports(const Context &context, const Contract::Args &args,
                  const Contract::Attrs &attrs) {
-  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
-    return Support::No("GEMM implementation only qualifies the default reduction policy");
+  // Permission to use reduced accumulation never requires us to lower precision.
+  // The ACLNN plan does not expose a switch to forbid split K.
+  if (!attrs.allow_split_k)
+    return Support::No("Ascend GEMM cannot guarantee a split-K-free submission");
   if (!context.stream)
     return Support::No("Ascend GEMM requires an explicit stream");
   const auto dtype = args.y.dtype();
@@ -135,15 +163,24 @@ Support supports(const Context &context, const Contract::Args &args,
   if (args.y.ndim() == 3 && args.a.ndim() == 3 && args.b.ndim() == 3 &&
       args.a.size(0) == args.y.size(0) && args.b.size(0) == args.y.size(0))
     return Support::Yes();
-  return Support::No("Ascend batched GEMM requires an explicit matrix for each operand and batch");
+  if (broadcast_batch(args) && args.y.numel() && args.y.size(0) <= 256 &&
+      args.a.IsContiguous() && args.b.IsContiguous() && args.y.IsContiguous())
+    return Support::Yes();
+  return Support::No("Ascend GEMM requires explicit matrices or small dense broadcast batches");
 }
 
-void register_gemm(sdk::Registry &registry) {
+struct ascend_aclnn_gemm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_gemm::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.ascend.gemm.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
-        return std::make_unique<GemmPlan>(context, args, attrs);
+        if (broadcast_batch(args))
+          return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<BroadcastGemm>(context, args, attrs));
+        return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<GemmPlan>(context, args, attrs));
       }, device});
 #ifndef INFINIOPS_BUILDING_LIBRARY
   // Standalone source attachments have no product recipe.
@@ -152,4 +189,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_gemm)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_gemm)

@@ -54,7 +54,11 @@ class GemmPlan final : public sdk::Implementation<Contract> {
   const cpu::GemmLayout layout_;
 };
 
-void register_gemm(sdk::Registry &registry) {
+struct cpu_native_gemm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_gemm::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_GEMM_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.gemm.0:") + Contract::hash;
 #else
@@ -83,4 +87,4 @@ void register_gemm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_gemm)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_gemm)

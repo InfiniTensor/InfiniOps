@@ -21,7 +21,7 @@ __global__ void kernel(const float *a, float *o, std::size_t n) {
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"hygon.dtk.log:", device, Op::hash};
+  static std::string provider_id() { return std::string("hygon.dtk.log:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     int current = -1;
@@ -46,4 +46,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

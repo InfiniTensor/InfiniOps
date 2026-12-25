@@ -90,4 +90,9 @@ INFINIOPS_INTERNAL void register_composed_norm_using_host(sdk::Registry &registr
 }
 } // namespace infini::ops::examples
 
-INFINIOPS_REGISTER_PROVIDER_SET(external_cpu_composed_norm, register_local_norm)
+struct external_cpu_composed_norm final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_local_norm(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, external_cpu_composed_norm)

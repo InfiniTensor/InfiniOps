@@ -31,65 +31,13 @@ foreach(line IN LISTS files)
   endif()
   check_ascend_file("$ENV{INFINI_ASCEND_INPUTS}/${CMAKE_MATCH_2}" "${CMAKE_MATCH_1}")
 endforeach()
-set(_ascend_packages
-  ascend/aclnn/add_v2
-  ascend/aclnn/argmax
-  ascend/aclnn/pointwise
-  ascend/aclnn/flash_attn_varlen_func
-  ascend/aclnn/flash_attn_with_kvcache
-  ascend/aclnn/gemm
-  ascend/aclnn/softmax
-  ascend/aclnn/embedding
-  ascend/aclnn/rms_norm
-  ascend/aclnn/silu_and_mul
-  ascend/aclnn/fill
-  ascend/aclnn/fused_add_rms_norm
-  ascend/aclnn/vision
-  ascend/aclnn/rotary_cache
-  ascend/aclnn/arange
-  ascend/aclnn/addmm
-  ascend/aclnn/trigonometric
-  ascend/aclnn/index_pairs
-  ascend/aclnn/take
-  ascend/aclnn/cat
-  ascend/aclnn/matmul
-  ascend/aclnn/training
-  ascend/aclnn/vocab_cross_entropy
-  ascend/aclnn/copy
-  ascend/ascendc/reshape_and_cache_flash
-  ascend/aclnn/rotary_embedding
-  ascend/aclnn/foreach_pointwise
-  ascend/ascendc/foreach_quotient
-  ascend/aclnn/optimizer_pointwise
-  ascend/ascendc/silu_and_mul_staged
-  ascend/aclnn/embedding_dense_backward
-  ascend/aclnn/softmax_backward
-  ascend/aclnn/masked_fill_scalar
-  ascend/aclnn/div_tensor
-  ascend/aclnn/silu_backward
-  ascend/aclnn/bool_or
-  ascend/aclnn/compare_int64_scalar
-  ascend/aclnn/exp
-  ascend/aclnn/log
-  ascend/aclnn/index_put_pairs
-  ascend/aclnn/sub_int64_scalar
-  ascend/aclnn/layer_norm_training
-  ascend/aclnn/gelu
-  ascend/aclnn/integer_index
-  ascend/aclnn/gates_axis
-  ascend/aclnn/equal_int64_scalar
-  ascend/aclnn/predicates
-  ascend/ascendc/bool_row_indices
-  ascend/aclnn/max_dim
-  ascend/aclnn/masked_fill_prefix_tensor
-  runtime/contiguous_cat
-)
-set(INFINIOPS_PLATFORM_PACKAGES "${_ascend_packages}" CACHE STRING "")
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/ascend.packages" _packages)
+set(INFINIOPS_PLATFORM_PACKAGES "${_packages}" CACHE STRING "")
 set(CMAKE_BUILD_TYPE "Release" CACHE STRING "")
 set(CMAKE_SKIP_RPATH ON CACHE BOOL "Do not embed build-specific SDK paths")
 set(INFINIOPS_ASCEND_ADDMM_FULL_FP32 "ON" CACHE BOOL "")
-set(INFINIOPS_ASCEND_ADD_V2_CANN "$ENV{ASCEND_TOOLKIT_LINK}" CACHE PATH "")
-set(INFINIOPS_ASCEND_ADD_V2_PINNED_OPS "$ENV{INFINI_ASCEND_INPUTS}/fixed-1ca4777" CACHE PATH "")
+set(INFINIOPS_ASCEND_ADD_CANN "$ENV{ASCEND_TOOLKIT_LINK}" CACHE PATH "")
+set(INFINIOPS_ASCEND_ADD_PINNED_OPS "$ENV{INFINI_ASCEND_INPUTS}/fixed-1ca4777" CACHE PATH "")
 set(INFINIOPS_ASCEND_ARANGE_CANN "$ENV{ASCEND_TOOLKIT_LINK}" CACHE PATH "")
 set(INFINIOPS_ASCEND_ARANGE_PINNED_OPS "$ENV{INFINI_ASCEND_INPUTS}/fixed-1ca4777" CACHE PATH "")
 set(INFINIOPS_ASCEND_ARGMAX_CANN "$ENV{ASCEND_TOOLKIT_LINK}" CACHE PATH "")

@@ -3,7 +3,7 @@
 #include <infini/ops/testing/binary_suite.h>
 #include <infini/ops/testing/tensor_case_data.h>
 #include <infini/ops/testing/tensor_case_values.h>
-#include <infini/rt/cpu/data_type_.h>
+#include <infini/rt.h>
 
 namespace infini::ops::testing {
 template <class Invoke>

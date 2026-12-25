@@ -41,4 +41,9 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_argmax, register_argmax)
+struct pilot_cambricon_argmax final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_argmax(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_argmax)

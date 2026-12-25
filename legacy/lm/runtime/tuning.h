@@ -11,6 +11,8 @@ public:
     return manager;
   }
   INFINIOPS_API bool IsEnabled() const;
+  // An explicit host request takes precedence over subsequent runtime setup.
+  INFINIOPS_API void LoadTuningCache(const std::string &path);
   void InitializeFromEnvironment() { (void)IsEnabled(); }
 
 private:

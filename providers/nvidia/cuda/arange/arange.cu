@@ -41,7 +41,11 @@ public:
   }
 };
 
-void register_arange(sdk::Registry &registry) {
+struct nvidia_cuda_arange final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_arange::publish(sdk::Registry &registry) {
   const auto id = std::string("nvidia.cuda.arange:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -68,4 +72,4 @@ void register_arange(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_arange)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_arange)

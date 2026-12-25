@@ -1,6 +1,7 @@
 {
   "contract": "infini.layer_norm@1:Tensor.Weight.OptionalBias.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/layer_norm_suite.h",
     "fixture": "testing::LayerNormCase",
     "runner": "testing::run_nvidia_layer_norm_case",

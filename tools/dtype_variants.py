@@ -48,6 +48,10 @@ def _map(data, convert):
             "updates": [[index, convert(value)] for index, value in data["updates"]]}
 
 
+def storage_values(data, dtype):
+    return _map(data, lambda value: _number(value, dtype))
+
+
 def _convert(item, dtype, access, domain):
     old = _dtype(item)
 

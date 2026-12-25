@@ -31,7 +31,11 @@ private:
   cache::LaunchConfig config_;
 };
 
-void register_cache(sdk::Registry &registry) {
+struct cambricon_bang_cache final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_cache::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.reshape_and_cache_flash.0:") + Contract::hash;
   registry.add<Contract>(
       {id, Contract::hash,
@@ -49,4 +53,4 @@ void register_cache(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_cache)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_cache)

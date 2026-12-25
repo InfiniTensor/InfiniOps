@@ -69,7 +69,11 @@ void add(sdk::Registry &registry, const char *name, Supports supports) {
 #endif
 }
 
-void register_w4(sdk::Registry &registry) {
+struct nvidia_marlin_w4a16 final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_marlin_w4a16::publish(sdk::Registry &registry) {
   add<Parameters, ParametersPlan>(registry, "w4_marlin_parameters",
       [](const Context &ctx, const Parameters::Args &a, const Parameters::Attrs &at) {
         return nvidia_marlin::w4_parameters_v1(ctx, a.scales, a.scales_out, a.qzeros, a.zeros_out,
@@ -87,4 +91,4 @@ void register_w4(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_w4)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_marlin_w4a16)

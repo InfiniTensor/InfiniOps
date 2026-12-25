@@ -9,5 +9,25 @@
       "out": {"shape": [2, 2], "strides": [3, 1], "dtype": "int64", "storage": "integer", "values": [-37, -37, -37, -37, -37, -37], "expected": [-4503599627370455, -4503599627370455, -37, -4503599627370455, -4503599627370455, -37]},
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "dense_scalar",
+      "value": {"shape": [], "dtype": "float32", "values": [3.25]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [3.25, 3.25, 3.25, 3.25]},
+      "attributes": {}
+    }
+  ],
+  "session_cases": [
+    {"value": {"dtype": "bfloat16", "shape": [], "values": [3]}, "attributes": {}, "out": {"dtype": "bfloat16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3]}, "name": "storage_bfloat16"},
+    {"value": {"dtype": "float16", "shape": [], "values": [3]}, "attributes": {}, "out": {"dtype": "float16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3]}, "name": "storage_float16"},
+    {"value": {"dtype": "float64", "shape": [], "values": [3]}, "attributes": {}, "out": {"dtype": "float64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3]}, "name": "storage_float64"},
+    {"value": {"dtype": "int16", "shape": [], "values": [3], "storage": "integer"}, "attributes": {}, "out": {"dtype": "int16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3], "storage": "integer"}, "name": "storage_int16"},
+    {"value": {"dtype": "int32", "shape": [], "values": [3], "storage": "integer"}, "attributes": {}, "out": {"dtype": "int32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3], "storage": "integer"}, "name": "storage_int32"},
+    {"value": {"dtype": "int8", "shape": [], "values": [3], "storage": "integer"}, "attributes": {}, "out": {"dtype": "int8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3], "storage": "integer"}, "name": "storage_int8"},
+    {"value": {"dtype": "uint16", "shape": [], "values": [3], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3], "storage": "integer"}, "name": "storage_uint16"},
+    {"value": {"dtype": "uint32", "shape": [], "values": [3], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3], "storage": "integer"}, "name": "storage_uint32"},
+    {"value": {"dtype": "uint64", "shape": [], "values": [3], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3], "storage": "integer"}, "name": "storage_uint64"},
+    {"value": {"dtype": "uint8", "shape": [], "values": [3], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 3, 3, 3], "storage": "integer"}, "name": "storage_uint8"}
   ]
 }

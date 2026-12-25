@@ -79,7 +79,11 @@ private:
   bool linear_;
 };
 
-void register_provider(sdk::Registry &registry) {
+struct nvidia_cuda_div_tensor final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_div_tensor::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cuda.div_tensor";
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -88,4 +92,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_div_tensor)

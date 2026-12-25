@@ -48,7 +48,11 @@ private:
   float scale_;
 };
 
-void register_kv_attention(sdk::Registry &registry) {
+struct hygon_dtk_linked_kv_attention final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_linked_kv_attention::publish(sdk::Registry &registry) {
   const auto id = std::string("hygon.flash_attention.linked.kv_cache:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -62,4 +66,4 @@ void register_kv_attention(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_linked_kv_attention, register_kv_attention)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_linked_kv_attention)

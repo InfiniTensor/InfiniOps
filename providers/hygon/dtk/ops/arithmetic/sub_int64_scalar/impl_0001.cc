@@ -21,7 +21,7 @@ __global__ void kernel(const std::uint64_t *a, std::uint64_t *o, std::size_t n, 
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"hygon.dtk.sub_int64_scalar:", device, Op::hash};
+  static std::string provider_id() { return std::string("hygon.dtk.sub_int64_scalar:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     int current = -1;
@@ -46,4 +46,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

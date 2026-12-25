@@ -49,10 +49,14 @@ void add_mul(sdk::Registry &registry) {
       Device::Type::kHygon});
 }
 
-void register_mul(sdk::Registry &registry) {
+struct hygon_dtk_aten_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_aten_mul::publish(sdk::Registry &registry) {
   add_mul<contracts::Mul>(registry);
   add_mul<contracts::MulScalar>(registry);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_aten_mul, register_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_mul)

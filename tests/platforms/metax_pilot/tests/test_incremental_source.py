@@ -12,7 +12,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[4]
-PACKAGE = ROOT / "providers/metax/extensions/pilot"
+PACKAGE = ROOT / "legacy/providers/metax/extensions/pilot"
 PACKAGE_HELPER = ROOT / "cmake/ProviderPackages.cmake"
 KERNEL = "native/cuda/metax/ops/add/kernel.h"
 HELPER = "native/cuda/ops/add/kernel.cuh"
@@ -26,12 +26,15 @@ class IncrementalSourceTests(unittest.TestCase):
             self.skipTest("CMake integration requires INFINIOPS_TEST_CMAKE or cmake on PATH")
         fixture = tempfile.TemporaryDirectory()
         self.addCleanup(fixture.cleanup)
-        self.root = Path(fixture.name)
-        self.package = self.root / "providers/metax/extensions/package with spaces"
+        self.root = Path(fixture.name).resolve()
+        self.package = self.root / "legacy/providers/metax/extensions/package with spaces"
         self.providers = self.package / "providers"
         self.providers.mkdir(parents=True)
         self.legacy_wrapper = self.root / "legacy/providers/metax/copy.cc"
-        self.legacy_wrapper.parent.mkdir(parents=True)
+        self.legacy_wrapper.parent.mkdir(parents=True, exist_ok=True)
+        adapter = Path("legacy/cmake/MetaxPilot.cmake")
+        (self.root / adapter.parent).mkdir(parents=True)
+        shutil.copyfile(ROOT / adapter, self.root / adapter)
         self.legacy_wrapper.write_text("// external to the pilot package\n", encoding="utf-8")
         for name in ("add.cc", "fill.cc", "rms_norm.cc", "silu_and_mul.cc"):
             self.legacy_wrapper.with_name(name).write_text("// independent provider inputs\n",
@@ -68,6 +71,7 @@ class IncrementalSourceTests(unittest.TestCase):
             "add_library(infiniops_build_settings INTERFACE)\n"
             f'include("{PACKAGE_HELPER.as_posix()}")\n'
             "set(INFINIOPS_ENABLE_LM_COMPAT ON)\n"
+            "include(legacy/cmake/MetaxPilot.cmake)\n"
             f'set(PILOT_OLD_SOURCE "{self.source.as_posix()}")\n'
             f'set(PILOT_STACK_LOCK "{self.lock.as_posix()}")\n'
             # The host target exercises regeneration without compiling MACA sources.
@@ -155,7 +159,7 @@ class IncrementalSourceTests(unittest.TestCase):
 
     def test_explicit_platform_packages_are_reused_by_compatibility_recipe(self):
         packages = [
-            ("maca/add_v2", "metax_maca_add_v2"),
+            ("maca/add", "metax_maca_add"),
             ("maca/rms_norm", "metax_maca_rms_norm"),
             ("native/copy", "metax_native_copy"),
             ("maca/silu_and_mul", "metax_maca_silu_and_mul"),

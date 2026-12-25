@@ -74,4 +74,9 @@ void register_resize(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_resize_bilinear2d, register_resize)
+struct metax_resize_bilinear2d final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_resize(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_resize_bilinear2d)

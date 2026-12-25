@@ -17,7 +17,7 @@ __global__ void sub_kernel(const std::uint64_t *in, std::uint64_t *out, std::siz
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"metax.maca.sub_int64_scalar:", device, Op::hash};
+  static std::string provider_id() { return std::string("metax.maca.sub_int64_scalar:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     int current = -1;
@@ -47,4 +47,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

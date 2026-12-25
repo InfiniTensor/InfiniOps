@@ -1,4 +1,14 @@
 {
+  "contract": "infini.chunk_gated_delta_rule@1:Sequence.IndexedOrSeparateState.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases",
+    "context_setup": "testing::provide_nvidia_test_workspace"
+  },
   "generator": "state_pool",
-  "sha256": "924210f09705ad867ce30f87695072e4b3eb3628f3be426e99706a4707a7d868"
+  "sha256": "7f4b3052b341257040cd9f5c3d33416cc9ad799f7a592d763c1b5b7afd8ae8f3"
 }

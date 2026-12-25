@@ -59,12 +59,15 @@ public:
   }
 };
 
-void register_argmax(sdk::Registry &registry) {
+struct metax_maca_argmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_argmax::publish(sdk::Registry &registry) {
   const auto id = std::string("metax.maca.argmax:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supported,
     [](const Context &, const Contract::Args &, const Contract::Attrs &) { return std::make_unique<ArgmaxPlan>(); }, device});
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_argmax)
-
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_argmax)

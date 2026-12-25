@@ -56,7 +56,7 @@ std::optional<cnnlCastDataType_t> select_conversion(const Op::Args &args) {
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"cambricon.cnnl.cast:", device, Op::hash};
+  static std::string provider_id() { return std::string("cambricon.cnnl.cast:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &args, const Attrs &) {
     if (!select_conversion(args) || !args.input.IsContiguous() || !args.out.IsContiguous() ||
@@ -94,4 +94,4 @@ private:
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

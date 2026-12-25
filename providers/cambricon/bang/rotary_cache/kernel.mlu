@@ -7,33 +7,36 @@
 #include "launch.h"
 
 namespace {
-__mlu_global__ void rotary_cache(void *output, int dtype, int length, float base) {
+__mlu_global__ void rotary_cache(void *output, int dtype, int length, int width, float base) {
   __nram__ float values[128];
   __nram__ unsigned short packed[128];
+  // Narrow rows still use a full vector conversion. Initialize its tail once.
+  for (int i = width; i < 128; ++i) values[i] = 0;
+  const int pairs = width / 2;
   for (int row = taskId; row < length; row += taskDim) {
-    for (int c = 0; c < 64; ++c) {
-      const float frequency = 1.0f / powf(base, static_cast<float>(c) / 64.0f);
+    for (int c = 0; c < pairs; ++c) {
+      const float frequency = 1.0f / powf(base, static_cast<float>(c) / pairs);
       const float angle = static_cast<float>(row) * frequency;
       values[c] = cosf(angle);
-      values[c + 64] = sinf(angle);
+      values[c + pairs] = sinf(angle);
     }
     if (dtype == 0) {
-      __memcpy(static_cast<float *>(output) + row * 128, values, 128 * 4, NRAM2GDRAM);
+      __memcpy(static_cast<float *>(output) + row * width, values, width * 4, NRAM2GDRAM);
     } else {
       if (dtype == 2)
         __bang_float2bfloat16(reinterpret_cast<__bang_bfloat16 *>(packed), values, 128);
       else
         __bang_float2half(reinterpret_cast<half *>(packed), values, 128);
-      __memcpy(static_cast<unsigned short *>(output) + row * 128, packed, 128 * 2, NRAM2GDRAM);
+      __memcpy(static_cast<unsigned short *>(output) + row * width, packed, width * 2, NRAM2GDRAM);
     }
   }
 }
 } // namespace
 
-void launch_cambricon_rotary_cache(void *output, int dtype, int length,
+void launch_cambricon_rotary_cache(void *output, int dtype, int length, int width,
                                    float base, cnrtQueue_t queue) {
   const cnrtDim3_t dim = {4, 16, 1};
-  rotary_cache<<<dim, cnrtFuncTypeUnion1, queue>>>(output, dtype, length, base);
+  rotary_cache<<<dim, cnrtFuncTypeUnion1, queue>>>(output, dtype, length, width, base);
   if (cnrtGetLastError() != cnrtSuccess)
     throw std::runtime_error("Cambricon RotaryCache launch failed");
 }

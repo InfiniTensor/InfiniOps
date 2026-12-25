@@ -72,7 +72,11 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
-void register_separate_table_rope(sdk::Registry &registry) {
+struct cpu_native_separate_table_rope final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_separate_table_rope::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_SEPARATE_TABLE_ROPE_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.separate_table_rope.0:") + Contract::hash;
 #else
@@ -90,4 +94,4 @@ void register_separate_table_rope(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_separate_table_rope)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_separate_table_rope)

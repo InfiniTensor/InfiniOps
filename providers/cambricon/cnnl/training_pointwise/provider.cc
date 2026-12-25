@@ -133,11 +133,15 @@ template <class Op> void add(sdk::Registry &registry, const char *name) {
       }, device});
   registry.set_default<Op>(device, id);
 }
-void register_pointwise(sdk::Registry &registry) {
+struct cambricon_cnnl_training_pointwise final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_training_pointwise::publish(sdk::Registry &registry) {
   add<contracts::Exp>(registry, "exp");
   add<contracts::Log>(registry, "log");
   add<contracts::SiluBackward>(registry, "silu_backward");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_pointwise)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_training_pointwise)

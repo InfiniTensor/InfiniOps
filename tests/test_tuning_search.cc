@@ -3,9 +3,7 @@
 #include <infini/ops/experimental/prepared_choice.h>
 #include "add_key.h"
 
-#undef INFINIOPS_REGISTER_PACKAGE
-#define INFINIOPS_REGISTER_PACKAGE(callback)
-#include "../providers/cpu/native/add_v2/add_v2.cc"
+#include "../providers/cpu/native/add/add.cc"
 
 #include <iostream>
 #include <sstream>
@@ -94,7 +92,7 @@ struct Dense final : sdk::Kernel<Op> {
 constexpr auto variant = "test.cpu.add.dense";
 void assemble(sdk::Registry &reg, sdk::Registry::Selector<Op> chooser = {}) {
   if (chooser) reg.install_selector<Op>(Device::Type::kCpu, std::move(chooser));
-  register_add(reg);
+  sdk::register_cpu_native_add(reg);
   reg.add<Op>({variant, Op::hash,
       [](const Context &ctx, const Op::Args &a, const auto &) {
         if (ctx.device.index() != 0 || ctx.stream || a.out.dtype() != DataType::kFloat32 ||

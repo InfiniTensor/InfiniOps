@@ -22,7 +22,11 @@ private:
   nvidia_pad_detail::Submission submission_;
 };
 
-void register_pad(sdk::Registry &registry) {
+struct nvidia_cuda_pad final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_pad::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_PAD_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.pad.0:") + Contract::hash;
 #else
@@ -45,4 +49,4 @@ void register_pad(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_pad)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_pad)

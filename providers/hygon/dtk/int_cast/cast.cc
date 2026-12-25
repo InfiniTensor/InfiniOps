@@ -112,7 +112,11 @@ class Plan final : public sdk::Implementation<Contract> {
  private: std::size_t n_;
   const bool capture_;
 };
-void reg(sdk::Registry &r) {
+struct hygon_dtk_int_cast final {
+  static void publish(sdk::Registry &r);
+};
+
+void hygon_dtk_int_cast::publish(sdk::Registry &r) {
   const auto id=std::string("pilot.hygon.int_cast.0:")+Contract::hash;
   r.add<Contract>({id,Contract::hash,
     [](const Context &c,const Contract::Args &a,const Contract::Attrs &) {
@@ -122,4 +126,4 @@ void reg(sdk::Registry &r) {
   r.set_default<Contract>(device,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_int_cast)

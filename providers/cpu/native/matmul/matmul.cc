@@ -29,7 +29,11 @@ public:
   }
 };
 
-void install(sdk::Registry &registry) {
+struct cpu_native_matmul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_matmul::publish(sdk::Registry &registry) {
   constexpr auto id = "cpu.native.matmul";
   registry.add<Op>({id, Op::hash,
     [](const Context &ctx, const Op::Args &a, const Op::Attrs &) {
@@ -43,4 +47,4 @@ void install(sdk::Registry &registry) {
   registry.set_default<Op>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(install)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_matmul)

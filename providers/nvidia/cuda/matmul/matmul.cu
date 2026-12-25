@@ -44,7 +44,11 @@ public:
   }
 };
 
-void register_product(sdk::Registry &registry) {
+struct nvidia_cuda_matmul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_matmul::publish(sdk::Registry &registry) {
   constexpr auto id = "nvidia.cuda.matmul";
   registry.add<Op>({id, Op::hash,
     [](const Context &ctx, const Op::Args &a, const Op::Attrs &) {
@@ -60,4 +64,4 @@ void register_product(sdk::Registry &registry) {
   registry.set_default<Op>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_product)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_matmul)

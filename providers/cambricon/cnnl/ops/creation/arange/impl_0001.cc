@@ -14,7 +14,7 @@ namespace vendor = cambricon::cnnl;
 constexpr auto device = Device::Type::kCambricon;
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"cambricon.cnnl.arange:", device, Op::hash};
+  static std::string provider_id() { return std::string("cambricon.cnnl.arange:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &args, const Attrs &attrs) {
     const auto dtype = args.out.dtype();
@@ -62,4 +62,4 @@ private:
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

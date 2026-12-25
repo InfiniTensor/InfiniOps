@@ -75,4 +75,9 @@ void register_varlen_attention(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_cann82_flash_attn_varlen_bsh, register_varlen_attention)
+struct pilot_ascend_cann82_flash_attn_varlen_bsh final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_varlen_attention(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_cann82_flash_attn_varlen_bsh)

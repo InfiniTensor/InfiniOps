@@ -21,7 +21,9 @@ infiniops_add_provider_package(NAME probe ROOT "${pkg}" SOURCES run.cc
 set(_provider_package_targets infiniops_package_probe)
 get_target_property(sources infiniops_package_probe INFINIOPS_PROVIDER_SOURCES)
 get_target_property(public_headers infiniops_package_probe INFINIOPS_PUBLIC_HEADERS)
-if(NOT sources STREQUAL "${pkg}/run.cc" OR public_headers)
+# Package roots are canonicalized, including /var and /private/var aliases.
+get_filename_component(expected_source "${pkg}/run.cc" REALPATH)
+if(NOT sources STREQUAL expected_source OR public_headers)
   message(FATAL_ERROR "Private headers leaked into registration or installation")
 endif()
 infiniops_write_provider_lock("${CMAKE_BINARY_DIR}/providers.sha256")

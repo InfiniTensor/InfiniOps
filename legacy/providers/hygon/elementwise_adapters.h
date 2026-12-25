@@ -1,7 +1,7 @@
 #pragma once
 
 #include <infini/ops/compat/generated.h>
-#include "../../../providers/hygon/dtk/add_v2/kernel.h"
+#include "../../../providers/hygon/dtk/add/kernel.h"
 #include "../../../providers/hygon/dtk/rms_norm/kernel.h"
 
 namespace infini::ops::compat {

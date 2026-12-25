@@ -99,7 +99,11 @@ Support supports_div(const Context &ctx, const Contract::Args &a, const Contract
   return Support::Yes();
 }
 
-void register_div(sdk::Registry &registry) {
+struct cambricon_cnnl_div_tensor final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_div_tensor::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.div_tensor:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports_div,
     [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
@@ -108,4 +112,4 @@ void register_div(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_div)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_div_tensor)

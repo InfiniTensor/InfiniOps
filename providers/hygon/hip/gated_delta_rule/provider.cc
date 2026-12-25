@@ -22,7 +22,11 @@ struct Backend {
     return Support::Yes();
   }
 };
-void register_delta(sdk::Registry &r) {
+struct hygon_hip_gated_delta final {
+  static void publish(sdk::Registry &r);
+};
+
+void hygon_hip_gated_delta::publish(sdk::Registry &r) {
   gd::add<gd::Forward, Backend>(r, "hygon.hip.gated_delta_rule");
   gd::add<gd::Backward, Backend>(r, "hygon.hip.gated_delta_rule_backward");
   r.set_default<gd::Forward>(Backend::device, "hygon.hip.gated_delta_rule");
@@ -30,4 +34,5 @@ void register_delta(sdk::Registry &r) {
 }
 } // namespace
 } // namespace infini::ops::hygon_delta
-INFINIOPS_REGISTER_PACKAGE(infini::ops::hygon_delta::register_delta)
+using hygon_hip_gated_delta = infini::ops::hygon_delta::hygon_hip_gated_delta;
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_hip_gated_delta)

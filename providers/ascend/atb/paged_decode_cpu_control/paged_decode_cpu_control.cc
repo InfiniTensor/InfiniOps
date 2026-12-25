@@ -341,7 +341,11 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
     return Support::No("ATB CPU-control provider page/length domain is not qualified");
   return Support::Yes();
 }
-void register_provider(sdk::Registry &registry) {
+struct ascend_atb_paged_decode_cpu_control final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_atb_paged_decode_cpu_control::publish(sdk::Registry &registry) {
   registry.add<Contract>({"ascend.atb.paged_decode_cpu_control.1", Contract::hash, supports,
       [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &at)
           -> std::unique_ptr<sdk::Implementation<Contract>> {
@@ -350,4 +354,4 @@ void register_provider(sdk::Registry &registry) {
       }, device});
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_atb_paged_decode_cpu_control)

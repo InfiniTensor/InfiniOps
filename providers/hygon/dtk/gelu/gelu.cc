@@ -24,7 +24,11 @@ private:
   cuda_style::GeluSubmission<Backend, true> submission_;
 };
 
-void register_gelu(sdk::Registry &registry) {
+struct hygon_dtk_gelu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_gelu::publish(sdk::Registry &registry) {
   hygon::add_activation<Contract, Backend>(registry, "pilot.hygon.gelu.0", hygon::prepare_gelu);
 }
 } // namespace
@@ -36,4 +40,4 @@ prepare_gelu(const contracts::Gelu::Args &args) {
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_gelu, register_gelu)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_gelu)

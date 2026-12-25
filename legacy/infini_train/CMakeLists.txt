@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.18)
+project(TrainCompatibilitySmoke LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(train_smoke smoke.cc)
+target_link_libraries(train_smoke PRIVATE InfiniOps::infiniops)
+target_compile_features(train_smoke PRIVATE cxx_std_17)

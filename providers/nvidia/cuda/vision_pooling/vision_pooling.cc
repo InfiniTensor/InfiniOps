@@ -47,6 +47,10 @@ template<class C> void add(sdk::Registry &r,const char *name) {
   r.add<C>({id,C::hash,qualify<C>,[](const Context &,const typename C::Args &,const typename C::Attrs &){return std::make_unique<Plan<C>>();},Device::Type::kNvidia});
   r.set_default<C>(Device::Type::kNvidia,id);
 }
-void register_pool(sdk::Registry &r) {add<contracts::MaxPool2d>(r,"nvidia.cuda.max_pool2d"); add<contracts::AvgPool2d>(r,"nvidia.cuda.avg_pool2d");}
+struct nvidia_cuda_vision_pooling final {
+  static void publish(sdk::Registry &r);
+};
+
+void nvidia_cuda_vision_pooling::publish(sdk::Registry &r) {add<contracts::MaxPool2d>(r,"nvidia.cuda.max_pool2d"); add<contracts::AvgPool2d>(r,"nvidia.cuda.avg_pool2d");}
 }
-INFINIOPS_REGISTER_PACKAGE(register_pool)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_vision_pooling)

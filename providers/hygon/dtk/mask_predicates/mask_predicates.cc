@@ -2,9 +2,13 @@
 #include "../../../common/cuda_style/mask_predicates/kernel.cuh"
 
 namespace {
-void register_mask_predicates(infini::ops::sdk::Registry &registry) {
+struct hygon_dtk_mask_predicates final {
+  static void publish(infini::ops::sdk::Registry &registry);
+};
+
+void hygon_dtk_mask_predicates::publish(infini::ops::sdk::Registry &registry) {
   using namespace infini::ops;
   cuda_style::mask_predicates::add<hygon_training::Backend>(registry, "hygon.dtk");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_mask_predicates)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_mask_predicates)

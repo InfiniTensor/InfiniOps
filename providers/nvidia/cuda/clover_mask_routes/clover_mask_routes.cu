@@ -8,10 +8,14 @@
 namespace {
 using namespace infini::ops;
 using Backend = Runtime<Device::Type::kNvidia>;
-void register_clover_mask_routes(sdk::Registry &registry) {
+struct nvidia_cuda_clover_mask_routes final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_clover_mask_routes::publish(sdk::Registry &registry) {
   cuda_style::register_direct<cuda_style::CloverMaskRoutesSubmission<Backend>, Backend>(
       registry, "nvidia.cuda.clover_mask_routes", nvidia::owns_direct_stream);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_clover_mask_routes)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_clover_mask_routes)

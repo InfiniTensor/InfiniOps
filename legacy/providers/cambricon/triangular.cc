@@ -55,4 +55,9 @@ void register_triangular(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_triangular, register_triangular)
+struct pilot_cambricon_triangular final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_triangular(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_triangular)

@@ -49,5 +49,9 @@ void register_views(sdk::Registry &registry) {
 }
 } // namespace provider_set_fixture
 
-INFINIOPS_REGISTER_PROVIDER_SET(fixture_add_views,
-                                provider_set_fixture::register_views)
+struct fixture_add_views final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    provider_set_fixture::register_views(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, fixture_add_views)

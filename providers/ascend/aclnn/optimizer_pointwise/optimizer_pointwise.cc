@@ -124,7 +124,11 @@ void add(sdk::Registry &registry, const char *name, Eligible eligible_fn, Prepar
   registry.set_default<Contract>(device, id);
 }
 
-void register_optimizer(sdk::Registry &r) {
+struct ascend_aclnn_optimizer_pointwise final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_optimizer_pointwise::publish(sdk::Registry &r) {
   auto unsupported = [] { return Support::No("Ascend ACLNN optimizer pointwise requires contiguous FP32 tensors on the active device stream"); };
   add<contracts::Sqrt>(r, "ascend.aclnn.sqrt",
       [=](const Context &c, const auto &a, const auto &) { return eligible(c, {&a.input, &a.out}) ? Support::Yes() : unsupported(); },
@@ -143,4 +147,4 @@ void register_optimizer(sdk::Registry &r) {
       [](const Context &, const auto &a, const auto &attrs) { return std::make_unique<TernaryPlan<contracts::AddcdivScalar, true>>(a, attrs); });
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_optimizer)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_optimizer_pointwise)

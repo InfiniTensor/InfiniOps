@@ -173,7 +173,11 @@ class TakePlan final : public sdk::Implementation<Contract> {
   std::size_t workspace_bytes_;
 };
 
-void register_take(sdk::Registry &registry) {
+struct hygon_dtk_take final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_take::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.take.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -192,4 +196,4 @@ void register_take(sdk::Registry &registry) {
 }
 }  // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_take)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_take)

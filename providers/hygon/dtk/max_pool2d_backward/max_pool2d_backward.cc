@@ -67,11 +67,15 @@ class Plan final : public sdk::Implementation<Contract> {
     auto status=cudaGetLastError(); if(status!=cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
   }
 };
-void register_provider(sdk::Registry &registry) {
+struct hygon_dtk_max_pool2d_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_max_pool2d_backward::publish(sdk::Registry &registry) {
   const std::string id="hygon.dtk.max_pool2d_backward";
   registry.add<Contract>({id,Contract::hash,supports,
     [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},Device::Type::kHygon});
   registry.set_default<Contract>(Device::Type::kHygon,id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_max_pool2d_backward)

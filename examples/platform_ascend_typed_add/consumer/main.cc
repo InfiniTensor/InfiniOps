@@ -133,7 +133,7 @@ void run(int device) {
   context.acquire_workspace = [](std::size_t) -> WorkspaceLease {
     throw std::runtime_error("zero-workspace fixture requested a lease");
   };
-  const Policy policy{"example.ascend.add_v2.cann82"};
+  const Policy policy{"example.ascend.add.cann82"};
   const Add::Attrs attrs{0.5};
   sdk::Registry registry;
   sdk::register_assembled_providers(registry);

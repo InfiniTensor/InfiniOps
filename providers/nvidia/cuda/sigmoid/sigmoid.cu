@@ -25,7 +25,11 @@ private:
   cuda_style::SigmoidSubmission<Backend> submission_;
 };
 
-void register_sigmoid(sdk::Registry &registry) {
+struct nvidia_cuda_sigmoid final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_sigmoid::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_SIGMOID_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.sigmoid.0:") + Contract::hash;
 #else
@@ -54,4 +58,4 @@ void register_sigmoid(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_sigmoid)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_sigmoid)

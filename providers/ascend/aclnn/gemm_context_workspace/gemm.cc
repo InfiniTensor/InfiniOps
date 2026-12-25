@@ -127,7 +127,11 @@ class Plan final : public sdk::Implementation<Contract> {
  private:
   std::unique_ptr<State> state_;
 };
-void register_provider(sdk::Registry &registry) {
+struct ascend_aclnn_gemm_context_workspace final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_gemm_context_workspace::publish(sdk::Registry &registry) {
   registry.add<Contract>({"ascend.aclnn.gemm.context_workspace.v1",Contract::hash,
     [](const Context &ctx,const Contract::Args &args,const Contract::Attrs &attrs) {
       if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
@@ -144,4 +148,4 @@ void register_provider(sdk::Registry &registry) {
     },device});
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_gemm_context_workspace)

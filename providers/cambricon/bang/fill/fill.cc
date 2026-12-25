@@ -39,7 +39,7 @@ template <class Contract> void register_fill_view(sdk::Registry &registry) {
        [](const Context &, const typename Contract::Args &args,
           const typename Contract::Attrs &) {
          if (!cambricon::fill::supports_dtype(args.out.dtype()))
-           return Support::No("Cambricon Fill has no FP64 implementation");
+           return Support::No("unsupported Cambricon Fill dtype");
          if (args.out.ndim() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
            return Support::No("Cambricon Fill rank is too large");
          return Support::Yes();
@@ -51,10 +51,14 @@ template <class Contract> void register_fill_view(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_fill(sdk::Registry &registry) {
+struct cambricon_bang_fill final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_fill::publish(sdk::Registry &registry) {
   register_fill_view<contracts::Fill>(registry);
   register_fill_view<contracts::FillFromTensor>(registry);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fill)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_fill)

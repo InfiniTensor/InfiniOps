@@ -35,7 +35,11 @@ public:
         static_cast<float>(attr.eps), static_cast<cnrtQueue_t>(ctx.stream));
   }
 };
-void register_provider(sdk::Registry &r) {
+struct cambricon_bang_layer_norm_training final {
+  static void publish(sdk::Registry &r);
+};
+
+void cambricon_bang_layer_norm_training::publish(sdk::Registry &r) {
   const auto id = std::string("cambricon.bang.layer_norm_training:") + Contract::hash;
   r.add<Contract>({id, Contract::hash, qualify,
       [](const Context &, const Contract::Args &, const Contract::Attrs &) {
@@ -44,4 +48,4 @@ void register_provider(sdk::Registry &r) {
   r.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_layer_norm_training)

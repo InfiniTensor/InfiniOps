@@ -69,4 +69,9 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_fill, register_fill)
+struct pilot_ascend_fill final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_fill(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_fill)

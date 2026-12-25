@@ -128,10 +128,14 @@ template<class C> void add(sdk::Registry &r, std::string id) {
   r.set_default<C>(device, id);
 }
 
-void register_predicates(sdk::Registry &r) {
+struct ascend_aclnn_predicates final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_predicates::publish(sdk::Registry &r) {
   add<And>(r, "ascend.aclnn.bool_and:");
   add<Le>(r, "ascend.aclnn.less_equal_int64:");
   add<Where>(r, "ascend.aclnn.where_tensor:");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_predicates)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_predicates)

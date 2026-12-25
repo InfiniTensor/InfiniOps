@@ -135,7 +135,11 @@ public:
     failed_ = false;
   }
 };
-void reg(sdk::Registry &r) {
+struct cambricon_cnnl_silu_and_mul_staged_v2 final {
+  static void publish(sdk::Registry &r);
+};
+
+void cambricon_cnnl_silu_and_mul_staged_v2::publish(sdk::Registry &r) {
   const std::string id = "cambricon.cnnl.silu_and_mul_staged.v2";
   r.add<Contract>(
       {id, Contract::hash,
@@ -151,4 +155,4 @@ void reg(sdk::Registry &r) {
   r.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_silu_and_mul_staged_v2)

@@ -40,7 +40,11 @@ class FillPlan final : public sdk::Implementation<Contract> {
   }
 };
 
-void register_fill(sdk::Registry &registry) {
+struct cpu_native_fill final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_fill::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_FILL_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.fill.0:") + Contract::hash;
 #else
@@ -61,4 +65,4 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fill)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_fill)

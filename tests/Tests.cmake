@@ -2,7 +2,7 @@
 # share the generated sources' compiler properties and SDK smoke tools use
 # the existing executable paths in the build root.
 if(INFINIOPS_ENABLE_BUILTIN_CPU
-   AND EXISTS "${PROJECT_SOURCE_DIR}/providers/cpu/native/add_v2/add_v2.cc"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/providers/cpu/native/add/add.cc"
    AND EXISTS "${_generated}/include/infini/ops/contracts/add.h")
   add_executable(infiniops_output_layout tests/test_output_layout.cc)
   target_link_libraries(infiniops_output_layout PRIVATE InfiniOps::infiniops)
@@ -95,6 +95,14 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/rotary_embedding/ge
   target_compile_features(infiniops_rotary_device_geometry PRIVATE cxx_std_17)
   target_include_directories(infiniops_rotary_device_geometry PRIVATE providers)
   add_test(NAME rotary_device_geometry_boundary COMMAND infiniops_rotary_device_geometry)
+endif()
+if(INFINIOPS_ALL_CONTRACTS)
+  add_executable(infiniops_rt_memory tests/test_rt_memory_ops.cc)
+  target_link_libraries(infiniops_rt_memory PRIVATE InfiniOps::infiniops)
+  add_test(NAME rt_memory_ops COMMAND infiniops_rt_memory)
+  add_executable(infiniops_semantic_families tests/test_semantic_families.cc)
+  target_link_libraries(infiniops_semantic_families PRIVATE InfiniOps::infiniops)
+  add_test(NAME semantic_families COMMAND infiniops_semantic_families)
 endif()
 add_executable(infiniops_integer_fixtures tests/test_integer_fixtures.cc)
 target_link_libraries(infiniops_integer_fixtures PRIVATE InfiniOps::infiniops)
@@ -192,6 +200,10 @@ elseif(INFINIOPS_ENABLE_BUILTIN_CPU AND NOT INFINIOPS_ENABLE_INFINITENSOR_GENERA
 endif()
 add_test(NAME contract_codegen_boundaries COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_codegen.py")
+add_test(NAME deployment_boundaries COMMAND "${Python3_EXECUTABLE}" -B
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_deployment.py")
+add_test(NAME device_catalog_boundaries COMMAND "${Python3_EXECUTABLE}" -B
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_device_catalog.py")
 add_test(NAME operator_catalog_boundaries COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_operator_catalog.py")
 add_test(NAME sdk_verification_boundaries COMMAND "${Python3_EXECUTABLE}"

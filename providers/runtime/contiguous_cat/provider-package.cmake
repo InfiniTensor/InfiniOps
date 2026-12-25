@@ -3,5 +3,5 @@ if(NOT TARGET InfiniRT::BackendRuntime)
 endif()
 infiniops_add_provider_package(NAME runtime_contiguous_cat ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS movement/cat SOURCES cat.cc LANGUAGES CXX
-  PRIVATE_HEADERS ../../common/copy/contiguous_cat.h
+  PRIVATE_HEADERS ../../common/copy/contiguous_cat.h ../../common/copy/transfer.h
   LINK_LIBRARIES InfiniRT::BackendRuntime)

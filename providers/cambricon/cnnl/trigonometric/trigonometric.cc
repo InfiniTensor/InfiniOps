@@ -90,10 +90,14 @@ void add(sdk::Registry &registry, const char *name) {
   registry.set_default<Op>(device, id);
 }
 
-void register_trigonometric(sdk::Registry &registry) {
+struct cambricon_cnnl_trigonometric final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_trigonometric::publish(sdk::Registry &registry) {
   add<false>(registry, "cambricon.cnnl.sin");
   add<true>(registry, "cambricon.cnnl.cos");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_trigonometric)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_trigonometric)

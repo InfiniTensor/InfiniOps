@@ -1,5 +1,6 @@
 {
   "contract": "infini.cumsum@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {
@@ -46,5 +47,8 @@
         "axis": 1
       }
     }
+  ],
+  "session_cases": [
+    {"name": "storage_float32", "input": {"shape": [2, 3], "dtype": "float32", "values": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]}, "out": {"shape": [2, 3], "dtype": "float32", "values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "expected": [1.0, 3.0, 6.0, 4.0, 9.0, 15.0]}, "attributes": {"axis": 1}}
   ]
 }

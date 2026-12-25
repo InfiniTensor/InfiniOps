@@ -7,7 +7,14 @@
 #include <infini/ops/contracts/max_pool2d.h>
 #include <infini/ops/contracts/max_pool2d_backward.h>
 
-#include "../common/launch.h"
+#include "../common/view_copy.h"
+#include "../ops/spatial/direct_convolution.h"
+#include <aclnnop/aclnn_mul.h>
+#include <aclnnop/aclnn_arange.h>
+#include <aclnnop/aclnn_sub.h>
+#include <aclnnop/aclnn_sqrt.h>
+#include <aclnnop/aclnn_div.h>
+#include <type_traits>
 #include <aclnnop/aclnn_add.h>
 #include <aclnnop/aclnn_batch_norm.h>
 #include <aclnnop/aclnn_batch_norm_backward_reduce.h>
@@ -418,6 +425,202 @@ private:
   IntArray kernel_, stride_, padding_;
 };
 
+// Small views only. All reads, writes and arithmetic stay on the device.
+// Slots are stream-ordered, aligned and disjoint from ACLNN's executor scratch.
+using ascend::aclnn::transfer_view;
+using ascend::aclnn::at_offset;
+using ascend::aclnn::copy_bytes;
+
+using ascend::spatial::Slots;
+
+using ScalarHandle = std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)>;
+ScalarHandle scalar(float value) {
+  ScalarHandle s(aclCreateScalar(&value, ACL_FLOAT), aclDestroyScalar);
+  if (!s) throw std::runtime_error("Ascend vision scalar creation failed");
+  return s;
+}
+
+using SpatialPlan = ascend::spatial::DirectConvolution<contracts::Convolution>;
+
+// A 1x1 pool is a strided selection. Generate int64 logical plane
+// indices directly on the device without materializing the input image.
+void sample_points(const Context &c, const contracts::MaxPool2d::Args &a,
+                   const contracts::MaxPool2d::Attrs &v) {
+  const auto d = a.input.ndim() - 2;
+  const auto h = a.input.size(d), w = a.input.size(d + 1);
+  const auto oh = a.out.size(d), ow = a.out.size(d + 1);
+  const auto &stride = v.stride.empty() ? v.kernel : v.stride;
+  Slots s(c, 8 * a.out.numel(), 3);
+  AclTensorCache row({std::int64_t(ow)}, ACL_INT64, nullptr);
+  auto integer = [](std::int64_t value) {
+    ScalarHandle result(aclCreateScalar(&value, ACL_INT64), aclDestroyScalar);
+    if (!result) throw std::runtime_error("Ascend pool index descriptor failed");
+    return result;
+  };
+  for (std::size_t r = 0; r < a.out.numel() / ow; ++r) {
+    const auto start = r % oh * stride[0] * w;
+    for (std::size_t col = 0; col < ow; ++col) {
+      const auto src = r / oh * h * w + start + col * stride[1];
+      copy_bytes(c, s[0] + (r * ow + col) * 4,
+                 at_offset(a.input, ascend::aclnn::view_offset(a.input, src)), 4);
+    }
+    if (a.indices) {
+      auto first = integer(start), end = integer(start + w), step = integer(stride[1]);
+      submit<aclnnArangeGetWorkspaceSize, aclnnArange>(c, "pool plane indices",
+          first.get(), end.get(), step.get(), row.get(s[2]));
+      copy_bytes(c, s[1] + 8 * r * ow, s[2], 8 * ow);
+    }
+  }
+  transfer_view(c, a.out, s[0], true);
+  if (a.indices) transfer_view(c, *a.indices, s[1], true);
+}
+
+// ACLNN's max pooling kernel requires a unit dilation. Pack each sampled
+// window as one independent plane. Its local argmax must never be exported
+// as a logical input-plane index.
+void dilated_values(const Context &c, const contracts::MaxPool2d::Args &a,
+                    const contracts::MaxPool2d::Attrs &v) {
+  const auto d = a.input.ndim() - 2;
+  const auto h = a.input.size(d), w = a.input.size(d + 1);
+  const auto oh = a.out.size(d), ow = a.out.size(d + 1);
+  const auto &stride = v.stride.empty() ? v.kernel : v.stride;
+  const std::size_t kh = v.kernel[0], kw = v.kernel[1], n = a.out.numel();
+  Slots slots(c, n * kh * kw * sizeof(float), 3);
+  Tensor windows(slots[0], {n, 1, kh, kw}, DataType::kFloat32, c.device);
+  Tensor values(slots[1], {n, 1, 1, 1}, DataType::kFloat32, c.device);
+  Tensor indices(slots[2], {n, 1, 1, 1}, DataType::kInt64, c.device);
+  if (v.padding[0] || v.padding[1] || v.ceil_mode) {
+    auto padding = scalar(-std::numeric_limits<float>::infinity());
+    NchwTensor view(windows);
+    submit<aclnnInplaceFillScalarGetWorkspaceSize, aclnnInplaceFillScalar>(
+        c, "max pool padding", view.get(windows), padding.get());
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t y = 0; y < kh; ++y) {
+      const auto row = (i / ow % oh) * stride[0] + y * v.dilation[0] - v.padding[0];
+      if (row >= h) continue;
+      for (std::size_t x = 0; x < kw; ++x) {
+        const auto col = (i % ow) * stride[1] + x * v.dilation[1] - v.padding[1];
+        if (col >= w) continue;
+        const auto src = (i / ow / oh * h + row) * w + col;
+        copy_bytes(c, at_offset(windows, (i * kh + y) * kw + x),
+                   at_offset(a.input, ascend::aclnn::view_offset(a.input, src)), sizeof(float));
+      }
+    }
+  }
+  contracts::MaxPool2d::Args dense{windows, values, indices};
+  contracts::MaxPool2d::Attrs regular{};
+  regular.kernel = v.kernel;
+  MaxPoolPlan(dense, regular).execute(c, dense, regular);
+  transfer_view(c, a.out, slots[1], true);
+}
+
+template<class Contract, class Dense>
+class PoolViews final : public sdk::Implementation<Contract> {
+  using Args = typename Contract::Args;
+  using Attrs = typename Contract::Attrs;
+  static Tensor image(const Tensor &t, void *data, DataType dtype) {
+    std::vector<std::size_t> shape(t.shape().begin(), t.shape().end());
+    if (shape.size() == 3) shape.insert(shape.begin(), 1);
+    return Tensor(data, shape, dtype, t.device());
+  }
+public:
+  static Support supports(const Context &c, const Args &a, const Attrs &v) {
+    if (!active_stream(c) || !c.acquire_workspace || a.input.dtype() != DataType::kFloat32 ||
+        a.out.numel() > 4096)
+      return Support::No("Ascend pool view requires bounded FP32 images and device scratch");
+    if constexpr (std::is_same_v<Contract, contracts::MaxPool2d>) {
+      if (v.kernel[0] == 1 && v.kernel[1] == 1) return Support::Yes();
+      if (v.dilation[0] != 1 || v.dilation[1] != 1)
+        return !a.indices && a.out.numel() <= 4096 / v.kernel[0] / v.kernel[1]
+            ? Support::Yes() : Support::No("Ascend dilated pool requires small values-only windows");
+    }
+    if (a.input.numel() > 4096) return Support::No("Ascend pool input exceeds staging budget");
+    if constexpr (std::is_same_v<Contract, contracts::AvgPool2d>)
+      if (v.divisor_override.value_or(1) <= 0) return Support::No("Ascend AvgPool requires positive divisor");
+    return Support::Yes();
+  }
+
+  void execute(const Context &c, const Args &a, const Attrs &v) override {
+    if (!a.out.numel()) return;
+    if constexpr (std::is_same_v<Contract, contracts::MaxPool2d>) {
+      if (v.kernel[0] == 1 && v.kernel[1] == 1) return sample_points(c, a, v);
+      if (v.dilation[0] != 1 || v.dilation[1] != 1) return dilated_values(c, a, v);
+    }
+    Slots s(c, std::max(a.input.numel() * 4, a.out.numel() * 8), 3);
+    transfer_view(c, a.input, s[0], false);
+    auto x = image(a.input, s[0], a.input.dtype());
+    auto y = image(a.out, s[1], a.out.dtype());
+    if constexpr (std::is_same_v<Contract, contracts::MaxPool2d>) {
+      Args dense{x, y, image(a.out, s[2], DataType::kInt64)};
+      Dense(dense, v).execute(c, dense, v);
+      if (a.indices) transfer_view(c, *a.indices, s[2], true);
+    } else {
+      Args dense{x, y};
+      Dense(dense, v).execute(c, dense, v);
+    }
+    transfer_view(c, a.out, s[1], true);
+  }
+};
+
+class NormViews final : public sdk::Implementation<contracts::BatchNormInference> {
+public:
+  static Support supports(const Context &c, const Args &a, const Attrs &v) {
+    if (!active_stream(c) || !c.acquire_workspace || a.input.dtype() != DataType::kFloat32 ||
+        a.input.numel() > 4096)
+      return Support::No("Ascend BatchNorm views require bounded FP32 tensors and device scratch");
+    if (v.epsilon > std::numeric_limits<float>::max() ||
+        (v.epsilon > 0 && v.epsilon < std::numeric_limits<float>::min() &&
+         (v.epsilon > 1e-78 || std::sqrt(std::sqrt(v.epsilon)) < std::numeric_limits<float>::min())))
+      return Support::No("Ascend BatchNorm epsilon exceeds the supported FP32 scaling range");
+    return Support::Yes();
+  }
+
+  void execute(const Context &c, const Args &a, const Attrs &v) override {
+    if (!a.out.numel()) return;
+    const auto batch = a.input.size(0), channels = a.input.size(1);
+    const std::vector<std::int64_t> shape{std::int64_t(batch), std::int64_t(channels),
+        std::int64_t(a.input.numel() / batch / channels)}, stats{1, std::int64_t(channels), 1};
+    Slots s(c, 4 * a.input.numel(), 4);
+    AclTensorCache data(shape, ACL_FLOAT, nullptr), temp(shape, ACL_FLOAT, nullptr),
+                   parameter(stats, ACL_FLOAT, nullptr), other(stats, ACL_FLOAT, nullptr);
+    auto *x = data.get(s[0]), *y = temp.get(s[1]), *p = parameter.get(s[2]), *q = other.get(s[3]);
+    auto *first = x;
+    auto one = scalar(1);
+    transfer_view(c, a.input, s[0], false);
+    transfer_view(c, a.mean, s[2], false);
+    submit<aclnnSubGetWorkspaceSize, aclnnSub>(c, "center channels", x, p, one.get(), y);
+    transfer_view(c, a.variance, s[2], false);
+    if (v.epsilon > 0 && v.epsilon < std::numeric_limits<float>::min()) {
+      // With this exponent gap epsilon is negligible at every nonzero
+      // FP32 variance. At zero use two finite fourth-root divisors to
+      // avoid both underflow of epsilon and overflow of inverse std.
+      auto root = scalar(std::sqrt(std::sqrt(v.epsilon)));
+      submit<aclnnSqrtGetWorkspaceSize, aclnnSqrt>(c, "variance square root", p, q);
+      submit<aclnnSqrtGetWorkspaceSize, aclnnSqrt>(c, "variance fourth root", q, p);
+      submit<aclnnInplaceAddsGetWorkspaceSize, aclnnInplaceAdds>(c, "fourth root epsilon", p, root.get(), one.get());
+      submit<aclnnDivGetWorkspaceSize, aclnnDiv>(c, "first normalization", y, p, x);
+      submit<aclnnDivGetWorkspaceSize, aclnnDiv>(c, "second normalization", x, p, y);
+    } else {
+      auto epsilon = scalar(v.epsilon);
+      submit<aclnnInplaceAddsGetWorkspaceSize, aclnnInplaceAdds>(c, "variance epsilon", p, epsilon.get(), one.get());
+      submit<aclnnSqrtGetWorkspaceSize, aclnnSqrt>(c, "standard deviation", p, q);
+      submit<aclnnDivGetWorkspaceSize, aclnnDiv>(c, "normalize channels", y, q, x);
+      std::swap(x, y);
+    }
+    if (a.scale) {
+      transfer_view(c, *a.scale, s[2], false);
+      submit<aclnnMulGetWorkspaceSize, aclnnMul>(c, "scale channels", y, p, x);
+      std::swap(x, y);
+    }
+    if (a.bias) {
+      transfer_view(c, *a.bias, s[2], false);
+      submit<aclnnInplaceAddGetWorkspaceSize, aclnnInplaceAdd>(c, "shift channels", y, p, one.get());
+    }
+    transfer_view(c, a.out, y == first ? s[0] : s[1], true);
+  }
+};
+
 // A unit-height depthwise convolution has one filter per input channel.
 template<class Args, class Attrs>
 bool supported_groups(const Args &a, const Attrs &attrs) {
@@ -426,7 +629,11 @@ bool supported_groups(const Args &a, const Attrs &attrs) {
           a.weight.size(0) == a.input.size(1) && a.weight.size(1) == 1 && a.weight.size(2) == 1);
 }
 
-void register_vision(sdk::Registry &r) {
+struct ascend_aclnn_vision final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_vision::publish(sdk::Registry &r) {
   using Conv = contracts::Convolution;
   const auto conv_id = std::string("ascend.aclnn.conv2d:") + Conv::hash;
   r.add<Conv>({conv_id, Conv::hash, [](const Context &c, const Conv::Args &a, const Conv::Attrs &attrs) {
@@ -438,6 +645,11 @@ void register_vision(sdk::Registry &r) {
   }, [](const Context &, const Conv::Args &a, const Conv::Attrs &attrs) {
     return std::make_unique<ConvolutionPlan>(a, attrs);
   }, device});
+  r.add_domain<Conv>({std::string("ascend.aclnn.conv_views:") + Conv::hash, Conv::hash,
+      SpatialPlan::supports,
+      [](const Context &, const Conv::Args &, const Conv::Attrs &) {
+        return std::make_unique<SpatialPlan>();
+      }, device});
   r.set_default<Conv>(device, conv_id);
 
   using ConvBackward = contracts::ConvolutionBackward;
@@ -464,6 +676,11 @@ void register_vision(sdk::Registry &r) {
   }, [](const Context &, const Norm::Args &a, const Norm::Attrs &) {
     return std::make_unique<BatchNormPlan>(a);
   }, device});
+  r.add_domain<Norm>({std::string("ascend.aclnn.norm_views:") + Norm::hash, Norm::hash,
+      NormViews::supports,
+      [](const Context &, const Norm::Args &, const Norm::Attrs &) {
+        return std::make_unique<NormViews>();
+      }, device});
   r.set_default<Norm>(device, norm_id);
 
   using Training = contracts::BatchNormTraining;
@@ -497,13 +714,18 @@ void register_vision(sdk::Registry &r) {
 
   using MaxPool = contracts::MaxPool2d;
   const auto max_pool_id = std::string("ascend.aclnn.max_pool2d:") + MaxPool::hash;
-  r.add<MaxPool>({max_pool_id, MaxPool::hash, [](const Context &c, const MaxPool::Args &a, const MaxPool::Attrs &) {
-    return active_stream(c) && nchw(a.input) && nchw(a.out) && a.input.dtype() == DataType::kFloat32 &&
+  r.add<MaxPool>({max_pool_id, MaxPool::hash, [](const Context &c, const MaxPool::Args &a, const MaxPool::Attrs &v) {
+    return v.dilation[0] == 1 && v.dilation[1] == 1 && active_stream(c) && nchw(a.input) && nchw(a.out) && a.input.dtype() == DataType::kFloat32 &&
            a.indices && nchw(*a.indices)
         ? Support::Yes() : Support::No("Ascend MaxPool2d requires contiguous NCHW FP32 and indices");
   }, [](const Context &, const MaxPool::Args &a, const MaxPool::Attrs &attrs) {
     return std::make_unique<MaxPoolPlan>(a, attrs);
   }, device});
+  r.add_domain<MaxPool>({std::string("ascend.aclnn.max_pool_views:") + MaxPool::hash, MaxPool::hash,
+      PoolViews<MaxPool, MaxPoolPlan>::supports,
+      [](const Context &, const MaxPool::Args &, const MaxPool::Attrs &) {
+        return std::make_unique<PoolViews<MaxPool, MaxPoolPlan>>();
+      }, device});
   r.set_default<MaxPool>(device, max_pool_id);
 
   using MaxPoolBackward = contracts::MaxPool2dBackward;
@@ -529,8 +751,13 @@ void register_vision(sdk::Registry &r) {
   }, [](const Context &, const AvgPool::Args &a, const AvgPool::Attrs &attrs) {
     return std::make_unique<AvgPoolPlan>(a, attrs);
   }, device});
+  r.add_domain<AvgPool>({std::string("ascend.aclnn.avg_pool_views:") + AvgPool::hash, AvgPool::hash,
+      PoolViews<AvgPool, AvgPoolPlan>::supports,
+      [](const Context &, const AvgPool::Args &, const AvgPool::Attrs &) {
+        return std::make_unique<PoolViews<AvgPool, AvgPoolPlan>>();
+      }, device});
   r.set_default<AvgPool>(device, avg_pool_id);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_vision)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_vision)

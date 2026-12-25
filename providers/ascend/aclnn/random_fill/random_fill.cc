@@ -81,9 +81,13 @@ void register_fill(sdk::Registry &registry, const char *name) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_random_fill(sdk::Registry &registry) {
+struct ascend_aclnn_random_fill final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_random_fill::publish(sdk::Registry &registry) {
   register_fill<contracts::Uniform>(registry, "ascend.aclnn.uniform");
   register_fill<contracts::BernoulliScalar>(registry, "ascend.aclnn.bernoulli_scalar");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_random_fill)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_random_fill)

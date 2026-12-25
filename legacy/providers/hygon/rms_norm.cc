@@ -42,4 +42,9 @@ void register_rms_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_rms_norm, register_rms_norm)
+struct hygon_pilot_rms_norm final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_rms_norm(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_rms_norm)

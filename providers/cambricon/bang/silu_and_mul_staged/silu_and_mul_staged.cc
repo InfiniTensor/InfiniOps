@@ -59,7 +59,11 @@ private:
   cnrtDim3_t grid_{};
 };
 
-void register_staged_silu(sdk::Registry &registry) {
+struct cambricon_bang_silu_and_mul_staged final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_silu_and_mul_staged::publish(sdk::Registry &registry) {
   const std::string id = std::string("cambricon.bang.staged_silu:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
                          [](const Context &context, const Contract::Args &a, const Contract::Attrs &) {
@@ -70,4 +74,4 @@ void register_staged_silu(sdk::Registry &registry) {
 
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_staged_silu)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_silu_and_mul_staged)

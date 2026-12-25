@@ -27,4 +27,9 @@ void register_argmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_linked_aten_argmax, register_argmax)
+struct metax_linked_aten_argmax final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_argmax(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_linked_aten_argmax)

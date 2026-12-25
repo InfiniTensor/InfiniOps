@@ -38,8 +38,12 @@ struct Launcher {
   }
 };
 
-void register_provider(sdk::Registry &registry) {
+struct nvidia_cuda_rms_norm_gate_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_rms_norm_gate_mul::publish(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.rms_norm_gate_mul");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_rms_norm_gate_mul)

@@ -30,7 +30,11 @@ private:
   nvidia_sum::Submission submission_;
 };
 
-void register_sum(sdk::Registry &registry) {
+struct nvidia_cuda_sum final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_sum::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_SUM_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.sum.0:") + Contract::hash;
 #else
@@ -56,4 +60,4 @@ void register_sum(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_sum)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_sum)

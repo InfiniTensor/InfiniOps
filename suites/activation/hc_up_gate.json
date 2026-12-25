@@ -1,6 +1,7 @@
 {
   "contract": "infini.hc_up_gate@1:Tensor.Projection.Normed.Inject.out",
-  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
   "cases": [
     {
       "name": "low_rank_vector",
@@ -12,5 +13,8 @@
       "inject_out": {"shape": [1, 2], "dtype": "bfloat16", "values": [-5, -5], "expected": [1, 1]},
       "attributes": {"hidden_size": 2, "hc_count": 2}
     }
+  ],
+  "session_cases": [
+    {"name": "storage_float16", "down": {"shape": [1, 8], "dtype": "float16", "values": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]}, "weight": {"shape": [4, 8], "dtype": "float16", "values": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}, "normed": {"shape": [1, 4], "dtype": "float16", "values": [2.0, -1.0, 4.0, 3.0]}, "inject_logits": {"shape": [1, 2], "dtype": "float16", "values": [0.0, 0.0]}, "mixed_out": {"shape": [1, 2], "dtype": "float16", "values": [-5.0, -5.0], "expected": [2.02734375, 0.67578125], "atol": 0.012}, "inject_out": {"shape": [1, 2], "dtype": "float16", "values": [-5.0, -5.0], "expected": [1.0, 1.0]}, "attributes": {"hidden_size": 2, "hc_count": 2}}
   ]
 }

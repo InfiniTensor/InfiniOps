@@ -40,4 +40,9 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_linked_aten_alternate_add, register_add)
+struct metax_linked_aten_alternate_add final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_add(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_linked_aten_alternate_add)

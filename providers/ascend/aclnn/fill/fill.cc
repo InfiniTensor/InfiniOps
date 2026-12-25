@@ -31,9 +31,17 @@ class ScalarFill final : public sdk::Implementation<contracts::Fill> {
 public:
   ScalarFill(const contracts::Fill::Args &args,
              const contracts::Fill::Attrs &attrs)
-      : out_(args.out) {
+      : out_(args.out.dtype() == DataType::kFloat64
+                 ? Tensor(const_cast<void *>(args.out.data()), args.out.shape(), DataType::kInt64,
+                          args.out.device(), args.out.strides())
+                 : args.out) {
     if (args.out.numel()) {
-      scalar_.initialize(attrs.value, args.out.dtype() == DataType::kInt64);
+      if (args.out.dtype() == DataType::kFloat64)
+        scalar_.initialize_bits(attrs.value);
+      else if (args.out.dtype() == DataType::kInt8)
+        scalar_.initialize(static_cast<std::int8_t>(attrs.value), true);
+      else
+        scalar_.initialize(attrs.value, args.out.dtype() == DataType::kInt64);
       if (!scalar_.get())
         throw std::runtime_error("Ascend Fill could not create a scalar");
     }
@@ -74,13 +82,18 @@ Support supports(const Context &context, const typename Contract::Args &args,
   const bool supported = int64_scalar || dtype == DataType::kFloat32 ||
       (std::is_same_v<Contract, contracts::Fill> &&
        (dtype == DataType::kFloat16 || dtype == DataType::kBFloat16 ||
-        dtype == DataType::kInt32));
-  if (!context.stream || !supported || !args.out.IsContiguous() || args.out.ndim() > 8)
-    return Support::No("Ascend Fill requires a qualified contiguous output dtype and an explicit stream");
+        dtype == DataType::kInt32 || dtype == DataType::kInt8 || dtype == DataType::kFloat64)) ||
+      dtype == DataType::kInt64;
+  if (!context.stream || !supported || args.out.ndim() > 8)
+    return Support::No("Ascend Fill requires a qualified output dtype and an explicit stream");
   return Support::Yes();
 }
 
-void register_fill(sdk::Registry &registry) {
+struct ascend_aclnn_fill final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_fill::publish(sdk::Registry &registry) {
   using Scalar = contracts::Fill;
   using DeviceScalar = contracts::FillFromTensor;
   const std::string scalar_id = std::string("pilot.ascend.fill.0:") + Scalar::hash;
@@ -100,6 +113,4 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fill)
-
-
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_fill)

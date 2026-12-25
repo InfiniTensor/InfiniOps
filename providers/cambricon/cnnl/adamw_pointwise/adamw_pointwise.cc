@@ -40,8 +40,10 @@ template<class C> void reg(sdk::Registry&r,const char*name){const auto id=std::s
   if constexpr(!std::is_same_v<C,contracts::Sqrt>) if(!a.left.IsContiguous() || !a.right.IsContiguous() || !std::isfinite(v.value) || !std::isfinite(static_cast<float>(v.value)))return Support::No("CNNL scaled ternary requires contiguous inputs and finite FP32 scalar");
   int dev=-1;if(cnrtGetDevice(&dev)!=cnrtSuccess||dev!=c.device.index())return Support::No("CNNL AdamW pointwise requires current device");return Support::Yes();},
   [](const Context &,const typename C::Args&a,const typename C::Attrs &){auto p=std::make_unique<Plan<C>>(a);p->set_size(a.input.numel());return p;},device});r.set_default<C>(device,id);}
-void register_provider(sdk::Registry&r){reg<contracts::Sqrt>(r,"cambricon.cnnl.sqrt:");reg<contracts::AddcmulScalar>(r,"cambricon.cnnl.addcmul:");reg<contracts::AddcdivScalar>(r,"cambricon.cnnl.addcdiv:");}
+struct cambricon_cnnl_adamw_pointwise final {
+  static void publish(sdk::Registry&r);
+};
+
+void cambricon_cnnl_adamw_pointwise::publish(sdk::Registry&r) {reg<contracts::Sqrt>(r,"cambricon.cnnl.sqrt:");reg<contracts::AddcmulScalar>(r,"cambricon.cnnl.addcmul:");reg<contracts::AddcdivScalar>(r,"cambricon.cnnl.addcdiv:");}
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
-
-
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_adamw_pointwise)

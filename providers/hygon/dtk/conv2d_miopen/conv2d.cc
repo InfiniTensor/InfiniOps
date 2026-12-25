@@ -129,7 +129,11 @@ class Plan final : public sdk::Implementation<Contract> {
   miopenConvolutionDescriptor_t conv_{};
 };
 
-void register_provider(sdk::Registry &registry) {
+struct hygon_dtk_conv2d_miopen final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_conv2d_miopen::publish(sdk::Registry &registry) {
   const auto id = std::string("hygon.miopen.conv2d:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &v) {
@@ -138,4 +142,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }  // namespace
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_conv2d_miopen)

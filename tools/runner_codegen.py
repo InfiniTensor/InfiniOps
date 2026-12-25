@@ -3,36 +3,8 @@
 No values/goldens live here; all typed calls still use Registry.prepare/Plan.call.
 """
 import hashlib
-import copy
 import json
 from generate_contracts import cpp_enum, write_changed
-
-
-# These exact legacy components have known storage semantics. A new/custom
-# fixture must provide an explicit adapter rather than accidentally passing.
-STANDARD_FLAT = {
-    ("infini/ops/testing/unary_suite.h", "testing::UnaryCase", "testing::run_unary_case"),
-    ("infini/ops/testing/unary_suite.h", "testing::UnaryCase", "testing::run_float_to_double_case"),
-    ("infini/ops/testing/binary_suite.h", "testing::BinaryCase", "testing::run_binary_storage_case"),
-    ("infini/ops/testing/output_suite.h", "testing::OutputCase", "testing::run_output_case"),
-    ("infini/ops/testing/embedding_suite.h", "testing::BinaryCase", "testing::run_embedding_case"),
-    ("infini/ops/testing/gemm_suite.h", "testing::BinaryCase", "testing::run_gemm_case"),
-    ("infini/ops/testing/gemm_suite.h", "testing::BinaryCase", "testing::run_gemm_accumulate_case"),
-    ("infini/ops/testing/nvidia_unary_suite.h", "testing::UnaryCase", "testing::run_nvidia_unary_case"),
-    ("infini/ops/testing/nvidia_unary_suite.h", "testing::UnaryCase", "testing::run_nvidia_index_reduction_case"),
-    ("infini/ops/testing/nvidia_unary_suite.h", "testing::UnaryCase", "testing::run_nvidia_sum_case"),
-    ("infini/ops/testing/nvidia_binary_suite.h", "testing::BinaryCase", "testing::run_nvidia_indexed_case"),
-    ("infini/ops/testing/layer_norm_suite.h", "testing::LayerNormCase", "testing::run_nvidia_layer_norm_case"),
-    ("infini/ops/testing/rms_norm_suite.h", "infini::ops::testing::RmsNormCase", "infini::ops::testing::run_rms_norm_cpu_case"),
-}
-
-# Context setup is part of an adapter's semantics, including its absence.
-STANDARD_FLAT = {(*component, None) for component in STANDARD_FLAT}
-STANDARD_TENSOR_CASES = {
-    ("infini/ops/testing/cpu_tensor_cases.h", "testing::TensorCases", "testing::run_cpu_tensor_cases", None),
-    ("infini/ops/testing/tensor_cases.h", "testing::TensorCases", "testing::run_nvidia_tensor_cases", None),
-    ("infini/ops/testing/tensor_cases.h", "testing::TensorCases", "testing::run_nvidia_tensor_cases", "testing::provide_nvidia_test_workspace"),
-}
 
 
 def canonical_case_hash(contract, case):
@@ -40,34 +12,8 @@ def canonical_case_hash(contract, case):
                                     separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def projected_case(spec, case, component):
-    result = copy.deepcopy(case)
-    runner = component.get("runner", "") if component else ""
-    tensors = spec["tensors"]
-    # Legacy flat runners also checked readwrite inputs against their initial
-    # storage; tensor_cases carries that same independent preservation golden.
-    for tensor in tensors:
-        entries = result[tensor["name"]] if tensor.get("list", False) else [result[tensor["name"]]]
-        for entry in entries:
-            # External fixtures may predate placement fields. A required host
-            # input has only one legal placement. Never guess host_or_execution.
-            if entry is not None and tensor.get("placement") == "host":
-                entry.setdefault("placement", "host")
-            if entry is not None and tensor["access"] != "read" and "expected" not in entry:
-                entry["expected"] = copy.deepcopy(entry["values"])
-    if runner == "testing::run_float_to_double_case":
-        result[tensors[-1]["name"]]["dtype"] = "float64"
-    elif runner == "testing::run_embedding_case":
-        result[tensors[0]["name"]]["dtype"] = "int32"
-    elif runner == "testing::run_nvidia_indexed_case":
-        result[tensors[1]["name"]]["dtype"] = "int64"
-    elif runner == "testing::run_nvidia_index_reduction_case":
-        result[tensors[-1]["name"]]["dtype"] = "int64"
-    return result
-
-
 def emit_runner_sources(directory, specs, merged, components, external_drivers, emit_tensor_cases,
-                        session_cases=None):
+                        session_cases=None, shared_cases=None, oracles=None):
     from generate_suites import emit_component_case
     from dtype_variants import additional_cases
     records = []
@@ -79,41 +25,40 @@ def emit_runner_sources(directory, specs, merged, components, external_drivers, 
     for key, cases in merged.items():
         spec = specs[key]
         component = components[key]
-        # The original generic tensor driver used this same fixture schema.
-        # Other external drivers own additional semantics and stay opt-in.
-        portable = (component == {"format": "tensor_cases"} or
-                    external_drivers.get(key) == "cuda_style.tensor")
-        if portable:
-            component = None
-        projected = []
+        # Third-party formats remain opaque. A driver name alone cannot
+        # certify tensor semantics or supply dtype/placement defaults.
+        standard = component == {"format": "tensor_cases"}
+        oracle = (oracles or {}).get(key)
         for case in cases:
-            component_key = tuple(component.get(k) for k in ("header", "fixture", "runner", "context_setup")) if component else None
-            known = component is None or component_key in (STANDARD_TENSOR_CASES if component.get("format", "flat") == "tensor_cases" else STANDARD_FLAT)
-            unsupported = (key in external_drivers and not portable) or not known
-            case_hashes[key + '/' + case['name']] = canonical_case_hash(key, case)
-            contract_keys[key + '/' + case['name']] = key
-            if portable and case.get("expect_reject"):
-                rejections.add(key + '/' + case['name'])
-            fmt = ("external_driver" if key in external_drivers else "custom") if unsupported else "tensor_cases"
-            body = ""
-            if not unsupported:
-                # Standard flat fixtures are the same tensor/attribute schema.
-                projected.append(projected_case(spec, case, component))
-                body = emit_tensor_cases(spec, projected[-1], component or {
-                    "device": "cpu", "fixture": "testing::TensorCases", "runner": "unused"}, runner_mode=True, portable=portable)
-            legacy_header = None
-            if not unsupported and component and component["device"] == "cpu" and component.get("format", "flat") == "flat":
-                # Keep component-owned extra oracles and storage poisoning intact.
-                body = "if (session.device().type() == Device::Type::kCpu) {\n" + emit_component_case(spec, case, component, runner_mode=True) + "\n} else {\n" + body + "\n}"
-                legacy_header = component["header"]
-            records.append((spec['functional_name'], key + '/' + case['name'], fmt, body, "session" if portable else (component['device'] if component else 'cpu'), legacy_header))
+            case_id = key + "/" + case["name"]
+            case_hashes[case_id] = canonical_case_hash(key, case)
+            contract_keys[case_id] = key
+            if not standard:
+                fmt = "external_driver" if key in external_drivers else "custom"
+                records.append((spec["functional_name"], case_id, fmt, "", (component or {}).get("device", "cpu"), None))
+                continue
+            if case.get("expect_reject"):
+                rejections.add(case_id)
+            body = emit_tensor_cases(spec, case, None, runner_mode=True, portable=True)
+            header = None
+            # A fresh CPU allocation allows the original poisoning, layout
+            # and exact-storage checks to run in addition to the session.
+            if oracle and oracle["device"] == "cpu" and oracle.get("format", "flat") == "flat":
+                header = oracle["header"]
+                body += "\nif (!options.contracts_only && !options.elapsed_us && session.device().type() == Device::Type::kCpu) {\n"
+                body += emit_component_case(spec, case, oracle, runner_mode=True) + "\n}"
+            records.append((spec["functional_name"], case_id, "tensor_cases", body, "session", header))
         # Explicit dtype probes take precedence over synthesized variants.
         extra = (session_cases or {}).get(key, [])
-        for index, case in enumerate(extra + additional_cases(spec, projected + extra)):
+        derived = additional_cases(spec, (cases if standard else []) + extra)
+        for index, case in enumerate(extra + derived + (shared_cases or {}).get(key, [])):
             case_id = key + '/' + case["name"]
             if case_id in contract_keys:
                 raise ValueError("duplicate derived suite case " + case_id)
-            (authored if index < len(extra) else probes).add(case_id)
+            if index < len(extra):
+                authored.add(case_id)
+            elif index < len(extra) + len(derived):
+                probes.add(case_id)
             if case.get("expect_reject"):
                 rejections.add(case_id)
             contract_keys[case_id] = key

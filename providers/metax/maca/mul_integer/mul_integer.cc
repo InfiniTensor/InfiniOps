@@ -5,8 +5,12 @@ namespace {
 using namespace infini::ops;
 using Backend = metax_training::Backend;
 
-void register_mul_integer(sdk::Registry &registry) {
+struct metax_maca_mul_integer final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_mul_integer::publish(sdk::Registry &registry) {
   cuda_style::mul_integer::add<Backend>(registry, "metax.maca.mul_integer");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_mul_integer)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_mul_integer)

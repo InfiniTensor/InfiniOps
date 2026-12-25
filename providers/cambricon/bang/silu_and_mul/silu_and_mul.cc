@@ -66,7 +66,11 @@ private:
   cnrtDim3_t grid_{};
 };
 
-void register_silu_and_mul(sdk::Registry &registry) {
+struct cambricon_bang_silu_and_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_silu_and_mul::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.silu_and_mul.fp32:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
@@ -77,4 +81,4 @@ void register_silu_and_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_silu_and_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_silu_and_mul)

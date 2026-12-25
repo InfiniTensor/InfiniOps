@@ -32,4 +32,9 @@ void register_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_mul, register_mul)
+struct pilot_ascend_mul final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_mul(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_mul)

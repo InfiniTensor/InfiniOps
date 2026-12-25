@@ -109,7 +109,7 @@ function(_infiniops_attach_ascend_provider target package input_prefix)
 endfunction()
 
 if(InfiniRT_WITH_ASCEND)
-  _infiniops_attach_ascend_provider(ascend_aclnn_add_v2 aclnn/add_v2 ADD_V2)
+  _infiniops_attach_ascend_provider(ascend_aclnn_add aclnn/add ADD)
   _infiniops_attach_ascend_provider(ascend_aclnn_argmax aclnn/argmax ARGMAX)
   _infiniops_attach_ascend_provider(ascend_aclnn_cat aclnn/cat CAT)
   _infiniops_attach_ascend_provider(ascend_aclnn_copy aclnn/copy COPY)

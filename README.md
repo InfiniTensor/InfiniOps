@@ -1,5 +1,21 @@
 # InfiniOps next
 
+## R5 development baseline
+
+Use the [operator guide](docs/ADDING-OPERATORS.md) to add a definition,
+implementation and shared tensor suite. See [operator families](docs/OPERATOR-FAMILIES.md)
+for related APIs and [online tuning](docs/EXPERIMENTAL-TUNING.md) for candidate
+selection. Keep compatibility bindings in the optional `legacy/` tree.
+
+For device regression, follow the [training profiles](profiles/training/README.md)
+and build one `--full-native` SDK per target against its matching InfiniRT.
+Run the [validation consumer](benchmarks/portable/README.md) with
+`--native-only` and verify each named implementation. R5 covers 157 contracts
+on NVIDIA, MetaX, Cambricon, Ascend and Hygon. Check the implementation's
+support predicate for the specific dtype, shape and layout before deployment.
+
+## Build and compatibility references
+
 Start with the [development baseline](docs/DEVELOPMENT-BASE.md) for the
 CPU checks, ten pinned build recipes and their limits.
 The [frozen product notes](docs/STABLE-BASE.md) describe the earlier

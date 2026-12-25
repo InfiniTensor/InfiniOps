@@ -99,3 +99,70 @@ void depthwise(const void *x, const void *w, void *y, DepthwiseShape p, cnrtQueu
     throw std::runtime_error("Cambricon depthwise Convolution launch failed");
 }
 }
+
+namespace infini::ops::cambricon {
+namespace {
+template<class T> __mlu_func__ float read_value(const T *x, long long i) {
+  return float(x[i]);
+}
+template<> __mlu_func__ float read_value<Word>(const Word *x, long long i) {
+  return unpack(x[i]);
+}
+template<class T> __mlu_func__ void store_value(T *y, long long i, float value) {
+  y[i] = T(value);
+}
+template<> __mlu_func__ void store_value<Word>(Word *y, long long i, float value) {
+  y[i] = pack(value);
+}
+
+// The same spatial loop handles 1D/2D/3D and arbitrary combinations of groups,
+// padding and dilation. Iterate input channels before the row-major filter.
+template<class T>
+__mlu_global__ void cross_correlation(const T *x, const T *weight, const T *bias, T *out, SpatialLayout a) {
+  for (int i = taskId; i < a.count; i += taskDim) {
+    const int channel = i / a.plane % a.channels, batch = i / a.plane / a.channels;
+    const int group = channel / (a.channels / a.groups);
+    long long y = batch * a.y[0] + channel * a.y[1];
+    int p = i % a.plane;
+    long long start[3];
+    for (int d = a.rank - 1; d >= 0; --d) {
+      const int coord = p % a.output[d];
+      y += coord * a.y[d + 2];
+      start[d] = static_cast<long long>(coord) * a.stride[d] - a.padding[d];
+      p /= a.output[d];
+    }
+    float sum = bias ? read_value(bias, channel * a.bias) : 0.f;
+    for (int j = 0; j < a.inputs; ++j) {
+      for (int t = 0; t < a.taps; ++t) {
+        long long offset = batch * a.x[0] + (group * a.inputs + j) * a.x[1];
+        long long w = channel * a.w[0] + j * a.w[1];
+        int q = t;
+        bool inside = true;
+        for (int d = a.rank - 1; d >= 0; --d) {
+          const int k = q % a.filter[d];
+          const auto r = start[d] + static_cast<long long>(k) * a.dilation[d];
+          if (r < 0 || r >= a.extent[d]) { inside = false; break; }
+          offset += r * a.x[d + 2];
+          w += k * a.w[d + 2];
+          q /= a.filter[d];
+        }
+        if (inside) sum += read_value(x, offset) * read_value(weight, w);
+      }
+    }
+    store_value(out, y, sum);
+  }
+}
+} // namespace
+
+void spatial(const void *x, const void *w, const void *b, void *y, SpatialLayout a,
+             int dtype, cnrtQueue_t queue) {
+  const cnrtDim3_t grid = {4, 1, 1};
+#define SPATIAL(T) cross_correlation<T><<<grid, cnrtFuncTypeUnion1, queue>>>( \
+    static_cast<const T *>(x), static_cast<const T *>(w), static_cast<const T *>(b), static_cast<T *>(y), a)
+  if (dtype == 0) { SPATIAL(float); }
+  else if (dtype == 1) { SPATIAL(half); }
+  else { SPATIAL(Word); }
+#undef SPATIAL
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("spatial convolution launch failed");
+}
+}

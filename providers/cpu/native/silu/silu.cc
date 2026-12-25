@@ -51,7 +51,11 @@ class SiluPlan final : public sdk::Implementation<Contract> {
   const cpu::UnaryGeometry geometry_;
 };
 
-void register_silu(sdk::Registry &registry) {
+struct cpu_native_silu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_silu::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_UNARY_SILU_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.silu.0:") + Contract::hash;
 #else
@@ -73,4 +77,4 @@ void register_silu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_silu)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_silu)

@@ -23,4 +23,9 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_pilot_add, register_add)
+struct metax_pilot_add final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_add(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_pilot_add)

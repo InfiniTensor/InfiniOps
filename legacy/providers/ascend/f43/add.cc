@@ -1,7 +1,7 @@
 #include <infini/ops/compat/generated.h>
 
 #include "../../../../providers/ascend/aclnn/common/f43/backend.h"
-#include "../../../../providers/ascend/aclnn/add_v2/execution.h"
+#include "../../../../providers/ascend/aclnn/add/execution.h"
 
 namespace infini::ops {
 namespace {

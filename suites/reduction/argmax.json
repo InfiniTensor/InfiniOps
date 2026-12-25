@@ -1,32 +1,87 @@
 {
   "contract": "infini.argmax@1:Tensor.out",
-  "component": {"header": "infini/ops/testing/nvidia_unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_nvidia_index_reduction_case", "device": "nvidia"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/nvidia_unary_suite.h",
+    "fixture": "testing::UnaryCase",
+    "runner": "testing::run_nvidia_index_reduction_case",
+    "device": "nvidia"
+  },
   "cases": [
     {
       "name": "row_ties_return_first_index",
-      "input": {"values":[5,5,1,0,6,6],"shape":[2,3]},
-      "out": {"values":[-99,-99],"expected":[0,1],"shape":[2]},
-      "attributes": {"dim":1}
+      "input": {
+        "values": [5, 5, 1, 0, 6, 6],
+        "shape": [2, 3]
+      },
+      "out": {
+        "values": [-99, -99],
+        "expected": [0, 1],
+        "shape": [2],
+        "dtype": "int64"
+      },
+      "attributes": {
+        "dim": 1
+      }
     },
     {
       "name": "flattened_scalar_result",
-      "input": {"values":[-1,7,8,8],"shape":[4]},
-      "out": {"values":[-99],"expected":[2],"shape":[]},
+      "input": {
+        "values": [-1, 7, 8, 8],
+        "shape": [4]
+      },
+      "out": {
+        "values": [-99],
+        "expected": [2],
+        "shape": [],
+        "dtype": "int64"
+      },
       "attributes": {}
     }
   ],
   "session_cases": [
     {
       "name": "float64_keepdim_padded_rows",
-      "input": {"shape":[2,3],"strides":[4,1],"dtype":"float64","values":[1.0,1.0000000000002274,1.0000000000002274,-71,-3,-1,-1,-72]},
-      "out": {"shape":[2,1],"strides":[2,1],"dtype":"int64","storage":"integer","values":[-99,-88,-99,-87],"expected":[1,-88,1,-87]},
-      "attributes": {"dim":-1,"keepdim":true}
+      "input": {
+        "shape": [2, 3],
+        "strides": [4, 1],
+        "dtype": "float64",
+        "values": [1.0, 1.0000000000002274, 1.0000000000002274, -71, -3, -1, -1, -72]
+      },
+      "out": {
+        "shape": [2, 1],
+        "strides": [2, 1],
+        "dtype": "int64",
+        "storage": "integer",
+        "values": [-99, -88, -99, -87],
+        "expected": [1, -88, 1, -87]
+      },
+      "attributes": {
+        "dim": -1,
+        "keepdim": true
+      }
     },
     {
       "name": "int32_keepdim_padded_rows",
-      "input": {"shape":[2,3],"strides":[4,1],"dtype":"int32","storage":"integer","values":[1,5,5,-71,-3,-1,-1,-72]},
-      "out": {"shape":[2,1],"strides":[2,1],"dtype":"int64","storage":"integer","values":[-99,-88,-99,-87],"expected":[1,-88,1,-87]},
-      "attributes": {"dim":-1,"keepdim":true}
+      "input": {
+        "shape": [2, 3],
+        "strides": [4, 1],
+        "dtype": "int32",
+        "storage": "integer",
+        "values": [1, 5, 5, -71, -3, -1, -1, -72]
+      },
+      "out": {
+        "shape": [2, 1],
+        "strides": [2, 1],
+        "dtype": "int64",
+        "storage": "integer",
+        "values": [-99, -88, -99, -87],
+        "expected": [1, -88, 1, -87]
+      },
+      "attributes": {
+        "dim": -1,
+        "keepdim": true
+      }
     }
   ]
 }

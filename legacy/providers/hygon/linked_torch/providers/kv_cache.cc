@@ -83,4 +83,9 @@ void register_kv_attention(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_linked_flash_kv_attention, register_kv_attention)
+struct hygon_linked_flash_kv_attention final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_kv_attention(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_linked_flash_kv_attention)

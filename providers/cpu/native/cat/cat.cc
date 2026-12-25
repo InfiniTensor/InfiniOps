@@ -20,7 +20,11 @@ class CatPlan final : public sdk::Implementation<Contract> {
   const std::size_t axis_;
 };
 
-void register_cat(sdk::Registry &registry) {
+struct cpu_native_cat final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_cat::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_CPU_CAT_FROZEN_PROFILE
   const auto id = std::string("lm.native.cpu.cat.0:") + Contract::hash;
 #else
@@ -42,4 +46,4 @@ void register_cat(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_cat)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_cat)

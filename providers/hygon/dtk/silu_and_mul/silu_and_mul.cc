@@ -24,7 +24,11 @@ private:
   hygon::SiluAndMulSubmission submission_;
 };
 
-void register_silu_and_mul(sdk::Registry &registry) {
+struct hygon_dtk_silu_and_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_silu_and_mul::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.hygon.silu_and_mul.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -45,4 +49,4 @@ void register_silu_and_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_silu_and_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_silu_and_mul)

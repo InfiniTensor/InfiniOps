@@ -8,10 +8,14 @@
 namespace {
 using namespace infini::ops;
 using Backend = Runtime<Device::Type::kNvidia>;
-void register_fused_qk_norm(sdk::Registry &registry) {
+struct nvidia_cuda_fused_qk_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_fused_qk_norm::publish(sdk::Registry &registry) {
   cuda_style::register_direct<cuda_style::FusedQkNormSubmission<Backend>, Backend>(
       registry, "nvidia.cuda.fused_qk_norm", nvidia::owns_direct_stream);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_fused_qk_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_fused_qk_norm)

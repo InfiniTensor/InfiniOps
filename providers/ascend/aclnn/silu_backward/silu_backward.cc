@@ -1,3 +1,4 @@
+#include "../../../common/copy/strided_unary.h"
 #include <infini/ops/contracts/silu.h>
 #include <infini/ops/contracts/silu_backward.h>
 #include "../common/launch.h"
@@ -112,21 +113,40 @@ class Plan final : public sdk::Implementation<Op<Backward>> {
   void submit(std::size_t index, const Context &c, Kind kind, aclDataType cast_type,
               std::array<aclTensor *, 2> inputs, std::array<void *, 2> addresses,
               aclTensor *out, void *out_address) {
+    // CANN does not promise repeatability for Cast. Each promoted chain
+    // binds its actual temporary addresses and consumes one-shot executors.
+    // The direct FP32 path retains its prepared executor.
+    if (kind == Kind::Cast || index != 0) {
+      std::uint64_t bytes = 0;
+      aclOpExecutor *op = nullptr;
+      aclnnStatus result;
+      if (kind == Kind::Cast)
+        result = aclnnCastGetWorkspaceSize(inputs[0], cast_type, out, &bytes, &op);
+      else if (kind == Kind::Backward)
+        result = aclnnSiluBackwardGetWorkspaceSize(inputs[0], inputs[1], out, &bytes, &op);
+      else
+        result = aclnnSiluGetWorkspaceSize(inputs[0], out, &bytes, &op);
+      check(result, "query promoted SiLU stage");
+      if (!op) throw std::runtime_error("missing promoted SiLU executor");
+      auto &workspace = GetWorkspacePool().Ensure(stream_, bytes);
+      pending_ = true;
+      if (kind == Kind::Cast) check(aclnnCast(workspace.buf, bytes, op, stream_), "cast SiLU operands");
+      else if (kind == Kind::Backward) check(aclnnSiluBackward(workspace.buf, bytes, op, stream_), "promoted SiLU backward");
+      else check(aclnnSilu(workspace.buf, bytes, op, stream_), "promoted SiLU forward");
+      return;
+    }
     auto &s = stages_.at(index);
     if (!s.executor) {
       // A later stage already has work in flight. Keep its original fail-stop policy.
       auto guard = pending_ ? std::unique_lock<std::mutex>{} : first_query.enter();
       const auto ambiguous = [&](const char *operation, long long status) {
         if (pending_) uncertain(operation, status);
-        if (kind == Kind::Cast) first_query.retire(operation, status, x_, px_);
         if (kind == Kind::Backward) first_query.retire(operation, status, x_, y_, g_);
         first_query.retire(operation, status, x_, y_);
       };
       aclOpExecutor *executor = nullptr;
       aclnnStatus result;
-      if (kind == Kind::Cast)
-        result = aclnnCastGetWorkspaceSize(inputs[0], cast_type, out, &s.bytes, &executor);
-      else if (kind == Kind::Backward)
+      if (kind == Kind::Backward)
         result = aclnnSiluBackwardGetWorkspaceSize(inputs[0], inputs[1], out, &s.bytes, &executor);
       else result = aclnnSiluGetWorkspaceSize(inputs[0], out, &s.bytes, &executor);
       if (result != ACL_SUCCESS && executor) ambiguous("SiLU workspace query", result);
@@ -158,8 +178,7 @@ class Plan final : public sdk::Implementation<Op<Backward>> {
         reinterpret_cast<std::uintptr_t>(workspace.data.get()) % 256))
       throw std::runtime_error("SiLU requires aligned workspace");
     pending_ = true;
-    if (kind == Kind::Cast) check(aclnnCast(workspace.data.get(), s.bytes, s.executor, stream_), "submit SiLU cast");
-    else if (kind == Kind::Backward) check(aclnnSiluBackward(workspace.data.get(), s.bytes, s.executor, stream_), "submit SiLU backward");
+    if (kind == Kind::Backward) check(aclnnSiluBackward(workspace.data.get(), s.bytes, s.executor, stream_), "submit SiLU backward");
     else check(aclnnSilu(workspace.data.get(), s.bytes, s.executor, stream_), "submit SiLU forward");
   }
 public:
@@ -219,7 +238,7 @@ public:
       // Keep user and workspace addresses out of an unowned first executor.
       const bool first = !stages_[0].executor;
       const bool direct = a.input.dtype() == DataType::kFloat32;
-      auto *x = bind(x_, first ? nullptr : xp), *y = bind(y_, first && direct ? nullptr : yp);
+      auto *x = bind(x_, first && direct ? nullptr : xp), *y = bind(y_, first && direct ? nullptr : yp);
       void *gp = nullptr; aclTensor *g = nullptr;
       if constexpr (Backward) {
         gp = const_cast<void *>(a.grad_output.data());
@@ -239,7 +258,7 @@ public:
           throw std::runtime_error("SiLU requires aligned FP32 staging");
         auto *base = static_cast<char *>(staging.data.get());
         void *fp_x = base, *fp_y = base + stride, *fp_g = base + 2 * stride;
-        auto *px = bind(px_, first ? nullptr : fp_x), *py = bind(py_, fp_y);
+        auto *px = bind(px_, fp_x), *py = bind(py_, fp_y);
         std::size_t index = 0;
         submit(index++, c, Kind::Cast, ACL_FLOAT, {x, nullptr}, {xp, nullptr}, px, fp_x);
         if constexpr (Backward) {
@@ -270,9 +289,14 @@ void add(sdk::Registry &r, const char *name) {
     }, device});
   r.set_default<Contract>(device, id);
 }
-void reg(sdk::Registry &r) {
+struct ascend_aclnn_silu_backward final {
+  static void publish(sdk::Registry &r);
+};
+
+void ascend_aclnn_silu_backward::publish(sdk::Registry &r) {
+  movement::register_strided<contracts::Silu, Plan<false>>(r, device, "ascend.aclnn.views.");
   add<false>(r, "ascend.aclnn.silu");
   add<true>(r, "ascend.aclnn.silu_backward");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_silu_backward)

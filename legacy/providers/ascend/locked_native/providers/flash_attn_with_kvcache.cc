@@ -176,4 +176,9 @@ void register_cached_attention(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_flash_attn_with_kvcache, register_cached_attention)
+struct pilot_ascend_flash_attn_with_kvcache final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_cached_attention(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_flash_attn_with_kvcache)

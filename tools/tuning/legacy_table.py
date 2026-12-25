@@ -55,6 +55,32 @@ def encode(observed, winners):
     return data
 
 
+def decode(data):
+    """Parse only canonical, bounded deployment tables emitted by encode()."""
+    if len(data) > 1024 * 1024 or data[:4] != b"IOT1":
+        raise ValueError("bad deployment table")
+    pos = 4
+
+    def take(n):
+        nonlocal pos
+        if n > len(data) - pos:
+            raise ValueError("truncated deployment table")
+        pos += n
+        return data[pos - n:pos]
+
+    def field():
+        return take(int.from_bytes(take(4), "little"))
+
+    target = field()
+    mode, reserved, count = struct.unpack("<IQI", take(16))
+    if not 0 < count <= 4096 or reserved:
+        raise ValueError("bad deployment header")
+    routes = unique([(field().hex(), field().decode("ascii")) for _ in range(count)])
+    if encode((target, {bytes.fromhex(k) for k in routes}), routes) != data:
+        raise ValueError("noncanonical deployment table")
+    return target, mode, routes
+
+
 def unique(pairs):
     result = dict(pairs)
     if len(result) != len(pairs):

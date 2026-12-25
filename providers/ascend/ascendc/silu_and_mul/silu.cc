@@ -29,7 +29,11 @@ private:
   const uint32_t tile_, width_, tiles_;
 };
 
-void register_packed_silu(sdk::Registry &registry) {
+struct ascend_ascendc_silu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_ascendc_silu::publish(sdk::Registry &registry) {
   for (uint32_t tile : {128u, 512u}) {
     registry.add_binding_limited<Contract>({
         "ascend.ascendc.silu_and_mul.t" + std::to_string(tile), Contract::hash,
@@ -55,4 +59,4 @@ void register_packed_silu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_packed_silu)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_silu)

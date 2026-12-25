@@ -47,4 +47,9 @@ void register_convolution(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_convolution, register_convolution)
+struct hygon_pilot_convolution final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_convolution(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_convolution)

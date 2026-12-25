@@ -40,7 +40,10 @@ def check_runner_selection(work, source, rt):
         'REQUIRES_CONTRACTS movement/cat SOURCES mock.cc LANGUAGES CXX)\n'
         'set_property(TARGET infiniops_package_mock_device PROPERTY INFINIOPS_REQUIRED_TEST_SUITES '
         'iluvatar=movement/cat)\n')
-    (package / "mock.cc").write_text("INFINIOPS_REGISTER_PROVIDER(mock_device, descriptor)\n")
+    (package / "mock.cc").write_text(
+        '#include <infini/ops/provider_sdk.h>\n'
+        'struct mock_device final { static void publish(infini::ops::sdk::Registry &) {} };\n'
+        'INFINIOPS_IMPLEMENTATION(GROUP, mock_device)\n')
     for name, platform in (("mixed", native), ("device", "")):
         build = work / name
         run("cmake", "-S", source, "-B", build, f"-DCMAKE_PREFIX_PATH={rt}", "-DBUILD_TESTING=ON",
@@ -147,7 +150,7 @@ def check(work, rt, tuning, crypto):
         'infiniops_attach_provider(TARGET probe ROOT "${PACKAGE}")\n'
         'if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.19)\n'
         '  set(INFINIOPS_FILES_cpu_native spatial/avg_pool2d/impl_0001.cc spatial/max_pool2d/impl_0001.cc)\n'
-        '  infiniops_attach_provider(TARGET probe ROOT "${NATIVE}/avg_pool2d")\n'
+        '  infiniops_attach_provider(TARGET probe ROOT "${NATIVE}/ops/spatial/avg_pool2d/impl_0001.cc")\n'
         '  infiniops_attach_provider(TARGET probe ROOT "${NATIVE}/ops")\n'
         '  file(TOUCH "${CMAKE_BINARY_DIR}/overlap")\n'
         'endif()\n'
@@ -199,7 +202,9 @@ def check(work, rt, tuning, crypto):
     if (out / "overlap").exists():
         assembly = (out / "probe-provider-assembly.cc").read_text()
         for name in ("avg_pool2d", "max_pool2d"):
-            assert assembly.count(f"register_cpu_native_{name}(registry);") == 1, assembly
+            identity = f"cpu_native/spatial/{name}/impl_0001.cc/cpu"
+            suffix = hashlib.sha256(identity.encode()).hexdigest()[:16]
+            assert assembly.count(f"register_leaf_cpu_native_{suffix}(registry,") == 1, assembly
     run("cmake", "--build", out)
     probe = out / ("probe.exe" if os.name == "nt" else "probe")
     run(probe)

@@ -1,6 +1,7 @@
 {
   "contract": "infini.mul@1:Tensor.Scalar.out",
-  "component": {"header": "infini/ops/testing/unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_unary_case", "device": "cpu"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_unary_case", "device": "cpu"},
   "cases": [
     {
       "name": "floating_scalar_and_output_guard",
@@ -14,5 +15,8 @@
       "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
       "attributes": {}
     }
+  ],
+  "session_cases": [
+    {"name": "storage_float64", "input": {"values": [1.0, -2.0, 3.0, 4.0], "shape": [2, 2], "dtype": "float64"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-0.5, 1.0, -1.5, -2.0, -37.0], "shape": [2, 2], "dtype": "float64"}, "attributes": {"alpha": -0.5}}
   ]
 }

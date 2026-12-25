@@ -1,3 +1,5 @@
+#include "../pointwise/execution.h"
+#include "../../../common/copy/strided_unary.h"
 #include <infini/ops/contracts/softmax.h>
 
 #include "submission.h"
@@ -26,7 +28,41 @@ private:
   ascend::aclnn::DescriptorExecution<ascend::aclnn::SoftmaxSubmission, false> submission_;
 };
 
-void register_softmax(sdk::Registry &registry) {
+class MixedSoftmax final : public sdk::Implementation<Contract> {
+  static Tensor half_view(const Tensor &t, void *data) {
+    return Tensor(data, t.shape(), DataType::kFloat16, t.device());
+  }
+  ascend::aclnn::DescriptorExecution<ascend::aclnn::CastSubmission, false> cast_;
+  SoftmaxPlan softmax_;
+  std::size_t bytes_;
+public:
+  static Support supports(const Context &ctx, const Args &a, const Attrs &) {
+    int active = -1;
+    if (!ctx.stream || aclrtGetDevice(&active) != ACL_SUCCESS || active != int(ctx.device.index()) ||
+        a.input.dtype() != DataType::kFloat32 || a.out.dtype() != DataType::kFloat16 ||
+        !a.input.ndim() || a.input.ndim() > 8 || !a.input.IsContiguous() || !a.out.IsContiguous() ||
+        !a.out.numel() || a.out.numel() > std::size_t(INT32_MAX))
+      return Support::No("mixed Softmax requires dense FP32 to FP16 on the active stream");
+    return Support::Yes();
+  }
+  MixedSoftmax(const Context &, const Args &a, const Attrs &v)
+      : cast_(a.input, half_view(a.input, nullptr)),
+        softmax_({half_view(a.input, nullptr), a.out}, v),
+        bytes_(a.out.numel() * sizeof(std::uint16_t)) {}
+  std::size_t workspace_size_in_bytes() const override { return bytes_; }
+  void execute(const Context &ctx, const Args &a, const Attrs &v) override {
+    auto scratch = half_view(a.input, ctx.workspace);
+    cast_.run(static_cast<aclrtStream>(ctx.stream), a.input, scratch);
+    softmax_.execute(ctx, {scratch, a.out}, v);
+  }
+};
+
+struct ascend_aclnn_softmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_softmax::publish(sdk::Registry &registry) {
+  movement::register_strided<Contract, SoftmaxPlan>(registry, device, "ascend.aclnn.views.");
   const std::string id = std::string("pilot.ascend.softmax.0:") + Contract::hash;
   registry.add<Contract>(
       {id, Contract::hash,
@@ -46,8 +82,11 @@ void register_softmax(sdk::Registry &registry) {
        [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
          return std::make_unique<SoftmaxPlan>(args, attrs);
        }, device});
+  auto mixed = sdk::source::make_provider<MixedSoftmax>("ascend.aclnn.softmax.fp32_fp16");
+  mixed.device = device;
+  registry.add_domain<Contract>(std::move(mixed));
   registry.set_default<Contract>(device, id);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_softmax)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_softmax)

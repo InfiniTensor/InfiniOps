@@ -131,7 +131,11 @@ class Plan final : public sdk::Implementation<Contract> {
   }
 };
 
-void register_host_positions(sdk::Registry &registry) {
+struct ascend_rope_host_positions final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_rope_host_positions::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_ASCEND_ROPE_CANN91_PREVIEW
   const auto id = std::string("pilot.ascend.cann91.bf16_neox.host:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
@@ -147,4 +151,4 @@ void register_host_positions(sdk::Registry &registry) {
 }
 }
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_rope_host_positions, register_host_positions)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_rope_host_positions)

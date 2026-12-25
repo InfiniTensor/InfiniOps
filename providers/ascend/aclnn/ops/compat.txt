@@ -1,3 +1,0 @@
-arithmetic/div_tensor/impl_0001.cc
-arithmetic/exp/impl_0001.cc
-arithmetic/log/impl_0001.cc

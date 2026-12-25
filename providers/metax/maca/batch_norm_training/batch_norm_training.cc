@@ -161,7 +161,11 @@ class StridedPlan final : public sdk::Implementation<Backward> {
 };
 #endif
 
-void reg(sdk::Registry &r) {
+struct metax_maca_batch_norm_training final {
+  static void publish(sdk::Registry &r);
+};
+
+void metax_maca_batch_norm_training::publish(sdk::Registry &r) {
   const auto no=[] { return Support::No("mcDNN BN requires affine contiguous FP32 NCHW, complete outputs and fixed epsilon/momentum"); };
   const std::string f="metax.mcdnn.batch_norm_training";
   r.add<Forward>({f, Forward::hash, [=](const Context &c,const Forward::Args &a,const Forward::Attrs &v) {
@@ -189,4 +193,4 @@ void reg(sdk::Registry &r) {
   r.set_default<Backward>(device,b);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_batch_norm_training)

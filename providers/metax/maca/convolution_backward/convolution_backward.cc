@@ -208,7 +208,11 @@ private:
   std::thread::id thread_;
 };
 
-void register_provider(sdk::Registry &registry) {
+struct metax_mcdnn_convolution_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_mcdnn_convolution_backward::publish(sdk::Registry &registry) {
   const std::string id = "metax.mcdnn.convolution_backward";
   registry.add<Contract>({id, Contract::hash, qualify,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -219,4 +223,4 @@ void register_provider(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(metax_mcdnn_convolution_backward, register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_mcdnn_convolution_backward)

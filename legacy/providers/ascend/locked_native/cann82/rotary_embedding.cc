@@ -45,4 +45,9 @@ void register_rotary(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_cann82_rotary_embedding, register_rotary)
+struct pilot_ascend_cann82_rotary_embedding final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_rotary(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_cann82_rotary_embedding)

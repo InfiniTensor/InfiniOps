@@ -8,10 +8,14 @@
 namespace {
 using namespace infini::ops;
 using Backend = Runtime<Device::Type::kNvidia>;
-void register_clover_merge_moe(sdk::Registry &registry) {
+struct nvidia_cuda_clover_merge_moe final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_clover_merge_moe::publish(sdk::Registry &registry) {
   cuda_style::register_direct<cuda_style::CloverMergeMoeSubmission<Backend>, Backend>(
       registry, "nvidia.cuda.clover_merge_moe", nvidia::owns_direct_stream);
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_clover_merge_moe)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_clover_merge_moe)

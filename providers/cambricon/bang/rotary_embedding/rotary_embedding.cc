@@ -53,7 +53,11 @@ private:
   cambricon::RotarySubmission submission_;
 };
 
-void register_rotary_embedding(sdk::Registry &registry) {
+struct cambricon_bang_rotary_embedding final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_rotary_embedding::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.rotary_embedding.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
@@ -64,4 +68,4 @@ void register_rotary_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_rotary_embedding)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_rotary_embedding)

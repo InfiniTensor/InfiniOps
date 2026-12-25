@@ -31,8 +31,12 @@ struct Launcher {
   }
 };
 
-void register_provider(sdk::Registry &registry) {
+struct nvidia_cuda_hc_block_gate final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_hc_block_gate::publish(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.hc_block_gate");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_hc_block_gate)

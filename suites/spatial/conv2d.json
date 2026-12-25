@@ -1,5 +1,6 @@
 {
   "contract": "infini.conv2d@1:Spatial.CrossCorrelation.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {

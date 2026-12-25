@@ -6,6 +6,44 @@ selection are off. A public contract header alone does not qualify a kernel.
 Use the installed package manifest and query the actual device, dtype, layout
 and binding with the registry.
 
+### Package discovery
+
+Run `configure.py` for the target. The `*.packages` manifests keep the fixed
+package selections separate from compiler options. The Hygon manifest is
+named `dtk.packages`. Changes to the fixed selection take effect at configure
+time. New implementations under a configured `ops/<family>/<op>/` tree do
+not need a manifest entry. CMake discovers them on the next build.
+
+### Single native SDK for regression
+
+Use `configure.py <target> --full-native` with the same installed RT, RT revision
+and input paths as the training build. This takes the union of the target's
+training and supplemental packages, preserving the training order. Cambricon
+already uses one manifest. Use a separate build directory when switching
+profiles. Diagnostics, adapters and optional FlashAttention packages are
+excluded. Run the installed SDK's validation consumer with
+`--native-only --check-contracts`, then run `--native-only --dtype-coverage
+--keep-going --profile-native` on an idle device. Check explicit implementation
+hits as well as the default entry. Check unqualified signatures against the
+public validators before counting a dtype gap.
+
+### Optional host implementations for development
+
+Pass `--with-portable` to add bounded synchronous implementations for the
+selected device. The default is off. This option requires legacy to be disabled.
+Host implementations are explicit variants. Select them by their
+`portable.host.*` identifier for diagnosis. A default request that misses
+every native domain reports a rejection. Execution exceptions propagate to
+the caller. The native gate requires a build with this option disabled.
+
+These implementations synchronize the stream and stage logical values in
+host memory. They are unsuitable for graph capture and device performance
+comparisons. The staging limit is 262144 logical elements in aggregate, with
+a special case for a constant broadcast input. Strided views are limited to
+4096 elements each. Additional limits vary by operation. Run the installed
+consumer with `measure DEVICE_INDEX --native-only` to exclude host timings.
+Always retain the full validation log, including named implementation records.
+
 From a clean workspace containing this checkout under `ops-src`, the RT
 installation under `rt` and any provider inputs under `inputs`, run
 
@@ -59,3 +97,27 @@ redistribution terms are independent of this repository.
 Configuration is intentionally scoped. In particular the SM80 recipe does
 not request the optional FlashAttention training package. A capability
 reported by a different build cannot be assumed available here.
+
+## Development and compatibility options
+
+The training configure script tracks all public contracts and new implementation
+files for its device. Existing published packages remain explicitly selected.
+Incremental additions under a configured toolchain need no package list edit.
+Use a fresh build directory when switching a product profile or toolchain.
+
+* `--with-tuning` builds the selector and deployment tool. See
+  [deployment procedure](../../docs/LEGACY-TUNING.md) for the replay protocol.
+* `--with-train-compat` selects the NVIDIA training adapter in `legacy/infini_train`.
+  It supplies the short include paths used by the training adapter and the
+  handle-based Add and Gemm calls. The destination is the addend for nonzero
+  beta. Accumulation currently requires FP32 and BLAS-compatible strides.
+  The fixed LM and Tensor adapters have separate signatures and builds.
+
+Compile the training smoke test as an installed SDK consumer. Select a free
+physical card before execution.
+
+```bash
+cmake -S ops-src/legacy/infini_train -B smoke -DCMAKE_PREFIX_PATH="$PWD/sdk-ops;$PWD/rt"
+cmake --build smoke
+./smoke/train_smoke "$device_index"
+```

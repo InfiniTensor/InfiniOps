@@ -2,6 +2,11 @@ if(INFINIOPS_ENABLE_LM_COMPAT OR INFINIOPS_ENABLE_NVIDIA)
   message(FATAL_ERROR "The fixed InfiniTensor and InfiniLM profiles use separate SDK prefixes")
 endif()
 set(_infiniops_profile_rt_revision "0cdbb16967e15f2e055dea1ec9641617bf3b6cf6")
+# The NVIDIA ATen integration also accepts the verified R4 memory/graph SDK.
+if(INFINIOPS_ENABLE_INFINITENSOR_NVIDIA_ATEN AND InfiniRT_WITH_NVIDIA AND
+   INFINIOPS_PINNED_RT_REVISION STREQUAL "ae83a0ce092add678776ef9399c9f7794e3069aa")
+  set(_infiniops_profile_rt_revision "${INFINIOPS_PINNED_RT_REVISION}")
+endif()
 include("${PROJECT_SOURCE_DIR}/legacy/infini_tensor/GeneratedLegacy.cmake")
 if(INFINIOPS_ENABLE_INFINITENSOR_HYGON_NATIVE)
   include("${CMAKE_CURRENT_LIST_DIR}/HygonNative.cmake")
@@ -24,7 +29,7 @@ if(INFINIOPS_ENABLE_INFINITENSOR_CAMBRICON_ATEN)
   include("${PROJECT_SOURCE_DIR}/legacy/infini_tensor/CambriconAten.cmake")
 elseif(INFINIOPS_ENABLE_INFINITENSOR_NVIDIA_ATEN)
   list(APPEND _profile_platform_packages
-    nvidia/cuda/add_v2 nvidia/cuda/convolution nvidia/cuda/gelu nvidia/cuda/mul nvidia/cuda/relu
+    nvidia/cuda/add nvidia/cuda/convolution nvidia/cuda/gelu nvidia/cuda/mul nvidia/cuda/relu
     nvidia/cuda/rms_norm nvidia/cuda/sigmoid nvidia/cuda/silu nvidia/cuda/softmax)
   include("${PROJECT_SOURCE_DIR}/legacy/infini_tensor/NvidiaAten.cmake")
 endif()

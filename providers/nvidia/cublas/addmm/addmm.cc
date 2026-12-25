@@ -268,7 +268,11 @@ class AddmmPlan final : public sdk::Implementation<Contract> {
   std::size_t workspace_ = 0;
 };
 
-void register_addmm(sdk::Registry &registry) {
+struct nvidia_cublas_addmm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cublas_addmm::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cublaslt.addmm.f32";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
@@ -280,4 +284,4 @@ void register_addmm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_addmm)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cublas_addmm)

@@ -49,7 +49,11 @@ private:
   AclTensorCache input_, other_, output_;
 };
 
-void register_bool_or(sdk::Registry &registry) {
+struct ascend_aclnn_bool_or final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_bool_or::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.bool_or:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -66,5 +70,4 @@ void register_bool_or(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_bool_or)
-
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_bool_or)

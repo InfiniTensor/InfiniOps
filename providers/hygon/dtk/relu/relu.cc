@@ -23,7 +23,11 @@ private:
   cuda_style::PreparedReluSubmission<Backend> submission_;
 };
 
-void register_relu(sdk::Registry &registry) {
+struct hygon_dtk_relu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_relu::publish(sdk::Registry &registry) {
   hygon::add_activation<Contract, Backend>(registry, "pilot.hygon.relu.0", hygon::prepare_relu);
 }
 } // namespace
@@ -35,4 +39,4 @@ prepare_relu(const contracts::Relu::Args &args) {
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_dtk_relu, register_relu)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_relu)

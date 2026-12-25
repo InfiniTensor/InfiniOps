@@ -1,6 +1,7 @@
 {
   "contract": "infini.row_l2_normalize@1:Matrix.eps.out",
-  "component": {"header": "infini/ops/testing/unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_unary_case", "device": "cpu"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_unary_case", "device": "cpu"},
   "cases": [
     {
       "name": "epsilon_clamps_only_short_row",

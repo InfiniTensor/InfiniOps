@@ -50,7 +50,11 @@ sdk::Provider<Contract> nvidia_silu_and_mul() {
           }, device};
 }
 
-void register_silu_and_mul(sdk::Registry &registry) {
+struct nvidia_cuda_silu_and_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_silu_and_mul::publish(sdk::Registry &registry) {
   auto provider = nvidia_silu_and_mul();
 #ifdef INFINIOPS_NVIDIA_SILU_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.silu_and_mul.0:") + Contract::hash;
@@ -63,4 +67,4 @@ void register_silu_and_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_silu_and_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_silu_and_mul)

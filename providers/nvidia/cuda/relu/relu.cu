@@ -46,7 +46,11 @@ private:
   std::size_t out_bytes_ = 0;
 };
 
-void register_relu(sdk::Registry &registry) {
+struct nvidia_cuda_relu final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_relu::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_RELU_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.relu.0:") + Contract::hash;
 #else
@@ -75,4 +79,4 @@ void register_relu(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_relu)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_relu)

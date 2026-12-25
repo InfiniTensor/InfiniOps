@@ -26,10 +26,10 @@ ExternalProject_Add(infiniops_ascend_bool_rows_device_build
   CMAKE_GENERATOR "Unix Makefiles"
   CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${INFINIOPS_ASCEND_BOOL_ROWS_CANN}"
     -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
-  BUILD_COMMAND "${CMAKE_COMMAND}" -E env
-    "PATH=${INFINIOPS_ASCEND_BOOL_ROWS_CANN}/tools/ccec_compiler/bin:$ENV{PATH}"
-    "CPLUS_INCLUDE_PATH=${_rows_cxx_includes}"
-    "${CMAKE_COMMAND}" --build <BINARY_DIR> --target bool_rows
+BUILD_COMMAND "${CMAKE_COMMAND}"
+    "-Dcompiler_bin=${INFINIOPS_ASCEND_BOOL_ROWS_CANN}/tools/ccec_compiler/bin" "-Dcxx_includes=${_rows_cxx_includes}"
+    "-Dbinary_dir=<BINARY_DIR>" "-Dkernel_target=bool_rows"
+    -P "${CMAKE_CURRENT_LIST_DIR}/../../common/BuildDevice.cmake"
   BUILD_BYPRODUCTS "${_rows_archive}" ${_rows_launchers}
   INSTALL_COMMAND "")
 # CANN consumes intermediate objects during linking. Re-enter the nested

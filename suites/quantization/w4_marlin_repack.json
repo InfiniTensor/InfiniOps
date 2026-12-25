@@ -1,4 +1,13 @@
 {
+  "contract": "infini.w4_marlin_repack@1:Checkpoint.MarlinV1.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
   "generator": "w4_marlin",
-  "sha256": "2f246e834a9ffe9c57de4a50565d2348145987984833314aa7c1daec7ee914fa"
+  "sha256": "f7f939cf8de9417de0117f58653f3f6e0df0c3384e2ba9c541ba616f5ea17142"
 }

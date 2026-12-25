@@ -36,8 +36,12 @@ struct Launcher {
   }
 };
 
-void register_provider(sdk::Registry &registry) {
+struct nvidia_cuda_ple_paged_depthwise_conv1d final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_ple_paged_depthwise_conv1d::publish(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.ple_paged_depthwise_conv1d");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_ple_paged_depthwise_conv1d)

@@ -200,7 +200,11 @@ class Plan final : public sdk::Implementation<Contract> {
   miopenTensorDescriptor_t x_ = nullptr, dy_ = nullptr, w_ = nullptr;
   miopenConvolutionDescriptor_t conv_ = nullptr;
 };
-void reg(sdk::Registry &registry) {
+struct hygon_dtk_convolution_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_convolution_backward::publish(sdk::Registry &registry) {
   const std::string id = "hygon.miopen.convolution_backward";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &c, const Contract::Args &a, const Contract::Attrs &v) {
@@ -211,4 +215,4 @@ void reg(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_convolution_backward)

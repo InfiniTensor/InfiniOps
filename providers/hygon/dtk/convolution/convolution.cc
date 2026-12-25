@@ -95,7 +95,11 @@ Support qualify(const Context &context, const Contract::Args &args) {
   return Support::Yes();
 }
 
-void register_convolution(sdk::Registry &registry) {
+struct hygon_dtk_convolution final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_convolution::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.hygon.convolution.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -117,4 +121,5 @@ prepare_convolution(const contracts::Convolution::Args &args,
 }
 } // namespace infini::ops::hygon
 
-INFINIOPS_REGISTER_PACKAGE(::infini::ops::hygon::register_convolution)
+using hygon_dtk_convolution = ::infini::ops::hygon::hygon_dtk_convolution;
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_convolution)

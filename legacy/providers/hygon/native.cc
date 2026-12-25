@@ -56,4 +56,9 @@ void register_pilot(sdk::Registry &registry) {
 #endif
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_native, register_pilot)
+struct hygon_pilot_native final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_pilot(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_native)

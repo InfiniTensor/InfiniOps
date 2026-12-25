@@ -31,4 +31,9 @@ void register_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_pilot_mul, register_mul)
+struct metax_pilot_mul final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_mul(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_pilot_mul)

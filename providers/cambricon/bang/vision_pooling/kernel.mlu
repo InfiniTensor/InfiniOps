@@ -146,3 +146,47 @@ void launch_pool_index_fix(const void *input, void *output, const void *relative
   if (cnrtGetLastError() != cnrtSuccess)
     throw std::runtime_error("pool index fix launch failed");
 }
+
+namespace {
+__mlu_global__ void windows(const float *x, float *y, long long *indices, PoolWindow a) {
+  for (long long i = taskId; i < a.count; i += taskDim) {
+    const auto ox = i % a.ow, oy = i / a.ow % a.oh;
+    const auto plane = i / a.ow / a.oh;
+    const auto n = plane / a.channels, ch = plane % a.channels;
+    const auto top = oy * a.sh - a.ph, left = ox * a.sw - a.pw;
+    const auto base = n * a.x[0] + ch * a.x[1];
+    float value = a.maximum ? -INFINITY : 0;
+    long long pos = -1, count = 0;
+    for (long long j = 0; j < a.kh; ++j) {
+      const auto row = top + j * a.dh;
+      for (long long k = 0; k < a.kw; ++k) {
+        const auto col = left + k * a.dw;
+        if (row >= a.h + a.ph || col >= a.w + a.pw) continue;
+        if (row < 0 || col < 0 || row >= a.h || col >= a.w) {
+          if (a.include) ++count;
+          continue;
+        }
+        const float sample = x[base + row * a.x[2] + col * a.x[3]];
+        if (!a.maximum) {
+          value += sample;
+          ++count;
+        } else if (pos < 0 || sample > value || sample != sample) {
+          value = sample;
+          pos = row * a.w + col;
+        }
+      }
+    }
+    if (!a.maximum) value /= float(a.divisor ? a.divisor : count);
+    y[n * a.y[0] + ch * a.y[1] + oy * a.y[2] + ox * a.y[3]] = value;
+    if (indices) indices[n * a.idx[0] + ch * a.idx[1] + oy * a.idx[2] + ox * a.idx[3]] = pos;
+  }
+}
+} // namespace
+
+void launch_windows(const void *x, void *y, void *indices, PoolWindow window, cnrtQueue_t queue) {
+  if (!window.count) return;
+  const cnrtDim3_t grid = {4, 1, 1};
+  windows<<<grid, cnrtFuncTypeUnion1, queue>>>(static_cast<const float *>(x), static_cast<float *>(y),
+                                             static_cast<long long *>(indices), window);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("strided pooling launch failed");
+}

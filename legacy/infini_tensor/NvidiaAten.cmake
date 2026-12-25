@@ -41,7 +41,7 @@ function(infiniops_attach_infinitensor_nvidia_bridge target)
   target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/nvidia_aten.cc"
     "${_native}" "${_copy}")
   set_target_properties(${target} PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
-  foreach(_package add_v2 gelu mul relu rms_norm sigmoid silu softmax)
+  foreach(_package add gelu mul relu rms_norm sigmoid silu softmax)
     get_target_property(_dir "infiniops_package_nvidia_cuda_${_package}"
       INFINIOPS_NVIDIA_PINNED_INCLUDE_DIR)
     set_property(SOURCE "${_native}" APPEND PROPERTY INCLUDE_DIRECTORIES "${_dir}")

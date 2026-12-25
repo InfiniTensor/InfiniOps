@@ -33,4 +33,9 @@ void register_fill(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_pilot_fill, register_fill)
+struct metax_pilot_fill final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_fill(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_pilot_fill)

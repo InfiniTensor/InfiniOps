@@ -1,6 +1,7 @@
 {
   "contract": "infini.sum@1:Tensor.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/nvidia_unary_suite.h",
     "fixture": "testing::UnaryCase",
     "runner": "testing::run_nvidia_sum_case",
@@ -89,5 +90,17 @@
         ]
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "last_axis_dense",
+      "input": {"shape": [2, 3], "dtype": "float32", "values": [1, 2, 3, 4, 5, 6]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-9, -9], "expected": [6, 15]},
+      "attributes": {"dim": [1]}
+    }
+  ],
+  "session_cases": [
+    {"name": "dtype_float32_to_float16_row_sum_preserves_input_padding", "input": {"values": [1.0, 2.0, 3.0, 99.0, 4.0, 5.0, 6.0], "shape": [2, 3], "strides": [4, 1], "dtype": "float16"}, "out": {"values": [-37.0, -37.0], "expected": [6.0, 15.0], "shape": [2], "dtype": "float16"}, "attributes": {"dim": [1]}},
+    {"name": "dtype_float32_to_bfloat16_row_sum_preserves_input_padding", "input": {"values": [1.0, 2.0, 3.0, 99.0, 4.0, 5.0, 6.0], "shape": [2, 3], "strides": [4, 1], "dtype": "bfloat16"}, "out": {"values": [-37.0, -37.0], "expected": [6.0, 15.0], "shape": [2], "dtype": "bfloat16"}, "attributes": {"dim": [1]}}
   ]
 }

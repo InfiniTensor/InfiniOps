@@ -24,7 +24,7 @@ def _goldens(group):
     if not recipe.is_file():
         raise ValueError(f"missing public fixture generator: {group}")
     return {name: (json.dumps(suite, indent=2, allow_nan=False) + "\n").encode()
-            for name, suite in runpy.run_path(str(recipe))["build_suites"]().items()}
+            for name, suite in runpy.run_path(str(recipe))["build_cases"]().items()}
 
 
 def export_goldens(group):
@@ -44,13 +44,16 @@ def read_suite(path):
     # external packages stay ordinary JSON with no executable inputs.
     path = Path(path)
     root = Path(__file__).resolve().parents[1] / "suites"
-    if (set(data) != {"generator", "sha256"} or not isinstance(data["generator"], str)
+    if (set(data) - {"shared_cases", "session_cases", "oracle", "external_driver"} !=
+            {"contract", "component", "generator", "sha256"}
+            or data["component"] != PORTABLE_CASES or not isinstance(data["generator"], str)
             or root not in path.resolve().parents):
         raise ValueError("invalid built-in fixture recipe")
     raw = _goldens(data["generator"]).get(path.stem)
     if raw is None or hashlib.sha256(raw).hexdigest() != data["sha256"]:
         raise ValueError(f"public fixture golden digest mismatch: {path}")
-    return json.loads(raw)
+    return {**{k: v for k, v in data.items() if k not in ("generator", "sha256")},
+            "cases": json.loads(raw)}
 
 
 def numbers(values, *, double_precision=False):
@@ -324,6 +327,12 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
                 entries.append("testing::TensorCase{{}, {}, {}, {}, false}")
             else:
                 expected = entry["expected"] if tensor["access"] != "read" else entry["values"]
+                # A read-only tensor must retain its actual storage values.
+                # Conversion to FP16/BF16 happens before execution. Never
+                # round an output oracle or change the suite tolerance here.
+                if tensor["access"] == "read" and entry.get("dtype") in ("float16", "bfloat16"):
+                    from dtype_variants import storage_values
+                    expected = storage_values(expected, entry["dtype"])
                 double_precision = entry.get("dtype") == "float64"
                 typed_storage = "storage" in entry or double_precision
                 fields = [
@@ -434,7 +443,7 @@ def emit_suite_sources(directory, cpu_cases, nvidia_cases):
 
 
 def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
-             nvidia_count_output=None, runner_output_dir=None):
+             nvidia_count_output=None, runner_output_dir=None, tensor_output_dir=None):
     specs = {contract_key(s): s for s in load_catalog(contracts)}
     covered = set()
     emitted = []
@@ -444,7 +453,9 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
     nvidia_count = 0
     merged = {}
     session_cases = {}
+    shared_cases = {}
     components = {}
+    oracles = {}
     external_drivers = {}
     headers = set()
     nvidia_headers = set()
@@ -453,7 +464,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         if (
             not isinstance(suite, dict)
             or not {"contract", "cases"} <= set(suite)
-            or set(suite) - {"contract", "cases", "component", "external_driver", "session_cases"}
+            or set(suite) - {"contract", "cases", "component", "oracle", "external_driver", "session_cases", "shared_cases"}
         ):
             raise ValueError("invalid public suite fields")
         key = suite["contract"]
@@ -463,6 +474,15 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
             raise ValueError("empty public suite")
         spec = specs[key]
         component = suite.get("component")
+        oracle = suite.get("oracle")
+        if "oracle" in suite:
+            if component != PORTABLE_CASES or oracle in (None, PORTABLE_CASES) or "external_driver" in suite:
+                raise ValueError("a supplementary oracle requires tensor_cases and its own runner")
+            check_component(oracle)
+        if key in components and oracles.get(key) != oracle:
+            raise ValueError("conflicting supplementary oracles")
+        if oracle is not None:
+            oracles[key] = oracle
         external_driver = suite.get("external_driver")
         if "external_driver" in suite and (
             ("component" in suite and component != PORTABLE_CASES)
@@ -473,17 +493,21 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         portable = component == PORTABLE_CASES
         if component is not None:
             check_component(component)
+        # A mandatory tensor fixture uses the standard adapter even when the
+        # historical component has its own storage or reference generator.
+        shared = suite.get("shared_cases", [])
+        if "shared_cases" in suite:
+            if not isinstance(shared, list) or not shared or not all(isinstance(c, dict) for c in shared):
+                raise ValueError("shared_cases requires tensor fixtures")
+            shared_cases.setdefault(key, []).extend(shared)
         extra = suite.get("session_cases", [])
         if "session_cases" in suite:
-            if (not (portable or external_driver == "cuda_style.tensor" or
-                     (component and component.get("format", "flat") == "flat"))
-                    or not isinstance(extra, list) or not extra or not all(isinstance(c, dict) for c in extra)):
-                raise ValueError("session_cases requires a flat or portable tensor fixture")
+            if (not portable or not isinstance(extra, list) or not extra or not all(isinstance(c, dict) for c in extra)):
+                raise ValueError("session_cases requires tensor_cases")
             session_cases.setdefault(key, []).extend(extra)
-        if component is not None and not portable:
-            (nvidia_headers if component["device"] == "nvidia" else headers).add(
-                component["header"]
-            )
+        standalone = oracle if portable else component
+        if standalone is not None:
+            (nvidia_headers if standalone["device"] == "nvidia" else headers).add(standalone["header"])
         if key in components and (components[key] != component or
                                   external_drivers.get(key) != external_driver):
             raise ValueError("conflicting suite components for one contract")
@@ -498,7 +522,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         covered.add(key)
         merged.setdefault(key, []).extend(suite["cases"])
         # Domain-specific fixtures use the session adapter, including for flat suites.
-        for index_in_suite, case in enumerate(suite["cases"] + extra):
+        for index_in_suite, case in enumerate(suite["cases"] + extra + shared):
             portable = component == PORTABLE_CASES or index_in_suite >= len(suite["cases"])
             tensor_cases = uses_tensor_cases or portable
             tensor_names = [t["name"] for t in spec["tensors"]]
@@ -554,45 +578,45 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
             ]
             for attribute, value in zip(spec["attributes"], attr_values):
                 attribute_literal(attribute["type"], value)
-            if external_driver is not None or portable:
+            if (external_driver is not None or index_in_suite >= len(suite["cases"])
+                    or (portable and not standalone)):
                 continue
-            if output is None and component is not None:
-                nvidia_count += component["device"] == "nvidia"
-                continue
-            if component is not None:
-                target = nvidia_emitted if component["device"] == "nvidia" else emitted
+            if standalone is not None:
+                nvidia_count += standalone["device"] == "nvidia"
+                if output is None:
+                    continue
+                target = nvidia_emitted if standalone["device"] == "nvidia" else emitted
                 target.append((
-                    (f"infini/ops/contracts/{spec['functional_name']}.h", component["header"]),
-                    emit_component_case(spec, case, component),
+                    (f"infini/ops/contracts/{spec['functional_name']}.h", standalone["header"]),
+                    emit_component_case(spec, case, standalone),
                 ))
                 count += 1
-                nvidia_count += component["device"] == "nvidia"
                 continue
-            if spec["rule"] != "binary_broadcast":
-                raise ValueError(
-                    "versioned rule needs an explicit public suite component"
-                )
-            if output is None:
-                continue
-            attr_literal = "{" + ",".join(repr(float(v)) for v in attr_values) + "}"
-            a, b, out = (case[name] for name in tensor_names)
-            binary_parts = [numbers(t["values"]) for t in (a, b, out)] + [
-                numbers(out["expected"])
-            ]
-            binary_parts += [dimensions(t["shape"]) for t in (a, b, out)]
-            binary_parts += [dimensions(t.get("strides", [])) for t in (a, b, out)]
-            cls, fn = spec["cpp_name"], spec["functional_name"]
-            emitted.append((
-                (f"infini/ops/contracts/{fn}.h", "infini/ops/testing/binary_suite.h"),
-                f"""    testing::run_binary_case<contracts::{cls}>(registry,
-      testing::BinaryCase{{{",".join(binary_parts)}}}, {attr_literal},
-      [](const Context& ctx, Tensor a, Tensor b, Tensor out, contracts::{cls}::Attrs attrs) {{
-        functional::{fn}(ctx,a,b,out,attrs);
-      }});""",
-            ))
-            count += 1
+            raise ValueError("an explicit tensor_cases component is required")
     if covered != set(specs):
         raise ValueError("every selected contract requires a nonempty public suite")
+    if tensor_output_dir:
+        # The session export contains only data. Supplementary checks can
+        # be installed separately without changing the case definitions.
+        names = []
+        for key, cases in merged.items():
+            if components[key] != PORTABLE_CASES:
+                continue
+            canonical = dict(contract=key, cases=cases, component=PORTABLE_CASES)
+            for field, group in (("shared_cases", shared_cases), ("session_cases", session_cases)):
+                if key in group:
+                    canonical[field] = group[key]
+            name = specs[key]["functional_name"] + ".json"
+            names.append(name)
+            write_changed(tensor_output_dir / name, json.dumps(canonical, indent=2, sort_keys=True) + "\n")
+        manifest = tensor_output_dir / ".generated-files.json"
+        if manifest.exists():
+            for old in read_json(manifest):
+                if Path(old).name != old or not old.endswith(".json"):
+                    raise ValueError("invalid tensor suite manifest")
+                if old not in names:
+                    (tensor_output_dir / old).unlink(missing_ok=True)
+        write_changed(manifest, json.dumps(names) + "\n")
     if suite_output_dir:
         current = []
         for key, cases in merged.items():
@@ -604,7 +628,9 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                     {
                         "contract": key,
                         "cases": cases,
+                        **({"shared_cases": shared_cases[key]} if key in shared_cases else {}),
                         **({"session_cases": session_cases[key]} if key in session_cases else {}),
+                        **({"oracle": oracles[key]} if key in oracles else {}),
                         **({"external_driver": external_drivers[key]} if key in external_drivers else {}),
                         **(
                             {"component": components[key]}
@@ -628,16 +654,16 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
     if runner_output_dir is not None:
         from runner_codegen import emit_runner_sources
         emit_runner_sources(runner_output_dir, specs, merged, components, external_drivers,
-                            emit_tensor_cases, session_cases)
+                            emit_tensor_cases, session_cases, shared_cases, oracles)
     nvidia_contracts = sum(
-        component is not None and component.get("device") == "nvidia"
-        for component in components.values()
+        (oracles.get(key) or component or {}).get("device") == "nvidia"
+        for key, component in components.items()
     )
     if nvidia_count_output is not None:
         write_changed(nvidia_count_output, f"{nvidia_count}\n")
     if output is None:
         return
-    portable_count = sum(c == PORTABLE_CASES and key not in external_drivers
+    portable_count = sum(c == PORTABLE_CASES and key not in external_drivers and key not in oracles
                          for key, c in components.items())
     generated_contracts = len(covered) - len(external_drivers) - portable_count
     external_summary = (f" external_suites_not_run={len(external_drivers)}" if external_drivers else "")
@@ -713,6 +739,7 @@ if __name__ == "__main__":
     parser.add_argument("--suites", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--suite-output-dir", type=Path)
+    parser.add_argument("--tensor-output-dir", type=Path)
     parser.add_argument("--chunk-dir", type=Path)
     parser.add_argument("--nvidia-count-output", type=Path)
     parser.add_argument("--runner-output-dir", type=Path)
@@ -720,4 +747,4 @@ if __name__ == "__main__":
     if args.output is None and (args.runner_output_dir is None or args.chunk_dir is not None):
         parser.error("--output is required unless generating only a runner")
     generate(args.contracts, args.suites, args.output, args.suite_output_dir,
-             args.chunk_dir, args.nvidia_count_output, args.runner_output_dir)
+             args.chunk_dir, args.nvidia_count_output, args.runner_output_dir, args.tensor_output_dir)

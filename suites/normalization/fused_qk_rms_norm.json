@@ -1,6 +1,7 @@
 {
   "contract": "infini.fused_qk_rms_norm@1:Q.Kv.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/tensor_cases.h",
     "fixture": "testing::TensorCases",
     "runner": "testing::run_nvidia_tensor_cases",

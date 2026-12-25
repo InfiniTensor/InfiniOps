@@ -35,6 +35,7 @@ infiniops_add_provider_package(NAME metax_native_copy ROOT "${CMAKE_CURRENT_LIST
   REQUIRES_CONTRACTS movement/copy
   SOURCES copy.cc LANGUAGES CXX CUDA_RUNTIME maca
   PRIVATE_HEADERS
+    ../../../common/copy/direct_copy.h ../../../common/copy/transfer.h
     native-source.sha256 launch.h execution.h
     ../../../common/copy/inline_layout.h
     ../../../common/cuda_style/copy/inline.cuh

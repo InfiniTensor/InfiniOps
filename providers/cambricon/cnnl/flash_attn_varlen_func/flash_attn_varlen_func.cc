@@ -96,7 +96,11 @@ private:
   std::size_t bytes_ = 0, lse_bytes_ = 0, lse_offset_ = 0;
 };
 
-void register_attention(sdk::Registry &registry) {
+struct cambricon_cnnl_flash_attn_varlen final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_cnnl_flash_attn_varlen::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.flash_attn_varlen:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &, const Contract::Args &a, const Contract::Attrs &attrs) {
@@ -105,4 +109,4 @@ void register_attention(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_attention)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_flash_attn_varlen)

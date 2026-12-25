@@ -26,7 +26,11 @@ private:
   cuda_style::EmbeddingSubmission<Backend> submission_;
 };
 
-void register_embedding(sdk::Registry &registry) {
+struct metax_maca_embedding final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_embedding::publish(sdk::Registry &registry) {
   const auto id = std::string("pilot.metax.embedding.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -46,4 +50,4 @@ void register_embedding(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_embedding)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_embedding)

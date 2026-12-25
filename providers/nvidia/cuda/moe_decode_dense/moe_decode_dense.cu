@@ -56,8 +56,12 @@ struct Launcher {
   }
 };
 
-void register_provider(sdk::Registry &registry) {
+struct nvidia_cuda_moe_decode_dense final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_moe_decode_dense::publish(sdk::Registry &registry) {
   install<Op, Launcher>(registry, "nvidia.cuda.moe_decode_dense");
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_moe_decode_dense)

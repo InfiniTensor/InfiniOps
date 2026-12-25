@@ -3,31 +3,40 @@
 公共声明归算子族，实现归平台包，共享测试归算子族。旧签名、数字 slot 和默认选路归
 `legacy/` 与发布配方。新实现由同一 Registry 选择成 Plan，由 provider 准备和执行。
 
+算子之间存在维数限制、可选参数或不同数值承诺时，先阅读[算子族与可替换性](OPERATOR-FAMILIES.md)。
+
+## 关联算子的组织
+
+先按公开语义划分契约。可通过参数组合的语义，例如卷积的步幅、膨胀和分组，在同一规则中校验。保持独立签名的入口可以共享参数规范化和形状推导。新建实现时按支持域选择角色，扩展布局或类型的实现用 `DOMAIN`，与现有实现重叠且允许同一次调用互换的实现用 `CANDIDATE`。产品包在需要显式组织发布策略时使用 `GROUP`。不要用版本后缀区分内核的限制。
+
+同一族可以复用内部数据视图、索引和设备代码，例如 `providers/common/marlin/layout.h`。每个实现文件只注册自己负责的契约。公共规则决定语义是否合法，具体实现再检查设备、布局、容量和流的限制。每个实现需有至少一个直接命中的手写正例，测试期望值独立于内核计算。
+
 ## 普通算子的默认写法
 
 参考 [Square](../examples/source_package/ops/arithmetic/square/impl_0001.cc)。继承
 `sdk::Implementation<Op>`，在匿名命名空间里写 `struct Impl`，实现 `execute`。
-用 `INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)` 或 `INFINIOPS_REGISTER_IMPL_VARIANT(Impl)` 指明角色。
+用 `INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)` 或 `INFINIOPS_IMPLEMENTATION(VARIANT, Impl)` 指明角色。
 基类提供契约摘要、工厂、零工作区、默认不可捕获及契约范围内的支持判定。
 只支持连续张量等子集时再写 `supports`。准备几何信息时可提供接收
 `const Context &, const Args &, const Attrs &` 的构造函数，执行时从实参读取地址。
 只在有额外资源、状态或图能力时实现相应协议。
 
-同一工具链先用 PRIMARY 注册默认实现，其他实现用 VARIANT。默认共享测试会枚举
+同一工具链先用 PRIMARY 注册默认实现，其他实现用 VARIANT。对已通过数值测试、允许在真实调用之间交替的纯计算实现，
+包含 `<infini/ops/online.h>` 并用 `INFINIOPS_IMPLEMENTATION(CANDIDATE, Impl)` 可参加[在线选型](EXPERIMENTAL-TUNING.md)。
+对默认实现无法处理的合法输入，可用 `INFINIOPS_IMPLEMENTATION(DOMAIN, Impl)` 扩展支持范围。各角色共用契约、资格判断和执行接口。默认共享测试会枚举
 注册的实现，各实现至少要实际算对一个正例。全部拒绝或仅收到预期负例都会报缺项。
 狭窄实现没有可命中的共同输入时，需要扩充一次公共数据。保留 `--provider ID` 定向诊断。
 新代码包含 `<infini/ops/contracts/all.h>` 可使用 `infini::ops::current::add`。
 `current` 直接引用同名的 `functional` 函数。公共名称由声明指定，裁剪 SDK 不会让同一个名字改指其他语义。
 例如 `add` 同时支持 CPU FP32 和其他数据类型。实现是否可用以当前设备的支持查询为准。
-普通实现无需填写包注册名。多文件包用 `INFINIOPS_REGISTER_PACKAGE(callback)`，构建工具按包名生成唯一注册符号。
-多个入口或需脱离包独立编译时用显式注册宏。单独摘取自动注册的翻译单元时需要同一包的 `INFINIOPS_PACKAGE_ANCHOR=register_<NAME>`。
+普通实现无需填写包注册名。多个相关视图需要一起注册时，用 `INFINIOPS_IMPLEMENTATION(GROUP, Type)`。Type 必须有唯一名称并定义 `static void publish(sdk::Registry &)`。在其中用契约类型逐一注册。
 生产安装可以指定 `-DINFINIOPS_INSTALL_TESTING=OFF` 排除测试工具、执行器头和用例。
 
 ## 接入时改哪些文件
 
 | 场景 | 最小改动 | 何时需要额外改动 |
 | --- | --- | --- |
-| 给已有契约增加实现 | 在已配置的普通实现树中加一个文件，使用 `INFINIOPS_REGISTER_IMPL_VARIANT` | 包显式列出源码时更新包自己的入口。新增支持域时补共享用例。用户明确要求改变发行默认时更新对应配方 |
+| 给已有契约增加实现 | 在已配置的普通实现树中加一个文件，使用 `INFINIOPS_IMPLEMENTATION(VARIANT, Impl)` | 包显式列出源码时更新包自己的入口。新增支持域时补共享用例。用户明确要求改变发行默认时更新对应配方 |
 | 增加一个新算子 | `contracts/<family>/<op>.json`、一个 provider 实现、`suites/<family>/<op>.json` | 复用已有规则才能保持三份内容。新语义需要额外校验规则，多文件内核或厂商库需要包配置 |
 | 为现有算子接入一个新平台 | 首次建立平台包与工具链配置，此后按契约逐项添加实现 | 有新 InfiniRT 设备类型时更新设备目录并固定 RT 版本。新增平台的测试资源适配由该平台测试包注册 |
 | 迁入 master 的旧接口 | 保持原签名、可用性和 slot，增加或复用现代契约、实现与共享套件 | 对应 `legacy/` 生成映射和配方需单独更新，并做固定调用方的零源码修改重编 |
@@ -37,15 +46,22 @@
 
 ## 普通实现的目录约定
 
-平台和编译工具链各配置一次。普通实现推荐按
-`providers/<platform>/<toolchain>/ops/<family>/<op>/impl_0001.<ext>` 放置。
+平台和编译工具链各配置一次。普通实现放在
+`providers/<platform>/<toolchain>/ops/<family>/<op>/<implementation>.<ext>`。
 
-- 编号只在当前包的算子目录内分配，允许跳号。新增时选未使用的编号，不重排、不复用。
-  已有描述性文件名继续有效。文件名参与构建选集和来源锁，发布后应保持稳定。
+- 实现文件名以小写字母开头，后续允许小写字母、数字和下划线。推荐用描述算法的名字，例如
+  [strided.cc](../providers/nvidia/cublas/ops/linear_algebra/gemm_accumulate/strided.cc)。
+  已有的 `impl_0001.cc` 等名字继续有效。文件名参与选集、调优身份和来源锁，发布后保持稳定。
 - 普通实现的 ID 由 `<树名>.<设备>.<族>.<契约文件名>.<实现文件名>` 自动生成，文件名不含扩展名。
-  链接符号由同一构建目标派生。发布后不得改动身份字段，同目录不同扩展名也不能复用同一编号。
-  旧的显式工厂和注册名保持可用。`sdk::source` 只供源码装配及兼容旧工厂，新增普通实现无需使用它。
-  编号不表达默认、快慢、版本、调优优先级或 Legacy slot，不需要中央编号表。
+  链接符号由同一构建目标派生。同目录不同扩展名不能复用同一个文件名主体。
+  需要固定公开身份时由实现提供静态 `provider_id()`。PRIMARY 和 VARIANT 定义角色，文件名没有默认或调优优先级。
+- 训练配方启用 `INFINIOPS_DISCOVER_PLATFORM` 和 `INFINIOPS_ALL_CONTRACTS`。增删普通实现、
+  定义和同路径套件后直接构建即可。精简发布配方可按文件名锁定成员。
+  在精简产品中可单独启用 `-DINFINIOPS_DISCOVER_PLATFORM=cpu`，由选中的实现带入其契约。
+  只显式选择老包的发布配方继续保持原成员集合。
+- 通用加法只有一个定义 `arithmetic/add`，包括广播、alpha 和合法别名。CPU 和 NVIDIA 使用
+  `cpu.native.add`、`nvidia.cuda.add`。显式选择旧 ID 的工具需更新并重新生成调优表。
+  版本化规则头和契约键保留原摘要，旧包目录不再参与发现。
 - 形状、布局和对齐资格写在支持判定中。仅 tile 参数不同、共享实现且由内部策略选择时，
   可在准备阶段决定参数并保存在 Plan 中。需要独立调优或显式选择时，为每个候选提供稳定 ID，
   可复用同一份模板或由 DSL 包批量生成。变更候选内容时重新核对来源锁和调优表。
@@ -77,8 +93,8 @@ build-example/infiniops_shared_suites --device cpu --provider example_native.cpu
 - 包入口只需一次 `infiniops_add_implementation_tree`。已有 CPU、CUDA 示例分别选择
   `cpu/native/ops`、`nvidia/cuda/ops`。其他平台入口见下表。工具链包声明语言、后缀、库、编译参数与共享头。
   普通路径每个文件只写一次无条件注册。设备来自工具链包；契约来自所在目录并与实现类型核对。
-- 用 `INFINIOPS_REGISTER_IMPL_PRIMARY` 注册新契约的首实现。
-  同一设备已有首实现，或已有设备无关实现时，拒绝重复申请。其他实现使用 `INFINIOPS_REGISTER_IMPL_VARIANT`，
+- 用 `INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)` 注册新契约的首实现。
+  同一设备已有首实现，或已有设备无关实现时，拒绝重复申请。其他实现使用 `INFINIOPS_IMPLEMENTATION(VARIANT, Impl)`，
   允许显式选择，排除在隐式默认推断之外。启用调优后，普通备选自动参与即时调用的资格检查。捕获、长期复用和旧 slot 各有单独约束。
   只有备选时请显式给出 ID。自动调优产品换版后需核对部署摘要，失配的离线表必须重新验证。
 - 开发时仅扫描选中的实现树。发布时使用 `INFINIOPS_FILES_<树名>` 选择精确成员，
@@ -89,10 +105,10 @@ build-example/infiniops_shared_suites --device cpu --provider example_native.cpu
   局部装配不修改全局注册表。同一构建内，各消费目标可从同一目录独立选择实现，重叠的实现只编译一次。
   纯实现树按消费目录初始化工具链。混合显式目标和实现树时，共用的语言与导入依赖须在共同父目录准备。
   需要更严格的地址对齐条件时，使用显式包和 `add_binding_limited`，避免重绑时放宽资格。
-- 新的设备无关套件可声明 `"component": {"format": "tensor_cases"}`，通过 Session
+- 所有公开套件都直接声明 `"component": {"format": "tensor_cases"}`，通过 Session
   运行，设备来自测试配方。仅在 `"expect_reject":"contract"` 反例中用 `views` 描述同起点、同类型、同初值视图。
   候选的窄域拒绝用 `--provider` 和 `--case` 单独测试。每个新增实现须显式跑通至少一项正例。
-  拒绝用例单列，不计入执行数。仍保留旧组件和外部驱动的额外检查。
+  拒绝用例单列，不计入执行数。可选的 `oracle` 和 `external_driver` 只提供额外检查。
 - [九齿 AOT 扩展](../examples/external_ninetoothed_rms/variants) 在已有 FP32 行归一化绑定下，
   每个变体只增加一个 `.py`。该示例从文件名生成 ID，已发布的文件不可随意改名。编译器、架构、宽度和镜像锁由专用包处理。需要新 ABI、
   多契约或资源协议的复杂算子保留显式包，普通实现不需要复制这些构建规则。
@@ -190,7 +206,9 @@ plan.call(ctx, {input, output});
 `current::can_prepare_square(ctx, {input, output}, {}, only)`。旧接口保留已有数字槽位。
 仓外仅装配到局部 Registry 的实现需通过该 Registry 指定，不能从全局入口访问。
 
-测试程序默认对 `cases` 和 `session_cases` 遍历已注册的实现。将所有实现都应覆盖的基础输入写入 `cases`，适用范围有限的手写输入写入 `session_cases`。后者会尝试已注册实现及默认入口，拒绝的组合单列，不能代替基础用例。加 `--dtype-coverage` 后，额外用可精确转换的输入
+每个实现必须在所属契约下至少实际算对一条必测正例。新算子使用标准张量格式的 `cases`。
+需要补充固定样例时可在同一文件增加 `shared_cases`，
+使用相同的张量格式和必测条件，算子用例和期望值直接在源码中给出。适用范围有限的手写输入写入 `session_cases`。后者会尝试已注册实现及默认入口，拒绝的组合单列，通过的正例可以验证专用实现。所有基础用例仍须执行。加 `--dtype-coverage` 后，额外用可精确转换的输入
 尝试契约声明的其他类型，实际结果仍与独立期望值比较。该模式只适用于标准张量用例。
 已有低精度结果不能推断高精度结果。浮点和整数不互相派生，即使期望值看起来是整数，中间步骤也可能已经舍入。
 跨整数和浮点类型、提精度、FP16 与 BF16 互转、涉及布尔或特殊状态时，需在同一份套件中提供专用用例。
@@ -212,18 +230,26 @@ plan.call(ctx, {input, output});
 | `metax/maca/ops` | `metax_maca` | cc、cpp、cxx | CXX 选择 mxcc，使用 MACA 模式 |
 | `hygon/dtk/ops` | `hygon_dtk` | cc、cpp、cxx | CXX 选择 DTK 的 nvcc，设置 `HYGON_DTK_CUDA_ROOT` 和 `INFINIOPS_HYGON_ARCH` |
 
-新文件不需要编辑 CMake 或清单。比如向 `metax/maca/ops/arithmetic/mul_scalar/` 添加
-`impl_0002.cc` 时声明 VARIANT 并使用唯一注册锚和 ID。旧配方继续选择
-`metax/maca/mul_scalar`，只获得其历史实现。需要测试备选时显式启用普通树。
-厂商库的 C++ 调用入口与 BANG、AscendC、原生 HIP 等专用编译流程分开，后者保留专用包。
+新增实现不需要编辑 CMake 或清单。发行配方也可以直接选定实现文件，例如
+`metax/maca/ops/arithmetic/mul_scalar/impl_0001.cc`。同一棵树里的精确选择自动取并集。
+开发环境指定 `INFINIOPS_DISCOVER_PLATFORM` 时包含该平台所有树内实现。
+稳定的调优 ID 可在类型上声明 `static std::string provider_id()`。普通实现自动获得路径生成的 ID。
 
-各树的 `compat.txt` 固定已迁入的历史文件，保留旧包名、注册方式和默认策略。
-仅迁移已有显式包时维护。旧包选择与新树精确选择同时存在时取并集，重复项只编译一次。
-仓外 SDK 消费在 CMake 3.19 及以上可对同一目标多次调用 `infiniops_attach_provider`。
-CMake 3.18 请通过一次 `ROOT` 选择 `ops`，用 `INFINIOPS_FILES_<树名>` 指定所需文件的并集。
-构建开关和 SDK 装配入口可识别旧包名。直接打开原源码路径或自行 include 已移除的
-`provider-package.cmake` 的脚本应改用公开选包入口。源码路径变化会更新来源锁；
-只在审核新锁后替换发行输入，不跳过旧锁校验。未选迁移包的配方无需加入任何新实现。
+## 接入 InfiniRT
+
+包含 `<infini/ops/rt.h>`，每条执行流绑定一次 MemoryClient。框架持有 RT 张量和流。
+在需要交接读写权限和流依赖时调用 read 和 write，返回的视图只在所有者存活时有效。
+
+```cpp
+auto ctx = infini::ops::make_context(client);
+auto a = infini::ops::read(ctx, x);
+auto b = infini::ops::read(ctx, y);
+auto c = infini::ops::write(ctx, out);
+infini::ops::functional::add(ctx, a, b, c);
+```
+
+工作区由同一 client 按需分配并由 WorkspaceLease 保活。捕获期间使用框架预留的工作区。
+已经完成同流交接的框架可以直接传入 view()。复制和连续拼接使用 RT 的异步传输接口。
 
 ## 共享语义和发布保护
 
@@ -372,3 +398,20 @@ local_default，后者使用局部 Registry 的默认策略并记录实际 ID。
 `INFINIOPS_REQUIRED_TEST_SUITES` 指定设备和契约，例如 `cpu=conversion/cast`。
 测试执行器的接入和命令行见 [共享测试入口](../testing/README.md)。
 每次变更只重跑受影响的合同、实现及发布配方。
+
+
+## 与 InfiniRT 交接张量
+
+上层框架管理张量、存储和流。使用 `<infini/ops/rt.h>` 可从 RT 内存客户端建立执行上下文。
+下面的 `client` 是当前执行流的 `infini::rt::MemoryClient`，输入和输出均为已分配的 RT 张量。
+
+```cpp
+namespace ops = infini::ops;
+auto ctx = ops::make_context(client);
+auto input = ops::read(ctx, src);
+auto output = ops::write(ctx, dst);
+```
+
+读写交接时检查设备并向 RT 登记当前流。视图借用原张量，调用者保证原对象在使用期间有效。
+支持该协议的实现通过 `ctx.acquire_workspace` 取得临时存储租约。跨流使用、捕获及回放期间的生命周期由上层和 RT 协调。
+参照 [RT 内存测试](../tests/test_rt_memory_ops.cc) 检查只读存储和释放行为。

@@ -17,7 +17,7 @@ __global__ void kernel(const T *gradient, const T *input, T *out, std::size_t n,
 }
 
 struct Impl final : sdk::Implementation<Op> {
-  static constexpr sdk::source::DeviceDefault registration{"metax.maca.threshold_backward:", device, Op::hash};
+  static std::string provider_id() { return std::string("metax.maca.threshold_backward:").append(Op::hash); }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &attrs) {
     int current = -1;
@@ -43,4 +43,4 @@ struct Impl final : sdk::Implementation<Op> {
 };
 } // namespace
 
-INFINIOPS_REGISTER_IMPL_PRIMARY(Impl)
+INFINIOPS_IMPLEMENTATION(PRIMARY, Impl)

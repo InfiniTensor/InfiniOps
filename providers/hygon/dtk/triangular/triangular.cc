@@ -49,10 +49,14 @@ void register_mask(sdk::Registry &registry, const char *provider_id) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_masks(sdk::Registry &registry) {
+struct hygon_dtk_triangular final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_triangular::publish(sdk::Registry &registry) {
   register_mask<contracts::Triu, true>(registry, "pilot.hygon.triu.0");
   register_mask<contracts::Tril, false>(registry, "pilot.hygon.tril.0");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_masks)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_triangular)

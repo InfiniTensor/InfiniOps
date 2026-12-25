@@ -21,4 +21,4 @@ struct Impl final : sdk::Implementation<Op> {
   }
 };
 } // namespace
-INFINIOPS_REGISTER_IMPL_VARIANT(Impl)
+INFINIOPS_IMPLEMENTATION(VARIANT, Impl)

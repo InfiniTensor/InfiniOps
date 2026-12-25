@@ -30,7 +30,11 @@ private:
   sdk::Plan<Child> child_;
 };
 
-void register_div(sdk::Registry &registry) {
+struct nvidia_cuda_pytorch_div_scalar final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_pytorch_div_scalar::publish(sdk::Registry &registry) {
   constexpr auto id = "nvidia.cuda.pytorch_div_scalar";
   registry.add_composed<Contract>(
       id, device,
@@ -57,4 +61,4 @@ void register_div(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_div)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_pytorch_div_scalar)

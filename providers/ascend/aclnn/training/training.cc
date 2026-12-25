@@ -1,3 +1,4 @@
+#include "../../../common/copy/strided_unary.h"
 #include <infini/ops/contracts/mse.h>
 #include <infini/ops/contracts/copy.h>
 #include <infini/ops/contracts/relu.h>
@@ -176,7 +177,12 @@ void add(sdk::Registry &registry, const char *name, Eligible eligible, Prepare p
   registry.set_default<Contract>(device, id);
 }
 
-void register_training(sdk::Registry &registry) {
+struct ascend_aclnn_training final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_training::publish(sdk::Registry &registry) {
+  movement::register_strided<contracts::Relu, ReluPlan>(registry, device, "ascend.aclnn.views.");
   add<contracts::Relu>(registry, "ascend.aclnn.relu",
       [](const Context &ctx, const auto &a, const auto &) {
         if (!on_active_device(ctx) || !training_tensor(a.input) || !training_tensor(a.out))
@@ -194,10 +200,10 @@ void register_training(sdk::Registry &registry) {
 
   add<contracts::Mse>(registry, "ascend.aclnn.mse",
       [](const Context &ctx, const auto &a, const auto &attrs) {
-        return on_active_device(ctx) && attrs.reduction == 1 && a.input.numel() && training_tensor(a.input) &&
+        return on_active_device(ctx) && (attrs.reduction == 1 || attrs.reduction == 2) && a.input.numel() && training_tensor(a.input) &&
                        training_tensor(a.target) && training_tensor(a.out) &&
                        (!a.grad || training_tensor(*a.grad))
-            ? Support::Yes() : Support::No("Ascend MSE requires nonempty contiguous FP32 or BF16 and mean reduction");
+            ? Support::Yes() : Support::No("Ascend MSE requires nonempty contiguous FP32 or BF16 and mean or sum reduction");
       }, [](const Context &, const auto &a, const auto &) { return std::make_unique<MsePlan>(a); });
 
   const auto id = std::string("ascend.aclnn.sum:") + Sum::hash;
@@ -227,4 +233,4 @@ void register_training(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_training)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_training)

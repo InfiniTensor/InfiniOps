@@ -258,7 +258,11 @@ class Plan final : public sdk::Implementation<Contract> {
   }
 };
 
-void register_residual_rms_norm(sdk::Registry& registry) {
+struct nvidia_cuda_rms_norm_residual_fp32 final {
+  static void publish(sdk::Registry& registry);
+};
+
+void nvidia_cuda_rms_norm_residual_fp32::publish(sdk::Registry& registry) {
   const std::string id = "nvidia.cuda.rms_norm_residual_fp32";
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context&, const Contract::Args&, const Contract::Attrs&) {
@@ -268,4 +272,4 @@ void register_residual_rms_norm(sdk::Registry& registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_residual_rms_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_rms_norm_residual_fp32)

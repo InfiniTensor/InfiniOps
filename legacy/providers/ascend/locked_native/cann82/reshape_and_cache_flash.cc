@@ -75,4 +75,9 @@ void register_cache_writer(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_cann82_reshape_and_cache_flash, register_cache_writer)
+struct pilot_ascend_cann82_reshape_and_cache_flash final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_cache_writer(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_cann82_reshape_and_cache_flash)

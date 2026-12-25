@@ -44,7 +44,11 @@ public:
   }
 };
 
-void register_residual(sdk::Registry &registry) {
+struct cpu_native_fused_add_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cpu_native_fused_add_rms_norm::publish(sdk::Registry &registry) {
   constexpr auto id = "cpu.native.fused_add_rms_norm";
   registry.add<Op>({id, Op::hash,
     [](const Context &ctx, const Op::Args &a, const Op::Attrs &) {
@@ -59,4 +63,4 @@ void register_residual(sdk::Registry &registry) {
   registry.set_default<Op>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_residual)
+INFINIOPS_IMPLEMENTATION(GROUP, cpu_native_fused_add_rms_norm)

@@ -161,7 +161,11 @@ class Plan final : public sdk::Implementation<Contract> {
   bool capture_qualified_ = false;
 };
 
-void register_staged(sdk::Registry &registry) {
+struct ascend_ascendc_silu_and_mul_staged final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_ascendc_silu_and_mul_staged::publish(sdk::Registry &registry) {
   const std::string id = "ascend.ascendc.silu_and_mul_staged.v2";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -170,4 +174,4 @@ void register_staged(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_staged)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_silu_and_mul_staged)

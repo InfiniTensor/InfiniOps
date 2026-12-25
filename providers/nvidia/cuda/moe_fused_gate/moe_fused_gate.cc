@@ -43,7 +43,11 @@ private:
   nvidia_moe_gate::Geometry layout_;
 };
 
-void register_gate(sdk::Registry &registry) {
+struct nvidia_cuda_moe_fused_gate final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_moe_fused_gate::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_MOE_FUSED_GATE_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.moe_fused_gate.0:") + Contract::hash;
 #else
@@ -64,4 +68,4 @@ void register_gate(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_gate)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_moe_fused_gate)

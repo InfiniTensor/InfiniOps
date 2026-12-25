@@ -23,7 +23,11 @@ private:
   metax::SiluAndMulSubmission submission_;
 };
 
-void register_silu_and_mul(sdk::Registry &registry) {
+struct metax_maca_silu_and_mul final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_silu_and_mul::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.metax.silu_and_mul.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -45,4 +49,4 @@ void register_silu_and_mul(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_silu_and_mul)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_silu_and_mul)

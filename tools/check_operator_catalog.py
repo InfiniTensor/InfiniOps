@@ -21,14 +21,52 @@ import generate_tuning_codec
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check_suite(old, new, path, *, migrated=False, case_names=None, session_migrations=()):
-    # Generated suites already have a digest over the expanded reference data.
-    if "generator" in old:
-        if old != new:
+def released_suite(old, new, spec, path):
+    """Decode only archived fixture conventions. The live runner never imports this code."""
+    if "generator" in old and "contract" not in old:
+        # The original digest covered the ordered contract, oracle and cases.
+        # Recreate those exact bytes with today's data, never archived Python.
+        original = dict(contract=new["contract"], component=new.get("oracle"), cases=new["cases"])
+        raw = (json.dumps(original, indent=2, allow_nan=False) + "\n").encode()
+        if hashlib.sha256(raw).hexdigest() != old["sha256"]:
             raise ValueError(f"released fixture recipe changed: {path}")
-        return
+        old = {**original, **{k: v for k, v in old.items() if k not in ("generator", "sha256")}}
+    elif "generator" in old:
+        raw = (json.dumps(new["cases"], indent=2, allow_nan=False) + "\n").encode()
+        if hashlib.sha256(raw).hexdigest() != old["sha256"]:
+            raise ValueError(f"released fixture recipe changed: {path}")
+        old = dict(old, cases=new["cases"])
+        del old["generator"], old["sha256"]
+    if "oracle" in old or new.get("component") != suites.PORTABLE_CASES:
+        return old
+    original = old.get("component")
+    result = dict(old, component=suites.PORTABLE_CASES)
+    if original and original != suites.PORTABLE_CASES:
+        result["oracle"] = original
+    runner = (original or {}).get("runner")
+    typed = {"testing::run_float_to_double_case": (-1, "float64"),
+             "testing::run_embedding_case": (0, "int32"),
+             "testing::run_nvidia_indexed_case": (1, "int64"),
+             "testing::run_nvidia_index_reduction_case": (-1, "int64")}
+    for case in result.get("cases", []):
+        for tensor in spec["tensors"]:
+            value = case[tensor["name"]]
+            for item in value if tensor.get("list") else [value]:
+                if item is None:
+                    continue
+                if tensor.get("placement") == "host":
+                    item.setdefault("placement", "host")
+                if tensor["access"] == "readwrite":
+                    item.setdefault("expected", item["values"])
+        if runner in typed:
+            index, dtype = typed[runner]
+            case[spec["tensors"][index]["name"]].setdefault("dtype", dtype)
+    return result
+
+
+def check_suite(old, new, path, *, migrated=False, case_names=None, session_migrations=()):
     def metadata(suite):
-        return {k: v for k, v in suite.items() if k not in ("cases", "session_cases")}
+        return {k: v for k, v in suite.items() if k not in ("cases", "session_cases", "shared_cases")}
 
     expected = metadata(old)
     # A session projection may supplement a dedicated oracle, never replace it.
@@ -36,9 +74,9 @@ def check_suite(old, new, path, *, migrated=False, case_names=None, session_migr
         expected["component"] = suites.PORTABLE_CASES
     if not migrated and expected != metadata(new):
         raise ValueError(f"released suite binding changed: {path}")
-    for field in ("cases", "session_cases"):
+    for field in ("cases", "session_cases", "shared_cases"):
         targets = list(new.get(field, []))
-        if migrated:
+        if migrated and field != "shared_cases":
             targets.extend(new.get("session_cases" if field == "cases" else "cases", []))
         if not migrated and field == "cases":
             targets.extend(case for case in new.get("session_cases", [])
@@ -145,6 +183,12 @@ def compare_release(revision, *, stable_digest=None):
                 if contracts.serialized(old) != contracts.serialized(new):
                     raise ValueError(f"released contract changed: {path}, add a version instead")
             else:
+                spec = released[(Path("contracts") / path.relative_to("suites")).as_posix()]
+                if "generator" in new:
+                    if old.get("generator") != new["generator"] and "generator" in old:
+                        raise ValueError(f"released fixture generator changed: {path}")
+                    new = suites.read_suite(target)
+                old = released_suite(old, new, spec, path)
                 check_suite(old, new, path,
                             migrated=transition is not None and old["contract"] != new["contract"],
                             case_names=transition.get("case_names") if transition else None,
@@ -241,11 +285,7 @@ def _registered(file, registration, cpp, mapped, device, forwarded=None):
     _sources(file, texts)
     source = texts[file]
     anchor, group = registration
-    match = re.search(r"\bINFINIOPS_REGISTER_(?:PACKAGE\s*\(\s*|PROVIDER(?:_SET)?\s*\(\s*" +
-                      anchor + r"\s*,\s*)([\w:]+)\s*\)", source)
-    if not match and not forwarded:
-        raise ValueError(f"cannot resolve provider callback: {file}")
-    callback = forwarded or match[1].split("::")[-1]
+    callback = forwarded or anchor + "::publish"
     # An internal descriptor can inherit the args of a public contract.
     private = set(re.findall(r'\bstruct\s+(\w+)\s*:[^{}]*\{[^{}]*\bkey\s*=\s*"infini\.internal\.',
                              file.read_text(encoding="utf8")))
@@ -283,6 +323,8 @@ def _registered(file, registration, cpp, mapped, device, forwarded=None):
 
     def definitions(name, typed=False):
         scope, _, function = name.rpartition("::")
+        if function == "publish":
+            function = name
         signature = re.compile(r"\bvoid\s+" + function +
                                r"\s*\(\s*[\w:]*Registry\s*&\s*(\w+)[^;{}]*\)\s*\{")
         bodies = [(text, fn) for text in texts.values() for fn in signature.finditer(text)]
@@ -392,10 +434,18 @@ def _inventory(catalog):
             raise ValueError(f"legacy addition has no matching contract: {path}")
     providers = ROOT / "providers"
     packages = {p.parent: p for p in providers.rglob("provider-package.cmake")}
-    retained = {p.parent / name for p in providers.rglob("ops/compat.txt")
-                for name in p.read_text(encoding="utf8").splitlines()}
     for file in sorted(providers.rglob("*")):
         if file.suffix not in _UNITS:
+            continue
+        if file.parent == providers / "portable" / "ops":
+            entry = assemble_providers._anchor(file)
+            names = re.findall(r'\binstall<infini::ops::contracts::(\w+),\s*Logic>', file.read_text())
+            if entry != ("portable_" + file.stem, "_SET") or len(names) != 1 or names[0] not in cpp:
+                raise ValueError(f"invalid portable implementation: {file}")
+            key = cpp[names[0]]
+            if catalog[key]["functional_name"] != file.stem:
+                raise ValueError(f"portable implementation does not match contract: {file}")
+            yield file.relative_to(ROOT).as_posix(), file.stem, "tree", "portable/ops", [("portable", key)]
             continue
         entry = assemble_providers._anchor(file)
         if entry is None:
@@ -413,26 +463,10 @@ def _inventory(catalog):
             if leaf not in catalog or (names and leaf not in names):
                 raise ValueError(f"implementation path does not match contract: {file}")
             basis = "tree"
-            if file in retained:
-                retained.remove(file)
-                tree = packages[package].read_text(encoding="utf8")
-                prefix, = re.findall(r"infiniops_add_implementation_tree\(\s*NAME\s+(\w+)", tree)
-                expected = prefix + "_" + file.parent.name
-                if entry != (None, "_PRIMARY"):
-                    raise ValueError(f"expected preserved package anchor {expected}: {file}")
-                anchor, basis = expected, "compat-tree"
+            if anchor is not None:
+                raise ValueError(f"expected automatic implementation class: {file}")
             routes = {(device, leaf)}
         else:
-            if entry == (None, "_SET"):
-                # The inventory has no configured targets. Only accept a
-                # single literal package name, never guess from a directory.
-                spec = packages.get(package)
-                text = spec.read_text(encoding="utf8") if spec else ""
-                names = re.findall(r"(?m)^\s*infiniops_add_provider_package\(\s*NAME\s+([A-Za-z]\w*)\s", text)
-                if len(names) != 1:
-                    raise ValueError(f"expected one literal package NAME: {file}")
-                anchor, = names
-                registration = anchor, True
             if not anchor:
                 raise ValueError(f"automatic provider outside implementation tree: {file}")
             basis = "registration"
@@ -442,8 +476,6 @@ def _inventory(catalog):
                 raise ValueError(f"cannot resolve registrations in {file}: {e}") from e
         yield (file.relative_to(ROOT).as_posix(), anchor or "automatic", basis,
                package.relative_to(providers).as_posix(), sorted(routes))
-    if retained:
-        raise ValueError(f"missing preserved implementations: {sorted(retained)}")
 
 
 def registrations(catalog, routes=None):
@@ -457,10 +489,17 @@ def check(output=None):
     paths = sorted((ROOT / "contracts").rglob("*.json"))
     catalog = {p.relative_to(ROOT / "contracts").with_suffix("").as_posix(): spec
                for p, spec in zip(paths, contracts.load_catalog(paths))}
+    for path, (name, spec) in zip(paths, catalog.items()):
+        declaration = contracts.read_json(path)
+        if not ("signature" in declaration or "elementwise" in declaration):
+            raise ValueError(f"public contracts require signature or elementwise: {name}")
+        if path.stem != spec["functional_name"] or re.search(r"_v[0-9]+$", path.stem):
+            raise ValueError(f"use the canonical functional name for the contract and suite: {name}")
     pairs = [ROOT / "suites" / (name + ".json") for name in catalog]
     if not catalog or set(pairs) != set((ROOT / "suites").rglob("*.json")):
         raise ValueError("expected one same-path suite per public contract")
     rows = []
+    normalized = {}
     for (name, spec), path in zip(catalog.items(), pairs):
         suite = suites.read_suite(path)
         key = contracts.contract_key(spec)
@@ -470,10 +509,22 @@ def check(output=None):
         if isinstance(rule, dict) and not (ROOT / "include" / rule["header"]).is_file():
             raise ValueError(f"missing public rule: {name}")
         generate_tuning_codec.generate(spec)
-        rows.append((key, name, ",".join(spec["dtypes"]), len(suite["cases"]) + len(suite.get("session_cases", [])),
-                     suite.get("external_driver", suite.get("component", {}).get("format", "flat"))))
+        if suite.get("component") != suites.PORTABLE_CASES:
+            raise ValueError(f"public suites must directly declare tensor_cases: {name}")
+        normalized[name] = {k: v for k, v in suite.items() if k not in ("oracle", "external_driver")}
+        rows.append((key, name, ",".join(spec["dtypes"]), len(suite["cases"]) + len(suite.get("session_cases", [])) + len(suite.get("shared_cases", [])),
+                     suite["component"]["format"]))
     with tempfile.TemporaryDirectory() as work:
         suites.generate(paths, pairs, None, runner_output_dir=Path(work))
+        # Revalidate the normalized data as a standalone suite. No external
+        # driver or CPU-only oracle may be needed to interpret a released case.
+        projections = []
+        for name, data in normalized.items():
+            projection = Path(work) / "normalized" / (name + ".json")
+            projection.parent.mkdir(parents=True, exist_ok=True)
+            projection.write_text(json.dumps(data, allow_nan=False))
+            projections.append(projection)
+        suites.generate(paths, projections, None, runner_output_dir=Path(work) / "canonical")
     routes = []
     sources = list(registrations(catalog, routes))
     missing = set(catalog) - {name for _, _, _, names in sources for name in names}
@@ -481,6 +532,10 @@ def check(output=None):
         raise ValueError(f"contracts without a registration source: {sorted(missing)}")
     if output:
         output.mkdir(exist_ok=True, parents=True)
+        for name, data in normalized.items():
+            path = output / "tensor_cases" / (name + ".json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
         with (output / "operators.tsv").open("w", newline="", encoding="utf8") as f:
             writer = csv.writer(f, delimiter="\t")
             writer.writerow(("key", "path", "dtype_domain", "cases", "fixture", "registration_sources"))

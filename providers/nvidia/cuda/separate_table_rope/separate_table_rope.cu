@@ -47,7 +47,11 @@ private:
   cuda_style::SeparateTableRopeSubmission<Backend> submission_;
 };
 
-void register_separate_table_rope(sdk::Registry &registry) {
+struct nvidia_cuda_separate_table_rope final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_separate_table_rope::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_SEPARATE_TABLE_ROPE_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.separate_table_rope.0:") + Contract::hash;
 #else
@@ -65,4 +69,4 @@ void register_separate_table_rope(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_separate_table_rope)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_separate_table_rope)

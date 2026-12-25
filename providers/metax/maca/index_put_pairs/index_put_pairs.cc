@@ -20,10 +20,14 @@ class Plan final:public sdk::Implementation<Contract>{public:bool capture_safe()
  check(mcFree(status));if(host)throw std::out_of_range("IndexPutPairs index is out of bounds");
  write_pairs<<<blocks,256,0,stream>>>(static_cast<std::uint32_t*>(const_cast<void*>(a.out.data())),static_cast<const std::int64_t*>(a.rows.data()),static_cast<const std::int64_t*>(a.columns.data()),static_cast<const std::uint32_t*>(a.values.data()),n,a.out.size(0),a.out.size(1));check(mcPeekAtLastError());
  }};
-void register_provider(sdk::Registry &registry){const auto id=std::string("metax.maca.index_put_pairs:")+Contract::hash;
+struct metax_maca_index_put_pairs final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_index_put_pairs::publish(sdk::Registry &registry) {const auto id=std::string("metax.maca.index_put_pairs:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){int current=-1;mcCtx_t active{};
  if(ctx.device.type()!=device || !a.out.IsContiguous() || !a.rows.IsContiguous() || !a.columns.IsContiguous() || !a.values.IsContiguous() || a.out.size(0)>std::numeric_limits<std::int64_t>::max() || a.out.size(1)>std::numeric_limits<std::int64_t>::max() || mcGetDevice(&current)!=mcSuccess || current!=ctx.device.index() || mcCtxGetCurrent(&active)!=mcSuccess || !active)return Support::No("MetaX IndexPutPairs requires contiguous tensors on the active context");
  if(ctx.stream){mcCtx_t owner{};if(mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream),&owner)!=mcSuccess || owner!=active)return Support::No("MetaX IndexPutPairs requires a stream on the active context");}return Support::Yes();},
  [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});registry.set_default<Contract>(device,id);}
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_index_put_pairs)

@@ -45,4 +45,9 @@ void register_softmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_softmax, register_softmax)
+struct hygon_pilot_softmax final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_softmax(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_softmax)

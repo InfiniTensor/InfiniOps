@@ -22,7 +22,8 @@ constexpr auto device = Device::Type::kAscend;
 class TakePlan final : public sdk::Implementation<Contract> {
 public:
   explicit TakePlan(const Contract::Args &args)
-      : input_(args.input), output_(args.out),
+      : input_({static_cast<int64_t>(args.input.numel())}, ascend::ToAclDtype(args.input.dtype()), nullptr),
+        output_({static_cast<int64_t>(args.out.numel())}, ascend::ToAclDtype(args.out.dtype()), nullptr),
         coordinates_({static_cast<int64_t>(args.index.numel()), 1}, ACL_INT64, nullptr) {}
 
   void execute(const Context &context, const Contract::Args &args,
@@ -68,14 +69,18 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   const bool supported_dtype = dtype == DataType::kInt32 || dtype == DataType::kInt64 ||
                                dtype == DataType::kFloat32;
   const auto limit = std::size_t(std::numeric_limits<int64_t>::max());
-  if (args.input.ndim() != 1 || args.index.ndim() != 1 || args.input.numel() > limit ||
+  if (args.input.numel() > limit ||
       args.index.numel() > limit || !args.input.IsContiguous() || !args.index.IsContiguous() ||
       !args.out.IsContiguous() || !supported_dtype)
-    return Support::No("Ascend Take requires contiguous INT32, INT64, or FP32 vectors");
+    return Support::No("Ascend Take requires contiguous INT32, INT64, or FP32 tensors");
   return Support::Yes();
 }
 
-void register_take(sdk::Registry &registry) {
+struct ascend_aclnn_take final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_take::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.take:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -85,4 +90,4 @@ void register_take(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_take)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_take)

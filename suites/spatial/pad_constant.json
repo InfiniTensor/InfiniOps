@@ -1,4 +1,16 @@
 {
+  "contract": "infini.pad_constant@1:Floating.NonnegativePads.out",
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
   "generator": "spatial",
-  "sha256": "958d8621610a023c2c39897e73e5100e8f7d66971d1ea57524f927a08b016bff"
+  "sha256": "d114986103d8495b34cb7b8d7082d98ad8ccbc22d782ef81578277bdab893584",
+  "session_cases": [
+    {"name": "storage_float64", "attributes": {"padding": [0, 0], "value": 3.0}, "input": {"values": {"count": 8, "fill": -97.0, "updates": [[0, -0.75], [1, 0.125], [2, -0.625], [3, 0.25], [4, -0.5], [5, 0.375]]}, "shape": [2, 3], "dtype": "float64"}, "out": {"values": {"count": 8, "fill": -11.0, "updates": [[6, -97.0], [7, -97.0]]}, "shape": [2, 3], "dtype": "float64", "expected": {"count": 8, "fill": -97.0, "updates": [[0, -0.75], [1, 0.125], [2, -0.625], [3, 0.25], [4, -0.5], [5, 0.375]]}, "atol": 2e-06}}
+  ]
 }

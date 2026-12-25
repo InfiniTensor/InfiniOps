@@ -157,7 +157,11 @@ class AddmmPlan final : public sdk::Implementation<Contract> {
   int owner_;
 };
 
-void register_addmm(sdk::Registry &registry) {
+struct hygon_dtk_addmm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_addmm::publish(sdk::Registry &registry) {
   registry.add<Contract>({"hygon.dtk.addmm.gemm_add.f32", Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
         return std::make_unique<AddmmPlan>(context, args, attrs);
@@ -166,4 +170,4 @@ void register_addmm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_addmm)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_addmm)

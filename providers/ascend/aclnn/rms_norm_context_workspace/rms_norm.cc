@@ -2,7 +2,11 @@
 
 namespace {
 using namespace rms_workspace;
-void register_provider(sdk::Registry &registry) {
+struct ascend_aclnn_rms_norm_context_workspace final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_rms_norm_context_workspace::publish(sdk::Registry &registry) {
   registry.add<Contract>({"ascend.aclnn.rms_norm.context_workspace.v1", Contract::hash,
     [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
       const auto dtype=args.input.dtype(), weight=args.weight.dtype();
@@ -17,4 +21,4 @@ void register_provider(sdk::Registry &registry) {
     },device});
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_rms_norm_context_workspace)

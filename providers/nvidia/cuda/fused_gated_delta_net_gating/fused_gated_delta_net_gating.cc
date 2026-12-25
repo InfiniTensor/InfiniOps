@@ -29,7 +29,11 @@ private:
   nvidia_delta_gating::Layout layout_;
 };
 
-void register_delta_gating(sdk::Registry &registry) {
+struct nvidia_cuda_fused_gated_delta_net_gating final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_fused_gated_delta_net_gating::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_DELTA_GATING_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.fused_gated_delta_net_gating.0:") + Contract::hash;
 #else
@@ -52,4 +56,4 @@ void register_delta_gating(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_delta_gating)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_fused_gated_delta_net_gating)

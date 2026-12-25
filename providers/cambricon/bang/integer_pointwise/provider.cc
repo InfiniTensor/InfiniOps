@@ -81,7 +81,11 @@ template <class Contract> void add(sdk::Registry &registry, const char *name) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_providers(sdk::Registry &registry) {
+struct cambricon_bang_integer_pointwise final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_integer_pointwise::publish(sdk::Registry &registry) {
   add<contracts::CompareInt64Scalar>(registry, "compare_int64_scalar");
   add<contracts::SubInt64Scalar>(registry, "sub_int64_scalar");
   add<contracts::SubInteger>(registry, "sub_integer");
@@ -92,4 +96,4 @@ void register_providers(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_providers)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_integer_pointwise)

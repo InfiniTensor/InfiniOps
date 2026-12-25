@@ -56,7 +56,11 @@ private:
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> scalar_;
 };
 
-void register_compare(sdk::Registry &registry) {
+struct ascend_aclnn_compare_int64_scalar final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_compare_int64_scalar::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.compare_int64_scalar:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -73,5 +77,4 @@ void register_compare(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_compare)
-
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_compare_int64_scalar)

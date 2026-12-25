@@ -39,7 +39,11 @@ private:
   float scale_;
 };
 
-void register_varlen(sdk::Registry &registry) {
+struct metax_maca_linked_varlen_attention final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_linked_varlen_attention::publish(sdk::Registry &registry) {
   const auto id = std::string("metax.flash_attention.linked.varlen:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash,
@@ -53,4 +57,4 @@ void register_varlen(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_maca_linked_varlen_attention, register_varlen)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_linked_varlen_attention)

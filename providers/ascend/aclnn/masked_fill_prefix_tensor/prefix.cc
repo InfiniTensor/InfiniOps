@@ -65,7 +65,11 @@ private:
   std::size_t bytes_;
 };
 
-void register_prefix(sdk::Registry &registry) {
+struct ascend_aclnn_masked_fill_prefix_tensor final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_masked_fill_prefix_tensor::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.masked_fill_prefix_tensor:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
@@ -85,4 +89,4 @@ void register_prefix(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_prefix)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_masked_fill_prefix_tensor)

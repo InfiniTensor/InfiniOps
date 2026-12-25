@@ -41,4 +41,9 @@ void register_triangular(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(hygon_pilot_triangular, register_triangular)
+struct hygon_pilot_triangular final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_triangular(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_pilot_triangular)

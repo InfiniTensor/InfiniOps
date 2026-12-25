@@ -22,11 +22,14 @@ class Plan final:public sdk::Implementation<Contract>{public:bool capture_safe()
   }catch(...){if(mcStreamSynchronize(stream)==mcSuccess)mcFree(status);throw;}
   check(mcFree(status));if(host)throw std::out_of_range("IndexPairs index is out of bounds");
  }};
-void register_provider(sdk::Registry &registry){const auto id=std::string("metax.maca.index_pairs:")+Contract::hash;
+struct metax_maca_index_pairs final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_index_pairs::publish(sdk::Registry &registry) {const auto id=std::string("metax.maca.index_pairs:")+Contract::hash;
  registry.add<Contract>({id,Contract::hash,[](const Context &ctx,const Contract::Args &a,const Contract::Attrs &){int current=-1;mcCtx_t active{};
  if(ctx.device.type()!=device || !a.input.IsContiguous() || !a.rows.IsContiguous() || !a.columns.IsContiguous() || !a.out.IsContiguous() || a.input.size(0)>std::numeric_limits<std::int64_t>::max() || a.input.size(1)>std::numeric_limits<std::int64_t>::max() || mcGetDevice(&current)!=mcSuccess || current!=ctx.device.index() || mcCtxGetCurrent(&active)!=mcSuccess || !active)return Support::No("MetaX IndexPairs requires contiguous tensors on the active context");
  if(ctx.stream){mcCtx_t owner{};if(mcStreamGetCtx(static_cast<mcStream_t>(ctx.stream),&owner)!=mcSuccess || owner!=active)return Support::No("MetaX IndexPairs requires a stream on the active context");}return Support::Yes();},
  [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});registry.set_default<Contract>(device,id);}
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
-
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_index_pairs)

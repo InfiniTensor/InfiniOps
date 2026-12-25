@@ -67,7 +67,7 @@ class DeviceCatalogTest(unittest.TestCase):
                 out = Path(d) / 'out'
                 out.mkdir(exist_ok=True)
                 gen.emit(parsed, 'spec.json', out)
-                text = (out / (spec['functional_name'] + '.h')).read_text(encoding='utf-8')
+                text = (out / (parsed['functional_name'] + '.h')).read_text(encoding='utf-8')
                 self.assertIn('Device::Type::' + catalog.cpp_enum(name), text)
             for domain in (['cuda'], ['bogus'], ['any', 'cpu']):
                 spec['devices'] = domain

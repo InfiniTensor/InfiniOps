@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <iostream>
 #include <map>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <set>
@@ -16,6 +17,21 @@ std::string quote(const std::string &value) {
   }
   return out + "\"";
 }
+// Type-correct, isolated storage for binding validation. No runtime or device
+// operations, even for contracts absent from the installed SDK.
+class MetadataSession final : public Session {
+  Device device_;
+public:
+  explicit MetadataSession(Device::Type type) : device_(type, 0) {}
+  Device device() const override { return device_; }
+  void *stream() const override { return nullptr; }
+  std::shared_ptr<void> allocate(std::size_t n) override {
+    return {::operator new(n), [](void *p) { ::operator delete(p); }};
+  }
+  void upload(void *d, const void *s, std::size_t n) override { std::memcpy(d, s, n); }
+  void download(void *, const void *, std::size_t) override { throw std::logic_error("metadata only"); }
+  void synchronize() override {}
+};
 std::string sdk_fingerprint() {
 #ifdef INFINIOPS_TEST_SDK_FINGERPRINT_FILE
   std::ifstream file(INFINIOPS_TEST_SDK_FINGERPRINT_FILE); std::ostringstream text; text << file.rdbuf();
@@ -30,9 +46,15 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
                     const sdk::Registry *local_registry) {
   try {
     RunnerOptions options;
+    bool keep_going = false, native_only = false, profile = false;
+    std::size_t failures = 0;
     bool include_registered = false, list_providers = false, dtype_coverage = false;
     for (int i = 1; i < argc; ++i) {
       std::string arg = argv[i];
+      if (arg == "--check-contracts") { options.contracts_only = true; continue; }
+      if (arg == "--profile-native") { profile = native_only = true; continue; }
+      if (arg == "--native-only") { native_only = true; continue; }
+      if (arg == "--keep-going") { keep_going = true; continue; }
       if (arg == "--dtype-coverage") { dtype_coverage = true; continue; }
       if (arg == "--list-providers") { list_providers = true; continue; }
       if (arg == "--include-registered") { include_registered = true; continue; }
@@ -57,6 +79,41 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
     const auto runner = std::find_if(runners.begin(), runners.end(), [&](const auto &r) { return r.device == options.device; });
     if (runner == runners.end()) throw std::runtime_error("runner_not_compiled: " + options.device);
     const auto &registry = local_registry ? *local_registry : sdk::global_registry();
+    if (profile && (list_providers || options.contracts_only))
+      throw std::invalid_argument("--profile-native requires test execution");
+    if (native_only) {
+      std::set<std::string> seen;
+      for (const auto &entry : cases) {
+        if (!entry.providers || !seen.insert(entry.contract_key).second) continue;
+        for (const auto &id : entry.providers(registry, runner->device_type))
+          if (id.rfind("portable.host.", 0) == 0)
+            throw std::runtime_error("native-only requires a build without host diagnostic providers");
+      }
+    }
+    if (options.contracts_only) {
+      if (list_providers || options.explicit_provider || dtype_coverage || !options.selected_cases.empty())
+        throw std::invalid_argument("--check-contracts runs the entire authored catalog");
+      MetadataSession binding(runner->device_type);
+      std::set<std::string> verified;
+      std::size_t positive = 0, negative = 0;
+      for (const auto &entry : cases) {
+        if (entry.dtype_probe) continue;
+        try {
+          if (!entry.invoke) throw std::runtime_error("no canonical tensor fixture");
+          entry.invoke(registry, binding, options);
+          throw std::runtime_error("missing contract validation");
+        } catch (const MetadataChecked &) {
+          if (!entry.rejection) { verified.insert(entry.contract_key); ++positive; }
+          ++negative;
+        } catch (const std::exception &error) {
+          ++failures;
+          std::cerr << "invalid_fixture " << entry.id << " " << error.what() << '\n';
+        }
+      }
+      std::cout << "CONTRACT_CHECK contracts=" << verified.size() << " positive=" << positive
+                << " negative=" << negative << " failures=" << failures << '\n';
+      return failures || verified.empty() ? 2 : 0;
+    }
     if (list_providers) {
       if (options.explicit_provider || !options.selected_cases.empty() || include_registered)
         throw std::runtime_error("usage: --list-providers is separate from test execution");
@@ -144,8 +201,8 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       const auto checked_before_case = executed + rejected;
       for (const auto &policy : policies) {
         const auto key = std::make_pair(entry.contract_key, policy);
-        // A named domain case must run, but may apply to only one of several
-        // providers. Only base cases certify coverage of the entire registry.
+        // Base cases require coverage of every named provider. A checked-in
+        // domain golden may certify a specialized implementation.
         const bool certify = !policy.empty() && required(entry) &&
                              (!entry.domain_case || options.explicit_provider);
         if (certify) coverage.try_emplace(key, false);
@@ -157,7 +214,28 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         invocation.functional_default = !local_registry && policy.empty();
         invocation.check_default_support = entry.domain_case;
         session->record_provider(entry.rejection ? policy : std::string{});
-        try { entry.invoke(registry, *session, invocation); session->finish(); }
+        std::string timing;
+        try {
+          entry.invoke(registry, *session, invocation);
+          session->finish();
+          if (profile && !policy.empty() && !entry.rejection) {
+            // Recreate storage and verify results for every sample, including
+            // in-place inputs, RNG state and accumulator storage.
+            invocation.explicit_provider = true;
+            timing = ",\"synchronized_call_us\":[";
+            for (int i = 0; i < 7; ++i) {
+              double elapsed = -1;
+              invocation.elapsed_us = &elapsed;
+              entry.invoke(registry, *session, invocation);
+              session->finish();
+              if (session->provider_id() != policy || elapsed < 0)
+                throw std::runtime_error("invalid timed provider invocation");
+              if (i) timing += ",";
+              timing += std::to_string(elapsed);
+            }
+            timing += "]";
+          }
+        }
         catch (const NotQualified &e) {
           session->finish();
           std::cout << "{\"status\":\"not_qualified\",\"case\":" << quote(entry.id)
@@ -168,14 +246,26 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         }
         catch (const std::exception &e) {
           try { session->finish(); } catch (...) { std::terminate(); }
-          throw std::runtime_error(entry.id + ": " + e.what());
+          if (!keep_going)
+            throw std::runtime_error(entry.id + ": " + e.what());
+          ++failures;
+          std::cout << "{\"status\":\"fail\",\"case\":" << quote(entry.id)
+                    << ",\"case_hash\":" << quote(entry.case_hash)
+                    << ",\"device\":" << quote(options.device)
+                    << ",\"device_index\":" << options.device_index
+                    << ",\"provider\":" << quote(policy)
+                    << ",\"entry\":" << quote(invocation.functional_default ? "functional_default" :
+                                           policy.empty() ? "local_default" : "provider")
+                    << ",\"reason\":" << quote(e.what())
+                    << ",\"build_expected_sdk\":" << sdk_fingerprint() << "}\n";
+          continue;
         }
         if (!entry.rejection && !policy.empty()) {
           if (session->provider_id() != policy)
             throw std::runtime_error("provider_mismatch: " + entry.id + " expected " + policy);
           // A speculative dtype must never rescue a provider which failed
           // qualification for every mandatory fixture.
-          if (certify) coverage.at(key) = true;
+          if (certify || (entry.domain_case && !entry.dtype_probe)) coverage[key] = true;
         }
         std::cout << "{\"status\":" << quote(entry.rejection ? "expected_rejection" : "pass")
                   << ",\"device\":" << quote(options.device)
@@ -183,7 +273,7 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
                   << ",\"case_hash\":" << quote(entry.case_hash) << ",\"provider\":" << quote(session->provider_id())
                   << ",\"entry\":" << quote(invocation.functional_default ? "functional_default" :
                                        policy.empty() ? "local_default" : "provider")
-                  << ",\"build_expected_sdk\":" << sdk_fingerprint() << ",\"qualification\":\"development\",\"runtime_identity\":\"unverified\"}\n";
+                  << timing << ",\"build_expected_sdk\":" << sdk_fingerprint() << ",\"qualification\":\"development\",\"runtime_identity\":\"unverified\"}\n";
         if (entry.rejection) ++rejected;
         else ++executed;
       }
@@ -201,6 +291,12 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       if (passed) continue;
       ++missing;
       std::cerr << "required_provider_not_executed: " << key.first << " " << key.second << '\n';
+    }
+    if (failures) {
+      std::cerr << "FAILED invocations=" << failures << " passed=" << executed
+                << " unsupported=" << unsupported << " unexecuted=" << unexecuted
+                << " missing_providers=" << missing << '\n';
+      return 2;
     }
     if (!executed) throw std::runtime_error("zero_execution: no supported case executed");
     if (unsupported || unexecuted || missing) {

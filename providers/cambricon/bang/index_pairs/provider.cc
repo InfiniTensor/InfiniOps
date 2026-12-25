@@ -74,10 +74,14 @@ template <bool Put> void add(sdk::Registry &registry, const char *name) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_pairs(sdk::Registry &registry) {
+struct cambricon_bang_index_pairs final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_index_pairs::publish(sdk::Registry &registry) {
   add<false>(registry, "index_pairs");
   add<true>(registry, "index_put_pairs");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_pairs)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_index_pairs)

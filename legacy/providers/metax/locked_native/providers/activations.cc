@@ -88,4 +88,9 @@ void register_activations(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_pilot_activations, register_activations)
+struct metax_pilot_activations final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_activations(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_pilot_activations)

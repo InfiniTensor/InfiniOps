@@ -1,6 +1,7 @@
 {
   "contract": "infini.gelu@1:Tensor.out",
-  "component": {"header": "infini/ops/testing/nvidia_unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_nvidia_unary_case", "device": "nvidia"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/nvidia_unary_suite.h", "fixture": "testing::UnaryCase", "runner": "testing::run_nvidia_unary_case", "device": "nvidia"},
   "cases": [
     {
       "name": "erf_with_strides",
@@ -14,5 +15,18 @@
       "out": {"values": [-37, -37, -37, -37, -37], "expected": [-0.045402306, 0, -37, 0.841191991, 1.954597694], "shape": [2, 2], "strides": [3, 1]},
       "attributes": {"tanh_approximation":true}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "signed_dense",
+      "input": {"shape": [4], "dtype": "float32", "values": [-2.0, 0.0, 1.0, 2.0]},
+      "out": {"shape": [4], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [-0.04550026389635842, 0.0, 0.8413447460685429, 1.9544997361036416], "atol": 1e-05},
+      "attributes": {}
+    }
+  ],
+  "session_cases": [
+    {"name": "storage_float64", "input": {"values": [-2.0, 0.0, 99.0, 1.0, 2.0], "shape": [2, 2], "strides": [3, 1], "dtype": "float64"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-0.045500264, 0.0, -37.0, 0.841344746, 1.954499736], "shape": [2, 2], "strides": [3, 1], "dtype": "float64"}, "attributes": {}},
+    {"name": "dtype_float32_to_float16_erf_with_strides", "input": {"values": [-2.0, 0.0, 99.0, 1.0, 2.0], "shape": [2, 2], "strides": [3, 1], "dtype": "float16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-0.045501708984375, 0.0, -37.0, 0.84130859375, 1.9541015625], "shape": [2, 2], "strides": [3, 1], "dtype": "float16"}, "attributes": {}},
+    {"name": "dtype_float32_to_bfloat16_erf_with_strides", "input": {"values": [-2.0, 0.0, 99.0, 1.0, 2.0], "shape": [2, 2], "strides": [3, 1], "dtype": "bfloat16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-0.04541015625, 0.0, -37.0, 0.83984375, 1.953125], "shape": [2, 2], "strides": [3, 1], "dtype": "bfloat16"}, "attributes": {}}
   ]
 }

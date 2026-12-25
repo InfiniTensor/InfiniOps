@@ -42,13 +42,18 @@ def generate(tools, declaration, suite, output, runner, device="nvidia", *, fixt
         if "generator" in data:
             raise ValueError("external suites must contain expanded cases")
     key = f"{spec['id']}@{spec['version']}:{spec['overload']}"
-    component = {**data["component"], "device": device, "runner": runner}
+    # The standalone oracle owns its specialized fixture. The portable
+    # suite itself always describes tensor storage, including in the SDK.
+    binding = data.get("oracle", data["component"])
+    if binding == {"format": "tensor_cases"}:
+        binding = dict(binding, header="infini/ops/testing/tensor_cases.h", fixture="testing::TensorCases")
+    component = {**binding, "device": device, "runner": runner}
     check_component(component)
     if data["contract"] != key or not data["cases"]:
         raise ValueError(f"Expected shared cases for {key}")
     render = emit_fixture_call if fixture_calls else emit_component_case
     lines = [render(spec, case, component) for case in data["cases"]]
-    output.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    output.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 if __name__ == "__main__":

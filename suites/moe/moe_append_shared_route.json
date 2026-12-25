@@ -1,6 +1,7 @@
 {
   "contract": "infini.moe_append_shared_route@1:Routes.Shared.out",
-  "component": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
+  "component": {"format": "tensor_cases"},
+  "oracle": {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases", "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"},
   "cases": [
     {
       "name": "append_sigmoid",
@@ -19,6 +20,17 @@
       "out_weights": {"shape": [1, 2], "dtype": "float32", "values": [-5, -5], "expected": [0.5, 0.75]},
       "out_ids": {"shape": [1, 2], "dtype": "int32", "values": [-5, -5], "expected": [2, 7]},
       "attributes": {"shared_expert": 7}
+    }
+  ],
+  "session_cases": [
+    {
+      "name": "negative_shared_logit_and_large_id",
+      "topk_weights": {"shape": [2, 1], "dtype": "float32", "values": [0.25, 0.75]},
+      "topk_ids": {"shape": [2, 1], "dtype": "int64", "values": [8589934593, 17179869187], "storage": "integer"},
+      "shared_weight": {"shape": [2], "dtype": "float16", "values": [-2, 1]},
+      "out_weights": {"shape": [2, 2], "dtype": "float32", "values": [-37, -37, -37, -37], "expected": [0.25, 0.11920292202211755, 0.75, 0.7310585786300049], "atol": 2e-06},
+      "out_ids": {"shape": [2, 2], "dtype": "int64", "values": [-37, -37, -37, -37], "expected": [8589934593, 8, 17179869187, 8], "storage": "integer"},
+      "attributes": {"shared_expert": -9}
     }
   ]
 }

@@ -86,7 +86,11 @@ class KvPlan final : public sdk::Implementation<Kv> {
   KvSubmission submission_;
 };
 
-void register_flash(sdk::Registry &registry) {
+struct nvidia_flashattention_attention final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_flashattention_attention::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
   register_varlen_backward(registry);
 #endif
@@ -112,4 +116,4 @@ void register_flash(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_flash)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_flashattention_attention)

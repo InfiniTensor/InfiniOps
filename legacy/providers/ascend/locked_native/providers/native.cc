@@ -52,4 +52,9 @@ void register_pilot(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(ascend_pilot, register_pilot)
+struct ascend_pilot final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_pilot(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_pilot)

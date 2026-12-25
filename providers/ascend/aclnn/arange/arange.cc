@@ -50,7 +50,11 @@ private:
   Scalar start_scalar_, end_scalar_, step_scalar_;
 };
 
-void register_arange(sdk::Registry &registry) {
+struct ascend_aclnn_arange final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_arange::publish(sdk::Registry &registry) {
   const std::string id = std::string("ascend.aclnn.arange:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash,
     [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -71,4 +75,4 @@ void register_arange(sdk::Registry &registry) {
   registry.set_default<Contract>(device, id);
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_arange)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_arange)

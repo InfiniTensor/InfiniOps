@@ -79,4 +79,9 @@ void register_composed(sdk::Registry &reg) {
       });
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(example_cuda_composed_rms, register_composed)
+struct example_cuda_composed_rms final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_composed(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, example_cuda_composed_rms)

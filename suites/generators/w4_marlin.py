@@ -131,21 +131,12 @@ def fixture(name, scheme, group, dtype, act=False, partial=False, bias=True, alp
     return parameter_case, repack_case, gemm_case
 
 
-def build_suites():
+def build_cases():
     cases = [fixture("awq_f16_group32", 0, 32, "float16"),
              fixture("gptq_bf16_group64_act_full", 1, 64, "bfloat16", act=True),
              fixture("awq_bf16_channelwise_no_bias", 0, -1, "bfloat16", bias=False, alpha=1),
              fixture("gptq_f16_partial_global_scales_padded_a", 1, 32, "float16", act=True, partial=True, padded=True),
              fixture("gptq_f16_group128_single", 1, 128, "float16", alpha=-.5),
              fixture("awq_bf16_group64", 0, 64, "bfloat16", alpha=1.25)]
-    names = [("w4_marlin_parameters", "Checkpoint.MarlinV1.out"), ("w4_marlin_repack", "Checkpoint.MarlinV1.out"),
-             ("w4_marlin_gemm", "MarlinV1.OptionalOperands.out")]
-    suites = {}
-    for i, (name, overload) in enumerate(names):
-        component = {"header": "infini/ops/testing/tensor_cases.h", "fixture": "testing::TensorCases",
-                     "runner": "testing::run_nvidia_tensor_cases", "device": "nvidia", "format": "tensor_cases"}
-        if i == 2:
-            component["context_setup"] = "testing::provide_nvidia_test_workspace"
-        suite = {"contract": "infini." + name + "@1:" + overload, "component": component, "cases": [case[i] for case in cases]}
-        suites[name] = suite
-    return suites
+    names = ("w4_marlin_parameters", "w4_marlin_repack", "w4_marlin_gemm")
+    return {name: [case[i] for case in cases] for i, name in enumerate(names)}

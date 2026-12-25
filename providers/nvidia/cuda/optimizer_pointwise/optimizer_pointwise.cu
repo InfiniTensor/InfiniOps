@@ -96,7 +96,11 @@ void add(sdk::Registry &r, const char *name, Eligible eligible_fn, Prepare prepa
   r.add<Contract>({id, Contract::hash, eligible_fn, prepare, device});
   r.set_default<Contract>(device, id);
 }
-void register_optimizer(sdk::Registry &r) {
+struct nvidia_cuda_optimizer_pointwise final {
+  static void publish(sdk::Registry &r);
+};
+
+void nvidia_cuda_optimizer_pointwise::publish(sdk::Registry &r) {
   auto no = [] { return Support::No("NVIDIA optimizer pointwise requires contiguous FP32 tensors on the active device"); };
   add<contracts::Sqrt>(r, "nvidia.cuda.sqrt",
       [=](const Context &c, const auto &a, const auto &) { return eligible(c, {&a.input, &a.out}) ? Support::Yes() : no(); },
@@ -112,4 +116,4 @@ void register_optimizer(sdk::Registry &r) {
       [](const Context &, const auto &, const auto &) { return std::make_unique<TernaryPlan<contracts::AddcdivScalar, Operation::Addcdiv>>(); });
 }
 } // namespace
-INFINIOPS_REGISTER_PACKAGE(register_optimizer)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_optimizer_pointwise)

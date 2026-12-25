@@ -185,7 +185,11 @@ class AddmmPlan final : public sdk::Implementation<Contract> {
   bool failed_ = false;
 };
 
-void register_addmm(sdk::Registry &registry) {
+struct ascend_aclnn_addmm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_addmm::publish(sdk::Registry &registry) {
   const std::string id = "ascend.aclnn.addmm.f32";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
@@ -195,4 +199,4 @@ void register_addmm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_addmm)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_addmm)

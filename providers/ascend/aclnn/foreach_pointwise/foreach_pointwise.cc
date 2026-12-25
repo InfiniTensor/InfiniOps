@@ -137,12 +137,14 @@ template<class Contract> class Plan final : public sdk::Implementation<Contract>
         if (c.bytes > std::numeric_limits<std::size_t>::max() - c.offset)
           throw std::overflow_error("Ascend foreach workspace overflow");
         workspace_ = c.offset + static_cast<std::size_t>(c.bytes);
+        if (workspace_ > std::numeric_limits<std::size_t>::max() - 511)
+          throw std::overflow_error("Ascend foreach alignment overflow");
       }
     } catch (...) { release(); throw; }
   }
   ~Plan() noexcept override { release(); }
   bool capture_safe() const override { return false; }
-  std::size_t workspace_size_in_bytes() const override { return workspace_; }
+  std::size_t workspace_size_in_bytes() const override { return workspace_ ? workspace_ + 511 : 0; }
   Support binding_support(const Context &ctx) const override {
     const auto active = Binding::current(ctx);
     if (worker_ != std::this_thread::get_id() || active.owner != binding_.owner ||
@@ -154,8 +156,12 @@ template<class Contract> class Plan final : public sdk::Implementation<Contract>
                const typename Contract::Attrs &) override {
     first_query.check();
     if (failed_) throw std::runtime_error("Ascend foreach Plan cannot be reused after failure");
-    const auto base = reinterpret_cast<std::uintptr_t>(ctx.workspace);
-    if (workspace_ && (!ctx.workspace || ctx.workspace_size_in_bytes < workspace_ || base % 512 ||
+    // RT allocations do not guarantee the vendor's 512-byte boundary.
+    // Account for padding in the plan so any valid workspace lease works.
+    const auto raw = reinterpret_cast<std::uintptr_t>(ctx.workspace);
+    const auto padding = (-raw) & std::uintptr_t{511};
+    const auto base = raw + padding;
+    if (workspace_ && (!ctx.workspace || ctx.workspace_size_in_bytes < workspace_ + padding || base < raw ||
                        workspace_ > std::numeric_limits<std::uintptr_t>::max() - base))
       throw std::invalid_argument("Ascend foreach requires sufficient aligned workspace");
     const auto check_tensor = [&](const Tensor &tensor) {
@@ -187,7 +193,7 @@ template<class Contract> class Plan final : public sdk::Implementation<Contract>
                   const_cast<void *>(args.third[i].data())), "bind foreach third");
           check(aclSetDynamicOutputTensorAddr(c.executor, 0, j, c.out, self), "bind foreach output");
         }
-        void *ws = c.bytes ? static_cast<std::byte *>(ctx.workspace) + c.offset : nullptr;
+        void *ws = c.bytes ? static_cast<std::byte *>(ctx.workspace) + padding + c.offset : nullptr;
         if constexpr (is_add) check(aclnnForeachAddListV2(ws, c.bytes, c.executor, binding_.stream), "submit foreach add");
 #ifdef INFINIOPS_ASCEND_FOREACH_OPTIMIZER
         else if constexpr (std::is_same_v<Contract, contracts::ForeachLerpScalar>)
@@ -272,7 +278,11 @@ template<class Contract> void add(sdk::Registry &registry, const char *id) {
     }, device});
   registry.set_default<Contract>(device, id);
 }
-void register_foreach(sdk::Registry &registry) {
+struct ascend_aclnn_foreach_pointwise final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_aclnn_foreach_pointwise::publish(sdk::Registry &registry) {
   add<contracts::ForeachAdd>(registry, "ascend.aclnn.foreach_add.v2.f32");
   add<contracts::ForeachMulScalar>(registry, "ascend.aclnn.foreach_mul_scalar.v2.f32");
 #ifdef INFINIOPS_ASCEND_FOREACH_OPTIMIZER
@@ -284,4 +294,4 @@ void register_foreach(sdk::Registry &registry) {
 
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_foreach)
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_aclnn_foreach_pointwise)

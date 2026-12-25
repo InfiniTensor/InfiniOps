@@ -86,9 +86,6 @@ if(NOT "${NINE_VARIANT_LOCK}" STREQUAL "")
     VERBATIM)
   add_dependencies(${_nv_target} infiniops_verify_nine_bundle)
 endif()
-foreach(_unit IN LISTS _nv_units)
-  infiniops_mark_implementation(${_nv_target} "${_unit}" normalization/rms_norm nvidia)
-endforeach()
 if(INFINIOPS_ENABLE_TUNING AND NINE_VARIANT_LOCK)
   # Review every image in this manifest before pinning it. Only an exact
   # offline decision can select a variant. Never advertise plan recycling.

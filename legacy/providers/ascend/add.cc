@@ -1,7 +1,7 @@
 #include <infini/ops/compat/generated.h>
 
 #include "../../../providers/ascend/aclnn/common/native_backend.h"
-#include "../../../providers/ascend/aclnn/add_v2/execution.h"
+#include "../../../providers/ascend/aclnn/add/execution.h"
 
 namespace infini::ops {
 
@@ -38,4 +38,9 @@ void register_add(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_add, register_add)
+struct pilot_ascend_add final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_add(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_add)

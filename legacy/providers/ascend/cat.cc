@@ -34,4 +34,9 @@ void register_cat(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_ascend_cat, register_cat)
+struct pilot_ascend_cat final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_cat(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_ascend_cat)

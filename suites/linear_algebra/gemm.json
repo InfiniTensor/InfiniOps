@@ -1,6 +1,7 @@
 {
   "contract": "infini.gemm@1:Matrix.Matrix.out",
-  "component": {
+  "component": {"format": "tensor_cases"},
+  "oracle": {
     "header": "infini/ops/testing/gemm_suite.h",
     "fixture": "testing::BinaryCase",
     "runner": "testing::run_gemm_case",
@@ -190,6 +191,7 @@
     }
   ],
   "session_cases": [
+    {"name": "storage_float64", "a": {"values": [1.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 2.0], "shape": [2, 2, 2], "dtype": "float64"}, "b": {"values": [1.0, 2.0, 3.0, 4.0], "shape": [2, 2], "dtype": "float64"}, "y": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [1.0, 2.0, 3.0, 4.0, 2.0, 4.0, 6.0, 8.0], "shape": [2, 2, 2], "dtype": "float64"}, "attributes": {}},
     {
       "name": "fp16_disallow",
       "a": {

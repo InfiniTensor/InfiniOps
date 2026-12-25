@@ -189,7 +189,11 @@ class BatchNormBackwardPlan final : public sdk::Implementation<Contract> {
   bool writes_;
 };
 
-void register_batch_norm_backward(sdk::Registry &registry) {
+struct nvidia_cuda_batch_norm_backward final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_batch_norm_backward::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cuda.batch_norm_backward";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -199,4 +203,4 @@ void register_batch_norm_backward(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_batch_norm_backward)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_batch_norm_backward)

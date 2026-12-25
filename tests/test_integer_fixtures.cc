@@ -30,7 +30,7 @@ template <class Int> void roundtrip(DataType dtype) {
   try {
     run_cpu_tensor_cases({entry}, [](const auto &) {});
   } catch (const std::runtime_error &e) {
-    if (std::string(e.what()) == "independent tensor-case golden mismatch")
+    if (std::string(e.what()) == "independent tensor-case golden mismatch at element 1")
       return;
     throw;
   }

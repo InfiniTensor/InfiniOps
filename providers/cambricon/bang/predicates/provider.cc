@@ -78,10 +78,14 @@ template<class C> void add(sdk::Registry &r, const char *name) {
       }, device});
   r.set_default<C>(device, id);
 }
-void register_provider(sdk::Registry &r) {
+struct cambricon_bang_predicates final {
+  static void publish(sdk::Registry &r);
+};
+
+void cambricon_bang_predicates::publish(sdk::Registry &r) {
   add<BoolAnd>(r, "bool_and");
   add<LessEqualInt64>(r, "less_equal_int64");
   add<WhereTensor>(r, "where_tensor");
 }
 }
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_predicates)

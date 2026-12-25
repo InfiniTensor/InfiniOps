@@ -57,7 +57,11 @@ class Plan final:public sdk::Implementation<Contract>{
  }
  private:std::size_t width_,rows_;DataType dtype_;
 };
-void reg(sdk::Registry&r){const auto id=std::string("hygon.dtk.softmax_backward:")+Contract::hash;
+struct hygon_dtk_softmax_backward final {
+  static void publish(sdk::Registry&r);
+};
+
+void hygon_dtk_softmax_backward::publish(sdk::Registry&r) {const auto id=std::string("hygon.dtk.softmax_backward:")+Contract::hash;
  r.add<Contract>({id,Contract::hash,supports,[](const Context&,const Contract::Args&a,const Contract::Attrs&){return std::make_unique<Plan>(a);},device});r.set_default<Contract>(device,id);}
 }
-INFINIOPS_REGISTER_PACKAGE(reg)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_softmax_backward)

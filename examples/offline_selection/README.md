@@ -13,7 +13,7 @@ sdk="$PWD/sdk-selection"
 cmake -S . -B build-selection -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$RT" -DCMAKE_INSTALL_PREFIX="$sdk" -DCMAKE_INSTALL_LIBDIR=lib \
   -DCMAKE_CUDA_ARCHITECTURES=80 -DBUILD_TESTING=OFF -DINFINIOPS_ENABLE_LEGACY=ON \
-  '-DINFINIOPS_PLATFORM_PACKAGES=nvidia/cuda/rms_norm;nvidia/cuda/fused_add_rms_norm;nvidia/cuda/recurrent_gated_delta_rule;nvidia/cuda/add_v2' \
+  '-DINFINIOPS_PLATFORM_PACKAGES=nvidia/cuda/rms_norm;nvidia/cuda/fused_add_rms_norm;nvidia/cuda/recurrent_gated_delta_rule;nvidia/cuda/add' \
   "-DINFINIOPS_PACKAGE_PATHS=$src/examples/external_triton_rms;$src/examples/external_ninetoothed_rms;$src/examples/offline_selection/profile" \
   -DTRITON_AOT_PYTHON="$PY" -DNINE_AOT_PYTHON="$PY" -DNINE_AOT_RESIDUAL=ON '-DNINE_AOT_WIDTHS=1024;4096'
 cmake --build build-selection -j6

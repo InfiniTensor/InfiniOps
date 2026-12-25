@@ -36,4 +36,9 @@ void register_topk_softmax(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(metax_pilot_topk_softmax, register_topk_softmax)
+struct metax_pilot_topk_softmax final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_topk_softmax(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, metax_pilot_topk_softmax)

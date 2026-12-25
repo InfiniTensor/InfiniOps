@@ -40,4 +40,9 @@ void register_cache(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_reshape_and_cache_flash, register_cache)
+struct pilot_cambricon_reshape_and_cache_flash final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_cache(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_reshape_and_cache_flash)

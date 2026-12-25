@@ -24,7 +24,11 @@ private:
   nvidia_layer_norm::Submission submission_;
 };
 
-void register_layer_norm(sdk::Registry &registry) {
+struct nvidia_cuda_layer_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void nvidia_cuda_layer_norm::publish(sdk::Registry &registry) {
 #ifdef INFINIOPS_NVIDIA_LAYER_NORM_FROZEN_PROFILE
   const auto id = std::string("lm.native.nvidia.layer_norm.0:") + Contract::hash;
 #else
@@ -52,4 +56,4 @@ void register_layer_norm(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_layer_norm)
+INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_layer_norm)

@@ -76,7 +76,11 @@ private:
   cambricon::RmsNormSubmission<true> submission_;
 };
 
-void register_rms(sdk::Registry &registry) {
+struct cambricon_bang_rms_norm final {
+  static void publish(sdk::Registry &registry);
+};
+
+void cambricon_bang_rms_norm::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.rms_norm.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
@@ -87,4 +91,4 @@ void register_rms(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_rms)
+INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_rms_norm)

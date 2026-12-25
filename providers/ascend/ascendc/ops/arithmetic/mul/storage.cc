@@ -1,0 +1,37 @@
+#ifdef INFINIOPS_ASCEND_KERNEL
+extern "C" __global__ __aicore__ void infini_storage_mul(
+    GM_ADDR x, GM_ADDR other, GM_ADDR y, int64_t count, int64_t nx, int64_t ny, int bytes, int fp64) {
+  using namespace infini_vector;
+  // Unsigned arithmetic computes all representable signed/unsigned results
+  // exactly modulo the element width, without C++ signed overflow.
+  for (int64_t i = 0; i < count; ++i) {
+    uint64_t left = load_word(x, nx == 1 ? 0 : i, bytes);
+    uint64_t right = load_word(other, ny == 1 ? 0 : i, bytes);
+    store_word(y, i, bytes, fp64 ? f64::mul(left, right) : left * right);
+  }
+}
+#else
+#include "../../launch.h"
+#include <infini/ops/contracts/mul.h>
+#include "aclrtlaunch_infini_storage_mul.h"
+
+namespace {
+using namespace infini::ops;
+using namespace infini::ops::ascend::vector;
+struct Native final : sdk::Implementation<contracts::Mul> {
+  static Support supports(const Context &c, const Args &a, const Attrs &v) {
+    return active(c) && (raw_storage(a.out) && all_dense({&a.input, &a.other, &a.out}) &&
+                        (a.input.numel() == 1 || a.input.numel() == a.out.numel()) &&
+                        (a.other.numel() == 1 || a.other.numel() == a.out.numel()))
+        ? Support::Yes() : Support::No("AscendC Mul requires a supported Ascend910B2C binding");
+  }
+  void execute(const Context &c, const Args &a, const Attrs &v) override {
+    check(aclrtlaunch_infini_storage_mul(1, static_cast<aclrtStream>(c.stream),
+        ptr(a.input), ptr(a.other), ptr(a.out), a.out.numel(), a.input.numel(), a.other.numel(),
+        a.out.element_size(), wide(a.out)));
+  }
+};
+} // namespace
+
+#endif
+INFINIOPS_IMPLEMENTATION(DOMAIN, Native)

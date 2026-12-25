@@ -180,7 +180,7 @@ Add 声明和用例。公共声明和用例随所选契约安装，执行器由�
 C ABI 调用使用同一源码包与类型化注册机制，C 头和 ABI 留在包内。
 平台间共用的算法或模板放入显式私有目标，分别通过各平台编译器和实机验证。
 国产 provider 按同样方式从平台目录或已选的试验包进入配方。逐个平台对照
-拆分前后的编译闭包、设备域和旧入口。`providers/metax/extensions/` 下九个扩展包沿用 LM
+拆分前后的编译闭包、设备域和旧入口。`legacy/providers/metax/extensions/` 下九个扩展包沿用 LM
 兼容配方。迁移顺序是先分离平台的
 工具链及库目标，再分离现代实现与旧 slot 注册。每批同时构建现代独立包和原兼容
 配方，并验证各自的公开能力。仍被跨后端使用的原生源码先核对实际依赖，再抽取公共目标。
@@ -254,7 +254,7 @@ false。复用和列表销毁规则参考 [CANN 张量列表接口](https://www.
 独立安装和双接口安装均通过 FP32、FP16、BF16 实机验证。FP32 复用了 NVIDIA 的
 共享用例，覆盖带步长的广播、标量、空输出和地址重绑。设备图资格为 false。
 
-昇腾 `aclnn/add_v2/` 可以单独选装。现代 Plan 和旧 slot 0 复用 Add 的标量、
+昇腾 `aclnn/add/` 可以单独选装。现代 Plan 和旧 slot 0 复用 Add 的标量、
 张量描述符和提交逻辑。现代 Plan 从元数据准备可重复执行器，在原 stream 上绑定
 当前地址并提交，由 Plan 负责执行器清理。旧适配器沿用固定版的两个重载和提交路径。
 调用方需提供属于当前 CANN context 的流，并使 context 和流保持有效。现代 Plan
@@ -329,7 +329,7 @@ Attention 兼容配方选择共享掩码时加入。纯现代构建能够物理�
 海光 RMSNorm 也可通过 `hygon/dtk/rms_norm` 显式选装。现代 Plan 使用固定
 设备内核与共用提交组件，保留此前已登记的 FP32、输出不重叠及发射范围限制。
 两条旧重载保留原对象执行路径和 slot 0，绑定在 `legacy/providers/hygon/`。
-海光 Add 可显式选装 `hygon/dtk/add_v2`，复用 CUDA 风格的广播元数据和
+海光 Add 可显式选装 `hygon/dtk/add`，复用 CUDA 风格的广播元数据和
 冻结内核。既有兼容配方的 Add slot 0 保留其原始实现与重载。现代 Plan 使用同一
 设备内核，继续核对 FP32、输出别名和设备发射范围。
 
@@ -360,7 +360,7 @@ CPU 融合 SiLU 由 `cpu/native/silu_and_mul` 独立选装。兼容配方由
 同时启用 CPU 和 NVIDIA 路由。该选项默认关闭。单独验证某项迁移时使用
 相应的 `INFINIOPS_LM_DIRECT_*` 选项。
 
-CPU Add 的独立包为 `cpu/native/add_v2`。它与 CPU Mul 共用私有
+CPU Add 的独立包为 `cpu/native/add`。它与 CPU Mul 共用私有
 广播布局准备，现代和兼容入口共用 Add 提交。固定配方的旧 slot 0
 兼容适配位于 `legacy/providers/cpu/`，保留两个重载的执行语义。
 共享验收消费端支持用 `INFINIOPS_VALIDATION_SUITE_DIR` 为多个已安装
@@ -392,7 +392,7 @@ GEMM 以原 CPU FP32 累加语义执行，保持其旧参数协议。SeparateTab
 两个入口共用计算并保留原位输出及部分重叠规则。作为固定 LM 配方的独立
 验证选项，`INFINIOPS_LM_DIRECT_CPU_ROW_L2` 保留原现代实现 ID 和旧 slot 0。
 
-`nvidia/cuda/add_v2` 以冻结 CUDA 内核独立选装。`INFINIOPS_LM_DIRECT_NVIDIA_ADD`
+`nvidia/cuda/add` 以冻结 CUDA 内核独立选装。`INFINIOPS_LM_DIRECT_NVIDIA_ADD`
 启用同一提交代码的旧双重载适配，适配器位于 `legacy/providers/nvidia/`。
 广播和 stride 元数据在准备时上传，执行从 Context 取 stream，旧入口继续遵循
 既有 Handle 协议。现代 NVIDIA 实现明确要求输出独立于输入存储。

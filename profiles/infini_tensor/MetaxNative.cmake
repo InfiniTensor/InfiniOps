@@ -1,5 +1,5 @@
 list(APPEND _profile_platform_packages
-  cpu/native/add_v2 cpu/native/mul cpu/native/rms_norm)
+  cpu/native/add cpu/native/mul cpu/native/rms_norm)
 include("${PROJECT_SOURCE_DIR}/legacy/infini_tensor/NativeCpu.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/MetaxNativeProviders.cmake")
 

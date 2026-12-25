@@ -1,4 +1,13 @@
 {
+  "contract": "infini.reshape_and_cache_flash@1:Tokens.Slots.InplaceCache",
+  "component": {"format": "tensor_cases"},
+  "oracle": {
+    "header": "infini/ops/testing/tensor_cases.h",
+    "fixture": "testing::TensorCases",
+    "runner": "testing::run_nvidia_tensor_cases",
+    "device": "nvidia",
+    "format": "tensor_cases"
+  },
   "generator": "attention",
-  "sha256": "83e183851bdeb76b3017c103cda16443c9ef8dfe6a838be94b5f26c1487df520"
+  "sha256": "38d060743b3bfa7ebec74feefb6d08af0a0756e1d0be28663ca033117367eea5"
 }

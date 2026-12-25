@@ -49,10 +49,14 @@ void register_mask(sdk::Registry &registry, const char *id) {
   registry.set_default<Contract>(device, id);
 }
 
-void register_masks(sdk::Registry &registry) {
+struct metax_maca_triangular final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_triangular::publish(sdk::Registry &registry) {
   register_mask<contracts::Triu, true>(registry, "metax.maca.triu");
   register_mask<contracts::Tril, false>(registry, "metax.maca.tril");
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_masks)
+INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_triangular)

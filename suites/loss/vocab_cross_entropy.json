@@ -1,5 +1,6 @@
 {
   "contract": "infini.vocab_cross_entropy@1:Matrix.Int64Targets.out",
+  "component": {"format": "tensor_cases"},
   "external_driver": "cuda_style.tensor",
   "cases": [
     {
@@ -11,5 +12,9 @@
       "inverse_sum": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.5]},
       "attributes": {}
     }
+  ],
+  "session_cases": [
+    {"name": "dtype_float32_to_float16_two_equal_logits_", "logits": {"shape": [1, 2], "dtype": "float16", "values": [3.0, 3.0]}, "targets": {"shape": [1], "dtype": "int64", "values": [1]}, "loss": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.69314718], "atol": 1e-06}, "row_max": {"shape": [1], "dtype": "float32", "values": [0], "expected": [3]}, "inverse_sum": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.5]}, "attributes": {}},
+    {"name": "dtype_float32_to_bfloat16_two_equal_logits_", "logits": {"shape": [1, 2], "dtype": "bfloat16", "values": [3.0, 3.0]}, "targets": {"shape": [1], "dtype": "int64", "values": [1]}, "loss": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.69314718], "atol": 1e-06}, "row_max": {"shape": [1], "dtype": "float32", "values": [0], "expected": [3]}, "inverse_sum": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.5]}, "attributes": {}}
   ]
 }

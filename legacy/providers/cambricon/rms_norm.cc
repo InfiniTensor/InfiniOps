@@ -40,4 +40,9 @@ void register_pilot(sdk::Registry &registry) {
       registry, "RmsNorm", "pilot.cambricon.rms_norm.0", device, 0);
 }
 } // namespace
-INFINIOPS_REGISTER_PROVIDER_SET(pilot_cambricon_rms, register_pilot)
+struct pilot_cambricon_rms final {
+  static void publish(::infini::ops::sdk::Registry &registry) {
+    register_pilot(registry);
+  }
+};
+INFINIOPS_IMPLEMENTATION(GROUP, pilot_cambricon_rms)

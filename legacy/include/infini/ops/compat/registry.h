@@ -35,35 +35,25 @@ class LegacyRegistry {
 
   using Registry = sdk::Registry;
   using ProviderBase = sdk::ProviderBase;
-  using FixedProvider = sdk::detail::FixedProviderReference;
+  using ProviderRef = Registry::ProviderRef;
   using LegacySelectionError = sdk::LegacySelectionError;
-  template <class Contract> using ProviderHolder = sdk::ProviderHolder<Contract>;
   template <class Contract> using Plan = sdk::Plan<Contract>;
   struct Binding {
-    explicit Binding(std::shared_ptr<const ProviderBase> provider)
-        : provider(std::move(provider)) {}
-
-    std::shared_ptr<const ProviderBase> provider;
     std::shared_ptr<const void> factory;
     bool pinned_configuration = false;
-    std::once_flag retain_fixed_owner;
   };
   struct Route {
-    // A dynamic binding owns the provider. A fixed description refers to the
-    // Registry's lazily published instance of the same typed provider.
-    const ProviderBase *provider;
+    ProviderRef provider;
     std::shared_ptr<Binding> binding;
-    FixedProvider fixed;
   };
   struct RouteLocation {
     const Route *dynamic = nullptr;
     const fixed_routes::Route *constant = nullptr;
   };
   struct SelectedRoute {
-    const ProviderBase *provider = nullptr;
-    FixedProvider fixed;
+    ProviderRef provider;
     const std::shared_ptr<Binding> *binding = nullptr;
-    explicit operator bool() const { return provider != nullptr; }
+    explicit operator bool() const { return bool(provider); }
   };
 
 public:
@@ -72,9 +62,8 @@ public:
   template <class Contract>
   static std::string typed_default(Device::Type device) {
     const auto &registry = sdk::global_registry();
-    registry.require_frozen();
     try {
-      return registry.select<Contract>(Context(Device(device, 0)), {})->value.id;
+      return registry.default_id<Contract>(device);
     } catch (const std::invalid_argument &) {
       return {};
     }
@@ -106,22 +95,21 @@ private:
   template <std::size_t Size>
   static void attach_fixed_catalog(Registry &registry,
                                    const fixed_routes::Catalog<Size> &catalog) {
-    registry.require_mutable();
-    auto *profile = static_cast<Routes *>(registry.profile_.get());
+    auto *profile = registry.edit_profile<Routes>();
     const auto view = catalog.view();
     const auto all = view.all();
     std::vector<Binding *> pinned;
     for (auto route = all.begin; route != all.end; ++route) {
       if (route->op.empty() || route->slot == static_cast<std::size_t>(-1))
         throw std::invalid_argument("incomplete fixed legacy route descriptor");
-      const auto provider = registry.fixed_catalogs_.find_id(route->provider);
-      if (!provider || provider->contract_key != route->contract)
+      const auto provider = registry.registration(route->provider);
+      if (!provider.fixed() || !provider.matches(registry, route->contract))
         throw std::invalid_argument("legacy route has no matching typed provider");
       if ((route != all.begin && route->key() == (route - 1)->key()) ||
           (profile && profile->contains(route->contract, route->device, route->slot)))
         throw std::invalid_argument("duplicate legacy device/slot route");
       if (profile) {
-        const auto binding = profile->by_provider.find(provider.descriptor);
+        const auto binding = profile->by_provider.find(provider.identity());
         if (binding != profile->by_provider.end())
           pinned.push_back(binding->second.get());
       }
@@ -132,7 +120,7 @@ private:
       auto owned = std::make_unique<Routes>();
       owned->fixed_catalogs.push_back(view);
       profile = owned.get();
-      registry.profile_ = std::move(owned);
+      registry.install_profile(std::move(owned));
     } else {
       profile->fixed_catalogs.push_back(view);
     }
@@ -146,40 +134,24 @@ private:
                              bool pinned_configuration,
                              const std::type_info *factory_contract,
                              std::shared_ptr<const void> factory) {
-    registry.require_mutable();
-    const auto found = registry.providers_.find(provider);
-    const auto fixed = found == registry.providers_.end()
-                           ? registry.fixed_catalogs_.find_id(provider)
-                           : FixedProvider{};
-    const auto *dynamic = found == registry.providers_.end() ? nullptr : found->second.get();
-    if (fixed ? fixed->contract_key != contract
-              : (!dynamic || dynamic->contract_key() != contract))
-      throw std::invalid_argument(
-          "legacy route has no matching typed provider");
-    if (factory_contract &&
-        (fixed ? fixed->contract_type() : dynamic->contract_type()) !=
-            std::type_index(*factory_contract))
-      throw std::invalid_argument(
-          "legacy object factory belongs to another contract");
-    if (!registry.profile_)
-      registry.profile_ = std::make_unique<Routes>();
-    auto &profile = *static_cast<Routes *>(registry.profile_.get());
+    auto *current = registry.edit_profile<Routes>();
+    const auto registration = registry.registration(provider);
+    if (!registration || !registration.matches(registry, contract))
+      throw std::invalid_argument("legacy route has no matching typed provider");
+    if (factory_contract && !registration.matches(registry, contract, factory_contract))
+      throw std::invalid_argument("legacy object factory belongs to another contract");
+    auto &profile = current ? *current : registry.install_profile(std::make_unique<Routes>());
     if (profile.contains(contract, device, slot))
       throw std::invalid_argument("duplicate legacy device/slot route");
     auto &routes = profile.by_contract[contract];
     const auto key = std::make_pair(device, slot);
-    const void *identity = fixed ? static_cast<const void *>(fixed.descriptor)
-                                 : static_cast<const void *>(dynamic);
-    auto owner = profile.by_provider.find(identity);
-    if (owner == profile.by_provider.end()) {
-      auto allocated = std::make_shared<Binding>(
-          fixed ? std::shared_ptr<const ProviderBase>{} : found->second);
-      owner = profile.by_provider.emplace_hint(owner, identity, std::move(allocated));
-    }
+    auto owner = profile.by_provider.find(registration.identity());
+    if (owner == profile.by_provider.end())
+      owner = profile.by_provider.emplace_hint(owner, registration.identity(), std::make_shared<Binding>());
     auto &binding = owner->second;
     if (factory && binding->factory)
       throw std::invalid_argument("duplicate legacy object factory for provider");
-    routes.emplace(key, Route{dynamic, binding, fixed});
+    routes.emplace(key, Route{registration, binding});
     profile.by_operator[op][device].push_back(slot);
     // Multiple slots for one provider share the last registered qualification.
     binding->pinned_configuration = pinned_configuration;
@@ -191,7 +163,6 @@ public:
   template <class Contract>
   static bool has_route(const Registry &registry, Device::Type device,
                         std::size_t slot) {
-    registry.require_frozen();
     return legacy_view<Contract>(registry).visit(
         device, slot, [](RouteLocation) { return true; });
   }
@@ -199,15 +170,14 @@ public:
   static bool configuration_qualified(const Registry &registry,
                                       Device::Type device,
                                       std::size_t slot) {
-    registry.require_frozen();
     bool any = false;
     const auto disqualified = legacy_view<Contract>(registry).visit(
         device, slot, [&](RouteLocation route) {
       any = true;
       if (route.dynamic)
         return !route.dynamic->binding->pinned_configuration;
-      const auto fixed = registry.fixed_catalogs_.find_id(route.constant->provider);
-      const auto *binding = binding_overlay(registry, fixed.descriptor);
+      const auto fixed = registry.registration(route.constant->provider);
+      const auto *binding = binding_overlay(registry, fixed.identity());
       return binding && !(*binding)->pinned_configuration;
     });
     return any && !disqualified;
@@ -215,8 +185,7 @@ public:
   static std::vector<std::size_t> indices(const Registry &registry,
                                           const std::string &op,
                                           Device::Type device) {
-    registry.require_frozen();
-    const auto *profile = static_cast<const Routes *>(registry.profile_.get());
+    const auto *profile = registry.profile<Routes>();
     if (!profile)
       return {};
     std::vector<std::size_t> result;
@@ -239,7 +208,6 @@ public:
   template <class Contract>
   static bool slot_active(const Registry &registry, Device::Type device,
                           std::size_t slot) {
-    registry.require_frozen();
     return legacy_view<Contract>(registry).slot_active(device, slot);
   }
   template <class Contract>
@@ -249,7 +217,7 @@ public:
     const auto selected =
         select_legacy_provider<Contract>(registry, context, args, attrs, slot);
     // The selector already checked the holder's exact contract type.
-    return Policy{static_cast<const ProviderHolder<Contract> *>(selected.provider)->value.id};
+    return Policy{selected.provider.template typed<Contract>(registry).value.id};
   }
   // Reuse the result of this one synchronous supports/selection pass. Never
   // retain an automatic winner or a capability result across public queries.
@@ -279,131 +247,86 @@ public:
   }
 
 private:
-  template <class Contract>
-  struct PreparedRoute {
-    std::shared_ptr<const ProviderHolder<Contract>> provider;
-    const void *factory;
-    bool pinned;
-  };
   static const std::shared_ptr<Binding> *binding_overlay(
-      const Registry &registry, const sdk::detail::FixedProviderDescriptor *fixed) {
-    const auto *profile = static_cast<const Routes *>(registry.profile_.get());
+      const Registry &registry, const void *fixed) {
+    const auto *profile = registry.profile<Routes>();
     const auto found = profile->by_provider.find(fixed);
     return found == profile->by_provider.end() ? nullptr : &found->second;
   }
-  template <class Contract>
-  static SelectedRoute resolve_provider(const Registry &registry,
-                                        RouteLocation route) {
-    if (route.dynamic && !route.dynamic->fixed)
-      return {route.dynamic->provider, {}, &route.dynamic->binding};
-    const auto fixed = route.dynamic ? route.dynamic->fixed
-                                     : registry.fixed_catalogs_.find_id(route.constant->provider);
-    if (fixed->contract_type() != std::type_index(typeid(Contract)))
-      throw std::invalid_argument("provider belongs to another contract");
-    return {fixed.get().get(), fixed,
-            route.dynamic ? &route.dynamic->binding : binding_overlay(registry, fixed.descriptor)};
+  static SelectedRoute resolve_provider(const Registry &registry, RouteLocation route) {
+    if (route.dynamic)
+      return {route.dynamic->provider, &route.dynamic->binding};
+    auto provider = registry.registration(route.constant->provider);
+    return {provider, binding_overlay(registry, provider.identity())};
   }
-  template <class Contract>
-  static std::shared_ptr<const ProviderHolder<Contract>>
-  retain_provider(const SelectedRoute &route) {
-    const auto *typed = static_cast<const ProviderHolder<Contract> *>(route.provider);
-    if (!route.fixed)
-      return {*route.binding, typed};
-    const auto &provider = route.fixed.get();
-    if (!route.binding)
-      return {provider, typed};
-    // The provider is fully constructed before entering this once section.
-    // The assignment cannot throw. The alias keeps the binding, optional
-    // factory and typed holder alive, just as a dynamic route does.
-    std::call_once((*route.binding)->retain_fixed_owner, [&]() noexcept {
-      (*route.binding)->provider = provider;
-    });
-    return {*route.binding, typed};
-  }
-  template <class Contract>
-  static PreparedRoute<Contract> select_and_validate_legacy(
-      const Registry &registry, const Context &context,
-      const typename Contract::Args &args,
-      const typename Contract::Attrs &attrs, std::size_t slot) {
+
+  template <class Contract, class Finish>
+  static auto prepare_route(const Registry &registry, const Context &context,
+                            const typename Contract::Args &args,
+                            const typename Contract::Attrs &attrs, std::size_t slot,
+                            bool borrowed, Finish finish) {
     SelectedRoute route;
-    try {
-      route = select_legacy_provider<Contract>(registry, context, args, attrs, slot);
-    } catch (const LegacySelectionError &error) {
-      throw std::invalid_argument(error.what());
-    }
-    // A prepared object can outlive Registry. Alias the binding so both the
-    // provider and any resources captured by the old factory remain alive.
-    const auto *binding = route.binding ? route.binding->get() : nullptr;
-    PreparedRoute<Contract> selected{
-        retain_provider<Contract>(route),
-        binding ? binding->factory.get() : nullptr,
-        binding ? binding->pinned_configuration : true};
-    // Keep the original legacy ordering: selection/support first, structural
-    // validation next, constructor last. Constructor/validation exceptions are
-    // outside the selection-only normalization above, and are never retried.
-    const auto valid = Contract::validate(context, args, attrs, false);
-    if (!valid)
-      throw std::invalid_argument(valid.reason);
-    return selected;
+    return registry.prepare_from_profile<Contract>(context, args, attrs,
+        [&](auto supports) {
+          try {
+            route = select_legacy_provider<Contract>(registry, context, args, attrs, slot, supports);
+          } catch (const LegacySelectionError &error) {
+            throw std::invalid_argument(error.what());
+          }
+          return route.binding ? (*route.binding)->factory : std::shared_ptr<const void>{};
+        },
+        [&](const auto &owner, auto prepare) {
+          const auto *binding = route.binding ? route.binding->get() : nullptr;
+          const auto *factory = binding ? binding->factory.get() : nullptr;
+          return finish(prepare, borrowed && (!binding || binding->pinned_configuration),
+                        factory, owner);
+        });
   }
+
   template <class Contract, class Fallback>
   static auto prepare_legacy_owner(const Registry &registry, const Context &context,
                             const typename Contract::Args &args,
                             const typename Contract::Attrs &attrs,
-                            std::size_t slot, bool borrowed_legacy_selection,
-                            Fallback &&fallback)
+                            std::size_t slot, bool borrowed, Fallback &&fallback)
       -> std::unique_ptr<typename LegacyOwnerFactory<Contract>::Owner> {
-    auto selected =
-        select_and_validate_legacy<Contract>(registry, context, args, attrs, slot);
-    const bool object_only =
-        borrowed_legacy_selection && selected.pinned;
-    const auto *factory = static_cast<const LegacyOwnerFactory<Contract> *>(
-        selected.factory);
-    if (object_only && factory && factory->create) {
-      auto object = factory->create(selected.provider, context, args, attrs);
-      if (!object)
-        throw std::runtime_error("provider returned a null legacy object");
-      return object;
-    }
-    // Do not manufacture an extra Plan move in the no-factory path. In
-    // particular, user Metadata move/throw order remains the ordinary path's.
-    auto kernel = Registry::prepare_selected_kernel<Contract>(
-        selected.provider, context, args, attrs);
-    return std::forward<Fallback>(fallback)(
-        Plan<Contract>(std::move(selected.provider), std::move(kernel), context, args,
-                       attrs, object_only));
+    return prepare_route<Contract>(registry, context, args, attrs, slot, borrowed,
+        [&](auto prepare, bool object_only, const void *raw, const auto &owner)
+            -> std::unique_ptr<typename LegacyOwnerFactory<Contract>::Owner> {
+          const auto *factory = static_cast<const LegacyOwnerFactory<Contract> *>(raw);
+          if (object_only && factory && factory->create) {
+            auto object = factory->create(owner, context, args, attrs);
+            if (!object)
+              throw std::runtime_error("provider returned a null legacy object");
+            return object;
+          }
+          return std::forward<Fallback>(fallback)(prepare(object_only));
+        });
   }
   template <class Contract>
   static Plan<Contract> prepare_legacy_impl(const Registry &registry,
                                      const Context &context,
                                      const typename Contract::Args &args,
                                      const typename Contract::Attrs &attrs,
-                                     std::size_t slot,
-                                     bool borrowed_legacy_selection) {
-    auto selected =
-        select_and_validate_legacy<Contract>(registry, context, args, attrs, slot);
-    auto kernel = Registry::prepare_selected_kernel<Contract>(
-        selected.provider, context, args, attrs);
-    const bool object_only =
-        borrowed_legacy_selection && selected.pinned;
-    return Plan<Contract>(std::move(selected.provider), std::move(kernel), context, args,
-                          attrs, object_only);
+                                     std::size_t slot, bool borrowed) {
+    return prepare_route<Contract>(registry, context, args, attrs, slot, borrowed,
+        [](auto prepare, bool object_only, const void *, const auto &) {
+          return prepare(object_only);
+        });
   }
 
   template <class Contract, sdk::detail::LegacyRejection Rejection =
-                               sdk::detail::LegacyRejection::Throw>
+                               sdk::detail::LegacyRejection::Throw, class Check = std::nullptr_t>
   static SelectedRoute select_legacy_provider(
       const Registry &registry,
       const Context &context, const typename Contract::Args &args,
-      const typename Contract::Attrs &attrs, std::size_t slot) {
-    registry.require_frozen();
+      const typename Contract::Attrs &attrs, std::size_t slot, Check check = nullptr) {
     const auto view = legacy_view<Contract>(registry);
     if (slot != static_cast<std::size_t>(-1) &&
         !view.slot_active(context.device.type(), slot))
       return reject_legacy_provider<Rejection>(
           "requested operator implementation is not active");
     return select_active_legacy_provider<Contract, Rejection>(registry, view, context, args,
-                                                              attrs, slot);
+                                                              attrs, slot, check);
   }
   template <sdk::detail::LegacyRejection Rejection>
   static SelectedRoute reject_legacy_provider(const char *reason) {
@@ -411,21 +334,29 @@ private:
       throw LegacySelectionError(reason);
     return {};
   }
-  template <class Contract, sdk::detail::LegacyRejection Rejection>
+  template <class Contract, sdk::detail::LegacyRejection Rejection, class Check = std::nullptr_t>
   static SelectedRoute select_active_legacy_provider(
                                 const Registry &registry, const LegacyView &view,
                                 const Context &context,
                                 const typename Contract::Args &args,
                                 const typename Contract::Attrs &attrs,
-                                std::size_t slot) {
+                                std::size_t slot, Check check = nullptr) {
     const auto automatic = slot == static_cast<std::size_t>(-1);
     SelectedRoute selected;
     bool queried = false;
     view.visit(context.device.type(), slot, [&](RouteLocation route) {
       queried = true;
-      const auto candidate = resolve_provider<Contract>(registry, route);
-      const auto &provider = Registry::checked_holder<Contract>(*candidate.provider);
-      if (provider.value.supports(context, args, attrs)) {
+      const auto candidate = resolve_provider(registry, route);
+      const bool supported = [&] {
+        if constexpr (std::is_same_v<Check, std::nullptr_t>) {
+          const auto &provider = candidate.provider.typed<Contract>(registry);
+          return (!provider.value.device || *provider.value.device == context.device.type()) &&
+                 provider.value.supports(context, args, attrs);
+        } else {
+          return check(candidate.provider);
+        }
+      }();
+      if (supported) {
         selected = candidate;
         return true;
       }
@@ -512,7 +443,7 @@ private:
     if (memo.identity == registry.cache_identity())
       return memo.view;
     LegacyView result;
-    if (const auto *profile = static_cast<const Routes *>(registry.profile_.get())) {
+    if (const auto *profile = registry.profile<Routes>()) {
       const auto routes = profile->by_contract.find(Contract::key);
       const auto slots = profile->by_operator.find(Contract::operator_name);
       if (routes != profile->by_contract.end())
@@ -581,7 +512,6 @@ public:
                   const typename Contract::Args &args, std::size_t initial_slot,
                   MakeSelection &&make_selection, ReadSlot &&read_slot) {
     constexpr auto automatic = static_cast<std::size_t>(-1);
-    registry.require_frozen();
     const auto view = legacy_view<Contract>(registry);
     if (initial_slot != automatic &&
         !view.slot_active(device.type(), initial_slot))

@@ -36,20 +36,25 @@ void submit(infini::rt::runtime::Stream stream, char *dst, const char *src,
 
 class Plan final : public sdk::Implementation<Contract> {
   cuda_style::cat::Geometry shape_;
+  cat::Layout layout_;
 public:
   Plan(const Contract::Args &args, const Contract::Attrs &attrs)
-      : shape_(cuda_style::cat::Geometry::describe(args, attrs.dim)) {}
+      : shape_(cuda_style::cat::Geometry::describe(args, attrs.dim)), layout_(args, attrs) {}
 
-  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
     if (!args.out.numel()) return;
     check(cudaGetLastError());
-    if (!shape_.rows) return cat::execute(ctx, args, attrs, submit);
+    if (!shape_.rows) return layout_.execute(static_cast<cat::rt::Stream>(ctx.stream), args, submit);
     shape_.launch(static_cast<cudaStream_t>(ctx.stream), args);
     check(cudaGetLastError());
   }
 };
 
-void register_provider(sdk::Registry &registry) {
+struct hygon_dtk_cat final {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_cat::publish(sdk::Registry &registry) {
   const auto id = std::string("hygon.dtk.cat:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &, const Contract::Args &a, const Contract::Attrs &attrs) {
@@ -59,4 +64,4 @@ void register_provider(sdk::Registry &registry) {
 }
 } // namespace
 
-INFINIOPS_REGISTER_PACKAGE(register_provider)
+INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_cat)
