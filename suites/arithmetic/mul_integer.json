@@ -93,5 +93,15 @@
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_mixed_integer_width",
+      "input": {"shape": [2], "dtype": "int64", "values": [1, 2]},
+      "other": {"shape": [2], "dtype": "int32", "values": [1, 2]},
+      "out": {"shape": [2], "dtype": "int64", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

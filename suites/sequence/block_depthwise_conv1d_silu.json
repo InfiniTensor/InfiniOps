@@ -32,5 +32,19 @@
       "right_weight": {"dtype": "float16", "shape": [1, 1, 3], "values": [1, 2, 1]},
       "out": {"dtype": "float16", "shape": [3, 1], "values": [99, 99, 99], "atol": 0.002, "expected": [3.927734375, 2.857421875, 0.73095703125]}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_inconsistent_block_rows",
+      "attributes": {"block_size": 2},
+      "input": {"dtype": "float16", "shape": [3, 1], "values": [0, 0, 0]},
+      "state": {"dtype": "float16", "shape": [1, 1, 1], "values": [0]},
+      "indices": {"dtype": "int32", "shape": [1], "values": [0], "storage": "integer"},
+      "weight": {"dtype": "float16", "shape": [1, 1, 2], "values": [0, 0]},
+      "valid": {"dtype": "int8", "shape": [3], "values": [0, 0, 0], "storage": "integer"},
+      "right_weight": {"dtype": "float16", "shape": [1, 1, 3], "values": [0, 0, 0]},
+      "out": {"dtype": "float16", "shape": [3, 1], "values": [-7, -7, -7], "expected": [-7, -7, -7]},
+      "expect_reject": "contract"
+    }
   ]
 }

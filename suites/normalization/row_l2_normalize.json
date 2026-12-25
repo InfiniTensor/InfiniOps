@@ -15,5 +15,14 @@
       "out": {"values": [-37], "expected": [-37], "shape": [0, 2]},
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_negative_epsilon",
+      "input": {"values": [0], "shape": [0, 2]},
+      "out": {"values": [-7], "expected": [-7], "shape": [0, 2]},
+      "attributes": {"eps": -1},
+      "expect_reject": "contract"
+    }
   ]
 }

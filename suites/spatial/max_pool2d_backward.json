@@ -18,6 +18,15 @@
       "indices": {"shape": [1, 1, 2, 2], "values": [4, 4, 4, 4], "dtype": "int64"},
       "grad_input": {"shape": [1, 1, 3, 3], "values": [-1, -1, -1, -1, -1, -1, -1, -1, -1], "expected": [0, 0, 0, 0, 8, 0, 0, 0, 0]},
       "attributes": {"kernel": [3, 3], "stride": [2, 2], "padding": [1, 1]}
+    },
+    {
+      "name": "reject_indices_geometry_mismatch",
+      "grad_out": {"shape": [1, 1, 1, 2], "values": [2, 3]},
+      "input": {"shape": [1, 1, 2, 3], "values": [1, 9, 1, 1, 1, 1]},
+      "indices": {"dtype": "int64", "shape": [1, 1, 1, 1], "values": [1, 1]},
+      "grad_input": {"shape": [1, 1, 2, 3], "values": [-1, -1, -1, -1, -1, -1], "expected": [-1, -1, -1, -1, -1, -1]},
+      "attributes": {"kernel": [2, 2], "stride": [1, 1]},
+      "expect_reject": "contract"
     }
   ]
 }

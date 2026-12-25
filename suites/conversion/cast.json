@@ -53,6 +53,13 @@
         "expected": [1, -2, 4, 8]
       },
       "attributes": {}
+    },
+    {
+      "name": "reject_unequal_element_counts",
+      "input": {"values": [-3.25, 0, 1.5, 12.125], "shape": [3]},
+      "out": {"values": [-37, -37, -37, -37, -37, -37], "expected": [-37, -37, -37, -37, -37, -37], "shape": [2, 2], "strides": [3, 1], "dtype": "float64"},
+      "attributes": {},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

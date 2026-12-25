@@ -27,5 +27,16 @@
       "out": {"shape": [1, 1], "dtype": "float32", "values": [-5], "expected": [-1.4621171572600098]},
       "attributes": {"eps": 0, "sigmoid_gate": false}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_missing_gate_head_axis",
+      "input": {"shape": [1, 1], "dtype": "float32", "values": [0]},
+      "weight": {"shape": [1], "dtype": "float32", "values": [0]},
+      "gate": {"shape": [1, 1], "dtype": "float32", "values": [0]},
+      "out": {"shape": [1, 1], "dtype": "float32", "values": [-7], "expected": [-7]},
+      "attributes": {"eps": 0, "sigmoid_gate": false},
+      "expect_reject": "contract"
+    }
   ]
 }

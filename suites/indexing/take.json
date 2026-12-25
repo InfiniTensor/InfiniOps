@@ -65,6 +65,14 @@
         "expected": [4, 1, -2]
       },
       "attributes": {}
+    },
+    {
+      "name": "reject_index_output_rank_mismatch",
+      "input": {"values": [11, 22, 33, 44, 55, 66], "shape": [2, 3]},
+      "index": {"values": [-6, 5, -1, 2, 2, 0], "shape": [2, 3], "dtype": "int64"},
+      "out": {"values": [-37, -37, -37, -37, -37, -37], "expected": [-37, -37, -37, -37, -37, -37], "shape": [6], "strides": []},
+      "attributes": {},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

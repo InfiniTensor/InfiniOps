@@ -24,5 +24,17 @@
       "attributes": {},
       "expect_reject": "contract"
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "single_class_negative_logit",
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "w": {"shape": [1, 2], "dtype": "bfloat16", "values": [-1, 2]},
+      "target": {"shape": [1], "dtype": "int64", "values": [0]},
+      "loss": {"shape": [1], "dtype": "float32", "values": [-9], "expected": [0]},
+      "row_max": {"shape": [1], "dtype": "float32", "values": [-9], "expected": [-5]},
+      "inverse_sum": {"shape": [1], "dtype": "float32", "values": [-9], "expected": [1]},
+      "attributes": {}
+    }
   ]
 }

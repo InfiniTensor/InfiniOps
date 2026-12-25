@@ -251,5 +251,18 @@
   ],
   "session_cases": [
     {"name": "storage_float32", "attributes": {"softmax_scale": 1.0986122886681098}, "block_table": {"shape": [1, 2], "dtype": "int32", "values": [1, 0]}, "q": {"shape": [1, 1, 1, 64], "dtype": "float32", "values": {"count": 64, "fill": 0.0, "updates": [[63, 1.0]]}}, "k_cache": {"shape": [2, 1, 1, 64], "dtype": "float32", "values": {"count": 128, "fill": 0.0, "updates": [[63, 1.0]]}}, "v_cache": {"shape": [2, 1, 1, 32], "dtype": "float32", "values": {"count": 64, "fill": 0.0, "updates": [[0, 6.0], [31, 8.0], [32, 2.0]]}}, "cache_seqlens": {"shape": [1], "dtype": "int32", "values": [2]}, "out": {"shape": [1, 1, 1, 32], "dtype": "float32", "values": {"count": 32, "fill": 0.0, "updates": []}, "expected": {"count": 32, "fill": 0.0, "updates": [[0, 5.0], [31, 6.0]]}}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_logical_bound_exceeds_page_table",
+      "attributes": {"softmax_scale": 1.0986122886681098, "logical_kv_upper_bound": 3},
+      "block_table": {"shape": [1, 2], "dtype": "int32", "values": [0, 0]},
+      "q": {"shape": [1, 1, 1, 64], "dtype": "float16", "values": {"count": 64, "fill": 0, "updates": []}},
+      "k_cache": {"shape": [2, 1, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "v_cache": {"shape": [2, 1, 1, 32], "dtype": "float16", "values": {"count": 64, "fill": 0, "updates": []}},
+      "cache_seqlens": {"shape": [1], "dtype": "int32", "values": [1]},
+      "out": {"shape": [1, 1, 1, 32], "dtype": "float16", "values": {"count": 32, "fill": -7, "updates": []}, "expected": {"count": 32, "fill": -7, "updates": []}},
+      "expect_reject": "contract"
+    }
   ]
 }

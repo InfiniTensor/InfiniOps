@@ -38,5 +38,15 @@
       "y": {"shape": [2, 2], "values": [10, -1, 10, -1], "expected": [29, 21, 53, 49]},
       "attributes": {"beta": 1}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_overlapping_y",
+      "a": {"values": [1, 4, 2, 5, 3, 6], "shape": [3, 2]},
+      "b": {"values": [1, 0, 0, 1, 2, 3], "shape": [3, 2]},
+      "y": {"values": [2, 4, -37, 8, 16, -37], "expected": [2, 4, -37, 8, 16, -37], "shape": [2, 2], "strides": [1, 1]},
+      "attributes": {"alpha": 0.5, "beta": -0.5, "trans_a": true},
+      "expect_reject": "contract"
+    }
   ]
 }

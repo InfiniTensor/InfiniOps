@@ -71,5 +71,31 @@
         }
       ]
     }
+  ],
+  "session_cases": [
+    {
+      "name": "unit_scale_mixed_ranks_signed_products",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-1, 3], "expected": [1, -3]}, {"shape": [1, 1], "dtype": "float32", "values": [-2], "expected": [0]}],
+      "other": [{"shape": [2], "dtype": "float32", "values": [2, -3]}, {"shape": [1, 1], "dtype": "float32", "values": [1]}],
+      "third": [{"shape": [2], "dtype": "float32", "values": [1, 2]}, {"shape": [1, 1], "dtype": "float32", "values": [2]}],
+      "attributes": {"alpha": 1.0}
+    }
+  ],
+  "shared_cases": [
+    {
+      "name": "negative_scale_mixed_ranks_signed_products",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-1, 3], "expected": [-2, 6]}, {"shape": [1, 1], "dtype": "float32", "values": [-2], "expected": [-3]}],
+      "other": [{"shape": [2], "dtype": "float32", "values": [2, -3]}, {"shape": [1, 1], "dtype": "float32", "values": [1]}],
+      "third": [{"shape": [2], "dtype": "float32", "values": [1, 2]}, {"shape": [1, 1], "dtype": "float32", "values": [2]}],
+      "attributes": {"alpha": -0.5}
+    },
+    {
+      "name": "reject_missing_third_entry",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]}, {"shape": [1], "dtype": "float32", "values": [-5], "expected": [-5]}],
+      "other": [{"shape": [2], "dtype": "float32", "values": [1, 2]}, {"shape": [1], "dtype": "float32", "values": [1]}],
+      "third": [{"shape": [2], "dtype": "float32", "values": [1, 2]}],
+      "attributes": {"alpha": 1.0},
+      "expect_reject": "contract"
+    }
   ]
 }

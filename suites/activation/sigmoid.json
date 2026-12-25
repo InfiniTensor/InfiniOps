@@ -16,6 +16,13 @@
       "input": {"shape": [4], "dtype": "float32", "values": [-2.0, 0.0, 1.0, 2.0]},
       "out": {"shape": [4], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [0.11920292202211755, 0.5, 0.7310585786300049, 0.8807970779778823], "atol": 1e-05},
       "attributes": {}
+    },
+    {
+      "name": "reject_output_dtype_mismatch",
+      "input": {"shape": [2], "dtype": "float16", "values": [0.5, 0]},
+      "out": {"shape": [2], "dtype": "bfloat16", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

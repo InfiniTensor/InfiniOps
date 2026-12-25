@@ -14,6 +14,14 @@
       "input": {"shape": [3], "dtype": "float32", "values": [1, 3, -4]},
       "out": {"shape": [3], "dtype": "float32", "values": [-9, -9, -9], "expected": [0.5, 1.5, -2]},
       "attributes": {"divisor": 2.0}
+    },
+    {
+      "name": "reject_aliased_dividend",
+      "input": {"shape": [2], "dtype": "float32", "values": [-5, -5]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "views": {"out": "input"},
+      "attributes": {"divisor": 2.0},
+      "expect_reject": "contract"
     }
   ]
 }

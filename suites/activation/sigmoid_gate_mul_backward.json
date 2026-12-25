@@ -11,5 +11,26 @@
       "dx": {"shape": [1, 2, 4], "dtype": "bfloat16", "values": {"count": 8, "fill": -9, "updates": []}, "expected": [0.0086669921875, 0.361328125, -0.20703125, 0.044921875, -0.1142578125, 0.14453125, 0.0361328125, 0.12890625], "atol": 0.004},
       "dgate": {"shape": [1, 2, 4], "dtype": "bfloat16", "values": {"count": 8, "fill": -9, "updates": []}, "expected": [-0.002532958984375, 0.0947265625, 0.09326171875, 0.0096435546875, 0.037109375, -0.0233154296875, 0.0020904541015625, -0.04736328125], "atol": 0.004}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "dense_zero_gate_both_gradients",
+      "dy": {"shape": [2, 1, 4], "dtype": "bfloat16", "values": [4, -2, 0, 1, -1, 2, 0, 4]},
+      "x": {"shape": [2, 1, 4], "dtype": "bfloat16", "values": [-2, -1, 0, 1, 2, 3, 4, 5]},
+      "gate": {"shape": [2, 1, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0]},
+      "dx": {"shape": [2, 1, 4], "dtype": "bfloat16", "values": [-5, -5, -5, -5, -5, -5, -5, -5], "expected": [2, -1, 0, 0.5, -0.5, 1, 0, 2]},
+      "dgate": {"shape": [2, 1, 4], "dtype": "bfloat16", "values": [-5, -5, -5, -5, -5, -5, -5, -5], "expected": [-2, 0.5, 0, 0.25, -0.5, 1.5, 0, 5]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_overlapping_gate_gradient",
+      "dy": {"shape": [1, 1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "x": {"shape": [1, 1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "gate": {"shape": [1, 1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "dx": {"shape": [1, 1, 2], "dtype": "bfloat16", "values": [-5, -5], "expected": [-5, -5]},
+      "dgate": {"shape": [1, 1, 2], "dtype": "bfloat16", "values": [-5, -5], "strides": [2, 2, 0], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

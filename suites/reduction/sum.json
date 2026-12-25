@@ -97,6 +97,13 @@
       "input": {"shape": [2, 3], "dtype": "float32", "values": [1, 2, 3, 4, 5, 6]},
       "out": {"shape": [2], "dtype": "float32", "values": [-9, -9], "expected": [6, 15]},
       "attributes": {"dim": [1]}
+    },
+    {
+      "name": "reject_duplicate_normalized_axis",
+      "input": {"values": [1, 2, 3, 99, 4, 5, 6], "shape": [2, 3], "strides": [4, 1]},
+      "out": {"values": [-37, -37, -37], "expected": [-37, -37, -37], "shape": [3]},
+      "attributes": {"dim": [0, -2]},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

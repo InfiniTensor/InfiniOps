@@ -4,5 +4,16 @@
     {"name": "storage_bfloat16", "input": {"shape": [2, 2], "dtype": "bfloat16", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [2], "dtype": "bool", "values": [0, 1]}, "value": {"shape": [], "dtype": "bfloat16", "values": [7.0]}, "out": {"shape": [2, 2], "dtype": "bfloat16", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, 2.0, 7.0, 7.0]}, "attributes": {}},
     {"name": "storage_float16", "input": {"shape": [2, 2], "dtype": "float16", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [2], "dtype": "bool", "values": [0, 1]}, "value": {"shape": [], "dtype": "float16", "values": [7.0]}, "out": {"shape": [2, 2], "dtype": "float16", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, 2.0, 7.0, 7.0]}, "attributes": {}},
     {"name": "storage_float32", "input": {"shape": [2, 2], "dtype": "float32", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [2], "dtype": "bool", "values": [0, 1]}, "value": {"shape": [], "dtype": "float32", "values": [7.0]}, "out": {"shape": [2, 2], "dtype": "float32", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, 2.0, 7.0, 7.0]}, "attributes": {}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_mask_not_prefix",
+      "input": {"shape": [2, 2], "dtype": "int64", "values": [1, 2, 3, 4]},
+      "mask": {"shape": [1], "dtype": "bool", "values": [1]},
+      "value": {"shape": [], "dtype": "int64", "values": [7]},
+      "out": {"shape": [2, 2], "dtype": "int64", "values": [0, 0, 0, 0], "expected": [0, 0, 0, 0]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

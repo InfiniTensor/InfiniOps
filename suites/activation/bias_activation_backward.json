@@ -26,5 +26,16 @@
       "dx": {"shape": [2, 4], "dtype": "bfloat16", "values": {"count": 8, "fill": -9, "updates": []}, "expected": [0.154296875, -0.04296875, 0.068359375, 0.060546875, -0.150390625, 0.01092529296875, -0.154296875, 0.0048828125], "atol": 0.004},
       "dbias": {"shape": [4], "dtype": "bfloat16", "values": {"count": 4, "fill": -9, "updates": []}, "expected": [0.00390625, -0.031982421875, -0.0859375, 0.0654296875], "atol": 0.004}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_wrong_bias_gradient_width",
+      "dy": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "pre": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "dx": {"shape": [1, 2], "dtype": "bfloat16", "values": [-5, -5], "expected": [-5, -5]},
+      "dbias": {"shape": [1], "dtype": "bfloat16", "values": [-5], "expected": [-5]},
+      "attributes": {"act": 2},
+      "expect_reject": "contract"
+    }
   ]
 }

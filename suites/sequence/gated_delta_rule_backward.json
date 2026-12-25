@@ -275,5 +275,55 @@
       },
       "attributes": {}
     }
+  ],
+  "session_cases": [
+    {
+      "name": "single_token_fp32_signed_values",
+      "q": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [2, 0, 0, 0]},
+      "k": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [1, 1, 0, 0]},
+      "v": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [2, -4]},
+      "g": {"shape": [1, 1, 1], "dtype": "float32", "values": [-1]},
+      "beta": {"shape": [1, 1, 1], "dtype": "float32", "values": [0.5]},
+      "attributes": {},
+      "grad_out": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [3, 1]},
+      "dq": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [-7, -7, -7, -7], "expected": [0.5, 0.5, 0, 0]},
+      "dk": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [-7, -7, -7, -7], "expected": [1, 0, 0, 0]},
+      "dv": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [-7, -7], "expected": [1.5, 0.5]},
+      "dg": {"shape": [1, 1, 1], "dtype": "float32", "values": [-7], "expected": [0]},
+      "dbeta": {"shape": [1, 1, 1], "dtype": "float32", "values": [-7], "expected": [2]}
+    }
+  ],
+  "shared_cases": [
+    {
+      "name": "single_token_signed_values",
+      "q": {"shape": [1, 1, 1, 64], "dtype": "bfloat16", "values": {"count": 64, "fill": 0, "updates": [[0, 8]]}},
+      "k": {"shape": [1, 1, 1, 64], "dtype": "bfloat16", "values": {"count": 64, "fill": 0, "updates": [[0, 1], [1, 1]]}},
+      "v": {"shape": [1, 1, 1, 32], "dtype": "bfloat16", "values": {"count": 32, "fill": 0, "updates": [[0, 2], [1, -4]]}},
+      "g": {"shape": [1, 1, 1], "dtype": "float32", "values": [-1]},
+      "beta": {"shape": [1, 1, 1], "dtype": "float32", "values": [0.5]},
+      "attributes": {},
+      "grad_out": {"shape": [1, 1, 1, 32], "dtype": "bfloat16", "values": {"count": 32, "fill": 0, "updates": [[0, 3], [1, 1]]}},
+      "dq": {"shape": [1, 1, 1, 64], "dtype": "bfloat16", "values": {"count": 64, "fill": -7, "updates": []}, "expected": {"count": 64, "fill": 0, "updates": [[0, 0.125], [1, 0.125]]}},
+      "dk": {"shape": [1, 1, 1, 64], "dtype": "bfloat16", "values": {"count": 64, "fill": -7, "updates": []}, "expected": {"count": 64, "fill": 0, "updates": [[0, 1]]}},
+      "dv": {"shape": [1, 1, 1, 32], "dtype": "bfloat16", "values": {"count": 32, "fill": -7, "updates": []}, "expected": {"count": 32, "fill": 0, "updates": [[0, 1.5], [1, 0.5]]}},
+      "dg": {"shape": [1, 1, 1], "dtype": "float32", "values": [-7], "expected": [0]},
+      "dbeta": {"shape": [1, 1, 1], "dtype": "float32", "values": [-7], "expected": [2]}
+    },
+    {
+      "name": "reject_query_gradient_uses_value_width",
+      "q": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "k": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "v": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [0, 0]},
+      "g": {"shape": [1, 1, 1], "dtype": "float32", "values": [0]},
+      "beta": {"shape": [1, 1, 1], "dtype": "float32", "values": [0]},
+      "attributes": {},
+      "grad_out": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [0, 0]},
+      "dq": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "dk": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "dv": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "dg": {"shape": [1, 1, 1], "dtype": "float32", "values": [-7], "expected": [-7]},
+      "dbeta": {"shape": [1, 1, 1], "dtype": "float32", "values": [-7], "expected": [-7]},
+      "expect_reject": "contract"
+    }
   ]
 }

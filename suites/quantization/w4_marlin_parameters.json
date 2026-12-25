@@ -9,5 +9,16 @@
     "format": "tensor_cases"
   },
   "generator": "w4_marlin",
-  "sha256": "f9edd785b20f04ed1a61f05c56e64e1b08f163c594a1b6baec222c24cd06cc1e"
+  "sha256": "f9edd785b20f04ed1a61f05c56e64e1b08f163c594a1b6baec222c24cd06cc1e",
+  "shared_cases": [
+    {
+      "name": "reject_group_does_not_divide_k",
+      "attributes": {"scheme": 0, "size_k": 128, "group_size": 48},
+      "scales": {"values": {"fill": 0, "count": 256, "updates": []}, "shape": [4, 64], "dtype": "float16"},
+      "scales_out": {"values": {"fill": 0, "count": 256, "updates": []}, "shape": [4, 64], "dtype": "float16", "expected": {"fill": 0, "count": 256, "updates": []}},
+      "qzeros": {"values": {"fill": 0, "count": 32, "updates": []}, "shape": [4, 8], "dtype": "int32", "storage": "integer"},
+      "zeros_out": {"values": {"fill": 0, "count": 32, "updates": []}, "shape": [4, 8], "dtype": "int32", "storage": "integer", "expected": {"fill": 0, "count": 32, "updates": []}},
+      "expect_reject": "contract"
+    }
+  ]
 }

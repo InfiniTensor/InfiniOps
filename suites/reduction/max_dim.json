@@ -1,2 +1,20 @@
 {"contract":"infini.max_dim@1:Tensor.dim.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"row_max","input":{"shape":[2,3],"dtype":"float32","values":[1,4,4,-1,2,0]},"values":{"shape":[2],"dtype":"float32","values":[0,0],"expected":[4,2]},"indices":{"shape":[2],"dtype":"int64","values":[0,0],"expected":[1,1]},"attributes":{"dim":-1,"keepdim":false}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"row_max","input":{"shape":[2,3],"dtype":"float32","values":[1,4,4,-1,2,0]},"values":{"shape":[2],"dtype":"float32","values":[0,0],"expected":[4,2]},"indices":{"shape":[2],"dtype":"int64","values":[0,0],"expected":[1,1]},"attributes":{"dim":-1,"keepdim":false}}],
+  "shared_cases": [
+    {
+      "name": "singleton_axis_kept",
+      "input": {"shape": [2, 1], "dtype": "float32", "values": [-7, 0]},
+      "values": {"shape": [2, 1], "dtype": "float32", "values": [-9, -9], "expected": [-7, 0]},
+      "indices": {"shape": [2, 1], "dtype": "int64", "values": [-9, -9], "expected": [0, 0]},
+      "attributes": {"dim": 1, "keepdim": true}
+    },
+    {
+      "name": "reject_missing_retained_axis",
+      "input": {"shape": [2, 3], "dtype": "float32", "values": [1, 4, 4, -1, 2, 0]},
+      "values": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]},
+      "indices": {"shape": [2], "dtype": "int64", "values": [0, 0], "expected": [0, 0]},
+      "attributes": {"dim": -1, "keepdim": true},
+      "expect_reject": "contract"
+    }
+  ]
+}

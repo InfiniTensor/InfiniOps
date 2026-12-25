@@ -1,2 +1,20 @@
 {"contract":"infini.bool_or@1:Tensor.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"truth_table","input":{"shape":[4],"dtype":"bool","values":[0,0,1,1]},"other":{"shape":[4],"dtype":"bool","values":[0,1,0,1]},"out":{"shape":[4],"dtype":"bool","values":[0,0,0,0],"expected":[0,1,1,1]},"attributes":{}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"truth_table","input":{"shape":[4],"dtype":"bool","values":[0,0,1,1]},"other":{"shape":[4],"dtype":"bool","values":[0,1,0,1]},"out":{"shape":[4],"dtype":"bool","values":[0,0,0,0],"expected":[0,1,1,1]},"attributes":{}}],
+  "shared_cases": [
+    {
+      "name": "column_of_false_pairs",
+      "input": {"shape": [3, 1], "dtype": "bool", "values": [0, 0, 0]},
+      "other": {"shape": [3, 1], "dtype": "bool", "values": [0, 0, 0]},
+      "out": {"shape": [3, 1], "dtype": "bool", "values": [1, 1, 1], "expected": [0, 0, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_overlapping_boolean_output",
+      "input": {"shape": [2], "dtype": "bool", "values": [0, 1]},
+      "other": {"shape": [2], "dtype": "bool", "values": [0, 0]},
+      "out": {"shape": [2], "dtype": "bool", "values": [1, 1], "strides": [0], "expected": [1, 1]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
+}

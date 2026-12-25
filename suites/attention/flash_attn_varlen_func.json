@@ -66,6 +66,20 @@
         "causal": true,
         "window_size": [-1, -1]
       }
+    },
+    {
+      "name": "reject_kv_bound_exceeds_packed_storage",
+      "q": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": []}},
+      "k": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": []}},
+      "v": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": []}},
+      "out": {"shape": [2, 1, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": -7, "updates": []}, "expected": {"count": 256, "fill": -7, "updates": []}},
+      "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "block_table": null,
+      "alibi_slopes": null,
+      "softmax_lse": null,
+      "attributes": {"max_seqlen_q": 2, "max_seqlen_k": 3, "causal": true, "window_size": [-1, -1]},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

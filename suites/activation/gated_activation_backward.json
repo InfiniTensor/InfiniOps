@@ -20,5 +20,17 @@
       "dgate": {"shape": [2, 4], "dtype": "bfloat16", "values": {"count": 8, "fill": -9, "updates": []}, "expected": [0.06787109375, -0.034912109375, 0.0311279296875, -0.2470703125, 0.02490234375, -0.0034332275390625, -0.0213623046875, 0.08984375], "atol": 0.004},
       "dup": {"shape": [2, 4], "dtype": "bfloat16", "values": {"count": 8, "fill": -9, "updates": []}, "expected": [-0.048828125, -0.005340576171875, -0.037841796875, -0.01190185546875, 0.006195068359375, -0.056396484375, 0.1318359375, -0.03515625], "atol": 0.004}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_mismatched_up_gradient",
+      "dy": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "gate": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "up": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "dgate": {"shape": [1, 2], "dtype": "bfloat16", "values": [-5, -5], "expected": [-5, -5]},
+      "dup": {"shape": [2, 1], "dtype": "bfloat16", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {"act": 1},
+      "expect_reject": "contract"
+    }
   ]
 }

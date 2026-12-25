@@ -1,2 +1,18 @@
 {"contract":"infini.sub_int64_scalar@1:Tensor.Scalar.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"subtract_shard_start","input":{"shape":[4],"dtype":"int64","values":[0,7,8,15]},"out":{"shape":[4],"dtype":"int64","values":[0,0,0,0],"expected":[-8,-1,0,7]},"attributes":{"value":8}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"subtract_shard_start","input":{"shape":[4],"dtype":"int64","values":[0,7,8,15]},"out":{"shape":[4],"dtype":"int64","values":[0,0,0,0],"expected":[-8,-1,0,7]},"attributes":{"value":8}}],
+  "shared_cases": [
+    {
+      "name": "negative_offset_large_exact_integers",
+      "input": {"shape": [4], "dtype": "int64", "values": [-16777217, -1, 0, 16777216], "storage": "integer"},
+      "out": {"shape": [4], "dtype": "int64", "values": [-5, -5, -5, -5], "storage": "integer", "expected": [-16777216, 0, 1, 16777217]},
+      "attributes": {"value": -1}
+    },
+    {
+      "name": "reject_zero_stride_result",
+      "input": {"shape": [2], "dtype": "int64", "values": [1, 2]},
+      "out": {"shape": [2], "dtype": "int64", "values": [-5, -5], "strides": [0], "expected": [-5, -5]},
+      "attributes": {"value": 1},
+      "expect_reject": "contract"
+    }
+  ]
+}

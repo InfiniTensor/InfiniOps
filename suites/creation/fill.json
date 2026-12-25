@@ -63,5 +63,13 @@
     {"name": "dtype_float32_to_float16_rank_zero_scalar_output", "out": {"values": [-37.0], "expected": [5.0], "shape": [], "dtype": "float16"}, "attributes": {"value": 5}},
     {"name": "dtype_float32_to_bfloat16_rank_zero_scalar_output", "out": {"values": [-37.0], "expected": [5.0], "shape": [], "dtype": "bfloat16"}, "attributes": {"value": 5}},
     {"name": "dtype_int32_to_uint32_signed_i32_maximum_is_representable", "out": {"dtype": "uint32", "storage": "integer", "values": [0], "expected": [2147483647], "shape": [1]}, "attributes": {"value": 2147483647}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_overlapping_out",
+      "out": {"values": [-37, -37, -37, -37, -37, -37], "expected": [-37, -37, -37, -37, -37, -37], "shape": [2, 2], "strides": [1, 1]},
+      "attributes": {"value": 2.5},
+      "expect_reject": "contract"
+    }
   ]
 }

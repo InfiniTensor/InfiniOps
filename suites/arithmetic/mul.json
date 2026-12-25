@@ -37,5 +37,15 @@
     {"input": {"dtype": "uint8", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "other": {"dtype": "uint8", "shape": [2, 2], "values": [2, 3, 4, 5], "storage": "integer"}, "out": {"dtype": "uint8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [2, 6, 12, 20], "storage": "integer"}, "name": "storage_uint8"},
     {"name": "dtype_float32_to_float16_same_shape_contiguous_fast_path", "input": {"values": [1.0, 2.0, 3.0, 4.0], "shape": [2, 2], "dtype": "float16"}, "other": {"values": [3.0, 4.0, 5.0, 6.0], "shape": [2, 2], "dtype": "float16"}, "out": {"values": [0.0, 0.0, 0.0, 0.0], "expected": [3.0, 8.0, 15.0, 24.0], "shape": [2, 2], "dtype": "float16"}, "attributes": {}},
     {"name": "dtype_float32_to_bfloat16_same_shape_contiguous_fast_path", "input": {"values": [1.0, 2.0, 3.0, 4.0], "shape": [2, 2], "dtype": "bfloat16"}, "other": {"values": [3.0, 4.0, 5.0, 6.0], "shape": [2, 2], "dtype": "bfloat16"}, "out": {"values": [0.0, 0.0, 0.0, 0.0], "expected": [3.0, 8.0, 15.0, 24.0], "shape": [2, 2], "dtype": "bfloat16"}, "attributes": {}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_wrong_broadcast_result",
+      "input": {"shape": [2, 1], "dtype": "float32", "values": [1, 2]},
+      "other": {"shape": [2], "dtype": "float32", "values": [1, 2]},
+      "out": {"shape": [2, 1], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

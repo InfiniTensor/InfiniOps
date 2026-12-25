@@ -35,5 +35,24 @@
       "dv": {"shape": [5, 1, 2], "dtype": "bfloat16", "values": [-7.0, -7.0, -7.0, -7.0, -7.0, -7.0, -7.0, -7.0, -7.0, -7.0], "expected": [-0.08349609375, -0.494140625, -0.08154296875, -0.00970458984375, -0.330078125, 0.52734375, -0.197265625, 0.283203125, 0.443359375, -0.056884765625]},
       "attributes": {"scale": 0.5, "window_tokens": 2}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_key_gradient_uses_query_heads",
+      "q": {"shape": [5, 2, 2], "dtype": "bfloat16", "values": {"count": 20, "fill": 0, "updates": []}},
+      "k": {"shape": [5, 1, 2], "dtype": "bfloat16", "values": {"count": 10, "fill": 0, "updates": []}},
+      "v": {"shape": [5, 1, 2], "dtype": "bfloat16", "values": {"count": 10, "fill": 0, "updates": []}},
+      "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 5]},
+      "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 5]},
+      "segment": {"shape": [5], "dtype": "int32", "values": [0, 0, 0, 0, 0]},
+      "out": {"shape": [5, 2, 2], "dtype": "bfloat16", "values": {"count": 20, "fill": 0, "updates": []}},
+      "softmax_lse": {"shape": [2, 5], "dtype": "float32", "values": {"count": 10, "fill": 0, "updates": []}},
+      "grad_out": {"shape": [5, 2, 2], "dtype": "bfloat16", "values": {"count": 20, "fill": 0, "updates": []}},
+      "dq": {"shape": [5, 2, 2], "dtype": "bfloat16", "values": {"count": 20, "fill": -7, "updates": []}, "expected": {"count": 20, "fill": -7, "updates": []}},
+      "dk": {"shape": [5, 2, 2], "dtype": "bfloat16", "values": {"count": 20, "fill": -7, "updates": []}, "expected": {"count": 20, "fill": -7, "updates": []}},
+      "dv": {"shape": [5, 1, 2], "dtype": "bfloat16", "values": {"count": 10, "fill": -7, "updates": []}, "expected": {"count": 10, "fill": -7, "updates": []}},
+      "attributes": {"scale": 0.5, "window_tokens": 2},
+      "expect_reject": "contract"
+    }
   ]
 }

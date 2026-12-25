@@ -15,5 +15,15 @@
     {"name": "storage_float64", "input": {"shape": [2, 2], "dtype": "float64", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [1, 2], "dtype": "bool", "values": [0, 1]}, "out": {"shape": [2, 2], "dtype": "float64", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, -5.0, 3.0, -5.0]}, "attributes": {"value": -5.0}},
     {"name": "dtype_float32_to_float16_broadcast_bool_mask", "input": {"shape": [2, 2], "dtype": "float16", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [1, 2], "dtype": "bool", "values": [0, 1]}, "out": {"shape": [2, 2], "dtype": "float16", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, -5.0, 3.0, -5.0]}, "attributes": {"value": -5.0}},
     {"name": "dtype_float32_to_bfloat16_broadcast_bool_mask", "input": {"shape": [2, 2], "dtype": "bfloat16", "values": [1.0, 2.0, 3.0, 4.0]}, "mask": {"shape": [1, 2], "dtype": "bool", "values": [0, 1]}, "out": {"shape": [2, 2], "dtype": "bfloat16", "values": [0.0, 0.0, 0.0, 0.0], "expected": [1.0, -5.0, 3.0, -5.0]}, "attributes": {"value": -5.0}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_non_boolean_mask",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, 3, 4]},
+      "mask": {"shape": [1, 2], "dtype": "float32", "values": [0, 1]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [0, 0, 0, 0], "expected": [0, 0, 0, 0]},
+      "attributes": {"value": -5.0},
+      "expect_reject": "contract"
+    }
   ]
 }

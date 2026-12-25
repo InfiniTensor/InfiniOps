@@ -25,5 +25,14 @@
     {"input": {"dtype": "uint8", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "out": {"dtype": "uint8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint8"},
     {"name": "dtype_float32_to_float16_negative_and_positive_strided", "input": {"values": [-3.0, 1.0, 99.0, -2.0, 4.0], "shape": [2, 2], "strides": [3, 1], "dtype": "float16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [0.0, 1.0, -37.0, 0.0, 4.0, -37.0], "shape": [2, 2], "strides": [3, 1], "dtype": "float16"}, "attributes": {}},
     {"name": "dtype_float32_to_bfloat16_negative_and_positive_strided", "input": {"values": [-3.0, 1.0, 99.0, -2.0, 4.0], "shape": [2, 2], "strides": [3, 1], "dtype": "bfloat16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [0.0, 1.0, -37.0, 0.0, 4.0, -37.0], "shape": [2, 2], "strides": [3, 1], "dtype": "bfloat16"}, "attributes": {}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_overlapping_output",
+      "input": {"shape": [2], "dtype": "float32", "values": [1, -2]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "strides": [0], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

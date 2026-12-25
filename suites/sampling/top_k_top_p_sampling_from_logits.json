@@ -308,5 +308,18 @@
   ],
   "session_cases": [
     {"name": "storage_float64", "attributes": {"top_k_first": false}, "invocation": {"seed": -123, "offset": 17}, "logits": {"values": [1.0, 3.0, -2.0, 0.0, 5.0, 4.0, 2.0, 1.0], "shape": [2, 4], "dtype": "float64"}, "top_k": {"values": [1, 1], "shape": [2], "dtype": "int32", "placement": "host"}, "top_p": {"values": [0.75, 1], "shape": [2], "dtype": "float32", "placement": "host"}, "out": {"values": [-7, -7, -7], "shape": [2], "dtype": "int32", "expected": [1, 0, -7]}, "indices": null}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_negative_rng_offset",
+      "attributes": {"top_k_first": false},
+      "invocation": {"seed": -123, "offset": -1},
+      "logits": {"values": [1, 3, -2, 0, 5, 4, 2, 1, 0, 1, 7, -1], "shape": [3, 4], "dtype": "float32"},
+      "top_k": {"values": [1, 999, 1], "shape": [2], "dtype": "int64", "placement": "host", "strides": [2]},
+      "top_p": {"values": [0.75, 1], "shape": [2], "dtype": "float32", "placement": "host"},
+      "out": {"values": [-7, -7, -7], "shape": [2], "dtype": "int64", "expected": [-7, -7, -7]},
+      "indices": {"values": [2, 0], "shape": [2], "dtype": "int64", "placement": "host"},
+      "expect_reject": "contract"
+    }
   ]
 }

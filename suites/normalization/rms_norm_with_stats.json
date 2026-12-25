@@ -18,5 +18,16 @@
       "y": {"shape": [2, 4], "dtype": "bfloat16", "values": {"count": 8, "fill": -9, "updates": []}, "expected": [0.3359375, -1.71875, 0.73046875, -0.69921875, 1.453125, 0.16015625, 0.259765625, -1.296875], "atol": 0.004},
       "r": {"shape": [2], "dtype": "float32", "values": {"count": 2, "fill": -9, "updates": []}, "expected": [1.6837230920791626, 3.9217941761016846], "atol": 1e-05}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_zero_statistics_epsilon",
+      "attributes": {"eps": 0, "mode": 1},
+      "x": {"shape": [2, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0]},
+      "w": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "y": {"shape": [2, 4], "dtype": "bfloat16", "values": [-7, -7, -7, -7, -7, -7, -7, -7], "expected": [-7, -7, -7, -7, -7, -7, -7, -7]},
+      "r": {"shape": [2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "expect_reject": "contract"
+    }
   ]
 }

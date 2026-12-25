@@ -47,10 +47,12 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
   try {
     RunnerOptions options;
     bool keep_going = false, native_only = false, profile = false;
+    bool require_stream = false;
     std::size_t failures = 0;
     bool include_registered = false, list_providers = false, dtype_coverage = false;
     for (int i = 1; i < argc; ++i) {
       std::string arg = argv[i];
+      if (arg == "--require-explicit-stream") { require_stream = true; continue; }
       if (arg == "--check-contracts") { options.contracts_only = true; continue; }
       if (arg == "--profile-native") { profile = native_only = true; continue; }
       if (arg == "--native-only") { native_only = true; continue; }
@@ -90,6 +92,8 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
             throw std::runtime_error("native-only requires a build without host diagnostic providers");
       }
     }
+    if (require_stream && (options.contracts_only || list_providers))
+      throw std::invalid_argument("--require-explicit-stream requires device execution");
     if (options.contracts_only) {
       if (list_providers || options.explicit_provider || dtype_coverage || !options.selected_cases.empty())
         throw std::invalid_argument("--check-contracts runs the entire authored catalog");
@@ -104,7 +108,7 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
           throw std::runtime_error("missing contract validation");
         } catch (const MetadataChecked &) {
           if (!entry.rejection) { verified.insert(entry.contract_key); ++positive; }
-          ++negative;
+          else ++negative;
         } catch (const std::exception &error) {
           ++failures;
           std::cerr << "invalid_fixture " << entry.id << " " << error.what() << '\n';
@@ -167,8 +171,11 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
     if (!session) throw std::runtime_error("runtime_unavailable: factory returned null");
     if (session->device().type() != runner->device_type || session->device().index() != options.device_index)
       throw std::runtime_error("runner_device_mismatch: factory returned a different device/index");
+    if (require_stream && !session->stream())
+      throw std::runtime_error("explicit_stream_required: session returned a null stream");
     const auto mandatory = std::count_if(selected.begin(), selected.end(), [&](const auto *e) { return required(*e); });
     std::cout << "{\"record\":\"run_manifest\",\"catalog_cases\":" << cases.size()
+              << ",\"explicit_stream\":" << (session->stream() ? "true" : "false")
               << ",\"selected_contracts\":" << selected_contracts.size() << ",\"selected_cases\":" << selected.size()
               << ",\"required_selected_cases\":" << mandatory << ",\"external_driver_catalog_cases\":" << external_catalog
               << ",\"unselected_catalog_cases\":" << cases.size() - selected.size()

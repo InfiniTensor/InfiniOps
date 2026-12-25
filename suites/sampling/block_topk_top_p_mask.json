@@ -180,5 +180,14 @@
       "logits": {"dtype": "float32", "shape": [2, 3], "values": [2, 3, 1, 1, 2, 3]},
       "out": {"dtype": "float32", "shape": [2, 3], "values": [99, 99, 99, 99, 99, 99], "expected": [2, 3, 1, 1, 2, 3]}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_partial_final_block",
+      "attributes": {"block_size": 3, "top_k": 8, "top_p": 1},
+      "logits": {"dtype": "float16", "shape": [32, 256], "values": {"fill": 0, "count": 8192, "updates": []}},
+      "out": {"dtype": "float16", "shape": [32, 256], "values": {"fill": 0, "count": 8192, "updates": []}, "expected": {"fill": 0, "count": 8192, "updates": []}},
+      "expect_reject": "contract"
+    }
   ]
 }

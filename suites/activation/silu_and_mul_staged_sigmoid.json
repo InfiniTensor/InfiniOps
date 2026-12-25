@@ -54,5 +54,20 @@
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "two_rows_zero_and_saturated_gates",
+      "input": {"shape": [2, 6], "dtype": "float16", "values": [8, -8, 0, -2, 5, 1, 0, 8, -8, -1, 0.5, -4]},
+      "out": {"shape": [2, 3], "dtype": "float16", "values": [-5, -5, -5, -5, -5, -5], "expected": [-16, 0, 0, 0, 4, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_output_width_not_half",
+      "input": {"shape": [1, 4], "dtype": "float16", "values": [1, 2, 3, 4]},
+      "out": {"shape": [1, 1], "dtype": "float16", "values": [-5], "expected": [-5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

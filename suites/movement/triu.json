@@ -165,6 +165,13 @@
       "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, 3, 4]},
       "out": {"shape": [2, 2], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [1, 2, 0, 4]},
       "attributes": {"diagonal": 0}
+    },
+    {
+      "name": "reject_vector_has_no_matrix_axes",
+      "input": {"shape": [3], "dtype": "float32", "values": [1, 2, 3]},
+      "out": {"shape": [3], "dtype": "float32", "values": [-9, -9, -9], "expected": [-9, -9, -9]},
+      "attributes": {"diagonal": 0},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

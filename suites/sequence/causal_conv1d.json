@@ -9,5 +9,21 @@
     "format": "tensor_cases"
   },
   "generator": "state_pool",
-  "sha256": "6b0aac9e23df3203aa95dcdb678eb371c567e0d8dea88be740c6f41641396882"
+  "sha256": "6b0aac9e23df3203aa95dcdb678eb371c567e0d8dea88be740c6f41641396882",
+  "shared_cases": [
+    {
+      "name": "reject_history_missing_one_tap",
+      "input": {"values": [0], "shape": [2, 0, 2], "dtype": "float32", "strides": [2, 2, 1]},
+      "weight": {"values": [0, 0, 0, 0, 0, 0, 0, 0], "shape": [2, 1, 4], "dtype": "float32"},
+      "conv_state": {"values": {"count": 12, "fill": -7, "updates": []}, "shape": [3, 2, 2], "dtype": "float32", "expected": {"count": 12, "fill": -7, "updates": []}},
+      "bias": {"values": [0, 0], "shape": [2], "dtype": "float32"},
+      "cu_seqlens": null,
+      "initial_state_indices": {"values": [0, 0], "shape": [2], "dtype": "int64"},
+      "final_state_indices": null,
+      "out": {"values": [-7], "shape": [2, 0, 2], "dtype": "float32", "strides": [2, 2, 1], "expected": [-7]},
+      "final_conv_state": {"values": {"count": 12, "fill": -7, "updates": []}, "shape": [2, 2, 3], "dtype": "float32", "expected": {"count": 12, "fill": -7, "updates": []}},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
 }

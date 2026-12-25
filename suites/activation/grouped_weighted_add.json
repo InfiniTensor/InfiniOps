@@ -11,5 +11,24 @@
       "out": {"shape": [1, 4], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [1, 1, 4, 4]},
       "attributes": {"hidden_size": 2, "groups": 2}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "two_rows_independent_group_weights",
+      "residual": {"shape": [2, 4], "dtype": "float16", "values": [1, 2, 3, 4, -4, -3, -2, -1]},
+      "block_output": {"shape": [2, 2], "dtype": "float16", "values": [2, -2, 6, 4]},
+      "injection_weight": {"shape": [2, 2], "dtype": "float16", "values": [0, -1, 0.5, 2]},
+      "out": {"shape": [2, 4], "dtype": "float16", "values": [-5, -5, -5, -5, -5, -5, -5, -5], "expected": [1, 2, 1, 6, -1, -1, 10, 7]},
+      "attributes": {"hidden_size": 2, "groups": 2}
+    },
+    {
+      "name": "reject_injection_width",
+      "residual": {"shape": [1, 4], "dtype": "float32", "values": [1, 2, 3, 4]},
+      "block_output": {"shape": [1, 2], "dtype": "float32", "values": [1, 2]},
+      "injection_weight": {"shape": [1, 1], "dtype": "float32", "values": [1]},
+      "out": {"shape": [1, 4], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [-5, -5, -5, -5]},
+      "attributes": {"hidden_size": 2, "groups": 2},
+      "expect_reject": "contract"
+    }
   ]
 }

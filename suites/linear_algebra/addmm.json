@@ -142,5 +142,16 @@
   "session_cases": [
     {"name": "dtype_float32_to_float16_zero_alpha_scales_matrix_bias", "bias": {"shape": [2, 2], "values": [1.0, 2.0, 3.0, 4.0], "dtype": "float16"}, "input": {"shape": [2, 1], "values": [99.0, 99.0], "dtype": "float16"}, "other": {"shape": [1, 2], "values": [99.0, 99.0], "dtype": "float16"}, "out": {"shape": [2, 2], "values": [-37.0, -37.0, -37.0, -37.0], "expected": [-2.0, -4.0, -6.0, -8.0], "dtype": "float16"}, "attributes": {"alpha": 0, "beta": -2}},
     {"name": "dtype_float32_to_bfloat16_zero_alpha_scales_matrix_bias", "bias": {"shape": [2, 2], "values": [1.0, 2.0, 3.0, 4.0], "dtype": "bfloat16"}, "input": {"shape": [2, 1], "values": [99.0, 99.0], "dtype": "bfloat16"}, "other": {"shape": [1, 2], "values": [99.0, 99.0], "dtype": "bfloat16"}, "out": {"shape": [2, 2], "values": [-37.0, -37.0, -37.0, -37.0], "expected": [-2.0, -4.0, -6.0, -8.0], "dtype": "bfloat16"}, "attributes": {"alpha": 0, "beta": -2}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_bias_not_broadcastable",
+      "bias": {"shape": [3], "dtype": "float32", "values": [1, 2, 3]},
+      "input": {"shape": [2, 3], "values": [1, 2, 3, 4, 5, 6]},
+      "other": {"shape": [3, 2], "values": [1, 0, 0, 1, 2, 3]},
+      "out": {"shape": [2, 2], "values": [-37, -37, -37, -37], "expected": [-37, -37, -37, -37]},
+      "attributes": {"full_fp32": true},
+      "expect_reject": "contract"
+    }
   ]
 }

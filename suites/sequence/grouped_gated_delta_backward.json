@@ -110,5 +110,23 @@
       "dg": {"shape": [2, 3, 4], "dtype": "float32", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
       "dbeta": {"shape": [2, 3, 4], "dtype": "float32", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_reduced_precision_beta_gradient",
+      "q": {"shape": [1, 2, 16, 128], "dtype": "bfloat16", "values": {"count": 4096, "fill": 0, "updates": []}},
+      "k": {"shape": [1, 2, 16, 128], "dtype": "bfloat16", "values": {"count": 4096, "fill": 0, "updates": []}},
+      "v": {"shape": [1, 2, 16, 128], "dtype": "bfloat16", "values": {"count": 4096, "fill": 0, "updates": []}},
+      "g": {"shape": [1, 2, 16], "dtype": "float32", "values": {"count": 32, "fill": 0, "updates": []}},
+      "beta": {"shape": [1, 2, 16], "dtype": "float32", "values": {"count": 32, "fill": 0, "updates": []}},
+      "grad_out": {"shape": [1, 2, 16, 128], "dtype": "bfloat16", "values": {"count": 4096, "fill": 0, "updates": []}},
+      "dq": {"shape": [1, 2, 16, 128], "dtype": "bfloat16", "values": {"count": 4096, "fill": -7, "updates": []}, "expected": {"count": 4096, "fill": -7, "updates": []}},
+      "dk": {"shape": [1, 2, 16, 128], "dtype": "bfloat16", "values": {"count": 4096, "fill": -7, "updates": []}, "expected": {"count": 4096, "fill": -7, "updates": []}},
+      "dv": {"shape": [1, 2, 16, 128], "dtype": "bfloat16", "values": {"count": 4096, "fill": -7, "updates": []}, "expected": {"count": 4096, "fill": -7, "updates": []}},
+      "dg": {"shape": [1, 2, 16], "dtype": "float32", "values": {"count": 32, "fill": -7, "updates": []}, "expected": {"count": 32, "fill": -7, "updates": []}},
+      "dbeta": {"shape": [1, 2, 16], "dtype": "bfloat16", "values": {"count": 32, "fill": -7, "updates": []}, "expected": {"count": 32, "fill": -7, "updates": []}},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

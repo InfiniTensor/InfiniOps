@@ -605,6 +605,39 @@ def check_family_layout(names):
                 raise ValueError(f"keep {op} with {forward} in {owners[forward]}")
 
 
+def _fixture_input(tensor, access):
+    """Canonicalize storage spelling, keeping execution-relevant layout and inputs."""
+    if tensor is None:
+        return None
+    if isinstance(tensor, list):
+        return [_fixture_input(item, access) for item in tensor]
+    shape = tensor["shape"]
+    strides = tensor.get("strides") or suites.contiguous_strides(shape)
+    dtype = tensor.get("dtype", "float32")
+    # Output shape and placement affect a call, but write-only poison does not.
+    values = None if access == "write" else suites.expand_tensor_values(
+        tensor["values"], double_precision=dtype == "float64")
+    return shape, strides, dtype, tensor.get("placement", "device"), values
+
+
+def check_authored_coverage(name, spec, suite):
+    """Require distinct inputs and a mandatory contract rejection before deriving probes."""
+    mandatory = suite["cases"] + suite.get("shared_cases", [])
+    if not any(case.get("expect_reject") == "contract" for case in mandatory):
+        raise ValueError(f"missing mandatory contract rejection: {name}")
+    defaults = {attr["name"]: attr["default"] for attr in spec["attributes"]}
+    positives = set()
+    for case in mandatory + suite.get("session_cases", []):
+        if "expect_reject" in case:
+            continue
+        attrs = {**defaults, **case["attributes"]}
+        tensors = [_fixture_input(case[t["name"]], t["access"]) for t in spec["tensors"]]
+        positives.add(contracts.serialized([attrs, tensors]))
+        if len(positives) >= 2:
+            return
+    raise ValueError(f"need two distinct authored positive inputs: {name}")
+
+
 def check_dtype_fixtures(name, spec, suite):
     """Require a fixture or probe for each storage type, excluding rejection tests.
 
@@ -647,6 +680,7 @@ def check(output=None):
         generate_tuning_codec.generate(spec)
         if suite.get("component") != suites.PORTABLE_CASES:
             raise ValueError(f"public suites must directly declare tensor_cases: {name}")
+        check_authored_coverage(name, spec, suite)
         check_dtype_fixtures(name, spec, suite)
         normalized[name] = {k: v for k, v in suite.items() if k not in ("oracle", "external_driver")}
         rows.append((key, name, ",".join(spec["dtypes"]), len(suite["cases"]) + len(suite.get("session_cases", [])) + len(suite.get("shared_cases", [])),

@@ -57,5 +57,15 @@
     {"name": "dtype_float32_to_float16_repeated_indices_and_forward_padding_row", "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "int32"}, "weight": {"values": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "shape": [3, 2], "expected": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "dtype": "float16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [7.0, 8.0, 3.0, 4.0, 7.0, 8.0, 5.0, 6.0, -37.0], "shape": [2, 2, 2], "dtype": "float16"}, "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}},
     {"name": "dtype_float32_to_bfloat16_repeated_indices_and_forward_padding_row", "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "int32"}, "weight": {"values": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "shape": [3, 2], "expected": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "dtype": "bfloat16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [7.0, 8.0, 3.0, 4.0, 7.0, 8.0, 5.0, 6.0, -37.0], "shape": [2, 2, 2], "dtype": "bfloat16"}, "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}},
     {"name": "dtype_int32_to_uint32_repeated_indices_and_forward_padding_row", "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "uint32", "storage": "integer"}, "weight": {"values": [3, 4, 5, 6, 7, 8], "shape": [3, 2], "expected": [3, 4, 5, 6, 7, 8]}, "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [7, 8, 3, 4, 7, 8, 5, 6, -37], "shape": [2, 2, 2]}, "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_missing_embedding_axis",
+      "input": {"values": [2, 0, 2, 1], "shape": [2, 2], "dtype": "int32"},
+      "weight": {"values": [3, 4, 5, 6, 7, 8], "shape": [3, 2], "expected": [3, 4, 5, 6, 7, 8]},
+      "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37, -37], "expected": [-37, -37, -37, -37, -37, -37, -37, -37, -37], "shape": [2, 2]},
+      "attributes": {"padding_idx": -1, "scale_grad_by_freq": true, "sparse": true},
+      "expect_reject": "contract"
+    }
   ]
 }

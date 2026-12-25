@@ -204,5 +204,15 @@
         "descending": true
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_noncontiguous_indices",
+      "input": {"shape": [7], "dtype": "int64", "values": [-5, 7, 0, -5, 7, 0, 1]},
+      "values": {"shape": [7], "dtype": "int64", "values": [-37, -37, -37, -37, -37, -37, -37], "expected": [-37, -37, -37, -37, -37, -37, -37]},
+      "indices": {"shape": [7], "dtype": "int64", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "strides": [2]},
+      "attributes": {"descending": false},
+      "expect_reject": "contract"
+    }
   ]
 }

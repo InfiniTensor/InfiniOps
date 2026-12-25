@@ -10,5 +10,23 @@
     "context_setup": "testing::provide_nvidia_test_workspace"
   },
   "generator": "state_pool",
-  "sha256": "7f4b3052b341257040cd9f5c3d33416cc9ad799f7a592d763c1b5b7afd8ae8f3"
+  "sha256": "7f4b3052b341257040cd9f5c3d33416cc9ad799f7a592d763c1b5b7afd8ae8f3",
+  "shared_cases": [
+    {
+      "name": "reject_zero_chunk_size",
+      "q": {"values": [0], "shape": [2, 0, 1, 64], "dtype": "float32", "strides": [64, 64, 64, 1]},
+      "k": {"values": [0], "shape": [2, 0, 1, 64], "dtype": "float32", "strides": [64, 64, 64, 1]},
+      "v": {"values": [0], "shape": [2, 0, 2, 64], "dtype": "float32", "strides": [128, 128, 64, 1]},
+      "g": {"values": [0], "shape": [2, 0, 2], "dtype": "float32", "strides": [2, 2, 1]},
+      "beta": {"values": [0], "shape": [2, 0, 2], "dtype": "float32", "strides": [2, 2, 1]},
+      "initial_state": {"values": {"count": 24576, "fill": -7, "updates": []}, "shape": [3, 2, 64, 64], "dtype": "float32", "expected": {"count": 24576, "fill": -7, "updates": []}},
+      "initial_state_indices": {"values": [0, 0], "shape": [2], "dtype": "int64"},
+      "final_state_indices": null,
+      "out": {"values": [-7], "shape": [2, 0, 2, 64], "dtype": "float32", "strides": [128, 128, 64, 1], "expected": [-7]},
+      "final_state": {"values": {"count": 16384, "fill": -7, "updates": []}, "shape": [2, 2, 64, 64], "dtype": "float32", "expected": {"count": 16384, "fill": -7, "updates": []}},
+      "attributes": {"use_qk_l2norm": false, "chunk_size": 0},
+      "cu_seqlens": null,
+      "expect_reject": "contract"
+    }
+  ]
 }

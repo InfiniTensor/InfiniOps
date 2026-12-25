@@ -30,5 +30,22 @@
       "da_log": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0], "expected": [-0.2001953125, -0.1357421875, 0.146484375, 0.5], "atol": 0.002},
       "ddt_bias": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0], "expected": [-0.1435546875, -0.09814453125, 0.08740234375, 0.396484375], "atol": 0.002}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_optional_bias_gradient_heads",
+      "attributes": {"softplus_beta": 1.0, "threshold": 20.0},
+      "dg": {"shape": [1, 2, 2], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "dbeta": {"shape": [1, 2, 2], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "a": {"shape": [1, 2, 2], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "b0": {"shape": [1, 2, 2], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "a_log": {"shape": [2], "dtype": "bfloat16", "values": [0, 0]},
+      "dt_bias": {"shape": [2], "dtype": "bfloat16", "values": [0, 0]},
+      "da": {"shape": [1, 2, 2], "dtype": "bfloat16", "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "db0": {"shape": [1, 2, 2], "dtype": "bfloat16", "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "da_log": {"shape": [2], "dtype": "bfloat16", "values": [-7, -7], "expected": [-7, -7]},
+      "ddt_bias": {"shape": [1], "dtype": "bfloat16", "values": [-7], "expected": [-7]},
+      "expect_reject": "contract"
+    }
   ]
 }

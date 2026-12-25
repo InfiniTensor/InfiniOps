@@ -18,5 +18,14 @@
   ],
   "session_cases": [
     {"name": "storage_float64", "input": {"values": [1.0, -2.0, 3.0, 4.0], "shape": [2, 2], "dtype": "float64"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-0.5, 1.0, -1.5, -2.0, -37.0], "shape": [2, 2], "dtype": "float64"}, "attributes": {"alpha": -0.5}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_overlapping_output_rows",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, 3, 4]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "strides": [1, 1], "expected": [-5, -5, -5, -5]},
+      "attributes": {"alpha": -2.0},
+      "expect_reject": "contract"
+    }
   ]
 }

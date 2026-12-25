@@ -282,5 +282,18 @@
   ],
   "session_cases": [
     {"name": "storage_float16", "q": {"shape": [1, 1, 1, 1], "dtype": "float16", "values": [0.0]}, "k_cache": {"shape": [2, 2, 1, 1], "dtype": "float16", "values": [0.0, 0.0, 0.0, 0.0]}, "v_cache": {"shape": [2, 2, 1, 1], "dtype": "float16", "values": [1.0, 2.0, 3.0, 4.0]}, "out": {"shape": [1, 1, 1, 1], "dtype": "float16", "values": [0.0], "expected": [3.0]}, "cache_seqlens": {"shape": [1], "dtype": "int32", "values": [1], "placement": "host"}, "block_table": {"shape": [1, 2], "dtype": "int32", "values": [1, -1], "placement": "host"}, "attributes": {"logical_kv_upper_bound": 4, "softmax_scale": 1}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_negative_logical_kv_bound",
+      "q": {"shape": [1, 1, 1, 1], "dtype": "float32", "values": [0]},
+      "k_cache": {"shape": [2, 2, 1, 1], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "v_cache": {"shape": [2, 2, 1, 1], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "out": {"shape": [1, 1, 1, 1], "dtype": "float32", "values": [-7], "expected": [-7]},
+      "cache_seqlens": {"shape": [1], "dtype": "int32", "values": [1], "placement": "host"},
+      "block_table": {"shape": [1, 2], "dtype": "int32", "values": [0, 0], "placement": "host"},
+      "attributes": {"logical_kv_upper_bound": -1, "softmax_scale": 1},
+      "expect_reject": "contract"
+    }
   ]
 }

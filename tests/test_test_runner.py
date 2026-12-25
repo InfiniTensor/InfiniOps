@@ -413,7 +413,15 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
                 self.assertTrue(all(x >= 0 for x in row["synchronized_call_us"]))
             checked = subprocess.run([str(executable), "--check-contracts"], capture_output=True, text=True)
             self.assertEqual(checked.returncode, 0, checked.stderr)
-            self.assertIn(f"positive={len(positives)} negative={len(all_cases)} failures=0", checked.stdout)
+            self.assertIn(f"positive={len(positives)} negative={len(all_cases)-len(positives)} failures=0",
+                          checked.stdout)
+            for flags, reason in [([], "explicit_stream_required"),
+                                  (["--check-contracts"], "requires device execution"),
+                                  (["--list-providers"], "requires device execution")]:
+                result = subprocess.run([str(executable), "--require-explicit-stream", *flags],
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
             for variable, status, diagnostic in [
                 ("RUNNER_TEST_REJECT_ALL", 3, "required_provider_not_executed: infini.add@2:Tensor.Tensor.alpha.out reject"),
                 ("RUNNER_TEST_MISMATCH", 2, "runner_device_mismatch"),

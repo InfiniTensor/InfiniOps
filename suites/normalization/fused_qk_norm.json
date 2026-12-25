@@ -8,5 +8,15 @@
     "device": "nvidia",
     "format": "tensor_cases"
   },
-  "cases": [{"name": "packed_with_gap_float16", "attributes": {"num_heads_q": 1, "num_heads_k": 1, "num_heads_v": 1, "head_dim": 2, "eps": 0}, "qkv": {"dtype": "float16", "shape": [2, 6], "values": [2, -2, 4, 4, 8, 9, 99, 3, 3, -2, 2, -1, -3], "strides": [7, 1], "expected": [2, -3, 1, 4, 8, 9, 99, 2, 3, -1, 4, -1, -3]}, "q_weight": {"dtype": "float16", "shape": [2], "values": [2, 3]}, "k_weight": {"dtype": "float16", "shape": [2], "values": [1, 4]}}, {"name": "packed_with_gap_bfloat16", "attributes": {"num_heads_q": 1, "num_heads_k": 1, "num_heads_v": 1, "head_dim": 2, "eps": 0}, "qkv": {"dtype": "bfloat16", "shape": [2, 6], "values": [2, -2, 4, 4, 8, 9, 99, 3, 3, -2, 2, -1, -3], "strides": [7, 1], "expected": [2, -3, 1, 4, 8, 9, 99, 2, 3, -1, 4, -1, -3]}, "q_weight": {"dtype": "bfloat16", "shape": [2], "values": [2, 3]}, "k_weight": {"dtype": "bfloat16", "shape": [2], "values": [1, 4]}}]
+  "cases": [{"name": "packed_with_gap_float16", "attributes": {"num_heads_q": 1, "num_heads_k": 1, "num_heads_v": 1, "head_dim": 2, "eps": 0}, "qkv": {"dtype": "float16", "shape": [2, 6], "values": [2, -2, 4, 4, 8, 9, 99, 3, 3, -2, 2, -1, -3], "strides": [7, 1], "expected": [2, -3, 1, 4, 8, 9, 99, 2, 3, -1, 4, -1, -3]}, "q_weight": {"dtype": "float16", "shape": [2], "values": [2, 3]}, "k_weight": {"dtype": "float16", "shape": [2], "values": [1, 4]}}, {"name": "packed_with_gap_bfloat16", "attributes": {"num_heads_q": 1, "num_heads_k": 1, "num_heads_v": 1, "head_dim": 2, "eps": 0}, "qkv": {"dtype": "bfloat16", "shape": [2, 6], "values": [2, -2, 4, 4, 8, 9, 99, 3, 3, -2, 2, -1, -3], "strides": [7, 1], "expected": [2, -3, 1, 4, 8, 9, 99, 2, 3, -1, 4, -1, -3]}, "q_weight": {"dtype": "bfloat16", "shape": [2], "values": [2, 3]}, "k_weight": {"dtype": "bfloat16", "shape": [2], "values": [1, 4]}}],
+  "shared_cases": [
+    {
+      "name": "reject_inconsistent_packed_head_count",
+      "attributes": {"num_heads_q": 1, "num_heads_k": 1, "num_heads_v": 2, "head_dim": 2, "eps": 0},
+      "qkv": {"dtype": "float16", "shape": [2, 6], "values": {"count": 13, "fill": -7, "updates": []}, "strides": [7, 1], "expected": {"count": 13, "fill": -7, "updates": []}},
+      "q_weight": {"dtype": "float16", "shape": [2], "values": [0, 0]},
+      "k_weight": {"dtype": "float16", "shape": [2], "values": [0, 0]},
+      "expect_reject": "contract"
+    }
+  ]
 }

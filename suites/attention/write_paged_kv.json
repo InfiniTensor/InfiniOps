@@ -259,5 +259,17 @@
   ],
   "session_cases": [
     {"name": "storage_float32", "attributes": {}, "key": {"shape": [3, 1, 64], "dtype": "float32", "values": {"count": 192, "fill": 0.0, "updates": [[0, 2.0], [64, 3.0], [191, 5.0]]}}, "value": {"shape": [3, 1, 32], "dtype": "float32", "values": {"count": 96, "fill": 0.0, "updates": [[0, 7.0], [32, 8.0], [95, 9.0]]}}, "slot_mapping": {"shape": [3], "dtype": "int64", "values": [1, -1, 0]}, "key_cache": {"shape": [2, 1, 1, 64], "dtype": "float32", "values": {"count": 128, "fill": 0.0, "updates": []}, "expected": {"count": 128, "fill": 0.0, "updates": [[63, 5.0], [64, 2.0]]}}, "value_cache": {"shape": [2, 1, 1, 32], "dtype": "float32", "values": {"count": 64, "fill": 0.0, "updates": []}, "expected": {"count": 64, "fill": 0.0, "updates": [[31, 9.0], [32, 7.0]]}}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_value_width_differs_from_cache",
+      "attributes": {},
+      "key": {"shape": [3, 1, 64], "dtype": "float16", "values": {"count": 192, "fill": 0, "updates": []}},
+      "value": {"shape": [3, 1, 31], "dtype": "float16", "values": {"count": 93, "fill": 0, "updates": []}},
+      "slot_mapping": {"shape": [3], "dtype": "int64", "values": [0, 0, 0]},
+      "key_cache": {"shape": [2, 1, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": -7, "updates": []}, "expected": {"count": 128, "fill": -7, "updates": []}},
+      "value_cache": {"shape": [2, 1, 1, 32], "dtype": "float16", "values": {"count": 64, "fill": -7, "updates": []}, "expected": {"count": 64, "fill": -7, "updates": []}},
+      "expect_reject": "contract"
+    }
   ]
 }

@@ -129,7 +129,14 @@ void check_tensor_case(const TensorCase &entry, const std::vector<Element> &actu
                                 : static_cast<long double>(actual[i]) == entry.expected[i];
     } else {
       const float value = to_float(actual[i]);
-      matches = std::isfinite(value) && std::abs(value - entry.expected[i]) <= entry.absolute_tolerance;
+      // Read-only FP32 classification fixtures can carry explicit IEEE inputs.
+      const float expected = entry.expected[i];
+      if (std::isnan(expected))
+        matches = std::isnan(value);
+      else if (std::isinf(expected))
+        matches = value == expected;
+      else
+        matches = std::isfinite(value) && std::abs(value - expected) <= entry.absolute_tolerance;
     }
     if (!matches) {
       std::ostringstream reason;

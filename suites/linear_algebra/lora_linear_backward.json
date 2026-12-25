@@ -42,5 +42,21 @@
       "da": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [6, -12]},
       "db0": {"shape": [2, 1], "dtype": "bfloat16", "values": [0, 0], "expected": [2, 4]}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_saved_rank_mismatch",
+      "dy": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "x": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -2]},
+      "w": {"shape": [2, 2], "dtype": "bfloat16", "values": [2, 1, 1, -1]},
+      "a": {"shape": [8, 2], "dtype": "bfloat16", "values": [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      "b0": {"shape": [2, 8], "dtype": "bfloat16", "values": [2, 1, 0, 0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0, 0]},
+      "z": {"shape": [1, 7], "dtype": "bfloat16", "values": [1, -2, 0, 0, 0, 0, 0, 0]},
+      "dx": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 0]},
+      "da": {"shape": [8, 2], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      "db0": {"shape": [2, 8], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

@@ -16,6 +16,13 @@
       "value": {"shape": [], "dtype": "float32", "values": [3.25]},
       "out": {"shape": [2, 2], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [3.25, 3.25, 3.25, 3.25]},
       "attributes": {}
+    },
+    {
+      "name": "reject_multiple_source_values",
+      "value": {"shape": [2], "dtype": "int64", "values": [1, 2]},
+      "out": {"shape": [2, 2], "strides": [3, 1], "dtype": "int64", "storage": "integer", "values": [-37, -37, -37, -37, -37, -37], "expected": [-37, -37, -37, -37, -37, -37]},
+      "attributes": {},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

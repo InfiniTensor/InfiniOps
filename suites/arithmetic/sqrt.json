@@ -1,2 +1,19 @@
 {"contract":"infini.sqrt@1:Tensor.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"square_roots","input":{"shape":[2],"values":[4,9]},"out":{"shape":[2],"values":[-1,-1],"expected":[2,3]},"attributes":{}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"square_roots","input":{"shape":[2],"values":[4,9]},"out":{"shape":[2],"values":[-1,-1],"expected":[2,3]},"attributes":{}}],
+  "shared_cases": [
+    {
+      "name": "zero_and_binary_fractions",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [0, 0.0625, 0.25, 2.25]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [0, 0.25, 0.5, 1.5]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_aliased_input",
+      "input": {"shape": [2], "dtype": "float32", "values": [-5, -5]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "views": {"out": "input"},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
+}

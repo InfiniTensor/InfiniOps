@@ -54,5 +54,20 @@
         }
       ]
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "weight_near_end_and_mixed_ranks",
+      "self": [{"shape": [2], "dtype": "float32", "values": [4, -4], "expected": [1, -1]}, {"shape": [1, 1], "dtype": "float32", "values": [-2], "expected": [7]}],
+      "other": [{"shape": [2], "dtype": "float32", "values": [0, 0]}, {"shape": [1, 1], "dtype": "float32", "values": [10]}],
+      "attributes": {"alpha": 0.75}
+    },
+    {
+      "name": "reject_end_shape",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]}],
+      "other": [{"shape": [1, 2], "dtype": "float32", "values": [1, 2]}],
+      "attributes": {"alpha": 1.0},
+      "expect_reject": "contract"
+    }
   ]
 }

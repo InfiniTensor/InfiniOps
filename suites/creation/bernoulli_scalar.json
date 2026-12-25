@@ -1,2 +1,18 @@
 {"contract":"infini.bernoulli_scalar@1:Probability.RuntimeRng.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"certain_one","out":{"shape":[4],"dtype":"float32","values":[0,0,0,0],"expected":[1,1,1,1]},"attributes":{"probability":1},"invocation":{"seed":1,"offset":128}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"certain_one","out":{"shape":[4],"dtype":"float32","values":[0,0,0,0],"expected":[1,1,1,1]},"attributes":{"probability":1},"invocation":{"seed":1,"offset":128}}],
+  "shared_cases": [
+    {
+      "name": "zero_probability_single_element",
+      "out": {"shape": [1], "dtype": "float32", "values": [-9], "expected": [0]},
+      "invocation": {"seed": 7, "offset": 0},
+      "attributes": {"probability": 0}
+    },
+    {
+      "name": "reject_probability_above_one",
+      "out": {"shape": [4], "dtype": "float32", "values": [0, 0, 0, 0], "expected": [0, 0, 0, 0]},
+      "attributes": {"probability": 1.01},
+      "invocation": {"seed": 1, "offset": 128},
+      "expect_reject": "contract"
+    }
+  ]
+}

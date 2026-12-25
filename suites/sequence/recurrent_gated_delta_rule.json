@@ -9,5 +9,22 @@
     "format": "tensor_cases"
   },
   "generator": "state_pool",
-  "sha256": "2971c38b2a140487b2e780df199f2375080a550550c00f712ac09dad3f5c805e"
+  "sha256": "2971c38b2a140487b2e780df199f2375080a550550c00f712ac09dad3f5c805e",
+  "shared_cases": [
+    {
+      "name": "reject_two_final_state_destinations",
+      "q": {"values": {"count": 128, "fill": 0, "updates": []}, "shape": [2, 1, 1, 64], "dtype": "float32"},
+      "k": {"values": {"count": 128, "fill": 0, "updates": []}, "shape": [2, 1, 1, 64], "dtype": "float32"},
+      "v": {"values": {"count": 256, "fill": 0, "updates": []}, "shape": [2, 1, 2, 64], "dtype": "float32"},
+      "g": {"values": [0, 0, 0, 0], "shape": [2, 1, 2], "dtype": "float32"},
+      "beta": {"values": [0, 0, 0, 0], "shape": [2, 1, 2], "dtype": "float32"},
+      "initial_state": {"values": {"count": 24576, "fill": -7, "updates": []}, "shape": [3, 2, 64, 64], "dtype": "float32", "expected": {"count": 24576, "fill": -7, "updates": []}},
+      "initial_state_indices": {"values": [0, 0], "shape": [2], "dtype": "int64"},
+      "final_state_indices": {"values": [0, 0], "shape": [2], "dtype": "int32"},
+      "out": {"values": {"count": 256, "fill": -7, "updates": []}, "shape": [2, 1, 2, 64], "dtype": "float32", "expected": {"count": 256, "fill": -7, "updates": []}},
+      "final_state": {"shape": [2, 2, 64, 64], "dtype": "float32", "values": {"count": 16384, "fill": -7, "updates": []}, "expected": {"count": 16384, "fill": -7, "updates": []}},
+      "attributes": {"use_qk_l2norm": false},
+      "expect_reject": "contract"
+    }
+  ]
 }

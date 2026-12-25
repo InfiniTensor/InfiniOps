@@ -37,5 +37,18 @@
         }
       ]
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "negative_shift_mixed_ranks",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-1.5, 1.5], "expected": [-3, 0]}, {"shape": [2, 1], "dtype": "float32", "values": [1, 0], "expected": [-0.5, -1.5]}],
+      "attributes": {"alpha": -1.5}
+    },
+    {
+      "name": "reject_strided_in_place_entry",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-5, -5, -5], "strides": [2], "expected": [-5, -5, -5]}],
+      "attributes": {"alpha": 0.5},
+      "expect_reject": "contract"
+    }
   ]
 }

@@ -21,5 +21,14 @@
     {"name": "dense_mixed_sign", "input": {"values": [-2, 0, 1, 2], "shape": [2, 2]}, "out": {"values": [-7, -7, -7, -7], "expected": [-0.238405844, 0, 0.731058579, 1.761594156], "shape": [2, 2]}, "attributes": {}},
     {"name": "dtype_float32_to_float16_strided_output_preserves_padding", "input": {"values": [-2.0, 0.0, 99.0, 1.0, 2.0], "shape": [2, 2], "strides": [3, 1], "dtype": "float16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-0.2384033203125, 0.0, -37.0, 0.73095703125, 1.76171875, -37.0], "shape": [2, 2], "strides": [3, 1], "dtype": "float16"}, "attributes": {}},
     {"name": "dtype_float32_to_bfloat16_strided_output_preserves_padding", "input": {"values": [-2.0, 0.0, 99.0, 1.0, 2.0], "shape": [2, 2], "strides": [3, 1], "dtype": "bfloat16"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0, -37.0], "expected": [-0.23828125, 0.0, -37.0, 0.73046875, 1.7578125, -37.0], "shape": [2, 2], "strides": [3, 1], "dtype": "bfloat16"}, "attributes": {}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_mixed_precision_output",
+      "input": {"shape": [2], "dtype": "bfloat16", "values": [-1, 1]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

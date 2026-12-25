@@ -165,6 +165,13 @@
       "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, 3, 4]},
       "out": {"shape": [2, 2], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [1, 0, 3, 4]},
       "attributes": {"diagonal": 0}
+    },
+    {
+      "name": "reject_overlapping_out",
+      "input": {"values": [1, 2, 3, 4, 5, 6], "shape": [2, 3]},
+      "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [-37, -37, -37, -37, -37, -37, -37, -37], "shape": [2, 3], "strides": [1, 1]},
+      "attributes": {"diagonal": 0},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

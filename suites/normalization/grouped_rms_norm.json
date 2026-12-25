@@ -10,5 +10,22 @@
       "out": {"shape": [1, 4], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [1, -2, 3, -1]},
       "attributes": {"group_size": 2, "eps": 0}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "single_feature_groups_with_zero_and_epsilon",
+      "input": {"shape": [2, 3], "dtype": "float32", "values": [1, -1, 0, -1, 0, 1]},
+      "weight": {"shape": [3], "dtype": "float32", "values": [2, -1, 4]},
+      "out": {"shape": [2, 3], "dtype": "float32", "values": [-7, -7, -7, -7, -7, -7], "expected": [1, 0.5, 0, -1, 0, 2]},
+      "attributes": {"group_size": 1, "eps": 3}
+    },
+    {
+      "name": "reject_nondivisible_group_width",
+      "input": {"shape": [1, 4], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "weight": {"shape": [4], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "out": {"shape": [1, 4], "dtype": "float32", "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "attributes": {"group_size": 3, "eps": 0},
+      "expect_reject": "contract"
+    }
   ]
 }

@@ -281,5 +281,19 @@
   ],
   "session_cases": [
     {"name": "storage_float32", "attributes": {"max_seqlen_q": 2, "max_seqlen_k": 2, "softmax_scale": 1.0986122886681098}, "block_table": {"shape": [1, 2], "dtype": "int32", "values": [1, 0]}, "q": {"shape": [2, 1, 64], "dtype": "float32", "values": {"count": 128, "fill": 0.0, "updates": [[127, 1.0]]}}, "k": {"shape": [2, 1, 1, 64], "dtype": "float32", "values": {"count": 128, "fill": 0.0, "updates": [[63, 1.0]]}}, "v": {"shape": [2, 1, 1, 32], "dtype": "float32", "values": {"count": 64, "fill": 0.0, "updates": [[0, 6.0], [31, 8.0], [32, 2.0]]}}, "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 2]}, "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 2]}, "out": {"shape": [2, 1, 32], "dtype": "float32", "values": {"count": 64, "fill": 0.0, "updates": []}, "expected": {"count": 64, "fill": 0.0, "updates": [[0, 2.0], [32, 5.0], [63, 6.0]]}}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_query_bound_exceeds_packed_queries",
+      "attributes": {"max_seqlen_q": 3, "max_seqlen_k": 2, "softmax_scale": 1.0986122886681098},
+      "block_table": {"shape": [1, 2], "dtype": "int32", "values": [0, 0]},
+      "q": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "k": {"shape": [2, 1, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "v": {"shape": [2, 1, 1, 32], "dtype": "float16", "values": {"count": 64, "fill": 0, "updates": []}},
+      "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "out": {"shape": [2, 1, 32], "dtype": "float16", "values": {"count": 64, "fill": -7, "updates": []}, "expected": {"count": 64, "fill": -7, "updates": []}},
+      "expect_reject": "contract"
+    }
   ]
 }

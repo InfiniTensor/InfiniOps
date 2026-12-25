@@ -1,2 +1,23 @@
 {"contract":"infini.addcmul@1:Tensor.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"product_with_coefficient","input":{"shape":[2],"values":[1,4]},"left":{"shape":[2],"values":[2,-2]},"right":{"shape":[2],"values":[3,4]},"out":{"shape":[2],"values":[-1,-1],"expected":[4,0]},"attributes":{"value":0.5}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"product_with_coefficient","input":{"shape":[2],"values":[1,4]},"left":{"shape":[2],"values":[2,-2]},"right":{"shape":[2],"values":[3,4]},"out":{"shape":[2],"values":[-1,-1],"expected":[4,0]},"attributes":{"value":0.5}}],
+  "shared_cases": [
+    {
+      "name": "unit_scale_cancellation_and_zeros",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [3, 1, 0, -6]},
+      "left": {"shape": [2, 2], "dtype": "float32", "values": [-1, 0, -2, 4]},
+      "right": {"shape": [2, 2], "dtype": "float32", "values": [3, -4, 1.5, 1.5]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [0, 1, -3, 0]},
+      "attributes": {"value": 1.0}
+    },
+    {
+      "name": "reject_left_product_alias",
+      "input": {"shape": [2], "dtype": "float32", "values": [1, 2]},
+      "left": {"shape": [2], "dtype": "float32", "values": [-5, -5]},
+      "right": {"shape": [2], "dtype": "float32", "values": [2, 3]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "views": {"out": "left"},
+      "attributes": {"value": 1.0},
+      "expect_reject": "contract"
+    }
+  ]
+}

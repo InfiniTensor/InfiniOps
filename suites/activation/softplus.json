@@ -31,5 +31,20 @@
   ],
   "contract": "infini.softplus@1:Tensor.out",
   "component": {"format": "tensor_cases"},
-  "external_driver": "cuda_style.tensor"
+  "external_driver": "cuda_style.tensor",
+  "shared_cases": [
+    {
+      "name": "scaled_threshold_equality_and_linear_branch",
+      "input": {"shape": [3], "dtype": "float32", "values": [-1, 0, 1]},
+      "out": {"shape": [3], "dtype": "float32", "values": [-5, -5, -5], "expected": [0.0634640055, 0.3465735903, 1]},
+      "attributes": {"beta": 2.0, "threshold": 0.0}
+    },
+    {
+      "name": "reject_zero_beta",
+      "input": {"shape": [2], "dtype": "float32", "values": [1, 0]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {"beta": 0.0, "threshold": 20.0},
+      "expect_reject": "contract"
+    }
+  ]
 }

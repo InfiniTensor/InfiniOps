@@ -9,5 +9,15 @@
     "format": "tensor_cases"
   },
   "generator": "w4_marlin",
-  "sha256": "f7f939cf8de9417de0117f58653f3f6e0df0c3384e2ba9c541ba616f5ea17142"
+  "sha256": "f7f939cf8de9417de0117f58653f3f6e0df0c3384e2ba9c541ba616f5ea17142",
+  "shared_cases": [
+    {
+      "name": "reject_awq_packed_width_mismatch",
+      "attributes": {"scheme": 0},
+      "qweight": {"values": {"fill": 0, "count": 1024, "updates": []}, "shape": [128, 7], "dtype": "int32", "storage": "integer"},
+      "out": {"values": {"fill": 0, "count": 1024, "updates": []}, "shape": [8, 128], "dtype": "int32", "storage": "integer", "expected": {"fill": 0, "count": 1024, "updates": []}},
+      "perm": null,
+      "expect_reject": "contract"
+    }
+  ]
 }

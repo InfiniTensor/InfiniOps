@@ -12,6 +12,19 @@
       "grad_weight": {"shape": [4], "dtype": "bfloat16", "values": [-9, -9, -9, -9], "expected": [-1, 1, -1, 1]},
       "grad_bias": {"shape": [4], "dtype": "bfloat16", "values": [-9, -9, -9, -9], "expected": [1, 1, 1, 1]},
       "attributes": {}
+    },
+    {
+      "name": "reject_gradient_weight_width",
+      "grad_out": {"shape": [1, 2], "dtype": "float32", "values": [0, 0]},
+      "input": {"shape": [1, 2], "dtype": "float32", "values": [0, 0]},
+      "mean": {"shape": [1, 1], "dtype": "float32", "values": [0]},
+      "rstd": {"shape": [1, 1], "dtype": "float32", "values": [0]},
+      "weight": null,
+      "grad_input": {"shape": [1, 2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "grad_weight": {"shape": [1], "dtype": "float32", "values": [-7], "expected": [-7]},
+      "grad_bias": {"shape": [2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "attributes": {},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

@@ -37,5 +37,22 @@
   ],
   "contract": "infini.sigmoid_backward@1:Tensor.Tensor.out",
   "component": {"format": "tensor_cases"},
-  "external_driver": "cuda_style.tensor"
+  "external_driver": "cuda_style.tensor",
+  "shared_cases": [
+    {
+      "name": "saved_endpoints_and_interior",
+      "grad_output": {"shape": [2, 2], "dtype": "bfloat16", "values": [3, -2, 4, 5]},
+      "input": {"shape": [2, 2], "dtype": "bfloat16", "values": [0, 0.25, 0.75, 1]},
+      "grad_input": {"shape": [2, 2], "dtype": "bfloat16", "values": [-5, -5, -5, -5], "expected": [0, -0.375, 0.75, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_gradient_broadcast",
+      "input": {"shape": [2], "dtype": "float32", "values": [0.25, 0.75]},
+      "grad_output": {"shape": [1], "dtype": "float32", "values": [1]},
+      "grad_input": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
 }

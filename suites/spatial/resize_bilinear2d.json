@@ -12,5 +12,14 @@
   "sha256": "98cc4ecb54e9a96d0d7fb82280eb6bcf8fd58056db619d7ddeee1c28da95b618",
   "session_cases": [
     {"name": "storage_float64", "attributes": {"align_corners": true}, "input": {"values": {"count": 8, "fill": -97.0, "updates": [[0, -0.5], [1, 0.375], [2, -0.375], [3, 0.5], [4, -0.25], [5, 0.625]]}, "shape": [1, 1, 3, 2], "dtype": "float64"}, "out": {"values": {"count": 3, "fill": -97.0, "updates": [[0, -11.0]]}, "shape": [1, 1, 1, 1], "dtype": "float64", "expected": {"count": 3, "fill": -97.0, "updates": [[0, -0.5]]}, "atol": 2e-06}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_overlapping_out",
+      "attributes": {"align_corners": false},
+      "input": {"values": {"count": 8, "fill": -97.0, "updates": [[0, -0.5], [1, 0.5], [2, 0.375], [3, -0.25], [4, -0.375], [5, 0.625]]}, "shape": [1, 1, 2, 3], "dtype": "float32", "strides": [6, 6, 1, 2]},
+      "out": {"values": {"count": 17, "fill": -11.0, "updates": [[15, -97.0], [16, -97.0]]}, "shape": [1, 1, 3, 5], "dtype": "float32", "expected": {"count": 17, "fill": -11.0, "updates": [[15, -97.0], [16, -97.0]]}, "strides": [1, 1, 1, 1]},
+      "expect_reject": "contract"
+    }
   ]
 }

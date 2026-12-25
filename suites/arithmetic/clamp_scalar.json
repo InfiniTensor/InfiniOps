@@ -37,5 +37,21 @@
   ],
   "contract": "infini.clamp_scalar@1:Tensor.Scalars.out",
   "component": {"format": "tensor_cases"},
-  "external_driver": "cuda_style.tensor"
+  "external_driver": "cuda_style.tensor",
+  "shared_cases": [
+    {
+      "name": "coincident_bounds",
+      "input": {"shape": [4], "dtype": "float32", "values": [-1, -0.25, 0, 1]},
+      "out": {"shape": [4], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [-0.25, -0.25, -0.25, -0.25]},
+      "attributes": {"lower": -0.25, "upper": -0.25}
+    },
+    {
+      "name": "reject_aliased_input",
+      "input": {"shape": [2], "dtype": "float32", "values": [-5, -5]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "views": {"out": "input"},
+      "attributes": {"lower": 0.0, "upper": 1.0},
+      "expect_reject": "contract"
+    }
+  ]
 }

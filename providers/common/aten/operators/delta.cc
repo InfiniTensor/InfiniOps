@@ -232,7 +232,13 @@ struct DeltaBlocks {
     // Inner-product telescoping in the zero-state recurrence gives
     // dg[t]-dg[t+1] = dot(q[t],dq[t]) - dot(v[t],dv[t]).
     auto diff = (q.data.unsqueeze(2)*dqb).sum(-1, true) - (values*dvb).sum(-1, true);
-    auto dgate = unpack(diff).squeeze(-1).flip({1}).cumsum(1).flip({1});
+    auto gate_diff = unpack(diff).squeeze(-1);
+#if defined(INFINIOPS_ATEN_MLU_STREAM)
+    // MLU flip can skip the time axis when a trailing singleton head
+    // retains its pre-transpose stride. Restore unit stride without a copy.
+    if (gate_diff.size(2) == 1) gate_diff = gate_diff.squeeze(2).unsqueeze(2);
+#endif
+    auto dgate = gate_diff.flip({1}).cumsum(1).flip({1});
     dgate.narrow(1, 0, 1).zero_();
     dg.copy_(dgate);
     dbeta.copy_(unpack(db).squeeze(-1));

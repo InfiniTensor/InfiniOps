@@ -6,5 +6,15 @@
   "session_cases": [
     {"name": "dtype_float32_to_float16_threshold_and_tie", "input": {"shape": [4], "values": [1.0, 2.0, 3.0, 4.0], "dtype": "float16"}, "other": {"shape": [4], "values": [-1.0, 0.0, 0.5, 2.0], "dtype": "float16"}, "out": {"shape": [4], "values": [-1.0, -1.0, -1.0, -1.0], "expected": [0.0, 0.0, 3.0, 4.0], "dtype": "float16"}, "attributes": {"threshold": 0.0}},
     {"name": "dtype_float32_to_bfloat16_threshold_and_tie", "input": {"shape": [4], "values": [1.0, 2.0, 3.0, 4.0], "dtype": "bfloat16"}, "other": {"shape": [4], "values": [-1.0, 0.0, 0.5, 2.0], "dtype": "bfloat16"}, "out": {"shape": [4], "values": [-1.0, -1.0, -1.0, -1.0], "expected": [0.0, 0.0, 3.0, 4.0], "dtype": "bfloat16"}, "attributes": {"threshold": 0.0}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_threshold_shape_mismatch",
+      "input": {"shape": [2], "dtype": "float32", "values": [-2, 1]},
+      "other": {"shape": [1], "dtype": "float32", "values": [0]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {"threshold": 1.0},
+      "expect_reject": "contract"
+    }
   ]
 }

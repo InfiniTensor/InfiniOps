@@ -142,5 +142,16 @@
         "eps": 0
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_bias_width_mismatch",
+      "input": {"values": [0, 0, 0, 0, 0], "shape": [2, 2], "strides": [3, 1]},
+      "weight": {"values": [0, 0, 0], "shape": [2], "strides": [2]},
+      "bias": {"shape": [3], "dtype": "float32", "values": [0, 0, 0]},
+      "out": {"values": [-7, -7, -7, -7, -7], "expected": [-7, -7, -7, -7, -7], "shape": [2, 2], "strides": [3, 1]},
+      "attributes": {"eps": 0},
+      "expect_reject": "contract"
+    }
   ]
 }

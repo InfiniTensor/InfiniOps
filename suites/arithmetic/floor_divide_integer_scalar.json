@@ -11,5 +11,14 @@
       "input": {"shape": [5], "dtype": "int64", "values": [-17, -16, -1, 0, 15]},
       "out": {"shape": [5], "dtype": "int64", "values": [0, 0, 0, 0, 0], "expected": [-5, -4, -1, 0, 3]},
       "attributes": {"divisor": 4}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_zero_divisor",
+      "input": {"shape": [2], "dtype": "int64", "values": [-1, 1]},
+      "out": {"shape": [2], "dtype": "int64", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {"divisor": 0},
+      "expect_reject": "contract"
+    }
   ]
 }

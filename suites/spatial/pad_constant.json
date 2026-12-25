@@ -12,5 +12,14 @@
   "sha256": "d114986103d8495b34cb7b8d7082d98ad8ccbc22d782ef81578277bdab893584",
   "session_cases": [
     {"name": "storage_float64", "attributes": {"padding": [0, 0], "value": 3.0}, "input": {"values": {"count": 8, "fill": -97.0, "updates": [[0, -0.75], [1, 0.125], [2, -0.625], [3, 0.25], [4, -0.5], [5, 0.375]]}, "shape": [2, 3], "dtype": "float64"}, "out": {"values": {"count": 8, "fill": -11.0, "updates": [[6, -97.0], [7, -97.0]]}, "shape": [2, 3], "dtype": "float64", "expected": {"count": 8, "fill": -97.0, "updates": [[0, -0.75], [1, 0.125], [2, -0.625], [3, 0.25], [4, -0.5], [5, 0.375]]}, "atol": 2e-06}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_unpaired_padding",
+      "attributes": {"padding": [1, 2, 1], "value": -0.25},
+      "input": {"values": {"count": 8, "fill": -97.0, "updates": [[0, -0.75], [1, 0.125], [2, -0.625], [3, 0.25], [4, -0.5], [5, 0.375]]}, "shape": [2, 3], "dtype": "float32"},
+      "out": {"values": {"count": 32, "fill": -11.0, "updates": [[30, -97.0], [31, -97.0]]}, "shape": [5, 6], "dtype": "float32", "expected": {"count": 32, "fill": -11.0, "updates": [[30, -97.0], [31, -97.0]]}},
+      "expect_reject": "contract"
+    }
   ]
 }

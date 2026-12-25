@@ -1,2 +1,18 @@
 {"contract":"infini.uniform@1:Range.RuntimeRng.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"constant_range","out":{"shape":[4],"dtype":"float32","values":[0,0,0,0],"expected":[2,2,2,2]},"attributes":{"from":2,"to":2},"invocation":{"seed":1,"offset":128}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"constant_range","out":{"shape":[4],"dtype":"float32","values":[0,0,0,0],"expected":[2,2,2,2]},"attributes":{"from":2,"to":2},"invocation":{"seed":1,"offset":128}}],
+  "shared_cases": [
+    {
+      "name": "negative_constant_odd_length",
+      "out": {"shape": [3], "dtype": "float32", "values": [-9, -9, -9], "expected": [-0.5, -0.5, -0.5]},
+      "invocation": {"seed": 3, "offset": 0},
+      "attributes": {"from": -0.5, "to": -0.5}
+    },
+    {
+      "name": "reject_span_overflows_float16",
+      "out": {"shape": [2], "dtype": "float16", "values": [-9, -9], "expected": [-9, -9]},
+      "attributes": {"from": -40000, "to": 40000},
+      "invocation": {"seed": 1, "offset": 128},
+      "expect_reject": "contract"
+    }
+  ]
+}

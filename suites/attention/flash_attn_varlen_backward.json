@@ -1027,5 +1027,23 @@
   ],
   "session_cases": [
     {"name": "storage_float16", "q": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[0, 1.0], [64, 1.0]]}}, "k": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[1, 1.0], [65, -1.0]]}}, "v": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[0, 2.0], [64, 6.0]]}}, "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 2]}, "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 2]}, "out": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[0, 2.0], [64, 4.0]]}}, "softmax_lse": {"shape": [1, 2], "dtype": "float32", "values": [0, 0.6931471805599453]}, "grad_out": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": 0.0, "updates": [[0, 1.0], [64, 1.0]]}}, "dq": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": -37.0, "updates": []}, "expected": {"count": 128, "fill": 0.0, "updates": [[65, -2.0]]}}, "dk": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": -37.0, "updates": []}, "expected": {"count": 128, "fill": 0.0, "updates": [[0, -1.0], [64, 1.0]]}}, "dv": {"shape": [2, 1, 64], "dtype": "float16", "values": {"count": 128, "fill": -37.0, "updates": []}, "expected": {"count": 128, "fill": 0.0, "updates": [[0, 1.5], [64, 0.5]]}}, "attributes": {"max_seqlen_q": 2, "max_seqlen_k": 2, "softmax_scale": 1.0, "causal": true, "window_size": [-1, -1]}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_packed_queries_exceed_batch_bound",
+      "q": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "k": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "v": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 2]},
+      "out": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "softmax_lse": {"shape": [1, 2], "dtype": "float32", "values": [0, 0]},
+      "grad_out": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "dq": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": -7, "updates": []}, "expected": {"count": 128, "fill": -7, "updates": []}},
+      "dk": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": -7, "updates": []}, "expected": {"count": 128, "fill": -7, "updates": []}},
+      "dv": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": -7, "updates": []}, "expected": {"count": 128, "fill": -7, "updates": []}},
+      "attributes": {"max_seqlen_q": 1, "max_seqlen_k": 2, "softmax_scale": 1.0, "causal": true, "window_size": [-1, -1]},
+      "expect_reject": "contract"
+    }
   ]
 }

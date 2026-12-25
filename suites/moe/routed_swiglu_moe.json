@@ -10,5 +10,19 @@
     "context_setup": "testing::provide_nvidia_test_workspace"
   },
   "generator": "moe",
-  "sha256": "6396786d62c5eaeb6fdd90991b6115d79ca8a8569aaefa91a3a120250e75522f"
+  "sha256": "6396786d62c5eaeb6fdd90991b6115d79ca8a8569aaefa91a3a120250e75522f",
+  "shared_cases": [
+    {
+      "name": "reject_missing_down_projection",
+      "output": {"values": [-7], "shape": [0, 8], "dtype": "float16", "expected": [-7]},
+      "hidden": {"values": [0], "shape": [0, 8], "dtype": "float16"},
+      "ids": {"values": [0], "shape": [0, 2], "dtype": "int32"},
+      "weights": {"values": [0], "shape": [0, 2], "dtype": "float32"},
+      "gate": [{"values": {"count": 64, "fill": 0, "updates": []}, "shape": [8, 8], "dtype": "float16"}, {"values": {"count": 64, "fill": 0, "updates": []}, "shape": [8, 8], "dtype": "float16"}],
+      "up": [{"values": {"count": 64, "fill": 0, "updates": []}, "shape": [8, 8], "dtype": "float16"}, {"values": {"count": 64, "fill": 0, "updates": []}, "shape": [8, 8], "dtype": "float16"}],
+      "down": [{"values": {"count": 64, "fill": 0, "updates": []}, "shape": [8, 8], "dtype": "float16"}],
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
 }

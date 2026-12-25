@@ -94,5 +94,14 @@
   ],
   "session_cases": [
     {"name": "dtype_int64_to_int32_rows", "input": {"shape": [2, 3], "dtype": "int32", "values": [1, 2, 3, 4, 5, 6], "storage": "integer"}, "out": {"shape": [2, 3], "dtype": "int32", "values": [0, 0, 0, 0, 0, 0], "expected": [3, 2, 1, 6, 5, 4], "storage": "integer"}, "attributes": {"axis": 1}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_axis_equal_to_rank",
+      "input": {"shape": [2, 3], "dtype": "int64", "values": [1, 2, 3, 4, 5, 6]},
+      "out": {"shape": [2, 3], "dtype": "int64", "values": [0, 0, 0, 0, 0, 0], "expected": [0, 0, 0, 0, 0, 0]},
+      "attributes": {"axis": 2},
+      "expect_reject": "contract"
+    }
   ]
 }

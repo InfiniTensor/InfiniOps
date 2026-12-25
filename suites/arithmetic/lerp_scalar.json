@@ -1,2 +1,21 @@
 {"contract":"infini.lerp@1:Tensor.Scalar.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"interpolate","input":{"shape":[2],"values":[2,-2]},"end":{"shape":[2],"values":[6,2]},"out":{"shape":[2],"values":[-1,-1],"expected":[3,-1]},"attributes":{"weight":0.25}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"interpolate","input":{"shape":[2],"values":[2,-2]},"end":{"shape":[2],"values":[6,2]},"out":{"shape":[2],"values":[-1,-1],"expected":[3,-1]},"attributes":{"weight":0.25}}],
+  "shared_cases": [
+    {
+      "name": "extrapolate_past_end",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [1, -2, 0, 1]},
+      "end": {"shape": [2, 2], "dtype": "float32", "values": [-1, 0, 3, 1]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [-2, 1, 4.5, 1]},
+      "attributes": {"weight": 1.5}
+    },
+    {
+      "name": "reject_aliased_end",
+      "input": {"shape": [2], "dtype": "float32", "values": [1, 2]},
+      "end": {"shape": [2], "dtype": "float32", "values": [-5, -5]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "views": {"out": "end"},
+      "attributes": {"weight": 0.5},
+      "expect_reject": "contract"
+    }
+  ]
+}

@@ -146,5 +146,40 @@
       },
       "attributes": {}
     }
+  ],
+  "session_cases": [
+    {
+      "name": "single_token_fp32_signed_values",
+      "q": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [2, 0, 0, 0]},
+      "k": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [1, 1, 0, 0]},
+      "v": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [2, -4]},
+      "g": {"shape": [1, 1, 1], "dtype": "float32", "values": [-1]},
+      "beta": {"shape": [1, 1, 1], "dtype": "float32", "values": [0.5]},
+      "attributes": {},
+      "out": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [-7, -7], "expected": [1, -2]}
+    }
+  ],
+  "shared_cases": [
+    {
+      "name": "single_token_signed_values",
+      "q": {"shape": [1, 1, 1, 64], "dtype": "bfloat16", "values": {"count": 64, "fill": 0, "updates": [[0, 8]]}},
+      "k": {"shape": [1, 1, 1, 64], "dtype": "bfloat16", "values": {"count": 64, "fill": 0, "updates": [[0, 1], [1, 1]]}},
+      "v": {"shape": [1, 1, 1, 32], "dtype": "bfloat16", "values": {"count": 32, "fill": 0, "updates": [[0, 2], [1, -4]]}},
+      "g": {"shape": [1, 1, 1], "dtype": "float32", "values": [-1]},
+      "beta": {"shape": [1, 1, 1], "dtype": "float32", "values": [0.5]},
+      "attributes": {},
+      "out": {"shape": [1, 1, 1, 32], "dtype": "bfloat16", "values": {"count": 32, "fill": -7, "updates": []}, "expected": {"count": 32, "fill": 0, "updates": [[0, 1], [1, -2]]}}
+    },
+    {
+      "name": "reject_reduced_precision_gate",
+      "q": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "k": {"shape": [1, 1, 1, 4], "dtype": "float32", "values": [0, 0, 0, 0]},
+      "v": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [0, 0]},
+      "g": {"shape": [1, 1, 1], "dtype": "bfloat16", "values": [0]},
+      "beta": {"shape": [1, 1, 1], "dtype": "float32", "values": [0]},
+      "attributes": {},
+      "out": {"shape": [1, 1, 1, 2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "expect_reject": "contract"
+    }
   ]
 }

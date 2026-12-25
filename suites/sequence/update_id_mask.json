@@ -8,5 +8,15 @@
     "device": "nvidia",
     "format": "tensor_cases"
   },
-  "cases": [{"name": "current_or_previous", "attributes": {"mask_id": 77, "refresh": false}, "ids": {"dtype": "int64", "shape": [4], "values": [1, 77, 3, 4], "storage": "integer"}, "previous": {"dtype": "int64", "shape": [4], "values": [1, 2, 77, 4], "expected": [1, 77, 3, 4], "storage": "integer"}, "mask": {"dtype": "int8", "shape": [4], "values": [9, 9, 9, 9], "expected": [0, 1, 1, 0], "storage": "integer"}}, {"name": "refresh", "attributes": {"mask_id": 77, "refresh": true}, "ids": {"dtype": "int64", "shape": [4], "values": [1, 77, 3, 4], "storage": "integer"}, "previous": {"dtype": "int64", "shape": [4], "values": [1, 2, 77, 4], "expected": [1, 77, 3, 4], "storage": "integer"}, "mask": {"dtype": "int8", "shape": [4], "values": [9, 9, 9, 9], "expected": [1, 1, 1, 1], "storage": "integer"}}]
+  "cases": [{"name": "current_or_previous", "attributes": {"mask_id": 77, "refresh": false}, "ids": {"dtype": "int64", "shape": [4], "values": [1, 77, 3, 4], "storage": "integer"}, "previous": {"dtype": "int64", "shape": [4], "values": [1, 2, 77, 4], "expected": [1, 77, 3, 4], "storage": "integer"}, "mask": {"dtype": "int8", "shape": [4], "values": [9, 9, 9, 9], "expected": [0, 1, 1, 0], "storage": "integer"}}, {"name": "refresh", "attributes": {"mask_id": 77, "refresh": true}, "ids": {"dtype": "int64", "shape": [4], "values": [1, 77, 3, 4], "storage": "integer"}, "previous": {"dtype": "int64", "shape": [4], "values": [1, 2, 77, 4], "expected": [1, 77, 3, 4], "storage": "integer"}, "mask": {"dtype": "int8", "shape": [4], "values": [9, 9, 9, 9], "expected": [1, 1, 1, 1], "storage": "integer"}}],
+  "shared_cases": [
+    {
+      "name": "reject_snapshot_length_mismatch",
+      "attributes": {"mask_id": 77, "refresh": true},
+      "ids": {"dtype": "int64", "shape": [4], "values": [0, 0, 0, 0], "storage": "integer"},
+      "previous": {"dtype": "int64", "shape": [3], "values": [0, 0, 0], "expected": [0, 0, 0], "storage": "integer"},
+      "mask": {"dtype": "int8", "shape": [4], "values": [0, 0, 0, 0], "expected": [0, 0, 0, 0], "storage": "integer"},
+      "expect_reject": "contract"
+    }
+  ]
 }

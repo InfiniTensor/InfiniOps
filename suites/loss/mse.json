@@ -52,6 +52,15 @@
       "grad": null,
       "out": {"shape": [], "dtype": "float32", "values": [-9], "expected": [2.5]},
       "attributes": {"reduction": 1}
+    },
+    {
+      "name": "reject_unknown_reduction",
+      "input": {"shape": [2], "values": [1, 3]},
+      "target": {"shape": [2], "values": [0, 1]},
+      "grad": null,
+      "out": {"shape": [], "values": [-1], "expected": [-1]},
+      "attributes": {"reduction": 3},
+      "expect_reject": "contract"
     }
   ]
 }

@@ -23,5 +23,18 @@
       "out": {"shape": [1, 1, 1], "dtype": "bfloat16", "values": [-5], "expected": [7]},
       "attributes": {"dilation": 1}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_history_shorter_than_dilated_window",
+      "input": {"shape": [1, 2, 1], "dtype": "float32", "values": [0, 0]},
+      "weight": {"shape": [1, 1, 2], "dtype": "float32", "values": [0, 0]},
+      "state": {"shape": [1, 1, 2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "init_indices": {"shape": [1], "dtype": "int64", "values": [0]},
+      "final_indices": {"shape": [1], "dtype": "int64", "values": [0]},
+      "out": {"shape": [1, 2, 1], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "attributes": {"dilation": 3},
+      "expect_reject": "contract"
+    }
   ]
 }

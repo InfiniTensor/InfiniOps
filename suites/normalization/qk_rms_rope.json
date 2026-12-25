@@ -30,5 +30,22 @@
       "rq": {"shape": [1, 2], "dtype": "float32", "values": {"count": 2, "fill": -9, "updates": []}, "expected": [6.137867450714111, 3.9542858600616455], "atol": 1e-05},
       "rk": {"shape": [1, 1], "dtype": "float32", "values": {"count": 1, "fill": -9, "updates": []}, "expected": [3.639693021774292], "atol": 1e-05}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_odd_rotary_width",
+      "attributes": {"eps": 1e-06, "mode": 1, "rotary_dim": 1},
+      "q": {"shape": [1, 2, 4], "dtype": "bfloat16", "strides": [16, 8, 1], "values": {"count": 12, "fill": 0, "updates": []}},
+      "k": {"shape": [1, 1, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "wq": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "wk": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "cos": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0]},
+      "sin": {"shape": [1, 2], "dtype": "bfloat16", "values": [0, 0]},
+      "qo": {"shape": [1, 2, 4], "dtype": "bfloat16", "values": [-7, -7, -7, -7, -7, -7, -7, -7], "expected": [-7, -7, -7, -7, -7, -7, -7, -7]},
+      "ko": {"shape": [1, 1, 4], "dtype": "bfloat16", "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "rq": {"shape": [1, 2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "rk": {"shape": [1, 1], "dtype": "float32", "values": [-7], "expected": [-7]},
+      "expect_reject": "contract"
+    }
   ]
 }

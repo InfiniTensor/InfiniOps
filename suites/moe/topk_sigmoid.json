@@ -474,5 +474,18 @@
       "token_indices": {"shape": [2, 2], "dtype": "int32", "values": [-37, -37, -37, -37], "expected": [0, 2, 1, 3], "storage": "integer"},
       "attributes": {"renormalize": true, "routed_scaling_factor": 0.5}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_bias_missing_expert",
+      "input": {"values": [0, 0, 0, 0, 0, 0, 0, 0], "shape": [2, 4]},
+      "bias": {"shape": [3], "dtype": "float32", "values": [0, 0, 0]},
+      "padding": null,
+      "weights": {"values": [-7, -7, -7, -7], "shape": [2, 2], "expected": [-7, -7, -7, -7]},
+      "indices": {"values": [0, 0, 0, 0], "shape": [2, 2], "dtype": "int32", "expected": [0, 0, 0, 0]},
+      "token_indices": {"values": [0, 0, 0, 0], "shape": [2, 2], "dtype": "int32", "expected": [0, 0, 0, 0]},
+      "attributes": {"renormalize": false, "routed_scaling_factor": 1},
+      "expect_reject": "contract"
+    }
   ]
 }

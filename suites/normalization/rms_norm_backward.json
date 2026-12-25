@@ -22,5 +22,18 @@
       "dx": {"shape": [2, 4], "dtype": "bfloat16", "values": {"count": 8, "fill": -9, "updates": []}, "expected": [0.57421875, -0.058837890625, 0.2060546875, 0.5234375, -0.4453125, -2.078125, 0.859375, -0.53515625], "atol": 0.004},
       "dw": {"shape": [4], "dtype": "bfloat16", "values": {"count": 4, "fill": -9, "updates": []}, "expected": [0.64453125, 0.52734375, 0.154296875, 0.9296875], "atol": 0.004}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_reduced_precision_statistics",
+      "attributes": {"eps": 1e-06, "mode": 1},
+      "dy": {"shape": [2, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0]},
+      "x": {"shape": [2, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0]},
+      "w": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "r": {"shape": [2], "dtype": "bfloat16", "values": [0, 0]},
+      "dx": {"shape": [2, 4], "dtype": "bfloat16", "values": [-7, -7, -7, -7, -7, -7, -7, -7], "expected": [-7, -7, -7, -7, -7, -7, -7, -7]},
+      "dw": {"shape": [4], "dtype": "bfloat16", "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "expect_reject": "contract"
+    }
   ]
 }

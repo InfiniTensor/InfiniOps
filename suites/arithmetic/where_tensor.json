@@ -59,5 +59,16 @@
   "external_driver": "cuda_style.tensor",
   "session_cases": [
     {"attributes": {}, "input": {"dtype": "int64", "shape": [3], "values": [1, 4, -3], "storage": "integer"}, "mask": {"dtype": "bool", "shape": [3], "values": [1, 0, 1]}, "name": "storage_int64", "other": {"dtype": "int64", "shape": [3], "values": [1, -2, 4], "storage": "integer"}, "out": {"dtype": "int64", "expected": [1, -2, -3], "shape": [3], "values": [0, 0, 0], "storage": "integer"}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_non_boolean_mask",
+      "input": {"shape": [2], "dtype": "float32", "values": [1, 2]},
+      "other": {"shape": [2], "dtype": "float32", "values": [3, 4]},
+      "mask": {"shape": [2], "dtype": "float32", "values": [1, 0]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

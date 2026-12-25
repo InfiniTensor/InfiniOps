@@ -1,2 +1,22 @@
 {"contract":"infini.index_put_pairs@1:Tensor.Tensor.Tensor.Tensor_","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"paired","out":{"shape":[2,3],"dtype":"float32","values":[0,1,2,3,4,5],"expected":[0,1,9,8,4,5]},"rows":{"shape":[2],"dtype":"int64","values":[0,1]},"columns":{"shape":[2],"dtype":"int64","values":[2,0]},"values":{"shape":[2],"dtype":"float32","values":[9,8]},"attributes":{}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"paired","out":{"shape":[2,3],"dtype":"float32","values":[0,1,2,3,4,5],"expected":[0,1,9,8,4,5]},"rows":{"shape":[2],"dtype":"int64","values":[0,1]},"columns":{"shape":[2],"dtype":"int64","values":[2,0]},"values":{"shape":[2],"dtype":"float32","values":[9,8]},"attributes":{}}],
+  "shared_cases": [
+    {
+      "name": "wrap_rows_and_columns_independently",
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, 3, 4], "expected": [1, 7, -5, 4]},
+      "rows": {"shape": [2], "dtype": "int64", "values": [-2, -1]},
+      "columns": {"shape": [2], "dtype": "int64", "values": [-1, -2]},
+      "values": {"shape": [2], "dtype": "float32", "values": [7, -5]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_value_count_mismatch",
+      "out": {"shape": [2, 3], "dtype": "float32", "values": [0, 1, 2, 3, 4, 5], "expected": [0, 1, 2, 3, 4, 5]},
+      "rows": {"shape": [2], "dtype": "int64", "values": [0, 1]},
+      "columns": {"shape": [2], "dtype": "int64", "values": [2, 0]},
+      "values": {"shape": [1], "dtype": "float32", "values": [9, 8]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
+}

@@ -32,5 +32,17 @@
       "out_ids": {"shape": [2, 2], "dtype": "int64", "values": [-37, -37, -37, -37], "expected": [8589934593, 8, 17179869187, 8], "storage": "integer"},
       "attributes": {"shared_expert": -9}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_missing_shared_route_column",
+      "topk_weights": {"shape": [1, 1], "dtype": "float32", "values": [0]},
+      "topk_ids": {"shape": [1, 1], "dtype": "int32", "values": [0]},
+      "shared_weight": {"shape": [1], "dtype": "float32", "values": [0]},
+      "out_weights": {"shape": [1, 2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "out_ids": {"shape": [1, 1], "dtype": "int32", "values": [0], "expected": [0]},
+      "attributes": {"shared_expert": 7},
+      "expect_reject": "contract"
+    }
   ]
 }

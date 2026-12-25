@@ -35,6 +35,15 @@ runtime/device failures, missing provider and domain rejection cannot report
 PASS. Zero executed cases fail. Full runs containing unsupported cases report
 INCOMPLETE. The existing Registry and Plan remain the only dispatch mechanism.
 
+Use `--require-explicit-stream` on device runs to fail if the session
+returns a null stream. The run manifest reports `explicit_stream`.
+The flag checks the session binding. Test stream ordering separately with
+dependent work before and after the call, including prepared execution.
+The flag cannot be combined with `--check-contracts` or `--list-providers`.
+The metadata check counts authored rejections in `negative`. It also tests
+foreign device bindings for positive cases without counting them as authored
+rejections. It does not execute device code.
+
 Session retains allocations and workspace leases until synchronization, also
 on exceptions. If completion itself fails, termination avoids freeing host
 staging still in use by asynchronous copies. Adapters must not throw from their

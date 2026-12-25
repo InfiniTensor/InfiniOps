@@ -576,6 +576,22 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     suites.generate([contract], [invalid], shared)
 
+    def test_named_ieee_inputs_are_read_only_and_float32(self):
+        import generate_suites as suites
+        source = {"shape": [3], "values": ["nan", "+inf", "-inf"], "dtype": "float32"}
+        suites.check_tensor(source, False, ["float32"])
+        code = suites.tensor_values(source["values"])
+        self.assertIn("quiet_NaN()", code)
+        self.assertIn("-std::numeric_limits<float>::infinity()", code)
+        for dtype in ("float16", "float64", "int32", "bool"):
+            with self.assertRaises(ValueError):
+                suites.check_tensor(dict(source, dtype=dtype), False, [dtype])
+        for bad in (float("nan"), float("inf"), "NAN", "expression()"):
+            with self.assertRaises(ValueError):
+                suites.check_tensor(dict(source, shape=[1], values=[bad]), False, ["float32"])
+        with self.assertRaises(ValueError):
+            suites.check_tensor(dict(source, values=[0, 0, 0], expected=source["values"]), True, ["float32"])
+
     def test_exact_integer_tensor_fixture_storage_and_codegen(self):
         suites = module("generate_suites")
         values = [-2147483648, -2004318072, 2147483647]

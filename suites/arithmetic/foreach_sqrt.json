@@ -52,5 +52,20 @@
         }
       ]
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "zero_and_subunit_roots_mixed_ranks",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [0, 0.25]}, {"shape": [1, 2], "dtype": "float32", "values": [-5, -5], "expected": [0.5, 1.5]}],
+      "other": [{"shape": [2], "dtype": "float32", "values": [0, 0.0625]}, {"shape": [1, 2], "dtype": "float32", "values": [0.25, 2.25]}],
+      "attributes": {}
+    },
+    {
+      "name": "reject_source_stride",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]}],
+      "other": [{"shape": [2], "dtype": "float32", "values": [1, 2, 3], "strides": [2]}],
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

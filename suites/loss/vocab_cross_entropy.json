@@ -16,5 +16,17 @@
   "session_cases": [
     {"name": "dtype_float32_to_float16_two_equal_logits_", "logits": {"shape": [1, 2], "dtype": "float16", "values": [3.0, 3.0]}, "targets": {"shape": [1], "dtype": "int64", "values": [1]}, "loss": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.69314718], "atol": 1e-06}, "row_max": {"shape": [1], "dtype": "float32", "values": [0], "expected": [3]}, "inverse_sum": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.5]}, "attributes": {}},
     {"name": "dtype_float32_to_bfloat16_two_equal_logits_", "logits": {"shape": [1, 2], "dtype": "bfloat16", "values": [3.0, 3.0]}, "targets": {"shape": [1], "dtype": "int64", "values": [1]}, "loss": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.69314718], "atol": 1e-06}, "row_max": {"shape": [1], "dtype": "float32", "values": [0], "expected": [3]}, "inverse_sum": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0.5]}, "attributes": {}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_non_fp32_statistics",
+      "logits": {"shape": [1, 2], "dtype": "float32", "values": [3, 3]},
+      "targets": {"shape": [1], "dtype": "int64", "values": [1]},
+      "loss": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0]},
+      "row_max": {"shape": [1], "dtype": "float32", "values": [0], "expected": [0]},
+      "inverse_sum": {"shape": [1], "dtype": "float16", "values": [0], "expected": [0]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

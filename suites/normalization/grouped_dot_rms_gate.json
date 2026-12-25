@@ -29,5 +29,20 @@
       "normed": {"shape": [1, 8], "dtype": "float16", "values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [1, -2, 0, -1, 1, -2, 0, -1], "atol": 0},
       "attributes": {"eps": 0}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_nondivisible_gate_width",
+      "key": {"shape": [1, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "value": {"shape": [1, 3], "dtype": "bfloat16", "values": [0, 0, 0]},
+      "hidden": {"shape": [1, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "norm_key_w": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "norm_query_w": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "norm_conv_w": {"shape": [4], "dtype": "bfloat16", "values": [0, 0, 0, 0]},
+      "gated": {"shape": [1, 4], "dtype": "bfloat16", "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "normed": {"shape": [1, 4], "dtype": "bfloat16", "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "attributes": {"eps": 1e-06},
+      "expect_reject": "contract"
+    }
   ]
 }

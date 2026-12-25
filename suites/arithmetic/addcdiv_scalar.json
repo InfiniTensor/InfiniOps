@@ -1,2 +1,22 @@
 {"contract":"infini.addcdiv@1:Tensor.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"quotient_with_coefficient","input":{"shape":[2],"values":[1,4]},"left":{"shape":[2],"values":[2,-8]},"right":{"shape":[2],"values":[4,2]},"out":{"shape":[2],"values":[-1,-1],"expected":[2,-4]},"attributes":{"value":2.0}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"quotient_with_coefficient","input":{"shape":[2],"values":[1,4]},"left":{"shape":[2],"values":[2,-8]},"right":{"shape":[2],"values":[4,2]},"out":{"shape":[2],"values":[-1,-1],"expected":[2,-4]},"attributes":{"value":2.0}}],
+  "shared_cases": [
+    {
+      "name": "negative_scale_and_signed_divisors",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, -3, 0]},
+      "left": {"shape": [2, 2], "dtype": "float32", "values": [2, -2, 6, 0]},
+      "right": {"shape": [2, 2], "dtype": "float32", "values": [1, -4, -2, 0.5]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [0, 1.75, -1.5, 0]},
+      "attributes": {"value": -0.5}
+    },
+    {
+      "name": "reject_denominator_broadcast",
+      "input": {"shape": [2], "dtype": "float32", "values": [1, 2]},
+      "left": {"shape": [2], "dtype": "float32", "values": [3, 4]},
+      "right": {"shape": [1], "dtype": "float32", "values": [2]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {"value": 1.0},
+      "expect_reject": "contract"
+    }
+  ]
+}

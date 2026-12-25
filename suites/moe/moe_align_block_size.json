@@ -387,5 +387,17 @@
         "block_size": 1
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_insufficient_sorted_token_capacity",
+      "topk_ids": {"values": [0, 0, 0, 0], "shape": [2, 2], "dtype": "int32"},
+      "expert_map": null,
+      "sorted_token_ids": {"values": [0, 0, 0], "shape": [3], "dtype": "int32", "expected": [0, 0, 0]},
+      "experts_ids": {"values": [0, 0, 0, 0], "shape": [4], "dtype": "int32", "expected": [0, 0, 0, 0]},
+      "num_tokens_post_pad": {"values": [0], "shape": [1], "dtype": "int32", "expected": [0]},
+      "attributes": {"num_experts": 2, "block_size": 1},
+      "expect_reject": "contract"
+    }
   ]
 }

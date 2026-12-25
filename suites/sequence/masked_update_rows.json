@@ -8,5 +8,16 @@
     "device": "nvidia",
     "format": "tensor_cases"
   },
-  "cases": [{"name": "cached_rows_bfloat16", "attributes": {}, "fresh": {"dtype": "bfloat16", "shape": [2, 2], "values": [1, 2, 3, 4]}, "mask": {"dtype": "int8", "shape": [2], "values": [1, 0], "storage": "integer"}, "cache": {"dtype": "bfloat16", "shape": [2, 2], "values": [5, 6, 7, 8], "expected": [1, 2, 7, 8]}, "out": {"dtype": "bfloat16", "shape": [2, 2], "values": [99, 99, 99, 99], "expected": [1, 2, 7, 8]}}, {"name": "cached_rows_float32", "attributes": {}, "fresh": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "mask": {"dtype": "int8", "shape": [2], "values": [1, 0], "storage": "integer"}, "cache": {"dtype": "float32", "shape": [2, 2], "values": [5, 6, 7, 8], "expected": [1, 2, 7, 8]}, "out": {"dtype": "float32", "shape": [2, 2], "values": [99, 99, 99, 99], "expected": [1, 2, 7, 8]}}]
+  "cases": [{"name": "cached_rows_bfloat16", "attributes": {}, "fresh": {"dtype": "bfloat16", "shape": [2, 2], "values": [1, 2, 3, 4]}, "mask": {"dtype": "int8", "shape": [2], "values": [1, 0], "storage": "integer"}, "cache": {"dtype": "bfloat16", "shape": [2, 2], "values": [5, 6, 7, 8], "expected": [1, 2, 7, 8]}, "out": {"dtype": "bfloat16", "shape": [2, 2], "values": [99, 99, 99, 99], "expected": [1, 2, 7, 8]}}, {"name": "cached_rows_float32", "attributes": {}, "fresh": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "mask": {"dtype": "int8", "shape": [2], "values": [1, 0], "storage": "integer"}, "cache": {"dtype": "float32", "shape": [2, 2], "values": [5, 6, 7, 8], "expected": [1, 2, 7, 8]}, "out": {"dtype": "float32", "shape": [2, 2], "values": [99, 99, 99, 99], "expected": [1, 2, 7, 8]}}],
+  "shared_cases": [
+    {
+      "name": "reject_short_row_mask",
+      "attributes": {},
+      "fresh": {"dtype": "float32", "shape": [2, 2], "values": [0, 0, 0, 0]},
+      "mask": {"dtype": "int8", "shape": [1], "values": [0], "storage": "integer"},
+      "cache": {"dtype": "float32", "shape": [2, 2], "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "out": {"dtype": "float32", "shape": [2, 2], "values": [-7, -7, -7, -7], "expected": [-7, -7, -7, -7]},
+      "expect_reject": "contract"
+    }
+  ]
 }

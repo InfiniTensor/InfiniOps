@@ -320,5 +320,14 @@
     {"inputs": [{"dtype": "uint32", "shape": [1, 2], "values": [1, 2], "storage": "integer"}, {"dtype": "uint32", "shape": [1, 2], "values": [3, 4], "storage": "integer"}], "attributes": {"dim": 0}, "out": {"dtype": "uint32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint32"},
     {"inputs": [{"dtype": "uint64", "shape": [1, 2], "values": [1, 2], "storage": "integer"}, {"dtype": "uint64", "shape": [1, 2], "values": [3, 4], "storage": "integer"}], "attributes": {"dim": 0}, "out": {"dtype": "uint64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint64"},
     {"inputs": [{"dtype": "uint8", "shape": [1, 2], "values": [1, 2], "storage": "integer"}, {"dtype": "uint8", "shape": [1, 2], "values": [3, 4], "storage": "integer"}], "attributes": {"dim": 0}, "out": {"dtype": "uint8", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_uint8"}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_axis_below_rank",
+      "inputs": [{"values": [1, 2], "shape": [1, 2], "dtype": "float32"}, {"values": [3, 4, 5, 6], "shape": [2, 2], "dtype": "float32"}],
+      "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37], "shape": [3, 2], "dtype": "float32", "expected": [-37, -37, -37, -37, -37, -37, -37, -37]},
+      "attributes": {"dim": -3},
+      "expect_reject": "contract"
+    }
   ]
 }

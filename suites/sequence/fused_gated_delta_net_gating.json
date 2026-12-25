@@ -455,5 +455,18 @@
         "threshold": 1
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_zero_softplus_beta",
+      "a_log": {"values": [0, 0], "shape": [2], "dtype": "float32"},
+      "a": {"values": [0], "shape": [0, 2, 2], "dtype": "float32"},
+      "b": {"values": [0], "shape": [0, 2, 2], "dtype": "float32"},
+      "dt_bias": {"values": [0, 0], "shape": [2], "dtype": "float32"},
+      "g": {"values": [-7], "shape": [0, 2, 2], "dtype": "float32", "expected": [-7]},
+      "beta_output": {"values": [-7], "shape": [0, 2, 2], "dtype": "float32", "expected": [-7]},
+      "attributes": {"beta": 0, "threshold": 1},
+      "expect_reject": "contract"
+    }
   ]
 }

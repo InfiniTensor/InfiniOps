@@ -1,2 +1,18 @@
 {"contract":"infini.exp@1:Tensor.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"basic","input":{"shape":[3],"dtype":"float32","values":[0,1,-1]},"out":{"shape":[3],"dtype":"float32","values":[0,0,0],"expected":[1,2.7182818,0.36787945]},"attributes":{}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"basic","input":{"shape":[3],"dtype":"float32","values":[0,1,-1]},"out":{"shape":[3],"dtype":"float32","values":[0,0,0],"expected":[1,2.7182818,0.36787945]},"attributes":{}}],
+  "shared_cases": [
+    {
+      "name": "signed_matrix_and_negative_tail",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [-8, -2, 0, 2]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [0.00033546262790251185, 0.1353352832366127, 1.0, 7.38905609893065]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_noninjective_output",
+      "input": {"shape": [2], "dtype": "float32", "values": [0, 1]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "strides": [0], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
+}

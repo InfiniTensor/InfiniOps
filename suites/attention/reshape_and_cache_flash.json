@@ -9,5 +9,17 @@
     "format": "tensor_cases"
   },
   "generator": "attention",
-  "sha256": "38d060743b3bfa7ebec74feefb6d08af0a0756e1d0be28663ca033117367eea5"
+  "sha256": "38d060743b3bfa7ebec74feefb6d08af0a0756e1d0be28663ca033117367eea5",
+  "shared_cases": [
+    {
+      "name": "reject_more_slots_than_tokens",
+      "key": {"shape": [4, 2, 3], "dtype": "float16", "strides": [6, 3, 1], "values": {"count": 24, "fill": 0, "updates": []}},
+      "value": {"shape": [4, 2, 3], "dtype": "float16", "strides": [6, 3, 1], "values": {"count": 24, "fill": 0, "updates": []}},
+      "slot_mapping": {"shape": [5], "dtype": "int64", "values": [0, 0, 0, 0, 0]},
+      "key_cache": {"shape": [3, 2, 2, 3], "dtype": "float16", "strides": [12, 6, 3, 1], "values": {"count": 36, "fill": -7, "updates": []}, "expected": {"count": 36, "fill": -7, "updates": []}},
+      "value_cache": {"shape": [3, 2, 2, 3], "dtype": "float16", "strides": [12, 6, 3, 1], "values": {"count": 36, "fill": -7, "updates": []}, "expected": {"count": 36, "fill": -7, "updates": []}},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
 }

@@ -11,5 +11,26 @@
       "pooled": {"shape": [2, 2], "dtype": "bfloat16", "values": {"count": 4, "fill": -9, "updates": []}, "expected": [-0.00433349609375, -0.10986328125, 0.052490234375, -0.0107421875], "atol": 0.002},
       "r": {"shape": [2], "dtype": "float32", "values": {"count": 2, "fill": -9, "updates": []}, "expected": [12.861419677734375, 26.386146545410156], "atol": 1e-05}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "minimal_tile_with_offset_scale",
+      "x": {"shape": [16, 3], "dtype": "bfloat16", "values": [3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0]},
+      "w": {"shape": [3], "dtype": "bfloat16", "values": [1, 0, -1]},
+      "y": {"shape": [1, 3], "dtype": "bfloat16", "values": [-9, -9, -9], "expected": [3, 0, 0]},
+      "pooled": {"shape": [1, 3], "dtype": "bfloat16", "values": [-9, -9, -9], "expected": [3, 0, 0]},
+      "r": {"shape": [1], "dtype": "float32", "values": [-9], "expected": [0.5]},
+      "attributes": {"grid": [4, 4], "eps": 1}
+    },
+    {
+      "name": "reject_nonpositive_epsilon",
+      "x": {"shape": [16, 3], "dtype": "bfloat16", "values": [3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0]},
+      "w": {"shape": [3], "dtype": "bfloat16", "values": [1, 0, -1]},
+      "y": {"shape": [1, 3], "dtype": "bfloat16", "values": [-9, -9, -9], "expected": [-9, -9, -9]},
+      "pooled": {"shape": [1, 3], "dtype": "bfloat16", "values": [-9, -9, -9], "expected": [-9, -9, -9]},
+      "r": {"shape": [1], "dtype": "float32", "values": [-9], "expected": [-9]},
+      "attributes": {"grid": [4, 4], "eps": 0},
+      "expect_reject": "contract"
+    }
   ]
 }

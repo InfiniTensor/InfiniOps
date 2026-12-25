@@ -13,5 +13,15 @@
   ],
   "session_cases": [
     {"name": "storage_float64", "input": {"shape": [2, 3], "values": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "dtype": "float64"}, "other": {"shape": [3, 2], "values": [1.0, 0.0, 0.0, 1.0, 2.0, 3.0], "dtype": "float64"}, "out": {"shape": [2, 2], "values": [-37.0, -37.0, -37.0, -37.0], "expected": [7.0, 11.0, 16.0, 23.0], "dtype": "float64"}, "attributes": {}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_unmatched_contraction",
+      "input": {"shape": [2, 3], "values": [1, 2, 3, 4, 5, 6]},
+      "other": {"shape": [2, 2], "values": [1, 0, 0, 1, 2, 3]},
+      "out": {"shape": [2, 2], "values": [-37, -37, -37, -37], "expected": [-37, -37, -37, -37]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

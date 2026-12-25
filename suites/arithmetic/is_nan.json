@@ -34,5 +34,26 @@
   ],
   "contract": "infini.is_nan@1:Tensor.out",
   "component": {"format": "tensor_cases"},
-  "external_driver": "cuda_style.tensor"
+  "external_driver": "cuda_style.tensor",
+  "shared_cases": [
+    {
+      "name": "nan_both_infinities_and_zero",
+      "input": {"shape": [4], "dtype": "float32", "values": ["nan", "+inf", "-inf", 0]},
+      "out": {"shape": [4], "dtype": "bool", "values": [0, 1, 1, 1], "expected": [1, 0, 0, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "finite_extremes_and_signed_zero",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [-3.4028234663852886e+38, -0.0, 1.1754943508222875e-38, 3.4028234663852886e+38]},
+      "out": {"shape": [2, 2], "dtype": "bool", "values": [1, 1, 1, 1], "expected": [0, 0, 0, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_boolean_source",
+      "input": {"shape": [2], "dtype": "bool", "values": [1, 0]},
+      "out": {"shape": [2], "dtype": "bool", "values": [1, 1], "expected": [1, 1]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
 }

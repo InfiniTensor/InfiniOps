@@ -989,5 +989,22 @@
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_reduced_precision_state",
+      "output": {"values": [-7], "shape": [1, 0, 2], "dtype": "float32", "expected": [-7]},
+      "x": {"values": [0], "shape": [1, 0, 2], "dtype": "float32"},
+      "dt": {"values": [0], "shape": [1, 0, 2], "dtype": "float32"},
+      "b": {"values": [0], "shape": [1, 0, 2], "dtype": "float32"},
+      "c": {"values": [0], "shape": [1, 0, 2], "dtype": "float32"},
+      "a_log": {"values": [0, 0, 0, 0], "shape": [2, 2], "dtype": "float32"},
+      "d": {"values": [0, 0], "shape": [2], "dtype": "float32"},
+      "gate": {"values": [0], "shape": [1, 0, 2], "dtype": "float32"},
+      "dt_bias": {"values": [0, 0], "shape": [2], "dtype": "float32"},
+      "state": {"values": [-7, -7, -7, -7, -7, -7, -7, -7], "shape": [2, 2, 2], "dtype": "bfloat16", "expected": [-7, -7, -7, -7, -7, -7, -7, -7]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

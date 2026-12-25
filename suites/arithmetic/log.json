@@ -1,2 +1,18 @@
 {"contract":"infini.log@1:Tensor.out","component": {"format": "tensor_cases"},
-  "external_driver":"cuda_style.tensor","cases":[{"name":"basic","input":{"shape":[3],"dtype":"float32","values":[1,2,0.5]},"out":{"shape":[3],"dtype":"float32","values":[0,0,0],"expected":[0,0.69314718,-0.69314718]},"attributes":{}}]}
+  "external_driver":"cuda_style.tensor","cases":[{"name":"basic","input":{"shape":[3],"dtype":"float32","values":[1,2,0.5]},"out":{"shape":[3],"dtype":"float32","values":[0,0,0],"expected":[0,0.69314718,-0.69314718]},"attributes":{}}],
+  "shared_cases": [
+    {
+      "name": "powers_of_two_around_one",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [0.125, 0.25, 4, 8]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [-2.0794415416798357, -1.3862943611198906, 1.3862943611198906, 2.0794415416798357]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_shape_change",
+      "input": {"shape": [2], "dtype": "float32", "values": [1, 2]},
+      "out": {"shape": [1, 2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
+}

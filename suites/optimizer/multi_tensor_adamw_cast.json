@@ -35,5 +35,17 @@
       "attributes": {"lr": 0.5, "beta1": 0.0, "beta2": 0.0, "eps": 1.0, "wd": 0.25},
       "expect_reject": "contract"
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "first_step_bias_correction",
+      "grad": [{"shape": [2], "dtype": "bfloat16", "values": [1, -1]}],
+      "master": [{"shape": [2], "dtype": "float32", "values": [1, -2], "expected": [0.75, -1.75]}],
+      "m": [{"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0.5, -0.5]}],
+      "v": [{"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0.25, 0.25]}],
+      "step": [{"shape": [], "dtype": "int64", "values": [0], "expected": [1]}],
+      "param": [{"shape": [2], "dtype": "bfloat16", "values": [-9, -9], "expected": [0.75, -1.75]}],
+      "attributes": {"lr": 0.5, "beta1": 0.5, "beta2": 0.75, "eps": 1, "wd": 0}
+    }
   ]
 }

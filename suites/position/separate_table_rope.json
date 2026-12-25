@@ -184,5 +184,17 @@
     {"name": "storage_int8", "input": {"values": [1, 2, 3, 4, 5, 6, 7, 8], "shape": [2, 1, 4]}, "positions": {"values": [0, 1], "shape": [2], "dtype": "int8", "storage": "integer"}, "sin_table": {"values": [0, 0, 1, 1], "shape": [2, 2]}, "cos_table": {"values": [1, 1, 0, 0], "shape": [2, 2]}, "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [1, 2, 3, 4, -7, -8, 5, 6], "shape": [2, 1, 4]}, "attributes": {"is_neox": true}},
     {"name": "storage_uint16", "input": {"values": [1, 2, 3, 4, 5, 6, 7, 8], "shape": [2, 1, 4]}, "positions": {"values": [0, 1], "shape": [2], "dtype": "uint16", "storage": "integer"}, "sin_table": {"values": [0, 0, 1, 1], "shape": [2, 2]}, "cos_table": {"values": [1, 1, 0, 0], "shape": [2, 2]}, "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [1, 2, 3, 4, -7, -8, 5, 6], "shape": [2, 1, 4]}, "attributes": {"is_neox": true}},
     {"name": "storage_uint8", "input": {"values": [1, 2, 3, 4, 5, 6, 7, 8], "shape": [2, 1, 4]}, "positions": {"values": [0, 1], "shape": [2], "dtype": "uint8", "storage": "integer"}, "sin_table": {"values": [0, 0, 1, 1], "shape": [2, 2]}, "cos_table": {"values": [1, 1, 0, 0], "shape": [2, 2]}, "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [1, 2, 3, 4, -7, -8, 5, 6], "shape": [2, 1, 4]}, "attributes": {"is_neox": true}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_unequal_table_shapes",
+      "input": {"values": [1, 2, 3, 4, 5, 6, 7, 8], "shape": [2, 1, 4]},
+      "positions": {"values": [0, 1], "shape": [2], "dtype": "int64"},
+      "sin_table": {"values": [0, 0, 1, 1], "shape": [2, 1]},
+      "cos_table": {"values": [1, 1, 0, 0], "shape": [2, 2]},
+      "out": {"values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [-37, -37, -37, -37, -37, -37, -37, -37], "shape": [2, 1, 4]},
+      "attributes": {"is_neox": true},
+      "expect_reject": "contract"
+    }
   ]
 }

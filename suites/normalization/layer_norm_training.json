@@ -10,6 +10,17 @@
       "mean": {"shape": [1, 1], "dtype": "float32", "values": [-9], "expected": [2]},
       "rstd": {"shape": [1, 1], "dtype": "float32", "values": [-9], "expected": [1], "atol": 2e-05},
       "attributes": {"eps": 1e-05}
+    },
+    {
+      "name": "reject_statistics_missing_singleton_axis",
+      "input": {"shape": [1, 2], "dtype": "float32", "values": [0, 0]},
+      "weight": null,
+      "bias": null,
+      "out": {"shape": [1, 2], "dtype": "float32", "values": [-7, -7], "expected": [-7, -7]},
+      "mean": {"shape": [1], "dtype": "float32", "values": [-7], "expected": [-7]},
+      "rstd": {"shape": [1, 1], "dtype": "float32", "values": [-7], "expected": [-7]},
+      "attributes": {"eps": 1e-05},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

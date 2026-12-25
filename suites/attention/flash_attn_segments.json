@@ -27,5 +27,20 @@
       "softmax_lse": {"shape": [2, 5], "dtype": "float32", "values": [-7.0, -7.0, -7.0, -7.0, -7.0, -7.0, -7.0, -7.0, -7.0, -7.0], "expected": [0.28125, 1.380187749862671, 0.8651442527770996, 0.6473703980445862, 0.6493207812309265, -0.59375, 0.47361230850219727, -0.056364595890045166, 0.9826633334159851, 0.1805707812309265]},
       "attributes": {"scale": 0.5, "window_tokens": 2}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_zero_attention_window",
+      "q": {"shape": [5, 2, 2], "dtype": "bfloat16", "values": {"count": 20, "fill": 0, "updates": []}},
+      "k": {"shape": [5, 1, 2], "dtype": "bfloat16", "values": {"count": 10, "fill": 0, "updates": []}},
+      "v": {"shape": [5, 1, 2], "dtype": "bfloat16", "values": {"count": 10, "fill": 0, "updates": []}},
+      "cu_seqlens_q": {"shape": [2], "dtype": "int32", "values": [0, 5]},
+      "cu_seqlens_k": {"shape": [2], "dtype": "int32", "values": [0, 5]},
+      "segment": {"shape": [5], "dtype": "int32", "values": [0, 0, 0, 0, 0]},
+      "out": {"shape": [5, 2, 2], "dtype": "bfloat16", "values": {"count": 20, "fill": -7, "updates": []}, "expected": {"count": 20, "fill": -7, "updates": []}},
+      "softmax_lse": {"shape": [2, 5], "dtype": "float32", "values": {"count": 10, "fill": -7, "updates": []}, "expected": {"count": 10, "fill": -7, "updates": []}},
+      "attributes": {"scale": 0.5, "window_tokens": 0},
+      "expect_reject": "contract"
+    }
   ]
 }

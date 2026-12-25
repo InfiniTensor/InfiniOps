@@ -317,5 +317,16 @@
         "apply_scale": true
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_selected_groups_exceed_group_count",
+      "weights": {"values": [-7, -7, -7], "shape": [1, 3], "dtype": "float32", "expected": [-7, -7, -7]},
+      "indices": {"values": [0, 0, 0], "shape": [1, 3], "dtype": "int32", "expected": [0, 0, 0]},
+      "input": {"values": [0, 0, 0, 0, 0, 0, 0, 0], "shape": [1, 8], "dtype": "float32"},
+      "bias": {"values": [0, 0, 0, 0, 0, 0, 0, 0], "shape": [8], "dtype": "float32"},
+      "attributes": {"groups": 2, "selected_groups": 3, "shared": 1, "scale": 2, "apply_scale": false},
+      "expect_reject": "contract"
+    }
   ]
 }

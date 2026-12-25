@@ -56,17 +56,28 @@ def read_suite(path):
             "cases": json.loads(raw)}
 
 
-def numbers(values, *, double_precision=False):
-    if not isinstance(values, list) or any(
-        type(v) not in (int, float)
-        or not math.isfinite(v)
-        or (not double_precision and abs(v) > 3.4028234663852886e38)
-        for v in values
-    ):
-        storage = "float64" if double_precision else "float32-range"
+# Named IEEE values are input data, never expressions or relaxed output goldens.
+_FLOAT32_SPECIAL = {
+    "nan": "std::numeric_limits<float>::quiet_NaN()",
+    "+inf": "std::numeric_limits<float>::infinity()",
+    "-inf": "-std::numeric_limits<float>::infinity()",
+}
+
+
+def numbers(values, *, double_precision=False, allow_ieee=False):
+    storage = "float64" if double_precision else "float32-range"
+    if not isinstance(values, list):
         raise ValueError(f"suite data must be finite {storage} numbers")
-    suffix = "" if double_precision else "f"
-    return "{" + ",".join(repr(float(v)) + suffix for v in values) + "}"
+
+    def literal(value):
+        if allow_ieee and not double_precision and isinstance(value, str) and value in _FLOAT32_SPECIAL:
+            return _FLOAT32_SPECIAL[value]
+        if (type(value) not in (int, float) or not math.isfinite(value)
+                or (not double_precision and abs(value) > 3.4028234663852886e38)):
+            raise ValueError(f"suite data must be finite {storage} numbers")
+        return repr(float(value)) + ("" if double_precision else "f")
+
+    return "{" + ",".join(map(literal, values)) + "}"
 
 
 def expand_tensor_values(value, *, double_precision=False):
@@ -91,7 +102,7 @@ def expand_tensor_values(value, *, double_precision=False):
 
 def tensor_values(value, *, double_precision=False):
     if isinstance(value, list):
-        return numbers(value, double_precision=double_precision)
+        return numbers(value, double_precision=double_precision, allow_ieee=True)
     expand_tensor_values(value, double_precision=double_precision)
 
     def literal(number):
@@ -136,6 +147,13 @@ def dimensions(values):
     return "{" + ",".join(str(v) for v in values) + "}"
 
 
+def contiguous_strides(shape):
+    strides = [1] * len(shape)
+    for i in range(len(shape) - 2, -1, -1):
+        strides[i] = strides[i + 1] * shape[i + 1]
+    return strides
+
+
 def check_tensor(value, output=False, dtype_domain=None):
     required = {"values", "shape"} | ({"expected"} if output else set())
     if (
@@ -158,16 +176,15 @@ def check_tensor(value, output=False, dtype_domain=None):
     integer_storage = "storage" in value
     if integer_storage and (value["storage"] != "integer" or value.get("dtype") not in INTEGER_WIDTHS):
         raise ValueError("integer fixture storage requires an integer dtype")
-    numbers(initial, double_precision=double_precision)
+    allow_ieee = bool(dtype_domain and not output and value.get("dtype", "float32") == "float32")
+    numbers(initial, double_precision=double_precision, allow_ieee=allow_ieee)
     dimensions(value["shape"])
     strides = value.get("strides", [])
     dimensions(strides)
     if strides and len(strides) != len(value["shape"]):
         raise ValueError("invalid suite strides")
     if not strides:
-        strides = [1] * len(value["shape"])
-        for i in range(len(strides) - 2, -1, -1):
-            strides[i] = strides[i + 1] * value["shape"][i + 1]
+        strides = contiguous_strides(value["shape"])
     span = (
         0
         if 0 in value["shape"]

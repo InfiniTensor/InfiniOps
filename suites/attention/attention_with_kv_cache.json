@@ -88,6 +88,25 @@
         "causal": true,
         "window_size": [-1, -1]
       }
+    },
+    {
+      "name": "reject_logical_bound_exceeds_page_capacity",
+      "q": {"shape": [1, 1, 2, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": []}},
+      "k_cache": {"shape": [1, 16, 1, 128], "dtype": "bfloat16", "values": {"count": 2048, "fill": -7, "updates": []}, "expected": {"count": 2048, "fill": -7, "updates": []}},
+      "v_cache": {"shape": [1, 16, 1, 128], "dtype": "bfloat16", "values": {"count": 2048, "fill": -7, "updates": []}, "expected": {"count": 2048, "fill": -7, "updates": []}},
+      "out": {"shape": [1, 1, 2, 128], "dtype": "bfloat16", "values": {"count": 256, "fill": -7, "updates": []}, "expected": {"count": 256, "fill": -7, "updates": []}},
+      "cache_seqlens": {"shape": [1], "dtype": "int32", "values": [1]},
+      "block_table": {"shape": [1, 1], "dtype": "int32", "values": [0]},
+      "k": null,
+      "v": null,
+      "rotary_cos": null,
+      "rotary_sin": null,
+      "cache_batch_idx": null,
+      "cache_leftpad": null,
+      "alibi_slopes": null,
+      "softmax_lse": null,
+      "attributes": {"logical_kv_upper_bound": 17, "causal": true, "window_size": [-1, -1]},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

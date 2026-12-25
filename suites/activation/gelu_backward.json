@@ -24,5 +24,15 @@
       "grad_input": {"shape": [2], "dtype": "bfloat16", "values": [0, 0], "expected": [0, 1]},
       "attributes": {"tanh_approximation": true}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_mixed_gradient_dtype",
+      "grad_output": {"shape": [2], "dtype": "float16", "values": [1, -1]},
+      "input": {"shape": [2], "dtype": "float32", "values": [0, 1]},
+      "grad_input": {"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {"tanh_approximation": false},
+      "expect_reject": "contract"
+    }
   ]
 }

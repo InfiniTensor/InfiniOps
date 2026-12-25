@@ -79,5 +79,14 @@
   ],
   "contract": "infini.bool_row_indices@1:Tensor.out",
   "component": {"format": "tensor_cases"},
-  "external_driver": "cuda_style.tensor"
+  "external_driver": "cuda_style.tensor",
+  "shared_cases": [
+    {
+      "attributes": {"scatter": false},
+      "input": {"dtype": "bool", "shape": [4], "values": [0, 1, 1, 0]},
+      "name": "reject_missing_count_slot",
+      "out": {"dtype": "int64", "expected": [-1, -1, -1, -1, -1], "shape": [4], "values": [-1, -1, -1, -1, -1]},
+      "expect_reject": "contract"
+    }
+  ]
 }

@@ -45,5 +45,22 @@
   ],
   "contract": "infini.less_equal_int64@1:Tensor.out",
   "component": {"format": "tensor_cases"},
-  "external_driver": "cuda_style.tensor"
+  "external_driver": "cuda_style.tensor",
+  "shared_cases": [
+    {
+      "name": "adjacent_opposite_order_beyond_fp32_precision",
+      "input": {"shape": [4], "dtype": "int64", "values": [16777216, 16777217, -16777217, -16777216], "storage": "integer"},
+      "other": {"shape": [4], "dtype": "int64", "values": [16777217, 16777216, -16777216, -16777217], "storage": "integer"},
+      "out": {"shape": [4], "dtype": "bool", "values": [1, 1, 1, 1], "expected": [1, 0, 1, 0]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_wrong_rhs_dtype",
+      "input": {"shape": [2], "dtype": "int64", "values": [1, 2]},
+      "other": {"shape": [2], "dtype": "bool", "values": [1, 0]},
+      "out": {"shape": [2], "dtype": "bool", "values": [1, 1], "expected": [1, 1]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
+  ]
 }

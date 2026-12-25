@@ -83,5 +83,14 @@
         "keepdim": true
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_floating_index_output",
+      "input": {"values": [5, 5, 1, 0, 6, 6], "shape": [2, 3]},
+      "out": {"values": [-99, -99], "expected": [-99, -99], "shape": [2], "dtype": "float32"},
+      "attributes": {"dim": 1},
+      "expect_reject": "contract"
+    }
   ]
 }

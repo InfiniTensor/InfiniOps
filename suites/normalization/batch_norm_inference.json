@@ -78,5 +78,18 @@
     {"name": "dtype_float32_to_bfloat16_nchw_running_statistics_and_affine", "input": {"values": [1.0, 3.0, 2.0, 4.0], "shape": [1, 2, 1, 2], "dtype": "bfloat16"}, "mean": {"values": [1.0, 2.0], "shape": [2], "dtype": "bfloat16"}, "variance": {"values": [4.0, 9.0], "shape": [2], "dtype": "bfloat16"}, "scale": {"values": [2.0, 3.0], "shape": [2], "dtype": "bfloat16"}, "bias": {"values": [-1.0, 1.0], "shape": [2], "dtype": "bfloat16"}, "out": {"values": [0.0, 0.0, 0.0, 0.0], "expected": [-1.0, 1.0, 1.0, 3.0], "shape": [1, 2, 1, 2], "dtype": "bfloat16"}, "attributes": {"epsilon": 0.0}},
     {"name": "dtype_float32_to_float16_strided_batches_channels_and_stats_without_affine", "input": {"values": [3.0, 5.0, 6.0, 2.0, -99.0, -99.0, -99.0, 1.0, 3.0, 0.0, 4.0], "shape": [2, 2, 2], "strides": [7, 2, 1], "dtype": "float16"}, "mean": {"values": [1.0, -99.0, 2.0], "shape": [2], "strides": [2], "dtype": "float16"}, "variance": {"values": [4.0], "shape": [2], "strides": [0], "dtype": "float16"}, "scale": null, "bias": null, "out": {"values": [-99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0], "expected": [1.0, 2.0, -99.0, 2.0, 0.0, -99.0, 0.0, 1.0, -99.0, -1.0, 1.0], "shape": [2, 2, 2], "strides": [6, 3, 1], "dtype": "float16"}, "attributes": {"epsilon": 0.0}},
     {"name": "dtype_float32_to_bfloat16_strided_batches_channels_and_stats_without_affine", "input": {"values": [3.0, 5.0, 6.0, 2.0, -99.0, -99.0, -99.0, 1.0, 3.0, 0.0, 4.0], "shape": [2, 2, 2], "strides": [7, 2, 1], "dtype": "bfloat16"}, "mean": {"values": [1.0, -99.0, 2.0], "shape": [2], "strides": [2], "dtype": "bfloat16"}, "variance": {"values": [4.0], "shape": [2], "strides": [0], "dtype": "bfloat16"}, "scale": null, "bias": null, "out": {"values": [-99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0, -99.0], "expected": [1.0, 2.0, -99.0, 2.0, 0.0, -99.0, 0.0, 1.0, -99.0, -1.0, 1.0], "shape": [2, 2, 2], "strides": [6, 3, 1], "dtype": "bfloat16"}, "attributes": {"epsilon": 0.0}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_variance_missing_channel",
+      "input": {"values": [0], "shape": [0, 2, 4]},
+      "mean": {"values": [0, 0], "shape": [2]},
+      "variance": {"values": [0], "shape": [1]},
+      "scale": null,
+      "bias": null,
+      "out": {"values": [-7], "expected": [-7], "shape": [0, 2, 4]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

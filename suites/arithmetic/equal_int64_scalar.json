@@ -36,5 +36,20 @@
   ],
   "contract": "infini.equal_int64_scalar@1:Tensor.Scalar.out",
   "component": {"format": "tensor_cases"},
-  "external_driver": "cuda_style.tensor"
+  "external_driver": "cuda_style.tensor",
+  "shared_cases": [
+    {
+      "name": "adjacent_integers_beyond_fp32_precision",
+      "input": {"shape": [4], "dtype": "int64", "values": [16777216, 16777217, 16777218, -16777217], "storage": "integer"},
+      "out": {"shape": [4], "dtype": "bool", "values": [1, 1, 1, 1], "expected": [0, 1, 0, 0]},
+      "attributes": {"threshold": 16777217}
+    },
+    {
+      "name": "reject_bool_input",
+      "input": {"shape": [2], "dtype": "bool", "values": [0, 1]},
+      "out": {"shape": [2], "dtype": "bool", "values": [1, 1], "expected": [1, 1]},
+      "attributes": {"threshold": 1},
+      "expect_reject": "contract"
+    }
+  ]
 }

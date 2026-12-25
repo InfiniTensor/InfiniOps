@@ -635,5 +635,20 @@
         "epsilon": 3
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_saved_mean_channel_count",
+      "grad_out": {"shape": [2, 1, 1, 1], "values": [0, 0]},
+      "input": {"shape": [2, 1, 1, 1], "values": [0, 0]},
+      "saved_mean": {"shape": [2], "values": [0, 0]},
+      "saved_invstd": {"shape": [1], "values": [0]},
+      "weight": null,
+      "grad_input": null,
+      "grad_weight": null,
+      "grad_bias": null,
+      "attributes": {"epsilon": 3},
+      "expect_reject": "contract"
+    }
   ]
 }

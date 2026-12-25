@@ -51,5 +51,14 @@
         "alpha": 1.0001220703125
       }
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_unequal_list_lengths",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]}, {"shape": [1], "dtype": "float32", "values": [-5], "expected": [-5]}],
+      "other": [{"shape": [2], "dtype": "float32", "values": [1, 2]}],
+      "attributes": {"alpha": 1.0},
+      "expect_reject": "contract"
+    }
   ]
 }

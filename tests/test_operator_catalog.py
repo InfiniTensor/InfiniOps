@@ -12,6 +12,44 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import check_operator_catalog as catalog
 
 
+class AuthoredCoverageTests(unittest.TestCase):
+    spec = {"attributes": [{"name": "alpha", "default": 1}],
+            "tensors": [{"name": "x", "access": "read"}, {"name": "out", "access": "write"}]}
+    first = {"name": "first", "attributes": {}, "x": {"shape": [1], "values": [2]},
+             "out": {"shape": [1], "values": [0], "expected": [2]}}
+    reject = {"name": "bad", "expect_reject": "contract"}
+
+    def check(self, second, *, mandatory=True):
+        suite = {"cases": [self.first], "session_cases": [second]}
+        suite.setdefault("shared_cases" if mandatory else "session_cases", []).append(self.reject)
+        catalog.check_authored_coverage("x", self.spec, suite)
+
+    def test_session_positive_and_mandatory_rejection(self):
+        self.check(dict(self.first, name="second", x={"shape": [1], "values": [3]}))
+
+    def test_optional_rejection_does_not_count(self):
+        with self.assertRaisesRegex(ValueError, "mandatory contract rejection"):
+            self.check(dict(self.first, attributes={"alpha": 2}), mandatory=False)
+
+    def test_renamed_or_relaxed_golden_is_not_an_input(self):
+        with self.assertRaisesRegex(ValueError, "distinct authored"):
+            self.check(dict(self.first, name="another", out=dict(self.first["out"], expected=[3], atol=1)))
+
+    def test_equivalent_layout_storage_defaults_and_output_poison_do_not_count(self):
+        equivalent = dict(self.first["x"], strides=[1], dtype="float32",
+                          values={"count": 1, "fill": 2, "updates": []})
+        with self.assertRaisesRegex(ValueError, "distinct authored"):
+            self.check(dict(self.first, name="alias", x=equivalent, attributes={"alpha": 1},
+                            out=dict(self.first["out"], values=[-1])))
+
+    def test_inplace_values_and_list_layout_are_inputs(self):
+        tensor = self.first["out"]
+        self.assertNotEqual(catalog._fixture_input(tensor, "readwrite"),
+                            catalog._fixture_input(dict(tensor, values=[-1]), "readwrite"))
+        self.assertNotEqual(catalog._fixture_input([tensor], "write"),
+                            catalog._fixture_input([dict(tensor, strides=[2])], "write"))
+
+
 class DtypeFixtureTests(unittest.TestCase):
     spec = {"dtypes": ["int32", "bool"],
             "tensors": [{"name": "ids", "list": True}, {"name": "mask"}]}

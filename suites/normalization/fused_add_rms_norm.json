@@ -173,5 +173,15 @@
       },
       "attributes": {"epsilon": 0}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_residual_row_count",
+      "input": {"values": [-7, -7, -7, -7, -7], "expected": [-7, -7, -7, -7, -7], "shape": [2, 2], "strides": [3, 1]},
+      "residual": {"values": [-7, -7], "expected": [-7, -7], "shape": [1, 2]},
+      "weight": null,
+      "attributes": {"epsilon": 0},
+      "expect_reject": "contract"
+    }
   ]
 }

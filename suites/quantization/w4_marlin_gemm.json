@@ -10,5 +10,20 @@
     "context_setup": "testing::provide_nvidia_test_workspace"
   },
   "generator": "w4_marlin",
-  "sha256": "d8a46a17b87f7ec98783bb61819f49c3284fc9e096d7ce5b0708636187504e27"
+  "sha256": "d8a46a17b87f7ec98783bb61819f49c3284fc9e096d7ce5b0708636187504e27",
+  "shared_cases": [
+    {
+      "name": "reject_awq_missing_zero_points",
+      "attributes": {"scheme": 0, "group_size": 32, "is_k_full": true, "alpha": 0.75},
+      "a": {"values": {"fill": 0, "count": 384, "updates": []}, "shape": [3, 128], "dtype": "float16"},
+      "packed_weight": {"values": {"fill": 0, "count": 1024, "updates": []}, "shape": [8, 128], "dtype": "int32", "storage": "integer"},
+      "scales": {"values": {"fill": 0, "count": 256, "updates": []}, "shape": [4, 64], "dtype": "float16"},
+      "out": {"values": {"fill": 0, "count": 192, "updates": []}, "shape": [3, 64], "dtype": "float16", "expected": {"fill": 0, "count": 192, "updates": []}},
+      "zeros": null,
+      "g_idx": null,
+      "perm": null,
+      "bias": {"values": {"fill": 0, "count": 64, "updates": []}, "shape": [64], "dtype": "float16"},
+      "expect_reject": "contract"
+    }
+  ]
 }

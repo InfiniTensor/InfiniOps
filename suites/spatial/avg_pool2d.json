@@ -56,5 +56,14 @@
     {"name": "storage_float64", "input": {"shape": [1, 1, 2, 2], "values": [1.0, -3.0, 5.0, 7.0], "dtype": "float64"}, "out": {"shape": [1, 1, 1, 1], "values": [-99.0], "expected": [2.5], "dtype": "float64"}, "attributes": {"kernel": [2, 2], "stride": [2, 2]}},
     {"name": "dtype_float32_to_float16_ceil_discards_window_starting_in_trailing_padding", "input": {"values": [1.0, 2.0, 3.0, 4.0], "shape": [1, 1, 2, 2], "dtype": "float16"}, "out": {"values": [0.0], "expected": [0.25], "shape": [1, 1, 1, 1], "dtype": "float16"}, "attributes": {"kernel": [2, 2], "stride": [3, 3], "padding": [1, 1], "ceil_mode": true}},
     {"name": "dtype_float32_to_bfloat16_ceil_discards_window_starting_in_trailing_padding", "input": {"values": [1.0, 2.0, 3.0, 4.0], "shape": [1, 1, 2, 2], "dtype": "bfloat16"}, "out": {"values": [0.0], "expected": [0.25], "shape": [1, 1, 1, 1], "dtype": "bfloat16"}, "attributes": {"kernel": [2, 2], "stride": [3, 3], "padding": [1, 1], "ceil_mode": true}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_zero_height_stride",
+      "input": {"values": [1, 2, 3, 4], "shape": [1, 1, 2, 2]},
+      "out": {"values": [0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": [0, 0, 0, 0, 0, 0, 0, 0, 0], "shape": [1, 1, 3, 3]},
+      "attributes": {"kernel": [2, 2], "stride": [0, 1], "padding": [1, 1]},
+      "expect_reject": "contract"
+    }
   ]
 }

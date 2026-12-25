@@ -34,5 +34,20 @@
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "signed_quarter_and_half_turns",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [-3.141592653589793, -1.5707963267948966, 1.5707963267948966, 3.141592653589793]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [-1.0, 0, 0, -1.0]},
+      "attributes": {}
+    },
+    {
+      "name": "reject_overlapping_output",
+      "input": {"shape": [2], "dtype": "float32", "values": [0, 1]},
+      "out": {"shape": [2], "dtype": "float32", "values": [-5, -5], "strides": [0], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

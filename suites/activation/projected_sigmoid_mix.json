@@ -16,5 +16,18 @@
   ],
   "session_cases": [
     {"name": "storage_float16", "down": {"shape": [1, 8], "dtype": "float16", "values": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]}, "weight": {"shape": [4, 8], "dtype": "float16", "values": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}, "normed": {"shape": [1, 4], "dtype": "float16", "values": [2.0, -1.0, 4.0, 3.0]}, "inject_logits": {"shape": [1, 2], "dtype": "float16", "values": [0.0, 0.0]}, "mixed_out": {"shape": [1, 2], "dtype": "float16", "values": [-5.0, -5.0], "expected": [2.02734375, 0.67578125], "atol": 0.012}, "inject_out": {"shape": [1, 2], "dtype": "float16", "values": [-5.0, -5.0], "expected": [1.0, 1.0]}, "attributes": {"hidden_size": 2, "groups": 2}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_projection_rank_mismatch",
+      "down": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "weight": {"shape": [2, 1], "dtype": "bfloat16", "values": [1, 2]},
+      "normed": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "inject_logits": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, -1]},
+      "mixed_out": {"shape": [1, 1], "dtype": "bfloat16", "values": [-5], "expected": [-5]},
+      "inject_out": {"shape": [1, 2], "dtype": "bfloat16", "values": [-5, -5], "expected": [-5, -5]},
+      "attributes": {"hidden_size": 1, "groups": 2},
+      "expect_reject": "contract"
+    }
   ]
 }

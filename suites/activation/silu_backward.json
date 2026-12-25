@@ -14,5 +14,15 @@
   "session_cases": [
     {"name": "dtype_float32_to_float16_gradient_at_zero", "grad_output": {"shape": [1], "dtype": "float16", "values": [2.0]}, "input": {"shape": [1], "dtype": "float16", "values": [0.0]}, "grad_input": {"shape": [1], "dtype": "float16", "values": [-37.0], "expected": [1.0]}, "attributes": {}},
     {"name": "dtype_float32_to_bfloat16_gradient_at_zero", "grad_output": {"shape": [1], "dtype": "bfloat16", "values": [2.0]}, "input": {"shape": [1], "dtype": "bfloat16", "values": [0.0]}, "grad_input": {"shape": [1], "dtype": "bfloat16", "values": [-37.0], "expected": [1.0]}, "attributes": {}}
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_overlapping_gradient",
+      "input": {"shape": [2], "dtype": "float32", "values": [-1, 1]},
+      "grad_output": {"shape": [2], "dtype": "float32", "values": [1, 2]},
+      "grad_input": {"shape": [2], "dtype": "float32", "values": [-5, -5], "strides": [0], "expected": [-5, -5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

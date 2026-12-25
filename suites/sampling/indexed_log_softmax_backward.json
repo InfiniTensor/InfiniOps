@@ -19,5 +19,15 @@
       "dlogits": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0], "atol": 1e-05},
       "expect_reject": "contract"
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "temperature_scales_probability_gradient",
+      "dy": {"shape": [1], "dtype": "float32", "values": [4]},
+      "indices": {"shape": [1], "dtype": "int32", "values": [1]},
+      "logp": {"shape": [2], "dtype": "float32", "values": [-0.6931471805599453, -0.6931471805599453]},
+      "dlogits": {"shape": [2], "dtype": "float32", "values": [-9, -9], "expected": [-1, 1]},
+      "attributes": {"temperature": 2}
+    }
   ]
 }

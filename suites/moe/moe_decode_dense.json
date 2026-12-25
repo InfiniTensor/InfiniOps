@@ -25,5 +25,18 @@
       "out": {"shape": [1, 256], "dtype": "float16", "values": {"count": 256, "fill": -37, "updates": []}, "expected": {"count": 256, "fill": 0, "updates": [[0, 1.0966796875], [1, 0.134521484375]]}, "atol": 0},
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_unpaired_gate_and_up_width",
+      "hidden": {"shape": [1, 256], "dtype": "bfloat16", "values": {"count": 256, "fill": 0, "updates": []}},
+      "w13": {"shape": [1, 511, 256], "dtype": "bfloat16", "values": {"count": 130816, "fill": 0, "updates": []}},
+      "w2": {"shape": [1, 256, 256], "dtype": "bfloat16", "values": {"count": 65536, "fill": 0, "updates": []}},
+      "topk_weights": {"shape": [1, 2], "dtype": "float32", "values": [0, 0]},
+      "topk_ids": {"shape": [1, 2], "dtype": "int32", "values": [0, 0]},
+      "out": {"shape": [1, 256], "dtype": "bfloat16", "values": {"count": 256, "fill": -7, "updates": []}, "expected": {"count": 256, "fill": -7, "updates": []}},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

@@ -27,5 +27,19 @@
       "out": {"shape": [4, 2], "dtype": "int64", "values": [-37, -37, -37, -37, -37, -37, -37, -37], "expected": [106, -1, 103, -1, -37, -37, -37, -37], "storage": "integer"},
       "attributes": {"sequence": 2, "eos_token_id": 0, "ngram_size": 3, "heads_per_ngram": 1}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_ngram_size_below_two",
+      "ids": {"shape": [2], "dtype": "int64", "values": [0, 0]},
+      "history": {"shape": [1, 2], "dtype": "int64", "values": [0, 0]},
+      "state_indices": {"shape": [1], "dtype": "int32", "values": [0]},
+      "multipliers": {"shape": [3], "dtype": "int64", "values": [0, 0, 0]},
+      "vocab_sizes": {"shape": [2], "dtype": "int64", "values": [0, 0]},
+      "vocab_offsets": {"shape": [2], "dtype": "int64", "values": [0, 0]},
+      "out": {"shape": [2, 2], "dtype": "int64", "values": [0, 0, 0, 0], "expected": [0, 0, 0, 0]},
+      "attributes": {"sequence": 2, "eos_token_id": 0, "ngram_size": 1, "heads_per_ngram": 1},
+      "expect_reject": "contract"
+    }
   ]
 }

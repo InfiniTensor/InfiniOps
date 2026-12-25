@@ -127,5 +127,15 @@
         }
       ]
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_denominator_shape",
+      "self": [{"shape": [2], "dtype": "float32", "values": [-5, -5], "expected": [-5, -5]}],
+      "other": [{"shape": [2], "dtype": "float32", "values": [1, 2]}],
+      "third": [{"shape": [1], "dtype": "float32", "values": [1]}],
+      "attributes": {"alpha": 1.0},
+      "expect_reject": "contract"
+    }
   ]
 }

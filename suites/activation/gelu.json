@@ -22,6 +22,13 @@
       "input": {"shape": [4], "dtype": "float32", "values": [-2.0, 0.0, 1.0, 2.0]},
       "out": {"shape": [4], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [-0.04550026389635842, 0.0, 0.8413447460685429, 1.9544997361036416], "atol": 1e-05},
       "attributes": {}
+    },
+    {
+      "name": "reject_overlapping_output_rows",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, 3, 4]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "strides": [1, 1], "expected": [-5, -5, -5, -5]},
+      "attributes": {"tanh_approximation": true},
+      "expect_reject": "contract"
     }
   ],
   "session_cases": [

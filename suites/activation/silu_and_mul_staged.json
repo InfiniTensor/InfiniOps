@@ -81,5 +81,14 @@
       },
       "attributes": {}
     }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_unequal_leading_extents",
+      "input": {"shape": [2, 2], "dtype": "bfloat16", "values": [1, -1, 2, -2]},
+      "out": {"shape": [1, 1], "dtype": "bfloat16", "values": [-5], "expected": [-5]},
+      "attributes": {},
+      "expect_reject": "contract"
+    }
   ]
 }

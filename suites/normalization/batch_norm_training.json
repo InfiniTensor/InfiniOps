@@ -26,6 +26,19 @@
       "saved_mean": {"shape": [1], "values": [0], "expected": [2]},
       "saved_invstd": {"shape": [1], "values": [0], "expected": [0.999995]},
       "attributes": {"momentum": 0.1, "epsilon": 1e-05}
+    },
+    {
+      "name": "reject_momentum_above_one",
+      "input": {"shape": [2, 1, 1, 1], "values": [0, 0]},
+      "weight": null,
+      "bias": null,
+      "running_mean": {"shape": [1], "values": [-7], "expected": [-7]},
+      "running_variance": {"shape": [1], "values": [-7], "expected": [-7]},
+      "out": {"shape": [2, 1, 1, 1], "values": [-7, -7], "expected": [-7, -7]},
+      "saved_mean": {"shape": [1], "values": [-7], "expected": [-7]},
+      "saved_invstd": {"shape": [1], "values": [-7], "expected": [-7]},
+      "attributes": {"momentum": 1.01, "epsilon": 3.0},
+      "expect_reject": "contract"
     }
   ]
 }
