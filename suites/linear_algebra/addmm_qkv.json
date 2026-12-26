@@ -4,6 +4,20 @@
   "external_driver": "cuda_style.tensor",
   "cases": [
     {
+      "name": "vision_8x64",
+      "input": {"shape": [256,512], "dtype": "bfloat16", "values": {"count":131072,"fill":0,"updates":[[0,1]]}},
+      "other": {"shape": [512,1536], "strides": [1,512], "dtype": "bfloat16",
+                "values": {"count":786432,"fill":0,"updates":[[0,1],[262144,2],[524288,3]]}},
+      "bias": {"shape": [1536], "dtype": "bfloat16", "values": {"count":1536,"fill":-1,"updates":[]}},
+      "q": {"shape": [256,8,64], "dtype": "float32", "values": {"count":131072,"fill":-7,"updates":[]},
+            "expected": {"count":131072,"fill":-1,"updates":[[0,0]]}},
+      "k": {"shape": [256,8,64], "dtype": "float32", "values": {"count":131072,"fill":-7,"updates":[]},
+            "expected": {"count":131072,"fill":-1,"updates":[[0,1]]}},
+      "v": {"shape": [256,8,64], "dtype": "bfloat16", "values": {"count":131072,"fill":-7,"updates":[]},
+            "expected": {"count":131072,"fill":-1,"updates":[[0,2]]}},
+      "attributes": {}
+    },
+    {
       "name": "split_columns",
       "bias": {"shape": [6], "dtype": "bfloat16", "values": [-1,-2,-3,-4,-5,-6]},
       "input": {"shape": [2,1], "dtype": "bfloat16", "values": [2,3]},

@@ -1,4 +1,5 @@
 #include "policy.h"
+#include "../../../common/workspace.h"
 #include <infini/ops/contracts/addmm_qkv.h>
 #include "../gemm/qkv.cuh"
 #include "../gemm/handle_policy.h"
@@ -110,26 +111,60 @@ struct PlaneStore {
   __device__ void operator()(int row, int col, float dot) const {
     const auto product = __float2bfloat16_rn(dot);
     const auto value = __float2bfloat16_rn(__bfloat162float(product) + __bfloat162float(bias[col]));
-    const int offset = row * 1152 + col;
-    if (col < 1152)
-      q[offset] = __bfloat162float(value);
-    else if (col < 2304)
-      k[offset - 1152] = __bfloat162float(value);
+    const int plane = blockIdx.y / (1152 / 64);
+    const int offset = row * 1152 + col - plane * 1152;
+    if (plane == 2)
+      v[offset] = value;
     else
-      v[offset - 2304] = value;
+      (plane ? k : q)[offset] = __bfloat162float(value);
   }
 };
 
+// For smaller vision projections use the existing DTK submission. Fuse
+// bias, split and widening in a single pass over the BF16 product.
+__global__ void split_product(const __nv_bfloat16 *dots, PlaneStore out, int width) {
+  const int col = blockIdx.x * blockDim.x + threadIdx.x;
+  if (col >= width) return;
+  const int i = blockIdx.y * width + col;
+  const int j = blockIdx.y * (3 * width) + col;
+  const auto q = __float2bfloat16_rn(__bfloat162float(dots[j]) + __bfloat162float(out.bias[col]));
+  const auto k = __float2bfloat16_rn(__bfloat162float(dots[j + width]) + __bfloat162float(out.bias[col + width]));
+  out.q[i] = __bfloat162float(q);
+  out.k[i] = __bfloat162float(k);
+  out.v[i] = __float2bfloat16_rn(__bfloat162float(dots[j + 2 * width]) +
+                                __bfloat162float(out.bias[col + 2 * width]));
+}
+
 struct Packed final : sdk::Implementation<contracts::AddmmQkv> {
-  static Support supports(const Context &ctx, const Args &a, const Attrs &) {
+  // Keep the DTK reduction for short last tiles. Replacing them by a
+  // padded full tile changes BF16 words for non-integral inputs.
+  static std::size_t library_rows(const Args &a) {
     const auto rows = a.input.size(0);
-    if (ctx.device.type() != device || (rows != 256 && rows != 576 && rows != 748) ||
-        a.input.size(1) != 1152 || a.other.size(1) != 3456 ||
-        a.input.stride(0) != 1152 || a.input.stride(1) != 1 ||
-        a.other.stride(0) != 1 || a.other.stride(1) != 1152 || a.bias.stride(0) != 1)
+    if (a.input.size(1) != 1152) return rows;
+    return (rows == 280 || rows == 288 || rows == 468 || rows == 616) ? rows % 64 : 0;
+  }
+
+  explicit Packed(const Args &a)
+      : scratch(library_rows(a) * a.other.size(1) * sizeof(__nv_bfloat16)) {}
+  const std::size_t scratch;
+  std::size_t workspace_size_in_bytes() const override { return scratch; }
+
+  static Support supports(const Context &ctx, const Args &a, const Attrs &) {
+    const auto rows = a.input.size(0), depth = a.input.size(1), width = a.other.size(1) / 3;
+    const bool direct = depth == 1152 && width == 1152 &&
+                        (rows == 256 || rows == 280 || rows == 288 || rows == 468 ||
+                         rows == 576 || rows == 616 || rows == 748);
+    // The BLAS path also handles compact projections fitting one DTK row tile.
+    const bool library = (depth == 512 && width == 512 && rows == 256) ||
+                         (rows <= 64 && depth <= 512 && width <= 512);
+    if (ctx.device.type() != device || (!direct && !library) ||
+        a.input.stride(0) != depth || a.input.stride(1) != 1 ||
+        a.bias.stride(0) != 1 ||
+        !((depth > 1 && a.other.stride(0) == 1 && a.other.stride(1) == depth) ||
+          (depth == 1 && a.other.stride(0) == 3 * width && a.other.stride(1) == 1)))
       return Support::No("expected compact QKV projection with transposed weight");
     for (const auto *out : {&a.q, &a.k, &a.v})
-      if (out->stride(0) != 1152 || out->stride(1) != out->size(2) || out->stride(2) != 1)
+      if (out->stride(0) != width || out->stride(1) != out->size(2) || out->stride(2) != 1)
         return Support::No("expected compact THD planes");
     const auto addr = [](const Tensor &t) { return reinterpret_cast<std::uintptr_t>(t.data()); };
     if ((addr(a.input) | addr(a.other)) % alignof(hygon::QkvPack))
@@ -145,15 +180,40 @@ struct Packed final : sdk::Implementation<contracts::AddmmQkv> {
   bool capture_safe() const override { return false; }
 
   void execute(const Context &ctx, const Args &a, const Attrs &) override {
-    const int rows = static_cast<int>(a.input.size(0));
+    const auto remaining = library_rows(a);
+    const int rows = static_cast<int>(a.input.size(0) - remaining);
     const dim3 grid((rows + 63) / 64, 3456 / 64);
     const PlaneStore store{static_cast<float *>(const_cast<void *>(a.q.data())),
                            static_cast<float *>(const_cast<void *>(a.k.data())),
                            static_cast<__nv_bfloat16 *>(const_cast<void *>(a.v.data())),
                            static_cast<const __nv_bfloat16 *>(a.bias.data())};
-    hygon::qkv_projection<1, true><<<grid, 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
-        static_cast<const hygon::QkvPack *>(a.input.data()),
-        static_cast<const hygon::QkvPack *>(a.other.data()), store, rows);
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    if (scratch) {
+      provider_detail::check_workspace(ctx, scratch, 16, {&a.input, &a.other, &a.bias, &a.q, &a.k, &a.v});
+      static thread_local hygon::GemmHandlePool<Blas> handles;
+      const auto handle = handles.get(ctx.device.index());
+      hygon::GemmSubmission::bind_stream(handle, stream);
+      const auto width = a.other.size(1) / 3;
+      const auto depth = a.input.size(1);
+      auto *input = static_cast<__nv_bfloat16 *>(const_cast<void *>(a.input.data()));
+      const Tensor lhs(input + rows * depth, {remaining, depth}, a.input.dtype(), ctx.device);
+      const Tensor dots(ctx.workspace, {remaining, 3 * width}, a.input.dtype(), ctx.device);
+      hygon::GemmSubmission(lhs, a.other, dots, false).run(handle, lhs, a.other, dots, 0, 0, 1.f, 0.f);
+      const auto offset = rows * width;
+      const PlaneStore last{store.q + offset, store.k + offset, store.v + offset, store.bias};
+      split_product<<<dim3((width + 255) / 256, remaining), 256, 0, stream>>>(
+          static_cast<const __nv_bfloat16 *>(ctx.workspace), last, width);
+      const auto error = cudaGetLastError();
+      if (error != cudaSuccess)
+        throw std::runtime_error(std::string("packing DTK QKV: ") + cudaGetErrorString(error));
+      // Do not retain a borrowed nonblocking stream past its lifetime.
+      if (stream) hygon::GemmSubmission::bind_stream(handle, nullptr);
+    }
+    if (rows) {
+      hygon::qkv_projection<1, true><<<grid, 256, 0, stream>>>(
+          static_cast<const hygon::QkvPack *>(a.input.data()),
+          static_cast<const hygon::QkvPack *>(a.other.data()), store, rows);
+    }
     const auto error = cudaGetLastError();
     if (error != cudaSuccess)
       throw std::runtime_error(std::string("launching split QKV: ") + cudaGetErrorString(error));
@@ -167,8 +227,8 @@ struct hygon_dtk_addmm_qkv {
 void hygon_dtk_addmm_qkv::publish(sdk::Registry &registry) {
   registry.add<contracts::AddmmQkv>({
       "hygon.dtk.addmm_qkv.planes", contracts::AddmmQkv::hash, Packed::supports,
-      [](const Context &, const contracts::AddmmQkv::Args &, const contracts::AddmmQkv::Attrs &) {
-        return std::make_unique<Packed>();
+      [](const Context &, const contracts::AddmmQkv::Args &a, const contracts::AddmmQkv::Attrs &) {
+        return std::make_unique<Packed>(a);
       }, device});
   registry.set_default<contracts::AddmmQkv>(device, "hygon.dtk.addmm_qkv.planes");
   registry.add_domain<Contract>({

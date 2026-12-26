@@ -5,7 +5,7 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../Runtime.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../common/HipRuntime.cmake")
 infiniops_add_provider_package(NAME hygon_dtk_addmm_qkv ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS policy.h ../gemm/qkv.cuh ../gemm/handle_policy.h ../gemm/submission.h
+  PRIVATE_HEADERS policy.h ../../../common/workspace.h ../gemm/qkv.cuh ../gemm/handle_policy.h ../gemm/submission.h
   REQUIRES_CONTRACTS linear_algebra/addmm_qkv linear_algebra/addmm linear_algebra/gemm
   SOURCES addmm_qkv.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_dtk_include}"
