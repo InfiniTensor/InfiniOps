@@ -37,6 +37,53 @@ decltype(auto) with_arguments(Call call, const Tensor &input, const Tensor &othe
 }
 #endif
 
+#if defined(TEST_MODERN_ONLY) && defined(CAMBRICON_TEST_HAS_ADD)
+void verify_scalar_add() {
+  const Device device(Device::Type::kCambricon, 0);
+  constexpr auto fp32 = DataType::kFloat32;
+  const auto &registry = sdk::global_registry();
+  Queue first, second;
+  for (std::size_t n : {255, 256, 257, 2559, 2560, 2561, 4096, 4097}) {
+    std::vector<float> x(n + 8, -19.0f), y(n + 8, -31.0f);
+    for (std::size_t i = 0; i < n; ++i)
+      x[i + 1] = static_cast<float>(static_cast<int>(i % 39) - 19) * 0.25f;
+    Buffer input(x.size() * sizeof(float)), output(y.size() * sizeof(float));
+    Buffer one(sizeof(float)), half(sizeof(float));
+    std::vector<float> a{1.0f}, b{-0.5f};
+    input.put(x);
+    output.put(y);
+    one.put(a);
+    half.put(b);
+    const Tensor source(static_cast<float *>(input.data) + 1, {n}, fp32, device);
+    const Tensor destination(static_cast<float *>(output.data) + 3, {n}, fp32, device);
+    const Tensor left(one.data, {}, fp32, device), right(half.data, {}, fp32, device);
+    Context ctx(device);
+    ctx.stream = first.value;
+    const Add::Args args{source, left, destination};
+    auto plan = registry.prepare<Add>(ctx, args, {});
+    require(plan.provider_id().rfind("pilot.cambricon.add.0:", 0) == 0, "wrong Add provider");
+    Buffer workspace(plan.workspace_size_in_bytes());
+    ctx.workspace = workspace.data;
+    ctx.workspace_size_in_bytes = workspace.bytes;
+    plan.run(ctx, args);
+    check(cnrtQueueSync(first.value));
+    for (std::size_t i = 0; i < n; ++i)
+      y[i + 3] = x[i + 1] + 1.0f;
+    require(output.get<float>() == y && input.get<float>() == x && one.get<float>() == a,
+            "FP32 scalar Add changed a guard, input or result");
+
+    // Rebind both inputs and the stream. The second output aliases its input.
+    ctx.stream = second.value;
+    plan.run(ctx, {destination, right, destination});
+    check(cnrtQueueSync(second.value));
+    for (std::size_t i = 0; i < n; ++i)
+      y[i + 3] -= 0.5f;
+    require(output.get<float>() == y && input.get<float>() == x && half.get<float>() == b,
+            "rebound in-place FP32 scalar Add failed");
+  }
+}
+#endif
+
 template <class Operation, class Word>
 void verify(const std::string &mode, DataType dtype, std::istream &fixture) {
   double alpha;
@@ -139,6 +186,14 @@ void run(const std::string &mode, DataType dtype, std::istream &fixture) {
 
 int main(int argc, char **argv) {
   try {
+#if defined(TEST_MODERN_ONLY) && defined(CAMBRICON_TEST_HAS_ADD)
+    if (argc == 2 && std::string(argv[1]) == "scalar-add") {
+      use_isolated_card();
+      verify_scalar_add();
+      std::cout << "PASS scalar-add\n";
+      return 0;
+    }
+#endif
     require(argc == 4, "supply entry point, dtype and a shared fixture");
     use_isolated_card();
     const std::string type(argv[2]);
