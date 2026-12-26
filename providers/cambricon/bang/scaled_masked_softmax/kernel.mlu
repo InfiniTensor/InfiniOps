@@ -1,0 +1,159 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon::masked {
+namespace {
+using BF = bfloat16_t;
+constexpr int batch = 16;
+constexpr int elements = batch * capacity;
+
+struct Tile {
+  int offset, bias, rows;
+};
+
+// Backward has no mask, so adjacent matrices can share a tile. Forward
+// stops at the matrix boundary to preserve independent N/H broadcasting.
+template<bool Grad>
+__mlu_func__ Tile locate(Layout l, int index, int per_matrix) {
+  if constexpr (Grad) {
+    const int row = index * batch;
+    const int left = l.matrices * l.queries - row;
+    return {row * l.width, 0, left < batch ? left : batch};
+  }
+  const int matrix = index / per_matrix;
+  const int q = (index - matrix * per_matrix) * batch;
+  const int b = l.mask_batches == 1 ? 0 : matrix / l.heads;
+  const int h = l.groups == 1 ? 0 : matrix % l.heads;
+  const int bias = ((b * l.groups + h) * l.queries + q) * l.width;
+  return {(matrix * l.queries + q) * l.width, bias,
+          l.queries - q < batch ? l.queries - q : batch};
+}
+
+template<class T>
+__mlu_func__ void load(T *dst, const T *src, int rows, int width) {
+  const int bytes = rows * width * sizeof(T);
+  __memcpy_async(dst, src, bytes, GDRAM2NRAM);
+}
+
+template<class T>
+__mlu_func__ void store(T *dst, const T *src, int rows, int width) {
+  const int bytes = rows * width * sizeof(T);
+  __memcpy_async(dst, src, bytes, NRAM2GDRAM);
+}
+
+__mlu_func__ void round_trip(float *data, BF *scratch, int n) {
+  __bang_float2bfloat16_rn(scratch, data, n);
+  __bang_bfloat162float(data, scratch, n);
+}
+
+__mlu_func__ void normalize(float *x, int pitch) {
+  __nram__ float peak[batch][64];
+#pragma unroll
+  for (int i = 0; i < batch; ++i)
+    __bang_argmax(peak[i], x + i * pitch, pitch);
+#pragma unroll
+  for (int i = 0; i < batch; ++i)
+    __bang_add_scalar(x + i * pitch, x + i * pitch, -peak[i][0], pitch);
+  __bang_exp(x, x, pitch * batch);
+  float sums[batch];
+#pragma unroll
+  for (int i = 0; i < batch; ++i)
+    sums[i] = __bang_sum(x + i * pitch, pitch);
+#pragma unroll
+  for (int i = 0; i < batch; ++i)
+    __bang_mul_scalar(x + i * pitch, x + i * pitch, 1.f / sums[i], pitch);
+}
+
+__mlu_func__ void vjp(float *g, float *p, float *product, int pitch) {
+  __bang_mul(product, g, p, pitch * batch);
+  float dot[batch];
+#pragma unroll
+  for (int i = 0; i < batch; ++i)
+    dot[i] = __bang_sum(product + i * pitch, pitch);
+#pragma unroll
+  for (int i = 0; i < batch; ++i)
+    __bang_add_scalar(g + i * pitch, g + i * pitch, -dot[i], pitch);
+  __bang_mul(g, g, p, pitch * batch);
+}
+
+template<bool Grad, class Side>
+__mlu_global__ void rows(Layout l, const BF *input, const Side *side, BF *out, float *saved) {
+  const int per_matrix = (l.queries + batch - 1) / batch;
+  const int tiles = Grad ? (l.matrices * l.queries + batch - 1) / batch : per_matrix * l.matrices;
+  if (__is_mpu() || taskId >= tiles) return;
+  const int pitch = l.width;
+  const int n = pitch * batch;
+  __nram__ BF in[2][elements], result[2][elements];
+  __nram__ Side aux[2][elements];
+  __nram__ float work[Grad ? 1 : 2][elements], tmp[Grad ? elements : 64];
+
+  // A partial tile writes only valid rows. If a slot starts with a
+  // whole tile, any later unused rows already contain valid data.
+  if (Grad ? tiles <= 2 * taskDim : l.queries % batch != 0) {
+    for (int s = 0; s < 2; ++s) {
+      __bang_write_value(in[s], n, BF(0.f));
+      __bang_write_value(aux[s], n, Side(0.f));
+    }
+    __sync();
+  }
+  Tile current = locate<Grad>(l, taskId, per_matrix);
+  load(in[0], input + current.offset, current.rows, l.width);
+  load(aux[0], side + (Grad ? current.offset : current.bias), current.rows, l.width);
+  __sync();
+  // While computing slot s, refill the other input and drain its previous
+  // result. The fence protects both transfers before reversing roles.
+  int s = 0;
+  Tile prev = current;
+  for (int i = taskId; i < tiles; i += taskDim) {
+    Tile next = current;
+    if (i + taskDim < tiles) {
+      next = locate<Grad>(l, i + taskDim, per_matrix);
+      load(in[1 - s], input + next.offset, next.rows, l.width);
+      load(aux[1 - s], side + (Grad ? next.offset : next.bias), next.rows, l.width);
+    }
+    if (i != taskId) {
+      store(out + prev.offset, result[1 - s], prev.rows, l.width);
+      if constexpr (!Grad) store(saved + prev.offset, work[1 - s], prev.rows, l.width);
+    }
+    float *x = work[Grad ? 0 : s];
+    __bang_bfloat162float(x, in[s], n);
+    if constexpr (Grad) {
+      vjp(x, aux[s], tmp, pitch);
+      // Round the VJP before multiplying by the original FP32 scalar.
+      round_trip(x, result[s], n);
+      __bang_mul_scalar(x, x, l.scale, n);
+    } else {
+      __bang_mul_scalar(x, x, l.scale, n);
+      __bang_float2bfloat16_rn(result[s], x, n);
+      // The BF16 add is the second rounding boundary.
+      __bang_add(result[s], result[s], aux[s], n);
+      __bang_bfloat162float(x, result[s], n);
+      normalize(x, pitch);
+    }
+    __bang_float2bfloat16_rn(result[s], x, n);
+    __sync();
+    prev = current;
+    current = next;
+    s = 1 - s;
+  }
+  store(out + prev.offset, result[1 - s], prev.rows, l.width);
+  if constexpr (!Grad) store(saved + prev.offset, work[1 - s], prev.rows, l.width);
+  __sync_io();
+}
+
+constexpr cnrtDim3_t grid{4, 8, 1};
+} // namespace
+
+void forward(cnrtQueue_t q, Layout l, const void *score, const void *mask, void *prob, float *saved) {
+  rows<false, BF><<<grid, cnrtFuncTypeUnion1, q>>>(l, static_cast<const BF *>(score),
+      static_cast<const BF *>(mask), static_cast<BF *>(prob), saved);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("BANG masked softmax failed");
+}
+
+void backward(cnrtQueue_t q, Layout l, const void *dy, const float *saved, void *dx) {
+  rows<true, float><<<grid, cnrtFuncTypeUnion1, q>>>(l, static_cast<const BF *>(dy), saved,
+      static_cast<BF *>(dx), nullptr);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("BANG masked softmax VJP failed");
+}
+} // namespace infini::ops::cambricon::masked
