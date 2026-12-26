@@ -391,6 +391,16 @@ struct ScaledMaskedForward : Kernel<contracts::ScaledMaskedSoftmax> {
 
 struct ScaledMaskedBackward : Kernel<contracts::ScaledMaskedSoftmaxBackward> {
   static Support accepts(const Args &, const Attrs &) { return Support::Yes(); }
+  // The VJP is rounded to BF16, but the contract keeps scale in FP32.
+  // In-place BF16 multiplication can narrow its scalar operand as well.
+  static void scale_vjp(at::Tensor dx, float scale) {
+    if (scale == 1.f) return;
+    if (static_cast<float>(at::BFloat16(scale)) == scale)
+      dx.mul_(scale);
+    else
+      dx.copy_(dx.to(at::kFloat).mul_(scale));
+  }
+
   static void run(const Args &a, const Attrs &v) {
 #ifdef INFINIOPS_ATEN_GPU_KERNELS
     const auto n = a.p32.size(-1);
@@ -419,13 +429,13 @@ struct ScaledMaskedBackward : Kernel<contracts::ScaledMaskedSoftmaxBackward> {
     if (a.dprob.IsContiguous() && a.p32.IsContiguous() && a.dscore.IsContiguous()) {
       auto dx = view(a.dscore);
       at::_softmax_backward_data_out(dx, view(a.dprob), view(a.p32), -1, at::kBFloat16);
-      if (v.scale != 1.f) dx.mul_(v.scale);
+      scale_vjp(dx, v.scale);
       return;
     }
 #endif
     auto p = view(a.p32);
     auto dx = at::_softmax_backward_data(view(a.dprob).to(at::kFloat), p, -1, at::kFloat);
-    view(a.dscore).copy_(dx).mul_(v.scale);
+    scale_vjp(view(a.dscore).copy_(dx), v.scale);
   }
 };
 } // namespace
