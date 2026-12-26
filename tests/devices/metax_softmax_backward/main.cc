@@ -129,6 +129,48 @@ void exercise(const sdk::Registry &reg, Context ctx, size_t w) {
   }
 }
 
+// Two exactly representable probabilities straddle waves. Alternate normal
+// and FP64 retry rows, and check the sign of every masked gradient.
+template<class T>
+void masked_tail(const sdk::Registry &reg, Context ctx, size_t w) {
+  constexpr size_t n = 17;
+  const size_t count = n*w;
+  Allocation<T> g(count), y(count), o(count);
+  const auto view = [&](T *p) { return Tensor(p, {n,w}, Rows<T>::type, ctx.device); };
+  const Policy rows{std::string("metax.maca.softmax_backward.rows:") + Op::hash};
+  const Op::Args aligned{view(g.ptr()), view(y.ptr()), view(o.ptr())};
+  auto plan = reg.prepare<Op>(ctx, aligned, {-1}, rows);
+  for (unsigned mask : {1u, 2u, 4u, 5u}) {
+    const unsigned dg = mask & 1, dy = (mask >> 1) & 1, dx = mask >> 2;
+    auto expected = o.initial;
+    for (size_t r = 0; r < n; ++r) {
+      const float scale = r % 2 ? 0x1p118f : 1.f;
+      for (size_t j = 0; j < w; ++j) {
+        const size_t i = r*w+j;
+        const bool first = j == (w == 1025 ? 64 : 63), last = j == w-1;
+        g.initial[dg+i] = encode<T>((first ? 4.f : last ? -2.f : 0.f) * scale);
+        y.initial[dy+i] = encode<T>(first || last ? .5f : 0.f);
+        // dot = scale, so masked columns multiply +0 by a negative value.
+        expected[dx+i] = encode<T>((first ? 1.5f : last ? -1.5f : -0.f) * scale);
+      }
+    }
+    g.upload();
+    y.upload();
+    o.upload();
+    check(mcDeviceSynchronize());
+    auto bound = ctx;
+    if (dy || dx) bound.stream = nullptr;
+    launches = 0;
+    plan.call(bound, {view(g.ptr()+dg), view(y.ptr()+dy), view(o.ptr()+dx)});
+    require(launches == 1 && last_stream == bound.stream, "masked tail dispatch");
+    check(mcStreamQuery(static_cast<mcStream_t>(bound.stream)));
+    g.unchanged();
+    y.unchanged();
+    require(!memcmp(expected.data(), o.read().data(), o.bytes()), "masked tail bits or guards");
+  }
+  std::cout << "masked tail bytes=" << sizeof(T) << " width=" << w << " passed" << std::endl;
+}
+
 void half_fallback(const sdk::Registry &reg, const Context &ctx) {
   constexpr size_t w = 4096;
   Allocation<uint16_t> g(w), y(w), o(w);
@@ -175,6 +217,10 @@ int main() {
   reg.freeze();
   empty(reg, ctx);
   half_fallback(reg, ctx);
+  for (size_t w : {1023, 1024, 1025, 4096}) {
+    masked_tail<uint16_t>(reg, ctx, w);
+    masked_tail<float>(reg, ctx, w);
+  }
   for (size_t w : {255, 256, 316, 330, 360, 362, 384, 385, 577, 640, 641,
                    1024, 1025, 1026, 4095, 4096, 4097}) {
     exercise<uint16_t>(reg, ctx, w);
