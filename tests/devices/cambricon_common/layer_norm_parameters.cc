@@ -51,8 +51,13 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
   const auto pitch = width == 1025 ? 1152 : width;
   const auto vectors = mask == 6 ? 2 : 1;
   const auto ordered_size = 8 * vectors * pitch * sizeof(float);
-  require(expected ? size == ordered_size && size < reference.workspace_size_in_bytes()
-                   : size == reference.workspace_size_in_bytes(), "incorrect parameter route");
+  if (mask == 1 && rows == 1025 && width == 1024 && std::string(mode) == "2") {
+    require(size == 0 && reference.workspace_size_in_bytes() == 2109440,
+            "incorrect input-only route");
+  } else {
+    require(expected ? size == ordered_size && size < reference.workspace_size_in_bytes()
+                     : size == reference.workspace_size_in_bytes(), "incorrect parameter route");
+  }
   Buffer scratch(reference.workspace_size_in_bytes()), temp(size);
   auto submit = [&](auto &plan, Buffer &space, Word guard, const Grad::Args &args,
                     Buffer &weight_out, Buffer &bias_out) {
@@ -207,7 +212,12 @@ int main() {
       compare(ctx, rows, width, mask, "2", true, true);
     }
     for (int mask : {1, 3, 5, 7}) compare(ctx, rows, width, mask, "2", false);
-    for (auto mode : {"1", "22"}) compare(ctx, rows, width, 6, mode, false);
+    for (auto mode : {"1", "22"}) {
+      compare(ctx, rows, width, 6, mode, false);
+      compare(ctx, rows, width, 1, mode, false);
+    }
+    compare(ctx, rows - 1, width, 1, "2", false);
+    compare(ctx, rows + 1, width, 1, "2", false);
     compare(ctx, rows - 1, width, 6, "2", false);
     compare(ctx, rows + 1, width, 6, "2", false);
     compare(ctx, rows, width - 1, 6, "2", width == 1025);

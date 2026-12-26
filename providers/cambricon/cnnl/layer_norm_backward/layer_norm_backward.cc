@@ -31,13 +31,16 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
 #ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
 // Select at Plan creation so workspace sizing and execution always agree.
 // The task layout reproduces only this CNNL version and device geometry.
-bool ordered_parameters(const Contract::Args &a) {
-  if (a.grad_input || (!a.grad_weight && !a.grad_bias) ||
-      (a.input.ndim() == 3 && a.input.size(0) != 1))
-    return false;
+bool ordered_gradients(const Contract::Args &a) {
+  if (a.input.ndim() == 3 && a.input.size(0) != 1) return false;
   const auto rows = a.mean.numel(), width = a.input.size(-1);
-  if (!(rows == 1025 && (width == 1024 || width == 1025)) && !(rows == 4096 && width == 1152))
-    return false;
+  if (a.grad_input) {
+    if (a.grad_weight || a.grad_bias || rows != 1025 || width != 1024) return false;
+  } else {
+    if (!a.grad_weight && !a.grad_bias) return false;
+    if (!(rows == 1025 && (width == 1024 || width == 1025)) && !(rows == 4096 && width == 1152))
+      return false;
+  }
   const auto *mode = std::getenv("INFINIOPS_EXPERIMENTAL_BF16_LN");
   if (!mode || std::strcmp(mode, "2") != 0) return false;
   int major, minor, patch;
@@ -60,7 +63,7 @@ struct NormDeleter {
 };
 class Plan final : public sdk::Implementation<Contract> {
 #ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
-  int parameter_width_ = 0;
+  int ordered_width_ = 0;
 #endif
   vendor::Handle handle_;
   vendor::Descriptor input_, stats_, params_;
@@ -77,9 +80,10 @@ class Plan final : public sdk::Implementation<Contract> {
 public:
   explicit Plan(const Contract::Args &a) {
 #ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
-    if (ordered_parameters(a)) {
-      parameter_width_ = static_cast<int>(a.input.size(-1));
-      const int pitch = (parameter_width_ + 127) & ~127;
+    if (ordered_gradients(a)) {
+      ordered_width_ = static_cast<int>(a.input.size(-1));
+      if (a.grad_input) return; // All dX scratch is per-task NRAM/WRAM.
+      const int pitch = (ordered_width_ + 127) & ~127;
       const int vectors = a.grad_weight && a.grad_bias ? 2 : 1;
       total_ = 8 * vectors * pitch * sizeof(float);
       return;
@@ -113,12 +117,18 @@ public:
         a.grad_input ? &*a.grad_input : nullptr, a.grad_weight ? &*a.grad_weight : nullptr,
         a.grad_bias ? &*a.grad_bias : nullptr});
 #ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
-    if (parameter_width_) {
+    if (ordered_width_) {
+      if (a.grad_input) {
+        cambricon::layer_norm_input_gradient(static_cast<cnrtQueue_t>(ctx.stream),
+            a.input.data(), a.grad_out.data(), a.mean.data(), a.rstd.data(),
+            a.weight->data(), const_cast<void *>(a.grad_input->data()));
+        return;
+      }
       cambricon::layer_norm_parameters(static_cast<cnrtQueue_t>(ctx.stream),
           a.input.data(), a.grad_out.data(), a.mean.data(), a.rstd.data(),
           a.grad_weight ? const_cast<void *>(a.grad_weight->data()) : nullptr,
           a.grad_bias ? const_cast<void *>(a.grad_bias->data()) : nullptr,
-          ctx.workspace, parameter_width_);
+          ctx.workspace, ordered_width_);
       return;
     }
 #endif

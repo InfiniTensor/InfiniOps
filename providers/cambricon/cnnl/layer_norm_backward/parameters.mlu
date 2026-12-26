@@ -134,6 +134,97 @@ __mlu_global__ void parameters(const bfloat16_t *x, const bfloat16_t *dy,
   if (taskId < Span / 128) finish<Columns, Span>(work, Weight ? dw : db, db, Width);
 }
 
+constexpr int channels = 1024;
+constexpr int chunk = 11;
+constexpr int items = chunk * channels;
+__mlu_func__ void prepare_rows(float *xhat, float *g, bfloat16_t *data, bfloat16_t *dy,
+                                float *m, float *s, float *scale) {
+  __bang_bfloat162float(g, dy, items);
+  __bang_cycle_mul(g, g, scale, items, channels);
+  __bang_bfloat162float(xhat, data, items);
+  normalize<channels, chunk>(xhat, m, s);
+  __bang_mul(g + items, g, xhat, items);
+}
+
+__mlu_func__ void output_rows(float *xhat, float *g, float *sum, float *inv, bfloat16_t *out) {
+  // Keep the correction grouped as g - (mean_g + xhat * mean_gx).
+  __bang_mul_scalar(sum, sum, 1.f / channels, 32);
+#pragma unroll
+  for (int i = 0; i < chunk; ++i)
+    __bang_mul_scalar(xhat + i * channels, xhat + i * channels, sum[chunk + i], channels);
+#pragma unroll
+  for (int i = 0; i < chunk; ++i)
+    __bang_add_scalar(xhat + i * channels, xhat + i * channels, sum[i], channels);
+  __bang_sub(g, g, xhat, items);
+#pragma unroll
+  for (int i = 0; i < chunk; ++i)
+    __bang_mul_scalar(g + i * channels, g + i * channels, inv[i], channels);
+  __bang_float2bfloat16_rn(out, g, items);
+}
+
+__mlu_global__ void input_gradient(const bfloat16_t *x, const bfloat16_t *dy,
+                                    const float *mean, const float *rstd,
+                                    const bfloat16_t *weight, bfloat16_t *dx) {
+  if (__is_mpu()) return;
+  // Three 11-row tiles. Only task 31 consumes its last row. All other
+  // tasks pad that row locally and restrict every global transfer.
+  const int first = taskId * 32;
+  const int rows = 32 + (taskId == 31);
+  __nram__ bfloat16_t data[3 * items], grad[3 * items], gamma[channels];
+  __nram__ float xhat[2][items], g[2][2 * items], scale[channels], ones[channels];
+  __wram__ float matrix[64 * channels];
+  __nram__ float m[3 * chunk], s[3 * chunk], sum[32];
+  load_rows<channels, channels>(data, x + first * channels, chunk);
+  load_rows<channels, channels>(grad, dy + first * channels, chunk);
+  __memcpy_async(gamma, weight, channels * sizeof(bfloat16_t), GDRAM2NRAM);
+  __memcpy_async(m, mean + first, rows * sizeof(float), GDRAM2NRAM);
+  __memcpy_async(s, rstd + first, rows * sizeof(float), GDRAM2NRAM);
+  __bang_write_value(ones, channels, 1.f);
+  __bang_write_value(sum, 32, 0.f);
+  __bang_write_value(grad + 32 * channels, channels, bfloat16_t(0.f));
+  __bang_write_value(data + 32 * channels, channels, bfloat16_t(0.f));
+  __sync();
+  if (rows == 32) {
+    m[32] = 0.f;
+    s[32] = 0.f;
+  }
+  load_rows<channels, channels>(data + items, x + (first + chunk) * channels, chunk);
+  load_rows<channels, channels>(grad + items, dy + (first + chunk) * channels, chunk);
+  __bang_bfloat162float(scale, gamma, channels);
+  prepare_rows(xhat[0], g[0], data, grad, m, s, scale);
+  __sync_compute();
+  __bang_load_matrix_async(matrix, g[0], NRAM2WRAM, 2 * chunk, channels, channels * sizeof(float));
+  __sync_io();
+  load_rows<channels, channels>(data + 2 * items, x + (first + 2 * chunk) * channels, rows - 2 * chunk);
+  load_rows<channels, channels>(grad + 2 * items, dy + (first + 2 * chunk) * channels, rows - 2 * chunk);
+  prepare_rows(xhat[1], g[1], data + items, grad + items, m + chunk, s + chunk, scale);
+  __sync_move();
+#pragma unroll
+  for (int i = 0; i < 3; ++i) {
+    const int cur = i % 2;
+    // M=1 with a left vector of ones preserves CNNL's FP32 tree for
+    // sum(g) and sum(g*xhat). Exchanging the operands changes rounding.
+    __bang_matmul(sum, ones, matrix, 1, channels, 2 * chunk);
+    if (i < 2) {
+      // Drain the prior matrix read before refilling WRAM. Next tile
+      // transfer overlaps the current output; stores use distinct slots.
+      __sync_compute();
+      __bang_load_matrix_async(matrix, g[1 - cur], NRAM2WRAM, 2 * chunk, channels, channels * sizeof(float));
+    }
+    output_rows(xhat[cur], g[cur], sum, s + i * chunk, data + i * items);
+    __sync_compute();
+    if (!i) __sync_io();
+    const int n = i < 2 ? chunk : rows - 2 * chunk;
+    __memcpy_async(dx + (first + i * chunk) * channels, data + i * items,
+                   n * channels * sizeof(bfloat16_t), NRAM2GDRAM);
+    if (!i)
+      prepare_rows(xhat[0], g[0], data + 2 * items, grad + 2 * items,
+                   m + 2 * chunk, s + 2 * chunk, scale);
+    if (i < 2) __sync_move();
+  }
+  __sync();
+}
+
 template <int Columns, int Rows, int Tile>
 void launch(cnrtQueue_t queue, const bfloat16_t *x, const bfloat16_t *dy, const float *m,
             const float *s, float *work, bfloat16_t *dw, bfloat16_t *db) {
@@ -150,6 +241,16 @@ void launch(cnrtQueue_t queue, const bfloat16_t *x, const bfloat16_t *dy, const 
 }
 
 } // namespace
+
+void layer_norm_input_gradient(cnrtQueue_t queue, const void *input, const void *grad,
+                               const void *mean, const void *rstd, const void *weight, void *dx) {
+  const cnrtDim3_t grid{32, 1, 1};
+  input_gradient<<<grid, cnrtFuncTypeBlock, queue>>>(
+      static_cast<const bfloat16_t *>(input), static_cast<const bfloat16_t *>(grad),
+      static_cast<const float *>(mean), static_cast<const float *>(rstd),
+      static_cast<const bfloat16_t *>(weight), static_cast<bfloat16_t *>(dx));
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("LayerNorm input gradient");
+}
 
 void layer_norm_parameters(cnrtQueue_t queue, const void *input, const void *grad,
                            const void *mean, const void *rstd, void *dw, void *db,
