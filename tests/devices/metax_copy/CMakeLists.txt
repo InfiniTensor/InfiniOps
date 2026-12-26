@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaxCopyConformance LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS ProviderSDK)
+
+add_executable(metax_copy main.cc)
+target_compile_options(metax_copy PRIVATE -x maca -std=c++17)
+target_link_libraries(metax_copy PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_copy ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../providers/metax/native/copy")
+enable_testing()
+add_test(NAME metax_copy COMMAND metax_copy 0)

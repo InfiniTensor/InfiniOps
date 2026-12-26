@@ -108,9 +108,25 @@ void submit_inline(const Context &context, const Contract::Args &args,
 class CopyPlan final : public sdk::Implementation<Contract> {
 public:
   CopyPlan(const Contract::Args &args, std::optional<movement::CopyRows> rows) : rows_(rows) {
+    // An eight-row BF16 shard with a half-vector pitch alternates between
+    // 16- and 8-byte alignment. It cannot use the 16-byte row path.
+    if (rows_ && args.input.dtype() == DataType::kBFloat16 &&
+        rows_->rows == 8 && rows_->src_pitch % 8 == 4 &&
+        rows_->dst_pitch == rows_->width && rows_->width >= 131072 &&
+        rows_->width % 4 == 0) {
+      split_owner_ = metax::current_context();
+      if (!split_owner_.context)
+        throw std::invalid_argument("MetaX split copy requires a preparing context");
+    }
     if (!rows_)
       execution_ = std::make_unique<metax::CopyExecution<Runtime, false>>(
           args.input, args.out, "MetaX Copy metadata copy failed");
+  }
+
+  Support binding_support(const Context &) const override {
+    if (split_owner_.context && !(metax::current_context() == split_owner_))
+      return Support::No("MetaX split copy changed its preparing context");
+    return Support::Yes();
   }
 
   void execute(const Context &context, const Contract::Args &args,
@@ -122,21 +138,39 @@ public:
       return;
     const auto stream = static_cast<Runtime::Stream>(context.stream);
     if (rows_) {
-      // FSDP column slices have a wide pitch and often rebind at a
-      // different column. Vectorize only full packs on every row.
-      const auto lanes = sizeof(uint4) / args.input.element_size();
-      if (rows_->rows == 8 && rows_->width >= 131072 &&
-          (args.input.dtype() == DataType::kBFloat16 || args.input.dtype() == DataType::kFloat32) &&
-          (rows_->width | rows_->src_pitch | rows_->dst_pitch) % lanes == 0 && aligned_pair(args)) {
-        const movement::CopyRows packed{rows_->rows, rows_->width / lanes,
-                                        rows_->src_pitch / lanes, rows_->dst_pitch / lanes};
-        cuda_style::launch_copy_rows<uint4>(packed, block_size, stream, args.input, args.out);
-      } else if (args.input.element_size() == 8)
-        cuda_style::launch_copy_rows<std::uint64_t>(*rows_, block_size, stream, args.input, args.out);
-      else if (args.input.element_size() == 4)
-        cuda_style::launch_copy_rows<std::uint32_t>(*rows_, block_size, stream, args.input, args.out);
-      else
-        cuda_style::launch_copy_rows<std::uint16_t>(*rows_, block_size, stream, args.input, args.out);
+      // A split plan may rebind to a scalar address. Reject a pending
+      // error before either launch so a failed call cannot write first.
+      if (split_owner_.context) {
+        const auto prior = mcGetLastError();
+        if (prior != mcSuccess)
+          throw std::runtime_error(mcGetErrorString(prior));
+      }
+      // The slice offset can change on every rebind. Keep incomplete or
+      // misaligned words on the scalar path without reading past the slice.
+      static_assert(sizeof(uint2) == 8);
+      if (split_owner_.context &&
+          (reinterpret_cast<std::uintptr_t>(args.input.data()) |
+           reinterpret_cast<std::uintptr_t>(args.out.data())) % sizeof(uint2) == 0) {
+        const movement::CopyRows packed{rows_->rows, rows_->width / 4,
+                                        rows_->src_pitch / 4, rows_->dst_pitch / 4};
+        cuda_style::launch_copy_rows<uint2>(packed, block_size, stream, args.input, args.out);
+      } else {
+        // FSDP column slices have a wide pitch and often rebind at a
+        // different column. Vectorize only full packs on every row.
+        const auto lanes = sizeof(uint4) / args.input.element_size();
+        if (rows_->rows == 8 && rows_->width >= 131072 &&
+            (args.input.dtype() == DataType::kBFloat16 || args.input.dtype() == DataType::kFloat32) &&
+            (rows_->width | rows_->src_pitch | rows_->dst_pitch) % lanes == 0 && aligned_pair(args)) {
+          const movement::CopyRows packed{rows_->rows, rows_->width / lanes,
+                                          rows_->src_pitch / lanes, rows_->dst_pitch / lanes};
+          cuda_style::launch_copy_rows<uint4>(packed, block_size, stream, args.input, args.out);
+        } else if (args.input.element_size() == 8)
+          cuda_style::launch_copy_rows<std::uint64_t>(*rows_, block_size, stream, args.input, args.out);
+        else if (args.input.element_size() == 4)
+          cuda_style::launch_copy_rows<std::uint32_t>(*rows_, block_size, stream, args.input, args.out);
+        else
+          cuda_style::launch_copy_rows<std::uint16_t>(*rows_, block_size, stream, args.input, args.out);
+      }
       return;
     }
     const auto &g = execution_->geometry();
@@ -151,6 +185,7 @@ public:
   }
 
 private:
+  metax::ContextIdentity split_owner_{};
   std::optional<movement::CopyRows> rows_;
   std::unique_ptr<metax::CopyExecution<Runtime, false>> execution_;
 };
