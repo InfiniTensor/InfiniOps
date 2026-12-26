@@ -48,3 +48,17 @@ InfiniRT and InfiniOps includes. Link the two SDKs and DTK cudart. Run on an
 isolated device mapped to logical 0. The check verifies opt-in selection,
 default coexistence, pre-submit fallback, two nonblocking streams, cancellation,
 nonfinite values, guards and live bindings against an independent FP32 reference.
+
+## Optional online sampling
+
+With the baseline and wave packages together on gfx936, configure
+`-DINFINIOPS_HYGON_ONLINE_SOFTMAX_BACKWARD=ON` to allow the next CANDIDATE
+sampler to compare eligible immediate calls. This option defaults to OFF.
+The group uses the same `add_challenger` and `online::dispatch` entry as a
+candidate leaf to retain the explicit policy ID. It does not select a forward
+implementation. Pinned IDs and retained plans keep their original behavior.
+
+Run the installed-SDK test in separate processes with `INFINIOPS_ONLINE=0`
+and `--expect-offline`, then with `INFINIOPS_ONLINE=1` and `--expect-online`.
+The second check requires RT event timing and capture queries. A nonzero
+dispatch count indicates participation, without establishing a winner.

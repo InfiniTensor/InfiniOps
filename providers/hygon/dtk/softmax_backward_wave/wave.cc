@@ -1,4 +1,7 @@
 #include <infini/ops/contracts/softmax_backward.h>
+#ifdef INFINIOPS_HYGON_ONLINE_SOFTMAX_BACKWARD
+#include <infini/ops/online.h>
+#endif
 #include <cuda_runtime.h>
 #include <cstdint>
 #include <memory>
@@ -87,11 +90,17 @@ struct hygon_dtk_softmax_backward_wave final {
 };
 
 void hygon_dtk_softmax_backward_wave::publish(sdk::Registry &registry) {
-  registry.add_variant<Op>({
+  sdk::Provider<Op> wave{
       std::string("hygon.dtk.softmax_backward_wave:") + Op::hash, Op::hash, supports,
       [](const Context &, const Op::Args &, const Op::Attrs &) {
         return std::make_unique<WavePlan>();
-      }, device});
+      }, device};
+#ifdef INFINIOPS_HYGON_ONLINE_SOFTMAX_BACKWARD
+  // Same path as a CANDIDATE leaf, keeping the public policy ID of this group.
+  registry.add_challenger<Op>(std::move(wave), sdk::online::dispatch<Op>);
+#else
+  registry.add_variant<Op>(std::move(wave));
+#endif
 }
 } // namespace
 

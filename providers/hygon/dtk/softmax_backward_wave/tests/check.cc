@@ -14,7 +14,7 @@ constexpr size_t width = 4096, rows = 9, n = rows * width;
 const Policy wave{std::string("hygon.dtk.softmax_backward_wave:") + Op::hash};
 const auto native = std::string("hygon.dtk.softmax_backward:") + Op::hash;
 
-void check() {
+void check(const char *online) {
   Device device(Device::Type::kHygon, 0);
   Stream first, second;
   Context ctx(device);
@@ -61,12 +61,19 @@ void check() {
   Tensor padded(grad.data.get(), {rows, width}, DataType::kFloat32, device, {width + 1, 1});
   require(!reg.can_prepare<Op>(ctx, {padded, a.output, a.grad_input}, {-1}, wave), "padded");
   require(!reg.can_prepare<Op>(ctx, a, {0}, wave), "axis");
+  unsigned sampled = 0;
   auto replay = [&](const Op::Args &args, cudaStream_t stream, size_t off,
-                    const float *dy, const float *prob) {
+                    const float *dy, const float *prob, bool immediate = false) {
     ctx.stream = stream;
     result.reset(sentinel);
     checked(cudaStreamSynchronize(nullptr));
-    plan.run(ctx, args);
+    if (!immediate) {
+      plan.run(ctx, args);
+    } else if (reg.invoke_online<Op>(ctx, args, {-1}, {})) {
+      ++sampled;
+    } else {
+      reg.prepare_fixed<Op>(ctx, args, {-1}, {}).call(ctx, args);
+    }
     checked(cudaStreamSynchronize(stream));
     const auto actual = result.read();
     auto expected = sentinel;
@@ -91,11 +98,21 @@ void check() {
   for (size_t shift : {0u, 4u})
     replay({view(saved, shift), a.output, a.grad_input}, first.handle, 0,
            y.data() + shift, y.data());
+  if (online) {
+    require(!reg.invoke_online<Op>(ctx, a, {-1}, wave), "explicit policy entered tuning");
+    for (int i = 0; i < 18; ++i)
+      replay(a, i % 2 ? first.handle : second.handle, 0, g.data(), y.data(), true);
+    require((sampled != 0) == (std::string(online) == "--expect-online"), "online dispatch");
+    require(reg.prepare<Op>(ctx, a, {-1}).provider_id() == native, "retained plan changed");
+    std::cout << "online_dispatches=" << sampled << "\n";
+  }
   std::cout << "PASS " << plan.provider_id() << " FP32 order, alias, fallback and rebind\n";
 }
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+  require(argc == 1 || (argc == 2 && (!std::strcmp(argv[1], "--expect-online") ||
+                                     !std::strcmp(argv[1], "--expect-offline"))), "online test option");
   checked(cudaSetDevice(0));
-  check();
+  check(argc > 1 ? argv[1] : nullptr);
 }
