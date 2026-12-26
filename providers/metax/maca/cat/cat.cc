@@ -133,18 +133,52 @@ __global__ void scatter_runs(char *dst, const char *src, StridedRuns runs) {
       reinterpret_cast<const Word *>(src + from + row * runs.src[0])[col];
 }
 
+// Each half-row holds 128 BF16 elements. The left input and output are
+// head-major. The right input still views half of a [token, head, 256]
+// allocation. The caller supplies both values, including any prior negation.
+constexpr unsigned half_words = 256 / sizeof(uint4);
+__global__ void cat_pair(uint4 *out, const uint4 *left, const uint4 *right,
+                         unsigned heads, unsigned tokens) {
+  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  const unsigned t = i / half_words;
+  if (t >= tokens) return;
+  const unsigned h = blockIdx.y;
+  const unsigned col = i % half_words;
+  const unsigned row = h * tokens + t;
+  const auto a = left[row * half_words + col];
+  const auto b = right[(t * heads + h) * 2 * half_words + col];
+  out[row * 2 * half_words + col] = a;
+  out[row * 2 * half_words + half_words + col] = b;
+}
+
 class StridedPlan final : public sdk::Implementation<Contract> {
   struct Slice {
     StridedRuns runs;
     std::size_t index, offset, alignment;
   };
   std::vector<Slice> slices_;
+  unsigned heads_{}, tokens_{};
 
 public:
   StridedPlan(const Contract::Args &a, const Contract::Attrs &attrs) {
     const auto rank = static_cast<std::int64_t>(a.out.ndim());
     const auto axis = attrs.dim < 0 ? attrs.dim + rank : attrs.dim;
     const auto unit = a.out.element_size();
+    // Cat v1 has already checked the axis sum and the other dimensions.
+    // These bounds also keep the pair kernel's word offsets within 32 bits.
+    if (rank == 4 && axis == 3 && a.inputs.size() == 2 &&
+        a.out.dtype() == DataType::kBFloat16 && a.out.IsContiguous() &&
+        a.out.size(0) == 1 && a.out.size(3) == 256 &&
+        (a.out.size(1) == 4 || a.out.size(1) == 8) &&
+        a.out.size(2) >= 256 && a.out.size(2) <= 1024 &&
+        a.inputs[0].size(3) == 128 && a.inputs[0].IsContiguous()) {
+      const auto &x = a.inputs[1];
+      if (x.stride(3) == 1 && x.stride(2) == static_cast<Tensor::Stride>(256 * a.out.size(1)) &&
+          x.stride(1) == 256) {
+        heads_ = a.out.size(1);
+        tokens_ = a.out.size(2);
+      }
+    }
     std::size_t start = 0;
     slices_.reserve(a.inputs.size());
     for (std::size_t i = 0; i < a.inputs.size(); ++i) {
@@ -170,6 +204,23 @@ public:
 
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     auto *out = static_cast<char *>(const_cast<void *>(a.out.data()));
+    if (heads_) {
+      const auto *left = a.inputs[0].data();
+      const auto *right = a.inputs[1].data();
+      const auto alignment = reinterpret_cast<std::uintptr_t>(out) |
+                             reinterpret_cast<std::uintptr_t>(left) |
+                             reinterpret_cast<std::uintptr_t>(right);
+      if (!(alignment % sizeof(uint4))) {
+        constexpr unsigned threads = 256;
+        const dim3 grid((tokens_ * half_words + threads - 1) / threads, heads_);
+        check_launch();
+        cat_pair<<<grid, threads, 0, static_cast<mcStream_t>(ctx.stream)>>>(
+            reinterpret_cast<uint4 *>(out), static_cast<const uint4 *>(left),
+            static_cast<const uint4 *>(right), heads_, tokens_);
+        check_launch();
+        return;
+      }
+    }
     for (const auto &slice : slices_) {
       auto *dst = out + slice.offset;
       const auto *src = static_cast<const char *>(a.inputs[slice.index].data());

@@ -173,6 +173,68 @@ void verify_eight(const sdk::Registry &registry, const Context &first, std::size
     require(x.matches(source) && y.matches(expected), "eight BF16 shards or guard mismatch");
   }
 }
+
+// The negated half is already dense. The other half still views [B,T,H,256]
+// after transposing T and H. The unselected channels carry unrelated bits.
+void verify_half_views(const sdk::Registry &registry, const Context &first,
+                       std::size_t heads, std::size_t tokens) {
+  constexpr auto bf = DataType::kBFloat16;
+  constexpr std::size_t width = 128;
+  const auto n = heads * tokens * width;
+  const Tensor::Shape shape{1, heads, tokens, width};
+  const auto views = [&](void *a, void *b, void *out) {
+    return Cat::Args{{Tensor(a, shape, bf, first.device),
+                      Tensor(b, shape, bf, first.device,
+                             {static_cast<Tensor::Stride>(2 * n), 2 * width,
+                              static_cast<Tensor::Stride>(2 * heads * width), 1})},
+                     Tensor(out, {1, heads, tokens, 2 * width}, bf, first.device)};
+  };
+  auto plan = registry.prepare<Cat>(first, views(nullptr, nullptr, nullptr), {-1});
+  require(plan.workspace_size_in_bytes() == 0, "unexpected half Cat workspace");
+  Stream stream;
+  Context second(first.device);
+  second.stream = stream.value;
+  for (std::size_t shift : {0, 1, 8}) {
+    const auto &ctx = shift == 1 ? second : first;
+    const auto left = 8 + shift, right = 8 + 2 * shift, dst = 8 + 3 * shift;
+    std::vector<float> a(n / 2 + 32, -37), b(n + 32, -37), guard(n + 32, -37);
+    auto expected = guard;
+    auto put = [](std::vector<float> &buf, std::size_t index, std::uint16_t word) {
+      std::memcpy(reinterpret_cast<char *>(buf.data()) + 2 * index, &word, 2);
+    };
+    for (std::size_t h = 0; h < heads; ++h) {
+      for (std::size_t t = 0; t < tokens; ++t) {
+        const auto row = h * tokens + t;
+        const auto src = t * heads + h;
+        for (std::size_t k = 0; k < width; ++k) {
+          // Include every BF16 encoding, including signaling NaNs and signed zeros.
+          const auto x = static_cast<std::uint16_t>(row * width + k + shift + row / 512);
+          const auto y = static_cast<std::uint16_t>(~(src * width + k + shift + src / 512));
+          put(a, left + row * width + k, x);
+          put(b, right + src * 2 * width + k, y);
+          put(expected, dst + row * 2 * width + k, x);
+          put(expected, dst + row * 2 * width + width + k, y);
+        }
+      }
+    }
+    Buffer x(a), y(b), z(guard);
+    auto ptr = [](Buffer &buf, std::size_t offset) {
+      return static_cast<std::uint16_t *>(buf.storage.get()) + offset;
+    };
+    auto args = views(ptr(x, left), ptr(y, right), ptr(z, dst));
+    bool rejected = false;
+    try {
+      plan.call(ctx, views(ptr(x, left), ptr(y, right), ptr(y, right + 1)));
+    } catch (const std::invalid_argument &) {
+      rejected = true;
+    }
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(rejected && y.matches(b), "half Cat accepted overlapping output");
+    plan.call(ctx, args);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(x.matches(a) && y.matches(b) && z.matches(expected), "half Cat bits or guards");
+  }
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -191,5 +253,7 @@ int main(int argc, char **argv) {
   verify_shards(registry, ctx);
   verify_eight(registry, ctx, 512);
   verify_eight(registry, ctx, 513);
+  verify_half_views(registry, ctx, 8, 407);
+  verify_half_views(registry, ctx, 4, 513);
   std::cout << "METAX_CAT_PASS\n";
 }
