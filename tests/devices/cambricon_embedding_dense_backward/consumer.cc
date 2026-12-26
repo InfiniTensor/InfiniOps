@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -13,7 +14,6 @@ using namespace cambricon_test;
 using Op = contracts::EmbeddingDenseBackward;
 using Word = std::uint16_t;
 constexpr auto bf16 = DataType::kBFloat16;
-constexpr std::size_t width = 4096, vocab = 65536;
 constexpr Word guard = 0x5555;
 
 // The noncompact FP32 provider is the reduction-order oracle. Compare
@@ -23,7 +23,8 @@ Word narrow(std::uint32_t bits) {
 }
 
 template <class Index>
-void exercise(Context ctx, cnrtQueue_t other, std::size_t count, int padding) {
+void exercise(Context ctx, cnrtQueue_t other, std::size_t count, int padding,
+              std::size_t vocab = 65536, std::size_t width = 4096) {
   const auto &registry = sdk::global_registry();
   const auto device = ctx.device;
   const auto dtype = sizeof(Index) == 4 ? DataType::kInt32 : DataType::kInt64;
@@ -36,7 +37,23 @@ void exercise(Context ctx, cnrtQueue_t other, std::size_t count, int padding) {
                     Tensor(static_cast<Index *>(indices.data) + off, {count}, dtype, device),
                     Tensor(static_cast<Word *>(table.data) + off, {vocab, width}, bf16, device)};
   };
+  auto no_queue = ctx;
+  no_queue.stream = nullptr;
+  require(!registry.can_prepare<Op>(no_queue, args(0), attrs), "missing queue");
+  const Tensor transposed(grad.data, {count, width}, bf16, device, {1, count});
+  require(!registry.can_prepare<Op>(ctx, {transposed, args(0).indices, args(0).grad_weight}, attrs),
+          "strided gradient");
+  constexpr auto opt = "INFINIOPS_EXPERIMENTAL_BF16_EMBEDDING";
+  const bool experimental = width == 5120 || vocab < 65536;
+  if (experimental) {
+    require(setenv(opt, "10", 1) == 0, "set malformed opt-in");
+    auto dense = registry.prepare<Op>(ctx, args(0), attrs);
+    require(dense.workspace_size_in_bytes() >= wide_table.bytes, "unrequested compact table");
+    require(setenv(opt, "1", 1) == 0, "enable experimental tables");
+  }
   auto plan = registry.prepare<Op>(ctx, args(0), attrs);
+  // A prepared plan must retain its scratch layout across executions.
+  if (experimental) require(unsetenv(opt) == 0, "clear opt-in");
   require(plan.provider_id() == std::string("cambricon.cnnl.embedding_dense_backward:") + Op::hash,
           "unexpected provider");
   require(plan.workspace_size_in_bytes() < wide_table.bytes, "dense FP32 scratch");
@@ -127,8 +144,10 @@ void exercise(Context ctx, cnrtQueue_t other, std::size_t count, int padding) {
     std::vector<Word> chunk(512 * width);
     std::vector<std::uint32_t> row(width);
     for (std::size_t start = 0; start < vocab; start += 512) {
-      check(cnrtMemcpy(chunk.data(), out + start * width, chunk.size() * sizeof(Word), cnrtMemcpyDevToHost));
-      for (std::size_t r = start; r < start + 512; ++r) {
+      const auto end = std::min(vocab, start + 512);
+      check(cnrtMemcpy(chunk.data(), out + start * width, (end - start) * width * sizeof(Word),
+                       cnrtMemcpyDevToHost));
+      for (std::size_t r = start; r < end; ++r) {
         const auto *got = chunk.data() + (r - start) * width;
         if (!hit[r]) {
           require(std::all_of(got, got + width, [](Word x) { return x == 0; }), "stale row");
@@ -151,6 +170,7 @@ void exercise(Context ctx, cnrtQueue_t other, std::size_t count, int padding) {
       require(value == guard, "output overrun");
     }
     std::cout << "PASS tokens=" << count << " index_bytes=" << sizeof(Index)
+              << " vocab=" << vocab << " width=" << width
               << " offset=" << off << " padding=" << padding << std::endl;
   }
 }
@@ -165,4 +185,6 @@ int main() {
   exercise<std::int64_t>(ctx, other.value, 315, 0);
   exercise<std::int32_t>(ctx, other.value, 403, 11);
   exercise<std::int64_t>(ctx, other.value, 1024, -1);
+  exercise<std::int64_t>(ctx, other.value, 759, 0, 32002, 4096);
+  exercise<std::int32_t>(ctx, other.value, 325, 11, 248320, 5120);
 }
