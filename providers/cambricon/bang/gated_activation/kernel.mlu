@@ -8,50 +8,83 @@ using BF = __bang_bfloat16;
 using Word = unsigned short;
 using bang::experimental::fusor;
 
+constexpr float c = 0.044715f, k = 0.7978845608028654f;
+constexpr int first = 0x3980, span = 2048; // BF16 magnitudes in [2^-12, 16).
+
+__mlu_func__ void argument(float *result, float *x, int n) {
+  fusor<float>(result, x, n).mul(c).mul(x).mul(x).add(x).mul(k);
+}
+
+// Below 2^-12 both the cubic term and the tanh correction round
+// away in FP32. Above 8, tanhf is saturated. Store the XOR difference
+// from clamp(k*x, -1, 1) for each magnitude. The sign bit is unchanged
+// and both endpoints have an all-zero difference, so out-of-range
+// indices can be clamped. Build once per task, with no global table.
+__mlu_func__ void corrections(int *table) {
+  __nram__ BF g[span];
+  __nram__ float x[span];
+  auto *arg = reinterpret_cast<float *>(table);
+  auto *raw = reinterpret_cast<Word *>(g);
+  for (int i = 0; i < 64; ++i) raw[i] = first + i;
+  for (int n = 64; n < span; n *= 2)
+    __bang_add_scalar(raw + n, raw, Word(n), n);
+  __bang_bfloat162float(x, g, span);
+  argument(arg, x, span);
+  ordered_tanh<span>(arg, span);
+  __bang_mul_scalar(x, x, k, span);
+  __bang_mineq_scalar(x, x, 1.f, span);
+  __bang_bxor(table, table, reinterpret_cast<int *>(x), span);
+}
+
 template<bool gelu, bool backward, int tile>
-__mlu_func__ void compute(BF *g, BF *u, BF *dy, int n) {
-  __nram__ float x[tile], s[tile], a[tile], tmp[backward ? tile : 1];
+__mlu_func__ void compute(BF *g, BF *u, BF *dy, int n, const int *table) {
+  __nram__ float x[tile], s[tile], a[gelu || backward ? tile : 1], tmp[gelu ? tile : 1];
   __bang_bfloat162float(x, g, n);
   if constexpr (gelu) {
-    constexpr float c = 0.044715f, k = 0.7978845608028654f;
-    fusor<float>(s, x, n).mul(c).mul(x).mul(x).add(x).mul(k);
-    ordered_tanh<tile>(s, n);
-    __bang_mul_scalar(a, x, 0.5f, n);
+    __bang_mul_scalar(s, x, k, n);
+    __bang_maxeq_scalar(s, s, -1.f, n);
+    __bang_mineq_scalar(s, s, 1.f, n);
+    auto *idx = reinterpret_cast<int *>(a);
+    auto *diff = reinterpret_cast<int *>(tmp);
+    auto *bits = reinterpret_cast<int *>(s);
+    __bang_abs(a, x, n);
+    __bang_srl(idx, idx, 16, n);
+    __bang_sub_scalar(idx, idx, first, n);
+    __bang_maxeq_scalar(idx, idx, 0, n);
+    __bang_mineq_scalar(idx, idx, span - 1, n);
+    __bang_lut(diff, reinterpret_cast<unsigned *>(idx), table, n, span);
+    __bang_bxor(bits, bits, diff, n);
     if constexpr (backward) {
       fusor<float>(tmp, s, n).mul(s).mul(-1.f).add(1.f);
-      __bang_mul_scalar(a, x, 3.f * c, n);
-      fusor<float>(x, a, n).mul(x).add(1.f);
-      __bang_bfloat162float(a, g, n);
-      __bang_mul_scalar(a, a, 0.5f, n);
+      fusor<float>(a, x, n).mul(3.f * c).mul(x).add(1.f);
       // An overflowing scale at a saturated finite input has zero slope.
-      __bang_mineq_scalar(x, x, 3.402823466e38f, n);
-      fusor<float>(tmp, tmp, n).mul(a).mul(k).mul(x);
+      __bang_mineq_scalar(a, a, 3.402823466e38f, n);
     }
+    __bang_mul_scalar(x, x, 0.5f, n);
     __bang_add_scalar(s, s, 1.f, n);
-    __bang_mul(a, a, s, n);
-    if constexpr (backward) fusor<float>(s, s, n).mul(0.5f).add(tmp);
+    __bang_mul(g, x, s, n);
+    if constexpr (backward) {
+      fusor<float>(tmp, tmp, n).mul(x).mul(k).mul(a);
+      fusor<float>(s, s, n).mul(0.5f).add(tmp);
+    }
   } else {
     // Keep the same FP32 exp and reciprocal sequence as dense BANG SiLU.
     __bang_mul_scalar(s, x, -1.f, n);
     __bang_exp(s, s, n);
     __bang_add_scalar(s, s, 1.f, n);
     __bang_div(s, 1.f, s, n);
-    __bang_mul(a, s, x, n);
+    __bang_mul(g, s, x, n);
     if constexpr (backward) {
-      __bang_sub_scalar(tmp, 1.f, s, n);
-      fusor<float>(tmp, tmp, n).mul(x).add(1.f);
-      __bang_mul(s, s, tmp, n);
+      fusor<float>(a, s, n).mul(-1.f).add(1.f).mul(x).add(1.f).mul(s);
     }
   }
-  // Keep both BF16 rounding boundaries in NRAM. The derivative must be
-  // fully formed before multiplication by the rounded incoming gradient.
-  __bang_float2bfloat16_rn(g, a, n);
+  // g holds the rounded activation. Round dy*up separately before
+  // multiplying it by the complete FP32 derivative.
   if constexpr (backward) {
     __bang_mul(u, dy, u, n);
     __bang_bfloat162float(x, u, n);
     __bang_mul(u, dy, g, n);
-    __bang_mul(x, x, s, n);
-    __bang_float2bfloat16_rn(g, x, n);
+    __bang_mul(g, x, gelu ? s : a, n);
     if constexpr (gelu) {
       // Match the canonical NaN emitted by BANG GeluBackward.
       auto *words = reinterpret_cast<Word *>(g);
@@ -75,7 +108,7 @@ struct Slice {
 
 template<int tile>
 __mlu_func__ Slice slice(int i, int blocks, int width) {
-  const int row = i / blocks;
+  const int row = i < blocks ? 0 : i / blocks;
   const int col = (i - row * blocks) * tile;
   return {row, col, width - col < tile ? width - col : tile};
 }
@@ -89,10 +122,15 @@ __mlu_func__ void load(BF *dst, const BF *src, int live) {
 template<bool gelu, bool backward>
 __mlu_global__ void gated(GateLayout l, const BF *gate, const BF *up, const BF *dy,
                           BF *out, BF *dup) {
-  constexpr int tile = gelu ? 6144 : (backward ? 8192 : 12288);
+  // Keep tiles aligned to a BF16 vector. The two directions have
+  // different NRAM footprints and independent transfer pipelines.
+  constexpr int tile = gelu ? (backward ? 7808 : 10112) : (backward ? 7936 : 11520);
+  static_assert(tile % 64 == 0);
   const int blocks = (l.width + tile - 1) / tile;
   const int jobs = l.rows * blocks;
   if (__is_mpu() || taskId >= jobs) return;
+  __nram__ int table[gelu ? span : 1];
+  if constexpr (gelu) corrections(table);
   // Load into the next slot, compute on the current slot, and drain the
   // previous result. Gate and up storage become dgate and dup in place.
   __nram__ BF g[3][tile], u[backward ? 3 : 2][tile], d[2][backward ? tile : 1];
@@ -117,7 +155,7 @@ __mlu_global__ void gated(GateLayout l, const BF *gate, const BF *up, const BF *
         __memcpy_async(dup + previous.offset(l.dup), u[prev], previous.live * sizeof(BF), NRAM2GDRAM);
     }
     compute<gelu, backward, tile>(g[cur], u[backward ? cur : ping], d[ping],
-                                  (current.live + 63) / 64 * 64);
+                                  (current.live + 63) / 64 * 64, table);
     __sync();
     if (j >= jobs) break;
     previous = current;

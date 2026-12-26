@@ -112,6 +112,16 @@ void exercise(std::size_t rows, std::size_t width, bool packed, bool stress) {
       x[i] = stress ? Word(i) : rounded(normal(rng));
       u[i] = stress && step ? Word(rng()) : rounded(normal(rng));
       d[i] = stress && step ? Word(rng()) : rounded(normal(rng));
+      // Pin the two SiLU rounding boundaries and the order of the final
+      // derivative multiply independently of random coverage.
+      if (!gelu && !stress && i < 3) {
+        constexpr Word cases[][3] = {{0x3f00, 0xbf26, 0xbe9f},
+                                     {0x3f80, 0x3f80, 0x3f01},
+                                     {0xc23f, 0x3f80, 0x1f80}};
+        x[i] = cases[i][0];
+        u[i] = cases[i][1];
+        d[i] = cases[i][2];
+      }
       const auto j = i / width * pitch + i % width;
       gate_data[offset + j] = x[i];
       (packed ? gate_data : up_data)[other + j] = u[i];
@@ -138,12 +148,27 @@ void exercise(std::size_t rows, std::size_t width, bool packed, bool stress) {
             !reg.can_prepare<B>(ctx, backward, {-1}, bwd), "invalid activation accepted");
     const Tensor empty(nullptr, {0, width}, bf, device);
     require(!reg.can_prepare<F>(ctx, {empty, empty, empty}, {}, fwd), "zero size accepted");
+    require(!reg.can_prepare<B>(ctx, {empty, empty, empty, empty, empty}, {}, bwd),
+            "empty backward accepted");
+    const Tensor wrong_type(nullptr, {rows, width}, DataType::kFloat32, device);
+    const Tensor columns(nullptr, {rows, width}, bf, device,
+                         {static_cast<std::ptrdiff_t>(2 * width), 2});
+    require(!reg.can_prepare<F>(ctx, {wrong_type, v, result}, {}, fwd) &&
+            !reg.can_prepare<F>(ctx, {columns, v, result}, {}, fwd) &&
+            !reg.can_prepare<B>(ctx, {columns, g, v, out_g, out_u}, {}, bwd),
+            "unsupported dtype or layout accepted");
+    auto wrong_device = Context(Device(Device::Type::kCpu));
+    wrong_device.stream = queue;
+    reject([&] { f.run(wrong_device, forward); });
+    reject([&] { b.run(wrong_device, backward); });
     auto no_stream = ctx;
     no_stream.stream = nullptr;
     reject([&] { f.run(no_stream, forward); });
     reject([&] { b.run(no_stream, backward); });
     reject([&] { f.run(ctx, {missing, v, result}); });
     reject([&] { b.run(ctx, {delta, g, v, missing, out_u}); });
+    reject([&] { f.run(ctx, {g, v, missing}); });
+    reject([&] { b.run(ctx, {missing, g, v, out_g, out_u}); });
     reject([&] { f.run(ctx, forward, {!gelu}); });
     reject([&] { b.run(ctx, backward, {!gelu}); });
     reject([&] { f.run(ctx, {g, v, g}); });
@@ -168,6 +193,9 @@ void exercise(std::size_t rows, std::size_t width, bool packed, bool stress) {
       expected_g[offset + j] = ref_g[i];
       (packed ? expected_g : expected_u)[other + j] = ref_u[i];
     }
+    if (!gelu && !stress && n >= 3)
+      require(ref_g[0] == 0x3e18 && ref_u[1] == 0x3ebc && ref_g[2] == 0x8032,
+              "split reference rounding changed");
     equal_words("y", y.get<Word>(), expected_y);
     equal_words("dgate", dg.get<Word>(), expected_g);
     equal_words("dup", du.get<Word>(), expected_u);
@@ -180,6 +208,8 @@ int main() {
   identify();
   exercise<true>(316, 10240, false, false);
   exercise<false>(330, 12288, false, false);
+  exercise<true>(316, 10240, true, false);
+  exercise<false>(330, 12288, true, false);
   for (bool packed : {false, true}) {
     for (std::size_t width : {1, 63, 65, 6145, 8193, 12289}) {
       exercise<true>(3, width, packed, false);
@@ -188,4 +218,5 @@ int main() {
     exercise<true>(67, 1025, packed, true);
     exercise<false>(67, 1025, packed, true);
   }
+  return 0;
 }
