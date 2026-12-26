@@ -113,6 +113,75 @@ void oracle(const Data &a, const Result &out, int mask) {
   }
 }
 
+// Mask 6 must overwrite both gradients even when rebound to offset storage
+// containing NaNs. Compare every byte, including both guard words.
+void overwrite(const sdk::Registry &local, const Context &ctx, int h) {
+  Data a(h, 47);
+  Result expected(a), unused(a);
+  auto padded = [](std::vector<float> v) {
+    v.insert(v.begin(), marker);
+    v.push_back(marker);
+    return v;
+  };
+  a.x[0] = -0.f;
+  a.x.back() = std::numeric_limits<float>::denorm_min();
+  a.dy[0] = std::numeric_limits<float>::infinity();
+  a.dy.back() = std::numeric_limits<float>::quiet_NaN();
+  check(mcMemcpy(a.input.storage.get(), a.x.data(), a.input.bytes, mcMemcpyHostToDevice));
+  check(mcMemcpy(a.grad.storage.get(), a.dy.data(), a.grad.bytes, mcMemcpyHostToDevice));
+  const auto x = padded(a.x), w = padded(a.w), dy = padded(a.dy);
+  Buffer input(x), weight(w), grad(dy);
+  auto poison = [](size_t n) {
+    std::vector<float> v(n + 2, std::numeric_limits<float>::quiet_NaN());
+    v.front() = v.back() = marker;
+    return v;
+  };
+  Buffer dw(poison(a.w.size())), db(poison(a.channels));
+  const auto ref = expected.args(ctx, a, 6);
+  auto offset = [&](const Buffer &buf, const Tensor &like) {
+    return Tensor(static_cast<float *>(buf.storage.get()) + 1, Tensor::Shape(like.shape()),
+                  DataType::kFloat32, ctx.device);
+  };
+  Op::Args args{offset(grad, ref.grad_out), offset(input, ref.input), offset(weight, ref.weight),
+                {}, offset(dw, *ref.grad_weight), offset(db, *ref.grad_bias)};
+  const Op::Attrs attrs{{14, 14}, {0, 0}, {1, 1}, 1, false};
+  auto plan = local.prepare<Op>(ctx, unused.args(ctx, a, 6), attrs);
+  require(!plan.workspace_size_in_bytes(), "unexpected RGB workspace");
+  auto reject = [&](Context context, const Op::Args &bad) {
+    try {
+      plan.run(context, bad);
+    } catch (const std::invalid_argument &) {
+      return;
+    }
+    throw std::runtime_error("invalid RGB rebind accepted");
+  };
+  auto bad = args;
+  bad.grad_bias.emplace(view(ctx, dw, {size_t(a.channels)}));
+  reject(ctx, bad);
+  auto read_overlap = args;
+  read_overlap.grad_weight.emplace(view(ctx, weight, Tensor::Shape(ref.weight.shape())));
+  reject(ctx, read_overlap);
+  Stream other;
+  auto changed = ctx;
+  changed.stream = other.value;
+  reject(changed, args);
+  const auto junk = poison(128);
+  Buffer scratch(junk);
+  auto extra = ctx;
+  extra.workspace = scratch.storage.get();
+  extra.workspace_size_in_bytes = scratch.bytes;
+  plan.run(extra, args);
+  sdk::global_registry().prepare<Op>(ctx, ref, attrs).run(ctx, ref);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  oracle(a, expected, 6);
+  oracle(a, unused, 0);
+  require(dw.matches(padded(expected.dw.read())) && db.matches(padded(expected.db.read())),
+          "RGB first write or guard mismatch");
+  require(input.matches(x) && weight.matches(w) && grad.matches(dy) && scratch.matches(junk),
+          "RGB inputs or spare workspace modified");
+  std::cout << "PASS H=" << h << " mask 6 offset, dirty outputs, stream, overlap, scratch\n";
+}
+
 void verify(const sdk::Registry &local, const Context &ctx, int h) {
   const auto stream = static_cast<mcStream_t>(ctx.stream);
   Data a(h, 17), b(h, 29);
@@ -291,6 +360,7 @@ int main(int argc, char **argv) {
     for (int h : {336, 448, 896}) {
       if (argc == 1) {
         verify(local, ctx, h);
+        if (h == 336 || h == 896) overwrite(local, ctx, h);
         edge(local, ctx, h);
         vendor(local, ctx, h);
         continue;
