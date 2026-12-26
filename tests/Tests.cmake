@@ -91,6 +91,11 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/causal_conv1d/domai
   target_link_libraries(infiniops_causal_conv_geometry PRIVATE InfiniRT::infinirt)
   add_test(NAME causal_conv_geometry COMMAND infiniops_causal_conv_geometry)
 endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/profiles/native/configure.py"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/providers/cambricon/bang/ops/optimizer/multi_tensor_adamw_cast/fused.cc")
+  add_test(NAME cambricon_adamw_native_profile COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_cambricon_adamw_profile.py")
+endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/providers/cambricon/bang/common/binary_geometry.h")
   add_executable(infiniops_cambricon_binary_geometry tests/test_cambricon_binary_geometry.cc)
   target_compile_features(infiniops_cambricon_binary_geometry PRIVATE cxx_std_17)

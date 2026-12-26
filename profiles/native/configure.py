@@ -110,6 +110,11 @@ def main():
                         help="Combine native operator and supplementary packages in a single SDK")
     native.add_argument("--supplement", action="store_true",
                         help="Test additional vendor packages separately from the primary inventory")
+    adamw = parser.add_mutually_exclusive_group()
+    adamw.add_argument("--with-adamw-cast", action="store_true",
+                       help="Require the Cambricon AdamW and BF16 writeback device default")
+    adamw.add_argument("--without-adamw-cast", action="store_true",
+                       help="Keep Cambricon AdamW explicit-only even in the full native profile")
     parser.add_argument("--with-portable", action="store_true",
                         help="Build explicit-only host diagnostic implementations")
     parser.add_argument("--with-tuning", action="store_true",
@@ -148,6 +153,22 @@ def main():
         parser.error("--with-flash-attention selects NVIDIA provider packages")
     if args.supplement and args.with_flash_attention:
         parser.error("FlashAttention requires the primary or full native profile")
+    if (args.with_adamw_cast or args.without_adamw_cast) and (
+            args.target != "cambricon" or args.supplement):
+        parser.error("AdamW cast selection requires the primary or full Cambricon profile")
+    package_paths = []
+    if args.with_adamw_cast or (
+            args.target == "cambricon" and args.full_native and not args.without_adamw_cast):
+        # Discovery already builds the VARIANT. The BANG tree checks cncc,
+        # CNRT and InfiniRT compatibility before catalog generation.
+        leaf = SOURCE / "providers/cambricon/bang/ops/optimizer/multi_tensor_adamw_cast"
+        if (leaf / "fused.cc").is_file() and (leaf / "opt_in/package.json").is_file():
+            package_paths.append(str(leaf / "opt_in"))
+        elif args.with_adamw_cast:
+            parser.error("missing Cambricon AdamW implementation or device policy")
+        else:
+            print("Cambricon full-native: AdamW implementation or policy missing, "
+                  "leaving the training route disabled", file=sys.stderr)
     rt = args.rt.resolve(strict=True)
     env = dict(os.environ, RT_ROOT=str(rt), INFINI_RT_ROOT=str(rt))
     options, packages, preload = platform_options(args.target, args.inputs.resolve(), env)
@@ -190,7 +211,7 @@ def main():
         INFINIOPS_ALL_CONTRACTS="ON",
         INFINIOPS_DISCOVER_PLATFORM="" if args.supplement or args.with_flash_attention else args.target,
         INFINIOPS_PLATFORM_PACKAGES=";".join(packages),
-        INFINIOPS_PACKAGE_PATHS="",
+        INFINIOPS_PACKAGE_PATHS=";".join(package_paths),
     )
     if args.with_train_compat:
         options.update(INFINIOPS_ENABLE_LEGACY="ON", INFINIOPS_ENABLE_TRAIN_COMPAT="ON")

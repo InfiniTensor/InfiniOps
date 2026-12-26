@@ -6,13 +6,18 @@
 namespace {
 using namespace adam_test;
 
+constexpr char fused_id[] = "cambricon_bang.cambricon.optimizer.multi_tensor_adamw_cast.fused";
+
 void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_t tail) {
   std::vector<size_t> lengths(33, 1028);
   lengths.back() = tail;
   State old(lengths);
   old.upload();
   const Adam::Attrs attrs{0.5, 0., 0., 1., 0.25};
-  auto plan = reg.prepare<Adam>(ctx, old.bind(ctx, 8), attrs, policy);
+  // Exercise the bridge's reusable plan path without repeating a live update.
+  const auto use = policy.provider_id.empty() ? sdk::Use::Cached : sdk::Use::Retained;
+  auto plan = reg.prepare_for<Adam>(ctx, old.bind(ctx, 8), attrs, use, policy);
+  require(plan.provider_id() == fused_id, "unexpected AdamW provider");
   require(!plan.workspace_size_in_bytes() && !plan.capture_safe(), "plan");
   Queue second;
   for (size_t off : {8, 1}) {
@@ -429,8 +434,10 @@ void bias(const sdk::Registry &reg, Context ctx, const Policy &policy) {
 }
 } // namespace
 
-int main() try {
+int main(int argc, char **argv) try {
   using namespace adam_test;
+  const bool implicit = argc == 2 && std::strcmp(argv[1], "--require-default") == 0;
+  require(argc == 1 || implicit, "usage: cambricon_adamw [--require-default]");
   use_isolated_card();
   infini::rt::set_runtime_device_type(Device::Type::kCambricon);
   if (const char *expected = std::getenv("EXPECTED_UUID")) {
@@ -446,7 +453,12 @@ int main() try {
   Queue stream;
   ctx.stream = stream.value;
   const auto &reg = sdk::global_registry();
-  const Policy policy{"cambricon_bang.cambricon.optimizer.multi_tensor_adamw_cast.fused"};
+  if (implicit) {
+    require(reg.has_default(Adam::key, ctx.device.type()) &&
+                reg.default_id<Adam>(ctx.device.type()) == fused_id,
+            "missing Cambricon AdamW training default");
+  }
+  const Policy policy{implicit ? "" : fused_id};
   for (size_t tail : {1, 63, 64, 65, 4095, 4096, 4097, 8191, 8192, 8193, 32769, 65536, 262147})
     bindings(reg, ctx, policy, tail);
   exceptional_moments(reg, ctx, policy);

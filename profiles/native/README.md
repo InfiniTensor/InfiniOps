@@ -28,6 +28,40 @@ described below. Run the installed SDK's validation consumer with
 hits as well as the default entry. Check unqualified signatures against the
 public validators before counting a dtype gap.
 
+### Cambricon AdamW training capability
+
+`cambricon --full-native` includes the [device policy](../../providers/cambricon/bang/ops/optimizer/multi_tensor_adamw_cast/opt_in/package.json)
+for the existing BANG `multi_tensor_adamw_cast` variant when both are present.
+The BANG build checks the toolchain and matching CNRT and InfiniRT dependencies.
+Use `--without-adamw-cast` to leave the variant explicit-only. The primary
+profile keeps it explicit-only by default. Pass `--with-adamw-cast` to require
+the implementation and policy in either profile. Other optimizer operations
+keep their existing defaults. Training must explicitly request fused updates.
+
+```bash
+python3 -IBS ops-src/profiles/native/configure.py cambricon --rt-revision "$rt_commit" \
+  --full-native --build bops-adamw --prefix sdk-adamw
+cmake --build bops-adamw --parallel 2
+cmake --install bops-adamw
+cmake -S ops-src/tests/devices/cambricon_adamw -B check-adamw \
+  -DCMAKE_PREFIX_PATH="$PWD/sdk-adamw;$PWD/rt"
+cmake --build check-adamw --parallel 2
+```
+
+On an isolated device, set `INFINIOPS_TEST_CAMBRICON_PCI` to its PCI address
+and run `check-adamw/cambricon_adamw --require-default`. This checks the
+actual default ID and exercises implicit prepared plans. A source inventory
+alone cannot distinguish the two policies. Rebuild the plugin against this
+SDK and explicitly request `--adamw-cast` in a short device-local sharded
+training run. Check the per-rank receipts for one hit per effective update
+and zero misses or stock updates. Leave the training flag off for ordinary
+AdamW, flat masters or CPU offload.
+
+The [contract](../../contracts/optimizer/multi_tensor_adamw_cast.json) updates
+master weights, both moments, per-shard counters and BF16 parameters in place.
+Compare configurations offline using independent initial states. Never sample
+both implementations on a live optimizer or retry a failed submission.
+
 ### Optional host implementations for development
 
 Pass `--with-portable` to add bounded synchronous implementations for the
