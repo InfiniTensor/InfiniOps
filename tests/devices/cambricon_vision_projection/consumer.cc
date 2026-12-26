@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <optional>
 
 namespace {
 using namespace cambricon_test;
@@ -55,6 +56,15 @@ void exercise(Device device, std::size_t batch, std::size_t tokens, std::size_t 
   restricted.allow_reduced_precision_reduction = false;
   require(!registry.can_prepare<Gemm>(ctx, args(guard), restricted, primary),
           "primary ignored split-K restriction");
+
+  auto full = attrs;
+  full.full_fp32 = true;
+  require(!registry.can_prepare<Gemm>(ctx, args(guard), full), "FullFp32 accepted BF16");
+  std::optional<decltype(plan)> explicit_plan;
+  if (!broadcast) {
+    explicit_plan.emplace(registry.prepare<Gemm>(ctx, args(guard), permission, variant));
+    require(explicit_plan->provider_id() == variant.provider_id, "wrong permission route");
+  }
 
   for (unsigned pass : {0u, 1u}) {
     ctx.stream = pass ? second.value : first.value;
@@ -111,6 +121,9 @@ void exercise(Device device, std::size_t batch, std::size_t tokens, std::size_t 
       auto changed = bound;
       changed.alpha = -1.f;
       require(!p.run_if_supported(call, live, changed), "changed scale");
+      changed = bound;
+      changed.allow_reduced_precision_reduction = !bound.allow_reduced_precision_reduction;
+      require(!p.run_if_supported(call, live, changed), "changed reduction policy");
       y.put(blank);
       p.run(call, live, bound);
       check(cnrtQueueSync(static_cast<cnrtQueue_t>(call.stream)));
@@ -124,14 +137,10 @@ void exercise(Device device, std::size_t batch, std::size_t tokens, std::size_t 
       require(result == expected, "BF16 projection or guard mismatch");
       std::cout << p.provider_id() << " B=" << batch << " T=" << tokens << " N=" << columns
                 << " broadcast=" << broadcast << " offset=" << offset
-                << " exact_words=" << result.size() << " workspace=" << scratch.bytes << '\n';
+                << " checked_words=" << result.size() << " workspace=" << scratch.bytes << '\n';
     };
     run(plan, attrs);
-    if (!broadcast) {
-      auto explicit_plan = registry.prepare<Gemm>(ctx, args(guard), permission, variant);
-      require(explicit_plan.provider_id() == variant.provider_id, "wrong permission route");
-      run(explicit_plan, permission);
-    }
+    if (explicit_plan) run(*explicit_plan, permission);
   }
 }
 } // namespace
