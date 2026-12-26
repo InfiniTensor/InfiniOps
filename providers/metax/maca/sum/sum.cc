@@ -1,6 +1,9 @@
 #include <infini/ops/contracts/sum.h>
 #include <infini/ops/online.h>
 #include "../common/synchronous_dnn.h"
+#include "../common/transpose_columns.cuh"
+#include "../stream_context.h"
+#include "../../../common/workspace.h"
 #include <mcr/mc_runtime.h>
 #include <climits>
 #include <cstring>
@@ -452,18 +455,37 @@ class ColumnPlan final : public sdk::Implementation<Contract> {
   }
 };
 
+// Packed source [rows, columns] with unit row stride. Restrict staging
+// to the two measured BF16 geometries. A full column tile is mandatory.
+Support supports_packed_columns(const Context &ctx, const Contract::Args &args,
+                                const Contract::Attrs &attrs) {
+  const auto &x = args.input;
+  if (!attrs.dim || attrs.dim->size() != 1 || x.ndim() != 2 || axis_index(x, attrs) != 0 ||
+      x.dtype() != DataType::kBFloat16 || args.out.dtype() != x.dtype() ||
+      !args.out.IsContiguous() || x.size(0) != 1025 ||
+      (x.size(1) != 1024 && x.size(1) != 4096) ||
+      x.stride(0) != 1 || x.stride(1) != x.size(0))
+    return Support::No("unsupported packed BF16 column Sum");
+  if (!metax::owns_stream(ctx) || !metax::current_context().context || !pinned_sum_tree(x))
+    return Support::No("packed column Sum requires an owned stream on the qualified C500 stack");
+  return Support::Yes();
+}
+
 class SumPlan final : public sdk::Implementation<Contract> {
   metax::SynchronousDnn dnn_;
   mcdnnTensorDescriptor_t input_{}, output_{};
   mcdnnReduceTensorDescriptor_t reduction_{};
   std::size_t workspace_{};
+  const std::size_t staging_;
   void destroy() noexcept {
     if (reduction_) mcdnnDestroyReduceTensorDescriptor(reduction_);
     if (output_) mcdnnDestroyTensorDescriptor(output_);
     if (input_) mcdnnDestroyTensorDescriptor(input_);
   }
 public:
-  SumPlan(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
+  SumPlan(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs,
+          bool packed_columns = false)
+      : staging_(packed_columns ? args.input.numel() * sizeof(std::uint16_t) : 0) {
     try {
       check(mcdnnCreateTensorDescriptor(&input_));
       check(mcdnnCreateTensorDescriptor(&output_));
@@ -488,17 +510,36 @@ public:
       dnn_.with_handle(ctx, [&](mcdnnHandle_t handle) {
         check(mcdnnGetReductionWorkspaceSize(handle, reduction_, input_, output_, &workspace_));
       });
+      if (staging_ > std::numeric_limits<std::size_t>::max() - workspace_)
+        throw std::overflow_error("MetaX Sum workspace overflow");
     } catch (...) { destroy(); throw; }
   }
   ~SumPlan() override { destroy(); }
   Support binding_support(const Context &) const override { return dnn_.binding_support(); }
-  std::size_t workspace_size_in_bytes() const override { return workspace_; }
+  std::size_t workspace_size_in_bytes() const override { return staging_ + workspace_; }
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    if (staging_)
+      provider_detail::check_workspace(ctx, workspace_size_in_bytes(), alignof(float),
+                                       {&args.input, &args.out});
     dnn_.with_handle(ctx, [&](mcdnnHandle_t handle) {
       float alpha = 1, beta = 0;
-      auto status = mcdnnReduceTensor(handle, reduction_, nullptr, 0, ctx.workspace,
-          ctx.workspace_size_in_bytes, &alpha, input_, args.input.data(), &beta, output_,
+      auto *scratch = static_cast<unsigned char *>(ctx.workspace);
+      const void *data = args.input.data();
+      if (staging_) {
+        // Keep the dense descriptor and mcDNN accumulation unchanged.
+        // Both qualified staging sizes are multiples of 256 bytes.
+        const unsigned rows = args.input.size(0), cols = args.input.size(1);
+        const auto stream = static_cast<mcStream_t>(ctx.stream);
+        metax::transpose_columns<<<dim3((rows + 31) / 32, cols / 32), dim3(32, 8), 0, stream>>>(
+            reinterpret_cast<std::uint16_t *>(scratch), static_cast<const std::uint16_t *>(data),
+            rows, cols);
+        metax_training::Backend::check_launch();
+        data = scratch;
+        scratch = workspace_ ? scratch + staging_ : nullptr;
+      }
+      auto status = mcdnnReduceTensor(handle, reduction_, nullptr, 0, scratch,
+          staging_ ? workspace_ : ctx.workspace_size_in_bytes, &alpha, input_, data, &beta, output_,
           const_cast<void *>(args.out.data()));
       // The documented descriptor lifetime is unspecified; keep it until completion.
       auto sync = mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream));
@@ -526,6 +567,17 @@ void metax_maca_sum::publish(sdk::Registry &registry) {
         return std::make_unique<MiddlePlan>(args.input, axis);
       return std::make_unique<SumPlan>(ctx, args, attrs);
     }, device});
+  sdk::Provider<Contract> packed{
+      "metax.maca.sum.packed_columns", Contract::hash, supports_packed_columns,
+      [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
+        return std::make_unique<SumPlan>(ctx, args, attrs, true);
+      }, device};
+#ifdef INFINIOPS_METAX_SUM_PACKED_COLUMNS
+  // Only extend rejected bindings. Pinned IDs and supported defaults stay intact.
+  registry.add_domain<Contract>(std::move(packed));
+#else
+  registry.add_variant<Contract>(std::move(packed));
+#endif
   // GROUP registration uses the same immediate dispatcher as CANDIDATE.
   registry.add_challenger<Contract>({"metax.maca.sum.four", Contract::hash, supports_four,
     [](const Context &, const Contract::Args &, const Contract::Attrs &) {
