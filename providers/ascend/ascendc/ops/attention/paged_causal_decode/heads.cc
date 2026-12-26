@@ -5,6 +5,10 @@ extern "C" __global__ __aicore__ void infini_decode_heads(
   using namespace infini_vector;
   const int64_t h = AscendC::GetBlockIdx();
   const int64_t length = get<int32_t>(lengths, 0);
+  if (!length) {
+    for (int d = 0; d < 128; ++d) put<uint16_t>(y, h * 128 + d, 0);
+    return;
+  }
   Math math;
   float query[128], acc[128];
   for (int d = 0; d < 128; ++d) {
@@ -32,7 +36,7 @@ extern "C" __global__ __aicore__ void infini_decode_heads(
     }
   }
   for (int d = 0; d < 128; ++d)
-    put<uint16_t>(y, h * 128 + d, narrow(length ? acc[d] / denom : 0.f));
+    put<uint16_t>(y, h * 128 + d, narrow(acc[d] / denom));
 }
 #else
 #include "../../launch.h"
@@ -50,6 +54,12 @@ struct Heads final : sdk::Implementation<contracts::PagedCausalDecode> {
         (reinterpret_cast<uintptr_t>(a.out.data()) % 256) ||
         !all_dense({&a.q, &a.k_cache, &a.v_cache, &a.out, &a.block_table, &a.cache_seqlens}))
       return Support::No("AscendC decode heads requires dense single-request BF16 rows and aligned output");
+    namespace rt = infini::rt::runtime;
+    if (infini::rt::runtime_device_type() != c.device.type())
+      return Support::No("AscendC decode requires an active Ascend runtime");
+    const auto owner = rt::CurrentGraphContext(static_cast<rt::Stream>(c.stream));
+    if (!owner.valid() || owner.device != c.device)
+      return Support::No("AscendC decode requires an InfiniRT stream on the active device");
     return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {

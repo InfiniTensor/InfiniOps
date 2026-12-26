@@ -2,6 +2,7 @@
 #include "../ascend_common/device_fixture.h"
 
 #include <chrono>
+#include <algorithm>
 #include <cstring>
 #include <iostream>
 
@@ -106,10 +107,15 @@ void exercise(Context ctx, int length, size_t page, size_t heads, size_t kv,
     catch (const std::invalid_argument &) { return; }
     throw std::runtime_error("bad rebind accepted");
   };
+  require(!functional::can_prepare_paged_causal_decode(Context(ctx.device), b, attrs, variant),
+          "missing stream accepted");
   reject(x);
-  reject(view(qb, shape, 1));
+  reject(view(qb, shape, 64));
+  if (heads > 1) reject(view(qb, shape, 128));
+  reject(view(kb, shape, 0));
+  reject(view(vb, shape, 0));
   reject(view(fresh, shape, 1));
-  reject(Tensor(z.data(), shape, bf, ctx.device, {1, 1, 0, 1}));
+  reject(Tensor(z.data(), shape, bf, ctx.device, {1, 1, 128, 0}));
   Stream second;
   Context other(ctx.device);
   other.stream = second.value;
@@ -119,6 +125,24 @@ void exercise(Context ctx, int length, size_t page, size_t heads, size_t kv,
   check(rt::StreamSynchronize(second.value), "wait for rebound stream");
   std::fill_n(initial.begin(), rows, 0);
   old.compare(initial);
+  // Rebind every input. A zero query gives uniform weights over two
+  // identical rows, so each result is exactly its group's BF16 value.
+  std::vector<uint16_t> zeros(rows, 0), shared(cache, 0x7fc1);
+  for (size_t i = 0; i < kv * 128; ++i)
+    shared[i] = shared[i + kv * 128] = uint16_t(0x3c00 + i % 1024);
+  Buffer<uint16_t> blank(stream, zeros), both(stream, shared);
+  Buffer<int32_t> two(stream, {2}), first(stream, {0, -1, -1, -1});
+  auto same = view(both, layout, 0);
+  test.run(other, {view(blank, shape, 0), same, same, two.view(ctx.device, {1}, index_type),
+                   first.view(ctx.device, {1, columns}, index_type), y});
+  check(rt::StreamSynchronize(second.value), "wait for shared KV");
+  for (size_t i = 0; i < rows; ++i)
+    initial[i] = shared[i / 128 / (heads / kv) * 128 + i % 128];
+  old.compare(initial);
+  blank.compare(zeros);
+  both.compare(shared);
+  two.compare({2});
+  first.compare({0, -1, -1, -1});
   fresh.compare(ref);
   qb.compare(q);
   kb.compare(k);
@@ -139,6 +163,8 @@ int main(int argc, char **argv) {
     for (int length : {23, 55, 87, 0, 1, 257}) exercise(ctx, length, 256, 40, 8);
     exercise(ctx, 87, 32, 40, 8);
     exercise(ctx, 16, 16, 8, 8);
+    exercise(ctx, 23, 256, 1, 1);
+    exercise(ctx, 256, 256, 40, 8);
     exercise(ctx, 33, 16, 40, 8, true);
     exercise(ctx, 65, 32, 40, 8, false, true);
   } catch (const std::exception &e) {
