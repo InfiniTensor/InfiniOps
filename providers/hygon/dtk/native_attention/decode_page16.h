@@ -37,13 +37,19 @@ __global__ void decode_page16(AttentionInput a) {
     }
     const int count = min(attention_tile, length - first);
     const auto *values = v + block * a.v_block_stride + dim;
+    // Stage the strided V loads before the QK reduction. A short last
+    // page can only read live slots, including when padding is poisoned.
+    float page[attention_tile];
+    #pragma unroll
+    for (int i = 0; i < attention_tile; ++i)
+      page[i] = float(values[min(i, count - 1) * a.v_row_stride]);
+    // Inactive groups reuse the last live key. All lanes issue their
+    // loads together, and the scores for those groups are masked below.
+    const auto *key = k + block * a.k_block_stride + min(slot, count - 1) * a.k_row_stride;
     float dot = 0.f;
-    if (slot < count) {
-      const auto *key = k + block * a.k_block_stride + slot * a.k_row_stride;
-      #pragma unroll
-      for (int i = 0; i < attention_tile; ++i)
-        dot = fmaf(query[i], float(key[lane + i * attention_dot_lanes]), dot);
-    }
+    #pragma unroll
+    for (int i = 0; i < attention_tile; ++i)
+      dot = fmaf(query[i], float(key[lane + i * attention_dot_lanes]), dot);
     #pragma unroll
     for (int step = attention_dot_lanes / 2; step; step /= 2)
       dot += __shfl_down(dot, step, attention_dot_lanes);
@@ -56,16 +62,15 @@ __global__ void decode_page16(AttentionInput a) {
     for (int i = 0; i < attention_tile; ++i)
       next = fmaxf(next, scores[i]);
     const float previous = expf(peak - next);
-    if (dim < count) weights[dim] = expf(scores[dim] - next);
+    if (dim < attention_tile) weights[dim] = expf(scores[dim] - next);
     __syncthreads();
     denom *= previous;
     sum *= previous;
     #pragma unroll
     for (int i = 0; i < attention_tile; ++i) {
-      if (i < count) {
-        denom += weights[i];
-        sum = fmaf(weights[i], float(values[i * a.v_row_stride]), sum);
-      }
+      const float weight = weights[i];
+      denom = i < count ? denom + weight : denom;
+      sum = i < count ? fmaf(weight, page[i], sum) : sum;
     }
     peak = next;
     __syncthreads();

@@ -136,7 +136,7 @@ template<class Contract> class Plan final : public sdk::Implementation<Contract>
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
 #ifdef INFINIOPS_HYGON_DECODE_PAGE16
     if constexpr (std::is_same_v<Contract, Paged>) {
-      if (stream && args.q.dtype() == DataType::kBFloat16 && input.page_size == attention_tile &&
+      if (input.query_rows && stream && args.q.dtype() == DataType::kBFloat16 && input.page_size == attention_tile &&
           input.k_head_stride == attention_width && input.v_head_stride == attention_width) {
         int owner = -1;
         if (hipStreamGetDevice(ctx.stream, &owner) || owner != ctx.device.index())
