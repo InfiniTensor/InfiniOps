@@ -154,6 +154,16 @@ void masked_tail(const sdk::Registry &reg, Context ctx, size_t w) {
         expected[dx+i] = encode<T>((first ? 1.5f : last ? -1.5f : -0.f) * scale);
       }
     }
+    // A single accumulator at stride 64 would lose the contribution at 64
+    // before cancellation. The original per-thread order gives dot == 1.
+    const size_t stride = w == 4096 ? 256 : 128;
+    for (size_t j = 0; j < w; ++j) {
+      const float grad = j == 0 ? 0x1p28f : j == stride ? -0x1p28f : j == 64 ? 4.f : 0.f;
+      const float prob = (j == 0 || j == stride || j == 64 || j == w-1) ? .25f : 0.f;
+      g.initial[dg+j] = encode<T>(grad);
+      y.initial[dy+j] = encode<T>(prob);
+      expected[dx+j] = encode<T>(prob * (grad - 1.f));
+    }
     g.upload();
     y.upload();
     o.upload();

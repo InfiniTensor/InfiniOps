@@ -1,6 +1,7 @@
 #pragma once
 #include "../training_backend.h"
 #include <infini/ops/contracts/softmax_backward.h>
+#include <type_traits>
 
 namespace infini::ops::metax::softmax_backward {
 
@@ -13,14 +14,13 @@ inline bool use_rows(const Tensor &y) {
 // For multi-wave rows each wave contributes one partial
 // and all waves independently finish the same butterfly reduction.
 template<unsigned Threads, class Real>
-__device__ __forceinline__ Real sum(Real value) {
+__device__ __forceinline__ Real sum(Real value, Real *partial) {
   constexpr unsigned lanes = 64, waves = Threads / lanes;
   static_assert(Threads % lanes == 0 && waves <= lanes && !(waves & (waves - 1)));
 #pragma unroll
   for (int step = lanes / 2; step; step /= 2)
     value += __shfl_xor_sync(~0ULL, value, step, lanes);
   if constexpr (waves > 1) {
-    __shared__ Real partial[waves];
     if (threadIdx.x % lanes == 0) partial[threadIdx.x / lanes] = value;
     __syncthreads();
     value = partial[threadIdx.x % waves];
@@ -31,22 +31,32 @@ __device__ __forceinline__ Real sum(Real value) {
   return value;
 }
 
-template<class T, unsigned Threads, unsigned Items, bool Full>
-__global__ void backward(const T *grad, const T *saved, T *out, unsigned rows, unsigned width) {
+template<class T, unsigned Threads, unsigned Items, unsigned FixedWidth = 0>
+__global__ void backward(const T *grad, const T *saved, T *__restrict__ out, unsigned rows, unsigned width) {
+  static_assert(!FixedWidth || Items == (FixedWidth + Threads - 1) / Threads);
+  // Only the final partial stripe needs a lane predicate for fixed widths.
+  constexpr unsigned full = FixedWidth / Threads;
+  if constexpr (FixedWidth) width = FixedWidth;
   const unsigned row = blockIdx.y * gridDim.x + blockIdx.x;
   if (row >= rows) return;
   const unsigned base = row * width;
+  // Only one partial per wave. Reuse the same storage for rare FP64 retries.
+  union Scratch {
+    float normal[Threads / 64];
+    double wide[Threads / 64];
+  };
+  __shared__ Scratch scratch;
   float dy[Items], y[Items], dot = 0.f;
 #pragma unroll
   for (unsigned i = 0; i < Items; ++i) {
     const unsigned col = threadIdx.x + i * Threads;
-    if (Full || col < width) {
+    if (i < full || col < width) {
       dy[i] = float(grad[base + col]);
       y[i] = float(saved[base + col]);
       dot += y[i] * dy[i];
     }
   }
-  dot = sum<Threads>(dot);
+  dot = sum<Threads>(dot, scratch.normal);
   // When the dot approaches the FP32 range limit, subtraction can overflow
   // even for a representable final gradient. The branch is block-uniform.
   // Also recompute nonfinite sums in case they arose from finite products.
@@ -57,7 +67,9 @@ __global__ void backward(const T *grad, const T *saved, T *out, unsigned rows, u
 #pragma unroll 1
     for (unsigned j = threadIdx.x; j < width; j += Threads)
       wide += double(float(saved[base + j])) * float(grad[base + j]);
-    wide = sum<Threads>(wide);
+    // All waves must finish reading the FP32 partials before overwriting them.
+    if constexpr (Threads > 64) __syncthreads();
+    wide = sum<Threads>(wide, scratch.wide);
 #pragma unroll 1
     for (unsigned j = threadIdx.x; j < width; j += Threads) {
       const double delta = float(grad[base + j]) - wide;
@@ -68,7 +80,7 @@ __global__ void backward(const T *grad, const T *saved, T *out, unsigned rows, u
 #pragma unroll
   for (unsigned i = 0; i < Items; ++i) {
     const unsigned col = threadIdx.x + i * Threads;
-    if (Full || col < width) out[base + col] = T(y[i] * (dy[i] - dot));
+    if (i < full || col < width) out[base + col] = T(y[i] * (dy[i] - dot));
   }
 }
 
@@ -82,14 +94,21 @@ void launch(const contracts::SoftmaxBackward::Args &a, mcStream_t stream) {
   const auto *grad = static_cast<const T *>(a.grad_output.data());
   const auto *saved = static_cast<const T *>(a.output.data());
   auto *out = static_cast<T *>(const_cast<void *>(a.grad_input.data()));
+  constexpr bool bf16 = std::is_same_v<T, metax_training::Backend::BFloat16>;
   if (width == 4096)
-    backward<T, 256, 16, true><<<grid, 256, 0, stream>>>(grad, saved, out, rows, width);
+    backward<T, 256, 16, 4096><<<grid, 256, 0, stream>>>(grad, saved, out, rows, width);
+  else if (bf16 && width == 1023)
+    backward<T, 128, 8, 1023><<<grid, 128, 0, stream>>>(grad, saved, out, rows, width);
+  else if (bf16 && width == 1024)
+    backward<T, 128, 8, 1024><<<grid, 128, 0, stream>>>(grad, saved, out, rows, width);
+  else if (bf16 && width == 1025)
+    backward<T, 128, 9, 1025><<<grid, 128, 0, stream>>>(grad, saved, out, rows, width);
   else if (width <= 384)
-    backward<T, 64, 6, false><<<grid, 64, 0, stream>>>(grad, saved, out, rows, width);
+    backward<T, 64, 6><<<grid, 64, 0, stream>>>(grad, saved, out, rows, width);
   else if (width <= 640)
-    backward<T, 64, 10, false><<<grid, 64, 0, stream>>>(grad, saved, out, rows, width);
+    backward<T, 64, 10><<<grid, 64, 0, stream>>>(grad, saved, out, rows, width);
   else
-    backward<T, 128, 9, false><<<grid, 128, 0, stream>>>(grad, saved, out, rows, width);
+    backward<T, 128, 9><<<grid, 128, 0, stream>>>(grad, saved, out, rows, width);
   metax_training::Backend::check_launch();
 }
 } // namespace infini::ops::metax::softmax_backward
