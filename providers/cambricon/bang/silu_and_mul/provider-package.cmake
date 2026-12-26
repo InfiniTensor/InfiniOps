@@ -13,6 +13,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_silu_kernel silu_and_mul
   "${_cam_silu_kernel_dir}/launch.h" "${_cam_silu_dir}/native/cambricon/common.h"
   "${_cam_silu_dir}/data_type.h" "${_cam_silu_dir}/device.h" "${_cam_silu_dir}/common/traits.h")
 infiniops_add_provider_package(NAME cambricon_bang_silu_and_mul ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS kernel.mlu
   REQUIRES_CONTRACTS activation/silu_and_mul
   SOURCES silu_and_mul.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_silu_dir}"
   LINK_LIBRARIES infiniops_cambricon_silu_kernel InfiniRT::BackendRuntime)
