@@ -62,6 +62,7 @@ Support qualify(const Context &context, const Contract::Args &args, const Contra
 
 
 #include "../../../common/deterministic_convolution_backward/kernels.h"
+#include "patch_gradients.h"
 
 class DeterministicPlan final : public sdk::Implementation<Contract> {
 public:
@@ -87,6 +88,15 @@ public:
       if (drained != mcSuccess) message += std::string("; drain failed: ") + mcGetErrorString(drained);
       throw std::runtime_error(message);
     };
+    if (g.batch == 1 && !g.depthwise && g.cin == 3 && g.h == g.w &&
+        g.kh == 14 && g.kw == 14 && g.sh == 14 && g.sw == 14 && !g.ph && !g.pw) {
+      if (g.h == 336 && g.cout == 1024)
+        return launch_patch_gradients<24, 1024>(a, dy, stream, check_launch);
+      if (g.h == 448 && g.cout == 1024)
+        return launch_patch_gradients<32, 1024>(a, dy, stream, check_launch);
+      if (g.h == 896 && g.cout == 1152)
+        return launch_patch_gradients<64, 1152>(a, dy, stream, check_launch);
+    }
     if (a.grad_input) {
       const int count = a.grad_input->numel();
       const int blocks = std::min(65535, (count - 1) / reduction_threads + 1);

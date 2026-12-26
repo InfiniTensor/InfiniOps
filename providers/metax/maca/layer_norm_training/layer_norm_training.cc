@@ -1,14 +1,303 @@
 #include "../training_backend.h"
 #include "../../../common/cuda_style/layer_norm_training/kernel.cuh"
 
+#include <type_traits>
+
 namespace {
-struct metax_maca_layer_norm_training final {
-  static void publish(infini::ops::sdk::Registry &registry);
+using namespace infini::ops;
+namespace common = cuda_style::layer_norm_training;
+using Backend = metax_training::Backend;
+using Forward = contracts::LayerNormTraining;
+using Backward = contracts::LayerNormBackward;
+constexpr int threads = 128;
+constexpr int group = 32;
+
+// All subgroups participate, including the second half of a MACA wave.
+struct Pair {
+  float a, b;
 };
 
-void metax_maca_layer_norm_training::publish(infini::ops::sdk::Registry &registry) {
-  using namespace infini::ops;
-  cuda_style::layer_norm_training::add<metax_training::Backend, 128>(registry, "metax.maca");
+__device__ Pair down(Pair p, int step) {
+  return {__shfl_down_sync(~0ULL, p.a, step, group),
+          __shfl_down_sync(~0ULL, p.b, step, group)};
 }
+
+// Equal-size Welford partitions. Preserve the 128-lane tree and FP32
+// centered moments, even for rows with a large common offset.
+__device__ Pair merge(Pair x, Pair y, int count) {
+  const float delta = y.a - x.a;
+  return {x.a + delta * 0.5f, x.b + (y.b + delta * delta * (count * 0.5f))};
+}
+
+template <class T, int Width>
+__global__ void normalize(const T *x, const T *weight, const T *bias, T *out,
+                          float *mean, float *rstd, float eps) {
+  static_assert(Width % threads == 0 && threads == 4 * group);
+  constexpr int items = Width / threads;
+  const int lane = threadIdx.x;
+  const int row = blockIdx.x;
+  const int base = row * Width + lane;
+  float values[items];
+  Pair m{};
+#pragma unroll
+  for (int i = 0; i < items; ++i) {
+    values[i] = static_cast<float>(x[base + i * threads]);
+    const float delta = values[i] - m.a;
+    m.a += delta / (i + 1);
+    m.b += delta * (values[i] - m.a);
+  }
+
+  __shared__ Pair partial[threads];
+  partial[lane] = m;
+  __syncthreads();
+  // Repeat the final merge in each subgroup to avoid a broadcast barrier.
+  const int j = lane % group;
+  const auto lo = merge(partial[j], partial[j + 2 * group], items);
+  const auto hi = merge(partial[j + group], partial[j + 3 * group], items);
+  m = merge(lo, hi, 2 * items);
+#pragma unroll
+  for (int step = group / 2; step; step /= 2)
+    m = merge(m, down(m, step), Width / (2 * step));
+  const float avg = __shfl_sync(~0ULL, m.a, 0, group);
+  const float inv = rsqrtf(__shfl_sync(~0ULL, m.b, 0, group) / Width + eps);
+  if (!lane) {
+    mean[row] = avg;
+    rstd[row] = inv;
+  }
+#pragma unroll
+  for (int i = 0; i < items; ++i) {
+    const int col = lane + i * threads;
+    // Round each product before the optional bias, as in the generic path.
+    float y = __fmul_rn(values[i] - avg, inv);
+    if (weight) y = __fmul_rn(y, static_cast<float>(weight[col]));
+    if (bias) y += static_cast<float>(bias[col]);
+    out[row * Width + col] = static_cast<T>(y);
+  }
+}
+
+// Stage consecutive columns cooperatively, then preserve the original
+// left-to-right FP32 recurrence. A tree sum can overflow before cancellation.
+template <class T, int Width>
+__device__ __forceinline__ void input_row(const T *dy, const T *x, const T *weight,
+                                          const float *mean, const float *rstd, T *dx, int row) {
+  constexpr int items = Width / threads;
+  const int lane = threadIdx.x;
+  const float avg = mean[row], inv = rstd[row];
+  float grad[items], norm[items];
+  __shared__ Pair staged[Width];
+  __shared__ Pair totals;
+#pragma unroll
+  for (int i = 0; i < items; ++i) {
+    const int col = lane + i * threads;
+    const int k = row * Width + col;
+    grad[i] = static_cast<float>(dy[k]);
+    if (weight) grad[i] *= static_cast<float>(weight[col]);
+    norm[i] = (static_cast<float>(x[k]) - avg) * inv;
+    staged[col] = {grad[i], norm[i]};
+  }
+  __syncthreads();
+  if (!lane) {
+    Pair p{};
+#pragma unroll 16
+    for (int col = 0; col < Width; ++col) {
+      const auto value = staged[col];
+      p.a += value.a;
+      p.b += value.a * value.b;
+    }
+    totals = p;
+  }
+  __syncthreads();
+  const auto p = totals;
+#pragma unroll
+  for (int i = 0; i < items; ++i) {
+    const int k = row * Width + lane + i * threads;
+    dx[k] = static_cast<T>(inv * (grad[i] - (p.a + norm[i] * p.b) / Width));
+  }
+}
+
+template <class T, int Width>
+__global__ void input_gradient(const T *dy, const T *x, const T *weight,
+                               const float *mean, const float *rstd, T *dx) {
+  input_row<T, Width>(dy, x, weight, mean, rstd, dx, blockIdx.x);
+}
+
+constexpr int lanes = 64;
+
+// Each lane owns a complete column, including the non-multiple tail.
+template <class T, int Width>
+__global__ void affine_gradient(const T *dy, const T *x, const float *mean,
+                                const float *rstd, T *dw, T *db, int rows) {
+  static_assert(Width % lanes == 0);
+  const int col = blockIdx.x * lanes + threadIdx.x;
+  float weight_sum = 0.0f, bias_sum = 0.0f;
+#pragma unroll 8
+  for (int row = 0; row < rows; ++row) {
+    const int k = row * Width + col;
+    const float g = static_cast<float>(dy[k]);
+    bias_sum += g;
+    weight_sum += g * (static_cast<float>(x[k]) - mean[row]) * rstd[row];
+  }
+  if (dw) dw[col] = static_cast<T>(weight_sum);
+  if (db) db[col] = static_cast<T>(bias_sum);
+}
+
+// Parameter-only calls use eight columns per wave to hide load latency.
+// With dX, give each block more columns to keep most blocks on input rows.
+template <bool WithInput>
+constexpr int columns_per_wave = WithInput ? 32 : 8;
+
+template <class T, int Width, int Rows, bool WithInput, bool BiasOnly>
+__global__ void backward_columns(const T *dy, const T *x, const T *weight,
+                                 const float *mean, const float *rstd, T *dx,
+                                 T *dw, T *db) {
+  constexpr int columns = columns_per_wave<WithInput>;
+  constexpr int stripes = lanes / columns;
+  constexpr int items = WithInput ? 8 : 4;
+  constexpr int tile = items * stripes;
+  constexpr int waves = WithInput ? threads / lanes : 1;
+  constexpr int blocks = Width / (columns * waves);
+  static_assert(Width % (columns * waves) == 0 && Rows % tile <= 1);
+  // dX and the two parameters have disjoint destinations. No block
+  // consumes another block's result.
+  if constexpr (WithInput) {
+    if (blockIdx.x >= blocks) {
+      input_row<T, Width>(dy, x, weight, mean, rstd, dx, blockIdx.x - blocks);
+      return;
+    }
+  }
+  const int stripe = (threadIdx.x % lanes) / columns;
+  const int lane = threadIdx.x % columns;
+  const int col = (blockIdx.x * waves + threadIdx.x / lanes) * columns + lane;
+  float weight_sum = 0.0f, bias_sum = 0.0f;
+  for (int base = 0; base < Rows / tile * tile; base += tile) {
+    float grad[items], product[items];
+#pragma unroll
+    for (int j = 0; j < items; ++j) {
+      const int row = base + j * stripes + stripe;
+      const int k = row * Width + col;
+      grad[j] = static_cast<float>(dy[k]);
+      if constexpr (!BiasOnly)
+        product[j] = grad[j] * (static_cast<float>(x[k]) - mean[row]);
+    }
+    // Every lane participates. Preserve the original FP32 order for
+    // each column, including the final multiply in the accumulation.
+#pragma unroll
+    for (int j = 0; j < items; ++j) {
+#pragma unroll
+      for (int t = 0; t < stripes; ++t) {
+        const int src = t * columns + lane;
+        bias_sum += __shfl_sync(~0ULL, grad[j], src, lanes);
+        if constexpr (!BiasOnly)
+          weight_sum += __shfl_sync(~0ULL, product[j], src, lanes) * rstd[base + j * stripes + t];
+      }
+    }
+  }
+  if (stripe) return;
+  if constexpr (Rows % tile) {
+    const int k = (Rows - 1) * Width + col;
+    const float g = static_cast<float>(dy[k]);
+    bias_sum += g;
+    if constexpr (!BiasOnly)
+      weight_sum += g * (static_cast<float>(x[k]) - mean[Rows - 1]) * rstd[Rows - 1];
+  }
+  if constexpr (!BiasOnly) dw[col] = static_cast<T>(weight_sum);
+  if (db) db[col] = static_cast<T>(bias_sum);
+}
+
+template <class Op, class T, int Width>
+class RowPlan final : public sdk::Implementation<Op> {
+  void execute(const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &attrs) override {
+    using common::optional_read;
+    using common::optional_write;
+    using common::read;
+    using common::write;
+    const int rows = a.input.numel() / Width;
+    const auto stream = static_cast<Backend::Stream>(ctx.stream);
+    if constexpr (std::is_same_v<Op, Forward>) {
+      normalize<T, Width><<<rows, threads, 0, stream>>>(
+          read<T>(a.input), optional_read<T>(a.weight), optional_read<T>(a.bias), write<T>(a.out),
+          write<float>(a.mean), write<float>(a.rstd), static_cast<float>(attrs.eps));
+      Backend::check_launch();
+    } else {
+      if constexpr (std::is_same_v<T, Backend::BFloat16>) {
+        constexpr int target_rows = Width == 1152 ? 4096 : 1025;
+        if (rows == target_rows && (a.grad_weight || a.grad_bias)) {
+          const auto launch = [&](auto with_input, auto bias_only) {
+            constexpr bool dx = decltype(with_input)::value;
+            constexpr int block_size = dx ? threads : lanes;
+            constexpr int columns = columns_per_wave<dx> * (block_size / lanes);
+            constexpr int blocks = Width / columns + (dx ? target_rows : 0);
+            backward_columns<T, Width, target_rows, dx, decltype(bias_only)::value>
+                <<<blocks, block_size, 0, stream>>>(
+                    read<T>(a.grad_out), read<T>(a.input), optional_read<T>(a.weight),
+                    read<float>(a.mean), read<float>(a.rstd), optional_write<T>(a.grad_input),
+                    optional_write<T>(a.grad_weight), optional_write<T>(a.grad_bias));
+          };
+          if (a.grad_input) {
+            if (a.grad_weight) launch(std::true_type{}, std::false_type{});
+            else launch(std::true_type{}, std::true_type{});
+          } else {
+            if (a.grad_weight) launch(std::false_type{}, std::false_type{});
+            else launch(std::false_type{}, std::true_type{});
+          }
+          Backend::check_launch();
+          return;
+        }
+      }
+      if (a.grad_input) {
+        input_gradient<T, Width><<<rows, threads, 0, stream>>>(
+            read<T>(a.grad_out), read<T>(a.input), optional_read<T>(a.weight),
+            read<float>(a.mean), read<float>(a.rstd), write<T>(*a.grad_input));
+        Backend::check_launch();
+      }
+      if (a.grad_weight || a.grad_bias) {
+        affine_gradient<T, Width><<<Width / lanes, lanes, 0, stream>>>(
+            read<T>(a.grad_out), read<T>(a.input), read<float>(a.mean), read<float>(a.rstd),
+            optional_write<T>(a.grad_weight), optional_write<T>(a.grad_bias), rows);
+        Backend::check_launch();
+      }
+    }
+  }
+};
+
+template <class Op, class Fallback, bool EnableFloat = false>
+std::unique_ptr<sdk::Kernel<Op>> prepare(const Context &, const typename Op::Args &a,
+                                         const typename Op::Attrs &) {
+  // Contract validation guarantees dense, nonempty rows before preparation.
+  const auto width = a.input.size(-1);
+  const auto rows = a.input.numel() / width;
+  if (rows >= 512 && rows <= 4096) {
+    if (a.input.dtype() == DataType::kBFloat16) {
+      if (width == 1024) return std::make_unique<RowPlan<Op, Backend::BFloat16, 1024>>();
+      if (width == 1152) return std::make_unique<RowPlan<Op, Backend::BFloat16, 1152>>();
+    } else if (EnableFloat && a.input.dtype() == DataType::kFloat32) {
+      if (width == 1024) return std::make_unique<RowPlan<Op, float, 1024>>();
+      if (width == 1152) return std::make_unique<RowPlan<Op, float, 1152>>();
+    }
+  }
+  return std::make_unique<Fallback>();
+}
+
+template<class Op, class Fallback>
+void register_rows(sdk::Registry &registry, const std::string &name) {
+  constexpr auto device = Backend::device;
+  const auto id = name + ":" + Op::hash;
+  const auto supports = [](const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &) {
+    return common::supported<Backend>(ctx, a);
+  };
+  registry.add<Op>({id, Op::hash, supports, prepare<Op, Fallback>, device});
+  registry.set_default<Op>(device, id);
+  // FP32 dX and bias-only Y may round differently from the generic kernels.
+  // Keep their original path unless the caller explicitly selects rows.
+  registry.add_variant<Op>({name + ".rows:" + Op::hash, Op::hash, supports,
+                            prepare<Op, Fallback, true>, device});
+}
+
+struct metax_maca_layer_norm_training final {
+  static void publish(sdk::Registry &registry) {
+    register_rows<Forward, common::Forward<Backend, 128>>(registry, "metax.maca.layer_norm_training");
+    register_rows<Backward, common::Backward<Backend>>(registry, "metax.maca.layer_norm_backward");
+  }
+};
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_layer_norm_training)

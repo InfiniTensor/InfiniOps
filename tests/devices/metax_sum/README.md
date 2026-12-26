@@ -1,4 +1,49 @@
-# MetaX Sum regression
+# MetaX Sum device test
+
+Use an installed MACA InfiniOps SDK and an idle C500. The consumer exercises
+the public Sum contract on a non-default stream. It checks BF16 and FP32,
+positive and negative axis spellings, both keepdim values, a pitched input,
+adjacent reduction widths and inner sizes, and a guard element after the
+output. A cancellation fixture distinguishes FP32 accumulation from a BF16
+round after the first pair. Dense width-three inputs with 128 trailing
+elements must require no workspace. The same requirement applies to
+dense [4, 2, inner] pairs when inner is a nonzero multiple of 256. The
+consumer verifies [1, 4, 2, T, 256] with both axis signs, a unit T, and
+six T values recorded in a grouped-query attention backward pass. Both libraries are checked for the
+FP16 fallback and the 256/257 strided line support boundary.
+
+The candidate also runs a [3, 16, 8] reduction, checking BF16 rounding and
+NaN propagation on a tail smaller than one block. It rebinds both addresses
+and the stream. Producer and consumer copies depend on explicit events.
+A host callback holds the producer until submission returns, with a
+three-second timeout to catch accidental synchronization. The prepared
+plan rejects another context on the same device and a foreign stream.
+
+```sh
+cmake -S tests/devices/metax_sum -B build/metax_sum \
+  -DCMAKE_CXX_COMPILER=/opt/maca/mxgpu_llvm/bin/mxcc \
+  -DInfiniRT_METAX_ROOT=/opt/maca \
+  -DCMAKE_PREFIX_PATH="$INFINI_OPS_SDK;$INFINI_RT_ROOT"
+cmake --build build/metax_sum
+ctest --test-dir build/metax_sum --output-on-failure -V
+```
+
+The test runs on device zero. Pass a different ordinal directly to
+`build/metax_sum/metax_sum` to select a different device. For comparisons
+with a previously installed library, pass `--baseline` after the ordinal
+to allow nonzero workspace and skip the asynchronous candidate checks.
+The reported time is the median of five
+stream-synchronized batches of five prepared calls, in milliseconds per
+call. It excludes plan creation, allocation and host transfers.
+
+The FP32 last-axis cases target a MetaX C500 with MACA runtime 3050 and
+mcDNN 1101. They check offset pointers, both output guards, negative axes,
+signed zero, competing NaN payloads and cancellation across the 512-column
+fold and the subsequent halving tree. Widths 256, 1152, 2560 and 4096
+with 256 through 32768 dense rows require zero workspace on this stack.
+Use the same pinned stack for the mcDNN comparison with `--baseline`.
+
+## Ordered column regression
 
 The BF16 column tests target C500 with runtime 3050 and mcDNN 1101.
 They reduce [4096, 1152] and [4096, 4304] on axis zero, checking

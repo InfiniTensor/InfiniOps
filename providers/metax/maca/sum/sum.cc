@@ -67,6 +67,49 @@ __global__ void sum_middle(const T *input, T *output, MiddleLayout layout, std::
   }
 }
 
+// A dense [outer, 3, 128] reduction needs only three coalesced loads per
+// output. Keep the operands in FP32 until the single store, including BF16.
+constexpr unsigned inner_width = 128;
+
+bool dense_three(const Tensor &x, std::size_t axis) {
+  return x.IsContiguous() && x.size(axis) == 3 && x.stride(axis) == inner_width &&
+         (x.dtype() == DataType::kBFloat16 || x.dtype() == DataType::kFloat32);
+}
+
+template <class T>
+__global__ void sum_three(const T *input, T *output, unsigned count) {
+  // supports() bounds the input by INT_MAX, so both the offsets and the
+  // final grid-stride increment fit in unsigned.
+  for (unsigned i = blockIdx.x * blockDim.x + threadIdx.x; i < count;
+       i += blockDim.x * gridDim.x) {
+    const auto base = (i / inner_width) * (3 * inner_width) + i % inner_width;
+    const float pair = float(input[base]) + float(input[base + inner_width]);
+    output[i] = T(pair + float(input[base + 2 * inner_width]));
+  }
+}
+
+// Dense [4, 2, inner] GQA gradients have four independent pairs of rows.
+// Each block handles contiguous columns in one pair. Limit this route to
+// complete tiles, retaining the existing fallback for other shapes.
+constexpr unsigned pair_tile = 256;
+bool dense_pair(const Tensor &x, std::size_t axis) {
+  return x.IsContiguous() && x.size(axis) == 2 && x.stride(axis) % pair_tile == 0 &&
+         x.numel() == 8 * x.stride(axis) &&
+         (x.dtype() == DataType::kBFloat16 || x.dtype() == DataType::kFloat32);
+}
+
+template <class T>
+__global__ void sum_pair(const T *input, T *output, unsigned inner) {
+  // The contract bounds 8 * inner by INT_MAX. Index arithmetic and the
+  // final grid-stride increment are therefore representable in unsigned.
+  const unsigned row = blockIdx.y;
+  for (unsigned col = blockIdx.x * blockDim.x + threadIdx.x; col < inner;
+       col += blockDim.x * gridDim.x) {
+    const unsigned index = 2 * row * inner + col;
+    output[row * inner + col] = T(float(input[index]) + float(input[index + inner]));
+  }
+}
+
 // A NaN in the second operand wins, including its sign and payload.
 // Explicitly quiet it so operand commuting cannot change the result.
 __device__ __forceinline__ float ordered_add(float a, float b) {
@@ -152,7 +195,11 @@ class LastPlan final : public sdk::Implementation<Contract> {
 
 class MiddlePlan final : public sdk::Implementation<Contract> {
  public:
-  MiddlePlan(const Tensor &x, std::size_t axis) {
+  MiddlePlan(const Tensor &x, std::size_t axis)
+      : three_(dense_three(x, axis)),
+        pair_inner_(dense_pair(x, axis) ? static_cast<unsigned>(x.stride(axis)) : 0),
+        owner_(three_ || pair_inner_ ? metax::current_context() : metax::ContextIdentity{}) {
+    if (three_ || pair_inner_) return;
     layout_.width = static_cast<unsigned>(x.size(axis));
     layout_.step = x.stride(axis);
     for (auto i = x.ndim(); i-- > 0;) {
@@ -164,9 +211,16 @@ class MiddlePlan final : public sdk::Implementation<Contract> {
     }
   }
 
+  Support binding_support(const Context &) const override {
+    // This specialization replaces a dense mcDNN plan. Preserve its preparing
+    // context, including the ID to guard against a recycled context pointer.
+    if ((three_ || pair_inner_) && (!owner_.context || !(metax::current_context() == owner_)))
+      return Support::No("MetaX dense Sum requires its preparing context");
+    return Support::Yes();
+  }
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
-    if (!metax_training::Backend::current(ctx) || args.input.device() != ctx.device)
+    if (!binding_support(ctx) || !metax_training::Backend::current(ctx) || args.input.device() != ctx.device)
       throw std::invalid_argument("MetaX Sum rebound to a foreign stream or device");
     auto stream = static_cast<mcStream_t>(ctx.stream);
     switch (args.input.dtype()) {
@@ -181,14 +235,30 @@ class MiddlePlan final : public sdk::Implementation<Contract> {
 
  private:
   template <class T> void launch(const Contract::Args &args, mcStream_t stream) const {
+    if (pair_inner_) {
+      const dim3 grid(std::min(65535u, pair_inner_ / pair_tile), 4);
+      sum_pair<T><<<grid, pair_tile, 0, stream>>>(
+          static_cast<const T *>(args.input.data()), static_cast<T *>(const_cast<void *>(args.out.data())),
+          pair_inner_);
+      return;
+    }
     constexpr unsigned threads = 256;
     const auto count = args.out.numel();
     const auto blocks = static_cast<unsigned>(std::min<std::size_t>(65535, 1 + (count - 1) / threads));
+    if (three_) {
+      sum_three<T><<<blocks, threads, 0, stream>>>(
+          static_cast<const T *>(args.input.data()), static_cast<T *>(const_cast<void *>(args.out.data())),
+          static_cast<unsigned>(count));
+      return;
+    }
     sum_middle<T><<<blocks, threads, 0, stream>>>(
         static_cast<const T *>(args.input.data()), static_cast<T *>(const_cast<void *>(args.out.data())),
         layout_, count);
   }
-  MiddleLayout layout_;
+  const bool three_;
+  const unsigned pair_inner_;
+  const metax::ContextIdentity owner_;
+  MiddleLayout layout_{};
 };
 
 // For these two dense BF16 matrices mcDNN accumulates rows 512 apart
@@ -326,11 +396,12 @@ void metax_maca_sum::publish(sdk::Registry &registry) {
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs)
         -> std::unique_ptr<sdk::Kernel<Contract>> {
-      if (dense_last(args.input, axis_index(args.input, attrs)))
+      const auto axis = axis_index(args.input, attrs);
+      if (dense_last(args.input, axis))
         return std::make_unique<LastPlan>();
-      if (!args.input.IsContiguous())
-        return std::make_unique<MiddlePlan>(args.input, axis_index(args.input, attrs));
-      if (dense_columns(args.input, axis_index(args.input, attrs)))
+      if (!args.input.IsContiguous() || dense_three(args.input, axis) || dense_pair(args.input, axis))
+        return std::make_unique<MiddlePlan>(args.input, axis);
+      if (dense_columns(args.input, axis))
         return std::make_unique<ColumnPlan>();
       return std::make_unique<SumPlan>(ctx, args, attrs);
     }, device});

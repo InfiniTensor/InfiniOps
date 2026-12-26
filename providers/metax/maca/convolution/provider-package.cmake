@@ -15,7 +15,8 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_CONVOLUTION_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_metax_convolution_native}" "convolution")
 
 infiniops_add_provider_package(NAME metax_maca_convolution ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS native-source.sha256
+  PRIVATE_HEADERS native-source.sha256 submission.h ../common/primary_handle.h ../stream_context.h
+    ../../../common/cuda_style/convolution/metadata.h
   REQUIRES_CONTRACTS spatial/convolution SOURCES convolution.cc
   LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_metax_convolution_native}"
   LINK_LIBRARIES InfiniRT::BackendRuntime)
