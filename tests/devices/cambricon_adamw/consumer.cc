@@ -19,6 +19,7 @@ void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_
     if (off == 1) ctx.stream = second.value;
     for (size_t j = 0; j < lengths.size(); ++j)
       live.t.host[j] = j == 32 ? std::numeric_limits<std::int64_t>::max() - 1 : j;
+    live.t.host[31] = (std::int64_t(1) << 32) - 1;
     for (size_t i = off; i < off + live.n; ++i) {
       live.g.host[i] = bf16(i % 3 == 0 ? 0.f : i % 3 == 1 ? 1.f : -1.f);
       live.w.host[i] = float(int(i % 97) - 48) * 0.03125f + 0x1.000002p-2f;
@@ -115,6 +116,35 @@ void extremes(const sdk::Registry &reg, Context ctx, const Policy &policy) {
   extreme(reg, ctx, policy, n, {1, 0, .999, 0x1p-63, 0}, 0, 0, 0, 0x1p-71f);
   extreme(reg, ctx, policy, n, {1, 0, .999, 0x1p-62, 0}, 0, 0, 0, 0x1p-71f);
   extreme(reg, ctx, policy, n, {0x1p24, 0x1p-60, .5, 0x1p-126, 0}, 0, 0x1p-90f, 0, 0);
+}
+
+// A single exceptional lane must not change its neighbors or be lost to
+// padding. Exercise the last lane in a full tile and the final partial tile.
+void sparse(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  const size_t n = 64 * 8192 + 3;
+  State s({n});
+  s.t.host[0] = 0;
+  for (size_t i = 0; i < n; ++i) {
+    s.g.host[i] = bf16(1.f);
+    s.m.host[i] = s.v.host[i] = s.w.host[i] = 0.f;
+  }
+  s.g.host[8191] = bf16(0x1p65f);
+  s.g.host[8192] = bf16(-0x1p65f);
+  s.g.host[n - 1] = bf16(0x1p-71f);
+  s.upload();
+  auto args = s.bind(ctx, 0);
+  const Adam::Attrs attrs{1., 0., 1. - 0x1p-10, 0x1p-63, 0.};
+  reg.prepare<Adam>(ctx, args, attrs, policy).run(ctx, args);
+  check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+  for (size_t i = 0; i < n; ++i) {
+    const double g = i == 8191 ? 0x1p65 : i == 8192 ? -0x1p65 : i == n - 1 ? 0x1p-71 : 1.;
+    s.m.host[i] = float(g);
+    s.v.host[i] = float(0x1p-10 * g * g);
+    s.w.host[i] = float(-g / (std::abs(g) + attrs.eps));
+    s.p.host[i] = bf16(s.w.host[i]);
+  }
+  ++s.t.host[0];
+  s.verify();
 }
 
 void specials(const sdk::Registry &reg, Context ctx, const Policy &policy) {
@@ -234,6 +264,7 @@ void bias(const sdk::Registry &reg, Context ctx, const Policy &policy) {
 int main() try {
   using namespace adam_test;
   use_isolated_card();
+  infini::rt::set_runtime_device_type(Device::Type::kCambricon);
   if (const char *expected = std::getenv("EXPECTED_UUID")) {
     cnrtDeviceProp_t prop{};
     check(cnrtGetDeviceProperties(&prop, 0));
@@ -248,13 +279,14 @@ int main() try {
   ctx.stream = stream.value;
   const auto &reg = sdk::global_registry();
   const Policy policy{"cambricon_bang.cambricon.optimizer.multi_tensor_adamw_cast.fused"};
-  for (size_t tail : {1, 63, 64, 65, 4095, 4096, 4097, 32769, 65536, 262147})
+  for (size_t tail : {1, 63, 64, 65, 4095, 4096, 4097, 8191, 8192, 8193, 32769, 65536, 262147})
     bindings(reg, ctx, policy, tail);
   bias(reg, ctx, policy);
   specials(reg, ctx, policy);
   ordinary(reg, ctx, policy);
   extremes(reg, ctx, policy);
-  std::cout << "PASS Cambricon AdamW bias, NaN, infinity, ties, 15 extreme updates" << std::endl;
+  sparse(reg, ctx, policy);
+  std::cout << "PASS Cambricon AdamW bias, NaN, infinity, ties, 15 extreme updates and sparse tails" << std::endl;
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
