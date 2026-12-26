@@ -17,7 +17,20 @@ class Operator<Silu, Device::Type::kNvidia, 9> : public Silu {
   using Silu::Silu;
   using Silu::operator();
 
+  static bool supports(const Tensor input, const Tensor out) {
+    if (input.ndim() < 2 || input.ndim() > 4) {
+      return false;
+    }
+    if (input.shape() != out.shape() || input.dtype() != out.dtype()) {
+      return false;
+    }
+    return ninetoothed::DataTypeIndex(input.dtype()) >= 0;
+  }
+
   void operator()(const Tensor input, Tensor out) const override {
+    if (out.numel() == 0) {
+      return;
+    }
     assert(input.dtype() == out.dtype() &&
            "NineToothed `Silu` requires input and output tensors with the "
            "same dtype");
