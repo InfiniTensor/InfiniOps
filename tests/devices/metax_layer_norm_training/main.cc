@@ -133,5 +133,5 @@ int main() {
   reg.freeze();
   Stream other;
   exercise(reg, ctx, other.value, 4096, 1152);
-  exercise(reg, ctx, other.value, 1024, 4096);
+  for (auto rows : {256, 1024, 4096}) exercise(reg, ctx, other.value, rows, 4096);
 }
