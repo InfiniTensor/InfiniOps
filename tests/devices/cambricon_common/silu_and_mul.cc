@@ -128,6 +128,7 @@ int main() {
   require(run(64, 12290, 1, 1, 7) == reference, "padded mismatch");
   require(run(32, 24580, 2, 3, 5) == reference, "strided mismatch");
   const auto wide = run(2 * 128 * 4304 / 32, 32, 1, 1, 0);
+  require(run(256, 4304, 1, 1, 17) == wide, "padded group mismatch");
   rebind(wide, true);
   rebind(wide, false);
   std::cout << "packed BF16 SiLU and multiply passed\n";
