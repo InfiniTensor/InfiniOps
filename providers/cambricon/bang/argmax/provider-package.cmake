@@ -57,11 +57,20 @@ add_custom_command(OUTPUT "${_argmax_object}"
     "${_argmax_source}" -o "${_argmax_object}"
   DEPENDS "${_argmax_source}" "${_argmax_header}"
   VERBATIM)
-set_source_files_properties("${_argmax_object}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
-add_library(infiniops_cambricon_argmax_kernel STATIC "${_argmax_object}")
+set(_vocab_object "${_argmax_dir}/vocab.o")
+add_custom_command(OUTPUT "${_vocab_object}"
+  COMMAND "${_argmax_cncc}" -c --bang-mlu-arch=mtp_592 -O3 -fPIC -Wall -Werror
+    -std=c++17 -pthread ${_argmax_abi} "-I${_argmax_neuware}/include"
+    -idirafter "${_argmax_neuware}/lib/clang/11.1.0/include"
+    "${CMAKE_CURRENT_LIST_DIR}/vocab.mlu" -o "${_vocab_object}"
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/vocab.mlu"
+  VERBATIM)
+set_source_files_properties("${_argmax_object}" "${_vocab_object}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+add_library(infiniops_cambricon_argmax_kernel STATIC "${_argmax_object}" "${_vocab_object}")
 set_target_properties(infiniops_cambricon_argmax_kernel PROPERTIES LINKER_LANGUAGE CXX)
 
 infiniops_add_provider_package(NAME cambricon_bang_argmax ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS reduction/argmax
   SOURCES argmax.cc LANGUAGES CXX
+  PRIVATE_HEADERS vocab.mlu
   LINK_LIBRARIES infiniops_cambricon_argmax_kernel InfiniRT::BackendRuntime)

@@ -6,6 +6,11 @@
 #include <limits>
 #include <string>
 
+namespace infini::ops {
+void launch_vocab_argmax(cnrtQueue_t queue, const void *input, int64_t *output,
+                         uint32_t infinity);
+}
+
 namespace {
 using namespace infini::ops;
 using Contract = contracts::Argmax;
@@ -23,6 +28,11 @@ public:
     auto *output = static_cast<int64_t *>(const_cast<void *>(args.out.data()));
     auto inf = input.dtype() == DataType::kFloat16 ? 0x7c00U :
                input.dtype() == DataType::kBFloat16 ? 0x7f80U : 0x7f800000U;
+    if (rows == 1 && width == 151936) {
+      launch_vocab_argmax(static_cast<cnrtQueue_t>(ctx.stream), source, output, inf);
+      CNRT_CHECK(cnrtGetLastError());
+      return;
+    }
     for (std::size_t row = 0; row < rows; ++row) {
       CambriconArgmaxLaunch(static_cast<cnrtQueue_t>(ctx.stream), source + row * width * element_size,
                             output + row, static_cast<int32_t>(width), element_size, inf);
