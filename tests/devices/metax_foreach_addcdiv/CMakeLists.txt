@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaxForeachAddcdiv LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern ProviderSDK)
+add_executable(metax_foreach_addcdiv main.cc)
+target_link_libraries(metax_foreach_addcdiv PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_foreach_addcdiv
+  ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../providers/metax/maca/foreach_pointwise")
+target_link_options(metax_foreach_addcdiv PRIVATE "-Wl,--wrap=mcLaunchKernel")
+set(METAX_TEST_PCI "" CACHE STRING "Expected PCI bus ID of the isolated MetaX device")
+if(METAX_TEST_PCI)
+  enable_testing()
+  add_test(NAME metax_foreach_addcdiv COMMAND metax_foreach_addcdiv "${METAX_TEST_PCI}")
+endif()

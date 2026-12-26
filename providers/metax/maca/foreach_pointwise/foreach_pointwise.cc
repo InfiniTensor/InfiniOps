@@ -87,6 +87,44 @@ __global__ void pointwise(LaunchPack pack) {
   }
 }
 
+// Keep the existing chunk table, but expose 64 independent blocks per full
+// chunk. A lane owns four complete elements and reads all aliases before store.
+constexpr unsigned kTileSize = 4 * kThreads;
+static_assert(kChunk % kTileSize == 0);
+
+__global__ void addcdiv_packed(LaunchPack pack) {
+  const auto block = blockIdx.y;
+  const auto slot = pack.block_tensor[block];
+  const auto tile = blockIdx.x;
+  const auto i = std::uint64_t{pack.block_chunk[block]} * kChunk +
+                 4 * (tile * kThreads + threadIdx.x);
+  if (i >= pack.numel[slot]) return;
+  alignas(16) float x[4], y[4], z[4];
+  __builtin_memcpy(x, __builtin_assume_aligned(pack.self[slot] + i, 16), 16);
+  __builtin_memcpy(y, __builtin_assume_aligned(pack.other[slot] + i, 16), 16);
+  __builtin_memcpy(z, __builtin_assume_aligned(pack.third[slot] + i, 16), 16);
+#pragma unroll
+  for (unsigned j = 0; j < 4; ++j)
+    x[j] = fmaf(pack.alpha, y[j] / z[j], x[j]);
+  __builtin_memcpy(__builtin_assume_aligned(pack.self[slot] + i, 16), x, 16);
+}
+
+unsigned addcdiv_tiles(const LaunchPack& pack, std::size_t tensors) {
+  unsigned largest = 0;
+  // Recheck every live binding, including those of a split tensor.
+  for (std::size_t i = 0; i < tensors; ++i) {
+    const auto addresses = reinterpret_cast<std::uintptr_t>(pack.self[i]) |
+                           reinterpret_cast<std::uintptr_t>(pack.other[i]) |
+                           reinterpret_cast<std::uintptr_t>(pack.third[i]);
+    if (addresses % 16 || pack.numel[i] % 4) return 0;
+    if (pack.numel[i] > largest) largest = pack.numel[i];
+  }
+  if (largest < 16384) return 0;
+  // A short list of small tensors may need only part of one chunk per tensor.
+  if (largest >= kChunk) return kChunk / kTileSize;
+  return (largest + kTileSize - 1) / kTileSize;
+}
+
 bool current_stream(const Context& context) {
   if (context.device.type() != device || !context.stream) return false;
   int ordinal = -1;
@@ -157,8 +195,14 @@ class ForeachPlan final : public sdk::Implementation<Contract> {
         pack.block_tensor[block] = batch.block_tensor[block];
         pack.block_chunk[block] = batch.block_chunk[block];
       }
-      pointwise<Op><<<static_cast<unsigned>(batch.blocks), kThreads, 0,
-                       static_cast<mcStream_t>(context.stream)>>>(pack);
+      const auto stream = static_cast<mcStream_t>(context.stream);
+      const auto blocks = static_cast<unsigned>(batch.blocks);
+      unsigned tiles = 0;
+      if constexpr (Op == Operation::Addcdiv) tiles = addcdiv_tiles(pack, batch.tensors);
+      if (tiles)
+        addcdiv_packed<<<dim3(tiles, blocks), kThreads, 0, stream>>>(pack);
+      else
+        pointwise<Op><<<blocks, kThreads, 0, stream>>>(pack);
       const auto status = mcGetLastError();
       if (status != mcSuccess)
         throw std::runtime_error(std::string("MetaX foreach launch: ") + mcGetErrorString(status));
