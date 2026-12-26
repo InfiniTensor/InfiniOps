@@ -23,7 +23,7 @@ std::size_t axis_index(const Tensor &x, const Contract::Attrs &attrs) {
   return static_cast<std::size_t>(dim < 0 ? dim + static_cast<std::int64_t>(x.ndim()) : dim);
 }
 
-bool pinned_last_tree(const Tensor &x) {
+bool pinned_sum_tree(const Tensor &x) {
   // Other library versions and devices may choose a different reduction tree.
   mcDeviceProp_t prop{};
   int version = 0;
@@ -40,6 +40,14 @@ bool transposed_last(const Tensor &x, std::size_t axis) {
          x.stride(1) == 1 && x.stride(2) == 256;
 }
 
+// AddmmBackward can present the bias gradient reduction as contiguous
+// columns. Only the two BF16 column sizes with a verified dense tree qualify.
+bool transposed_columns(const Tensor &x, std::size_t axis) {
+  return axis == 0 && x.ndim() == 2 && x.dtype() == DataType::kBFloat16 &&
+         x.size(0) == 4096 && (x.size(1) == 1152 || x.size(1) == 4304) &&
+         x.stride(0) == 1 && x.stride(1) == 4096;
+}
+
 Support supports(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
   const auto &x = args.input, &y = args.out;
   // The public contract checks output shape, axes, dtype and disjointness.
@@ -51,8 +59,17 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
     return Support::No("MetaX Sum requires a nonempty single-axis reduction and disjoint floating output");
   const auto axis = axis_index(x, attrs);
   if (!x.IsContiguous() && x.size(axis) > 256) {
-    if (!transposed_last(x, axis) || !pinned_last_tree(x) || !metax::current_context().context)
-      return Support::No("MetaX strided Sum above 256 requires a supported packed FP32 transpose on C500");
+    if (!transposed_last(x, axis) && !transposed_columns(x, axis)) {
+      std::string reason = "MetaX strided Sum above 256 requires a supported packed transpose, axis=";
+      reason += std::to_string(axis);
+      reason += x.dtype() == DataType::kFloat32 ? " FP32" : x.dtype() == DataType::kBFloat16 ? " BF16" : " FP16";
+      reason += " size/stride";
+      for (std::size_t i = 0; i < x.ndim(); ++i)
+        reason += " " + std::to_string(x.size(i)) + "/" + std::to_string(x.stride(i));
+      return Support::No(reason);
+    }
+    if (!pinned_sum_tree(x) || !metax::current_context().context)
+      return Support::No("MetaX transposed Sum requires C500, runtime 3050, mcDNN 1101 and an active context");
   }
   if (!metax_training::Backend::current(ctx) || (x.IsContiguous() && !metax::current_context().context))
     return Support::No("MetaX Sum requires active tensor device");
@@ -139,8 +156,8 @@ __device__ __forceinline__ float ordered_add(float a, float b) {
 // For these dense FP32 rows mcDNN folds columns 512 apart in increasing
 // order, then halves the distance at every level. A wave keeps the first
 // levels in registers. Do not redistribute the columns or reassociate sums.
-template <unsigned Width, bool Transpose = false>
-__global__ void sum_last(const float *input, float *output) {
+template <unsigned Width, bool Transpose = false, class T = float>
+__global__ void sum_last(const T *input, T *output) {
   constexpr unsigned lanes = 64;
   constexpr unsigned groups = (Width < 512 ? Width : 512) / lanes;
   static_assert(Width % lanes == 0 && (groups & (groups - 1)) == 0);
@@ -158,7 +175,7 @@ __global__ void sum_last(const float *input, float *output) {
 #pragma unroll
     for (unsigned i = 0; i < groups; ++i) {
       const unsigned col = chunk + lanes * i;
-      if (col < Width) partial[i] = ordered_add(partial[i], row[(col + lane) * pitch]);
+      if (col < Width) partial[i] = ordered_add(partial[i], float(row[(col + lane) * pitch]));
     }
   }
 #pragma unroll
@@ -177,7 +194,7 @@ __global__ void sum_last(const float *input, float *output) {
 #pragma unroll
   for (int step = lanes / 2; step; step /= 2)
     value = ordered_add(value, __shfl_down_sync(~0ULL, value, step, lanes));
-  if (threadIdx.x % lanes == 0) output[blockIdx.x * tile + threadIdx.x / lanes] = value;
+  if (threadIdx.x % lanes == 0) output[blockIdx.x * tile + threadIdx.x / lanes] = T(value);
 }
 
 bool dense_last(const Tensor &x, std::size_t axis) {
@@ -189,7 +206,7 @@ bool dense_last(const Tensor &x, std::size_t axis) {
   if (rows < 256 || rows > 32768 ||
       (width != 256 && width != 1152 && width != 2560 && width != 4096))
     return false;
-  return pinned_last_tree(x);
+  return pinned_sum_tree(x);
 }
 
 class LastPlan final : public sdk::Implementation<Contract> {
@@ -338,12 +355,7 @@ bool dense_columns(const Tensor &x, std::size_t axis) {
   if (axis != 0 || x.ndim() != 2 || x.dtype() != DataType::kBFloat16 ||
       x.size(0) != 4096 || (x.size(1) != 1152 && x.size(1) != 4304) || !x.IsContiguous())
     return false;
-  // Pin the order to the device and library versions used to verify it.
-  mcDeviceProp_t prop{};
-  int version = 0;
-  return mcdnnGetVersion() == 1101 && mcRuntimeGetVersion(&version) == mcSuccess && version == 3050 &&
-         mcGetDeviceProperties(&prop, static_cast<int>(x.device().index())) == mcSuccess &&
-         std::strcmp(prop.name, "MetaX C500") == 0;
+  return pinned_sum_tree(x);
 }
 
 class ColumnPlan final : public sdk::Implementation<Contract> {
@@ -352,7 +364,7 @@ class ColumnPlan final : public sdk::Implementation<Contract> {
  public:
   Support binding_support(const Context &) const override {
     if (!owner_.context || !(metax::current_context() == owner_))
-      return Support::No("MetaX dense Sum requires its preparing context");
+      return Support::No("MetaX column Sum requires its preparing context");
     return Support::Yes();
   }
   bool capture_safe() const override { return false; }
@@ -361,9 +373,17 @@ class ColumnPlan final : public sdk::Implementation<Contract> {
       throw std::invalid_argument("MetaX Sum rebound to a foreign stream or device");
     auto stream = static_cast<mcStream_t>(ctx.stream);
     const auto width = static_cast<unsigned>(args.out.numel());
-    sum_columns<<<width / tile_columns, dim3(tile_columns, tile_rows), 0, stream>>>(
-        static_cast<const BF16 *>(args.input.data()), static_cast<BF16 *>(const_cast<void *>(args.out.data())),
-        width);
+    const auto *input = static_cast<const BF16 *>(args.input.data());
+    auto *output = static_cast<BF16 *>(const_cast<void *>(args.out.data()));
+    if (args.input.IsContiguous()) {
+      sum_columns<<<width / tile_columns, dim3(tile_columns, tile_rows), 0, stream>>>(input, output, width);
+    } else {
+      if (!transposed_columns(args.input, 0))
+        throw std::invalid_argument("Unsupported MetaX transposed column Sum layout");
+      // Each column is a packed 4096-element line. Use one wave per
+      // column and the same FP32 tree as sum_columns, rounding only once.
+      sum_last<4096, false, BF16><<<width, 64, 0, stream>>>(input, output);
+    }
     metax_training::Backend::check_launch();
   }
 };
@@ -436,10 +456,10 @@ void metax_maca_sum::publish(sdk::Registry &registry) {
       const auto axis = axis_index(args.input, attrs);
       if (transposed_last(args.input, axis) || dense_last(args.input, axis))
         return std::make_unique<LastPlan>();
+      if (transposed_columns(args.input, axis) || dense_columns(args.input, axis))
+        return std::make_unique<ColumnPlan>();
       if (!args.input.IsContiguous() || dense_three(args.input, axis) || dense_pair(args.input, axis))
         return std::make_unique<MiddlePlan>(args.input, axis);
-      if (dense_columns(args.input, axis))
-        return std::make_unique<ColumnPlan>();
       return std::make_unique<SumPlan>(ctx, args, attrs);
     }, device});
   registry.set_default<Contract>(device, id);

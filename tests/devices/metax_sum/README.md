@@ -65,3 +65,10 @@ tree bit for bit across stream and pointer changes, both axis signs and
 keepdim settings. It checks overlapping storage, sentinels, input bytes,
 NaN priority, cancellation and zero workspace. Neighboring long widths,
 row counts, padded pitch, FP16 and BF16 must remain unsupported.
+
+For BF16 [4096, K] the same C500 stack supports axis 0 of the packed
+transpose with strides [1, 4096] for K equal to 1152 or 4304, matching
+the two dense column tests. Both orientations use the 512-partial FP32
+tree and one BF16 store. The packed tests repeat the cancellation and
+NaN fixtures with a new input on a second stream. Padded strides, other
+dtypes, neighboring row counts and neighboring column counts are rejected.
