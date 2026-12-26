@@ -54,3 +54,22 @@ INT_MAX 和显式 primary context 流。地址和流可按 next Plan 协议重�
 ATen 分配器开销及三次设备内复制均计入调用时间。
 测试覆盖独立 FP64 参考、常数行、非整宽度、两条流、地址偏移、输入及边界保护、
 别名拒绝和 BF16 4096×1152 的同步微基准。结果只衡量算子调用。
+
+## 安装后共享套件
+
+以下命令使用同一 SDK 与隔离设备，验证指定 provider 和共存配置。测试使用仓内
+MetaX 设备夹具和原始共享数据。附加的顺序测试在显式流上安排依赖的拷入和读出，
+依次切换 A/B/A，并验证修改 eps 后原计划无写入、默认计划重新准备并正确执行。
+
+```sh
+cmake --install build-ln --prefix "$PWD/sdk-ln"
+export LD_LIBRARY_PATH="$PWD/sdk-ln/lib:$LD_LIBRARY_PATH"
+cmake -S providers/metax/aten/layer_norm_training/tests -B check-ln \
+  -DCMAKE_CXX_COMPILER="$MACA/mxgpu_llvm/bin/mxcc" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/sdk-ln;$RT" -DInfiniRT_METAX_ROOT="$MACA"
+cmake --build check-ln -j2
+ctest --test-dir check-ln -V
+```
+
+`check-ln/check_ln --trace` 只保留换流、回退及 BF16 实际形状，跳过计时。
+使用 mcTracer 时核对应用输出的 PASS 及 trace 内的队列、内核和 D2D 字节数。

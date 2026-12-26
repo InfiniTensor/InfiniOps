@@ -61,14 +61,61 @@ struct Storage {
   }
 };
 
+// Deliberately change eps to force a strict-plan miss. No fallback is
+// attempted for an exception from a submitted plan.
+void check_fallback(Context ctx, mcStream_t second) {
+  const auto &reg = sdk::global_registry();
+  Buffer x({1,3,1,3}), w({2,2,2,2}), y({-7,-7,-7,-7}), m({-7}), r({-7});
+  auto tensor = [&](Buffer &s, std::vector<size_t> shape) {
+    return Tensor(s.storage.get(), shape, DataType::kFloat32, ctx.device);
+  };
+  auto affine = tensor(w, {4});
+  Op::Args a{tensor(x,{1,4}), affine, affine, tensor(y,{1,4}), tensor(m,{1,1}), tensor(r,{1,1})};
+  auto pinned = reg.prepare<Op>(ctx, a, {0.0}, Policy{id});
+  require(!pinned.run_if_supported(ctx, a, {3.0}), "changed epsilon accepted");
+  require(y.matches({-7,-7,-7,-7}) && m.matches({-7}) && r.matches({-7}), "write on miss");
+  auto fallback = reg.prepare<Op>(ctx, a, {3.0});
+  require(fallback.provider_id() == std::string("metax.maca.layer_norm_training:") + Op::hash,
+          "wrong fallback");
+  fallback.call(ctx, a);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  require(y.matches({1,3,1,3}) && m.matches({2}) && r.matches({0.5f}), "fallback values");
+
+  // Surround the native call with stream-dependent writes and reads.
+  Buffer src({4,2,4,2}), dst({0,0,0,0});
+  const auto first = static_cast<mcStream_t>(ctx.stream);
+  for (auto stream : {first, second, first}) {
+    ctx.stream = stream;
+    check(mcMemcpyAsync(x.storage.get(), src.storage.get(), x.bytes, mcMemcpyDeviceToDevice, stream));
+    require(pinned.run_if_supported(ctx, a, {0.0}), "rebind rejected");
+    check(mcMemcpyAsync(dst.storage.get(), y.storage.get(), y.bytes, mcMemcpyDeviceToDevice, stream));
+    check(mcStreamSynchronize(stream));
+    const auto values = dst.read();
+    const auto mean = m.read().at(0), inv = r.read().at(0);
+    std::cout << "stream=" << stream << std::hexfloat << " y=";
+    for (auto v : values) std::cout << v << ' ';
+    std::cout << " mean=" << mean << " rstd=" << inv << std::defaultfloat << std::endl;
+    require(dst.matches({4,0,4,0}) && m.matches({3}) && r.matches({1}), "stream order");
+    require(w.matches({2,2,2,2}), "shared read modified");
+    check(mcMemsetAsync(y.storage.get(), 0, y.bytes, stream));
+    check(mcMemsetAsync(x.storage.get(), 0, x.bytes, stream));
+    check(mcStreamSynchronize(stream));
+  }
+  std::cout << "fallback=" << fallback.provider_id() << " unchanged on miss, shared reads, "
+            << "eps=0, ordered A/B/A PASS" << std::endl;
+}
+
 void run(Context ctx, mcStream_t second, DataType type, size_t rows, size_t cols, int mask,
-         bool rank3, double eps) {
+         bool rank3, double eps, bool bench = true) {
   const auto &reg = sdk::global_registry();
   const auto f = DataType::kFloat32;
   const auto n = rows * cols;
   const Op::Attrs attrs{eps};
   auto matrix = [&](Storage &s, size_t width) {
-    if (rank3) return Tensor(s.ptr(), {1, rows, width}, s.type, ctx.device);
+    if (rank3) {
+      const size_t batches = rows == 8 ? 2 : 1;
+      return Tensor(s.ptr(), {batches, rows / batches, width}, s.type, ctx.device);
+    }
     return Tensor(s.ptr(), {rows, width}, s.type, ctx.device);
   };
   auto args = [&](Storage &x, Storage &w, Storage &b, Storage &y, Storage &m, Storage &r) {
@@ -91,11 +138,13 @@ void run(Context ctx, mcStream_t second, DataType type, size_t rows, size_t cols
   require(!plan.run_if_supported(ctx, overlap, attrs), "in-place accepted");
   Op::Args stats{a0.input, a0.weight, a0.bias, a0.out, a0.mean, a0.mean};
   require(!plan.run_if_supported(ctx, stats, attrs), "overlapping statistics");
-  const Tensor partial(static_cast<unsigned char *>(x0.ptr()) + x0.size,
-                       a0.input.shape(), type, ctx.device);
-  require(!plan.run_if_supported(ctx, {a0.input,a0.weight,a0.bias,partial,a0.mean,a0.rstd}, attrs),
-          "partial overlap accepted");
-  if (!rank3) {
+  if (n > 1) {
+    const Tensor partial(static_cast<unsigned char *>(x0.ptr()) + x0.size,
+                         a0.input.shape(), type, ctx.device);
+    require(!plan.run_if_supported(ctx, {a0.input,a0.weight,a0.bias,partial,a0.mean,a0.rstd}, attrs),
+            "partial overlap accepted");
+  }
+  if (!rank3 && rows > 1 && cols > 1) {
     Tensor transposed(x0.ptr(), {rows,cols}, type, ctx.device, {1,ptrdiff_t(rows)});
     require(!reg.can_prepare<Op>(ctx, {transposed,a0.weight,a0.bias,a0.out,a0.mean,a0.rstd},
                                  attrs, Policy{id}), "transpose accepted");
@@ -117,7 +166,7 @@ void run(Context ctx, mcStream_t second, DataType type, size_t rows, size_t cols
     }
     for (auto *p : {&X,&W,&B,&Y,&M,&R}) p->upload();
     const auto a = args(X,W,B,Y,M,R);
-    if (!shift && rows == 4096) {
+    if (bench && !shift && rows == 4096) {
       auto timed = [&](auto &p) {
         auto start = std::chrono::steady_clock::now();
         p.call(ctx, a);
@@ -174,7 +223,7 @@ void run(Context ctx, mcStream_t second, DataType type, size_t rows, size_t cols
   std::cout << " PASS" << std::endl;
 }
 } // namespace
-int main() {
+int main(int argc, char **argv) {
   std::cout << std::unitbuf;
   int n = 0;
   check(mcGetDeviceCount(&n));
@@ -184,8 +233,14 @@ int main() {
   Stream first, second;
   Context ctx(Device(Device::Type::kMetax, 0));
   ctx.stream = first.value;
+  check_fallback(ctx, second.value);
+  if (argc == 2 && std::string(argv[1]) == "--trace") {
+    run(ctx, second.value, DataType::kBFloat16, 4096, 1152, 3, true, 1e-6, false);
+    return 0;
+  }
   for (auto t : {DataType::kFloat32, DataType::kBFloat16, DataType::kFloat16}) {
     for (int mask = 0; mask < 4; ++mask) run(ctx, second.value, t, 3, 127, mask, mask % 2, 1e-5);
+    run(ctx, second.value, t, 1, 1, 0, false, 1e-5);
     run(ctx, second.value, t, 8, 1024, 3, true, 1e-6);
   }
   run(ctx, second.value, DataType::kBFloat16, 4096, 1152, 3, true, 1e-6);
