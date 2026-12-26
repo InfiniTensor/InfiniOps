@@ -245,18 +245,21 @@ template<class C> struct Plan final : sdk::Implementation<C> {
   }
 };
 
+template<class C> void install(sdk::Registry &registry, const char *id) {
+  registry.add_primary<C>({id, C::hash, Plan<C>::supports,
+      [](const Context &, const typename C::Args &a, const typename C::Attrs &v) {
+        return std::make_unique<Plan<C>>(a, v);
+      }, Backend::device});
+}
+
 struct hygon_dtk_gated_activation {
-  template<class C> static void install(sdk::Registry &registry, const char *id) {
-    registry.add_primary<C>({id, C::hash, Plan<C>::supports,
-        [](const Context &, const typename C::Args &a, const typename C::Attrs &v) {
-          return std::make_unique<Plan<C>>(a, v);
-        }, Backend::device});
-  }
-  static void publish(sdk::Registry &registry) {
-    install<Forward>(registry, "hygon.dtk.gated_activation");
-    install<Backward>(registry, "hygon.dtk.gated_activation_backward");
-  }
+  static void publish(sdk::Registry &registry);
 };
+
+void hygon_dtk_gated_activation::publish(sdk::Registry &registry) {
+  install<Forward>(registry, "hygon.dtk.gated_activation");
+  install<Backward>(registry, "hygon.dtk.gated_activation_backward");
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_gated_activation)
