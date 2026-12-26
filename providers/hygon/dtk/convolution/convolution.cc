@@ -9,6 +9,11 @@
 
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
+#include <string>
+
+// Use the native stream query without mixing HIP and DTK CUDA headers.
+extern "C" int hipStreamGetDevice(void *, int *);
 
 namespace infini::ops::hygon {
 namespace {
@@ -141,6 +146,9 @@ public:
         static_cast<const T *>(a.input.data()), static_cast<const T *>(a.weight.data()),
         a.bias ? static_cast<const T *>(a.bias->data()) : nullptr,
         static_cast<T *>(const_cast<void *>(a.out.data())), static_cast<int>(a.out.size(3)));
+    const auto status = cudaPeekAtLastError();
+    if (status != cudaSuccess)
+      throw std::runtime_error(std::string("Hygon patch convolution launch: ") + cudaGetErrorString(status));
   }
 };
 
@@ -189,6 +197,9 @@ Support qualify(const Context &context, const Contract::Args &args) {
       cudaGetDeviceProperties(&properties, current) != cudaSuccess ||
       properties.maxThreadsPerBlock < 128 || properties.maxGridSize[0] <= 0)
     return Support::No("Hygon convolution requires its owning device");
+  int owner = -1;
+  if (context.stream && (hipStreamGetDevice(context.stream, &owner) != 0 || owner != current))
+    return Support::No("Hygon convolution requires a stream on the owning device");
   const unsigned block = properties.maxThreadsPerBlock >= 256 ? 256 : 128;
   const auto count = args.out.numel();
   if (count > std::numeric_limits<unsigned>::max() ||

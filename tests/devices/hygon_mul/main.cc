@@ -99,8 +99,9 @@ void exercise(const sdk::Registry &registry, Device device) {
       Context live(device);
       live.stream = streams[k].handle;
       plan.run(live, bind(k * 3 * span + 8 + k));
+      // A prepared plan can own scratch. Order rebinding across streams.
+      checked(cudaStreamSynchronize(streams[k].handle));
     }
-    for (auto &s : streams) checked(cudaStreamSynchronize(s.handle));
     std::vector<T> actual(host.size());
     checked(cudaMemcpy(actual.data(), storage, host.size() * sizeof(T), cudaMemcpyDeviceToHost));
     for (std::size_t i = 0; i < actual.size(); ++i) {
