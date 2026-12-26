@@ -17,7 +17,8 @@
 | 合规声明 | 仓库根 `HONOR_CODE.md`、`REFERENCE.md`、`NOTICE.md` | 模板/引用/版本固定 |
 
 ## 2. 子题目录内容（`docs/competition/`）
-- `accuracy_report.md` — 正确性报告（本轮新增）
+- `track1-1-sub2-minicpm.md` — 方案说明（模型事实、热点排序、改动、验证状态）
+- `accuracy_report.md` — 正确性报告
 - `n0_parity.py` / `n0_reference.py` / `README.md` — N0 自检骨架（numpy 自包含）
 - `evidence/` — SSA / dispatcher 产物
 - `SUBMISSION.md` — 本文件
