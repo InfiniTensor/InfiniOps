@@ -122,12 +122,12 @@ __aicore__ inline void compute(GM_ADDR input, GM_ADDR weight, GM_ADDR cosine, GM
   TBuf<QuePosition::VECCALC> work;
   pipe.InitBuffer(read, 1, (2 * N + 4 * D) * sizeof(BF));
   pipe.InitBuffer(write, 1, (N + 2 * D) * sizeof(BF));
-  pipe.InitBuffer(work, (3 * N + 10 * D) * sizeof(float));
+  pipe.InitBuffer(work, (3 * N + 9 * D) * sizeof(float));
   auto a = work.Get<float>(), b = a[N], z = b[N];
   auto gamma = z[N], c = gamma[D], s = c[D], scale = s[D], acc = scale[D];
   auto transpose = acc[D];
   auto index = transpose[D].ReinterpretCast<uint32_t>();
-  auto stat = transpose[2 * D], factor = stat[D], ones = factor[D];
+  auto stat = transpose[2 * D], factor = stat[D];
   const unsigned n = rows * d;
   const uint8_t step = d / 8;
   const BinaryRepeatParams row(1, 1, 0, step, step, 1);
@@ -146,7 +146,6 @@ __aicore__ inline void compute(GM_ADDR input, GM_ADDR weight, GM_ADDR cosine, GM
   raw = read.DeQue<BF>();
   Cast(gamma, raw, RoundMode::CAST_NONE, d);
   read.FreeTensor(raw);
-  Duplicate(ones, 1.f, rows);
   Duplicate(acc, 0.f, d);
   fence();
   if (offset) Adds(gamma, gamma, 1.f, d);
@@ -178,11 +177,14 @@ __aicore__ inline void compute(GM_ADDR input, GM_ADDR weight, GM_ADDR cosine, GM
       fence();
       mean(z, transpose, factor, index, rows, d);
       Adds(factor, factor, eps, rows);
-      fence();
-      Sqrt(factor, factor, rows);
-      fence();
-      Div(stat, ones, factor, rows);
-      fence();
+      // The vector sqrt/div pair on 910B2C differs by up to a few ULPs.
+      // Only the per-head statistics cross to the scalar unit in UB.
+      PipeBarrier<PIPE_ALL>();
+      for (unsigned h = 0; h < rows; ++h) {
+        const float root = sqrt(factor.GetValue(h));
+        stat.SetValue(h, 1.f / root);
+      }
+      PipeBarrier<PIPE_ALL>();
       DataCopy(out[N].ReinterpretCast<float>(), stat, (rows + 7) / 8 * 8);
     }
     Brcb(scale, stat, (rows + 7) / 8, {1, 8});
