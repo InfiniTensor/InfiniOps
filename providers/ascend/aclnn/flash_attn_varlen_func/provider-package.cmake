@@ -45,6 +45,14 @@ infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_VARLEN_PINNED_OPS}/src" 
 
 option(INFINIOPS_ASCEND_VARLEN_TRAINING "Enable qualification-only CANN91 packed training attention" OFF)
 option(INFINIOPS_ASCEND_VARLEN_D72 "Enable single-sequence BF16 D72 FlashAttention on CANN91" OFF)
+option(INFINIOPS_ASCEND_VARLEN_D72_PIPELINE "Overlap single-sequence prefix validation with BSND setup" OFF)
+if(INFINIOPS_ASCEND_VARLEN_D72_PIPELINE)
+  if(NOT INFINIOPS_ASCEND_VARLEN_D72)
+    message(FATAL_ERROR "D72 pipelining requires the D72 provider")
+  endif()
+  set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/training.cc"
+    APPEND PROPERTY COMPILE_DEFINITIONS INFINIOPS_ASCEND_VARLEN_D72_PIPELINE=1)
+endif()
 if(INFINIOPS_ASCEND_VARLEN_D72)
   if(NOT INFINIOPS_ASCEND_VARLEN_TRAINING)
     message(FATAL_ERROR "D72 requires the CANN91 packed training attention package")
