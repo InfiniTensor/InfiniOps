@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendHalfRowsCopy LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(ascend_half_rows_copy main.cc)
+target_link_libraries(ascend_half_rows_copy PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
