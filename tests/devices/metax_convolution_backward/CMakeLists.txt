@@ -9,3 +9,8 @@ infiniops_attach_provider(TARGET metax_conv_backward
   ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../providers/metax/maca/convolution_backward")
 enable_testing()
 add_test(NAME metax_convolution_backward COMMAND metax_conv_backward)
+add_executable(metax_spatial_backward spatial.cc)
+target_link_libraries(metax_spatial_backward PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_spatial_backward
+  ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../providers/metax/maca/convolution_backward")
+add_test(NAME metax_spatial_backward COMMAND metax_spatial_backward)
