@@ -80,9 +80,32 @@ bool pitched(const Contract::Args &args, const Contract::Attrs &attrs) {
   return true;
 }
 
+#ifdef INFINIOPS_CAMBRICON_CAT_HEADS
+extern "C" void cam_cat_heads(cnrtQueue_t, const char*, const char*, char*, int, int);
+
+// A dense left half and the first half of a transposed [1,T,H,256]
+// projection. The contract already checked the common extents and spans.
+// Only these views bypass the generic 4096-transfer budget: they need one
+// launch regardless of T. A singleton batch has no pitch requirement.
+bool head_pair(const Contract::Args& args, const Contract::Attrs& attrs) {
+  const auto& y = args.out;
+  if (y.ndim() != 4 || args.inputs.size() != 2 || (attrs.dim != 3 && attrs.dim != -1) ||
+      y.dtype() != DataType::kBFloat16 || y.size(0) != 1 || y.size(3) != 256 ||
+      (y.size(1) != 4 && y.size(1) != 8) || y.size(2) < 256 || y.size(2) > 1024 ||
+      !y.IsContiguous()) return false;
+  const auto& a = args.inputs[0];
+  const auto& b = args.inputs[1];
+  return a.size(3) == 128 && a.IsContiguous() && b.stride(3) == 1 &&
+         b.stride(1) == 256 && b.stride(2) == int(y.size(1)) * 256;
+}
+#endif
+
 Support supports(const Context& context, const Contract::Args& args, const Contract::Attrs& attrs) {
   if (context.device.type() != device)
     return Support::No("Cambricon Cat requires a Cambricon device");
+#ifdef INFINIOPS_CAMBRICON_CAT_HEADS
+  if (head_pair(args, attrs)) return movement::transfer::supports(context);
+#endif
   if (pitched(args, attrs)) return movement::transfer::supports(context);
   return movement::contiguous_cat::supports(context, args, attrs);
 }
@@ -104,6 +127,9 @@ bool view_rows(const Contract::Args& args, const Contract::Attrs& attrs) {
 }
 
 class Plan final : public sdk::Implementation<Contract> {
+#ifdef INFINIOPS_CAMBRICON_CAT_HEADS
+  bool head_pair_ = false;
+#endif
   bool view_rows_ = false;
   std::vector<std::size_t> pitches_;
   std::optional<movement::contiguous_cat::Layout> strided_;
@@ -168,6 +194,10 @@ class Plan final : public sdk::Implementation<Contract> {
 #ifdef INFINIOPS_CAMBRICON_CAT_ROWS8
     if (prepare_rows8(args, attrs)) return;
 #endif
+#ifdef INFINIOPS_CAMBRICON_CAT_HEADS
+    head_pair_ = head_pair(args, attrs);
+    if (head_pair_) return;
+#endif
     if (!pitched(args, attrs)) {
       view_rows_ = view_rows(args, attrs);
       if (!view_rows_) strided_.emplace(args, attrs);
@@ -186,6 +216,17 @@ class Plan final : public sdk::Implementation<Contract> {
 #ifdef INFINIOPS_CAMBRICON_CAT_ROWS8
     if (!batches_.empty())
       return copy_rows8(static_cast<cnrtQueue_t>(context.stream), args, output);
+#endif
+#ifdef INFINIOPS_CAMBRICON_CAT_HEADS
+    if (head_pair_) {
+      cam_cat_heads(static_cast<cnrtQueue_t>(context.stream),
+                    static_cast<const char*>(args.inputs[0].data()),
+                    static_cast<const char*>(args.inputs[1].data()), output,
+                    int(args.out.size(1)), int(args.out.size(2)));
+      if (cnrtGetLastError() != cnrtSuccess)
+        throw std::runtime_error("Cambricon Cat head pair launch failed");
+      return;
+    }
 #endif
     const auto rank = static_cast<int64_t>(args.out.ndim());
     const auto axis = attrs.dim < 0 ? attrs.dim + rank : attrs.dim;

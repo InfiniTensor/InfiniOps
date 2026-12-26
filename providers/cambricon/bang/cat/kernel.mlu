@@ -112,3 +112,38 @@ extern "C" void cam_cat_rows8(cnrtQueue_t queue, char* output, const RowBatch& b
   copy_rows8<<<grid, cnrtFuncTypeUnion1, queue>>>(output, batch);
 }
 #endif
+
+#ifdef INFINIOPS_CAMBRICON_CAT_HEADS
+namespace {
+// Each task owns consecutive tokens of one head. Both 2D transfers write
+// alternating halves in NRAM, so the store is contiguous even across tokens.
+__mlu_global__ void join_heads(const char* left, const char* right, char* out,
+                               int heads, int tokens) {
+  if (__is_mpu()) return;
+  constexpr int half_bytes = 256;
+  constexpr int row_bytes = 2 * half_bytes;
+  constexpr int tile = 128;
+  __nram__ char data[tile * row_bytes];
+  const int head = taskId % heads;
+  const int lane = taskId / heads;
+  const int lanes = taskDim / heads;
+  const int end = (lane + 1) * tokens / lanes;
+  for (int t = lane * tokens / lanes; t < end; t += tile) {
+    const int count = end - t < tile ? end - t : tile;
+    const int row = head * tokens + t;
+    __memcpy_async(data, left + row * half_bytes, half_bytes, GDRAM2NRAM,
+                   row_bytes, half_bytes, count - 1);
+    __memcpy_async(data + half_bytes, right + (t * heads + head) * row_bytes,
+                   half_bytes, GDRAM2NRAM, row_bytes, heads * row_bytes, count - 1);
+    __sync();
+    __memcpy(out + row * row_bytes, data, count * row_bytes, NRAM2GDRAM);
+  }
+}
+}  // namespace
+
+extern "C" void cam_cat_heads(cnrtQueue_t queue, const char* left, const char* right,
+                              char* out, int heads, int tokens) {
+  cnrtDim3_t grid = {4, 8, 1};
+  join_heads<<<grid, cnrtFuncTypeUnion1, queue>>>(left, right, out, heads, tokens);
+}
+#endif
