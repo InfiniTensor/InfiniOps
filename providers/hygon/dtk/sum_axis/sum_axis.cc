@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/sum.h>
 #include <cuda_runtime.h>
 #include <cuda_bf16.h>
+#include "text_rows.cuh"
 #include <climits>
 #include <algorithm>
 #include <cstdint>
@@ -166,10 +167,12 @@ class Plan final:public sdk::Implementation<Contract> {
     std::size_t reduction=0,inner=0;
     if(!geometry(a,attrs,reduction,inner))throw std::invalid_argument("Hygon Sum invalid geometry");
     auto stream = static_cast<cudaStream_t>(c.stream);
-    if (a.input.dtype() == DataType::kFloat32)
-      launch_sum<float>(a, count, reduction, inner, stream);
-    else
+    if (a.input.dtype() == DataType::kFloat32) {
+      if (!hygon::launch_text_rows(a, count, reduction, inner, stream))
+        launch_sum<float>(a, count, reduction, inner, stream);
+    } else {
       launch_sum<__nv_bfloat16>(a, count, reduction, inner, stream);
+    }
     const auto status=cudaPeekAtLastError();
     if(status!=cudaSuccess)throw std::runtime_error(cudaGetErrorString(status));
   }
