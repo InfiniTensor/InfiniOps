@@ -84,6 +84,8 @@ void exercise() {
   Stream stream;
   ctx.stream = stream.handle;
   Example first(9), second(23);
+  // Both examples upload on the default stream before the nonblocking run.
+  checked(cudaStreamSynchronize(nullptr));
   const auto args = first.args(device);
   const auto &registry = sdk::global_registry();
   require(!registry.can_prepare<Op>(ctx, args, {true}), "accepted BF16 FullFp32");

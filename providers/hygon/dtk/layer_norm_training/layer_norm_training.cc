@@ -262,6 +262,56 @@ __global__ void ordered_params(const BF *dy, const BF *x, const float *mean, con
   if (active) (group == 0 ? dw : db)[col] = round_bf16(total);
 }
 
+constexpr int param_columns = 16, param_threads = 512, param_rows = 4096;
+
+// Both parameter gradients, complete tiles only. Fetch the next tile
+// before consuming this one. Each chain still adds in ascending row
+// order, with the full FP32 product rounded by the shared-memory store.
+__global__ void __launch_bounds__(param_threads)
+prefetched_params(const BF *dy, const BF *x, const float *mean, const float *rstd, BF *dw, BF *db) {
+  constexpr int stride = param_threads / param_columns, items = tile_rows / stride;
+  static_assert(tile_rows % stride == 0 && param_rows % tile_rows == 0);
+  // A consumer reads four consecutive rows of its column together.
+  constexpr int pack = 4;
+  static_assert(tile_rows % pack == 0);
+  __shared__ __align__(16) float terms[2][tile_rows / pack][param_columns][pack];
+  const int lane = threadIdx.x % param_columns, group = threadIdx.x / param_columns;
+  const int col = blockIdx.x * param_columns + lane;
+  BF grads[items], inputs[items];
+  float averages[items], inverses[items];
+  auto load = [&](int start) {
+#pragma unroll
+    for (int j = 0; j < items; ++j) {
+      const int row = start + group + j * stride, index = row * 1152 + col;
+      grads[j] = dy[index];
+      inputs[j] = x[index];
+      averages[j] = mean[row];
+      inverses[j] = rstd[row];
+    }
+  };
+
+  float total = 0;
+  load(0);
+#pragma unroll 1
+  for (int start = 0; start < param_rows; start += tile_rows) {
+#pragma unroll
+    for (int j = 0; j < items; ++j) {
+      const int i = group + j * stride;
+      const float g = static_cast<float>(grads[j]);
+      terms[0][i / pack][lane][i % pack] = g * (static_cast<float>(inputs[j]) - averages[j]) * inverses[j];
+      terms[1][i / pack][lane][i % pack] = g;
+    }
+    __syncthreads();
+    if (start + tile_rows < param_rows) load(start + tile_rows);
+    if (group < 2) {
+#pragma unroll 32
+      for (int i = 0; i < tile_rows; ++i) total += terms[group][i / pack][lane][i % pack];
+    }
+    __syncthreads();
+  }
+  if (group < 2) (group == 0 ? dw : db)[col] = round_bf16(total);
+}
+
 // Keep one accumulator per column across tiles. Staging each complete
 // product also preserves the DTK baseline rounding before the addition.
 template <class T>
@@ -342,6 +392,15 @@ public:
                 ln::read<T>(a.grad_out), ln::read<T>(a.input), ln::optional_read<T>(a.weight),
                 ln::read<float>(a.mean), ln::read<float>(a.rstd), ln::write<T>(*a.grad_input), a.input.size(-1));
             Backend::check_launch();
+          }
+          if constexpr (Width == 1152) {
+            if (rows == param_rows && a.grad_weight && a.grad_bias) {
+              prefetched_params<<<Width / param_columns, param_threads, 0, stream>>>(
+                  ln::read<T>(a.grad_out), ln::read<T>(a.input), ln::read<float>(a.mean), ln::read<float>(a.rstd),
+                  ln::write<T>(*a.grad_weight), ln::write<T>(*a.grad_bias));
+              Backend::check_launch();
+              return;
+            }
           }
           if (a.grad_weight || a.grad_bias) {
             ordered_params<Width><<<Width / columns, tile_threads, 0, stream>>>(

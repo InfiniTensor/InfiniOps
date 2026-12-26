@@ -39,9 +39,21 @@ __device__ inline float exact_derivative(float x) {
          x * expf(-0.5f * x * x) * inv_sqrt_2pi;
 }
 
+// Match the shared kernel's FP32 order, including saturated finite x
+// whose square overflows. Non-finite x still follows the ordinary formula.
+__device__ inline float tanh_derivative(float x) {
+  constexpr float sqrt_2_over_pi = 0.7978845608028654f;
+  constexpr float k = 0.044715f;
+  const float x2 = x * x;
+  const float t = tanhf(sqrt_2_over_pi * (x + k * x * x2));
+  if (isfinite(x) && isinf(x2)) return 0.5f * (1.0f + t);
+  return 0.5f * (1.0f + t) +
+         0.5f * x * (1.0f - t * t) * sqrt_2_over_pi * (1.0f + 3.0f * k * x2);
+}
+
 // Magnitudes no larger than 2^-26 round to the same FP32 derivative
-// (0.5). For finite magnitudes >= 16, erf saturates and exp rounds to
-// zero. Keep the full encoding of every infinity and NaN, including sign.
+// (0.5). For finite magnitudes >= 16, erf and tanh saturate,
+// and the second term vanishes. Keep all infinity and NaN encodings.
 __device__ inline unsigned table_key(unsigned bits) {
   const unsigned magnitude = bits & 0x7fff;
   const unsigned bounded = min(max(magnitude, tiny), saturated) - tiny;
@@ -49,8 +61,9 @@ __device__ inline unsigned table_key(unsigned bits) {
   return (bits >> 15) * per_sign + slot;
 }
 
-// The contract gives us a disjoint output. Its first four rows hold
+// The contract gives us a disjoint output. Its first prefix elements hold
 // temporary FP32 derivatives until the final launch on this stream.
+template <bool approximate>
 __global__ void tabulate(BF16 *output) {
   const unsigned index = blockIdx.x * blockDim.x + threadIdx.x;
   const unsigned slot = index % per_sign;
@@ -58,20 +71,21 @@ __global__ void tabulate(BF16 *output) {
       ((index / per_sign) << 15) | (slot >= special ? infinity + (slot - special) : tiny + slot));
   BF16 value;
   __builtin_memcpy(&value, &bits, sizeof(bits));
-  const float derivative = exact_derivative(float(value));
+  const float derivative = approximate ? tanh_derivative(float(value)) : exact_derivative(float(value));
   __builtin_memcpy(output + 2 * index, &derivative, sizeof(float));
 }
 
+template <unsigned width>
 __global__ void apply_table(const BF16 *grad, const BF16 *input,
                             const BF16 *__restrict__ table, BF16 *__restrict__ output) {
-  const unsigned index = (blockIdx.x * blockDim.x + threadIdx.x) * lanes;
-  constexpr unsigned bytes = lanes * sizeof(BF16);
-  alignas(bytes) std::uint16_t keys[lanes];
-  alignas(bytes) BF16 gradients[lanes];
+  const unsigned index = (blockIdx.x * blockDim.x + threadIdx.x) * width;
+  constexpr unsigned bytes = width * sizeof(BF16);
+  alignas(bytes) std::uint16_t keys[width];
+  alignas(bytes) BF16 gradients[width];
   __builtin_memcpy(keys, __builtin_assume_aligned(input + index, bytes), bytes);
   __builtin_memcpy(gradients, __builtin_assume_aligned(grad + index, bytes), bytes);
 #pragma unroll
-  for (unsigned i = 0; i < lanes; ++i) {
+  for (unsigned i = 0; i < width; ++i) {
     float derivative;
     const auto *entry = table + 2 * table_key(keys[i]);
     __builtin_memcpy(&derivative, __builtin_assume_aligned(entry, sizeof(float)), sizeof(float));
@@ -106,8 +120,26 @@ void launch_packed(const Context &ctx, const Contract::Args &a, unsigned grid, b
   const auto addresses = reinterpret_cast<std::uintptr_t>(input) |
                          reinterpret_cast<std::uintptr_t>(grad) |
                          reinterpret_cast<std::uintptr_t>(output);
-  // Test live pointers on every launch. Keep the shared tanh derivative,
-  // including its handling of finite inputs whose square overflows.
+  // Recheck the actual bindings after every prepared-plan rebind.
+  if constexpr (std::is_same_v<T, BF16>) {
+    constexpr unsigned width = 8;
+    constexpr unsigned count = 4096 * 4304;
+    static_assert((count - prefix) % (threads * width) == 0);
+    if (approximate && n == count && a.input.ndim() == 3 &&
+        a.input.size(1) == 4096 && a.input.size(2) == 4304 &&
+        addresses % (sizeof(T) * width) == 0) {
+      const auto stream = static_cast<PackedBackend::Stream>(ctx.stream);
+      tabulate<true><<<encodings / threads, threads, 0, stream>>>(output);
+      PackedBackend::check_launch();
+      constexpr unsigned blocks = (count - prefix) / (threads * width);
+      apply_table<width><<<blocks, threads, 0, stream>>>(
+          grad + prefix, input + prefix, output, output + prefix);
+      PackedBackend::check_launch();
+      gelu_backward_kernel<<<prefix / threads, threads, 0, stream>>>(
+          grad, input, output, prefix, true);
+      return;
+    }
+  }
   if (approximate || n < min_elements || n > std::numeric_limits<unsigned>::max() ||
       n % lanes || addresses % (sizeof(T) * lanes)) {
     launch<T, hygon_training::Backend>(ctx, a, grid, approximate);
@@ -118,12 +150,12 @@ void launch_packed(const Context &ctx, const Contract::Args &a, unsigned grid, b
   if constexpr (std::is_same_v<T, BF16>) {
     // Each row covers four complete blocks, including row 1025.
     if (a.input.ndim() == 3 && a.input.size(1) == 1025 && a.input.size(2) == 4096) {
-      tabulate<<<encodings / threads, threads, 0, stream>>>(output);
+      tabulate<false><<<encodings / threads, threads, 0, stream>>>(output);
       PackedBackend::check_launch();
       constexpr unsigned first_blocks = prefix / (threads * lanes);
       constexpr unsigned lookup_threads = 128;
       const auto lookup_blocks = static_cast<unsigned>((n - prefix) / (lookup_threads * lanes));
-      apply_table<<<lookup_blocks, lookup_threads, 0, stream>>>(
+      apply_table<lanes><<<lookup_blocks, lookup_threads, 0, stream>>>(
           grad + prefix, input + prefix, output, output + prefix);
       PackedBackend::check_launch();
       dense_gelu_backward<T><<<first_blocks, threads, 0, stream>>>(grad, input, output, prefix);

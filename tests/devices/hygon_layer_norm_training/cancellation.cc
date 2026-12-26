@@ -52,6 +52,8 @@ void check_case(Context &ctx, unsigned width, int mask, unsigned rows = 128) {
   }
   Buffer input(pack(x)), grad(pack(dy)), mean(Values(rows, 0.f)), inv(Values(rows, 1.f));
   Buffer dx(Values(size / 2, -1)), dw(Values(width / 2, -1)), db(Values(width / 2, -1));
+  // Buffer uploads on the default stream. The execution stream is nonblocking.
+  checked(cudaStreamSynchronize(nullptr));
   const auto dev = ctx.device;
   const auto t = DataType::kBFloat16;
   B::Args args{Tensor(grad.data.get(), {rows, width}, t, dev),
@@ -90,6 +92,40 @@ void check_case(Context &ctx, unsigned width, int mask, unsigned rows = 128) {
   }
   std::cout << "PASS BF16 width=" << width << " rows=" << rows << " mask=" << mask << std::endl;
 }
+
+// Keep the product rounded before the FP32 addition, including at a
+// tile boundary. An FMA in the second term would leave 2^-30 in dW.
+void check_product_rounding(Context &ctx) {
+  constexpr unsigned rows = 4096, width = 1152;
+  Values dy(rows * width), inv(rows, 1.f);
+  for (unsigned j = 0; j < width; ++j) {
+    dy[127 * width + j] = -1.f;
+    dy[128 * width + j] = 1.f + 0x1p-7f;
+  }
+  inv[127] = 1.f + 0x1p-7f + 0x1p-23f;
+  inv[128] = 1.f + 0x1p-23f;
+  Buffer input(pack(Values(rows * width, 1.f))), grad(pack(dy)), mean(Values(rows, 0.f)), rstd(inv);
+  Buffer dw(Values(width / 2, -1.f)), db(Values(width / 2, -1.f));
+  // Buffer uploads on the default stream. The execution stream is nonblocking.
+  checked(cudaStreamSynchronize(nullptr));
+  const auto dev = ctx.device;
+  const auto t = DataType::kBFloat16;
+  B::Args args{Tensor(grad.data.get(), {1, rows, width}, t, dev),
+               Tensor(input.data.get(), {1, rows, width}, t, dev),
+               Tensor(mean.data.get(), {1, rows, 1}, DataType::kFloat32, dev),
+               Tensor(rstd.data.get(), {1, rows, 1}, DataType::kFloat32, dev),
+               std::nullopt, std::nullopt, Tensor(dw.data.get(), {width}, t, dev),
+               Tensor(db.data.get(), {width}, t, dev)};
+  auto plan = sdk::global_registry().prepare<B>(ctx, args, {false, true, true});
+  plan.run(ctx, args);
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  const auto weight = dw.read(), bias = db.read();
+  for (unsigned j = 0; j < width; ++j) {
+    require(get(weight, j) == 0.f, "grad_weight product was not rounded");
+    require(get(bias, j) == 0x1p-7f, "grad_bias lost boundary residual");
+  }
+  std::cout << "PASS BF16 product rounding across rows 127/128" << std::endl;
+}
 } // namespace
 
 int main() {
@@ -102,6 +138,8 @@ int main() {
   ctx.stream = stream.handle;
   for (int width : {1024, 1152})
     for (int mask : {4, 2, 6, 7}) check_case(ctx, width, mask);
+  check_case(ctx, 1152, 7, 4096);
+  check_product_rounding(ctx);
   check_case(ctx, 1024, 1);
   check_case(ctx, 1024, 1, 1025);
   check_case(ctx, 1152, 1, 1025);

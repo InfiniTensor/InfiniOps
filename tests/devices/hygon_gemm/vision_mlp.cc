@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <random>
 #include <string>
 
 namespace {
@@ -92,6 +93,7 @@ void exercise(Device device, Shape shape, Matrix &x, Matrix &w, Matrix &y) {
     }
     x.upload();
     w.upload();
+    checked(cudaStreamSynchronize(nullptr));
     plan.run(ctx, args);
     checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
     x.verify("input changed");
@@ -99,6 +101,52 @@ void exercise(Device device, Shape shape, Matrix &x, Matrix &w, Matrix &y) {
     y.verify("wrong output or guard after vision shape switch");
   }
   std::cout << m << "x" << n << "x" << k << " passed\n";
+}
+
+// Compare mixed-exponent products with the original independent 64-row
+// submissions. Signed selectors alone cannot detect a different K reduction.
+void check_up_order(Device device, Matrix &x, Matrix &w, Matrix &y) {
+  constexpr std::size_t m = 4096, n = 4304, k = 1152, tile = 64;
+  std::mt19937 gen(143);
+  for (auto *matrix : {&x, &w}) {
+    const auto count = matrix == &x ? m * k : n * k;
+    std::fill(matrix->host.begin(), matrix->host.end(), poison);
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto bits = gen();
+      matrix->host[guard + i] = Word((bits & 0x8000) | (0x3800 + (bits >> 16) % 3072));
+    }
+    matrix->upload();
+  }
+  auto *input = x.data() + guard;
+  const auto bind = [&](std::size_t first, std::size_t rows) {
+    return Gemm::Args{Tensor(input + first * k, {rows, k}, bf, device),
+                      Tensor(w.data() + guard, {k, n}, bf, device, {1, k}),
+                      Tensor(y.data() + guard + first * n, {rows, n}, bf, device)};
+  };
+  Context ctx(device);
+  const auto &registry = sdk::global_registry();
+  Gemm::Attrs attrs{};
+  auto block = registry.prepare<Gemm>(ctx, bind(0, tile), attrs);
+  auto full = registry.prepare<Gemm>(ctx, bind(0, m), attrs);
+  // Rebind the prepared plan to shared and partially overlapping reads.
+  for (auto *base : {x.data() + guard, w.data() + guard, w.data() + guard + 8}) {
+    input = base;
+    std::fill(y.host.begin(), y.host.end(), poison);
+    y.upload();
+    for (std::size_t i = 0; i < m; i += tile)
+      block.run(ctx, bind(i, tile));
+    checked(cudaStreamSynchronize(nullptr));
+    checked(cudaMemcpy(y.host.data() + guard, y.data() + guard, m * n * sizeof(Word),
+                       cudaMemcpyDeviceToHost));
+    y.verify("reference overwrote guard");
+    checked(cudaMemset(y.data() + guard, 0xff, m * n * sizeof(Word)));
+    full.run(ctx, bind(0, m));
+    checked(cudaStreamSynchronize(nullptr));
+    x.verify("up input changed");
+    w.verify("up weight changed");
+    y.verify("up projection differs from 64-row reduction or overwrote guard");
+  }
+  std::cout << "up mixed-exponent order passed\n";
 }
 } // namespace
 
@@ -112,6 +160,9 @@ int main(int argc, char **argv) try {
                   Shape{1152, 4304, 4096, true, false}, Shape{4304, 1152, 4096, true, false},
                   Shape{4095, 1152, 4304, false, true}, Shape{4096, 1152, 4304, false, true}})
     exercise(device, s, x, w, y);
+  for (std::size_t rows : {4096, 4095, 4096})
+    exercise(device, {rows, 4304, 1152, false, true}, x, w, y);
+  check_up_order(device, x, w, y);
   return 0;
 } catch (const std::exception &error) {
   std::cerr << error.what() << '\n';

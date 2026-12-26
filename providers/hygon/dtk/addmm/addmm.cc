@@ -157,6 +157,13 @@ class AddmmPlan final : public sdk::Implementation<Contract> {
   int owner_;
 };
 
+} // namespace
+
+#ifdef INFINIOPS_ADDMM_GFX936
+#include "vision.cuh"
+#endif
+
+namespace {
 struct hygon_dtk_addmm final {
   static void publish(sdk::Registry &registry);
 };
@@ -166,6 +173,13 @@ void hygon_dtk_addmm::publish(sdk::Registry &registry) {
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
         return std::make_unique<AddmmPlan>(context, args, attrs);
       }, device});
+#ifdef INFINIOPS_ADDMM_GFX936
+  registry.add_domain<Contract>({"hygon.dtk.addmm.vision.bf16", Contract::hash,
+      VisionProjection::supports,
+      [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+        return std::make_unique<VisionProjection>();
+      }, device});
+#endif
   registry.set_default<Contract>(device, "hygon.dtk.addmm.gemm_add.f32");
 }
 } // namespace

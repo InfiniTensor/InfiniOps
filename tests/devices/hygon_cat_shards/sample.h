@@ -26,6 +26,8 @@ struct Storage {
   }
   void upload() const {
     checked(cudaMemcpy(device.get(), bytes.data(), bytes.size(), cudaMemcpyHostToDevice));
+    // Finish staging before changing the host oracle or using a nonblocking stream.
+    checked(cudaStreamSynchronize(nullptr));
   }
   void verify() const {
     auto actual = std::vector<std::uint8_t>(bytes.size());

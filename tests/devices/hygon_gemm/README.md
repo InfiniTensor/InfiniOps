@@ -103,3 +103,8 @@ run `hygon_gemm_vision_mlp ORDINAL`. The test reuses storage across the
 each plan on a second stream at a one-element offset and returns to the
 default stream. Signed selectors and infinities give an exact full-output
 oracle independent of the BLAS reduction order.
+The up projection also exercises the compact transposed weight view at
+4096 and 4095 rows. On gfx936 with DTK 26.04 the mixed-exponent case checks
+every BF16 output bit against 64-row submissions to catch changes in the
+reduction order that single nonzero selectors cannot expose.
+The same plans are rebound to identical and overlapping input ranges.
