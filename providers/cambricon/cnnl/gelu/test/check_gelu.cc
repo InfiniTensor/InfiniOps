@@ -83,6 +83,108 @@ struct Stats {
   }
 };
 
+template <typename F> void reject(F f) {
+  try {
+    f();
+  } catch (const std::invalid_argument &) {
+    return;
+  }
+  throw std::runtime_error("invalid binding accepted");
+}
+
+void bindings(bool approx, bool automatic, bool standalone) {
+  const auto &reg = sdk::global_registry();
+  Queue q;
+  Context ctx(dev);
+  ctx.stream = q.value;
+  constexpr std::size_t rows = 32, cols = 128, stride = cols + 3, n = rows * cols;
+  std::vector<Word> values(rows * stride, rounded(-3.f)), guard(rows * stride, 0x4351);
+  Buffer src(values.size() * 2), dst(src.bytes);
+  src.put(values);
+  dst.put(guard);
+  Tensor x(src.data, {rows, cols}, bf, dev), y(dst.data, {rows, cols}, bf, dev);
+  Tensor shifted(static_cast<Word *>(src.data) + 1, {rows, cols}, bf, dev);
+  Tensor padded(src.data, {rows, cols}, bf, dev, {stride, 1});
+  Tensor padded_out(dst.data, {rows, cols}, bf, dev, {stride, 1});
+  Tensor overlap(dst.data, {rows, cols}, bf, dev, {1, 1});
+  Tensor half(src.data, {rows, cols}, DataType::kFloat16, dev);
+  Tensor half_out(dst.data, {rows, cols}, DataType::kFloat16, dev);
+  Tensor huge(nullptr, {std::size_t(1) << 30}, bf, dev);
+  Context missing(dev);
+  require(!reg.can_prepare<G>(ctx, {x, x}, {approx}, cnnl) &&
+          !reg.can_prepare<G>(ctx, {x, shifted}, {approx}, cnnl) &&
+          !reg.can_prepare<G>(ctx, {padded, y}, {approx}, cnnl) &&
+          !reg.can_prepare<G>(ctx, {x, padded_out}, {approx}, cnnl) &&
+          !reg.can_prepare<G>(ctx, {x, overlap}, {approx}, cnnl) &&
+          !reg.can_prepare<G>(ctx, {half, half_out}, {approx}, cnnl) &&
+          !reg.can_prepare<G>(ctx, {huge, huge}, {approx}, cnnl) &&
+          !reg.can_prepare<G>(missing, {x, y}, {approx}, cnnl), "qualification");
+  Tensor empty(src.data, {3, 0}, bf, dev), empty_out(dst.data, {3, 0}, bf, dev);
+  auto noop = reg.prepare<G>(ctx, {empty, empty_out}, {approx}, cnnl);
+  require(!noop.workspace_size_in_bytes(), "empty workspace");
+  noop.run(ctx, {empty, empty_out});
+  auto p = reg.prepare<G>(ctx, {x, y}, {approx}, cnnl);
+  reject([&] { p.run(ctx, {x, shifted}); });
+  reject([&] { p.run(ctx, {padded, y}); });
+  reject([&] { p.run(missing, {x, y}); });
+  reject([&] { p.run(ctx, {x, y}, {!approx}); });
+  const auto bytes = p.workspace_size_in_bytes();
+  require(bytes == (approx ? 0 : n * 8), "workspace size");
+  Buffer scratch(bytes + 256);
+  if (bytes) {
+    reject([&] { p.run(ctx, {x, y}); });
+    auto bad = ctx;
+    bad.workspace = scratch.data;
+    bad.workspace_size_in_bytes = bytes - 1;
+    reject([&] { p.run(bad, {x, y}); });
+    bad.workspace_size_in_bytes = bytes;
+    for (void *ptr : {src.data, dst.data, static_cast<void *>(static_cast<char *>(scratch.data) + 2)}) {
+      bad.workspace = ptr;
+      reject([&] { p.run(bad, {x, y}); });
+    }
+  }
+  check(cnrtQueueSync(q.value));
+  require(dst.get<Word>() == guard && src.get<Word>() == values, "negative case wrote output");
+  bool leased = false;
+  ctx.acquire_workspace = [&](std::size_t size) {
+    require(size == bytes && !leased, "bad lease request");
+    leased = true;
+    return WorkspaceLease{std::shared_ptr<void>(scratch.data, [](void *) {}), size};
+  };
+  p.call(ctx, {x, y});
+  check(cnrtQueueSync(q.value));
+  require(leased == (bytes != 0), "incorrect scratch lease");
+  const Word expected = rounded(static_cast<float>(reference(-3., approx)));
+  auto dense = dst.get<Word>();
+  for (std::size_t i = 0; i < dense.size(); ++i)
+    require(dense[i] == (i < n ? expected : guard[i]), "explicit result or canary");
+  std::cout << "tanh=" << approx << " unsupported layout/dtype/alias/bounds/queue, empty, "
+            << "negative rebind, workspace, explicit call PASS\n";
+
+  if (standalone) {
+    require(!reg.can_prepare<G>(ctx, {x, y}, {approx}), "variant became implicit primary");
+    std::cout << "standalone explicit only PASS\n";
+    return;
+  }
+  for (auto use : {sdk::Use::Immediate, sdk::Use::Cached, sdk::Use::Retained}) {
+    auto selected = reg.prepare_for<G>(ctx, {x, y}, {approx}, use);
+    require(selected.provider_id() == (automatic ? cnnl : bang).provider_id, "routing mode");
+  }
+  Tensor tiny(src.data, {4095}, bf, dev), small_out(dst.data, {4095}, bf, dev);
+  auto small = reg.prepare<G>(ctx, {tiny, small_out}, {approx});
+  auto fallback = reg.prepare<G>(ctx, {padded, padded_out}, {approx});
+  require(small.provider_id() == bang.provider_id && fallback.provider_id() == bang.provider_id,
+          "fallback ID");
+  dst.put(guard);
+  fallback.run(ctx, {padded, padded_out});
+  check(cnrtQueueSync(q.value));
+  auto result = dst.get<Word>();
+  for (std::size_t i = 0; i < result.size(); ++i)
+    require(result[i] == (i % stride < cols ? expected : guard[i]), "strided fallback or padding");
+  std::cout << "auto=" << automatic << " immediate/cached/retained PASS small and pitched fallback="
+            << fallback.provider_id() << " PASS\n";
+}
+
 void domain(bool approx) {
   const auto &reg = sdk::global_registry();
   Queue q;
@@ -129,7 +231,9 @@ void domain(bool approx) {
   direct.print("cnnl vs old");
   prior.print("old vs cnnl");
   promoted.print("promoted vs old");
-  require(!direct.wrong && !direct.nonfinite && !diff, "BF16 domain mismatch");
+  require(!direct.wrong && !direct.nonfinite && !diff && !prior.wrong && !prior.nonfinite,
+          "BF16 domain mismatch");
+
 }
 void shape(std::size_t rows, std::size_t cols, bool approx, bool batched, bool automatic) {
   const auto &reg = sdk::global_registry();
@@ -160,6 +264,7 @@ void shape(std::size_t rows, std::size_t cols, bool approx, bool batched, bool a
   input.put(data);
   out.put(guard);
   baseline.put(guard);
+  std::cout << "first queue=" << ctx.stream << '\n';
   plan.run(ctx, {x, y});
   original.run(ctx, {x, z});
   check(cnrtQueueSync(first.value));
@@ -187,6 +292,7 @@ void shape(std::size_t rows, std::size_t cols, bool approx, bool batched, bool a
   auto x2 = view(baseline, 0), y2 = view(input, 0);
   require(!plan.run_if_supported(ctx, {x2, x2}, {approx}) &&
           !plan.run_if_supported(ctx, {x2, y2}, {!approx}), "accepted alias or changed mode");
+  std::cout << "second queue=" << ctx.stream << '\n';
   plan.run(ctx, {x2, y2});
   check(cnrtQueueSync(second.value));
   auto rebound = input.get<Word>();
@@ -220,8 +326,17 @@ void shape(std::size_t rows, std::size_t cols, bool approx, bool batched, bool a
 int main(int argc, char **argv) try {
   std::cout << std::unitbuf;
   identify();
-  const bool automatic = argc == 2 && std::string(argv[1]) == "--auto";
+  const std::string mode = argc == 2 ? argv[1] : "";
+  require(argc <= 2 && (mode.empty() || mode == "--auto" || mode == "--standalone" ||
+                        mode == "--trace"), "invalid test mode");
+  const bool automatic = mode == "--auto" || mode == "--trace";
   for (bool approx : {false, true}) {
+    bindings(approx, automatic, mode == "--standalone");
+    if (mode == "--standalone") continue;
+    if (mode == "--trace") {
+      shape(4096, 4304, approx, false, automatic);
+      continue;
+    }
     domain(approx);
     shape(4096, 4304, approx, true, automatic);
     shape(4096, 4304, approx, false, automatic);

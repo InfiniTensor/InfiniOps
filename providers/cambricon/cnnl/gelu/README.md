@@ -67,3 +67,15 @@ Omit `--auto` for the explicit variant build. The test compares both modes with
 independent FP64 references, the original BANG default and rounded CNNL FP32.
 The BF16 acceptance bound is `2e-6 + 0.004 * abs(reference)`. It also rebinds
 both addresses and streams. Timings are synchronized host microbenchmarks.
+
+With just this package installed use `check_gelu --standalone` to verify that
+only an explicit ID can select the variant. The combined SDK additionally
+tests the old default on padded rows, the automatic size boundary, fixed
+selection, preparation lifetimes, alias rejection and workspace leases.
+
+For a separate Linux diagnostic build set `-DTRACE_CNNL_GELU=ON` on the test
+CMake command and run `check_gelu --trace` with the AUTO-enabled SDK. The
+test executable intercepts its own forward call, inspects the bound CNNL
+descriptor and queue and submits once to the real DSO. Compare each printed
+first and second queue with the following vendor call. Keep tracing off for
+timings. The package itself contains no tracing or symbol interposition.

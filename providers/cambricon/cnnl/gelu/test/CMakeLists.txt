@@ -7,3 +7,8 @@ target_include_directories(check_gelu PRIVATE "$ENV{NEUWARE_HOME}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../tests/devices/cambricon_common")
 target_link_libraries(check_gelu PRIVATE InfiniOps::infiniops
   InfiniRT::BackendRuntime "$ENV{NEUWARE_HOME}/lib64/libcnnl.so" ${CMAKE_DL_LIBS})
+option(TRACE_CNNL_GELU "Trace vendor submissions in this test executable" OFF)
+if(TRACE_CNNL_GELU)
+  target_sources(check_gelu PRIVATE trace.cc)
+  set_target_properties(check_gelu PROPERTIES ENABLE_EXPORTS ON)
+endif()
