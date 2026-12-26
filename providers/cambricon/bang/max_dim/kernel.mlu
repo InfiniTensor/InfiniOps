@@ -9,43 +9,61 @@ constexpr std::uint32_t sign = 0x80000000u;
 constexpr std::uint32_t inf = 0x7f800000u;
 
 constexpr int cols = 4096;
-constexpr int batch = 8;
+constexpr int tile_rows = 8;
+constexpr int group_rows = 32;
 
+// Each task reads eight complete rows at a time and coalesces both outputs
+// over a group. Separate input and output slots let both DMA directions overlap
+// computation without retaining state across launches.
 __mlu_global__ void max_rows_4096(const std::uint32_t *input, std::uint32_t *values,
-                                  std::int64_t *indices, int rows) {
+                                  std::int64_t *indices, std::size_t rows) {
   if (__is_mpu()) return;
-  __nram__ std::uint32_t data[2 * batch * cols];
-  __nram__ std::uint32_t meta[32], result[batch], mask[cols];
-  __nram__ std::int64_t pos[batch];
-  int row = taskId * batch;
+  constexpr int tile_words = tile_rows * cols;
+  constexpr int tile_bytes = tile_words * sizeof(std::uint32_t);
+  __nram__ std::uint32_t data[2][tile_words], meta[tile_rows][32];
+  __nram__ float nan_mask[cols];
+  __nram__ std::uint32_t result[2][group_rows];
+  __nram__ std::int64_t pos[2][group_rows];
+
+  const std::size_t step = taskDim * group_rows;
+  std::size_t row = taskId * group_rows;
   if (row >= rows) return;
-  constexpr int bytes = batch * cols * sizeof(*data);
-  const int step = taskDim * batch;
-  int slot = 0;
-  __memcpy(data, input + std::size_t(row) * cols, bytes, GDRAM2NRAM);
+  int in = 0, out = 0;
+  __memcpy(data[in], input + row * cols, tile_bytes, GDRAM2NRAM);
   for (; row < rows; row += step) {
-    if (row + step < rows)
-      __memcpy_async(data + batch * cols - slot, input + std::size_t(row + step) * cols,
-                     bytes, GDRAM2NRAM);
-    for (int i = 0; i < batch; ++i) {
-      auto *line = data + slot + i * cols;
-      __bang_nan_argmax(reinterpret_cast<float *>(meta), reinterpret_cast<float *>(line), cols);
-      // NaN propagation alone does not select the first NaN on MLU590.
-      // Resolve NaN ties with an ordinary argmax of the integer predicate.
-      if ((meta[0] & (sign - 1)) > inf) {
-        __bang_band_scalar(mask, line, sign - 1, cols);
-        __bang_gt_scalar(mask, mask, inf, cols);
-        __bang_mul_scalar(mask, mask, 0x3f800000u, cols);
-        __bang_argmax(reinterpret_cast<float *>(meta), reinterpret_cast<float *>(mask), cols);
+    for (int j = 0; j < group_rows; j += tile_rows) {
+      const auto next = row + (j + tile_rows == group_rows ? step : j + tile_rows);
+      if (next < rows)
+        __memcpy_async(data[1 - in], input + next * cols, tile_bytes, GDRAM2NRAM);
+
+      // The device writes the FP32 maximum and its index in the first
+      // two words. Issue independent reductions before reading either word.
+      #pragma unroll
+      for (int i = 0; i < tile_rows; ++i)
+        __bang_nan_argmax(reinterpret_cast<float *>(meta[i]),
+                          reinterpret_cast<float *>(data[in] + i * cols), cols);
+      for (int i = 0; i < tile_rows; ++i) {
+        auto *line = data[in] + i * cols;
+        if ((meta[i][0] & (sign - 1)) > inf) {
+          // NaN propagation does not select the first payload on MLU590.
+          // Unordered self-comparison marks every NaN with 1.0. Ordinary
+          // argmax breaks these numeric ties in favor of the first index.
+          auto *x = reinterpret_cast<float *>(line);
+          __bang_neu(nan_mask, x, x, cols);
+          __bang_argmax(reinterpret_cast<float *>(meta[i]), nan_mask, cols);
+        }
+        const auto index = meta[i][1];
+        pos[out][j + i] = index;
+        result[out][j + i] = line[index]; // Preserve signed zero and NaN bits.
       }
-      pos[i] = meta[1];
-      result[i] = line[meta[1]];
+      __sync();
+      in = 1 - in;
     }
-    __sync();
-    __memcpy(values + row, result, sizeof(result), NRAM2GDRAM);
-    __memcpy(indices + row, pos, sizeof(pos), NRAM2GDRAM);
-    slot = batch * cols - slot;
+    __memcpy_async(values + row, result[out], sizeof(result[out]), NRAM2GDRAM);
+    __memcpy_async(indices + row, pos[out], sizeof(pos[out]), NRAM2GDRAM);
+    out = 1 - out;
   }
+  __sync();
 }
 
 __mlu_global__ void reduce_rows(const std::uint32_t *input, std::uint32_t *values,
@@ -86,8 +104,8 @@ __mlu_global__ void reduce_rows(const std::uint32_t *input, std::uint32_t *value
 
 extern "C" void cambricon_max_dim_rows(cnrtQueue_t queue, const void *input, void *values,
                                       void *indices, int rows, int width) {
-  if (width == cols && rows >= 512 && rows <= 1048576 && rows % batch == 0) {
-    const cnrtDim3_t wide{4, 16, 1};
+  if (width == cols && rows % group_rows == 0) {
+    const cnrtDim3_t wide{4, 8, 1};
     max_rows_4096<<<wide, cnrtFuncTypeUnion1, queue>>>(
         static_cast<const std::uint32_t *>(input), static_cast<std::uint32_t *>(values),
         static_cast<std::int64_t *>(indices), rows);
