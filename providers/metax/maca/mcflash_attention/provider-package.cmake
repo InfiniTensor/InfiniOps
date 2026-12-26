@@ -15,7 +15,7 @@ if(NOT EXISTS "${_mcflash_root}/lib/libmcFlashAttn.so" OR
   message(FATAL_ERROR "MetaX FlashAttention SDK is missing")
 endif()
 option(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD
-  "Enable BF16 single-sequence D72 forward with saved FP32 LSE only" OFF)
+  "Register explicit-only BF16 single-sequence D72 forward with saved FP32 LSE" OFF)
 set(_mcflash_saved_headers)
 if(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
   list(APPEND _mcflash_saved_headers d72_lse.cuh provider-package.cmake)
