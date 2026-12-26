@@ -4,8 +4,11 @@
 #include "../common/runtime.h"
 #ifdef INFINIOPS_CAMBRICON_DIRECT_ADDCDIV
 #include "addcdiv.h"
-#include <cstring>
 #endif
+#ifdef INFINIOPS_CAMBRICON_LONG_SQRT
+#include "long_sqrt.h"
+#endif
+#include <cstring>
 #include <climits>
 #include <cmath>
 #include <type_traits>
@@ -18,8 +21,19 @@ template<class C> class Plan final:public sdk::Implementation<C>{
 #ifdef INFINIOPS_CAMBRICON_DIRECT_ADDCDIV
  int direct_count_ = 0;
 #endif
+#ifdef INFINIOPS_CAMBRICON_LONG_SQRT
+ bool long_sqrt_ = false;
+#endif
 public:
  explicit Plan(const Args &a){const std::int64_t n=a.input.numel(),one=1;h_=cnnl::create_handle<true>();d_=cnnl::create_descriptor<true>(DataType::kFloat32,1,&n,&one);
+#ifdef INFINIOPS_CAMBRICON_LONG_SQRT
+  if constexpr (std::is_same_v<C, contracts::Sqrt>) {
+    cnrtDeviceProp_t prop{};
+    long_sqrt_ = n >= (1 << 24) && n <= (1 << 30) &&
+        cnrtGetDeviceProperties(&prop, a.input.device().index()) == cnrtSuccess &&
+        std::strcmp(prop.name, "MLU590-M9D") == 0;
+  }
+#endif
   if constexpr(!std::is_same_v<C,contracts::Sqrt>){
 #ifdef INFINIOPS_CAMBRICON_DIRECT_ADDCDIV
    if constexpr (std::is_same_v<C, contracts::AddcdivScalar>) {
@@ -42,6 +56,17 @@ public:
  bool capture_safe()const override{return false;}
  void set_size(std::size_t n){dsize_=n*sizeof(float);}
  void execute(const Context &c,const Args &a,const Attrs &v)override{
+#ifdef INFINIOPS_CAMBRICON_LONG_SQRT
+  if constexpr (std::is_same_v<C, contracts::Sqrt>) {
+    if (long_sqrt_ && c.stream) {
+      launch_long_sqrt(static_cast<cnrtQueue_t>(c.stream),
+                       static_cast<const float *>(a.input.data()),
+                       static_cast<float *>(const_cast<void *>(a.out.data())),
+                       static_cast<int>(a.input.numel()));
+      return;
+    }
+  }
+#endif
   cnnl::check<true>(cnnlSetQueue(h_.get(),static_cast<cnrtQueue_t>(c.stream))==CNNL_STATUS_SUCCESS,"cnnlSetQueue");
   void* out=const_cast<void*>(a.out.data());
   if constexpr(std::is_same_v<C,contracts::Sqrt>){cnnl::check<true>(cnnlSqrt(h_.get(),d_.get(),a.input.data(),d_.get(),out)==CNNL_STATUS_SUCCESS,"cnnlSqrt");}
