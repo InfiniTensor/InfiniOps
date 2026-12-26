@@ -53,14 +53,35 @@ void run(Context &ctx, Queue &other, std::size_t rows, std::vector<std::size_t> 
             "unexpected CastCat provider");
     require(!plan.workspace_size_in_bytes(), "unexpected scratch");
     plan.run(ctx, one);
+    // A retained plan must finish its previous submissions before changing queues.
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(original)));
     ctx.stream = other.value;
     plan.run(ctx, two);
+    check(cnrtQueueSync(other.value));
     ctx.stream = original;
   }
-  check(cnrtQueueSync(other.value));
-  check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
   require(c.get<FP>() == first && d.get<FP>() == second, "CastCat payload or guard");
   require(a.get<BF>() == x && b.get<BF>() == y, "CastCat input mutation");
+}
+
+void reject_late_alias(Context &ctx) {
+  // A bad final binding must be rejected before the first full batch writes.
+  const auto &reg = sdk::global_registry();
+  constexpr std::size_t count = 61;
+  Buffer src(2 * sizeof(BF)), dst(2 * count * sizeof(FP));
+  std::vector<BF> words{0x3f80, 0x4000};
+  std::vector<FP> poison(2 * count, 0x71a527e3);
+  src.put(words);
+  dst.put(poison);
+  Tensor x(src.data, {2, 1}, bf, ctx.device);
+  Op::Args args{std::vector<Tensor>(count, x), Tensor(dst.data, {2, count}, fp, ctx.device)};
+  auto plan = reg.prepare_for<Op>(ctx, args, {1}, sdk::Use::Cached);
+  args.inputs.pop_back();
+  args.inputs.emplace_back(static_cast<BF *>(dst.data) + 1, Tensor::Shape{2, 1}, bf, ctx.device);
+  require(!reg.can_prepare<Op>(ctx, args, {1}), "late alias prepared");
+  require(!plan.run_if_supported(ctx, args, {1}), "late alias submitted");
+  check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+  require(dst.get<FP>() == poison && src.get<BF>() == words, "partial write before rejection");
 }
 
 void bindings(Context &ctx) {
@@ -117,6 +138,7 @@ int main() {
   Context ctx(Device(Device::Type::kCambricon, 0));
   ctx.stream = first.value;
   bindings(ctx);
+  reject_late_alias(ctx);
   for (auto count : {1, 59, 60, 61, 120, 121, 441}) {
     std::vector<std::size_t> widths(count, 33);
     widths.insert(widths.begin() + 1, 0);
