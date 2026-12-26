@@ -3,6 +3,7 @@
 #include "../../../common/cuda_style/gemm/layout.h"
 #include "../common/primary_handle.h"
 #include "submission.h"
+#include "transposed_fp32.h"
 
 namespace {
 using namespace infini::ops;
@@ -24,7 +25,12 @@ class GemmPlan final : public sdk::Implementation<Contract> {
 public:
   GemmPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0)),
-        ordinal_(context.device.index()), owner_(current_context()) {}
+        ordinal_(context.device.index()), owner_(current_context()),
+        transposed_(metax::transposed_fp32::eligible(args, attrs, ordinal_)) {}
+
+  std::size_t workspace_size_in_bytes() const override {
+    return transposed_ ? metax::transposed_fp32::bytes : 0;
+  }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
@@ -33,6 +39,7 @@ public:
     const auto handle = metax::primary_handle<GemmLibrary>(ordinal_, owner_);
     submission_.bind_stream(handle, static_cast<mcStream_t>(context.stream));
     const auto submit = [&] {
+      if (transposed_ && metax::transposed_fp32::submit(handle, context, args)) return;
       submission_.run(handle, args.a, args.b, args.y, attrs.trans_a.value_or(0),
                       attrs.trans_b.value_or(0), attrs.alpha.value_or(1.0f), 0.0f,
                       attrs.full_fp32);
@@ -76,6 +83,7 @@ private:
   const metax::GemmSubmission submission_;
   const int ordinal_;
   const ContextIdentity owner_;
+  const bool transposed_;
 };
 
 // The heads of [tokens, heads, width] interleave without overlapping.
