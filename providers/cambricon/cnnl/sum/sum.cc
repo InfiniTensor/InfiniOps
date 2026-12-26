@@ -50,13 +50,48 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+// Qualify a bijective matrix transpose, optionally with a singleton batch.
+// Gapped views can take a much slower CNNL path. The 4096x1152 BF16
+// projection already has a zero-workspace kernel in the default provider.
+Support supports_strided(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+  auto eligible = supports(ctx, a, attrs);
+  if (!eligible) return eligible;
+  const auto &x = a.input;
+  std::size_t axis = 0;
+  if (!single_axis(x, attrs, axis) ||
+      !(x.ndim() == 2 || (x.ndim() == 3 && x.size(0) == 1)))
+    return Support::No("CNNL strided Sum requires a matrix or a singleton matrix batch");
+  const auto row = x.ndim() - 2;
+  const auto rows = x.size(row), cols = x.size(row + 1);
+  const bool bias = x.dtype() == DataType::kBFloat16 && axis == row &&
+                    ((cols == 1024 && (rows == 256 || rows == 330 || rows == 577 ||
+                                      rows == 1025 || rows == 4096)) ||
+                     (rows == 4096 && cols == 4304));
+  const bool last = x.dtype() == DataType::kFloat32 && axis == row + 1 && rows == 256 &&
+                    (cols == 1024 || cols == 1152 || cols == 2560 || cols == 4096);
+  if ((!bias && !last) || x.stride(row) != 1 ||
+      x.stride(row + 1) != static_cast<std::int64_t>(rows))
+    return Support::No("CNNL strided Sum requires a qualified packed transpose");
+
+  int major = 0, minor = 0, patch = 0;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  cnrtDeviceProp_t prop{};
+  if (major != 2 || minor != 2 || patch != 14 ||
+      cnrtGetDeviceProperties(&prop, ctx.device.index()) != cnrtSuccess ||
+      std::strcmp(prop.name, "MLU590-M9D") != 0)
+    return Support::No("CNNL strided Sum requires CNNL 2.2.14 on MLU590-M9D");
+  return Support::Yes();
+}
+#endif
+
 struct ReduceDeleter {
   void operator()(cnnlReduceDescriptor_t desc) const noexcept { (void)cnnlDestroyReduceDescriptor(desc); }
 };
 
 class SumKernel final : public sdk::Implementation<Contract> {
 public:
-  SumKernel(const Contract::Args &a, const Contract::Attrs &attrs) {
+  SumKernel(const Contract::Args &a, const Contract::Attrs &attrs, bool strided_reduce = false) {
     std::size_t dim = 0;
     if (!single_axis(a.input, attrs, dim))
       throw std::invalid_argument("CNNL Sum requires one reduction axis");
@@ -137,7 +172,18 @@ public:
 #endif
     const std::int64_t input_dims[] = {outer, extent, inner};
     const std::int64_t output_dims[] = {outer, 1, inner};
-    const std::int64_t input_strides[] = {extent * inner, inner, 1};
+    // Keep the logical reduction axis. Treating storage as a dense
+    // matrix with the other axis would change the reduction tree.
+    std::int64_t input_strides[] = {extent * inner, inner, 1};
+    if (strided_reduce) {
+      if (inner == 1) {
+        input_strides[0] = 1;
+        input_strides[1] = outer;
+      } else {
+        input_strides[1] = 1;
+        input_strides[2] = extent;
+      }
+    }
     const std::int64_t output_strides[] = {inner, inner, 1};
 
     // Preserve the matrix descriptors for leading/trailing reductions.
@@ -159,7 +205,7 @@ public:
     cnnl::check<true>(cnnlGetReduceOpWorkspaceSize_v2(handle_.get(), input_.get(), output_.get(),
         nullptr, reduce_.get(), &reduce_bytes_) == CNNL_STATUS_SUCCESS, "cnnlGetReduceOpWorkspaceSize_v2");
     total_ = reduce_bytes_;
-    if (!a.input.IsContiguous()) prepare_copy(a.input);
+    if (!strided_reduce && !a.input.IsContiguous()) prepare_copy(a.input);
   }
 
   std::size_t workspace_size_in_bytes() const override { return total_; }
@@ -247,6 +293,12 @@ void cambricon_cnnl_sum::publish(sdk::Registry &registry) {
       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
         return std::make_unique<SumKernel>(args, attrs);
       }, device});
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+  registry.add_variant<Contract>({"cambricon.cnnl.sum.strided", Contract::hash, supports_strided,
+      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+        return std::make_unique<SumKernel>(args, attrs, true);
+      }, device});
+#endif
   registry.set_default<Contract>(device, id);
 }
 } // namespace
