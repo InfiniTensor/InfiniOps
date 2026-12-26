@@ -10,6 +10,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+extern "C" int hipStreamGetDevice(void *, int *);
+
 namespace {
 using namespace infini::ops;
 using Contract = contracts::Cast;
@@ -48,7 +50,9 @@ bool supports(const Context &ctx,const Contract::Args &a) {
   auto ip=reinterpret_cast<std::uintptr_t>(a.input.data()),op=reinterpret_cast<std::uintptr_t>(a.out.data());
   if (ib && ob && ip<op+ob && op<ip+ib) return false;
   int current=-1;
-  return cudaGetDevice(&current)==cudaSuccess && current==ctx.device.index();
+  int owner = -1;
+  return cudaGetDevice(&current)==cudaSuccess && current==ctx.device.index() &&
+         (!ctx.stream || (hipStreamGetDevice(ctx.stream, &owner) == 0 && owner == current));
 }
 __global__ void narrow(const std::int64_t *src,std::uint32_t *dst,std::size_t first,std::size_t n) {
   auto i=static_cast<std::size_t>(blockIdx.x)*blockDim.x+threadIdx.x;
@@ -71,6 +75,22 @@ __global__ void float_to_bf16(const float *src,__nv_bfloat16 *dst,std::size_t fi
   auto i=static_cast<std::size_t>(blockIdx.x)*blockDim.x+threadIdx.x;
   if(i<n) dst[first+i]=__float2bfloat16_rn(src[first+i]);
 }
+// One block per attention row. Keep the scalar DTK conversion, including
+// its NaN handling, and issue one launch instead of 17 capped fragments.
+__global__ void cast_score_rows(const float *src, __nv_bfloat16 *dst) {
+  const unsigned row = blockIdx.y * gridDim.x + blockIdx.x;
+#pragma unroll
+  for (unsigned k = 0; k < 4096; k += 1024) {
+    const unsigned i = row * 4096 + k + threadIdx.x * 4;
+    float x[4];
+    __nv_bfloat16 y[4];
+    __builtin_memcpy(x, __builtin_assume_aligned(src + i, 16), sizeof(x));
+#pragma unroll
+    for (int j = 0; j < 4; ++j) y[j] = __float2bfloat16_rn(x[j]);
+    __builtin_memcpy(__builtin_assume_aligned(dst + i, 8), y, sizeof(y));
+  }
+}
+
 class Plan final : public sdk::Implementation<Contract> {
  public:
   explicit Plan(const Contract::Args &args)
@@ -83,6 +103,21 @@ class Plan final : public sdk::Implementation<Contract> {
     if (cuda_style::mask_cast::supports(a.input.dtype(), a.out.dtype())) {
       cuda_style::mask_cast::launch(static_cast<cudaStream_t>(ctx.stream), a.input, a.out);
       const auto status = cudaPeekAtLastError();
+      if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+      return;
+    }
+    // Check both live addresses on each binding. Other layouts, offsets
+    // and dtype pairs continue through the original launch loop.
+    if (n_ == (std::size_t(1) << 28) && a.input.dtype() == DataType::kFloat32 &&
+        a.out.dtype() == DataType::kBFloat16 && a.input.ndim() == 4 &&
+        a.input.size(0) == 1 && a.input.size(1) == 16 &&
+        a.input.size(2) == 4096 && a.input.size(3) == 4096 &&
+        reinterpret_cast<std::uintptr_t>(a.input.data()) % 16 == 0 &&
+        reinterpret_cast<std::uintptr_t>(a.out.data()) % 8 == 0) {
+      cast_score_rows<<<dim3(4096, 16), 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
+          static_cast<const float *>(a.input.data()),
+          static_cast<__nv_bfloat16 *>(const_cast<void *>(a.out.data())));
+      const auto status = cudaGetLastError();
       if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
       return;
     }
