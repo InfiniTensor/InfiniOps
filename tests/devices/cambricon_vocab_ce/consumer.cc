@@ -17,6 +17,11 @@ const Device mlu(Device::Type::kCambricon, 0);
 const Policy forward{std::string("cambricon.bang.vocab_cross_entropy.vector:") + F::hash};
 const Policy backward{std::string("cambricon.bang.vocab_cross_entropy_backward.vector:") + B::hash};
 
+const Policy scalar_f{std::string("cambricon.bang.vocab_cross_entropy:") + F::hash};
+const Policy scalar_b{std::string("cambricon.bang.vocab_cross_entropy_backward:") + B::hash};
+const Policy ordered_f{std::string("cambricon.bang.vocab_cross_entropy.ordered:") + F::hash};
+const Policy ordered_b{std::string("cambricon.bang.vocab_cross_entropy_backward.ordered:") + B::hash};
+
 void verify_card() {
   use_isolated_card();
   cnrtDeviceProp_t prop{};
@@ -107,7 +112,7 @@ struct Batch {
   }
 };
 
-void check_case(std::size_t width) {
+void check_case(std::size_t width, const Policy &default_f, const Policy &default_b) {
   Queue first, second;
   Context ctx(mlu);
   ctx.stream = first.value;
@@ -134,11 +139,9 @@ void check_case(std::size_t width) {
   auto b = reg.prepare<B>(ctx, a.b(), {}, backward);
   require(f.provider_id() == forward.provider_id && b.provider_id() == backward.provider_id,
           "wrong vector provider");
-  require(reg.prepare<F>(ctx, a.f(), {}).provider_id() ==
-              std::string("cambricon.bang.vocab_cross_entropy:") + F::hash &&
-          reg.prepare<B>(ctx, a.b(), {}).provider_id() ==
-              std::string("cambricon.bang.vocab_cross_entropy_backward:") + B::hash,
-          "default changed");
+  require(reg.prepare<F>(ctx, a.f(), {}).provider_id() == default_f.provider_id &&
+          reg.prepare<B>(ctx, a.b(), {}).provider_id() == default_b.provider_id,
+          "unexpected CE default");
   Context missing(mlu);
   require(!f.run_if_supported(missing, a.f(), {}) && !b.run_if_supported(missing, a.b(), {}),
           "null queue");
@@ -259,13 +262,97 @@ void check_bindings() {
   check(cnrtQueueSync(queue.value));
   empty.verify();
 }
+
+// Compare every word, including signed zero, then check the math against
+// the independent FP64 reference. Re-poison outputs between executions.
+void check_ordered(int rows, int width) {
+  Queue first, second;
+  Context ctx(mlu);
+  ctx.stream = first.value;
+  Batch a(rows, width, 13);
+  uint32_t state = 143;
+  for (int i = 1; i <= rows * width; ++i) {
+    state = 1664525u * state + 1013904223u;
+    a.data[i] = (int(state >> 8) - 8388608) * 0x1p-19f;
+  }
+  if (rows >= 8) {
+    std::fill_n(a.data.begin() + 1, width, 0.f);
+    a.data[1] = -0.f;
+    a.ids[1] = width - 1;
+    a.ids[2] = int64_t(1) << 32;
+    a.ids[3] = -100;
+    a.grad[3] = 0.f;
+    std::fill_n(a.data.begin() + 1 + 3 * width, width, -15.f);
+    a.data[4 * width] = 0.f;
+    a.ids[4] = width - 1;
+    a.grad[4] = 8.f / 532.f;
+    a.data[1 + 4 * width] = INFINITY;
+    a.data[1 + 5 * width] = NAN;
+    a.data[6 * width] = -NAN;
+    std::fill_n(a.data.begin() + 1 + 6 * width, width, -INFINITY);
+    a.grad[8] = -0.f;
+  }
+  const auto &reg = sdk::global_registry();
+  auto f = reg.prepare<F>(ctx, a.f(), {}, ordered_f);
+  auto b = reg.prepare<B>(ctx, a.b(), {}, ordered_b);
+  require(f.provider_id() == ordered_f.provider_id && b.provider_id() == ordered_b.provider_id,
+          "ordered provider mismatch");
+  Context missing(mlu);
+  require(!f.run_if_supported(missing, a.f(), {}) && !b.run_if_supported(missing, a.b(), {}),
+          "ordered null queue");
+  a.put();
+  reg.prepare<F>(ctx, a.f(), {}, scalar_f).run(ctx, a.f());
+  reg.prepare<B>(ctx, a.b(), {}, scalar_b).run(ctx, a.b());
+  check(cnrtQueueSync(first.value));
+  const auto l = a.loss.get<float>(), m = a.peak.get<float>(), s = a.inv.get<float>();
+  const auto g = a.dx.get<float>();
+  a.put();
+  ctx.stream = second.value;
+  f.run(ctx, a.f());
+  b.run(ctx, a.b());
+  check(cnrtQueueSync(second.value));
+  auto same = [](const Buffer &buf, const std::vector<float> &expected, const char *name) {
+    const auto got = buf.get<float>();
+    require(!std::memcmp(got.data(), expected.data(), buf.bytes), name);
+  };
+  same(a.loss, l, "ordered loss");
+  same(a.peak, m, "ordered row_max");
+  same(a.inv, s, "ordered inverse_sum");
+  same(a.dx, g, "ordered gradient");
+  a.verify();
+
+  // Also exercise the SDK selection, including a scalar/ordered split.
+  a.put();
+  reg.prepare<F>(ctx, a.f(), {}).run(ctx, a.f());
+  reg.prepare<B>(ctx, a.b(), {}).run(ctx, a.b());
+  check(cnrtQueueSync(second.value));
+  same(a.loss, l, "implicit loss");
+  same(a.peak, m, "implicit row_max");
+  same(a.inv, s, "implicit inverse_sum");
+  same(a.dx, g, "implicit gradient");
+}
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+  bool use_f = false, use_b = false;
+  for (int i = 1; i < argc; ++i) {
+    if (!std::strcmp(argv[i], "--ordered-forward")) use_f = true;
+    else if (!std::strcmp(argv[i], "--ordered-backward")) use_b = true;
+    else throw std::runtime_error("unknown expected default");
+  }
   verify_card();
   std::cout << forward.provider_id << ' ' << backward.provider_id << std::endl;
   for (auto width : {1, 2, 4, 5, 63, 64, 65, 16383, 16384, 16385, 32002, 65535, 65536, 65537, 151936, 248320})
-    check_case(width);
+    check_case(width, use_f ? ordered_f : scalar_f, use_b ? ordered_b : scalar_b);
+  check_ordered(0, 2);
+  check_ordered(1, 5);
+  check_ordered(2, 32002);
+  check_ordered(3, 248320);
+  check_ordered(13, 65537);
+  check_ordered(33, 16385);
+  check_ordered(87, 151936);
+  check_ordered(88, 151936);
+  check_ordered(129, 16383);
   check_masked_mean(false);
   check_masked_mean(true);
   check_peaks();

@@ -12,6 +12,7 @@ struct Vocab {
   int rows;
   int width;
 };
+void vocab_ordered(Vocab args, cnrtQueue_t queue);
 void vocab_vector(Vocab args, cnrtQueue_t queue);
 void vocab(Vocab args, cnrtQueue_t queue);
 }
