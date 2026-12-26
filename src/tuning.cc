@@ -68,8 +68,9 @@ std::optional<Device::Type> DeviceTypeFromString(std::string_view name,
 Json SignatureToJson(const TuningSignature& signature) {
   Json tensors = Json::array();
   for (const auto& tensor : signature.tensors) {
-    tensors.push_back(
-        {{"shape", tensor.shape}, {"dtype", static_cast<int>(tensor.dtype)}});
+    Json entry{{"shape", tensor.shape}, {"dtype", static_cast<int>(tensor.dtype)}};
+    if (!tensor.strides.empty()) entry["strides"] = tensor.strides;
+    tensors.push_back(std::move(entry));
   }
 
   return {{"tensors", std::move(tensors)}, {"scalars", signature.scalars}};
@@ -97,6 +98,16 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
       tensor_signature.shape.push_back(dimension.get<int64_t>());
     }
     tensor_signature.dtype = static_cast<DataType>(dtype->get<int64_t>());
+    // Legacy entries have no layout and must not match a ranked tensor view.
+    if (const Json* strides = FindMember(tensor, "strides")) {
+      if (!strides->is_array() || strides->size() != shape->size()) {
+        return std::nullopt;
+      }
+      for (const auto& stride : *strides) {
+        if (!IsInteger(stride)) return std::nullopt;
+        tensor_signature.strides.push_back(stride.get<int64_t>());
+      }
+    }
     parsed.tensors.push_back(std::move(tensor_signature));
   }
 

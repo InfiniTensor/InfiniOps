@@ -239,8 +239,19 @@ def test_tuning_cache_round_trip(tmp_path):
 
     _run([str(binary), "lookup", str(cache_path)])
 
+    tensor = entry["signature"]["tensors"][0]
+    for invalid_strides in ([3], [3, 1.5]):
+        tensor["strides"] = invalid_strides
+        cache_path.write_text(json.dumps(cache))
+        _run([str(binary), "miss", str(cache_path)])
+
     cache_path.write_text("{")
     _run([str(binary), "miss", str(cache_path)])
+
+
+def test_tuning_cache_distinguishes_tensor_strides(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_layouts", _TUNING_CACHE_SOURCE)
+    _run([str(binary), "layouts", str(tmp_path / "tuning.json")])
 
 
 def test_tuning_disabled_by_default(tmp_path):
@@ -597,6 +608,22 @@ _TUNING_CACHE_SOURCE = textwrap.dedent(
       }
 
       manager.LoadTuningCache(argv[2]);
+      if (mode == "layouts") {
+        using namespace infini::ops;
+        const Device cpu{Device::Type::kCpu};
+        float data[6]{};
+        const Tensor dense{data, {2, 3}, DataType::kFloat32, cpu};
+        const Tensor transposed{data, {2, 3}, DataType::kFloat32, cpu, {1, 2}};
+        const auto a = TuningSignature::Build(dense);
+        const auto b = TuningSignature::Build(transposed);
+        manager.Record("Add", cpu.type(), a, 1);
+        if (manager.Lookup("Add", cpu.type(), b).has_value()) return 1;
+        manager.Record("Add", cpu.type(), b, 2);
+        manager.LoadTuningCache(argv[2]);
+        if (manager.Lookup("Add", cpu.type(), a) != 1) return 1;
+        if (manager.Lookup("Add", cpu.type(), b) != 2) return 1;
+        return 0;
+      }
       auto implementation = manager.Lookup(
           "Add", infini::ops::Device::Type::kCpu, signature);
       if (mode == "lookup") {

@@ -31,9 +31,11 @@ struct TuningSignature {
   struct TensorSig {
     std::vector<int64_t> shape;
     DataType dtype;
+    std::vector<int64_t> strides{};
 
     bool operator==(const TensorSig& other) const {
-      return shape == other.shape && dtype == other.dtype;
+      return shape == other.shape && dtype == other.dtype &&
+             strides == other.strides;
     }
   };
 
@@ -58,6 +60,9 @@ struct TuningSignature {
         detail::CombineTuningHash(hash, dimension);
       }
       detail::CombineTuningHash(hash, static_cast<int>(t.dtype));
+      for (auto stride : t.strides) {
+        detail::CombineTuningHash(hash, stride);
+      }
     }
     for (auto s : scalars) {
       detail::CombineTuningHash(hash, s);
@@ -67,11 +72,10 @@ struct TuningSignature {
 
  private:
   void Absorb(const Tensor& t) {
-    std::vector<int64_t> shape_vec;
-    for (std::size_t i = 0; i < t.shape().size(); ++i) {
-      shape_vec.push_back(static_cast<int64_t>(t.shape()[i]));
-    }
-    tensors.push_back({shape_vec, t.dtype()});
+    const auto shape = t.shape();
+    const auto strides = t.strides();
+    tensors.push_back({{shape.begin(), shape.end()}, t.dtype(),
+                       {strides.begin(), strides.end()}});
   }
 
   void Absorb(const std::optional<Tensor>& t) {
