@@ -45,3 +45,8 @@ N0 脚本按同一口径模拟（`gate = x[..., :H]`、`up = x[..., H:]`）。
 
 ## 4. 单位置声明
 本报告不包含任何"实测"性能数字；所有 GPU/NPU 结论保持 `NOTE(verify-on-gpu)`。
+
+## 5. 补记（P1 级证据，2026-12-26 第 7 轮）
+- `silu_and_mul` 的 C++ dispatcher 签名已本地生成并核对：`supports_cpp_export=True`，
+  9 变体导出成功，签名为 `(stream, tensor_0..2, config_0, config_1)`，与 wrapper 的
+  6 参数 launch 调用逐参一致（证据：`docs/competition/evidence/infini_ops_ninetoothed_silu_and_mul.h`）。
