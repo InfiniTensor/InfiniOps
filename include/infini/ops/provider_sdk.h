@@ -693,6 +693,12 @@ public:
       provider.supports = BindingLimited<Contract>{std::move(provider.supports)};
     add(std::move(provider));
   }
+  // A limited alternative must also stay out of implicit default inference.
+  template <class Contract> void add_binding_limited_variant(Provider<Contract> provider) {
+    if (provider.supports)
+      provider.supports = BindingLimited<Contract>{std::move(provider.supports)};
+    add_variant(std::move(provider));
+  }
   void add(detail::LinkedProvider provider) {
     provider.attach_(*this);
   }
