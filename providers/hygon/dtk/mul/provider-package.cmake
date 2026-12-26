@@ -11,7 +11,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_HYGON_MUL_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_hygon_mul_native}" "Mul")
 infiniops_add_provider_package(NAME hygon_dtk_mul ROOT "${CMAKE_CURRENT_LIST_DIR}"
   PRIVATE_HEADERS native-source.sha256 ../../../common/cuda_style/metadata.h
-    ../../../common/cuda_style/mul/submission.h ../../../common/cuda_style/binary/submission.h
+    ../../../common/cuda_style/mul/submission.h ../../../common/cuda_style/binary/submission.h linear.cuh
   REQUIRES_CONTRACTS arithmetic/mul SOURCES mul.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_mul_native}" "${_hygon_dtk_include}" LINK_LIBRARIES CUDA::cudart)
 set_property(TARGET infiniops_package_hygon_dtk_mul PROPERTY INFINIOPS_HYGON_PINNED_INCLUDE_DIR "${_hygon_mul_native}")
