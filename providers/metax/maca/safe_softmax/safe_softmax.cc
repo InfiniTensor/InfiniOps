@@ -2,6 +2,9 @@
 #include <infini/ops/contracts/softmax.h>
 #include "../common/primary_handle.h"
 #include "../training_backend.h"
+#ifdef INFINIOPS_METAX_STAGED_SAFE_SOFTMAX
+#include "staged_plan.cuh"
+#endif
 
 #include <cstdint>
 #include <memory>
@@ -90,6 +93,15 @@ void metax_maca_safe_softmax::publish(sdk::Registry &registry) {
         return std::make_unique<Plan>(local.prepare<Softmax>(ctx, {args.input, args.out}, {attrs.dim}));
       });
   registry.set_default<Contract>(Backend::device, id);
+#ifdef INFINIOPS_METAX_STAGED_SAFE_SOFTMAX
+  static_assert(width == metax::safe_rows::columns);
+  // Explicit evaluation only. The composed path remains the sole default.
+  registry.add_variant<Contract>({
+      std::string("metax.maca.safe_softmax.staged:") + Contract::hash, Contract::hash, supports,
+      [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+        return std::make_unique<metax::safe_rows::StagedPlan>();
+      }, Backend::device});
+#endif
 }
 } // namespace
 
