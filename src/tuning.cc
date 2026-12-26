@@ -72,13 +72,19 @@ Json SignatureToJson(const TuningSignature& signature) {
         {{"shape", tensor.shape}, {"dtype", static_cast<int>(tensor.dtype)}});
   }
 
-  return {{"tensors", std::move(tensors)}, {"scalars", signature.scalars}};
+  return {{"tensors", std::move(tensors)},
+          {"scalars", signature.scalars},
+          {"strings", signature.strings}};
 }
 
 std::optional<TuningSignature> SignatureFromJson(const Json& value) {
   const Json* tensors = FindMember(value, "tensors");
   const Json* scalars = FindMember(value, "scalars");
+  const Json* strings = FindMember(value, "strings");
   if (!tensors || !tensors->is_array() || !scalars || !scalars->is_array()) {
+    return std::nullopt;
+  }
+  if (strings && !strings->is_array()) {
     return std::nullopt;
   }
 
@@ -106,7 +112,49 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
     parsed.scalars.push_back(scalar.get<double>());
   }
 
+  if (strings) {
+    for (const auto& string_value : *strings) {
+      if (!string_value.is_string()) return std::nullopt;
+
+      parsed.strings.push_back(string_value.get<std::string>());
+    }
+  }
+
   return parsed;
+}
+
+// Best-effort hardware identity used to key the tuning cache. The
+// INFINI_OPS_TUNING_HARDWARE_ID environment variable wins when set (an empty
+// value forces the unknown-hardware key); otherwise a cheap probe reads the
+// CPU model on Linux. Accelerator models can be pinned through the
+// environment variable until a backend hook provides them natively.
+std::string ResolveHardwareId() {
+  if (const char* override_value = std::getenv("INFINI_OPS_TUNING_HARDWARE_ID")) {
+    std::string value{override_value};
+    const std::size_t first = value.find_first_not_of(" \t");
+    if (first == std::string::npos) return "";
+    const std::size_t last = value.find_last_not_of(" \t");
+    return value.substr(first, last - first + 1);
+  }
+
+#if defined(__linux__)
+  std::ifstream cpuinfo("/proc/cpuinfo");
+  std::string line;
+  while (std::getline(cpuinfo, line)) {
+    const std::size_t colon = line.find(':');
+    if (colon == std::string::npos) continue;
+    std::string_view key{line};
+    key = key.substr(0, colon);
+    while (!key.empty() && key.back() == ' ') key.remove_suffix(1);
+    std::string_view value = line;
+    value = value.substr(colon + 1);
+    while (!value.empty() && value.front() == ' ') value.remove_prefix(1);
+    if (key == "model name" || key == "Hardware" || key == "model") {
+      return std::string{value};
+    }
+  }
+#endif
+  return "";
 }
 
 }  // namespace
@@ -138,6 +186,7 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
   cache_.clear();
   json_path_ = json_path;
   enabled_ = true;
+  hardware_id_ = ResolveHardwareId();
 
   std::ifstream file(json_path);
   if (!file.is_open()) return;
@@ -178,8 +227,16 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
       continue;
     }
 
+    // Entries recorded on other hardware keep their own key namespace; they
+    // are loaded but never match the current hardware in Lookup().
+    std::string entry_hardware;
+    if (const Json* hardware = FindMember(entry, "hardware");
+        hardware && hardware->is_string()) {
+      entry_hardware = hardware->get_ref<const std::string&>();
+    }
+
     CacheKey key{operator_name->get_ref<const std::string&>(), *device,
-                 std::move(*signature)};
+                 std::move(*signature), std::move(entry_hardware)};
     cache_[std::move(key)] = best_implementation->get<std::size_t>();
   }
 
@@ -193,7 +250,7 @@ std::optional<std::size_t> TuningManager::Lookup(
   if (!enabled_) return std::nullopt;
 
   std::lock_guard<std::mutex> lock(mutex_);
-  CacheKey key{std::string{operator_name}, device, signature};
+  CacheKey key{std::string{operator_name}, device, signature, hardware_id_};
   auto iterator = cache_.find(key);
   if (iterator == cache_.end()) return std::nullopt;
 
@@ -206,7 +263,7 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
   if (!enabled_) return;
 
   std::lock_guard<std::mutex> lock(mutex_);
-  CacheKey key{std::string{operator_name}, device, signature};
+  CacheKey key{std::string{operator_name}, device, signature, hardware_id_};
   cache_[key] = best_index;
   FlushToDiskLocked();
 }
@@ -221,11 +278,14 @@ void TuningManager::FlushToDiskLocked() const {
 
   Json entries = Json::array();
   for (const auto& [key, best_implementation] : cache_) {
-    entries.push_back(
-        {{"operator", key.operator_name},
-         {"device", std::string{Device::StringFromType(key.device)}},
-         {"signature", SignatureToJson(key.signature)},
-         {"best_implementation", best_implementation}});
+    Json entry{{"operator", key.operator_name},
+               {"device", std::string{Device::StringFromType(key.device)}},
+               {"signature", SignatureToJson(key.signature)},
+               {"best_implementation", best_implementation}};
+    if (!key.hardware_id.empty()) {
+      entry["hardware"] = key.hardware_id;
+    }
+    entries.push_back(std::move(entry));
   }
 
   Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};

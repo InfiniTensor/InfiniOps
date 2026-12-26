@@ -39,6 +39,7 @@ struct TuningSignature {
 
   std::vector<TensorSig> tensors;
   std::vector<double> scalars;
+  std::vector<std::string> strings;
 
   template <typename... Args>
   static TuningSignature Build(const Args&... args) {
@@ -48,7 +49,8 @@ struct TuningSignature {
   }
 
   bool operator==(const TuningSignature& other) const {
-    return tensors == other.tensors && scalars == other.scalars;
+    return tensors == other.tensors && scalars == other.scalars &&
+           strings == other.strings;
   }
 
   std::size_t Hash() const {
@@ -60,6 +62,9 @@ struct TuningSignature {
       detail::CombineTuningHash(hash, static_cast<int>(t.dtype));
     }
     for (auto s : scalars) {
+      detail::CombineTuningHash(hash, s);
+    }
+    for (const auto& s : strings) {
       detail::CombineTuningHash(hash, s);
     }
     return hash;
@@ -86,12 +91,29 @@ struct TuningSignature {
     }
   }
 
+  void Absorb(const std::string& s) { strings.push_back(s); }
+
+  void Absorb(std::string_view s) { strings.emplace_back(s); }
+
+  template <typename T>
+  void Absorb(const std::vector<T>& vs) {
+    for (const auto& v : vs) {
+      Absorb(v);
+    }
+  }
+
   template <typename T>
   void Absorb(const T& v) {
     if constexpr (std::is_arithmetic_v<T>) {
       scalars.push_back(static_cast<double>(v));
     } else if constexpr (std::is_enum_v<T>) {
       scalars.push_back(static_cast<double>(static_cast<int64_t>(v)));
+    } else {
+      static_assert(
+          sizeof(T) == 0,
+          "TuningSignature::Absorb: unsupported argument type; the tuning "
+          "cache would silently ignore it. Add an explicit Absorb overload "
+          "for this type.");
     }
   }
 
@@ -139,10 +161,17 @@ class TuningManager {
     std::string operator_name;
     Device::Type device;
     TuningSignature signature;
+    // Hardware identity the entry was recorded on (device model / driver
+    // generation). Kept OUTSIDE TuningSignature on purpose: the signature
+    // describes the operator call, and the integrity checksum planned for
+    // the cache format already covers the device type - folding hardware
+    // into the signature would count it twice.
+    std::string hardware_id;
 
     bool operator==(const CacheKey& other) const {
       return operator_name == other.operator_name && device == other.device &&
-             signature == other.signature;
+             signature == other.signature &&
+             hardware_id == other.hardware_id;
     }
   };
 
@@ -152,6 +181,7 @@ class TuningManager {
       detail::CombineTuningHash(hash, key.operator_name);
       detail::CombineTuningHash(hash, static_cast<int>(key.device));
       detail::CombineTuningHash(hash, key.signature.Hash());
+      detail::CombineTuningHash(hash, key.hardware_id);
       return hash;
     }
   };
@@ -163,6 +193,11 @@ class TuningManager {
   bool enabled_{false};
 
   std::string json_path_;
+
+  // Resolved once per LoadTuningCache call; empty means the hardware could
+  // not be identified (pre-hardware entries then match, preserving the old
+  // behavior).
+  std::string hardware_id_;
 
   int warmup_count_{kDefaultWarmupCount};
 
