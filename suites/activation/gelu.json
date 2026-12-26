@@ -18,6 +18,12 @@
   ],
   "shared_cases": [
     {
+      "name": "dense_bfloat16_erf",
+      "input": {"shape": [1, 2, 4], "dtype": "bfloat16", "values": [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5]},
+      "out": {"shape": [1, 2, 4], "dtype": "bfloat16", "values": [-9, -9, -9, -9, -9, -9, -9, -9], "expected": [-0.04541015625, -0.10009765625, -0.158203125, -0.154296875, 0, 0.345703125, 0.83984375, 1.3984375]},
+      "attributes": {"tanh_approximation": false}
+    },
+    {
       "name": "signed_dense",
       "input": {"shape": [4], "dtype": "float32", "values": [-2.0, 0.0, 1.0, 2.0]},
       "out": {"shape": [4], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [-0.04550026389635842, 0.0, 0.8413447460685429, 1.9544997361036416], "atol": 1e-05},
