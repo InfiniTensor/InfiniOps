@@ -1,0 +1,92 @@
+#include <bang.h>
+#include <cnrt.h>
+#include <cstdint>
+
+namespace {
+// The host selects a single contiguous vocabulary. Both the tile and
+// the final 4480 elements are multiples of 64 for the vector operations.
+template <class Word>
+__mlu_global__ void vocab_index(const Word *input, int64_t *output, Word infinity) {
+  constexpr int tile = 16384;
+  constexpr Word mask = Word(sizeof(Word) == 2 ? 0x7fff : 0x7fffffff);
+  __nram__ Word bits[tile], magnitude[tile], scratch[tile];
+  __nram__ float values[tile];
+  __nram__ int32_t peak[32];
+  __nram__ int64_t result;
+  Word best = 0;
+  int index = 0;
+  for (int start = 0; start < 151936; start += tile) {
+    const int n = 151936 - start < tile ? 151936 - start : tile;
+    __memcpy(bits, input + start, n * sizeof(Word), GDRAM2NRAM);
+    auto *pair = reinterpret_cast<float *>(peak);
+    if constexpr (sizeof(Word) == 2) {
+      __bang_band_scalar(magnitude, bits, mask, n);
+      // Subtract twice in range. Both zeros map to zero, subnormals stay distinct.
+      __bang_lt_scalar(scratch, bits, Word(0), n);
+      __bang_mul(scratch, magnitude, scratch, n);
+      __bang_sub(bits, magnitude, scratch, n);
+      __bang_sub(bits, bits, scratch, n);
+      // Replace every NaN with the same key above +infinity.
+      __bang_gt_scalar(scratch, magnitude, infinity, n);
+      __bang_bxor_scalar(magnitude, bits, mask, n);
+      __bang_mul(scratch, magnitude, scratch, n);
+      __bang_bxor(bits, bits, scratch, n);
+      // All signed 16-bit integer keys are exactly representable in FP32.
+      __bang_int162float(values, bits, n, 0);
+      __bang_argmax(pair, values, n);
+      if (!start || bits[peak[1]] > best) {
+        best = bits[peak[1]];
+        index = start + peak[1];
+      }
+    } else {
+      auto *x = reinterpret_cast<float *>(bits);
+      __bang_nan_argmax(pair, x, n);
+      if ((peak[0] & mask) > infinity) {
+        __bang_neu(values, x, x, n);
+        __bang_argmax(pair, values, n);
+        index = start + peak[1];
+        break;
+      }
+      // If the maximum can be subnormal, rebuild exact signed keys.
+      // Any larger magnitude is a strictly losing negative normal, so
+      // map those losers below the smallest possible winning key. All
+      // remaining keys (including the sentinel) fit exactly in FP32.
+      if ((peak[0] & mask) <= 0x00800000) {
+        __bang_band_scalar(magnitude, bits, mask, n);
+        __bang_lt_scalar(scratch, bits, 0, n);
+        __bang_mul(scratch, magnitude, scratch, n);
+        __bang_sub(bits, magnitude, scratch, n);
+        __bang_sub(bits, bits, scratch, n);
+        __bang_lt_scalar(scratch, bits, -0x00800000, n);
+        __bang_bxor_scalar(magnitude, bits, -0x00800001, n);
+        __bang_mul(scratch, magnitude, scratch, n);
+        __bang_bxor(bits, bits, scratch, n);
+        __bang_int322float(values, bits, n, 0);
+        __bang_argmax(pair, values, n);
+      } else {
+        const int raw = peak[0];
+        bits[peak[1]] = raw < 0 ? -(raw & mask) : raw;
+      }
+      if (!start || bits[peak[1]] > best) {
+        best = bits[peak[1]];
+        index = start + peak[1];
+      }
+    }
+  }
+  result = index;
+  __memcpy(output, &result, sizeof(result), NRAM2GDRAM);
+}
+} // namespace
+
+namespace infini::ops {
+void launch_vocab_argmax(cnrtQueue_t queue, const void *input, int64_t *output,
+                         uint32_t infinity) {
+  const cnrtDim3_t grid{1, 1, 1};
+  if (infinity == 0x7f800000u)
+    vocab_index<int32_t><<<grid, cnrtFuncTypeBlock, queue>>>(
+        static_cast<const int32_t *>(input), output, int32_t(infinity));
+  else
+    vocab_index<int16_t><<<grid, cnrtFuncTypeBlock, queue>>>(
+        static_cast<const int16_t *>(input), output, int16_t(infinity));
+}
+} // namespace infini::ops

@@ -143,6 +143,47 @@ __mlu_global__ void rms_rows(RmsRows a, float *partials) {
   if (a.dw) __memcpy(partials + taskId * n, grad, n * sizeof(float), NRAM2GDRAM);
 }
 
+#ifdef INFINIOPS_EXPERIMENTAL_MLU_RESIDUAL_RMS
+// Process contiguous residual rows together, but keep each reduction local
+// to one row. The rounded sum is both an output and the RMS input.
+template<int tile>
+__mlu_global__ void residual_forward(RmsRows a) {
+  constexpr int n = 4096, capacity = tile * n;
+  __nram__ BF input[capacity], skip[capacity];
+  __nram__ float x[capacity], aux[capacity], weight[n], inv[tile];
+  read_row(weight, input, a.weight, n);
+  if (a.offset) __bang_add_scalar(weight, weight, 1.f, n);
+  const int row = taskId * tile;
+  const int count = a.rows - row < tile ? a.rows - row : tile;
+  const int size = count * n, start = row * n;
+  __memcpy_async(input, a.x + start, size * sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(skip, a.residual + start, size * sizeof(BF), GDRAM2NRAM);
+  __sync_io();
+  __bang_bfloat162float(x, input, size);
+  __bang_bfloat162float(aux, skip, size);
+  __bang_add(x, x, aux, size);
+  round_row(x, skip, size);
+  __memcpy(a.sum + start, skip, size * sizeof(BF), NRAM2GDRAM);
+  __bang_mul(aux, x, x, size);
+  for (int j = 0; j < count; ++j) {
+    float r = 1.f / sqrtf(__bang_sum(aux + j * n, n) / n + a.eps);
+    inv[j] = r;
+    __bang_mul_scalar(x + j * n, x + j * n, r, n);
+  }
+  if (!a.offset) round_row(x, input, size);
+  __bang_cycle_mul(x, x, weight, size, n);
+  __bang_float2bfloat16_rn(input, x, size);
+  __memcpy(a.out + start, input, size * sizeof(BF), NRAM2GDRAM);
+  __memcpy(a.inverse + row, inv, count * sizeof(float), NRAM2GDRAM);
+}
+
+template<int tile>
+void launch_residual(const RmsRows &a, cnrtQueue_t queue) {
+  cnrtDim3_t blocks{unsigned(a.rows + tile - 1) / tile, 1, 1};
+  residual_forward<tile><<<blocks, cnrtFuncTypeBlock, queue>>>(a);
+}
+#endif
+
 // Gather several rows of one worker, preserving both the stride-64 FP32
 // weight accumulation and the original per-row projection reduction.
 constexpr int inverse_capacity = 1024;
@@ -206,11 +247,36 @@ __mlu_global__ void dense_backward(RmsRows a, float *partials) {
   if (a.dw) __memcpy(partials + taskId * n, grad, n * sizeof(float), NRAM2GDRAM);
 }
 
+#if defined(INFINIOPS_MLU_QK_RMS_ROPE_BACKWARD)
+// Stage one token per slot. The consumer waits before reusing the
+// previous slot. Keep per-worker token ownership and both reductions.
+constexpr int rope_cap = 24 * 256;
+struct RopeInput {
+  BF x[rope_cap], dy[rope_cap], cosine[256], sine[256];
+  float inverse[64];
+};
+
+__mlu_func__ void load_rope(RopeInput &slot, const RmsRows &a, int token) {
+  const int row = token * a.heads, bytes = a.width * sizeof(BF);
+  __memcpy_async(slot.x, a.x + row*a.pitch, bytes, GDRAM2NRAM,
+                 bytes, a.pitch*sizeof(BF), a.heads-1);
+  __memcpy_async(slot.dy, a.dy + row*a.width, a.heads*bytes, GDRAM2NRAM);
+  __memcpy_async(slot.inverse, a.inverse + row, a.heads*sizeof(float), GDRAM2NRAM);
+  __memcpy_async(slot.cosine, a.cosine + token*a.rotary, a.rotary*sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(slot.sine, a.sine + token*a.rotary, a.rotary*sizeof(BF), GDRAM2NRAM);
+}
+
+#endif
 // Hoist table reads out of the head loop. A worker owns one token
 // at a time, including all of its paired Q (or K) rows.
 template<bool Reverse>
 __mlu_global__ void rope_rows(RmsRows a, float *partials) {
+#if defined(INFINIOPS_MLU_QK_RMS_ROPE_BACKWARD)
+  constexpr int cap = rope_cap;
+  __nram__ RopeInput inputs[Reverse ? 2 : 1];
+#else
   constexpr int cap = 24*256;
+#endif
   __nram__ BF buf[cap];
   __nram__ float x[cap], tmp[cap], partner[cap], rotated[cap], dx[cap];
   __nram__ float weight[256], cosine[256], sine[256], inverse[64], accum[256], sums[256];
@@ -219,6 +285,31 @@ __mlu_global__ void rope_rows(RmsRows a, float *partials) {
   read_row(weight, buf, a.weight, n);
   if (a.offset) __bang_add_scalar(weight, weight, 1.f, n);
   if (a.dw) __bang_write_value(accum, n, 0.f);
+#if defined(INFINIOPS_MLU_QK_RMS_ROPE_BACKWARD)
+  const int tokens = a.rows / heads;
+  int slot = 0;
+  if constexpr (Reverse) {
+    if (taskId < tokens) load_rope(inputs[slot], a, taskId);
+  }
+  for (int token = taskId; token < tokens; token += taskDim) {
+    const int row = token*heads;
+    if constexpr (Reverse) {
+      RopeInput &current = inputs[slot];
+      slot ^= 1;
+      __sync_io();
+      if (token + taskDim < tokens) load_rope(inputs[slot], a, token + taskDim);
+      __bang_bfloat162float(x, current.x, total);
+      __bang_bfloat162float(dx, current.dy, total);
+      __bang_bfloat162float(cosine, current.cosine, rotary);
+      __bang_bfloat162float(sine, current.sine, rotary);
+      __memcpy(inverse, current.inverse, heads*sizeof(float), NRAM2NRAM);
+    } else {
+      __memcpy(buf, a.x+row*a.pitch, n*sizeof(BF), GDRAM2NRAM,
+               n*sizeof(BF), a.pitch*sizeof(BF), heads-1);
+      __bang_bfloat162float(x, buf, total);
+      read_row(cosine, buf, a.cosine+token*rotary, rotary);
+      read_row(sine, buf, a.sine+token*rotary, rotary);
+#else
   for (int token = taskId; token < a.rows/heads; token += taskDim) {
     const int row = token*heads;
     __memcpy(buf, a.x+row*a.pitch, n*sizeof(BF), GDRAM2NRAM,
@@ -230,6 +321,7 @@ __mlu_global__ void rope_rows(RmsRows a, float *partials) {
       __memcpy(inverse, a.inverse+row, heads*sizeof(float), GDRAM2NRAM);
       read_row(dx, buf, a.dy+row*n, total);
     } else {
+#endif
       __bang_mul(tmp, x, x, total);
       for (int h = 0; h < heads; ++h)
         inverse[h] = 1.f/sqrtf(__bang_sum(tmp+h*n, n)/n + a.eps);
@@ -284,6 +376,75 @@ __mlu_global__ void rope_rows(RmsRows a, float *partials) {
   if (a.dw) __memcpy(partials+taskId*n, accum, n*sizeof(float), NRAM2GDRAM);
 }
 
+// Opt in only for isolated builds until the ATen model route is validated.
+#if defined(INFINIOPS_MLU_QK_RMS_ROPE_128)
+template<int Heads>
+__mlu_func__ void fetch_heads(BF *data, const RmsRows &a, int token) {
+  constexpr int n = 128, size = Heads * n;
+  const int row = token * Heads;
+  if (a.pitch == n)
+    __memcpy_async(data, a.x + row * n, size * sizeof(BF), GDRAM2NRAM);
+  else
+    __memcpy_async(data, a.x + row * a.pitch, n * sizeof(BF), GDRAM2NRAM,
+                   n * sizeof(BF), a.pitch * sizeof(BF), Heads - 1);
+  __memcpy_async(data + size, a.cosine + token * n, n * sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(data + size + n, a.sine + token * n, n * sizeof(BF), GDRAM2NRAM);
+}
+
+// Full-width forward only. Keep the per-head reduction and every BF16
+// rounding point, but avoid staging the whole rotary prefix twice.
+template<int Heads>
+__mlu_global__ void rope_forward_128(RmsRows a) {
+  constexpr int n = 128, size = Heads * n;
+  __nram__ BF input[2][size + 2 * n], buf[size];
+  __nram__ float x[size], tmp[size], partner[size];
+  __nram__ float w[n], sine[n], cosine[n], inverse[Heads];
+  read_row(w, buf, a.weight, n);
+  if (a.offset) __bang_add_scalar(w, w, 1.f, n);
+  const int tokens = a.rows / Heads;
+  int slot = 0;
+  if (taskId >= tokens) return;
+  fetch_heads<Heads>(input[slot], a, taskId);
+  for (int token = taskId; token < tokens; token += taskDim) {
+    const int row = token * Heads;
+    BF *data = input[slot], *tables = data + size;
+    slot ^= 1;
+    __sync_io();
+    if (token + taskDim < tokens)
+      fetch_heads<Heads>(input[slot], a, token + taskDim);
+    __bang_bfloat162float(x, data, size);
+    __bang_mul(tmp, x, x, size);
+#pragma unroll
+    for (int h = 0; h < Heads; ++h)
+      inverse[h] = __bang_sum(tmp + h * n, n);
+#pragma unroll
+    for (int h = 0; h < Heads; ++h)
+      inverse[h] = 1.f / sqrtf(inverse[h] / n + a.eps);
+    __memcpy(a.inverse + row, inverse, Heads * sizeof(float), NRAM2GDRAM);
+#pragma unroll
+    for (int h = 0; h < Heads; ++h)
+      __bang_mul_scalar(x + h * n, x + h * n, inverse[h], n);
+    if (!a.offset) round_row(x, buf, size);
+    __bang_cycle_mul(x, x, w, size, n);
+    round_row(x, buf, size);
+    __bang_bfloat162float(sine, tables + n, n);
+    __bang_bfloat162float(cosine, tables, n);
+    __bang_mul_scalar(sine, sine, -1.f, n / 2);
+    __memcpy(partner, x + n / 2, n / 2 * sizeof(float), NRAM2NRAM,
+             n * sizeof(float), n * sizeof(float), Heads - 1);
+    __memcpy(partner + n / 2, x, n / 2 * sizeof(float), NRAM2NRAM,
+             n * sizeof(float), n * sizeof(float), Heads - 1);
+    __bang_cycle_mul(partner, partner, sine, size, n);
+    round_row(partner, buf, size);
+    __bang_cycle_mul(x, x, cosine, size, n);
+    round_row(x, buf, size);
+    __bang_add(x, x, partner, size);
+    __bang_float2bfloat16_rn(buf, x, size);
+    __memcpy(a.out + row * n, buf, size * sizeof(BF), NRAM2GDRAM);
+  }
+}
+#endif
+
 // The second pass is parallel by column. One compact FP32 partial per
 // worker bounds workspace independently of the number of token rows.
 __mlu_global__ void weight_gradient(const float *partials, unsigned short *dw, int width, int parts) {
@@ -308,11 +469,24 @@ void rms(const RmsRows &a, float *partials) {
   if (a.rotary && a.heads >= 2 && a.heads <= 32 && a.width <= 256 &&
       a.width * a.heads <= 6144) {
     if (a.dy) rope_rows<true><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
+#if defined(INFINIOPS_MLU_QK_RMS_ROPE_128)
+    else if (a.width == 128 && a.rotary == 128 && a.heads == 32)
+      rope_forward_128<32><<<grid, cnrtFuncTypeBlock, q>>>(a);
+    else if (a.width == 128 && a.rotary == 128 && a.heads == 8)
+      rope_forward_128<8><<<grid, cnrtFuncTypeBlock, q>>>(a);
+#endif
     else rope_rows<false><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
   } else if (a.dy && !a.rotary && !a.gate && !a.residual && !a.sum && a.eps == 0.f &&
              a.pitch == a.width && a.rows > 64 && a.rows <= inverse_capacity &&
              (a.width == 1024 || a.width == 3584 || a.width == 4096 || a.width == 5120)) {
     dense_backward<<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
+#ifdef INFINIOPS_EXPERIMENTAL_MLU_RESIDUAL_RMS
+  } else if (a.residual && a.sum && !a.dy && !a.dw && !a.gate && !a.rotary &&
+             a.width == 4096 && a.pitch == a.width && a.rows >= 256 && a.rows <= 1024) {
+    // Keep at least 64 independent blocks when increasing the tile.
+    if (a.rows >= 512) launch_residual<8>(a, q);
+    else launch_residual<4>(a, q);
+#endif
   } else if (a.dy) rms_rows<true><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
   else rms_rows<false><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
   if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU RMS normalization failed");

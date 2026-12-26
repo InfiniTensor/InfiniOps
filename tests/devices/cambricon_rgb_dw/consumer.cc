@@ -117,6 +117,9 @@ void exercise(int rows, int cols, int channels, bool bias) {
   plan.run(ctx, args);
   check(cnrtQueueSync(first.value));
   a.verify(bias);
+  // Change the scratch pattern as well as the queue and tensor addresses.
+  std::fill(poison.begin(), poison.end(), 0x3f);
+  scratch.put(poison);
   ctx.stream = second.value;
   plan.run(ctx, b.bind(bias));
   check(cnrtQueueSync(second.value));
@@ -132,12 +135,12 @@ int main() try {
   infini::rt::set_runtime_device_type(Device::Type::kCambricon);
   int failures = 0;
   for (bool bias : {false, true}) {
-    for (bool tail : {false, true}) {
+    for (int rows : {32, 31, 3}) {
       try {
-        if (tail) exercise(3, 33, 65, bias);
-        else exercise(32, 32, 1024, bias);
+        // 31 x 33 leaves one position missing from the last spatial tile.
+        exercise(rows, rows == 32 ? 32 : 33, rows == 3 ? 65 : 1024, bias);
       } catch (const std::exception &e) {
-        std::cerr << "FAIL tail=" << tail << " db=" << bias << " " << e.what() << std::endl;
+        std::cerr << "FAIL rows=" << rows << " db=" << bias << " " << e.what() << std::endl;
         ++failures;
       }
     }
