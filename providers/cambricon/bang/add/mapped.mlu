@@ -12,6 +12,48 @@
 namespace infini::ops {
 namespace {
 
+// Unit inner strides allow one address calculation and two loads per
+// row, even when outer axes are broadcast, pitched or transposed. A complete
+// row fits in each of the three buffers and needs no vector tail padding.
+template <class T>
+__mlu_global__ void AddRowsKernel(const T *input, const T *other, T *output,
+                                  std::size_t rows, int width, AddMapping mapping,
+                                  AddAlpha<T> alpha) {
+  auto *a = reinterpret_cast<T *>(add_nram_buffer);
+  auto *b = a + width;
+  auto *result = b + width;
+  for (std::size_t row = taskId; row < rows; row += taskDim) {
+    auto index = row;
+    std::ptrdiff_t left = 0, right = 0, dst = 0;
+    for (int axis = mapping.rank - 2; axis >= 0; --axis) {
+      // The usual matrix or single-batch view needs no division.
+      const bool done = index < mapping.shape[axis];
+      const auto coord = static_cast<std::ptrdiff_t>(done ? index : index % mapping.shape[axis]);
+      left += coord * mapping.input[axis];
+      right += coord * mapping.other[axis];
+      dst += coord * mapping.out[axis];
+      if (done) break;
+      index /= mapping.shape[axis];
+    }
+    // Both inputs are staged before writing a potentially aliased row.
+    __memcpy(a, input + left, width * sizeof(T), GDRAM2NRAM);
+    __memcpy(b, other + right, width * sizeof(T), GDRAM2NRAM);
+    BangAdd(a, b, result, width, alpha);
+    __memcpy(output + dst, result, width * sizeof(T), NRAM2GDRAM);
+  }
+}
+
+template <class T>
+bool use_rows(const AddMapping &mapping) {
+  if constexpr (!std::is_same_v<T, float> && !std::is_same_v<T, __bang_bfloat16>)
+    return false;
+  const int last = mapping.rank - 1;
+  if (last < 0) return false;
+  const auto width = mapping.shape[last];
+  return width && width % 64 == 0 && width <= (NRAM_MAX_SIZE - 256) / (3 * sizeof(T)) &&
+         mapping.input[last] == 1 && mapping.other[last] == 1 && mapping.out[last] == 1;
+}
+
 template <class T>
 __mlu_global__ void AddMappedKernel(const T *input, const T *other, T *output,
                                     std::size_t elements, AddMapping mapping,
@@ -84,6 +126,10 @@ void AddMappedUnion(int core_per_cluster, int cluster_count, cnrtQueue_t queue,
     AddKernel<T><<<grid, cnrtFuncTypeUnion1, queue>>>(lhs, rhs, dst,
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
         elements, 0, true, true, scale);
+  } else if (use_rows<T>(mapping)) {
+    const auto width = mapping.shape[mapping.rank - 1];
+    AddRowsKernel<T><<<grid, cnrtFuncTypeUnion1, queue>>>(lhs, rhs, dst,
+        elements / width, static_cast<int>(width), mapping, scale);
   } else {
     AddMappedKernel<T><<<grid, cnrtFuncTypeUnion1, queue>>>(lhs, rhs, dst,
         elements, mapping, scale);
