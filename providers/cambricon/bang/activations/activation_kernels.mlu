@@ -2,6 +2,7 @@
 #include "native/cambricon/common.h"
 #include "native/cambricon/data_type_.h"
 
+#include <bang_fusor.h>
 #include <cmath>
 #include <cstdint>
 #include <type_traits>
@@ -48,6 +49,80 @@ template <class T> __mlu_device__ float to_float(T value) {
     return __bfloat162float(value);
   else
     return value;
+}
+
+using Bf16 = __bang_bfloat16;
+// 205 vectors per tile. The two FP32 work arrays and two BF16 input/output
+// slots use 16 bytes per lane, with no global scratch.
+constexpr int gelu_capacity = 13120;
+static_assert(gelu_capacity % 64 == 0);
+
+template <bool approximate>
+__mlu_device__ void gelu_tile(Bf16 *input, Bf16 *out, int n) {
+  __nram__ float x[gelu_capacity], y[gelu_capacity];
+  __bang_bfloat162float(x, input, n);
+  if constexpr (approximate) {
+    // Keep the scalar product order to avoid premature overflow in x^3.
+    bang::experimental::fusor<float>(y, x, n)
+        .mul(0.044715f).mul(x).mul(x).add(x).mul(0.7978845608028654f);
+    // libdevice handles the infinite argument of an overflowing finite cubic.
+    __cn_vector_tanh_f32(n, y, y);
+  } else {
+    __bang_mul_scalar(y, x, 0.7071067811865475f, n);
+    __bang_erf(y, y, n);
+  }
+  // Preserve the pinned ComputeGelu FP32 order, including the first product.
+  __bang_mul_scalar(x, x, 0.5f, n);
+  bang::experimental::fusor<float>(y, y, n).add(1.0f).mul(x);
+  __bang_float2bfloat16(out, y, n);
+}
+
+__mlu_device__ void clear_gelu_tail(Bf16 *data, int live) {
+  if (live % 64) {
+    // Clear 32 pairs, then replace only the live lanes with DMA.
+    __bang_write_value(reinterpret_cast<int *>(data + live / 64 * 64), 32, 0);
+    __sync();
+  }
+}
+
+template <bool approximate>
+__mlu_global__ void gelu_dense(const Bf16 *input, Bf16 *out, int count) {
+  if (__is_mpu()) return;
+  __nram__ Bf16 src[2][gelu_capacity], dst[2][gelu_capacity];
+  // Divide each task's share evenly among rounds of at most gelu_capacity.
+  // The bounded count leaves room for rounding and signed grid strides.
+  const int vectors = (count + taskDim * 64 - 1) / (taskDim * 64);
+  constexpr int max_vectors = gelu_capacity / 64;
+  const int waves = (vectors + max_vectors - 1) / max_vectors;
+  const int tile = (vectors + waves - 1) / waves * 64;
+  const int stride = taskDim * tile;
+  int i = taskId * tile;
+  if (i >= count) return;
+  int slot = 0;
+  int live = count - i < tile ? count - i : tile;
+  clear_gelu_tail(src[slot], live);
+  __memcpy(src[slot], input + i, live * sizeof(Bf16), GDRAM2NRAM);
+  for (;;) {
+    // Only full tiles have a successor. Overlap the previous store and next
+    // load with this tile, draining both transfers before reusing a slot.
+    const int next = slot ^ 1;
+    const int remaining = count - i - stride;
+    const int ahead = remaining < tile ? remaining : tile;
+    if (i >= stride)
+      __memcpy_async(out + (i - stride), dst[next], tile * sizeof(Bf16), NRAM2GDRAM);
+    if (ahead > 0) {
+      clear_gelu_tail(src[next], ahead);
+      __memcpy_async(src[next], input + i + stride, ahead * sizeof(Bf16), GDRAM2NRAM);
+    }
+    gelu_tile<approximate>(src[slot], dst[slot], (live + 63) / 64 * 64);
+    // Waiting for DMA alone can expose unfinished conversions to the next store.
+    __sync();
+    if (ahead <= 0) break;
+    i += stride;
+    live = ahead;
+    slot = next;
+  }
+  __memcpy(out + i, dst[slot], live * sizeof(Bf16), NRAM2GDRAM);
 }
 
 // Use one FP32 vector pipeline for both storage formats and FP32 itself.
@@ -132,6 +207,18 @@ __mlu_global__ void wide_relu(const std::uint32_t *input, std::uint32_t *out,
   }
 }
 } // namespace
+
+void LaunchDenseGelu(cnrtQueue_t queue, cnrtDim3_t grid, const void *input, void *out,
+                     int count, bool approximate) {
+  auto *x = static_cast<const Bf16 *>(input);
+  auto *y = static_cast<Bf16 *>(out);
+  CNRT_CHECK(cnrtGetLastError());
+  if (approximate)
+    gelu_dense<true><<<grid, cnrtFuncTypeUnion1, queue>>>(x, y, count);
+  else
+    gelu_dense<false><<<grid, cnrtFuncTypeUnion1, queue>>>(x, y, count);
+  CNRT_CHECK(cnrtGetLastError());
+}
 
 template <class Storage, bool silu>
 void LaunchSigmoidFamily(cnrtQueue_t queue, cnrtDim3_t grid,

@@ -15,6 +15,9 @@ struct UnaryLayout {
   bool out_contiguous;
 };
 
+void LaunchDenseGelu(cnrtQueue_t queue, cnrtDim3_t grid, const void *input, void *out,
+                     int count, bool approximate);
+
 template <class Storage, bool silu>
 void LaunchSigmoidFamily(cnrtQueue_t queue, cnrtDim3_t grid,
                          const void *input, void *out, void *workspace,

@@ -92,6 +92,10 @@ public:
     auto *workspace = context.workspace;
     const auto dtype = args.out.dtype();
     if constexpr (std::is_same_v<Contract, contracts::Gelu>) {
+      if (!attrs.tanh_approximation && dtype == DataType::kBFloat16 && input_contiguous_ && out_contiguous_ &&
+          elements_ >= 4096 && elements_ <= INT32_MAX / 2)
+        return cambricon::LaunchDenseGelu(queue, grid, input, out, static_cast<int>(elements_),
+                                         attrs.tanh_approximation);
       DispatchFunc<device, FloatingStorage>(dtype, [&](auto tag) {
         using Storage = typename decltype(tag)::type;
         if (row_layout())
