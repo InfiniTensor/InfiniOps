@@ -1,0 +1,82 @@
+#pragma once
+
+namespace infini::ops::cambricon {
+namespace {
+// One task owns a whole row. Only the last tile may require padding.
+// Keep the row maximum and reciprocal separate, including for invalid labels.
+constexpr int block_size = 16384;
+
+template<bool backward>
+__mlu_global__ void vector_rows(Vocab a) {
+  __nram__ float data[block_size], peak[32], stats[3];
+  __nram__ unsigned target[2];
+  for (int r = taskId; r < a.rows; r += taskDim) {
+    __memcpy(target, a.targets + 2 * r, 8, GDRAM2NRAM);
+    const int label = !target[1] && target[0] < static_cast<unsigned>(a.width)
+                          ? static_cast<int>(target[0]) : -1;
+    const int offset = r * a.width;
+    float maximum = -INFINITY;
+    float selected = NAN;
+    if constexpr (backward) {
+      __memcpy(stats, a.maxima + r, 4, GDRAM2NRAM);
+      __memcpy(stats + 1, a.inverse + r, 4, GDRAM2NRAM);
+      __memcpy(stats + 2, a.grad + r, 4, GDRAM2NRAM);
+      maximum = stats[0];
+    } else {
+      for (int i = 0; i < a.width; i += block_size) {
+        const int n = a.width - i < block_size ? a.width - i : block_size;
+        const int padded = (n + 63) / 64 * 64;
+        if (n != padded) __bang_write_value(data + padded - 64, 64, -INFINITY);
+        __memcpy(data, a.x + offset + i, 4 * n, GDRAM2NRAM);
+        __bang_nan_argmax(peak, data, padded);
+        if (peak[0] > maximum || peak[0] != peak[0]) maximum = peak[0];
+        if (label >= i && label < i + n) selected = data[label - i];
+      }
+    }
+    float sum = 0.f, residual = 0.f;
+    for (int i = 0; i < a.width; i += block_size) {
+      const int n = a.width - i < block_size ? a.width - i : block_size;
+      const int padded = (n + 63) / 64 * 64;
+      if (n != padded) __bang_write_value(data + padded - 64, 64, -INFINITY);
+      __memcpy(data, a.x + offset + i, 4 * n, GDRAM2NRAM);
+      __bang_add_scalar(data, data, -maximum, padded);
+      __bang_exp(data, data, padded);
+      if constexpr (backward) {
+        if (label < 0) {
+          __bang_write_value(data, padded, NAN);
+        } else {
+          __bang_mul_scalar(data, data, stats[1], padded);
+          if (label >= i && label < i + n) data[label - i] -= 1.f;
+          __bang_mul_scalar(data, data, stats[2], padded);
+        }
+        __memcpy(a.dx + offset + i, data, 4 * n, NRAM2GDRAM);
+      } else {
+        // Compensate across tile sums. Within a tile the FP32 reduction
+        // tree differs from the default scalar implementation.
+        const float term = __bang_sum(data, padded) - residual;
+        const float next = sum + term;
+        residual = (next - sum) - term;
+        sum = next;
+      }
+    }
+    if constexpr (!backward) {
+      stats[0] = maximum;
+      stats[1] = 1.f / sum;
+      stats[2] = label < 0 ? NAN : (maximum - selected) + logf(sum);
+      __memcpy(a.maxima + r, stats, 4, NRAM2GDRAM);
+      __memcpy(a.inverse + r, stats + 1, 4, NRAM2GDRAM);
+      __memcpy(a.loss + r, stats + 2, 4, NRAM2GDRAM);
+    }
+  }
+}
+} // namespace
+
+void vocab_vector(Vocab a, cnrtQueue_t queue) {
+  if (!a.rows) return;
+  const cnrtDim3_t grid{static_cast<unsigned>(a.rows < 32 ? a.rows : 32), 1, 1};
+  if (a.dx) vector_rows<true><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  else vector_rows<false><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("BANG vector vocabulary cross entropy launch");
+}
+} // namespace infini::ops::cambricon
