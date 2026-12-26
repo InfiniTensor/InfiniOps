@@ -4,11 +4,26 @@
 > 模型：https://huggingface.co/Qwen/Qwen3.8-27B
 > 状态：**提交态 PR**——算子层交付物已就绪，GPU 端编译/运行/计时 0 次（全部 `NOTE(verify-on-gpu)` / "待实测"，不虚构数字）。
 
-## 1. 模型事实与可行性
+## 1. 模型事实与可行性（P0 风险项已定案：model_type = qwen3_5，基线可直接跑）
 
-- `Qwen3.8-27B` 为 **dense 27B** 文本模型（**待核**：层数/hidden/注意力配置以官方 config.json 为准；SwiGLU MLP 与 per-layer qk_norm 为 Qwen3 系既知结构，**待核**）。
-- **P0 风险项（基线期首先确认）**：InfiniLM 当前 `csrc/models/` 目录清单（`qwen2 / qwen3 / qwen3_5 / qwen3_5_moe / qwen3_moe / qwen3_next / qwen3_vl / ...`，main 实证）**无 `qwen3.8` / `qwen3_8` 目录**。子题 3 的官方 config `model_type` 若落在既有实现（如与 `qwen3_5` dense 同构）→ 基线直接可跑；若为新 model_type → 需先做模型注册/适配（InfiniLM MODELS.md 给出注册宏与目录规范，工作量可控），再进入九齿优化。**此项在基线期 2 小时内定案**，本 PR 不预支该工作量。
-- 推理路径热点与子题 1 同源（SwiGLU + qk_norm + GEMM），但 dense 27B 无 MoE/DeltaNet 分支，热点更集中。
+**来源**：`hf-mirror.com/Qwen/Qwen3.8-27B/raw/main/config.json`（2026-12-27 实读）+ `InfiniLM` main `b4ad71b` 源码核对。
+
+| 项 | 实测值 |
+|---|---|
+| `model_type` | **`qwen3_5`**（InfiniLM 已注册，`INFINILM_REGISTER_EXPLICIT_CAUSAL_LM_MODEL(qwen3_5, Qwen35ForCausalLM, create_qwen3_5_model_config)`） |
+| `architectures` | `Qwen3_5ForConditionalGeneration` |
+| 文本层数 / 隐藏维 | 64 层 / hidden 5120 / intermediate 17408 |
+| 注意力 | 24 Q heads / 4 KV heads / head_dim 256；`layer_types` = **GDN 线性注意力 ×3 + 全注意力 ×1**（`full_attention_interval=4`，16 层全注意力 + 48 层线性注意力） |
+| 线性注意力 | `linear_num_key_heads=16`、`linear_num_value_heads=48`；`attn_output_gate=True` |
+| 上下文 / MTP | `max_position_embeddings=262144`；`mtp_num_hidden_layers=1` |
+| 视觉塔 | `vision_config`：**hidden 1152 / depth 27 / num_heads 16 / patch_size 16**（与子题 2 的 SigLIP 同构！） |
+| 其他 | `tie_word_embeddings=False`；`vocab_size=248320` |
+
+**结论（P0 关闭）**：
+1. **不需要新模型注册/适配**——InfiniLM 已有 `qwen3_5` 实现，且源码实证它支持 `layer_types=linear_attention/full_attention`（`qwen3_5_decoderLayer.hpp` 复用 `qwen3_next_gated_deltanet`）、支持 `vision_config`（`qwen3_5_model.cpp` `bind_child("visual", ...)`）。基线可直接跑。
+2. **不是纯文本 dense 27B**——原推断错误已修正：Qwen3.8-27B 是 **Qwen3_5 架构的混合注意力（GDN 线性注意力 + 全注意力）+ 视觉塔**模型（`language_model_only=false`）。
+3. **重大复用机会**：视觉塔 `hidden=1152/depth=27/heads=16/patch16` 与子题 2 MiniCPM-V-2_6 的 SigLIP 完全同构 → **子题 2 的 K1 layer_norm / K2 gelu / K3 fused_add_layer_norm 可直接用于子题 3 的视觉塔**；文本侧热点（GDN 线性注意力 + SwiGLU）与子题 1 同源。
+4. 仍待算力：基线实测（首 token、吞吐）、profile 定稿热点排行。
 
 ## 2. 热点排序（静态推断，**未 profile**，算力到位后重排定稿）
 
@@ -16,7 +31,8 @@
 |---|---|---|---|
 | 1 | SwiGLU `silu_and_mul`（每层 MLP） | 缺 | 本 PR 交付 `silu`（元素级，仅配置路线）；**融合版 `silu_and_mul` 九齿 kernel = P1** |
 | 2 | `qk_norm`（每层） | 现成 `fused_qk_norm` / `fused_qk_rms_norm` | 直接纳入基准对比 |
-| 3 | 大 GEMM（27B dense 权重访存） | 上游 matmul 路线 | P2（与 P1 融合算子联动评估） |
+| 3 | 视觉塔 K1/K2/K3（复用子题 2 交付物） | 本 PR 系列已含（子题 2 PR #1119） | 子题 3 直接复用，profile 后定优先级 |
+| 4 | 大 GEMM / GDN 线性注意力 | 上游 GDN 实现 | P2 |
 
 ## 3. 本 PR 改动
 
@@ -41,4 +57,4 @@
 
 ## 6. 计划
 
-P0：基线期确认 model_type 映射（§1 风险项）→ P1：`silu_and_mul` 融合版九齿 kernel → profile 定稿热点 → M6 计时 → 更新本 PR 数据。
+P0 已关闭（model_type=qwen3_5）→ P1：`silu_and_mul` 融合版九齿 kernel → profile 定稿热点 → M6 计时 → 更新本 PR 数据。
