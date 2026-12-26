@@ -19,13 +19,14 @@ void exercise(const sdk::Registry &reg, Context ctx, size_t t, size_t d,
   };
   auto a = args(1);
   const Op::Attrs attrs{1.e-6f, mode};
-  if (d != 4096 || t > 1024) {
+  if ((d > 128 && d != 4096) || t > 1024) {
     require(bool(Op::validate(ctx, a, attrs, true)), "boundary metadata");
     require(!reg.can_prepare<Op>(ctx, a, attrs, {id}), "unsupported shape");
     std::cout << "REJECT " << t << "x" << d << std::endl;
     return;
   }
 
+  require(t <= d, "sparse probe dimensions");
   // Sparse dy gives an exact projection and at most one dW term per
   // column. Multipliers near one expose both BF16 rounding boundaries.
   auto expected = dx.host, shared = dx.host, gamma = dw.host;
@@ -53,7 +54,7 @@ void exercise(const sdk::Registry &reg, Context ctx, size_t t, size_t d,
       if (add && expected[k] != round_bf(raw + fp(ds.host[k]))) ++witnesses;
     }
   }
-  require(!add || witnesses, "rounding counterexample");
+  require(d != 4096 || !add || witnesses, "rounding counterexample");
   for (auto *b : {&dy, &ds, &sum, &w, &dx, &skip, &dw}) b->upload();
   r.upload();
   auto plan = reg.prepare<Op>(ctx, args(0), attrs, {id});
@@ -67,7 +68,9 @@ void exercise(const sdk::Registry &reg, Context ctx, size_t t, size_t d,
   reject({a.dy,a.dsum,a.sum,a.w,a.r,a.dx,a.dx,a.dw});
   reject({a.dy,a.dsum,a.sum,a.w,a.r,a.dy,a.dskip,a.dw});
   reject({a.dy,a.dsum,a.sum,a.w,a.r,a.dx,a.sum,a.dw});
-  reject({a.dy,a.dsum,a.sum,a.w,a.r,a.dx,Tensor(dx.ptr(0), {t,d}, bf, ctx.device),a.dw});
+  Op::Args shifted{a.dy,a.dsum,a.sum,a.w,a.r,a.dx,Tensor(dx.ptr(0), {t,d}, bf, ctx.device),a.dw};
+  if (t*d > 1) reject(shifted);
+  else require(bool(Op::validate(ctx, shifted, attrs, true)), "adjacent singletons");
   if (add) {
     reject({a.dy,a.dsum,a.sum,a.w,a.r,*a.dsum,a.dskip,a.dw});
     reject({a.dy,a.dsum,a.sum,a.w,a.r,a.dx,*a.dsum,a.dw});
@@ -87,6 +90,24 @@ void exercise(const sdk::Registry &reg, Context ctx, size_t t, size_t d,
   require(!reg.can_prepare<Op>(ctx, a, {0.f, mode}, {id}), "epsilon");
   require(!reg.can_prepare<Op>(ctx, a, {1.e-6f, 2}, {id}), "mode");
   require(dx.read() == dx.host && skip.read() == skip.host && dw.read() == dw.host, "reject wrote");
+  if (t == 403 && weight && add) {
+    for (unsigned failure : {1u, 2u}) {
+      fail_at = failure;
+      launches = 0;
+      bool threw = false;
+      try { plan.run_if_supported(ctx, a, attrs); }
+      catch (const std::runtime_error &) { threw = true; }
+      fail_at = 0;
+      require(threw && launches == failure && mcGetLastError() == mcSuccess, "submission failure");
+      check(mcStreamSynchronize(other.value));
+      require(dw.read() == dw.host, "failed dW write");
+      if (failure == 1)
+        require(dx.read() == dx.host && skip.read() == skip.host, "failed dual write");
+      else
+        require(dx.read() == expected && skip.read() == expected, "first submission");
+    }
+    launches = 0;
+  }
   plan.run(ctx, a);
   check(mcStreamSynchronize(other.value));
   require(launches == 1u + weight && last_stream == other.value, "stream or count");
@@ -123,10 +144,14 @@ int main(int argc, char **argv) {
   sdk::Registry reg;
   sdk::register_local_providers(reg);
   reg.freeze();
+  require(!reg.has_default(Op::key, Device::Type::kMetax), "unexpected default");
   exercise(reg, ctx, 1025, 4096, 0, true, true);
-  for (size_t d : {4, 4095, 4097}) exercise(reg, ctx, 2, d, 0, false, false);
+  for (size_t d : {129, 4095, 4097}) exercise(reg, ctx, 2, d, 0, false, false);
   for (int mode : {0, 1})
     for (bool add : {false, true})
-      for (bool weight : {false, true})
+      for (bool weight : {false, true}) {
+        for (size_t d : {1, 4, 7, 8, 31, 32, 127, 128})
+          exercise(reg, ctx, std::min<size_t>(d, 33), d, mode, add, weight, 3);
         for (size_t t : {1, 17, 403, 1024}) exercise(reg, ctx, t, 4096, mode, add, weight, t == 403 ? 17 : 0);
+      }
 }

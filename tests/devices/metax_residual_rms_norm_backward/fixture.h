@@ -7,14 +7,12 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
-#include <random>
 #include <string>
 
 namespace {
 unsigned launches, fail_at;
 bool stale;
 mcStream_t last_stream;
-const void *last_kernel;
 } // namespace
 
 // Inject a recycled context handle and a real invalid launch only in this test.
@@ -29,7 +27,6 @@ extern "C" mcError_t __real_mcLaunchKernel(const void *, dim3, dim3, void **, si
 extern "C" mcError_t __wrap_mcLaunchKernel(const void *fn, dim3 grid, dim3 block,
                                           void **args, size_t bytes, mcStream_t stream) {
   if (++launches == fail_at) block = dim3(0);
-  last_kernel = fn;
   last_stream = stream;
   return __real_mcLaunchKernel(fn, grid, block, args, bytes, stream);
 }
