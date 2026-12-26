@@ -74,7 +74,8 @@ struct TuningSignature {
   void Absorb(const Tensor& t) {
     const auto shape = t.shape();
     const auto strides = t.strides();
-    tensors.push_back({{shape.begin(), shape.end()}, t.dtype(),
+    tensors.push_back({{shape.begin(), shape.end()},
+                       t.dtype(),
                        {strides.begin(), strides.end()}});
   }
 

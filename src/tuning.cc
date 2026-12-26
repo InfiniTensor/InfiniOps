@@ -15,7 +15,8 @@ namespace {
 
 using Json = nlohmann::json;
 
-constexpr int kTuningCacheVersion = 1;
+// Version 1 readers ignore strides and would merge distinct layouts.
+constexpr int kTuningCacheVersion = 2;
 constexpr char kDefaultTuningPath[] = "tuning.json";
 
 bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
@@ -68,7 +69,8 @@ std::optional<Device::Type> DeviceTypeFromString(std::string_view name,
 Json SignatureToJson(const TuningSignature& signature) {
   Json tensors = Json::array();
   for (const auto& tensor : signature.tensors) {
-    Json entry{{"shape", tensor.shape}, {"dtype", static_cast<int>(tensor.dtype)}};
+    Json entry{{"shape", tensor.shape},
+               {"dtype", static_cast<int>(tensor.dtype)}};
     if (!tensor.strides.empty()) entry["strides"] = tensor.strides;
     tensors.push_back(std::move(entry));
   }
@@ -164,10 +166,10 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
     return;
   }
 
-  if (version->get<int>() != kTuningCacheVersion) {
-    std::cerr << "[TuningManager] Warning: tuning.json version "
-              << version->get<int>() << " not supported (expected "
-              << kTuningCacheVersion << ")" << std::endl;
+  if (*version != 1 && *version != kTuningCacheVersion) {
+    std::cerr << "[TuningManager] Warning: tuning.json version " << *version
+              << " not supported (expected 1 or " << kTuningCacheVersion << ")"
+              << std::endl;
     return;
   }
 
