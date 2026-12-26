@@ -72,10 +72,13 @@ void check_dk(Device device, std::size_t tokens, std::size_t width, Scores layou
     std::fill_n(w.begin() + offset, matrices * square, Word{0});
     for (std::size_t i = 0; i < elements; ++i)
       x[offset + i] = static_cast<Word>(0x3e00 + (i * 137 + pass * 19) % 509);
+    const auto selected = [&](std::size_t h, std::size_t j) {
+      return j + 1 == tokens ? j : (j * 17 + h * 13 + pass) % tokens;
+    };
     for (std::size_t h = 0; h < heads; ++h) {
       const auto matrix = matrices == 1 ? 0 : h;
       for (std::size_t j = 0; j < tokens; ++j) {
-        const auto k = j + 1 == tokens ? j : (j * 17 + matrix * 13 + pass) % tokens;
+        const auto k = selected(matrix, j);
         w[offset + matrix * square + k * tokens + j] = one;
         for (std::size_t i = 0; i < width; ++i)
           expected[offset + (h * width + i) * tokens + j] = x[offset + k * pitch + h * width + i];
@@ -87,6 +90,39 @@ void check_dk(Device device, std::size_t tokens, std::size_t width, Scores layou
     check(cnrtQueueSync(static_cast<cnrtQueue_t>(context.stream)));
     require(dk.get<Word>() == expected, "incorrect dK or guard corruption");
     require(q.get<Word>() == x && ds.get<Word>() == w, "modified Q or dS");
+    // A direct dS^T Q submission writes [head, token, channel]. Also
+    // exercise Q expanded from a single head, retaining the token pitch.
+    if (layout == Scores::Independent && tokens == 1025) {
+      Tensor transposed(b.data(), {heads, tokens, tokens}, bf16, device,
+                        {b.stride(0), 1, b.stride(1)});
+      Tensor direct(y.data(), {heads, tokens, width}, bf16, device);
+      for (bool shared_query : {false, true}) {
+        Tensor input(a.data(), {heads, tokens, width}, bf16, device,
+                     {shared_query ? 0 : a.stride(0), a.stride(2), 1});
+        Gemm::Args args{transposed, input, direct};
+        auto direct_plan = sdk::global_registry().prepare<Gemm>(context, args, attrs);
+        require(direct_plan.provider_id() == plan.provider_id(), "unexpected direct dK provider");
+        Buffer scratch(direct_plan.workspace_size_in_bytes());
+        auto direct_context = context;
+        direct_context.workspace = scratch.data;
+        direct_context.workspace_size_in_bytes = scratch.bytes;
+        std::vector<Word> reference(expected.size(), poison);
+        dk.put(reference);
+        for (std::size_t h = 0; h < heads; ++h)
+          for (std::size_t j = 0; j < tokens; ++j) {
+            const auto k = selected(h, j);
+            const auto src = offset + k * pitch + (shared_query ? 0 : h * width);
+            const auto dst = offset + (h * tokens + j) * width;
+            std::copy_n(x.begin() + src, width, reference.begin() + dst);
+          }
+        direct_plan.run(direct_context, args, attrs);
+        check(cnrtQueueSync(static_cast<cnrtQueue_t>(direct_context.stream)));
+        require(dk.get<Word>() == reference, "incorrect direct dK or guard corruption");
+        require(q.get<Word>() == x && ds.get<Word>() == w, "direct dK modified inputs");
+        std::cout << "direct width=" << width << " shared_query=" << shared_query
+                  << " offset=" << offset << " exact=" << elements << std::endl;
+      }
+    }
     std::cout << plan.provider_id() << " tokens=" << tokens << " width=" << width
               << " layout=" << static_cast<int>(layout) << " offset=" << offset
               << " exact=" << elements << std::endl;
