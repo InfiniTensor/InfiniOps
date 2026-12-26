@@ -189,6 +189,37 @@ void exercise(Device device, std::size_t n) {
       }
       require(special == y, "nonfinite V escaped its lane");
     }
+    if (offset) {
+      // Hit three different kinds of inf-inf normalization in the last
+      // head and last tile. A genuinely NaN score must stay NaN.
+      const auto row = offset + ((n - 1) * heads + heads - 1) * width;
+      std::fill(x.begin(), x.end(), 0x3f80);
+      std::fill(keys.begin(), keys.end(), 0x3f80);
+      x[row] = 0x7f80;
+      x[row - heads * width] = 0xff80;
+      x[row - 2 * heads * width] = 0x7fc5;
+      keys[row - width] = 0x7f80;
+      q.put(x);
+      k.put(keys);
+      train.run(ctx, a);
+      sync();
+      auto public_lse = lse.get<float>();
+      const auto last = offset + heads * n - 1;
+      const auto inf = std::numeric_limits<float>::infinity();
+      require(public_lse[last] == inf && public_lse[last - 1] == -inf &&
+              std::isnan(public_lse[last - 2]) && std::isfinite(public_lse[last - 3]) &&
+              public_lse[last - n] == inf, "exceptional LSE");
+      grad.run(ctx, b);
+      sync();
+      auto after = lse.get<float>();
+      require(std::memcmp(after.data(), public_lse.data(), lse.bytes) == 0, "LSE modified");
+      // One infinite key makes every probability in its head NaN.
+      auto dvalues = dv.get<Word>();
+      for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t d = 0; d < width; ++d)
+          require((dvalues[offset + (i * heads + heads - 2) * width + d] & 0x7fff) > 0x7f80,
+                  "exceptional softmax gradient");
+    }
     std::cout << "PASS S=" << n << " offset=" << offset << " scratch=" << scratch << std::endl;
   }
 }
