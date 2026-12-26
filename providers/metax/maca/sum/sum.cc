@@ -2,6 +2,7 @@
 #include "../common/synchronous_dnn.h"
 #include <mcr/mc_runtime.h>
 #include <climits>
+#include <cstring>
 #include <algorithm>
 #include <limits>
 #include "../training_backend.h"
@@ -65,6 +66,89 @@ __global__ void sum_middle(const T *input, T *output, MiddleLayout layout, std::
     output[i] = T(value);
   }
 }
+
+// A NaN in the second operand wins, including its sign and payload.
+// Explicitly quiet it so operand commuting cannot change the result.
+__device__ __forceinline__ float ordered_add(float a, float b) {
+  return isnan(b) ? __uint_as_float(__float_as_uint(b) | 0x00400000u) : a + b;
+}
+
+// For these dense FP32 rows mcDNN folds columns 512 apart in increasing
+// order, then halves the distance at every level. A wave keeps the first
+// levels in registers. Do not redistribute the columns or reassociate sums.
+template <unsigned Width>
+__global__ void sum_last(const float *input, float *output) {
+  constexpr unsigned lanes = 64;
+  constexpr unsigned groups = (Width < 512 ? Width : 512) / lanes;
+  static_assert(Width % lanes == 0 && (groups & (groups - 1)) == 0);
+  const unsigned lane = threadIdx.x;
+  const auto *row = input + blockIdx.x * Width;
+  float partial[groups]{};
+#pragma unroll
+  for (unsigned chunk = 0; chunk < Width; chunk += 512) {
+#pragma unroll
+    for (unsigned i = 0; i < groups; ++i) {
+      const unsigned col = chunk + lanes * i;
+      if (col < Width) partial[i] = ordered_add(partial[i], row[col + lane]);
+    }
+  }
+#pragma unroll
+  for (unsigned step = groups / 2; step; step /= 2) {
+#pragma unroll
+    for (unsigned i = 0; i < step; ++i)
+      partial[i] = ordered_add(partial[i], partial[i + step]);
+  }
+  float value = partial[0];
+#pragma unroll
+  for (int step = lanes / 2; step; step /= 2)
+    value = ordered_add(value, __shfl_down_sync(~0ULL, value, step, lanes));
+  if (!lane) output[blockIdx.x] = value;
+}
+
+bool dense_last(const Tensor &x, std::size_t axis) {
+  if (x.dtype() != DataType::kFloat32 || axis + 1 != x.ndim() ||
+      !x.IsContiguous() || x.stride(axis) != 1)
+    return false;
+  const auto width = x.size(axis);
+  const auto rows = x.numel() / width;
+  if (rows < 256 || rows > 32768 ||
+      (width != 256 && width != 1152 && width != 2560 && width != 4096))
+    return false;
+  // Other library versions and devices may choose a different reduction tree.
+  mcDeviceProp_t prop{};
+  int version = 0;
+  return mcdnnGetVersion() == 1101 && mcRuntimeGetVersion(&version) == mcSuccess && version == 3050 &&
+         mcGetDeviceProperties(&prop, static_cast<int>(x.device().index())) == mcSuccess &&
+         std::strcmp(prop.name, "MetaX C500") == 0;
+}
+
+class LastPlan final : public sdk::Implementation<Contract> {
+  const metax::ContextIdentity owner_ = metax::current_context();
+
+ public:
+  Support binding_support(const Context &) const override {
+    if (!owner_.context || !(metax::current_context() == owner_))
+      return Support::No("MetaX dense Sum requires its preparing context");
+    return Support::Yes();
+  }
+  bool capture_safe() const override { return false; }
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    if (!binding_support(ctx) || !metax_training::Backend::current(ctx) || args.input.device() != ctx.device)
+      throw std::invalid_argument("MetaX Sum rebound to a foreign stream or device");
+    auto stream = static_cast<mcStream_t>(ctx.stream);
+    const auto *x = static_cast<const float *>(args.input.data());
+    auto *y = static_cast<float *>(const_cast<void *>(args.out.data()));
+    const auto rows = static_cast<unsigned>(args.out.numel());
+    switch (args.input.size(args.input.ndim() - 1)) {
+    case 256: sum_last<256><<<rows, 64, 0, stream>>>(x, y); break;
+    case 1152: sum_last<1152><<<rows, 64, 0, stream>>>(x, y); break;
+    case 2560: sum_last<2560><<<rows, 64, 0, stream>>>(x, y); break;
+    case 4096: sum_last<4096><<<rows, 64, 0, stream>>>(x, y); break;
+    default: throw std::invalid_argument("Unsupported MetaX dense Sum width");
+    }
+    metax_training::Backend::check_launch();
+  }
+};
 
 class MiddlePlan final : public sdk::Implementation<Contract> {
  public:
@@ -172,6 +256,8 @@ void metax_maca_sum::publish(sdk::Registry &registry) {
   registry.add<Contract>({id, Contract::hash, supports,
     [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs)
         -> std::unique_ptr<sdk::Kernel<Contract>> {
+      if (dense_last(args.input, axis_index(args.input, attrs)))
+        return std::make_unique<LastPlan>();
       if (!args.input.IsContiguous())
         return std::make_unique<MiddlePlan>(args.input, axis_index(args.input, attrs));
       return std::make_unique<SumPlan>(ctx, args, attrs);
