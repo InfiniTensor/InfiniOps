@@ -51,8 +51,16 @@ void check(const char *online) {
           !plan.workspace_size_in_bytes(), "wave metadata");
   const auto pref = reg.resolve_preference<Op>(ctx, wave);
   auto select = [&](const auto &) { return &pref; };
-  require(reg.prepare_preferred<Op>(ctx, a, {1}, select).provider_id() == wave.provider_id,
-          "positive axis");
+  auto retained = reg.prepare_preferred<Op>(ctx, a, {1}, select);
+  require(retained.provider_id() == native, "retained plan narrowed bindings");
+  auto immediate = reg.try_prepare_preferred<Op>(ctx, a, {1}, select, true);
+  require(immediate && immediate->provider_id() == wave.provider_id, "positive axis");
+  require(!reg.can_replace<Op>(ctx, a, {-1}, wave), "retained replacement");
+  checked(cudaStreamSynchronize(nullptr));
+  require(retained.run_if_supported(ctx, bind(1), {1}), "unaligned default rebind");
+  checked(cudaStreamSynchronize(first.handle));
+  result.reset(sentinel);
+  checked(cudaStreamSynchronize(nullptr));
   require(reg.prepare_preferred<Op>(ctx, bind(1), {-1}, select).provider_id() == native,
           "unaligned preference fallback");
   require(!plan.run_if_supported(Context(device), a, {-1}), "null stream");
