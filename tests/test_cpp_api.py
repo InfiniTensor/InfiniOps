@@ -259,6 +259,43 @@ def test_tuning_disabled_by_default(tmp_path):
         assert not cache_path.exists()
 
 
+def test_tuning_cache_hardware_id(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_hardware", _TUNING_CACHE_SOURCE)
+    path = tmp_path / "tuning.json"
+    environment = os.environ.copy()
+    environment.pop("INFINI_OPS_HARDWARE_ID", None)
+    environment.update(
+        INFINI_OPS_ENABLE_AUTO_TUNING="1",
+        INFINI_OPS_TUNING_PATH=str(path),
+        INFINI_OPS_TUNING_WARMUP="2",
+        INFINI_OPS_TUNING_REPEAT="3",
+    )
+
+    def run(mode, hardware_id=None):
+        env = environment.copy()
+        if hardware_id is not None:
+            env["INFINI_OPS_HARDWARE_ID"] = hardware_id
+
+        _run([str(binary), mode, str(path)], env=env)
+
+    run("initialize", "gpu-a")
+    assert json.loads(path.read_text())["hardware"] == "gpu-a"
+    run("lookup", "gpu-a")
+    run("miss", "gpu-b")
+    run("lookup")
+    run("lookup", "")
+
+    for unknown in (None, ""):
+        run("initialize", unknown)
+        assert "hardware" not in json.loads(path.read_text())
+        run("lookup", "gpu-a")
+
+    cache = json.loads(path.read_text())
+    cache["hardware"] = ""
+    path.write_text(json.dumps(cache))
+    run("lookup", "gpu-a")
+
+
 def _compile_cpp(tmp_path, name, source_text):
     install_prefixes = _install_prefixes()
     include_dirs = [prefix / "include" for prefix in install_prefixes]

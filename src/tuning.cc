@@ -18,14 +18,6 @@ using Json = nlohmann::json;
 constexpr int kTuningCacheVersion = 1;
 constexpr char kDefaultTuningPath[] = "tuning.json";
 
-// Optional hardware identity (for example device model or driver version) used
-// to reject a tuning cache produced on different hardware. Unset means
-// "unknown" and preserves the previous behaviour and cache format.
-std::string HardwareIdentity() {
-  const char* value = std::getenv("INFINI_OPS_HARDWARE_ID");
-  return value && *value ? std::string{value} : std::string{};
-}
-
 bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
   return value.size() == expected.size() &&
          std::equal(value.begin(), value.end(), expected.begin(),
@@ -42,6 +34,12 @@ bool EnvFlag(const char* name) {
   const std::string_view flag{value};
   return flag == "1" || EqualsIgnoreCase(flag, "ON") ||
          EqualsIgnoreCase(flag, "TRUE");
+}
+
+// The caller supplies this label; no device or driver is queried.
+std::string HardwareIdentity() {
+  const char* value = std::getenv("INFINI_OPS_HARDWARE_ID");
+  return value ? value : "";
 }
 
 int EnvInt(const char* name, int fallback) {
@@ -168,15 +166,16 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
     return;
   }
 
+  const auto current = HardwareIdentity();
   const Json* hardware = FindMember(root, "hardware");
-  if (hardware && hardware->is_string() &&
-      hardware->get_ref<const std::string&>() != HardwareIdentity()) {
-    std::cerr << "[TuningManager] Warning: tuning cache was produced on "
-              << "different hardware ("
-              << hardware->get_ref<const std::string&>()
-              << "), ignoring it" << std::endl;
-    cache_.clear();
-    return;
+  if (!current.empty() && hardware && hardware->is_string()) {
+    const auto& stored = hardware->get_ref<const std::string&>();
+    if (!stored.empty() && stored != current) {
+      std::cerr << "[TuningManager] Warning: ignoring tuning cache with a "
+                   "different hardware ID."
+                << std::endl;
+      return;
+    }
   }
 
   for (const auto& entry : *entries) {
@@ -247,9 +246,9 @@ void TuningManager::FlushToDiskLocked() const {
          {"best_implementation", best_implementation}});
   }
 
-  Json root{{"version", kTuningCacheVersion},
-            {"hardware", HardwareIdentity()},
-            {"entries", std::move(entries)}};
+  Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
+  const auto hardware = HardwareIdentity();
+  if (!hardware.empty()) root["hardware"] = hardware;
   out << root.dump(2) << '\n';
 }
 
