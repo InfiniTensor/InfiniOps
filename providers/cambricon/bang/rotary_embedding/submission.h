@@ -32,7 +32,7 @@ public:
     if (core_per_cluster_ == 4 && cluster_count_ == 8 &&
         query_type == DataType::kBFloat16 &&
         (cache_type == DataType::kBFloat16 || cache_type == DataType::kFloat32) &&
-        layout.is_neox && layout.tokens >= 32 && layout.tokens <= INT32_MAX - 32 &&
+        (layout.is_neox || layout.width == 128) && layout.tokens >= 32 && layout.tokens <= INT32_MAX - 32 &&
         (layout.width == 64 || layout.width == 128 || layout.width == 256) &&
         tiled(layout.query) && (!key || tiled(layout.key))) {
       rotate_tokens(queue, layout, static_cast<const std::int64_t *>(positions.data()),
