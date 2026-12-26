@@ -1,6 +1,10 @@
 #include <infini/ops/contracts/gemm.h>
 
 #include "submission.h"
+#ifdef INFINIOPS_ASCEND_GEMM_D72
+#include "packed_scores.h"
+#endif
+#include <type_traits>
 #include <cmath>
 #include <cstring>
 
@@ -21,9 +25,9 @@ aclrtContext owning_context(const Context &context) {
   return owner;
 }
 
-class GemmPlan final : public sdk::Implementation<Contract> {
+template <class Submission> class MatrixPlan final : public sdk::Implementation<Contract> {
 public:
-  GemmPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
+  MatrixPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : owner_(owning_context(context)), stream_(static_cast<aclrtStream>(context.stream)),
         submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0),
                     attrs.trans_b.value_or(0), args.y.ndim() == 3, attrs.alpha.value_or(1.0f)) {
@@ -31,7 +35,7 @@ public:
       throw std::runtime_error("Ascend GEMM could not create coefficient scalars");
   }
 
-  ~GemmPlan() override {
+  ~MatrixPlan() override {
     aclrtContext caller = nullptr;
     const bool in_owner = aclrtGetCurrentContext(&caller) == ACL_SUCCESS && caller &&
                           (caller == owner_ || aclrtSetCurrentContext(owner_) == ACL_SUCCESS);
@@ -66,9 +70,11 @@ public:
     auto *b = const_cast<void *>(args.b.data());
     auto *y = const_cast<void *>(args.y.data());
     const auto tensors = submission_.bind(a, b, y);
-    check(aclSetInputTensorAddr(executor_, 0, tensors.self, y), "bind GEMM beta-zero input");
-    check(aclSetInputTensorAddr(executor_, 1, tensors.a, a), "bind GEMM left matrix");
-    check(aclSetInputTensorAddr(executor_, 2, tensors.b, b), "bind GEMM right matrix");
+    constexpr bool with_self = std::is_same_v<Submission, GemmSubmission>;
+    if constexpr (with_self)
+      check(aclSetInputTensorAddr(executor_, 0, tensors.self, y), "bind GEMM beta-zero input");
+    check(aclSetInputTensorAddr(executor_, with_self ? 1 : 0, tensors.a, a), "bind GEMM left matrix");
+    check(aclSetInputTensorAddr(executor_, with_self ? 2 : 1, tensors.b, b), "bind GEMM right matrix");
     check(aclSetOutputTensorAddr(executor_, 0, tensors.out, y), "bind GEMM output");
     check(submission_.launch(stream_, bytes_, executor_), "submit ACLNN GEMM");
   }
@@ -76,10 +82,12 @@ public:
 private:
   aclrtContext owner_;
   aclrtStream stream_;
-  GemmSubmission submission_;
+  Submission submission_;
   std::uint64_t bytes_ = 0;
   aclOpExecutor *executor_ = nullptr;
 };
+
+using GemmPlan = MatrixPlan<GemmSubmission>;
 
 // Reuse a rank-two executor and rebind addresses for broadcast batches.
 // The descriptor for a shared matrix never acquires an artificial batch stride.
@@ -178,6 +186,11 @@ void ascend_aclnn_gemm::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
+#ifdef INFINIOPS_ASCEND_GEMM_D72
+        using Scores = ascend::aclnn::PackedScores;
+        if (Scores::matches(args, attrs))
+          return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<MatrixPlan<Scores>>(context, args, attrs));
+#endif
         if (broadcast_batch(args))
           return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<BroadcastGemm>(context, args, attrs));
         return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<GemmPlan>(context, args, attrs));
