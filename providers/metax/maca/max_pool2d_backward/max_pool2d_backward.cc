@@ -1,5 +1,6 @@
 #include <infini/ops/contracts/max_pool2d_backward.h>
-#include <mcr/mc_runtime.h>
+#include "../common/primary_handle.h"
+#include "../stream_context.h"
 #include <algorithm>
 #include <climits>
 #include <stdexcept>
@@ -25,8 +26,7 @@ __global__ void gather(const float *go, const long long *indices, float *gi, int
   }
 }
 Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &v) {
-  int current = -1;
-  if (ctx.device.type() != Device::Type::kMetax || !ctx.stream || mcGetDevice(&current) != mcSuccess || current != ctx.device.index())
+  if (!metax::owns_stream(ctx))
     return Support::No("MaxPool2dBackward requires its owning MetaX stream");
   for (const auto *t : {&a.input, &a.grad_out, &a.indices, &a.grad_input}) {
     if (t->device() != ctx.device || !t->IsContiguous())
@@ -45,23 +45,29 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   if (a.input.ndim() != 4 || a.grad_out.ndim() != 4 || a.indices.ndim() != 4 || a.grad_input.ndim() != 4)
     return Support::No("MetaX MaxPool2dBackward requires rank-four NCHW tensors");
   const auto &stride = v.stride.empty() ? v.kernel : v.stride;
-  if (v.kernel != std::vector<int64_t>{3, 3} || stride != std::vector<int64_t>{2, 2} ||
-      v.padding != std::vector<int64_t>{1, 1} || v.dilation != std::vector<int64_t>{1, 1} || v.ceil_mode)
-    return Support::No("MetaX MaxPool2dBackward supports only 3x3 stride 2 padding 1 dilation 1 floor mode");
+  // The same gather handles overlapping padded windows and disjoint 2x2 windows.
+  const bool padded = v.kernel == std::vector<int64_t>{3, 3} && v.padding == std::vector<int64_t>{1, 1};
+  const bool disjoint = v.kernel == std::vector<int64_t>{2, 2} && v.padding == std::vector<int64_t>{0, 0};
+  if ((!padded && !disjoint) || stride != std::vector<int64_t>{2, 2} ||
+      v.dilation != std::vector<int64_t>{1, 1} || v.ceil_mode)
+    return Support::No("MetaX MaxPool2dBackward requires 3x3 padding 1 or 2x2 padding 0, stride 2 dilation 1 floor mode");
   for (const auto *t : {&a.input, &a.grad_out, &a.indices, &a.grad_input})
     for (auto x : t->shape()) if (x > INT_MAX / 4)
       return Support::No("MetaX MaxPool2dBackward dimensions exceed safe int arithmetic");
   return Support::Yes();
 }
 class Plan final : public sdk::Implementation<Contract> {
-  Device owner_; void *stream_;
+  const metax::ContextIdentity owner_ = metax::current_context();
  public:
-  explicit Plan(const Context &ctx) : owner_(ctx.device), stream_(ctx.stream) {}
+  // Gather owns no stream-local state. Ordered stream changes are safe
+  // within the preparing context; supports checks the live stream.
+  Support binding_support(const Context &) const override {
+    if (!owner_.context || !(metax::current_context() == owner_))
+      return Support::No("MetaX MaxPool2dBackward requires its preparing context");
+    return Support::Yes();
+  }
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &v) override {
-    int current = -1;
-    if (ctx.device != owner_ || ctx.stream != stream_ || mcGetDevice(&current) != mcSuccess || current != owner_.index())
-      throw std::invalid_argument("MetaX MaxPool2dBackward requires its owning device and stream");
     const auto &s = v.stride.empty() ? v.kernel : v.stride;
     Geometry g{int(a.input.size(2)),int(a.input.size(3)),int(a.grad_out.size(2)),int(a.grad_out.size(3)),
       int(v.kernel[0]),int(v.kernel[1]),int(s[0]),int(s[1]),int(v.padding[0]),int(v.padding[1]),int(v.dilation[0]),int(v.dilation[1])};
@@ -79,7 +85,7 @@ struct metax_maca_max_pool2d_backward final {
 void metax_maca_max_pool2d_backward::publish(sdk::Registry &registry) {
   const std::string id="metax.maca.max_pool2d_backward";
   registry.add<Contract>({id,Contract::hash,supports,
-    [](const Context &ctx,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>(ctx);},Device::Type::kMetax});
+    [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},Device::Type::kMetax});
   registry.set_default<Contract>(Device::Type::kMetax,id);
 }
 }
