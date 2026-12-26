@@ -2,6 +2,9 @@
 #include "submission.h"
 #ifdef INFINIOPS_GEMM_GFX936
 #include "qkv.cuh"
+#ifdef INFINIOPS_HYGON_SQUARE_BLAS
+#include "square.h"
+#endif
 
 // DTK CUDA compatibility headers conflict with the native HIP headers.
 extern "C" int hipStreamGetDevice(void *, int *);
@@ -54,6 +57,9 @@ public:
         submission_(args.a, args.b, args.y, transpose_a_), owner_(context.device.index()) {
 #ifdef INFINIOPS_GEMM_GFX936
     qkv_ = hygon::can_use_qkv(args, attrs, owner_);
+#ifdef INFINIOPS_HYGON_SQUARE_BLAS
+    square_ = hygon::can_use_square(args, attrs, owner_);
+#endif
 #endif
   }
 
@@ -75,7 +81,19 @@ public:
 #endif
     static thread_local hygon::GemmHandlePool<Blas> handles;
     const auto handle = handles.get(owner_);
+#ifdef INFINIOPS_HYGON_SQUARE_BLAS
+    if (square_) {
+      int stream_owner = -1;
+      if (context.stream &&
+          (hipStreamGetDevice(context.stream, &stream_owner) || stream_owner != owner_))
+        throw std::invalid_argument("Square GEMM requires a stream on the owning device");
+    }
+#endif
     submission_.bind_stream(handle, static_cast<cudaStream_t>(context.stream));
+#ifdef INFINIOPS_HYGON_SQUARE_BLAS
+    if (square_ && hygon::square_bindings(args))
+      return hygon::submit_square(handle, args, static_cast<cudaStream_t>(context.stream));
+#endif
     submission_.run(handle, args.a, args.b, args.y, transpose_a_, transpose_b_,
                     attrs.alpha.value_or(1.f), 0.f);
   }
@@ -86,6 +104,9 @@ private:
   int owner_;
 #ifdef INFINIOPS_GEMM_GFX936
   bool qkv_;
+#ifdef INFINIOPS_HYGON_SQUARE_BLAS
+  bool square_;
+#endif
 #endif
 };
 
