@@ -4,7 +4,7 @@ namespace infini::ops::cambricon {
 namespace {
 // One task owns a whole row. Only the last tile may require padding.
 // Keep the row maximum and reciprocal separate, including for invalid labels.
-constexpr int block_size = 16384;
+constexpr int block_size = 65536;
 
 template<bool backward>
 __mlu_global__ void vector_rows(Vocab a) {
@@ -23,13 +23,15 @@ __mlu_global__ void vector_rows(Vocab a) {
       __memcpy(stats + 2, a.grad + r, 4, GDRAM2NRAM);
       maximum = stats[0];
     } else {
-      for (int i = 0; i < a.width; i += block_size) {
+      // Visit the first tile last so the sum pass can reuse its logits.
+      const int last = (a.width - 1) / block_size * block_size;
+      for (int i = last; i >= 0; i -= block_size) {
         const int n = a.width - i < block_size ? a.width - i : block_size;
         const int padded = (n + 63) / 64 * 64;
         if (n != padded) __bang_write_value(data + padded - 64, 64, -INFINITY);
         __memcpy(data, a.x + offset + i, 4 * n, GDRAM2NRAM);
         __bang_nan_argmax(peak, data, padded);
-        if (peak[0] > maximum || peak[0] != peak[0]) maximum = peak[0];
+        if (peak[0] >= maximum || peak[0] != peak[0]) maximum = peak[0];
         if (label >= i && label < i + n) selected = data[label - i];
       }
     }
@@ -37,8 +39,10 @@ __mlu_global__ void vector_rows(Vocab a) {
     for (int i = 0; i < a.width; i += block_size) {
       const int n = a.width - i < block_size ? a.width - i : block_size;
       const int padded = (n + 63) / 64 * 64;
-      if (n != padded) __bang_write_value(data + padded - 64, 64, -INFINITY);
-      __memcpy(data, a.x + offset + i, 4 * n, GDRAM2NRAM);
+      if (backward || i != 0) {
+        if (n != padded) __bang_write_value(data + padded - 64, 64, -INFINITY);
+        __memcpy(data, a.x + offset + i, 4 * n, GDRAM2NRAM);
+      }
       __bang_add_scalar(data, data, -maximum, padded);
       __bang_exp(data, data, padded);
       if constexpr (backward) {
@@ -51,9 +55,16 @@ __mlu_global__ void vector_rows(Vocab a) {
         }
         __memcpy(a.dx + offset + i, data, 4 * n, NRAM2GDRAM);
       } else {
-        // Compensate across tile sums. Within a tile the FP32 reduction
-        // tree differs from the default scalar implementation.
-        const float term = __bang_sum(data, padded) - residual;
+        // A single long vector sum can lose many small terms next to a
+        // dominant logit. Use a balanced FP32 tree and compensate between tiles.
+        int active = padded;
+        for (int half_size = block_size / 2; half_size >= 64; half_size /= 2) {
+          if (active > half_size) {
+            __bang_add(data, data, data + half_size, active - half_size);
+            active = half_size;
+          }
+        }
+        const float term = __bang_sum(data, 64) - residual;
         const float next = sum + term;
         residual = (next - sum) - term;
         sum = next;
