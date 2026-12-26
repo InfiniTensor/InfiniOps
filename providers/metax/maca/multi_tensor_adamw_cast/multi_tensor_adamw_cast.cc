@@ -24,6 +24,7 @@ struct Shard {
   Bits *param;
   unsigned n;
   bool packed;
+  unsigned char shift;
 };
 
 struct Batch {
@@ -145,6 +146,7 @@ __global__ void advance_steps(Batch batch, unsigned count, Coefficients c, Bias 
     table[threadIdx.x] = bias(c, ++*batch.shards[threadIdx.x].step);
 }
 
+template<bool Shifted>
 __global__ void update_tiles(Batch batch, unsigned count, Coefficients c, const Bias *table) {
   unsigned lo = 0, hi = count;
   while (lo + 1 < hi) {
@@ -152,12 +154,21 @@ __global__ void update_tiles(Batch batch, unsigned count, Coefficients c, const 
     if (batch.offsets[mid] <= blockIdx.x) lo = mid;
     else hi = mid;
   }
-  const auto s = batch.shards[lo];
-  const unsigned base = (blockIdx.x - batch.offsets[lo]) * tile;
+  auto s = batch.shards[lo];
+  unsigned base = (blockIdx.x - batch.offsets[lo]) * tile;
   const Bias h = table[lo];
-  // A misaligned shard or a partial final tile cannot disable packing for
-  // other shards or for earlier complete tiles.
-  if (s.packed && (s.n - base >= tile || s.n % 4 == 0))
+  // The first block stops at the next tile boundary in the backing
+  // storage. All subsequent full tiles then start on a four-element
+  // boundary in every list. Never read before a rebound view.
+  if constexpr (Shifted) {
+    if (s.shift && base == 0) {
+      s.n = tile - s.shift;
+      s.packed = false;
+    } else {
+      base -= s.shift;
+    }
+  }
+  if (s.packed && (s.n - base >= tile || (s.n - base) % 4 == 0))
     process<true>(s, base + threadIdx.x * 4, c, h);
   else
     process<false>(s, base + threadIdx.x, c, h);
@@ -229,17 +240,31 @@ class Plan final : public sdk::Implementation<Adam> {
     for (std::size_t j = 0; j < a.grad.size();) {
       Batch batch{};
       unsigned count = 0, longest = 0;
+      bool shifted = false;
       for (; j < a.grad.size() && count < Batch::capacity; ++count, ++j) {
         const unsigned n = static_cast<unsigned>(a.grad[j].numel());
         auto &s = batch.shards[count];
         s = {static_cast<const Bits *>(a.grad[j].data()), out<float>(a.master[j]),
              out<float>(a.m[j]), out<float>(a.v[j]), out<std::int64_t>(a.step[j]),
-             out<Bits>(a.param[j]), n, false};
+             out<Bits>(a.param[j]), n, false, 0};
         auto addr = [](const void *p) { return reinterpret_cast<std::uintptr_t>(p); };
         s.packed = !((addr(s.grad) | addr(s.param)) & 7) &&
                    !((addr(s.m) | addr(s.v) | addr(s.master)) & 15);
+        // Only peel when enough full tiles amortize the extra boundary
+        // block. Mixed element sizes must agree in elements, not bytes.
+        if (!s.packed && n >= 32768) {
+          const auto residue = addr(s.master) / sizeof(float) % 4;
+          if (addr(s.m) / sizeof(float) % 4 == residue &&
+              addr(s.v) / sizeof(float) % 4 == residue &&
+              addr(s.grad) / sizeof(Bits) % 4 == residue &&
+              addr(s.param) / sizeof(Bits) % 4 == residue) {
+            s.shift = static_cast<unsigned char>(residue);
+            s.packed = true;
+            shifted = true;
+          }
+        }
         longest = std::max(longest, n);
-        batch.offsets[count + 1] = batch.offsets[count] + (n + tile - 1) / tile;
+        batch.offsets[count + 1] = batch.offsets[count] + (n + s.shift + tile - 1) / tile;
       }
       if (longest <= short_limit) {
         const unsigned block = longest <= 256 ? 64 : longest <= 1024 ? 256 : 1024;
@@ -250,7 +275,10 @@ class Plan final : public sdk::Implementation<Adam> {
         auto *table = static_cast<Bias *>(ctx.workspace);
         advance_steps<<<1, 64, 0, stream>>>(batch, count, c, table);
         check_launch();
-        update_tiles<<<batch.offsets[count], threads, 0, stream>>>(batch, count, c, table);
+        if (shifted)
+          update_tiles<true><<<batch.offsets[count], threads, 0, stream>>>(batch, count, c, table);
+        else
+          update_tiles<false><<<batch.offsets[count], threads, 0, stream>>>(batch, count, c, table);
       }
       check_launch();
     }

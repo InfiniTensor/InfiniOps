@@ -72,15 +72,17 @@ __device__ void evaluate(float x, float up, float dy, BF16 &out, BF16 &dup) {
   }
 }
 
-// Each packed block owns a single row tile. Collapse dense matrices into
+// Group short aligned rows in a block. Collapse odd-width dense matrices into
 // one logical row so a non-multiple of eight costs at most seven scalar lanes.
-template<bool Gelu, bool Grad>
+template<bool Gelu, bool Grad, bool GroupRows = false>
 __global__ void packed_gate(Matrix<const Pack<8>> gate, Matrix<const Pack<8>> up,
                             Matrix<const Pack<8>> dy, Matrix<Pack<8>> out,
-                            Matrix<Pack<8>> dup, unsigned width) {
+                            Matrix<Pack<8>> dup, unsigned width, unsigned rows) {
   const unsigned pack = blockIdx.x * blockDim.x + threadIdx.x;
-  const unsigned row = blockIdx.y;
-  if (pack >= width / 8) {
+  const unsigned row = GroupRows ? blockIdx.y * blockDim.y + threadIdx.y : blockIdx.y;
+  if (GroupRows && row >= rows) return;
+  // Only the single flattened row can have a tail.
+  if (!GroupRows && pack >= width / 8) {
     const unsigned i = pack - width / 8;
     if (i >= width % 8) return;
     const unsigned col = width - width % 8 + i;
@@ -102,6 +104,28 @@ __global__ void packed_gate(Matrix<const Pack<8>> gate, Matrix<const Pack<8>> up
                          Grad ? float(d.values[i]) : 0.f, y.values[i], du.values[i]);
   out.data[row * out.pitch + pack] = y;
   if constexpr (Grad) dup.data[row * dup.pitch + pack] = du;
+}
+
+// Row slices may begin at different BF16 offsets. Keep each wave's
+// accesses contiguous without assuming any common alignment or row pitch.
+template<bool Gelu, bool Grad>
+__global__ void sliced_gate(Matrix<const Pack<1>> gate, Matrix<const Pack<1>> up,
+                            Matrix<const Pack<1>> dy, Matrix<Pack<1>> out,
+                            Matrix<Pack<1>> dup, unsigned width) {
+  const unsigned row = blockIdx.y;
+  const auto *g = gate.data + row * gate.pitch;
+  const auto *u = up.data + row * up.pitch;
+  auto *y = out.data + row * out.pitch;
+#pragma unroll
+  for (unsigned i = 0; i < 2; ++i) {
+    const unsigned col = (2 * blockIdx.x + i) * blockDim.x + threadIdx.x;
+    if (col >= width) continue;
+    BF16 value, du;
+    evaluate<Gelu, Grad>(float(g[col].values[0]), float(u[col].values[0]),
+                         Grad ? float(dy.data[row * dy.pitch + col].values[0]) : 0.f, value, du);
+    y[col].values[0] = value;
+    if constexpr (Grad) dup.data[row * dup.pitch + col].values[0] = du;
+  }
 }
 
 template<bool Gelu, bool Grad>
@@ -140,7 +164,8 @@ template<class Op> struct Gate final : sdk::Implementation<Op> {
   }
 
   template<bool Gelu, int N>
-  static void launch(const Args &a, mcStream_t stream, size_t rows, size_t width) {
+  static void launch(const Args &a, mcStream_t stream, size_t rows, size_t width,
+                     bool unit_stride) {
     Matrix<const Pack<N>> dy{};
     Matrix<Pack<N>> out{}, dup{};
     if constexpr (grad) {
@@ -152,8 +177,21 @@ template<class Op> struct Gate final : sdk::Implementation<Op> {
     }
     if constexpr (N == 8) {
       constexpr unsigned threads = 128;
+      if (width <= 512 && rows > 1) {
+        // Packed, unflattened rows have exactly width/8 active threads.
+        const unsigned per_block = threads / (width / 8);
+        const dim3 block(width / 8, per_block);
+        const dim3 grid(1, (rows + per_block - 1) / per_block);
+        packed_gate<Gelu, grad, true><<<grid, block, 0, stream>>>(
+            view<N>(a.gate), view<N>(a.up), dy, out, dup, width, rows);
+        return;
+      }
       const dim3 grid((width / 8 + width % 8 + threads - 1) / threads, rows);
       packed_gate<Gelu, grad><<<grid, threads, 0, stream>>>(
+          view<N>(a.gate), view<N>(a.up), dy, out, dup, width, rows);
+    } else if (unit_stride && rows <= 65535 && width <= UINT32_MAX) {
+      const dim3 grid((width + 255) / 256, rows);
+      sliced_gate<Gelu, grad><<<grid, 128, 0, stream>>>(
           view<N>(a.gate), view<N>(a.up), dy, out, dup, width);
     } else {
       const dim3 grid(std::min<size_t>(65535, 1 + (width - 1) / 256),
@@ -167,11 +205,12 @@ template<class Op> struct Gate final : sdk::Implementation<Op> {
     // Rebinding can shift any slice independently, including one gradient.
     size_t rows = a.gate.size(0), width = a.gate.size(1);
     bool flat = width % 8 && a.gate.numel() <= UINT32_MAX;
-    bool packed = true;
+    bool packed = true, unit_stride = true;
     Op::visit_tensors(a, [&](const char *, const Tensor &t, const char *) {
+      unit_stride = unit_stride && t.stride(1) == 1;
       flat = flat && t.IsContiguous();
       packed = packed && reinterpret_cast<std::uintptr_t>(t.data()) % alignof(Pack<8>) == 0;
-      if (width % 8 == 0) packed = packed && t.stride(1) == 1 && t.stride(0) % 8 == 0;
+      if (width % 8 == 0) packed = packed && unit_stride && t.stride(0) % 8 == 0;
     });
     if (flat && packed) {
       width = a.gate.numel();
@@ -182,11 +221,11 @@ template<class Op> struct Gate final : sdk::Implementation<Op> {
     const auto stream = static_cast<mcStream_t>(ctx.stream);
     Backend::check_launch();
     if (v.act) {
-      if (packed) launch<true, 8>(a, stream, rows, width);
-      else launch<true, 1>(a, stream, rows, width);
+      if (packed) launch<true, 8>(a, stream, rows, width, unit_stride);
+      else launch<true, 1>(a, stream, rows, width, unit_stride);
     } else {
-      if (packed) launch<false, 8>(a, stream, rows, width);
-      else launch<false, 1>(a, stream, rows, width);
+      if (packed) launch<false, 8>(a, stream, rows, width, unit_stride);
+      else launch<false, 1>(a, stream, rows, width, unit_stride);
     }
     Backend::check_launch();
   }

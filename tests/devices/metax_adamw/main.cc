@@ -237,6 +237,50 @@ void staged(const sdk::Registry &reg, Context ctx) {
   std::cout << "PASS exact FP32 lerp and staged writeback, mixed tail\n";
 }
 
+// A common residue permits aligned interior tiles. One divergent pointer
+// must keep its own shard on the scalar path without changing neighbours.
+void residues(const sdk::Registry &reg, Context ctx) {
+  const std::vector<size_t> lengths{32767, 32768, 32769, 65533, 65534, 65535, 65536, 65537};
+  State original(lengths);
+  original.upload();
+  const Adam::Attrs attrs{.125, 0., 0., 1., 0.};
+  auto plan = reg.prepare<Adam>(ctx, original.bind(ctx, 0), attrs);
+  Stream alternate;
+  ctx.stream = alternate.value;
+  for (unsigned off : {1, 3, 2, 0}) {
+    State live(lengths);
+    auto a = live.bind(ctx, off);
+    // Shift the complete gradient buffer by one element on the last run.
+    const size_t skew = off == 0 ? 1 : 0;
+    size_t start = off;
+    for (size_t j = 0; j < lengths.size(); ++j) {
+      live.t.host[j] = j * 100000;
+      a.grad[j].data() = live.g.at(start + skew);
+      start += lengths[j];
+    }
+    for (size_t i = off; i < off + live.n; ++i) {
+      live.g.host[i + skew] = i % 3 == 0 ? 0x8000 : bf16(i % 3 == 1 ? 1.f : -1.f);
+      live.m.host[i] = -1.f;
+      live.v.host[i] = 0;
+      live.w.host[i] = i % 2 ? 0x1.01p0f : -0x1.03p0f;
+    }
+    live.upload();
+    plan.call(ctx, a);
+    check(mcStreamSynchronize(alternate.value));
+    for (size_t j = 0; j < lengths.size(); ++j) ++live.t.host[j];
+    for (size_t i = off; i < off + live.n; ++i) {
+      const float g = i % 3 == 0 ? -0.f : (i % 3 == 1 ? 1.f : -1.f);
+      live.m.host[i] = g;
+      live.v.host[i] = g * g;
+      live.w.host[i] -= .0625f * g;
+      live.p.host[i] = bf16(live.w.host[i]);
+    }
+    live.verify();
+    original.verify();
+  }
+  std::cout << "PASS residues, mixed tails, skew, signed zero and independent steps\n";
+}
+
 void invalid(const sdk::Registry &reg, Context ctx) {
   State state({16, 16});
   state.upload();
@@ -302,6 +346,7 @@ int main(int argc, char **argv) {
   for (size_t tail : {4096, 4097, 32769, 65535, 65536, 65537}) bindings(reg, ctx, tail);
   bias(reg, ctx);
   staged(reg, ctx);
+  residues(reg, ctx);
   specials(reg, ctx);
   ordinary(reg, ctx);
   for (size_t n : {1, 257, 1025, 4096, 4097, 32769, 65536}) cancellation(reg, ctx, n);

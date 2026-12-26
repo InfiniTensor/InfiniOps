@@ -14,9 +14,19 @@ if(NOT EXISTS "${_mcflash_root}/lib/libmcFlashAttn.so" OR
    NOT EXISTS "${_mcflash_root}/include/flash_attn/flash_attn.h")
   message(FATAL_ERROR "MetaX FlashAttention SDK is missing")
 endif()
+option(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD
+  "Enable BF16 single-sequence D72 forward with saved FP32 LSE only" OFF)
+set(_mcflash_saved_headers)
+if(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
+  list(APPEND _mcflash_saved_headers d72_lse.cuh provider-package.cmake)
+endif()
 infiniops_add_provider_package(NAME metax_maca_mcflash_attention ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS attention/flash_attn_varlen_func attention/flash_attn_varlen_backward attention/attention_with_kv_cache
-  SOURCES attention.cc PRIVATE_HEADERS ../stream_context.h
+  SOURCES attention.cc PRIVATE_HEADERS ../stream_context.h ${_mcflash_saved_headers}
   LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_mcflash_root}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${_mcflash_root}/lib/libmcFlashAttn.so")
 target_compile_options(infiniops_package_metax_maca_mcflash_attention PRIVATE -x maca -std=c++17)
+if(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
+  target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
+    PRIVATE INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD=1)
+endif()
