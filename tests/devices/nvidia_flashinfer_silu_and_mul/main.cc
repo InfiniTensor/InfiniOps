@@ -92,6 +92,7 @@ void exercise(Context first, Context second, DataType dtype, std::size_t width) 
     y.upload();
     for (std::size_t i = 0; i < count; ++i)
       y.host[offset + i] = cases[(i + i / width + pass) % 8].result;
+    checked(cudaStreamSynchronize(nullptr));
     plan.run(ctx, args(x.at(offset), y.at(offset)));
     checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
     x.verify();
@@ -100,6 +101,37 @@ void exercise(Context first, Context second, DataType dtype, std::size_t width) 
   std::cout << plan.provider_id() << (dtype == DataType::kFloat16 ? " FP16" : " BF16")
             << " rows=" << rows << " width=" << width << " streams=2 first=0x"
             << std::hex << cases[0].result << std::dec << " PASS\n";
+}
+
+void selection(Context ctx) {
+  auto &reg = sdk::global_registry();
+  Storage x(16), y(8);
+  auto args = [&](int offset) -> Op::Args {
+    return {Tensor(x.at(offset), {16}, DataType::kFloat16, ctx.device),
+            Tensor(y.at(offset), {8}, DataType::kFloat16, ctx.device)};
+  };
+  const auto pref = reg.resolve_preference<Op>(ctx, flash);
+  auto lookup = [&](const auto &) { return &pref; };
+  auto retained = reg.prepare_preferred<Op>(ctx, args(0), {}, lookup);
+  auto immediate = reg.try_prepare_preferred<Op>(ctx, args(0), {}, lookup, true);
+  require(immediate && immediate->provider_id() == flash.provider_id, "lost immediate variant");
+  require(!reg.try_prepare_preferred<Op>(ctx, args(1), {}, lookup, true), "unaligned preference");
+  std::cout << "retained=" << retained.provider_id() << " immediate=" << immediate->provider_id()
+            << std::endl;
+  require(retained.provider_id() == fallback, "preference narrowed retained bindings");
+  for (int i = 0; i < 8; ++i) {
+    x.host[i + 1] = half_cases[i].gate;
+    x.host[i + 9] = half_cases[i].up;
+  }
+  x.upload();
+  y.upload();
+  checked(cudaStreamSynchronize(nullptr));
+  require(!immediate->run_if_supported(ctx, args(1), {}), "unaligned variant rebind");
+  require(retained.run_if_supported(ctx, args(1), {}), "lost element-aligned fallback");
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  for (int i = 0; i < 8; ++i) y.host[i + 1] = half_cases[i].result;
+  x.verify();
+  y.verify();
 }
 
 void boundaries(Context ctx) {
@@ -135,6 +167,7 @@ void boundaries(Context ctx) {
   require(!reg.can_prepare<Op>(ctx, padded, {}, flash), "padded preflight");
   auto native = reg.prepare<Op>(ctx, padded, {});
   require(native.provider_id() == fallback, "wrong fallback");
+  checked(cudaStreamSynchronize(nullptr));
   native.run(ctx, padded);
   checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
   for (int row = 0; row < 2; ++row)
@@ -152,6 +185,7 @@ int main() {
     Context first{Device(Device::Type::kNvidia, 0)}, second{first.device};
     first.stream = s.handle;
     second.stream = t.handle;
+    selection(first);
     boundaries(first);
     for (auto dtype : {DataType::kFloat16, DataType::kBFloat16})
       for (auto width : {8, 256, 8192, 12288}) exercise(first, second, dtype, width);

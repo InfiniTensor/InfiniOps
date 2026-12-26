@@ -2,7 +2,10 @@
 
 Select `nvidia/flashinfer/silu_and_mul` and request provider ID
 `nvidia.flashinfer.silu_and_mul` for `infini.silu_and_mul@1:PackedTensor.out`.
-It registers as a variant. An explicit ID is required even when installed alone.
+It registers as a binding-limited variant. An ordinary retained preference
+keeps the original provider so that a later element-aligned offset remains
+valid. Immediate selection or a projection with its own fallback may use
+the aligned variant. Explicit plans still recheck alignment on every call. An explicit ID is required even when installed alone.
 No changes to product defaults, other activation contracts or the framework
 dispatcher are required.
 
