@@ -17,19 +17,7 @@ namespace {
 using Json = nlohmann::json;
 
 constexpr int kTuningCacheVersion = 1;
-
-std::string DefaultTuningPath() {
-#if defined(_WIN32)
-  const char* base = std::getenv("LOCALAPPDATA");
-  if (base && *base) return std::string{base} + "\\infini_ops\\tuning.json";
-#else
-  const char* xdg = std::getenv("XDG_CACHE_HOME");
-  if (xdg && *xdg) return std::string{xdg} + "/infini_ops/tuning.json";
-  const char* home = std::getenv("HOME");
-  if (home && *home) return std::string{home} + "/.cache/infini_ops/tuning.json";
-#endif
-  return "tuning.json";
-}
+constexpr char kDefaultTuningPath[] = "tuning.json";
 
 bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
   return value.size() == expected.size() &&
@@ -120,6 +108,23 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
   }
 
   return parsed;
+}
+
+std::string DefaultTuningPath() {
+  std::filesystem::path base;
+#if defined(_WIN32)
+  if (const char* local = std::getenv("LOCALAPPDATA")) base = local;
+#else
+  // The XDG Base Directory Specification requires an absolute cache path.
+  if (const char* xdg = std::getenv("XDG_CACHE_HOME")) base = xdg;
+  if (!base.is_absolute()) {
+    const char* home = std::getenv("HOME");
+    if (!home || !*home) return kDefaultTuningPath;
+    base = std::filesystem::path(home) / ".cache";
+  }
+#endif
+  if (base.empty()) return kDefaultTuningPath;
+  return (base / "infini_ops" / kDefaultTuningPath).string();
 }
 
 }  // namespace

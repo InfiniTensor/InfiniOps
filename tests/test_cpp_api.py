@@ -216,6 +216,38 @@ _RMS_NORM_VALIDATION_SOURCE = textwrap.dedent(
 ).lstrip()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Uses the XDG cache directory rules.")
+def test_tuning_cache_paths(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_paths", _TUNING_CACHE_SOURCE)
+    environment = os.environ.copy()
+    for key in ("INFINI_OPS_TUNING_PATH", "XDG_CACHE_HOME", "HOME"):
+        environment.pop(key, None)
+
+    environment.update(
+        INFINI_OPS_ENABLE_AUTO_TUNING="1",
+        INFINI_OPS_TUNING_WARMUP="2",
+        INFINI_OPS_TUNING_REPEAT="3",
+    )
+
+    def check(expected, **settings):
+        path = tmp_path / expected
+        _run(
+            [str(binary), "initialize", str(path)],
+            cwd=tmp_path,
+            env={**environment, **settings},
+        )
+        _run([str(binary), "lookup", str(path)], env=environment)
+
+    home = str(tmp_path / "home")
+    xdg = str(tmp_path / "cache")
+    check("cache/infini_ops/tuning.json", XDG_CACHE_HOME=xdg, HOME=home)
+    check("home/.cache/infini_ops/tuning.json", XDG_CACHE_HOME="relative", HOME=home)
+    check("custom/tuning.json", INFINI_OPS_TUNING_PATH="custom/tuning.json", HOME=home)
+    assert not (tmp_path / "relative").exists()
+    assert not (tmp_path / "tuning.json").exists()
+    check("tuning.json")
+
+
 def test_tuning_cache_round_trip(tmp_path):
     binary = _compile_cpp(tmp_path, "tuning_cache", _TUNING_CACHE_SOURCE)
     cache_path = tmp_path / "tuning.json"
