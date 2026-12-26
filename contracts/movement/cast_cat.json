@@ -1,0 +1,10 @@
+{
+  "id": "infini.cast_cat",
+  "version": 1,
+  "overload": "TensorList.Axis.out",
+  "signature": [{"read": "inputs", "list": true}, {"write": "out"}],
+  "attributes": [{"name": "dim", "type": "int64_t", "default": 0}],
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Widen each BF16 input to FP32 and concatenate in list order along dim. For a non-NaN word b the result bits are uint32(b) << 16. Every NaN becomes 0x7f800001. The axis may be negative. All ranks match the non-scalar output, non-axis extents match and the axis extents sum to the output extent.",
+  "limits": "The list is nonempty. Zero extents and repeated reads are legal. The output is injective and disjoint from every input. Execution may rebind storage but must preserve list length and ordered metadata. This is a distinct operation from same-type Cat and payload-preserving strided widening."
+}
