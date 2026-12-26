@@ -1,4 +1,5 @@
 #include "row.h"
+#include "wave.h"
 #include <infini/ops/contracts/scaled_masked_softmax.h>
 
 namespace {
@@ -51,7 +52,13 @@ __global__ void forward(const Bits *score, const Bits *mask, Bits *prob, float *
 
 struct Forward final : Ordered<contracts::ScaledMaskedSoftmax> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
-    return dense(ctx, a);
+    if (auto status = dense(ctx, a); !status) return status;
+    const auto read = [&](int *width) {
+      return mcDeviceGetAttribute(width, mcDeviceAttributeWarpSize, ctx.device.index()) == mcSuccess;
+    };
+    if (!verified_wave64(read))
+      return Support::No("MACA masked softmax forward requires a verified 64-lane wave");
+    return Support::Yes();
   }
 
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {

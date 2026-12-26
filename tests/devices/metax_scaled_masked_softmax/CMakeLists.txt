@@ -7,7 +7,7 @@ if(NOT _runtime STREQUAL "maca" OR NOT TARGET InfiniRT::BackendRuntime)
   message(FATAL_ERROR "Select an installed MACA InfiniOps SDK")
 endif()
 
-add_executable(metax_scaled_masked_softmax main.cc)
+add_executable(metax_scaled_masked_softmax main.cc wave.cc)
 target_compile_features(metax_scaled_masked_softmax PRIVATE cxx_std_17)
 target_link_libraries(metax_scaled_masked_softmax PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
 enable_testing()
