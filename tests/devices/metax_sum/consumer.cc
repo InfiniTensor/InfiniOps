@@ -310,16 +310,19 @@ void test_columns(Context ctx, std::size_t width, bool keep, bool candidate, boo
     Stream other;
     ctx.stream = other.value;
     auto alt = allocate(host.size() * sizeof(T));
-    check(mcMemcpy(alt.get(), host.data(), host.size() * sizeof(T), mcMemcpyHostToDevice));
-    check(mcMemset(output.get(), 0, actual.size() * sizeof(T)));
+    // Use a distinct input and order the reset on the same nonblocking
+    // stream as the reduction. Default-stream memset can race this launch.
+    host[1 + 6 * 4096 + 4095] = expected[7] = encode<T>(-71);
+    check(mcMemcpyAsync(alt.get(), host.data(), host.size() * sizeof(T), mcMemcpyHostToDevice, other.value));
+    check(mcMemsetAsync(output.get(), 0, actual.size() * sizeof(T), other.value));
     expected.front() = expected.back() = 0;
     plan.run(ctx, {x_at(alt.get()), y});
     check(mcStreamSynchronize(other.value));
     check(mcMemcpy(actual.data(), output.get(), actual.size() * sizeof(T), mcMemcpyDeviceToHost));
     std::vector<T> unchanged(host.size());
     check(mcMemcpy(unchanged.data(), alt.get(), host.size() * sizeof(T), mcMemcpyDeviceToHost));
-    if (actual != expected || unchanged != host)
-      throw std::runtime_error("BF16 rebind, stream or input guard failed");
+    if (unchanged != host) throw std::runtime_error("BF16 input bytes changed");
+    if (actual != expected) throw std::runtime_error("BF16 rebind or output guard failed");
   }
   std::cout << "PASS column BF16 width=" << width << " transpose=" << transpose << " workspace=" << plan.workspace_size_in_bytes() << '\n';
 }
