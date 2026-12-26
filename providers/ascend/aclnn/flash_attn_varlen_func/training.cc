@@ -41,9 +41,11 @@ AclTensor descriptor(void *ptr, const Shape &shape, aclDataType dtype,
   return result;
 }
 
-AclTensor bf16(const Tensor &tensor) {
-  return descriptor(const_cast<void *>(tensor.data()),
-                    Shape(tensor.shape().begin(), tensor.shape().end()), ACL_BF16);
+AclTensor bf16(const Tensor &tensor, bool single_batch = false) {
+  Shape shape(tensor.shape().begin(), tensor.shape().end());
+  if (single_batch)
+    shape.insert(shape.begin(), 1);
+  return descriptor(const_cast<void *>(tensor.data()), shape, ACL_BF16);
 }
 
 AclArray endpoints(const Context &ctx, const Tensor &q, const Tensor &cq,
@@ -73,11 +75,31 @@ AclArray endpoints(const Context &ctx, const Tensor &q, const Tensor &cq,
   return result;
 }
 
-int32_t owning_device(const Context &ctx) {
+#ifdef INFINIOPS_ASCEND_VARLEN_D72
+// On CANN 9.1 a foreign stream on this device can pass capture and ID
+// queries. Reading (never changing) the overflow switch checks ownership
+// against the current context. Prefix readback also rules out capture.
+bool eager_stream(const Context &ctx) {
+  aclrtContext current = nullptr;
+  aclmdlRICaptureStatus state{};
+  aclmdlRI graph = nullptr;
+  uint32_t ignored = 0;
+  return ctx.stream && aclrtGetCurrentContext(&current) == ACL_SUCCESS && current &&
+         aclrtGetStreamOverflowSwitch(ctx.stream, &ignored) == ACL_SUCCESS &&
+         aclmdlRICaptureGetInfo(ctx.stream, &state, &graph) == ACL_SUCCESS &&
+         state == ACL_MODEL_RI_CAPTURE_STATUS_NONE;
+}
+#endif
+
+int32_t owning_device(const Context &ctx, [[maybe_unused]] const Tensor &q) {
   int32_t ordinal = -1;
   check(aclrtGetDevice(&ordinal), "training attention device");
   if (ordinal < 0 || std::size_t(ordinal) != ctx.device.index())
     throw std::invalid_argument("CANN training attention requires its owning device");
+#ifdef INFINIOPS_ASCEND_VARLEN_D72
+  if (q.size(2) == 72 && !eager_stream(ctx))
+    throw std::invalid_argument("D72 attention requires a non-capturing stream in the active context");
+#endif
   return ordinal;
 }
 
@@ -94,14 +116,14 @@ void launch(DeviceScratch::Lease &arena, aclrtStream stream, Query query, Run ru
 
 struct Stats {
   int64_t tokens, heads;
-  Shape shape;
   AclTensor max, sum;
   void *max_ptr, *sum_ptr;
-  Stats(DeviceScratch::Lease &arena, const Tensor &q)
-      : tokens(q.size(0)), heads(q.size(1)), shape{tokens, heads, 8},
+  Stats(DeviceScratch::Lease &arena, const Tensor &q, bool single_batch = false)
+      : tokens(q.size(0)), heads(q.size(1)),
         max(nullptr, aclDestroyTensor), sum(nullptr, aclDestroyTensor),
         max_ptr(arena.get(Slot::TrainingMax, std::size_t(tokens) * heads * 8 * sizeof(float))),
         sum_ptr(arena.get(Slot::TrainingSum, std::size_t(tokens) * heads * 8 * sizeof(float))) {
+    const Shape shape = single_batch ? Shape{1, heads, tokens, 8} : Shape{tokens, heads, 8};
     max = descriptor(max_ptr, shape, ACL_FLOAT);
     sum = descriptor(sum_ptr, shape, ACL_FLOAT);
   }
@@ -112,7 +134,7 @@ struct Stats {
     AclScalar alpha(aclCreateScalar(&one, ACL_FLOAT), aclDestroyScalar);
     if (!alpha)
       throw std::runtime_error("training attention scalar failed");
-    // Native TND statistics are physically packed by sequence, then head,
+    // Native TND and BSND statistics are packed by sequence, then head,
     // then local query position, with eight identical FP32 lanes. Public
     // LSE instead indexes [head, absolute packed query token].
     int64_t begin = 0;
@@ -186,23 +208,30 @@ struct Stats {
 };
 
 template<class A, class AT>
-bool geometry(const Context &ctx, const A &a, const AT &at, const Tensor &lse) {
+bool geometry(const Context &ctx, const A &a, const AT &at, const Tensor *lse) {
   int32_t ordinal = -1;
   if (!ctx.stream || ctx.device.type() != device ||
       aclrtGetDevice(&ordinal) != ACL_SUCCESS || ordinal < 0 ||
       static_cast<std::size_t>(ordinal) != ctx.device.index() || a.q.dtype() != DataType::kBFloat16 ||
       !a.q.IsContiguous() || !a.k.IsContiguous() || !a.v.IsContiguous() ||
-      !a.out.IsContiguous() || !lse.IsContiguous() ||
+      !a.out.IsContiguous() || (lse && !lse->IsContiguous()) ||
       !a.cu_seqlens_q.IsContiguous() || !a.cu_seqlens_k.IsContiguous() ||
       a.cu_seqlens_q.size(0) != a.cu_seqlens_k.size(0) || a.cu_seqlens_q.size(0) < 2 ||
       !a.q.size(0) || a.q.size(0) != a.k.size(0) || a.q.size(0) > std::numeric_limits<int32_t>::max() ||
-      (a.q.size(2) != 64 && a.q.size(2) != 128) || !a.q.size(1) || a.q.size(1) > 128 ||
+      !a.q.size(1) || a.q.size(1) > 128 ||
       !a.k.size(1) || a.q.size(1) % a.k.size(1) ||
       a.q.size(0) > std::size_t(std::numeric_limits<int32_t>::max()) / (a.q.size(1) * 8) ||
       at.window_size != std::vector<int64_t>{-1, -1} ||
-      at.max_seqlen_q <= 0 || at.max_seqlen_q != at.max_seqlen_k || at.max_seqlen_q > 2048)
+      at.max_seqlen_q <= 0 || at.max_seqlen_q != at.max_seqlen_k)
     return false;
-  return true;
+#ifdef INFINIOPS_ASCEND_VARLEN_D72
+  if (a.q.size(2) == 72)
+    return !at.causal && a.cu_seqlens_q.size(0) == 2 &&
+           a.q.size(1) == a.k.size(1) && a.q.size(1) == 16 &&
+           std::size_t(at.max_seqlen_q) == a.q.size(0) && at.max_seqlen_q <= 4096 &&
+           eager_stream(ctx);
+#endif
+  return lse && (a.q.size(2) == 64 || a.q.size(2) == 128) && at.max_seqlen_q <= 2048;
 }
 
 // CANN sparse mode 0 uses both the optional mask and the visible token
@@ -225,7 +254,7 @@ public:
   void execute(const Context &ctx, const G::Args &a, const G::Attrs &at) override {
     const auto stream = static_cast<aclrtStream>(ctx.stream);
     Shape ends;
-    const auto ordinal = owning_device(ctx);
+    const auto ordinal = owning_device(ctx, a.q);
     auto prefix = endpoints(ctx, a.q, a.cu_seqlens_q, a.cu_seqlens_k, at.max_seqlen_q, ends);
     auto arena = borrow_scratch(ordinal, stream);
     auto q = bf16(a.q), k = bf16(a.k), v = bf16(a.v), y = bf16(a.out), dy = bf16(a.grad_out);
@@ -249,28 +278,53 @@ public:
 } // namespace
 
 bool supports(const Context &ctx, const F::Args &a, const F::Attrs &at) {
-  return a.softmax_lse && !a.block_table && !a.alibi_slopes && geometry(ctx, a, at, *a.softmax_lse);
+  return !a.block_table && !a.alibi_slopes &&
+         geometry(ctx, a, at, a.softmax_lse ? &*a.softmax_lse : nullptr);
 }
 
 void submit(const Context &ctx, const F::Args &a, const F::Attrs &at) {
   const auto stream = static_cast<aclrtStream>(ctx.stream);
   Shape ends;
-  const auto ordinal = owning_device(ctx);
+  const auto ordinal = owning_device(ctx, a.q);
   auto prefix = endpoints(ctx, a.q, a.cu_seqlens_q, a.cu_seqlens_k, at.max_seqlen_q, ends);
   auto arena = borrow_scratch(ordinal, stream);
-  auto q = bf16(a.q), k = bf16(a.k), v = bf16(a.v), y = bf16(a.out);
+  // For one full sequence, packed [T,N,D] is already [1,S,N,D].
+  // CANN's dense tiling avoids the varlen kernel without a transpose.
+  // Both APIs expose identical per-head FP32 stats for one sequence.
+#ifdef INFINIOPS_ASCEND_VARLEN_D72
+  const bool single_batch = a.q.size(2) == 72;
+#else
+  constexpr bool single_batch = false;
+#endif
+  auto q = bf16(a.q, single_batch), k = bf16(a.k, single_batch);
+  auto v = bf16(a.v, single_batch), y = bf16(a.out, single_batch);
   Pattern pattern(arena, at.causal, at.max_seqlen_q);
   auto empty = descriptor(arena.get(Slot::TrainingDummy, 64), {0}, ACL_BF16);
-  Stats stats(arena, a.q);
-  char layout[] = "TND";
-  launch(arena, stream, [&](auto *bytes, auto **exec) {
-    return aclnnFlashAttentionVarLenScoreGetWorkspaceSize(
-        q.get(), k.get(), v.get(), nullptr, nullptr, nullptr, pattern.mask.get(), nullptr,
-        prefix.get(), prefix.get(), at.softmax_scale.value_or(1. / std::sqrt(double(a.q.size(2)))),
-        1., std::numeric_limits<int32_t>::max(), pattern.next_tokens, a.q.size(1), layout, 0, 0,
-        stats.max.get(), stats.sum.get(), empty.get(), y.get(), bytes, exec);
-  }, aclnnFlashAttentionVarLenScore, "CANN training attention forward");
-  stats.export_lse(arena, stream, *a.softmax_lse, ends);
+  Stats stats(arena, a.q, single_batch);
+  const double scale = at.softmax_scale.value_or(1. / std::sqrt(double(a.q.size(2))));
+  constexpr auto full = std::numeric_limits<int32_t>::max();
+#ifdef INFINIOPS_ASCEND_VARLEN_D72
+  if (single_batch) {
+    char layout[] = "BSND";
+    launch(arena, stream, [&](auto *bytes, auto **exec) {
+      return aclnnFlashAttentionScoreGetWorkspaceSize(
+          q.get(), k.get(), v.get(), nullptr, nullptr, nullptr, nullptr, nullptr,
+          scale, 1., full, full, a.q.size(1), layout, 0, 0,
+          stats.max.get(), stats.sum.get(), empty.get(), y.get(), bytes, exec);
+    }, aclnnFlashAttentionScore, "CANN single-sequence attention forward");
+  } else
+#endif
+  {
+    char layout[] = "TND";
+    launch(arena, stream, [&](auto *bytes, auto **exec) {
+      return aclnnFlashAttentionVarLenScoreGetWorkspaceSize(
+          q.get(), k.get(), v.get(), nullptr, nullptr, nullptr, pattern.mask.get(), nullptr,
+          prefix.get(), prefix.get(), scale, 1., full, pattern.next_tokens, a.q.size(1), layout, 0, 0,
+          stats.max.get(), stats.sum.get(), empty.get(), y.get(), bytes, exec);
+    }, aclnnFlashAttentionVarLenScore, "CANN training attention forward");
+  }
+  if (a.softmax_lse)
+    stats.export_lse(arena, stream, *a.softmax_lse, ends);
   arena.finish();
 }
 
@@ -279,9 +333,9 @@ void register_backward(sdk::Registry &registry) {
   registry.add<G>({
       id, G::hash,
       [](const Context &ctx, const G::Args &a, const G::Attrs &at) {
-        if (!geometry(ctx, a, at, a.softmax_lse) || !a.grad_out.IsContiguous() ||
+        if (!geometry(ctx, a, at, &a.softmax_lse) || !a.grad_out.IsContiguous() ||
             !a.dq.IsContiguous() || !a.dk.IsContiguous() || !a.dv.IsContiguous())
-          return Support::No("CANN packed training attention requires dense BF16 self-attention with D=64 or 128 and no local window");
+          return Support::No("CANN packed training attention requires supported dense BF16 self-attention geometry and no local window");
         return Support::Yes();
       },
       [](const Context &, const G::Args &, const G::Attrs &) {

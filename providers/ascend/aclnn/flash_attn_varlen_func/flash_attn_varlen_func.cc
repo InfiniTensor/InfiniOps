@@ -329,7 +329,7 @@ public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
 #ifdef INFINIOPS_ASCEND_VARLEN_TRAINING
-    if (args.softmax_lse) {
+    if (training::requested(args)) {
       training::submit(context, args, attrs);
       return;
     }
@@ -352,7 +352,7 @@ void ascend_aclnn_flash_attn_varlen_bsh::publish(sdk::Registry &registry) {
         if (!context.stream)
           return Support::No("CANN BSH attention requires an explicit stream");
 #ifdef INFINIOPS_ASCEND_VARLEN_TRAINING
-        if (args.softmax_lse)
+        if (training::requested(args))
           return training::supports(context, args, attrs) ? Support::Yes() : Support::No("provider rejected training metadata");
 #endif
         if (args.alibi_slopes || args.softmax_lse ||
