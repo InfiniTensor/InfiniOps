@@ -51,9 +51,11 @@ void check(const sdk::Registry &registry, const Context &ctx, std::size_t n, boo
     for (std::size_t j = 0; j < count; ++j) input[j] = sample(In{}, FP(i + j - 4));
     checked(cudaMemcpy(x.get() + i, input.data(), count * sizeof(In), cudaMemcpyHostToDevice));
   }
+  const std::vector<std::size_t> shape = n == (1u << 28)
+      ? std::vector<std::size_t>{1, 16, 4096, 4096} : std::vector<std::size_t>{n};
   auto args = [&](int a, int b) {
-    return Cast::Args{Tensor(x.get() + a, {n}, from, ctx.device),
-                      Tensor(y.get() + b, {n}, to, ctx.device)};
+    return Cast::Args{Tensor(x.get() + a, shape, from, ctx.device),
+                      Tensor(y.get() + b, shape, to, ctx.device)};
   };
   auto plan = registry.prepare<Cast>(ctx, args(4, 4), {});
   if (n) require(plan.provider_id() == std::string("pilot.hygon.int_cast.0:") + Cast::hash,
@@ -81,23 +83,66 @@ void check(const sdk::Registry &registry, const Context &ctx, std::size_t n, boo
     run(5, 4);
     run(4, 5);
     run(8, 8);
-    const Tensor alias(x.get() + 4, {n}, to, ctx.device);
+    const Tensor alias(x.get() + 4, shape, to, ctx.device);
     require(!plan.run_if_supported(ctx, {args(4, 4).input, alias}, {}), "accepted different-dtype alias");
   }
   std::cout << "PASS " << (sizeof(In) == 2 ? "up " : "down ") << n
             << " bindings=" << (rebind ? 4 : 1) << '\n';
 }
+// Exercise the strided DOMAIN separately from dense conversions. Include
+// row padding, a partial tile, and a new input address on the second run.
+template<class In, class Out>
+void planes(const sdk::Registry &registry, const Context &ctx, bool transpose) {
+  constexpr auto from = sizeof(In) == 2 ? DataType::kBFloat16 : DataType::kFloat32;
+  constexpr auto to = sizeof(Out) == 2 ? DataType::kBFloat16 : DataType::kFloat32;
+  constexpr std::size_t rows = 257, cols = 259, pitch = 264, count = cols * pitch + 8;
+  std::vector<In> input(count);
+  std::vector<Out> output(count);
+  for (std::size_t i = 0; i < count; ++i) input[i] = sample(In{}, FP(i));
+  auto x = allocate<In>(count);
+  auto y = allocate<Out>(count);
+  checked(cudaMemcpy(x.get(), input.data(), count * sizeof(In), cudaMemcpyHostToDevice));
+  auto args = [&](int offset) {
+    return Cast::Args{Tensor(x.get() + offset, {rows, cols}, from, ctx.device, {pitch, 1}),
+                      Tensor(y.get() + 4, {rows, cols}, to, ctx.device,
+                             {transpose ? 1 : int(pitch), transpose ? int(pitch) : 1})};
+  };
+  auto plan = registry.prepare<Cast>(ctx, args(4), {});
+  for (int offset : {4, 5}) {
+    std::vector<Out> reference(count, Out(0xa5a5a5a5u));
+    for (std::size_t r = 0; r < rows; ++r)
+      for (std::size_t c = 0; c < cols; ++c)
+        reference[4 + (transpose ? c * pitch + r : r * pitch + c)] = expected(input[offset + r * pitch + c]);
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    checked(cudaMemsetAsync(y.get(), 0xa5, count * sizeof(Out), stream));
+    plan.run(ctx, args(offset));
+    checked(cudaStreamSynchronize(stream));
+    checked(cudaMemcpy(output.data(), y.get(), count * sizeof(Out), cudaMemcpyDeviceToHost));
+    require(output == reference, "strided Cast conversion or padding mismatch");
+  }
+}
 } // namespace
 
 int main(int argc, char **argv) {
   try {
-    require(argc == 2, "usage: hygon_cast ORDINAL");
+    require(argc == 2 || (argc == 3 && std::string(argv[2]) == "routes"),
+            "usage: hygon_cast ORDINAL [routes]");
     const int ordinal = std::stoi(argv[1]);
     checked(cudaSetDevice(ordinal));
     Stream stream;
     Context ctx{Device(Device::Type::kHygon, ordinal)};
     ctx.stream = stream.handle;
     const auto &r = sdk::global_registry();
+    if (argc == 3) {
+      // Run on default and each opt-in SDK. The score case needs ~1.5 GiB.
+      for (bool transpose : {false, true}) {
+        planes<FP, BF>(r, ctx, transpose);
+        planes<BF, FP>(r, ctx, transpose);
+      }
+      check<FP, BF>(r, ctx, 1u << 28, true);
+      std::cout << "HYGON_CAST_ROUTES_PASS\n";
+      return 0;
+    }
     for (auto n : {0, 1, 1048575, 1048576, 1048577, 1048578, 1048579,
                    47931676, 46554432, 47909148, 46531904, 57591902, 158924800}) {
       check<FP, BF>(r, ctx, n, n == 1048579);
