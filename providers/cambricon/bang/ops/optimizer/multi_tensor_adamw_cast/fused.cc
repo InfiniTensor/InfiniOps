@@ -14,6 +14,7 @@ struct AdamwBatch {
   struct Coefficients { float rate, scale; } initial[window];
   int count;
   bang_fp64::Bits exact_lr, exact_decay, exact_beta1, exact_beta2, exact_eps;
+  unsigned saturated1, saturated2;
   bool wide;
   float lr, decay, beta1, beta2, eps;
   float a, b;
@@ -38,8 +39,10 @@ __mlu_func__ void increment(std::int64_t *step) {
 // Outside the inline table, exponentiation by squaring uses the existing
 // binary64 helpers. Keep the counter in words throughout, including beyond
 // the range of exactly representable FP32 integers.
-__mlu_func__ bang_fp64::Word bias(bang_fp64::Bits beta, unsigned lo, unsigned hi) {
+__mlu_func__ bang_fp64::Word bias(bang_fp64::Bits beta, unsigned lo, unsigned hi,
+                                  unsigned saturated) {
   using namespace bang_fp64;
+  if (saturated && (hi || lo >= saturated)) return one();
   auto power = scalar(beta), result = one();
   while (lo || hi) {
     if (lo & 1u) result = product(result, power);
@@ -50,14 +53,34 @@ __mlu_func__ bang_fp64::Word bias(bang_fp64::Bits beta, unsigned lo, unsigned hi
   return sum(one(), negate(result));
 }
 
+// A nonzero bias is in [2^-53, 1]. Certify the FP32 root using
+// its exact rounding interval. The two midpoints have at most 25
+// significant bits, so their squares are exact in binary64. Keep
+// a margin for the binary64 Newton iteration at a rounding boundary.
+__mlu_func__ float bias_scale(bang_fp64::Word x) {
+  using namespace bang_fp64;
+  const float r = sqrtf(narrow(x));
+  const auto y = widen(r);
+  // Adjacent FP32 values are 2^29 binary64 encodings apart, even
+  // across a power of two. Offset by half that distance on either side.
+  const auto a = add_bits(y, {0xf0000000u, ~0u});
+  const auto b = add_bits(y, {0x10000000u, 0});
+  const auto lower = product(a, a);
+  const auto upper = product(b, b);
+  if (greater(x, add_bits(lower, {16, 0})) && greater(upper, add_bits(x, {16, 0})))
+    return r;
+  return narrow(root(x));
+}
+
 __mlu_func__ AdamwBatch::Coefficients coefficients(const AdamwBatch &batch,
                                                     unsigned lo, unsigned hi) {
   if (!hi && lo > 0 && lo <= AdamwBatch::window)
     return batch.initial[lo - 1];
   using namespace bang_fp64;
-  const auto c1 = bias(batch.exact_beta1, lo, hi);
-  const auto c2 = bias(batch.exact_beta2, lo, hi);
-  return {narrow(divide(scalar(batch.exact_lr), c1)), narrow(root(c2))};
+  const auto c1 = bias(batch.exact_beta1, lo, hi, batch.saturated1);
+  const auto c2 = bias(batch.exact_beta2, lo, hi, batch.saturated2);
+  const bool unit = c1.hi == one().hi && c1.lo == 0;
+  return {unit ? batch.lr : narrow(divide(scalar(batch.exact_lr), c1)), bias_scale(c2)};
 }
 
 // A single owner for each step. Queue order publishes the new values to
@@ -99,6 +122,7 @@ __mlu_func__ void store(const Tile &x, const AdamwBatch::Shard &s, int i, int n)
 // overflow, use the existing BANG binary64 helpers before the in-place
 // stores. The original values in GDRAM are still live for this tile.
 __mlu_func__ void recover(const AdamwBatch &batch, const AdamwBatch::Shard &s,
+                          bang_fp64::Word c1, bang_fp64::Word c2,
                           int i, float rate, float divisor,
                           float &w, float &m, float &v) {
   using namespace bang_fp64;
@@ -109,10 +133,6 @@ __mlu_func__ void recover(const AdamwBatch &batch, const AdamwBatch::Shard &s,
   const auto decay = scalar(batch.exact_decay);
   const auto b1 = scalar(batch.exact_beta1), b2 = scalar(batch.exact_beta2);
   const auto a = sum(one(), negate(b1)), b = sum(one(), negate(b2));
-  __nram__ unsigned words[2];
-  __memcpy(words, s.step, 8, GDRAM2NRAM);
-  const auto c1 = bias(batch.exact_beta1, words[0], words[1]);
-  const auto c2 = bias(batch.exact_beta2, words[0], words[1]);
   const auto first = sum(product(b1, widen(s.m[i])), product(a, g));
   // A nonfinite lerp may be spurious (overflowing grad - m or inf - inf).
   // Rebuild both moments from the untouched inputs. A finite gradient can
@@ -246,9 +266,13 @@ __mlu_global__ void update(AdamwBatch batch) {
       __bang_mul_scalar(first, first, 0x3f800000u, padded);
       const bool exceptional = batch.wide || __bang_count(reinterpret_cast<float *>(first), padded);
       if (exceptional) {
+        // Exceptional lanes use the full binary64 biases from this
+        // shard's live counter. Avoid a GDRAM read and two powers per lane.
+        const auto c1 = bias(batch.exact_beta1, last_lo, last_hi, batch.saturated1);
+        const auto c2 = bias(batch.exact_beta2, last_lo, last_hi, batch.saturated2);
         for (int k = 0; k < n; ++k)
           if (batch.wide || first[k])
-            recover(batch, s, offset + k, rate, tmp[k], w[k], m[k], v[k]);
+            recover(batch, s, c1, c2, offset + k, rate, tmp[k], w[k], m[k], v[k]);
       }
       __bang_float2bfloat16_rn(buf, w, padded);
       if (exceptional) {
@@ -276,7 +300,9 @@ __mlu_global__ void update(AdamwBatch batch) {
 } // namespace
 
 void launch_bang_adamw_cast(AdamwBatch batch, cnrtQueue_t queue) {
-  bool small = true;
+  // Stripe an isolated long tile across cores. In a list of short
+  // shards the single-owner launch can already exploit that parallelism.
+  bool small = batch.count > 1 || batch.sizes[0] <= tile / 2;
   for (int i = 0; i < batch.count; ++i) small &= batch.sizes[i] <= tile;
   const cnrtDim3_t owners = {unsigned(batch.count), 1, 1};
   check_bang_launch();
@@ -285,7 +311,9 @@ void launch_bang_adamw_cast(AdamwBatch batch, cnrtQueue_t queue) {
   } else {
     advance<<<owners, cnrtFuncTypeBlock, queue>>>(batch);
     check_bang_launch();
-    const cnrtDim3_t grid = {4, 16, 1};
+    // One wave of 32 arithmetic cores avoids repeating software
+    // coefficient arithmetic in a second wave.
+    const cnrtDim3_t grid = {4, 8, 1};
     update<false><<<grid, cnrtFuncTypeUnion1, queue>>>(batch);
   }
   check_bang_launch();
@@ -319,6 +347,18 @@ struct FusedAdamw final : sdk::Implementation<contracts::MultiTensorAdamwCast> {
       batch.initial[i] = {float(v.lr / (1. - std::pow(v.beta1, t))),
                           float(std::sqrt(1. - std::pow(v.beta2, t)))};
     }
+    // Follow the same rounded squaring sequence as bias(). Once
+    // beta^t is below half the spacing below one, the bias is exactly
+    // one for every larger step. Zero disables the shortcut.
+    auto saturated = [](double beta) {
+      for (unsigned t = 1; t; t <<= 1) {
+        if (beta < 0x1p-54) return t;
+        beta *= beta;
+      }
+      return 0u;
+    };
+    batch.saturated1 = saturated(v.beta1);
+    batch.saturated2 = saturated(v.beta2);
     batch.exact_lr = bits_of(v.lr);
     batch.exact_decay = bits_of(1. - v.lr * v.wd);
     batch.exact_beta1 = bits_of(v.beta1);
