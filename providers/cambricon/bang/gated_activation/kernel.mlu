@@ -174,9 +174,99 @@ __mlu_global__ void gated(GateLayout l, const BF *gate, const BF *up, const BF *
     __memcpy(dup + current.offset(l.dup), u[cur], current.live * sizeof(BF), NRAM2GDRAM);
 }
 
+#ifdef INFINIOPS_CAMBRICON_GATE_BATCH_ROWS
+// Pack short pitched rows into one NRAM vector, including any final partial
+// group. Pass byte pitches as signed DMA operands after the host range check.
+__mlu_func__ void gather(BF *dst, const BF *src, int row, int count, int width,
+                         std::size_t pitch) {
+  const int live = count * width;
+  for (int i = live; i % 64; ++i) dst[i] = BF(0.f);
+  const int bytes = width * sizeof(BF);
+  __memcpy_async(dst, src + row * pitch, bytes, GDRAM2NRAM,
+                 bytes, int(pitch * sizeof(BF)), count - 1);
+}
+
+__mlu_func__ void scatter(BF *dst, BF *src, int row, int count, int width,
+                          std::size_t pitch) {
+  const int bytes = width * sizeof(BF);
+  __memcpy_async(dst + row * pitch, src, bytes, NRAM2GDRAM,
+                 int(pitch * sizeof(BF)), bytes, count - 1);
+}
+
+constexpr int row_capacity = 6144;
+
+template<bool gelu, bool backward>
+__mlu_global__ void batched_rows(GateLayout l, const BF *gate, const BF *up, const BF *dy,
+                                 BF *out, BF *dup, int batch) {
+  const int start = taskId * batch, step = taskDim * batch;
+  if (__is_mpu() || start >= l.rows) return;
+  __nram__ int table[gelu ? span : 1];
+  if constexpr (gelu) corrections(table);
+  __nram__ BF g[3][row_capacity], u[3][row_capacity], d[2][backward ? row_capacity : 1];
+  // Each iteration drains the completed batch, fetches the next one,
+  // and computes on a different slot. Drain the last result separately.
+  int previous = 2, current = 0, ahead = 1, ping = 0;
+  int count = l.rows - start < batch ? l.rows - start : batch;
+  gather(g[0], gate, start, count, l.width, l.gate);
+  gather(u[0], up, start, count, l.width, l.up);
+  if constexpr (backward) gather(d[0], dy, start, count, l.width, l.dy);
+  __sync();
+  int row = start;
+  for (;;) {
+    const int next = row + step;
+    const int live = l.rows - next < batch ? l.rows - next : batch;
+    if (live > 0) {
+      gather(g[ahead], gate, next, live, l.width, l.gate);
+      gather(u[ahead], up, next, live, l.width, l.up);
+      if constexpr (backward) gather(d[1 - ping], dy, next, live, l.width, l.dy);
+    }
+    if (row != start) {
+      scatter(out, g[previous], row - step, batch, l.width, l.out);
+      if constexpr (backward) scatter(dup, u[previous], row - step, batch, l.width, l.dup);
+    }
+    compute<gelu, backward, row_capacity>(g[current], u[current], d[ping],
+                                         (count * l.width + 63) / 64 * 64, table);
+    __sync();
+    if (live <= 0) break;
+    row = next;
+    count = live;
+    const int free = previous;
+    previous = current;
+    current = ahead;
+    ahead = free;
+    ping = 1 - ping;
+  }
+  scatter(out, g[current], row, count, l.width, l.out);
+  if constexpr (backward) scatter(dup, u[current], row, count, l.width, l.dup);
+  __sync();
+}
+
+bool batchable(std::size_t pitch, int width) {
+  // Overlapping read views and pitches outside signed DMA byte range
+  // still use the general single-row implementation.
+  return pitch >= static_cast<std::size_t>(width) && pitch <= 0x3fffffff;
+}
+#endif
+
 template<bool gelu, bool backward>
 void submit(cnrtQueue_t queue, cnrtDim3_t grid, GateLayout layout, const void *gate,
             const void *up, const void *dy, void *out, void *dup) {
+#ifdef INFINIOPS_CAMBRICON_GATE_BATCH_ROWS
+  const int cores = grid.x * grid.y;
+  if (layout.width <= row_capacity / 2 && layout.rows >= 2 * cores &&
+      batchable(layout.gate, layout.width) && batchable(layout.up, layout.width) &&
+      batchable(layout.out, layout.width) &&
+      (!backward || (batchable(layout.dy, layout.width) && batchable(layout.dup, layout.width)))) {
+    int batch = row_capacity / layout.width;
+    if (batch > 128) batch = 128;
+    const int fair = (layout.rows + cores - 1) / cores;
+    if (batch > fair) batch = fair;
+    batched_rows<gelu, backward><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        layout, static_cast<const BF *>(gate), static_cast<const BF *>(up),
+        static_cast<const BF *>(dy), static_cast<BF *>(out), static_cast<BF *>(dup), batch);
+    return;
+  }
+#endif
   gated<gelu, backward><<<grid, cnrtFuncTypeUnion1, queue>>>(
       layout, static_cast<const BF *>(gate), static_cast<const BF *>(up),
       static_cast<const BF *>(dy), static_cast<BF *>(out), static_cast<BF *>(dup));
