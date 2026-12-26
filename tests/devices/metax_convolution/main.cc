@@ -2,6 +2,7 @@
 #include <infini/ops/local_providers.h>
 #include "../metax_device_fixture.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <string>
@@ -213,6 +214,85 @@ void check_bf16(const sdk::Registry &registry, const Context &context, const Con
   require(result.matches(expected) && original.matches(initial), "BF16 result, guard or rebind");
   require(input.matches(x) && weight.matches(w) && bias.matches(b), "modified BF16 operand");
 }
+
+void check_spatial3(const sdk::Registry &registry, const Context &context, const Context &rebound,
+                    std::size_t side, std::size_t cin, std::size_t cout, std::size_t bias_stride) {
+  const auto area = side * side;
+  const auto count = 32 * cout * area;
+  std::vector<float> x(32 * cin * area + 2), w(cout * cin * 9 + 2), b(cout * bias_stride + 2);
+  std::vector<float> initial(count + 2, -999.f);
+  for (std::size_t i = 1; i + 1 < x.size(); ++i)
+    x[i] = i <= cin * area ? 1.f : (static_cast<int>(i % 73) - 31) / 29.f;
+  for (std::size_t i = 1; i + 1 < w.size(); ++i)
+    w[i] = i <= 3 * cin * 9 ? 0.f : (static_cast<int>(i % 47) - 27) / 37.f;
+  for (std::size_t i = 0; i < cout; ++i)
+    b[1 + i * bias_stride] = 1.f + i / 17.f;
+  // A padded tap must not contribute even when its weight is infinite.
+  w[1] = INFINITY;
+  w[1 + cin * 9 + 4] = 0x1p24f;
+  w[1 + cin * 9 + 5] = -0x1p24f;
+  b[1 + bias_stride] = 1.f;
+  b[1 + 2 * bias_stride] = -0.f;
+  for (std::size_t k = 0; k < cin * 9; ++k)
+    w[1 + 2 * cin * 9 + k] = -0.f;
+  b[1 + 3 * bias_stride] = NAN;
+  x[x.size() - 2] = -INFINITY;
+
+  Buffer input(x), weight(w), bias(b), result(initial), first(initial);
+  Buffer zeros_x(std::vector<float>(x.size())), zeros_w(std::vector<float>(w.size()));
+  Buffer zeros_b(std::vector<float>(b.size()));
+  auto ptr = [](const Buffer &v) { return static_cast<float *>(v.storage.get()); };
+  auto bind = [&](float *in, float *filter, float *offset, float *out) {
+    constexpr auto t = DataType::kFloat32;
+    const auto d = context.device;
+    return Contract::Args{Tensor(in, {32, cin, side, side}, t, d),
+                          Tensor(filter, {cout, cin, 3, 3}, t, d),
+                          Tensor(offset, {cout}, t, d, {bias_stride}),
+                          Tensor(out, {32, cout, side, side}, t, d)};
+  };
+  const Contract::Attrs attrs{{1, 1}, {1, 1}, {1, 1}, 1};
+  auto args = bind(ptr(zeros_x), ptr(zeros_w), ptr(zeros_b), ptr(first) + 1);
+  auto plan = registry.prepare<Contract>(context, args, attrs);
+  auto out = ptr(result) + 1;
+  auto in = ptr(input) + 1;
+  auto filter = ptr(weight) + 1;
+  auto offset = ptr(bias) + 1;
+  for (const auto &bad : {bind(out, filter, offset, out), bind(in, out, offset, out),
+                          bind(in, filter, out, out)})
+    require(!registry.can_prepare<Contract>(context, bad, attrs), "FP32 alias accepted");
+  plan.call(context, args);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(context.stream)));
+  auto expected = initial;
+  std::fill(expected.begin() + 1, expected.end() - 1, 0.f);
+  require(first.matches(expected), "first FP32 result");
+  launches = 0;
+  plan.run(rebound, bind(in, filter, offset, out));
+  check(mcStreamSynchronize(static_cast<mcStream_t>(rebound.stream)));
+  require(launches == 1 && submission_stream == rebound.stream, "FP32 launch or stream");
+  require((threads == 256 && blocks * 512 == count) == (bias_stride == 1), "FP32 route");
+  require(input.matches(x) && weight.matches(w) && bias.matches(b) && first.matches(expected),
+          "FP32 operand or stale output changed");
+  const auto actual = result.read();
+  require(actual.front() == initial.front() && actual.back() == initial.back(), "FP32 guard");
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto n = i / (cout * area);
+    const auto oc = i / area % cout;
+    float sum = b[1 + oc * bias_stride];
+    for (std::size_t c = 0; c < cin; ++c)
+      for (std::size_t k = 0; k < 9; ++k) {
+        const auto y = i / side % side + k / 3 - 1;
+        const auto col = i % side + k % 3 - 1;
+        if (y < side && col < side)
+          sum = std::fma(x[1 + (n * cin + c) * area + y * side + col],
+                         w[1 + (oc * cin + c) * 9 + k], sum);
+      }
+    require((std::isnan(sum) && std::isnan(actual[i + 1])) ||
+                std::memcmp(&sum, &actual[i + 1], sizeof(float)) == 0,
+            "FP32 ordered convolution mismatch");
+  }
+  std::cout << "PASS FP32 side=" << side << " bias_stride=" << bias_stride
+            << " grid=" << blocks << " block=" << threads << std::endl;
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -234,6 +314,12 @@ int main(int argc, char **argv) {
     sdk::Registry registry;
     sdk::register_local_providers(registry);
     registry.freeze();
+    check_spatial3(registry, context, rebound, 32, 3, 64, 1);
+    check_spatial3(registry, context, rebound, 16, 64, 128, 1);
+    check_spatial3(registry, context, rebound, 8, 128, 256, 1);
+    check_spatial3(registry, context, rebound, 4, 256, 512, 1);
+    check_spatial3(registry, context, rebound, 2, 512, 512, 1);
+    check_spatial3(registry, context, rebound, 32, 3, 64, 2);
     for (int side : {336, 448, 896}) {
       for (bool bias : {false, true}) {
         check_bf16(registry, context, rebound, side, side == 896 ? 1152 : 1024, bias, true);

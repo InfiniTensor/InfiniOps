@@ -64,6 +64,112 @@ private:
   const ContextIdentity owner_ = current_context();
 };
 
+// Dense NCHW. Each lane computes two independent outputs, both following
+// the pinned kernel's bias-first, CI/KH/KW reduction order.
+template <int side>
+__global__ void spatial3(const float *input, const float *weight, const float *bias,
+                         float *out, int cin, int cout) {
+  constexpr int area = side * side;
+  const int lane = blockIdx.x * blockDim.x + threadIdx.x;
+  if constexpr (side == 2) {
+    // Each output sees the whole input plane. Map one output row to a
+    // lane and shift the filter window instead of testing nine borders.
+    const int oc = lane / 64;
+    const int n = lane % 32;
+    const int y = lane / 32 % 2;
+    float left = bias[oc], right = left;
+    for (int c = 0; c < cin; ++c) {
+#pragma unroll
+      for (int r = 0; r < 2; ++r) {
+        const int i = (n * cin + c) * 4 + r * 2;
+        const int k = (oc * cin + c) * 9 + (r + 1 - y) * 3;
+        left += input[i] * weight[k + 1];
+        right += input[i] * weight[k];
+        left += input[i + 1] * weight[k + 2];
+        right += input[i + 1] * weight[k + 1];
+      }
+    }
+    const int dst = (n * cout + oc) * 4 + y * 2;
+    out[dst] = left;
+    out[dst + 1] = right;
+    return;
+  }
+
+  // Larger planes share each input tap across a pair of output channels.
+  const int pixel = lane % area;
+  // For small planes, keep a filter pair uniform across adjacent samples.
+  const int channel = side == 4 ? lane / (area * 32) * 2 : (lane / area * 2) % cout;
+  const int batch = side == 4 ? lane / area % 32 : lane / area * 2 / cout;
+  const int row = pixel / side;
+  const int col = pixel % side;
+  float a = bias[channel];
+  float b = bias[channel + 1];
+  for (int c = 0; c < cin; ++c) {
+#pragma unroll
+    for (int dy = -1; dy <= 1; ++dy) {
+#pragma unroll
+      for (int dx = -1; dx <= 1; ++dx) {
+        // Skip padding entirely: zero times an infinite weight is not zero.
+        if (static_cast<unsigned>(row + dy) < side && static_cast<unsigned>(col + dx) < side) {
+          const float x = input[(batch * cin + c) * area + pixel + dy * side + dx];
+          const int k = (channel * cin + c) * 9 + (dy + 1) * 3 + dx + 1;
+          a += x * weight[k];
+          b += x * weight[k + cin * 9];
+        }
+      }
+    }
+  }
+  out[(batch * cout + channel) * area + pixel] = a;
+  out[(batch * cout + channel + 1) * area + pixel] = b;
+}
+
+constexpr int spatial_threads = 256;
+
+template <int side>
+class Spatial3Plan final : public ContextBoundConvolution {
+public:
+  void execute(const Context &context, const Contract::Args &a,
+               const Contract::Attrs &) override {
+    const auto blocks = static_cast<unsigned>(a.out.numel() / (2 * spatial_threads));
+    check_launch();
+    spatial3<side><<<blocks, spatial_threads, 0, static_cast<Backend::Stream>(context.stream)>>>(
+        static_cast<const float *>(a.input.data()), static_cast<const float *>(a.weight.data()),
+        static_cast<const float *>(a.bias->data()),
+        static_cast<float *>(const_cast<void *>(a.out.data())),
+        static_cast<int>(a.input.size(1)), static_cast<int>(a.out.size(1)));
+    check_launch();
+  }
+};
+
+std::unique_ptr<sdk::Kernel<Contract>> spatial_plan(const Contract::Args &a,
+                                                    const Contract::Attrs &attrs) {
+  if (a.input.dtype() != DataType::kFloat32 || a.input.ndim() != 4 || !a.bias ||
+      !a.input.IsContiguous() || !a.weight.IsContiguous() || !a.bias->IsContiguous() ||
+      !a.out.IsContiguous() || attrs.groups != 1 || a.weight.size(2) != 3 ||
+      a.weight.size(3) != 3 || a.input.size(0) != 32 || a.input.size(2) != a.input.size(3) ||
+      RuntimeUtils<device>::GetOptimalBlockSize() < spatial_threads)
+    return nullptr;
+  for (int i = 0; i < 2; ++i)
+    if (attrs.padding[i] != 1 || attrs.stride[i] != 1 || attrs.dilation[i] != 1)
+      return nullptr;
+
+  // Whole blocks, even channel pairs and bounded 32-bit offsets in every case.
+  const auto cin = a.input.size(1);
+  const auto cout = a.out.size(1);
+  const auto side = a.input.size(2);
+  if (side == 32 && cin == 3 && cout == 64)
+    return std::make_unique<Spatial3Plan<32>>();
+  if (side == 16 && cin == 64 && cout == 128)
+    return std::make_unique<Spatial3Plan<16>>();
+  if (side == 8 && (cin == 128 || cin == 256) && cout == 256)
+    return std::make_unique<Spatial3Plan<8>>();
+  if (side == 4 && (cin == 256 || cin == 512) && cout == 512)
+    return std::make_unique<Spatial3Plan<4>>();
+  if (side == 2 && cin == 512 && cout == 512)
+    return std::make_unique<Spatial3Plan<2>>();
+  return nullptr;
+}
+
 // A block computes 64 output channels by 64 flattened patches. Each lane
 // retains its 4x4 outputs for the full reduction in the pinned kernel's order.
 constexpr int tile = 64;
@@ -245,6 +351,8 @@ void metax_maca_convolution::publish(sdk::Registry &registry) {
           case 64: return std::make_unique<PatchConvolutionPlan<64>>();
           }
         }
+        if (auto plan = spatial_plan(args, attrs))
+          return plan;
         return std::make_unique<ConvolutionPlan>(args, attrs);
       },
       device});
