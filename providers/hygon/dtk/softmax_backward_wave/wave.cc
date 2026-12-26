@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/softmax_backward.h>
 #ifdef INFINIOPS_HYGON_ONLINE_SOFTMAX_BACKWARD
 #include <infini/ops/online.h>
+#include <vector>
 #endif
 #include <cuda_runtime.h>
 #include <cstdint>
@@ -97,7 +98,14 @@ void hygon_dtk_softmax_backward_wave::publish(sdk::Registry &registry) {
       }, device};
 #ifdef INFINIOPS_HYGON_ONLINE_SOFTMAX_BACKWARD
   // Same path as a CANDIDATE leaf, keeping the public policy ID of this group.
-  registry.add_challenger<Op>(std::move(wave), sdk::online::dispatch<Op>);
+  registry.add_challenger<Op>(std::move(wave),
+      [](const sdk::Registry &r, const Context &ctx, const Op::Args &a, const Op::Attrs &v,
+         const std::vector<std::string> &ids) {
+        // Only the DTK cached row was verified for identical FMA and reduction order.
+        static const std::string baseline = std::string("hygon.dtk.softmax_backward:") + Op::hash;
+        return r.has_default(Op::key, device) && r.default_id<Op>(device) == baseline &&
+               sdk::online::dispatch<Op>(r, ctx, a, v, ids);
+      });
 #else
   registry.add_variant<Op>(std::move(wave));
 #endif

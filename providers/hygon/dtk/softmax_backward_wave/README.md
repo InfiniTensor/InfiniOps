@@ -60,5 +60,10 @@ implementation. Pinned IDs and retained plans keep their original behavior.
 
 Run the installed-SDK test in separate processes with `INFINIOPS_ONLINE=0`
 and `--expect-offline`, then with `INFINIOPS_ONLINE=1` and `--expect-online`.
-The second check requires RT event timing and capture queries. A nonzero
-dispatch count indicates participation, without establishing a winner.
+The second check requires RT event timing and capture queries. The test
+separates the nine warmup and timing requests from the five later requests.
+Only the latter can show winner reuse. Both retained and cached plans keep
+their original bindings. The SDK compares only with the verified DTK
+cached-row default, never an unknown default. The manual preference example
+above is independent of online selection. Online eligibility has no model
+or row-count filter.

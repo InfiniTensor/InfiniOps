@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/softmax_backward.h>
 #include "tests/devices/cuda_eager_fixture.h"
 
+#include <infini/rt.h>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -61,7 +62,7 @@ void check(const char *online) {
   Tensor padded(grad.data.get(), {rows, width}, DataType::kFloat32, device, {width + 1, 1});
   require(!reg.can_prepare<Op>(ctx, {padded, a.output, a.grad_input}, {-1}, wave), "padded");
   require(!reg.can_prepare<Op>(ctx, a, {0}, wave), "axis");
-  unsigned sampled = 0;
+  unsigned requests = 0, sampled = 0, reused = 0;
   auto replay = [&](const Op::Args &args, cudaStream_t stream, size_t off,
                     const float *dy, const float *prob, bool immediate = false) {
     ctx.stream = stream;
@@ -69,8 +70,13 @@ void check(const char *online) {
     checked(cudaStreamSynchronize(nullptr));
     if (!immediate) {
       plan.run(ctx, args);
+    } else if (++requests <= 4) {
+      functional::softmax_backward_args(ctx, args, {-1});
     } else if (reg.invoke_online<Op>(ctx, args, {-1}, {})) {
-      ++sampled;
+      // One eligible challenger on a synchronized stream. The first nine
+      // dispatches are warmup and two timing rounds, not winner reuse.
+      if (requests <= 13) ++sampled;
+      else ++reused;
     } else {
       reg.prepare_fixed<Op>(ctx, args, {-1}, {}).call(ctx, args);
     }
@@ -100,11 +106,20 @@ void check(const char *online) {
            y.data() + shift, y.data());
   if (online) {
     require(!reg.invoke_online<Op>(ctx, a, {-1}, wave), "explicit policy entered tuning");
+    require(reg.can_replace<Op>(ctx, a, {-1}, wave, true), "aligned eligibility");
+    require(!reg.can_replace<Op>(ctx, bind(1), {-1}, wave, true), "misaligned eligibility");
+    require(!reg.invoke_online<Op>(ctx, {a.output, a.output, a.grad_input}, {-1}, {}),
+            "duplicate input addresses entered tuning");
     for (int i = 0; i < 18; ++i)
       replay(a, i % 2 ? first.handle : second.handle, 0, g.data(), y.data(), true);
-    require((sampled != 0) == (std::string(online) == "--expect-online"), "online dispatch");
+    const bool enabled = std::string(online) == "--expect-online";
+    require(sampled == (enabled ? 9u : 0u), "online dispatch");
+    require(!reused || (enabled && reused == 5), "inconsistent winner reuse");
+    require(reg.prepare_for<Op>(ctx, a, {-1}, sdk::Use::Cached).provider_id() == native,
+            "cached plan changed");
     require(reg.prepare<Op>(ctx, a, {-1}).provider_id() == native, "retained plan changed");
-    std::cout << "online_dispatches=" << sampled << "\n";
+    std::cout << "online_dispatches=" << sampled + reused
+              << " sampled=" << sampled << " reused=" << reused << "\n";
   }
   std::cout << "PASS " << plan.provider_id() << " FP32 order, alias, fallback and rebind\n";
 }
@@ -113,6 +128,7 @@ void check(const char *online) {
 int main(int argc, char **argv) {
   require(argc == 1 || (argc == 2 && (!std::strcmp(argv[1], "--expect-online") ||
                                      !std::strcmp(argv[1], "--expect-offline"))), "online test option");
+  infini::rt::set_runtime_device_type(Device::Type::kHygon);
   checked(cudaSetDevice(0));
   check(argc > 1 ? argv[1] : nullptr);
 }
