@@ -104,10 +104,14 @@ inline bool try_backward(const RmsRows &a) {
       ((reinterpret_cast<std::uintptr_t>(a.x) | reinterpret_cast<std::uintptr_t>(a.dy) |
         reinterpret_cast<std::uintptr_t>(a.weight) | reinterpret_cast<std::uintptr_t>(a.out)) & 3))
     return false;
-  if (a.width != 2048 && a.width != 3584 && a.width != 4096) return false;
+  // The 2560-wide OFFSET adjoint with dw uses five full 512-lane
+  // groups. Keep the original dispatch for dx-only and STD calls.
+  if (a.width != 2048 && a.width != 3584 && a.width != 4096 &&
+      !(a.width == 2560 && a.offset && a.dw)) return false;
   auto stream = GPU_STREAM();
   switch (a.width) {
   case 2048: input_gradient<2048><<<a.rows, 256, 0, stream>>>(a); break;
+  case 2560: input_gradient<2560><<<a.rows, 256, 0, stream>>>(a); break;
   case 3584: input_gradient<3584><<<a.rows, 256, 0, stream>>>(a); break;
   case 4096: input_gradient<4096><<<a.rows, 256, 0, stream>>>(a); break;
   default: return false;
