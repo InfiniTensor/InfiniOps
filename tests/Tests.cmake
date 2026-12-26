@@ -75,6 +75,10 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/providers/nvidia/flashattention/attention/flash
   target_compile_features(infiniops_flash_limits PRIVATE cxx_std_17)
   target_include_directories(infiniops_flash_limits PRIVATE providers)
   add_test(NAME flash_attention_launch_limits COMMAND infiniops_flash_limits)
+  if(EXISTS "${PROJECT_SOURCE_DIR}/providers/nvidia/flashattention/attention/BuildSelection.cmake")
+    add_test(NAME flash_attention_build_selection COMMAND "${CMAKE_COMMAND}" -P
+      "${PROJECT_SOURCE_DIR}/tests/test_flash_selection.cmake")
+  endif()
 endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/causal_conv1d/domain.h")
   add_executable(infiniops_causal_conv_geometry tests/test_causal_conv_geometry.cc)

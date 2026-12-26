@@ -47,6 +47,9 @@ bool KvSubmission::supports_layout(const Tensor &q, const Tensor &k, const Tenso
       !plain_layout(out, 4) || !nvidia_flashattention::head_dim_bin(q.size(3)) ||
       q.device().type() != Device::Type::kNvidia)
     return false;
+#ifdef INFINIOPS_NVIDIA_FLASH_RESTRICTED
+  if (!built_variant(head_dim_bin(q.size(3)), q.dtype())) return false;
+#endif
   // Upstream vectorized loads/stores require 16-byte-aligned rows and heads.
   // Metadata-only descriptor views may have null data until invocation.
   for (auto tensor : {q, k, v, out})

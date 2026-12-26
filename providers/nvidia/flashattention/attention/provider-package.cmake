@@ -18,7 +18,6 @@ if(NOT _flash_result STREQUAL "0")
   message(FATAL_ERROR "Pinned FlashAttention preparation failed")
 endif()
 
-set(_flash_paths kv varlen)
 option(INFINIOPS_NVIDIA_FLASH_TRAINING "Enable packed attention backward kernels" OFF)
 if(INFINIOPS_NVIDIA_FLASH_TRAINING)
   set(_bwd_prepare "${_flash_root}/scripts/prepare_flash_attention_backward.py")
@@ -32,31 +31,16 @@ if(INFINIOPS_NVIDIA_FLASH_TRAINING)
   set(_bwd_contract attention/flash_attn_varlen_backward)
   set(_bwd_helpers merge_gradients.cu)
   set(_bwd_files launch_backward.cu.in ../scripts/prepare_flash_attention_backward.py)
-  list(APPEND _flash_paths backward)
 endif()
 
-set(_flash_launches)
-foreach(_flash_kind fp16 bf16)
-  if(_flash_kind STREQUAL fp16)
-    set(_flash_type "cutlass::half_t")
-  else()
-    set(_flash_type "cutlass::bfloat16_t")
-  endif()
-  foreach(_flash_causal false true)
-    foreach(_flash_hdim 32 64 96 128 192 256)
-      foreach(_flash_path IN LISTS _flash_paths)
-        set(_flash_launcher "${_flash_prepared}/${_flash_path}_${_flash_hdim}_${_flash_kind}_${_flash_causal}.cu")
-        configure_file("${CMAKE_CURRENT_LIST_DIR}/launch_${_flash_path}.cu.in" "${_flash_launcher}" @ONLY)
-        list(APPEND _flash_launches "${_flash_launcher}")
-      endforeach()
-    endforeach()
-  endforeach()
-endforeach()
+include("${CMAKE_CURRENT_LIST_DIR}/BuildSelection.cmake")
+infiniops_flash_build_selection("${CMAKE_CURRENT_LIST_DIR}" "${_flash_prepared}" _flash_launches)
 
 infiniops_add_provider_package(NAME nvidia_flashattention_attention ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS attention/attention_with_kv_cache attention/flash_attn_varlen_func ${_bwd_contract}
   SOURCES attention.cc flash_common.cc kv.cc varlen.cc ${_bwd_helpers} ${_flash_launches} LANGUAGES CXX CUDA
-  PRIVATE_HEADERS flash_common.h flash_head_dim.h flash_limits.h flash_workspace.h infini_flash_cuda.h submission.h
+  PRIVATE_HEADERS provider-package.cmake BuildSelection.cmake flash_variants.inc.in
+    flash_common.h flash_head_dim.h flash_limits.h flash_workspace.h infini_flash_cuda.h submission.h
     launch_kv.cu.in launch_varlen.cu.in ../scripts/prepare_flash_attention_inference.py
     ../cmake/FlashAttentionSource.cmake ../patches/flash-attention/inference.patch ${_bwd_files}
   INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}" "${_flash_prepared}" "${flash_attention_cutlass_SOURCE_DIR}/include"
@@ -64,6 +48,13 @@ infiniops_add_provider_package(NAME nvidia_flashattention_attention ROOT "${CMAK
 target_compile_definitions(infiniops_package_nvidia_flashattention_attention
   PRIVATE "$<$<BOOL:${INFINIOPS_NVIDIA_FLASH_TRAINING}>:INFINIOPS_NVIDIA_FLASH_TRAINING>"
           FLASH_NAMESPACE=infini_ops_flash FLASHATTENTION_DISABLE_DROPOUT)
+if(NOT INFINIOPS_NVIDIA_FLASH_TRAINING AND
+    (NOT INFINIOPS_NVIDIA_FLASH_DTYPES STREQUAL _flash_all_dtypes OR
+     NOT INFINIOPS_NVIDIA_FLASH_HEAD_BINS STREQUAL _flash_all_bins))
+  list(APPEND _profile_lock_inputs "${_flash_prepared}/flash_variants.inc")
+  target_compile_definitions(infiniops_package_nvidia_flashattention_attention PRIVATE
+    INFINIOPS_NVIDIA_FLASH_RESTRICTED)
+endif()
 target_compile_options(infiniops_package_nvidia_flashattention_attention PRIVATE
   "$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr;--expt-extended-lambda;--use_fast_math>")
 foreach(_flash_notice LICENSE AUTHORS CUTLASS-LICENSE.txt)

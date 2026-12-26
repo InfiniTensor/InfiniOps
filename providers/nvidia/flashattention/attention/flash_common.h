@@ -18,6 +18,10 @@ struct DeviceScope {
 bool plain_layout(Tensor t, int dimensions);
 bool vector_aligned(Tensor t);
 
+#ifdef INFINIOPS_NVIDIA_FLASH_RESTRICTED
+bool built_variant(int bin, DataType dtype);
+#endif
+
 // Fixed FA specializations only: paged varlen and KV-cache share split-KV;
 // packed, nonpaged varlen must retain the separate forward kernel family.
 #ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
