@@ -27,9 +27,7 @@ if(_gemm_compiler STREQUAL _gemm_frontend AND INFINIOPS_HYGON_ARCH STREQUAL "gfx
   infiniops_hygon_dtk_device_code(infiniops_package_hygon_dtk_gemm)
   target_compile_definitions(infiniops_package_hygon_dtk_gemm PRIVATE INFINIOPS_GEMM_GFX936)
   if(INFINIOPS_HYGON_SQUARE_BLAS)
-    target_compile_definitions(infiniops_package_hygon_dtk_gemm PRIVATE INFINIOPS_HYGON_SQUARE_BLAS=1)
-    set_property(TARGET infiniops_package_hygon_dtk_gemm APPEND PROPERTY
-      INFINIOPS_PRIVATE_HEADERS square.h)
+    include("${CMAKE_CURRENT_LIST_DIR}/square.cmake")
   endif()
   if(INFINIOPS_HYGON_NARROW_BLAS)
     target_compile_definitions(infiniops_package_hygon_dtk_gemm PRIVATE INFINIOPS_HYGON_NARROW_BLAS=1)
