@@ -38,6 +38,8 @@ public:
         k_(a.size(trans_a ? -2 : -1)), batch_(y.ndim() > 2 ? y.size(-3) : 1),
         handle_(NvidiaGemmHandle::Acquire(y.device().index(), math_mode(y.dtype(), allow_reduced_precision_reduction))) {}
 
+  const std::shared_ptr<NvidiaGemmHandle> &lease() const { return handle_; }
+
   cublasHandle_t bind_stream(void *stream) const {
     const auto handle = handle_->get();
     checked(cublasSetStream(handle, static_cast<cudaStream_t>(stream)),

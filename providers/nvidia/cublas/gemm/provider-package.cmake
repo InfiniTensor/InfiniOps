@@ -19,3 +19,10 @@ infiniops_add_provider_package(NAME nvidia_cublas_gemm ROOT "${CMAKE_CURRENT_LIS
   SOURCES gemm.cc LANGUAGES CXX CUDA_RUNTIME nvidia
   LINK_LIBRARIES CUDA::cublas CUDA::cuda_driver)
 set_property(TARGET infiniops_package_nvidia_cublas_gemm PROPERTY INFINIOPS_REQUIRED_TEST_SUITES nvidia=linear_algebra/gemm)
+
+option(INFINIOPS_NVIDIA_GEMM_WORKER_LEASE
+  "Keep up to two cuBLAS leases on the first primary context until worker exit (no device reset)" OFF)
+if(INFINIOPS_NVIDIA_GEMM_WORKER_LEASE)
+  target_compile_definitions(infiniops_package_nvidia_cublas_gemm PRIVATE
+    INFINIOPS_NVIDIA_GEMM_WORKER_LEASE)
+endif()
