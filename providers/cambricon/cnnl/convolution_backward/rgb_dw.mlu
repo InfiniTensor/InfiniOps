@@ -10,7 +10,8 @@ constexpr int taps = 3 * side * side;
 constexpr int channels = 1024;
 constexpr int tasks = 32;
 constexpr int width = (taps + tasks - 1) / tasks;
-static_assert(width * tasks <= pitch);
+constexpr int tap_tasks = (taps + width - 1) / width;
+static_assert(tap_tasks + 1 == tasks && width * tap_tasks <= pitch);
 
 // Only the private staging rows have padding. Read exactly three NCHW
 // planes and retain [channel, kernel row, kernel column] order.
@@ -37,18 +38,24 @@ __mlu_global__ void ordered(const float *packed, const float *dy, float *dw,
   constexpr int chunk = 32;
   constexpr int size = width * channels;
   const int first = taskId * width;
-  if (first >= taps) return;
-  const int count = taps - first < width ? taps - first : width;
-  __nram__ float x[chunk * width], g[channels * chunk], gt[chunk * channels];
+  // The final task has no taps. Use it for the independent channel sums.
+  const bool bias_only = taskId == tap_tasks;
+  if (bias_only && !db) return;
+  // Both qualified grids fit in one private strip (32x32 or 31x33).
+  constexpr int max_positions = 32 * 32;
+  __nram__ float x[max_positions * width], g[channels * chunk], gt[chunk * channels];
   __nram__ float sum[size], product[size], bias[channels];
-  __bang_write_value(sum, size, 0.f);
-  __bang_write_value(bias, channels, 0.f);
+  if (bias_only) {
+    __bang_write_value(bias, channels, 0.f);
+  } else {
+    __bang_write_value(sum, size, 0.f);
+    __memcpy(x, packed + first, width * sizeof(float), GDRAM2NRAM,
+             width * sizeof(float), pitch * sizeof(float), positions - 1);
+  }
   __memcpy(g, dy, chunk * sizeof(float), GDRAM2NRAM,
            chunk * sizeof(float), positions * sizeof(float), channels - 1);
   for (int start = 0; start < positions; start += chunk) {
     const int len = positions - start < chunk ? positions - start : chunk;
-    __memcpy(x, packed + start * pitch + first, width * sizeof(float), GDRAM2NRAM,
-             width * sizeof(float), pitch * sizeof(float), len - 1);
     // Wait for the previous prefetch, then finish consuming g before
     // reusing it. Only the first len rows of gt enter the reduction.
     __sync();
@@ -60,18 +67,28 @@ __mlu_global__ void ordered(const float *packed, const float *dy, float *dw,
       __memcpy_async(g, dy + next, n * sizeof(float), GDRAM2NRAM,
                      chunk * sizeof(float), positions * sizeof(float), channels - 1);
     }
-    for (int p = 0; p < len; ++p) {
+    if (bias_only) {
+      for (int p = 0; p < len; ++p)
+        __bang_add(bias, bias, gt + p * channels, channels);
+    } else {
+#pragma unroll 2
+      for (int p = 0; p < len; ++p) {
 #pragma unroll
-      for (int t = 0; t < width; ++t)
-        __bang_mul_scalar(product + t * channels, gt + p * channels, x[p * width + t], channels);
-      __bang_add(sum, sum, product, size);
-      if (db && first == 0) __bang_add(bias, bias, gt + p * channels, channels);
+        for (int t = 0; t < width; ++t)
+          __bang_mul_scalar(product + t * channels, gt + p * channels,
+                            x[(start + p) * width + t], channels);
+        __bang_add(sum, sum, product, size);
+      }
     }
   }
+  if (bias_only) {
+    __memcpy(db, bias, channels * sizeof(float), NRAM2GDRAM);
+    return;
+  }
+  const int count = taps - first < width ? taps - first : width;
   __bang_transpose(product, sum, width, channels);
   __memcpy(dw + first, product, count * sizeof(float), NRAM2GDRAM,
            taps * sizeof(float), width * sizeof(float), channels - 1);
-  if (db && first == 0) __memcpy(db, bias, channels * sizeof(float), NRAM2GDRAM);
 }
 } // namespace
 
