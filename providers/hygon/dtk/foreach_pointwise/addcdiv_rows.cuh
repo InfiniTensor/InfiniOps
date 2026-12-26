@@ -56,7 +56,7 @@ class AddcdivPlan final : public sdk::Implementation<DivContract> {
     const auto alpha = static_cast<float>(attrs.alpha);
     for (std::size_t i = 0; i < args.self.size();) {
       AddcdivRows rows;
-      unsigned count = 0;
+      unsigned count = 0, longest = 0;
       std::uint64_t total = 0;
       std::uintptr_t alignment = 0;
       for (; i < args.self.size() && count < kRowCapacity; ++i) {
@@ -70,6 +70,7 @@ class AddcdivPlan final : public sdk::Implementation<DivContract> {
                      reinterpret_cast<std::uintptr_t>(rows.y[count]) |
                      reinterpret_cast<std::uintptr_t>(rows.z[count]) |
                      std::uintptr_t(n) * sizeof(float);
+        longest = std::max(longest, n);
         total += n;
         ++count;
       }
@@ -78,7 +79,9 @@ class AddcdivPlan final : public sdk::Implementation<DivContract> {
       // The mean bounds wasted CTAs for uneven lists. A long row grid-strides
       // independently, with 64-bit increments even at the uint32_t limit.
       const auto tile = kRowThreads * (packed ? 2 : 1);
-      const unsigned width = std::min<std::uint64_t>(32768, 1 + (total - 1) / (tile * count));
+      // Limit the number of idle blocks on very short rows in a mixed batch.
+      const unsigned cap = std::uint64_t(longest) * count > 3 * total ? 1024 : 32768;
+      const unsigned width = std::min<std::uint64_t>(cap, 1 + (total - 1) / (tile * count));
       const dim3 grid(width, count);
       if (packed)
         addcdiv_rows<true><<<grid, kRowThreads, 0, stream>>>(rows, alpha);

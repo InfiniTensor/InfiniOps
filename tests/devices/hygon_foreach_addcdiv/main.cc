@@ -133,6 +133,8 @@ int main(int argc, char **argv) {
     mixed[1] = 0;
     mixed[2] = 131072;
     exercise(first, second, mixed, -0.123456789);
+    // Exercise the bounded grid with one long row and several short aliases.
+    exercise(first, second, {1024, 4194304, 1024, 1024, 1024}, -0.123456789);
     for (double alpha : {-0., 1., -0.123456789, 0x1.fffffep127})
       exercise(first, second, {262144, 65536, 65536, 262144}, alpha);
     std::cout << "PASS Hygon foreach Addcdiv " << bus << '\n';
