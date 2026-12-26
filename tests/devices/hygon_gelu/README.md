@@ -12,3 +12,8 @@ both directions. It includes the 1025 by 4096 vision MLP, empty outputs and
 partial blocks. Each plan runs on the original bindings, on a second stream
 with each tensor shifted by one element, and again on the original bindings.
 It also checks the default provider, guards and input immutability.
+
+For exact BF16 backward the probe also compares the vision shape against
+a flat binding bit for bit across all 65,536 input encodings. This includes
+non-finite gradients, signed zero, a misaligned output and a second aligned
+output on the other stream.

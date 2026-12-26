@@ -3,6 +3,8 @@
 #include "../cuda_eager_fixture.h"
 
 #include <algorithm>
+#include <cfloat>
+#include <cstring>
 #include <iterator>
 #include <cmath>
 #include <iostream>
@@ -241,6 +243,100 @@ void cancellation(const sdk::Registry &registry, Device device) {
   std::cout << (sizeof(T) == 2 ? "BF16" : "FP32")
             << " cancellation, nine ordered bindings and stream rejection passed\n";
 }
+
+// Exercise both sides of the 65535-row grid limit. Keep the host footprint
+// bounded and inspect all rows, including the last valid row of an odd grid.
+void long_attention(const sdk::Registry &registry, Device device) {
+  constexpr std::size_t width = 4096, rows = 65537, period = 8;
+  constexpr auto count = width * rows;
+  constexpr auto chunk = 256 * width;
+  static_assert(chunk % (width * period) == 0);
+  std::vector<float> pattern(period * width, -INFINITY);
+  // Row 0 is fully masked. Rows 1 and 2 must propagate NaN, even with
+  // a subsequent finite score or with every other score masked.
+  pattern[width] = NAN;
+  pattern[2 * width - 1] = 0;
+  pattern[3 * width - 1] = NAN;
+  pattern[3 * width] = INFINITY;
+  pattern[5 * width - 1] = -FLT_MAX;
+  std::fill_n(pattern.data() + 5 * width, width, -FLT_MAX);
+  // All contributions belong to lane 0. Each exp(-18) is below half an
+  // ulp at 1, but combining them first would change the leading probability.
+  pattern[6 * width] = 0;
+  for (auto j = 256u; j < width; j += 256) pattern[6 * width + j] = -18.f;
+  pattern[7 * width + 255] = pattern[8 * width - 1] = 0;
+
+  auto allocate = [=] {
+    void *p = nullptr;
+    checked(cudaMalloc(&p, (count + 2) * sizeof(float)));
+    return std::unique_ptr<float, decltype(&cudaFree)>(static_cast<float *>(p), cudaFree);
+  };
+  auto x = allocate(), y = allocate();
+  Stream streams[2];
+  Context ctx(device);
+  auto tensor = [&](float *p, std::size_t n) {
+    return Tensor(p, {n, width}, DataType::kFloat32, device);
+  };
+  const auto bytes = (count + 2) * sizeof(float);
+  checked(cudaMemset(x.get(), 0x55, bytes));
+  checked(cudaMemset(y.get(), 0x55, bytes));
+  checked(cudaMemcpy(x.get() + 1, pattern.data(), pattern.size() * sizeof(float),
+                     cudaMemcpyHostToDevice));
+  for (auto n = pattern.size(); n < count; n *= 2)
+    checked(cudaMemcpy(x.get() + 1 + n, x.get() + 1, std::min(n, count - n) * sizeof(float),
+                       cudaMemcpyDeviceToDevice));
+  checked(cudaDeviceSynchronize());
+
+  for (const auto n : {rows - 2, rows - 1, rows}) {
+    ctx.stream = streams[0].handle;
+    auto plan = registry.prepare<F>(ctx, {tensor(x.get(), n), tensor(y.get(), n)}, {-1});
+    const F::Args args{tensor(x.get() + 1, n), tensor(y.get() + 1, n)};
+    ctx.stream = streams[1].handle;
+    require(!plan.run_if_supported(ctx, {args.input, tensor(x.get() + 2, n)}, {-1}),
+            "large partial overlap accepted");
+    checked(cudaMemsetAsync(y.get(), 0x55, bytes, streams[1].handle));
+    plan.run(ctx, args);
+    checked(cudaStreamSynchronize(streams[1].handle));
+
+    std::vector<float> actual(chunk), expected(chunk);
+    for (std::size_t j = 0; j < chunk; ++j) expected[j] = pattern[j % pattern.size()];
+    for (std::size_t i = 0; i < count; i += chunk) {
+      const auto len = std::min(chunk, count - i);
+      checked(cudaMemcpy(actual.data(), x.get() + 1 + i, len * sizeof(float), cudaMemcpyDeviceToHost));
+      require(!std::memcmp(actual.data(), expected.data(), len * sizeof(float)), "modified scores");
+      checked(cudaMemcpy(actual.data(), y.get() + 1 + i, len * sizeof(float), cudaMemcpyDeviceToHost));
+      const auto valid = std::min(i + len, n * width) - std::min(i, n * width);
+      if (valid < len) {
+        const auto *tail = reinterpret_cast<const unsigned char *>(actual.data() + valid);
+        require(std::all_of(tail, tail + (len - valid) * sizeof(float),
+                            [](unsigned char byte) { return byte == 0x55; }),
+                "wrote beyond attention rows");
+      }
+      for (std::size_t j = 0; j < valid; ++j) {
+        const auto row = ((i + j) / width) % period;
+        const float v = actual[j];
+        if (row < 4) {
+          require(std::isnan(v), "nonfinite attention row");
+        } else if (expected[j] == -INFINITY) {
+          require(v == 0 && !std::signbit(v), "masked score");
+        } else if (row == 6 && j % width) {
+          check(v, std::exp(-18.0), "small attention probability");
+        } else {
+          require(v == (row == 5 ? 1.f / width : row == 7 ? 0.5f : 1.f),
+                  "attention peak or ordered sum");
+        }
+      }
+    }
+    for (auto p : {x.get(), y.get()}) {
+      for (auto q : {p, p + count + 1}) {
+        unsigned guard;
+        checked(cudaMemcpy(&guard, q, sizeof(guard), cudaMemcpyDeviceToHost));
+        require(guard == 0x55555555u, "attention guard overwritten");
+      }
+    }
+    std::cout << "FP32 attention " << n << " rows passed\n";
+  }
+}
 } // namespace
 
 int main() {
@@ -251,6 +347,7 @@ int main() {
     sdk::register_hygon_dtk_softmax(registry);
     sdk::register_hygon_dtk_softmax_backward(registry);
     registry.freeze();
+    long_attention(registry, device);
     cancellation<float>(registry, device);
     cancellation<BF>(registry, device);
     for (auto width : {4096, 4095, 4097, 1, 0}) {

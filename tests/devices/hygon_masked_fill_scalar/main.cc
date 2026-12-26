@@ -68,6 +68,73 @@ void check_rows(Context ctx, std::size_t width) {
   require(!plan.run_if_supported(ctx, {view(x, 4), args(true, 4, 0).mask, view(x, 5)}, {0.0}),
           "accepted partially overlapping output");
 }
+
+void check_attention(Context ctx, std::size_t width, bool shared, bool square) {
+  constexpr std::size_t batches = 2, heads = 3;
+  constexpr Word bits[] = {0x7fa12345, 0xffc54321, 0x80000000, 0x00000000,
+                           0x7f800000, 0xff800000, 0x00000001, 0x7f7fffff};
+  const auto n = batches * heads * width * width;
+  const auto planes = shared ? 1u : heads;
+  const auto cols = square ? width : 1u;
+  const auto count = batches * planes * width * cols;
+  Buffer x(std::vector<float>(n + 12)), y(std::vector<float>(n + 12));
+  Buffer mask(std::vector<float>((count + 8) / 4));
+  std::vector<Word> original(n + 12), result(n + 12);
+  std::vector<unsigned char> flags(mask.bytes()), after(mask.bytes());
+  for (std::size_t i = 0; i < original.size(); ++i)
+    original[i] = i % 3 ? bits[i % 8] : Word(i);
+  auto view = [&](const Buffer &b, unsigned shift) {
+    return Tensor(static_cast<Word *>(b.data.get()) + shift, {batches, heads, width, width},
+                  DataType::kFloat32, ctx.device);
+  };
+  auto flag_view = [&](const Buffer &b, unsigned shift) {
+    return Tensor(static_cast<unsigned char *>(b.data.get()) + shift,
+                  {batches, planes, width, cols}, DataType::kBool, ctx.device);
+  };
+  auto plan = sdk::global_registry().prepare<Fill>(
+      ctx, {view(x, 4), flag_view(mask, 0), view(y, 4)}, {-0.0});
+  Stream second;
+  const auto first = static_cast<cudaStream_t>(ctx.stream);
+  for (unsigned step = 0; step < 7; ++step) {
+    const bool alias = step == 4;
+    const unsigned src = step == 2 ? 5 : 4, dst = step == 3 ? 5 : 4;
+    const unsigned shift = step % 2;
+    for (std::size_t i = 0; i < count; ++i)
+      flags[shift + i] = step == 0 ? false : step == 1 ? i / cols == count / cols - 1
+                                           : step == 5 || (i * 17 + 3) % 13 < 5;
+    auto &output = alias ? x : y;
+    const auto stream = shift ? second.handle : first;
+    ctx.stream = stream;
+    checked(cudaMemcpy(x.data.get(), original.data(), x.bytes(), cudaMemcpyHostToDevice));
+    checked(cudaMemcpy(mask.data.get(), flags.data(), mask.bytes(), cudaMemcpyHostToDevice));
+    checked(cudaMemsetAsync(y.data.get(), 0xa5, y.bytes(), stream));
+    plan.run(ctx, {view(x, src), flag_view(mask, shift), view(output, dst)});
+    checked(cudaStreamSynchronize(stream));
+    checked(cudaMemcpy(result.data(), output.data.get(), output.bytes(), cudaMemcpyDeviceToHost));
+    for (std::size_t i = 0; i < result.size(); ++i) {
+      Word expected = alias ? original[i] : 0xa5a5a5a5u;
+      if (i >= dst && i < dst + n) {
+        const auto j = i - dst;
+        const auto plane = j / (width * width);
+        const auto row = (shared ? plane / heads : plane) * width + j / width % width;
+        expected = flags[shift + row * cols + j % cols] ? 0x80000000u : original[src + j];
+      }
+      require(result[i] == expected, "incorrect attention value or guard");
+    }
+    if (!alias) {
+      checked(cudaMemcpy(result.data(), x.data.get(), x.bytes(), cudaMemcpyDeviceToHost));
+      require(result == original, "modified attention input");
+    }
+    checked(cudaMemcpy(after.data(), mask.data.get(), mask.bytes(), cudaMemcpyDeviceToHost));
+    require(after == flags, "modified mask or guard");
+  }
+  require(!plan.run_if_supported(ctx, {view(x, 4), flag_view(mask, 0), view(x, 8)}, {-0.0}),
+          "accepted aligned partial overlap");
+  require(!plan.run_if_supported(ctx, {view(x, 8), flag_view(mask, 0), view(x, 4)}, {-0.0}),
+          "accepted reverse partial overlap");
+  require(!plan.run_if_supported(ctx, {view(x, 4), flag_view(y, 17), view(y, 4)}, {-0.0}),
+          "accepted mask overlapping output");
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -83,5 +150,10 @@ int main(int argc, char **argv) {
   Context ctx(Device(Device::Type::kHygon, 0));
   ctx.stream = stream.handle;
   for (auto width : {1028u, 4095u, 4096u, 4097u}) check_rows(ctx, width);
+  for (auto width : {256u, 257u, 260u}) {
+    check_attention(ctx, width, false, false);
+    check_attention(ctx, width, true, false);
+    check_attention(ctx, width, true, true);
+  }
   std::cout << "PASS Hygon MaskedFillScalar rows, rebinding, tails and overlap\n";
 }

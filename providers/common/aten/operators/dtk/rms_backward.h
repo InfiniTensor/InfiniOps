@@ -76,25 +76,37 @@ __global__ __launch_bounds__(256) void input_gradient(RmsRows a) {
   }
 }
 
-// One block per eight columns. Keep the eight interleaved row sums
-// and the same binary reduction as weight_gradient<32, false>.
+// Preserve the eight interleaved row sums and binary tree of
+// weight_gradient<32, false>. The wider OFFSET tile reads 32 contiguous
+// bytes per row from each BF16 operand.
+template<int Columns, int OffsetWidth = 0>
 __global__ void weight_gradient(RmsRows a) {
-  const int col = blockIdx.x * 8 + threadIdx.x % 8;
+  static_assert(Columns == 8 || Columns == 16);
+  const int col = blockIdx.x * Columns + threadIdx.x % Columns;
+  const int width = OffsetWidth ? OffsetWidth : a.width;
   float sum = 0.f;
 #pragma unroll 8
-  for (int row = threadIdx.x / 8; row < a.rows; row += 8) {
-    const int index = row * a.width + col;
+  for (int row = threadIdx.x / Columns; row < a.rows; row += 8) {
+    const int index = row * width + col;
     const float u = widen(a.x[index]) * a.inverse[row];
-    sum += widen(a.dy[index]) * (a.offset ? u : widen(narrow(u)));
+    sum += widen(a.dy[index]) * (OffsetWidth || a.offset ? u : widen(narrow(u)));
   }
-  __shared__ float upper[32];
-  if (threadIdx.x >= 32) upper[threadIdx.x - 32] = sum;
+  constexpr int split = Columns * 4;
+  __shared__ float upper[split];
+  if (threadIdx.x >= split) upper[threadIdx.x - split] = sum;
   __syncthreads();
+  if (threadIdx.x < split) sum += upper[threadIdx.x];
+  if constexpr (Columns == 16) {
+    // Keep shuffles within 32 lanes even when a wave spans 64.
+    __shared__ float quarter[32];
+    if (threadIdx.x >= 32 && threadIdx.x < 64) quarter[threadIdx.x - 32] = sum;
+    __syncthreads();
+    if (threadIdx.x < 32) sum += quarter[threadIdx.x];
+  }
   if (threadIdx.x < 32) {
-    sum += upper[threadIdx.x];
     sum += __shfl_xor(sum, 16, 32);
-    sum += __shfl_xor(sum, 8, 32);
-    if (threadIdx.x < 8) a.dw[col] = narrow(sum);
+    if constexpr (Columns == 8) sum += __shfl_xor(sum, 8, 32);
+    if (threadIdx.x < Columns) a.dw[col] = narrow(sum);
   }
 }
 
@@ -104,17 +116,24 @@ inline bool try_backward(const RmsRows &a) {
       ((reinterpret_cast<std::uintptr_t>(a.x) | reinterpret_cast<std::uintptr_t>(a.dy) |
         reinterpret_cast<std::uintptr_t>(a.weight) | reinterpret_cast<std::uintptr_t>(a.out)) & 3))
     return false;
-  if (a.width != 2048 && a.width != 3584 && a.width != 4096) return false;
+  // The 2560-wide OFFSET adjoint with dw uses five full 512-lane
+  // groups. Keep the original dispatch for dx-only and STD calls.
+  if (a.width != 2048 && a.width != 3584 && a.width != 4096 &&
+      !(a.width == 2560 && a.offset && a.dw)) return false;
   auto stream = GPU_STREAM();
   switch (a.width) {
   case 2048: input_gradient<2048><<<a.rows, 256, 0, stream>>>(a); break;
+  case 2560: input_gradient<2560><<<a.rows, 256, 0, stream>>>(a); break;
   case 3584: input_gradient<3584><<<a.rows, 256, 0, stream>>>(a); break;
   case 4096: input_gradient<4096><<<a.rows, 256, 0, stream>>>(a); break;
   default: return false;
   }
   GPU_CHECK();
   if (a.dw) {
-    weight_gradient<<<a.width / 8, 64, 0, stream>>>(a);
+    if (a.width == 2560)
+      weight_gradient<16, 2560><<<2560 / 16, 128, 0, stream>>>(a);
+    else
+      weight_gradient<8><<<a.width / 8, 64, 0, stream>>>(a);
     GPU_CHECK();
   }
   return true;

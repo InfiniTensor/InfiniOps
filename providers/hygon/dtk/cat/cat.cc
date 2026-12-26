@@ -149,10 +149,19 @@ static_assert(sizeof(Shards) <= 1024);
 bool packable(const Contract::Args &args, std::int64_t dim) {
   const auto &out = args.out;
   if (args.inputs.size() < 3 || args.inputs.size() > Shards::capacity ||
-      out.ndim() != 2 || (dim != 1 && dim != -1) || out.size(0) != 8 ||
-      out.size(1) < 16384 || !out.IsContiguous() ||
+      out.ndim() != 2 || (dim != 1 && dim != -1) || !out.IsContiguous() ||
       (out.dtype() != DataType::kFloat32 && out.dtype() != DataType::kBFloat16) ||
       out.numel() > std::numeric_limits<unsigned>::max() / out.element_size()) return false;
+  // Keep wide eight-row lists and also batch short lists of mixed tails.
+  // Geometry already handles balanced dense inputs. Bound the number of
+  // rows here since every short tail consumes a block per row.
+  const bool wide = out.size(0) == 8 && out.size(1) >= 16384;
+  if (!wide) {
+    if (args.inputs.size() > 8 || out.size(0) < 2 || out.size(0) > 16) return false;
+    // For very wide strided slices the copy engine can beat scalar loads
+    // after an unaligned rebind. Dense slices use a different (2D) fallback.
+    if (out.size(1) > (1u << 21) && !cat::dense(args)) return false;
+  }
   for (const auto &input : args.inputs)
     if (!input.size(1) || input.stride(1) != 1) return false;
   return true;
@@ -201,7 +210,7 @@ void launch_shards(cudaStream_t stream, const Contract::Args &args) {
     pitch += width;
     blocks += (width - 1) / Shards::tile + 1;
   }
-  const dim3 grid(blocks, 8);
+  const dim3 grid(blocks, unsigned(args.out.size(0)));
   if (bytes == 4)
     pack_shards<std::uint32_t><<<grid, Shards::threads, 0, stream>>>(out, batch, count, pitch);
   else

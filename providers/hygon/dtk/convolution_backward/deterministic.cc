@@ -110,6 +110,62 @@ __global__ void patch_weight(const float *input, const float *dy, float *dw, Geo
   return;
 }
 
+// Each group of eight threads reads one half of a patch row. Only seven
+// threads read pixels. The last thread participates in the block barriers.
+// For a fixed column, thread groups cover residues 0..31. Combine the
+// eight partial sums in registers down to offset 32, then finish in LDS.
+template<int Channels, int Lanes>
+__global__ void patch_weight_32(const float *input, const float *dy, float *dw) {
+  constexpr int side = 32 * patch, positions = 32 * 32;
+  constexpr int parts = 256 / Lanes;
+  static_assert(patch == 14 && 1024 % Channels == 0 && 256 % Lanes == 0);
+  static_assert(Channels <= Lanes && Lanes <= 32);
+  const int thread = threadIdx.x, lane = thread / 8, column = thread % 8;
+  const int feature = blockIdx.y * 7 + column, first = blockIdx.x * Channels;
+  float sums[parts][Channels] = {};
+  if (column < 7) {
+#pragma unroll
+    for (int part = 0; part < parts; ++part) {
+      const int pos = lane + part * Lanes;
+      const int base = pixel(pos, feature, 32, side, side * side);
+#pragma unroll
+      for (int start = 0; start < positions; start += 256) {
+        const float value = input[base + start / 32 * patch * side];
+#pragma unroll
+        for (int i = 0; i < Channels; ++i) {
+          const float grad = dy[(first + i) * positions + start + pos];
+          sums[part][i] = fmaf(value, grad, sums[part][i]);
+        }
+      }
+    }
+  }
+#pragma unroll
+  for (int offset = parts / 2; offset > 0; offset /= 2)
+#pragma unroll
+    for (int j = 0; j < offset; ++j)
+#pragma unroll
+      for (int i = 0; i < Channels; ++i)
+        sums[j][i] += sums[j + offset][i];
+
+  __shared__ float partial[Channels][8 * Lanes];
+#pragma unroll
+  for (int i = 0; i < Channels; ++i)
+    partial[i][thread] = sums[0][i];
+#pragma unroll
+  for (int offset = Lanes / 2; offset > 0; offset /= 2) {
+    __syncthreads();
+    if (lane < offset) {
+#pragma unroll
+      for (int i = 0; i < Channels; ++i)
+        partial[i][thread] += partial[i][thread + offset * 8];
+    }
+  }
+  __syncthreads();
+  if (lane < Channels && column < 7)
+    dw[(first + lane) * features + feature] = partial[lane][column];
+  return;
+}
+
 // For a single image each channel of dY is contiguous. Preserve the
 // original 256-way reduction order with four partial sums per thread.
 __global__ void patch_bias(const float *dy, float *db, int positions) {
@@ -162,6 +218,12 @@ cudaError_t hygon_deterministic_conv_backward(
         nullptr, dy, db, g, g.cout);
     const auto status = cudaGetLastError();
     if (status != cudaSuccess) return status;
+  }
+  if (dw && patches && g.oh == 32 && g.ow == 32 && g.cout == 1024) {
+    constexpr int channels = 8, lanes = 32;
+    const dim3 grid(1024 / channels, features / 7);
+    patch_weight_32<channels, lanes><<<grid, lanes * 8, 0, stream>>>(input, dy, dw);
+    return cudaGetLastError();
   }
   if (dw && patches) {
     constexpr int channels = 4, columns = 4;

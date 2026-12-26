@@ -99,7 +99,11 @@ bool launch_packed(const Contract::Args &a, unsigned n, cudaStream_t stream) {
   // Reuse each block for up to four packs per lane when narrowing a
   // medium shard. Wider stores and larger shards benefit from more blocks.
   const unsigned limit = sizeof(In) == 4 && n <= (1u << 26) ? 16384u : 65535u;
-  const unsigned blocks = std::min(limit, (n + 1023) / 1024);
+  unsigned blocks = std::min(limit, (n + 1023) / 1024);
+#ifdef INFINIOPS_HYGON_CAST_SCORE_PACKED
+  // Two full packs per lane with no partial wave on the exact score shape.
+  if (n == (1u << 28)) blocks = 1u << 17;
+#endif
   cast_packed<<<blocks, 256, 0, stream>>>(src, dst, n);
   const auto status = cudaGetLastError();
   if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
@@ -157,21 +161,28 @@ class Plan final : public sdk::Implementation<Contract> {
       if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
       return;
     }
-#ifdef INFINIOPS_HYGON_CAST_SCORE_ROWS
+#if defined(INFINIOPS_HYGON_CAST_SCORE_ROWS) || defined(INFINIOPS_HYGON_CAST_SCORE_PACKED)
     // Check both live addresses on each binding. Other layouts, offsets
     // and dtype pairs continue through the original launch loop.
     if (n_ == (std::size_t(1) << 28) && a.input.dtype() == DataType::kFloat32 &&
         a.out.dtype() == DataType::kBFloat16 && a.input.ndim() == 4 &&
         a.input.size(0) == 1 && a.input.size(1) == 16 &&
-        a.input.size(2) == 4096 && a.input.size(3) == 4096 &&
-        reinterpret_cast<std::uintptr_t>(a.input.data()) % 16 == 0 &&
-        reinterpret_cast<std::uintptr_t>(a.out.data()) % 8 == 0) {
-      cast_score_rows<<<dim3(4096, 16), 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
-          static_cast<const float *>(a.input.data()),
-          static_cast<__nv_bfloat16 *>(const_cast<void *>(a.out.data())));
-      const auto status = cudaGetLastError();
-      if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
-      return;
+        a.input.size(2) == 4096 && a.input.size(3) == 4096) {
+#ifdef INFINIOPS_HYGON_CAST_SCORE_PACKED
+      // 2^28 + 2^17 * 256 * 4 fits in unsigned, including the final
+      // grid-stride increment. launch_packed rechecks both alignments.
+      if (launch_packed<float, __nv_bfloat16>(a, unsigned(n_), static_cast<cudaStream_t>(ctx.stream))) return;
+#else
+      if (reinterpret_cast<std::uintptr_t>(a.input.data()) % 16 == 0 &&
+          reinterpret_cast<std::uintptr_t>(a.out.data()) % 8 == 0) {
+        cast_score_rows<<<dim3(4096, 16), 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
+            static_cast<const float *>(a.input.data()),
+            static_cast<__nv_bfloat16 *>(const_cast<void *>(a.out.data())));
+        const auto status = cudaGetLastError();
+        if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+        return;
+      }
+#endif
     }
 #endif
     constexpr std::size_t cap=65535u*256u;

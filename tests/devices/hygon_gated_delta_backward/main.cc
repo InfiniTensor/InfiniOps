@@ -28,10 +28,14 @@ struct Storage {
     checked(cudaMemcpy(data.get(), p, bytes, cudaMemcpyHostToDevice));
   }
 
-  void record(std::ofstream &file) const {
+  std::vector<char> read() const {
     std::vector<char> host(bytes);
     checked(cudaMemcpy(host.data(), data.get(), bytes, cudaMemcpyDeviceToHost));
-    file.write(host.data(), bytes);
+    return host;
+  }
+
+  void record(std::ofstream &file) const {
+    file.write(read().data(), bytes);
   }
 };
 
@@ -96,6 +100,57 @@ void exercise(Context ctx, Size length, Size heads, Size key, bool extreme,
     for (auto x : guard) require(x == 0xa5, "workspace guard changed");
   }
   for (auto *buf : {&dq, &dk, &dv, &dg, &dbeta}) buf->record(file);
+  if (key == 64 && length <= 128) {
+    // Reuse the prepared metadata on a second, ordered stream. Check live
+    // bindings even when only the address (not the shape or stride) changes.
+    Stream other;
+    ctx.stream = other.handle;
+    auto reject = [&](const Backward::Args &bad) {
+      try {
+        plan.run(ctx, bad);
+      } catch (const std::invalid_argument &) {
+        return;
+      }
+      throw std::runtime_error("accepted invalid backward binding");
+    };
+    auto shifted = [&](Storage &buffer, Size offset, Size cols) {
+      return Tensor(static_cast<char *>(buffer.data.get()) + offset,
+                    {1, length, heads, cols}, DataType::kBFloat16, ctx.device);
+    };
+    auto invalid = [&](Tensor key_in, Tensor dy_in, Tensor dk_out, Tensor dv_out) {
+      reject({args.q, key_in, args.v, args.g, args.beta, dy_in, args.dq,
+              dk_out, dv_out, args.dg, args.dbeta});
+    };
+    invalid(args.k, args.grad_out, args.dk, args.v);
+    invalid(args.k, args.grad_out, args.dq, args.dv);
+    invalid(args.k, shifted(dv, 2, value), args.dk, args.dv);
+    invalid(shifted(k, 1, key), args.grad_out, args.dk, args.dv);
+    invalid(args.k, args.grad_out, shifted(workspace, 256, key), args.dv);
+
+    // Keep element alignment but break vector alignment on both reads and
+    // writes. The original inputs and all five gradients must stay intact.
+    Storage new_k(k.bytes + 4), new_dv(dv.bytes + 4);
+    Storage new_dq(dq.bytes), new_dk(dk.bytes), new_dg(dg.bytes), new_dbeta(dbeta.bytes);
+    const auto key_data = k.read();
+    checked(cudaMemcpy(static_cast<char *>(new_k.data.get()) + 2, key_data.data(),
+                       k.bytes, cudaMemcpyHostToDevice));
+    checked(cudaMemsetAsync(new_dv.data.get(), 0x35, new_dv.bytes, other.handle));
+    Backward::Args rebound{args.q, shifted(new_k, 2, key), args.v, args.g, args.beta,
+                           args.grad_out, matrix(new_dq, key), matrix(new_dk, key),
+                           shifted(new_dv, 2, value), gate(new_dg), gate(new_dbeta)};
+    plan.run(ctx, rebound);
+    checked(cudaStreamSynchronize(other.handle));
+    const auto result = new_dv.read();
+    require(result[0] == 0x35 && result[1] == 0x35 && result[dv.bytes + 2] == 0x35 &&
+            result[dv.bytes + 3] == 0x35, "shifted dv guard changed");
+    require(std::vector<char>(result.begin() + 2, result.end() - 2) == dv.read() &&
+            new_dq.read() == dq.read() && new_dk.read() == dk.read() &&
+            new_dg.read() == dg.read() && new_dbeta.read() == dbeta.read(),
+            "rebound gradients differ");
+    const auto input = new_k.read();
+    require(std::vector<char>(input.begin() + 2, input.end() - 2) == key_data,
+            "rebound key changed");
+  }
   std::cout << plan.provider_id() << " length=" << length << " heads=" << heads
             << " key=" << key << " extreme=" << extreme << " workspace=" << bytes << '\n';
 }
@@ -119,6 +174,9 @@ int main(int argc, char **argv) {
     exercise(ctx, 117, 48, 128, true, file);
     exercise(ctx, 141, 48, 64, false, file);
     exercise(ctx, 1, 1, 128, false, file);
+    for (auto t : {16, 17, 63, 64, 65, 106, 117, 127, 128})
+      exercise(ctx, t, 48, 64, false, file);
+    exercise(ctx, 115, 48, 64, true, file);
     file.close();
     return 0;
   } catch (const std::exception &error) {

@@ -26,9 +26,41 @@ void test(Context &ctx, DataType dtype, Widths widths, unsigned rows = 8, unsign
   require(!plan.run_if_supported(ctx, changed, {dim}), "overlapping last input accepted");
 }
 
+void mixed_tails(Context &ctx, DataType type) {
+  const Widths widths{4096, 3, 512, 7, 128, 1, 16, 9};
+  Sample a(ctx.device, type, widths, 8, 67);
+  Sample b(ctx.device, type, widths, 8, 67, 1);
+  // Preserve floating-point payloads across a pitch gap and a shifted rebind.
+  const std::uint32_t bits[] = {0, 0x80000000, 0x7f800000, 0xff800000,
+                                0x7fc10001, 0x7f810001, 1, 0x7f7fffff};
+  for (auto *sample : {&a, &b}) {
+    const auto size = sample->args.out.element_size();
+    const auto start = 16 + (sample == &b ? size : 0);
+    std::memcpy(sample->sources.front().bytes.data() + start, bits, sizeof(bits));
+    std::memcpy(sample->output.bytes.data() + start, bits, sizeof(bits));
+    sample->sources.front().upload();
+  }
+  auto plan = functional::prepare_cat_args(ctx, a.args, {-1});
+  Stream other;
+  Context next(ctx.device);
+  next.stream = other.handle;
+  plan.run(ctx, a.args);
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  plan.run(next, b.args);
+  checked(cudaStreamSynchronize(other.handle));
+  a.verify();
+  b.verify();
+
+  test(ctx, type, widths, 8, 67, true);
+  test(ctx, type, {131072, 3, 512, 7, 128, 1, 16, 9}, 4, 67, false, false, 0, 1);
+  test(ctx, type, {2049, 1, 1023}, 16, 31);
+  test(ctx, type, {4096, 3, 512, 7, 128, 1, 16, 9, 5}, 8, 67);
+}
+
 void cases(Context &ctx) {
   using D = DataType;
   for (auto type : {D::kBFloat16, D::kFloat32}) {
+    mixed_tails(ctx, type);
     test(ctx, type, {32768, 131072, 512, 16}, 8, 0, false, false, 0, 1);
     test(ctx, type, {65536, 127, 3}, 8, 262144, true, true);
     test(ctx, type, {65537, 128, 1}, 8, 4099, true);

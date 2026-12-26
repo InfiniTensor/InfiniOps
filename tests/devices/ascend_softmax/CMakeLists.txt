@@ -21,3 +21,9 @@ if(INFINIOPS_TEST_SOFTMAX_ROWS)
     CONTRACTS "${InfiniOps_CONTRACT_DIR}/softmax.contract.json"
     SUITES "${InfiniOps_SUITE_DIR}/softmax.json")
 endif()
+
+option(INFINIOPS_TEST_SOFTMAX_SAVED_ROWS "Check masked FP32 rows and saved-output gradients" OFF)
+if(INFINIOPS_TEST_SOFTMAX_SAVED_ROWS)
+  add_executable(softmax_saved_rows saved_rows.cc)
+  target_link_libraries(softmax_saved_rows PRIVATE InfiniOps::infiniops)
+endif()

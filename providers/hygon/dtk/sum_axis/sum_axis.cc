@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/sum.h>
 #include <cuda_runtime.h>
 #include <cuda_bf16.h>
+#include "text_rows.cuh"
 #include <climits>
 #include <algorithm>
 #include <cstdint>
@@ -146,6 +147,8 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
     return Support::No("Hygon Sum requires one valid axis and representable contiguous geometry");
   return Support::Yes();
 }
+#include "ordered_gqa.cuh"
+
 class Plan final:public sdk::Implementation<Contract> {
  public:
   void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &attrs) override {
@@ -164,10 +167,12 @@ class Plan final:public sdk::Implementation<Contract> {
     std::size_t reduction=0,inner=0;
     if(!geometry(a,attrs,reduction,inner))throw std::invalid_argument("Hygon Sum invalid geometry");
     auto stream = static_cast<cudaStream_t>(c.stream);
-    if (a.input.dtype() == DataType::kFloat32)
-      launch_sum<float>(a, count, reduction, inner, stream);
-    else
+    if (a.input.dtype() == DataType::kFloat32) {
+      if (!hygon::launch_text_rows(a, count, reduction, inner, stream))
+        launch_sum<float>(a, count, reduction, inner, stream);
+    } else {
       launch_sum<__nv_bfloat16>(a, count, reduction, inner, stream);
+    }
     const auto status=cudaPeekAtLastError();
     if(status!=cudaSuccess)throw std::runtime_error(cudaGetErrorString(status));
   }
@@ -181,6 +186,11 @@ void hygon_dtk_sum_axis::publish(sdk::Registry &registry) {
  registry.add<Contract>({id,Contract::hash,supports,
   [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});
  registry.set_default<Contract>(device,id);
+ registry.add<Contract>({std::string("hygon.dtk.sum_gqa_ordered:") + Contract::hash,
+  Contract::hash, supports_gqa,
+  [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+    return std::make_unique<OrderedGqaPlan>();
+  }, device});
 }
 }
 INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_sum_axis)

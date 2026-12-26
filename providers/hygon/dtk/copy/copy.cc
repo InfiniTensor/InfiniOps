@@ -4,6 +4,7 @@
 #include "qualification.h"
 #include "submission.h"
 #include "bf16_rows.cuh"
+#include "head128.cuh"
 #include "../../../common/cuda_style/copy/inline.cuh"
 #include "../../../common/cuda_style/copy/rows.cuh"
 
@@ -104,7 +105,9 @@ public:
       else if (pack == 4) submit_bf16_rows<uint2>(stream, layout_, args);
       else if (pack == 2) submit_bf16_rows<std::uint32_t>(stream, layout_, args);
       else submit<std::uint16_t>(stream, args);
-    } else submit<std::uint16_t>(stream, args);
+    } else if (!hygon::launch_head128(layout_, stream, args)) {
+      submit<std::uint16_t>(stream, args);
+    }
     check();
   }
 };

@@ -32,19 +32,22 @@ float get(const Values &words, unsigned i) {
   return value;
 }
 
-void check_case(Context &ctx, unsigned width, int mask) {
-  constexpr unsigned rows = 128;
+void check_case(Context &ctx, unsigned width, int mask, unsigned rows = 128) {
+  // At 1152 columns a residual of nine gives an exactly representable
+  // 2 * 9 / 1152 = 1/64. A strided reduction would retain only eight.
+  const float residual = mask == 1 && width == 1152 ? 9.f : 1.f;
+  const unsigned residual_index = mask == 1 ? 128 : (rows == 128 ? 32 : rows - 1);
   const unsigned size = rows * width;
   Values x(size), dy(size);
   // With eps=0 every row has mean=0 and rstd=1. In row/column order
-  // 2^26 - 2^26 + 1 = 1. Adding 1 to the first term loses the residual.
+  // the large pair cancels before the small residual is added.
   for (unsigned i = 0; i < rows; ++i) {
     for (unsigned j = 0; j < width; ++j) {
       x[i * width + j] = j < width / 2 ? 1.f : -1.f;
       const unsigned k = mask == 1 ? j : i;
       if (k == 0) dy[i * width + j] = 0x1p26f;
       if (k == 1) dy[i * width + j] = -0x1p26f;
-      if (k == (mask == 1 ? 128u : 32u)) dy[i * width + j] = 1.f;
+      if (k == residual_index) dy[i * width + j] = residual;
     }
   }
   Buffer input(pack(x)), grad(pack(dy)), mean(Values(rows, 0.f)), inv(Values(rows, 1.f));
@@ -70,12 +73,22 @@ void check_case(Context &ctx, unsigned width, int mask) {
     if (mask & 2) require(get(weight, j) == x[j], "grad_weight lost residual");
   }
   if (mask == 1) {
-    // Both sums are one. Check all untouched columns with normalized input +1.
+    // Both sums equal residual. The three nonzero gradients round back
+    // to their original BF16 values. The second half has zero correction.
     for (unsigned i = 0; i < rows; ++i)
-      for (unsigned j = 2; j < width / 2; ++j)
-        if (j != 128) require(get(input_grad, i * width + j) == -2.f / width, "grad_input lost residual");
+      for (unsigned j = 0; j < width; ++j) {
+        const auto index = i * width + j;
+        const float expected = j < width / 2 && dy[index] == 0 ? -2.f * residual / width : dy[index];
+        require(get(input_grad, index) == expected, "grad_input lost residual");
+      }
   }
-  std::cout << "PASS BF16 width=" << width << " mask=" << mask << std::endl;
+  if (mask == 7) {
+    // A constant upstream gradient per row cancels exactly, including
+    // the lone nonzero row at the end of the last parameter tile.
+    for (unsigned i = 0; i < size; ++i)
+      require(get(input_grad, i) == 0.f, "constant grad_input");
+  }
+  std::cout << "PASS BF16 width=" << width << " rows=" << rows << " mask=" << mask << std::endl;
 }
 } // namespace
 
@@ -90,4 +103,8 @@ int main() {
   for (int width : {1024, 1152})
     for (int mask : {4, 2, 6, 7}) check_case(ctx, width, mask);
   check_case(ctx, 1024, 1);
+  check_case(ctx, 1024, 1, 1025);
+  check_case(ctx, 1152, 1, 1025);
+  for (int width : {1024, 1152})
+    for (int mask : {2, 4, 6, 7}) check_case(ctx, width, mask, 1025);
 }

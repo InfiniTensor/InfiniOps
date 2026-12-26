@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <optional>
@@ -169,6 +170,21 @@ void patches(const sdk::Registry &reg, Context ctx, std::size_t channels, std::s
       checked(cudaStreamSynchronize(stream));
       require(requests == int(bytes != 0), "wrong workspace lease count");
       a.check(mask, second);
+      if (h == 32 && w == 32 && (mask & 2) && (deterministic || (mask & 4))) {
+        // Shift the RGB input by one float and check both ends of every row.
+        Values pixels(second.x.size() + 2, guard);
+        std::copy(second.x.begin(), second.x.end(), pixels.begin() + 1);
+        Buffer moved_x(pixels);
+        const Tensor x(static_cast<float *>(moved_x.data.get()) + 1, {1, 3, h * 14, w * 14},
+                       fp32, ctx.device);
+        a.dw.reset(Values(a.dw.count, guard));
+        plan.run(ctx, {dy, x, rebound.weight, initial.grad_input,
+                       initial.grad_weight, initial.grad_bias});
+        checked(cudaStreamSynchronize(stream));
+        a.check(mask, second);
+        require(std::memcmp(moved_x.read().data(), pixels.data(), moved_x.bytes()) == 0,
+                "shifted RGB input changed");
+      }
       const auto saved = scratch.read();
       require(saved.front() == guard && saved.back() == guard, "workspace guard overwritten");
       if (deterministic) {
@@ -269,8 +285,10 @@ int main(int argc, char **argv) try {
   Context ctx(Device(Device::Type::kHygon, ordinal));
   ctx.stream = stream.handle;
   const auto &reg = sdk::global_registry();
+  patches(reg, ctx, 1024, 32, 32, true);
   patches(reg, ctx, 1024, 24, 24, true);
   patches(reg, ctx, 513, 17, 19, true);
+  cancellation(reg, ctx, 1024, 32);
   cancellation(reg, ctx, 1024, 24);
   cancellation(reg, ctx, 1152, 64);
   overlap(reg, ctx);

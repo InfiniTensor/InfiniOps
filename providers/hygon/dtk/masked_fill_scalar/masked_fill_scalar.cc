@@ -68,6 +68,56 @@ bool use_inplace_rows(const Contract::Args &a) {
          reinterpret_cast<std::uintptr_t>(a.out.data()) % 16 == 0;
 }
 
+// One block per query row. A shared mask has one plane per batch,
+// while a per-head row mask has one flag per output row.
+template<bool RowMask>
+__global__ void masked_fill_attention(const float4 *input, const bool *mask, float4 *out,
+                                      unsigned rows, unsigned width, unsigned batch_rows,
+                                      float value) {
+  const unsigned packs = width / 4;
+  const auto fill = make_float4(value, value, value, value);
+  for (unsigned row = blockIdx.x; row < rows; row += gridDim.x) {
+    const unsigned m = batch_rows ? (row / batch_rows) * width + row % width : row;
+    if constexpr (RowMask) {
+      const bool replace = mask[m];
+      for (unsigned col = threadIdx.x; col < packs; col += blockDim.x) {
+        const unsigned i = row * packs + col;
+        out[i] = replace ? fill : input[i];
+      }
+    } else {
+      for (unsigned col = threadIdx.x; col < packs; col += blockDim.x) {
+        const unsigned i = row * packs + col;
+        const auto x = input[i];
+        const auto *flags = mask + m * width + 4 * col;
+        out[i] = make_float4(flags[0] ? value : x.x, flags[1] ? value : x.y,
+                             flags[2] ? value : x.z, flags[3] ? value : x.w);
+      }
+    }
+  }
+}
+
+bool use_attention(const Contract::Args &a) {
+  if (a.out.ndim() != 4 || a.mask.ndim() != 4 || a.input.data() == a.out.data() ||
+      a.out.dtype() != DataType::kFloat32 || a.out.numel() > std::numeric_limits<unsigned>::max())
+    return false;
+  const auto width = a.out.size(3);
+  return width >= 256 && width <= 8192 && width % 4 == 0 && a.out.size(2) == width &&
+         a.mask.size(0) == a.out.size(0) && a.mask.size(2) == width &&
+         (a.mask.size(3) == 1 || a.mask.size(1) == 1) &&
+         reinterpret_cast<std::uintptr_t>(a.input.data()) % 16 == 0 &&
+         reinterpret_cast<std::uintptr_t>(a.out.data()) % 16 == 0;
+}
+
+template<bool RowMask>
+void launch_attention(const Context &ctx, const Contract::Args &a, float value) {
+  const unsigned width = a.out.size(3);
+  const unsigned rows = a.out.numel() / width;
+  const unsigned batch_rows = a.mask.size(1) == 1 ? a.out.size(1) * width : 0;
+  masked_fill_attention<RowMask><<<std::min(rows, 65535u), 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
+      static_cast<const float4 *>(a.input.data()), static_cast<const bool *>(a.mask.data()),
+      static_cast<float4 *>(const_cast<void *>(a.out.data())), rows, width, batch_rows, value);
+}
+
 class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
@@ -79,6 +129,9 @@ public:
       masked_fill_rows_inplace<<<grid, 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
           static_cast<const bool *>(a.mask.data()), static_cast<float4 *>(const_cast<void *>(a.out.data())),
           rows, static_cast<unsigned>(a.out.size(1) / 4), static_cast<float>(attrs.value));
+    } else if (use_attention(a)) {
+      if (a.mask.size(3) == 1) launch_attention<true>(ctx, a, static_cast<float>(attrs.value));
+      else launch_attention<false>(ctx, a, static_cast<float>(attrs.value));
     } else {
       launch_broadcast(ctx, a, attrs, n);
     }

@@ -3,6 +3,7 @@
 #include "../cuda_eager_fixture.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -115,6 +116,52 @@ template <class T> void suite(const Context &first, const Context &second) {
     exercise<T, Backward>(first, second, 1025, 4096, approx);
   }
 }
+
+// Use the same dense storage through a flat plan and a vision plan. Cover
+// every BF16 input encoding, including NaN payloads, with several gradients.
+void exact_vision(const Context &first, const Context &second) {
+  constexpr std::size_t n = 1025 * 4096;
+  Storage<BF16> x(n), g(n), y(n);
+  static_assert(sizeof(BF16) == sizeof(std::uint16_t));
+  constexpr std::uint16_t gradients[] = {
+      0x3f80, 0xbf80, 0, 0x8000, 1, 0x7f80, 0xff80, 0xffc1};
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto bits = static_cast<std::uint16_t>(i * 40503);
+    std::memcpy(&x.host[8 + i], &bits, sizeof(bits));
+    std::memcpy(&g.host[8 + i], &gradients[(i >> 16) % 8], sizeof(bits));
+  }
+  x.upload();
+  g.upload();
+  auto args = [&](bool flat, std::size_t offset) -> Backward::Args {
+    auto view = [&](Storage<BF16> &s, std::size_t start) {
+      constexpr auto dtype = DataType::kBFloat16;
+      return flat ? Tensor(s.at(start), {n}, dtype, first.device)
+                  : Tensor(s.at(start), {1, 1025, 4096}, dtype, first.device);
+    };
+    return {view(g, 8), view(x, 8), view(y, offset)};
+  };
+  auto &registry = sdk::global_registry();
+  auto flat = registry.prepare<Backward>(first, args(true, 8), {false});
+  auto vision = registry.prepare<Backward>(first, args(false, 8), {false});
+  y.upload();
+  flat.run(first, args(true, 8));
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(first.stream)));
+  const auto expected = y.read();
+  for (auto offset : {8u, 9u, 12u}) {
+    const auto &ctx = offset == 8 ? first : second;
+    y.upload();
+    vision.run(ctx, args(false, offset));
+    checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+    const auto actual = y.read();
+    require(!std::memcmp(actual.data() + offset, expected.data() + 8, n * sizeof(BF16)),
+            "BF16 exact gradient bit mismatch");
+    require(!std::memcmp(actual.data(), y.host.data(), offset * sizeof(BF16)) &&
+            !std::memcmp(actual.data() + offset + n, y.host.data() + offset + n,
+                         (actual.size() - offset - n) * sizeof(BF16)), "output guard");
+  }
+  require(!std::memcmp(x.host.data(), x.read().data(), x.bytes()), "input changed");
+  require(!std::memcmp(g.host.data(), g.read().data(), g.bytes()), "gradient changed");
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -133,7 +180,8 @@ int main(int argc, char **argv) {
     second.stream = b.handle;
     suite<BF16>(first, second);
     suite<float>(first, second);
-    std::cout << "PASS Hygon GELU " << bus << " (56 plans, 168 runs)\n";
+    exact_vision(first, second);
+    std::cout << "PASS Hygon GELU " << bus << " (58 plans, 172 runs)\n";
     return 0;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

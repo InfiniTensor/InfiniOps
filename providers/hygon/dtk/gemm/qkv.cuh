@@ -43,13 +43,20 @@ inline bool qkv_aligned(const contracts::Gemm::Args &args) {
           reinterpret_cast<std::uintptr_t>(args.b.data())) % alignof(QkvPack) == 0;
 }
 
+struct QkvStore {
+  __nv_bfloat16 *y;
+  __device__ void operator()(int row, int col, float value) const {
+    y[row * 3456 + col] = __float2bfloat16_rn(value);
+  }
+};
+
 // Each wave computes 32x32 of a 64x64 output tile. Prefetch the next 128
 // reduction elements while the current tile is in LDS. The XOR is its own
 // inverse and spreads adjacent rows over distinct banks.
 // For a single row tile, double buffering hides latency. With two or more
 // tiles, use half the LDS to allow concurrent blocks on an individual CU.
-template <int Stages>
-__global__ void qkv_projection(const QkvPack *x, const QkvPack *w, __nv_bfloat16 *y, int rows) {
+template <int Stages, bool RowsFirst = false, class Store>
+__global__ void qkv_projection(const QkvPack *x, const QkvPack *w, Store store, int rows) {
 #if defined(__CUDA_ARCH__) && !defined(__gfx936__)
 #error "QKV projection requires the DTK gfx936 device frontend"
 #endif
@@ -61,7 +68,8 @@ __global__ void qkv_projection(const QkvPack *x, const QkvPack *w, __nv_bfloat16
   const int i = threadIdx.x / 64 % 2 * 32;
   const int j = threadIdx.x / 128 * 32;
   const int row = threadIdx.x / 16;
-  const int first = blockIdx.y * 64, col = blockIdx.x * 64;
+  const int first = (RowsFirst ? blockIdx.x : blockIdx.y) * 64;
+  const int col = (RowsFirst ? blockIdx.y : blockIdx.x) * 64;
   QkvAcc d[2][2] = {};
   QkvPack ax[Stages][4], bw[Stages][4];
 #pragma unroll
@@ -116,7 +124,7 @@ __global__ void qkv_projection(const QkvPack *x, const QkvPack *w, __nv_bfloat16
       for (int p = 0; p < 4; ++p) {
         const int out = first + i + r * 16 + group + 4 * p;
         if (Stages == 2 || out < rows)
-          y[out * 3456 + col + j + lane + c * 16] = __float2bfloat16_rn(d[r][c][p]);
+          store(out, col + j + lane + c * 16, d[r][c][p]);
       }
 #endif
 }
@@ -128,9 +136,9 @@ inline void launch_qkv(const contracts::Gemm::Args &args, cudaStream_t stream) {
   const int rows = args.y.size(0);
   const dim3 grid(3456 / 64, (rows + 63) / 64);
   if (rows == 64)
-    qkv_projection<2><<<grid, 256, 0, stream>>>(x, w, y, rows);
+    qkv_projection<2><<<grid, 256, 0, stream>>>(x, w, QkvStore{y}, rows);
   else
-    qkv_projection<1><<<grid, 256, 0, stream>>>(x, w, y, rows);
+    qkv_projection<1><<<grid, 256, 0, stream>>>(x, w, QkvStore{y}, rows);
   auto status = cudaGetLastError();
   if (status != cudaSuccess)
     throw std::runtime_error(std::string("launching QKV GEMM: ") + cudaGetErrorString(status));

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendConvolutionBackwardConsumer LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(ascend_convolution_backward main.cc)
+target_link_libraries(ascend_convolution_backward PRIVATE InfiniOps::infiniops)
