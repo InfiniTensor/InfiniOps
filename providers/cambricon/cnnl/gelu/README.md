@@ -1,0 +1,81 @@
+# CNNL GELU forward
+
+Optional next variant for `infini.gelu@1:Tensor.out`. This package links the
+locally installed Cambricon Neuware CNNL 2.2.14 C API on MLU590-M9D. It needs
+no BANG sources or external framework. The package checks the header hash and
+the common resolver checks the InfiniRT CNRT identity. The runtime checks the
+device and CNNL version. Qualified SHA-256 values from the installed SDK
+
+- `include/cnnl.h` — `b5113158e8cea0fc455b12c70d6ab5426536d41b8983fa7074f0583d4913eb20`
+- `lib64/libcnnl.so.2` — `cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b`
+
+CNNL's `cnnlSetActivationDescAttr` selects GELU and high precision.
+`CNNL_ACTIVATION_APPROXIMATE` is the plan's `tanh_approximation` value.
+False selects erf. Only true selects tanh. For BF16 erf the plan calls
+`cnnlCastDataType`, FP32 `cnnlActivationForward` and `cnnlCastDataType`.
+Supply two disjoint FP32 arrays in caller workspace, each rounded up to 256
+bytes, base aligned to 256 bytes. For BF16 tanh the qualified direct call
+matches FP32 CNNL rounded to BF16 over all BF16 encodings (NaNs compared by
+class). FP32 and BF16 tanh use zero scratch. Results can differ from BANG
+by rounding. Recheck training loss before deployment.
+
+All ranks flatten to one contiguous descriptor with INT32 storage byte bound.
+Only disjoint input and output are legal per the public contract. Empty tensors
+submit nothing. Use the owning current device and a non-null queue. Keep plan,
+buffers and scratch alive through completion. Order submissions before rebinding
+the non-reentrant plan on a different queue. No graph capture claim.
+
+## Build and selection
+
+Append `cambricon/cnnl/gelu` to `INFINIOPS_PLATFORM_PACKAGES`. The variant
+is selectable with `Policy{"cambricon.cnnl.gelu.high_precision"}` even alone.
+A minimal SDK can be built from this repository root with
+
+```sh
+cmake -S . -B build-gelu -DCMAKE_PREFIX_PATH="$RT_ROOT" \
+  -DCMAKE_INSTALL_PREFIX="$PWD/sdk-gelu" -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TESTING=OFF -DINFINIOPS_ENABLE_BUILTIN_CPU=OFF \
+  -DINFINIOPS_ENABLE_LEGACY=OFF -DINFINIOPS_PUBLIC_CONTRACTS=activation/gelu \
+  -DINFINIOPS_PLATFORM_PACKAGES=cambricon/cnnl/gelu
+cmake --build build-gelu -j2
+cmake --install build-gelu
+```
+
+For training keep the existing `cambricon/bang/activations` package and its
+normal inputs. Add `-DINFINIOPS_CAMBRICON_CNNL_GELU_AUTO=ON` to install the
+optional GELU selector. Leave other GELU selectors disabled. Unpinned eager
+calls use CNNL for supported dense BF16 tensors with at least 4096 elements.
+Other requests retain the product's existing selection. An explicit ID or
+`prepare_fixed` bypasses this selector. Once submission starts, errors propagate.
+Turn AUTO off to restore original defaults. No shared profile edits are required.
+
+## Coexistence test
+
+Use a combined installed SDK and its matching InfiniRT and Neuware roots.
+Expose one approved idle device, set `INFINIOPS_TEST_CAMBRICON_PCI` and
+`INFINIOPS_TEST_CAMBRICON_UUID` (32 lowercase hex digits), and use the site's
+normal dynamic loader. From this package directory
+
+```sh
+cmake -S test -B build-test -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$OPS_ROOT;$RT_ROOT"
+cmake --build build-test -j2
+build-test/check_gelu --auto
+```
+
+Omit `--auto` for the explicit variant build. The test compares both modes with
+independent FP64 references, the original BANG default and rounded CNNL FP32.
+The BF16 acceptance bound is `2e-6 + 0.004 * abs(reference)`. It also rebinds
+both addresses and streams. Timings are synchronized host microbenchmarks.
+
+With just this package installed use `check_gelu --standalone` to verify that
+only an explicit ID can select the variant. The combined SDK additionally
+tests the old default on padded rows, the automatic size boundary, fixed
+selection, preparation lifetimes, alias rejection and workspace leases.
+
+For a separate Linux diagnostic build set `-DTRACE_CNNL_GELU=ON` on the test
+CMake command and run `check_gelu --trace` with the AUTO-enabled SDK. The
+test executable intercepts its own forward call, inspects the bound CNNL
+descriptor and queue and submits once to the real DSO. Compare each printed
+first and second queue with the following vendor call. Keep tracing off for
+timings. The package itself contains no tracing or symbol interposition.
