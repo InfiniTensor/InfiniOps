@@ -3,4 +3,4 @@ if(NOT InfiniRT_WITH_NVIDIA)
 endif()
 infiniops_add_implementation_tree(NAME nvidia_cuda DEVICE nvidia
   ROOT "${CMAKE_CURRENT_LIST_DIR}" EXTENSIONS cu LANGUAGES CXX CUDA
-  LINK_LIBRARIES CUDA::cudart)
+  LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)

@@ -1,0 +1,10 @@
+{
+  "name": "infiniops.nvidia.residual_rms_norm.training",
+  "defaults": {},
+  "device_defaults": {
+    "nvidia": {
+      "infini.residual_rms_norm@1:Tensor.out": "nvidia_cuda.nvidia.normalization.residual_rms_norm.rows",
+      "infini.residual_rms_norm_backward@1:Tensor.out": "nvidia_cuda.nvidia.normalization.residual_rms_norm_backward.rows"
+    }
+  }
+}

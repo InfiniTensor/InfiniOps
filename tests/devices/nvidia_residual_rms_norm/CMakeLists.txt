@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(NvidiaResidualRmsNorm LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit 12.3 REQUIRED)
+add_executable(nvidia_residual_rms_norm main.cc)
+target_link_libraries(nvidia_residual_rms_norm PRIVATE InfiniOps::infiniops CUDA::cudart CUDA::cuda_driver)
+enable_testing()
+add_test(NAME nvidia_residual_rms_norm COMMAND nvidia_residual_rms_norm)
