@@ -1,0 +1,88 @@
+#include <infini/ops/contracts/safe_softmax.h>
+
+#include "../../aclnn/softmax/submission.h"
+#include "../../common/lazy_ascendc.h"
+#include "../../common/stream_binding.h"
+#include "aclrtlaunch_infini_safe_softmax_rows.h"
+#include "safe_softmax_rows_pin.h"
+
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+namespace {
+using namespace infini::ops;
+using Contract = contracts::SafeSoftmax;
+using Binding = ascend::cann91::Binding;
+using Launch = decltype(&aclrtlaunch_infini_safe_softmax_rows);
+constexpr auto device = Device::Type::kAscend;
+
+Support supports(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
+  const auto valid = [&](const Tensor &t) {
+    return t.device() == ctx.device && t.dtype() == DataType::kFloat32 &&
+           t.ndim() == 2 && t.size(0) == 65536 && t.size(1) == 4096 &&
+           t.IsContiguous() && reinterpret_cast<std::uintptr_t>(t.data()) % 32 == 0;
+  };
+  if ((attrs.dim != -1 && attrs.dim != 1) || !valid(args.input) || !valid(args.out))
+    return Support::No("Ascend SafeSoftmax requires 32-byte aligned contiguous FP32 [65536,4096] rows");
+  aclmdlRICaptureStatus status{};
+  aclmdlRI graph = nullptr;
+  if (!Binding::current(ctx).owner ||
+      aclmdlRICaptureGetInfo(ctx.stream, &status, &graph) != ACL_SUCCESS ||
+      status != ACL_MODEL_RI_CAPTURE_STATUS_NONE)
+    return Support::No("Ascend SafeSoftmax requires an active non-capturing 910B2C stream");
+  return Support::Yes();
+}
+
+class Plan final : public sdk::Implementation<Contract> {
+public:
+  Plan(const Context &ctx, const Contract::Args &a)
+      : binding_(Binding::require(ctx)),
+        launch_(ascend::cann91::resolve<Launch>("libinfiniops_ascend_safe_softmax_rows.so",
+            INFINIOPS_SAFE_SOFTMAX_ROWS_SHA256, "aclrtlaunch_infini_safe_softmax_rows", binding_.stream)),
+        softmax_(a.input, 1, a.out) {}
+
+  Support binding_support(const Context &ctx) const override {
+    const auto current = Binding::current(ctx);
+    if (failed_ || std::this_thread::get_id() != worker_ || current.owner != binding_.owner ||
+        current.stream != binding_.stream || current.stream_id != binding_.stream_id)
+      return Support::No("Ascend SafeSoftmax requires a healthy plan on its original worker and stream");
+    return Support::Yes();
+  }
+
+  void execute(const Context &, const Contract::Args &a, const Contract::Attrs &) override {
+    // A failure after Softmax may have changed the output. Never retry this plan.
+    failed_ = true;
+    softmax_.run(binding_.stream, a.input, a.out);
+    const auto status = launch_(40, binding_.stream, const_cast<void *>(a.input.data()),
+                                const_cast<void *>(a.out.data()));
+    if (status != ACL_SUCCESS)
+      throw std::runtime_error("Ascend SafeSoftmax launch failed: " + std::to_string(status));
+    failed_ = false;
+  }
+
+private:
+  const std::thread::id worker_ = std::this_thread::get_id();
+  const Binding binding_;
+  Launch launch_;
+  ascend::aclnn::DescriptorExecution<ascend::aclnn::SoftmaxSubmission, false> softmax_;
+  bool failed_ = false;
+};
+
+struct ascend_ascendc_safe_softmax final {
+  static void publish(sdk::Registry &registry);
+};
+
+void ascend_ascendc_safe_softmax::publish(sdk::Registry &registry) {
+  const auto id = std::string("ascend.ascendc.safe_softmax:") + Contract::hash;
+  registry.add<Contract>({id, Contract::hash, supports,
+      [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
+        return std::make_unique<Plan>(ctx, args);
+      }, device});
+  registry.set_default<Contract>(device, id);
+}
+} // namespace
+
+INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_safe_softmax)
