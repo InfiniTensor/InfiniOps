@@ -65,13 +65,12 @@ Support supports_strided(const Context &ctx, const Contract::Args &a, const Cont
   const auto row = x.ndim() - 2;
   const auto rows = x.size(row), cols = x.size(row + 1);
   const bool bias = x.dtype() == DataType::kBFloat16 && axis == row &&
-                    ((cols == 1024 && (rows == 256 || rows == 330 || rows == 577 ||
-                                      rows == 1025 || rows == 4096)) ||
-                     (rows == 4096 && (cols == 2048 || cols == 4304)));
+                    ((cols == 1024 && (rows == 256 || rows == 330 || rows == 577)) ||
+                     (rows == 4096 && cols == 4304));
   const bool last = x.dtype() == DataType::kFloat32 && axis == row + 1 && rows == 256 &&
-                    (cols == 1024 || cols == 1152 || cols == 2560 || cols == 4096);
-  // The dense CNNL tree changes for 2048 and 4304 columns. Keep those
-  // on Reduce_v2, even though the same BANG geometry would fit.
+                    (cols == 1024 || cols == 1152);
+  // The dense CNNL tree changes for 2048 and 4304 columns. Do not
+  // extend the tiled kernel to them, even when the geometry fits.
   const auto pitch = x.stride(row + 1);
   const bool tiled = x.dtype() == DataType::kBFloat16 && axis == row && rows == 4096 &&
                      (cols == 1024 || cols == 1152) &&

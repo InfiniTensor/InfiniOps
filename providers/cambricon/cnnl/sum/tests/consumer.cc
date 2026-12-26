@@ -41,10 +41,14 @@ void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bo
   auto a = bind(xp, yp, stride);
   auto baseline = reg.prepare<Sum>(ctx, a, attrs);
   require(baseline.provider_id() == std::string("cambricon.cnnl.sum:") + Sum::hash, "default changed");
-  auto plan = reg.prepare<Sum>(ctx, a, attrs, direct);
-  require(plan.provider_id() == direct.provider_id, "wrong provider");
+  // Check excluded neighbors with the same full numerical and binding tests.
+  const bool qualified = last ? m == 1024 || m == 1152 : n != 1025 && m != 2048;
+  require(bool(reg.can_prepare<Sum>(ctx, a, attrs, direct)) == qualified, "wrong qualification");
+  auto plan = reg.prepare<Sum>(ctx, a, attrs, qualified ? direct : Policy{});
+  require(plan.provider_id() == (qualified ? direct.provider_id : baseline.provider_id()),
+          "wrong provider");
   std::cout << "n=" << n << " m=" << m << " batch=" << batch << " keep=" << keep
-            << " pitch=" << stride << " axis=" << attrs.dim->front() << " item=" << sizeof(T)
+            << " qualified=" << qualified << " pitch=" << stride << " axis=" << attrs.dim->front() << " item=" << sizeof(T)
             << " ws=" << baseline.workspace_size_in_bytes() << "," << plan.workspace_size_in_bytes()
             << std::endl;
 
@@ -125,7 +129,7 @@ void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bo
       (candidate ? plan : baseline).run(submission, live);
       check(cnrtQueueSync(q));
 #ifdef SUM_TRACE
-      check_sum(candidate, candidate && bang);
+      check_sum(candidate && qualified, candidate && bang);
 #endif
       auto result = y.get<T>();
       require(x.get<T>() == values, "input modified");
