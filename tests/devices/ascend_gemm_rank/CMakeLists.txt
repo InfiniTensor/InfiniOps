@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(AscendGemmRankConsumer LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+add_executable(ascend_gemm_rank main.cc)
+target_compile_features(ascend_gemm_rank PRIVATE cxx_std_17)
+target_link_libraries(ascend_gemm_rank PRIVATE InfiniOps::infiniops)
