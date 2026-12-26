@@ -132,14 +132,16 @@ struct Plan final : sdk::Implementation<Contract> {
 };
 
 struct hygon_dtk_patch_projection {
-  static void publish(sdk::Registry &registry) {
+  static void publish(sdk::Registry &registry);
+};
+
+void hygon_dtk_patch_projection::publish(sdk::Registry &registry) {
     registry.add_variant<Contract>({
         "hygon.dtk.patch_projection.rgb896", Contract::hash, Plan::accepts,
         [](const Context &, const Contract::Args &, const Contract::Attrs &) {
           return std::make_unique<Plan>();
         }, device});
-  }
-};
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_patch_projection)
