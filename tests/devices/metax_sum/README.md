@@ -97,11 +97,11 @@ on axis 0. The C500 stack must match runtime 3050 and mcDNN 1101, with an
 explicit owned stream. Scratch holds the copy and the dense plan's workspace.
 Use disjoint, float-aligned workspace.
 
-The normal build tests explicit selection and rejection by the fixed
-provider. To also enable this implementation for otherwise unsupported
-bindings, configure **both** the SDK and this consumer with
-`-DINFINIOPS_METAX_SUM_PACKED_COLUMNS=ON`. The test then requires the
-implicit extension. A pinned original provider still rejects these views.
+The default build extends otherwise rejected bindings on the qualified
+stack. A pinned original provider still rejects these views. To test
+explicit selection alone, configure **both** the SDK and this consumer
+with `-DINFINIOPS_METAX_SUM_PACKED_COLUMNS=OFF`. Existing CMake caches
+retain their value. Set it to ON explicitly when upgrading a cached build.
 Run both configurations with online selection and deployment profiles off.
 The test checks the output bits against a dense reduction, a final partial
 tile, workspace guards and overlap, stream and storage rebinding, invalid

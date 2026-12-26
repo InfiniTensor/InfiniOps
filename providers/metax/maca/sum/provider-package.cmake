@@ -21,7 +21,7 @@ infiniops_add_provider_package(NAME metax_maca_sum ROOT "${CMAKE_CURRENT_LIST_DI
 target_compile_options(infiniops_package_metax_maca_sum PRIVATE -x maca -std=c++17)
 
 option(INFINIOPS_METAX_SUM_PACKED_COLUMNS
-  "Extend unsupported packed BF16 column Sum bindings on qualified C500" OFF)
+  "Extend unsupported packed BF16 column Sum bindings on qualified C500" ON)
 if(INFINIOPS_METAX_SUM_PACKED_COLUMNS)
   target_compile_definitions(infiniops_package_metax_maca_sum PRIVATE INFINIOPS_METAX_SUM_PACKED_COLUMNS=1)
 endif()
