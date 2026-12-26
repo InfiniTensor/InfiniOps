@@ -101,6 +101,39 @@ void verify(std::size_t rows, std::size_t left, std::size_t right, std::size_t b
   std::cout << "PASS " << rows << " rows, " << blocks << " blocks, " << cols << " columns\n";
 }
 
+// Use logical indices for the reference so a gap between outer planes
+// cannot be mistaken for a constant pitch across the entire tensor.
+void verify_slice(Tensor::Shape shape, Tensor::Strides xs, Tensor::Strides ys) {
+  std::size_t count = 1;
+  for (auto n : shape) count *= n;
+  auto offset = [&](std::size_t i, const Tensor::Strides &strides) {
+    std::size_t result = 0;
+    for (auto d = shape.size(); d > 0; --d) {
+      result += (i % shape[d - 1]) * strides[d - 1];
+      i /= shape[d - 1];
+    }
+    return result;
+  };
+  std::vector<BF> input(offset(count - 1, xs) + 16, 0x55aa);
+  std::vector<FP> expected(offset(count - 1, ys) + 16, 0xabcdef01);
+  auto poison = expected;
+  for (std::size_t i = 0; i < count; ++i) {
+    const BF word = BF(73 * i);
+    input[3 + offset(i, xs)] = word;
+    expected[5 + offset(i, ys)] = FP(word) << 16;
+  }
+  Buffer x(input.size() * sizeof(BF)), y(expected.size() * sizeof(FP));
+  x.put(input);
+  y.put(poison);
+  Queue q;
+  Context ctx(card);
+  ctx.stream = q.value;
+  functional::cast(ctx, Tensor(static_cast<BF *>(x.data) + 3, shape, bf, card, xs),
+                   Tensor(static_cast<FP *>(y.data) + 5, shape, fp, card, ys));
+  check(cnrtQueueSync(q.value));
+  require(x.get<BF>() == input && y.get<FP>() == expected, "sliced cast or guard mismatch");
+}
+
 void exclusions() {
   Queue q;
   Context ctx(card);
@@ -128,6 +161,10 @@ int main() try {
   identify();
   infini::rt::set_runtime_device_type(card.type());
   exclusions();
+  verify_slice({768, 16, 72}, {3456, 72, 1}, {1152, 72, 1});
+  verify_slice({1, 355, 24, 256}, {0, 12288, 512, 1}, {0, 6144, 256, 1});
+  verify_slice({65, 1025}, {1033, 1}, {1029, 1});
+  verify_slice({3, 37, 65}, {2560, 66, 1}, {2405, 65, 1});
   verify(8, 11008, 4096, 32);
   verify(7, 1025, 4095, 6);
   verify(3, 64, 65, 2);
