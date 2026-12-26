@@ -137,9 +137,13 @@ void exercise(const sdk::Registry &reg, const Context &first, const Context &sec
   if (cols == 256 && !split)
     reject(reg, first, forward_args(8), backward_args(8), forward, backward, act);
 
-  for (size_t pass = 0; pass < 4; ++pass) {
+  // Repeat the up and dy sweeps without shifting pointers, so both
+  // directions of the dense pack path also see all BF16 encodings.
+  const size_t trials = !act && !split && !strided && cols % 2048 == 0 ? 6 : 4;
+  for (size_t trial = 0; trial < trials; ++trial) {
+    const size_t pass = trial < 4 ? trial : trial - 3;
     const Context &ctx = pass == 1 ? second : first;
-    const size_t off = pass == 1 ? 9 : 8;
+    const size_t off = trial == 1 ? 9 : 8;
     auto pos = [&](size_t i) { return off + i / cols * pitch + i % cols * step; };
     auto other = [&](size_t i) { return pos(i) + (split ? cols : 0); };
     for (size_t i = 0; i < n; ++i) {
@@ -167,7 +171,7 @@ void exercise(const sdk::Registry &reg, const Context &first, const Context &sec
     forward.run(ctx, forward_args(off));
     require(launches == count + 1 && last_stream == ctx.stream, "forward launch");
     // Rebind only dup on an otherwise packable call, then restore alignment.
-    const size_t shift = !split && pass == 2 ? 1 : 0;
+    const size_t shift = !split && trial == 2 ? 1 : 0;
     backward.run(ctx, backward_args(off, shift));
     require(launches == count + 2 && last_stream == ctx.stream, "backward launch");
     check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
@@ -223,6 +227,9 @@ int main() try {
       exercise(registry, first, second, act, 1, 1024 + tail, false, false);
     exercise(registry, first, second, act, 65537, 1, false, false);
   }
+  exercise(registry, first, second, 0, 33, 2048, false, false);
+  exercise(registry, first, second, 0, 33, 12288, false, false);
+  exercise(registry, first, second, 0, 33, 12288, true, false);
   std::cout << "MetaX gated activation passed: launches=" << launches << '\n';
   return 0;
 } catch (const std::exception &e) {

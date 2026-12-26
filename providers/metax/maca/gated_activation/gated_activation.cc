@@ -72,6 +72,22 @@ __device__ void evaluate(float x, float up, float dy, BF16 &out, BF16 &dup) {
   }
 }
 
+// A full tile of dense SiLU packs needs neither row pitches nor a tail.
+template<bool Grad>
+__global__ void dense_silu(const Pack<8> *gate, const Pack<8> *up, const Pack<8> *dy,
+                           Pack<8> *out, Pack<8> *dup) {
+  const unsigned pack = blockIdx.x * blockDim.x + threadIdx.x;
+  const auto x = gate[pack], u = up[pack];
+  Pack<8> d, y, du;
+  if constexpr (Grad) d = dy[pack];
+#pragma unroll
+  for (int i = 0; i < 8; ++i)
+    evaluate<false, Grad>(float(x.values[i]), float(u.values[i]),
+                          Grad ? float(d.values[i]) : 0.f, y.values[i], du.values[i]);
+  out[pack] = y;
+  if constexpr (Grad) dup[pack] = du;
+}
+
 // Group short aligned rows in a block. Collapse odd-width dense matrices into
 // one logical row so a non-multiple of eight costs at most seven scalar lanes.
 template<bool Gelu, bool Grad, bool GroupRows = false>
@@ -204,15 +220,15 @@ template<class Op> struct Gate final : sdk::Implementation<Op> {
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     // Rebinding can shift any slice independently, including one gradient.
     size_t rows = a.gate.size(0), width = a.gate.size(1);
-    bool flat = width % 8 && a.gate.numel() <= UINT32_MAX;
+    bool dense = a.gate.numel() <= UINT32_MAX;
     bool packed = true, unit_stride = true;
     Op::visit_tensors(a, [&](const char *, const Tensor &t, const char *) {
       unit_stride = unit_stride && t.stride(1) == 1;
-      flat = flat && t.IsContiguous();
+      dense = dense && t.IsContiguous();
       packed = packed && reinterpret_cast<std::uintptr_t>(t.data()) % alignof(Pack<8>) == 0;
       if (width % 8 == 0) packed = packed && unit_stride && t.stride(0) % 8 == 0;
     });
-    if (flat && packed) {
+    if (width % 8 && dense && packed) {
       width = a.gate.numel();
       rows = 1;
     } else {
@@ -220,7 +236,19 @@ template<class Op> struct Gate final : sdk::Implementation<Op> {
     }
     const auto stream = static_cast<mcStream_t>(ctx.stream);
     Backend::check_launch();
-    if (v.act) {
+    constexpr unsigned threads = 256;
+    constexpr unsigned tile = 8 * threads;
+    // Narrow forward rows can favor the original 128-thread blocks.
+    if (!v.act && dense && packed && width % tile == 0 && (grad || width >= 4 * tile)) {
+      const unsigned blocks = a.gate.numel() / tile;
+      if constexpr (grad)
+        dense_silu<true><<<blocks, threads, 0, stream>>>(
+            view<8>(a.gate).data, view<8>(a.up).data, view<8>(a.dy).data,
+            view<8, true>(a.dgate).data, view<8, true>(a.dup).data);
+      else
+        dense_silu<false><<<blocks, threads, 0, stream>>>(
+            view<8>(a.gate).data, view<8>(a.up).data, nullptr, view<8, true>(a.y).data, nullptr);
+    } else if (v.act) {
       if (packed) launch<true, 8>(a, stream, rows, width, unit_stride);
       else launch<true, 1>(a, stream, rows, width, unit_stride);
     } else {
