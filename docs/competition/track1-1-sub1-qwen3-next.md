@@ -14,7 +14,7 @@
 
 | 序 | 热点 | 九齿 provider 现状 | 本 PR / 后续 |
 |---|---|---|---|
-| 1 | SwiGLU `silu_and_mul`（每层，路由+共享专家） | 缺 | 本 PR 交付 `silu`（元素级，仅配置路线）；**融合版 `silu_and_mul` 九齿 kernel = P1**（尾维 2H 双段配对需在 TOM 试错验证） |
+| 1 | SwiGLU `silu_and_mul`（每层，路由+共享专家） | 缺 | 本 PR 交付 `silu`（元素级）+ **融合版 `silu_and_mul` 九齿 kernel（`src/ninetoothed/ops/silu_and_mul/`）**：输入 `[..., 2H]` → 输出 `[..., H]`，wrapper 切 gate/up 双视图（`fused_qk_rms_norm` 同款指针偏移），9 配置 SSA 降级全过 + N0 36/36 |
 | 2 | `qk_norm`（全注意力层） | 现成 `fused_qk_norm` / `fused_qk_rms_norm` | 直接纳入基准对比 |
 | 3 | DeltaNet chunked scan / MoE group GEMM | 缺（大工程） | P2，依赖 P1 产出的生成链经验 |
 
