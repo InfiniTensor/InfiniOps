@@ -8,6 +8,46 @@ constexpr std::size_t tile_elements = 2048;
 constexpr std::uint32_t sign = 0x80000000u;
 constexpr std::uint32_t inf = 0x7f800000u;
 
+constexpr int cols = 4096;
+constexpr int batch = 8;
+
+__mlu_global__ void max_rows_4096(const std::uint32_t *input, std::uint32_t *values,
+                                  std::int64_t *indices, int rows) {
+  if (__is_mpu()) return;
+  __nram__ std::uint32_t data[2 * batch * cols];
+  __nram__ std::uint32_t meta[32], result[batch], mask[cols];
+  __nram__ std::int64_t pos[batch];
+  int row = taskId * batch;
+  if (row >= rows) return;
+  constexpr int bytes = batch * cols * sizeof(*data);
+  const int step = taskDim * batch;
+  int slot = 0;
+  __memcpy(data, input + std::size_t(row) * cols, bytes, GDRAM2NRAM);
+  for (; row < rows; row += step) {
+    if (row + step < rows)
+      __memcpy_async(data + batch * cols - slot, input + std::size_t(row + step) * cols,
+                     bytes, GDRAM2NRAM);
+    for (int i = 0; i < batch; ++i) {
+      auto *line = data + slot + i * cols;
+      __bang_nan_argmax(reinterpret_cast<float *>(meta), reinterpret_cast<float *>(line), cols);
+      // NaN propagation alone does not select the first NaN on MLU590.
+      // Resolve NaN ties with an ordinary argmax of the integer predicate.
+      if ((meta[0] & (sign - 1)) > inf) {
+        __bang_band_scalar(mask, line, sign - 1, cols);
+        __bang_gt_scalar(mask, mask, inf, cols);
+        __bang_mul_scalar(mask, mask, 0x3f800000u, cols);
+        __bang_argmax(reinterpret_cast<float *>(meta), reinterpret_cast<float *>(mask), cols);
+      }
+      pos[i] = meta[1];
+      result[i] = line[meta[1]];
+    }
+    __sync();
+    __memcpy(values + row, result, sizeof(result), NRAM2GDRAM);
+    __memcpy(indices + row, pos, sizeof(pos), NRAM2GDRAM);
+    slot = batch * cols - slot;
+  }
+}
+
 __mlu_global__ void reduce_rows(const std::uint32_t *input, std::uint32_t *values,
                                 std::int64_t *indices, std::size_t rows,
                                 std::size_t width) {
@@ -46,6 +86,13 @@ __mlu_global__ void reduce_rows(const std::uint32_t *input, std::uint32_t *value
 
 extern "C" void cambricon_max_dim_rows(cnrtQueue_t queue, const void *input, void *values,
                                       void *indices, int rows, int width) {
+  if (width == cols && rows >= 512 && rows <= 1048576 && rows % batch == 0) {
+    const cnrtDim3_t wide{4, 16, 1};
+    max_rows_4096<<<wide, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const std::uint32_t *>(input), static_cast<std::uint32_t *>(values),
+        static_cast<std::int64_t *>(indices), rows);
+    return;
+  }
   const cnrtDim3_t grid{32, 1, 1};
   reduce_rows<<<grid, cnrtFuncTypeUnion1, queue>>>(
       static_cast<const std::uint32_t *>(input), static_cast<std::uint32_t *>(values),

@@ -38,7 +38,7 @@ void cambricon_bang_max_dim::publish(sdk::Registry &registry) {
   registry.add<Contract>({id, Contract::hash,
       [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
         const auto rank = args.input.ndim();
-        if (ctx.device.type() != device || !ctx.stream || rank == 0 || rank > 3 ||
+        if (ctx.device.type() != device || !ctx.stream || rank == 0 || rank > 4 ||
             (attrs.dim != -1 && attrs.dim != static_cast<std::int64_t>(rank - 1)) ||
             !args.input.IsContiguous() || !args.values.IsContiguous() ||
             !args.indices.IsContiguous() || args.input.size(rank - 1) > INT_MAX ||
