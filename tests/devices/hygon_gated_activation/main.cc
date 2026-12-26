@@ -153,6 +153,10 @@ void exercise(const Context &first, const Context &second, std::size_t rows, std
           !bw.run_if_supported(valid,{b.dy,gate,up,b.dgate,empty},{act}), "null storage");
   require(!registry.can_prepare<F>(first, {gate,up,gate}, {act}) &&
           !registry.can_prepare<B>(first, {b.dy,gate,up,b.dgate,b.dgate}, {act}), "alias");
+  if (!layout && n > 1) {
+    require(!fw.run_if_supported(valid,{gate,up,dense(g,9)},{act}) &&
+            !bw.run_if_supported(valid,{b.dy,gate,up,b.dgate,dense(dg,9)},{act}), "partial overlap");
+  }
   Tensor zero(nullptr, {0,width}, dtype, first.device);
   require(!registry.can_prepare<F>(first, {zero,zero,zero}, {act}) &&
           !registry.can_prepare<B>(first, {zero,zero,zero,zero,zero}, {act}), "zero shape");
@@ -169,7 +173,9 @@ void exercise(const Context &first, const Context &second, std::size_t rows, std
   baseline_b();
   checked(cudaStreamSynchronize(static_cast<cudaStream_t>(first.stream)));
   const auto yr = ref.read(), gr = rg.read(), ur = ru.read();
-  Storage odd_copy(space ? n : 0);
+  // Rebind dense inputs even for a zero-workspace plan.
+  const bool rebind = layout == 0;
+  Storage odd_copy(rebind ? n : 0);
   for (int off : {8,9}) {
     Context ctx = off == 8 ? first : second;
     ctx.workspace = workspace.at();
@@ -177,10 +183,10 @@ void exercise(const Context &first, const Context &second, std::size_t rows, std
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     const auto next_f = forward(off);
     const auto next_b = backward(off);
-    const auto input = space && off == 9 ? dense(odd_copy, 9) : gate;
+    const auto input = rebind && off == 9 ? dense(odd_copy, 9) : gate;
     F::Args live_f{input, up, next_f.y};
     B::Args live_b{next_b.dy, input, up, next_b.dgate, next_b.dup};
-    if (space && off == 9) {
+    if (rebind && off == 9) {
       // Rebind a misaligned (but BF16-aligned) input as well as the outputs.
       checked(cudaMemcpyAsync(odd_copy.at(9), g.at(), n * sizeof(Bits), cudaMemcpyDeviceToDevice, stream));
     }
@@ -245,6 +251,18 @@ template<int act> void suite(const Context &a, const Context &b, bool bench) {
   const int t = act ? 316 : 432, w = act ? 10240 : 12288;
   exercise<act>(a,b,t,w,0,false,bench);
   exercise<act>(a,b,t,w,1,false,false);
+  // The dense threshold and the first aligned and unaligned widths around it.
+  exercise<act>(a,b,32,4095,0,true,false);
+  exercise<act>(a,b,32,4097,0,true,false);
+  if constexpr (!act) {
+    exercise<act>(a,b,812,11008,0,false,bench);
+    if (bench) {
+      exercise<act>(a,b,811,11008,0,false,true);
+      exercise<act>(a,b,813,11008,0,false,true);
+      exercise<act>(a,b,812,11007,0,false,true);
+      exercise<act>(a,b,812,11009,0,false,true);
+    }
+  }
   if (bench) {
     exercise<act>(a,b,t-1,w,0,false,true);
     exercise<act>(a,b,t+1,w,0,false,true);
