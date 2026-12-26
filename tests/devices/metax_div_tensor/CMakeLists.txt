@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaxDivTensor LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS ProviderSDK)
+add_executable(metax_div_tensor main.cc)
+target_link_libraries(metax_div_tensor PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_div_tensor
+  ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../providers/metax/maca/ops/arithmetic/div_tensor/impl_0001.cc")
+target_link_options(metax_div_tensor PRIVATE "-Wl,--wrap=mcLaunchKernel,--wrap=mcCtxGetId")
+set(METAX_TEST_PCI "" CACHE STRING "Expected PCI bus ID of the isolated MetaX device")
+if(METAX_TEST_PCI)
+  enable_testing()
+  add_test(NAME metax_div_tensor COMMAND metax_div_tensor "${METAX_TEST_PCI}")
+endif()
