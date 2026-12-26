@@ -32,7 +32,9 @@ void verify(const Buffer &buffer, const std::vector<float> &expected) {
             "wrong product, zero sign or guard");
 }
 
-void exercise(const sdk::Registry &reg, Context ctx, mcStream_t second, size_t n, double alpha) {
+void exercise(const sdk::Registry &reg, Context ctx, mcStream_t second,
+              size_t width, double alpha, size_t rows = 1) {
+  const size_t n = rows * width;
   using Limits = std::numeric_limits<float>;
   const float edges[] = {0.f, -0.f, Limits::denorm_min(), -Limits::min(), Limits::max(),
                          Limits::infinity(), -Limits::infinity(), Limits::quiet_NaN()};
@@ -41,7 +43,7 @@ void exercise(const sdk::Registry &reg, Context ctx, mcStream_t second, size_t n
     values[i + 4] = i < 8 ? edges[i] : (int(i % 233) - 116) * 0.1875f;
 
   const auto view = [&](Buffer &buf, size_t offset) {
-    return Tensor(static_cast<float *>(buf.storage.get()) + offset, {1, n}, DataType::kFloat32, ctx.device);
+    return Tensor(static_cast<float *>(buf.storage.get()) + offset, {rows, width}, DataType::kFloat32, ctx.device);
   };
   Buffer x(values), y(guard);
   const Op::Args initial{view(x, 4), view(y, 4)};
@@ -85,6 +87,18 @@ void exercise(const sdk::Registry &reg, Context ctx, mcStream_t second, size_t n
   verify(z, rebound);
   verify(y, expected);
   require(x.matches(values), "stale input binding");
+
+  // Return to the original allocation, this time writing the aligned input itself.
+  const auto aligned = initial.input;
+  launches = 0;
+  require(plan.run_if_supported(ctx, {aligned, aligned}, {alpha}), "aligned alias rejected");
+  check(mcStreamSynchronize(second));
+  require(launches == (n != 0) && (!n || last_stream == second), "aligned launch");
+  for (size_t i = 0; i < n; ++i)
+    values[i + 4] *= static_cast<float>(alpha);
+  verify(x, values);
+  verify(y, expected);
+  verify(z, rebound);
 }
 } // namespace
 
@@ -100,4 +114,10 @@ int main() {
   for (size_t n : {0, 1, 63, 64, 255, 256, 257, 407, 1152, 1628, 3256, 4096, 4097})
     for (double alpha : {1.f / 256.f, 1.f / 1152.f, 1.f / 2560.f, 1.f / 4096.f, -0.f, -1.25f})
       exercise(reg, ctx, second.value, n, alpha);
+
+  // Check row and block tails around the 2^21 element boundary.
+  for (size_t rows : {1820, 1821})
+    exercise(reg, ctx, second.value, 1152, 1.f / 1152.f, rows);
+  for (size_t rows : {511, 512})
+    exercise(reg, ctx, second.value, 4096, 1.f / 4096.f, rows);
 }
