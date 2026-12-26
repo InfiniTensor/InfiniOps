@@ -1,6 +1,10 @@
 #include <infini/ops/contracts/sum.h>
 #include "../common/runtime.h"
 #include "../common/workspace.h"
+#ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+#include "small_axis.h"
+#include "columns.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -62,6 +66,42 @@ public:
     for (std::size_t i = 0; i < dim; ++i) outer *= a.input.size(i);
     const std::int64_t extent = a.input.size(dim);
     const auto inner = static_cast<std::int64_t>(a.out.numel()) / outer;
+#ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+    // Only the contiguous [T,C] and [1,T,C] outer reductions have
+    // qualified FP32 trees. Keep the original CNNL path on smaller devices.
+    if (a.input.dtype() == DataType::kFloat32 && a.input.IsContiguous() &&
+        outer == 1 && dim + 2 == a.input.ndim() && dim <= 1 &&
+        ColumnSum::supports(int(extent), int(inner))) {
+      const auto device_index = a.input.device().index();
+      int cores = 0, clusters = 0, max_union = 0, isa = 0;
+      if (cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, device_index) == cnrtSuccess &&
+          cnrtDeviceGetAttribute(&cores, cnrtAttrMcorePerCluster, device_index) == cnrtSuccess &&
+          cnrtDeviceGetAttribute(&clusters, cnrtAttrClusterCount, device_index) == cnrtSuccess &&
+          cnrtDeviceGetAttribute(&max_union, cnrtAttrMaxClusterCountPerUnionTask, device_index) ==
+              cnrtSuccess &&
+          isa == 592 && cores == 4 && clusters == 8 && max_union >= 8) {
+        columns_ = {int(extent), int(inner)};
+        if (inner == 1152) total_ = 8 * inner * sizeof(float);
+        return;
+      }
+    }
+    // Restrict vector DMA to complete lanes and the tested reduction trees.
+    const bool planes = ((outer == 4 && extent == 2) || (outer == 2 && extent == 4)) &&
+                        inner >= 4096 && inner <= SmallAxis::max_inner && inner % 256 == 0;
+    const bool four_heads = a.input.dtype() == DataType::kBFloat16 && a.input.ndim() == 5 &&
+                            dim == 2 && a.input.size(0) == 1 && outer == 4 && extent == 4 &&
+                            a.input.size(4) == 128 && inner >= 32768 && inner <= SmallAxis::max_inner / 2;
+    const bool triples = extent == 3 && inner == 128 && outer >= 256 && outer <= SmallAxis::max_rows &&
+                         outer % 16 == 0;
+    const bool long_triples = a.input.dtype() == DataType::kBFloat16 && a.input.ndim() == 5 &&
+                              dim == 3 && a.input.size(0) == 1 && a.input.size(2) == 16 &&
+                              extent == 3 && inner == 128 && outer > SmallAxis::max_rows &&
+                              outer <= SmallAxis::max_long_rows;
+    if (a.input.IsContiguous() && (planes || four_heads || triples || long_triples)) {
+      small_ = {int(outer), int(extent), int(inner), a.input.dtype() == DataType::kBFloat16};
+      return;
+    }
+#endif
     const std::int64_t input_dims[] = {outer, extent, inner};
     const std::int64_t output_dims[] = {outer, 1, inner};
     const std::int64_t input_strides[] = {extent * inner, inner, 1};
@@ -94,6 +134,18 @@ public:
 
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     cnnl::check_workspace(ctx, total_, {&a.input, &a.out});
+#ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+    if (columns_.cols) {
+      launch_column_sum(static_cast<cnrtQueue_t>(ctx.stream), a.input.data(),
+                        const_cast<void *>(a.out.data()), ctx.workspace, columns_);
+      return;
+    }
+    if (small_.width) {
+      launch_small_axis_sum(static_cast<cnrtQueue_t>(ctx.stream), a.input.data(),
+                            const_cast<void *>(a.out.data()), small_);
+      return;
+    }
+#endif
     cnnl::check<true>(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(ctx.stream)) ==
                       CNNL_STATUS_SUCCESS, "cnnlSetQueue");
     const void *source = a.input.data();
@@ -136,6 +188,10 @@ private:
     total_ = offset_ + x.numel() * x.element_size();
   }
 
+#ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+  ColumnSum columns_{};
+  SmallAxis small_{};
+#endif
   cnnl::Handle handle_;
   cnnl::Descriptor input_, output_, strided_, packed_;
   std::unique_ptr<std::remove_pointer_t<cnnlReduceDescriptor_t>, ReduceDeleter> reduce_;
