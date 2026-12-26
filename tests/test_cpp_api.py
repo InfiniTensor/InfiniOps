@@ -232,15 +232,38 @@ def test_tuning_cache_round_trip(tmp_path):
     _run([str(binary), "initialize", str(cache_path)], env=environment)
 
     cache = json.loads(cache_path.read_text())
-    assert cache["version"] == 1
+    assert cache["version"] == 2
     entry = cache["entries"][0]
     assert entry["operator"] == "Add"
     assert entry["best_implementation"] == 7
 
     _run([str(binary), "lookup", str(cache_path)])
 
+    # Version 1 stores no layout. Only a signature without strides can match.
+    cache_path.write_text(json.dumps({**cache, "version": 1}))
+    _run([str(binary), "lookup", str(cache_path)])
+    cache_path.write_text(json.dumps({**cache, "version": 3}))
+    _run([str(binary), "miss", str(cache_path)])
+
+    tensor = entry["signature"]["tensors"][0]
+    for invalid_strides in ([3], [3, 1.5]):
+        tensor["strides"] = invalid_strides
+        cache_path.write_text(json.dumps(cache))
+        _run([str(binary), "miss", str(cache_path)])
+
     cache_path.write_text("{")
     _run([str(binary), "miss", str(cache_path)])
+
+
+def test_tuning_cache_distinguishes_tensor_strides(tmp_path):
+    binary = _compile_cpp(tmp_path, "tuning_layouts", _TUNING_CACHE_SOURCE)
+    path = tmp_path / "tuning.json"
+    _run([str(binary), "layouts", str(path)])
+    cache = json.loads(path.read_text())
+    assert cache["version"] == 2
+    assert sorted(
+        entry["signature"]["tensors"][0]["strides"] for entry in cache["entries"]
+    ) == [[1, 2], [3, 1]]
 
 
 def test_tuning_disabled_by_default(tmp_path):
@@ -597,10 +620,29 @@ _TUNING_CACHE_SOURCE = textwrap.dedent(
       }
 
       manager.LoadTuningCache(argv[2]);
+      if (mode == "layouts") {
+        using namespace infini::ops;
+        const Device cpu{Device::Type::kCpu};
+        float data[6]{};
+        const Tensor dense{data, {2, 3}, DataType::kFloat32, cpu};
+        const Tensor transposed{data, {2, 3}, DataType::kFloat32, cpu, {1, 2}};
+        const auto a = TuningSignature::Build(dense);
+        const auto b = TuningSignature::Build(transposed);
+        manager.Record("Add", cpu.type(), a, 1);
+        if (manager.Lookup("Add", cpu.type(), b).has_value()) return 1;
+        manager.Record("Add", cpu.type(), b, 2);
+        manager.LoadTuningCache(argv[2]);
+        if (manager.Lookup("Add", cpu.type(), a) != 1) return 1;
+        if (manager.Lookup("Add", cpu.type(), b) != 2) return 1;
+        return 0;
+      }
       auto implementation = manager.Lookup(
           "Add", infini::ops::Device::Type::kCpu, signature);
       if (mode == "lookup") {
-        return implementation == std::optional<std::size_t>{7} ? 0 : 1;
+        if (implementation != 7) return 1;
+        signature.tensors[0].strides = {3, 1};
+        return manager.Lookup("Add", infini::ops::Device::Type::kCpu,
+                              signature).has_value() ? 1 : 0;
       }
       if (mode == "miss") {
         return implementation.has_value() ? 1 : 0;
