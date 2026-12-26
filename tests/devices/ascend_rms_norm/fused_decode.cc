@@ -34,12 +34,12 @@ void verify(Device device, std::size_t width, const Policy &policy) {
       : policy.provider_id;
   require(plan.provider_id() == id, "unexpected fused RMS provider");
   const auto bytes = plan.workspace_size_in_bytes();
-  Buffer<std::uint8_t> scratch(stream.value, std::vector<std::uint8_t>(bytes + 32));
+  Buffer<std::uint16_t> scratch(stream.value, Bits((bytes + 1) / 2 + 16));
   if (bytes) {
     ctx.workspace = const_cast<void *>(scratch.view(device, {bytes / 2}, bf).data());
     ctx.workspace_size_in_bytes = bytes;
   }
-  for (std::size_t offset : {16u, 1u}) {
+  for (std::size_t offset : {16u, 1u, 16u}) {
     for (std::size_t i = 0; i < width; ++i) {
       const auto j = offset + i;
       x[j] = sum[j] = 0x3f80;
@@ -90,11 +90,14 @@ void verify(Device device, std::size_t width, const Policy &policy) {
 
 int main(int argc, char **argv) {
   try {
-    require(argc == 2, "expected logical device ordinal");
+    require(argc == 3, "expected logical device ordinal and default or workspace");
+    const std::string mode = argv[2];
+    require(mode == "default" || mode == "workspace", "invalid provider selection");
+    // Run separately: a failed repeatable query retires this provider for the process.
+    const Policy policy = mode == "workspace" ? Policy{reuse} : Policy{};
     const auto device = select_device(std::stoi(argv[1]));
     for (auto width : {2560u, 5120u})
-      for (const Policy &policy : {Policy{}, Policy{reuse}})
-        verify(device, width, policy);
+      verify(device, width, policy);
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;
