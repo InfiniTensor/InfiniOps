@@ -1,13 +1,14 @@
 #pragma once
 
+#include "ordered.mlu.h"
+
 namespace infini::ops::cambricon {
 namespace {
-// One forward task owns a whole row. Backward tiles are independent,
+// One fast forward task owns a row. Backward tiles are independent,
 // so short batches and partial waves can share the work across cores.
 // Keep the row maximum and reciprocal separate, including for invalid labels.
 constexpr int block_size = 65536;
-
-template<bool backward>
+template<bool backward, bool ordered>
 __mlu_global__ void vector_rows(Vocab a) {
   __nram__ float data[block_size], peak[32], stats[3];
   __nram__ unsigned target[2];
@@ -48,7 +49,10 @@ __mlu_global__ void vector_rows(Vocab a) {
         __memcpy(data, a.x + offset + i, 4 * n, GDRAM2NRAM);
       }
       __bang_add_scalar(data, data, -maximum, padded);
-      __bang_exp(data, data, padded);
+      // __bang_exp is the fast approximation. Use the full FP32
+      // exponential on MLU cores for the scalar-order variant.
+      if constexpr (ordered) __cn_vector_exp_f32(padded, data, data);
+      else __bang_exp(data, data, padded);
       if constexpr (backward) {
         if (label < 0) {
           __bang_write_value(data, padded, NAN);
@@ -85,16 +89,26 @@ __mlu_global__ void vector_rows(Vocab a) {
     }
   }
 }
-} // namespace
-
-void vocab_vector(Vocab a, cnrtQueue_t queue) {
+template<bool ordered>
+void launch_rows(Vocab a, cnrtQueue_t queue) {
   if (!a.rows) return;
   // jobs <= rows * width, already qualified for int indexing.
   const int jobs = a.dx ? a.rows * ((a.width + block_size - 1) / block_size) : a.rows;
-  const cnrtDim3_t grid{static_cast<unsigned>(jobs < 32 ? jobs : 32), 1, 1};
-  if (a.dx) vector_rows<true><<<grid, cnrtFuncTypeBlock, queue>>>(a);
-  else vector_rows<false><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  constexpr int limit = 32;
+  const cnrtDim3_t grid{static_cast<unsigned>(jobs < limit ? jobs : limit), 1, 1};
+  if (a.dx) vector_rows<true, ordered><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  else if constexpr (ordered) {
+    // Interleave enough rows to fill a wave, bounded by NRAM per core.
+    if (a.rows <= limit) ordered_forward<1><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+    else if (a.rows <= 2 * limit) ordered_forward<2><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+    else if (a.rows <= 3 * limit) ordered_forward<3><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+    else ordered_forward<4><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  } else vector_rows<false, false><<<grid, cnrtFuncTypeBlock, queue>>>(a);
   if (cnrtGetLastError() != cnrtSuccess)
     throw std::runtime_error("BANG vector vocabulary cross entropy launch");
 }
+} // namespace
+
+void vocab_vector(Vocab a, cnrtQueue_t queue) { launch_rows<false>(a, queue); }
+void vocab_ordered(Vocab a, cnrtQueue_t queue) { launch_rows<true>(a, queue); }
 } // namespace infini::ops::cambricon

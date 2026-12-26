@@ -26,7 +26,7 @@ Support supports(const Context &ctx, const typename Op::Args &a, const typename 
   return Support::Yes();
 }
 float *write(const Tensor &v) { return static_cast<float *>(const_cast<void *>(v.data())); }
-template<class Op, bool vector> class Plan final : public sdk::Implementation<Op> {
+template<class Op, auto launch> class Plan final : public sdk::Implementation<Op> {
 public:
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &) override {
@@ -42,31 +42,42 @@ public:
       p.dx = write(a.grad_logits);
     } else p.loss = write(a.loss);
     const auto queue = static_cast<cnrtQueue_t>(ctx.stream);
-    if constexpr (vector) cambricon::vocab_vector(p, queue);
-    else cambricon::vocab(p, queue);
+    launch(p, queue);
   }
 };
-template<class Op> void add(sdk::Registry &r, const char *name) {
-  const std::string id = std::string(name)+":"+Op::hash;
-  r.add<Op>({id, Op::hash, supports<Op>,
+template<class Op> void add(sdk::Registry &r, const std::string &name) {
+  const auto scalar = name + ":" + Op::hash;
+  const auto ordered = name + ".ordered:" + Op::hash;
+  auto vector_support = [](const Context &ctx, const typename Op::Args &a,
+                           const typename Op::Attrs &attrs) {
+    auto support = supports<Op>(ctx, a, attrs);
+    if (!support) return support;
+    unsigned long long queue_id;
+    if (cnrtQueueGetId(static_cast<cnrtQueue_t>(ctx.stream), &queue_id) != cnrtSuccess)
+      return Support::No("BANG vector vocabulary loss requires a live queue");
+    return Support::Yes();
+  };
+  r.add<Op>({scalar, Op::hash, supports<Op>,
       [](const Context &, const typename Op::Args &, const typename Op::Attrs &) {
-        return std::make_unique<Plan<Op, false>>();
+        return std::make_unique<Plan<Op, cambricon::vocab>>();
       }, device});
-  r.set_default<Op>(device,id);
-  // Explicit selection only. The vector tree can round differently.
-  const std::string variant = std::string(name) + ".vector:" + Op::hash;
-  r.add<Op>({variant, Op::hash,
-      [](const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &attrs) {
-        auto support = supports<Op>(ctx, a, attrs);
-        if (!support) return support;
-        unsigned long long queue_id;
-        if (cnrtQueueGetId(static_cast<cnrtQueue_t>(ctx.stream), &queue_id) != cnrtSuccess)
-          return Support::No("BANG vector vocabulary loss requires a live queue");
-        return Support::Yes();
-      },
+  // The fast exponential and tree reduction remain explicit only.
+  r.add<Op>({name + ".vector:" + Op::hash, Op::hash, vector_support,
       [](const Context &, const typename Op::Args &, const typename Op::Attrs &) {
-        return std::make_unique<Plan<Op, true>>();
+        return std::make_unique<Plan<Op, cambricon::vocab_vector>>();
       }, device});
+  r.add<Op>({ordered, Op::hash, vector_support,
+      [](const Context &, const typename Op::Args &, const typename Op::Attrs &) {
+        return std::make_unique<Plan<Op, cambricon::vocab_ordered>>();
+      }, device});
+  bool use_ordered = false;
+#ifdef INFINIOPS_CAMBRICON_CE_ORDERED_FORWARD
+  if constexpr (!backward<Op>) use_ordered = true;
+#endif
+#ifdef INFINIOPS_CAMBRICON_CE_ORDERED_BACKWARD
+  if constexpr (backward<Op>) use_ordered = true;
+#endif
+  r.set_default<Op>(device, use_ordered ? ordered : scalar);
 }
 struct cambricon_bang_vocab_cross_entropy final {
   static void publish(sdk::Registry &r);
