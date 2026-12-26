@@ -1,5 +1,6 @@
 #include "kernel.h"
 #include <bang.h>
+#include <bang_fusor.h>
 #include <stdexcept>
 
 namespace infini::ops::cambricon {
@@ -54,29 +55,27 @@ __mlu_func__ void gelu_derivative(float *x, float *y, float *tmp, int n) {
 // branch of tanhf. Cover every BF16 magnitude in [0.5, 8) once per
 // task. Smaller arguments use the same polynomial, larger ones saturate.
 // Both implementations attach the sign after evaluating the magnitude.
-constexpr int span = 512;
-constexpr int half_bits = 0x3f00;
+constexpr int tanh_span = 512;
+constexpr int tanh_begin = 0x3f00;
 constexpr float k = 0.7978845608028654f;
 constexpr float c = 0.044715f;
 
 __mlu_func__ void prepare_tanh(int *table) {
-  __nram__ float arg[span], vec[span];
-  for (int i = 0; i < span; ++i) {
-    const float x = unpack(half_bits + i);
+  __nram__ float arg[tanh_span], vec[tanh_span];
+  for (int i = 0; i < tanh_span; ++i) {
+    const float x = unpack(tanh_begin + i);
     arg[i] = k * (x + c * x * x * x);
   }
-  __cn_vector_tanh_f32(span, vec, arg);
-  for (int i = 0; i < span; ++i)
+  __cn_vector_tanh_f32(tanh_span, vec, arg);
+  for (int i = 0; i < tanh_span; ++i)
     arg[i] = tanhf(arg[i]);
-  __bang_bxor(table, reinterpret_cast<int *>(arg), reinterpret_cast<int *>(vec), span);
+  __bang_bxor(table, reinterpret_cast<int *>(arg), reinterpret_cast<int *>(vec), tanh_span);
 }
 
 __mlu_func__ void tanh_derivative(float *x, float *y, float *tmp, int n, const int *table) {
-  __bang_mul_scalar(tmp, x, c, n);
-  __bang_mul(tmp, tmp, x, n);
-  __bang_mul(tmp, tmp, x, n);
-  __bang_add(tmp, tmp, x, n);
-  __bang_mul_scalar(tmp, tmp, k, n);
+  // Chain elementwise FP32 instructions in the scalar evaluation order.
+  using bang::experimental::fusor;
+  fusor<float>(tmp, x, n).mul(c).mul(x).mul(x).add(x).mul(k);
   __cn_vector_tanh_f32(n, y, tmp);
 
   // The endpoint XORs are zero, so clamping leaves out-of-range
@@ -87,27 +86,19 @@ __mlu_func__ void tanh_derivative(float *x, float *y, float *tmp, int n, const i
   auto *bits = reinterpret_cast<int *>(y);
   __bang_srl(idx, reinterpret_cast<int *>(x), 16, n);
   __bang_band_scalar(idx, idx, 0x7fff, n);
-  __bang_sub_scalar(idx, idx, half_bits, n);
+  __bang_sub_scalar(idx, idx, tanh_begin, n);
   __bang_maxeq_scalar(idx, idx, 0, n);
-  __bang_mineq_scalar(idx, idx, span - 1, n);
-  __bang_lut(diff, reinterpret_cast<unsigned *>(idx), table, n, span);
+  __bang_mineq_scalar(idx, idx, tanh_span - 1, n);
+  __bang_lut(diff, reinterpret_cast<unsigned *>(idx), table, n, tanh_span);
   __bang_bxor(bits, bits, diff, n);
 
-  __bang_mul(tmp, y, y, n);
-  __bang_mul_scalar(tmp, tmp, -1.f, n);
-  __bang_add_scalar(tmp, tmp, 1.f, n);
-  __bang_add_scalar(y, y, 1.f, n);
-  __bang_mul_scalar(y, y, 0.5f, n);
-  __bang_mul_scalar(scale, x, 3.f * c, n);
-  __bang_mul(scale, scale, x, n);
-  __bang_add_scalar(scale, scale, 1.f, n);
-  __bang_mul_scalar(x, x, 0.5f, n);
-  __bang_mul(tmp, x, tmp, n);
-  __bang_mul_scalar(tmp, tmp, k, n);
+  fusor<float>(tmp, y, n).mul(y).mul(-1.f).add(1.f);
+  fusor<float>(y, y, n).add(1.f).mul(0.5f);
+  fusor<float>(scale, x, n).mul(3.f * c).mul(x).add(1.f);
   // Saturated finite inputs have zero slope even if scale overflowed.
   __bang_mineq_scalar(scale, scale, 3.402823466e38f, n);
-  __bang_mul(tmp, tmp, scale, n);
-  __bang_add(y, y, tmp, n);
+  fusor<float>(x, x, n).mul(0.5f).mul(tmp).mul(k).mul(scale);
+  __bang_add(y, y, x, n);
 }
 
 __mlu_func__ void load_gelu(float *dst, Bf16 *packed, const Bf16 *src, int live, int n) {
@@ -125,7 +116,7 @@ __mlu_global__ void gelu_backward(const Bf16 *input, const Bf16 *grad, Bf16 *out
   constexpr int tile = gelu_tile;
   __nram__ Bf16 packed[tile], ahead[tile], upstream[tile];
   __nram__ float x[tile], y[tile], tmp[tile];
-  __nram__ int table[span];
+  __nram__ int table[approximate ? tanh_span : 1];
   if constexpr (approximate) prepare_tanh(table);
   Bf16 *current = packed;
   Bf16 *next = ahead;
@@ -224,7 +215,7 @@ void gate(GateOp op, bool bf16, const void *x, const void *g, void *y, int n,
           float beta, float threshold, cnrtQueue_t queue) {
   if (!n) return;
   const cnrtDim3_t grid{16,1,1};
-  // Amortize the per-task tanh table over at least 64K elements.
+  // Amortize construction of the tanh table on larger inputs.
   if (bf16 && ((n >= 4096 && op == GateOp::GeluGrad) ||
                (n >= 65536 && op == GateOp::GeluTanhGrad))) {
     const cnrtDim3_t dense_grid{4, 8, 1};
