@@ -27,6 +27,23 @@ __global__ void tiled_backward(const T *x, const std::int64_t *targets,
   const float m = maxima[row], inv = inverse[row], scale = grad[row * stride];
   const unsigned label = static_cast<unsigned>(target);
   const bool hit = label - start < tile;
+  if constexpr (sizeof(T) == 2) {
+    if (width % 8 == 0 && (reinterpret_cast<std::uintptr_t>(x) & 15) == 0 &&
+        (reinterpret_cast<std::uintptr_t>(out) & 15) == 0) {
+      const unsigned col = start + threadIdx.x * 8;
+      if (col >= width) return;
+      struct alignas(16) Pack { T v[8]; };
+      Pack values;
+      __builtin_memcpy(&values, __builtin_assume_aligned(x + base + col, 16), sizeof(values));
+#pragma unroll
+      for (unsigned k = 0; k < 8; ++k) {
+        const float p = expf(static_cast<float>(values.v[k]) - m) * inv;
+        values.v[k] = static_cast<T>((p - (hit && col + k == label ? 1.f : 0.f)) * scale);
+      }
+      __builtin_memcpy(__builtin_assume_aligned(out + base + col, 16), &values, sizeof(values));
+      return;
+    }
+  }
 #pragma unroll
   for (unsigned j = 0; j < tile; j += threads) {
     const unsigned col = start + threadIdx.x + j;

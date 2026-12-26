@@ -50,7 +50,13 @@ void test(const sdk::Registry &reg, Context ctx, std::size_t width, long stride)
   require(!reg.can_prepare<Op>(absent, args, {}), "null stream");
 
   Stream second;
-  Buffer x2(logits), ids2(raw), m2(maxima), inv2(inverse), g2(grad), out2(initial);
+  auto labels2 = labels;
+  labels2[0] = 2047;
+  std::vector<float> raw2(raw.size()), grad2(grad.size(), 4.f);
+  std::memcpy(raw2.data(), labels2.data(), raw2.size() * sizeof(float));
+  std::vector<float> logits2(count + 2, 1.f), maxima2(rows, 1.f), inverse2(rows, 1.f / (width - 1));
+  for (std::size_t r = 0; r < rows; ++r) logits2[1 + r * width + 1] = -INFINITY;
+  Buffer x2(logits2), ids2(raw2), m2(maxima2), inv2(inverse2), g2(grad2), out2(initial);
   const auto rebound = bind(x2, ids2, m2, inv2, g2, out2, 1);
   check(mcDeviceSynchronize());
   for (int offset : {0, 1}) {
@@ -68,14 +74,16 @@ void test(const sdk::Registry &reg, Context ctx, std::size_t width, long stride)
       const auto row = (j - offset) / width, col = (j - offset) % width;
       if (row >= 5) require(std::isnan(y[j]), "invalid target");
       else {
-        const float ref = (inverse[row] - float(col == std::size_t(labels[row]))) * grad[row * stride];
+        const float prob = offset ? (col == 1 ? 0.f : inverse2[row]) : inverse[row];
+        const auto target = (offset ? labels2 : labels)[row];
+        const float ref = (prob - float(col == std::size_t(target))) * (offset ? grad2 : grad)[row * stride];
         require(!std::memcmp(&ref, &y[j], sizeof(float)), "gradient");
       }
     }
   }
   require(x.matches(logits) && ids.matches(raw) && m.matches(maxima) && inv.matches(inverse) &&
-          g.matches(grad) && x2.matches(logits) && ids2.matches(raw) && m2.matches(maxima) &&
-          inv2.matches(inverse) && g2.matches(grad), "input changed");
+          g.matches(grad) && x2.matches(logits2) && ids2.matches(raw2) && m2.matches(maxima2) &&
+          inv2.matches(inverse2) && g2.matches(grad2), "input changed");
   std::cout << "PASS width=" << width << " stride=" << stride << std::endl;
 }
 } // namespace
@@ -100,6 +108,12 @@ int main() {
   sdk::Registry reg;
   sdk::register_local_providers(reg);
   reg.freeze();
+  Tensor empty(nullptr, {0, 151936}, fp, ctx.device);
+  Tensor vec(nullptr, {0}, fp, ctx.device), ids(nullptr, {0}, DataType::kInt64, ctx.device);
+  const Op::Args zero{empty, ids, vec, vec, vec, empty};
+  launches = 0;
+  reg.prepare<Op>(ctx, zero, {}).run(ctx, zero);
+  require(launches == 0, "empty launch");
   for (auto width : {16383, 16384, 151937})
     for (auto stride : {0, 1, 2}) test(reg, ctx, width, stride);
 }
