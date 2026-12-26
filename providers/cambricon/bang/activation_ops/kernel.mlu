@@ -1,6 +1,8 @@
 #include "kernel.h"
 #include <bang.h>
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
 #include <bang_fusor.h>
+#endif
 #include <stdexcept>
 
 namespace infini::ops::cambricon {
@@ -51,6 +53,7 @@ __mlu_func__ void gelu_derivative(float *x, float *y, float *tmp, int n) {
   __bang_add(y, y, tmp, n);
 }
 
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
 // CNCC uses scalar division but a vector reciprocal in the middle
 // branch of tanhf. Cover every BF16 magnitude in [0.5, 8) once per
 // task. Smaller arguments use the same polynomial, larger ones saturate.
@@ -100,6 +103,7 @@ __mlu_func__ void tanh_derivative(float *x, float *y, float *tmp, int n, const i
   fusor<float>(x, x, n).mul(0.5f).mul(tmp).mul(k).mul(scale);
   __bang_add(y, y, x, n);
 }
+#endif
 
 __mlu_func__ void load_gelu(float *dst, Bf16 *packed, const Bf16 *src, int live, int n) {
   // CNCC selects the fill width from the scalar argument. Clear pairs
@@ -116,8 +120,10 @@ __mlu_global__ void gelu_backward(const Bf16 *input, const Bf16 *grad, Bf16 *out
   constexpr int tile = gelu_tile;
   __nram__ Bf16 packed[tile], ahead[tile], upstream[tile];
   __nram__ float x[tile], y[tile], tmp[tile];
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
   __nram__ int table[approximate ? tanh_span : 1];
   if constexpr (approximate) prepare_tanh(table);
+#endif
   Bf16 *current = packed;
   Bf16 *next = ahead;
   const int stride = taskDim * tile;
@@ -136,9 +142,11 @@ __mlu_global__ void gelu_backward(const Bf16 *input, const Bf16 *grad, Bf16 *out
       __memcpy_async(next, input + following, tile * sizeof(Bf16), GDRAM2NRAM);
     if (live == tile)
       __memcpy_async(upstream, grad + start, tile * sizeof(Bf16), GDRAM2NRAM);
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
     if constexpr (approximate)
       tanh_derivative(x, y, tmp, n, table);
     else
+#endif
       gelu_derivative(x, y, tmp, n);
     if (live == tile) {
       __sync_io();
@@ -216,15 +224,20 @@ void gate(GateOp op, bool bf16, const void *x, const void *g, void *y, int n,
   if (!n) return;
   const cnrtDim3_t grid{16,1,1};
   // Amortize construction of the tanh table on larger inputs.
-  if (bf16 && ((n >= 4096 && op == GateOp::GeluGrad) ||
-               (n >= 65536 && op == GateOp::GeluTanhGrad))) {
+  bool dense = n >= 4096 && op == GateOp::GeluGrad;
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
+  dense = dense || (n >= 65536 && op == GateOp::GeluTanhGrad);
+#endif
+  if (bf16 && dense) {
     const cnrtDim3_t dense_grid{4, 8, 1};
     auto *input = static_cast<const Bf16 *>(x);
     auto *grad = static_cast<const Bf16 *>(g);
     auto *out = static_cast<Bf16 *>(y);
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
     if (op == GateOp::GeluTanhGrad)
       gelu_backward<true><<<dense_grid, cnrtFuncTypeUnion1, queue>>>(input, grad, out, n);
     else
+#endif
       gelu_backward<false><<<dense_grid, cnrtFuncTypeUnion1, queue>>>(input, grad, out, n);
   } else if (bf16)
     gate_kernel<Word><<<grid,cnrtFuncTypeBlock,queue>>>(op, static_cast<const Word *>(x),
