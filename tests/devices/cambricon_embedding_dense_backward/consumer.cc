@@ -40,7 +40,7 @@ void exercise(Context ctx, cnrtQueue_t other, std::size_t count, int padding,
   auto no_queue = ctx;
   no_queue.stream = nullptr;
   require(!registry.can_prepare<Op>(no_queue, args(0), attrs), "missing queue");
-  const Tensor transposed(grad.data, {count, width}, bf16, device, {1, count});
+  const Tensor transposed(grad.data, {count, width}, bf16, device, {1, static_cast<std::int64_t>(count)});
   require(!registry.can_prepare<Op>(ctx, {transposed, args(0).indices, args(0).grad_weight}, attrs),
           "strided gradient");
   constexpr auto opt = "INFINIOPS_EXPERIMENTAL_BF16_EMBEDDING";
