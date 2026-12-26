@@ -27,7 +27,7 @@
 
 | 序 | 热点 | 九齿 provider 现状 | 本 PR / 后续 |
 |---|---|---|---|
-| 1 | SwiGLU `silu_and_mul`（每层，路由+共享专家） | 缺 | 本 PR 交付 `silu`（元素级）+ **融合版 `silu_and_mul` 九齿 kernel（`src/ninetoothed/ops/silu_and_mul/`）**：输入 `[..., 2H]` → 输出 `[..., H]`，wrapper 切 gate/up 双视图（`fused_qk_rms_norm` 同款指针偏移），9 配置 SSA 降级全过 + C++ dispatcher 签名核对 + N0 99/99 |
+| 1 | SwiGLU `silu_and_mul`（每层 1 次，**共享专家**；路由专家的激活在 `MoeFusedDense` 内部，不在 `SiluAndMul` 覆盖内——InfiniLM `qwen3_next_sparse_moe_block.cpp` `Qwen3NextSharedExpert::forward` 实读） | 缺 | 本 PR 交付 `silu`（元素级）+ **融合版 `silu_and_mul` 九齿 kernel（`src/ninetoothed/ops/silu_and_mul/`）**：输入 `[..., 2H]` → 输出 `[..., H]`，wrapper 切 gate/up 双视图（`fused_qk_rms_norm` 同款指针偏移），9 配置 SSA 降级全过 + C++ dispatcher 签名核对 + N0 99/99 |
 | 2 | `qk_norm`（全注意力层） | 现成 `fused_qk_norm` / `fused_qk_rms_norm` | 直接纳入基准对比 |
 | 3 | DeltaNet chunked scan / MoE group GEMM | 缺（大工程） | P2，依赖 P1 产出的生成链经验 |
 
