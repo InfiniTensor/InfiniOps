@@ -55,29 +55,32 @@ bool aligned_pair(const Contract::Args &args) {
           reinterpret_cast<std::uintptr_t>(args.out.data())) % sizeof(uint4) == 0;
 }
 
-// A token contains 16 independent 64-element heads. Enumerate in token
+// The head count and vector width are powers of two. Enumerate in token
 // order so both the quotient and remainder use power-of-two divisors.
 // Strides are passed by value in storage units, never via plan-owned memory.
+template <unsigned Heads, unsigned Width>
 __global__ void copy_heads(uint4 *__restrict__ dst, const uint4 *__restrict__ src,
                            std::size_t sh, std::size_t st, std::size_t dh, std::size_t dt,
                            unsigned count) {
-  constexpr unsigned width = 64 * sizeof(std::uint16_t) / sizeof(uint4);
+  constexpr unsigned width = Width * sizeof(std::uint16_t) / sizeof(uint4);
   const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= count) return;
-  const unsigned token = i / (16 * width);
-  const unsigned head = i / width % 16;
+  const unsigned token = i / (Heads * width);
+  const unsigned head = i / width % Heads;
   const unsigned lane = i % width;
   dst[token * dt + head * dh + lane] = src[token * st + head * sh + lane];
 }
 
+template <unsigned Heads, unsigned Width>
 void launch_heads(Runtime::Stream stream, const Contract::Args &args,
-                  const movement::InlineCopyLayout &l) {
+                  const movement::InlineCopyLayout &l, bool token_first) {
   constexpr unsigned pack = sizeof(uint4) / sizeof(std::uint16_t);
   const auto n = l.count / pack;
-  copy_heads<<<(n - 1) / block_size + 1, block_size, 0, stream>>>(
+  const unsigned h = token_first ? 1 : 0, t = 1 - h;
+  copy_heads<Heads, Width><<<(n - 1) / block_size + 1, block_size, 0, stream>>>(
       static_cast<uint4 *>(const_cast<void *>(args.out.data())),
       static_cast<const uint4 *>(args.input.data()),
-      l.src[0] / pack, l.src[1] / pack, l.dst[0] / pack, l.dst[1] / pack, n);
+      l.src[h] / pack, l.src[t] / pack, l.dst[h] / pack, l.dst[t] / pack, n);
 }
 
 // After singleton removal, qualify only non-broadcast token-major or
@@ -93,12 +96,35 @@ bool head_layout(const Contract::Args &args, const movement::InlineCopyLayout &l
   return valid(l.src) && valid(l.dst);
 }
 
+// After removing singleton axes, a dense [T,H,D] output can use the
+// same vector copy as [H,T,D] with the two outer stride roles exchanged.
+bool try_token_first(Runtime::Stream stream, const Contract::Args &args,
+                     const movement::InlineCopyLayout &l) {
+  if (l.rank != 3 || args.input.dtype() != DataType::kBFloat16 || l.shape[0] < 512)
+    return false;
+  const unsigned heads = l.shape[1], width = l.shape[2];
+  if (l.src[2] != 1 || l.dst[2] != 1 || l.src[0] != width ||
+      l.src[1] != l.shape[0] * width || l.dst[0] != heads * width ||
+      l.dst[1] != width || !aligned_pair(args))
+    return false;
+  if (heads == 16 && width == 64)
+    launch_heads<16, 64>(stream, args, l, true);
+  else if (heads == 16 && width == 128)
+    launch_heads<16, 128>(stream, args, l, true);
+  else if (heads == 32 && width == 128)
+    launch_heads<32, 128>(stream, args, l, true);
+  else
+    return false;
+  return true;
+}
+
 void submit_inline(const Context &context, const Contract::Args &args,
                    const cuda_style::inline_copy::Layout &layout) {
   const auto stream = static_cast<Runtime::Stream>(context.stream);
   if (metax::head_slice::try_copy(args, stream)) return;
+  if (try_token_first(stream, args, layout)) return;
   if (head_layout(args, layout) && aligned_pair(args))
-    launch_heads(stream, args, layout);
+    launch_heads<16, 64>(stream, args, layout, false);
   else if (args.input.element_size() == 8)
     cuda_style::inline_copy::launch<std::uint64_t>(layout, stream, args.input, args.out);
   else if (args.input.element_size() == 4)
