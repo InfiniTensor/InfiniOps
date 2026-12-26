@@ -45,9 +45,21 @@ struct Storage {
   float *ptr() const { return static_cast<float *>(data.get()); }
 };
 
-float score(unsigned r, unsigned c, bool special) {
+float score(unsigned r, unsigned c, unsigned special) {
+  // Rotate row types within each 16-row tile so every lane sees masked
+  // and unmasked inputs. Case 2 forces every first-word test to fall back.
+  const unsigned lane = r + r / 16;
+  if (special == 2) {
+    if (c != width - 1) return -INFINITY;
+    switch (lane % 4) {
+    case 0: return -INFINITY;
+    case 1: return -FLT_MAX;
+    case 2: return __builtin_bit_cast(float, 0xff800001U);
+    default: return INFINITY;
+    }
+  }
   if (special) {
-    switch (r % 16) {
+    switch (lane % 16) {
     case 0: return -INFINITY;
     case 1: return c == 0 ? NAN : -INFINITY;
     case 2: return c == width - 1 ? INFINITY : -INFINITY;
@@ -80,7 +92,7 @@ void read(void *dst, const void *src, std::size_t bytes) {
   require(aclrtMemcpy(dst, bytes, src, bytes, ACL_MEMCPY_DEVICE_TO_HOST) == ACL_SUCCESS, "download");
 }
 
-void verify(float *x, const std::array<float *, Arms> &out, bool special) {
+void verify(float *x, const std::array<float *, Arms> &out, unsigned special) {
   std::array<std::vector<float>, Arms + 1> host;
   for (auto &h : host) h.resize(batch * width);
   unsigned empty_rows = 0, nan_rows = 0, bad = 0, input_bad = 0;
@@ -164,7 +176,7 @@ void check_stream_context(Device device) {
   require(own_a && own_b && !foreign_a && !foreign_b && admits(a), "wrong stream context admitted");
 }
 
-void exercise(Device device, bool special) {
+void exercise(Device device, unsigned special) {
   Stream first, second;
   Context c(device), other(device);
   c.stream = first.value;
@@ -212,6 +224,11 @@ void exercise(Device device, bool special) {
   auto secondary = reg.prepare<Safe>(other, a, attrs);
   secondary.run(other, a);
   check(rt::StreamSynchronize(second.value), "secondary stream");
+  // Start with a real submission on the original pointers. Poison the
+  // second plan's output before rebinding this plan to the measured inputs.
+  plan.run(c, {flat(out[Raw]), flat(out[MaxDim])});
+  check(rt::StreamSynchronize(first.value), "first binding");
+  require(aclrtMemset(out[Candidate], bytes, 0x5a, bytes) == ACL_SUCCESS, "poison output");
   std::cout << "REJECT stream axis alias shape dtype layout rebind OK" << std::endl;
 
   // Historical composite: clamp + isinf, fold the two halves twelve times,
@@ -315,8 +332,7 @@ int main(int argc, char **argv) {
             aclrtGetPhyDevIdByUserDevId(0, &id) == ACL_SUCCESS && id == std::stoi(argv[1]), "device map");
     std::cout << "VISIBLE " << count << " logical=0 physical=" << id << std::endl;
     check_stream_context(device);
-    exercise(device, false);
-    exercise(device, true);
+    for (unsigned i = 0; i < 3; ++i) exercise(device, i);
   } catch (const std::exception &e) {
     std::cerr << e.what() << std::endl;
     return 1;
