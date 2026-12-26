@@ -6,6 +6,8 @@
 #include <limits>
 #include <cstdint>
 
+extern "C" int hipStreamGetDevice(void *, int *);
+
 namespace {
 using namespace infini::ops;
 using Contract = contracts::MaskedFillScalar;
@@ -42,11 +44,51 @@ void launch(const Context &ctx, const Contract::Args &a, const Contract::Attrs &
       static_cast<float>(attrs.value));
 }
 
+// One block tests one mask entry. A false row is already the desired
+// output only when the live binding is the exact input view.
+__global__ void masked_fill_rows_inplace(const bool *mask, float4 *out,
+                                         std::size_t rows, unsigned packs, float value) {
+  const auto fill = make_float4(value, value, value, value);
+  for (std::size_t row = blockIdx.x; row < rows; row += gridDim.x) {
+    if (!mask[row]) continue;
+    for (unsigned col = threadIdx.x; col < packs; col += blockDim.x)
+      out[row * packs + col] = fill;
+  }
+}
+
+bool use_inplace_rows(const Contract::Args &a) {
+  // The contract validates exact aliases (including strides) and the
+  // provider requires dense tensors. Addresses may change on every run.
+  if (a.input.data() != a.out.data() || a.out.dtype() != DataType::kFloat32 ||
+      a.out.ndim() != 2 || a.mask.ndim() != 2 ||
+      a.mask.size(0) != a.out.size(0) || a.mask.size(1) != 1)
+    return false;
+  const auto width = a.out.size(1);
+  return a.out.size(0) >= 256 && width >= 256 && width <= 8192 && width % 4 == 0 &&
+         reinterpret_cast<std::uintptr_t>(a.out.data()) % 16 == 0;
+}
+
 class Plan final : public sdk::Implementation<Contract> {
 public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
     const auto n = a.out.numel();
     if (!n) return;
+    if (use_inplace_rows(a)) {
+      const auto rows = a.out.size(0);
+      const auto grid = unsigned(std::min<std::size_t>(rows, 65535));
+      masked_fill_rows_inplace<<<grid, 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
+          static_cast<const bool *>(a.mask.data()), static_cast<float4 *>(const_cast<void *>(a.out.data())),
+          rows, static_cast<unsigned>(a.out.size(1) / 4), static_cast<float>(attrs.value));
+    } else {
+      launch_broadcast(ctx, a, attrs, n);
+    }
+    const auto status = cudaPeekAtLastError();
+    if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+  }
+
+private:
+  static void launch_broadcast(const Context &ctx, const Contract::Args &a,
+                               const Contract::Attrs &attrs, std::size_t n) {
     Geometry geometry{{1, 1, 1, 1}, {0, 0, 0, 0}};
     const auto rank = a.out.ndim();
     const auto mask_pad = rank - a.mask.ndim();
@@ -60,8 +102,6 @@ public:
     if (a.input.dtype() == DataType::kFloat32) launch<float>(ctx, a, attrs, geometry, grid);
     else if (a.input.dtype() == DataType::kFloat16) launch<__half>(ctx, a, attrs, geometry, grid);
     else launch<__nv_bfloat16>(ctx, a, attrs, geometry, grid);
-    const auto status = cudaPeekAtLastError();
-    if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
   }
 };
 
@@ -83,7 +123,9 @@ void hygon_dtk_masked_fill_scalar::publish(sdk::Registry &registry) {
           a.out.numel() > std::numeric_limits<std::ptrdiff_t>::max() / a.out.element_size() ||
           cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index())
         return Support::No("Hygon MaskedFill requires contiguous matching input/output, contiguous mask, rank <= 4 and active device");
-      if (!ctx.stream) return Support::No("Hygon MaskedFill requires a non-null stream");
+      int owner = -1;
+      if (!ctx.stream || hipStreamGetDevice(ctx.stream, &owner) != 0 || owner != current)
+        return Support::No("Hygon MaskedFill requires a stream on the active device");
       const auto in = reinterpret_cast<std::uintptr_t>(a.input.data());
       const auto out = reinterpret_cast<std::uintptr_t>(a.out.data());
       const auto bytes = a.out.numel() * a.out.element_size();
