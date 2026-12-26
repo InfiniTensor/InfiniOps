@@ -1,5 +1,6 @@
 #include "kernel.h"
 #include <bang.h>
+#include <cstdint>
 #include <stdexcept>
 namespace infini::ops::cambricon {
 namespace {
@@ -92,6 +93,76 @@ __mlu_global__ void select_groups(const unsigned *x, const unsigned *y,
     slot = size - slot;
   }
   if (previous) __memcpy(previous, data + (size - slot), size * sizeof(unsigned), NRAM2GDRAM);
+}
+
+// A strip consists of complete rows. Read only each view's logical bytes,
+// even when the two inputs overlap or have different pitches.
+constexpr int strip_capacity = 32768;
+
+int and_height(const LineLayout &l, const void *a, const void *b, const void *out) {
+  const int row = l.rank - 2;
+  if (row < 0 || l.rows < 1024 || l.width > block) return 0;
+  // Keep the original vector path for misaligned full-vector views.
+  // Other widths use byte DMA and round up only inside NRAM.
+  const int align = l.width % 128 == 0 ? 8 : 1;
+  if (reinterpret_cast<std::uintptr_t>(a) % align ||
+      reinterpret_cast<std::uintptr_t>(b) % align ||
+      reinterpret_cast<std::uintptr_t>(out) % align) return 0;
+  for (int k = 0; k < 2; ++k) {
+    // Singleton axes are recorded with stride zero, including width one.
+    const int pitch = l.steps[k][row];
+    if ((l.width > 1 && l.steps[k][row + 1] != 1) ||
+        pitch < l.width || pitch % align) return 0;
+    long long stride = pitch;
+    for (int d = row; d >= 0; --d) {
+      if (l.shape[d] > 1 && l.steps[k][d] != stride) return 0;
+      stride *= l.shape[d];
+    }
+  }
+  // Keep at least one strip per task. Non-power-of-two divisors avoid
+  // very short transfers on odd sequence lengths without a partial strip.
+  int limit = strip_capacity / l.width;
+  if (limit > l.rows / 32) limit = l.rows / 32;
+  if (limit > 256) limit = 256;
+  for (int height = limit; height >= 4; --height)
+    if (l.rows % height == 0) return height;
+  return 0;
+}
+
+__mlu_global__ void and_strips(const Byte *x, const Byte *y, Byte *out,
+                               int px, int py, int width, int height, int strips) {
+  if (__is_mpu() || taskId >= strips) return;
+  __nram__ Byte a[2 * strip_capacity], b[2 * strip_capacity];
+  __nram__ Byte result[2 * strip_capacity], left[strip_capacity], right[strip_capacity];
+  const int n = width * height;
+  const int padded = (n + 127) / 128 * 128;
+  if (padded != n) {
+    // Full rows overwrite the prefix on every transfer. Clear only the
+    // last vector of each slot, once, so no padding is read uninitialized.
+    for (int end = padded; end <= 2 * padded; end += padded) {
+      __bang_write_value(a + end - 128, 128, static_cast<Byte>(0));
+      __bang_write_value(b + end - 128, 128, static_cast<Byte>(0));
+    }
+  }
+  int slot = 0;
+  __memcpy(a, x + taskId * height * px, width, GDRAM2NRAM, width, px, height - 1);
+  __memcpy(b, y + taskId * height * py, width, GDRAM2NRAM, width, py, height - 1);
+  for (int i = taskId; i < strips; i += taskDim) {
+    const int next = padded - slot;
+    if (i + taskDim < strips) {
+      const int row = (i + taskDim) * height;
+      __memcpy_async(a + next, x + row * px, width, GDRAM2NRAM, width, px, height - 1);
+      __memcpy_async(b + next, y + row * py, width, GDRAM2NRAM, width, py, height - 1);
+    }
+    __bang_gt_scalar(left, a + slot, static_cast<Byte>(0), padded);
+    __bang_gt_scalar(right, b + slot, static_cast<Byte>(0), padded);
+    __bang_band(result + slot, left, right, padded);
+    // Finish the next inputs and the previous store before swapping slots.
+    __sync();
+    __memcpy_async(out + i * n, result + slot, n, NRAM2GDRAM);
+    slot = next;
+  }
+  __sync();
 }
 
 // One broadcast word for true, contiguous rows for false. Each task caches
@@ -213,7 +284,13 @@ void predicates(Predicate op, const void *a, const void *b, const void *m, void 
   const cnrtDim3_t wide{4, 16, 1};
   const int lane = layout.rank - 1;
   const bool large = layout.width >= 128 && layout.rows >= 32;
-  if (large && op == Predicate::Where && layout.bytes == 4 && !layout.steps[2][lane]) {
+  const int height = op == Predicate::LogicalAnd ? and_height(layout, a, b, o) : 0;
+  if (height) {
+    const cnrtDim3_t cores{32, 1, 1};
+    and_strips<<<cores,cnrtFuncTypeBlock,queue>>>(static_cast<const Byte *>(a),
+        static_cast<const Byte *>(b), static_cast<Byte *>(o), layout.steps[0][lane - 1],
+        layout.steps[1][lane - 1], layout.width, height, layout.rows / height);
+  } else if (large && op == Predicate::Where && layout.bytes == 4 && !layout.steps[2][lane]) {
     if (scalar_rows(layout)) {
       const cnrtDim3_t tasks{workers, 1, 1};
       select_scalar_rows<<<tasks,cnrtFuncTypeBlock,queue>>>(static_cast<const unsigned *>(a),

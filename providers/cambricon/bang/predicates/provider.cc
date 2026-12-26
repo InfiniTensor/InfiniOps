@@ -21,6 +21,8 @@ template <class C> bool layout(const typename C::Args &a, LineLayout &m) {
   // for wide inputs and leave headroom for the task loop even for bool.
   // Broadcast and strided operand spans are checked independently below.
   const std::size_t max_elements = INT_MAX / (a.input.element_size() > 4 ? 8 : 4);
+  if constexpr (std::is_same_v<C, BoolAnd>)
+    if (!a.out.numel()) return a.out.ndim() <= LineLayout::max_rank;
   if (a.out.ndim() > LineLayout::max_rank || !a.out.IsContiguous() ||
       a.out.numel() > max_elements || !a.out.numel()) return false;
   if (!a.out.ndim()) {
@@ -66,6 +68,8 @@ public:
   }
   bool capture_safe() const override { return false; }
   void execute(const Context &ctx, const typename C::Args &a, const typename C::Attrs &) override {
+    if constexpr (std::is_same_v<C, BoolAnd>)
+      if (!layout_.rows) return;
     constexpr auto op = choose<C> ? Predicate::Where :
         (std::is_same_v<C,BoolAnd> ? Predicate::LogicalAnd : Predicate::LessEqual);
     const void *mask = nullptr;
