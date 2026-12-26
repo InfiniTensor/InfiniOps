@@ -105,6 +105,51 @@ struct Case {
   }
 };
 
+// Exercise all three nonzero gradients with two equally frequent scores.
+// Channel 71 is in the partial MMAC fragment. The independent closed form
+// uses the saved BF16 output in the VJP, as required by the contract.
+Word round_bf16(float f) {
+  std::uint32_t bits;
+  std::memcpy(&bits, &f, sizeof(bits));
+  return Word((bits + 0x7fff + ((bits >> 16) & 1)) >> 16);
+}
+
+void two_scores(Context ctx) {
+  constexpr int n = 512, h = 4;
+  constexpr double scale = .125;
+  Case c(ctx.device, n, h, false);
+  for (int i = 0; i < n*h; ++i) {
+    const auto j = i * width;
+    c.q[j] = c.grad[j] = c.v[j] = 0;
+    c.q[j+71] = c.grad[j+71] = one;
+    c.k[j+71] = c.v[j+71] = i/h < n/2 ? one : 0xbf80;
+  }
+  auto f = functional::prepare_flash_attn_varlen_func_args(ctx, c.forward(true), {n,n,scale});
+  auto b = functional::prepare_flash_attn_varlen_backward_args(ctx, c.backward(), {n,n,scale});
+  auto stream = static_cast<cudaStream_t>(ctx.stream);
+  c.send(stream);
+  f.run(ctx, c.forward(true));
+  b.run(ctx, c.backward());
+  checked(cudaStreamSynchronize(stream));
+  auto y = c.out.read(), x = c.dq.read(), k = c.dk.read(), v = c.dv.read(), z = c.lse.read();
+  const double m = std::tanh(scale);
+  const Word saved = round_bf16(m);
+  std::uint32_t bits = std::uint32_t(saved) << 16;
+  float o;
+  std::memcpy(&o, &bits, sizeof(o));
+  for (int i = 0; i < n*h; ++i) {
+    const auto j = pad + i * width + 71;
+    const int sign = i/h < n/2 ? 1 : -1;
+    float logsum;
+    std::memcpy(&logsum, z.data()+pad+2*i, sizeof(logsum));
+    require(std::abs(logsum-std::log(n*std::cosh(scale))) < 1e-6, "two-score LSE");
+    require(y[j] == saved, "two-score output");
+    require(x[j] == round_bf16(scale*(1-m*o)), "two-score dQ");
+    require(k[j] == round_bf16(scale*(1+sign*m)*(sign-o)), "two-score dK");
+    require(v[j] == round_bf16(1+sign*m), "two-score dV");
+  }
+}
+
 void reject_wrong_owner(const Context &owner) {
   // Change only the declared device. Never activate or allocate on a
   // second card. Real stream ownership must be checked on both routes.
@@ -211,6 +256,7 @@ int main(int argc, char **argv) {
     first.stream = a.handle;
     next.stream = b.handle;
     reject_wrong_owner(first);
+    two_scores(first);
     test(first, next, 257, 3);
     test(first, next, 4096, 16);
     std::cout << "HYGON_TILED_D72_PASS\n";
