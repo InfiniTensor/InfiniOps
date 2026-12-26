@@ -1,0 +1,324 @@
+#include <infini/ops/contracts/gemm.h>
+#include <infini/ops/local_providers.h>
+
+#include "../metax_device_fixture.h"
+
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <type_traits>
+
+// Test-only linker wrapper. Make the runtime reject exactly one launch,
+// leaving the provider and its last-error check unchanged.
+namespace {
+thread_local bool fail_launch = false;
+thread_local mcError_t launch_status = mcSuccess;
+}
+extern "C" mcError_t __real_mcLaunchKernel(const void *, dim3, dim3, void **,
+                                           std::size_t, mcStream_t);
+extern "C" mcError_t __wrap_mcLaunchKernel(const void *fn, dim3 grid, dim3 block,
+                                           void **args, std::size_t shared, mcStream_t stream) {
+  if (!fail_launch) return __real_mcLaunchKernel(fn, grid, block, args, shared, stream);
+  fail_launch = false;
+  launch_status = __real_mcLaunchKernel(fn, grid, dim3(0), args, shared, stream);
+  return launch_status;
+}
+
+namespace {
+using namespace infini::ops;
+using namespace infini::ops::verification::metax_fixture;
+using Gemm = contracts::Gemm;
+using Bits = std::uint16_t;
+constexpr auto bf16 = DataType::kBFloat16;
+const Policy blas{std::string("pilot.metax.gemm.0:") + Gemm::hash};
+
+Bits encode(float x) {
+  std::uint32_t bits;
+  std::memcpy(&bits, &x, sizeof(bits));
+  return Bits((bits + 0x7fff + ((bits >> 16) & 1)) >> 16);
+}
+
+float decode(Bits x) {
+  const auto bits = std::uint32_t(x) << 16;
+  float value;
+  std::memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+struct Storage {
+  std::vector<Bits> host;
+  std::unique_ptr<void, decltype(&mcFree)> device{nullptr, mcFree};
+  explicit Storage(std::size_t count) : host(count + 16, 0x7fc1) {
+    void *ptr = nullptr;
+    check(mcMalloc(&ptr, host.size() * sizeof(Bits)));
+    device.reset(ptr);
+  }
+  void upload() const {
+    check(mcMemcpy(device.get(), host.data(), host.size() * sizeof(Bits), mcMemcpyHostToDevice));
+  }
+  void verify(bool nan_payload = false) const {
+    std::vector<Bits> got(host.size());
+    check(mcMemcpy(got.data(), device.get(), got.size() * sizeof(Bits), mcMemcpyDeviceToHost));
+    for (std::size_t i = 0; i < got.size(); ++i) {
+      if (nan_payload && std::isnan(decode(got[i])) && std::isnan(decode(host[i])))
+        continue;
+      if (got[i] != host[i] && !(decode(got[i]) == 0 && decode(host[i]) == 0))
+        throw std::runtime_error("BF16 mismatch at " + std::to_string(i) + " got " +
+                                 std::to_string(decode(got[i])) + " expected " +
+                                 std::to_string(decode(host[i])));
+    }
+  }
+};
+
+// Logical strides are independent of whether the transpose is expressed by
+// metadata or by a GEMM attribute. Include guards on both ends of every view.
+struct Matrix {
+  Storage data;
+  std::size_t rows, cols, offset;
+  Tensor::Stride rs, cs;
+  Matrix(std::size_t m, std::size_t n, bool column, std::size_t start, int padding = 0)
+      : data(m * n + padding * (column ? n : m)), rows(m), cols(n), offset(start),
+        rs(column ? 1 : n + padding), cs(column ? m + padding : 1) {}
+  Bits &at(std::size_t i, std::size_t j) { return data.host[offset + i * rs + j * cs]; }
+  Tensor view(Device d, bool transpose = false) const {
+    auto *ptr = static_cast<Bits *>(data.device.get()) + offset;
+    if (transpose) return Tensor(ptr, {cols, rows}, bf16, d, {cs, rs});
+    return Tensor(ptr, {rows, cols}, bf16, d, {rs, cs});
+  }
+  void fill(unsigned seed) {
+    for (std::size_t i = 0; i < rows; ++i)
+      for (std::size_t j = 0; j < cols; ++j) {
+        seed = seed * 1664525u + 1013904223u;
+        at(i, j) = encode(float(int(seed >> 29) - 4) / 4);
+      }
+  }
+};
+
+// A pure address change must not alter the order of FP32 additions. The
+// nonzero entries are exactly representable, including the expected sums.
+void check_rebind(const sdk::Registry &registry, const Context &ctx, std::size_t width,
+                  bool column) {
+  Matrix a(3, width, false, 8), a2(3, width, false, 1);
+  Matrix b(width, 8, column, 8), b2(width, 8, column, 1);
+  const float large = 0x1p127f;
+  for (std::size_t k = 0; k < width; ++k) {
+    const float sign = k == 0 ? 1.f : k == 1 ? -1.f : 0.f;
+    a.at(0, k) = a2.at(0, k) = encode(k == 2 ? 1.f : sign * 0x1p25f);
+    a.at(1, k) = a2.at(1, k) = encode(k == 2 ? large : sign * large);
+    // The third row forces overflow within one lane even for grouped loads.
+    a.at(2, k) = a2.at(2, k) = encode(k == 512 ? large : sign * large);
+    for (int j = 0; j < 8; ++j) b.at(k, j) = b2.at(k, j) = encode(1.f);
+  }
+  for (auto *matrix : {&a, &a2, &b, &b2}) matrix->data.upload();
+  Matrix y(3, 8, false, 8);
+  Gemm::Attrs attrs;
+  attrs.allow_reduced_precision_reduction = true;
+  auto plan = registry.prepare<Gemm>(ctx, {a.view(ctx.device), b.view(ctx.device), y.view(ctx.device)}, attrs);
+  require(plan.provider_id() == "metax_maca.metax.linear_algebra.gemm.strided", "wrong provider");
+  for (int mask : {0, 2, 1, 3, 0}) {
+    y.data.upload();
+    plan.call(ctx, {(mask & 1 ? a2 : a).view(ctx.device), (mask & 2 ? b2 : b).view(ctx.device),
+                    y.view(ctx.device)});
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    Bits got[24];
+    check(mcMemcpy(got, static_cast<Bits *>(y.data.device.get()) + y.offset, sizeof(got),
+                   mcMemcpyDeviceToHost));
+    std::cout << "rebind width=" << width << " column=" << column << " offset_mask=" << mask
+              << " cancellation=" << decode(got[0]) << " overflow=" << decode(got[8]) << std::endl;
+    for (int j = 0; j < 8; ++j)
+      require(got[j] == encode(1.f) && got[8 + j] == encode(large) &&
+              got[16 + j] == encode(large), "rebind reduction changed");
+  }
+}
+
+void check_failures(const sdk::Registry &registry, const Context &ctx) {
+  Matrix a(1, 17408, false, 8), b(17408, 8, false, 8), y(1, 8, false, 8);
+  for (int k = 0; k < 17408; ++k) {
+    a.at(0, k) = encode(k == 0 ? 1.f : 0.f);
+    for (int j = 0; j < 8; ++j) b.at(k, j) = encode(float(j));
+  }
+  for (auto *matrix : {&a, &b, &y}) matrix->data.upload();
+  Gemm::Attrs attrs;
+  attrs.allow_reduced_precision_reduction = true;
+  const Gemm::Args args{a.view(ctx.device), b.view(ctx.device), y.view(ctx.device)};
+  auto plan = registry.prepare<Gemm>(ctx, args, attrs);
+  {
+    mcCtx_t primary{}, alternate{};
+    check(mcCtxGetCurrent(&primary));
+    check(mcCtxCreate(&alternate, 0, ctx.device.index()));
+    const auto cleanup = [primary](auto c) {
+      mcCtxDestroy(c);
+      mcCtxSetCurrent(primary);
+    };
+    const std::unique_ptr<std::remove_pointer_t<mcCtx_t>, decltype(cleanup)> owner(alternate, cleanup);
+    Stream other;
+    check(mcCtxSetCurrent(primary));
+    auto foreign = ctx;
+    foreign.stream = other.value;
+    require(!registry.can_prepare<Gemm>(foreign, args, attrs), "foreign stream prepared");
+    require(!plan.run_if_supported(foreign, args, attrs), "foreign stream rebound");
+    bool rejected = false;
+    try {
+      plan.call(foreign, args);
+    } catch (const std::invalid_argument &) {
+      rejected = true;
+    }
+    require(rejected, "foreign stream submission not rejected");
+    check(mcCtxSetCurrent(alternate));
+    // Both the active context and its stream changed together. A stream
+    // ownership check alone does not identify the preparing context.
+    for (int use_default : {0, 1}) {
+      foreign.stream = use_default ? nullptr : other.value;
+      rejected = false;
+      try {
+        plan.validate_execution(foreign, args);
+      } catch (const std::invalid_argument &) {
+        rejected = true;
+      }
+      require(rejected, "plan accepted another context on the same device");
+    }
+  }
+  y.data.verify();
+  std::cout << "PASS foreign context rejected at prepare and rebind" << std::endl;
+
+  check(mcGetLastError());
+  fail_launch = true;
+  bool threw = false;
+  try {
+    plan.run_if_supported(ctx, args, attrs);
+  } catch (const std::runtime_error &error) {
+    threw = true;
+    std::cout << "launch exception: " << error.what() << std::endl;
+  }
+  const auto last = mcGetLastError();
+  std::cout << "launch status=" << launch_status << " last=" << last << std::endl;
+  require(!fail_launch && launch_status != mcSuccess && threw, "launch failure not propagated");
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  y.data.verify();
+  auto default_stream = ctx;
+  default_stream.stream = nullptr;
+  require(plan.run_if_supported(default_stream, args, attrs), "default stream retry failed");
+  check(mcStreamSynchronize(nullptr));
+  for (int j = 0; j < 8; ++j) y.at(0, j) = encode(float(j));
+  y.data.verify();
+  std::cout << "PASS failed launch, untouched output and default stream recovery" << std::endl;
+}
+
+enum class Mode { DX, BT, BView, Padded, Extreme };
+
+void exercise(const sdk::Registry &registry, Context ctx, std::size_t t, std::size_t width,
+              Mode mode) {
+  const bool right = mode == Mode::BT || mode == Mode::BView;
+  const auto m = t, n = std::size_t{8}, k = width;
+  const int pad = mode == Mode::Padded ? 3 : 0;
+  Gemm::Attrs attrs;
+  attrs.allow_reduced_precision_reduction = true;
+  attrs.trans_a = 0;
+  attrs.trans_b = mode == Mode::BT;
+  if (right) attrs.alpha = -0.5f;
+  const auto offset = mode == Mode::BT ? 8 : 1;
+  Matrix a(m, k, false, offset, pad), b(k, n, right, offset, pad), y(m, n, false, offset, pad);
+  Matrix first_a(m, k, false, 8, pad), first_b(k, n, right, 8, pad), first_y(m, n, false, 8, pad);
+  a.fill(17);
+  b.fill(53);
+  // Sparse first call has an exact independent result. Both allocations
+  // stay live while the plan is rebound to a second stream and address set.
+  first_b.fill(71);
+  for (std::size_t i = 0; i < m; ++i)
+    for (std::size_t p = 0; p < k; ++p)
+      first_a.at(i, p) = encode(p == i % k ? 1.f : 0.f);
+  if (t > 120)
+    for (std::size_t i = 0; i < m; ++i)
+      for (std::size_t p = 0; p < k; ++p)
+        a.at(i, p) = encode(p == 0 ? 1.f : 0.f);
+  if (mode == Mode::Extreme) {
+    a.at(0, 0) = 0x7f7f; // maximum finite BF16
+    b.at(0, 0) = encode(0.5f);
+    a.at(1, 0) = 0xff80;
+    a.at(2, 0) = 0x7fc1;
+  }
+  for (auto *matrix : {&a, &b, &y, &first_a, &first_b, &first_y}) matrix->data.upload();
+  const Gemm::Args first{first_a.view(ctx.device, *attrs.trans_a),
+                         first_b.view(ctx.device, *attrs.trans_b), first_y.view(ctx.device)};
+  const Gemm::Args rebound{a.view(ctx.device, *attrs.trans_a),
+                           b.view(ctx.device, *attrs.trans_b), y.view(ctx.device)};
+  if (t > 120) {
+    require(!registry.can_prepare<Gemm>(ctx, first, attrs), "unexpected scope expansion");
+    attrs.allow_reduced_precision_reduction = false;
+  }
+  auto plan = registry.prepare<Gemm>(ctx, first, attrs);
+  const auto expected = t > 120 ? blas.provider_id : "metax_maca.metax.linear_algebra.gemm.strided";
+  require(plan.provider_id() == expected && !plan.workspace_size_in_bytes(),
+          "narrow projection missed expected zero-workspace plan");
+  const Tensor alias(static_cast<Bits *>(first_a.data.device.get()) + 8, {m, n}, bf16, ctx.device);
+  const Tensor overlap(static_cast<Bits *>(first_b.data.device.get()) + 9, {m, n}, bf16,
+                       ctx.device, {first_y.rs, first_y.cs});
+  require(!plan.run_if_supported(ctx, {first.a, first.b, overlap}, attrs),
+          "partial overlap accepted during rebind");
+  auto changed = attrs;
+  changed.alpha = 2.f;
+  require(!plan.run_if_supported(ctx, first, changed), "changed alpha accepted");
+  require(!registry.can_prepare<Gemm>(ctx, {first.a, first.b, alias}, attrs), "overlap accepted");
+  auto strict = attrs;
+  strict.allow_split_k = false;
+  require(!registry.can_prepare<Gemm>(ctx, first, strict, blas), "unsupported split policy");
+  strict = attrs;
+  strict.full_fp32 = true;
+  require(!registry.can_prepare<Gemm>(ctx, first, strict), "BF16 accepted as full FP32");
+  Stream other;
+  const auto original = static_cast<mcStream_t>(ctx.stream);
+  plan.call(ctx, first);
+  mcEvent_t ready{};
+  check(mcEventCreateWithFlags(&ready, mcEventDisableTiming));
+  check(mcEventRecord(ready, original));
+  check(mcStreamWaitEvent(other.value, ready, 0));
+  check(mcEventDestroy(ready));
+  ctx.stream = other.value;
+  plan.call(ctx, rebound);
+  check(mcStreamSynchronize(other.value));
+  check(mcStreamSynchronize(original));
+  for (std::size_t i = 0; i < m; ++i)
+    for (std::size_t j = 0; j < n; ++j)
+      first_y.at(i, j) = encode(decode(first_b.at(i % k, j)) * attrs.alpha.value_or(1.f));
+  // Small dyadic inputs keep every partial sum exact in FP32. Round only
+  // once at the output, independently of the device implementation.
+  for (std::size_t i = 0; i < m; ++i)
+    for (std::size_t j = 0; j < n; ++j) {
+      float sum = 0;
+      for (std::size_t p = 0; p < k; ++p)
+        sum += decode(a.at(i, p)) * decode(b.at(p, j));
+      y.at(i, j) = encode(sum * attrs.alpha.value_or(1.f));
+    }
+  for (auto *matrix : {&a, &b, &first_a, &first_b, &first_y}) matrix->data.verify();
+  y.data.verify(mode == Mode::Extreme);
+  std::cout << "PASS t=" << t << " width=" << width << " mode=" << int(mode) << std::endl;
+}
+} // namespace
+
+int main() try {
+  int count = 0;
+  check(mcGetDeviceCount(&count));
+  std::cout << "visible=" << count << std::endl;
+  require(count == 1, "isolate one MetaX device before testing");
+  check(mcSetDevice(0));
+  Device d(Device::Type::kMetax, 0);
+  infini::rt::set_runtime_device_type(d.type());
+  Stream stream;
+  Context ctx(d);
+  ctx.stream = stream.value;
+  sdk::Registry registry;
+  sdk::register_local_providers(registry);
+  registry.freeze();
+  check_failures(registry, ctx);
+  for (bool column : {true, false}) check_rebind(registry, ctx, 17408, column);
+  // floor(2^24 / (17408 * 8)) == 120. Larger T stays on the BLAS provider.
+  for (auto t : {1, 100, 119, 120, 121, 122, 123, 124, 128})
+    exercise(registry, ctx, t, 17408, Mode::DX);
+  for (auto mode : {Mode::BT, Mode::BView, Mode::Padded})
+    exercise(registry, ctx, 119, 17408, mode);
+  exercise(registry, ctx, 3, 17408, Mode::Extreme);
+} catch (const std::exception &error) {
+  std::cerr << error.what() << '\n';
+  return 1;
+}
