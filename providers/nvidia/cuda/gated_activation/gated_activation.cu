@@ -191,7 +191,8 @@ template<class Op, bool Rows = false> void add(sdk::Registry &registry, const st
   };
   if constexpr (Rows) {
 #ifdef INFINIOPS_NVIDIA_GATED_ROWS_ONLINE
-    registry.add_challenger<Op>({id, Op::hash, support, prepare, device},
+    sdk::Provider<Op> candidate{id, Op::hash, support, prepare, device};
+    registry.add_challenger<Op>(std::move(candidate),
         [](const sdk::Registry &r, const Context &ctx, const typename Op::Args &a,
            const typename Op::Attrs &v, const std::vector<std::string> &ids) {
           // Only the same staged CUDA implementation was qualified as the baseline.
