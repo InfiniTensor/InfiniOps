@@ -50,7 +50,10 @@ public:
         weight_ohwi_(descriptor(CNNL_LAYOUT_NHWC, nhwc_shape(nchw_shape(args.weight)))),
         output_nhwc_(descriptor(CNNL_LAYOUT_NHWC, nhwc_shape(nchw_shape(args.out)))),
         weight_offset_(staging_bytes(args.input)),
-        output_offset_(weight_offset_ + staging_bytes(args.weight)),
+        // The NCHW result before adding bias can reuse the packed operands
+        // after convolution. Keep it disjoint from the NHWC result.
+        output_offset_(std::max(weight_offset_ + staging_bytes(args.weight),
+                                args.bias ? staging_bytes(args.out) : std::size_t{0})),
         scratch_offset_(output_offset_ + staging_bytes(args.out)) {
     try {
       const int to_nhwc[] = {0, 2, 3, 1};
@@ -81,6 +84,14 @@ public:
                 nullptr, convolution_, CNNL_CONVOLUTION_FWD_ALGO_DIRECT, &convolution_bytes),
             "query CNNL convolution workspace");
       scratch_bytes_ = std::max({input_bytes, weight_bytes, output_bytes, convolution_bytes});
+      if (args.bias) {
+        bias_ = descriptor(CNNL_LAYOUT_ARRAY, {1, int(args.out.size(1)), 1, 1});
+        check(cnnlCreateOpTensorDescriptor(&add_), "create Conv2d bias add");
+        check(cnnlSetOpTensorDescriptor(add_, CNNL_OP_TENSOR_ADD, CNNL_DTYPE_FLOAT, CNNL_PROPAGATE_NAN),
+              "set Conv2d bias add");
+        check(cnnlGetOpTensorWorkspaceSize(handle_.get(), output_.get(), bias_.get(), output_.get(),
+                                          &add_bytes_), "query Conv2d bias workspace");
+      }
     } catch (...) {
       destroy_descriptors();
       throw;
@@ -88,7 +99,9 @@ public:
   }
 
   ~Conv2dPlan() override { destroy_descriptors(); }
-  std::size_t workspace_size_in_bytes() const override { return scratch_offset_ + scratch_bytes_; }
+  std::size_t workspace_size_in_bytes() const override {
+    return scratch_offset_ + std::max(scratch_bytes_, add_bytes_);
+  }
 
   void execute(const Context &context, const Contract::Args &args, const Contract::Attrs &) override {
     const auto queue = static_cast<cnrtQueue_t>(context.stream);
@@ -106,29 +119,43 @@ public:
               input_nhwc_.get(), input, weight_ohwi_.get(), weight, nullptr, nullptr, scratch,
               scratch_bytes_, nullptr, output_nhwc_.get(), output),
           "submit CNNL convolution");
+    auto *out = const_cast<void *>(args.out.data());
     check(cnnlTranspose_v2(handle_.get(), to_nchw_, output_nhwc_.get(), output, output_.get(),
-                           const_cast<void *>(args.out.data()), scratch, scratch_bytes_),
+                           add_ ? input : out, scratch, scratch_bytes_),
           "transpose CNNL convolution output");
+    if (add_) {
+      // Preserve the original DIRECT reduction. Add the FP32 bias once
+      // after rounding, on the same queue, using the current plan bindings.
+      constexpr float one = 1.f, zero = 0.f;
+      check(cnnlOpTensor(handle_.get(), add_, &one, output_.get(), input, &one, bias_.get(),
+                         args.bias->data(), scratch, add_bytes_, &zero, output_.get(), out),
+            "add Conv2d channel bias");
+    }
   }
 
 private:
   void destroy_descriptors() noexcept {
+    if (add_) cnnlDestroyOpTensorDescriptor(add_);
     if (convolution_) cnnlDestroyConvolutionDescriptor(convolution_);
     if (to_nhwc_) cnnlDestroyTransposeDescriptor(to_nhwc_);
     if (to_nchw_) cnnlDestroyTransposeDescriptor(to_nchw_);
   }
 
   cambricon::cnnl::Handle handle_;
-  Descriptor input_, weight_, output_, input_nhwc_, weight_ohwi_, output_nhwc_;
+  Descriptor input_, weight_, output_, input_nhwc_, weight_ohwi_, output_nhwc_, bias_;
+  cnnlOpTensorDescriptor_t add_{};
   cnnlTransposeDescriptor_t to_nhwc_{}, to_nchw_{};
   cnnlConvolutionDescriptor_t convolution_{};
   const std::size_t weight_offset_, output_offset_, scratch_offset_;
-  std::size_t scratch_bytes_{};
+  std::size_t scratch_bytes_{}, add_bytes_{};
 };
 
 Support qualify(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
-  if (args.bias || attrs.groups != 1)
-    return Support::No("CNNL Conv2d requires groups=1 and no bias");
+  if (attrs.groups != 1)
+    return Support::No("CNNL Conv2d requires groups=1");
+  // The contract checks the FP32 dtype, [Cout] shape and aliasing.
+  if (args.bias && !args.bias->IsContiguous())
+    return Support::No("CNNL Conv2d requires contiguous bias");
   for (const auto *tensor : {&args.input, &args.weight, &args.out}) {
     if (!tensor->IsContiguous() || !tensor->numel() || tensor->numel() > INT_MAX)
       return Support::No("CNNL Conv2d requires nonempty contiguous tensors within int32 geometry");
