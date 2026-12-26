@@ -26,8 +26,8 @@ template <class F> void reject(F run) {
   throw std::runtime_error("invalid prepared GEMM binding accepted");
 }
 
-// The finite cases have at most eight nonzero products per output.
-// Every product, partial sum and scaled result is exactly representable.
+// References below are exactly representable in BF16. Dense sums of ones
+// also stay exact throughout FP32 accumulation.
 Word exact(int value) {
   float f = static_cast<float>(value);
   std::uint32_t u;
@@ -57,17 +57,20 @@ void exercise(Device device, std::size_t m, std::size_t k, bool view) {
   };
 
   Buffer<Word> x(first.value, a), w(first.value, b), out(first.value, y);
-  const auto initial = args(x, w, out, 0);
-  auto plan = functional::prepare_gemm_args(ctx, initial, attrs);
+  auto aligned = args(x, w, out, 0);
+  auto plan = functional::prepare_gemm_args(ctx, aligned, attrs);
   require(plan.provider_id() == std::string("pilot.ascend.gemm.0:") + Gemm::hash,
           "unexpected Ascend GEMM provider");
+  auto no_split = attrs;
+  no_split.allow_split_k = false;
+  require(!functional::can_prepare_gemm(ctx, aligned, no_split, Policy{plan.provider_id()}),
+          "ACLNN GEMM incorrectly accepted a split-K prohibition");
   auto upload = [&](auto &tensor, const auto &data) {
     check(rt::MemcpyAsync(tensor.data(), data.data(), data.size() * sizeof(Word),
                           rt::kMemcpyHostToDevice, first.value), "upload GEMM operand");
   };
   // First launch uses aligned addresses. Keep all allocations alive through
   // the second launch so that allocator reuse cannot hide a stale binding.
-  auto aligned = initial;
   std::vector<Word> ones(m * k, exact(1)), selector(8 * k, 0);
   for (std::size_t j = 0; j < 8; ++j)
     selector[j * k + j] = exact(1);
@@ -78,6 +81,20 @@ void exercise(Device device, std::size_t m, std::size_t k, bool view) {
   auto expected = y;
   std::fill_n(expected.begin(), m * 8, exact(-1));
   out.compare(expected);
+  if (m >= 8) {
+    // The two read-only operands may share storage. All K contributions
+    // are one, and reverting B alone must restore the selector result.
+    auto shared = aligned;
+    shared.b.data() = shared.a.data();
+    plan.call(ctx, shared);
+    check(rt::StreamSynchronize(first.value), "drain shared-input GEMM");
+    auto dense = y;
+    std::fill_n(dense.begin(), m * 8, exact(-static_cast<int>(k)));
+    out.compare(dense);
+    plan.call(ctx, aligned);
+    check(rt::StreamSynchronize(first.value), "drain restored GEMM");
+    out.compare(expected);
+  }
   auto original_a = a, original_b = b;
   std::copy(ones.begin(), ones.end(), original_a.begin());
   std::copy(selector.begin(), selector.end(), original_b.begin());
@@ -127,7 +144,19 @@ void exercise(Device device, std::size_t m, std::size_t k, bool view) {
     w.compare(original_b);
     out.compare(expected);
   }
+  // A new plan on the second stream must work after rejecting a stream
+  // change on the original plan. Synchronize the producer before handoff.
   if (m == 1) {
+    const std::vector<Word> poison(8, guard);
+    upload(live.y, poison);
+    check(rt::StreamSynchronize(first.value), "finish output poison before handoff");
+    auto second = functional::prepare_gemm_args(foreign, live, attrs);
+    second.call(foreign, live);
+    check(rt::StreamSynchronize(other.value), "drain second-stream GEMM");
+    auto ref = y;
+    for (std::size_t j = 0; j < 8; ++j)
+      ref[1 + j] = exact(int(j % 5) + 1);
+    out2.compare(ref);
     // Each column multiplies the special value by -1. Keep other terms
     // finite to avoid mixing invalid products with the infinity checks.
     std::fill(b.begin() + 1, b.end() - 1, 0);
@@ -152,6 +181,46 @@ void exercise(Device device, std::size_t m, std::size_t k, bool view) {
   }
   std::cout << "PASS BF16 T=" << m << " K=" << k << " view=" << view << '\n';
 }
+
+// The expansion [T,8] @ [8,N] and gradient [8,T] @ [T,N] both
+// produce wide outputs. Fill every element with a signed product and
+// check all three allocations on each side of a one-element rebind.
+void wide(Device device, std::size_t m, std::size_t n, std::size_t k) {
+  Stream stream;
+  Context ctx(device);
+  ctx.stream = stream.value;
+  std::vector<Word> a(m * k + 2, guard), b(k * n + 2, guard), y(m * n + 2, guard);
+  Buffer<Word> x(stream.value, a), w(stream.value, b), out(stream.value, y);
+  auto args = [&](std::size_t off) {
+    return Gemm::Args{matrix(x, device, off, m, k), matrix(w, device, off, k, n),
+                      matrix(out, device, off, m, n)};
+  };
+  auto plan = functional::prepare_gemm_args(ctx, args(0));
+  require(plan.provider_id() == std::string("pilot.ascend.gemm.0:") + Gemm::hash,
+          "unexpected wide GEMM provider");
+  for (std::size_t off : {0, 1}) {
+    auto live = args(off);
+    for (std::size_t i = 0; i < m; ++i)
+      for (std::size_t r = 0; r < k; ++r)
+        a[off + i * k + r] = exact((i + r) % 2 ? -int(1 + off) : int(1 + off));
+    for (std::size_t r = 0; r < k; ++r)
+      for (std::size_t j = 0; j < n; ++j)
+        b[off + r * n + j] = exact((j + r) % 2 ? -1 : 1);
+    check(rt::MemcpyAsync(live.a.data(), a.data() + off, m * k * sizeof(Word),
+                          rt::kMemcpyHostToDevice, stream.value), "upload wide A");
+    check(rt::MemcpyAsync(live.b.data(), b.data() + off, k * n * sizeof(Word),
+                          rt::kMemcpyHostToDevice, stream.value), "upload wide B");
+    plan.call(ctx, live);
+    check(rt::StreamSynchronize(stream.value), "drain wide GEMM");
+    for (std::size_t i = 0; i < m; ++i)
+      for (std::size_t j = 0; j < n; ++j)
+        y[off + i * n + j] = exact(((i + j) % 2 ? -1 : 1) * int(k * (1 + off)));
+    x.compare(a);
+    w.compare(b);
+    out.compare(y);
+  }
+  std::cout << "PASS wide BF16 M=" << m << " N=" << n << " K=" << k << '\n';
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -162,6 +231,10 @@ int main(int argc, char **argv) {
       for (std::size_t m : {1, 119, 121})
         for (bool view : {false, true})
           exercise(device, m, k, view);
+    for (std::size_t n : {17408, 4096}) {
+      wide(device, 119, n, 8);
+      wide(device, 8, n, 119);
+    }
     return 0;
   } catch (const std::exception &e) {
     std::cerr << "FAIL Ascend GEMM rank eight " << e.what() << '\n';
