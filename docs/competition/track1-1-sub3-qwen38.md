@@ -29,7 +29,7 @@
 
 | 序 | 热点 | 九齿 provider 现状 | 本 PR / 后续 |
 |---|---|---|---|
-| 1 | SwiGLU `silu_and_mul`（每层 MLP） | 缺 | 本 PR 交付 `silu`（元素级，仅配置路线）；**融合版 `silu_and_mul` 九齿 kernel = P1** |
+| 1 | SwiGLU `silu_and_mul`（每层 MLP） | 缺 | 本 PR 交付 `silu`（元素级）+ **融合版 `silu_and_mul` 九齿 kernel（`src/ninetoothed/ops/silu_and_mul/`）**：输入 `[..., 2H]` → 输出 `[..., H]`，wrapper 切 gate/up 双视图，9 配置 SSA 降级全过 + N0 36/36 |
 | 2 | `qk_norm`（每层） | 现成 `fused_qk_norm` / `fused_qk_rms_norm` | 直接纳入基准对比 |
 | 3 | 视觉塔 K1/K2/K3（复用子题 2 交付物） | 本 PR 系列已含（子题 2 PR #1119） | 子题 3 直接复用，profile 后定优先级 |
 | 4 | 大 GEMM / GDN 线性注意力 | 上游 GDN 实现 | P2 |
