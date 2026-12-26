@@ -79,7 +79,7 @@ struct Sample {
           (c.op == dKt && !c.dense),
           c.op == dKt && !c.dense ? c.group : 0, c.share_a, c.flags & 1, offset),
         b(d, c.heads, c.depth(), c.cols(), c.op == dP || (c.op == dKt && c.dense),
-          c.op == dP || c.op == dQ ? c.group : 0, c.share_b, c.flags & 2, offset),
+          c.op == dP || c.op == dQ || c.op == dV ? c.group : 0, c.share_b, c.flags & 2, offset),
         y(d, c.heads, c.rows(), c.cols(), false, 0, false, false, offset, c.pad),
         args{a.view, b.view, y.view} {
     auto value = [offset](int x) { return narrow(((x * 73 + x / 3 + 31 * offset) % 233 - 116) / 43.f); };
@@ -186,17 +186,21 @@ void regression(const sdk::Registry &r, Device d, const Policy &policy) {
     require(!p.run_if_supported(ctx, z.args, v), "accepted changed attributes");
   };
   for (auto op : {dV, dP, dKt, dQ}) {
-    for (int h : {8, 16, 32}) {
+    for (int h : {1, 2, 7, 8, 15, 16, 17, 31, 32}) {
       test({op, h});
       test({op, h, h < 16 ? 16 : h});
     }
     for (int flags = 0; flags < 4; ++flags) {
-      Case c{op, 8, 8};
-      c.flags = flags;
-      test(c);
+      for (int h : {7, 8}) {
+        Case c{op, h, h};
+        c.flags = flags;
+        test(c);
+      }
     }
-    test({op, 8, 16, 72, false, false, true});
-    test({op, 8, 16, 72, false, false, false, true});
+    for (int h : {8, 15}) {
+      test({op, h, 16, 72, false, false, true});
+      test({op, h, 16, 72, false, false, false, true});
+    }
     test({op, 16, 16, 72, false, true});
     test({op, 33});
     for (int width : {71, 73}) test({op, 16, 0, width});
@@ -209,7 +213,7 @@ void regression(const sdk::Registry &r, Device d, const Policy &policy) {
   test({dKt, 16, 0, 72, true});
   test({dP, 16, 32});
   test({dQ, 16, 32});
-  for (int heads : {8, 16, 32, 33}) {
+  for (int heads : {1, 3, 8, 16, 32, 33}) {
     test({square, heads});
     test({square, heads, 0, 72, true});
   }
@@ -217,6 +221,7 @@ void regression(const sdk::Registry &r, Device d, const Policy &policy) {
   test({dP, 16, 33});
   ctx.stream = first.value;
   for (Case sample : {Case{dV}, Case{dP, 16, 16}, Case{dKt, 16, 16},
+                      Case{dP, 15, 16}, Case{dKt, 15, 16},
                       Case{dQ, 16, 16}, Case{square}})
     canonical_nans(r, ctx, policy, sample);
   Case c{dKt};

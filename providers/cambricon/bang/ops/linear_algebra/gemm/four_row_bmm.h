@@ -16,8 +16,7 @@ inline FourRowBmm four_row_layout(const BangProduct &p) {
   const auto &a = p.left, &b = p.right, &y = p.out;
   if (p.alpha != 1.f || p.beta != 0.f || a.rank != 3 || b.rank != 3 || y.rank != 3 ||
       a.type != kBangBF16 || b.type != kBangBF16 || y.type != kBangBF16 ||
-      y.shape[0] < 1 || y.shape[0] > 32 || y.shape[0] % 4 != 0 ||
-      y.stride[2] != 1 || y.stride[1] != p.cols ||
+      y.shape[0] < 1 || y.shape[0] > 32 || y.stride[2] != 1 || y.stride[1] != p.cols ||
       (y.shape[0] > 1 && y.stride[0] != p.rows * p.cols))
     return {};
 
@@ -38,8 +37,7 @@ inline FourRowBmm four_row_layout(const BangProduct &p) {
     m.kind = FourRowBmm::columns;
     m.pitch_a = ac;
     m.pitch_b = bc;
-  } else if (p.rows == 4 && p.cols == 4 && p.depth == 72 && y.shape[0] % 8 == 0 &&
-             panel(ar, ac) && panel(bc, br)) {
+  } else if (p.rows == 4 && p.cols == 4 && p.depth == 72 && panel(ar, ac) && panel(bc, br)) {
     m.kind = FourRowBmm::scores;
     m.pitch_b = bc;
   } else if (p.rows == 4 && p.cols == 4 && p.depth == 4 && square(ar, ac) && br == 4 && bc == 1) {
@@ -125,7 +123,8 @@ __mlu_global__ void four_row_project(BoundFourRow p) {
   __memcpy(y, mask, 4 * width * sizeof(Word), NRAM2GDRAM);
 }
 
-// Two 4x4 scores fill one 32-lane vector.
+// Two 4x4 scores fill one 32-lane vector. An odd tail is padded only
+// in NRAM. Store just sixteen words for the last unpaired matrix.
 __mlu_global__ void paired_scores(BoundFourRow p) {
   if (__is_mpu()) return;
   constexpr int pitch = 96, tile = 4 * pitch;
@@ -133,7 +132,7 @@ __mlu_global__ void paired_scores(BoundFourRow p) {
   __nram__ Word raw[4 * tile], mask[64], delta[64];
   __nram__ float data[4 * tile], products[32 * pitch], terms[32 * pitch], sum[64];
   const int batch = taskId * 2;
-  constexpr int count = 2;
+  const int count = batch + 1 < m.batches ? 2 : 1;
   __bang_write_value(raw, 4 * tile, Word(0));
   for (int t = 0; t < count; ++t) {
     fetch_panel<72>(raw + t * tile, p.a + (batch + t) * m.batch_a, m.pitch_a);
@@ -159,10 +158,11 @@ void launch_four_row_bmm(FourRowBmm m, const void *left, const void *right,
                          void *out, cnrtQueue_t q) {
   const auto *a = static_cast<const Word *>(left), *b = static_cast<const Word *>(right);
   auto *y = static_cast<Word *>(out);
-  // Every task group fills one cluster.
-  const unsigned tasks = m.kind == FourRowBmm::scores ? m.batches / 2 : m.batches;
-  const auto kind = cnrtFuncTypeUnion1;
-  const cnrtDim3_t grid{4, tasks / 4, 1};
+  // A full group uses four IPUs per cluster. Partial groups launch only
+  // the required blocks, so no task can access a batch past the tail.
+  const unsigned tasks = m.kind == FourRowBmm::scores ? (m.batches + 1) / 2 : m.batches;
+  const auto kind = tasks % 4 == 0 ? cnrtFuncTypeUnion1 : cnrtFuncTypeBlock;
+  const auto grid = tasks % 4 == 0 ? cnrtDim3_t{4, tasks / 4, 1} : cnrtDim3_t{tasks, 1, 1};
   BoundFourRow args{a, b, y, m};
   if (m.kind == FourRowBmm::scores) {
     paired_scores<<<grid, kind, q>>>(args);
