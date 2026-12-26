@@ -28,11 +28,12 @@ public:
       : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0)),
         ordinal_(context.device.index()), owner_(current_context()),
         pv_(metax::vision_pv::matches(args, attrs)),
-        transposed_(metax::transposed_fp32::eligible(args, attrs, ordinal_)) {}
+        dv_workspace_(metax::transposed_fp32::eligible(args, attrs, ordinal_)
+                          ? metax::transposed_fp32::workspace(args.y.size(0)) : 0) {}
 
   std::size_t workspace_size_in_bytes() const override {
     if (pv_) return metax::vision_pv::bytes;
-    return transposed_ ? metax::transposed_fp32::bytes : 0;
+    return dv_workspace_;
   }
 
   void execute(const Context &context, const Contract::Args &args,
@@ -43,7 +44,7 @@ public:
     submission_.bind_stream(handle, static_cast<mcStream_t>(context.stream));
     const auto submit = [&] {
       if (pv_) return metax::vision_pv::run(handle, context, args);
-      if (transposed_ && metax::transposed_fp32::submit(handle, context, args)) return;
+      if (dv_workspace_ && metax::transposed_fp32::submit(handle, context, args)) return;
       submission_.run(handle, args.a, args.b, args.y, attrs.trans_a.value_or(0),
                       attrs.trans_b.value_or(0), attrs.alpha.value_or(1.0f), 0.0f,
                       attrs.full_fp32);
@@ -87,9 +88,9 @@ private:
   const metax::GemmSubmission submission_;
   const int ordinal_;
   const ContextIdentity owner_;
-  // Exclusive by construction: vision PV has 16 heads and dV has 8.
+  // PV and dV require opposite physical layouts for A.
   const bool pv_;
-  const bool transposed_;
+  const std::size_t dv_workspace_;
 };
 
 // The heads of [tokens, heads, width] interleave without overlapping.
@@ -142,6 +143,10 @@ Support qualify_gemm(const Context &context, const Contract::Args &args,
   if (metax::vision_pv::matches(args, attrs) &&
       metax::transposed_fp32::validated_runtime(current))
     return Support::Yes();
+#ifdef INFINIOPS_METAX_INTERLEAVED_DV
+  if (!args.b.IsContiguous() && metax::transposed_fp32::eligible(args, attrs, current))
+    return Support::Yes();
+#endif
   return cuda_style::qualify_gemm_storage(args);
 }
 

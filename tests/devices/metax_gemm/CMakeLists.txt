@@ -10,3 +10,6 @@ infiniops_attach_provider(TARGET metax_gemm ROOT "${maca}/ops/linear_algebra/gem
 target_link_options(metax_gemm PRIVATE "-Wl,--wrap=mcLaunchKernel")
 enable_testing()
 add_test(NAME metax_gemm COMMAND metax_gemm)
+if(INFINIOPS_METAX_INTERLEAVED_DV)
+  target_compile_definitions(metax_gemm PRIVATE INFINIOPS_METAX_INTERLEAVED_DV=1)
+endif()

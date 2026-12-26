@@ -21,3 +21,8 @@ infiniops_add_provider_package(NAME metax_maca_gemm ROOT "${CMAKE_CURRENT_LIST_D
   INCLUDE_DIRS "${_metax_gemm_root}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${_metax_gemm_mcblas}")
 target_compile_options(infiniops_package_metax_maca_gemm PRIVATE -x maca -std=c++17)
+
+option(INFINIOPS_METAX_INTERLEAVED_DV "Enable C500 FP32 GEMM for interleaved vision gradients" OFF)
+if(INFINIOPS_METAX_INTERLEAVED_DV)
+  target_compile_definitions(infiniops_package_metax_maca_gemm PRIVATE INFINIOPS_METAX_INTERLEAVED_DV=1)
+endif()

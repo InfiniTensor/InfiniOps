@@ -518,6 +518,9 @@ int main() try {
   check_interleaved_qk<Bits>(registry, ctx);
   check_interleaved_qk<float>(registry, ctx);
   check_vision_pv(registry, ctx);
+#ifdef INFINIOPS_METAX_INTERLEAVED_DV
+  check_vision_pv(registry, ctx, true);
+#endif
   check_transposed_fp32(registry, ctx);
   for (auto width : {5120, 2560, 17408})
     for (bool column : {true, false})
