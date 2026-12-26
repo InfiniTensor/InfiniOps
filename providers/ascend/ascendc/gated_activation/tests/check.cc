@@ -62,6 +62,38 @@ Desc desc(const Tensor &t) {
   return d;
 }
 
+void edges(const Context &ctx) {
+  auto &r = sdk::global_registry();
+  auto supports = [&](std::size_t t, std::size_t w) {
+    auto x = Tensor(nullptr, {t, w}, bf, ctx.device);
+    require(bool(r.can_prepare<F>(ctx, {x, x, x}, {1})), "default boundary");
+    return bool(r.can_prepare<F>(ctx, {x, x, x}, {1}, policy));
+  };
+  require(supports(4096, 16384) && !supports(4097, 16384) && !supports(4096, 16385), "variant limits");
+  constexpr std::size_t count = 65536;
+  Words g(count), u(count, 0x3fc0), blank(count, 0x55aa);
+  for (std::size_t i = 0; i < count; ++i) g[i] = Word(i);
+  Buffer<Word> gate(ctx.stream, g), up(ctx.stream, u), temp(ctx.stream, blank);
+  Buffer<Word> ref(ctx.stream, blank), out(ctx.stream, blank);
+  auto view = [&](const auto &buffer) { return buffer.view(ctx.device, {256, 256}, bf); };
+  F::Args f{view(gate), view(up), view(out)};
+  auto x = desc(f.gate), y = desc(f.up), a = desc(view(temp)), z = desc(view(ref));
+  expected = ctx.stream;
+  std::uint64_t size = 0;
+  aclOpExecutor *e = nullptr;
+  require(!aclnnGeluV2GetWorkspaceSize(x.get(), 1, a.get(), &size, &e) && e && !size, "edge GELU");
+  require(!aclnnGeluV2(nullptr, 0, e, expected), "edge GELU submit");
+  e = nullptr;
+  require(!aclnnMulGetWorkspaceSize(a.get(), y.get(), z.get(), &size, &e) && e && !size, "edge mul");
+  require(!aclnnMul(nullptr, 0, e, expected), "edge mul submit");
+  auto plan = r.prepare<F>(ctx, f, {1}, policy);
+  plan.run(ctx, f);
+  out.compare(ref.read());
+  gate.compare(g);
+  up.compare(u);
+  std::cout << "PASS all 65536 BF16 gate patterns vs split, metadata limits" << std::endl;
+}
+
 void run(const Context &ctx, const Context &other, std::size_t t, std::size_t w,
          bool split, bool timing) {
   auto &r = sdk::global_registry();
@@ -93,7 +125,8 @@ void run(const Context &ctx, const Context &other, std::size_t t, std::size_t w,
   require(!r.can_prepare<F>(ctx, f, {0}, policy), "SiLU accepted");
   require(!r.can_prepare<F>(Context(ctx.device), f, {1}, policy), "null stream");
   require(bool(r.can_prepare<F>(ctx, f, {1}, policy)) == !split, "dense/split eligibility");
-  auto candidate = r.prepare<F>(ctx, f, {1}, split ? Policy{} : policy);
+  const auto meta = view(nullptr, pitch);
+  auto candidate = r.prepare<F>(ctx, {meta, meta, view(nullptr, w)}, {1}, split ? Policy{} : policy);
   if (!split) {
     require(candidate.provider_id() == policy.provider_id && !candidate.workspace_size_in_bytes(), "policy");
     require(!candidate.run_if_supported(other, f, {1}), "other stream");
@@ -203,6 +236,7 @@ int main(int argc, char **) {
     Context ctx(dev), other(dev);
     ctx.stream = a.value;
     other.stream = b.value;
+    edges(ctx);
     for (auto t : {317, 316, 318, 315}) run(ctx, other, t, 10240, false, argc > 1);
     for (auto w : {1, 17, 32, 4096, 10239, 10241, 12288}) run(ctx, other, 317, w, false, argc > 1);
     for (auto w : {17, 10240, 10241}) run(ctx, other, 317, w, true, argc > 1);
