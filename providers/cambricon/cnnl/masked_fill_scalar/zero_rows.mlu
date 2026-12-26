@@ -1,0 +1,39 @@
+#include "zero_rows.h"
+
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+__mlu_global__ void zero_rows(unsigned *out, const unsigned char *mask, int rows) {
+  constexpr int width = 4096;
+  constexpr int chunk = 4096;
+  __nram__ unsigned zeros[width];
+  __nram__ unsigned char selected[chunk];
+  __bang_write_value(zeros, width, 0u);
+  for (int start = 0; start < rows; start += chunk) {
+    const int count = rows - start < chunk ? rows - start : chunk;
+    __memcpy(selected, mask + start, count, GDRAM2NRAM);
+    // Rotate ownership within each batch so periodic masks use all cores.
+    // The zero row is immutable and false rows are never read or written.
+    for (int i = 0, lane = taskId; i < count; i += taskDim) {
+      const int row = i + lane;
+      if (row < count && selected[row])
+        __memcpy_async(out + (start + row) * width, zeros, sizeof(zeros), NRAM2GDRAM);
+      if (++lane == taskDim) lane = 0;
+    }
+    __sync();
+  }
+}
+} // namespace
+
+void masked_zero_rows(void *out, const void *mask, int rows, cnrtQueue_t queue) {
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon error before MaskedFill launch");
+  const cnrtDim3_t grid{32, 1, 1};
+  zero_rows<<<grid, cnrtFuncTypeBlock, queue>>>(
+      static_cast<unsigned *>(out), static_cast<const unsigned char *>(mask), rows);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon MaskedFill row launch failed");
+}
+} // namespace infini::ops::cambricon

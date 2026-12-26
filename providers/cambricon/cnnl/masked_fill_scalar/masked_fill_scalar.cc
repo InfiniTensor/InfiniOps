@@ -1,6 +1,9 @@
 #include <infini/ops/contracts/masked_fill_scalar.h>
 #include "../common/runtime.h"
 #include "../common/workspace.h"
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+#include "zero_rows.h"
+#endif
 
 #include <array>
 #include <cmath>
@@ -66,6 +69,25 @@ std::uint16_t as_bf16(float value) {
   return static_cast<std::uint16_t>((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16);
 }
 
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+bool packed_row_mask(const Contract::Args &a, double value) {
+  const auto rank = a.out.ndim();
+  if (a.out.dtype() != DataType::kFloat32 || value != 0 || std::signbit(value) ||
+      rank < 2 || a.mask.ndim() != rank || a.out.size(rank - 1) != 4096 ||
+      a.input.shape() != a.out.shape() || a.input.strides() != a.out.strides() ||
+      (a.mask.size(rank - 1) != 1 && a.mask.stride(rank - 1) != 0))
+    return false;
+  // Every logical row has one byte, even for an expanded last axis.
+  std::ptrdiff_t step = 1;
+  for (auto i = rank - 1; i-- > 0;) {
+    if (a.mask.size(i) != a.out.size(i) || (a.out.size(i) > 1 && a.mask.stride(i) != step))
+      return false;
+    step *= a.out.size(i);
+  }
+  return true;
+}
+#endif
+
 class MaskedFill final : public sdk::Implementation<Contract> {
 public:
   MaskedFill(const Contract::Args &a, const Contract::Attrs &attrs)
@@ -89,6 +111,15 @@ public:
         input_.get(), mask_.get(), scalar_.get(), output_.get(), &scratch_) == CNNL_STATUS_SUCCESS,
         "cnnlGetMaskedWorkspaceSize");
 
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+    if (packed_row_mask(a, attrs.value)) {
+      // The alias decision belongs to execute. A disjoint rebind still
+      // needs CNNL scratch but neither binding needs a staged output.
+      rows_ = static_cast<int>(a.out.numel() / 4096);
+      total_ = scratch_;
+      return;
+    }
+#endif
     // A plan may be rebound from distinct storage to an exact input alias.
     // CNNL does not promise in-place safety. Reserve stream-owned staging.
     constexpr std::size_t alignment = 256;
@@ -106,9 +137,15 @@ public:
     if (!a.out.numel()) return;
     vendor::check_workspace(ctx, total_, {&a.input, &a.mask, &a.out});
     auto stream = static_cast<cnrtQueue_t>(ctx.stream);
-    vendor::check<true>(cnnlSetQueue(handle_.get(), stream) == CNNL_STATUS_SUCCESS, "cnnlSetQueue");
     auto *out = const_cast<void *>(a.out.data());
     const bool alias = out == a.input.data();
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+    if (rows_ && alias) {
+      cambricon::masked_zero_rows(out, a.mask.data(), rows_, stream);
+      return;
+    }
+#endif
+    vendor::check<true>(cnnlSetQueue(handle_.get(), stream) == CNNL_STATUS_SUCCESS, "cnnlSetQueue");
     auto *target = alias ? static_cast<char *>(ctx.workspace) + offset_ : out;
     const void *scalar = a.input.dtype() == DataType::kBFloat16 ?
         static_cast<const void *>(&narrow_) : static_cast<const void *>(&value_);
@@ -122,6 +159,9 @@ public:
   }
 
 private:
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+  int rows_ = 0;
+#endif
   const float value_;
   const std::uint16_t narrow_;
   vendor::Handle handle_;
