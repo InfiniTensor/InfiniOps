@@ -7,6 +7,9 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+
+extern "C" int hipStreamGetDevice(void *, int *);
+
 namespace {
 using namespace infini::ops;
 using Contract=contracts::MaxDim;
@@ -148,6 +151,10 @@ void hygon_dtk_max_dim::publish(sdk::Registry &registry) {
      a.input.size(-1)>std::numeric_limits<int>::max()||
      a.input.numel()/a.input.size(-1)>std::numeric_limits<int>::max())
    return Support::No("Hygon MaxDim requires contiguous FP32 last-axis reduction on an active device and stream");
+  // Prepared plans may be rebound to another stream on the same device.
+  int owner = -1;
+  if (hipStreamGetDevice(ctx.stream, &owner) != 0 || owner != current)
+    return Support::No("Hygon MaxDim requires a stream on the active device");
   return Support::Yes();},
  [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});
  registry.set_default<Contract>(device,id);

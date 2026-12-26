@@ -2,9 +2,28 @@
 #include "../cuda_eager_fixture.h"
 
 #include <cstdint>
+#include <dlfcn.h>
 #include <iostream>
 #include <string>
 #include <strings.h>
+
+namespace {
+enum class Fault { none, wrong_owner, query_error };
+void *rebound_stream = nullptr;
+Fault fault = Fault::none;
+int queries = 0;
+} // namespace
+
+// Test-only interposition on the second real stream. Never access another GPU.
+extern "C" int hipStreamGetDevice(void *stream, int *owner) {
+  static auto real = reinterpret_cast<int (*)(void *, int *)>(dlsym(RTLD_NEXT, "hipStreamGetDevice"));
+  if (!real) return 1;
+  const int rc = real(stream, owner);
+  if (rc != 0 || stream != rebound_stream) return rc;
+  ++queries;
+  if (fault == Fault::wrong_owner) ++*owner;
+  return fault == Fault::query_error ? 1 : 0;
+}
 
 namespace {
 using namespace infini::ops;
@@ -47,9 +66,36 @@ void check(const Context &ctx, std::size_t width) {
   require(plan.provider_id() == std::string("hygon.dtk.max_dim:") + Op::hash, "MaxDim provider");
   require(plan.workspace_size_in_bytes() == 0, "unexpected workspace");
 
+  Stream second;
+  Context rebound(ctx.device);
+  rebound.stream = second.handle;
+  rebound_stream = rebound.stream;
+  plan.validate_execution(rebound, args(0));
+  for (auto scenario : {Fault::wrong_owner, Fault::query_error}) {
+    fault = scenario;
+    queries = 0;
+    require(!sdk::global_registry().can_prepare<Op>(rebound, args(0), {1, true}) && queries > 0,
+            "MaxDim accepted bad stream during selection");
+    queries = 0;
+    bool rejected = false;
+    try {
+      plan.validate_execution(rebound, args(0));
+    } catch (const std::invalid_argument &) {
+      rejected = true;
+    }
+    require(rejected && queries > 0, "MaxDim accepted bad stream during rebind");
+    queries = 0;
+    require(!plan.run_if_supported(rebound, args(0), {1, true}) && queries > 0,
+            "MaxDim submitted on bad stream");
+    fault = Fault::none;
+    std::cout << "MAX_DIM_REJECT width=" << width << " fault=" << static_cast<int>(scenario)
+              << " run_queries=" << queries << '\n';
+  }
+
   // Reuse one Plan on both 16-byte and only 4-byte aligned input addresses.
-  auto stream = static_cast<cudaStream_t>(ctx.stream);
   for (unsigned offset : {0u, 1u}) {
+    const auto &live = offset ? ctx : rebound;
+    auto stream = static_cast<cudaStream_t>(live.stream);
     std::vector<Word> input(n + 1, ninf);
     for (std::size_t r = 0; r < rows; ++r) {
       auto *line = input.data() + offset + r * width;
@@ -62,7 +108,7 @@ void check(const Context &ctx, std::size_t width) {
                             cudaMemcpyHostToDevice, stream));
     checked(cudaMemsetAsync(i.get(), 0xff, rows * sizeof(std::int64_t), stream));
     checked(cudaMemsetAsync(v.get(), 0xaa, rows * sizeof(Word), stream));
-    plan.run(ctx, args(offset));
+    plan.run(live, args(offset));
     checked(cudaStreamSynchronize(stream));
     Word values[rows];
     std::int64_t indices[rows];
@@ -73,6 +119,7 @@ void check(const Context &ctx, std::size_t width) {
       require(indices[r] == static_cast<std::int64_t>(cases[r].first), "MaxDim first index");
     }
   }
+  rebound_stream = nullptr;
 }
 } // namespace
 
