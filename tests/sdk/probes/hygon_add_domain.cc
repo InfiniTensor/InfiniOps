@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <utility>
 
 using namespace infini::ops;
 using namespace infini::ops::testing;
@@ -38,6 +39,9 @@ int main(int argc, char **argv) {
   if (devices != 1) throw std::runtime_error("expected one visible device");
   check(cudaSetDevice(0));
   cudaStream_t stream; check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+#ifdef INFINIOPS_TEST_ADD_MODERN_ONLY
+  cudaStream_t alternate; check(cudaStreamCreateWithFlags(&alternate, cudaStreamNonBlocking));
+#endif
 #ifndef INFINIOPS_TEST_ADD_MODERN_ONLY
   Handle handle; handle.set_stream(stream);
   Config config; config.set_implementation_index(0);
@@ -60,7 +64,15 @@ int main(int argc, char **argv) {
       const std::vector<double> alphas = add_domain_floating(dtype)
           ? std::vector<double>{0, 1, 0.1003, -0.5, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}
           : std::vector<double>{0, 1, 3};
-      for (const auto &fixture : add_domain_fixtures(width))
+      auto fixtures = add_domain_fixtures(width);
+      if (width == 8 && add_domain_floating(dtype)) {
+        // All views are contiguous and 16-byte aligned at binding zero.
+        // Only matching shapes may use the linear kernel.
+        const AddDomainLayout matrix{{2, 8}, {8, 1}}, row{{8}, {1}};
+        fixtures.push_back({"right_row", matrix, row, matrix});
+        fixtures.push_back({"left_row", row, matrix, matrix});
+      }
+      for (const auto &fixture : fixtures)
         for (double alpha : alphas) {
           const auto a0 = input.view(dtype, fixture.input, 2);
           const auto b0 = other.view(dtype, fixture.other, 2);
@@ -87,14 +99,27 @@ int main(int argc, char **argv) {
           modes.push_back(0);
           // Width 8 gives full 16-byte packs for all three dense floating
           // types. Rebind the same plan to aligned and offset storage.
-          for (int binding : {0, 2, 5})
+          struct Offsets { int input, other, output; };
+          std::vector<Offsets> bindings{{0, 0, 0}, {2, 2, 2}, {5, 5, 5}};
+          if (width == 8 && fixture.name == "dense" && add_domain_floating(dtype)) {
+            // Change each address independently, then restore the aligned path.
+            bindings.insert(bindings.end(), {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}});
+          }
+          for (const auto binding : bindings)
             for (int mode : modes) {
-              const auto a = input.view(dtype, fixture.input, binding);
-              const auto b = (mode == 3 ? input : other).view(dtype, fixture.other, binding);
+              const int lhs = binding.input, rhs_offset = mode == 3 ? lhs : binding.other;
+              const int dst = mode == 1 || mode == 3 ? lhs : mode == 2 ? rhs_offset : binding.output;
+              const auto a = input.view(dtype, fixture.input, lhs);
+              const auto b = (mode == 3 ? input : other).view(dtype, fixture.other, rhs_offset);
               auto &destination = mode == 1 || mode == 3 ? input : mode == 2 ? other : output;
-              const auto out = destination.view(dtype, fixture.output, binding);
+              const auto out = destination.view(dtype, fixture.output, dst);
               const auto &before = mode == 1 || mode == 3 ? x : mode == 2 ? y : initial;
               const auto &right = mode == 3 ? x : y;
+#ifdef INFINIOPS_TEST_ADD_MODERN_ONLY
+              // Each previous execution has completed before this rebind.
+              std::swap(stream, alternate);
+              context.stream = stream;
+#endif
               Bytes direct;
               for (int path = 0; path <
 #ifdef INFINIOPS_TEST_ADD_MODERN_ONLY
@@ -106,6 +131,8 @@ int main(int argc, char **argv) {
 #endif
                    ; ++path) {
                 input.upload(x); other.upload(y); output.upload(initial);
+                // The nonblocking execution stream need not wait for default-stream uploads.
+                check(cudaStreamSynchronize(nullptr));
 #ifdef INFINIOPS_TEST_ADD_MODERN_ONLY
                 if (path == 0) plan.run(context, {a, b, out});
                 else functional::add(context, a, b, out, {alpha});
@@ -126,9 +153,9 @@ int main(int argc, char **argv) {
                 const auto actual = destination.download(x.size());
                 std::vector<bool> written(storage_elements);
                 for (std::size_t i = 0; i < add_domain_count(fixture.output); ++i) {
-                  const auto ai = binding + add_domain_offset(i, fixture.input, fixture.output);
-                  const auto bi = binding + add_domain_offset(i, fixture.other, fixture.output);
-                  const auto oi = binding + add_domain_offset(i, fixture.output, fixture.output);
+                  const auto ai = lhs + add_domain_offset(i, fixture.input, fixture.output);
+                  const auto bi = rhs_offset + add_domain_offset(i, fixture.other, fixture.output);
+                  const auto oi = dst + add_domain_offset(i, fixture.output, fixture.output);
                   const auto observed = add_domain_decode(actual.data() + oi * element_bytes, dtype);
                   const auto left = add_domain_decode(x.data() + ai * element_bytes, dtype);
                   const auto rhs = add_domain_decode(right.data() + bi * element_bytes, dtype);
@@ -153,6 +180,7 @@ int main(int argc, char **argv) {
 #ifdef INFINIOPS_TEST_ADD_DOMAIN
   Buffer a(1024), b(1024), out(1024);
   const Bytes marker(1024, std::byte{0x5a}); a.upload(marker); b.upload(marker); out.upload(marker);
+  check(cudaStreamSynchronize(nullptr));
   const AddDomainLayout shape{{2, 4}, {6, 1}}, row{{4}, {1}};
   const auto x = a.view(DataType::kFloat32, shape, 0), y = b.view(DataType::kFloat32, row, 0), z = out.view(DataType::kFloat32, shape, 0);
   const auto reject = [&](const contracts::Add::Args &args, double alpha) {
@@ -184,6 +212,9 @@ int main(int argc, char **argv) {
     throw std::runtime_error("Add native index boundary changed");
 #endif
   record.close(); if (!record) throw std::runtime_error("Add output write failed");
+#ifdef INFINIOPS_TEST_ADD_MODERN_ONLY
+  check(cudaStreamDestroy(alternate));
+#endif
   check(cudaStreamDestroy(stream));
   std::cout << "PASS add_domain_cases=" << cases << '\n';
 }
