@@ -1,9 +1,18 @@
 #include "../training_backend.h"
 #include "../../../common/cuda_style/mask_predicates/kernel.cuh"
 
+// DTK's CUDA frontend cannot include the native HIP headers.
+extern "C" int hipStreamGetDevice(void *, int *);
+
 namespace infini::ops::cuda_style::mask_predicates {
 namespace {
-struct WhereBackend : hygon_training::Backend {};
+struct WhereBackend : hygon_training::Backend {
+  static bool current(const Context &ctx) {
+    int owner = -1;
+    return hygon_training::Backend::current(ctx) &&
+           hipStreamGetDevice(ctx.stream, &owner) == 0 && owner == ctx.device.index();
+  }
+};
 
 bool scalar_view(const Tensor &t) {
   for (unsigned i = 0; i < 4; ++i)
@@ -11,8 +20,11 @@ bool scalar_view(const Tensor &t) {
   return true;
 }
 
-// A block selects its source once per row. Keep the columns independent:
-// neither the row pitch nor a rebound base needs vector alignment.
+constexpr unsigned row_threads = 128;
+constexpr unsigned max_width = 512;
+
+// Reuse a uniform row predicate across the columns owned by each thread.
+// Neither the row pitch nor a rebound base needs vector alignment.
 template <class Word>
 __global__ void where_rows(const Word *a, const Word *b, const bool *mask, Word *out,
                            unsigned width, std::size_t batch_stride, std::size_t head_stride,
@@ -25,8 +37,8 @@ __global__ void where_rows(const Word *a, const Word *b, const bool *mask, Word 
   const auto base = row * width;
   const Word value = fill ? *src : Word{};
 #pragma unroll
-  for (unsigned i = 0; i < 4; ++i) {
-    const unsigned col = threadIdx.x + i * 128;
+  for (unsigned i = 0; i < max_width / row_threads; ++i) {
+    const unsigned col = threadIdx.x + i * row_threads;
     if (col < width) out[base + col] = fill ? value : src[base + col];
   }
 }
@@ -42,7 +54,7 @@ __global__ void where_scalars(const std::uint16_t *a, const std::uint16_t *b,
 template <class Word>
 void launch_rows(const WhereTensor::Args &a, cudaStream_t stream, bool lhs, bool rhs) {
   const dim3 grid(a.out.size(2), a.out.size(1), a.out.size(0));
-  where_rows<<<grid, 128, 0, stream>>>(
+  where_rows<<<grid, row_threads, 0, stream>>>(
       static_cast<const Word *>(a.input.data()), static_cast<const Word *>(a.other.data()),
       static_cast<const bool *>(a.mask.data()), static_cast<Word *>(const_cast<void *>(a.out.data())),
       a.out.size(3), a.mask.stride(0), a.mask.stride(1), a.mask.stride(2), lhs, rhs);
@@ -50,7 +62,7 @@ void launch_rows(const WhereTensor::Args &a, cudaStream_t stream, bool lhs, bool
 
 bool select_square(const WhereTensor::Args &a, cudaStream_t stream) {
   const auto &out = a.out;
-  if (out.ndim() != 4 || out.size(3) < 256 || out.size(3) > 512 || out.size(2) != out.size(3) ||
+  if (out.ndim() != 4 || out.size(3) < 256 || out.size(3) > max_width || out.size(2) != out.size(3) ||
       !out.numel() || out.size(0) > 65535 || out.size(1) > 65535) return false;
   const bool half = out.dtype() == DataType::kFloat16 || out.dtype() == DataType::kBFloat16;
   if (!half && out.dtype() != DataType::kFloat32) return false;
