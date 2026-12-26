@@ -8,9 +8,9 @@ namespace {
 constexpr int side = 14;
 constexpr int taps = 3 * side * side;
 constexpr int channels = 1024;
-constexpr int block = 8;
-constexpr int tile = 64;
-static_assert(channels % block == 0 && pitch >= taps);
+constexpr int tasks = 32;
+constexpr int width = (taps + tasks - 1) / tasks;
+static_assert(width * tasks <= pitch);
 
 // Only the private staging rows have padding. Read exactly three NCHW
 // planes and retain [channel, kernel row, kernel column] order.
@@ -28,41 +28,56 @@ __mlu_global__ void gather(const float *x, float *packed, int rows, int cols) {
   }
 }
 
-// Each task owns complete filters. Parallelize across channels and taps,
-// never across the spatial reduction, including the final partial tile.
+// Own adjacent taps across all output channels. The last active task
+// may read private padding but writes only real taps. Keep the spatial
+// loop serial, with separate FP32 multiply and add.
 __mlu_global__ void ordered(const float *packed, const float *dy, float *dw,
                             float *db, int positions) {
   if (__is_mpu()) return;
-  __nram__ float x[tile * pitch], g[block * tile], bias[block];
-  __nram__ float sum[block * pitch], product[block * pitch];
-  for (int first = taskId * block; first < channels; first += taskDim * block) {
-    __bang_write_value(sum, block * pitch, 0.f);
-    for (int k = 0; k < block; ++k) bias[k] = 0.f;
-    for (int start = 0; start < positions; start += tile) {
-      const int len = positions - start < tile ? positions - start : tile;
-      __memcpy(x, packed + start * pitch, len * pitch * sizeof(float), GDRAM2NRAM);
-      __memcpy(g, dy + first * positions + start, len * sizeof(float), GDRAM2NRAM,
-               tile * sizeof(float), positions * sizeof(float), block - 1);
-      for (int p = 0; p < len; ++p) {
-#pragma unroll
-        for (int c = 0; c < block; ++c) {
-          const float grad = g[c * tile + p];
-          __bang_mul_scalar(product + c * pitch, x + p * pitch, grad, pitch);
-          if (db) bias[c] += grad;
-        }
-        __bang_add(sum, sum, product, block * pitch);
-      }
+  constexpr int chunk = 32;
+  constexpr int size = width * channels;
+  const int first = taskId * width;
+  if (first >= taps) return;
+  const int count = taps - first < width ? taps - first : width;
+  __nram__ float x[chunk * width], g[channels * chunk], gt[chunk * channels];
+  __nram__ float sum[size], product[size], bias[channels];
+  __bang_write_value(sum, size, 0.f);
+  __bang_write_value(bias, channels, 0.f);
+  __memcpy(g, dy, chunk * sizeof(float), GDRAM2NRAM,
+           chunk * sizeof(float), positions * sizeof(float), channels - 1);
+  for (int start = 0; start < positions; start += chunk) {
+    const int len = positions - start < chunk ? positions - start : chunk;
+    __memcpy(x, packed + start * pitch + first, width * sizeof(float), GDRAM2NRAM,
+             width * sizeof(float), pitch * sizeof(float), len - 1);
+    // Wait for the previous prefetch, then finish consuming g before
+    // reusing it. Only the first len rows of gt enter the reduction.
+    __sync();
+    __bang_transpose(gt, g, channels, chunk);
+    __sync();
+    const int next = start + chunk;
+    if (next < positions) {
+      const int n = positions - next < chunk ? positions - next : chunk;
+      __memcpy_async(g, dy + next, n * sizeof(float), GDRAM2NRAM,
+                     chunk * sizeof(float), positions * sizeof(float), channels - 1);
     }
-    __memcpy(dw + first * taps, sum, taps * sizeof(float), NRAM2GDRAM,
-             taps * sizeof(float), pitch * sizeof(float), block - 1);
-    if (db) __memcpy(db + first, bias, block * sizeof(float), NRAM2GDRAM);
+    for (int p = 0; p < len; ++p) {
+#pragma unroll
+      for (int t = 0; t < width; ++t)
+        __bang_mul_scalar(product + t * channels, gt + p * channels, x[p * width + t], channels);
+      __bang_add(sum, sum, product, size);
+      if (db && first == 0) __bang_add(bias, bias, gt + p * channels, channels);
+    }
   }
+  __bang_transpose(product, sum, width, channels);
+  __memcpy(dw + first, product, count * sizeof(float), NRAM2GDRAM,
+           taps * sizeof(float), width * sizeof(float), channels - 1);
+  if (db && first == 0) __memcpy(db, bias, channels * sizeof(float), NRAM2GDRAM);
 }
 } // namespace
 
 void launch(const float *x, const float *dy, float *dw, float *db, float *packed,
             int rows, int cols, cnrtQueue_t queue) {
-  const cnrtDim3_t grid{4, 32, 1};
+  const cnrtDim3_t grid{4, tasks / 4, 1};
   gather<<<grid, cnrtFuncTypeUnion1, queue>>>(x, packed, rows, cols);
   if (cnrtGetLastError() != cnrtSuccess)
     throw std::runtime_error("RGB patch gather launch failed");
