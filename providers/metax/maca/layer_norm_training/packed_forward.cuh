@@ -1,8 +1,7 @@
 #pragma once
 
-// One wave covers two rows. Quad component k in lane j owns partition
-// 4*j+k of normalize's 128-way Welford tree. The shuffle distances map to
-// original column distances 64,32,16,8,4. Finish distances 2 and 1 locally.
+// One wave covers two rows. Stage the four partials in normalize's order
+// before reduction, including the same shared-memory rounding boundary.
 template <int Width>
 __global__ void packed_forward(const BF *x, const BF *weight, const BF *bias, BF *out,
                                float *mean, float *rstd, float eps) {
@@ -26,15 +25,19 @@ __global__ void packed_forward(const BF *x, const BF *weight, const BF *bias, BF
       p[k].b += delta * (v - p[k].a);
     }
   }
+  __shared__ Pair scratch[2][threads];
+  auto *partial = scratch[threadIdx.x / group];
 #pragma unroll
-  for (int step = group / 2; step; step /= 2) {
+  for (int k = 0; k < 4; ++k)
+    partial[col + k] = p[k];
+  __syncthreads();
+  const int j = threadIdx.x % group;
+  const auto lo = merge(partial[j], partial[j + 2 * group], items);
+  const auto hi = merge(partial[j + group], partial[j + 3 * group], items);
+  auto m = merge(lo, hi, 2 * items);
 #pragma unroll
-    for (int k = 0; k < 4; ++k)
-      p[k] = merge(p[k], down(p[k], step), Width / (8 * step));
-  }
-  const auto lo = merge(p[0], p[2], Width / 4);
-  const auto hi = merge(p[1], p[3], Width / 4);
-  const auto m = merge(lo, hi, Width / 2);
+  for (int step = group / 2; step; step /= 2)
+    m = merge(m, down(m, step), Width / (2 * step));
   const float avg = __shfl_sync(~0ULL, m.a, 0, group);
   const float inv = rsqrtf(__shfl_sync(~0ULL, m.b, 0, group) / Width + eps);
   if (!col) {
