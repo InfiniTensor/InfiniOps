@@ -153,6 +153,25 @@ void exercise(const sdk::Registry &reg, Context ctx, const Context &other, DataT
   }
 }
 
+#ifdef GELU_ATTACH
+// Import the installed primary through its typed next SDK registration.
+// Test both selection policies in a single registry, without changing the SDK.
+void assemble(sdk::Registry &reg) {
+  const auto &installed = sdk::global_registry();
+  constexpr auto device = Device::Type::kMetax;
+  const auto primary = installed.default_id<G>(device);
+  require(primary == std::string("pilot.metax.gelu.0:") + G::hash, "installed MACA default");
+  const auto &provider = installed.registration(primary).typed<G>(installed);
+  require(!provider.composition, "expected a direct MACA provider");
+  reg.add<G>(provider.value);
+  reg.set_default<G>(device, primary);
+  sdk::register_local_providers(reg);
+  reg.freeze();
+  require(reg.default_id<G>(device) == primary, "default changed after registration");
+  std::cout << "default=" << primary << " explicit=" << id << std::endl;
+}
+#endif
+
 void routing(const sdk::Registry &reg, Context ctx) {
   Buffer x({-2, 0, 99, 1, 2}), y({-7, -7, -7, -7, -7});
   const G::Args empty{Tensor(x.storage.get(), {0}, fp, ctx.device),
@@ -171,11 +190,10 @@ void routing(const sdk::Registry &reg, Context ctx) {
     require(i == 2 || i == 3 ? actual[i] == -7 :
             close(reference(original[i < 2 ? i : i - 1], false), actual[i], fp), "padded result");
 #ifdef GELU_ATTACH
-  const auto &base = sdk::global_registry();
   const G::Args a{Tensor(x.storage.get(), {2, 2}, fp, ctx.device, {1, 3}),
                   Tensor(y.storage.get(), {2, 2}, fp, ctx.device, {1, 3})};
   require(!reg.can_prepare<G>(ctx, a, {}, Policy{id}), "unexpected layout support");
-  auto fallback = base.prepare<G>(ctx, a, {});
+  auto fallback = reg.prepare<G>(ctx, a, {});
   require(fallback.provider_id() == std::string("pilot.metax.gelu.0:") + G::hash, "default");
   fallback.run(ctx, a);
   check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
@@ -197,8 +215,7 @@ int main() try {
   other.stream = b.value;
 #ifdef GELU_ATTACH
   sdk::Registry reg;
-  sdk::register_local_providers(reg);
-  reg.freeze();
+  assemble(reg);
 #else
   const auto &reg = sdk::global_registry();
 #endif

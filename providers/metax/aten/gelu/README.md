@@ -45,7 +45,7 @@ ctest --test-dir build-check --output-on-failure
 
 For an existing MACA SDK without the variant, additionally set
 `-DGELU_ATTACH=ON -DINFINIOPS_METAX_ATEN_ROOT="$TORCH"` to attach it in a
-local test registry and verify the global strided fallback. Run with one
+local test registry alongside the SDK’s MACA default and verify strided fallback. Run with one
 authorized visible device. Tests compare both modes to FP64 formulas, sweep
 all 16-bit encodings, check empty writes, guards, aliasing, mode changes,
 stream and offset rebinding, and reject unsupported layouts.
