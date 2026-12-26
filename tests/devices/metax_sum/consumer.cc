@@ -603,10 +603,9 @@ void test_four(Context ctx, std::size_t tokens, std::size_t cols, bool keep) {
 
 // A packed column view and its row-major copy must use the same FP32
 // mcDNN reduction. Also compare storage bits for NaN, ties and signed zero.
-void test_packed_columns(Context ctx, std::size_t cols, bool keep, bool extended) {
+void test_packed_columns(Context ctx, std::size_t rows, std::size_t cols, bool keep, bool extended) {
   using Sum = contracts::Sum;
   using Word = std::uint16_t;
-  constexpr std::size_t rows = 1025;
   constexpr auto dtype = DataType::kBFloat16;
   constexpr Word guard = 0x49ad;
   const auto n = rows * cols;
@@ -617,7 +616,8 @@ void test_packed_columns(Context ctx, std::size_t cols, bool keep, bool extended
   auto in = allocate((n + 2) * sizeof(Word)), copy = allocate(n * sizeof(Word));
   auto out = allocate((cols + 2) * sizeof(Word));
   auto view = [&](unsigned offset) {
-    return Tensor(static_cast<Word *>(in.get()) + offset, {rows, cols}, dtype, ctx.device, {1, rows});
+    return Tensor(static_cast<Word *>(in.get()) + offset, {rows, cols}, dtype, ctx.device,
+                  {1, static_cast<Tensor::Stride>(rows)});
   };
   const Tensor contiguous(copy.get(), {rows, cols}, dtype, ctx.device);
   const Tensor y(static_cast<Word *>(out.get()) + 1,
@@ -630,7 +630,8 @@ void test_packed_columns(Context ctx, std::size_t cols, bool keep, bool extended
     throw std::runtime_error("packed column Sum extension not selected");
 
   auto baseline = reg.prepare<Sum>(ctx, {contiguous, y}, attrs, dense);
-  auto plan = reg.prepare<Sum>(ctx, {view(0), y}, attrs, packed);
+  auto plan = extended ? reg.prepare<Sum>(ctx, {view(0), y}, attrs)
+                       : reg.prepare<Sum>(ctx, {view(0), y}, attrs, packed);
   const auto bytes = plan.workspace_size_in_bytes();
   if (plan.provider_id() != packed.provider_id || plan.capture_safe() ||
       bytes != n * sizeof(Word) + baseline.workspace_size_in_bytes())
@@ -706,12 +707,14 @@ void test_packed_boundaries(Context ctx) {
             ctx, {x, y}, {std::vector<std::int64_t>{0}, false}, Policy{"metax.maca.sum.packed_columns"}))
       throw std::runtime_error("packed column Sum accepted an unqualified view");
   };
-  for (auto cols : {1023, 1025, 4095, 4097}) reject(1025, cols, 1025, DataType::kBFloat16);
-  for (auto cols : {1024, 4096}) {
-    for (auto rows : {1024, 1026}) reject(rows, cols, rows, DataType::kBFloat16);
-    reject(1025, cols, 1026, DataType::kBFloat16);
-    reject(1025, cols, 1025, DataType::kFloat16);
-    reject(1025, cols, 1025, DataType::kFloat32);
+  for (auto rows : {577, 1025}) {
+    for (auto cols : {1023, 1025, 4095, 4097}) reject(rows, cols, rows, DataType::kBFloat16);
+    for (auto cols : {1024, 4096}) {
+      for (auto n : {rows - 1, rows + 1}) reject(n, cols, n, DataType::kBFloat16);
+      reject(rows, cols, rows + 1, DataType::kBFloat16);
+      reject(rows, cols, rows, DataType::kFloat16);
+      reject(rows, cols, rows, DataType::kFloat32);
+    }
   }
 }
 
@@ -774,8 +777,9 @@ int main(int argc, char **argv) {
       test_four_boundary(ctx);
       test_packed_boundaries(ctx);
       const bool extended = argc > 2 && std::string(argv[2]) == "--packed-columns";
-      for (auto cols : {1024, 4096})
-        for (bool keep : {false, true}) test_packed_columns(ctx, cols, keep, extended);
+      for (auto rows : {577, 1025})
+        for (auto cols : {1024, 4096})
+          for (bool keep : {false, true}) test_packed_columns(ctx, rows, cols, keep, extended);
       std::cout << "PASS packed BF16 column Sum, workspace and rebind\n";
       for (auto tokens : {315, 390}) {
         test_four<std::uint16_t>(ctx, tokens, 128, true);
