@@ -58,6 +58,20 @@ void check(const sdk::Registry &registry, const Context &ctx, const Context &oth
       require(!registry.can_prepare<Op>(ctx, bad, bounds), "accepted alias");
       require(!plan.run_if_supported(other, bad, bounds), "submitted alias");
     }
+    const auto device = ctx.device;
+    const auto reject = [&](const Op::Args &bad) {
+      require(!registry.can_prepare<Op>(ctx, bad, bounds), "accepted invalid binding");
+      require(!registry.can_prepare<Op>(ctx, bad, bounds, Policy{plan.provider_id()}),
+              "explicit selection accepted invalid binding");
+      require(!plan.run_if_supported(other, bad, bounds), "rebound invalid storage");
+    };
+    reject({args.input, {y, {1, n}, fp, device}});
+    reject({args.input, {y, {n, 1}, DataType::kInt32, device}});
+    reject({args.input, {reinterpret_cast<char *>(y) + 1, {n, 1}, fp, device}});
+    reject({{x, {n, 1}, fp, device, {2, 1}}, args.out});
+    reject({args.input, {y, {n, 1}, fp, device, {2, 1}}});
+    require(!plan.run_if_supported(other, bind(nullptr, y), bounds), "submitted null input");
+    require(!plan.run_if_supported(other, bind(x, nullptr), bounds), "submitted null output");
     const auto nan = std::numeric_limits<double>::quiet_NaN();
     require(!registry.can_prepare<Op>(ctx, args, {nan, 1}), "accepted NaN lower");
     require(!registry.can_prepare<Op>(ctx, args, {-1, nan}), "accepted NaN upper");
@@ -70,11 +84,12 @@ void check(const sdk::Registry &registry, const Context &ctx, const Context &oth
 
   // Rebind the same plan to independently offset buffers and nonblocking
   // streams. Order host copies and the operation on the live stream.
-  for (unsigned k : {0u, 1u, 2u, 3u, 4u}) {
+  for (unsigned k : {0u, 1u, 2u, 3u, 4u, 5u}) {
     const auto &live = k % 2 ? other : ctx;
     auto stream = static_cast<cudaStream_t>(live.stream);
-    const unsigned a = k == 1 ? 1 : k == 3 ? 2 : 0;
-    const unsigned b = k == 2 ? 3 : k == 3 ? 1 : 0;
+    constexpr unsigned src_offsets[] = {0, 1, 0, 2, 0, 4};
+    constexpr unsigned dst_offsets[] = {0, 0, 3, 1, 0, 4};
+    const auto a = src_offsets[k], b = dst_offsets[k];
     std::vector<Word> input(n + 16, 0xdeadbeef), expected(n + 16, 0xbad00bad);
     std::vector<Word> output(expected), actual(n + 16);
     for (std::size_t i = 0; i < n; ++i) {
@@ -111,7 +126,7 @@ int main(int argc, char **argv) try {
   const Op::Attrs bounds[] = {{-inf, 0.}, {-inf, -0.}, {-0., 0.}, {0., -0.},
                               {-inf, inf}, {2., -3.}, {-0.25, -0.25},
                               {-1. - 0x1p-24, 1. + 0x1p-24}, {-0x1p-149, 0x1p-149}};
-  for (auto n : {0, 1, 3, 4, 255, 256, 257, 4095, 4096, 4097, 65535, 65536, 65537})
+  for (auto n : {0, 1, 3, 4, 255, 256, 257, 4095, 4096, 4097, 65535, 65536, 65537, 1048576})
     for (auto attr : bounds) check(sdk::global_registry(), ctx, other, n, attr);
   std::cout << "HYGON_CLAMP_SCALAR_PASSED " << bus << '\n';
   return 0;
