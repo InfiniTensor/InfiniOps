@@ -1,0 +1,123 @@
+#include "kernel.h"
+
+#include <bang.h>
+#include <cmath>
+#include <stdexcept>
+
+namespace infini::ops::cambricon::offset_rms {
+namespace {
+using BF = __bang_bfloat16;
+constexpr int batch = 8;
+constexpr int lanes = batch * width;
+
+__mlu_func__ void read(float *dest, BF *buf, const Word *src, int n) {
+  __memcpy(buf, src, n * sizeof(BF), GDRAM2NRAM);
+  __bang_bfloat162float(dest, buf, n);
+}
+
+template<bool Backward, bool Residual>
+__mlu_global__ void normalize(Rows a) {
+  __nram__ BF buf[lanes];
+  __nram__ float u[lanes], p[lanes], tmp[lanes], gain[width], inv[batch];
+  __nram__ float acc[Backward ? width : 1], block[Backward ? width : 1];
+  read(gain, buf, a.w, width);
+  __bang_add_scalar(gain, gain, 1.f, width);
+  if constexpr (Backward) {
+    if (a.dw) __bang_write_value(acc, width, 0.f);
+  }
+  for (int row = taskId * batch; row < a.count; row += taskDim * batch) {
+    const int k = a.count - row < batch ? a.count - row : batch;
+    const int at = row * width, n = k * width;
+    read(u, buf, a.x + at, n);
+    if constexpr (Backward) {
+      __memcpy(inv, a.saved + row, k * sizeof(float), GDRAM2NRAM);
+      read(p, buf, a.dy + at, n);
+    } else {
+      if constexpr (Residual) {
+        read(p, buf, a.skip + at, n);
+        __bang_add(u, u, p, n);
+        __bang_float2bfloat16_rn(buf, u, n);
+        __memcpy(a.sum + at, buf, n * sizeof(BF), NRAM2GDRAM);
+        __bang_bfloat162float(u, buf, n);
+      }
+      __bang_mul(tmp, u, u, n);
+      for (int j = 0; j < k; ++j)
+        inv[j] = 1.f / sqrtf(__bang_sum(tmp + j * width, width) / float(width) + a.eps);
+      __memcpy(a.inverse + row, inv, k * sizeof(float), NRAM2GDRAM);
+    }
+    for (int j = 0; j < k; ++j)
+      __bang_mul_scalar(u + j * width, u + j * width, inv[j], width);
+    if constexpr (Backward) {
+      // OFFSET dW uses the unrounded normalized value and the original dy.
+      if (a.dw) {
+        __bang_mul(tmp, u, p, n);
+        __bang_sumpool(block, tmp, width, k, 1, k, 1);
+        __bang_add(acc, acc, block, width);
+      }
+      __bang_cycle_mul(p, p, gain, n, width);
+      __bang_mul(tmp, u, p, n);
+      for (int j = 0; j < k; ++j) {
+        const float dot = __bang_sum(tmp + j * width, width) / float(width);
+        __bang_mul_scalar(u + j * width, u + j * width, dot, width);
+      }
+      __bang_sub(p, p, u, n);
+      for (int j = 0; j < k; ++j)
+        __bang_mul_scalar(p + j * width, p + j * width, inv[j], width);
+    } else {
+      __bang_cycle_mul(p, u, gain, n, width);
+    }
+    __bang_float2bfloat16_rn(buf, p, n);
+    if constexpr (Backward && Residual) {
+      if (a.dsum) {
+        // Add the skip-edge cotangent after rounding the norm gradient.
+        __bang_bfloat162float(p, buf, n);
+        read(u, buf, a.dsum + at, n);
+        __bang_add(p, p, u, n);
+        __bang_float2bfloat16_rn(buf, p, n);
+      }
+      __memcpy(a.dskip + at, buf, n * sizeof(BF), NRAM2GDRAM);
+    }
+    __memcpy(a.out + at, buf, n * sizeof(BF), NRAM2GDRAM);
+  }
+  if constexpr (Backward) {
+    if (a.dw)
+      __memcpy(a.partials + taskId * width, acc, width * sizeof(float), NRAM2GDRAM);
+  }
+}
+
+constexpr int tile = 128;
+__mlu_global__ void reduce(Rows a) {
+  __nram__ float part[workers * tile], sum[tile];
+  __nram__ BF out[tile];
+  const int col = taskId * tile;
+  __memcpy(part, a.partials + col, tile * sizeof(float), GDRAM2NRAM,
+           tile * sizeof(float), width * sizeof(float), workers - 1);
+  __bang_sumpool(sum, part, tile, workers, 1, workers, 1);
+  __bang_float2bfloat16_rn(out, sum, tile);
+  __memcpy(a.dw + col, out, tile * sizeof(BF), NRAM2GDRAM);
+}
+
+void check() {
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon OFFSET RMSNorm submission error");
+}
+} // namespace
+
+void launch(cnrtQueue_t queue, Rows rows) {
+  check();
+  const cnrtDim3_t grid{workers, 1, 1};
+  if (rows.dy) {
+    if (rows.dskip) normalize<true, true><<<grid, cnrtFuncTypeBlock, queue>>>(rows);
+    else normalize<true, false><<<grid, cnrtFuncTypeBlock, queue>>>(rows);
+  } else {
+    if (rows.skip) normalize<false, true><<<grid, cnrtFuncTypeBlock, queue>>>(rows);
+    else normalize<false, false><<<grid, cnrtFuncTypeBlock, queue>>>(rows);
+  }
+  check();
+  if (rows.dw) {
+    const cnrtDim3_t tiles{width / tile, 1, 1};
+    reduce<<<tiles, cnrtFuncTypeBlock, queue>>>(rows);
+    check();
+  }
+}
+} // namespace infini::ops::cambricon::offset_rms
