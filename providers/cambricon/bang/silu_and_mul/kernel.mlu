@@ -3,6 +3,7 @@
 #include "native/cambricon/data_type_.h"
 
 #include <cmath>
+#include <cstdint>
 #include <type_traits>
 
 namespace infini::ops::cambricon {
@@ -14,6 +15,75 @@ template <class T> __mlu_device__ float load(T value) {
     return __bfloat162float(value);
   else
     return value;
+}
+
+using BF = __bang_bfloat16;
+
+// Split only within a row. Distribute 64-element groups evenly across
+// tasks so that a wide row does not leave most cores processing tails.
+__mlu_global__ void packed_bf16(const BF *input, BF *out, const std::size_t *shape,
+                                 const std::ptrdiff_t *input_strides,
+                                 const std::ptrdiff_t *out_strides, int rank,
+                                 int rows, int width, bool contiguous) {
+  if (__is_mpu()) return;
+  constexpr int tile = 12288;
+  __nram__ BF gate[tile], value[tile];
+  __nram__ float x[tile], e[tile], y[tile];
+  const int parts = (width + tile - 1) / tile;
+  const int groups = (width + 63) / 64;
+  const int per = groups / parts, extra = groups % parts;
+  const int xs = contiguous ? 1 : input_strides[rank - 1];
+  const int ys = contiguous ? 1 : out_strides[rank - 1];
+  for (int i = taskId; i < rows * parts; i += taskDim) {
+    const int row = i / parts, part = i % parts;
+    const int col = (part * per + (part < extra ? part : extra)) * 64;
+    const int n = (per + (part < extra)) * 64;
+    const int live = width - col < n ? width - col : n;
+    std::ptrdiff_t src = 2 * row * width, dst = row * width;
+    if (!contiguous) {
+      int index = row;
+      src = dst = 0;
+      for (int d = rank - 2; d >= 0; --d) {
+        const auto coord = static_cast<std::ptrdiff_t>(index % shape[d]);
+        index /= shape[d];
+        src += coord * input_strides[d];
+        dst += coord * out_strides[d];
+      }
+    }
+    const BF *g = input + src + std::ptrdiff_t(col) * xs;
+    const BF *v = g + std::ptrdiff_t(width) * xs;
+    BF *result = out + dst + std::ptrdiff_t(col) * ys;
+    if (live != n) {
+      __bang_write_value(reinterpret_cast<int *>(gate), n / 2, 0);
+      __bang_write_value(reinterpret_cast<int *>(value), n / 2, 0);
+    }
+    if (xs == 1) {
+      __memcpy(gate, g, live * sizeof(BF), GDRAM2NRAM);
+      __memcpy_async(value, v, live * sizeof(BF), GDRAM2NRAM);
+    } else {
+      __memcpy(gate, g, sizeof(BF), GDRAM2NRAM, sizeof(BF), xs * sizeof(BF), live - 1);
+      __memcpy_async(value, v, sizeof(BF), GDRAM2NRAM, sizeof(BF), xs * sizeof(BF), live - 1);
+    }
+    __bang_bfloat162float(x, gate, n);
+    // Match scalar expf and multiply the negative numerator *before*
+    // division. The fast __bang_exp can change the final BF16 word.
+    __bang_abs(e, x, n);
+    __bang_mul_scalar(e, e, -1.f, n);
+    __cn_vector_exp_f32(n, e, e);
+    __bang_ge_scalar(y, x, 0.f, n);
+    __bang_maximum(y, y, e, n);
+    __bang_mul(y, x, y, n);
+    __bang_add_scalar(e, e, 1.f, n);
+    __bang_div(y, y, e, n);
+    __sync_io();
+    __bang_bfloat162float(x, value, n);
+    __bang_mul(y, y, x, n);
+    __bang_float2bfloat16_rn(gate, y, n);
+    if (ys == 1)
+      __memcpy(result, gate, live * sizeof(BF), NRAM2GDRAM);
+    else
+      __memcpy(result, gate, sizeof(BF), NRAM2GDRAM, ys * sizeof(BF), sizeof(BF), live - 1);
+  }
 }
 
 template <class T>
@@ -65,6 +135,17 @@ void LaunchSiluAndMulFp32(cnrtQueue_t queue, cnrtDim3_t grid,
                               rank * sizeof(*input_strides), queue, cnrtMemcpyHostToDev));
     CNRT_CHECK(cnrtMemcpyAsync(device_out_strides, const_cast<std::ptrdiff_t *>(out_strides),
                               rank * sizeof(*out_strides), queue, cnrtMemcpyHostToDev));
+  }
+  if constexpr (std::is_same_v<T, BF>) {
+    const auto valid_step = [](std::ptrdiff_t step) { return step > 0 && step <= 32767; };
+    if (width >= 64 && elements >= 4096 && elements <= INT32_MAX / 2 &&
+        (contiguous || (valid_step(input_strides[rank - 1]) && valid_step(out_strides[rank - 1])))) {
+      packed_bf16<<<grid, cnrtFuncTypeUnion1, queue>>>(
+          static_cast<const BF *>(input), static_cast<BF *>(out), device_shape,
+          device_input_strides, device_out_strides, rank, elements / width, width, contiguous);
+      CNRT_CHECK(cnrtGetLastError());
+      return;
+    }
   }
   silu_and_mul_fp32<T><<<grid, cnrtFuncTypeUnion1, queue>>>(
       static_cast<const T *>(input), static_cast<T *>(out), device_shape,

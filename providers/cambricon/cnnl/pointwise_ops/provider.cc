@@ -3,6 +3,7 @@
 #include <infini/ops/contracts/exp.h>
 #include <infini/ops/contracts/log.h>
 #include <infini/ops/contracts/silu_backward.h>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -51,9 +52,22 @@ struct Release {
   }
 };
 
+// This CNNL/device pair evaluates high-precision BF16 SiLU backward with
+// the same rounding as FP32 promotion for every BF16 (input, gradient)
+// pair. Keep the explicit casts on other runtimes and small inputs.
+bool direct_silu_bf16(const Tensor &input) {
+  if (input.dtype() != DataType::kBFloat16 || input.numel() < 4096) return false;
+  int major = 0, minor = 0, patch = 0;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  cnrtDeviceProp_t prop{};
+  return major == 2 && minor == 2 && patch == 14 &&
+         cnrtGetDeviceProperties(&prop, static_cast<int>(input.device().index())) == cnrtSuccess &&
+         std::strcmp(prop.name, "MLU590-M9D") == 0;
+}
+
 template <class Op> class Plan final : public sdk::Implementation<Op> {
   vendor::Handle handle_;
-  vendor::Descriptor fp32_, bf16_;
+  vendor::Descriptor compute_, bf16_;
   std::unique_ptr<std::remove_pointer_t<cnnlActivationDescriptor_t>, Release> activation_;
   std::size_t stride_ = 0;
 
@@ -62,11 +76,13 @@ template <class Op> class Plan final : public sdk::Implementation<Op> {
     if (!a.input.numel()) return;
     handle_ = vendor::create_handle<true>();
     const int64_t count = a.input.numel(), step = 1;
-    fp32_ = vendor::create_descriptor<true>(DataType::kFloat32, 1, &count, &step);
+    const bool direct = silu<Op> && direct_silu_bf16(a.input);
+    const auto dtype = direct ? DataType::kBFloat16 : DataType::kFloat32;
+    compute_ = vendor::create_descriptor<true>(dtype, 1, &count, &step);
     // Round each FP32 temporary up to the CNNL workspace alignment.
     stride_ = (a.input.numel() * sizeof(float) + 255) & ~std::size_t(255);
     if constexpr (silu<Op>) {
-      if (a.input.dtype() == DataType::kBFloat16)
+      if (!direct && a.input.dtype() == DataType::kBFloat16)
         bf16_ = vendor::create_descriptor<true>(DataType::kBFloat16, 1, &count, &step);
       cnnlActivationDescriptor_t raw{};
       vendor::check<true>(cnnlCreateActivationDescriptor(&raw) == CNNL_STATUS_SUCCESS && raw,
@@ -89,7 +105,7 @@ template <class Op> class Plan final : public sdk::Implementation<Op> {
     if (!a.input.numel()) return;
     auto *out = const_cast<void *>(output<Op>(a).data());
     auto handle = handle_.get();
-    auto fp = fp32_.get();
+    auto fp = compute_.get();
     check(cnnlSetQueue(handle, static_cast<cnrtQueue_t>(ctx.stream)), "CNNL queue");
     if constexpr (silu<Op>) {
       const void *x = a.input.data(), *dy = a.grad_output.data();

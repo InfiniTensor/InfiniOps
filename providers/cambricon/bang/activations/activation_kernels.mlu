@@ -125,6 +125,45 @@ __mlu_global__ void gelu_dense(const Bf16 *input, Bf16 *out, int count) {
   __memcpy(out + i, dst[slot], live * sizeof(Bf16), NRAM2GDRAM);
 }
 
+// Three slots overlap the next read and previous write with computation.
+// Each task owns disjoint tiles, including when input == out.
+using BF = __bang_bfloat16;
+__mlu_global__ void silu_bf16(const BF *input, BF *out, int count) {
+  constexpr int tile = 16384;
+  const int stride = taskDim * tile;
+  int start = taskId * tile;
+  if (__is_mpu() || start >= count) return;
+  __nram__ BF data[3][tile];
+  __nram__ float x[tile], y[tile];
+  BF *prev = data[2], *current = data[0], *next = data[1];
+  int n = count - start < tile ? count - start : tile;
+  __memcpy(current, input + start, n * sizeof(BF), GDRAM2NRAM);
+  for (;;) {
+    const int following = start + stride;
+    const int live = count - following < tile ? count - following : tile;
+    if (live > 0)
+      __memcpy_async(next, input + following, live * sizeof(BF), GDRAM2NRAM);
+    if (start >= stride)
+      __memcpy_async(out + start - stride, prev, tile * sizeof(BF), NRAM2GDRAM);
+    __bang_bfloat162float(x, current, n);
+    __bang_mul_scalar(y, x, -1.0f, n);
+    __bang_exp(y, y, n);
+    __bang_add_scalar(y, y, 1.0f, n);
+    __bang_div(y, 1.0f, y, n);
+    __bang_mul(y, y, x, n);
+    __bang_float2bfloat16_rn(current, y, n);
+    __sync();
+    if (live <= 0) break;
+    BF *free = prev;
+    prev = current;
+    current = next;
+    next = free;
+    start = following;
+    n = live;
+  }
+  __memcpy(out + start, current, n * sizeof(BF), NRAM2GDRAM);
+}
+
 // Use one FP32 vector pipeline for both storage formats and FP32 itself.
 // Keep unaligned tails in NRAM and store only the live elements.
 template <class T, bool silu>
@@ -228,6 +267,15 @@ void LaunchSigmoidFamily(cnrtQueue_t queue, cnrtDim3_t grid,
   layout = stage_layout(queue, workspace, layout);
   if (const auto prior = cnrtGetLastError(); prior != cnrtSuccess)
     throw std::runtime_error(cnrtGetErrorStr(prior));
+  if constexpr (silu && std::is_same_v<T, BF>) {
+    if (layout.input_contiguous && layout.out_contiguous && layout.elements >= (1u << 20) &&
+        layout.elements <= (1u << 30) && layout.elements % 64 == 0) {
+      silu_bf16<<<grid, cnrtFuncTypeUnion1, queue>>>(
+          static_cast<const BF *>(input), static_cast<BF *>(out), layout.elements);
+      CNRT_CHECK(cnrtGetLastError());
+      return;
+    }
+  }
   if (layout.input_contiguous && layout.out_contiguous)
     sigmoid_dense<T, silu><<<grid, cnrtFuncTypeUnion1, queue>>>(
         static_cast<const T *>(input), static_cast<T *>(out), layout.elements);
