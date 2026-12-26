@@ -1,10 +1,12 @@
 #include <infini/ops/contracts/cast_accumulate.h>
-#include <mcr/mc_runtime.h>
+#include "../common/primary_handle.h"
+#include "../stream_context.h"
 #include <common/maca_fp16.h>
 #include <common/maca_bfloat16.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -18,12 +20,45 @@ __global__ void accumulate_cast(const T* src, float* dst, std::size_t count) {
     dst[i] += Runtime::convert(src[i]);
 }
 
-// The contract checks overlap, shape and natural alignment on each binding.
-// The caller qualifies its stream and destination using the existing device guard.
+// Four aligned BF16 inputs and four FP32 accumulators per thread. The
+// caller bounds the element count, so even the rounded-up grid fits unsigned.
+template <class Runtime>
+__global__ void accumulate_bfloat4(const typename Runtime::BFloat *__restrict__ src,
+                                   float *__restrict__ dst, unsigned count) {
+  const unsigned id = blockIdx.x * blockDim.x + threadIdx.x;
+  const unsigned offset = 4 * id;
+  if (offset + 4 <= count) {
+    alignas(8) typename Runtime::BFloat x[4];
+    alignas(16) float y[4];
+    __builtin_memcpy(x, __builtin_assume_aligned(src + offset, 8), sizeof(x));
+    __builtin_memcpy(y, __builtin_assume_aligned(dst + offset, 16), sizeof(y));
+#pragma unroll
+    for (unsigned i = 0; i < 4; ++i)
+      y[i] += Runtime::convert(x[i]);
+    __builtin_memcpy(__builtin_assume_aligned(dst + offset, 16), y, sizeof(y));
+  } else if (offset < count) {
+    for (unsigned i = offset; i < count; ++i)
+      dst[i] += Runtime::convert(src[i]);
+  }
+}
+
 template <class Runtime>
 class CastAccumulatePlan final : public sdk::Implementation<contracts::CastAccumulate> {
   using C = contracts::CastAccumulate;
+  const metax::ContextIdentity owner_ = metax::current_context();
+
  public:
+  CastAccumulatePlan() {
+    if (!owner_.context)
+      throw std::runtime_error("CastAccumulate could not identify the active context");
+  }
+
+  Support binding_support(const Context &) const override {
+    return metax::current_context() == owner_
+               ? Support::Yes()
+               : Support::No("CastAccumulate requires the preparation context");
+  }
+
   static Support supports(const Context& ctx, const C::Args& a, bool output_supported) {
     if (!output_supported || a.input.device() != ctx.device || !a.input.IsContiguous())
       return Support::No("CastAccumulate requires contiguous storage on the active device");
@@ -35,7 +70,16 @@ class CastAccumulatePlan final : public sdk::Implementation<contracts::CastAccum
     const auto blocks = static_cast<unsigned>(std::min<std::size_t>(65535, 1 + (count - 1) / 256));
     const auto stream = static_cast<typename Runtime::Stream>(ctx.stream);
     auto* dst = static_cast<float*>(const_cast<void*>(a.out.data()));
-    if (a.input.dtype() == DataType::kBFloat16)
+    Runtime::check_launch();
+    // On C500 the original grid-stride kernel approaches streaming bandwidth
+    // for large shards. Check both addresses again after every Plan rebind.
+    if (a.input.dtype() == DataType::kBFloat16 && count >= (2u << 20) &&
+        count <= (24u << 20) && reinterpret_cast<std::uintptr_t>(a.input.data()) % 8 == 0 &&
+        reinterpret_cast<std::uintptr_t>(dst) % 16 == 0) {
+      const unsigned grid = (static_cast<unsigned>(count) + 1023) / 1024;
+      accumulate_bfloat4<Runtime><<<grid, 256, 0, stream>>>(
+          static_cast<const typename Runtime::BFloat *>(a.input.data()), dst, static_cast<unsigned>(count));
+    } else if (a.input.dtype() == DataType::kBFloat16)
       accumulate_cast<Runtime, typename Runtime::BFloat><<<blocks, 256, 0, stream>>>(
           static_cast<const typename Runtime::BFloat*>(a.input.data()), dst, count);
     else
@@ -66,9 +110,7 @@ struct AccumulatorRuntime {
 using Accumulator = cuda_style::CastAccumulatePlan<AccumulatorRuntime>;
 
 Support eligible(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
-  int current = -1;
-  if (!ctx.stream || ctx.device.type() != device || mcGetDevice(&current) != mcSuccess ||
-      current != ctx.device.index()) {
+  if (!metax::owns_stream(ctx)) {
     return Support::No("CastAccumulate requires an active stream on the current device");
   }
   const auto &out = args.out;
