@@ -12,6 +12,8 @@
 // pointer, an int device ordinal and zero as hipSuccess.
 extern "C" int hipStreamGetDevice(void *stream, int *device);
 
+#include "addcdiv_rows.cuh"
+
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -170,7 +172,12 @@ void add_foreach(sdk::Registry& registry, const std::string& id) {
       [](const Context& context, const Args& args, const Attrs&) {
         return supports(context, args.self);
       },
-      [](const Context&, const Args& args, const Attrs&) {
+      [](const Context&, const Args& args, const Attrs&)
+          -> std::unique_ptr<sdk::Implementation<Contract>> {
+        if constexpr (Op == Operation::Addcdiv) {
+          for (const auto &t : args.self)
+            if (t.numel() >= kChunk) return std::make_unique<AddcdivPlan>();
+        }
         return std::make_unique<ForeachPlan<Contract, Op>>(args);
       },
       device});

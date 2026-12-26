@@ -16,6 +16,7 @@ infiniops_add_provider_package(NAME hygon_dtk_foreach_pointwise ROOT "${CMAKE_CU
     arithmetic/foreach_addcmul_scalar arithmetic/foreach_addcdiv_scalar arithmetic/foreach_div_scalar
     arithmetic/foreach_add_scalar arithmetic/foreach_sqrt
   SOURCES foreach_pointwise.cc LANGUAGES CXX CUDA_RUNTIME dtk
+  PRIVATE_HEADERS addcdiv_rows.cuh
   INCLUDE_DIRS "${_hygon_dtk_include}"
   LINK_LIBRARIES CUDA::cudart "${_hygon_foreach_hip_runtime}")
 infiniops_hygon_dtk_device_code(infiniops_package_hygon_dtk_foreach_pointwise)
