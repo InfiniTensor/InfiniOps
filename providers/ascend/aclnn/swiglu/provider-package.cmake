@@ -24,6 +24,7 @@ endfunction()
 
 # This deployment has separate development (8.2.RC1) and runtime (9.1.0) roots.
 _swiglu_check("${_sg_inc}/acl/acl.h" 2f7d5a0c56840ff17baab073c794a0b21417b4fe4d0c856ec602cf1e8056561e)
+_swiglu_check("${_sg_inc}/acl/acl_mdl.h" 82a22fcc0ef3dbdd09e236ef950e8fbc1b6ff541e227f9ac6fb59845e3963373)
 _swiglu_check("${_sg_inc}/acl/acl_rt.h" 1a51b64e91f7e3d06c3081011949933ca52131e25bbc03e3f2b5bdf500bfd7d4)
 _swiglu_check("${_sg_inc}/aclnn/acl_meta.h" 8411cc22f1df768ed2a5de8373091c12f5db165bab394c192a27540b3358fdb6)
 _swiglu_check("${_sg_inc}/aclnn/aclnn_base.h" 5d689833240d3adb86bca36bca9116acca1b65e4fc4c5af1956178c2460242d7)

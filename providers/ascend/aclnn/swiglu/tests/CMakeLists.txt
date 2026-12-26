@@ -11,3 +11,9 @@ infiniops_add_test_runner(swiglu_suite RUNNERS ascend
             "${InfiniOps_CONTRACT_DIR}/silu_and_mul_backward.contract.json"
   SUITES "${InfiniOps_SUITE_DIR}/silu_and_mul.json"
          "${InfiniOps_SUITE_DIR}/silu_and_mul_backward.json")
+
+add_executable(swiglu_check check.cc)
+target_link_libraries(swiglu_check PRIVATE InfiniOps::infiniops swiglu_acl ${CMAKE_DL_LIBS})
+target_include_directories(swiglu_check PRIVATE "${INFINIOPS_ASCEND_SWIGLU_INCLUDE}/aclnn"
+  "${INFINIOPS_ASCEND_SWIGLU_INCLUDE}/aclnnop")
+set_target_properties(swiglu_check PROPERTIES ENABLE_EXPORTS ON)

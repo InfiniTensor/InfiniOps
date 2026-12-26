@@ -25,8 +25,9 @@ overrides. Requalify the headers, runtime, OPP and workspace before changing pin
 Both paths require naturally aligned FP16, BF16 or FP32 views, disjoint
 output storage and an explicit eager stream in the current ACL context. Dense
 leading axes fold into rows. For 2D row-padded tensors with unit inner stride,
-each row calls the same library separately to preserve output padding. The provider bounds shape prefix products to
-INT32_MAX / 4 elements. Empty views do no work. A nonempty plan reserves
+each row calls the same library separately to preserve output padding.
+The provider bounds shape prefix products to INT32_MAX / 4 elements.
+Empty views do no work. A nonempty plan reserves
 16 MiB via the ordinary SDK workspace protocol. Use a separate 256-byte
 aligned workspace on `run` or a stream-ordered allocator on `call`. One-shot
 executors bind fresh addresses on each run. Order the streams before moving
@@ -38,7 +39,7 @@ executor state disables this package until worker restart.
 
 Use a fresh install prefix, Ascend-enabled InfiniRT and the environment of
 the qualified runtime. Set RT to the InfiniRT install prefix, CANN to the
-runtime root and INC to the toolkit include directory. From the InfiniOps root:
+runtime root and INC to the toolkit include directory. Run these commands from the InfiniOps root.
 
 ```sh
 cmake -S . -B build-sg -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RT" \
@@ -56,3 +57,20 @@ cmake --build test-sg -j2
 
 On a reserved idle card with only that device visible, run
 `test-sg/swiglu_suite --device ascend --device-index 0 --require-explicit-stream --native-only`.
+
+Run `test-sg/swiglu_check` in the same isolated environment to exercise the
+installed SDK, same-device foreign streams, workspace, rebindings, layout and
+alias rejection. With the forward default option OFF in a standalone build,
+use `test-sg/swiglu_check --variant-only` to verify explicit selection and
+the absence of a competing forward default.
+
+The test counts calls while forwarding to the real libopapi symbols. It compares
+both outputs against a double-precision oracle and checks reduced outputs
+against the vendor FP32 path on identical inputs. The two gradient kernels can
+evaluate the derivative in a different FP32 order. For the fixed inputs only
+adjacent storage values at a gate-gradient midpoint (within one FP32 step)
+are accepted in that comparison. The value gradient and forward result must
+match exactly. The separate BF16 fixture distinguishes intermediate rounding.
+Timings use five warmups and 15 groups of ten plan runs on a single stream,
+synchronized once per group. They measure submission and completion with
+preallocated workspace, excluding allocation, input transfers and plan setup.
