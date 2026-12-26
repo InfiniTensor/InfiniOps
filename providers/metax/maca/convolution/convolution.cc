@@ -72,8 +72,9 @@ __global__ void spatial3(const float *input, const float *weight, const float *b
   constexpr int area = side * side;
   const int lane = blockIdx.x * blockDim.x + threadIdx.x;
   const int pixel = lane % area;
-  const int channel = (lane / area * 2) % cout;
-  const int batch = lane / area * 2 / cout;
+  // For small planes, keep a filter pair uniform across adjacent samples.
+  const int channel = side <= 4 ? lane / (area * 32) * 2 : (lane / area * 2) % cout;
+  const int batch = side <= 4 ? lane / area % 32 : lane / area * 2 / cout;
   const int row = pixel / side;
   const int col = pixel % side;
   float a = bias[channel];
