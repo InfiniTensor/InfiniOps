@@ -74,6 +74,9 @@ __device__ void point(float x, float u, float dy, BF &out, BF &dup) {
 
 template<bool Gelu, bool Grad, int N, bool Flat>
 __global__ void gated(Views v, Index count, Index width) {
+  if constexpr (Flat) {
+    v.gate.col = v.up.col = v.dy.col = v.out.col = v.dup.col = 1;
+  }
   for (Index i = (Index(blockIdx.x) * blockDim.x + threadIdx.x) * N;
        i < count; i += Index(gridDim.x) * blockDim.x * N) {
     const Index r = Flat ? 0 : i / width;
@@ -101,15 +104,17 @@ template<bool Gelu, bool Grad>
 void submit(cudaStream_t stream, Views v, Index count, Index width) {
   // Recheck actual bindings on every submission, including offset slices.
   constexpr int lanes = 4;
-  bool flat = true, packed = width % lanes == 0;
+  // A pack may cross a logical row only when every view is dense.
+  bool flat = true, packed = true, whole_rows = width % lanes == 0;
   for (auto p : {v.gate, v.up, v.dy, v.out, v.dup}) {
     if (!p.ptr) continue;
     flat &= p.col == 1 && p.row == width;
-    packed &= p.col == 1 && p.row % lanes == 0 &&
+    whole_rows &= p.row % lanes == 0;
+    packed &= p.col == 1 &&
               reinterpret_cast<std::uintptr_t>(p.ptr) % alignof(Pack<lanes>) == 0;
   }
-  if (packed && flat) launch<Gelu, Grad, lanes, true>(stream, v, count, width);
-  else if (packed) launch<Gelu, Grad, lanes, false>(stream, v, count, width);
+  if (packed && flat && count % lanes == 0) launch<Gelu, Grad, lanes, true>(stream, v, count, width);
+  else if (packed && whole_rows) launch<Gelu, Grad, lanes, false>(stream, v, count, width);
   else if (flat) launch<Gelu, Grad, 1, true>(stream, v, count, width);
   else launch<Gelu, Grad, 1, false>(stream, v, count, width);
   const auto status = cudaPeekAtLastError();

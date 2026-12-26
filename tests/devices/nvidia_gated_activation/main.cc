@@ -53,8 +53,8 @@ struct Storage {
   }
 };
 
-void exercise(Context ctx, Context other, int act, std::size_t width, bool split, int step) {
-  constexpr std::size_t rows = 5;
+void exercise(Context ctx, Context other, int act, std::size_t width, bool split, int step,
+              std::size_t rows = 5) {
   const auto pitch = width * step * (split ? 2 : 1);
   const auto span = rows * pitch;
   Storage x(span), u(span), dy(span), y(span), dg(span), du(span);
@@ -121,7 +121,7 @@ void exercise(Context ctx, Context other, int act, std::size_t width, bool split
     du.check(true);
   }
   std::cout << f.provider_id() << ' ' << b.provider_id() << " act=" << act << " width=" << width
-            << " split=" << split << " step=" << step << " PASS\n";
+            << " rows=" << rows << " split=" << split << " step=" << step << " PASS\n";
 }
 } // namespace
 
@@ -137,6 +137,9 @@ int main() {
         exercise(first, second, act, 1024, split, 1);
         exercise(second, first, act, 257, split, 1);
       }
+      // Only a dense view allows a vector to cross an odd-width row.
+      exercise(first, second, act, 257, false, 1, 4);
+      exercise(first, second, act, 257, true, 1, 4);
       exercise(first, second, act, 11, false, 3);
     }
     return 0;
