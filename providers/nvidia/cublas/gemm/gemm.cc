@@ -7,11 +7,67 @@ using namespace infini::ops;
 using Contract = contracts::Gemm;
 constexpr auto device = Device::Type::kNvidia;
 
+#ifdef INFINIOPS_NVIDIA_GEMM_WORKER_LEASE
+// One primary context per worker. Keep no tensor, plan, stream or user
+// workspace here. Acquire still performs the worker/context/math lookup;
+// bind_stream still runs on every submission, including after a stream change.
+class WorkerLease {
+public:
+  void retain(CUdevice ordinal, const std::shared_ptr<NvidiaGemmHandle> &owner) {
+    if (owner == slots_[0] || owner == slots_[1])
+      return;
+    if (slots_[0] && slots_[1])
+      return;
+
+    CUcontext current{};
+    if (cuCtxGetCurrent(&current) != CUDA_SUCCESS || !current)
+      return;
+    if (!primary_) {
+      unsigned flags{};
+      int active{};
+      CUcontext primary{};
+      if (cuDevicePrimaryCtxGetState(ordinal, &flags, &active) != CUDA_SUCCESS || !active ||
+          cuDevicePrimaryCtxRetain(&primary, ordinal) != CUDA_SUCCESS)
+        return;
+      if (primary != current) {
+        cuDevicePrimaryCtxRelease(ordinal);
+        return;
+      }
+      primary_ = primary;
+      ordinal_ = ordinal;
+    }
+    if (current == primary_)
+      slots_[slots_[0] ? 1 : 0] = owner;
+  }
+
+  ~WorkerLease() {
+    // Drop our references before giving up the primary context. Plans that
+    // outlive the worker retain the same lifetime obligations as before.
+    if (primary_) {
+      slots_[0].reset();
+      slots_[1].reset();
+      if (cuDevicePrimaryCtxRelease(ordinal_) != CUDA_SUCCESS)
+        std::fputs("InfiniOps GEMM primary context release failed\n", stderr);
+    }
+  }
+
+private:
+  CUcontext primary_{};
+  CUdevice ordinal_{};
+  std::shared_ptr<NvidiaGemmHandle> slots_[2];
+};
+#endif
+
 class GemmPlan final : public sdk::Implementation<Contract> {
 public:
   GemmPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0) != 0,
-                    attrs.allow_reduced_precision_reduction) {}
+                    attrs.allow_reduced_precision_reduction) {
+#ifdef INFINIOPS_NVIDIA_GEMM_WORKER_LEASE
+    static thread_local WorkerLease worker;
+    worker.retain(static_cast<CUdevice>(args.y.device().index()), submission_.lease());
+#endif
+  }
 
   bool capture_safe() const override { return true; }
 
