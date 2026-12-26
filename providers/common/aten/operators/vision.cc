@@ -1,4 +1,7 @@
 #include "kernel.h"
+#ifdef INFINIOPS_HYGON_REPLACE_BACKWARD
+#include "dtk/replace.h"
+#endif
 #ifdef INFINIOPS_ATEN_ASCENDC
 #include <torch_npu/csrc/core/npu/NPUStream.h>
 extern "C" void launch_npu_patch_layout(void *, unsigned char *, unsigned char *,
@@ -328,6 +331,27 @@ struct Replace : Vision<contracts::EmbeddingReplace> {
 
 struct ReplaceGrad : Vision<contracts::EmbeddingReplaceBackward> {
   static void run(const Args &a, const Attrs &v) {
+#ifdef INFINIOPS_HYGON_REPLACE_BACKWARD
+    // Recheck addresses on every execution, including prepared-plan rebinds.
+    auto packed = [](const Tensor &t) {
+      return t.IsContiguous() && !(reinterpret_cast<uintptr_t>(t.data()) & 15u);
+    };
+    // Near-saturated masks have little duplicate work to amortize.
+    // All-image inputs instead need only a packed gather after clearing.
+    const auto rows = a.dy.size(0), images = a.pos.numel();
+    if (a.dy.size(1) == 4096 && rows <= (a.dtable ? 512u : 65535u) &&
+        (a.dtable ? images == rows || images * 8 <= rows * 7 : rows > 512 || images >= 8) &&
+        packed(a.dy) && a.ids.IsContiguous() && a.pos.IsContiguous() &&
+        (!a.dtable || packed(*a.dtable)) && (!a.dupdates || packed(*a.dupdates))) {
+      if (a.dtable) view(*a.dtable).zero_();
+      dtk::replace_backward(static_cast<const int64_t *>(a.ids.data()),
+                            static_cast<const int *>(a.pos.data()), a.pos.numel(), a.dy.data(),
+                            a.dtable ? const_cast<void *>(a.dtable->data()) : nullptr,
+                            a.dupdates ? const_cast<void *>(a.dupdates->data()) : nullptr,
+                            a.dy.size(0), v.padding_idx, v.scale);
+      return;
+    }
+#endif
 #if defined(INFINIOPS_ATEN_GPU_KERNELS) || defined(INFINIOPS_ATEN_BANG) || defined(INFINIOPS_ATEN_ASCENDC)
     if (a.dy.IsContiguous() && a.ids.IsContiguous() && a.pos.IsContiguous() &&
         (!a.dupdates || a.dupdates->IsContiguous()) && (!a.dtable || a.dtable->IsContiguous()) &&
@@ -385,6 +409,19 @@ struct ReplaceGrad : Vision<contracts::EmbeddingReplaceBackward> {
       auto sum = at::zeros_like(g);
       sum.index_add_(0, group, g.index_select(0, order));
       if (v.scale != 1) sum.mul_(v.scale);
+#ifdef INFINIOPS_HYGON_REPLACE_BACKWARD
+      // Preserve sort, FP32 index_add and scaling. The old final index_add
+      // adds one BF16 value and otherwise only positive zeros to each row.
+      if (dy.size(0) > 2048 && dy.size(0) <= 65535 && dy.size(1) == 4096 &&
+          packed(a.dy) && packed(*a.dtable) && a.ids.IsContiguous()) {
+        auto rounded = sum.to(at::kBFloat16).add_(0.);
+        auto table = view(*a.dtable);
+        table.zero_();
+        dtk::scatter_groups(keys.data_ptr<int64_t>(), group.data_ptr<int64_t>(),
+                            rounded.data_ptr(), table.data_ptr(), dy.size(0));
+        return;
+      }
+#endif
       auto rows = sum.index_select(0, group).masked_fill_(first.logical_not().unsqueeze(1), 0);
       view(*a.dtable).zero_().index_add_(0, keys, rows.to(at::kBFloat16));
       return;
