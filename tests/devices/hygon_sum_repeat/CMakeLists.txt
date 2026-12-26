@@ -25,3 +25,8 @@ add_executable(hygon_sum_rows ordered_rows.cc)
 target_compile_features(hygon_sum_rows PRIVATE cxx_std_17)
 target_include_directories(hygon_sum_rows PRIVATE "${_hygon_dtk_include}")
 target_link_libraries(hygon_sum_rows PRIVATE InfiniOps::infiniops "${_hygon_dtk_cudart}")
+
+add_executable(hygon_sum_gqa ordered_gqa.cc)
+target_compile_features(hygon_sum_gqa PRIVATE cxx_std_17)
+target_include_directories(hygon_sum_gqa PRIVATE "${_hygon_dtk_include}")
+target_link_libraries(hygon_sum_gqa PRIVATE InfiniOps::infiniops "${_hygon_dtk_cudart}")

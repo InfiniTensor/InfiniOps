@@ -146,6 +146,8 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
     return Support::No("Hygon Sum requires one valid axis and representable contiguous geometry");
   return Support::Yes();
 }
+#include "ordered_gqa.cuh"
+
 class Plan final:public sdk::Implementation<Contract> {
  public:
   void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &attrs) override {
@@ -181,6 +183,11 @@ void hygon_dtk_sum_axis::publish(sdk::Registry &registry) {
  registry.add<Contract>({id,Contract::hash,supports,
   [](const Context &,const Contract::Args &,const Contract::Attrs &){return std::make_unique<Plan>();},device});
  registry.set_default<Contract>(device,id);
+ registry.add<Contract>({std::string("hygon.dtk.sum_gqa_ordered:") + Contract::hash,
+  Contract::hash, supports_gqa,
+  [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+    return std::make_unique<OrderedGqaPlan>();
+  }, device});
 }
 }
 INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_sum_axis)
