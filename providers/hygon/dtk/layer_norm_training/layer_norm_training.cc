@@ -1,4 +1,7 @@
 #include "../training_backend.h"
+#ifdef INFINIOPS_HYGON_ONLINE_LAYER_NORM_TRAINING
+#include <infini/ops/online.h>
+#endif
 #include "../../../common/cuda_style/layer_norm_training/kernel.cuh"
 
 extern "C" int hipStreamGetDevice(void *, int *);
@@ -479,8 +482,7 @@ struct hygon_dtk_layer_norm_training final {
 
 void hygon_dtk_layer_norm_training::publish(sdk::Registry &registry) {
   publish_op<F, ln::Forward<Backend, threads>>(registry, "hygon.dtk.layer_norm_training:");
-  // Explicit opt-in only. Keep the default and the linked ATen variant independent.
-  registry.add_variant<F>({
+  sdk::Provider<F> paired{
       std::string("hygon.dtk.layer_norm_training.paired:") + F::hash, F::hash,
       [](const Context &c, const F::Args &a, const F::Attrs &) {
         auto valid = ln::supported<Backend>(c, a);
@@ -498,7 +500,13 @@ void hygon_dtk_layer_norm_training::publish(sdk::Registry &registry) {
         if (rows < 128 || rows > 65535)
           return std::make_unique<ln::Forward<Backend, threads>>();
         return std::make_unique<Vision<F, BF, 1024, true>>(c.device.index());
-      }, Backend::device});
+      }, Backend::device};
+#ifdef INFINIOPS_HYGON_ONLINE_LAYER_NORM_TRAINING
+  // Same path as a CANDIDATE leaf, keeping the public policy ID of this group.
+  registry.add_challenger<F>(std::move(paired), sdk::online::dispatch<F>);
+#else
+  registry.add_variant<F>(std::move(paired));
+#endif
   publish_op<B, ln::Backward<Backend>>(registry, "hygon.dtk.layer_norm_backward:");
 }
 } // namespace
