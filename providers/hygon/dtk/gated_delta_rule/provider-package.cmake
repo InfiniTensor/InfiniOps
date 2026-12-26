@@ -11,3 +11,6 @@ infiniops_add_provider_package(NAME hygon_dtk_gated_delta_rule ROOT "${CMAKE_CUR
   SOURCES provider.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_dtk_include}" LINK_LIBRARIES CUDA::cudart)
 infiniops_hygon_dtk_device_code(infiniops_package_hygon_dtk_gated_delta_rule)
+if(INFINIOPS_HYGON_ARCH STREQUAL "gfx936")
+  target_compile_definitions(infiniops_package_hygon_dtk_gated_delta_rule PRIVATE INFINIOPS_DTK_DELTA_GFX936=1)
+endif()

@@ -82,3 +82,14 @@ and within a relative L2 norm of 0.005 of a sequential CPU FP32 reference.
 The mixed records report round, M, K, N, policy (0 permissive, 1 unsplit,
 2 default), DTK selection, entries differing from the permissive output,
 relative L2 error, 99th percentile absolute error, and maximum absolute error.
+
+## Short interleaved attention scores
+
+With a typed DTK SDK containing both the GEMM and strided GEMM providers,
+configure this directory with `-DHYGON_GEMM_MODERN=ON` and build only the
+`hygon_gemm_scores` target. Run `hygon_gemm_scores ORDINAL PCI` on an idle
+device, passing the PCI address returned by the DTK runtime. This checks
+the strided provider on FP32 and BF16 heads, transposed views, K=71/72/73,
+partial tiles and rebinding with reduced alignment on a new stream.
+The fixture checks exact dyadic samples, nonfinite classifications,
+input immutability and output guards. It does not time full-length attention.
