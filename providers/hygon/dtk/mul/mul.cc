@@ -3,6 +3,7 @@
 #include "native/cuda/hygon/runtime_.h"
 #include "../../../common/cuda_style/mul/submission.h"
 #include <cuda_runtime.h>
+#include "matrix.cuh"
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -18,7 +19,20 @@ class MulPlan final : public sdk::Implementation<Contract> {
   explicit MulPlan(const Contract::Args &a): submission_(a.input,a.other,a.out) {}
   void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &) override {
     if (!a.out.numel()) return;
-    submission_.run(static_cast<Backend::Stream>(c.stream),a.input.data(),a.other.data(),const_cast<void *>(a.out.data()));
+    auto stream = static_cast<Backend::Stream>(c.stream);
+    const bool alias = a.out.data() == a.input.data() || a.out.data() == a.other.data();
+    const auto matrix = MatrixLayout::prepare(a.input, a.other, a.out);
+    // This change qualifies matrix layouts only. Leave existing dense
+    // non-aliased submissions on their original path.
+    if (matrix.aligned(a.input, a.other, a.out) &&
+        (alias || LinearLayout::prepare(a.input, a.other, a.out).pattern == Pattern::Generic)) {
+      if (a.out.dtype() == DataType::kFloat32)
+        submit_matrix<float>(stream, matrix, a.input, a.other, a.out);
+      else
+        submit_matrix<TypeMapType<device, DataType::kBFloat16>>(stream, matrix, a.input, a.other, a.out);
+    } else {
+      submission_.run(stream, a.input.data(), a.other.data(), const_cast<void *>(a.out.data()));
+    }
     const auto status = cudaGetLastError();
     if (status != cudaSuccess)
       throw std::runtime_error(std::string("Hygon Mul launch failed: ") + cudaGetErrorString(status));
@@ -32,8 +46,9 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
     return Support::No("Hygon Mul requires its owning device");
   if(a.out.dtype()!=DataType::kFloat32 && a.out.dtype()!=DataType::kBFloat16)
     return Support::No("Hygon Mul supports FP32 and BF16");
-  if(a.out.data() && (a.out.data()==a.input.data() || a.out.data()==a.other.data()))
-    return Support::No("Hygon Mul requires disjoint output");
+  if(a.out.data() && (a.out.data()==a.input.data() || a.out.data()==a.other.data()) &&
+     !MatrixLayout::prepare(a.input, a.other, a.out).aligned(a.input, a.other, a.out))
+    return Support::No("Hygon Mul requires disjoint output outside aligned matrices");
   const bool linear = a.input.shape()==a.out.shape() && a.other.shape()==a.out.shape() &&
                       a.input.IsContiguous() && a.other.IsContiguous() && a.out.IsContiguous();
   if(a.out.ndim()>cuda_style::kInlineBinaryRank && !linear)
@@ -45,8 +60,8 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
      cudaGetDeviceProperties(&props,current)!=cudaSuccess)
     return Support::No("Hygon Mul device query failed");
   auto block=RuntimeUtils<device>::GetOptimalBlockSize();
-  if(block<=0 || props.maxThreadsPerBlock<block || props.maxGridSize[0]<=0 || count>limit ||
-     (count && (count-1)/block+1>static_cast<std::size_t>(props.maxGridSize[0])))
+  if(block<256 || props.maxThreadsPerBlock<block || props.maxGridSize[0]<=0 || count>limit ||
+     (count && (count-1)/256+1>static_cast<std::size_t>(props.maxGridSize[0])))
     return Support::No("Hygon Mul exceeds launch limits");
   return Support::Yes();
 }
