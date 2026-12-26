@@ -21,7 +21,7 @@ void launch_bang_adamw_cast(AdamwBatch, cnrtQueue_t);
 #ifdef INFINIOPS_BANG_DEVICE
 namespace {
 using BF = __bang_bfloat16;
-constexpr int tile = 4096;
+constexpr int tile = 8192;
 
 // MLU scalar address arithmetic truncates a native 64-bit increment.
 // Operate on the two storage words, keeping the carry exact up to INT64_MAX.
@@ -121,7 +121,6 @@ __mlu_global__ void update(AdamwBatch batch) {
   if (__is_mpu()) return;
   __nram__ float g[tile], tmp[tile], aux[tile];
   __nram__ unsigned first[tile], second[tile];
-  __nram__ float any[64];
   __nram__ Tile slots[single_owner ? 1 : 3];
   for (int j = single_owner ? taskId : 0; j < batch.count; j += single_owner ? taskDim : 1) {
     const auto &s = batch.shards[j];
@@ -157,10 +156,6 @@ __mlu_global__ void update(AdamwBatch batch) {
       auto *grad = reinterpret_cast<unsigned *>(g);
       __bang_bor(first, grad, reinterpret_cast<unsigned *>(m), padded);
       __bang_bor(second, grad, reinterpret_cast<unsigned *>(v), padded);
-      __bang_band_scalar(first, first, 0x7fffffffu, padded);
-      __bang_band_scalar(second, second, 0x7fffffffu, padded);
-      __bang_gt_scalar(first, first, 0u, padded);
-      __bang_gt_scalar(second, second, 0u, padded);
       __bang_mul_scalar(w, w, batch.decay, padded);
       __bang_mul_scalar(m, m, batch.beta1, padded);
       __bang_mul_scalar(tmp, g, batch.a, padded);
@@ -170,16 +165,20 @@ __mlu_global__ void update(AdamwBatch batch) {
       // fit in FP32. A bitwise blend avoids arithmetic on unselected NaNs.
       __bang_mul(tmp, g, g, padded);
       __bang_mul_scalar(tmp, tmp, batch.b, padded);
-      __bang_mul_scalar(aux, g, batch.b, padded);
-      __bang_mul(aux, aux, g, padded);
-      __bang_abs(g, g, padded);
-      auto *mask = reinterpret_cast<unsigned *>(g);
+      __bang_abs(aux, g, padded);
+      __bang_ge_scalar(aux, aux, 0x1p64f, padded);
       auto *large = reinterpret_cast<unsigned *>(aux);
-      auto *square = reinterpret_cast<unsigned *>(tmp);
-      __bang_ge_scalar(mask, mask, 0x5f800000u, padded);
-      __bang_bxor(large, large, square, padded);
-      __bang_mul(large, large, mask, padded);
-      __bang_bxor(square, square, large, padded);
+      if (__bang_count(aux, padded)) {
+        __bang_mul_scalar(aux, g, batch.b, padded);
+        __bang_mul(aux, aux, g, padded);
+        __bang_abs(g, g, padded);
+        auto *mask = reinterpret_cast<unsigned *>(g);
+        auto *square = reinterpret_cast<unsigned *>(tmp);
+        __bang_ge_scalar(mask, mask, 0x5f800000u, padded);
+        __bang_bxor(large, large, square, padded);
+        __bang_mul(large, large, mask, padded);
+        __bang_bxor(square, square, large, padded);
+      }
       __bang_add(v, v, tmp, padded);
       __cn_vector_sqrt_f32(padded, tmp, v);
       __cn_vector_div_scalar_f32_rn(padded, tmp, tmp, scale);
@@ -187,35 +186,39 @@ __mlu_global__ void update(AdamwBatch batch) {
       __bang_mul_scalar(g, m, rate, padded);
       __bang_band_scalar(large, reinterpret_cast<unsigned *>(v), 0x7fffffffu, padded);
       __bang_lt_scalar(large, large, 0x00800000u, padded);
-      __bang_band(second, second, large, padded);
+      __bang_mul(second, second, large, padded);
       auto *small = rate > 1.f || rate == 0.f ? reinterpret_cast<unsigned *>(m) : grad;
       __bang_band_scalar(large, small, 0x7fffffffu, padded);
       __bang_lt_scalar(large, large, 0x00800000u, padded);
-      __bang_band(first, first, large, padded);
+      __bang_mul(first, first, large, padded);
       __bang_bor(first, first, second, padded);
       __cn_vector_div_f32_rn(padded, g, g, tmp);
       __bang_sub(w, w, g, padded);
       __bang_band_scalar(large, reinterpret_cast<unsigned *>(w), 0x7fffffffu, padded);
       __bang_ge_scalar(large, large, 0x7f800000u, padded);
       __bang_bor(first, first, large, padded);
+      __bang_band_scalar(first, first, 0x7fffffffu, padded);
+      __bang_gt_scalar(first, first, 0u, padded);
       __bang_mul_scalar(first, first, 0x3f800000u, padded);
-      __bang_argmax(any, reinterpret_cast<float *>(first), padded);
-      if (batch.wide || any[0] != 0.f) {
+      const bool exceptional = batch.wide || __bang_count(reinterpret_cast<float *>(first), padded);
+      if (exceptional) {
         for (int k = 0; k < n; ++k)
           if (batch.wide || first[k])
             recover(batch, s, offset + k, t, bias1, bias2, rate, tmp[k], w[k], m[k], v[k]);
       }
       __bang_float2bfloat16_rn(buf, w, padded);
-      // Match pack_bf16 even when CNCC preserves a NaN payload.
-      using Word = unsigned short;
-      auto *raw = reinterpret_cast<Word *>(buf);
-      auto *nan = reinterpret_cast<Word *>(tmp);
-      auto *delta = nan + tile;
-      __bang_band_scalar(nan, raw, Word(0x7fff), padded);
-      __bang_gt_scalar(nan, nan, Word(0x7f80), padded);
-      __bang_bxor_scalar(delta, raw, Word(0x7fc0), padded);
-      __bang_mul(delta, delta, nan, padded);
-      __bang_bxor(raw, raw, delta, padded);
+      if (exceptional) {
+        // Match pack_bf16 even when CNCC preserves a NaN payload.
+        using Word = unsigned short;
+        auto *raw = reinterpret_cast<Word *>(buf);
+        auto *nan = reinterpret_cast<Word *>(tmp);
+        auto *delta = nan + tile;
+        __bang_band_scalar(nan, raw, Word(0x7fff), padded);
+        __bang_gt_scalar(nan, nan, Word(0x7f80), padded);
+        __bang_bxor_scalar(delta, raw, Word(0x7fc0), padded);
+        __bang_mul(delta, delta, nan, padded);
+        __bang_bxor(raw, raw, delta, padded);
+      }
       __sync();
       store(slots[slot], s, offset, n);
       if (ahead <= 0) break;
@@ -245,14 +248,17 @@ void launch_bang_adamw_cast(AdamwBatch batch, cnrtQueue_t queue) {
 }
 #else
 #include <infini/ops/contracts/multi_tensor_adamw_cast.h>
+#include <infini/rt/extensions.h>
 namespace {
 struct FusedAdamw final : sdk::Implementation<contracts::MultiTensorAdamwCast> {
   bool capture_safe() const override { return false; }
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
-    unsigned long long id;
-    if (ctx.device.type() != Device::Type::kCambricon || !active_queue(ctx) ||
-        cnrtQueueGetId(static_cast<cnrtQueue_t>(ctx.stream), &id) != cnrtSuccess)
-      return Support::No("AdamW requires a live queue on the active MLU");
+    if (ctx.device.type() != Device::Type::kCambricon || !active_queue(ctx))
+      return Support::No("AdamW requires an active MLU queue");
+    namespace rt = infini::rt::runtime;
+    auto owner = rt::CurrentGraphContext(static_cast<cnrtQueue_t>(ctx.stream));
+    if (!owner.valid() || owner.scope != rt::GraphContext::Scope::Native || owner.device != ctx.device)
+      return Support::No("AdamW requires a queue owned by the current MLU context");
     for (const auto &t : a.grad)
       if (t.numel() > INT32_MAX / 2) return Support::No("AdamW shard exceeds index range");
     return Support::Yes();
