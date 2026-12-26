@@ -108,3 +108,7 @@ The up projection also exercises the compact transposed weight view at
 every BF16 output bit against 64-row submissions to catch changes in the
 reduction order that single nonzero selectors cannot expose.
 The same plans are rebound to identical and overlapping input ranges.
+The same fixture covers 1152-wide square projections with both compact
+weight layouts at 4096, 2048 and 1024 rows, plus a 4095-row selector test.
+The mixed-exponent comparisons rebind the full and 64-row plans to the
+same storage, including a read overlap starting eight BF16 values later.
