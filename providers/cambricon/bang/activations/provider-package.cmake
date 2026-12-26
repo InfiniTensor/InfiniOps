@@ -40,3 +40,13 @@ infiniops_add_provider_package(NAME cambricon_bang_activations ROOT "${CMAKE_CUR
   SOURCES activations.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_activation_dir}"
   LINK_LIBRARIES infiniops_cambricon_activation_gelu infiniops_cambricon_activation_relu
     infiniops_cambricon_activation_custom InfiniRT::BackendRuntime)
+
+option(INFINIOPS_CAMBRICON_ORDERED_GELU_SWITCH
+  "Allow INFINIOPS_CAMBRICON_ORDERED_GELU=1 at registration for ordered BF16 tanh GELU" OFF)
+if(INFINIOPS_CAMBRICON_ORDERED_GELU_SWITCH)
+  if(INFINIOPS_CAMBRICON_CNNL_GELU_AUTO)
+    message(FATAL_ERROR "Choose one Cambricon GELU selector: ordered BANG or CNNL")
+  endif()
+  target_compile_definitions(infiniops_package_cambricon_bang_activations PRIVATE
+    INFINIOPS_CAMBRICON_ORDERED_GELU_SWITCH=1)
+endif()

@@ -10,6 +10,9 @@
 #include "native/cambricon/data_type_.h"
 
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <optional>
 #include <limits>
 #include <type_traits>
 
@@ -157,7 +160,7 @@ template <class Contract> void register_activation(sdk::Registry &registry, cons
   registry.set_default<Contract>(device, id);
 }
 
-// Explicit policy only. The default tanh implementation remains GeluUnion.
+// The fixed primary remains GeluUnion. The ordered vector path is a separate policy.
 using Gelu = contracts::Gelu;
 Support supports_ordered_tanh(const Context &context, const Gelu::Args &args,
                               const Gelu::Attrs &attrs) {
@@ -201,6 +204,23 @@ void cambricon_bang_activations::publish(sdk::Registry &registry) {
       [](const Context &, const Gelu::Args &args, const Gelu::Attrs &) {
         return std::make_unique<OrderedTanhGelu>(args);
       }, device});
+#ifdef INFINIOPS_CAMBRICON_ORDERED_GELU_SWITCH
+  // Read once at registry construction. Keep explicit policies and captures
+  // independent, and let the SDK guard both providers on every rebind.
+  const char *ordered = std::getenv("INFINIOPS_CAMBRICON_ORDERED_GELU");
+  if (ordered && std::strcmp(ordered, "1") == 0) {
+    registry.install_selector<Gelu>(device,
+        [](const sdk::Registry &reg, const Context &ctx, const Gelu::Args &a,
+           const Gelu::Attrs &attrs, sdk::Use, std::optional<bool> capture)
+            -> std::optional<sdk::Plan<Gelu>> {
+          const Policy policy{"cambricon.bang.gelu.ordered_tanh_bf16"};
+          if (capture.value_or(false) || !attrs.tanh_approximation ||
+              !reg.can_replace<Gelu>(ctx, a, attrs, policy))
+            return std::nullopt;
+          return reg.prepare_fixed<Gelu>(ctx, a, attrs, policy);
+        });
+  }
+#endif
   register_activation<contracts::Relu>(registry, "pilot.cambricon.relu.0");
   register_activation<contracts::Sigmoid>(registry, "pilot.cambricon.sigmoid.0");
   register_activation<contracts::Silu>(registry, "pilot.cambricon.silu.0");

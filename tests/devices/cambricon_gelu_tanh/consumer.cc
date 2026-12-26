@@ -6,7 +6,7 @@
 
 void run_stages(cnrtQueue_t, const void *, void *);
 
-int main() try {
+int main(int argc, char **argv) try {
   using namespace cambricon_test;
   using namespace infini::ops;
   using Gelu = contracts::Gelu;
@@ -40,7 +40,23 @@ int main() try {
   }
   const auto &registry = sdk::global_registry();
   const Policy policy{"cambricon.bang.gelu.ordered_tanh_bf16"};
-  auto scalar = registry.prepare<Gelu>(ctx, {x, r}, {true});
+  const bool ordered = argc == 2 && std::string(argv[1]) == "--ordered";
+  require(ordered || argc == 1, "expected optional --ordered");
+  auto scalar = registry.prepare_fixed<Gelu>(ctx, {x, r}, {true});
+  auto automatic = registry.prepare<Gelu>(ctx, {x, y}, {true});
+  require(automatic.provider_id() == (ordered ? policy.provider_id : scalar.provider_id()),
+          "unexpected automatic provider");
+  require(registry.prepare<Gelu>(ctx, {x, y}, {false}).provider_id() == scalar.provider_id(),
+          "erf changed provider");
+  require(!registry.try_automatic<Gelu>(ctx, {x, y}, {true}, sdk::Use::Retained, true),
+          "selected during capture");
+  for (std::size_t count : {4095u, 4096u, 4097u}) {
+    Tensor u(input.data, {count}, DataType::kBFloat16, ctx.device);
+    Tensor v(trial.data, {count}, DataType::kBFloat16, ctx.device);
+    const auto &selected = ordered && count >= 4096 ? policy.provider_id : scalar.provider_id();
+    require(registry.prepare<Gelu>(ctx, {u, v}, {true}).provider_id() == selected,
+            "wrong threshold");
+  }
   auto vector = registry.prepare<Gelu>(ctx, {x, y}, {true}, policy);
   require(scalar.provider_id() == std::string("pilot.cambricon.gelu.0:") + Gelu::hash &&
               vector.provider_id() == policy.provider_id, "unexpected GELU route");
@@ -52,9 +68,20 @@ int main() try {
   const auto expected = reference.get<Word>();
   require(expected.front() == initial.front() && expected.back() == initial.back(), "guard");
   require(trial.get<Word>() == expected && input.get<Word>() == words, "BF16 domain");
+  trial.put(initial);
+  automatic.run(ctx, {x, y});
+  check(cnrtQueueSync(first.value));
+  require(trial.get<Word>() == expected && input.get<Word>() == words, "automatic BF16 domain");
   ctx.stream = second.value;
   vector.run(ctx, {y, r});
   scalar.run(ctx, {y, x});
+  check(cnrtQueueSync(second.value));
+  const auto explicit_result = reference.get<Word>(), rebound = input.get<Word>();
+  require(explicit_result.front() == initial.front() && explicit_result.back() == initial.back() &&
+              std::equal(explicit_result.begin() + 1, explicit_result.end() - 1, rebound.begin() + 1),
+          "explicit rebound result");
+  reference.put(initial);
+  automatic.run(ctx, {y, r});
   check(cnrtQueueSync(second.value));
   require(trial.get<Word>() == expected, "changed rebound input");
   const auto got = reference.get<Word>(), ref = input.get<Word>();
