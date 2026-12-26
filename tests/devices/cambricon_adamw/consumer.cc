@@ -103,6 +103,44 @@ void extreme(const sdk::Registry &reg, Context ctx, const Policy &policy, size_t
   s.verify();
 }
 
+// 1 - float(1 - 3*2^-26) is 2^-24, not the supplied coefficient.
+// Its product with 2^26 is 4 instead of 3, even with a zero gradient.
+void small_coefficients(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  extreme(reg, ctx, policy, 1, {1., 0x1.8p-25, .999, 1., 0.}, 0, 0x1p26f, 0, 0);
+  for (double beta : {0x1p-26, 0x1p-25, 0x1.8p-25, 0x1.4p-24, 0x1.8p-20, .1, .25, .9}) {
+    State s({3, 8193});
+    s.t.host[0] = 0;
+    s.t.host[1] = 64;
+    for (size_t i = 0; i < s.n; ++i) {
+      s.g.host[i] = bf16(0.f);
+      s.m.host[i] = i % 3 == 0 ? 0x1p26f : i % 3 == 1 ? -0x1p26f : 0.f;
+      s.w.host[i] = s.v.host[i] = 0.f;
+    }
+    s.upload();
+    const auto a = s.bind(ctx, 0);
+    const Adam::Attrs attrs{1., beta, .999, 1., 0.};
+    reg.prepare<Adam>(ctx, a, attrs, policy).run(ctx, a);
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    ++s.t.host[0];
+    ++s.t.host[1];
+    const auto w = s.w.buffer.get<float>();
+    const auto p = s.p.buffer.get<Bits>();
+    for (size_t i = 0; i < s.n; ++i) {
+      const auto t = s.t.host[i < s.sizes[0] ? 0 : 1];
+      const double first = beta * s.m.host[i];
+      const double next = s.w.host[i] - first / (1. - std::pow(beta, t));
+      s.m.host[i] = float(first);
+      require(std::abs(w[i] - next) <= 2e-6 + 3e-6 * std::abs(next) &&
+              p[i] == bf16(float(next)), "small beta weight or BF16");
+    }
+    s.g.verify("zero gradient");
+    s.m.verify("first moment coefficient");
+    s.v.verify("zero second moment");
+    s.t.verify("small beta steps");
+  }
+  std::cout << "PASS small beta first moment, weight and BF16" << std::endl;
+}
+
 void extremes(const sdk::Registry &reg, Context ctx, const Policy &policy) {
   for (size_t n : {1, 257, 1025, 4096, 4097, 32769})
     extreme(reg, ctx, policy, n, {0x1.8p127, .5, .5, 0x1p-126, 0.},
@@ -412,6 +450,7 @@ int main() try {
   for (size_t tail : {1, 63, 64, 65, 4095, 4096, 4097, 8191, 8192, 8193, 32769, 65536, 262147})
     bindings(reg, ctx, policy, tail);
   exceptional_moments(reg, ctx, policy);
+  small_coefficients(reg, ctx, policy);
   trajectory(reg, ctx, policy);
   cancellation(reg, ctx, policy);
   bias(reg, ctx, policy);

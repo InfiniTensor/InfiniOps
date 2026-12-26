@@ -207,7 +207,9 @@ __mlu_global__ void update(AdamwBatch batch) {
           __bang_mul_scalar(tmp, tmp, batch.a, padded);
           __bang_add(m, m, tmp, padded);
         } else {
-          __bang_mul_scalar(tmp, tmp, 1.f - batch.a, padded);
+          // Form each weight from its original double. Subtracting the
+          // rounded complement from one can lose most of a small beta.
+          __bang_mul_scalar(tmp, tmp, batch.beta1, padded);
           __bang_sub(m, g, tmp, padded);
         }
       }
@@ -325,6 +327,9 @@ struct FusedAdamw final : sdk::Implementation<contracts::MultiTensorAdamwCast> {
     batch.wide = !std::isfinite(float(v.lr / (1. - v.beta1)));
     for (double x : {v.lr, v.beta1, v.beta2, v.eps})
       batch.wide |= x && x < 0x1p-126;
+    // If the first bias reciprocal would round to one, multiplying the
+    // rounded rate can still lose a full ULP of the final update.
+    batch.wide |= v.beta1 > 0. && float(1. / (1. - v.beta1)) == 1.f;
     batch.lr = float(v.lr);
     batch.decay = float(1. - v.lr * v.wd);
     batch.beta1 = float(v.beta1);
