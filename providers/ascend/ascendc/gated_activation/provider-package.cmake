@@ -15,8 +15,26 @@ infiniops_require_cann82_input("${_gate_toolkit}/lib64/libascendcl.so"
   67ef83d7878072f24e04a59db02fcf6c99ca6a6dcd288d7bb6aae7e8b437c0aa "CANN 9.1.0 ascendcl")
 infiniops_require_cann82_input("${_gate_toolkit}/lib64/libnnopbase.so"
   d58b4faebcbcf945f95ffba95a6a5d165f87f7d06e99b7beecc5954f36b07e4c "CANN 9.1.0 nnopbase")
-infiniops_require_cann82_input("${_gate_toolkit}/tools/tikcpp/ascendc_kernel_cmake/ascendc.cmake"
-  c34a781f493f99469bf7761ddbde5fe6db621976e7c522b8bf4c0ea09d442d2d "CANN 9.1.0 AscendC entry")
+# Some installations provide 9.1 runtime/OPP separately from the host
+# headers and AscendC compiler. Do not change the normal 9.1 input lock.
+set(INFINIOPS_ASCEND_GATED_ACTIVATION_CANN82_DEV "" CACHE PATH
+    "Optional pinned CANN 8.2.RC1 development toolkit for the 9.1 runtime")
+set(_gate_dev "${_gate_toolkit}")
+if(INFINIOPS_ASCEND_GATED_ACTIVATION_CANN82_DEV)
+  set(_gate_dev "${INFINIOPS_ASCEND_GATED_ACTIVATION_CANN82_DEV}")
+  if(NOT IS_ABSOLUTE "${_gate_dev}")
+    message(FATAL_ERROR "Ascend gated activation needs an absolute development toolkit path")
+  endif()
+  infiniops_require_cann82_input("${_gate_dev}/tools/tikcpp/ascendc_kernel_cmake/ascendc.cmake"
+    51f583f89425c7dd0a930842f6288c885967f629b00592b82cb01864bf863068 "CANN 8.2.RC1 AscendC entry")
+  infiniops_require_cann82_input("${_gate_dev}/include/acl/acl_rt.h"
+    1a51b64e91f7e3d06c3081011949933ca52131e25bbc03e3f2b5bdf500bfd7d4 "CANN 8.2.RC1 ACL runtime header")
+  infiniops_require_cann82_input("${_gate_toolkit}/lib64/libruntime.so"
+    27bbcdf982e067371f65fcba3c64b63419a3684d0f383151f66ea2addfc1a4fd "CANN 9.1.0 runtime")
+else()
+  infiniops_require_cann82_input("${_gate_toolkit}/tools/tikcpp/ascendc_kernel_cmake/ascendc.cmake"
+    c34a781f493f99469bf7761ddbde5fe6db621976e7c522b8bf4c0ea09d442d2d "CANN 9.1.0 AscendC entry")
+endif()
 infiniops_ascend_aclnn_libraries(_gate_libraries "${_gate_toolkit}")
 
 include(ExternalProject)
@@ -30,10 +48,10 @@ ExternalProject_Add(infiniops_ascend_gated_activation_build
   SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/device"
   BINARY_DIR "${_gate_build}"
   CMAKE_GENERATOR "Unix Makefiles"
-  CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${_gate_toolkit}"
+  CMAKE_ARGS "-DASCEND_HOME_PATH:PATH=${_gate_dev}"
     -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
   BUILD_COMMAND "${CMAKE_COMMAND}"
-    "-Dcompiler_bin=${_gate_toolkit}/tools/ccec_compiler/bin" "-Dcxx_includes=${_gate_cxx_includes}"
+    "-Dcompiler_bin=${_gate_dev}/tools/ccec_compiler/bin" "-Dcxx_includes=${_gate_cxx_includes}"
     "-Dbinary_dir=<BINARY_DIR>" "-Dkernel_target=gated_activation"
     -P "${CMAKE_CURRENT_LIST_DIR}/../../common/BuildDevice.cmake"
   BUILD_BYPRODUCTS "${_gate_archive}" "${_gate_include}/aclrtlaunch_infini_gated_activation.h"
@@ -50,7 +68,7 @@ infiniops_add_provider_package(NAME ascend_ascendc_gated_activation ROOT "${CMAK
     ../../common/LazyKernel.cmake ../../common/WriteKernelPin.cmake ../../common/lazy_ascendc.h
     ../../common/stream_binding.h ../../common/stream_context.h
   LANGUAGES CXX SOURCES gated_activation.cc REQUIRES_CONTRACTS activation/gated_activation activation/gated_activation_backward
-  INCLUDE_DIRS "${_gate_include}" "${_gate_toolkit}/include"
+  INCLUDE_DIRS "${_gate_include}" "${_gate_dev}/include"
   LINK_LIBRARIES ${_gate_libraries})
 infiniops_ascend_lazy_kernel(infiniops_package_ascend_ascendc_gated_activation gated_activation
   infiniops_ascend_gated_activation_device "${_gate_toolkit}" aclrtlaunch_infini_gated_activation)
