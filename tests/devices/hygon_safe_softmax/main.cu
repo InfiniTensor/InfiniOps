@@ -2,19 +2,20 @@
 #include <infini/ops/contracts/is_inf.h>
 #include <infini/ops/contracts/masked_fill_scalar.h>
 #include <infini/ops/contracts/max_dim.h>
+#include <infini/ops/contracts/safe_softmax.h>
 #include <infini/ops/contracts/softmax.h>
 #include "../cuda_eager_fixture.h"
-#include <infini/ops/contracts/safe_softmax.h>
-#include <cuda_runtime.h>
-#include <cfloat>
-#include <cmath>
-#include <dlfcn.h>
-#include <string>
+
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <chrono>
+#include <cmath>
 #include <cstring>
+#include <cuda_runtime.h>
+#include <dlfcn.h>
 #include <iostream>
+#include <string>
 #include <strings.h>
 
 namespace {
@@ -77,6 +78,7 @@ float score(unsigned r, unsigned c, bool special) {
       break;
     case 13: return c == 63 ? __builtin_bit_cast(float, 0x7fc12345U) : -INFINITY;
     case 14: return c == 64 ? __builtin_bit_cast(float, 0xffc23456U) : 1.f;
+    case 15: return c == 127 ? __builtin_bit_cast(float, 0x7f800123U) : -INFINITY;
     }
   }
   unsigned x = r * width + c + 17;
@@ -217,6 +219,8 @@ void exercise(unsigned rows, unsigned offset, bool special) {
   rebound.stream = streams[1].handle;
   rebound_stream = rebound.stream;
   plan.validate_execution(rebound, a);
+  require(!plan.run_if_supported(rebound, args(x, x), attrs), "alias submitted on rebind");
+  require(!plan.run_if_supported(rebound, a, {0}), "changed axis submitted on rebind");
   for (auto scenario : {Fault::wrong_owner, Fault::query_error}) {
     fault = scenario;
     queries = 0;
@@ -297,8 +301,11 @@ int main(int argc, char **argv) {
     require(!strcasecmp(bus, argv[1]), "unexpected PCI device");
     checked(cudaSetDevice(0));
     std::cout << "VISIBLE " << count << " logical=0 PCI=" << bus << std::endl;
-    exercise(65536, 4, false);
-    exercise(65536, 1, true);
+    // Isolate data effects from MaxDim's address-dependent uint4 admission.
+    for (unsigned offset : {4u, 1u}) {
+      exercise(65536, offset, false);
+      exercise(65536, offset, true);
+    }
   } catch (const std::exception &e) {
     std::cerr << e.what() << std::endl;
     return 1;
