@@ -30,6 +30,7 @@ void exercise(Device device, std::size_t n) {
   const auto bytes = (count + 2) * sizeof(Word);
   Buffer q(bytes), k(bytes), v(bytes), dy(bytes), out(bytes), dq(bytes), dk(bytes), dv(bytes);
   Buffer lse((n * heads + 2) * sizeof(float)), prefix(3 * sizeof(int));
+  Buffer snapshot(bytes), saved_lse(lse.bytes);
   Queue first, second;
   Context ctx(device);
   ctx.stream = first.value;
@@ -151,12 +152,28 @@ void exercise(Device device, std::size_t n) {
     dv.put(blank);
     lse.put(saved);
     auto sync = [&] { check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream))); };
+    // Snapshot on the rebound stream before any blocking host transfer
+    // could hide a launch on the old queue. Poison the destination first.
+    auto copy = [&](Buffer &dst, Buffer &src) {
+      check(cnrtMemcpyAsync(dst.data, src.data, src.bytes,
+                            static_cast<cnrtQueue_t>(ctx.stream), cnrtMemcpyDevToDev));
+    };
+    snapshot.put(blank);
+    saved_lse.put(saved);
+    check(cnrtQueueSync(first.value));
+    check(cnrtQueueSync(second.value));
     infer.run(ctx, forward(offset, false));
+    copy(snapshot, out);
     sync();
+    require(snapshot.get<Word>() == y, "inference queue mismatch");
     require(out.get<Word>() == y && lse.get<float>() == saved, "inference or rounding mismatch");
     out.put(blank);
+    snapshot.put(blank);
+    sync();
     train.run(ctx, a);
+    copy(saved_lse, lse);
     grad.run(ctx, b);
+    copy(snapshot, dv);
     sync(); // Finish all work before reusing either plans or buffers on the other queue.
     require(out.get<Word>() == y, "training output mismatch");
     auto actual = lse.get<float>();
@@ -165,6 +182,8 @@ void exercise(Device device, std::size_t n) {
       saved[j] = actual[j];
     }
     require(actual == saved, "LSE guard");
+    require(saved_lse.get<float>() == saved, "training queue mismatch");
+    require(snapshot.get<Word>() == gv, "gradient queue mismatch");
     require(dq.get<Word>() == gx, "dQ mismatch");
     require(dk.get<Word>() == gk, "dK mismatch");
     require(dv.get<Word>() == gv, "dV mismatch");
@@ -228,5 +247,5 @@ void exercise(Device device, std::size_t n) {
 int main() {
   use_isolated_card();
   Device device(Device::Type::kCambricon, 0);
-  for (auto n : {4095, 4096, 4097}) exercise(device, n);
+  for (auto n : {3641, 4095, 4096, 4097}) exercise(device, n);
 }
