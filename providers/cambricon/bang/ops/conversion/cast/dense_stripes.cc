@@ -10,6 +10,19 @@ void launch_bang_cast_stripes(const void *, void *, int, bool, cnrtQueue_t);
 
 #ifdef INFINIOPS_BANG_DEVICE
 namespace {
+// Only the final partial vector needs padding. Clear it locally before
+// loading its valid prefix, so neither DMA touches storage past the tensor.
+template <bool Wide>
+__mlu_func__ void pad_tail(bfloat16_t *bf, float *fp, int length) {
+  if (length % lanes == 0) return;
+  const int start = length / lanes * lanes;
+  if constexpr (Wide)
+    __bang_write_value(reinterpret_cast<unsigned short *>(bf) + start, lanes, (unsigned short)0);
+  else
+    __bang_write_value(fp + start, lanes, 0.f);
+  __sync();
+}
+
 // Keep both input and output buffers disjoint. A store from the preceding
 // tile and the following load use opposite types in the same inactive bank.
 template <bool Wide, bool Two>
@@ -23,6 +36,7 @@ __mlu_global__ void stripes(const void *x, void *y, int n, int tile) {
   const int first = Two || n - start >= tile ? tile : n - start;
   auto in = static_cast<const char *>(x);
   auto out = static_cast<char *>(y);
+  if constexpr (!Two) pad_tail<Wide>(bf[0], fp[0], first);
   if constexpr (Wide)
     __memcpy(bf[0], in + start * 2, first * 2, GDRAM2NRAM);
   else
@@ -34,6 +48,7 @@ __mlu_global__ void stripes(const void *x, void *y, int n, int tile) {
     const int s = part & 1;
     if (part + 1 < count) {
       const int next = Two || n - i - step >= tile ? tile : n - i - step;
+      if constexpr (!Two) pad_tail<Wide>(bf[1 - s], fp[1 - s], next);
       if constexpr (Wide)
         __memcpy_async(bf[1 - s], in + (i + step) * 2, next * 2, GDRAM2NRAM);
       else
@@ -46,10 +61,11 @@ __mlu_global__ void stripes(const void *x, void *y, int n, int tile) {
         __memcpy_async(out + (i - step) * 2, bf[1 - s], tile * 2, NRAM2GDRAM);
     }
     const int length = Two || n - i >= tile ? tile : n - i;
+    const int padded = Two ? length : (length + lanes - 1) / lanes * lanes;
     if constexpr (Wide)
-      __bang_bfloat162float(fp[s], bf[s], length);
+      __bang_bfloat162float(fp[s], bf[s], padded);
     else
-      __bang_float2bfloat16_rn(bf[s], fp[s], length);
+      __bang_float2bfloat16_rn(bf[s], fp[s], padded);
     __sync();
     if (part + 1 == count) {
       if constexpr (Wide)
@@ -88,11 +104,11 @@ struct DenseStripes final : sdk::Implementation<contracts::Cast> {
     const auto from = a.input.dtype(), to = a.out.dtype();
     constexpr auto bf = DataType::kBFloat16, fp = DataType::kFloat32;
     const auto n = a.out.numel();
-    // Up to four balanced waves. Every DMA, including the final short
-    // stripe, consists of whole vectors. Contract validation owns overlap.
+    // Up to four balanced waves. Cast validation enforces equal counts
+    // and disjoint storage for mixed types, including on rebind.
     if (!((from == bf && to == fp) || (from == fp && to == bf)) ||
         !a.input.IsContiguous() || !a.out.IsContiguous() || n < wave ||
-        n > 4 * workers * capacity || n % lanes ||
+        n > 4 * workers * capacity ||
         reinterpret_cast<std::uintptr_t>(a.input.data()) % a.input.element_size() ||
         reinterpret_cast<std::uintptr_t>(a.out.data()) % a.out.element_size())
       return Support::No("requires dense, naturally aligned BF16/FP32 vectors");
