@@ -124,10 +124,10 @@ void exercise(const sdk::Registry &reg, const Context &first, const Context &sec
     return F::Args{matrix(x, off, step), matrix(split ? x : u, off + (split ? cols : 0), step),
                    matrix(y, off, step)};
   };
-  auto backward_args = [&](size_t off) {
+  auto backward_args = [&](size_t off, size_t shift = 0) {
     const auto f = forward_args(off);
     return B::Args{matrix(dy, off, step), f.gate, f.up, matrix(dg, off, step),
-                   matrix(split ? dg : du, off + (split ? cols : 0), step)};
+                   matrix(split ? dg : du, off + (split ? cols : shift), step)};
   };
   auto forward = reg.prepare<F>(first, forward_args(8), {act});
   auto backward = reg.prepare<B>(first, backward_args(8), {act});
@@ -166,7 +166,9 @@ void exercise(const sdk::Registry &reg, const Context &first, const Context &sec
     const auto count = launches;
     forward.run(ctx, forward_args(off));
     require(launches == count + 1 && last_stream == ctx.stream, "forward launch");
-    backward.run(ctx, backward_args(off));
+    // Rebind only dup on an otherwise packable call, then restore alignment.
+    const size_t shift = !split && pass == 2 ? 1 : 0;
+    backward.run(ctx, backward_args(off, shift));
     require(launches == count + 2 && last_stream == ctx.stream, "backward launch");
     check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
     auto ey = y.host, eg = dg.host, eu = du.host;
@@ -174,7 +176,7 @@ void exercise(const sdk::Registry &reg, const Context &first, const Context &sec
     for (size_t i = 0; i < n; ++i) {
       ey[pos(i)] = gy[8+i];
       eg[pos(i)] = gg[8+i];
-      (split ? eg : eu)[other(i)] = gup[8+i];
+      (split ? eg : eu)[other(i) + shift] = gup[8+i];
     }
     require(x.read() == x.host && u.read() == u.host && dy.read() == dy.host, "input mutation");
     const auto compare = [&](const char *name, const Storage &s, const std::vector<Word> &gold) {
@@ -209,6 +211,13 @@ int main() try {
     exercise(registry, first, second, act, 256, 256, false, false);
     exercise(registry, first, second, act, 256, 256, true, false);
     exercise(registry, first, second, act, 256, 257, true, false);
+    // Partial final row groups, both sides of the grouping boundary and
+    // independently shifted rows in a single odd-width allocation.
+    exercise(registry, first, second, act, 1025, 128, true, false);
+    exercise(registry, first, second, act, 173, 384, false, false);
+    exercise(registry, first, second, act, 131, 512, true, false);
+    exercise(registry, first, second, act, 129, 520, false, false);
+    exercise(registry, first, second, act, 7, 10241, true, false);
     exercise(registry, first, second, act, 3, 13, false, true);
     for (size_t tail = 1; tail <= 7; ++tail)
       exercise(registry, first, second, act, 1, 1024 + tail, false, false);
