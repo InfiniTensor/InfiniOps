@@ -196,6 +196,10 @@ __global__ void forward(const Pack *q, const Pack *k, const Pack *v, Pack *out, 
         }
       high = fmaxf(high, __shfl_xor(high, 16, 64));
       high = fmaxf(high, __shfl_xor(high, 32, 64));
+      // Keep the shift finite, not the score. A +inf score contributes
+      // +inf to the denominator and LSE, while inf / inf remains NaN.
+      // Actual NaN scores still propagate through exp and the row sum.
+      high = fminf(high, FLT_MAX);
       float factor = expf(peak[r] - high);
       peak[r] = high;
       result[r].rescale(factor);

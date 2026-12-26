@@ -73,7 +73,12 @@ __global__ void vjp(const Pack *x, const Pack *y, const Pack *a, const Pack *b,
         o.load(so[16 * t + l].x, g);
         d = delta(br, o);
         const int row = base + 16 * t + l;
-        if (!Tail || row < s.n) normalizer = lse[s.stat(row)];
+        if (!Tail || row < s.n) {
+          normalizer = lse[s.stat(row)];
+          // A nonfinite maximum makes the entire unmasked softmax row
+          // undefined, including the finite keys contributing to dV.
+          if (normalizer == INFINITY) normalizer = NAN;
+        }
       }
 #pragma unroll
       for (int r = 0; r < R; ++r) {

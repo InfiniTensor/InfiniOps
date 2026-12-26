@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -181,8 +182,21 @@ void test(Context first, Context next, int n, int h) {
     auto j = pad + (i*h+2)*width;
     require(nan(y[j-width]) && nan(y[j+1]) && y[j+2] == 0x7f80 && y[j+3] == 0xff80, "nonfinite V");
     float f;
+    std::memcpy(&f, z.data() + pad + 2*(n+i), sizeof(f));
+    require(f == std::numeric_limits<float>::infinity(), "positive infinity LSE");
     std::memcpy(&f, z.data() + pad + 2*(2*n+i), sizeof(f));
     require(std::abs(f - std::log(float(n-1))) < 1e-6f, "negative infinity score");
+  }
+  // A NaN in another tile must still propagate even after an infinite peak.
+  a.k[(n-1)*h*width + width] = 0x7fc0;
+  a.send(stream);
+  t.run(first, a.forward(true));
+  checked(cudaStreamSynchronize(stream));
+  z = a.lse.read();
+  for (int i = 0; i < n; ++i) {
+    float f;
+    std::memcpy(&f, z.data() + pad + 2*(n+i), sizeof(f));
+    require(std::isnan(f), "NaN and infinity LSE");
   }
 }
 } // namespace
