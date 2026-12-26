@@ -66,6 +66,13 @@ add_dependencies(infiniops_ascend_gated_activation_device infiniops_ascend_gated
 option(INFINIOPS_ASCEND_GATED_ACTIVATION_ACLNN "Register the explicit ACLNN staged GELU variant" OFF)
 set(_gate_optional_headers "")
 if(INFINIOPS_ASCEND_GATED_ACTIVATION_ACLNN)
+  file(STRINGS "${_gate_toolkit}/opp/version.info" _gate_version REGEX "^Version=9[.]1[.]0$")
+  if(NOT _gate_version)
+    message(FATAL_ERROR "ACLNN gated activation requires CANN 9.1.0 OPP")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_gate_toolkit}/opp/version.info")
+  infiniops_require_cann82_input("${_gate_dev}/include/aclnn/aclnn_base.h"
+    5d689833240d3adb86bca36bca9116acca1b65e4fc4c5af1956178c2460242d7 "ACLNN base")
   infiniops_require_cann82_input("${_gate_dev}/include/aclnnop/aclnn_gelu_v2.h"
     06f5a7a1e8dfdc76af927efde1e30ba553dccd57aea91bcb8d68c17963e782f5 "ACLNN GeluV2")
   infiniops_require_cann82_input("${_gate_dev}/include/aclnnop/aclnn_mul.h"
@@ -85,13 +92,19 @@ infiniops_add_provider_package(NAME ascend_ascendc_gated_activation ROOT "${CMAK
 infiniops_ascend_lazy_kernel(infiniops_package_ascend_ascendc_gated_activation gated_activation
   infiniops_ascend_gated_activation_device "${_gate_toolkit}" aclrtlaunch_infini_gated_activation)
 
+set(_gate_target infiniops_package_ascend_ascendc_gated_activation)
+if(INFINIOPS_ASCEND_GATED_ACTIVATION_CANN82_DEV OR INFINIOPS_ASCEND_GATED_ACTIVATION_ACLNN)
+  # Set InfiniRT_ASCEND_ROOT to the runtime, even if using separate compiler headers.
+  set_property(TARGET ${_gate_target} APPEND PROPERTY INFINIOPS_LOCKED_LINK_INPUTS
+    "67ef83d7878072f24e04a59db02fcf6c99ca6a6dcd288d7bb6aae7e8b437c0aa  aclrtGetStreamOverflowSwitch  ${_gate_toolkit}/lib64/libascendcl.so")
+endif()
 if(INFINIOPS_ASCEND_GATED_ACTIVATION_ACLNN)
-  set(_gate_target infiniops_package_ascend_ascendc_gated_activation)
   target_compile_definitions(${_gate_target} PRIVATE INFINIOPS_GATE_ACLNN=1)
   foreach(_entry IN ITEMS aclnnGeluV2 aclnnGeluV2GetWorkspaceSize aclnnInplaceMul aclnnInplaceMulGetWorkspaceSize)
     set_property(TARGET ${_gate_target} APPEND PROPERTY INFINIOPS_LOCKED_LINK_INPUTS
       "a734f928a4eb8096d3a1a7505f81149dfcea4cdeb19caec5c1e5679bd58f9aba  ${_entry}  ${_gate_toolkit}/lib64/libopapi.so")
   endforeach()
   set_property(TARGET ${_gate_target} APPEND PROPERTY INFINIOPS_LOCKED_LINK_INPUTS
+    "d58b4faebcbcf945f95ffba95a6a5d165f87f7d06e99b7beecc5954f36b07e4c  aclCreateTensor  ${_gate_toolkit}/lib64/libnnopbase.so"
     "d58b4faebcbcf945f95ffba95a6a5d165f87f7d06e99b7beecc5954f36b07e4c  aclSetRawTensorAddr  ${_gate_toolkit}/lib64/libnnopbase.so")
 endif()
