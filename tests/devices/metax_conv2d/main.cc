@@ -20,14 +20,17 @@ void check_stream(mcdnnHandle_t h) {
 }
 } // namespace
 
-extern "C" decltype(mcdnnAddTensor) __real_mcdnnAddTensor;
-extern "C" mcdnnStatus_t __wrap_mcdnnAddTensor(
-    mcdnnHandle_t h, const void *alpha, mcdnnTensorDescriptor_t a, const void *bias,
-    const void *beta, mcdnnTensorDescriptor_t c, void *out) {
+extern "C" decltype(mcLaunchKernel) __real_mcLaunchKernel;
+extern "C" mcError_t __wrap_mcLaunchKernel(
+    const void *fn, dim3 grid, dim3 block, void **args, std::size_t shared, mcStream_t stream) {
   ++additions;
-  check_stream(h);
-  if (fail_bias) return MCDNN_STATUS_NOT_SUPPORTED;
-  return __real_mcdnnAddTensor(h, alpha, a, bias, beta, c, out);
+  if (stream != expected_stream) throw std::runtime_error("bias used a stale stream");
+  return __real_mcLaunchKernel(fn, grid, block, args, shared, stream);
+}
+
+extern "C" decltype(mcPeekAtLastError) __real_mcPeekAtLastError;
+extern "C" mcError_t __wrap_mcPeekAtLastError() {
+  return fail_bias ? mcErrorInvalidValue : __real_mcPeekAtLastError();
 }
 
 extern "C" decltype(mcdnnConvolutionForward) __real_mcdnnConvolutionForward;

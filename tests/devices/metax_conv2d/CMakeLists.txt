@@ -9,4 +9,4 @@ infiniops_attach_provider(TARGET metax_conv2d
 if(INFINIOPS_METAX_MCDNN_BIAS)
   target_compile_definitions(metax_conv2d PRIVATE EXPECT_MCDNN_BIAS)
 endif()
-target_link_options(metax_conv2d PRIVATE "-Wl,--wrap=mcdnnAddTensor,--wrap=mcdnnConvolutionForward")
+target_link_options(metax_conv2d PRIVATE "-Wl,--wrap=mcLaunchKernel,--wrap=mcPeekAtLastError,--wrap=mcdnnConvolutionForward")

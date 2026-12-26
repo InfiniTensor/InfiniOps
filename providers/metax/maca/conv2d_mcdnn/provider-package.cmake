@@ -17,10 +17,14 @@ if(INFINIOPS_METAX_MCDNN_BIAS)
   set(_metax_conv2d_bias_lock provider-package.cmake)
 endif()
 infiniops_add_provider_package(NAME metax_maca_conv2d_mcdnn ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS ../common/primary_handle.h ../../../common/checked_create.h ${_metax_conv2d_bias_lock}
+  PRIVATE_HEADERS ../common/primary_handle.h ${_metax_conv2d_bias_lock}
   REQUIRES_CONTRACTS spatial/conv2d SOURCES conv2d.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${INFINIOPS_METAX_MCDNN_ROOT}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${INFINIOPS_METAX_MCDNN_ROOT}/lib/libmcdnn.so")
 if(INFINIOPS_METAX_MCDNN_BIAS)
+  if(NOT CMAKE_CXX_COMPILER MATCHES "mxcc")
+    message(FATAL_ERROR "MetaX Conv2d bias requires the MACA mxcc compiler")
+  endif()
+  target_compile_options(infiniops_package_metax_maca_conv2d_mcdnn PRIVATE -x maca -std=c++17)
   target_compile_definitions(infiniops_package_metax_maca_conv2d_mcdnn PRIVATE INFINIOPS_METAX_MCDNN_BIAS)
 endif()

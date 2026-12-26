@@ -1,6 +1,5 @@
 #include <infini/ops/contracts/conv2d.h>
 #include "../common/primary_handle.h"
-#include "../../../common/checked_create.h"
 
 #include <mcdnn/mcdnn.h>
 #include <climits>
@@ -49,7 +48,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
     if (!ctx.stream || !a.bias->IsContiguous() || a.bias->device() != ctx.device ||
         a.input.size(0) < 16 || a.input.size(0) > 64 ||
         ci < 64 || ci > 512 || ci % 64 || co < 64 || co > 512 || co % 64 ||
-        side != a.input.size(3) || side < 4 || side > 16 ||
+        side != a.input.size(3) || (side != 4 && side != 8 && side != 16) ||
         a.out.numel() * ci * 9 < (1u << 24))
       return Support::No("outside dense FP32 mcDNN bias range");
     for (int i = 0; i < 2; ++i)
@@ -71,8 +70,19 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   }
   return Support::Yes();
 }
+#ifdef INFINIOPS_METAX_MCDNN_BIAS
+// The qualified planes have 16, 64 or 256 consecutive elements per channel.
+// Read the compact bias directly, including at unaligned tensor offsets.
+__global__ void channel_bias(float *out, const float *bias, unsigned count,
+                             unsigned channels, unsigned plane_shift) {
+  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < count)
+    out[i] += bias[(i >> plane_shift) % channels];
+}
+#endif
+
 class Plan final : public sdk::Implementation<Contract> {
-  mcdnnTensorDescriptor_t x_{}, y_{}, bias_{};
+  mcdnnTensorDescriptor_t x_{}, y_{};
   mcdnnFilterDescriptor_t w_{};
   mcdnnConvolutionDescriptor_t conv_{};
   mcdnnConvolutionFwdAlgo_t algo_{};
@@ -82,7 +92,6 @@ class Plan final : public sdk::Implementation<Contract> {
   void destroy() noexcept {
     if (conv_) mcdnnDestroyConvolutionDescriptor(conv_);
     if (w_) mcdnnDestroyFilterDescriptor(w_);
-    if (bias_) mcdnnDestroyTensorDescriptor(bias_);
     if (y_) mcdnnDestroyTensorDescriptor(y_);
     if (x_) mcdnnDestroyTensorDescriptor(x_);
   }
@@ -127,22 +136,13 @@ public:
       const auto workspace_status = mcdnnGetConvolutionForwardWorkspaceSize(handle, x_, w_, conv_, y_, algo_, &workspace_);
       if (workspace_status == MCDNN_STATUS_NOT_SUPPORTED) throw std::invalid_argument("mcDNN Conv2d workspace unsupported");
       check(workspace_status, "workspace query");
-      if (a.bias) {
-        if (workspace_)
-          throw std::invalid_argument("mcDNN biased Conv2d requires zero workspace");
-        provider_detail::checked_create(bias_, mcdnnCreateTensorDescriptor, check, "create bias descriptor");
-        check(mcdnnSetTensor4dDescriptor(bias_, MCDNN_TENSOR_NCHW, MCDNN_DATA_FLOAT,
-              1, int(a.out.size(1)), 1, 1), "bias geometry");
-      }
+      if (a.bias && workspace_)
+        throw std::invalid_argument("mcDNN biased Conv2d requires zero workspace");
     } catch (...) { destroy(); throw; }
   }
   ~Plan() override { destroy(); }
   std::size_t workspace_size_in_bytes() const override { return workspace_; }
   bool capture_safe() const override { return false; }
-  Support binding_support(const Context &) const override {
-    return !bias_ || metax::current_context() == owner_ ? Support::Yes()
-        : Support::No("mcDNN Conv2d requires its preparing context");
-  }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     if (!(metax::current_context() == owner_))
       throw std::runtime_error("mcDNN Conv2d must run in its preparing context");
@@ -157,9 +157,19 @@ public:
     check(status, "forward submission");
     // Conv2d permits bias last. A submission failure must never trigger
     // ordered Convolution after this stream has already written the output.
-    if (bias_)
-      check(mcdnnAddTensor(handle, &alpha, bias_, a.bias->data(), &alpha, y_,
-                           const_cast<void *>(a.out.data())), "channel bias");
+#ifdef INFINIOPS_METAX_MCDNN_BIAS
+    if (a.bias) {
+      const unsigned count = static_cast<unsigned>(a.out.numel());
+      const unsigned side = static_cast<unsigned>(a.out.size(2));
+      constexpr unsigned threads = 256;
+      channel_bias<<<(count + threads - 1) / threads, threads, 0, stream>>>(
+          static_cast<float *>(const_cast<void *>(a.out.data())),
+          static_cast<const float *>(a.bias->data()), count, static_cast<unsigned>(a.out.size(1)),
+          side == 4 ? 4 : side == 8 ? 6 : 8);
+      if (mcPeekAtLastError() != mcSuccess)
+        throw std::runtime_error("MetaX mcDNN Conv2d channel bias launch failed");
+    }
+#endif
   }
 };
 struct metax_maca_conv2d_mcdnn final {
