@@ -59,7 +59,9 @@ void exercise(Device device, std::size_t heads, std::size_t width, bool transpos
   std::mt19937 rng(143);
   for (int trial : {0, 1, 2}) {
     const int offset = 8 + trial % 2;
-    ctx.stream = trial % 2 ? second.handle : first.handle;
+    // Return the thread-local BLAS handle to the default stream before
+    // the two nonblocking streams leave scope.
+    ctx.stream = trial == 2 ? nullptr : (trial ? second.handle : first.handle);
     for (auto &v : a)
       v = trial ? static_cast<float>(static_cast<int>(rng())) * 0x1p-31f : 0.f;
     // A cyclic permutation exposes the direction of the transpose exactly,
