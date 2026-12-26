@@ -72,4 +72,5 @@ set_target_properties(infiniops_cambricon_argmax_kernel PROPERTIES LINKER_LANGUA
 infiniops_add_provider_package(NAME cambricon_bang_argmax ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS reduction/argmax
   SOURCES argmax.cc LANGUAGES CXX
+  PRIVATE_HEADERS vocab.mlu
   LINK_LIBRARIES infiniops_cambricon_argmax_kernel InfiniRT::BackendRuntime)
