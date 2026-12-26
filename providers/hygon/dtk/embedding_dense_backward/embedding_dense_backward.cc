@@ -61,6 +61,9 @@ __global__ void ordered_rows(const T *grad, const I *ids, T *output,
 #pragma unroll
   for (unsigned j = 0; j < 32; ++j)
     if (first + j < n && ids[first + j] == id) mask |= 1u << j;
+  // A token can first appear past the prefix. Only that first position
+  // may proceed to the scan, including when its bit is at a chunk edge.
+  if (__syncthreads_or(mask && first + __ffs(mask) - 1 < pos)) return;
   unsigned end = __popc(mask);
   ends[lane] = end;
   __syncthreads();
@@ -79,18 +82,27 @@ __global__ void ordered_rows(const T *grad, const I *ids, T *output,
   __syncthreads();
   // Only the first occurrence owns this row. Each block in y handles
   // different columns, so even a single hot token can use multiple blocks.
-  if (rows[0] != pos) return;
   const unsigned count = ends[lanes - 1];
   for (std::size_t col = blockIdx.y * lanes + lane; col < width; col += gridDim.y * lanes) {
     float sum = 0.f;
     unsigned j = 0;
-    for (; j + 8 <= count; j += 8) {
+    // Issue independent reads together while retaining the FP32 left fold.
+    for (; j + 16 <= count; j += 16) {
+      float values[16];
+#pragma unroll
+      for (unsigned k = 0; k < 16; ++k)
+        values[k] = as_float(grad[rows[j + k] * width + col]);
+#pragma unroll
+      for (unsigned k = 0; k < 16; ++k) sum += values[k];
+    }
+    if (j + 8 <= count) {
       float values[8];
 #pragma unroll
       for (unsigned k = 0; k < 8; ++k)
         values[k] = as_float(grad[rows[j + k] * width + col]);
 #pragma unroll
       for (unsigned k = 0; k < 8; ++k) sum += values[k];
+      j += 8;
     }
     for (; j < count; ++j) sum += as_float(grad[rows[j] * width + col]);
     output[std::size_t(id) * width + col] = as_output<T>(sum);
