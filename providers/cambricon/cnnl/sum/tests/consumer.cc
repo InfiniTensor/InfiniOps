@@ -142,6 +142,28 @@ void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bo
       if (candidate) require(expected == result, "bitwise mismatch");
       else expected = std::move(result);
     }
+#ifdef SUM_ONLINE
+    // Supply a lease over the same ordered scratch, with storage retained
+    // until the queue is drained. Each call may use either implementation.
+    Context eager(ctx.device);
+    eager.stream = ctx.stream;
+    eager.acquire_workspace = [&](std::size_t bytes) {
+      require(bytes <= work.bytes, "unexpected online scratch");
+      return WorkspaceLease{std::shared_ptr<void>(work.data, [](void *) {}), work.bytes};
+    };
+    const Policy tiled{"cambricon.cnnl.sum.strided.tiled"};
+    require(reg.can_replace<Sum>(eager, live, attrs, tiled, true) == bang,
+            "incorrect online qualification");
+    require(!reg.can_replace<Sum>(ctx, live, attrs, tiled, true), "fixed scratch qualified");
+    if (bang && pattern == 0) {
+      for (int i = 0; i < 16; ++i) {
+        y.put(sentinels);
+        functional::sum_args(eager, live, attrs);
+        check(cnrtQueueSync(static_cast<cnrtQueue_t>(eager.stream)));
+        require(y.get<T>() == expected && x.get<T>() == values, "online result mismatch");
+      }
+    }
+#endif
   }
 }
 } // namespace

@@ -42,3 +42,19 @@ identities. Keep tracing out of measurements. Set
 The consumer requires one visible device. It tests the explicit and default
 policies on the same buffers with guarded rebindings, two ordered queues,
 changed metadata, workspace rejection, special values and cancellation.
+
+## Optional immediate-call tuning
+
+With the strided option and mtp_592 cncc enabled, also set
+`INFINIOPS_CAMBRICON_ONLINE_TILED_SUM=ON` to offer the tiled BANG cases
+to the SDK online dispatcher as `cambricon.cnnl.sum.strided.tiled`.
+Both build options default to OFF. The original explicit ID stays separate.
+The challenger requires BF16 alignment, a verified native queue owner and
+allocator-backed default scratch. Caller-provided scratch skips it.
+Only unpinned immediate calls participate. Prepared plans keep their
+binding. Set `INFINIOPS_ONLINE=0` before process startup to disable sampling.
+
+Compile the consumer separately with `-DSUM_ONLINE` and run once with
+sampling disabled and once enabled. It checks admission, rejection for
+caller-supplied scratch and repeated immediate results. A successful
+numerical comparison does not establish which implementation won.

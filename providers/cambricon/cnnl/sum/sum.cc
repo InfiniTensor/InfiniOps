@@ -1,4 +1,7 @@
 #include <infini/ops/contracts/sum.h>
+#ifdef INFINIOPS_CAMBRICON_ONLINE_TILED_SUM
+#include <infini/ops/online.h>
+#endif
 #include "../common/runtime.h"
 #include "../common/workspace.h"
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
@@ -97,6 +100,30 @@ Support supports_strided(const Context &ctx, const Contract::Args &a, const Cont
     return Support::No("4096-row strided bias Sum requires the BANG kernel");
 #endif
   }
+  return Support::Yes();
+}
+#endif
+
+#ifdef INFINIOPS_CAMBRICON_ONLINE_TILED_SUM
+Support supports_tiled(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+  // A direct CNNL reduction is an explicit variant only. Qualify exactly
+  // the zero-workspace BANG branch with the verified dense reduction tree.
+  const auto &x = a.input;
+  if (x.dtype() != DataType::kBFloat16 || x.ndim() < 2 ||
+      x.size(x.ndim() - 2) != 4096 ||
+      (x.size(x.ndim() - 1) != 1024 && x.size(x.ndim() - 1) != 1152))
+    return Support::No("online Sum requires the tiled bias reduction");
+  if (!ctx.acquire_workspace || ctx.workspace || ctx.workspace_size_in_bytes)
+    return Support::No("online Sum requires allocator-backed default scratch");
+  if (!x.data() || !a.out.data() || reinterpret_cast<std::uintptr_t>(x.data()) % 2 ||
+      reinterpret_cast<std::uintptr_t>(a.out.data()) % 2)
+    return Support::No("online Sum requires BF16-aligned bindings");
+  auto eligible = supports_strided(ctx, a, attrs);
+  if (!eligible) return eligible;
+  namespace rt = infini::rt::runtime;
+  const auto owner = rt::CurrentGraphContext(static_cast<cnrtQueue_t>(ctx.stream));
+  if (!owner.valid() || owner.scope != rt::GraphContext::Scope::Native || owner.device != ctx.device)
+    return Support::No("online Sum requires a queue owned by the active MLU context");
   return Support::Yes();
 }
 #endif
@@ -331,6 +358,13 @@ void cambricon_cnnl_sum::publish(sdk::Registry &registry) {
       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
         return std::make_unique<SumKernel>(args, attrs, true);
       }, device});
+#endif
+#ifdef INFINIOPS_CAMBRICON_ONLINE_TILED_SUM
+  // GROUP publishes the same challenger and dispatcher as a CANDIDATE leaf.
+  registry.add_challenger<Contract>({"cambricon.cnnl.sum.strided.tiled", Contract::hash, supports_tiled,
+      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+        return std::make_unique<SumKernel>(args, attrs, true);
+      }, device}, sdk::online::dispatch<Contract>);
 #endif
   registry.set_default<Contract>(device, id);
 }

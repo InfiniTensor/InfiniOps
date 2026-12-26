@@ -62,3 +62,12 @@ if(INFINIOPS_CAMBRICON_STRIDED_REDUCE)
     INFINIOPS_LOCKED_LINK_INPUTS
       "cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b  cnnlReduce_v2  ${_sum_cnnl}")
 endif()
+
+option(INFINIOPS_CAMBRICON_ONLINE_TILED_SUM "Allow online selection of verified BF16 tiled Sum" OFF)
+if(INFINIOPS_CAMBRICON_ONLINE_TILED_SUM)
+  if(NOT INFINIOPS_CAMBRICON_STRIDED_REDUCE OR NOT _sum_kernel)
+    message(FATAL_ERROR "Online tiled Sum requires INFINIOPS_CAMBRICON_STRIDED_REDUCE and mtp_592 cncc")
+  endif()
+  target_compile_definitions(infiniops_package_cambricon_cnnl_sum PRIVATE
+    INFINIOPS_CAMBRICON_ONLINE_TILED_SUM=1)
+endif()
