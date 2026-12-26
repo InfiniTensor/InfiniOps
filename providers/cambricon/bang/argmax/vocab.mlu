@@ -47,15 +47,29 @@ __mlu_global__ void vocab_index(const Word *input, int64_t *output, Word infinit
         index = start + peak[1];
         break;
       }
-      // Avoid FTZ dependence when a subnormal can win a tile.
-      const bool small = (peak[0] & mask) <= 0x00800000;
-      for (int j = 0; j < (small ? n : 1); ++j) {
-        const int i = small ? j : peak[1];
-        const int key = bits[i] < 0 ? -(bits[i] & mask) : bits[i];
-        if ((!start && !j) || key > best) {
-          best = key;
-          index = start + i;
-        }
+      // If the maximum can be subnormal, rebuild exact signed keys.
+      // Any larger magnitude is a strictly losing negative normal, so
+      // map those losers below the smallest possible winning key. All
+      // remaining keys (including the sentinel) fit exactly in FP32.
+      if ((peak[0] & mask) <= 0x00800000) {
+        __bang_band_scalar(magnitude, bits, mask, n);
+        __bang_lt_scalar(scratch, bits, 0, n);
+        __bang_mul(scratch, magnitude, scratch, n);
+        __bang_sub(bits, magnitude, scratch, n);
+        __bang_sub(bits, bits, scratch, n);
+        __bang_lt_scalar(scratch, bits, -0x00800000, n);
+        __bang_bxor_scalar(magnitude, bits, -0x00800001, n);
+        __bang_mul(scratch, magnitude, scratch, n);
+        __bang_bxor(bits, bits, scratch, n);
+        __bang_int322float(values, bits, n, 0);
+        __bang_argmax(pair, values, n);
+      } else {
+        const int raw = peak[0];
+        bits[peak[1]] = raw < 0 ? -(raw & mask) : raw;
+      }
+      if (!start || bits[peak[1]] > best) {
+        best = bits[peak[1]];
+        index = start + peak[1];
       }
     }
   }
