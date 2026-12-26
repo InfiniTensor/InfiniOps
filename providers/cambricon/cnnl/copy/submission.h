@@ -3,6 +3,7 @@
 #include "../common/runtime.h"
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 namespace infini::ops::cambricon {
@@ -25,10 +26,26 @@ public:
       out_ = cnnl::create_descriptor<Strict>(out.dtype(), 1, &scalar, &scalar);
     } else {
       const auto out_shape = out.shape();
-      const std::vector<std::int64_t> shape(out_shape.begin(), out_shape.end());
-      const std::vector<std::int64_t> input_stride(broadcast_strides.begin(), broadcast_strides.end());
-      const std::vector<std::int64_t> out_stride(out_strides.begin(), out_strides.end());
+      std::vector<std::int64_t> shape(out_shape.begin(), out_shape.end());
+      std::vector<std::int64_t> input_stride(broadcast_strides.begin(), broadcast_strides.end());
+      std::vector<std::int64_t> out_stride(out_strides.begin(), out_strides.end());
       const auto rank = static_cast<int>(shape.size());
+      if constexpr (Strict) {
+        // Copy from a packed transposed view into a slice of interleaved
+        // rows. Reindex both descriptors together so CNNL sees a dense
+        // input and one pitched output, without staging the full tensor.
+        if (rank == 4 && input_dtype == DataType::kBFloat16 && shape[0] == 1 &&
+            shape[1] > 1 && shape[2] > 1 && shape[3] >= 64 && shape[3] <= 256 &&
+            out.numel() >= 32768 &&
+            out.numel() <= std::numeric_limits<int>::max() &&
+            input_stride[3] == 1 && input_stride[1] == shape[3] &&
+            input_stride[2] == shape[1] * shape[3] && out_stride[3] == 1 &&
+            out_stride[1] == shape[3] && out_stride[2] > input_stride[2]) {
+          std::swap(shape[1], shape[2]);
+          std::swap(input_stride[1], input_stride[2]);
+          std::swap(out_stride[1], out_stride[2]);
+        }
+      }
       input_ = cnnl::create_descriptor<Strict>(input_dtype, rank, shape.data(), input_stride.data());
       out_ = cnnl::create_descriptor<Strict>(out.dtype(), rank, shape.data(), out_stride.data());
     }

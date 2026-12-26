@@ -1,0 +1,48 @@
+#include "tiles.h"
+
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+constexpr int capacity = 65536;
+
+// A task owns a rectangular strip of one group. Short rows are transferred
+// together. Wide rows split into independent strips without padding the tail.
+__mlu_global__ void move_tiles(CopyTiles p, const char *src, char *dst,
+                               int height, int columns, int strips, int total) {
+  __nram__ char buffer[capacity];
+  for (int i = taskId; i < total; i += taskDim) {
+    const int group = i / strips;
+    const int strip = i % strips;
+    const int row = strip / columns * height;
+    const int col = strip % columns * capacity;
+    const int bytes = p.width - col < capacity ? p.width - col : capacity;
+    const int count = p.rows - row < height ? p.rows - row : height;
+    const auto *from = src + group * p.input_group + row * p.input_row + col;
+    auto *to = dst + group * p.output_group + row * p.output_row + col;
+    if (count == 1 || bytes == p.input_row)
+      __memcpy(buffer, from, bytes * count, GDRAM2NRAM);
+    else
+      __memcpy(buffer, from, bytes, GDRAM2NRAM, bytes, p.input_row, count - 1);
+    if (count == 1 || bytes == p.output_row)
+      __memcpy(to, buffer, bytes * count, NRAM2GDRAM);
+    else
+      __memcpy(to, buffer, bytes, NRAM2GDRAM, p.output_row, bytes, count - 1);
+  }
+}
+} // namespace
+
+void copy_tiles(CopyTiles p, const void *input, void *output, cnrtQueue_t queue) {
+  const int height = p.width > capacity ? 1 : capacity / p.width;
+  const int columns = 1 + (p.width - 1) / capacity;
+  const int strips = columns * (1 + (p.rows - 1) / height);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon error before Copy launch");
+  const cnrtDim3_t grid{32, 1, 1};
+  move_tiles<<<grid, cnrtFuncTypeBlock, queue>>>(p, static_cast<const char *>(input),
+      static_cast<char *>(output), height, columns, strips, p.groups * strips);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon tiled Copy launch failed");
+}
+} // namespace infini::ops::cambricon
