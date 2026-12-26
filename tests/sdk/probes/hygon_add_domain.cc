@@ -48,7 +48,7 @@ int main(int argc, char **argv) {
   std::ofstream record(argv[1], std::ios::binary);
   std::size_t cases = 0;
   for (auto dtype : add_domain_dtypes)
-    for (std::size_t width : {1, 7, 257}) {
+    for (std::size_t width : {1, 7, 8, 257}) {
       const auto element_bytes = add_domain_bytes(dtype), storage_elements = 8 * width + 64;
       Bytes x(storage_elements * element_bytes), y(x.size()), initial(x.size());
       for (std::size_t i = 0; i < storage_elements; ++i) {
@@ -85,7 +85,9 @@ int main(int argc, char **argv) {
           if (alias_b) modes.push_back(2);
           if (alias_a && alias_b) modes.push_back(3);
           modes.push_back(0);
-          for (int binding : {2, 5})
+          // Width 8 gives full 16-byte packs for all three dense floating
+          // types. Rebind the same plan to aligned and offset storage.
+          for (int binding : {0, 2, 5})
             for (int mode : modes) {
               const auto a = input.view(dtype, fixture.input, binding);
               const auto b = (mode == 3 ? input : other).view(dtype, fixture.other, binding);
