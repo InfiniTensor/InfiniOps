@@ -16,7 +16,7 @@ constexpr Word guard = 0x5a5a;
 
 Word bits(float x) { return infini::rt::BFloat16::FromFloat(x).bits; }
 
-void exercise(const sdk::Registry &registry, Device device, int mask) {
+void exercise(const sdk::Registry &registry, Device device, int mask, const Policy &policy) {
   Stream first, second;
   B::Attrs attrs{bool(mask & 1), bool(mask & 2), bool(mask & 4)};
   auto run = [&](rt::Stream stream, size_t offset, auto &&execute) {
@@ -73,13 +73,15 @@ void exercise(const sdk::Registry &registry, Device device, int mask) {
     gb.compare(db);
   };
   run(first.value, 0, [&](Context c, const B::Args &a) {
-    auto plan = registry.prepare<B>(c, a, attrs);
+    auto plan = registry.prepare<B>(c, a, attrs, policy);
+    if (!policy.provider_id.empty())
+      require(plan.provider_id() == policy.provider_id, "unexpected LayerNorm provider");
     std::cout << plan.provider_id() << " mask=" << mask << " workspace="
               << plan.workspace_size_in_bytes() << std::endl;
     auto submit = [&](Context ctx, const B::Args &args) {
       ctx.workspace_size_in_bytes = plan.workspace_size_in_bytes();
       Buffer<unsigned char> scratch(static_cast<rt::Stream>(ctx.stream),
-                                    std::vector<unsigned char>(ctx.workspace_size_in_bytes + 1));
+                                    std::vector<unsigned char>(ctx.workspace_size_in_bytes + 2));
       ctx.workspace = scratch.view(device, {1}, bf).data();
       if (mask == 7) {
         auto reject = [&](B::Args bad) {
@@ -107,10 +109,11 @@ void exercise(const sdk::Registry &registry, Device device, int mask) {
 } // namespace
 
 int main(int argc, char **argv) try {
-  require(argc == 2, "pass visible device ordinal");
+  require(argc == 2 || argc == 3, "pass visible device ordinal and optional provider ID");
+  Policy policy{argc == 3 ? argv[2] : ""};
   auto device = select_device(std::stoi(argv[1]));
   for (int mask : {7, 1, 6, 2, 4, 3, 5, 0})
-    exercise(sdk::global_registry(), device, mask);
+    exercise(sdk::global_registry(), device, mask, policy);
   std::cout << "PASS LayerNorm backward masks and ordered stream rebind\n";
   return 0;
 } catch (const std::exception &e) {
