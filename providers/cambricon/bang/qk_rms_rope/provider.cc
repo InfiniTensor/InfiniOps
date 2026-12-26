@@ -1,4 +1,5 @@
 #include "kernel.h"
+#include "../../cnnl/common/workspace.h"
 #include <infini/ops/contracts/qk_rms_rope.h>
 #include <infini/ops/contracts/qk_rms_rope_backward.h>
 #include <infini/ops/source_provider.h>
@@ -80,6 +81,9 @@ public:
     Pair pair{side(a.q, a.wq, a.rq), side(a.k, a.wk, a.rk), read(a.cos), read(a.sin),
               int(a.q.size(0)), v.eps, bool(v.mode)};
     if constexpr (backward) {
+      cambricon::cnnl::check_workspace(ctx, workspace_,
+          {&a.q, &a.k, &a.wq, &a.wk, &a.cos, &a.sin, &a.rq, &a.rk, &a.dqo, &a.dko,
+           &a.dq, &a.dk, a.dwq ? &*a.dwq : nullptr, a.dwk ? &*a.dwk : nullptr});
       auto *scratch = static_cast<float *>(ctx.workspace);
       auto bind = [&](Side &s, const Tensor &dy, const Tensor &dx, const std::optional<Tensor> &dw) {
         s.dy = read(dy);

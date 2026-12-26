@@ -181,6 +181,10 @@ void run(Device dev, std::size_t t, std::size_t r, int mode, unsigned mask) {
     auto invalid = ctx;
     invalid.stream = nullptr;
     require(!f.run_if_supported(invalid,x,fv) && !b.run_if_supported(invalid,g,bv), "null stream");
+    Context wrong(Device(Device::Type::kCambricon, 1));
+    wrong.stream = ctx.stream;
+    require(!f.run_if_supported(wrong,x,fv) && !b.run_if_supported(wrong,g,bv),
+            "queue bound to wrong logical device");
     F::Args alias{x.q,x.k,x.wq,x.wk,x.cos,x.sin,x.q,x.ko,x.rq,x.rk};
     require(!f.run_if_supported(ctx,alias,fv), "aliased output");
     B::Args bad{g.dqo,g.dko,g.q,g.k,g.wq,g.wk,g.cos,g.sin,g.rq,g.rk,g.dqo,g.dk,g.dwq,g.dwk};
@@ -191,6 +195,15 @@ void run(Device dev, std::size_t t, std::size_t r, int mode, unsigned mask) {
       invalid = ctx;
       --invalid.workspace_size_in_bytes;
       require(!b.run_if_supported(invalid,g,bv), "short workspace");
+      invalid = ctx;
+      invalid.workspace = const_cast<void *>(g.dq.data());
+      bool rejected = false;
+      try {
+        b.run(invalid, g);
+      } catch (const std::invalid_argument &) {
+        rejected = true;
+      }
+      require(rejected, "workspace overlaps gradient");
     }
 
     sample.q.init(off, off && mask == 3);
