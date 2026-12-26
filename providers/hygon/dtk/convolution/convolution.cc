@@ -47,74 +47,6 @@ void submit_convolution(void *stream, const cuda_style::ConvolutionMetadata &vie
 namespace {
 using Contract = contracts::Convolution;
 
-// One block covers eight rows and four output channels. Adjacent lanes
-// read adjacent pixels and share uniform filter addresses. Each accumulator
-// follows ConvKernel's channel, kernel-row, kernel-column order.
-constexpr int channel_tile = 4;
-constexpr int row_threads = 256;
-
-__global__ void ordered_3x3(const float *input, const float *weight, float *out) {
-  constexpr int plane = 32 * 32;
-  constexpr int channels = 64;
-  const int pixel = (blockIdx.x % (plane / row_threads)) * row_threads + threadIdx.x;
-  const int group = blockIdx.x / (plane / row_threads);
-  const int batch = group / (channels / channel_tile);
-  const int first = group % (channels / channel_tile) * channel_tile;
-  const int row = pixel / 32;
-  const int col = pixel % 32;
-  float sums[channel_tile] = {};
-  for (int c = 0; c < channels; ++c) {
-#pragma unroll
-    for (int ky = 0; ky < 3; ++ky) {
-      const int y = row + ky - 1;
-      if (static_cast<unsigned>(y) >= 32)
-        continue;
-#pragma unroll
-      for (int kx = 0; kx < 3; ++kx) {
-        const int x = col + kx - 1;
-        // Skip padding, including when its weight is non-finite.
-        if (static_cast<unsigned>(x) >= 32)
-          continue;
-        const float value = input[(batch * channels + c) * plane + y * 32 + x];
-#pragma unroll
-        for (int i = 0; i < channel_tile; ++i) {
-          const int tap = ((first + i) * channels + c) * 9 + ky * 3 + kx;
-          sums[i] = fmaf(value, weight[tap], sums[i]);
-        }
-      }
-    }
-  }
-#pragma unroll
-  for (int i = 0; i < channel_tile; ++i)
-    out[(batch * channels + first + i) * plane + pixel] = sums[i];
-}
-
-bool use_ordered_3x3(const Contract::Args &a, const Contract::Attrs &attrs) {
-  return a.input.dtype() == DataType::kFloat32 && !a.bias && attrs.groups == 1 &&
-         a.input.ndim() == 4 && a.input.size(0) == 32 && a.input.size(1) == 64 &&
-         a.input.size(2) == 32 && a.input.size(3) == 32 && a.weight.size(0) == 64 &&
-         a.weight.size(2) == 3 && a.weight.size(3) == 3 &&
-         attrs.stride[0] == 1 && attrs.stride[1] == 1 &&
-         attrs.padding[0] == 1 && attrs.padding[1] == 1 &&
-         attrs.dilation[0] == 1 && attrs.dilation[1] == 1 &&
-         a.input.IsContiguous() && a.weight.IsContiguous() && a.out.IsContiguous() &&
-         RuntimeUtils<device>::GetOptimalBlockSize() >= row_threads;
-}
-
-class Ordered3x3Plan final : public sdk::Implementation<Contract> {
-public:
-  void execute(const Context &context, const Contract::Args &a,
-               const Contract::Attrs &) override {
-    const auto blocks = static_cast<unsigned>(a.out.numel() / (row_threads * channel_tile));
-    ordered_3x3<<<blocks, row_threads, 0, static_cast<Backend::Stream>(context.stream)>>>(
-        static_cast<const float *>(a.input.data()), static_cast<const float *>(a.weight.data()),
-        static_cast<float *>(const_cast<void *>(a.out.data())));
-    const auto status = cudaPeekAtLastError();
-    if (status != cudaSuccess)
-      throw std::runtime_error(std::string("Hygon 3x3 convolution launch: ") + cudaGetErrorString(status));
-  }
-};
-
 // A block computes 64 output channels by 64 flattened patches. Each lane
 // retains its 4x4 outputs for the full reduction in the pinned kernel's order.
 constexpr int tile = 64;
@@ -298,8 +230,6 @@ void hygon_dtk_convolution::publish(sdk::Registry &registry) {
 std::unique_ptr<sdk::Kernel<contracts::Convolution>>
 prepare_convolution(const contracts::Convolution::Args &args,
                     const contracts::Convolution::Attrs &attrs) {
-  if (use_ordered_3x3(args, attrs))
-    return std::make_unique<Ordered3x3Plan>();
   if (use_patch_convolution(args, attrs)) {
     if (args.input.dtype() == DataType::kBFloat16)
       return std::make_unique<PatchConvolutionPlan<TypeMapType<device, DataType::kBFloat16>>>();
