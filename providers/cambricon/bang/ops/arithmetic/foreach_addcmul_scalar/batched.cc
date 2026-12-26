@@ -25,6 +25,7 @@ struct Op {
 
 __mlu_global__ void addcmul_squares(SquareList list) {
   if (__is_mpu()) return;
+#if __BANG_ARCH__ == 592
   constexpr int tile = 8192;
   __nram__ float x[2][tile], g[2][tile], out[2][tile], alpha[tile];
   __bang_write_value(alpha, tile, list.alpha);
@@ -75,6 +76,22 @@ __mlu_global__ void addcmul_squares(SquareList list) {
     }
     __memcpy(entry.self + first, out[slot], n * sizeof(float), NRAM2GDRAM);
   }
+#else
+  // Keep the scalar operation even for a non-592 binary loaded on a
+  // compatible device. Do not require vector math or the large NRAM tile.
+  constexpr int tile = 256;
+  __nram__ float x[tile], g[tile];
+  for (int j = 0; j < list.size; ++j) {
+    const auto &entry = list.entries[j];
+    for (int first = taskId * tile; first < entry.count; first += taskDim * tile) {
+      const int n = entry.count - first < tile ? entry.count - first : tile;
+      __memcpy(x, entry.self + first, n * sizeof(float), GDRAM2NRAM);
+      __memcpy(g, entry.gradient + first, n * sizeof(float), GDRAM2NRAM);
+      for (int i = 0; i < n; ++i) x[i] = Op::apply(x[i], g[i], g[i], list.alpha);
+      __memcpy(entry.self + first, x, n * sizeof(float), NRAM2GDRAM);
+    }
+  }
+#endif
 }
 } // namespace
 void launch_addcmul_squares(SquareList list, cnrtQueue_t queue) {
@@ -89,6 +106,7 @@ void launch_bang_foreach_addcmul_scalar(BangList list, cnrtQueue_t queue) {
 }
 #else
 #include <infini/ops/contracts/foreach_addcmul_scalar.h>
+#include <cstring>
 namespace {
 struct Native final : ListKernel<contracts::ForeachAddcmulScalar> {
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
@@ -97,7 +115,10 @@ struct Native final : ListKernel<contracts::ForeachAddcmulScalar> {
     bool square = alpha != 1.f && (a.self.size() > 1 || a.self.front().numel() > 256);
     for (std::size_t i = 0; square && i < a.self.size(); ++i)
       if (a.self[i].numel() && a.other[i].data() != a.third[i].data()) square = false;
-    if (!square) {
+    // Other devices and failed capability queries retain the original kernel.
+    cnrtDeviceProp_t prop{};
+    if (!square || cnrtGetDeviceProperties(&prop, ctx.device.index()) != cnrtSuccess ||
+        std::strcmp(prop.name, "MLU590-M9D") != 0) {
       submit(ctx, a, alpha, &a.other, &a.third, launch_bang_foreach_addcmul_scalar);
       return;
     }
