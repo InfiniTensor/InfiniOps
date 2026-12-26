@@ -72,6 +72,38 @@ __device__ void point(float x, float u, float dy, BF &out, BF &dup) {
   }
 }
 
+template<bool Gelu, bool Grad, int N>
+__device__ __forceinline__ void apply(const Views &v, Index r, Index c) {
+  const auto x = v.gate.load<N>(r, c);
+  const auto u = v.up.load<N>(r, c);
+  Pack<N> dy, out, dup;
+  if constexpr (Grad) dy = v.dy.load<N>(r, c);
+#pragma unroll
+  for (int j = 0; j < N; ++j)
+    point<Gelu, Grad>(float(x.data[j]), float(u.data[j]), Grad ? float(dy.data[j]) : 0.f,
+                      out.data[j], dup.data[j]);
+  v.out.store(r, c, out);
+  if constexpr (Grad) v.dup.store(r, c, dup);
+}
+
+// A block stays within one physical row. Balance the final short tile
+// across blocks in whole warps without dividing per element.
+template<bool Gelu, bool Grad, int N>
+__global__ void sliced(Views v, unsigned width) {
+  const unsigned c = (blockIdx.x * blockDim.x + threadIdx.x) * N;
+  if (c >= width) return;
+  v.gate.col = v.up.col = v.dy.col = v.out.col = v.dup.col = 1;
+  apply<Gelu, Grad, N>(v, blockIdx.y, c);
+}
+
+template<bool Gelu, bool Grad, int N>
+void launch_rows(cudaStream_t stream, Views v, unsigned rows, unsigned width) {
+  const unsigned vectors = width / N;
+  const unsigned blocks = 1 + (vectors - 1) / threads;
+  const unsigned warps = 1 + (vectors - 1) / (blocks * 32);
+  sliced<Gelu, Grad, N><<<dim3(blocks, rows), warps * 32, 0, stream>>>(v, width);
+}
+
 template<bool Gelu, bool Grad, int N, bool Flat>
 __global__ void gated(Views v, Index count, Index width) {
   if constexpr (Flat) {
@@ -81,16 +113,7 @@ __global__ void gated(Views v, Index count, Index width) {
        i < count; i += Index(gridDim.x) * blockDim.x * N) {
     const Index r = Flat ? 0 : i / width;
     const Index c = Flat ? i : i - r * width;
-    const auto x = v.gate.load<N>(r, c);
-    const auto u = v.up.load<N>(r, c);
-    Pack<N> dy, out, dup;
-    if constexpr (Grad) dy = v.dy.load<N>(r, c);
-#pragma unroll
-    for (int j = 0; j < N; ++j)
-      point<Gelu, Grad>(float(x.data[j]), float(u.data[j]), Grad ? float(dy.data[j]) : 0.f,
-                        out.data[j], dup.data[j]);
-    v.out.store(r, c, out);
-    if constexpr (Grad) v.dup.store(r, c, dup);
+    apply<Gelu, Grad, N>(v, r, c);
   }
 }
 
@@ -100,20 +123,29 @@ void launch(cudaStream_t stream, Views v, Index count, Index width) {
   gated<Gelu, Grad, N, Flat><<<blocks, threads, 0, stream>>>(v, count, width);
 }
 
-template<bool Gelu, bool Grad>
-void submit(cudaStream_t stream, Views v, Index count, Index width) {
+template<bool Gelu, bool Grad, bool Rows>
+void submit(cudaStream_t stream, Views v, Index rows, Index width) {
+  const auto count = rows * width;
   // Recheck actual bindings on every submission, including offset slices.
   constexpr int lanes = 4;
   // A pack may cross a logical row only when every view is dense.
-  bool flat = true, packed = true, whole_rows = width % lanes == 0;
+  bool flat = true, unit = true, packed = true, whole_rows = width % lanes == 0;
   for (auto p : {v.gate, v.up, v.dy, v.out, v.dup}) {
     if (!p.ptr) continue;
     flat &= p.col == 1 && p.row == width;
     whole_rows &= p.row % lanes == 0;
+    unit &= p.col == 1;
     packed &= p.col == 1 &&
               reinterpret_cast<std::uintptr_t>(p.ptr) % alignof(Pack<lanes>) == 0;
   }
-  if (packed && flat && count % lanes == 0) launch<Gelu, Grad, lanes, true>(stream, v, count, width);
+  // Retain dense and arbitrary-stride launches, including large grids.
+  // On aligned GELU forward the existing vector kernel avoids a
+  // regression on adjacent row counts. Scalar tails still use tiles.
+  const bool keep_vector = Gelu && !Grad && packed && whole_rows;
+  if (Rows && !flat && unit && !keep_vector && width <= INT32_MAX && rows <= 65535) {
+    if (packed && whole_rows) launch_rows<Gelu, Grad, lanes>(stream, v, unsigned(rows), unsigned(width));
+    else launch_rows<Gelu, Grad, 1>(stream, v, unsigned(rows), unsigned(width));
+  } else if (packed && flat && count % lanes == 0) launch<Gelu, Grad, lanes, true>(stream, v, count, width);
   else if (packed && whole_rows) launch<Gelu, Grad, lanes, false>(stream, v, count, width);
   else if (flat) launch<Gelu, Grad, 1, true>(stream, v, count, width);
   else launch<Gelu, Grad, 1, false>(stream, v, count, width);
@@ -121,7 +153,7 @@ void submit(cudaStream_t stream, Views v, Index count, Index width) {
   if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
 }
 
-template<class Op> class Plan final : public sdk::Implementation<Op> {
+template<class Op, bool Rows> class Plan final : public sdk::Implementation<Op> {
   void *stream_;
 public:
   explicit Plan(const Context &ctx) : stream_(ctx.stream) {}
@@ -141,20 +173,21 @@ public:
       v.out = View(a.y);
     }
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
-    if (attr.act) submit<true, grad>(stream, v, a.gate.numel(), a.gate.size(1));
-    else submit<false, grad>(stream, v, a.gate.numel(), a.gate.size(1));
+    if (attr.act) submit<true, grad, Rows>(stream, v, a.gate.size(0), a.gate.size(1));
+    else submit<false, grad, Rows>(stream, v, a.gate.size(0), a.gate.size(1));
   }
 };
 
-template<class Op> void add(sdk::Registry &registry, const std::string &id) {
-  registry.add<Op>({id, Op::hash,
-    [](const Context &ctx, const typename Op::Args &, const typename Op::Attrs &) {
-      return nvidia::owns_stream(ctx) ? Support::Yes()
-          : Support::No("gated activation requires a stream on the current NVIDIA device");
-    },
-    [](const Context &ctx, const typename Op::Args &, const typename Op::Attrs &) {
-      return std::make_unique<Plan<Op>>(ctx);
-    }, device});
+template<class Op, bool Rows = false> void add(sdk::Registry &registry, const std::string &id) {
+  auto support = [](const Context &ctx, const typename Op::Args &, const typename Op::Attrs &) {
+    return nvidia::owns_stream(ctx) ? Support::Yes()
+        : Support::No("gated activation requires a stream on the current NVIDIA device");
+  };
+  auto prepare = [](const Context &ctx, const typename Op::Args &, const typename Op::Attrs &) {
+    return std::make_unique<Plan<Op, Rows>>(ctx);
+  };
+  if constexpr (Rows) registry.add_variant<Op>({id, Op::hash, support, prepare, device});
+  else registry.add<Op>({id, Op::hash, support, prepare, device});
 }
 
 struct nvidia_cuda_gated_activation final {
@@ -164,6 +197,8 @@ struct nvidia_cuda_gated_activation final {
 void nvidia_cuda_gated_activation::publish(sdk::Registry &registry) {
   add<Forward>(registry, "nvidia.cuda.gated_activation");
   add<Backward>(registry, "nvidia.cuda.gated_activation_backward");
+  add<Forward, true>(registry, "nvidia.cuda.gated_activation.rows");
+  add<Backward, true>(registry, "nvidia.cuda.gated_activation_backward.rows");
 }
 } // namespace
 

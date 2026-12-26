@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(NvidiaGatedRows LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit 12.8 REQUIRED)
+add_executable(nvidia_gated_rows slices.cc)
+target_compile_features(nvidia_gated_rows PRIVATE cxx_std_17)
+target_link_libraries(nvidia_gated_rows PRIVATE InfiniOps::infiniops CUDA::cudart)
