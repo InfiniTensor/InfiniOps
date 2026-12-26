@@ -5,6 +5,7 @@
 #include <infini/ops/contracts/gelu_backward.h>
 
 #include <climits>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -32,14 +33,33 @@ struct Backward final : sdk::Implementation<Op> {
   void execute(const Context &ctx, const Args &a, const Attrs &attrs) override {
     if (!a.input.numel()) return;
     const c10::hip::HIPStreamGuard guard(linked::stream(ctx));
+    namespace kernel = hygon::gelu_backward;
+    const auto n = static_cast<unsigned>(a.input.numel());
+    const auto alignment = reinterpret_cast<std::uintptr_t>(a.grad_output.data()) |
+                           reinterpret_cast<std::uintptr_t>(a.input.data()) |
+                           reinterpret_cast<std::uintptr_t>(a.grad_input.data());
+    const auto mode = attrs.tanh_approximation ? "tanh" : "none";
+    if (a.input.dtype() == DataType::kBFloat16 && n >= (1u << 20) &&
+        n % 8 == 0 && alignment % 16 == 0) {
+      // With unit upstream gradient the native FP32 result is dGELU/dx.
+      // Keep scratch local to this execution and its guarded HIP stream.
+      auto storage = at::empty({3, kernel::table_size},
+          at::TensorOptions().dtype(at::kFloat).device(at::kCUDA, ctx.device.index()));
+      auto codes = storage[0], ones = storage[1], table = storage[2];
+      kernel::prepare_codes(ctx.stream, codes.data_ptr<float>(), ones.data_ptr<float>());
+      at::cuda::gelu_backward_out(table, ones, codes, mode);
+      kernel::multiply_derivatives(ctx.stream, table.data_ptr<float>(), a.grad_output.data(),
+          a.input.data(), const_cast<void *>(a.grad_input.data()), n);
+      return;
+    }
     const auto grad = linked::view(a.grad_output);
     const auto input = linked::view(a.input);
     auto out = linked::view(a.grad_input);
-    at::cuda::gelu_backward_out(out, grad, input, attrs.tanh_approximation ? "tanh" : "none");
+    at::cuda::gelu_backward_out(out, grad, input, mode);
     // FP16 values cannot overflow an FP32 square.
     if (attrs.tanh_approximation && a.input.dtype() != DataType::kFloat16)
       hygon::gelu_backward::repair_saturation(ctx.stream, grad.data_ptr(), input.data_ptr(),
-          out.data_ptr(), static_cast<unsigned>(a.input.numel()), a.input.dtype() == DataType::kBFloat16);
+          out.data_ptr(), n, a.input.dtype() == DataType::kBFloat16);
   }
 };
 

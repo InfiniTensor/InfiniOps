@@ -17,7 +17,7 @@ The lock targets DTK 26.04 and Torch 2.9.0+das.opt1.dtk2604, C++ ABI 1.
 Use the matching runtime libraries in the consumer. Avoid loading two
 incompatible Torch builds into one process. The package checks the generated
 dispatch header separately. It calls the HIP implementation of
-`at::cuda::gelu_backward_out` on borrowed tensor views under a HIP stream guard.
+`at::cuda::gelu_backward_out` under a HIP stream guard.
 The output is preallocated. The operation is asynchronous and uses no caller
 workspace. Capture is unsupported.
 
@@ -28,6 +28,16 @@ at most INT_MAX elements and an explicit stream owned by the current device.
 A fixed policy rejects unsupported bindings. Use a preference for pre-submit
 fallback where the native provider qualifies. Errors after dispatch propagate.
 
+For contiguous BF16 with at least 2^20 elements, a multiple of eight and
+all three pointers aligned to 16 bytes, ATen evaluates 8192 FP32 derivatives
+with unit upstream gradient. The variant uses 96 KiB of temporary ATen storage
+per invocation on the guarded stream. A DTK kernel indexes the derivative by
+the BF16 encoding, multiplies by the FP32 upstream value and converts once.
+The magnitude partition follows the native DTK implementation, with separate
+Inf and NaN slots. Allocation and dispatch overhead can outweigh the savings
+on shapes already optimized in the native provider. Benchmark before selection.
+
+Other bindings use the direct ATen out kernel on borrowed views.
 The linked library can return NaN on tanh gradients for finite BF16 and FP32
 inputs whose square overflows FP32. A same-stream kernel replaces those entries
 with the saturated derivative times the upstream gradient. Exact GELU and
