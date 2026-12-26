@@ -315,6 +315,9 @@ int main(int argc, char **argv) {
     sdk::register_local_providers(registry);
     registry.freeze();
     check_spatial3(registry, context, rebound, 32, 3, 64, 1);
+    check_spatial3(registry, context, rebound, 16, 64, 128, 1);
+    check_spatial3(registry, context, rebound, 8, 128, 256, 1);
+    check_spatial3(registry, context, rebound, 4, 256, 512, 1);
     check_spatial3(registry, context, rebound, 2, 512, 512, 1);
     check_spatial3(registry, context, rebound, 32, 3, 64, 2);
     for (int side : {336, 448, 896}) {

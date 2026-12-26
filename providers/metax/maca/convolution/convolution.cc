@@ -64,17 +64,42 @@ private:
   const ContextIdentity owner_ = current_context();
 };
 
-// Dense NCHW. A lane shares each input tap across two independent output
-// channels. Keep the pinned kernel's bias-first, CI/KH/KW reduction order.
+// Dense NCHW. Each lane computes two independent outputs, both following
+// the pinned kernel's bias-first, CI/KH/KW reduction order.
 template <int side>
 __global__ void spatial3(const float *input, const float *weight, const float *bias,
                          float *out, int cin, int cout) {
   constexpr int area = side * side;
   const int lane = blockIdx.x * blockDim.x + threadIdx.x;
+  if constexpr (side == 2) {
+    // Each output sees the whole input plane. Map one output row to a
+    // lane and shift the filter window instead of testing nine borders.
+    const int oc = lane / 64;
+    const int n = lane % 32;
+    const int y = lane / 32 % 2;
+    float left = bias[oc], right = left;
+    for (int c = 0; c < cin; ++c) {
+#pragma unroll
+      for (int r = 0; r < 2; ++r) {
+        const int i = (n * cin + c) * 4 + r * 2;
+        const int k = (oc * cin + c) * 9 + (r + 1 - y) * 3;
+        left += input[i] * weight[k + 1];
+        right += input[i] * weight[k];
+        left += input[i + 1] * weight[k + 2];
+        right += input[i + 1] * weight[k + 1];
+      }
+    }
+    const int dst = (n * cout + oc) * 4 + y * 2;
+    out[dst] = left;
+    out[dst + 1] = right;
+    return;
+  }
+
+  // Larger planes share each input tap across a pair of output channels.
   const int pixel = lane % area;
   // For small planes, keep a filter pair uniform across adjacent samples.
-  const int channel = side <= 4 ? lane / (area * 32) * 2 : (lane / area * 2) % cout;
-  const int batch = side <= 4 ? lane / area % 32 : lane / area * 2 / cout;
+  const int channel = side == 4 ? lane / (area * 32) * 2 : (lane / area * 2) % cout;
+  const int batch = side == 4 ? lane / area % 32 : lane / area * 2 / cout;
   const int row = pixel / side;
   const int col = pixel % side;
   float a = bias[channel];
