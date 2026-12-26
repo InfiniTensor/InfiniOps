@@ -146,17 +146,20 @@ private:
   std::size_t bytes_ = 0, lse_offset_ = 0, scratch_lse_ = 0;
 };
 
+template<class C> void extend(sdk::Registry &r, const char *name) {
+  r.add_domain<C>({std::string(name) + C::hash, C::hash, Packed<C>::supports,
+    [](const Context &, const typename C::Args &a, const typename C::Attrs &v) {
+      return std::make_unique<Packed<C>>(a, v);
+    }, device});
+}
+
 struct cambricon_cnnl_flash_attn_packed final {
-  template<class C> static void extend(sdk::Registry &r, const char *name) {
-    r.add_domain<C>({std::string(name) + C::hash, C::hash, Packed<C>::supports,
-      [](const Context &, const typename C::Args &a, const typename C::Attrs &v) {
-        return std::make_unique<Packed<C>>(a, v);
-      }, device});
-  }
-  static void publish(sdk::Registry &r) {
-    extend<Forward>(r, "cambricon.cnnl.flash_attn_packed:");
-    extend<Backward>(r, "cambricon.cnnl.flash_attn_packed_backward:");
-  }
+  static void publish(sdk::Registry &);
 };
+
+void cambricon_cnnl_flash_attn_packed::publish(sdk::Registry &r) {
+  extend<Forward>(r, "cambricon.cnnl.flash_attn_packed:");
+  extend<Backward>(r, "cambricon.cnnl.flash_attn_packed_backward:");
+}
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_flash_attn_packed)

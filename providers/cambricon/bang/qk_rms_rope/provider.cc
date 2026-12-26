@@ -60,7 +60,7 @@ public:
     int active = -1;
     unsigned long long id;
     if (cnrtGetDevice(&active) != cnrtSuccess || active < 0 ||
-        static_cast<std::size_t>(active) != ctx.device.index() ||
+        active != ctx.device.index() ||
         cnrtQueueGetId(static_cast<cnrtQueue_t>(ctx.stream), &id) != cnrtSuccess)
       return Support::No("BANG paired RMS RoPE requires an active MLU and explicit queue");
     return Support::Yes();
@@ -104,16 +104,19 @@ public:
   }
 };
 
+template<class C> void add(sdk::Registry &r) {
+  auto p = sdk::source::make_provider<Paired<C>>(std::string("cambricon.bang.paired.") + C::key);
+  p.device = device;
+  r.add<C>(std::move(p));
+}
+
 struct cambricon_bang_qk_rms_rope {
-  template<class C> static void add(sdk::Registry &r) {
-    auto p = sdk::source::make_provider<Paired<C>>(std::string("cambricon.bang.paired.") + C::key);
-    p.device = device;
-    r.add<C>(std::move(p));
-  }
-  static void publish(sdk::Registry &r) {
-    add<Forward>(r);
-    add<Backward>(r);
-  }
+  static void publish(sdk::Registry &);
 };
+
+void cambricon_bang_qk_rms_rope::publish(sdk::Registry &r) {
+  add<Forward>(r);
+  add<Backward>(r);
+}
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, cambricon_bang_qk_rms_rope)

@@ -20,7 +20,7 @@ template<class Op>
 Support supports(const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &) {
   int active = -1;
   if (ctx.device.type() != device || !ctx.stream || cnrtGetDevice(&active) != cnrtSuccess ||
-      active < 0 || static_cast<std::size_t>(active) != ctx.device.index())
+      active < 0 || active != ctx.device.index())
     return Support::No("gated activation needs a queue on the current Cambricon device");
   if (a.gate.numel() > INT_MAX / 2 || !rows(a.gate) || !rows(a.up))
     return Support::No("gated activation needs int32 extents and contiguous row slices");
