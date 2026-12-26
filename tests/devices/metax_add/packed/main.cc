@@ -112,6 +112,10 @@ void exercise(const sdk::Registry &reg, Context ctx, Layout layout, std::size_t 
   launches = 0;
   require(!plan.run_if_supported(ctx, {a, b, out}, {alpha == 0 ? -alpha : 0.}), "alpha changed");
   for (auto *ptr : {x.ptr + 16, y.ptr + 16, x.ptr + 17}) {
+    if (layout == Layout::Dense && alpha == 1. && n >= 2048 && n <= 32768 && ptr != x.ptr + 17) {
+      require(bool(reg.can_prepare<Add>(ctx, {a, b, full(ptr)}, attrs)), "exact alias rejected");
+      continue;
+    }
     auto alias = full(ptr);
     require(!reg.can_prepare<Add>(ctx, {a, b, alias}, attrs) &&
             !plan.run_if_supported(ctx, {a, b, alias}, attrs), "alias accepted");
@@ -153,6 +157,78 @@ void exercise(const sdk::Registry &reg, Context ctx, Layout layout, std::size_t 
             << " threads=" << threads << std::endl;
 }
 
+// Prepare disjoint, then alternate both exact destinations and fresh storage.
+// Neither the output address nor its packet alignment belongs to the plan.
+template <class T> void accumulate(const sdk::Registry &reg, Context ctx, std::size_t n, int scalar) {
+  Array<T> x(n), y(n), z(n), reference(n);
+  const auto type = sizeof(T) == 2 ? DataType::kBFloat16 : DataType::kFloat32;
+  const auto full = [&](T *p) { return Tensor(p, {n}, type, ctx.device, {1}); };
+  const auto number = [&](T *p) { return Tensor(p, {}, type, ctx.device, {}); };
+  auto left = [&](T *p) { return scalar < 0 ? number(p) : full(p); };
+  auto right = [&](T *p) { return scalar > 0 ? number(p) : full(p); };
+  auto a = left(x.ptr + 16), b = right(y.ptr + 16), out = full(z.ptr + 16);
+  auto plan = reg.prepare<Add>(ctx, {a, b, out}, {});
+  const auto &target = scalar < 0 ? b : a;
+  auto in_place = reg.prepare<Add>(ctx, {a, b, target}, {});
+  require(!in_place.capture_safe() && !in_place.workspace_size_in_bytes(), "alias plan");
+  launches = 0;
+  auto partial = full((scalar < 0 ? y.ptr : x.ptr) + 17);
+  require(!reg.can_prepare<Add>(ctx, {a, b, partial}, {}) &&
+          !plan.run_if_supported(ctx, {a, b, partial}, {}) &&
+          !reg.can_prepare<Add>(ctx, {a, b, target}, {-1.}), "unsafe alias");
+  if (scalar) {
+    auto repeated = full((scalar < 0 ? x.ptr : y.ptr) + 16);
+    require(!plan.run_if_supported(ctx, {a, b, repeated}, {}), "broadcast write");
+  }
+  require(!launches, "invalid alias launched");
+
+  Stream second;
+  const auto first = ctx.stream;
+  using F = std::numeric_limits<float>;
+  const float special[] = {1.f, -0.f, 0.f, F::infinity(), -F::infinity(),
+                           0x1.fep127f, 0x1p-133f, 0x1p-126f, 0x1p-8f, F::quiet_NaN()};
+  for (unsigned k = 0; k < 5; ++k) {
+    const auto offset = 16 + (k % 2);
+    const bool both = !scalar && k == 3;
+    const bool fresh = k == 4;
+    const bool into_y = scalar < 0 || (!scalar && k == 2);
+    ctx.stream = k % 2 ? second.value : first;
+    for (std::size_t i = 0; i < n; ++i) {
+      x.host[offset + i] = store<T>(i % 29 < 10 ? special[i % 29] : float(int(i % 61) - 26) / 7);
+      y.host[offset + i] = store<T>(i % 31 < 10 ? special[i % 31] : float(int(i % 23) - 15) / 13);
+    }
+    x.upload();
+    y.upload();
+    z.upload();
+    auto u = left(x.ptr + offset), v = right((both ? x.ptr : y.ptr) + offset);
+    auto w = fresh ? full(z.ptr + offset) : into_y ? v : u;
+    auto result = full(reference.ptr + offset);
+    plan.call(ctx, {u, v, result});
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    check(mcMemcpy(reference.host.data() + offset, reference.ptr + offset, n * sizeof(T), mcMemcpyDeviceToHost));
+    launches = 0;
+    (fresh ? in_place : plan).call(ctx, {u, v, w});
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(launches == 1 && status == mcSuccess, "expected one accumulation");
+    auto &dst = fresh ? z : into_y ? y : x;
+    for (std::size_t i = 0; i < n; ++i) {
+      const float lhs = load(x.host[offset + (scalar < 0 ? 0 : i)]);
+      const float rhs = load((both ? x : y).host[offset + (scalar > 0 ? 0 : i)]);
+      const auto expected = store<T>(lhs + rhs);
+      const auto actual = reference.host[offset + i];
+      // NaN sign and payload depend on the device. Require the same bits as
+      // disjoint Add, with an independent CPU oracle for every non-NaN.
+      require(std::isnan(load(expected)) ? std::isnan(load(actual))
+                                         : !std::memcmp(&expected, &actual, sizeof(T)), "reference mismatch");
+      dst.host[offset + i] = actual;
+    }
+    x.verify();
+    y.verify();
+    z.verify();
+  }
+  std::cout << "PASS accumulation bytes=" << sizeof(T) << " n=" << n << " scalar=" << scalar << '\n';
+}
+
 void invalid_bindings(const sdk::Registry &reg, const Context &ctx) {
   Array<float> x(4096), z(4096);
   x.upload();
@@ -185,6 +261,7 @@ void invalid_bindings(const sdk::Registry &reg, const Context &ctx) {
   require(!reg.can_prepare<Add>(foreign, args, {}) &&
           !plan.run_if_supported(foreign, args, {}), "foreign stream accepted");
   check(mcCtxPushCurrent(other));
+  require(!plan.run_if_supported(foreign, {a, a, a}, {}), "rebound to a different context");
   check(mcStreamDestroy(stream));
   check(mcCtxPopCurrent(&popped));
   check(mcCtxDestroy(other));
@@ -215,6 +292,9 @@ void invalid_bindings(const sdk::Registry &reg, const Context &ctx) {
 }
 
 template <class T> void run(const sdk::Registry &reg, const Context &ctx) {
+  for (std::size_t n : {2048, 5119, 5120, 5121, 17408, 32768})
+    for (int scalar : {-1, 0, 1}) accumulate<T>(reg, ctx, n, scalar);
+  exercise<T>(reg, ctx, Layout::Dense, 1, 32769, 1., false);
   for (auto layout : {Layout::Dense, Layout::Left, Layout::Right})
     for (double alpha : {1., -0.3, -0., 0.5, -2.})
       exercise<T>(reg, ctx, layout, 9, 1024, alpha, true);

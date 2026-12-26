@@ -43,7 +43,14 @@ struct Array {
 template<class X, class Y>
 void dense(const sdk::Registry &registry, const Context &first, const Context &second,
            DataType from, DataType to, const std::vector<X> &input, const std::vector<Y> &golden) {
-  for (std::size_t n : {1, 3, 255, 4095, 4096, 4097, 8194, 65539, 1048576}) {
+  std::vector<std::size_t> sizes{1, 3, 255, 4095, 4096, 4097, 8194, 65539, 1048576};
+  if ((from == bf && to == fp) || (from == fp && to == bf)) {
+    // Rebind on either side of the scalar grid threshold, including a
+    // partially occupied last block and an incomplete final iteration.
+    constexpr std::size_t start = 1u << 21;
+    sizes.insert(sizes.end(), {start - 1, start, start + 1, start + 2047});
+  }
+  for (std::size_t n : sizes) {
     std::vector<X> values(n + 1);
     for (std::size_t i = 0; i < values.size(); ++i)
       values[i] = input[i % input.size()];
@@ -65,6 +72,21 @@ void dense(const sdk::Registry &registry, const Context &first, const Context &s
     for (std::size_t i = 1; i <= n; ++i)
       expected[i] = golden[i % golden.size()];
     rebound.verify(expected);
+    if (n >= (1u << 21)) {
+      // A single shifted address must also bypass the packed kernel.
+      Array<Y> shifted_input(guard), shifted_output(guard);
+      plan.run(second, args(moved.data() + 1, shifted_input.data()));
+      plan.run(second, args(src.data(), shifted_output.data() + 1));
+      check(mcStreamSynchronize(static_cast<mcStream_t>(second.stream)));
+      expected = guard;
+      for (std::size_t i = 0; i < n; ++i)
+        expected[i] = golden[(i + 1) % golden.size()];
+      shifted_input.verify(expected);
+      expected = guard;
+      for (std::size_t i = 0; i < n; ++i)
+        expected[i + 1] = golden[i % golden.size()];
+      shifted_output.verify(expected);
+    }
     plan.run(first, a);
     check(mcStreamSynchronize(static_cast<mcStream_t>(first.stream)));
     expected = guard;
@@ -188,6 +210,71 @@ void shard_columns(const sdk::Registry &registry, const Context &first, const Co
   }
 }
 
+// A single batch may contain either head-major or token-major rows. Check
+// padding, tail packets and the same plan rebound to misaligned addresses.
+template<class X, class Y>
+void heads(const sdk::Registry &registry, const Context &first, const Context &second,
+           std::size_t tokens, Tensor::Strides xs, Tensor::Strides ys, std::size_t width = 72) {
+  constexpr bool widen = sizeof(X) == 2;
+  const Tensor::Shape shape{1, 8, tokens, width};
+  auto index = [](const Tensor::Strides &s, std::size_t h, std::size_t t, std::size_t c) {
+    return h * s[1] + t * s[2] + c * s[3];
+  };
+  auto span = [&](const Tensor::Strides &s) { return index(s, 7, tokens - 1, width - 1) + 10; };
+  std::vector<X> input(span(xs));
+  const U32 extremes[] = {0, 0x80000000, 1, 0x10000, 0x3f808000, 0x3f818000,
+                          0x7f7fffff, 0xff7fffff, 0x7f800000, 0xff800000};
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    U32 bits = i % 67 < 10 ? extremes[i % 67] : U32(i * 2654435761u) & 0xfeffffffu;
+    input[i] = X(widen ? bits >> 16 : bits);
+  }
+  const std::vector<Y> guard(span(ys), Y(0x5a5a));
+  Array<X> src(input);
+  auto args = [&](Array<Y> &out, std::size_t off) {
+    return Cast::Args{Tensor(src.data() + off, shape, widen ? bf : fp, first.device, xs),
+                      Tensor(out.data() + off, shape, widen ? fp : bf, first.device, ys)};
+  };
+  Array<Y> aligned(guard), shifted(guard);
+  auto plan = registry.prepare<Cast>(first, args(aligned, 0), {});
+  require(!plan.workspace_size_in_bytes() && !plan.capture_safe(), "unexpected strided Cast policy");
+  for (std::size_t off : {0, 1}) {
+    auto &dst = off ? shifted : aligned;
+    const auto &ctx = off ? second : first;
+    plan.run(ctx, args(dst, off));
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    auto expected = guard;
+    for (std::size_t h = 0; h < 8; ++h)
+      for (std::size_t t = 0; t < tokens; ++t)
+        for (std::size_t c = 0; c < width; ++c) {
+          const U32 x = input[off + index(xs, h, t, c)];
+          const U32 rounded = (x + 0x7fff + ((x >> 16) & 1)) >> 16;
+          expected[off + index(ys, h, t, c)] = Y(widen ? x << 16 : rounded);
+        }
+    dst.verify(expected);
+  }
+  src.verify(input);
+}
+
+void head_views(const sdk::Registry &registry, const Context &first, const Context &second) {
+  const Tensor::Strides swap{2359296, 72, 576, 1}, gap{4718592, 72, 1152, 1};
+  heads<U16, U32>(registry, first, second, 4096, swap, swap);
+  heads<U16, U32>(registry, first, second, 4096, gap, swap);
+  const Tensor::Strides key{2359296, 294912, 1, 4096};
+  heads<U32, U16>(registry, first, second, 4096, key, key);
+  heads<U16, U32>(registry, first, second, 4096, swap, key);
+  const Tensor::Strides padded{0, 80, 640, 1}, major{0, 41040, 80, 1};
+  heads<U16, U32>(registry, first, second, 513, padded, {0, 36936, 72, 1});
+  heads<U32, U16>(registry, first, second, 513, major, swap);
+  heads<U32, U16>(registry, first, second, 513, swap, padded);
+  heads<U16, U32>(registry, first, second, 511, gap, swap);
+  heads<U16, U32>(registry, first, second, 512, gap, swap);
+  heads<U16, U32>(registry, first, second, 8192, swap, swap);
+  heads<U16, U32>(registry, first, second, 8193, swap, swap);
+  heads<U32, U16>(registry, first, second, 512, {0, 73, 584, 1}, swap);
+  heads<U16, U32>(registry, first, second, 513, swap, gap, 71);
+  heads<U32, U16>(registry, first, second, 513, {0, 0, 72, 1}, swap);
+}
+
 void verify_all(const sdk::Registry &registry) {
   Stream a, b;
   Context first(Device(Device::Type::kMetax, 0)), second(first.device);
@@ -214,6 +301,7 @@ void verify_all(const sdk::Registry &registry) {
   transpose<U16, U32>(registry, first, bf, fp);
   transpose<U32, U16>(registry, first, fp, bf);
   nan_to_bfloat(registry, first);
+  head_views(registry, first, second);
   layouts(registry, first);
   shard_columns(registry, first, second);
 }

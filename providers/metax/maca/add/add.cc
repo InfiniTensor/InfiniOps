@@ -6,6 +6,7 @@
 #include "../../../common/cuda_style/pointwise_layout.h"
 
 #include "../training_backend.h"
+#include "../common/primary_handle.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -140,10 +141,50 @@ void submit_packs(Backend::Stream stream, const Contract::Args &a, AddLayout lay
     add_packs<T, AddLayout::LeftBias><<<grid, 256, 0, stream>>>(x, y, z, count, row, alpha);
 }
 
+// A scalar may be read repeatedly, but only the full vector may be written.
+// The common Add rule checks each input for partial overlap and exact views.
+bool short_linear(const Contract::Args &a, double alpha) {
+  const auto n = a.out.numel();
+  const auto type = a.out.dtype();
+  if (alpha != 1 || (type != DataType::kFloat32 && type != DataType::kBFloat16) ||
+      n < 2048 || n > 32768 || !a.out.IsContiguous())
+    return false;
+  const auto linear = [&](const Tensor &t) {
+    return t.IsContiguous() && (t.numel() == 1 || t.shape() == a.out.shape());
+  };
+  return linear(a.input) && linear(a.other);
+}
+
+// The generic dense kernel has restrict-qualified pointers. Use independent
+// element loads for aliased tails and naturally aligned, non-packed views.
+template <class T>
+__global__ void add_in_place(const T *x, const T *y, T *z, unsigned n) {
+  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) z[i] = AddOp<device>{1.0}(x[i], y[i]);
+}
+
+template <class T>
+void submit_in_place(Backend::Stream stream, const Contract::Args &a) {
+  const auto n = static_cast<unsigned>(a.out.numel());
+  add_in_place<<<(n + 1023) / 1024, 1024, 0, stream>>>(
+      static_cast<const T *>(a.input.data()), static_cast<const T *>(a.other.data()),
+      static_cast<T *>(const_cast<void *>(a.out.data())), n);
+}
+
+bool aliases_output(const Contract::Args &a) {
+  return a.out.data() == a.input.data() || a.out.data() == a.other.data();
+}
+
 class AddPlan final : public sdk::Implementation<Contract> {
 public:
   explicit AddPlan(const Contract::Args &args)
       : layout_(classify(args)), submission_(args.input, args.other, args.out) {}
+
+  Support binding_support(const Context &) const override {
+    if (!owner_.context || !(metax::current_context() == owner_))
+      return Support::No("MetaX Add plan requires the preparing context");
+    return Support::Yes();
+  }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
@@ -158,9 +199,18 @@ public:
                            reinterpret_cast<std::uintptr_t>(args.other.data()) |
                            reinterpret_cast<std::uintptr_t>(args.out.data());
     metax_training::Backend::check_launch();
-    if (layout_ == AddLayout::Generic || addresses % 16)
-      submission_.run(stream, args.input.data(), args.other.data(), const_cast<void *>(args.out.data()), alpha);
-    else if (args.input.dtype() == DataType::kFloat32)
+    if (layout_ == AddLayout::Generic || addresses % 16) {
+      // A qualified scalar broadcast already uses the alias-safe linear
+      // scalar kernel. Only the dense fallback needs another launch path.
+      if (args.out.numel() && aliases_output(args) && args.input.numel() != 1 && args.other.numel() != 1) {
+        if (args.input.dtype() == DataType::kFloat32)
+          submit_in_place<float>(stream, args);
+        else
+          submit_in_place<__maca_bfloat16>(stream, args);
+      } else {
+        submission_.run(stream, args.input.data(), args.other.data(), const_cast<void *>(args.out.data()), alpha);
+      }
+    } else if (args.input.dtype() == DataType::kFloat32)
       submit_packs<float>(stream, args, layout_, alpha);
     else
       submit_packs<__maca_bfloat16>(stream, args, layout_, alpha);
@@ -168,6 +218,7 @@ public:
   }
 
 private:
+  const metax::ContextIdentity owner_ = metax::current_context();
   AddLayout layout_;
   cuda_style::AddSubmission<Backend, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true> submission_;
 };
@@ -185,9 +236,8 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   constexpr auto max_elements = std::uint64_t{1} + std::numeric_limits<std::uint32_t>::max();
   if (args.out.numel() > max_elements)
     return Support::No("MetaX Add exceeds the kernel index range");
-  if (args.out.numel() && args.out.data() &&
-      (args.out.data() == args.input.data() || args.out.data() == args.other.data()))
-    return Support::No("MetaX Add requires disjoint output storage");
+  if (args.out.numel() && args.out.data() && aliases_output(args) && !short_linear(args, attrs.alpha))
+    return Support::No("MetaX Add alias requires short contiguous vectors and unit alpha");
   if (!metax_training::Backend::current(context))
     return Support::No("MetaX Add requires its owning device and stream");
   return Support::Yes();

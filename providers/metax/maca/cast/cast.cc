@@ -125,6 +125,14 @@ void launch_cast(mcStream_t stream, const Contract::Args &args, unsigned grid) {
     const unsigned blocks = unsigned(std::min<std::size_t>(count, 65535));
     packed_cast<In, Out, width><<<blocks, threads, 0, stream>>>(src, dst, unsigned(n));
   } else {
+    // A shifted binding may prevent packed accesses. On C500, amortize
+    // block dispatch over eight grid-stride iterations in the scalar kernel.
+    // Keep the original grid for larger, bandwidth-bound transfers.
+    if constexpr ((std::is_same_v<In, BF16> && std::is_same_v<Out, float>) ||
+                  (std::is_same_v<In, float> && std::is_same_v<Out, BF16>)) {
+      if (n >= (1u << 21) && n <= (1u << 25))
+        grid = unsigned(1 + (n - 1) / (256 * 8));
+    }
     scalar_cast<<<grid, 256, 0, stream>>>(src, dst, n);
   }
 }
