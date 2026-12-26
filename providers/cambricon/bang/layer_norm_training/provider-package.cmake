@@ -1,8 +1,12 @@
 include("${CMAKE_CURRENT_LIST_DIR}/../common/Toolchain.cmake")
 infiniops_cambricon_bang_toolchain(_cncc _arch)
+set(_ordered_ln_tiles)
+if(INFINIOPS_CAMBRICON_BANG_ARCH STREQUAL "mtp_592")
+  set(_ordered_ln_tiles -DINFINIOPS_CAMBRICON_ORDERED_LN_TILES)
+endif()
 set(_obj "${PROJECT_BINARY_DIR}/generated/cambricon-layer-norm-training.o")
 infiniops_compile_bang_object("${_obj}" "${_cncc}"
-  FLAGS -c "${_arch}" -O3 -fPIC -Wall -Werror -std=c++17
+  FLAGS ${_ordered_ln_tiles} -c "${_arch}" -O3 -fPIC -Wall -Werror -std=c++17
         "-I$ENV{NEUWARE_HOME}/include" "${CMAKE_CURRENT_LIST_DIR}/kernel.mlu"
   DEPENDS "${CMAKE_CURRENT_LIST_DIR}/kernel.mlu" "${CMAKE_CURRENT_LIST_DIR}/kernel.h")
 set_source_files_properties("${_obj}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)

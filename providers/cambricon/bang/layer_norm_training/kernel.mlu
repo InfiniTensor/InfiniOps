@@ -82,6 +82,177 @@ __mlu_global__ void normalize_vector(const bfloat16_t *x, const bfloat16_t *gamm
   }
 }
 
+#ifdef INFINIOPS_CAMBRICON_ORDERED_LN_TILES
+constexpr int cores = 32;
+constexpr int short_rows = 32;
+constexpr int max_width = 1152;
+
+// A lane owns one row. Neither the transpose nor a strip boundary splits
+// that row's FP32 accumulator. Visit columns in the original order.
+template <int lanes>
+__mlu_func__ void add_columns(float *acc, float *columns, int width) {
+#pragma unroll 16
+  for (int i = 0; i < width; ++i)
+    __bang_add(acc, acc, columns + i * lanes, lanes);
+}
+
+// Up to one more row per core can use the scalar unit alongside the
+// vector additions. This avoids a second wave for a short final tile.
+__mlu_func__ void sum_tile(float *acc, float *columns, float *extra, int width) {
+  __bang_write_value(acc, short_rows, 0.f);
+  if (!extra) {
+    add_columns<short_rows>(acc, columns, width);
+    return;
+  }
+  float sum = 0.f;
+#pragma unroll 16
+  for (int i = 0; i < width; ++i) {
+    __bang_add(acc, acc, columns + i * short_rows, short_rows);
+    sum += extra[i];
+  }
+  acc[short_rows] = sum;
+}
+
+__mlu_global__ void normalize_short(const bfloat16_t *x, const bfloat16_t *gamma,
+                                    const bfloat16_t *beta, bfloat16_t *y,
+                                    float *mean, float *rstd, int rows, int width, float eps) {
+  constexpr int lanes = short_rows;
+  constexpr int capacity = (lanes + 1) * max_width;
+  const int extra = rows > lanes * cores ? rows - lanes * cores : 0;
+  const int r = taskId * lanes + (taskId < extra ? taskId : extra);
+  if (r >= rows) return;
+  const bool tail = taskId < extra;
+  const int count = tail ? lanes + 1 : (rows - r < lanes ? rows - r : lanes);
+  const int bytes = count * width * sizeof(bfloat16_t);
+  const int elements = lanes * width;
+  const int length = tail ? elements + width : elements;
+
+  __nram__ bfloat16_t data[capacity], g[max_width], b[max_width];
+  __nram__ float matrix[capacity], columns[capacity], scale[max_width], bias[max_width];
+  __nram__ float avg[lanes + 1], inv[lanes + 1];
+  if (count < lanes) __bang_write_value(data, elements, bfloat16_t(0.f));
+  __memcpy(data, x + r * width, bytes, GDRAM2NRAM);
+  if (gamma) __memcpy_async(g, gamma, width * sizeof(bfloat16_t), GDRAM2NRAM);
+  if (beta) __memcpy_async(b, beta, width * sizeof(bfloat16_t), GDRAM2NRAM);
+
+  // The optional last row stays in row-major order beyond both tiles.
+  auto *packed = reinterpret_cast<bfloat16_t *>(matrix);
+  float *last = matrix + elements;
+  __bang_transpose(packed, data, lanes, width);
+  __bang_bfloat162float(columns, packed, elements);
+  if (tail) __bang_bfloat162float(last, data + elements, width);
+  sum_tile(avg, columns, tail ? last : nullptr, width);
+#pragma unroll 8
+  for (int j = 0; j < lanes; ++j) avg[j] /= width;
+  if (tail) {
+    avg[lanes] /= width;
+    __bang_add_scalar(last, last, -avg[lanes], width);
+    __bang_mul(columns + elements, last, last, width);
+  }
+
+  __bang_cycle_sub(columns, columns, avg, elements, lanes);
+  __bang_mul(matrix, columns, columns, elements);
+  sum_tile(inv, matrix, tail ? columns + elements : nullptr, width);
+#pragma unroll 8
+  for (int j = 0; j < lanes; ++j)
+    inv[j] = 1.f / sqrtf(inv[j] / width + eps);
+  if (tail) {
+    inv[lanes] = 1.f / sqrtf(inv[lanes] / width + eps);
+    __bang_mul_scalar(last, last, inv[lanes], width);
+  }
+
+  __sync();
+  if (gamma) __bang_bfloat162float(scale, g, width);
+  if (beta) __bang_bfloat162float(bias, b, width);
+  __bang_cycle_mul(columns, columns, inv, elements, lanes);
+  __bang_transpose(matrix, columns, width, lanes);
+  if (gamma) __bang_cycle_mul(matrix, matrix, scale, length, width);
+  if (beta) __bang_cycle_add(matrix, matrix, bias, length, width);
+  __bang_float2bfloat16_rn(data, matrix, length);
+  __memcpy(y + r * width, data, bytes, NRAM2GDRAM);
+  __memcpy(mean + r, avg, count * sizeof(float), NRAM2GDRAM);
+  __memcpy(rstd + r, inv, count * sizeof(float), NRAM2GDRAM);
+}
+
+// For larger batches keep the transposed BF16 tile in NRAM, expanding
+// one strip at a time. Both supported widths are multiples of the strip.
+__mlu_global__ void normalize_strips(const bfloat16_t *x, const bfloat16_t *gamma,
+                                     const bfloat16_t *beta, bfloat16_t *y,
+                                     float *mean, float *rstd, int rows, int width, float eps) {
+  constexpr int lanes = 128;
+  constexpr int strip = 128;
+  constexpr int block = strip * lanes;
+  constexpr int bytes = strip * sizeof(bfloat16_t);
+  const int stride = width * sizeof(bfloat16_t);
+  if (taskId * lanes >= rows) return;
+  __nram__ bfloat16_t data[lanes * max_width];
+  __nram__ float matrix[block], columns[block], scale[max_width], bias[max_width];
+  __nram__ float avg[lanes], inv[lanes];
+  if (gamma) {
+    __memcpy(data, gamma, stride, GDRAM2NRAM);
+    __bang_bfloat162float(scale, data, width);
+  }
+  if (beta) {
+    __memcpy(data, beta, stride, GDRAM2NRAM);
+    __bang_bfloat162float(bias, data, width);
+  }
+  for (int r = taskId * lanes; r < rows; r += taskDim * lanes) {
+    const int count = rows - r < lanes ? rows - r : lanes;
+    // Two input strips share the storage used later for the FP32
+    // transpose. Finish each prefetch before consuming its slot.
+    auto *packed = reinterpret_cast<bfloat16_t *>(matrix);
+    if (count < lanes) __bang_write_value(packed, 2 * block, bfloat16_t(0.f));
+    __memcpy(packed, x + r * width, bytes, GDRAM2NRAM, bytes, stride, count - 1);
+    __bang_write_value(avg, lanes, 0.f);
+    for (int c = 0; c < width; c += strip) {
+      if (c) __sync();
+      const int slot = (c / strip) % 2;
+      __bang_transpose(data + c * lanes, packed + slot * block, lanes, strip);
+      if (c + strip < width)
+        __memcpy_async(packed + (1 - slot) * block, x + r * width + c + strip,
+                       bytes, GDRAM2NRAM, bytes, stride, count - 1);
+      __bang_bfloat162float(columns, data + c * lanes, block);
+      add_columns<lanes>(avg, columns, strip);
+    }
+#pragma unroll 8
+    for (int j = 0; j < lanes; ++j) avg[j] /= width;
+
+    __bang_write_value(inv, lanes, 0.f);
+    for (int c = 0; c < width; c += strip) {
+      __bang_bfloat162float(columns, data + c * lanes, block);
+      __bang_cycle_sub(columns, columns, avg, block, lanes);
+      __bang_mul(columns, columns, columns, block);
+      add_columns<lanes>(inv, columns, strip);
+    }
+#pragma unroll 8
+    for (int j = 0; j < lanes; ++j)
+      inv[j] = 1.f / sqrtf(inv[j] / width + eps);
+
+    // Once widened, each strip can hold its packed output. Drain the
+    // previous strip while normalizing this one, then store the last.
+    for (int c = 0; c < width; c += strip) {
+      if (c) {
+        __sync();
+        __memcpy_async(y + r * width + c - strip, data + (c - strip) * lanes,
+                       bytes, NRAM2GDRAM, stride, bytes, count - 1);
+      }
+      __bang_bfloat162float(columns, data + c * lanes, block);
+      __bang_cycle_sub(columns, columns, avg, block, lanes);
+      __bang_cycle_mul(columns, columns, inv, block, lanes);
+      __bang_transpose(matrix, columns, strip, lanes);
+      if (gamma) __bang_cycle_mul(matrix, matrix, scale + c, block, strip);
+      if (beta) __bang_cycle_add(matrix, matrix, bias + c, block, strip);
+      __bang_float2bfloat16_rn(data + c * lanes, matrix, block);
+    }
+    __sync();
+    __memcpy(y + r * width + width - strip, data + (width - strip) * lanes,
+             bytes, NRAM2GDRAM, stride, bytes, count - 1);
+    __memcpy(mean + r, avg, count * sizeof(float), NRAM2GDRAM);
+    __memcpy(rstd + r, inv, count * sizeof(float), NRAM2GDRAM);
+  }
+}
+#endif
+
 __mlu_global__ void normalize(const Word *x, const Word *gamma, const Word *beta,
                               Word *y, float *mean, float *rstd,
                               int rows, int width, float eps) {
@@ -121,6 +292,26 @@ void layer_norm(const void *x, const void *gamma, const void *beta, void *y,
   // Mode 1 uses 32-lane sums. Mode 2 retains the original accumulation order.
   const bool ordered = enabled && enabled[0] == '2' && !enabled[1];
   const bool partial = enabled && enabled[0] == '1' && !enabled[1];
+#ifdef INFINIOPS_CAMBRICON_ORDERED_LN_TILES
+  if (ordered && rows >= 128 && (width == 1024 || width == 1152)) {
+    const cnrtDim3_t grid{cores, 1, 1};
+    const auto *input = static_cast<const bfloat16_t *>(x);
+    const auto *weight = static_cast<const bfloat16_t *>(gamma);
+    const auto *bias = static_cast<const bfloat16_t *>(beta);
+    auto *out = static_cast<bfloat16_t *>(y);
+    auto *avg = static_cast<float *>(mean);
+    auto *inv = static_cast<float *>(rstd);
+    if (rows <= cores * (short_rows + 1))
+      normalize_short<<<grid, cnrtFuncTypeBlock, queue>>>(
+          input, weight, bias, out, avg, inv, rows, width, eps);
+    else
+      normalize_strips<<<grid, cnrtFuncTypeBlock, queue>>>(
+          input, weight, bias, out, avg, inv, rows, width, eps);
+    if (cnrtGetLastError() != cnrtSuccess)
+      throw std::runtime_error("Cambricon ordered LayerNormTraining launch failed");
+    return;
+  }
+#endif
   if ((partial && width == 1024) || (ordered && (width == 1024 || width == 1152))) {
     const cnrtDim3_t grid{64, 1, 1};
     normalize_vector<<<grid, cnrtFuncTypeBlock, queue>>>(
