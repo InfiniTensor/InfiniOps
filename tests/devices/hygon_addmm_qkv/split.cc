@@ -108,6 +108,22 @@ void exercise(std::size_t m, std::size_t width, std::size_t d, const std::string
   if (bytes) require(!split.run_if_supported(ctx, init, {}), "accepted missing work");
   ctx.workspace = work.base + pad;
   ctx.workspace_size_in_bytes = bytes;
+  if (bytes) {
+    auto short_work = ctx;
+    --short_work.workspace_size_in_bytes;
+    require(!split.run_if_supported(short_work, init, {}), "accepted short workspace");
+    for (auto *ptr : {work.base + pad + 1, w.base + pad, q.base + pad}) {
+      auto invalid = ctx;
+      invalid.workspace = ptr;
+      bool rejected = false;
+      try {
+        rejected = !split.run_if_supported(invalid, init, {});
+      } catch (const std::invalid_argument &) {
+        rejected = true;
+      }
+      require(rejected, "accepted misaligned or overlapping workspace");
+    }
+  }
   const auto reject = [&](const AddmmQkv::Args &bad) {
     require(!reg.can_prepare<AddmmQkv>(ctx, bad, {}) &&
             !split.run_if_supported(ctx, bad, {}), "unsafe plan accepted");
@@ -315,21 +331,14 @@ int main(int argc, char **argv) try {
   const bool trace = argc > 2;
   exercise(256, 1152, 72, dir, trace);
   exercise(256, 512, 64, dir, trace);
-  if (!trace) {
+  if (trace) {
+    exercise(288, 1152, 72, dir, true);
+  } else {
     exercise(256, 1152, 64, dir, false);
     exercise(576, 1152, 72, dir, false);
     exercise(748, 1152, 72, dir, false);
     exercise(748, 1152, 128, dir, false);
-    bool passed = true;
-    for (auto t : {288, 616, 280, 468}) {
-      try {
-        exercise(t, 1152, 72, dir, false);
-      } catch (const std::exception &e) {
-        std::cerr << "FAIL," << t << ',' << e.what() << std::endl;
-        passed = false;
-      }
-    }
-    require(passed, "shape failure");
+    for (auto t : {288, 616, 280, 468}) exercise(t, 1152, 72, dir, false);
   }
   return 0;
 } catch (const std::exception &e) {
