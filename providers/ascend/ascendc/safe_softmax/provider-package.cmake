@@ -2,10 +2,9 @@ if(NOT InfiniRT_WITH_ASCEND OR INFINIOPS_ENABLE_LEGACY)
   message(FATAL_ERROR "Ascend SafeSoftmax requires Ascend InfiniRT with legacy disabled")
 endif()
 set(INFINIOPS_ASCEND_SAFE_SOFTMAX_CANN "" CACHE PATH "CANN 9.1 toolkit for Ascend SafeSoftmax")
-set(INFINIOPS_ASCEND_SAFE_SOFTMAX_PINNED_OPS "" CACHE PATH "Fixed ACLNN descriptor inputs")
 set(_safe_toolkit "${INFINIOPS_ASCEND_SAFE_SOFTMAX_CANN}")
-if(NOT IS_ABSOLUTE "${_safe_toolkit}" OR NOT IS_ABSOLUTE "${INFINIOPS_ASCEND_SAFE_SOFTMAX_PINNED_OPS}")
-  message(FATAL_ERROR "Ascend SafeSoftmax requires absolute CANN and descriptor input paths")
+if(NOT IS_ABSOLUTE "${_safe_toolkit}")
+  message(FATAL_ERROR "Ascend SafeSoftmax requires an absolute CANN toolkit path")
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../../aclnn/common/PinnedInputs.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../common/Cann82.cmake")
@@ -18,8 +17,6 @@ infiniops_require_cann82_input("${_safe_toolkit}/lib64/libnnopbase.so"
   d58b4faebcbcf945f95ffba95a6a5d165f87f7d06e99b7beecc5954f36b07e4c "CANN 9.1.0 nnopbase")
 infiniops_require_cann82_input("${_safe_toolkit}/tools/tikcpp/ascendc_kernel_cmake/ascendc.cmake"
   c34a781f493f99469bf7761ddbde5fe6db621976e7c522b8bf4c0ea09d442d2d "CANN 9.1.0 AscendC entry")
-set(_safe_native "${CMAKE_CURRENT_BINARY_DIR}/ascend-aclnn-fixed")
-infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_SAFE_SOFTMAX_PINNED_OPS}/src" "${_safe_native}")
 infiniops_ascend_aclnn_libraries(_safe_libraries "${_safe_toolkit}")
 
 include(ExternalProject)
@@ -51,11 +48,10 @@ add_dependencies(infiniops_ascend_safe_softmax_device infiniops_ascend_safe_soft
 infiniops_add_provider_package(NAME ascend_ascendc_safe_softmax ROOT "${CMAKE_CURRENT_LIST_DIR}"
   PRIVATE_HEADERS device/CMakeLists.txt device/device.cpp ../../common/BuildDevice.cmake
     ../../common/LazyKernel.cmake ../../common/WriteKernelPin.cmake ../../common/lazy_ascendc.h
-    ../../common/stream_binding.h ../../common/stream_context.h ../../aclnn/softmax/submission.h
-    ../../aclnn/common/native_backend.h ../../aclnn/common/descriptor_execution.h
-    ../../aclnn/common/descriptor_binding.h ../../aclnn/common/launch.h ../../aclnn/common/status.h
+    ../../common/stream_binding.h ../../common/stream_context.h
+    ../../aclnn/common/workspace_pool.h ../../aclnn/common/status.h
   LANGUAGES CXX SOURCES safe_softmax.cc REQUIRES_CONTRACTS reduction/safe_softmax
-  INCLUDE_DIRS "${_safe_include}" "${_safe_native}" "${_safe_toolkit}/include"
+  INCLUDE_DIRS "${_safe_include}" "${_safe_toolkit}/include"
     "${_safe_toolkit}/include/aclnn" "${_safe_toolkit}/include/aclnnop"
   LINK_LIBRARIES ${_safe_libraries})
 infiniops_ascend_lazy_kernel(infiniops_package_ascend_ascendc_safe_softmax safe_softmax_rows

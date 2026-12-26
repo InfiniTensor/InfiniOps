@@ -1,10 +1,14 @@
 #include <infini/ops/contracts/safe_softmax.h>
 
-#include "../../aclnn/softmax/submission.h"
+#include "../../aclnn/common/status.h"
+#include "../../aclnn/common/workspace_pool.h"
 #include "../../common/lazy_ascendc.h"
 #include "../../common/stream_binding.h"
 #include "aclrtlaunch_infini_safe_softmax_rows.h"
 #include "safe_softmax_rows_pin.h"
+
+#include <aclnn/acl_meta.h>
+#include <aclnnop/aclnn_softmax.h>
 
 #include <cstdint>
 #include <memory>
@@ -41,13 +45,35 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
   return Support::Yes();
 }
 
+// One-shot ACLNN executors use fresh address bindings. Cache just the
+// two host descriptors, with no dependency on a historical native backend.
+struct Release {
+  void operator()(aclTensor *descriptor) const noexcept {
+    int32_t active = -1;
+    if (aclrtGetDevice(&active) == ACL_SUCCESS) aclDestroyTensor(descriptor);
+  }
+};
+using Descriptor = std::unique_ptr<aclTensor, Release>;
+
+aclTensor *bind(Descriptor &descriptor, const Tensor &tensor) {
+  void *address = const_cast<void *>(tensor.data());
+  if (!descriptor) {
+    constexpr std::int64_t shape[] = {65536, 4096}, strides[] = {4096, 1};
+    constexpr std::int64_t elements = shape[0] * shape[1];
+    descriptor.reset(aclCreateTensor(shape, 2, ACL_FLOAT, strides, 0, ACL_FORMAT_ND, &elements, 1, address));
+    if (!descriptor) throw std::runtime_error("Ascend SafeSoftmax descriptor creation failed");
+  } else {
+    ascend::aclnn::check(aclSetRawTensorAddr(descriptor.get(), address), "SafeSoftmax rebind");
+  }
+  return descriptor.get();
+}
+
 class Plan final : public sdk::Implementation<Contract> {
 public:
-  Plan(const Context &ctx, const Contract::Args &a)
+  explicit Plan(const Context &ctx)
       : binding_(Binding::require(ctx)),
         launch_(ascend::cann91::resolve<Launch>("libinfiniops_ascend_safe_softmax_rows.so",
-            INFINIOPS_SAFE_SOFTMAX_ROWS_SHA256, "aclrtlaunch_infini_safe_softmax_rows", binding_.stream)),
-        softmax_(a.input, 1, a.out) {}
+            INFINIOPS_SAFE_SOFTMAX_ROWS_SHA256, "aclrtlaunch_infini_safe_softmax_rows", binding_.stream)) {}
 
   Support binding_support(const Context &ctx) const override {
     const auto current = Binding::current(ctx);
@@ -60,7 +86,17 @@ public:
   void execute(const Context &, const Contract::Args &a, const Contract::Attrs &) override {
     // A failure after Softmax may have changed the output. Never retry this plan.
     failed_ = true;
-    softmax_.run(binding_.stream, a.input, a.out);
+    auto *input = bind(input_, a.input);
+    auto *output = bind(output_, a.out);
+    std::uint64_t bytes = 0;
+    aclOpExecutor *executor = nullptr;
+    ascend::aclnn::check(aclnnSoftmaxGetWorkspaceSize(input, 1, output, &bytes, &executor),
+                         "SafeSoftmax query");
+    if (!executor) throw std::runtime_error("Ascend SafeSoftmax missing executor");
+    static ascend::aclnn::detail::WorkspacePool<false> pool;
+    auto &workspace = pool.Ensure(binding_.stream, bytes);
+    ascend::aclnn::check(aclnnSoftmax(workspace.buf, bytes, executor, binding_.stream),
+                         "SafeSoftmax submission");
     const auto status = launch_(40, binding_.stream, const_cast<void *>(a.input.data()),
                                 const_cast<void *>(a.out.data()));
     if (status != ACL_SUCCESS)
@@ -72,7 +108,7 @@ private:
   const std::thread::id worker_ = std::this_thread::get_id();
   const Binding binding_;
   Launch launch_;
-  ascend::aclnn::DescriptorExecution<ascend::aclnn::SoftmaxSubmission, false> softmax_;
+  Descriptor input_, output_;
   bool failed_ = false;
 };
 
@@ -83,8 +119,8 @@ struct ascend_ascendc_safe_softmax final {
 void ascend_ascendc_safe_softmax::publish(sdk::Registry &registry) {
   const auto id = std::string("ascend.ascendc.safe_softmax:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, supports,
-      [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &) {
-        return std::make_unique<Plan>(ctx, args);
+      [](const Context &ctx, const Contract::Args &, const Contract::Attrs &) {
+        return std::make_unique<Plan>(ctx);
       }, device});
   registry.set_default<Contract>(device, id);
 }
