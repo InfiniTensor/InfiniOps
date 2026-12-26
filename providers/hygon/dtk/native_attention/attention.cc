@@ -2,6 +2,10 @@
 #include <infini/ops/contracts/attention_with_kv_cache.h>
 
 #include "tile_attention.h"
+#ifdef INFINIOPS_HYGON_DECODE_PAGE16
+#include "decode_page16.h"
+extern "C" int hipStreamGetDevice(void *, int *);
+#endif
 
 #include <limits>
 #include <memory>
@@ -130,6 +134,20 @@ template<class Contract> class Plan final : public sdk::Implementation<Contract>
       throw std::invalid_argument("DTK attention plan requires its owning device and stream");
     auto input = bind(args, attrs);
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
+#ifdef INFINIOPS_HYGON_DECODE_PAGE16
+    if constexpr (std::is_same_v<Contract, Paged>) {
+      if (stream && args.q.dtype() == DataType::kBFloat16 && input.page_size == attention_tile &&
+          input.k_head_stride == attention_width && input.v_head_stride == attention_width) {
+        int owner = -1;
+        if (hipStreamGetDevice(ctx.stream, &owner) || owner != ctx.device.index())
+          throw std::invalid_argument("DTK decode requires the active device's stream");
+        decode_page16<<<dim3(input.query_rows, input.query_heads), attention_width, 0, stream>>>(input);
+        const auto status = cudaPeekAtLastError();
+        if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+        return;
+      }
+    }
+#endif
     const auto status = args.q.dtype() == DataType::kBFloat16
         ? launch_attention<__nv_bfloat16>(input, stream) : launch_attention<__half>(input, stream);
     if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
