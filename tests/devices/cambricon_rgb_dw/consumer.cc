@@ -92,7 +92,7 @@ struct Batch {
   }
 };
 
-// Cross a 32-position tile boundary. Dropping the unit increment at
+// Cross a tile boundary when the grid is long enough. Losing the unit at
 // 2^24 before cancellation differs from regrouping the two large terms.
 void deterministic_rgb(int rows, int cols, bool bias) {
   Queue first, second;
@@ -103,9 +103,10 @@ void deterministic_rgb(int rows, int cols, bool bias) {
   std::fill_n(&batch.dy[0], batch.channels * batch.positions, 0.f);
   for (int k = 0; k < batch.channels; ++k) {
     auto *g = &batch.dy[k * batch.positions];
-    g[30] = 0x1p24f;
-    g[31] = 1.f;
-    g[32] = -0x1p24f;
+    const int start = batch.positions > 33 ? 30 : 0;
+    g[start] = 0x1p24f;
+    g[start + 1] = 1.f;
+    g[start + 2] = -0x1p24f;
     g[batch.positions - 1] = float(k % 5 - 2);
   }
   batch.x.upload();
@@ -154,8 +155,6 @@ void deterministic_rgb(int rows, int cols, bool bias) {
       require(!std::memcmp(prior_db.data(), db.data(), batch.db.buffer.bytes), "db repeat");
     }
   }
-  Batch small(3, 33, 65, 1, 7);
-  require(!registry.can_prepare<Op>(ctx, small.bind(bias), attrs), "deterministic DIRECT");
   std::cout << "PASS ordered deterministic " << rows << "x" << cols << " db=" << bias << std::endl;
 }
 
@@ -215,6 +214,42 @@ int main() try {
       }
     }
   }
+  for (bool bias : {false, true}) {
+    deterministic_rgb(1, 32, bias);
+    deterministic_rgb(1, 33, bias);
+    deterministic_rgb(16, 16, bias);
+    deterministic_rgb(24, 24, bias);
+    deterministic_rgb(31, 32, bias);
+    deterministic_rgb(33, 31, bias);
+  }
+  Queue q;
+  Context ctx(device);
+  ctx.stream = q.value;
+  const Op::Attrs attrs{{14, 14}, {0, 0}, {1, 1}, 1, true};
+  for (int positions : {31, 1025}) {
+    Batch b(1, positions, 1024, 1, 11);
+    require(!sdk::global_registry().can_prepare<Op>(ctx, b.bind(true), attrs),
+            "deterministic positions outside NRAM bounds");
+  }
+  auto &registry = sdk::global_registry();
+  Batch small(3, 33, 65, 1, 7);
+  require(!registry.can_prepare<Op>(ctx, small.bind(true), attrs), "deterministic DIRECT");
+  Batch rgb(24, 24, 1024, 1, 7);
+  auto a = rgb.bind(true);
+  Storage extra(3 * 337 * 336, 1);
+  // Valid output geometry, but a trailing pixel changes the input row pitch.
+  Op::Args fringe{a.grad_out, extra.view({1, 3, 336, 337}), a.weight,
+                  {}, a.grad_weight, a.grad_bias};
+  require(!registry.can_prepare<Op>(ctx, fringe, attrs), "incomplete RGB patch");
+  Tensor strided(extra.buffer.data, {1, 3, 336, 336}, DataType::kFloat32, device,
+                 Tensor::Strides{3 * 336 * 337, 336 * 337, 337, 1});
+  Op::Args padded{a.grad_out, strided, a.weight, {}, a.grad_weight, a.grad_bias};
+  require(!registry.can_prepare<Op>(ctx, padded, attrs), "noncontiguous RGB");
+  a.grad_input.emplace(extra.view({1, 3, 336, 336}));
+  require(!registry.can_prepare<Op>(ctx, a, attrs), "uncertified dX");
+  a.grad_input.reset();
+  a.grad_weight.reset();
+  require(!registry.can_prepare<Op>(ctx, a, attrs), "uncertified db only");
   return failures ? 1 : 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
