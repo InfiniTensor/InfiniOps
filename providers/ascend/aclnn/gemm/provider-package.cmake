@@ -14,8 +14,9 @@ if(NOT IS_ABSOLUTE "${INFINIOPS_ASCEND_GEMM_PINNED_OPS}" OR
 endif()
 if(NOT IS_ABSOLUTE "${_gemm_toolkit}" OR
    NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_addmm.h" OR
-   NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_baddbmm.h")
-  message(FATAL_ERROR "Ascend GEMM requires CANN Addmm and Baddbmm headers")
+   NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_baddbmm.h" OR
+   NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_copy.h")
+  message(FATAL_ERROR "Ascend GEMM requires CANN Addmm, Baddbmm and Copy headers")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/../common/PinnedInputs.cmake")
@@ -29,7 +30,8 @@ if(INFINIOPS_ASCEND_GEMM_FULL_FP32)
   infiniops_require_ascend_full_fp32("${_gemm_toolkit}")
 endif()
 infiniops_add_provider_package(NAME ascend_aclnn_gemm ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS submission.h packed_scores.h ../common/launch.h ../common/status.h
+  PRIVATE_HEADERS submission.h packed_scores.h ../copy/submission.h ../common/descriptor_binding.h
+    ../common/launch.h ../common/status.h
     ../common/native-source.sha256 ../common/workspace_pool.h ../common/workspace_pool_pinned.h
   REQUIRES_CONTRACTS linear_algebra/gemm
   LANGUAGES CXX SOURCES gemm.cc

@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/gemm.h>
 
 #include "submission.h"
+#include "../copy/submission.h"
 #ifdef INFINIOPS_ASCEND_GEMM_D72
 #include "packed_scores.h"
 #endif
@@ -88,6 +89,57 @@ private:
 };
 
 using GemmPlan = MatrixPlan<GemmSubmission>;
+
+// [4096,1152]^T @ [4096,4304]. Materialize only the smaller operand.
+// The transpose is a bitwise copy. The reduction still runs as a single
+// KEEP_DTYPE Addmm over the original K, with no partial BF16 output.
+class VisionWeightGradient final : public sdk::Implementation<Contract> {
+  static Args packed(const Args &args, void *data) {
+    return {Tensor(data, {1152, 4096}, args.a.dtype(), args.a.device()), args.b, args.y};
+  }
+
+  aclrtContext owner_;
+  aclrtStream stream_;
+  GemmPlan direct_, contiguous_;
+
+public:
+  static bool matches(const Args &args, const Attrs &attrs) {
+    if (args.a.ndim() != 2 || args.b.ndim() != 2 || args.y.ndim() != 2 ||
+        args.a.dtype() != DataType::kBFloat16 || args.a.size(0) != 1152 ||
+        args.a.size(1) != 4096 || args.b.size(1) != 4304 ||
+        args.a.stride(0) != 1 || args.a.stride(1) != 1152 ||
+        !args.b.IsContiguous() || !args.y.IsContiguous() ||
+        attrs.trans_a.value_or(0) || attrs.trans_b.value_or(0) ||
+        attrs.alpha.value_or(1.f) != 1.f)
+      return false;
+    const auto *soc = aclrtGetSocName();
+    std::int32_t major, minor, patch;
+    return soc && std::strcmp(soc, "Ascend910B2C") == 0 &&
+           aclrtGetVersion(&major, &minor, &patch) == ACL_SUCCESS &&
+           major == 1 && minor == 17 && patch == 0;
+  }
+
+  VisionWeightGradient(const Context &ctx, const Args &args, const Attrs &attrs)
+      : owner_(owning_context(ctx)), stream_(static_cast<aclrtStream>(ctx.stream)),
+        direct_(ctx, args, attrs), contiguous_(ctx, packed(args, nullptr), attrs) {}
+
+  void execute(const Context &ctx, const Args &args, const Attrs &attrs) override {
+    const auto addresses = reinterpret_cast<std::uintptr_t>(args.a.data()) |
+                           reinterpret_cast<std::uintptr_t>(args.b.data()) |
+                           reinterpret_cast<std::uintptr_t>(args.y.data());
+    if (addresses % 32)
+      return direct_.execute(ctx, args, attrs);
+    if (ctx.stream != stream_ || owning_context(ctx) != owner_)
+      throw std::invalid_argument("Ascend GEMM packing requires the original stream and context");
+    // A separate stream-local slot survives scratch use by both ACLNN calls.
+    // Always refresh it, even when the bound source address did not change.
+    auto &slot = ascend::GetWorkspacePool().Ensure(stream_, 1152 * 4096 * 2, "gemm.vision.left");
+    const auto next = packed(args, slot.buf);
+    ascend::aclnn::CopyExecution<true> copy(args.a, next.a);
+    copy.run(stream_, args.a, next.a);
+    contiguous_.execute(ctx, next, attrs);
+  }
+};
 
 // Reuse a rank-two executor and rebind addresses for broadcast batches.
 // The descriptor for a shared matrix never acquires an artificial batch stride.
@@ -186,6 +238,8 @@ void ascend_aclnn_gemm::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
+        if (VisionWeightGradient::matches(args, attrs))
+          return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<VisionWeightGradient>(context, args, attrs));
 #ifdef INFINIOPS_ASCEND_GEMM_D72
         using Scores = ascend::aclnn::PackedScores;
         if (Scores::matches(args, attrs))
