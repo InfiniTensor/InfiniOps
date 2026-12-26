@@ -63,8 +63,8 @@ class Operator<SiluAndMul, Device::Type::kNvidia, 9> : public SiluAndMul {
     const auto offset = static_cast<std::ptrdiff_t>(hidden_size) *
                         static_cast<std::ptrdiff_t>(input.element_size());
 
-    ninetoothed::Tensor gate_tensor(static_cast<void*>(base),
-                                    view_sizes.data(), input_strides.data());
+    ninetoothed::Tensor gate_tensor(static_cast<void*>(base), view_sizes.data(),
+                                    input_strides.data());
     ninetoothed::Tensor up_tensor(static_cast<void*>(base + offset),
                                   view_sizes.data(), input_strides.data());
     ninetoothed::Tensor out_tensor(static_cast<void*>(out.data()),

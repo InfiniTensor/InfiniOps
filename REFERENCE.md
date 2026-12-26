@@ -23,13 +23,13 @@
 
 | # | 材料 | 口径 |
 |---|---|---|
-| 1 | `docs/competition/silu_n0_parity.py`（本 PR 内，numpy 自包含） | N0 36/36；判据 `rel·\|ref\| + 32×最小正规数`（x∈[-10,10]，含非对齐尾块） |
+| 1 | `docs/competition/silu_n0_parity.py`（本 PR 内，numpy 自包含） | N0 81/81；判据 `rel·\|ref\| + 32×最小正规数`（x∈[-10,10]，含非对齐尾块） |
 | 2 | premake 桩烟测（fake ninetoothed 记录调用，真 ntops `silu.premake`） | 9 配置接受通过；SSA/dispatcher 为 `NOTE(verify-on-gpu)` |
 | 3 | 第三方库：`numpy`（N0 脚本）；`triton`/`torch` 真机阶段（不入本 PR 代码路径） | 各自许可 |
 
 ## 4. 未验证项（诚实声明）
 
 - `silu` kernel **未经 GPU 编译/运行**：SSA、C++ dispatcher 签名、数值对拍、计时均为 `NOTE(verify-on-gpu)` / "待实测"。
-- 融合版 `silu_and_mul` 九齿 kernel 为 P1 计划项，不在本 PR 范围。
+- 融合版 `silu_and_mul` 九齿 kernel 已在本 PR 交付（9 配置 SSA 降级 + dispatcher 签名 + N0 99/99）。
 - **P0 已关闭**：`Qwen/Qwen3.8-27B` 的 `model_type=qwen3_5`，InfiniLM 已注册，基线可直接跑（见 `docs/competition/track1-1-sub3-qwen38.md` §1）。
 - 热点排行（SwiGLU > qk_norm > GEMM）为静态推断，未 profile；算力到位后重排定稿。
