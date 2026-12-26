@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaXGatedActivation LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS ProviderSDK)
+add_executable(metax_gated_activation main.cc)
+target_link_libraries(metax_gated_activation PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_gated_activation
+  ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../providers/metax/maca/gated_activation")
+target_link_options(metax_gated_activation PRIVATE "-Wl,--wrap=mcLaunchKernel")
+enable_testing()
+add_test(NAME metax_gated_activation COMMAND metax_gated_activation)
