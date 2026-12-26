@@ -93,3 +93,13 @@ the strided provider on FP32 and BF16 heads, transposed views, K=71/72/73,
 partial tiles and rebinding with reduced alignment on a new stream.
 The fixture checks exact dyadic samples, nonfinite classifications,
 input immutability and output guards. It does not time full-length attention.
+
+## BF16 vision MLP shape switches
+
+With the typed DTK GEMM package and strided domain, configure this fixture
+with `-DHYGON_GEMM_MODERN=ON`, build `--target hygon_gemm_vision_mlp` and
+run `hygon_gemm_vision_mlp ORDINAL`. The test reuses storage across the
+4096-token down projection, gradients and a 4095-row tail. It rebinds
+each plan on a second stream at a one-element offset and returns to the
+default stream. Signed selectors and infinities give an exact full-output
+oracle independent of the BLAS reduction order.

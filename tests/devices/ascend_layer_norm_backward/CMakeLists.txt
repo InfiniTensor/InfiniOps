@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendLayerNormBackward LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+add_executable(ascend_layer_norm_backward main.cc)
+target_link_libraries(ascend_layer_norm_backward PRIVATE InfiniOps::infiniops)

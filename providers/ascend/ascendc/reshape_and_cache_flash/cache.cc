@@ -89,12 +89,7 @@ public:
 #endif
   }
 
-  bool capture_safe() const override {
-  }
-
-
-
-
+  bool capture_safe() const override { return capture_qualified_; }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {

@@ -260,6 +260,52 @@ void cancellation(const sdk::Registry &reg, Context ctx, std::size_t channels, s
             << " end=" << end << " expected=" << expected << '\n';
 }
 
+// A single nonzero dY per channel makes every tap observable, including
+// cross-image indexing and taps outside the image. The first output channel
+// instead checks cancellation in the original 256-way tree.
+void spatial(const sdk::Registry &reg, Context ctx) {
+  constexpr std::size_t n = 32, ci = 256, co = 512, side = 4, plane = side * side;
+  Values pixels(n * ci * plane), grad(n * co * plane), weights(co * ci * 9);
+  for (std::size_t i = 0; i < pixels.size(); ++i)
+    pixels[i] = (int(i % 127) - 63) * 0.125f;
+  for (std::size_t b = 0; b < n; ++b) {
+    std::fill_n(pixels.begin() + b * ci * plane, plane, 1.f);
+    std::fill_n(grad.begin() + b * co * plane, plane, 0x1p-24f);
+  }
+  grad[0] = 1.f;
+  grad[16 * co * plane] = -1.f;
+  for (std::size_t o = 1; o < co; ++o)
+    grad[(o / plane * co + o) * plane + o % plane] = float(o);
+
+  Buffer x(pixels), dy(grad), w(weights), dw(Values(weights.size() + 2, guard));
+  Buffer db(Values(co, guard));
+  const auto d = ctx.device;
+  const Op::Args args{Tensor(dy.data.get(), {n, co, side, side}, fp32, d),
+                      Tensor(x.data.get(), {n, ci, side, side}, fp32, d),
+                      Tensor(w.data.get(), {co, ci, 3, 3}, fp32, d), std::nullopt,
+                      Tensor(static_cast<float *>(dw.data.get()) + 1, {co, ci, 3, 3}, fp32, d),
+                      Tensor(db.data.get(), {co}, fp32, d)};
+  auto plan = reg.prepare<Op>(ctx, args, {{1, 1}, {1, 1}, {1, 1}, 1, false});
+  require(plan.workspace_size_in_bytes() == 0, "unexpected spatial workspace");
+  plan.run(ctx, args);
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  const auto result = dw.read(), bias = db.read();
+  require(result.front() == guard && result.back() == guard, "spatial guard");
+  require(result[5] == 510 * 0x1p-24f && bias[0] == result[5], "spatial reduction order");
+  for (std::size_t o = 1; o < co; ++o) {
+    require(bias[o] == float(o), "spatial bias");
+    for (std::size_t i = 0; i < ci; ++i)
+      for (int k = 0; k < 9; ++k) {
+        const int y = int(o % plane / side) + k / 3 - 1;
+        const int z = int(o % side) + k % 3 - 1;
+        const float want = unsigned(y) < side && unsigned(z) < side
+            ? pixels[(o / plane * ci + i) * plane + y * side + z] * float(o) : 0.f;
+        require(result[1 + (o * ci + i) * 9 + k] == want, "spatial weight");
+      }
+  }
+  std::cout << "PASS spatial 3x3 ordered gradients\n";
+}
+
 void overlap(const sdk::Registry &reg, Context ctx) {
   Buffer x({1, 4, -1, 0, 2, 3}), w({2, -1, -1, 4}), dy({2, -3, -1, 2});
   Buffer dx(Values(6)), dw(Values(4)), db(Values(2));
@@ -291,6 +337,7 @@ int main(int argc, char **argv) try {
   cancellation(reg, ctx, 1024, 32);
   cancellation(reg, ctx, 1024, 24);
   cancellation(reg, ctx, 1152, 64);
+  spatial(reg, ctx);
   overlap(reg, ctx);
   std::cout << "HYGON_CONVOLUTION_BACKWARD_PASS\n";
 } catch (const std::exception &e) {
