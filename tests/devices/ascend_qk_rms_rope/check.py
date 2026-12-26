@@ -153,6 +153,141 @@ def check(case, plan, stream):
     return got, report
 
 
+def negative(lib, stream):
+    shape = (11, 3, 2, 128, 64, 256, 128)
+    case = Case(shape, 1, fixture(shape, 316))
+    pair = Pair(lib, case, stream, True)
+    other = torch.npu.Stream(device=0)
+    try:
+        for op in (1, 2):
+            pair.invoke(case, op, reject=True, stream=0)
+            pair.invoke(case, op, reject=True, stream=other.npu_stream)
+            for i in (range(10) if op == 1 else (0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13)):
+                old = case.ptr[i]
+                case.ptr[i] = None
+                pair.invoke(case, op, reject=True)
+                case.ptr[i] = old
+        for dst, src, shift, op in [(6, 0, 0, 1), (7, 6, 2, 1), (9, 8, 0, 1),
+                                    (12, 0, 0, 2), (14, 15, 0, 2), (16, 12, 0, 2), (16, 16, 2, 2)]:
+            old = case.ptr[dst]
+            case.ptr[dst] = case.ptr[src] + shift
+            pair.invoke(case, op, reject=True)
+            case.ptr[dst] = old
+        pair.bytes.value -= 1
+        pair.invoke(case, 2, reject=True)
+        pair.bytes.value += 1
+        for i, v in ((0, 0), (1, 25), (4, 32), (5, 129)):
+            old = case.shape[i]
+            case.shape[i] = v
+            pair.invoke(case, 1, reject=True)
+            pair.invoke(case, 2, reject=True)
+            pair.invoke(case, 3, reject=True)
+            case.shape[i] = old
+        attrs = case.attrs
+        for case.attrs in ((0., 1, 64), (float("nan"), 1, 64), (float("inf"), 1, 64),
+                           (1.e-6, 2, 64), (1.e-6, 1, 63)):
+            pair.invoke(case, 3, reject=True)
+        case.attrs = attrs
+        torch.npu.synchronize()
+        for i in (6, 7, 8, 9, 12, 13, 14, 15):
+            assert (case.data[i].cpu() == -77).all()
+        check_context(lib, pair, case)
+        for c in (case, Case(shape, 1, fixture(shape, 317), shift=1)):
+            _, report = check(c, pair, stream)
+            assert all(not v[1] for v in report.values())
+        # A valid R=32 remains available through the default implementation.
+        shape = (11, 3, 2, 128, 32, 256, 128)
+        short = Case(shape, 0, fixture(shape, 812))
+        pair.invoke(short, 3, reject=True)
+        fallback = Pair(lib, short, stream, False)
+        try:
+            _, report = check(short, fallback, stream)
+            assert all(not v[1] for v in report.values())
+        finally:
+            fallback.close()
+    finally:
+        pair.close()
+    print("PASS metadata, alias, workspace, rebind, fallback")
+
+
+def check_context(lib, pair, case):
+    acl = ct.CDLL("libascendcl.so")
+    primary, secondary, other = ct.c_void_p(), ct.c_void_p(), ct.c_void_p()
+
+    def call(fn, *args):
+        rc = getattr(acl, fn)(*args)
+        if rc:
+            raise RuntimeError(f"{fn} returned {rc}")
+
+    def probe(native, op):
+        addr, size = ct.c_void_p(), ct.c_size_t()
+        err = lib.qkr(ct.byref(addr), case.ptr, case.shape, native, *case.attrs, 1, op, ct.byref(size))
+        if addr.value:
+            lib.release_qkr(addr)
+        return err is None
+
+    a = ct.c_void_p(pair.stream)
+    call("aclrtGetCurrentContext", ct.byref(primary))
+    call("aclrtCreateContext", ct.byref(secondary), 0)
+    try:
+        assert secondary.value and secondary.value != primary.value
+        call("aclrtCreateStream", ct.byref(other))
+        try:
+            for op in (3, 0):
+                call("aclrtSetCurrentContext", primary)
+                first = [probe(a, op), probe(other, op)]
+                call("aclrtSetCurrentContext", secondary)
+                second = [probe(other, op), probe(a, op)]
+                print("STREAM", op, first, second)
+                assert first == second == [True, False]
+            for op in (1, 2):
+                pair.invoke(case, op, reject=True)
+                pair.invoke(case, op, reject=True, stream=other.value)
+        finally:
+            call("aclrtSetCurrentContext", secondary)
+            call("aclrtDestroyStream", other)
+    finally:
+        call("aclrtDestroyContext", secondary)
+        call("aclrtSetCurrentContext", primary)
+    graph = ct.c_void_p()
+    scratch = torch.empty(64, dtype=torch.uint8, device="npu:0")
+    torch.npu.synchronize()
+    call("aclmdlRICaptureBegin", a, 0)
+    try:
+        call("aclrtMemsetAsync", ct.c_void_p(scratch.data_ptr()), ct.c_size_t(64), 0, ct.c_size_t(64), a)
+        assert not probe(a, 3) and not probe(a, 0)
+        for op in (1, 2):
+            pair.invoke(case, op, reject=True)
+    finally:
+        call("aclmdlRICaptureEnd", a, ct.byref(graph))
+        if graph.value:
+            call("aclmdlRIDestroy", graph)
+    assert probe(a, 3)
+    print("PASS graph capture and context")
+
+
+def edges(lib, stream):
+    for shape in ((7, 3, 2, 128, 64, 256, 128), (49, 8, 4, 256, 256, 256, 256),
+                  (51, 1, 24, 128, 128, 256, 256), (17, 17, 7, 256, 192, 512, 512)):
+        for mode in range(2):
+            for mask in range(4):
+                host = fixture(shape, 7344, mask)
+                if mask == 3:
+                    host[0][0, 0, 0] = float("nan")
+                    host[1][1, 0, 0] = float("inf")
+                    host[0][2].zero_()
+                    host[4][-1, 0] = -float("inf")
+                    host[5][-1, -1] = float("nan")
+                case = Case(shape, mode, host)
+                plan = Pair(lib, case, stream, True)
+                try:
+                    _, report = check(case, plan, stream)
+                    assert all(not v[1] for v in report.values())
+                finally:
+                    plan.close()
+    print("PASS 32 layouts, tail blocks, special values and optional gradients")
+
+
 def main():
     import torch_npu
     assert torch.npu.device_count() == 1
@@ -160,6 +295,8 @@ def main():
     lib = library(sys.argv[1])
     stream = torch.npu.Stream(device=0)
     print('PID', os.getpid(), torch.__version__, torch_npu.__version__)
+    negative(lib, stream)
+    edges(lib, stream)
     for shape, mode in [((7, 3, 2, 128, 64, 256, 128), 0),
                         ((139, 24, 4, 256, 64, 512, 256), 1),
                         ((316, 8, 4, 256, 256, 256, 256), 1)]:
