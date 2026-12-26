@@ -61,6 +61,9 @@ void exercise(bool retained) {
     require(plan.provider_id() == policy.provider_id && plan.workspace_size_in_bytes() == 0,
             "unexpected GEMM provider or workspace");
     z.reset({0.0f, 0.0f});
+    // Buffer uploads use the default stream. Order them before reading
+    // or overwriting the same allocations on a nonblocking stream.
+    checked(cudaStreamSynchronize(nullptr));
     plan.run(ctx, args);
     checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
     require(z.read() == std::vector<float>({1.0f, 1.0f}), "wrong BF16 result");
