@@ -4,6 +4,7 @@
 #include <mcr/mc_runtime_api_deprecated.h>
 #ifdef INFINIOPS_METAX_SOFTMAX_BACKWARD_ROWS
 #include "rows.cuh"
+#include "ordered.cuh"
 #endif
 #include <climits>
 #include <mutex>
@@ -45,6 +46,9 @@ class Plan final : public sdk::Implementation<Contract> {
   metax::SynchronousDnn dnn_;
   mcdnnTensorDescriptor_t descriptor_{};
   bool empty_ = false;
+#ifdef INFINIOPS_METAX_SOFTMAX_BACKWARD_ROWS
+  bool ordered_ = false;
+#endif
   std::mutex mutex_;
   void destroy() noexcept {
     if (descriptor_) mcdnnDestroyTensorDescriptor(descriptor_);
@@ -53,6 +57,10 @@ public:
   explicit Plan(const Contract::Args &a, bool rows = false) : empty_(a.output.numel() == 0) {
     if (empty_) return;
     if (rows) return;
+#ifdef INFINIOPS_METAX_SOFTMAX_BACKWARD_ROWS
+    // Keep a descriptor for unaligned rebindings of the same plan.
+    ordered_ = metax::softmax_backward::ordered_vision(a.output);
+#endif
     try {
       check(mcdnnCreateTensorDescriptor(&descriptor_));
       const auto type = a.output.dtype() == DataType::kFloat32 ? MCDNN_DATA_FLOAT :
@@ -72,10 +80,12 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     const auto stream = static_cast<mcStream_t>(ctx.stream);
 #ifdef INFINIOPS_METAX_SOFTMAX_BACKWARD_ROWS
-    if (!descriptor_) {
+    if (!descriptor_ || (ordered_ && metax::softmax_backward::vector_aligned(a))) {
       if (!dnn_.binding_support() || !metax_training::Backend::current(ctx))
         throw std::invalid_argument("MetaX SoftmaxBackward requires its preparing context and stream");
-      if (a.output.dtype() == DataType::kFloat32)
+      if (ordered_)
+        metax::softmax_backward::launch_ordered(a, stream);
+      else if (a.output.dtype() == DataType::kFloat32)
         metax::softmax_backward::launch<float>(a, stream);
       else
         metax::softmax_backward::launch<metax_training::Backend::BFloat16>(a, stream);
