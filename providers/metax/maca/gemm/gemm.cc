@@ -78,9 +78,33 @@ private:
   const ContextIdentity owner_;
 };
 
+// The heads of [tokens, heads, width] interleave without overlapping.
+// For each token h owns [h * width, (h + 1) * width). The ordinary BLAS
+// layout check separates whole matrix spans and would pack both operands.
+// GemmSubmission already passes these leading and batch strides to mcBLAS.
+bool interleaved_qk(const Contract::Args &args, const Contract::Attrs &attrs) {
+  constexpr int heads = 8, tokens = 4096, width = 72;
+  const auto &a = args.a, &b = args.b, &y = args.y;
+  // Training SDPA promotes BF16 Q and K before this same batched product.
+  const auto storage = attrs.full_fp32 ? DataType::kFloat32 : DataType::kBFloat16;
+  if (a.dtype() != storage || b.dtype() != storage || y.dtype() != storage ||
+      a.ndim() != 3 || b.ndim() != 3 || y.ndim() != 3 ||
+      attrs.trans_a.value_or(0) || attrs.alpha.value_or(1.f) != 1.f ||
+      !y.IsContiguous() || y.size(0) != heads || y.size(1) != tokens || y.size(2) != tokens)
+    return false;
+  const auto head_view = [](const Tensor &t, bool transpose) {
+    const int row = transpose ? 2 : 1, col = transpose ? 1 : 2;
+    return t.size(0) == heads && t.size(row) == tokens && t.size(col) == width &&
+           t.stride(0) == width && t.stride(row) == heads * width && t.stride(col) == 1;
+  };
+  return head_view(a, false) && head_view(b, !attrs.trans_b.value_or(0));
+}
+
 Support qualify_gemm(const Context &context, const Contract::Args &args,
                      const Contract::Attrs &attrs) {
-  if (attrs.allow_reduced_precision_reduction || !attrs.allow_split_k)
+  // Permission to reduce at lower precision still allows FP32 accumulation.
+  const bool qk = interleaved_qk(args, attrs);
+  if (!attrs.allow_split_k || (attrs.allow_reduced_precision_reduction && !qk))
     return Support::No("GEMM implementation only qualifies the default reduction policy");
   if (attrs.full_fp32 && args.a.dtype() != DataType::kFloat32)
     return Support::No("MetaX full FP32 GEMM requires FP32 storage");
@@ -100,7 +124,7 @@ Support qualify_gemm(const Context &context, const Contract::Args &args,
   }
   if (!metax::is_active_primary<GemmLibrary>(current, native_context))
     return Support::No("MetaX GEMM supports the runtime primary context");
-  return cuda_style::qualify_gemm_storage(args);
+  return qk ? Support::Yes() : cuda_style::qualify_gemm_storage(args);
 }
 
 struct metax_maca_gemm final {

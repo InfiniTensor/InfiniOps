@@ -132,6 +132,78 @@ void check_rebind(const sdk::Registry &registry, const Context &ctx, std::size_t
   }
 }
 
+// Each query selects one feature, including the last 8 of the 72-wide row.
+// The keys encode the head, token and feature independently of device math.
+template<class T>
+void check_interleaved_qk(const sdk::Registry &registry, const Context &ctx) {
+  constexpr bool fp32 = std::is_same_v<T, float>;
+  constexpr auto dtype = fp32 ? DataType::kFloat32 : bf16;
+  constexpr std::size_t h = 8, n = 4096, k = 72;
+  const auto value = [](std::size_t head, std::size_t token, std::size_t feature) -> T {
+    const float x = float(1 + (head * 23 + token * 17 + feature) % 251);
+    if constexpr (fp32) return x + 0.125f;
+    else return encode(x);
+  };
+  std::vector<T> q(n * h * k), key(q.size());
+  for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t j = 0; j < h; ++j) {
+      const auto base = (i * h + j) * k;
+      q[base + i % k] = fp32 ? T(1) : T(encode(1.f));
+      for (std::size_t p = 0; p < k; ++p) key[base + p] = value(j, i, p);
+    }
+  const auto allocate = [](std::size_t count) {
+    void *ptr{};
+    check(mcMalloc(&ptr, count * sizeof(T)));
+    return std::unique_ptr<void, decltype(&mcFree)>(ptr, mcFree);
+  };
+  auto a = allocate(q.size()), b = allocate(key.size()), y = allocate(h * n * n);
+  check(mcMemcpy(a.get(), q.data(), q.size() * sizeof(T), mcMemcpyHostToDevice));
+  check(mcMemcpy(b.get(), key.data(), key.size() * sizeof(T), mcMemcpyHostToDevice));
+  const auto d = ctx.device;
+  const Tensor left(a.get(), {h, n, k}, dtype, d, {k, h * k, 1});
+  const Tensor right(b.get(), {h, k, n}, dtype, d, {k, 1, h * k});
+  const Tensor out(y.get(), {h, n, n}, dtype, d);
+  Gemm::Attrs attrs;
+  attrs.full_fp32 = fp32;
+  attrs.alpha = 1.f;
+  const Tensor overlap(a.get(), {h, n, k}, dtype, d, {k - 1, h * k, 1});
+  const Tensor short_k(a.get(), {h, n, k - 1}, dtype, d, {k, h * k, 1});
+  const Tensor short_b(b.get(), {h, k - 1, n}, dtype, d, {k, 1, h * k});
+  const Tensor alias(a.get(), {h, n, n}, dtype, d);
+  require(!registry.can_prepare<Gemm>(ctx, {overlap, right, out}, attrs), "overlapping heads");
+  require(!registry.can_prepare<Gemm>(ctx, {short_k, short_b, out}, attrs), "unexpected K");
+  require(!registry.can_prepare<Gemm>(ctx, {left, right, alias}, attrs), "QK output alias");
+  auto other = attrs;
+  other.alpha = 0.5f;
+  require(!registry.can_prepare<Gemm>(ctx, {left, right, out}, other), "unexpected QK scale");
+  other = attrs;
+  other.allow_split_k = false;
+  require(!registry.can_prepare<Gemm>(ctx, {left, right, out}, other), "unexpected QK policy");
+
+  std::vector<T> plane(n * n);
+  for (bool transposed : {false, true}) {
+    const Tensor bt(b.get(), {h, n, k}, dtype, d, {k, h * k, 1});
+    const Gemm::Args args{left, transposed ? bt : right, out};
+    attrs.trans_b = transposed;
+    attrs.allow_reduced_precision_reduction = !fp32 && !transposed;
+    auto plan = registry.prepare<Gemm>(ctx, args, attrs);
+    require(plan.provider_id() == blas.provider_id && !plan.workspace_size_in_bytes(),
+            "expected direct strided mcBLAS QK");
+    const auto stream = static_cast<mcStream_t>(ctx.stream);
+    check(mcMemsetAsync(y.get(), 0, h * n * n * sizeof(T), stream));
+    plan.call(ctx, args);
+    check(mcStreamSynchronize(stream));
+    for (std::size_t j = 0; j < h; ++j) {
+      check(mcMemcpy(plane.data(), static_cast<T *>(y.get()) + j * n * n,
+                     plane.size() * sizeof(T), mcMemcpyDeviceToHost));
+      for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t col = 0; col < n; ++col)
+          require(plane[i * n + col] == value(j, col, i % k), "wrong interleaved QK");
+    }
+    std::cout << "PASS interleaved QK fp32=" << fp32 << " trans_b=" << transposed << std::endl;
+  }
+}
+
 void check_failures(const sdk::Registry &registry, const Context &ctx) {
   Matrix a(1, 17408, false, 8), b(17408, 8, false, 8), y(1, 8, false, 8);
   for (int k = 0; k < 17408; ++k) {
@@ -311,6 +383,8 @@ int main() try {
   sdk::register_local_providers(registry);
   registry.freeze();
   check_failures(registry, ctx);
+  check_interleaved_qk<Bits>(registry, ctx);
+  check_interleaved_qk<float>(registry, ctx);
   for (bool column : {true, false}) check_rebind(registry, ctx, 17408, column);
   // floor(2^24 / (17408 * 8)) == 120. Larger T stays on the BLAS provider.
   for (auto t : {1, 100, 119, 120, 121, 122, 123, 124, 128})
