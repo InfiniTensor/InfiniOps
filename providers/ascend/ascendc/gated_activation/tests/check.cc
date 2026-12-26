@@ -134,6 +134,10 @@ void run(const Context &ctx, const Context &other, std::size_t t, std::size_t w,
     require(!candidate.run_if_supported(ctx, {f.gate, f.up, view(ptr(gate) + 1, w)}, {1}), "overlap");
     require(!candidate.run_if_supported(ctx, {f.gate, f.up, view(nullptr, w)}, {1}), "null output");
     require(!candidate.run_if_supported(ctx, f, {0}), "changed act");
+    require(!candidate.run_if_supported(ctx, {f.gate, f.up, f.up}, {1}), "up alias");
+    require(!candidate.run_if_supported(ctx, {view(ptr(gate), w + 1), f.up, f.y}, {1}), "changed pitch");
+    Tensor odd(reinterpret_cast<char *>(ptr(y)) + 1, {t, w}, bf, ctx.device);
+    require(!candidate.run_if_supported(ctx, {f.gate, f.up, odd}, {1}), "misaligned output");
     y.compare(blank);
   }
   auto gx = desc(f.gate), ux = desc(f.up), yy = desc(f.y), dy = desc(b.dy);
@@ -170,6 +174,10 @@ void run(const Context &ctx, const Context &other, std::size_t t, std::size_t w,
   for (const auto *output : {&ref, &rg, &ru})
     require(std::equal(output->begin() + n, output->end(), blank.begin() + n), "split guard");
   auto verify = [&](int arm) {
+    for (auto buffer : {ptr(y), ptr(dg), ptr(du)})
+      check(rt::MemcpyAsync(buffer, blank.data(), blank.size() * sizeof(Word),
+                            rt::kMemcpyHostToDevice, ctx.stream), "poison output");
+    sync();
     auto start = gelu_hits, mul = mul_hits;
     fw(arm);
     bw(arm);
@@ -241,6 +249,7 @@ int main(int argc, char **) {
     for (auto w : {1, 17, 32, 4096, 10239, 10241, 12288}) run(ctx, other, 317, w, false, argc > 1);
     for (auto w : {17, 10240, 10241}) run(ctx, other, 317, w, true, argc > 1);
     run(other, ctx, 63, 4096, false, argc > 1);
+    return 0;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
     return 1;
