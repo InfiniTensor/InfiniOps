@@ -377,11 +377,13 @@ void add(sdk::Registry &registry, const char *id) {
 }
 
 struct nvidia_cuda_qk_rms_rope final {
-  static void publish(sdk::Registry &registry) {
-    add<Fwd>(registry, "nvidia.cuda.qk_rms_rope");
-    add<Bwd>(registry, "nvidia.cuda.qk_rms_rope_backward");
-  }
+  static void publish(sdk::Registry &registry);
 };
+
+void nvidia_cuda_qk_rms_rope::publish(sdk::Registry &registry) {
+  add<Fwd>(registry, "nvidia.cuda.qk_rms_rope");
+  add<Bwd>(registry, "nvidia.cuda.qk_rms_rope_backward");
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cuda_qk_rms_rope)
