@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -109,6 +110,23 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
   return parsed;
 }
 
+std::string DefaultTuningPath() {
+  std::filesystem::path base;
+#if defined(_WIN32)
+  if (const char* local = std::getenv("LOCALAPPDATA")) base = local;
+#else
+  // The XDG Base Directory Specification requires an absolute cache path.
+  if (const char* xdg = std::getenv("XDG_CACHE_HOME")) base = xdg;
+  if (!base.is_absolute()) {
+    const char* home = std::getenv("HOME");
+    if (!home || !*home) return kDefaultTuningPath;
+    base = std::filesystem::path(home) / ".cache";
+  }
+#endif
+  if (base.empty()) return kDefaultTuningPath;
+  return (base / "infini_ops" / kDefaultTuningPath).string();
+}
+
 }  // namespace
 
 TuningManager& TuningManager::Instance() {
@@ -129,7 +147,7 @@ void TuningManager::InitializeFromEnvironment() {
   repeat_count_ = EnvInt("INFINI_OPS_TUNING_REPEAT", kDefaultRepeatCount);
 
   const char* path = std::getenv("INFINI_OPS_TUNING_PATH");
-  LoadTuningCache(path && *path ? path : kDefaultTuningPath);
+  LoadTuningCache(path && *path ? std::string{path} : DefaultTuningPath());
 }
 
 void TuningManager::LoadTuningCache(const std::string& json_path) {
@@ -212,6 +230,11 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
 }
 
 void TuningManager::FlushToDiskLocked() const {
+  const auto parent = std::filesystem::path(json_path_).parent_path();
+  if (!parent.empty()) {
+    std::error_code ignored;
+    std::filesystem::create_directories(parent, ignored);
+  }
   std::ofstream out(json_path_, std::ios::trunc);
   if (!out.is_open()) {
     std::cerr << "[TuningManager] Warning: cannot write tuning cache to "
