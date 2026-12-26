@@ -91,12 +91,94 @@ void verify(const Tensor::Shape &shape) {
   require(!functional::can_prepare_cast(ctx, {bind(0, 0).input, alias}),
           "accepted mixed-dtype alias");
 }
+
+// Two live plans with equal counts but different ranks and opposite directions.
+// Check each intermediate: a round trip alone can mask a stale descriptor.
+void verify_chain(const Tensor::Shape &shape) {
+  const Device dev(Device::Type::kCambricon, 0);
+  std::size_t n = 1;
+  for (auto d : shape) n *= d;
+  constexpr std::size_t pad = 32;
+  Buffer x((n + pad) * sizeof(Word)), y((n + pad) * sizeof(HalfWord)), z(x.bytes);
+  Queue first, second;
+  Context ctx(dev);
+  ctx.stream = first.value;
+  using Args = contracts::Cast::Args;
+  auto fp = [&](Buffer &b, std::size_t off) {
+    return Tensor(static_cast<Word *>(b.data) + off, shape, DataType::kFloat32, dev);
+  };
+  auto bf = [&](Buffer &b, std::size_t off) {
+    return Tensor(static_cast<HalfWord *>(b.data) + off, {n}, DataType::kBFloat16, dev);
+  };
+  auto down = functional::prepare_cast_args(ctx, {fp(x, 0), bf(y, 0)});
+  auto up = functional::prepare_cast_args(ctx, {bf(y, 0), fp(z, 0)});
+  const auto id = std::string("cambricon.cnnl.cast:") + contracts::Cast::hash;
+  require(down.provider_id() == id && up.provider_id() == id, "unexpected chain provider");
+  require(!down.workspace_size_in_bytes() && !up.workspace_size_in_bytes(), "chain workspace");
+
+  if (n) {
+    auto reject = [&](const Args &bad) {
+      try {
+        up.run(ctx, bad);
+      } catch (const std::invalid_argument &) {
+        return;
+      }
+      throw std::runtime_error("accepted invalid widening rebind");
+    };
+    reject({fp(x, 0), bf(y, 0)});
+    reject({bf(y, 0), Tensor(z.data, {n}, DataType::kFloat32, dev)});
+    for (auto off : {0, 1}) {
+      const Args overlap{bf(x, off), fp(x, 0)};
+      require(!functional::can_prepare_cast(ctx, overlap), "accepted overlap");
+      reject(overlap);
+    }
+    const auto same = fp(x, 0);
+    require(bool(contracts::Cast::validate(ctx, {same, same}, {}, true)), "rejected exact alias");
+  }
+
+  for (std::size_t i : {0, 1, 2}) {
+    ctx.stream = i == 1 ? second.value : first.value;
+    const auto a = i, b = 3 * i, c = 5 * i;
+    auto &src = i == 1 ? z : x;
+    auto &dst = i == 1 ? x : z;
+    std::vector<Word> input(n + pad, 0xdeadbeef), expected(n + pad, 0xfeedface);
+    std::vector<HalfWord> middle(n + pad, 0x5aa5);
+    for (std::size_t j = 0; j < n; ++j) {
+      input[a + j] = sample(j, Word(71 * i));
+      // Include all raw BF16 NaNs in the independent widening pass.
+      const HalfWord bits = i == 2 ? HalfWord(j) : reference(input[a + j]);
+      middle[b + j] = bits;
+      expected[c + j] = (bits & 0x7fff) > 0x7f80 ? 0x7f800001 : Word(bits) << 16;
+    }
+    auto initial = middle;
+    auto poison = expected;
+    for (std::size_t j = 0; j < n; ++j) {
+      if (i != 2) initial[b + j] ^= 0xffff;
+      poison[c + j] = ~expected[c + j];
+    }
+    src.put(input);
+    y.put(initial);
+    dst.put(poison);
+    if (i != 2) down.run(ctx, {fp(src, a), bf(y, b)});
+    up.run(ctx, {bf(y, b), fp(dst, c)});
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    require(src.get<Word>() == input, "chain input changed");
+    require(y.get<HalfWord>() == middle, "chain intermediate mismatch");
+    require(dst.get<Word>() == expected, "chain output mismatch");
+  }
+  std::cout << "PASS chain n=" << n << " provider=" << id << std::endl;
+}
 } // namespace
 
 int main() {
   try {
     cambricon_test::use_isolated_card();
     infini::rt::set_runtime_device_type(infini::rt::Device::Type::kCambricon);
+    verify_chain({1, 0, 4096});
+    verify_chain({1, 315, 4096});
+    verify_chain({1, 315, 32, 128});
+    verify_chain({1, 315, 8, 128});
+    verify_chain({1, 32, 315, 315});
     verify({63});
     verify({64});
     verify({65});
