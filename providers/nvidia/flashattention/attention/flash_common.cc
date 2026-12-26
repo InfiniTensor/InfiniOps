@@ -88,6 +88,7 @@ DECLARE_FLASH_LAUNCHES(launch_backward, 256, Flash_bwd_params);
 #endif
 #undef DECLARE_FLASH_LAUNCHES
 
+#ifndef INFINIOPS_NVIDIA_FLASH_RESTRICTED
 #define FLASH_LAUNCH_CASE(prefix, dimension)          \
   case dimension:                                     \
     if (p.is_bf16) {                                  \
@@ -143,5 +144,38 @@ void launch_backward(infini_ops_flash::Flash_bwd_params& p, cudaStream_t stream)
 }
 #endif
 #undef FLASH_LAUNCH_CASE
+#else
+// Use the same generated variants for qualification and dispatch.
+bool built_variant(int bin, DataType dtype) {
+#define INFINI_FLASH_VARIANT(dim, kind, bf)                                    \
+  if (bin == dim && dtype == (bf ? DataType::kBFloat16 : DataType::kFloat16)) \
+    return true;
+#include "flash_variants.inc"
+#undef INFINI_FLASH_VARIANT
+  return false;
+}
+
+#define INFINI_FLASH_LAUNCH(prefix, dim, kind, bf)              \
+  if (p.d_rounded == dim && p.is_bf16 == bf) {                  \
+    if (p.is_causal) prefix##_##dim##_##kind##_true(p, stream); \
+    else prefix##_##dim##_##kind##_false(p, stream);            \
+    return;                                                     \
+  }
+
+void launch_splitkv(infini_ops_flash::Flash_fwd_params& p, cudaStream_t stream) {
+#define INFINI_FLASH_VARIANT(dim, kind, bf) INFINI_FLASH_LAUNCH(launch, dim, kind, bf)
+#include "flash_variants.inc"
+#undef INFINI_FLASH_VARIANT
+  throw std::logic_error("native Flash KV specialization not built");
+}
+
+void launch_varlen(infini_ops_flash::Flash_fwd_params& p, cudaStream_t stream) {
+#define INFINI_FLASH_VARIANT(dim, kind, bf) INFINI_FLASH_LAUNCH(launch_varlen, dim, kind, bf)
+#include "flash_variants.inc"
+#undef INFINI_FLASH_VARIANT
+  throw std::logic_error("native Flash varlen specialization not built");
+}
+#undef INFINI_FLASH_LAUNCH
+#endif
 
 }  // namespace infini::ops::nvidia_flashattention

@@ -77,6 +77,9 @@ bool VarlenSubmission::supports_layout(
       max_seqlen_q > q.size(0) ||
       !supported_window(window_size))
     return false;
+#ifdef INFINIOPS_NVIDIA_FLASH_RESTRICTED
+  if (!built_variant(head_dim_bin(q.size(2)), q.dtype())) return false;
+#endif
   if (paged) {
     if (!plain_layout(*block_table, 2) || !int_aligned(*block_table) ||
         block_table->size(1) > kMaxLength / k.size(1) ||
