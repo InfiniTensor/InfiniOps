@@ -118,10 +118,46 @@ bool try_token_first(Runtime::Stream stream, const Contract::Args &args,
   return true;
 }
 
+// Transpose dense columns without floating point conversion. Each block
+// reads 32 entire or partial columns; skew by one 32-bit word between rows.
+__global__ void transpose_columns(std::uint16_t *__restrict__ dst,
+                                  const std::uint16_t *__restrict__ src,
+                                  unsigned rows, unsigned cols) {
+  __shared__ std::uint16_t tile[32][34];
+  const unsigned r = blockIdx.x * 32;
+  const unsigned c = blockIdx.y * 32;
+  const unsigned x = threadIdx.x;
+#pragma unroll
+  for (unsigned y = threadIdx.y; y < 32; y += 8)
+    if (r + x < rows) tile[y][x] = src[(c + y) * rows + r + x];
+  __syncthreads();
+#pragma unroll
+  for (unsigned y = threadIdx.y; y < 32; y += 8)
+    if (r + y < rows) dst[(r + y) * cols + c + x] = tile[x][y];
+}
+
+bool try_columns(Runtime::Stream stream, const Contract::Args &args,
+                 const movement::InlineCopyLayout &l) {
+  if (l.rank != 2 || args.input.dtype() != DataType::kBFloat16) return false;
+  const unsigned rows = l.shape[0], cols = l.shape[1];
+  // Keep small matrices on the existing route: the extra scheduling
+  // cost can hurt overlap with a following reduction. Require at least
+  // 17 full row tiles and complete column tiles. The inline count bounds
+  // every dense offset, including the last partial row tile.
+  if (rows < 17 * 32 || cols < 1024 || cols % 32 || cols / 32 > 65535 ||
+      l.src[0] != 1 || l.src[1] != rows || l.dst[0] != cols || l.dst[1] != 1)
+    return false;
+  transpose_columns<<<dim3((rows + 31) / 32, cols / 32), dim3(32, 8), 0, stream>>>(
+      static_cast<std::uint16_t *>(const_cast<void *>(args.out.data())),
+      static_cast<const std::uint16_t *>(args.input.data()), rows, cols);
+  return true;
+}
+
 void submit_inline(const Context &context, const Contract::Args &args,
                    const cuda_style::inline_copy::Layout &layout) {
   const auto stream = static_cast<Runtime::Stream>(context.stream);
   if (metax::head_slice::try_copy(args, stream)) return;
+  if (try_columns(stream, args, layout)) return;
   if (try_token_first(stream, args, layout)) return;
   if (head_layout(args, layout) && aligned_pair(args))
     launch_heads<16, 64>(stream, args, layout, false);
