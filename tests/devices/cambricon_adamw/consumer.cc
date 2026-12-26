@@ -1,6 +1,7 @@
 #include "state.h"
 
 #include <iostream>
+#include <random>
 
 namespace {
 using namespace adam_test;
@@ -236,6 +237,135 @@ void ordinary(const sdk::Registry &reg, Context ctx, const Policy &policy) {
   std::cout << plan.provider_id() << " PASS FP64 recurrence 4 x 131072 x 6" << std::endl;
 }
 
+// Independent stock AdamW recurrence. A power-of-two denominator isolates
+// the lerp roundings and the host-double step rate from sqrt accuracy.
+void trajectory(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  State s({1, 127, 4095, 4096, 8193});
+  const Adam::Attrs attrs{1e-3, .9, 0., .125, .01};
+  const auto a = s.bind(ctx, 0);
+  auto plan = reg.prepare<Adam>(ctx, a, attrs, policy);
+  const std::int64_t start[] = {32, 0, 0, 1024, 1024};
+  for (size_t j = 0; j < s.sizes.size(); ++j) s.t.host[j] = start[j];
+  for (size_t i = 0; i < s.n; ++i) {
+    s.m.host[i] = s.v.host[i] = 0;
+    s.w.host[i] = (int(i % 29) - 14) * 0x1p-13f;
+  }
+  s.upload();
+  std::mt19937 rng(1937);
+  std::vector<float> gradients(s.n);
+  for (int k = 0; k < 64; ++k) {
+    for (auto &g : gradients) g = (rng() & 1) ? .125f : -.125f;
+    auto grad = [&](size_t i) { return gradients[i]; };
+    for (size_t i = 0; i < s.n; ++i) s.g.host[i] = bf16(grad(i));
+    s.g.upload();
+    plan.run(ctx, a);
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    size_t i = 0;
+    for (size_t j = 0; j < s.sizes.size(); ++j) {
+      const double t = ++s.t.host[j];
+      const float rate = float(attrs.lr / (1. - std::pow(attrs.beta1, t)));
+      for (size_t end = i + s.sizes[j]; i < end; ++i) {
+        // Volatile boundaries keep the host oracle independent of FMA flags.
+        volatile float scaled = (grad(i) - s.m.host[i]) * float(1. - attrs.beta1);
+        s.m.host[i] += scaled;
+        s.v.host[i] = grad(i) * grad(i);
+        volatile float delta = (s.m.host[i] / .25f) * rate;
+        volatile float decayed = s.w.host[i] * float(1. - attrs.lr * attrs.wd);
+        s.w.host[i] = decayed - delta;
+        s.p.host[i] = bf16(s.w.host[i]);
+      }
+    }
+    s.verify();
+  }
+  std::cout << "PASS bitwise AdamW trajectory, 64 randomized gradients" << std::endl;
+}
+
+// 0.1f * (27/64 + 3/64) rounds to exactly 3/64. Recomputing the
+// expanded moment in binary64 would perturb an otherwise zero master.
+void cancellation(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  State s({1});
+  s.t.host[0] = 2;
+  s.g.host[0] = bf16(27.f / 64);
+  s.m.host[0] = -3.f / 64;
+  s.w.host[0] = s.v.host[0] = 0.f;
+  s.upload();
+  auto args = s.bind(ctx, 0);
+  const Adam::Attrs attrs{1e-6, .9, .999, 1e-8, .01};
+  reg.prepare<Adam>(ctx, args, attrs, policy).run(ctx, args);
+  check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+  s.t.host[0] = 3;
+  s.m.host[0] = 0.f;
+  s.v.host[0] = float(1. - attrs.beta2) * ((27.f / 64) * (27.f / 64));
+  s.p.host[0] = bf16(0.f);
+  s.verify();
+  std::cout << "PASS exact lerp cancellation" << std::endl;
+}
+
+// Exercise both lerp branches, including lanes where grad - m overflows
+// but the weighted sum is finite. The second call consumes the rounded
+// persistent moments (in particular an infinite second moment).
+void exceptional_moments(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  constexpr float x = 0x1.fep127f;
+  const float grad[] = {-x, x, INFINITY, -INFINITY, 0, 0, NAN, 1, INFINITY, -INFINITY, x};
+  const float moment[] = {x, -x, 0, 0, INFINITY, -INFINITY, 0, NAN, INFINITY, INFINITY, x};
+  auto same = [](float a, float b) { return a == b || (std::isnan(a) && std::isnan(b)); };
+  constexpr size_t cases = sizeof(grad) / sizeof(*grad);
+  for (double beta : {.9, .25, .5, 0.}) {
+    size_t failures = 0;
+    State s({65, 8193, 1});
+    const Adam::Attrs attrs{.125, beta, .999, 1e-8, 0.};
+    s.t.host[0] = 0;
+    s.t.host[1] = 32;
+    s.t.host[2] = 1024;
+    for (size_t i = 0; i < s.n; ++i) {
+      s.g.host[i] = bf16(0);
+      s.w.host[i] = 1;
+      s.m.host[i] = s.v.host[i] = 0;
+    }
+    const auto args = s.bind(ctx, 0);
+    auto plan = reg.prepare<Adam>(ctx, args, attrs, policy);
+    const std::vector<size_t> lanes = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 64, 65, 66, 67,
+                                       68, 69, 70, 71, 72, 73, 74, 75, s.n - 2, s.n - 1};
+    for (size_t j = 0; j < lanes.size(); ++j)
+      s.m.host[lanes[j]] = moment[j % cases];
+    s.upload();
+    for (int k = 0; k < 2; ++k) {
+      for (size_t j = 0; j < lanes.size(); ++j)
+        s.g.host[lanes[j]] = bf16(k ? 0.f : grad[j % cases]);
+      s.g.upload();
+      plan.run(ctx, args);
+      check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+      for (size_t i = 0; i < s.sizes.size(); ++i) ++s.t.host[i];
+      s.t.verify("extreme step");
+      s.g.verify("extreme gradient");
+      const auto w = s.w.buffer.get<float>(), m = s.m.buffer.get<float>(), v = s.v.buffer.get<float>();
+      const auto p = s.p.buffer.get<Bits>();
+      size_t j = 0;
+      for (size_t i = 0; i < s.n; ++i) {
+        const auto t = s.t.host[i < 65 ? 0 : i < s.n - 1 ? 1 : 2];
+        const double g = j < lanes.size() && lanes[j] == i ? grad[j++ % cases] : 0.;
+        const double value = k ? 0. : g;
+        const double first = beta * s.m.host[i] + (1. - beta) * value;
+        const double second = attrs.beta2 * s.v.host[i] + (1. - attrs.beta2) * value * value;
+        const double denom = std::sqrt(second / (1. - std::pow(attrs.beta2, t))) + attrs.eps;
+        const double next = s.w.host[i] - attrs.lr * first / (1. - std::pow(beta, t)) / denom;
+        s.w.host[i] = float(next);
+        s.m.host[i] = float(first);
+        s.v.host[i] = float(second);
+        if (!same(w[i], float(next)) || !same(m[i], float(first)) ||
+            !same(v[i], float(second)) || p[i] != bf16(float(next))) {
+          if (failures++ < 20)
+            std::fprintf(stderr, "beta=%g step=%lld lane=%zu w=%a/%a m=%a/%a v=%a/%a BF=%x/%x\n",
+                         beta, (long long)t, i, w[i], float(next), m[i], float(first),
+                         v[i], float(second), unsigned(p[i]), unsigned(bf16(float(next))));
+        }
+      }
+    }
+    require(!failures, "exceptional AdamW moments");
+  }
+  std::cout << "PASS overflow, infinity, NaN, resumed steps and BF16 writeback" << std::endl;
+}
+
 void bias(const sdk::Registry &reg, Context ctx, const Policy &policy) {
   State s({2, 1});
   s.g.host[0] = bf16(1); s.g.host[1] = bf16(-1); s.g.host[2] = 0;
@@ -281,6 +411,9 @@ int main() try {
   const Policy policy{"cambricon_bang.cambricon.optimizer.multi_tensor_adamw_cast.fused"};
   for (size_t tail : {1, 63, 64, 65, 4095, 4096, 4097, 8191, 8192, 8193, 32769, 65536, 262147})
     bindings(reg, ctx, policy, tail);
+  exceptional_moments(reg, ctx, policy);
+  trajectory(reg, ctx, policy);
+  cancellation(reg, ctx, policy);
   bias(reg, ctx, policy);
   specials(reg, ctx, policy);
   ordinary(reg, ctx, policy);
