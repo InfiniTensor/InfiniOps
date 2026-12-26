@@ -1,6 +1,8 @@
 #include "../training_backend.h"
 #include "../../../common/cuda_style/layer_norm_training/kernel.cuh"
 
+extern "C" int hipStreamGetDevice(void *, int *);
+
 namespace {
 using namespace infini::ops;
 using Backend = hygon_training::Backend;
@@ -81,10 +83,12 @@ struct Moment {
   }
 };
 
+template <int Width>
 __global__ void paired_forward(const Pair *x, const Pair *weight, const Pair *bias,
                                Pair *__restrict__ out, float *__restrict__ mean,
                                float *__restrict__ rstd, float eps, int width) {
-  constexpr int lanes = 64, items = 9;
+  constexpr int lanes = 64, items = Width / threads;
+  static_assert(threads == 2 * lanes && Width % threads == 0);
   const int row = blockIdx.x, lane = threadIdx.x;
   const int base = row * lanes * items + lane;
   Pair wp[items], bp[items];
@@ -112,8 +116,12 @@ __global__ void paired_forward(const Pair *x, const Pair *weight, const Pair *bi
   for (int step = lanes / 2; step; step /= 2) {
 #pragma unroll
     for (int j = 0; j < 2; ++j) {
-      const float avg = __shfl_down(stats[j].avg, step, lanes);
-      const float m2 = __shfl_down(stats[j].m2, step, lanes);
+      // Only lanes below step contribute to the root. For those lanes,
+      // XOR with this power of two selects exactly lane + step.
+      const float avg = Width == 1024 ? __shfl_xor(stats[j].avg, step, lanes)
+                                      : __shfl_down(stats[j].avg, step, lanes);
+      const float m2 = Width == 1024 ? __shfl_xor(stats[j].m2, step, lanes)
+                                     : __shfl_down(stats[j].m2, step, lanes);
       stats[j].merge(avg, m2, items * lanes / (2 * step));
     }
   }
@@ -348,13 +356,13 @@ __global__ void vision_params(const T *dy, const T *x, const float *mean, const 
   }
 }
 
-template <class Op, class T, int Width>
+template <class Op, class T, int Width, bool Paired = (Width == 1152)>
 class Vision final : public sdk::Implementation<Op> {
   bool wave64_ = false;
 
 public:
   explicit Vision(int device) {
-    if constexpr (std::is_same_v<Op, F> && std::is_same_v<T, BF> && Width == 1152) {
+    if constexpr (std::is_same_v<Op, F> && std::is_same_v<T, BF> && Paired) {
       cudaDeviceProp info{};
       wave64_ = cudaGetDeviceProperties(&info, device) == cudaSuccess && info.warpSize == 64;
     }
@@ -365,14 +373,14 @@ public:
     const int rows = a.input.numel() / Width;
     const auto stream = static_cast<Backend::Stream>(ctx.stream);
     if constexpr (std::is_same_v<Op, F>) {
-      if constexpr (std::is_same_v<T, BF> && Width == 1152) {
+      if constexpr (std::is_same_v<T, BF> && Paired) {
         // Address alignment may change across calls on the same plan.
         if (wave64_ && a.weight && a.bias &&
             (reinterpret_cast<std::uintptr_t>(a.input.data()) |
              reinterpret_cast<std::uintptr_t>(a.weight->data()) |
              reinterpret_cast<std::uintptr_t>(a.bias->data()) |
              reinterpret_cast<std::uintptr_t>(a.out.data())) % alignof(Pair) == 0) {
-          paired_forward<<<rows, 64, 0, stream>>>(
+          paired_forward<Width><<<rows, 64, 0, stream>>>(
               ln::read<Pair>(a.input), ln::read<Pair>(*a.weight), ln::read<Pair>(*a.bias),
               ln::write<Pair>(a.out), ln::write<float>(a.mean), ln::write<float>(a.rstd),
               static_cast<float>(attrs.eps), a.input.size(-1));
@@ -471,6 +479,26 @@ struct hygon_dtk_layer_norm_training final {
 
 void hygon_dtk_layer_norm_training::publish(sdk::Registry &registry) {
   publish_op<F, ln::Forward<Backend, threads>>(registry, "hygon.dtk.layer_norm_training:");
+  // Explicit opt-in only. Keep the default and the linked ATen variant independent.
+  registry.add_variant<F>({
+      std::string("hygon.dtk.layer_norm_training.paired:") + F::hash, F::hash,
+      [](const Context &c, const F::Args &a, const F::Attrs &) {
+        auto valid = ln::supported<Backend>(c, a);
+        if (!valid) return valid;
+        int owner = -1;
+        if (hipStreamGetDevice(c.stream, &owner) != 0 || owner != c.device.index())
+          return Support::No("LayerNorm requires a stream on the active Hygon device");
+        if (a.input.dtype() != DataType::kBFloat16 || a.input.size(-1) != 1024 ||
+            !a.weight || !a.bias)
+          return Support::No("Paired LayerNorm requires BF16 width 1024 and both affine vectors");
+        return Support::Yes();
+      },
+      [](const Context &c, const F::Args &a, const F::Attrs &) -> std::unique_ptr<sdk::Kernel<F>> {
+        const auto rows = a.input.numel() / 1024;
+        if (rows < 128 || rows > 65535)
+          return std::make_unique<ln::Forward<Backend, threads>>();
+        return std::make_unique<Vision<F, BF, 1024, true>>(c.device.index());
+      }, Backend::device});
   publish_op<B, ln::Backward<Backend>>(registry, "hygon.dtk.layer_norm_backward:");
 }
 } // namespace
