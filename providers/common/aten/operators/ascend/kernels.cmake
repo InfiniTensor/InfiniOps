@@ -29,6 +29,8 @@ foreach(_dir IN LISTS CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES)
 endforeach()
 file(GLOB _ascend_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/*.cpp")
 if(INFINIOPS_ATEN_ASCENDC_RMS_BACKWARD)
+  # Require the selected source even if absent from a partial checkout.
+  list(APPEND _operator_private_headers ascend/rms_backward.cpp)
   set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/../norms.cc" APPEND PROPERTY
                COMPILE_DEFINITIONS INFINIOPS_ATEN_ASCENDC_RMS_BACKWARD)
 else()
@@ -38,7 +40,11 @@ endif()
 # together so the shared library contains exactly one definition.
 set(_ascend_unit "${CMAKE_CURRENT_BINARY_DIR}/operator-ascendc.cpp")
 set(_ascend_includes "")
+# Lock checkout-independent inputs to the generated translation unit.
+list(APPEND _operator_private_headers ascend/kernels.cmake)
 foreach(_source IN LISTS _ascend_sources)
+  get_filename_component(_ascend_file "${_source}" NAME)
+  list(APPEND _operator_private_headers "ascend/${_ascend_file}")
   string(APPEND _ascend_includes "#include \"${_source}\"\n")
 endforeach()
 file(GENERATE OUTPUT "${_ascend_unit}" CONTENT "${_ascend_includes}")
