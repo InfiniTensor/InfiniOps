@@ -44,9 +44,45 @@ __device__ __forceinline__ float reduce(float2 dot) {
   return result;
 }
 
-template<int Width>
+// One 32-column tile per block. Preserve the eight interleaved FP32
+// accumulators and combine row lanes in the original 4, 2, 1 order.
+__device__ __forceinline__ void weight_tile4096(RmsRows a) {
+  constexpr int columns = 32;
+  const int t = threadIdx.x;
+  const int col = blockIdx.x * columns + t % columns;
+  float sum = 0.f;
+#pragma unroll 8
+  for (int row = t / columns; row < a.rows; row += 8) {
+    const int index = row * 4096 + col;
+    const float u = widen(a.x[index]) * a.inverse[row];
+    sum += widen(a.dy[index]) * widen(narrow(u));
+  }
+
+  __shared__ float tile[8][columns];
+  tile[t / columns][t % columns] = sum;
+  __syncthreads();
+  if (t < columns) {
+    const float s0 = sum + tile[4][t];
+    const float s1 = tile[1][t] + tile[5][t];
+    const float s2 = tile[2][t] + tile[6][t];
+    const float s3 = tile[3][t] + tile[7][t];
+    a.dw[col] = narrow((s0 + s2) + (s1 + s3));
+  }
+}
+
+template<int Width, bool WithWeight = false>
 __global__ __launch_bounds__(256) void input_gradient(RmsRows a) {
-  const int row = blockIdx.x;
+  // In STD mode the two outputs are independent. Place the longer
+  // weight tiles first, then one block per row for the input gradient.
+  constexpr int tiles = WithWeight ? Width / 32 : 0;
+  if constexpr (WithWeight) {
+    static_assert(Width == 4096);
+    if (blockIdx.x < tiles) {
+      weight_tile4096(a);
+      return;
+    }
+  }
+  const int row = blockIdx.x - tiles;
   const float r = a.inverse[row];
   float2 dot = {0.f, 0.f};
   float2 u[Width / 512], p[Width / 512];
@@ -58,7 +94,7 @@ __global__ __launch_bounds__(256) void input_gradient(RmsRows a) {
     const auto dy = load(a.dy + index);
     const auto w = load(a.weight + col);
     u[i] = {widen(x.x) * r, widen(x.y) * r};
-    if (a.offset) {
+    if (!WithWeight && a.offset) {
       p[i] = {widen(dy.x) * (1.f + widen(w.x)), widen(dy.y) * (1.f + widen(w.y))};
     } else {
       p[i] = {widen(narrow(widen(dy.x) * widen(w.x))), widen(narrow(widen(dy.y) * widen(w.y)))};
@@ -121,6 +157,11 @@ inline bool try_backward(const RmsRows &a) {
   if (a.width != 2048 && a.width != 3584 && a.width != 4096 &&
       !(a.width == 2560 && a.offset && a.dw)) return false;
   auto stream = GPU_STREAM();
+  if (a.width == 4096 && !a.offset && a.dw) {
+    input_gradient<4096, true><<<a.rows + 4096 / 32, 256, 0, stream>>>(a);
+    GPU_CHECK();
+    return true;
+  }
   switch (a.width) {
   case 2048: input_gradient<2048><<<a.rows, 256, 0, stream>>>(a); break;
   case 2560: input_gradient<2560><<<a.rows, 256, 0, stream>>>(a); break;
