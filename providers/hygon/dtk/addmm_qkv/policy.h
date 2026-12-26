@@ -22,8 +22,9 @@ inline bool matches_addmm_qkv(const contracts::Addmm::Args &a,
       a.bias.ndim() != 1 || a.bias.size(0) != 3456 || a.bias.stride(0) != 1)
     return false;
   const auto address = [](const Tensor &t) { return reinterpret_cast<std::uintptr_t>(t.data()); };
-  return (address(a.input) | address(a.other)) % 16 == 0 &&
-         (address(a.bias) | address(a.out)) % 2 == 0;
+  // Preserve the alignment of the DTK tail output as well as the pack loads.
+  return (address(a.input) | address(a.other) | address(a.out)) % 16 == 0 &&
+         address(a.bias) % 2 == 0;
 }
 
 } // namespace infini::ops::hygon

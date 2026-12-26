@@ -78,24 +78,26 @@ struct Projection final : sdk::Implementation<Contract> {
   bool capture_safe() const override { return false; }
 
   void execute(const Context &ctx, const Args &a, const Attrs &) override {
-    const int rows = a.out.size(0) == 396 ? 384 : a.out.size(0);
-    const dim3 grid(3456 / 64, (rows + 63) / 64);
+    const int total = static_cast<int>(a.out.size(0));
+    const int rows = total == 396 ? 384 : total;
+    // Schedule neighboring row tiles together to reuse the weight block.
+    const dim3 grid((rows + 63) / 64, 3456 / 64);
     const BiasStore store{static_cast<__nv_bfloat16 *>(const_cast<void *>(a.out.data())),
                           static_cast<const __nv_bfloat16 *>(a.bias.data())};
     // The one-stage specialization clamps tail loads and masks tail stores.
-    hygon::qkv_projection<1><<<grid, 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
+    hygon::qkv_projection<1, true><<<grid, 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
         static_cast<const hygon::QkvPack *>(a.input.data()),
         static_cast<const hygon::QkvPack *>(a.other.data()), store, rows);
     const auto error = cudaGetLastError();
     if (error != cudaSuccess)
       throw std::runtime_error(std::string("launching QKV Addmm: ") + cudaGetErrorString(error));
-    if (rows != a.out.size(0)) tail(ctx, a, store, rows);
+    if (rows != total) tail(ctx, a, store, rows);
   }
 };
 
 struct hygon_dtk_addmm_qkv {
   static void publish(sdk::Registry &registry) {
-    registry.add_variant<Contract>({
+    registry.add_domain<Contract>({
         "hygon.dtk.addmm.qkv.bf16", Contract::hash, Projection::supports,
         [](const Context &, const Contract::Args &, const Contract::Attrs &) {
           return std::make_unique<Projection>();

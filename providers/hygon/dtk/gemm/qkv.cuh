@@ -55,7 +55,7 @@ struct QkvStore {
 // inverse and spreads adjacent rows over distinct banks.
 // For a single row tile, double buffering hides latency. With two or more
 // tiles, use half the LDS to allow concurrent blocks on an individual CU.
-template <int Stages, class Store>
+template <int Stages, bool RowsFirst = false, class Store>
 __global__ void qkv_projection(const QkvPack *x, const QkvPack *w, Store store, int rows) {
 #if defined(__CUDA_ARCH__) && !defined(__gfx936__)
 #error "QKV projection requires the DTK gfx936 device frontend"
@@ -68,7 +68,8 @@ __global__ void qkv_projection(const QkvPack *x, const QkvPack *w, Store store, 
   const int i = threadIdx.x / 64 % 2 * 32;
   const int j = threadIdx.x / 128 * 32;
   const int row = threadIdx.x / 16;
-  const int first = blockIdx.y * 64, col = blockIdx.x * 64;
+  const int first = (RowsFirst ? blockIdx.x : blockIdx.y) * 64;
+  const int col = (RowsFirst ? blockIdx.y : blockIdx.x) * 64;
   QkvAcc d[2][2] = {};
   QkvPack ax[Stages][4], bw[Stages][4];
 #pragma unroll

@@ -1,4 +1,4 @@
-// Run against one installed modern SDK per process. No framework adapters.
+// Compare typed Addmm against the two-plan fallback in the modern SDK.
 #include "reference.h"
 
 #include <infini/ops/contracts/add.h>
@@ -64,17 +64,21 @@ void measure(std::size_t m, A baseline, B candidate, const Context &ctx) {
     timed(baseline);
     timed(candidate);
   }
-  for (int i = 0; i < 40; ++i) {
-    double a, b;
-    if (i % 2) {
+  constexpr int pairs = 128;
+  double samples[pairs][2];
+  for (int i = 0; i < pairs; ++i) {
+    auto &a = samples[i][0];
+    auto &b = samples[i][1];
+    if ((i ^ (i >> 1)) & 1) {
       b = timed(candidate);
       a = timed(baseline);
     } else {
       a = timed(baseline);
       b = timed(candidate);
     }
-    std::cout << "PAIR," << m << ',' << i << ',' << a << ',' << b << '\n';
   }
+  for (int i = 0; i < pairs; ++i)
+    std::cout << "PAIR," << m << ',' << i << ',' << samples[i][0] << ',' << samples[i][1] << '\n';
 }
 
 struct Inputs {
@@ -97,32 +101,73 @@ struct Inputs {
   }
 };
 
-void run(const Context &ctx, const Context &second, const Fixture &ref) {
+// Hand-calculated row-bias case, once through each installed default/domain.
+void controls(const Context &ctx) {
+  const auto &reg = sdk::global_registry();
+  const auto dev = ctx.device;
+  Buffer x(12), w(12), b(4), y(8);
+  for (auto dtype : {DataType::kFloat32, bf}) {
+    const auto encode = [dtype](std::initializer_list<float> values) {
+      std::vector<Word> words;
+      for (float v : values) {
+        if (dtype == bf) words.push_back(rn(v));
+        else {
+          const auto offset = words.size();
+          words.resize(offset + 2);
+          std::memcpy(words.data() + offset, &v, sizeof(v));
+        }
+      }
+      return words;
+    };
+    x.put(encode({1, 2, 3, 4, 5, 6}));
+    w.put(encode({1, 0, 2, 0, 1, 3}));
+    b.put(encode({10, -10}));
+    auto actual = encode({-37, -37, -37, -37});
+    y.put(actual);
+    const Addmm::Args a{{b.ptr, {2}, dtype, dev}, {x.ptr, {2, 3}, dtype, dev},
+                        {w.ptr, {3, 2}, dtype, dev, {1, 3}}, {y.ptr, {2, 2}, dtype, dev}};
+    require(!reg.can_prepare<Addmm>(ctx, a, {}, {id}), "small call intercepted");
+    auto plan = reg.prepare<Addmm>(ctx, a, {});
+    require(plan.provider_id() == (dtype == bf ? "hygon_dtk.hygon.linear_algebra.addmm.strided" : fp32),
+            "small Addmm changed provider");
+    plan.run(ctx, a);
+    check(rt::StreamSynchronize(static_cast<rt::Stream>(ctx.stream)));
+    y.get(actual);
+    require(actual == encode({17, 1, 26, 13}), "small Addmm regression");
+    std::cerr << "PASS small " << plan.provider_id() << '\n';
+  }
+}
+
+void run(const Context &ctx, const Context &second, const Fixture &ref,
+         const sdk::Registry &original) {
   const auto &reg = sdk::global_registry();
   const auto dev = ctx.device;
   require(reg.default_id<Addmm>(dev.type()) == fp32, "unexpected Addmm default");
+  controls(ctx);
   Inputs main, other;
   main.upload(ref.x, ref.w, ref.bias);
   Buffer scratch(max_rows * N + 2 * guard), base(max_rows * N + 2 * guard),
       cand(max_rows * N + 2 * guard);
   int failures = 0;
-  for (std::size_t m : {256, 396, 748, 192, 193, 255, 257, 395, 397, 747, 749, 768, 769}) {
+  for (std::size_t m : {256, 396, 748, 192, 193, 255, 257, 395, 397, 747, 749, 768, 769,
+                        64, 65, 128, 280, 288, 320, 440, 560}) {
     const bool target = m == 256 || m == 396 || m == 748;
     auto args = [&](Inputs &data, Buffer &result) -> Addmm::Args {
       return {{data.b.ptr, {N}, bf, dev}, {data.x.ptr, {m, K}, bf, dev},
               {data.w.ptr, {K, N}, bf, dev, {1, K}}, {result.ptr + guard, {m, N}, bf, dev}};
     };
     const auto a = args(main, cand);
-    require(!reg.can_prepare<Addmm>(ctx, a, {}), "default intercepted BF16 QKV");
+    require(bool(reg.can_prepare<Addmm>(ctx, a, {})) == target, "unexpected automatic selection");
+    require(!reg.can_prepare<Addmm>(ctx, a, {}, {fp32}), "pinned FP32 provider changed");
     require(bool(reg.can_prepare<Addmm>(ctx, a, {}, {id})) == target, "wrong QKV domain");
     const Tensor product(scratch.ptr + guard, {m, N}, bf, dev);
     const Gemm::Args g{a.input, a.other, product};
     const Add::Args d{product, a.bias, args(main, base).out};
     Gemm::Attrs attrs;
     attrs.allow_reduced_precision_reduction = true;
-    if (!reg.can_prepare<Gemm>(ctx, g, attrs)) attrs.allow_reduced_precision_reduction = false;
-    auto gemm = reg.prepare<Gemm>(ctx, g, attrs);
-    auto add = reg.prepare<Add>(ctx, d, {});
+    if (!original.can_prepare<Gemm>(ctx, g, attrs)) attrs.allow_reduced_precision_reduction = false;
+    auto gemm = original.prepare<Gemm>(ctx, g, attrs);
+    auto add = original.prepare<Add>(ctx, d, {});
     require(gemm.provider_id() == std::string("pilot.hygon.gemm.0:") + Gemm::hash &&
             add.provider_id() == std::string("pilot.hygon.add.0:") + Add::hash, "wrong fallback");
     std::cout << "ROUTE," << m << ',' << gemm.provider_id() << '+' << add.provider_id()
@@ -147,12 +192,18 @@ void run(const Context &ctx, const Context &second, const Fixture &ref) {
     oracle(base);
     fetch(scratch, right);
     if (!target) {
-      measure(m, baseline, baseline, ctx);
+      const Add::Args sum{product, a.bias, a.out};
+      auto ctrl_gemm = reg.prepare<Gemm>(ctx, g, attrs);
+      auto ctrl_add = reg.prepare<Add>(ctx, sum, {});
+      require(ctrl_gemm.provider_id() == gemm.provider_id() &&
+              ctrl_add.provider_id() == add.provider_id(), "fallback provider changed");
+      measure(m, baseline, [&] { ctrl_gemm.run(ctx, g); ctrl_add.run(ctx, sum); }, ctx);
+      oracle(cand);
       oracle(base);
       main.verify(ref.x, ref.w, ref.bias);
       continue;
     }
-    auto plan = reg.prepare<Addmm>(ctx, a, {}, {id});
+    auto plan = reg.prepare<Addmm>(ctx, a, {});
     require(plan.provider_id() == id && !plan.workspace_size_in_bytes(), "wrong QKV plan");
     for (auto attr : {Addmm::Attrs{0, 1}, Addmm::Attrs{1, 0}, Addmm::Attrs{2, 1},
                       Addmm::Attrs{1, -1}, Addmm::Attrs{1, 1, true}})
@@ -164,7 +215,18 @@ void run(const Context &ctx, const Context &second, const Fixture &ref) {
     changed.input.data() = main.x.ptr;
     changed.other.data() = main.w.ptr + 1;
     require(!plan.run_if_supported(ctx, changed, {}), "misaligned weight");
-    for (auto *p : {main.x.ptr, main.w.ptr + 1, main.b.ptr}) {
+    changed.other.data() = main.w.ptr;
+    changed.out.data() = cand.ptr + guard + 1;
+    require(!plan.run_if_supported(ctx, changed, {}), "misaligned output");
+    changed.out.data() = cand.ptr + guard;
+    changed.bias.data() = reinterpret_cast<char *>(main.b.ptr) + 1;
+    require(!plan.run_if_supported(ctx, changed, {}), "misaligned bias");
+    const Tensor normal(main.w.ptr, {K, N}, bf, dev);
+    const Tensor scalar(main.b.ptr, {1}, bf, dev);
+    require(!reg.can_prepare<Addmm>(ctx, {a.bias, a.input, normal, a.out}, {}) &&
+            !reg.can_prepare<Addmm>(ctx, {scalar, a.input, a.other, a.out}, {}),
+            "unsupported layout intercepted");
+    for (auto *p : {main.x.ptr, main.w.ptr + 8, main.b.ptr}) {
       auto alias = a;
       alias.out.data() = p;
       require(!plan.run_if_supported(ctx, alias, {}), "output alias");
@@ -189,20 +251,21 @@ void run(const Context &ctx, const Context &second, const Fixture &ref) {
         v = Word((state & 0x8000) | ((116 + (state >> 20) % 23) << 7) | ((state >> 8) & 127));
       }
     };
-    fill(x);
-    fill(w);
-    fill(b);
-    for (int trial = 0; trial < 2; ++trial) {
-      if (trial) {
+    for (int trial = 0; trial < 5; ++trial) {
+      if (trial != 1) {
+        fill(x);
+        fill(w);
+        fill(b);
+      } else {
         std::fill(x.begin(), x.end(), 0);
         std::fill(w.begin(), w.end(), 0);
         std::fill(b.begin(), b.end(), rn(-1));
         x[(m - 1) * K] = w[(N - 1) * K] = rn(1);
         x.back() = w.back() = rn(1.f / 16);
-        const Word special[] = {0, 0x8000, 1, 0x8001, 0x7f80, 0xff80, 0x7fc1, 0xffc2, 0x7f7f, 0x0080};
-        for (int i = 0; i < 10; ++i) {
-          x[i * K] = w[i * K] = b[i + 10] = special[i];
-          x[(i + 10) * K] = w[(i + 10) * K] = rn(1);
+        const Word special[] = {0, 0x8000, 1, 0x8001, 0x7f80, 0xff80, 0x7fc1, 0xffc2, 0x7f7f, 0x0080, 0x7f81, 0xff81};
+        for (int i = 0; i < 12; ++i) {
+          x[i * K] = w[i * K] = b[i + 12] = special[i];
+          x[(i + 12) * K] = w[(i + 12) * K] = rn(1);
         }
       }
       other.upload(x, w, b);
@@ -213,10 +276,11 @@ void run(const Context &ctx, const Context &second, const Fixture &ref) {
       add.run(second, {product, rebound.bias, rebound.out});
       sync(second);
       fetch(base, left);
-      auto result = args(other, cand);
+      scratch.put(blank);
+      auto result = args(other, scratch);
       plan.run(second, result);
       sync(second);
-      fetch(cand, right);
+      fetch(scratch, right);
       other.verify(x, w, b);
       std::size_t wrong = 0;
       for (std::size_t i = 0; i < m * N; ++i) {
@@ -225,7 +289,7 @@ void run(const Context &ctx, const Context &second, const Fixture &ref) {
           std::cout << "DIFF," << m << ',' << trial << ',' << i / N << ',' << i % N << ','
                     << left[guard + i] << ',' << right[guard + i] << '\n';
       }
-      if (trial) require(right[guard + m * N - 1] == 0, "tie cancellation");
+      if (trial == 1) require(right[guard + m * N - 1] == 0, "tie cancellation");
       std::cout << "REBIND," << m << ',' << trial << ',' << wrong << std::endl;
       failures += wrong != 0;
     }
@@ -246,7 +310,7 @@ int main() try {
   Context a(Device(Device::Type::kHygon, 0)), b(a.device);
   a.stream = first;
   b.stream = second;
-  run(a, b, Fixture{});
+  run(a, b, Fixture{}, sdk::global_registry());
   check(rt::StreamDestroy(first));
   check(rt::StreamDestroy(second));
   std::cout << "PASS" << std::endl;

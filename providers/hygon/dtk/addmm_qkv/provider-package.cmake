@@ -1,4 +1,4 @@
-# Explicit experiment only. Keep the native package manifest and default intact.
+# Optional domain extension. Only selected when this package is assembled.
 if(NOT InfiniRT_WITH_HYGON)
   message(FATAL_ERROR "QKV Addmm requires the DTK InfiniRT SDK")
 endif()
