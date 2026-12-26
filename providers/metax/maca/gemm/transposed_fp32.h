@@ -10,7 +10,7 @@ namespace infini::ops::metax::transposed_fp32 {
 using Gemm = contracts::Gemm;
 constexpr int heads = 8, tokens = 4096, width = 72;
 constexpr int plane = tokens * width;
-constexpr std::size_t bytes = heads * plane * sizeof(float);
+constexpr std::size_t bytes = heads * plane * sizeof(float) + heads * width * sizeof(int);
 
 inline bool eligible(const Gemm::Args &args, const Gemm::Attrs &attrs, int ordinal) {
   const auto &a = args.a, &b = args.b, &y = args.y;
@@ -31,34 +31,59 @@ inline bool eligible(const Gemm::Args &args, const Gemm::Attrs &attrs, int ordin
          std::strcmp(props.name, "MetaX C500") == 0;
 }
 
-// On this mcBLAS path the last NaN multiplicand wins, with A taking
-// precedence at equal K in the original row-major submission. Swapping
-// operands only changes the payload for a tie. Preserve arithmetic NaNs.
-__device__ float original_nan(float value, const float *a, const float *b) {
-#pragma unroll 1
-  for (int k = tokens - 1; k >= 0; --k) {
-    const float x = a[k * tokens], y = b[k * width];
-    if (isnan(x) && isnan(y)) return __uint_as_float(__float_as_uint(x) | 0x00400000u);
-    if (isnan(x) || isnan(y)) break;
-  }
-  return value;
+// The row-major submission gives A priority when both multiplicands
+// are NaNs at the same K. Only the final NaN in each B column can win.
+// Index those positions once, including -1 for a finite column.
+__global__ void last_nan(const float *b, int *indices) {
+  __shared__ int last[4];
+  const int t = threadIdx.x, lane = t % 4, col = blockIdx.x * 4 + lane, head = blockIdx.y;
+  if (t < 4) last[lane] = -1;
+  __syncthreads();
+  int k = -1;
+#pragma unroll
+  for (int i = t / 4; i < tokens; i += 256)
+    if (isnan(b[head * plane + i * width + col])) k = i;
+  if (k >= 0) atomicMax(&last[lane], k);
+  __syncthreads();
+  if (t < 4) indices[head * width + col] = last[lane];
+}
+
+// One block per row. Scan A only for an actual conflict, and share that
+// scan across all 72 columns. Arithmetic NaNs and unrelated payloads stay
+// untouched. The greatest K, if tied, supplies the quieted A payload.
+__global__ void resolve_ties(const float *a, const int *indices, float *out) {
+  __shared__ int last;
+  const int t = threadIdx.x, row = blockIdx.x, head = blockIdx.y;
+  a += head * tokens * tokens + row;
+  const int k = t < width ? indices[head * width + t] : -1;
+  const bool conflict = k >= 0 && isnan(a[k * tokens]);
+  if (!__syncthreads_or(conflict)) return;
+  if (!t) last = -1;
+  __syncthreads();
+  if (conflict) atomicMax(&last, k);
+  __syncthreads();
+  const int tie = last;
+  __syncthreads();
+  int later = -1;
+#pragma unroll 8
+  for (int i = tie + 1 + t; i < tokens; i += 128)
+    if (isnan(a[i * tokens])) later = i;
+  if (later >= 0) atomicMax(&last, later);
+  __syncthreads();
+  if (k == tie && last == tie)
+    out[head * plane + t * tokens + row] = __uint_as_float(__float_as_uint(a[k * tokens]) | 0x00400000u);
 }
 
 // Each block exchanges 32 tokens by 24 features. The extra column keeps
 // adjacent threads in distinct shared memory banks during the transpose.
-__global__ void store_rows(const float *src, float *dst, const float *a, const float *b) {
+__global__ void store_rows(const float *src, float *dst) {
   __shared__ float tile[24][33];
   const int t = threadIdx.x;
   const int base = blockIdx.z * plane;
   const int row = blockIdx.x * 32, col = blockIdx.y * 24;
 #pragma unroll
-  for (int i = t; i < 32 * 24; i += 192) {
-    const int r = row + i % 32, c = col + i / 32;
-    float value = src[base + c * tokens + r];
-    if (isnan(value))
-      value = original_nan(value, a + blockIdx.z * tokens * tokens + r, b + base + c);
-    tile[i / 32][i % 32] = value;
-  }
+  for (int i = t; i < 32 * 24; i += 192)
+    tile[i / 32][i % 32] = src[base + (col + i / 32) * tokens + row + i % 32];
   __syncthreads();
 #pragma unroll
   for (int i = t; i < 32 * 24; i += 192)
@@ -92,13 +117,24 @@ inline bool submit(mcblasHandle_t handle, const Context &ctx, const Gemm::Args &
       args.b.data(), MACA_R_32F, width, plane, &zero,
       temp, MACA_R_32F, tokens, plane, heads, MCBLAS_COMPUTE_32F, MCBLAS_GEMM_DEFAULT),
       "submitting transposed FP32 GEMM");
+  const auto stream = static_cast<mcStream_t>(ctx.stream);
+  const auto check_launch = [stream] {
+    const auto status = mcGetLastError();
+    if (status != mcSuccess) {
+      mcStreamSynchronize(stream);
+      throw std::runtime_error(std::string("MetaX FP32 GEMM launch failed: ") + mcGetErrorString(status));
+    }
+  };
+  auto *indices = reinterpret_cast<int *>(temp + heads * plane);
+  last_nan<<<dim3(width / 4, heads), 1024, 0, stream>>>(static_cast<const float *>(args.b.data()), indices);
+  check_launch();
+  resolve_ties<<<dim3(tokens, heads), 128, 0, stream>>>(
+      static_cast<const float *>(args.a.data()), indices, temp);
+  check_launch();
   const dim3 grid(tokens / 32, width / 24, heads);
   auto *y = static_cast<float *>(const_cast<void *>(args.y.data()));
-  store_rows<<<grid, 192, 0, static_cast<mcStream_t>(ctx.stream)>>>(
-      temp, y, static_cast<const float *>(args.a.data()), static_cast<const float *>(args.b.data()));
-  const auto status = mcGetLastError();
-  if (status != mcSuccess)
-    throw std::runtime_error(std::string("MetaX FP32 GEMM store failed: ") + mcGetErrorString(status));
+  store_rows<<<grid, 192, 0, stream>>>(temp, y);
+  check_launch();
   return true;
 }
 } // namespace infini::ops::metax::transposed_fp32

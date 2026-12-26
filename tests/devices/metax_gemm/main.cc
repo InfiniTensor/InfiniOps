@@ -223,7 +223,7 @@ void check_transposed_fp32(const sdk::Registry &registry, Context ctx) {
       for (std::size_t k = 0; k < w; ++k)
         grad[(i * n + j) * w + k] = float((i * n + j) * w + k + 1) * 0x1p-18f;
     }
-  Buffer a(prob), b(grad), y(expected), scratch(std::vector<float>(count + 1));
+  Buffer a(prob), b(grad), y(expected), scratch(std::vector<float>(count + h * w + 1));
   const auto ptr = [](Buffer &v) { return static_cast<float *>(v.storage.get()); };
   const auto d = ctx.device;
   const Tensor left(ptr(a), {h, n, n}, dtype, d, {n * n, 1, n});
@@ -242,7 +242,7 @@ void check_transposed_fp32(const sdk::Registry &registry, Context ctx) {
     require(plan.provider_id() == blas.provider_id, "unexpected dV provider");
     const auto bytes = plan.workspace_size_in_bytes();
     if (bytes) {
-      require(bytes == count * sizeof(float), "unexpected dV workspace");
+      require(bytes == (count + h * w) * sizeof(float), "unexpected dV workspace");
       ctx.workspace = ptr(scratch);
       ctx.workspace_size_in_bytes = bytes - 1;
       require(!plan.run_if_supported(ctx, args(0), attrs), "short dV workspace");
@@ -275,6 +275,35 @@ void check_transposed_fp32(const sdk::Registry &registry, Context ctx) {
     std::cout << "PASS FP32 dV trans_a=" << attr << " workspace=" << bytes << std::endl;
   }
   require(a.matches(prob) && b.matches(grad), "modified dV inputs");
+
+  // A and B supply different NaN payloads at the same reduction index.
+  // A later NaN breaks the tie in the second row or the last feature.
+  if (!ctx.workspace_size_in_bytes) return;
+  const auto nan = [](std::uint32_t bits) {
+    float x;
+    std::memcpy(&x, &bits, sizeof(x));
+    return x;
+  };
+  prob[7 * n] = prob[7 * n + 1] = nan(0x7fc00123u);
+  prob[19 * n + 1] = nan(0x7fc00456u);
+  grad[7 * w] = grad[7 * w + w - 1] = nan(0xffc00789u);
+  grad[23 * w + w - 1] = nan(0xffc00abcu);
+  check(mcMemcpy(ptr(a), prob.data(), 20 * n * sizeof(float), mcMemcpyHostToDevice));
+  check(mcMemcpy(ptr(b), grad.data(), 24 * w * sizeof(float), mcMemcpyHostToDevice));
+  Gemm::Attrs attrs;
+  attrs.full_fp32 = true;
+  const Gemm::Args args{left, Tensor(ptr(b), {h, n, w}, dtype, d),
+                        Tensor(ptr(y), {h, n, w}, dtype, d)};
+  auto plan = registry.prepare<Gemm>(ctx, args, attrs);
+  ctx.workspace = ptr(scratch) + 1; // original row-major mcBLAS path
+  plan.run(ctx, args);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  const auto reference = y.read();
+  check(mcMemset(ptr(y), 0, count * sizeof(float)));
+  ctx.workspace = ptr(scratch);
+  plan.run(ctx, args);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  require(y.matches(reference), "dV NaN payload mismatch");
 }
 
 void check_failures(const sdk::Registry &registry, const Context &ctx) {
