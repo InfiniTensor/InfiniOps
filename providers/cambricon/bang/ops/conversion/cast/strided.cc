@@ -1,8 +1,9 @@
-#include "../../numeric.h"
+#include "pitched.h"
 
 struct BangCast {
   BangArray input, out;
   int count;
+  bool pitched;
 };
 void launch_bang_cast_strided(BangCast, cnrtQueue_t);
 
@@ -15,7 +16,13 @@ __mlu_global__ void compute(BangCast a) {
 } // namespace
 void launch_bang_cast_strided(BangCast a, cnrtQueue_t queue) {
   const cnrtDim3_t grid = {4, 8, 1};
-  compute<<<grid, cnrtFuncTypeUnion1, queue>>>(a);
+  if (a.pitched) {
+    expand_rows<<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const unsigned short *>(a.input.data),
+        static_cast<unsigned short *>(a.out.data), a.out.shape[0], a.out.shape[1], a.out.stride[0]);
+  } else {
+    compute<<<grid, cnrtFuncTypeUnion1, queue>>>(a);
+  }
   check_bang_launch();
 }
 #else
@@ -28,8 +35,12 @@ struct Native final : Numeric<contracts::Cast> {
   }
   void execute(const Context &ctx, const Args &a, const Attrs &) override {
     if (!a.out.numel()) return;
-    launch_bang_cast_strided({array_of(a.input), array_of(a.out), int(a.out.numel())},
-        static_cast<cnrtQueue_t>(ctx.stream));
+    // Pitched outputs reach this domain only after the dense primary misses.
+    // Re-evaluate the fast path on every binding; keep scalar coverage for
+    // short rows, unusual addresses and devices outside the measured ISA.
+    const bool pitched = a.out.numel() >= 2048 && pitched_widen(ctx, a);
+    launch_bang_cast_strided({array_of(a.input), array_of(a.out), int(a.out.numel()), pitched},
+                             static_cast<cnrtQueue_t>(ctx.stream));
   }
 };
 } // namespace
