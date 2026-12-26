@@ -36,6 +36,12 @@ bool EnvFlag(const char* name) {
          EqualsIgnoreCase(flag, "TRUE");
 }
 
+// The caller supplies this label; no device or driver is queried.
+std::string HardwareIdentity() {
+  const char* value = std::getenv("INFINI_OPS_HARDWARE_ID");
+  return value ? value : "";
+}
+
 int EnvInt(const char* name, int fallback) {
   const char* value = std::getenv(name);
   if (!value || !*value) return fallback;
@@ -160,6 +166,18 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
     return;
   }
 
+  const auto current = HardwareIdentity();
+  const Json* hardware = FindMember(root, "hardware");
+  if (!current.empty() && hardware && hardware->is_string()) {
+    const auto& stored = hardware->get_ref<const std::string&>();
+    if (!stored.empty() && stored != current) {
+      std::cerr << "[TuningManager] Warning: ignoring tuning cache with a "
+                   "different hardware ID."
+                << std::endl;
+      return;
+    }
+  }
+
   for (const auto& entry : *entries) {
     const Json* operator_name = FindMember(entry, "operator");
     const Json* device_name = FindMember(entry, "device");
@@ -229,6 +247,8 @@ void TuningManager::FlushToDiskLocked() const {
   }
 
   Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
+  const auto hardware = HardwareIdentity();
+  if (!hardware.empty()) root["hardware"] = hardware;
   out << root.dump(2) << '\n';
 }
 
