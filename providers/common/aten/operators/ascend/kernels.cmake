@@ -1,5 +1,11 @@
 # Optional Ascend C kernels. Use the same host C++ include paths as libinfiniops.
 set(INFINIOPS_ATEN_ASCENDC_ARCH "" CACHE STRING "Optional Ascend C architecture, e.g. dav-c220")
+# The optional row reduction changes FP32 summation order. Even when
+# compiled, it is published separately from the regular ATen provider.
+option(INFINIOPS_ATEN_ASCENDC_RMS_BACKWARD "Build the explicit 910B2C RMSNorm backward variant" OFF)
+if(INFINIOPS_ATEN_ASCENDC_RMS_BACKWARD AND NOT INFINIOPS_ATEN_ASCENDC_ARCH STREQUAL "dav-c220")
+  message(FATAL_ERROR "Ascend RMSNorm backward requires dav-c220")
+endif()
 if(NOT INFINIOPS_ATEN_ASCENDC_ARCH)
   return()
 endif()
@@ -22,6 +28,12 @@ foreach(_dir IN LISTS CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES)
   endif()
 endforeach()
 file(GLOB _ascend_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/*.cpp")
+if(INFINIOPS_ATEN_ASCENDC_RMS_BACKWARD)
+  set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/../norms.cc" APPEND PROPERTY
+               COMPILE_DEFINITIONS INFINIOPS_ATEN_ASCENDC_RMS_BACKWARD)
+else()
+  list(REMOVE_ITEM _ascend_sources "${CMAKE_CURRENT_LIST_DIR}/rms_backward.cpp")
+endif()
 # CANN emits a global g_tilingKey in each host stub. Compile the kernels
 # together so the shared library contains exactly one definition.
 set(_ascend_unit "${CMAKE_CURRENT_BINARY_DIR}/operator-ascendc.cpp")
