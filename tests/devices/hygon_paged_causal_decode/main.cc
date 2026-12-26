@@ -90,6 +90,35 @@ struct Request {
     out.check();
   }
 };
+// DTK evaluates the maximum on rounded scores and the weight exponent
+// with a fused scale/subtract. Both scores round to 37748744, while the
+// residuals are -2 and +1. Storing rounded scores alone would return 0.5.
+void check_score_rounding(const Context &ctx) {
+  Request r;
+  r.reset(2, 0);
+  for (int h = 0; h < 16; ++h) {
+    r.q[h * 128] = BF::FromFloat(1);
+    r.q[h * 128 + 1] = BF::FromFloat(1);
+  }
+  for (int j = 0; j < 2; ++j) {
+    for (int h = 0; h < 8; ++h) {
+      const int base = j * 1024 + h * 128;
+      r.k[base] = BF::FromFloat(25165824);
+      r.k[base + 1] = BF::FromFloat(j ? 6 : 4);
+      r.k[base + 127] = BF::FromFloat(0);
+      for (int c = 0; c < 128; ++c) r.v[base + c] = BF::FromFloat(float(j));
+    }
+  }
+  r.q.upload();
+  r.k.upload();
+  r.v.upload();
+  const auto expected = BF::FromFloat(float(1. / (1. + std::exp(-3.))));
+  for (int i = 0; i < 2048; ++i) r.out[i] = expected;
+  auto plan = sdk::global_registry().prepare<Decode>(ctx, r.bind(ctx), {128, 1.5});
+  plan.run(ctx, r.bind(ctx));
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  r.check();
+}
 } // namespace
 
 int main() {
@@ -100,6 +129,7 @@ int main() {
   Stream first, second;
   Context ctx(Device(Device::Type::kHygon, 0));
   ctx.stream = first.handle;
+  check_score_rounding(ctx);
   Request a, b;
   auto plan = sdk::global_registry().prepare<Decode>(ctx, a.bind(ctx), {128, 1.});
   require(plan.provider_id() == "hygon_dtk.hygon.attention.paged_causal_decode.native", "provider");
