@@ -41,6 +41,24 @@
   ],
   "shared_cases": [
     {
+      "name": "independent_phase_pitches",
+      "attributes": {"eps": 3.0, "mode": 1, "rotary_dim": 2},
+      "dqo": {"shape": [2, 1, 2], "dtype": "bfloat16", "values": [1, 1, 1, 1]},
+      "dko": {"shape": [2, 1, 2], "dtype": "bfloat16", "values": [1, 1, 1, 1]},
+      "q": {"shape": [2, 1, 2], "dtype": "bfloat16", "values": [1, 1, 1, 1]},
+      "k": {"shape": [2, 1, 2], "dtype": "bfloat16", "values": [-1, -1, -1, -1]},
+      "wq": {"shape": [2], "dtype": "bfloat16", "values": [1, 1]},
+      "wk": {"shape": [2], "dtype": "bfloat16", "values": [1, 1]},
+      "cos": {"shape": [2, 2], "dtype": "bfloat16", "values": [1, 1, 42, 0, 0], "strides": [3, 1]},
+      "sin": {"shape": [2, 2], "dtype": "bfloat16", "values": [0, 0, 42, 42, 1, 1], "strides": [4, 1]},
+      "rq": {"shape": [2, 1], "dtype": "float32", "values": [0.5, 0.5]},
+      "rk": {"shape": [2, 1], "dtype": "float32", "values": [0.5, 0.5]},
+      "dq": {"shape": [2, 1, 2], "dtype": "bfloat16", "values": [-9, -9, -9, -9], "expected": [0.75, 0.75, 1, -1]},
+      "dk": {"shape": [2, 1, 2], "dtype": "bfloat16", "values": [-9, -9, -9, -9], "expected": [0.75, 0.75, 1, -1]},
+      "dwq": {"shape": [2], "dtype": "bfloat16", "values": [-9, -9], "expected": [1, 0]},
+      "dwk": {"shape": [2], "dtype": "bfloat16", "values": [-9, -9], "expected": [-1, 0]}
+    },
+    {
       "name": "reject_rotary_width_exceeds_head",
       "attributes": {"eps": 1e-06, "mode": 0, "rotary_dim": 6},
       "dqo": {"shape": [1, 2, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0]},

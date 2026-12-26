@@ -262,6 +262,78 @@ void test_workspace(int mask) {
             << " mask=" << mask << " workspace=" << bytes << " rebound PASS\n";
 }
 
+// Keep the host oracle dense. Poison the padding in the device views so
+// neither a flattened token index nor using the other table's pitch can pass.
+struct Phase {
+  Storage<Word> data;
+  size_t rows, width;
+  ptrdiff_t pitch;
+
+  Phase(Storage<Word> &source, size_t t, size_t r, ptrdiff_t stride)
+      : data((t - 1) * stride + r, source.offset - 8),
+        rows(t), width(r), pitch(stride) {
+    if (!pitch) {
+      for (size_t i = r; i < t * r; ++i) source[i] = source[i % r];
+      source.upload();
+    }
+    for (size_t i = 0; i < t; ++i)
+      for (size_t j = 0; j < r; ++j)
+        data[i * pitch + j] = source[i * r + j];
+    data.upload();
+  }
+  Tensor view() { return Tensor(data.data(), {rows, width}, bf, device, {pitch, 1}); }
+};
+
+void test_phases(int dim, int rotary, ptrdiff_t cs, ptrdiff_t ss, int mode) {
+  Case a(5, dim, rotary, 0, false), b(5, dim, rotary, 1, false);
+  Phase c(a.c, a.t, rotary, cs), s(a.s, a.t, rotary, ss);
+  Phase c2(b.c, b.t, rotary, cs), s2(b.s, b.t, rotary, ss);
+  Stream first, second;
+  checked(cudaStreamSynchronize(nullptr));
+  Context ctx(device);
+  ctx.stream = first.handle;
+  const auto &reg = sdk::global_registry();
+  auto forward = [](Case &item, Tensor cosine, Tensor sine) {
+    auto a = item.forward();
+    return F::Args{a.q, a.k, a.wq, a.wk, cosine, sine, a.qo, a.ko, a.rq, a.rk};
+  };
+  auto backward = [](Case &item, Tensor cosine, Tensor sine) {
+    auto g = item.backward(3);
+    return B::Args{g.dqo, g.dko, g.q, g.k, g.wq, g.wk, cosine, sine,
+                   g.rq, g.rk, g.dq, g.dk, g.dwq, g.dwk};
+  };
+  F::Attrs fa{eps, mode, rotary};
+  B::Attrs ba{eps, mode, rotary};
+  auto fwd = reg.prepare<F>(ctx, forward(a, c.view(), s.view()), fa);
+  auto bwd = reg.prepare<B>(ctx, backward(a, c.view(), s.view()), ba);
+  require(fwd.provider_id() == "nvidia.cuda.qk_rms_rope" &&
+          bwd.provider_id() == "nvidia.cuda.qk_rms_rope_backward", "pitched pair");
+  const Tensor columns(a.c.data(), {a.t, a.width}, bf, device, {1, ptrdiff_t(a.t)});
+  auto bad = forward(a, columns, s.view());
+  auto bad_grad = backward(a, c.view(), columns);
+  require(!reg.can_prepare<F>(ctx, bad, fa) && !reg.can_prepare<B>(ctx, bad_grad, ba),
+          "nonunit phase columns");
+  require(!fwd.run_if_supported(ctx, a.forward(), fa) &&
+          !bwd.run_if_supported(ctx, a.backward(3), ba), "changed phase pitches");
+  for (Case *item : {&a, &b}) {
+    auto &cos = item == &a ? c : c2;
+    auto &sin = item == &a ? s : s2;
+    auto stream = item == &a ? first.handle : second.handle;
+    ctx.stream = stream;
+    auto x = forward(*item, cos.view(), sin.view());
+    auto g = backward(*item, cos.view(), sin.view());
+    Graph graph;
+    capture_kernel_graph(graph, stream, 3, [&] { fwd.run(ctx, x); bwd.run(ctx, g); });
+    checked(cudaGraphLaunch(graph.executable, stream));
+    checked(cudaStreamSynchronize(stream));
+    cos.data.verify("pitched cosine");
+    sin.data.verify("pitched sine");
+    item->q.verify(item->c, item->s, rotary, mode, true);
+    item->k.verify(item->c, item->s, rotary, mode, true);
+  }
+  std::cout << "phase pitches " << cs << "/" << ss << " mode=" << mode << " PASS\n";
+}
+
 void test(size_t dim, int rotary, int mode, int mask, bool special) {
   Case a(5, dim, rotary, 0, special), rebound(5, dim, rotary, 1, special);
   Stream first, second;
@@ -320,6 +392,10 @@ int main() {
             !reg.can_prepare<B>(ctx, empty.backward(3), {eps, 1, 64}), "empty sequence");
     for (int mask : {1, 2, 3}) test_workspace(mask);
     for (int mode : {0, 1}) {
+      test_phases(256, 256, 512, 512, mode);
+      test_phases(256, 64, 67, 129, mode);
+      test_phases(131, 66, 70, 66, mode);
+      test_phases(4, 2, 0, 5, mode);
       for (int mask : {0, 1, 2, 3}) {
         test(256, 64, mode, mask, false);
         test(256, 0, mode, mask, false);
