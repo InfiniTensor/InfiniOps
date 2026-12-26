@@ -1,0 +1,18 @@
+{
+  "contract": "infini.safe_softmax@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
+  "cases": [
+    {"name": "uniform_and_masked", "attributes": {"dim": -1},
+     "input": {"shape": [3, 2], "values": [3, 3, "-inf", "-inf", "-inf", -5]},
+     "out": {"shape": [3, 2], "values": [-1, -1, -1, -1, -1, -1], "expected": [0.5, 0.5, 0, 0, 0, 1]}},
+    {"name": "empty", "attributes": {},
+     "input": {"shape": [0], "values": [1]},
+     "out": {"shape": [0], "values": [7], "expected": [7]}},
+    {"name": "invalid_dimension", "attributes": {"dim": 1}, "expect_reject": "contract",
+     "input": {"shape": [1], "values": [0]},
+     "out": {"shape": [1], "values": [7], "expected": [7]}},
+    {"name": "reject_alias", "attributes": {}, "expect_reject": "contract", "views": {"out": "input"},
+     "input": {"shape": [2], "values": [2, 3]},
+     "out": {"shape": [2], "values": [2, 3], "expected": [2, 3]}}
+  ]
+}

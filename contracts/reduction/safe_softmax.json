@@ -1,0 +1,11 @@
+{
+  "id": "infini.safe_softmax",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["input", {"write": "out"}],
+  "attributes": [{"name": "dim", "type": "int64_t", "default": -1}],
+  "rule": {"file": "reduction_axis_v1", "function": "softmax"},
+  "dtypes": ["float32"],
+  "semantics": "Apply stable FP32 softmax across dim, counting negative dimensions from the end. Write positive zero at every position of a slice consisting entirely of negative infinity. A slice containing NaN or positive infinity yields NaN throughout. Otherwise negative infinity contributes zero probability.",
+  "limits": "Input and output have the same shape, disjoint storage and nonnegative strides. A valid dimension is required even for empty tensors. Empty output performs no writes. Providers qualify their supported shapes, dimensions and layouts separately."
+}
