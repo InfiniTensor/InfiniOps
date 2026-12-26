@@ -253,7 +253,15 @@ void submit(cnrtQueue_t queue, cnrtDim3_t grid, GateLayout layout, const void *g
             const void *up, const void *dy, void *out, void *dup) {
 #ifdef INFINIOPS_CAMBRICON_GATE_BATCH_ROWS
   const int cores = grid.x * grid.y;
-  if (layout.width <= row_capacity / 2 && layout.rows >= 2 * cores &&
+  // The two directions share no saved buffer or plan state.
+#if defined(INFINIOPS_CAMBRICON_GATE_FORWARD_ONLY)
+  constexpr bool batch_direction = !backward;
+#elif defined(INFINIOPS_CAMBRICON_GATE_BACKWARD_ONLY)
+  constexpr bool batch_direction = backward;
+#else
+  constexpr bool batch_direction = true;
+#endif
+  if (batch_direction && layout.width <= row_capacity / 2 && layout.rows >= 2 * cores &&
       batchable(layout.gate, layout.width) && batchable(layout.up, layout.width) &&
       batchable(layout.out, layout.width) &&
       (!backward || (batchable(layout.dy, layout.width) && batchable(layout.dup, layout.width)))) {
