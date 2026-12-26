@@ -113,8 +113,13 @@ struct Native final : ListKernel<contracts::ForeachAddcmulScalar> {
     // Aliases can change on every run. Validate the full list before launching.
     const float alpha = float(v.alpha);
     bool square = alpha != 1.f && (a.self.size() > 1 || a.self.front().numel() > 256);
-    for (std::size_t i = 0; square && i < a.self.size(); ++i)
-      if (a.self[i].numel() && a.other[i].data() != a.third[i].data()) square = false;
+    bool live = false;
+    for (std::size_t i = 0; square && i < a.self.size(); ++i) {
+      if (!a.self[i].numel()) continue;
+      live = true;
+      square = a.other[i].data() == a.third[i].data();
+    }
+    if (square && !live) return;
     // Other devices and failed capability queries retain the original kernel.
     cnrtDeviceProp_t prop{};
     if (!square || cnrtGetDeviceProperties(&prop, ctx.device.index()) != cnrtSuccess ||
