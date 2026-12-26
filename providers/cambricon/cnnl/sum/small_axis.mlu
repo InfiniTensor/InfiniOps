@@ -5,6 +5,57 @@
 
 namespace infini::ops::cambricon {
 namespace {
+// Four repeated heads in the backward pass. Each task owns one eighth of
+// one output head. K is stored as [128,T], V as [T,128]. Reduce K before
+// transposing it so that only one plane passes through the transpose.
+template <class T, bool Key>
+__mlu_global__ void sum_attention(const T *x, T *y, int tokens) {
+  if (__is_mpu()) return;
+  static_assert(Key || std::is_same_v<T, float>);
+  // K uses four 32-channel strips by two token ranges; V uses eight ranges.
+  constexpr int width = 128, channels = 32;
+  static_assert(SmallAxis::max_attention_tokens % 64 == 0);
+  constexpr int capacity = width * SmallAxis::max_attention_tokens / 8;
+  __nram__ float values[4 * capacity];
+  __nram__ T raw[sizeof(T) == 2 ? 4 * capacity : 1];
+  const int head = taskId / 8, part = taskId % 8;
+  const int plane = tokens * width;
+  constexpr int ranges = Key ? 2 : 8;
+  const int range = part % ranges;
+  const int begin = tokens * range / ranges;
+  const int rows = tokens * (range + 1) / ranges - begin;
+  const int col = part / 2 * channels;
+  const int pitch = (rows + 31) / 32 * 32;
+  const int n = Key ? channels * pitch : rows * width;
+  const T *src = x + head * 4 * plane + (Key ? col * tokens + begin : begin * width);
+  T *packed = raw;
+  if constexpr (sizeof(T) == 4) packed = values;
+  if constexpr (Key) {
+    // Do not read beyond a physical row or transpose undefined padding.
+    if (rows != pitch) __bang_write_value(packed, 4 * n, T(0));
+    for (int j = 0; j < 4; ++j)
+      __memcpy(packed + j * n, src + j * plane, rows * sizeof(T), GDRAM2NRAM,
+               pitch * sizeof(T), tokens * sizeof(T), channels - 1);
+  } else {
+    __memcpy(packed, src, n * sizeof(T), GDRAM2NRAM, n * sizeof(T), plane * sizeof(T), 3);
+  }
+  if constexpr (sizeof(T) == 2) __bang_bfloat162float(values, packed, 4 * n);
+  // Preserve CNNL's (a+c)+(b+d) in FP32, including signed zero.
+  __bang_add(values, values, values + 2 * n, 2 * n);
+  __bang_add(values, values, values + n, n);
+  if constexpr (Key) {
+    __bang_transpose(values + n, values, channels, pitch);
+    if constexpr (sizeof(T) == 2)
+      __bang_float2bfloat16_rn(packed, values + n, n);
+    else
+      packed = values + n;
+    __memcpy(y + head * plane + begin * width + col, packed, channels * sizeof(T), NRAM2GDRAM,
+             width * sizeof(T), channels * sizeof(T), rows - 1);
+  } else {
+    __memcpy(y + head * plane + begin * width, values, n * sizeof(float), NRAM2GDRAM);
+  }
+}
+
 // Each of four heads has eight tasks. Gather the matching columns of
 // each repeat into adjacent vectors, including an uneven final partition.
 template <int Repeats>
@@ -122,6 +173,16 @@ template <class T>
 void launch(cnrtQueue_t stream, const T *src, T *dst, SmallAxis axis) {
   // Exactly 32 tasks: 4 planes x 8 parts, 2 x 16, or 32 groups of triples.
   const cnrtDim3_t grid{4, 8, 1};
+  if (axis.transposed) {
+    sum_attention<T, true><<<grid, cnrtFuncTypeUnion1, stream>>>(src, dst, axis.inner / 128);
+    return;
+  }
+  if constexpr (std::is_same_v<T, float>) {
+    if (axis.width == 4 && axis.outer == 4) {
+      sum_attention<float, false><<<grid, cnrtFuncTypeUnion1, stream>>>(src, dst, axis.inner / 128);
+      return;
+    }
+  }
   if constexpr (std::is_same_v<T, bfloat16_t>) {
     if (axis.width == 3 && axis.outer > SmallAxis::max_rows) {
       sum_long_triples<<<grid, cnrtFuncTypeUnion1, stream>>>(src, dst, axis.outer);
