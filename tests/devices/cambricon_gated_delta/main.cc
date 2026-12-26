@@ -1,6 +1,8 @@
 #include "device.h"
 #include <infini/ops/contracts/gated_delta_rule.h>
+#include <infini/ops/contracts/gated_delta_rule_backward.h>
 
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -29,6 +31,8 @@ void verify(Context ctx, Queue &other, std::size_t length, std::size_t heads) {
             Tensor(static_cast<BF *>(out.data) + offset, vs, bf, ctx.device)};
   };
   auto &registry = sdk::global_registry();
+  require(!registry.can_prepare<Op>(ctx, bind(1), {}, Policy{"cambricon.bang.gated_delta_rule.pairwise_k128"}),
+          "K128 variant accepted K64");
   auto plan = registry.prepare<Op>(ctx, bind(1), {});
   require(plan.provider_id() == std::string("cambricon.bang.gated_delta_rule:") + Op::hash,
           "unexpected gated delta provider");
@@ -92,6 +96,82 @@ void verify(Context ctx, Queue &other, std::size_t length, std::size_t heads) {
             "modified input");
   }
 }
+
+// 64 entries of 1/8 give a unit key. With beta=1 the first token
+// writes K V^T and subsequent residuals vanish. Only the last output
+// receives a gradient. Its state adjoint along K cancels in one step.
+void verify_pairwise(Context ctx, std::size_t length) {
+  using Backward = contracts::GatedDeltaRuleBackward;
+  constexpr std::size_t keys = 128, values = 32;
+  const auto bf = DataType::kBFloat16, fp = DataType::kFloat32;
+  Buffer q(length * keys * sizeof(BF)), k(q.bytes), v(length * values * sizeof(BF));
+  Buffer g(length * sizeof(float)), beta(g.bytes), out(v.bytes), grad(v.bytes);
+  Buffer dq(q.bytes), dk(k.bytes), dv(v.bytes), dg(g.bytes), db(g.bytes);
+  std::vector<BF> x(length * keys, BF::FromFloat(0)), y(length * values, BF::FromFloat(1));
+  std::vector<BF> dy(y.size(), BF::FromFloat(0));
+  std::vector<float> zeros(length, 0), ones(length, 1);
+  for (std::size_t i = 1; i < x.size(); i += 2) x[i] = BF::FromFloat(.125f);
+  dy[(length - 1) * values] = BF::FromFloat(1);
+  q.put(x); k.put(x); v.put(y); grad.put(dy); g.put(zeros); beta.put(ones);
+  const auto data = [&](Buffer &b, std::size_t dim) {
+    return Tensor(b.data, {1, length, 1, dim}, bf, ctx.device);
+  };
+  const auto gate = [&](Buffer &b) { return Tensor(b.data, {1, length, 1}, fp, ctx.device); };
+  const Op::Args f{data(q, keys), data(k, keys), data(v, values), gate(g), gate(beta), data(out, values)};
+  const Backward::Args b{f.q, f.k, f.v, f.g, f.beta, data(grad, values), data(dq, keys),
+                         data(dk, keys), data(dv, values), gate(dg), gate(db)};
+  const Policy fw{"cambricon.bang.gated_delta_rule.pairwise_k128"};
+  const Policy bw{"cambricon.bang.gated_delta_rule_backward.pairwise_k128"};
+  auto &registry = sdk::global_registry();
+  auto forward = registry.prepare<Op>(ctx, f, {}, fw);
+  auto backward = registry.prepare<Backward>(ctx, b, {}, bw);
+  require(forward.provider_id() == fw.provider_id && backward.provider_id() == bw.provider_id,
+          "expected explicit K128 projections");
+  Buffer workspace(backward.workspace_size_in_bytes());
+  ctx.workspace = workspace.data;
+  ctx.workspace_size_in_bytes = workspace.bytes;
+  forward.call(ctx, f);
+  backward.call(ctx, b);
+  check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+  const float scale = 1.f / std::sqrt(float(keys));
+  const auto rounded = [](float z) { return BF::FromFloat(z).ToFloat(); };
+  for (auto z : out.get<BF>()) require(z.ToFloat() == rounded(scale), "pairwise output");
+  const auto a = dq.get<BF>(), c = dk.get<BF>(), d = dv.get<BF>();
+  for (std::size_t i = 0; i < x.size(); ++i) {
+    const float expected = i / keys + 1 == length ? rounded(x[i].ToFloat() * scale) : 0.f;
+    require(a[i].ToFloat() == expected, "pairwise dq");
+    require(c[i].ToFloat() == (length == 1 ? expected : -expected), "pairwise dk");
+  }
+  for (std::size_t i = 0; i < d.size(); ++i)
+    require(d[i].ToFloat() == rounded(dy[i].ToFloat() * scale), "pairwise dv");
+  require(dg.get<float>() == zeros, "pairwise dg");
+  if (length == 1) zeros[0] = scale;
+  require(db.get<float>() == zeros, "pairwise dbeta");
+
+  // Write the state once, then test decay on both sides of the small-gate
+  // boundary and a hard reset. The independent reference is exp(sum(g)).
+  if (length == 65) {
+    std::vector<float> gates(length, -0.0005f), update(length, 0);
+    gates[0] = 0;
+    gates[1] = -0.125f;
+    gates[2] = std::nextafter(-0.125f, -1.f);
+    gates[3] = std::nextafter(-0.125f, 0.f);
+    gates[60] = -std::numeric_limits<float>::infinity();
+    update[0] = 1;
+    g.put(gates);
+    beta.put(update);
+    forward.call(ctx, f);
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    const auto decayed = out.get<BF>();
+    double log_weight = 0;
+    for (std::size_t t = 0; t < length; ++t) {
+      log_weight += gates[t];
+      const float expected = rounded(float(std::exp(log_weight) / std::sqrt(double(keys))));
+      for (std::size_t j = 0; j < values; ++j)
+        require(decayed[t * values + j].ToFloat() == expected, "pairwise decay or reset");
+    }
+  }
+}
 } // namespace
 
 int main() try {
@@ -102,7 +182,8 @@ int main() try {
   ctx.stream = first.value;
   for (auto heads : {1, 13, 48})
     for (auto n : {1, 2, 15, 16, 17, 18, 31, 32, 33, 65}) verify(ctx, other, n, heads);
-  std::cout << "Cambricon gated delta forward passed\n";
+  for (auto n : {1, 17, 65}) verify_pairwise(ctx, n);
+  std::cout << "Cambricon gated delta forward and pairwise backward passed\n";
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';

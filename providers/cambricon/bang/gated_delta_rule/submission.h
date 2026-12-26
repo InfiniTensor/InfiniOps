@@ -9,7 +9,7 @@ inline constexpr int window_cap = 16;
 }
 
 extern "C" cnrtRet_t gdr_forward_launch(const void *,const void *,const void *,const float *,const float *,void *,
-                                        int,int,int,int,int,float,int,cnrtQueue_t);
+                                        int,int,int,int,int,float,int,cnrtQueue_t,bool);
 extern "C" cnrtRet_t gdr_backward_launch(const void *,const void *,const void *,const float *,const float *,const void *,
                                          void *,void *,void *,float *,float *,float *,float *,
-                                         int,int,int,int,int,int,float,int,cnrtQueue_t);
+                                         int,int,int,int,int,int,float,int,cnrtQueue_t,bool);
