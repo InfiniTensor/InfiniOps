@@ -37,6 +37,14 @@ void launch_out(const Context &ctx, const Contract::Args &args, unsigned grid) {
   auto in = static_cast<const In *>(args.input.data());
   auto out = const_cast<void *>(args.out.data());
   auto n = args.out.numel();
+  // Limit the scalar grid only for shifted dense FP32/BF16 pairs.
+  const auto from = args.input.dtype(), to = args.out.dtype();
+  if (((from == DataType::kBFloat16 && to == DataType::kFloat32) ||
+       (from == DataType::kFloat32 && to == DataType::kBFloat16)) &&
+      n >= (1u << 21) && n <= (1u << 25) &&
+      (reinterpret_cast<std::uintptr_t>(in) % (4 * sizeof(In)) ||
+       reinterpret_cast<std::uintptr_t>(out) % (4 * args.out.element_size())))
+    grid = unsigned(1 + (n - 1) / (256 * 8));
   if (args.out.dtype() == DataType::kFloat32) kernel<<<grid,256,0,stream>>>(in, static_cast<float *>(out), n);
   else if (args.out.dtype() == DataType::kFloat16) kernel<<<grid,256,0,stream>>>(in, static_cast<__half *>(out), n);
   else kernel<<<grid,256,0,stream>>>(in, static_cast<__maca_bfloat16 *>(out), n);

@@ -43,7 +43,14 @@ struct Array {
 template<class X, class Y>
 void dense(const sdk::Registry &registry, const Context &first, const Context &second,
            DataType from, DataType to, const std::vector<X> &input, const std::vector<Y> &golden) {
-  for (std::size_t n : {1, 3, 255, 4095, 4096, 4097, 8194, 65539, 1048576}) {
+  std::vector<std::size_t> sizes{1, 3, 255, 4095, 4096, 4097, 8194, 65539, 1048576};
+  if ((from == bf && to == fp) || (from == fp && to == bf)) {
+    // Rebind on either side of the scalar grid threshold, including a
+    // partially occupied last block and an incomplete final iteration.
+    constexpr std::size_t start = 1u << 21;
+    sizes.insert(sizes.end(), {start - 1, start, start + 1, start + 2047});
+  }
+  for (std::size_t n : sizes) {
     std::vector<X> values(n + 1);
     for (std::size_t i = 0; i < values.size(); ++i)
       values[i] = input[i % input.size()];
@@ -65,6 +72,21 @@ void dense(const sdk::Registry &registry, const Context &first, const Context &s
     for (std::size_t i = 1; i <= n; ++i)
       expected[i] = golden[i % golden.size()];
     rebound.verify(expected);
+    if (n >= (1u << 21)) {
+      // A single shifted address must also bypass the packed kernel.
+      Array<Y> shifted_input(guard), shifted_output(guard);
+      plan.run(second, args(moved.data() + 1, shifted_input.data()));
+      plan.run(second, args(src.data(), shifted_output.data() + 1));
+      check(mcStreamSynchronize(static_cast<mcStream_t>(second.stream)));
+      expected = guard;
+      for (std::size_t i = 0; i < n; ++i)
+        expected[i] = golden[(i + 1) % golden.size()];
+      shifted_input.verify(expected);
+      expected = guard;
+      for (std::size_t i = 0; i < n; ++i)
+        expected[i + 1] = golden[i % golden.size()];
+      shifted_output.verify(expected);
+    }
     plan.run(first, a);
     check(mcStreamSynchronize(static_cast<mcStream_t>(first.stream)));
     expected = guard;
