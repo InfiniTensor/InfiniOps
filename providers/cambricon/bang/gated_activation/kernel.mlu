@@ -1,0 +1,153 @@
+#include "kernel.h"
+#include "../activations/ordered_tanh.mlu.h"
+#include <bang_fusor.h>
+
+namespace infini::ops::cambricon {
+namespace {
+using BF = __bang_bfloat16;
+using Word = unsigned short;
+using bang::experimental::fusor;
+
+template<bool gelu, bool backward, int tile>
+__mlu_func__ void compute(BF *g, BF *u, BF *dy, int n) {
+  __nram__ float x[tile], s[tile], a[tile], tmp[backward ? tile : 1];
+  __bang_bfloat162float(x, g, n);
+  if constexpr (gelu) {
+    constexpr float c = 0.044715f, k = 0.7978845608028654f;
+    fusor<float>(s, x, n).mul(c).mul(x).mul(x).add(x).mul(k);
+    ordered_tanh<tile>(s, n);
+    __bang_mul_scalar(a, x, 0.5f, n);
+    if constexpr (backward) {
+      fusor<float>(tmp, s, n).mul(s).mul(-1.f).add(1.f);
+      __bang_mul_scalar(a, x, 3.f * c, n);
+      fusor<float>(x, a, n).mul(x).add(1.f);
+      __bang_bfloat162float(a, g, n);
+      __bang_mul_scalar(a, a, 0.5f, n);
+      // An overflowing scale at a saturated finite input has zero slope.
+      __bang_mineq_scalar(x, x, 3.402823466e38f, n);
+      fusor<float>(tmp, tmp, n).mul(a).mul(k).mul(x);
+    }
+    __bang_add_scalar(s, s, 1.f, n);
+    __bang_mul(a, a, s, n);
+    if constexpr (backward) fusor<float>(s, s, n).mul(0.5f).add(tmp);
+  } else {
+    // Keep the same FP32 exp and reciprocal sequence as dense BANG SiLU.
+    __bang_mul_scalar(s, x, -1.f, n);
+    __bang_exp(s, s, n);
+    __bang_add_scalar(s, s, 1.f, n);
+    __bang_div(s, 1.f, s, n);
+    __bang_mul(a, s, x, n);
+    if constexpr (backward) {
+      __bang_sub_scalar(tmp, 1.f, s, n);
+      fusor<float>(tmp, tmp, n).mul(x).add(1.f);
+      __bang_mul(s, s, tmp, n);
+    }
+  }
+  // Keep both BF16 rounding boundaries in NRAM. The derivative must be
+  // fully formed before multiplication by the rounded incoming gradient.
+  __bang_float2bfloat16_rn(g, a, n);
+  if constexpr (backward) {
+    __bang_mul(u, dy, u, n);
+    __bang_bfloat162float(x, u, n);
+    __bang_mul(u, dy, g, n);
+    __bang_mul(x, x, s, n);
+    __bang_float2bfloat16_rn(g, x, n);
+    if constexpr (gelu) {
+      // Match the canonical NaN emitted by BANG GeluBackward.
+      auto *words = reinterpret_cast<Word *>(g);
+      auto *mask = reinterpret_cast<Word *>(a);
+      auto *delta = reinterpret_cast<Word *>(tmp);
+      __bang_band_scalar(mask, words, Word(0x7fff), n);
+      __bang_gt_scalar(mask, mask, Word(0x7f80), n);
+      __bang_bxor_scalar(delta, words, Word(0x7fc0), n);
+      __bang_mul(delta, delta, mask, n);
+      __bang_bxor(words, words, delta, n);
+    }
+  } else {
+    __bang_mul(g, g, u, n);
+  }
+}
+
+struct Slice {
+  int row, col, live;
+  __mlu_func__ std::size_t offset(std::size_t pitch) const { return row * pitch + col; }
+};
+
+template<int tile>
+__mlu_func__ Slice slice(int i, int blocks, int width) {
+  const int row = i / blocks;
+  const int col = (i - row * blocks) * tile;
+  return {row, col, width - col < tile ? width - col : tile};
+}
+
+__mlu_func__ void load(BF *dst, const BF *src, int live) {
+  // Do not read beyond the row when padding the final vector.
+  for (int i = live; i % 64; ++i) dst[i] = BF(0.f);
+  __memcpy_async(dst, src, live * sizeof(BF), GDRAM2NRAM);
+}
+
+template<bool gelu, bool backward>
+__mlu_global__ void gated(GateLayout l, const BF *gate, const BF *up, const BF *dy,
+                          BF *out, BF *dup) {
+  constexpr int tile = gelu ? 6144 : (backward ? 8192 : 12288);
+  const int blocks = (l.width + tile - 1) / tile;
+  const int jobs = l.rows * blocks;
+  if (__is_mpu() || taskId >= jobs) return;
+  // Load into the next slot, compute on the current slot, and drain the
+  // previous result. Gate and up storage become dgate and dup in place.
+  __nram__ BF g[3][tile], u[backward ? 3 : 2][tile], d[2][backward ? tile : 1];
+  int cur = 0, next = 1, prev = 2, ping = 0;
+  Slice current = slice<tile>(taskId, blocks, l.width), previous{};
+  load(g[cur], gate + current.offset(l.gate), current.live);
+  load(u[0], up + current.offset(l.up), current.live);
+  if constexpr (backward) load(d[0], dy + current.offset(l.dy), current.live);
+  __sync();
+  for (int i = taskId; ; i += taskDim) {
+    const int j = i + taskDim;
+    Slice ahead{};
+    if (j < jobs) {
+      ahead = slice<tile>(j, blocks, l.width);
+      load(g[next], gate + ahead.offset(l.gate), ahead.live);
+      load(u[backward ? next : 1 - ping], up + ahead.offset(l.up), ahead.live);
+      if constexpr (backward) load(d[1 - ping], dy + ahead.offset(l.dy), ahead.live);
+    }
+    if (previous.live) {
+      __memcpy_async(out + previous.offset(l.out), g[prev], previous.live * sizeof(BF), NRAM2GDRAM);
+      if constexpr (backward)
+        __memcpy_async(dup + previous.offset(l.dup), u[prev], previous.live * sizeof(BF), NRAM2GDRAM);
+    }
+    compute<gelu, backward, tile>(g[cur], u[backward ? cur : ping], d[ping],
+                                  (current.live + 63) / 64 * 64);
+    __sync();
+    if (j >= jobs) break;
+    previous = current;
+    current = ahead;
+    const int free_slot = prev;
+    prev = cur;
+    cur = next;
+    next = free_slot;
+    ping = 1 - ping;
+  }
+  __memcpy(out + current.offset(l.out), g[cur], current.live * sizeof(BF), NRAM2GDRAM);
+  if constexpr (backward)
+    __memcpy(dup + current.offset(l.dup), u[cur], current.live * sizeof(BF), NRAM2GDRAM);
+}
+
+template<bool gelu, bool backward>
+void submit(cnrtQueue_t queue, cnrtDim3_t grid, GateLayout layout, const void *gate,
+            const void *up, const void *dy, void *out, void *dup) {
+  gated<gelu, backward><<<grid, cnrtFuncTypeUnion1, queue>>>(
+      layout, static_cast<const BF *>(gate), static_cast<const BF *>(up),
+      static_cast<const BF *>(dy), static_cast<BF *>(out), static_cast<BF *>(dup));
+}
+} // namespace
+
+cnrtRet_t launch_gated_activation(cnrtQueue_t queue, cnrtDim3_t grid, GateLayout layout,
+                                  bool gelu, const void *gate, const void *up, const void *dy,
+                                  void *out, void *dup) {
+  auto launch = gelu ? (dy ? submit<true, true> : submit<true, false>)
+                     : (dy ? submit<false, true> : submit<false, false>);
+  launch(queue, grid, layout, gate, up, dy, out, dup);
+  return cnrtGetLastError();
+}
+} // namespace infini::ops::cambricon
