@@ -1,4 +1,5 @@
 #include <cuda_runtime.h>
+#include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/copy.h>
 
 #include <cstdint>
