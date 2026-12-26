@@ -17,22 +17,19 @@ using B = __nv_bfloat16;
 constexpr auto device = Device::Type::kHygon;
 constexpr int side = 896, channels = 1152, tile = 64, threads = 256;
 
-// Each block spans a complete image strip of 64 patches and 64 filters.
-// A lane reads adjacent BF16 pairs within a row. Keep the scalar path for
-// bindings offset by one BF16. All row and channel pitches are even.
+// Every row and channel pitch is even. Recheck the base addresses on
+// every submission so a rebound view may start one BF16 into storage.
 template <bool paired>
-__device__ void stage(float dst[14][tile], int item, int col, const B *src) {
-  B pair[2];
+__device__ void read_pair(B (&dst)[2], const B *src) {
   if constexpr (paired)
-    __builtin_memcpy(pair, __builtin_assume_aligned(src, 4), 4);
+    __builtin_memcpy(dst, __builtin_assume_aligned(src, 4), sizeof(dst));
   else {
-    pair[0] = src[0];
-    pair[1] = src[1];
+    dst[0] = src[0];
+    dst[1] = src[1];
   }
-  dst[col][item] = __bfloat162float(pair[0]);
-  dst[col + 1][item] = __bfloat162float(pair[1]);
 }
 
+// Each block covers a full image strip of 64 patches and 64 filters.
 template <bool paired>
 __global__ void project(const B *x, const B *w, const B *bias, B *y) {
   // Alternating buffers allow the next row to overwrite the previous
@@ -49,15 +46,38 @@ __global__ void project(const B *x, const B *w, const B *bias, B *y) {
     for (int i = 0; i < tile / rows; ++i)
       acc[i][j] = b;
   }
-  for (int r = 0; r < 42; ++r) {
-    const int s = r % 2;
+  // Each kernel row has seven pairs per patch. Consecutive lanes
+  // fetch a contiguous image row and short runs within each filter.
+  constexpr int pairs = tile * 7, loads = (pairs + threads - 1) / threads;
+  B next_x[loads][2], next_w[loads][2];
+  auto fetch = [&](int r) {
     const int line = (r / 14 * side + blockIdx.x * 14 + r % 14) * side;
 #pragma unroll
-    for (int k = lane; k < tile * 7; k += threads) {
-      const int item = k / 7, col = k % 7 * 2;
-      stage<paired>(pixels[s], item, col, x + line + k * 2);
-      stage<paired>(filters[s], item, col, w + (first + item) * 588 + r * 14 + col);
+    for (int n = 0; n < loads; ++n) {
+      const int k = lane + n * threads;
+      if (k < pairs) {
+        read_pair<paired>(next_x[n], x + line + k * 2);
+        read_pair<paired>(next_w[n], w + (first + k / 7) * 588 + r * 14 + k % 7 * 2);
+      }
     }
+  };
+  fetch(0);
+  for (int r = 0; r < 42; ++r) {
+    const int s = r % 2;
+#pragma unroll
+    for (int n = 0; n < loads; ++n) {
+      const int k = lane + n * threads;
+      if (k < pairs) {
+        const int item = k / 7, col = k % 7 * 2;
+#pragma unroll
+        for (int t = 0; t < 2; ++t) {
+          pixels[s][col + t][item] = __bfloat162float(next_x[n][t]);
+          filters[s][col + t][item] = __bfloat162float(next_w[n][t]);
+        }
+      }
+    }
+    // Overlap the following row's global loads with the current FMAs.
+    if (r < 41) fetch(r + 1);
     __syncthreads();
     // Keep the convolution's input-channel, row, column FMA order.
 #pragma unroll

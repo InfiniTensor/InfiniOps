@@ -103,6 +103,14 @@ void check(const Context &ctx, const Context &other, bool bias) {
             Tensor(dw.at(1), {channels, 3, 1, 14, 14}, dtype, d), rebound.bias, rebound.y});
   reject_x(Tensor(reinterpret_cast<char *>(dx.at(1)) + 1, {1, 3, 896, 896}, dtype, d));
 
+  rejected({rebound.x, Tensor(dw.at(1), {channels, 3, 14, 14}, dtype, d, {588, 1, 42, 3}),
+            rebound.bias, rebound.y});
+  rejected({rebound.x, Tensor(dw.at(1), {1151, 3, 14, 14}, dtype, d), std::nullopt,
+            Tensor(out.at(1), {patches, 1151}, dtype, d)});
+  rejected({Tensor(dx.at(1), {1, 3, 448, 448}, dtype, d),
+            Tensor(dw.at(1), {1024, 3, 14, 14}, dtype, d), std::nullopt,
+            Tensor(out.at(1), {1024, 1024}, dtype, d)});
+
   plan.run(other, rebound);
   checked(cudaStreamSynchronize(static_cast<cudaStream_t>(other.stream)));
   out.verify(expected);
@@ -110,6 +118,21 @@ void check(const Context &ctx, const Context &other, bool bias) {
   dx.verify(x);
   dw.verify(w);
   db.verify(b);
+  // Rebind every operand again, now with aligned pairs and all reads
+  // sharing one allocation. An old output binding must stay untouched.
+  Values ones(x.size(), B::FromFloat(1.f));
+  Storage same(ones), fresh(initial);
+  P::Args shared{Tensor(same.at(2), {1, 3, 896, 896}, dtype, d),
+                 Tensor(same.at(2), {channels, 3, 14, 14}, dtype, d), std::nullopt,
+                 Tensor(fresh.at(2), {patches, channels}, dtype, d)};
+  if (bias) shared.bias.emplace(same.at(2), Tensor::Shape{channels}, dtype, d);
+  plan.run(ctx, shared);
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  out.verify(expected);
+  old.verify(initial);
+  same.verify(ones);
+  std::fill_n(initial.begin() + 2, channels * patches, B::FromFloat(bias ? 589.f : 588.f));
+  fresh.verify(initial);
   std::cout << "PASS token-major bias=" << bias << " outputs=" << channels * patches << '\n';
 }
 } // namespace
