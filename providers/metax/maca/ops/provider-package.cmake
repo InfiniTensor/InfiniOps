@@ -7,5 +7,5 @@ endif()
 infiniops_add_implementation_tree(NAME metax_maca DEVICE metax
   ROOT "${CMAKE_CURRENT_LIST_DIR}" EXTENSIONS cc cpp cxx LANGUAGES CXX
   CUDA_RUNTIME maca COMPILE_OPTIONS -x maca -std=c++17
-  PRIVATE_HEADERS ../stream_context.h
+  PRIVATE_HEADERS ../stream_context.h ../mul/context.h ../common/primary_handle.h ../training_backend.h
   LINK_LIBRARIES InfiniRT::BackendRuntime)

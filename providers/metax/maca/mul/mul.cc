@@ -1,7 +1,7 @@
 #include <infini/ops/contracts/mul.h>
 
 #include "submission.h"
-#include "../training_backend.h"
+#include "context.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -128,7 +128,7 @@ void launch(mcStream_t stream, const Contract::Args &a, const RowLayout &layout)
     mul_packs<T, false><<<grid, 256, 0, stream>>>(x, y, out, n, layout);
 }
 
-class MulPlan final : public sdk::Implementation<Contract> {
+class MulPlan final : public metax::BoundMul {
 public:
   explicit MulPlan(const Args &args)
       : layout_(classify(args)), submission_(args.input, args.other, args.out) {}
@@ -159,7 +159,7 @@ private:
 };
 
 Support supports(const Context &context, const Contract::Args &args, const Contract::Attrs &) {
-  if (context.device.type() != device || !Checks::current(context))
+  if (!metax::BoundMul::current(context))
     return Support::No("MetaX Mul requires its owning device and stream");
   const int current = context.device.index();
   const auto count = args.out.numel();

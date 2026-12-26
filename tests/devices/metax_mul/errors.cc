@@ -8,6 +8,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 using namespace infini::ops;
@@ -23,9 +24,16 @@ void require(bool ok, const char *message) {
 }
 
 unsigned launches = 0;
-bool fail_launch = false;
+bool fail_launch = false, stale = false;
 mcError_t launch_status = mcSuccess;
 } // namespace
+
+extern "C" mcError_t __real_mcCtxGetId(mcCtx_t, unsigned long long *);
+extern "C" mcError_t __wrap_mcCtxGetId(mcCtx_t ctx, unsigned long long *id) {
+  const auto status = __real_mcCtxGetId(ctx, id);
+  if (stale && status == mcSuccess) *id ^= 1;
+  return status;
+}
 
 // Only the test executable links with --wrap. Make MACA reject a real
 // submission, without mocking the status or touching the SDK.
@@ -52,7 +60,15 @@ void test_launch(const sdk::Registry &registry, const Context &ctx, const Mul::A
     std::cout << "exception=" << error.what() << '\n';
   }
   fail_launch = false;
-  const auto pending = mcGetLastError();
+  const auto pending = mcPeekAtLastError();
+  bool refused = false;
+  try {
+    plan.run(ctx, args);
+  } catch (const std::runtime_error &) {
+    refused = true;
+  }
+  require(refused && launches == 1 && mcGetLastError() == pending, "pending error replayed");
+
   std::cout << "launches=" << launches << " MACA=" << int(launch_status)
             << " pending=" << int(pending) << " accepted=" << accepted << " threw=" << threw << '\n';
   require(launches == 1 && launch_status != mcSuccess, "expected exactly one rejected launch");
@@ -69,6 +85,25 @@ void test_launch(const sdk::Registry &registry, const Context &ctx, const Mul::A
 
 void test_context(const sdk::Registry &registry, const Context &ctx, const Mul::Args &args) {
   auto plan = registry.prepare<Mul>(ctx, args, {});
+  const auto ids = registry.provider_ids<Mul>();
+  require(ids.size() == 3, "expected all three MetaX Mul implementations");
+  std::vector<sdk::Plan<Mul>> plans;
+  for (const auto &id : ids)
+    plans.emplace_back(registry.prepare<Mul>(ctx, args, {}, {id}));
+  auto reject = [&](const Context &c, const Mul::Args &a) {
+    for (auto &prepared : plans) {
+      bool denied = false;
+      try {
+        prepared.validate_execution(c, a);
+      } catch (const std::invalid_argument &) {
+        denied = true;
+      }
+      require(denied && !prepared.run_if_supported(c, a, {}), "foreign context accepted");
+    }
+  };
+  stale = true;
+  reject(ctx, args);
+  stale = false;
   mcCtx_t original{}, other{}, popped{}, active{}, owner{};
   mcDevice_t device{};
   check(mcCtxGetCurrent(&original));
@@ -76,6 +111,16 @@ void test_context(const sdk::Registry &registry, const Context &ctx, const Mul::
   check(mcCtxCreate(&other, 0, device));
   mcStream_t stream{};
   check(mcStreamCreateWithFlags(&stream, mcStreamNonBlocking));
+  float *storage{};
+  check(mcMalloc(&storage, 2 * count_values * sizeof(float)));
+  Context local = ctx;
+  local.stream = stream;
+  Tensor x(storage, {16, 256}, DataType::kFloat32, ctx.device);
+  Tensor z(storage + count_values, {16, 256}, DataType::kFloat32, ctx.device);
+  reject(local, {x, x, z});
+  check(mcFree(storage));
+  require(!launches, "unexpected launch during owner check");
+  std::cout << "stale ID and different active context rejected on all paths\n";
   check(mcCtxPopCurrent(&popped));
   check(mcCtxGetCurrent(&active));
   check(mcStreamGetCtx(stream, &owner));
@@ -93,12 +138,11 @@ void test_context(const sdk::Registry &registry, const Context &ctx, const Mul::
   } catch (const std::invalid_argument &) {
     denied = true;
   }
-  const auto ids = registry.provider_ids<Mul>();
   for (const auto &id : ids) {
     std::cout << "checking " << id << '\n';
     require(!registry.can_prepare<Mul>(foreign, args, {}, {id}), "provider accepted foreign stream");
   }
-  const bool rejected = !eligible && denied && ids.size() >= 2 &&
+  const bool rejected = !eligible && denied &&
                         !plan.run_if_supported(foreign, args, {});
   check(mcCtxPushCurrent(other));
   check(mcStreamDestroy(stream));
