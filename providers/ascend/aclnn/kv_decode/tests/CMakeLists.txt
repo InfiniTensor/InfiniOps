@@ -17,4 +17,6 @@ target_link_libraries(kv_check PRIVATE InfiniOps::infiniops kv_acl ${CMAKE_DL_LI
 set_target_properties(kv_check PROPERTIES ENABLE_EXPORTS ON)
 if(EXISTS "${InfiniOps_CONTRACT_DIR}/paged_causal_decode.contract.json")
   target_compile_definitions(kv_check PRIVATE KV_COMPARE_HEADS)
+  set(lib "${INFINIOPS_ASCEND_KV_DECODE_CANN}/lib64")
+  target_link_libraries(kv_check PRIVATE "${lib}/libopapi.so" "${lib}/libnnopbase.so")
 endif()

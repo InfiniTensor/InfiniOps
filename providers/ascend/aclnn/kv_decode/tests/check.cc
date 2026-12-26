@@ -67,6 +67,45 @@ double unpack(uint16_t x) {
   return f;
 }
 
+#ifdef KV_COMPARE_HEADS
+// Direct CANN control: identical BSH views, no registry or public rules.
+// Include descriptor construction, workspace query and teardown in timing.
+struct Direct {
+  int64_t n, page_id;
+  double scale;
+
+  void run(Context &c, const H::Args &a) const {
+    auto desc = [](const Tensor &t, int64_t seq, int64_t first) {
+      const int64_t width = t.size(2) * t.size(3);
+      const int64_t shape[] = {1, seq, width}, strides[] = {seq * width, width, 1};
+      auto ptr = static_cast<uint16_t *>(const_cast<void *>(t.data())) + first * width;
+      auto tensor = aclCreateTensor(shape, 3, ACL_BF16, strides, 0, ACL_FORMAT_ND, shape, 3, ptr);
+      require(tensor, "direct tensor");
+      return tensor;
+    };
+    const auto first = page_id * a.k_cache.size(1);
+    auto q = desc(a.q, 1, 0), out = desc(a.out, 1, 0);
+    const aclTensor *keys[] = {desc(a.k_cache, n, first)}, *values[] = {desc(a.v_cache, n, first)};
+    auto k = aclCreateTensorList(keys, 1), v = aclCreateTensorList(values, 1);
+    auto len = aclCreateIntArray(&n, 1);
+    require(k && v && len, "direct descriptors");
+    uint64_t bytes = 0;
+    aclOpExecutor *executor = nullptr;
+    char layout[] = "BSH";
+    check(aclnnIncreFlashAttentionV4GetWorkspaceSize(q, k, v, nullptr, nullptr, len,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        a.q.size(2), scale, layout, a.k_cache.size(2), 0, 0, out, &bytes, &executor));
+    require(bytes <= c.workspace_size_in_bytes && executor, "direct workspace");
+    check(aclnnIncreFlashAttentionV4(c.workspace, bytes, executor, c.stream));
+    aclDestroyTensor(q);
+    aclDestroyTensor(out);
+    aclDestroyTensorList(k);
+    aclDestroyTensorList(v);
+    aclDestroyIntArray(len);
+  }
+};
+#endif
+
 void exercise(Context c, aclrtStream other, aclrtStream foreign, size_t heads, int32_t n,
               size_t offset = 0, bool padded = false) {
   const size_t page = 256, rows = heads * 128, cache = 4 * page * 1024;
@@ -226,16 +265,20 @@ void exercise(Context c, aclrtStream other, aclrtStream foreign, size_t heads, i
       size_t diffs = 0;
       for (size_t i = 0; i < rows; ++i) diffs += old[i] != result[i];
       std::cout << "BF16_DIFF " << diffs << '/' << rows << '\n';
+      Direct direct{n, ids.host[0], scale};
+      measure(direct, ha, c, 1);
+      require(verify(a, 0) == result, "direct V4 mismatch");
       for (int i = -6; i < 24; ++i) {
-        double t[4]{};
-        for (int j = 0; j < 4; ++j) {
-          const int slot = (i % 2) ? 3 - j : j;
+        double t[5]{};
+        for (int j = 0; j < 5; ++j) {
+          const int slot = (i % 2) ? 4 - j : j;
           if (slot == 0) t[0] = measure(base, ha, c, 0);
           if (slot == 1) t[1] = measure(fast, va, c, 0);
           if (slot == 2) t[2] = measure(h, ha, c, 1);
           if (slot == 3) t[3] = measure(d, da, c, 1);
+          if (slot == 4) t[4] = measure(direct, ha, c, 1);
         }
-        if (i >= 0) std::cout << "US " << i << ' ' << t[0] << ' ' << t[1] << ' ' << t[2] << ' ' << t[3] << '\n';
+        if (i >= 0) std::cout << "US " << i << ' ' << t[0] << ' ' << t[1] << ' ' << t[2] << ' ' << t[3] << ' ' << t[4] << '\n';
       }
       verify(a, 0);
       verify(z, 0);
