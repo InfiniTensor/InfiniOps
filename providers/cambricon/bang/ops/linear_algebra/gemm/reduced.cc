@@ -1,4 +1,5 @@
 #include "../../matrix.h"
+#include "four_row_bmm.h"
 
 void launch_bang_gemm_reduced(BangProduct, cnrtQueue_t);
 
@@ -141,6 +142,14 @@ void launch_bang_gemm_reduced(BangProduct a, cnrtQueue_t queue) {
 #include <infini/ops/contracts/gemm.h>
 namespace {
 struct Native final : MatrixProduct<contracts::Gemm> {
+  FourRowBmm layout{};
+  Native(const Context &, const Args &a, const Attrs &v) {
+    // Avoid building a second descriptor for unrelated batched GEMMs.
+    if (a.y.ndim() == 3 && a.y.dtype() == DataType::kBFloat16 &&
+        (a.y.size(1) == 4 || a.y.size(2) == 4) && a.a.ndim() == 3 && a.b.ndim() == 3)
+      layout = four_row_layout(describe(a.a, a.b, a.y, nullptr, v.alpha.value_or(1.f), 0.f,
+                                        v.trans_a.value_or(0), v.trans_b.value_or(0)));
+  }
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
     if (a.a.dtype() != DataType::kFloat16 && a.a.dtype() != DataType::kBFloat16)
       return Support::No("reduced GEMM requires FP16 or BF16 left operand");
@@ -149,6 +158,9 @@ struct Native final : MatrixProduct<contracts::Gemm> {
     return accepts(ctx, a, a.a, a.y, v.trans_a.value_or(0));
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
+    if (layout.kind != FourRowBmm::none)
+      return launch_four_row_bmm(layout, a.a.data(), a.b.data(), output_of(a.y),
+                                 static_cast<cnrtQueue_t>(ctx.stream));
     launch_bang_gemm_reduced(describe(a.a, a.b, a.y, nullptr, v.alpha.value_or(1.f), 0.f,
                                       v.trans_a.value_or(0), v.trans_b.value_or(0)),
                              static_cast<cnrtQueue_t>(ctx.stream));
