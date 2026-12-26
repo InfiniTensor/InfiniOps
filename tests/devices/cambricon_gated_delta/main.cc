@@ -102,7 +102,8 @@ void verify(Context ctx, Queue &other, std::size_t length, std::size_t heads) {
 // receives a gradient. Its state adjoint along K cancels in one step.
 void verify_pairwise(Context ctx, std::size_t length) {
   using Backward = contracts::GatedDeltaRuleBackward;
-  constexpr std::size_t keys = 128, values = 32;
+  constexpr std::size_t keys = 128;
+  const std::size_t values = length == 134 ? 128 : 32;
   const auto bf = DataType::kBFloat16, fp = DataType::kFloat32;
   Buffer q(length * keys * sizeof(BF)), k(q.bytes), v(length * values * sizeof(BF));
   Buffer g(length * sizeof(float)), beta(g.bytes), out(v.bytes), grad(v.bytes);
@@ -127,8 +128,21 @@ void verify_pairwise(Context ctx, std::size_t length) {
   auto backward = registry.prepare<Backward>(ctx, b, {}, bw);
   require(forward.provider_id() == fw.provider_id && backward.provider_id() == bw.provider_id,
           "expected explicit K128 projections");
+  require(!forward.capture_safe() && !backward.capture_safe(), "unexpected graph support");
+  require(registry.prepare<Op>(ctx, f, {}).provider_id() ==
+              std::string("cambricon.bang.gated_delta_rule:") + Op::hash &&
+          registry.prepare<Backward>(ctx, b, {}).provider_id() ==
+              std::string("cambricon.bang.gated_delta_rule_backward:") + Backward::hash,
+          "pairwise changed a K128 default");
+  auto no_queue = ctx;
+  no_queue.stream = nullptr;
+  require(!registry.can_prepare<Op>(no_queue, f, {}, fw) &&
+          !registry.can_prepare<Backward>(no_queue, b, {}, bw) &&
+          !forward.run_if_supported(no_queue, f, {}), "accepted missing queue");
   Buffer workspace(backward.workspace_size_in_bytes());
   ctx.workspace = workspace.data;
+  ctx.workspace_size_in_bytes = workspace.bytes - 1;
+  require(!backward.run_if_supported(ctx, b, {}), "accepted short workspace");
   ctx.workspace_size_in_bytes = workspace.bytes;
   forward.call(ctx, f);
   backward.call(ctx, b);
@@ -147,6 +161,45 @@ void verify_pairwise(Context ctx, std::size_t length) {
   require(dg.get<float>() == zeros, "pairwise dg");
   if (length == 1) zeros[0] = scale;
   require(db.get<float>() == zeros, "pairwise dbeta");
+
+  // W=12. Reset just before the last checkpoint, then carry the state
+  // over it. Only the final lane of the fourth value tile seeds the adjoint.
+  if (length == 134) {
+    constexpr std::size_t reset = 131;
+    std::vector<float> gates(length, 0), update(length, 1);
+    gates[reset] = -std::numeric_limits<float>::infinity();
+    gates[reset + 1] = -0.125f;
+    update[reset + 1] = update[reset + 2] = 0;
+    dy[(length - 1) * values] = BF::FromFloat(0);
+    dy.back() = BF::FromFloat(1);
+    grad.put(dy);
+    g.put(gates);
+    beta.put(update);
+    forward.call(ctx, f);
+    backward.call(ctx, b);
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    const float carried = scale * std::exp(-0.125f);
+    const auto result = out.get<BF>(), qgrad = dq.get<BF>(), kgrad = dk.get<BF>(), vgrad = dv.get<BF>();
+    const auto ggrad = dg.get<float>(), bgrad = db.get<float>();
+    for (std::size_t t = 0; t < length; ++t) {
+      const float gate_grad = t > reset ? carried : 0.f;
+      const float beta_grad = t < reset ? 0.f : (t == reset ? carried : scale - carried);
+      require(std::abs(ggrad[t] - gate_grad) < 2e-6f && std::abs(bgrad[t] - beta_grad) < 2e-6f,
+              "pairwise gate adjoint across checkpoint");
+      for (std::size_t j = 0; j < values; ++j) {
+        const auto i = t * values + j;
+        require(result[i].ToFloat() == rounded(t > reset ? carried : scale), "checkpoint output");
+        require(vgrad[i].ToFloat() == (t == reset && j + 1 == values ? rounded(carried) : 0.f),
+                "checkpoint dv");
+      }
+      for (std::size_t j = 0; j < keys; ++j) {
+        const auto i = t * keys + j;
+        const float expected = rounded(carried * x[i].ToFloat());
+        require(qgrad[i].ToFloat() == (t + 1 == length ? expected : 0.f), "checkpoint dq");
+        require(kgrad[i].ToFloat() == (t == reset ? expected : 0.f), "checkpoint dk");
+      }
+    }
+  }
 
   // Write the state once, then test decay on both sides of the small-gate
   // boundary and a hard reset. The independent reference is exp(sum(g)).
@@ -182,7 +235,7 @@ int main() try {
   ctx.stream = first.value;
   for (auto heads : {1, 13, 48})
     for (auto n : {1, 2, 15, 16, 17, 18, 31, 32, 33, 65}) verify(ctx, other, n, heads);
-  for (auto n : {1, 17, 65}) verify_pairwise(ctx, n);
+  for (auto n : {1, 17, 65, 134}) verify_pairwise(ctx, n);
   std::cout << "Cambricon gated delta forward and pairwise backward passed\n";
   return 0;
 } catch (const std::exception &e) {

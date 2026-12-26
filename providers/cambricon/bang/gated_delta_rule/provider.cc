@@ -2,6 +2,7 @@
 #include "../../../common/gated_delta_workspace.h"
 #include <infini/ops/contracts/gated_delta_rule.h>
 #include <infini/ops/contracts/gated_delta_rule_backward.h>
+#include <infini/rt/extensions.h>
 
 #include <algorithm>
 #include <climits>
@@ -109,13 +110,24 @@ void add(sdk::Registry &r,const char *name) {
             return std::make_unique<Plan<C>>(ctx,a);
         },device});
     r.set_default<C>(device,id);
-    // Opt in independently for forward and backward. The latter uses the
-    // same projection order for checkpoint creation, replay and adjoints.
+    // Training callers must pin both IDs before submission. Backward
+    // rebuilds the state and has no way to infer the forward's arithmetic.
     r.add_variant<C>({std::string("cambricon.bang.") + name + ".pairwise_k128", C::hash,
         [](const Context &ctx, const typename C::Args &a, const typename C::Attrs &attrs) {
             if (a.q.size(3) != gd::key_cap)
                 return Support::No("pairwise projection requires 128 keys");
-            return qualify<C>(ctx, a, attrs);
+            auto support = qualify<C>(ctx, a, attrs);
+            if (!support) return support;
+            // PinnedKernel targets mtp_592. Recheck the live queue on rebind.
+            int isa = 0;
+            if (cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, int(ctx.device.index())) != cnrtSuccess ||
+                isa != 592)
+                return Support::No("pairwise projection requires MTP592");
+            const auto owner = infini::rt::runtime::CurrentGraphContext(static_cast<cnrtQueue_t>(ctx.stream));
+            if (!owner.valid() || owner.scope != infini::rt::runtime::GraphContext::Scope::Native ||
+                !owner.context || owner.device != ctx.device)
+                return Support::No("pairwise projection requires a queue owned by the active context");
+            return Support::Yes();
         },
         [](const Context &ctx, const typename C::Args &a, const typename C::Attrs &) {
             return std::make_unique<Plan<C, true>>(ctx, a);
