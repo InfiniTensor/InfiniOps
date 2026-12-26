@@ -179,8 +179,12 @@ __mlu_global__ void sigmoid_dense(const T *input, T *out, std::size_t elements) 
       if (n != padded) __bang_write_value(x, padded, 0.0f);
       __memcpy(x, input + start, n * sizeof(T), GDRAM2NRAM);
     } else {
-      if (n != padded) __bang_write_value(reinterpret_cast<unsigned short *>(packed), padded, 0);
-      __memcpy(packed, input + start, n * sizeof(T), GDRAM2NRAM);
+      // Keep 16-bit DMA transfers aligned. A partial 128-byte transfer
+      // can fault on MLU590 for dense BF16 gates with 48 channels.
+      const auto aligned = n / 64 * 64;
+      if (aligned) __memcpy(packed, input + start, aligned * sizeof(T), GDRAM2NRAM);
+      for (auto j = aligned; j < n; ++j) packed[j] = input[start + j];
+      for (auto j = n; j < padded; ++j) packed[j] = static_cast<T>(0.0f);
       if constexpr (std::is_same_v<T, __half>)
         __bang_half2float(x, reinterpret_cast<half *>(packed), padded);
       else
@@ -199,7 +203,9 @@ __mlu_global__ void sigmoid_dense(const T *input, T *out, std::size_t elements) 
         __bang_float2half_rn(reinterpret_cast<half *>(packed), y, padded);
       else
         __bang_float2bfloat16_rn(packed, y, padded);
-      __memcpy(out + start, packed, n * sizeof(T), NRAM2GDRAM);
+      const auto aligned = n / 64 * 64;
+      if (aligned) __memcpy(out + start, packed, aligned * sizeof(T), NRAM2GDRAM);
+      for (auto j = aligned; j < n; ++j) out[start + j] = packed[j];
     }
   }
 }
