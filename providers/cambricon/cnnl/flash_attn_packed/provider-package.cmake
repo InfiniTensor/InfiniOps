@@ -33,3 +33,10 @@ infiniops_add_provider_package(NAME cambricon_cnnl_flash_attn_packed ROOT "${CMA
   PRIVATE_HEADERS ../common/Runtime.cmake lse.h lse.mlu ../../bang/common/Toolchain.cmake ../common/runtime.h ../common/workspace.h
   SOURCES provider.cc LANGUAGES CXX INCLUDE_DIRS "${_headers}"
   LINK_LIBRARIES infiniops_cambricon_packed_lse InfiniRT::BackendRuntime "${_cnnl}" "${_packed_flash_extra}")
+
+option(INFINIOPS_CAMBRICON_BATCHED_PACKED_BACKWARD
+  "Build the explicit equal-length packed CNNL attention backward variant" OFF)
+if(INFINIOPS_CAMBRICON_BATCHED_PACKED_BACKWARD)
+  target_compile_definitions(infiniops_package_cambricon_cnnl_flash_attn_packed
+    PRIVATE INFINIOPS_CAMBRICON_BATCHED_PACKED_BACKWARD)
+endif()
