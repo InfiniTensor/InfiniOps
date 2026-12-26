@@ -265,6 +265,8 @@ __global__ void backward_columns(const T *dy, const T *x, const T *weight,
 }
 
 using BF = Backend::BFloat16;
+#include "vision_backward.cuh"
+
 struct alignas(8) Quad {
   BF v[4];
 };
@@ -369,6 +371,7 @@ class RowPlan final : public sdk::Implementation<Op> {
       if constexpr (std::is_same_v<T, Backend::BFloat16>) {
         constexpr int target_rows = Width == 1152 ? 4096 : 1025;
         if constexpr (Width == 1152) {
+          if (rows == target_rows && vision_backward::launch(stream, a)) return;
           if (rows == target_rows && a.grad_input && !a.grad_weight && !a.grad_bias) {
             vision_input<<<target_rows / vision_rows, lanes, 0, stream>>>(
                 read<T>(a.grad_out), read<T>(a.input), optional_read<T>(a.weight),

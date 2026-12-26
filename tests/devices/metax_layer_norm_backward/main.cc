@@ -26,13 +26,15 @@ struct Vector {
   std::vector<Bits> host;
   std::unique_ptr<void, decltype(&mcFree)> storage{nullptr, mcFree};
 
-  explicit Vector(std::size_t count) : host(count + 2, 0xdead) {
+  std::size_t offset;
+  explicit Vector(std::size_t count, std::size_t prefix = 1)
+      : host(count + prefix + 1, 0xdead), offset(prefix) {
     void *p = nullptr;
     check(mcMalloc(&p, bytes()));
     storage.reset(p);
   }
   std::size_t bytes() const { return host.size() * sizeof(Bits); }
-  Bits *data() const { return static_cast<Bits *>(storage.get()) + 1; }
+  Bits *data() const { return static_cast<Bits *>(storage.get()) + offset; }
   void upload() const { check(mcMemcpy(storage.get(), host.data(), bytes(), mcMemcpyHostToDevice)); }
   void verify() const {
     auto values = host;
@@ -113,19 +115,22 @@ void exercise(const sdk::Registry &reg, Context ctx, std::size_t rows, std::size
 
 // A large opposite pair must cancel before a later unit correction.
 // Reuse one plan on two streams with distinct, BF16-offset bindings.
-void check_ordered_dx(const sdk::Registry &reg, Context ctx) {
+void check_ordered_dx(const sdk::Registry &reg, Context ctx, bool aligned) {
   constexpr std::size_t rows = 4096, width = 1152, n = rows * width;
-  Vector dy(n), x(n), dx(n), other(n), next_dx(n), weight(width), dw(width), db(width);
+  // Rebind from aligned vector loads to the scalar path on a second stream.
+  const std::size_t prefix = aligned ? 8 : 1;
+  Vector dy(n, prefix), x(n, prefix), dx(n, prefix), other(n), next_dx(n);
+  Vector weight(width, prefix), dw(width), db(width);
   std::vector<float> avg(rows, 1.f), inv(rows, 1.f);
   Buffer m(avg), s(inv);
-  std::fill_n(weight.host.begin() + 1, width, bf16(1.f));
-  std::fill_n(x.host.begin() + 1, n, bf16(2.f));
+  std::fill_n(weight.host.begin() + prefix, width, bf16(1.f));
+  std::fill_n(x.host.begin() + prefix, n, bf16(2.f));
   for (std::size_t r = 0; r < rows; ++r) {
     const auto start = 1 + r * width;
     const float sign = (r % 2 == 0) != (r >= rows / 2) ? 1.f : -1.f;
     for (std::size_t c = 0; c < width; ++c) {
       const float g = c == 0 ? 0x1p127f : c == 1 ? -0x1p127f : c == 128 ? 1152.f : 0.f;
-      dy.host[start + c] = bf16(sign * g);
+      dy.host[prefix + r * width + c] = bf16(sign * g);
       other.host[start + c] = bf16(-sign * g);
     }
   }
@@ -172,7 +177,7 @@ void check_ordered_dx(const sdk::Registry &reg, Context ctx) {
         const bool positive = (i / width % 2 == 0) != (i >= n / 2);
         const float sign = positive != rebind ? 1.f : -1.f;
         const float g = c == 0 ? 0x1p127f : c == 1 ? -0x1p127f : c == 128 ? 1152.f : 0.f;
-        out.host[1 + i] = bf16(sign * (g - 2.f));
+        out.host[out.offset + i] = bf16(sign * (g - 2.f));
       }
       out.verify();
       if (mask & 2) std::fill_n(dw.host.begin() + 1, width, bf16(0.f));
@@ -180,10 +185,80 @@ void check_ordered_dx(const sdk::Registry &reg, Context ctx) {
       dw.verify();
       db.verify();
     }
-    std::cout << "ordered dX mask=" << mask << " rebind PASS\n";
+    std::cout << "ordered dX mask=" << mask << " aligned=" << aligned << " rebind PASS\n";
   }
   for (auto *v : {&dy, &other, &x, &weight}) v->verify();
   require(m.matches(avg) && s.matches(inv), "changed statistics");
+}
+
+// The bias-only bridge can bind dY, X and the weight view to one allocation.
+// A cached plan must still reject strided dY and overlapping writes, and use
+// the new addresses and stream after a rejected call.
+void check_bias_rebind(const sdk::Registry &reg, Context ctx) {
+  constexpr std::size_t rows = 4096, width = 1152, n = rows * width;
+  Vector dy(n, 8), other(n), db(width, 8), next_db(width);
+  std::vector<float> zero(rows), one(rows, 1.f);
+  Buffer m(zero), s(one);
+  const auto stats = [&](Buffer &v) {
+    return Tensor(v.storage.get(), {rows, 1}, DataType::kFloat32, ctx.device);
+  };
+  auto bind = [&](Bits *g, Bits *out) {
+    Tensor mat(g, {rows, width}, DataType::kBFloat16, ctx.device);
+    Tensor weight(g, {width}, DataType::kBFloat16, ctx.device);
+    Tensor bias(out, {width}, DataType::kBFloat16, ctx.device);
+    return Op::Args{mat, mat, stats(m), stats(s), weight, {}, {}, bias};
+  };
+  const Op::Attrs attrs{false, false, true};
+  auto first = bind(dy.data(), db.data());
+  auto plan = reg.prepare<Op>(ctx, first, attrs);
+  Stream second;
+  for (bool rebind : {false, true}) {
+    if (rebind) ctx.stream = second.value;
+    auto &in = rebind ? other : dy;
+    auto &out = rebind ? next_db : db;
+    const auto offset = in.offset;
+    std::fill_n(in.host.begin() + offset, n, bf16(0.f));
+    for (std::size_t c = 0; c < width; ++c) {
+      // A correction before cancellation is rounded away, but the two
+      // after cancellation survive, including the very last input row.
+      const float sign = bool(c % 2) != rebind ? -1.f : 1.f;
+      auto *col = in.host.data() + offset + c;
+      col[254 * width] = bf16(sign * 0x1p26f);
+      col[255 * width] = bf16(sign);
+      col[256 * width] = bf16(-sign * 0x1p26f);
+      col[257 * width] = bf16(sign);
+      col[(rows - 1) * width] = bf16(sign * (c % 7));
+    }
+    in.upload();
+    out.upload();
+    check(mcDeviceSynchronize());
+    auto *g = in.data();
+    auto live = bind(g, out.data());
+    auto alias = bind(g, g + 1);
+    Tensor transposed(g, {rows, width}, DataType::kBFloat16, ctx.device,
+                      Tensor::Strides{1, 4096});
+    Op::Args strided{transposed, live.input, live.mean, live.rstd, live.weight,
+                     {}, {}, live.grad_bias};
+    launches = 0;
+    require(!reg.can_prepare<Op>(ctx, strided, attrs), "accepted strided dY");
+    require(!plan.run_if_supported(ctx, strided, attrs), "accepted rebound stride");
+    require(!plan.run_if_supported(ctx, alias, attrs), "accepted overlapping dB");
+    require(!launches, "submitted rejected bias binding");
+    out.verify();
+    plan.call(ctx, live);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(launches == 1 && submitted == ctx.stream, "wrong bias submission");
+    for (std::size_t c = 0; c < width; ++c) {
+      const float sign = bool(c % 2) != rebind ? -1.f : 1.f;
+      out.host[offset + c] = bf16(sign * (1 + c % 7));
+    }
+    out.verify();
+    in.verify();
+  }
+  dy.verify();
+  db.verify();
+  require(m.matches(zero) && s.matches(one), "changed bias statistics");
+  std::cout << "ordered dB shared reads and stride rejection rebind PASS\n";
 }
 
 void check_fp32(const sdk::Registry &reg, const Context &ctx, std::size_t width) {
@@ -235,7 +310,9 @@ int main() {
   sdk::register_local_providers(reg);
   reg.freeze();
   for (auto width : {1024, 1152}) check_fp32(reg, ctx, width);
-  check_ordered_dx(reg, ctx);
+  check_ordered_dx(reg, ctx, false);
+  check_ordered_dx(reg, ctx, true);
+  check_bias_rebind(reg, ctx);
   exercise(reg, ctx, 4096, 1152);
   exercise(reg, ctx, 1025, 1024);
   exercise(reg, ctx, 1024, 1024);
