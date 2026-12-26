@@ -50,13 +50,64 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+// Qualify a transposed matrix, optionally with a singleton batch.
+// Gapped views can take a much slower CNNL path. The 4096x1152 BF16
+// projection already has a zero-workspace kernel in the default provider.
+Support supports_strided(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+  auto eligible = supports(ctx, a, attrs);
+  if (!eligible) return eligible;
+  const auto &x = a.input;
+  std::size_t axis = 0;
+  if (!single_axis(x, attrs, axis) ||
+      !(x.ndim() == 2 || (x.ndim() == 3 && x.size(0) == 1)))
+    return Support::No("CNNL strided Sum requires a matrix or a singleton matrix batch");
+  const auto row = x.ndim() - 2;
+  const auto rows = x.size(row), cols = x.size(row + 1);
+  const bool bias = x.dtype() == DataType::kBFloat16 && axis == row &&
+                    ((cols == 1024 && (rows == 256 || rows == 330 || rows == 577)) ||
+                     (rows == 4096 && cols == 4304));
+  const bool last = x.dtype() == DataType::kFloat32 && axis == row + 1 && rows == 256 &&
+                    (cols == 1024 || cols == 1152);
+  // The dense CNNL tree changes for 2048 and 4304 columns. Do not
+  // extend the tiled kernel to them, even when the geometry fits.
+  const auto pitch = x.stride(row + 1);
+  const bool tiled = x.dtype() == DataType::kBFloat16 && axis == row && rows == 4096 &&
+                     (cols == 1024 || cols == 1152) &&
+                     !(cols == 1152 && pitch == 4096 && x.ndim() == 2) &&
+                     (pitch == 4096 || pitch == 4097 || pitch == 4160);
+  if (x.stride(row) != 1 ||
+      (!tiled && ((!bias && !last) || pitch != static_cast<std::int64_t>(rows))))
+    return Support::No("strided Sum requires a qualified transpose");
+
+  int major = 0, minor = 0, patch = 0;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  int isa = 0;
+  if (major != 2 || minor != 2 || patch != 14 ||
+      cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, ctx.device.index()) != cnrtSuccess ||
+      isa != 592)
+    return Support::No("CNNL strided Sum requires CNNL 2.2.14 on mtp_592");
+  if (tiled) {
+#ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+    cnrtDeviceProp_t prop{};
+    if (cnrtGetDeviceProperties(&prop, ctx.device.index()) != cnrtSuccess ||
+        std::strcmp(prop.name, "MLU590-M9D") != 0)
+      return Support::No("BANG strided bias Sum requires MLU590-M9D");
+#else
+    return Support::No("4096-row strided bias Sum requires the BANG kernel");
+#endif
+  }
+  return Support::Yes();
+}
+#endif
+
 struct ReduceDeleter {
   void operator()(cnnlReduceDescriptor_t desc) const noexcept { (void)cnnlDestroyReduceDescriptor(desc); }
 };
 
 class SumKernel final : public sdk::Implementation<Contract> {
 public:
-  SumKernel(const Contract::Args &a, const Contract::Attrs &attrs) {
+  SumKernel(const Contract::Args &a, const Contract::Attrs &attrs, bool strided_reduce = false) {
     std::size_t dim = 0;
     if (!single_axis(a.input, attrs, dim))
       throw std::invalid_argument("CNNL Sum requires one reduction axis");
@@ -68,6 +119,13 @@ public:
     const std::int64_t extent = a.input.size(dim);
     const auto inner = static_cast<std::int64_t>(a.out.numel()) / outer;
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+    if (strided_reduce && extent == 4096 && (inner == 1024 || inner == 1152)) {
+      bias_cols_ = int(inner);
+      bias_pitch_ = int(a.input.stride(dim + 1));
+      return;
+    }
+#endif
     // Only this CNNL revision and geometry have a verified BF16 tree.
     const bool transpose = dim == 0 && a.input.ndim() == 2 && extent == 4096 && inner == 1152 &&
                            a.input.dtype() == DataType::kBFloat16 &&
@@ -137,7 +195,18 @@ public:
 #endif
     const std::int64_t input_dims[] = {outer, extent, inner};
     const std::int64_t output_dims[] = {outer, 1, inner};
-    const std::int64_t input_strides[] = {extent * inner, inner, 1};
+    // Keep the logical reduction axis. Treating storage as a dense
+    // matrix with the other axis would change the reduction tree.
+    std::int64_t input_strides[] = {extent * inner, inner, 1};
+    if (strided_reduce) {
+      if (inner == 1) {
+        input_strides[0] = 1;
+        input_strides[1] = outer;
+      } else {
+        input_strides[1] = 1;
+        input_strides[2] = extent;
+      }
+    }
     const std::int64_t output_strides[] = {inner, inner, 1};
 
     // Preserve the matrix descriptors for leading/trailing reductions.
@@ -159,7 +228,7 @@ public:
     cnnl::check<true>(cnnlGetReduceOpWorkspaceSize_v2(handle_.get(), input_.get(), output_.get(),
         nullptr, reduce_.get(), &reduce_bytes_) == CNNL_STATUS_SUCCESS, "cnnlGetReduceOpWorkspaceSize_v2");
     total_ = reduce_bytes_;
-    if (!a.input.IsContiguous()) prepare_copy(a.input);
+    if (!strided_reduce && !a.input.IsContiguous()) prepare_copy(a.input);
   }
 
   std::size_t workspace_size_in_bytes() const override { return total_; }
@@ -168,6 +237,13 @@ public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     cnnl::check_workspace(ctx, total_, {&a.input, &a.out});
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+    if (bias_cols_) {
+      launch_strided_bias(static_cast<cnrtQueue_t>(ctx.stream), a.input.data(),
+                          const_cast<void *>(a.out.data()), bias_cols_, bias_pitch_);
+      return;
+    }
+#endif
     if (transpose_) {
       launch_transposed_sum(static_cast<cnrtQueue_t>(ctx.stream), a.input.data(),
                             const_cast<void *>(a.out.data()));
@@ -227,6 +303,9 @@ private:
   }
 
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+  int bias_cols_ = 0, bias_pitch_ = 0;
+#endif
   bool transpose_ = false;
   ColumnSum columns_{};
   SmallAxis small_{};
@@ -247,6 +326,12 @@ void cambricon_cnnl_sum::publish(sdk::Registry &registry) {
       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
         return std::make_unique<SumKernel>(args, attrs);
       }, device});
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+  registry.add_variant<Contract>({"cambricon.cnnl.sum.strided", Contract::hash, supports_strided,
+      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+        return std::make_unique<SumKernel>(args, attrs, true);
+      }, device});
+#endif
   registry.set_default<Contract>(device, id);
 }
 } // namespace
