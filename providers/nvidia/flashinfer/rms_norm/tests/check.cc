@@ -96,7 +96,10 @@ void bindings(Environment &env) {
   rms_require(!reg.can_prepare<Op>(ctx, args, {-1.f}, policy), "negative epsilon");
   rms_require(!reg.can_prepare<Op>(ctx, args, {std::numeric_limits<float>::infinity()}, policy),
               "infinite epsilon");
-  auto mixed = Tensor(w.data(), {8}, DataType::kFloat32, env.device);
+  Tensor dx(nullptr, {2, 8}, DataType::kFloat64, env.device);
+  Tensor dw(nullptr, {8}, DataType::kFloat64, env.device);
+  rms_require(!reg.can_prepare<Op>(ctx, {dx, dw, dx}, {}, policy), "FP64");
+  auto mixed = Tensor(nullptr, {8}, DataType::kFloat32, env.device);
   rms_require(!reg.can_prepare<Op>(ctx, {xv, mixed, yv}, {}, policy), "mixed weight");
   Tensor wide(nullptr, {1, 65537}, DataType::kFloat16, env.device);
   Tensor ww(nullptr, {65537}, DataType::kFloat16, env.device);
@@ -107,19 +110,51 @@ void bindings(Environment &env) {
   Scratch scratch(ctx, plan.workspace_size_in_bytes());
   rms_require(!plan.run_if_supported(ctx, args, {.5f}), "attribute mutation");
   rms_require(!plan.run_if_supported(ctx, {xv, wv, x.view(shifted)}, {.25f}), "live overlap");
+  auto bad = ctx;
+  bad.stream = nullptr;
+  rms_require(!plan.run_if_supported(bad, args, {.25f}), "missing stream");
+  bad = ctx;
+  bad.workspace_size_in_bytes--;
+  rms_require(!plan.run_if_supported(bad, args, {.25f}), "short workspace");
+  bad = ctx;
+  for (auto *ptr : {x.data(), w.data(), static_cast<void *>(static_cast<char *>(ctx.workspace) + 1)}) {
+    bad.workspace = ptr;
+    rms_require(!plan.run_if_supported(bad, {xv, wv, xv}, {.25f}), "unsafe alias scratch");
+  }
+  rms_exact(w.download(), weights, "rejected weight");
   rms_exact(x.download(), second, "rejected input");
   rms_exact(y.download(), second, "rejected output");
   plan.run(ctx, args);
   env.sync();
+  const auto first_output = y.download();
+  rms_check_output(first_output, rms_reference(second, weights, second, layout, layout, .25f),
+                   layout, "before rebind");
+  const auto first_weights = weights;
+  weights[0] = rms_number<Half>(1.75);
   Buffer<Half> x2(env, second), w2(env, weights);
   auto rebound = x2.view(shifted), new_weight = w2.weight(8);
   ctx.stream = env.other_stream;
+  auto stream = static_cast<cudaStream_t>(ctx.stream);
+  cudaGraph_t graph{};
+  checked(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal), "alias capture");
   plan.run(ctx, {rebound, new_weight, rebound});
+  checked(cudaStreamEndCapture(stream, &graph), "end alias capture");
+  std::size_t nodes = 0;
+  checked(cudaGraphGetNodes(graph, nullptr, &nodes), "alias nodes");
+  rms_require(nodes == 2, "expected kernel and copy on rebound stream");
+  cudaGraphExec_t exec{};
+  checked(cudaGraphInstantiate(&exec, graph, 0), "instantiate alias");
+  checked(cudaGraphLaunch(exec, stream), "replay alias");
   env.sync(ctx.stream);
+  checked(cudaGraphExecDestroy(exec), "destroy replay");
+  checked(cudaGraphDestroy(graph), "destroy alias graph");
+  rms_exact(x.download(), second, "old input");
+  rms_exact(w.download(), first_weights, "old weight");
+  rms_exact(y.download(), first_output, "old output");
   rms_check_output(x2.download(), rms_reference(second, weights, second, shifted, shifted, .25f),
                    shifted, "rebind");
   rms_exact(w2.download(), weights, "rebound weight");
-  std::cout << "PASS explicit-only, rejection before submit, stream/address/alias rebind\n";
+  std::cout << "PASS explicit-only, FP64/mixed rejection, workspace checks, alias graph replay, stream/address rebind\n";
 }
 
 template <class T> void bench(Environment &env) {

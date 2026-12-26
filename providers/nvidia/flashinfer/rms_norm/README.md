@@ -40,7 +40,7 @@ element per access.
   Width is at most 65536, total rows at most INT32_MAX, nonempty input and
   output storage spans at most UINT32_MAX elements. Empty batches or heads
   submit nothing. Irregular rank-three layouts launch per batch.
-* Pass the caller's stream and independent, element-aligned device workspace
+* Pass an explicit stream owned by the current CUDA context and independent, element-aligned device workspace
   of `plan.workspace_size_in_bytes()` bytes to `plan.run`, or supply a
   stream-ordered allocator to `plan.call`. For matching strides the plan
   reserves up to 256 KiB even for disjoint bindings, so addresses may later
@@ -48,7 +48,8 @@ element per access.
   Exact alias writes to scratch then copies only logical output bytes back
   on the same stream. Padded aliases use one row per copy.
 * Keep all storage alive until completion and order streams when reusing a
-  plan. The package makes no general graph-safety claim. The test inspects
+  plan. The existing NVIDIA active-stream helper uses the driver API to
+  validate context ownership on each call. The package makes no general graph-safety claim. The test inspects
   captured nodes on a non-default stream to verify the actual kernel.
 
 ## Build and check

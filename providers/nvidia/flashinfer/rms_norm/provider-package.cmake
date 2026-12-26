@@ -9,6 +9,10 @@ function(_infiniops_check_flashinfer_rms site)
     message(FATAL_ERROR "Set INFINIOPS_FLASHINFER_RMS_SITE to an absolute wheel installation root")
   endif()
   file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/wheel.sha256" inputs)
+  list(LENGTH inputs count)
+  if(NOT count EQUAL 13)
+    message(FATAL_ERROR "Incomplete FlashInfer RMSNorm source lock")
+  endif()
   foreach(entry IN LISTS inputs)
     if(NOT entry MATCHES "^([0-9a-f]+) ([^ ]+)$")
       message(FATAL_ERROR "Invalid FlashInfer RMSNorm source lock")
@@ -27,7 +31,7 @@ _infiniops_check_flashinfer_rms("${INFINIOPS_FLASHINFER_RMS_SITE}")
 infiniops_add_provider_package(NAME nvidia_flashinfer_rms_norm
   ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS normalization/rms_norm
-  PRIVATE_HEADERS wheel.sha256
+  PRIVATE_HEADERS wheel.sha256 ../../cuda/common/active_stream.h
   SOURCES rms_norm.cu LANGUAGES CXX CUDA
   INCLUDE_DIRS "${INFINIOPS_FLASHINFER_RMS_SITE}/flashinfer/data/include"
-  LINK_LIBRARIES CUDA::cudart)
+  LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)

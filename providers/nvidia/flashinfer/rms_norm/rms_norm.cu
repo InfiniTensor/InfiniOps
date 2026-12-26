@@ -1,3 +1,4 @@
+#include "../../cuda/common/active_stream.h"
 #include <infini/ops/contracts/rms_norm.h>
 
 #include <cuda_runtime.h>
@@ -5,13 +6,16 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace {
 using namespace infini::ops;
 using Op = contracts::RmsNorm;
 constexpr auto device = Device::Type::kNvidia;
+constexpr uint32_t max_width = 65536;
+constexpr uint32_t tile_bytes = 256 * 1024;
+static_assert(tile_bytes >= max_width * sizeof(float));
 
 void check(cudaError_t status) {
   if (status != cudaSuccess)
@@ -25,20 +29,33 @@ Support supports(const Context &ctx, const Op::Args &a, const Op::Attrs &) {
       (type != DataType::kFloat16 && type != DataType::kBFloat16 &&
        type != DataType::kFloat32))
     return Support::No("FlashInfer RMSNorm requires matching NVIDIA FP16, BF16 or FP32");
-  int current = -1;
-  if (cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index())
-    return Support::No("FlashInfer RMSNorm requires the current NVIDIA device");
+  if (!nvidia::owns_stream(ctx))
+    return Support::No("FlashInfer RMSNorm requires a stream owned by the active CUDA context");
 
   // Bound both grid.x and the uint32_t row products inside RMSNormKernel.
   const auto width = a.input.size(-1);
   const auto heads = a.input.ndim() == 3 ? a.input.size(1) : 1;
-  if (width > 65536 || (heads && a.input.size(0) > INT32_MAX / heads))
+  if (width > max_width || (heads && a.input.size(0) > INT32_MAX / heads))
     return Support::No("FlashInfer RMSNorm width or grid exceeds supported range");
-  if (heads && a.input.size(0)) {
-    for (const Tensor *t : {&a.input, &a.out}) {
-      const auto span = rules::rms_detail::span(*t) / rules::rms_detail::element_bytes(type);
-      if (span > UINT32_MAX)
-        return Support::No("FlashInfer RMSNorm exceeds 32-bit indexing");
+  if (!heads || !a.input.size(0)) return Support::Yes();
+  const auto bytes = rules::rms_detail::element_bytes(type);
+  for (const Tensor *t : {&a.input, &a.out}) {
+    if (rules::rms_detail::span(*t) / bytes > UINT32_MAX)
+      return Support::No("FlashInfer RMSNorm exceeds 32-bit indexing");
+  }
+
+  // Recheck scratch alongside live data. Invalid bindings must miss before
+  // the first launch, including when a disjoint plan rebinds in-place.
+  if (ctx.workspace && a.input.data() && a.input.data() == a.out.data()) {
+    const auto base = reinterpret_cast<uintptr_t>(ctx.workspace);
+    const auto size = ctx.workspace_size_in_bytes;
+    if (base % bytes || size > UINTPTR_MAX - base)
+      return Support::No("FlashInfer RMSNorm invalid workspace range");
+    for (const Tensor *t : {&a.input, &a.weight}) {
+      if (!t->data()) continue;
+      const auto ptr = reinterpret_cast<uintptr_t>(t->data());
+      if (ptr <= base ? base - ptr < rules::rms_detail::span(*t) : ptr - base < size)
+        return Support::No("FlashInfer RMSNorm workspace overlaps tensor storage");
     }
   }
   return Support::Yes();
@@ -60,7 +77,7 @@ void submit(cudaStream_t stream, T *x, T *w, T *y, uint32_t rows,
 }
 
 class FlashRms final : public sdk::Implementation<Op> {
-  uint32_t groups_, rows_, width_, xs_, ys_, tile_;
+  uint32_t groups_ = 0, rows_ = 0, width_, xs_ = 0, ys_ = 0, tile_ = 0;
   std::size_t row_bytes_;
 
 public:
@@ -70,18 +87,19 @@ public:
     width_ = x.size(-1);
     row_bytes_ = width_ * rules::rms_detail::element_bytes(x.dtype());
     const auto heads = x.ndim() == 3 ? x.size(1) : 1;
-    const bool flat = x.ndim() == 2 ||
-                      (x.stride(0) == heads * x.stride(1) &&
-                       y.stride(0) == heads * y.stride(1));
+    if (!x.size(0) || !heads) return;
+    const auto packed_heads = [heads](const Tensor &t) {
+      return static_cast<std::size_t>(t.stride(0)) == heads * t.stride(1);
+    };
+    const bool flat = x.ndim() == 2 || (packed_heads(x) && packed_heads(y));
     groups_ = flat ? 1 : x.size(0);
     rows_ = flat ? x.size(0) * heads : heads;
     xs_ = rows_ > 1 ? x.stride(-2) : width_;
     ys_ = rows_ > 1 ? y.stride(-2) : width_;
     // Addresses can become identical after preparation. Reserve a bounded
     // output tile only for layouts where exact alias is possible.
-    tile_ = groups_ && x.strides() == y.strides()
-                ? std::min<uint32_t>(rows_, ys_ == width_ ? 262144 / row_bytes_ : 1)
-                : 0;
+    if (x.strides() == y.strides())
+      tile_ = std::min<uint32_t>(rows_, ys_ == width_ ? tile_bytes / row_bytes_ : 1);
   }
 
   std::size_t workspace_size_in_bytes() const override { return tile_ * row_bytes_; }
@@ -94,8 +112,6 @@ public:
     auto *weight = static_cast<T *>(const_cast<void *>(a.weight.data()));
     auto *output = static_cast<T *>(out.data());
     const bool alias = input == output;
-    if (alias && reinterpret_cast<uintptr_t>(ctx.workspace) % alignof(T))
-      throw std::invalid_argument("FlashInfer RMSNorm requires aligned scratch");
     for (uint32_t g = 0; g < groups_; ++g) {
       auto *x = input + g * a.input.stride(0);
       auto *y = output + g * a.out.stride(0);
@@ -116,7 +132,8 @@ public:
         else
           submit<1>(stream, src, weight, target, count, width_, xs_, pitch, eps);
         if (alias)
-          check(cudaMemcpyAsync(dst, target, count * row_bytes_, cudaMemcpyDeviceToDevice, stream));
+          check(cudaMemcpyAsync(dst, target, count * row_bytes_,
+                                cudaMemcpyDeviceToDevice, stream));
         start += count;
       }
     }
