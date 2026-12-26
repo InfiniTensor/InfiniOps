@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(FlashInferGateCheck LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit 12.8 REQUIRED)
+add_executable(check_flash_gate mixed.cc)
+target_compile_features(check_flash_gate PRIVATE cxx_std_17)
+target_link_libraries(check_flash_gate PRIVATE InfiniOps::infiniops CUDA::cudart)
