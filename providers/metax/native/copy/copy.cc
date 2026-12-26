@@ -57,11 +57,10 @@ bool aligned_pair(const Contract::Args &args) {
 // A token contains 16 independent 64-element heads. Enumerate in token
 // order so both the quotient and remainder use power-of-two divisors.
 // Strides are passed by value in storage units, never via plan-owned memory.
-template <class Word>
-__global__ void copy_heads(Word *__restrict__ dst, const Word *__restrict__ src,
+__global__ void copy_heads(uint4 *__restrict__ dst, const uint4 *__restrict__ src,
                            std::size_t sh, std::size_t st, std::size_t dh, std::size_t dt,
                            unsigned count) {
-  constexpr unsigned width = 64 * sizeof(std::uint16_t) / sizeof(Word);
+  constexpr unsigned width = 64 * sizeof(std::uint16_t) / sizeof(uint4);
   const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= count) return;
   const unsigned token = i / (16 * width);
@@ -70,14 +69,13 @@ __global__ void copy_heads(Word *__restrict__ dst, const Word *__restrict__ src,
   dst[token * dt + head * dh + lane] = src[token * st + head * sh + lane];
 }
 
-template <class Word>
 void launch_heads(Runtime::Stream stream, const Contract::Args &args,
                   const movement::InlineCopyLayout &l) {
-  constexpr unsigned pack = sizeof(Word) / sizeof(std::uint16_t);
+  constexpr unsigned pack = sizeof(uint4) / sizeof(std::uint16_t);
   const auto n = l.count / pack;
   copy_heads<<<(n - 1) / block_size + 1, block_size, 0, stream>>>(
-      static_cast<Word *>(const_cast<void *>(args.out.data())),
-      static_cast<const Word *>(args.input.data()),
+      static_cast<uint4 *>(const_cast<void *>(args.out.data())),
+      static_cast<const uint4 *>(args.input.data()),
       l.src[0] / pack, l.src[1] / pack, l.dst[0] / pack, l.dst[1] / pack, n);
 }
 
@@ -97,12 +95,9 @@ bool head_layout(const Contract::Args &args, const movement::InlineCopyLayout &l
 void submit_inline(const Context &context, const Contract::Args &args,
                    const cuda_style::inline_copy::Layout &layout) {
   const auto stream = static_cast<Runtime::Stream>(context.stream);
-  if (head_layout(args, layout)) {
-    if (aligned_pair(args))
-      launch_heads<uint4>(stream, args, layout);
-    else
-      launch_heads<std::uint16_t>(stream, args, layout);
-  } else if (args.input.element_size() == 8)
+  if (head_layout(args, layout) && aligned_pair(args))
+    launch_heads(stream, args, layout);
+  else if (args.input.element_size() == 8)
     cuda_style::inline_copy::launch<std::uint64_t>(layout, stream, args.input, args.out);
   else if (args.input.element_size() == 4)
     cuda_style::inline_copy::launch<std::uint32_t>(layout, stream, args.input, args.out);
@@ -130,7 +125,7 @@ public:
       // FSDP column slices have a wide pitch and often rebind at a
       // different column. Vectorize only full packs on every row.
       const auto lanes = sizeof(uint4) / args.input.element_size();
-      if (rows_->rows == 8 && rows_->width >= 65536 &&
+      if (rows_->rows == 8 && rows_->width >= 131072 &&
           (args.input.dtype() == DataType::kBFloat16 || args.input.dtype() == DataType::kFloat32) &&
           (rows_->width | rows_->src_pitch | rows_->dst_pitch) % lanes == 0 && aligned_pair(args)) {
         const movement::CopyRows packed{rows_->rows, rows_->width / lanes,
