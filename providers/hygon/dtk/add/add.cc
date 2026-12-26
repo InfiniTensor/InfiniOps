@@ -9,6 +9,9 @@
 #include <cstdint>
 #include <type_traits>
 
+// Use the native HIP ABI without mixing HIP and DTK CUDA frontend headers.
+extern "C" int hipStreamGetDevice(void *, int *);
+
 namespace {
 using namespace infini::ops;
 using Contract = contracts::Add;
@@ -97,7 +100,13 @@ void hygon_dtk_add::publish(sdk::Registry &registry) {
   registry.add<Contract>({
       id, Contract::hash,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
-        return hygon::qualify_add(context, args.input, args.other, args.out);
+        auto support = hygon::qualify_add(context, args.input, args.other, args.out);
+        if (!support || !context.stream) return support;
+        // Check the current binding, including when a prepared plan changes streams.
+        int owner = -1;
+        if (hipStreamGetDevice(context.stream, &owner) != 0 || owner != context.device.index())
+          return Support::No("Hygon Add requires a stream on the active device");
+        return support;
       },
       [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
         return hygon::prepare_add(args);
