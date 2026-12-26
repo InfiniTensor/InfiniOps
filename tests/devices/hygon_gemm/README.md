@@ -43,3 +43,14 @@ configure with `-DHYGON_GEMM_MODERN=ON`, build just
 the public prepared API with reduced precision permitted, verifies both
 compact B layouts and checks the original FP32 accumulation order, guard
 words, tail rows and nearby fallback shapes.
+
+## Ordered BF16 projections
+
+In a typed-only DTK SDK containing both the GEMM package and the strided
+GEMM implementation, configure this fixture with `-DHYGON_GEMM_MODERN=ON`.
+Build `--target hygon_gemm_projection_4096` in Release mode and run
+`hygon_gemm_projection_4096 ORDINAL` on an idle device. The probe uses
+the default registry selection with reduced precision permitted. It checks
+an ordered FP32 host reference, cancellation, overflow, tail rows, both
+compact weight layouts, explicit transpose, padding, adjacent K sizes and
+plan rebinding to misaligned inputs on a second stream.
