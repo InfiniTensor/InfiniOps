@@ -67,6 +67,42 @@ __global__ void integer_to_float(const Int *src,float *dst,std::size_t first,std
   auto i=static_cast<std::size_t>(blockIdx.x)*blockDim.x+threadIdx.x;
   if(i<n) dst[first+i]=static_cast<float>(src[first+i]);
 }
+// Use the same DTK conversions as the scalar path, including NaN handling.
+__device__ float convert_lane(__nv_bfloat16 x) { return __bfloat162float(x); }
+__device__ __nv_bfloat16 convert_lane(float x) { return __float2bfloat16_rn(x); }
+
+template<class In, class Out>
+__global__ void cast_packed(const In *__restrict__ src, Out *__restrict__ dst, unsigned n) {
+  const unsigned tid = blockIdx.x * blockDim.x + threadIdx.x;
+  const unsigned step = gridDim.x * blockDim.x;
+  for (unsigned i = tid * 4; i < (n & ~3u); i += step * 4) {
+    In x[4];
+    Out y[4];
+    __builtin_memcpy(x, __builtin_assume_aligned(src + i, sizeof(x)), sizeof(x));
+#pragma unroll
+    for (unsigned j = 0; j < 4; ++j) y[j] = convert_lane(x[j]);
+    __builtin_memcpy(__builtin_assume_aligned(dst + i, sizeof(y)), y, sizeof(y));
+  }
+  if (tid < n % 4) {
+    const unsigned i = (n & ~3u) + tid;
+    dst[i] = convert_lane(src[i]);
+  }
+}
+
+template<class In, class Out>
+bool launch_packed(const Contract::Args &a, unsigned n, cudaStream_t stream) {
+  const auto *src = static_cast<const In *>(a.input.data());
+  auto *dst = static_cast<Out *>(const_cast<void *>(a.out.data()));
+  // A prepared plan can be rebound with different offsets on either side.
+  if (reinterpret_cast<std::uintptr_t>(src) % (4 * sizeof(In)) ||
+      reinterpret_cast<std::uintptr_t>(dst) % (4 * sizeof(Out))) return false;
+  const unsigned blocks = std::min(65535u, (n + 1023) / 1024);
+  cast_packed<<<blocks, 256, 0, stream>>>(src, dst, n);
+  const auto status = cudaGetLastError();
+  if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+  return true;
+}
+
 __global__ void bf16_to_float(const __nv_bfloat16 *src,float *dst,std::size_t first,std::size_t n) {
   auto i=static_cast<std::size_t>(blockIdx.x)*blockDim.x+threadIdx.x;
   if(i<n) dst[first+i]=__bfloat162float(src[first+i]);
@@ -100,6 +136,15 @@ class Plan final : public sdk::Implementation<Contract> {
   // New integer-to-float conversions have eager qualification only.
   bool capture_safe() const override { return n_ > 0 && capture_; }
   void execute(const Context &ctx,const Contract::Args &a,const Contract::Attrs &) override {
+    // Bound the grid-stride offsets before narrowing to unsigned. Keep the
+    // largest attention scores and small tensors on their existing routes.
+    if (n_ >= (1u << 20) && n_ < (1u << 28)) {
+      const auto stream = static_cast<cudaStream_t>(ctx.stream);
+      if (a.input.dtype() == DataType::kFloat32 && a.out.dtype() == DataType::kBFloat16 &&
+          launch_packed<float, __nv_bfloat16>(a, unsigned(n_), stream)) return;
+      if (a.input.dtype() == DataType::kBFloat16 && a.out.dtype() == DataType::kFloat32 &&
+          launch_packed<__nv_bfloat16, float>(a, unsigned(n_), stream)) return;
+    }
     if (cuda_style::mask_cast::supports(a.input.dtype(), a.out.dtype())) {
       cuda_style::mask_cast::launch(static_cast<cudaStream_t>(ctx.stream), a.input, a.out);
       const auto status = cudaPeekAtLastError();
