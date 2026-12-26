@@ -1,7 +1,9 @@
 #include <infini/ops/contracts/gemm.h>
 
 #include "submission.h"
+#include "../common/workspace.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -86,21 +88,98 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
+// For this tall, narrow product, compute (B^T A^T)^T. CNNL can tile
+// the long dimension as columns and use the 72-wide dimension as rows.
+// Both input transposes are views. The K dimension and its order are unchanged.
+bool transpose_product(const Contract::Args &args, const Contract::Attrs &attrs) {
+  // Opt in before preparing plans: the transpose requires another 18 MiB
+  // and an additional queue submission even on a qualified device.
+  const char *enable = std::getenv("INFINIOPS_CAMBRICON_VISION_PV");
+  if (!enable || std::strcmp(enable, "1") != 0) return false;
+  const auto &a = args.a;
+  const auto &b = args.b;
+  return a.dtype() == DataType::kFloat32 && attrs.alpha.value_or(1.f) == 1.f &&
+         a.ndim() == 3 && b.ndim() == 3 && args.y.ndim() == 3 && args.y.IsContiguous() &&
+         a.size(0) == 16 && a.size(1) == 4096 && a.size(2) == 4096 &&
+         a.stride(0) == 4096 * 4096 &&
+         ((a.stride(1) == 4096 && a.stride(2) == 1) ||
+          (a.stride(1) == 1 && a.stride(2) == 4096)) &&
+         b.size(0) == 16 && b.size(1) == 4096 && b.size(2) == 72 &&
+         b.stride(0) == 72 && b.stride(1) == 1152 && b.stride(2) == 1 &&
+         tf32_override() != Tf32Override::Unsupported;
+}
+
+Tensor transposed_view(const Tensor &x) {
+  return {nullptr, {x.size(0), x.size(2), x.size(1)}, x.dtype(), x.device(),
+          {x.stride(0), x.stride(2), x.stride(1)}};
+}
+
+Tensor product_buffer(const Tensor &y, void *data) {
+  return {data, {y.size(0), y.size(2), y.size(1)}, y.dtype(), y.device()};
+}
+
+cambricon::GemmSubmission<true> prepare_product(const Contract::Args &args,
+                                                bool full_fp32, bool transpose) {
+  const auto configure = full_fp32 ? configure_full_fp32 : nullptr;
+  if (transpose)
+    return {transposed_view(args.b), transposed_view(args.a), product_buffer(args.y, nullptr),
+            configure};
+  return {args.a, args.b, args.y, configure};
+}
+
 class GemmKernel final : public sdk::Implementation<Contract> {
 public:
   GemmKernel(const Contract::Args &args, const Contract::Attrs &attrs)
       : full_fp32_(attrs.full_fp32),
         override_(full_fp32_ ? checked_override() : Tf32Override::Unset),
-        submission_(args.a, args.b, args.y, full_fp32_ ? configure_full_fp32 : nullptr) {}
+        transpose_(transpose_product(args, attrs)),
+        submission_(prepare_product(args, full_fp32_, transpose_)) {
+    if (!transpose_)
+      return;
+    namespace api = cambricon::cnnl;
+    handle_ = api::create_handle<true>();
+    const std::int64_t rows = args.y.size(1), cols = args.y.size(2);
+    const std::int64_t shape[] = {static_cast<std::int64_t>(args.y.size(0)), rows, cols};
+    const std::int64_t input[] = {rows * cols, 1, rows};
+    const std::int64_t output[] = {rows * cols, cols, 1};
+    source_ = api::create_descriptor<true>(args.y.dtype(), 3, shape, input);
+    target_ = api::create_descriptor<true>(args.y.dtype(), 3, shape, output);
+    api::check<true>(cnnlGetCopyWorkspaceSize(handle_.get(), source_.get(), target_.get(),
+                                              &copy_bytes_) == CNNL_STATUS_SUCCESS,
+                     "query transposed GEMM copy workspace");
+    staging_bytes_ = args.y.numel() * args.y.element_size();
+    if (std::max(copy_bytes_, submission_.workspace_size_in_bytes()) >
+        std::numeric_limits<std::size_t>::max() - staging_bytes_)
+      throw std::overflow_error("transposed GEMM workspace overflow");
+  }
 
   std::size_t workspace_size_in_bytes() const override {
-    return submission_.workspace_size_in_bytes();
+    return staging_bytes_ + std::max(copy_bytes_, submission_.workspace_size_in_bytes());
   }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
     if (full_fp32_ && tf32_override() != override_)
       throw std::invalid_argument("FullFp32 GEMM's process TF32 override changed after preparation");
+    if (transpose_) {
+      cambricon::cnnl::check_workspace(context, workspace_size_in_bytes(),
+                                        {&args.a, &args.b, &args.y});
+      // Both submissions use the caller's stream. Only the intermediate
+      // result remains live across the two, so their scratch can overlap.
+      auto *scratch = static_cast<char *>(context.workspace) + staging_bytes_;
+      const auto gemm_bytes = submission_.workspace_size_in_bytes();
+      submission_.execute(context.stream, gemm_bytes ? scratch : nullptr, gemm_bytes,
+                          args.b, args.a, product_buffer(args.y, context.workspace), 1.f, 0.f);
+      cambricon::cnnl::check<true>(
+          cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(context.stream)) == CNNL_STATUS_SUCCESS,
+          "set transposed GEMM copy queue");
+      cambricon::cnnl::check<true>(
+          cnnlCopy_v2(handle_.get(), source_.get(), context.workspace, target_.get(),
+                      const_cast<void *>(args.y.data()), copy_bytes_ ? scratch : nullptr,
+                      copy_bytes_) == CNNL_STATUS_SUCCESS,
+          "copy transposed GEMM output");
+      return;
+    }
     submission_.execute(context.stream, context.workspace, context.workspace_size_in_bytes,
                         args.a, args.b, args.y, attrs.alpha.value_or(1.0F), 0.0F);
   }
@@ -108,7 +187,11 @@ public:
 private:
   const bool full_fp32_;
   const Tf32Override override_;
+  const bool transpose_;
   cambricon::GemmSubmission<true> submission_;
+  cambricon::cnnl::Handle handle_;
+  cambricon::cnnl::Descriptor source_, target_;
+  std::size_t staging_bytes_ = 0, copy_bytes_ = 0;
 };
 
 struct cambricon_cnnl_gemm final {
