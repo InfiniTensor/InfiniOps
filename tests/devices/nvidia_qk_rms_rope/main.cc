@@ -293,21 +293,24 @@ void test_phases(int dim, int rotary, ptrdiff_t cs, ptrdiff_t ss, int mode) {
   Context ctx(device);
   ctx.stream = first.handle;
   const auto &reg = sdk::global_registry();
-  auto x = a.forward();
-  auto g = a.backward(3);
-  x.cos = g.cos = c.view();
-  x.sin = g.sin = s.view();
+  auto forward = [](Case &item, Tensor cosine, Tensor sine) {
+    auto a = item.forward();
+    return F::Args{a.q, a.k, a.wq, a.wk, cosine, sine, a.qo, a.ko, a.rq, a.rk};
+  };
+  auto backward = [](Case &item, Tensor cosine, Tensor sine) {
+    auto g = item.backward(3);
+    return B::Args{g.dqo, g.dko, g.q, g.k, g.wq, g.wk, cosine, sine,
+                   g.rq, g.rk, g.dq, g.dk, g.dwq, g.dwk};
+  };
   F::Attrs fa{eps, mode, rotary};
   B::Attrs ba{eps, mode, rotary};
-  auto fwd = reg.prepare<F>(ctx, x, fa);
-  auto bwd = reg.prepare<B>(ctx, g, ba);
+  auto fwd = reg.prepare<F>(ctx, forward(a, c.view(), s.view()), fa);
+  auto bwd = reg.prepare<B>(ctx, backward(a, c.view(), s.view()), ba);
   require(fwd.provider_id() == "nvidia.cuda.qk_rms_rope" &&
           bwd.provider_id() == "nvidia.cuda.qk_rms_rope_backward", "pitched pair");
   const Tensor columns(a.c.data(), {a.t, a.width}, bf, device, {1, ptrdiff_t(a.t)});
-  auto bad = x;
-  bad.cos = columns;
-  auto bad_grad = g;
-  bad_grad.sin = columns;
+  auto bad = forward(a, columns, s.view());
+  auto bad_grad = backward(a, c.view(), columns);
   require(!reg.can_prepare<F>(ctx, bad, fa) && !reg.can_prepare<B>(ctx, bad_grad, ba),
           "nonunit phase columns");
   require(!fwd.run_if_supported(ctx, a.forward(), fa) &&
@@ -317,10 +320,8 @@ void test_phases(int dim, int rotary, ptrdiff_t cs, ptrdiff_t ss, int mode) {
     auto &sin = item == &a ? s : s2;
     auto stream = item == &a ? first.handle : second.handle;
     ctx.stream = stream;
-    x = item->forward();
-    g = item->backward(3);
-    x.cos = g.cos = cos.view();
-    x.sin = g.sin = sin.view();
+    auto x = forward(*item, cos.view(), sin.view());
+    auto g = backward(*item, cos.view(), sin.view());
     Graph graph;
     capture_kernel_graph(graph, stream, 3, [&] { fwd.run(ctx, x); bwd.run(ctx, g); });
     checked(cudaGraphLaunch(graph.executable, stream));
