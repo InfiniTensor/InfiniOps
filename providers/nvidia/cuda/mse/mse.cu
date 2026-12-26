@@ -1,8 +1,13 @@
 #include <infini/ops/contracts/mse.h>
 
 #include <cub/device/device_reduce.cuh>
+#if __has_include(<cub/iterator/counting_input_iterator.cuh>)
 #include <cub/iterator/counting_input_iterator.cuh>
 #include <cub/iterator/transform_input_iterator.cuh>
+#else
+#include <thrust/iterator/counting_iterator.h>
+#include <thrust/iterator/transform_iterator.h>
+#endif
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -31,10 +36,16 @@ struct SquareDifference {
   }
 };
 
-using Squares = cub::TransformInputIterator<float, SquareDifference, cub::CountingInputIterator<int>>;
+#if __has_include(<cub/iterator/counting_input_iterator.cuh>)
+using Indices = cub::CountingInputIterator<int>;
+using Squares = cub::TransformInputIterator<float, SquareDifference, Indices>;
+#else
+using Indices = thrust::counting_iterator<int>;
+using Squares = thrust::transform_iterator<SquareDifference, Indices, float, float>;
+#endif
 
 Squares squared_differences(const Contract::Args &args) {
-  return Squares(cub::CountingInputIterator<int>(0),
+  return Squares(Indices(0),
                  {static_cast<const float *>(args.input.data()), static_cast<const float *>(args.target.data())});
 }
 
