@@ -3,10 +3,11 @@
 #include "native/cuda/hygon/runtime_.h"
 #include "../../../common/cuda_style/mul/submission.h"
 #include <cuda_runtime.h>
-#include "linear.cuh"
+#include "matrix.cuh"
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 namespace {
@@ -17,13 +18,26 @@ using Backend=Runtime<device>;
 class MulPlan final : public sdk::Implementation<Contract> {
  public:
   explicit MulPlan(const Contract::Args &a)
-      : layout_(LinearLayout::prepare(a.input, a.other, a.out)),
-        submission_(a.input, a.other, a.out) {}
+      : layout_(LinearLayout::prepare(a.input, a.other, a.out)) {
+    if (layout_.pattern == Pattern::Generic) {
+      matrix_ = MatrixLayout::prepare(a.input, a.other, a.out);
+      submission_.emplace(a.input, a.other, a.out);
+    }
+  }
   void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &) override {
     if (!a.out.numel()) return;
     auto stream = static_cast<Backend::Stream>(c.stream);
-    if (layout_.pattern == Pattern::Generic)
-      submission_.run(stream, a.input.data(), a.other.data(), const_cast<void *>(a.out.data()));
+    // A dense plan can be rebound to an exact alias. Re-evaluate that case
+    // from live bindings, without preparing generic metadata on dense calls.
+    const bool alias = a.out.data() == a.input.data() || a.out.data() == a.other.data();
+    const auto matrix = alias ? MatrixLayout::prepare(a.input, a.other, a.out) : matrix_;
+    if (matrix.aligned(a.input, a.other, a.out)) {
+      if (a.out.dtype() == DataType::kFloat32)
+        submit_matrix<float>(stream, matrix, a.input, a.other, a.out);
+      else
+        submit_matrix<TypeMapType<device, DataType::kBFloat16>>(stream, matrix, a.input, a.other, a.out);
+    } else if (layout_.pattern == Pattern::Generic)
+      submission_->run(stream, a.input.data(), a.other.data(), const_cast<void *>(a.out.data()));
     else if (a.out.dtype() == DataType::kFloat32)
       submit_linear<float>(stream, layout_, a.input, a.other, a.out);
     else
@@ -33,8 +47,10 @@ class MulPlan final : public sdk::Implementation<Contract> {
       throw std::runtime_error(std::string("Hygon Mul launch failed: ") + cudaGetErrorString(status));
   }
  private:
+  MatrixLayout matrix_;
   LinearLayout layout_;
-  cuda_style::MulSubmission<Backend, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true> submission_;
+  using Submission = cuda_style::MulSubmission<Backend, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true>;
+  std::optional<Submission> submission_;
 };
 Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs &) {
   if(!c.stream)
@@ -43,8 +59,9 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
     return Support::No("Hygon Mul requires its owning device");
   if(a.out.dtype()!=DataType::kFloat32 && a.out.dtype()!=DataType::kBFloat16)
     return Support::No("Hygon Mul supports FP32 and BF16");
-  if(a.out.data() && (a.out.data()==a.input.data() || a.out.data()==a.other.data()))
-    return Support::No("Hygon Mul requires disjoint output");
+  if(a.out.data() && (a.out.data()==a.input.data() || a.out.data()==a.other.data()) &&
+     !MatrixLayout::prepare(a.input, a.other, a.out).aligned(a.input, a.other, a.out))
+    return Support::No("Hygon Mul requires disjoint output outside aligned matrices");
   const bool linear = a.input.shape()==a.out.shape() && a.other.shape()==a.out.shape() &&
                       a.input.IsContiguous() && a.other.IsContiguous() && a.out.IsContiguous();
   if(a.out.ndim()>cuda_style::kInlineBinaryRank && !linear)
