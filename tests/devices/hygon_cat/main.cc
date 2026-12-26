@@ -1,0 +1,194 @@
+#include "../cuda_eager_fixture.h"
+#include <infini/ops/contracts/cat.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <limits>
+#include <string>
+
+namespace infini::ops::sdk {
+void register_hygon_dtk_cat(Registry &);
+}
+
+namespace {
+using namespace infini::ops;
+using namespace infini::ops::verification::cuda_fixture;
+using Cat = contracts::Cat;
+using Bytes = std::vector<std::uint8_t>;
+
+struct View {
+  std::vector<std::size_t> shape;
+  std::vector<std::ptrdiff_t> strides;
+
+  std::size_t span() const {
+    std::size_t n = 1;
+    for (std::size_t d = 0; d < shape.size(); ++d) {
+      if (!shape[d]) return 0;
+      n += (shape[d] - 1) * strides[d];
+    }
+    return n;
+  }
+};
+
+struct Storage {
+  Bytes host;
+  std::unique_ptr<void, decltype(&cudaFree)> data{nullptr, cudaFree};
+  explicit Storage(std::size_t bytes) : host(bytes + 64, 0xa5) {
+    void *p = nullptr;
+    checked(cudaMalloc(&p, host.size()));
+    data.reset(p);
+  }
+  void upload() {
+    checked(cudaMemcpy(data.get(), host.data(), host.size(), cudaMemcpyHostToDevice));
+  }
+  void verify() const {
+    Bytes actual(host.size());
+    checked(cudaMemcpy(actual.data(), data.get(), actual.size(), cudaMemcpyDeviceToHost));
+    require(actual == host, "Cat data, guard or read-only input mismatch");
+  }
+};
+
+// CPU oracle walks the *output* in logical order, selecting a source
+// independently of how the device partitions the grid.
+struct Sample {
+  Storage a, b, dst;
+  std::size_t offset;
+  Cat::Args args;
+
+  Sample(Device device, DataType type, const View &x, const View &y, const View &out,
+         std::size_t axis, std::size_t bytes, unsigned shift, bool zero_pad)
+      : a(x.span() * bytes), b(y.span() * bytes), dst(out.span() * bytes),
+        offset(16 + shift * bytes),
+        args{{Tensor(static_cast<char *>(a.data.get()) + offset, x.shape, type, device, x.strides),
+              Tensor(static_cast<char *>(b.data.get()) + offset, y.shape, type, device, y.strides)},
+             Tensor(static_cast<char *>(dst.data.get()) + offset, out.shape, type, device, out.strides)} {
+    const std::uint16_t bits[] = {0, 0x8000, 0xff80, 0x7f80, 0x7fc1, 0x7fc2, 1, 0x7f7f};
+    for (auto *s : {&a, &b}) {
+      const auto n = (s->host.size() - 64) / bytes;
+      for (std::size_t i = 0; i < n; ++i) {
+        auto *p = s->host.data() + offset + i * bytes;
+        for (std::size_t j = 0; j < bytes; ++j)
+          p[j] = (i * 31 + j * 11 + i / 13 + 7 * shift + (s == &b)) & 255;
+        if (type == DataType::kBool) p[0] &= 1;
+        if (type == DataType::kBFloat16 && i < 8) std::memcpy(p, &bits[i], 2);
+        if (zero_pad && s == &b) std::memset(p, 0, bytes);
+      }
+      s->upload();
+    }
+    dst.upload();
+    for (std::size_t i = 0; i < args.out.numel(); ++i) {
+      std::size_t q = i, to = 0, from_x = 0, from_y = 0;
+      bool first = true;
+      for (auto d = out.shape.size(); d-- > 0;) {
+        auto index = q % out.shape[d];
+        q /= out.shape[d];
+        to += index * out.strides[d];
+        from_x += index * x.strides[d];
+        if (d == axis && index >= x.shape[d]) {
+          first = false;
+          index -= x.shape[d];
+        }
+        from_y += index * y.strides[d];
+      }
+      const auto *source = first ? a.host.data() + from_x * bytes : b.host.data() + from_y * bytes;
+      std::memcpy(dst.host.data() + offset + to * bytes, source + offset, bytes);
+    }
+  }
+  void verify() const { a.verify(); b.verify(); dst.verify(); }
+};
+
+void test(sdk::Registry &registry, const Context &ctx, DataType type, std::size_t bytes,
+          const View &x, const View &y, const View &out, int dim, bool zero_pad = false) {
+  const std::size_t axis = dim < 0 ? int(out.shape.size()) + dim : dim;
+  Sample first(ctx.device, type, x, y, out, axis, bytes, 0, zero_pad);
+  Sample second(ctx.device, type, x, y, out, axis, bytes, 1, zero_pad);
+  auto plan = registry.prepare<Cat>(ctx, first.args, {dim});
+  require(plan.workspace_size_in_bytes() == 0 && !plan.capture_safe(), "Cat plan policy changed");
+  plan.run(ctx, first.args);
+  plan.run(ctx, second.args);
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  first.verify();
+  second.verify();
+
+  auto changed = first.args;
+  changed.inputs.pop_back();
+  require(!plan.run_if_supported(ctx, changed, {dim}), "changed list accepted");
+  require(!plan.run_if_supported(ctx, first.args, {dim + 1}), "changed axis accepted");
+  if (x.shape != y.shape || x.strides != y.strides) {
+    const Cat::Args reversed{{first.args.inputs[1], first.args.inputs[0]}, first.args.out};
+    require(!plan.run_if_supported(ctx, reversed, {dim}), "changed input metadata accepted");
+  }
+  if (x.span()) {
+    const auto alias = Tensor(static_cast<char *>(first.a.data.get()) + first.offset,
+                              out.shape, type, ctx.device, out.strides);
+    require(!plan.run_if_supported(ctx, {first.args.inputs, alias}, {dim}), "overlapping output accepted");
+  }
+}
+
+void cases(sdk::Registry &registry, const Context &ctx) {
+  using D = DataType;
+  for (std::size_t h : {4, 8}) {
+    for (std::size_t t : {256, 305, 351}) {
+      const auto pitch = std::ptrdiff_t(t * 128);
+      const View a{{1, h, t, 128}, {1, pitch, 128, 1}};
+      const View b{{1, h, t, 128}, {1, 256, std::ptrdiff_t(h * 256), 1}};
+      const View out{{1, h, t, 256}, {1, pitch * 2, 256, 1}};
+      test(registry, ctx, D::kBFloat16, 2, a, b, out, -1);
+      test(registry, ctx, D::kBFloat16, 2, b, a, out, 3);
+    }
+  }
+  test(registry, ctx, D::kBFloat16, 2, {{1, 8, 209, 64}, {107008, 13376, 64, 1}},
+       {{1, 8, 209, 192}, {428032, 256, 2048, 1}}, {{1, 8, 209, 256}, {428032, 53504, 256, 1}}, -1);
+  test(registry, ctx, D::kBool, 1, {{2, 3, 5, 3}, {0, 5, 23, 1}},
+       {{2, 3, 5, 7}, {128, 0, 9, 1}}, {{2, 3, 5, 10}, {150, 50, 10, 1}}, -1);
+  test(registry, ctx, D::kFloat32, 4, {{3, 17, 5}, {10, 0, 1}},
+       {{3, 17, 8}, {8, 24, 1}}, {{3, 17, 13}, {221, 13, 1}}, 2);
+  test(registry, ctx, D::kBFloat16, 2, {{4097, 129}, {144, 1}}, {{3, 129}, {0, 1}},
+       {{4100, 129}, {129, 1}}, -2, true);
+  test(registry, ctx, D::kFloat64, 8, {{13, 8}, {8, 1}}, {{5, 8}, {0, 1}},
+       {{18, 8}, {8, 1}}, 0);
+  // Unchanged dense, empty and small strided memcpy routes.
+  test(registry, ctx, D::kInt32, 4, {{2, 1}, {1, 1}}, {{2, 2}, {2, 1}}, {{2, 3}, {3, 1}}, 1);
+  test(registry, ctx, D::kFloat16, 2, {{0, 2}, {2, 1}}, {{1, 2}, {2, 1}}, {{1, 2}, {2, 1}}, 0);
+  test(registry, ctx, D::kUInt8, 1, {{2, 2}, {1, 2}}, {{2, 1}, {0, 1}}, {{2, 3}, {6, 1}}, -1);
+  auto tensor = [&](std::ptrdiff_t inner) {
+    return Tensor(nullptr, {4097, 3}, D::kFloat32, ctx.device, {12, inner});
+  };
+  Cat::Args args{{tensor(1), tensor(1)}, Tensor(nullptr, {4097, 6}, D::kFloat32, ctx.device)};
+  require(!registry.can_prepare<Cat>(Context(ctx.device), args, {-1}), "missing stream accepted");
+  require(!registry.can_prepare<Cat>(ctx, args, {-3}), "invalid axis accepted");
+  require(!registry.can_prepare<Cat>(ctx, {{tensor(2), tensor(1)}, args.out}, {-1}),
+          "over-budget fallback accepted");
+  auto bad_out = Tensor(nullptr, {4097, 6}, D::kFloat32, ctx.device, {5, 1});
+  require(!registry.can_prepare<Cat>(ctx, {args.inputs, bad_out}, {-1}), "overlapping rows accepted");
+  auto huge = Tensor(nullptr, {4097, 3}, D::kFloat32, ctx.device,
+                     {std::numeric_limits<std::ptrdiff_t>::max(), 1});
+  require(!registry.can_prepare<Cat>(ctx, {{huge, tensor(1)}, args.out}, {-1}), "span overflow accepted");
+  auto big = Tensor(nullptr, {1u << 28, 3}, D::kFloat32, ctx.device, {12, 1});
+  auto big_out = Tensor(nullptr, {1u << 28, 6}, D::kFloat32, ctx.device);
+  require(!registry.can_prepare<Cat>(ctx, {{big, big}, big_out}, {-1}), "32-bit index overflow accepted");
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  try {
+    require(argc == 2, "usage: hygon_cat_conformance ordinal");
+    const int ordinal = std::stoi(argv[1]);
+    checked(cudaSetDevice(ordinal));
+    Stream stream;
+    Context ctx(Device(Device::Type::kHygon, ordinal));
+    ctx.stream = stream.handle;
+    sdk::Registry registry;
+    sdk::register_hygon_dtk_cat(registry);
+    registry.freeze();
+    cases(registry, ctx);
+    registry.clear_plan_cache();
+    std::cout << "HYGON_CAT_CONFORMANCE_PASS\n";
+    return 0;
+  } catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
