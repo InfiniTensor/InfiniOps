@@ -87,15 +87,32 @@ void exercise(std::size_t rows, std::size_t cols, int mode, float eps,
   ctx.workspace_size_in_bytes = space.bytes;
   require(!reg.can_prepare<Op>(ctx, a, {eps, 2}, selected) &&
           !reg.can_prepare<Op>(ctx, a, {INFINITY, mode}, selected) &&
+          !reg.can_prepare<Op>(ctx, a, {NAN, mode}, selected) &&
+          !reg.can_prepare<Op>(ctx, a, {-eps, mode}, selected) &&
           !reg.can_prepare<Op>(ctx, a, {0.f, mode}, selected), "bad attributes");
+  Tensor flat(x.data, {n}, bf, device);
+  Tensor bad_stats(r.data, {rows}, bf, device);
+  Tensor wide_weight(w.data, {cols + 1}, bf, device);
+  require(!reg.can_prepare<Op>(ctx, {flat, a.w, a.y, a.r}, v, selected) &&
+          !reg.can_prepare<Op>(ctx, {a.x, a.w, a.y, bad_stats}, v, selected) &&
+          !reg.can_prepare<Op>(ctx, {a.x, wide_weight, a.y, a.r}, v, selected),
+          "invalid metadata accepted");
+  if (cols > 1) {
+    Tensor gap(w.data, {cols}, bf, device, {2});
+    require(!reg.can_prepare<Op>(ctx, {a.x, gap, a.y, a.r}, v, selected), "strided weight");
+  }
   if (rows > 1) {
+    Tensor strided(r.data, {rows}, DataType::kFloat32, device, {2});
+    require(!reg.can_prepare<Op>(ctx, {a.x, a.w, a.y, strided}, v, selected), "strided stats");
     Tensor gap(x.data, {rows, cols}, bf, device, {std::ptrdiff_t(cols + 1), 1});
     Tensor padded(y.data, {rows, cols}, bf, device, {std::ptrdiff_t(cols + 1), 1});
     require(!reg.can_prepare<Op>(ctx, {gap, a.w, a.y, a.r}, v, selected) &&
             !reg.can_prepare<Op>(ctx, {a.x, a.w, padded, a.r}, v, selected), "row pitch accepted");
   }
-  require(!plan.run_if_supported(ctx, {a.x, a.w, a.x, a.r}, v) &&
-          !plan.run_if_supported(ctx, {a.x, a.w, matrix(x, 1), a.r}, v) &&
+  Tensor weight_in_y(y.data, {cols}, bf, device);
+  require(!plan.run_if_supported(ctx, {a.x, weight_in_y, a.y, a.r}, v) &&
+          !plan.run_if_supported(ctx, {a.x, a.w, a.x, a.r}, v) &&
+          (n == 1 || !plan.run_if_supported(ctx, {a.x, a.w, matrix(x, 1), a.r}, v)) &&
           !plan.run_if_supported(ctx, {a.x, a.w, a.y,
               Tensor(y.data, {rows}, DataType::kFloat32, device)}, v), "alias accepted");
   ctx.stream = nullptr;
@@ -130,6 +147,7 @@ void exercise(std::size_t rows, std::size_t cols, int mode, float eps,
         for (std::size_t j = 0; j < cols; ++j) hx[k + j] = j % 2 ? 0x8000 : 0;
         if (rows > 2) hx[k + cols] = 0x7fc1;
         if (rows > 3) hx[k + 2 * cols] = 0x7f80;
+        if (rows > 4) hx[k + 3 * cols] = 0xff80;
       }
     }
     x.put(hx);
@@ -199,6 +217,14 @@ int main(int argc, char **argv) {
     std::cout << name << std::endl;
     exercise(rows, cols, mode, eps, &input, reject);
   }
+  for (int mode : {0, 1}) exercise(1, 1, mode, 1.e-6f);
+  // Training trace lengths. Q and K flatten only for a dense head layout.
+  for (auto rows : {303, 346}) {
+    exercise(rows, 4096, 0, 1.e-6f);
+    exercise(rows * 32, 128, 0, 1.e-6f);
+    exercise(rows * 8, 128, 0, 1.e-6f);
+  }
+  for (auto rows : {674, 719}) exercise(rows, 4096, 0, 1.e-5f);
   for (auto rows : {1, 63, 64, 286, 314, 319, 341, 475, 759, 760, 4097})
     for (int mode : {0, 1}) exercise(rows, 4096, mode, 1.e-6f);
   for (auto rows : {2552, 10048, 10208})
