@@ -26,3 +26,6 @@ infiniops_add_provider_package(NAME hygon_dtk_lora_linear ROOT "${CMAKE_CURRENT_
   INCLUDE_DIRS "${_hygon_dtk_include}"
   LINK_LIBRARIES CUDA::cudart "${_hygon_dtk_cublas}" "${_hygon_dtk_hip_runtime}")
 infiniops_hygon_dtk_device_code(infiniops_package_hygon_dtk_lora_linear)
+if(NOT INFINIOPS_HYGON_ARCH STREQUAL "gfx936")
+  message(FATAL_ERROR "Hygon LoRA requires gfx936")
+endif()
