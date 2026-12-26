@@ -101,6 +101,17 @@ template <class Word> void exercise(std::size_t rows, std::size_t cols) {
       dy[offset + 1] = bf ? 0x7180u : 0x71800000u;
       x[offset + 2] = bf ? 0xc2b1u : 0xc2b10000u;
       dy[offset + 2] = dy[offset + 1];
+      // BF16 x=-47.75, dy=2^-64. Multiplying dy into sigmoid before
+      // applying the remaining factor gives 0x8033 instead of 0x8032.
+      x[offset + 3] = bf ? 0xc23fu : 0xbfe49564u;
+      dy[offset + 3] = bf ? 0x1f80u : 0x402db87eu;
+      const std::uint32_t special[] = {0, 0x80000000u, 0x7f800000u, 0xff800000u,
+                                       0x7fc10000u, 0x7f810000u, 0x00800000u, 0x7f7f0000u};
+      int j = offset + 4;
+      for (auto value : special) {
+        x[j] = Word(value >> (bf ? 16 : 0));
+        dy[j++] = bf ? 0x3f80u : 0x3f800000u;
+      }
     }
     input.put(x);
     grad.put(dy);
@@ -122,6 +133,7 @@ template <class Word> void exercise(std::size_t rows, std::size_t cols) {
     require(actual == ref.get<Word>(), "gradient or padding mismatch");
     require(input.get<Word>() == x && grad.get<Word>() == dy, "input modified");
     if (n && !shared) {
+      require(actual[offset + 3] == (bf ? 0x8032u : 0xbe53483cu), "multiplication order changed");
       require(actual[offset] == (bf ? 1u : 2u), "subnormal rounding changed");
       require(actual[offset + 1] == (bf ? 0x8000u : 0x80000000u), "lost negative zero");
       require(actual[offset + 2] == (bf ? 0xb4dbu : 0xb4daaee4u), "near-overflow result changed");
