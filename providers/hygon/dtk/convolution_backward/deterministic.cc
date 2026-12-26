@@ -275,13 +275,11 @@ cudaError_t hygon_deterministic_conv_backward(
   if (dw && !g.depthwise && g.batch == 32 && g.kh == 3 && g.kw == 3 &&
       g.sh == 1 && g.sw == 1 && g.ph == 1 && g.pw == 1 && g.h == g.w &&
       g.oh == g.h && g.ow == g.w && g.cin % 4 == 0 && g.cout % 4 == 0 &&
-      (g.h == 2 || g.h == 4 || g.h == 8 || g.h == 16) &&
-      g.cout == std::min(512, 2048 / g.h) &&
-      (g.cin == g.cout || (g.h != 2 && g.cin == g.cout / 2))) {
+      ((g.h == 4 && g.cout == 512 && (g.cin == 256 || g.cin == 512)) ||
+       (g.h == 8 && g.cout == 256 && (g.cin == 128 || g.cin == 256)) ||
+       (g.h == 16 && g.cout == 128 && (g.cin == 64 || g.cin == 128)))) {
     const dim3 grid(g.cin / 4, g.cout / 4, 9);
-    if (g.h == 2)
-      spatial_weight<2><<<grid, 64, 0, stream>>>(input, dy, dw, g.cin, g.cout);
-    else if (g.h == 4)
+    if (g.h == 4)
       spatial_weight<4><<<grid, 64, 0, stream>>>(input, dy, dw, g.cin, g.cout);
     else if (g.h == 8)
       spatial_weight<8><<<grid, 64, 0, stream>>>(input, dy, dw, g.cin, g.cout);
