@@ -117,11 +117,17 @@ struct PackedGradient final : sdk::Implementation<contracts::FlashAttnVarlenBack
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     if (!tiled::domain<Contract>(ctx, a, v)) return Native{}.execute(ctx, a, v);
-    constexpr int waves = 4, tiles = 2;
+    constexpr int waves = 4;
     auto s = tiled::shape(a.q, v);
     auto launch = [&](auto query, auto tail) {
       constexpr bool dq = decltype(query)::value;
-      constexpr int rows = dq ? 2 : 1, block_rows = rows * waves * 16;
+      // A full KV block can reuse the same Q, dO, O and row reduction
+      // across 128 keys. Halve the streamed tile to contain register use.
+      // Keep the smaller KV block when the final tile needs predicates.
+      constexpr bool wide_kv = !dq && !decltype(tail)::value;
+      constexpr int rows = dq || wide_kv ? 2 : 1;
+      constexpr int tiles = wide_kv ? 1 : 2;
+      constexpr int block_rows = rows * waves * 16;
       dim3 grid((s.n + block_rows - 1) / block_rows, s.heads);
       tiled::vjp<dq, rows, tiles, waves, decltype(tail)::value>
           <<<grid, waves * 64, 0, static_cast<Stream>(ctx.stream)>>>(
