@@ -114,5 +114,28 @@ int main() {
     checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
     data.check(ref);
   }
+  const auto &registry = sdk::global_registry();
+  const Policy paired{std::string("hygon.dtk.layer_norm_training.paired:") + F::hash};
+  const auto a = ref.args(ctx.device);
+  const F::Attrs attrs{1.e-6};
+  auto trial = registry.prepare<F>(ctx, a, attrs, paired);
+  require(trial.provider_id() == paired.provider_id && trial.workspace_size_in_bytes() == 0, "paired");
+  for (unsigned mask : {0u, 1u, 2u, 4u, 8u, 0u}) {
+    Batch data(mask);
+    ctx.stream = mask ? first.handle : second.handle;
+    trial.run(ctx, data.args(ctx.device));
+    checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+    data.check(ref);
+  }
+  Context missing(ctx.device);
+  require(!trial.run_if_supported(missing, a, attrs), "missing stream");
+  const F::Args alias{a.input, a.weight, a.bias, a.out, a.mean, a.mean};
+  require(!trial.run_if_supported(ctx, alias, attrs), "statistics overlap");
+  const F::Args partial{a.input, a.weight, std::nullopt, a.out, a.mean, a.rstd};
+  auto preference = registry.resolve_preference<F>(ctx, paired);
+  auto fallback = registry.prepare_preferred<F>(ctx, partial, attrs, [&](const auto &) { return &preference; });
+  require(fallback.provider_id() == plan.provider_id(), "partial affine fallback");
+  ref.check(ref);
+  std::cout << "PASS " << trial.provider_id() << " default=" << plan.provider_id() << "\n";
   std::cout << "PASS BF16 1025x1024 FP32 statistic bits, guards, alignment and stream rebind\n";
 }
