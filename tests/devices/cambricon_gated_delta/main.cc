@@ -11,8 +11,8 @@ using namespace cambricon_test;
 using Op = contracts::GatedDeltaRule;
 using BF = infini::rt::BFloat16;
 
-void verify(Context ctx, Queue &other, std::size_t length) {
-  constexpr std::size_t batch = 2, heads = 13, keys = 64, values = 128;
+void verify(Context ctx, Queue &other, std::size_t length, std::size_t heads) {
+  constexpr std::size_t batch = 2, keys = 64, values = 128;
   const auto rows = batch * length * heads;
   const auto bf = DataType::kBFloat16, fp = DataType::kFloat32;
   Buffer q((rows * keys + 4) * sizeof(BF)), k(q.bytes);
@@ -60,6 +60,7 @@ void verify(Context ctx, Queue &other, std::size_t length) {
             value[i] = BF::FromFloat(x);
             const float prev = t == 17 ? 0.f : state[j];
             state[j] = prev + weight[offset + row] * (x - prev);
+            // The inactive keys add positive zeros to the projection.
             expected[i] = BF::FromFloat(state[j] == 0 ? 0.f : sign * state[j] / 8);
           }
         }
@@ -99,7 +100,8 @@ int main() try {
   Queue first, other;
   Context ctx(Device(Device::Type::kCambricon, 0));
   ctx.stream = first.value;
-  for (auto n : {1, 2, 15, 16, 17, 18, 31, 32, 33, 65}) verify(ctx, other, n);
+  for (auto heads : {1, 13, 48})
+    for (auto n : {1, 2, 15, 16, 17, 18, 31, 32, 33, 65}) verify(ctx, other, n, heads);
   std::cout << "Cambricon gated delta forward passed\n";
   return 0;
 } catch (const std::exception &e) {
