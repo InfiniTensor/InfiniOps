@@ -25,16 +25,40 @@ __global__ void ordered128(HeadRows q, HeadRows kv, Size qrows, Size n, float ep
     const Size token = row / r.heads, head = row % r.heads;
     const auto *x = r.input + token * r.input_pitch + head * r.input_step;
     auto *y = r.output + token * r.output_pitch + head * r.output_step;
+    const bool aligned = ((reinterpret_cast<std::uintptr_t>(x) |
+                           reinterpret_cast<std::uintptr_t>(y) |
+                           reinterpret_cast<std::uintptr_t>(r.weight)) & 15) == 0;
     float sum = 0;
-#pragma unroll 8
-    for (int j = 0; j < 128; ++j) {
-      const float v = float(x[j]);
-      sum += v * v;
+    for (int j = 0; j < 128; j += 8) {
+      BFloat values[8];
+      if (aligned)
+        __builtin_memcpy(values, __builtin_assume_aligned(x + j, 16), 16);
+      else
+        __builtin_memcpy(values, x + j, 16);
+#pragma unroll
+      for (int lane = 0; lane < 8; ++lane) {
+        const float v = float(values[lane]);
+        sum += v * v;
+      }
     }
     const float inv = 1.f / sqrtf(sum / 128.f + eps);
-#pragma unroll 8
-    for (int j = 0; j < 128; ++j)
-      y[j] = BFloat((float(x[j]) * inv) * float(r.weight[j]));
+    for (int j = 0; j < 128; j += 8) {
+      BFloat values[8], weights[8];
+      if (aligned) {
+        __builtin_memcpy(values, __builtin_assume_aligned(x + j, 16), 16);
+        __builtin_memcpy(weights, __builtin_assume_aligned(r.weight + j, 16), 16);
+      } else {
+        __builtin_memcpy(values, x + j, 16);
+        __builtin_memcpy(weights, r.weight + j, 16);
+      }
+#pragma unroll
+      for (int lane = 0; lane < 8; ++lane)
+        values[lane] = BFloat((float(values[lane]) * inv) * float(weights[lane]));
+      if (aligned)
+        __builtin_memcpy(__builtin_assume_aligned(y + j, 16), values, 16);
+      else
+        __builtin_memcpy(y + j, values, 16);
+    }
   }
 }
 
