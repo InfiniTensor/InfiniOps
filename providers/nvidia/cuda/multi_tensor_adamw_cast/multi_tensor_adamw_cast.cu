@@ -109,7 +109,7 @@ __global__ void advance(Batch batch, unsigned count) {
   if (threadIdx.x < count) ++*batch.shards[threadIdx.x].step;
 }
 
-template<bool SingleBlock>
+template<bool SingleBlock, unsigned span = chunk>
 __global__ void adam(Batch batch, unsigned count, Scalars c) {
   unsigned lo = 0;
   if constexpr (SingleBlock) {
@@ -130,8 +130,8 @@ __global__ void adam(Batch batch, unsigned count, Scalars c) {
   }
   __syncthreads();
   // Amortize FP64 bias correction and the prefix search over adjacent tiles.
-  const unsigned start = SingleBlock ? 0 : (blockIdx.x - batch.offsets[lo]) * chunk;
-  for (unsigned base = start; base < s.n && base < start + chunk; base += tile)
+  const unsigned start = SingleBlock ? 0 : (blockIdx.x - batch.offsets[lo]) * span;
+  for (unsigned base = start; base < s.n && base < start + span; base += tile)
     process(s, base, b, c);
 }
 
@@ -199,7 +199,15 @@ public:
         // each counter to every tile. Never retry after either submission.
         advance<<<1, capacity, 0, stream>>>(batch, count);
         check();
-        adam<false><<<blocks, threads, 0, stream>>>(batch, count, c);
+        // A small packet of long shards otherwise leaves most SMs idle.
+        // Split it into full vector tiles, retaining the same step per shard.
+        if (blocks < 128) {
+          for (unsigned i = 0; i < count; ++i)
+            batch.offsets[i + 1] = batch.offsets[i] + (batch.shards[i].n + tile - 1) / tile;
+          adam<false, tile><<<batch.offsets[count], threads, 0, stream>>>(batch, count, c);
+        } else {
+          adam<false><<<blocks, threads, 0, stream>>>(batch, count, c);
+        }
       }
       check();
     }
