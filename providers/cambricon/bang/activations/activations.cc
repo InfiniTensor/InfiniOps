@@ -161,7 +161,12 @@ template <class Contract> void register_activation(sdk::Registry &registry, cons
 using Gelu = contracts::Gelu;
 Support supports_ordered_tanh(const Context &context, const Gelu::Args &args,
                               const Gelu::Attrs &attrs) {
-  if (context.device.type() != device || !attrs.tanh_approximation ||
+  int current = -1;
+  if (context.device.type() != device || !context.stream ||
+      cnrtGetDevice(&current) != cnrtSuccess || current < 0 ||
+      static_cast<std::size_t>(current) != context.device.index())
+    return Support::No("ordered tanh GELU requires the current MLU device and queue");
+  if (!attrs.tanh_approximation ||
       args.input.dtype() != DataType::kBFloat16 || !args.input.IsContiguous() ||
       !args.out.IsContiguous() || args.out.numel() < 4096 || args.out.numel() > INT32_MAX / 2 ||
       args.input.ndim() > std::size_t(std::numeric_limits<int>::max()))
