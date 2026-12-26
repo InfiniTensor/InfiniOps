@@ -25,7 +25,70 @@ __mlu_global__ void pack(const uint32_t *src, int count, uint32_t rows, bool wid
   }
   __memcpy(status, code, sizeof(int), NRAM2GDRAM);
 }
+
+#ifdef INFINIOPS_CAMBRICON_COMPACT_EMBEDDING
+// The existing range check bounds every key below 2^24. Both keys and
+// the sentinel are exact FP32 integers for the vector comparisons.
+__mlu_func__ void load_keys(int *keys, float *labels, const int *indices, int count) {
+  __bang_write_value(keys, embedding_max_tokens, 1 << 24);
+  __memcpy(keys, indices, count * sizeof(int), GDRAM2NRAM);
+  __bang_int322float(labels, keys, embedding_max_tokens, 0);
+}
+
+// Preserve both token order and key ordering by using the number of
+// strictly smaller keys as the compact row number.
+// Padding must participate in this ordering too. Suppress its store
+// only after reduction to avoid changing how other rows are grouped.
+__mlu_global__ void compact_keys(const int *indices, int *compact, int count) {
+  __nram__ int keys[embedding_max_tokens], slots[embedding_max_tokens];
+  __nram__ float labels[embedding_max_tokens], mask[embedding_max_tokens];
+  load_keys(keys, labels, indices, count);
+  const int begin = taskId * count / taskDim;
+  const int end = (taskId + 1) * count / taskDim;
+  for (int t = begin; t < end; ++t) {
+    __bang_lt_scalar(mask, labels, labels[t], embedding_max_tokens);
+    slots[t - begin] = __bang_count(mask, embedding_max_tokens);
+  }
+  if (begin < end)
+    __memcpy(compact + begin, slots, (end - begin) * sizeof(int), NRAM2GDRAM);
+}
+
+__mlu_global__ void scatter(const int *indices, const int *compact, const float *gradient,
+                            bfloat16_t *output, int count, int padding) {
+  __nram__ int keys[embedding_max_tokens], slots[embedding_max_tokens];
+  __nram__ float labels[embedding_max_tokens], matches[embedding_max_tokens];
+  __nram__ bfloat16_t raw[embedding_width];
+  __nram__ float value[embedding_width];
+  load_keys(keys, labels, indices, count);
+  __memcpy(slots, compact, count * sizeof(int), GDRAM2NRAM);
+  for (int t = taskId; t < count; t += taskDim) {
+    // Exactly one writer for every non-padding row, even across tiles.
+    if (keys[t] == padding) continue;
+    __bang_eq_scalar(matches, labels, labels[t], embedding_max_tokens);
+    if (__bang_findfirst1(matches, embedding_max_tokens) != uint32_t(t)) continue;
+    __memcpy(value, gradient + slots[t] * embedding_width, sizeof(value), GDRAM2NRAM);
+    __bang_float2bfloat16_rn(raw, value, embedding_width);
+    __memcpy(output + keys[t] * embedding_width, raw, sizeof(raw), NRAM2GDRAM);
+  }
+}
+#endif
 } // namespace
+
+#ifdef INFINIOPS_CAMBRICON_COMPACT_EMBEDDING
+void compact_embedding_indices(cnrtQueue_t stream, const void *indices, void *compact, int count) {
+  const cnrtDim3_t grid{32, 1, 1};
+  compact_keys<<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const int *>(indices),
+      static_cast<int *>(compact), count);
+}
+
+void scatter_embedding_rows(cnrtQueue_t stream, const void *indices, const void *compact,
+                            const void *gradient, void *output, int count, int padding) {
+  const cnrtDim3_t grid{32, 1, 1};
+  scatter<<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const int *>(indices),
+      static_cast<const int *>(compact), static_cast<const float *>(gradient),
+      static_cast<bfloat16_t *>(output), count, padding);
+}
+#endif
 
 void pack_embedding_indices(cnrtQueue_t stream, const void *indices, int count,
                             int rows, bool wide, void *packed, void *status) {
