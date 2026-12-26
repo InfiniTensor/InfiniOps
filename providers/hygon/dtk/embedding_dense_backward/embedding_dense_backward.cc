@@ -36,6 +36,79 @@ template<class T,class I> __global__ void gather_rows(const T* grad,const I* ids
   output[id*width+col]=as_output<T>(value);
  }
 }
+// Each lane owns 32 consecutive positions. Scan the match counts to assign
+// disjoint, ordered slices of rows[] without sorting or racing on the sum.
+template<class T, class I>
+__global__ void ordered_rows(const T *grad, const I *ids, T *output,
+                             unsigned n, std::size_t width, std::int64_t padding) {
+  constexpr unsigned lanes = max_tokens / 32;
+  __shared__ unsigned ends[lanes];
+  __shared__ unsigned short rows[max_tokens];
+  const unsigned pos = blockIdx.x, lane = threadIdx.x;
+  const I id = ids[pos];
+  if (id == padding) return;
+
+  // A repeated token is often already present near the start. Reject
+  // duplicate owners before the more expensive scan, using coalesced loads.
+  bool seen = false;
+#pragma unroll
+  for (unsigned j = lane; j < 4 * lanes; j += lanes)
+    if (j < pos && ids[j] == id) seen = true;
+  if (__syncthreads_or(seen)) return;
+
+  unsigned mask = 0;
+  const unsigned first = lane * 32;
+#pragma unroll
+  for (unsigned j = 0; j < 32; ++j)
+    if (first + j < n && ids[first + j] == id) mask |= 1u << j;
+  unsigned end = __popc(mask);
+  ends[lane] = end;
+  __syncthreads();
+#pragma unroll
+  for (unsigned step = 1; step < lanes; step *= 2) {
+    if (lane >= step) end += ends[lane - step];
+    __syncthreads();
+    ends[lane] = end;
+    __syncthreads();
+  }
+  unsigned offset = end - __popc(mask);
+  while (mask) {
+    rows[offset++] = first + __ffs(mask) - 1;
+    mask &= mask - 1;
+  }
+  __syncthreads();
+  // Only the first occurrence owns this row. Each block in y handles
+  // different columns, so even a single hot token can use multiple blocks.
+  if (rows[0] != pos) return;
+  const unsigned count = ends[lanes - 1];
+  for (std::size_t col = blockIdx.y * lanes + lane; col < width; col += gridDim.y * lanes) {
+    float sum = 0.f;
+    unsigned j = 0;
+    for (; j + 8 <= count; j += 8) {
+      float values[8];
+#pragma unroll
+      for (unsigned k = 0; k < 8; ++k)
+        values[k] = as_float(grad[rows[j + k] * width + col]);
+#pragma unroll
+      for (unsigned k = 0; k < 8; ++k) sum += values[k];
+    }
+    for (; j < count; ++j) sum += as_float(grad[rows[j] * width + col]);
+    output[std::size_t(id) * width + col] = as_output<T>(sum);
+  }
+}
+
+template<class T, class I>
+void launch(cudaStream_t stream, const T *grad, const I *ids, T *output,
+            std::size_t n, std::size_t width, std::int64_t padding) {
+  if (n < 128) {
+    gather_rows<<<unsigned(n), 256, 0, stream>>>(grad, ids, output, n, width, padding);
+    return;
+  }
+  constexpr unsigned lanes = max_tokens / 32;
+  const unsigned tiles = width >= 4 * lanes ? 4 : (width + lanes - 1) / lanes;
+  ordered_rows<<<dim3(unsigned(n), tiles), lanes, 0, stream>>>(grad, ids, output, n, width, padding);
+}
+
 Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs &v){
  int current=-1;auto t=a.grad_weight.dtype();
  if(c.device.type()!=device||!c.stream||cudaGetDevice(&current)!=cudaSuccess||current!=c.device.index()||
@@ -78,13 +151,12 @@ class Plan final:public sdk::Implementation<Contract>{
   }
   check(cudaMemsetAsync(const_cast<void*>(a.grad_weight.data()),0,a.grad_weight.numel()*a.grad_weight.element_size(),stream));
   if(!n)return;
-  auto blocks=static_cast<unsigned>(n);
   if(a.grad_weight.dtype()==DataType::kFloat32){
-   if(a.indices.dtype()==DataType::kInt64)gather_rows<<<blocks,256,0,stream>>>(static_cast<const float*>(a.grad_output.data()),static_cast<const std::int64_t*>(a.indices.data()),static_cast<float*>(const_cast<void*>(a.grad_weight.data())),n,width,v.padding_idx);
-   else gather_rows<<<blocks,256,0,stream>>>(static_cast<const float*>(a.grad_output.data()),static_cast<const std::int32_t*>(a.indices.data()),static_cast<float*>(const_cast<void*>(a.grad_weight.data())),n,width,v.padding_idx);
+   if(a.indices.dtype()==DataType::kInt64)launch(stream,static_cast<const float*>(a.grad_output.data()),static_cast<const std::int64_t*>(a.indices.data()),static_cast<float*>(const_cast<void*>(a.grad_weight.data())),n,width,v.padding_idx);
+   else launch(stream,static_cast<const float*>(a.grad_output.data()),static_cast<const std::int32_t*>(a.indices.data()),static_cast<float*>(const_cast<void*>(a.grad_weight.data())),n,width,v.padding_idx);
   }else{
-   if(a.indices.dtype()==DataType::kInt64)gather_rows<<<blocks,256,0,stream>>>(static_cast<const __nv_bfloat16*>(a.grad_output.data()),static_cast<const std::int64_t*>(a.indices.data()),static_cast<__nv_bfloat16*>(const_cast<void*>(a.grad_weight.data())),n,width,v.padding_idx);
-   else gather_rows<<<blocks,256,0,stream>>>(static_cast<const __nv_bfloat16*>(a.grad_output.data()),static_cast<const std::int32_t*>(a.indices.data()),static_cast<__nv_bfloat16*>(const_cast<void*>(a.grad_weight.data())),n,width,v.padding_idx);
+   if(a.indices.dtype()==DataType::kInt64)launch(stream,static_cast<const __nv_bfloat16*>(a.grad_output.data()),static_cast<const std::int64_t*>(a.indices.data()),static_cast<__nv_bfloat16*>(const_cast<void*>(a.grad_weight.data())),n,width,v.padding_idx);
+   else launch(stream,static_cast<const __nv_bfloat16*>(a.grad_output.data()),static_cast<const std::int32_t*>(a.indices.data()),static_cast<__nv_bfloat16*>(const_cast<void*>(a.grad_weight.data())),n,width,v.padding_idx);
   }
   check(cudaGetLastError());
  }
