@@ -3,6 +3,7 @@
 #include "../../../common/cuda_style/gemm/layout.h"
 #include "../common/primary_handle.h"
 #include "submission.h"
+#include "vision_pv.h"
 #include "transposed_fp32.h"
 
 namespace {
@@ -26,9 +27,11 @@ public:
   GemmPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0)),
         ordinal_(context.device.index()), owner_(current_context()),
+        pv_(metax::vision_pv::matches(args, attrs)),
         transposed_(metax::transposed_fp32::eligible(args, attrs, ordinal_)) {}
 
   std::size_t workspace_size_in_bytes() const override {
+    if (pv_) return metax::vision_pv::bytes;
     return transposed_ ? metax::transposed_fp32::bytes : 0;
   }
 
@@ -39,6 +42,7 @@ public:
     const auto handle = metax::primary_handle<GemmLibrary>(ordinal_, owner_);
     submission_.bind_stream(handle, static_cast<mcStream_t>(context.stream));
     const auto submit = [&] {
+      if (pv_) return metax::vision_pv::run(handle, context, args);
       if (transposed_ && metax::transposed_fp32::submit(handle, context, args)) return;
       submission_.run(handle, args.a, args.b, args.y, attrs.trans_a.value_or(0),
                       attrs.trans_b.value_or(0), attrs.alpha.value_or(1.0f), 0.0f,
@@ -83,6 +87,8 @@ private:
   const metax::GemmSubmission submission_;
   const int ordinal_;
   const ContextIdentity owner_;
+  // Exclusive by construction: vision PV has 16 heads and dV has 8.
+  const bool pv_;
   const bool transposed_;
 };
 
@@ -132,7 +138,11 @@ Support qualify_gemm(const Context &context, const Contract::Args &args,
   }
   if (!metax::is_active_primary<GemmLibrary>(current, native_context))
     return Support::No("MetaX GEMM supports the runtime primary context");
-  return qk ? Support::Yes() : cuda_style::qualify_gemm_storage(args);
+  if (qk) return Support::Yes();
+  if (metax::vision_pv::matches(args, attrs) &&
+      metax::transposed_fp32::validated_runtime(current))
+    return Support::Yes();
+  return cuda_style::qualify_gemm_storage(args);
 }
 
 struct metax_maca_gemm final {

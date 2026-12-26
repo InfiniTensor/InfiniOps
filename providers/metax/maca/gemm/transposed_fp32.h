@@ -12,6 +12,15 @@ constexpr int heads = 8, tokens = 4096, width = 72;
 constexpr int plane = tokens * width;
 constexpr std::size_t bytes = heads * plane * sizeof(float) + heads * width * sizeof(int);
 
+// NaN tie-breaking for the swapped BLAS operands was verified on this runtime.
+inline bool validated_runtime(int ordinal) {
+  mcDeviceProp_t props{};
+  int version = 0;
+  return mcRuntimeGetVersion(&version) == mcSuccess && version == 3050 &&
+         mcGetDeviceProperties(&props, ordinal) == mcSuccess &&
+         std::strcmp(props.name, "MetaX C500") == 0;
+}
+
 inline bool eligible(const Gemm::Args &args, const Gemm::Attrs &attrs, int ordinal) {
   const auto &a = args.a, &b = args.b, &y = args.y;
   if (!attrs.full_fp32 || attrs.trans_b.value_or(0) || attrs.alpha.value_or(1.f) != 1.f ||
@@ -24,11 +33,7 @@ inline bool eligible(const Gemm::Args &args, const Gemm::Attrs &attrs, int ordin
   if (a.stride(transpose ? 2 : 1) != 1 || a.stride(transpose ? 1 : 2) != tokens)
     return false;
 
-  mcDeviceProp_t props{};
-  int version = 0;
-  return mcRuntimeGetVersion(&version) == mcSuccess && version == 3050 &&
-         mcGetDeviceProperties(&props, ordinal) == mcSuccess &&
-         std::strcmp(props.name, "MetaX C500") == 0;
+  return validated_runtime(ordinal);
 }
 
 // The row-major submission gives A priority when both multiplicands

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <type_traits>
 
@@ -34,6 +35,8 @@ constexpr auto bf16 = DataType::kBFloat16;
 const Policy blas{std::string("pilot.metax.gemm.0:") + Gemm::hash};
 
 const Policy parallel{"metax_maca.metax.linear_algebra.gemm.parallel"};
+
+#include "vision_pv.h"
 
 Bits encode(float x) {
   std::uint32_t bits;
@@ -508,6 +511,7 @@ int main() try {
   check_failures(registry, ctx);
   check_interleaved_qk<Bits>(registry, ctx);
   check_interleaved_qk<float>(registry, ctx);
+  check_vision_pv(registry, ctx);
   check_transposed_fp32(registry, ctx);
   for (auto width : {5120, 2560, 17408})
     for (bool column : {true, false})
