@@ -1,7 +1,9 @@
 #include "device.h"
 #include <infini/ops/contracts/convolution_backward.h>
 
+#include <cnnl.h>
 #include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <optional>
 
@@ -90,6 +92,73 @@ struct Batch {
   }
 };
 
+// Cross a 32-position tile boundary. Dropping the unit increment at
+// 2^24 before cancellation differs from regrouping the two large terms.
+void deterministic_rgb(int rows, int cols, bool bias) {
+  Queue first, second;
+  Context ctx(device);
+  ctx.stream = first.value;
+  Batch batch(rows, cols, 1024, 1, 5);
+  std::fill_n(&batch.x[0], batch.positions * taps, 1.f);
+  std::fill_n(&batch.dy[0], batch.channels * batch.positions, 0.f);
+  for (int k = 0; k < batch.channels; ++k) {
+    auto *g = &batch.dy[k * batch.positions];
+    g[30] = 0x1p24f;
+    g[31] = 1.f;
+    g[32] = -0x1p24f;
+    g[batch.positions - 1] = float(k % 5 - 2);
+  }
+  batch.x.upload();
+  batch.dy.upload();
+  const Op::Attrs attrs{{14, 14}, {0, 0}, {1, 1}, 1, true};
+  const auto args = batch.bind(bias);
+  auto &registry = sdk::global_registry();
+  cnrtDeviceProp_t prop{};
+  check(cnrtGetDeviceProperties(&prop, 0));
+  int major, minor, patch;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  if (major != 2 || minor != 2 || patch != 14 || std::strcmp(prop.name, "MLU590-M9D")) {
+    require(!registry.can_prepare<Op>(ctx, args, attrs), "uncertified deterministic route");
+    return;
+  }
+  auto plan = registry.prepare<Op>(ctx, args, attrs);
+  Buffer scratch(plan.workspace_size_in_bytes());
+  ctx.workspace = scratch.data;
+  ctx.workspace_size_in_bytes = scratch.bytes;
+  std::vector<unsigned char> poison(scratch.bytes);
+  auto bad = args;
+  bad.grad_weight.emplace(args.weight);
+  require(!plan.run_if_supported(ctx, bad, attrs), "deterministic dW aliases weight");
+  Context no_stream = ctx;
+  no_stream.stream = nullptr;
+  require(!plan.run_if_supported(no_stream, args, attrs), "missing stream");
+  std::vector<float> prior_dw, prior_db;
+  for (auto queue : {first.value, second.value}) {
+    ctx.stream = queue;
+    std::fill(poison.begin(), poison.end(), queue == first.value ? 0 : 0x5a);
+    scratch.put(poison);
+    std::fill(batch.dw.host.begin(), batch.dw.host.end(), guard);
+    std::fill(batch.db.host.begin(), batch.db.host.end(), guard);
+    batch.dw.upload();
+    batch.db.upload();
+    plan.run(ctx, args);
+    check(cnrtQueueSync(queue));
+    batch.verify(bias);
+    const auto dw = batch.dw.buffer.get<float>();
+    const auto db = batch.db.buffer.get<float>();
+    if (queue == first.value) {
+      prior_dw = dw;
+      prior_db = db;
+    } else {
+      require(!std::memcmp(prior_dw.data(), dw.data(), batch.dw.buffer.bytes), "dW repeat");
+      require(!std::memcmp(prior_db.data(), db.data(), batch.db.buffer.bytes), "db repeat");
+    }
+  }
+  Batch small(3, 33, 65, 1, 7);
+  require(!registry.can_prepare<Op>(ctx, small.bind(bias), attrs), "deterministic DIRECT");
+  std::cout << "PASS ordered deterministic " << rows << "x" << cols << " db=" << bias << std::endl;
+}
+
 void exercise(int rows, int cols, int channels, bool bias) {
   Queue first, second;
   Context ctx(device);
@@ -139,6 +208,7 @@ int main() try {
       try {
         // 31 x 33 leaves one position missing from the last spatial tile.
         exercise(rows, rows == 32 ? 32 : 33, rows == 3 ? 65 : 1024, bias);
+        if (rows != 3) deterministic_rgb(rows, rows == 32 ? 32 : 33, bias);
       } catch (const std::exception &e) {
         std::cerr << "FAIL rows=" << rows << " db=" << bias << " " << e.what() << std::endl;
         ++failures;
