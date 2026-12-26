@@ -2,12 +2,20 @@
 
 Optional next variant for `infini.gelu@1:Tensor.out`. This package links the
 locally installed Cambricon Neuware CNNL 2.2.14 C API on MLU590-M9D. It needs
-no BANG sources or external framework. The package checks the header hash and
-the common resolver checks the InfiniRT CNRT identity. The runtime checks the
-device and CNNL version. Qualified SHA-256 values from the installed SDK
+no BANG sources or external framework. The common resolver checks the InfiniRT
+CNRT identity. Configuration checks both the header and the resolved CNNL
+library. The SDK's post-link verifier checks the SONAME dependency, link map
+and SHA-256 for `cnnlActivationForward`, `cnnlCastDataType` and `cnnlSetQueue`.
+The same checks apply to final targets built with `infiniops_attach_provider`.
+Qualified SHA-256 values from the installed SDK
 
 - `include/cnnl.h` — `b5113158e8cea0fc455b12c70d6ab5426536d41b8983fa7074f0583d4913eb20`
 - `lib64/libcnnl.so.2` — `cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b`
+
+The product keeps the relocatable `libcnnl.so.2` dependency. Deploy the same
+qualified DSO on the loader path. The link check applies to the build inputs.
+At execution the provider checks the device and CNNL version. A deployment
+that changes the loader search path must also verify the resolved file hash.
 
 CNNL's `cnnlSetActivationDescAttr` selects GELU and high precision.
 `CNNL_ACTIVATION_APPROXIMATE` is the plan's `tanh_approximation` value.
@@ -79,3 +87,12 @@ test executable intercepts its own forward call, inspects the bound CNNL
 descriptor and queue and submits once to the real DSO. Compare each printed
 first and second queue with the following vendor call. Keep tracing off for
 timings. The package itself contains no tracing or symbol interposition.
+
+
+## Negative link tests
+
+Run `bash test/reject_link.sh` from this package with `RT_ROOT` and
+`NEUWARE_HOME` set. The test builds a tiny inert library with the vendor SONAME
+and checks rejection at configure time and when the linker finds it first.
+It checks that a failed link leaves no product ELF. The isolated temporary
+build tree is printed for inspection. No device is needed.
