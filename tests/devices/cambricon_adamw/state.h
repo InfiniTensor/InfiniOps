@@ -1,4 +1,5 @@
 #pragma once
+#include <infini/rt/generated.h>
 #include <infini/ops/contracts/multi_tensor_adamw_cast.h>
 #include "device.h"
 #include <cstring>
