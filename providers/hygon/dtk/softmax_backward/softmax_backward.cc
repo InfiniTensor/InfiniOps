@@ -27,6 +27,88 @@ __global__ void row_kernel(const T* grad,const T* y,T* out,std::size_t width,std
  for(unsigned step=128;step;step>>=1){if(threadIdx.x<step)sums[threadIdx.x]+=sums[threadIdx.x+step];__syncthreads();}
  for(std::size_t j=threadIdx.x;j<width;j+=blockDim.x)out[base+j]=cv<T>(f32(y[base+j])*(f32(grad[base+j])-sums[0]));
 }
+// Each original thread accumulated columns t, t + 256, ... in that order.
+// Keep these independent partials even if one lane now owns several of them.
+template <class T, unsigned Threads, unsigned Items, unsigned Full = Items - 1>
+__global__ void tail_rows(const T *grad, const T *y, T *__restrict__ out,
+                            unsigned width, unsigned count) {
+  constexpr unsigned groups = 256 / Threads;
+  static_assert(Threads == 64 || Threads == 256);
+  static_assert(Full <= Items);
+  const unsigned row = blockIdx.x + blockIdx.y * gridDim.x;
+  if (row >= count) return;
+  const unsigned lane = threadIdx.x;
+  const auto base = std::size_t(row) * width + lane;
+  // Full counts the guaranteed complete tiles. Guard each remaining tile
+  // on both passes so that an absent element never enters the dot product.
+  float dy[Items], prob[Items], partial[groups] = {};
+#pragma unroll
+  for (unsigned i = 0; i < Items; ++i) {
+    if (i < Full || lane + i * Threads < width) {
+      auto p = base + i * Threads;
+      dy[i] = f32(grad[p]);
+      prob[i] = f32(y[p]);
+      partial[i % groups] += dy[i] * prob[i];
+    }
+  }
+
+  // Reproduce row_kernel's 128, 64, ..., 1 tree. Never skip a zero
+  // probability: it may be paired with a nonfinite gradient.
+  float dot;
+  if constexpr (Threads == 64) {
+    dot = (partial[0] + partial[2]) + (partial[1] + partial[3]);
+  } else {
+    __shared__ float sums[256];
+    sums[lane] = partial[0];
+    __syncthreads();
+    if (lane < 128) sums[lane] += sums[lane + 128];
+    __syncthreads();
+    const auto k = lane % 64;
+    dot = sums[k] + sums[k + 64];
+  }
+#pragma unroll
+  for (int step = 32; step; step >>= 1)
+    dot += __shfl_down(dot, step, 64);
+  dot = __shfl(dot, 0, 64);
+#pragma unroll
+  for (unsigned i = 0; i < Items; ++i)
+    if (i < Full || lane + i * Threads < width)
+      out[base + i * Threads] = cv<T>(prob[i] * (dy[i] - dot));
+}
+
+template <class T>
+void launch_tail(cudaStream_t stream, const Contract::Args &a, unsigned width, unsigned rows) {
+  // Balance even 65536 rows across both grid dimensions.
+  const unsigned ny = 1 + (rows - 1) / 65535;
+  const dim3 grid(1 + (rows - 1) / ny, ny);
+  auto g = static_cast<const T *>(a.grad_output.data());
+  auto y = static_cast<const T *>(a.output.data());
+  auto out = static_cast<T *>(const_cast<void *>(a.grad_input.data()));
+    // Group adjacent widths to bound the number of kernel instantiations.
+    if (width <= 2048)
+      tail_rows<T, 256, 8, 5><<<grid, 256, 0, stream>>>(g, y, out, width, rows);
+    else if (width <= 3072)
+      tail_rows<T, 256, 12, 8><<<grid, 256, 0, stream>>>(g, y, out, width, rows);
+    else if (width < 4096)
+      tail_rows<T, 256, 16, 12><<<grid, 256, 0, stream>>>(g, y, out, width, rows);
+    else
+      tail_rows<T, 256, 17><<<grid, 256, 0, stream>>>(g, y, out, width, rows);
+  const auto error = cudaGetLastError();
+  if (error != cudaSuccess)
+    throw std::runtime_error(std::string("DTK softmax backward launch: ") + cudaGetErrorString(error));
+}
+
+
+bool use_tail(const Contract::Args &a) {
+  const auto width = a.output.size(-1);
+  if (a.output.dtype() != DataType::kFloat32 || width <= 1280 || width > 4352 ||
+      width == 4096 || !a.output.numel() || a.output.numel() / width > 65535u * 65535u)
+    return false;
+  cudaDeviceProp info{};
+  return cudaGetDeviceProperties(&info, a.output.device().index()) == cudaSuccess &&
+         info.warpSize == 64;
+}
+
 Support supports(const Context& c,const Contract::Args& a,const Contract::Attrs& v){
  auto &x=a.output;auto rank=static_cast<std::int64_t>(x.ndim());auto axis=v.dim<0?v.dim+rank:v.dim;
  auto t=x.dtype();
@@ -46,8 +128,12 @@ Support supports(const Context& c,const Contract::Args& a,const Contract::Attrs&
  return Support::Yes();
 }
 class Plan final:public sdk::Implementation<Contract>{
- public:explicit Plan(const Contract::Args&a):width_(a.output.size(a.output.ndim()-1)),rows_(width_?a.output.numel()/width_:0),dtype_(a.output.dtype()){}
+  bool tail_;
+ public:explicit Plan(const Contract::Args&a):tail_(use_tail(a)),width_(a.output.size(a.output.ndim()-1)),rows_(width_?a.output.numel()/width_:0),dtype_(a.output.dtype()){}
  void execute(const Context& c,const Contract::Args&a,const Contract::Attrs&) override{
+    if (tail_)
+      return launch_tail<float>(static_cast<cudaStream_t>(c.stream), a, width_, rows_);
+
   constexpr std::size_t cap=65535;
   for(std::size_t first=0;first<rows_;){auto blocks=static_cast<unsigned>(rows_-first<cap?rows_-first:cap);auto s=static_cast<cudaStream_t>(c.stream);
    if(dtype_==DataType::kFloat32)row_kernel<<<blocks,256,0,s>>>(static_cast<const float*>(a.grad_output.data()),static_cast<const float*>(a.output.data()),static_cast<float*>(const_cast<void*>(a.grad_input.data())),width_,first,rows_);
