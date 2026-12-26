@@ -15,7 +15,7 @@ infiniops_add_provider_package(NAME hygon_dtk_gemm ROOT "${CMAKE_CURRENT_LIST_DI
 get_filename_component(_gemm_frontend "${HYGON_DTK_CUDA_ROOT}/bin/nvcc" REALPATH)
 get_filename_component(_gemm_compiler "${CMAKE_CXX_COMPILER}" REALPATH)
 option(INFINIOPS_HYGON_SQUARE_BLAS
-  "Opt into measured gfx936 BF16 square vision GEMM tiles" OFF)
+  "Opt into measured gfx936 BF16 square vision GEMM tiles (BLAS and MMAC)" OFF)
 option(INFINIOPS_HYGON_NARROW_BLAS
   "Opt into experimental gfx936 BF16 narrow projections under relaxed precision" OFF)
 if(_gemm_compiler STREQUAL _gemm_frontend)

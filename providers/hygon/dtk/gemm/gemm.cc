@@ -92,7 +92,7 @@ public:
     submission_.bind_stream(handle, static_cast<cudaStream_t>(context.stream));
 #ifdef INFINIOPS_HYGON_SQUARE_BLAS
     if (square_ && hygon::square_bindings(args))
-      return hygon::submit_square(handle, args);
+      return hygon::submit_square(handle, args, static_cast<cudaStream_t>(context.stream));
 #endif
     submission_.run(handle, args.a, args.b, args.y, transpose_a_, transpose_b_,
                     attrs.alpha.value_or(1.f), 0.f);

@@ -112,3 +112,12 @@ The same fixture covers 1152-wide square projections with both compact
 weight layouts at 4096, 2048 and 1024 rows, plus a 4095-row selector test.
 The mixed-exponent comparisons rebind the full and 64-row plans to the
 same storage, including a read overlap starting eight BF16 values later.
+
+To test the optional square path, configure the provider SDK with
+`-DINFINIOPS_HYGON_SQUARE_BLAS=ON` using the gfx936 DTK frontend. This
+switch defaults to OFF. On DTK 26.04 compact BF16 inputs with 1152
+features and 1024, 2048 or 4096 rows qualify for the unit-scale path.
+The NN gradient uses 1024-row BLAS submissions. The TN forward pass
+reuses the QKV tile with four FP32 groups and 64 reduction elements
+per group. Shared reads or misaligned addresses retain 64-row BLAS.
+The order check above compares both paths against the original grouping.
