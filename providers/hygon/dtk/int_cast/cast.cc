@@ -96,7 +96,10 @@ bool launch_packed(const Contract::Args &a, unsigned n, cudaStream_t stream) {
   // A prepared plan can be rebound with different offsets on either side.
   if (reinterpret_cast<std::uintptr_t>(src) % (4 * sizeof(In)) ||
       reinterpret_cast<std::uintptr_t>(dst) % (4 * sizeof(Out))) return false;
-  const unsigned blocks = std::min(65535u, (n + 1023) / 1024);
+  // Reuse each block for up to four packs per lane when narrowing a
+  // medium shard. Wider stores and larger shards benefit from more blocks.
+  const unsigned limit = sizeof(In) == 4 && n <= (1u << 26) ? 16384u : 65535u;
+  const unsigned blocks = std::min(limit, (n + 1023) / 1024);
   cast_packed<<<blocks, 256, 0, stream>>>(src, dst, n);
   const auto status = cudaGetLastError();
   if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
