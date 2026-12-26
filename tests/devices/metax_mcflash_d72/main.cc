@@ -138,6 +138,52 @@ template<class Fn> void reject(Fn run) {
   throw std::runtime_error("invalid binding accepted");
 }
 
+// One large probability per query. Rounding it to BF16 before the dot
+// product gives dV=4.0 instead of 4.03125. Exercise both the nonempty
+// queue and its reset, on an odd length and the last channel of each head.
+void value_precision() {
+  const auto &r = sdk::global_registry();
+  Device device(Device::Type::kMetax, 0);
+  Stream stream;
+  Context ctx(device);
+  ctx.stream = stream.value;
+  constexpr int n = 129;
+  Sample x(n);
+  x.fill(false);
+  auto a = x.args(device);
+  auto g = x.gradients(a);
+  auto f = r.prepare<Forward>(ctx, a, {n,n,0.125,false});
+  auto b = r.prepare<Backward>(ctx, g, {n,n,0.125,false});
+  ctx.workspace_size_in_bytes = std::max(f.workspace_size_in_bytes(), b.workspace_size_in_bytes());
+  Array<unsigned char> scratch(ctx.workspace_size_in_bytes);
+  ctx.workspace = scratch.data();
+  scratch.upload();
+  for (const bool peaked : {true, false}) {
+    for (std::size_t i = 0; i < x.size(); ++i) {
+      const bool last = (i % width == width - 1);
+      x.q[i] = last ? one : 0;
+      x.k[i] = last && peaked && i < heads * width ? 0x4100 : 0; // 8
+      x.grad[i] = last ? 0x3fc0 : 0; // 1.5
+      x.v[i] = 0;
+    }
+    for (auto *input : {&x.q, &x.k, &x.v, &x.grad}) input->upload();
+    check(mcDeviceSynchronize());
+    f.run(ctx, a);
+    b.run(ctx, g);
+    check(mcStreamSynchronize(stream.value));
+    x.dv.download();
+    const double denominator = n - 1 + std::exp(peaked ? 1. : 0.);
+    for (std::size_t i = 0; i < x.size(); ++i) {
+      const bool first = i < heads * width;
+      const double p = std::exp(first && peaked ? 1. : 0.) / denominator;
+      const double expected = i % width == width - 1 ? 1.5 * n * p : 0.;
+      require(std::abs(value(x.dv[i]) - expected) <= 0.015, "premature BF16 probability rounding");
+    }
+  }
+  scratch.download();
+  std::cout << "PASS D72 value precision and workspace reuse\n";
+}
+
 void exceptional_rows() {
   Device device(Device::Type::kMetax, 0);
   Stream stream;
@@ -281,7 +327,10 @@ int main() try {
   run(129, {});
   run(4095, 0.125);
   run(4096, {});
-  if (EXPECT_D72_TRAINING) exceptional_rows();
+  if (EXPECT_D72_TRAINING) {
+    exceptional_rows();
+    value_precision();
+  }
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
