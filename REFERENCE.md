@@ -17,7 +17,7 @@
 
 | # | 来源 | 用途 |
 |---|---|---|
-| 1 | `Qwen/Qwen3-Next-80B-A3B-Instruct`（HuggingFace 官方页） | 子题 1 目标模型；InfiniLM 已内置 `csrc/models/qwen3_next/`；架构要点（GDN 线性注意力 + 全注意力、MoE 512 experts）**待核**，以官方 config.json 为准 |
+| 1 | `Qwen/Qwen3-Next-80B-A3B-Instruct`（HuggingFace 官方页，config.json 已实读） | 子题 1 目标模型；`model_type=qwen3_next`、48 层、hidden 2048、16Q-2KV、head_dim 256、GDN×3+全注意力×1、MoE 512 experts/top-10、vocab 151936、hidden_act=silu；InfiniLM 已内置 `csrc/models/qwen3_next/` |
 
 ## 3. 验证材料（参赛方自有，非上游代码）
 
