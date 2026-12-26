@@ -7,6 +7,8 @@
 #include "../../../common/cuda_style/rotary_embedding/domain.h"
 #include "../../../common/cuda_style/rotary_embedding/packed_geometry.h"
 #include "submission.h"
+#include "../common/primary_handle.h"
+#include "../stream_context.h"
 
 #include <type_traits>
 
@@ -15,6 +17,38 @@ namespace {
 constexpr auto device = Device::Type::kMetax;
 using Backend = Runtime<device>;
 using FloatingTypes = ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>;
+
+// A thread keeps the same phase across heads and across query/key. The
+// half-width divides the block size, so the inner loop only advances heads.
+constexpr unsigned threads = 256;
+using Bf16 = TypeMapType<device, DataType::kBFloat16>;
+
+template <unsigned Half>
+__device__ __forceinline__ void rotate_heads(Bf16 *data, cuda_style::RotaryHeads layout,
+                                             float cosine, float sine) {
+  for (std::size_t head = threadIdx.x / Half; head < layout.count; head += threads / Half) {
+    auto *pair = data + head * layout.head_stride + threadIdx.x % Half;
+    const float x = Caster<device>::Cast<float>(pair[0]);
+    const float y = Caster<device>::Cast<float>(pair[Half]);
+    pair[0] = Caster<device>::Cast<Bf16>(x * cosine - y * sine);
+    pair[Half] = Caster<device>::Cast<Bf16>(y * cosine + x * sine);
+  }
+}
+
+template <unsigned Half>
+__global__ void rotate_token(const std::int64_t *positions, Bf16 *query, Bf16 *key,
+                             const Bf16 *table, cuda_style::RotaryGeometry g) {
+  const std::size_t token = blockIdx.x;
+  const auto *row = table + positions[token] * g.cache_row_stride;
+  const unsigned lane = threadIdx.x % Half;
+  const float cosine = Caster<device>::Cast<float>(row[lane]);
+  const float sine = Caster<device>::Cast<float>(row[Half + lane]);
+  rotate_heads<Half>(query + token * g.query.token_stride + g.offset,
+                     g.query, cosine, g.inverse ? -sine : sine);
+  if (key)
+    rotate_heads<Half>(key + token * g.key.token_stride + g.offset,
+                       g.key, cosine, g.inverse ? -sine : sine);
+}
 } // namespace
 
 void submit_rotary_embedding(
@@ -29,6 +63,24 @@ void submit_rotary_embedding(
       [&](auto tag) {
         using T = TypeMapType<device, ListGet<0>(tag)>;
         using Cache = TypeMapType<device, ListGet<1>(tag)>;
+        // Keep mixed caches on the pinned kernel to preserve their
+        // original rounding for the inverse rotation.
+        if constexpr (ListGet<0>(tag) == DataType::kBFloat16 &&
+                      ListGet<1>(tag) == DataType::kBFloat16) {
+          if (geometry.is_neox) {
+            const auto tiled = [&](auto half_width) {
+              constexpr unsigned half = decltype(half_width)::value;
+              rotate_token<half><<<static_cast<unsigned>(geometry.token_count), threads, 0, maca_stream>>>(
+                  positions, static_cast<T *>(query), static_cast<T *>(key),
+                  static_cast<const Cache *>(cache), geometry);
+            };
+            switch (geometry.width) {
+            case 64: return tiled(std::integral_constant<unsigned, 32>{});
+            case 128: return tiled(std::integral_constant<unsigned, 64>{});
+            case 256: return tiled(std::integral_constant<unsigned, 128>{});
+            }
+          }
+        }
         const auto launch = [&](auto order) {
           RotaryEmbeddingKernel<device, T, Cache, decltype(order)::value>
               <<<static_cast<std::uint32_t>(geometry.token_count), 256, 0, maca_stream>>>(
@@ -45,6 +97,8 @@ void submit_rotary_embedding(
           launch(std::false_type{});
       },
       "CudaRotaryEmbedding::operator()");
+  if (const auto error = mcPeekAtLastError(); error != mcSuccess)
+    throw std::runtime_error(mcGetErrorString(error));
 }
 
 namespace {
@@ -55,7 +109,16 @@ public:
   RotaryPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : geometry_(cuda_style::packed_rotary_geometry(
             args.positions, args.query, args.key, args.cos_sin_cache, attrs.head_size,
-            attrs.rope_dim_offset, attrs.is_neox, attrs.inverse)) {}
+            attrs.rope_dim_offset, attrs.is_neox, attrs.inverse)) {
+    if (!owner_.context)
+      throw std::invalid_argument("MetaX RoPE requires an active context");
+  }
+
+  Support binding_support(const Context &) const override {
+    if (!(current_context() == owner_))
+      return Support::No("MetaX RoPE requires its preparing context");
+    return Support::Yes();
+  }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
@@ -67,6 +130,7 @@ public:
 
 private:
   cuda_style::RotaryGeometry geometry_;
+  const ContextIdentity owner_ = current_context();
 };
 
 struct metax_maca_rotary_embedding final {
@@ -82,6 +146,8 @@ void metax_maca_rotary_embedding::publish(sdk::Registry &registry) {
         if (context.device.type() != device || Backend::GetDevice(&current) != Backend::kSuccess ||
             current != context.device.index())
           return Support::No("MetaX RoPE requires its owning device");
+        if (context.stream && !owns_stream(context))
+          return Support::No("MetaX RoPE requires a stream on the active context");
         return cuda_style::packed_rotary_domain(
             args.positions, args.query, args.key, args.cos_sin_cache);
       },

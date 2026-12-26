@@ -1,5 +1,7 @@
 #include <infini/ops/contracts/convolution.h>
 
+#include "../common/primary_handle.h"
+#include "../stream_context.h"
 #include "native/cuda/metax/caster.cuh"
 #include "native/cuda/metax/runtime_.h"
 #include "dispatcher.h"
@@ -41,7 +43,132 @@ void submit_convolution(void *stream, const cuda_style::ConvolutionMetadata &vie
 namespace {
 using Contract = contracts::Convolution;
 
-class ConvolutionPlan final : public sdk::Implementation<Contract> {
+// A stream can be rebound within the preparing context. A different context
+// on the same ordinal cannot reuse this plan or its device metadata.
+class ContextBoundConvolution : public sdk::Implementation<Contract> {
+public:
+  Support binding_support(const Context &) const final {
+    if (!owner_.context || !(owner_ == current_context()))
+      return Support::No("MetaX convolution requires its preparing context");
+    return Support::Yes();
+  }
+
+protected:
+  static void check_launch() {
+    const auto status = mcPeekAtLastError();
+    if (status != mcSuccess)
+      throw std::runtime_error(std::string("MetaX convolution: ") + mcGetErrorString(status));
+  }
+
+private:
+  const ContextIdentity owner_ = current_context();
+};
+
+// A block computes 64 output channels by 64 flattened patches. Each lane
+// retains its 4x4 outputs for the full reduction in the pinned kernel's order.
+constexpr int tile = 64;
+constexpr int patch = 14;
+constexpr int lane_width = 16;
+constexpr int lanes = lane_width * lane_width;
+constexpr int outputs_per_axis = tile / lane_width;
+
+using PatchValue = TypeMapType<device, DataType::kBFloat16>;
+
+template <int width>
+__global__ void patch_convolution(const PatchValue *input, const PatchValue *weight,
+                                  const PatchValue *bias, PatchValue *out) {
+  // Use the pinned storage conversions only at the edges of the FP32 reduction.
+  using Convert = Caster<device>;
+  const int patches = width * width;
+  const int first_patch = blockIdx.x % (patches / tile) * tile;
+  const int first_channel = blockIdx.x / (patches / tile) * tile;
+  const int lane = threadIdx.x;
+  const int x = lane % lane_width;
+  const int y = lane / lane_width;
+  float acc[outputs_per_axis][outputs_per_axis];
+#pragma unroll
+  for (int i = 0; i < outputs_per_axis; ++i) {
+    const float initial =
+        bias ? Convert::Cast<float>(bias[first_channel + y + lane_width * i]) : 0.f;
+#pragma unroll
+    for (int j = 0; j < outputs_per_axis; ++j)
+      acc[i][j] = initial;
+  }
+
+  // Stage one kernel row at a time. Odd pitches separate the banks used
+  // by adjacent patches and channels during the shared-memory reads.
+  __shared__ float pixels[tile][patch + 1];
+  __shared__ float filters[tile][patch + 1];
+  const int side = width * patch;
+  for (int row = 0; row < 3 * patch; ++row) {
+    const int offset = (row / patch * side + row % patch) * side;
+#pragma unroll
+    for (int k = lane; k < tile * patch; k += lanes) {
+      const int item = k / patch;
+      const int col = k % patch;
+      const int p = first_patch + item;
+      const int origin = (p / width * side + p % width) * patch;
+      pixels[item][col] = Convert::Cast<float>(input[offset + origin + col]);
+      filters[item][col] = Convert::Cast<float>(
+          weight[((first_channel + item) * (3 * patch) + row) * patch + col]);
+    }
+    __syncthreads();
+#pragma unroll
+    for (int col = 0; col < patch; ++col) {
+#pragma unroll
+      for (int i = 0; i < outputs_per_axis; ++i) {
+#pragma unroll
+        for (int j = 0; j < outputs_per_axis; ++j)
+          acc[i][j] += pixels[x + lane_width * j][col] * filters[y + lane_width * i][col];
+      }
+    }
+    __syncthreads();
+  }
+#pragma unroll
+  for (int i = 0; i < outputs_per_axis; ++i) {
+#pragma unroll
+    for (int j = 0; j < outputs_per_axis; ++j)
+      out[(first_channel + y + lane_width * i) * patches + first_patch + x + lane_width * j] =
+          Convert::Cast<PatchValue>(acc[i][j]);
+  }
+}
+
+bool use_patch_convolution(const Contract::Args &a, const Contract::Attrs &attrs) {
+  if (a.input.dtype() != DataType::kBFloat16 || a.input.ndim() != 4 || attrs.groups != 1 ||
+      a.input.size(0) != 1 || a.input.size(1) != 3 ||
+      a.weight.size(2) != patch || a.weight.size(3) != patch ||
+      !a.input.IsContiguous() || !a.weight.IsContiguous() || !a.out.IsContiguous() ||
+      (a.bias && !a.bias->IsContiguous()))
+    return false;
+  // The validated outputs have 24x24, 32x32 or 64x64 patches, all whole tiles.
+  const auto side = a.input.size(2);
+  const auto channels = a.weight.size(0);
+  const bool supported = (channels == 1024 && (side == 336 || side == 448)) ||
+                         (channels == 1152 && side == 896);
+  return supported && a.input.size(3) == side &&
+         attrs.stride[0] == patch && attrs.stride[1] == patch &&
+         attrs.padding[0] == 0 && attrs.padding[1] == 0 &&
+         attrs.dilation[0] == 1 && attrs.dilation[1] == 1 &&
+         RuntimeUtils<device>::GetOptimalBlockSize() >= lanes;
+}
+
+template <int width>
+class PatchConvolutionPlan final : public ContextBoundConvolution {
+public:
+  void execute(const Context &context, const Contract::Args &a,
+               const Contract::Attrs &) override {
+    const auto blocks = static_cast<unsigned>(a.out.numel() / (tile * tile));
+    check_launch();
+    patch_convolution<width><<<blocks, lanes, 0, static_cast<Backend::Stream>(context.stream)>>>(
+        static_cast<const PatchValue *>(a.input.data()),
+        static_cast<const PatchValue *>(a.weight.data()),
+        a.bias ? static_cast<const PatchValue *>(a.bias->data()) : nullptr,
+        static_cast<PatchValue *>(const_cast<void *>(a.out.data())));
+    check_launch();
+  }
+};
+
+class ConvolutionPlan final : public ContextBoundConvolution {
 public:
   ConvolutionPlan(const Contract::Args &a, const Contract::Attrs &attrs)
       : outputs_(a.out.numel()), dimensions_(a.input.ndim() - 2), groups_(attrs.groups),
@@ -62,11 +189,13 @@ public:
                const Contract::Attrs &) override {
     if (!outputs_)
       return;
+    check_launch();
     submit_convolution(context.stream, views_,
                        {outputs_, dimensions_, kernel_elements_, groups_, a.out.dtype(),
                         a.bias.has_value()},
                        a.input.data(), a.weight.data(), a.bias ? a.bias->data() : nullptr,
                        const_cast<void *>(a.out.data()));
+    check_launch();
   }
 
 private:
@@ -84,6 +213,8 @@ Support qualify(const Context &context, const Contract::Args &args) {
       mcDeviceGetAttribute(&max_threads, mcDeviceAttributeMaxThreadsPerBlock, current) != mcSuccess ||
       max_grid <= 0 || max_threads < block)
     return Support::No("MetaX convolution requires its owning device and launch geometry");
+  if (!current_context().context || (context.stream && !owns_stream(context)))
+    return Support::No("MetaX convolution requires a stream in the active context");
   const auto count = args.out.numel();
   constexpr auto index_limit =
       std::uint64_t{1} + std::numeric_limits<std::uint32_t>::max();
@@ -105,7 +236,15 @@ void metax_maca_convolution::publish(sdk::Registry &registry) {
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
         return qualify(context, args);
       },
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs)
+          -> std::unique_ptr<sdk::Kernel<Contract>> {
+        if (use_patch_convolution(args, attrs)) {
+          switch (args.out.size(3)) {
+          case 24: return std::make_unique<PatchConvolutionPlan<24>>();
+          case 32: return std::make_unique<PatchConvolutionPlan<32>>();
+          case 64: return std::make_unique<PatchConvolutionPlan<64>>();
+          }
+        }
         return std::make_unique<ConvolutionPlan>(args, attrs);
       },
       device});

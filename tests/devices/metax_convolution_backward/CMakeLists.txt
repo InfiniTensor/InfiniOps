@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaxConvolutionBackward LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS ProviderSDK)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(INFINIOPS_METAX_MCDNN_ROOT "${InfiniRT_METAX_ROOT}" CACHE PATH "Matching MACA SDK")
+add_executable(metax_conv_backward main.cc)
+target_link_libraries(metax_conv_backward PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_conv_backward
+  ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../providers/metax/maca/convolution_backward")
+enable_testing()
+add_test(NAME metax_convolution_backward COMMAND metax_conv_backward)

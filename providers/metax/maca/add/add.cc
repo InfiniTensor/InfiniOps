@@ -82,10 +82,68 @@ public:
   }
 };
 
+// The contract has already checked broadcast compatibility. A contiguous
+// [D] or [1,...,1,D] repeats exactly one row, in either operand position.
+enum class AddLayout { Generic, Dense, LeftBias, RightBias };
+
+AddLayout classify(const Contract::Args &a) {
+  const auto type = a.out.dtype();
+  const auto n = a.out.numel();
+  if ((type != DataType::kFloat32 && type != DataType::kBFloat16) ||
+      n < 2048 || !a.out.IsContiguous() || !a.input.IsContiguous() || !a.other.IsContiguous())
+    return AddLayout::Generic;
+
+  const unsigned lanes = type == DataType::kFloat32 ? 4 : 8;
+  if (n % lanes) return AddLayout::Generic;
+  if (a.input.numel() == n && a.other.numel() == n) return AddLayout::Dense;
+  const auto width = a.out.size(a.out.ndim() - 1);
+  if (width % lanes) return AddLayout::Generic;
+  const auto bias = [width](const Tensor &v) {
+    return v.ndim() && v.size(v.ndim() - 1) == width && v.numel() == width;
+  };
+  if (a.input.numel() == n && bias(a.other)) return AddLayout::RightBias;
+  if (a.other.numel() == n && bias(a.input)) return AddLayout::LeftBias;
+  return AddLayout::Generic;
+}
+
+template <class T, AddLayout layout>
+__global__ void add_packs(const T *x, const T *y, T *z, unsigned count, unsigned row, double alpha) {
+  constexpr unsigned lanes = 16 / sizeof(T);
+  const unsigned tid = blockIdx.x * blockDim.x + threadIdx.x;
+  for (unsigned i = tid; i < count; i += gridDim.x * blockDim.x) {
+    const unsigned ix = layout == AddLayout::LeftBias ? i % row : i;
+    const unsigned iy = layout == AddLayout::RightBias ? i % row : i;
+    alignas(16) T a[lanes], b[lanes];
+    __builtin_memcpy(a, __builtin_assume_aligned(x + ix * lanes, 16), 16);
+    __builtin_memcpy(b, __builtin_assume_aligned(y + iy * lanes, 16), 16);
+#pragma unroll
+    for (unsigned j = 0; j < lanes; ++j)
+      a[j] = AddOp<device>{alpha}(a[j], b[j]);
+    __builtin_memcpy(__builtin_assume_aligned(z + i * lanes, 16), a, 16);
+  }
+}
+
+template <class T>
+void submit_packs(Backend::Stream stream, const Contract::Args &a, AddLayout layout, double alpha) {
+  constexpr unsigned lanes = 16 / sizeof(T);
+  const auto count = static_cast<unsigned>(a.out.numel() / lanes);
+  const auto row = static_cast<unsigned>(a.out.size(a.out.ndim() - 1) / lanes);
+  const auto grid = std::min(65535u, (count + 255) / 256);
+  auto *x = static_cast<const T *>(a.input.data());
+  auto *y = static_cast<const T *>(a.other.data());
+  auto *z = static_cast<T *>(const_cast<void *>(a.out.data()));
+  if (layout == AddLayout::Dense)
+    add_packs<T, AddLayout::Dense><<<grid, 256, 0, stream>>>(x, y, z, count, row, alpha);
+  else if (layout == AddLayout::RightBias)
+    add_packs<T, AddLayout::RightBias><<<grid, 256, 0, stream>>>(x, y, z, count, row, alpha);
+  else
+    add_packs<T, AddLayout::LeftBias><<<grid, 256, 0, stream>>>(x, y, z, count, row, alpha);
+}
+
 class AddPlan final : public sdk::Implementation<Contract> {
 public:
   explicit AddPlan(const Contract::Args &args)
-      : submission_(args.input, args.other, args.out) {}
+      : layout_(classify(args)), submission_(args.input, args.other, args.out) {}
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
@@ -94,11 +152,23 @@ public:
       alpha = Caster<device>::Cast<float>(Caster<device>::Cast<__half>(alpha));
     else if (args.input.dtype() == DataType::kBFloat16)
       alpha = Caster<device>::Cast<float>(Caster<device>::Cast<__maca_bfloat16>(alpha));
-    submission_.run(static_cast<Backend::Stream>(context.stream), args.input.data(),
-                    args.other.data(), const_cast<void *>(args.out.data()), alpha);
+    // Metadata is fixed by the plan, but all three addresses can be rebound.
+    const auto stream = static_cast<Backend::Stream>(context.stream);
+    const auto addresses = reinterpret_cast<std::uintptr_t>(args.input.data()) |
+                           reinterpret_cast<std::uintptr_t>(args.other.data()) |
+                           reinterpret_cast<std::uintptr_t>(args.out.data());
+    metax_training::Backend::check_launch();
+    if (layout_ == AddLayout::Generic || addresses % 16)
+      submission_.run(stream, args.input.data(), args.other.data(), const_cast<void *>(args.out.data()), alpha);
+    else if (args.input.dtype() == DataType::kFloat32)
+      submit_packs<float>(stream, args, layout_, alpha);
+    else
+      submit_packs<__maca_bfloat16>(stream, args, layout_, alpha);
+    metax_training::Backend::check_launch();
   }
 
 private:
+  AddLayout layout_;
   cuda_style::AddSubmission<Backend, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true> submission_;
 };
 
@@ -118,9 +188,8 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   if (args.out.numel() && args.out.data() &&
       (args.out.data() == args.input.data() || args.out.data() == args.other.data()))
     return Support::No("MetaX Add requires disjoint output storage");
-  int current = -1;
-  if (Backend::GetDevice(&current) != Backend::kSuccess || current != context.device.index())
-    return Support::No("MetaX Add requires its owning device");
+  if (!metax_training::Backend::current(context))
+    return Support::No("MetaX Add requires its owning device and stream");
   return Support::Yes();
 }
 

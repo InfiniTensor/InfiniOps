@@ -15,7 +15,9 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_ROPE_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_metax_rope_native}" "RoPE")
 
 infiniops_add_provider_package(NAME metax_maca_rotary_embedding ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS native-source.sha256
+  PRIVATE_HEADERS native-source.sha256 submission.h ../common/primary_handle.h ../stream_context.h
+    ../../../common/cuda_style/rotary_embedding/domain.h ../../../common/cuda_style/rotary_embedding/geometry.h
+    ../../../common/cuda_style/rotary_embedding/packed_geometry.h
   REQUIRES_CONTRACTS position/rotary_embedding SOURCES rotary_embedding.cc
   LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_metax_rope_native}"
   LINK_LIBRARIES InfiniRT::BackendRuntime)
