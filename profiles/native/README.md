@@ -61,6 +61,20 @@ Build the framework extension against the resulting installation. The default
 primary profile omits these packages. Use `--with-flash-backward` to include
 the same packages and their packed variable-length backward kernels.
 
+Combining either flag with `--full-native` keeps the full profile's existing
+normalization implementation. The recipe lists individual native sources,
+replacing only the covered attention primaries and retaining other members,
+including the paged KV domain. Reconfigure after adding new implementation
+files. Without either flag the original automatic discovery remains in use.
+
+To build a smaller training package, for example, add
+`--full-native --with-flash-backward --flash-dtypes bf16 --flash-head-bins 96 128`.
+This selects the same bins for both directions. Width 72 uses the masked
+96-wide specialization and scales by the logical width. An unlisted dtype
+or bin fails capability checks. Omit both filters for all specializations.
+A direct CMake training build ignores cached inference filters unless
+`INFINIOPS_NVIDIA_FLASH_TRAINING_USE_SELECTION=ON`.
+
 The configure command binds the RT library digest. Set `rt_commit` to the
 full revision used for that RT installation. Use a separate workspace per
 target and SDK revision. For CANN use a clean build tree when changing

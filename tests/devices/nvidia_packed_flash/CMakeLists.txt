@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaPackedFlash LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit REQUIRED)
+enable_testing()
+add_executable(nvidia_packed_flash main.cc)
+target_link_libraries(nvidia_packed_flash PRIVATE InfiniOps::infiniops CUDA::cudart CUDA::cuda_driver)
+add_test(NAME nvidia_packed_flash_installed_sdk COMMAND nvidia_packed_flash)

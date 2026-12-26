@@ -39,16 +39,16 @@ infiniops_flash_build_selection("${CMAKE_CURRENT_LIST_DIR}" "${_flash_prepared}"
 infiniops_add_provider_package(NAME nvidia_flashattention_attention ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS attention/attention_with_kv_cache attention/flash_attn_varlen_func ${_bwd_contract}
   SOURCES attention.cc flash_common.cc kv.cc varlen.cc ${_bwd_helpers} ${_flash_launches} LANGUAGES CXX CUDA
-  PRIVATE_HEADERS provider-package.cmake BuildSelection.cmake flash_variants.inc.in
+  PRIVATE_HEADERS ../../cuda/plan_metadata.h provider-package.cmake BuildSelection.cmake flash_variants.inc.in
     flash_common.h flash_head_dim.h flash_limits.h flash_workspace.h infini_flash_cuda.h submission.h
     launch_kv.cu.in launch_varlen.cu.in ../scripts/prepare_flash_attention_inference.py
     ../cmake/FlashAttentionSource.cmake ../patches/flash-attention/inference.patch ${_bwd_files}
   INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}" "${_flash_prepared}" "${flash_attention_cutlass_SOURCE_DIR}/include"
-  LINK_LIBRARIES CUDA::cudart)
+  LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)
 target_compile_definitions(infiniops_package_nvidia_flashattention_attention
   PRIVATE "$<$<BOOL:${INFINIOPS_NVIDIA_FLASH_TRAINING}>:INFINIOPS_NVIDIA_FLASH_TRAINING>"
           FLASH_NAMESPACE=infini_ops_flash FLASHATTENTION_DISABLE_DROPOUT)
-if(NOT INFINIOPS_NVIDIA_FLASH_TRAINING AND
+if((NOT INFINIOPS_NVIDIA_FLASH_TRAINING OR INFINIOPS_NVIDIA_FLASH_TRAINING_USE_SELECTION) AND
     (NOT INFINIOPS_NVIDIA_FLASH_DTYPES STREQUAL _flash_all_dtypes OR
      NOT INFINIOPS_NVIDIA_FLASH_HEAD_BINS STREQUAL _flash_all_bins))
   # The locked generator, template and full set of generated launchers

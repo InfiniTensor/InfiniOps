@@ -27,7 +27,10 @@ Support qualify_varlen(const Context &ctx, const Varlen::Args &a, const Varlen::
   if (a.softmax_lse)
     return Support::No("frozen Varlen does not expose saved LSE");
 #endif
-  if (a.alibi_slopes || (a.softmax_lse && (a.block_table || !a.softmax_lse->IsContiguous())) ||
+  if (a.softmax_lse && (a.block_table || !a.softmax_lse->IsContiguous() ||
+      reinterpret_cast<std::uintptr_t>(a.softmax_lse->data()) % alignof(float)))
+    return Support::No("packed FlashAttention requires aligned contiguous FP32 LSE");
+  if (a.alibi_slopes ||
       !reduced(a.q.dtype()) ||
       !supported_scale(attrs.softmax_scale) ||
       (a.block_table && (!a.block_table->IsContiguous() || a.k.size(1) % 256)) ||
