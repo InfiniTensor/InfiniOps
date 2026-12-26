@@ -214,6 +214,32 @@ struct RmsBackward : Kernel<contracts::RmsNormBackward> {
   }
 };
 
+#ifdef INFINIOPS_ATEN_ASCENDC_RMS_BACKWARD
+// Preserve the ordinary ATen provider, including its reduction order. This
+// explicit variant uses the same ATen fallback outside the bounded row path.
+struct RmsBackwardRows final : Kernel<contracts::RmsNormBackward> {
+  static Support supports(const Context &ctx, const Args &, const Attrs &) {
+    return check_context(ctx);
+  }
+  void execute(const Context &ctx, const Args &a, const Attrs &v) override {
+    if (auto status = check_context(ctx); !status)
+      throw std::runtime_error(status.reason);
+    c10::OptionalStreamGuard stream;
+    if (ctx.stream) bind_stream(stream, ctx.stream, ctx.device.index());
+    at::NoGradGuard guard;
+    c10::impl::ExcludeDispatchKeyGuard no_autocast(c10::autocast_dispatch_keyset);
+    try {
+      if (!npu_rms_backward(a.dy, a.x, a.w, a.r, a.dx, a.dw, v.mode))
+        RmsBackward::run(a, v);
+    } catch (...) {
+      if (ctx.stream) flush_submissions();
+      throw;
+    }
+    if (ctx.stream) flush_submissions();
+  }
+};
+#endif
+
 struct Residual : Kernel<contracts::ResidualRmsNorm> {
   static Support accepts(const Args &, const Attrs &) { return Support::Yes(); }
   static void run(const Args &a, const Attrs &v) {
@@ -348,6 +374,12 @@ void AtenNorms::publish(infini::ops::sdk::Registry &r) {
   using namespace infini::ops::aten_ops;
   bind<Rms>(r);
   bind<RmsBackward>(r);
+#ifdef INFINIOPS_ATEN_ASCENDC_RMS_BACKWARD
+  auto rows = infini::ops::sdk::source::make_provider<RmsBackwardRows>(
+      "aten.ascend.rms_norm_backward.rows");
+  rows.device = backend();
+  r.add_variant(std::move(rows));
+#endif
   bind<Residual>(r);
   bind<ResidualBackward>(r);
   bind<QkRope>(r);
