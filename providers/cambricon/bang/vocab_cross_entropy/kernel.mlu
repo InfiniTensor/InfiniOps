@@ -1,6 +1,8 @@
 #include "kernel.h"
 #include <bang.h>
 #include <stdexcept>
+#include <cmath>
+#include "vector.mlu.h"
 
 namespace infini::ops::cambricon {
 namespace {
