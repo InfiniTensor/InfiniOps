@@ -13,6 +13,9 @@ preserve every read tensor and need zero external workspace. No defaults change.
   kernel and splits its input and output addresses. With BF16 input and weight,
   residual and residual_out may now independently be BF16 or FP32. The original
   FP32 intermediate, reduction, weight bias of zero and scaling order stay intact.
+  The aligned eight-lane specialization retains one FP32 vector per thread
+  across the reduction. It reserves only the padded warp sums in shared memory.
+  Each reduced shared-memory slot has a single writer.
 
 Neither variant implements residual_rms_norm training, which saves inverse RMS
 and normalizes a rounded BF16 sum. Neither implements fused_add_rms_norm, which

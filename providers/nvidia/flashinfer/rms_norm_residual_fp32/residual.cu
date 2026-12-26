@@ -59,7 +59,11 @@ struct FlashResidual final : sdk::Implementation<Op> {
     cudaLaunchConfig_t config{};
     config.gridDim = dim3(a.input.size(0));
     config.blockDim = dim3(32, warps);
-    config.dynamicSmemBytes = ((warps + 3u) / 4u * 4u + width) * sizeof(float);
+    const auto padding = (warps + 3u) / 4u * 4u;
+    // The eight-lane specialization covers every permitted width in one
+    // round. Only the warp reduction then needs shared memory.
+    constexpr bool keep_registers = Separate && V == 8;
+    config.dynamicSmemBytes = (padding + (keep_registers ? 0u : width)) * sizeof(float);
     config.stream = stream;
     auto *y = ptr<T>(a.out);
     auto *saved = ptr<S>(a.residual_out);
