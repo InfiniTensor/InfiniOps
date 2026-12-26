@@ -51,7 +51,9 @@ target_compile_definitions(infiniops_package_nvidia_flashattention_attention
 if(NOT INFINIOPS_NVIDIA_FLASH_TRAINING AND
     (NOT INFINIOPS_NVIDIA_FLASH_DTYPES STREQUAL _flash_all_dtypes OR
      NOT INFINIOPS_NVIDIA_FLASH_HEAD_BINS STREQUAL _flash_all_bins))
-  list(APPEND _profile_lock_inputs "${_flash_prepared}/flash_variants.inc")
+  # The locked generator, template and full set of generated launchers
+  # determine this table. Regenerate it on edits without locking build paths.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_flash_prepared}/flash_variants.inc")
   target_compile_definitions(infiniops_package_nvidia_flashattention_attention PRIVATE
     INFINIOPS_NVIDIA_FLASH_RESTRICTED)
 endif()
