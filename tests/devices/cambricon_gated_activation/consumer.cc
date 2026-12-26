@@ -218,5 +218,11 @@ int main() {
     exercise<true>(67, 1025, packed, true);
     exercise<false>(67, 1025, packed, true);
   }
+  // Below, at and above row-batching boundaries. Include incomplete row
+  // groups and non-vector widths with all BF16 encodings in gate.
+  for (std::size_t width : {1, 63, 64, 65, 127, 256, 513, 1023, 1024, 1025}) {
+    exercise<false>(1031, width, true, true);
+    exercise<true>(1031, width, true, true);
+  }
   return 0;
 }
