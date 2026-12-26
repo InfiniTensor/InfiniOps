@@ -14,8 +14,9 @@ if(NOT IS_ABSOLUTE "${INFINIOPS_ASCEND_GEMM_PINNED_OPS}" OR
 endif()
 if(NOT IS_ABSOLUTE "${_gemm_toolkit}" OR
    NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_addmm.h" OR
-   NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_baddbmm.h")
-  message(FATAL_ERROR "Ascend GEMM requires CANN Addmm and Baddbmm headers")
+   NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_baddbmm.h" OR
+   NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_copy.h")
+  message(FATAL_ERROR "Ascend GEMM requires CANN Addmm, Baddbmm and Copy headers")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/../common/PinnedInputs.cmake")
@@ -29,7 +30,8 @@ if(INFINIOPS_ASCEND_GEMM_FULL_FP32)
   infiniops_require_ascend_full_fp32("${_gemm_toolkit}")
 endif()
 infiniops_add_provider_package(NAME ascend_aclnn_gemm ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS submission.h ../common/launch.h ../common/status.h
+  PRIVATE_HEADERS submission.h packed_scores.h ../copy/submission.h ../common/descriptor_binding.h
+    ../common/launch.h ../common/status.h
     ../common/native-source.sha256 ../common/workspace_pool.h ../common/workspace_pool_pinned.h
   REQUIRES_CONTRACTS linear_algebra/gemm
   LANGUAGES CXX SOURCES gemm.cc
@@ -39,6 +41,14 @@ infiniops_add_provider_package(NAME ascend_aclnn_gemm ROOT "${CMAKE_CURRENT_LIST
 if(INFINIOPS_ASCEND_GEMM_FULL_FP32)
   target_compile_definitions(infiniops_package_ascend_aclnn_gemm
     PRIVATE INFINIOPS_ASCEND_GEMM_FULL_FP32)
+endif()
+option(INFINIOPS_ASCEND_GEMM_D72 "Use CANN 9.1 BatchMatMul for packed FullFp32 D72 scores" OFF)
+if(INFINIOPS_ASCEND_GEMM_D72)
+  if(NOT INFINIOPS_ASCEND_GEMM_FULL_FP32 OR NOT INFINIOPS_ASCEND_FULL_FP32_CANN91_PREVIEW OR
+     NOT EXISTS "${_gemm_toolkit}/include/aclnnop/aclnn_batch_matmul.h")
+    message(FATAL_ERROR "D72 scores require the qualified FullFp32 CANN 9.1 bundle and BatchMatMul header")
+  endif()
+  target_compile_definitions(infiniops_package_ascend_aclnn_gemm PRIVATE INFINIOPS_ASCEND_GEMM_D72)
 endif()
 infiniops_ascend_decode_replay(ascend_aclnn_gemm "${_gemm_toolkit}")
 

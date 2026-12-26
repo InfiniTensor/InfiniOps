@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <string>
 
@@ -14,7 +15,7 @@ using Op = contracts::GeluBackward;
 using Word = std::uint16_t;
 constexpr auto bf16 = DataType::kBFloat16;
 constexpr Word guard = 0x5aa5;
-unsigned launches{};
+unsigned launches{}, last_grid{};
 bool fail_launch{};
 mcStream_t last_stream{};
 } // namespace
@@ -23,6 +24,7 @@ extern "C" mcError_t __real_mcLaunchKernel(const void *, dim3, dim3, void **, si
 extern "C" mcError_t __wrap_mcLaunchKernel(const void *fn, dim3 grid, dim3 block, void **args,
                                             size_t bytes, mcStream_t stream) {
   ++launches;
+  last_grid = grid.x;
   last_stream = stream;
   if (fail_launch) block.x = 0;
   return __real_mcLaunchKernel(fn, grid, block, args, bytes, stream);
@@ -165,6 +167,62 @@ void exercise(const sdk::Registry &reg, const Context &ctx, const Context &other
     require(dg.read() == dg.host && dx.read() == dx.host, "dense input mutation");
   }
 }
+
+void vision(const sdk::Registry &reg, const Context &ctx, const Context &other, bool tanh) {
+  constexpr size_t n = 4096 * 4304;
+  const Tensor::Shape shape{1, 4096, 4304};
+  Storage g(n), x(n), y(n);
+  const auto view = [&](const Storage &s, size_t off) {
+    return Tensor(s.at(off), shape, bf16, ctx.device);
+  };
+  const Op::Attrs attrs{tanh};
+  const Op::Args aligned{view(g, 8), view(x, 8), view(y, 8)};
+  auto plan = reg.prepare<Op>(ctx, aligned, attrs);
+  require(plan.provider_id() == std::string("metax.maca.gelu_backward:") + Op::hash, "dense id");
+  require(!plan.workspace_size_in_bytes(), "dense workspace");
+  const auto before = launches;
+  for (const auto &output : {view(g, 8), view(x, 8), view(g, 9), view(x, 9)}) {
+    const Op::Args bad{aligned.grad_output, aligned.input, output};
+    require(!reg.can_prepare<Op>(ctx, bad, attrs), "dense alias prepare");
+    require(!plan.run_if_supported(ctx, bad, attrs), "dense alias rebind");
+  }
+  require(!plan.run_if_supported(ctx, aligned, {!tanh}), "dense attribute change");
+  require(launches == before, "dense rejection launched");
+
+  mcDeviceProp_t prop{};
+  int version = 0;
+  check(mcRuntimeGetVersion(&version));
+  check(mcGetDeviceProperties(&prop, 0));
+  const bool packed = version == 3050 && std::strcmp(prop.name, "MetaX C500") == 0;
+  std::vector<Word> gold;
+  // Misalign only the output to obtain the original scalar result. Sweep all
+  // BF16 patterns independently and reuse this plan with each pointer shifted.
+  for (unsigned pass = 0; pass < 7; ++pass) {
+    const auto &current = pass % 2 ? other : ctx;
+    const bool shared = pass >= 5;
+    const size_t go = 8 + (pass == 2), xo = 8 + (pass == 3);
+    const size_t yo = 8 + (pass == 0 || pass == 5);
+    const Op::Args args{view(g, go), view(shared ? g : x, xo), view(y, yo)};
+    for (size_t i = 0; i < n; ++i) {
+      g.host[go + i] = (i < 65536 && !shared) ? Word(0x3f80) : Word(i * 37);
+      x.host[xo + i] = (i >= 65536 && i < 131072) ? Word(0x3f80) : Word(i);
+    }
+    for (auto *s : {&g, &x, &y}) s->upload();
+    const auto count = launches;
+    plan.run(current, args);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(current.stream)));
+    require(launches == count + 1 && last_stream == current.stream, "dense stream");
+    const bool fast = packed && go == 8 && xo == 8 && yo == 8;
+    require(last_grid == (fast ? n / (8 * 256) : 65535), "dense launch grid");
+    const auto actual = y.read();
+    if (yo == 9) gold.assign(actual.begin() + yo, actual.begin() + yo + n);
+    auto expected = y.host;
+    std::copy(gold.begin(), gold.end(), expected.begin() + yo);
+    require(actual == expected, "dense result or canary");
+    require(g.read() == g.host && x.read() == x.host, "dense input mutation");
+  }
+  std::cout << "Dense vision passed, tanh=" << tanh << " packed=" << packed << '\n';
+}
 } // namespace
 
 int main() try {
@@ -179,6 +237,7 @@ int main() try {
   sdk::register_local_providers(registry);
   registry.freeze();
   for (bool tanh : {false, true}) {
+    vision(registry, first, second, tanh);
     exercise(registry, first, second, 256, 256, 512, 264, tanh, false);
     exercise(registry, first, second, 256, 257, 259, 257, tanh, false);
     exercise(registry, first, second, 3, 13, 13, 17, tanh, false);

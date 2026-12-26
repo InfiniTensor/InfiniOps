@@ -107,6 +107,25 @@ void submit_inline(const Context &context, const Contract::Args &args,
     cuda_style::inline_copy::launch<std::uint16_t>(layout, stream, args.input, args.out);
 }
 
+// Eight BF16 rows with an odd number of 32-bit words per source pitch.
+// Consecutive lanes copy consecutive pairs, including the last partial tile.
+// Only the dense output index is bounded by the logical element count.
+constexpr unsigned shard_threads = 128;
+constexpr unsigned shard_words = 4;
+constexpr unsigned shard_tile = shard_threads * shard_words;
+
+__global__ void copy_pitched_pairs(std::uint32_t *__restrict__ dst,
+                                   const std::uint32_t *__restrict__ src,
+                                   std::size_t pitch, unsigned width) {
+  const unsigned start = blockIdx.x * shard_tile + threadIdx.x;
+  const unsigned row = blockIdx.y;
+#pragma unroll
+  for (unsigned k = 0; k < shard_words; ++k) {
+    const unsigned col = start + k * shard_threads;
+    if (col < width) dst[row * width + col] = src[row * pitch + col];
+  }
+}
+
 class CopyPlan final : public sdk::Implementation<Contract> {
 public:
   CopyPlan(const Contract::Args &args, std::optional<movement::CopyRows> rows) : rows_(rows) {
@@ -140,6 +159,20 @@ public:
       return;
     const auto stream = static_cast<Runtime::Stream>(context.stream);
     if (rows_) {
+      // The root shard may advance by two BF16 elements modulo four.
+      // Neither existing vector path is aligned on every row in that case.
+      if (args.input.dtype() == DataType::kBFloat16 && rows_->rows == 8 &&
+          rows_->src_pitch % 4 == 2 && rows_->dst_pitch == rows_->width &&
+          rows_->width >= 131072 && rows_->width % (2 * shard_threads) == 0 &&
+          (reinterpret_cast<std::uintptr_t>(args.input.data()) |
+           reinterpret_cast<std::uintptr_t>(args.out.data())) % alignof(std::uint32_t) == 0) {
+        const unsigned width = rows_->width / 2;
+        const dim3 grid((width + shard_tile - 1) / shard_tile, 8);
+        copy_pitched_pairs<<<grid, shard_threads, 0, stream>>>(
+            static_cast<std::uint32_t *>(const_cast<void *>(args.out.data())),
+            static_cast<const std::uint32_t *>(args.input.data()), rows_->src_pitch / 2, width);
+        return;
+      }
       // A split plan may rebind to a scalar address. Reject a pending
       // error before either launch so a failed call cannot write first.
       if (split_owner_.context) {

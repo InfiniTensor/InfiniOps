@@ -13,7 +13,7 @@ if(NOT EXISTS "${_metax_root}/lib/libmcdnn.so")
 endif()
 infiniops_add_provider_package(NAME metax_maca_softmax_backward ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS reduction/softmax_backward SOURCES softmax_backward.cc
-  PRIVATE_HEADERS rows.cuh ../training_backend.h ../common/primary_handle.h ../common/synchronous_dnn.h
+  PRIVATE_HEADERS rows.cuh ordered.cuh ../training_backend.h ../common/primary_handle.h ../common/synchronous_dnn.h
   LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${_metax_root}/include" LINK_LIBRARIES InfiniRT::BackendRuntime "${_metax_root}/lib/libmcdnn.so")
 

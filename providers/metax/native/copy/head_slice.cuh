@@ -12,13 +12,15 @@ struct alignas(16) Pack {
   std::uint16_t words[8];
 };
 
+template <unsigned Heads>
 __global__ void copy_heads(Pack *__restrict__ dst, const Pack *__restrict__ src,
                            unsigned tokens) {
   const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= tokens * 72) return;
-  const unsigned token = i / 72;
-  const unsigned head = (i / 9) % 8;
-  dst[token * 144 + i % 72] = src[(head * tokens + token) * 9 + i % 9];
+  constexpr unsigned row = Heads * 9;
+  if (i >= tokens * row) return;
+  const unsigned token = i / row;
+  const unsigned head = (i / 9) % Heads;
+  dst[token * 144 + i % row] = src[(head * tokens + token) * 9 + i % 9];
 }
 
 // Read consecutive tokens, then drain the tile in channel order. The extra
@@ -53,12 +55,12 @@ inline bool try_copy(const contracts::Copy::Args &args, mcStream_t stream) {
   const auto &x = args.input;
   const auto &y = args.out;
   if (y.dtype() != DataType::kBFloat16 || y.ndim() != 4 ||
-      y.size(0) != 1 || y.size(2) != 8 || y.size(3) != 72 ||
+      y.size(0) != 1 || (y.size(2) != 8 && y.size(2) != 16) || y.size(3) != 72 ||
       y.stride(1) != 1152 || y.stride(2) != 72 || y.stride(3) != 1 ||
       x.shape() != y.shape() || y.size(1) < 1024)
     return false;
 
-  // The inline path caps 576 * tokens at UINT32_MAX. The largest destination
+  // The inline path caps the element count at UINT32_MAX. The largest destination
   // offset in Pack units is less than 144 * tokens. Plans may rebind addresses.
   const unsigned tokens = y.size(1);
   if (x.stride(2) != 72 * tokens ||
@@ -67,8 +69,11 @@ inline bool try_copy(const contracts::Copy::Args &args, mcStream_t stream) {
     return false;
   auto *dst = static_cast<Pack *>(const_cast<void *>(y.data()));
   auto *src = static_cast<const Pack *>(x.data());
-  if (x.stride(1) == 72 && x.stride(3) == 1)
-    copy_heads<<<(tokens * 72 + 255) / 256, 256, 0, stream>>>(dst, src, tokens);
+  if (y.size(2) == 16) {
+    if (x.stride(1) != 72 || x.stride(3) != 1) return false;
+    copy_heads<16><<<(tokens * 144 + 255) / 256, 256, 0, stream>>>(dst, src, tokens);
+  } else if (x.stride(1) == 72 && x.stride(3) == 1)
+    copy_heads<8><<<(tokens * 72 + 255) / 256, 256, 0, stream>>>(dst, src, tokens);
   else if (x.stride(1) == 1 && x.stride(3) == tokens && tokens % 8 == 0)
     transpose_heads<<<((tokens + 63) / 64) * 8, 256, 0, stream>>>(dst, src, tokens);
   else

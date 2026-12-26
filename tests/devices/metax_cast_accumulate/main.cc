@@ -112,6 +112,54 @@ void exercise(const sdk::Registry &reg, Context ctx, mcStream_t second, DataType
   }
 }
 
+// Keep two disjoint accumulators alive through multiple backwards. A new
+// source (and sometimes a different stream) is bound on every submission.
+// The odd row pitch makes a row-by-row vector assumption invalid.
+void accumulated_gradients(const sdk::Registry &reg, Context ctx, mcStream_t second, DataType type) {
+  constexpr size_t rows = 1025, cols = 4099, n = rows * cols;
+  constexpr size_t span = (n + 19) & ~size_t(3);
+  std::vector<uint16_t> gradients(3 * span, 0x5aa5);
+  std::vector<float> reference(2 * span, -37.5f);
+  const uint16_t one = type == bf ? 0x3f80 : 0x3c00;
+  const uint16_t tie = type == bf ? 0x3380 : 0x0001; // 2^-24
+  const size_t src[] = {4, span + 5, 2 * span + 4};
+  const size_t dst[] = {4, span + 5};
+  for (size_t i = 0; i < n; ++i) {
+    // 1 + 2^-24 rounds to 1. The following -1 must leave +0.
+    // Alternate lanes keep the odd low FP32 bit to test ties-to-even.
+    reference[dst[0] + i] = i % 2 ? 0x1.000002p0f : 1.f;
+    reference[dst[1] + i] = -reference[dst[0] + i];
+    gradients[src[0] + i] = tie;
+    gradients[src[1] + i] = one ^ 0x8000;
+    gradients[src[2] + i] = i % 3 ? one : tie;
+  }
+  Buffer input(std::vector<float>(gradients.size() / 2)), output(reference);
+  auto *x = static_cast<uint16_t *>(input.storage.get());
+  auto *y = static_cast<float *>(output.storage.get());
+  check(mcMemcpy(x, gradients.data(), input.bytes, mcMemcpyHostToDevice));
+  auto args = [&](size_t s, size_t d) {
+    return Op::Args{Tensor(x + src[s], {rows, cols}, type, ctx.device),
+                    Tensor(y + dst[d], {rows, cols}, fp, ctx.device)};
+  };
+  auto plan = reg.prepare<Op>(ctx, args(0, 0), {});
+  const auto first = ctx.stream;
+  launches = 0;
+  for (unsigned step = 0; step < 6; ++step) {
+    const unsigned d = step % 2, s = (step * 2) % 3;
+    ctx.stream = step / 2 == 1 ? second : first;
+    plan.run(ctx, args(s, d));
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(launches == step + 1 && observed == ctx.stream, "gradient submission or stream");
+    for (size_t i = 0; i < n; ++i)
+      reference[dst[d] + i] += decode(gradients[src[s] + i], type);
+    require(output.matches(reference), "gradient rounding, rebind or guard");
+  }
+  std::vector<uint16_t> actual(gradients.size());
+  check(mcMemcpy(actual.data(), x, input.bytes, mcMemcpyDeviceToHost));
+  require(actual == gradients, "gradient storage modified");
+  std::cout << (type == bf ? "bf16" : "fp16") << " gradient rebind 1025x4099 pass\n";
+}
+
 void rejection_and_recovery(const sdk::Registry &reg, Context ctx) {
   Tensor empty(nullptr, {0, 11}, bf, ctx.device), dst(nullptr, {0, 11}, fp, ctx.device);
   launches = 0;
@@ -198,6 +246,8 @@ int main() try {
   sdk::register_local_providers(reg);
   reg.freeze();
   rejection_and_recovery(reg, ctx);
+  accumulated_gradients(reg, ctx, second.value, bf);
+  accumulated_gradients(reg, ctx, second.value, hf);
   for (size_t n : {size_t(1), size_t(3), size_t(65536), low - 1, low, low + 1, low + 2,
                    low + 3, low + 1023, low + 1024, high - 1, high, high + 1})
     exercise(reg, ctx, second.value, bf, n);

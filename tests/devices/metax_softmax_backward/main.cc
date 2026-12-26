@@ -212,6 +212,13 @@ void empty(const sdk::Registry &reg, const Context &ctx) {
 }
 } // namespace
 
+void check_completion(const infini::ops::sdk::Registry &, infini::ops::Context);
+
+#ifdef INFINIOPS_TEST_METAX_SOFTMAX_BACKWARD_VISION
+void check_vision(const infini::ops::sdk::Registry &, infini::ops::Context,
+                  unsigned &, mcStream_t &);
+#endif
+
 int main() {
   using namespace softmax_test;
   int count = 0;
@@ -225,6 +232,10 @@ int main() {
   sdk::Registry reg;
   sdk::register_local_providers(reg);
   reg.freeze();
+  check_completion(reg, ctx);
+#ifdef INFINIOPS_TEST_METAX_SOFTMAX_BACKWARD_VISION
+  check_vision(reg, ctx, launches, last_stream);
+#endif
   empty(reg, ctx);
   half_fallback(reg, ctx);
   for (size_t w : {1023, 1024, 1025, 4096}) {

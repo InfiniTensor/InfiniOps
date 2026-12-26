@@ -1,11 +1,13 @@
 #pragma once
 
+constexpr int packed_patch_columns = 4;
+
 // One image, NCHW, 14x14 patches. Keep the generic kernel's 256 logical
 // lanes and reduction tree, but reuse both operands across a filter tile.
-template<int Side, int Threads, int Channels>
+template<int Side, int Threads, int Channels, bool Packed = false>
 __global__ void patch_weight(const float *input, const float *dy, float *dw) {
   constexpr int positions = Side * Side, width = Side * 14;
-  constexpr int columns = 7;
+  constexpr int columns = Packed ? packed_patch_columns : 7;
   constexpr int items = Channels * columns;
   static_assert(Threads == 64 || Threads == 128);
   static_assert(items % (Threads / 32) == 0);
@@ -17,7 +19,8 @@ __global__ void patch_weight(const float *input, const float *dy, float *dw) {
   // Assign logical lanes separated by Threads to the same thread.
   constexpr int parts = 256 / Threads;
   float sums[parts][items] = {};
-#pragma unroll 1
+  constexpr int iterations = Packed && Side == 64 ? 4 : 1;
+#pragma unroll iterations
   for (int start = 0; start < positions; start += 256) {
 #pragma unroll
     for (int part = 0; part < parts; ++part) {
@@ -26,7 +29,12 @@ __global__ void patch_weight(const float *input, const float *dy, float *dw) {
       const int pixel = origin + (p / Side * width + p % Side) * 14;
       float x[columns];
 #pragma unroll
-      for (int j = 0; j < columns; ++j) x[j] = input[pixel + j];
+      for (int j = 0; j < columns; ++j) {
+        if constexpr (Packed)
+          x[j] = input[(filter + j) * positions + p];
+        else
+          x[j] = input[pixel + j];
+      }
 #pragma unroll
       for (int c = 0; c < Channels; ++c) {
         const float d = dy[(oc + c) * positions + p];
@@ -64,6 +72,50 @@ __global__ void patch_weight(const float *input, const float *dy, float *dw) {
       sum += __shfl_down_sync(~0ULL, sum, delta, 32);
     if (!l) dw[(oc + i / columns) * 588 + filter + i % columns] = sum;
   }
+}
+
+// Pack a slice of filter taps in position order. Each element is written
+// once and read only by subsequent launches on the same stream.
+template<int Side>
+__global__ void pack_patch_taps(const float *x, float *packed, int first) {
+  constexpr int width = Side * 14;
+  const int p = blockIdx.x * 64 + threadIdx.x;
+  const int f = first + blockIdx.y;
+  const int row = f / 196 * width + p / Side * 14 + f / 14 % 14;
+  packed[blockIdx.y * Side * Side + p] = x[row * width + p % Side * 14 + f % 14];
+}
+
+template<int Side, int Cout, class Check>
+void launch_packed_patch_weight(const float *x, const float *dy, float *dw,
+                                mcStream_t stream, Check check_launch) {
+  constexpr int positions = Side * Side;
+  constexpr int taps = Side == 64 ? 28 : 196;
+  constexpr int tail = Side == 64 ? 216 : 192;
+  constexpr int front = Cout - tail;
+  constexpr int channels = Side == 64 ? 8 : 4;
+  constexpr int columns = packed_patch_columns;
+  static_assert((Side == 24 && Cout == 1024) || (Side == 64 && Cout == 1152));
+  static_assert(588 % taps == 0 && taps % columns == 0 && front % channels == 0);
+  static_assert(tail * 588 >= taps * positions && tail % 8 == 0);
+
+  // The last output channels are still unused. Borrow only that disjoint
+  // suffix for packing and overwrite it completely in the last launch.
+  float *packed = dw + front * 588;
+  const dim3 grid = Side == 64 ? dim3(front / channels, taps / columns)
+                               : dim3(taps / columns, front / channels);
+  for (int first = 0; first < 588; first += taps) {
+    pack_patch_taps<Side><<<dim3(positions / 64, taps), 64, 0, stream>>>(x, packed, first);
+    check_launch();
+    patch_weight<Side, 64, channels, true><<<grid, 64, 0, stream>>>(packed, dy, dw + first);
+    check_launch();
+  }
+  if constexpr (Side == 64)
+    patch_weight<Side, 128, 8><<<dim3(tail / 8, 84), 128, 0, stream>>>(
+        x, dy + front * positions, packed);
+  else
+    patch_weight<Side, 64, 4><<<dim3(84, tail / 4), 64, 0, stream>>>(
+        x, dy + front * positions, packed);
+  check_launch();
 }
 
 template<int Positions>
@@ -151,6 +203,10 @@ void launch_patch_gradients(const Contract::Args &args, const float *dy,
   if (args.grad_weight) {
     auto *dw = static_cast<float *>(const_cast<void *>(args.grad_weight->data()));
     const auto *x = static_cast<const float *>(args.input.data());
+    if constexpr (Side == 24 || Side == 64) {
+      if (args.grad_bias && !args.grad_input)
+        return launch_packed_patch_weight<Side, Cout>(x, dy, dw, stream, check_launch);
+    }
     constexpr int threads = Side == 24 ? 64 : 128;
     constexpr int channels = Side == 24 ? 4 : 8;
     const dim3 grid = Side == 64 ? dim3(Cout / channels, 588 / 7)

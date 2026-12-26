@@ -11,3 +11,5 @@ infiniops_add_test_runner(ascend_sum_suite RUNNERS ascend
   SUITES "${root}/suites/reduction/sum.json")
 add_executable(ascend_gradient_sum gradient.cc)
 target_link_libraries(ascend_gradient_sum PRIVATE InfiniOps::infiniops)
+add_executable(ascend_column_sum columns.cc)
+target_link_libraries(ascend_column_sum PRIVATE InfiniOps::infiniops)

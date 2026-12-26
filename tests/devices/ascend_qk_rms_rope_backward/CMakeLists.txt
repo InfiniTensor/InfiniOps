@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(AscendQkRmsRopeBackward LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+add_library(ascend_qk_backward SHARED bridge.cc)
+target_compile_features(ascend_qk_backward PRIVATE cxx_std_17)
+target_link_libraries(ascend_qk_backward PRIVATE InfiniOps::infiniops)
