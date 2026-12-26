@@ -40,3 +40,14 @@ The `nvidia_gated_rows` executable uses logical device zero. Run it on an
 isolated device. It checks both modes, staged rounding, independent row
 pitches, disjoint gradient slices, short tails, offset rebinding, stream
 and alias rejection, unchanged defaults and the large-grid fallback.
+
+## Optional online comparison
+
+Build with `-DINFINIOPS_NVIDIA_GATED_ROWS_ONLINE=ON` to let immediate
+BF16 calls compare this variant with the matching CUDA primary. The
+default build keeps explicit selection. This group uses the same
+`Registry::add_challenger` and `sdk::online::dispatch` path as a
+`CANDIDATE` leaf. Prepared plans and pinned IDs retain their policy.
+Set `INFINIOPS_ONLINE=0` before process startup to disable sampling.
+Record the build option with the installed binary digest. Verify both
+modes on the target runtime before deployment.

@@ -1,3 +1,6 @@
+#ifdef INFINIOPS_NVIDIA_GATED_ROWS_ONLINE
+#include <infini/ops/online.h>
+#endif
 #include "../common/active_stream.h"
 #include <infini/ops/contracts/gated_activation.h>
 #include <infini/ops/contracts/gated_activation_backward.h>
@@ -186,8 +189,23 @@ template<class Op, bool Rows = false> void add(sdk::Registry &registry, const st
   auto prepare = [](const Context &ctx, const typename Op::Args &, const typename Op::Attrs &) {
     return std::make_unique<Plan<Op, Rows>>(ctx);
   };
-  if constexpr (Rows) registry.add_variant<Op>({id, Op::hash, support, prepare, device});
-  else registry.add<Op>({id, Op::hash, support, prepare, device});
+  if constexpr (Rows) {
+#ifdef INFINIOPS_NVIDIA_GATED_ROWS_ONLINE
+    registry.add_challenger<Op>({id, Op::hash, support, prepare, device},
+        [](const sdk::Registry &r, const Context &ctx, const typename Op::Args &a,
+           const typename Op::Attrs &v, const std::vector<std::string> &ids) {
+          // Only the same staged CUDA implementation was qualified as the baseline.
+          constexpr auto base = std::is_same_v<Op, Forward> ? "nvidia.cuda.gated_activation"
+                                                             : "nvidia.cuda.gated_activation_backward";
+          return r.has_default(Op::key, device) && r.default_id<Op>(device) == base &&
+                 sdk::online::dispatch<Op>(r, ctx, a, v, ids);
+        });
+#else
+    registry.add_variant<Op>({id, Op::hash, support, prepare, device});
+#endif
+  } else {
+    registry.add<Op>({id, Op::hash, support, prepare, device});
+  }
 }
 
 struct nvidia_cuda_gated_activation final {
