@@ -25,17 +25,25 @@ const Policy bang{"cambricon_bang.cambricon.linear_algebra.matmul.strided"};
 // P^T dY has a transposed left operand and token-major interleaved heads
 // on the right. Hold both plans while the process switch changes. The
 // workspace lease belongs to a prepared plan, not to that switch.
-void check_product(Device device, std::size_t n) {
+void check_product(Device device, std::size_t n, bool column_major) {
   const auto count = n * pitch;
   const auto square = n * n;
   Buffer a((heads * square + 2 * guard) * sizeof(float));
   Buffer b((count + 2 * guard) * sizeof(float)), y(b.bytes);
+  // A caller that accepts [head, channel, token] physical storage can
+  // retain [head, token, channel] logical shape without a separate copy.
+  auto output = [&](void *data, bool columns) {
+    if (columns)
+      return Tensor(data, {heads, n, width}, fp32, device,
+                    {Tensor::Stride(n * width), 1, Tensor::Stride(n)});
+    return Tensor(data, {heads, n, width}, fp32, device);
+  };
   auto bind = [&](std::size_t offset) -> Matmul::Args {
     return {Tensor(static_cast<float *>(a.data) + offset, {heads, n, n}, fp32, device,
                    {Tensor::Stride(square), 1, Tensor::Stride(n)}),
             Tensor(static_cast<float *>(b.data) + offset, {heads, n, width}, fp32, device,
                    {width, pitch, 1}),
-            Tensor(static_cast<float *>(y.data) + offset, {heads, n, width}, fp32, device)};
+            output(static_cast<float *>(y.data) + offset, column_major)};
   };
   Queue first, second;
   Context ctx(device);
@@ -63,7 +71,7 @@ void check_product(Device device, std::size_t n) {
   auto plain = prepare("0");
   auto staged = prepare("1");
   const auto bytes = staged.workspace_size_in_bytes();
-  if (n == 4096)
+  if (n == 4096 && !column_major)
     require(bytes >= count * sizeof(float), "missing product buffer");
   else
     require(bytes == plain.workspace_size_in_bytes(), "unexpected staging on control");
@@ -89,9 +97,11 @@ void check_product(Device device, std::size_t n) {
         if (pass && row == 1) weight = -std::numeric_limits<float>::infinity();
         if (pass && row == 2) weight = std::numeric_limits<float>::quiet_NaN();
         av[offset + h * square + lane * n + row] = weight;
-        for (std::size_t col = 0; col < width; ++col)
-          expected[offset + (h * n + row) * width + col] =
+        for (std::size_t col = 0; col < width; ++col) {
+          const auto index = column_major ? col * n + row : row * width + col;
+          expected[offset + h * n * width + index] =
               weight * bv[offset + lane * pitch + h * width + col];
+        }
       }
     }
     a.put(av);
@@ -118,11 +128,14 @@ void check_product(Device device, std::size_t n) {
       using Args = decltype(args);
       for (auto *ptr : {x.input.data(), x.other.data()}) {
         for (int shift : {0, 1}) {
-          Tensor alias(static_cast<float *>(ptr) + shift, {heads, n, width}, fp32, device);
+          auto alias = output(static_cast<float *>(ptr) + shift, column_major);
           require(!plan.run_if_supported(raw, Args{x.input, x.other, alias}, attrs),
                   "accepted aliased output");
         }
       }
+      auto other_layout = output(x.out.data(), !column_major);
+      require(!plan.run_if_supported(raw, Args{x.input, x.other, other_layout}, attrs),
+              "changed output strides");
       Tensor packed(x.other.data(), x.other.shape(), fp32, device);
       require(!plan.run_if_supported(raw, Args{x.input, packed, x.out}, attrs), "changed strides");
       if (n == 4096 && need >= count * sizeof(float)) {
@@ -155,7 +168,7 @@ void check_product(Device device, std::size_t n) {
               std::equal(saved.begin() + 256 + need, saved.end(), canary.begin() + 256 + need),
               "workspace guard");
       std::cout << plan.provider_id() << " n=" << n << " offset=" << offset
-                << " elements=" << count << " workspace=" << need
+                << " columns=" << column_major << " elements=" << count << " workspace=" << need
                 << " leases=" << requests << std::endl;
     };
     if (direct) run(*direct, x, ma);
@@ -170,7 +183,9 @@ void check_product(Device device, std::size_t n) {
 int main() try {
   use_isolated_card();
   const Device device(Device::Type::kCambricon, 0);
-  for (std::size_t n : {60, 61, 4096}) check_product(device, n);
+  for (std::size_t n : {60, 61, 4096})
+    for (bool columns : {false, true})
+      check_product(device, n, columns);
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
