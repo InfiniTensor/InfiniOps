@@ -79,6 +79,8 @@ void check(std::size_t width) {
           "overlapping gradient");
   require(!plan.run_if_supported(ctx, {a.grad_output, a.output, a.output}, {-1}),
           "overlapping probabilities");
+  // Nonblocking plan streams do not inherit default-stream uploads or fills.
+  checked(cudaStreamSynchronize(nullptr));
   plan.run(ctx, a);
   checked(cudaStreamSynchronize(first.handle));
   ctx.stream = second.handle;

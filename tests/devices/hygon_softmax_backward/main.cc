@@ -117,6 +117,8 @@ template <class T> void exercise(size_t w) {
   g.upload();
   y.upload();
   out.upload();
+  // Nonblocking plan streams do not inherit default-stream uploads or fills.
+  checked(cudaStreamSynchronize(nullptr));
   plan.run(ctx, a);
   checked(cudaStreamSynchronize(streams[0].handle));
   ctx.stream = streams[1].handle;
