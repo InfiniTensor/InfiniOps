@@ -21,9 +21,10 @@ template<class F> void reject(F action) {
   throw std::runtime_error("expected binding rejection");
 }
 
-void exercise(std::size_t page, std::size_t heads, std::size_t batch, bool enabled) {
+void exercise(std::size_t page, std::size_t heads, std::size_t batch, bool enabled,
+              std::size_t bound = 256) {
   constexpr std::size_t width = 128, groups = 8, blocks = 65;
-  const auto cols = 256 / page, row = heads * width;
+  const auto cols = (bound + page - 1) / page, row = heads * width;
   const Tensor::Shape shape{batch, 1, heads, width}, cache{blocks, page, groups, width};
   const Tensor::Strides phbd{long(page * groups * width), long(width), long(page * width), 1};
   Queue first, second;
@@ -42,7 +43,7 @@ void exercise(std::size_t page, std::size_t heads, std::size_t batch, bool enabl
     return a;
   };
   KV::Attrs attrs{};
-  attrs.logical_kv_upper_bound = 256;
+  attrs.logical_kv_upper_bound = bound;
   const auto &reg = sdk::global_registry();
   if (page != 16 && !enabled) {
     require(!reg.can_prepare<KV>(ctx, args(0, out), attrs), "unexpected page size");
@@ -52,7 +53,8 @@ void exercise(std::size_t page, std::size_t heads, std::size_t batch, bool enabl
   auto plan = reg.prepare<KV>(ctx, args(0, out), attrs);
   require(plan.provider_id() == std::string("cambricon.cnnl.flash_attn_with_kvcache:") + KV::hash,
           "expected CNNL");
-  std::cout << "CASE " << page << " " << heads << " " << batch << " " << plan.provider_id()
+  std::cout << "CASE " << page << " " << heads << " " << batch << " bound=" << bound
+            << " " << plan.provider_id()
             << " workspace=" << plan.workspace_size_in_bytes() << std::endl;
   Buffer ws(plan.workspace_size_in_bytes());
   ctx.workspace = ws.data;
@@ -69,7 +71,8 @@ void exercise(std::size_t page, std::size_t heads, std::size_t batch, bool enabl
     // The last token has score 128^2/sqrt(128), all previous scores are zero.
     // Its weight rounds to one and all other weights underflow to zero.
     for (std::size_t b = 0; b < batch; ++b) {
-      const int count = page == 32 && b == 1 ? 0 : (pass ? 256 : 33 + int(b));
+      const int count = page == 32 && b == 1 ? 0 :
+          (pass ? int(bound) : std::min(33 + int(b), int(bound)));
       lens[b] = count;
       for (int t = 0; t < count; ++t) {
         const auto index = b * cols + t / page;
@@ -117,6 +120,10 @@ int main(int argc, char **) try {
   exercise(16, 16, 1, false);
   exercise(32, 16, 1, argc == 1);
   exercise(32, 40, 2, argc == 1);
+  // Probe the eager first decode (23 + 1), the last slot and page crossing.
+  exercise(32, 16, 1, argc == 1, 24);
+  exercise(32, 40, 2, argc == 1, 32);
+  exercise(32, 16, 1, argc == 1, 33);
   exercise(64, 16, 1, false);
   std::cout << "PASS\n";
   return 0;
