@@ -1,0 +1,136 @@
+#include <infini/ops/contracts/cat.h>
+#include <infini/ops/local_providers.h>
+#include "../metax_device_fixture.h"
+
+#include <iostream>
+#include <string>
+
+namespace {
+using namespace infini::ops;
+using namespace infini::ops::verification::metax_fixture;
+using Cat = contracts::Cat;
+constexpr auto dtype = DataType::kFloat32;
+
+void verify_rebinding(const sdk::Registry &registry, const Context &ctx) {
+  // More than 4096 logical rows. The second input swaps the head and token
+  // strides. Only the first half of each physical row belongs to the view.
+  constexpr int tokens = 513, heads = 4, width = 8, pitch = 20;
+  const auto views = [&](float *a, float *b, float *out) {
+    return Cat::Args{{
+        Tensor(a, {heads, tokens, width}, dtype, ctx.device),
+        Tensor(nullptr, {heads, tokens, 0}, dtype, ctx.device),
+        Tensor(b, {heads, tokens, width}, dtype, ctx.device, {2 * width, 2 * heads * width, 1})},
+        Tensor(out, {heads, tokens, 2 * width}, dtype, ctx.device, {tokens * pitch, pitch, 1})};
+  };
+  auto plan = registry.prepare<Cat>(ctx, views(nullptr, nullptr, nullptr), {-1});
+  require(plan.provider_id() == std::string("metax.maca.cat:") + Cat::hash &&
+              !plan.workspace_size_in_bytes() && !plan.capture_safe(), "unexpected Cat plan");
+  for (int shift : {0, 1, 2}) {
+    std::vector<float> a(heads * tokens * width + 4), b(2 * a.size());
+    std::vector<float> expected(heads * tokens * pitch + 4, -37);
+    for (int h = 0; h < heads; ++h)
+      for (int t = 0; t < tokens; ++t)
+        for (int k = 0; k < width; ++k) {
+          const auto row = h * tokens + t;
+          const auto value = float(1 + row * width + k + shift);
+          a[shift + row * width + k] = value;
+          b[shift + (t * heads + h) * 2 * width + k] = -value;
+          expected[shift + row * pitch + k] = value;
+          expected[shift + row * pitch + width + k] = -value;
+        }
+    Buffer x(a), y(b), z(std::vector<float>(expected.size(), -37));
+    auto ptr = [shift](Buffer &buf) { return static_cast<float *>(buf.storage.get()) + shift; };
+    auto args = views(ptr(x), ptr(y), ptr(z));
+    const Cat::Args changed{{args.inputs[2], args.inputs[1], args.inputs[0]}, args.out};
+    bool rejected = false;
+    try {
+      plan.call(ctx, changed);
+    } catch (const std::invalid_argument &) {
+      rejected = true;
+    }
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(rejected && z.matches(std::vector<float>(expected.size(), -37)), "changed Cat order");
+    plan.call(ctx, args);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(z.matches(expected) && x.matches(a) && y.matches(b), "Cat rebind or padding");
+  }
+}
+
+void verify_views(const sdk::Registry &registry, const Context &ctx) {
+  Buffer a({1, 2, 3, 4}), b({5, 6}), out(std::vector<float>(9, -1));
+  const Tensor left(a.storage.get(), {2, 2}, dtype, ctx.device);
+  const Tensor right(b.storage.get(), {2, 2}, dtype, ctx.device, {0, 1});
+  const Tensor dst(out.storage.get(), {4, 2}, dtype, ctx.device);
+  const Tensor empty(nullptr, {0, 2}, dtype, ctx.device);
+  const Cat::Args args{{left, empty, right}, dst};
+  auto plan = registry.prepare<Cat>(ctx, args, {0});
+  plan.call(ctx, args);
+  auto noop = registry.prepare<Cat>(ctx, {{empty, empty}, empty}, {0});
+  noop.call(ctx, {{empty, empty}, empty});
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  require(out.matches({1, 2, 3, 4, 5, 6, 5, 6, -1}), "Cat broadcast and empty slices");
+  require(!registry.can_prepare<Cat>(Context(ctx.device), args, {0}) &&
+              !registry.can_prepare<Cat>(ctx, {{left}, left}, {0}) &&
+              !registry.can_prepare<Cat>(ctx, {{left}, right}, {0}) &&
+              !registry.can_prepare<Cat>(ctx, {{}, empty}, {0}), "invalid Cat accepted");
+
+  // A rank outside the kernel limit retains both the copy route and its budget.
+  const auto high_rank = [&](std::size_t rows, void *target) {
+    Tensor::Shape shape{1, 1, 1, 1, 1, 1, 1, rows, 2};
+    return Cat::Args{{Tensor(b.storage.get(), shape, dtype, ctx.device, {0, 0, 0, 0, 0, 0, 0, 0, 1})},
+                     Tensor(target, shape, dtype, ctx.device)};
+  };
+  auto fallback = registry.prepare<Cat>(ctx, high_rank(4, out.storage.get()), {0});
+  fallback.call(ctx, high_rank(4, out.storage.get()));
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  require(out.matches({5, 6, 5, 6, 5, 6, 5, 6, -1}), "Cat high rank copy");
+  require(!registry.can_prepare<Cat>(ctx, high_rank(4097, nullptr), {0}), "Cat copy budget");
+}
+
+void verify_shards(const sdk::Registry &registry, const Context &ctx) {
+  // Skewed slices skip the balanced gather. The last slice crosses a block
+  // boundary, and the shifted binding requires the wide-row copy fallback.
+  constexpr std::size_t rows = 8, width = 32772, pitch = width + 20;
+  auto views = [&](float *a, float *b, float *y) {
+    return Cat::Args{{Tensor(a, {rows, 20}, dtype, ctx.device),
+                      Tensor(nullptr, {rows, 0}, dtype, ctx.device),
+                      Tensor(b, {rows, width}, dtype, ctx.device)},
+                     Tensor(y, {rows, pitch}, dtype, ctx.device)};
+  };
+  auto plan = registry.prepare<Cat>(ctx, views(nullptr, nullptr, nullptr), {-1});
+  for (std::size_t shift : {0, 1}) {
+    std::vector<float> left(rows * 20 + 2), right(rows * width + 2);
+    std::vector<float> expected(rows * pitch + 2, -37);
+    for (std::size_t i = 0; i < rows * pitch; ++i) {
+      const auto row = i / pitch, col = i % pitch;
+      const float value = float(i + 1);
+      if (col < 20) left[shift + row * 20 + col] = value;
+      else right[shift + row * width + col - 20] = value;
+      expected[shift + i] = value;
+    }
+    Buffer x(left), y(right), z(std::vector<float>(expected.size(), -37));
+    auto ptr = [shift](Buffer &buf) { return static_cast<float *>(buf.storage.get()) + shift; };
+    auto args = views(ptr(x), ptr(y), ptr(z));
+    plan.call(ctx, args);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(x.matches(left) && y.matches(right) && z.matches(expected), "wide shard Cat");
+  }
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  require(argc == 2, "pass the MACA device index");
+  Device device(Device::Type::kMetax, std::stoi(argv[1]));
+  infini::rt::set_runtime_device_type(device.type());
+  check(mcSetDevice(device.index()));
+  Stream stream;
+  Context ctx(device);
+  ctx.stream = stream.value;
+  sdk::Registry registry;
+  sdk::register_local_providers(registry);
+  registry.freeze();
+  verify_rebinding(registry, ctx);
+  verify_views(registry, ctx);
+  verify_shards(registry, ctx);
+  std::cout << "METAX_CAT_PASS\n";
+}
