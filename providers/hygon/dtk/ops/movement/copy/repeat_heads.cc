@@ -24,7 +24,7 @@ __global__ void repeat_heads(uint4 *__restrict__ dst, const uint4 *__restrict__ 
     dst[(h * 4 + g) * span + i] = value;
 }
 
-struct RepeatHeads final : sdk::Implementation<contracts::Copy> {
+struct RepeatHeads final : sdk::Implementation<contracts::Copy>, sdk::source::BindingLimited {
   static constexpr auto provider_id() { return "hygon.dtk.copy.repeat_heads"; }
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {

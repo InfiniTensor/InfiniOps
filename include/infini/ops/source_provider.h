@@ -5,16 +5,23 @@
 namespace infini::ops::sdk {
 
 namespace source {
+// A leaf with address-dependent eligibility may opt in without changing its ID or role.
+struct BindingLimited {};
+
 template <class Impl, class C = typename Impl::Contract>
 Provider<C> make_provider(std::string_view id) {
-  return {std::string(id), C::hash, Impl::supports,
-          [](const Context &ctx, const typename C::Args &args, const typename C::Attrs &attrs) {
-            if constexpr (std::is_constructible_v<Impl, const Context &, const typename C::Args &,
-                                                  const typename C::Attrs &>)
-              return std::make_unique<Impl>(ctx, args, attrs);
-            else
-              return std::make_unique<Impl>();
-          }};
+  Provider<C> provider{
+      std::string(id), C::hash, Impl::supports,
+      [](const Context &ctx, const typename C::Args &args, const typename C::Attrs &attrs) {
+        if constexpr (std::is_constructible_v<Impl, const Context &, const typename C::Args &,
+                                              const typename C::Attrs &>)
+          return std::make_unique<Impl>(ctx, args, attrs);
+        else
+          return std::make_unique<Impl>();
+      }};
+  if constexpr (std::is_base_of_v<BindingLimited, Impl>)
+    return Registry::limit_bindings(std::move(provider));
+  return provider;
 }
 
 template <class C>

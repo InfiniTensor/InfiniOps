@@ -96,10 +96,11 @@ void hygon_dtk_softmax_backward_wave::publish(sdk::Registry &registry) {
         return std::make_unique<WavePlan>();
       }, device};
 #ifdef INFINIOPS_HYGON_ONLINE_SOFTMAX_BACKWARD
+  wave = sdk::Registry::limit_bindings(std::move(wave));
   // Same path as a CANDIDATE leaf, keeping the public policy ID of this group.
   registry.add_challenger<Op>(std::move(wave), sdk::online::dispatch<Op>);
 #else
-  registry.add_variant<Op>(std::move(wave));
+  registry.add_binding_limited_variant<Op>(std::move(wave));
 #endif
 }
 } // namespace

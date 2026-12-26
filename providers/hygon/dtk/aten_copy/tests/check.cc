@@ -174,6 +174,19 @@ void negative(Context ctx) {
   first.x.verify(first.x.host);
   first.y.verify(first.y.host);
   shifted.y.verify(shifted.y.host);
+  if (reg.has_default(Op::key, d.type())) {
+    auto pref = reg.resolve_preference<Op>(ctx, fast);
+    auto select = [&](const auto &) { return &pref; };
+    require(!reg.can_replace<Op>(ctx, a, attr, fast), "retained replacement");
+    auto now = reg.try_prepare_preferred<Op>(ctx, a, attr, select, true);
+    require(now && now->provider_id() == fast.provider_id, "aligned immediate preference");
+    auto retained = reg.prepare_preferred<Op>(ctx, a, attr, select);
+    require(retained.provider_id() != fast.provider_id &&
+            retained.run_if_supported(ctx, b, attr), "unaligned default rebind");
+    sync(ctx);
+    shifted.verify();
+    shifted.reset();
+  }
   for (auto *p : {&shifted,&fewer,&small,&large,&odd}) {
     auto args = p->args(d);
     require(!reg.can_prepare<Op>(ctx, args, attr, fast), "unexpected match");

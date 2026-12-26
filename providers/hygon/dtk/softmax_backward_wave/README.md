@@ -11,9 +11,10 @@ Use the same DTK CUDA root, HIP runtime and architecture as the base package.
 The linked Hygon packages check runtime identity through Runtime.cmake.
 The wave package uses no external DNN or Torch dependency. Keep the original
 package as default. Resolve a preference for `hygon.dtk.softmax_backward_wave:`
-plus the contract hash. A fixed request rejects unsupported calls. Use
-`prepare_preferred` for fallback before submission, including on misalignment.
-When a strict plan rejects a rebind, re-prepare with the new arguments.
+plus the contract hash. A fixed request rejects unsupported calls. Retained
+and cached preferences keep the default because a new address may not meet
+the wave alignment requirement. Allow the variant only for a single immediate
+invocation with the same bindings used to prepare it.
 
 Keep preference records scoped to measured shapes. On gfx936 a practical
 starting point for the lookup in a device-specific tuning table is 4096 or
@@ -28,7 +29,11 @@ auto select = [&](const auto &) {
              ? &pref
              : nullptr;
 };
-auto plan = registry.prepare_preferred<Op>(ctx, a, {-1}, select);
+auto now = registry.try_prepare_preferred<Op>(ctx, a, {-1}, select, true);
+if (now)
+  now->run(ctx, a);
+else
+  registry.prepare_fixed<Op>(ctx, a, {-1}).run(ctx, a);
 ```
 
 This example leaves default registration unchanged. The support predicate

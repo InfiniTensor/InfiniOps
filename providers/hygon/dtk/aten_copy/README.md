@@ -25,7 +25,9 @@ plan.run(ctx, args);
   must be 16-byte aligned. Output must be contiguous. This leaf requires
   no Torch libraries. A plan revalidates eligibility on every binding.
 
-With a default installed, use prepare_preferred for pre-submission fallback.
+With a default installed, retained and cached preferences skip RepeatHeads.
+For an immediate call only, use `try_prepare_preferred` with `allow_limited=true`
+and run the default on a miss, before any submission.
 An explicit policy is strict. A changed address can invalidate alignment,
 so use run_if_supported and handle a false result before any submission.
 

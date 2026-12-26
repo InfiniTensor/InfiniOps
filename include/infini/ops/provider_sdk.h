@@ -688,16 +688,20 @@ public:
   // Some implementations require a stricter address alignment than the
   // default. They may serve an explicit policy, an immediate invocation, or
   // a projection which retains the original implementation for rebindings.
-  template <class Contract> void add_binding_limited(Provider<Contract> provider) {
+  // Mark the provider before choosing its registration role. This also
+  // preserves the restriction through source and online registration.
+  template <class Contract>
+  static Provider<Contract> limit_bindings(Provider<Contract> provider) {
     if (provider.supports)
       provider.supports = BindingLimited<Contract>{std::move(provider.supports)};
-    add(std::move(provider));
+    return provider;
+  }
+  template <class Contract> void add_binding_limited(Provider<Contract> provider) {
+    add(limit_bindings(std::move(provider)));
   }
   // A limited alternative must also stay out of implicit default inference.
   template <class Contract> void add_binding_limited_variant(Provider<Contract> provider) {
-    if (provider.supports)
-      provider.supports = BindingLimited<Contract>{std::move(provider.supports)};
-    add_variant(std::move(provider));
+    add_variant(limit_bindings(std::move(provider)));
   }
   void add(detail::LinkedProvider provider) {
     provider.attach_(*this);

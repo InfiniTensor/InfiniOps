@@ -51,6 +51,40 @@ template <class F> void rejects(F f) {
   }
   throw std::runtime_error("expected rejection");
 }
+// A narrower leaf keeps the same registration role, including when enrolled
+// as an online challenger. Only an immediate call may prefer this binding.
+struct LimitedLeaf final : sdk::Implementation<Contract>, sdk::source::BindingLimited {
+  void execute(const Context &, const Args &, const Attrs &) override {}
+};
+void check_limited_leaf(const Context &cpu) {
+  for (bool online : {false, true}) {
+    const auto type = cpu.device.type();
+    sdk::Registry reg;
+    reg.add(provider("base", type));
+    auto candidate = sdk::source::make_provider<LimitedLeaf>("limited");
+    if (online) {
+      candidate.device = type;
+      reg.add_challenger<Contract>(std::move(candidate),
+          [](const sdk::Registry &r, const Context &ctx, const int &args,
+             const Contract::Attrs &attrs, const std::vector<std::string> &ids) {
+            return ids.size() == 1 && r.can_replace<Contract>(ctx, args, attrs, {ids[0]}, true);
+          });
+    } else {
+      sdk::source::install(reg, std::move(candidate), Contract::key, Contract::hash, type, false);
+    }
+    reg.freeze();
+    const Policy policy{"limited"};
+    auto pref = reg.resolve_preference<Contract>(cpu, policy);
+    auto choose = [&](const auto &) { return &pref; };
+    require(!reg.can_replace<Contract>(cpu, 1, {}, policy), "limited leaf allowed for retention");
+    require(reg.prepare_preferred<Contract>(cpu, 1, {}, choose).provider_id() == "base",
+            "limited leaf replaced retained default");
+    auto now = reg.try_prepare_preferred<Contract>(cpu, 1, {}, choose, true);
+    require(now && now->provider_id() == "limited", "limited leaf missed immediate request");
+    require(reg.invoke_online<Contract>(cpu, 1, {}, {}) == online, "limited challenger role");
+    require(!reg.invoke_online<Contract>(cpu, 1, {}, policy), "challenger intercepted pinned call");
+  }
+}
 // Simulated images on two devices of the same RT type. Candidate discovery
 // happens once per preparation, never inside the prepared execution loop.
 void check_device_images() {
@@ -201,6 +235,7 @@ int main() {
   try {
     const Context cpu{Device{Device::Type::kCpu}}, gpu{Device{Device::Type::kNvidia}},
         other{Device{Device::Type::kMoore}};
+    check_limited_leaf(cpu);
     check_device_images();
     check_cache_generation(cpu);
     check_retired_registries(cpu);
