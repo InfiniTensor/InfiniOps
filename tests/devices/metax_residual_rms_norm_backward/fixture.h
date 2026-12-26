@@ -37,7 +37,9 @@ using namespace infini::ops::verification::metax_fixture;
 using Op = contracts::ResidualRmsNormBackward;
 using Bits = std::uint16_t;
 constexpr auto bf = DataType::kBFloat16;
-const std::string id = "metax_maca.metax.normalization.residual_rms_norm_backward.rows";
+const std::string original_id = "metax_maca.metax.normalization.residual_rms_norm_backward.rows";
+
+const std::string id = "metax_maca.metax.normalization.residual_rms_norm_backward.paired";
 
 float fp(Bits x) {
   std::uint32_t bits = std::uint32_t(x) << 16;

@@ -1,4 +1,5 @@
 #include "fixture.h"
+#include "pair.h"
 
 namespace {
 void exercise(const sdk::Registry &reg, Context ctx, size_t t, size_t d,
@@ -19,13 +20,14 @@ void exercise(const sdk::Registry &reg, Context ctx, size_t t, size_t d,
   };
   auto a = args(1);
   const Op::Attrs attrs{1.e-6f, mode};
-  if ((d > 128 && d != 4096) || t > 1024) {
+  if ((d > 128 && d != 2560 && d != 4096) || t > 1024) {
     require(bool(Op::validate(ctx, a, attrs, true)), "boundary metadata");
     require(!reg.can_prepare<Op>(ctx, a, attrs, {id}), "unsupported shape");
     std::cout << "REJECT " << t << "x" << d << std::endl;
     return;
   }
 
+  require(bool(reg.can_prepare<Op>(ctx, a, attrs, {original_id})) == (d != 2560), "original scope");
   require(t <= d, "sparse probe dimensions");
   // Sparse dy gives an exact projection and at most one dW term per
   // column. Multipliers near one expose both BF16 rounding boundaries.
@@ -113,6 +115,12 @@ void exercise(const sdk::Registry &reg, Context ctx, size_t t, size_t d,
   require(launches == 1u + weight && last_stream == other.value, "stream or count");
   require(dx.read() == expected && skip.read() == expected, "dual output bits");
   require(dw.read() == gamma, "weight bits or absent write");
+  if (d != 2560) {
+    auto original = reg.prepare<Op>(ctx, a, attrs, {original_id});
+    original.run(ctx, a);
+    check(mcStreamSynchronize(other.value));
+    require(dx.read() == expected && skip.read() == expected && dw.read() == gamma, "original rows");
+  }
   if (add) {
     // Read-only aliasing is legal on a rebound plan.
     plan.run(ctx, {a.dy,a.dy,a.sum,a.w,a.r,a.dx,a.dskip,a.dw});
@@ -145,13 +153,18 @@ int main(int argc, char **argv) {
   sdk::register_local_providers(reg);
   reg.freeze();
   require(!reg.has_default(Op::key, Device::Type::kMetax), "unexpected default");
+  require(!reg.has_default(Forward::key, Device::Type::kMetax), "unexpected forward default");
+  for (int mode : {0, 1})
+    for (size_t width : {1, 7, 127, 128, 2560, 4096})
+      pair_test(reg, ctx, width, mode);
   exercise(reg, ctx, 1025, 4096, 0, true, true);
-  for (size_t d : {129, 4095, 4097}) exercise(reg, ctx, 2, d, 0, false, false);
+  for (size_t d : {129, 2559, 2561, 4095, 4097}) exercise(reg, ctx, 2, d, 0, false, false);
   for (int mode : {0, 1})
     for (bool add : {false, true})
       for (bool weight : {false, true}) {
         for (size_t d : {1, 4, 7, 8, 31, 32, 127, 128})
           exercise(reg, ctx, std::min<size_t>(d, 33), d, mode, add, weight, 3);
+        for (size_t t : {1, 316, 403, 1024}) exercise(reg, ctx, t, 2560, mode, add, weight, t == 403 ? 17 : 0);
         for (size_t t : {1, 17, 403, 1024}) exercise(reg, ctx, t, 4096, mode, add, weight, t == 403 ? 17 : 0);
       }
 }
