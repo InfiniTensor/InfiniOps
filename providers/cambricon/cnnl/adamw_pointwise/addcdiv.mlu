@@ -1,0 +1,61 @@
+#include "addcdiv.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+constexpr int tile = 8192;
+
+__mlu_global__ void addcdiv(const float *input, const float *left, const float *right,
+                            float *out, int count, float value) {
+  __nram__ float x[2 * tile], y[2 * tile], z[2 * tile], result[2 * tile];
+  const int tiles = (count - 1) / tile + 1;
+  // Each task owns disjoint tiles. Stage the next inputs and drain the previous
+  // result while computing the current tile. Reuse buffers only after sync.
+  int previous = 0, current = 0, offset = 0;
+  for (int block = taskId; current || previous || block < tiles; block += taskDim) {
+    const int other = tile - offset;
+    if (previous) {
+      __memcpy_async(out + (block - 2 * taskDim) * tile, result + other,
+                     previous * sizeof(float), NRAM2GDRAM);
+    }
+    int next = 0;
+    if (block < tiles) {
+      const int start = block * tile;
+      next = count - start < tile ? count - start : tile;
+      if (next % 64) {
+        const int padded = (next + 63) & ~63;
+        __bang_write_value(x + other, padded, 0.f);
+        __bang_write_value(y + other, padded, 0.f);
+        __bang_write_value(z + other, padded, 1.f);
+        __sync();
+      }
+      __memcpy_async(x + other, input + start, next * sizeof(float), GDRAM2NRAM);
+      __memcpy_async(y + other, left + start, next * sizeof(float), GDRAM2NRAM);
+      __memcpy_async(z + other, right + start, next * sizeof(float), GDRAM2NRAM);
+    }
+    if (current) {
+      const int padded = (current + 63) & ~63;
+      // Keep the FP32 division first, even for extreme coefficients.
+      __bang_div(y + offset, y + offset, z + offset, padded);
+      __bang_mul_scalar(y + offset, y + offset, value, padded);
+      __bang_add(result + offset, x + offset, y + offset, padded);
+    }
+    __sync();
+    previous = current;
+    current = next;
+    offset = other;
+  }
+}
+} // namespace
+
+void launch_addcdiv(cnrtQueue_t queue, const void *input, const void *left, const void *right,
+                    void *out, int count, float value) {
+  const cnrtDim3_t grid{4, 8, 1};
+  addcdiv<<<grid, cnrtFuncTypeUnion1, queue>>>(
+      static_cast<const float *>(input), static_cast<const float *>(left),
+      static_cast<const float *>(right), static_cast<float *>(out), count, value);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon Addcdiv launch failed");
+}
+} // namespace infini::ops::cambricon

@@ -2,6 +2,10 @@
 #include <infini/ops/contracts/addcmul_scalar.h>
 #include <infini/ops/contracts/addcdiv_scalar.h>
 #include "../common/runtime.h"
+#ifdef INFINIOPS_CAMBRICON_DIRECT_ADDCDIV
+#include "addcdiv.h"
+#include <cstring>
+#endif
 #include <climits>
 #include <cmath>
 #include <type_traits>
@@ -11,9 +15,24 @@ constexpr auto device=Device::Type::kCambricon;
 template<class C> class Plan final:public sdk::Implementation<C>{
  using Args=typename C::Args;using Attrs=typename C::Attrs;
  cnnl::Handle h_;cnnl::Descriptor d_;std::size_t scratch_{},temporary_{};
+#ifdef INFINIOPS_CAMBRICON_DIRECT_ADDCDIV
+ int direct_count_ = 0;
+#endif
 public:
  explicit Plan(const Args &a){const std::int64_t n=a.input.numel(),one=1;h_=cnnl::create_handle<true>();d_=cnnl::create_descriptor<true>(DataType::kFloat32,1,&n,&one);
   if constexpr(!std::is_same_v<C,contracts::Sqrt>){
+#ifdef INFINIOPS_CAMBRICON_DIRECT_ADDCDIV
+   if constexpr (std::is_same_v<C, contracts::AddcdivScalar>) {
+     cnrtDeviceProp_t prop{};
+     if (n >= 128 && n <= INT_MAX / static_cast<int>(sizeof(float)) &&
+         cnrtGetDeviceProperties(&prop, static_cast<int>(a.input.device().index())) == cnrtSuccess &&
+         std::strcmp(prop.name, "MLU590-M9D") == 0) {
+       // The direct path needs neither CNNL scratch nor an intermediate output.
+       direct_count_ = static_cast<int>(n);
+       return;
+     }
+   }
+#endif
    auto status=std::is_same_v<C,contracts::AddcmulScalar>?cnnlGetAddcmulWorkspaceSize_v2(h_.get(),d_.get(),d_.get(),d_.get(),d_.get(),&scratch_):cnnlGetAddcdivWorkspaceSize_v2(h_.get(),d_.get(),d_.get(),d_.get(),d_.get(),&scratch_);
    cnnl::check<true>(status==CNNL_STATUS_SUCCESS,"CNNL ternary workspace");
    temporary_=((scratch_+255)/256+1)*256;
@@ -27,6 +46,15 @@ public:
   void* out=const_cast<void*>(a.out.data());
   if constexpr(std::is_same_v<C,contracts::Sqrt>){cnnl::check<true>(cnnlSqrt(h_.get(),d_.get(),a.input.data(),d_.get(),out)==CNNL_STATUS_SUCCESS,"cnnlSqrt");}
   else{float alpha=static_cast<float>(v.value);void* result_buffer=temporary_?static_cast<char*>(c.workspace)+temporary_:out;
+#ifdef INFINIOPS_CAMBRICON_DIRECT_ADDCDIV
+   if constexpr (std::is_same_v<C, contracts::AddcdivScalar>) {
+     if (direct_count_) {
+       launch_addcdiv(static_cast<cnrtQueue_t>(c.stream), a.input.data(), a.left.data(),
+                      a.right.data(), out, direct_count_, alpha);
+       return;
+     }
+   }
+#endif
    auto rc=std::is_same_v<C,contracts::AddcmulScalar>?cnnlAddcmul(h_.get(),d_.get(),a.input.data(),&alpha,d_.get(),a.left.data(),d_.get(),a.right.data(),c.workspace,scratch_,d_.get(),result_buffer):cnnlAddcdiv(h_.get(),d_.get(),a.input.data(),&alpha,d_.get(),a.left.data(),d_.get(),a.right.data(),c.workspace,scratch_,d_.get(),result_buffer);
    cnnl::check<true>(rc==CNNL_STATUS_SUCCESS,"CNNL scaled ternary");
    if(temporary_)cnnl::check<true>(cnrtMemcpyAsync(out,result_buffer,dsize_,static_cast<cnrtQueue_t>(c.stream),cnrtMemcpyDevToDev)==cnrtSuccess,"cnrtMemcpyAsync");
