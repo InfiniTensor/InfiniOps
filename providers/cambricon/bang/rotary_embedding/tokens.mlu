@@ -1,0 +1,40 @@
+#include "launch.h"
+#include "../common/rope.mlu.h"
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+__mlu_func__ void rotate_view(RopeTile &tile, void *data, RotaryHeads h,
+                              int batch, int row, std::size_t offset, int pairs) {
+  auto *p = static_cast<RopeTile::Word *>(data) +
+            batch * h.batch_stride + row * h.token_stride + offset;
+  tile.rotate<false>(p, p, h.count, pairs, h.head_stride, h.head_stride);
+}
+
+__mlu_global__ void rotate_qk(RotaryGeometry g, const std::int64_t *positions,
+                              void *query, void *key, const void *cache, bool fp32) {
+  if (__is_mpu()) return;
+  __nram__ RopeTile tile;
+  const int pairs = g.width / 2, sequence = g.sequence_length;
+  const int bytes = fp32 ? 4 : 2;
+  for (int token = taskId; token < int(g.tokens); token += taskDim) {
+    const auto *phase = static_cast<const char *>(cache) +
+                        positions[token] * g.cache_stride * bytes;
+    tile.phase(tile.cosine, phase, pairs, fp32);
+    tile.phase(tile.sine, phase + pairs * bytes, pairs, fp32);
+    if (g.inverse) __bang_mul_scalar(tile.sine, tile.sine, -1.f, pairs);
+    const int batch = token / sequence, row = token % sequence;
+    rotate_view(tile, query, g.query, batch, row, g.offset, pairs);
+    if (key) rotate_view(tile, key, g.key, batch, row, g.offset, pairs);
+  }
+}
+} // namespace
+
+void rotate_tokens(cnrtQueue_t queue, RotaryGeometry g, const std::int64_t *positions,
+                   void *query, void *key, const void *cache, bool fp32) {
+  const cnrtDim3_t grid = {4, 8, 1};
+  rotate_qk<<<grid, cnrtFuncTypeUnion1, queue>>>(g, positions, query, key, cache, fp32);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("BANG rotary embedding submission failed");
+}
+} // namespace infini::ops::cambricon

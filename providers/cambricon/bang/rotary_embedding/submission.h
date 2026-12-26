@@ -10,18 +10,6 @@
 
 namespace infini::ops::cambricon {
 
-struct RotaryHeads {
-  std::size_t count;
-  std::ptrdiff_t batch_stride, token_stride, head_stride;
-};
-
-struct RotaryGeometry {
-  std::size_t tokens, sequence_length, width, offset;
-  std::ptrdiff_t cache_stride;
-  RotaryHeads query, key;
-  bool is_neox, inverse;
-};
-
 class RotarySubmission {
 public:
   explicit RotarySubmission(Device device) {
@@ -35,6 +23,23 @@ public:
     if (layout.tokens == 0)
       return;
     const auto queue = static_cast<cnrtQueue_t>(stream);
+    const auto tiled = [&](const RotaryHeads &heads) {
+      return heads.count >= 2 && heads.count <= 32 && heads.count % 2 == 0 &&
+             heads.head_stride >= static_cast<std::ptrdiff_t>(layout.width) &&
+             heads.head_stride <= INT32_MAX / (2 * static_cast<int>(heads.count)) &&
+             heads.head_stride % 64 == 0;
+    };
+    if (core_per_cluster_ == 4 && cluster_count_ == 8 &&
+        query_type == DataType::kBFloat16 &&
+        (cache_type == DataType::kBFloat16 || cache_type == DataType::kFloat32) &&
+        layout.is_neox && layout.tokens >= 32 && layout.tokens <= INT32_MAX - 32 &&
+        (layout.width == 64 || layout.width == 128 || layout.width == 256) &&
+        tiled(layout.query) && (!key || tiled(layout.key))) {
+      rotate_tokens(queue, layout, static_cast<const std::int64_t *>(positions.data()),
+                    const_cast<void *>(query.data()), key ? const_cast<void *>(key->data()) : nullptr,
+                    cache.data(), cache_type == DataType::kFloat32);
+      return;
+    }
     using Types = List<DataType::kFloat16, DataType::kBFloat16, DataType::kFloat32>;
     DispatchFunc<Device::Type::kCambricon, Types, Types>(
         {query_type, cache_type},

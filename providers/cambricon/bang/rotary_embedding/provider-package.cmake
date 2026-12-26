@@ -12,10 +12,14 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_rotary_kernel rotary_emb
   "${CMAKE_CURRENT_LIST_DIR}" "${_cam_rotary_dir}"
   "${_cam_rotary_dir}/native/cambricon/common.h" "${_cam_rotary_dir}/data_type.h"
   "${_cam_rotary_dir}/device.h" "${_cam_rotary_dir}/common/traits.h")
+infiniops_add_cambricon_bang_kernel(infiniops_cambricon_rotary_tokens rotary_embedding
+  "${CMAKE_CURRENT_LIST_DIR}" "${_cam_rotary_dir}" USES_SOURCE_HEADERS
+  SOURCE "${CMAKE_CURRENT_LIST_DIR}/tokens.mlu" OBJECT_NAME tokens.o
+  "${CMAKE_CURRENT_LIST_DIR}/launch.h" "${CMAKE_CURRENT_LIST_DIR}/../common/rope.mlu.h")
 infiniops_add_provider_package(NAME cambricon_bang_rotary_embedding ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS device_include.h launch.h ../common/PinnedKernel.cmake
+  PRIVATE_HEADERS tokens.mlu ../common/rope.mlu.h submission.h device_include.h launch.h ../common/PinnedKernel.cmake
   REQUIRES_CONTRACTS position/rotary_embedding
   SOURCES rotary_embedding.cc LANGUAGES CXX INCLUDE_DIRS "${_cam_rotary_dir}"
-  LINK_LIBRARIES infiniops_cambricon_rotary_kernel InfiniRT::BackendRuntime)
+  LINK_LIBRARIES infiniops_cambricon_rotary_kernel infiniops_cambricon_rotary_tokens InfiniRT::BackendRuntime)
 set_property(TARGET infiniops_package_cambricon_bang_rotary_embedding PROPERTY
   INFINIOPS_CAMBRICON_PINNED_INCLUDE_DIR "${_cam_rotary_dir}")
