@@ -200,13 +200,24 @@ def group_boundary(run):
     )
 
     def nonalign_case():
+        """C=1000（1000 % 64 != 0）非对齐尾块：与**独立**的直写 numpy 参考比对。
+
+        旧版本是把 `layer_norm(...)` 与自身比较（tol=0），只能证明确定性、
+        抓不到任何错误；这里改成直接按定义算一遍，作为独立实现对照。
+        """
         assert 1000 % 64 != 0 and 768 % 64 == 0
         t = make_tensors(1000, 1, 1025, 7)
+        x, w, b = t["x"], t["w"], t["b"]
+        eps = 1e-6
+        # 独立参考：按 LayerNorm 定义直写（biased var），与 n0_reference 不同代码路径
+        mu = x.mean(axis=-1, keepdims=True)
+        var = ((x - mu) ** 2).mean(axis=-1, keepdims=True)
+        ref = (x - mu) / np.sqrt(var + eps) * w + b
         return assert_rel(
-            layer_norm(t["x"], t["w"], t["b"], 1e-6),
-            layer_norm(t["x"], t["w"], t["b"], 1e-6),
-            0.0,
-            "C=1000 非对齐（1000%64!=0）自一致",
+            layer_norm(x, w, b, eps),
+            ref,
+            1e-12,
+            "C=1000 非对齐（1000%64!=0）vs 独立 numpy 参考",
         )
 
     run.case("2-boundary", "C=1000 非 2 幂/非对齐形状可跑", nonalign_case)
