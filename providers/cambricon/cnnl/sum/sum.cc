@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <type_traits>
@@ -67,11 +68,16 @@ public:
     const std::int64_t extent = a.input.size(dim);
     const auto inner = static_cast<std::int64_t>(a.out.numel()) / outer;
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+    // Only this CNNL revision and geometry have a verified BF16 tree.
+    const bool transpose = dim == 0 && a.input.ndim() == 2 && extent == 4096 && inner == 1152 &&
+                           a.input.dtype() == DataType::kBFloat16 &&
+                           a.input.stride(0) == 1 && a.input.stride(1) == 4096;
     // Only the contiguous [T,C] and [1,T,C] outer reductions have
     // qualified FP32 trees. Keep the original CNNL path on smaller devices.
-    if (a.input.dtype() == DataType::kFloat32 && a.input.IsContiguous() &&
-        outer == 1 && dim + 2 == a.input.ndim() && dim <= 1 &&
-        ColumnSum::supports(int(extent), int(inner))) {
+    const bool columns = a.input.dtype() == DataType::kFloat32 && a.input.IsContiguous() &&
+                         outer == 1 && dim + 2 == a.input.ndim() && dim <= 1 &&
+                         ColumnSum::supports(int(extent), int(inner));
+    if (columns || transpose) {
       const auto device_index = a.input.device().index();
       int cores = 0, clusters = 0, max_union = 0, isa = 0;
       if (cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, device_index) == cnrtSuccess &&
@@ -80,9 +86,20 @@ public:
           cnrtDeviceGetAttribute(&max_union, cnrtAttrMaxClusterCountPerUnionTask, device_index) ==
               cnrtSuccess &&
           isa == 592 && cores == 4 && clusters == 8 && max_union >= 8) {
-        columns_ = {int(extent), int(inner)};
-        if (inner == 1152) total_ = 8 * inner * sizeof(float);
-        return;
+        if (columns) {
+          columns_ = {int(extent), int(inner)};
+          if (inner == 1152) total_ = 8 * inner * sizeof(float);
+          return;
+        }
+        int major = 0, minor = 0, patch = 0;
+        cnnlGetLibVersion(&major, &minor, &patch);
+        cnrtDeviceProp_t prop{};
+        if (major == 2 && minor == 2 && patch == 14 &&
+            cnrtGetDeviceProperties(&prop, device_index) == cnrtSuccess &&
+            std::strcmp(prop.name, "MLU590-M9D") == 0) {
+          transpose_ = true;
+          return;
+        }
       }
     }
     // Restrict vector DMA to complete lanes and the tested reduction trees.
@@ -151,6 +168,11 @@ public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     cnnl::check_workspace(ctx, total_, {&a.input, &a.out});
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+    if (transpose_) {
+      launch_transposed_sum(static_cast<cnrtQueue_t>(ctx.stream), a.input.data(),
+                            const_cast<void *>(a.out.data()));
+      return;
+    }
     if (columns_.cols) {
       launch_column_sum(static_cast<cnrtQueue_t>(ctx.stream), a.input.data(),
                         const_cast<void *>(a.out.data()), ctx.workspace, columns_);
@@ -205,6 +227,7 @@ private:
   }
 
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+  bool transpose_ = false;
   ColumnSum columns_{};
   SmallAxis small_{};
 #endif
