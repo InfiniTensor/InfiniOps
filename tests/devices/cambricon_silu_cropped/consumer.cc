@@ -15,6 +15,8 @@ using Word = std::uint16_t;
 using Forward = contracts::Silu;
 using Backward = contracts::SiluBackward;
 const Device device(Device::Type::kCambricon, 0);
+// Full-native SDKs can default to CNNL for dense gradients.
+const Policy strided{"cambricon_bang.cambricon.activation.silu_backward.strided"};
 constexpr auto bf16 = DataType::kBFloat16;
 
 // Rank two uses the original strided kernels. A dense copy would select
@@ -64,14 +66,22 @@ void compare(int rows, int width, int gap, bool transpose, int grad_gap = 0, int
       return {a, y};
   };
   auto small = args(ref, false), full = args(out, true);
-  auto baseline = registry.prepare<Op>(ctx, small, {});
-  auto plan = registry.prepare<Op>(ctx, full, {});
-  const std::string expected_id = backward ? "cambricon_bang.cambricon.activation.silu_backward.strided"
+  const Policy policy = backward ? strided : Policy{};
+  if constexpr (backward) {
+    // Numeric::domain limits each accepted leaf to 2^22 elements.
+    if (n > (1 << 22)) {
+      require(!registry.can_prepare<Op>(ctx, full, {}, policy), "accepted oversized gradient");
+      return;
+    }
+  }
+  auto baseline = registry.prepare<Op>(ctx, small, {}, policy);
+  auto plan = registry.prepare<Op>(ctx, full, {}, policy);
+  const std::string expected_id = backward ? strided.provider_id
                                            : std::string("pilot.cambricon.silu.0:") + Op::hash;
   require(baseline.provider_id() == expected_id && plan.provider_id() == expected_id, "wrong route");
-  require(!registry.can_prepare<Op>(ctx, args(input, true), {}), "accepted overlapping output");
+  require(!registry.can_prepare<Op>(ctx, args(input, true), {}, policy), "accepted overlapping output");
   if constexpr (backward)
-    require(!registry.can_prepare<Op>(ctx, args(grad, true), {}), "accepted gradient alias");
+    require(!registry.can_prepare<Op>(ctx, args(grad, true), {}, policy), "accepted gradient alias");
   Buffer ws(std::max(baseline.workspace_size_in_bytes(), plan.workspace_size_in_bytes()));
   ctx.workspace = ws.data;
   ctx.workspace_size_in_bytes = ws.bytes;
@@ -119,7 +129,7 @@ void check_stride_bounds() {
   ctx.stream = queue.value;
   auto accepts = [&](int input_pitch, int grad_pitch) {
     Backward::Args a{view(1, grad_pitch), view(input_pitch, 1), out};
-    return sdk::global_registry().can_prepare<Backward>(ctx, a, {});
+    return sdk::global_registry().can_prepare<Backward>(ctx, a, {}, strided);
   };
   // Numeric::domain checks the final element offset before narrowing.
   constexpr auto last = std::numeric_limits<int>::max() / 2;
@@ -140,12 +150,19 @@ int main() {
     compare<Backward>(rows, width, gap, false);
     compare<Backward>(rows, width, gap, true);
   };
-  for (int width : {63, 64, 119, 139, 145, 147, 174, 220, 340, 355, 512, 513})
+  for (int width : {63, 64, 119, 139, 145, 147, 174, 220, 340, 355, 512, 513, 537, 561, 639, 1023, 1024, 1025})
     exercise(65, width, 3);
   exercise(31, 119, 1);
   exercise(32, 119, 17);
   exercise(513, 129, 3);
   exercise(10240, 340, 3);
+  exercise(129, 513, 7);
+  compare<Forward>(10240, 561, 3, false);
+  exercise(4096, 561, 3);
+  exercise(4096, 1024, 3);
+  compare<Backward>(10240, 561, 3, true);
+  compare<Backward>(65, 537, 3, true, 7);
+  compare<Backward>(65, 561, 1, false, 5);
   for (int rows : {33, 63, 65, 10239, 10241}) {
     compare<Backward>(rows, 147, 3, true, 7);
     compare<Backward>(rows, 147, 1, false, 5);
