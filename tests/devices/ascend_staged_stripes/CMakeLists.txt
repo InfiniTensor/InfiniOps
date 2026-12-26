@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendStagedStripes LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+add_executable(check_stripes main.cc)
+target_link_libraries(check_stripes PRIVATE InfiniOps::infiniops)

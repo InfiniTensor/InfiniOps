@@ -359,6 +359,14 @@ __global__ void vision_params(const T *dy, const T *x, const float *mean, const 
   }
 }
 
+bool pair_aligned(const F::Args &a) {
+  if (!a.weight || !a.bias) return false;
+  return (reinterpret_cast<std::uintptr_t>(a.input.data()) |
+          reinterpret_cast<std::uintptr_t>(a.weight->data()) |
+          reinterpret_cast<std::uintptr_t>(a.bias->data()) |
+          reinterpret_cast<std::uintptr_t>(a.out.data())) % alignof(Pair) == 0;
+}
+
 template <class Op, class T, int Width, bool Paired = (Width == 1152)>
 class Vision final : public sdk::Implementation<Op> {
   bool wave64_ = false;
@@ -378,11 +386,7 @@ public:
     if constexpr (std::is_same_v<Op, F>) {
       if constexpr (std::is_same_v<T, BF> && Paired) {
         // Address alignment may change across calls on the same plan.
-        if (wave64_ && a.weight && a.bias &&
-            (reinterpret_cast<std::uintptr_t>(a.input.data()) |
-             reinterpret_cast<std::uintptr_t>(a.weight->data()) |
-             reinterpret_cast<std::uintptr_t>(a.bias->data()) |
-             reinterpret_cast<std::uintptr_t>(a.out.data())) % alignof(Pair) == 0) {
+        if (wave64_ && pair_aligned(a)) {
           paired_forward<Width><<<rows, 64, 0, stream>>>(
               ln::read<Pair>(a.input), ln::read<Pair>(*a.weight), ln::read<Pair>(*a.bias),
               ln::write<Pair>(a.out), ln::write<float>(a.mean), ln::write<float>(a.rstd),
@@ -476,6 +480,27 @@ void publish_op(sdk::Registry &registry, const std::string &prefix) {
   registry.set_default<Op>(Backend::device, id);
 }
 
+#ifdef INFINIOPS_HYGON_ONLINE_LAYER_NORM_TRAINING
+// The explicit variant also accepts rebindings which fall back internally.
+// Only sample bindings that can actually use the paired kernel. The SDK
+// validates the full contract, stream and both providers before replacement.
+bool online_forward(const sdk::Registry &registry, const Context &ctx, const F::Args &a,
+                    const F::Attrs &attrs, const std::vector<std::string> &ids) {
+  if (a.input.dtype() != DataType::kBFloat16 || !a.input.ndim() ||
+      a.input.size(-1) != 1024 || !pair_aligned(a))
+    return false;
+  const auto rows = a.input.numel() / 1024;
+  if (rows < 128 || rows > 65535 || !ctx.stream || !Backend::current(ctx))
+    return false;
+  int lanes = 0;
+  if (cudaDeviceGetAttribute(&lanes, cudaDevAttrWarpSize, ctx.device.index()) != cudaSuccess ||
+      lanes != 64)
+    return false;
+  return sdk::online::dispatch<F>(registry, ctx, a, attrs, ids);
+}
+
+#endif
+
 struct hygon_dtk_layer_norm_training final {
   static void publish(sdk::Registry &registry);
 };
@@ -503,7 +528,7 @@ void hygon_dtk_layer_norm_training::publish(sdk::Registry &registry) {
       }, Backend::device};
 #ifdef INFINIOPS_HYGON_ONLINE_LAYER_NORM_TRAINING
   // Same path as a CANDIDATE leaf, keeping the public policy ID of this group.
-  registry.add_challenger<F>(std::move(paired), sdk::online::dispatch<F>);
+  registry.add_challenger<F>(std::move(paired), online_forward);
 #else
   registry.add_variant<F>(std::move(paired));
 #endif
