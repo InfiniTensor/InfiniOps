@@ -66,12 +66,12 @@ class Operator<FusedAddLayerNorm, Device::Type::kNvidia, 9>
     ninetoothed::Tensor input_tensor(input);
     ninetoothed::Tensor residual_tensor(residual);
     ninetoothed::Tensor weight_tensor(const_cast<void*>(weight.data()),
-                                       weight_sizes.data(),
-                                       weight_strides.data());
-    ninetoothed::Tensor bias_tensor(
-        bias.has_value() ? const_cast<void*>(bias->data())
-                         : const_cast<void*>(input.data()),
-        weight_sizes.data(), bias_strides.data());
+                                      weight_sizes.data(),
+                                      weight_strides.data());
+    ninetoothed::Tensor bias_tensor(bias.has_value()
+                                        ? const_cast<void*>(bias->data())
+                                        : const_cast<void*>(input.data()),
+                                    weight_sizes.data(), bias_strides.data());
     int32_t has_bias_value = bias.has_value() ? 1 : 0;
     ninetoothed::Tensor has_bias_tensor(has_bias_value, empty_shape,
                                         empty_strides);
@@ -88,8 +88,7 @@ class Operator<FusedAddLayerNorm, Device::Type::kNvidia, 9>
         weight_tensor, bias_tensor, has_bias_tensor, eps_tensor,
         num_normalized_elements_tensor, static_cast<int>(input.ndim()),
         dtype_index);
-    assert(result == 0 &&
-           "NineToothed `FusedAddLayerNorm` launch failed");
+    assert(result == 0 && "NineToothed `FusedAddLayerNorm` launch failed");
   }
 };
 

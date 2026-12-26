@@ -9,6 +9,7 @@ _DTYPES = ("float32", "float16", "bfloat16")
 
 _DEFAULT_NDIMS = (2, 3, 4)
 
+
 # NOTE(verify-on-gpu): the upstream `ntops.kernels.layer_norm` premake is
 # adapted in two ways, both required by the C++ export path
 # (`ninetoothed.backends.materializers.cpp`):
@@ -30,6 +31,7 @@ def premake(ndim, dtype=None, block_size=None):
     )
     tensors = tuple(tensors[:-1]) + (ninetoothed.Tensor(0, dtype=ninetoothed.int64),)
     return arrangement_, application, tensors
+
 
 _CONFIGS = tuple(
     (

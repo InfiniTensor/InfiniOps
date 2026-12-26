@@ -18,9 +18,7 @@ _DEFAULT_NDIMS = (2, 3, 4)
 # "none" approximation, and `..._gelu_tanh` for the tanh variant, aligned with
 # HF `gelu_pytorch_tanh`).
 _premake_erf = functools.partial(ntops.kernels.gelu.premake, approximate="none")
-_premake_tanh = functools.partial(
-    ntops.kernels.gelu.premake, approximate="tanh"
-)
+_premake_tanh = functools.partial(ntops.kernels.gelu.premake, approximate="tanh")
 
 _CONFIGS = tuple(
     (

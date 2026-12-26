@@ -25,7 +25,11 @@ from n0_reference import (
     to_dtype,
 )
 
-CS = (1152, 768, 1000)  # 1152 = MiniCPM-V-2_6 vision_config.hidden_size；其余为非 2 幂/非对齐
+CS = (
+    1152,
+    768,
+    1000,
+)  # 1152 = MiniCPM-V-2_6 vision_config.hidden_size；其余为非 2 幂/非对齐
 BS = (1, 2)
 NS = (1, 7, 1024, 1025)
 EPSS = (1e-6, 1e-5, 1e-12)
@@ -48,7 +52,7 @@ class Runner:
 
     def case(self, group, name, fn):
         try:
-            detail = fn()
+            fn()
             self.passed += 1
             return True
         except Exception as exc:  # noqa: BLE001 - 自检需要收集所有失败而非中断
@@ -117,8 +121,14 @@ def group_dtype_bounds(run):
                     for dtype in DTYPES:
                         tol = DTYPE_TOL[dtype]
 
-                        def fn(op=op, t=t, ref=ref, dtype=dtype, tol=tol,
-                               tag=f"C={c} B={b} N={n} {op_name} {dtype}"):
+                        def fn(
+                            op=op,
+                            t=t,
+                            ref=ref,
+                            dtype=dtype,
+                            tol=tol,
+                            tag=f"C={c} B={b} N={n} {op_name} {dtype}",
+                        ):
                             sim = op(quantize(t, dtype), 1e-6)
                             assert_shapes(sim, ref)
                             return assert_rel(sim, ref, tol, tag)
@@ -139,11 +149,14 @@ def group_boundary(run):
             yf = fused_add_layer_norm(x, x, w, b, eps)
             assert np.all(np.isfinite(yf)), "融合路径全零输入产生 inf/nan"
             return f"eps={eps} 全零输入保持有限且等于 bias"
+
         return fn
 
     for c in CS:
         for eps in EPSS:
-            run.case("2-boundary", f"zero-input C={c} eps={eps}", zero_input_finite(c, eps))
+            run.case(
+                "2-boundary", f"zero-input C={c} eps={eps}", zero_input_finite(c, eps)
+            )
 
     def eps_guard(eps):
         def fn():
@@ -151,6 +164,7 @@ def group_boundary(run):
                 lambda: layer_norm(np.ones((1, 4, 8)), np.ones(8), np.zeros(8), eps),
                 f"eps={eps}",
             )
+
         return fn
 
     for eps in (0.0, -1e-6):
@@ -164,20 +178,37 @@ def group_boundary(run):
             arr[3] = bad
             op = OPS[op_name]
             return expect_value_error(lambda: op(t, 1e-6), f"{op_name} {key}={bad}")
+
         return fn
 
     for op_name in OPS:
         for bad in (np.nan, np.inf):
-            run.case("2-boundary", f"拒绝非有限输入 {op_name} nan/inf={bad}", nonfinite_reject(op_name, "x", bad))
-    run.case("2-boundary", "拒绝非有限 residual (fused)", nonfinite_reject("fused_add_layer_norm", "r", np.nan))
-    run.case("2-boundary", "拒绝非有限 weight (layer_norm)", nonfinite_reject("layer_norm", "w", np.nan))
+            run.case(
+                "2-boundary",
+                f"拒绝非有限输入 {op_name} nan/inf={bad}",
+                nonfinite_reject(op_name, "x", bad),
+            )
+    run.case(
+        "2-boundary",
+        "拒绝非有限 residual (fused)",
+        nonfinite_reject("fused_add_layer_norm", "r", np.nan),
+    )
+    run.case(
+        "2-boundary",
+        "拒绝非有限 weight (layer_norm)",
+        nonfinite_reject("layer_norm", "w", np.nan),
+    )
 
     def nonalign_case():
         assert 1000 % 64 != 0 and 768 % 64 == 0
         t = make_tensors(1000, 1, 1025, 7)
-        return assert_rel(layer_norm(t["x"], t["w"], t["b"], 1e-6),
-                          layer_norm(t["x"], t["w"], t["b"], 1e-6), 0.0,
-                          "C=1000 非对齐（1000%64!=0）自一致")
+        return assert_rel(
+            layer_norm(t["x"], t["w"], t["b"], 1e-6),
+            layer_norm(t["x"], t["w"], t["b"], 1e-6),
+            0.0,
+            "C=1000 非对齐（1000%64!=0）自一致",
+        )
+
     run.case("2-boundary", "C=1000 非 2 幂/非对齐形状可跑", nonalign_case)
 
 
@@ -193,16 +224,24 @@ def group_fused_invariant(run):
                     got = fused_add_layer_norm(t["x"], t["r"], t["w"], t["b"], 1e-6)
                     assert_shapes(got, base)
                     return assert_rel(got, base, 1e-12, tag)
+
                 run.case("3-fused", f"fused==ln(x+r) C={c} B={b} N={n} fp64", fn_f64)
 
                 for dtype in DTYPES:
-                    def fn(t=t, base=base, dtype=dtype, tol=DTYPE_TOL[dtype],
-                           tag=f"C={c} B={b} N={n} {dtype}"):
+
+                    def fn(
+                        t=t,
+                        base=base,
+                        dtype=dtype,
+                        tol=DTYPE_TOL[dtype],
+                        tag=f"C={c} B={b} N={n} {dtype}",
+                    ):
                         q = quantize(t, dtype)
                         got = fused_add_layer_norm(q["x"], q["r"], q["w"], q["b"], 1e-6)
                         expected = layer_norm(q["x"] + q["r"], q["w"], q["b"], 1e-6)
                         assert_shapes(got, expected)
                         return assert_rel(got, expected, tol, tag)
+
                     run.case("3-fused", f"fused==ln(x+r) C={c} B={b} N={n} {dtype}", fn)
 
 
@@ -212,10 +251,13 @@ def group_degenerate(run):
         def fn():
             t = make_tensors(c, 2, 7, 11)
             y = layer_norm(t["x"], np.zeros(c), np.zeros(c), 1e-6)
-            assert np.all(y == 0.0), f"zero w/b 应输出全零，实际 max={np.max(np.abs(y)):.3e}"
+            assert np.all(y == 0.0), (
+                f"zero w/b 应输出全零，实际 max={np.max(np.abs(y)):.3e}"
+            )
             yf = fused_add_layer_norm(t["x"], t["r"], np.zeros(c), np.zeros(c), 1e-6)
             assert np.all(yf == 0.0), "zero w/b 融合路径应输出全零"
             return "全零权重/偏置输出全零"
+
         return fn
 
     def n1(c):
@@ -225,10 +267,12 @@ def group_degenerate(run):
             t = make_tensors(c, 2, 7, 12345)
             full = layer_norm(t["x"], t["w"], t["b"], 1e-6)
             single = layer_norm(t["x"][:, 0:1, :], t["w"], t["b"], 1e-6)
-            assert np.array_equal(single, full[:, 0:1, :]), \
+            assert np.array_equal(single, full[:, 0:1, :]), (
                 "N=1 切片应与整批中同一 token 逐位一致（per-token 归约）"
+            )
             assert np.all(np.isfinite(single)), "N=1 输出含 inf/nan"
-            return f"单 token 切片与整批逐位一致"
+            return "单 token 切片与整批逐位一致"
+
         return fn
 
     def c1():
@@ -240,6 +284,7 @@ def group_degenerate(run):
             y = layer_norm(x, w, b, 1e-6)
             assert_shapes(y, x)
             return assert_rel(y, np.broadcast_to(b, y.shape), 1e-12, "C=1 var≡0")
+
         return fn
 
     def batch_indep(c):
@@ -247,9 +292,10 @@ def group_degenerate(run):
             t = make_tensors(c, 2, 7, 999)
             full = layer_norm(t["x"], t["w"], t["b"], 1e-6)
             for i in range(2):
-                one = layer_norm(t["x"][i:i + 1], t["w"], t["b"], 1e-6)
-                assert_rel(one, full[i:i + 1], 0.0, f"C={c} batch={i}")
+                one = layer_norm(t["x"][i : i + 1], t["w"], t["b"], 1e-6)
+                assert_rel(one, full[i : i + 1], 0.0, f"C={c} batch={i}")
             return "batch 维逐行独立"
+
         return fn
 
     for c in CS:
@@ -278,6 +324,7 @@ def group_residual_out(run):
                     )
                     assert_shapes(res, t["x"])
                     return "residual_out == x+r 逐位一致"
+
                 run.case("5-residual", f"residual fp64 C={c} B={b} N={n}", fn_f64)
 
                 def fn_y(t=t, eps=eps, tag=f"C={c} B={b} N={n} fp64"):
@@ -289,30 +336,38 @@ def group_residual_out(run):
                         f"{tag}: residual 变体与 fused 主输出不逐位一致（实现分叉）"
                     )
                     return "residual 变体 y 与 fused_add_layer_norm 逐位一致"
+
                 run.case("5-residual", f"y 一致性 fp64 C={c} B={b} N={n}", fn_y)
 
                 for dtype in DTYPES:
                     q = quantize(t, dtype)
 
-                    def fn_res(q=q, dtype=dtype, eps=eps,
-                               tag=f"C={c} B={b} N={n} {dtype}"):
+                    def fn_res(
+                        q=q, dtype=dtype, eps=eps, tag=f"C={c} B={b} N={n} {dtype}"
+                    ):
                         y, res = fused_add_layer_norm_residual(
                             q["x"], q["r"], q["w"], q["b"], eps, dtype=dtype
                         )
                         # 期望口径 B.3.1：residual_out = cast(fp32(x) + fp32(r), dtype)
-                        sum32 = (np.asarray(q["x"], dtype=np.float32)
-                                 + np.asarray(q["r"], dtype=np.float32))
+                        sum32 = np.asarray(q["x"], dtype=np.float32) + np.asarray(
+                            q["r"], dtype=np.float32
+                        )
                         expected = to_dtype(sum32, dtype)
                         assert np.array_equal(res, expected), (
                             f"{tag}: residual_out != cast(fp32(x)+fp32(r), {dtype})（逐位）"
                         )
                         assert_shapes(res, q["x"])
-                        return f"residual_out == cast(fp32(x)+fp32(r), {dtype}) 逐位一致"
-                    run.case("5-residual",
-                             f"residual {dtype} C={c} B={b} N={n}", fn_res)
+                        return (
+                            f"residual_out == cast(fp32(x)+fp32(r), {dtype}) 逐位一致"
+                        )
 
-                    def fn_yrel(q=q, dtype=dtype, eps=eps,
-                                tag=f"C={c} B={b} N={n} {dtype}"):
+                    run.case(
+                        "5-residual", f"residual {dtype} C={c} B={b} N={n}", fn_res
+                    )
+
+                    def fn_yrel(
+                        q=q, dtype=dtype, eps=eps, tag=f"C={c} B={b} N={n} {dtype}"
+                    ):
                         y, _ = fused_add_layer_norm_residual(
                             q["x"], q["r"], q["w"], q["b"], eps, dtype=dtype
                         )
@@ -320,13 +375,17 @@ def group_residual_out(run):
                         assert_shapes(y, ref)
                         # B.3.2 统计基于回写后的 rounded 值，与逐位相加差一次 cast，落在 dtype 界内
                         return assert_rel(y, ref, DTYPE_TOL[dtype], tag)
-                    run.case("5-residual",
-                             f"y vs ln(x+r) {dtype} C={c} B={b} N={n}", fn_yrel)
+
+                    run.case(
+                        "5-residual", f"y vs ln(x+r) {dtype} C={c} B={b} N={n}", fn_yrel
+                    )
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="N0 对拍自检（numpy, CPU）")
-    ap.add_argument("--selftest", action="store_true", help="运行全部自检用例（默认行为）")
+    ap.add_argument(
+        "--selftest", action="store_true", help="运行全部自检用例（默认行为）"
+    )
     ap.add_argument("--quiet", action="store_true", help="只打印汇总")
     args = ap.parse_args(argv)
 
@@ -347,8 +406,10 @@ def main(argv=None):
     wall = time.perf_counter() - t0
 
     print(f"\n形状集合：C={CS} B={BS} N={NS} eps={EPSS} dtype={DTYPES}")
-    print(f"容差：fp32≤{DTYPE_TOL['fp32']:.0e} bf16≤{DTYPE_TOL['bf16']:.0e} "
-          f"fp16≤{DTYPE_TOL['fp16']:.0e}（按 max|ref| 归一）")
+    print(
+        f"容差：fp32≤{DTYPE_TOL['fp32']:.0e} bf16≤{DTYPE_TOL['bf16']:.0e} "
+        f"fp16≤{DTYPE_TOL['fp16']:.0e}（按 max|ref| 归一）"
+    )
     run.summary()
     print(f"总耗时（进程墙钟）：{wall:.2f} s —— 仅记录运行成本，非任何性能结论")
     return 0 if run.failed == 0 else 1

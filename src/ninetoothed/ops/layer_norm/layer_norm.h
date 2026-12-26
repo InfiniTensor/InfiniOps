@@ -80,9 +80,8 @@ class Operator<LayerNorm, Device::Type::kNvidia, 9> : public LayerNorm {
     // non-meta configuration entries (ndim, dtype).
     auto result = launch_infini_ops_ninetoothed_layer_norm(
         static_cast<NineToothedStream>(stream_), input_tensor, weight_tensor,
-        bias_tensor, eps_tensor, out_tensor,
-        num_normalized_elements_tensor, static_cast<int>(out.ndim()),
-        dtype_index);
+        bias_tensor, eps_tensor, out_tensor, num_normalized_elements_tensor,
+        static_cast<int>(out.ndim()), dtype_index);
 
     assert(result == 0 && "NineToothed `LayerNorm` launch failed");
   }
