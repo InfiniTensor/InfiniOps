@@ -78,6 +78,40 @@ __mlu_global__ void tiled_product(BangProduct a, int rows) {
     __memcpy(out + row * a.cols, values, rows * a.cols * sizeof(unsigned short), NRAM2GDRAM);
   }
 }
+// A tall, dense pair X[K,M] and Y[K,N] forms a small X^T Y. Split
+// across independent columns, keeping K serial for each accumulator.
+// Staging the entire right-hand strip avoids per-element GDRAM loads.
+constexpr int outer_lanes = 128;
+constexpr int outer_depth = 256;
+constexpr int outer_rows = 32;
+__mlu_global__ void ordered_outer(BangProduct a) {
+  using Word = unsigned short;
+  __nram__ Word left[outer_depth * outer_rows], strip[outer_depth * outer_lanes];
+  __nram__ float values[outer_depth * outer_lanes], product[outer_lanes], sum[outer_lanes];
+  __nram__ Word packed[outer_lanes];
+  const auto *x = static_cast<const Word *>(a.left.data);
+  const auto *y = static_cast<const Word *>(a.right.data);
+  auto *z = static_cast<Word *>(a.out.data);
+  const int tiles = a.cols / outer_lanes;
+  const int col = (taskId % tiles) * outer_lanes;
+  const int team = taskId / tiles;
+  const int teams = taskDim / tiles;
+  __memcpy(left, x, a.rows * a.depth * sizeof(Word), GDRAM2NRAM);
+  __memcpy(strip, y + col, outer_lanes * sizeof(Word), GDRAM2NRAM,
+           outer_lanes * sizeof(Word), a.cols * sizeof(Word), a.depth - 1);
+  __bang_bfloat162float(values, reinterpret_cast<bfloat16_t *>(strip), a.depth * outer_lanes);
+  for (int row = team; row < a.rows; row += teams) {
+    __bang_write_value(sum, outer_lanes, 0.f);
+    for (int k = 0; k < a.depth; ++k) {
+      __bang_mul_scalar(product, values + k * outer_lanes,
+                        unpack_bf16(left[k * a.rows + row]), outer_lanes);
+      __bang_add(sum, sum, product, outer_lanes);
+    }
+    for (int j = 0; j < outer_lanes; ++j) packed[j] = pack_bf16(sum[j]);
+    __memcpy(z + row * a.cols + col, packed, outer_lanes * sizeof(Word), NRAM2GDRAM);
+  }
+}
+
 __mlu_global__ void skinny_product(BangProduct a, bool cache_left) {
   __nram__ unsigned short panel[panel_capacity];
   const auto *left = static_cast<const unsigned short *>(a.left.data);
@@ -125,6 +159,15 @@ void launch_bang_gemm_reduced(BangProduct a, cnrtQueue_t queue) {
   if (a.depth > 0 && a.count > 0 && a.alpha == 1.f && dense(a.left) && dense(a.right) &&
       dense(a.out) && a.out.stride[1] == 1 && a.out.stride[0] == a.cols &&
       width <= panel_capacity / a.depth && width * a.depth % 8 == 0) {
+    if (a.left.stride[0] == 1 && a.right.stride[1] == 1 &&
+        a.rows <= outer_rows && a.depth <= outer_depth && a.depth >= 8 &&
+        a.cols >= 2 * outer_lanes && a.cols % outer_lanes == 0 &&
+        a.cols / outer_lanes <= 32 && 32 % (a.cols / outer_lanes) == 0) {
+      const cnrtDim3_t tasks = {32, 1, 1};
+      ordered_outer<<<tasks, cnrtFuncTypeBlock, queue>>>(a);
+      check_bang_launch();
+      return;
+    }
     const int rows = a.left.stride[1] == 1 ? 1 : row_tile;
     if (a.cols <= panel_capacity / a.depth && a.cols * a.depth % 8 == 0 &&
         a.rows % rows == 0 && a.depth <= chunk_capacity / rows &&
