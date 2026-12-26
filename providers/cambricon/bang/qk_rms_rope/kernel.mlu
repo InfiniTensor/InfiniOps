@@ -1,0 +1,199 @@
+#include "kernel.h"
+#include <bang.h>
+#include <cmath>
+#include <stdexcept>
+
+namespace infini::ops::cambricon::qk {
+namespace {
+using BF = __bang_bfloat16;
+
+__mlu_func__ void round_bf(float *v, BF *tmp, int size) {
+  __bang_float2bfloat16_rn(tmp, v, size);
+  __bang_bfloat162float(v, tmp, size);
+}
+
+template<int H, int R, bool Backward>
+struct Input {
+  BF x[H * width], cosine[R], sine[R];
+  BF dy[Backward ? H * width : 1];
+  float inverse[H];
+};
+
+template<int H, bool Backward>
+__mlu_func__ void fetch(const Side &s, int token, BF *x, BF *dy, float *inverse) {
+  constexpr int bytes = width * sizeof(BF);
+  const int row = token * H;
+  if (s.pitch == width)
+    __memcpy_async(x, s.x + row * width, H * bytes, GDRAM2NRAM);
+  else
+    __memcpy_async(x, s.x + row * s.pitch, bytes, GDRAM2NRAM,
+                   bytes, s.pitch * sizeof(BF), H - 1);
+  if constexpr (Backward) {
+    __memcpy_async(dy, s.dy + row * width, H * bytes, GDRAM2NRAM);
+    __memcpy_async(inverse, s.inverse + row, H * sizeof(float), GDRAM2NRAM);
+  }
+}
+
+template<int H, int R, bool Backward>
+__mlu_func__ void load(Input<H, R, Backward> &slot, const Pair &p, int token) {
+  constexpr int q = H - 4;
+  fetch<q, Backward>(p.q, token, slot.x, slot.dy, slot.inverse);
+  fetch<4, Backward>(p.k, token, slot.x + q * width,
+                     slot.dy + (Backward ? q * width : 0), slot.inverse + q);
+  __memcpy_async(slot.cosine, p.cosine + token * R, R * sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(slot.sine, p.sine + token * R, R * sizeof(BF), GDRAM2NRAM);
+}
+
+template<int Q, int R, bool Backward>
+__mlu_global__ void paired(Pair p) {
+  // Stack the Q and K heads of one token in NRAM. Only the affine
+  // operations, global transfers and gradient reductions need a boundary.
+  constexpr int H = Q + 4, qsize = Q * width, ksize = 4 * width;
+  constexpr int size = H * width, count = H * R, split = R / 2;
+  const int worker = taskId;
+  __nram__ Input<H, R, Backward> input[2];
+  __nram__ BF packed[size];
+  __nram__ float u[size], dy[size], tmp[size], partner[count], prefix[R == width ? 1 : count];
+  __nram__ float weight[2 * width], cosine[R], sine[R], acc[2 * width], sums[width], scalars[H];
+
+  if (worker < p.tokens) load(input[0], p, worker);
+  __memcpy_async(packed, p.q.weight, width * sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(packed + width, p.k.weight, width * sizeof(BF), GDRAM2NRAM);
+  __sync_io();
+  __bang_bfloat162float(weight, packed, 2 * width);
+  if (p.offset) __bang_add_scalar(weight, weight, 1.f, 2 * width);
+  if (p.q.dw || p.k.dw) __bang_write_value(acc, 2 * width, 0.f);
+  int slot = 0;
+  for (int token = worker; token < p.tokens; token += workers) {
+    auto &current = input[slot];
+    slot ^= 1;
+    __sync_io();
+    if (token + workers < p.tokens) load(input[slot], p, token + workers);
+    __bang_bfloat162float(u, current.x, size);
+    float *inv = current.inverse;
+    if constexpr (Backward) {
+      __bang_bfloat162float(dy, current.dy, size);
+    } else {
+      __bang_mul(tmp, u, u, size);
+#pragma unroll
+      for (int h = 0; h < H; ++h) inv[h] = __bang_sum(tmp + h * width, width);
+#pragma unroll
+      for (int h = 0; h < H; ++h) inv[h] = 1.f / sqrtf(inv[h] / width + p.eps);
+      __sync_compute();
+      __memcpy_async(p.q.inverse + token * Q, inv, Q * sizeof(float), NRAM2GDRAM);
+      __memcpy_async(p.k.inverse + token * 4, inv + Q, 4 * sizeof(float), NRAM2GDRAM);
+    }
+#pragma unroll
+    for (int h = 0; h < H; ++h)
+      __bang_mul_scalar(u + h * width, u + h * width, inv[h], width);
+    if constexpr (!Backward) {
+      if (!p.offset) round_bf(u, packed, size);
+      __bang_cycle_mul(dy, u, weight, qsize, width);
+      __bang_cycle_mul(dy + qsize, u + qsize, weight + width, ksize, width);
+      round_bf(dy, packed, size);
+    }
+
+    // Never stage the tail or materialize a split in global memory. Full
+    // rotation works in place. The adjoint uses the partner lane's sine.
+    float *v = R == width ? dy : prefix;
+    if constexpr (R != width)
+      __memcpy(v, dy, R * sizeof(float), NRAM2NRAM, R * sizeof(float), width * sizeof(float), H - 1);
+    __bang_bfloat162float(cosine, current.cosine, R);
+    __bang_bfloat162float(sine, current.sine, R);
+    __bang_mul_scalar(sine, sine, -1.f, split);
+    if constexpr (Backward) __bang_cycle_mul(tmp, v, sine, count, R);
+    float *source = Backward ? tmp : v;
+    __memcpy(partner, source + split, split * sizeof(float), NRAM2NRAM,
+             R * sizeof(float), R * sizeof(float), H - 1);
+    __memcpy(partner + split, source, split * sizeof(float), NRAM2NRAM,
+             R * sizeof(float), R * sizeof(float), H - 1);
+    if constexpr (!Backward) __bang_cycle_mul(partner, partner, sine, count, R);
+    round_bf(partner, packed, count);
+    __bang_cycle_mul(v, v, cosine, count, R);
+    round_bf(v, packed, count);
+    __bang_add(v, v, partner, count);
+    if constexpr (Backward) round_bf(v, packed, count);
+    if constexpr (R != width)
+      __memcpy(dy, v, R * sizeof(float), NRAM2NRAM, width * sizeof(float), R * sizeof(float), H - 1);
+
+    if constexpr (Backward) {
+      if (p.q.dw || p.k.dw) {
+        if (p.offset) {
+          __bang_mul(tmp, u, dy, size);
+        } else {
+          __bang_float2bfloat16_rn(packed, u, size);
+          __bang_bfloat162float(tmp, packed, size);
+          __bang_mul(tmp, tmp, dy, size);
+        }
+        if (p.q.dw) {
+          __bang_sumpool(sums, tmp, width, Q, 1, Q, 1);
+          __bang_add(acc, acc, sums, width);
+        }
+        if (p.k.dw) {
+          __bang_sumpool(sums, tmp + qsize, width, 4, 1, 4, 1);
+          __bang_add(acc + width, acc + width, sums, width);
+        }
+      }
+      __bang_cycle_mul(dy, dy, weight, qsize, width);
+      __bang_cycle_mul(dy + qsize, dy + qsize, weight + width, ksize, width);
+      if (!p.offset) round_bf(dy, packed, size);
+      __bang_mul(tmp, dy, u, size);
+#pragma unroll
+      for (int h = 0; h < H; ++h) scalars[h] = -__bang_sum(tmp + h * width, width) / width;
+#pragma unroll
+      for (int h = 0; h < H; ++h)
+        __bang_mul_scalar(u + h * width, u + h * width, scalars[h], width);
+      __bang_add(dy, dy, u, size);
+#pragma unroll
+      for (int h = 0; h < H; ++h)
+        __bang_mul_scalar(dy + h * width, dy + h * width, inv[h], width);
+    }
+    __bang_float2bfloat16_rn(packed, dy, size);
+    // DMA must see the completed BF16 conversion. The next slot waits
+    // on both output stores before reusing packed as conversion scratch.
+    __sync_compute();
+    __memcpy_async(p.q.out + token * qsize, packed, qsize * sizeof(BF), NRAM2GDRAM);
+    __memcpy_async(p.k.out + token * ksize, packed + qsize, ksize * sizeof(BF), NRAM2GDRAM);
+  }
+  __sync_io();
+  // Preserve the existing BANG 64-worker FP32 accumulation order.
+  __sync_compute();
+  if (p.q.dw) __memcpy_async(p.q.partials + worker * width, acc, width * sizeof(float), NRAM2GDRAM);
+  if (p.k.dw) __memcpy_async(p.k.partials + worker * width, acc + width, width * sizeof(float), NRAM2GDRAM);
+  __sync_io();
+}
+
+__mlu_global__ void reduce_weights(Pair p) {
+  constexpr int tile = 128;
+  __nram__ float block[workers * tile], sum[tile];
+  __nram__ BF packed[tile];
+  const auto &s = taskId < 2 ? p.q : p.k;
+  if (!s.dw) return;
+  const int col = (taskId % 2) * tile;
+  __memcpy(block, s.partials + col, tile * sizeof(float), GDRAM2NRAM,
+           tile * sizeof(float), width * sizeof(float), workers - 1);
+  __bang_sumpool(sum, block, tile, workers, 1, workers, 1);
+  __bang_float2bfloat16_rn(packed, sum, tile);
+  __memcpy(s.dw + col, packed, tile * sizeof(BF), NRAM2GDRAM);
+}
+
+template<int H, int R>
+void submit(cnrtQueue_t queue, const Pair &p) {
+  const cnrtDim3_t dim{workers, 1, 1};
+  if (p.q.dy) paired<H, R, true><<<dim, cnrtFuncTypeBlock, queue>>>(p);
+  else paired<H, R, false><<<dim, cnrtFuncTypeBlock, queue>>>(p);
+}
+} // namespace
+
+void launch(cnrtQueue_t queue, const Pair &p, int heads, int rotary) {
+  if (heads == 24 && rotary == 64) submit<24, 64>(queue, p);
+  else if (heads == 8 && rotary == width) submit<8, width>(queue, p);
+  else throw std::invalid_argument("unsupported paired RMS RoPE geometry");
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("BANG paired RMS RoPE failed");
+  if (p.q.dw || p.k.dw) {
+    const cnrtDim3_t tiles{4, 1, 1};
+    reduce_weights<<<tiles, cnrtFuncTypeBlock, queue>>>(p);
+    if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("BANG paired RMS RoPE dw failed");
+  }
+}
+} // namespace infini::ops::cambricon::qk
