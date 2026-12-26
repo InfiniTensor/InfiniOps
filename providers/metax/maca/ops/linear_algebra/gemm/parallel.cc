@@ -118,7 +118,7 @@ struct ParallelGemm final : sdk::Implementation<contracts::Gemm>, RankEight {
     auto support = Native::supports(ctx, args, attrs);
     if (!support) return support;
     const RankEight layout(args, attrs);
-    if (layout.path == Path::Gradient || (layout.path == Path::Project && layout.k != 17408))
+    if (layout.path == Path::Gradient || (layout.path == Path::Project && wide(layout.k)))
       return Support::Yes();
     return Support::No("parallel GEMM requires compact BF16 rank-eight projection or weight gradient");
   }

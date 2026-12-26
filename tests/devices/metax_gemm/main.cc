@@ -103,6 +103,7 @@ struct Matrix {
 };
 
 #include "vision_down.h"
+#include "ordered.h"
 
 // A pure address change must not alter the order of FP32 additions. The
 // nonzero entries are exactly representable, including the expected sums.
@@ -519,6 +520,7 @@ int main() try {
   sdk::register_local_providers(registry);
   registry.freeze();
   check_failures(registry, ctx);
+  check_ordered(registry, ctx);
   check_vision_down(registry, ctx, 4096, false);
   check_vision_down(registry, ctx, 4095, true);
   check_interleaved_qk<Bits>(registry, ctx);

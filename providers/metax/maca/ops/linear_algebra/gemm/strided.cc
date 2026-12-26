@@ -37,6 +37,28 @@ __global__ void long_project(const BFloat *a, const BFloat *b, BFloat *y, float 
   y[row * 8 + col] = BFloat(alpha * sum);
 }
 
+// Eight rows share a block. Each thread still owns one output and
+// consumes every group from left to right, with no partial reductions.
+// For row-major B the eight neighboring threads read adjacent columns.
+template<bool Column>
+__global__ void ordered_project(const BFloat *a, const BFloat *b, BFloat *y,
+                                int rows, int width, float alpha) {
+  const int index = blockIdx.x * blockDim.x + threadIdx.x;
+  const int row = index / 8, col = index % 8;
+  if (row >= rows) return;
+  float sum = 0;
+#pragma unroll 16
+  for (int k = 0; k < width; k += 8) {
+    const auto x = load_pack<8, true>(a + row * width + k);
+    Pack<8> w;
+    if constexpr (Column) w = load_pack<8, true>(b + col * width + k);
+#pragma unroll
+    for (int i = 0; i < 8; ++i)
+      sum += float(x.value[i]) * float(Column ? w.value[i] : b[(k + i) * 8 + col]);
+  }
+  y[index] = BFloat(alpha * sum);
+}
+
 template<bool Packed>
 __global__ void expand(const BFloat *a, const BFloat *b, BFloat *y,
                        int width, int tokens, float alpha) {
@@ -81,21 +103,31 @@ struct StridedGemm final : sdk::Implementation<contracts::Gemm>, RankEight {
 
   void execute(const Context &ctx, const Args &args, const Attrs &attrs) override {
     check_launch();
-    if (path != Path::Expand && !(path == Path::Project && k == 17408)) return Native{}.execute(ctx, args, attrs);
+    if (path != Path::Expand && path != Path::Project)
+      return Native{}.execute(ctx, args, attrs);
     const auto *a = static_cast<const BFloat *>(args.a.data());
     const auto *b = static_cast<const BFloat *>(args.b.data());
     auto *y = static_cast<BFloat *>(const_cast<void *>(args.y.data()));
     const auto stream = static_cast<Stream>(ctx.stream);
     const float alpha = attrs.alpha.value_or(1.f);
-    if (path == Path::Project) {
-      const auto addresses = reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b);
+    const auto addresses = reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b);
+    if (path == Path::Project && k != 17408) {
+      // Plans can rebind to offset views. Keep the original generic path
+      // when a packet load would require stronger alignment.
+      if (addresses % alignof(Pack<8>) != 0)
+        return Native{}.execute(ctx, args, attrs);
+      const int blocks = (m + 7) / 8;
+      if (column)
+        ordered_project<true><<<blocks, 64, 0, stream>>>(a, b, y, m, k, alpha);
+      else
+        ordered_project<false><<<blocks, 64, 0, stream>>>(a, b, y, m, k, alpha);
+    } else if (path == Path::Project) {
       if (column && addresses % alignof(Pack<8>) == 0)
         long_project<true, true><<<m, 8, 0, stream>>>(a, b, y, alpha);
       else if (column) long_project<true><<<m, 8, 0, stream>>>(a, b, y, alpha);
       else long_project<false><<<m, 8, 0, stream>>>(a, b, y, alpha);
     } else {
       const dim3 grid(n / 256, (m + 3) / 4);
-      const auto addresses = reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b);
       if (addresses % alignof(Pack<8>) == 0)
         expand<true><<<grid, 256, 0, stream>>>(a, b, y, n, m, alpha);
       else
