@@ -242,10 +242,99 @@ void exercise(Device device, std::size_t n) {
     std::cout << "PASS S=" << n << " offset=" << offset << " scratch=" << scratch << std::endl;
   }
 }
+
+// Exact uniform probabilities with distinct values and upstream gradients
+// per sample. A full cross-batch softmax would cancel both signs.
+void batched(Device device, std::size_t batches, std::size_t length) {
+  const auto n = batches * length, count = n * heads * width;
+  const auto bytes = count * sizeof(Word);
+  Buffer q(bytes), k(bytes), v(bytes), dy(bytes), out(bytes), dq(bytes), dk(bytes), dv(bytes);
+  Buffer lse(n * heads * sizeof(float)), prefix((batches + 1) * sizeof(int));
+  auto tensor = [&](Buffer &buf) { return Tensor(buf.data, {n, heads, width}, DataType::kBFloat16, device); };
+  Tensor cu(prefix.data, {batches + 1}, DataType::kInt32, device);
+  Tensor saved(lse.data, {heads, n}, DataType::kFloat32, device);
+  Forward::Args a{tensor(q), tensor(k), tensor(v), cu, cu, tensor(out)};
+  const std::int64_t s = length;
+  Forward::Attrs fa{s, s};
+  Backward::Attrs ba{s, s};
+  Queue queue;
+  Context ctx(device);
+  ctx.stream = queue.value;
+  const auto &registry = sdk::global_registry();
+  require(!registry.can_prepare<Forward>(ctx, a, fa), "expanded inference domain");
+  a.softmax_lse.emplace(saved);
+  Backward::Args b{a.q, a.k, a.v, cu, cu, a.out, saved, tensor(dy), tensor(dq), tensor(dk), tensor(dv)};
+  require(!registry.can_prepare<Forward>(ctx, a, {s + 1, s + 1}) &&
+          !registry.can_prepare<Backward>(ctx, b, {s + 1, s + 1}), "unequal lengths accepted");
+  Tensor strided(dy.data, {n, heads, width}, DataType::kBFloat16, device,
+                 {std::int64_t(width), std::int64_t(n * width), 1});
+  Backward::Args invalid{a.q, a.k, a.v, cu, cu, a.out, saved, strided, b.dq, b.dk, b.dv};
+  require(!registry.can_prepare<Backward>(ctx, invalid, ba), "unsupported gradient layout");
+  const Policy choice{"cambricon.cnnl.flash_attn_packed_backward.batched"};
+  require(!registry.can_prepare<Forward>(ctx, a, fa) &&
+          !registry.can_prepare<Backward>(ctx, b, ba), "expanded default domain");
+  require(!registry.can_prepare<Backward>(ctx, b, {s + 1, s + 1}, choice) &&
+          !registry.can_prepare<Backward>(ctx, invalid, ba, choice), "invalid batch accepted");
+  auto g = registry.prepare<Backward>(ctx, b, ba, choice);
+  require(g.provider_id() == choice.provider_id && !g.capture_safe(), "batched route missing");
+  Buffer scratch(g.workspace_size_in_bytes());
+  ctx.workspace = scratch.data;
+  ctx.workspace_size_in_bytes = scratch.bytes;
+  std::vector<int> offsets(batches + 1);
+  for (std::size_t i = 0; i <= batches; ++i) offsets[i] = int(i * length);
+  prefix.put(offsets);
+  std::vector<Word> x(count), keys(count), values(count), grad(count), y(count), gx(count), gk(count);
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto sign = (i / length) % 2 ? -1.f : 1.f;
+    const auto alt = i % 2 ? -1.f : 1.f;
+    for (std::size_t h = 0; h < heads; ++h) {
+      const auto p = (i * heads + h) * width;
+      values[p] = y[p] = bf16(sign);
+      grad[p + 1] = bf16(sign);
+      if (length % 2) continue;
+      values[p + 1] = bf16(alt);
+      if (h % 2) {
+        x[p] = bf16(1.f);
+        gk[p] = bf16(sign * alt / std::sqrt(float(width)));
+      } else {
+        keys[p] = bf16(alt);
+        gx[p] = bf16(sign / std::sqrt(float(width)));
+      }
+    }
+  }
+  q.put(x);
+  k.put(keys);
+  v.put(values);
+  dy.put(grad);
+  check(cnrtQueueSync(queue.value));
+  // Supply an independent forward result. Uniform scores give exact
+  // means and a common FP32 log(length) in every saved row.
+  std::vector<float> before(n * heads, std::log(float(length)));
+  out.put(y);
+  lse.put(before);
+  auto missing = ctx;
+  missing.workspace_size_in_bytes--;
+  require(!g.run_if_supported(missing, b, ba), "short workspace accepted");
+  missing = ctx;
+  missing.stream = nullptr;
+  require(!g.run_if_supported(missing, b, ba), "null stream accepted");
+  g.run(ctx, b);
+  check(cnrtQueueSync(queue.value));
+  require(out.get<Word>() == y && dv.get<Word>() == grad, "changed output or dV mismatch");
+  require(dq.get<Word>() == gx && dk.get<Word>() == gk, "batched score gradient mismatch");
+  require(lse.get<float>() == before, "mutated saved LSE");
+  std::cout << "PASS B=" << batches << " S=" << length << " " << g.provider_id()
+            << " scratch=" << scratch.bytes << std::endl;
+}
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
   use_isolated_card();
   Device device(Device::Type::kCambricon, 0);
   for (auto n : {3641, 4095, 4096, 4097}) exercise(device, n);
+  if (argc == 1) return 0;
+  require(argc == 2 && std::string(argv[1]) == "--batched-backward", "expected --batched-backward");
+  batched(device, 2, 4096);
+  batched(device, 2, 2049);
+  batched(device, 4, 1024);
 }

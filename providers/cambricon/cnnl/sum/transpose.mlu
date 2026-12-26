@@ -4,12 +4,13 @@
 
 namespace infini::ops::cambricon {
 namespace {
-// Each task owns 36 complete physical rows. Reconstruct the 32 virtual
+// Each task loads complete physical rows. Reconstruct the 32 virtual
 // lanes of the dense CNNL axis-0 reduction locally, without packing the
 // full matrix or changing the grouping to that of a last-axis reduction.
-__mlu_global__ void transpose_4096(const bfloat16_t *x, bfloat16_t *y) {
+template <int width, bool pitched>
+__mlu_global__ void transpose_4096(const bfloat16_t *x, bfloat16_t *y, int stride) {
   if (__is_mpu()) return;
-  constexpr int width = 36, lanes = 32, count = width * lanes;
+  constexpr int lanes = 32, count = width * lanes;
   constexpr int capacity = 1376 * width;
   __nram__ bfloat16_t raw[2][capacity];
   __nram__ float data[capacity], scratch[capacity / 2], acc[count];
@@ -17,8 +18,9 @@ __mlu_global__ void transpose_4096(const bfloat16_t *x, bfloat16_t *y) {
   auto *packed = reinterpret_cast<bfloat16_t *>(scratch);
   float *left = scratch, *right = scratch + count;
   const int col = taskId * width;
-  x += col * 4096;
-  constexpr int pitch = 4096 * sizeof(bfloat16_t);
+  const int step = pitched ? stride : 4096;
+  x += col * step;
+  const int pitch = step * sizeof(bfloat16_t);
   constexpr int bytes = 1376 * sizeof(bfloat16_t);
   __memcpy_async(raw[0], x, bytes, GDRAM2NRAM, bytes, pitch, width - 1);
 
@@ -65,8 +67,23 @@ __mlu_global__ void transpose_4096(const bfloat16_t *x, bfloat16_t *y) {
 
 void launch_transposed_sum(cnrtQueue_t queue, const void *input, void *output) {
   const cnrtDim3_t grid{32, 1, 1};
-  transpose_4096<<<grid, cnrtFuncTypeBlock, queue>>>(static_cast<const bfloat16_t *>(input),
-                                                    static_cast<bfloat16_t *>(output));
+  transpose_4096<36, false><<<grid, cnrtFuncTypeBlock, queue>>>(
+      static_cast<const bfloat16_t *>(input), static_cast<bfloat16_t *>(output), 4096);
   if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("BANG transposed Sum launch failed");
 }
+
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+void launch_strided_bias(cnrtQueue_t queue, const void *input, void *output, int cols, int pitch) {
+  const cnrtDim3_t grid{32, 1, 1};
+  const auto *x = static_cast<const bfloat16_t *>(input);
+  auto *y = static_cast<bfloat16_t *>(output);
+  if (cols == 1024)
+    transpose_4096<32, true><<<grid, cnrtFuncTypeBlock, queue>>>(x, y, pitch);
+  else if (cols == 1152)
+    transpose_4096<36, true><<<grid, cnrtFuncTypeBlock, queue>>>(x, y, pitch);
+  else
+    throw std::invalid_argument("unsupported BANG bias width");
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("BANG bias Sum launch failed");
+}
+#endif
 } // namespace infini::ops::cambricon

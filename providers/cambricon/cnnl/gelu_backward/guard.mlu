@@ -1,0 +1,58 @@
+#include "guard.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+// CNNL 2.2.14 tanh backward can overflow the cubic at finite inputs
+// (including +/-1e20). For |x| >= 32 both FP32 derivatives are already
+// 0 or 1. Limit only finite magnitudes, preserving signed zeros and NaNs.
+template<class Word, bool promote>
+__mlu_global__ void guard_input(const Word *in, void *out, int count) {
+  if (__is_mpu()) return;
+  constexpr int tile = 8192;
+  constexpr Word sign = sizeof(Word) == 2 ? 0x8000u : 0x80000000u;
+  constexpr Word cap = sizeof(Word) == 2 ? 0x4200u : 0x42000000u;
+  constexpr Word inf = sizeof(Word) == 2 ? 0x7f80u : 0x7f800000u;
+  __nram__ Word x[tile], magnitude[tile], mask[tile], delta[tile];
+  __nram__ float expanded[promote ? tile : 1];
+  for (int start = taskId * tile; start < count; start += taskDim * tile) {
+    const int live = count - start < tile ? count - start : tile;
+    const int n = (live + 63) / 64 * 64;
+    if (live != n)
+      __bang_write_value(reinterpret_cast<int *>(x), int(n * sizeof(Word) / 4), 0);
+    __memcpy(x, in + start, live * sizeof(Word), GDRAM2NRAM);
+    __bang_band_scalar(magnitude, x, Word(sign - 1), n);
+    __bang_gt_scalar(mask, magnitude, cap, n);
+    __bang_lt_scalar(delta, magnitude, inf, n);
+    __bang_band(mask, mask, delta, n);
+    __bang_bxor_scalar(delta, magnitude, cap, n);
+    __bang_mul(delta, delta, mask, n);
+    __bang_bxor(x, x, delta, n);
+    if constexpr (promote) {
+      __bang_bfloat162float(expanded, reinterpret_cast<__bang_bfloat16 *>(x), n);
+      __memcpy(static_cast<float *>(out) + start, expanded, live * sizeof(float), NRAM2GDRAM);
+    } else {
+      __memcpy(static_cast<Word *>(out) + start, x, live * sizeof(Word), NRAM2GDRAM);
+    }
+  }
+}
+} // namespace
+
+void guard_gelu_input(cnrtQueue_t queue, const void *input, void *output,
+                      int count, bool bf16, bool promote) {
+  const cnrtDim3_t grid{4, 8, 1};
+  using Word = unsigned short;
+  if (promote)
+    guard_input<Word, true><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const Word *>(input), output, count);
+  else if (bf16)
+    guard_input<Word, false><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const Word *>(input), output, count);
+  else
+    guard_input<unsigned, false><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const unsigned *>(input), output, count);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("GELU backward input guard launch failed");
+}
+} // namespace infini::ops::cambricon

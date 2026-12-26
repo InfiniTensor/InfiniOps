@@ -1,0 +1,46 @@
+#include "page32.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+// CNNL v9 requires context_lens >= seq_q. An empty row has no valid page
+// IDs, so give it a private one-token view of physical page zero.
+__mlu_global__ void prepare(const int *lengths, const int *pages, int *safe_lengths,
+                            int *safe_pages, int columns) {
+  const int b = taskId;
+  const int n = lengths[b];
+  safe_lengths[b] = n ? n : 1;
+  if (columns == 1) {
+    safe_pages[2 * b] = n ? pages[b] : 0;
+    safe_pages[2 * b + 1] = 0;
+    return;
+  }
+  for (int i = 0; i < columns; ++i) {
+    const int index = b * columns + i;
+    safe_pages[index] = i * 32 < n ? pages[index] : 0;
+  }
+}
+
+__mlu_global__ void clear_empty(const int *lengths, unsigned short *out, int heads) {
+  if (lengths[taskId]) return;
+  __nram__ unsigned short zero[128];
+  __bang_write_value(zero, 128, static_cast<unsigned short>(0));
+  for (int h = 0; h < heads; ++h)
+    __memcpy(out + (taskId * heads + h) * 128, zero, sizeof(zero), NRAM2GDRAM);
+}
+} // namespace
+
+void prepare_decode_pages(cnrtQueue_t stream, const int *lengths, const int *pages,
+                          int *safe_lengths, int *safe_pages, int batch, int columns) {
+  const cnrtDim3_t grid = {static_cast<unsigned>(batch), 1, 1};
+  prepare<<<grid, cnrtFuncTypeBlock, stream>>>(lengths, pages, safe_lengths, safe_pages, columns);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("prepare decode pages");
+}
+
+void clear_empty_decode(cnrtQueue_t stream, const int *lengths, void *out, int batch, int heads) {
+  const cnrtDim3_t grid = {static_cast<unsigned>(batch), 1, 1};
+  clear_empty<<<grid, cnrtFuncTypeBlock, stream>>>(lengths, static_cast<unsigned short *>(out), heads);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("clear empty decode");
+}
+} // namespace infini::ops::cambricon

@@ -27,7 +27,7 @@ struct DestroyFlash {
   }
 };
 
-template<class C> class Packed final : public sdk::Implementation<C> {
+template<class C, bool batched = false> class Packed final : public sdk::Implementation<C> {
   using Args = typename C::Args;
   using Attrs = typename C::Attrs;
   static constexpr bool forward = std::is_same_v<C, Forward>;
@@ -42,14 +42,26 @@ public:
       if (a.block_table || a.alibi_slopes)
         return Support::No("packed CNNL attention excludes paging and bias");
     }
-    // Stay outside the small strided backward domain. A single nonempty
-    // sequence with exact bounds cannot have any fully masked rows.
     const auto n = a.q.size(0);
+    if constexpr (batched) {
+      static_assert(!forward);
+      // Valid device prefixes with total == batch * maximum imply equal
+      // lengths. Require the public [H,T] LSE and [T,H,D] saved output.
+      const auto offsets = a.cu_seqlens_q.size(0);
+      const auto length = v.max_seqlen_q;
+      if (offsets != a.cu_seqlens_k.size(0) || length != v.max_seqlen_k ||
+          !((offsets == 3 && (length == 4096 || length == 2049)) ||
+            (offsets == 5 && length == 1024)) ||
+          n != (offsets - 1) * std::size_t(length) ||
+          scale(a, v) != static_cast<float>(1.0 / std::sqrt(72.0)))
+        return Support::No("requires a qualified equal-length batch and default scale");
+    } else if (a.cu_seqlens_q.size(0) != 2 || n > 4097 ||
+               v.max_seqlen_q != std::int64_t(n) || v.max_seqlen_k != std::int64_t(n)) {
+      return Support::No("requires a single sequence with exact bounds");
+    }
     if (v.causal || v.window_size[0] != -1 || v.window_size[1] != -1 ||
         a.q.dtype() != DataType::kBFloat16 || a.q.size(1) != 16 || a.q.size(2) != 72 ||
-        a.q.shape() != a.k.shape() || a.cu_seqlens_q.size(0) != 2 ||
-        n > 4097 || a.q.numel() <= (1u << 22) ||
-        v.max_seqlen_q != std::int64_t(n) || v.max_seqlen_k != std::int64_t(n) ||
+        a.q.shape() != a.k.shape() || a.q.numel() <= (1u << 22) ||
         (v.softmax_scale && (!(*v.softmax_scale > 0.0 && *v.softmax_scale <= 1.0) ||
                              static_cast<float>(*v.softmax_scale) == 0.f)))
       return Support::No("requires long unmasked packed BF16 self attention with 16 heads of width 72");
@@ -70,9 +82,9 @@ public:
     const std::int64_t n = a.q.size(0), h = a.q.size(1), d = a.q.size(2);
     const std::int64_t shape[] = {n, h, d}, strides[] = {h * d, d, 1};
     const std::int64_t lse_shape[] = {h, n}, lse_strides[] = {n, 1};
-    const std::int64_t two = 2, one = 1;
+    const std::int64_t offsets = batched ? a.cu_seqlens_q.size(0) : 2, one = 1;
     x_ = vendor::create_descriptor<true>(a.q.dtype(), 3, shape, strides);
-    cu_ = vendor::create_descriptor<true>(DataType::kInt32, 1, &two, &one);
+    cu_ = vendor::create_descriptor<true>(DataType::kInt32, 1, &offsets, &one);
     lse_ = vendor::create_descriptor<true>(DataType::kFloat32, 2, lse_shape, lse_strides);
     cnnlFlashAttentionDescriptor_t raw = nullptr;
     check(cnnlCreateFlashAttentionDescriptor(&raw), "cnnlCreateFlashAttentionDescriptor");
@@ -90,7 +102,8 @@ public:
     } else {
       check(cnnlSetFlashAttentionBackwardDescriptor_v2(raw, CNNL_DTYPE_FLOAT,
           CNNL_COMPUTATION_HIGH_PRECISION, CNNL_ATTN_MASK_NONE, CNNL_ATTN_TENSOR_LAYOUT_PACKED,
-          true, false, false, n, n, 0.f, scale(a, v)), "cnnlSetFlashAttentionBackwardDescriptor_v2");
+          true, false, false, v.max_seqlen_q, v.max_seqlen_k, 0.f, scale(a, v)),
+          "cnnlSetFlashAttentionBackwardDescriptor_v2");
       check(cnnlGetFlashAttentionBackwardWorkspaceSize_v3(handle_.get(), raw, x, x, x, cu,
           x, x, x, x, x, nullptr, nullptr, &bytes_), "cnnlGetFlashAttentionBackwardWorkspaceSize_v3");
     }
@@ -160,6 +173,14 @@ struct cambricon_cnnl_flash_attn_packed final {
 void cambricon_cnnl_flash_attn_packed::publish(sdk::Registry &r) {
   extend<Forward>(r, "cambricon.cnnl.flash_attn_packed:");
   extend<Backward>(r, "cambricon.cnnl.flash_attn_packed_backward:");
+#ifdef INFINIOPS_CAMBRICON_BATCHED_PACKED_BACKWARD
+  using Batch = Packed<Backward, true>;
+  r.add_variant<Backward>({"cambricon.cnnl.flash_attn_packed_backward.batched",
+    Backward::hash, Batch::supports,
+    [](const Context &, const Backward::Args &a, const Backward::Attrs &v) {
+      return std::make_unique<Batch>(a, v);
+    }, device});
+#endif
 }
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_flash_attn_packed)
