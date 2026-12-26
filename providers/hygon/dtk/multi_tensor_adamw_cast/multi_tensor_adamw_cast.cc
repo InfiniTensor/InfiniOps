@@ -189,13 +189,15 @@ struct AdamW final : sdk::Implementation<Adam> {
 };
 
 struct hygon_dtk_multi_tensor_adamw_cast {
-  static void publish(sdk::Registry &r) {
-    const auto id = std::string("hygon.dtk.multi_tensor_adamw_cast:") + Adam::hash;
-    r.add<Adam>({id, Adam::hash, AdamW::supports,
-                 [](const Context &, const auto &, const auto &) { return std::make_unique<AdamW>(); },
-                 device});
-    r.set_default<Adam>(device, id);
-  }
+  static void publish(sdk::Registry &r);
 };
+
+void hygon_dtk_multi_tensor_adamw_cast::publish(sdk::Registry &r) {
+  const auto id = std::string("hygon.dtk.multi_tensor_adamw_cast:") + Adam::hash;
+  r.add<Adam>({id, Adam::hash, AdamW::supports,
+               [](const Context &, const auto &, const auto &) { return std::make_unique<AdamW>(); },
+               device});
+  r.set_default<Adam>(device, id);
+}
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_multi_tensor_adamw_cast)
