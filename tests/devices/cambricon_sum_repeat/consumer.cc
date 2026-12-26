@@ -96,6 +96,8 @@ void run(Context ctx, int repeats, std::size_t tokens, bool keep, bool pitched =
 }
 } // namespace
 
+void check_gqa(infini::ops::Context ctx);
+
 int main() try {
   use_isolated_card();
   const Device d(Device::Type::kCambricon, 0);
@@ -103,6 +105,7 @@ int main() try {
   Queue q;
   Context ctx(d);
   ctx.stream = q.value;
+  check_gqa(ctx);
   for (int repeats : {2, 4}) {
     for (std::size_t t : {15, 16, 255, 256, 257, 316, 327, 330, 362, 407, 511, 512, 513}) {
       run(ctx, repeats, t, true);
