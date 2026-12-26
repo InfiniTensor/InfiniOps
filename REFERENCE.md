@@ -17,7 +17,7 @@
 
 | # | 来源 | 用途 |
 |---|---|---|
-| 1 | `Qwen/Qwen3.8-27B`（HuggingFace 官方页） | 子题 3 目标模型（dense 27B）；层数/hidden/model_type **待核**，以官方 config.json 为准 |
+| 1 | `Qwen/Qwen3.8-27B`（HuggingFace 官方页，config.json 已实读） | 子题 3 目标模型；`model_type=qwen3_5`、64 层、hidden 5120、GDN 线性注意力×3+全注意力×1、head_dim 256、MTP 1、视觉塔 hidden 1152/depth 27/heads 16/patch 16 |
 
 ## 3. 验证材料（参赛方自有，非上游代码）
 
@@ -31,5 +31,5 @@
 
 - `silu` kernel **未经 GPU 编译/运行**：SSA、C++ dispatcher 签名、数值对拍、计时均为 `NOTE(verify-on-gpu)` / "待实测"。
 - 融合版 `silu_and_mul` 九齿 kernel 为 P1 计划项，不在本 PR 范围。
-- **P0 风险项**：InfiniLM 无 `qwen3.8` 模型目录，`model_type` 映射待基线期 2 小时定案（见 `docs/competition/track1-1-sub3-qwen38.md` §1）。
+- **P0 已关闭**：`Qwen/Qwen3.8-27B` 的 `model_type=qwen3_5`，InfiniLM 已注册，基线可直接跑（见 `docs/competition/track1-1-sub3-qwen38.md` §1）。
 - 热点排行（SwiGLU > qk_norm > GEMM）为静态推断，未 profile；算力到位后重排定稿。
