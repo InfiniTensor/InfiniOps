@@ -15,6 +15,7 @@ namespace infini::ops::contracts { struct Mul; }
 #endif
 
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <type_traits>
 
@@ -81,6 +82,60 @@ void verify_scalar_add() {
     require(output.get<float>() == y && input.get<float>() == x && half.get<float>() == b,
             "rebound in-place FP32 scalar Add failed");
   }
+}
+#endif
+
+#if defined(TEST_MODERN_ONLY) && defined(CAMBRICON_TEST_HAS_MUL)
+// Generate large contiguous fixtures locally so that the command line stays
+// small. Offset the views by one word and check both guards after every run.
+void verify_text_mul(std::size_t rows) {
+  using Word = std::uint32_t;
+  constexpr std::size_t width = 2560;
+  constexpr Word sign = 0x80000000u;
+  struct Product { Word x, y, result; };
+  // Exact bit patterns include ties at the subnormal boundary, overflow,
+  // negative zero and an ordinary product with a nonzero mantissa.
+  constexpr Product cases[] = {
+      {0, 0x3f800000u, 0}, {1, 0x3f000000u, 0}, {3, 0x3f000000u, 2},
+      {0x007fffffu, 0x40000000u, 0x00fffffeu}, {0x00800000u, 0x3f000000u, 0x00400000u},
+      {0x3fc00000u, 0x40200000u, 0x40700000u}, {0x7f7fffffu, 0x40000000u, 0x7f800000u},
+      {0x7f800000u, 0x3f800000u, 0x7f800000u}};
+  const std::size_t count = rows * width;
+  std::vector<Word> left(count + 2, 0x12345678u), right(count + 2, 0x87654321u);
+  auto expected = left;
+  for (std::size_t i = 1; i <= count; ++i) {
+    const auto &product = cases[(i + i / width) % std::size(cases)];
+    left[i] = product.x ^ (i % 3 ? sign : 0);
+    right[i] = product.y ^ (i % 5 ? sign : 0);
+    expected[i] = product.result ^ ((left[i] ^ right[i]) & sign);
+  }
+  const Device device(Device::Type::kCambricon, 0);
+  Buffer x(left.size() * sizeof(Word)), y(x.bytes), z(x.bytes);
+  x.put(left);
+  y.put(right);
+  z.put(left);
+  const auto view = [&](const Buffer &buffer) {
+    return Tensor(static_cast<Word *>(buffer.data) + 1, {1, rows, width}, DataType::kFloat32, device);
+  };
+  const auto a = view(x), b = view(y), out = view(z);
+  Queue first, second;
+  Context ctx(device);
+  ctx.stream = first.value;
+  auto plan = sdk::global_registry().prepare<Mul>(ctx, {a, b, out}, {});
+  require(plan.provider_id().rfind("pilot.cambricon.mul.0:", 0) == 0, "unexpected Mul provider");
+  Buffer workspace(plan.workspace_size_in_bytes());
+  ctx.workspace = workspace.data;
+  ctx.workspace_size_in_bytes = workspace.bytes;
+  plan.run(ctx, {a, b, out});
+  check(cnrtQueueSync(first.value));
+  require(x.get<Word>() == left && y.get<Word>() == right && z.get<Word>() == expected,
+          "incorrect disjoint text Mul");
+  ctx.stream = second.value;
+  plan.run(ctx, {a, b, b});
+  check(cnrtQueueSync(second.value));
+  expected.front() = right.front();
+  expected.back() = right.back();
+  require(y.get<Word>() == expected && x.get<Word>() == left, "incorrect rebound text Mul");
 }
 #endif
 
@@ -175,6 +230,14 @@ void run(const std::string &mode, DataType dtype, std::istream &fixture) {
   }
 #endif
 #if !defined(TEST_MODERN_ONLY) || defined(CAMBRICON_TEST_HAS_MUL)
+#if defined(TEST_MODERN_ONLY)
+  if (operation == "mul-text" && mode == "modern" && dtype == DataType::kFloat32) {
+    for (auto rows : {316, 324, 327, 330, 360, 362})
+      verify_text_mul(rows);
+    std::cout << "PASS mul-text\n";
+    return;
+  }
+#endif
   if (operation == "mul") {
     verify<Mul, Word>(mode, dtype, fixture);
     return;
