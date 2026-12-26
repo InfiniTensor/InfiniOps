@@ -151,6 +151,8 @@ void check_case(std::size_t width) {
                        {static_cast<std::ptrdiff_t>(width * 2), 1});
   require(!reg.can_prepare<F>(ctx, {strided, a.targets(), a.vec(a.loss), a.vec(a.peak),
                                     a.vec(a.inv)}, {}, forward), "strided input accepted");
+  require(!reg.can_prepare<B>(ctx, {a.matrix(a.x), a.targets(), a.vec(a.peak), a.vec(a.inv),
+                                    a.vec(a.dy), strided}, {}, backward), "strided output accepted");
   f.run(ctx, a.f());
   b.run(ctx, a.b());
   check(cnrtQueueSync(first.value));
@@ -161,11 +163,72 @@ void check_case(std::size_t width) {
   a.verify();
   z.verify();
 }
+
+// Reproduce valid placeholder and upstream scaling used by callers for
+// ignored rows. Invalid targets passed to the raw Op are tested separately.
+void check_masked_mean(bool all_ignored) {
+  Queue queue;
+  Context ctx(mlu);
+  ctx.stream = queue.value;
+  Batch a(3, 3, 1);
+  const int labels[] = {all_ignored ? -100 : 1, -100, all_ignored ? -100 : 2};
+  const int count = all_ignored ? 0 : 2;
+  for (int i = 0; i < 3; ++i) {
+    const bool keep = labels[i] != -100;
+    a.ids[1+i] = keep ? labels[i] : 0;
+    a.grad[1+i] = keep ? 1.f / count : 0.f;
+    a.data[1+3*i] = a.data[2+3*i] = 0.f;
+    a.data[3+3*i] = std::log(2.f);
+  }
+  a.put();
+  const auto &reg = sdk::global_registry();
+  reg.prepare<F>(ctx, a.f(), {}, forward).run(ctx, a.f());
+  reg.prepare<B>(ctx, a.b(), {}, backward).run(ctx, a.b());
+  check(cnrtQueueSync(queue.value));
+  a.verify();
+  const auto losses = a.loss.get<float>(), dx = a.dx.get<float>();
+  float total = 0.f;
+  for (int i = 0; i < 3; ++i) {
+    if (labels[i] != -100) total += losses[1+i];
+    else for (int j = 0; j < 3; ++j)
+      require(dx[1+3*i+j] == 0.f, "ignored row gradient");
+  }
+  const float mean = total / static_cast<float>(count);
+  require(all_ignored ? std::isnan(mean) : std::abs(mean - 1.5f*std::log(2.f)) < 1e-6f,
+          "masked mean");
+}
+
+// A dominant element next to many small but collectively visible tails
+// exercises the reduction independently of the usual random input.
+void check_peaks() {
+  Queue queue;
+  Context ctx(mlu);
+  ctx.stream = queue.value;
+  const auto &reg = sdk::global_registry();
+  constexpr int width = 151936;
+  Batch a(8, width, 1);
+  for (int i = 0; i < 8; ++i) {
+    const int col = i == 7 ? width-1 : i*16384;
+    auto row = a.data.begin()+1+i*width;
+    std::fill_n(row, width, i == 7 ? -1000.f : -15.f-i);
+    row[col] = i == 7 ? 1000.f : 0.f;
+    a.ids[i+1] = i == 7 ? 0 : col;
+    a.grad[i+1] = i % 2 ? -2.f : 2.f;
+  }
+  a.put();
+  reg.prepare<F>(ctx, a.f(), {}, forward).run(ctx, a.f());
+  reg.prepare<B>(ctx, a.b(), {}, backward).run(ctx, a.b());
+  check(cnrtQueueSync(queue.value));
+  a.verify();
+}
 } // namespace
 
 int main() {
   verify_card();
   std::cout << forward.provider_id << ' ' << backward.provider_id << std::endl;
-  for (auto width : {1, 2, 4, 5, 63, 64, 65, 16383, 16384, 16385, 32002, 151936, 248320})
+  for (auto width : {1, 2, 4, 5, 63, 64, 65, 16383, 16384, 16385, 32002, 65535, 65536, 65537, 151936, 248320})
     check_case(width);
+  check_masked_mean(false);
+  check_masked_mean(true);
+  check_peaks();
 }
