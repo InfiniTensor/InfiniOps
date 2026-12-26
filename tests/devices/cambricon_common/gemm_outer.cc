@@ -96,10 +96,13 @@ int main() try {
     check_product(dev, 24, 2048, 73, flag);
     check_product(dev, 8, 4096, 64, flag);
     check_product(dev, 8, 384, 121, flag);  // non-dividing column tiles
+    for (auto k : {115, 131, 143, 146})
+      check_product(dev, 8, 3584, k, flag); // 28 strips, one complete team
+    check_product(dev, 8, 3968, 99, flag);  // 31 strips, one spare task
     check_product(dev, 16, 512, 257, flag); // depth exceeds staged storage
     check_product(dev, 40, 512, 123, flag); // row panel too large
   }
-  std::cout << "ordered BF16 GEMM: 52 bindings passed\n";
+  std::cout << "ordered BF16 GEMM: 72 bindings passed\n";
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';

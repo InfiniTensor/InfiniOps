@@ -162,8 +162,11 @@ void launch_bang_gemm_reduced(BangProduct a, cnrtQueue_t queue) {
     if (a.left.stride[0] == 1 && a.right.stride[1] == 1 &&
         a.rows <= outer_rows && a.depth <= outer_depth && a.depth >= 8 &&
         a.cols >= 2 * outer_lanes && a.cols % outer_lanes == 0 &&
-        a.cols / outer_lanes <= 32 && 32 % (a.cols / outer_lanes) == 0) {
-      const cnrtDim3_t tasks = {32, 1, 1};
+        a.cols / outer_lanes <= 32) {
+      // Each team must own every strip. A partial final team would repeat
+      // rows belonging to team zero when taskDim / tiles rounds down.
+      const unsigned tiles = a.cols / outer_lanes;
+      const cnrtDim3_t tasks = {32u / tiles * tiles, 1, 1};
       ordered_outer<<<tasks, cnrtFuncTypeBlock, queue>>>(a);
       check_bang_launch();
       return;
