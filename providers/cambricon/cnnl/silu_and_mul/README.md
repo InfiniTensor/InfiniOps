@@ -43,7 +43,12 @@ The version checks alone cannot detect a different build of the same version.
 
 From the InfiniOps source root, set `RT` to the Cambricon InfiniRT installation,
 `NEUWARE_HOME` to the matching vendor SDK and `OUT` to a fresh absolute path.
-Use a runtime with compatible glibc, driver and DSO search paths.
+Use matching compiler and loader search paths for the SDK and the driver.
+The tested DSOs require GLIBC_2.38 and GLIBCXX_3.4.32. On hosts with older
+system libraries use the matching vendor runtime at link and load time.
+In that case, set `PRIVATE` to the directory containing the private Linux
+loader and C/C++ libraries and `LIBPATH` to the runtime search path for the
+private libraries, InfiniRT, Neuware and the driver.
 
 ```bash
 export InfiniRT_CAMBRICON_ROOT="$NEUWARE_HOME"
@@ -60,6 +65,12 @@ python3 "$tests/oracle.py" suites/activation/silu_and_mul.json > "$OUT/fixtures"
 flags=(-std=c++17 -O2 -I"$OUT/sdk/include" -I"$RT/include" -I"$NEUWARE_HOME/include"
        -Itests/devices/cambricon_common -L"$OUT/sdk/lib" -L"$RT/lib"
        -L"$NEUWARE_HOME/lib64" -linfiniops -linfinirt -lcnrt -lcnnl -lcnnl_extra -ldl)
+if [[ -n ${PRIVATE:-} ]]; then
+  loader="$PRIVATE/ld-linux-x86-64.so.2"
+  flags+=(-Wl,--no-as-needed "$PRIVATE/libstdc++.so.6" "$PRIVATE/libm.so.6"
+          "$PRIVATE/libc.so.6" "$loader" -Wl,--as-needed
+          -Wl,--no-allow-shlib-undefined,-z,defs,-rpath-link,"$LIBPATH")
+fi
 g++ "$tests/consumer.cc" "${flags[@]}" -o "$OUT/consumer"
 g++ -DSWIGLU_TRACE -Wl,-E "$tests/consumer.cc" "$tests/trace.cc" "${flags[@]}" -o "$OUT/traced"
 ```
@@ -69,6 +80,20 @@ idle, single-card reservation. Restrict visibility before launch. Set
 `INFINIOPS_TEST_CAMBRICON_PCI` and `INFINIOPS_TEST_CAMBRICON_UUID` (32 lower-case
 hex digits without separators) to the reserved device. The tests verify
 logical device 0 against both values. Use the installed SDK in the loader path.
+
+For the private runtime, launch each isolated test as follows.
+
+```bash
+LD_BIND_NOW=1 "$loader" --library-path "$OUT/sdk/lib:$LIBPATH" "$OUT/traced" "$OUT/fixtures"
+LD_BIND_NOW=1 "$loader" --library-path "$OUT/sdk/lib:$LIBPATH" "$OUT/consumer" "$OUT/fixtures"
+```
+
+For a coexistence check use a fresh prefix with
+`-DINFINIOPS_PLATFORM_PACKAGES='cambricon/cnnl/silu_and_mul_staged_v2;cambricon/cnnl/silu_and_mul'`
+and `-DINFINIOPS_PUBLIC_CONTRACTS='activation/silu_and_mul;activation/silu_and_mul_staged'`.
+Add `-DSWIGLU_WITH_STAGED` to the consumer compilation. The test exercises
+a rank-change miss followed by preparation on the new metadata, rejects
+cross-contract IDs, and checks the two BF16 outputs (0x3f50 vs 0x3f4f).
 
 The oracle reads the shared suite and generates 8,196 deterministic pairs per
 dtype, repeated across shapes. It computes SiLU in Python double precision,

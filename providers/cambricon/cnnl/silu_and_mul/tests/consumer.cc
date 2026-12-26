@@ -1,4 +1,7 @@
 #include <infini/ops/contracts/silu_and_mul.h>
+#ifdef SWIGLU_WITH_STAGED
+#include <infini/ops/contracts/silu_and_mul_staged.h>
+#endif
 #include <cnnl_extra.h>
 #include "device.h"
 
@@ -44,6 +47,44 @@ void identify() {
   cnnlExtraGetLibVersion(&a, &b, &c);
   std::cout << " Extra=" << a << '.' << b << '.' << c << std::endl;
 }
+
+#ifdef SWIGLU_WITH_STAGED
+// Verify two independently selected contracts in a mixed SDK. An eligibility
+// miss on a retained plan permits preparing a matching plan before enqueue.
+void coexist() {
+  using Staged = contracts::SiluAndMulStaged;
+  constexpr auto bf = DataType::kBFloat16;
+  const auto &reg = sdk::global_registry();
+  Queue queue;
+  Context ctx(device);
+  ctx.stream = queue.value;
+  std::vector<std::uint16_t> words{0x3f80, 0x3f8e};
+  Buffer x(4), y(2), z(2);
+  x.put(words);
+  Op::Args rank_one{Tensor(x.data, {2}, bf, device), Tensor(y.data, {1}, bf, device)};
+  Op::Args matrix{Tensor(x.data, {1, 2}, bf, device), Tensor(y.data, {1, 1}, bf, device)};
+  Staged::Args split{matrix.input, Tensor(z.data, {1, 1}, bf, device)};
+  auto held = reg.prepare<Op>(ctx, rank_one, {});
+  require(!held.run_if_supported(ctx, matrix, {}), "changed rank submitted");
+  auto packed = reg.prepare<Op>(ctx, matrix, {});
+  auto staged = reg.prepare<Staged>(ctx, split, {});
+  require(packed.provider_id() == selected.provider_id &&
+          staged.provider_id() == "cambricon.cnnl.silu_and_mul_staged.v2", "wrong defaults");
+  require(!reg.can_prepare<Op>(ctx, matrix, {}, {staged.provider_id()}) &&
+          !reg.can_prepare<Staged>(ctx, split, {}, selected), "cross-contract fallback");
+  Buffer workspace(staged.workspace_size_in_bytes());
+  ctx.workspace = workspace.data;
+  ctx.workspace_size_in_bytes = workspace.bytes;
+  submit(packed, ctx, matrix);
+  staged.run(ctx, split);
+  check(cnrtQueueSync(queue.value));
+  const auto a = y.get<std::uint16_t>()[0], b = z.get<std::uint16_t>()[0];
+  std::cout << "reprepared " << packed.provider_id() << "=" << std::hex << a
+            << " " << staged.provider_id() << "=" << b << std::dec << std::endl;
+  require(a == 0x3f50 && b == 0x3f4f, "wrong BF16 rounding contract");
+  require(x.get<std::uint16_t>() == words, "coexistence input changed");
+}
+#endif
 
 template <class Word> struct View {
   std::size_t rank, count;
@@ -114,7 +155,7 @@ void exercise(std::istream &in, const char *name, DataType dt) {
     const std::size_t rows = width == 1 ? 1 : (width == 12288 ? 330 : 6);
     const auto n = width * rows;
     const auto input_bytes = (2 * n + rows + 3) * sizeof(Word);
-    const auto output_bytes = (n + 3) * sizeof(Word);
+    const auto output_bytes = (n + rows + 3) * sizeof(Word);
     Buffer xs[] = {Buffer(input_bytes), Buffer(input_bytes)};
     Buffer ys[] = {Buffer(output_bytes), Buffer(output_bytes)};
     auto view = [&](void *ptr, std::size_t cols) {
@@ -135,9 +176,11 @@ void exercise(std::istream &in, const char *name, DataType dt) {
       Tensor strided(xs[0].data, {rows, 2 * width}, dt, device,
                      {std::ptrdiff_t(2 * width + 1), 1});
       Tensor out(ys[0].data, {rows, width}, dt, device);
+      Tensor padded(ys[0].data, {rows, width}, dt, device, {std::ptrdiff_t(width + 1), 1});
       Tensor overlap(ys[0].data, {rows, width}, dt, device, {1, 1});
       Tensor dense(xs[0].data, {rows, 2 * width}, dt, device);
       require(!reg.can_prepare<Op>(ctx, {strided, out}, {}, selected), "padded input");
+      require(!reg.can_prepare<Op>(ctx, {dense, padded}, {}, selected), "padded output");
       require(!reg.can_prepare<Op>(ctx, {dense, overlap}, {}, selected), "overlapping output");
       require(!plan.run_if_supported(ctx, {dense, out}, {}), "changed rank");
       require(!reg.can_prepare<Op>(ctx, {dense, out}, {}, {"missing.provider"}), "ID fallback");
@@ -149,7 +192,7 @@ void exercise(std::istream &in, const char *name, DataType dt) {
     require(!plan.run_if_supported(ctx, a, {}), "null queue");
     for (int k : {0, 1}) {
       const Word guard = 0x5a5a;
-      std::vector<Word> x(2 * n + rows + 3, guard), y(n + 3, guard);
+      std::vector<Word> x(2 * n + rows + 3, guard), y(n + rows + 3, guard);
       auto index = [&](std::size_t i) { return ((i + 13 * k) % count) * 4; };
       for (std::size_t i = 0; i < n; ++i) {
         auto j = k + i + i / width * width;
@@ -212,11 +255,18 @@ int main(int argc, char **argv) {
   const auto ids = sdk::global_registry().provider_ids<Op>(device.type());
   require(ids.size() == 1 && ids.front() == selected.provider_id, "expected standalone SDK");
   shared(in);
+#ifdef SWIGLU_WITH_STAGED
+  coexist();
+#endif
   exercise<std::uint16_t>(in, "bf16", DataType::kBFloat16);
   exercise<std::uint16_t>(in, "fp16", DataType::kFloat16);
   exercise<std::uint32_t>(in, "fp32", DataType::kFloat32);
 #ifdef SWIGLU_TRACE
-  verify_glu(1 + 3 * 4 * 2); // One nonempty shared positive, then shape/queue pairs.
+  unsigned expected = 1 + 3 * 4 * 2; // Shared positive, then shape/queue pairs.
+#ifdef SWIGLU_WITH_STAGED
+  ++expected;
+#endif
+  verify_glu(expected);
 #endif
   std::cout << "PASS single rounding, guards, queue/address rebinding, rejection" << std::endl;
 }
