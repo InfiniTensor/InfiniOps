@@ -99,103 +99,10 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
     return Support::No("Hygon Sum requires one valid axis and representable contiguous geometry");
   return Support::Yes();
 }
-// Flatten [1, heads, repeats, tokens, width] into planes. Each thread
-// owns one output. Keep reduce_nd's initial +0 and FP32 addition order.
-template <unsigned Repeats>
-__global__ void sum_repeated_heads(const __nv_bfloat16 *input, __nv_bfloat16 *out,
-                                   unsigned plane) {
-  const unsigned column = blockIdx.x * blockDim.x + threadIdx.x;
-  if (column >= plane) return;
-  const unsigned base = blockIdx.y * Repeats * plane + column;
-  float value = 0;
-#pragma unroll
-  for (unsigned j = 0; j < Repeats; ++j)
-    value += read_value(input[base + j * plane]);
-  out[blockIdx.y * plane + column] = cast_value<__nv_bfloat16>(value);
-}
-
-// Called only for qualified keepdim reductions with contiguous output.
-bool try_repeated_heads(const Context &c, const Contract::Args &a, const Contract::Attrs &attrs) {
-  const auto &x = a.input;
-  if (x.dtype() != DataType::kBFloat16 || x.ndim() != 5 || x.size(0) != 1 ||
-      (attrs.dim->front() != 2 && attrs.dim->front() != -3) || !x.IsContiguous())
-    return false;
-  const auto heads = x.size(1), repeats = x.size(2), width = x.size(4);
-  if (!((heads == 4 && repeats == 2 && width == 256) ||
-        (heads == 4 && repeats == 4 && width == 128) ||
-        (heads == 2 && repeats == 4 && width == 256)))
-    return false;
-  // nd_qualified bounds the entire input by INT_MAX.
-  const auto plane = static_cast<unsigned>(x.size(3) * width);
-  if (plane < 32768 || plane > 131072) return false;
-
-  constexpr unsigned threads = 256;
-  const dim3 grid((plane + threads - 1) / threads, static_cast<unsigned>(heads));
-  auto *input = static_cast<const __nv_bfloat16 *>(x.data());
-  auto *output = static_cast<__nv_bfloat16 *>(const_cast<void *>(a.out.data()));
-  auto stream = static_cast<cudaStream_t>(c.stream);
-  if (repeats == 2)
-    sum_repeated_heads<2><<<grid, threads, 0, stream>>>(input, output, plane);
-  else
-    sum_repeated_heads<4><<<grid, threads, 0, stream>>>(input, output, plane);
-  return true;
-}
-
-// Stage contiguous FP32 rows cooperatively. Each result still has exactly
-// one accumulator; parallelism is in the loads, never the reduction tree.
-template <unsigned Rows, unsigned Tile>
-__global__ void sum_ordered_rows(const float *input, float *out, unsigned count, unsigned width) {
-  static_assert(Tile % 64 == 0 && Rows <= 64);
-  __shared__ float tile[Rows][Tile + 1];
-  const unsigned first = blockIdx.x * Rows;
-  const unsigned lane = threadIdx.x;
-  float value = 0;
-  for (unsigned j = 0; j < width; j += Tile) {
-#pragma unroll
-    for (unsigned i = 0; i < Rows * Tile; i += 64) {
-      const unsigned r = (i + lane) / Tile, col = (i + lane) % Tile;
-      if (first + r < count)
-        tile[r][col] = input[(first + r) * width + j + col];
-    }
-    __syncthreads();
-    if (lane < Rows && first + lane < count) {
-#pragma unroll 32
-      for (unsigned k = 0; k < Tile; ++k)
-        value += tile[lane][k];
-    }
-    __syncthreads();
-  }
-  if (lane < Rows && first + lane < count) out[first + lane] = value;
-}
-
-// The contiguous geometry has already been validated. Each launch uses
-// complete tiles, bounded 32-bit offsets and at most 8192 blocks.
-bool try_ordered_rows(const Context &c, const Contract::Args &a, std::size_t count,
-                      std::size_t width, std::size_t inner) {
-  if (inner != 1 || a.input.dtype() != DataType::kFloat32) return false;
-  auto *input = static_cast<const float *>(a.input.data());
-  auto *output = static_cast<float *>(const_cast<void *>(a.out.data()));
-  auto stream = static_cast<cudaStream_t>(c.stream);
-  if (width == 2560 && count >= 256 && count <= 512)
-    sum_ordered_rows<1, 256><<<count, 64, 0, stream>>>(input, output, count, width);
-  else if (width == 256 && count >= 1024 && count <= 4096)
-    sum_ordered_rows<2, 256><<<(count + 1) / 2, 64, 0, stream>>>(input, output, count, width);
-  else if (width == 4096 && count >= 32768 && count <= 65536)
-    sum_ordered_rows<8, 128><<<(count + 7) / 8, 64, 0, stream>>>(input, output, count, width);
-  else
-    return false;
-  return true;
-}
-
 class Plan final:public sdk::Implementation<Contract> {
  public:
   void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &attrs) override {
     if(nd_qualified(a,attrs)){
-      if (try_repeated_heads(c, a, attrs)) {
-        const auto status = cudaGetLastError();
-        if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
-        return;
-      }
       NDInfo m{};m.rank=static_cast<int>(a.input.ndim());m.axis=static_cast<int>(attrs.dim->at(0));if(m.axis<0)m.axis+=m.rank;
       m.axis_size=a.input.size(m.axis);m.count=a.out.numel();
       for(int i=0;i<m.rank;++i){m.sizes[i]=a.out.size(i);m.strides[i]=a.input.stride(i);}
@@ -209,11 +116,6 @@ class Plan final:public sdk::Implementation<Contract> {
     const auto count=a.out.numel();if(!count)return;
     std::size_t reduction=0,inner=0;
     if(!geometry(a,attrs,reduction,inner))throw std::invalid_argument("Hygon Sum invalid geometry");
-    if (try_ordered_rows(c, a, count, reduction, inner)) {
-      const auto status = cudaPeekAtLastError();
-      if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
-      return;
-    }
     const auto blocks=static_cast<unsigned>(std::min<std::size_t>(65535,1+(count-1)/256));
     if(a.input.dtype()==DataType::kFloat32)
       sum_axis<float><<<blocks,256,0,static_cast<cudaStream_t>(c.stream)>>>(
