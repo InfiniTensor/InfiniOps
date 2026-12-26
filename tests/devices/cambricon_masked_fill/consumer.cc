@@ -23,7 +23,7 @@ void check_rows(Context &ctx, std::size_t rows, std::size_t width, bool expand,
   std::vector<Word> input(n + 2 * pad);
   for (std::size_t i = 0; i < input.size(); ++i) input[i] = words[i % 10];
   std::vector<Byte> mask(rows * step + 2 * pad, 0xff);
-  for (std::size_t i = 0; i < rows; ++i) mask[pad + i * step] = i % 3 == 1 || i + 1 == rows;
+  for (std::size_t i = 0; i < rows; ++i) mask[pad + i * step] = (i % 3 == 1 || i + 1 == rows) ? 1 : 0;
   Buffer x(input.size() * sizeof(Word)), y(x.bytes), m(mask.size());
   Tensor src(static_cast<Word *>(x.data) + pad, {rows, width}, fp, ctx.device);
   Tensor dst(static_cast<Word *>(y.data) + pad, {rows, width}, fp, ctx.device);
@@ -44,6 +44,7 @@ void check_rows(Context &ctx, std::size_t rows, std::size_t width, bool expand,
     std::vector<Word> expected(input.size(), 0xdeadbeefu);
     y.put(expected);
     if (alias) expected = input;
+    if (alias && rows > 2) mask[pad + 2 * step] = 0x80;
     m.put(mask);
     plan.run(run, {src, flags, alias ? src : dst});
     check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
@@ -52,11 +53,38 @@ void check_rows(Context &ctx, std::size_t rows, std::size_t width, bool expand,
     require((alias ? x : y).get<Word>() == expected, "output bits or guards differ");
     require(m.get<Byte>() == mask, "mask modified");
     if (!alias) require(x.get<Word>() == input, "disjoint input modified");
-    for (std::size_t i = 0; i < rows; ++i) mask[pad + i * step] ^= 1;
+    for (std::size_t i = 0; i < rows; ++i) mask[pad + i * step] = !mask[pad + i * step];
   }
   std::cout << "PASS rows=" << rows << " width=" << width << " expanded=" << expand
             << " step=" << step << " value=" << value << " alias_first=" << prepare_alias
             << " workspace=" << workspace.bytes << std::endl;
+}
+
+// Tensor shape alone cannot distinguish a packed row mask from one
+// reused across heads. The latter must preserve its zero outer stride.
+void check_heads(Context &ctx, bool shared) {
+  constexpr std::size_t heads = 8, rows = 17, width = 4096;
+  std::vector<Word> input(heads * rows * width, 0xff812345u);
+  std::vector<Byte> mask(shared ? rows : heads * rows);
+  for (std::size_t i = 0; i < mask.size(); ++i) mask[i] = i % 2;
+  Buffer x(input.size() * sizeof(Word)), m(mask.size());
+  x.put(input);
+  m.put(mask);
+  Tensor src(x.data, {1, heads, rows, width}, fp, ctx.device);
+  Tensor flags(m.data, {1, heads, rows, width}, boolean, ctx.device,
+               {0, shared ? 0 : static_cast<std::ptrdiff_t>(rows), 1, 0});
+  Op::Args args{src, flags, src};
+  auto plan = sdk::global_registry().prepare<Op>(ctx, args, {});
+  Buffer workspace(plan.workspace_size_in_bytes());
+  Context run = ctx;
+  run.workspace = workspace.data;
+  run.workspace_size_in_bytes = workspace.bytes;
+  plan.run(run, args);
+  check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+  for (std::size_t i = 0; i < input.size(); ++i)
+    if (mask[(i / width) % mask.size()]) input[i] = 0;
+  require(x.get<Word>() == input && m.get<Byte>() == mask, "head broadcast mismatch");
+  std::cout << "PASS shared=" << shared << " workspace=" << workspace.bytes << std::endl;
 }
 
 void check_aliases(Context &ctx) {
@@ -86,7 +114,9 @@ int main() try {
   Context ctx(Device(Device::Type::kCambricon, 0));
   ctx.stream = queue.value;
   check_aliases(ctx);
-  for (auto rows : {1, 31, 32, 33, 4095, 4096, 4097}) {
+  check_heads(ctx, false);
+  check_heads(ctx, true);
+  for (auto rows : {1, 15, 16, 17, 31, 32, 33, 511, 512, 513, 4095, 4096, 4097}) {
     check_rows(ctx, rows, 4096, false, 1, 0.0, true);
     check_rows(ctx, rows, 4096, true, 1, 0.0, false);
   }
