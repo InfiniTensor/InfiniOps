@@ -16,27 +16,53 @@ using Adam = contracts::MultiTensorAdamwCast;
 using Bits = std::uint16_t;
 constexpr unsigned threads = 256, tile = 4 * threads;
 constexpr unsigned short_limit = 4096;
+constexpr unsigned grouped_limit = 16384;
+static_assert(grouped_limit <= std::numeric_limits<std::uint16_t>::max());
 
-struct Shard {
+struct Buffers {
   const Bits *grad;
   float *master, *m, *v;
   std::int64_t *step;
   Bits *param;
+};
+
+struct Shard : Buffers {
   unsigned n;
   bool packed;
   unsigned char shift;
 };
 
+template<bool Grouped>
 struct Batch {
-  static constexpr unsigned capacity = 32;
+  static constexpr unsigned capacity = Grouped ? 64 : 32;
   Shard shards[capacity];
   unsigned offsets[capacity + 1];
+  __device__ Shard get(unsigned i) const { return shards[i]; }
+};
+
+// Short shards need neither a block lookup table nor a step workspace.
+// Use the freed argument space for more independent counters.
+struct ShortList {
+  static constexpr unsigned capacity = 76;
+  Buffers buffers[capacity];
+  std::uint16_t lengths[capacity];
+  bool packed[capacity];
+
+  void set(unsigned i, Shard s) {
+    buffers[i] = s;
+    lengths[i] = static_cast<std::uint16_t>(s.n);
+    packed[i] = s.packed;
+  }
+
+  __device__ Shard get(unsigned i) const {
+    return {buffers[i], lengths[i], packed[i], 0};
+  }
 };
 
 struct Coefficients {
   double lr, decay, beta1, beta2, eps;
   float a, b;
-  bool wide;
+  bool wide, precise_first;
 };
 
 struct Bias {
@@ -44,7 +70,8 @@ struct Bias {
   double correction;
 };
 
-static_assert(sizeof(Batch) + sizeof(Coefficients) + sizeof(Bias *) + 16 < 4096);
+static_assert(sizeof(Batch<true>) + sizeof(Coefficients) + sizeof(Bias *) + 16 < 4096);
+static_assert(sizeof(ShortList) + sizeof(Coefficients) < 4096);
 static_assert(sizeof(Bias) == 16);
 
 // Match the non-capturable optimizer's scalar calculations. Only the
@@ -66,7 +93,9 @@ __device__ Bits narrow(float x) {
 __device__ void update(float g, float &w, float &m, float &v, Coefficients c, Bias h) {
   const float decayed = __fmul_rn(float(c.decay), w);
   const float delta = g - m;
-  float first = c.a < .5f ? fmaf(c.a, delta, m) : fmaf(-delta, 1.f - c.a, g);
+  // Subtracting the rounded interpolation weight from one can discard
+  // most or all of a small beta1. Round the original coefficient once.
+  float first = c.a < .5f ? fmaf(c.a, delta, m) : fmaf(-delta, float(c.beta1), g);
   const float scaled = __fmul_rn(float(c.beta2), v);
   float second = c.b == 1.f ? fmaf(g, g, scaled) : fmaf(c.b, g * g, scaled);
   const float divisor = sqrtf(second) / h.scale + float(c.eps);
@@ -75,13 +104,13 @@ __device__ void update(float g, float &w, float &m, float &v, Coefficients c, Bi
   // Recover exceptional intermediates before narrowing. A scaled square
   // can fit even if g*g overflows. A subnormal moment may still produce
   // a normal update, or cancel a large decayed weight.
-  if (c.wide || !isfinite(delta) || !isfinite(second) || !isfinite(value) ||
+  if (c.wide || c.precise_first || !isfinite(delta) || !isfinite(second) || !isfinite(value) ||
       (second < 0x1p-126f && (g != 0 || (v != 0 && c.beta2 != 0))) ||
       (fabsf(first) < 0x1p-126f && (g != 0 || (m != 0 && c.beta1 != 0)))) {
     const double x = c.beta1 * m + (1. - c.beta1) * g;
     const double y = c.beta2 * v + (1. - c.beta2) * g * g;
     // An exceptional master must not change the rounding of finite moments.
-    const bool recover_m = c.wide || !isfinite(delta) || fabsf(first) < 0x1p-126f;
+    const bool recover_m = c.wide || c.precise_first || !isfinite(delta) || fabsf(first) < 0x1p-126f;
     const bool recover_v = c.wide || !isfinite(second) || second < 0x1p-126f;
     if (recover_m) first = float(x);
     if (recover_v) second = float(y);
@@ -133,21 +162,33 @@ __device__ void process(Shard s, unsigned start, Coefficients c, Bias h) {
 }
 
 // One block per short shard can publish the new step internally.
-__global__ void update_short(Batch batch, Coefficients c) {
-  const auto s = batch.shards[blockIdx.x];
+template<bool Grouped, class List>
+__global__ void update_short(List batch, Coefficients c) {
+  const auto s = batch.get(blockIdx.x);
   __shared__ Bias h;
   if (!threadIdx.x) h = bias(c, ++*s.step);
   __syncthreads();
-  process<false>(s, threadIdx.x, c, h);
+  if constexpr (Grouped) {
+    const bool packed = s.packed && s.n % 4 == 0;
+    for (unsigned i = 0; i < s.n; i += blockDim.x * 4) {
+      if (packed)
+        process<true>(s, i + threadIdx.x * 4, c, h);
+      else
+        process<false>(s, i + threadIdx.x, c, h);
+    }
+  } else {
+    process<false>(s, threadIdx.x, c, h);
+  }
 }
 
-__global__ void advance_steps(Batch batch, unsigned count, Coefficients c, Bias *table) {
+template<bool Grouped>
+__global__ void advance_steps(Batch<Grouped> batch, unsigned count, Coefficients c, Bias *table) {
   if (threadIdx.x < count)
     table[threadIdx.x] = bias(c, ++*batch.shards[threadIdx.x].step);
 }
 
-template<bool Shifted>
-__global__ void update_tiles(Batch batch, unsigned count, Coefficients c, const Bias *table) {
+template<bool Shifted, bool Grouped>
+__global__ void update_tiles(Batch<Grouped> batch, unsigned count, Coefficients c, const Bias *table) {
   unsigned lo = 0, hi = count;
   while (lo + 1 < hi) {
     const unsigned mid = (lo + hi) / 2;
@@ -184,17 +225,41 @@ T *out(const Tensor &t) {
   return static_cast<T *>(const_cast<void *>(t.data()));
 }
 
+template<bool Grouped>
 class Plan final : public sdk::Implementation<Adam> {
   const metax::ContextIdentity owner_ = metax::current_context();
   const std::size_t bytes_;
+  using Group = Batch<Grouped>;
+
+  static unsigned block_size(unsigned longest) {
+    return longest <= 256 ? 64 : longest <= 1024 ? 256 : 1024;
+  }
+
+  // Amortize repeated passes in one block per shard only when the
+  // original schedule would split the group into multiple launches.
+  static unsigned short_capacity(std::size_t count) {
+    return Grouped && count > Batch<false>::capacity ? grouped_limit : short_limit;
+  }
 
   // Only batches with a multi-block shard need a correction table. The same
   // workspace can be reused by consecutive batches on the submission stream.
   static std::size_t scratch(const Args &a) {
+    const auto limit = short_capacity(a.grad.size());
     for (const auto &g : a.grad)
-      if (g.numel() > short_limit)
-        return std::min<std::size_t>(a.grad.size(), Batch::capacity) * sizeof(Bias);
+      if (g.numel() > limit)
+        return std::min<std::size_t>(a.grad.size(), Group::capacity) * sizeof(Bias);
     return 0;
+  }
+
+  static Shard bind(const Args &a, std::size_t j) {
+    const unsigned n = static_cast<unsigned>(a.grad[j].numel());
+    Shard s{{static_cast<const Bits *>(a.grad[j].data()), out<float>(a.master[j]),
+             out<float>(a.m[j]), out<float>(a.v[j]), out<std::int64_t>(a.step[j]),
+             out<Bits>(a.param[j])}, n, false, 0};
+    auto addr = [](const void *p) { return reinterpret_cast<std::uintptr_t>(p); };
+    s.packed = !((addr(s.grad) | addr(s.param)) & 7) &&
+               !((addr(s.m) | addr(s.v) | addr(s.master)) & 15);
+    return s;
   }
 
  public:
@@ -235,24 +300,40 @@ class Plan final : public sdk::Implementation<Adam> {
                          float(1. - v.beta1), float(1. - v.beta2),
                          (v.beta1 > 0 && v.beta1 < 0x1p-126) ||
                          (v.beta2 > 0 && v.beta2 < 0x1p-126) ||
-                         (v.lr > 0 && v.lr < 0x1p-126) || v.eps < 0x1p-126};
+                         (v.lr > 0 && v.lr < 0x1p-126) || v.eps < 0x1p-126,
+                         // Near unity the rounded rate can lose the entire
+                         // first-step correction. Keep it through division.
+                         v.beta1 > 0 && v.beta1 < std::numeric_limits<float>::epsilon()};
     check_launch();
+    if constexpr (Grouped) {
+      if (!bytes_ && a.grad.size() > Batch<false>::capacity) {
+        for (std::size_t j = 0; j < a.grad.size();) {
+          ShortList list{};
+          unsigned count = 0, longest = 0;
+          for (; count < ShortList::capacity && j < a.grad.size(); ++j, ++count) {
+            const auto s = bind(a, j);
+            list.set(count, s);
+            longest = std::max(longest, s.n);
+          }
+          const unsigned block = block_size(longest);
+          update_short<true><<<count, block, 0, stream>>>(list, c);
+          check_launch();
+        }
+        return;
+      }
+    }
     for (std::size_t j = 0; j < a.grad.size();) {
-      Batch batch{};
+      Group batch{};
       unsigned count = 0, longest = 0;
       bool shifted = false;
-      for (; j < a.grad.size() && count < Batch::capacity; ++count, ++j) {
-        const unsigned n = static_cast<unsigned>(a.grad[j].numel());
+      for (; j < a.grad.size() && count < Group::capacity; ++count, ++j) {
         auto &s = batch.shards[count];
-        s = {static_cast<const Bits *>(a.grad[j].data()), out<float>(a.master[j]),
-             out<float>(a.m[j]), out<float>(a.v[j]), out<std::int64_t>(a.step[j]),
-             out<Bits>(a.param[j]), n, false, 0};
-        auto addr = [](const void *p) { return reinterpret_cast<std::uintptr_t>(p); };
-        s.packed = !((addr(s.grad) | addr(s.param)) & 7) &&
-                   !((addr(s.m) | addr(s.v) | addr(s.master)) & 15);
+        s = bind(a, j);
+        const unsigned n = s.n;
         // Only peel when enough full tiles amortize the extra boundary
         // block. Mixed element sizes must agree in elements, not bytes.
         if (!s.packed && n >= 32768) {
+          auto addr = [](const void *p) { return reinterpret_cast<std::uintptr_t>(p); };
           const auto residue = addr(s.master) / sizeof(float) % 4;
           if (addr(s.m) / sizeof(float) % 4 == residue &&
               addr(s.v) / sizeof(float) % 4 == residue &&
@@ -266,19 +347,19 @@ class Plan final : public sdk::Implementation<Adam> {
         longest = std::max(longest, n);
         batch.offsets[count + 1] = batch.offsets[count] + (n + s.shift + tile - 1) / tile;
       }
-      if (longest <= short_limit) {
-        const unsigned block = longest <= 256 ? 64 : longest <= 1024 ? 256 : 1024;
-        update_short<<<count, block, 0, stream>>>(batch, c);
+      if (longest <= short_capacity(count)) {
+        const unsigned block = block_size(longest);
+        update_short<Grouped><<<count, block, 0, stream>>>(batch, c);
       } else {
         // Stream ordering publishes each independent step to every tile.
         // Failures after submission must propagate without fallback or retry.
         auto *table = static_cast<Bias *>(ctx.workspace);
-        advance_steps<<<1, 64, 0, stream>>>(batch, count, c, table);
+        advance_steps<Grouped><<<1, 64, 0, stream>>>(batch, count, c, table);
         check_launch();
         if (shifted)
-          update_tiles<true><<<batch.offsets[count], threads, 0, stream>>>(batch, count, c, table);
+          update_tiles<true, Grouped><<<batch.offsets[count], threads, 0, stream>>>(batch, count, c, table);
         else
-          update_tiles<false><<<batch.offsets[count], threads, 0, stream>>>(batch, count, c, table);
+          update_tiles<false, Grouped><<<batch.offsets[count], threads, 0, stream>>>(batch, count, c, table);
       }
       check_launch();
     }
@@ -292,11 +373,18 @@ struct metax_maca_multi_tensor_adamw_cast {
 void metax_maca_multi_tensor_adamw_cast::publish(sdk::Registry &registry) {
   constexpr auto device = Device::Type::kMetax;
   const auto id = std::string("metax.maca.multi_tensor_adamw_cast:") + Adam::hash;
-  registry.add<Adam>({id, Adam::hash, Plan::accepts,
+  registry.add<Adam>({id, Adam::hash, Plan<false>::accepts,
                       [](const Context &, const Adam::Args &a, const Adam::Attrs &) {
-                        return std::make_unique<Plan>(a);
+                        return std::make_unique<Plan<false>>(a);
                       }, device});
-  registry.set_default<Adam>(device, id);
+  // Only the original implementation participates in default inference.
+  // A deployment may opt into larger batches using the device policy.
+  // Both paths share update(), including recovery before narrowing.
+  const auto grouped = std::string("metax.maca.multi_tensor_adamw_cast.grouped:") + Adam::hash;
+  registry.add_variant<Adam>({grouped, Adam::hash, Plan<true>::accepts,
+                              [](const Context &, const Adam::Args &a, const Adam::Attrs &) {
+                                return std::make_unique<Plan<true>>(a);
+                              }, device});
 }
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_multi_tensor_adamw_cast)
