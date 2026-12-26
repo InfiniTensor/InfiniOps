@@ -2,17 +2,30 @@
 
 Optional next variant for `infini.gelu@1:Tensor.out`. This package links the
 locally installed Cambricon Neuware CNNL 2.2.14 C API on MLU590-M9D. It needs
-no BANG sources or external framework. The package checks the header hash and
-the common resolver checks the InfiniRT CNRT identity. The runtime checks the
-device and CNNL version. Qualified SHA-256 values from the installed SDK
+no BANG sources or external framework. The common resolver checks the InfiniRT
+CNRT identity. Configuration checks both the header and the resolved CNNL
+library. The SDK's post-link verifier checks the SONAME dependency, link map
+and SHA-256 for `cnnlActivationForward`, `cnnlCastDataType` and `cnnlSetQueue`.
+The same checks apply to final targets built with `infiniops_attach_provider`.
+Qualified SHA-256 values from the installed SDK
 
 - `include/cnnl.h` — `b5113158e8cea0fc455b12c70d6ab5426536d41b8983fa7074f0583d4913eb20`
 - `lib64/libcnnl.so.2` — `cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b`
+
+The product keeps the relocatable `libcnnl.so.2` dependency. Deploy the same
+qualified DSO on the loader path. The link check applies to the build inputs.
+At execution the provider checks the device and CNNL version. A deployment
+that changes the loader search path must also verify the resolved file hash.
 
 CNNL's `cnnlSetActivationDescAttr` selects GELU and high precision.
 `CNNL_ACTIVATION_APPROXIMATE` is the plan's `tanh_approximation` value.
 False selects erf. Only true selects tanh. For BF16 erf the plan calls
 `cnnlCastDataType`, FP32 `cnnlActivationForward` and `cnnlCastDataType`.
+CNNL 2.2.14 requires matching GELU input and output types in both
+activation forward APIs. Direct BF16 erf with either API differs from the
+promoted path for 8 of 65536 encodings on MLU590-M9D. For example, at
+-3.140625 the direct result is -0.0026397705078125 and the promoted result
+is -0.002655029296875. Keep both conversions for this mode.
 Supply two disjoint FP32 arrays in caller workspace, each rounded up to 256
 bytes, base aligned to 256 bytes. For BF16 tanh the qualified direct call
 matches FP32 CNNL rounded to BF16 over all BF16 encodings (NaNs compared by
@@ -79,3 +92,31 @@ test executable intercepts its own forward call, inspects the bound CNNL
 descriptor and queue and submits once to the real DSO. Compare each printed
 first and second queue with the following vendor call. Keep tracing off for
 timings. The package itself contains no tracing or symbol interposition.
+
+## Negative link tests
+
+Run `bash test/reject_link.sh` from this package with `RT_ROOT` and
+`NEUWARE_HOME` set. The test builds a tiny inert library with the vendor SONAME
+and checks rejection at configure time and when the linker finds it first.
+It checks that a failed link leaves no product ELF. The isolated temporary
+build tree is printed for inspection. No device is needed.
+
+## Installed and target-local regression
+
+With the standalone SDK installed, configure the test with
+`-DATTACH_CNNL_GELU=ON -DTRACE_CNNL_GELU=ON`. This builds the same package
+into the consumer via `infiniops_attach_provider` and verifies its link map
+independently. A separate diagnostic module forwards vendor calls and reads
+their queues. The executable and the SDK both link the actual CNNL library.
+
+With one approved idle MLU selected as above, run on the deployment host
+
+```sh
+LD_PRELOAD="$PWD/build-test/libgelu_trace.so" build-test/check_gelu --embedded >embedded.log
+python3 test/check_trace.py embedded.log
+```
+
+The test compares the target-local registry with the installed SDK on two
+queues for each mode and shape. The log check requires the expected submission
+order, success status, queue, hit count and SHA-256 of the actual vendor file.
+Keep the diagnostic module out of normal application launches.
