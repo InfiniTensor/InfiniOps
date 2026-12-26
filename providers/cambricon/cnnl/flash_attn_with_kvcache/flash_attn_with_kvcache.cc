@@ -50,8 +50,8 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   bool page_supported = a.k_cache.size(1) == 16;
 #ifdef INFINIOPS_CAMBRICON_KV_PAGE32
   if (a.k_cache.size(1) == 32 && a.q.dtype() == DataType::kBFloat16 &&
-      a.q.size(0) <= 8 && a.q.size(2) <= 128 && a.block_table->size(1) >= 2 &&
-      a.block_table->size(1) <= 128 && a.k_cache.numel() <= INT32_MAX) {
+      a.q.size(0) <= 8 && a.q.size(2) <= 128 && a.block_table->size(1) <= 128 &&
+      a.k_cache.numel() <= INT32_MAX) {
     int current = -1;
     page_supported = cnrtGetDevice(&current) == cnrtSuccess && current == int(ctx.device.index());
   }
@@ -75,13 +75,23 @@ public:
         v_(cache_descriptor(a.v_cache)), out_(descriptor(a.out)), lengths_(descriptor(*a.cache_seqlens)),
         table_(descriptor(*a.block_table)), maxk_(int(attrs.logical_kv_upper_bound)),
         scale_(float(attrs.softmax_scale.value_or(1.0 / std::sqrt(double(a.q.size(3)))))) {
+#ifdef INFINIOPS_CAMBRICON_KV_PAGE32
+    if (a.k_cache.size(1) == 32 && a.block_table->size(1) == 1) {
+      // CNNL interprets a single column as linear KV storage. Eager
+      // decoding can start on any physical page, even for short prompts.
+      const std::int64_t dims[] = {std::int64_t(a.q.size(0)), 2}, strides[] = {2, 1};
+      table_ = cnnl::create_descriptor<true>(DataType::kInt32, 2, dims, strides);
+    }
+#endif
     check(cnnlGetSingleQueryCachedKVAttnWorkspaceSize_v4(handle_.get(), nullptr, out_.get(),
           q_.get(), k_.get(), v_.get(), table_.get(), maxk_, &bytes_),
           "cnnlGetSingleQueryCachedKVAttnWorkspaceSize_v4");
 #ifdef INFINIOPS_CAMBRICON_KV_PAGE32
     if (a.k_cache.size(1) == 32) {
       // The original CNNL workspace starts on a 256-byte boundary.
-      prefix_ = 256 + ((a.block_table->numel() * sizeof(int) + 255) / 256) * 256;
+      const auto columns = a.block_table->size(1);
+      const auto entries = a.q.size(0) * (columns == 1 ? 2 : columns);
+      prefix_ = 256 + ((entries * sizeof(int) + 255) / 256) * 256;
       if (bytes_ > std::numeric_limits<std::size_t>::max() - prefix_)
         throw std::overflow_error("paged decode workspace overflow");
     }
