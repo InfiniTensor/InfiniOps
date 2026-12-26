@@ -37,16 +37,17 @@ __mlu_global__ void normalize(Rows a) {
 
     __bang_bfloat162float(x, data, lanes);
     __bang_mul(square, x, x, lanes);
+    // Match the pinned kernel's (x * weight) * scale. Scaling first can
+    // change BF16 ties and produce zero instead of NaN on FP32 overflow.
+    if constexpr (Batch == 1)
+      __bang_mul(x, x, weight, width);
+    else
+      __bang_cycle_mul(x, x, weight, lanes, width);
     for (int j = 0; j < count; ++j) {
       const float sum = __bang_sum(square + j * width, width);
       const float scale = 1.f / sqrtf(sum / float(width) + a.eps);
       __bang_mul_scalar(x + j * width, x + j * width, scale, width);
     }
-    // Plain RmsNorm rounds only once, after multiplication by the weight.
-    if constexpr (Batch == 1)
-      __bang_mul(x, x, weight, width);
-    else
-      __bang_cycle_mul(x, x, weight, lanes, width);
     __bang_float2bfloat16_rn(data, x, lanes);
     if constexpr (Batch > 1) __sync_io();
     __memcpy(a.out + row * width, data, lanes * sizeof(BF), NRAM2GDRAM);

@@ -75,7 +75,7 @@ void exercise(Context ctx, cnrtQueue_t other, std::size_t rows, float eps) {
   const auto &reg = sdk::global_registry();
   auto plan = reg.prepare_for<Op>(ctx, args(0), {eps}, sdk::Use::Cached);
   require(plan.provider_id() == pilot && !plan.workspace_size_in_bytes(), "wrong cached plan");
-  for (std::size_t off : {0, 1, 2}) {
+  for (std::size_t off : {0, 1, 2, 3}) {
     const bool inplace = off == 1;
     if (off) ctx.stream = other;
     for (std::size_t j = 0; j < width; ++j)
@@ -94,6 +94,16 @@ void exercise(Context ctx, cnrtQueue_t other, std::size_t rows, float eps) {
       if (i == 3 * width) v = std::numeric_limits<float>::infinity();
       if (i == 4 * width) v = std::numeric_limits<float>::quiet_NaN();
       x[off + i] = narrow(v);
+    }
+    if (off == 3) {
+      // Row 0 has exact sum of squares 5623.25. Column 1 lands on a
+      // BF16 midpoint only when the FP32 weight product comes first.
+      for (std::size_t j = 0; j < width; ++j)
+        x[off + j] = narrow(j < 244 ? 1.75f : 1.f);
+      w[off + 1] = narrow(0.81640625f);
+      // Row 2, column 0 has finite x = w = 2^100. Both x*x and x*w
+      // overflow, so scaling the weight product by zero must yield NaN.
+      w[off] = narrow(0x1p100f);
     }
     input.put(x);
     weight.put(w);
@@ -114,6 +124,12 @@ void exercise(Context ctx, cnrtQueue_t other, std::size_t rows, float eps) {
     require(weight.get<Word>() == w && (inplace ? output.get<Word>() == y : input.get<Word>() == x),
             "read-only storage changed");
     const auto result = (inplace ? input : output).get<Word>();
+    if (off == 3) {
+      if (rows > 2)
+        require(std::isnan(widen(result[off + 2 * width])), "weight overflow lost NaN");
+      if (eps == 1.e-6f)
+        require(result[off + 1] == 0x3fae, "weight product changed BF16 tie");
+    }
     const auto &before = inplace ? x : y;
     for (std::size_t i = 0; i < 4; ++i) {
       const auto k = i < off ? i : count + i;
@@ -128,7 +144,7 @@ void exercise(Context ctx, cnrtQueue_t other, std::size_t rows, float eps) {
       }
       const float scale = 1.f / std::sqrt(sum / float(width) + eps);
       for (std::size_t j = 0; j < width; ++j) {
-        const float ref = widen(x[start + j]) * scale * widen(w[off + j]);
+        const float ref = (widen(x[start + j]) * widen(w[off + j])) * scale;
         const auto got = result[start + j];
         require(std::isnan(ref) ? std::isnan(widen(got)) : got == narrow(ref),
                 "plain BF16 mismatch");
