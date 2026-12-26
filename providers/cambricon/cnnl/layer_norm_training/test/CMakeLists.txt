@@ -2,12 +2,15 @@ cmake_minimum_required(VERSION 3.18)
 project(CnnlLayerNormTest LANGUAGES CXX)
 find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
 add_executable(check_ln check_ln.cc)
-target_compile_features(check_ln PRIVATE cxx_std_17)
-target_include_directories(check_ln PRIVATE "$ENV{NEUWARE_HOME}/include"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../tests/devices/cambricon_common")
-target_link_libraries(check_ln PRIVATE InfiniOps::infiniops
-  InfiniRT::BackendRuntime "$ENV{NEUWARE_HOME}/lib64/libcnnl.so" ${CMAKE_DL_LIBS})
-target_compile_options(check_ln PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+add_executable(check_affine affine.cc)
+foreach(_test check_ln check_affine)
+  target_compile_features(${_test} PRIVATE cxx_std_17)
+  target_include_directories(${_test} PRIVATE "$ENV{NEUWARE_HOME}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../tests/devices/cambricon_common")
+  target_link_libraries(${_test} PRIVATE InfiniOps::infiniops
+    InfiniRT::BackendRuntime "$ENV{NEUWARE_HOME}/lib64/libcnnl.so" ${CMAKE_DL_LIBS})
+  target_compile_options(${_test} PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+endforeach()
 option(TRACE_CNNL_LN "Verify CNNL calls and stream/statistics handoff in the test executable" OFF)
 if(TRACE_CNNL_LN)
   target_sources(check_ln PRIVATE trace.cc)

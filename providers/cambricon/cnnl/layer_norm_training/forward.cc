@@ -99,8 +99,8 @@ void cambricon_cnnl_layer_norm_training::publish(sdk::Registry &registry) {
          const LN::Attrs &attrs, sdk::Use, std::optional<bool> capture)
           -> std::optional<sdk::Plan<LN>> {
         const auto width = a.input.size(-1);
-        if (capture.value_or(false) || !a.weight || !a.bias || a.mean.numel() < 128 ||
-            (width != 1024 && width != 1152) || !supports(ctx, a, attrs))
+        if (capture.value_or(false) || !a.weight || !a.bias ||
+            (width != 1024 && width != 1152 && width != 4096) || !supports(ctx, a, attrs))
           return std::nullopt;
         return reg.prepare_fixed<LN>(ctx, a, attrs, Policy{id});
       });
