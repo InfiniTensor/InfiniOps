@@ -16,3 +16,6 @@ add_custom_command(OUTPUT "${_cases}"
 add_executable(nvidia_gemm main.cc "${_cases}")
 target_include_directories(nvidia_gemm PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(nvidia_gemm PRIVATE InfiniOps::infiniops CUDA::cudart)
+
+add_executable(nvidia_gemm_bf16_projection bf16_projection.cc)
+target_link_libraries(nvidia_gemm_bf16_projection PRIVATE InfiniOps::infiniops CUDA::cudart)
