@@ -6,6 +6,7 @@
 #include "../common/status.h"
 #include <aclnnop/aclnn_incre_flash_attention_v4.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -48,7 +49,8 @@ Desc bsh(const Tensor &t, int64_t batch, int64_t seq, std::size_t offset = 0) {
   const int64_t width = t.size(2) * t.size(3);
   const int64_t shape[] = {batch, seq, width}, stride[] = {seq * width, width, 1};
   auto *data = static_cast<char *>(const_cast<void *>(t.data())) + offset;
-  Desc d(aclCreateTensor(shape, 3, ACL_BF16, stride, 0, ACL_FORMAT_ND, shape, 3, data),
+  const auto type = t.dtype() == DataType::kFloat16 ? ACL_FLOAT16 : ACL_BF16;
+  Desc d(aclCreateTensor(shape, 3, type, stride, 0, ACL_FORMAT_ND, shape, 3, data),
          aclDestroyTensor);
   if (!d) throw std::runtime_error("KV BSH descriptor creation failed");
   return d;
@@ -90,30 +92,44 @@ public:
   static Support supports(const Context &c, const Args &a, const Attrs &at) {
     guard.check();
     const auto h = a.q.size(2), kv = a.k_cache.size(2), page = a.k_cache.size(1);
-    const bool grouped = (h == 16 || h == 32 || h == 40) && kv == 8 && page == 256;
-    const bool small = h == 2 && kv == 1 && page == 16;
-    if (a.q.dtype() != DataType::kBFloat16 || a.q.size(0) != 1 || a.q.size(1) != 1 ||
-        a.q.size(3) != 128 || (!grouped && !small) ||
-        !eligible(c, a.q) || !eligible(c, a.k_cache) || !eligible(c, a.v_cache) ||
+    const auto d = a.q.size(3);
+    if (!eligible(c, a.q) || !eligible(c, a.k_cache) || !eligible(c, a.v_cache) ||
         !eligible(c, a.out) || !eager(c))
-      return Support::No("ACLNN KV needs qualified B=1 BF16 D128 rows, dense storage and local eager stream");
-    const double scale = at.softmax_scale.value_or(1. / std::sqrt(128.));
+      return Support::No("ACLNN KV needs dense storage and a local eager stream");
+    const double scale = at.softmax_scale.value_or(1. / std::sqrt(double(d)));
     if (!std::isfinite(float(scale)) || float(scale) <= 0)
       return Support::No("ACLNN KV requires a positive finite scale");
-    if constexpr (host) {
-      // A wider table may have unused columns. Only host controls may
-      // be inspected here, and a later crossing must fail pre-submission.
-      if (a.block_table.size(1) != 1 && (!a.cache_seqlens.data() ||
-          *static_cast<const int32_t *>(a.cache_seqlens.data()) > int64_t(page)))
-        return Support::No("ACLNN host KV needs a single logical page");
-    } else {
-      if (!a.cache_seqlens || !a.block_table || a.k || a.v || a.rotary_cos || a.rotary_sin ||
-          a.cache_batch_idx || a.cache_leftpad || a.alibi_slopes || a.softmax_lse ||
-          at.window_size[0] != -1 || at.window_size[1] != -1 || at.softcap != 0 || at.num_splits ||
-          !eligible(c, *a.cache_seqlens) || !eligible(c, *a.block_table) ||
-          a.block_table->size(1) > (small ? 1u : 2u))
-        return Support::No("ACLNN KV requires read-only full-window paged decode and dense indices");
+    if constexpr (!host) {
+      if (a.k || a.v || a.rotary_cos || a.rotary_sin || a.cache_batch_idx || a.cache_leftpad ||
+          a.alibi_slopes || a.softmax_lse || at.softcap != 0 || at.num_splits ||
+          (a.cache_seqlens && !eligible(c, *a.cache_seqlens)))
+        return Support::No("ACLNN KV requires read-only caches and dense lengths");
+      if (!a.block_table) {
+        if ((a.q.dtype() != DataType::kFloat16 && a.q.dtype() != DataType::kBFloat16) ||
+            a.q.size(0) > 8 || a.q.size(0) != a.k_cache.size(0) || a.q.size(1) > 8 ||
+            h > 40 || kv > 8 || page > 256 || (d != 32 && d != 64 && d != 128))
+          return Support::No("ACLNN KV dense mode needs short FP16 or BF16 rows");
+        return Support::Yes();
+      }
+      if (!a.cache_seqlens || at.window_size[0] != -1 || at.window_size[1] != -1 ||
+          !eligible(c, *a.block_table) || a.block_table->size(1) > (page == 256 ? 2u : 1u))
+        return Support::No("ACLNN KV paged mode requires full window and dense indices");
     }
+    if (a.q.size(0) != 1 || a.q.size(1) != 1)
+      return Support::No("ACLNN KV paged mode needs a single token");
+    if constexpr (host) {
+      // Only the host contract allows checking the length before submission.
+      const auto *n = static_cast<const int32_t *>(a.cache_seqlens.data());
+      if (a.block_table.size(1) != 1 && (!n || *n > int64_t(page)))
+        return Support::No("ACLNN host KV needs a single logical page");
+      if (a.q.dtype() == DataType::kFloat32 && h == kv && n && *n == 1)
+        return Support::Yes();
+    }
+    const bool grouped = (h == 16 || h == 32 || h == 40) && kv == 8 &&
+                         (page == 256 || (host && page == 64));
+    const bool small = h == 2 && kv == 1 && page == 16;
+    if (a.q.dtype() != DataType::kBFloat16 || d != 128 || (!grouped && !small))
+      return Support::No("ACLNN paged KV needs qualified BF16 D128 rows");
     return Support::Yes();
   }
 
@@ -133,6 +149,10 @@ public:
       length = *static_cast<const int32_t *>(a.cache_seqlens.data());
       ids[0] = *static_cast<const int32_t *>(a.block_table.data());
     } else {
+      if (!a.block_table) {
+        dense(c, a, at);
+        return;
+      }
       columns = a.block_table->size(1);
       check(aclrtMemcpyAsync(&length, sizeof(length), a.cache_seqlens->data(), sizeof(length),
                              ACL_MEMCPY_DEVICE_TO_HOST, c.stream), "read KV length");
@@ -148,22 +168,68 @@ public:
     for (int i = 0; i * page < length; ++i)
       if (ids[i] < 0 || std::size_t(ids[i]) >= a.k_cache.size(0))
         throw std::invalid_argument("invalid KV page");
+    submit(c, a, at, length, 0, std::size_t(ids[0]) * page, length > page, columns);
+  }
+
+private:
+  // A bottom-right aligned causal/local mask is a contiguous interval
+  // per query row. Validate all lengths before writing any output.
+  static void dense(const Context &c, const Args &a, const Attrs &at) {
+    const int64_t capacity = a.k_cache.size(1), batch = a.q.size(0), queries = a.q.size(1);
+    int32_t lengths[8]{};
+    std::fill_n(lengths, batch, capacity);
+    if (a.cache_seqlens) {
+      check(aclrtMemcpyAsync(lengths, sizeof(lengths), a.cache_seqlens->data(),
+                             batch * sizeof(int32_t), ACL_MEMCPY_DEVICE_TO_HOST, c.stream),
+            "read dense KV lengths");
+      check(aclrtSynchronizeStream(c.stream), "wait for dense KV lengths");
+    }
+    for (int b = 0; b < batch; ++b)
+      if (lengths[b] < 0 || lengths[b] > capacity ||
+          (at.logical_kv_upper_bound && lengths[b] > at.logical_kv_upper_bound))
+        throw std::invalid_argument("invalid dense KV length");
+    const auto left = std::min(at.window_size[0], capacity + queries);
+    const auto right = at.causal ? 0 : std::min(at.window_size[1], capacity + queries);
+    for (int b = 0; b < batch; ++b) {
+      const int64_t end = lengths[b];
+      for (int t = 0; t < queries; ++t) {
+        const auto anchor = end - queries + t;
+        const auto lo = left < 0 ? 0 : std::max<int64_t>(0, anchor - left);
+        const auto hi = right < 0 ? end : std::min(end, anchor + right + 1);
+        submit(c, a, at, std::max<int64_t>(0, hi - lo), b * queries + t, b * capacity + lo);
+      }
+    }
+  }
+
+  static void submit(const Context &c, const Args &a, const Attrs &at, int64_t length,
+                     std::size_t row, std::size_t start, bool paged = false, int64_t columns = 1) {
+    const auto bytes_per_row = a.q.size(2) * a.q.size(3) * a.q.element_size();
+    const auto offset = row * bytes_per_row;
+    auto *dst = static_cast<char *>(const_cast<void *>(a.out.data())) + offset;
     if (!length) {
-      const auto bytes = a.out.numel() * a.out.element_size();
-      check(aclrtMemsetAsync(const_cast<void *>(a.out.data()), bytes, 0, bytes, c.stream), "zero empty KV row");
+      check(aclrtMemsetAsync(dst, bytes_per_row, 0, bytes_per_row, c.stream), "zero empty KV row");
       return;
     }
-
-    // A single physical prefix is already contiguous BSH. Expose only
-    // live tokens to V4, without copying KV or uploading a host page ID.
-    const bool paged = length > page;
+    const auto pos = start * a.v_cache.size(2) * a.v_cache.size(3) * a.v_cache.element_size();
+    if constexpr (host) {
+      // With one key and equal head counts every head selects its V exactly.
+      if (a.q.dtype() == DataType::kFloat32) {
+        if (length != 1) throw std::invalid_argument("expected one KV token");
+        const auto *src = static_cast<const char *>(a.v_cache.data()) + pos;
+        check(aclrtMemcpyAsync(dst, bytes_per_row, src, bytes_per_row,
+                               ACL_MEMCPY_DEVICE_TO_DEVICE, c.stream), "copy single KV value");
+        return;
+      }
+    }
+    // A physical prefix is already contiguous BSH. Expose only live
+    // tokens to V4 without copying KV or uploading a host page ID.
+    const int64_t page = a.k_cache.size(1);
     auto cache = [&](const Tensor &t) {
       if (paged) return as_list(bsh(t, t.size(0), page));
-      const auto offset = std::size_t(ids[0]) * page * t.size(2) * t.size(3) * t.element_size();
-      return as_list(bsh(t, 1, length, offset));
+      return as_list(bsh(t, 1, length, pos));
     };
     const int64_t n = length;
-    Invocation live{bsh(a.q, 1, 1), bsh(a.out, 1, 1), {nullptr, aclDestroyTensor},
+    Invocation live{bsh(a.q, 1, 1, offset), bsh(a.out, 1, 1, offset), {nullptr, aclDestroyTensor},
                     cache(a.k_cache), cache(a.v_cache), {aclCreateIntArray(&n, 1), aclDestroyIntArray}};
     if (!live.length) throw std::runtime_error("KV length descriptor creation failed");
     if constexpr (!host) {
@@ -181,7 +247,7 @@ public:
     const auto rc = aclnnIncreFlashAttentionV4GetWorkspaceSize(
         live.q.get(), live.k.get(), live.v.get(), nullptr, nullptr, live.length.get(),
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, live.table.get(), nullptr,
-        a.q.size(2), at.softmax_scale.value_or(1. / std::sqrt(128.)), layout, a.k_cache.size(2),
+        a.q.size(2), at.softmax_scale.value_or(1. / std::sqrt(double(a.q.size(3)))), layout, a.k_cache.size(2),
         paged ? page : 0, 0, live.out.get(), &bytes, &executor);
     if (rc && executor) guard.retire("KV V4 workspace query", rc, live);
     check(rc, "KV V4 workspace query");
