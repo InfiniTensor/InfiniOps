@@ -18,6 +18,38 @@ template<class T> const T* read(const Tensor &t){return static_cast<const T*>(t.
 template<class T> T* write(const Tensor &t){return static_cast<T*>(const_cast<void*>(t.data()));}
 template<class T> const T* optional_read(const std::optional<Tensor> &t){return t?read<T>(*t):nullptr;}
 
+// Each block stays in one NCHW plane. Reuse running statistics across
+// four adjacent pixels without folding the divide into the affine map.
+struct alignas(16) Pixels { float value[4]; };
+
+__global__ void batch_norm_planes(const float *x, const float *mean, const float *var,
+                                  const float *scale, const float *bias, float *y, float eps) {
+  // The scalar path rounds the optional scale before adding the bias.
+#pragma clang fp contract(off)
+  const unsigned c = blockIdx.y;
+  const unsigned plane = blockIdx.z * gridDim.y + c;
+  const unsigned i = ((plane * gridDim.x + blockIdx.x) * blockDim.x + threadIdx.x) * 4;
+  Pixels p;
+  __builtin_memcpy(&p, __builtin_assume_aligned(x + i, alignof(Pixels)), sizeof(p));
+  const float mu = mean[c], weight = scale[c], shift = bias[c];
+  float denom = sqrtf(var[c] + eps);
+  if (denom == 0.0f) denom = 0.0f;
+#pragma unroll
+  for (int j = 0; j < 4; ++j) {
+    // The vector form can reverse NaN priority for a uniform mean.
+    // Quiet signaling inputs while retaining their sign and payload.
+    const float xj = p.value[j];
+    const float centered = isnan(xj) ? __uint_as_float(__float_as_uint(xj) | 0x00400000u)
+                                     : xj - mu;
+    const float v = centered / denom;
+    // Keep a NaN from the normalized input when the affine operand
+    // is also a NaN, matching the scalar path's payload precedence.
+    const float scaled = isnan(v) ? v : v * weight;
+    p.value[j] = isnan(scaled) ? scaled : scaled + shift;
+  }
+  __builtin_memcpy(__builtin_assume_aligned(y + i, alignof(Pixels)), &p, sizeof(p));
+}
+
 __global__ void batch_norm(const float*x,const float*mean,const float*var,const float*scale,const float*bias,
                            float*y,std::size_t count,int channels,int spatial,float eps){
   for(std::size_t i=std::size_t(blockIdx.x)*blockDim.x+threadIdx.x;i<count;i+=std::size_t(gridDim.x)*blockDim.x){
@@ -70,6 +102,19 @@ void check(){auto s=cudaPeekAtLastError();if(s!=cudaSuccess)throw std::runtime_e
 class BatchNorm final:public sdk::Implementation<contracts::BatchNormInference>{
   void execute(const Context&c,const contracts::BatchNormInference::Args&a,const contracts::BatchNormInference::Attrs&v) override {
     if(!a.out.numel())return;int channels=a.input.size(1),spatial=a.input.size(2)*a.input.size(3);
+    // shape4 bounds the element count by INT_MAX. Recheck storage on every
+    // run because prepared plans permit new addresses and a different stream.
+    constexpr unsigned threads = 256, tile = threads * 4;
+    const auto addresses = reinterpret_cast<std::uintptr_t>(a.input.data()) |
+                           reinterpret_cast<std::uintptr_t>(a.out.data());
+    if (a.scale && a.bias && spatial % tile == 0 && addresses % alignof(Pixels) == 0) {
+      const dim3 grid(spatial / tile, channels, a.input.size(0));
+      batch_norm_planes<<<grid, threads, 0, static_cast<cudaStream_t>(c.stream)>>>(
+          read<float>(a.input), read<float>(a.mean), read<float>(a.variance),
+          read<float>(*a.scale), read<float>(*a.bias), write<float>(a.out), float(v.epsilon));
+      check();
+      return;
+    }
     batch_norm<<<blocks(a.out.numel()),256,0,static_cast<cudaStream_t>(c.stream)>>>(read<float>(a.input),read<float>(a.mean),read<float>(a.variance),optional_read<float>(a.scale),optional_read<float>(a.bias),write<float>(a.out),a.out.numel(),channels,spatial,float(v.epsilon));check();
   }
 };
