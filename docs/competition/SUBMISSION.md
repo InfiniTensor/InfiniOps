@@ -34,3 +34,9 @@ SSA 降级（需 ninetoothed 依赖）：`docs/competition/evidence/README.md` �
 ## 4. 待办（仅剩两类）
 1. **GPU/NPU 实测**：kernel 编译/执行、数值对拍、端到端计时 —— 待官方算力（全部代码内已标 `NOTE(verify-on-gpu)`）。
 2. **HONOR_CODE 签署**：当前为模板态，签署与小组名称需参赛者本人确认后重推。
+
+## 一键复现脚本
+
+```bash
+bash docs/competition/reproduce.sh   # 依次跑 py_compile + N0 对拍（+ 可选 SSA lowering）
+```
