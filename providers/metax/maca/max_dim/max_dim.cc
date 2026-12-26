@@ -1,6 +1,8 @@
 #include <infini/ops/contracts/max_dim.h>
 #include "../argmax/row_reduction.h"
 #include <mcr/mc_runtime_api_deprecated.h>
+#include "../common/primary_handle.h"
+#include <climits>
 #include <limits>
 
 namespace {
@@ -50,10 +52,20 @@ __global__ void max_dim_4096(const unsigned *input, unsigned *values, std::int64
 }
 
 class Plan final : public sdk::Implementation<Contract> {
+  const metax::ContextIdentity owner_ = metax::current_context();
+
 public:
+  Support binding_support(const Context &) const override {
+    if (!owner_.context || !(owner_ == metax::current_context()))
+      return Support::No("MetaX MaxDim requires its preparing context");
+    return Support::Yes();
+  }
+
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     const auto columns = a.input.size(-1), rows = a.input.numel() / columns;
     if (!rows) return;
+    const auto pending = mcPeekAtLastError();
+    if (pending != mcSuccess) throw std::runtime_error(mcGetErrorString(pending));
     const auto stream = static_cast<mcStream_t>(ctx.stream);
     auto *indices = static_cast<std::int64_t *>(const_cast<void *>(a.indices.data()));
     auto *values = const_cast<void *>(a.values.data());

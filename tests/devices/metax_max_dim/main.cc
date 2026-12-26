@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <type_traits>
 
 namespace {
 using namespace infini::ops;
@@ -73,6 +74,29 @@ void exercise(const Context &prepare, const Context &run, std::size_t width, boo
   require(plan.provider_id() == id && !plan.workspace_size_in_bytes(), "unexpected MaxDim plan");
   require(!plan.run_if_supported(run, {input, Tensor(x.data(), shape, fp, run.device), positions}, attrs),
           "accepted aliased values");
+
+  if (width == 4096 && keep) {
+    mcCtx_t original{}, alternate{};
+    check(mcCtxGetCurrent(&original));
+    check(mcCtxCreate(&alternate, 0, run.device.index()));
+    const auto cleanup = [original](mcCtx_t context) {
+      mcCtxDestroy(context);
+      mcCtxSetCurrent(original);
+    };
+    std::unique_ptr<std::remove_pointer_t<mcCtx_t>, decltype(cleanup)> owner(alternate, cleanup);
+    Stream other_stream;
+    Context foreign(run.device);
+    for (int use_default : {0, 1}) {
+      foreign.stream = use_default ? nullptr : other_stream.value;
+      bool rejected = false;
+      try {
+        plan.validate_execution(foreign, {input, other, dummy});
+      } catch (const std::invalid_argument &) {
+        rejected = true;
+      }
+      require(rejected, "MaxDim accepted a different preparing context");
+    }
+  }
 
   for (const auto &p : patterns) {
     std::fill(y.host.begin(), y.host.end(), Word(79));
