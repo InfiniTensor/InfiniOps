@@ -230,8 +230,8 @@ void test_streams(Context ctx) {
   std::cout << "PASS rebinding, async, BF16 rounding, NaN, context and stream rejection\n";
 }
 
-// Dense BF16 column sums with two guards and offset input/output addresses.
-void test_columns(Context ctx, std::size_t width, bool keep, bool candidate) {
+// BF16 column sums with two guards and offset input/output addresses.
+void test_columns(Context ctx, std::size_t width, bool keep, bool candidate, bool transpose = false) {
   using T = std::uint16_t;
   constexpr auto dtype = DataType::kBFloat16;
   std::vector<T> host(4096 * width + 2, 0);
@@ -278,10 +278,21 @@ void test_columns(Context ctx, std::size_t width, bool keep, bool candidate) {
       p[4095 * width] = result = encode<T>(static_cast<float>(col % 127 + 1));
     }
   }
+  if (transpose) {
+    auto dense = host;
+    for (std::size_t col = 0; col < width; ++col)
+      for (std::size_t row = 0; row < 4096; ++row)
+        host[1 + col * 4096 + row] = dense[1 + row * width + col];
+  }
   auto input = allocate(host.size() * sizeof(T)), output = allocate(actual.size() * sizeof(T));
   check(mcMemcpy(input.get(), host.data(), host.size() * sizeof(T), mcMemcpyHostToDevice));
   check(mcMemcpy(output.get(), actual.data(), actual.size() * sizeof(T), mcMemcpyHostToDevice));
-  Tensor x(static_cast<T *>(input.get()) + 1, {4096, width}, dtype, ctx.device);
+  auto x_at = [&](void *base) {
+    auto *ptr = static_cast<T *>(base) + 1;
+    if (transpose) return Tensor(ptr, {4096, width}, dtype, ctx.device, {1, 4096});
+    return Tensor(ptr, {4096, width}, dtype, ctx.device);
+  };
+  auto x = x_at(input.get());
   Tensor y(static_cast<T *>(output.get()) + 1, keep ? Tensor::Shape{1, width} : Tensor::Shape{width},
            dtype, ctx.device);
   auto plan = functional::prepare_sum(ctx, x, y, {std::vector<std::int64_t>{keep ? 0 : -2}, keep});
@@ -295,7 +306,22 @@ void test_columns(Context ctx, std::size_t width, bool keep, bool candidate) {
   check(mcMemcpy(actual.data(), output.get(), actual.size() * sizeof(T), mcMemcpyDeviceToHost));
   if (actual != expected) throw std::runtime_error("column Sum order, NaN payload or guard");
 
-  std::cout << "PASS column BF16 width=" << width << " workspace=" << plan.workspace_size_in_bytes() << '\n';
+  if (transpose) {
+    Stream other;
+    ctx.stream = other.value;
+    auto alt = allocate(host.size() * sizeof(T));
+    check(mcMemcpy(alt.get(), host.data(), host.size() * sizeof(T), mcMemcpyHostToDevice));
+    check(mcMemset(output.get(), 0, actual.size() * sizeof(T)));
+    expected.front() = expected.back() = 0;
+    plan.run(ctx, {x_at(alt.get()), y});
+    check(mcStreamSynchronize(other.value));
+    check(mcMemcpy(actual.data(), output.get(), actual.size() * sizeof(T), mcMemcpyDeviceToHost));
+    std::vector<T> unchanged(host.size());
+    check(mcMemcpy(unchanged.data(), alt.get(), host.size() * sizeof(T), mcMemcpyDeviceToHost));
+    if (actual != expected || unchanged != host)
+      throw std::runtime_error("BF16 rebind, stream or input guard failed");
+  }
+  std::cout << "PASS column BF16 width=" << width << " transpose=" << transpose << " workspace=" << plan.workspace_size_in_bytes() << '\n';
 }
 
 // Exercise the same prepared plan across changing input and output alignment.
@@ -456,6 +482,24 @@ void test_transpose_boundary(Context ctx) {
     probe(256, width, 256, DataType::kBFloat16, false);
     probe(256, width, 256, DataType::kFloat16, false);
   }
+  auto columns = allocate(4097 * 4305 * sizeof(float));
+  auto totals = allocate(4305 * sizeof(float));
+  auto check_columns = [&](std::size_t n, std::size_t k, Tensor::Stride pitch, DataType type, bool want) {
+    Tensor x(columns.get(), {n, k}, type, ctx.device, {1, pitch});
+    Tensor y(totals.get(), {k}, type, ctx.device);
+    auto support = sdk::global_registry().can_prepare<contracts::Sum>(
+        ctx, {x, y}, {std::vector<std::int64_t>{0}, false});
+    if (bool(support) != want) throw std::runtime_error("BF16 column boundary changed");
+  };
+  for (auto k : {1151, 1152, 1153, 4303, 4304, 4305})
+    check_columns(4096, k, 4096, DataType::kBFloat16, k == 1152 || k == 4304);
+  for (auto k : {1152, 4304}) {
+    check_columns(4095, k, 4095, DataType::kBFloat16, false);
+    check_columns(4097, k, 4097, DataType::kBFloat16, false);
+    check_columns(4096, k, 4097, DataType::kBFloat16, false);
+    check_columns(4096, k, 4096, DataType::kFloat16, false);
+    check_columns(4096, k, 4096, DataType::kFloat32, false);
+  }
   std::cout << "PASS transposed Sum width, pitch, row and dtype controls\n";
 }
 
@@ -522,6 +566,8 @@ int main(int argc, char **argv) {
       test_last_rebind(ctx);
       for (auto width : {1152, 4096})
         for (auto keep : {true, false}) test_last_rebind(ctx, width, true, keep);
+      for (auto width : {1152, 4304})
+        for (auto keep : {true, false}) test_columns(ctx, width, keep, true, true);
       test_transpose_boundary(ctx);
     }
     if (check_workspace) test_streams(ctx);
