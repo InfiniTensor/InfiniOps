@@ -48,35 +48,68 @@ __mlu_func__ float correction(float t, float first, float second, float log_beta
   return -__cn_scalar_expm1_f32(t * log_beta);
 }
 
+// Separate slots for the previous output, current computation and next
+// input let both DMA directions overlap arithmetic without aliasing.
+struct Tile {
+  float w[tile], m[tile], v[tile];
+  BF buf[tile];
+};
+
+__mlu_func__ void load(Tile &x, const AdamwBatch::Shard &s, int i, int n) {
+  if (n % 64) {
+    const int tail = n & ~63;
+    __bang_write_value(x.buf + tail, 64, BF(0.f));
+    __bang_write_value(x.w + tail, 64, 0.f);
+    __bang_write_value(x.m + tail, 64, 0.f);
+    __bang_write_value(x.v + tail, 64, 0.f);
+    __sync();
+  }
+  __memcpy_async(x.buf, static_cast<const BF *>(s.grad) + i, n * sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(x.w, s.master + i, n * sizeof(float), GDRAM2NRAM);
+  __memcpy_async(x.m, s.m + i, n * sizeof(float), GDRAM2NRAM);
+  __memcpy_async(x.v, s.v + i, n * sizeof(float), GDRAM2NRAM);
+}
+
+__mlu_func__ void store(const Tile &x, const AdamwBatch::Shard &s, int i, int n) {
+  __memcpy_async(s.m + i, x.m, n * sizeof(float), NRAM2GDRAM);
+  __memcpy_async(s.v + i, x.v, n * sizeof(float), NRAM2GDRAM);
+  __memcpy_async(s.master + i, x.w, n * sizeof(float), NRAM2GDRAM);
+  __memcpy_async(static_cast<BF *>(s.param) + i, x.buf, n * sizeof(BF), NRAM2GDRAM);
+}
+
 template<bool single_owner>
 __mlu_global__ void update(AdamwBatch batch) {
   if (__is_mpu()) return;
-  __nram__ float w[tile], m[tile], v[tile], g[tile], tmp[tile], aux[tile];
-  __nram__ BF buf[tile];
+  __nram__ float g[tile], tmp[tile], aux[tile];
+  __nram__ Tile slots[single_owner ? 1 : 3];
   for (int j = single_owner ? taskId : 0; j < batch.count; j += single_owner ? taskDim : 1) {
     const auto &s = batch.shards[j];
     const int width = (s.n + taskDim * 64 - 1) / (taskDim * 64) * 64;
     const int block = single_owner ? s.n : (width < tile ? width : tile);
     int offset = single_owner ? 0 : taskId * block;
     if (offset >= s.n) continue;
+    const int stride = taskDim * block;
+    int n = s.n - offset < block ? s.n - offset : block;
+    load(slots[0], s, offset, n);
     if constexpr (single_owner) increment(s.step);
     const float t = time_value(s.step);
     const float rate = __cn_scalar_div_f32_rn(batch.lr,
         correction(t, batch.a, batch.second1, batch.log1));
     const float scale = __cn_scalar_sqrt_f32(correction(t, batch.b, batch.second2, batch.log2));
-    for (; offset < s.n; offset += taskDim * block) {
-      const int n = s.n - offset < block ? s.n - offset : block;
-      const int padded = (n + 63) & ~63;
-      if (padded != n) {
-        __bang_write_value(buf + padded - 64, 64, BF(0.f));
-        __bang_write_value(w + padded - 64, 64, 0.f);
-        __bang_write_value(m + padded - 64, 64, 0.f);
-        __bang_write_value(v + padded - 64, 64, 0.f);
+    __sync();
+    int slot = 0;
+    for (;;) {
+      const int next = slot == 2 ? 0 : slot + 1;
+      const int left = s.n - offset - stride;
+      const int ahead = left < block ? left : block;
+      if constexpr (!single_owner) {
+        if (ahead > 0) load(slots[next], s, offset + stride, ahead);
       }
-      __memcpy(buf, static_cast<const BF *>(s.grad) + offset, n * sizeof(BF), GDRAM2NRAM);
-      __memcpy(w, s.master + offset, n * sizeof(float), GDRAM2NRAM);
-      __memcpy(m, s.m + offset, n * sizeof(float), GDRAM2NRAM);
-      __memcpy(v, s.v + offset, n * sizeof(float), GDRAM2NRAM);
+      auto *w = slots[slot].w;
+      auto *m = slots[slot].m;
+      auto *v = slots[slot].v;
+      auto *buf = slots[slot].buf;
+      const int padded = (n + 63) & ~63;
       __bang_bfloat162float(g, buf, padded);
       __bang_mul_scalar(w, w, batch.decay, padded);
       __bang_mul_scalar(m, m, batch.beta1, padded);
@@ -115,11 +148,14 @@ __mlu_global__ void update(AdamwBatch batch) {
       __bang_bxor_scalar(delta, raw, Word(0x7fc0), padded);
       __bang_mul(delta, delta, nan, padded);
       __bang_bxor(raw, raw, delta, padded);
-      __memcpy(s.m + offset, m, n * sizeof(float), NRAM2GDRAM);
-      __memcpy(s.v + offset, v, n * sizeof(float), NRAM2GDRAM);
-      __memcpy(s.master + offset, w, n * sizeof(float), NRAM2GDRAM);
-      __memcpy(static_cast<BF *>(s.param) + offset, buf, n * sizeof(BF), NRAM2GDRAM);
+      __sync();
+      store(slots[slot], s, offset, n);
+      if (ahead <= 0) break;
+      offset += stride;
+      slot = next;
+      n = ahead;
     }
+    __sync();
   }
 }
 } // namespace

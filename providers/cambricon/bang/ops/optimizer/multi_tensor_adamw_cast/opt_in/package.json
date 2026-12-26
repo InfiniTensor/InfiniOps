@@ -1,0 +1,9 @@
+{
+  "name": "cambricon_bang_adamw_cast_opt_in",
+  "defaults": {},
+  "device_defaults": {
+    "cambricon": {
+      "infini.multi_tensor_adamw_cast@1:TensorLists.DecoupledWeightDecay.inplace": "cambricon_bang.cambricon.optimizer.multi_tensor_adamw_cast.fused"
+    }
+  }
+}
