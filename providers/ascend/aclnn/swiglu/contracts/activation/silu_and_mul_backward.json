@@ -1,0 +1,14 @@
+{
+  "id": "infini.silu_and_mul_backward",
+  "version": 1,
+  "overload": "PackedTensor.out",
+  "signature": ["grad_output", "input", {"write": "grad_input"}],
+  "rule": {
+    "header": "infiniops_swiglu/silu_and_mul_backward_v1.h",
+    "symbol": "infini::ops::rules::silu_and_mul_backward",
+    "version": 1
+  },
+  "dtypes": ["float16", "bfloat16", "float32", "float64"],
+  "semantics": "Backward of infini.silu_and_mul@1. Split input into gate g and value v along the final axis. For upstream gradient d and s=sigmoid(g), write concatenated [d*v*s*(1+g*(1-s)), d*g*s] along that axis. Use at least FP32 intermediates for reduced precision and round to storage only on output.",
+  "limits": "All tensors have equal dtype and rank >= 1. Input and grad_input have the same shape. grad_output matches the leading dimensions and has half the final extent. grad_input must have non-overlapping elements and storage disjoint from both reads. Empty tensors perform no writes."
+}
