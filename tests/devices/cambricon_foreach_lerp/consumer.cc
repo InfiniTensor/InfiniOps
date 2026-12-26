@@ -30,9 +30,46 @@ float reference(float x, float y, float a) {
   return y - t;
 }
 
+void check_rejections(const Context &ctx) {
+  Buffer data(1024 * sizeof(Word));
+  auto tensor = [&](std::size_t pos) {
+    return Tensor(static_cast<Word *>(data.data) + pos, {64}, DataType::kFloat32, ctx.device);
+  };
+  const auto &registry = sdk::global_registry();
+  const Policy policy{"cambricon_bang.cambricon.arithmetic.foreach_lerp_scalar.batched"};
+  auto accepts = [&](const F::Args &args, double weight) {
+    return bool(registry.can_prepare<F>(ctx, args, {weight}, policy));
+  };
+  F::Args args;
+  for (int i = 0; i < 9; ++i) {
+    args.self.push_back(tensor(i * 64));
+    args.other.push_back(tensor(i * 64));
+  }
+  require(accepts(args, .1), "expected exact alias support");
+  require(!accepts(args, std::numeric_limits<double>::max()), "FP32 overflow accepted");
+  require(!accepts(args, std::numeric_limits<double>::quiet_NaN()), "NaN weight accepted");
+  require(!accepts(args, std::numeric_limits<double>::infinity()), "infinite weight accepted");
+  args.other.pop_back();
+  args.other.push_back(tensor(513));
+  require(!accepts(args, .1), "partial overlap accepted");
+  args.other.pop_back();
+  args.other.push_back(tensor(0));
+  require(!accepts(args, .1), "cross-batch read dependency accepted");
+  args.other.pop_back();
+  args.other.push_back(tensor(640));
+  args.self.pop_back();
+  args.self.push_back(tensor(0));
+  require(!accepts(args, .1), "cross-batch write dependency accepted");
+  args.self.pop_back();
+  args.self.push_back(tensor(512));
+  args.other.pop_back();
+  require(!accepts(args, .1), "unequal lengths accepted");
+}
+
 void exercise(Context ctx, cnrtQueue_t second, double alpha) {
   const std::vector<std::size_t> sizes{0, 1, 63, 64, 65, 255, 256, 257, 4095, 0,
-                                       4096, 4097, 8191, 8192, 8193, 1048579, 33, 0, 17, 128};
+                                       4096, 4097, 8191, 8192, 8193, 1048579,
+                                       33, 0, 17, 128, 2097153, 0, 1572869};
   const auto total = std::accumulate(sizes.begin(), sizes.end(), sizes.size() * 5 + 9);
   Buffer x(total * sizeof(Word)), y(total * sizeof(Word));
   auto arguments = [&](std::size_t pos) {
@@ -90,6 +127,7 @@ int main() try {
   Queue first, second;
   Context ctx(Device(Device::Type::kCambricon, 0));
   ctx.stream = first.value;
+  check_rejections(ctx);
   for (double alpha : {1. - .9, 0., -0., 1., .75, double(std::nextafter(.5f, 0.f)),
                        .5, -.5, -1.25, 2., double(std::numeric_limits<float>::max())})
     exercise(ctx, second.value, alpha);
