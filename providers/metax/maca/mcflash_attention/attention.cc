@@ -5,6 +5,7 @@
 #include <infini/ops/contracts/flash_attn_varlen_backward.h>
 #include "../stream_context.h"
 #include <initializer_list>
+#include <type_traits>
 #include <cstdint>
 
 #include <cmath>
@@ -60,6 +61,9 @@ std::uint8_t *checked_workspace(const Context &context, std::size_t bytes,
 
 
 using Backward = contracts::FlashAttnVarlenBackward;
+#if defined(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
+#include "d72_lse.cuh"
+#endif
 
 // The native [B,H,max_q] LSE has the same order as packed [H,T] only
 // for a single sequence. Keep this contract separate from inference.
@@ -86,12 +90,22 @@ bool trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
   const float scale = static_cast<float>(at.softmax_scale.value_or(1.0 / std::sqrt(double(width))));
   const auto keys = a.k.size(0);
   // Rectangular causal masks need verified bottom-right alignment in both vendor calls.
-  return length >= 2 && length <= 1536 && keys >= 2 && keys <= 1536 &&
-         (!at.causal || keys == length) &&
+  bool supported = length <= 1536 && keys <= 1536 && (!at.causal || keys == length) &&
+                   heads <= 32 && (width == 64 || width == 128);
+#if defined(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
+  // The saved forward can be requested independently. Keep D72 backward
+  // unavailable, including when a caller supplies a compatible LSE.
+  if (std::is_same_v<Args, Contract::Args> && width == d72::width) {
+    supported = length <= 4096 && keys == length && !at.causal &&
+                heads == d72::heads && a.k.size(1) == heads &&
+                a.q.IsContiguous() && a.k.IsContiguous() && a.v.IsContiguous();
+  }
+#endif
+  return supported && length >= 2 && keys >= 2 &&
          a.cu_seqlens_q.size(0) == 2 && a.cu_seqlens_k.size(0) == 2 &&
          static_cast<std::size_t>(at.max_seqlen_q) == length &&
          static_cast<std::size_t>(at.max_seqlen_k) == keys &&
-         heads <= 32 && (width == 64 || width == 128) && a.q.dtype() == DataType::kBFloat16 &&
+         a.q.dtype() == DataType::kBFloat16 &&
          at.window_size.size() == 2 && at.window_size[0] == -1 && at.window_size[1] == -1 &&
          scale > 0 && std::isfinite(scale) && training_qkv(a.q,a.k,a.v) &&
          dense_aligned(a.out,16) &&
@@ -255,6 +269,17 @@ public:
     descriptors_.submitted(static_cast<mcStream_t>(ctx.stream));
     if (status != MCFLASHATTN_STATUS_SUCCESS)
       throw std::runtime_error("MetaX mha_varlen_fwd failed: " + std::to_string(int(status)));
+#if defined(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
+    if (args.softmax_lse && args.q.size(2) == d72::width) {
+      const int count = int(args.softmax_lse->numel());
+      d72::save_lse<<<(count+255)/256,256,0,static_cast<mcStream_t>(ctx.stream)>>>(
+          static_cast<const d72::B *>(args.q.data()), static_cast<const d72::B *>(args.k.data()),
+          reinterpret_cast<const float *>(workspace),
+          static_cast<float *>(const_cast<void *>(args.softmax_lse->data())), int(args.q.size(0)), scale);
+      training_check(mcPeekAtLastError(), "MetaX D72 saved LSE");
+      return;
+    }
+#endif
     if (args.softmax_lse)
       training_check(mcMemcpyAsync(const_cast<void *>(args.softmax_lse->data()), workspace,
           args.softmax_lse->numel()*sizeof(float), mcMemcpyDeviceToDevice,

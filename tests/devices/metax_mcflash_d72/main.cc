@@ -20,6 +20,7 @@ using namespace verification::metax_fixture;
 using Forward = contracts::FlashAttnVarlenFunc;
 using Backward = contracts::FlashAttnVarlenBackward;
 using Word = std::uint16_t;
+constexpr bool saved_forward = EXPECT_D72_SAVED_FORWARD || EXPECT_D72_TRAINING;
 constexpr std::size_t heads = 16, width = 72;
 constexpr Word one = 0x3f80, minus_one = 0xbf80;
 
@@ -100,8 +101,8 @@ struct Sample {
     for (auto *a : {&q, &k, &v, &grad}) a->download(true);
     offsets.download(true);
     out.download();
+    if (saved_forward) lse.download();
     if (EXPECT_D72_TRAINING) {
-      lse.download();
       for (auto *a : {&dq, &dk, &dv}) a->download();
     }
     // Scores are +/-scale. Compute the output and complete VJP analytically,
@@ -113,7 +114,7 @@ struct Sample {
       for (std::size_t t = 0; t < n; ++t) {
         const double sign = (t + h + reverse) % 2 ? -1. : 1.;
         const double p = std::exp(scale * sign) / z;
-        if (EXPECT_D72_TRAINING)
+        if (saved_forward)
           require(std::abs(lse[h * n + t] - std::log(z)) < 1.e-5, "wrong FP32 LSE");
         for (std::size_t j = 0; j < width; ++j) {
           const auto i = (t * heads + h) * width + j;
@@ -199,27 +200,29 @@ void exceptional_rows() {
   auto a = sample.args(device);
   auto g = sample.gradients(a);
   auto f = r.prepare<Forward>(ctx, a, {n,n});
-  auto b = r.prepare<Backward>(ctx, g, {n,n});
-  ctx.workspace_size_in_bytes = std::max(f.workspace_size_in_bytes(), b.workspace_size_in_bytes());
+  std::optional<sdk::Plan<Backward>> b;
+  if (EXPECT_D72_TRAINING) b.emplace(r.prepare<Backward>(ctx, g, {n,n}));
+  ctx.workspace_size_in_bytes = std::max(f.workspace_size_in_bytes(), b ? b->workspace_size_in_bytes() : 0);
   Array<unsigned char> scratch(ctx.workspace_size_in_bytes);
   ctx.workspace = scratch.data();
   f.run(ctx, a);
-  b.run(ctx, g);
+  if (b) b->run(ctx, g);
   check(mcStreamSynchronize(stream.value));
   sample.lse.download();
   sample.out.download();
-  sample.dv.download();
+  if (b) sample.dv.download();
   require(sample.lse[0] == std::numeric_limits<float>::infinity(), "positive infinite LSE");
   require(std::isnan(sample.lse[n]), "NaN LSE");
   require(std::isfinite(sample.lse[1]), "unaffected LSE");
   for (std::size_t h = 0; h < 2; ++h) {
     for (std::size_t j = 0; j < width; ++j) {
       require(std::isnan(value(sample.out[h * width + j])), "undefined softmax");
+      if (!b) continue;
       for (std::size_t row = 0; row < n; ++row)
         require(std::isnan(value(sample.dv[(row * heads + h) * width + j])), "undefined dV");
     }
   }
-  std::cout << "PASS nonfinite LSE and gradients\n";
+  std::cout << (b ? "PASS nonfinite LSE and gradients\n" : "PASS nonfinite LSE\n");
 }
 
 void run(std::int64_t n, std::optional<double> scale) {
@@ -235,14 +238,14 @@ void run(std::int64_t n, std::optional<double> scale) {
   const auto grad = x.gradients(initial);
   // Other domain providers may still handle the backward contract.
   const Policy native{std::string("metax.mcflash.varlen_backward:") + Backward::hash};
-  require(bool(r.can_prepare<Forward>(ctx, initial, fa)) == EXPECT_D72_TRAINING, "unexpected saved forward");
+  require(bool(r.can_prepare<Forward>(ctx, initial, fa)) == saved_forward, "unexpected saved forward");
   require(bool(r.can_prepare<Backward>(ctx, grad, ba, native)) == EXPECT_D72_TRAINING, "unexpected backward");
   require(!r.can_prepare<Forward>(ctx, initial, {0,n,scale,false}), "zero length bound accepted");
   require(!r.can_prepare<Forward>(ctx, initial, {n,n,scale,true}), "causal training accepted");
   require(!r.can_prepare<Backward>(ctx, grad, {n,n,scale,false,{0,0}}, native), "window accepted");
   require(!r.can_prepare<Forward>(ctx, initial, {n,n,std::numeric_limits<double>::infinity(),false}),
           "infinite scale accepted");
-  if (!EXPECT_D72_TRAINING) initial.softmax_lse.reset();
+  if (!saved_forward) initial.softmax_lse.reset();
   auto f = r.prepare<Forward>(ctx, initial, fa);
   std::optional<sdk::Plan<Backward>> b;
   if (EXPECT_D72_TRAINING) b.emplace(r.prepare<Backward>(ctx, grad, ba));
@@ -252,7 +255,7 @@ void run(std::int64_t n, std::optional<double> scale) {
   Array<unsigned char> scratch(std::max(fb, bb));
   scratch.upload();
   ctx.workspace = scratch.data();
-  if (b && n == 129) {
+  if (saved_forward && n == 129) {
     mcCtx_t primary{}, alternate{};
     check(mcCtxGetCurrent(&primary));
     check(mcCtxCreate(&alternate, 0, device.index()));
@@ -265,7 +268,7 @@ void run(std::int64_t n, std::optional<double> scale) {
       require(!r.can_prepare<Forward>(foreign, initial, fa), "foreign forward stream");
       require(!r.can_prepare<Backward>(foreign, grad, ba, native), "foreign backward stream");
       reject([&]{ f.run(foreign, initial); });
-      reject([&]{ b->run(foreign, grad); });
+      if (b) reject([&]{ b->run(foreign, grad); });
       check(mcCtxSetCurrent(alternate));
     }
     check(mcCtxDestroy(alternate));
@@ -277,7 +280,7 @@ void run(std::int64_t n, std::optional<double> scale) {
     ctx.stream = reverse ? second.value : first.value;
     sample->fill(reverse);
     auto a = sample->args(device);
-    if (!b) a.softmax_lse.reset();
+    if (!saved_forward) a.softmax_lse.reset();
     ctx.workspace_size_in_bytes = fb;
     auto invalid = a;
     invalid.q.data() = nullptr;
@@ -291,7 +294,7 @@ void run(std::int64_t n, std::optional<double> scale) {
     bad = ctx;
     --bad.workspace_size_in_bytes;
     reject([&]{ f.run(bad, a); });
-    if (b) {
+    if (saved_forward) {
       bad = ctx;
       bad.workspace = a.out.data();
       reject([&]{ f.run(bad, a); });
@@ -327,10 +330,8 @@ int main() try {
   run(129, {});
   run(4095, 0.125);
   run(4096, {});
-  if (EXPECT_D72_TRAINING) {
-    exceptional_rows();
-    value_precision();
-  }
+  if (saved_forward) exceptional_rows();
+  if (EXPECT_D72_TRAINING) value_precision();
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
