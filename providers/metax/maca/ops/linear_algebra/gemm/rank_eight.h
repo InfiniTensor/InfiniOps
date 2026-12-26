@@ -25,6 +25,8 @@ struct RankEight {
   int m = 0, k = 0, n = 0;
   bool column = false;
 
+  static bool wide(int d) { return d == 2560 || d == 5120; }
+
   RankEight(const contracts::Gemm::Args &args, const contracts::Gemm::Attrs &attrs) {
     for (const Tensor *t : {&args.a, &args.b, &args.y})
       if (t->ndim() != 2 || t->dtype() != DataType::kBFloat16) return;
@@ -37,8 +39,7 @@ struct RankEight {
     const bool ac = args.a.stride(ta) == 1 && args.a.stride(1 - ta) == m;
     const bool br = args.b.stride(tb) == n && args.b.stride(1 - tb) == 1;
     const bool bc = args.b.stride(tb) == 1 && args.b.stride(1 - tb) == k;
-    const auto wide = [](int d) { return d == 2560 || d == 5120; };
-    if (ar && (br || bc) && n == 8 && (wide(k) || k == 17408)) {
+    if (ar && (br || bc) && n == 8 && k >= 128 && k % 8 == 0) {
       path = Path::Project;
       column = bc;
     } else if (ac && br && n == 8 && wide(m)) {
