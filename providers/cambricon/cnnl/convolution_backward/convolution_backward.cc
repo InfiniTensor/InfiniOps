@@ -2,10 +2,15 @@
 
 #include "../common/runtime.h"
 
+#ifdef INFINIOPS_CAMBRICON_RGB_DW
+#include "rgb_dw.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <climits>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -85,6 +90,59 @@ struct QueueDrain {
     if (!done) (void)cnrtQueueSync(queue);
   }
 };
+
+// CNNL 2.2.14 DIRECT on MLU590-M9D produced scratch-dependent dW
+// for both of these grids. The public FP32 contract also receives BF16
+// tensors widened by the caller. Never infer their origin from values.
+bool affected_rgb(const Contract::Args &a, const Contract::Attrs &attrs) {
+  if (!a.grad_weight || a.grad_input || attrs.groups != 1 ||
+      a.input.size(0) != 1 || a.input.size(1) != 3 || a.weight.size(0) != 1024 ||
+      a.weight.size(2) != 14 || a.weight.size(3) != 14)
+    return false;
+  for (int d = 0; d < 2; ++d)
+    if (attrs.stride[d] != 14 || attrs.padding[d] != 0 || attrs.dilation[d] != 1)
+      return false;
+  const auto h = a.input.size(2), w = a.input.size(3);
+  if (!((h == 448 && w == 448) || (h == 434 && w == 462))) return false;
+  int major, minor, patch;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  if (major != 2 || minor != 2 || patch != 14) return false;
+  cnrtDeviceProp_t prop{};
+  if (cnrtGetDeviceProperties(&prop, int(a.input.device().index())) != cnrtSuccess)
+    throw std::runtime_error("cannot identify device for CNNL RGB backward");
+  return std::strcmp(prop.name, "MLU590-M9D") == 0;
+}
+
+#ifdef INFINIOPS_CAMBRICON_RGB_DW
+class OrderedRgbPlan final : public sdk::Implementation<Contract> {
+  int rows_, cols_;
+
+public:
+  explicit OrderedRgbPlan(const Contract::Args &a)
+      : rows_(int(a.grad_out.size(2))), cols_(int(a.grad_out.size(3))) {}
+
+  std::size_t workspace_size_in_bytes() const override {
+    return rows_ * cols_ * cambricon::rgb_dw::pitch * sizeof(float);
+  }
+
+  void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
+    if (!ctx.workspace || reinterpret_cast<std::uintptr_t>(ctx.workspace) % alignment ||
+        ctx.workspace_size_in_bytes < workspace_size_in_bytes())
+      throw std::invalid_argument("RGB backward needs sufficient 256-byte-aligned workspace");
+    auto queue = static_cast<cnrtQueue_t>(ctx.stream);
+    QueueDrain drain{queue};
+    cambricon::rgb_dw::launch(static_cast<const float *>(a.input.data()),
+        static_cast<const float *>(a.grad_out.data()),
+        static_cast<float *>(const_cast<void *>(a.grad_weight->data())),
+        a.grad_bias ? static_cast<float *>(const_cast<void *>(a.grad_bias->data())) : nullptr,
+        static_cast<float *>(ctx.workspace), rows_, cols_, queue);
+    const auto status = cnrtQueueSync(queue);
+    drain.done = true;
+    if (status != cnrtSuccess)
+      throw std::runtime_error("RGB backward synchronization failed");
+  }
+};
+#endif
 
 class ConvolutionBackwardPlan final : public sdk::Implementation<Contract> {
 public:
@@ -244,6 +302,10 @@ Support qualify(const Context &ctx, const Contract::Args &args, const Contract::
     for (auto value : *parameter)
       if (value < 0 || value > INT_MAX)
         return Support::No("CNNL convolution parameter outside int32 range");
+#ifndef INFINIOPS_CAMBRICON_RGB_DW
+  if (affected_rgb(args, attrs))
+    return Support::No("CNNL DIRECT RGB dW requires the mtp_592 ordered kernel");
+#endif
   return Support::Yes();
 }
 
@@ -254,7 +316,11 @@ struct cambricon_cnnl_convolution_backward final {
 void cambricon_cnnl_convolution_backward::publish(sdk::Registry &registry) {
   const auto id = std::string("cambricon.cnnl.convolution_backward:") + Contract::hash;
   registry.add<Contract>({id, Contract::hash, qualify,
-    [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+    [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs)
+        -> std::unique_ptr<sdk::Implementation<Contract>> {
+#ifdef INFINIOPS_CAMBRICON_RGB_DW
+      if (affected_rgb(args, attrs)) return std::make_unique<OrderedRgbPlan>(args);
+#endif
       return std::make_unique<ConvolutionBackwardPlan>(args, attrs);
     }, device});
   registry.set_default<Contract>(device, id);
