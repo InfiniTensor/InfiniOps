@@ -498,7 +498,13 @@ void exercise(const sdk::Registry &registry, Context ctx, std::size_t t, std::si
 }
 } // namespace
 
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+#include "retirement.h"
+int main(int argc, char **argv) try {
+  if (argc == 2 && std::string(argv[1]) == "--retirement") return check_retirement();
+#else
 int main() try {
+#endif
   int count = 0;
   check(mcGetDeviceCount(&count));
   std::cout << "visible=" << count << std::endl;

@@ -3,6 +3,9 @@
 #include "../../../common/cuda_style/gemm/layout.h"
 #include "../common/primary_handle.h"
 #include "submission.h"
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+#include "worker_retirement.h"
+#endif
 #include "vision_pv.h"
 #include "transposed_fp32.h"
 
@@ -40,7 +43,13 @@ public:
                const Contract::Attrs &attrs) override {
     if (!(current_context() == owner_))
       throw std::invalid_argument("MetaX GEMM requires its preparing native context");
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+    const auto live = metax::WorkerRetirement<GemmLibrary>::acquire();
+#endif
     const auto handle = metax::primary_handle<GemmLibrary>(ordinal_, owner_);
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+    metax::WorkerRetirement<GemmLibrary>::install();
+#endif
     submission_.bind_stream(handle, static_cast<mcStream_t>(context.stream));
     const auto submit = [&] {
       if (pv_) return metax::vision_pv::run(handle, context, args);
@@ -137,6 +146,9 @@ Support qualify_gemm(const Context &context, const Contract::Args &args,
         stream_context != native_context.context)
       return Support::No("MetaX GEMM requires a stream in the active native context");
   }
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+  const auto live = metax::WorkerRetirement<GemmLibrary>::acquire();
+#endif
   if (!metax::is_active_primary<GemmLibrary>(current, native_context))
     return Support::No("MetaX GEMM supports the runtime primary context");
   if (qk) return Support::Yes();
