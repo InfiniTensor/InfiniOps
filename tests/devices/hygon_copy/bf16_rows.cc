@@ -38,6 +38,8 @@ void exercise(const Context &ctx, const Context &other, Size width, Size src_pit
   for (Size i = 0; i < input.size(); ++i)
     input[i] = static_cast<Word>(i * 3559 + (i >> 16) * 71);
   checked(cudaMemcpy(src.data(), input.data(), input.size() * sizeof(Word), cudaMemcpyHostToDevice));
+  // Complete default-stream staging before using either non-blocking stream.
+  checked(cudaStreamSynchronize(nullptr));
   auto view = [&](Word *p, Size pitch) {
     return Tensor(p, {rows, width}, dtype, ctx.device, {static_cast<long>(pitch), 1});
   };

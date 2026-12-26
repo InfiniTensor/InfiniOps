@@ -52,6 +52,8 @@ void exercise(const Context &ctx, const Context &other, Size t, Size h,
     input[i] = static_cast<Word>(i * 3559 + (i >> 16) * 71);
   Storage src(input.size()), dst(input.size());
   checked(cudaMemcpy(src.data(), input.data(), input.size() * sizeof(Word), cudaMemcpyHostToDevice));
+  // Complete default-stream staging before using either non-blocking stream.
+  checked(cudaStreamSynchronize(nullptr));
 
   const auto view = [&](Word *p, bool tokens) {
     const Size hs = tokens ? d : pitch, ts = tokens ? h * d : d;
