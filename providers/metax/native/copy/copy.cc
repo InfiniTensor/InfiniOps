@@ -3,6 +3,7 @@
 #include <infini/rt/metax/runtime_.h>
 
 #include "launch.h"
+#include "../../maca/common/primary_handle.h"
 #include "../../../common/cuda_style/copy/inline.cuh"
 #include "../../../common/copy/rows.h"
 #include "../../../common/cuda_style/copy/rows.cuh"
@@ -15,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -46,22 +48,66 @@ std::optional<movement::CopyRows> row_layout(const Contract::Args &args) {
   return rows;
 }
 
+bool aligned_pair(const Contract::Args &args) {
+  static_assert(sizeof(uint4) == 16);
+  return (reinterpret_cast<std::uintptr_t>(args.input.data()) |
+          reinterpret_cast<std::uintptr_t>(args.out.data())) % sizeof(uint4) == 0;
+}
+
+// A token contains 16 independent 64-element heads. Enumerate in token
+// order so both the quotient and remainder use power-of-two divisors.
+// Strides are passed by value in storage units, never via plan-owned memory.
+template <class Word>
+__global__ void copy_heads(Word *__restrict__ dst, const Word *__restrict__ src,
+                           std::size_t sh, std::size_t st, std::size_t dh, std::size_t dt,
+                           unsigned count) {
+  constexpr unsigned width = 64 * sizeof(std::uint16_t) / sizeof(Word);
+  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= count) return;
+  const unsigned token = i / (16 * width);
+  const unsigned head = i / width % 16;
+  const unsigned lane = i % width;
+  dst[token * dt + head * dh + lane] = src[token * st + head * sh + lane];
+}
+
+template <class Word>
+void launch_heads(Runtime::Stream stream, const Contract::Args &args,
+                  const movement::InlineCopyLayout &l) {
+  constexpr unsigned pack = sizeof(Word) / sizeof(std::uint16_t);
+  const auto n = l.count / pack;
+  copy_heads<<<(n - 1) / block_size + 1, block_size, 0, stream>>>(
+      static_cast<Word *>(const_cast<void *>(args.out.data())),
+      static_cast<const Word *>(args.input.data()),
+      l.src[0] / pack, l.src[1] / pack, l.dst[0] / pack, l.dst[1] / pack, n);
+}
+
+// After singleton removal, qualify only non-broadcast token-major or
+// head-major views. Padded rows must contain complete 16-byte packs.
+bool head_layout(const Contract::Args &args, const movement::InlineCopyLayout &l) {
+  if (args.input.dtype() != DataType::kBFloat16 || l.rank != 3 ||
+      l.shape[0] != 16 || l.shape[1] < 512 || l.shape[2] != 64)
+    return false;
+  const auto valid = [&](const std::size_t *s) {
+    return s[2] == 1 && ((s[0] == 64 && s[1] >= 1024 && s[1] % 8 == 0) ||
+                         (s[1] == 64 && s[0] >= 64 * l.shape[1] && s[0] % 8 == 0));
+  };
+  return valid(l.src) && valid(l.dst);
+}
+
 void submit_inline(const Context &context, const Contract::Args &args,
                    const cuda_style::inline_copy::Layout &layout) {
-  const auto check_launch = [] {
-    const auto status = mcGetLastError();
-    if (status != mcSuccess)
-      throw std::runtime_error(mcGetErrorString(status));
-  };
   const auto stream = static_cast<Runtime::Stream>(context.stream);
-  check_launch();
-  if (args.input.element_size() == 8)
+  if (head_layout(args, layout)) {
+    if (aligned_pair(args))
+      launch_heads<uint4>(stream, args, layout);
+    else
+      launch_heads<std::uint16_t>(stream, args, layout);
+  } else if (args.input.element_size() == 8)
     cuda_style::inline_copy::launch<std::uint64_t>(layout, stream, args.input, args.out);
   else if (args.input.element_size() == 4)
     cuda_style::inline_copy::launch<std::uint32_t>(layout, stream, args.input, args.out);
   else
     cuda_style::inline_copy::launch<std::uint16_t>(layout, stream, args.input, args.out);
-  check_launch();
 }
 
 class CopyPlan final : public sdk::Implementation<Contract> {
@@ -81,15 +127,21 @@ public:
       return;
     const auto stream = static_cast<Runtime::Stream>(context.stream);
     if (rows_) {
-      if (args.input.element_size() == 8)
+      // FSDP column slices have a wide pitch and often rebind at a
+      // different column. Vectorize only full packs on every row.
+      const auto lanes = sizeof(uint4) / args.input.element_size();
+      if (rows_->rows == 8 && rows_->width >= 65536 &&
+          (args.input.dtype() == DataType::kBFloat16 || args.input.dtype() == DataType::kFloat32) &&
+          (rows_->width | rows_->src_pitch | rows_->dst_pitch) % lanes == 0 && aligned_pair(args)) {
+        const movement::CopyRows packed{rows_->rows, rows_->width / lanes,
+                                        rows_->src_pitch / lanes, rows_->dst_pitch / lanes};
+        cuda_style::launch_copy_rows<uint4>(packed, block_size, stream, args.input, args.out);
+      } else if (args.input.element_size() == 8)
         cuda_style::launch_copy_rows<std::uint64_t>(*rows_, block_size, stream, args.input, args.out);
       else if (args.input.element_size() == 4)
         cuda_style::launch_copy_rows<std::uint32_t>(*rows_, block_size, stream, args.input, args.out);
       else
         cuda_style::launch_copy_rows<std::uint16_t>(*rows_, block_size, stream, args.input, args.out);
-      const auto status = mcGetLastError();
-      if (status != mcSuccess)
-        throw std::runtime_error(mcGetErrorString(status));
       return;
     }
     const auto &g = execution_->geometry();
@@ -107,6 +159,55 @@ private:
   std::optional<movement::CopyRows> rows_;
   std::unique_ptr<metax::CopyExecution<Runtime, false>> execution_;
 };
+
+// A device ordinal and a stream belonging to the current context do not
+// establish that this is the preparing context. In particular, high-rank
+// fallback plans own device metadata. Guard every route, including DMA,
+// without retaining a borrowed stream or preventing ordered stream changes.
+class ContextPlan final : public sdk::Implementation<Contract> {
+  const metax::ContextIdentity owner_ = metax::current_context();
+  std::unique_ptr<sdk::Kernel<Contract>> kernel_;
+
+  static void check_launch() {
+    const auto status = mcGetLastError();
+    if (status != mcSuccess)
+      throw std::runtime_error(mcGetErrorString(status));
+  }
+
+public:
+  explicit ContextPlan(std::unique_ptr<sdk::Kernel<Contract>> kernel)
+      : kernel_(std::move(kernel)) {
+    if (!owner_.context)
+      throw std::invalid_argument("MetaX Copy requires a preparing context");
+  }
+
+  Support binding_support(const Context &ctx) const override {
+    if (!(metax::current_context() == owner_))
+      return Support::No("MetaX Copy changed its preparing context");
+    // The provider's supports check also verifies the live stream owner.
+    return kernel_->binding_support(ctx);
+  }
+
+  std::size_t workspace_size_in_bytes() const override {
+    return kernel_->workspace_size_in_bytes();
+  }
+
+  void execute(const Context &ctx, const Contract::Args &args,
+               const Contract::Attrs &attrs) override {
+    check_launch();
+    kernel_->execute(ctx, args, attrs);
+    check_launch();
+  }
+};
+
+std::unique_ptr<sdk::Kernel<Contract>> prepare_copy(const Context &context,
+                                                    const Contract::Args &args) {
+  if (auto direct = movement::DirectCopy::prepare(context, args)) return direct;
+  if (auto rows = row_layout(args)) return std::make_unique<CopyPlan>(args, rows);
+  if (auto layout = movement::inline_copy_layout(args.input, args.out))
+    return std::make_unique<cuda_style::inline_copy::Plan<submit_inline>>(*layout);
+  return std::make_unique<CopyPlan>(args, std::nullopt);
+}
 
 struct metax_native_copy final {
   static void publish(sdk::Registry &registry);
@@ -139,12 +240,7 @@ void metax_native_copy::publish(sdk::Registry &registry) {
        },
        [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
            -> std::unique_ptr<sdk::Kernel<Contract>> {
-         if (auto direct = movement::DirectCopy::prepare(context, args)) return direct;
-         const auto rows = row_layout(args);
-         if (rows) return std::make_unique<CopyPlan>(args, rows);
-         if (auto layout = movement::inline_copy_layout(args.input, args.out))
-           return std::make_unique<cuda_style::inline_copy::Plan<submit_inline>>(*layout);
-         return std::make_unique<CopyPlan>(args, std::nullopt);
+         return std::make_unique<ContextPlan>(prepare_copy(context, args));
        },
        device});
   registry.set_default<Contract>(device, id);
