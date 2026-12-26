@@ -51,7 +51,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
 }
 
 #ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
-// Qualify a bijective matrix transpose, optionally with a singleton batch.
+// Qualify a transposed matrix, optionally with a singleton batch.
 // Gapped views can take a much slower CNNL path. The 4096x1152 BF16
 // projection already has a zero-workspace kernel in the default provider.
 Support supports_strided(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
@@ -67,20 +67,37 @@ Support supports_strided(const Context &ctx, const Contract::Args &a, const Cont
   const bool bias = x.dtype() == DataType::kBFloat16 && axis == row &&
                     ((cols == 1024 && (rows == 256 || rows == 330 || rows == 577 ||
                                       rows == 1025 || rows == 4096)) ||
-                     (rows == 4096 && cols == 4304));
+                     (rows == 4096 && (cols == 2048 || cols == 4304)));
   const bool last = x.dtype() == DataType::kFloat32 && axis == row + 1 && rows == 256 &&
                     (cols == 1024 || cols == 1152 || cols == 2560 || cols == 4096);
-  if ((!bias && !last) || x.stride(row) != 1 ||
-      x.stride(row + 1) != static_cast<std::int64_t>(rows))
-    return Support::No("CNNL strided Sum requires a qualified packed transpose");
+  // The dense CNNL tree changes for 2048 and 4304 columns. Keep those
+  // on Reduce_v2, even though the same BANG geometry would fit.
+  const auto pitch = x.stride(row + 1);
+  const bool tiled = x.dtype() == DataType::kBFloat16 && axis == row && rows == 4096 &&
+                     (cols == 1024 || cols == 1152) &&
+                     !(cols == 1152 && pitch == 4096 && x.ndim() == 2) &&
+                     (pitch == 4096 || pitch == 4097 || pitch == 4160);
+  if (x.stride(row) != 1 ||
+      (!tiled && ((!bias && !last) || pitch != static_cast<std::int64_t>(rows))))
+    return Support::No("strided Sum requires a qualified transpose");
 
   int major = 0, minor = 0, patch = 0;
   cnnlGetLibVersion(&major, &minor, &patch);
-  cnrtDeviceProp_t prop{};
+  int isa = 0;
   if (major != 2 || minor != 2 || patch != 14 ||
-      cnrtGetDeviceProperties(&prop, ctx.device.index()) != cnrtSuccess ||
-      std::strcmp(prop.name, "MLU590-M9D") != 0)
-    return Support::No("CNNL strided Sum requires CNNL 2.2.14 on MLU590-M9D");
+      cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, ctx.device.index()) != cnrtSuccess ||
+      isa != 592)
+    return Support::No("CNNL strided Sum requires CNNL 2.2.14 on mtp_592");
+  if (tiled) {
+#ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+    cnrtDeviceProp_t prop{};
+    if (cnrtGetDeviceProperties(&prop, ctx.device.index()) != cnrtSuccess ||
+        std::strcmp(prop.name, "MLU590-M9D") != 0)
+      return Support::No("BANG strided bias Sum requires MLU590-M9D");
+#else
+    return Support::No("4096-row strided bias Sum requires the BANG kernel");
+#endif
+  }
   return Support::Yes();
 }
 #endif
@@ -103,6 +120,13 @@ public:
     const std::int64_t extent = a.input.size(dim);
     const auto inner = static_cast<std::int64_t>(a.out.numel()) / outer;
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+    if (strided_reduce && extent == 4096 && (inner == 1024 || inner == 1152)) {
+      bias_cols_ = int(inner);
+      bias_pitch_ = int(a.input.stride(dim + 1));
+      return;
+    }
+#endif
     // Only this CNNL revision and geometry have a verified BF16 tree.
     const bool transpose = dim == 0 && a.input.ndim() == 2 && extent == 4096 && inner == 1152 &&
                            a.input.dtype() == DataType::kBFloat16 &&
@@ -214,6 +238,13 @@ public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     cnnl::check_workspace(ctx, total_, {&a.input, &a.out});
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+    if (bias_cols_) {
+      launch_strided_bias(static_cast<cnrtQueue_t>(ctx.stream), a.input.data(),
+                          const_cast<void *>(a.out.data()), bias_cols_, bias_pitch_);
+      return;
+    }
+#endif
     if (transpose_) {
       launch_transposed_sum(static_cast<cnrtQueue_t>(ctx.stream), a.input.data(),
                             const_cast<void *>(a.out.data()));
@@ -273,6 +304,9 @@ private:
   }
 
 #ifdef INFINIOPS_CAMBRICON_SMALL_AXIS_SUM
+#ifdef INFINIOPS_CAMBRICON_STRIDED_REDUCE
+  int bias_cols_ = 0, bias_pitch_ = 0;
+#endif
   bool transpose_ = false;
   ColumnSum columns_{};
   SmallAxis small_{};

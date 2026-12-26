@@ -7,7 +7,7 @@
 namespace {
 cnrtQueue_t stream;
 const void *src, *dst;
-unsigned copies, reductions;
+unsigned copies, reductions, launches;
 
 void verify(cnnlHandle_t handle, const void *x) {
   cnrtQueue_t q = nullptr;
@@ -20,13 +20,13 @@ void expect_sum(cnrtQueue_t q, const void *x, const void *y) {
   stream = q;
   src = x;
   dst = y;
-  copies = reductions = 0;
+  copies = reductions = launches = 0;
 }
 
-void check_sum(bool direct) {
-  if (copies != unsigned(!direct) || reductions != 1) std::abort();
-  std::printf("queue=%p copy=%u reduce=%u addresses=ok\n", static_cast<void *>(stream),
-              copies, reductions);
+void check_sum(bool direct, bool bang) {
+  if (copies != unsigned(!direct) || reductions != unsigned(!bang) || (bang && launches != 1)) std::abort();
+  std::printf("queue=%p copy=%u reduce=%u bang=%u addresses=ok\n", static_cast<void *>(stream),
+              copies, reductions, unsigned(bang));
   stream = nullptr;
 }
 
@@ -48,4 +48,17 @@ extern "C" cnnlStatus_t cnnlReduce_v2(cnnlHandle_t h, cnnlReduceDescriptor_t rd,
   if (!call || y != dst || alpha || beta || id || i) std::abort();
   ++reductions;
   return call(h, rd, xd, x, alpha, beta, w, bytes, yd, y, id, i);
+}
+
+extern "C" cnrtRet_t cnrtInvokeKernel(const void *kernel, cnrtDim3_t grid,
+    cnrtFunctionType_t kind, void **args, size_t bytes, cnrtQueue_t queue) {
+  static auto call = reinterpret_cast<decltype(&cnrtInvokeKernel)>(dlsym(RTLD_NEXT, "cnrtInvokeKernel"));
+  if (!call) std::abort();
+  if (stream && !copies && !reductions) {
+    if (queue != stream || !args || *static_cast<const void **>(args[0]) != src ||
+        *static_cast<void **>(args[1]) != dst)
+      std::abort();
+    ++launches;
+  }
+  return call(kernel, grid, kind, args, bytes, queue);
 }

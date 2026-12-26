@@ -1,6 +1,20 @@
 include("${CMAKE_CURRENT_LIST_DIR}/../common/Runtime.cmake")
 infiniops_resolve_cambricon_cnnl(_sum_cnnl_headers _sum_cnnl)
 
+set(_sum_strided_flags)
+option(INFINIOPS_CAMBRICON_STRIDED_REDUCE "Build the qualified explicit CNNL strided Sum variant" OFF)
+if(INFINIOPS_CAMBRICON_STRIDED_REDUCE)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${_sum_cnnl_headers}/cnnl.h" "${_sum_cnnl}")
+  file(SHA256 "${_sum_cnnl_headers}/cnnl.h" _sum_header_hash)
+  file(SHA256 "${_sum_cnnl}" _sum_library_hash)
+  if(NOT _sum_header_hash STREQUAL "b5113158e8cea0fc455b12c70d6ab5426536d41b8983fa7074f0583d4913eb20" OR
+     NOT _sum_library_hash STREQUAL "cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b")
+    message(FATAL_ERROR "Unqualified CNNL header or library for strided Sum")
+  endif()
+  set(_sum_strided_flags -DINFINIOPS_CAMBRICON_STRIDED_REDUCE=1)
+endif()
+
 # Keep standalone CNNL builds usable without the BANG compiler.
 set(_sum_kernel)
 if(EXISTS "$ENV{NEUWARE_HOME}/bin/cncc" AND
@@ -20,7 +34,7 @@ if(EXISTS "$ENV{NEUWARE_HOME}/bin/cncc" AND
   set(_transpose_obj "${PROJECT_BINARY_DIR}/generated/cambricon-transposed-sum.o")
   infiniops_compile_bang_object("${_transpose_obj}" "${_sum_cncc}"
     FLAGS -c "${_sum_arch}" -O3 -fPIC -Wall -Werror -std=c++17
-          "-I$ENV{NEUWARE_HOME}/include" "${CMAKE_CURRENT_LIST_DIR}/transpose.mlu"
+          ${_sum_strided_flags} "-I$ENV{NEUWARE_HOME}/include" "${CMAKE_CURRENT_LIST_DIR}/transpose.mlu"
     DEPENDS "${CMAKE_CURRENT_LIST_DIR}/transpose.mlu" "${CMAKE_CURRENT_LIST_DIR}/columns.h")
   set_source_files_properties("${_sum_obj}" "${_column_obj}" "${_transpose_obj}"
     PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
@@ -37,17 +51,7 @@ if(_sum_kernel)
   target_compile_definitions(infiniops_package_cambricon_cnnl_sum PRIVATE
     INFINIOPS_CAMBRICON_SMALL_AXIS_SUM=1)
 endif()
-
-option(INFINIOPS_CAMBRICON_STRIDED_REDUCE "Build the qualified explicit CNNL strided Sum variant" OFF)
 if(INFINIOPS_CAMBRICON_STRIDED_REDUCE)
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${_sum_cnnl_headers}/cnnl.h" "${_sum_cnnl}")
-  file(SHA256 "${_sum_cnnl_headers}/cnnl.h" _sum_header_hash)
-  file(SHA256 "${_sum_cnnl}" _sum_library_hash)
-  if(NOT _sum_header_hash STREQUAL "b5113158e8cea0fc455b12c70d6ab5426536d41b8983fa7074f0583d4913eb20" OR
-     NOT _sum_library_hash STREQUAL "cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b")
-    message(FATAL_ERROR "Unqualified CNNL header or library for strided Sum")
-  endif()
   target_compile_definitions(infiniops_package_cambricon_cnnl_sum PRIVATE
     INFINIOPS_CAMBRICON_STRIDED_REDUCE=1)
 endif()

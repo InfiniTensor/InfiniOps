@@ -8,7 +8,7 @@
 
 #ifdef SUM_TRACE
 void expect_sum(cnrtQueue_t, const void *, const void *);
-void check_sum(bool);
+void check_sum(bool, bool);
 #endif
 
 namespace {
@@ -18,7 +18,7 @@ using Sum = contracts::Sum;
 const Policy direct{"cambricon.cnnl.sum.strided"};
 
 template <typename T>
-void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bool keep) {
+void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bool keep, size_t gap = 0) {
   constexpr bool last = sizeof(T) == 4;
   constexpr auto type = last ? DataType::kFloat32 : DataType::kBFloat16;
   auto &reg = sdk::global_registry();
@@ -34,16 +34,17 @@ void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bo
                            : Tensor(x, input, type, ctx.device, {1, pitch}),
                      Tensor(y, output, type, ctx.device)};
   };
-  Buffer x((n * m + m + 128) * sizeof(T)), y((count + 128) * sizeof(T));
+  const size_t stride = n + gap;
+  Buffer x((stride * m + 2 * m + 128) * sizeof(T)), y((count + 128) * sizeof(T));
   auto *xp = static_cast<T *>(x.data);
   auto *yp = static_cast<T *>(y.data);
-  auto a = bind(xp, yp, n);
+  auto a = bind(xp, yp, stride);
   auto baseline = reg.prepare<Sum>(ctx, a, attrs);
   require(baseline.provider_id() == std::string("cambricon.cnnl.sum:") + Sum::hash, "default changed");
   auto plan = reg.prepare<Sum>(ctx, a, attrs, direct);
   require(plan.provider_id() == direct.provider_id, "wrong provider");
   std::cout << "n=" << n << " m=" << m << " batch=" << batch << " keep=" << keep
-            << " axis=" << attrs.dim->front() << " item=" << sizeof(T)
+            << " pitch=" << stride << " axis=" << attrs.dim->front() << " item=" << sizeof(T)
             << " ws=" << baseline.workspace_size_in_bytes() << "," << plan.workspace_size_in_bytes()
             << std::endl;
 
@@ -55,16 +56,21 @@ void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bo
   invalid = ctx;
   invalid.stream = nullptr;
   require(!reg.can_prepare<Sum>(invalid, a, attrs, direct), "missing stream qualified");
-  invalid = ctx;
-  invalid.workspace_size_in_bytes = 0;
-  require(!plan.run_if_supported(invalid, a, attrs), "undersized workspace accepted");
-  require(!plan.run_if_supported(ctx, bind(xp, xp + 1, n), attrs), "alias accepted");
-  require(!plan.run_if_supported(ctx, bind(xp, yp, n + 1), attrs), "pitch changed");
+  const bool bang = !last && n == 4096 && (m == 1024 || m == 1152);
+  require(bang == (plan.workspace_size_in_bytes() == 0), "unexpected scratch requirement");
+  if (!bang) {
+    invalid = ctx;
+    invalid.workspace_size_in_bytes = 0;
+    require(!plan.run_if_supported(invalid, a, attrs), "undersized workspace accepted");
+  }
+  require(!plan.run_if_supported(ctx, bind(xp, xp + 1, stride), attrs), "alias accepted");
+  require(!plan.run_if_supported(ctx, bind(xp, yp, n + 2), attrs), "pitch changed");
   require(!plan.run_if_supported(ctx, a, {attrs.dim, !keep}), "keepdim changed");
-  require(!reg.can_prepare<Sum>(ctx, bind(xp, yp, n + 1), attrs, direct), "gap accepted");
+  require(!reg.can_prepare<Sum>(ctx, bind(xp, yp, n + 2), attrs, direct), "gap accepted");
   require(!reg.can_prepare<Sum>(ctx, {Tensor(xp, input, type, ctx.device), a.out}, attrs, direct),
           "dense accepted");
   for (void *ptr : {x.data, y.data, static_cast<void *>(static_cast<char *>(work.data) + 1)}) {
+    if (bang) break;
     invalid = ctx;
     invalid.workspace = ptr;
     bool rejected = false;
@@ -74,10 +80,10 @@ void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bo
   std::mt19937 gen(7119);
   std::vector<T> values(x.bytes / sizeof(T), 0x5531), sentinels(y.bytes / sizeof(T), 0x5531);
   auto original = ctx.stream;
-  for (unsigned pattern = 0; pattern < 4; ++pattern) {
+  for (unsigned pattern = 0; pattern < (bang ? 8u : 4u); ++pattern) {
     const size_t offset = pattern == 0 ? 0 : pattern * 3;
     ctx.stream = pattern % 2 ? other : original;
-    auto live = bind(xp + offset, yp + offset, n);
+    auto live = bind(xp + offset, yp + offset, stride);
     for (size_t col = 0; col < m; ++col) {
       for (size_t row = 0; row < n; ++row) {
         const auto k = last ? col : row;
@@ -95,7 +101,12 @@ void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bo
           case 5: word = k % 2 ? 0x7f7f0000 : 0xff7f0000; break;
           }
         }
-        values[offset + col * n + row] = last ? word : word >> 16;
+        if (pattern >= 4 && pattern <= 6) {
+          const size_t pivot = (j * 17 + pattern * 347) % n;
+          const size_t pair = (pivot + (pattern == 4 ? 32 : pattern == 5 ? 1376 : 1)) % n;
+          word = k == pivot ? 0x70000000 : k == pair ? 0xf0000000 : 0x3f800000;
+        }
+        values[offset + col * stride + row] = last ? word : word >> 16;
       }
     }
     x.put(values);
@@ -106,10 +117,15 @@ void exercise(Context ctx, cnrtQueue_t other, size_t n, size_t m, bool batch, bo
 #ifdef SUM_TRACE
       expect_sum(q, live.input.data(), live.out.data());
 #endif
-      (candidate ? plan : baseline).run(ctx, live);
+      Context submission = ctx;
+      if (candidate && bang) {
+        submission.workspace = nullptr;
+        submission.workspace_size_in_bytes = 0;
+      }
+      (candidate ? plan : baseline).run(submission, live);
       check(cnrtQueueSync(q));
 #ifdef SUM_TRACE
-      check_sum(candidate);
+      check_sum(candidate, candidate && bang);
 #endif
       auto result = y.get<T>();
       require(x.get<T>() == values, "input modified");
@@ -146,6 +162,11 @@ int main() try {
         exercise<uint32_t>(ctx, second.value, 256, m, batch, keep);
       for (size_t n : {256, 330, 577, 1025, 4096})
         exercise<uint16_t>(ctx, second.value, n, 1024, batch, keep);
+      if (batch) exercise<uint16_t>(ctx, second.value, 4096, 1152, batch, keep);
+      for (size_t gap : {1, 64})
+        for (size_t m : {1024, 1152})
+          exercise<uint16_t>(ctx, second.value, 4096, m, batch, keep, gap);
+      exercise<uint16_t>(ctx, second.value, 4096, 2048, batch, keep);
       exercise<uint16_t>(ctx, second.value, 4096, 4304, batch, keep);
     }
   }
