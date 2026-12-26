@@ -2,6 +2,9 @@
 #include "../common/synchronous_dnn.h"
 #include <mcr/mc_runtime.h>
 #include <mcr/mc_runtime_api_deprecated.h>
+#ifdef INFINIOPS_METAX_SOFTMAX_BACKWARD_ROWS
+#include "rows.cuh"
+#endif
 #include <climits>
 #include <mutex>
 #include <stdexcept>
@@ -47,8 +50,9 @@ class Plan final : public sdk::Implementation<Contract> {
     if (descriptor_) mcdnnDestroyTensorDescriptor(descriptor_);
   }
 public:
-  explicit Plan(const Contract::Args &a) : empty_(a.output.numel() == 0) {
+  explicit Plan(const Contract::Args &a, bool rows = false) : empty_(a.output.numel() == 0) {
     if (empty_) return;
+    if (rows) return;
     try {
       check(mcdnnCreateTensorDescriptor(&descriptor_));
       const auto type = a.output.dtype() == DataType::kFloat32 ? MCDNN_DATA_FLOAT :
@@ -67,6 +71,19 @@ public:
     if (empty_) return;
     std::lock_guard<std::mutex> lock(mutex_);
     const auto stream = static_cast<mcStream_t>(ctx.stream);
+#ifdef INFINIOPS_METAX_SOFTMAX_BACKWARD_ROWS
+    if (!descriptor_) {
+      if (!dnn_.binding_support() || !metax_training::Backend::current(ctx))
+        throw std::invalid_argument("MetaX SoftmaxBackward requires its preparing context and stream");
+      if (a.output.dtype() == DataType::kFloat32)
+        metax::softmax_backward::launch<float>(a, stream);
+      else
+        metax::softmax_backward::launch<metax_training::Backend::BFloat16>(a, stream);
+      const auto sync = mcStreamSynchronize(stream);
+      if (sync != mcSuccess) throw std::runtime_error(mcGetErrorString(sync));
+      return;
+    }
+#endif
     dnn_.with_handle(ctx, [&](mcdnnHandle_t handle) {
       float alpha = 1, beta = 0;
       const auto status = mcdnnSoftmaxBackward(handle, MCDNN_SOFTMAX_ACCURATE,
@@ -91,6 +108,21 @@ void metax_maca_softmax_backward::publish(sdk::Registry &registry) {
       return std::make_unique<Plan>(a);
     }, device});
   registry.set_default<Contract>(device, id);
+#ifdef INFINIOPS_METAX_SOFTMAX_BACKWARD_ROWS
+  // Keep the mcDNN result and reduction order for unpinned callers.
+  registry.add_variant<Contract>({
+      std::string("metax.maca.softmax_backward.rows:") + Contract::hash, Contract::hash,
+      [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
+        auto result = supports(ctx, a, attrs);
+        if (!result) return result;
+        if (!a.output.numel() || !metax::softmax_backward::use_rows(a.output))
+          return Support::No("MetaX row backward requires FP32/BF16 width 256..1025 or 4096");
+        return Support::Yes();
+      },
+      [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
+        return std::make_unique<Plan>(a, true);
+      }, device});
+#endif
 }
 }
 INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_softmax_backward)
