@@ -5,6 +5,7 @@
 #include <mcdnn/mcdnn.h>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 
 namespace {
@@ -152,6 +153,25 @@ void test(const sdk::Registry &registry, const Context &first, const Context &se
   check(mcStreamSynchronize(expected_stream));
   require(threw && forwards == 1 && additions == 1, "bias failure hidden or retried");
   verify(first, bias, original, 0, b);
+  if (n == 16) {
+    auto special = b;
+    special[0] = std::numeric_limits<float>::quiet_NaN();
+    special[1] = std::numeric_limits<float>::infinity();
+    special[2] = -special[1];
+    Buffer nonfinite(special);
+    plan.run(first, bind(nonfinite, original, 0));
+    check(mcStreamSynchronize(expected_stream));
+    const auto actual = original.read();
+    for (std::size_t i = 0; i < actual.size(); ++i) {
+      const auto oc = (i / plane) % k;
+      if (i >= n * k * plane || oc >= 3)
+        require(actual[i] == before[i], "nonfinite bias escaped its channel");
+      else
+        require(oc == 0 ? std::isnan(actual[i]) : actual[i] == special[oc],
+                "nonfinite channel bias lost");
+    }
+    require(nonfinite.matches(special), "modified nonfinite bias");
+  }
   std::cout << "PASS FP32 " << n << "x" << c << "x" << side << " -> " << k
             << " FMA, rebind, guards, fallback and bias failure" << std::endl;
 #endif

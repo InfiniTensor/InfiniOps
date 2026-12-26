@@ -140,7 +140,7 @@ public:
   std::size_t workspace_size_in_bytes() const override { return workspace_; }
   bool capture_safe() const override { return false; }
   Support binding_support(const Context &) const override {
-    return metax::current_context() == owner_ ? Support::Yes()
+    return !bias_ || metax::current_context() == owner_ ? Support::Yes()
         : Support::No("mcDNN Conv2d requires its preparing context");
   }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
