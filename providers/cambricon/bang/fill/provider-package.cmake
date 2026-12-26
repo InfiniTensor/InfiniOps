@@ -22,3 +22,10 @@ infiniops_add_provider_package(NAME cambricon_bang_fill ROOT "${CMAKE_CURRENT_LI
   REQUIRES_CONTRACTS creation/fill creation/fill_from_tensor
   SOURCES fill.cc LANGUAGES CXX
   LINK_LIBRARIES infiniops_cambricon_fill_kernel InfiniRT::BackendRuntime)
+
+option(INFINIOPS_CAMBRICON_DENSE_ZERO_AUTO
+  "Prefer the BANG dense BF16 zero candidate for large fills instead of online sampling" OFF)
+if(INFINIOPS_CAMBRICON_DENSE_ZERO_AUTO)
+  target_compile_definitions(infiniops_package_cambricon_bang_fill PRIVATE
+    INFINIOPS_CAMBRICON_DENSE_ZERO_AUTO=1)
+endif()
