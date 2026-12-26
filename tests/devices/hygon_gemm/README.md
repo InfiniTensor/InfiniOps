@@ -33,3 +33,13 @@ The probe reuses the same device addresses while changing shape and data.
 It checks every output against integer dot products rounded once to BF16.
 A run on one fixed shape can miss failures on the first calls after a switch.
 This is an optional correctness stress test, not a timing benchmark.
+
+## Ordered BF16 projection
+
+For a modern Hygon SDK containing the GEMM default and the strided domain,
+configure with `-DHYGON_GEMM_MODERN=ON`, build just
+`--target hygon_gemm_projection_2560` and run
+`hygon_gemm_projection_2560 ORDINAL` on an idle device. The fixture uses
+the public prepared API with reduced precision permitted, verifies both
+compact B layouts and checks the original FP32 accumulation order, guard
+words, tail rows and nearby fallback shapes.
