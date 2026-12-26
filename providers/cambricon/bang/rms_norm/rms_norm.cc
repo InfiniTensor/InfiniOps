@@ -2,6 +2,12 @@
 
 #include "submission.h"
 
+#ifdef INFINIOPS_CAMBRICON_RMS_RESIDENT
+#include "resident.h"
+#include <infini/rt/extensions.h>
+#include <cstring>
+#endif
+
 namespace {
 using namespace infini::ops;
 using Contract = contracts::RmsNorm;
@@ -76,6 +82,63 @@ private:
   cambricon::RmsNormSubmission<true> submission_;
 };
 
+#ifdef INFINIOPS_CAMBRICON_RMS_RESIDENT
+namespace rms = cambricon::rms;
+namespace rt = infini::rt::runtime;
+
+void *queue_owner(const Context &ctx) {
+  if (!ctx.stream) return nullptr;
+  const auto owner = rt::CurrentGraphContext(static_cast<cnrtQueue_t>(ctx.stream));
+  if (!owner.valid() || owner.scope != rt::GraphContext::Scope::Native || owner.device != ctx.device)
+    return nullptr;
+  return owner.context;
+}
+
+// Call only after contract and provider validation. Do not probe the
+// device for unrelated dtypes, widths or layouts.
+void *resident_context(const Context &ctx, const Contract::Args &a) {
+  if (a.input.dtype() != DataType::kBFloat16 || a.weight.dtype() != DataType::kBFloat16 ||
+      a.input.ndim() != 2 || a.input.size(1) != rms::width ||
+      !a.input.size(0) || a.input.size(0) > rms::max_rows ||
+      !a.input.IsContiguous() || !a.out.IsContiguous() || !a.weight.IsContiguous())
+    return nullptr;
+  auto *owner = queue_owner(ctx);
+  if (!owner) return nullptr;
+  const int index = static_cast<int>(ctx.device.index());
+  cnrtDeviceProp_t prop{};
+  int isa = 0;
+  if (cnrtGetDeviceProperties(&prop, index) != cnrtSuccess ||
+      std::strcmp(prop.name, "MLU590-M9D") != 0 ||
+      cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, index) != cnrtSuccess || isa != 592)
+    return nullptr;
+  return owner;
+}
+
+class Resident final : public sdk::Implementation<Contract> {
+  void *const owner_;
+
+public:
+  explicit Resident(void *owner) : owner_(owner) {}
+
+  Support binding_support(const Context &ctx) const override {
+    if (queue_owner(ctx) != owner_)
+      return Support::No("resident RMSNorm requires a queue owned by the active MLU context");
+    return Support::Yes();
+  }
+
+  void execute(const Context &ctx, const Args &a, const Attrs &attrs) override {
+    if (cnrtGetLastError() != cnrtSuccess)
+      throw std::runtime_error("prior CNRT error before resident RMSNorm");
+    const rms::Rows rows{static_cast<const unsigned short *>(a.input.data()),
+                         static_cast<const unsigned short *>(a.weight.data()),
+                         static_cast<unsigned short *>(const_cast<void *>(a.out.data())),
+                         static_cast<int>(a.input.size(0)), attrs.eps};
+    if (rms::launch(rows, static_cast<cnrtQueue_t>(ctx.stream)) != cnrtSuccess)
+      throw std::runtime_error("resident RMSNorm submission failed");
+  }
+};
+#endif
+
 struct cambricon_bang_rms_norm final {
   static void publish(sdk::Registry &registry);
 };
@@ -84,7 +147,12 @@ void cambricon_bang_rms_norm::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.rms_norm.0:") + Contract::hash;
   registry.add<Contract>({
       id, Contract::hash, supports,
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
+      []([[maybe_unused]] const Context &ctx, const Contract::Args &args,
+         const Contract::Attrs &) -> std::unique_ptr<sdk::Kernel<Contract>> {
+#ifdef INFINIOPS_CAMBRICON_RMS_RESIDENT
+        if (auto *owner = resident_context(ctx, args))
+          return std::make_unique<Resident>(owner);
+#endif
         return std::make_unique<RmsNormKernel>(args);
       }, device});
   registry.set_default<Contract>(device, id);

@@ -1,0 +1,72 @@
+#include "resident.h"
+
+#include <bang.h>
+#include <cmath>
+
+namespace infini::ops::cambricon::rms {
+namespace {
+using BF = __bang_bfloat16;
+
+// Each task owns disjoint complete rows. Input for a tile is resident
+// before the first store, including for exact in-place normalization.
+template <int Batch>
+__mlu_global__ void normalize(Rows a) {
+  static_assert(Batch >= 1 && Batch <= 8 && width % 128 == 0);
+  // At Batch=8 the two BF16 tiles and FP32 scratch use 512000 bytes.
+  __nram__ BF io[(Batch == 1 ? 1 : 2) * Batch * width];
+  __nram__ float x[Batch * width], square[Batch * width], weight[width];
+  BF *data = io;
+  __memcpy(data, a.weight, width * sizeof(BF), GDRAM2NRAM);
+  __bang_bfloat162float(weight, data, width);
+
+  const int delta = taskDim * Batch;
+  const int first = taskId * Batch;
+  if constexpr (Batch > 1)
+    __memcpy(data, a.input + first * width, Batch * width * sizeof(BF), GDRAM2NRAM);
+  for (int row = first; row < a.rows; row += delta) {
+    const int count = a.rows - row < Batch ? a.rows - row : Batch;
+    const int lanes = count * width;
+    BF *next = data == io ? io + Batch * width : io;
+    if constexpr (Batch == 1) {
+      __memcpy(data, a.input + row * width, width * sizeof(BF), GDRAM2NRAM);
+    } else if (row + delta < a.rows) {
+      const int left = a.rows - row - delta;
+      const int take = left < Batch ? left : Batch;
+      __memcpy_async(next, a.input + (row + delta) * width, take * width * sizeof(BF), GDRAM2NRAM);
+    }
+
+    __bang_bfloat162float(x, data, lanes);
+    __bang_mul(square, x, x, lanes);
+    for (int j = 0; j < count; ++j) {
+      const float sum = __bang_sum(square + j * width, width);
+      const float scale = 1.f / sqrtf(sum / float(width) + a.eps);
+      __bang_mul_scalar(x + j * width, x + j * width, scale, width);
+    }
+    // Plain RmsNorm rounds only once, after multiplication by the weight.
+    if constexpr (Batch == 1)
+      __bang_mul(x, x, weight, width);
+    else
+      __bang_cycle_mul(x, x, weight, lanes, width);
+    __bang_float2bfloat16_rn(data, x, lanes);
+    if constexpr (Batch > 1) __sync_io();
+    __memcpy(a.out + row * width, data, lanes * sizeof(BF), NRAM2GDRAM);
+    if constexpr (Batch > 1) data = next;
+  }
+}
+} // namespace
+
+cnrtRet_t launch(Rows args, cnrtQueue_t queue) {
+  // A multi-row task must have a full first tile. Only later tiles can
+  // be partial. Grid strides and all element offsets fit signed int.
+  const cnrtDim3_t grid{unsigned(args.rows < tasks ? args.rows : tasks), 1, 1};
+  if (args.rows >= tasks * 8)
+    normalize<8><<<grid, cnrtFuncTypeBlock, queue>>>(args);
+  else if (args.rows >= tasks * 4)
+    normalize<4><<<grid, cnrtFuncTypeBlock, queue>>>(args);
+  else if (args.rows >= tasks * 2)
+    normalize<2><<<grid, cnrtFuncTypeBlock, queue>>>(args);
+  else
+    normalize<1><<<grid, cnrtFuncTypeBlock, queue>>>(args);
+  return cnrtGetLastError();
+}
+} // namespace infini::ops::cambricon::rms
