@@ -7,7 +7,7 @@ namespace {
 // A floating-point conversion here would canonicalize NaN payloads, unlike
 // unpack_bf16 in the general strided kernel.
 __mlu_global__ void expand_rows(const unsigned short *src, unsigned short *dst,
-                               int rows, int width, int pitch) {
+                               int rows, int width, int input_pitch, int pitch) {
   if (__is_mpu()) return;
   constexpr int tile = 1024;
   __nram__ unsigned short input[tile], output[2 * tile];
@@ -17,7 +17,7 @@ __mlu_global__ void expand_rows(const unsigned short *src, unsigned short *dst,
     const int row = block / tiles;
     const int col = (block % tiles) * tile;
     const int n = width - col < tile ? width - col : tile;
-    __memcpy(input, src + row * width + col, 2 * n, GDRAM2NRAM);
+    __memcpy(input, src + row * input_pitch + col, 2 * n, GDRAM2NRAM);
     __memcpy(output + 1, input, 2, NRAM2NRAM, 4, 2, n - 1);
     __memcpy(dst + 2 * (row * pitch + col), output, 4 * n, NRAM2GDRAM);
   }

@@ -7,7 +7,7 @@ void launch_bang_cast_pitched(const void *x, void *y, int rows, int width, int p
                               cnrtQueue_t queue) {
   const cnrtDim3_t grid = {4, 8, 1};
   expand_rows<<<grid, cnrtFuncTypeUnion1, queue>>>(
-      static_cast<const unsigned short *>(x), static_cast<unsigned short *>(y), rows, width, pitch);
+      static_cast<const unsigned short *>(x), static_cast<unsigned short *>(y), rows, width, width, pitch);
   check_bang_launch();
 }
 #else
