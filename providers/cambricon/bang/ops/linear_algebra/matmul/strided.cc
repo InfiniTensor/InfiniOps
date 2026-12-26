@@ -3,7 +3,9 @@
 void launch_bang_matmul(BangProduct, cnrtQueue_t);
 
 #ifdef INFINIOPS_BANG_DEVICE
+#include "../bf16_short_bmm.h"
 void launch_bang_matmul(BangProduct a, cnrtQueue_t queue) {
+  if (launch_short_bmm(a, queue)) return;
   const cnrtDim3_t grid = {4, 8, 1};
   matrix_product<<<grid, cnrtFuncTypeUnion1, queue>>>(a);
   check_bang_launch();
