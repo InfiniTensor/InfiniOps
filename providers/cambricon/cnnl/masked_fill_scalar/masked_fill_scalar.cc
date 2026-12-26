@@ -17,14 +17,39 @@ namespace vendor = cambricon::cnnl;
 using Contract = contracts::MaskedFillScalar;
 constexpr auto device = Device::Type::kCambricon;
 
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+// A row may have trailing storage padding. Require one linear pitch for all
+// outer axes and one mask byte per row, never a mask shared across heads.
+bool bf16_rows(const Contract::Args &a, double value) {
+  const auto rank = a.out.ndim();
+  if (rank != 3 || a.mask.ndim() != rank || a.out.dtype() != DataType::kBFloat16 ||
+      !((value == 0 && !std::signbit(value)) || (std::isinf(value) && value < 0)))
+    return false;
+  const auto rows = a.out.size(1);
+  if (a.out.size(0) != 1 || rows < 512 || rows > 1153 || a.out.size(2) != 4096 ||
+      a.input.shape() != a.out.shape() || a.input.stride(2) != 1 || a.out.stride(2) != 1 ||
+      a.mask.size(1) != rows || a.mask.stride(1) != 1 ||
+      (a.mask.size(2) != 1 && a.mask.stride(2) != 0))
+    return false;
+  for (const auto *t : {&a.input, &a.out})
+    if (t->stride(1) < 4096 || t->stride(1) > 8192) return false;
+  return true;
+}
+#endif
+
 Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
   if (ctx.device.type() != device || !ctx.stream || a.input.device() != ctx.device ||
       a.mask.device() != ctx.device || a.out.device() != ctx.device)
     return Support::No("CNNL MaskedFill requires an explicit stream on its device");
   if ((a.input.dtype() != DataType::kFloat32 && a.input.dtype() != DataType::kBFloat16) ||
-      a.out.ndim() > CNNL_DIM_MAX || !a.out.IsContiguous() ||
+      a.out.ndim() > CNNL_DIM_MAX ||
       a.out.numel() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     return Support::No("CNNL MaskedFill requires dense FP32/BF16 output within CNNL rank and size limits");
+  if (!a.out.IsContiguous()
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+      && !bf16_rows(a, attrs.value)
+#endif
+  ) return Support::No("MaskedFill requires dense output or supported pitched rows");
   for (const auto *t : {&a.input, &a.mask}) {
     std::size_t bytes = 0;
     if (!rules::unary_detail::byte_span(*t,bytes) || bytes > std::numeric_limits<int>::max())
@@ -93,6 +118,10 @@ public:
   MaskedFill(const Contract::Args &a, const Contract::Attrs &attrs)
       : value_(static_cast<float>(attrs.value)), narrow_(as_bf16(value_)) {
     if (!a.out.numel()) return;
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+    bf16_rows_ = bf16_rows(a, attrs.value);
+    if (bf16_rows_) return;
+#endif
     handle_ = vendor::create_handle<true>();
     input_ = descriptor(a.input);
     mask_ = descriptor(a.mask);
@@ -140,6 +169,11 @@ public:
     auto *out = const_cast<void *>(a.out.data());
     const bool alias = out == a.input.data();
 #ifdef INFINIOPS_MASKED_ZERO_ROWS
+    if (bf16_rows_) {
+      cambricon::masked_bf16_rows(out, a.input.data(), a.mask.data(), a.out.size(1),
+                                  a.input.stride(1), a.out.stride(1), narrow_, stream);
+      return;
+    }
     if (rows_ && alias) {
       cambricon::masked_zero_rows(out, a.mask.data(), rows_, stream);
       return;
@@ -160,6 +194,7 @@ public:
 
 private:
 #ifdef INFINIOPS_MASKED_ZERO_ROWS
+  bool bf16_rows_ = false;
   int rows_ = 0;
 #endif
   const float value_;

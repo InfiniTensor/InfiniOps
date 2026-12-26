@@ -5,6 +5,34 @@
 
 namespace infini::ops::cambricon {
 namespace {
+// Preserve BF16 bits, including signed zeros and NaN payloads. An exact
+// alias needs neither source traffic nor writes to unselected rows.
+__mlu_global__ void fill_rows(unsigned short *out, const unsigned short *input,
+                              const unsigned char *mask, int rows, int input_pitch,
+                              int output_pitch, unsigned short fill) {
+  constexpr int width = 4096;
+  constexpr int group = 8;
+  __nram__ unsigned short values[width];
+  __nram__ unsigned short data[group][width];
+  __nram__ unsigned char flags[group];
+  __bang_write_value(values, width, fill);
+  for (int start = taskId * group; start < rows; start += taskDim * group) {
+    const int count = rows - start < group ? rows - start : group;
+    __memcpy(flags, mask + start, count, GDRAM2NRAM);
+    if (out != input) {
+      for (int i = 0; i < count; ++i)
+        if (!flags[i])
+          __memcpy_async(data[i], input + (start + i) * input_pitch, sizeof(values), GDRAM2NRAM);
+      __sync();
+    }
+    for (int i = 0; i < count; ++i)
+      if (flags[i] || out != input)
+        __memcpy_async(out + (start + i) * output_pitch, flags[i] ? values : data[i],
+                       sizeof(values), NRAM2GDRAM);
+    __sync();
+  }
+}
+
 __mlu_global__ void zero_rows(unsigned *out, const unsigned char *mask, int rows) {
   constexpr int width = 4096;
   constexpr int chunk = 65536;
@@ -39,6 +67,18 @@ __mlu_global__ void zero_rows(unsigned *out, const unsigned char *mask, int rows
   }
 }
 } // namespace
+
+void masked_bf16_rows(void *out, const void *input, const void *mask, int rows, int input_pitch,
+                       int output_pitch, unsigned short fill, cnrtQueue_t queue) {
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon error before MaskedFill launch");
+  const cnrtDim3_t grid{32, 1, 1};
+  fill_rows<<<grid, cnrtFuncTypeBlock, queue>>>(
+      static_cast<unsigned short *>(out), static_cast<const unsigned short *>(input),
+      static_cast<const unsigned char *>(mask), rows, input_pitch, output_pitch, fill);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon MaskedFill BF16 row launch failed");
+}
 
 void masked_zero_rows(void *out, const void *mask, int rows, cnrtQueue_t queue) {
   if (cnrtGetLastError() != cnrtSuccess)
