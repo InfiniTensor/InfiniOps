@@ -75,6 +75,7 @@ __global__ void float_to_bf16(const float *src,__nv_bfloat16 *dst,std::size_t fi
   auto i=static_cast<std::size_t>(blockIdx.x)*blockDim.x+threadIdx.x;
   if(i<n) dst[first+i]=__float2bfloat16_rn(src[first+i]);
 }
+#ifdef INFINIOPS_HYGON_CAST_SCORE_ROWS
 // One block per attention row. Keep the scalar DTK conversion, including
 // its NaN handling, and issue one launch instead of 17 capped fragments.
 __global__ void cast_score_rows(const float *src, __nv_bfloat16 *dst) {
@@ -91,6 +92,8 @@ __global__ void cast_score_rows(const float *src, __nv_bfloat16 *dst) {
   }
 }
 
+#endif
+
 class Plan final : public sdk::Implementation<Contract> {
  public:
   explicit Plan(const Contract::Args &args)
@@ -106,6 +109,7 @@ class Plan final : public sdk::Implementation<Contract> {
       if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
       return;
     }
+#ifdef INFINIOPS_HYGON_CAST_SCORE_ROWS
     // Check both live addresses on each binding. Other layouts, offsets
     // and dtype pairs continue through the original launch loop.
     if (n_ == (std::size_t(1) << 28) && a.input.dtype() == DataType::kFloat32 &&
@@ -121,6 +125,7 @@ class Plan final : public sdk::Implementation<Contract> {
       if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
       return;
     }
+#endif
     constexpr std::size_t cap=65535u*256u;
     for(std::size_t first=0;first<n_;) {
       auto n=std::min(cap,n_-first); auto blocks=static_cast<unsigned>((n+255)/256);
