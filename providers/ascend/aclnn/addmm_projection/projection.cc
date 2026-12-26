@@ -67,6 +67,7 @@ public:
     // Qualify the measured projection envelope only. Larger reductions
     // (notably K=4304) can cost more with bias than Matmul followed by Add.
     if (!m || !k || !n || m > 4096 || n > 4304 || k > 4096 || k % 32 || n % 16 ||
+        (m > 2048 && k > 1536) ||
         a.bias.ndim() != 1 || a.bias.size(0) != n || a.bias.stride(0) != 1 ||
         !dense(a.input) || !dense(a.out) || a.other.stride(0) != 1 ||
         a.other.stride(1) != static_cast<std::ptrdiff_t>(k))
@@ -153,10 +154,21 @@ void ascend_aclnn_addmm_projection::publish(sdk::Registry &registry) {
         return std::make_unique<Projection>(ctx, args);
       }, device};
 #ifdef INFINIOPS_PROJECTION_DOMAIN
-  registry.add_domain<Contract>(std::move(provider));
-#else
-  registry.add_variant<Contract>(std::move(provider));
+  // Small projections can be dominated by host latency and long reductions
+  // can regress on the vendor's bias tiling. Keep these explicit-only.
+  auto large = provider;
+  large.id += ".large";
+  large.supports = [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &v) {
+    auto status = Projection::supports(ctx, a, v);
+    if (!status) return status;
+    if (a.input.size(0) < 1024 || a.input.size(1) < 768 || a.input.size(1) > 1536 ||
+        a.out.size(1) < 1024 || a.out.numel() < 2097152)
+      return Support::No("Addmm projection domain requires a large output and a moderate reduction");
+    return Support::Yes();
+  };
+  registry.add_domain<Contract>(std::move(large));
 #endif
+  registry.add_variant<Contract>(std::move(provider));
 #ifdef INFINIOPS_PROJECTION_STANDALONE
   registry.set_default<Contract>(device, id);
 #endif

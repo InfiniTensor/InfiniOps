@@ -4,7 +4,9 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -59,7 +61,7 @@ struct Buffer {
 };
 
 void run(aclrtStream stream, aclrtStream other, aclrtStream foreign, size_t m, size_t k, size_t n,
-         bool standalone) {
+         bool standalone, bool domain) {
   Context ctx(device);
   ctx.stream = stream;
   Buffer x(m*k), w(n*k), b(n), y(m*n);
@@ -70,8 +72,13 @@ void run(aclrtStream stream, aclrtStream other, aclrtStream foreign, size_t m, s
                     {y.at(p), {m,n}, dtype, device}};
   };
   const auto a = bind(0);
-  auto plan = registry.prepare<Op>(ctx, a, {}, standalone ? Policy{} : policy);
-  require(plan.provider_id() == policy.provider_id, "unexpected Addmm plan");
+  const Policy large{policy.provider_id + ".large"};
+  const bool use_large = domain && m == 4096;
+  require(bool(registry.can_prepare<Op>(ctx, a, {}, large)) == use_large,
+          "unexpected domain eligibility");
+  const auto &requested = use_large ? large : policy;
+  auto plan = registry.prepare<Op>(ctx, a, {}, standalone ? Policy{} : requested);
+  require(plan.provider_id() == requested.provider_id, "unexpected Addmm plan");
   auto bytes = plan.workspace_size_in_bytes();
   auto workspace = allocate(bytes);
   ctx.workspace = workspace.get();
@@ -84,6 +91,10 @@ void run(aclrtStream stream, aclrtStream other, aclrtStream foreign, size_t m, s
                       {nullptr, {large_k,1152}, dtype, device, {1,4304}},
                       {nullptr, {4096,1152}, dtype, device}};
   require(!registry.can_prepare<Op>(ctx, down, {}, policy), "large K should use the fallback");
+  const Op::Args long_dot{{nullptr, {1152}, dtype, device}, {nullptr, {4096,4096}, dtype, device},
+                          {nullptr, {4096,1152}, dtype, device, {1,4096}},
+                          {nullptr, {4096,1152}, dtype, device}};
+  require(!registry.can_prepare<Op>(ctx, long_dot, {}, policy), "unqualified long projection");
   const Tensor row_major(w.at(0), {k,n}, dtype, device);
   const auto unsupported = [&](const Op::Args &args, Op::Attrs attrs = {}) {
     return !registry.can_prepare<Op>(ctx, args, attrs, policy);
@@ -113,6 +124,10 @@ void run(aclrtStream stream, aclrtStream other, aclrtStream foreign, size_t m, s
     bool rejected = false;
     try { plan.run(ctx, a); } catch (const std::invalid_argument &) { rejected = true; }
     require(rejected, "accepted aliasing workspace");
+    ctx.workspace = static_cast<char *>(workspace.get()) + 1;
+    rejected = false;
+    try { plan.run(ctx, a); } catch (const std::invalid_argument &) { rejected = true; }
+    require(rejected, "accepted misaligned workspace");
     ctx.workspace = workspace.get();
   }
   require(before == launches, "a rejected binding reached ACLNN");
@@ -153,7 +168,23 @@ void run(aclrtStream stream, aclrtStream other, aclrtStream foreign, size_t m, s
   plan.call(ctx, a);
   check(aclrtSynchronizeStream(stream));
   for (auto buf : {&x, &w, &b, &y}) buf->compare();
-  require(launches == before+3, "wrong aclnnAddmm hit count");
+  // A nonfinite bias must affect its own column only.
+  b.host[0] = BF::FromFloat(std::numeric_limits<float>::quiet_NaN());
+  b.host[1] = BF::FromFloat(std::numeric_limits<float>::infinity());
+  b.host[2] = BF::FromFloat(-std::numeric_limits<float>::infinity());
+  b.upload();
+  plan.run(ctx, a);
+  check(aclrtSynchronizeStream(stream));
+  std::vector<BF> got(y.host.size());
+  check(aclrtMemcpy(got.data(), got.size()*2, y.at(0), got.size()*2, ACL_MEMCPY_DEVICE_TO_HOST));
+  for (size_t i = 0; i < got.size(); ++i) {
+    const float value = got[i].ToFloat();
+    if (i >= m*n || i%n >= 3) require(value == y.host[i].ToFloat(), "neighbor or guard changed");
+    else if (i%n == 0) require(std::isnan(value), "lost NaN bias");
+    else require(std::isinf(value) && (value > 0) == (i%n == 1), "lost signed infinite bias");
+  }
+  for (auto buf : {&x, &w, &b}) buf->compare();
+  require(launches == before+4, "wrong aclnnAddmm hit count");
 }
 
 } // namespace
@@ -171,12 +202,14 @@ int main(int argc, char **argv) try {
   check(aclrtCreateContext(&foreign, 0));
   check(aclrtCreateStream(&wrong));
   check(aclrtSetCurrentContext(owner));
-  bool standalone = argc == 2 && std::string(argv[1]) == "standalone";
-  require(sdk::global_registry().has_default(Op::key, device.type()) == standalone,
-          "unexpected standalone selection");
-  run(s, t, wrong, 1025, 1024, 1024, standalone);
-  run(t, s, wrong, 4096, 1152, 1152, standalone);
-  run(s, t, wrong, 33, 256, 128, standalone);
+  const std::string mode = argc == 2 ? argv[1] : "variant";
+  const bool standalone = mode == "standalone", domain = mode == "domain";
+  require(standalone || domain || mode == "variant" || mode == "coexist", "invalid test mode");
+  require(sdk::global_registry().has_default(Op::key, device.type()) == (mode != "variant"),
+          "unexpected default selection");
+  run(s, t, wrong, 1025, 1024, 1024, standalone, domain);
+  run(t, s, wrong, 4096, 1152, 1152, standalone, domain);
+  run(s, t, wrong, 33, 256, 128, standalone, domain);
   check(aclrtDestroyStream(t));
   check(aclrtDestroyStream(s));
   check(aclrtSetCurrentContext(foreign));
