@@ -141,27 +141,86 @@ __global__ void affine_gradient(const T *dy, const T *x, const float *mean,
   if (db) db[col] = static_cast<T>(bias_sum);
 }
 
-// Parameter-only calls use eight columns per wave to hide load latency.
-// With dX, give each block more columns to keep most blocks on input rows.
-template <bool WithInput>
-constexpr int columns_per_wave = WithInput ? 32 : 8;
+// A wave owns several rows. Broadcast consecutive pairs within each
+// subgroup, keeping both FP32 recurrences in ascending column order.
+template <class T, int Width, int Columns>
+__device__ __forceinline__ void wave_rows(const T *dy, const T *x, const T *weight,
+                                          const float *mean, const float *rstd, T *dx,
+                                          int block) {
+  constexpr int items = Width / Columns;
+  const int row = block * (lanes / Columns) + threadIdx.x / Columns;
+  const int lane = threadIdx.x % Columns;
+  const float avg = mean[row], inv = rstd[row];
+  Pair p{};
+  constexpr int chunk = 12;
+  static_assert(Width % (Columns * chunk) == 0 && lanes % Columns == 0);
+  for (int base = 0; base < Width; base += chunk * Columns) {
+    Pair values[chunk];
+#pragma unroll
+    for (int i = 0; i < chunk; ++i) {
+      const int col = base + i * Columns + lane;
+      const int k = row * Width + col;
+      float g = static_cast<float>(dy[k]);
+      if (weight) g *= static_cast<float>(weight[col]);
+      values[i] = {g, (static_cast<float>(x[k]) - avg) * inv};
+    }
+#pragma unroll
+    for (int i = 0; i < chunk; ++i) {
+#pragma unroll
+      for (int j = 0; j < Columns; ++j) {
+        const float g = __shfl_sync(~0ULL, values[i].a, j, Columns);
+        const float n = __shfl_sync(~0ULL, values[i].b, j, Columns);
+        p.a += g;
+        p.b += g * n;
+      }
+    }
+  }
+#pragma unroll 12
+  for (int i = 0; i < items; ++i) {
+    const int col = lane + i * Columns;
+    const int k = row * Width + col;
+    float g = static_cast<float>(dy[k]);
+    if (weight) g *= static_cast<float>(weight[col]);
+    const float n = (static_cast<float>(x[k]) - avg) * inv;
+    dx[k] = static_cast<T>(inv * (g - (p.a + n * p.b) / Width));
+  }
+}
+
+constexpr int vision_columns = 8;
+constexpr int vision_rows = lanes / vision_columns;
+static_assert(4096 % vision_rows == 0);
+
+template <class T>
+__global__ void vision_input(const T *dy, const T *x, const T *weight,
+                             const float *mean, const float *rstd, T *dx) {
+  wave_rows<T, 1152, vision_columns>(dy, x, weight, mean, rstd, dx, blockIdx.x);
+}
+
+// Only the 1024-wide fused path still needs a two-wave row block.
+// The 1152-wide path shares the parameter-only tiling.
+template <bool WideBlock>
+constexpr int columns_per_wave = WideBlock ? 32 : 8;
 
 template <class T, int Width, int Rows, bool WithInput, bool BiasOnly>
 __global__ void backward_columns(const T *dy, const T *x, const T *weight,
                                  const float *mean, const float *rstd, T *dx,
                                  T *dw, T *db) {
-  constexpr int columns = columns_per_wave<WithInput>;
+  constexpr bool wide_block = WithInput && Width != 1152;
+  constexpr int columns = columns_per_wave<wide_block>;
   constexpr int stripes = lanes / columns;
-  constexpr int items = WithInput ? 8 : 4;
+  constexpr int items = wide_block ? 8 : 4;
   constexpr int tile = items * stripes;
-  constexpr int waves = WithInput ? threads / lanes : 1;
+  constexpr int waves = wide_block ? threads / lanes : 1;
   constexpr int blocks = Width / (columns * waves);
   static_assert(Width % (columns * waves) == 0 && Rows % tile <= 1);
   // dX and the two parameters have disjoint destinations. No block
   // consumes another block's result.
   if constexpr (WithInput) {
     if (blockIdx.x >= blocks) {
-      input_row<T, Width>(dy, x, weight, mean, rstd, dx, blockIdx.x - blocks);
+      if constexpr (Width == 1152)
+        wave_rows<T, Width, vision_columns>(dy, x, weight, mean, rstd, dx, blockIdx.x - blocks);
+      else
+        input_row<T, Width>(dy, x, weight, mean, rstd, dx, blockIdx.x - blocks);
       return;
     }
   }
@@ -221,12 +280,23 @@ class RowPlan final : public sdk::Implementation<Op> {
     } else {
       if constexpr (std::is_same_v<T, Backend::BFloat16>) {
         constexpr int target_rows = Width == 1152 ? 4096 : 1025;
+        if constexpr (Width == 1152) {
+          if (rows == target_rows && a.grad_input && !a.grad_weight && !a.grad_bias) {
+            vision_input<<<target_rows / vision_rows, lanes, 0, stream>>>(
+                read<T>(a.grad_out), read<T>(a.input), optional_read<T>(a.weight),
+                read<float>(a.mean), read<float>(a.rstd), write<T>(*a.grad_input));
+            Backend::check_launch();
+            return;
+          }
+        }
         if (rows == target_rows && (a.grad_weight || a.grad_bias)) {
           const auto launch = [&](auto with_input, auto bias_only) {
             constexpr bool dx = decltype(with_input)::value;
-            constexpr int block_size = dx ? threads : lanes;
-            constexpr int columns = columns_per_wave<dx> * (block_size / lanes);
-            constexpr int blocks = Width / columns + (dx ? target_rows : 0);
+            constexpr bool wide_block = dx && Width != 1152;
+            constexpr int block_size = wide_block ? threads : lanes;
+            constexpr int columns = columns_per_wave<wide_block> * (block_size / lanes);
+            constexpr int rows_per_block = Width == 1152 ? vision_rows : 1;
+            constexpr int blocks = Width / columns + (dx ? target_rows / rows_per_block : 0);
             backward_columns<T, Width, target_rows, dx, decltype(bias_only)::value>
                 <<<blocks, block_size, 0, stream>>>(
                     read<T>(a.grad_out), read<T>(a.input), optional_read<T>(a.weight),
