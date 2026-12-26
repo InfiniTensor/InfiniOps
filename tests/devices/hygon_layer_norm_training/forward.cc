@@ -55,6 +55,7 @@ struct Case {
     x.reset(input);
     weight.reset(w);
     bias.reset(b);
+    checked(cudaStreamSynchronize(nullptr));
   }
 
   F::Args args(Device device) {
@@ -93,6 +94,7 @@ void check_order(Context &ctx, Case &data) {
   data.x.reset(x);
   data.weight.reset(w);
   data.bias.reset(b);
+  checked(cudaStreamSynchronize(nullptr));
   auto args = data.args(ctx.device);
   auto plan = sdk::global_registry().prepare<F>(ctx, args, {1.e-6});
   plan.run(ctx, args);
