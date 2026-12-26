@@ -43,7 +43,14 @@ public:
   GemmSubmission(const Tensor &a, const Tensor &b, const Tensor &y, bool transpose_a)
       : a_(a), b_(b), y_(y), m_(y.size(-2)), n_(y.size(-1)),
         k_(a.size(transpose_a ? -2 : -1)),
-        batch_(y.strides().size() > 2 ? y.size(-3) : 1) {}
+        batch_(y.strides().size() > 2 ? y.size(-3) : 1) {
+    // Cache the measured gfx936 TN choice for this plan only. The same
+    // dimensions with a row-major weight represent an NN gradient.
+    vision_up_ = m_ == 4096 && n_ == 4304 && k_ == 1152 && !transpose_a &&
+                 y.dtype() == DataType::kBFloat16 && a.ndim() == 2 && b.ndim() == 2 &&
+                 y.ndim() == 2 && a_.row_major && !b_.row_major && y_.row_major &&
+                 a_.leading == k_ && b_.leading == k_ && y_.leading == n_ && is_gfx936();
+  }
 
   static void bind_stream(cublasHandle_t handle, cudaStream_t stream) {
     check_gemm_status(cublasSetStream(handle, stream), "setting the GEMM stream");
@@ -79,6 +86,19 @@ public:
     constexpr int tile = 64;
     if (batch_ == 1 && !right_transpose &&
         y.dtype() == DataType::kBFloat16 && columns > tile) {
+      // DTK 26.04 uses one GSU1 MMAC launch for this compact up projection.
+      // Overlapping reads are legal, but wide DTK submissions gave different
+      // results for them. Recheck both compact spans on each rebind.
+      if (vision_up_ && !transpose_b && alpha == 1.f && beta == 0.f) {
+        const auto x = reinterpret_cast<std::uintptr_t>(a.data());
+        const auto w = reinterpret_cast<std::uintptr_t>(b.data());
+        const bool disjoint = x < w ? w - x >= a.numel() * sizeof(std::uint16_t)
+                                    : x - w >= b.numel() * sizeof(std::uint16_t);
+        if (disjoint && (x | w | reinterpret_cast<std::uintptr_t>(out)) % 16 == 0) {
+          submit(right.data(), out, columns);
+          return;
+        }
+      }
       // Only the compact vision TN projection keeps the 128-deep reduction
       // with 128 columns on gfx936. Batched tiles and the NN gradient select
       // different reductions. Check live addresses on every plan rebind.
@@ -117,6 +137,7 @@ private:
 
   Matrix a_, b_, y_;
   int m_, n_, k_, batch_;
+  bool vision_up_;
 };
 
 } // namespace infini::ops::hygon
