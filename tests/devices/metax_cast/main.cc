@@ -163,7 +163,7 @@ void shard_columns(const sdk::Registry &registry, const Context &first, const Co
       const std::size_t pitch = cols + 12;
       auto args = [&](U16 *x, U32 *y) {
         return Cast::Args{Tensor(x, {rows, cols}, bf, first.device),
-                          Tensor(y, {rows, cols}, fp, first.device, {pitch, 1})};
+                          Tensor(y, {rows, cols}, fp, first.device, {static_cast<Tensor::Stride>(pitch), 1})};
       };
       auto plan = registry.prepare<Cast>(first, args(nullptr, nullptr), {});
       require(plan.provider_id() == "metax_maca.metax.conversion.cast.strided" &&

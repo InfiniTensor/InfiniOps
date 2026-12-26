@@ -4,6 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <thread>
+#include <type_traits>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -32,6 +36,199 @@ struct Stream {
   ~Stream() { mcStreamDestroy(value); }
   Stream(const Stream &) = delete;
 };
+
+// All test operands and sums are exactly representable in BF16.
+template <class T> T encode(float value) {
+  if constexpr (sizeof(T) == 4) return value;
+  std::uint32_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  return static_cast<T>(bits >> 16);
+}
+
+template <class T, class Plan>
+void execute(Context ctx, Plan &plan, const Tensor &x, const Tensor &y, const Buffer &output,
+             std::vector<T> &actual, const std::vector<T> &expected,
+             bool measure, std::size_t tokens, bool pair) {
+  auto scratch = allocate(plan.workspace_size_in_bytes());
+  ctx.workspace = scratch.get();
+  ctx.workspace_size_in_bytes = plan.workspace_size_in_bytes();
+  auto stream = static_cast<mcStream_t>(ctx.stream);
+  plan.run(ctx, {x, y});
+  check(mcStreamSynchronize(stream));
+  check(mcMemcpy(actual.data(), output.get(), actual.size() * sizeof(T), mcMemcpyDeviceToHost));
+  if (expected != actual) throw std::runtime_error("incorrect sum or output guard");
+  if (measure) {
+    std::array<double, 5> times{};
+    for (auto &elapsed : times) {
+      const auto start = std::chrono::steady_clock::now();
+      for (int n = 0; n < 5; ++n) plan.run(ctx, {x, y});
+      check(mcStreamSynchronize(stream));
+      elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / 5;
+    }
+    std::sort(times.begin(), times.end());
+    std::cout << (sizeof(T) == 4 ? "FP32" : "BF16") << (pair ? " pair T=" : " T=") << tokens << " ms=" << times[2]
+              << " workspace=" << ctx.workspace_size_in_bytes << '\n';
+  }
+}
+
+template <class T>
+void run_pairs(Context ctx, std::size_t tokens, bool keep, bool candidate) {
+  constexpr auto dtype = sizeof(T) == 4 ? DataType::kFloat32 : DataType::kBFloat16;
+  const auto inner = tokens * 256;
+  std::vector<T> host(8 * inner), expected(4 * inner + 1, encode<T>(-77));
+  for (std::size_t row = 0; row < 4; ++row) {
+    for (std::size_t col = 0; col < inner; ++col) {
+      const float a = static_cast<int>((17 * row + col) % 113) - 56;
+      const float b = static_cast<int>((3 * row + 11 * col) % 71) - 35;
+      host[2 * row * inner + col] = encode<T>(a);
+      host[(2 * row + 1) * inner + col] = encode<T>(b);
+      expected[row * inner + col] = encode<T>(a + b);
+    }
+  }
+  auto input = allocate(host.size() * sizeof(T)), output = allocate(expected.size() * sizeof(T));
+  std::vector<T> actual(expected.size(), encode<T>(-77));
+  check(mcMemcpy(input.get(), host.data(), host.size() * sizeof(T), mcMemcpyHostToDevice));
+  check(mcMemcpy(output.get(), actual.data(), actual.size() * sizeof(T), mcMemcpyHostToDevice));
+  Tensor x(input.get(), {1, 4, 2, tokens, 256}, dtype, ctx.device);
+  Tensor y(output.get(), keep ? Tensor::Shape{1, 4, 1, tokens, 256}
+                              : Tensor::Shape{1, 4, tokens, 256}, dtype, ctx.device);
+  auto plan = functional::prepare_sum(ctx, x, y, {std::vector<std::int64_t>{keep ? 2 : -3}, keep});
+  if (candidate && plan.workspace_size_in_bytes() != 0)
+    throw std::runtime_error("dense pair Sum unexpectedly requests workspace");
+  execute(ctx, plan, x, y, output, actual, expected, true, tokens, true);
+}
+
+template <class T>
+void run(Context ctx, std::size_t tokens, std::size_t width, std::size_t inner,
+         bool keep, bool pitched, bool measure, bool check_workspace = false) {
+  constexpr auto dtype = sizeof(T) == 4 ? DataType::kFloat32 : DataType::kBFloat16;
+  const auto pitch = inner + (pitched ? 1 : 0);
+  const auto rows = tokens * 16;
+  std::vector<T> host(rows * width * pitch, encode<T>(-11));
+  std::vector<T> expected(rows * inner + 1, encode<T>(-77));
+  for (std::size_t row = 0; row < rows; ++row) {
+    for (std::size_t col = 0; col < inner; ++col) {
+      float value = 0;
+      for (std::size_t k = 0; k < width; ++k) {
+        float x = static_cast<int>((17 * row + 3 * col + k) % 29) - 14;
+        if (width == 3 && col == 0) x = k == 0 ? 256.f : k == 1 ? 1.f : -256.f;
+        host[(row * width + k) * pitch + col] = encode<T>(x);
+        value += x;
+      }
+      expected[row * inner + col] = encode<T>(value);
+    }
+  }
+  auto input = allocate(host.size() * sizeof(T));
+  auto output = allocate(expected.size() * sizeof(T));
+  std::vector<T> actual(expected.size(), encode<T>(-77));
+  check(mcMemcpy(input.get(), host.data(), host.size() * sizeof(T), mcMemcpyHostToDevice));
+  check(mcMemcpy(output.get(), actual.data(), actual.size() * sizeof(T), mcMemcpyHostToDevice));
+  Tensor x(input.get(), {1, tokens, 16, width, inner}, dtype, ctx.device,
+           {static_cast<Tensor::Stride>(rows * width * pitch),
+            static_cast<Tensor::Stride>(16 * width * pitch), static_cast<Tensor::Stride>(width * pitch),
+            static_cast<Tensor::Stride>(pitch), 1});
+  Tensor y(output.get(), keep ? Tensor::Shape{1, tokens, 16, 1, inner}
+                              : Tensor::Shape{1, tokens, 16, inner}, dtype, ctx.device);
+  auto plan = functional::prepare_sum(ctx, x, y, {std::vector<std::int64_t>{keep ? 3 : -2}, keep});
+  if (check_workspace && plan.workspace_size_in_bytes() != 0)
+    throw std::runtime_error("dense three-way Sum unexpectedly requests workspace");
+  execute(ctx, plan, x, y, output, actual, expected, measure, tokens, false);
+}
+
+struct Event {
+  mcEvent_t value{};
+  Event() { check(mcEventCreateWithFlags(&value, mcEventDisableTiming)); }
+  ~Event() { mcEventDestroy(value); }
+  Event(const Event &) = delete;
+};
+
+// Hold the producer until run() returns. The timeout turns accidental
+// synchronization into a test failure rather than a deadlock.
+struct Gate {
+  std::atomic<bool> released{false}, timeout{false};
+  static void wait(void *data) {
+    auto &self = *static_cast<Gate *>(data);
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!self.released.load()) {
+      if (std::chrono::steady_clock::now() > limit) {
+        self.timeout = true;
+        return;
+      }
+      std::this_thread::yield();
+    }
+  }
+};
+
+void test_streams(Context ctx) {
+  constexpr auto dtype = DataType::kBFloat16;
+  constexpr auto bytes = 128 * sizeof(std::uint16_t);
+  auto x = [&](void *p) { return Tensor(p, {3, 16, 8}, dtype, ctx.device); };
+  auto y = [&](void *p) { return Tensor(p, {16, 8}, dtype, ctx.device); };
+  auto input = allocate(3 * bytes), output = allocate(bytes);
+  auto other_input = allocate(3 * bytes), other_output = allocate(bytes);
+  auto source = allocate(3 * bytes), sink = allocate(bytes);
+  std::array<std::uint16_t, 384> values{};
+  for (std::size_t i = 0; i < 128; ++i) {
+    values[i] = encode<std::uint16_t>(1.f);
+    values[i + 128] = encode<std::uint16_t>(1.f / 256);
+    values[i + 256] = encode<std::uint16_t>(1.f / 512);
+  }
+  values.back() = 0x7fc0;
+  check(mcMemcpy(source.get(), values.data(), 3 * bytes, mcMemcpyHostToDevice));
+  check(mcMemset(other_input.get(), 0, 3 * bytes));
+  auto plan = functional::prepare_sum(ctx, x(input.get()), y(output.get()),
+                                      {std::vector<std::int64_t>{0}, false});
+  Stream producer, reduction, consumer;
+  Event ready, done, final;
+  Gate gate;
+  // Keep the callback data alive even if submission throws.
+  struct Release {
+    Gate &gate;
+    mcStream_t stream;
+    ~Release() { gate.released = true; mcStreamSynchronize(stream); }
+  } release{gate, producer.value};
+  check(mcLaunchHostFunc(producer.value, Gate::wait, &gate));
+  check(mcMemcpyAsync(other_input.get(), source.get(), 3 * bytes, mcMemcpyDeviceToDevice, producer.value));
+  check(mcEventRecord(ready.value, producer.value));
+  check(mcStreamWaitEvent(reduction.value, ready.value, 0));
+  ctx.stream = reduction.value;
+  plan.run(ctx, {x(other_input.get()), y(other_output.get())});
+  gate.released = true;
+  check(mcEventRecord(done.value, reduction.value));
+  check(mcStreamWaitEvent(consumer.value, done.value, 0));
+  check(mcMemcpyAsync(sink.get(), other_output.get(), bytes, mcMemcpyDeviceToDevice, consumer.value));
+  check(mcEventRecord(final.value, consumer.value));
+  check(mcEventSynchronize(final.value));
+  if (gate.timeout.load()) throw std::runtime_error("Sum unexpectedly synchronized");
+  std::array<std::uint16_t, 128> actual{};
+  check(mcMemcpy(actual.data(), sink.get(), bytes, mcMemcpyDeviceToHost));
+  if (!std::all_of(actual.begin(), actual.end() - 1, [](auto v) { return v == 0x3f81; }) ||
+      (actual.back() & 0x7fff) <= 0x7f80)
+    throw std::runtime_error("bad event ordering, BF16 rounding or NaN");
+
+  mcCtx_t primary{}, alternate{};
+  check(mcCtxGetCurrent(&primary));
+  check(mcCtxCreate(&alternate, 0, ctx.device.index()));
+  auto restore = [primary](auto value) { mcCtxDestroy(value); mcCtxSetCurrent(primary); };
+  std::unique_ptr<std::remove_pointer_t<mcCtx_t>, decltype(restore)> owner(alternate, restore);
+  Stream foreign;
+  auto bx = allocate(3 * bytes), by = allocate(bytes);
+  ctx.stream = foreign.value;
+  auto rejected = [&](void *in, void *out) {
+    try {
+      plan.run(ctx, {x(in), y(out)});
+      return false;
+    } catch (const std::invalid_argument &) {
+      return true;
+    }
+  };
+  if (!rejected(bx.get(), by.get())) throw std::runtime_error("Sum accepted another context");
+  check(mcCtxSetCurrent(primary));
+  bool wrong_stream = rejected(input.get(), output.get());
+  check(mcCtxSetCurrent(alternate));
+  if (!wrong_stream) throw std::runtime_error("Sum accepted a foreign stream");
+  std::cout << "PASS rebinding, async, BF16 rounding, NaN, context and stream rejection\n";
+}
 
 void test_last(Context ctx, std::size_t rows, std::size_t width, bool keep, bool candidate) {
   // Offset both addresses by one float, retaining a guard on either side.
@@ -100,6 +297,46 @@ void test_last(Context ctx, std::size_t rows, std::size_t width, bool keep, bool
             << " workspace=" << ctx.workspace_size_in_bytes << '\n';
 }
 
+void test_boundaries(Context ctx) {
+  auto input = allocate(514 * sizeof(float)), output = allocate(128 * sizeof(float));
+  for (std::size_t width : {256, 257}) {
+    Tensor x(input.get(), {width, 2}, DataType::kFloat32, ctx.device, {1, static_cast<Tensor::Stride>(width)});
+    Tensor y(output.get(), {2}, DataType::kFloat32, ctx.device);
+    auto support = sdk::global_registry().can_prepare<contracts::Sum>(
+        ctx, {x, y}, {std::vector<std::int64_t>{0}, false});
+    if (bool(support) != (width == 256)) throw std::runtime_error("pitched width boundary changed");
+  }
+  std::array<std::uint16_t, 384> values{};
+  values.fill(0x3c00); // FP16 1
+  check(mcMemcpy(input.get(), values.data(), sizeof(values), mcMemcpyHostToDevice));
+  Tensor x(input.get(), {3, 16, 8}, DataType::kFloat16, ctx.device);
+  Tensor y(output.get(), {16, 8}, DataType::kFloat16, ctx.device);
+  auto plan = functional::prepare_sum(ctx, x, y, {std::vector<std::int64_t>{0}, false});
+  ctx.workspace_size_in_bytes = plan.workspace_size_in_bytes();
+  auto scratch = allocate(ctx.workspace_size_in_bytes);
+  ctx.workspace = scratch.get();
+  plan.run(ctx, {x, y});
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  std::array<std::uint16_t, 128> actual{};
+  check(mcMemcpy(actual.data(), output.get(), sizeof(actual), mcMemcpyDeviceToHost));
+  if (!std::all_of(actual.begin(), actual.end(), [](auto v) { return v == 0x4200; }))
+    throw std::runtime_error("FP16 fallback output");
+  std::cout << "PASS width 256/257 boundary and FP16 fallback\n";
+}
+
+template <class T> void cases(Context ctx, bool check_workspace) {
+  for (auto t : {316, 330, 360, 362, 324, 327})
+    run_pairs<T>(ctx, t, true, check_workspace);
+  run_pairs<T>(ctx, 1, false, check_workspace);
+  for (auto t : {136, 142, 224, 249, 140, 262, 143, 147})
+    run<T>(ctx, t, 3, 128, true, false, true, check_workspace);
+  run<T>(ctx, 1, 3, 128, false, false, false, check_workspace);
+  run<T>(ctx, 5, 3, 128, false, true, false);
+  run<T>(ctx, 5, 2, 128, true, false, false);
+  run<T>(ctx, 5, 4, 128, false, false, false);
+  run<T>(ctx, 5, 3, 127, true, false, false);
+  run<T>(ctx, 5, 3, 129, true, false, false);
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -110,10 +347,14 @@ int main(int argc, char **argv) {
     Context ctx(Device(Device::Type::kMetax, ordinal));
     ctx.stream = stream.value;
     const bool check_workspace = argc < 3 || std::string(argv[2]) != "--baseline";
+    cases<std::uint16_t>(ctx, check_workspace);
+    cases<float>(ctx, check_workspace);
+    test_boundaries(ctx);
     test_last(ctx, 256, 1152, false, check_workspace);
     test_last(ctx, 407, 2560, false, check_workspace);
     test_last(ctx, 3256, 256, true, check_workspace);
     test_last(ctx, 257, 4096, true, check_workspace);
+    if (check_workspace) test_streams(ctx);
     std::cout << "PASS\n";
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
