@@ -27,34 +27,34 @@ struct Data {
 };
 
 // One active key per head makes the recurrence scalar and exactly dyadic.
-// Exercise different group mappings and both ends of each 128-wide row.
-void test(const Context &ctx, std::size_t length, bool chunk) {
-  constexpr std::size_t batch = 2, width = 128;
+// Exercise different group mappings and both ends of each key row.
+void test(const Context &ctx, std::size_t length, bool chunk, std::size_t dk = 128, std::size_t width = 128) {
+  constexpr std::size_t batch = 2;
   const std::size_t heads = chunk ? 6 : 48;
   const std::size_t keys = chunk ? 2 : heads;
   const std::size_t rows = batch * length * heads;
   const auto zero = BF::FromFloat(0.f), guard = BF::FromFloat(-123.f);
-  std::vector<BF> q(batch * length * keys * width, zero), k(q);
+  std::vector<BF> q(batch * length * keys * dk, zero), k(q);
   std::vector<BF> v(rows * width), expected(v.size() + 1, guard);
-  std::vector<BF> initial(batch * heads * width * width, zero);
+  std::vector<BF> initial(batch * heads * width * dk, zero);
   auto final = initial;
   for (std::size_t b = 0; b < batch; ++b) {
     for (std::size_t h = 0; h < heads; ++h) {
       const auto key = h / (heads / keys);
-      const auto d = key % 2 ? width - 1 : 0;
+      const auto d = key % 2 ? dk - 1 : 0;
       for (std::size_t col = 0; col < width; ++col) {
-        const auto offset = ((b * heads + h) * width + col) * width + d;
+        const auto offset = ((b * heads + h) * width + col) * dk + d;
         float s = chunk ? 2.f : 0.f;
         initial[offset] = BF::FromFloat(s);
         for (std::size_t t = 0; t < length; ++t) {
-          const auto p = ((b * length + t) * keys + key) * width + d;
+          const auto p = ((b * length + t) * keys + key) * dk + d;
           q[p] = BF::FromFloat(t % 2 ? -1.f : 1.f);
           k[p] = BF::FromFloat(1.f);
           const auto ix = ((b * length + t) * heads + h) * width + col;
           const float value = float(1 + (b + h + col + t) % 4);
           v[ix] = BF::FromFloat(value);
           s += .5f * (value - s);
-          expected[ix] = BF::FromFloat(q[p].ToFloat() * s / std::sqrt(float(width)));
+          expected[ix] = BF::FromFloat(q[p].ToFloat() * s / std::sqrt(float(dk)));
         }
         final[offset] = BF::FromFloat(s);
       }
@@ -64,14 +64,14 @@ void test(const Context &ctx, std::size_t length, bool chunk) {
   Data result(std::vector<BF>(expected.size(), guard)), dest(std::vector<BF>(final.size(), guard));
   Buffer gate(std::vector<float>(rows, 0.f)), beta(std::vector<float>(rows, .5f));
   const auto bf = DataType::kBFloat16, fp = DataType::kFloat32;
-  Tensor Q(query.ptr.get(), {batch,length,keys,width}, bf, ctx.device);
+  Tensor Q(query.ptr.get(), {batch,length,keys,dk}, bf, ctx.device);
   Tensor K(key.ptr.get(), Q.shape(), bf, ctx.device);
   Tensor V(value.ptr.get(), {batch,length,heads,width}, bf, ctx.device);
   Tensor G(gate.data.get(), {batch,length,heads}, fp, ctx.device);
   Tensor B(beta.data.get(), G.shape(), fp, ctx.device);
   Tensor O(result.ptr.get(), V.shape(), bf, ctx.device);
   if (chunk) {
-    Tensor S(state.ptr.get(), {batch,heads,width,width}, bf, ctx.device);
+    Tensor S(state.ptr.get(), {batch,heads,width,dk}, bf, ctx.device);
     Tensor Z(dest.ptr.get(), S.shape(), bf, ctx.device);
     using Op = contracts::ChunkGatedDeltaRule;
     Op::Args args{Q,K,V,G,B,S,{},{},{},O,Z};
@@ -104,5 +104,7 @@ int main() {
   ctx.stream = stream.handle;
   for (auto t : {1, 3, 64, 65, 186})
     for (bool chunk : {false, true}) test(ctx, t, chunk);
+  test(ctx, 65, true, 64, 127);
+  test(ctx, 3, true, 128, 1);
   std::cout << "Hygon gated delta forward passed\n";
 }
