@@ -93,3 +93,30 @@ python3 tests/test_aten_stream/run.py --device cuda:0 --library build-stream/lib
 直到该次设备执行完成。保留原始样本和中位数。数据构造、参考计算、输出回读和
 验算在计时区间外进行。单独报告临时内存的统计来源。变更计时入口、精度、同步方式
 或输出集合后，应重新建立同口径基线。
+
+## 训练基础算子的可选 ATen 实现
+
+选择 `common/aten/operators` 时，可用 `Policy{std::string("aten.") + Contract::key}`
+显式选择以下契约。此组只接受连续 FP32。沿用包的设备检查、借用视图、流守卫及
+禁用自动混合精度的规则。CPU 与映射到 ATen CUDA 的运行时可注册，使用
+PrivateUse1 的目标不注册这一组，以免回到插件。未改变原生设备包的默认选择。
+
+|契约|ATen 入口|范围|
+|---|---|---|
+|SafeSoftmax|`_safe_softmax`|有对应 ATen 头文件时注册。返回值复制到调用方输出，全负无穷行返回正零|
+|SoftmaxBackward|`_softmax_backward_data_out`|使用保存的概率与上游梯度|
+|LayerNormTraining|`native_layer_norm_out`|最后一维，输出、均值和逆标准差一次提交|
+|LayerNormBackward|`native_layer_norm_backward`|按掩码请求梯度。ATen 需要的参数模板及返回梯度可能占用临时空间|
+|GeluBackward|`gelu_backward_out`|精确 erf 和 tanh 近似两种模式|
+
+使用包含这些接口的 CPU 版 ATen 构建并安装 SDK 后，可运行独立消费端。
+命令中的前缀分别指向安装目录。运行时需要能解析对应的 ATen 动态库。
+
+```sh
+cmake -S tests/test_aten_training -B build-aten-check -DCMAKE_PREFIX_PATH="$OPS_PREFIX;$RT_PREFIX"
+cmake --build build-aten-check
+ctest --test-dir build-aten-check --output-on-failure
+```
+
+设备发布前应在目标运行时验证算子符号、外部流、重绑和数值误差。
+CPU 测试不代表加速器性能。需要避免中间张量的融合注意力应直接选用对应的注意力提供者。
