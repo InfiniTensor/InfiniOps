@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <string>
 
 namespace {
 using namespace infini::ops;
@@ -12,7 +13,7 @@ using namespace infini::ops::verification::metax_fixture;
 using Op = contracts::LayerNormTraining;
 using Bits = std::uint16_t;
 
-unsigned launches;
+unsigned launches, block_threads, grid_rows;
 mcStream_t submitted;
 
 template <class T> struct Guarded {
@@ -35,7 +36,7 @@ template <class T> struct Guarded {
 };
 
 void exercise(const sdk::Registry &registry, Context ctx, mcStream_t other,
-              std::size_t rows, std::size_t width) {
+              std::size_t rows, std::size_t width, bool packed = false) {
   Guarded<Bits> x(rows * width), y(rows * width), weight(width), bias(width);
   Guarded<float> mean(rows), inv(rows);
   const auto args = [&](std::size_t shift) {
@@ -48,7 +49,9 @@ void exercise(const sdk::Registry &registry, Context ctx, mcStream_t other,
                     Tensor(mean.data() + shift, {1, rows, 1}, fp, d),
                     Tensor(inv.data() + shift, {1, rows, 1}, fp, d)};
   };
-  auto plan = registry.prepare<Op>(ctx, args(0), {0.0});
+  const auto id = std::string("metax.maca.layer_norm_training.packed:") + Op::hash;
+  auto plan = registry.prepare<Op>(ctx, args(0), {0.0}, packed ? Policy{id} : Policy{});
+  require((plan.provider_id() == id) == packed, "unexpected packed selection");
   require(!plan.workspace_size_in_bytes(), "unexpected workspace");
   const auto original = ctx.stream;
   for (unsigned offset : {0u, 1u, 0u}) {
@@ -92,6 +95,11 @@ void exercise(const sdk::Registry &registry, Context ctx, mcStream_t other,
     plan.call(ctx, a);
     check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
     require(launches == 1 && submitted == ctx.stream, "wrong LayerNorm stream or launch count");
+    if (packed) {
+      const bool aligned = !offset;
+      require(block_threads == (aligned ? 64u : 128u) && grid_rows == (aligned ? rows / 2 : rows),
+              "packed LayerNorm failed to dispatch or rebind to normalize");
+    }
     for (std::size_t r = 0; r < rows; ++r) {
       mean.host[r + offset] = 128.5f;
       inv.host[r + offset] = 2.0f;
@@ -109,12 +117,70 @@ void exercise(const sdk::Registry &registry, Context ctx, mcStream_t other,
     std::cout << rows << 'x' << width << " offset=" << offset << " passed\n";
   }
 }
+
+// NaN sign and payload in the saved FP32 reciprocal standard deviation
+// depend on the reduction sequence, even when all BF16 outputs agree.
+void check_saved_bits(const sdk::Registry &registry, Context ctx, std::size_t width) {
+  constexpr std::size_t rows = 512;
+  Guarded<Bits> x(rows * width), y(rows * width), weight(width), bias(width);
+  Guarded<std::uint32_t> mean(rows), inv(rows);
+  constexpr Bits patterns[] = {0x7f80, 0xff80, 0x7fc1, 0xffc1, 0x7f81, 0xff81, 0x7f7f, 0xff7f};
+  std::fill_n(weight.host.begin(), width, Bits(0x3f80));
+  std::fill_n(bias.host.begin(), width, Bits(0));
+  for (std::size_t r = 0; r < rows; ++r) {
+    const auto value = patterns[r % 8];
+    for (std::size_t c = 0; c < width; ++c) {
+      Bits v = value;
+      if (r % 32 >= 24) v = Bits(0x7f81 | ((c + r) & 0x7e));
+      else if (r % 32 >= 16) v = patterns[(c * 3 + r) % 8];
+      else if (r % 32 >= 8 && c != r / 8) v = 0x3f80;
+      x.host[r * width + c] = v;
+    }
+  }
+  const auto d = ctx.device;
+  const auto bf = DataType::kBFloat16, fp = DataType::kFloat32;
+  Op::Args a{Tensor(x.data(), {rows, width}, bf, d), Tensor(weight.data(), {width}, bf, d),
+             Tensor(bias.data(), {width}, bf, d), Tensor(y.data(), {rows, width}, bf, d),
+             Tensor(mean.data(), {rows, 1}, fp, d), Tensor(inv.data(), {rows, 1}, fp, d)};
+  x.upload();
+  weight.upload();
+  bias.upload();
+  auto run = [&](const Policy &policy) {
+    y.upload();
+    mean.upload();
+    inv.upload();
+    check(mcDeviceSynchronize());
+    auto plan = registry.prepare<Op>(ctx, a, {}, policy);
+    plan.call(ctx, a);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    x.verify();
+    weight.verify();
+    bias.verify();
+  };
+  run({});
+  const auto capture = [](auto &buffer) {
+    auto bits = buffer.host;
+    check(mcMemcpy(bits.data(), buffer.data(), buffer.bytes(), mcMemcpyDeviceToHost));
+    for (std::size_t i = bits.size() - 4; i < bits.size(); ++i)
+      require(bits[i] == buffer.host[i], "LayerNorm guard changed");
+    return bits;
+  };
+  const auto ref_y = capture(y);
+  const auto ref_m = capture(mean);
+  const auto ref_s = capture(inv);
+  run({std::string("metax.maca.layer_norm_training.packed:") + Op::hash});
+  require(capture(y) == ref_y && capture(mean) == ref_m && capture(inv) == ref_s,
+          "packed LayerNorm changed nonfinite output bits");
+  std::cout << "saved bits " << width << " passed\n";
+}
 } // namespace
 
 extern "C" mcError_t __real_mcLaunchKernel(const void *, dim3, dim3, void **, size_t, mcStream_t);
 extern "C" mcError_t __wrap_mcLaunchKernel(const void *fn, dim3 grid, dim3 block, void **args,
                                            size_t bytes, mcStream_t stream) {
   ++launches;
+  block_threads = block.x;
+  grid_rows = grid.x;
   submitted = stream;
   return __real_mcLaunchKernel(fn, grid, block, args, bytes, stream);
 }
@@ -133,5 +199,9 @@ int main() {
   reg.freeze();
   Stream other;
   exercise(reg, ctx, other.value, 4096, 1152);
+  exercise(reg, ctx, other.value, 512, 1024, true);
+  exercise(reg, ctx, other.value, 4096, 1152, true);
   for (auto rows : {256, 1024, 4096}) exercise(reg, ctx, other.value, rows, 4096);
+  for (auto width : {1024, 1152}) check_saved_bits(reg, ctx, width);
+  return 0;
 }
