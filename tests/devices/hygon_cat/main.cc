@@ -42,6 +42,8 @@ struct Storage {
   }
   void upload() {
     checked(cudaMemcpy(data.get(), host.data(), host.size(), cudaMemcpyHostToDevice));
+    // Finish staging before changing the host oracle or using a nonblocking stream.
+    checked(cudaStreamSynchronize(nullptr));
   }
   void verify() const {
     Bytes actual(host.size());
@@ -127,8 +129,69 @@ void test(sdk::Registry &registry, const Context &ctx, DataType type, std::size_
   }
 }
 
+// rotate_half consumes a dense negation and a slice of the original Q/K.
+// The slice may still have token-major storage after transposing the heads.
+void half_views(sdk::Registry &registry, const Context &ctx, std::size_t h,
+                std::size_t t, std::size_t w, bool interleaved) {
+  const auto width = std::ptrdiff_t(w);
+  const auto plane = std::ptrdiff_t(t * w);
+  const auto volume = std::ptrdiff_t(h * t * w);
+  const View x{{1, h, t, w}, {volume, plane, width, 1}};
+  const View y{x.shape, {2 * volume, interleaved ? 2 * width : 2 * plane,
+                         interleaved ? std::ptrdiff_t(2 * h * w) : 2 * width, 1}};
+  const View out{{1, h, t, 2 * w}, {2 * volume, 2 * plane, 2 * width, 1}};
+  Sample aligned(ctx.device, DataType::kBFloat16, x, y, out, 3, 2, 0, false);
+  Sample shifted(ctx.device, DataType::kBFloat16, x, y, out, 3, 2, 1, false);
+  // Cover every BF16 encoding, including signaling NaNs and signed zeros.
+  require(h * t * w >= 65536, "half view too short for the bit sweep");
+  for (unsigned i = 0; i < 65536; ++i) {
+    const auto value = static_cast<std::uint16_t>(i);
+    std::memcpy(aligned.a.host.data() + aligned.offset + i * 2, &value, 2);
+    const auto dst = (i / w * 2 * w + i % w) * 2;
+    std::memcpy(aligned.dst.host.data() + aligned.offset + dst, &value, 2);
+  }
+  aligned.a.upload();
+  auto plan = registry.prepare<Cat>(ctx, aligned.args, {-1});
+  require(!plan.workspace_size_in_bytes() && !plan.capture_safe(), "Cat resource policy changed");
+  Stream other;
+  auto rebound = ctx;
+  rebound.stream = other.handle;
+  plan.run(ctx, aligned.args);
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  plan.run(rebound, shifted.args);
+  checked(cudaStreamSynchronize(other.handle));
+  aligned.verify();
+  shifted.verify();
+
+  // Rebind only the right input. A cached alignment decision would now
+  // use a wide load at a two-byte offset. Keep the left half unchanged.
+  Cat::Args mixed{{aligned.args.inputs[0], shifted.args.inputs[1]}, aligned.args.out};
+  for (std::size_t row = 0; row < h * t; ++row) {
+    const auto start = (2 * row + 1) * w * 2;
+    std::memcpy(aligned.dst.host.data() + aligned.offset + start,
+                shifted.dst.host.data() + shifted.offset + start, 2 * w);
+  }
+  plan.run(rebound, mixed);
+  checked(cudaStreamSynchronize(other.handle));
+  aligned.verify();
+  shifted.verify();
+
+  // Both a partial overlap with the right view and a layout change must
+  // be rejected before submission, even when sizes and device stay fixed.
+  const Tensor overlap(static_cast<char *>(aligned.dst.data.get()) + aligned.offset + 2,
+                       y.shape, DataType::kBFloat16, ctx.device, y.strides);
+  const Cat::Args bad{{mixed.inputs[0], overlap}, mixed.out};
+  require(!plan.run_if_supported(ctx, bad, {-1}), "overlapping right slice accepted");
+  const Cat::Args changed{{mixed.inputs[0], mixed.inputs[0]}, mixed.out};
+  require(!plan.run_if_supported(ctx, changed, {-1}), "changed right strides accepted");
+}
+
 void cases(sdk::Registry &registry, const Context &ctx) {
   using D = DataType;
+  half_views(registry, ctx, 32, 681, 64, true);
+  half_views(registry, ctx, 4, 407, 128, true);
+  half_views(registry, ctx, 8, 407, 128, true);
+  half_views(registry, ctx, 8, 305, 128, false);
   for (std::size_t h : {4, 8}) {
     for (std::size_t t : {256, 305, 351}) {
       const auto pitch = std::ptrdiff_t(t * 128);
