@@ -1,5 +1,120 @@
 #include <mcr/mc_runtime.h>
 #define INFINIOPS_MACA_VIEW
 #include "../../../../../common/gpu/cast.h"
+#include "../../../common/primary_handle.h"
+#include "../../../stream_context.h"
 
-INFINIOPS_IMPLEMENTATION(DOMAIN, Native)
+namespace {
+constexpr unsigned heads = 8, width = 72, lanes = 4;
+constexpr unsigned packets_per_head = width / lanes;
+
+template<class T>
+struct alignas(lanes * sizeof(T)) Pack {
+  T data[lanes];
+};
+
+// Enumerate a token's 8 heads together. A packet never crosses a 72-element
+// row, including when the following row is separated by a projection gap.
+template<class In, class Out>
+__global__ void cast_heads(const In *x, Out *y, unsigned packets,
+                           Size xh, Size xt, Size yh, Size yt, bool linear) {
+  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= packets) return;
+  Size src_offset = lanes * i, dst_offset = lanes * i;
+  if (!linear) {
+    const unsigned head = (i / packets_per_head) % heads;
+    const unsigned token = i / (packets_per_head * heads);
+    const unsigned col = (i % packets_per_head) * lanes;
+    src_offset = head * xh + token * xt + col;
+    dst_offset = head * yh + token * yt + col;
+  }
+  const auto *src = x + src_offset;
+  auto *dst = y + dst_offset;
+  Pack<In> a;
+  Pack<Out> b;
+  __builtin_memcpy(&a, __builtin_assume_aligned(src, alignof(Pack<In>)), sizeof(a));
+#pragma unroll
+  for (unsigned j = 0; j < lanes; ++j)
+    b.data[j] = Out(float(a.data[j]));
+  __builtin_memcpy(__builtin_assume_aligned(dst, alignof(Pack<Out>)), &b, sizeof(b));
+}
+
+bool head_shape(const Tensor &t) {
+  return t.ndim() == 4 && t.size(0) == 1 && t.size(1) == heads &&
+         t.size(2) >= 512 && t.size(2) <= 8192 && t.size(3) == width;
+}
+
+// Matching dense permutations can be converted in physical order. The
+// transposed key gradient has unit token stride, unlike the Q/K/V inputs.
+bool token_major(const Tensor &t) {
+  return t.stride(1) == width && t.stride(2) == heads * width && t.stride(3) == 1;
+}
+
+bool transposed_key(const Tensor &t) {
+  const auto tokens = static_cast<std::ptrdiff_t>(t.size(2));
+  return t.stride(1) == width * tokens && t.stride(2) == 1 && t.stride(3) == tokens;
+}
+
+bool head_rows(const Tensor &t) {
+  if (t.stride(3) != 1) return false;
+  const Size h = t.stride(1), s = t.stride(2);
+  return h % lanes == 0 && s % lanes == 0 &&
+         ((h >= width && h <= s / heads) || (s >= width && s <= h / t.size(2)));
+}
+
+template<class In, class Out>
+bool submit_heads(const Context &ctx, const Tensor &x, const Tensor &y) {
+  // A cached plan may be rebound at a different storage offset.
+  if (reinterpret_cast<std::uintptr_t>(x.data()) % alignof(Pack<In>) ||
+      reinterpret_cast<std::uintptr_t>(y.data()) % alignof(Pack<Out>))
+    return false;
+  const bool linear = (token_major(x) && token_major(y)) ||
+                      (transposed_key(x) && transposed_key(y));
+  // Scattered stores can erase the gain. Keep those on the general path.
+  if (!linear && !(head_rows(x) && (token_major(y) || y.IsContiguous())))
+    return false;
+  const unsigned n = x.numel() / lanes;
+  cast_heads<<<(n + 255) / 256, 256, 0, static_cast<Stream>(ctx.stream)>>>(
+      static_cast<const In *>(x.data()), static_cast<Out *>(const_cast<void *>(y.data())),
+      n, x.stride(1), x.stride(2), y.stride(1), y.stride(2), linear);
+  check_launch();
+  return true;
+}
+
+struct StridedCast final : FloatingKernel<contracts::Cast> {
+  StridedCast() {
+    if (!owner_.context)
+      throw std::invalid_argument("MetaX strided Cast requires an active context");
+  }
+
+  Support binding_support(const Context &) const override {
+    if (!(metax::current_context() == owner_))
+      return Support::No("MetaX strided Cast requires its preparing context");
+    return Support::Yes();
+  }
+
+  static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
+    if (ctx.stream && !metax::owns_stream(ctx))
+      return Support::No("MetaX strided Cast requires a stream on the active context");
+    return Native::supports(ctx, a, v);
+  }
+
+  void execute(const Context &ctx, const Args &a, const Attrs &v) override {
+    if (!a.out.numel()) return;
+    check_launch();
+    const auto &x = a.input, &y = a.out;
+    if (head_shape(x) && head_shape(y)) {
+      if (x.dtype() == DataType::kBFloat16 && y.dtype() == DataType::kFloat32 &&
+          submit_heads<BFloat, float>(ctx, x, y)) return;
+      if (x.dtype() == DataType::kFloat32 && y.dtype() == DataType::kBFloat16 &&
+          submit_heads<float, BFloat>(ctx, x, y)) return;
+    }
+    Native{}.execute(ctx, a, v);
+  }
+
+private:
+  const metax::ContextIdentity owner_ = metax::current_context();
+};
+} // namespace
+
+INFINIOPS_IMPLEMENTATION(DOMAIN, StridedCast)
