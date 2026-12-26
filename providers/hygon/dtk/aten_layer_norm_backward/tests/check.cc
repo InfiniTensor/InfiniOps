@@ -192,6 +192,40 @@ void accuracy(Context ctx, void *other, size_t rows, size_t cols, DataType t,
   }
 }
 
+// Probe the saved FP32 statistics with residuals that would disappear
+// after BF16 conversion. Other rows isolate the parameter accumulator.
+void precision(Context ctx) {
+  Batch b(4096, 1152, bf, false);
+  for (size_t i = 0; i < b.rows; ++i) {
+    b.m.set(i, i == 0 ? 1.f + 0x1p-10f : 0.f);
+    b.r.set(i, i == 1 ? 1.f + 0x1p-10f : 1.f);
+    for (size_t j = 0; j < b.cols; ++j) {
+      size_t k = i*b.cols+j;
+      b.x.set(k, 1.f);
+      float g = 0;
+      switch (j % 3) {
+      case 0: g = i == 0 ? 1.f : 0.f; break;
+      case 1: g = i == 1 ? 1.f : i == 2 ? -1.f : 0.f; break;
+      case 2: g = i == 3 ? 1.f : i == 4 ? 0x1p-10f : i == 5 ? -1.f : 0.f; break;
+      }
+      b.dy.set(k, g);
+    }
+  }
+  for (auto p : {&b.x, &b.dy, &b.m, &b.r}) p->gpu.reset(p->host);
+  b.reset();
+  auto args = b.args(ctx.device, 6, false, true);
+  auto plan = sdk::global_registry().prepare<Op>(ctx, args, attrs(6), candidate);
+  plan.run(ctx, args);
+  sync(ctx);
+  b.verify(6, false, plan.provider_id());
+  const auto dw = b.dw.read(), db = b.db.read();
+  for (size_t j = 0; j < b.cols; ++j) {
+    require(b.dw.get(dw, j) == (j%3 == 0 ? -0x1p-10f : 0x1p-10f), "lost FP32 statistics");
+    require(b.db.get(db, j) == (j%3 == 0 ? 1.f : j%3 == 1 ? 0.f : 0x1p-10f), "lost FP32 sum");
+  }
+  std::cout << "PASS FP32 mean, rstd and parameter residuals" << std::endl;
+}
+
 void negative(Context ctx) {
   auto &reg = sdk::global_registry();
   Batch b(2, 8, fp, false);
@@ -272,6 +306,7 @@ int main(int argc, char **argv) try {
       for (int mask = 0; mask < 8; ++mask)
         for (bool weight : {false, true})
           accuracy(ctx, second.handle, 9, 37, t, mask, weight, false);
+    precision(ctx);
     negative(ctx);
   }
   std::cout << "PASS " << mode << std::endl;

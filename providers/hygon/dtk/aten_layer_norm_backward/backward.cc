@@ -32,7 +32,7 @@ Support qualify(const Context &ctx, const Op::Args &a, const Op::Attrs &) {
 void store(const std::optional<Tensor> &target, const at::Tensor &result) {
   if (!target) return;
   auto out = linked::view(*target);
-  if (!result.defined() || result.scalar_type() != at::kFloat || !out.sizes().equals(result.sizes()))
+  if (!result.defined() || result.scalar_type() != out.scalar_type() || !out.sizes().equals(result.sizes()))
     throw std::runtime_error("Unexpected DTK ATen LayerNorm gradient");
   out.copy_(result);
 }
@@ -41,14 +41,16 @@ struct Backward final : sdk::Implementation<Op> {
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     if (!a.grad_input && !a.grad_weight && !a.grad_bias) return;
     const c10::hip::HIPStreamGuard guard(linked::stream(ctx));
-    const auto x = linked::view(a.input).to(at::kFloat);
-    const auto dy = linked::view(a.grad_out).to(at::kFloat);
+    // The locked HIP entry accepts FP32 saved statistics with reduced
+    // precision activations. Keep the original storage dtype for gradients.
+    const auto x = linked::view(a.input);
+    const auto dy = linked::view(a.grad_out);
     const auto width = x.size(-1);
     // Native backward uses the affine tensors as allocation templates.
     // Unit scale preserves dX when the caller omitted weight. Bias values
     // do not enter the derivative, so reuse the scale's shape and dtype.
     std::optional<at::Tensor> scale;
-    if (a.weight) scale = linked::view(*a.weight).to(at::kFloat);
+    if (a.weight) scale = linked::view(*a.weight);
     else if (a.grad_weight || a.grad_bias) scale = at::ones({width}, x.options());
     const auto [dx, dw, db] = at::cuda::native_layer_norm_backward(
         dy, x, {width}, linked::view(a.mean), linked::view(a.rstd), scale,
