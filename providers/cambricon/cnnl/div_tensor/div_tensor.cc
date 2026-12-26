@@ -1,6 +1,9 @@
 #include <infini/ops/contracts/div_tensor.h>
 #include "../common/runtime.h"
 #include "../common/workspace.h"
+#ifdef INFINIOPS_CAMBRICON_INPLACE_DIV
+#include "inplace.h"
+#endif
 
 #include <limits>
 #include <vector>
@@ -49,6 +52,22 @@ public:
     cnnl::check<true>(cnnlGetDivWorkspaceSize_v2(handle_.get(), raw, lhs_.get(), rhs_.get(),
                                                  output_.get(), &scratch_) == CNNL_STATUS_SUCCESS,
                       "cnnlGetDivWorkspaceSize_v2");
+#ifdef INFINIOPS_CAMBRICON_INPLACE_DIV
+    const auto n = a.out.numel();
+    int isa = 0;
+    if (n >= (1u << 20) &&
+        cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, a.out.device().index()) == cnrtSuccess &&
+        isa == 592) {
+      // Equal element counts imply linear indexing under the validated
+      // broadcast and contiguity rules. A singleton cannot alias a large output.
+      if (a.input.numel() == n && (a.other.numel() == 1 || a.other.numel() == n)) {
+        inplace_ = Inplace::Direct;
+        total_ = scratch_; // Disjoint bindings still need CNNL scratch.
+        return;
+      }
+      inplace_ = Inplace::TiledCopy;
+    }
+#endif
     // Addresses can change at execution. Reserve aligned output staging even
     // if the tensors passed to prepare happen to be disjoint.
     constexpr std::size_t alignment = 256;
@@ -66,19 +85,38 @@ public:
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     cnnl::check_workspace(ctx, total_, {&a.input, &a.other, &a.out});
     auto queue = static_cast<cnrtQueue_t>(ctx.stream);
-    cnnl::check<true>(cnnlSetQueue(handle_.get(), queue) == CNNL_STATUS_SUCCESS, "cnnlSetQueue");
     void *out = const_cast<void *>(a.out.data());
     const bool alias = out == a.input.data() || out == a.other.data();
+#ifdef INFINIOPS_CAMBRICON_INPLACE_DIV
+    if (inplace_ == Inplace::Direct && alias) {
+      launch_inplace_div(queue, static_cast<const float *>(a.input.data()),
+                         static_cast<const float *>(a.other.data()), static_cast<float *>(out),
+                         static_cast<int>(a.out.numel()), a.other.numel() == 1);
+      return;
+    }
+#endif
+    cnnl::check<true>(cnnlSetQueue(handle_.get(), queue) == CNNL_STATUS_SUCCESS, "cnnlSetQueue");
     void *target = alias ? static_cast<char *>(ctx.workspace) + offset_ : out;
     cnnl::check<true>(cnnlDiv_v3(handle_.get(), div_.get(), lhs_.get(), a.input.data(),
                                   rhs_.get(), a.other.data(), scratch_ ? ctx.workspace : nullptr, scratch_,
                                   output_.get(), target) == CNNL_STATUS_SUCCESS, "cnnlDiv_v3");
-    if (alias)
-      cnnl::check<true>(cnrtMemcpyAsync(out, target, total_ - offset_, queue, cnrtMemcpyDevToDev) ==
-                            cnrtSuccess, "CNNL Div result copy");
+    if (!alias) return;
+#ifdef INFINIOPS_CAMBRICON_INPLACE_DIV
+    if (inplace_ == Inplace::TiledCopy) {
+      copy_div_result(queue, static_cast<const float *>(target), static_cast<float *>(out),
+                      static_cast<int>(a.out.numel()));
+      return;
+    }
+#endif
+    cnnl::check<true>(cnrtMemcpyAsync(out, target, total_ - offset_, queue, cnrtMemcpyDevToDev) ==
+                          cnrtSuccess, "CNNL Div result copy");
   }
 
 private:
+#ifdef INFINIOPS_CAMBRICON_INPLACE_DIV
+  enum class Inplace { Staged, Direct, TiledCopy };
+  Inplace inplace_ = Inplace::Staged;
+#endif
   cnnl::Handle handle_;
   cnnl::Descriptor lhs_, rhs_, output_;
   DivDescriptor div_;

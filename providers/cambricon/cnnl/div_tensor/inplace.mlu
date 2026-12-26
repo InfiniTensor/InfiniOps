@@ -1,0 +1,87 @@
+#include "inplace.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+constexpr int tile = 32768;
+
+template <bool Scalar>
+__mlu_global__ void divide(const float *lhs, const float *rhs, float *out, int count) {
+  if (__is_mpu()) return;
+  __nram__ float x[tile], y[Scalar ? 1 : tile];
+  float divisor = 1.f;
+  bool exact_scale = false;
+  if constexpr (Scalar) {
+    divisor = rhs[0];
+    // For |divisor| = 2^k, 0 <= k <= 126, the reciprocal is exact and
+    // normal. Multiplying by a rounded reciprocal could change the last bit.
+    unsigned bits;
+    __builtin_memcpy(&bits, &divisor, sizeof(bits));
+    const unsigned magnitude = bits & 0x7fffffffU;
+    exact_scale = magnitude >= 0x3f800000U && magnitude <= 0x7e800000U &&
+                  (magnitude & 0x007fffffU) == 0;
+  }
+
+  // Task-private tiles are disjoint. Load both operands before overwriting
+  // either one. Index by tile to avoid overflow in the final increment.
+  const int tiles = (count - 1) / tile + 1;
+  for (int i = taskId; i < tiles; i += taskDim) {
+    const int start = i * tile;
+    const int n = count - start < tile ? count - start : tile;
+    const int padded = (n + 63) / 64 * 64;
+    if (n != padded) {
+      __bang_write_value(x + padded - 64, 64, 0.f);
+      if constexpr (!Scalar) __bang_write_value(y + padded - 64, 64, 1.f);
+    }
+    __memcpy(x, lhs + start, n * sizeof(float), GDRAM2NRAM);
+    if constexpr (Scalar) {
+      if (exact_scale)
+        __bang_mul_scalar(x, x, 1.f / divisor, padded);
+      else
+        __bang_div(x, x, divisor, padded);
+    } else {
+      __memcpy(y, rhs + start, n * sizeof(float), GDRAM2NRAM);
+      __bang_div(x, x, y, padded);
+    }
+    __memcpy(out + start, x, n * sizeof(float), NRAM2GDRAM);
+  }
+}
+
+// CNNL handles general broadcast layouts in disjoint scratch. Stream the
+// result back on the same queue, overlapping reads and writes of different tiles.
+__mlu_global__ void copy_result(const float *src, float *dst, int count) {
+  if (__is_mpu()) return;
+  __nram__ float buffer[2][tile];
+  const int tiles = (count - 1) / tile + 1;
+  int slot = 0;
+  for (int i = taskId; i < tiles; i += taskDim) {
+    const int start = i * tile;
+    const int n = count - start < tile ? count - start : tile;
+    __memcpy_async(buffer[slot], src + start, n * sizeof(float), GDRAM2NRAM);
+    __sync();
+    __memcpy_async(dst + start, buffer[slot], n * sizeof(float), NRAM2GDRAM);
+    slot ^= 1;
+  }
+  __sync();
+}
+} // namespace
+
+void launch_inplace_div(cnrtQueue_t queue, const float *lhs, const float *rhs,
+                        float *out, int count, bool scalar) {
+  const cnrtDim3_t grid{32, 1, 1};
+  if (scalar)
+    divide<true><<<grid, cnrtFuncTypeBlock, queue>>>(lhs, rhs, out, count);
+  else
+    divide<false><<<grid, cnrtFuncTypeBlock, queue>>>(lhs, rhs, out, count);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("BANG in-place DivTensor launch failed");
+}
+
+void copy_div_result(cnrtQueue_t queue, const float *src, float *dst, int count) {
+  const cnrtDim3_t grid{32, 1, 1};
+  copy_result<<<grid, cnrtFuncTypeBlock, queue>>>(src, dst, count);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("BANG DivTensor result copy failed");
+}
+} // namespace infini::ops::cambricon
