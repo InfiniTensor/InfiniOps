@@ -18,7 +18,8 @@ template<int D>
 __device__ __forceinline__ float mean(float (&v)[D / wave]) {
   float sum;
   if constexpr (D == 256) sum = (v[0] + v[2]) + (v[1] + v[3]);
-  else sum = v[0] + v[1];
+  else if constexpr (D == 128) sum = v[0] + v[1];
+  else sum = v[0];
 #pragma unroll
   for (int h = wave / 2; h; h >>= 1) sum += __shfl_xor(sum, h, wave);
   return sum / D;
@@ -51,19 +52,22 @@ __device__ __forceinline__ float rotate(float x, float partner, float c, float s
   return bf(left == Backward ? p + z : p - z);
 }
 
-template<int D, int R, bool Backward>
-__device__ __forceinline__ void row_kernel(const RmsRows &a, int row) {
+template<int D, int R, bool Backward, bool Flat>
+__device__ __forceinline__ void row_kernel(const Projection &a, int row) {
   constexpr int items = D / wave;
   const int lane = threadIdx.x % wave;
-  const int pos = row / a.heads * R;
+  const int token = row / a.heads, head = row - token * a.heads;
+  const int src = Flat ? row * a.pitch : token * a.token_stride + head * a.pitch;
+  const int grad = Flat ? row * D : token * a.dy_token_stride + head * a.dy_pitch;
+  const int pos = token * R;
   const float saved = Backward ? a.inverse[row] : 0.f;
   float x[items], g[items], dot[items], w[items];
 #pragma unroll
   for (int i = 0; i < items; ++i) {
     const int col = lane + i * wave;
-    x[i] = widen(a.x[row * a.pitch + col]);
+    x[i] = widen(a.x[src + col]);
     w[i] = widen(a.weight[col]);
-    if constexpr (Backward) g[i] = widen(a.dy[row * D + col]);
+    if constexpr (Backward) g[i] = widen(a.dy[grad + col]);
     else dot[i] = x[i] * x[i];
   }
   float r = saved;
@@ -77,11 +81,12 @@ __device__ __forceinline__ void row_kernel(const RmsRows &a, int row) {
       g[i] = a.offset ? bf(u * (1.f + w[i])) : bf(bf(u) * w[i]);
     }
   }
-  if constexpr (R == wave) {
-    const int other = lane ^ (wave / 2);
-    g[0] = rotate<Backward>(g[0], __shfl_xor(g[0], wave / 2, wave),
-                            widen(a.cosine[pos + lane]), widen(a.sine[pos + (Backward ? other : lane)]),
-                            lane < wave / 2);
+  if constexpr (R <= wave) {
+    const int other = lane ^ (R / 2);
+    const float partner = __shfl_xor(g[0], R / 2, wave);
+    if (lane < R)
+      g[0] = rotate<Backward>(g[0], partner, widen(a.cosine[pos + lane]),
+                              widen(a.sine[pos + (Backward ? other : lane)]), lane < R / 2);
   } else {
 #pragma unroll
     for (int i = 0; i < items / 2; ++i) {
@@ -109,7 +114,7 @@ __device__ __forceinline__ void row_kernel(const RmsRows &a, int row) {
 }
 
 struct Side {
-  RmsRows a;
+  Projection a;
   int parts;
   float *partial;
 };
@@ -117,7 +122,7 @@ struct Side {
 // Keep the 32-lane, 256-row partition of the general implementation.
 // The first set of blocks shares a launch with dX. No atomic adds or
 // activation-sized temporaries. Each final block owns its output columns.
-template<int D, int R, bool Final>
+template<int D, int R, bool Final, bool Flat = true>
 __device__ __forceinline__ void weight(const Side &side, int block) {
   const auto &a = side.a;
   const int part = block / (D / columns);
@@ -130,15 +135,18 @@ __device__ __forceinline__ void weight(const Side &side, int block) {
     if constexpr (Final) {
       sum += side.partial[row * D + col];
     } else {
-      float dy = widen(a.dy[row * D + col]);
+      const int token = row / a.heads, head = row - token * a.heads;
+      const int src = Flat ? row * a.pitch : token * a.token_stride + head * a.pitch;
+      const int grad = Flat ? row * D : token * a.dy_token_stride + head * a.dy_pitch;
+      float dy = widen(a.dy[grad + col]);
       if (col < R) {
         const bool left = col < R / 2;
         const int other = col + (left ? R / 2 : -R / 2);
-        const int pos = row / a.heads * R;
-        dy = rotate<true>(dy, widen(a.dy[row * D + other]), widen(a.cosine[pos + col]),
+        const int pos = token * R;
+        dy = rotate<true>(dy, widen(a.dy[grad + other]), widen(a.cosine[pos + col]),
                           widen(a.sine[pos + other]), left);
       }
-      const float u = widen(a.x[row * a.pitch + col]) * a.inverse[row];
+      const float u = widen(a.x[src + col]) * a.inverse[row];
       sum += dy * (a.offset ? u : bf(u));
     }
   }
@@ -156,19 +164,19 @@ __device__ __forceinline__ void weight(const Side &side, int block) {
   }
 }
 
-template<int D, int R, bool Backward>
+template<int D, int R, bool Backward, bool Flat>
 __global__ __launch_bounds__(threads) void heads(Side q, Side k, int qblocks, int weights) {
   const int block = blockIdx.x;
   if constexpr (Backward) {
     if (block < weights) {
-      if (block < qblocks) weight<D, R, false>(q, block);
-      else weight<D, R, false>(k, block - qblocks);
+      if (block < qblocks) weight<D, R, false, Flat>(q, block);
+      else weight<D, R, false, Flat>(k, block - qblocks);
       return;
     }
   }
   const int row = (block - weights) * (threads / wave) + threadIdx.x / wave;
-  if (row < q.a.rows) row_kernel<D, R, Backward>(q.a, row);
-  else if (row < q.a.rows + k.a.rows) row_kernel<D, R, Backward>(k.a, row - q.a.rows);
+  if (row < q.a.rows) row_kernel<D, R, Backward, Flat>(q.a, row);
+  else if (row < q.a.rows + k.a.rows) row_kernel<D, R, Backward, Flat>(k.a, row - q.a.rows);
 }
 
 template<int D>
@@ -182,24 +190,37 @@ void check() {
   if (status != hipSuccess) throw std::runtime_error(hipGetErrorString(status));
 }
 
-template<int D, int R>
+template<int D, int R, bool Flat>
 void submit(Side q, Side k, hipStream_t s) {
   constexpr int tiles = D / columns;
   const int blocks = (q.a.rows + k.a.rows + threads / wave - 1) / (threads / wave);
   if (!q.a.dy) {
-    heads<D, R, false><<<blocks, threads, 0, s>>>(q, k, 0, 0);
+    heads<D, R, false, Flat><<<blocks, threads, 0, s>>>(q, k, 0, 0);
     check();
     return;
   }
   const int first = q.a.dw ? tiles * q.parts : 0;
   const int weights = first + (k.a.dw ? tiles * k.parts : 0);
-  heads<D, R, true><<<blocks + weights, threads, 0, s>>>(q, k, first, weights);
+  heads<D, R, true, Flat><<<blocks + weights, threads, 0, s>>>(q, k, first, weights);
   check();
   const int finals = tiles * (int(q.parts > 1) + int(k.parts > 1));
   if (finals) {
     finish<D><<<finals, threads, 0, s>>>(q, k, q.parts > 1 ? tiles : 0);
     check();
   }
+}
+
+template<int D, int R>
+void dispatch(Side q, Side k, hipStream_t s) {
+  if (q.a.flat() && k.a.flat()) submit<D, R, true>(q, k, s);
+  else submit<D, R, false>(q, k, s);
+}
+
+template<int D>
+void rotate_prefix(Side q, Side k, hipStream_t s) {
+  if (q.a.rotary == 32) dispatch<D, 32>(q, k, s);
+  else if (q.a.rotary == wave) dispatch<D, wave>(q, k, s);
+  else dispatch<D, D>(q, k, s);
 }
 } // namespace
 
@@ -213,17 +234,13 @@ bool supported_device(int index) {
          (info.gcnArchName[6] == '\0' || info.gcnArchName[6] == ':');
 }
 
-void launch(RmsRows q, RmsRows k, float *partial, void *stream) {
+void launch(Projection q, Projection k, float *partial, void *stream) {
   const auto s = static_cast<hipStream_t>(stream);
   const Side qs{q, q.parts(), partial};
   if (qs.parts > 1) partial += qs.parts * q.width;
   const Side ks{k, k.parts(), partial};
-  if (q.width == 128) {
-    if (q.rotary == wave) submit<128, wave>(qs, ks, s);
-    else submit<128, 128>(qs, ks, s);
-  } else {
-    if (q.rotary == wave) submit<256, wave>(qs, ks, s);
-    else submit<256, 256>(qs, ks, s);
-  }
+  if (q.width == 64) rotate_prefix<64>(qs, ks, s);
+  else if (q.width == 128) rotate_prefix<128>(qs, ks, s);
+  else rotate_prefix<256>(qs, ks, s);
 }
 } // namespace infini::ops::hygon_qkr

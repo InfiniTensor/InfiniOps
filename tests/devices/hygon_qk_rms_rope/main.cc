@@ -56,19 +56,23 @@ float tree(std::vector<float> &v) {
 }
 
 struct Side {
-  size_t t, h, d, pitch, rows;
+  size_t t, h, d, pitch, rows, token_stride;
   Array x, w, dout, out, dx, dw;
   Buffer stats;
   bool train;
-  Side(size_t tokens, size_t heads, size_t width, size_t stride, int off, bool grad)
-      : t(tokens), h(heads), d(width), pitch(stride), rows(t * h),
-        x(rows * pitch, off, 7 + h + off), w(d, off, 13 + h), dout(rows * d, off, 29 + off),
+  Side(size_t tokens, size_t heads, size_t width, size_t stride, int off, bool grad, size_t token)
+      : t(tokens), h(heads), d(width), pitch(stride), rows(t * h), token_stride(token ? token : h * pitch),
+        x(t * token_stride, off, 7 + h + off), w(d, off, 13 + h), dout(rows * d, off, 29 + off),
         out(rows * d, off, 0), dx(rows * d, off, 0), dw(d, off, 0),
         stats(std::vector<float>(rows + 2, -91.f)), train(grad) {}
 
   Tensor data(const Array &v, Device dev) const { return Tensor(v.ptr(), {t, h, d}, dtype, dev); }
   Tensor input(Device dev) const {
-    return Tensor(x.ptr(), {t, h, d}, dtype, dev, {int64_t(h * pitch), int64_t(pitch), 1});
+    return Tensor(x.ptr(), {t, h, d}, dtype, dev, {int64_t(token_stride), int64_t(pitch), 1});
+  }
+  Tensor incoming(Device dev) const {
+    if (token_stride == h * pitch) return data(dout, dev);
+    return Tensor(dout.ptr(), {t, h, d}, dtype, dev, {int64_t(d), int64_t(t * d), 1});
   }
   Tensor inverse(Device dev) const {
     return Tensor(static_cast<float *>(stats.data.get()) + 1, {t, h}, DataType::kFloat32, dev);
@@ -86,26 +90,28 @@ struct Side {
     std::vector<float> sums(parts * d * 32);
     for (size_t row = 0; row < rows; ++row) {
       const auto base = row * d, table = row / h * r;
+      const auto src = row / h * token_stride + row % h * pitch;
+      const auto grad = token_stride == h * pitch ? base : (row % h * t + row / h) * d;
       for (size_t c = 0; c < d; ++c) {
-        const auto value = x[row * pitch + c];
+        const auto value = x[src + c];
         tmp[c] = value * value;
       }
       const float ref = 1.f / std::sqrt(tree(tmp) / d + 1.e-6f);
       const float saved = inv[row + 1];
       require(std::abs(saved - ref) <= std::numeric_limits<float>::epsilon() * ref, "inverse RMS");
       for (size_t c = 0; c < d; ++c) {
-        u[c] = x[row * pitch + c] * saved;
+        u[c] = x[src + c] * saved;
         a[c] = bf(mode ? u[c] * (1.f + w[c]) : bf(u[c]) * w[c]);
       }
       for (size_t c = 0; c < d; ++c) {
         float y = a[c];
-        dy[c] = dout[base + c];
+        dy[c] = dout[grad + c];
         if (c < r) {
           const bool left = c < r / 2;
           const size_t j = left ? c + r / 2 : c - r / 2;
           const float sign = left ? -1.f : 1.f;
           y = bf(bf(a[c] * cosine[table + c]) + sign * bf(a[j] * sine[table + c]));
-          dy[c] = bf(bf(dy[c] * cosine[table + c]) - sign * bf(dout[base + j] * sine[table + j]));
+          dy[c] = bf(bf(dy[c] * cosine[table + c]) - sign * bf(dout[grad + j] * sine[table + j]));
         }
         out.set(base + c, y);
         p[c] = mode ? dy[c] * (1.f + w[c]) : bf(dy[c] * w[c]);
@@ -138,18 +144,18 @@ struct Side {
 };
 
 void exercise(Context ctx, Context other, size_t t, size_t h, size_t j, size_t d,
-              size_t r, size_t pitch, int mode, int mask) {
+              size_t r, size_t pitch, int mode, int mask, size_t token = 0) {
   const auto dev = ctx.device;
   const auto &registry = sdk::global_registry();
   const F::Attrs v{1.e-6f, mode, int64_t(r == d ? 0 : r)};
   const B::Attrs b{v.eps, v.mode, v.rotary_dim};
-  Side q(t, h, d, pitch, 1, mask & 1), k(t, j, d, d, 1, mask & 2);
+  Side q(t, h, d, pitch, 1, mask & 1, token), k(t, j, d, d, 1, mask & 2, token);
   Array cosine(t * r, 1, 11), sine(t * r, 1, 19);
   F::Args a{q.input(dev), k.input(dev), Tensor(q.w.ptr(), {d}, dtype, dev),
             Tensor(k.w.ptr(), {d}, dtype, dev), Tensor(cosine.ptr(), {t, r}, dtype, dev),
             Tensor(sine.ptr(), {t, r}, dtype, dev), q.data(q.out, dev), k.data(k.out, dev),
             q.inverse(dev), k.inverse(dev)};
-  B::Args g{q.data(q.dout, dev), k.data(k.dout, dev), a.q, a.k, a.wq, a.wk, a.cos, a.sin,
+  B::Args g{q.incoming(dev), k.incoming(dev), a.q, a.k, a.wq, a.wk, a.cos, a.sin,
             a.rq, a.rk, q.data(q.dx, dev), k.data(k.dx, dev), q.gradient(dev), k.gradient(dev)};
   Array old(t * h * d, 2, 0);
   F::Args fbind{a.q, a.k, a.wq, a.wk, a.cos, a.sin, q.data(old, dev), a.ko, a.rq, a.rk};
@@ -191,6 +197,13 @@ void exercise(Context ctx, Context other, size_t t, size_t h, size_t j, size_t d
   reject({a.q, Tensor(k.x.ptr(), {t, 0, d}, dtype, dev), a.wq, a.wk, a.cos, a.sin, a.qo, a.ko, a.rq, a.rk}, v);
   F::Args bad{Tensor(nullptr, {t, h, d}, dtype, dev), a.k, a.wq, a.wk, a.cos, a.sin, a.qo, a.ko, a.rq, a.rk};
   require(!fp.run_if_supported(other, bad, v), "null input");
+  if (t > 1 && h > 1) {
+    Tensor overlapping(q.x.ptr(), {t, h, d}, dtype, dev, {int64_t(d), int64_t(d), 1});
+    reject({overlapping, a.k, a.wq, a.wk, a.cos, a.sin, a.qo, a.ko, a.rq, a.rk}, v);
+    B::Args overlapping_grad{overlapping, g.dko, g.q, g.k, g.wq, g.wk, g.cos, g.sin,
+                             g.rq, g.rk, g.dq, g.dk, g.dwq, g.dwk};
+    require(!registry.can_prepare<B>(ctx, overlapping_grad, b, backward), "overlapping gradient rows");
+  }
   reject(a, {0.f, mode, v.rotary_dim});
   reject(a, {std::numeric_limits<float>::infinity(), mode, v.rotary_dim});
   reject(a, {std::numeric_limits<float>::quiet_NaN(), mode, v.rotary_dim});
@@ -217,7 +230,7 @@ void exercise(Context ctx, Context other, size_t t, size_t h, size_t j, size_t d
   cosine.verify("cosine");
   sine.verify("sine");
   std::cout << "PASS T=" << t << " H=" << h << "/" << j << " D=" << d << " R=" << r
-            << " pitch=" << pitch << " mode=" << mode << " mask=" << mask << " bytes=" << bytes << std::endl;
+            << " token_stride=" << q.token_stride << " pitch=" << pitch << " mode=" << mode << " mask=" << mask << " bytes=" << bytes << std::endl;
 }
 } // namespace
 
@@ -242,6 +255,13 @@ int main(int argc, char **argv) {
     exercise(ctx, other, 17, 5, 2, 128, 64, 131, 0, 1);
     exercise(ctx, other, 205, 2, 5, 256, 64, 259, 0, 2);
     exercise(ctx, other, 128, 8, 3, 128, 128, 256, 1, 3);
+    // Token pitch includes the other projection slices. Cotangents
+    // are independent [H,T,D] storage viewed as [T,H,D].
+    exercise(ctx, other, 316, 8, 4, 256, 256, 256, 1, 3, 4096);
+    exercise(ctx, other, 167, 24, 4, 256, 64, 512, 1, 3, 14336);
+    exercise(ctx, other, 129, 8, 2, 64, 32, 65, 0, 1, 777);
+    exercise(ctx, other, 31, 3, 1, 64, 64, 64, 1, 3, 320);
+    exercise(ctx, other, 49, 7, 2, 128, 32, 128, 1, 2, 1408);
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
     return 1;

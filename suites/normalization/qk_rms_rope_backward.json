@@ -41,6 +41,24 @@
   ],
   "shared_cases": [
     {
+      "name": "packed_projection_r32_head_major_gradient",
+      "attributes": {"eps": 3, "mode": 0, "rotary_dim": 32},
+      "dqo": {"shape": [2, 2, 64], "dtype": "bfloat16", "strides": [64, 128, 1], "values": {"count": 256, "fill": 1, "updates": []}},
+      "dko": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": 2, "updates": []}},
+      "q": {"shape": [2, 2, 64], "dtype": "bfloat16", "strides": [256, 64, 1], "values": {"count": 384, "fill": 1, "updates": [[128, 9]]}},
+      "k": {"shape": [2, 1, 64], "dtype": "bfloat16", "strides": [256, 64, 1], "values": {"count": 320, "fill": 1, "updates": [[64, 9]]}},
+      "wq": {"shape": [64], "dtype": "bfloat16", "values": {"count": 64, "fill": 1, "updates": []}},
+      "wk": {"shape": [64], "dtype": "bfloat16", "values": {"count": 64, "fill": 2, "updates": []}},
+      "cos": {"shape": [2, 32], "dtype": "bfloat16", "values": {"count": 64, "fill": 1, "updates": []}},
+      "sin": {"shape": [2, 32], "dtype": "bfloat16", "values": {"count": 64, "fill": 0, "updates": []}},
+      "rq": {"shape": [2, 2], "dtype": "float32", "values": {"count": 4, "fill": 0.5, "updates": []}},
+      "rk": {"shape": [2, 1], "dtype": "float32", "values": {"count": 2, "fill": 0.5, "updates": []}},
+      "dq": {"shape": [2, 2, 64], "dtype": "bfloat16", "values": {"count": 256, "fill": -9, "updates": []}, "expected": {"count": 256, "fill": 0.375, "updates": []}},
+      "dk": {"shape": [2, 1, 64], "dtype": "bfloat16", "values": {"count": 128, "fill": -9, "updates": []}, "expected": {"count": 128, "fill": 1.5, "updates": []}},
+      "dwq": {"shape": [64], "dtype": "bfloat16", "values": {"count": 64, "fill": -9, "updates": []}, "expected": {"count": 64, "fill": 2, "updates": []}},
+      "dwk": {"shape": [64], "dtype": "bfloat16", "values": {"count": 64, "fill": -9, "updates": []}, "expected": {"count": 64, "fill": 2, "updates": []}}
+    },
+    {
       "name": "reject_rotary_width_exceeds_head",
       "attributes": {"eps": 1e-06, "mode": 0, "rotary_dim": 6},
       "dqo": {"shape": [1, 2, 4], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0, 0, 0]},
