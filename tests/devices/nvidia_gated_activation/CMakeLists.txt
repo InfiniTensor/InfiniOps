@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(NvidiaGatedActivation LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit REQUIRED)
+add_executable(nvidia_gated_activation main.cc)
+target_compile_features(nvidia_gated_activation PRIVATE cxx_std_17)
+target_link_libraries(nvidia_gated_activation PRIVATE InfiniOps::infiniops CUDA::cudart)
