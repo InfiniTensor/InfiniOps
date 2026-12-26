@@ -163,6 +163,40 @@ template<class T> struct Sample {
   }
 };
 
+// Each perturbation disappears if its statistic is converted to the
+// storage dtype before subtraction or multiplication. Even columns probe
+// the mean alone, odd columns require both low bits to survive cancellation.
+template<class T>
+void saved_bits(const Context &c) {
+  constexpr std::size_t width = 1024;
+  constexpr float delta = 1.f / 4096;
+  Buffer<T> x(2 * width, 1), dy(2 * width, 1), dw(width, 1);
+  Buffer<float> mean(2, 1), inv(2, 1);
+  mean[0] = 1 - delta;
+  mean[1] = 1;
+  inv[0] = 1;
+  inv[1] = 1 + delta;
+  dw.upload();
+  for (std::size_t j = 0; j < width; ++j) {
+    x[j] = x[width + j] = encode<T>(j % 2 ? 0 : 1);
+    dy[j] = encode<T>(1);
+    dy[width + j] = encode<T>(-1);
+    dw[j] = encode<T>(j % 2 ? 2 * delta : delta);
+  }
+  x.upload(); dy.upload(); mean.upload(); inv.upload();
+  Op::Args args{dy.view({2, width}), x.view({2, width}), mean.view({2, 1}),
+                inv.view({2, 1}), {}, {}, dw.view({width}), {}};
+  auto plan = sdk::global_registry().prepare<Op>(c, args, {false, true, false}, direct);
+  expected_stream = c.stream;
+  auto before = submissions;
+  plan.run(c, args);
+  check(aclrtSynchronizeStream(c.stream));
+  require(submissions == before + 1, "missing saved-statistics submission");
+  x.verify("x"); dy.verify("dy"); mean.verify("mean"); inv.verify("rstd");
+  dw.verify("saved statistics low bits");
+  std::cout << "FP32 saved statistics low bits PASS type=" << int(args.input.dtype()) << '\n';
+}
+
 template<class T>
 void exercise(Context c, aclrtStream other, aclrtStream foreign, std::size_t r, std::size_t n,
               int mask, bool affine, bool rank3) {
@@ -188,6 +222,9 @@ void exercise(Context c, aclrtStream other, aclrtStream foreign, std::size_t r, 
     ctx.workspace_size_in_bytes = plan.workspace_size_in_bytes() - 1;
     miss(ctx, a);
     ctx = c;
+    ctx.workspace = static_cast<char *>(c.workspace) + 1;
+    miss(ctx, a);
+    ctx = c;
     ctx.workspace = a.input.data();
     miss(ctx, a);
     auto bad = a;
@@ -209,6 +246,17 @@ void exercise(Context c, aclrtStream other, aclrtStream foreign, std::size_t r, 
     require(!reg.can_prepare<Op>(c, {gradient, padded, stats, first.inv.view({r,1}),
                                      a.weight, output, a.grad_weight, a.grad_bias},
                                  attrs, direct), "padded layout accepted");
+    auto shape_miss = [&](std::size_t rows, std::size_t width) {
+      Tensor x(nullptr, {rows, width}, a.input.dtype(), device);
+      Tensor stat(nullptr, {rows, 1}, DataType::kFloat32, device);
+      Tensor vec(nullptr, {width}, a.input.dtype(), device);
+      Op::Args big{x, x, stat, stat, vec, x, vec, vec};
+      require(bool(Op::validate(c, big, {}, false)), "bad metadata test");
+      require(!reg.can_prepare<Op>(c, big, {}, direct), "oversized binding accepted");
+    };
+    shape_miss(8193, 1);
+    shape_miss(1, 4097);
+    shape_miss(4096, 2049);
     require(submissions == before, "rejected call reached ACLNN");
   }
   auto run = [&](Context ctx, Sample<T> &s) {
@@ -251,6 +299,8 @@ int main(int argc, char **argv) try {
     c.workspace_size_in_bytes = 32u << 20;
     auto storage = allocate(c.workspace_size_in_bytes);
     c.workspace = storage.get();
+    saved_bits<BF>(c);
+    saved_bits<FP>(c);
     for (int mask = 0; mask < 8; ++mask) {
       exercise<BF>(c, second, wrong, 17, 64, mask, true, false);
       exercise<FP>(c, second, wrong, 18, 128, mask, false, true);
