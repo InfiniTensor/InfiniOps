@@ -86,10 +86,33 @@ void exercise(const sdk::Registry &reg, Context ctx, const Context &other, DataT
   none.stream = nullptr;
   require(!reg.can_prepare<G>(none, a, {tanh}, Policy{id}) &&
           !plan.run_if_supported(none, a, {tanh}), "null stream");
+  Tensor reshape(y.address(16), {1, 128, 512}, type, ctx.device);
+  require(!reg.can_prepare<G>(ctx, {a.input, reshape}, {tanh}, Policy{id}), "shape mismatch");
+  Tensor changed(x.address(16), {1, 128, 512}, type, ctx.device);
+  require(!plan.run_if_supported(ctx, {changed, reshape}, {tanh}), "changed metadata");
   Tensor transposed(x.address(16), {1, 256, 256}, type, ctx.device, {65536, 1, 256});
   require(!reg.can_prepare<G>(ctx, {transposed, a.out}, {tanh}, Policy{id}), "strided input");
   Tensor strided(y.address(16), {1, 256, 256}, type, ctx.device, {65536, 1, 256});
   require(!reg.can_prepare<G>(ctx, {a.input, strided}, {tanh}, Policy{id}), "strided output");
+
+  if (type == fp && !tanh) {
+    mcCtx_t primary{}, alternate{};
+    check(mcCtxGetCurrent(&primary));
+    check(mcCtxCreate(&alternate, 0, ctx.device.index()));
+    {
+      Stream stream;
+      auto foreign = ctx;
+      foreign.stream = stream.value;
+      require(!plan.run_if_supported(foreign, a, {tanh}), "changed context");
+      check(mcCtxSetCurrent(primary));
+      require(!reg.can_prepare<G>(foreign, a, {tanh}, Policy{id}), "foreign prepare");
+      require(!plan.run_if_supported(foreign, a, {tanh}), "foreign rebind");
+      check(mcCtxSetCurrent(alternate));
+    }
+    check(mcCtxDestroy(alternate));
+    check(mcCtxSetCurrent(primary));
+    check(mcGetLastError());
+  }
 
   for (int pass = 0; pass < 2; ++pass) {
     const auto &current = pass ? other : ctx;
@@ -137,10 +160,20 @@ void routing(const sdk::Registry &reg, Context ctx) {
   reg.prepare<G>(ctx, empty, {}, Policy{id}).run(ctx, empty);
   check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
   require(y.matches({-7, -7, -7, -7, -7}), "empty write");
+  Buffer padded({-7, -7, -7, -7, -7, -7});
+  const G::Args rows{Tensor(x.storage.get(), {2, 2}, fp, ctx.device, {3, 1}),
+                     Tensor(padded.storage.get(), {2, 2}, fp, ctx.device, {4, 1})};
+  reg.prepare<G>(ctx, rows, {}, Policy{id}).run(ctx, rows);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  const auto actual = padded.read();
+  const auto original = x.read();
+  for (size_t i = 0; i < actual.size(); ++i)
+    require(i == 2 || i == 3 ? actual[i] == -7 :
+            close(reference(original[i < 2 ? i : i - 1], false), actual[i], fp), "padded result");
 #ifdef GELU_ATTACH
   const auto &base = sdk::global_registry();
-  const G::Args a{Tensor(x.storage.get(), {2, 2}, fp, ctx.device, {3, 1}),
-                  Tensor(y.storage.get(), {2, 2}, fp, ctx.device, {3, 1})};
+  const G::Args a{Tensor(x.storage.get(), {2, 2}, fp, ctx.device, {1, 3}),
+                  Tensor(y.storage.get(), {2, 2}, fp, ctx.device, {1, 3})};
   require(!reg.can_prepare<G>(ctx, a, {}, Policy{id}), "unexpected layout support");
   auto fallback = base.prepare<G>(ctx, a, {});
   require(fallback.provider_id() == std::string("pilot.metax.gelu.0:") + G::hash, "default");
@@ -169,6 +202,8 @@ int main() try {
 #else
   const auto &reg = sdk::global_registry();
 #endif
+  require(!reg.has_default(G::key, device.type()) || reg.default_id<G>(device.type()) != id,
+          "variant became implicit default");
   routing(reg, ctx);
   for (auto type : {bf, half, fp, dbl})
     for (bool tanh : {false, true}) exercise(reg, ctx, other, type, tanh);

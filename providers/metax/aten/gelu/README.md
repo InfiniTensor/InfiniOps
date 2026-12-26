@@ -16,8 +16,9 @@ build in a process using that single native Torch installation and verify the
 loaded library paths. Loading a different Torch with the same SONAME is unsafe.
 
 The original contract validates matching floating types, equal shapes and
-disjoint storage. The provider additionally requires contiguous views of at
-most INT32_MAX elements on an explicit current primary-context stream.
+disjoint storage. The provider additionally requires contiguous views or pitched
+matrices with unit column stride, at most INT32_MAX elements of addressable
+span, and execution on an explicit current primary-context stream.
 FP16, BF16, FP32 and FP64 support both modes. The bound flag selects
 `"none"` (erf) or `"tanh"`. The plan borrows each invocation's buffers and
 writes the supplied output directly, with zero caller workspace. Empty

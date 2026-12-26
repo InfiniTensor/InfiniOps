@@ -23,14 +23,31 @@ at::ScalarType scalar(DataType type) {
   }
 }
 
+// ATen can address pitched matrices directly. Bound the physical extent
+// as well as numel, and keep transposes and overlapping reads out of scope.
+bool supported_layout(const Tensor &t) {
+  if (t.IsContiguous()) return true;
+  if (t.ndim() != 2 || t.stride(1) != 1 || !t.numel() || t.stride(0) < 1)
+    return false;
+  const auto pitch = static_cast<std::size_t>(t.stride(0));
+  return pitch >= t.size(1) && (t.size(0) - 1) <= (INT_MAX - t.size(1)) / pitch;
+}
+
+at::Tensor borrow(const Tensor &t, const at::TensorOptions &options, bool flat) {
+  auto *data = const_cast<void *>(t.data());
+  if (flat) return at::from_blob(data, {int64_t(t.numel())}, options);
+  return at::from_blob(data, {int64_t(t.size(0)), int64_t(t.size(1))},
+                       {int64_t(t.stride(0)), 1}, options);
+}
+
 class Forward final : public sdk::Implementation<Op> {
   const metax::ContextIdentity owner_ = metax::current_context();
 
 public:
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     if (!metax::primary_stream(ctx) || ctx.device.index() > INT8_MAX ||
-        !a.input.IsContiguous() || !a.out.IsContiguous() || a.input.numel() > INT_MAX)
-      return Support::No("MetaX ATen GELU requires dense int32 indexing and an explicit primary stream");
+        a.input.numel() > INT_MAX || !supported_layout(a.input) || !supported_layout(a.out))
+      return Support::No("MetaX ATen GELU requires dense or row-pitched int32 views and an explicit primary stream");
     return Support::Yes();
   }
 
@@ -46,11 +63,11 @@ public:
     c10::StreamGuard guard(external.unwrap());
     c10::InferenceMode inference;
     const auto options = at::TensorOptions().device(c10::DeviceType::CUDA, index).dtype(scalar(a.input.dtype()));
-    const auto n = static_cast<int64_t>(a.input.numel());
+    const bool flat = a.input.IsContiguous() && a.out.IsContiguous();
     // Borrow this invocation's storage. Dispatch straight to MetaX Torch's
     // native out kernel, without reentering the PrivateUse1 bridge.
-    auto x = at::from_blob(const_cast<void *>(a.input.data()), {n}, options);
-    auto y = at::from_blob(const_cast<void *>(a.out.data()), {n}, options);
+    auto x = borrow(a.input, options, flat);
+    auto y = borrow(a.out, options, flat);
     at::cuda::gelu_out(y, x, attrs.tanh_approximation ? "tanh" : "none");
     if (y.const_data_ptr() != a.out.data())
       throw std::runtime_error("MetaX GELU unexpectedly replaced the output");

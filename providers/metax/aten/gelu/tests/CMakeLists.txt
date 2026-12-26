@@ -14,3 +14,20 @@ if(GELU_ATTACH)
 endif()
 enable_testing()
 add_test(NAME metax_aten_gelu COMMAND check_gelu)
+
+if(NOT GELU_ATTACH)
+  include("${InfiniOps_TESTING_MODULE}")
+  infiniops_add_cuda_style_test_runner(ID metax DEVICE metax RUNTIME_TARGET InfiniRT::BackendRuntime)
+  target_include_directories(infiniops_test_metax PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../layer_norm_training/compat")
+  target_compile_definitions(infiniops_test_metax PRIVATE
+    cudaGetDevice=mcGetDevice cudaSetDevice=mcSetDevice
+    cudaFree=mcFree cudaMalloc=mcMalloc cudaStreamCreateWithFlags=mcStreamCreateWithFlags
+    cudaStreamNonBlocking=mcStreamNonBlocking cudaStreamDestroy=mcStreamDestroy
+    cudaMemcpyDeviceToHost=mcMemcpyDeviceToHost cudaMemcpyHostToDevice=mcMemcpyHostToDevice)
+  infiniops_add_test_runner(shared_gelu RUNNERS metax
+    CONTRACTS "${InfiniOps_CONTRACT_DIR}/gelu.contract.json"
+    SUITES "${InfiniOps_SUITE_DIR}/gelu.json")
+  add_test(NAME metax_aten_gelu_shared COMMAND shared_gelu --device metax --device-index 0
+    --require-explicit-stream --provider metax.aten.gelu)
+  set_tests_properties(metax_aten_gelu metax_aten_gelu_shared PROPERTIES RUN_SERIAL TRUE)
+endif()
