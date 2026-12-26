@@ -76,6 +76,39 @@ AclArray endpoints(const Context &ctx, const Tensor &q, const Tensor &cq,
 }
 
 #ifdef INFINIOPS_ASCEND_VARLEN_D72
+#ifdef INFINIOPS_ASCEND_VARLEN_D72_PIPELINE
+// The dense SDPA route supplies one shared [0, S] prefix. Validate it
+// on every binding, including when the caller reuses the same address.
+// No native endpoint array is consumed by the dense BSND kernel.
+class DensePrefix {
+  alignas(64) int32_t pair_[2]{};
+  aclrtStream pending_ = nullptr;
+
+public:
+  DensePrefix() = default;
+  DensePrefix(const DensePrefix &) = delete;
+  DensePrefix &operator=(const DensePrefix &) = delete;
+  ~DensePrefix() {
+    // Descriptor construction may throw while the copy is in flight.
+    if (pending_)
+      aclrtSynchronizeStream(pending_);
+  }
+  void start(aclrtStream stream, const Tensor &cu) {
+    check(aclrtMemcpyAsync(pair_, sizeof(pair_), cu.data(), sizeof(pair_),
+                          ACL_MEMCPY_DEVICE_TO_HOST, stream), "read dense attention prefix");
+    pending_ = stream;
+  }
+  void validate(std::size_t tokens) {
+    if (!pending_)
+      return;
+    check(aclrtSynchronizeStream(pending_), "finish dense attention prefix");
+    pending_ = nullptr;
+    if (pair_[0] != 0 || pair_[1] != static_cast<int32_t>(tokens))
+      throw std::invalid_argument("Invalid CANN dense attention endpoints");
+  }
+};
+#endif
+
 // On CANN 9.1 a foreign stream on this device can pass capture and ID
 // queries. Reading (never changing) the overflow switch checks ownership
 // against the current context. Prefix readback also rules out capture.
@@ -286,8 +319,6 @@ void submit(const Context &ctx, const F::Args &a, const F::Attrs &at) {
   const auto stream = static_cast<aclrtStream>(ctx.stream);
   Shape ends;
   const auto ordinal = owning_device(ctx, a.q);
-  auto prefix = endpoints(ctx, a.q, a.cu_seqlens_q, a.cu_seqlens_k, at.max_seqlen_q, ends);
-  auto arena = borrow_scratch(ordinal, stream);
   // For one full sequence, packed [T,N,D] is already [1,S,N,D].
   // CANN's dense tiling avoids the varlen kernel without a transpose.
   // Both APIs expose identical per-head FP32 stats for one sequence.
@@ -296,8 +327,22 @@ void submit(const Context &ctx, const F::Args &a, const F::Attrs &at) {
 #else
   constexpr bool single_batch = false;
 #endif
+  AclArray prefix(nullptr, aclDestroyIntArray);
+#ifdef INFINIOPS_ASCEND_VARLEN_D72_PIPELINE
+  DensePrefix shared;
+  if (single_batch && a.cu_seqlens_q.data() == a.cu_seqlens_k.data()) {
+    shared.start(stream, a.cu_seqlens_q);
+    if (a.softmax_lse)
+      ends.push_back(a.q.size(0));
+  } else
+#endif
+    prefix = endpoints(ctx, a.q, a.cu_seqlens_q, a.cu_seqlens_k, at.max_seqlen_q, ends);
   auto q = bf16(a.q, single_batch), k = bf16(a.k, single_batch);
   auto v = bf16(a.v, single_batch), y = bf16(a.out, single_batch);
+#ifdef INFINIOPS_ASCEND_VARLEN_D72_PIPELINE
+  shared.validate(a.q.size(0));
+#endif
+  auto arena = borrow_scratch(ordinal, stream);
   Pattern pattern(arena, at.causal, at.max_seqlen_q);
   auto empty = descriptor(arena.get(Slot::TrainingDummy, 64), {0}, ACL_BF16);
   Stats stats(arena, a.q, single_batch);

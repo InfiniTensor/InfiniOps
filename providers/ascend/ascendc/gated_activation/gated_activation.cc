@@ -5,6 +5,10 @@
 #include "aclrtlaunch_infini_gated_activation.h"
 #include "gated_activation_pin.h"
 
+#ifdef INFINIOPS_GATE_ACLNN
+#include "aclnn_gelu.h"
+#endif
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -58,10 +62,9 @@ Launch launcher(aclrtStream stream) {
 }
 
 template<class Op>
-class Plan final : public sdk::Implementation<Op> {
+class BoundPlan : public sdk::Implementation<Op> {
 public:
-  explicit Plan(const Context &ctx)
-      : binding_(Binding::require(ctx)), launch_(launcher(binding_.stream)) {}
+  explicit BoundPlan(const Context &ctx) : binding_(Binding::require(ctx)) {}
 
   Support binding_support(const Context &ctx) const override {
     const auto active = Binding::current(ctx);
@@ -74,6 +77,17 @@ public:
       return Support::No("Ascend gated activation requires its healthy original worker, context and stream");
     return Support::Yes();
   }
+
+protected:
+  const std::thread::id worker_ = std::this_thread::get_id();
+  const Binding binding_;
+  bool failed_ = false;
+};
+
+template<class Op>
+class Plan final : public BoundPlan<Op> {
+public:
+  explicit Plan(const Context &ctx) : BoundPlan<Op>(ctx), launch_(launcher(this->binding_.stream)) {}
 
   void execute(const Context &, const typename Op::Args &a, const typename Op::Attrs &v) override {
     constexpr bool backward = std::is_same_v<Op, Backward>;
@@ -93,22 +107,34 @@ public:
     const std::int64_t width = flat ? a.gate.numel() : a.gate.size(1);
     const std::int64_t tiles = ((width - 1) / 4096 + 1) * (flat ? 1 : a.gate.size(0));
     // 910B2C has 48 vector cores. Small tensors need only one per tile.
-    const auto rc = launch_(std::min<std::int64_t>(tiles, 48), binding_.stream,
+    const auto rc = launch_(std::min<std::int64_t>(tiles, 48), this->binding_.stream,
                             ptr(&a.gate), ptr(&a.up), ptr(dy), ptr(out), ptr(dup),
                             tiles, width, pitch(&a.gate), pitch(&a.up), pitch(dy), pitch(out), pitch(dup),
                             v.act, int64_t(backward));
     if (rc != ACL_SUCCESS) {
-      failed_ = true;
+      this->failed_ = true;
       throw std::runtime_error("Ascend gated activation launch failed: " + std::to_string(rc));
     }
   }
 
 private:
-  const std::thread::id worker_ = std::this_thread::get_id();
-  const Binding binding_;
   Launch launch_;
-  bool failed_ = false;
 };
+
+#ifdef INFINIOPS_GATE_ACLNN
+class LibraryPlan final : public BoundPlan<Forward> {
+  ascend::gate::StagedGelu gelu_;
+public:
+  LibraryPlan(const Context &ctx, const Forward::Args &a) : BoundPlan(ctx), gelu_(a) {}
+
+  void execute(const Context &, const Forward::Args &a, const Forward::Attrs &) override {
+    // Do not retry a partially submitted chain.
+    failed_ = true;
+    gelu_.run(binding_.stream, a);
+    failed_ = false;
+  }
+};
+#endif
 
 template<class Op>
 void publish_op(sdk::Registry &registry, const char *name) {
@@ -126,6 +152,17 @@ struct ascend_ascendc_gated_activation final {
 void ascend_ascendc_gated_activation::publish(sdk::Registry &registry) {
   publish_op<Forward>(registry, "ascend.ascendc.gated_activation");
   publish_op<Backward>(registry, "ascend.ascendc.gated_activation_backward");
+#ifdef INFINIOPS_GATE_ACLNN
+  registry.add_variant<Forward>({"ascend.aclnn.gated_activation.gelu", Forward::hash,
+      [](const Context &ctx, const Forward::Args &a, const Forward::Attrs &v) {
+        if (!ascend::gate::StagedGelu::eligible(a, v))
+          return Support::No("ACLNN staged GELU requires bounded dense tanh-GELU inputs");
+        return supports<Forward>(ctx, a, v);
+      },
+      [](const Context &ctx, const Forward::Args &a, const Forward::Attrs &) {
+        return std::make_unique<LibraryPlan>(ctx, a);
+      }, device});
+#endif
 }
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, ascend_ascendc_gated_activation)

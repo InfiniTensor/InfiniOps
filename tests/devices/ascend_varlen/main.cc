@@ -88,6 +88,22 @@ void exercise(Device dev, std::size_t n) {
   auto expected = std::vector<Word>(count);
   y.compare(expected);
   a.out.data() = second.view(dev, shape, bf).data();
+  // Reuse the same prefix address after modifying it in stream order.
+  // A cached plan must reject both shared and independently rebound bad
+  // prefixes without touching the new destination.
+  const int32_t invalid_pair[]{0, int32_t(n - 1)}, valid_pair[]{0, int32_t(n)};
+  check(rt::MemcpyAsync(cu.data(), invalid_pair, sizeof(invalid_pair),
+                        rt::kMemcpyHostToDevice, first.value), "invalidate shared prefix");
+  reject([&] { plan.run(ctx, a); });
+  second.compare(empty);
+  check(rt::MemcpyAsync(cu.data(), valid_pair, sizeof(valid_pair),
+                        rt::kMemcpyHostToDevice, first.value), "restore shared prefix");
+  Buffer<int32_t> distinct(first.value, {1, int32_t(n)});
+  auto separate = a;
+  separate.cu_seqlens_k.data() = distinct.view(dev, {2}, DataType::kInt32).data();
+  reject([&] { plan.run(ctx, separate); });
+  second.compare(empty);
+  std::cout << "PASS shared and separate prefix checks S=" << n << std::endl;
   // Plans may migrate after draining the previous stream (provider_sdk.h).
   check(rt::StreamSynchronize(other.value), "drain second stream");
   plan.run(moved, a);

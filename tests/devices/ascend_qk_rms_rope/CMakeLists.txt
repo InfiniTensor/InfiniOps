@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(AscendQkr LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+add_library(qkr_test SHARED bridge.cc)
+target_compile_features(qkr_test PRIVATE cxx_std_17)
+target_link_libraries(qkr_test PRIVATE InfiniOps::infiniops)
