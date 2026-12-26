@@ -284,6 +284,72 @@ __mlu_global__ void rope_rows(RmsRows a, float *partials) {
   if (a.dw) __memcpy(partials+taskId*n, accum, n*sizeof(float), NRAM2GDRAM);
 }
 
+template<int Heads>
+__mlu_func__ void fetch_heads(BF *data, const RmsRows &a, int token) {
+  constexpr int n = 128, size = Heads * n;
+  const int row = token * Heads;
+  if (a.pitch == n)
+    __memcpy_async(data, a.x + row * n, size * sizeof(BF), GDRAM2NRAM);
+  else
+    __memcpy_async(data, a.x + row * a.pitch, n * sizeof(BF), GDRAM2NRAM,
+                   n * sizeof(BF), a.pitch * sizeof(BF), Heads - 1);
+  __memcpy_async(data + size, a.cosine + token * n, n * sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(data + size + n, a.sine + token * n, n * sizeof(BF), GDRAM2NRAM);
+}
+
+// Full-width forward only. Keep the per-head reduction and every BF16
+// rounding point, but avoid staging the whole rotary prefix twice.
+template<int Heads>
+__mlu_global__ void rope_forward_128(RmsRows a) {
+  constexpr int n = 128, size = Heads * n;
+  __nram__ BF input[2][size + 2 * n], buf[size];
+  __nram__ float x[size], tmp[size], partner[size];
+  __nram__ float w[n], sine[n], cosine[n], inverse[Heads];
+  read_row(w, buf, a.weight, n);
+  if (a.offset) __bang_add_scalar(w, w, 1.f, n);
+  const int tokens = a.rows / Heads;
+  int slot = 0;
+  if (taskId >= tokens) return;
+  fetch_heads<Heads>(input[slot], a, taskId);
+  for (int token = taskId; token < tokens; token += taskDim) {
+    const int row = token * Heads;
+    BF *data = input[slot], *tables = data + size;
+    slot ^= 1;
+    __sync_io();
+    if (token + taskDim < tokens)
+      fetch_heads<Heads>(input[slot], a, token + taskDim);
+    __bang_bfloat162float(x, data, size);
+    __bang_mul(tmp, x, x, size);
+#pragma unroll
+    for (int h = 0; h < Heads; ++h)
+      inverse[h] = __bang_sum(tmp + h * n, n);
+#pragma unroll
+    for (int h = 0; h < Heads; ++h)
+      inverse[h] = 1.f / sqrtf(inverse[h] / n + a.eps);
+    __memcpy(a.inverse + row, inverse, Heads * sizeof(float), NRAM2GDRAM);
+#pragma unroll
+    for (int h = 0; h < Heads; ++h)
+      __bang_mul_scalar(x + h * n, x + h * n, inverse[h], n);
+    if (!a.offset) round_row(x, buf, size);
+    __bang_cycle_mul(x, x, w, size, n);
+    round_row(x, buf, size);
+    __bang_bfloat162float(sine, tables + n, n);
+    __bang_bfloat162float(cosine, tables, n);
+    __bang_mul_scalar(sine, sine, -1.f, n / 2);
+    __memcpy(partner, x + n / 2, n / 2 * sizeof(float), NRAM2NRAM,
+             n * sizeof(float), n * sizeof(float), Heads - 1);
+    __memcpy(partner + n / 2, x, n / 2 * sizeof(float), NRAM2NRAM,
+             n * sizeof(float), n * sizeof(float), Heads - 1);
+    __bang_cycle_mul(partner, partner, sine, size, n);
+    round_row(partner, buf, size);
+    __bang_cycle_mul(x, x, cosine, size, n);
+    round_row(x, buf, size);
+    __bang_add(x, x, partner, size);
+    __bang_float2bfloat16_rn(buf, x, size);
+    __memcpy(a.out + row * n, buf, size * sizeof(BF), NRAM2GDRAM);
+  }
+}
+
 // The second pass is parallel by column. One compact FP32 partial per
 // worker bounds workspace independently of the number of token rows.
 __mlu_global__ void weight_gradient(const float *partials, unsigned short *dw, int width, int parts) {
@@ -308,6 +374,10 @@ void rms(const RmsRows &a, float *partials) {
   if (a.rotary && a.heads >= 2 && a.heads <= 32 && a.width <= 256 &&
       a.width * a.heads <= 6144) {
     if (a.dy) rope_rows<true><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
+    else if (a.width == 128 && a.rotary == 128 && a.heads == 32)
+      rope_forward_128<32><<<grid, cnrtFuncTypeBlock, q>>>(a);
+    else if (a.width == 128 && a.rotary == 128 && a.heads == 8)
+      rope_forward_128<8><<<grid, cnrtFuncTypeBlock, q>>>(a);
     else rope_rows<false><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
   } else if (a.dy && !a.rotary && !a.gate && !a.residual && !a.sum && a.eps == 0.f &&
              a.pitch == a.width && a.rows > 64 && a.rows <= inverse_capacity &&
