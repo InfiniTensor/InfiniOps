@@ -3,6 +3,7 @@
 #include <mcr/mc_runtime_api_deprecated.h>
 #include <maca_fp16.h>
 #include <common/maca_bfloat16.h>
+#include "../common/primary_handle.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -45,6 +46,76 @@ void submit_index(const Context &ctx, const Contract::Args &a, float *table, std
   if (a.indices.dtype() == DataType::kInt32) submit<T, std::int32_t>(ctx, a, table, padding);
   else submit<T, std::int64_t>(ctx, a, table, padding);
 }
+// The first occurrence owns the row. Each block handles a disjoint column
+// tile and folds duplicates in input order, with one final BF16 rounding.
+constexpr unsigned width = 5120, vocab = 248320, threads = 256, max_rows = 512;
+constexpr unsigned columns = 5;
+static_assert(width % (threads * columns) == 0);
+template<class Index>
+__global__ void ordered_rows(const __maca_bfloat16 *grad, const Index *indices,
+                             __maca_bfloat16 *out, unsigned rows, std::int64_t padding) {
+  const unsigned first = blockIdx.y;
+  const auto id = indices[first];
+  if (id < 0 || std::uint64_t(id) >= vocab || id == padding) return;
+  // Pack consecutive groups in parallel. Walking masks from low to high
+  // visits only matching rows and preserves the exact FP32 addition order.
+  constexpr unsigned group = 16;
+  static_assert(max_rows % group == 0 && max_rows / group <= threads);
+  __shared__ unsigned masks[max_rows / group];
+  if (threadIdx.x < max_rows / group) {
+    const unsigned start = threadIdx.x * group;
+    unsigned mask = 0;
+#pragma unroll
+    for (unsigned k = 0; k < group; ++k)
+      if (start + k < rows && indices[start + k] == id) mask |= 1u << k;
+    masks[threadIdx.x] = mask;
+  }
+  __syncthreads();
+
+  const unsigned col = blockIdx.x * threads * columns + threadIdx.x;
+  float sum[columns]{};
+  for (unsigned start = 0; start < rows; start += group) {
+    unsigned mask = masks[start / group];
+    while (mask) {
+      const unsigned j = start + __builtin_ctz(mask);
+      if (j < first) return;
+#pragma unroll
+      for (unsigned k = 0; k < columns; ++k)
+        sum[k] += float(grad[j * width + col + k * threads]);
+      mask &= mask - 1;
+    }
+  }
+#pragma unroll
+  for (unsigned k = 0; k < columns; ++k)
+    out[std::size_t(id) * width + col + k * threads] = __maca_bfloat16(sum[k]);
+}
+
+class SparsePlan final : public sdk::Implementation<Contract> {
+  const metax::ContextIdentity owner_;
+public:
+  explicit SparsePlan(metax::ContextIdentity owner) : owner_(owner) {}
+  Support binding_support(const Context &) const override {
+    return owner_ == metax::current_context() ? Support::Yes()
+                                             : Support::No("MetaX embedding context changed");
+  }
+  std::size_t workspace_size_in_bytes() const override { return 0; }
+  void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) override {
+    const auto stream = static_cast<mcStream_t>(ctx.stream);
+    auto *out = static_cast<__maca_bfloat16 *>(const_cast<void *>(a.grad_weight.data()));
+    check(mcPeekAtLastError());
+    check(mcMemsetAsync(out, 0, a.grad_weight.numel() * sizeof(*out), stream));
+    const auto rows = static_cast<unsigned>(a.indices.numel());
+    if (!rows) return;
+    const auto launch = [&](auto *indices) {
+      ordered_rows<<<dim3(width / (threads * columns), rows), threads, 0, stream>>>(
+          static_cast<const __maca_bfloat16 *>(a.grad_output.data()), indices, out, rows, attrs.padding_idx);
+    };
+    if (a.indices.dtype() == DataType::kInt32) launch(static_cast<const std::int32_t *>(a.indices.data()));
+    else launch(static_cast<const std::int64_t *>(a.indices.data()));
+    check(mcPeekAtLastError());
+  }
+};
+
 class Plan final : public sdk::Implementation<Contract> {
   std::size_t bytes_;
 public:
@@ -93,7 +164,16 @@ void metax_maca_embedding_dense_backward::publish(sdk::Registry &registry) {
       }
       return Support::Yes();
     },
-    [](const Context &, const Contract::Args &a, const Contract::Attrs &) { return std::make_unique<Plan>(a); }, device});
+    [](const Context &, const Contract::Args &a, const Contract::Attrs &)
+        -> std::unique_ptr<sdk::Implementation<Contract>> {
+      // Bound the quadratic index scan to short, sparse Qwen batches.
+      if (a.grad_weight.dtype() == DataType::kBFloat16 && a.grad_weight.size(0) == vocab &&
+          a.grad_weight.size(1) == width && a.indices.numel() <= max_rows) {
+        const auto owner = metax::current_context();
+        if (owner.context) return std::make_unique<SparsePlan>(owner);
+      }
+      return std::make_unique<Plan>(a);
+    }, device});
   registry.set_default<Contract>(device, id);
 }
 }
