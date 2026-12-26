@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -78,9 +79,21 @@ public:
     constexpr int tile = 64;
     if (batch_ == 1 && !right_transpose &&
         y.dtype() == DataType::kBFloat16 && columns > tile) {
+      // Only the compact vision TN projection keeps the 128-deep reduction
+      // with 128 columns on gfx936. Batched tiles and the NN gradient select
+      // different reductions. Check live addresses on every plan rebind.
+      const bool down = m_ == 4096 && n_ == 1152 && k_ == 4304 && swap &&
+                        left_transpose && !transpose_a && !transpose_b &&
+                        a.ndim() == 2 && b.ndim() == 2 && y.ndim() == 2 &&
+                        a_.leading == k_ && b_.leading == k_ && y_.leading == n_ &&
+                        alpha == 1.f && beta == 0.f &&
+                        (reinterpret_cast<std::uintptr_t>(a.data()) |
+                         reinterpret_cast<std::uintptr_t>(b.data()) |
+                         reinterpret_cast<std::uintptr_t>(out)) % 16 == 0 &&
+                        is_gfx936();
       // The layout gate bounds both columns and leading dimensions by INT_MAX.
       for (int col = 0; col < columns;) {
-        const int width = std::min(tile, columns - col);
+        const int width = std::min(down ? 128 : tile, columns - col);
         const auto offset = static_cast<std::int64_t>(col) * 2;
         submit(static_cast<const char *>(right.data()) + offset * right_layout.leading,
                static_cast<char *>(out) + offset * y_.leading, width);
@@ -92,6 +105,16 @@ public:
   }
 
 private:
+  static bool is_gfx936() {
+    int ordinal = -1;
+    cudaDeviceProp props{};
+    if (cudaGetDevice(&ordinal) != cudaSuccess ||
+        cudaGetDeviceProperties(&props, ordinal) != cudaSuccess)
+      return false;
+    const auto *arch = std::strstr(props.name, "gfx936");
+    return arch && (arch[6] == ':' || arch[6] == '\0');
+  }
+
   Matrix a_, b_, y_;
   int m_, n_, k_, batch_;
 };
