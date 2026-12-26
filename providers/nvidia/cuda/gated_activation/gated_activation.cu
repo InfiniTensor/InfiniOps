@@ -139,7 +139,10 @@ void submit(cudaStream_t stream, Views v, Index rows, Index width) {
               reinterpret_cast<std::uintptr_t>(p.ptr) % alignof(Pack<lanes>) == 0;
   }
   // Retain dense and arbitrary-stride launches, including large grids.
-  if (Rows && !flat && unit && width <= INT32_MAX && rows <= 65535) {
+  // On aligned GELU forward the existing vector kernel avoids a
+  // regression on adjacent row counts. Scalar tails still use tiles.
+  const bool keep_vector = Gelu && !Grad && packed && whole_rows;
+  if (Rows && !flat && unit && !keep_vector && width <= INT32_MAX && rows <= 65535) {
     if (packed && whole_rows) launch_rows<Gelu, Grad, lanes>(stream, v, unsigned(rows), unsigned(width));
     else launch_rows<Gelu, Grad, 1>(stream, v, unsigned(rows), unsigned(width));
   } else if (packed && flat && count % lanes == 0) launch<Gelu, Grad, lanes, true>(stream, v, count, width);

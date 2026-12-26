@@ -24,7 +24,8 @@ aligned addresses, pitches and width. The plan rechecks actual pointers on
 each submission and can use scalar accesses after rebinding. Row tiling
 requires unit column strides, at most 65,535 rows and width at most INT32_MAX.
 The existing kernel handles dense views, non-unit column strides and larger
-grids. The contract checks aliasing before execution. Prepare another plan
+grids. Aligned four-element GELU forward also retains the existing vector
+kernel, since row tiling slowed it down on neighboring shapes. The contract checks aliasing before execution. Prepare another plan
 when the stream changes.
 
 To build the regression against an installed SDK, set the prefixes for
