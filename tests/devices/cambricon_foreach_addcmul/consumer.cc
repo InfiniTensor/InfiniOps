@@ -73,14 +73,17 @@ void check_rejections(const Context &ctx) {
 }
 
 void exercise(Context ctx, cnrtQueue_t second, double alpha) {
-  const std::vector<std::size_t> sizes{0, 1, 63, 64, 65, 255, 256, 257, 4095, 0,
-                                       4096, 4097, 8191, 8192, 8193, 1048579,
-                                       33, 0, 17, 128, 2097153, 0, 1572869};
+  std::vector<std::size_t> sizes{0, 1, 63, 64, 65, 255, 256, 257, 4095, 0,
+                                 4096, 4097, 8191, 8192, 8193, 1048579,
+                                 33, 0, 17, 128, 2097153, 0, 1572869};
+  // Cross both 8-entry generic and 32-entry square launch boundaries.
+  sizes.insert(sizes.end(), 14, 128);
+  sizes.insert(sizes.end(), {0, 2048, 2049});
   const auto total = std::accumulate(sizes.begin(), sizes.end(), sizes.size() * 5 + 9);
   Buffer x(total * sizeof(Word)), y(total * sizeof(Word)), z(total * sizeof(Word));
   // Change both the addresses and alias pattern on the second queue.
   auto pattern = [](std::size_t i, std::size_t start) {
-    return start == 1 ? 1u : unsigned(i % 5);
+    return start == 1 ? (i == 4 ? 4u : 1u) : unsigned(i % 5);
   };
   auto arguments = [&](std::size_t pos) {
     F::Args args;
@@ -116,6 +119,18 @@ void exercise(Context ctx, cnrtQueue_t second, double alpha) {
         a[k] = j < 256 ? edges[j % 16] : Word(k * 2654435761u);
         b[k] = j < 256 ? edges[j / 16] : Word(k * 2246822519u);
         c[k] = j < 256 ? edges[(j + j / 16) % 16] : Word(k * 3266489917u);
+        // For alpha = float(1 - .999), a separate multiply and add
+        // returns 0x340e372e. The fused reference returns 0x340e372d.
+        if (j == 256) {
+          a[k] = 0x31e8d9f0;
+          b[k] = 0x3c37ab90;
+        }
+        // For the same alpha and repeated gradient, scaling before
+        // squaring gives 0x3a831285 instead of 0x3a831286.
+        if (j == 257) {
+          a[k] = 0;
+          b[k] = 0x3f80000b;
+        }
         const auto p = pattern(i, start);
         const auto other = p == 2 || p == 4 ? a[k] : b[k];
         const auto third = p == 3 || p == 4 ? a[k] : p == 1 ? b[k] : c[k];
