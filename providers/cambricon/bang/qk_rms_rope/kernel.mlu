@@ -29,7 +29,11 @@ __mlu_func__ void fetch(const Side &s, int token, BF *x, BF *dy, float *inverse)
     __memcpy_async(x, s.x + row * s.pitch, bytes, GDRAM2NRAM,
                    bytes, s.pitch * sizeof(BF), H - 1);
   if constexpr (Backward) {
-    __memcpy_async(dy, s.dy + row * width, H * bytes, GDRAM2NRAM);
+    if (s.dy_head_stride)
+      __memcpy_async(dy, s.dy + token * width, bytes, GDRAM2NRAM,
+                     bytes, s.dy_head_stride * sizeof(BF), H - 1);
+    else
+      __memcpy_async(dy, s.dy + row * width, H * bytes, GDRAM2NRAM);
     __memcpy_async(inverse, s.inverse + row, H * sizeof(float), GDRAM2NRAM);
   }
 }

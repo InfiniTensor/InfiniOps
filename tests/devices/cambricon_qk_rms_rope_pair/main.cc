@@ -154,6 +154,42 @@ struct Case {
   }
 };
 
+// The same cotangents can arrive in two independent physical layouts.
+// Keep the guard words and compare every output with the dense call.
+void check_transposed(Case &sample, Context ctx, int off, const B::Attrs &attrs) {
+  auto &q = sample.q;
+  auto &k = sample.k;
+  auto g = sample.gradients(ctx.device, off, 3);
+  auto transpose = [&](Heads &side) {
+    const auto dense = side.dy.host;
+    for (std::size_t t = 0; t < sample.t; ++t)
+      for (std::size_t h = 0; h < side.h; ++h)
+        for (std::size_t j = 0; j < d; ++j)
+          side.dy.host[off+(h*sample.t+t)*d+j] = dense[off+(t*side.h+h)*d+j];
+    side.dy.put();
+    return Tensor(side.dy.ptr(off), {sample.t,side.h,d}, bf, ctx.device,
+                  {Tensor::Stride(d), Tensor::Stride(sample.t*d), 1});
+  };
+  auto check_layout = [&](const Tensor &dq, const Tensor &dk) {
+    B::Args args{dq,dk,g.q,g.k,g.wq,g.wk,g.cos,g.sin,g.rq,g.rk,g.dq,g.dk,g.dwq,g.dwk};
+    auto plan = sdk::global_registry().prepare<B>(ctx,args,attrs);
+    for (auto *a : {&q.dx,&k.dx,&q.dw,&k.dw}) {
+      std::vector<Word> blank(a->host.size(), 0xc110);
+      a->device.put(blank);
+    }
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    plan.call(ctx,args);
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    for (auto *a : {&q.dx,&k.dx,&q.dw,&k.dw}) a->check_result();
+    q.dy.check_all();
+    k.dy.check_all();
+  };
+  auto tq = transpose(q);
+  check_layout(tq, g.dko);
+  auto tk = transpose(k);
+  check_layout(tq, tk);
+}
+
 void run(Device dev, std::size_t t, std::size_t r, int mode, unsigned mask) {
   const auto &reg = sdk::global_registry();
   Case first(t,r), second(t,r);
@@ -226,6 +262,7 @@ void run(Device dev, std::size_t t, std::size_t r, int mode, unsigned mask) {
     sample.s.check_all();
     sample.q.verify(off,mode,mask&1,sample.c,sample.s,r);
     sample.k.verify(off,mode,mask&2,sample.c,sample.s,r);
+    if (mask == 3) check_transposed(sample, ctx, off, bv);
   }
   std::cout << f.provider_id() << " " << b.provider_id() << " t=" << t << " R=" << r
             << " mode=" << mode << " mask=" << mask << " scratch=" << scratch.bytes << std::endl;

@@ -13,6 +13,8 @@ struct Side {
   const unsigned short *dy;
   unsigned short *dw;
   float *partials;
+  // Zero for [T,H,D]. For [H,T,D] gather one row per head.
+  int dy_head_stride = 0;
 };
 
 struct Pair {

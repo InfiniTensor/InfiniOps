@@ -23,6 +23,14 @@ bool packed(const Tensor &x) {
          x.size(0) <= INT_MAX / (2 * x.size(1) * pitch);
 }
 
+// Accept the transpose of a contiguous attention cotangent without
+// materializing a second pair of [T,H,D] buffers in global memory.
+bool cotangent(const Tensor &x) {
+  return x.IsContiguous() ||
+         (x.stride(2) == 1 && x.stride(0) == width &&
+          x.stride(1) == static_cast<Tensor::Stride>(x.size(0)) * width);
+}
+
 const unsigned short *read(const Tensor &x) {
   return static_cast<const unsigned short *>(x.data());
 }
@@ -50,10 +58,10 @@ public:
         !a.cos.IsContiguous() || !a.sin.IsContiguous())
       return Support::No("BANG paired RMS RoPE requires packed D256 GQA and dense tables");
     if constexpr (backward) {
-      if (!a.dqo.IsContiguous() || !a.dko.IsContiguous() || !a.dq.IsContiguous() ||
+      if (!cotangent(a.dqo) || !cotangent(a.dko) || !a.dq.IsContiguous() ||
           !a.dk.IsContiguous() || (a.dwq && !a.dwq->IsContiguous()) ||
           (a.dwk && !a.dwk->IsContiguous()))
-        return Support::No("BANG paired RMS RoPE requires dense gradients");
+        return Support::No("BANG paired RMS RoPE requires packed cotangents and dense outputs");
     } else if (!a.qo.IsContiguous() || !a.ko.IsContiguous()) {
       return Support::No("BANG paired RMS RoPE requires dense outputs");
     }
@@ -87,6 +95,7 @@ public:
       auto *scratch = static_cast<float *>(ctx.workspace);
       auto bind = [&](Side &s, const Tensor &dy, const Tensor &dx, const std::optional<Tensor> &dw) {
         s.dy = read(dy);
+        if (!dy.IsContiguous()) s.dy_head_stride = int(dy.stride(1));
         s.out = write(dx);
         if (dw) {
           s.dw = write(*dw);
