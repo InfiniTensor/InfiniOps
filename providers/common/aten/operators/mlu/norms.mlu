@@ -206,11 +206,36 @@ __mlu_global__ void dense_backward(RmsRows a, float *partials) {
   if (a.dw) __memcpy(partials + taskId * n, grad, n * sizeof(float), NRAM2GDRAM);
 }
 
+#if defined(INFINIOPS_MLU_QK_RMS_ROPE_BACKWARD)
+// Stage one token per slot. The consumer waits before reusing the
+// previous slot. Keep per-worker token ownership and both reductions.
+constexpr int rope_cap = 24 * 256;
+struct RopeInput {
+  BF x[rope_cap], dy[rope_cap], cosine[256], sine[256];
+  float inverse[64];
+};
+
+__mlu_func__ void load_rope(RopeInput &slot, const RmsRows &a, int token) {
+  const int row = token * a.heads, bytes = a.width * sizeof(BF);
+  __memcpy_async(slot.x, a.x + row*a.pitch, bytes, GDRAM2NRAM,
+                 bytes, a.pitch*sizeof(BF), a.heads-1);
+  __memcpy_async(slot.dy, a.dy + row*a.width, a.heads*bytes, GDRAM2NRAM);
+  __memcpy_async(slot.inverse, a.inverse + row, a.heads*sizeof(float), GDRAM2NRAM);
+  __memcpy_async(slot.cosine, a.cosine + token*a.rotary, a.rotary*sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(slot.sine, a.sine + token*a.rotary, a.rotary*sizeof(BF), GDRAM2NRAM);
+}
+
+#endif
 // Hoist table reads out of the head loop. A worker owns one token
 // at a time, including all of its paired Q (or K) rows.
 template<bool Reverse>
 __mlu_global__ void rope_rows(RmsRows a, float *partials) {
+#if defined(INFINIOPS_MLU_QK_RMS_ROPE_BACKWARD)
+  constexpr int cap = rope_cap;
+  __nram__ RopeInput inputs[Reverse ? 2 : 1];
+#else
   constexpr int cap = 24*256;
+#endif
   __nram__ BF buf[cap];
   __nram__ float x[cap], tmp[cap], partner[cap], rotated[cap], dx[cap];
   __nram__ float weight[256], cosine[256], sine[256], inverse[64], accum[256], sums[256];
@@ -219,6 +244,31 @@ __mlu_global__ void rope_rows(RmsRows a, float *partials) {
   read_row(weight, buf, a.weight, n);
   if (a.offset) __bang_add_scalar(weight, weight, 1.f, n);
   if (a.dw) __bang_write_value(accum, n, 0.f);
+#if defined(INFINIOPS_MLU_QK_RMS_ROPE_BACKWARD)
+  const int tokens = a.rows / heads;
+  int slot = 0;
+  if constexpr (Reverse) {
+    if (taskId < tokens) load_rope(inputs[slot], a, taskId);
+  }
+  for (int token = taskId; token < tokens; token += taskDim) {
+    const int row = token*heads;
+    if constexpr (Reverse) {
+      RopeInput &current = inputs[slot];
+      slot ^= 1;
+      __sync_io();
+      if (token + taskDim < tokens) load_rope(inputs[slot], a, token + taskDim);
+      __bang_bfloat162float(x, current.x, total);
+      __bang_bfloat162float(dx, current.dy, total);
+      __bang_bfloat162float(cosine, current.cosine, rotary);
+      __bang_bfloat162float(sine, current.sine, rotary);
+      __memcpy(inverse, current.inverse, heads*sizeof(float), NRAM2NRAM);
+    } else {
+      __memcpy(buf, a.x+row*a.pitch, n*sizeof(BF), GDRAM2NRAM,
+               n*sizeof(BF), a.pitch*sizeof(BF), heads-1);
+      __bang_bfloat162float(x, buf, total);
+      read_row(cosine, buf, a.cosine+token*rotary, rotary);
+      read_row(sine, buf, a.sine+token*rotary, rotary);
+#else
   for (int token = taskId; token < a.rows/heads; token += taskDim) {
     const int row = token*heads;
     __memcpy(buf, a.x+row*a.pitch, n*sizeof(BF), GDRAM2NRAM,
@@ -230,6 +280,7 @@ __mlu_global__ void rope_rows(RmsRows a, float *partials) {
       __memcpy(inverse, a.inverse+row, heads*sizeof(float), GDRAM2NRAM);
       read_row(dx, buf, a.dy+row*n, total);
     } else {
+#endif
       __bang_mul(tmp, x, x, total);
       for (int h = 0; h < heads; ++h)
         inverse[h] = 1.f/sqrtf(__bang_sum(tmp+h*n, n)/n + a.eps);
