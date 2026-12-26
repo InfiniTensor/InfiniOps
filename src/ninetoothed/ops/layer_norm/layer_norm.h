@@ -19,9 +19,40 @@ class Operator<LayerNorm, Device::Type::kNvidia, 9> : public LayerNorm {
   using LayerNorm::LayerNorm;
   using LayerNorm::operator();
 
+  static bool supports(const Tensor input, const Tensor weight,
+                       const std::optional<Tensor> bias, float,
+                       const Tensor out) {
+    if (!bias.has_value()) {
+      return false;
+    }
+    if (input.ndim() < 2 || input.ndim() > 4) {
+      return false;
+    }
+    if (input.size(-1) == 0) {
+      return false;
+    }
+    if (input.shape() != out.shape()) {
+      return false;
+    }
+    if (input.dtype() != out.dtype() || input.dtype() != weight.dtype() ||
+        bias->dtype() != input.dtype()) {
+      return false;
+    }
+    if (weight.ndim() != 1 || weight.size(0) != input.size(-1)) {
+      return false;
+    }
+    if (bias->ndim() != 1 || bias->size(0) != input.size(-1)) {
+      return false;
+    }
+    return ninetoothed::DataTypeIndex(input.dtype()) >= 0;
+  }
+
   void operator()(const Tensor input, const Tensor weight,
                   const std::optional<Tensor> bias, float eps,
                   Tensor out) const override {
+    if (out.numel() == 0) {
+      return;
+    }
     assert(bias.has_value() &&
            "NineToothed `LayerNorm` requires a bias tensor (the SigLIP vision "
            "tower LayerNorm always carries an affine bias)");

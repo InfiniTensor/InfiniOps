@@ -20,8 +20,25 @@ class Operator<Gelu, Device::Type::kNvidia, 9> : public Gelu {
   using Gelu::Gelu;
   using Gelu::operator();
 
+  static bool supports(const Tensor input, const std::string& approximate,
+                       const Tensor out) {
+    if (approximate != "none" && approximate != "tanh") {
+      return false;
+    }
+    if (input.ndim() < 2 || input.ndim() > 4) {
+      return false;
+    }
+    if (input.shape() != out.shape() || input.dtype() != out.dtype()) {
+      return false;
+    }
+    return ninetoothed::DataTypeIndex(input.dtype()) >= 0;
+  }
+
   void operator()(const Tensor input, const std::string approximate,
                   Tensor out) const override {
+    if (out.numel() == 0) {
+      return;
+    }
     assert((approximate == "none" || approximate == "tanh") &&
            "`Gelu` requires `approximate` to be `none` or `tanh`");
     assert(input.dtype() == out.dtype() &&

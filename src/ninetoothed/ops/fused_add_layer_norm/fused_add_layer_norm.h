@@ -22,16 +22,38 @@ class Operator<FusedAddLayerNorm, Device::Type::kNvidia, 9>
 
   static bool supports(Tensor input, Tensor residual, const Tensor weight,
                        const std::optional<Tensor> bias, float) {
-    return input.ndim() >= 2 && input.ndim() <= 4 && input.size(-1) <= 2048 &&
-           input.dtype() == residual.dtype() &&
-           input.dtype() == weight.dtype() &&
-           (!bias.has_value() || bias->dtype() == input.dtype()) &&
-           ninetoothed::DataTypeIndex(input.dtype()) >= 0;
+    if (input.ndim() < 2 || input.ndim() > 4) {
+      return false;
+    }
+    if (input.size(-1) == 0 || input.size(-1) > 2048) {
+      return false;
+    }
+    if (input.shape() != residual.shape()) {
+      return false;
+    }
+    if (input.dtype() != residual.dtype() || input.dtype() != weight.dtype()) {
+      return false;
+    }
+    if (weight.ndim() != 1 || weight.size(0) != input.size(-1)) {
+      return false;
+    }
+    if (bias.has_value() &&
+        (bias->ndim() != 1 || bias->size(0) != input.size(-1) ||
+         bias->dtype() != input.dtype())) {
+      return false;
+    }
+    if (input.stride(-1) != 1 || residual.stride(-1) != 1) {
+      return false;
+    }
+    return ninetoothed::DataTypeIndex(input.dtype()) >= 0;
   }
 
   void operator()(Tensor input, Tensor residual, const Tensor weight,
                   const std::optional<Tensor> bias,
                   float epsilon) const override {
+    if (input.numel() == 0) {
+      return;
+    }
     assert((input.ndim() == 2 || input.ndim() == 3 || input.ndim() == 4) &&
            "NineToothed `FusedAddLayerNorm` currently supports rank-2, rank-3, "
            "and rank-4 tensors");
