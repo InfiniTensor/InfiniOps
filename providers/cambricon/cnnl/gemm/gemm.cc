@@ -88,6 +88,20 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   return Support::Yes();
 }
 
+// This permission allows the strict CNNL descriptor, but its reduction
+// order can differ from the ordered BANG fallback. Require explicit selection.
+Support dense_bf16(const Context &ctx, const Contract::Args &args, Contract::Attrs attrs) {
+  const auto compact = [](const Tensor &x) {
+    return x.ndim() == 2 && (x.IsContiguous() ||
+        (x.stride(0) == 1 && x.stride(1) == x.size(0)));
+  };
+  if (!attrs.allow_reduced_precision_reduction || args.y.dtype() != DataType::kBFloat16 ||
+      args.y.ndim() != 2 || !args.y.IsContiguous() || !compact(args.a) || !compact(args.b))
+    return Support::No("CNNL variant requires dense 2D BF16 and reduced precision permission");
+  attrs.allow_reduced_precision_reduction = false;
+  return supports(ctx, args, attrs);
+}
+
 // For this tall, narrow product, compute (B^T A^T)^T. CNNL can tile
 // the long dimension as columns and use the 72-wide dimension as rows.
 // Both input transposes are views. The K dimension and its order are unchanged.
@@ -200,11 +214,12 @@ struct cambricon_cnnl_gemm final {
 
 void cambricon_cnnl_gemm::publish(sdk::Registry &registry) {
   const std::string id = std::string("pilot.cambricon.gemm.0:") + Contract::hash;
-  registry.add<Contract>(
-      {id, Contract::hash, supports,
-       [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
-         return std::make_unique<GemmKernel>(args, attrs);
-       }, device});
+  auto prepare = [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
+    return std::make_unique<GemmKernel>(args, attrs);
+  };
+  registry.add<Contract>({id, Contract::hash, supports, prepare, device});
+  registry.add_variant<Contract>(
+      {"cambricon.cnnl.gemm.dense_bf16", Contract::hash, dense_bf16, prepare, device});
   registry.set_default<Contract>(device, id);
 }
 } // namespace

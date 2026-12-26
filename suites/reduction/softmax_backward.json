@@ -17,6 +17,22 @@
     {"name": "dtype_float32_to_bfloat16_saved_probabilities", "grad_output": {"shape": [1, 3], "dtype": "bfloat16", "values": [1.0, 2.0, 3.0]}, "output": {"shape": [1, 3], "dtype": "bfloat16", "values": [0.25, 0.5, 0.25]}, "grad_input": {"shape": [1, 3], "dtype": "bfloat16", "values": [0.0, 0.0, 0.0], "expected": [-0.25, 0.0, 0.25]}, "attributes": {"dim": -1}}
   ],
   "shared_cases": [
+    {"name": "bfloat16_dense_last_axis_1025_columns", "grad_output": {"shape": [16, 1025], "dtype": "bfloat16", "values": {"count": 16400, "fill": 0, "updates": [[0, 1], [1024, 3], [15375, 2], [16399, -2]]}}, "output": {"shape": [16, 1025], "dtype": "bfloat16", "values": {"count": 16400, "fill": 0, "updates": [[0, 0.5], [1024, 0.5], [1025, 1], [2050, 1], [3075, 1], [4100, 1], [5125, 1], [6150, 1], [7175, 1], [8200, 1], [9225, 1], [10250, 1], [11275, 1], [12300, 1], [13325, 1], [14350, 1], [15375, 0.25], [16399, 0.75]]}}, "grad_input": {"shape": [16, 1025], "dtype": "bfloat16", "values": {"count": 16400, "fill": -37, "updates": []}, "expected": {"count": 16400, "fill": 0, "updates": [[0, -0.5], [1024, 0.5], [15375, 0.75], [16399, -0.75]]}, "atol": 0}, "attributes": {"dim": -1}},
+    {"name": "float32_dense_last_axis_4096_columns", "grad_output": {"shape": [4, 4096], "dtype": "float32", "values": {"count": 16384, "fill": 0, "updates": [[0, 1], [4095, 3], [12288, 2], [16383, -2]]}}, "output": {"shape": [4, 4096], "dtype": "float32", "values": {"count": 16384, "fill": 0, "updates": [[0, 0.5], [4095, 0.5], [4096, 1], [8192, 1], [12288, 0.25], [16383, 0.75]]}}, "grad_input": {"shape": [4, 4096], "dtype": "float32", "values": {"count": 16384, "fill": -37, "updates": []}, "expected": {"count": 16384, "fill": 0, "updates": [[0, -0.5], [4095, 0.5], [12288, 0.75], [16383, -0.75]]}, "atol": 0}, "attributes": {"dim": 1}},
+    {
+      "name": "bf16_partial_vector_past_half_row_capacity",
+      "grad_output": {"shape": [1, 4097], "dtype": "bfloat16", "values": {"count": 4097, "fill": 0, "updates": [[0, 1], [4096, 3]]}},
+      "output": {"shape": [1, 4097], "dtype": "bfloat16", "values": {"count": 4097, "fill": 0, "updates": [[0, 0.5], [4096, 0.5]]}},
+      "grad_input": {"shape": [1, 4097], "dtype": "bfloat16", "values": {"count": 4097, "fill": -37, "updates": []}, "expected": {"count": 4097, "fill": 0, "updates": [[0, -0.5], [4096, 0.5]]}, "atol": 0},
+      "attributes": {"dim": -1}
+    },
+    {
+      "name": "bf16_dense_last_axis_partial_vector",
+      "grad_output": {"shape": [2, 3], "dtype": "bfloat16", "values": [1, 2, 3, 5, -1, 2]},
+      "output": {"shape": [2, 3], "dtype": "bfloat16", "values": [0.25, 0.5, 0.25, 0.5, 0.25, 0.25]},
+      "grad_input": {"shape": [2, 3], "dtype": "bfloat16", "values": [-37, -37, -37, -37, -37, -37], "expected": [-0.25, 0, 0.25, 1.125, -0.9375, -0.1875], "atol": 0},
+      "attributes": {"dim": -1}
+    },
     {
       "name": "reject_axis_below_rank",
       "grad_output": {"shape": [1, 3], "dtype": "float32", "values": [1, 2, 3]},

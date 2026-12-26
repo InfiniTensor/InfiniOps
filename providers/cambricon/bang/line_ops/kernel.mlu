@@ -38,6 +38,59 @@ __mlu_global__ void scan(Unary op, const unsigned *x, unsigned *y, LineParams p)
     }
   }
 }
+// Keep FP32 storage as integer words, including signaling NaNs and subnormals.
+constexpr int chunk = 16384;
+__mlu_global__ void is_inf_stream(const unsigned *x, unsigned char *out, int count) {
+  if (__is_mpu()) return;
+  __nram__ unsigned raw[2 * chunk], magnitude[chunk], equal[chunk];
+  __nram__ unsigned char flags[2 * chunk];
+  const int step = taskDim * chunk;
+  int i = taskId * chunk;
+  if (i >= count) return;
+  int slot = 0;
+  __memcpy(raw, x + i, chunk * sizeof(unsigned), GDRAM2NRAM);
+  for (; i < count; i += step) {
+    // Only whole chunks enter this kernel. The other slot can receive the
+    // next input while the preceding output drains and this chunk computes.
+    if (i + step < count)
+      __memcpy_async(raw + (chunk - slot), x + i + step, chunk * sizeof(unsigned), GDRAM2NRAM);
+    __bang_band_scalar(magnitude, raw + slot, 0x7fffffffu, chunk);
+    __bang_eq_scalar(equal, magnitude, 0x7f800000u, chunk);
+    __bang_int322uint8(flags + slot, reinterpret_cast<const int *>(equal), chunk, 0, 0);
+    __sync();
+    __memcpy_async(out + i, flags + slot, chunk, NRAM2GDRAM);
+    slot = chunk - slot;
+  }
+  __sync();
+}
+
+// FP32 predicates operate on the binary representation, so NaNs and signed
+// zeroes survive the clamp without relying on the device floating-point mode.
+__mlu_global__ void classify_dense(Unary op, const unsigned *x, void *out, int count) {
+  if (__is_mpu()) return;
+  constexpr int block = 4096;
+  __nram__ unsigned raw[block], mask[block], result[block];
+  __nram__ unsigned char bits[block];
+  for (int i = taskId * block; i < count; i += taskDim * block) {
+    const int n = count - i < block ? count - i : block;
+    const int padded = (n + 127) / 128 * 128;
+    if (padded != n) __bang_write_value(raw, padded, 0u);
+    __memcpy(raw, x + i, n * sizeof(unsigned), GDRAM2NRAM);
+    if (op == Unary::Clamp) {
+      // For [-inf, +0], keep all negative bit patterns and positive NaNs.
+      __bang_gt_scalar(mask, raw, 0x7f800000u, padded);
+      __bang_sub_scalar(result, 0u, mask, padded);
+      __bang_band(mask, raw, result, padded);
+      __memcpy(static_cast<unsigned *>(out) + i, mask, n * sizeof(unsigned), NRAM2GDRAM);
+    } else {
+      __bang_band_scalar(mask, raw, 0x7fffffffu, padded);
+      if (op == Unary::IsInf) __bang_eq_scalar(result, mask, 0x7f800000u, padded);
+      else __bang_gt_scalar(result, mask, 0x7f800000u, padded);
+      __bang_int322uint8(bits, reinterpret_cast<const int *>(result), padded, 0, 0);
+      __memcpy(static_cast<unsigned char *>(out) + i, bits, n, NRAM2GDRAM);
+    }
+  }
+}
 __mlu_global__ void classify(Unary op, const unsigned *x, void *y, LineParams p) {
   __nram__ unsigned data[tile];
   __nram__ unsigned char flags[tile];
@@ -63,7 +116,19 @@ __mlu_global__ void classify(Unary op, const unsigned *x, void *y, LineParams p)
 }
 void line_transform(Unary op, const void *src, void *dst, LineParams p, cnrtQueue_t queue) {
   const cnrtDim3_t grid{16,1,1};
-  if (op == Unary::Flip || op == Unary::ScanInt || op == Unary::ScanFloat)
+  union Bits {float f; unsigned u;};
+  Bits lo, hi;
+  lo.f = p.lower;
+  hi.f = p.upper;
+  if (op == Unary::IsInf && p.width >= 128 * chunk && p.width % chunk == 0) {
+    const cnrtDim3_t wide{4, 16, 1};
+    is_inf_stream<<<wide,cnrtFuncTypeUnion1,queue>>>(static_cast<const unsigned *>(src),
+        static_cast<unsigned char *>(dst), p.width);
+  } else if (p.width >= 4096 && (op == Unary::IsInf || op == Unary::IsNan ||
+      (op == Unary::Clamp && lo.u == 0xff800000u && hi.u == 0u))) {
+    const cnrtDim3_t wide{4, 16, 1};
+    classify_dense<<<wide,cnrtFuncTypeUnion1,queue>>>(op, static_cast<const unsigned *>(src), dst, p.width);
+  } else if (op == Unary::Flip || op == Unary::ScanInt || op == Unary::ScanFloat)
     scan<<<grid,cnrtFuncTypeBlock,queue>>>(op,static_cast<const unsigned *>(src),static_cast<unsigned *>(dst),p);
   else classify<<<grid,cnrtFuncTypeBlock,queue>>>(op,static_cast<const unsigned *>(src),dst,p);
   if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("Cambricon line operation failed");

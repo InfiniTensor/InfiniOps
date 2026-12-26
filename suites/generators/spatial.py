@@ -132,6 +132,8 @@ def build_cases():
     conv = [convolution_case("grouped_1d_dilated_f16", [2, 4, 7], [6, 2, 3], [2], [1], [2], 2, "float16"),
             convolution_case("grouped_2d_strided_and_output_holes", [1, 4, 3, 4], [4, 2, 2, 2], [1, 2], [1, 0], [1, 1], 2,
                              "float32", input_strides=[64, 16, 4, 1], output_strides=[64, 16, 3, 1]),
+            convolution_case("depthwise_four_taps_padded_tail_bf16", [2, 2, 1, 62], [2, 1, 1, 4],
+                             [1, 1], [0, 3], [1, 1], 2, "bfloat16", with_bias=False),
             convolution_case("depthwise_3d_dilated_bf16", [1, 2, 3, 3, 3], [2, 1, 2, 2, 2], [1, 1, 1], [0, 1, 0], [1, 2, 1], 2, "bfloat16"),
             convolution_case("broadcast_input_without_bias", [1, 1, 4], [1, 1, 2], [1], [0], [1], 1,
                              "float32", with_bias=False, input_strides=[0, 0, 0], broadcast=True),

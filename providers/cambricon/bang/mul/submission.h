@@ -16,6 +16,9 @@ struct MulLayout {
   bool fast_path, out_contiguous;
 };
 
+void multiply_pitched(cnrtQueue_t queue, cnrtDim3_t grid, Rows rows, bool bf16,
+                      const void *lhs, const void *rhs, void *out, bool scalar_rhs);
+
 class MulSubmission {
 public:
   explicit MulSubmission(Device device, bool checked = false) {
@@ -31,6 +34,21 @@ public:
            layout.input_strides[1] == 1 && layout.other_strides[1] == 1;
   }
 
+  // Broadcast strides are already normalized. Leading singleton axes
+  // contribute no offset, so only the two trailing strides need staging.
+  static bool can_multiply_pitched(const MulLayout &layout, DataType type) {
+    if ((type != DataType::kFloat32 && type != DataType::kBFloat16) ||
+        layout.fast_path || is_row_layout(layout) || layout.out_shape.size() < 2)
+      return false;
+    const auto row = layout.out_shape.size() - 2;
+    for (std::size_t d = 0; d < row; ++d)
+      if (layout.out_shape[d] != 1) return false;
+    const auto x = layout.input_strides.back(), y = layout.other_strides.back();
+    return layout.out_strides.back() == 1 && layout.out_strides[row] > 0 &&
+           layout.input_strides[row] >= 0 && layout.other_strides[row] >= 0 &&
+           ((x == 1 && (y == 0 || y == 1)) || (x == 0 && y == 1));
+  }
+
   static std::size_t workspace_size_in_bytes(std::size_t rank) {
     return rank * (sizeof(std::size_t) + 3 * sizeof(std::ptrdiff_t));
   }
@@ -40,6 +58,20 @@ public:
            const void *input, const void *other, void *out) const {
     if (layout.elements == 0)
       return;
+    if constexpr (Packed) {
+      if (can_multiply_pitched(layout, out_type)) {
+        const auto row = layout.out_shape.size() - 2;
+        const bool swap = layout.input_strides.back() == 0;
+        const auto &lhs = swap ? layout.other_strides : layout.input_strides;
+        const auto &rhs = swap ? layout.input_strides : layout.other_strides;
+        const cnrtDim3_t grid{static_cast<unsigned>(core_per_cluster_),
+                              static_cast<unsigned>(cluster_count_), 1};
+        return multiply_pitched(static_cast<cnrtQueue_t>(stream), grid,
+            {layout.out_shape[row], layout.out_shape.back(), layout.out_strides[row],
+             lhs[row], rhs[row]}, out_type == DataType::kBFloat16,
+            swap ? other : input, swap ? input : other, out, rhs.back() == 0);
+      }
+    }
     using Types = List<DataType::kFloat16, DataType::kBFloat16, DataType::kFloat32,
                        DataType::kInt16, DataType::kInt32, DataType::kInt64,
                        DataType::kUInt16, DataType::kUInt32, DataType::kUInt64>;

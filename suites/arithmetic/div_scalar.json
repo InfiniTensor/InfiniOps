@@ -9,6 +9,13 @@
     }
   ],
   "shared_cases": [
+    {"name": "fp32_non_power_of_two_tail", "input": {"shape": [4097], "dtype": "float32", "values": {"count": 4097, "fill": 3, "updates": [[0, -6], [4095, 12], [4096, 5]]}}, "out": {"shape": [4097], "dtype": "float32", "values": {"count": 4097, "fill": -5, "updates": []}, "expected": {"count": 4097, "fill": 1, "updates": [[0, -2], [4095, 4], [4096, 1.6666666269302368]]}, "atol": 0}, "attributes": {"divisor": 3.0}},
+    {
+      "name": "fp32_power_of_two_partial_vector",
+      "input": {"shape": [4097], "dtype": "float32", "values": {"count": 4097, "fill": 128, "updates": [[0, 32], [4095, -128], [4096, 256]]}},
+      "out": {"shape": [4097], "dtype": "float32", "values": {"count": 4097, "fill": 7, "updates": []}, "expected": {"count": 4097, "fill": 1, "updates": [[0, 0.25], [4095, -1], [4096, 2]]}, "atol": 0},
+      "attributes": {"divisor": 128.0}
+    },
     {
       "name": "half_scale",
       "input": {"shape": [3], "dtype": "float32", "values": [1, 3, -4]},

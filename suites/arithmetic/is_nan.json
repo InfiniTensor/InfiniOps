@@ -37,6 +37,12 @@
   "external_driver": "cuda_style.tensor",
   "shared_cases": [
     {
+      "name": "finite_block_with_one_tail_element",
+      "input": {"shape": [4097], "dtype": "float32", "values": {"count": 4097, "fill": 1.25, "updates": [[0, -0.0], [4095, -1e-40], [4096, 3.4e38]]}},
+      "out": {"shape": [4097], "dtype": "bool", "values": {"count": 4097, "fill": 1, "updates": []}, "expected": {"count": 4097, "fill": 0, "updates": []}},
+      "attributes": {}
+    },
+    {
       "name": "nan_both_infinities_and_zero",
       "input": {"shape": [4], "dtype": "float32", "values": ["nan", "+inf", "-inf", 0]},
       "out": {"shape": [4], "dtype": "bool", "values": [0, 1, 1, 1], "expected": [1, 0, 0, 0]},

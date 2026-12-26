@@ -20,7 +20,10 @@ Support supports(const Context &ctx, const typename Op::Args &a, const typename 
   if (ctx.device.type() != device || !ctx.stream || cnrtGetDevice(&active) != cnrtSuccess ||
       active < 0 || static_cast<std::size_t>(active) != ctx.device.index())
     return Support::No("BANG unary requires the owning current device and queue");
-  if (!a.input.IsContiguous() || !a.out.IsContiguous() || a.input.numel() > INT_MAX / 8)
+  // Scan and flip may move two words per element. The FP32 predicates
+  // and clamp access one input word and at most one output word.
+  constexpr std::size_t max_elements = INT_MAX / ((scan<Op> || flip<Op>) ? 8 : 4);
+  if (!a.input.IsContiguous() || !a.out.IsContiguous() || a.input.numel() > max_elements)
     return Support::No("BANG unary requires contiguous tensors with int32 indexing");
   const auto t = a.input.dtype();
   if constexpr (flip<Op> || scan<Op>) {

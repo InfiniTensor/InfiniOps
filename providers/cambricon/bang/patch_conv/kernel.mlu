@@ -22,6 +22,66 @@ __mlu_func__ Word pack(float x) {
   return static_cast<Word>((b.u + 0x7fffU + ((b.u >> 16) & 1U)) >> 16);
 }
 
+// Each vector lane owns one output channel. Keep bias first and visit
+// (input channel, kernel row, kernel column) in Convolution v1 order.
+constexpr int lanes = 64;
+constexpr int block = 64;
+constexpr int side = 14;
+constexpr int taps = 3 * side * side;
+__mlu_global__ void ordered_rgb(const Word *x, const Word *w, const Word *bias,
+                                Word *out, PatchLayout p) {
+  if (__is_mpu()) return;
+  __nram__ Word pixels[tile * taps], packed[lanes * block];
+  __nram__ float weights[lanes * block], columns[lanes * block];
+  __nram__ float sum[tile * lanes], product[lanes];
+  const int strips = 1 + (p.pixels - 1) / tile;
+  const int groups = p.channels / lanes;
+  const int plane = p.pixels * p.patch_rows;
+  const int tasks = p.images * p.patch_rows * strips * groups;
+  for (int task = taskId; task < tasks; task += taskDim) {
+    const int first = task % groups * lanes;
+    const int left = task / groups % strips * tile;
+    const int row = task / groups / strips % p.patch_rows;
+    const int image = task / groups / strips / p.patch_rows;
+    const int count = p.pixels - left < tile ? p.pixels - left : tile;
+    const int width = count * side;
+    for (int c = 0; c < 3; ++c) {
+      const int top = ((image * 3 + c) * p.patch_rows + row) * side;
+      __memcpy(pixels + c * side * width, x + top * p.pixels * side + left * side,
+               width * sizeof(Word), GDRAM2NRAM, width * sizeof(Word),
+               p.pixels * side * sizeof(Word), side - 1);
+    }
+    __bang_write_value(sum, tile * lanes, 0.f);
+    if (bias) {
+      __memcpy(packed, bias + first, lanes * sizeof(Word), GDRAM2NRAM);
+      __bang_bfloat162float(sum, reinterpret_cast<bfloat16_t *>(packed), lanes);
+      for (int j = 1; j < count; ++j)
+        __memcpy(sum + j * lanes, sum, lanes * sizeof(float), NRAM2NRAM);
+    }
+    for (int base = 0; base < taps; base += block) {
+      const int n = taps - base < block ? taps - base : block;
+      if (n < block) __bang_write_value(packed, lanes * block, Word{0});
+      __memcpy(packed, w + first * taps + base, n * sizeof(Word), GDRAM2NRAM,
+               block * sizeof(Word), taps * sizeof(Word), lanes - 1);
+      __bang_bfloat162float(weights, reinterpret_cast<bfloat16_t *>(packed), lanes * block);
+      __bang_transpose(columns, weights, lanes, block);
+      for (int k = 0; k < n; ++k) {
+        const int tap = base + k;
+        const int pos = (tap / side) * width + tap % side;
+        for (int j = 0; j < count; ++j) {
+          __bang_mul_scalar(product, columns + k * lanes, unpack(pixels[pos + j * side]), lanes);
+          __bang_add(sum + j * lanes, sum + j * lanes, product, lanes);
+        }
+      }
+    }
+    __bang_transpose(columns, sum, tile, lanes);
+    for (int j = 0; j < lanes * tile; ++j) packed[j] = pack(columns[j]);
+    const int start = (image * p.channels + first) * plane + row * p.pixels + left;
+    __memcpy(out + start, packed, count * sizeof(Word), NRAM2GDRAM,
+             plane * sizeof(Word), tile * sizeof(Word), lanes - 1);
+  }
+}
+
 // A work item owns an output-channel tile across adjacent image patches.
 // Load a strip of input rows once. Keep the numerical order of Convolution v1.
 __mlu_global__ void patch_conv(const Word *x, const Word *w, const Word *bias,
@@ -66,14 +126,51 @@ __mlu_global__ void patch_conv(const Word *x, const Word *w, const Word *bias,
 void launch_patch_conv(const void *x, const void *w, const void *b, void *out,
                        PatchLayout layout, cnrtQueue_t queue) {
   const cnrtDim3_t grid{4,16,1};
-  patch_conv<<<grid,cnrtFuncTypeUnion1,queue>>>(static_cast<const Word *>(x),static_cast<const Word *>(w),
-      static_cast<const Word *>(b),static_cast<Word *>(out),layout);
+  // The contiguous output already passed the int32 byte-span guard.
+  // For very small images, staging complete channel tiles costs more than
+  // the scalar path. Keep the choice independent of data values.
+  const int elements = layout.images * layout.channels * layout.patch_rows * layout.pixels;
+  if (elements >= 512 && layout.inputs == 3 && layout.patch_height == side &&
+      layout.patch_width == side && layout.channels % lanes == 0) {
+    ordered_rgb<<<grid,cnrtFuncTypeUnion1,queue>>>(static_cast<const Word *>(x), static_cast<const Word *>(w),
+        static_cast<const Word *>(b), static_cast<Word *>(out), layout);
+  } else {
+    patch_conv<<<grid,cnrtFuncTypeUnion1,queue>>>(static_cast<const Word *>(x),static_cast<const Word *>(w),
+        static_cast<const Word *>(b),static_cast<Word *>(out),layout);
+  }
   if (cnrtGetLastError() != cnrtSuccess)
     throw std::runtime_error("Cambricon patch Convolution launch failed");
 }
 }
 namespace infini::ops::cambricon {
 namespace {
+// Short four-tap depthwise convolution, unit stride and symmetric pad 3.
+// Work on a row in NRAM, converting only once each way. Keep tap order and
+// avoid multiplying padded values into the result at either end of the row.
+constexpr int short_row_limit = 512;
+constexpr int row_buffer = short_row_limit + 128;
+__mlu_global__ void depthwise_four(const Word *x, const Word *kernel, Word *y, DepthwiseShape p) {
+  __nram__ Word row[row_buffer], weight[4], out[row_buffer];
+  __nram__ float values[row_buffer], product[row_buffer], sum[row_buffer];
+  const int count = ((p.outputs + 63) / 64) * 64;
+  for (int i = taskId; i < p.rows; i += taskDim) {
+    __bang_write_value(row, count + 64, Word{0});
+    __memcpy(row + 3, x + i * p.width, p.width * sizeof(Word), GDRAM2NRAM);
+    __memcpy(weight, kernel + (i % p.channels) * 4, 4 * sizeof(Word), GDRAM2NRAM);
+    __bang_bfloat162float(values, reinterpret_cast<__bang_bfloat16 *>(row), count + 64);
+    __bang_write_value(sum, count, 0.f);
+    for (int k = 0; k < 4; ++k) {
+      __bang_mul_scalar(product, values + k, unpack(weight[k]), count);
+      // Invalid taps are absent, even for non-finite weights.
+      for (int j = 0; j < 3 - k; ++j) product[j] = 0.f;
+      for (int j = p.outputs - k; j < p.outputs; ++j) product[j] = 0.f;
+      __bang_add(sum, sum, product, count);
+    }
+    __bang_float2bfloat16_rn(reinterpret_cast<__bang_bfloat16 *>(out), sum, count);
+    __memcpy(y + i * p.outputs, out, p.outputs * sizeof(Word), NRAM2GDRAM);
+  }
+}
+
 __mlu_global__ void depthwise_rows(const Word *x, const Word *kernel, Word *y, DepthwiseShape p) {
   __nram__ Word row[max_line], weight[max_taps], out[max_line];
   for (int i = taskId; i < p.rows; i += taskDim) {
@@ -92,6 +189,15 @@ __mlu_global__ void depthwise_rows(const Word *x, const Word *kernel, Word *y, D
 }
 }
 void depthwise(const void *x, const void *w, void *y, DepthwiseShape p, cnrtQueue_t stream) {
+  if (p.taps == 4 && p.padding == 3 && p.width > 0 && p.width <= short_row_limit &&
+      p.outputs == p.width + 3) {
+    const cnrtDim3_t grid{4,16,1};
+    depthwise_four<<<grid,cnrtFuncTypeUnion1,stream>>>(static_cast<const Word *>(x),
+        static_cast<const Word *>(w), static_cast<Word *>(y), p);
+    if (cnrtGetLastError() != cnrtSuccess)
+      throw std::runtime_error("Cambricon four-tap depthwise Convolution launch failed");
+    return;
+  }
   const cnrtDim3_t grid{16,1,1};
   depthwise_rows<<<grid,cnrtFuncTypeBlock,stream>>>(static_cast<const Word *>(x),
       static_cast<const Word *>(w), static_cast<Word *>(y), p);

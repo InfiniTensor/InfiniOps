@@ -1,7 +1,61 @@
+#include "product.h"
 #include "../common/rows.mlu.h"
 #include "native/cambricon/ops/mul/kernel.mlu"
 
 namespace infini::ops::cambricon {
+// Reuse the pinned NRAM allocation. Both inputs are read before writing
+// the output, including for exact alias of a non-broadcast input.
+template <class T> struct PitchedProduct {
+  const T *lhs, *rhs;
+  bool scalar_rhs;
+  static constexpr std::size_t capacity = 4096;
+  static_assert(capacity * (2 * sizeof(float) + sizeof(T)) <= NRAM_MAX_SIZE);
+
+  __mlu_device__ void load(float *values, T *packed, const T *src,
+                           std::size_t n, std::size_t padded) {
+    if constexpr (std::is_same_v<T, float>) {
+      if (n != padded) __bang_write_value(values, padded, 0.0f);
+      __memcpy(values, src, n * sizeof(T), GDRAM2NRAM);
+    } else {
+      __memcpy(packed, src, n * sizeof(T), GDRAM2NRAM);
+      for (auto i = n; i < padded; ++i) packed[i] = T(0.0f);
+      __bang_bfloat162float(values, packed, padded);
+    }
+  }
+
+  __mlu_device__ T *operator()(Rows s, std::size_t row, std::size_t col, std::size_t n) {
+    auto *x = reinterpret_cast<float *>(mul_nram_buffer);
+    auto *y = x + capacity;
+    auto *packed = reinterpret_cast<T *>(y + capacity);
+    const auto padded = (n + 63) / 64 * 64;
+    load(x, packed, lhs + row * s.lhs + col, n, padded);
+    if (scalar_rhs) {
+      __bang_mul_scalar(x, x, float(rhs[row * s.rhs]), padded);
+    } else {
+      load(y, packed, rhs + row * s.rhs + col, n, padded);
+      __bang_mul(x, x, y, padded);
+    }
+    if constexpr (std::is_same_v<T, float>) {
+      return x;
+    } else {
+      __bang_float2bfloat16_rn(packed, x, padded);
+      return packed;
+    }
+  }
+};
+
+void multiply_pitched(cnrtQueue_t queue, cnrtDim3_t grid, Rows rows, bool bf16,
+                      const void *lhs, const void *rhs, void *out, bool scalar_rhs) {
+  if (bf16) {
+    using T = __bang_bfloat16;
+    launch_rows(queue, grid, rows, static_cast<T *>(out),
+                PitchedProduct<T>{static_cast<const T *>(lhs), static_cast<const T *>(rhs), scalar_rhs});
+  } else {
+    launch_rows(queue, grid, rows, static_cast<float *>(out),
+                PitchedProduct<float>{static_cast<const float *>(lhs), static_cast<const float *>(rhs), scalar_rhs});
+  }
+}
+
 template <class T> struct MultiplyRows {
   const T *a, *b;
   static constexpr std::size_t capacity = NRAM_MAX_SIZE / (3 * sizeof(T)) / 64 * 64;
@@ -35,4 +89,86 @@ INSTANTIATE(uint32_t);
 INSTANTIATE(int64_t);
 INSTANTIATE(uint64_t);
 #undef INSTANTIATE
+} // namespace infini::ops::cambricon
+
+namespace infini::ops::cambricon {
+namespace {
+template <class T, bool scale>
+__mlu_global__ void product_tiles(Product p, const T *a, const T *b, T *out) {
+  if (__is_mpu()) return;
+  constexpr int width = Product::width;
+  constexpr int height = 64;
+  constexpr int tile = width * height;
+  constexpr int scratch = sizeof(T) == 2 ? 2 * sizeof(float) : 0;
+  static_assert(tile * (5 * sizeof(T) + scratch) <= NRAM_MAX_SIZE);
+  auto *input = reinterpret_cast<T *>(mul_nram_buffer);
+  auto *other = input + 2 * tile;
+  auto *result = other + 2 * tile;
+  if constexpr (scale) {
+    // The transpose accesses full tiles. Initialize both slots before
+    // prefetching, so inactive lanes in the last tile are defined.
+    __bang_write_value(input, 4 * tile, 0.0f);
+    __sync();
+  }
+  const int groups = (p.rows + height - 1) / height;
+  const int total = groups * p.heads;
+  // Process heads together. The second transfer gathers complete rows
+  // from the other physical axis order, without a global transpose.
+  // Alternate two input slots. The extra iteration drains the last
+  // prefetched pair. Each store completes before result is reused.
+  for (int i = taskId, slot = 0; i < total + taskDim; i += taskDim, slot = tile - slot) {
+    if (i < total) {
+      const int head = i % p.heads, row = i / p.heads * height;
+      const int rows = p.rows - row < height ? p.rows - row : height;
+      constexpr int block = scale ? 1 : width;
+      __memcpy_async(input + slot, a + (head * p.rows + row) * width,
+                     rows * width * sizeof(T), GDRAM2NRAM);
+      __memcpy_async(other + slot, b + (row * p.heads + head) * block, block * sizeof(T),
+                     GDRAM2NRAM, block * sizeof(T), p.heads * block * sizeof(T), rows - 1);
+    }
+    if (i >= taskDim) {
+      const int prev = i - taskDim, offset = tile - slot;
+      const int head = prev % p.heads, row = prev / p.heads * height;
+      const int rows = p.rows - row < height ? p.rows - row : height;
+      const int n = rows * width;
+      T *dst = result;
+      if constexpr (scale) {
+        __bang_transpose(dst, input + offset, height, width);
+        __bang_cycle_mul(dst, dst, other + offset, tile, height);
+        __bang_transpose(input + offset, dst, width, height);
+        dst = input + offset;
+      } else if constexpr (sizeof(T) == 2) {
+        auto *x = reinterpret_cast<float *>(result + tile);
+        auto *y = x + tile;
+        __bang_bfloat162float(x, input + offset, n);
+        __bang_bfloat162float(y, other + offset, n);
+        __bang_mul(x, x, y, n);
+        __bang_float2bfloat16_rn(dst, x, n);
+      } else {
+        __bang_mul(dst, input + offset, other + offset, n);
+      }
+      __memcpy(out + (head * p.rows + row) * width, dst, n * sizeof(T), NRAM2GDRAM);
+    }
+    __sync();
+  }
+}
+} // namespace
+
+void multiply_tiles(cnrtQueue_t queue, Product product, bool bf16,
+                    const void *lhs, const void *rhs, void *out) {
+  const cnrtDim3_t grid{4, 8, 1};
+  check_row_launch();
+  if (bf16) {
+    using T = __bang_bfloat16;
+    product_tiles<T, false><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        product, static_cast<const T *>(lhs), static_cast<const T *>(rhs), static_cast<T *>(out));
+  } else if (product.mode == Product::scale) {
+    product_tiles<float, true><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        product, static_cast<const float *>(lhs), static_cast<const float *>(rhs), static_cast<float *>(out));
+  } else {
+    product_tiles<float, false><<<grid, cnrtFuncTypeUnion1, queue>>>(
+        product, static_cast<const float *>(lhs), static_cast<const float *>(rhs), static_cast<float *>(out));
+  }
+  check_row_launch();
+}
 } // namespace infini::ops::cambricon

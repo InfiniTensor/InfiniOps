@@ -48,6 +48,20 @@
   "external_driver": "cuda_style.tensor",
   "shared_cases": [
     {
+      "name": "logical_and_strided_rows",
+      "input": {"shape": [32, 128], "strides": [256, 1], "dtype": "bool", "values": {"count": 8064, "fill": 1, "updates": [[128, 0], [256, 0], [8063, 0]]}},
+      "other": {"shape": [32, 128], "dtype": "bool", "values": {"count": 4096, "fill": 1, "updates": [[127, 0], [4095, 0]]}},
+      "out": {"shape": [32, 128], "dtype": "bool", "values": {"count": 4096, "fill": 0, "updates": []}, "expected": {"count": 4096, "fill": 1, "updates": [[127, 0], [128, 0], [4095, 0]]}},
+      "attributes": {}
+    },
+    {
+      "name": "logical_and_odd_row_tail",
+      "input": {"shape": [32, 129], "dtype": "bool", "values": {"count": 4128, "fill": 1, "updates": [[128, 0], [4127, 0]]}},
+      "other": {"shape": [32, 129], "dtype": "bool", "values": {"count": 4128, "fill": 1, "updates": [[129, 0]]}},
+      "out": {"shape": [32, 129], "dtype": "bool", "values": {"count": 4128, "fill": 0, "updates": []}, "expected": {"count": 4128, "fill": 1, "updates": [[128, 0], [129, 0], [4127, 0]]}},
+      "attributes": {}
+    },
+    {
       "name": "pitched_mask_halves",
       "input": {"shape": [2, 2], "strides": [4, 1], "dtype": "bool", "values": [1, 0, 0, 0, 1, 1]},
       "other": {"shape": [2, 2], "strides": [4, 1], "dtype": "bool", "values": [1, 1, 0, 0, 0, 1]},

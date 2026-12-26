@@ -11,7 +11,78 @@ __mlu_global__ void optimizer_scalar(const float* input,const float* end,float* 
   __memcpy(out+start,z,count*sizeof(float),NRAM2GDRAM);
  }
 }
-void launch_optimizer_scalar(const void*x,const void*y,void*z,int n,float v,int mode,cnrtQueue_t q){
- const cnrtDim3_t dim={4,16,1};optimizer_scalar<<<dim,cnrtFuncTypeUnion1,q>>>(static_cast<const float*>(x),static_cast<const float*>(y),static_cast<float*>(z),n,v,mode);
- if(cnrtGetLastError()!=cnrtSuccess)throw std::runtime_error("Cambricon optimizer scalar launch failed");
+
+// An FP32 power of two with a normal reciprocal requires no rounding
+// before the multiply. Other divisors use direct FP32 division.
+__mlu_global__ void divide_power2(const float *input, float *out, int n, float reciprocal) {
+  if (__is_mpu()) return;
+  constexpr int block = 4096;
+  __nram__ float data[block];
+  const int tiles = 1 + (n - 1) / block;
+  for (int i = taskId; i < tiles; i += taskDim) {
+    const int start = i * block;
+    const int count = n - start < block ? n - start : block;
+    const int padded = (count + 63) / 64 * 64;
+    if (padded != count) __bang_write_value(data, padded, 0.f);
+    __memcpy(data, input + start, count * sizeof(float), GDRAM2NRAM);
+    __bang_mul_scalar(data, data, reciprocal, padded);
+    __memcpy(out + start, data, count * sizeof(float), NRAM2GDRAM);
+  }
+}
+
+template <bool lerp>
+__mlu_global__ void optimizer_scalar_dense(const float *input, const float *end,
+                                           float *out, int n, float value) {
+  if (__is_mpu()) return;
+  constexpr int tile = 4096;
+  __nram__ float x[tile], y[tile], result[tile];
+  // Stride in tiles so the last increment cannot overflow near INT_MAX.
+  const int tiles = 1 + (n - 1) / tile;
+  for (int i = taskId; i < tiles; i += taskDim) {
+    const int start = i * tile;
+    const int count = n - start < tile ? n - start : tile;
+    const int padded = (count + 63) / 64 * 64;
+    if (padded != count) {
+      __bang_write_value(x, padded, 0.f);
+      if constexpr (lerp) __bang_write_value(y, padded, 0.f);
+    }
+    __memcpy(x, input + start, count * sizeof(float), GDRAM2NRAM);
+    if constexpr (lerp) {
+      __memcpy(y, end + start, count * sizeof(float), GDRAM2NRAM);
+      // Keep the same endpoint and three FP32 roundings as the scalar loop.
+      __bang_sub(result, y, x, padded);
+      if (fabsf(value) < 0.5f) {
+        __bang_mul_scalar(result, result, value, padded);
+        __bang_add(result, x, result, padded);
+      } else {
+        __bang_mul_scalar(result, result, 1.f - value, padded);
+        __bang_sub(result, y, result, padded);
+      }
+    } else {
+      // Multiplication by a rounded reciprocal can change the last bit.
+      __bang_div(result, x, value, padded);
+    }
+    __memcpy(out + start, result, count * sizeof(float), NRAM2GDRAM);
+  }
+}
+
+void launch_optimizer_scalar(const void *x, const void *y, void *z, int n, float v, int mode,
+                             cnrtQueue_t q) {
+  const cnrtDim3_t dim{4, 16, 1};
+  const auto *input = static_cast<const float *>(x);
+  const auto *end = static_cast<const float *>(y);
+  auto *out = static_cast<float *>(z);
+  int exponent = 0;
+  if (n < 4096) {
+    optimizer_scalar<<<dim, cnrtFuncTypeUnion1, q>>>(input, end, out, n, v, mode);
+  } else if (!mode && std::frexp(std::fabs(v), &exponent) == 0.5f &&
+             exponent >= 1 && exponent <= 127) {
+    divide_power2<<<dim, cnrtFuncTypeUnion1, q>>>(input, out, n, 1.f / v);
+  } else if (mode) {
+    optimizer_scalar_dense<true><<<dim, cnrtFuncTypeUnion1, q>>>(input, end, out, n, v);
+  } else {
+    optimizer_scalar_dense<false><<<dim, cnrtFuncTypeUnion1, q>>>(input, end, out, n, v);
+  }
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("Cambricon optimizer scalar launch failed");
 }

@@ -2,6 +2,13 @@
   "external_driver":"cuda_style.tensor","cases":[{"name":"interpolate","input":{"shape":[2],"values":[2,-2]},"end":{"shape":[2],"values":[6,2]},"out":{"shape":[2],"values":[-1,-1],"expected":[3,-1]},"attributes":{"weight":0.25}}],
   "shared_cases": [
     {
+      "name": "fp32_interpolation_partial_tile",
+      "input": {"shape": [4097], "dtype": "float32", "values": {"count": 4097, "fill": 1, "updates": [[4096, -2]]}},
+      "end": {"shape": [4097], "dtype": "float32", "values": {"count": 4097, "fill": 11, "updates": [[0, -19], [4095, 1], [4096, 28]]}},
+      "out": {"shape": [4097], "dtype": "float32", "values": {"count": 4097, "fill": 1, "updates": [[4096, -2]]}, "expected": {"count": 4097, "fill": 2, "updates": [[0, -1], [4095, 1], [4096, 1]]}, "atol": 0},
+      "attributes": {"weight": 0.1}
+    },
+    {
       "name": "extrapolate_past_end",
       "input": {"shape": [2, 2], "dtype": "float32", "values": [1, -2, 0, 1]},
       "end": {"shape": [2, 2], "dtype": "float32", "values": [-1, 0, 3, 1]},

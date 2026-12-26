@@ -18,6 +18,26 @@ __mlu_global__ void copy_rows(const char* input, char* output, std::size_t row_b
     __memcpy(output + row * output_pitch + start, buffer, size, NRAM2GDRAM);
   }
 }
+
+__mlu_global__ void copy_view(const char* input, char* output, std::size_t row_bytes,
+                              std::size_t output_pitch, std::size_t rows,
+                              std::size_t heads, std::size_t tokens,
+                              std::size_t batch_stride, std::size_t head_stride,
+                              std::size_t token_stride) {
+  __nram__ char buffer[tile_bytes];
+  const auto tiles = (row_bytes - 1) / tile_bytes + 1;
+  for (std::size_t i = taskId; i < rows * tiles; i += taskDim) {
+    const auto row = i / tiles;
+    const auto head = row / tokens;
+    const auto offset = (head / heads) * batch_stride + (head % heads) * head_stride +
+                        (row % tokens) * token_stride;
+    const auto start = (i % tiles) * tile_bytes;
+    const auto remaining = row_bytes - start;
+    const auto size = remaining < tile_bytes ? remaining : tile_bytes;
+    __memcpy(buffer, input + offset + start, size, GDRAM2NRAM);
+    __memcpy(output + row * output_pitch + start, buffer, size, NRAM2GDRAM);
+  }
+}
 }  // namespace
 
 extern "C" void cam_cat_copy_rows(cnrtQueue_t queue, const char* input, char* output,
@@ -27,3 +47,68 @@ extern "C" void cam_cat_copy_rows(cnrtQueue_t queue, const char* input, char* ou
   copy_rows<<<grid, cnrtFuncTypeUnion1, queue>>>(
       input, output, row_bytes, input_pitch, output_pitch, rows);
 }
+
+extern "C" void cam_cat_copy_view(cnrtQueue_t queue, const char* input, char* output,
+                                  std::size_t row_bytes, std::size_t output_pitch,
+                                  std::size_t rows, std::size_t heads, std::size_t tokens,
+                                  std::size_t batch_stride, std::size_t head_stride,
+                                  std::size_t token_stride) {
+  cnrtDim3_t grid = {4, 16, 1};
+  copy_view<<<grid, cnrtFuncTypeUnion1, queue>>>(input, output, row_bytes, output_pitch,
+      rows, heads, tokens, batch_stride, head_stride, token_stride);
+}
+
+#ifdef INFINIOPS_CAMBRICON_CAT_ROWS8
+#include "rows.h"
+
+namespace {
+using cambricon_cat::RowBatch;
+
+__mlu_global__ void copy_rows8(char* output, RowBatch batch) {
+  if (__is_mpu()) return;
+  constexpr std::size_t tile = 128 * 1024;
+  __nram__ char buffers[2 * tile];
+  std::size_t next = taskId, slot = 0, pending = 0;
+  char* destination = nullptr;
+  for (int i = 0; i < batch.count; ++i) {
+    const auto& slice = batch.slices[i];
+    // A short last tile can strand the same tasks on successive slices.
+    // For two to four tiles spread the row across two or four equal lanes,
+    // rounding up to 128 bytes. Only the final transfer is truncated.
+    auto tiles = (slice.bytes - 1) / tile + 1;
+    auto step = tile;
+    if (tiles == 2) {
+      step = ((slice.bytes + 255u) / 256u) * 128u;
+    } else if (tiles == 3 || tiles == 4) {
+      tiles = 4;
+      step = ((slice.bytes + 511u) / 512u) * 128u;
+    }
+    const auto count = tiles * 8;
+    // Continue the same task rotation and DMA pipeline across slice boundaries.
+    // Even an eight-tile slice can overlap stores with the next input.
+    for (; next < count; next += taskDim) {
+      // Interleave the eight rows to avoid variable-width division.
+      const auto row = next % 8;
+      const auto start = next / 8 * step;
+      const auto remaining = slice.bytes - start;
+      const auto bytes = remaining < step ? remaining : step;
+      __memcpy_async(buffers + slot, slice.input + row * slice.pitch + start, bytes, GDRAM2NRAM);
+      if (pending)
+        __memcpy_async(destination, buffers + (tile - slot), pending, NRAM2GDRAM);
+      __sync();
+      destination = output + row * batch.output_pitch + start;
+      pending = bytes;
+      slot = tile - slot;
+    }
+    next -= count;
+    output += slice.bytes;
+  }
+  if (pending) __memcpy(destination, buffers + (tile - slot), pending, NRAM2GDRAM);
+}
+}  // namespace
+
+extern "C" void cam_cat_rows8(cnrtQueue_t queue, char* output, const RowBatch& batch) {
+  cnrtDim3_t grid = {4, 8, 1};
+  copy_rows8<<<grid, cnrtFuncTypeUnion1, queue>>>(output, batch);
+}
+#endif

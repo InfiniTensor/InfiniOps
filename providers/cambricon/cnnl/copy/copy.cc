@@ -4,10 +4,66 @@
 #include "submission.h"
 #include "../common/workspace.h"
 
+#ifdef INFINIOPS_COPY_TILES
+#include "tiles.h"
+#include <climits>
+#endif
+
 namespace {
 using namespace infini::ops;
 using Contract = contracts::Copy;
 constexpr auto device = Device::Type::kCambricon;
+
+#ifdef INFINIOPS_COPY_TILES
+class TiledCopy final : public sdk::Implementation<Contract> {
+  cambricon::CopyTiles tiles_;
+
+public:
+  explicit TiledCopy(cambricon::CopyTiles tiles) : tiles_(tiles) {}
+
+  static std::unique_ptr<TiledCopy> prepare(const Args &args) {
+    const auto &x = args.input;
+    const auto &y = args.out;
+    if ((x.dtype() != DataType::kFloat32 && x.dtype() != DataType::kBFloat16) ||
+        y.numel() < 32768 || x.shape() != y.shape()) return {};
+
+    // Bound every device offset, including the last row of pitched views.
+    std::size_t span;
+    if (!rules::unary_detail::byte_span(x, span) || span > INT_MAX ||
+        !rules::unary_detail::byte_span(y, span) || span > INT_MAX) return {};
+
+    // Two pitched matrices otherwise require staging the entire tensor.
+    if (x.dtype() == DataType::kFloat32 && x.ndim() == 2 &&
+        x.size(0) > 1 && x.size(1) >= 256 && x.stride(1) == 1 && y.stride(1) == 1) {
+      const int width = int(x.size(1)) * 4;
+      const int src = int(x.stride(0)) * 4, dst = int(y.stride(0)) * 4;
+      if (src > width && dst > width)
+        return std::make_unique<TiledCopy>(cambricon::CopyTiles{
+            1, int(x.size(0)), width, 0, src, 0, dst});
+    }
+
+    // Gather interleaved heads into a view with padding between heads.
+    // Leave one-sided and reverse copies to CNNL.
+    if (x.dtype() == DataType::kBFloat16 && x.ndim() == 4 && x.size(0) == 1 &&
+        x.size(1) >= 8 && x.size(2) >= 512 && x.size(3) >= 64 && x.size(3) <= 128 &&
+        x.stride(3) == 1 && y.stride(3) == 1) {
+      const int groups = int(x.size(1)), rows = int(x.size(2)), width = int(x.size(3));
+      if (x.stride(1) == width && x.stride(2) == groups * width &&
+          y.stride(1) > rows * width && y.stride(2) == width)
+        return std::make_unique<TiledCopy>(cambricon::CopyTiles{
+            groups, rows, width * 2, width * 2, groups * width * 2,
+            int(y.stride(1)) * 2, width * 2});
+    }
+    return {};
+  }
+
+  void execute(const Context &ctx, const Args &args, const Attrs &) override {
+    if (args.input.data() == args.out.data()) return; // Only exact aliases pass validation.
+    cambricon::copy_tiles(tiles_, args.input.data(), const_cast<void *>(args.out.data()),
+                          static_cast<cnrtQueue_t>(ctx.stream));
+  }
+};
+#endif
 
 class CopyKernel final : public sdk::Implementation<Contract> {
 public:
@@ -60,6 +116,9 @@ void cambricon_cnnl_copy::publish(sdk::Registry &registry) {
         if (args.out.numel() >= 64) {
           if (auto direct = movement::DirectCopy::prepare(context, args)) return direct;
         }
+#ifdef INFINIOPS_COPY_TILES
+        if (auto tiled = TiledCopy::prepare(args)) return tiled;
+#endif
         return std::make_unique<CopyKernel>(args);
       }, device});
   registry.set_default<Contract>(device, id);
