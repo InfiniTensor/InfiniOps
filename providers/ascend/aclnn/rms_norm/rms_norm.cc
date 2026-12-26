@@ -56,7 +56,7 @@ public:
 private:
   aclrtContext owner_;
   aclrtStream stream_;
-  std::optional<ascend::aclnn::RmsNormSubmission<true>> submission_;
+  std::optional<ascend::aclnn::RmsNormSubmission<true, true>> submission_;
 };
 
 bool floating_dtype(DataType dtype) {

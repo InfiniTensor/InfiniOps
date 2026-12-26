@@ -106,6 +106,23 @@ private:
   ascend::AclTensorCache input_, output_;
 };
 
+// A common packed permutation preserves element pairs, even when neither
+// tensor is row-major. The contract has already proved output injectivity,
+// so a span of exactly numel() means there are no holes or repeated reads.
+bool physical_order(const Contract::Args &a) {
+  const auto x = a.input.dtype(), y = a.out.dtype();
+  constexpr auto f = DataType::kFloat32, b = DataType::kBFloat16;
+  if (!((x == f && y == b) || (x == b && y == f)) || a.out.numel() > INT32_MAX)
+    return false;
+  if (a.input.IsContiguous() && a.out.IsContiguous()) return true;
+  if (a.input.shape() != a.out.shape() || a.input.strides() != a.out.strides())
+    return false;
+  size_t span = 1;
+  for (size_t d = 0; d < a.out.ndim(); ++d)
+    span += (a.out.size(d) - 1) * a.out.stride(d);
+  return span == a.out.numel();
+}
+
 struct ascend_aclnn_cast final {
   static void publish(sdk::Registry &registry);
 };
@@ -134,9 +151,9 @@ void ascend_aclnn_cast::publish(sdk::Registry &registry) {
               (integer(from) && to == DataType::kBool) ||
               (from == DataType::kBool && (integer(to) || to == DataType::kFloat32)));
          if (!context.stream || !supported || !args.out.numel() ||
-             args.input.shape() != args.out.shape() || !args.input.IsContiguous() ||
-             !args.out.IsContiguous())
-           return Support::No("Ascend Cast requires a supported nonempty contiguous equal-shape conversion on an explicit stream");
+             ((args.input.shape() != args.out.shape() || !args.input.IsContiguous() ||
+               !args.out.IsContiguous()) && !physical_order(args)))
+           return Support::No("Ascend Cast requires a supported packed conversion on an explicit stream");
          return Support::Yes();
        },
        [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
@@ -146,6 +163,15 @@ void ascend_aclnn_cast::publish(sdk::Registry &registry) {
            return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<WidenFloat>(args));
          if (args.input.dtype() == DataType::kBool || args.out.dtype() == DataType::kBool)
            return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<BoolCastPlan>(args));
+         if (args.input.shape() != args.out.shape() || !args.input.IsContiguous()) {
+           // Only the ACL descriptors are flattened. Plan still validates
+           // the original metadata and obtains both addresses on every run.
+           const auto flat = [](const Tensor &t) {
+             return Tensor(nullptr, {t.numel()}, t.dtype(), t.device());
+           };
+           return std::unique_ptr<sdk::Kernel<Contract>>(
+               std::make_unique<CastPlan>(Contract::Args{flat(args.input), flat(args.out)}));
+         }
          return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<CastPlan>(args));
        }, device});
   registry.set_default<Contract>(device, id);

@@ -40,6 +40,12 @@
   "external_driver": "cuda_style.tensor",
   "shared_cases": [
     {
+      "name": "dense_inverted_bounds",
+      "input": {"shape": [2, 3], "dtype": "float32", "values": [-4, -3, -1, 0, 2, 4]},
+      "out": {"shape": [2, 3], "dtype": "float32", "values": [0, 0, 0, 0, 0, 0], "expected": [-3, -3, -3, -3, -3, -3]},
+      "attributes": {"lower": 2.0, "upper": -3.0}
+    },
+    {
       "name": "coincident_bounds",
       "input": {"shape": [4], "dtype": "float32", "values": [-1, -0.25, 0, 1]},
       "out": {"shape": [4], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [-0.25, -0.25, -0.25, -0.25]},

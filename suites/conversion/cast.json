@@ -63,6 +63,18 @@
     }
   ],
   "session_cases": [
+    {
+      "name": "cast_transposed_fp32_to_bf16",
+      "input": {"shape": [2, 3], "strides": [1, 2], "dtype": "float32", "values": [1.00390625, -2, 1.01171875, 4, 5, 6]},
+      "out": {"shape": [2, 3], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0], "expected": [1, 1.015625, 5, -2, 4, 6]},
+      "attributes": {}
+    },
+    {
+      "name": "cast_bf16_to_transposed_fp32",
+      "input": {"shape": [2, 3], "dtype": "bfloat16", "values": [1, 2, 3, -4, 5, 6]},
+      "out": {"shape": [2, 3], "strides": [1, 2], "dtype": "float32", "values": [0, 0, 0, 0, 0, 0], "expected": [1, -4, 2, 5, 3, 6]},
+      "attributes": {}
+    },
     {"input": {"dtype": "float32", "shape": [2, 2], "values": [0, 1, 1, 0]}, "attributes": {}, "out": {"dtype": "bool", "shape": [2, 2], "values": [0, 0, 0, 0], "expected": [0, 1, 1, 0]}, "name": "storage_bool"},
     {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "int16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int16"},
     {"input": {"dtype": "float32", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "out": {"dtype": "int32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [1, 2, 3, 4], "storage": "integer"}, "name": "storage_int32"},

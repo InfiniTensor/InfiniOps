@@ -2,6 +2,7 @@
 #include <infini/ops/contracts/less_equal_int64.h>
 #include <infini/ops/contracts/where_tensor.h>
 #include "../common/launch.h"
+#include "mask_layout.h"
 #include <aclnnop/aclnn_le_tensor.h>
 #include <aclnnop/aclnn_logical_and.h>
 #include <aclnnop/aclnn_s_where.h>
@@ -33,6 +34,29 @@ bool broadcast_dense(const Tensor &x) {
   return true;
 }
 
+// Reducing a mask by halves creates narrow views with a gap between rows.
+// A descriptor starts at the view's data pointer, including for the right half.
+// Bound its storage by the last reachable element, not the parent allocation.
+int64_t bool_span(const Tensor &x) {
+  if (x.ndim() > 8 || x.dtype() != DataType::kBool) return 0;
+  std::uint64_t span = 1;
+  for (auto i = x.ndim(); i > 0; --i) {
+    const auto n = x.size(i - 1);
+    const auto stride = static_cast<std::uint64_t>(x.strides()[i - 1]);
+    if (n <= 1 || !stride) continue;
+    if (stride < span || stride > (INT64_MAX - span) / (n - 1)) return 0;
+    span += (n - 1) * stride;
+  }
+  return static_cast<int64_t>(span);
+}
+
+template<class C> bool supported_input(const Tensor &x) {
+  if (broadcast_dense(x)) return true;
+  if constexpr (std::is_same_v<C, And>)
+    return predicates::packed_mask_view(x.shape(), x.strides()) && bool_span(x) > 0;
+  return false;
+}
+
 // Keep logical extents even when every input expands along the same axis.
 // The pinned Tensor cache maps numeric types but has no Bool dtype mapping.
 class Descriptor {
@@ -62,9 +86,8 @@ public:
     } else {
       std::vector<int64_t> shape(x.shape().begin(), x.shape().end());
       std::vector<int64_t> strides(x.strides().begin(), x.strides().end());
-      int64_t storage = 1;
-      for (size_t i = 0; i < shape.size(); ++i)
-        if (strides[i]) storage *= shape[i];  // packed span checked by broadcast_dense
+      const int64_t storage = bool_span(x);
+      if (!storage) throw std::runtime_error("Ascend invalid Bool view span");
       expanded_bool_.reset(aclCreateTensor(shape.data(), shape.size(), ACL_BOOL,
           strides.data(), 0, ACL_FORMAT_ND, &storage, 1, data));
       if (!expanded_bool_)
@@ -114,8 +137,8 @@ template<class C> void add(sdk::Registry &r, std::string id) {
       int current = -1;
       if (ctx.device.type() != device || !ctx.stream || aclrtGetDevice(&current) != ACL_SUCCESS ||
           current != ctx.device.index() || !a.out.IsContiguous() ||
-          !broadcast_dense(a.input) || !broadcast_dense(a.other))
-        return Support::No("Ascend predicates need dense broadcast inputs and an active device stream");
+          !supported_input<C>(a.input) || !supported_input<C>(a.other))
+        return Support::No("Ascend predicates need supported input strides and an active device stream");
       if constexpr (std::is_same_v<C, Where>) {
         if (!broadcast_dense(a.mask))
           return Support::No("Ascend WhereTensor requires a dense broadcast mask");

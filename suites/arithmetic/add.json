@@ -45,6 +45,14 @@
     {"name": "reject_dtype_mismatch", "input": {"shape": [2], "dtype": "float32", "values": [1, 2]}, "other": {"shape": [2], "dtype": "float16", "values": [1, 2]}, "out": {"shape": [2], "dtype": "float32", "values": [0, 0], "expected": [0, 0]}, "attributes": {}, "expect_reject": "contract"}
   ],
   "session_cases": [
+    {
+      "name": "residual_bf16_row_broadcast",
+      "input": {"dtype": "bfloat16", "shape": [2, 1024], "values": {"count": 2048, "fill": 1, "updates": [[0, -2], [1023, 4], [1024, 3], [2047, -1]]}},
+      "other": {"dtype": "bfloat16", "shape": [1024], "values": {"count": 1024, "fill": 2, "updates": [[0, 5], [63, -4], [1023, -3]]}},
+      "out": {"dtype": "bfloat16", "shape": [2, 1024], "values": {"count": 2048, "fill": -37, "updates": []},
+              "expected": {"count": 2048, "fill": 3, "updates": [[63, -3], [1023, 1], [1024, 8], [1087, -3], [2047, -4]]}, "atol": 0},
+      "attributes": {"alpha": 1.0}
+    },
     {"input": {"dtype": "float64", "shape": [2, 2], "values": [1, 2, 3, 4]}, "attributes": {}, "other": {"dtype": "float64", "shape": [2, 2], "values": [2, 3, 4, 5]}, "out": {"dtype": "float64", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 5, 7, 9]}, "name": "storage_float64"},
     {"input": {"dtype": "int16", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "other": {"dtype": "int16", "shape": [2, 2], "values": [2, 3, 4, 5], "storage": "integer"}, "out": {"dtype": "int16", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 5, 7, 9], "storage": "integer"}, "name": "storage_int16"},
     {"input": {"dtype": "int32", "shape": [2, 2], "values": [1, 2, 3, 4], "storage": "integer"}, "attributes": {}, "other": {"dtype": "int32", "shape": [2, 2], "values": [2, 3, 4, 5], "storage": "integer"}, "out": {"dtype": "int32", "shape": [2, 2], "values": [8, 8, 8, 8], "expected": [3, 5, 7, 9], "storage": "integer"}, "name": "storage_int32"},

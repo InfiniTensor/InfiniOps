@@ -48,6 +48,13 @@
   "external_driver": "cuda_style.tensor",
   "shared_cases": [
     {
+      "name": "pitched_mask_halves",
+      "input": {"shape": [2, 2], "strides": [4, 1], "dtype": "bool", "values": [1, 0, 0, 0, 1, 1]},
+      "other": {"shape": [2, 2], "strides": [4, 1], "dtype": "bool", "values": [1, 1, 0, 0, 0, 1]},
+      "out": {"shape": [2, 2], "dtype": "bool", "values": [0, 1, 1, 0], "expected": [1, 0, 0, 1]},
+      "attributes": {}
+    },
+    {
       "name": "boolean_matrix_truth_table",
       "input": {"shape": [2, 2], "dtype": "bool", "values": [0, 0, 1, 1]},
       "other": {"shape": [2, 2], "dtype": "bool", "values": [0, 1, 0, 1]},

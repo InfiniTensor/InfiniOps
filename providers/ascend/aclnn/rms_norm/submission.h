@@ -41,7 +41,8 @@ public:
         weight_(weight) {
     if constexpr (CoalesceRows) {
       coalesce_input_ = staged_input_ && packed_rows(input);
-      coalesce_output_ = staged_output_ && packed_rows(out);
+      // Checked plans can stage a dense output on a later exact-alias binding.
+      coalesce_output_ = (Checked || staged_output_) && packed_rows(out);
     }
     const std::vector<int64_t> input_shape(input.shape().begin(), input.shape().end());
     const std::vector<int64_t> output_shape(out.shape().begin(), out.shape().end());

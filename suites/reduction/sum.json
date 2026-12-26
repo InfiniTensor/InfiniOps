@@ -107,6 +107,16 @@
     }
   ],
   "session_cases": [
+    {
+      "name": "bf16_pair_columns",
+      "input": {"shape": [2, 16], "dtype": "bfloat16",
+                "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                           -1, 0, -3, 1, -5, 2, -7, 3, -9, 4, -11, 5, -13, 6, -15, 7]},
+      "out": {"shape": [16], "dtype": "bfloat16",
+              "values": [-9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9],
+              "expected": [0, 2, 0, 5, 0, 8, 0, 11, 0, 14, 0, 17, 0, 20, 0, 23]},
+      "attributes": {"dim": [0]}
+    },
     {"name": "dtype_float32_to_float16_row_sum_preserves_input_padding", "input": {"values": [1.0, 2.0, 3.0, 99.0, 4.0, 5.0, 6.0], "shape": [2, 3], "strides": [4, 1], "dtype": "float16"}, "out": {"values": [-37.0, -37.0], "expected": [6.0, 15.0], "shape": [2], "dtype": "float16"}, "attributes": {"dim": [1]}},
     {"name": "dtype_float32_to_bfloat16_row_sum_preserves_input_padding", "input": {"values": [1.0, 2.0, 3.0, 99.0, 4.0, 5.0, 6.0], "shape": [2, 3], "strides": [4, 1], "dtype": "bfloat16"}, "out": {"values": [-37.0, -37.0], "expected": [6.0, 15.0], "shape": [2], "dtype": "bfloat16"}, "attributes": {"dim": [1]}}
   ]

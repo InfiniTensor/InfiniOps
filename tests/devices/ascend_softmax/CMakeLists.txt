@@ -7,3 +7,17 @@ target_link_libraries(ascend_softmax PRIVATE InfiniOps::infiniops)
 if(INFINIOPS_TEST_LEGACY_SOFTMAX)
   target_compile_definitions(ascend_softmax PRIVATE INFINIOPS_TEST_LEGACY_SOFTMAX)
 endif()
+
+option(INFINIOPS_TEST_SOFTMAX_ROWS "Build explicit AscendC Softmax checks" OFF)
+if(INFINIOPS_TEST_SOFTMAX_ROWS)
+  add_executable(softmax_rows rows.cc)
+  target_link_libraries(softmax_rows PRIVATE InfiniOps::infiniops)
+  include("${InfiniOps_TESTING_MODULE}")
+  add_library(softmax_rows_acl INTERFACE)
+  target_include_directories(softmax_rows_acl INTERFACE "$ENV{ASCEND_HOME_PATH}/include")
+  target_link_libraries(softmax_rows_acl INTERFACE "$ENV{ASCEND_HOME_PATH}/lib64/libascendcl.so")
+  infiniops_add_native_test_runner(ID ascend DEVICE ascend RUNTIME_TARGET softmax_rows_acl)
+  infiniops_add_test_runner(softmax_rows_suite RUNNERS ascend
+    CONTRACTS "${InfiniOps_CONTRACT_DIR}/softmax.contract.json"
+    SUITES "${InfiniOps_SUITE_DIR}/softmax.json")
+endif()
