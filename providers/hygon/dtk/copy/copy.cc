@@ -3,6 +3,7 @@
 
 #include "qualification.h"
 #include "submission.h"
+#include "bf16_rows.cuh"
 #include "../../../common/cuda_style/copy/inline.cuh"
 #include "../../../common/cuda_style/copy/rows.cuh"
 
@@ -34,6 +35,25 @@ public:
 private:
   hygon::CopySubmission submission_;
 };
+
+template <class Packet>
+void submit_bf16_rows(cudaStream_t stream, movement::CopyRows layout, const Contract::Args &args) {
+  constexpr auto pack = sizeof(Packet) / sizeof(std::uint16_t);
+  // Matching address and pitch residues were checked for this binding.
+  // Whole rows can reuse the existing kernel in units of packets.
+  const auto start = reinterpret_cast<std::uintptr_t>(args.input.data()) / sizeof(std::uint16_t);
+  if ((start | layout.width | layout.src_pitch) % pack == 0) {
+    const movement::CopyRows packed{layout.rows, layout.width / pack,
+                                    layout.src_pitch / pack, layout.dst_pitch / pack};
+    cuda_style::launch_copy_rows<Packet>(packed, dim3(256), stream, args.input, args.out);
+    return;
+  }
+  // A prefix can only reduce the number of full packets.
+  const dim3 grid((layout.width / pack - 1) / 256 + 1, layout.rows);
+  hygon::copy_bf16_edges<Packet><<<grid, 256, 0, stream>>>(
+      static_cast<std::uint16_t *>(const_cast<void *>(args.out.data())),
+      static_cast<const std::uint16_t *>(args.input.data()), layout);
+}
 
 // Neither fast path owns device metadata or retains the caller's addresses.
 template <class Layout>
@@ -77,7 +97,14 @@ public:
     check();
     if (args.input.element_size() == 8) submit<std::uint64_t>(stream, args);
     else if (args.input.element_size() == 4) submit<std::uint32_t>(stream, args);
-    else submit<std::uint16_t>(stream, args);
+    else if constexpr (std::is_same_v<Layout, movement::CopyRows>) {
+      const auto pack = args.input.dtype() == DataType::kBFloat16
+          ? hygon::bf16_row_pack(layout_, args.input.data(), args.out.data()) : 0;
+      if (pack == 8) submit_bf16_rows<uint4>(stream, layout_, args);
+      else if (pack == 4) submit_bf16_rows<uint2>(stream, layout_, args);
+      else if (pack == 2) submit_bf16_rows<std::uint32_t>(stream, layout_, args);
+      else submit<std::uint16_t>(stream, args);
+    } else submit<std::uint16_t>(stream, args);
     check();
   }
 };
