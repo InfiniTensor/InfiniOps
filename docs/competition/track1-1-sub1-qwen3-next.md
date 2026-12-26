@@ -34,8 +34,9 @@
 ## 3. 本 PR 改动
 
 - 新增 `src/ninetoothed/ops/silu/`：`build.py`（仅配置路线，复用 ntops `silu` premake，ndim 2–4 × fp32/fp16/bf16 共 9 配置，block_size 1024）+ `silu.h`（slot-9 wrapper，契约与 `src/base/silu.h` 对齐：同 shape、同 dtype、rank 2–4）。
+- 新增 `src/ninetoothed/ops/silu_and_mul/`（融合版 SwiGLU）：`build.py` 自研 premake（`[..., 2H] → [..., H]`，fp32 内 `gate*sigmoid(gate)*up` 再 cast）+ `silu_and_mul.h`（wrapper 按 `fused_qk_rms_norm` 同款指针偏移切 gate/up 双视图）。
 - 默认零影响：纯新增文件，不改任何既有算子/接口/调用路径。
-- 配套：`docs/competition/silu_n0_parity.py`（N0 对拍脚本，numpy 自包含，评审可直接跑）、`HONOR_CODE.md` / `REFERENCE.md`（仓库根）。
+- 配套：`docs/competition/{silu_n0_parity.py,silu_and_mul_n0_parity.py}`（N0 对拍脚本，numpy 自包含）、`docs/competition/evidence/`（SSA 降级 + dispatcher 签名）、`HONOR_CODE.md` / `REFERENCE.md` / `NOTICE.md`（仓库根）。
 
 ## 4. 验证状态（诚实口径）
 
@@ -54,4 +55,5 @@
 
 ## 6. 计划
 
-P1（算力到位）：`silu_and_mul` 融合版九齿 kernel（尾维 2H 配对的 TOM 表达试错）→ profile 定稿热点排行 → M6 计时 → 更新本 PR 数据。
+P1（算力到位）：profile 定稿热点排行 → 真机数值对拍（silu / silu_and_mul）→ M6 计时 → 更新本 PR 数据。
+（融合版 `silu_and_mul` 九齿 kernel 已在本 PR 交付：9 配置 SSA 降级通过 + C++ dispatcher 签名核对 + N0 99/99。）

@@ -23,13 +23,13 @@
 
 | # | 材料 | 口径 |
 |---|---|---|
-| 1 | `docs/competition/silu_n0_parity.py`（本 PR 内，numpy 自包含） | N0 36/36；判据 `rel·\|ref\| + 32×最小正规数`（rel：fp32 1e-5 / fp16 5e-3 / bf16 1.5e-2，x∈[-10,10]，含非对齐尾块） |
+| 1 | `docs/competition/silu_n0_parity.py`（本 PR 内，numpy 自包含） | N0 81/81；判据 `rel·\|ref\| + 32×最小正规数`（rel：fp32 1e-5 / fp16 5e-3 / bf16 1.5e-2，x∈[-10,10]，含非对齐尾块） |
 | 2 | premake 桩烟测（fake ninetoothed 记录调用，真 ntops `silu.premake`） | 9 配置（ndim 2–4 × 3 dtype）接受通过；SSA/dispatcher 为 `NOTE(verify-on-gpu)` |
-| 3 | `docs/competition/silu_and_mul_n0_parity.py` + `docs/competition/evidence/`（融合版 `silu_and_mul`） | N0 36/36；真实 ninetoothed `driver.lower()` 9/9 配置降级；kernel 编译/执行仍 `NOTE(verify-on-gpu)` |
+| 3 | `docs/competition/silu_and_mul_n0_parity.py` + `docs/competition/evidence/`（融合版 `silu_and_mul`） | N0 99/99；真实 ninetoothed `driver.lower()` 9/9 配置降级；kernel 编译/执行仍 `NOTE(verify-on-gpu)` |
 | 4 | 第三方库：`numpy` ≥1.24（N0 脚本）；`triton`/`torch` 真机阶段（不入本 PR 代码路径） | BSD / 各自许可 |
 
 ## 4. 未验证项（诚实声明）
 
 - `silu` kernel **未经 GPU 编译/运行**：SSA 降级、C++ dispatcher 签名、数值对拍、计时均为 `NOTE(verify-on-gpu)` / "待实测"。
-- 融合版 `silu_and_mul` 九齿 kernel 为 P1 计划项（尾维 2H 双段配对需 TOM 试错），不在本 PR 范围。
+- 融合版 `silu_and_mul` 九齿 kernel 已在本 PR 交付（`src/ninetoothed/ops/silu_and_mul/`，9 配置 SSA 降级 + dispatcher 签名 + N0 99/99）。
 - 热点排行（SwiGLU > qk_norm > DeltaNet/MoE）为静态推断，未 profile；算力到位后重排定稿。

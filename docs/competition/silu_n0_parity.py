@@ -27,9 +27,16 @@ import numpy as np
 _REL = {"float32": 1e-5, "float16": 5e-3, "bfloat16": 1.5e-2}
 _ABS_FLOOR = {"float32": 4e-6, "float16": 2e-3, "bfloat16": 4e-3}
 _SHAPES = (
-    (1024, 1024), (1025, 1152), (4, 512, 1024), (2, 3, 4, 768),
+    (1024, 1024),
+    (1025, 1152),
+    (4, 512, 1024),
+    (2, 3, 4, 768),
     # P2 additions: tiny / odd / unaligned tail tiles
-    (1, 1), (3, 7), (17, 33), (1, 1024), (129, 1152),
+    (1, 1),
+    (3, 7),
+    (17, 33),
+    (1, 1024),
+    (129, 1152),
 )
 _XSET = ("uniform", "normal", "grid")
 _XRANGE = 10.0
@@ -84,6 +91,7 @@ def main():
                     ker = _storage("bfloat16", y_k)
                 else:
                     import warnings
+
                     x_k = np.asarray(x64).astype(getattr(np, dtype))
                     with warnings.catch_warnings():
                         # exp overflow past the dtype range is faithful
@@ -92,18 +100,29 @@ def main():
                         y_k = x_k / (1.0 + np.exp(-x_k))
                     ker = y_k
 
-                diff = np.abs(np.asarray(ref, dtype=np.float64) -
-                              np.asarray(ker, dtype=np.float64))
+                diff = np.abs(
+                    np.asarray(ref, dtype=np.float64)
+                    - np.asarray(ker, dtype=np.float64)
+                )
                 tol = _REL[dtype] * np.abs(np.asarray(ref, dtype=np.float64))
                 tol = tol + _ABS_FLOOR[dtype]
                 ok = bool(np.all(diff <= tol))
                 total += 1
                 passed += int(ok)
                 if not ok:
-                    failures.append((dtype, shape, xset, float(np.max(diff / scale))))
-    print(f"N0 silu parity: {passed}/{total} PASS "
-          f"(rel fp32 1e-5 / fp16 5e-3 / bf16 1.5e-2, "
-          f"abs floor 32x-min-normal; x range [-10, 10])")
+                    failures.append(
+                        (
+                            dtype,
+                            shape,
+                            xset,
+                            float(np.max(diff / np.maximum(tol, 1e-300))),
+                        )
+                    )
+    print(
+        f"N0 silu parity: {passed}/{total} PASS "
+        f"(rel fp32 1e-5 / fp16 5e-3 / bf16 1.5e-2, "
+        f"abs floor 32x-min-normal; x range [-10, 10])"
+    )
     for f in failures:
         print("FAIL", f, file=sys.stderr)
     return 0 if passed == total else 1

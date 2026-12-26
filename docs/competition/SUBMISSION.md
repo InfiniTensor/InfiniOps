@@ -11,7 +11,7 @@
 | 算子代码 | `src/ninetoothed/ops/silu_and_mul/`（`build.py` + `silu_and_mul.h`） | **融合版 SwiGLU**：`[..., 2H] → [..., H]`，gate/up 指针偏移双视图 |
 | 方案说明 | `docs/competition/track1-1-sub1-qwen3-next.md` | 模型可行性、热点排序（静态推断未 profile）、基线/计时协议 |
 | 正确性报告 | `docs/competition/accuracy_report.md` | CPU 可复现项 + 待 GPU 项（诚实口径） |
-| 对拍脚本 | `docs/competition/silu_n0_parity.py`、`silu_and_mul_n0_parity.py` | 各 **36/36**（numpy 自包含，可直接跑） |
+| 对拍脚本 | `docs/competition/silu_n0_parity.py`、`silu_and_mul_n0_parity.py` | **silu 81/81 / silu_and_mul 99/99**（含 18 项融合不变式；numpy 自包含，可直接跑） |
 | 验证证据 | `docs/competition/evidence/` | 真实 ninetoothed `driver.lower()` SSA 降级产物（9/9 配置） |
 | 合规声明 | 仓库根 `HONOR_CODE.md`、`REFERENCE.md`、`NOTICE.md` | 模板/引用/版本固定 |
 

@@ -27,9 +27,16 @@ import numpy as np
 _REL = {"float32": 1e-5, "float16": 5e-3, "bfloat16": 1.5e-2}
 _ABS_FLOOR = {"float32": 4e-6, "float16": 2e-3, "bfloat16": 4e-3}
 _SHAPES = (
-    (1024, 1024), (1025, 1152), (4, 512, 1024), (2, 3, 4, 768),
+    (1024, 1024),
+    (1025, 1152),
+    (4, 512, 1024),
+    (2, 3, 4, 768),
     # P2 additions: tiny / odd / unaligned tail tiles
-    (1, 1), (3, 7), (17, 33), (1, 1024), (129, 1152),
+    (1, 1),
+    (3, 7),
+    (17, 33),
+    (1, 1024),
+    (129, 1152),
 )
 _XSET = ("uniform", "normal", "grid")
 _XRANGE = 10.0
@@ -91,9 +98,11 @@ def main():
                     xk = _storage("bfloat16", x64)
                     gate = _storage("bfloat16", xk[..., :hidden].astype(np.float32))
                     up = _storage("bfloat16", xk[..., hidden:].astype(np.float32))
-                    y = gate.astype(np.float32) / (
-                        1.0 + np.exp(-gate.astype(np.float32))
-                    ) * up.astype(np.float32)
+                    y = (
+                        gate.astype(np.float32)
+                        / (1.0 + np.exp(-gate.astype(np.float32)))
+                        * up.astype(np.float32)
+                    )
                     ker = _storage("bfloat16", y)
                 else:
                     xk = np.asarray(x64).astype(getattr(np, dtype))
@@ -103,7 +112,8 @@ def main():
                     ker = np.asarray(y).astype(getattr(np, dtype))
 
                 diff = np.abs(
-                    np.asarray(ref, dtype=np.float64) - np.asarray(ker, dtype=np.float64)
+                    np.asarray(ref, dtype=np.float64)
+                    - np.asarray(ker, dtype=np.float64)
                 )
                 tol = _REL[dtype] * np.abs(np.asarray(ref, dtype=np.float64))
                 tol = tol + _ABS_FLOOR[dtype]
@@ -112,7 +122,12 @@ def main():
                 passed += int(ok)
                 if not ok:
                     failures.append(
-                        (dtype, out_shape, xset, float(np.max(diff / np.maximum(tol, 1e-300))))
+                        (
+                            dtype,
+                            out_shape,
+                            xset,
+                            float(np.max(diff / np.maximum(tol, 1e-300))),
+                        )
                     )
     # fused-vs-unfused invariant: the fused kernel (one fp32 pass) and the
     # unfused path (silu rounded to storage dtype, then multiplied) must agree
@@ -145,8 +160,13 @@ def main():
                 passed += int(ok)
                 if not ok:
                     failures.append(
-                        (dtype, out_shape, xset, "fused-vs-unfused",
-                         float(np.max(diff / np.maximum(tol, 1e-300))))
+                        (
+                            dtype,
+                            out_shape,
+                            xset,
+                            "fused-vs-unfused",
+                            float(np.max(diff / np.maximum(tol, 1e-300))),
+                        )
                     )
 
     print(
