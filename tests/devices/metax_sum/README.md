@@ -55,3 +55,13 @@ streams and five bindings. It switches between aligned and offset storage,
 checks exact and partial overlap rejection, compares all input bytes and
 output guards, and checks cancellation against a scalar 512-column fold.
 Pairs of distinct NaNs exercise second-operand priority at each tree level.
+
+## Packed transposed FP32 rows
+
+On the same pinned C500 stack, axis 2 of [1, 256, W] with strides
+[*, 1, 256] is accepted for W equal to 1152 or 4096. The singleton
+stride does not affect addressing. The test checks the dense 512-column
+tree bit for bit across stream and pointer changes, both axis signs and
+keepdim settings. It checks overlapping storage, sentinels, input bytes,
+NaN priority, cancellation and zero workspace. Neighboring long widths,
+row counts, padded pitch, FP16 and BF16 must remain unsupported.

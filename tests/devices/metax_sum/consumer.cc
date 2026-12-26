@@ -300,25 +300,28 @@ void test_columns(Context ctx, std::size_t width, bool keep, bool candidate) {
 
 // Exercise the same prepared plan across changing input and output alignment.
 // The scalar reference follows the pinned C500 tree, including FP32 rounding.
-void test_last_rebind(Context ctx) {
-  constexpr std::size_t rows = 331, width = 4096;
+void test_last_rebind(Context ctx, std::size_t width = 4096, bool transpose = false, bool keep = false) {
+  const std::size_t rows = transpose ? 256 : 331;
   constexpr auto dtype = DataType::kFloat32;
   constexpr auto guard = 0x42aa1234u;
   std::vector<float> host(rows * width + 8, -37.f), after(host.size());
   std::vector<std::uint32_t> expected(rows + 8, guard), actual(expected);
   auto input = allocate(host.size() * sizeof(float)), output = allocate(actual.size() * sizeof(float));
   auto x = [&](std::size_t offset) {
-    return Tensor(static_cast<float *>(input.get()) + offset, {1, rows, width}, dtype, ctx.device);
+    auto *ptr = static_cast<float *>(input.get()) + offset;
+    if (transpose) return Tensor(ptr, {1, rows, width}, dtype, ctx.device, {256, 1, 256});
+    return Tensor(ptr, {1, rows, width}, dtype, ctx.device);
   };
   auto y = [&](void *ptr, std::size_t offset) {
-    return Tensor(static_cast<float *>(ptr) + offset, {1, rows}, dtype, ctx.device);
+    return Tensor(static_cast<float *>(ptr) + offset,
+                  keep ? Tensor::Shape{1, rows, 1} : Tensor::Shape{1, rows}, dtype, ctx.device);
   };
-  auto plan = functional::prepare_sum(ctx, x(4), y(output.get(), 4), {std::vector<std::int64_t>{2}, false});
-  if (plan.workspace_size_in_bytes()) throw std::runtime_error("4096 Sum requested workspace");
+  auto plan = functional::prepare_sum(ctx, x(4), y(output.get(), 4), {std::vector<std::int64_t>{keep ? -1 : 2}, keep});
+  if (plan.workspace_size_in_bytes()) throw std::runtime_error("FP32 Sum requested workspace");
   for (auto offset : {4u, 5u}) {
     try {
       plan.run(ctx, {x(4), y(input.get(), offset)});
-      throw std::runtime_error("4096 Sum accepted overlapping storage");
+      throw std::runtime_error("FP32 Sum accepted overlapping storage");
     } catch (const std::invalid_argument &) {
     }
   }
@@ -338,8 +341,9 @@ void test_last_rebind(Context ctx) {
       if (row % 3 == 0) {
         // Competing NaNs at every fold distance, including the last chunk.
         const std::uint32_t first = 0x7fc01234u, second = 0xff810000u + row;
+        const auto distance = 1u << (row / 3 % 9);
         std::memcpy(p, &first, sizeof(first));
-        std::memcpy(p + 3584 + (1u << (row / 3 % 9)), &second, sizeof(second));
+        std::memcpy(p + ((width - 1 - distance) / 512) * 512 + distance, &second, sizeof(second));
         expected[dst + row] = second | 0x00400000u;
       } else {
         std::array<float, 512> partial{};
@@ -349,16 +353,22 @@ void test_last_rebind(Context ctx) {
         std::memcpy(&expected[dst + row], &partial[0], sizeof(float));
       }
     }
-    check(mcMemcpy(input.get(), host.data(), host.size() * sizeof(float), mcMemcpyHostToDevice));
+    auto packed = host;
+    if (transpose)
+      for (std::size_t j = 0; j < width; ++j)
+        for (std::size_t i = 0; i < rows; ++i)
+          packed[offset + j * rows + i] = host[offset + i * width + j];
+    check(mcMemcpy(input.get(), packed.data(), packed.size() * sizeof(float), mcMemcpyHostToDevice));
     check(mcMemcpy(output.get(), actual.data(), actual.size() * sizeof(float), mcMemcpyHostToDevice));
     plan.run(ctx, {x(offset), y(output.get(), dst)});
     check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
     check(mcMemcpy(actual.data(), output.get(), actual.size() * sizeof(float), mcMemcpyDeviceToHost));
     check(mcMemcpy(after.data(), input.get(), host.size() * sizeof(float), mcMemcpyDeviceToHost));
-    if (actual != expected || std::memcmp(after.data(), host.data(), host.size() * sizeof(float)))
-      throw std::runtime_error("4096 Sum rebind, rounding, NaN payload or guard");
+    if (actual != expected || std::memcmp(after.data(), packed.data(), host.size() * sizeof(float)))
+      throw std::runtime_error("FP32 Sum rebind, rounding, NaN payload or guard");
   }
-  std::cout << "PASS last-axis FP32 4096 rebind, overlap rejection and ordered folds\n";
+  std::cout << "PASS last-axis FP32 width=" << width << " transpose=" << transpose
+            << " keep=" << keep << " rebind, overlap rejection and ordered folds\n";
 }
 
 void test_last(Context ctx, std::size_t rows, std::size_t width, bool keep, bool candidate) {
@@ -428,6 +438,27 @@ void test_last(Context ctx, std::size_t rows, std::size_t width, bool keep, bool
             << " workspace=" << ctx.workspace_size_in_bytes << '\n';
 }
 
+void test_transpose_boundary(Context ctx) {
+  auto input = allocate(4097 * 258 * sizeof(float)), output = allocate(257 * sizeof(float));
+  auto probe = [&](std::size_t rows, std::size_t width, Tensor::Stride pitch, DataType dtype, bool accept) {
+    Tensor x(input.get(), {1, rows, width}, dtype, ctx.device, {pitch, 1, pitch});
+    Tensor y(output.get(), {1, rows}, dtype, ctx.device);
+    auto support = sdk::global_registry().can_prepare<contracts::Sum>(
+        ctx, {x, y}, {std::vector<std::int64_t>{-1}, false});
+    if (bool(support) != accept) throw std::runtime_error("transposed Sum boundary changed");
+  };
+  for (auto width : {255, 256, 257, 1151, 1152, 1153, 4095, 4096, 4097})
+    probe(256, width, 256, DataType::kFloat32, width <= 256 || width == 1152 || width == 4096);
+  for (auto width : {1152, 4096}) {
+    probe(256, width, 257, DataType::kFloat32, false);
+    probe(255, width, 255, DataType::kFloat32, false);
+    probe(257, width, 257, DataType::kFloat32, false);
+    probe(256, width, 256, DataType::kBFloat16, false);
+    probe(256, width, 256, DataType::kFloat16, false);
+  }
+  std::cout << "PASS transposed Sum width, pitch, row and dtype controls\n";
+}
+
 void test_boundaries(Context ctx) {
   auto input = allocate(514 * sizeof(float)), output = allocate(128 * sizeof(float));
   for (std::size_t width : {256, 257}) {
@@ -487,7 +518,12 @@ int main(int argc, char **argv) {
     test_last(ctx, 407, 2560, false, check_workspace);
     test_last(ctx, 3256, 256, true, check_workspace);
     test_last(ctx, 257, 4096, true, check_workspace);
-    if (check_workspace) test_last_rebind(ctx);
+    if (check_workspace) {
+      test_last_rebind(ctx);
+      for (auto width : {1152, 4096})
+        for (auto keep : {true, false}) test_last_rebind(ctx, width, true, keep);
+      test_transpose_boundary(ctx);
+    }
     if (check_workspace) test_streams(ctx);
     std::cout << "PASS\n";
   } catch (const std::exception &error) {
