@@ -49,7 +49,7 @@ void exercise(Context ctx, Stream &second, std::size_t tail) {
   Storage<Word> g(n), p(n);
   Storage<float> w(n), m(n), v(n);
   Storage<std::int64_t> step(count);
-  auto bind = [&](std::size_t offset, bool alias) {
+  auto bind = [&](std::size_t offset, int alias) {
     Adam::Args a;
     for (std::size_t j = 0; j < count; ++j) {
       const std::size_t len = j == 32 ? tail : 1028;
@@ -58,14 +58,14 @@ void exercise(Context ctx, Stream &second, std::size_t tail) {
       a.master.emplace_back(Tensor(w.at(i), {1, len}, D::kFloat32, ctx.device));
       a.m.emplace_back(Tensor(m.at(i), {len}, D::kFloat32, ctx.device));
       a.v.emplace_back(Tensor(v.at(i), {len}, D::kFloat32, ctx.device));
-      a.step.emplace_back(Tensor(step.at(alias && j == 32 ? 0 : j), {}, D::kInt64, ctx.device));
-      a.param.emplace_back(Tensor(p.at(i), {len}, D::kBFloat16, ctx.device));
+      a.step.emplace_back(Tensor(step.at(alias == 1 && j == 32 ? 0 : j), {}, D::kInt64, ctx.device));
+      a.param.emplace_back(Tensor(alias == 2 && !j ? g.at(i + 1) : p.at(i), {len}, D::kBFloat16, ctx.device));
     }
     return a;
   };
   const Adam::Attrs attrs{0.5, 0., 0., 1., 0.25};
   const Policy policy{std::string("aten.") + Adam::key};
-  auto plan = functional::prepare_multi_tensor_adamw_cast_args(ctx, bind(8, false), attrs, policy);
+  auto plan = functional::prepare_multi_tensor_adamw_cast_args(ctx, bind(8, 0), attrs, policy);
   require(plan.provider_id() == std::string("aten.") + Adam::key, "unexpected provider");
   for (unsigned offset : {8, 1}) {
     if (offset == 1) ctx.stream = second.handle;
@@ -84,8 +84,22 @@ void exercise(Context ctx, Stream &second, std::size_t tail) {
     v.upload();
     step.upload();
     p.upload();
-    require(!plan.run_if_supported(ctx, bind(offset, true), attrs), "shared counter accepted");
-    plan.run(ctx, bind(offset, false));
+    auto verify = [&] {
+      g.verify("gradient");
+      w.verify("master");
+      m.verify("first moment");
+      v.verify("second moment");
+      step.verify("independent steps");
+      p.verify("rounded parameter");
+    };
+    // A conflict in the final entry must reject the whole operation
+    // before even the first batch can update its counters or moments.
+    for (int alias : {1, 2}) {
+      require(!plan.run_if_supported(ctx, bind(offset, alias), attrs), "aliased rebind accepted");
+      checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+      verify();
+    }
+    plan.run(ctx, bind(offset, 0));
     checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
     for (std::size_t j = 0; j < count; ++j) ++step.expected[j];
     for (std::size_t i = offset; i < n + offset; ++i) {
@@ -98,12 +112,7 @@ void exercise(Context ctx, Stream &second, std::size_t tail) {
       w.expected[i] = decayed - grad * 0.25f;
       p.expected[i] = bf16(w.expected[i]);
     }
-    g.verify("gradient");
-    w.verify("master");
-    m.verify("first moment");
-    v.verify("second moment");
-    step.verify("independent steps");
-    p.verify("rounded parameter");
+    verify();
     std::cout << "PASS " << plan.provider_id() << " tail=" << tail << " offset=" << offset << std::endl;
   }
 }
