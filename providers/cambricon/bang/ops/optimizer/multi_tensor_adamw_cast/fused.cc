@@ -1,4 +1,4 @@
-#include "../../device.h"
+#include "../../real.h"
 
 struct AdamwBatch {
   static constexpr int capacity = 32;
@@ -10,6 +10,8 @@ struct AdamwBatch {
     int n;
   } shards[capacity];
   int count;
+  bang_fp64::Bits exact_lr, exact_decay, exact_beta1, exact_beta2, exact_eps;
+  bool wide;
   float lr, decay, beta1, beta2, eps;
   float a, b, second1, second2, log1, log2;
 };
@@ -77,10 +79,49 @@ __mlu_func__ void store(const Tile &x, const AdamwBatch::Shard &s, int i, int n)
   __memcpy_async(static_cast<BF *>(s.param) + i, x.buf, n * sizeof(BF), NRAM2GDRAM);
 }
 
+// The ordinary path rounds each state in FP32. For rare underflow or
+// overflow, use the existing BANG binary64 helpers before the in-place
+// stores. The original values in GDRAM are still live for this tile.
+__mlu_func__ void recover(const AdamwBatch &batch, const AdamwBatch::Shard &s,
+                          int i, float t, float bias1, float bias2, float rate,
+                          float divisor, float &w, float &m, float &v) {
+  using namespace bang_fp64;
+  const float grad = unpack_bf16(static_cast<const unsigned short *>(s.grad)[i]);
+  const auto g = widen(grad);
+  const auto old_w = widen(s.master[i]);
+  const auto lr = scalar(batch.exact_lr);
+  const auto decay = scalar(batch.exact_decay);
+  const auto b1 = scalar(batch.exact_beta1), b2 = scalar(batch.exact_beta2);
+  const auto a = sum(one(), negate(b1)), b = sum(one(), negate(b2));
+  const auto c1 = t == 1.f ? a : widen(bias1);
+  const auto c2 = t == 1.f ? b : widen(bias2);
+  const auto first = sum(product(b1, widen(s.m[i])), product(a, g));
+  if (batch.wide || (v < 0x1p-126f && (grad != 0.f || (s.v[i] != 0.f && batch.beta2 != 0.f)))) {
+    const auto second = sum(product(b2, widen(s.v[i])), product(product(b, g), g));
+    const auto denom = sum(root(divide(second, c2)), scalar(batch.exact_eps));
+    const auto delta = divide(divide(product(lr, first), c1), denom);
+    w = narrow(sum(product(decay, old_w), negate(delta)));
+    m = narrow(first);
+    v = narrow(second);
+  } else if (fabsf(m) < 0x1p-126f && (grad != 0.f || (s.m[i] != 0.f && batch.beta1 != 0.f))) {
+    const auto delta = divide(divide(product(lr, first), widen(bias1)), widen(divisor));
+    const auto factor = fabsf(w) < INFINITY ? widen(batch.decay) : decay;
+    w = narrow(sum(product(factor, old_w), negate(delta)));
+  } else if (!(fabsf(w) < INFINITY)) {
+    const auto delta = divide(divide(product(lr, widen(m)), widen(bias1)), widen(divisor));
+    w = narrow(sum(product(decay, old_w), negate(delta)));
+  } else if (fabsf(rate * m) < 0x1p-126f && m != 0.f && batch.lr != 0.f) {
+    const auto delta = divide(product(widen(rate), widen(m)), widen(divisor));
+    w = narrow(product(widen(batch.decay), old_w)) - narrow(delta);
+  }
+}
+
 template<bool single_owner>
 __mlu_global__ void update(AdamwBatch batch) {
   if (__is_mpu()) return;
   __nram__ float g[tile], tmp[tile], aux[tile];
+  __nram__ unsigned first[tile], second[tile];
+  __nram__ float any[64];
   __nram__ Tile slots[single_owner ? 1 : 3];
   for (int j = single_owner ? taskId : 0; j < batch.count; j += single_owner ? taskDim : 1) {
     const auto &s = batch.shards[j];
@@ -93,9 +134,10 @@ __mlu_global__ void update(AdamwBatch batch) {
     load(slots[0], s, offset, n);
     if constexpr (single_owner) increment(s.step);
     const float t = time_value(s.step);
-    const float rate = __cn_scalar_div_f32_rn(batch.lr,
-        correction(t, batch.a, batch.second1, batch.log1));
-    const float scale = __cn_scalar_sqrt_f32(correction(t, batch.b, batch.second2, batch.log2));
+    const float bias1 = correction(t, batch.a, batch.second1, batch.log1);
+    const float bias2 = correction(t, batch.b, batch.second2, batch.log2);
+    const float rate = __cn_scalar_div_f32_rn(batch.lr, bias1);
+    const float scale = __cn_scalar_sqrt_f32(bias2);
     __sync();
     int slot = 0;
     for (;;) {
@@ -111,6 +153,14 @@ __mlu_global__ void update(AdamwBatch batch) {
       auto *buf = slots[slot].buf;
       const int padded = (n + 63) & ~63;
       __bang_bfloat162float(g, buf, padded);
+      // Keep ordinary all-zero lanes off the slow path, including padding.
+      auto *grad = reinterpret_cast<unsigned *>(g);
+      __bang_bor(first, grad, reinterpret_cast<unsigned *>(m), padded);
+      __bang_bor(second, grad, reinterpret_cast<unsigned *>(v), padded);
+      __bang_band_scalar(first, first, 0x7fffffffu, padded);
+      __bang_band_scalar(second, second, 0x7fffffffu, padded);
+      __bang_gt_scalar(first, first, 0u, padded);
+      __bang_gt_scalar(second, second, 0u, padded);
       __bang_mul_scalar(w, w, batch.decay, padded);
       __bang_mul_scalar(m, m, batch.beta1, padded);
       __bang_mul_scalar(tmp, g, batch.a, padded);
@@ -135,8 +185,26 @@ __mlu_global__ void update(AdamwBatch batch) {
       __cn_vector_div_scalar_f32_rn(padded, tmp, tmp, scale);
       __bang_add_scalar(tmp, tmp, batch.eps, padded);
       __bang_mul_scalar(g, m, rate, padded);
+      __bang_band_scalar(large, reinterpret_cast<unsigned *>(v), 0x7fffffffu, padded);
+      __bang_lt_scalar(large, large, 0x00800000u, padded);
+      __bang_band(second, second, large, padded);
+      auto *small = rate > 1.f || rate == 0.f ? reinterpret_cast<unsigned *>(m) : grad;
+      __bang_band_scalar(large, small, 0x7fffffffu, padded);
+      __bang_lt_scalar(large, large, 0x00800000u, padded);
+      __bang_band(first, first, large, padded);
+      __bang_bor(first, first, second, padded);
       __cn_vector_div_f32_rn(padded, g, g, tmp);
       __bang_sub(w, w, g, padded);
+      __bang_band_scalar(large, reinterpret_cast<unsigned *>(w), 0x7fffffffu, padded);
+      __bang_ge_scalar(large, large, 0x7f800000u, padded);
+      __bang_bor(first, first, large, padded);
+      __bang_mul_scalar(first, first, 0x3f800000u, padded);
+      __bang_argmax(any, reinterpret_cast<float *>(first), padded);
+      if (batch.wide || any[0] != 0.f) {
+        for (int k = 0; k < n; ++k)
+          if (batch.wide || first[k])
+            recover(batch, s, offset + k, t, bias1, bias2, rate, tmp[k], w[k], m[k], v[k]);
+      }
       __bang_float2bfloat16_rn(buf, w, padded);
       // Match pack_bf16 even when CNCC preserves a NaN payload.
       using Word = unsigned short;
@@ -180,15 +248,11 @@ void launch_bang_adamw_cast(AdamwBatch batch, cnrtQueue_t queue) {
 namespace {
 struct FusedAdamw final : sdk::Implementation<contracts::MultiTensorAdamwCast> {
   bool capture_safe() const override { return false; }
-  static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
+  static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     unsigned long long id;
     if (ctx.device.type() != Device::Type::kCambricon || !active_queue(ctx) ||
         cnrtQueueGetId(static_cast<cnrtQueue_t>(ctx.stream), &id) != cnrtSuccess)
       return Support::No("AdamW requires a live queue on the active MLU");
-    for (double x : {v.lr, v.beta1, v.beta2, v.eps})
-      if (x && x < 0x1p-126) return Support::No("subnormal AdamW coefficients");
-    if (!std::isfinite(float(v.lr / (1. - v.beta1))))
-      return Support::No("AdamW rate exceeds FP32");
     for (const auto &t : a.grad)
       if (t.numel() > INT32_MAX / 2) return Support::No("AdamW shard exceeds index range");
     return Support::Yes();
@@ -196,6 +260,14 @@ struct FusedAdamw final : sdk::Implementation<contracts::MultiTensorAdamwCast> {
 
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     AdamwBatch batch{};
+    batch.exact_lr = bits_of(v.lr);
+    batch.exact_decay = bits_of(1. - v.lr * v.wd);
+    batch.exact_beta1 = bits_of(v.beta1);
+    batch.exact_beta2 = bits_of(v.beta2);
+    batch.exact_eps = bits_of(v.eps);
+    batch.wide = !std::isfinite(float(v.lr / (1. - v.beta1)));
+    for (double x : {v.lr, v.beta1, v.beta2, v.eps})
+      batch.wide |= x && x < 0x1p-126;
     batch.lr = float(v.lr);
     batch.decay = float(1. - v.lr * v.wd);
     batch.beta1 = float(v.beta1);

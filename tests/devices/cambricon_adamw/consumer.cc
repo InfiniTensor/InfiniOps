@@ -73,22 +73,48 @@ void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_
   std::cout << plan.provider_id() << " independent steps, aliases, stream, rebind, tail=" << tail << std::endl;
 }
 
-// An overflowing rate would give infinity before a finite cancellation.
-// Reject this case before modifying any state.
-void cancellation(const sdk::Registry &reg, Context ctx, const Policy &policy, size_t n) {
+void extreme(const sdk::Registry &reg, Context ctx, const Policy &policy, size_t n,
+             const Adam::Attrs &attrs, float w, float m, float v, float g) {
   State s({n});
   s.t.host[0] = 0;
   for (size_t i = 0; i < n; ++i) {
-    s.g.host[i] = 0;
-    s.w.host[i] = 0x1.8p127f;
-    s.m.host[i] = 0x1.8p-126f;
-    s.v.host[i] = 0;
+    s.g.host[i] = bf16(g);
+    s.w.host[i] = w;
+    s.m.host[i] = m;
+    s.v.host[i] = v;
   }
   s.upload();
-  const auto a = s.bind(ctx, 0);
-  require(!reg.can_prepare<Adam>(ctx, a, {0x1.8p127, .5, .5, 0x1p-126, 0.}, policy),
-          "overflowing update rate");
+  const auto args = s.bind(ctx, 0);
+  reg.prepare<Adam>(ctx, args, attrs, policy).call(ctx, args);
+  check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+  s.t.host[0] = 1;
+  const double a = 1. - attrs.beta1, b = 1. - attrs.beta2;
+  const double first = attrs.beta1 * m + a * g;
+  const double second = attrs.beta2 * v + b * g * g;
+  const double next = w - attrs.lr * first / a / (std::sqrt(second / b) + attrs.eps);
+  for (size_t i = 0; i < n; ++i) {
+    s.w.host[i] = float(next);
+    s.m.host[i] = float(first);
+    s.v.host[i] = float(second);
+    s.p.host[i] = bf16(float(next));
+  }
   s.verify();
+}
+
+void extremes(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  for (size_t n : {1, 257, 1025, 4096, 4097, 32769})
+    extreme(reg, ctx, policy, n, {0x1.8p127, .5, .5, 0x1p-126, 0.},
+            0x1.8p127f, 0x1.8p-126f, 0, 0);
+  constexpr size_t n = 32769;
+  extreme(reg, ctx, policy, n, {1, .5, .9375, 1, 0}, 0, 0, 0, 0x1p65f);
+  extreme(reg, ctx, policy, n, {0x1p127, .5, .9375, 1, 0}, 1, 0, 0, 0);
+  extreme(reg, ctx, policy, n, {0x1p-50, .5, .5, 0x1p-148, 0}, 0, 0x1p-100f, 0, 0);
+  extreme(reg, ctx, policy, n, {1, 0x1p-150, .5, 0x1p-23, 0}, 0, 0x1p127f, 0, 0);
+  extreme(reg, ctx, policy, n, {1, .5, 0x1p-150, 0x1p-20, 0}, 0, 1, 0x1p126f, 0);
+  extreme(reg, ctx, policy, n, {1, 0, 1 - 0x1p-24, 0x1p-63, 0}, 0, 0, 0, 0x1p-63f);
+  extreme(reg, ctx, policy, n, {1, 0, .999, 0x1p-63, 0}, 0, 0, 0, 0x1p-71f);
+  extreme(reg, ctx, policy, n, {1, 0, .999, 0x1p-62, 0}, 0, 0, 0, 0x1p-71f);
+  extreme(reg, ctx, policy, n, {0x1p24, 0x1p-60, .5, 0x1p-126, 0}, 0, 0x1p-90f, 0, 0);
 }
 
 void specials(const sdk::Registry &reg, Context ctx, const Policy &policy) {
@@ -227,8 +253,8 @@ int main() try {
   bias(reg, ctx, policy);
   specials(reg, ctx, policy);
   ordinary(reg, ctx, policy);
-  for (size_t n : {1, 257, 1025, 4096, 4097, 32769}) cancellation(reg, ctx, policy, n);
-  std::cout << "PASS Cambricon AdamW bias, NaN, infinity, ties, rate guard" << std::endl;
+  extremes(reg, ctx, policy);
+  std::cout << "PASS Cambricon AdamW bias, NaN, infinity, ties, 15 extreme updates" << std::endl;
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
