@@ -41,6 +41,34 @@ struct Derivative {
   }
 };
 
+// One aligned group per CUB item. Fall back to the scalar traversal for
+// tails and for sliced views whose rebound address is not pack-aligned.
+constexpr int lanes = 4;
+struct alignas(lanes * sizeof(__nv_bfloat16)) Pack {
+  __nv_bfloat16 values[lanes];
+};
+
+template <bool Tanh>
+struct PackedDerivative {
+  __device__ Pack operator()(Pack g, Pack x) const {
+    Pack out;
+#pragma unroll
+    for (int i = 0; i < lanes; ++i)
+      out.values[i] = Derivative<__nv_bfloat16, Tanh>{}(g.values[i], x.values[i]);
+    return out;
+  }
+};
+
+template <bool Tanh>
+void packed(const Op::Args &a, cudaStream_t stream) {
+  const auto inputs = ::cuda::std::make_tuple(static_cast<const Pack *>(a.grad_output.data()),
+                                              static_cast<const Pack *>(a.input.data()));
+  auto *dst = static_cast<Pack *>(const_cast<void *>(a.grad_input.data()));
+  const auto rc = cub::DeviceTransform::Transform(
+      inputs, dst, static_cast<int>(a.input.numel() / lanes), PackedDerivative<Tanh>{}, stream);
+  if (rc != cudaSuccess) throw std::runtime_error(cudaGetErrorString(rc));
+}
+
 template <typename T, bool Tanh>
 void transform(const Op::Args &a, cudaStream_t stream) {
   const auto inputs = ::cuda::std::make_tuple(static_cast<const T *>(a.grad_output.data()),
@@ -69,7 +97,16 @@ struct Plan final : sdk::Implementation<Op> {
       else transform<T, false>(a, stream);
     };
     switch (a.input.dtype()) {
-    case DataType::kBFloat16: return run(__nv_bfloat16{});
+    case DataType::kBFloat16: {
+      const auto aligned = [](const Tensor &t) {
+        return reinterpret_cast<std::uintptr_t>(t.data()) % alignof(Pack) == 0;
+      };
+      if (a.input.numel() % lanes || !aligned(a.input) || !aligned(a.grad_output) ||
+          !aligned(a.grad_input))
+        return run(__nv_bfloat16{});
+      if (attrs.tanh_approximation) return packed<true>(a, stream);
+      return packed<false>(a, stream);
+    }
     case DataType::kFloat16: return run(__half{});
     case DataType::kFloat32: return run(float{});
     default: throw std::invalid_argument("unsupported GeluBackward dtype");

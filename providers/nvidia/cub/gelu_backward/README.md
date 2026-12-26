@@ -14,7 +14,11 @@ from CUDA Toolkit 12.9.86. CMake pins the installed version, public entry
 point, dispatch and tuning headers. No third-party headers are vendored.
 The scalar functor follows the FP32 expression order and finite saturation
 branch of [the existing dev CUDA provider](../../../common/cuda_style/gelu/backward.cuh).
-The tanh/erf choice is specialized before submission. No intermediate tensor,
+The tanh/erf choice is specialized before submission. For BF16, each CUB
+item covers four elements when all three addresses are 8-byte aligned
+and the element count is divisible by four. Each execution checks the
+rebound addresses. Other cases use scalar CUB items for the entire tensor.
+Both paths use the same derivative and one transform. No intermediate tensor,
 host readback, Torch dependency or PrivateUse1 dispatch is involved.
 
 ATen CUDA 2.11.0+cu130 (70d99e998b4955e0049d13a98d77ae1b14db1f45)
@@ -25,7 +29,9 @@ requires [0, 1]. The mode name alone cannot establish interchangeability.
 Contiguous FP32, FP16 or BF16, equal shapes, up to INT32_MAX elements.
 The two reads may coincide. The contract requires disjoint output. Recheck
 the active device and stream context on each invocation. The caller owns
-storage and orders successive stream bindings. No graph guarantee.
+storage and orders successive stream bindings. The device test checks a
+warmed single-kernel capture and replay on A100. The provider makes no
+general graph guarantee.
 
 ## Reproduction
 
