@@ -210,6 +210,59 @@ void shard_columns(const sdk::Registry &registry, const Context &first, const Co
   }
 }
 
+// Narrow into an eight-way cat.out slice. Check the full storage, including
+// the gap after the last partial block and the columns of neighboring shards.
+void narrow_shards(const sdk::Registry &registry, const Context &first, const Context &second) {
+  constexpr U16 guard = 0xa55a;
+  constexpr U32 special[] = {0, 0x80000000, 1, 0x10000, 0x3f808000, 0x3f818000,
+                             0xbf808000, 0xbf818000, 0x7f7fffff, 0x7f800000, 0xff800000};
+  for (std::size_t cols : {32767, 32768, 32769, 32772, 524292}) {
+    for (std::size_t gap : {12, 13}) {
+      const auto pitch = cols + gap;
+      auto args = [&](U32 *src, U16 *dst) {
+        return Cast::Args{Tensor(src, {8, cols}, fp, first.device),
+                          Tensor(dst, {8, cols}, bf, first.device, {static_cast<Tensor::Stride>(pitch), 1})};
+      };
+      auto plan = registry.prepare<Cast>(first, args(nullptr, nullptr), {});
+      require(plan.provider_id() == "metax_maca.metax.conversion.cast.strided" &&
+                  !plan.workspace_size_in_bytes() && !plan.capture_safe(), "unexpected narrowing plan");
+      for (unsigned bind : {0, 1, 2, 3, 0}) {
+        const auto &ctx = (bind & 1) ? second : first;
+        const auto sx = bind & 1, sy = 4 + (bind >> 1);
+        std::vector<U32> values(8 * cols + 2);
+        for (std::size_t i = 0; i < values.size(); ++i) {
+          const U32 bits = U32(i * 2654435761u + bind);
+          values[i] = (bits & 0x7fffffff) > 0x7f800000 ? 0x7fc12345 : bits;
+          if (i % 1024 < sizeof(special) / sizeof(*special))
+            values[i] = special[i % 1024];
+        }
+        Array<U32> src(values);
+        std::vector<U16> expected(8 * pitch + 4, guard);
+        Array<U16> dst(expected);
+        auto a = args(src.data() + sx, dst.data() + sy);
+        require(!plan.run_if_supported(ctx, {a.input, args(nullptr, reinterpret_cast<U16 *>(src.data()) + 4).out}, {}),
+                "overlapping shard accepted");
+        plan.run(ctx, a);
+        check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+        src.verify(values);
+        std::vector<U16> actual(expected.size());
+        check(mcMemcpy(actual.data(), dst.data(), actual.size() * sizeof(U16), mcMemcpyDeviceToHost));
+        for (std::size_t i = 0; i < 8 * cols; ++i) {
+          const U32 bits = values[i + sx];
+          const auto offset = sy + i / cols * pitch + i % cols;
+          if ((bits & 0x7fffffff) > 0x7f800000) {
+            require((actual[offset] & 0x7fff) > 0x7f80, "shard NaN lost");
+            expected[offset] = actual[offset];
+          } else {
+            expected[offset] = U16((bits + 0x7fff + ((bits >> 16) & 1)) >> 16);
+          }
+        }
+        require(actual == expected, "narrow shard data or padding mismatch");
+      }
+    }
+  }
+}
+
 // A single batch may contain either head-major or token-major rows. Check
 // padding, tail packets and the same plan rebound to misaligned addresses.
 template<class X, class Y>
@@ -304,6 +357,7 @@ void verify_all(const sdk::Registry &registry) {
   head_views(registry, first, second);
   layouts(registry, first);
   shard_columns(registry, first, second);
+  narrow_shards(registry, first, second);
 }
 } // namespace
 
