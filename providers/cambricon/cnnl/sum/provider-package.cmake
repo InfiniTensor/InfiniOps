@@ -55,3 +55,10 @@ if(INFINIOPS_CAMBRICON_STRIDED_REDUCE)
   target_compile_definitions(infiniops_package_cambricon_cnnl_sum PRIVATE
     INFINIOPS_CAMBRICON_STRIDED_REDUCE=1)
 endif()
+
+# Require the qualified CNNL to define the entry points at final ELF link.
+if(INFINIOPS_CAMBRICON_STRIDED_REDUCE)
+  set_property(TARGET infiniops_package_cambricon_cnnl_sum APPEND PROPERTY
+    INFINIOPS_LOCKED_LINK_INPUTS
+      "cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b  cnnlReduce_v2  ${_sum_cnnl}")
+endif()
