@@ -20,9 +20,9 @@
 |---|---|---|
 | 语法检查 | `python3 -m py_compile src/ninetoothed/ops/silu{, _and_mul}/build.py` | ✅ 通过 |
 | `silu` premake 配置接受性（桩） | 桩 ninetoothed 记录调用 + 真 ntops `silu.premake` | ✅ 9/9 配置（ndim 2–4 × fp32/fp16/bf16） |
-| `silu` N0 对拍 | `python3 docs/competition/silu_n0_parity.py` | ✅ **36/36** |
+| `silu` N0 对拍 | `python3 docs/competition/silu_n0_parity.py` | ✅ **81/81**（P2 扩：新增 (1,1)/(3,7)/(17,33)/(1,1024)/(129,1152) 极小/奇数/非对齐形状） |
 | `silu_and_mul` SSA 降级（真实 ninetoothed compiler） | `ninetoothed.compiler.driver.lower(..., backend="triton", caller="cuda")` on CPU | ✅ **9/9 配置**降级成功 |
-| `silu_and_mul` N0 对拍 | `python3 docs/competition/silu_and_mul_n0_parity.py` | ✅ **36/36** |
+| `silu_and_mul` N0 对拍 | `python3 docs/competition/silu_and_mul_n0_parity.py` | ✅ **99/99**（含 18 项融合-非融合不变式；P2 同扩极小/奇数/非对齐形状） |
 | 降级产物留档 | `docs/competition/evidence/silu_and_mul_2d_bf16.triton.py` | 含 gate/up 独立 `tl.load` + 尾块 mask |
 
 **N0 判据**（两个脚本一致）：`|ker − ref| ≤ rel·|ref| + abs_floor`，其中

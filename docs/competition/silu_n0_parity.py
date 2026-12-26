@@ -26,7 +26,11 @@ import numpy as np
 #  elementwise form; near-zero outputs make a pure relative metric
 _REL = {"float32": 1e-5, "float16": 5e-3, "bfloat16": 1.5e-2}
 _ABS_FLOOR = {"float32": 4e-6, "float16": 2e-3, "bfloat16": 4e-3}
-_SHAPES = ((1024, 1024), (1025, 1152), (4, 512, 1024), (2, 3, 4, 768))
+_SHAPES = (
+    (1024, 1024), (1025, 1152), (4, 512, 1024), (2, 3, 4, 768),
+    # P2 additions: tiny / odd / unaligned tail tiles
+    (1, 1), (3, 7), (17, 33), (1, 1024), (129, 1152),
+)
 _XSET = ("uniform", "normal", "grid")
 _XRANGE = 10.0
 
