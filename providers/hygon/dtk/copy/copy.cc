@@ -10,6 +10,7 @@
 extern "C" int hipStreamGetDevice(void *, int *);
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <type_traits>
 #include <stdexcept>
@@ -42,6 +43,21 @@ class LayoutPlan final : public sdk::Implementation<Contract> {
   template <class Word>
   void submit(cudaStream_t stream, const Contract::Args &args) const {
     if constexpr (std::is_same_v<Layout, movement::CopyRows>) {
+      // Wide column slices can reuse the row kernel in units of 16 bytes.
+      // Check both addresses here: the plan may be rebound at any offset.
+      const auto type = args.input.dtype();
+      constexpr auto pack = sizeof(uint4) / sizeof(Word);
+      if ((type == DataType::kBFloat16 || type == DataType::kFloat32) &&
+          layout_.width >= 65536 && layout_.src_pitch >= layout_.width &&
+          layout_.width % pack == 0 && layout_.src_pitch % pack == 0 &&
+          layout_.dst_pitch % pack == 0 &&
+          reinterpret_cast<std::uintptr_t>(args.input.data()) % 16 == 0 &&
+          reinterpret_cast<std::uintptr_t>(args.out.data()) % 16 == 0) {
+        const movement::CopyRows packed{layout_.rows, layout_.width / pack,
+                                        layout_.src_pitch / pack, layout_.dst_pitch / pack};
+        cuda_style::launch_copy_rows<uint4>(packed, dim3(256), stream, args.input, args.out);
+        return;
+      }
       const unsigned x = std::min<std::size_t>(256, layout_.width);
       cuda_style::launch_copy_rows<Word>(layout_, dim3(x, 256 / x), stream, args.input, args.out);
     } else {
