@@ -30,3 +30,13 @@ if(INFINIOPS_CAMBRICON_CNNL_GELU_AUTO)
   target_compile_definitions(infiniops_package_cambricon_cnnl_gelu PRIVATE
     INFINIOPS_CAMBRICON_CNNL_GELU_AUTO=1)
 endif()
+
+option(INFINIOPS_CAMBRICON_CNNL_GELU_SWITCH
+  "Allow explicit INFINIOPS_CAMBRICON_ORDERED_GELU=cnnl at registry creation" OFF)
+if(INFINIOPS_CAMBRICON_CNNL_GELU_SWITCH)
+  if(INFINIOPS_CAMBRICON_CNNL_GELU_AUTO OR NOT INFINIOPS_CAMBRICON_ORDERED_GELU_SWITCH)
+    message(FATAL_ERROR "Explicit CNNL GELU requires the ordered selector and CNNL auto disabled")
+  endif()
+  target_compile_definitions(infiniops_package_cambricon_cnnl_gelu PRIVATE
+    INFINIOPS_CAMBRICON_CNNL_GELU_SWITCH=1)
+endif()
