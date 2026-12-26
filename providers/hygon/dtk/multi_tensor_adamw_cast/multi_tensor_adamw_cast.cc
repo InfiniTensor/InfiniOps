@@ -27,8 +27,8 @@ struct Shard {
   bool packed;
 };
 
+template<unsigned capacity>
 struct Batch {
-  static constexpr unsigned capacity = 32;
   Shard shards[capacity];
   unsigned offsets[capacity + 1];
 };
@@ -37,7 +37,9 @@ struct Coefficients {
   double lr, beta1, beta2;
   float decay, alpha, weight, eps;
 };
-static_assert(sizeof(Batch) + sizeof(Coefficients) < 4000);
+// Both launch signatures fit the DTK parameter segment, including the
+// count and any alignment before the coefficients. One lane per counter.
+static_assert(sizeof(Batch<64>) + sizeof(Coefficients) + 8 <= 4096);
 
 // Use the same DTK conversions as the native Cast provider. In
 // particular its canonical BF16 NaN is 0x7fff, including for negative NaNs.
@@ -85,12 +87,13 @@ __device__ void update(Bits grad, float &w, float &m, float &v, Bits &param,
 
 // A short shard has one owning block. Long shards share a counter across
 // tiles, so advance it exactly once in a preceding launch on the same stream.
-__global__ void advance_steps(Batch batch, unsigned count) {
+template<unsigned capacity>
+__global__ void advance_steps(Batch<capacity> batch, unsigned count) {
   if (threadIdx.x < count) ++*batch.shards[threadIdx.x].step;
 }
 
-template<bool Short>
-__global__ void update_tiles(Batch batch, unsigned count, Coefficients c) {
+template<bool Short, unsigned capacity>
+__global__ void update_tiles(Batch<capacity> batch, unsigned count, Coefficients c) {
   unsigned slot = blockIdx.x;
   if constexpr (!Short) {
     slot = 0;
@@ -162,29 +165,49 @@ struct AdamW final : sdk::Implementation<Adam> {
                          float(1. - v.beta1), float(1. - v.beta2), float(v.eps)};
     checked(cudaPeekAtLastError());
     for (std::size_t j = 0; j < a.grad.size();) {
-      Batch b{};
-      unsigned count = 0;
-      // Re-evaluate packing per live shard, including after a plan rebind.
-      for (; count < Batch::capacity && j < a.grad.size(); ++count, ++j) {
-        auto &s = b.shards[count];
-        s = {static_cast<const Bits *>(a.grad[j].data()), out<float>(a.master[j]),
-             out<float>(a.m[j]), out<float>(a.v[j]), out<std::int64_t>(a.step[j]),
-             out<Bits>(a.param[j]), unsigned(a.grad[j].numel()), false};
-        auto addr = [](const void *p) { return reinterpret_cast<std::uintptr_t>(p); };
-        s.packed = !((addr(s.grad) | addr(s.param)) & 7) &&
-                   !((addr(s.master) | addr(s.m) | addr(s.v)) & 15);
-        b.offsets[count + 1] = b.offsets[count] + (s.n + tile - 1) / tile;
+#ifdef INFINIOPS_HYGON_ADAMW_WIDE_BATCH
+      // Keep the smaller kernel argument for short lists and remainders.
+      if (a.grad.size() - j > 32) {
+        j = launch<64>(a, j, c, stream);
+        continue;
       }
-      const auto blocks = b.offsets[count];
-      if (blocks == count) {
-        update_tiles<true><<<count, threads, 0, stream>>>(b, count, c);
-      } else {
-        advance_steps<<<1, 64, 0, stream>>>(b, count);
-        checked(cudaPeekAtLastError());
-        update_tiles<false><<<blocks, threads, 0, stream>>>(b, count, c);
-      }
-      checked(cudaPeekAtLastError());
+#endif
+      j = launch<32>(a, j, c, stream);
     }
+  }
+
+private:
+  template<unsigned capacity>
+  static std::size_t launch(const Args &a, std::size_t j, const Coefficients &c, cudaStream_t stream) {
+    static_assert(capacity <= 64);
+    Batch<capacity> b{};
+    unsigned count = 0;
+    // Re-evaluate packing per live shard, including after a plan rebind.
+    for (; count < capacity && j < a.grad.size(); ++count, ++j) {
+      const auto n = unsigned(a.grad[j].numel());
+      const unsigned tiles = (n + tile - 1) / tile;
+      // DTK represents the grid size in work-items as uint32_t.
+      // A single INT_MAX-element shard always fits an empty batch.
+      if (b.offsets[count] > UINT_MAX / threads - tiles) break;
+      auto &s = b.shards[count];
+      s = {static_cast<const Bits *>(a.grad[j].data()), out<float>(a.master[j]),
+           out<float>(a.m[j]), out<float>(a.v[j]), out<std::int64_t>(a.step[j]),
+           out<Bits>(a.param[j]), n, false};
+      auto addr = [](const void *p) { return reinterpret_cast<std::uintptr_t>(p); };
+      s.packed = !((addr(s.grad) | addr(s.param)) & 7) &&
+                 !((addr(s.master) | addr(s.m) | addr(s.v)) & 15);
+      b.offsets[count + 1] = b.offsets[count] + tiles;
+    }
+    const auto blocks = b.offsets[count];
+    if (blocks == count) {
+      update_tiles<true><<<count, threads, 0, stream>>>(b, count, c);
+    } else {
+      advance_steps<<<1, 64, 0, stream>>>(b, count);
+      checked(cudaPeekAtLastError());
+      update_tiles<false><<<blocks, threads, 0, stream>>>(b, count, c);
+    }
+    checked(cudaPeekAtLastError());
+    return j;
   }
 };
 

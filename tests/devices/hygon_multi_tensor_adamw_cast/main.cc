@@ -6,8 +6,9 @@
 namespace {
 using namespace adam_test;
 
-void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_t tail) {
-  std::vector<size_t> lengths(33, 1028);
+void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_t tail,
+              size_t shards = 33, size_t common = 1028) {
+  std::vector<size_t> lengths(shards, common);
   lengths.back() = tail;
   State old(lengths);
   old.upload();
@@ -21,7 +22,7 @@ void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_
     State live(lengths);
     if (off == 1) ctx.stream = second.handle;
     for (size_t j = 0; j < lengths.size(); ++j)
-      live.t.host[j] = j == 32 ? std::numeric_limits<std::int64_t>::max() - 1 : j;
+      live.t.host[j] = j + 1 == lengths.size() ? std::numeric_limits<std::int64_t>::max() - 1 : j;
     for (size_t i = off; i < off + live.n; ++i) {
       live.g.host[i] = bf16(i % 3 == 0 ? 0.f : i % 3 == 1 ? 1.f : -1.f);
       live.w.host[i] = float(int(i % 97) - 48) * 0.03125f + 0x1.000002p-2f;
@@ -52,7 +53,7 @@ void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_
     require(!reg.can_prepare<Adam>(ctx, zero_size, attrs, policy), "empty entry");
     auto vector_step = a;
     vector_step.step.pop_back();
-    vector_step.step.push_back(Tensor(live.t.at(32), {1}, DataType::kInt64, ctx.device));
+    vector_step.step.push_back(Tensor(live.t.at(shards - 1), {1}, DataType::kInt64, ctx.device));
     require(!reg.can_prepare<Adam>(ctx, vector_step, attrs, policy), "nonscalar step");
     auto changed = attrs;
     changed.wd = 0;
@@ -76,7 +77,8 @@ void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_
     live.verify();
     old.verify();
   }
-  std::cout << plan.provider_id() << " independent steps, aliases, stream, rebind, tail=" << tail << std::endl;
+  std::cout << plan.provider_id() << " independent steps, aliases, stream, rebind, tail=" << tail
+            << " shards=" << shards << " common=" << common << std::endl;
 }
 
 void signed_zero(const sdk::Registry &reg, Context ctx, const Policy &policy) {
@@ -232,6 +234,12 @@ int main(int argc, char **argv) try {
   const auto &reg = sdk::global_registry();
   const Policy policy{};
   for (size_t tail : {1, 511, 512, 513, 1023, 1024, 1025, 4096, 32769, 65536}) bindings(reg, ctx, policy, tail);
+  // Fill the last lane of a 64-entry counter grid and exercise both
+  // one-block and multi-block batches with a short or long remainder.
+  for (size_t shards : {32, 63, 64, 65, 97, 129}) {
+    bindings(reg, ctx, policy, 511, shards, 1024);
+    bindings(reg, ctx, policy, 1025, shards, 2560);
+  }
   bias(reg, ctx, policy);
   signed_zero(reg, ctx, policy);
   specials(reg, ctx, policy);
