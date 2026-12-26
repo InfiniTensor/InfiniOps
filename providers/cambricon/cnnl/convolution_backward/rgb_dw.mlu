@@ -35,14 +35,11 @@ __mlu_global__ void gather(const float *x, float *packed, int rows, int cols) {
 __mlu_global__ void ordered(const float *packed, const float *dy, float *dw,
                             float *db, int positions) {
   if (__is_mpu()) return;
-  constexpr int chunk = 32;
   constexpr int size = width * channels;
   const int first = taskId * width;
   // The final task has no taps. Use it for the independent channel sums.
   const bool bias_only = taskId == tap_tasks;
   if (bias_only && !db) return;
-  // Both qualified grids fit in one private strip (32x32 or 31x33).
-  constexpr int max_positions = 32 * 32;
   __nram__ float x[max_positions * width], g[channels * chunk], gt[chunk * channels];
   __nram__ float sum[size], product[size], bias[channels];
   if (bias_only) {

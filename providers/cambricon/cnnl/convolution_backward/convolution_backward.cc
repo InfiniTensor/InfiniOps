@@ -2,9 +2,7 @@
 
 #include "../common/runtime.h"
 
-#ifdef INFINIOPS_CAMBRICON_RGB_DW
 #include "rgb_dw.h"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -92,9 +90,9 @@ struct QueueDrain {
 };
 
 // CNNL 2.2.14 DIRECT on MLU590-M9D produced scratch-dependent dW
-// for both of these grids. The public FP32 contract also receives BF16
+// on the original two grids and others. The FP32 contract also receives BF16
 // tensors widened by the caller. Never infer their origin from values.
-bool affected_rgb(const Contract::Args &a, const Contract::Attrs &attrs) {
+bool use_ordered_rgb(const Contract::Args &a, const Contract::Attrs &attrs) {
   if (!a.grad_weight || a.grad_input || attrs.groups != 1 ||
       a.input.size(0) != 1 || a.input.size(1) != 3 || a.weight.size(0) != 1024 ||
       a.weight.size(2) != 14 || a.weight.size(3) != 14)
@@ -103,7 +101,17 @@ bool affected_rgb(const Contract::Args &a, const Contract::Attrs &attrs) {
     if (attrs.stride[d] != 14 || attrs.padding[d] != 0 || attrs.dilation[d] != 1)
       return false;
   const auto h = a.input.size(2), w = a.input.size(3);
-  if (!((h == 448 && w == 448) || (h == 434 && w == 462))) return false;
+  if (attrs.deterministic) {
+    // The first dy transfer reads one full tile. Each tap owner stages
+    // all positions in NRAM, and gather assumes a fully tiled image.
+    if (h % 14 || w % 14) return false;
+    const auto positions = a.grad_out.size(2) * a.grad_out.size(3);
+    if (positions < cambricon::rgb_dw::chunk || positions > cambricon::rgb_dw::max_positions)
+      return false;
+  } else if (!((h == 448 && w == 448) || (h == 434 && w == 462))) {
+    // Preserve the existing default dispatch.
+    return false;
+  }
   int major, minor, patch;
   cnnlGetLibVersion(&major, &minor, &patch);
   if (major != 2 || minor != 2 || patch != 14) return false;
@@ -303,12 +311,12 @@ Support qualify(const Context &ctx, const Contract::Args &args, const Contract::
   // Only the ordered RGB kernel owns each output for its full reduction.
   // CNNL's backward filter selection does not certify reproducibility.
 #ifdef INFINIOPS_CAMBRICON_RGB_DW
-  if (attrs.deterministic && !affected_rgb(args, attrs))
+  if (attrs.deterministic && !use_ordered_rgb(args, attrs))
     return Support::No("deterministic backward requires the ordered RGB kernel");
 #else
   if (attrs.deterministic)
     return Support::No("CNNL direct backward not certified deterministic");
-  if (affected_rgb(args, attrs))
+  if (use_ordered_rgb(args, attrs))
     return Support::No("CNNL DIRECT RGB dW requires the mtp_592 ordered kernel");
 #endif
   return Support::Yes();
@@ -324,7 +332,7 @@ void cambricon_cnnl_convolution_backward::publish(sdk::Registry &registry) {
     [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs)
         -> std::unique_ptr<sdk::Implementation<Contract>> {
 #ifdef INFINIOPS_CAMBRICON_RGB_DW
-      if (affected_rgb(args, attrs)) return std::make_unique<OrderedRgbPlan>(args);
+      if (use_ordered_rgb(args, attrs)) return std::make_unique<OrderedRgbPlan>(args);
 #endif
       return std::make_unique<ConvolutionBackwardPlan>(args, attrs);
     }, device});
