@@ -18,3 +18,8 @@ infiniops_add_provider_package(NAME metax_maca_sum ROOT "${CMAKE_CURRENT_LIST_DI
   INCLUDE_DIRS "${_metax_sum_root}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${_metax_sum_root}/lib/libmcdnn.so")
 target_compile_options(infiniops_package_metax_maca_sum PRIVATE -x maca -std=c++17)
+
+if(INFINIOPS_ENABLE_TUNING)
+  set_property(TARGET infiniops_package_metax_maca_sum APPEND PROPERTY
+    INFINIOPS_TUNING_IDS metax.maca.sum.four)
+endif()

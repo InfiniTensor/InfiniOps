@@ -159,25 +159,37 @@ struct Gate {
   }
 };
 
+const Policy four{"metax.maca.sum.four"};
+
+template <bool Four>
 void test_streams(Context ctx) {
   constexpr auto dtype = DataType::kBFloat16;
-  constexpr auto bytes = 128 * sizeof(std::uint16_t);
-  auto x = [&](void *p) { return Tensor(p, {3, 16, 8}, dtype, ctx.device); };
-  auto y = [&](void *p) { return Tensor(p, {16, 8}, dtype, ctx.device); };
-  auto input = allocate(3 * bytes), output = allocate(bytes);
-  auto other_input = allocate(3 * bytes), other_output = allocate(bytes);
-  auto source = allocate(3 * bytes), sink = allocate(bytes);
-  std::array<std::uint16_t, 384> values{};
-  for (std::size_t i = 0; i < 128; ++i) {
-    values[i] = encode<std::uint16_t>(1.f);
-    values[i + 128] = encode<std::uint16_t>(1.f / 256);
-    values[i + 256] = encode<std::uint16_t>(1.f / 512);
+  constexpr std::size_t width = Four ? 4 : 3, rows = Four ? 2 : 1;
+  constexpr auto bytes = rows * 128 * sizeof(std::uint16_t);
+  auto x = [&](void *p) {
+    if constexpr (Four) return Tensor(p, {rows, width, 128}, dtype, ctx.device);
+    return Tensor(p, {3, 16, 8}, dtype, ctx.device);
+  };
+  auto y = [&](void *p) {
+    if constexpr (Four) return Tensor(p, {rows, 128}, dtype, ctx.device);
+    return Tensor(p, {16, 8}, dtype, ctx.device);
+  };
+  auto input = allocate(width * bytes), output = allocate(bytes);
+  auto other_input = allocate(width * bytes), other_output = allocate(bytes);
+  auto source = allocate(width * bytes), sink = allocate(bytes);
+  std::array<std::uint16_t, rows * width * 128> values{};
+  for (std::size_t row = 0; row < rows; ++row) {
+    for (std::size_t i = row * width * 128; i < (row * width + 1) * 128; ++i) {
+      values[i] = encode<std::uint16_t>(1.f);
+      values[i + 128] = encode<std::uint16_t>(1.f / 256);
+      values[i + 256] = encode<std::uint16_t>(1.f / 512);
+    }
   }
   values.back() = 0x7fc0;
-  check(mcMemcpy(source.get(), values.data(), 3 * bytes, mcMemcpyHostToDevice));
-  check(mcMemset(other_input.get(), 0, 3 * bytes));
+  check(mcMemcpy(source.get(), values.data(), width * bytes, mcMemcpyHostToDevice));
+  check(mcMemset(other_input.get(), 0, width * bytes));
   auto plan = functional::prepare_sum(ctx, x(input.get()), y(output.get()),
-                                      {std::vector<std::int64_t>{0}, false});
+                                      {std::vector<std::int64_t>{Four ? 1 : 0}, false}, Four ? four : Policy{});
   Stream producer, reduction, consumer;
   Event ready, done, final;
   Gate gate;
@@ -188,7 +200,7 @@ void test_streams(Context ctx) {
     ~Release() { gate.released = true; mcStreamSynchronize(stream); }
   } release{gate, producer.value};
   check(mcLaunchHostFunc(producer.value, Gate::wait, &gate));
-  check(mcMemcpyAsync(other_input.get(), source.get(), 3 * bytes, mcMemcpyDeviceToDevice, producer.value));
+  check(mcMemcpyAsync(other_input.get(), source.get(), width * bytes, mcMemcpyDeviceToDevice, producer.value));
   check(mcEventRecord(ready.value, producer.value));
   check(mcStreamWaitEvent(reduction.value, ready.value, 0));
   ctx.stream = reduction.value;
@@ -200,7 +212,7 @@ void test_streams(Context ctx) {
   check(mcEventRecord(final.value, consumer.value));
   check(mcEventSynchronize(final.value));
   if (gate.timeout.load()) throw std::runtime_error("Sum unexpectedly synchronized");
-  std::array<std::uint16_t, 128> actual{};
+  std::array<std::uint16_t, rows * 128> actual{};
   check(mcMemcpy(actual.data(), sink.get(), bytes, mcMemcpyDeviceToHost));
   if (!std::all_of(actual.begin(), actual.end() - 1, [](auto v) { return v == 0x3f81; }) ||
       (actual.back() & 0x7fff) <= 0x7f80)
@@ -212,7 +224,7 @@ void test_streams(Context ctx) {
   auto restore = [primary](auto value) { mcCtxDestroy(value); mcCtxSetCurrent(primary); };
   std::unique_ptr<std::remove_pointer_t<mcCtx_t>, decltype(restore)> owner(alternate, restore);
   Stream foreign;
-  auto bx = allocate(3 * bytes), by = allocate(bytes);
+  auto bx = allocate(width * bytes), by = allocate(bytes);
   ctx.stream = foreign.value;
   auto rejected = [&](void *in, void *out) {
     try {
@@ -533,6 +545,85 @@ void test_boundaries(Context ctx) {
   std::cout << "PASS width 256/257 boundary and FP16 fallback\n";
 }
 
+template <class T>
+void test_four(Context ctx, std::size_t tokens, std::size_t cols, bool keep) {
+  using Sum = contracts::Sum;
+  constexpr auto dtype = sizeof(T) == 4 ? DataType::kFloat32 : DataType::kBFloat16;
+  const auto inner = tokens * cols, count = 8 * inner;
+  const Sum::Attrs attrs{std::vector<std::int64_t>{keep ? 2 : -3}, keep};
+  const T guard = encode<T>(-77);
+  std::vector<T> host(4 * count + 2, guard), after(host.size());
+  std::vector<T> actual(count + 2, guard), expected(actual);
+  auto input = allocate(host.size() * sizeof(T)), output = allocate(actual.size() * sizeof(T));
+  auto x = [&](unsigned off) {
+    return Tensor(static_cast<T *>(input.get()) + off, {1, 8, 4, tokens, cols}, dtype, ctx.device);
+  };
+  auto y = [&](void *ptr, unsigned off) {
+    return Tensor(static_cast<T *>(ptr) + off, keep ? Tensor::Shape{1, 8, 1, tokens, cols}
+                                                   : Tensor::Shape{1, 8, tokens, cols}, dtype, ctx.device);
+  };
+  auto plan = functional::prepare_sum(ctx, x(0), y(output.get(), 0), attrs, four);
+  if (plan.provider_id() != four.provider_id || plan.workspace_size_in_bytes() || plan.capture_safe())
+    throw std::runtime_error("unexpected four-way Sum plan");
+  for (auto offset : {0u, 1u}) {
+    try {
+      plan.run(ctx, {x(0), y(input.get(), offset)});
+      throw std::runtime_error("four-way Sum accepted overlap");
+    } catch (const std::invalid_argument &) {
+    }
+  }
+
+  Stream alternate;
+  for (auto offset : {0u, 1u}) {
+    if (offset) ctx.stream = alternate.value;
+    std::fill(actual.begin(), actual.end(), guard);
+    expected = actual;
+    for (std::size_t i = 0; i < count; ++i) {
+      auto *p = host.data() + offset + (i / inner) * 4 * inner + i % inner;
+      // The even and odd pairs cancel independently before the final add.
+      // A serial fold loses value. BF16 intermediate rounding loses the tie.
+      const auto value = static_cast<float>(1 + (i + offset) % 47);
+      const bool tie = i % 3 == 0;
+      p[0] = encode<T>(tie ? 1.f : 0x1p80f);
+      p[inner] = encode<T>(tie ? 1.f / 512 : value);
+      p[2 * inner] = encode<T>(tie ? 1.f / 256 : -0x1p80f);
+      p[3 * inner] = encode<T>(tie ? 0.f : 1.f);
+      expected[i + offset] = encode<T>(tie ? (sizeof(T) == 4 ? 1.f + 3.f / 512 : 1.f + 1.f / 128)
+                                            : value + 1.f);
+    }
+    check(mcMemcpy(input.get(), host.data(), host.size() * sizeof(T), mcMemcpyHostToDevice));
+    check(mcMemcpy(output.get(), actual.data(), actual.size() * sizeof(T), mcMemcpyHostToDevice));
+    plan.run(ctx, {x(offset), y(output.get(), offset)});
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    check(mcMemcpy(actual.data(), output.get(), actual.size() * sizeof(T), mcMemcpyDeviceToHost));
+    check(mcMemcpy(after.data(), input.get(), host.size() * sizeof(T), mcMemcpyDeviceToHost));
+    if (after != host || actual != expected) throw std::runtime_error("four-way Sum order, rounding or guard");
+  }
+}
+
+void test_four_boundary(Context ctx) {
+  using Sum = contracts::Sum;
+  auto input = allocate(8 * 5 * 256 * sizeof(float)), output = allocate(8 * 256 * sizeof(float));
+  const auto &registry = sdk::global_registry();
+  auto reject = [&](std::size_t width, std::size_t inner, DataType dtype, bool transpose) {
+    Tensor x(input.get(), {8, width, inner}, dtype, ctx.device,
+             {static_cast<Tensor::Stride>(width * inner),
+              static_cast<Tensor::Stride>(transpose ? 1 : inner),
+              static_cast<Tensor::Stride>(transpose ? width : 1)});
+    Tensor y(output.get(), {8, inner}, dtype, ctx.device);
+    const Sum::Attrs attrs{std::vector<std::int64_t>{1}, false};
+    if (registry.can_prepare<Sum>(ctx, {x, y}, attrs, four) ||
+        !registry.can_prepare<Sum>(ctx, {x, y}, attrs))
+      throw std::runtime_error("four-way Sum fallback changed");
+  };
+  reject(3, 128, DataType::kBFloat16, false);
+  reject(5, 128, DataType::kFloat32, false);
+  reject(4, 127, DataType::kFloat32, false);
+  reject(4, 128, DataType::kFloat16, false);
+  reject(4, 256, DataType::kBFloat16, true);
+  std::cout << "PASS four-way Sum rebind, overlap, rounding, guards and fallbacks\n";
+}
+
 template <class T> void cases(Context ctx, bool check_workspace) {
   for (auto t : {316, 330, 360, 362, 324, 327})
     run_pairs<T>(ctx, t, true, check_workspace);
@@ -566,6 +657,13 @@ int main(int argc, char **argv) {
     test_last(ctx, 3256, 256, true, check_workspace);
     test_last(ctx, 257, 4096, true, check_workspace);
     if (check_workspace) {
+      test_four_boundary(ctx);
+      for (auto tokens : {315, 390}) {
+        test_four<std::uint16_t>(ctx, tokens, 128, true);
+        test_four<float>(ctx, tokens, 128, false);
+      }
+      test_four<std::uint16_t>(ctx, 1, 257, false);
+      test_four<float>(ctx, 3, 131, true);
       test_last_rebind(ctx);
       for (auto width : {1152, 4096})
         for (auto keep : {true, false}) test_last_rebind(ctx, width, true, keep);
@@ -573,7 +671,10 @@ int main(int argc, char **argv) {
         for (auto keep : {true, false}) test_columns(ctx, width, keep, true, true);
       test_transpose_boundary(ctx);
     }
-    if (check_workspace) test_streams(ctx);
+    if (check_workspace) {
+      test_streams<false>(ctx);
+      test_streams<true>(ctx);
+    }
     std::cout << "PASS\n";
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
