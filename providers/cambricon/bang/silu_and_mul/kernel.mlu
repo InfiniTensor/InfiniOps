@@ -19,6 +19,68 @@ template <class T> __mlu_device__ float load(T value) {
 
 using BF = __bang_bfloat16;
 
+__mlu_device__ void activate(BF *gate, float *x, float *e, float *y, int n) {
+  __bang_bfloat162float(x, gate, n);
+  // Match scalar expf and multiply the negative numerator *before*
+  // division. The fast __bang_exp can change the final BF16 word.
+  __bang_abs(e, x, n);
+  __bang_mul_scalar(e, e, -1.f, n);
+  __cn_vector_exp_f32(n, e, e);
+  __bang_ge_scalar(y, x, 0.f, n);
+  __bang_maximum(y, y, e, n);
+  __bang_mul(y, x, y, n);
+  __bang_add_scalar(e, e, 1.f, n);
+  __bang_div(y, y, e, n);
+}
+
+// Pack four complete rows per tile so a 16-lane row tail never needs
+// padding. Each DMA skips the other half of the packed input row.
+constexpr int max_width = 4352;
+__mlu_global__ void grouped_bf16(const BF *input, BF *out, int rows, int width,
+                                 int input_pitch, int out_pitch) {
+  constexpr int tile = 4 * max_width;
+  const int n = 4 * width;
+  const int step = taskDim * 4;
+  int start = taskId * 4;
+  if (__is_mpu() || start >= rows) return;
+  // The converted result replaces its gate. A third gate slot keeps the
+  // previous store disjoint from the next read and current computation.
+  __nram__ BF gates[3][tile], values[2][tile];
+  __nram__ float x[tile], e[tile], y[tile];
+  BF *prev = gates[2], *gate = gates[0], *next = gates[1];
+  BF *value = values[0], *following = values[1];
+  const int bytes = width * sizeof(BF);
+  const int src = input_pitch * sizeof(BF);
+  const int dst = out_pitch * sizeof(BF);
+  __memcpy(gate, input + start * input_pitch, bytes, GDRAM2NRAM, bytes, src, 3);
+  __memcpy(value, input + start * input_pitch + width, bytes, GDRAM2NRAM, bytes, src, 3);
+  for (;;) {
+    const int ahead = start + step;
+    if (ahead < rows) {
+      __memcpy_async(next, input + ahead * input_pitch, bytes, GDRAM2NRAM, bytes, src, 3);
+      __memcpy_async(following, input + ahead * input_pitch + width,
+                     bytes, GDRAM2NRAM, bytes, src, 3);
+    }
+    if (start >= step)
+      __memcpy_async(out + (start - step) * out_pitch, prev, bytes, NRAM2GDRAM, dst, bytes, 3);
+    activate(gate, x, e, y, n);
+    __bang_bfloat162float(x, value, n);
+    __bang_mul(y, y, x, n);
+    __bang_float2bfloat16_rn(gate, y, n);
+    __sync();
+    if (ahead >= rows) break;
+    BF *spare = prev;
+    prev = gate;
+    gate = next;
+    next = spare;
+    spare = value;
+    value = following;
+    following = spare;
+    start = ahead;
+  }
+  __memcpy(out + start * out_pitch, gate, bytes, NRAM2GDRAM, dst, bytes, 3);
+}
+
 // Split only within a row. Distribute 64-element groups evenly across
 // tasks so that a wide row does not leave most cores processing tails.
 __mlu_global__ void packed_bf16(const BF *input, BF *out, const std::size_t *shape,
@@ -64,17 +126,7 @@ __mlu_global__ void packed_bf16(const BF *input, BF *out, const std::size_t *sha
       __memcpy(gate, g, sizeof(BF), GDRAM2NRAM, sizeof(BF), xs * sizeof(BF), live - 1);
       __memcpy_async(value, v, sizeof(BF), GDRAM2NRAM, sizeof(BF), xs * sizeof(BF), live - 1);
     }
-    __bang_bfloat162float(x, gate, n);
-    // Match scalar expf and multiply the negative numerator *before*
-    // division. The fast __bang_exp can change the final BF16 word.
-    __bang_abs(e, x, n);
-    __bang_mul_scalar(e, e, -1.f, n);
-    __cn_vector_exp_f32(n, e, e);
-    __bang_ge_scalar(y, x, 0.f, n);
-    __bang_maximum(y, y, e, n);
-    __bang_mul(y, x, y, n);
-    __bang_add_scalar(e, e, 1.f, n);
-    __bang_div(y, y, e, n);
+    activate(gate, x, e, y, n);
     __sync_io();
     __bang_bfloat162float(x, value, n);
     __bang_mul(y, y, x, n);
@@ -125,6 +177,29 @@ void LaunchSiluAndMulFp32(cnrtQueue_t queue, cnrtDim3_t grid,
                          const std::ptrdiff_t *out_strides, int rank,
                          std::size_t elements, std::size_t width, bool contiguous) {
   using T = NativeScalarType<Storage>;
+  if constexpr (std::is_same_v<T, BF>) {
+    if (rank >= 2 && width >= 4096 && width <= max_width && width % 16 == 0 &&
+        elements >= (1u << 20) && elements <= INT32_MAX / 2) {
+      const auto rows = elements / width;
+      // Small, uneven grids can spend nearly a whole wave on one tile.
+      const auto wave = 4u * grid.x * grid.y;
+      const bool balanced = wave && (rows >= 8 * wave || rows % wave == 0);
+      // A padded matrix can use the same row DMA only when there is no
+      // batch boundary to cross. The second half always starts at width.
+      const bool matrix = shape[rank - 2] == rows &&
+                          input_strides[rank - 1] == 1 && out_strides[rank - 1] == 1;
+      const auto xp = contiguous ? 2 * width : std::size_t(input_strides[rank - 2]);
+      const auto yp = contiguous ? width : std::size_t(out_strides[rank - 2]);
+      if (balanced && rows % 4 == 0 && (contiguous || matrix) &&
+          xp >= 2 * width && yp >= width && xp <= 32767 && yp <= 32767 &&
+          xp <= INT32_MAX / rows && yp <= INT32_MAX / rows) {
+        grouped_bf16<<<grid, cnrtFuncTypeUnion1, queue>>>(
+            static_cast<const BF *>(input), static_cast<BF *>(out), rows, width, xp, yp);
+        CNRT_CHECK(cnrtGetLastError());
+        return;
+      }
+    }
+  }
   auto *device_shape = static_cast<std::size_t *>(workspace);
   auto *device_input_strides = workspace ? reinterpret_cast<std::ptrdiff_t *>(device_shape + rank) : nullptr;
   auto *device_out_strides = workspace ? device_input_strides + rank : nullptr;
