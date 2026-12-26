@@ -5,6 +5,7 @@
 #include "launch.h"
 #include "head_slice.cuh"
 #include "../../maca/common/primary_handle.h"
+#include "../../maca/common/transpose_columns.cuh"
 #include "../../../common/cuda_style/copy/inline.cuh"
 #include "../../../common/copy/rows.h"
 #include "../../../common/cuda_style/copy/rows.cuh"
@@ -118,24 +119,6 @@ bool try_token_first(Runtime::Stream stream, const Contract::Args &args,
   return true;
 }
 
-// Transpose dense columns without floating point conversion. Each block
-// reads 32 entire or partial columns; skew by one 32-bit word between rows.
-__global__ void transpose_columns(std::uint16_t *__restrict__ dst,
-                                  const std::uint16_t *__restrict__ src,
-                                  unsigned rows, unsigned cols) {
-  __shared__ std::uint16_t tile[32][34];
-  const unsigned r = blockIdx.x * 32;
-  const unsigned c = blockIdx.y * 32;
-  const unsigned x = threadIdx.x;
-#pragma unroll
-  for (unsigned y = threadIdx.y; y < 32; y += 8)
-    if (r + x < rows) tile[y][x] = src[(c + y) * rows + r + x];
-  __syncthreads();
-#pragma unroll
-  for (unsigned y = threadIdx.y; y < 32; y += 8)
-    if (r + y < rows) dst[(r + y) * cols + c + x] = tile[x][y];
-}
-
 bool try_columns(Runtime::Stream stream, const Contract::Args &args,
                  const movement::InlineCopyLayout &l) {
   if (l.rank != 2 || args.input.dtype() != DataType::kBFloat16) return false;
@@ -147,7 +130,7 @@ bool try_columns(Runtime::Stream stream, const Contract::Args &args,
   if (rows < 17 * 32 || cols < 1024 || cols % 32 || cols / 32 > 65535 ||
       l.src[0] != 1 || l.src[1] != rows || l.dst[0] != cols || l.dst[1] != 1)
     return false;
-  transpose_columns<<<dim3((rows + 31) / 32, cols / 32), dim3(32, 8), 0, stream>>>(
+  metax::transpose_columns<<<dim3((rows + 31) / 32, cols / 32), dim3(32, 8), 0, stream>>>(
       static_cast<std::uint16_t *>(const_cast<void *>(args.out.data())),
       static_cast<const std::uint16_t *>(args.input.data()), rows, cols);
   return true;
