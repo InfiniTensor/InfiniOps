@@ -53,12 +53,13 @@ __mlu_global__ void compact_keys(const int *indices, int *compact, int count) {
     __memcpy(compact + begin, slots, (end - begin) * sizeof(int), NRAM2GDRAM);
 }
 
+template <int Width>
 __mlu_global__ void scatter(const int *indices, const int *compact, const float *gradient,
                             bfloat16_t *output, int count, int padding) {
   __nram__ int keys[embedding_max_tokens], slots[embedding_max_tokens];
   __nram__ float labels[embedding_max_tokens], matches[embedding_max_tokens];
-  __nram__ bfloat16_t raw[embedding_width];
-  __nram__ float value[embedding_width];
+  __nram__ bfloat16_t raw[Width];
+  __nram__ float value[Width];
   load_keys(keys, labels, indices, count);
   __memcpy(slots, compact, count * sizeof(int), GDRAM2NRAM);
   for (int t = taskId; t < count; t += taskDim) {
@@ -66,9 +67,9 @@ __mlu_global__ void scatter(const int *indices, const int *compact, const float 
     if (keys[t] == padding) continue;
     __bang_eq_scalar(matches, labels, labels[t], embedding_max_tokens);
     if (__bang_findfirst1(matches, embedding_max_tokens) != uint32_t(t)) continue;
-    __memcpy(value, gradient + slots[t] * embedding_width, sizeof(value), GDRAM2NRAM);
-    __bang_float2bfloat16_rn(raw, value, embedding_width);
-    __memcpy(output + keys[t] * embedding_width, raw, sizeof(raw), NRAM2GDRAM);
+    __memcpy(value, gradient + slots[t] * Width, sizeof(value), GDRAM2NRAM);
+    __bang_float2bfloat16_rn(raw, value, Width);
+    __memcpy(output + keys[t] * Width, raw, sizeof(raw), NRAM2GDRAM);
   }
 }
 #endif
@@ -82,11 +83,16 @@ void compact_embedding_indices(cnrtQueue_t stream, const void *indices, void *co
 }
 
 void scatter_embedding_rows(cnrtQueue_t stream, const void *indices, const void *compact,
-                            const void *gradient, void *output, int count, int padding) {
+                            const void *gradient, void *output, int count, int padding, int width) {
   const cnrtDim3_t grid{32, 1, 1};
-  scatter<<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const int *>(indices),
-      static_cast<const int *>(compact), static_cast<const float *>(gradient),
-      static_cast<bfloat16_t *>(output), count, padding);
+  const auto *keys = static_cast<const int *>(indices);
+  const auto *slots = static_cast<const int *>(compact);
+  const auto *grad = static_cast<const float *>(gradient);
+  auto *dst = static_cast<bfloat16_t *>(output);
+  if (width == embedding_wide_width)
+    scatter<embedding_wide_width><<<grid, cnrtFuncTypeBlock, stream>>>(keys, slots, grad, dst, count, padding);
+  else
+    scatter<embedding_width><<<grid, cnrtFuncTypeBlock, stream>>>(keys, slots, grad, dst, count, padding);
 }
 #endif
 

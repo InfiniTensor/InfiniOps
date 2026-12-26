@@ -2,6 +2,7 @@
 #include "../common/runtime.h"
 #include "../common/workspace.h"
 #include <infini/ops/contracts/embedding_dense_backward.h>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -43,9 +44,17 @@ vendor::Descriptor matrix(const Tensor &t, DataType dtype) {
 bool use_compact_table(const Op::Args &a) {
 #ifdef INFINIOPS_CAMBRICON_COMPACT_EMBEDDING
   if (a.grad_output.dtype() != DataType::kBFloat16 ||
-      a.indices.numel() > cambricon::embedding_max_tokens ||
-      a.grad_weight.size(0) < 65536 || a.grad_weight.size(1) != cambricon::embedding_width)
+      a.indices.numel() > cambricon::embedding_max_tokens)
     return false;
+  const auto rows = a.grad_weight.size(0), width = a.grad_weight.size(1);
+  if (width != cambricon::embedding_width || rows < 65536) {
+    // Keep the established default. Additional sparse tables require explicit opt-in.
+    if (!((width == cambricon::embedding_width && rows >= 32000) ||
+          (width == cambricon::embedding_wide_width && rows >= 65536)))
+      return false;
+    const char *opt = std::getenv("INFINIOPS_EXPERIMENTAL_BF16_EMBEDDING");
+    if (!opt || std::strcmp(opt, "1") != 0) return false;
+  }
   // CNNL's grouping of duplicate indices is version and device dependent.
   int major = 0, minor = 0, patch = 0;
   cnnlGetLibVersion(&major, &minor, &patch);
@@ -76,7 +85,7 @@ class Plan final : public sdk::Implementation<Op> {
       gradient_(matrix(a.grad_output, DataType::kFloat32)),
       packed_(align(a.indices.numel() * sizeof(int32_t))) {
     const int64_t n = a.indices.numel(), one = 1;
-    // At most 1/64 of the table can be hit. Reserve two packed index
+    // At most 3.2% of the table can be hit. Reserve two packed index
     // vectors and an FP32 result with one slot per token instead of per row.
     const bool compact = use_compact_table(a);
     output_ = matrix(compact ? a.grad_output : a.grad_weight, DataType::kFloat32);
@@ -142,7 +151,8 @@ class Plan final : public sdk::Implementation<Op> {
       // The checked device status is zero and remains disjoint from all CNNL scratch.
       vendor::check<true>(cnnlFill_v4(h, compact_zero_.get(), base, narrow_out_.get(), dst)
           == CNNL_STATUS_SUCCESS, "zero embedding gradient");
-      cambricon::scatter_embedding_rows(stream, indices, rows, result, dst, count, padding);
+      cambricon::scatter_embedding_rows(stream, indices, rows, result, dst, count, padding,
+                                       int(a.grad_weight.size(1)));
       vendor::check<true>(cnrtGetLastError() == cnrtSuccess, "scatter embedding rows");
       return;
     }
