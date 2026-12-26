@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <iterator>
 
 namespace {
 using namespace infini::ops;
@@ -113,6 +114,40 @@ void erf_gradient(Context ctx, std::size_t n) {
   require(dx.get<Word>() == init && input.get<Word>() == x && dy.get<Word>() == grad,
           "erf gradient, padding or input changed");
 }
+
+// Exercise every BF16 input with both ordinary and subnormal gradients.
+// Small slices use the same provider's scalar FP32 implementation.
+void tanh_gradient(Context ctx) {
+  using Op = contracts::GeluBackward;
+  constexpr std::size_t domain = 1u << 16;
+  constexpr Word gradients[] = {0x3f80, 1, 0x807f, 0x0080, 0x80ff};
+  constexpr std::size_t n = domain * std::size(gradients);
+  std::vector<Word> x(n), grad(n), init(n + 2, guard);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<Word>(i);
+    grad[i] = gradients[i / domain];
+  }
+  Buffer input(n * 2), dy(n * 2), dx(init.size() * 2), ref(dx.bytes);
+  input.put(x);
+  dy.put(grad);
+  dx.put(init);
+  ref.put(init);
+  const Policy policy{"cambricon.bang.gelu_backward"};
+  auto run = [&](Buffer &out, std::size_t start, std::size_t count) {
+    auto view = [&](Buffer &buffer, std::size_t offset) {
+      return Tensor(static_cast<Word *>(buffer.data) + start + offset, {count}, bf16, ctx.device);
+    };
+    Op::Args args{view(dy, 0), view(input, 0), view(out, 1)};
+    sdk::global_registry().prepare<Op>(ctx, args, {true}, policy).run(ctx, args);
+  };
+  run(dx, 0, n);
+  for (std::size_t i = 0; i < n; i += 2048) run(ref, i, 2048);
+  check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+  auto got = dx.get<Word>();
+  require(got == ref.get<Word>() && got.front() == guard && got.back() == guard &&
+              input.get<Word>() == x && dy.get<Word>() == grad,
+          "tanh gradient, padding or input changed");
+}
 } // namespace
 
 int main() try {
@@ -127,7 +162,8 @@ int main() try {
   backward_rows(ctx, 33, 8192);
   backward_rows(ctx, 1, 8193);
   for (auto n : {4095, 4096, 13121, 419841, 839681}) erf_gradient(ctx, n);
-  std::cout << "PASS opt-in GEMM, parallel SoftmaxBackward and erf gradient\n";
+  tanh_gradient(ctx);
+  std::cout << "PASS opt-in GEMM, parallel SoftmaxBackward and GELU gradients\n";
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
