@@ -59,7 +59,7 @@ void test(Context ctx, cudaStream_t other, std::size_t heads, std::size_t page) 
     std::fill(values.host.begin(), values.host.end(), poison);
     std::fill(out.host.begin(), out.host.end(), poison);
     for (int i = 0; i < int(blocks); ++i)
-      pages[i] = i * int(page) < n ? (3 * i + iteration) % blocks : -1;
+      pages[i] = (3 * i + iteration) % blocks;
     // Uniform scores. Only the first and last live tokens contribute.
     for (int j = 0; j < n; ++j) {
       const int base = (pages[j / page] * page + j % page) * 1024;
