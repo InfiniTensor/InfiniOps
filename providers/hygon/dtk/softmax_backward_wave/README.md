@@ -15,6 +15,26 @@ plus the contract hash. A fixed request rejects unsupported calls. Use
 `prepare_preferred` for fallback before submission, including on misalignment.
 When a strict plan rejects a rebind, re-prepare with the new arguments.
 
+Keep preference records scoped to measured shapes. On gfx936 a practical
+starting point for the lookup in a device-specific tuning table is 4096 or
+more rows. Very short inputs (4 to 512 rows) can regress with a forced plan.
+For a valid non-scalar binding `a` and the resolved preference `pref`:
+
+```cpp
+auto select = [&](const auto &) {
+  const auto &p = a.output;
+  return p.dtype() == DataType::kFloat32 && p.size(-1) == 4096 &&
+                 p.numel() / 4096 >= 4096
+             ? &pref
+             : nullptr;
+};
+auto plan = registry.prepare_preferred<Op>(ctx, a, {-1}, select);
+```
+
+This example leaves default registration unchanged. The support predicate
+checks correctness, including small inputs for explicit tests. It does not
+choose a performance policy.
+
 The specialization requires a current wave64 device supporting 1024 threads
 per block and an owned explicit stream. All three bindings must be dense,
 16-byte aligned FP32 with last axis width 4096, nonempty and at most UINT32_MAX

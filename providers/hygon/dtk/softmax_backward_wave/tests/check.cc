@@ -61,28 +61,36 @@ void check() {
   Tensor padded(grad.data.get(), {rows, width}, DataType::kFloat32, device, {width + 1, 1});
   require(!reg.can_prepare<Op>(ctx, {padded, a.output, a.grad_input}, {-1}, wave), "padded");
   require(!reg.can_prepare<Op>(ctx, a, {0}, wave), "axis");
-  for (size_t off : {0u, 4u}) {
-    ctx.stream = off ? second.handle : first.handle;
+  auto replay = [&](const Op::Args &args, cudaStream_t stream, size_t off,
+                    const float *dy, const float *prob) {
+    ctx.stream = stream;
     result.reset(sentinel);
     checked(cudaStreamSynchronize(nullptr));
-    plan.run(ctx, bind(off));
-    checked(cudaStreamSynchronize(off ? second.handle : first.handle));
+    plan.run(ctx, args);
+    checked(cudaStreamSynchronize(stream));
     const auto actual = result.read();
     auto expected = sentinel;
-    for (size_t start = off; start < off + n; start += width) {
+    for (size_t start = 0; start < n; start += width) {
       float sums[256] = {};
       for (size_t j = 0; j < width; ++j)
-        sums[j % 256] = std::fma(g[start+j], y[start+j], sums[j % 256]);
+        sums[j % 256] = std::fma(dy[start + j], prob[start + j], sums[j % 256]);
       for (size_t step = 128; step; step /= 2)
         for (size_t j = 0; j < step; ++j) sums[j] += sums[j + step];
-      for (size_t i = start; i < start + width; ++i) expected[i] = y[i] * (g[i] - sums[0]);
+      for (size_t i = start; i < start + width; ++i)
+        expected[off + i] = prob[i] * (dy[i] - sums[0]);
     }
     for (size_t i = 0; i < actual.size(); ++i)
       require(std::isnan(expected[i]) ? std::isnan(actual[i]) :
                   !std::memcmp(&expected[i], &actual[i], sizeof(float)), "gradient or guard");
     require(!std::memcmp(grad.read().data(), g.data(), grad.bytes()), "gradient changed");
     require(!std::memcmp(saved.read().data(), y.data(), saved.bytes()), "probabilities changed");
-  }
+  };
+  replay(bind(0), first.handle, 0, g.data(), y.data());
+  replay(bind(4), second.handle, 4, g.data() + 4, y.data() + 4);
+  // Read-only views may coincide or overlap. Use the same strict plan.
+  for (size_t shift : {0u, 4u})
+    replay({view(saved, shift), a.output, a.grad_input}, first.handle, 0,
+           y.data() + shift, y.data());
   std::cout << "PASS " << plan.provider_id() << " FP32 order, alias, fallback and rebind\n";
 }
 } // namespace
