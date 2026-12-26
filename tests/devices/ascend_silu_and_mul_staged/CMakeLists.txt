@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendStagedSilu LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+add_executable(ascend_staged main.cc)
+target_link_libraries(ascend_staged PRIVATE InfiniOps::infiniops)
