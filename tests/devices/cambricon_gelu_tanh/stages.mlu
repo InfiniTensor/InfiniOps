@@ -1,0 +1,44 @@
+#include "ordered_tanh.mlu.h"
+#include <bang_fusor.h>
+#include <cnrt.h>
+#include <cmath>
+
+namespace {
+using BF = __bang_bfloat16;
+constexpr int tile = 2048, domain = 65536;
+
+// BF16 rounding can hide FP32 differences. Save both sides before conversion.
+__mlu_global__ void stages(const BF *input, float *out) {
+  if (__is_mpu()) return;
+  const int i = taskId * tile;
+  __nram__ BF words[tile];
+  __nram__ float x[tile], arg[tile], activation[tile], product[tile], y[tile];
+  __memcpy(words, input + i, tile * sizeof(BF), GDRAM2NRAM);
+  __bang_bfloat162float(x, words, tile);
+  for (int j = 0; j < tile; ++j) {
+    const float v = x[j];
+    arg[j] = 0.7978845608028654f * (v + 0.044715f * v * v * v);
+    activation[j] = tanhf(arg[j]);
+    product[j] = 0.5f * v * (1.f + activation[j]);
+  }
+  auto *p = out + i;
+  constexpr int bytes = tile * sizeof(float);
+  __memcpy(p, arg, bytes, NRAM2GDRAM);
+  __memcpy(p + domain, activation, bytes, NRAM2GDRAM);
+  __memcpy(p + 2 * domain, product, bytes, NRAM2GDRAM);
+  bang::experimental::fusor<float>(y, x, tile)
+      .mul(0.044715f).mul(x).mul(x).add(x).mul(0.7978845608028654f);
+  __memcpy(p + 3 * domain, y, bytes, NRAM2GDRAM);
+  infini::ops::cambricon::ordered_tanh<tile>(y, tile);
+  __memcpy(p + 4 * domain, y, bytes, NRAM2GDRAM);
+  __bang_mul_scalar(x, x, 0.5f, tile);
+  bang::experimental::fusor<float>(y, y, tile).add(1.f).mul(x);
+  __memcpy(p + 5 * domain, y, bytes, NRAM2GDRAM);
+}
+} // namespace
+
+void run_stages(cnrtQueue_t queue, const void *input, void *out) {
+  cnrtDim3_t grid{4, 8, 1};
+  stages<<<grid, cnrtFuncTypeUnion1, queue>>>(static_cast<const BF *>(input),
+                                            static_cast<float *>(out));
+}
