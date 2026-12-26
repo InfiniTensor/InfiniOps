@@ -17,8 +17,12 @@ constexpr auto device = Device::Type::kCambricon;
 template <class C> constexpr bool choose = std::is_same_v<C, WhereTensor>;
 
 template <class C> bool layout(const typename C::Args &a, LineLayout &m) {
+  // Each tile computes int32 byte offsets. Preserve the two-word bound
+  // for wide inputs and leave headroom for the task loop even for bool.
+  // Broadcast and strided operand spans are checked independently below.
+  const std::size_t max_elements = INT_MAX / (a.input.element_size() > 4 ? 8 : 4);
   if (a.out.ndim() > LineLayout::max_rank || !a.out.IsContiguous() ||
-      a.out.numel() > INT_MAX / 8 || !a.out.numel()) return false;
+      a.out.numel() > max_elements || !a.out.numel()) return false;
   if (!a.out.ndim()) {
     if constexpr (!std::is_same_v<C, LessEqualInt64>) return false;
     // The contract requires scalar operands too. Launch the existing

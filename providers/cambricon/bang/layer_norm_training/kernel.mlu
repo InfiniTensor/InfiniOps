@@ -1,5 +1,6 @@
 #include "kernel.h"
 #include <bang.h>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace infini::ops::cambricon {
@@ -17,6 +18,68 @@ __mlu_func__ Word pack(float x) {
   b.f = x;
   if ((b.u & 0x7fffffffU) > 0x7f800000U) return 0x7fc0;
   return static_cast<Word>((b.u + 0x7fffU + ((b.u >> 16) & 1U)) >> 16);
+}
+
+// Keep the complete 1024-wide BF16 row in NRAM. The 32-lane
+// reduction changes FP32 accumulation order, so this path is opt-in.
+__mlu_func__ float sum_row(float *row, float *partial) {
+  __bang_sumpool(partial, row, 32, 32, 1, 32, 1);
+  float sum = 0.f;
+  for (int i = 0; i < 32; ++i) sum += partial[i];
+  return sum;
+}
+
+__mlu_global__ void normalize_vector(const bfloat16_t *x, const bfloat16_t *gamma,
+                                  const bfloat16_t *beta, bfloat16_t *y,
+                                  float *mean, float *rstd, int rows, int width, float eps,
+                                  int ordered) {
+  constexpr int capacity = 1152;
+  const int bytes = width * sizeof(bfloat16_t);
+  __nram__ bfloat16_t data[capacity];
+  __nram__ float row[capacity], squares[capacity], scale[capacity], bias[capacity], partial[32];
+  __nram__ float stats[2];
+  if (gamma) {
+    __memcpy(data, gamma, bytes, GDRAM2NRAM);
+    __bang_bfloat162float(scale, data, width);
+  }
+  if (beta) {
+    __memcpy(data, beta, bytes, GDRAM2NRAM);
+    __bang_bfloat162float(bias, data, width);
+  }
+  for (int r = taskId; r < rows; r += taskDim) {
+    __memcpy(data, x + r * width, bytes, GDRAM2NRAM);
+    __bang_bfloat162float(row, data, width);
+    float average, variance;
+    if (ordered) {
+      // Preserve both serial FP32 reductions. Only the BF16 conversions
+      // and elementwise normalization/affine operations are vectorized.
+      float total = 0.f;
+      for (int i = 0; i < width; ++i) total += row[i];
+      average = total / width;
+      float squared = 0.f;
+      for (int i = 0; i < width; ++i) {
+        const float delta = row[i] - average;
+        squared += delta * delta;
+      }
+      variance = squared / width;
+      __bang_add_scalar(row, row, -average, width);
+    } else {
+      average = sum_row(row, partial) / width;
+      __bang_add_scalar(row, row, -average, width);
+      __bang_mul(squares, row, row, width);
+      variance = sum_row(squares, partial) / width;
+    }
+    const float inv = 1.f / sqrtf(variance + eps);
+    __bang_mul_scalar(row, row, inv, width);
+    if (gamma) __bang_mul(row, row, scale, width);
+    if (beta) __bang_add(row, row, bias, width);
+    __bang_float2bfloat16_rn(data, row, width);
+    stats[0] = average;
+    stats[1] = inv;
+    __memcpy(y + r * width, data, bytes, NRAM2GDRAM);
+    __memcpy(mean + r, stats, sizeof(float), NRAM2GDRAM);
+    __memcpy(rstd + r, stats + 1, sizeof(float), NRAM2GDRAM);
+  }
 }
 
 __mlu_global__ void normalize(const Word *x, const Word *gamma, const Word *beta,
@@ -54,6 +117,20 @@ __mlu_global__ void normalize(const Word *x, const Word *gamma, const Word *beta
 }
 void layer_norm(const void *x, const void *gamma, const void *beta, void *y,
                 void *mean, void *rstd, int rows, int width, float eps, cnrtQueue_t queue) {
+  const auto *enabled = std::getenv("INFINIOPS_EXPERIMENTAL_BF16_LN");
+  // Mode 1 uses 32-lane sums. Mode 2 retains the original accumulation order.
+  const bool ordered = enabled && enabled[0] == '2' && !enabled[1];
+  const bool partial = enabled && enabled[0] == '1' && !enabled[1];
+  if ((partial && width == 1024) || (ordered && (width == 1024 || width == 1152))) {
+    const cnrtDim3_t grid{64, 1, 1};
+    normalize_vector<<<grid, cnrtFuncTypeBlock, queue>>>(
+        static_cast<const bfloat16_t *>(x), static_cast<const bfloat16_t *>(gamma),
+        static_cast<const bfloat16_t *>(beta), static_cast<bfloat16_t *>(y),
+        static_cast<float *>(mean), static_cast<float *>(rstd), rows, width, eps, ordered);
+    if (cnrtGetLastError() != cnrtSuccess)
+      throw std::runtime_error("Cambricon vector LayerNormTraining launch failed");
+    return;
+  }
   const cnrtDim3_t grid{16,1,1};
   normalize<<<grid, cnrtFuncTypeBlock, queue>>>(
       static_cast<const Word *>(x), static_cast<const Word *>(gamma),

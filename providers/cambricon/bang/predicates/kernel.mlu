@@ -5,6 +5,114 @@ namespace infini::ops::cambricon {
 namespace {
 constexpr int tile = 256;
 using Byte = unsigned char;
+// Offsets are relative to each operand's logical origin. Operand spans
+// and the contiguous output byte range were checked during preparation.
+constexpr int block = 4096;
+__mlu_func__ int row_offset(const LineLayout &l, int operand, int row) {
+  int offset = 0;
+  for (int d = l.rank - 2; d >= 0; --d) {
+    offset += (row % l.shape[d]) * l.steps[operand][d];
+    row /= l.shape[d];
+  }
+  return offset;
+}
+
+template<class T>
+__mlu_global__ void select_rows(const T *x, const T *y, const Byte *mask, T *out, LineLayout l) {
+  if (__is_mpu()) return;
+  __nram__ T data[block], scalar[1];
+  __nram__ Byte selected[1];
+  const int lane = l.rank - 1;
+  for (int row = taskId; row < l.rows; row += taskDim) {
+    __memcpy(selected, mask + row_offset(l, 2, row), 1, GDRAM2NRAM);
+    const int source = selected[0] ? 0 : 1;
+    const T *src = (source ? y : x) + row_offset(l, source, row);
+    const bool dense = l.steps[source][lane] != 0;
+    if (!dense) {
+      __memcpy(scalar, src, sizeof(T), GDRAM2NRAM);
+      __bang_write_value(data, block, scalar[0]);
+    }
+    for (int i = 0; i < l.width; i += block) {
+      const int n = l.width - i < block ? l.width - i : block;
+      if (dense) __memcpy(data, src + i, n * sizeof(T), GDRAM2NRAM);
+      __memcpy(out + row * l.width + i, data, n * sizeof(T), NRAM2GDRAM);
+    }
+  }
+}
+
+// Within each group both sources are either packed rows or one repeated
+// word. Outer strides may be arbitrary, including a repeated head mask.
+constexpr int group = 8;
+bool grouped(const LineLayout &l) {
+  const int d = l.rank - 2;
+  if (d < 0 || l.rows < 1024 || l.shape[d] % group || l.steps[2][d] != 1 ||
+      l.width < 1024 || l.width > block || l.width % 128) return false;
+  for (int k = 0; k < 2; ++k)
+    if (l.steps[k][d] != l.width * l.steps[k][d + 1]) return false;
+  // At most one source is scalar, so its word can be reused within a group.
+  return l.steps[0][d + 1] || l.steps[1][d + 1];
+}
+
+__mlu_global__ void select_groups(const unsigned *x, const unsigned *y,
+                                  const Byte *mask, unsigned *out, LineLayout l) {
+  if (__is_mpu()) return;
+  __nram__ unsigned data[2 * group * block], word[1];
+  __nram__ Byte selected[group];
+  const int size = group * l.width;
+  int slot = 0;
+  unsigned *previous = nullptr;
+  for (int row = taskId * group; row < l.rows; row += taskDim * group) {
+    __memcpy(selected, mask + row_offset(l, 2, row), group, GDRAM2NRAM);
+    if (previous)
+      __memcpy_async(previous, data + (size - slot),
+                     size * sizeof(unsigned), NRAM2GDRAM);
+    const unsigned *a = x + row_offset(l, 0, row);
+    const unsigned *b = y + row_offset(l, 1, row);
+    bool have_word = false;
+    // Merge neighbouring rows with the same truth value into one DMA or
+    // one fill. Do not read either operand for rows selected from the other.
+    for (int start = 0; start < group;) {
+      const int source = selected[start] ? 0 : 1;
+      int end = start + 1;
+      while (end < group && (selected[end] ? 0 : 1) == source) ++end;
+      const unsigned *src = source ? b : a;
+      unsigned *dst = data + slot + start * l.width;
+      const int n = (end - start) * l.width;
+      if (l.steps[source][l.rank - 1]) {
+        __memcpy_async(dst, src + start * l.width, n * sizeof(unsigned), GDRAM2NRAM);
+      } else {
+        if (!have_word) __memcpy(word, src, sizeof(unsigned), GDRAM2NRAM);
+        have_word = true;
+        __bang_write_value(dst, n, word[0]);
+      }
+      start = end;
+    }
+    __sync();
+    previous = out + row * l.width;
+    slot = size - slot;
+  }
+  if (previous) __memcpy(previous, data + (size - slot), size * sizeof(unsigned), NRAM2GDRAM);
+}
+
+__mlu_global__ void and_rows(const Byte *x, const Byte *y, Byte *out, LineLayout l) {
+  if (__is_mpu()) return;
+  __nram__ Byte a[block], b[block], left[block], right[block];
+  for (int row = taskId; row < l.rows; row += taskDim) {
+    const int x_row = row_offset(l, 0, row);
+    const int y_row = row_offset(l, 1, row);
+    for (int i = 0; i < l.width; i += block) {
+      const int n = l.width - i < block ? l.width - i : block;
+      __memcpy(a, x + x_row + i, n, GDRAM2NRAM);
+      __memcpy(b, y + y_row + i, n, GDRAM2NRAM);
+      // Logical AND must also normalize noncanonical true values.
+      __bang_gt_scalar(left, a, static_cast<Byte>(0), n);
+      __bang_gt_scalar(right, b, static_cast<Byte>(0), n);
+      __bang_band(a, left, right, n);
+      __memcpy(out + row * l.width + i, a, n, NRAM2GDRAM);
+    }
+  }
+}
+
 // All operands are expanded to the output shape before the contract call.
 // Within each logical line, dense and broadcast inputs require just one DMA.
 __mlu_global__ void line_op(Predicate op, const Byte *x, const Byte *y,
@@ -51,8 +159,26 @@ __mlu_global__ void line_op(Predicate op, const Byte *x, const Byte *y,
 void predicates(Predicate op, const void *a, const void *b, const void *m, void *o,
                 LineLayout layout, cnrtQueue_t queue) {
   const cnrtDim3_t grid{16,1,1};
-  line_op<<<grid,cnrtFuncTypeBlock,queue>>>(op, static_cast<const Byte *>(a),
-      static_cast<const Byte *>(b), static_cast<const Byte *>(m), static_cast<Byte *>(o), layout);
+  const cnrtDim3_t wide{4, 16, 1};
+  const int lane = layout.rank - 1;
+  const bool large = layout.width >= 128 && layout.rows >= 32;
+  if (large && op == Predicate::Where && layout.bytes == 4 && !layout.steps[2][lane]) {
+    if (grouped(layout))
+      select_groups<<<wide,cnrtFuncTypeUnion1,queue>>>(static_cast<const unsigned *>(a),
+          static_cast<const unsigned *>(b), static_cast<const Byte *>(m), static_cast<unsigned *>(o), layout);
+    else
+      select_rows<unsigned><<<wide,cnrtFuncTypeUnion1,queue>>>(static_cast<const unsigned *>(a),
+          static_cast<const unsigned *>(b), static_cast<const Byte *>(m), static_cast<unsigned *>(o), layout);
+  } else if (large && op == Predicate::LogicalAnd && layout.width % 128 == 0 &&
+             layout.steps[0][lane] == 1 && layout.steps[1][lane] == 1) {
+    // Both reads and the store use the exact vector length. Keep partial
+    // vectors on the general path, including at the end of a slice.
+    and_rows<<<wide,cnrtFuncTypeUnion1,queue>>>(static_cast<const Byte *>(a),
+        static_cast<const Byte *>(b), static_cast<Byte *>(o), layout);
+  } else {
+    line_op<<<grid,cnrtFuncTypeBlock,queue>>>(op, static_cast<const Byte *>(a),
+        static_cast<const Byte *>(b), static_cast<const Byte *>(m), static_cast<Byte *>(o), layout);
+  }
   if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("Cambricon predicate launch failed");
 }
 }
