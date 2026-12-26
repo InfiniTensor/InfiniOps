@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(AscendGatedActivationTest LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+add_executable(ascend_gated_activation main.cc)
+target_link_libraries(ascend_gated_activation PRIVATE InfiniOps::infiniops)

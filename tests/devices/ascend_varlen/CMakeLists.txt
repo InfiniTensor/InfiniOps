@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(AscendVarlenConsumer LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+add_executable(ascend_varlen main.cc)
+target_compile_features(ascend_varlen PRIVATE cxx_std_17)
+target_link_libraries(ascend_varlen PRIVATE InfiniOps::infiniops)
+find_library(ASCENDCL ascendcl HINTS "$ENV{ASCEND_HOME_PATH}/lib64" REQUIRED)
+target_link_libraries(ascend_varlen PRIVATE "${ASCENDCL}")

@@ -44,6 +44,15 @@ set(_bsh_native "${PROJECT_BINARY_DIR}/generated/ascend-${_bsh_version}-bsh-fixe
 infiniops_stage_ascend_aclnn_inputs("${INFINIOPS_ASCEND_VARLEN_PINNED_OPS}/src" "${_bsh_native}")
 
 option(INFINIOPS_ASCEND_VARLEN_TRAINING "Enable qualification-only CANN91 packed training attention" OFF)
+option(INFINIOPS_ASCEND_VARLEN_D72 "Enable single-sequence BF16 D72 FlashAttention on CANN91" OFF)
+if(INFINIOPS_ASCEND_VARLEN_D72)
+  if(NOT INFINIOPS_ASCEND_VARLEN_TRAINING)
+    message(FATAL_ERROR "D72 requires the CANN91 packed training attention package")
+  endif()
+  set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/flash_attn_varlen_func.cc"
+                      "${CMAKE_CURRENT_LIST_DIR}/training.cc"
+    APPEND PROPERTY COMPILE_DEFINITIONS INFINIOPS_ASCEND_VARLEN_D72=1)
+endif()
 set(_train_sources)
 set(_train_contracts)
 if(INFINIOPS_ASCEND_VARLEN_TRAINING)
