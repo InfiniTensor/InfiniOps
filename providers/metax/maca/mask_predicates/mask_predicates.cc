@@ -1,4 +1,6 @@
 #include "../mask_plan.h"
+#include <infini/ops/rules/row_views_v1.h>
+#include <limits>
 #include "../../../common/cuda_style/mask_predicates/kernel.cuh"
 
 namespace infini::ops::cuda_style::mask_predicates {
@@ -93,13 +95,103 @@ void Plan<metax_training::MaskBackend, WhereTensor>::execute(
 } // namespace infini::ops::cuda_style::mask_predicates
 
 namespace {
-struct metax_maca_mask_predicates final {
-  static void publish(infini::ops::sdk::Registry &registry);
+using namespace infini::ops;
+using contracts::BoolAnd;
+using metax_training::Backend;
+namespace masks = cuda_style::mask_predicates;
+
+// The two narrowed inputs may overlap at the middle column of an odd row.
+// Use independent pitches (including zero) and only pack whole groups.
+template <unsigned lanes>
+__global__ void and_rows(const bool *a, const bool *b, bool *out, std::size_t groups,
+                         unsigned groups_per_row, std::size_t pitch_a, std::size_t pitch_b) {
+  static_assert(sizeof(bool) == 1);
+  for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+       i < groups; i += std::size_t(gridDim.x) * blockDim.x) {
+    const unsigned row = unsigned(i) / groups_per_row;
+    const unsigned col = (unsigned(i) - row * groups_per_row) * lanes;
+    bool left[lanes], right[lanes], result[lanes];
+    __builtin_memcpy(left, __builtin_assume_aligned(a + row * pitch_a + col, lanes), lanes);
+    __builtin_memcpy(right, __builtin_assume_aligned(b + row * pitch_b + col, lanes), lanes);
+#pragma unroll
+    for (unsigned j = 0; j < lanes; ++j)
+      result[j] = left[j] && right[j];
+    __builtin_memcpy(__builtin_assume_aligned(out + i * lanes, lanes), result, lanes);
+  }
+}
+
+class AndPlan final : public sdk::Implementation<BoolAnd> {
+  static constexpr unsigned pack = 8;
+  const metax::ContextIdentity owner_ = metax::current_context();
+  bool rows_ = false;
+  bool packable_ = false;
+
+  template <unsigned lanes>
+  static void launch(const Context &ctx, const Args &a) {
+    const auto n = a.out.numel() / lanes;
+    const auto blocks = unsigned(std::min<std::size_t>(1 + (n - 1) / 256, 65535));
+    and_rows<lanes><<<blocks, 256, 0, static_cast<mcStream_t>(ctx.stream)>>>(
+        static_cast<const bool *>(a.input.data()), static_cast<const bool *>(a.other.data()),
+        static_cast<bool *>(const_cast<void *>(a.out.data())), n, unsigned(a.out.size(-1) / lanes),
+        a.input.stride(-2), a.other.stride(-2));
+    Backend::check_launch();
+  }
+
+public:
+  explicit AndPlan(const Args &a) {
+    if (!owner_.context)
+      throw std::invalid_argument("MetaX BoolAnd requires an active context");
+    // Narrow only the logical index. Input byte offsets can exceed 32 bits.
+    rows_ = a.out.ndim() >= 2 && a.out.numel() &&
+            a.out.numel() <= std::numeric_limits<unsigned>::max() &&
+            rules::row_views::pitched(a.input) && rules::row_views::pitched(a.other);
+    packable_ = rows_ && a.out.size(-1) % pack == 0 && a.input.stride(-2) % pack == 0 &&
+                a.other.stride(-2) % pack == 0;
+  }
+
+  Support binding_support(const Context &) const override {
+    if (!(metax::current_context() == owner_))
+      return Support::No("MetaX BoolAnd requires its preparing context");
+    return Support::Yes();
+  }
+
+  void execute(const Context &ctx, const Args &a, const Attrs &attrs) override {
+    if (!a.out.numel()) return;
+    Backend::check_launch();
+    if (!rows_)
+      return masks::Plan<Backend, BoolAnd>{}.execute(ctx, a, attrs);
+    // Addresses may change independently on every strict plan invocation.
+    if (packable_ && reinterpret_cast<std::uintptr_t>(a.input.data()) % pack == 0 &&
+        reinterpret_cast<std::uintptr_t>(a.other.data()) % pack == 0 &&
+        reinterpret_cast<std::uintptr_t>(a.out.data()) % pack == 0)
+      launch<pack>(ctx, a);
+    else
+      launch<1>(ctx, a);
+  }
 };
 
-void metax_maca_mask_predicates::publish(infini::ops::sdk::Registry &registry) {
-  using namespace infini::ops;
-  cuda_style::mask_predicates::add<metax_training::MaskBackend>(registry, "metax.maca");
+struct metax_maca_mask_predicates final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_mask_predicates::publish(sdk::Registry &registry) {
+  const std::string prefix = "metax.maca.";
+  const auto id = prefix + "bool_and:" + BoolAnd::hash;
+  registry.add<BoolAnd>({id, BoolAnd::hash,
+      [](const Context &ctx, const BoolAnd::Args &a, const BoolAnd::Attrs &) {
+        if (a.out.ndim() > masks::max_rank || !a.out.IsContiguous() || !ctx.stream ||
+            !Backend::current(ctx))
+          return Support::No("BoolAnd requires rank <= 4 and contiguous output on the owning stream");
+        return Support::Yes();
+      },
+      [](const Context &, const BoolAnd::Args &a, const BoolAnd::Attrs &) {
+        return std::make_unique<AndPlan>(a);
+      }, Backend::device});
+  registry.set_default<BoolAnd>(Backend::device, id);
+  masks::add<Backend, contracts::LessEqualInt64>(
+      registry, prefix + "less_equal_int64:" + contracts::LessEqualInt64::hash);
+  masks::add<metax_training::MaskBackend, contracts::WhereTensor>(
+      registry, prefix + "where_tensor:" + contracts::WhereTensor::hash);
 }
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_mask_predicates)
