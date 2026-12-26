@@ -1,13 +1,18 @@
 #include "device.h"
-#include "../../common/pointwise.h"
 #include <infini/ops/contracts/add.h>
 #include <infini/ops/contracts/addmm.h>
 #include <infini/ops/contracts/gemm.h>
+#include "../../common/pointwise.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <iostream>
+
+#ifdef TRACE_BIAS
+void expect_bias(cnrtQueue_t, const void *, const void *, const void *, const void *);
+void verify_bias(unsigned);
+#endif
 
 namespace {
 using namespace cambricon_test;
@@ -19,6 +24,23 @@ using Word = std::uint16_t;
 constexpr auto bf16 = DataType::kBFloat16;
 constexpr Word guard = 0xdead;
 const Policy fused{"cambricon.cnnl.addmm.bias"};
+
+#ifdef TRACE_BIAS
+unsigned executions = 0;
+#endif
+
+Word pack(float value) {
+  std::uint32_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  return static_cast<Word>((bits + 0x7fff + ((bits >> 16) & 1)) >> 16);
+}
+
+float unpack(Word value) {
+  std::uint32_t bits = static_cast<std::uint32_t>(value) << 16;
+  float x;
+  std::memcpy(&x, &bits, sizeof(x));
+  return x;
+}
 
 void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool bench) {
   std::cout << "shape " << m << ' ' << k << ' ' << n << std::endl;
@@ -86,8 +108,13 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
     Add::Args plus{g.y, live.bias, output(z, off)};
     auto run = [&](bool fusion) {
       auto start = std::chrono::steady_clock::now();
-      if (fusion) plan.run(ctx, live);
-      else {
+      if (fusion) {
+#ifdef TRACE_BIAS
+        expect_bias(q, live.input.data(), live.other.data(), live.bias.data(), live.out.data());
+        ++executions;
+#endif
+        plan.run(ctx, live);
+      } else {
         gemm.run(ctx, g);
         add.execute(ctx, plus, {});
       }
@@ -113,12 +140,53 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
     std::cout << "offset " << off << " first " << got[off] << " second " << got[off + 1]
               << " diff " << mismatch << " / " << m * n << std::endl;
     require(x.get<Word>() == left && w.get<Word>() == right && b.get<Word>() == bias, "input");
+    // Integer dot products scaled by 2^-8 are exact in FP32. Reuse
+    // seven distinct weight rows for an independent full-output oracle.
+    auto sample = [](std::size_t i) {
+      return static_cast<int>(((i * 48271 + i / 17) % 65521) % 7) - 3;
+    };
+    for (std::size_t i = 0; i < m * k; ++i)
+      left[off + i] = pack(sample(i + off) / 16.f);
+    for (std::size_t j = 0; j < n; ++j) {
+      for (std::size_t t = 0; t < k; ++t)
+        right[off + j * k + t] = pack(sample((j % 7) * k + t + 11 + off) / 16.f);
+      bias[off + j] = pack(sample(j + off + 13) / 256.f);
+    }
+    x.put(left);
+    w.put(right);
+    b.put(bias);
+    y.put(blank);
+    z.put(blank);
+    p.put(blank);
+    run(false);
+    run(true);
+    auto exact = blank, intermediate = blank, staged = blank;
+    for (std::size_t i = 0; i < m; ++i) {
+      int sums[7]{};
+      for (std::size_t j = 0; j < 7; ++j)
+        for (std::size_t t = 0; t < k; ++t)
+          sums[j] += sample(i * k + t + off) * sample(j * k + t + 11 + off);
+      for (std::size_t j = 0; j < n; ++j) {
+        const auto index = off + i * n + j;
+        const float value = sums[j % 7] / 256.f;
+        intermediate[index] = pack(value);
+        staged[index] = pack(unpack(intermediate[index]) + unpack(bias[off + j]));
+        exact[index] = pack(value + unpack(bias[off + j]));
+      }
+    }
+    auto verify = [&] {
+      require(y.get<Word>() == exact, "bias epilogue or guard");
+      require(p.get<Word>() == intermediate && z.get<Word>() == staged, "split or guard");
+      require(x.get<Word>() == left && w.get<Word>() == right && b.get<Word>() == bias, "input");
+    };
+    verify();
     if (bench) {
       for (int i = -8; i < 60; ++i) {
         auto u = run(i % 2 != 0), v = run(i % 2 == 0);
         if (i % 2) std::swap(u, v);
         if (i >= 0) std::cout << "pair " << i << ' ' << u << ' ' << v << '\n';
       }
+      verify();
     }
   }
 }
@@ -143,6 +211,9 @@ int main(int argc, char **) try {
   exercise(device, 4096, 1152, 4304, argc > 1);
   exercise(device, 4096, 4304, 1152, argc > 1);
   exercise(device, 256, 1152, 4304, argc > 1);
+#ifdef TRACE_BIAS
+  verify_bias(executions);
+#endif
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
