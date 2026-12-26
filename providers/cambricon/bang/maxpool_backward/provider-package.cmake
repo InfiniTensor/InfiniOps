@@ -6,6 +6,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_maxpool_backward_kernel 
   "${CMAKE_CURRENT_LIST_DIR}" "${_dir}" USES_SOURCE_HEADERS
   SOURCE "${CMAKE_CURRENT_LIST_DIR}/kernel.mlu" "${CMAKE_CURRENT_LIST_DIR}/launch.h")
 infiniops_add_provider_package(NAME cambricon_bang_maxpool_backward ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS kernel.mlu
   REQUIRES_CONTRACTS spatial/max_pool2d_backward SOURCES maxpool_backward.cc LANGUAGES CXX
   INCLUDE_DIRS "$ENV{NEUWARE_HOME}/include"
   LINK_LIBRARIES infiniops_cambricon_maxpool_backward_kernel InfiniRT::BackendRuntime)

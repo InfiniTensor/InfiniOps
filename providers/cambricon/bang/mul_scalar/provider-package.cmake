@@ -6,6 +6,7 @@ infiniops_add_cambricon_bang_kernel(infiniops_cambricon_mul_scalar_kernel mul_sc
   "${CMAKE_CURRENT_LIST_DIR}" "${_dir}" USES_SOURCE_HEADERS
   SOURCE "${CMAKE_CURRENT_LIST_DIR}/mul_scalar.mlu" "${CMAKE_CURRENT_LIST_DIR}/launch.h")
 infiniops_add_provider_package(NAME cambricon_bang_mul_scalar ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS mul_scalar.mlu
   REQUIRES_CONTRACTS arithmetic/mul_scalar SOURCES mul_scalar.cc LANGUAGES CXX
   INCLUDE_DIRS "$ENV{NEUWARE_HOME}/include"
   LINK_LIBRARIES infiniops_cambricon_mul_scalar_kernel InfiniRT::BackendRuntime)
