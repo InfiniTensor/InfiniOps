@@ -100,35 +100,38 @@ struct Plan final : sdk::Implementation<C> {
   std::size_t bytes = 0;
 };
 
-struct hygon_dtk_qk_rms_rope {
-  template<class C>
-  static void add(sdk::Registry &r, const char *name) {
-    sdk::Provider<C> provider{name, C::hash, Plan<C>::supports,
-        [](const Context &, const typename C::Args &a, const typename C::Attrs &) {
-          return std::make_unique<Plan<C>>(a);
-        }, device};
+template<class C>
+void add(sdk::Registry &r, const char *name) {
+  sdk::Provider<C> provider{name, C::hash, Plan<C>::supports,
+      [](const Context &, const typename C::Args &a, const typename C::Attrs &) {
+        return std::make_unique<Plan<C>>(a);
+      }, device};
 #ifdef INFINIOPS_HYGON_QKR_PRIMARY
-    r.add_primary<C>(std::move(provider));
+  r.add_primary<C>(std::move(provider));
 #else
-    r.add_variant<C>(std::move(provider));
+  r.add_variant<C>(std::move(provider));
 #ifdef INFINIOPS_HYGON_QKR_SELECT
-    // Keep the existing default for capture and unsupported layouts. The
-    // registry adds the default's live binding checks to selected plans.
-    r.install_selector<C>(device,
-        [name](const sdk::Registry &registry, const Context &ctx, const typename C::Args &a,
-               const typename C::Attrs &v, sdk::Use, std::optional<bool> capture)
-            -> std::optional<sdk::Plan<C>> {
-          if (capture.value_or(false) || !Plan<C>::supports(ctx, a, v)) return std::nullopt;
-          return registry.prepare<C>(ctx, a, v, Policy{name});
-        });
+  // Keep the existing default for capture and unsupported layouts. The
+  // registry adds the default's live binding checks to selected plans.
+  r.install_selector<C>(device,
+      [name](const sdk::Registry &registry, const Context &ctx, const typename C::Args &a,
+             const typename C::Attrs &v, sdk::Use, std::optional<bool> capture)
+          -> std::optional<sdk::Plan<C>> {
+        if (capture.value_or(false) || !Plan<C>::supports(ctx, a, v)) return std::nullopt;
+        return registry.prepare<C>(ctx, a, v, Policy{name});
+      });
 #endif
 #endif
-  }
-  static void publish(sdk::Registry &r) {
-    add<Forward>(r, "hygon.dtk.qk_rms_rope.wave64");
-    add<Backward>(r, "hygon.dtk.qk_rms_rope_backward.wave64");
-  }
+}
+
+struct hygon_dtk_qk_rms_rope {
+  static void publish(sdk::Registry &r);
 };
+
+void hygon_dtk_qk_rms_rope::publish(sdk::Registry &r) {
+  add<Forward>(r, "hygon.dtk.qk_rms_rope.wave64");
+  add<Backward>(r, "hygon.dtk.qk_rms_rope_backward.wave64");
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_qk_rms_rope)
