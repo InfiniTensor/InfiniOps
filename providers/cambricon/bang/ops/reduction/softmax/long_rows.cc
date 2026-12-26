@@ -5,11 +5,9 @@ void launch_bang_softmax_long_rows(const void *, void *, int, int, cnrtQueue_t);
 
 #ifdef INFINIOPS_BANG_DEVICE
 namespace {
-constexpr int tile_rows = 10;
-constexpr int tile_width = 4096;
-
 // Each task rotates three NRAM tiles. Read the next tile and write the
 // previous one while computing this tile. The fence protects both transfers.
+template <int tile_width, int tile_rows>
 __mlu_global__ void pipelined(const float *input, float *out, int rows) {
   constexpr int elements = tile_width * tile_rows;
   constexpr int bytes = elements * sizeof(float);
@@ -20,7 +18,6 @@ __mlu_global__ void pipelined(const float *input, float *out, int rows) {
   const int tail = valid * sizeof(float);
   if (__is_mpu() || taskId >= tiles) return;
   __nram__ float slots[3][elements];
-  __nram__ float scratch[lanes * tile_rows];
   float *prev = slots[2], *cur = slots[0], *next = slots[1];
   // Only the task owning the final tile can have missing rows. Initialize
   // those rows separately so that DMA never shares a destination with fill.
@@ -50,12 +47,20 @@ __mlu_global__ void pipelined(const float *input, float *out, int rows) {
     }
     __bang_exp(cur, cur, elements);
 
-    // Pool 32 groups independently in each row before reducing its 128 lanes.
-    __bang_sumpool(scratch, cur, lanes, tile_rows, groups, 1, groups, groups, 1);
+    // Preserve the original reduction tree of each width. The short rows
+    // used a single full-width sum before pipelining.
     float sums[tile_rows];
+    if constexpr (tile_width == 4096) {
+      __nram__ float scratch[lanes * tile_rows];
+      __bang_sumpool(scratch, cur, lanes, tile_rows, groups, 1, groups, groups, 1);
 #pragma unroll
-    for (int j = 0; j < tile_rows; ++j)
-      sums[j] = __bang_sum(scratch + j * lanes, lanes);
+      for (int j = 0; j < tile_rows; ++j)
+        sums[j] = __bang_sum(scratch + j * lanes, lanes);
+    } else {
+#pragma unroll
+      for (int j = 0; j < tile_rows; ++j)
+        sums[j] = __bang_sum(cur + j * tile_width, tile_width);
+    }
 #pragma unroll
     for (int j = 0; j < tile_rows; ++j) {
       float *row = cur + j * tile_width;
@@ -97,8 +102,12 @@ void launch_bang_softmax_long_rows(const void *input, void *out, int rows, int w
   const cnrtDim3_t grid = {32, 1, 1};
   auto *x = static_cast<const float *>(input);
   auto *y = static_cast<float *>(out);
-  if (width == tile_width)
-    pipelined<<<grid, cnrtFuncTypeBlock, queue>>>(x, y, rows);
+  if (width == 4096)
+    pipelined<4096, 10><<<grid, cnrtFuncTypeBlock, queue>>>(x, y, rows);
+  else if (width == 2048 && rows >= 1024)
+    pipelined<2048, 16><<<grid, cnrtFuncTypeBlock, queue>>>(x, y, rows);
+  else if (width == 1024 && rows >= 1024)
+    pipelined<1024, 16><<<grid, cnrtFuncTypeBlock, queue>>>(x, y, rows);
   else
     rows_kernel<<<grid, cnrtFuncTypeBlock, queue>>>(x, y, rows, width);
   check_bang_launch();
