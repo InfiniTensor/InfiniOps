@@ -1,4 +1,5 @@
 #include "activation_kernels.h"
+#include "ordered_tanh.mlu.h"
 #include "native/cambricon/common.h"
 #include "native/cambricon/data_type_.h"
 
@@ -65,8 +66,7 @@ __mlu_device__ void gelu_tile(Bf16 *input, Bf16 *out, int n) {
     // Keep the scalar product order to avoid premature overflow in x^3.
     bang::experimental::fusor<float>(y, x, n)
         .mul(0.044715f).mul(x).mul(x).add(x).mul(0.7978845608028654f);
-    // libdevice handles the infinite argument of an overflowing finite cubic.
-    __cn_vector_tanh_f32(n, y, y);
+    ordered_tanh<gelu_capacity>(y, n);
   } else {
     __bang_mul_scalar(y, x, 0.7071067811865475f, n);
     __bang_erf(y, y, n);

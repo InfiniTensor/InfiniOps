@@ -157,12 +157,45 @@ template <class Contract> void register_activation(sdk::Registry &registry, cons
   registry.set_default<Contract>(device, id);
 }
 
+// Explicit policy only. The default tanh implementation remains GeluUnion.
+using Gelu = contracts::Gelu;
+Support supports_ordered_tanh(const Context &context, const Gelu::Args &args,
+                              const Gelu::Attrs &attrs) {
+  if (context.device.type() != device || !attrs.tanh_approximation ||
+      args.input.dtype() != DataType::kBFloat16 || !args.input.IsContiguous() ||
+      !args.out.IsContiguous() || args.out.numel() < 4096 || args.out.numel() > INT32_MAX / 2 ||
+      args.input.ndim() > std::size_t(std::numeric_limits<int>::max()))
+    return Support::No("ordered tanh GELU requires dense Cambricon BF16 within launch bounds");
+  return Support::Yes();
+}
+
+class OrderedTanhGelu final : public sdk::Implementation<Gelu> {
+public:
+  explicit OrderedTanhGelu(const Gelu::Args &args) {
+    cnrt_utils::GetLaunchConfig(args.input.device(), &cores_, &clusters_);
+  }
+  std::size_t workspace_size_in_bytes() const override { return 0; }
+  void execute(const Context &context, const Gelu::Args &args, const Gelu::Attrs &) override {
+    const cnrtDim3_t grid{static_cast<unsigned>(cores_), static_cast<unsigned>(clusters_), 1};
+    cambricon::LaunchDenseGelu(static_cast<cnrtQueue_t>(context.stream), grid, args.input.data(),
+                               const_cast<void *>(args.out.data()), static_cast<int>(args.out.numel()), true);
+  }
+
+private:
+  int cores_ = 0, clusters_ = 0;
+};
+
 struct cambricon_bang_activations final {
   static void publish(sdk::Registry &registry);
 };
 
 void cambricon_bang_activations::publish(sdk::Registry &registry) {
   register_activation<contracts::Gelu>(registry, "pilot.cambricon.gelu.0");
+  registry.add_variant<Gelu>({
+      "cambricon.bang.gelu.ordered_tanh_bf16", Gelu::hash, supports_ordered_tanh,
+      [](const Context &, const Gelu::Args &args, const Gelu::Attrs &) {
+        return std::make_unique<OrderedTanhGelu>(args);
+      }, device});
   register_activation<contracts::Relu>(registry, "pilot.cambricon.relu.0");
   register_activation<contracts::Sigmoid>(registry, "pilot.cambricon.sigmoid.0");
   register_activation<contracts::Silu>(registry, "pilot.cambricon.silu.0");
