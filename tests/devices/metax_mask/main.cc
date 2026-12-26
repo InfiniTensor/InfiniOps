@@ -139,8 +139,12 @@ void short_rows(const sdk::Registry &registry, const Context &ctx) {
   constexpr std::uint32_t bits[] = {0x7f800000, 0xff800000, 0x7f800001, 0xffc0abcd,
                                     0, 0x80000000, 1, 0x7f7fffff};
   std::vector<float> data(count + 4), guard(count + 4, -13.f);
-  for (std::size_t i = 0; i < data.size(); ++i)
-    std::memcpy(&data[i], &bits[i % 8], sizeof(float));
+  for (std::size_t i = 0; i < data.size(); ++i) {
+    if (i % 17 < 8)
+      std::memcpy(&data[i], &bits[i % 17], sizeof(float));
+    else
+      data[i] = static_cast<float>(i);
+  }
   Buffer input(data), initial(guard);
   auto dense = [&](Buffer &b, unsigned offset) {
     return Tensor(static_cast<float *>(b.storage.get()) + offset, shape, DataType::kFloat32,
@@ -169,6 +173,7 @@ void short_rows(const sdk::Registry &registry, const Context &ctx) {
                 launches == before, "WhereTensor accepted overlapping output");
     plan.run(current, {scalar, x, m, dense(out, dst)});
     check(mcStreamSynchronize(static_cast<mcStream_t>(current.stream)));
+    require(launches == before + 1 && blocks == rows, "short row kernel not selected");
     auto expected = guard;
     for (std::size_t i = 0; i < count; ++i) {
       const auto index = bytes[(i / width) % width] ? 2 : src + i;
@@ -177,6 +182,24 @@ void short_rows(const sdk::Registry &registry, const Context &ctx) {
     require(out.matches(expected) && input.matches(data) && predicate.matches(flags),
             "odd-width row selection or input storage mismatch");
   }
+  // A square transpose has the same dimensions but requires generic indexing.
+  const Tensor transposed(input.storage.get(), shape, DataType::kFloat32, ctx.device,
+                          {0, width * width, 1, width});
+  Buffer predicate(flags), out(guard);
+  const Where::Args args{scalar, transposed, mask(predicate), dense(out, 0)};
+  const auto before = launches;
+  registry.prepare<Where>(ctx, args, {}).run(ctx, args);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  require(launches == before + 1 && blocks == (count + 255) / 256, "transpose did not fall back");
+  auto expected = guard;
+  const auto *bytes = reinterpret_cast<const unsigned char *>(flags.data());
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto row = (i / width) % width;
+    const auto offset = (i / (width * width)) * width * width + (i % width) * width + row;
+    std::memcpy(&expected[i], &data[bytes[row] ? 2 : offset], sizeof(float));
+  }
+  require(out.matches(expected) && input.matches(data) && predicate.matches(flags),
+          "transposed WhereTensor mismatch");
   require(initial.matches(guard) && first.matches(std::vector<float>(flags.size(), 0.f)),
           "WhereTensor accessed stale bindings");
 }

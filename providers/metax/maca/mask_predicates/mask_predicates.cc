@@ -15,7 +15,7 @@ bool scalar_view(const Tensor &t) {
 // Accept a dense list of flags or the same list broadcast over outer axes.
 unsigned mask_period(const Tensor &mask) {
   const auto rank = mask.ndim();
-  if (rank < 2 || mask.size(rank - 1) != 4096 || mask.stride(rank - 1) != 0) return 0;
+  if (rank < 2 || mask.stride(rank - 1) != 0) return 0;
   unsigned period = 1;
   bool repeat = false;
   for (auto i = rank - 1; i > 0; --i) {
@@ -28,6 +28,33 @@ unsigned mask_period(const Tensor &mask) {
     }
   }
   return period;
+}
+
+// A block shares a row predicate. Use natural alignment for variable
+// pitches, including odd widths, and copy the selected FP32 bits verbatim.
+__global__ void select_short_rows(const float *a, const float *b, const unsigned char *mask,
+                                  float *out, unsigned width, unsigned period,
+                                  bool scalar_a, bool scalar_b) {
+  const unsigned row = blockIdx.x;
+  const bool take_a = mask[row < period ? row : row % period] != 0;
+  const float *src = take_a ? a : b;
+  const bool fill = take_a ? scalar_a : scalar_b;
+  __shared__ std::uint32_t scalar;
+  if (fill) {
+    if (!threadIdx.x) __builtin_memcpy(&scalar, src, sizeof(float));
+    __syncthreads();
+  }
+#pragma unroll
+  for (unsigned j = 0; j < 4; ++j) {
+    const unsigned col = threadIdx.x + j * 256;
+    if (col < width) {
+      const unsigned pos = row * width + col;
+      if (fill)
+        __builtin_memcpy(out + pos, &scalar, sizeof(float));
+      else
+        __builtin_memcpy(out + pos, src + pos, sizeof(float));
+    }
+  }
 }
 
 // Whole blocks read a single flag. Split fill and copy so the dense
@@ -74,20 +101,34 @@ void Plan<metax_training::MaskBackend, WhereTensor>::execute(
   metax_training::Backend::check_launch();
   const auto n = a.out.numel();
   if (a.out.dtype() == DataType::kFloat32 && n >= 65536 && n <= (std::uint64_t{1} << 32) &&
-      reinterpret_cast<std::uintptr_t>(a.out.data()) % 16 == 0) {
-    const auto period = mask_period(a.mask);
-    const auto dense = [](const Tensor &t) {
-      return t.IsContiguous() && reinterpret_cast<std::uintptr_t>(t.data()) % 16 == 0;
+      a.out.ndim() >= 2) {
+    const auto width = a.out.size(-1);
+    const bool packed = width == 4096 && reinterpret_cast<std::uintptr_t>(a.out.data()) % 16 == 0;
+    // One block covers up to four 256-element stripes. Bound the grid
+    // before narrowing row indices and counting the mask period.
+    const bool short_rows = width >= 512 && width <= 1024 && n >= 1048576 && n / width <= 65535;
+    const auto period = packed || short_rows ? mask_period(a.mask) : 0;
+    const auto dense = [packed](const Tensor &t) {
+      return t.IsContiguous() && (!packed || reinterpret_cast<std::uintptr_t>(t.data()) % 16 == 0);
     };
-    const bool x = dense(a.input), y = dense(a.other);
-    if (period && (x || y) && (x || scalar_view(a.input)) && (y || scalar_view(a.other))) {
-      const auto rows = static_cast<unsigned>(n / 4096);
-      select_rows<<<std::min(8192u, rows), 256, 0, static_cast<mcStream_t>(ctx.stream)>>>(
-          static_cast<const float *>(a.input.data()), static_cast<const float *>(a.other.data()),
-          static_cast<const unsigned char *>(a.mask.data()),
-          static_cast<float *>(const_cast<void *>(a.out.data())), rows, period, !x, !y);
-      metax_training::Backend::check_launch();
-      return;
+    if (period) {
+      const bool x = dense(a.input), y = dense(a.other);
+      if ((x || y) && (x || scalar_view(a.input)) && (y || scalar_view(a.other))) {
+        const auto rows = static_cast<unsigned>(n / width);
+        const auto stream = static_cast<mcStream_t>(ctx.stream);
+        const auto *input = static_cast<const float *>(a.input.data());
+        const auto *other = static_cast<const float *>(a.other.data());
+        const auto *mask = static_cast<const unsigned char *>(a.mask.data());
+        auto *out = static_cast<float *>(const_cast<void *>(a.out.data()));
+        if (packed)
+          select_rows<<<std::min(8192u, rows), 256, 0, stream>>>(
+              input, other, mask, out, rows, period, !x, !y);
+        else
+          select_short_rows<<<rows, 256, 0, stream>>>(
+              input, other, mask, out, width, period, !x, !y);
+        metax_training::Backend::check_launch();
+        return;
+      }
     }
   }
   Plan<metax_training::Backend, WhereTensor>{}.execute(ctx, a, attrs);
