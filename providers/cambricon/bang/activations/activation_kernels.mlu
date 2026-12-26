@@ -129,7 +129,7 @@ using BF = __bang_bfloat16;
 
 // A temporal crop keeps the convolution's longer row pitch. Gather only
 // live columns and preserve sigmoid_family's stable scalar evaluation.
-__mlu_global__ void silu_cropped(const BF *input, BF *out, int rows, int width, int pitch) {
+__mlu_global__ void silu_cropped(const BF *input, BF *out, int rows, int width, int pitch, int out_pitch) {
   if (__is_mpu()) return;
   constexpr int group = 32, capacity = group * 512;
   __nram__ BF packed[capacity];
@@ -152,7 +152,11 @@ __mlu_global__ void silu_cropped(const BF *input, BF *out, int rows, int width, 
     __bang_div(numerator, numerator, e, n);
     __bang_mul(x, x, numerator, n);
     __bang_float2bfloat16_rn(packed, x, n);
-    __memcpy(out + row * width, packed, live * sizeof(BF), NRAM2GDRAM);
+    if (out_pitch == width)
+      __memcpy(out + row * width, packed, live * sizeof(BF), NRAM2GDRAM);
+    else
+      __memcpy(out + row * out_pitch, packed, bytes, NRAM2GDRAM,
+               out_pitch * sizeof(BF), bytes, count - 1);
   }
 }
 
@@ -303,14 +307,21 @@ void LaunchSigmoidFamily(cnrtQueue_t queue, cnrtDim3_t grid,
   if constexpr (silu && std::is_same_v<T, BF>) {
     if (!layout.input_contiguous && layout.out_contiguous && layout.rank == 3 &&
         layout.shape[0] == 1 && layout.shape[1] >= 32 && layout.shape[1] <= INT32_MAX &&
-        layout.shape[2] >= 64 && layout.shape[2] <= 512 && layout.input_strides[2] == 1 &&
+        layout.shape[2] >= 64 && layout.shape[2] <= 1024 && layout.input_strides[2] == 1 &&
         layout.input_strides[1] > static_cast<std::ptrdiff_t>(layout.shape[2]) &&
         layout.input_strides[1] <= INT32_MAX / 2 / static_cast<std::ptrdiff_t>(layout.shape[1])) {
       CNRT_CHECK(cnrtGetLastError());
-      silu_cropped<<<grid, cnrtFuncTypeUnion1, queue>>>(
-          static_cast<const BF *>(input), static_cast<BF *>(out),
-          layout.shape[1], layout.shape[2], layout.input_strides[1]);
-      CNRT_CHECK(cnrtGetLastError());
+      // Split wide rows into two balanced tiles. The original row pitches
+      // stay fixed and neither tile exceeds the 32 x 512 NRAM allocation.
+      const int width = layout.shape[2];
+      const int tile = width <= 512 ? width : (width + 1) / 2;
+      for (int col = 0; col < width; col += tile) {
+        const int n = width - col < tile ? width - col : tile;
+        silu_cropped<<<grid, cnrtFuncTypeUnion1, queue>>>(
+            static_cast<const BF *>(input) + col, static_cast<BF *>(out) + col,
+            layout.shape[1], n, layout.input_strides[1], width);
+        CNRT_CHECK(cnrtGetLastError());
+      }
       return;
     }
   }

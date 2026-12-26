@@ -10,19 +10,19 @@ void launch_bang_silu_backward_strided(BangSiluBackward, cnrtQueue_t);
 namespace {
 // A channel block fits in NRAM even with a transposed upstream gradient.
 // Pad only the local vectors, never the global reads or writes.
-__mlu_global__ void cropped(BangSiluBackward a) {
+__mlu_global__ void cropped(BangSiluBackward a, int col, int width) {
   if (__is_mpu()) return;
   using BF = __bang_bfloat16;
   constexpr int group = 32, capacity = group * 512;
   __nram__ BF packed[capacity], columns[capacity];
   __nram__ float x[capacity], s[capacity], grad[capacity];
-  const int rows = a.x.shape[1], width = a.x.shape[2];
+  const int rows = a.x.shape[1];
   const int pitch = (width + 63) / 64 * 64;
   const int n = group * pitch;
   const int bytes = width * sizeof(BF), stride = pitch * sizeof(BF);
-  const auto *input = static_cast<const BF *>(a.x.data);
-  const auto *dy = static_cast<const BF *>(a.y.data);
-  auto *out = static_cast<BF *>(a.out.data);
+  const auto *input = static_cast<const BF *>(a.x.data) + col;
+  const auto *dy = static_cast<const BF *>(a.y.data) + col * a.y.stride[2];
+  auto *out = static_cast<BF *>(a.out.data) + col;
   for (int row = taskId * group; row < rows; row += taskDim * group) {
     const int count = rows - row < group ? rows - row : group;
     __bang_write_value(reinterpret_cast<int *>(packed), n / 2, 0);
@@ -60,7 +60,8 @@ __mlu_global__ void cropped(BangSiluBackward a) {
     __bang_bxor_scalar(delta, bits, static_cast<unsigned short>(0x7fc0), n);
     __bang_mul(delta, delta, mask, n);
     __bang_bxor(bits, bits, delta, n);
-    __memcpy(out + row * width, packed, bytes, NRAM2GDRAM, bytes, stride, count - 1);
+    __memcpy(out + row * a.out.stride[1], packed, bytes, NRAM2GDRAM,
+             a.out.stride[1] * sizeof(BF), stride, count - 1);
   }
 }
 
@@ -77,13 +78,22 @@ void launch_bang_silu_backward_strided(BangSiluBackward a, cnrtQueue_t queue) {
   const auto &x = a.x;
   const auto &dy = a.y;
   if (x.type == kBangBF16 && x.rank == 3 && x.shape[0] == 1 && x.shape[1] >= 32 &&
-      x.shape[2] >= 64 && x.shape[2] <= 512 && x.stride[2] == 1 &&
+      x.shape[2] >= 64 && x.shape[2] <= 1024 && x.stride[2] == 1 &&
       x.stride[1] > x.shape[2] && a.out.stride[2] == 1 && a.out.stride[1] == x.shape[2] &&
       ((dy.stride[2] == 1 && dy.stride[1] >= x.shape[2]) ||
-       (dy.stride[1] == 1 && dy.stride[2] >= x.shape[1])))
-    cropped<<<grid, cnrtFuncTypeUnion1, queue>>>(a);
-  else
-    compute<<<grid, cnrtFuncTypeUnion1, queue>>>(a);
+       (dy.stride[1] == 1 && dy.stride[2] >= x.shape[1]))) {
+    // Each tile has at most 512 columns after local padding. Offset dy
+    // by its column stride so the transpose still reads only live rows.
+    const int width = x.shape[2];
+    const int tile = width <= 512 ? width : (width + 1) / 2;
+    for (int col = 0; col < width; col += tile) {
+      const int n = width - col < tile ? width - col : tile;
+      cropped<<<grid, cnrtFuncTypeUnion1, queue>>>(a, col, n);
+      check_bang_launch();
+    }
+    return;
+  }
+  compute<<<grid, cnrtFuncTypeUnion1, queue>>>(a);
   check_bang_launch();
 }
 #else
