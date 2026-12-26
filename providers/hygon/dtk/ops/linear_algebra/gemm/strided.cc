@@ -161,19 +161,124 @@ struct StridedGemm final : sdk::Implementation<contracts::Gemm> {
 };
 } // namespace k4096
 
+namespace k17408 {
+constexpr int width = 17408;
+constexpr int rank = 8;
+
+struct alignas(16) Pack {
+  BFloat values[8];
+};
+
+template<bool Aligned>
+__device__ Pack load_pack(const BFloat *ptr) {
+  Pack result;
+  if constexpr (Aligned)
+    __builtin_memcpy(&result, __builtin_assume_aligned(ptr, alignof(Pack)), sizeof(result));
+  else
+    __builtin_memcpy(&result, ptr, sizeof(result));
+  return result;
+}
+
+// The generic launch puts at most 120 rows in four blocks. Use one
+// wave per row instead. Stage 128 consecutive K values in shared memory
+// so both weight layouts can use contiguous loads. Each of the eight
+// outputs keeps its original increasing-K FP32 accumulation order.
+template<bool Column, bool Aligned>
+__global__ void long_project(const BFloat *a, const BFloat *b, BFloat *y, float alpha) {
+  constexpr int tile = 128;
+  static_assert(width % tile == 0);
+  const int row = blockIdx.x, lane = threadIdx.x, col = lane % rank;
+  __shared__ Pack lhs[tile / 8], rhs[tile];
+  float sum = 0;
+  for (int k = 0; k < width; k += tile) {
+    Pack x[2], w[2];
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+      const int j = i * 64 + lane;
+      w[i] = load_pack<Aligned>(b + (Column ? col * width + k + j / 8 * 8 : (k + j) * rank));
+      x[i] = load_pack<Aligned>(a + row * width + k + i * 64 + col * 8);
+    }
+    __syncthreads();
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+      rhs[i * 64 + lane] = w[i];
+      if (lane < rank) lhs[i * 8 + lane] = x[i];
+    }
+    __syncthreads();
+    if (lane < rank) {
+#pragma unroll
+      for (int j = 0; j < tile; ++j) {
+        const auto weight = Column ? rhs[j / 8 * rank + col].values[j % 8] : rhs[j].values[col];
+        sum = fmaf(float(lhs[j / 8].values[j % 8]), float(weight), sum);
+      }
+    }
+  }
+  if (lane < rank) y[row * rank + lane] = BFloat(alpha * sum);
+}
+
+struct StridedGemm final : sdk::Implementation<contracts::Gemm> {
+  using Args = contracts::Gemm::Args;
+  using Attrs = contracts::Gemm::Attrs;
+
+  static Support supports(const Context &ctx, const Args &args, const Attrs &attrs) {
+    return Native::supports(ctx, args, attrs);
+  }
+
+  enum class Layout { Generic, Column, Row };
+  Layout layout = Layout::Generic;
+
+  StridedGemm(const Context &, const Args &args, const Attrs &attrs) {
+    for (const auto *t : {&args.a, &args.b, &args.y})
+      if (t->ndim() != 2 || t->dtype() != DataType::kBFloat16) return;
+    const int ta = attrs.trans_a.value_or(0), tb = attrs.trans_b.value_or(0);
+    if (args.a.size(1 - ta) != width || args.y.size(1) != rank || !args.y.IsContiguous() ||
+        args.a.stride(ta) != width || args.a.stride(1 - ta) != 1)
+      return;
+    if (args.b.stride(tb) == 1 && args.b.stride(1 - tb) == width)
+      layout = Layout::Column;
+    else if (args.b.stride(tb) == rank && args.b.stride(1 - tb) == 1)
+      layout = Layout::Row;
+  }
+
+  void execute(const Context &ctx, const Args &args, const Attrs &attrs) override {
+    if (layout == Layout::Generic) return Native{}.execute(ctx, args, attrs);
+    const auto *a = static_cast<const BFloat *>(args.a.data());
+    const auto *b = static_cast<const BFloat *>(args.b.data());
+    auto *y = static_cast<BFloat *>(const_cast<void *>(args.y.data()));
+    const auto stream = static_cast<Stream>(ctx.stream);
+    const float alpha = attrs.alpha.value_or(1.f);
+    const int rows = args.y.size(0);
+    // Alignment can change on plan rebind.
+    const auto addresses = reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b);
+    if (addresses % alignof(Pack) == 0) {
+      if (layout == Layout::Column)
+        long_project<true, true><<<rows, 64, 0, stream>>>(a, b, y, alpha);
+      else
+        long_project<false, true><<<rows, 64, 0, stream>>>(a, b, y, alpha);
+    } else if (layout == Layout::Column) {
+      long_project<true, false><<<rows, 64, 0, stream>>>(a, b, y, alpha);
+    } else {
+      long_project<false, false><<<rows, 64, 0, stream>>>(a, b, y, alpha);
+    }
+    check_launch();
+  }
+};
+} // namespace k17408
+
 // The public GEMM rule and Native domain check matrix ranks, storage and K.
 // Keep one registration and let each layout fall back to Native on rebind.
 struct ProjectionGemm final : sdk::Implementation<contracts::Gemm> {
   k4096::StridedGemm mid;
+  k17408::StridedGemm wide;
 
   ProjectionGemm(const Context &ctx, const Args &args, const Attrs &attrs)
-      : mid(ctx, args, attrs) {}
+      : mid(ctx, args, attrs), wide(ctx, args, attrs) {}
 
   static Support supports(const Context &ctx, const Args &args, const Attrs &attrs) {
     auto support = Native::supports(ctx, args, attrs);
     if (!support || !ctx.stream) return support;
     const auto k = args.a.size(attrs.trans_a.value_or(0) ? -2 : -1);
-    if (k == 2560 || k == 4096) {
+    if (k == 2560 || k == 4096 || k == 17408) {
       int owner = -1;
       if (hipStreamGetDevice(ctx.stream, &owner) != 0 || owner != ctx.device.index())
         return Support::No("Hygon projection requires a stream on the owning device");
@@ -183,6 +288,7 @@ struct ProjectionGemm final : sdk::Implementation<contracts::Gemm> {
 
   void execute(const Context &ctx, const Args &args, const Attrs &attrs) override {
     const auto k = args.a.size(attrs.trans_a.value_or(0) ? -2 : -1);
+    if (k == 17408) return wide.execute(ctx, args, attrs);
     if (k == 4096) return mid.execute(ctx, args, attrs);
     if (k == 2560) return k2560::StridedGemm{}.execute(ctx, args, attrs);
     Native{}.execute(ctx, args, attrs);
