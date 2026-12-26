@@ -136,6 +136,34 @@ void verify(float *x, const std::array<float *, Arms> &out, bool special) {
   require(!(bad || input_bad || mismatches[0] || mismatches[1] || mismatches[2]), "comparison failed");
 }
 
+// Both contexts are created on the single visible device. No operation
+// is ever submitted through a stream owned by the other context.
+void check_stream_context(Device device) {
+  Stream stream;
+  Context a(device), b(device);
+  a.stream = stream.value;
+  aclrtContext primary = nullptr, other = nullptr;
+  require(aclrtGetCurrentContext(&primary) == ACL_SUCCESS && primary, "primary context");
+  const auto &reg = sdk::global_registry();
+  Tensor meta(nullptr, {rows, width}, fp, device);
+  auto admits = [&](const Context &ctx) {
+    return bool(reg.can_prepare<Safe>(ctx, {meta, meta}, {}));
+  };
+  const bool own_a = admits(a);
+  require(aclrtCreateContext(&other, 0) == ACL_SUCCESS && other != primary, "secondary context");
+  require(aclrtCreateStream(&b.stream) == ACL_SUCCESS, "secondary context stream");
+  const bool own_b = admits(b), foreign_a = admits(a);
+  require(aclrtSetCurrentContext(primary) == ACL_SUCCESS, "restore primary context");
+  const bool foreign_b = admits(b);
+  require(aclrtSetCurrentContext(other) == ACL_SUCCESS, "switch context");
+  require(aclrtDestroyStream(b.stream) == ACL_SUCCESS, "destroy secondary stream");
+  require(aclrtDestroyContext(other) == ACL_SUCCESS, "destroy secondary context");
+  require(aclrtSetCurrentContext(primary) == ACL_SUCCESS, "return to primary");
+  std::cout << "CONTEXT same=" << own_a << ',' << own_b << " foreign=" << foreign_a << ','
+            << foreign_b << std::endl;
+  require(own_a && own_b && !foreign_a && !foreign_b && admits(a), "wrong stream context admitted");
+}
+
 void exercise(Device device, bool special) {
   Stream first, second;
   Context c(device), other(device);
@@ -286,6 +314,7 @@ int main(int argc, char **argv) {
     require(aclrtGetDeviceCount(&count) == ACL_SUCCESS && count == 1 &&
             aclrtGetPhyDevIdByUserDevId(0, &id) == ACL_SUCCESS && id == std::stoi(argv[1]), "device map");
     std::cout << "VISIBLE " << count << " logical=0 physical=" << id << std::endl;
+    check_stream_context(device);
     exercise(device, false);
     exercise(device, true);
   } catch (const std::exception &e) {

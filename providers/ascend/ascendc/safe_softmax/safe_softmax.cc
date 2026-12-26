@@ -29,7 +29,12 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
     return Support::No("Ascend SafeSoftmax requires 32-byte aligned contiguous FP32 [65536,4096] rows");
   aclmdlRICaptureStatus status{};
   aclmdlRI graph = nullptr;
+  // With the pinned 9.1 runtime, stream ID and capture queries also succeed
+  // on a foreign context. This read-only query checks context compatibility.
+  // Never change the switch or use its value to choose numerical behavior.
+  std::uint32_t ignored = 0;
   if (!Binding::current(ctx).owner ||
+      aclrtGetStreamOverflowSwitch(ctx.stream, &ignored) != ACL_SUCCESS ||
       aclmdlRICaptureGetInfo(ctx.stream, &status, &graph) != ACL_SUCCESS ||
       status != ACL_MODEL_RI_CAPTURE_STATUS_NONE)
     return Support::No("Ascend SafeSoftmax requires an active non-capturing 910B2C stream");
