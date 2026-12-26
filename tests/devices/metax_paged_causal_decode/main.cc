@@ -11,7 +11,7 @@ using namespace infini::ops::verification::metax_fixture;
 using Decode = contracts::PagedCausalDecode;
 using Word = std::uint16_t;
 constexpr auto bf = DataType::kBFloat16;
-constexpr std::size_t width = 128, kv_heads = 8, page = 16, pages = 3;
+constexpr std::size_t width = 128, kv_heads = 8, page = 16, pages = 6;
 constexpr Word guard = 0x51a5;
 
 template<class T>
@@ -39,26 +39,26 @@ void exercise(const Context &prepare, const Context &other, std::size_t heads) {
   const auto device = prepare.device;
   Storage<Word> q(heads * width, 0), k(pages * page * kv_heads * width, 0);
   Storage<Word> v(k.host.size() - 2, 0), out(heads * width, guard);
-  Storage<int> lengths(1, 0), table(2, 0);
+  Storage<int> lengths(1, 0), table(5, 0);
   auto args = [&](std::size_t offset) {
     return Decode::Args{Tensor(q.at(offset), query, bf, device), Tensor(k.at(offset), cache, bf, device),
                         Tensor(v.at(offset), cache, bf, device),
                         Tensor(lengths.at(offset), {1}, DataType::kInt32, device),
-                        Tensor(table.at(offset), {1, 2}, DataType::kInt32, device),
+                        Tensor(table.at(offset), {1, 5}, DataType::kInt32, device),
                         Tensor(out.at(offset), query, bf, device)};
   };
-  const Decode::Attrs attrs{32, 1.0};
+  const Decode::Attrs attrs{80, 1.0};
   const auto &registry = sdk::global_registry();
   auto plan = registry.prepare<Decode>(prepare, args(0), attrs);
   require(plan.provider_id() == "metax.maca.paged_decode", "unexpected decode provider");
-  for (int n : {0, 1, 15, 16, 17, 31, 32}) {
+  for (int n : {0, 1, 12, 15, 16, 17, 31, 32, 43, 74}) {
     const std::size_t offset = n % 2;
     const auto &ctx = offset ? other : prepare;
     auto a = args(offset);
-    const int first = offset ? 2 : 0;
     lengths.host[offset] = n;
-    table.host[offset] = first;
-    table.host[offset + 1] = 1;
+    // Reverse the page order on rebind and leave one page unreferenced.
+    for (int j = 0; j < 5; ++j)
+      table.host[offset + j] = offset ? 5 - j : j;
     std::fill(q.host.begin(), q.host.end(), 0);
     std::fill(k.host.begin(), k.host.end(), 0);
     std::fill(v.host.begin(), v.host.end(), 0x7fc1); // Poison invisible positions.
@@ -74,8 +74,9 @@ void exercise(const Context &prepare, const Context &other, std::size_t heads) {
     }
     // Distinct one-hot queries select different tokens within the same KV
     // group. A gap of 64 makes the BF16 result exactly the selected row.
+    auto selected = [&](std::size_t h) { return physical(n - 1 - int((h * 7) % n)); };
     for (std::size_t h = 0; n && h < heads; ++h)
-      q.host[offset + h * width + physical(n - 1 - int(h % n))] = 0x4280;
+      q.host[offset + h * width + selected(h)] = 0x4280;
     q.upload();
     k.upload();
     v.upload();
@@ -90,7 +91,7 @@ void exercise(const Context &prepare, const Context &other, std::size_t heads) {
       const auto group = h / (heads / kv_heads);
       for (std::size_t d = 0; d < width; ++d) {
         const auto dst = offset + h * width + d;
-        out.host[dst] = n ? v.host[offset + (physical(n - 1 - int(h % n)) * kv_heads + group) * width + d] : 0;
+        out.host[dst] = n ? v.host[offset + (selected(h) * kv_heads + group) * width + d] : 0;
       }
     }
     q.verify();
