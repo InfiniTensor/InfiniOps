@@ -62,6 +62,23 @@ Other requests retain the product's existing selection. An explicit ID or
 `prepare_fixed` bypasses this selector. Once submission starts, errors propagate.
 Turn AUTO off to restore original defaults. No shared profile edits are required.
 
+## Per-process choice
+
+A combined build with both packages can instead enable
+`INFINIOPS_CAMBRICON_ORDERED_GELU_SWITCH` and
+`INFINIOPS_CAMBRICON_CNNL_GELU_SWITCH` with CNNL AUTO off. Both switches
+default to off. Before registry creation, set
+`INFINIOPS_CAMBRICON_ORDERED_GELU=cnnl` for the same CNNL selector as AUTO,
+or use `1` for the ordered BANG tanh selector. Other values install neither.
+Do not change this variable during registration. Explicit policies and
+capture exclusions still apply. Backward selection is independent.
+
+With the combined SDK and an isolated device, run the
+`tests/devices/cambricon_gelu_tanh` consumer in separate processes with
+the variable unset (no argument), set to `1` (`--ordered`), and set to
+`cnnl` (`--cnnl`). Each run checks automatic dispatch against the selected
+fixed implementation, including threshold boundaries and queue rebinding.
+
 ## Coexistence test
 
 Use a combined installed SDK and its matching InfiniRT and Neuware roots.
