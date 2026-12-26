@@ -146,36 +146,41 @@ __mlu_global__ void rms_rows(RmsRows a, float *partials) {
 #ifdef INFINIOPS_EXPERIMENTAL_MLU_RESIDUAL_RMS
 // Process contiguous residual rows together, but keep each reduction local
 // to one row. The rounded sum is both an output and the RMS input.
+template<int tile>
 __mlu_global__ void residual_forward(RmsRows a) {
-  constexpr int n = 4096, tile = 4, capacity = tile * n;
+  constexpr int n = 4096, capacity = tile * n;
   __nram__ BF input[capacity], skip[capacity];
   __nram__ float x[capacity], aux[capacity], weight[n], inv[tile];
   read_row(weight, input, a.weight, n);
   if (a.offset) __bang_add_scalar(weight, weight, 1.f, n);
-  for (int row = taskId * tile; row < a.rows; row += taskDim * tile) {
-    const int count = a.rows - row < tile ? a.rows - row : tile;
-    const int size = count * n, start = row * n;
-    __memcpy_async(input, a.x + start, size * sizeof(BF), GDRAM2NRAM);
-    __memcpy_async(skip, a.residual + start, size * sizeof(BF), GDRAM2NRAM);
-    __sync_io();
-    __bang_bfloat162float(x, input, size);
-    __bang_bfloat162float(aux, skip, size);
-    __bang_add(x, x, aux, size);
-    round_row(x, skip, size);
-    __memcpy(a.sum + start, skip, size * sizeof(BF), NRAM2GDRAM);
-    __bang_mul(aux, x, x, size);
-    for (int j = 0; j < count; ++j) {
-      float r = 1.f / sqrtf(__bang_sum(aux + j * n, n) / n + a.eps);
-      inv[j] = r;
-      __bang_mul_scalar(x + j * n, x + j * n, r, n);
-    }
-    if (!a.offset) round_row(x, input, size);
-    __bang_cycle_mul(x, x, weight, size, n);
-    __bang_float2bfloat16_rn(input, x, size);
-    __memcpy(a.out + start, input, size * sizeof(BF), NRAM2GDRAM);
-    __memcpy(a.inverse + row, inv, count * sizeof(float), NRAM2GDRAM);
-    __sync_io();
+  const int row = taskId * tile;
+  const int count = a.rows - row < tile ? a.rows - row : tile;
+  const int size = count * n, start = row * n;
+  __memcpy_async(input, a.x + start, size * sizeof(BF), GDRAM2NRAM);
+  __memcpy_async(skip, a.residual + start, size * sizeof(BF), GDRAM2NRAM);
+  __sync_io();
+  __bang_bfloat162float(x, input, size);
+  __bang_bfloat162float(aux, skip, size);
+  __bang_add(x, x, aux, size);
+  round_row(x, skip, size);
+  __memcpy(a.sum + start, skip, size * sizeof(BF), NRAM2GDRAM);
+  __bang_mul(aux, x, x, size);
+  for (int j = 0; j < count; ++j) {
+    float r = 1.f / sqrtf(__bang_sum(aux + j * n, n) / n + a.eps);
+    inv[j] = r;
+    __bang_mul_scalar(x + j * n, x + j * n, r, n);
   }
+  if (!a.offset) round_row(x, input, size);
+  __bang_cycle_mul(x, x, weight, size, n);
+  __bang_float2bfloat16_rn(input, x, size);
+  __memcpy(a.out + start, input, size * sizeof(BF), NRAM2GDRAM);
+  __memcpy(a.inverse + row, inv, count * sizeof(float), NRAM2GDRAM);
+}
+
+template<int tile>
+void launch_residual(const RmsRows &a, cnrtQueue_t queue) {
+  cnrtDim3_t blocks{unsigned(a.rows + tile - 1) / tile, 1, 1};
+  residual_forward<tile><<<blocks, cnrtFuncTypeBlock, queue>>>(a);
 }
 #endif
 
@@ -352,8 +357,9 @@ void rms(const RmsRows &a, float *partials) {
 #ifdef INFINIOPS_EXPERIMENTAL_MLU_RESIDUAL_RMS
   } else if (a.residual && a.sum && !a.dy && !a.dw && !a.gate && !a.rotary &&
              a.width == 4096 && a.pitch == a.width && a.rows >= 256 && a.rows <= 1024) {
-    cnrtDim3_t blocks{unsigned(a.rows + 3) / 4, 1, 1};
-    residual_forward<<<blocks, cnrtFuncTypeBlock, q>>>(a);
+    // Keep at least 64 independent blocks when increasing the tile.
+    if (a.rows >= 512) launch_residual<8>(a, q);
+    else launch_residual<4>(a, q);
 #endif
   } else if (a.dy) rms_rows<true><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
   else rms_rows<false><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
