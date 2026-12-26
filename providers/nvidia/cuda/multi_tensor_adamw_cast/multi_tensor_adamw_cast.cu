@@ -159,8 +159,9 @@ public:
     if (!ctx.stream) return Support::No("AdamW needs an explicit stream");
     auto valid = nvidia::checked_context(ctx, current);
     if (!valid) return valid;
-    if (float(v.beta1) >= 1 || float(v.beta2) >= 1 ||
-        !std::isfinite(float(v.lr / (1. - v.beta1))))
+    // A valid FP64 beta may round to 1.f. As in eager AdamW, compute
+    // its complement and bias correction before narrowing separately.
+    if (!std::isfinite(float(v.lr / (1. - v.beta1))))
       return Support::No("AdamW coefficients exceed the FP32 scalar range");
     for (const auto &g : a.grad)
       if (g.numel() > INT_MAX) return Support::No("oversized AdamW shard");
