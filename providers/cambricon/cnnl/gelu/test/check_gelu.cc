@@ -1,5 +1,8 @@
 #include "device.h"
 #include <infini/ops/contracts/gelu.h>
+#ifdef INFINIOPS_LOCAL_PROVIDERS
+#include <infini/ops/local_providers.h>
+#endif
 #include <cnnl.h>
 #include <dlfcn.h>
 
@@ -321,12 +324,84 @@ void shape(std::size_t rows, std::size_t cols, bool approx, bool batched, bool a
             << " old_range=" << a.front() << "-" << a.back()
             << " cnnl_range=" << b.front() << "-" << b.back() << " ratio=" << a[4]/b[4] << '\n';
 }
+
+#ifdef INFINIOPS_LOCAL_PROVIDERS
+// Exercise both the installed shared library and the target-local package.
+// Keep tracing outside the executable so its ELF link map sees the real CNNL.
+void embedded(const sdk::Registry &local, std::size_t rows, std::size_t cols, bool approx) {
+  const auto &global = sdk::global_registry();
+  const std::size_t n = rows * cols;
+  Queue first, second;
+  Context ctx(dev);
+  ctx.stream = first.value;
+  std::vector<Word> data(n + 2, 0x4351), guard(n + 2, 0x7fc0);
+  std::mt19937 random(251227);
+  std::normal_distribution<float> normal(0.f, 1.5f);
+  for (std::size_t i = 1; i <= n; ++i) data[i] = rounded(normal(random));
+  data[1] = rounded(-3.f);
+  Buffer input(data.size() * 2), a(input.bytes), b(input.bytes);
+  auto view = [&](Buffer &buf, int offset) {
+    return Tensor(static_cast<Word *>(buf.data) + offset, {1, rows, cols}, bf, dev);
+  };
+  auto x = view(input, 1), y = view(a, 1), z = view(b, 1);
+  auto installed = global.prepare<G>(ctx, {x, y}, {approx}, cnnl);
+  auto attached = local.prepare<G>(ctx, {x, z}, {approx}, cnnl);
+  require(installed.provider_id() == cnnl.provider_id && attached.provider_id() == cnnl.provider_id &&
+          installed.workspace_size_in_bytes() == attached.workspace_size_in_bytes(),
+          "inconsistent installed and local plans");
+  Buffer ws(installed.workspace_size_in_bytes());
+  ctx.workspace = ws.data;
+  ctx.workspace_size_in_bytes = ws.bytes;
+  for (int pass = 0; pass < 2; ++pass) {
+    ctx.stream = pass ? second.value : first.value;
+    if (pass) std::reverse(data.begin() + 1, data.end() - 1);
+    input.put(data);
+    a.put(guard);
+    b.put(guard);
+    auto src = view(input, 1);
+    auto u = view(pass ? b : a, 1), v = view(pass ? a : b, 1);
+    require(!attached.run_if_supported(ctx, {src, src}, {approx}) &&
+            !attached.run_if_supported(ctx, {src, v}, {!approx}), "invalid rebind accepted");
+    std::cout << "shape=1x" << rows << "x" << cols << " tanh=" << approx
+              << " queue=" << ctx.stream << " pass=" << pass << " provider="
+              << attached.provider_id() << " workspace=" << ws.bytes << '\n';
+    // Single ordered queue also orders reuse of the caller-owned workspace.
+    installed.run(ctx, {src, u});
+    attached.run(ctx, {src, v});
+    check(cnrtQueueSync(pass ? second.value : first.value));
+    auto actual = a.get<Word>();
+    require(actual == b.get<Word>() && actual.front() == guard.front() &&
+            actual.back() == guard.back() && input.get<Word>() == data, "embedded mismatch or guard");
+    Stats stats;
+    for (std::size_t i = 1; i <= n; ++i)
+      stats.record(data[i], actual[i], rounded(static_cast<float>(reference(decode(data[i]), approx))),
+                   approx);
+    stats.print("installed=attached vs rounded reference");
+    require(!stats.wrong && !stats.nonfinite, "embedded FP64 error");
+  }
+}
+#endif
+
 } // namespace
 
 int main(int argc, char **argv) try {
   std::cout << std::unitbuf;
   identify();
   const std::string mode = argc == 2 ? argv[1] : "";
+#ifdef INFINIOPS_LOCAL_PROVIDERS
+  if (mode == "--embedded") {
+    sdk::Registry local;
+    sdk::register_local_providers(local);
+    local.freeze();
+    for (bool approx : {false, true}) {
+      embedded(local, 4096, 4304, approx);
+      embedded(local, 316, 10240, approx);
+      embedded(local, 17, 257, approx);
+    }
+    std::cout << "CNNL GELU embedded PASS\n";
+    return 0;
+  }
+#endif
   require(argc <= 2 && (mode.empty() || mode == "--auto" || mode == "--standalone" ||
                         mode == "--trace"), "invalid test mode");
   const bool automatic = mode == "--auto" || mode == "--trace";
