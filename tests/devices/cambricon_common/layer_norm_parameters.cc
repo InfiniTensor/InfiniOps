@@ -44,11 +44,14 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
   auto reference = registry.prepare<Grad>(ctx, a, attrs);
   setenv(key, mode, 1);
   auto trial = registry.prepare<Grad>(ctx, a, attrs);
+  unsetenv(key);
   require(trial.provider_id().rfind("cambricon.cnnl.layer_norm_backward:", 0) == 0,
           "wrong provider");
   const auto size = trial.workspace_size_in_bytes();
   const auto pitch = width == 1025 ? 1152 : width;
-  require(expected ? size == 16 * pitch * sizeof(float) && size < reference.workspace_size_in_bytes()
+  const auto vectors = mask == 6 ? 2 : 1;
+  const auto ordered_size = 8 * vectors * pitch * sizeof(float);
+  require(expected ? size == ordered_size && size < reference.workspace_size_in_bytes()
                    : size == reference.workspace_size_in_bytes(), "incorrect parameter route");
   Buffer scratch(reference.workspace_size_in_bytes()), temp(size);
   auto submit = [&](auto &plan, Buffer &space, Word guard, const Grad::Args &args,
@@ -65,17 +68,17 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
       require(out->front() == guard && out->back() == guard, "parameter boundary write");
       out->front() = out->back() = 0;
     }
-    if (!a.grad_weight) {
+    if (!args.grad_weight) {
       require(std::all_of(weight.begin() + 1, weight.end() - 1,
                           [=](Word x) { return x == guard; }), "unrequested weight write");
       weight.clear();
     }
-    if (!a.grad_bias) {
+    if (!args.grad_bias) {
       require(std::all_of(bias.begin() + 1, bias.end() - 1,
                           [=](Word x) { return x == guard; }), "unrequested bias write");
       bias.clear();
     }
-    return std::array<std::vector<Word>, 3>{a.grad_input ? dx.get<Word>() : std::vector<Word>{},
+    return std::array<std::vector<Word>, 3>{args.grad_input ? dx.get<Word>() : std::vector<Word>{},
                                             std::move(weight), std::move(bias)};
   };
   if (expected) {
@@ -86,7 +89,7 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
     require(rejected, "short workspace accepted");
   }
   std::mt19937 rng(41);
-  for (int pattern = 0; pattern < (expected ? 4 : 1); ++pattern) {
+  for (int pattern = 0; pattern < (expected ? 5 : 1); ++pattern) {
     for (std::size_t i = 0; i < n; ++i) {
       values[i] = 0x4000; // 2
       grads[i] = i >= n - width ? 0x3f80 : 0; // Only the very last row contributes.
@@ -98,6 +101,10 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
       } else if (pattern == 3) {
         values[i] = Word(i);
         grads[i] = Word(179 * i);
+      } else if (pattern == 4) {
+        // Cancellation across tiles makes a change in reduction order visible.
+        values[i] = 0x3f80;
+        grads[i] = i / width == rows - 1 ? 0xe0ad : (i / width == i % width ? 0x60ad : 0x3f80);
       }
     }
     x.put(values);
@@ -127,8 +134,13 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
         buf.put(data);
         return Tensor(static_cast<T *>(buf.data) + 1, dims, dtype, ctx.device);
       };
+      std::vector<float> means(rows), scales(rows);
+      for (std::size_t r = 0; r < rows; ++r) {
+        means[r] = static_cast<float>(r % 29) * 0.017f - 0.2f;
+        scales[r] = static_cast<float>(r % 37) * 0.031f + 0.7f;
+      }
       Grad::Args rebound{shifted(dy2, values, shape, bf), shifted(x2, grads, shape, bf),
-                         shifted(m2, inv, stats, fp), shifted(s2, inv, stats, fp),
+                         shifted(m2, means, stats, fp), shifted(s2, scales, stats, fp),
                          shifted(g2, weights, {width}, bf), {}, {}, {}};
       Buffer dw2(dw.bytes), db2(db.bytes);
       if (a.grad_weight)
@@ -137,12 +149,21 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
         rebound.grad_bias.emplace(static_cast<Word *>(db2.data) + 1, Shape{width}, bf, ctx.device);
       const auto second = submit(reference, scratch, 0xaaaa, rebound, dw2, db2);
       require(second == submit(trial, space, 0x5555, rebound, dw2, db2), "rebound gradient bits changed");
-      auto reject = [&](Context bad, Grad::Args args) {
+      // Input views may coincide. Output views must remain disjoint.
+      auto shared = rebound;
+      shared.weight.emplace(static_cast<Word *>(x2.data) + 1, Shape{width}, bf, ctx.device);
+      const auto shared_ref = submit(reference, scratch, 0xaaaa, shared, dw2, db2);
+      require(shared_ref == submit(trial, space, 0x5555, shared, dw2, db2),
+              "shared input gradient bits changed");
+      auto reject = [&](Context bad, const Grad::Args &args) {
         try { trial.run(bad, args); } catch (const std::invalid_argument &) { return; }
         require(false, "overlap accepted");
       };
       auto bad = rebound;
       (bad.grad_weight ? bad.grad_weight : bad.grad_bias).emplace(*bad.weight);
+      reject(ctx, bad);
+      (bad.grad_weight ? bad.grad_weight : bad.grad_bias).emplace(
+          static_cast<Word *>(x2.data), Shape{width}, bf, ctx.device);
       reject(ctx, bad);
       if (a.grad_weight && a.grad_bias) {
         auto same = rebound;
@@ -160,7 +181,7 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
         return copy.front() == T{} && std::equal(host.begin(), host.end(), copy.begin() + 1);
       };
       require(unchanged(x2, grads) && unchanged(dy2, values) && unchanged(g2, weights) &&
-              unchanged(m2, inv) && unchanged(s2, inv), "rebound input modified");
+              unchanged(m2, means) && unchanged(s2, scales), "rebound input modified");
       ctx.stream = original_stream;
     }
     require(x.get<Word>() == values && dy.get<Word>() == grads &&
@@ -179,7 +200,7 @@ int main() {
   Queue queue;
   Context ctx(Device(Device::Type::kCambricon, 0));
   ctx.stream = queue.value;
-  for (std::size_t width : {1025, 1024, 1152}) {
+  for (std::size_t width : {1024, 1025, 1152}) {
     const std::size_t rows = width == 1152 ? 4096 : 1025;
     for (int mask : {6, 2, 4}) {
       compare(ctx, rows, width, mask, "2", true);

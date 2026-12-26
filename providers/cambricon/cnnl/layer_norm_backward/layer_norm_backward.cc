@@ -80,7 +80,8 @@ public:
     if (ordered_parameters(a)) {
       parameter_width_ = static_cast<int>(a.input.size(-1));
       const int pitch = (parameter_width_ + 127) & ~127;
-      total_ = 8 * 2 * pitch * sizeof(float);
+      const int vectors = a.grad_weight && a.grad_bias ? 2 : 1;
+      total_ = 8 * vectors * pitch * sizeof(float);
       return;
     }
 #endif
