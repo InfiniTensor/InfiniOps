@@ -1,5 +1,6 @@
 #include "state.h"
 
+#include <algorithm>
 #include <iostream>
 
 namespace {
@@ -76,6 +77,19 @@ void bindings(const sdk::Registry &reg, Context ctx, const Policy &policy, size_
     old.verify();
   }
   std::cout << plan.provider_id() << " independent steps, aliases, stream, rebind, tail=" << tail << std::endl;
+}
+
+void signed_zero(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  State s({1025});
+  std::fill_n(s.g.host.begin(), s.n, Bits(0x8000));
+  std::fill_n(s.m.host.begin(), s.n, -1.f);
+  s.t.host[0] = 0;
+  s.upload();
+  const auto a = s.bind(ctx, 0);
+  reg.prepare<Adam>(ctx, a, {.001, 0., 0., 1e-8, 0.}, policy).call(ctx, a);
+  checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+  std::fill_n(s.m.host.begin(), s.n, -0.f);
+  s.m.verify("lerp negative zero");
 }
 
 void specials(const sdk::Registry &reg, Context ctx, const Policy &policy) {
@@ -219,6 +233,7 @@ int main(int argc, char **argv) try {
   const Policy policy{};
   for (size_t tail : {1, 511, 512, 513, 1023, 1024, 1025, 4096, 32769, 65536}) bindings(reg, ctx, policy, tail);
   bias(reg, ctx, policy);
+  signed_zero(reg, ctx, policy);
   specials(reg, ctx, policy);
   ordinary(reg, ctx, policy);
   std::cout << "PASS Hygon native AdamW bias, NaN, infinity, ties, recurrence and rebind\n";

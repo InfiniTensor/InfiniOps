@@ -73,7 +73,9 @@ __device__ void update(Bits grad, float &w, float &m, float &v, Bits &param,
 #pragma clang fp contract(off)
   const float g = widen(grad);
   const float delta = __fsub_rn(g, m);
-  m = c.alpha < .5f ? fmaf(c.alpha, delta, m) : fmaf(c.alpha - 1.f, delta, g);
+  // Native lerp subtracts (1-alpha)*delta. Preserve the negative zero
+  // multiplier when alpha rounds to one, including beta1 == 0.
+  m = c.alpha < .5f ? fmaf(c.alpha, delta, m) : fmaf(-(1.f - c.alpha), delta, g);
   const float scaled = __fmul_rn(float(c.beta2), v);
   v = c.weight == 1.f ? fmaf(g, g, scaled) : fmaf(c.weight, __fmul_rn(g, g), scaled);
   const float denom = sqrtf(v) / bias.divisor + c.eps;
