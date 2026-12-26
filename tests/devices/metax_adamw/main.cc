@@ -94,7 +94,7 @@ void cancellation(const sdk::Registry &reg, Context ctx, size_t n) {
   s.verify();
 }
 
-void specials(const sdk::Registry &reg, Context ctx) {
+void specials(const sdk::Registry &reg, Context ctx, const Policy &policy) {
   State s({8, 65536});
   const Bits gradients[] = {0, 0x8000, 0x7f80, 0xff80, 0x7fc1, 0x3f80, 0xbf80, 0};
   for (size_t i = 0; i < s.n; ++i) {
@@ -106,7 +106,7 @@ void specials(const sdk::Registry &reg, Context ctx) {
   s.t.host[1] = 8;
   s.upload();
   const auto a = s.bind(ctx, 0);
-  reg.prepare<Adam>(ctx, a, {.5, 0., 0., 1., 0.}).call(ctx, a);
+  reg.prepare<Adam>(ctx, a, {.5, 0., 0., 1., 0.}, policy).call(ctx, a);
   check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
   s.g.verify("special gradient");
   ++s.t.host[0]; ++s.t.host[1];
@@ -281,6 +281,142 @@ void residues(const sdk::Registry &reg, Context ctx) {
   std::cout << "PASS residues, mixed tails, skew, signed zero and independent steps\n";
 }
 
+// Inverting a rounded lerp weight changes a small beta even when all
+// inputs, intermediates and results are finite. Use independent counters
+// and an exact power-of-two input to expose coefficient loss directly.
+void small_betas(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  for (double beta : {0x1p-27, 0x1.8p-25, 0x1.8p-24, 0x1.8p-20, .0001, .02}) {
+    State s({4, 1});
+    s.t.host[0] = 0;
+    s.t.host[1] = 8;
+    for (size_t i = 0; i < s.n; ++i) {
+      s.g.host[i] = 0;
+      s.w.host[i] = s.v.host[i] = 0;
+      s.m.host[i] = i % 2 ? -0x1p26f : 0x1p26f;
+    }
+    s.upload();
+    const auto a = s.bind(ctx, 0);
+    reg.prepare<Adam>(ctx, a, {1., beta, .999, 1., 0.}, policy).call(ctx, a);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    ++s.t.host[0]; ++s.t.host[1];
+    for (size_t i = 0; i < s.n; ++i) {
+      const auto t = i < s.sizes.front() ? s.t.host[0] : s.t.host[1];
+      const double first = beta * s.m.host[i];
+      const double correction = 1. - std::pow(beta, t);
+      s.m.host[i] = float(first);
+      s.w.host[i] = float(-first / correction);
+      s.p.host[i] = bf16(s.w.host[i]);
+    }
+    s.verify();
+  }
+  // The old second moment must also use beta2 directly.
+  State s({1});
+  s.t.host[0] = 0;
+  s.g.host[0] = 0;
+  s.m.host[0] = s.w.host[0] = 0;
+  s.v.host[0] = 0x1p26f;
+  s.upload();
+  const auto a = s.bind(ctx, 0);
+  const auto near_one = std::nextafter(1., 0.);
+  require(!reg.can_prepare<Adam>(ctx, a, {1., near_one, .999, 1., 0.}, policy) &&
+          !reg.can_prepare<Adam>(ctx, a, {1., .9, near_one, 1., 0.}, policy), "rounded beta");
+  reg.prepare<Adam>(ctx, a, {1., .9, 0x1.8p-25, 1., 0.}, policy).call(ctx, a);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  s.t.host[0] = 1;
+  s.v.host[0] = 3;
+  s.p.host[0] = 0;
+  s.verify();
+  std::cout << "PASS small betas, beta1=3*2^-26 yields m=3, master=-0x1.800002p1, param=-3\n";
+}
+
+// g*g exceeds FP32, but (1-beta2)*g*g = 2^122. Check the corrected
+// divisor and writeback as well as the stored moment on both schedules.
+void scaled_square(const sdk::Registry &reg, Context ctx, const Policy &policy) {
+  Array<Bits> table(512);
+  ctx.workspace = table.at(0);
+  ctx.workspace_size_in_bytes = table.bytes();
+  for (size_t n : {10240, 32769}) {
+    State s(std::vector<size_t>(37, n));
+    for (size_t j = 0; j < s.sizes.size(); ++j) s.t.host[j] = 0;
+    for (size_t i = 0; i < s.n; ++i) {
+      s.g.host[i] = bf16(i % 2 ? 0x1p65f : -0x1p65f);
+      s.w.host[i] = 1;
+      s.m.host[i] = s.v.host[i] = 0;
+    }
+    s.upload();
+    const auto a = s.bind(ctx, 0);
+    const Adam::Attrs attrs{.25, .5, 1. - 0x1p-8, 1., 0.};
+    reg.prepare<Adam>(ctx, a, attrs, policy).call(ctx, a);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    for (size_t j = 0; j < s.sizes.size(); ++j) s.t.host[j] = 1;
+    for (size_t i = 0; i < s.n; ++i) {
+      s.m.host[i] = i % 2 ? 0x1p64f : -0x1p64f;
+      s.v.host[i] = 0x1p122f;
+      s.w.host[i] = i % 2 ? .75f : 1.25f;
+      s.p.host[i] = bf16(s.w.host[i]);
+    }
+    s.verify();
+  }
+  std::cout << "PASS finite scaled square for BF16 +/-2^65 and BF16 writeback\n";
+}
+
+// Cross the single-block cutoff, both descriptor capacities and a final
+// short group. A cached plan must not remember any old addresses.
+void grouped_batches(const sdk::Registry &reg, Context ctx) {
+  const Policy policy{std::string("metax.maca.multi_tensor_adamw_cast.grouped:") + Adam::hash};
+  small_betas(reg, ctx, policy);
+  scaled_square(reg, ctx, policy);
+  specials(reg, ctx, policy);
+  const Adam::Attrs attrs{.25, 0., 0., 1., 0.};
+  Array<Bits> table(512);
+  Stream other;
+  for (unsigned count : {16, 31, 32, 33, 63, 64, 65, 76, 77, 128}) {
+    std::vector<size_t> sizes(count, 2560);
+    sizes[0] = count == 65 || count == 128 ? 16385 : 16384;
+    sizes[1] = 16383;
+    State old(sizes);
+    old.upload();
+    auto plan = reg.prepare<Adam>(ctx, old.bind(ctx, 0), attrs, policy);
+    require(plan.provider_id() == policy.provider_id, "unexpected grouped provider");
+    const size_t bytes = count <= 32 ? count * 16 : sizes[0] == 16385 ? 1024 : 0;
+    require(plan.workspace_size_in_bytes() == bytes, "grouped batch workspace");
+    for (size_t offset : {0, 1}) {
+      auto run = ctx;
+      if (offset) run.stream = other.value;
+      run.workspace = bytes ? table.at(0) : nullptr;
+      run.workspace_size_in_bytes = bytes;
+      State s(sizes);
+      for (unsigned j = 0; j < count; ++j)
+        s.t.host[j] = j * 1234567;
+      for (size_t i = offset; i < offset + s.n; ++i) {
+        s.g.host[i] = bf16(i % 2 ? 1.f : -1.f);
+        s.w.host[i] = 0x1.01p0f;
+        s.m.host[i] = s.v.host[i] = 0;
+      }
+      s.upload();
+      auto a = s.bind(run, offset);
+      require(!plan.run_if_supported(run, s.bind(run, offset, 1), attrs), "grouped step alias");
+      if (bytes) {
+        auto bad = run;
+        --bad.workspace_size_in_bytes;
+        require(!plan.run_if_supported(bad, a, attrs), "grouped short workspace");
+      }
+      plan.call(run, a);
+      check(mcStreamSynchronize(static_cast<mcStream_t>(run.stream)));
+      for (unsigned j = 0; j < count; ++j) ++s.t.host[j];
+      for (size_t i = offset; i < offset + s.n; ++i) {
+        s.m.host[i] = i % 2 ? 1.f : -1.f;
+        s.v.host[i] = 1.f;
+        s.w.host[i] -= .125f * s.m.host[i];
+        s.p.host[i] = bf16(s.w.host[i]);
+      }
+      s.verify();
+      old.verify();
+    }
+  }
+  std::cout << "PASS grouped batches, tails, workspace and rebound streams\n";
+}
+
 void invalid(const sdk::Registry &reg, Context ctx) {
   State state({16, 16});
   state.upload();
@@ -347,7 +483,10 @@ int main(int argc, char **argv) {
   bias(reg, ctx);
   staged(reg, ctx);
   residues(reg, ctx);
-  specials(reg, ctx);
+  grouped_batches(reg, ctx);
+  specials(reg, ctx, {});
+  small_betas(reg, ctx, {});
+  scaled_square(reg, ctx, {});
   ordinary(reg, ctx);
   for (size_t n : {1, 257, 1025, 4096, 4097, 32769, 65536}) cancellation(reg, ctx, n);
   std::cout << "PASS bias, NaN, infinity, ties and finite cancellations\n";
