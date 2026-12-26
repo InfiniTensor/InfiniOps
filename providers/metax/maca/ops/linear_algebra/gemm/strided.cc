@@ -5,23 +5,9 @@
 #define INFINIOPS_MACA_VIEW
 #include "../../../../../common/gpu/gemm.h"
 
+#include "rank_eight.h"
+
 namespace {
-template<int Count> struct alignas(2 * Count) Pack {
-  BFloat value[Count];
-};
-
-template<int Count, bool Packed>
-__device__ Pack<Count> load_pack(const BFloat *p) {
-  Pack<Count> result;
-  if constexpr (Packed) {
-    __builtin_memcpy(&result, __builtin_assume_aligned(p, alignof(Pack<Count>)), sizeof(result));
-  } else {
-#pragma unroll
-    for (int i = 0; i < Count; ++i) result.value[i] = p[i];
-  }
-  return result;
-}
-
 // Long rank-eight dot products would otherwise put all rows in at most
 // four blocks. Give each row a block and hide memory latency by unrolling
 // consecutive K values. Preserve the generic FP32 accumulation order.
@@ -51,7 +37,26 @@ __global__ void long_project(const BFloat *a, const BFloat *b, BFloat *y, float 
   y[row * 8 + col] = BFloat(alpha * sum);
 }
 
-struct StridedGemm final : sdk::Implementation<contracts::Gemm> {
+template<bool Packed>
+__global__ void expand(const BFloat *a, const BFloat *b, BFloat *y,
+                       int width, int tokens, float alpha) {
+  const int col = blockIdx.x * 256 + threadIdx.x;
+  const auto w = load_pack<8, Packed>(b + col * 8);
+#pragma unroll
+  for (int i = 0; i < 4; ++i) {
+    const int row = blockIdx.y * 4 + i;
+    if (row < tokens) {
+      const auto x = load_pack<8, Packed>(a + row * 8);
+      float sum = 0;
+#pragma unroll
+      for (int k = 0; k < 8; ++k)
+        sum += float(x.value[k]) * float(w.value[k]);
+      y[row * width + col] = BFloat(alpha * sum);
+    }
+  }
+}
+
+struct StridedGemm final : sdk::Implementation<contracts::Gemm>, RankEight {
   using Args = contracts::Gemm::Args;
   using Attrs = contracts::Gemm::Attrs;
 
@@ -69,39 +74,33 @@ struct StridedGemm final : sdk::Implementation<contracts::Gemm> {
     return Native::supports(ctx, args, attrs);
   }
 
-  // Native::supports limits the output count to floor(2^24 / K).
-  // Specialize only row-major A and compact B with a dense destination.
-  int rows = 0;
-  bool column = false;
-
-  StridedGemm(const Context &, const Args &args, const Attrs &attrs) {
+  StridedGemm(const Context &, const Args &args, const Attrs &attrs) : RankEight(args, attrs) {
     if (!owner.context)
       throw std::invalid_argument("MetaX strided GEMM requires an active context");
-    for (const Tensor *t : {&args.a, &args.b, &args.y})
-      if (t->ndim() != 2 || t->dtype() != DataType::kBFloat16) return;
-    const int ta = attrs.trans_a.value_or(0), tb = attrs.trans_b.value_or(0);
-    if (!args.y.IsContiguous() || args.y.size(1) != 8 ||
-        args.a.size(1 - ta) != 17408 || args.a.stride(ta) != 17408 ||
-        args.a.stride(1 - ta) != 1)
-      return;
-    column = args.b.stride(tb) == 1 && args.b.stride(1 - tb) == 17408;
-    if (column || (args.b.stride(tb) == 8 && args.b.stride(1 - tb) == 1))
-      rows = static_cast<int>(args.y.size(0));
   }
 
   void execute(const Context &ctx, const Args &args, const Attrs &attrs) override {
     check_launch();
-    if (!rows) return Native{}.execute(ctx, args, attrs);
+    if (path != Path::Expand && !(path == Path::Project && k == 17408)) return Native{}.execute(ctx, args, attrs);
     const auto *a = static_cast<const BFloat *>(args.a.data());
     const auto *b = static_cast<const BFloat *>(args.b.data());
     auto *y = static_cast<BFloat *>(const_cast<void *>(args.y.data()));
     const auto stream = static_cast<Stream>(ctx.stream);
     const float alpha = attrs.alpha.value_or(1.f);
-    const auto addresses = reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b);
-    if (column && addresses % alignof(Pack<8>) == 0)
-      long_project<true, true><<<rows, 8, 0, stream>>>(a, b, y, alpha);
-    else if (column) long_project<true><<<rows, 8, 0, stream>>>(a, b, y, alpha);
-    else long_project<false><<<rows, 8, 0, stream>>>(a, b, y, alpha);
+    if (path == Path::Project) {
+      const auto addresses = reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b);
+      if (column && addresses % alignof(Pack<8>) == 0)
+        long_project<true, true><<<m, 8, 0, stream>>>(a, b, y, alpha);
+      else if (column) long_project<true><<<m, 8, 0, stream>>>(a, b, y, alpha);
+      else long_project<false><<<m, 8, 0, stream>>>(a, b, y, alpha);
+    } else {
+      const dim3 grid(n / 256, (m + 3) / 4);
+      const auto addresses = reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b);
+      if (addresses % alignof(Pack<8>) == 0)
+        expand<true><<<grid, 256, 0, stream>>>(a, b, y, n, m, alpha);
+      else
+        expand<false><<<grid, 256, 0, stream>>>(a, b, y, n, m, alpha);
+    }
     check_launch();
   }
 };

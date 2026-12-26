@@ -278,26 +278,32 @@ std::unique_ptr<sdk::Kernel<Op>> prepare(const Context &, const typename Op::Arg
   return std::make_unique<Fallback>();
 }
 
-template<class Op, class Fallback>
-void register_rows(sdk::Registry &registry, const std::string &name) {
+struct metax_maca_layer_norm_training final {
+  static void publish(sdk::Registry &registry);
+};
+
+void metax_maca_layer_norm_training::publish(sdk::Registry &registry) {
   constexpr auto device = Backend::device;
-  const auto id = name + ":" + Op::hash;
-  const auto supports = [](const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &) {
+  const auto f = std::string("metax.maca.layer_norm_training:") + Forward::hash;
+  const auto b = std::string("metax.maca.layer_norm_backward:") + Backward::hash;
+  const auto forward = [](const Context &ctx, const Forward::Args &a, const Forward::Attrs &) {
     return common::supported<Backend>(ctx, a);
   };
-  registry.add<Op>({id, Op::hash, supports, prepare<Op, Fallback>, device});
-  registry.set_default<Op>(device, id);
+  const auto backward = [](const Context &ctx, const Backward::Args &a, const Backward::Attrs &) {
+    return common::supported<Backend>(ctx, a);
+  };
+  using GenericForward = common::Forward<Backend, 128>;
+  using GenericBackward = common::Backward<Backend>;
+  registry.add<Forward>({f, Forward::hash, forward, prepare<Forward, GenericForward>, device});
+  registry.add<Backward>({b, Backward::hash, backward, prepare<Backward, GenericBackward>, device});
+  registry.set_default<Forward>(device, f);
+  registry.set_default<Backward>(device, b);
   // FP32 dX and bias-only Y may round differently from the generic kernels.
   // Keep their original path unless the caller explicitly selects rows.
-  registry.add_variant<Op>({name + ".rows:" + Op::hash, Op::hash, supports,
-                            prepare<Op, Fallback, true>, device});
+  registry.add_variant<Forward>({std::string("metax.maca.layer_norm_training.rows:") + Forward::hash,
+                                 Forward::hash, forward, prepare<Forward, GenericForward, true>, device});
+  registry.add_variant<Backward>({std::string("metax.maca.layer_norm_backward.rows:") + Backward::hash,
+                                  Backward::hash, backward, prepare<Backward, GenericBackward, true>, device});
 }
-
-struct metax_maca_layer_norm_training final {
-  static void publish(sdk::Registry &registry) {
-    register_rows<Forward, common::Forward<Backend, 128>>(registry, "metax.maca.layer_norm_training");
-    register_rows<Backward, common::Backward<Backend>>(registry, "metax.maca.layer_norm_backward");
-  }
-};
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, metax_maca_layer_norm_training)

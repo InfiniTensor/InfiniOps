@@ -33,6 +33,8 @@ using Bits = std::uint16_t;
 constexpr auto bf16 = DataType::kBFloat16;
 const Policy blas{std::string("pilot.metax.gemm.0:") + Gemm::hash};
 
+const Policy parallel{"metax_maca.metax.linear_algebra.gemm.parallel"};
+
 Bits encode(float x) {
   std::uint32_t bits;
   std::memcpy(&bits, &x, sizeof(bits));
@@ -98,7 +100,7 @@ struct Matrix {
 // A pure address change must not alter the order of FP32 additions. The
 // nonzero entries are exactly representable, including the expected sums.
 void check_rebind(const sdk::Registry &registry, const Context &ctx, std::size_t width,
-                  bool column) {
+                  bool column, bool opt_in = false) {
   Matrix a(3, width, false, 8), a2(3, width, false, 1);
   Matrix b(width, 8, column, 8), b2(width, 8, column, 1);
   const float large = 0x1p127f;
@@ -114,8 +116,10 @@ void check_rebind(const sdk::Registry &registry, const Context &ctx, std::size_t
   Matrix y(3, 8, false, 8);
   Gemm::Attrs attrs;
   attrs.allow_reduced_precision_reduction = true;
-  auto plan = registry.prepare<Gemm>(ctx, {a.view(ctx.device), b.view(ctx.device), y.view(ctx.device)}, attrs);
-  require(plan.provider_id() == "metax_maca.metax.linear_algebra.gemm.strided", "wrong provider");
+  auto plan = registry.prepare<Gemm>(ctx, {a.view(ctx.device), b.view(ctx.device), y.view(ctx.device)}, attrs,
+                                     opt_in ? parallel : Policy{});
+  require(plan.provider_id() == (opt_in ? parallel.provider_id : "metax_maca.metax.linear_algebra.gemm.strided"),
+          "wrong provider");
   for (int mask : {0, 2, 1, 3, 0}) {
     y.data.upload();
     plan.call(ctx, {(mask & 1 ? a2 : a).view(ctx.device), (mask & 2 ? b2 : b).view(ctx.device),
@@ -277,30 +281,47 @@ void check_failures(const sdk::Registry &registry, const Context &ctx) {
   std::cout << "PASS failed launch, untouched output and default stream recovery" << std::endl;
 }
 
-enum class Mode { DX, BT, BView, Padded, Extreme };
+enum class Mode { DX, BT, BView, AT, AView, Forward, Padded, Extreme };
 
 void exercise(const sdk::Registry &registry, Context ctx, std::size_t t, std::size_t width,
               Mode mode) {
-  const bool right = mode == Mode::BT || mode == Mode::BView;
-  const auto m = t, n = std::size_t{8}, k = width;
+  const bool left = mode == Mode::AT || mode == Mode::AView;
+  const bool forward = mode == Mode::Forward;
+  const bool right = mode == Mode::BT || mode == Mode::BView || forward;
+  const auto m = left ? width : t;
+  const auto n = forward ? width : 8;
+  const auto k = left ? t : forward ? 8 : width;
   const int pad = mode == Mode::Padded ? 3 : 0;
   Gemm::Attrs attrs;
   attrs.allow_reduced_precision_reduction = true;
-  attrs.trans_a = 0;
+  attrs.trans_a = mode == Mode::AT;
   attrs.trans_b = mode == Mode::BT;
   if (right) attrs.alpha = -0.5f;
-  const auto offset = mode == Mode::BT ? 8 : 1;
-  Matrix a(m, k, false, offset, pad), b(k, n, right, offset, pad), y(m, n, false, offset, pad);
-  Matrix first_a(m, k, false, 8, pad), first_b(k, n, right, 8, pad), first_y(m, n, false, 8, pad);
+  if (t == 257) {
+    attrs.allow_reduced_precision_reduction = false;
+    attrs.allow_split_k = false;
+  }
+  const bool aligned = t == 262 || t == 316 || mode == Mode::BT || mode == Mode::AT ||
+                       (mode == Mode::Forward && width == 2560);
+  const auto offset = aligned ? 8 : 1;
+  Matrix a(m, k, left, offset, pad), b(k, n, right, offset, pad), y(m, n, false, offset, pad);
+  Matrix first_a(m, k, left, 8, pad), first_b(k, n, right, 8, pad), first_y(m, n, false, 8, pad);
   a.fill(17);
   b.fill(53);
+  if (left) {
+    // The first two positive contributions at k=0,16 share a partial sum.
+    for (std::size_t p = 0; p < k; ++p) {
+      a.at(0, p) = encode(p == 0 || p == 16 ? 0x1p127f : p == 1 ? -0x1p127f : 0.f);
+      b.at(p, 0) = encode(1.f);
+    }
+  }
   // Sparse first call has an exact independent result. Both allocations
   // stay live while the plan is rebound to a second stream and address set.
   first_b.fill(71);
   for (std::size_t i = 0; i < m; ++i)
     for (std::size_t p = 0; p < k; ++p)
       first_a.at(i, p) = encode(p == i % k ? 1.f : 0.f);
-  if (t > 120)
+  if (t == 410 || (width == 17408 && t > 120))
     for (std::size_t i = 0; i < m; ++i)
       for (std::size_t p = 0; p < k; ++p)
         a.at(i, p) = encode(p == 0 ? 1.f : 0.f);
@@ -315,12 +336,16 @@ void exercise(const sdk::Registry &registry, Context ctx, std::size_t t, std::si
                          first_b.view(ctx.device, *attrs.trans_b), first_y.view(ctx.device)};
   const Gemm::Args rebound{a.view(ctx.device, *attrs.trans_a),
                            b.view(ctx.device, *attrs.trans_b), y.view(ctx.device)};
-  if (t > 120) {
+  if ((width == 5120 && t == 410) || (width == 17408 && t > 120)) {
     require(!registry.can_prepare<Gemm>(ctx, first, attrs), "unexpected scope expansion");
     attrs.allow_reduced_precision_reduction = false;
   }
-  auto plan = registry.prepare<Gemm>(ctx, first, attrs);
-  const auto expected = t > 120 ? blas.provider_id : "metax_maca.metax.linear_algebra.gemm.strided";
+  const bool specialized = width != 17408 && t != 410 && mode != Mode::Padded && !forward;
+  require(bool(registry.can_prepare<Gemm>(ctx, first, attrs, parallel)) == specialized,
+          "parallel provider scope");
+  auto plan = registry.prepare<Gemm>(ctx, first, attrs, specialized ? parallel : Policy{});
+  const auto expected = specialized ? parallel.provider_id :
+      (t == 410 || (width == 17408 && t > 120)) ? blas.provider_id : "metax_maca.metax.linear_algebra.gemm.strided";
   require(plan.provider_id() == expected && !plan.workspace_size_in_bytes(),
           "narrow projection missed expected zero-workspace plan");
   const Tensor alias(static_cast<Bits *>(first_a.data.device.get()) + 8, {m, n}, bf16, ctx.device);
@@ -385,13 +410,27 @@ int main() try {
   check_failures(registry, ctx);
   check_interleaved_qk<Bits>(registry, ctx);
   check_interleaved_qk<float>(registry, ctx);
-  for (bool column : {true, false}) check_rebind(registry, ctx, 17408, column);
+  for (auto width : {5120, 2560, 17408})
+    for (bool column : {true, false})
+      check_rebind(registry, ctx, width, column);
+  for (auto width : {5120, 2560})
+    for (bool column : {true, false})
+      check_rebind(registry, ctx, width, column, true);
+  for (auto t : {1, 109, 257, 262, 408, 409, 410})
+    exercise(registry, ctx, t, 5120, Mode::DX);
+  for (auto t : {316, 330, 360, 362, 324, 327})
+    exercise(registry, ctx, t, 2560, Mode::DX);
+  for (auto mode : {Mode::BT, Mode::BView, Mode::AT, Mode::AView, Mode::Forward, Mode::Padded}) {
+    exercise(registry, ctx, 409, 5120, mode);
+    exercise(registry, ctx, 327, 2560, mode);
+  }
   // floor(2^24 / (17408 * 8)) == 120. Larger T stays on the BLAS provider.
   for (auto t : {1, 100, 119, 120, 121, 122, 123, 124, 128})
     exercise(registry, ctx, t, 17408, Mode::DX);
   for (auto mode : {Mode::BT, Mode::BView, Mode::Padded})
     exercise(registry, ctx, 119, 17408, mode);
   exercise(registry, ctx, 3, 17408, Mode::Extreme);
+  exercise(registry, ctx, 3, 5120, Mode::Extreme);
 } catch (const std::exception &error) {
   std::cerr << error.what() << '\n';
   return 1;
