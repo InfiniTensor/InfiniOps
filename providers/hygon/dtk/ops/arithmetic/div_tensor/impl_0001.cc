@@ -31,9 +31,9 @@ struct Impl final : sdk::Implementation<Op> {
         return Support::No("Hygon DivTensor requires same-device contiguous FP32 tensors");
     if (a.input.shape() != a.out.shape())
       return Support::No("Hygon DivTensor requires input/output shapes to agree");
-    if (a.other.shape() != a.out.shape()) {
+    if (a.other.numel() != 1 && a.other.shape() != a.out.shape()) {
       if (a.out.ndim() == 0 || a.other.ndim() != a.out.ndim() || a.other.size(a.other.ndim() - 1) != 1)
-        return Support::No("Hygon DivTensor supports only equal shapes or one divisor per last-axis row");
+        return Support::No("Hygon DivTensor supports a scalar, equal shapes or one divisor per last-axis row");
       for (std::size_t i = 0; i + 1 < a.out.ndim(); ++i)
         if (a.other.size(i) != a.out.size(i))
           return Support::No("Hygon DivTensor row-divisor prefix shape mismatch");
@@ -59,10 +59,12 @@ struct Impl final : sdk::Implementation<Op> {
     const auto count = a.out.numel();
     if (!count) return;
     const auto blocks = static_cast<unsigned>(std::min<std::size_t>(1 + (count - 1) / 256, max_blocks_));
+    // A scalar broadcasts over the complete output, including rank-zero inputs.
+    const auto width = a.other.numel() == 1 ? count : a.out.size(-1);
     divide<<<blocks, 256, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
         static_cast<const float *>(a.input.data()), static_cast<const float *>(a.other.data()),
         static_cast<float *>(const_cast<void *>(a.out.data())), count,
-        a.out.ndim() ? a.out.size(a.out.ndim() - 1) : 1, a.other.shape() != a.out.shape());
+        width, a.other.shape() != a.out.shape());
     const auto status = cudaPeekAtLastError();
     if (status != cudaSuccess)
       throw std::runtime_error(std::string("Hygon DivTensor launch: ") + cudaGetErrorString(status));

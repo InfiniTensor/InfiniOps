@@ -45,9 +45,11 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   if (a.input.ndim() != 4 || a.grad_out.ndim() != 4 || a.indices.ndim() != 4 || a.grad_input.ndim() != 4)
     return Support::No("Hygon MaxPool2dBackward requires rank-four NCHW tensors");
   const auto &stride = v.stride.empty() ? v.kernel : v.stride;
-  if (v.kernel != std::vector<int64_t>{3, 3} || stride != std::vector<int64_t>{2, 2} ||
-      v.padding != std::vector<int64_t>{1, 1} || v.dilation != std::vector<int64_t>{1, 1} || v.ceil_mode)
-    return Support::No("Hygon MaxPool2dBackward supports only 3x3 stride 2 padding 1 dilation 1 floor mode");
+  const bool padded = v.kernel == std::vector<int64_t>{3, 3} && v.padding == std::vector<int64_t>{1, 1};
+  const bool tiled = v.kernel == std::vector<int64_t>{2, 2} && v.padding == std::vector<int64_t>{0, 0};
+  if ((!padded && !tiled) || stride != std::vector<int64_t>{2, 2} ||
+      v.dilation != std::vector<int64_t>{1, 1} || v.ceil_mode)
+    return Support::No("Hygon MaxPool2dBackward requires 3x3 pad 1 or 2x2 pad 0, stride 2 dilation 1 floor mode");
   for (const auto *t : {&a.input, &a.grad_out, &a.indices, &a.grad_input})
     for (auto x : t->shape()) if (x > INT_MAX / 4)
       return Support::No("Hygon MaxPool2dBackward dimensions exceed safe int arithmetic");
