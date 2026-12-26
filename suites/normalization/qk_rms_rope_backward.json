@@ -39,6 +39,26 @@
       "dwk": null
     }
   ],
+  "session_cases": [
+    {
+      "name": "bf16_dense_full_rotation_exact",
+      "attributes": {"eps": 3, "mode": 0, "rotary_dim": 128},
+      "dqo": {"shape": [1, 1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": 1, "updates": []}},
+      "dko": {"shape": [1, 1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": 1, "updates": []}},
+      "q": {"shape": [1, 1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": 1, "updates": []}},
+      "k": {"shape": [1, 1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": -1, "updates": []}},
+      "wq": {"shape": [128], "dtype": "bfloat16", "values": {"count": 128, "fill": 2, "updates": []}},
+      "wk": {"shape": [128], "dtype": "bfloat16", "values": {"count": 128, "fill": 4, "updates": []}},
+      "cos": {"shape": [1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": -1, "updates": []}},
+      "sin": {"shape": [1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": 0, "updates": []}},
+      "rq": {"shape": [1, 1], "dtype": "float32", "values": {"count": 1, "fill": 0.5, "updates": []}},
+      "dq": {"shape": [1, 1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": -9, "updates": []}, "expected": {"count": 128, "fill": -0.75, "updates": []}},
+      "dwq": {"shape": [128], "dtype": "bfloat16", "values": {"count": 128, "fill": -9, "updates": []}, "expected": {"count": 128, "fill": -0.5, "updates": []}},
+      "rk": {"shape": [1, 1], "dtype": "float32", "values": {"count": 1, "fill": 0.5, "updates": []}},
+      "dk": {"shape": [1, 1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": -9, "updates": []}, "expected": {"count": 128, "fill": -1.5, "updates": []}},
+      "dwk": {"shape": [128], "dtype": "bfloat16", "values": {"count": 128, "fill": -9, "updates": []}, "expected": {"count": 128, "fill": 0.5, "updates": []}}
+    }
+  ],
   "shared_cases": [
     {
       "name": "reject_rotary_width_exceeds_head",
