@@ -54,3 +54,14 @@ the default registry selection with reduced precision permitted. It checks
 an ordered FP32 host reference, cancellation, overflow, tail rows, both
 compact weight layouts, explicit transpose, padding, adjacent K sizes and
 plan rebinding to misaligned inputs on a second stream.
+
+## Short interleaved attention scores
+
+With a typed DTK SDK containing both the GEMM and strided GEMM providers,
+configure this directory with `-DHYGON_GEMM_MODERN=ON` and build only the
+`hygon_gemm_scores` target. Run `hygon_gemm_scores ORDINAL PCI` on an idle
+device, passing the PCI address returned by the DTK runtime. This checks
+the strided provider on FP32 and BF16 heads, transposed views, K=71/72/73,
+partial tiles and rebinding with reduced alignment on a new stream.
+The fixture checks exact dyadic samples, nonfinite classifications,
+input immutability and output guards. It does not time full-length attention.

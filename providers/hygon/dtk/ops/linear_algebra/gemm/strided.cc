@@ -265,6 +265,70 @@ struct StridedGemm final : sdk::Implementation<contracts::Gemm> {
 };
 } // namespace k17408
 
+namespace heads {
+// A short QK^T or dO V^T can use interleaved heads. Adjacent channels
+// are contiguous even when consecutive tokens belong to different rows
+// of the physical matrix. Keep one accumulator per output, in K order.
+template<class T>
+__global__ void head_scores(const T *a, const T *b, T *out, Size ah, Size ar,
+                            Size bh, Size bc, unsigned m, unsigned n, float alpha) {
+  const unsigned col = blockIdx.x * 16 + threadIdx.x % 16;
+  const unsigned row = blockIdx.y * 16 + threadIdx.x / 16;
+  const unsigned h = blockIdx.z;
+  if (row >= m || col >= n) return;
+  a += h * ah + row * ar;
+  b += h * bh + col * bc;
+  float sum = 0.f;
+#pragma unroll
+  for (unsigned k = 0; k < 72; k += 4) {
+    alignas(16) T x[4], w[4];
+    __builtin_memcpy(x, __builtin_assume_aligned(a + k, 4 * sizeof(T)), sizeof(x));
+    __builtin_memcpy(w, __builtin_assume_aligned(b + k, 4 * sizeof(T)), sizeof(w));
+#pragma unroll
+    for (int j = 0; j < 4; ++j)
+      sum = __builtin_fmaf(float(x[j]), float(w[j]), sum);
+  }
+  out[(h * m + row) * n + col] = T(alpha * sum);
+}
+
+struct StridedGemm final : PrecisionKernel<contracts::Gemm> {
+  static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
+    return Native::supports(ctx, a, v);
+  }
+
+  template<class T>
+  static bool launch_scores(const Context &ctx, const Args &args, const Attrs &v) {
+    const auto &a = args.a, &b = args.b, &y = args.y;
+    const int k = v.trans_b.value_or(0) ? 2 : 1;
+    if (a.ndim() != 3 || b.ndim() != 3 || y.ndim() != 3 || !y.IsContiguous() ||
+        y.size(0) > 64 || a.size(0) != y.size(0) || b.size(0) != y.size(0) ||
+        v.trans_a.value_or(0) || a.size(2) != 72 || a.stride(2) != 1 ||
+        b.stride(k) != 1 || a.stride(0) % 4 || b.stride(0) % 4 ||
+        a.stride(1) % 4 || b.stride(3 - k) % 4 ||
+        (reinterpret_cast<std::uintptr_t>(a.data()) |
+         reinterpret_cast<std::uintptr_t>(b.data())) % (4 * sizeof(T)))
+      return false;
+
+    const unsigned m = y.size(1), n = y.size(2);
+    const dim3 grid((n + 15) / 16, (m + 15) / 16, y.size(0));
+    head_scores<<<grid, 256, 0, static_cast<Stream>(ctx.stream)>>>(
+        static_cast<const T *>(a.data()), static_cast<const T *>(b.data()),
+        static_cast<T *>(const_cast<void *>(y.data())), a.stride(0), a.stride(1),
+        b.stride(0), b.stride(3 - k), m, n, v.alpha.value_or(1.f));
+    check_launch();
+    return true;
+  }
+
+  void execute(const Context &ctx, const Args &a, const Attrs &v) override {
+    if (a.a.dtype() == a.y.dtype() && a.b.dtype() == a.y.dtype()) {
+      if (a.y.dtype() == DataType::kFloat32 && launch_scores<float>(ctx, a, v)) return;
+      if (a.y.dtype() == DataType::kBFloat16 && launch_scores<BFloat>(ctx, a, v)) return;
+    }
+    Native{}.execute(ctx, a, v);
+  }
+};
+} // namespace heads
+
 // The public GEMM rule and Native domain check matrix ranks, storage and K.
 // Keep one registration and let each layout fall back to Native on rebind.
 struct ProjectionGemm final : sdk::Implementation<contracts::Gemm> {
@@ -288,6 +352,8 @@ struct ProjectionGemm final : sdk::Implementation<contracts::Gemm> {
 
   void execute(const Context &ctx, const Args &args, const Attrs &attrs) override {
     const auto k = args.a.size(attrs.trans_a.value_or(0) ? -2 : -1);
+    if (k == 72 && args.y.ndim() == 3 && args.y.numel())
+      return heads::StridedGemm{}.execute(ctx, args, attrs);
     if (k == 17408) return wide.execute(ctx, args, attrs);
     if (k == 4096) return mid.execute(ctx, args, attrs);
     if (k == 2560) return k2560::StridedGemm{}.execute(ctx, args, attrs);
