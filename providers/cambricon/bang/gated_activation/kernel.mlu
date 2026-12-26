@@ -194,20 +194,20 @@ __mlu_global__ void batched_rows(GateLayout l, const BF *gate, const BF *up, con
       g[i] = u[i] = BF(0.f);
       if constexpr (backward) d[i] = BF(0.f);
     }
-    __memcpy_async(g, gate + row * l.gate, bytes, GDRAM2NRAM,
-                   bytes, l.gate * sizeof(BF), count - 1);
-    __memcpy_async(u, up + row * l.up, bytes, GDRAM2NRAM,
-                   bytes, l.up * sizeof(BF), count - 1);
+    __memcpy(g, gate + row * l.gate, bytes, GDRAM2NRAM,
+                   bytes, int(l.gate * sizeof(BF)), count - 1);
+    __memcpy(u, up + row * l.up, bytes, GDRAM2NRAM,
+                   bytes, int(l.up * sizeof(BF)), count - 1);
     if constexpr (backward)
-      __memcpy_async(d, dy + row * l.dy, bytes, GDRAM2NRAM,
-                     bytes, l.dy * sizeof(BF), count - 1);
+      __memcpy(d, dy + row * l.dy, bytes, GDRAM2NRAM,
+                     bytes, int(l.dy * sizeof(BF)), count - 1);
     __sync();
     compute<gelu, backward, tile>(g, u, d, padded, table);
-    __memcpy_async(out + row * l.out, g, bytes, NRAM2GDRAM,
-                   l.out * sizeof(BF), bytes, count - 1);
+    __memcpy(out + row * l.out, g, bytes, NRAM2GDRAM,
+                   int(l.out * sizeof(BF)), bytes, count - 1);
     if constexpr (backward)
-      __memcpy_async(dup + row * l.dup, u, bytes, NRAM2GDRAM,
-                     l.dup * sizeof(BF), bytes, count - 1);
+      __memcpy(dup + row * l.dup, u, bytes, NRAM2GDRAM,
+                     int(l.dup * sizeof(BF)), bytes, count - 1);
     __sync();
   }
 }
