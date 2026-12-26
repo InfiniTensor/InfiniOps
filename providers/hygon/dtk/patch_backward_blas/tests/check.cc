@@ -93,6 +93,7 @@ void check(Context ctx, Context alt, size_t n, size_t c) {
   auto args = a.args(dev);
   auto base = r.prepare<Op>(ctx, args, attrs);
   require(base.provider_id() == "hygon.miopen.convolution_backward", "default changed");
+  require(!r.can_replace<Op>(ctx, args, attrs, policy), "alignment must constrain retained plans");
   auto plan = r.prepare<Op>(ctx, args, attrs, policy);
   a.workspace(ctx);
   b.workspace(alt);
@@ -161,4 +162,5 @@ int main(int argc, char **argv) {
     std::cerr << error.what() << std::endl;
     return 1;
   }
+  return 0;
 }

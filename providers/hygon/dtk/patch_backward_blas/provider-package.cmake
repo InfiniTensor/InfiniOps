@@ -1,6 +1,10 @@
 if(NOT InfiniRT_WITH_HYGON)
   message(FATAL_ERROR "RGB patch gradients require the DTK InfiniRT SDK")
 endif()
+# A binding-limited registration needs its existing explicit default.
+if(NOT "hygon/dtk/convolution_backward" IN_LIST _selected_packages)
+  message(FATAL_ERROR "Assemble RGB patch BLAS alongside hygon/dtk/convolution_backward")
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../Runtime.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../common/HipRuntime.cmake")
 
@@ -12,10 +16,12 @@ list(LENGTH _patch_entries _patch_count)
 if(NOT _patch_count EQUAL 3)
   message(FATAL_ERROR "Incomplete DTK patch BLAS lock")
 endif()
+set(_patch_required include/cublas_v2.h include/cublas_api.h lib64/libcublas.so)
 foreach(_patch_line IN LISTS _patch_entries)
   if(NOT _patch_line MATCHES "^([a-f0-9]+) (include/cublas_(api|v2)[.]h|lib64/libcublas[.]so)$")
     message(FATAL_ERROR "Invalid DTK patch BLAS lock entry")
   endif()
+  list(REMOVE_ITEM _patch_required "${CMAKE_MATCH_2}")
   set(_patch_hash "${CMAKE_MATCH_1}")
   set(_patch_file "${HYGON_DTK_CUDA_ROOT}/${CMAKE_MATCH_2}")
   file(SHA256 "${_patch_file}" _patch_actual)
@@ -24,6 +30,9 @@ foreach(_patch_line IN LISTS _patch_entries)
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_patch_file}")
 endforeach()
+if(_patch_required)
+  message(FATAL_ERROR "Missing DTK patch BLAS dependencies: ${_patch_required}")
+endif()
 
 infiniops_add_provider_package(NAME hygon_dtk_patch_backward_blas ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS spatial/convolution_backward

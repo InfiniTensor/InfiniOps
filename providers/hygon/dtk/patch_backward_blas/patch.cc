@@ -123,7 +123,7 @@ struct hygon_dtk_patch_backward_blas {
 };
 
 void hygon_dtk_patch_backward_blas::publish(sdk::Registry &registry) {
-  registry.add_variant<Contract>({
+  registry.add_binding_limited<Contract>({
       "hygon.dtk.patch_backward_blas", Contract::hash, PatchPlan::accepts,
       [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
         return std::make_unique<PatchPlan>(a);
