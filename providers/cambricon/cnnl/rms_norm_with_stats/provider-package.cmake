@@ -18,3 +18,9 @@ infiniops_add_provider_package(NAME cambricon_cnnl_rms_norm_with_stats ROOT "${C
   SOURCES forward.cc LANGUAGES CXX INCLUDE_DIRS "${_headers}"
   PRIVATE_HEADERS ../common/runtime.h ../common/workspace.h ../common/Runtime.cmake
   LINK_LIBRARIES InfiniRT::BackendRuntime "${_cnnl}")
+
+# Require the qualified CNNL to define the entry points at final ELF link.
+set_property(TARGET infiniops_package_cambricon_cnnl_rms_norm_with_stats APPEND PROPERTY
+  INFINIOPS_LOCKED_LINK_INPUTS
+    "cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b  cnnlRmsNormForward_v2  ${_cnnl}"
+    "cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b  cnnlOpTensor  ${_cnnl}")

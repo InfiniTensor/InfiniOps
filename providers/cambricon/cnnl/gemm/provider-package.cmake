@@ -30,3 +30,11 @@ if(INFINIOPS_CAMBRICON_GEMM_FULL_FP32)
   target_compile_definitions(infiniops_package_cambricon_cnnl_gemm
     PRIVATE INFINIOPS_CAMBRICON_GEMM_FULL_FP32)
 endif()
+
+# Require the qualified CNNL to define the entry points at final ELF link.
+if(INFINIOPS_CAMBRICON_GEMM_BIAS)
+  set_property(TARGET infiniops_package_cambricon_cnnl_gemm APPEND PROPERTY
+    INFINIOPS_LOCKED_LINK_INPUTS
+      "cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b  cnnlBatchMatMulEx  ${_gemm_cnnl}"
+      "cc7c1a878a936c167e612c09162926b37e17ffc592b38cb8c60ce1aea4abf93b  cnnlSetBatchMatMulExBiasActive  ${_gemm_cnnl}")
+endif()
