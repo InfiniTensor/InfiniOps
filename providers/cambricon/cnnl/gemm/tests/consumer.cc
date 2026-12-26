@@ -1,4 +1,5 @@
 #include "device.h"
+#include "vendor.h"
 #include <infini/ops/contracts/add.h>
 #include <infini/ops/contracts/addmm.h>
 #include <infini/ops/contracts/gemm.h>
@@ -42,7 +43,7 @@ float unpack(Word value) {
   return x;
 }
 
-void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool bench) {
+void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool bench, bool row_bias = false) {
   std::cout << "shape " << m << ' ' << k << ' ' << n << std::endl;
   Queue first, second;
   Context ctx(device);
@@ -52,7 +53,8 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
   auto ptr = [](Buffer &v, int i) { return static_cast<Word *>(v.data) + i; };
   auto output = [&](Buffer &v, int i) { return Tensor(ptr(v, i), {m, n}, bf16, device); };
   auto args = [&](int i) -> Op::Args {
-    return {Tensor(ptr(b, i), {n}, bf16, device),
+    return {row_bias ? Tensor(ptr(b, i), {1, n}, bf16, device)
+                     : Tensor(ptr(b, i), {n}, bf16, device),
             Tensor(ptr(x, i), {m, k}, bf16, device),
             Tensor(ptr(w, i), {k, n}, bf16, device, {1, static_cast<long>(k)}),
             output(y, i)};
@@ -67,8 +69,22 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
   require(!r.can_prepare<Op>(ctx, a, {0, 1}, fused), "alpha=0 accepted");
   Tensor row(w.data, {k, n}, bf16, device);
   require(!r.can_prepare<Op>(ctx, {a.bias, a.input, row, a.out}, {}, fused), "NN accepted");
+  Tensor scalar(b.data, {1}, bf16, device);
+  require(!r.can_prepare<Op>(ctx, {scalar, a.input, a.other, a.out}, {}, fused), "scalar bias");
+  Tensor pitched(x.data, {m, k}, bf16, device, {static_cast<long>(k + 1), 1});
+  require(!r.can_prepare<Op>(ctx, {a.bias, pitched, a.other, a.out}, {}, fused), "pitch");
+  auto miss = [&](std::size_t rows, std::size_t cols) {
+    const Op::Args smaller{Tensor(b.data, {cols}, bf16, device),
+                           Tensor(x.data, {rows, k}, bf16, device),
+                           Tensor(w.data, {k, cols}, bf16, device, {1, static_cast<long>(k)}),
+                           Tensor(y.data, {rows, cols}, bf16, device)};
+    return !r.can_prepare<Op>(ctx, smaller, {}, fused);
+  };
+  require(miss(256, n) && miss(1023, n) && miss(m, n - 1), "unqualified projection");
   auto plan = r.prepare<Op>(ctx, a, {}, fused);
   require(plan.provider_id() == fused.provider_id, "unexpected provider");
+  require(!plan.capture_safe() && !plan.run_if_supported(none, a, {}), "queue or capture");
+  require(!plan.run_if_supported(ctx, {a.bias, pitched, a.other, a.out}, {}), "rebound pitch");
   auto gemm = r.prepare<Gemm>(ctx, {a.input, a.other, output(p, 0)}, {});
   cambricon::cnnl::PointwiseKernel<Add> add(ctx, {output(p, 0), a.bias, output(z, 0)},
                                            CNNL_OP_TENSOR_ADD, 1.f);
@@ -82,6 +98,11 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
     auto q = off ? second.value : first.value;
     ctx.stream = q;
     auto live = args(off);
+    for (const auto *v : {&live.input, &live.other, &live.bias}) {
+      Tensor shared(const_cast<void *>(v->data()), {m, n}, bf16, device);
+      require(!plan.run_if_supported(ctx, {live.bias, live.input, live.other, shared}, {}),
+              "output overlaps an operand");
+    }
     Tensor alias(ptr(y, off) + 1, {n}, bf16, device);
     require(!plan.run_if_supported(ctx, {alias, live.input, live.other, live.out}, {}),
             "aliased bias");
@@ -106,14 +127,14 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
     p.put(blank);
     Gemm::Args g{live.input, live.other, output(p, off)};
     Add::Args plus{g.y, live.bias, output(z, off)};
-    auto run = [&](bool fusion) {
+    auto run = [&](bool fusion, const Op::Args &bound) {
       auto start = std::chrono::steady_clock::now();
       if (fusion) {
 #ifdef TRACE_BIAS
-        expect_bias(q, live.input.data(), live.other.data(), live.bias.data(), live.out.data());
+        expect_bias(q, bound.input.data(), bound.other.data(), bound.bias.data(), bound.out.data());
         ++executions;
 #endif
-        plan.run(ctx, live);
+        plan.run(ctx, bound);
       } else {
         gemm.run(ctx, g);
         add.execute(ctx, plus, {});
@@ -121,8 +142,8 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
       check(cnrtQueueSync(q));
       return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
     };
-    run(false);
-    run(true);
+    run(false, live);
+    run(true, live);
     auto got = y.get<Word>(), ref = z.get<Word>(), product = p.get<Word>();
     std::size_t mismatch = 0;
     for (std::size_t i = 0; i < got.size(); ++i) {
@@ -158,8 +179,8 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
     y.put(blank);
     z.put(blank);
     p.put(blank);
-    run(false);
-    run(true);
+    run(false, live);
+    run(true, live);
     auto exact = blank, intermediate = blank, staged = blank;
     for (std::size_t i = 0; i < m; ++i) {
       int sums[7]{};
@@ -181,13 +202,53 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
     };
     verify();
     if (bench) {
+      Buffer raw(y.bytes);
+      raw.put(blank);
+      vendor::Direct direct(m, k, n, q, live.bias.data());
+      auto vendor_time = [&] {
+        auto start = std::chrono::steady_clock::now();
+        direct.run(live.input.data(), live.other.data(), ptr(raw, off));
+        check(cnrtQueueSync(q));
+        return std::chrono::duration<double, std::micro>(
+            std::chrono::steady_clock::now() - start).count();
+      };
+      vendor_time();
+      require(raw.get<Word>() == exact, "vendor output");
+      // All six orders to balance position, with no tracing in timed runs.
+      constexpr int orders[][3] = {
+          {0, 1, 2}, {2, 1, 0}, {1, 2, 0}, {0, 2, 1}, {2, 0, 1}, {1, 0, 2}};
       for (int i = -8; i < 60; ++i) {
-        auto u = run(i % 2 != 0), v = run(i % 2 == 0);
-        if (i % 2) std::swap(u, v);
-        if (i >= 0) std::cout << "pair " << i << ' ' << u << ' ' << v << '\n';
+        double us[3]{};
+        for (auto arm : orders[(i + 12) % 6])
+          us[arm] = arm == 2 ? vendor_time() : run(arm == 1, live);
+        if (i >= 0)
+          std::cout << "pair " << i << ' ' << us[0] << ' ' << us[1] << ' ' << us[2] << '\n';
       }
+      require(raw.get<Word>() == exact, "vendor output or guard");
       verify();
     }
+    // Same queue and input matrices, fresh bias address. Distinguish
+    // non-finite propagation from the finite midpoint checks above.
+    Buffer alternate(b.bytes);
+    for (std::size_t j = 0; j < n; ++j)
+      bias[off + j] = j % 3 == 0 ? 0x7fc0 : j % 3 == 1 ? 0x7f80 : 0xff80;
+    alternate.put(bias);
+    const auto changed_bias = row_bias ? Tensor(ptr(alternate, off), {1, n}, bf16, device)
+                                       : Tensor(ptr(alternate, off), {n}, bf16, device);
+    y.put(blank);
+    run(true, {changed_bias, live.input, live.other, live.out});
+    const auto special = y.get<Word>();
+    for (std::size_t i = 0; i < special.size(); ++i) {
+      if (i < std::size_t(off) || i >= off + m * n) {
+        require(special[i] == guard, "special guard");
+        continue;
+      }
+      const auto j = (i - off) % n;
+      require(j % 3 ? special[i] == bias[off + j] : (special[i] & 0x7fff) > 0x7f80,
+              "NaN or infinity propagation");
+    }
+    require(alternate.get<Word>() == bias && x.get<Word>() == left && w.get<Word>() == right,
+            "special input");
   }
 }
 } // namespace
@@ -208,9 +269,15 @@ int main(int argc, char **) try {
     exercise(device, m, 1024, 4096, argc > 1);
     exercise(device, m, 4096, 1024, argc > 1);
   }
-  exercise(device, 4096, 1152, 4304, argc > 1);
-  exercise(device, 4096, 4304, 1152, argc > 1);
-  exercise(device, 256, 1152, 4304, argc > 1);
+  for (auto m : {4096, 4095, 4097}) {
+    exercise(device, m, 1152, 4304, argc > 1);
+    exercise(device, m, 4304, 1152, argc > 1);
+  }
+  exercise(device, 2050, 1024, 4096, argc > 1, true);
+  exercise(device, 2050, 4096, 1024, argc > 1, true);
+  exercise(device, 2048, 1088, 4224, argc > 1);
+  exercise(device, 2048, 4224, 1088, argc > 1);
+  exercise(device, 1025, 1024, 1024, argc > 1);
 #ifdef TRACE_BIAS
   verify_bias(executions);
 #endif

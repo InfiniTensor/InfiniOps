@@ -2,6 +2,7 @@
 #include "../common/workspace.h"
 #include <infini/ops/contracts/addmm.h>
 
+#include <cstring>
 #include <limits>
 #include <string>
 
@@ -32,7 +33,9 @@ Support supports(const Context &ctx, const Op::Args &a, const Op::Attrs &v) {
   if (a.out.dtype() != DataType::kBFloat16 || v.full_fp32 || v.alpha != 1.f || v.beta != 1.f)
     return Support::No("CNNL bias projection requires BF16 and unit coefficients");
   const auto k = a.input.size(1), n = a.out.size(1);
-  if (!k || !a.out.numel() || k % 16 || n % 16 ||
+  // Short projections can be faster with a separate OpTensor, even when
+  // the fused library kernel is called directly (e.g. 256 x 1152 x 4304).
+  if (a.input.size(0) < 1024 || k < 1024 || n < 1024 || k % 16 || n % 16 ||
       a.input.stride(0) != k || a.input.stride(1) != 1 ||
       a.other.stride(0) != 1 || a.other.stride(1) != k ||
       a.out.stride(0) != n || a.out.stride(1) != 1 ||
@@ -42,6 +45,10 @@ Support supports(const Context &ctx, const Op::Args &a, const Op::Attrs &v) {
   for (const auto *t : {&a.input, &a.other, &a.out})
     if (t->numel() > std::numeric_limits<int>::max())
       return Support::No("CNNL bias projection exceeds the qualified index range");
+  cnrtDeviceProp_t prop{};
+  if (cnrtGetDeviceProperties(&prop, static_cast<int>(ctx.device.index())) != cnrtSuccess ||
+      std::strcmp(prop.name, "MLU590-M9D") != 0)
+    return Support::No("CNNL bias projection is qualified on MLU590-M9D");
   return Support::Yes();
 }
 
@@ -94,13 +101,14 @@ public:
     check(cnnlGetBatchMatMulExAlgoHeuristic(handle_.get(), desc_.get(), x_.get(), w_.get(),
                                             y_.get(), nullptr, 1, &result, &count), "bias heuristic");
     if (result != heuristic.get()) throw std::runtime_error("replaced CNNL heuristic");
+    // As for ordinary Gemm, 2.2.14 can leave count zero. Require
+    // successful initialization of the returned algorithm in place.
     check(cnnlGetBatchMatMulExHeuristicResult(result, algo_.get(), &bytes_), "bias workspace");
   }
 
   std::size_t workspace_size_in_bytes() const override { return bytes_; }
 
   void execute(const Context &ctx, const Args &a, const Attrs &) override {
-    if (!valid_queue(ctx)) throw std::invalid_argument("invalid CNNL projection queue");
     lib::check_workspace(ctx, bytes_, {&a.input, &a.other, &a.bias, &a.out});
     check(cnnlSetQueue(handle_.get(), static_cast<cnrtQueue_t>(ctx.stream)), "bind bias queue");
     // The epilogue stores a live address. Refresh it even on the same queue.
