@@ -3,6 +3,9 @@
 #include "../../../common/cuda_style/gemm/layout.h"
 #include "../common/primary_handle.h"
 #include "submission.h"
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+#include "worker_retirement.h"
+#endif
 #include "vision_pv.h"
 #include "transposed_fp32.h"
 
@@ -28,22 +31,29 @@ public:
       : submission_(args.a, args.b, args.y, attrs.trans_a.value_or(0)),
         ordinal_(context.device.index()), owner_(current_context()),
         pv_(metax::vision_pv::matches(args, attrs)),
-        transposed_(metax::transposed_fp32::eligible(args, attrs, ordinal_)) {}
+        dv_workspace_(metax::transposed_fp32::eligible(args, attrs, ordinal_)
+                          ? metax::transposed_fp32::workspace(args.y.size(0)) : 0) {}
 
   std::size_t workspace_size_in_bytes() const override {
     if (pv_) return metax::vision_pv::bytes;
-    return transposed_ ? metax::transposed_fp32::bytes : 0;
+    return dv_workspace_;
   }
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
     if (!(current_context() == owner_))
       throw std::invalid_argument("MetaX GEMM requires its preparing native context");
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+    const auto live = metax::WorkerRetirement<GemmLibrary>::acquire();
+#endif
     const auto handle = metax::primary_handle<GemmLibrary>(ordinal_, owner_);
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+    metax::WorkerRetirement<GemmLibrary>::install();
+#endif
     submission_.bind_stream(handle, static_cast<mcStream_t>(context.stream));
     const auto submit = [&] {
       if (pv_) return metax::vision_pv::run(handle, context, args);
-      if (transposed_ && metax::transposed_fp32::submit(handle, context, args)) return;
+      if (dv_workspace_ && metax::transposed_fp32::submit(handle, context, args)) return;
       submission_.run(handle, args.a, args.b, args.y, attrs.trans_a.value_or(0),
                       attrs.trans_b.value_or(0), attrs.alpha.value_or(1.0f), 0.0f,
                       attrs.full_fp32);
@@ -87,9 +97,9 @@ private:
   const metax::GemmSubmission submission_;
   const int ordinal_;
   const ContextIdentity owner_;
-  // Exclusive by construction: vision PV has 16 heads and dV has 8.
+  // PV and dV require opposite physical layouts for A.
   const bool pv_;
-  const bool transposed_;
+  const std::size_t dv_workspace_;
 };
 
 // The heads of [tokens, heads, width] interleave without overlapping.
@@ -136,12 +146,19 @@ Support qualify_gemm(const Context &context, const Contract::Args &args,
         stream_context != native_context.context)
       return Support::No("MetaX GEMM requires a stream in the active native context");
   }
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+  const auto live = metax::WorkerRetirement<GemmLibrary>::acquire();
+#endif
   if (!metax::is_active_primary<GemmLibrary>(current, native_context))
     return Support::No("MetaX GEMM supports the runtime primary context");
   if (qk) return Support::Yes();
   if (metax::vision_pv::matches(args, attrs) &&
       metax::transposed_fp32::validated_runtime(current))
     return Support::Yes();
+#ifdef INFINIOPS_METAX_INTERLEAVED_DV
+  if (!args.b.IsContiguous() && metax::transposed_fp32::eligible(args, attrs, current))
+    return Support::Yes();
+#endif
   return cuda_style::qualify_gemm_storage(args);
 }
 

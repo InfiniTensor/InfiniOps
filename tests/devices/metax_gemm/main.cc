@@ -498,7 +498,13 @@ void exercise(const sdk::Registry &registry, Context ctx, std::size_t t, std::si
 }
 } // namespace
 
+#ifdef INFINIOPS_METAX_RETIRE_GEMM_WORKERS
+#include "retirement.h"
+int main(int argc, char **argv) try {
+  if (argc == 2 && std::string(argv[1]) == "--retirement") return check_retirement();
+#else
 int main() try {
+#endif
   int count = 0;
   check(mcGetDeviceCount(&count));
   std::cout << "visible=" << count << std::endl;
@@ -518,6 +524,9 @@ int main() try {
   check_interleaved_qk<Bits>(registry, ctx);
   check_interleaved_qk<float>(registry, ctx);
   check_vision_pv(registry, ctx);
+#ifdef INFINIOPS_METAX_INTERLEAVED_DV
+  check_vision_pv(registry, ctx, true);
+#endif
   check_transposed_fp32(registry, ctx);
   for (auto width : {5120, 2560, 17408})
     for (bool column : {true, false})

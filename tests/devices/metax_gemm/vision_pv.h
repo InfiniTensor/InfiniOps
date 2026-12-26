@@ -1,7 +1,7 @@
 #pragma once
 
 // Compare with the existing dense mcBLAS plan on exactly the same values.
-void check_vision_pv(const sdk::Registry &registry, Context ctx) {
+void check_vision_pv(const sdk::Registry &registry, Context ctx, bool dv = false) {
   mcDeviceProp_t props{};
   int version = 0;
   check(mcRuntimeGetVersion(&version));
@@ -16,12 +16,13 @@ void check_vision_pv(const sdk::Registry &registry, Context ctx) {
     return std::unique_ptr<float, decltype(&mcFree)>(static_cast<float *>(p), mcFree);
   };
   auto p = allocate(h * t * t + 2), v = allocate(n + 2), dense = allocate(n + 2);
-  auto y = allocate(n + 2), ref = allocate(n + 2), scratch = allocate(n + 2);
+  auto y = allocate(n + 2), ref = allocate(n + 2), scratch = allocate(n + h * w + 2);
   Gemm::Attrs attrs;
   attrs.full_fp32 = true;
   const auto args = [&](int offset, bool packed) {
     return Gemm::Args{
-        Tensor(p.get() + offset, {h, t, t}, f32, d),
+        dv ? Tensor(p.get() + offset, {h, t, t}, f32, d, {t * t, 1, t})
+           : Tensor(p.get() + offset, {h, t, t}, f32, d),
         packed ? Tensor(dense.get() + offset, {h, t, w}, f32, d)
                : Tensor(v.get() + offset, {h, t, w}, f32, d, {w, h * w, 1}),
         Tensor((packed ? ref : y).get() + offset, {h, t, w}, f32, d)};
@@ -30,7 +31,7 @@ void check_vision_pv(const sdk::Registry &registry, Context ctx) {
   auto plan = registry.prepare<Gemm>(ctx, first, attrs);
   auto baseline = registry.prepare<Gemm>(ctx, args(0, true), attrs);
   require(plan.provider_id() == blas.provider_id &&
-          plan.workspace_size_in_bytes() == n * sizeof(float) &&
+          plan.workspace_size_in_bytes() == n * sizeof(float) + (dv ? h * w * sizeof(int) : 0) &&
           !baseline.workspace_size_in_bytes(), "vision PV plan");
   auto other = attrs;
   other.full_fp32 = false;
@@ -91,7 +92,7 @@ void check_vision_pv(const sdk::Registry &registry, Context ctx) {
       std::memcpy(&plane[4 * t], &signaling, sizeof(signaling));
       for (int k : {1, 31, 32, 503, 4095}) {
         const std::uint32_t a = 0x7fc04321u + k, b = 0xffc00123u + k;
-        std::memcpy(&plane[3 * t + k], &a, sizeof(a));
+        std::memcpy(&plane[dv ? k * t + 3 : 3 * t + k], &a, sizeof(a));
         std::memcpy(&values[k * h * w + 8], &b, sizeof(b));
       }
     }
@@ -131,6 +132,6 @@ void check_vision_pv(const sdk::Registry &registry, Context ctx) {
                   << " expected=" << expected << std::dec << std::endl;
     }
     require(!errors, "PV output bits or guards");
-    std::cout << "PASS vision PV trial=" << trial << " offset=" << offset << std::endl;
+    std::cout << (dv ? "PASS vision dV trial=" : "PASS vision PV trial=") << trial << " offset=" << offset << std::endl;
   }
 }

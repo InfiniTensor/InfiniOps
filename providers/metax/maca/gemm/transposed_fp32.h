@@ -8,9 +8,11 @@
 
 namespace infini::ops::metax::transposed_fp32 {
 using Gemm = contracts::Gemm;
-constexpr int heads = 8, tokens = 4096, width = 72;
+constexpr int tokens = 4096, width = 72;
 constexpr int plane = tokens * width;
-constexpr std::size_t bytes = heads * plane * sizeof(float) + heads * width * sizeof(int);
+constexpr std::size_t workspace(int heads) {
+  return heads * (plane * sizeof(float) + width * sizeof(int));
+}
 
 // NaN tie-breaking for the swapped BLAS operands was verified on this runtime.
 inline bool validated_runtime(int ordinal) {
@@ -24,10 +26,25 @@ inline bool validated_runtime(int ordinal) {
 inline bool eligible(const Gemm::Args &args, const Gemm::Attrs &attrs, int ordinal) {
   const auto &a = args.a, &b = args.b, &y = args.y;
   if (!attrs.full_fp32 || attrs.trans_b.value_or(0) || attrs.alpha.value_or(1.f) != 1.f ||
-      y.ndim() != 3 || y.size(0) != heads || y.size(1) != tokens || y.size(2) != width ||
-      !y.IsContiguous() || b.ndim() != 3 || b.size(1) != tokens || !b.IsContiguous() ||
+      y.ndim() != 3 || y.size(1) != tokens || y.size(2) != width ||
+      !y.IsContiguous() || b.ndim() != 3 || b.size(1) != tokens ||
       a.ndim() != 3 || a.stride(0) != tokens * tokens)
     return false;
+  const auto heads = y.size(0);
+  if (heads != 8 || !b.IsContiguous()) {
+#ifdef INFINIOPS_METAX_INTERLEAVED_DV
+    // Each head occupies a distinct width-element interval per token.
+    // The full view is a dense permutation so numel bounds its byte span.
+    if ((heads != 8 && heads != 16) || a.size(0) != heads || b.size(0) != heads ||
+        a.size(1) != tokens || a.size(2) != tokens || b.size(2) != width ||
+        a.dtype() != DataType::kFloat32 || b.dtype() != a.dtype() || y.dtype() != a.dtype() ||
+        b.stride(0) != width ||
+        b.stride(1) != heads * width || b.stride(2) != 1)
+      return false;
+#else
+    return false;
+#endif
+  }
   // Physical [heads, K, M], expressed as a view or with trans_a.
   const bool transpose = attrs.trans_a.value_or(0);
   if (a.stride(transpose ? 2 : 1) != 1 || a.stride(transpose ? 1 : 2) != tokens)
@@ -39,7 +56,7 @@ inline bool eligible(const Gemm::Args &args, const Gemm::Attrs &attrs, int ordin
 // The row-major submission gives A priority when both multiplicands
 // are NaNs at the same K. Only the final NaN in each B column can win.
 // Index those positions once, including -1 for a finite column.
-__global__ void last_nan(const float *b, int *indices) {
+__global__ void last_nan(const float *b, int batch_stride, int ld, int *indices) {
   __shared__ int last[4];
   const int t = threadIdx.x, lane = t % 4, col = blockIdx.x * 4 + lane, head = blockIdx.y;
   if (t < 4) last[lane] = -1;
@@ -47,7 +64,7 @@ __global__ void last_nan(const float *b, int *indices) {
   int k = -1;
 #pragma unroll
   for (int i = t / 4; i < tokens; i += 256)
-    if (isnan(b[head * plane + i * width + col])) k = i;
+    if (isnan(b[head * batch_stride + i * ld + col])) k = i;
   if (k >= 0) atomicMax(&last[lane], k);
   __syncthreads();
   if (t < 4) indices[head * width + col] = last[lane];
@@ -96,6 +113,8 @@ __global__ void store_rows(const float *src, float *dst) {
 }
 
 inline bool submit(mcblasHandle_t handle, const Context &ctx, const Gemm::Args &args) {
+  const int heads = args.y.size(0);
+  const auto bytes = workspace(heads);
   const auto scratch = reinterpret_cast<std::uintptr_t>(ctx.workspace);
   if (!scratch || ctx.workspace_size_in_bytes < bytes)
     throw std::invalid_argument("MetaX transposed FP32 GEMM requires output workspace");
@@ -119,7 +138,7 @@ inline bool submit(mcblasHandle_t handle, const Context &ctx, const Gemm::Args &
   check_gemm_status(mcblasGemmStridedBatchedEx(
       handle, MCBLAS_OP_N, MCBLAS_OP_T, tokens, width, tokens, &one,
       args.a.data(), MACA_R_32F, tokens, tokens * tokens,
-      args.b.data(), MACA_R_32F, width, plane, &zero,
+      args.b.data(), MACA_R_32F, args.b.stride(1), args.b.stride(0), &zero,
       temp, MACA_R_32F, tokens, plane, heads, MCBLAS_COMPUTE_32F, MCBLAS_GEMM_DEFAULT),
       "submitting transposed FP32 GEMM");
   const auto stream = static_cast<mcStream_t>(ctx.stream);
@@ -131,7 +150,8 @@ inline bool submit(mcblasHandle_t handle, const Context &ctx, const Gemm::Args &
     }
   };
   auto *indices = reinterpret_cast<int *>(temp + heads * plane);
-  last_nan<<<dim3(width / 4, heads), 1024, 0, stream>>>(static_cast<const float *>(args.b.data()), indices);
+  last_nan<<<dim3(width / 4, heads), 1024, 0, stream>>>(
+      static_cast<const float *>(args.b.data()), args.b.stride(0), args.b.stride(1), indices);
   check_launch();
   resolve_ties<<<dim3(tokens, heads), 128, 0, stream>>>(
       static_cast<const float *>(args.a.data()), indices, temp);
