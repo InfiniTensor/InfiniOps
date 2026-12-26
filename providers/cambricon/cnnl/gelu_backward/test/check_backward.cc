@@ -125,6 +125,54 @@ template<class F> void reject(F f) {
   throw std::runtime_error("invalid binding accepted");
 }
 
+// Exact, short-tail inputs from suites/activation/gelu_backward.json.
+template<class T>
+void reference_case(DataType type, bool approx, std::vector<T> x,
+                    std::vector<T> dy, const std::vector<T> &expected) {
+  Queue q;
+  Context ctx(dev);
+  ctx.stream = q.value;
+  Buffer input(sizeof(T) * x.size()), grad(input.bytes), out(input.bytes);
+  input.put(x);
+  grad.put(dy);
+  std::vector<T> zero(x.size());
+  out.put(zero);
+  auto tensor = [&](Buffer &b) { return Tensor(b.data, {x.size()}, type, dev); };
+  const G::Args a{tensor(grad), tensor(input), tensor(out)};
+  const auto &reg = sdk::global_registry();
+  auto plan = reg.prepare<G>(ctx, a, {approx}, cnnl);
+  Buffer scratch(plan.workspace_size_in_bytes());
+  ctx.workspace = scratch.data;
+  ctx.workspace_size_in_bytes = scratch.bytes;
+  plan.run(ctx, a);
+  check(cnrtQueueSync(q.value));
+  require(out.get<T>() == expected && grad.get<T>() == dy && input.get<T>() == x,
+          "shared GELU backward case");
+}
+
+void reference_cases() {
+  reference_case<float>(DataType::kFloat32, false, {0}, {2}, {1});
+  reference_case<float>(DataType::kFloat32, true, {-1.e20f, 1.e20f}, {1, 1}, {0, 1});
+  reference_case<Word>(bf, true, {rounded(-1.e20f), rounded(1.e20f)},
+                       {rounded(1.f), rounded(1.f)}, {0, rounded(1.f)});
+  Queue q;
+  Context ctx(dev);
+  ctx.stream = q.value;
+  Buffer grad(4), input(8), out(8);
+  std::vector<float> seed{-5, -5}, x{0, 1};
+  std::vector<Word> dy{0x3c00, 0xbc00};
+  grad.put(dy);
+  input.put(x);
+  out.put(seed);
+  G::Args a{Tensor(grad.data, {2}, DataType::kFloat16, dev),
+            Tensor(input.data, {2}, DataType::kFloat32, dev),
+            Tensor(out.data, {2}, DataType::kFloat32, dev)};
+  require(!G::validate(ctx, a, {false}, true), "mixed types passed contract");
+  reject([&] { sdk::global_registry().prepare<G>(ctx, a, {false}, cnnl); });
+  require(out.get<float>() == seed, "mixed types wrote output");
+  std::cout << "shared cases PASS positive=3 negative=1\n";
+}
+
 void bindings(bool approx, bool automatic, bool standalone) {
   const auto &reg = sdk::global_registry();
   Queue q, other;
@@ -215,8 +263,20 @@ void bindings(bool approx, bool automatic, bool standalone) {
     require(!reg.try_automatic<G>(ctx, large, {approx}, sdk::Use::Retained, true),
             "capture selected non-capturable implementation");
   }
-  auto padded = reg.prepare<G>(ctx, {view(grad, 0, 130), v, y}, {approx});
+  std::fill(x.begin(), x.end(), 0);
+  for (std::size_t i = 0; i < words.size(); ++i) words[i] = rounded(2.f * (i % 17));
+  input.put(x);
+  grad.put(words);
+  out.put(guard);
+  const G::Args strided{view(grad, 0, 130), v, y};
+  auto padded = reg.prepare<G>(ctx, strided, {approx});
   require(padded.provider_id() != cnnl.provider_id, "pitched fallback");
+  padded.run(ctx, strided);
+  check(cnrtQueueSync(other.value));
+  for (std::size_t i = 0; i < n; ++i)
+    guard[i + 1] = rounded(0.5f * decode(words[i / 128 * 130 + i % 128]));
+  require(grad.get<Word>() == words && input.get<Word>() == x && out.get<Word>() == guard,
+          "pitched fallback data or padding");
   std::cout << "bindings PASS fallback=" << padded.provider_id() << " auto=" << automatic << '\n';
 }
 } // namespace
@@ -225,6 +285,7 @@ int main(int argc, char **argv) try {
   identify();
   infini::rt::set_runtime_device_type(Device::Type::kCambricon);
   std::string mode = argc == 2 ? argv[1] : "";
+  if (mode != "--trace") reference_cases();
   for (bool approx : {false, true}) {
     bindings(approx, mode == "--auto" || mode == "--trace", mode == "--standalone");
     if (mode != "--trace") domain(approx);
