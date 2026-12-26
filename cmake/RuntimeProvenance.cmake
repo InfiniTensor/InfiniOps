@@ -39,6 +39,19 @@ function(infiniops_configure_rt_provenance target)
     endif()
 
     set(_revision "${INFINIOPS_PINNED_RT_REVISION}")
+  endif()
+
+  # The package may report an archive label or no revision. Only a full
+  # commit can contradict the selected profile or explicit deployment pin.
+  string(TOLOWER "${InfiniRT_SOURCE_REVISION}" _rt_source_revision)
+  string(LENGTH "${_rt_source_revision}" _rt_source_length)
+  if(NOT _revision STREQUAL "" AND _rt_source_length EQUAL 40
+      AND _rt_source_revision MATCHES "^[0-9a-f]+$" AND NOT _rt_source_revision STREQUAL _revision)
+    message(FATAL_ERROR "InfiniRT_SOURCE_REVISION '${InfiniRT_SOURCE_REVISION}' conflicts with "
+      "the required InfiniRT source revision '${_revision}'")
+  endif()
+
+  if(NOT INFINIOPS_PINNED_RT_SHA256 STREQUAL "")
     set(_verify_script "${CMAKE_CURRENT_FUNCTION_LIST_FILE}")
     set(_runtime_file "$<TARGET_FILE:InfiniRT::infinirt>")
     set(_runtime_digest "${INFINIOPS_PINNED_RT_SHA256}")
