@@ -150,15 +150,16 @@ void exercise(const sdk::Registry &registry, Device d, int t, int f, int h, floa
   Case p(t, f, h, 0, false), q(t, f, h, 1, !dx);
   auto a = p.forward(d);
   auto b = p.backward(d, dx);
-  auto fw = registry.prepare<F>(ctx, a, {scale}, {std::string("hygon.dtk.rank8.") + F::key});
-  auto bw = registry.prepare<B>(ctx, b, {scale}, {std::string("hygon.dtk.rank8.") + B::key});
+  const Policy forward_policy{std::string("hygon.dtk.rank8.") + F::key};
+  const Policy backward_policy{std::string("hygon.dtk.rank8.") + B::key};
+  auto fw = registry.prepare<F>(ctx, a, {scale}, forward_policy);
+  auto bw = registry.prepare<B>(ctx, b, {scale}, backward_policy);
   const auto bytes = bw.workspace_size_in_bytes();
   const int wide_h = t * h * 8 > (1 << 24) ? h : 0;
-  const int wide_f = dx && t * f * 8 > (1 << 24) ? f : 0;
   require(fw.provider_id() == std::string("hygon.dtk.rank8.") + F::key &&
           bw.provider_id() == std::string("hygon.dtk.rank8.") + B::key, "provider");
-  require(fw.workspace_size_in_bytes() == 2u * t * wide_h &&
-          bytes == 2u * t * (8 + std::max(wide_h, wide_f)), "workspace size");
+  require(fw.workspace_size_in_bytes() == 0 &&
+          bytes == 2u * t * (8 + wide_h), "workspace size");
   Matrix scratch(1, bytes / 2, 0);
   ctx.workspace = scratch.ptr();
   ctx.workspace_size_in_bytes = bytes - 1;
@@ -177,25 +178,32 @@ void exercise(const sdk::Registry &registry, Device d, int t, int f, int h, floa
   reject_backward(b.da, Tensor(p.da.ptr(), b.db0.shape(), bf, d));
   reject_backward(a.a, b.db0);
   reject_backward(Tensor(nullptr, b.da.shape(), bf, d), b.db0);
-  require(!registry.can_prepare<F>(ctx, a, {std::numeric_limits<float>::infinity()}), "infinite scale");
-  require(!registry.can_prepare<B>(ctx, b, {std::numeric_limits<float>::quiet_NaN()}), "NaN scale");
+  require(!registry.can_prepare<F>(ctx, a, {std::numeric_limits<float>::infinity()}, forward_policy), "infinite scale");
+  require(!registry.can_prepare<B>(ctx, b, {std::numeric_limits<float>::quiet_NaN()}, backward_policy), "NaN scale");
   require(!fw.run_if_supported(ctx, a, {scale + 1.f}), "rebound scale");
   require(!bw.run_if_supported(ctx, p.backward(d, !dx), {scale}), "rebound optional output");
   for (std::size_t rank : {0, 7, 16}) {
     const Tensor left(nullptr, {rank, p.a.n}, bf, d), right(nullptr, {p.b.m, rank}, bf, d);
     const Tensor saved(nullptr, {p.x.m, rank}, bf, d);
-    require(!registry.can_prepare<F>(ctx, {a.x, a.w, left, right, a.y, saved}, {scale}),
+    require(!registry.can_prepare<F>(ctx, {a.x, a.w, left, right, a.y, saved}, {scale}, forward_policy),
             "unsupported forward rank");
-    require(!registry.can_prepare<B>(ctx, {b.dy, b.x, b.w, left, right, saved, b.dx, left, right}, {scale}),
+    require(!registry.can_prepare<B>(ctx, {b.dy, b.x, b.w, left, right, saved, b.dx, left, right}, {scale}, backward_policy),
             "unsupported backward rank");
   }
   const Tensor empty(nullptr, {0, p.x.n}, bf, d);
-  require(!registry.can_prepare<F>(ctx, {empty, a.w, a.a, a.b0, a.y, a.z}, {scale}), "empty batch");
+  require(!registry.can_prepare<F>(ctx, {empty, a.w, a.a, a.b0, a.y, a.z}, {scale}, forward_policy), "empty batch");
   const Tensor padded(nullptr, {p.x.m, p.x.n}, bf, d, {f + 1, 1});
-  require(!registry.can_prepare<F>(ctx, {padded, a.w, a.a, a.b0, a.y, a.z}, {scale}),
+  require(!registry.can_prepare<F>(ctx, {padded, a.w, a.a, a.b0, a.y, a.z}, {scale}, forward_policy),
           "padded matrix");
   const Tensor half(nullptr, a.x.shape(), DataType::kFloat16, d);
-  require(!registry.can_prepare<F>(ctx, {half, a.w, a.a, a.b0, a.y, a.z}, {scale}), "wrong dtype");
+  require(!registry.can_prepare<F>(ctx, {half, a.w, a.a, a.b0, a.y, a.z}, {scale}, forward_policy), "wrong dtype");
+  if (f == 11008) {
+    const Tensor shorter(nullptr, {p.x.m, 4096}, bf, d);
+    const Tensor weight(nullptr, {p.w.m, 4096}, bf, d);
+    const Tensor adapter(nullptr, {8, 4096}, bf, d);
+    require(!registry.can_prepare<F>(ctx, {shorter, weight, adapter, a.b0, a.y, a.z},
+                                     {scale}, forward_policy), "unqualified wide shape");
+  }
   auto wrong = ctx;
   wrong.workspace = p.x.ptr();
   bool rejected = false;
@@ -239,7 +247,7 @@ int main() try {
   exercise(registry, d, 67, 512, 520, -0.75f, false);
   exercise(registry, d, 316, 10240, 2560, 2.f, true);
   exercise(registry, d, 681, 11008, 4096, 2.f, true);
-  exercise(registry, d, 257, 8192, 128, 2.f, true);
+  exercise(registry, d, 192, 4096, 1024, 2.f, true);
 } catch (const std::exception &e) {
   std::cerr << e.what() << std::endl;
   return 1;
