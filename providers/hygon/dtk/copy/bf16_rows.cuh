@@ -10,8 +10,10 @@ namespace infini::ops::hygon {
 // scalar prefix can align both ends on every row iff both the initial offsets
 // and the pitches agree modulo the packet size. Recheck on each binding.
 inline unsigned bf16_row_pack(movement::CopyRows layout, const void *input, const void *out) {
-  if (layout.width < 65536 || layout.src_pitch < layout.width ||
-      layout.dst_pitch < layout.width)
+  // With only two 64K rows, launch latency dominates even at full alignment.
+  // The provider has already bounded output numel to at most 2^32.
+  if (layout.width < 65536 || layout.rows * layout.width < 262144 ||
+      layout.src_pitch < layout.width || layout.dst_pitch < layout.width)
     return 0;
   const auto src = reinterpret_cast<std::uintptr_t>(input) / sizeof(std::uint16_t);
   const auto dst = reinterpret_cast<std::uintptr_t>(out) / sizeof(std::uint16_t);

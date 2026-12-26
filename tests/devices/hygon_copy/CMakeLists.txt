@@ -27,3 +27,12 @@ if(HYGON_COPY_LEGACY_REFERENCE)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../copy_common/Suites.cmake")
 infiniops_attach_copy_cases(hygon_copy_conformance)
+
+if(NOT HYGON_COPY_LEGACY_REFERENCE)
+  add_executable(hygon_copy_bf16_rows bf16_rows.cc)
+  target_compile_features(hygon_copy_bf16_rows PRIVATE cxx_std_17)
+  # DTK needs cudart but cannot load a transitive NVIDIA driver stub at runtime.
+  target_link_options(hygon_copy_bf16_rows PRIVATE "LINKER:--as-needed")
+  target_link_libraries(hygon_copy_bf16_rows PRIVATE InfiniOps::infiniops "${_hygon_dtk_cudart}")
+  target_include_directories(hygon_copy_bf16_rows PRIVATE "${_hygon_dtk_include}")
+endif()
