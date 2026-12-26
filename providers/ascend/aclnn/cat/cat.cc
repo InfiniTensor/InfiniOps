@@ -32,11 +32,19 @@ private:
 class RoutedPlan final : public sdk::Implementation<Contract> {
 public:
   explicit RoutedPlan(sdk::Plan<Contract> plan) : plan_(std::move(plan)) {}
+  RoutedPlan(sdk::Plan<Contract> plan, sdk::Plan<Contract> pair)
+      : plan_(std::move(plan)), pair_(std::make_unique<sdk::Plan<Contract>>(std::move(pair))) {}
   bool capture_safe() const override { return plan_.capture_safe(); }
   std::size_t workspace_size_in_bytes() const override { return plan_.workspace_size_in_bytes(); }
-  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override { plan_.run(ctx, args); }
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {
+    // The pitched child requires a detached stream and the original context.
+    // Only a pre-submission support miss may use the original transfer path.
+    if (pair_ && pair_->run_if_supported(ctx, args, attrs)) return;
+    plan_.run(ctx, args);
+  }
 private:
   sdk::Plan<Contract> plan_;
+  std::unique_ptr<sdk::Plan<Contract>> pair_;
 };
 struct ascend_aclnn_cat final {
   static void publish(sdk::Registry &registry);
@@ -71,7 +79,17 @@ void ascend_aclnn_cat::publish(sdk::Registry &registry) {
     },
     [id, runtime](const sdk::Registry &reg, const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
       const auto chosen = reg.can_prepare<Contract>(ctx, args, attrs, Policy{id}) ? id : runtime;
-      return std::make_unique<RoutedPlan>(reg.prepare<Contract>(ctx, args, attrs, Policy{chosen}));
+      auto plan = reg.prepare<Contract>(ctx, args, attrs, Policy{chosen});
+      if (chosen == runtime && args.inputs.size() == 2 && args.out.ndim() == 4 &&
+          args.out.dtype() == DataType::kBFloat16 && !args.inputs[1].IsContiguous()) {
+        const Policy pair{"ascend_aclnn.ascend.movement.cat.strided_pair"};
+        if (reg.can_prepare<Contract>(ctx, args, attrs, pair)) {
+          auto child = reg.prepare<Contract>(ctx, args, attrs, pair);
+          if (child.workspace_size_in_bytes() <= plan.workspace_size_in_bytes())
+            return std::make_unique<RoutedPlan>(std::move(plan), std::move(child));
+        }
+      }
+      return std::make_unique<RoutedPlan>(std::move(plan));
     });
   registry.set_default<Contract>(device, routed);
 }
