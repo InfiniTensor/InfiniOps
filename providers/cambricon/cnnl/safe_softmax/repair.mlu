@@ -1,0 +1,42 @@
+#include "repair.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+// On the qualified CNNL implementation, an all-negative-infinity row
+// produces NaNs everywhere. A NaN is only a filter, never proof of masking.
+__mlu_global__ void repair(const unsigned *input, unsigned *out, int rows, int width) {
+  constexpr int batch = 64;
+  constexpr unsigned negative_infinity = 0xff800000u;
+  __nram__ unsigned first[batch], data[safe_max_width], flags[safe_max_width];
+  __nram__ float values[safe_max_width];
+  const int padded = (width + 63) / 64 * 64;
+  for (int start = taskId * batch; start < rows; start += taskDim * batch) {
+    const int n = rows - start < batch ? rows - start : batch;
+    __memcpy(first, out + start * width, 4, GDRAM2NRAM, 4, width * 4, n - 1);
+    for (int i = 0; i < n; ++i) {
+      if ((first[i] & 0x7fffffffu) <= 0x7f800000u) continue;
+      const int offset = (start + i) * width;
+      if (padded != width) __bang_write_value(data + padded - 64, 64, 0u);
+      __memcpy(data, input + offset, width * 4, GDRAM2NRAM);
+      __bang_eq_scalar(flags, data, negative_infinity, padded);
+      __bang_int322float(values, reinterpret_cast<int *>(flags), padded, 0);
+      // The sum of at most 8192 binary indicators is exact in FP32.
+      if (__bang_sum(values, padded) == float(width)) {
+        __bang_write_value(data, padded, 0u);
+        __memcpy(out + offset, data, width * 4, NRAM2GDRAM);
+      }
+    }
+  }
+}
+} // namespace
+
+void repair_masked_rows(const void *input, void *out, int rows, int width, cnrtQueue_t queue) {
+  const cnrtDim3_t grid{32, 1, 1};
+  repair<<<grid, cnrtFuncTypeBlock, queue>>>(
+      static_cast<const unsigned *>(input), static_cast<unsigned *>(out), rows, width);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("SafeSoftmax masked row repair launch failed");
+}
+} // namespace infini::ops::cambricon
