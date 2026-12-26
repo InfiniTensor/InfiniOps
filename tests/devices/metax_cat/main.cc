@@ -2,8 +2,11 @@
 #include <infini/ops/local_providers.h>
 #include "../metax_device_fixture.h"
 
+#include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace {
 using namespace infini::ops;
@@ -116,6 +119,60 @@ void verify_shards(const sdk::Registry &registry, const Context &ctx) {
     require(x.matches(left) && y.matches(right) && z.matches(expected), "wide shard Cat");
   }
 }
+
+// Eight dense BF16 shards. The long rows cross the 64 KiB transfer
+// threshold. Exercise both an aligned pitch and a one-element tail.
+void verify_eight(const sdk::Registry &registry, const Context &first, std::size_t tail) {
+  constexpr std::size_t rows = 8;
+  constexpr auto bf = DataType::kBFloat16;
+  const std::size_t widths[]{65544, 32768, 512, 128, 16, 16, 32776, tail};
+  std::size_t pitch = 0;
+  for (auto w : widths) pitch += w;
+  auto views = [&](std::uint16_t *src, std::uint16_t *dst) {
+    std::vector<Tensor> inputs;
+    for (auto w : widths) {
+      inputs.emplace_back(src, Tensor::Shape{rows, w}, bf, first.device);
+      if (src) src += rows * w;
+    }
+    return Cat::Args{inputs, Tensor(dst, {rows, pitch}, bf, first.device)};
+  };
+  auto plan = registry.prepare<Cat>(first, views(nullptr, nullptr), {-1});
+  Stream other;
+  Context second(first.device);
+  second.stream = other.value;
+  for (std::size_t shift : {0, 1, 3}) {
+    const auto &ctx = shift == 1 ? second : first;
+    // Buffer stores float-sized words. Copy the raw BF16 bits, including
+    // all NaN payloads, infinities, subnormals and signed zeros.
+    std::vector<float> source(rows * pitch / 2 + 8, -37), guard(source.size(), -37);
+    auto expected = guard;
+    std::size_t start = 0;
+    for (auto w : widths) {
+      for (std::size_t i = 0; i < rows * w; ++i) {
+        const auto bits = static_cast<std::uint16_t>(i + 71 * start + shift);
+        const auto from = shift + rows * start + i;
+        const auto to = 3 * shift + (i / w) * pitch + start + i % w;
+        std::memcpy(reinterpret_cast<char *>(source.data()) + 2 * from, &bits, 2);
+        std::memcpy(reinterpret_cast<char *>(expected.data()) + 2 * to, &bits, 2);
+      }
+      start += w;
+    }
+    Buffer x(source), y(guard);
+    auto *src = static_cast<std::uint16_t *>(x.storage.get()) + shift;
+    auto *dst = static_cast<std::uint16_t *>(y.storage.get()) + 3 * shift;
+    bool rejected = false;
+    try {
+      plan.call(ctx, views(src, src + 1));
+    } catch (const std::invalid_argument &) {
+      rejected = true;
+    }
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(rejected && x.matches(source) && y.matches(guard), "Cat accepted overlapping rebind");
+    plan.call(ctx, views(src, dst));
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(x.matches(source) && y.matches(expected), "eight BF16 shards or guard mismatch");
+  }
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -132,5 +189,7 @@ int main(int argc, char **argv) {
   verify_rebinding(registry, ctx);
   verify_views(registry, ctx);
   verify_shards(registry, ctx);
+  verify_eight(registry, ctx, 512);
+  verify_eight(registry, ctx, 513);
   std::cout << "METAX_CAT_PASS\n";
 }
