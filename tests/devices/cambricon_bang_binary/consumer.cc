@@ -117,6 +117,54 @@ void verify(const std::string &mode, DataType dtype, std::istream &fixture) {
 #endif
 }
 
+#if defined(TEST_MODERN_ONLY) && defined(CAMBRICON_TEST_HAS_MUL)
+// A compact fixture for cross-layout products. The two bindings exercise
+// both a disjoint output and exact alias on a second queue.
+template <class Word>
+void verify_head_product(DataType dtype, bool scale, bool swap) {
+  constexpr std::size_t rows = 321, heads = 8, width = 128;
+  const std::size_t block = scale ? 1 : width;
+  const Device device(Device::Type::kCambricon, 0);
+  constexpr Word one = sizeof(Word) == 2 ? 0x3f80u : 0x3f800000u;
+  constexpr Word sign = sizeof(Word) == 2 ? 0x8000u : 0x80000000u;
+  std::vector<Word> left(rows * heads * width + 2, one), right(rows * heads * block);
+  auto expected = left;
+  for (std::size_t i = 0; i < right.size(); ++i)
+    right[i] = one ^ ((i % 13 < 6) ? sign : 0);
+  for (std::size_t h = 0; h < heads; ++h)
+    for (std::size_t r = 0; r < rows; ++r)
+      for (std::size_t d = 0; d < width; ++d) {
+        const auto i = 1 + (h * rows + r) * width + d;
+        if (i % 7 < 4) left[i] ^= sign;
+        expected[i] = right[(r * heads + h) * block + d % block] ^ (left[i] & sign);
+      }
+
+  Buffer x(left.size() * sizeof(Word)), y(right.size() * sizeof(Word)), z(x.bytes);
+  x.put(left);
+  y.put(right);
+  z.put(left);
+  const auto view = [&](const Buffer &b) {
+    return Tensor(static_cast<Word *>(b.data) + 1, {1, rows, heads, width}, dtype, device,
+                  {heads * rows * width, width, rows * width, 1});
+  };
+  const Tensor a = view(x), b(y.data, {1, rows, heads, block}, dtype, device), out = view(z);
+  const auto &lhs = swap ? b : a;
+  const auto &rhs = swap ? a : b;
+  Queue first, second;
+  Context ctx(device);
+  ctx.stream = first.value;
+  auto plan = sdk::global_registry().prepare<Mul>(ctx, {lhs, rhs, out}, {});
+  require(!plan.workspace_size_in_bytes(), "unexpected head transpose workspace");
+  plan.run(ctx, {lhs, rhs, out});
+  check(cnrtQueueSync(first.value));
+  require(x.get<Word>() == left && z.get<Word>() == expected, "disjoint head product");
+  ctx.stream = second.value;
+  plan.run(ctx, {lhs, rhs, a});
+  check(cnrtQueueSync(second.value));
+  require(x.get<Word>() == expected && y.get<Word>() == right, "in-place head product");
+}
+#endif
+
 template <class Word>
 void run(const std::string &mode, DataType dtype, std::istream &fixture) {
   std::string operation;
@@ -139,6 +187,18 @@ void run(const std::string &mode, DataType dtype, std::istream &fixture) {
 
 int main(int argc, char **argv) {
   try {
+#if defined(TEST_MODERN_ONLY) && defined(CAMBRICON_TEST_HAS_MUL)
+    if (argc == 2 && std::string(argv[1]) == "mul-heads") {
+      use_isolated_card();
+      for (bool swap : {false, true}) {
+        verify_head_product<std::uint16_t>(DataType::kBFloat16, false, swap);
+        verify_head_product<std::uint32_t>(DataType::kFloat32, false, swap);
+        verify_head_product<std::uint32_t>(DataType::kFloat32, true, swap);
+      }
+      std::cout << "PASS mul-heads\n";
+      return 0;
+    }
+#endif
     require(argc == 4, "supply entry point, dtype and a shared fixture");
     use_isolated_card();
     const std::string type(argv[2]);
