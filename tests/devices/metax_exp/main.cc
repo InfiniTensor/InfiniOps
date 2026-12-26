@@ -56,7 +56,8 @@ void exercise(const sdk::Registry &registry, Context ctx, unsigned rows, unsigne
             !plan.run_if_supported(ctx, {x, partial}, {}), "partial overlap");
     Tensor strided(initial.storage.get(), shape, DataType::kFloat32, ctx.device,
                    {std::ptrdiff_t(width + 1), 1});
-    require(!registry.can_prepare<Op>(ctx, {strided, y}, {}), "strided input");
+    require(!registry.can_prepare<Op>(ctx, {strided, y}, {}) &&
+            !registry.can_prepare<Op>(ctx, {y, strided}, {}), "strided tensor");
   }
   require(launches == before, "invalid binding launched");
 
@@ -107,6 +108,8 @@ int main(int argc, char **argv) try {
   exercise(registry, ctx, 1, 1);
   for (unsigned width : {127, 256, 257, 4095, 4096, 4097})
     exercise(registry, ctx, 512, width);
+  // Cross the 65535-block grid cap with a partial second pass.
+  exercise(registry, ctx, 4096, 4097);
   std::cout << "PASS MetaX Exp device expf, aliases, stream and address rebinding\n";
   return 0;
 } catch (const std::exception &e) {
