@@ -40,7 +40,8 @@ class Operator<Add, Device::Type::kNvidia, 9> : public Add {
     const bool in_contig = input.shape() == out.shape() && input.IsContiguous();
     const bool ot_contig = other.shape() == out.shape() && other.IsContiguous();
     if (in_contig && ot_contig) {
-      return true;
+      // Route 1D flat tensors to slot-0 vectorized CUDA Add (0.88x on v1).
+      return out.ndim() >= 2;
     }
     const auto out_strides_view = out.strides();
     const auto out_shape_view = out.shape();
