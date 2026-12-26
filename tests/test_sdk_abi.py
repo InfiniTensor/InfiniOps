@@ -1,5 +1,6 @@
-"""Real shared-library CMake consumption, reconfiguration and wrong-ABI rejection."""
+"""CMake SDK consumption, runtime pins, reconfiguration and wrong-ABI rejection."""
 
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -63,6 +64,57 @@ class SdkAbiTests(unittest.TestCase):
             ],
             reject,
         )
+
+    def test_runtime_revision_and_binary_pin(self):
+        source, build = self.root / "source", self.root / "build"
+        source.mkdir()
+        runtime = source / "runtime.bin"
+        runtime.write_bytes(b"selected runtime")
+        digest = hashlib.sha256(runtime.read_bytes()).hexdigest()
+        (source / "marker.cc").write_text("int marker() { return 1; }\n")
+        (source / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.18)\nproject(PinProbe LANGUAGES CXX)\n"
+            "add_library(InfiniRT::infinirt UNKNOWN IMPORTED)\n"
+            "set_property(TARGET InfiniRT::infinirt PROPERTY IMPORTED_LOCATION "
+            '"${CMAKE_SOURCE_DIR}/runtime.bin")\n'
+            "add_library(sdk STATIC marker.cc)\n"
+            f'include("{(ROOT / "cmake/RuntimeProvenance.cmake").as_posix()}")\n'
+            "infiniops_configure_rt_provenance(sdk)\n"
+            'file(WRITE "${CMAKE_BINARY_DIR}/revision" "${INFINIOPS_RT_REVISION}")\n'
+            'install(CODE "${_infiniops_rt_preflight}")\n'
+        )
+        revision, other = "ab" * 20, "cd" * 20
+        pin = [
+            f"-DINFINIOPS_PINNED_RT_REVISION={revision}",
+            f"-DINFINIOPS_PINNED_RT_SHA256={digest}",
+        ]
+        mismatch = "InfiniRT_SOURCE_REVISION"
+
+        # A reported commit alone must not create an Ops pin.
+        self.configure(source, build, f"-DInfiniRT_SOURCE_REVISION={other}")
+        self.assertEqual((build / "revision").read_text(), "")
+        self.configure(source, build, f"-D_infiniops_profile_rt_revision={other}")
+        self.assertEqual((build / "revision").read_text(), other)
+        self.configure(source, build, f"-D_infiniops_profile_rt_revision={revision}", reject=mismatch)
+        self.configure(source, build, "-U_infiniops_profile_rt_revision", *pin, reject=mismatch)
+        self.configure(source, build, f"-DInfiniRT_SOURCE_REVISION={other.upper()}", *pin, reject=mismatch)
+
+        for reported in (revision, revision.upper(), "archive-1.2", other[:12], "", None, "unknown"):
+            with self.subTest(reported=reported):
+                option = ("-UInfiniRT_SOURCE_REVISION" if reported is None
+                          else f"-DInfiniRT_SOURCE_REVISION={reported}")
+                self.configure(source, build, option, *pin)
+                self.assertEqual((build / "revision").read_text(), revision)
+
+        # Even an unknown descriptor must retain both binary checks.
+        for stage in ("--build", "--install"):
+            self.run_command([self.cmake, stage, build, "--config", "Release"])
+        runtime.write_bytes(b"changed after configuration")
+        for stage in ("--build", "--install"):
+            self.run_command(
+                [self.cmake, stage, build, "--config", "Release"],
+                "does not match the pinned SHA-256",
+            )
 
     def test_exported_dual_abi_and_same_build_reconfiguration(self):
         source, build, sdk = (self.root / name for name in ("source", "build", "sdk"))
