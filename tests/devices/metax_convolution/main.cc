@@ -247,7 +247,7 @@ void check_spatial3(const sdk::Registry &registry, const Context &context, const
     const auto d = context.device;
     return Contract::Args{Tensor(in, {32, cin, side, side}, t, d),
                           Tensor(filter, {cout, cin, 3, 3}, t, d),
-                          Tensor(offset, {cout}, t, d, {bias_stride}),
+                          Tensor(offset, {cout}, t, d, {static_cast<Tensor::Stride>(bias_stride)}),
                           Tensor(out, {32, cout, side, side}, t, d)};
   };
   const Contract::Attrs attrs{{1, 1}, {1, 1}, {1, 1}, 1};
