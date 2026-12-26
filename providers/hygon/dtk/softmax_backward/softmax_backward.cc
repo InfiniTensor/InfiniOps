@@ -7,6 +7,9 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+
+extern "C" int hipStreamGetDevice(void *, int *);
+
 namespace {
 using namespace infini::ops;
 using Contract=contracts::SoftmaxBackward;
@@ -27,6 +30,91 @@ __global__ void row_kernel(const T* grad,const T* y,T* out,std::size_t width,std
  for(unsigned step=128;step;step>>=1){if(threadIdx.x<step)sums[threadIdx.x]+=sums[threadIdx.x+step];__syncthreads();}
  for(std::size_t j=threadIdx.x;j<width;j+=blockDim.x)out[base+j]=cv<T>(f32(y[base+j])*(f32(grad[base+j])-sums[0]));
 }
+// Each original thread accumulated columns t, t + 256, ... in that order.
+// Keep these independent partials even if one lane now owns several of them.
+template <class T, unsigned Threads, unsigned Items>
+__global__ void cached_rows(const T *grad, const T *y, T *__restrict__ out,
+                            unsigned width, unsigned count) {
+  constexpr unsigned groups = 256 / Threads;
+  static_assert(Threads == 64 || Threads == 256);
+  constexpr bool full = Items * Threads == 4096;
+  const unsigned row = blockIdx.x + blockIdx.y * gridDim.x;
+  if (row >= count) return;
+  const unsigned lane = threadIdx.x;
+  const auto base = std::size_t(row) * width + lane;
+  // Only the final tile can be partial.
+  const unsigned tail = lane + (Items - 1) * Threads;
+  float dy[Items], prob[Items], partial[groups] = {};
+#pragma unroll
+  for (unsigned i = 0; i < Items; ++i) {
+    if (full || i + 1 < Items || tail < width) {
+      auto p = base + i * Threads;
+      dy[i] = f32(grad[p]);
+      prob[i] = f32(y[p]);
+      partial[i % groups] += dy[i] * prob[i];
+    }
+  }
+
+  // Reproduce row_kernel's 128, 64, ..., 1 tree. Never skip a zero
+  // probability: it may be paired with a nonfinite gradient.
+  float dot;
+  if constexpr (Threads == 64) {
+    dot = (partial[0] + partial[2]) + (partial[1] + partial[3]);
+  } else {
+    __shared__ float sums[256];
+    sums[lane] = partial[0];
+    __syncthreads();
+    if (lane < 128) sums[lane] += sums[lane + 128];
+    __syncthreads();
+    const auto k = lane % 64;
+    dot = sums[k] + sums[k + 64];
+  }
+#pragma unroll
+  for (int step = 32; step; step >>= 1)
+    dot += __shfl_down(dot, step, 64);
+  dot = __shfl(dot, 0, 64);
+#pragma unroll
+  for (unsigned i = 0; i < Items; ++i)
+    if (full || i + 1 < Items || tail < width)
+      out[base + i * Threads] = cv<T>(prob[i] * (dy[i] - dot));
+}
+
+template <class T>
+void launch_cached(cudaStream_t stream, const Contract::Args &a, unsigned width, unsigned rows) {
+  // Balance even 65536 rows across both grid dimensions.
+  const unsigned ny = 1 + (rows - 1) / 65535;
+  const dim3 grid(1 + (rows - 1) / ny, ny);
+  auto g = static_cast<const T *>(a.grad_output.data());
+  auto y = static_cast<const T *>(a.output.data());
+  auto out = static_cast<T *>(const_cast<void *>(a.grad_input.data()));
+  // Dispatch by ceil(width / Threads), so all but the last tile are full.
+  if (width == 4096)
+    cached_rows<T, 256, 16><<<grid, 256, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 320)
+    cached_rows<T, 64, 5><<<grid, 64, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 384)
+    cached_rows<T, 64, 6><<<grid, 64, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 448)
+    cached_rows<T, 64, 7><<<grid, 64, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 512)
+    cached_rows<T, 64, 8><<<grid, 64, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 576)
+    cached_rows<T, 64, 9><<<grid, 64, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 640)
+    cached_rows<T, 64, 10><<<grid, 64, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 704)
+    cached_rows<T, 64, 11><<<grid, 64, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 768)
+    cached_rows<T, 64, 12><<<grid, 64, 0, stream>>>(g, y, out, width, rows);
+  else if (width <= 1024)
+    cached_rows<T, 256, 4><<<grid, 256, 0, stream>>>(g, y, out, width, rows);
+  else
+    cached_rows<T, 256, 5><<<grid, 256, 0, stream>>>(g, y, out, width, rows);
+  const auto error = cudaGetLastError();
+  if (error != cudaSuccess)
+    throw std::runtime_error(std::string("DTK softmax backward launch: ") + cudaGetErrorString(error));
+}
+
 Support supports(const Context& c,const Contract::Args& a,const Contract::Attrs& v){
  auto &x=a.output;auto rank=static_cast<std::int64_t>(x.ndim());auto axis=v.dim<0?v.dim+rank:v.dim;
  auto t=x.dtype();
@@ -43,19 +131,55 @@ Support supports(const Context& c,const Contract::Args& a,const Contract::Attrs&
  auto o=reinterpret_cast<std::uintptr_t>(a.grad_input.data());
  for(auto *z:{&a.grad_output,&a.output}){auto p=reinterpret_cast<std::uintptr_t>(z->data());if(bytes&&o<p+bytes&&p<o+bytes)return Support::No("DTK softmax backward overlapping output");}
  int current=-1;if(cudaGetDevice(&current)!=cudaSuccess||current!=c.device.index())return Support::No("DTK softmax backward wrong device");
+ int owner = -1;
+ if (hipStreamGetDevice(c.stream, &owner) != 0 || owner != current)
+   return Support::No("DTK softmax backward requires a stream on the current device");
  return Support::Yes();
 }
 class Plan final:public sdk::Implementation<Contract>{
- public:explicit Plan(const Contract::Args&a):width_(a.output.size(a.output.ndim()-1)),rows_(width_?a.output.numel()/width_:0),dtype_(a.output.dtype()){}
- void execute(const Context& c,const Contract::Args&a,const Contract::Attrs&) override{
-  constexpr std::size_t cap=65535;
-  for(std::size_t first=0;first<rows_;){auto blocks=static_cast<unsigned>(rows_-first<cap?rows_-first:cap);auto s=static_cast<cudaStream_t>(c.stream);
-   if(dtype_==DataType::kFloat32)row_kernel<<<blocks,256,0,s>>>(static_cast<const float*>(a.grad_output.data()),static_cast<const float*>(a.output.data()),static_cast<float*>(const_cast<void*>(a.grad_input.data())),width_,first,rows_);
-   else row_kernel<<<blocks,256,0,s>>>(static_cast<const __nv_bfloat16*>(a.grad_output.data()),static_cast<const __nv_bfloat16*>(a.output.data()),static_cast<__nv_bfloat16*>(const_cast<void*>(a.grad_input.data())),width_,first,rows_);
-   auto error=cudaGetLastError();if(error!=cudaSuccess)throw std::runtime_error(std::string("DTK softmax backward launch: ")+cudaGetErrorString(error));first+=blocks;
+ public:
+  explicit Plan(const Contract::Args &a)
+      : width_(a.output.size(a.output.ndim() - 1)),
+        rows_(width_ ? a.output.numel() / width_ : 0), dtype_(a.output.dtype()) {
+    if (rows_ && rows_ <= cap * cap && (width_ == 4096 || (width_ > 256 && width_ <= 1280))) {
+      cudaDeviceProp info{};
+      cached_ = cudaGetDeviceProperties(&info, a.output.device().index()) == cudaSuccess &&
+                info.warpSize == 64;
+    }
   }
- }
- private:std::size_t width_,rows_;DataType dtype_;
+  void execute(const Context &c, const Contract::Args &a, const Contract::Attrs &) override {
+    auto stream = static_cast<cudaStream_t>(c.stream);
+    if (cached_) {
+      if (dtype_ == DataType::kFloat32)
+        launch_cached<float>(stream, a, width_, rows_);
+      else
+        launch_cached<__nv_bfloat16>(stream, a, width_, rows_);
+      return;
+    }
+    for (std::size_t first = 0; first < rows_;) {
+      auto blocks = static_cast<unsigned>(rows_ - first < cap ? rows_ - first : cap);
+      auto g = a.grad_output.data();
+      auto y = a.output.data();
+      auto out = const_cast<void *>(a.grad_input.data());
+      if (dtype_ == DataType::kFloat32)
+        row_kernel<<<blocks, 256, 0, stream>>>(static_cast<const float *>(g),
+            static_cast<const float *>(y), static_cast<float *>(out), width_, first, rows_);
+      else
+        row_kernel<<<blocks, 256, 0, stream>>>(static_cast<const __nv_bfloat16 *>(g),
+            static_cast<const __nv_bfloat16 *>(y), static_cast<__nv_bfloat16 *>(out),
+            width_, first, rows_);
+      auto error = cudaGetLastError();
+      if (error != cudaSuccess)
+        throw std::runtime_error(std::string("DTK softmax backward launch: ") + cudaGetErrorString(error));
+      first += blocks;
+    }
+  }
+
+ private:
+  static constexpr std::size_t cap = 65535;
+  std::size_t width_, rows_;
+  DataType dtype_;
+  bool cached_ = false;
 };
 struct hygon_dtk_softmax_backward final {
   static void publish(sdk::Registry&r);
