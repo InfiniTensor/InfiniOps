@@ -13,4 +13,5 @@ struct ColumnSum {
 
 void launch_column_sum(cnrtQueue_t queue, const void *input, void *output, void *scratch,
                        ColumnSum shape);
+void launch_transposed_sum(cnrtQueue_t queue, const void *input, void *output);
 } // namespace infini::ops::cambricon

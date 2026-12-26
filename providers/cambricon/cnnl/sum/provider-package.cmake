@@ -17,14 +17,20 @@ if(EXISTS "$ENV{NEUWARE_HOME}/bin/cncc" AND
     FLAGS -c "${_sum_arch}" -O3 -fPIC -Wall -Werror -std=c++17
           "-I$ENV{NEUWARE_HOME}/include" "${CMAKE_CURRENT_LIST_DIR}/columns.mlu"
     DEPENDS "${CMAKE_CURRENT_LIST_DIR}/columns.mlu" "${CMAKE_CURRENT_LIST_DIR}/columns.h")
-  set_source_files_properties("${_sum_obj}" "${_column_obj}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+  set(_transpose_obj "${PROJECT_BINARY_DIR}/generated/cambricon-transposed-sum.o")
+  infiniops_compile_bang_object("${_transpose_obj}" "${_sum_cncc}"
+    FLAGS -c "${_sum_arch}" -O3 -fPIC -Wall -Werror -std=c++17
+          "-I$ENV{NEUWARE_HOME}/include" "${CMAKE_CURRENT_LIST_DIR}/transpose.mlu"
+    DEPENDS "${CMAKE_CURRENT_LIST_DIR}/transpose.mlu" "${CMAKE_CURRENT_LIST_DIR}/columns.h")
+  set_source_files_properties("${_sum_obj}" "${_column_obj}" "${_transpose_obj}"
+    PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
   set(_sum_kernel infiniops_cambricon_small_axis_sum)
-  add_library(${_sum_kernel} STATIC "${_sum_obj}" "${_column_obj}")
+  add_library(${_sum_kernel} STATIC "${_sum_obj}" "${_column_obj}" "${_transpose_obj}")
   set_target_properties(${_sum_kernel} PROPERTIES LINKER_LANGUAGE CXX)
 endif()
 infiniops_add_provider_package(NAME cambricon_cnnl_sum ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS reduction/sum
-  PRIVATE_HEADERS small_axis.h small_axis.mlu columns.h columns.mlu
+  PRIVATE_HEADERS small_axis.h small_axis.mlu columns.h columns.mlu transpose.mlu
   SOURCES sum.cc LANGUAGES CXX INCLUDE_DIRS "${_sum_cnnl_headers}"
   LINK_LIBRARIES ${_sum_kernel} InfiniRT::BackendRuntime "${_sum_cnnl}")
 if(_sum_kernel)
