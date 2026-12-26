@@ -33,6 +33,82 @@ struct Stream {
   Stream(const Stream &) = delete;
 };
 
+// All test operands and sums are exactly representable in BF16.
+template <class T> T encode(float value) {
+  if constexpr (sizeof(T) == 4) return value;
+  std::uint32_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  return static_cast<T>(bits >> 16);
+}
+
+// Dense BF16 column sums with two guards and offset input/output addresses.
+void test_columns(Context ctx, std::size_t width, bool keep, bool candidate) {
+  using T = std::uint16_t;
+  constexpr auto dtype = DataType::kBFloat16;
+  std::vector<T> host(4096 * width + 2, 0);
+  std::vector<T> expected(width + 2, 0xdead), actual = expected;
+  const bool specialized = width == 1152 || width == 4304;
+  for (std::size_t col = 0; col < width; ++col) {
+    T *p = host.data() + 1 + col;
+    auto &result = expected[col + 1];
+    // Adjacent widths exercise the fallback with exact, order-independent data.
+    switch (specialized ? col % 7 : 6) {
+    case 0:
+      // Cancel before adding the unit at row 1.
+      p[0] = encode<T>(0x1p80f);
+      p[512 * width] = encode<T>(-0x1p80f);
+      p[width] = result = encode<T>(1);
+      break;
+    case 1:
+      // The unit is lost before the large terms meet.
+      p[0] = encode<T>(0x1p80f);
+      p[width] = encode<T>(-0x1p80f);
+      p[512 * width] = encode<T>(1);
+      result = 0;
+      break;
+    case 2:
+      p[0] = encode<T>(256);
+      p[512 * width] = encode<T>(1);
+      p[1024 * width] = encode<T>(-256);
+      result = encode<T>(1);
+      break;
+    case 3:
+      p[0] = 0x7f80;
+      p[width] = 0xff80;
+      result = 0x7fff;
+      break;
+    case 4:
+      p[4095 * width] = 0xff81;
+      result = 0x7fff;
+      break;
+    case 5:
+      for (unsigned row = 0; row < 4096; ++row) p[row * width] = 0x8000;
+      result = 0;
+      break;
+    default:
+      p[4095 * width] = result = encode<T>(static_cast<float>(col % 127 + 1));
+    }
+  }
+  auto input = allocate(host.size() * sizeof(T)), output = allocate(actual.size() * sizeof(T));
+  check(mcMemcpy(input.get(), host.data(), host.size() * sizeof(T), mcMemcpyHostToDevice));
+  check(mcMemcpy(output.get(), actual.data(), actual.size() * sizeof(T), mcMemcpyHostToDevice));
+  Tensor x(static_cast<T *>(input.get()) + 1, {4096, width}, dtype, ctx.device);
+  Tensor y(static_cast<T *>(output.get()) + 1, keep ? Tensor::Shape{1, width} : Tensor::Shape{width},
+           dtype, ctx.device);
+  auto plan = functional::prepare_sum(ctx, x, y, {std::vector<std::int64_t>{keep ? 0 : -2}, keep});
+  if (candidate && specialized && plan.workspace_size_in_bytes() != 0)
+    throw std::runtime_error("dense column Sum unexpectedly requests workspace");
+  auto scratch = allocate(plan.workspace_size_in_bytes());
+  ctx.workspace = scratch.get();
+  ctx.workspace_size_in_bytes = plan.workspace_size_in_bytes();
+  plan.run(ctx, {x, y});
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  check(mcMemcpy(actual.data(), output.get(), actual.size() * sizeof(T), mcMemcpyDeviceToHost));
+  if (actual != expected) throw std::runtime_error("column Sum order, NaN payload or guard");
+
+  std::cout << "PASS column BF16 width=" << width << " workspace=" << plan.workspace_size_in_bytes() << '\n';
+}
+
 void test_last(Context ctx, std::size_t rows, std::size_t width, bool keep, bool candidate) {
   // Offset both addresses by one float, retaining a guard on either side.
   constexpr auto guard = 0x42aa1234u;
@@ -110,6 +186,8 @@ int main(int argc, char **argv) {
     Context ctx(Device(Device::Type::kMetax, ordinal));
     ctx.stream = stream.value;
     const bool check_workspace = argc < 3 || std::string(argv[2]) != "--baseline";
+    for (auto width : {1151, 1152, 4304, 4305})
+      test_columns(ctx, width, width != 1152, check_workspace);
     test_last(ctx, 256, 1152, false, check_workspace);
     test_last(ctx, 407, 2560, false, check_workspace);
     test_last(ctx, 3256, 256, true, check_workspace);

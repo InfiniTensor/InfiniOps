@@ -3,6 +3,7 @@
 #include <infini/rt/metax/runtime_.h>
 
 #include "launch.h"
+#include "head_slice.cuh"
 #include "../../maca/common/primary_handle.h"
 #include "../../../common/cuda_style/copy/inline.cuh"
 #include "../../../common/copy/rows.h"
@@ -95,6 +96,7 @@ bool head_layout(const Contract::Args &args, const movement::InlineCopyLayout &l
 void submit_inline(const Context &context, const Contract::Args &args,
                    const cuda_style::inline_copy::Layout &layout) {
   const auto stream = static_cast<Runtime::Stream>(context.stream);
+  if (metax::head_slice::try_copy(args, stream)) return;
   if (head_layout(args, layout) && aligned_pair(args))
     launch_heads(stream, args, layout);
   else if (args.input.element_size() == 8)

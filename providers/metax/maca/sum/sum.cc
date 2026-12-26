@@ -191,6 +191,76 @@ class MiddlePlan final : public sdk::Implementation<Contract> {
   MiddleLayout layout_;
 };
 
+// For these two dense BF16 matrices mcDNN accumulates rows 512 apart
+// in FP32, then folds the 512 partials at distances 256, 128, ..., 1.
+// Map adjacent columns to adjacent threads without changing that tree.
+constexpr unsigned tile_columns = 16;
+constexpr unsigned tile_rows = 32;
+static_assert(1152 % tile_columns == 0 && 4304 % tile_columns == 0);
+using BF16 = __maca_bfloat16;
+
+__global__ void sum_columns(const BF16 *input, BF16 *output, unsigned width) {
+  constexpr unsigned groups = 512 / tile_rows;
+  const unsigned col = blockIdx.x * tile_columns + threadIdx.x;
+  const unsigned row = threadIdx.y;
+  float partial[groups]{};
+#pragma unroll
+  for (unsigned chunk = 0; chunk < 4096; chunk += 512) {
+#pragma unroll
+    for (unsigned i = 0; i < groups; ++i)
+      partial[i] += float(input[(chunk + i * tile_rows + row) * width + col]);
+  }
+#pragma unroll
+  for (unsigned step = groups / 2; step; step /= 2) {
+#pragma unroll
+    for (unsigned i = 0; i < step; ++i)
+      partial[i] += partial[i + step];
+  }
+
+  __shared__ float sums[tile_rows][tile_columns];
+  sums[row][threadIdx.x] = partial[0];
+#pragma unroll
+  for (unsigned step = tile_rows / 2; step; step /= 2) {
+    __syncthreads();
+    if (row < step) sums[row][threadIdx.x] += sums[row + step][threadIdx.x];
+  }
+  if (!row) output[col] = BF16(sums[0][threadIdx.x]);
+}
+
+bool dense_columns(const Tensor &x, std::size_t axis) {
+  if (axis != 0 || x.ndim() != 2 || x.dtype() != DataType::kBFloat16 ||
+      x.size(0) != 4096 || (x.size(1) != 1152 && x.size(1) != 4304) || !x.IsContiguous())
+    return false;
+  // Pin the order to the device and library versions used to verify it.
+  mcDeviceProp_t prop{};
+  int version = 0;
+  return mcdnnGetVersion() == 1101 && mcRuntimeGetVersion(&version) == mcSuccess && version == 3050 &&
+         mcGetDeviceProperties(&prop, static_cast<int>(x.device().index())) == mcSuccess &&
+         std::strcmp(prop.name, "MetaX C500") == 0;
+}
+
+class ColumnPlan final : public sdk::Implementation<Contract> {
+  const metax::ContextIdentity owner_ = metax::current_context();
+
+ public:
+  Support binding_support(const Context &) const override {
+    if (!owner_.context || !(metax::current_context() == owner_))
+      return Support::No("MetaX dense Sum requires its preparing context");
+    return Support::Yes();
+  }
+  bool capture_safe() const override { return false; }
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    if (!binding_support(ctx) || !metax_training::Backend::current(ctx) || args.input.device() != ctx.device)
+      throw std::invalid_argument("MetaX Sum rebound to a foreign stream or device");
+    auto stream = static_cast<mcStream_t>(ctx.stream);
+    const auto width = static_cast<unsigned>(args.out.numel());
+    sum_columns<<<width / tile_columns, dim3(tile_columns, tile_rows), 0, stream>>>(
+        static_cast<const BF16 *>(args.input.data()), static_cast<BF16 *>(const_cast<void *>(args.out.data())),
+        width);
+    metax_training::Backend::check_launch();
+  }
+};
+
 class SumPlan final : public sdk::Implementation<Contract> {
   metax::SynchronousDnn dnn_;
   mcdnnTensorDescriptor_t input_{}, output_{};
@@ -260,6 +330,8 @@ void metax_maca_sum::publish(sdk::Registry &registry) {
         return std::make_unique<LastPlan>();
       if (!args.input.IsContiguous())
         return std::make_unique<MiddlePlan>(args.input, axis_index(args.input, attrs));
+      if (dense_columns(args.input, axis_index(args.input, attrs)))
+        return std::make_unique<ColumnPlan>();
       return std::make_unique<SumPlan>(ctx, args, attrs);
     }, device});
   registry.set_default<Contract>(device, id);

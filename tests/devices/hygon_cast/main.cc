@@ -1,0 +1,112 @@
+#include <infini/ops/contracts/cast.h>
+#include "../cuda_eager_fixture.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+using namespace infini::ops;
+using namespace infini::ops::verification::cuda_fixture;
+using Cast = contracts::Cast;
+using BF = std::uint16_t;
+using FP = std::uint32_t;
+
+template<class T> auto allocate(std::size_t count) {
+  void *p = nullptr;
+  checked(cudaMalloc(&p, count * sizeof(T)));
+  return std::unique_ptr<T, decltype(&cudaFree)>(static_cast<T *>(p), cudaFree);
+}
+
+// All BF16 encodings and all FP32 high halves at six rounding boundaries.
+BF sample(BF, FP i) { return BF(i * 40503u + (i >> 16)); }
+FP sample(FP, FP i) {
+  constexpr FP low[] = {0, 1, 0x7fff, 0x8000, 0x8001, 0xffff};
+  return i < 6u * 65536 ? ((i * 40503u) << 16) | low[i >> 16] : i * 2654435761u;
+}
+
+FP expected(BF bits) { return FP(bits) << 16; }
+BF expected(FP bits) {
+  // DTK canonicalizes either sign of NaN on narrowing.
+  if ((bits & 0x7fffffffu) > 0x7f800000u) return 0x7fffu;
+  const FP high = bits >> 16, low = bits & 0xffff;
+  return BF(high + (low > 0x8000 || (low == 0x8000 && (high & 1))));
+}
+
+template<class In, class Out>
+void check(const sdk::Registry &registry, const Context &ctx, std::size_t n, bool rebind) {
+  constexpr auto from = sizeof(In) == 2 ? DataType::kBFloat16 : DataType::kFloat32;
+  constexpr auto to = sizeof(Out) == 2 ? DataType::kBFloat16 : DataType::kFloat32;
+  constexpr std::size_t chunk = 1u << 20;
+  const std::size_t size = n + 16;
+  auto x = allocate<In>(size);
+  auto y = allocate<Out>(size);
+  std::vector<In> input(std::min(size, chunk));
+  std::vector<Out> output(std::min(size, chunk));
+  for (std::size_t i = 0; i < size; i += chunk) {
+    const auto count = std::min(size - i, chunk);
+    for (std::size_t j = 0; j < count; ++j) input[j] = sample(In{}, FP(i + j - 4));
+    checked(cudaMemcpy(x.get() + i, input.data(), count * sizeof(In), cudaMemcpyHostToDevice));
+  }
+  auto args = [&](int a, int b) {
+    return Cast::Args{Tensor(x.get() + a, {n}, from, ctx.device),
+                      Tensor(y.get() + b, {n}, to, ctx.device)};
+  };
+  auto plan = registry.prepare<Cast>(ctx, args(4, 4), {});
+  if (n) require(plan.provider_id() == std::string("pilot.hygon.int_cast.0:") + Cast::hash,
+                 "unexpected contiguous Cast provider");
+  const auto stream = static_cast<cudaStream_t>(ctx.stream);
+  auto run = [&](int a, int b) {
+    checked(cudaMemsetAsync(y.get(), 0xa5, size * sizeof(Out), stream));
+    plan.run(ctx, args(a, b));
+    checked(cudaStreamSynchronize(stream));
+    for (std::size_t i = 0; i < size; i += chunk) {
+      const auto count = std::min(size - i, chunk);
+      checked(cudaMemcpy(output.data(), y.get() + i, count * sizeof(Out), cudaMemcpyDeviceToHost));
+      checked(cudaMemcpy(input.data(), x.get() + i, count * sizeof(In), cudaMemcpyDeviceToHost));
+      for (std::size_t j = 0; j < count; ++j) {
+        const auto k = i + j;
+        const auto value = k < std::size_t(b) || k >= n + b
+            ? Out(0xa5a5a5a5u) : expected(sample(In{}, FP(k - b + a - 4)));
+        if (input[j] != sample(In{}, FP(k - 4)) || output[j] != value)
+          throw std::runtime_error("Cast bits or guard mismatch at " + std::to_string(k));
+      }
+    }
+  };
+  run(4, 4);
+  if (rebind) {
+    run(5, 4);
+    run(4, 5);
+    run(8, 8);
+    const Tensor alias(x.get() + 4, {n}, to, ctx.device);
+    require(!plan.run_if_supported(ctx, {args(4, 4).input, alias}, {}), "accepted different-dtype alias");
+  }
+  std::cout << "PASS " << (sizeof(In) == 2 ? "up " : "down ") << n
+            << " bindings=" << (rebind ? 4 : 1) << '\n';
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  try {
+    require(argc == 2, "usage: hygon_cast ORDINAL");
+    const int ordinal = std::stoi(argv[1]);
+    checked(cudaSetDevice(ordinal));
+    Stream stream;
+    Context ctx{Device(Device::Type::kHygon, ordinal)};
+    ctx.stream = stream.handle;
+    const auto &r = sdk::global_registry();
+    for (auto n : {0, 1, 1048575, 1048576, 1048577, 1048578, 1048579,
+                   47931676, 46554432, 47909148, 46531904, 57591902, 158924800}) {
+      check<FP, BF>(r, ctx, n, n == 1048579);
+      check<BF, FP>(r, ctx, n, n == 1048579);
+    }
+    std::cout << "HYGON_CAST_PASS\n";
+    return 0;
+  } catch (const std::exception &e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+  }
+}
