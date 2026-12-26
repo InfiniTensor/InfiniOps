@@ -121,18 +121,83 @@ void planes(const sdk::Registry &registry, const Context &ctx, bool transpose) {
     require(output == reference, "strided Cast conversion or padding mismatch");
   }
 }
+
+// Every sixteenth element spans both signs and every FP32 NaN payload,
+// including signalling NaNs and the two infinities at payload zero.
+FP score_bits(FP i) {
+  if (i % 16 == 0) {
+    const FP payload = i / 16;
+    return 0x7f800000u | (payload & 0x7fffffu) | ((payload >> 23) << 31);
+  }
+  return sample(FP{}, i);
+}
+
+void score(const sdk::Registry &registry, const Context &ctx, bool padded) {
+  constexpr int rows = 16 * 4096, cols = 4096, chunk = 128;
+  const int xp = cols + (padded ? 1 : 0), yp = cols + (padded ? 3 : 0);
+  auto x = allocate<FP>(rows * xp);
+  auto y = allocate<BF>(rows * yp);
+  std::vector<FP> input(chunk * xp);
+  std::vector<BF> output(chunk * yp);
+  for (int r = 0; r < rows; r += chunk) {
+    for (int i = 0; i < chunk * xp; ++i)
+      input[i] = i % xp < cols ? score_bits((r + i / xp) * cols + i % xp) : 0xdeadbeefu;
+    checked(cudaMemcpy(x.get() + r * xp, input.data(), input.size() * sizeof(FP), cudaMemcpyHostToDevice));
+  }
+
+  const Tensor::Shape shape{1, 16, 4096, 4096};
+  const Tensor src(x.get(), shape, DataType::kFloat32, ctx.device, {rows * xp, cols * xp, xp, 1});
+  const Tensor dst(y.get(), shape, DataType::kBFloat16, ctx.device, {rows * yp, cols * yp, yp, 1});
+  auto plan = registry.prepare<Cast>(ctx, {src, dst}, {});
+  const auto id = padded ? std::string("hygon_dtk.hygon.conversion.cast.strided")
+                         : std::string("pilot.hygon.int_cast.0:") + Cast::hash;
+  require(plan.provider_id() == id, "wrong score Cast provider");
+  const Tensor overlap(x.get() + 1, shape, dst.dtype(), ctx.device, dst.strides());
+  require(!plan.run_if_supported(ctx, {src, overlap}, {}), "partial score overlap");
+
+  // Rebind the prepared plan to a different non-blocking stream.
+  Stream other;
+  Context rebound = ctx;
+  rebound.stream = other.handle;
+  checked(cudaMemsetAsync(y.get(), 0xa5, rows * yp * sizeof(BF), other.handle));
+  plan.run(rebound, {src, dst});
+  checked(cudaStreamSynchronize(other.handle));
+  for (int r = 0; r < rows; r += chunk) {
+    checked(cudaMemcpy(input.data(), x.get() + r * xp, input.size() * sizeof(FP), cudaMemcpyDeviceToHost));
+    checked(cudaMemcpy(output.data(), y.get() + r * yp, output.size() * sizeof(BF), cudaMemcpyDeviceToHost));
+    for (int j = 0; j < chunk; ++j) {
+      for (int c = 0; c < cols; ++c) {
+        const auto i = (r + j) * cols + c;
+        const FP bits = score_bits(i);
+        if (input[j * xp + c] != bits || output[j * yp + c] != expected(bits))
+          throw std::runtime_error("score Cast bits mismatch at " + std::to_string(i));
+      }
+      for (int c = cols; c < xp; ++c) require(input[j * xp + c] == 0xdeadbeefu, "score input padding");
+      for (int c = cols; c < yp; ++c) require(output[j * yp + c] == 0xa5a5u, "score output padding");
+    }
+  }
+  std::cout << "PASS score Cast pitch=" << xp << "/" << yp << " provider=" << id << '\n';
+}
 } // namespace
 
 int main(int argc, char **argv) {
   try {
-    require(argc == 2 || (argc == 3 && std::string(argv[2]) == "routes"),
-            "usage: hygon_cast ORDINAL [routes]");
+    const bool scores = argc == 3 && std::string(argv[2]) == "score";
+    require(argc == 2 || scores || (argc == 3 && std::string(argv[2]) == "routes"),
+            "usage: hygon_cast ORDINAL [routes|score]");
     const int ordinal = std::stoi(argv[1]);
     checked(cudaSetDevice(ordinal));
     Stream stream;
     Context ctx{Device(Device::Type::kHygon, ordinal)};
     ctx.stream = stream.handle;
     const auto &r = sdk::global_registry();
+    if (scores) {
+      score(r, ctx, false);
+      score(r, ctx, true);
+      check<FP, BF>(r, ctx, 1u << 28, true);
+      std::cout << "HYGON_CAST_SCORE_PASS\n";
+      return 0;
+    }
     if (argc == 3) {
       // Run on default and each opt-in SDK. The score case needs ~1.5 GiB.
       for (bool transpose : {false, true}) {
