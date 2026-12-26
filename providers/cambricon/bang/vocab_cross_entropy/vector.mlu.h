@@ -2,7 +2,8 @@
 
 namespace infini::ops::cambricon {
 namespace {
-// One task owns a whole row. Only the last tile may require padding.
+// One forward task owns a whole row. Backward tiles are independent,
+// so short batches and partial waves can share the work across cores.
 // Keep the row maximum and reciprocal separate, including for invalid labels.
 constexpr int block_size = 65536;
 
@@ -10,7 +11,9 @@ template<bool backward>
 __mlu_global__ void vector_rows(Vocab a) {
   __nram__ float data[block_size], peak[32], stats[3];
   __nram__ unsigned target[2];
-  for (int r = taskId; r < a.rows; r += taskDim) {
+  const int tiles = backward ? (a.width + block_size - 1) / block_size : 1;
+  for (int job = taskId; job < a.rows * tiles; job += taskDim) {
+    const int r = job / tiles;
     __memcpy(target, a.targets + 2 * r, 8, GDRAM2NRAM);
     const int label = !target[1] && target[0] < static_cast<unsigned>(a.width)
                           ? static_cast<int>(target[0]) : -1;
@@ -36,7 +39,8 @@ __mlu_global__ void vector_rows(Vocab a) {
       }
     }
     float sum = 0.f, residual = 0.f;
-    for (int i = 0; i < a.width; i += block_size) {
+    const int begin = backward ? (job % tiles) * block_size : 0;
+    for (int i = begin; i < a.width; i += block_size) {
       const int n = a.width - i < block_size ? a.width - i : block_size;
       const int padded = (n + 63) / 64 * 64;
       if (backward || i != 0) {
@@ -54,6 +58,7 @@ __mlu_global__ void vector_rows(Vocab a) {
           __bang_mul_scalar(data, data, stats[2], padded);
         }
         __memcpy(a.dx + offset + i, data, 4 * n, NRAM2GDRAM);
+        break;
       } else {
         // A single long vector sum can lose many small terms next to a
         // dominant logit. Use a balanced FP32 tree and compensate between tiles.
@@ -84,7 +89,9 @@ __mlu_global__ void vector_rows(Vocab a) {
 
 void vocab_vector(Vocab a, cnrtQueue_t queue) {
   if (!a.rows) return;
-  const cnrtDim3_t grid{static_cast<unsigned>(a.rows < 32 ? a.rows : 32), 1, 1};
+  // jobs <= rows * width, already qualified for int indexing.
+  const int jobs = a.dx ? a.rows * ((a.width + block_size - 1) / block_size) : a.rows;
+  const cnrtDim3_t grid{static_cast<unsigned>(jobs < 32 ? jobs : 32), 1, 1};
   if (a.dx) vector_rows<true><<<grid, cnrtFuncTypeBlock, queue>>>(a);
   else vector_rows<false><<<grid, cnrtFuncTypeBlock, queue>>>(a);
   if (cnrtGetLastError() != cnrtSuccess)
