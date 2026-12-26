@@ -336,7 +336,9 @@ __global__ void wide_forward(const BF *x, const BF *weight, const BF *bias, BF *
     apply_quad(out + row * width + (i * threads + lane) * 4, values[i], gamma[i], beta[i], avg, inv);
 }
 
-template <class Op, class T, int Width>
+#include "packed_forward.cuh"
+
+template <class Op, class T, int Width, bool Packed = false>
 class RowPlan final : public sdk::Implementation<Op> {
   void execute(const Context &ctx, const typename Op::Args &a, const typename Op::Attrs &attrs) override {
     using common::optional_read;
@@ -346,7 +348,7 @@ class RowPlan final : public sdk::Implementation<Op> {
     const int rows = a.input.numel() / Width;
     const auto stream = static_cast<Backend::Stream>(ctx.stream);
     if constexpr (std::is_same_v<Op, Forward>) {
-      if constexpr (Width == 4096) {
+      if constexpr (Width == 4096 || Packed) {
         // The plan may be rebound to a different, element-aligned allocation.
         const auto x = read<T>(a.input);
         const auto w = optional_read<T>(a.weight);
@@ -354,14 +356,21 @@ class RowPlan final : public sdk::Implementation<Op> {
         const auto y = write<T>(a.out);
         const auto addresses = reinterpret_cast<std::uintptr_t>(x) | reinterpret_cast<std::uintptr_t>(w) |
                                reinterpret_cast<std::uintptr_t>(b) | reinterpret_cast<std::uintptr_t>(y);
-        if (!w || !b || addresses % alignof(Quad)) {
+        if (w && b && addresses % alignof(Quad) == 0) {
+          if constexpr (Packed) {
+            packed_forward<Width><<<rows / 2, lanes, 0, stream>>>(
+                x, w, b, y, write<float>(a.mean), write<float>(a.rstd), static_cast<float>(attrs.eps));
+          } else {
+            wide_forward<<<rows, threads, 0, stream>>>(
+                x, w, b, y, write<float>(a.mean), write<float>(a.rstd), static_cast<float>(attrs.eps));
+          }
+          Backend::check_launch();
+          return;
+        }
+        if constexpr (!Packed) {
           common::launch_forward<T, Backend, threads>(ctx, a, attrs);
           return;
         }
-        wide_forward<<<rows, threads, 0, stream>>>(
-            x, w, b, y, write<float>(a.mean), write<float>(a.rstd), static_cast<float>(attrs.eps));
-        Backend::check_launch();
-        return;
       }
       normalize<T, Width><<<rows, threads, 0, stream>>>(
           read<T>(a.input), optional_read<T>(a.weight), optional_read<T>(a.bias), write<T>(a.out),
@@ -421,7 +430,16 @@ class RowPlan final : public sdk::Implementation<Op> {
   }
 };
 
-template <class Op, class Fallback, bool EnableFloat = false>
+// Share the existing BF16 row domain. Packed plans can rebind to any
+// element-aligned address via the same normalize fallback.
+bool bf16_rows(const Tensor &input) {
+  const auto width = input.size(-1);
+  const auto rows = input.numel() / width;
+  return input.dtype() == DataType::kBFloat16 && (width == 1024 || width == 1152) &&
+         rows >= 512 && rows <= 4096;
+}
+
+template <class Op, class Fallback, bool EnableFloat = false, bool Packed = false>
 std::unique_ptr<sdk::Kernel<Op>> prepare(const Context &, const typename Op::Args &a,
                                          const typename Op::Attrs &) {
   // Contract validation guarantees dense, nonempty rows before preparation.
@@ -432,14 +450,13 @@ std::unique_ptr<sdk::Kernel<Op>> prepare(const Context &, const typename Op::Arg
         a.input.dtype() == DataType::kBFloat16 && a.weight && a.bias)
       return std::make_unique<RowPlan<Op, Backend::BFloat16, 4096>>();
   }
-  if (rows >= 512 && rows <= 4096) {
-    if (a.input.dtype() == DataType::kBFloat16) {
-      if (width == 1024) return std::make_unique<RowPlan<Op, Backend::BFloat16, 1024>>();
-      if (width == 1152) return std::make_unique<RowPlan<Op, Backend::BFloat16, 1152>>();
-    } else if (EnableFloat && a.input.dtype() == DataType::kFloat32) {
-      if (width == 1024) return std::make_unique<RowPlan<Op, float, 1024>>();
-      if (width == 1152) return std::make_unique<RowPlan<Op, float, 1152>>();
-    }
+  if (bf16_rows(a.input)) {
+    if (width == 1024) return std::make_unique<RowPlan<Op, BF, 1024, Packed>>();
+    return std::make_unique<RowPlan<Op, BF, 1152, Packed>>();
+  }
+  if (EnableFloat && a.input.dtype() == DataType::kFloat32 && rows >= 512 && rows <= 4096) {
+    if (width == 1024) return std::make_unique<RowPlan<Op, float, 1024>>();
+    if (width == 1152) return std::make_unique<RowPlan<Op, float, 1152>>();
   }
   return std::make_unique<Fallback>();
 }
@@ -464,6 +481,17 @@ void metax_maca_layer_norm_training::publish(sdk::Registry &registry) {
   registry.add<Backward>({b, Backward::hash, backward, prepare<Backward, GenericBackward>, device});
   registry.set_default<Forward>(device, f);
   registry.set_default<Backward>(device, b);
+  // Explicit only until device qualification of the packed reduction.
+  registry.add_variant<Forward>({
+      std::string("metax.maca.layer_norm_training.packed:") + Forward::hash, Forward::hash,
+      [](const Context &ctx, const Forward::Args &a, const Forward::Attrs &) {
+        auto status = common::supported<Backend>(ctx, a);
+        if (!status) return status;
+        if (!bf16_rows(a.input) || !a.weight || !a.bias || (a.input.numel() / a.input.size(-1)) % 2)
+          return Support::No("packed LayerNorm requires even BF16 row pairs and both affine vectors");
+        return Support::Yes();
+      },
+      prepare<Forward, GenericForward, false, true>, device});
   // FP32 dX and bias-only Y may round differently from the generic kernels.
   // Keep their original path unless the caller explicitly selects rows.
   registry.add_variant<Forward>({std::string("metax.maca.layer_norm_training.rows:") + Forward::hash,
