@@ -2,6 +2,12 @@
 #include "../common/runtime.h"
 #include "../common/workspace.h"
 
+#ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
+#include "parameters.h"
+#include <cstdlib>
+#include <cstring>
+#endif
+
 #include <climits>
 #include <limits>
 #include <string>
@@ -22,10 +28,40 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 
+#ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
+// Select at Plan creation so workspace sizing and execution always agree.
+// The task layout reproduces only this CNNL version and device geometry.
+bool ordered_parameters(const Contract::Args &a) {
+  if (a.grad_input || !a.grad_weight || !a.grad_bias ||
+      a.input.ndim() != 3 || a.input.size(0) != 1)
+    return false;
+  const auto rows = a.input.size(1), width = a.input.size(2);
+  if (!(rows == 1025 && width == 1024) && !(rows == 4096 && width == 1152))
+    return false;
+  const auto *mode = std::getenv("INFINIOPS_EXPERIMENTAL_BF16_LN");
+  if (!mode || std::strcmp(mode, "2") != 0) return false;
+  int major, minor, patch;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  cnrtDeviceProp_t prop{};
+  const int ordinal = static_cast<int>(a.input.device().index());
+  int clusters, cores, limit;
+  return major == 2 && minor == 2 && patch == 14 &&
+         cnrtGetDeviceProperties(&prop, ordinal) == cnrtSuccess &&
+         std::strcmp(prop.name, "MLU590-M9D") == 0 &&
+         cnrtDeviceGetAttribute(&clusters, cnrtAttrClusterCount, ordinal) == cnrtSuccess &&
+         cnrtDeviceGetAttribute(&cores, cnrtAttrMcorePerCluster, ordinal) == cnrtSuccess &&
+         cnrtDeviceGetAttribute(&limit, cnrtAttrMaxClusterPerUnionLimitTask, ordinal) == cnrtSuccess &&
+         clusters == 8 && cores == 4 && limit == 8;
+}
+#endif
+
 struct NormDeleter {
   void operator()(cnnlNormDescriptor_t desc) const noexcept { (void)cnnlDestroyNormDesc(desc); }
 };
 class Plan final : public sdk::Implementation<Contract> {
+#ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
+  int parameter_width_ = 0;
+#endif
   vendor::Handle handle_;
   vendor::Descriptor input_, stats_, params_;
   std::unique_ptr<std::remove_pointer_t<cnnlNormDescriptor_t>, NormDeleter> norm_;
@@ -40,6 +76,13 @@ class Plan final : public sdk::Implementation<Contract> {
   }
 public:
   explicit Plan(const Contract::Args &a) {
+#ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
+    if (ordered_parameters(a)) {
+      parameter_width_ = static_cast<int>(a.input.size(2));
+      total_ = 8 * 2 * parameter_width_ * sizeof(float);
+      return;
+    }
+#endif
     const auto dtype = a.input.dtype();
     const int64_t dims[] = {static_cast<int64_t>(a.mean.numel()),
                              static_cast<int64_t>(a.input.size(a.input.ndim()-1))};
@@ -67,6 +110,15 @@ public:
     vendor::check_workspace(ctx,total_,{&a.input,&a.grad_out,&a.mean,&a.rstd,&*a.weight,
         a.grad_input ? &*a.grad_input : nullptr, a.grad_weight ? &*a.grad_weight : nullptr,
         a.grad_bias ? &*a.grad_bias : nullptr});
+#ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
+    if (parameter_width_) {
+      cambricon::layer_norm_parameters(static_cast<cnrtQueue_t>(ctx.stream),
+          a.input.data(), a.grad_out.data(), a.mean.data(), a.rstd.data(),
+          const_cast<void *>(a.grad_weight->data()), const_cast<void *>(a.grad_bias->data()),
+          ctx.workspace, parameter_width_);
+      return;
+    }
+#endif
     const auto address = [&](const auto &value, std::size_t offset) -> void * {
       if (value) return const_cast<void *>(value->data());
       return static_cast<char *>(ctx.workspace)+offset;

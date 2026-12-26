@@ -1,0 +1,128 @@
+#include "parameters.h"
+
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+// A task reduces one 128-column stripe. Keep the two pooling levels
+// distinct: four cores within a cluster, then eight clusters.
+__mlu_func__ void finish(const float *work, bfloat16_t *dw, bfloat16_t *db, int width) {
+  constexpr int stripe = 128;
+  __nram__ float groups[8 * stripe], sum[stripe];
+  __nram__ bfloat16_t out[stripe];
+  const int begin = taskId * stripe;
+  __memcpy(groups, work + begin, stripe * sizeof(float), GDRAM2NRAM,
+           stripe * sizeof(float), 2 * width * sizeof(float), 7);
+  __bang_sumpool(sum, groups, stripe, 8, 1, 8, 1);
+  __bang_float2bfloat16_rn(out, sum, stripe);
+  __memcpy(begin < width ? dw + begin : db + (begin - width), out,
+           stripe * sizeof(bfloat16_t), NRAM2GDRAM);
+}
+
+// Separate the two vector passes so that successive instructions access
+// independent rows. The final product must be (x - mean) * rstd * dy.
+template <int Width, int Count>
+__mlu_func__ void normalize(float *values, const float *m, const float *s) {
+#pragma unroll
+  for (int j = 0; j < Count; ++j)
+    __bang_sub_scalar(values + j * Width, values + j * Width, m[j], Width);
+#pragma unroll
+  for (int j = 0; j < Count; ++j)
+    __bang_mul_scalar(values + j * Width, values + j * Width, s[j], Width);
+}
+
+// Preserve the CNNL 2.2.14 reduction tree. One task owns the same rows
+// across rounds. Each round first pools even/odd rows, then adds its
+// result to the task's running FP32 parameter vectors.
+template <int Width, int Rows, int Tile>
+__mlu_global__ void parameters(const bfloat16_t *x, const bfloat16_t *dy,
+                             const float *mean, const float *rstd, float *work,
+                             bfloat16_t *dw, bfloat16_t *db) {
+  if (__is_mpu()) return;
+  constexpr int tasks = 32;
+  constexpr int count = Tile * Width;
+  constexpr int rounds = Rows / (Tile * tasks);
+  constexpr int tail = Rows % (Tile * tasks);
+  constexpr int base = tail / tasks;
+  constexpr int extra = tail % tasks;
+  static_assert(base > 0 && rounds > 0 && Width % 128 == 0);
+  __nram__ bfloat16_t input[2][count], grad[2][count];
+  __nram__ float values[count], g[count], acc[2 * Width], tmp[2 * Width];
+  __nram__ float m[(rounds + 1) * Tile], s[(rounds + 1) * Tile];
+
+  __memcpy_async(input[0], x + taskId * count, count * sizeof(bfloat16_t), GDRAM2NRAM);
+  __memcpy_async(grad[0], dy + taskId * count, count * sizeof(bfloat16_t), GDRAM2NRAM);
+  // Split the remainder evenly, giving one additional row to the first
+  // extra tasks. For 1025 rows only task zero gets 16 instead of 15.
+  const int last = rounds * Tile * tasks + taskId * base + (taskId < extra ? taskId : extra);
+  const int length = base + (taskId < extra);
+  __memcpy_async(m, mean + taskId * Tile, Tile * sizeof(float), GDRAM2NRAM,
+                 Tile * sizeof(float), tasks * Tile * sizeof(float), rounds - 1);
+  __memcpy_async(s, rstd + taskId * Tile, Tile * sizeof(float), GDRAM2NRAM,
+                 Tile * sizeof(float), tasks * Tile * sizeof(float), rounds - 1);
+  __memcpy_async(m + rounds * Tile, mean + last, length * sizeof(float), GDRAM2NRAM);
+  __memcpy_async(s + rounds * Tile, rstd + last, length * sizeof(float), GDRAM2NRAM);
+  // Match the initial +0 even for columns containing only negative zero.
+  __bang_write_value(acc, 2 * Width, 0.f);
+  __sync();
+#pragma unroll
+  for (int i = 0; i <= rounds; ++i) {
+    const int slot = i % 2;
+    if (i < rounds) {
+      const int start = i + 1 == rounds ? last : ((i + 1) * tasks + taskId) * Tile;
+      const int bytes = (i + 1 == rounds ? length : Tile) * Width * sizeof(bfloat16_t);
+      __memcpy_async(input[1 - slot], x + start * Width, bytes, GDRAM2NRAM);
+      __memcpy_async(grad[1 - slot], dy + start * Width, bytes, GDRAM2NRAM);
+    }
+    const int start = i * Tile;
+    const int n = i == rounds ? length : Tile;
+    __bang_bfloat162float(values, input[slot], n * Width);
+    __bang_bfloat162float(g, grad[slot], n * Width);
+    if (i < rounds) {
+      normalize<Width, Tile>(values, m + start, s + start);
+    } else {
+      normalize<Width, base>(values, m + start, s + start);
+      if (length > base)
+        normalize<Width, 1>(values + base * Width, m + start + base, s + start + base);
+    }
+    __bang_mul(values, values, g, n * Width);
+    __bang_sumpool(tmp, values, Width, n, 1, n, 1);
+    __bang_sumpool(tmp + Width, g, Width, n, 1, n, 1);
+    __bang_add(acc, acc, tmp, 2 * Width);
+    __sync();
+  }
+  // Reduce the four core vectors within each cluster in SRAM. Each core
+  // publishes one quarter of the concatenated [dw, db] to the workspace.
+  __mlu_shared__ float local[8 * Width];
+  __memcpy(local + coreId * 2 * Width, acc, 2 * Width * sizeof(float), NRAM2SRAM);
+  __sync_all_ipu_within_cluster();
+  constexpr int stripe = Width / 2;
+  __memcpy(values, local + coreId * stripe, stripe * sizeof(float), SRAM2NRAM,
+           stripe * sizeof(float), 2 * Width * sizeof(float), 3);
+  __bang_sumpool(tmp, values, stripe, 4, 1, 4, 1);
+  __memcpy(work + taskId * stripe, tmp, stripe * sizeof(float), NRAM2GDRAM);
+  __sync_all_ipu();
+  if (taskId < Width / 64) finish(work, dw, db, Width);
+}
+
+} // namespace
+
+void layer_norm_parameters(cnrtQueue_t queue, const void *input, const void *grad,
+                           const void *mean, const void *rstd, void *dw, void *db,
+                           void *workspace, int width) {
+  const auto *x = static_cast<const bfloat16_t *>(input);
+  const auto *dy = static_cast<const bfloat16_t *>(grad);
+  const auto *m = static_cast<const float *>(mean);
+  const auto *s = static_cast<const float *>(rstd);
+  auto *work = static_cast<float *>(workspace);
+  auto *weight = static_cast<bfloat16_t *>(dw);
+  auto *bias = static_cast<bfloat16_t *>(db);
+  const cnrtDim3_t grid{32, 1, 1};
+  if (width == 1024)
+    parameters<1024, 1025, 17><<<grid, cnrtFuncTypeUnion8, queue>>>(x, dy, m, s, work, weight, bias);
+  else
+    parameters<1152, 4096, 15><<<grid, cnrtFuncTypeUnion8, queue>>>(x, dy, m, s, work, weight, bias);
+  if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("LayerNorm parameter reduction");
+}
+} // namespace infini::ops::cambricon
