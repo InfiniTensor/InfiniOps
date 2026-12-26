@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaXThresholdBackward LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS ProviderSDK)
+add_executable(metax_threshold_backward main.cc)
+target_link_libraries(metax_threshold_backward PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_threshold_backward
+  ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../providers/metax/maca/ops/activation/threshold_backward/impl_0001.cc")
+target_link_options(metax_threshold_backward PRIVATE "-Wl,--wrap=mcLaunchKernel")
+enable_testing()
+add_test(NAME metax_threshold_backward COMMAND metax_threshold_backward)
