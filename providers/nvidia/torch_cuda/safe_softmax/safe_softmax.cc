@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 static_assert(_GLIBCXX_USE_CXX11_ABI == 1, "the pinned torch wheel requires the C++11 ABI");
 
@@ -26,9 +27,26 @@ struct Plan final : sdk::Implementation<Op> {
     auto valid = nvidia::checked_context(ctx, owner);
     if (!valid) return valid;
     CUstreamCaptureStatus status;
-    if (cuStreamIsCapturing(static_cast<CUstream>(ctx.stream), &status) != CUDA_SUCCESS ||
-        status != CU_STREAM_CAPTURE_STATUS_NONE)
+    const auto rc = cuStreamIsCapturing(static_cast<CUstream>(ctx.stream), &status);
+    if (rc != CUDA_SUCCESS && rc != CUDA_ERROR_STREAM_CAPTURE_IMPLICIT)
+      throw std::runtime_error("SafeSoftmax CUDA stream query failed");
+    if (rc == CUDA_ERROR_STREAM_CAPTURE_IMPLICIT || status != CU_STREAM_CAPTURE_STATUS_NONE)
       return Support::No("ATen CUDA SafeSoftmax requires a non-capturing stream");
+
+    // ATen's allocator is device-indexed. Do not let a secondary CUDA
+    // context on that same ordinal use blocks from the primary context.
+    const auto ordinal = static_cast<CUdevice>(ctx.device.index());
+    unsigned flags = 0;
+    int active = 0;
+    if (cuDevicePrimaryCtxGetState(ordinal, &flags, &active) != CUDA_SUCCESS)
+      throw std::runtime_error("SafeSoftmax primary context query failed");
+    if (!active) return Support::No("ATen CUDA requires an active primary context");
+    CUcontext primary = nullptr;
+    if (cuDevicePrimaryCtxRetain(&primary, ordinal) != CUDA_SUCCESS)
+      throw std::runtime_error("SafeSoftmax primary context retain failed");
+    if (cuDevicePrimaryCtxRelease(ordinal) != CUDA_SUCCESS)
+      throw std::runtime_error("SafeSoftmax primary context release failed");
+    if (owner != primary) return Support::No("ATen CUDA requires the primary context");
     return Support::Yes();
   }
 

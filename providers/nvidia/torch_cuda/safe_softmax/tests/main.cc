@@ -1,6 +1,7 @@
 #include <infini/ops/contracts/safe_softmax.h>
 #include "../../../../../tests/devices/cuda_device_fixture.h"
 #include <c10/cuda/CUDAGuard.h>
+#include <cuda.h>
 
 #include <algorithm>
 #include <atomic>
@@ -10,6 +11,7 @@
 #include <iostream>
 #include <limits>
 #include <thread>
+#include <type_traits>
 
 namespace {
 using namespace infini::ops;
@@ -77,7 +79,12 @@ void numerical(const Context &ctx, size_t width) {
 }
 
 struct Fence {
+  cudaStream_t stream;
   std::atomic<bool> open{false}, expired{false};
+  ~Fence() {
+    open = true;
+    cudaStreamSynchronize(stream);
+  }
   static void CUDART_CB wait(void *p) {
     auto &f = *static_cast<Fence *>(p);
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
@@ -116,6 +123,18 @@ void rebind(const Context &first, const Context &second) {
   auto other = second;
   other.stream = cudaStreamPerThread;
   require(!plan.run_if_supported(other, {u, v}, {1}), "unsupported stream executed");
+  // A private driver context on the same visible ordinal has its own stream.
+  // Drop only the context created here, leaving the caller's context intact.
+  CUcontext foreign = nullptr;
+  require(cuCtxCreate(&foreign, 0, 0) == CUDA_SUCCESS, "create test context");
+  {
+    const auto cleanup = [](CUcontext handle) { cuCtxDestroy(handle); };
+    std::unique_ptr<std::remove_pointer_t<CUcontext>, decltype(cleanup)> owned(foreign, cleanup);
+    other.stream = nullptr;
+    require(!registry.can_prepare<Op>(other, {u, v}, {1}), "secondary context prepared");
+    require(!plan.run_if_supported(other, {u, v}, {1}), "secondary context executed");
+    require(!plan.run_if_supported(second, {u, v}, {1}), "foreign stream executed");
+  }
   Graph graph;
   capture_graph(graph, stream, [&] {
     require(!plan.run_if_supported(second, {u, v}, {1}), "accepted capture");
@@ -129,7 +148,7 @@ void rebind(const Context &first, const Context &second) {
   plan.run(second, {u, v});
   checked(cudaStreamSynchronize(stream));
   y.reset(sentinel);
-  Fence fence;
+  Fence fence{stream};
   checked(cudaLaunchHostFunc(stream, Fence::wait, &fence));
   checked(cudaMemsetAsync(ptr(x), 0, x.bytes(), stream));
   require(plan.run_if_supported(second, {u, v}, {1}), "rebind failed");
@@ -149,7 +168,7 @@ void rebind(const Context &first, const Context &second) {
   require(old_out.read()[4] > .64f && c10::cuda::getCurrentCUDAStream() == ambient,
           "default stream rebind");
   std::cout << "PASS provider=" << plan.provider_id()
-            << " broadcast/rebind/stream-order/restore/capture/alias/rejection\n";
+            << " broadcast/rebind/stream-order/restore/capture/context/alias/rejection\n";
 }
 } // namespace
 
