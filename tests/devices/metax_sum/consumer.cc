@@ -601,6 +601,120 @@ void test_four(Context ctx, std::size_t tokens, std::size_t cols, bool keep) {
   }
 }
 
+// A packed column view and its row-major copy must use the same FP32
+// mcDNN reduction. Also compare storage bits for NaN, ties and signed zero.
+void test_packed_columns(Context ctx, std::size_t cols, bool keep, bool extended) {
+  using Sum = contracts::Sum;
+  using Word = std::uint16_t;
+  constexpr std::size_t rows = 1025;
+  constexpr auto dtype = DataType::kBFloat16;
+  constexpr Word guard = 0x49ad;
+  const auto n = rows * cols;
+  const Policy packed{"metax.maca.sum.packed_columns"};
+  const Policy dense{std::string("metax.mcdnn.sum:") + Sum::hash};
+  const Sum::Attrs attrs{std::vector<std::int64_t>{keep ? -2 : 0}, keep};
+  const auto &reg = sdk::global_registry();
+  auto in = allocate((n + 2) * sizeof(Word)), copy = allocate(n * sizeof(Word));
+  auto out = allocate((cols + 2) * sizeof(Word));
+  auto view = [&](unsigned offset) {
+    return Tensor(static_cast<Word *>(in.get()) + offset, {rows, cols}, dtype, ctx.device, {1, rows});
+  };
+  const Tensor contiguous(copy.get(), {rows, cols}, dtype, ctx.device);
+  const Tensor y(static_cast<Word *>(out.get()) + 1,
+                 keep ? Tensor::Shape{1, cols} : Tensor::Shape{cols}, dtype, ctx.device);
+  if (reg.can_prepare<Sum>(ctx, {contiguous, y}, attrs, packed) ||
+      reg.can_prepare<Sum>(ctx, {view(0), y}, attrs, dense) ||
+      bool(reg.can_prepare<Sum>(ctx, {view(0), y}, attrs)) != extended)
+    throw std::runtime_error("packed column Sum changed a pinned ID or implicit domain");
+  if (extended && reg.prepare<Sum>(ctx, {view(0), y}, attrs).provider_id() != packed.provider_id)
+    throw std::runtime_error("packed column Sum extension not selected");
+
+  auto baseline = reg.prepare<Sum>(ctx, {contiguous, y}, attrs, dense);
+  auto plan = reg.prepare<Sum>(ctx, {view(0), y}, attrs, packed);
+  const auto bytes = plan.workspace_size_in_bytes();
+  if (plan.provider_id() != packed.provider_id || plan.capture_safe() ||
+      bytes != n * sizeof(Word) + baseline.workspace_size_in_bytes())
+    throw std::runtime_error("packed column Sum plan or scratch size");
+  auto space = allocate(bytes + 512);
+  auto *base = static_cast<unsigned char *>(space.get());
+  ctx.workspace = base + 256;
+  ctx.workspace_size_in_bytes = bytes;
+  auto bad = ctx;
+  bad.stream = nullptr;
+  if (plan.run_if_supported(bad, {view(0), y}, attrs))
+    throw std::runtime_error("packed column Sum accepted a null stream");
+  bad = ctx;
+  --bad.workspace_size_in_bytes;
+  if (plan.run_if_supported(bad, {view(0), y}, attrs))
+    throw std::runtime_error("packed column Sum accepted insufficient workspace");
+  for (auto ptr : {in.get(), out.get(), static_cast<void *>(base + 257)}) {
+    bad = ctx;
+    bad.workspace = ptr;
+    try {
+      plan.run(bad, {view(0), y});
+      throw std::runtime_error("packed column Sum accepted overlapping or misaligned workspace");
+    } catch (const std::invalid_argument &) {}
+  }
+
+  std::vector<Word> src(n + 2, guard), dest(n), after(n + 2);
+  std::vector<Word> poison(cols + 2, guard), actual(cols + 2), expected(cols + 2);
+  std::vector<unsigned char> scratch(bytes + 512, 0xa5);
+  Stream alternate;
+  for (unsigned offset : {0u, 1u}) {
+    if (offset) ctx.stream = alternate.value;
+    for (std::size_t i = 0; i < rows; ++i) {
+      for (std::size_t j = 0; j < cols; ++j) {
+        Word value = encode<Word>(float(int((i * 173 + j * 23 + offset) % 251) - 125));
+        if (j == 0) value = i == rows - 1 ? 0x3f80 : 0; // final partial tile
+        if (j == 1) value = 0x8000;
+        if (j == 2 && i == 17) value = 0x7fc3;
+        if (j == 3 && i < 2) value = i ? 0xff80 : 0x7f80;
+        if (j == 4) value = i == 0 ? 0x3f80 : i == 1 ? 0x3b80 : 0;
+        dest[i * cols + j] = src[offset + j * rows + i] = value;
+      }
+    }
+    check(mcMemcpy(in.get(), src.data(), src.size() * sizeof(Word), mcMemcpyHostToDevice));
+    check(mcMemcpy(copy.get(), dest.data(), dest.size() * sizeof(Word), mcMemcpyHostToDevice));
+    auto launch = [&](auto &op, const Tensor &x, auto &result) {
+      check(mcMemcpy(out.get(), poison.data(), poison.size() * sizeof(Word), mcMemcpyHostToDevice));
+      auto call = ctx;
+      call.workspace_size_in_bytes = op.workspace_size_in_bytes();
+      op.run(call, {x, y});
+      check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+      check(mcMemcpy(result.data(), out.get(), result.size() * sizeof(Word), mcMemcpyDeviceToHost));
+    };
+    launch(baseline, contiguous, expected);
+    check(mcMemcpy(base, scratch.data(), scratch.size(), mcMemcpyHostToDevice));
+    launch(plan, view(offset), actual);
+    check(mcMemcpy(after.data(), in.get(), after.size() * sizeof(Word), mcMemcpyDeviceToHost));
+    check(mcMemcpy(scratch.data(), base, scratch.size(), mcMemcpyDeviceToHost));
+    auto untouched = [](unsigned char value) { return value == 0xa5; };
+    if (expected != actual || after != src || actual[1] != 0x3f80 ||
+        actual.front() != guard || actual.back() != guard ||
+        !std::all_of(scratch.begin(), scratch.begin() + 256, untouched) ||
+        !std::all_of(scratch.end() - 256, scratch.end(), untouched))
+      throw std::runtime_error("packed column Sum output, input or workspace guard");
+  }
+}
+
+void test_packed_boundaries(Context ctx) {
+  auto in = allocate(1026 * 4097 * sizeof(float)), out = allocate(4097 * sizeof(float));
+  auto reject = [&](std::size_t rows, std::size_t cols, Tensor::Stride ld, DataType dtype) {
+    Tensor x(in.get(), {rows, cols}, dtype, ctx.device, {1, ld});
+    Tensor y(out.get(), {cols}, dtype, ctx.device);
+    if (sdk::global_registry().can_prepare<contracts::Sum>(
+            ctx, {x, y}, {std::vector<std::int64_t>{0}, false}, Policy{"metax.maca.sum.packed_columns"}))
+      throw std::runtime_error("packed column Sum accepted an unqualified view");
+  };
+  for (auto cols : {1023, 1025, 4095, 4097}) reject(1025, cols, 1025, DataType::kBFloat16);
+  for (auto cols : {1024, 4096}) {
+    for (auto rows : {1024, 1026}) reject(rows, cols, rows, DataType::kBFloat16);
+    reject(1025, cols, 1026, DataType::kBFloat16);
+    reject(1025, cols, 1025, DataType::kFloat16);
+    reject(1025, cols, 1025, DataType::kFloat32);
+  }
+}
+
 void test_four_boundary(Context ctx) {
   using Sum = contracts::Sum;
   auto input = allocate(8 * 5 * 256 * sizeof(float)), output = allocate(8 * 256 * sizeof(float));
@@ -658,6 +772,11 @@ int main(int argc, char **argv) {
     test_last(ctx, 257, 4096, true, check_workspace);
     if (check_workspace) {
       test_four_boundary(ctx);
+      test_packed_boundaries(ctx);
+      const bool extended = argc > 2 && std::string(argv[2]) == "--packed-columns";
+      for (auto cols : {1024, 4096})
+        for (bool keep : {false, true}) test_packed_columns(ctx, cols, keep, extended);
+      std::cout << "PASS packed BF16 column Sum, workspace and rebind\n";
       for (auto tokens : {315, 390}) {
         test_four<std::uint16_t>(ctx, tokens, 128, true);
         test_four<float>(ctx, tokens, 128, false);

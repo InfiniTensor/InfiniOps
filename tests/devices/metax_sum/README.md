@@ -87,3 +87,23 @@ The provider is a challenger for immediate calls. A prepared plan keeps
 its binding. With `INFINIOPS_ENABLE_TUNING=ON`, the same ID is eligible
 for measured deployment decisions, keyed separately for each lifetime.
 The default remains available when no decision matches.
+
+## Packed BF16 columns
+
+The explicit `metax.maca.sum.packed_columns` provider accepts transposed
+BF16 matrices with 1025 rows, 1024 or 4096 columns and strides [1, 1025].
+It stages a bit-preserving row-major copy before the ordinary mcDNN Sum
+on axis 0. The C500 stack must match runtime 3050 and mcDNN 1101, with an
+explicit owned stream. Scratch holds the copy and the dense plan's workspace.
+Use disjoint, float-aligned workspace.
+
+The normal build tests explicit selection and rejection by the fixed
+provider. To also enable this implementation for otherwise unsupported
+bindings, configure **both** the SDK and this consumer with
+`-DINFINIOPS_METAX_SUM_PACKED_COLUMNS=ON`. The test then requires the
+implicit extension. A pinned original provider still rejects these views.
+Run both configurations with online selection and deployment profiles off.
+The test checks the output bits against a dense reduction, a final partial
+tile, workspace guards and overlap, stream and storage rebinding, invalid
+geometries and both axis spellings. The dense four-way challenger and its
+selection rules are independent of the extension.
