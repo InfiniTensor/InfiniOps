@@ -1,4 +1,5 @@
 #include "device.h"
+#include <cnnl.h>
 #include <infini/ops/contracts/copy.h>
 
 #include <algorithm>
@@ -17,7 +18,17 @@ using Copy = contracts::Copy;
 
 // Count public host waits on the submitting thread. Forward even the
 // unexpected calls so the test never changes queue ordering.
-thread_local unsigned queue_waits = 0, device_waits = 0;
+thread_local unsigned queue_waits = 0, device_waits = 0, notifier_waits = 0;
+thread_local cnrtQueue_t expected_queue = nullptr;
+thread_local unsigned observed = 0, wrong = 0;
+
+void observe(cnrtQueue_t queue) {
+  if (!expected_queue) return;
+  ++observed;
+  if (queue != expected_queue) ++wrong;
+}
+
+unsigned waits() { return queue_waits + device_waits + notifier_waits; }
 } // namespace
 
 extern "C" cnrtRet_t cnrtQueueSync(cnrtQueue_t queue) {
@@ -32,6 +43,31 @@ extern "C" cnrtRet_t cnrtSyncDevice() {
   require(next != nullptr, "missing CNRT device sync");
   ++device_waits;
   return next();
+}
+
+extern "C" cnrtRet_t cnrtWaitNotifier(cnrtNotifier_t notifier) {
+  static auto next = reinterpret_cast<decltype(&cnrtWaitNotifier)>(dlsym(RTLD_NEXT, "cnrtWaitNotifier"));
+  require(next != nullptr, "missing CNRT notifier wait");
+  ++notifier_waits;
+  return next(notifier);
+}
+
+// A blocking readback can mask a stale queue. Inspect the actual queue at
+// the CNNL binding or BANG launch before any readback.
+extern "C" cnnlStatus_t cnnlSetQueue(cnnlHandle_t handle, cnrtQueue_t queue) {
+  static auto next = reinterpret_cast<decltype(&cnnlSetQueue)>(dlsym(RTLD_NEXT, "cnnlSetQueue"));
+  require(next != nullptr, "missing CNNL queue binding");
+  observe(queue);
+  return next(handle, queue);
+}
+
+extern "C" cnrtRet_t cnrtInvokeKernel(const void *kernel, cnrtDim3_t dim,
+                                      cnrtFunctionType_t type, void **args,
+                                      std::size_t reserved, cnrtQueue_t queue) {
+  static auto next = reinterpret_cast<decltype(&cnrtInvokeKernel)>(dlsym(RTLD_NEXT, "cnrtInvokeKernel"));
+  require(next != nullptr, "missing CNRT launch");
+  observe(queue);
+  return next(kernel, dim, type, args, reserved, queue);
 }
 
 namespace {
@@ -101,12 +137,17 @@ void run(std::size_t pitch, const std::vector<std::size_t> &widths) {
 
         Tensor overlap(static_cast<Word *>(src.data) + col + 1, shape, type, device);
         Tensor changed(const_cast<void *>(args.input.data()), shape, type, device, {stride - 1, 1});
-        const auto before = queue_waits + device_waits;
+        expected_queue = stream;
+        const auto submissions = observed;
+        const auto before = waits();
         require(!plan.run_if_supported(ctx, {args.input, overlap}, {hint}), "partial overlap");
         require(!plan.run_if_supported(ctx, {changed, args.out}, {hint}), "changed pitch");
         require(!plan.run_if_supported(ctx, args, {!hint}), "changed copy hint");
+        require(observed == submissions, "invalid binding submitted work");
         plan.run(ctx, args, {hint});
-        require(before == queue_waits + device_waits, "Copy waited inside submission");
+        expected_queue = nullptr;
+        require(observed > submissions && !wrong, "missing or stale queue binding");
+        require(before == waits(), "Copy waited inside submission");
         check(cnrtQueueSync(stream));
         require(dst.get<Word>() == expected, "incorrect row, stale address or guard");
       };
@@ -120,9 +161,13 @@ void run(std::size_t pitch, const std::vector<std::size_t> &widths) {
       Buffer alias_ws(same.workspace_size_in_bytes());
       ctx.workspace = alias_ws.data;
       ctx.workspace_size_in_bytes = alias_ws.bytes;
-      const auto before = queue_waits + device_waits;
+      const auto before = waits();
+      expected_queue = second.value;
+      const auto submissions = observed;
       same.run(ctx, {original.input, original.input});
-      require(before == queue_waits + device_waits, "exact alias waited");
+      expected_queue = nullptr;
+      require(observed == submissions, "identical view submitted work");
+      require(before == waits(), "exact alias waited");
       check(cnrtQueueSync(second.value));
       ctx.workspace = nullptr;
       ctx.workspace_size_in_bytes = 0;
@@ -149,7 +194,8 @@ int main(int argc, char **argv) try {
     run(120908928, {128, 75264, 131072});
     run(198700160, {128, 512, 131072});
   }
-  std::cout << "PASS no submission waits, two streams, both hints, exact alias" << std::endl;
+  std::cout << "PASS no submission waits, two streams, both hints, exact alias, queue observations="
+            << observed << std::endl;
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << std::endl;
