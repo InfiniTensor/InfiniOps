@@ -1,8 +1,10 @@
 #include <infini/ops/contracts/gemm.h>
 #include <infini/ops/local_providers.h>
+#include <mcblas/mcblas.h>
 
 #include "../metax_device_fixture.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -99,6 +101,8 @@ struct Matrix {
       }
   }
 };
+
+#include "vision_down.h"
 
 // A pure address change must not alter the order of FP32 additions. The
 // nonzero entries are exactly representable, including the expected sums.
@@ -509,6 +513,8 @@ int main() try {
   sdk::register_local_providers(registry);
   registry.freeze();
   check_failures(registry, ctx);
+  check_vision_down(registry, ctx, 4096, false);
+  check_vision_down(registry, ctx, 4095, true);
   check_interleaved_qk<Bits>(registry, ctx);
   check_interleaved_qk<float>(registry, ctx);
   check_vision_pv(registry, ctx);
