@@ -131,6 +131,79 @@ void contexts(const sdk::Registry &registry, const Context &ctx) {
   std::cout << "PASS packed and fallback launch failure, pending error, no retry and recovery\n";
 }
 
+// One odd-width mask per sequence, repeated across heads. Reuse the plan
+// with a different stream, an inverted mask and independently shifted buffers.
+void short_rows(const sdk::Registry &registry, const Context &ctx) {
+  constexpr std::size_t width = 577, heads = 4, rows = heads * width, count = rows * width;
+  const Tensor::Shape shape{1, heads, width, width};
+  constexpr std::uint32_t bits[] = {0x7f800000, 0xff800000, 0x7f800001, 0xffc0abcd,
+                                    0, 0x80000000, 1, 0x7f7fffff};
+  std::vector<float> data(count + 4), guard(count + 4, -13.f);
+  for (std::size_t i = 0; i < data.size(); ++i) {
+    if (i % 17 < 8)
+      std::memcpy(&data[i], &bits[i % 17], sizeof(float));
+    else
+      data[i] = static_cast<float>(i);
+  }
+  Buffer input(data), initial(guard);
+  auto dense = [&](Buffer &b, unsigned offset) {
+    return Tensor(static_cast<float *>(b.storage.get()) + offset, shape, DataType::kFloat32,
+                  ctx.device);
+  };
+  const Tensor scalar(static_cast<float *>(input.storage.get()) + 2, shape, DataType::kFloat32,
+                      ctx.device, {0, 0, 0, 0});
+  auto mask = [&](Buffer &b) {
+    return Tensor(b.storage.get(), shape, DataType::kBool, ctx.device, {0, 0, 1, 0});
+  };
+  std::vector<float> flags((width + 3) / 4, 0.f);
+  Buffer first(flags);
+  auto plan = registry.prepare<Where>(ctx, {scalar, dense(input, 0), mask(first), dense(initial, 0)}, {});
+  Stream second;
+  for (unsigned pass = 0; pass < 4; ++pass) {
+    auto current = ctx;
+    if (pass & 1) current.stream = second.value;
+    const unsigned src = pass == 1, dst = pass == 2;
+    auto *bytes = reinterpret_cast<unsigned char *>(flags.data());
+    for (std::size_t r = 0; r < width; ++r) bytes[r] = (r + pass) % 2;
+    Buffer predicate(flags), out(guard);
+    const auto x = dense(input, src);
+    const auto m = mask(predicate);
+    const auto before = launches;
+    require(!plan.run_if_supported(current, {scalar, x, m, dense(input, 0)}, {}) &&
+                launches == before, "WhereTensor accepted overlapping output");
+    plan.run(current, {scalar, x, m, dense(out, dst)});
+    check(mcStreamSynchronize(static_cast<mcStream_t>(current.stream)));
+    require(launches == before + 1 && blocks == rows, "short row kernel not selected");
+    auto expected = guard;
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto index = bytes[(i / width) % width] ? 2 : src + i;
+      std::memcpy(&expected[dst + i], &data[index], sizeof(float));
+    }
+    require(out.matches(expected) && input.matches(data) && predicate.matches(flags),
+            "odd-width row selection or input storage mismatch");
+  }
+  // A square transpose has the same dimensions but requires generic indexing.
+  const Tensor transposed(input.storage.get(), shape, DataType::kFloat32, ctx.device,
+                          {0, width * width, 1, width});
+  Buffer predicate(flags), out(guard);
+  const Where::Args args{scalar, transposed, mask(predicate), dense(out, 0)};
+  const auto before = launches;
+  registry.prepare<Where>(ctx, args, {}).run(ctx, args);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  require(launches == before + 1 && blocks == (count + 255) / 256, "transpose did not fall back");
+  auto expected = guard;
+  const auto *bytes = reinterpret_cast<const unsigned char *>(flags.data());
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto row = (i / width) % width;
+    const auto offset = (i / (width * width)) * width * width + (i % width) * width + row;
+    std::memcpy(&expected[i], &data[bytes[row] ? 2 : offset], sizeof(float));
+  }
+  require(out.matches(expected) && input.matches(data) && predicate.matches(flags),
+          "transposed WhereTensor mismatch");
+  require(initial.matches(guard) && first.matches(std::vector<float>(flags.size(), 0.f)),
+          "WhereTensor accessed stale bindings");
+}
+
 void exercise(const sdk::Registry &registry, const Context &ctx) {
   constexpr std::size_t width = 4096, rows = 8, count = 2 * rows * width;
   const Tensor::Shape shape{1, 2, rows, width};
@@ -193,6 +266,7 @@ int main() try {
   registry.freeze();
   contexts(registry, ctx);
   exercise(registry, ctx);
+  short_rows(registry, ctx);
   std::cout << "PASS MetaX mask rebinding\n";
   return 0;
 } catch (const std::exception &error) {

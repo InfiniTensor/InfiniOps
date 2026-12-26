@@ -2,6 +2,7 @@
 #include <infini/ops/local_providers.h>
 #include "../metax_device_fixture.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -108,6 +109,71 @@ void check_context(const sdk::Registry &registry, sdk::Plan<Op> &plan, Context c
   check(mcCtxDestroy(alternate));
   check(mcCtxSetCurrent(primary));
   check(mcGetLastError());
+}
+
+// Exact powers of two expose reassociation that random BF16 comparisons miss.
+// A unit added to 2^30 before cancellation disappears in FP32.
+void check_order(const sdk::Registry &reg, Context ctx, int mode) {
+  constexpr size_t t = 17, d = 4096;
+  Storage<Bits> g(t*d), x(t*d), w(d), dx(t*d), dw(d);
+  Storage<float> r(t);
+  std::fill_n(g.host.begin() + 1, t*d, 0);
+  std::fill_n(x.host.begin() + 1, t*d, round_bf(1.f));
+  std::fill_n(w.host.begin() + 1, d, round_bf(mode ? 0.f : 1.f));
+  std::fill_n(r.host.begin() + 1, t, 1.f);
+  auto put = [&](size_t i, size_t j, float v) { g.host[1 + i*d + j] = round_bf(v); };
+  constexpr float big = 0x1p30f;
+  // dW: stride-eight chains, then pair lanes at distances 4, 2 and 1.
+  put(0, 100, big); put(1, 100, 1); put(8, 100, -big);
+  put(0, 101, big); put(2, 101, 1); put(4, 101, -big);
+  put(0, 102, big); put(1, 102, 1); put(2, 102, -big);
+  put(0, 103, big); put(8, 103, 1); put(16, 103, -big);
+  // dX: stride-512 chain, XOR distance 16, then sequential subgroup totals.
+  put(9, 0, big); put(9, 1, 1); put(9, 512, -big);
+  put(10, 0, big); put(10, 1, 1); put(10, 16, -big);
+  put(11, 0, big); put(11, 32, -big); put(11, 64, 1);
+  g.host[1 + 12*d + 104] = 0xffc1;
+  g.host[1 + 13*d + 105] = 0x7f80;
+  g.host[1 + 14*d + 106] = 0xff80;
+  g.upload();
+  x.upload();
+  w.upload();
+  r.upload();
+  dw.upload();
+  const Op::Attrs attrs{1.e-6f, mode};
+  Op::Args a{Tensor(g.ptr(), {t,d}, bf, ctx.device), Tensor(x.ptr(), {t,d}, bf, ctx.device),
+             Tensor(w.ptr(), {d}, bf, ctx.device), Tensor(r.ptr(), {t}, DataType::kFloat32, ctx.device),
+             Tensor(dx.ptr(), {t,d}, bf, ctx.device), {}};
+  std::vector<Bits> first;
+  for (bool weight : {false, true}) {
+    dx.upload();
+    if (weight) a.dw.emplace(Tensor(dw.ptr(), {d}, bf, ctx.device));
+    auto plan = reg.prepare<Op>(ctx, a, attrs, {id});
+    launches = 0;
+    if (weight) {
+      auto alias = a;
+      alias.dw.emplace(a.w);
+      require(!plan.run_if_supported(ctx, alias, attrs) && !launches, "aliased dW");
+    }
+    plan.run(ctx, a);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    require(launches == 1u + weight, "optional dW launch count");
+    const auto y = dx.read(), z = dw.read();
+    for (size_t i : {9, 10, 11})
+      require(y[1 + i*d + 7] == round_bf(-1.f / d), "dX reduction order");
+    require(y[1 + 12*d] == 0x7fc0 && y[1 + 13*d] == 0xff80 &&
+            y[1 + 14*d] == 0x7f80, "dX nonfinite");
+    if (!weight) {
+      require(z == dw.host, "dW changed");
+      first = y;
+    } else {
+      require(y == first, "dW request changed dX");
+      for (size_t j : {100, 101, 102}) require(z[1+j] == round_bf(1.f), "dW fold order");
+      require(z[104] == 0, "dW chain order");
+      require(z[105] == 0x7fc0 && z[106] == 0x7f80 && z[107] == 0xff80, "dW nonfinite");
+    }
+  }
+  std::cout << "PASS ordered dX/dW and nonfinite mode=" << mode << std::endl;
 }
 
 void exercise(const sdk::Registry &reg, Context ctx, size_t t, size_t d,
@@ -244,6 +310,7 @@ int main(int argc, char **argv) {
   exercise(reg, ctx, 1025, 128, 0, true);
   exercise(reg, ctx, 1, 5121, 1, false);
   for (int mode : {0, 1}) {
+    check_order(reg, ctx, mode);
     for (bool weight : {false, true}) {
       exercise(reg, ctx, 119, 2560, mode, weight);
       exercise(reg, ctx, 120, 4096, mode, weight);

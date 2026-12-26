@@ -111,6 +111,81 @@ void exercise(const sdk::Registry &reg, Context ctx, std::size_t rows, std::size
   require(m.matches(mean) && s.matches(inv), "changed statistics");
 }
 
+// A large opposite pair must cancel before a later unit correction.
+// Reuse one plan on two streams with distinct, BF16-offset bindings.
+void check_ordered_dx(const sdk::Registry &reg, Context ctx) {
+  constexpr std::size_t rows = 4096, width = 1152, n = rows * width;
+  Vector dy(n), x(n), dx(n), other(n), next_dx(n), weight(width), dw(width), db(width);
+  std::vector<float> avg(rows, 1.f), inv(rows, 1.f);
+  Buffer m(avg), s(inv);
+  std::fill_n(weight.host.begin() + 1, width, bf16(1.f));
+  std::fill_n(x.host.begin() + 1, n, bf16(2.f));
+  for (std::size_t r = 0; r < rows; ++r) {
+    const auto start = 1 + r * width;
+    const float sign = (r % 2 == 0) != (r >= rows / 2) ? 1.f : -1.f;
+    for (std::size_t c = 0; c < width; ++c) {
+      const float g = c == 0 ? 0x1p127f : c == 1 ? -0x1p127f : c == 128 ? 1152.f : 0.f;
+      dy.host[start + c] = bf16(sign * g);
+      other.host[start + c] = bf16(-sign * g);
+    }
+  }
+  for (auto *v : {&dy, &other, &x, &weight}) v->upload();
+  const auto matrix = [&](Vector &v) {
+    return Tensor(v.data(), {2, rows / 2, width}, DataType::kBFloat16, ctx.device);
+  };
+  const auto vector = [&](Vector &v) {
+    return Tensor(v.data(), {width}, DataType::kBFloat16, ctx.device);
+  };
+  const auto stats = [&](Buffer &v) {
+    return Tensor(v.storage.get(), {2, rows / 2, 1}, DataType::kFloat32, ctx.device);
+  };
+  Stream second;
+  const auto first = ctx.stream;
+  for (unsigned mask : {1u, 3u, 5u, 7u}) {
+    const Op::Attrs attrs{true, bool(mask & 2), bool(mask & 4)};
+    Op::Args a{matrix(dy), matrix(x), stats(m), stats(s), vector(weight), matrix(dx), {}, {}};
+    if (mask & 2) a.grad_weight.emplace(vector(dw));
+    if (mask & 4) a.grad_bias.emplace(vector(db));
+    ctx.stream = first;
+    auto plan = reg.prepare<Op>(ctx, a, attrs);
+    auto bad = a;
+    bad.grad_input.emplace(a.input);
+    require(!Op::validate(ctx, bad, attrs, true), "dX alias");
+    for (bool rebind : {false, true}) {
+      auto &out = rebind ? next_dx : dx;
+      if (rebind) ctx.stream = second.value;
+      Op::Args live{matrix(rebind ? other : dy), a.input, a.mean, a.rstd, a.weight,
+                    matrix(out), a.grad_weight, a.grad_bias};
+      for (auto *v : {&dw, &db}) {
+        std::fill(v->host.begin(), v->host.end(), 0xdead);
+        v->upload();
+      }
+      std::fill(out.host.begin(), out.host.end(), 0xdead);
+      out.upload();
+      check(mcDeviceSynchronize());
+      launches = 0;
+      plan.call(ctx, live);
+      check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+      require(launches == 1 && submitted == ctx.stream, "wrong dX submission");
+      for (std::size_t i = 0; i < n; ++i) {
+        const auto c = i % width;
+        const bool positive = (i / width % 2 == 0) != (i >= n / 2);
+        const float sign = positive != rebind ? 1.f : -1.f;
+        const float g = c == 0 ? 0x1p127f : c == 1 ? -0x1p127f : c == 128 ? 1152.f : 0.f;
+        out.host[1 + i] = bf16(sign * (g - 2.f));
+      }
+      out.verify();
+      if (mask & 2) std::fill_n(dw.host.begin() + 1, width, bf16(0.f));
+      if (mask & 4) std::fill_n(db.host.begin() + 1, width, bf16(0.f));
+      dw.verify();
+      db.verify();
+    }
+    std::cout << "ordered dX mask=" << mask << " rebind PASS\n";
+  }
+  for (auto *v : {&dy, &other, &x, &weight}) v->verify();
+  require(m.matches(avg) && s.matches(inv), "changed statistics");
+}
+
 void check_fp32(const sdk::Registry &reg, const Context &ctx, std::size_t width) {
   using F = contracts::LayerNormTraining;
   constexpr std::size_t rows = 512;
@@ -160,6 +235,7 @@ int main() {
   sdk::register_local_providers(reg);
   reg.freeze();
   for (auto width : {1024, 1152}) check_fp32(reg, ctx, width);
+  check_ordered_dx(reg, ctx);
   exercise(reg, ctx, 4096, 1152);
   exercise(reg, ctx, 1025, 1024);
   exercise(reg, ctx, 1024, 1024);

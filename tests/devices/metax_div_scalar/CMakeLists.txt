@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaXDivScalar LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS ProviderSDK)
+add_executable(metax_div_scalar main.cc)
+target_link_libraries(metax_div_scalar PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_div_scalar
+  ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../providers/metax/maca/optimizer_pointwise")
+target_link_options(metax_div_scalar PRIVATE "-Wl,--wrap=mcLaunchKernel")
+set(METAX_TEST_PCI "" CACHE STRING "Expected PCI bus ID of the isolated MetaX device")
+if(METAX_TEST_PCI)
+  enable_testing()
+  add_test(NAME metax_div_scalar COMMAND metax_div_scalar "${METAX_TEST_PCI}")
+endif()

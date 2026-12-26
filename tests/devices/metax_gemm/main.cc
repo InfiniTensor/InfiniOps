@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <type_traits>
 
@@ -34,6 +35,8 @@ constexpr auto bf16 = DataType::kBFloat16;
 const Policy blas{std::string("pilot.metax.gemm.0:") + Gemm::hash};
 
 const Policy parallel{"metax_maca.metax.linear_algebra.gemm.parallel"};
+
+#include "vision_pv.h"
 
 Bits encode(float x) {
   std::uint32_t bits;
@@ -206,6 +209,104 @@ void check_interleaved_qk(const sdk::Registry &registry, const Context &ctx) {
     }
     std::cout << "PASS interleaved QK fp32=" << fp32 << " trans_b=" << transposed << std::endl;
   }
+}
+
+// SDPA backward promotes the probabilities and output gradient to FP32.
+// A permutation checks every head, token and feature without another GEMM.
+void check_transposed_fp32(const sdk::Registry &registry, Context ctx) {
+  constexpr std::size_t h = 8, n = 4096, w = 72, count = h * n * w;
+  constexpr auto dtype = DataType::kFloat32;
+  const auto source = [](std::size_t head, std::size_t row) {
+    return (row * 37 + head * 19 + 1) % n;
+  };
+  std::vector<float> prob(h * n * n), grad(count + 2), expected(count + 2, -1.f);
+  for (std::size_t i = 0; i < h; ++i)
+    for (std::size_t j = 0; j < n; ++j) {
+      prob[(i * n + source(i, j)) * n + j] = 1.f;
+      for (std::size_t k = 0; k < w; ++k)
+        grad[(i * n + j) * w + k] = float((i * n + j) * w + k + 1) * 0x1p-18f;
+    }
+  Buffer a(prob), b(grad), y(expected), scratch(std::vector<float>(count + h * w + 1));
+  const auto ptr = [](Buffer &v) { return static_cast<float *>(v.storage.get()); };
+  const auto d = ctx.device;
+  const Tensor left(ptr(a), {h, n, n}, dtype, d, {n * n, 1, n});
+  const Tensor raw(ptr(a), {h, n, n}, dtype, d);
+  Stream other;
+  const auto original = ctx.stream;
+  for (bool attr : {false, true}) {
+    Gemm::Attrs attrs;
+    attrs.full_fp32 = true;
+    attrs.trans_a = attr;
+    const auto args = [&](int offset) {
+      return Gemm::Args{attr ? raw : left, Tensor(ptr(b) + offset, {h, n, w}, dtype, d),
+                        Tensor(ptr(y) + offset, {h, n, w}, dtype, d)};
+    };
+    auto plan = registry.prepare<Gemm>(ctx, args(0), attrs);
+    require(plan.provider_id() == blas.provider_id, "unexpected dV provider");
+    const auto bytes = plan.workspace_size_in_bytes();
+    if (bytes) {
+      require(bytes == (count + h * w) * sizeof(float), "unexpected dV workspace");
+      ctx.workspace = ptr(scratch);
+      ctx.workspace_size_in_bytes = bytes - 1;
+      require(!plan.run_if_supported(ctx, args(0), attrs), "short dV workspace");
+      ctx.workspace_size_in_bytes = bytes;
+      for (auto *alias : {ptr(a) + 4, ptr(b), ptr(y)}) {
+        ctx.workspace = alias;
+        bool rejected = false;
+        try {
+          plan.run(ctx, args(0));
+        } catch (const std::invalid_argument &) {
+          rejected = true;
+        }
+        require(rejected, "dV workspace overlap accepted");
+      }
+      ctx.workspace = ptr(scratch);
+    }
+    const Gemm::Args overlap{args(0).a, args(0).b, Tensor(ptr(b) + 1, {h, n, w}, dtype, d)};
+    require(!plan.run_if_supported(ctx, overlap, attrs), "dV output alias accepted");
+    for (int offset : {0, 1, 0}) {
+      ctx.stream = offset ? other.value : original;
+      plan.run(ctx, args(offset));
+      check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+      for (std::size_t i = 0; i < h; ++i)
+        for (std::size_t j = 0; j < n; ++j)
+          for (std::size_t k = 0; k < w; ++k)
+            expected[offset + (i * n + j) * w + k] =
+                grad[offset + (i * n + source(i, j)) * w + k];
+      require(y.matches(expected), "incorrect transposed FP32 dV");
+    }
+    std::cout << "PASS FP32 dV trans_a=" << attr << " workspace=" << bytes << std::endl;
+  }
+  require(a.matches(prob) && b.matches(grad), "modified dV inputs");
+
+  // A and B supply different NaN payloads at the same reduction index.
+  // A later NaN breaks the tie in the second row or the last feature.
+  if (!ctx.workspace_size_in_bytes) return;
+  const auto nan = [](std::uint32_t bits) {
+    float x;
+    std::memcpy(&x, &bits, sizeof(x));
+    return x;
+  };
+  prob[7 * n] = prob[7 * n + 1] = nan(0x7fc00123u);
+  prob[19 * n + 1] = nan(0x7fc00456u);
+  grad[7 * w] = grad[7 * w + w - 1] = nan(0xffc00789u);
+  grad[23 * w + w - 1] = nan(0xffc00abcu);
+  check(mcMemcpy(ptr(a), prob.data(), 20 * n * sizeof(float), mcMemcpyHostToDevice));
+  check(mcMemcpy(ptr(b), grad.data(), 24 * w * sizeof(float), mcMemcpyHostToDevice));
+  Gemm::Attrs attrs;
+  attrs.full_fp32 = true;
+  const Gemm::Args args{left, Tensor(ptr(b), {h, n, w}, dtype, d),
+                        Tensor(ptr(y), {h, n, w}, dtype, d)};
+  auto plan = registry.prepare<Gemm>(ctx, args, attrs);
+  ctx.workspace = ptr(scratch) + 1; // original row-major mcBLAS path
+  plan.run(ctx, args);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  const auto reference = y.read();
+  check(mcMemset(ptr(y), 0, count * sizeof(float)));
+  ctx.workspace = ptr(scratch);
+  plan.run(ctx, args);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  require(y.matches(reference), "dV NaN payload mismatch");
 }
 
 void check_failures(const sdk::Registry &registry, const Context &ctx) {
@@ -410,6 +511,8 @@ int main() try {
   check_failures(registry, ctx);
   check_interleaved_qk<Bits>(registry, ctx);
   check_interleaved_qk<float>(registry, ctx);
+  check_vision_pv(registry, ctx);
+  check_transposed_fp32(registry, ctx);
   for (auto width : {5120, 2560, 17408})
     for (bool column : {true, false})
       check_rebind(registry, ctx, width, column);

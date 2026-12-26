@@ -298,6 +298,69 @@ void test_columns(Context ctx, std::size_t width, bool keep, bool candidate) {
   std::cout << "PASS column BF16 width=" << width << " workspace=" << plan.workspace_size_in_bytes() << '\n';
 }
 
+// Exercise the same prepared plan across changing input and output alignment.
+// The scalar reference follows the pinned C500 tree, including FP32 rounding.
+void test_last_rebind(Context ctx) {
+  constexpr std::size_t rows = 331, width = 4096;
+  constexpr auto dtype = DataType::kFloat32;
+  constexpr auto guard = 0x42aa1234u;
+  std::vector<float> host(rows * width + 8, -37.f), after(host.size());
+  std::vector<std::uint32_t> expected(rows + 8, guard), actual(expected);
+  auto input = allocate(host.size() * sizeof(float)), output = allocate(actual.size() * sizeof(float));
+  auto x = [&](std::size_t offset) {
+    return Tensor(static_cast<float *>(input.get()) + offset, {1, rows, width}, dtype, ctx.device);
+  };
+  auto y = [&](void *ptr, std::size_t offset) {
+    return Tensor(static_cast<float *>(ptr) + offset, {1, rows}, dtype, ctx.device);
+  };
+  auto plan = functional::prepare_sum(ctx, x(4), y(output.get(), 4), {std::vector<std::int64_t>{2}, false});
+  if (plan.workspace_size_in_bytes()) throw std::runtime_error("4096 Sum requested workspace");
+  for (auto offset : {4u, 5u}) {
+    try {
+      plan.run(ctx, {x(4), y(input.get(), offset)});
+      throw std::runtime_error("4096 Sum accepted overlapping storage");
+    } catch (const std::invalid_argument &) {
+    }
+  }
+
+  Stream alternate;
+  const auto original = ctx.stream;
+  for (auto offset : {4u, 1u, 2u, 3u, 4u}) {
+    ctx.stream = offset % 2 ? alternate.value : original;
+    const auto dst = 5 - offset;
+    std::fill(actual.begin(), actual.end(), guard);
+    expected = actual;
+    for (std::size_t row = 0; row < rows; ++row) {
+      auto *p = host.data() + offset + row * width;
+      std::fill_n(p, width, 1.f);
+      p[0] = 0x1p80f;
+      p[1 + (row * 137 + offset) % (width - 1)] = -0x1p80f;
+      if (row % 3 == 0) {
+        // Competing NaNs at every fold distance, including the last chunk.
+        const std::uint32_t first = 0x7fc01234u, second = 0xff810000u + row;
+        std::memcpy(p, &first, sizeof(first));
+        std::memcpy(p + 3584 + (1u << (row / 3 % 9)), &second, sizeof(second));
+        expected[dst + row] = second | 0x00400000u;
+      } else {
+        std::array<float, 512> partial{};
+        for (std::size_t i = 0; i < width; ++i) partial[i % 512] += p[i];
+        for (std::size_t step = 256; step; step /= 2)
+          for (std::size_t i = 0; i < step; ++i) partial[i] += partial[i + step];
+        std::memcpy(&expected[dst + row], &partial[0], sizeof(float));
+      }
+    }
+    check(mcMemcpy(input.get(), host.data(), host.size() * sizeof(float), mcMemcpyHostToDevice));
+    check(mcMemcpy(output.get(), actual.data(), actual.size() * sizeof(float), mcMemcpyHostToDevice));
+    plan.run(ctx, {x(offset), y(output.get(), dst)});
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    check(mcMemcpy(actual.data(), output.get(), actual.size() * sizeof(float), mcMemcpyDeviceToHost));
+    check(mcMemcpy(after.data(), input.get(), host.size() * sizeof(float), mcMemcpyDeviceToHost));
+    if (actual != expected || std::memcmp(after.data(), host.data(), host.size() * sizeof(float)))
+      throw std::runtime_error("4096 Sum rebind, rounding, NaN payload or guard");
+  }
+  std::cout << "PASS last-axis FP32 4096 rebind, overlap rejection and ordered folds\n";
+}
+
 void test_last(Context ctx, std::size_t rows, std::size_t width, bool keep, bool candidate) {
   // Offset both addresses by one float, retaining a guard on either side.
   constexpr auto guard = 0x42aa1234u;
@@ -424,6 +487,7 @@ int main(int argc, char **argv) {
     test_last(ctx, 407, 2560, false, check_workspace);
     test_last(ctx, 3256, 256, true, check_workspace);
     test_last(ctx, 257, 4096, true, check_workspace);
+    if (check_workspace) test_last_rebind(ctx);
     if (check_workspace) test_streams(ctx);
     std::cout << "PASS\n";
   } catch (const std::exception &error) {

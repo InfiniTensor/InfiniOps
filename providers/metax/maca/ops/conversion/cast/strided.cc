@@ -101,6 +101,31 @@ __global__ void cast_shard(const BFloat *input, float *output, unsigned cols, Si
   }
 }
 
+// Cover four columns per thread even for uneven shards. Consecutive lanes
+// visit consecutive elements in the scalar path, without crossing a row.
+template<bool Packed>
+__global__ void narrow_shard(const float *input, BFloat *output, unsigned cols, Size pitch) {
+  input += Size(blockIdx.y) * cols;
+  output += Size(blockIdx.y) * pitch;
+  const unsigned base = blockIdx.x * blockDim.x * lanes;
+  if constexpr (Packed) {
+    const unsigned i = base + threadIdx.x * lanes;
+    if (i >= cols) return;
+    Pack<float> x;
+    Pack<BFloat> y;
+    __builtin_memcpy(&x, __builtin_assume_aligned(input + i, alignof(Pack<float>)), sizeof(x));
+#pragma unroll
+    for (unsigned j = 0; j < lanes; ++j) y.data[j] = BFloat(x.data[j]);
+    __builtin_memcpy(__builtin_assume_aligned(output + i, alignof(Pack<BFloat>)), &y, sizeof(y));
+  } else {
+#pragma unroll
+    for (unsigned j = 0; j < lanes; ++j) {
+      const unsigned i = base + threadIdx.x + j * blockDim.x;
+      if (i < cols) output[i] = BFloat(input[i]);
+    }
+  }
+}
+
 struct StridedCast final : FloatingKernel<contracts::Cast> {
   StridedCast() {
     if (!owner_.context)
@@ -131,18 +156,32 @@ struct StridedCast final : FloatingKernel<contracts::Cast> {
     }
     // Short bias and normalization shards do not amortize the row grid.
     constexpr Size min_columns = 32 * 1024;
-    if (x.dtype() != DataType::kBFloat16 || y.dtype() != DataType::kFloat32 ||
-        y.ndim() != 2 || y.size(0) != 8 || y.size(1) < min_columns || y.stride(1) != 1 ||
-        y.IsContiguous() || !x.IsContiguous() || x.shape() != y.shape() ||
-        y.numel() > UINT32_MAX)
+    const bool narrow = x.dtype() == DataType::kFloat32 && y.dtype() == DataType::kBFloat16;
+    const bool widen = x.dtype() == DataType::kBFloat16 && y.dtype() == DataType::kFloat32;
+    if ((!narrow && !widen) || y.ndim() != 2 || y.size(0) != 8 || y.size(1) < min_columns ||
+        y.stride(1) != 1 || y.IsContiguous() || !x.IsContiguous() ||
+        x.shape() != y.shape() || y.numel() > UINT32_MAX)
       return Native{}.execute(ctx, a, v);
 
     const unsigned cols = y.size(1);
     const Size pitch = y.stride(0);
-    const auto *src = static_cast<const BFloat *>(x.data());
-    auto *dst = static_cast<float *>(const_cast<void *>(y.data()));
     const auto stream = static_cast<Stream>(ctx.stream);
     constexpr unsigned threads = 256;
+    if (narrow) {
+      const auto *src = static_cast<const float *>(x.data());
+      auto *dst = static_cast<BFloat *>(const_cast<void *>(y.data()));
+      const dim3 grid((cols - 1) / (lanes * threads) + 1, 8);
+      if (cols % lanes == 0 && pitch % lanes == 0 &&
+          reinterpret_cast<std::uintptr_t>(src) % alignof(Pack<float>) == 0 &&
+          reinterpret_cast<std::uintptr_t>(dst) % alignof(Pack<BFloat>) == 0)
+        narrow_shard<true><<<grid, threads, 0, stream>>>(src, dst, cols, pitch);
+      else
+        narrow_shard<false><<<grid, threads, 0, stream>>>(src, dst, cols, pitch);
+      check_launch();
+      return;
+    }
+    const auto *src = static_cast<const BFloat *>(x.data());
+    auto *dst = static_cast<float *>(const_cast<void *>(y.data()));
     // Check the actual binding and both row strides, including the last row.
     if (cols % 4 == 0 && pitch % 4 == 0 &&
         reinterpret_cast<std::uintptr_t>(src) % 8 == 0 &&

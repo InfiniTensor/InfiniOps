@@ -1,7 +1,6 @@
 #include <mcr/mc_runtime.h>
 
 #include "../../../common/copy/contiguous_cat.h"
-#include "../../../common/cuda_style/copy/rows.cuh"
 #include "../../../common/cuda_style/copy/cat.cuh"
 
 #include <algorithm>
@@ -45,18 +44,33 @@ void check_launch() {
     throw std::runtime_error("MetaX Cat device error: " + std::to_string(int(status)));
 }
 
-template <class Word>
+// Distinct from Copy for launch attribution. Cat sources have no row gaps.
+// Issue multiple independent accesses for wide, scalar-aligned shards.
+template <class Word, unsigned Items>
+__global__ void cat_rows(Word *__restrict__ dst, const Word *__restrict__ src,
+                         std::size_t rows, std::size_t width, std::size_t pitch) {
+  const std::size_t col = std::size_t(blockIdx.x) * blockDim.x * Items + threadIdx.x;
+  const std::size_t row = std::size_t(blockIdx.y) * blockDim.y + threadIdx.y;
+  if (row >= rows) return;
+#pragma unroll
+  for (unsigned k = 0; k < Items; ++k) {
+    const auto i = col + k * blockDim.x;
+    if (i < width) dst[row * pitch + i] = src[row * width + i];
+  }
+}
+
+template <class Word, unsigned Items = 1>
 void launch(mcStream_t stream, char *dst, const char *src, std::size_t rows,
             std::size_t bytes, std::size_t pitch) {
   constexpr unsigned threads = 256;
   const auto width = bytes / sizeof(Word);
-  const movement::CopyRows layout{rows, width, width, pitch / sizeof(Word)};
   const auto x = static_cast<unsigned>(std::min<std::size_t>(width, threads));
   const dim3 block(x, threads / x);
-  const dim3 grid((width - 1) / block.x + 1, (rows - 1) / block.y + 1);
+  const dim3 grid((width - 1) / (block.x * Items) + 1, (rows - 1) / block.y + 1);
   check_launch();
-  cuda_style::copy_rows_kernel<Word><<<grid, block, 0, stream>>>(
-      reinterpret_cast<Word *>(dst), reinterpret_cast<const Word *>(src), layout);
+  cat_rows<Word, Items><<<grid, block, 0, stream>>>(
+      reinterpret_cast<Word *>(dst), reinterpret_cast<const Word *>(src),
+      rows, width, pitch / sizeof(Word));
   check_launch();
 }
 
@@ -71,10 +85,20 @@ void submit(rt::Stream stream, char *dst, const char *src, std::size_t rows,
   const auto alignment = reinterpret_cast<std::uintptr_t>(dst) |
                          reinterpret_cast<std::uintptr_t>(src) | bytes | pitch;
   static_assert(sizeof(uint4) == 16);
-  // Wide, uneven eight-way shards otherwise require eight transfers per
-  // input. Keep the original transfer path for unaligned and larger views.
-  if (bytes > max_row_bytes && (rows != 8 || bytes > UINT32_MAX || alignment % sizeof(uint4)))
+  if (bytes > max_row_bytes && (rows != 8 || bytes > UINT32_MAX))
     return cat::copy_rows(stream, dst, src, rows, bytes, pitch);
+
+  // A short tail can misalign every wide row in an eight-way split.
+  // Very long rows amortize the original transfer overhead.
+  if (bytes > max_row_bytes && alignment % sizeof(uint4)) {
+    constexpr std::size_t max_words = 6 * 1024 * 1024;
+    const auto word_bytes = alignment % 4 ? 2u : 4u;
+    if (alignment % 2 || bytes / word_bytes > max_words)
+      return cat::copy_rows(stream, dst, src, rows, bytes, pitch);
+    if (word_bytes == 2)
+      return launch<std::uint16_t, 4>(static_cast<mcStream_t>(stream), dst, src, rows, bytes, pitch);
+    return launch<std::uint32_t, 4>(static_cast<mcStream_t>(stream), dst, src, rows, bytes, pitch);
+  }
   if (alignment % sizeof(uint4) == 0)
     launch<uint4>(static_cast<mcStream_t>(stream), dst, src, rows, bytes, pitch);
   else
