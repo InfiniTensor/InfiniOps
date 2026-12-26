@@ -125,9 +125,39 @@ __mlu_global__ void gelu_dense(const Bf16 *input, Bf16 *out, int count) {
   __memcpy(out + i, dst[slot], live * sizeof(Bf16), NRAM2GDRAM);
 }
 
+using BF = __bang_bfloat16;
+
+// A temporal crop keeps the convolution's longer row pitch. Gather only
+// live columns and preserve sigmoid_family's stable scalar evaluation.
+__mlu_global__ void silu_cropped(const BF *input, BF *out, int rows, int width, int pitch) {
+  if (__is_mpu()) return;
+  constexpr int group = 32, capacity = group * 512;
+  __nram__ BF packed[capacity];
+  __nram__ float x[capacity], e[capacity], numerator[capacity];
+  const int bytes = width * sizeof(BF);
+  for (int row = taskId * group; row < rows; row += taskDim * group) {
+    const int count = rows - row < group ? rows - row : group;
+    const int live = count * width;
+    const int n = (live + 63) / 64 * 64;
+    if (n != live)
+      __bang_write_value(reinterpret_cast<int *>(packed + n - 64), 32, 0);
+    __memcpy(packed, input + row * pitch, bytes, GDRAM2NRAM, bytes, pitch * sizeof(BF), count - 1);
+    __bang_bfloat162float(x, packed, n);
+    __bang_abs(e, x, n);
+    __bang_mul_scalar(e, e, -1.f, n);
+    __cn_vector_exp_f32(n, e, e);
+    __bang_ge_scalar(numerator, x, 0.f, n);
+    __bang_maximum(numerator, numerator, e, n);
+    __bang_add_scalar(e, e, 1.f, n);
+    __bang_div(numerator, numerator, e, n);
+    __bang_mul(x, x, numerator, n);
+    __bang_float2bfloat16_rn(packed, x, n);
+    __memcpy(out + row * width, packed, live * sizeof(BF), NRAM2GDRAM);
+  }
+}
+
 // Three slots overlap the next read and previous write with computation.
 // Each task owns disjoint tiles, including when input == out.
-using BF = __bang_bfloat16;
 __mlu_global__ void silu_bf16(const BF *input, BF *out, int count) {
   constexpr int tile = 16384;
   const int stride = taskDim * tile;
@@ -270,6 +300,20 @@ void LaunchSigmoidFamily(cnrtQueue_t queue, cnrtDim3_t grid,
                          const void *input, void *out, void *workspace,
                          UnaryLayout layout) {
   using T = NativeScalarType<Storage>;
+  if constexpr (silu && std::is_same_v<T, BF>) {
+    if (!layout.input_contiguous && layout.out_contiguous && layout.rank == 3 &&
+        layout.shape[0] == 1 && layout.shape[1] >= 32 && layout.shape[1] <= INT32_MAX &&
+        layout.shape[2] >= 64 && layout.shape[2] <= 512 && layout.input_strides[2] == 1 &&
+        layout.input_strides[1] > static_cast<std::ptrdiff_t>(layout.shape[2]) &&
+        layout.input_strides[1] <= INT32_MAX / 2 / static_cast<std::ptrdiff_t>(layout.shape[1])) {
+      CNRT_CHECK(cnrtGetLastError());
+      silu_cropped<<<grid, cnrtFuncTypeUnion1, queue>>>(
+          static_cast<const BF *>(input), static_cast<BF *>(out),
+          layout.shape[1], layout.shape[2], layout.input_strides[1]);
+      CNRT_CHECK(cnrtGetLastError());
+      return;
+    }
+  }
   layout = stage_layout(queue, workspace, layout);
   if (const auto prior = cnrtGetLastError(); prior != cnrtSuccess)
     throw std::runtime_error(cnrtGetErrorStr(prior));
