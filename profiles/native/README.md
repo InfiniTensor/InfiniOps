@@ -28,6 +28,16 @@ described below. Run the installed SDK's validation consumer with
 hits as well as the default entry. Check unqualified signatures against the
 public validators before counting a dtype gap.
 
+### Hygon AdamW training capability
+
+The Hygon supplement includes the
+[DTK AdamW provider](../../providers/hygon/dtk/multi_tensor_adamw_cast/provider-package.cmake).
+Use `configure.py hygon --full-native` for a training SDK that includes this
+provider alongside the primary packages. The primary-only manifest stays
+unchanged. Check the installed provider manifest and query the
+`multi_tensor_adamw_cast` route before launching a fused optimizer run.
+The caller controls optimizer selection.
+
 ### Cambricon AdamW training capability
 
 `cambricon --full-native` includes the [device policy](../../providers/cambricon/bang/ops/optimizer/multi_tensor_adamw_cast/opt_in/package.json)

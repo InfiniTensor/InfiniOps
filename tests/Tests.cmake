@@ -92,6 +92,11 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/causal_conv1d/domai
   add_test(NAME causal_conv_geometry COMMAND infiniops_causal_conv_geometry)
 endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/profiles/native/configure.py"
+   AND EXISTS "${PROJECT_SOURCE_DIR}/providers/hygon/dtk/multi_tensor_adamw_cast/provider-package.cmake")
+  add_test(NAME hygon_adamw_native_profile COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_hygon_adamw_profile.py")
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/profiles/native/configure.py"
    AND EXISTS "${PROJECT_SOURCE_DIR}/providers/cambricon/bang/ops/optimizer/multi_tensor_adamw_cast/fused.cc")
   add_test(NAME cambricon_adamw_native_profile COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_cambricon_adamw_profile.py")

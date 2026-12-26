@@ -7,3 +7,4 @@ hygon/dtk/masked_update_rows
 hygon/dtk/foreach_pointwise
 hygon/dtk/topk_softmax
 hygon/dtk/triangular
+hygon/dtk/multi_tensor_adamw_cast
