@@ -8,24 +8,23 @@ namespace {
 
 // One block stages consecutive columns of one row. Only the first thread
 // adds, in the same order as sum_axis, including the initial +0.
-template <unsigned Threads>
+template <unsigned Threads, unsigned Tile = 4 * Threads>
 __global__ void sum_text_rows(const float *input, float *out, unsigned width) {
-  constexpr unsigned tile_size = 4 * Threads;
-  static_assert(4096 % tile_size == 0 && 5120 % tile_size == 0);
-  __shared__ float tile[tile_size];
+  static_assert(Tile % Threads == 0 && 5120 % Tile == 0 && (Tile == 5120 || 4096 % Tile == 0));
+  __shared__ float tile[Tile];
   const unsigned lane = threadIdx.x;
   const unsigned row = blockIdx.x;
   float value = 0;
-  for (unsigned start = 0; start < width; start += tile_size) {
+  for (unsigned start = 0; start < width; start += Tile) {
 #pragma unroll
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < Tile / Threads; ++i) {
       const unsigned k = lane + i * Threads;
       tile[k] = input[row * width + start + k];
     }
     __syncthreads();
     if (lane == 0) {
-#pragma unroll 64
-      for (unsigned k = 0; k < tile_size; ++k)
+#pragma unroll 32
+      for (unsigned k = 0; k < Tile; ++k)
         value += tile[k];
     }
     __syncthreads();
@@ -48,8 +47,11 @@ bool launch_text_rows(const contracts::Sum::Args &a, std::size_t count,
   const auto *input = static_cast<const float *>(a.input.data());
   auto *out = static_cast<float *>(const_cast<void *>(a.out.data()));
   const auto rows = static_cast<unsigned>(count);
-  // Smaller blocks leave more room for concurrent rows in larger batches.
-  if (rows <= 384)
+  // A full 20 KiB row saves barriers for small batches. Use smaller tiles
+  // and blocks as the number of concurrently scheduled rows grows.
+  if (width == 5120 && rows <= 224)
+    sum_text_rows<256, 5120><<<rows, 256, 0, stream>>>(input, out, 5120);
+  else if (rows <= 512)
     sum_text_rows<256><<<rows, 256, 0, stream>>>(input, out, static_cast<unsigned>(width));
   else
     sum_text_rows<128><<<rows, 128, 0, stream>>>(input, out, static_cast<unsigned>(width));

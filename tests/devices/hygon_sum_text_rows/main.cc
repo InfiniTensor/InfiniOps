@@ -113,9 +113,9 @@ int main(int argc, char **argv) {
     first.stream = a.handle;
     second.stream = b.handle;
     for (bool batched : {false, true}) {
-      for (auto n : {255, 256, 316, 384, 385, 716, 1024, 1025})
+      for (auto n : {255, 256, 316, 384, 385, 512, 513, 716, 1024, 1025})
         check(first, second, n, 4096, batched, n % 2 == 0);
-      for (auto n : {95, 96, 119, 355, 384, 385, 512, 513})
+      for (auto n : {95, 96, 119, 224, 225, 355, 384, 385, 512, 513})
         check(first, second, n, 5120, batched, n % 2 == 0);
       for (auto w : {4095, 4097, 5119, 5121})
         check(first, second, 303, w, batched, true);
