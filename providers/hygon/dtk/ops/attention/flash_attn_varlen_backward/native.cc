@@ -141,7 +141,7 @@ struct PackedGradient final : sdk::Implementation<contracts::FlashAttnVarlenBack
       launch(std::true_type{}, tail);
       launch(std::false_type{}, tail);
     };
-    if (s.n % (waves * 32) || s.n % (tiles * 16)) submit(std::true_type{});
+    if (s.n % (waves * 32)) submit(std::true_type{});
     else submit(std::false_type{});
   }
 };
