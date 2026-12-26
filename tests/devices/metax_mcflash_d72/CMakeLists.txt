@@ -6,7 +6,7 @@ if(NOT _runtime STREQUAL "maca" OR NOT TARGET InfiniRT::BackendRuntime)
   message(FATAL_ERROR "Select an installed MACA InfiniOps SDK")
 endif()
 option(EXPECT_D72_TRAINING "The tested SDK has INFINIOPS_METAX_MCFLASH_D72_TRAINING enabled" OFF)
-option(EXPECT_D72_SAVED_FORWARD "The tested SDK supports saved D72 forward without backward" OFF)
+option(EXPECT_D72_SAVED_FORWARD "The tested SDK registers the explicit saved D72 forward provider" OFF)
 add_executable(metax_mcflash_d72 main.cc)
 target_compile_features(metax_mcflash_d72 PRIVATE cxx_std_17)
 target_compile_definitions(metax_mcflash_d72 PRIVATE

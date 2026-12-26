@@ -22,6 +22,8 @@ using Backward = contracts::FlashAttnVarlenBackward;
 using Word = std::uint16_t;
 constexpr bool saved_forward = EXPECT_D72_SAVED_FORWARD || EXPECT_D72_TRAINING;
 constexpr std::size_t heads = 16, width = 72;
+const Policy standalone{std::string("metax.mcflash.varlen_saved_d72:") + Forward::hash};
+const Policy forward_policy = EXPECT_D72_SAVED_FORWARD ? standalone : Policy{};
 constexpr Word one = 0x3f80, minus_one = 0xbf80;
 
 float value(Word bits) {
@@ -199,7 +201,7 @@ void exceptional_rows() {
   const auto &r = sdk::global_registry();
   auto a = sample.args(device);
   auto g = sample.gradients(a);
-  auto f = r.prepare<Forward>(ctx, a, {n,n});
+  auto f = r.prepare<Forward>(ctx, a, {n,n}, forward_policy);
   std::optional<sdk::Plan<Backward>> b;
   if (EXPECT_D72_TRAINING) b.emplace(r.prepare<Backward>(ctx, g, {n,n}));
   ctx.workspace_size_in_bytes = std::max(f.workspace_size_in_bytes(), b ? b->workspace_size_in_bytes() : 0);
@@ -238,15 +240,27 @@ void run(std::int64_t n, std::optional<double> scale) {
   const auto grad = x.gradients(initial);
   // Other domain providers may still handle the backward contract.
   const Policy native{std::string("metax.mcflash.varlen_backward:") + Backward::hash};
-  require(bool(r.can_prepare<Forward>(ctx, initial, fa)) == saved_forward, "unexpected saved forward");
+  // Exercise the same unpinned pair probe as the bridge, with the generic
+  // backward domain installed too. No implicit saved D72 without native VJP.
+  require(bool(r.can_prepare<Forward>(ctx, initial, fa)) == EXPECT_D72_TRAINING,
+          "unpaired saved forward leaked into the default route");
+  require(bool(r.can_prepare<Forward>(ctx, initial, fa, standalone)) == EXPECT_D72_SAVED_FORWARD,
+          "unexpected standalone saved forward");
+  auto inference = initial;
+  inference.softmax_lse.reset();
+  require(bool(r.can_prepare<Forward>(ctx, inference, fa)), "D72 inference disappeared");
+  require(!r.can_prepare<Forward>(ctx, inference, fa, standalone), "standalone accepted inference");
+  if (!EXPECT_D72_TRAINING) reject([&]{ (void)r.prepare<Forward>(ctx, initial, fa); });
   require(bool(r.can_prepare<Backward>(ctx, grad, ba, native)) == EXPECT_D72_TRAINING, "unexpected backward");
-  require(!r.can_prepare<Forward>(ctx, initial, {0,n,scale,false}), "zero length bound accepted");
-  require(!r.can_prepare<Forward>(ctx, initial, {n,n,scale,true}), "causal training accepted");
+  require(!r.can_prepare<Forward>(ctx, initial, {0,n,scale,false}, forward_policy), "zero length bound accepted");
+  require(!r.can_prepare<Forward>(ctx, initial, {n,n,scale,true}, forward_policy), "causal training accepted");
   require(!r.can_prepare<Backward>(ctx, grad, {n,n,scale,false,{0,0}}, native), "window accepted");
-  require(!r.can_prepare<Forward>(ctx, initial, {n,n,std::numeric_limits<double>::infinity(),false}),
+  require(!r.can_prepare<Forward>(ctx, initial, {n,n,std::numeric_limits<double>::infinity(),false}, forward_policy),
           "infinite scale accepted");
   if (!saved_forward) initial.softmax_lse.reset();
-  auto f = r.prepare<Forward>(ctx, initial, fa);
+  auto f = r.prepare<Forward>(ctx, initial, fa, forward_policy);
+  if (EXPECT_D72_SAVED_FORWARD)
+    require(f.provider_id() == standalone.provider_id, "wrong saved forward provider");
   std::optional<sdk::Plan<Backward>> b;
   if (EXPECT_D72_TRAINING) b.emplace(r.prepare<Backward>(ctx, grad, ba));
   if (b) require(b->provider_id() == native.provider_id, "unexpected backward provider");
@@ -265,7 +279,7 @@ void run(std::int64_t n, std::optional<double> scale) {
       foreign.stream = stream.value;
       foreign.workspace_size_in_bytes = std::max(fb, bb);
       check(mcCtxSetCurrent(primary));
-      require(!r.can_prepare<Forward>(foreign, initial, fa), "foreign forward stream");
+      require(!r.can_prepare<Forward>(foreign, initial, fa, forward_policy), "foreign forward stream");
       require(!r.can_prepare<Backward>(foreign, grad, ba, native), "foreign backward stream");
       reject([&]{ f.run(foreign, initial); });
       if (b) reject([&]{ b->run(foreign, grad); });

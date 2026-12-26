@@ -135,7 +135,17 @@ void training_check(mcError_t result, const char *operation) {
     throw std::runtime_error(std::string(operation) + ": " + std::to_string(int(result)));
 }
 
-Support supports(const Contract::Args &args, const Contract::Attrs &attrs) {
+// Saved LSE signals a training request on the default route. A generic
+// backward domain may qualify even when the native VJP cannot run. Keep
+// unpaired D72 forward available only by its explicit provider ID.
+Support supports(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs,
+                 bool standalone_d72) {
+  if (!ctx.stream) return Support::No("MetaX native varlen attention requires an explicit stream");
+  if (args.softmax_lse && !metax::owns_stream(ctx))
+    return Support::No("MetaX native attention training requires an owning stream");
+  const bool saved_d72 = args.softmax_lse && args.q.size(2) == 72;
+  if (saved_d72 != standalone_d72)
+    return Support::No("MetaX saved D72 forward requires its standalone provider");
   constexpr auto max = std::numeric_limits<int>::max();
   if (args.softmax_lse) {
     if (args.alibi_slopes || args.block_table || !trainable(args,attrs,*args.softmax_lse))
@@ -428,14 +438,19 @@ void metax_maca_mcflash_attention::publish(sdk::Registry &registry) {
   registry.set_default<Backward>(device, grad_id);
 
   const auto id = std::string("metax.mcflash.varlen:") + Contract::hash;
+  const auto make_plan = [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
+    return std::make_unique<VarlenPlan>(a);
+  };
   registry.add<Contract>({id, Contract::hash,
-    [](const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
-      if (!ctx.stream) return Support::No("MetaX native varlen attention requires an explicit stream");
-      if (args.softmax_lse && !metax::owns_stream(ctx))
-        return Support::No("MetaX native attention training requires an owning stream");
-      return supports(args, attrs);
-    },
-    [](const Context &, const Contract::Args &args, const Contract::Attrs &) { return std::make_unique<VarlenPlan>(args); }, device});
+    [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &at) {
+      return supports(ctx, a, at, false);
+    }, make_plan, device});
+#if defined(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
+  registry.add<Contract>({std::string("metax.mcflash.varlen_saved_d72:") + Contract::hash, Contract::hash,
+    [](const Context &ctx, const Contract::Args &a, const Contract::Attrs &at) {
+      return supports(ctx, a, at, true);
+    }, make_plan, device});
+#endif
   registry.set_default<Contract>(device, id);
   const auto kv_id = std::string("metax.mcflash.kv:") + KV::hash;
   registry.add<KV>({kv_id, KV::hash,
