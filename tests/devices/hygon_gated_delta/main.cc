@@ -29,7 +29,8 @@ struct Data {
 // One active key per head makes the recurrence scalar and exactly dyadic.
 // Exercise different group mappings and both ends of each 128-wide row.
 void test(const Context &ctx, std::size_t length, bool chunk) {
-  constexpr std::size_t batch = 2, heads = 6, width = 128;
+  constexpr std::size_t batch = 2, width = 128;
+  const std::size_t heads = chunk ? 6 : 48;
   const std::size_t keys = chunk ? 2 : heads;
   const std::size_t rows = batch * length * heads;
   const auto zero = BF::FromFloat(0.f), guard = BF::FromFloat(-123.f);
