@@ -143,6 +143,69 @@ __mlu_global__ void rms_rows(RmsRows a, float *partials) {
   if (a.dw) __memcpy(partials + taskId * n, grad, n * sizeof(float), NRAM2GDRAM);
 }
 
+// Gather several rows of one worker, preserving both the stride-64 FP32
+// weight accumulation and the original per-row projection reduction.
+constexpr int inverse_capacity = 1024;
+constexpr int batch = 4;
+constexpr int cap = limit * batch;
+
+__mlu_func__ void prefetch(const RmsRows &a, int row, int count, BF *data) {
+  const int bytes = a.width * sizeof(BF);
+  __memcpy_async(data, a.x + row * a.width, bytes, GDRAM2NRAM, bytes, taskDim * bytes, count - 1);
+  __memcpy_async(data + cap, a.dy + row * a.width, bytes, GDRAM2NRAM, bytes, taskDim * bytes, count - 1);
+}
+
+__mlu_global__ void dense_backward(RmsRows a, float *partials) {
+  __nram__ BF buffers[2][2 * cap];
+  __nram__ float u[cap], p[cap], tmp[cap];
+  __nram__ float w[limit], grad[limit], inverse[inverse_capacity];
+  const int n = a.width, bytes = n * sizeof(BF);
+  read_row(w, buffers[0], a.weight, n);
+  if (a.offset) __bang_add_scalar(w, w, 1.f, n);
+  if (a.dw) __bang_write_value(grad, n, 0.f);
+  __memcpy(inverse, a.inverse, a.rows * sizeof(float), GDRAM2NRAM);
+  int left = (a.rows - 1 - taskId) / taskDim + 1;
+  int slot = 0;
+  prefetch(a, taskId, left < batch ? left : batch, buffers[slot]);
+  for (int row = taskId; left > 0; row += batch * taskDim) {
+    const int count = left < batch ? left : batch;
+    const int size = count * n;
+    BF *packed = buffers[slot];
+    slot ^= 1;
+    left -= count;
+    __sync_io();
+    if (left)
+      prefetch(a, row + batch * taskDim, left < batch ? left : batch, buffers[slot]);
+    __bang_bfloat162float(u, packed, size);
+    __bang_bfloat162float(p, packed + cap, size);
+    for (int j = 0; j < count; ++j)
+      __bang_mul_scalar(u + j * n, u + j * n, inverse[row + j * taskDim], n);
+    if (a.dw) {
+      if (a.offset) __bang_mul(tmp, p, u, size);
+      else {
+        __bang_float2bfloat16_rn(packed, u, size);
+        __bang_bfloat162float(tmp, packed, size);
+        __bang_mul(tmp, p, tmp, size);
+      }
+      for (int j = 0; j < count; ++j)
+        __bang_add(grad, grad, tmp + j * n, n);
+    }
+    __bang_cycle_mul(p, p, w, size, n);
+    if (!a.offset) round_row(p, packed, size);
+    __bang_mul(tmp, p, u, size);
+    for (int j = 0; j < count; ++j) {
+      const float projection = __bang_sum(tmp + j * n, n) / n;
+      __bang_mul_scalar(u + j * n, u + j * n, -projection, n);
+    }
+    __bang_add(u, p, u, size);
+    for (int j = 0; j < count; ++j)
+      __bang_mul_scalar(u + j * n, u + j * n, inverse[row + j * taskDim], n);
+    __bang_float2bfloat16_rn(packed, u, size);
+    __memcpy(a.out + row * n, packed, bytes, NRAM2GDRAM, taskDim * bytes, bytes, count - 1);
+  }
+  if (a.dw) __memcpy(partials + taskId * n, grad, n * sizeof(float), NRAM2GDRAM);
+}
+
 // Hoist table reads out of the head loop. A worker owns one token
 // at a time, including all of its paired Q (or K) rows.
 template<bool Reverse>
@@ -241,10 +304,15 @@ void rms(const RmsRows &a, float *partials) {
   auto q = torch_mlu::getCurMLUStream(-1);
   unsigned parts = a.rows < 64 ? unsigned(a.rows) : 64;
   cnrtDim3_t grid{parts, 1, 1};
+  // Plain RMS backward passes zero eps. Pooling passes its positive epsilon.
   if (a.rotary && a.heads >= 2 && a.heads <= 32 && a.width <= 256 &&
       a.width * a.heads <= 6144) {
     if (a.dy) rope_rows<true><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
     else rope_rows<false><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
+  } else if (a.dy && !a.rotary && !a.gate && !a.residual && !a.sum && a.eps == 0.f &&
+             a.pitch == a.width && a.rows > 64 && a.rows <= inverse_capacity &&
+             (a.width == 1024 || a.width == 3584 || a.width == 4096 || a.width == 5120)) {
+    dense_backward<<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
   } else if (a.dy) rms_rows<true><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
   else rms_rows<false><<<grid, cnrtFuncTypeBlock, q>>>(a, partials);
   if (cnrtGetLastError() != cnrtSuccess) throw std::runtime_error("MLU RMS normalization failed");
