@@ -1,6 +1,6 @@
 # silu_and_mul 验证证据（CPU-only，2026-12-26）
 
-- `silu_and_mul_2d_bf16.triton.py`：2D bf16 配置的 SSA 降级产物（真实 `ninetoothed`
+- `silu_and_mul_2d_bf16.triton.py.txt`：2D bf16 配置的 SSA 降级产物（真实 `ninetoothed`
   编译器 `driver.lower`，backend `triton`，caller `cuda`）。全部 9 个配置
   （ndim 2-4 × fp32/fp16/bf16）在纯 CPU 主机降级成功。
 - `infini_ops_ninetoothed_silu_and_mul.h.txt`：C++ dispatcher 签名（`write_dispatcher` 输出）：
