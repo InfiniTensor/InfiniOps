@@ -1,0 +1,96 @@
+#include "lse.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon {
+namespace {
+// CNNL's normalized exp sum gives NaN for inf-inf. Disambiguate those
+// rows from a genuine NaN score. Finite rows never read Q or K again.
+constexpr int heads = 16, width = 72, pitch = 128, rows = 64;
+constexpr unsigned inf = 0x7f800000u;
+__mlu_func__ unsigned exceptional_lse(const bfloat16_t *query, const bfloat16_t *keys,
+                                      int n, unsigned original) {
+  __nram__ bfloat16_t packed[rows * pitch];
+  __nram__ float q[pitch], product[rows * pitch], transposed[rows * pitch], dot[rows];
+  __bang_write_value(reinterpret_cast<unsigned *>(packed), rows * pitch / 2, 0u);
+  constexpr int bytes = width * sizeof(bfloat16_t);
+  __memcpy(packed, query, bytes, GDRAM2NRAM);
+  __bang_bfloat162float(q, packed, pitch);
+  bool positive = false, all_negative = true;
+  for (int begin = 0; begin < n; begin += rows) {
+    const int count = n - begin < rows ? n - begin : rows;
+    __memcpy(packed, keys + begin * heads * width, bytes, GDRAM2NRAM,
+             pitch * sizeof(bfloat16_t), heads * bytes, count - 1);
+    __bang_bfloat162float(product, packed, rows * pitch);
+    __bang_cycle_mul(product, product, q, rows * pitch, pitch);
+    __bang_transpose(transposed, product, rows, pitch);
+    __bang_sumpool(dot, transposed, rows, pitch, 1, pitch, 1);
+    for (int i = 0; i < count; ++i) {
+      unsigned bits;
+      __builtin_memcpy(&bits, dot + i, sizeof(bits));
+      if ((bits & 0x7fffffffu) > inf) return original;
+      positive |= bits == inf;
+      all_negative &= bits == 0xff800000u;
+    }
+  }
+  // A positive scale preserves the signs of infinite scores.
+  return positive ? inf : all_negative ? 0xff800000u : original;
+}
+
+template<bool forward>
+__mlu_global__ void convert(const bfloat16_t *q, const bfloat16_t *k,
+                            const unsigned *lse, unsigned *out, int n) {
+  if (__is_mpu()) return;
+  constexpr int block = 512;
+  __nram__ unsigned values[block];
+  for (int start = taskId * block; start < heads * n; start += taskDim * block) {
+    const int count = heads * n - start < block ? heads * n - start : block;
+    if (count != block) __bang_write_value(values, block, 0u);
+    __memcpy(values, lse + start, count * sizeof(unsigned), GDRAM2NRAM);
+    // A finite sum excludes NaN and infinity. Overflow merely falls
+    // through to the elementwise check, which leaves finite rows alone.
+    const float sum = __bang_sum(reinterpret_cast<float *>(values), block);
+    unsigned summary;
+    __builtin_memcpy(&summary, &sum, sizeof(summary));
+    if ((summary & 0x7fffffffu) < inf) {
+      if constexpr (!forward)
+        __memcpy(out + start, values, count * sizeof(unsigned), NRAM2GDRAM);
+      continue;
+    }
+    bool changed = false;
+    for (int i = 0; i < count; ++i) {
+      if constexpr (!forward) {
+        // CNNL backward reconstructs probabilities via exp(score - LSE).
+        // On a nonfinite row the forward probabilities are all NaN,
+        // including at finite keys. Preserve the caller's public LSE.
+        if ((values[i] & 0x7fffffffu) == inf) values[i] = 0x7fc00000u;
+        continue;
+      }
+      if ((values[i] & 0x7fffffffu) <= inf) continue;
+      const int head = (start + i) / n, token = (start + i) % n;
+      values[i] = exceptional_lse(q + (token * heads + head) * width,
+                                  k + head * width, n, values[i]);
+      changed = true;
+    }
+    if (!forward || changed) __memcpy(out + start, values, count * sizeof(unsigned), NRAM2GDRAM);
+  }
+}
+} // namespace
+
+void finish_packed_lse(cnrtQueue_t stream, const void *q, const void *k, void *lse, int tokens) {
+  const cnrtDim3_t dim{32, 1, 1};
+  convert<true><<<dim, cnrtFuncTypeBlock, stream>>>(static_cast<const bfloat16_t *>(q),
+      static_cast<const bfloat16_t *>(k), static_cast<const unsigned *>(lse),
+      static_cast<unsigned *>(lse), tokens);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("CNNL packed LSE exceptional rows");
+}
+
+void prepare_packed_lse(cnrtQueue_t stream, const void *lse, void *scratch, int tokens) {
+  const cnrtDim3_t dim{32, 1, 1};
+  convert<false><<<dim, cnrtFuncTypeBlock, stream>>>(nullptr, nullptr,
+      static_cast<const unsigned *>(lse), static_cast<unsigned *>(scratch), tokens);
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("CNNL packed LSE backward preparation");
+}
+} // namespace infini::ops::cambricon
