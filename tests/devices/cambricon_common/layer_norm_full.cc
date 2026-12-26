@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <cstring>
 #include <iostream>
-#include <random>
 #include <limits>
+#include <random>
 
 namespace {
 using namespace cambricon_test;
@@ -17,7 +17,6 @@ using Word = std::uint16_t;
 using Shape = Tensor::Shape;
 constexpr std::size_t rows = 1025, width = 1024, count = rows * width;
 constexpr auto bf = DataType::kBFloat16, fp = DataType::kFloat32;
-constexpr Grad::Attrs full{true, true, true};
 
 struct Batch {
   Buffer dy{2 * (count + 2)}, x{2 * (count + 2)}, w{2 * (width + 2)};
@@ -43,21 +42,32 @@ void unchanged(const Buffer &buffer, const std::vector<T> &host) {
   require(!std::memcmp(host.data(), actual.data(), buffer.bytes), "input changed");
 }
 
-void exercise(Context ctx, bool flat) {
+void exercise(Context ctx, bool flat, bool input_only) {
+  const Grad::Attrs attrs{true, !input_only, !input_only};
   Batch initial, shifted;
-  const auto a = initial.bind(ctx.device, flat, 0);
+  auto bind = [&](Batch &batch, int offset) {
+    auto args = batch.bind(ctx.device, flat, offset);
+    if (input_only) {
+      args.grad_weight.reset();
+      args.grad_bias.reset();
+    }
+    return args;
+  };
+  const auto a = bind(initial, 0);
   const auto &registry = sdk::global_registry();
   const char *key = "INFINIOPS_EXPERIMENTAL_BF16_LN";
   unsetenv(key);
-  auto ref = registry.prepare<Grad>(ctx, a, full);
+  auto ref = registry.prepare<Grad>(ctx, a, attrs);
   setenv(key, "2", 1);
-  auto trial = registry.prepare<Grad>(ctx, a, full);
+  auto trial = registry.prepare<Grad>(ctx, a, attrs);
   unsetenv(key);
   require(ref.provider_id() == trial.provider_id() &&
           trial.provider_id().rfind("cambricon.cnnl.layer_norm_backward:", 0) == 0,
           "expected CNNL provider");
   const auto bytes = trial.workspace_size_in_bytes();
-  require(bytes > 0 && bytes <= ref.workspace_size_in_bytes(), "unexpected workspace");
+  require(input_only ? bytes == 0 && ref.workspace_size_in_bytes() == 2109440
+                     : bytes == ref.workspace_size_in_bytes() && bytes > 0,
+          "unexpected workspace");
   Buffer reference(ref.workspace_size_in_bytes()), workspace(bytes), alternate(bytes);
   Queue other;
   const auto stream = ctx.stream;
@@ -65,7 +75,7 @@ void exercise(Context ctx, bool flat) {
   for (int pattern = 0; pattern < 7; ++pattern) {
     const int off = pattern % 2;
     auto &b = off ? shifted : initial;
-    auto args = b.bind(ctx.device, flat, off);
+    auto args = bind(b, off);
     ctx.stream = off ? other.value : stream;
     std::vector<Word> x(count + 2), dy(count + 2), gamma(width + 2, 0x3f80);
     std::vector<float> mean(rows + 2), inv(rows + 2, 1.f);
@@ -117,7 +127,13 @@ void exercise(Context ctx, bool flat) {
       unchanged(b.mean, mean);
       unchanged(b.inv, inv);
       std::array<std::vector<Word>, 3> result{b.dx.get<Word>(), b.dw.get<Word>(), b.db.get<Word>()};
+      if (input_only) {
+        require(result[1] == param && result[2] == param, "wrote unrequested parameters");
+        result[1].clear();
+        result[2].clear();
+      }
       for (auto &out : result) {
+        if (out.empty()) continue;
         const auto n = out.size() - 2;
         for (std::size_t i : {std::size_t(0), n, n + 1}) {
           if (i >= std::size_t(off) && i < n + off) continue;
@@ -136,8 +152,10 @@ void exercise(Context ctx, bool flat) {
         const Word dx = i < tail ? 0 : (dy[i] ? dy[i] : 0xba80);
         require(actual[0][i] == dx, "wrong cancellation gradient");
       }
-      for (std::size_t j = 0; j < width; ++j)
-        require(actual[1][j] == 0 && actual[2][j] == dy[tail + j], "wrong tail gradient");
+      if (!input_only) {
+        for (std::size_t j = 0; j < width; ++j)
+          require(actual[1][j] == 0 && actual[2][j] == dy[tail + j], "wrong tail gradient");
+      }
     }
     if (pattern == 1) {
       auto reject = [&](Context bad, const Grad::Args &binding) {
@@ -149,23 +167,28 @@ void exercise(Context ctx, bool flat) {
       reject(ctx, bad);
       bad.grad_input.emplace(b.dy.data, args.input.shape(), bf, ctx.device);
       reject(ctx, bad);
-      auto overlap = args;
-      overlap.grad_bias.emplace(*args.grad_weight);
-      reject(ctx, overlap);
-      overlap.grad_bias.emplace(b.dx.data, Shape{width}, bf, ctx.device);
-      reject(ctx, overlap);
-      auto altered = ctx;
-      altered.workspace = b.x.data;
-      reject(altered, args);
-      altered.workspace = b.dx.data;
-      reject(altered, args);
-      altered.workspace = static_cast<char *>(ctx.workspace) + 1;
-      reject(altered, args);
-      altered = ctx;
-      --altered.workspace_size_in_bytes;
-      reject(altered, args);
+      bad.grad_input.emplace(args.grad_out);
+      reject(ctx, bad);
+      if (!input_only) {
+        auto overlap = args;
+        overlap.grad_bias.emplace(*args.grad_weight);
+        reject(ctx, overlap);
+        overlap.grad_bias.emplace(b.dx.data, Shape{width}, bf, ctx.device);
+        reject(ctx, overlap);
+        auto altered = ctx;
+        altered.workspace = b.x.data;
+        reject(altered, args);
+        altered.workspace = b.dx.data;
+        reject(altered, args);
+        altered.workspace = static_cast<char *>(ctx.workspace) + 1;
+        reject(altered, args);
+        altered = ctx;
+        --altered.workspace_size_in_bytes;
+        reject(altered, args);
+      }
     }
-    std::cout << "rank=" << args.input.ndim() << " pattern=" << pattern << " offset=" << off
+    std::cout << "input_only=" << input_only << " rank=" << args.input.ndim()
+              << " pattern=" << pattern << " offset=" << off
               << " workspace=" << bytes << " PASS" << std::endl;
   }
 }
@@ -178,5 +201,6 @@ int main() {
   Queue queue;
   Context ctx(Device(Device::Type::kCambricon, 0));
   ctx.stream = queue.value;
-  for (bool flat : {false, true}) exercise(ctx, flat);
+  for (bool flat : {false, true})
+    for (bool input_only : {false, true}) exercise(ctx, flat, input_only);
 }
