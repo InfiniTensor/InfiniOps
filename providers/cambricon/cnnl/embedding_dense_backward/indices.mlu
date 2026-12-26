@@ -26,6 +26,7 @@ __mlu_global__ void pack(const uint32_t *src, int count, uint32_t rows, bool wid
   __memcpy(status, code, sizeof(int), NRAM2GDRAM);
 }
 
+#ifdef INFINIOPS_CAMBRICON_COMPACT_EMBEDDING
 // The existing range check bounds every key below 2^24. Both keys and
 // the sentinel are exact FP32 integers for the vector comparisons.
 __mlu_func__ void load_keys(int *keys, float *labels, const int *indices, int count) {
@@ -70,8 +71,10 @@ __mlu_global__ void scatter(const int *indices, const int *compact, const float 
     __memcpy(output + keys[t] * embedding_width, raw, sizeof(raw), NRAM2GDRAM);
   }
 }
+#endif
 } // namespace
 
+#ifdef INFINIOPS_CAMBRICON_COMPACT_EMBEDDING
 void compact_embedding_indices(cnrtQueue_t stream, const void *indices, void *compact, int count) {
   const cnrtDim3_t grid{32, 1, 1};
   compact_keys<<<grid, cnrtFuncTypeBlock, stream>>>(static_cast<const int *>(indices),
@@ -85,6 +88,7 @@ void scatter_embedding_rows(cnrtQueue_t stream, const void *indices, const void 
       static_cast<const int *>(compact), static_cast<const float *>(gradient),
       static_cast<bfloat16_t *>(output), count, padding);
 }
+#endif
 
 void pack_embedding_indices(cnrtQueue_t stream, const void *indices, int count,
                             int rows, bool wide, void *packed, void *status) {

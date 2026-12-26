@@ -2,6 +2,7 @@
 #include "../common/runtime.h"
 #include "../common/workspace.h"
 #include <infini/ops/contracts/embedding_dense_backward.h>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -38,6 +39,32 @@ vendor::Descriptor matrix(const Tensor &t, DataType dtype) {
   return vendor::create_descriptor<true>(dtype, 2, dims, strides);
 }
 
+// Bind the scratch layout and reduction path together at preparation.
+bool use_compact_table(const Op::Args &a) {
+#ifdef INFINIOPS_CAMBRICON_COMPACT_EMBEDDING
+  if (a.grad_output.dtype() != DataType::kBFloat16 ||
+      a.indices.numel() > cambricon::embedding_max_tokens ||
+      a.grad_weight.size(0) < 65536 || a.grad_weight.size(1) != cambricon::embedding_width)
+    return false;
+  // CNNL's grouping of duplicate indices is version and device dependent.
+  int major = 0, minor = 0, patch = 0;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  const int ordinal = static_cast<int>(a.grad_weight.device().index());
+  cnrtDeviceProp_t prop{};
+  int isa = 0, clusters = 0, cores = 0, limit = 0;
+  return major == 2 && minor == 2 && patch == 14 &&
+         cnrtGetDeviceProperties(&prop, ordinal) == cnrtSuccess &&
+         std::strcmp(prop.name, "MLU590-M9D") == 0 &&
+         cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, ordinal) == cnrtSuccess && isa == 592 &&
+         cnrtDeviceGetAttribute(&clusters, cnrtAttrClusterCount, ordinal) == cnrtSuccess && clusters == 8 &&
+         cnrtDeviceGetAttribute(&cores, cnrtAttrMcorePerCluster, ordinal) == cnrtSuccess && cores == 4 &&
+         cnrtDeviceGetAttribute(&limit, cnrtAttrMaxClusterPerUnionLimitTask, ordinal) == cnrtSuccess && limit == 8;
+#else
+  (void)a;
+  return false;
+#endif
+}
+
 class Plan final : public sdk::Implementation<Op> {
   vendor::Handle handle_;
   vendor::Descriptor indices_, gradient_, output_, narrow_in_, narrow_out_, compact_zero_;
@@ -51,9 +78,7 @@ class Plan final : public sdk::Implementation<Op> {
     const int64_t n = a.indices.numel(), one = 1;
     // At most 1/64 of the table can be hit. Reserve two packed index
     // vectors and an FP32 result with one slot per token instead of per row.
-    const bool compact = a.grad_output.dtype() == DataType::kBFloat16 &&
-        n <= cambricon::embedding_max_tokens && a.grad_weight.size(0) >= 65536 &&
-        a.grad_weight.size(1) == cambricon::embedding_width;
+    const bool compact = use_compact_table(a);
     output_ = matrix(compact ? a.grad_output : a.grad_weight, DataType::kFloat32);
     if (compact)
       compact_zero_ = vendor::create_descriptor<true>(DataType::kBFloat16, 1, &one, &one);
@@ -92,12 +117,14 @@ class Plan final : public sdk::Implementation<Op> {
     auto *dst = const_cast<void *>(a.grad_weight.data());
     auto *rows = indices;
     const int padding = int(attrs.padding_idx);
+#ifdef INFINIOPS_CAMBRICON_COMPACT_EMBEDDING
     const int count = int(a.indices.numel());
     if (compact_zero_) {
       rows += packed_;
       cambricon::compact_embedding_indices(stream, indices, rows, count);
       vendor::check<true>(cnrtGetLastError() == cnrtSuccess, "compact embedding indices");
     }
+#endif
     auto *result = dst;
     if (narrow_in_) {
       auto *wide = rows + packed_;
@@ -110,13 +137,17 @@ class Plan final : public sdk::Implementation<Op> {
     vendor::check<true>(cnnlEmbeddingBackward(h, compact_zero_ ? -1 : padding, false, indices_.get(),
         rows, gradient_.get(), grad, workspace_ ? base + offset() : nullptr, workspace_,
         output_.get(), result) == CNNL_STATUS_SUCCESS, "CNNL embedding backward");
+#ifdef INFINIOPS_CAMBRICON_COMPACT_EMBEDDING
     if (compact_zero_) {
       // The checked device status is zero and remains disjoint from all CNNL scratch.
       vendor::check<true>(cnnlFill_v4(h, compact_zero_.get(), base, narrow_out_.get(), dst)
           == CNNL_STATUS_SUCCESS, "zero embedding gradient");
       cambricon::scatter_embedding_rows(stream, indices, rows, result, dst, count, padding);
       vendor::check<true>(cnrtGetLastError() == cnrtSuccess, "scatter embedding rows");
-    } else if (narrow_out_)
+      return;
+    }
+#endif
+    if (narrow_out_)
       vendor::check<true>(cnnlCastDataType(h, output_.get(), result, CNNL_CAST_FLOAT_TO_BFLOAT16,
           narrow_out_.get(), dst) == CNNL_STATUS_SUCCESS, "store embedding gradient");
   }
