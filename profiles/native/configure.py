@@ -4,8 +4,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 from string import Template
 import subprocess
+import sys
 
 
 HERE = Path(__file__).resolve().parent
@@ -82,6 +84,19 @@ def nvidia_flash_members(training, fused_norm):
     return sorted(members - replaced)
 
 
+def nvidia_flash_archives(args):
+    """Keep implicit training selection offline. Explicit builds may use FetchContent."""
+    inputs = args.inputs.resolve()
+    missing = [name for name in ("flash.tgz", "cutlass.tgz") if not (inputs / name).is_file()]
+    if not (args.with_flash_attention or args.with_flash_backward):
+        if not shutil.which("patch"):
+            missing.append("patch executable")
+        if missing:
+            print(f"NVIDIA full-native: FlashAttention training unavailable (missing {', '.join(missing)}); "
+                  "using native attention", file=sys.stderr)
+    return None if missing else inputs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=["nvidia", "metax", "ascend", "hygon", "cambricon"])
@@ -105,6 +120,8 @@ def main():
                         help="Build the NVIDIA FlashAttention inference and fused Add/RMSNorm packages")
     parser.add_argument("--with-flash-backward", action="store_true",
                         help="Also build NVIDIA packed variable-length backward kernels")
+    parser.add_argument("--without-flash-attention", action="store_true",
+                        help="Keep native attention even when the NVIDIA full profile has local FlashAttention inputs")
     parser.add_argument("--flash-dtypes", nargs="+", choices=["bf16", "fp16"],
                         help="Limit NVIDIA FlashAttention specializations (default both)")
     parser.add_argument("--flash-head-bins", nargs="+", choices=["32", "64", "96", "128", "192", "256"],
@@ -114,12 +131,21 @@ def main():
         parser.error("--with-portable requires legacy adapters to be disabled")
     if args.with_train_compat and args.target != "nvidia":
         parser.error("--with-train-compat requires NVIDIA")
+    if args.without_flash_attention and (args.with_flash_attention or args.with_flash_backward):
+        parser.error("--without-flash-attention conflicts with explicit FlashAttention packages")
+    if (args.flash_dtypes or args.flash_head_bins) and not (args.with_flash_attention or args.with_flash_backward):
+        parser.error("FlashAttention specializations require --with-flash-attention or --with-flash-backward")
+    flash_archives = None
+    if args.target == "nvidia" and not args.without_flash_attention and (
+            args.full_native or args.with_flash_attention or args.with_flash_backward):
+        flash_archives = nvidia_flash_archives(args)
+        if flash_archives and not args.with_flash_attention:
+            args.with_flash_backward = True
+            print(f"NVIDIA: enabling FlashAttention forward and backward from {flash_archives}")
     if args.with_flash_backward:
         args.with_flash_attention = True
     if args.with_flash_attention and args.target != "nvidia":
         parser.error("--with-flash-attention selects NVIDIA provider packages")
-    if (args.flash_dtypes or args.flash_head_bins) and not args.with_flash_attention:
-        parser.error("FlashAttention specializations require --with-flash-attention or --with-flash-backward")
     if args.supplement and args.with_flash_attention:
         parser.error("FlashAttention requires the primary or full native profile")
     rt = args.rt.resolve(strict=True)
@@ -138,6 +164,7 @@ def main():
                 options[f"INFINIOPS_ASCEND_{name}_CANN"] = env["ASCEND_TOOLKIT_LINK"]
                 options[f"INFINIOPS_ASCEND_{name}_PINNED_OPS"] = str(args.inputs.resolve() / "fixed-1ca4777")
     if args.with_flash_attention:
+        options["INFINIOPS_NVIDIA_FLASH_ARCHIVE_DIR"] = flash_archives or ""
         options["FETCHCONTENT_FULLY_DISCONNECTED"] = "OFF"
         options["INFINIOPS_NVIDIA_FLASH_TRAINING"] = "ON" if args.with_flash_backward else "OFF"
         options["INFINIOPS_NVIDIA_FLASH_TRAINING_USE_SELECTION"] = "ON" if (

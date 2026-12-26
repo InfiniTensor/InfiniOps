@@ -1,4 +1,5 @@
 #include "nvidia/flashattention/attention/flash_limits.h"
+#include "nvidia/flashattention/attention/flash_head_dim.h"
 
 #include <stdexcept>
 
@@ -16,6 +17,9 @@ static_assert(supported_kv_bound(kMaxLength, kMaxLength, true));
 static_assert(!supported_kv_bound(kMaxLength + 1, kMaxLength + 1, true));
 
 int main() {
+  if (head_dim_bin(64) != 64 || head_dim_bin(72) != 96 || head_dim_bin(96) != 96 ||
+      head_dim_bin(73) != 0)
+    throw std::runtime_error("FlashAttention head width qualification changed");
   if (!supported_kv_options({-1, -1}, 0, 0) || !supported_kv_options({0, 0}, 0, 128) ||
       !supported_window({kMaxLength, 0}) || supported_window({kMaxLength + 1, 0}) ||
       supported_window({}) || supported_window({1}) || supported_window({1, 0, 0}) ||

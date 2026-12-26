@@ -20,8 +20,9 @@ Use `configure.py <target> --full-native` with the same installed RT, RT revisio
 and input paths as the primary build. This takes the union of the target's
 primary and supplemental packages, preserving the primary order. Cambricon
 already uses one manifest. Use a separate build directory when switching
-profiles. Diagnostics, adapters and optional FlashAttention packages are
-excluded. Run the installed SDK's validation consumer with
+profiles. Diagnostics and adapters are excluded. The NVIDIA full profile
+selects paired FlashAttention kernels when local sources are available as
+described below. Run the installed SDK's validation consumer with
 `--native-only --check-contracts`, then run `--native-only --dtype-coverage
 --keep-going --profile-native` on an idle device. Check explicit implementation
 hits as well as the default entry. Check unqualified signatures against the
@@ -53,10 +54,28 @@ cmake --build bops --parallel 4
 cmake --install bops
 ```
 
+### NVIDIA attention
+
+For SM80 training, put the pinned FlashAttention and CUTLASS source archives
+in the `--inputs` directory (default `inputs/`) as `flash.tgz` and
+`cutlass.tgz`. With both archives and `patch` on PATH, `nvidia --full-native`
+automatically builds the paired forward and backward kernels for all supported
+widths and dtypes. This local path checks the same two archive hashes as
+[FlashAttentionSource.cmake](../../providers/nvidia/flashattention/cmake/FlashAttentionSource.cmake).
+Use a clean workspace without unpacked source overrides. A checksum failure
+stops the build. If a local input or `patch` is missing, automatic selection
+reports the missing prerequisite and keeps native attention without fetching
+sources. Use `--without-flash-attention` to reproduce that baseline.
+
+Require `--with-flash-backward` in training releases that must include the
+pair. Without local archives this explicit flag allows the existing source
+overrides or pinned downloads. Verify the installed `providers.sha256`
+contains both `varlen_96_bf16_false.cu` and `backward_96_bf16_false.cu`
+before testing BF16 width 72. Rebuild the extension against this installation.
+The device, layout, dtype and gradient bindings still need to qualify at runtime.
+
 For NVIDIA inference, pass `--with-flash-attention` to the configure command
 in a clean workspace. This adds FlashAttention inference and fused Add/RMSNorm.
-CMake uses the source revisions and checksums in
-[FlashAttentionSource.cmake](../../providers/nvidia/flashattention/cmake/FlashAttentionSource.cmake).
 Build the framework extension against the resulting installation. The default
 primary profile omits these packages. Use `--with-flash-backward` to include
 the same packages and their packed variable-length backward kernels.
@@ -65,7 +84,7 @@ Combining either flag with `--full-native` keeps the full profile's existing
 normalization implementation. The recipe lists individual native sources,
 replacing only the covered attention primaries and retaining other members,
 including the paged KV domain. Reconfigure after adding new implementation
-files. Without either flag the original automatic discovery remains in use.
+files. Builds without FlashAttention retain automatic source discovery.
 
 To build a smaller training package, for example, add
 `--full-native --with-flash-backward --flash-dtypes bf16 --flash-head-bins 96 128`.
@@ -108,9 +127,8 @@ Extract only the target archive into inputs. No checkout of a previous
 runtime or operator SDK is required. Drivers, toolkit libraries and their
 redistribution terms are independent of this repository.
 
-Configuration is intentionally scoped. In particular the SM80 recipe does
-not request the optional FlashAttention training package. A capability
-reported by a different build cannot be assumed available here.
+Configuration is scoped to each installation. A capability reported by a
+different build cannot be assumed available here.
 
 ## Development and compatibility options
 
