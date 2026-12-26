@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.18)
+project(HygonQkvChecks LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern ProviderSDK)
+if(InfiniOps_ENABLE_LEGACY OR InfiniRT_WITH_LEGACY)
+  message(FATAL_ERROR "Use modern-only InfiniOps and InfiniRT SDKs")
+endif()
+add_executable(qkv_pair pair.cc)
+target_link_libraries(qkv_pair PRIVATE InfiniOps::infiniops)
