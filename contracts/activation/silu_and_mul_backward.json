@@ -4,7 +4,7 @@
   "overload": "PackedTensor.out",
   "signature": ["grad_output", "input", {"write": "grad_input"}],
   "rule": {
-    "header": "infiniops_swiglu/silu_and_mul_backward_v1.h",
+    "header": "infini/ops/rules/silu_and_mul_backward_v1.h",
     "symbol": "infini::ops::rules::silu_and_mul_backward",
     "version": 1
   },

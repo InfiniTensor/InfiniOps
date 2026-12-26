@@ -63,13 +63,15 @@ struct FlashInferSilu final : sdk::Implementation<Op> {
 };
 
 struct nvidia_flashinfer_silu_and_mul {
-  static void publish(sdk::Registry &registry) {
-    registry.add_variant<Op>({"nvidia.flashinfer.silu_and_mul", Op::hash, FlashInferSilu::supports,
-        [](const Context &, const Op::Args &a, const Op::Attrs &) {
-          return std::make_unique<FlashInferSilu>(a);
-        }, device});
-  }
+  static void publish(sdk::Registry &registry);
 };
+
+void nvidia_flashinfer_silu_and_mul::publish(sdk::Registry &registry) {
+  registry.add_variant<Op>({"nvidia.flashinfer.silu_and_mul", Op::hash, FlashInferSilu::supports,
+      [](const Context &, const Op::Args &a, const Op::Attrs &) {
+        return std::make_unique<FlashInferSilu>(a);
+      }, device});
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, nvidia_flashinfer_silu_and_mul)

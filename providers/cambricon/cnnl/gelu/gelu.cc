@@ -102,24 +102,26 @@ public:
 };
 
 struct cambricon_cnnl_gelu {
-  static void publish(sdk::Registry &registry) {
-    registry.add_variant<Gelu>({id, Gelu::hash, supports,
-        [](const Context &, const Gelu::Args &a, const Gelu::Attrs &attrs) {
-          return std::make_unique<Forward>(a, attrs);
-        }, device});
-#ifdef INFINIOPS_CAMBRICON_CNNL_GELU_AUTO
-    registry.install_selector<Gelu>(device,
-        [](const sdk::Registry &reg, const Context &ctx, const Gelu::Args &a,
-           const Gelu::Attrs &attrs, sdk::Use, std::optional<bool> capture)
-            -> std::optional<sdk::Plan<Gelu>> {
-          if (capture.value_or(false) || a.input.dtype() != DataType::kBFloat16 ||
-              a.input.numel() < 4096 || !supports(ctx, a, attrs))
-            return std::nullopt;
-          return reg.prepare_fixed<Gelu>(ctx, a, attrs, Policy{id});
-        });
-#endif
-  }
+  static void publish(sdk::Registry &registry);
 };
+
+void cambricon_cnnl_gelu::publish(sdk::Registry &registry) {
+  registry.add_variant<Gelu>({id, Gelu::hash, supports,
+      [](const Context &, const Gelu::Args &a, const Gelu::Attrs &attrs) {
+        return std::make_unique<Forward>(a, attrs);
+      }, device});
+#ifdef INFINIOPS_CAMBRICON_CNNL_GELU_AUTO
+  registry.install_selector<Gelu>(device,
+      [](const sdk::Registry &reg, const Context &ctx, const Gelu::Args &a,
+         const Gelu::Attrs &attrs, sdk::Use, std::optional<bool> capture)
+          -> std::optional<sdk::Plan<Gelu>> {
+        if (capture.value_or(false) || a.input.dtype() != DataType::kBFloat16 ||
+            a.input.numel() < 4096 || !supports(ctx, a, attrs))
+          return std::nullopt;
+        return reg.prepare_fixed<Gelu>(ctx, a, attrs, Policy{id});
+      });
+#endif
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, cambricon_cnnl_gelu)

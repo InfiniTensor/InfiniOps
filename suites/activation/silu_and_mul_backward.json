@@ -19,6 +19,16 @@
                      "expected": [2.015625, 0.1484375, 0.82421875, -0.28515625], "atol": 0}
     }
   ],
+  "session_cases": [
+    {
+      "name": "zero_gate_fp64",
+      "attributes": {},
+      "grad_output": {"shape": [1, 2], "dtype": "float64", "values": [2, -1]},
+      "input": {"shape": [1, 4], "dtype": "float64", "values": [0, 0, 3, 2]},
+      "grad_input": {"shape": [1, 4], "dtype": "float64", "values": [-9, -9, -9, -9],
+                     "expected": [3, -1, 0, 0], "atol": 0}
+    }
+  ],
   "shared_cases": [
     {
       "name": "reject_wrong_upstream_width",

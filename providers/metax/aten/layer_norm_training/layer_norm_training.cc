@@ -77,12 +77,14 @@ struct Native final : sdk::Implementation<Op> {
 };
 
 struct metax_aten_layer_norm_training {
-  static void publish(sdk::Registry &r) {
-    r.add_variant<Op>({"metax.aten.layer_norm_training", Op::hash, Native::supports,
-                        [](const Context &, const Op::Args &, const Op::Attrs &) {
-                          return std::make_unique<Native>();
-                        }, Device::Type::kMetax});
-  }
+  static void publish(sdk::Registry &r);
 };
+
+void metax_aten_layer_norm_training::publish(sdk::Registry &r) {
+  r.add_variant<Op>({"metax.aten.layer_norm_training", Op::hash, Native::supports,
+                      [](const Context &, const Op::Args &, const Op::Attrs &) {
+                        return std::make_unique<Native>();
+                      }, Device::Type::kMetax});
+}
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, metax_aten_layer_norm_training)

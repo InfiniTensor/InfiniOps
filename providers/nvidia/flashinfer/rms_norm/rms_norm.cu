@@ -151,14 +151,16 @@ public:
 };
 
 struct nvidia_flashinfer_rms_norm {
-  static void publish(sdk::Registry &registry) {
-    registry.add_variant<Op>({
-        "nvidia.flashinfer.rms_norm", Op::hash, supports,
-        [](const Context &, const Op::Args &a, const Op::Attrs &) {
-          return std::make_unique<FlashRms>(a);
-        }, device});
-  }
+  static void publish(sdk::Registry &registry);
 };
+
+void nvidia_flashinfer_rms_norm::publish(sdk::Registry &registry) {
+  registry.add_variant<Op>({
+      "nvidia.flashinfer.rms_norm", Op::hash, supports,
+      [](const Context &, const Op::Args &a, const Op::Attrs &) {
+        return std::make_unique<FlashRms>(a);
+      }, device});
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, nvidia_flashinfer_rms_norm)

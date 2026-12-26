@@ -180,11 +180,11 @@ struct ascend_aclnn_swiglu final {
 
 void ascend_aclnn_swiglu::publish(sdk::Registry &registry) {
   constexpr auto id = "ascend.aclnn.swiglu";
-  registry.add_variant(provider<Forward>(id));
+  registry.add_variant<Forward>(provider<Forward>(id));
 #ifdef INFINIOPS_SWIGLU_FORWARD_DEFAULT
   registry.set_default<Forward>(device, id);
 #endif
-  registry.add(provider<Backward>("ascend.aclnn.swiglu_grad"));
+  registry.add<Backward>(provider<Backward>("ascend.aclnn.swiglu_grad"));
 }
 } // namespace
 

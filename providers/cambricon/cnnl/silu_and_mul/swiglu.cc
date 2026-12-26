@@ -101,14 +101,16 @@ public:
 };
 
 struct CambriconCnnlPackedSilu {
-  static void publish(sdk::Registry &registry) {
-    // Leave any product default in place. A standalone Registry can infer
-    // this implementation when it is the only provider on Cambricon.
-    registry.add<Op>({"cambricon.cnnl.silu_and_mul", Op::hash, supports,
-                      [](const Context &, const Op::Args &a, const Op::Attrs &) {
-                        return std::make_unique<Packed>(a);
-                      }, device});
-  }
+  static void publish(sdk::Registry &registry);
 };
+
+void CambriconCnnlPackedSilu::publish(sdk::Registry &registry) {
+  // Leave any product default in place. A standalone Registry can infer
+  // this implementation when it is the only provider on Cambricon.
+  registry.add<Op>({"cambricon.cnnl.silu_and_mul", Op::hash, supports,
+                    [](const Context &, const Op::Args &a, const Op::Attrs &) {
+                      return std::make_unique<Packed>(a);
+                    }, device});
+}
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, CambriconCnnlPackedSilu)

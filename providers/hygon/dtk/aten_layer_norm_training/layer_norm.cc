@@ -52,14 +52,16 @@ struct Forward final : sdk::Implementation<Op> {
 };
 
 struct hygon_dtk_aten_layer_norm_training final {
-  static void publish(sdk::Registry &registry) {
-    registry.add_variant<Op>({
-        std::string("hygon.aten.layer_norm_training:") + Op::hash, Op::hash, qualify,
-        [](const Context &, const Op::Args &, const Op::Attrs &) {
-          return std::make_unique<Forward>();
-        }, Device::Type::kHygon});
-  }
+  static void publish(sdk::Registry &registry);
 };
+
+void hygon_dtk_aten_layer_norm_training::publish(sdk::Registry &registry) {
+  registry.add_variant<Op>({
+      std::string("hygon.aten.layer_norm_training:") + Op::hash, Op::hash, qualify,
+      [](const Context &, const Op::Args &, const Op::Attrs &) {
+        return std::make_unique<Forward>();
+      }, Device::Type::kHygon});
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_aten_layer_norm_training)

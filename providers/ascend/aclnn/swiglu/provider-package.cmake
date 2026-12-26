@@ -42,7 +42,6 @@ endforeach()
 
 infiniops_add_provider_package(NAME ascend_aclnn_swiglu ROOT "${CMAKE_CURRENT_LIST_DIR}"
   LANGUAGES CXX SOURCES swiglu.cc
-  PUBLIC_HEADERS infiniops_swiglu/silu_and_mul_backward_v1.h
   PRIVATE_HEADERS ../common/status.h ../common/first_query_guard.h
     ../../common/stream_context.h ../../common/stream_binding.h
   REQUIRES_CONTRACTS activation/silu_and_mul activation/silu_and_mul_backward

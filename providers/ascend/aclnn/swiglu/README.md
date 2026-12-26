@@ -14,7 +14,7 @@ overrides. Requalify the headers, runtime, OPP and workspace before changing pin
 * `ascend.aclnn.swiglu` is a variant of `activation/silu_and_mul`. Select
   it by ID alongside a pre-existing default. For a standalone replacement
   select only this package and enable the forward default switch below.
-* `ascend.aclnn.swiglu_grad` supplies the package-local
+* `ascend.aclnn.swiglu_grad` implements the public
   `activation/silu_and_mul_backward` contract. It maps (dy, packed input)
   to one packed gradient, with the gate gradient first. It cannot implement
   `gated_activation_backward`, which has separate tensors and requires BF16
