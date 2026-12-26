@@ -51,7 +51,15 @@ void exercise(const Context &first, const Context &second, std::size_t l, std::s
   for (std::size_t i = 0; i <= n; ++i)
     x.host[8 + i] = special ? Bits(i) : encode((int(i * 919 % 8191) - 4095) / 997.f);
   for (std::size_t i = 0; i <= c; ++i)
-    bias.host[8 + i] = special ? 0 : encode((int(i * 71 % 293) - 146) / 131.f);
+    bias.host[8 + i] = special ? 0x8000 : encode((int(i * 71 % 293) - 146) / 131.f);
+  if (special) {
+    // An all-negative-zero bias keeps signed zeros. Also cover pairs
+    // of non-finite operands in the second sweep of all BF16 codes.
+    if (c == 32) {
+      constexpr Bits values[] = {0x7f80, 0xff80, 0x7fc1, 0x7f81, 0xffc2, 1, 0x8001, 0x7f7f};
+      for (std::size_t i = 0; i <= c; ++i) bias.host[8 + i] = values[i % 8];
+    }
+  }
   x.reset();
   bias.reset();
   auto matrix = [&](Storage &s, int off) { return Tensor(s.at(off), {l, c}, dtype, first.device); };
@@ -68,6 +76,7 @@ void exercise(const Context &first, const Context &second, std::size_t l, std::s
   require(!registry.can_prepare<F>(first, a, {act}), "variant unexpectedly default");
   require(!registry.can_prepare<F>(first, a, {2}, policy), "QuickGELU accepted");
   require(!registry.can_prepare<F>(first, a, {3}, policy), "invalid mode accepted");
+  require(!fused.run_if_supported(first, a, {1 - act}), "changed approximation accepted");
   if (l > 1 && c > 1) {
     auto transpose = Tensor(x.at(8), {l, c}, dtype, first.device, {1, std::ptrdiff_t(l)});
     require(!registry.can_prepare<F>(first, {transpose, a.bias, a.y, a.pre}, {act}, policy),
@@ -86,7 +95,11 @@ void exercise(const Context &first, const Context &second, std::size_t l, std::s
     };
     rejected({f.x, f.bias, f.x, f.pre});
     if (n > 1) rejected({f.x, f.bias, matrix(x, off + 1), f.pre});
-    if (save) rejected({f.x, f.bias, f.y, f.y});
+    rejected({f.x, Tensor(y.at(off), {c}, dtype, first.device), f.y, f.pre});
+    if (save) {
+      rejected({f.x, f.bias, f.y, f.y});
+      rejected({f.x, f.bias, f.y, f.x});
+    }
     for (auto s : {&ref, &sum, &pre, &y}) s->reset();
     A::Args aa{f.x, f.bias, matrix(sum, off)};
     G::Args ga{aa.out, matrix(ref, off)};
@@ -100,8 +113,8 @@ void exercise(const Context &first, const Context &second, std::size_t l, std::s
     submit(false);
     submit(true);
     checked(cudaStreamSynchronize(stream));
-    if (bench && off == 9) bench = false;
     if (bench) {
+      bench = false;
       auto time = [&](bool candidate) {
         using Clock = std::chrono::steady_clock;
         auto start = Clock::now();
@@ -155,6 +168,8 @@ int main(int argc, char **argv) {
       for (bool save : {false, true}) {
         exercise(first, second, 4096, 4304, act, save, false, argc == 3);
         exercise(first, second, 16, 4096, act, save, true, false);
+        exercise(first, second, 2048, 32, act, save, true, false);
+        exercise(first, second, 1, 1, act, save, false, false);
         exercise(first, second, 3, 4303, act, save, false, argc == 3);
         exercise(first, second, 256, 4096, act, save, false, argc == 3);
       }
