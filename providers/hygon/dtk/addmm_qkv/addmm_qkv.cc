@@ -96,14 +96,16 @@ struct Projection final : sdk::Implementation<Contract> {
 };
 
 struct hygon_dtk_addmm_qkv {
-  static void publish(sdk::Registry &registry) {
-    registry.add_domain<Contract>({
-        "hygon.dtk.addmm.qkv.bf16", Contract::hash, Projection::supports,
-        [](const Context &, const Contract::Args &, const Contract::Attrs &) {
-          return std::make_unique<Projection>();
-        }, device});
-  }
+  static void publish(sdk::Registry &registry);
 };
+
+void hygon_dtk_addmm_qkv::publish(sdk::Registry &registry) {
+  registry.add_domain<Contract>({
+      "hygon.dtk.addmm.qkv.bf16", Contract::hash, Projection::supports,
+      [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+        return std::make_unique<Projection>();
+      }, device});
+}
 } // namespace
 
 INFINIOPS_IMPLEMENTATION(GROUP, hygon_dtk_addmm_qkv)
