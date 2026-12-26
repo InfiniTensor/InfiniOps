@@ -36,6 +36,7 @@ void check_case(Context &ctx, unsigned width, int mask, unsigned rows = 128) {
   // At 1152 columns a residual of nine gives an exactly representable
   // 2 * 9 / 1152 = 1/64. A strided reduction would retain only eight.
   const float residual = mask == 1 && width == 1152 ? 9.f : 1.f;
+  const unsigned residual_index = mask == 1 ? 128 : (rows == 128 ? 32 : rows - 1);
   const unsigned size = rows * width;
   Values x(size), dy(size);
   // With eps=0 every row has mean=0 and rstd=1. In row/column order
@@ -46,7 +47,7 @@ void check_case(Context &ctx, unsigned width, int mask, unsigned rows = 128) {
       const unsigned k = mask == 1 ? j : i;
       if (k == 0) dy[i * width + j] = 0x1p26f;
       if (k == 1) dy[i * width + j] = -0x1p26f;
-      if (k == (mask == 1 ? 128u : 32u)) dy[i * width + j] = residual;
+      if (k == residual_index) dy[i * width + j] = residual;
     }
   }
   Buffer input(pack(x)), grad(pack(dy)), mean(Values(rows, 0.f)), inv(Values(rows, 1.f));
@@ -81,6 +82,12 @@ void check_case(Context &ctx, unsigned width, int mask, unsigned rows = 128) {
         require(get(input_grad, index) == expected, "grad_input lost residual");
       }
   }
+  if (mask == 7) {
+    // A constant upstream gradient per row cancels exactly, including
+    // the lone nonzero row at the end of the last parameter tile.
+    for (unsigned i = 0; i < size; ++i)
+      require(get(input_grad, i) == 0.f, "constant grad_input");
+  }
   std::cout << "PASS BF16 width=" << width << " rows=" << rows << " mask=" << mask << std::endl;
 }
 } // namespace
@@ -98,4 +105,6 @@ int main() {
   check_case(ctx, 1024, 1);
   check_case(ctx, 1024, 1, 1025);
   check_case(ctx, 1152, 1, 1025);
+  for (int width : {1024, 1152})
+    for (int mask : {2, 4, 6, 7}) check_case(ctx, width, mask, 1025);
 }

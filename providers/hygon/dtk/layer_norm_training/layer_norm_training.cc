@@ -182,7 +182,86 @@ __global__ void vision_dx(const T *dy, const T *x, const T *weight, const float 
   }
 }
 
+// Stage a small consecutive slice of the two reduction inputs at a time.
+// Separate lanes consume each chain in column order, including across
+// slices. Both g and normalized stay live for the final transform.
+template <int Width>
+__global__ void ordered_dx(const BF *dy, const BF *x, const BF *weight, const float *mean,
+                           const float *rstd, BF *dx, int width) {
+  constexpr int lanes = 64, items = Width / lanes, slice = 128;
+  static_assert(Width % slice == 0);
+  const int row = blockIdx.x, lane = threadIdx.x;
+  const float avg = mean[row], inv = rstd[row];
+  float grad[items], normalized[items];
+  __shared__ float terms[2][slice], totals[2];
+#pragma unroll
+  for (int i = 0; i < items; ++i) {
+    const int col = lane + i * lanes, index = row * Width + col;
+    float g = static_cast<float>(dy[index]);
+    if (weight) g *= static_cast<float>(weight[col]);
+    grad[i] = g;
+    normalized[i] = (static_cast<float>(x[index]) - avg) * inv;
+  }
+  float total = 0;
+#pragma unroll
+  for (int start = 0; start < items; start += slice / lanes) {
+#pragma unroll
+    for (int i = 0; i < slice / lanes; ++i) {
+      terms[0][lane + i * lanes] = grad[start + i];
+      terms[1][lane + i * lanes] = grad[start + i] * normalized[start + i];
+    }
+    __syncthreads();
+    if (lane < 2) {
+#pragma unroll 64
+      for (int col = 0; col < slice; ++col) total += terms[lane][col];
+      if (start + slice / lanes == items) totals[lane] = total;
+    }
+    __syncthreads();
+  }
+#pragma unroll
+  for (int i = 0; i < items; ++i) {
+    const float value = inv * (grad[i] - (totals[0] + normalized[i] * totals[1]) / width);
+    dx[row * Width + lane + i * lanes] = round_bf16(value);
+  }
+}
+
 constexpr int columns = 8, tile_rows = 128, tile_threads = 256;
+// Assign one lane per requested parameter and column. A constant trip
+// count on full tiles lets DTK unroll the ordered FP32 additions. Only
+// the last partial tile needs a bound on each chain.
+template <int Width>
+__global__ void ordered_params(const BF *dy, const BF *x, const float *mean, const float *rstd,
+                               BF *dw, BF *db, int rows) {
+  __shared__ float terms[2][tile_rows][columns];
+  const int tid = threadIdx.x, lane = tid % columns, group = tid / columns;
+  const int col = blockIdx.x * columns + lane;
+  const bool active = group == 0 ? dw != nullptr : group == 1 && db != nullptr;
+  float total = 0;
+  for (int start = 0; start < rows; start += tile_rows) {
+    const int valid = rows - start < tile_rows ? rows - start : tile_rows;
+#pragma unroll
+    for (int i = group; i < tile_rows; i += tile_threads / columns) {
+      if (i < valid) {
+        const int row = start + i, index = row * Width + col;
+        const float g = static_cast<float>(dy[index]);
+        if (dw) terms[0][i][lane] = g * (static_cast<float>(x[index]) - mean[row]) * rstd[row];
+        if (db) terms[1][i][lane] = g;
+      }
+    }
+    __syncthreads();
+    if (active) {
+      if (valid == tile_rows) {
+#pragma unroll 64
+        for (int i = 0; i < tile_rows; ++i) total += terms[group][i][lane];
+      } else {
+        for (int i = 0; i < valid; ++i) total += terms[group][i][lane];
+      }
+    }
+    __syncthreads();
+  }
+  if (active) (group == 0 ? dw : db)[col] = round_bf16(total);
+}
+
 // Keep one accumulator per column across tiles. Staging each complete
 // product also preserves the DTK baseline rounding before the addition.
 template <class T>
@@ -256,6 +335,23 @@ public:
           ln::write<T>(a.out), ln::write<float>(a.mean), ln::write<float>(a.rstd), static_cast<float>(attrs.eps), a.input.size(-1));
       Backend::check_launch();
     } else {
+      if constexpr (std::is_same_v<T, BF>) {
+        if (rows >= 1024) {
+          if (a.grad_input) {
+            ordered_dx<Width><<<rows, 64, 0, stream>>>(
+                ln::read<T>(a.grad_out), ln::read<T>(a.input), ln::optional_read<T>(a.weight),
+                ln::read<float>(a.mean), ln::read<float>(a.rstd), ln::write<T>(*a.grad_input), a.input.size(-1));
+            Backend::check_launch();
+          }
+          if (a.grad_weight || a.grad_bias) {
+            ordered_params<Width><<<Width / columns, tile_threads, 0, stream>>>(
+                ln::read<T>(a.grad_out), ln::read<T>(a.input), ln::read<float>(a.mean), ln::read<float>(a.rstd),
+                ln::optional_write<T>(a.grad_weight), ln::optional_write<T>(a.grad_bias), rows);
+            Backend::check_launch();
+          }
+          return;
+        }
+      }
       if (a.grad_input) {
         // DTK contracts FP32 operations differently in the tiled dx kernel.
         // Preserve the original instruction sequence for that dtype.
