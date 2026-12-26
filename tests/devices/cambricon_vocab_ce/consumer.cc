@@ -221,6 +221,44 @@ void check_peaks() {
   check(cnrtQueueSync(queue.value));
   a.verify();
 }
+
+void check_bindings() {
+  Queue queue;
+  Context ctx(mlu);
+  ctx.stream = queue.value;
+  const auto &reg = sdk::global_registry();
+  Batch one(1, 2, 1), empty(0, 2, 1), other(1, 3, 1);
+  one.data[1] = one.data[2] = 3.f;
+  one.grad[1] = 2.f;
+  one.put();
+  auto f = reg.prepare<F>(ctx, one.f(), {}, forward);
+  auto b = reg.prepare<B>(ctx, one.b(), {}, backward);
+  require(!f.run_if_supported(ctx, other.f(), {}) && !b.run_if_supported(ctx, other.b(), {}),
+          "prepared plan accepted new shape");
+  for (auto type : {DataType::kBFloat16, DataType::kFloat16}) {
+    Tensor half_x(one.x.data, {1, 2}, type, mlu), half_dx(one.dx.data, {1, 2}, type, mlu);
+    require(!reg.can_prepare<F>(ctx, {half_x, one.targets(), one.vec(one.loss), one.vec(one.peak),
+                                      one.vec(one.inv)}, {}, forward) &&
+            !reg.can_prepare<B>(ctx, {half_x, one.targets(), one.vec(one.peak), one.vec(one.inv),
+                                      one.vec(one.dy), half_dx}, {}, backward),
+            "vector plan took reduced precision");
+  }
+  // Saved statistics must work in both directions across provider choices.
+  f.run(ctx, one.f());
+  reg.prepare<B>(ctx, one.b(), {}).run(ctx, one.b());
+  check(cnrtQueueSync(queue.value));
+  one.verify();
+  one.put();
+  reg.prepare<F>(ctx, one.f(), {}).run(ctx, one.f());
+  b.run(ctx, one.b());
+  check(cnrtQueueSync(queue.value));
+  one.verify();
+  empty.put();
+  reg.prepare<F>(ctx, empty.f(), {}, forward).run(ctx, empty.f());
+  reg.prepare<B>(ctx, empty.b(), {}, backward).run(ctx, empty.b());
+  check(cnrtQueueSync(queue.value));
+  empty.verify();
+}
 } // namespace
 
 int main() {
@@ -231,4 +269,5 @@ int main() {
   check_masked_mean(false);
   check_masked_mean(true);
   check_peaks();
+  check_bindings();
 }
