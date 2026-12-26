@@ -91,7 +91,7 @@ The default remains available when no decision matches.
 ## Packed BF16 columns
 
 The explicit `metax.maca.sum.packed_columns` provider accepts transposed
-BF16 matrices with 1025 rows, 1024 or 4096 columns and strides [1, 1025].
+BF16 matrices with 577 or 1025 rows, 1024 or 4096 columns and strides [1, rows].
 It stages a bit-preserving row-major copy before the ordinary mcDNN Sum
 on axis 0. The C500 stack must match runtime 3050 and mcDNN 1101, with an
 explicit owned stream. Scratch holds the copy and the dense plan's workspace.

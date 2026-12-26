@@ -456,13 +456,13 @@ class ColumnPlan final : public sdk::Implementation<Contract> {
 };
 
 // Packed source [rows, columns] with unit row stride. Restrict staging
-// to the two measured BF16 geometries. A full column tile is mandatory.
+// to the supported BF16 geometries. A full column tile is mandatory.
 Support supports_packed_columns(const Context &ctx, const Contract::Args &args,
                                 const Contract::Attrs &attrs) {
   const auto &x = args.input;
   if (!attrs.dim || attrs.dim->size() != 1 || x.ndim() != 2 || axis_index(x, attrs) != 0 ||
       x.dtype() != DataType::kBFloat16 || args.out.dtype() != x.dtype() ||
-      !args.out.IsContiguous() || x.size(0) != 1025 ||
+      !args.out.IsContiguous() || (x.size(0) != 577 && x.size(0) != 1025) ||
       (x.size(1) != 1024 && x.size(1) != 4096) ||
       x.stride(0) != 1 || x.stride(1) != x.size(0))
     return Support::No("unsupported packed BF16 column Sum");
@@ -528,7 +528,7 @@ public:
       const void *data = args.input.data();
       if (staging_) {
         // Keep the dense descriptor and mcDNN accumulation unchanged.
-        // Both qualified staging sizes are multiples of 256 bytes.
+        // All qualified staging sizes are multiples of 256 bytes.
         const unsigned rows = args.input.size(0), cols = args.input.size(1);
         const auto stream = static_cast<mcStream_t>(ctx.stream);
         metax::transpose_columns<<<dim3((rows + 31) / 32, cols / 32), dim3(32, 8), 0, stream>>>(
