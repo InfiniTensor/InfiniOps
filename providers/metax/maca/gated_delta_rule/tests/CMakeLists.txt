@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaXFoldedDelta LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern ProviderSDK)
+add_executable(metax_folded_delta main.cc)
+target_compile_features(metax_folded_delta PRIVATE cxx_std_17)
+target_link_libraries(metax_folded_delta PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+enable_testing()
+add_test(NAME metax_folded_delta COMMAND metax_folded_delta)
