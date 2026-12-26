@@ -18,7 +18,7 @@
 | N0 自建参考对拍 | `python3 docs/competition/n0_parity.py --selftest` | ✅ **438/438** |
 | N0 覆盖 | 见 `docs/competition/README.md` | dtype 误差界、边界用例、融合不变式、退化形状、residual_out 逐位断言、非对齐尾块 N∈{1024,1025} |
 | `py_compile` 三个 build.py | `python3 -m py_compile src/ninetoothed/ops/{layer_norm,gelu,fused_add_layer_norm}/build.py` | ✅ 通过 |
-| SSA 降级（前端 lowering） | 真实 ninetoothed 编译器产出 triton 源码 | ✅ 三算子全过（产物：`docs/competition/evidence/*_0.triton.py` ×3） |
+| SSA 降级（前端 lowering） | 真实 ninetoothed 编译器产出 triton 源码 | ✅ 三算子全过（产物：`docs/competition/evidence/*_0.triton.py.txt` ×3） |
 | C++ dispatcher 真实签名（K1 6 张量 / K3 7 张量） | 本地桩闭环，与 wrapper launch 调用逐参一致 | ✅（证据：`docs/competition/evidence/*_dispatcher_real_signature.h.txt` ×2） |
 
 **N0 判据**：`n0_reference.py` 为 float64 参考；per-dtype 相对误差界 fp32 1e-5 / bf16 1e-2 / fp16 1e-3；

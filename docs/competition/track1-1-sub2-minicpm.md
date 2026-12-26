@@ -37,7 +37,7 @@
 |---|---|---|
 | N0 自建参考对拍 | ✅ **438/438** | `python3 docs/competition/n0_parity.py --selftest`（含 residual_out 逐位断言、融合不变式、非对齐尾块） |
 | `py_compile` | ✅ | 三 build.py 通过 |
-| SSA 降级（前端 lowering） | ✅ | 三算子全过（`evidence/*_0.triton.py` ×3） |
+| SSA 降级（前端 lowering） | ✅ | 三算子全过（`evidence/*_0.triton.py.txt` ×3） |
 | C++ dispatcher 真实签名 | ✅ | K1 6 张量 + K3 7 张量，与 wrapper launch 调用逐参一致（`evidence/*_dispatcher_real_signature.h.txt` ×2） |
 | **GPU/NPU** | ⏳ | kernel 编译/执行、数值对拍、端到端计时 —— `NOTE(verify-on-gpu)` / 待算力 |
 
