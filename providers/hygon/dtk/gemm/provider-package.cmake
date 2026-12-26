@@ -14,6 +14,8 @@ infiniops_add_provider_package(NAME hygon_dtk_gemm ROOT "${CMAKE_CURRENT_LIST_DI
 # Preserve the host-only BLAS package for builds without the gfx936 frontend.
 get_filename_component(_gemm_frontend "${HYGON_DTK_CUDA_ROOT}/bin/nvcc" REALPATH)
 get_filename_component(_gemm_compiler "${CMAKE_CXX_COMPILER}" REALPATH)
+option(INFINIOPS_HYGON_SQUARE_BLAS
+  "Opt into measured gfx936 BF16 square vision GEMM tiles (BLAS and MMAC)" OFF)
 option(INFINIOPS_HYGON_NARROW_BLAS
   "Opt into experimental gfx936 BF16 narrow projections under relaxed precision" OFF)
 if(_gemm_compiler STREQUAL _gemm_frontend)
@@ -24,12 +26,17 @@ if(_gemm_compiler STREQUAL _gemm_frontend AND INFINIOPS_HYGON_ARCH STREQUAL "gfx
   target_link_libraries(infiniops_package_hygon_dtk_gemm PRIVATE "${_hygon_dtk_hip_runtime}")
   infiniops_hygon_dtk_device_code(infiniops_package_hygon_dtk_gemm)
   target_compile_definitions(infiniops_package_hygon_dtk_gemm PRIVATE INFINIOPS_GEMM_GFX936)
+  if(INFINIOPS_HYGON_SQUARE_BLAS)
+    include("${CMAKE_CURRENT_LIST_DIR}/square.cmake")
+  endif()
   if(INFINIOPS_HYGON_NARROW_BLAS)
     target_compile_definitions(infiniops_package_hygon_dtk_gemm PRIVATE INFINIOPS_HYGON_NARROW_BLAS=1)
     # Make opt-in builds distinguishable in providers.sha256.
     set_property(TARGET infiniops_package_hygon_dtk_gemm APPEND PROPERTY
       INFINIOPS_PRIVATE_HEADERS provider-package.cmake)
   endif()
+elseif(INFINIOPS_HYGON_SQUARE_BLAS)
+  message(FATAL_ERROR "Square BLAS requires the DTK gfx936 frontend")
 elseif(INFINIOPS_HYGON_NARROW_BLAS)
   message(FATAL_ERROR "Narrow BLAS requires the DTK gfx936 frontend")
 endif()

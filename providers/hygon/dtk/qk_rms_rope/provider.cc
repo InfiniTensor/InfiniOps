@@ -10,7 +10,7 @@ extern "C" int hipStreamGetDevice(void *, int *);
 
 namespace {
 using namespace infini::ops;
-using hygon_qkr::RmsRows;
+using hygon_qkr::Projection;
 using Forward = contracts::QkRmsRope;
 using Backward = contracts::QkRmsRopeBackward;
 constexpr auto device = Device::Type::kHygon;
@@ -19,14 +19,17 @@ using Bits = unsigned short;
 const Bits *read(const Tensor &t) { return static_cast<const Bits *>(t.data()); }
 Bits *write(const Tensor &t) { return const_cast<Bits *>(read(t)); }
 
-// Q may be a view into an interleaved projection. Index the actual row
-// pitch, never the number of stored output columns.
+// Permit disjoint rows in either order, including gaps between tokens.
+// Bound the entire addressed span before narrowing device offsets to int.
 bool rows(const Tensor &x) {
-  if (x.size(0) > INT_MAX / x.size(2) / x.size(1)) return false;
-  const auto n = x.size(0) * x.size(1);
-  return x.stride(2) == 1 && x.stride(1) >= static_cast<int64_t>(x.size(2)) &&
-         size_t(x.stride(1)) <= INT_MAX / n &&
-         size_t(x.stride(0)) == x.size(1) * size_t(x.stride(1));
+  const auto t = x.size(0), h = x.size(1), d = x.size(2);
+  if (x.stride(2) != 1 || x.stride(0) < 1 || x.stride(1) < 1 ||
+      x.stride(0) > INT_MAX || x.stride(1) > INT_MAX || t > INT_MAX / d / h)
+    return false;
+  const size_t ts = x.stride(0), hs = x.stride(1);
+  if (ts > INT_MAX / t || hs > INT_MAX / h) return false;
+  return (hs >= d && ts >= (h - 1) * hs + d) ||
+         (ts >= d && hs >= (t - 1) * ts + d);
 }
 
 template<class C>
@@ -37,14 +40,15 @@ struct Plan final : sdk::Implementation<C> {
 
   static Support supports(const Context &ctx, const Args &a, const Attrs &) {
     const auto d = a.q.size(2), r = a.cos.size(1);
-    if (ctx.device.type() != device || (d != 128 && d != 256) || (r != d && r != 64) ||
+    if (ctx.device.type() != device || (d != 64 && d != 128 && d != 256) ||
+        (r != d && r != 64 && r != 32) ||
         !rows(a.q) || !rows(a.k) || !a.cos.IsContiguous() || !a.sin.IsContiguous() ||
         !a.wq.IsContiguous() || !a.wk.IsContiguous() || !a.rq.IsContiguous() || !a.rk.IsContiguous())
-      return Support::No("expected pitched 128/256 heads, dense tables and full or 64-column RoPE");
+      return Support::No("expected 64/128/256 heads, dense tables and full or 32/64-column RoPE");
     if constexpr (backward) {
-      if (!a.dqo.IsContiguous() || !a.dko.IsContiguous() || !a.dq.IsContiguous() ||
+      if (!rows(a.dqo) || !rows(a.dko) || !a.dq.IsContiguous() ||
           !a.dk.IsContiguous() || (a.dwq && !a.dwq->IsContiguous()) || (a.dwk && !a.dwk->IsContiguous()))
-        return Support::No("expected dense Q/K gradients");
+        return Support::No("expected non-overlapping gradient rows and dense output gradients");
     } else if (!a.qo.IsContiguous() || !a.ko.IsContiguous()) {
       return Support::No("expected dense Q/K outputs");
     }
@@ -57,18 +61,22 @@ struct Plan final : sdk::Implementation<C> {
     return Support::Yes();
   }
 
-  static RmsRows bind(const Args &a, const Attrs &v, bool q) {
+  static Projection bind(const Args &a, const Attrs &v, bool q) {
     const auto &x = q ? a.q : a.k;
-    RmsRows b{int(x.size(0) * x.size(1)), int(x.size(2)), int(x.stride(1)), v.mode != 0, v.eps,
-              read(x), read(q ? a.wq : a.wk),
-              static_cast<float *>(const_cast<void *>((q ? a.rq : a.rk).data())), nullptr};
+    Projection b{{int(x.size(0) * x.size(1)), int(x.size(2)), int(x.stride(1)), v.mode != 0, v.eps,
+                  read(x), read(q ? a.wq : a.wk),
+                  static_cast<float *>(const_cast<void *>((q ? a.rq : a.rk).data())), nullptr},
+                 int(x.stride(0))};
     b.heads = int(x.size(1));
     b.rotary = int(a.cos.size(1));
     b.cosine = read(a.cos);
     b.sine = read(a.sin);
     if constexpr (backward) {
       b.out = write(q ? a.dq : a.dk);
-      b.dy = read(q ? a.dqo : a.dko);
+      const auto &dy = q ? a.dqo : a.dko;
+      b.dy = read(dy);
+      b.dy_pitch = int(dy.stride(1));
+      b.dy_token_stride = int(dy.stride(0));
       const auto &dw = q ? a.dwq : a.dwk;
       if (dw) b.dw = write(*dw);
     } else {

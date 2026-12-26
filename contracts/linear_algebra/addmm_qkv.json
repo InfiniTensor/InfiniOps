@@ -1,0 +1,9 @@
+{
+  "id": "infini.addmm_qkv",
+  "version": 1,
+  "overload": "Tensor.Matrix.Matrix.out",
+  "signature": ["bias", "input", "other", {"write": "q"}, {"write": "k"}, {"write": "v"}],
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Project BF16 input[T,K] by BF16 other[K,3*H*D] with FP32 accumulation. Round each product sum to BF16, add the corresponding BF16 bias[3*H*D] in FP32 and round again to BF16, both nearest even. Split the columns in Q,K,V order, reshape each to [T,H,D] and overwrite three distinct outputs. Widen Q and K to float32 after both roundings for rotary computation. V retains BF16. Reduction order may vary by provider.",
+  "limits": "All extents positive and strides nonnegative. Outputs have disjoint elements and do not overlap each other or any input. Providers qualify layout, alignment, dimensions and device resources."
+}

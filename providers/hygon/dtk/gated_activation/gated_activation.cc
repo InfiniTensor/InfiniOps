@@ -1,3 +1,4 @@
+#include "factors.cuh"
 #include "../training_backend.h"
 #include "../../../common/workspace.h"
 #include <infini/ops/contracts/gated_activation.h>
@@ -9,10 +10,19 @@ extern "C" int hipStreamGetDevice(void *, int *);
 
 namespace {
 using namespace infini::ops;
+using namespace gate_math;
 using Backend = hygon_training::Backend;
 using BF = Backend::BFloat16;
 using Forward = contracts::GatedActivation;
 using Backward = contracts::GatedActivationBackward;
+
+#ifdef INFINIOPS_HYGON_GATE_FIXED_FACTORS
+// Read-only module data has no stream-specific initialization or lifetime.
+#include <infiniops_hygon_gate_table.inc>
+constexpr bool fixed_factors = true;
+#else
+constexpr bool fixed_factors = false;
+#endif
 
 template<unsigned N> struct alignas(N * sizeof(BF)) Pack {
   BF lane[N];
@@ -33,26 +43,6 @@ struct Matrix {
       return *reinterpret_cast<Pack<N> *>(base + row * pitch + col * step);
   }
 };
-
-// Match the DTK unary operations. In particular, the SiLU forward uses
-// the native reciprocal while the derivative uses an ordinary division.
-template<bool Gelu, bool Grad>
-__device__ float2 factors(float x) {
-  if constexpr (Gelu) {
-    constexpr float c = 0.7978845608028654f, k = 0.044715f;
-    const float scale = 1.f + tanhf(c * (x + k * x * x * x));
-    if constexpr (!Grad) return {scale, 0.f};
-    const float x2 = x * x;
-    const float t = tanhf(c * (x + k * x * x2));
-    const float left = 0.5f * (1.f + t);
-    // Finite x can overflow x² after tanh has saturated.
-    const float derivative = isfinite(x) && isinf(x2) ? left :
-        left + 0.5f * x * (1.f - t * t) * c * (1.f + 3.f * k * x2);
-    return {scale, derivative};
-  } else {
-    return {__frcp_rn(__fadd_rn(1.f, __expf(-x))), Grad ? 1.f / (1.f + expf(-x)) : 0.f};
-  }
-}
 
 template<bool Gelu, bool Grad>
 __device__ BF evaluate(float2 f, float x, float up, float d, BF &du) {
@@ -89,30 +79,6 @@ __global__ void gated(Matrix gate, Matrix up, Matrix dy, Matrix out, Matrix dup,
   if constexpr (Grad) dup.at<N>(row, col) = du;
 }
 
-// The table builder touches only per-call workspace on the caller's stream.
-// The second launch reads each application input and writes each output once.
-constexpr unsigned tiny = 0x3280; // 2^-26
-constexpr unsigned inf = 0x7f80;
-constexpr unsigned threads = 256;
-template<bool Gelu> constexpr unsigned limit = Gelu ? 0x4180 : 0x4300; // 16 or 128
-template<bool Gelu> constexpr unsigned per_sign = Gelu ? 4096 : 4608;
-template<bool Grad> using Entry = std::conditional_t<Grad, float2, float>;
-
-template<bool Gelu, bool Grad>
-__global__ void tabulate(Entry<Grad> *table) {
-  constexpr unsigned count = per_sign<Gelu>;
-  static_assert(limit<Gelu> - tiny < count - 128);
-  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
-  const unsigned slot = i % count;
-  const auto bits = static_cast<std::uint16_t>(((i / count) << 15) |
-      (slot >= count - 128 ? inf + slot - (count - 128) : tiny + slot));
-  BF x;
-  __builtin_memcpy(&x, &bits, sizeof(bits));
-  const auto f = factors<Gelu, Grad>(float(x));
-  if constexpr (Grad) table[i] = f;
-  else table[i] = f.x;
-}
-
 // |x| <= 2^-26 has the same FP32 factors as the endpoint. At the
 // upper endpoints tanh or sigmoid has saturated for all finite inputs.
 // Every NaN and infinity retains a separate index, including its sign.
@@ -137,8 +103,13 @@ __global__ void apply(const Pack<N> *gate, const Pack<N> *up, const Pack<N> *dy,
   for (unsigned j = 0; j < N; ++j) {
     const auto index = key<Gelu>(g.lane[j]);
     float2 f;
+#ifdef INFINIOPS_HYGON_GATE_FIXED_FACTORS
+    const uint2 words = Gelu ? gelu_factors[index] : silu_factors[index];
+    __builtin_memcpy(&f, &words, sizeof(f));
+#else
     if constexpr (Grad) f = table[index];
     else f = {table[index], 0.f};
+#endif
     y.lane[j] = evaluate<Gelu, Grad>(f, float(g.lane[j]), float(u.lane[j]),
                                      Grad ? float(d.lane[j]) : 0.f, du.lane[j]);
   }
@@ -182,12 +153,14 @@ template<class C> struct Plan final : sdk::Implementation<C> {
   }
 
   std::size_t bytes;
+  bool contiguous;
   Plan(const Args &a, const Attrs &v) {
     bool linear = a.gate.numel() >= 131072 && a.gate.numel() <= 0x7fffffff && a.gate.numel() % 4 == 0;
     C::visit_tensors(a, [&](const char *, const Tensor &t, std::string_view) {
       linear = linear && t.IsContiguous();
     });
-    bytes = linear ? 2 * (v.act ? per_sign<true> : per_sign<false>) * sizeof(Entry<grad>) : 0;
+    contiguous = linear;
+    bytes = (linear && !fixed_factors) ? 2 * (v.act ? per_sign<true> : per_sign<false>) * sizeof(Entry<grad>) : 0;
   }
   std::size_t workspace_size_in_bytes() const override { return bytes; }
 
@@ -205,8 +178,10 @@ template<class C> struct Plan final : sdk::Implementation<C> {
       out = Matrix(a.y);
     }
     auto *table = static_cast<Entry<grad> *>(workspace);
-    tabulate<Gelu, grad><<<entries / threads, threads, 0, stream>>>(table);
-    Backend::check_launch();
+    if constexpr (!fixed_factors) {
+      tabulate<Gelu, grad><<<entries / threads, threads, 0, stream>>>(table);
+      Backend::check_launch();
+    }
     const unsigned packs = a.gate.numel() / n;
     apply<Gelu, grad, n><<<(packs + threads - 1) / threads, threads, 0, stream>>>(
         reinterpret_cast<const P *>(a.gate.data()),
@@ -220,7 +195,7 @@ template<class C> struct Plan final : sdk::Implementation<C> {
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     // Retained plans can rebind all five views to new storage.
     bool packed = a.gate.size(1) % 4 == 0;
-    bool linear = bytes != 0;
+    bool linear = contiguous;
     C::visit_tensors(a, [&](const char *, const Tensor &t, std::string_view) {
       linear = linear && reinterpret_cast<std::uintptr_t>(t.data()) % 8 == 0;
       packed = packed && t.stride(1) == 1 && t.stride(0) % 4 == 0 &&

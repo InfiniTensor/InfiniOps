@@ -41,3 +41,41 @@ including the final DTK row. Other passes compare raw words for exceptional
 values and wide dynamic ranges. Uploads are synchronized before changing
 streams. The plan is rebound to different addresses and tested for rejected
 aliases (including shared read operands), attributes and offsets. No timing threshold is imposed by this test.
+
+## Split projections for vision rotary inputs
+
+Assemble `hygon/dtk/addmm_qkv;hygon/dtk/addmm;hygon/dtk/gemm;hygon/dtk/ops`
+with the implementation tree selecting `conversion/cast/strided.cc`,
+`linear_algebra/gemm/strided.cc` and `linear_algebra/addmm/strided.cc`.
+Enable `INFINIOPS_HYGON_CAST_PLANES` to compare against the tiled Cast.
+Configure this directory with the DTK CUDA frontend, then build
+`split_projection` explicitly. Run on a single visible, idle gfx936 card.
+An optional directory argument supplies little-endian BF16 `weight.bin`
+(3456x1152, row-major physical storage) and `bias.bin` (3456).
+Otherwise all operands are generated locally. A second argument runs just
+one trace sample of each implementation path.
+
+`AddmmQkv` is a distinct inference primitive. To use it, preserve the
+source storage dtype for the post-rotary conversion. Q and K are already
+FP32 after the two BF16 roundings. V is compact BF16. A caller needing
+only unbind views should keep ordinary Addmm. Unsupported shapes or bindings
+must use the existing projection, views and explicit casts. There is no
+automatic interception or added backward rule.
+
+Each PAIR row is T,H,D,iteration, then synchronized host microseconds for
+projection with two tiled casts (V view), projection with a single vector
+pack (compact V), the split provider, projection alone, DTK Gemm followed by a
+single fused bias/pack kernel, and DTK Gemm alone. The two standalone
+projections are controls omitting the casts. Where the old Addmm domain is unavailable,
+the reference uses the existing DTK Gemm followed by a BF16 row-bias kernel
+in the test executable. All plans, allocations and transfers are outside
+the measurement. Each test uses eight warmups and 96 balanced repetitions.
+
+
+For depth and output width 1152, T=256/576/748 use only direct stores.
+T=280/288/468/616 keep the final partial tile in the DTK library. Its
+BF16 workspace is 2 * (T % 64) * 3456 bytes. The 512-wide T=256 check
+and compact short projections (T up to 64, depth and width up to 512)
+use DTK for the whole product. These need 2 * T * 3 * H * D bytes.
+All scratch allocations must be 16-byte aligned and disjoint from inputs
+and outputs. Unqualified bindings stay on the caller's existing path.

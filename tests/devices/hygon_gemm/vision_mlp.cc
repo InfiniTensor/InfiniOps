@@ -105,11 +105,13 @@ void exercise(Device device, Shape shape, Matrix &x, Matrix &w, Matrix &y) {
 
 // Compare mixed-exponent products with the original independent 64-row
 // submissions. Signed selectors alone cannot detect a different K reduction.
-void check_up_order(Device device, Matrix &x, Matrix &w, Matrix &y) {
-  constexpr std::size_t m = 4096, n = 4304, k = 1152, tile = 64;
+void check_projection_order(Device device, Matrix &x, Matrix &w, Matrix &y,
+                            std::size_t m, std::size_t n, bool transposed) {
+  constexpr std::size_t k = 1152, tile = 64;
+  require(m % tile == 0, "expected full reference tiles");
   std::mt19937 gen(143);
   for (auto *matrix : {&x, &w}) {
-    const auto count = matrix == &x ? m * k : n * k;
+    const auto count = matrix == &x ? m * k : std::max(n * k, m * k + 8);
     std::fill(matrix->host.begin(), matrix->host.end(), poison);
     for (std::size_t i = 0; i < count; ++i) {
       const auto bits = gen();
@@ -120,7 +122,8 @@ void check_up_order(Device device, Matrix &x, Matrix &w, Matrix &y) {
   auto *input = x.data() + guard;
   const auto bind = [&](std::size_t first, std::size_t rows) {
     return Gemm::Args{Tensor(input + first * k, {rows, k}, bf, device),
-                      Tensor(w.data() + guard, {k, n}, bf, device, {1, k}),
+                      Tensor(w.data() + guard, {k, n}, bf, device,
+                             {transposed ? 1 : Tensor::Stride(n), transposed ? Tensor::Stride(k) : 1}),
                       Tensor(y.data() + guard + first * n, {rows, n}, bf, device)};
   };
   Context ctx(device);
@@ -142,11 +145,11 @@ void check_up_order(Device device, Matrix &x, Matrix &w, Matrix &y) {
     checked(cudaMemset(y.data() + guard, 0xff, m * n * sizeof(Word)));
     full.run(ctx, bind(0, m));
     checked(cudaStreamSynchronize(nullptr));
-    x.verify("up input changed");
-    w.verify("up weight changed");
-    y.verify("up projection differs from 64-row reduction or overwrote guard");
+    x.verify("projection input changed");
+    w.verify("projection weight changed");
+    y.verify("projection differs from 64-row reduction or overwrote guard");
   }
-  std::cout << "up mixed-exponent order passed\n";
+  std::cout << m << "x" << n << (transposed ? " TN" : " NN") << " mixed-exponent order passed\n";
 }
 } // namespace
 
@@ -162,7 +165,13 @@ int main(int argc, char **argv) try {
     exercise(device, s, x, w, y);
   for (std::size_t rows : {4096, 4095, 4096})
     exercise(device, {rows, 4304, 1152, false, true}, x, w, y);
-  check_up_order(device, x, w, y);
+  check_projection_order(device, x, w, y, 4096, 4304, true);
+  for (bool transposed : {true, false}) {
+    for (std::size_t rows : {4096, 4095, 2048, 1024})
+      exercise(device, {rows, 1152, 1152, false, transposed}, x, w, y);
+    for (std::size_t rows : {4096, 2048, 1024})
+      check_projection_order(device, x, w, y, rows, 1152, transposed);
+  }
   return 0;
 } catch (const std::exception &error) {
   std::cerr << error.what() << '\n';

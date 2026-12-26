@@ -101,8 +101,81 @@ struct Pair {
   }
 };
 
+// [1,R,C] backed by [C,R]. Concatenate a dense leading token or two
+// transposed feature planes without materializing either plane. Load along
+// R, then store along C. Padding separates columns of the shared tile.
+template <class Word, bool prefix>
+__global__ void join_transposed(Word *out, const Word *a, const Word *b,
+                                unsigned rows, unsigned cols) {
+  constexpr unsigned tile = 32;
+  __shared__ Word data[tile][tile + 1];
+  const unsigned x = threadIdx.x, y = threadIdx.y;
+  const unsigned r = blockIdx.x * tile, c = blockIdx.y * tile;
+  if (prefix && blockIdx.x == 0 && y == 0 && c + x < cols) out[c + x] = a[c + x];
+  const auto *src = prefix || blockIdx.z ? b : a;
+#pragma unroll
+  for (unsigned j = y; j < tile; j += 8)
+    if (r + x < rows && c + j < cols)
+      data[j][x] = src[(c + j) * rows + r + x];
+  __syncthreads();
+#pragma unroll
+  for (unsigned j = y; j < tile; j += 8) {
+    if (r + j >= rows || c + x >= cols) continue;
+    const auto v = data[x][j];
+    if (prefix) {
+      out[(1 + r + j) * cols + c + x] = v;
+    } else {
+      const unsigned pos = (r + j) * (2 * cols) + c + x;
+      out[pos + blockIdx.z * cols] = v;
+      if (a == b) out[pos + cols] = v;
+    }
+  }
+}
+
+struct Transposed {
+  unsigned rows{}, cols{};
+  bool prefix{};
+
+  static Transposed describe(const Contract::Args &args, std::int64_t axis) {
+    const auto &out = args.out;
+    if (args.inputs.size() != 2 || out.ndim() != 3 || out.size(0) != 1 ||
+        !out.IsContiguous() || out.numel() > std::numeric_limits<unsigned>::max() / out.element_size())
+      return {};
+    if (axis < 0) axis += 3;
+    const auto &a = args.inputs[0];
+    const auto &b = args.inputs[1];
+    const auto rows = b.size(1), cols = b.size(2);
+    // Only extend the domain beyond the existing transfer budget.
+    if (rows < 2 || cols < 2 || b.numel() <= 4096 || cols > 65535u * 32 ||
+        b.stride(1) != 1 || std::size_t(b.stride(2)) != rows) return {};
+    if (axis == 1 && out.dtype() == DataType::kBFloat16 && a.size(1) == 1 && a.IsContiguous())
+      return {unsigned(rows), unsigned(cols), true};
+    if (axis == 2 && out.dtype() == DataType::kFloat32 && a.size(2) == cols &&
+        a.stride(1) == 1 && std::size_t(a.stride(2)) == rows)
+      return {unsigned(rows), unsigned(cols), false};
+    return {};
+  }
+
+  void launch(cudaStream_t stream, const Contract::Args &args) const {
+    auto *out = const_cast<void *>(args.out.data());
+    const auto *a = args.inputs[0].data();
+    const auto *b = args.inputs[1].data();
+    // Repeated reads are legal. Pointer equality may change on every run.
+    const dim3 grid((rows + 31) / 32, (cols + 31) / 32, prefix || a == b ? 1 : 2);
+    const dim3 block(32, 8);
+    if (prefix)
+      join_transposed<std::uint16_t, true><<<grid, block, 0, stream>>>(
+          static_cast<std::uint16_t *>(out), static_cast<const std::uint16_t *>(a),
+          static_cast<const std::uint16_t *>(b), rows, cols);
+    else
+      join_transposed<std::uint32_t, false><<<grid, block, 0, stream>>>(
+          static_cast<std::uint32_t *>(out), static_cast<const std::uint32_t *>(a),
+          static_cast<const std::uint32_t *>(b), rows, cols);
+  }
+};
+
 Support supports(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
-  if (Pair::describe(args, attrs.dim).rows) {
+  if (Pair::describe(args, attrs.dim).rows || Transposed::describe(args, attrs.dim).rows) {
     // A single launch is independent of the memcpy fallback's run budget.
     int current = -1;
     if (!ctx.stream || infini::rt::runtime_device_type() != device ||
@@ -220,11 +293,13 @@ void launch_shards(cudaStream_t stream, const Contract::Args &args) {
 class Plan final : public sdk::Implementation<Contract> {
   cuda_style::cat::Geometry shape_;
   Pair pair_;
+  Transposed transposed_;
   std::optional<cat::Layout> layout_;
 public:
   Plan(const Contract::Args &args, const Contract::Attrs &attrs)
-      : shape_(cuda_style::cat::Geometry::describe(args, attrs.dim)), pair_(Pair::describe(args, attrs.dim)) {
-    if (!shape_.rows && !pair_.rows && !packable(args, attrs.dim))
+      : shape_(cuda_style::cat::Geometry::describe(args, attrs.dim)), pair_(Pair::describe(args, attrs.dim)),
+        transposed_(Transposed::describe(args, attrs.dim)) {
+    if (!shape_.rows && !pair_.rows && !transposed_.rows && !packable(args, attrs.dim))
       layout_.emplace(args, attrs);
   }
 
@@ -233,6 +308,7 @@ public:
     check(cudaGetLastError());
     if (layout_) return layout_->execute(static_cast<cat::rt::Stream>(ctx.stream), args, submit);
     if (pair_.rows) pair_.launch(static_cast<cudaStream_t>(ctx.stream), args);
+    else if (transposed_.rows) transposed_.launch(static_cast<cudaStream_t>(ctx.stream), args);
     else if (shape_.rows) shape_.launch(static_cast<cudaStream_t>(ctx.stream), args);
     else launch_shards(static_cast<cudaStream_t>(ctx.stream), args);
     check(cudaGetLastError());

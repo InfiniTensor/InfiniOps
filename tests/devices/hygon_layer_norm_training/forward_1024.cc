@@ -1,3 +1,6 @@
+// Build with INFINIOPS_HYGON_ONLINE_LAYER_NORM_TRAINING=ON on gfx936.
+// Use separate processes to check INFINIOPS_ONLINE=0 with --expect-offline
+// and INFINIOPS_ONLINE=1 with --expect-online. The latter checks sampler entry.
 // Standalone next SDK regression. Compare aligned calls with the same data
 // rebound one BF16 past a word boundary, including all FP32 statistic bits.
 #include "../cuda_eager_fixture.h"
@@ -93,7 +96,9 @@ struct Batch {
 };
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+  require(argc == 1 || (argc == 2 && (!std::strcmp(argv[1], "--expect-online") ||
+                                     !std::strcmp(argv[1], "--expect-offline"))), "online test option");
   int count;
   checked(cudaGetDeviceCount(&count));
   require(count == 1, "expose one Hygon device");
@@ -114,5 +119,50 @@ int main() {
     checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
     data.check(ref);
   }
+  const auto &registry = sdk::global_registry();
+  const Policy paired{std::string("hygon.dtk.layer_norm_training.paired:") + F::hash};
+  const auto a = ref.args(ctx.device);
+  const F::Attrs attrs{1.e-6};
+  auto trial = registry.prepare<F>(ctx, a, attrs, paired);
+  require(trial.provider_id() == paired.provider_id && trial.workspace_size_in_bytes() == 0, "paired");
+  for (unsigned mask : {0u, 1u, 2u, 4u, 8u, 0u}) {
+    Batch data(mask);
+    ctx.stream = mask ? first.handle : second.handle;
+    trial.run(ctx, data.args(ctx.device));
+    checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+    data.check(ref);
+  }
+  Context missing(ctx.device);
+  require(!trial.run_if_supported(missing, a, attrs), "missing stream");
+  const F::Args alias{a.input, a.weight, a.bias, a.out, a.mean, a.mean};
+  require(!trial.run_if_supported(ctx, alias, attrs), "statistics overlap");
+  const F::Args partial{a.input, a.weight, std::nullopt, a.out, a.mean, a.rstd};
+  auto preference = registry.resolve_preference<F>(ctx, paired);
+  auto fallback = registry.prepare_preferred<F>(ctx, partial, attrs, [&](const auto &) { return &preference; });
+  require(fallback.provider_id() == plan.provider_id(), "partial affine fallback");
+  if (argc == 2) {
+    require(!registry.invoke_online<F>(ctx, a, attrs, paired), "explicit policy entered tuning");
+    Batch data(0);
+    const auto args = data.args(ctx.device);
+    unsigned sampled = 0;
+    for (int i = 0; i < 18; ++i) {
+      data.y.storage.reset(data.y.host);
+      data.mean.reset(Words(rows + 2, -9.f));
+      data.inv.reset(Words(rows + 2, -9.f));
+      checked(cudaStreamSynchronize(nullptr));
+      ctx.stream = i % 2 ? first.handle : second.handle;
+      if (registry.invoke_online<F>(ctx, args, attrs, {}))
+        ++sampled;
+      else
+        registry.prepare_fixed<F>(ctx, args, attrs).call(ctx, args);
+      checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+      data.check(ref);
+    }
+    require((sampled != 0) == !std::strcmp(argv[1], "--expect-online"), "online dispatch");
+    require(registry.prepare<F>(ctx, a, attrs).provider_id() == plan.provider_id(), "retained plan changed");
+    std::cout << "online_dispatches=" << sampled << "\n";
+  }
+  ref.check(ref);
+  std::cout << "PASS " << trial.provider_id() << " default=" << plan.provider_id() << "\n";
   std::cout << "PASS BF16 1025x1024 FP32 statistic bits, guards, alignment and stream rebind\n";
 }

@@ -186,6 +186,50 @@ void half_views(sdk::Registry &registry, const Context &ctx, std::size_t h,
   require(!plan.run_if_supported(ctx, changed, {-1}), "changed right strides accepted");
 }
 
+void transposed_planes(sdk::Registry &registry, const Context &ctx) {
+  using D = DataType;
+  test(registry, ctx, D::kBFloat16, 2, {{1, 1, 1024}, {1024, 1024, 1}},
+       {{1, 1024, 1024}, {1048576, 1, 1024}}, {{1, 1025, 1024}, {1049600, 1024, 1}}, 1);
+  test(registry, ctx, D::kBFloat16, 2, {{1, 1, 65}, {65, 65, 1}},
+       {{1, 67, 65}, {4355, 1, 67}}, {{1, 68, 65}, {4420, 65, 1}}, -2);
+  for (const auto &shape : std::vector<std::vector<std::size_t>>{{1, 432, 64}, {1, 316, 128}, {1, 67, 65}}) {
+    const auto rows = shape[1], cols = shape[2];
+    const auto pitch = std::ptrdiff_t(cols * 2);
+    const View x{shape, {std::ptrdiff_t(rows * cols), 1, std::ptrdiff_t(rows)}};
+    const View out{{1, rows, cols * 2}, {std::ptrdiff_t(rows * cols * 2), pitch, 1}};
+    test(registry, ctx, D::kFloat32, 4, x, x, out, -1);
+    Sample s(ctx.device, D::kFloat32, x, x, out, 2, 4, 1, false);
+    const std::uint32_t bits[] = {0, 0x80000000, 0x7f800000, 0xff800000, 1, 0x7fc01234, 0x7f800001};
+    std::memcpy(s.a.host.data() + s.offset, bits, sizeof(bits));
+    s.a.upload();
+    for (std::size_t i = 0; i < sizeof(bits) / sizeof(bits[0]); ++i)
+      std::memcpy(s.dst.host.data() + s.offset + i * cols * 8, bits + i, 4);
+    const Cat::Args repeated{{s.args.inputs[0], s.args.inputs[0]}, s.args.out};
+    auto plan = registry.prepare<Cat>(ctx, repeated, {2});
+    require(!registry.can_prepare<Cat>(Context(ctx.device), repeated, {2}), "null stream accepted");
+    plan.run(ctx, repeated);
+    checked(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+    const auto expected = s.dst.host;
+    for (std::size_t row = 0; row < rows; ++row) {
+      auto *line = s.dst.host.data() + s.offset + row * cols * 8;
+      std::memcpy(line + cols * 4, line, cols * 4);
+    }
+    s.verify();
+    // Same plan, now two distinct addresses and a different stream.
+    s.dst.host = expected;
+    Stream other;
+    auto rebound = ctx;
+    rebound.stream = other.handle;
+    plan.run(rebound, s.args);
+    checked(cudaStreamSynchronize(other.handle));
+    s.verify();
+    Tensor padded(nullptr, {1, rows, cols}, D::kFloat32, ctx.device,
+                  {std::ptrdiff_t((rows + 1) * cols), 1, std::ptrdiff_t(rows + 1)});
+    require(!registry.can_prepare<Cat>(ctx, {{padded, padded}, s.args.out}, {2}),
+            "over-budget padded transpose accepted");
+  }
+}
+
 void cases(sdk::Registry &registry, const Context &ctx) {
   using D = DataType;
   half_views(registry, ctx, 32, 681, 64, true);
@@ -247,6 +291,7 @@ int main(int argc, char **argv) {
     sdk::register_hygon_dtk_cat(registry);
     registry.freeze();
     cases(registry, ctx);
+    transposed_planes(registry, ctx);
     registry.clear_plan_cache();
     std::cout << "HYGON_CAT_CONFORMANCE_PASS\n";
     return 0;

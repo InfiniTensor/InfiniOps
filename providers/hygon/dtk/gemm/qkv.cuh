@@ -55,7 +55,7 @@ struct QkvStore {
 // inverse and spreads adjacent rows over distinct banks.
 // For a single row tile, double buffering hides latency. With two or more
 // tiles, use half the LDS to allow concurrent blocks on an individual CU.
-template <int Stages, bool RowsFirst = false, class Store>
+template <int Stages, bool RowsFirst = false, bool Square = false, class Store>
 __global__ void qkv_projection(const QkvPack *x, const QkvPack *w, Store store, int rows) {
 #if defined(__CUDA_ARCH__) && !defined(__gfx936__)
 #error "QKV projection requires the DTK gfx936 device frontend"
@@ -70,7 +70,7 @@ __global__ void qkv_projection(const QkvPack *x, const QkvPack *w, Store store, 
   const int row = threadIdx.x / 16;
   const int first = (RowsFirst ? blockIdx.x : blockIdx.y) * 64;
   const int col = (RowsFirst ? blockIdx.y : blockIdx.x) * 64;
-  QkvAcc d[2][2] = {};
+  QkvAcc sums[Square ? 4 : 1][2][2] = {};
   QkvPack ax[Stages][4], bw[Stages][4];
 #pragma unroll
   for (int t = 0; t < Stages; ++t) {
@@ -112,6 +112,8 @@ __global__ void qkv_projection(const QkvPack *x, const QkvPack *w, Store store, 
         for (int c = 0; c < 2; ++c) {
           auto u = a[t][i + r * 16 + lane][(h + group) ^ lane];
           auto v = b[t][j + c * 16 + lane][(h + group) ^ lane];
+          // Square TN cycles through four partial sums in 64-element spans.
+          auto &d = sums[Square ? (tile * 2 + h / 8) % 4 : 0];
           d[r][c] = __builtin_amdgcn_mmac_f32_16x16x16bf16(v.lo, u.lo, d[r][c]);
           d[r][c] = __builtin_amdgcn_mmac_f32_16x16x16bf16(v.hi, u.hi, d[r][c]);
         }
@@ -123,8 +125,12 @@ __global__ void qkv_projection(const QkvPack *x, const QkvPack *w, Store store, 
 #pragma unroll
       for (int p = 0; p < 4; ++p) {
         const int out = first + i + r * 16 + group + 4 * p;
-        if (Stages == 2 || out < rows)
-          store(out, col + j + lane + c * 16, d[r][c][p]);
+        if (Stages == 2 || out < rows) {
+          auto value = sums[0][r][c][p];
+          if constexpr (Square)
+            value = (value + sums[1][r][c][p]) + (sums[2][r][c][p] + sums[3][r][c][p]);
+          store(out, col + j + lane + c * 16, value);
+        }
       }
 #endif
 }
