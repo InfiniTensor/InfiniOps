@@ -14,3 +14,12 @@ add_executable(hygon_varlen_d72 main.cc)
 target_compile_features(hygon_varlen_d72 PRIVATE cxx_std_17)
 target_include_directories(hygon_varlen_d72 PRIVATE "${_hygon_dtk_include}")
 target_link_libraries(hygon_varlen_d72 PRIVATE InfiniOps::infiniops "${_hygon_dtk_cudart}")
+
+# Configure this standalone consumer with the same opt-in as the SDK.
+option(INFINIOPS_HYGON_TILE_ATTENTION "Test the optional gfx936 packed BF16 tiles" OFF)
+if(INFINIOPS_HYGON_TILE_ATTENTION)
+  add_executable(hygon_tiled_d72 tiled.cc)
+  target_compile_features(hygon_tiled_d72 PRIVATE cxx_std_17)
+  target_include_directories(hygon_tiled_d72 PRIVATE "${_hygon_dtk_include}")
+  target_link_libraries(hygon_tiled_d72 PRIVATE InfiniOps::infiniops "${_hygon_dtk_cudart}")
+endif()

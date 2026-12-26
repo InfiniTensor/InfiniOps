@@ -78,6 +78,10 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/providers/nvidia/flashattention/attention/flash
   if(EXISTS "${PROJECT_SOURCE_DIR}/providers/nvidia/flashattention/attention/BuildSelection.cmake")
     add_test(NAME flash_attention_build_selection COMMAND "${CMAKE_COMMAND}" -P
       "${PROJECT_SOURCE_DIR}/tests/test_flash_selection.cmake")
+    if(EXISTS "${PROJECT_SOURCE_DIR}/profiles/native/configure.py")
+      add_test(NAME nvidia_flash_native_profile COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/test_nvidia_flash_profile.py")
+    endif()
   endif()
 endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/providers/common/cuda_style/causal_conv1d/domain.h")

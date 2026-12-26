@@ -59,6 +59,29 @@ def platform_options(target, inputs, env):
     return options, packages, preload
 
 
+def nvidia_flash_members(training, fused_norm):
+    # Match DevelopmentTrees.cmake. Only replace the PRIMARY translation units
+    # supplied by the optional packages. In particular keep the paged KV domain.
+    providers = SOURCE / "providers"
+    members = {
+        file.relative_to(providers).as_posix()
+        for entry in providers.glob("nvidia/*/ops/provider-package.cmake")
+        for file in entry.parent.glob("*/*/*")
+        if file.is_file() and file.suffix in {".cc", ".cxx", ".cpp", ".cu"}
+    }
+    replaced = {
+        "nvidia/cuda/ops/attention/attention_with_kv_cache/native.cu",
+        "nvidia/cuda/ops/attention/flash_attn_varlen_func/native.cu",
+    }
+    if training:
+        replaced.add("nvidia/cuda/ops/attention/flash_attn_varlen_backward/native.cu")
+    if fused_norm:
+        replaced.add("nvidia/cuda/ops/normalization/fused_add_rms_norm/strided.cu")
+    if not replaced <= members:
+        raise ValueError(f"missing NVIDIA primary sources: {sorted(replaced - members)}")
+    return sorted(members - replaced)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=["nvidia", "metax", "ascend", "hygon", "cambricon"])
@@ -82,6 +105,10 @@ def main():
                         help="Build the NVIDIA FlashAttention inference and fused Add/RMSNorm packages")
     parser.add_argument("--with-flash-backward", action="store_true",
                         help="Also build NVIDIA packed variable-length backward kernels")
+    parser.add_argument("--flash-dtypes", nargs="+", choices=["bf16", "fp16"],
+                        help="Limit NVIDIA FlashAttention specializations (default both)")
+    parser.add_argument("--flash-head-bins", nargs="+", choices=["32", "64", "96", "128", "192", "256"],
+                        help="Limit rounded NVIDIA FlashAttention head widths (default all)")
     args = parser.parse_args()
     if args.with_portable and args.with_train_compat:
         parser.error("--with-portable requires legacy adapters to be disabled")
@@ -91,13 +118,17 @@ def main():
         args.with_flash_attention = True
     if args.with_flash_attention and args.target != "nvidia":
         parser.error("--with-flash-attention selects NVIDIA provider packages")
+    if (args.flash_dtypes or args.flash_head_bins) and not args.with_flash_attention:
+        parser.error("FlashAttention specializations require --with-flash-attention or --with-flash-backward")
+    if args.supplement and args.with_flash_attention:
+        parser.error("FlashAttention requires the primary or full native profile")
     rt = args.rt.resolve(strict=True)
     env = dict(os.environ, RT_ROOT=str(rt), INFINI_RT_ROOT=str(rt))
     options, packages, preload = platform_options(args.target, args.inputs.resolve(), env)
     if args.supplement or args.full_native:
         manifest = HERE / (args.target + ".supplement.packages")
-        if args.with_portable or args.with_train_compat or args.with_flash_attention:
-            parser.error("native validation profiles cannot include diagnostics, adapters or optional FlashAttention")
+        if args.with_portable or args.with_train_compat:
+            parser.error("native validation profiles cannot include diagnostics or adapters")
         if not manifest.is_file() and (args.supplement or args.target != "cambricon"):
             parser.error("missing supplementary native package manifest")
         extras = manifest.read_text().splitlines() if manifest.is_file() else []
@@ -108,9 +139,18 @@ def main():
                 options[f"INFINIOPS_ASCEND_{name}_PINNED_OPS"] = str(args.inputs.resolve() / "fixed-1ca4777")
     if args.with_flash_attention:
         options["FETCHCONTENT_FULLY_DISCONNECTED"] = "OFF"
-        if args.with_flash_backward:
-            options["INFINIOPS_NVIDIA_FLASH_TRAINING"] = "ON"
-        packages.extend(["nvidia/flashattention/attention", "nvidia/cuda/fused_add_rms_norm"])
+        options["INFINIOPS_NVIDIA_FLASH_TRAINING"] = "ON" if args.with_flash_backward else "OFF"
+        options["INFINIOPS_NVIDIA_FLASH_TRAINING_USE_SELECTION"] = "ON" if (
+            args.with_flash_backward and (args.flash_dtypes or args.flash_head_bins)) else "OFF"
+        options["INFINIOPS_NVIDIA_FLASH_DTYPES"] = ";".join(args.flash_dtypes or ["fp16", "bf16"])
+        options["INFINIOPS_NVIDIA_FLASH_HEAD_BINS"] = ";".join(
+            args.flash_head_bins or ["32", "64", "96", "128", "192", "256"])
+        packages.append("nvidia/flashattention/attention")
+        # Preserve the inference recipe's Add/RMSNorm package. A full native
+        # deployment opts into attention alone and retains its native norm.
+        if not args.full_native:
+            packages.append("nvidia/cuda/fused_add_rms_norm")
+        packages.extend(nvidia_flash_members(args.with_flash_backward, not args.full_native))
     options.update(
         BUILD_TESTING="OFF", CMAKE_BUILD_TYPE="Release", CMAKE_INSTALL_LIBDIR="lib",
         CMAKE_INSTALL_PREFIX=args.prefix.resolve(), InfiniRT_DIR=rt / "lib/cmake/InfiniRT",
@@ -120,7 +160,8 @@ def main():
         INFINIOPS_ENABLE_TUNING="ON" if args.with_tuning else "OFF",
         INFINIOPS_PINNED_RT_REVISION=args.rt_revision,
         INFINIOPS_PINNED_RT_SHA256=hashlib.sha256((rt / "lib/libinfinirt.so").read_bytes()).hexdigest(),
-        INFINIOPS_ALL_CONTRACTS="ON", INFINIOPS_DISCOVER_PLATFORM="" if args.supplement else args.target,
+        INFINIOPS_ALL_CONTRACTS="ON",
+        INFINIOPS_DISCOVER_PLATFORM="" if args.supplement or args.with_flash_attention else args.target,
         INFINIOPS_PLATFORM_PACKAGES=";".join(packages),
         INFINIOPS_PACKAGE_PATHS="",
     )

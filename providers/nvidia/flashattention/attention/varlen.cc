@@ -1,7 +1,8 @@
 #ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
 #include <infini/ops/contracts/flash_attn_varlen_backward.h>
-#include <infini/ops/rules/unary_pointwise_v1.h>
 #endif
+#include <infini/ops/rules/unary_pointwise_v1.h>
+#include "../../cuda/plan_metadata.h"
 #include "submission.h"
 
 #include <array>
@@ -22,6 +23,24 @@ namespace {
 using nvidia_flashattention::DeviceScope;
 using nvidia_flashattention::plain_layout;
 using nvidia_flashattention::vector_aligned;
+
+// Rebinding can put a live view inside an otherwise valid external workspace.
+// Check the exact range used by this plan, including gaps in strided views.
+void check_workspace(void *workspace, std::size_t bytes,
+                     std::initializer_list<const Tensor *> tensors) {
+  const auto begin = reinterpret_cast<std::uintptr_t>(workspace);
+  constexpr auto limit = std::numeric_limits<std::uintptr_t>::max();
+  if (bytes > limit - begin)
+    throw std::invalid_argument("packed attention workspace address overflow");
+  for (const auto *t : tensors) {
+    if (!t) continue;
+    const auto addr = reinterpret_cast<std::uintptr_t>(t->data());
+    std::size_t span = 0;
+    if (!rules::unary_detail::byte_span(*t, span) || span > limit - addr ||
+        (addr < begin + bytes && begin < addr + span))
+      throw std::invalid_argument("invalid or overlapping packed attention workspace");
+  }
+}
 
 bool int_aligned(Tensor t) {
   return !t.data() ||
@@ -180,11 +199,17 @@ void VarlenSubmission::run(cudaStream_t stream, void *workspace, std::size_t ava
     const Tensor *saved_lse) const {
   const auto device_index = q.device().index();
   DeviceScope device(device_index);
+  if (!nvidia::PlanMetadata::accepts(stream))
+    throw std::invalid_argument("packed attention stream context mismatch");
   auto p = impl_->params;
   std::optional<WorkspaceLease> scratch;
   if (saved_lse) {
     p.softmax_lse_ptr = const_cast<void *>(saved_lse->data());
   } else {
+    if (workspace)
+      check_workspace(workspace, impl_->workspace_bytes,
+                      {&q, &k, &v, &cu_seqlens_q, &cu_seqlens_k, &out,
+                       block_table ? &*block_table : nullptr});
     scratch.emplace(workspace, available, impl_->workspace_bytes, stream, device_index);
     p.softmax_lse_ptr = static_cast<std::byte *>(scratch->data()) + impl_->lse_offset;
   }
@@ -289,20 +314,12 @@ class VarlenBackward final : public sdk::Implementation<Backward> {
     if (!ctx.workspace || ctx.workspace_size_in_bytes < bytes_ ||
         reinterpret_cast<std::uintptr_t>(ctx.workspace) % kWorkspaceAlignment)
       throw std::invalid_argument("packed backward requires aligned external workspace");
-    // Rebinding may put a live tensor inside caller-owned scratch.
-    const auto begin = reinterpret_cast<std::uintptr_t>(ctx.workspace);
-    constexpr auto limit = std::numeric_limits<std::uintptr_t>::max();
-    if (bytes_ > limit - begin)
-      throw std::invalid_argument("packed backward workspace address overflow");
-    for (const auto *t : {&a.q, &a.k, &a.v, &a.cu_seqlens_q, &a.cu_seqlens_k, &a.out,
-                          &a.softmax_lse, &a.grad_out, &a.dq, &a.dk, &a.dv}) {
-      const auto addr = reinterpret_cast<std::uintptr_t>(t->data());
-      std::size_t span = 0;
-      if (!rules::unary_detail::byte_span(*t, span) || span > limit - addr ||
-          (addr < begin + bytes_ && begin < addr + span))
-        throw std::invalid_argument("invalid or overlapping packed backward workspace");
-    }
+    check_workspace(ctx.workspace, bytes_, {&a.q, &a.k, &a.v, &a.cu_seqlens_q, &a.cu_seqlens_k,
+                                            &a.out, &a.softmax_lse, &a.grad_out, &a.dq, &a.dk, &a.dv});
     DeviceScope guard(ctx.device.index());
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    if (!nvidia::PlanMetadata::accepts(stream))
+      throw std::invalid_argument("packed backward stream context mismatch");
     auto p = params_;
     auto addr = [](const Tensor &t) { return const_cast<void *>(t.data()); };
     p.q_ptr = addr(a.q);
@@ -333,7 +350,6 @@ class VarlenBackward final : public sdk::Implementation<Backward> {
       p.dk_head_stride = p.dv_head_stride = p.d;
       p.dk_row_stride = p.dv_row_stride = p.d * p.h;
     }
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
     launch_backward(p, stream);
     if (p.h_h_k_ratio > 1)
       merge_grouped_gradients(p, addr(a.dk), addr(a.dv), static_cast<int>(a.k.size(0)), stream);

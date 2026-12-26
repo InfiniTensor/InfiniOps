@@ -175,6 +175,14 @@ void launch_varlen(infini_ops_flash::Flash_fwd_params& p, cudaStream_t stream) {
 #undef INFINI_FLASH_VARIANT
   throw std::logic_error("native Flash varlen specialization not built");
 }
+#ifdef INFINIOPS_NVIDIA_FLASH_TRAINING
+void launch_backward(infini_ops_flash::Flash_bwd_params& p, cudaStream_t stream) {
+#define INFINI_FLASH_VARIANT(dim, kind, bf) INFINI_FLASH_LAUNCH(launch_backward, dim, kind, bf)
+#include "flash_variants.inc"
+#undef INFINI_FLASH_VARIANT
+  throw std::logic_error("native Flash backward specialization not built");
+}
+#endif
 #undef INFINI_FLASH_LAUNCH
 #endif
 
