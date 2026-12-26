@@ -275,8 +275,6 @@ private:
 };
 
 Support qualify(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
-  if (attrs.deterministic)
-    return Support::No("CNNL direct backward not certified deterministic");
   if (attrs.groups != 1 && (attrs.groups <= 0 || attrs.groups > INT_MAX ||
       args.weight.size(1) != 1 || args.input.size(1) != std::size_t(attrs.groups) ||
       args.weight.size(0) != args.input.size(1) || args.input.size(2) != 1 ||
@@ -302,7 +300,14 @@ Support qualify(const Context &ctx, const Contract::Args &args, const Contract::
     for (auto value : *parameter)
       if (value < 0 || value > INT_MAX)
         return Support::No("CNNL convolution parameter outside int32 range");
-#ifndef INFINIOPS_CAMBRICON_RGB_DW
+  // Only the ordered RGB kernel owns each output for its full reduction.
+  // CNNL's backward filter selection does not certify reproducibility.
+#ifdef INFINIOPS_CAMBRICON_RGB_DW
+  if (attrs.deterministic && !affected_rgb(args, attrs))
+    return Support::No("deterministic backward requires the ordered RGB kernel");
+#else
+  if (attrs.deterministic)
+    return Support::No("CNNL direct backward not certified deterministic");
   if (affected_rgb(args, attrs))
     return Support::No("CNNL DIRECT RGB dW requires the mtp_592 ordered kernel");
 #endif
