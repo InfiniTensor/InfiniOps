@@ -50,6 +50,15 @@ __mlu_global__ void short_bmm(BangProduct p) {
   }
   __bang_transpose(tmp, result, 4, pitch);
   __bang_float2bfloat16_rn(reinterpret_cast<bfloat16_t *>(raw), tmp, 4 * pitch);
+  // Match pack_bf16 even when the converter preserves a NaN sign or payload.
+  // The two FP32 tiles are dead. For each NaN, XOR in (raw ^ 0x7fc0).
+  auto *mask = reinterpret_cast<Word *>(left);
+  auto *delta = reinterpret_cast<Word *>(result);
+  __bang_band_scalar(mask, raw, Word(0x7fff), 4 * pitch);
+  __bang_gt_scalar(mask, mask, Word(0x7f80), 4 * pitch);
+  __bang_bxor_scalar(delta, raw, Word(0x7fc0), 4 * pitch);
+  __bang_mul(delta, delta, mask, 4 * pitch);
+  __bang_bxor(raw, raw, delta, 4 * pitch);
   auto *y = static_cast<Word *>(p.out.data) + taskId * rows * 4;
   __memcpy(y, raw, rows * 4 * sizeof(Word), NRAM2GDRAM);
 }

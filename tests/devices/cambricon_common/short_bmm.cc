@@ -69,8 +69,9 @@ struct Sample {
       const Word inputs[][4] = {
           {0x8000,0x8000,0x8000,0x8000}, {1,0,0,0}, {0x7f80,0,0,0}, {0x7fc1,0,0,0},
           {0x7f7f,0x7f7f,0,0}, {0x4b80,0x3f80,0xcb80,0}, {0x4400,0x3f80,0xc400,0},
-          {0x3f80,0x3b80,0,0}, {0x3f80,0x3c40,0,0}, {0x7f80,0xff80,0,0}};
-      for (int t = 0; t < 10; ++t) {
+          {0x3f80,0x3b80,0,0}, {0x3f80,0x3c40,0,0}, {0x7f80,0xff80,0,0},
+          {0xff81,0,0,0}, {0xffff,0,0,0}};
+      for (int t = 0; t < 12; ++t) {
         std::fill_n(b.begin() + origin + bb*t, 16, narrow(1.f));
         for (int k = 0; k < 4; ++k) a[origin + ab*t + ac*k] = inputs[t][k];
       }
@@ -93,7 +94,7 @@ struct Sample {
     require(x.get<Word>() == a && w.get<Word>() == b, "short BMM wrote input");
     auto actual = out.get<Word>();
     for (std::size_t i = 0; i < y.size(); ++i)
-      if (actual[i] != y[i] && !(std::isnan(widen(y[i])) && std::isnan(widen(actual[i]))))
+      if (actual[i] != y[i])
         throw std::runtime_error("short BMM index " + std::to_string(i) + " expected " +
                                  std::to_string(y[i]) + " got " + std::to_string(actual[i]));
   }
