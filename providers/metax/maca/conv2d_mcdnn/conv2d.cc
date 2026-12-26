@@ -1,5 +1,6 @@
 #include <infini/ops/contracts/conv2d.h>
 #include "../common/primary_handle.h"
+#include "../../../common/checked_create.h"
 
 #include <mcdnn/mcdnn.h>
 #include <climits>
@@ -24,9 +25,9 @@ void check(mcdnnStatus_t status, const char *what) {
     throw std::runtime_error(std::string("MetaX mcDNN Conv2d ") + what + ": " + mcdnnGetErrorString(status));
 }
 Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &at) {
-  if (ctx.device.type() != device || a.bias || at.groups != 1 ||
+  if (ctx.device.type() != device || at.groups != 1 ||
       at.stride.size() != 2 || at.padding.size() != 2 || at.dilation.size() != 2)
-    return Support::No("mcDNN Conv2d requires 2D geometry, groups=1 and no bias");
+    return Support::No("mcDNN Conv2d requires 2D geometry and groups=1");
   for (const auto *t : {&a.input, &a.weight, &a.out}) {
     if (t->ndim() != 4 || t->dtype() != DataType::kFloat32 || !t->IsContiguous() ||
         t->device() != ctx.device || !t->numel() || t->numel() > INT_MAX)
@@ -39,6 +40,24 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
     if (at.stride[i] <= 0 || at.stride[i] > INT_MAX || at.dilation[i] <= 0 || at.dilation[i] > INT_MAX ||
         at.padding[i] < 0 || at.padding[i] > INT_MAX)
       return Support::No("mcDNN Conv2d stride, dilation, or padding out of int32 range");
+  if (a.bias) {
+#ifndef INFINIOPS_METAX_MCDNN_BIAS
+    return Support::No("mcDNN Conv2d bias is disabled");
+#else
+    // Keep the RGB stem and the small final planes on ordered Convolution.
+    const auto ci = a.input.size(1), co = a.out.size(1), side = a.input.size(2);
+    if (!ctx.stream || !a.bias->IsContiguous() || a.bias->device() != ctx.device ||
+        a.input.size(0) < 16 || a.input.size(0) > 64 ||
+        ci < 64 || ci > 512 || ci % 64 || co < 64 || co > 512 || co % 64 ||
+        side != a.input.size(3) || side < 4 || side > 16 ||
+        a.out.numel() * ci * 9 < (1u << 24))
+      return Support::No("outside dense FP32 mcDNN bias range");
+    for (int i = 0; i < 2; ++i)
+      if (a.weight.size(i + 2) != 3 || at.stride[i] != 1 ||
+          at.dilation[i] != 1 || at.padding[i] != 1)
+        return Support::No("mcDNN bias requires same-size 3x3 convolution");
+#endif
+  }
   int current = -1;
   if (mcGetDevice(&current) != mcSuccess || current != ctx.device.index())
     return Support::No("mcDNN Conv2d requires active tensor device");
@@ -53,7 +72,7 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
   return Support::Yes();
 }
 class Plan final : public sdk::Implementation<Contract> {
-  mcdnnTensorDescriptor_t x_{}, y_{};
+  mcdnnTensorDescriptor_t x_{}, y_{}, bias_{};
   mcdnnFilterDescriptor_t w_{};
   mcdnnConvolutionDescriptor_t conv_{};
   mcdnnConvolutionFwdAlgo_t algo_{};
@@ -63,6 +82,7 @@ class Plan final : public sdk::Implementation<Contract> {
   void destroy() noexcept {
     if (conv_) mcdnnDestroyConvolutionDescriptor(conv_);
     if (w_) mcdnnDestroyFilterDescriptor(w_);
+    if (bias_) mcdnnDestroyTensorDescriptor(bias_);
     if (y_) mcdnnDestroyTensorDescriptor(y_);
     if (x_) mcdnnDestroyTensorDescriptor(x_);
   }
@@ -95,6 +115,11 @@ public:
       for (int i = 0; i < count && i < 8; ++i) {
         if (perf[i].status == MCDNN_STATUS_NOT_SUPPORTED) continue;
         check(perf[i].status, "algorithm candidate");
+        // The SDK's DEFAULT_MATH may truncate FP32 operands. Only the
+        // verified deterministic FMA path is eligible for the bias epilogue.
+        if (a.bias && (perf[i].mathType != MCDNN_FMA_MATH ||
+                       perf[i].algo != MCDNN_CONVOLUTION_FWD_ALGO_IMPLICIT_PRECOMP_GEMM))
+          continue;
         if (perf[i].determinism == MCDNN_DETERMINISTIC) { chosen = i; break; }
       }
       if (chosen < 0) throw std::invalid_argument("mcDNN Conv2d has no supported deterministic forward algorithm");
@@ -102,11 +127,22 @@ public:
       const auto workspace_status = mcdnnGetConvolutionForwardWorkspaceSize(handle, x_, w_, conv_, y_, algo_, &workspace_);
       if (workspace_status == MCDNN_STATUS_NOT_SUPPORTED) throw std::invalid_argument("mcDNN Conv2d workspace unsupported");
       check(workspace_status, "workspace query");
+      if (a.bias) {
+        if (workspace_)
+          throw std::invalid_argument("mcDNN biased Conv2d requires zero workspace");
+        provider_detail::checked_create(bias_, mcdnnCreateTensorDescriptor, check, "create bias descriptor");
+        check(mcdnnSetTensor4dDescriptor(bias_, MCDNN_TENSOR_NCHW, MCDNN_DATA_FLOAT,
+              1, int(a.out.size(1)), 1, 1), "bias geometry");
+      }
     } catch (...) { destroy(); throw; }
   }
   ~Plan() override { destroy(); }
   std::size_t workspace_size_in_bytes() const override { return workspace_; }
   bool capture_safe() const override { return false; }
+  Support binding_support(const Context &) const override {
+    return metax::current_context() == owner_ ? Support::Yes()
+        : Support::No("mcDNN Conv2d requires its preparing context");
+  }
   void execute(const Context &ctx, const Contract::Args &a, const Contract::Attrs &) override {
     if (!(metax::current_context() == owner_))
       throw std::runtime_error("mcDNN Conv2d must run in its preparing context");
@@ -119,6 +155,11 @@ public:
     const auto status = mcdnnConvolutionForward(handle, &alpha, x_, a.input.data(), w_, a.weight.data(),
         conv_, algo_, ctx.workspace, workspace_, &beta, y_, const_cast<void *>(a.out.data()));
     check(status, "forward submission");
+    // Conv2d permits bias last. A submission failure must never trigger
+    // ordered Convolution after this stream has already written the output.
+    if (bias_)
+      check(mcdnnAddTensor(handle, &alpha, bias_, a.bias->data(), &alpha, y_,
+                           const_cast<void *>(a.out.data())), "channel bias");
   }
 };
 struct metax_maca_conv2d_mcdnn final {

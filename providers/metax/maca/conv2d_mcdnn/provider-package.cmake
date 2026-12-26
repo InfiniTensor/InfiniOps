@@ -11,6 +11,11 @@ if(NOT EXISTS "${INFINIOPS_METAX_MCDNN_ROOT}/include/mcdnn/mcdnn.h" OR
   message(FATAL_ERROR "MetaX mcDNN Conv2d requires mcDNN headers and library")
 endif()
 infiniops_add_provider_package(NAME metax_maca_conv2d_mcdnn ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ../common/primary_handle.h ../../../common/checked_create.h
   REQUIRES_CONTRACTS spatial/conv2d SOURCES conv2d.cc LANGUAGES CXX CUDA_RUNTIME maca
   INCLUDE_DIRS "${INFINIOPS_METAX_MCDNN_ROOT}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${INFINIOPS_METAX_MCDNN_ROOT}/lib/libmcdnn.so")
+option(INFINIOPS_METAX_MCDNN_BIAS "Enable qualified FP32 mcDNN Conv2d channel bias" OFF)
+if(INFINIOPS_METAX_MCDNN_BIAS)
+  target_compile_definitions(infiniops_package_metax_maca_conv2d_mcdnn PRIVATE INFINIOPS_METAX_MCDNN_BIAS)
+endif()

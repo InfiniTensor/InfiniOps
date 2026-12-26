@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaxConv2dProbe LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern ProviderSDK)
+add_executable(metax_conv2d main.cc)
+target_compile_features(metax_conv2d PRIVATE cxx_std_17)
+target_link_libraries(metax_conv2d PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+infiniops_attach_provider(TARGET metax_conv2d
+  ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../providers/metax/maca/conv2d_mcdnn")
+if(INFINIOPS_METAX_MCDNN_BIAS)
+  target_compile_definitions(metax_conv2d PRIVATE EXPECT_MCDNN_BIAS)
+endif()
+target_link_options(metax_conv2d PRIVATE "-Wl,--wrap=mcdnnAddTensor,--wrap=mcdnnConvolutionForward")
