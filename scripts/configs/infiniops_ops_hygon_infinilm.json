@@ -44,6 +44,9 @@
   "deepseek_moe": {
     "public_api_only": true
   },
+  "div": {
+    "implementations": "all"
+  },
   "embedding": {
     "implementations": "all"
   },
@@ -153,7 +156,7 @@
     "implementations": "all"
   },
   "sum": {
-    "public_api_only": true
+    "implementations": "all"
   },
   "take": {
     "public_api_only": true
