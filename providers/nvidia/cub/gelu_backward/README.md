@@ -57,3 +57,14 @@ gelu-build/infiniops_shared_suites --device nvidia --require-explicit-stream
 RT="$RT" CUDA_HOME="$CUDA_HOME" bash providers/nvidia/cub/gelu_backward/tests/build.sh
 LD_LIBRARY_PATH="$SDK/lib:$LD_LIBRARY_PATH" ./check_gelu_backward
 ```
+
+## Optional online comparison
+
+Build with `-DINFINIOPS_NVIDIA_CUB_GELU_BACKWARD_ONLINE=ON` to let immediate
+BF16 calls compare this variant with the matching CUDA primary. The
+default build keeps explicit selection. This group uses the same
+`Registry::add_challenger` and `sdk::online::dispatch` path as a
+`CANDIDATE` leaf. Prepared plans and pinned IDs retain their policy.
+Set `INFINIOPS_ONLINE=0` before process startup to disable sampling.
+Record the build option with the installed binary digest. Verify both
+modes on the target runtime before deployment.

@@ -20,3 +20,9 @@ _gelu_check_cub(version.cuh 49fee4e41576d175824cbf98c39eb64b3dfda94ed18302230350
 _gelu_check_cub(device/device_transform.cuh 48fedbc34cfa51d2e18774c3a384fb614da553379858adef84e57e93e7dd769d)
 _gelu_check_cub(device/dispatch/dispatch_transform.cuh ce342bffb2662e596cee5a2689381e70f8f38683b3e0c13b87db70ef8fb01e91)
 _gelu_check_cub(device/dispatch/tuning/tuning_transform.cuh 0df275591ceef447b9144db590bc6546c53cea6afdf13ac6246da0ecf951214c)
+
+option(INFINIOPS_NVIDIA_CUB_GELU_BACKWARD_ONLINE
+  "Allow online comparison against the matching BF16 CUDA primary on immediate calls" OFF)
+if(INFINIOPS_NVIDIA_CUB_GELU_BACKWARD_ONLINE)
+  target_compile_definitions(infiniops_package_nvidia_cub_gelu_backward PRIVATE INFINIOPS_NVIDIA_CUB_GELU_BACKWARD_ONLINE=1)
+endif()

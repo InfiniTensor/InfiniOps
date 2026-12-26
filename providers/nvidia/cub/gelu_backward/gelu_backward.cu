@@ -1,3 +1,6 @@
+#ifdef INFINIOPS_NVIDIA_CUB_GELU_BACKWARD_ONLINE
+#include <infini/ops/online.h>
+#endif
 #include <infini/ops/contracts/gelu_backward.h>
 #include "../../cuda/common/checked_context.cuh"
 
@@ -119,10 +122,23 @@ struct nvidia_cub_gelu_backward {
 };
 
 void nvidia_cub_gelu_backward::publish(sdk::Registry &registry) {
-  registry.add_variant<Op>({"nvidia.cub.gelu_backward", Op::hash, Plan::supports,
+  constexpr auto device = Device::Type::kNvidia;
+  sdk::Provider<Op> candidate{"nvidia.cub.gelu_backward", Op::hash, Plan::supports,
       [](const Context &, const Op::Args &, const Op::Attrs &) {
         return std::make_unique<Plan>();
-      }, Device::Type::kNvidia});
+      }, device};
+#ifdef INFINIOPS_NVIDIA_CUB_GELU_BACKWARD_ONLINE
+  registry.add_challenger<Op>(std::move(candidate),
+      [](const sdk::Registry &r, const Context &ctx, const Op::Args &a, const Op::Attrs &v,
+         const std::vector<std::string> &ids) {
+        // Restrict measurement to the qualified BF16 pair.
+        static const std::string base = std::string("nvidia.cuda.gelu_backward:") + Op::hash;
+        return a.input.dtype() == DataType::kBFloat16 && r.has_default(Op::key, device) &&
+               r.default_id<Op>(device) == base && sdk::online::dispatch<Op>(r, ctx, a, v, ids);
+      });
+#else
+  registry.add_variant<Op>(std::move(candidate));
+#endif
 }
 } // namespace
 INFINIOPS_IMPLEMENTATION(GROUP, nvidia_cub_gelu_backward)
