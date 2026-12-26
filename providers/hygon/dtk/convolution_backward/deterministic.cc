@@ -166,6 +166,59 @@ __global__ void patch_weight_32(const float *input, const float *dy, float *dw) 
   return;
 }
 
+// One block owns a 4x4 channel tile at one filter tap. Consecutive
+// lanes traverse spatial positions. Retain the original 256 independent
+// FMA chains and fold offsets 128 and 64 in registers before using LDS.
+template<int Side>
+__global__ void spatial_weight(const float *input, const float *dy, float *dw,
+                               int cin, int cout) {
+  constexpr int plane = Side * Side;
+  const int lane = threadIdx.x;
+  const int ic = blockIdx.x * 4, oc = blockIdx.y * 4;
+  const int tap = blockIdx.z;
+  float sums[4][16] = {};
+  for (int start = lane; start < 32 * plane; start += 256) {
+#pragma unroll
+    for (int part = 0; part < 4; ++part) {
+      const int pos = start + 64 * part;
+      if (pos >= 32 * plane) continue;
+      const int n = pos / plane, p = pos % plane;
+      const int y = p / Side + tap / 3 - 1, x = p % Side + tap % 3 - 1;
+      // Skip padding even for nonfinite gradients.
+      if (unsigned(y) >= Side || unsigned(x) >= Side) continue;
+      float values[4];
+#pragma unroll
+      for (int j = 0; j < 4; ++j)
+        values[j] = input[((n * cin + ic + j) * Side + y) * Side + x];
+#pragma unroll
+      for (int i = 0; i < 4; ++i) {
+        const float grad = dy[(n * cout + oc + i) * plane + p];
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+          auto &acc = sums[part][4 * i + j];
+          acc = fmaf(values[j], grad, acc);
+        }
+      }
+    }
+  }
+  __shared__ float partial[16][64];
+#pragma unroll
+  for (int i = 0; i < 16; ++i)
+    partial[i][lane] = (sums[0][i] + sums[2][i]) + (sums[1][i] + sums[3][i]);
+#pragma unroll
+  for (int offset = 32; offset; offset /= 2) {
+    __syncthreads();
+    if (lane < offset) {
+#pragma unroll
+      for (int i = 0; i < 16; ++i) partial[i][lane] += partial[i][lane + offset];
+    }
+  }
+  __syncthreads();
+  if (lane < 16)
+    dw[((oc + lane / 4) * cin + ic + lane % 4) * 9 + tap] = partial[lane][0];
+  return;
+}
+
 // For a single image each channel of dY is contiguous. Preserve the
 // original 256-way reduction order with four partial sums per thread.
 __global__ void patch_bias(const float *dy, float *db, int positions) {
@@ -218,6 +271,21 @@ cudaError_t hygon_deterministic_conv_backward(
         nullptr, dy, db, g, g.cout);
     const auto status = cudaGetLastError();
     if (status != cudaSuccess) return status;
+  }
+  if (dw && !g.depthwise && g.batch == 32 && g.kh == 3 && g.kw == 3 &&
+      g.sh == 1 && g.sw == 1 && g.ph == 1 && g.pw == 1 && g.h == g.w &&
+      g.oh == g.h && g.ow == g.w && g.cin % 4 == 0 && g.cout % 4 == 0 &&
+      ((g.h == 4 && g.cout == 512 && (g.cin == 256 || g.cin == 512)) ||
+       (g.h == 8 && g.cout == 256 && (g.cin == 128 || g.cin == 256)) ||
+       (g.h == 16 && g.cout == 128 && (g.cin == 64 || g.cin == 128)))) {
+    const dim3 grid(g.cin / 4, g.cout / 4, 9);
+    if (g.h == 4)
+      spatial_weight<4><<<grid, 64, 0, stream>>>(input, dy, dw, g.cin, g.cout);
+    else if (g.h == 8)
+      spatial_weight<8><<<grid, 64, 0, stream>>>(input, dy, dw, g.cin, g.cout);
+    else
+      spatial_weight<16><<<grid, 64, 0, stream>>>(input, dy, dw, g.cin, g.cout);
+    return cudaGetLastError();
   }
   if (dw && patches && g.oh == 32 && g.ow == 32 && g.cout == 1024) {
     constexpr int channels = 8, lanes = 32;
