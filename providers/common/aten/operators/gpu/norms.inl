@@ -169,6 +169,9 @@ void launch(const RmsRows &a) {
 } // namespace norm_detail
 
 void rms(const RmsRows &a, float *partials) {
+#ifdef GPU_RMS_BACKWARD
+  if (GPU_RMS_BACKWARD(a)) return;
+#endif
   if (a.width <= 128) norm_detail::launch<128, 1>(a);
   else if (a.width <= 256) norm_detail::launch<256, 1>(a);
   else if (a.width <= 1024) norm_detail::launch<256, 4>(a);

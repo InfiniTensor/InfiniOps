@@ -1,4 +1,7 @@
 #include "kernel.h"
+#ifdef INFINIOPS_ATEN_DTK
+#include "dtk/adam.h"
+#endif
 #ifdef INFINIOPS_ATEN_ASCENDC
 #include <torch_npu/csrc/core/npu/NPUStream.h>
 extern "C" void launch_npu_adam(void *, unsigned char *, unsigned char *, unsigned char *,
@@ -10,6 +13,7 @@ extern "C" void launch_npu_adam(void *, unsigned char *, unsigned char *, unsign
 #endif
 #include <infini/ops/contracts/multi_tensor_adamw_cast.h>
 #include <torch/version.h>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -120,6 +124,25 @@ struct AdamWCast : Kernel<contracts::MultiTensorAdamwCast> {
         gpu::adam(batch, i, v.lr, v.wd, v.beta1, v.beta2, v.eps);
         return;
       }
+    }
+#endif
+#ifdef INFINIOPS_ATEN_DTK
+    // The single-CTA path above owns small lists. Check the whole remainder
+    // before advancing any counter so a fallback cannot repeat an update.
+    if (float(v.beta1) < 1 && float(v.beta2) < 1 &&
+        std::all_of(a.grad.begin(), a.grad.end(), [](const Tensor &g) {
+          return g.numel() <= std::numeric_limits<int>::max();
+        })) {
+      for (std::size_t j = 0; j < a.grad.size();) {
+        dtk::AdamTiles batch{};
+        int count = 0;
+        for (; j < a.grad.size() && count < batch.capacity; ++count, ++j)
+          batch.shards[count] = {a.grad[j].data(), output<float>(a.master[j]), output<float>(a.m[j]),
+                                 output<float>(a.v[j]), output<int64_t>(a.step[j]), output<void>(a.param[j]),
+                                 int(a.grad[j].numel())};
+        dtk::adam(batch, count, v.lr, v.wd, v.beta1, v.beta2, v.eps);
+      }
+      return;
     }
 #endif
     // Avoid retaining all converted gradients at once. A single

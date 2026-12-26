@@ -9,6 +9,7 @@ endif()
 set(_operator_torch_components c10 torch_cpu torch)
 set(_operator_libs)
 set(_operator_objects)
+set(_operator_private_headers)
 if(INFINIOPS_ATEN_DEVICE STREQUAL "nvidia")
   find_package(CUDAToolkit REQUIRED)
   list(APPEND _operator_torch_components c10_cuda torch_cuda)
@@ -37,6 +38,12 @@ elseif(INFINIOPS_ATEN_DEVICE STREQUAL "hygon")
   list(APPEND _operator_torch_components c10_hip)
   set(INFINIOPS_ATEN_DTK_ARCH "" CACHE STRING "Optional DTK target architecture, e.g. gfx936")
   if(INFINIOPS_ATEN_DTK_ARCH)
+    # HIP objects bypass the C++ source list. The lock scanner follows
+    # gates.hip's literal includes, but does not recurse through .inl files.
+    list(APPEND _operator_private_headers
+      dtk/gates.hip dtk/adam.hip
+      gpu/bfloat16.h gpu/head.h gpu/norms.h gpu/norm_reduce.h
+      gpu/lora.inl gpu/lora.h)
     find_program(_operator_hipcc hipcc HINTS "$ENV{ROCM_PATH}/bin" /opt/dtk/bin REQUIRED)
     file(GLOB _hip_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/dtk/*.hip")
     foreach(_source IN LISTS _hip_sources)
@@ -108,6 +115,7 @@ elseif(INFINIOPS_ATEN_DEVICE STREQUAL "cambricon")
   include("${CMAKE_CURRENT_LIST_DIR}/mlu/kernels.cmake")
 endif()
 infiniops_add_provider_package(NAME aten_operators ROOT "${CMAKE_CURRENT_LIST_DIR}"
+  PRIVATE_HEADERS ${_operator_private_headers}
   SOURCES ${_operator_sources} REQUIRES_CONTRACTS ${_operator_contracts} LANGUAGES CXX
   LINK_LIBRARIES ${_operator_libs})
 if(INFINIOPS_ATEN_DEVICE STREQUAL "cambricon")
