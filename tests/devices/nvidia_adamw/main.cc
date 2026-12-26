@@ -97,6 +97,8 @@ void exercise(Context ctx, Stream &second, CUstream foreign, std::size_t tail, A
     w.host[offset + 3] = 0x1.01p0f;
     w.host[offset + 4] = 0x1.03p0f;
     w.host[offset + 5] = -0.f;
+    g.host[offset + 6] = 0x8000;
+    m.host[offset + 6] = -1.f;
     g.upload();
     p.upload();
     w.upload();
@@ -211,6 +213,9 @@ int main() try {
     exercise(ctx, second, foreign, tail, {1e-5, .9, .999, 1e-8, .01});
   exercise(ctx, second, foreign, 4097, {.5, .5, .75, 1., 0.});
   exercise(ctx, second, foreign, 4, {0., 0., 0., 1., 0.});
+  // The complements remain nonzero even when both betas round to 1.f.
+  exercise(ctx, second, foreign, 16385, {1e-5, 1. - 0x1p-26, 1. - 0x1p-27, 1e-8, .01});
+  exercise(ctx, second, foreign, 524289, {1e-5, 1. - 0x1p-32, 1. - 0x1p-34, 1e-8, .01});
   require(cuCtxDestroy(other) == CUDA_SUCCESS, "destroy context");
   return 0;
 } catch (const std::exception &e) {

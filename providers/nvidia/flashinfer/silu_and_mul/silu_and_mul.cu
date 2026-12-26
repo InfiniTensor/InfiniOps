@@ -67,7 +67,7 @@ struct nvidia_flashinfer_silu_and_mul {
 };
 
 void nvidia_flashinfer_silu_and_mul::publish(sdk::Registry &registry) {
-  registry.add_variant<Op>({"nvidia.flashinfer.silu_and_mul", Op::hash, FlashInferSilu::supports,
+  registry.add_binding_limited_variant<Op>({"nvidia.flashinfer.silu_and_mul", Op::hash, FlashInferSilu::supports,
       [](const Context &, const Op::Args &a, const Op::Attrs &) {
         return std::make_unique<FlashInferSilu>(a);
       }, device});

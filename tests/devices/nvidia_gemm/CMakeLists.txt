@@ -19,3 +19,11 @@ target_link_libraries(nvidia_gemm PRIVATE InfiniOps::infiniops CUDA::cudart)
 
 add_executable(nvidia_gemm_bf16_projection bf16_projection.cc)
 target_link_libraries(nvidia_gemm_bf16_projection PRIVATE InfiniOps::infiniops CUDA::cudart)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(Threads REQUIRED)
+  add_executable(nvidia_gemm_worker_lease worker_lease.cc)
+  set_target_properties(nvidia_gemm_worker_lease PROPERTIES ENABLE_EXPORTS ON)
+  target_include_directories(nvidia_gemm_worker_lease PRIVATE "${CUDAToolkit_INCLUDE_DIRS}")
+  target_link_libraries(nvidia_gemm_worker_lease PRIVATE InfiniOps::infiniops CUDA::cudart Threads::Threads ${CMAKE_DL_LIBS})
+endif()

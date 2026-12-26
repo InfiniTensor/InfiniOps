@@ -25,6 +25,8 @@ struct Side {
 
 struct Tables {
   const BF *cos, *sin;
+  // Preselected views can have independent padding or a broadcast token axis.
+  int64_t cos_stride, sin_stride;
   int width, rotary;
   float eps;
   bool offset;
@@ -77,8 +79,8 @@ __device__ __forceinline__ void rotate(const Tables &t, int token, const Side &s
                                        const BF *src, float inv, const float (&a)[8],
                                        float (&out)[8]) {
   const int r = R ? R : t.rotary;
-  const BF *cos = t.cos + int64_t(token) * r;
-  const BF *sin = t.sin + int64_t(token) * r;
+  const BF *cos = t.cos + token * t.cos_stride;
+  const BF *sin = t.sin + token * t.sin_stride;
 #pragma unroll
   for (int j = 0; j < 8; ++j) {
     const int col = 4 * int(threadIdx.x) + (j & 3) + (j / 4) * 128;
@@ -206,9 +208,8 @@ __device__ float short_weight(const Side &s, Tables t, int col, int lane) {
       const BF *x = s.x + token * s.xs + head * s.xh;
       float dy = __bfloat162float(g[col]);
       if (col < t.rotary) {
-        const int64_t base = int64_t(token) * t.rotary;
-        float a = round_bf(dy * __bfloat162float(t.cos[base + col]));
-        float b = round_bf(__bfloat162float(g[partner]) * __bfloat162float(t.sin[base + partner]));
+        float a = round_bf(dy * __bfloat162float(t.cos[token * t.cos_stride + col]));
+        float b = round_bf(__bfloat162float(g[partner]) * __bfloat162float(t.sin[token * t.sin_stride + partner]));
         dy = round_bf(left ? a + b : a - b);
       }
       const float u = __bfloat162float(x[col]) * s.r[row];
@@ -282,10 +283,10 @@ Support supports(const Context &ctx, const typename C::Args &a, const typename C
     return Support::No("QkRmsRope requires the active CUDA device and its stream");
   if (a.q.size(2) > 256 || a.rq.numel() > (1u << 28) || a.rk.numel() > (1u << 28))
     return Support::No("QkRmsRope CUDA head or row count exceeds kernel limits");
-  if (!a.cos.IsContiguous() || !a.sin.IsContiguous() || !a.wq.IsContiguous() ||
+  if (a.cos.stride(1) != 1 || a.sin.stride(1) != 1 || !a.wq.IsContiguous() ||
       !a.wk.IsContiguous() || !a.rq.IsContiguous() || !a.rk.IsContiguous() ||
       a.q.stride(2) != 1 || a.k.stride(2) != 1)
-    return Support::No("QkRmsRope requires dense auxiliaries and unit column stride");
+    return Support::No("QkRmsRope requires dense weights and statistics, unit head and phase column strides");
   if constexpr (std::is_same_v<C, Bwd>) {
     if (a.dqo.stride(2) != 1 || a.dko.stride(2) != 1 ||
         a.dq.stride(2) != 1 || a.dk.stride(2) != 1 ||
@@ -345,7 +346,8 @@ public:
       q = side(a.q, a.wq, a.rq, a.qo);
       k = side(a.k, a.wk, a.rk, a.ko);
     }
-    const Tables t{read(a.cos), read(a.sin), int(a.q.size(2)), int(a.cos.size(1)), v.eps, v.mode == 1};
+    const Tables t{read(a.cos), read(a.sin), a.cos.stride(0), a.sin.stride(0),
+                   int(a.q.size(2)), int(a.cos.size(1)), v.eps, v.mode == 1};
     const int qw = q.parts ? 16 * q.parts : (q.rows + 3) / 4 * 4;
     const int kw = k.parts ? 16 * k.parts : k.rows;
     const int blocks = (qw + kw + 3) / 4;

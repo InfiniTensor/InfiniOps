@@ -7,3 +7,9 @@ infiniops_add_provider_package(NAME nvidia_cuda_gated_activation ROOT "${CMAKE_C
   PRIVATE_HEADERS ../common/active_stream.h
   SOURCES gated_activation.cu LANGUAGES CXX CUDA
   LINK_LIBRARIES CUDA::cudart CUDA::cuda_driver)
+
+option(INFINIOPS_NVIDIA_GATED_ROWS_ONLINE
+  "Allow online comparison against the matching BF16 CUDA primary on immediate calls" OFF)
+if(INFINIOPS_NVIDIA_GATED_ROWS_ONLINE)
+  target_compile_definitions(infiniops_package_nvidia_cuda_gated_activation PRIVATE INFINIOPS_NVIDIA_GATED_ROWS_ONLINE=1)
+endif()
