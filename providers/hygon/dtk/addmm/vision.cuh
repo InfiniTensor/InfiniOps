@@ -12,9 +12,15 @@ namespace {
 struct VisionProjection final : sdk::Implementation<Contract> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
     const auto n = a.out.size(1), k = a.input.size(1);
+    const auto m = a.out.size(0);
+    bool qualified = m == 1025 && ((k == 1024 && (n == 1024 || n == 4096)) ||
+                                   (k == 4096 && n == 1024));
+#ifdef INFINIOPS_ADDMM_SQUARE
+    qualified |= n == k && ((k == 1152 && (m == 4096 || m == 2048)) ||
+                            (k == 4096 && m == 256) || (k == 1024 && m == 1024));
+#endif
     if (a.out.dtype() != DataType::kBFloat16 || v.alpha != 1.f || v.beta != 1.f ||
-        v.full_fp32 || a.out.size(0) != 1025 ||
-        !((k == 1024 && (n == 1024 || n == 4096)) || (k == 4096 && n == 1024)) ||
+        v.full_fp32 || !qualified ||
         a.input.stride(0) != k || a.input.stride(1) != 1 ||
         a.other.stride(0) != 1 || a.other.stride(1) != k ||
         a.out.stride(0) != n || a.out.stride(1) != 1 ||
@@ -61,7 +67,7 @@ template <int K, int N, int Groups, int Span>
 __global__ void vision_project(const Pack *x, const Pack *w, const __nv_bfloat16 *bias,
                                __nv_bfloat16 *out) {
 #ifdef __gfx936__
-  static_assert((Groups == 1 || Groups == 4) && K % (32 * Groups * Span) == 0);
+  static_assert((Groups == 1 || Groups == 4) && K % 128 == 0 && Span > 0);
   static_assert(sizeof(Pack) == 16 && alignof(Pack) == 16 && N % 64 == 0);
   const int row = blockIdx.x * 64 + (threadIdx.x / 64 % 2) * 32;
   const int col = blockIdx.y * 64 + (threadIdx.x / 128) * 32;
@@ -141,6 +147,25 @@ void VisionProjection::execute(const Context &ctx, const Args &a, const Attrs &)
   const auto *w = static_cast<const Pack *>(a.other.data());
   const auto *b = static_cast<const __nv_bfloat16 *>(a.bias.data());
   auto *y = static_cast<__nv_bfloat16 *>(const_cast<void *>(a.out.data()));
+#ifdef INFINIOPS_ADDMM_SQUARE
+  // Full tiles have no last-row BLAS dependency. Match the grouping of
+  // the original 64-column DTK submissions, including a partial final
+  // group cycle for K=1152. Round the product before adding the bias.
+  if (a.out.size(0) != 1025) {
+    const dim3 tiles(a.out.size(0) / 64, a.out.size(1) / 64);
+    const auto queue = static_cast<cudaStream_t>(ctx.stream);
+    if (a.input.size(1) == 4096)
+      vision_project<4096, 4096, 1, 1><<<tiles, 256, 0, queue>>>(x, w, b, y);
+    else if (a.input.size(1) == 1152)
+      vision_project<1152, 1152, 4, 2><<<tiles, 256, 0, queue>>>(x, w, b, y);
+    else
+      vision_project<1024, 1024, 4, 2><<<tiles, 256, 0, queue>>>(x, w, b, y);
+    const auto status = cudaGetLastError();
+    if (status != cudaSuccess)
+      throw std::runtime_error(std::string("launching square Addmm: ") + cudaGetErrorString(status));
+    return;
+  }
+#endif
   static thread_local hygon::GemmHandlePool<Blas> handles;
   const auto handle = handles.get(ctx.device.index());
   const dim3 grid(16, a.out.size(1) / 64);
