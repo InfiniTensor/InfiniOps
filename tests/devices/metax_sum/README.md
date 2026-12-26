@@ -72,3 +72,18 @@ the two dense column tests. Both orientations use the 512-partial FP32
 tree and one BF16 store. The packed tests repeat the cancellation and
 NaN fixtures with a new input on a second stream. Padded strides, other
 dtypes, neighboring row counts and neighboring column counts are rejected.
+
+## Dense four-way Sum
+
+On the same pinned C500 stack the consumer explicitly selects
+`metax.maca.sum.four` for contiguous BF16 and FP32 reductions over a
+four-element interior axis with at least 128 trailing elements. It checks
+the FP32 fold at distances two and one, a single BF16 rounding, partial
+tiles, both axis signs, both keepdim values, storage and stream rebinding,
+overlap rejection, foreign contexts, asynchronous execution and guards.
+FP16, strided views, adjacent widths and shorter rows keep the default.
+
+The provider is a challenger for immediate calls. A prepared plan keeps
+its binding. With `INFINIOPS_ENABLE_TUNING=ON`, the same ID is eligible
+for measured deployment decisions, keyed separately for each lifetime.
+The default remains available when no decision matches.

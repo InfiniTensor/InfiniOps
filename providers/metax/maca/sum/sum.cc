@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/sum.h>
+#include <infini/ops/online.h>
 #include "../common/synchronous_dnn.h"
 #include <mcr/mc_runtime.h>
 #include <climits>
@@ -152,6 +153,69 @@ __global__ void sum_pair(const T *input, T *output, unsigned inner) {
 __device__ __forceinline__ float ordered_add(float a, float b) {
   return isnan(b) ? __uint_as_float(__float_as_uint(b) | 0x00400000u) : a + b;
 }
+
+// For dense [outer, 4, inner] mcDNN reduces at distances two and one.
+// The initial zero matters for -0. Keep the tree (including NaN priority)
+// in FP32 and round only the final store. Each lane owns an output.
+template <class T>
+__global__ void sum_four(const T *input, T *output, unsigned inner, unsigned outer) {
+  for (unsigned row = blockIdx.y; row < outer; row += gridDim.y) {
+    for (unsigned col = blockIdx.x * blockDim.x + threadIdx.x; col < inner;
+         col += blockDim.x * gridDim.x) {
+      const auto *p = input + row * (4 * inner) + col;
+      const float even = ordered_add(0.f + float(p[0]), float(p[2 * inner]));
+      const float odd = ordered_add(0.f + float(p[inner]), float(p[3 * inner]));
+      output[row * inner + col] = T(ordered_add(even, odd));
+    }
+  }
+}
+
+Support supports_four(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
+  const auto &x = args.input;
+  if (!x.IsContiguous() || (x.dtype() != DataType::kBFloat16 && x.dtype() != DataType::kFloat32))
+    return Support::No("four-way Sum requires dense BF16 or FP32 input");
+  if (auto support = supports(ctx, args, attrs); !support) return support;
+  const auto axis = axis_index(x, attrs);
+  if (x.size(axis) != 4 || x.stride(axis) < 128 || x.numel() == 4 * x.stride(axis) ||
+      !pinned_sum_tree(x))
+    return Support::No("four-way Sum requires a wide interior axis on the qualified C500 stack");
+  return Support::Yes();
+}
+
+class FourPlan final : public sdk::Implementation<Contract> {
+  const metax::ContextIdentity owner_ = metax::current_context();
+
+  template <class T>
+  static void launch(const Contract::Args &args, unsigned inner, mcStream_t stream) {
+    // supports() bounds 4 * outer * inner by INT_MAX. The grid strides
+    // and the last increments also fit in unsigned, including partial tiles.
+    constexpr unsigned threads = 256;
+    const auto outer = static_cast<unsigned>(args.out.numel()) / inner;
+    const dim3 grid(std::min(65535u, (inner + threads - 1) / threads), std::min(65535u, outer));
+    sum_four<T><<<grid, threads, 0, stream>>>(
+        static_cast<const T *>(args.input.data()), static_cast<T *>(const_cast<void *>(args.out.data())),
+        inner, outer);
+  }
+
+ public:
+  Support binding_support(const Context &) const override {
+    if (!owner_.context || !(metax::current_context() == owner_))
+      return Support::No("MetaX four-way Sum requires its preparing context");
+    return Support::Yes();
+  }
+  bool capture_safe() const override { return false; }
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {
+    if (!binding_support(ctx) || !metax_training::Backend::current(ctx) || args.input.device() != ctx.device)
+      throw std::invalid_argument("MetaX Sum rebound to a foreign stream or device");
+    const auto inner = static_cast<unsigned>(args.input.stride(axis_index(args.input, attrs)));
+    const auto stream = static_cast<mcStream_t>(ctx.stream);
+    if (args.input.dtype() == DataType::kFloat32)
+      launch<float>(args, inner, stream);
+    else
+      launch<__maca_bfloat16>(args, inner, stream);
+    metax_training::Backend::check_launch();
+  }
+};
 
 // For these dense FP32 rows mcDNN folds columns 512 apart in increasing
 // order, then halves the distance at every level. A wave keeps the first
@@ -462,6 +526,11 @@ void metax_maca_sum::publish(sdk::Registry &registry) {
         return std::make_unique<MiddlePlan>(args.input, axis);
       return std::make_unique<SumPlan>(ctx, args, attrs);
     }, device});
+  // GROUP registration uses the same immediate dispatcher as CANDIDATE.
+  registry.add_challenger<Contract>({"metax.maca.sum.four", Contract::hash, supports_four,
+    [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+      return std::make_unique<FourPlan>();
+    }, device}, sdk::online::dispatch<Contract>);
   registry.set_default<Contract>(device, id);
 }
 }

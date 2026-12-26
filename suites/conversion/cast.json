@@ -64,6 +64,19 @@
   ],
   "session_cases": [
     {
+      "name": "cast_bf16_to_pitched_fp32_tail",
+      "input": {
+        "shape": [2, 1025], "dtype": "bfloat16",
+        "values": {"count": 2050, "fill": 1.5, "updates": [[0, -2], [1024, 3], [1025, -4], [2049, 7]]}
+      },
+      "out": {
+        "shape": [2, 1025], "strides": [1026, 1], "dtype": "float32",
+        "values": {"count": 2052, "fill": -37, "updates": []},
+        "expected": {"count": 2052, "fill": 1.5, "updates": [[0, -2], [1024, 3], [1025, -37], [1026, -4], [2050, 7], [2051, -37]]}
+      },
+      "attributes": {}
+    },
+    {
       "name": "cast_transposed_fp32_to_bf16",
       "input": {"shape": [2, 3], "strides": [1, 2], "dtype": "float32", "values": [1.00390625, -2, 1.01171875, 4, 5, 6]},
       "out": {"shape": [2, 3], "dtype": "bfloat16", "values": [0, 0, 0, 0, 0, 0], "expected": [1, 1.015625, 5, -2, 4, 6]},
