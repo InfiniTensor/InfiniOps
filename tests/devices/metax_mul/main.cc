@@ -145,6 +145,62 @@ template <class T> struct Case {
   }
 };
 
+// Equal input addresses are a property of this call, not the prepared plan.
+// A shared base address alone also does not imply equal views.
+void test_square_rebind(const sdk::Registry &r, const Context &ctx) {
+  Stream other;
+  auto next = ctx;
+  next.stream = other.value;
+  for (const View &shape : {View({2047}), View({2048}), View({2051}), View({1, 407, 2560}),
+                            View({1, 8, 407, 256}, {833536, 256, 2048, 1})}) {
+    const View out(shape.shape);
+    Storage<float> x(shape, 0, 13), y(shape, 0, 11), offset(shape, 1, 7);
+    Storage<float> square(out, 0, 0), product(out, 0, 0), shifted(out, 1, 0);
+    for (std::size_t i = 0; i < out.span; ++i) {
+      const auto j = shape.index(i, out.shape);
+      const float a = x.host[x.start + j], b = offset.host[offset.start + j];
+      square.host[square.start + i] = a * a;
+      product.host[product.start + i] = a * y.host[y.start + j];
+      shifted.host[shifted.start + i] = b * b;
+    }
+    const auto a = x.tensor(ctx.device), b = y.tensor(ctx.device), c = offset.tensor(ctx.device);
+    const Mul::Args same{a, a, square.tensor(ctx.device)};
+    const Mul::Args different{a, b, product.tensor(ctx.device)};
+    const Mul::Args unaligned{c, c, shifted.tensor(ctx.device)};
+    auto plan = r.prepare<Mul>(ctx, same, {});
+    require(!plan.run_if_supported(ctx, {a, a, a}, {}), "square accepted output alias");
+    plan.run(ctx, same);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    square.verify("square");
+    require(plan.run_if_supported(next, different, {}), "different input rebind");
+    plan.run(next, unaligned);
+    check(mcStreamSynchronize(other.value));
+    product.verify("distinct product");
+    shifted.verify("unaligned square");
+    check(mcMemsetAsync(static_cast<float *>(square.gpu.data) + square.start, 0,
+                        out.span * sizeof(float), static_cast<mcStream_t>(ctx.stream)));
+    plan.run(ctx, same);
+    check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+    square.verify("restored square");
+    x.verify("square input");
+    y.verify("second input");
+    offset.verify("shifted input");
+  }
+
+  View shape({16, 256});
+  Storage<float> x(shape, 0, 3), z(shape, 0, 0);
+  for (unsigned i = 0; i < shape.span; ++i)
+    z.host[z.start + i] = x.host[x.start + i] * x.host[x.start + i % 256];
+  const auto a = x.tensor(ctx.device);
+  Tensor row(static_cast<float *>(x.gpu.data) + x.start, shape.shape, DataType::kFloat32,
+             ctx.device, {0, 1});
+  Mul::Args args{a, row, z.tensor(ctx.device)};
+  r.prepare<Mul>(ctx, args, {}).run(ctx, args);
+  check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+  x.verify("shared base");
+  z.verify("shared base broadcast");
+}
+
 template <class T> void run(const sdk::Registry &r, const Context &ctx) {
   Stream second_stream;
   auto next = ctx;
@@ -267,6 +323,7 @@ int main() {
     run<std::uint16_t>(local, ctx);
     run<Half>(local, ctx);
     run<float>(local, ctx);
+    test_square_rebind(local, ctx);
     std::cout << "PASS MetaX Mul BF16 FP16 FP32\n";
     return 0;
   } catch (const std::exception &e) {
