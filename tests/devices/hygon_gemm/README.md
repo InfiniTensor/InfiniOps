@@ -54,3 +54,31 @@ the default registry selection with reduced precision permitted. It checks
 an ordered FP32 host reference, cancellation, overflow, tail rows, both
 compact weight layouts, explicit transpose, padding, adjacent K sizes and
 plan rebinding to misaligned inputs on a second stream.
+
+## BF16 reduction permissions for narrow projections
+
+Build the same typed-only interleave target with the full native Hygon SDK.
+With the default SDK, run `hygon_gemm_interleave 0 132 4 TN projection`
+and repeat with NN. Relaxed calls should stay on the strided route.
+For a separate gfx936 SDK built with `-DINFINIOPS_HYGON_NARROW_BLAS=ON`,
+append `narrow` after `projection` or `mixed`. Only use this opt-in build
+for controlled comparisons. Training loss equivalence is unresolved.
+Use row counts 63, 64, 109, 132, 173, 209, 256 and 257 on idle devices.
+This passes the permission to reduce precision on all calls and checks
+the selected provider as well as the exact rounded output. It alternates
+explicit transposition and a compact transpose view for TN. With the option enabled, for 64–256
+rows, 3584-by-8 TN, 1024-by-16 TN and 1024-by-8 TN or NN should use DTK
+BLAS. The 1024-by-12 control and boundary rows 63 and 257 remain on their
+prior route. A non-unit scaling factor or a prohibition on split-K must
+still exclude this permissive DTK route. Keep projection probes within
+512 rows so the generic strided implementation supports every control.
+
+For non-integral inputs, repeat the row and layout sweep above using
+`hygon_gemm_interleave 0 132 6 TN mixed`. Six rounds pair compact transpose
+views with explicit transposition for normal inputs, varying powers of two,
+and cancellation pairs. Each shape first exercises the permissive route,
+then the no-split-K fallback, then the default. Each result must be finite
+and within a relative L2 norm of 0.005 of a sequential CPU FP32 reference.
+The mixed records report round, M, K, N, policy (0 permissive, 1 unsplit,
+2 default), DTK selection, entries differing from the permissive output,
+relative L2 error, 99th percentile absolute error, and maximum absolute error.

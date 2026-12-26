@@ -8,3 +8,13 @@ infiniops_add_provider_package(NAME hygon_dtk_int_cast ROOT "${CMAKE_CURRENT_LIS
   SOURCES cast.cc LANGUAGES CXX CUDA_RUNTIME dtk
   INCLUDE_DIRS "${_hygon_dtk_include}" LINK_LIBRARIES CUDA::cudart "${_hygon_dtk_hip_runtime}")
 infiniops_hygon_dtk_device_code(infiniops_package_hygon_dtk_int_cast)
+
+option(INFINIOPS_HYGON_CAST_SCORE_ROWS "Enable experimental gfx936 4096-wide attention score Cast" OFF)
+if(INFINIOPS_HYGON_CAST_SCORE_ROWS)
+  if(NOT INFINIOPS_HYGON_ARCH STREQUAL "gfx936")
+    message(FATAL_ERROR "Attention score Cast requires gfx936")
+  endif()
+  target_compile_definitions(infiniops_package_hygon_dtk_int_cast PRIVATE INFINIOPS_HYGON_CAST_SCORE_ROWS=1)
+  set_property(TARGET infiniops_package_hygon_dtk_int_cast APPEND PROPERTY
+    INFINIOPS_PRIVATE_HEADERS provider-package.cmake)
+endif()

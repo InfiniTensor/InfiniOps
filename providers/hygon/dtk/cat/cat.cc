@@ -1,4 +1,6 @@
 #include <cuda_runtime.h>
+#include <optional>
+#include <limits>
 #include "../../../common/copy/contiguous_cat.h"
 #include "../../../common/cuda_style/copy/cat.cuh"
 
@@ -11,9 +13,105 @@ using Contract = contracts::Cat;
 namespace cat = movement::contiguous_cat;
 constexpr auto device = Device::Type::kHygon;
 
+// Cat V1 validates spans, nonnegative strides and disjoint output. Keep
+// source strides in bytes (including broadcasts) and bind pointers per call.
+struct Strides {
+  std::size_t batch, head, row;
+
+  static Strides describe(const Tensor &t) {
+    const auto stride = [&](unsigned back) -> std::size_t {
+      if (t.ndim() < back || t.size(t.ndim() - back) == 1) return 0;
+      return t.stride(t.ndim() - back) * t.element_size();
+    };
+    return {stride(4), stride(3), stride(2)};
+  }
+
+  __device__ std::size_t offset(unsigned row_index) const {
+    return blockIdx.z * batch + blockIdx.y * head + row_index * row;
+  }
+};
+
+template <class Word, bool stack>
+__global__ void join(Word *out, const char *a, const char *b, Strides left, Strides right,
+                     unsigned count, unsigned pitch, unsigned split) {
+  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= count) return;
+  const unsigned row = i / pitch;
+  const unsigned col = i % pitch;
+  const auto dst = (blockIdx.z * gridDim.y + blockIdx.y) * count + i;
+  if ((stack ? row : col) < split)
+    out[dst] = reinterpret_cast<const Word *>(a + left.offset(row))[col];
+  else
+    out[dst] = reinterpret_cast<const Word *>(b + right.offset(stack ? row - split : row))
+                   [stack ? col : col - split];
+}
+
+struct Pair {
+  unsigned batches{}, heads{}, rows{}, pitch{}, split{};
+  bool stack{};
+  Strides left{}, right{};
+
+  static Pair describe(const Contract::Args &args, std::int64_t axis) {
+    const auto &out = args.out;
+    const auto rank = out.ndim();
+    if (args.inputs.size() != 2 || rank < 2 || rank > 4 || !out.numel() ||
+        !out.IsContiguous() || out.numel() > std::numeric_limits<unsigned>::max() / out.element_size())
+      return {};
+    if (axis < 0) axis += rank;
+    const bool stack = rank == 2 && axis == 0;
+    if (!stack && axis != static_cast<std::int64_t>(rank - 1)) return {};
+    const auto &a = args.inputs[0];
+    const auto &b = args.inputs[1];
+    if (!a.numel() || !b.numel() || a.stride(rank - 1) != 1 || b.stride(rank - 1) != 1 ||
+        (a.IsContiguous() && b.IsContiguous())) return {};
+    const auto batches = rank == 4 ? out.size(0) : 1;
+    const auto heads = rank >= 3 ? out.size(rank - 3) : 1;
+    if (batches > 65535 || heads > 65535) return {};
+    return {unsigned(batches), unsigned(heads), unsigned(out.size(rank - 2)),
+            unsigned(out.size(rank - 1) * out.element_size()),
+            unsigned(stack ? a.size(0) : a.size(rank - 1) * out.element_size()),
+            stack, Strides::describe(a), Strides::describe(b)};
+  }
+
+  void launch(cudaStream_t stream, const Contract::Args &args) const {
+    auto *out = const_cast<void *>(args.out.data());
+    auto *a = static_cast<const char *>(args.inputs[0].data());
+    auto *b = static_cast<const char *>(args.inputs[1].data());
+    const auto alignment = reinterpret_cast<std::uintptr_t>(out) |
+        reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b) |
+        left.batch | left.head | left.row | right.batch | right.head | right.row |
+        pitch | (stack ? 0 : split);
+    const auto submit_pair = [&](auto word) {
+      using W = decltype(word);
+      const unsigned threads = stack ? 256 : 128;
+      const unsigned width = pitch / sizeof(W);
+      const unsigned count = rows * width;
+      const dim3 grid((count - 1) / threads + 1, heads, batches);
+      if (stack)
+        join<W, true><<<grid, threads, 0, stream>>>(
+            static_cast<W *>(out), a, b, left, right, count, width, split);
+      else
+        join<W, false><<<grid, threads, 0, stream>>>(
+            static_cast<W *>(out), a, b, left, right, count, width, split / sizeof(W));
+    };
+    if (!(alignment % 16)) submit_pair(uint4{});
+    else if (!(alignment % 4)) submit_pair(std::uint32_t{});
+    else if (!(alignment % 2)) submit_pair(std::uint16_t{});
+    else submit_pair(std::uint8_t{});
+  }
+};
+
 Support supports(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) {
-  auto support = cat::supports(ctx, args, attrs);
-  if (!support) return support;
+  if (Pair::describe(args, attrs.dim).rows) {
+    // A single launch is independent of the memcpy fallback's run budget.
+    int current = -1;
+    if (!ctx.stream || infini::rt::runtime_device_type() != device ||
+        cat::rt::GetDevice(&current) != cat::rt::kSuccess || current != ctx.device.index())
+      return Support::No("Cat requires an active DTK execution stream");
+  } else {
+    auto support = cat::supports(ctx, args, attrs);
+    if (!support) return support;
+  }
   int owner = -1;
   if (ctx.stream && (hipStreamGetDevice(ctx.stream, &owner) != 0 || owner != ctx.device.index()))
     return Support::No("DTK Cat requires a stream on the active device");
@@ -112,19 +210,22 @@ void launch_shards(cudaStream_t stream, const Contract::Args &args) {
 
 class Plan final : public sdk::Implementation<Contract> {
   cuda_style::cat::Geometry shape_;
-  cat::Layout layout_;
-  bool shards_; // Keep the existing gather kernel for balanced dense lists.
+  Pair pair_;
+  std::optional<cat::Layout> layout_;
 public:
   Plan(const Contract::Args &args, const Contract::Attrs &attrs)
-      : shape_(cuda_style::cat::Geometry::describe(args, attrs.dim)), layout_(args, attrs),
-        shards_(!shape_.rows && packable(args, attrs.dim)) {}
+      : shape_(cuda_style::cat::Geometry::describe(args, attrs.dim)), pair_(Pair::describe(args, attrs.dim)) {
+    if (!shape_.rows && !pair_.rows && !packable(args, attrs.dim))
+      layout_.emplace(args, attrs);
+  }
 
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
     if (!args.out.numel()) return;
     check(cudaGetLastError());
-    if (shards_) launch_shards(static_cast<cudaStream_t>(ctx.stream), args);
+    if (layout_) return layout_->execute(static_cast<cat::rt::Stream>(ctx.stream), args, submit);
+    if (pair_.rows) pair_.launch(static_cast<cudaStream_t>(ctx.stream), args);
     else if (shape_.rows) shape_.launch(static_cast<cudaStream_t>(ctx.stream), args);
-    else return layout_.execute(static_cast<cat::rt::Stream>(ctx.stream), args, submit);
+    else launch_shards(static_cast<cudaStream_t>(ctx.stream), args);
     check(cudaGetLastError());
   }
 };

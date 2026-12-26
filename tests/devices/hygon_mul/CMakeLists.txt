@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.18)
+project(HygonMulProbe LANGUAGES CXX)
+
+find_package(InfiniRT CONFIG REQUIRED)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../providers/hygon/dtk/Runtime.cmake")
+if(NOT InfiniRT_WITH_HYGON)
+  message(FATAL_ERROR "The Mul probe requires a Hygon SDK")
+endif()
+add_executable(hygon_mul main.cc)
+target_compile_features(hygon_mul PRIVATE cxx_std_17)
+target_include_directories(hygon_mul PRIVATE "${_hygon_dtk_include}")
+target_link_libraries(hygon_mul PRIVATE InfiniOps::infiniops CUDA::cudart)

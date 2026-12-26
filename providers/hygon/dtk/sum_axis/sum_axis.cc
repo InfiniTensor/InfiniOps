@@ -30,6 +30,53 @@ template<class T> __global__ void sum_axis(const T* input,T* out,std::size_t cou
   out[i]=cast_value<T>(value);
  }
 }
+// Load a slab in parallel, then let one lane per column consume it in
+// row order. Splitting the additions into partial sums would change rounding.
+constexpr unsigned tile_columns = 8;
+constexpr unsigned tile_rows = 256;
+constexpr unsigned column_threads = 256;
+
+template <class T>
+__global__ void sum_columns(const T *input, T *out, unsigned rows, unsigned columns) {
+  __shared__ float tile[tile_rows][tile_columns];
+  const unsigned tid = threadIdx.x;
+  const unsigned lane = tid % tile_columns;
+  const unsigned col = blockIdx.x * tile_columns + lane;
+  float value = 0;
+  for (unsigned start = 0; start < rows; start += tile_rows) {
+#pragma unroll
+    for (unsigned i = tid / tile_columns; i < tile_rows; i += column_threads / tile_columns) {
+      if (start + i < rows && col < columns)
+        tile[i][lane] = read_value(input[(start + i) * columns + col]);
+    }
+    __syncthreads();
+    if (tid < tile_columns && col < columns) {
+      const unsigned valid = rows - start < tile_rows ? rows - start : tile_rows;
+#pragma unroll 32
+      for (unsigned i = 0; i < valid; ++i)
+        value += tile[i][lane];
+    }
+    __syncthreads();
+  }
+  if (tid < tile_columns && col < columns)
+    out[col] = cast_value<T>(value);
+}
+
+template <class T>
+void launch_sum(const Contract::Args &a, std::size_t count, std::size_t reduction,
+                std::size_t inner, cudaStream_t stream) {
+  const auto *input = static_cast<const T *>(a.input.data());
+  auto *out = static_cast<T *>(const_cast<void *>(a.out.data()));
+  if (count == inner && inner >= 256 && inner <= 8192 && reduction >= 128 && reduction <= 4096) {
+    const auto blocks = static_cast<unsigned>((inner + tile_columns - 1) / tile_columns);
+    sum_columns<<<blocks, column_threads, 0, stream>>>(
+        input, out, static_cast<unsigned>(reduction), static_cast<unsigned>(inner));
+  } else {
+    const auto blocks = static_cast<unsigned>(std::min<std::size_t>(65535, 1 + (count - 1) / 256));
+    sum_axis<<<blocks, 256, 0, stream>>>(input, out, count, reduction, inner);
+  }
+}
+
 // Same rank-4..8 logical-index mapping as the qualified MetaX provider.
 struct NDInfo { long long sizes[8], strides[8], axis_size; int rank, axis; unsigned long long count; };
 template<class T> __global__ void reduce_nd(const T* in,T* out,NDInfo m) {
@@ -116,12 +163,11 @@ class Plan final:public sdk::Implementation<Contract> {
     const auto count=a.out.numel();if(!count)return;
     std::size_t reduction=0,inner=0;
     if(!geometry(a,attrs,reduction,inner))throw std::invalid_argument("Hygon Sum invalid geometry");
-    const auto blocks=static_cast<unsigned>(std::min<std::size_t>(65535,1+(count-1)/256));
-    if(a.input.dtype()==DataType::kFloat32)
-      sum_axis<float><<<blocks,256,0,static_cast<cudaStream_t>(c.stream)>>>(
-       static_cast<const float *>(a.input.data()),static_cast<float *>(const_cast<void *>(a.out.data())),count,reduction,inner);
-    else sum_axis<__nv_bfloat16><<<blocks,256,0,static_cast<cudaStream_t>(c.stream)>>>(
-       static_cast<const __nv_bfloat16 *>(a.input.data()),static_cast<__nv_bfloat16 *>(const_cast<void *>(a.out.data())),count,reduction,inner);
+    auto stream = static_cast<cudaStream_t>(c.stream);
+    if (a.input.dtype() == DataType::kFloat32)
+      launch_sum<float>(a, count, reduction, inner, stream);
+    else
+      launch_sum<__nv_bfloat16>(a, count, reduction, inner, stream);
     const auto status=cudaPeekAtLastError();
     if(status!=cudaSuccess)throw std::runtime_error(cudaGetErrorString(status));
   }

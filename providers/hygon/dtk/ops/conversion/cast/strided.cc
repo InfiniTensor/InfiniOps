@@ -92,6 +92,7 @@ struct HygonCast final : FloatingKernel<contracts::Cast> {
     return support;
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
+#ifdef INFINIOPS_HYGON_CAST_PLANES
     const Size n = a.out.numel();
     // Bound all tile coordinates before narrowing. The default contiguous
     // provider takes precedence over this domain.
@@ -103,6 +104,7 @@ struct HygonCast final : FloatingKernel<contracts::Cast> {
       if (from == DataType::kFloat32 && to == DataType::kBFloat16 &&
           launch_planes<float, BFloat>(a.input, a.out, stream)) return;
     }
+#endif
     Native{}.execute(ctx, a, v);
   }
 };

@@ -1,5 +1,6 @@
 #include "../../../common/deterministic_convolution_backward/groups.h"
 #include "../../../common/checked_create.h"
+#include "../../../common/workspace.h"
 #include <infini/ops/contracts/convolution_backward.h>
 #include <infini/rt/device_guard.h>
 #include <cuda_runtime.h>
@@ -25,8 +26,11 @@ void check(miopenStatus_t status, const char *operation) {
 }
 bool active(const Context &context) {
   int ordinal = -1;
+  hipDevice_t owner = -1;
   return context.device.type() == device && context.stream &&
-         cudaGetDevice(&ordinal) == cudaSuccess && ordinal == context.device.index();
+         cudaGetDevice(&ordinal) == cudaSuccess && ordinal == context.device.index() &&
+         hipStreamGetDevice(static_cast<hipStream_t>(context.stream), &owner) == hipSuccess &&
+         owner == ordinal;
 }
 bool tensor(const Context &context, const Tensor &value) {
   if (value.device() != context.device || value.dtype() != DataType::kFloat32 ||
@@ -64,17 +68,25 @@ Support supports(const Context &context, const Contract::Args &args, const Contr
   }
   return Support::Yes();
 }
+HygonConvGeometry geometry(const Contract::Args &a, const Contract::Attrs &v) {
+  return {int(a.input.size(0)), int(a.input.size(1)), int(a.weight.size(0)),
+          int(a.input.size(2)), int(a.input.size(3)), int(a.grad_out.size(2)),
+          int(a.grad_out.size(3)), int(a.weight.size(2)), int(a.weight.size(3)),
+          int(v.stride[0]), int(v.stride[1]), int(v.padding[0]), int(v.padding[1]), v.groups != 1};
+}
 class DeterministicPlan final : public sdk::Implementation<Contract> {
  public:
-  explicit DeterministicPlan(const Context &c) : device_(c.device), stream_(c.stream) {}
+  DeterministicPlan(const Context &c, HygonConvGeometry geometry)
+      : device_(c.device), stream_(c.stream), geometry_(geometry) {}
   bool capture_safe() const override { return false; }
-  void execute(const Context &c, const Contract::Args &a, const Contract::Attrs &v) override {
+  Support binding_support(const Context &c) const override {
+    if (c.device != device_ || c.stream != stream_)
+      return Support::No("convolution backward requires the prepared device and stream");
+    return Support::Yes();
+  }
+  void execute(const Context &c, const Contract::Args &a, const Contract::Attrs &) override {
     if (!active(c) || c.device != device_ || c.stream != stream_)
       throw std::runtime_error("deterministic convolution backward requires owning device and stream");
-    HygonConvGeometry g{int(a.input.size(0)), int(a.input.size(1)), int(a.weight.size(0)),
-        int(a.input.size(2)), int(a.input.size(3)), int(a.grad_out.size(2)),
-        int(a.grad_out.size(3)), int(a.weight.size(2)), int(a.weight.size(3)),
-        int(v.stride[0]), int(v.stride[1]), int(v.padding[0]), int(v.padding[1]), v.groups != 1};
     auto stream = static_cast<cudaStream_t>(stream_);
     const auto status = hygon_deterministic_conv_backward(
         static_cast<const float *>(a.input.data()), static_cast<const float *>(a.weight.data()),
@@ -83,7 +95,7 @@ class DeterministicPlan final : public sdk::Implementation<Contract> {
         a.grad_input ? int(a.grad_input->numel()) : 0,
         a.grad_weight ? const_cast<float *>(static_cast<const float *>(a.grad_weight->data())) : nullptr,
         a.grad_weight ? int(a.grad_weight->numel()) : 0,
-        a.grad_bias ? static_cast<float *>(const_cast<void *>(a.grad_bias->data())) : nullptr, g, stream);
+        a.grad_bias ? static_cast<float *>(const_cast<void *>(a.grad_bias->data())) : nullptr, geometry_, stream);
     if (status != cudaSuccess) {
       const auto drain = cudaStreamSynchronize(stream);
       std::string message = cudaGetErrorString(status);
@@ -94,6 +106,7 @@ class DeterministicPlan final : public sdk::Implementation<Contract> {
  private:
   Device device_;
   void *stream_;
+  HygonConvGeometry geometry_;
 };
 class Plan final : public sdk::Implementation<Contract> {
  public:
@@ -122,11 +135,17 @@ class Plan final : public sdk::Implementation<Contract> {
   ~Plan() noexcept override { release(); }
   std::size_t workspace_size_in_bytes() const override { return workspace_; }
   bool capture_safe() const override { return false; }
+  Support binding_support(const Context &c) const override {
+    if (c.device.index() != index_ || c.stream != stream_)
+      return Support::No("convolution backward requires the prepared device and stream");
+    return Support::Yes();
+  }
   void execute(const Context &c, const Contract::Args &a, const Contract::Attrs &) override {
     if (!active(c) || c.device.index() != index_ || c.stream != stream_)
       throw std::runtime_error("MIOpen convolution backward plan requires owning device and stream");
-    if (workspace_ && (!c.workspace || c.workspace_size_in_bytes < workspace_))
-      throw std::runtime_error("MIOpen convolution backward requires sufficient workspace");
+    provider_detail::check_workspace(c, workspace_, alignof(float),
+        {&a.input, &a.weight, &a.grad_out, a.grad_input ? &*a.grad_input : nullptr,
+         a.grad_weight ? &*a.grad_weight : nullptr});
     if (data_)
       submitted(miopenConvolutionBackwardDataImmediate(handle_, dy_, a.grad_out.data(), w_,
           a.weight.data(), conv_, x_, const_cast<void *>(a.grad_input->data()), c.workspace,
@@ -208,8 +227,9 @@ void hygon_dtk_convolution_backward::publish(sdk::Registry &registry) {
   const std::string id = "hygon.miopen.convolution_backward";
   registry.add<Contract>({id, Contract::hash, supports,
       [](const Context &c, const Contract::Args &a, const Contract::Attrs &v) {
+        const auto g = geometry(a, v);
         if (v.deterministic || v.groups != 1 || a.grad_bias)
-          return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<DeterministicPlan>(c));
+          return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<DeterministicPlan>(c, g));
         return std::unique_ptr<sdk::Kernel<Contract>>(std::make_unique<Plan>(c, a, v));
       }, device});
   registry.set_default<Contract>(device, id);

@@ -3,6 +3,7 @@
 #include "native/cuda/hygon/runtime_.h"
 #include "../../../common/cuda_style/mul/submission.h"
 #include <cuda_runtime.h>
+#include "linear.cuh"
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -15,15 +16,25 @@ constexpr auto device=Device::Type::kHygon;
 using Backend=Runtime<device>;
 class MulPlan final : public sdk::Implementation<Contract> {
  public:
-  explicit MulPlan(const Contract::Args &a): submission_(a.input,a.other,a.out) {}
+  explicit MulPlan(const Contract::Args &a)
+      : layout_(LinearLayout::prepare(a.input, a.other, a.out)),
+        submission_(a.input, a.other, a.out) {}
   void execute(const Context &c,const Contract::Args &a,const Contract::Attrs &) override {
     if (!a.out.numel()) return;
-    submission_.run(static_cast<Backend::Stream>(c.stream),a.input.data(),a.other.data(),const_cast<void *>(a.out.data()));
+    auto stream = static_cast<Backend::Stream>(c.stream);
+    if (layout_.pattern == Pattern::Generic)
+      submission_.run(stream, a.input.data(), a.other.data(), const_cast<void *>(a.out.data()));
+    else if (a.out.dtype() == DataType::kFloat32)
+      submit_linear<float>(stream, layout_, a.input, a.other, a.out);
+    else
+      submit_linear<TypeMapType<device, DataType::kBFloat16>>(stream, layout_, a.input, a.other, a.out);
     const auto status = cudaGetLastError();
     if (status != cudaSuccess)
       throw std::runtime_error(std::string("Hygon Mul launch failed: ") + cudaGetErrorString(status));
   }
- private: cuda_style::MulSubmission<Backend, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true> submission_;
+ private:
+  LinearLayout layout_;
+  cuda_style::MulSubmission<Backend, cuda_style::LocalMetadata<CudaDeviceBuffer<Backend>>, true> submission_;
 };
 Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs &) {
   if(!c.stream)
@@ -45,8 +56,8 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
      cudaGetDeviceProperties(&props,current)!=cudaSuccess)
     return Support::No("Hygon Mul device query failed");
   auto block=RuntimeUtils<device>::GetOptimalBlockSize();
-  if(block<=0 || props.maxThreadsPerBlock<block || props.maxGridSize[0]<=0 || count>limit ||
-     (count && (count-1)/block+1>static_cast<std::size_t>(props.maxGridSize[0])))
+  if(block<256 || props.maxThreadsPerBlock<block || props.maxGridSize[0]<=0 || count>limit ||
+     (count && (count-1)/256+1>static_cast<std::size_t>(props.maxGridSize[0])))
     return Support::No("Hygon Mul exceeds launch limits");
   return Support::Yes();
 }

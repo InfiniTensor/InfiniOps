@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/silu_and_mul_staged.h>
+#include "../common/packed_silu.cuh"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cuda_bf16.h>
@@ -82,7 +83,10 @@ class Plan final : public sdk::Implementation<Contract> {
     const auto stream = static_cast<cudaStream_t>(context.stream);
     switch (args.out.dtype()) {
       case DataType::kFloat16: launch<__half>(args, stream); break;
-      case DataType::kBFloat16: launch<__nv_bfloat16>(args, stream); break;
+      case DataType::kBFloat16:
+        if (!hygon::packed_silu::launch<true>(args.input, args.out, stream))
+          launch<__nv_bfloat16>(args, stream);
+        break;
       case DataType::kFloat32: launch<float>(args, stream); break;
       default: throw std::invalid_argument("Hygon staged SiLU unsupported dtype");
     }
