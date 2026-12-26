@@ -70,19 +70,22 @@ void verify(const std::vector<float> &input, const float *out, int width) {
 
 void exercise(const sdk::Registry &reg, int width, int count) {
   auto a = pattern(width, count, 0), b = pattern(width, count, 53);
-  Buffer x(a.size() * sizeof(float)), u(x.bytes);
+  // Rebind to a one-element offset on a second stream.
+  std::vector<float> shifted(b.size() + 2, -31.f);
+  std::copy(b.begin(), b.end(), shifted.begin() + 1);
+  Buffer x(a.size() * sizeof(float)), u(shifted.size() * sizeof(float));
   // Offset both outputs and guard the storage on either side of the last tile.
   std::vector<float> guard(a.size() + 2, -17.f);
   Buffer y(guard.size() * sizeof(float)), v(y.bytes);
   x.put(a);
-  u.put(b);
+  u.put(shifted);
   y.put(guard);
   v.put(guard);
   const Tensor::Shape shape{1, 1, size_t(count), size_t(width)};
   auto view = [&](Buffer &p, int offset = 0) {
     return Tensor(static_cast<float *>(p.data) + offset, shape, DataType::kFloat32, device);
   };
-  const Op::Args first{view(x), view(y, 1)}, second{view(u), view(v, 1)};
+  const Op::Args first{view(x), view(y, 1)}, second{view(u, 1), view(v, 1)};
   Queue q1, q2;
   Context ctx(device);
   ctx.stream = q1.value;
@@ -107,8 +110,9 @@ void exercise(const sdk::Registry &reg, int width, int count) {
   check_output(b, v);
   auto original = x.get<float>(), rebound = u.get<float>();
   require(!std::memcmp(original.data(), a.data(), x.bytes) &&
-          !std::memcmp(rebound.data(), b.data(), u.bytes), "input mutated");
+          !std::memcmp(rebound.data(), shifted.data(), u.bytes), "input mutated");
   require(!plan.run_if_supported(ctx, {view(x), view(x)}, {dim}), "rebound alias accepted");
+  require(!plan.run_if_supported(ctx, {view(u, 1), view(u)}, {dim}), "partial alias accepted");
 }
 
 void qualification(const sdk::Registry &reg) {
@@ -149,6 +153,13 @@ void qualification(const sdk::Registry &reg) {
 
 void regression(const sdk::Registry &reg) {
   qualification(reg);
+  // Full attention matrices and partial tiles on either side of the
+  // 1024-row threshold. Include the last task's next DMA slot.
+  for (int w : {1024, 2048}) {
+    for (int n : {1023, 1024, 1025, 1033, 1535, 1537, 2048})
+      exercise(reg, w, n);
+    std::cout << "PASS FP32 masked rows width=" << w << std::endl;
+  }
   // Every possible tail, initial partial loads, task boundary and slot reuse.
   for (int n : {1, 9, 10, 11, 12, 319, 320, 321, 576, 641, 642, 643, 644, 645,
                 646, 647, 648, 649, 650})

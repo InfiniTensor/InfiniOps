@@ -4,6 +4,104 @@
 
 namespace infini::ops::cambricon {
 namespace {
+// A token owns both views. Gather exactly the rotary span of each head,
+// including when the next head is a whole sequence away in storage.
+using Word = RopeTile::Word;
+constexpr int width = 128, pairs = width / 2;
+
+__mlu_func__ Word *gather_heads(Word *dst, void *data, RotaryHeads h,
+                                int batch, int row, std::size_t offset) {
+  auto *p = static_cast<Word *>(data) +
+            batch * h.batch_stride + row * h.token_stride + offset;
+  constexpr int bytes = width * sizeof(Word);
+  if (h.head_stride == width)
+    __memcpy_async(dst, p, h.count * bytes, GDRAM2NRAM);
+  else
+    __memcpy_async(dst, p, bytes, GDRAM2NRAM, bytes, int(h.head_stride) * 2, int(h.count) - 1);
+  return p;
+}
+
+__mlu_func__ void scatter_heads(Word *dst, const Word *src, RotaryHeads h) {
+  constexpr int bytes = width * sizeof(Word);
+  if (h.head_stride == width)
+    __memcpy_async(dst, src, h.count * bytes, NRAM2GDRAM);
+  else
+    __memcpy_async(dst, src, bytes, NRAM2GDRAM, int(h.head_stride) * 2, bytes, int(h.count) - 1);
+}
+
+struct PackedToken {
+  static constexpr int capacity = 2 * 32 * width;
+  Word data[capacity], phase16[width];
+  float phase[width];
+  Word *q, *k;
+
+  __mlu_func__ void load(const RotaryGeometry &g, int token, const std::int64_t *positions,
+                         void *query, void *key, const void *cache, bool fp32) {
+    const int sequence = g.sequence_length;
+    const int batch = token / sequence, row = token % sequence;
+    q = gather_heads(data, query, g.query, batch, row, g.offset);
+    if (key) k = gather_heads(data + g.query.count * width, key, g.key, batch, row, g.offset);
+    const auto index = positions[token] * g.cache_stride;
+    if (fp32)
+      __memcpy_async(phase, static_cast<const float *>(cache) + index, sizeof(phase), GDRAM2NRAM);
+    else
+      __memcpy_async(phase16, static_cast<const Word *>(cache) + index, sizeof(phase16), GDRAM2NRAM);
+  }
+};
+
+__mlu_global__ void rotate_packed(RotaryGeometry g, const std::int64_t *positions,
+                                  void *query, void *key, const void *cache, bool fp32) {
+  if (__is_mpu()) return;
+  __nram__ PackedToken slots[2];
+  __nram__ float values[PackedToken::capacity], result[PackedToken::capacity];
+  const int heads = g.query.count + g.key.count, n = heads * pairs;
+  auto *x = values, *y = values + n, *left = result, *right = result + n;
+  // The dispatcher guarantees at least one token per task. Finish the
+  // previous write before recycling its slot to prefetch the next token.
+  slots[0].load(g, taskId, positions, query, key, cache, fp32);
+  int slot = 0;
+  for (int token = taskId; token < int(g.tokens); token += taskDim) {
+    __sync();
+    auto &cur = slots[slot];
+    slot = 1 - slot;
+    if (token + taskDim < int(g.tokens))
+      slots[slot].load(g, token + taskDim, positions, query, key, cache, fp32);
+    auto *raw = cur.data;
+    auto *phase = cur.phase, *sine = phase + pairs;
+    if (!fp32) __bang_bfloat162float(phase, cur.phase16, width);
+    if (g.inverse) __bang_mul_scalar(sine, sine, -1.f, pairs);
+
+    // Rearrange only on chip. Both pair conventions use the same FP32
+    // products and ordered subtraction/addition as the original kernels.
+    __bang_bfloat162float(result, raw, 2 * n);
+    constexpr int bytes = pairs * sizeof(float);
+    if (g.is_neox) {
+      __memcpy(x, result, bytes, NRAM2NRAM, bytes, 2 * bytes, heads - 1);
+      __memcpy(y, result + pairs, bytes, NRAM2NRAM, bytes, 2 * bytes, heads - 1);
+    } else {
+      __bang_transpose(values, result, n, 2);
+    }
+    __bang_cycle_mul(left, x, phase, n, pairs);
+    __bang_cycle_mul(right, y, sine, n, pairs);
+    __bang_sub(left, left, right, n);
+    __bang_cycle_mul(right, y, phase, n, pairs);
+    __bang_cycle_mul(x, x, sine, n, pairs);
+    __bang_add(right, right, x, n);
+    if (g.is_neox) {
+      __memcpy(values, left, bytes, NRAM2NRAM, 2 * bytes, bytes, heads - 1);
+      __memcpy(values + pairs, right, bytes, NRAM2NRAM, 2 * bytes, bytes, heads - 1);
+    } else {
+      __bang_transpose(values, result, 2, n);
+    }
+    __bang_float2bfloat16_rn(raw, values, 2 * n);
+    // Finish the BF16 conversion before DMA reads the output slot.
+    __sync();
+    scatter_heads(cur.q, raw, g.query);
+    if (key) scatter_heads(cur.k, raw + g.query.count * width, g.key);
+  }
+  __sync();
+}
+
 __mlu_func__ void rotate_view(RopeTile &tile, void *data, RotaryHeads h,
                               int batch, int row, std::size_t offset, int pairs) {
   auto *p = static_cast<RopeTile::Word *>(data) +
@@ -33,7 +131,10 @@ __mlu_global__ void rotate_qk(RotaryGeometry g, const std::int64_t *positions,
 void rotate_tokens(cnrtQueue_t queue, RotaryGeometry g, const std::int64_t *positions,
                    void *query, void *key, const void *cache, bool fp32) {
   const cnrtDim3_t grid = {4, 8, 1};
-  rotate_qk<<<grid, cnrtFuncTypeUnion1, queue>>>(g, positions, query, key, cache, fp32);
+  if (g.width == width)
+    rotate_packed<<<grid, cnrtFuncTypeUnion1, queue>>>(g, positions, query, key, cache, fp32);
+  else
+    rotate_qk<<<grid, cnrtFuncTypeUnion1, queue>>>(g, positions, query, key, cache, fp32);
   if (cnrtGetLastError() != cnrtSuccess)
     throw std::runtime_error("BANG rotary embedding submission failed");
 }

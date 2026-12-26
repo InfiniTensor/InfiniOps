@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <iostream>
 #include <random>
+#include <type_traits>
 
 namespace {
 using namespace cambricon_test;
@@ -43,28 +44,41 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
   auto reference = registry.prepare<Grad>(ctx, a, attrs);
   setenv(key, mode, 1);
   auto trial = registry.prepare<Grad>(ctx, a, attrs);
+  unsetenv(key);
   require(trial.provider_id().rfind("cambricon.cnnl.layer_norm_backward:", 0) == 0,
           "wrong provider");
   const auto size = trial.workspace_size_in_bytes();
-  require(expected ? size == 16 * width * sizeof(float) && size < reference.workspace_size_in_bytes()
+  const auto pitch = width == 1025 ? 1152 : width;
+  const auto vectors = mask == 6 ? 2 : 1;
+  const auto ordered_size = 8 * vectors * pitch * sizeof(float);
+  require(expected ? size == ordered_size && size < reference.workspace_size_in_bytes()
                    : size == reference.workspace_size_in_bytes(), "incorrect parameter route");
   Buffer scratch(reference.workspace_size_in_bytes()), temp(size);
-  auto submit = [&](auto &plan, Buffer &space, Word guard) {
+  auto submit = [&](auto &plan, Buffer &space, Word guard, const Grad::Args &args,
+                    Buffer &weight_out, Buffer &bias_out) {
     std::vector<Word> sentinel(width + 2, guard);
-    dw.put(sentinel);
-    db.put(sentinel);
+    weight_out.put(sentinel);
+    bias_out.put(sentinel);
     ctx.workspace = space.data;
     ctx.workspace_size_in_bytes = space.bytes;
-    plan.run(ctx, a);
+    plan.run(ctx, args);
     check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
-    auto weight = dw.get<Word>(), bias = db.get<Word>();
+    auto weight = weight_out.get<Word>(), bias = bias_out.get<Word>();
     for (auto *out : {&weight, &bias}) {
       require(out->front() == guard && out->back() == guard, "parameter boundary write");
       out->front() = out->back() = 0;
     }
-    if (!a.grad_weight) weight.clear();
-    if (!a.grad_bias) bias.clear();
-    return std::array<std::vector<Word>, 3>{a.grad_input ? dx.get<Word>() : std::vector<Word>{},
+    if (!args.grad_weight) {
+      require(std::all_of(weight.begin() + 1, weight.end() - 1,
+                          [=](Word x) { return x == guard; }), "unrequested weight write");
+      weight.clear();
+    }
+    if (!args.grad_bias) {
+      require(std::all_of(bias.begin() + 1, bias.end() - 1,
+                          [=](Word x) { return x == guard; }), "unrequested bias write");
+      bias.clear();
+    }
+    return std::array<std::vector<Word>, 3>{args.grad_input ? dx.get<Word>() : std::vector<Word>{},
                                             std::move(weight), std::move(bias)};
   };
   if (expected) {
@@ -75,7 +89,7 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
     require(rejected, "short workspace accepted");
   }
   std::mt19937 rng(41);
-  for (int pattern = 0; pattern < (expected ? 4 : 1); ++pattern) {
+  for (int pattern = 0; pattern < (expected ? 5 : 1); ++pattern) {
     for (std::size_t i = 0; i < n; ++i) {
       values[i] = 0x4000; // 2
       grads[i] = i >= n - width ? 0x3f80 : 0; // Only the very last row contributes.
@@ -87,18 +101,88 @@ void compare(Context ctx, std::size_t rows, std::size_t width, int mask,
       } else if (pattern == 3) {
         values[i] = Word(i);
         grads[i] = Word(179 * i);
+      } else if (pattern == 4) {
+        // Cancellation across tiles makes a change in reduction order visible.
+        values[i] = 0x3f80;
+        grads[i] = i / width == rows - 1 ? 0xe0ad : (i / width == i % width ? 0x60ad : 0x3f80);
       }
     }
     x.put(values);
     dy.put(grads);
     m.put(mean);
     s.put(inv);
-    const auto ref = submit(reference, scratch, 0xaaaa);
-    const auto test = submit(trial, temp, 0x5555);
+    const auto ref = submit(reference, scratch, 0xaaaa, a, dw, db);
+    const auto test = submit(trial, temp, 0x5555, a, dw, db);
     require(ref == test, "gradient bits changed");
     if (pattern == 0 && expected) {
       for (std::size_t j = 1; j <= width; ++j)
-        require(test[1][j] == 0x4000 && test[2][j] == 0x3f80, "incorrect tail gradient");
+        require((!a.grad_weight || test[1][j] == 0x4000) &&
+                (!a.grad_bias || test[2][j] == 0x3f80), "incorrect tail gradient");
+    }
+    if (expected && pattern == 1) {
+      // Both plans have completed. Reuse them on a second queue with new
+      // storage and a one-element offset for each input, including statistics.
+      const auto original_stream = ctx.stream;
+      Queue other;
+      ctx.stream = other.value;
+      Buffer x2(2 * (n + 1)), dy2(2 * (n + 1)), g2(2 * (width + 1));
+      Buffer m2(4 * (rows + 1)), s2(4 * (rows + 1)), space(size);
+      auto shifted = [&](Buffer &buf, auto &host, const Shape &dims, DataType dtype) {
+        using T = typename std::decay_t<decltype(host)>::value_type;
+        std::vector<T> data(host.size() + 1);
+        std::copy(host.begin(), host.end(), data.begin() + 1);
+        buf.put(data);
+        return Tensor(static_cast<T *>(buf.data) + 1, dims, dtype, ctx.device);
+      };
+      std::vector<float> means(rows), scales(rows);
+      for (std::size_t r = 0; r < rows; ++r) {
+        means[r] = static_cast<float>(r % 29) * 0.017f - 0.2f;
+        scales[r] = static_cast<float>(r % 37) * 0.031f + 0.7f;
+      }
+      Grad::Args rebound{shifted(dy2, values, shape, bf), shifted(x2, grads, shape, bf),
+                         shifted(m2, means, stats, fp), shifted(s2, scales, stats, fp),
+                         shifted(g2, weights, {width}, bf), {}, {}, {}};
+      Buffer dw2(dw.bytes), db2(db.bytes);
+      if (a.grad_weight)
+        rebound.grad_weight.emplace(static_cast<Word *>(dw2.data) + 1, Shape{width}, bf, ctx.device);
+      if (a.grad_bias)
+        rebound.grad_bias.emplace(static_cast<Word *>(db2.data) + 1, Shape{width}, bf, ctx.device);
+      const auto second = submit(reference, scratch, 0xaaaa, rebound, dw2, db2);
+      require(second == submit(trial, space, 0x5555, rebound, dw2, db2), "rebound gradient bits changed");
+      // Input views may coincide. Output views must remain disjoint.
+      auto shared = rebound;
+      shared.weight.emplace(static_cast<Word *>(x2.data) + 1, Shape{width}, bf, ctx.device);
+      const auto shared_ref = submit(reference, scratch, 0xaaaa, shared, dw2, db2);
+      require(shared_ref == submit(trial, space, 0x5555, shared, dw2, db2),
+              "shared input gradient bits changed");
+      auto reject = [&](Context bad, const Grad::Args &args) {
+        try { trial.run(bad, args); } catch (const std::invalid_argument &) { return; }
+        require(false, "overlap accepted");
+      };
+      auto bad = rebound;
+      (bad.grad_weight ? bad.grad_weight : bad.grad_bias).emplace(*bad.weight);
+      reject(ctx, bad);
+      (bad.grad_weight ? bad.grad_weight : bad.grad_bias).emplace(
+          static_cast<Word *>(x2.data), Shape{width}, bf, ctx.device);
+      reject(ctx, bad);
+      if (a.grad_weight && a.grad_bias) {
+        auto same = rebound;
+        same.grad_bias.emplace(*same.grad_weight);
+        reject(ctx, same);
+      }
+      auto overlap = ctx;
+      overlap.workspace = x2.data;
+      reject(overlap, rebound);
+      overlap.workspace = static_cast<char *>(space.data) + 1;
+      reject(overlap, rebound);
+      auto unchanged = [](const Buffer &buf, const auto &host) {
+        using T = typename std::decay_t<decltype(host)>::value_type;
+        auto copy = buf.get<T>();
+        return copy.front() == T{} && std::equal(host.begin(), host.end(), copy.begin() + 1);
+      };
+      require(unchanged(x2, grads) && unchanged(dy2, values) && unchanged(g2, weights) &&
+              unchanged(m2, means) && unchanged(s2, scales), "rebound input modified");
+      ctx.stream = original_stream;
     }
     require(x.get<Word>() == values && dy.get<Word>() == grads &&
             m.get<float>() == mean && s.get<float>() == inv && gamma.get<Word>() == weights,
@@ -116,15 +200,17 @@ int main() {
   Queue queue;
   Context ctx(Device(Device::Type::kCambricon, 0));
   ctx.stream = queue.value;
-  for (std::size_t width : {1024, 1152}) {
-    const std::size_t rows = width == 1024 ? 1025 : 4096;
-    compare(ctx, rows, width, 6, "2", true);
-    for (int mask : {1, 2, 3, 4, 5, 7}) compare(ctx, rows, width, mask, "2", false);
+  for (std::size_t width : {1024, 1025, 1152}) {
+    const std::size_t rows = width == 1152 ? 4096 : 1025;
+    for (int mask : {6, 2, 4}) {
+      compare(ctx, rows, width, mask, "2", true);
+      compare(ctx, rows, width, mask, "2", true, true);
+    }
+    for (int mask : {1, 3, 5, 7}) compare(ctx, rows, width, mask, "2", false);
     for (auto mode : {"1", "22"}) compare(ctx, rows, width, 6, mode, false);
-    compare(ctx, rows, width, 6, "2", false, true);
     compare(ctx, rows - 1, width, 6, "2", false);
     compare(ctx, rows + 1, width, 6, "2", false);
-    compare(ctx, rows, width - 1, 6, "2", false);
-    compare(ctx, rows, width + 1, 6, "2", false);
+    compare(ctx, rows, width - 1, 6, "2", width == 1025);
+    compare(ctx, rows, width + 1, 6, "2", width == 1024);
   }
 }

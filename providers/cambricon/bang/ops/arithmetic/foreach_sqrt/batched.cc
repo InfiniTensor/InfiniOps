@@ -14,13 +14,18 @@ struct SqrtBatch {
   int size;
 };
 void launch_small_sqrt(SqrtBatch, cnrtQueue_t);
+void launch_long_sqrt_list(BangList, cnrtQueue_t);
 
 #ifdef INFINIOPS_BANG_DEVICE
+#if __BANG_ARCH__ == 592
+#include "../../../common/long_sqrt.mlu.h"
+#endif
 namespace {
-constexpr int sqrt_tile = 16384;
-
+template<bool refine = false>
 __mlu_func__ void dense_sqrt(const float *input, float *out, int count) {
 #if __BANG_ARCH__ == 592
+  constexpr int refined_tile = 42 * 6 * 64;
+  constexpr int sqrt_tile = refine ? refined_tile : 16384;
   __nram__ float x[2][sqrt_tile], y[2][sqrt_tile];
   // Spread short entries across cores while keeping whole 64-float vectors.
   const int per_task = (count + taskDim * 64 - 1) / (taskDim * 64) * 64;
@@ -29,6 +34,7 @@ __mlu_func__ void dense_sqrt(const float *input, float *out, int count) {
   int i = taskId * tile;
   if (i >= count) return;
 
+  bool try_refine = refine;
   int slot = 0;
   int live = count - i < tile ? count - i : tile;
   if (live % 64) __bang_write_value(x[slot] + live / 64 * 64, 64, 0.f);
@@ -46,7 +52,13 @@ __mlu_func__ void dense_sqrt(const float *input, float *out, int count) {
       __memcpy_async(x[next], input + i + stride, ahead * sizeof(float), GDRAM2NRAM);
     }
     // The default scalar sqrtf can round to the adjacent float on mtp_592.
-    __cn_vector_accurate_sqrt_f32((live + 63) / 64 * 64, y[slot], x[slot]);
+    if (try_refine && live == sqrt_tile) {
+      // Stop testing ranges for this task and entry after a fallback.
+      // Later tiles can always use the accurate vector implementation.
+      try_refine = sqrt_detail::sqrt_tile<refined_tile>(y[slot], x[slot]);
+    } else {
+      __cn_vector_accurate_sqrt_f32((live + 63) / 64 * 64, y[slot], x[slot]);
+    }
     if (i >= stride || ahead > 0) __sync_io();
     if (ahead <= 0) break;
     live = ahead;
@@ -65,11 +77,12 @@ __mlu_func__ void dense_sqrt(const float *input, float *out, int count) {
 #endif
 }
 
+template<bool refine>
 __mlu_global__ void sqrt_list(BangList list) {
   if (__is_mpu()) return;
   for (int j = 0; j < list.size; ++j) {
     const auto &entry = list.entries[j];
-    dense_sqrt(entry.other, entry.self, entry.count);
+    dense_sqrt<refine>(entry.other, entry.self, entry.count);
   }
 }
 
@@ -93,6 +106,11 @@ __mlu_global__ void small_sqrt(SqrtBatch list) {
 #endif
 }
 } // namespace
+void launch_long_sqrt_list(BangList list, cnrtQueue_t queue) {
+  const cnrtDim3_t grid = {4, 8, 1};
+  sqrt_list<true><<<grid, cnrtFuncTypeUnion1, queue>>>(list);
+  check_bang_launch();
+}
 void launch_small_sqrt(SqrtBatch list, cnrtQueue_t queue) {
   const cnrtDim3_t grid = {4, 8, 1};
   small_sqrt<<<grid, cnrtFuncTypeUnion1, queue>>>(list);
@@ -100,15 +118,35 @@ void launch_small_sqrt(SqrtBatch list, cnrtQueue_t queue) {
 }
 void launch_bang_foreach_sqrt(BangList list, cnrtQueue_t queue) {
   const cnrtDim3_t grid = {4, 8, 1};
-  sqrt_list<<<grid, cnrtFuncTypeUnion1, queue>>>(list);
+  sqrt_list<false><<<grid, cnrtFuncTypeUnion1, queue>>>(list);
   check_bang_launch();
 }
 #else
 #include <infini/ops/contracts/foreach_sqrt.h>
 #include <algorithm>
+#include <cstring>
 namespace {
 struct Native final : ListKernel<contracts::ForeachSqrt> {
+  // Only shape and device are stable across Plan.run calls. Repack all
+  // pointers on every submission and use the caller's current queue.
+  bool long_list = false;
+  Native(const Context &ctx, const Args &a, const Attrs &) {
+    std::size_t live = 0;
+    for (const auto &t : a.self) {
+      if (!t.numel()) continue;
+      if (t.numel() < (1 << 24)) return;
+      ++live;
+    }
+    cnrtDeviceProp_t prop{};
+    long_list = live >= 2 && cnrtGetDeviceProperties(&prop, ctx.device.index()) == cnrtSuccess &&
+                std::strcmp(prop.name, "MLU590-M9D") == 0;
+  }
+
   void execute(const Context &ctx, const Args &a, const Attrs &) override {
+    if (long_list) {
+      submit(ctx, a, 0.f, &a.other, nullptr, launch_long_sqrt_list);
+      return;
+    }
     if (a.self.size() <= BangList::capacity ||
         std::any_of(a.self.begin(), a.self.end(),
                     [](const Tensor &t) { return t.numel() > SqrtBatch::limit; })) {

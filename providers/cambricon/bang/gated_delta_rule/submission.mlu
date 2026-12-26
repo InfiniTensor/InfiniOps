@@ -45,6 +45,68 @@ __mlu_func__ void step(float *state,float *tile_scratch,float *transposed,const 
     __bang_add(state,state,tile_scratch,count);
 }
 
+// Stage consecutive tokens for one (batch, head, value tile). Keep the
+// FP32 state in [key, value] order across windows so both projections
+// reduce the same key rows as dot() without transposing the products.
+template<int width>
+__mlu_global__ void gdr_forward_64x128(const bfloat16_t *q, const bfloat16_t *k,
+                                     const bfloat16_t *v, const float *g, const float *beta,
+                                     bfloat16_t *out, int B, int T, int H, float scale) {
+    constexpr int K = 64, V = 128, rows = 16, tiles = V / width;
+    constexpr int count = width * K;
+    constexpr int key_bytes = K * sizeof(bfloat16_t);
+    constexpr int tile_bytes = width * sizeof(bfloat16_t);
+    __nram__ float state[count], scratch[count], transposed[count];
+    __nram__ float qf[rows*K], kf[rows*K], vf[rows*width], yf[rows*width];
+    __nram__ float gates[rows], weights[rows], proj[width], delta[width];
+    __nram__ bfloat16_t qb[rows*K], kb[rows*K], packed[rows*width];
+
+    for (int task = taskId; task < B*H*tiles; task += taskDim) {
+        const int batch = task / (H * tiles);
+        const int head = (task / tiles) % H;
+        const int col = task % tiles * width;
+        __bang_write_value(state, count, 0.0f);
+        for (int begin = 0; begin < T; begin += rows) {
+            const int n = T - begin < rows ? T - begin : rows;
+            const int row = (batch*T + begin)*H + head;
+            // No second row for a singleton tail. Avoid forming a byte
+            // stride outside int range for very large single-token inputs.
+            const int step_heads = n > 1 ? H : 0;
+            const int stride = step_heads * V * sizeof(bfloat16_t);
+            __memcpy_async(qb, q + row*K, key_bytes, GDRAM2NRAM, key_bytes, step_heads*key_bytes, n-1);
+            __memcpy_async(kb, k + row*K, key_bytes, GDRAM2NRAM, key_bytes, step_heads*key_bytes, n-1);
+            __memcpy_async(packed, v + row*V + col, tile_bytes, GDRAM2NRAM, tile_bytes, stride, n-1);
+            __memcpy_async(gates, g + row, sizeof(float), GDRAM2NRAM, sizeof(float), step_heads*sizeof(float), n-1);
+            __memcpy_async(weights, beta + row, sizeof(float), GDRAM2NRAM, sizeof(float), step_heads*sizeof(float), n-1);
+            __sync_io();
+            __bang_bfloat162float(qf, qb, n*K);
+            __bang_bfloat162float(kf, kb, n*K);
+            __bang_bfloat162float(vf, packed, n*width);
+            for (int i = 0; i < n; ++i) {
+                const float *key = kf + i*K;
+                __bang_mul_scalar(state, state, expf(gates[i]), count);
+                // Expand K once for both the pre-update projection and
+                // the outer product. Apply Q only to the updated state.
+                __memcpy(scratch, key, K*sizeof(float), NRAM2NRAM, K*sizeof(float), 0, width-1);
+                __bang_transpose(transposed, scratch, width, K);
+                __bang_mul(scratch, state, transposed, count);
+                __bang_sumpool(proj, scratch, width, K, 1, K, 1);
+                __bang_sub(delta, vf + i*width, proj, width);
+                __bang_mul_scalar(delta, delta, weights[i], width);
+                __bang_cycle_mul(scratch, transposed, delta, count, width);
+                __bang_add(state, state, scratch, count);
+                __memcpy(scratch, qf + i*K, K*sizeof(float), NRAM2NRAM, K*sizeof(float), 0, width-1);
+                __bang_transpose(transposed, scratch, width, K);
+                __bang_mul(scratch, state, transposed, count);
+                __bang_sumpool(yf + i*width, scratch, width, K, 1, K, 1);
+            }
+            __bang_mul_scalar(yf, yf, scale, n*width);
+            __bang_float2bfloat16_rn(packed, yf, n*width);
+            __memcpy(out + row*V + col, packed, tile_bytes, NRAM2GDRAM, stride, tile_bytes, n-1);
+        }
+    }
+}
+
 __mlu_global__ void gdr_forward(const bfloat16_t *q, const bfloat16_t *k,
                                const bfloat16_t *v, const float *g, const float *beta,
                                bfloat16_t *out, int B, int T, int H, int K, int V,
@@ -77,6 +139,23 @@ extern "C" cnrtRet_t gdr_forward_launch(const void *q,const void *k,const void *
                                         int B,int T,int H,int K,int V,float scale,
                                         int blocks,cnrtQueue_t queue) {
     const cnrtDim3_t dim={static_cast<unsigned>(blocks),1,1};
+    const bool multiple_waves = B * H * (V / value_tile) > blocks;
+    if (K == 64 && V == 128 && (T > 1 || multiple_waves)) {
+        const auto *query = static_cast<const bfloat16_t *>(q);
+        const auto *key = static_cast<const bfloat16_t *>(k);
+        const auto *value = static_cast<const bfloat16_t *>(v);
+        auto *result = static_cast<bfloat16_t *>(out);
+        // Keep 32 lanes when all tiles already fit in a single wave.
+        // Otherwise amortize each Q/K load over twice as many values.
+        if (multiple_waves) {
+            gdr_forward_64x128<64><<<dim,cnrtFuncTypeBlock,queue>>>(
+                query, key, value, g, beta, result, B, T, H, scale);
+        } else {
+            gdr_forward_64x128<32><<<dim,cnrtFuncTypeBlock,queue>>>(
+                query, key, value, g, beta, result, B, T, H, scale);
+        }
+        return cnrtGetLastError();
+    }
     gdr_forward<<<dim,cnrtFuncTypeBlock,queue>>>(
         static_cast<const bfloat16_t *>(q),static_cast<const bfloat16_t *>(k),
         static_cast<const bfloat16_t *>(v),g,beta,static_cast<bfloat16_t *>(out),

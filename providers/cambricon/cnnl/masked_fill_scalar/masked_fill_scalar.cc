@@ -17,6 +17,21 @@ namespace vendor = cambricon::cnnl;
 using Contract = contracts::MaskedFillScalar;
 constexpr auto device = Device::Type::kCambricon;
 
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+// The bridge can compact an expanded last dimension to [1, rows, 1].
+// Require one distinct mask byte per row in either representation.
+bool bf16_rows(const Contract::Args &a, double value) {
+  if (a.out.dtype() != DataType::kBFloat16 || a.out.ndim() != 3 || a.mask.ndim() != 3 ||
+      !((value == 0 && !std::signbit(value)) || (std::isinf(value) && value < 0)))
+    return false;
+  const auto rows = a.out.size(1);
+  return a.out.size(0) == 1 && rows >= 512 && rows <= 1153 && a.out.size(2) == 4096 &&
+         a.input.shape() == a.out.shape() && a.input.IsContiguous() &&
+         a.mask.size(1) == rows && a.mask.stride(1) == 1 &&
+         (a.mask.size(2) == 1 || a.mask.stride(2) == 0);
+}
+#endif
+
 Support supports(const Context &ctx, const Contract::Args &a, const Contract::Attrs &attrs) {
   if (ctx.device.type() != device || !ctx.stream || a.input.device() != ctx.device ||
       a.mask.device() != ctx.device || a.out.device() != ctx.device)
@@ -93,6 +108,10 @@ public:
   MaskedFill(const Contract::Args &a, const Contract::Attrs &attrs)
       : value_(static_cast<float>(attrs.value)), narrow_(as_bf16(value_)) {
     if (!a.out.numel()) return;
+#ifdef INFINIOPS_MASKED_ZERO_ROWS
+    bf16_rows_ = bf16_rows(a, attrs.value);
+    if (bf16_rows_) return;
+#endif
     handle_ = vendor::create_handle<true>();
     input_ = descriptor(a.input);
     mask_ = descriptor(a.mask);
@@ -140,6 +159,10 @@ public:
     auto *out = const_cast<void *>(a.out.data());
     const bool alias = out == a.input.data();
 #ifdef INFINIOPS_MASKED_ZERO_ROWS
+    if (bf16_rows_) {
+      cambricon::masked_bf16_rows(out, a.input.data(), a.mask.data(), a.out.size(1), narrow_, stream);
+      return;
+    }
     if (rows_ && alias) {
       cambricon::masked_zero_rows(out, a.mask.data(), rows_, stream);
       return;
@@ -160,6 +183,7 @@ public:
 
 private:
 #ifdef INFINIOPS_MASKED_ZERO_ROWS
+  bool bf16_rows_ = false;
   int rows_ = 0;
 #endif
   const float value_;

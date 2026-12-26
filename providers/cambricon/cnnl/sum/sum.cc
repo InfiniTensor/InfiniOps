@@ -101,6 +101,22 @@ public:
       small_ = {int(outer), int(extent), int(inner), a.input.dtype() == DataType::kBFloat16};
       return;
     }
+    // K gradients have the token and channel dimensions transposed.
+    // V gradients are contiguous; BF16 V already has a dedicated path.
+    if (dim == 2 && a.input.ndim() == 5 && a.input.size(0) == 1 && outer == 4 &&
+        extent == 4 && a.input.size(4) == 128 &&
+        a.input.size(3) >= 256 && a.input.size(3) <= SmallAxis::max_attention_tokens) {
+      const bool key = a.input.stride(1) == 4 * inner && a.input.stride(2) == inner &&
+                       a.input.stride(3) == 1 && a.input.stride(4) == inner / 128;
+      const bool bf16 = a.input.dtype() == DataType::kBFloat16;
+      int isa = 0;
+      if ((key || (!bf16 && a.input.IsContiguous())) &&
+          cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, a.input.device().index()) == cnrtSuccess &&
+          isa == 592) {
+        small_ = {4, 4, int(inner), bf16, key};
+        return;
+      }
+    }
 #endif
     const std::int64_t input_dims[] = {outer, extent, inner};
     const std::int64_t output_dims[] = {outer, 1, inner};

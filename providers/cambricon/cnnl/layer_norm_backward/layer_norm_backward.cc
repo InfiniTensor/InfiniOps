@@ -32,11 +32,11 @@ Support supports(const Context &ctx, const Contract::Args &a, const Contract::At
 // Select at Plan creation so workspace sizing and execution always agree.
 // The task layout reproduces only this CNNL version and device geometry.
 bool ordered_parameters(const Contract::Args &a) {
-  if (a.grad_input || !a.grad_weight || !a.grad_bias ||
-      a.input.ndim() != 3 || a.input.size(0) != 1)
+  if (a.grad_input || (!a.grad_weight && !a.grad_bias) ||
+      (a.input.ndim() == 3 && a.input.size(0) != 1))
     return false;
-  const auto rows = a.input.size(1), width = a.input.size(2);
-  if (!(rows == 1025 && width == 1024) && !(rows == 4096 && width == 1152))
+  const auto rows = a.mean.numel(), width = a.input.size(-1);
+  if (!(rows == 1025 && (width == 1024 || width == 1025)) && !(rows == 4096 && width == 1152))
     return false;
   const auto *mode = std::getenv("INFINIOPS_EXPERIMENTAL_BF16_LN");
   if (!mode || std::strcmp(mode, "2") != 0) return false;
@@ -78,8 +78,10 @@ public:
   explicit Plan(const Contract::Args &a) {
 #ifdef INFINIOPS_CAMBRICON_LN_PARAMETERS
     if (ordered_parameters(a)) {
-      parameter_width_ = static_cast<int>(a.input.size(2));
-      total_ = 8 * 2 * parameter_width_ * sizeof(float);
+      parameter_width_ = static_cast<int>(a.input.size(-1));
+      const int pitch = (parameter_width_ + 127) & ~127;
+      const int vectors = a.grad_weight && a.grad_bias ? 2 : 1;
+      total_ = 8 * vectors * pitch * sizeof(float);
       return;
     }
 #endif
@@ -114,7 +116,8 @@ public:
     if (parameter_width_) {
       cambricon::layer_norm_parameters(static_cast<cnrtQueue_t>(ctx.stream),
           a.input.data(), a.grad_out.data(), a.mean.data(), a.rstd.data(),
-          const_cast<void *>(a.grad_weight->data()), const_cast<void *>(a.grad_bias->data()),
+          a.grad_weight ? const_cast<void *>(a.grad_weight->data()) : nullptr,
+          a.grad_bias ? const_cast<void *>(a.grad_bias->data()) : nullptr,
           ctx.workspace, parameter_width_);
       return;
     }

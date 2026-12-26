@@ -1,5 +1,8 @@
 #include "kernel.h"
 #include <bang.h>
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
+#include <bang_fusor.h>
+#endif
 #include <stdexcept>
 
 namespace infini::ops::cambricon {
@@ -30,8 +33,7 @@ __mlu_func__ float read_value(Word x) { return unpack(x); }
 __mlu_func__ void write_value(float &x, float v) { x = v; }
 __mlu_func__ void write_value(Word &x, float v) { x = pack(v); }
 
-// Dense BF16 erf GELU gradients. Keep tanh on the scalar path to preserve
-// all intermediate FP32 values as well as the final BF16 result.
+// Dense BF16 GELU gradients with FP32 intermediates.
 using Bf16 = __bang_bfloat16;
 constexpr int gelu_tile = 13120;
 static_assert(gelu_tile % 64 == 0);
@@ -51,6 +53,58 @@ __mlu_func__ void gelu_derivative(float *x, float *y, float *tmp, int n) {
   __bang_add(y, y, tmp, n);
 }
 
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
+// CNCC uses scalar division but a vector reciprocal in the middle
+// branch of tanhf. Cover every BF16 magnitude in [0.5, 8) once per
+// task. Smaller arguments use the same polynomial, larger ones saturate.
+// Both implementations attach the sign after evaluating the magnitude.
+constexpr int tanh_span = 512;
+constexpr int tanh_begin = 0x3f00;
+constexpr float k = 0.7978845608028654f;
+constexpr float c = 0.044715f;
+
+__mlu_func__ void prepare_tanh(int *table) {
+  __nram__ float arg[tanh_span], vec[tanh_span];
+  for (int i = 0; i < tanh_span; ++i) {
+    const float x = unpack(tanh_begin + i);
+    arg[i] = k * (x + c * x * x * x);
+  }
+  __cn_vector_tanh_f32(tanh_span, vec, arg);
+  for (int i = 0; i < tanh_span; ++i)
+    arg[i] = tanhf(arg[i]);
+  __bang_bxor(table, reinterpret_cast<int *>(arg), reinterpret_cast<int *>(vec), tanh_span);
+}
+
+__mlu_func__ void tanh_derivative(float *x, float *y, float *tmp, int n, const int *table) {
+  // Chain elementwise FP32 instructions in the scalar evaluation order.
+  using bang::experimental::fusor;
+  fusor<float>(tmp, x, n).mul(c).mul(x).mul(x).add(x).mul(k);
+  __cn_vector_tanh_f32(n, y, tmp);
+
+  // The endpoint XORs are zero, so clamping leaves out-of-range
+  // magnitudes unchanged, including infinities and NaNs.
+  __nram__ float scale[gelu_tile];
+  auto *idx = reinterpret_cast<int *>(tmp);
+  auto *diff = reinterpret_cast<int *>(scale);
+  auto *bits = reinterpret_cast<int *>(y);
+  __bang_srl(idx, reinterpret_cast<int *>(x), 16, n);
+  __bang_band_scalar(idx, idx, 0x7fff, n);
+  __bang_sub_scalar(idx, idx, tanh_begin, n);
+  __bang_maxeq_scalar(idx, idx, 0, n);
+  __bang_mineq_scalar(idx, idx, tanh_span - 1, n);
+  __bang_lut(diff, reinterpret_cast<unsigned *>(idx), table, n, tanh_span);
+  __bang_bxor(bits, bits, diff, n);
+
+  fusor<float>(tmp, y, n).mul(y).mul(-1.f).add(1.f);
+  fusor<float>(y, y, n).add(1.f).mul(0.5f);
+  fusor<float>(scale, x, n).mul(3.f * c).mul(x).add(1.f);
+  // Saturated finite inputs have zero slope even if scale overflowed.
+  __bang_mineq_scalar(scale, scale, 3.402823466e38f, n);
+  fusor<float>(x, x, n).mul(0.5f).mul(tmp).mul(k).mul(scale);
+  __bang_add(y, y, x, n);
+}
+#endif
+
 __mlu_func__ void load_gelu(float *dst, Bf16 *packed, const Bf16 *src, int live, int n) {
   // CNCC selects the fill width from the scalar argument. Clear pairs
   // of BF16 lanes explicitly with an int32 store (n is a multiple of 64).
@@ -60,11 +114,16 @@ __mlu_func__ void load_gelu(float *dst, Bf16 *packed, const Bf16 *src, int live,
   __bang_bfloat162float(dst, packed, n);
 }
 
+template<bool approximate>
 __mlu_global__ void gelu_backward(const Bf16 *input, const Bf16 *grad, Bf16 *out, int count) {
   if (__is_mpu()) return;
   constexpr int tile = gelu_tile;
   __nram__ Bf16 packed[tile], ahead[tile], upstream[tile];
   __nram__ float x[tile], y[tile], tmp[tile];
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
+  __nram__ int table[approximate ? tanh_span : 1];
+  if constexpr (approximate) prepare_tanh(table);
+#endif
   Bf16 *current = packed;
   Bf16 *next = ahead;
   const int stride = taskDim * tile;
@@ -83,7 +142,12 @@ __mlu_global__ void gelu_backward(const Bf16 *input, const Bf16 *grad, Bf16 *out
       __memcpy_async(next, input + following, tile * sizeof(Bf16), GDRAM2NRAM);
     if (live == tile)
       __memcpy_async(upstream, grad + start, tile * sizeof(Bf16), GDRAM2NRAM);
-    gelu_derivative(x, y, tmp, n);
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
+    if constexpr (approximate)
+      tanh_derivative(x, y, tmp, n, table);
+    else
+#endif
+      gelu_derivative(x, y, tmp, n);
     if (live == tile) {
       __sync_io();
       __bang_bfloat162float(x, upstream, n);
@@ -159,12 +223,22 @@ void gate(GateOp op, bool bf16, const void *x, const void *g, void *y, int n,
           float beta, float threshold, cnrtQueue_t queue) {
   if (!n) return;
   const cnrtDim3_t grid{16,1,1};
-  if (bf16 && n >= 4096 && op == GateOp::GeluGrad) {
+  // Amortize construction of the tanh table on larger inputs.
+  bool dense = n >= 4096 && op == GateOp::GeluGrad;
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
+  dense = dense || (n >= 65536 && op == GateOp::GeluTanhGrad);
+#endif
+  if (bf16 && dense) {
     const cnrtDim3_t dense_grid{4, 8, 1};
     auto *input = static_cast<const Bf16 *>(x);
     auto *grad = static_cast<const Bf16 *>(g);
     auto *out = static_cast<Bf16 *>(y);
-    gelu_backward<<<dense_grid, cnrtFuncTypeUnion1, queue>>>(input, grad, out, n);
+#ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
+    if (op == GateOp::GeluTanhGrad)
+      gelu_backward<true><<<dense_grid, cnrtFuncTypeUnion1, queue>>>(input, grad, out, n);
+    else
+#endif
+      gelu_backward<false><<<dense_grid, cnrtFuncTypeUnion1, queue>>>(input, grad, out, n);
   } else if (bf16)
     gate_kernel<Word><<<grid,cnrtFuncTypeBlock,queue>>>(op, static_cast<const Word *>(x),
         static_cast<const Word *>(g), static_cast<Word *>(y), n,beta,threshold);

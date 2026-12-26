@@ -14,7 +14,8 @@ using Word = std::uint32_t;
 constexpr Word sentinel = 0x7e112233;
 
 template<bool unary = false>
-void check_sqrt(const Context &ctx, const std::vector<std::size_t> &sizes) {
+void check_sqrt(const Context &ctx, const std::vector<std::size_t> &sizes,
+                bool rebind = false) {
   const auto total = std::accumulate(sizes.begin(), sizes.end(), sizes.size() * 3 + 1);
   Buffer input(total * sizeof(Word)), output(total * sizeof(Word));
   std::vector<Word> x(total, sentinel), expected(total, sentinel);
@@ -30,7 +31,7 @@ void check_sqrt(const Context &ctx, const std::vector<std::size_t> &sizes) {
     for (std::size_t j = 0; j < n; ++j) {
       const auto i = offset + j;
       x[i] = j < std::size(edge) ? edge[j] : Word(i * 2654435761u);
-      if constexpr (unary) {
+      if (unary || rebind) {
         // Separate full tiles with ordinary data, signed zeros, subnormals
         // and exceptions. Exercise an unaligned partial tile at the end.
         const auto tile = j / 12288;
@@ -62,9 +63,26 @@ void check_sqrt(const Context &ctx, const std::vector<std::size_t> &sizes) {
     plan.run(ctx, a);
   } else {
     const std::string id = "cambricon_bang.cambricon.arithmetic.foreach_sqrt.batched";
-    auto plan = registry.prepare<F>(ctx, args, {}, Policy{id});
+    if (rebind)
+      require(sizes.size() == 3 && sizes.front() == sizes.back(), "rebind shapes");
+    const auto &out = args.self;
+    const auto prepared = rebind ? F::Args{{out[2], out[1], out[0]}, args.other} : args;
+    auto plan = registry.prepare<F>(ctx, prepared, {}, Policy{id});
     require(plan.provider_id() == id && !plan.workspace_size_in_bytes(), "foreach_sqrt route");
-    plan.run(ctx, args);
+    if (rebind) {
+      const F::Args cross{{out[0], out[1], args.other[0]}, args.other};
+      const F::Args repeated{{out[0], out[1], out[0]}, args.other};
+      require(!plan.run_if_supported(ctx, cross, {}), "accepted cross-entry alias");
+      require(!plan.run_if_supported(ctx, repeated, {}), "accepted repeated output");
+      // Same shapes, new destinations and stream after preparation.
+      Queue next;
+      Context rebound(ctx.device);
+      rebound.stream = next.value;
+      plan.run(rebound, args);
+      check(cnrtQueueSync(next.value));
+    } else {
+      plan.run(ctx, args);
+    }
   }
   check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
   require(input.get<Word>() == x, "sqrt changed input");
@@ -88,6 +106,7 @@ int main() try {
   check_sqrt(ctx, {1, 0, 65, 128, 129, 255, 256, 0, 257, 1023, 1024, 4097});
   check_sqrt(ctx, std::vector<std::size_t>(8, 1024));
   check_sqrt(ctx, std::vector<std::size_t>(64, 35));
+  check_sqrt(ctx, {(1u << 24) + 1, 0, (1u << 24) + 1}, true);
   check_sqrt<true>(ctx, {4097});
   check_sqrt<true>(ctx, {(1u << 24) + 1});
   std::cout << "Cambricon sqrt PASS\n";

@@ -29,7 +29,8 @@ if(EXISTS "$ENV{NEUWARE_HOME}/bin/cncc" AND
   infiniops_compile_bang_object("${_sqrt_obj}" "${_sqrt_cncc}"
     FLAGS -c "${_sqrt_arch}" -O3 -fPIC -Wall -Werror -std=c++17
           "-I$ENV{NEUWARE_HOME}/include" "${CMAKE_CURRENT_LIST_DIR}/long_sqrt.mlu"
-    DEPENDS "${CMAKE_CURRENT_LIST_DIR}/long_sqrt.mlu" "${CMAKE_CURRENT_LIST_DIR}/long_sqrt.h")
+    DEPENDS "${CMAKE_CURRENT_LIST_DIR}/long_sqrt.mlu" "${CMAKE_CURRENT_LIST_DIR}/long_sqrt.h"
+            "${CMAKE_CURRENT_LIST_DIR}/../../bang/common/long_sqrt.mlu.h")
   set_source_files_properties("${_sqrt_obj}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
   set(_sqrt_kernel infiniops_cambricon_long_sqrt)
   add_library(${_sqrt_kernel} STATIC "${_sqrt_obj}")
@@ -38,7 +39,8 @@ endif()
 infiniops_add_provider_package(NAME cambricon_cnnl_adamw_pointwise ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS arithmetic/sqrt arithmetic/addcmul_scalar arithmetic/addcdiv_scalar
   SOURCES adamw_pointwise.cc LANGUAGES CXX INCLUDE_DIRS "${_headers}"
-  PRIVATE_HEADERS long_sqrt.h long_sqrt.mlu ${_addcdiv_sources} addcdiv.h ../../bang/common/Toolchain.cmake
+  PRIVATE_HEADERS long_sqrt.h long_sqrt.mlu ../../bang/common/long_sqrt.mlu.h
+    ${_addcdiv_sources} addcdiv.h ../../bang/common/Toolchain.cmake
   LINK_LIBRARIES ${_sqrt_kernel} ${_addcdiv_kernel} InfiniRT::BackendRuntime "${_cnnl}")
 if(_addcdiv_kernel)
   target_compile_definitions(infiniops_package_cambricon_cnnl_adamw_pointwise
