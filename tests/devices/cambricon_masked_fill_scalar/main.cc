@@ -33,6 +33,7 @@ void exercise(Context ctx, std::size_t rows, bool expanded, double value) {
   // A dense plan may never rebind to a pitched view.
   Tensor padded(y.data, {1, rows, width}, DataType::kBFloat16, ctx.device,
                 {static_cast<std::ptrdiff_t>(rows * (width + 1)), width + 1, 1});
+  const Op::Args binding{args.input, args.mask, expanded ? args.input : args.out};
   auto plan = registry.prepare<Op>(ctx, binding, {value});
   require(plan.provider_id() == "cambricon.cnnl.masked_fill_scalar:" + std::string(Op::hash) &&
           !plan.workspace_size_in_bytes(), "expected direct BF16 row path");
