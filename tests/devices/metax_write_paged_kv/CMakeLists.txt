@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.20)
+project(MetaxWritePagedKv LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED COMPONENTS Modern)
+get_target_property(_runtime InfiniOps::infiniops INFINIOPS_CUDA_RUNTIME)
+if(NOT _runtime STREQUAL "maca" OR NOT TARGET InfiniRT::BackendRuntime)
+  message(FATAL_ERROR "Select a MACA InfiniOps SDK with metax/maca/paged_attention")
+endif()
+
+add_executable(metax_write_paged_kv main.cc)
+target_link_libraries(metax_write_paged_kv PRIVATE InfiniOps::infiniops InfiniRT::BackendRuntime)
+enable_testing()
+add_test(NAME metax_write_paged_kv COMMAND metax_write_paged_kv 0)
