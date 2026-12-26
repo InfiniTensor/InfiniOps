@@ -156,8 +156,12 @@ bool packable(const Contract::Args &args, std::int64_t dim) {
   // Geometry already handles balanced dense inputs. Bound the number of
   // rows here since every short tail consumes a block per row.
   const bool wide = out.size(0) == 8 && out.size(1) >= 16384;
-  if (!wide && (args.inputs.size() > 8 || out.size(0) < 2 || out.size(0) > 16))
-    return false;
+  if (!wide) {
+    if (args.inputs.size() > 8 || out.size(0) < 2 || out.size(0) > 16) return false;
+    // For very wide strided slices the copy engine can beat scalar loads
+    // after an unaligned rebind. Dense slices use a different (2D) fallback.
+    if (out.size(1) > (1u << 21) && !cat::dense(args)) return false;
+  }
   for (const auto &input : args.inputs)
     if (!input.size(1) || input.stride(1) != 1) return false;
   return true;
