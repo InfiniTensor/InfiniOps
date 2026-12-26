@@ -12,6 +12,7 @@ find_library(INFINIOPS_CUDNN_LIBRARY NAMES cudnn libcudnn.so.9
 
 infiniops_add_provider_package(NAME nvidia_cudnn_conv2d ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS spatial/conv2d
-  SOURCES conv2d.cc LANGUAGES CXX CUDA_RUNTIME nvidia
+  SOURCES conv2d.cc bias.cu LANGUAGES CXX CUDA
+  PRIVATE_HEADERS bias.h
   INCLUDE_DIRS "${INFINIOPS_CUDNN_INCLUDE_DIR}"
-  LINK_LIBRARIES "${INFINIOPS_CUDNN_LIBRARY}" CUDA::cuda_driver)
+  LINK_LIBRARIES "${INFINIOPS_CUDNN_LIBRARY}" CUDA::cuda_driver CUDA::cudart)

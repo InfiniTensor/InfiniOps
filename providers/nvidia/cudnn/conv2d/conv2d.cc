@@ -1,8 +1,11 @@
 #include <infini/ops/contracts/conv2d.h>
 
+#include "bias.h"
+
 #include <cuda.h>
 #include <cudnn.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <map>
@@ -136,9 +139,24 @@ bool fits_dimensions(const Tensor &tensor) {
 
 Support supports(const Context &context, const Contract::Args &args,
                  const Contract::Attrs &attrs) {
-  if (args.bias || attrs.groups != 1 || !fits_dimensions(args.input) ||
+  if (attrs.groups != 1 || !fits_dimensions(args.input) ||
       !fits_dimensions(args.weight) || !fits_dimensions(args.out))
-    return Support::No("cuDNN Conv2d requires nonempty contiguous FP32 NCHW, groups=1 and no bias");
+    return Support::No("cuDNN Conv2d requires nonempty contiguous FP32 NCHW, groups=1");
+  if (args.bias) {
+    const auto k = args.weight.size(2);
+    if ((k != 1 && k != 3 && k != 5) || k != args.weight.size(3) ||
+        attrs.stride[0] != 1 || attrs.stride[1] != 1 ||
+        attrs.dilation[0] != 1 || attrs.dilation[1] != 1 ||
+        attrs.padding[0] > static_cast<int>(k / 2) || attrs.padding[1] > static_cast<int>(k / 2))
+      return Support::No("biased cuDNN Conv2d requires unit stride/dilation and a 1, 3 or 5 square filter");
+    // Keep small jobs on the single-launch ordered convolution. Both counts
+    // fit int32, so the dense multiply count fits uint64_t.
+    constexpr std::uint64_t min_products = 1u << 24;
+    const auto taps = args.weight.numel() / args.weight.size(0);
+    if (!args.bias->IsContiguous() ||
+        static_cast<std::uint64_t>(args.out.numel()) * taps < min_products)
+      return Support::No("cuDNN Conv2d requires dense bias and at least 2^24 products");
+  }
   // The public contract has already checked positivity, vector sizes,
   // output geometry and storage overlap. Guard the vendor integer domain.
   for (std::size_t axis = 0; axis < 2; ++axis) {
@@ -193,6 +211,13 @@ class Conv2dPlan final : public sdk::Implementation<Contract> {
                                   CUDNN_CONVOLUTION_FWD_ALGO_IMPLICIT_GEMM, nullptr, 0, &beta,
                                   output_.get(), const_cast<void *>(args.out.data())),
           "submit cuDNN Conv2d");
+    // Conv2d permits FP32 reduction reordering. Keep the ordered Convolution
+    // contract separate and never retry after submitting the convolution.
+    if (args.bias)
+      nvidia::cudnn::add_channel_bias(static_cast<cudaStream_t>(context.stream),
+          static_cast<float *>(const_cast<void *>(args.out.data())),
+          static_cast<const float *>(args.bias->data()), args.out.numel(),
+          args.out.size(1), args.out.size(2) * args.out.size(3));
   }
 
  private:

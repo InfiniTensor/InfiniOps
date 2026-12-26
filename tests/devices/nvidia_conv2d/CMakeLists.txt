@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(InfiniOpsNvidiaConv2d LANGUAGES CXX)
+find_package(InfiniOps CONFIG REQUIRED)
+find_package(CUDAToolkit REQUIRED)
+add_executable(nvidia_conv2d main.cc)
+target_compile_features(nvidia_conv2d PRIVATE cxx_std_17)
+target_link_libraries(nvidia_conv2d PRIVATE InfiniOps::infiniops CUDA::cudart)
