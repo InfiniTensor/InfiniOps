@@ -9,6 +9,7 @@ namespace infini::ops {
 
 class Scatter : public Operator<Scatter> {
  public:
+  static constexpr bool kAutomaticDefault = true;
   Scatter(const Tensor input, const Tensor index, const Tensor src,
           const int64_t dim, Tensor out)
       : input_shape_{input.shape()},

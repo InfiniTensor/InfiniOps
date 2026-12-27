@@ -25,6 +25,8 @@ template <>
 class Operator<RotaryEmbedding, Device::Type::kCambricon>
     : public RotaryEmbedding {
  public:
+  bool capture_safe() const override { return true; }
+
   Operator(const Tensor positions, Tensor query, std::optional<Tensor> key,
            const Tensor cos_sin_cache, int64_t head_size, bool is_neox,
            int64_t rope_dim_offset = 0, bool inverse = false)

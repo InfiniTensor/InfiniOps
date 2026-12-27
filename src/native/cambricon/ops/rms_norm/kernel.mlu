@@ -1,14 +1,29 @@
+#include <algorithm>
+
 #include "rms_norm.h"
 
 __nram__ char nram_buffer[NRAM_MAX_SIZE];
 
 namespace infini::ops {
 
+// Small tensor descriptors travel with the captured kernel parameters.
+struct RmsNormInlineMetadata {
+  size_t shape[kRmsNormInlineRank];
+  ptrdiff_t output_strides[kRmsNormInlineRank];
+  ptrdiff_t input_strides[kRmsNormInlineRank];
+};
+
 template <typename T, typename TW>
 __mlu_global__ void RmsNorm(const T* input, const TW* weight, T* output,
-                            size_t* shape, ptrdiff_t* output_strides,
-                            ptrdiff_t* input_strides, float epsilon,
-                            int num_dims, int norm_dim_size) {
+                            const size_t* shape,
+                            const ptrdiff_t* output_strides,
+                            const ptrdiff_t* input_strides, float epsilon,
+                            int num_dims, RmsNormInlineMetadata metadata) {
+  if (num_dims <= kRmsNormInlineRank) {
+    shape = metadata.shape;
+    output_strides = metadata.output_strides;
+    input_strides = metadata.input_strides;
+  }
   // Calculate problem dimensions.
   int batch_volume = 1;
   for (int dim_idx = 0; dim_idx < num_dims - 1; ++dim_idx) {
@@ -233,6 +248,54 @@ __mlu_global__ void RmsNorm(const T* input, const TW* weight, T* output,
   }
 }
 
+// V4's query and KV projections can be row-strided views of a fused projection.
+// Keep the weight resident and read each BF16 activation once. SumInternal
+// preserves the same reduction order as the general path for these widths.
+template <typename TW>
+__mlu_global__ void RmsNormRows(const bfloat16_t* x, const TW* weight,
+                                bfloat16_t* y, size_t rows, int width,
+                                size_t stride, float epsilon) {
+  if (coreId == 0x80) return;
+  constexpr int tile = 8192;
+  const int block = tile / width;
+  const size_t begin = rows * taskId / taskDim;
+  const size_t end = rows * (taskId + 1) / taskDim;
+  if (begin == end) return;
+  auto* bf = reinterpret_cast<bfloat16_t*>(nram_buffer);
+  auto* values = reinterpret_cast<float*>(bf + tile);
+  auto* temp = values + tile;
+  auto* gamma = temp + tile;
+  auto* sums = gamma + width;
+  if constexpr (std::is_same_v<TW, float>) {
+    __memcpy(gamma, weight, width * sizeof(float), GDRAM2NRAM);
+  } else {
+    __memcpy(bf, weight, width * sizeof(TW), GDRAM2NRAM);
+    __bang_bfloat162float(gamma, bf, width);
+  }
+  for (size_t first = begin; first < end; first += block) {
+    int n = end - first < block ? static_cast<int>(end - first) : block;
+    int size = n * width;
+    if (stride == width || n == 1) {
+      __memcpy(bf, x + first * stride, size * sizeof(*bf), GDRAM2NRAM);
+    } else {
+      __memcpy(bf, x + first * stride, width * sizeof(*bf), GDRAM2NRAM,
+               width * sizeof(*bf), stride * sizeof(*bf), n - 1);
+    }
+    __bang_bfloat162float(values, bf, size);
+    __bang_mul(temp, values, values, size);
+    for (int r = 0; r < n; ++r)
+      reduce::SumInternal(sums + r * 32, temp + r * width, width);
+    __bang_cycle_mul(temp, values, gamma, size, width);
+    __sync_compute();
+    for (int r = 0; r < n; ++r) {
+      const float inv = 1.0f / sqrtf(sums[r * 32] / width + epsilon);
+      __bang_mul_scalar(values + r * width, temp + r * width, inv, width);
+    }
+    __bang_float2bfloat16(bf, values, size);
+    __memcpy(y + first * width, bf, size * sizeof(*bf), NRAM2GDRAM);
+  }
+}
+
 template <typename StorageT, typename StorageTW>
 void RmsNormUnion(void* workspace, int core_per_cluster, int cluster_count,
                   cnrtQueue_t queue, void* y, const void* x, const void* w,
@@ -250,25 +313,32 @@ void RmsNormUnion(void* workspace, int core_per_cluster, int cluster_count,
   kernel_dim.z = 1;
   kernel_type = cnrtFuncTypeUnion1;  // Can choose others, but must adapt
                                      // kernel_type accordingly
-  int dimsize = shape[ndim - 1];     // Length of operation dimension
-  int dim_s;  // dim_s is the next power of 2 greater than dimsize
-  float mi = log2(dimsize);
-  if (floor(mi) == mi) {
-    dim_s = dimsize;
-  } else {
-    dim_s = pow(2, floor(mi) + 1);
-  }
-  constexpr int reduce_num =
-      128 / sizeof(float);  // Cambricon __bang_reduce_sum can only reduce 128
-                            // bytes at a time
-  if (dim_s < reduce_num) {
-    dim_s = reduce_num;  // Force dim_s >= reduce_num
-  }
-
   // Prepare device pointers.
   auto y_ = reinterpret_cast<T*>(y);
   auto x_ = reinterpret_cast<const T*>(x);
   auto w_ = reinterpret_cast<const TW*>(w);
+  if constexpr (std::is_same_v<T, bfloat16_t> &&
+                (std::is_same_v<TW, bfloat16_t> || std::is_same_v<TW, float>)) {
+    if (ndim == 2 && shape[0] >= 16 &&
+        (shape[1] == 512 || shape[1] == 1024 || shape[1] == 4096) &&
+        x_strides[1] == 1 && x_strides[0] >= static_cast<ptrdiff_t>(shape[1]) &&
+        y_strides[1] == 1 && y_strides[0] == static_cast<ptrdiff_t>(shape[1])) {
+      RmsNormRows<TW><<<kernel_dim, kernel_type, queue>>>(
+          x_, w_, y_, shape[0], static_cast<int>(shape[1]), x_strides[0], eps);
+      CNRT_CHECK(cnrtGetLastError());
+      return;
+    }
+  }
+  RmsNormInlineMetadata metadata{};
+  if (ndim <= kRmsNormInlineRank) {
+    std::copy_n(shape, ndim, metadata.shape);
+    std::copy_n(y_strides, ndim, metadata.output_strides);
+    std::copy_n(x_strides, ndim, metadata.input_strides);
+    RmsNorm<T, TW><<<kernel_dim, kernel_type, queue>>>(
+        x_, w_, y_, nullptr, nullptr, nullptr, eps, ndim, metadata);
+    CNRT_CHECK(cnrtGetLastError());
+    return;
+  }
   char* tmp_device = reinterpret_cast<char*>(workspace);
   char* tmp_stride = tmp_device + ndim * sizeof(size_t);
   size_t* mlu_shape = (size_t*)tmp_device;
@@ -287,7 +357,8 @@ void RmsNormUnion(void* workspace, int core_per_cluster, int cluster_count,
                              cnrtMemcpyHostToDev));
 
   RmsNorm<T, TW><<<kernel_dim, kernel_type, queue>>>(
-      x_, w_, y_, mlu_shape, mlu_y_strides, mlu_x_strides, eps, ndim, dim_s);
+      x_, w_, y_, mlu_shape, mlu_y_strides, mlu_x_strides, eps, ndim, metadata);
+  CNRT_CHECK(cnrtGetLastError());
 }
 
 template void RmsNormUnion<Float16, Float16>(void*, int, int, cnrtQueue_t,

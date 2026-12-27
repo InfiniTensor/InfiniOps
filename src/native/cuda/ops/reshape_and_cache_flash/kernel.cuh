@@ -6,7 +6,7 @@
 
 namespace infini::ops {
 
-template <typename Tdata, int kBlockSize>
+template <typename Tdata, int kBlockSize, int kHeadThreads = kBlockSize>
 __global__ void ReshapeAndCacheFlashKernel(
     Tdata* __restrict__ k_cache, Tdata* __restrict__ v_cache,
     const Tdata* __restrict__ k, const Tdata* __restrict__ v,
@@ -16,8 +16,14 @@ __global__ void ReshapeAndCacheFlashKernel(
     std::ptrdiff_t k_src_head_stride, std::ptrdiff_t v_src_head_stride,
     std::ptrdiff_t k_cache_block_stride, std::ptrdiff_t v_cache_block_stride,
     std::ptrdiff_t k_cache_head_stride, std::ptrdiff_t v_cache_head_stride,
-    std::ptrdiff_t k_cache_slot_stride, std::ptrdiff_t v_cache_slot_stride) {
+    std::ptrdiff_t k_cache_slot_stride, std::ptrdiff_t v_cache_slot_stride,
+    std::size_t num_heads = 0) {
+  constexpr int kHeadsPerBlock = kBlockSize / kHeadThreads;
   auto head_idx = static_cast<std::size_t>(blockIdx.x);
+  if constexpr (kHeadsPerBlock > 1) {
+    head_idx = head_idx * kHeadsPerBlock + threadIdx.x / kHeadThreads;
+    if (head_idx >= num_heads) return;
+  }
   auto token_idx = static_cast<std::size_t>(blockIdx.y);
   int64_t slot = slot_mapping[token_idx];
 
@@ -39,10 +45,12 @@ __global__ void ReshapeAndCacheFlashKernel(
                  head_idx * v_cache_head_stride +
                  block_offset * v_cache_slot_stride;
 
-  for (std::size_t i = threadIdx.x; i < head_size; i += kBlockSize) {
+  for (std::size_t i = threadIdx.x % kHeadThreads; i < head_size;
+       i += kHeadThreads) {
     k_dst[i] = k_src[i];
   }
-  for (std::size_t i = threadIdx.x; i < v_head_size; i += kBlockSize) {
+  for (std::size_t i = threadIdx.x % kHeadThreads; i < v_head_size;
+       i += kHeadThreads) {
     v_dst[i] = v_src[i];
   }
 }

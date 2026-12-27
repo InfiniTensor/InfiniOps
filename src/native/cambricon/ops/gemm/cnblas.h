@@ -11,6 +11,7 @@
 // clang-format on
 
 #include "base/gemm.h"
+#include "native/cambricon/cnnl_utils.h"
 #include "native/cambricon/common.h"
 
 namespace infini::ops {
@@ -18,6 +19,8 @@ namespace infini::ops {
 template <>
 class Operator<Gemm, Device::Type::kCambricon> : public Gemm {
  public:
+  bool capture_safe() const override { return true; }
+
   Operator(const Tensor a, const Tensor b, const std::optional<Tensor> c,
            std::optional<float> alpha, std::optional<float> beta,
            std::optional<int> trans_a, std::optional<int> trans_b, Tensor y)
@@ -89,15 +92,16 @@ class Operator<Gemm, Device::Type::kCambricon> : public Gemm {
     const auto& alpha_value{alpha.value_or(alpha_)};
     const auto beta_value{EffectiveBeta(c, beta)};
 
-    cnnlSetQueue(cnnl_handle_, (cnrtQueue_t)stream_);
+    INFINI_OPS_CNNL_CHECK(cnnlSetQueue(cnnl_handle_, (cnrtQueue_t)stream_));
 
     auto workspace{workspace_ ? workspace_ : default_workspace_};
     auto workspace_size{workspace_size_in_bytes_ ? workspace_size_in_bytes_
                                                  : workspace_size_in_bytes()};
 
-    cnnlBatchMatMulEx(cnnl_handle_, matmul_desc_, matmul_algo_, &alpha_value,
-                      desc_a_, a.data(), desc_b_, b.data(), &beta_value,
-                      desc_y_, y.data(), workspace, workspace_size);
+    INFINI_OPS_CNNL_CHECK(cnnlBatchMatMulEx(
+        cnnl_handle_, matmul_desc_, matmul_algo_, &alpha_value, desc_a_,
+        a.data(), desc_b_, b.data(), &beta_value, desc_y_, y.data(), workspace,
+        workspace_size));
   }
 
   std::size_t workspace_size_in_bytes() const override {

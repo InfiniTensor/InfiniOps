@@ -1,0 +1,4 @@
+library: hcop_core
+required_symbols:
+  - >-
+    rms_norm(at::Tensor&, at::Tensor&, std::optional<at::Tensor>, double, bool)

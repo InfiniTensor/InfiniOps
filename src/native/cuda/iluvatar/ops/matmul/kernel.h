@@ -14,6 +14,9 @@ class Operator<Matmul, Device::Type::kIluvatar>
     : public CudaMatmul<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaMatmul<Runtime<Device::Type::kIluvatar>>::CudaMatmul;
+  // Metadata is owned by the prepared operator. Execution only enqueues device
+  // kernels.
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

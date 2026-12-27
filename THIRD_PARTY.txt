@@ -87,6 +87,9 @@ src/native/ascend/custom/{ops.h,torch_binding.cpp,utils/torch_kernel_helper.h}
 retain their Huawei/InfiniTensor notices and vLLM-Ascend source links.
 
 Distribution
+src/native/cuda/moore/ops/fp8_moe_gemv/sqmma.mu adapts private route sorting
+from vLLM-MUSA v0.28.0's csrc/libtorch_stable/moe/moe_align_sum_kernels.cu;
+Copyright contributors to the vLLM project, Apache-2.0 (LICENSE).
 SDK installation includes LICENSE, this attribution list and LICENSES under
 share/licenses/InfiniOps. Native FlashAttention installation also includes the exact
 upstream LICENSE and AUTHORS and the private CUTLASS LICENSE.txt.
@@ -123,3 +126,112 @@ The history readout of clover_local_memory follows sglang-project/sglang commit
 7531881af2, which takes the clean state undecayed and drops the log decay
 argument. They retain Apache-2.0 licensing. Changes provide InfiniOps JIT entry
 points, Hygon launch geometry, and bounds checks for the state pool.
+
+
+DeepSeek V4 mHC / MUSA
+ADAPTED src/native/cuda/moore/ops/mhc_post/kernel.h from
+MooreThreads/vllm-musa 39e853425970da1f59c0d44fb0d86c7a3ffd0358 (v0.24.0),
+vllm_musa/deepseek_v4_jit/tilelang_kernels.py::mhc_post_kernel, translated
+to a native MUSA launcher without Torch/vLLM runtime dependencies.
+Upstream repository: https://github.com/MooreThreads/vllm-musa
+Apache-2.0; full terms: LICENSE. Device mathematics is attributed above;
+Ops tensor validation and caller-owned output/stream integration are local glue.
+
+DeepSeek V4 Q norm / MUSA
+ADAPTED src/native/cuda/moore/ops/rms_norm_self/kernel.h from InfiniCore
+f16d6bb0fcc244cc4b393004551c318f62331d79,
+src/infinicore/deepseek_v4_ops/deepseek_v4_rmsnorm_self/kernel/deepseek_v4_rmsnorm_self_kernel.cu.
+The row reduction is retained; BF16 intermediate rounding follows the official
+DeepSeek-V4 Attention.forward. InfiniCore MIT terms: LICENSES/InfiniCore-MIT.txt.
+
+DeepSeek V4 compressor / indexer / MUSA
+ADAPTED src/native/cuda/moore/ops/kv_compress_infinilm/kernel.h pooling from InfiniCore
+f16d6bb0fcc244cc4b393004551c318f62331d79,
+src/infinicore/ops/deepseek_v4_compress_stateful/deepseek_v4_compress_stateful_kernel.cu.
+ADAPTED src/native/cuda/moore/ops/kv_compress_commit_infinilm/kernel.mu reuses these
+state updates for batched accepted-prefix commits without pooling outputs.
+ADAPTED src/native/cuda/moore/ops/hadamard/kernel.h butterfly from the same
+revision's ops/deepseek_v4_fused_q_indexer_rope_hadamard_quant kernel.
+InfiniCore MIT terms: LICENSES/InfiniCore-MIT.txt.
+ADAPTED src/native/cuda/moore/ops/sparse_indexer_topk/kernel.cuh native radix
+selection from MooreThreads/vllm-musa bcf809f97acc40abb5d23b79b3bae0e1ea33259b,
+csrc/musa/attention/deepseek_v4_sparse_indexer_topk.mu (absent in v0.24.0).
+Upstream repository: https://github.com/MooreThreads/vllm-musa
+Apache-2.0; full terms: LICENSE. Torch adapters and runtime fallback dispatch
+are omitted; each row is bounded by explicit start and end tensors.
+
+DeepSeek V4 sqrtsoftplus/hash router / MUSA
+ADAPTED src/native/cuda/moore/ops/topk_softplus_sqrt/kernel.h from
+MooreThreads/vllm-musa bcf809f97acc40abb5d23b79b3bae0e1ea33259b,
+csrc/musa/moe/deepseek_v4_topk_softplus_sqrt.mu.
+Apache-2.0; full terms: LICENSE. Retains softplus, selection reduction and hash
+lookup; uses caller-owned FP32/I32 outputs, I64 hash inputs and explicit stream.
+Normalization follows the official division-then-scale order without a zero-sum
+fallback. Torch wrappers and duplicate token/expert output are omitted.
+The E=256/K=6 warp path and K=6 selected-only hash path are adapted from
+InfiniCore f16d6bb0fcc244cc4b393004551c318f62331d79,
+src/infinicore/deepseek_v4_ops/deepseek_v4_biased_topk/kernel/deepseek_v4_biased_topk_kernel.cu
+and deepseek_v4_hash_topk/kernel_sglang/deepseek_v4_hash_topk_sglang_kernel.cu.
+MIT terms: LICENSES/InfiniCore-MIT.txt. Retains this provider's softplus
+threshold, original-score normalization, ID tie order and division-then-scale.
+
+DeepSeek V4 FP8 Indexer / MUSA
+ADAPTED src/native/cuda/moore/ops/fp8_mqa_logits/kernel.mu small-head
+scoring from MooreThreads/vllm-musa bcf809f97acc40abb5d23b79b3bae0e1ea33259b,
+csrc/musa/attention/deepseek_v4_indexer_topk.mu. Apache-2.0: LICENSE.
+The paged wrapper and fused top-k are omitted; existing radix selection is reused.
+ADAPTED the out-only host adapter in
+src/linked/tvm_ffi/moore/ops/fp8_mqa_logits/mate.cc from MATE 0.2.5,
+data/csrc/templates/gemm/deep_gemm/mqa_logits_kern.j2. Apache-2.0: LICENSE.
+Device mathematics is reused directly from the installed MATE header
+mate/gemm/deep_gemm/mp31_fp8_mqa_logits.hpp, without copying the device kernel.
+The adapter retains full-tile padding, borrows caller output and explicit stream,
+and omits the original allocating FFI entrypoint and Torch tensor conversion.
+
+DeepSeek V4 MODEL1 cache / MUSA
+ADAPTED src/native/cuda/moore/mla_cache.cuh from MooreThreads/vllm-musa
+bcf809f97acc40abb5d23b79b3bae0e1ea33259b,
+csrc/musa/attention/deepseek_v4_cache_store.mu and deepseek_v4_cache_utils.mu.
+Apache-2.0: LICENSE. Retains group-64 quantization, seven scale bytes,
+BF16 RoPE and separate per-page value/scale areas. Torch wrappers, fused
+normalization/RoPE and paged request metadata builders are omitted; physical
+I64 slots and caller-owned U8/BF16 storage follow the existing Ops interfaces.
+
+DeepSeek V4 paged FlashMLA / MUSA
+ADAPTED the out-only metadata host adapter in
+src/linked/tvm_ffi/moore/ops/mla_metadata_infinilm/mate.cc from MATE 0.2.5,
+data/csrc/mla_pybind.mu and attention_scheduler.mu. Apache-2.0: LICENSE.
+It launches the installed mate/attention/flash_mla/mpxx_get_mla_metadata.hpp
+kernel with caller-owned schedule and split tensors. The paged sparse provider
+reuses sparse_mla/tilelang/sparse_mla_model1_decode_fwd_scheduled.py directly,
+including its dual-cache MODEL1 layout, role sizes and split reduction.
+
+MooreThreads vllm-musa FP8 routed GEMV
+Upstream: https://github.com/MooreThreads/vllm-musa
+Revision: 39e853425970da1f59c0d44fb0d86c7a3ffd0358 (v0.24.0).
+ADAPTED csrc/musa/gemv.mu::musa_gemv_kernel's FP8 vector loads, block
+scaling and shared reduction into
+src/native/cuda/moore/ops/fp8_moe_gemv/kernel.h.
+Copyright (c) 2026 Moore Threads Technology Co., Ltd. Apache-2.0: LICENSE.
+The port keeps FP8-only inputs and flat routed outputs with the existing
+InfiniOps quantization and Runtime interface; ATen host dispatch is omitted.
+
+MooreThreads vllm-musa fused inverse RoPE / FP8 quantization
+Upstream: https://github.com/MooreThreads/vllm-musa
+Revision: 39e853425970da1f59c0d44fb0d86c7a3ffd0358 (v0.24.0).
+ADAPTED csrc/musa/attention/deepseek_v4_inv_rope_fp8_quant.mu's
+per-chunk rotation, quantization and group-major output into
+src/native/cuda/moore/ops/rotary_embedding_quant/kernel.h.
+Copyright (c) 2026 Moore Threads Technology Co., Ltd. Apache-2.0: LICENSE.
+The native operator uses caller-owned byte/scales tensors and the existing
+InfiniOps power-of-two scale helper; ATen wrappers and padded scales are omitted.
+
+
+Cambricon DeepSeek V4 eager operators
+Direct source: InfiniCore DeepSeek V4 eager working tree, based on
+a9b993e636dedd19d93a9aec2f9059da8ce6a4a5 and recorded in the formatted
+recovery snapshot 035fcb26b on the Cambricon development host.
+Adapted BANG kernels in src/native/cambricon/ops cover sliding-window MLA,
+KV compression, softplus-sqrt top-k routing, mHC, MoE permutation and
+unpermutation, and SmoothQuant. The InfiniCore license and
+copyright notice are in LICENSES/InfiniCore-MIT.txt.

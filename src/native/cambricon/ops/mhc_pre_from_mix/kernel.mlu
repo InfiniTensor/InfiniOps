@@ -1,0 +1,324 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/mhc_pre_from_mix/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+__nram__ char nram_buffer[NRAM_MAX_SIZE];
+
+// Decode normally gives each core one token. Normalize its 4x4 matrix
+// locally instead of running one vector operation for each coefficient.
+__mlu_device__ void normalize_single_mhc(float* matrix, size_t stride,
+                                         size_t iters, float eps) {
+  float a[4][4];
+#pragma unroll
+  for (int i = 0; i < 4; ++i) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      a[i][j] = matrix[(i * 4 + j) * stride];
+    }
+  }
+  for (size_t it = 1; it < iters; ++it) {
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+      const float sum = (a[i][0] + a[i][1]) + (a[i][2] + a[i][3]);
+      const float scale = 1.0f / (sum + eps);
+#pragma unroll
+      for (int j = 0; j < 4; ++j) {
+        a[i][j] *= scale;
+      }
+    }
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      const float sum = (a[0][j] + a[1][j]) + (a[2][j] + a[3][j]);
+      const float scale = 1.0f / (sum + eps);
+#pragma unroll
+      for (int i = 0; i < 4; ++i) {
+        a[i][j] *= scale;
+      }
+    }
+  }
+#pragma unroll
+  for (int i = 0; i < 4; ++i) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      matrix[(i * 4 + j) * stride] = a[i][j];
+    }
+  }
+}
+
+template <typename Mix>
+__mlu_global__ void mhcPreCollapseFastKernel(
+    bfloat16_t* collapsed, Mix* post, Mix* comb, const bfloat16_t* x,
+    const bfloat16_t* mixes, const float* base, const float* scale,
+    size_t token_count, size_t hidden_size, size_t sinkhorn_iters,
+    float hc_pre_eps, float hc_sinkhorn_eps, float hc_post_mult_value) {
+  constexpr size_t B = 64;
+  const size_t rem = token_count % taskDim;
+  const size_t per = token_count / taskDim;
+  const size_t actual = per + (taskId < rem ? 1 : 0);
+  const size_t t_start = taskId < rem ? taskId * (per + 1)
+                                      : rem * (per + 1) + (taskId - rem) * per;
+  if (actual == 0) {
+    return;
+  }
+
+  char* ptr = reinterpret_cast<char*>(
+      (reinterpret_cast<size_t>(nram_buffer) + 127) & ~size_t(127));
+  auto alloc = [&](size_t bytes) -> char* {
+    char* r = ptr;
+    ptr += (bytes + 127) & ~size_t(127);
+    return r;
+  };
+
+  float* base_c = reinterpret_cast<float*>(alloc(24 * 4));
+  float* scale_c = reinterpret_cast<float*>(alloc(4 * 4));
+  float* ones = reinterpret_cast<float*>(alloc(B * 4));
+  bfloat16_t* mix_bf = reinterpret_cast<bfloat16_t*>(alloc(B * 24 * 2));
+  float* mix_tmp = reinterpret_cast<float*>(alloc(B * 24 * 4));
+  float* mix_f = reinterpret_cast<float*>(alloc(24 * B * 4));
+  float* pre_f = reinterpret_cast<float*>(alloc(4 * B * 4));
+  float* post_f = reinterpret_cast<float*>(alloc(4 * B * 4));
+  float* mat_f = reinterpret_cast<float*>(alloc(16 * B * 4));
+  float* t1 = reinterpret_cast<float*>(alloc(B * 4));
+  float* t2 = reinterpret_cast<float*>(alloc(B * 4));
+  float* t3 = reinterpret_cast<float*>(alloc(B * 4));
+  float* rmax = reinterpret_cast<float*>(alloc(B * 4));
+  float* rsum = reinterpret_cast<float*>(alloc(B * 4));
+  float* rinv = reinterpret_cast<float*>(alloc(B * 4));
+  float* out_tmp = reinterpret_cast<float*>(alloc(16 * B * 4));
+  bfloat16_t* out_bf = reinterpret_cast<bfloat16_t*>(alloc(16 * B * 2));
+
+  bfloat16_t* x_bf = reinterpret_cast<bfloat16_t*>(alloc(4 * hidden_size * 2));
+  float* x_f = reinterpret_cast<float*>(alloc(hidden_size * 4));
+  float* acc = reinterpret_cast<float*>(alloc(hidden_size * 4));
+  bfloat16_t* y_bf = reinterpret_cast<bfloat16_t*>(alloc(hidden_size * 2));
+
+  __memcpy(base_c, base, 24 * 4, GDRAM2NRAM);
+  __memcpy(scale_c, scale, 3 * 4, GDRAM2NRAM);
+  __bang_write_value(ones, B, 1.0f);
+  __sync_io();
+  const float sc0 = scale_c[0], sc1 = scale_c[1], sc2 = scale_c[2];
+  float b_val[24];
+  for (int i = 0; i < 24; ++i) {
+    b_val[i] = base_c[i];
+  }
+
+  for (size_t off = 0; off < actual; off += B) {
+    const size_t cnt = (actual - off) < B ? (actual - off) : B;
+    const size_t tok0 = t_start + off;
+    if (cnt == 1) {
+      constexpr size_t kAlignedMix = 32;
+      __bang_write_value(mix_bf, kAlignedMix, bfloat16_t(0));
+      __memcpy(mix_bf, mixes + tok0 * 24, 24 * 2, GDRAM2NRAM);
+      __bang_bfloat162float(mix_tmp, mix_bf, kAlignedMix);
+      __bang_write_value(out_tmp, kAlignedMix, 0.0f);
+      __bang_write_value(post_f, kAlignedMix, 0.0f);
+      __bang_write_value(mat_f, kAlignedMix, 0.0f);
+      __sync_compute();
+      for (int i = 0; i < 4; ++i) {
+        out_tmp[i] = -sc0 * mix_tmp[i] - b_val[i];
+        out_tmp[4 + i] = -sc1 * mix_tmp[4 + i] - b_val[4 + i];
+        float maximum = -INFINITY;
+        for (int j = 0; j < 4; ++j) {
+          const int lane = 8 + i * 4 + j;
+          const float value = sc2 * mix_tmp[lane] + b_val[lane];
+          out_tmp[lane] = value;
+          maximum = value > maximum ? value : maximum;
+        }
+        for (int j = 0; j < 4; ++j) {
+          out_tmp[8 + i * 4 + j] -= maximum;
+        }
+      }
+      __bang_exp(out_tmp, out_tmp, kAlignedMix);
+      __sync_compute();
+      for (int i = 0; i < 4; ++i) {
+        pre_f[i * B] = (1.0f / (1.0f + out_tmp[i])) + hc_pre_eps;
+        post_f[i] = (1.0f / (1.0f + out_tmp[4 + i])) * hc_post_mult_value;
+        const float* values = out_tmp + 8 + i * 4;
+        const float sum = (values[0] + values[1]) + (values[2] + values[3]);
+        const float reciprocal = 1.0f / (sum + 1e-9f);
+        for (int j = 0; j < 4; ++j) {
+          mat_f[i * 4 + j] = values[j] * reciprocal + hc_sinkhorn_eps;
+        }
+      }
+      for (int j = 0; j < 4; ++j) {
+        const float sum =
+            (mat_f[j] + mat_f[4 + j]) + (mat_f[8 + j] + mat_f[12 + j]);
+        const float reciprocal = 1.0f / (sum + hc_sinkhorn_eps);
+        for (int i = 0; i < 4; ++i) {
+          mat_f[i * 4 + j] *= reciprocal;
+        }
+      }
+      normalize_single_mhc(mat_f, 1, sinkhorn_iters, hc_sinkhorn_eps);
+      if constexpr (std::is_same_v<Mix, float>) {
+        __memcpy(post + tok0 * 4, post_f, 4 * sizeof(Mix), NRAM2GDRAM);
+        __memcpy(comb + tok0 * 16, mat_f, 16 * sizeof(Mix), NRAM2GDRAM);
+      } else {
+        __bang_float2bfloat16(out_bf, post_f, kAlignedMix);
+        __memcpy(post + tok0 * 4, out_bf, 4 * sizeof(Mix), NRAM2GDRAM);
+        __bang_float2bfloat16(out_bf + kAlignedMix, mat_f, kAlignedMix);
+        __memcpy(comb + tok0 * 16, out_bf + kAlignedMix, 16 * sizeof(Mix),
+                 NRAM2GDRAM);
+      }
+    } else {
+      __memcpy(mix_bf, mixes + tok0 * 24, cnt * 24 * 2, GDRAM2NRAM);
+      if (cnt < B) {
+        __bang_write_value(mix_bf + cnt * 24, (B - cnt) * 24, bfloat16_t(0));
+      }
+      __bang_bfloat162float(mix_tmp, mix_bf, B * 24);
+      __bang_transpose(mix_f, mix_tmp, B, 24);
+      for (int i = 0; i < 4; ++i) {
+        __bang_mul_scalar(t1, mix_f + i * B, -sc0, B);
+        __bang_add_scalar(t1, t1, -b_val[i], B);
+        __bang_exp(t2, t1, B);
+        __bang_add_scalar(t2, t2, 1.0f, B);
+        __bang_div(t1, ones, t2, B);
+        __bang_add_scalar(pre_f + i * B, t1, hc_pre_eps, B);
+
+        __bang_mul_scalar(t1, mix_f + (4 + i) * B, -sc1, B);
+        __bang_add_scalar(t1, t1, -b_val[4 + i], B);
+        __bang_exp(t2, t1, B);
+        __bang_add_scalar(t2, t2, 1.0f, B);
+        __bang_div(t1, ones, t2, B);
+        __bang_mul_scalar(post_f + i * B, t1, hc_post_mult_value, B);
+      }
+      for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+          const int fl = 8 + i * 4 + j;
+          __bang_mul_scalar(t1, mix_f + fl * B, sc2, B);
+          __bang_add_scalar(mat_f + (i * 4 + j) * B, t1, b_val[fl], B);
+        }
+        __bang_maximum(t1, mat_f + (i * 4 + 0) * B, mat_f + (i * 4 + 1) * B, B);
+        __bang_maximum(t2, mat_f + (i * 4 + 2) * B, mat_f + (i * 4 + 3) * B, B);
+        __bang_maximum(rmax, t1, t2, B);
+        for (int j = 0; j < 4; ++j) {
+          __bang_sub(t1, mat_f + (i * 4 + j) * B, rmax, B);
+          __bang_exp(mat_f + (i * 4 + j) * B, t1, B);
+        }
+        __bang_add(t1, mat_f + (i * 4 + 0) * B, mat_f + (i * 4 + 1) * B, B);
+        __bang_add(t2, mat_f + (i * 4 + 2) * B, mat_f + (i * 4 + 3) * B, B);
+        __bang_add(rsum, t1, t2, B);
+        __bang_add_scalar(rsum, rsum, 1e-9f, B);
+        __bang_div(rinv, ones, rsum, B);
+        for (int j = 0; j < 4; ++j) {
+          __bang_mul(t1, mat_f + (i * 4 + j) * B, rinv, B);
+          __bang_add_scalar(mat_f + (i * 4 + j) * B, t1, hc_sinkhorn_eps, B);
+        }
+      }
+      for (int j = 0; j < 4; ++j) {
+        __bang_add(t1, mat_f + (0 * 4 + j) * B, mat_f + (1 * 4 + j) * B, B);
+        __bang_add(t2, mat_f + (2 * 4 + j) * B, mat_f + (3 * 4 + j) * B, B);
+        __bang_add(rsum, t1, t2, B);
+        __bang_add_scalar(rsum, rsum, hc_sinkhorn_eps, B);
+        __bang_div(rinv, ones, rsum, B);
+        for (int i = 0; i < 4; ++i) {
+          __bang_mul(t3, mat_f + (i * 4 + j) * B, rinv, B);
+          __memcpy(mat_f + (i * 4 + j) * B, t3, B * 4, NRAM2NRAM);
+        }
+      }
+      if (cnt == 1) {
+        __sync_compute();
+        normalize_single_mhc(mat_f, B, sinkhorn_iters, hc_sinkhorn_eps);
+      } else {
+        for (size_t it = 1; it < sinkhorn_iters; ++it) {
+          for (int i = 0; i < 4; ++i) {
+            __bang_add(t1, mat_f + (i * 4 + 0) * B, mat_f + (i * 4 + 1) * B, B);
+            __bang_add(t2, mat_f + (i * 4 + 2) * B, mat_f + (i * 4 + 3) * B, B);
+            __bang_add(rsum, t1, t2, B);
+            __bang_add_scalar(rsum, rsum, hc_sinkhorn_eps, B);
+            __bang_div(rinv, ones, rsum, B);
+            for (int j = 0; j < 4; ++j) {
+              __bang_mul(t3, mat_f + (i * 4 + j) * B, rinv, B);
+              __memcpy(mat_f + (i * 4 + j) * B, t3, B * 4, NRAM2NRAM);
+            }
+          }
+          for (int j = 0; j < 4; ++j) {
+            __bang_add(t1, mat_f + (0 * 4 + j) * B, mat_f + (1 * 4 + j) * B, B);
+            __bang_add(t2, mat_f + (2 * 4 + j) * B, mat_f + (3 * 4 + j) * B, B);
+            __bang_add(rsum, t1, t2, B);
+            __bang_add_scalar(rsum, rsum, hc_sinkhorn_eps, B);
+            __bang_div(rinv, ones, rsum, B);
+            for (int i = 0; i < 4; ++i) {
+              __bang_mul(t3, mat_f + (i * 4 + j) * B, rinv, B);
+              __memcpy(mat_f + (i * 4 + j) * B, t3, B * 4, NRAM2NRAM);
+            }
+          }
+        }
+      }
+      __bang_transpose(out_tmp, post_f, 4, B);
+      if constexpr (std::is_same_v<Mix, float>) {
+        __memcpy(post + tok0 * 4, out_tmp, cnt * 4 * sizeof(Mix), NRAM2GDRAM);
+      } else {
+        __bang_float2bfloat16(out_bf, out_tmp, B * 4);
+        __memcpy(post + tok0 * 4, out_bf, cnt * 4 * sizeof(Mix), NRAM2GDRAM);
+      }
+
+      __bang_transpose(out_tmp, mat_f, 16, B);
+      if constexpr (std::is_same_v<Mix, float>) {
+        __memcpy(comb + tok0 * 16, out_tmp, cnt * 16 * sizeof(Mix), NRAM2GDRAM);
+      } else {
+        __bang_float2bfloat16(out_bf, out_tmp, B * 16);
+        __memcpy(comb + tok0 * 16, out_bf, cnt * 16 * sizeof(Mix), NRAM2GDRAM);
+      }
+    }
+    __sync_compute();
+    for (size_t k = 0; k < cnt; ++k) {
+      const size_t token = tok0 + k;
+      const float c0 = pre_f[0 * B + k];
+      const float c1 = pre_f[1 * B + k];
+      const float c2 = pre_f[2 * B + k];
+      const float c3 = pre_f[3 * B + k];
+      __memcpy(x_bf, x + token * 4 * hidden_size, 4 * hidden_size * 2,
+               GDRAM2NRAM);
+      __bang_bfloat162float(x_f, x_bf, hidden_size);
+      __bang_mul_scalar(acc, x_f, c0, hidden_size);
+      __bang_bfloat162float(x_f, x_bf + hidden_size, hidden_size);
+      __bang_mul_scalar(x_f, x_f, c1, hidden_size);
+      __bang_add(acc, acc, x_f, hidden_size);
+      __bang_bfloat162float(x_f, x_bf + 2 * hidden_size, hidden_size);
+      __bang_mul_scalar(x_f, x_f, c2, hidden_size);
+      __bang_add(acc, acc, x_f, hidden_size);
+      __bang_bfloat162float(x_f, x_bf + 3 * hidden_size, hidden_size);
+      __bang_mul_scalar(x_f, x_f, c3, hidden_size);
+      __bang_add(acc, acc, x_f, hidden_size);
+      __bang_float2bfloat16(y_bf, acc, hidden_size);
+      __memcpy(collapsed + token * hidden_size, y_bf, hidden_size * 2,
+               NRAM2GDRAM);
+    }
+  }
+}
+
+}  // namespace
+
+void CambriconMhcPreFromMixLaunch(cnrtQueue_t queue, int cores, int clusters,
+                                  const Tensor& residual, const Tensor& mixes,
+                                  const Tensor& hc_scale, const Tensor& hc_base,
+                                  float hc_pre_eps, float hc_sinkhorn_eps,
+                                  float hc_post_mult_value,
+                                  int64_t sinkhorn_repeat, Tensor& post_mix,
+                                  Tensor& comb_mix, Tensor& layer_input) {
+  const cnrtDim3_t dim{static_cast<unsigned>(cores),
+                       static_cast<unsigned>(clusters), 1};
+  const auto hidden = residual.size(-1);
+  const auto launch = [&](auto mix_type) {
+    using Mix = decltype(mix_type);
+    mhcPreCollapseFastKernel<Mix><<<dim, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<bfloat16_t*>(layer_input.data()),
+        static_cast<Mix*>(post_mix.data()), static_cast<Mix*>(comb_mix.data()),
+        static_cast<const bfloat16_t*>(residual.data()),
+        static_cast<const bfloat16_t*>(mixes.data()),
+        static_cast<const float*>(hc_base.data()),
+        static_cast<const float*>(hc_scale.data()),
+        layer_input.numel() / hidden, hidden, sinkhorn_repeat, hc_pre_eps,
+        hc_sinkhorn_eps, hc_post_mult_value);
+  };
+  if (post_mix.dtype() == DataType::kFloat32) {
+    launch(float{});
+  } else {
+    launch(bfloat16_t{});
+  }
+}
+
+}  // namespace infini::ops

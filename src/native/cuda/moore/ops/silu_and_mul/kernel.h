@@ -18,6 +18,7 @@ template <>
 class Operator<SiluAndMul, Device::Type::kMoore>
     : public CudaSiluAndMul<Runtime<Device::Type::kMoore>> {
  public:
+  bool capture_safe() const override { return true; }
   using CudaSiluAndMul<Runtime<Device::Type::kMoore>>::CudaSiluAndMul;
 };
 

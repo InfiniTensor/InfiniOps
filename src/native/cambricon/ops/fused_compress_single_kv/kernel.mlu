@@ -1,0 +1,410 @@
+#include <bang.h>
+
+#include "native/cambricon/ops/fused_compress_single_kv/kernel.h"
+
+namespace infini::ops {
+namespace {
+
+__nram__ float scratch[14 * 1024];
+__nram__ bfloat16_t bf[16 * 512];
+__nram__ float ring_rows[8 * 2 * 1024];
+
+struct CacheLayout {
+  size_t rows, requests, table_width, state_pages, block_size, output_slots;
+  size_t dim, width, ratio, rope_rows, kv_stride, score_stride;
+  bool wide_ring;
+};
+
+__mlu_device__ float* state_row(float* state, const int32_t* table, int64_t pos,
+                                CacheLayout layout) {
+  if (pos < 0 ||
+      static_cast<uint64_t>(pos) / layout.block_size >= layout.table_width)
+    return nullptr;
+  auto page = table[pos / layout.block_size];
+  // The table encodes two C4 groups per page. Preserve two more
+  // across speculative writes using the next bit of the group index.
+  if (layout.wide_ring && page >= 0) page = (page / 2) * 4 + ((pos / 4) & 3);
+  if (page < 0 || static_cast<size_t>(page) >= layout.state_pages)
+    return nullptr;
+  return state + (page * layout.block_size + pos % layout.block_size) * 2 *
+                     layout.width;
+}
+
+__mlu_device__ void write_state(float* dst, const bfloat16_t* kv,
+                                const bfloat16_t* score, const float* ape,
+                                size_t width) {
+  float* key = scratch;
+  float* logit = key + width;
+  float* bias = logit + width;
+  __memcpy_async(bf, kv, width * sizeof(bfloat16_t), GDRAM2NRAM);
+  __memcpy_async(bf + width, score, width * sizeof(bfloat16_t), GDRAM2NRAM);
+  __memcpy_async(bias, ape, width * sizeof(float), GDRAM2NRAM);
+  __sync_io();
+  __bang_bfloat162float(key, bf, 2 * width);
+  __bang_add(logit, logit, bias, width);
+  __memcpy(dst, key, 2 * width * sizeof(float), NRAM2GDRAM);
+}
+
+template <bool staged>
+__mlu_device__ void emit_kv(bfloat16_t* dst, float* state, const int32_t* table,
+                            const bfloat16_t* gamma, const float* sin,
+                            const float* cos, int64_t pos, CacheLayout layout,
+                            float eps, const bfloat16_t* query_kv,
+                            const bfloat16_t* query_score, const float* ape,
+                            size_t first_query_row, int64_t first_query_pos) {
+  const auto start = pos + 1 - layout.ratio;
+  if (start >= layout.rope_rows) return;
+  const bool overlap = layout.width == 2 * layout.dim;
+  const bool preceding = overlap && start >= layout.ratio;
+  const auto begin = preceding ? start - layout.ratio : start;
+  const auto dim = layout.dim;
+  auto* max_score = scratch;
+  auto* pooled = max_score + dim;
+  auto* sum_weights = pooled + dim;
+  auto* key = sum_weights + dim;
+  auto* score = key + dim;
+  auto* tmp = score + dim;
+  auto* gamma_f32 = tmp + dim;
+  auto* sin_f32 = gamma_f32 + dim;
+  auto* cos_f32 = sin_f32 + 32;
+  __bang_write_value(max_score, dim, -3.4e38f);
+  __bang_write_value(pooled, dim, 0.0f);
+  __bang_write_value(sum_weights, dim, 0.0f);
+  // Stage score and value planes separately. Exponentiation and multiplication
+  // span the full tile. Keep the original accumulation order for both sums.
+  if constexpr (staged) {
+    float* weights = ring_rows;
+    float* values = ring_rows + 8 * dim;
+    for (size_t at = begin; at <= static_cast<size_t>(pos); at += 4) {
+      const auto lane = (at - begin) * dim;
+      const auto column_offset = at >= start ? dim : 0;
+      if (query_kv) {
+        // The full C4 group lies in this prefill query. Read all four tokens
+        // in a single strided transfer, then add the matching phase biases.
+        const auto row = first_query_row + at - first_query_pos;
+        auto* bias = scratch + 10 * dim;
+        __memcpy(bf, query_score + row * layout.score_stride + column_offset,
+                 dim * sizeof(bfloat16_t), GDRAM2NRAM, dim * sizeof(bfloat16_t),
+                 layout.score_stride * sizeof(bfloat16_t), 3);
+        __bang_bfloat162float(weights + lane, bf, 4 * dim);
+        __memcpy(bias, ape + column_offset, dim * sizeof(float), GDRAM2NRAM,
+                 dim * sizeof(float), layout.width * sizeof(float), 3);
+        __bang_add(weights + lane, weights + lane, bias, 4 * dim);
+        __memcpy(bf, query_kv + row * layout.kv_stride + column_offset,
+                 dim * sizeof(bfloat16_t), GDRAM2NRAM, dim * sizeof(bfloat16_t),
+                 layout.kv_stride * sizeof(bfloat16_t), 3);
+        __bang_bfloat162float(values + lane, bf, 4 * dim);
+        continue;
+      }
+      const auto* src = state_row(state, table, at, layout);
+      if (!src) return;
+      const auto* value = src + column_offset;
+      __memcpy(weights + lane, value + layout.width, dim * sizeof(float),
+               GDRAM2NRAM, dim * sizeof(float),
+               2 * layout.width * sizeof(float), 3);
+      __memcpy(values + lane, value, dim * sizeof(float), GDRAM2NRAM,
+               dim * sizeof(float), 2 * layout.width * sizeof(float), 3);
+    }
+    const auto count = preceding ? 8 : 4;
+    for (int k = 0; k < count; ++k)
+      __bang_maximum(max_score, max_score, weights + k * dim, dim);
+    for (int k = 0; k < count; ++k)
+      __bang_sub(weights + k * dim, weights + k * dim, max_score, dim);
+    __bang_active_exp(weights, weights, count * dim);
+    __bang_mul(values, values, weights, count * dim);
+    for (int k = 0; k < count; ++k) {
+      __bang_add(sum_weights, sum_weights, weights + k * dim, dim);
+      __bang_add(pooled, pooled, values + k * dim, dim);
+    }
+  } else if (layout.block_size == 128 && layout.ratio == 128 &&
+             layout.width == 512 && !overlap &&
+             (!query_kv || static_cast<int64_t>(begin) >= first_query_pos)) {
+    constexpr int cols = 512, lanes = 16, count = cols * lanes;
+    const auto* src =
+        query_kv ? nullptr : state_row(state, table, begin, layout);
+    if (!src && !query_kv) return;
+    auto* weights = ring_rows;
+    auto* values = ring_rows + count;
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int base = 0; base < 128; base += lanes) {
+        if (query_kv) {
+          const auto first = first_query_row + begin - first_query_pos + base;
+          __memcpy(bf, query_score + first * layout.score_stride,
+                   cols * sizeof(bfloat16_t), GDRAM2NRAM,
+                   cols * sizeof(bfloat16_t),
+                   layout.score_stride * sizeof(bfloat16_t), lanes - 1);
+          __bang_bfloat162float(weights, bf, count);
+          __memcpy(values, ape + base * cols, count * sizeof(float),
+                   GDRAM2NRAM);
+          __bang_add(weights, weights, values, count);
+          if (pass) {
+            __memcpy(bf, query_kv + first * layout.kv_stride,
+                     cols * sizeof(bfloat16_t), GDRAM2NRAM,
+                     cols * sizeof(bfloat16_t),
+                     layout.kv_stride * sizeof(bfloat16_t), lanes - 1);
+            __bang_bfloat162float(values, bf, count);
+          }
+        } else {
+          __memcpy(weights, src + base * 1024 + cols, cols * sizeof(float),
+                   GDRAM2NRAM, cols * sizeof(float), 1024 * sizeof(float),
+                   lanes - 1);
+          if (pass)
+            __memcpy(values, src + base * 1024, cols * sizeof(float),
+                     GDRAM2NRAM, cols * sizeof(float), 1024 * sizeof(float),
+                     lanes - 1);
+        }
+        if (!pass) {
+#pragma unroll
+          for (int n = count / 2; n >= cols; n /= 2)
+            __bang_maximum(weights, weights, weights + n, n);
+          __bang_maximum(max_score, max_score, weights, cols);
+        } else {
+#pragma unroll
+          for (int i = 0; i < lanes; ++i)
+            __bang_sub(weights + i * cols, weights + i * cols, max_score, cols);
+          __bang_active_exp(weights, weights, count);
+          __bang_mul(values, values, weights, count);
+#pragma unroll
+          for (int i = 0; i < lanes; ++i) {
+            __bang_add(sum_weights, sum_weights, weights + i * cols, cols);
+            __bang_add(pooled, pooled, values + i * cols, cols);
+          }
+        }
+      }
+    }
+  } else {
+    for (int pass = 0; pass < 2; ++pass) {
+      for (auto at = begin; at <= static_cast<size_t>(pos); ++at) {
+        const auto offset = overlap && at >= start ? dim : 0;
+        const bool from_query =
+            query_kv && static_cast<int64_t>(at) >= first_query_pos;
+        const float* data = nullptr;
+        size_t query_offset = 0;
+        if (from_query) {
+          query_offset = first_query_row + at - first_query_pos;
+          __memcpy(bf,
+                   query_score + query_offset * layout.score_stride + offset,
+                   dim * sizeof(bfloat16_t), GDRAM2NRAM);
+          __bang_bfloat162float(score, bf, dim);
+          __memcpy(tmp, ape + (at % layout.ratio) * layout.width + offset,
+                   dim * sizeof(float), GDRAM2NRAM);
+          __bang_add(score, score, tmp, dim);
+        } else {
+          data = staged ? ring_rows + (at - begin) * 2 * layout.width
+                        : state_row(state, table, at, layout);
+          if (!data) return;
+          __memcpy(score, data + layout.width + offset, dim * sizeof(float),
+                   staged ? NRAM2NRAM : GDRAM2NRAM);
+        }
+        if (pass == 0) {
+          __bang_maximum(max_score, max_score, score, dim);
+        } else {
+          if (from_query) {
+            __memcpy(bf, query_kv + query_offset * layout.kv_stride + offset,
+                     dim * sizeof(bfloat16_t), GDRAM2NRAM);
+            __bang_bfloat162float(key, bf, dim);
+          } else {
+            __memcpy(key, data + offset, dim * sizeof(float),
+                     staged ? NRAM2NRAM : GDRAM2NRAM);
+          }
+          __bang_sub(score, score, max_score, dim);
+          __bang_active_exp(score, score, dim);
+          __bang_add(sum_weights, sum_weights, score, dim);
+          __bang_mul(tmp, key, score, dim);
+          __bang_add(pooled, pooled, tmp, dim);
+        }
+      }
+    }
+  }
+  auto* scale = reinterpret_cast<bfloat16_t*>(scratch + 10 * dim);
+  __memcpy_async(scale, gamma, dim * sizeof(bfloat16_t), GDRAM2NRAM);
+  __memcpy_async(sin_f32, sin + start * 32, 32 * sizeof(float), GDRAM2NRAM);
+  __memcpy_async(cos_f32, cos + start * 32, 32 * sizeof(float), GDRAM2NRAM);
+  __bang_recip(tmp, sum_weights, dim);
+  __bang_mul(pooled, pooled, tmp, dim);
+  __bang_float2bfloat16(bf, pooled, dim);
+  __bang_bfloat162float(pooled, bf, dim);
+  __bang_mul(tmp, pooled, pooled, dim);
+  __sync_io();
+  __bang_bfloat162float(gamma_f32, scale, dim);
+  __sync_compute();
+  // Both supported dimensions (128 and 512) are reduction-aligned.
+  for (size_t half_dim = dim / 2; half_dim >= 32; half_dim /= 2) {
+    __bang_add(tmp, tmp, tmp + half_dim, half_dim);
+  }
+  __bang_reduce_sum(score, tmp, 32);
+  __sync_compute();
+  const float sum_squared = score[0];
+  const auto inverse_rms = 1.0f / sqrtf(sum_squared / dim + eps);
+  __bang_mul_scalar(pooled, pooled, inverse_rms, dim);
+  __bang_mul(pooled, pooled, gamma_f32, dim);
+  __bang_float2bfloat16(bf, pooled, dim);
+  __bang_bfloat162float(pooled, bf, dim);
+  auto* xy = key;
+  auto* rot = score;
+  __bang_transpose(xy, pooled + dim - 64, 32, 2);
+  __bang_mul(rot, xy, cos_f32, 32);
+  __bang_mul(tmp, xy + 32, sin_f32, 32);
+  __bang_sub(rot, rot, tmp, 32);
+  __bang_mul(rot + 32, xy + 32, cos_f32, 32);
+  __bang_mul(tmp, xy, sin_f32, 32);
+  __bang_add(rot + 32, rot + 32, tmp, 32);
+  __bang_transpose(pooled + dim - 64, rot, 2, 32);
+  __bang_float2bfloat16(bf, pooled, dim);
+  __memcpy(dst, bf, dim * sizeof(bfloat16_t), NRAM2GDRAM);
+}
+
+__mlu_device__ size_t find_request(const int32_t* offsets, size_t row,
+                                   size_t requests) {
+  if (!offsets) return row;
+  size_t low = 0, high = requests;
+  while (low < high) {
+    const auto middle = low + (high - low) / 2;
+    if (offsets[middle + 1] <= static_cast<int64_t>(row))
+      low = middle + 1;
+    else
+      high = middle;
+  }
+  return low;
+}
+
+template <typename Position, typename Slot, bool Write, bool Emit,
+          size_t DecodeRows>
+__mlu_global__ void compress_paged_kv(
+    const bfloat16_t* kv, const bfloat16_t* score, const Position* positions,
+    const float* ape, const bfloat16_t* gamma, const float* sin,
+    const float* cos, const Slot* slots, bfloat16_t* out, float* state,
+    const int32_t* block_table, const int32_t* offsets, float eps,
+    CacheLayout layout) {
+  // Adjacent decode rows may verify up to four tokens in one request.
+  // Process each aligned group in order before consuming its ring state.
+  // Prefill emits once per compression group. Distribute whole groups
+  // so strided task IDs cannot concentrate all completed rows on a few cores.
+  const size_t group = Write ? (Emit ? DecodeRows : 1) : layout.ratio;
+  for (size_t base = taskId * group; base < layout.rows;
+       base += taskDim * group) {
+    for (size_t row = base; row < base + group && row < layout.rows; ++row) {
+      const int64_t pos = positions[row];
+      if (pos < 0) continue;
+      if constexpr (!Write && Emit) {
+        if ((static_cast<uint64_t>(pos) + 1) % layout.ratio != 0) continue;
+      }
+      const auto request = find_request(offsets, row, layout.requests);
+      if (request >= layout.requests) continue;
+      const auto* table = block_table + request * layout.table_width;
+      if constexpr (Write) {
+        if (offsets) {
+          const auto last = offsets[request + 1] - 1;
+          if (last < 0 || static_cast<size_t>(last) >= layout.rows) continue;
+          const auto trailing = layout.ratio * (layout.width / layout.dim);
+          const int64_t last_pos = positions[last];
+          if (last_pos - pos >= static_cast<int64_t>(trailing)) continue;
+        }
+        auto* current = state_row(state, table, pos, layout);
+        if (!current) continue;
+        write_state(current, kv + row * layout.kv_stride,
+                    score + row * layout.score_stride,
+                    ape + (pos % layout.ratio) * layout.width, layout.width);
+      }
+      if constexpr (Emit) {
+        const int64_t slot = slots[row];
+        if (slot >= 0 && static_cast<uint64_t>(slot) < layout.output_slots &&
+            static_cast<uint64_t>(pos) % layout.ratio == layout.ratio - 1) {
+          const auto first_row = offsets ? offsets[request] : 0;
+          if (first_row < 0 || static_cast<size_t>(first_row) > row) continue;
+          const auto first_pos = offsets ? positions[first_row] : 0;
+          const auto begin = pos >= 7 ? pos - 7 : 0;
+          if (layout.width == 2 * layout.dim && layout.ratio == 4 &&
+              layout.block_size == 4 &&
+              (Write ||
+               (offsets && first_pos >= 0 && first_pos <= begin &&
+                row - first_row == static_cast<size_t>(pos - first_pos)))) {
+            emit_kv<true>(out + slot * layout.dim, state, table, gamma, sin,
+                          cos, pos, layout, eps, offsets ? kv : nullptr, score,
+                          ape, first_row, offsets ? positions[first_row] : 0);
+          } else {
+            emit_kv<false>(out + slot * layout.dim, state, table, gamma, sin,
+                           cos, pos, layout, eps, offsets ? kv : nullptr, score,
+                           ape, first_row, offsets ? positions[first_row] : 0);
+          }
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
+void CambriconCompressSingleKvLaunch(
+    cnrtQueue_t queue, int cores, int clusters, Tensor kv, Tensor score,
+    Tensor position, Tensor ape, Tensor gamma, Tensor sin, Tensor cos,
+    Tensor slot_mapping, Tensor kv_cache, float eps, Tensor state_cache,
+    Tensor state_bt, std::optional<Tensor> cu_query_len, int64_t proposals) {
+  const CacheLayout layout{kv.size(0),
+                           state_bt.size(0),
+                           state_bt.size(1),
+                           state_cache.size(0),
+                           state_cache.size(1),
+                           kv_cache.size(0) * kv_cache.size(1),
+                           gamma.size(0),
+                           kv.size(1),
+                           ape.size(0),
+                           sin.size(0),
+                           static_cast<size_t>(kv.stride(0)),
+                           static_cast<size_t>(score.stride(0)),
+                           proposals >= 1 && ape.size(0) == 4};
+  const cnrtDim3_t grid{static_cast<unsigned>(cores),
+                        static_cast<unsigned>(clusters), 1};
+  const auto dispatch = [&](auto position_tag, auto slot_tag) {
+    using P = decltype(position_tag);
+    using S = decltype(slot_tag);
+    const auto launch = [&](auto write, auto emit, auto rows) {
+      compress_paged_kv<P, S, decltype(write)::value, decltype(emit)::value,
+                        decltype(rows)::value>
+          <<<grid, cnrtFuncTypeUnion1, queue>>>(
+              static_cast<const bfloat16_t*>(kv.data()),
+              static_cast<const bfloat16_t*>(score.data()),
+              static_cast<const P*>(position.data()),
+              static_cast<const float*>(ape.data()),
+              static_cast<const bfloat16_t*>(gamma.data()),
+              static_cast<const float*>(sin.data()),
+              static_cast<const float*>(cos.data()),
+              static_cast<const S*>(slot_mapping.data()),
+              static_cast<bfloat16_t*>(kv_cache.data()),
+              static_cast<float*>(state_cache.data()),
+              static_cast<const int32_t*>(state_bt.data()),
+              cu_query_len ? static_cast<const int32_t*>(cu_query_len->data())
+                           : nullptr,
+              eps, layout);
+    };
+    constexpr auto pair = std::integral_constant<size_t, 2>{};
+    if (cu_query_len) {
+      launch(std::false_type{}, std::true_type{}, pair);
+      launch(std::true_type{}, std::false_type{}, pair);
+    } else if (proposals == 0) {
+      // No draft rows: each task owns an independent request.
+      launch(std::true_type{}, std::true_type{},
+             std::integral_constant<size_t, 1>{});
+    } else if (proposals == 2) {
+      launch(std::true_type{}, std::true_type{},
+             std::integral_constant<size_t, 3>{});
+    } else if (proposals == 3) {
+      launch(std::true_type{}, std::true_type{},
+             std::integral_constant<size_t, 4>{});
+    } else {
+      launch(std::true_type{}, std::true_type{}, pair);
+    }
+  };
+  const auto dispatch_slots = [&](auto pos) {
+    if (slot_mapping.dtype() == DataType::kInt32)
+      dispatch(pos, int32_t{});
+    else
+      dispatch(pos, int64_t{});
+  };
+  if (position.dtype() == DataType::kInt32)
+    dispatch_slots(int32_t{});
+  else
+    dispatch_slots(int64_t{});
+}
+
+}  // namespace infini::ops
