@@ -173,6 +173,81 @@ __mlu_global__ void gelu_backward(const Bf16 *input, const Bf16 *grad, Bf16 *out
   }
 }
 
+#ifdef INFINIOPS_CAMBRICON_VECTOR_SIGMOID_BWD
+bool vector_sigmoid_available() {
+  int device = -1, isa = 0;
+  return cnrtGetDevice(&device) == cnrtSuccess &&
+         cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, device) == cnrtSuccess && isa == 592;
+}
+
+__mlu_func__ void clear_tail(Bf16 *saved, Bf16 *grad, int live) {
+  if (live % 64) {
+    const int offset = live / 64 * 64;
+    __bang_write_value(reinterpret_cast<Word *>(saved) + offset, 64, Word(0));
+    __bang_write_value(reinterpret_cast<Word *>(grad) + offset, 64, Word(0));
+  }
+}
+
+__mlu_global__ void sigmoid_backward(const Bf16 *saved, const Bf16 *grad,
+                                     Bf16 *out, int count) {
+  if (__is_mpu()) return;
+  constexpr int capacity = 12288;
+  __nram__ Bf16 packed[2][capacity], upstream[2][capacity];
+  __nram__ Bf16 result[2][capacity];
+  __nram__ float x[capacity], g[capacity], v[capacity];
+  // Balance the last wave while retaining whole 64-element vectors.
+  const int waves = (count + taskDim * capacity - 1) / (taskDim * capacity);
+  const int blocks = taskDim * waves;
+  const int tile = (count + blocks * 64 - 1) / (blocks * 64) * 64;
+  const int stride = taskDim * tile;
+  int start = taskId * tile;
+  if (start >= count) return;
+  int slot = 0;
+  int live = count - start < tile ? count - start : tile;
+  clear_tail(packed[slot], upstream[slot], live);
+  __memcpy(packed[slot], saved + start, live * sizeof(Bf16), GDRAM2NRAM);
+  __memcpy(upstream[slot], grad + start, live * sizeof(Bf16), GDRAM2NRAM);
+  for (;;) {
+    const int next = slot ^ 1;
+    const int remaining = count - start - stride;
+    const int ahead = remaining < tile ? remaining : tile;
+    // A tile with a successor is always full. Write it back and prefetch
+    // the next pair while evaluating this tile in the other bank.
+    if (start >= stride)
+      __memcpy_async(out + start - stride, result[next], tile * sizeof(Bf16), NRAM2GDRAM);
+    if (ahead > 0) {
+      clear_tail(packed[next], upstream[next], ahead);
+      __memcpy_async(packed[next], saved + start + stride, ahead * sizeof(Bf16), GDRAM2NRAM);
+      __memcpy_async(upstream[next], grad + start + stride, ahead * sizeof(Bf16), GDRAM2NRAM);
+    }
+    const int n = (live + 63) / 64 * 64;
+    __bang_bfloat162float(x, packed[slot], n);
+    __bang_bfloat162float(g, upstream[slot], n);
+    // Use the saved output directly. Keep both products in FP32 in scalar order.
+    __bang_write_value(v, n, 1.f);
+    __bang_sub(v, v, x, n);
+    __bang_mul(v, g, v, n);
+    __bang_mul(v, v, x, n);
+    __bang_float2bfloat16_rn(result[slot], v, n);
+    // Canonicalize NaNs as in pack(), preserving infinities and signed zeros.
+    auto *words = reinterpret_cast<Word *>(result[slot]);
+    auto *mask = reinterpret_cast<Word *>(upstream[slot]);
+    auto *delta = reinterpret_cast<Word *>(g);
+    __bang_band_scalar(mask, words, Word(0x7fff), n);
+    __bang_gt_scalar(mask, mask, Word(0x7f80), n);
+    __bang_bxor_scalar(delta, words, Word(0x7fc0), n);
+    __bang_mul(delta, delta, mask, n);
+    __bang_bxor(words, words, delta, n);
+    if (start >= stride || ahead > 0) __sync();
+    if (ahead <= 0) break;
+    slot = next;
+    start += stride;
+    live = ahead;
+  }
+  __memcpy(out + start, result[slot], live * sizeof(Bf16), NRAM2GDRAM);
+}
+#endif
+
 template<class T>
 __mlu_global__ void gate_kernel(GateOp op, const T *src, const T *grad, T *out,
                                 int n, float beta, float threshold) {
@@ -227,6 +302,13 @@ void gate(GateOp op, bool bf16, const void *x, const void *g, void *y, int n,
   bool dense = n >= 4096 && op == GateOp::GeluGrad;
 #ifdef INFINIOPS_CAMBRICON_ORDERED_TANH_BWD
   dense = dense || (n >= 65536 && op == GateOp::GeluTanhGrad);
+#endif
+#ifdef INFINIOPS_CAMBRICON_VECTOR_SIGMOID_BWD
+  if (bf16 && op == GateOp::SigmoidGrad && n >= 256 && vector_sigmoid_available()) {
+    const cnrtDim3_t dense_grid{4, 8, 1};
+    sigmoid_backward<<<dense_grid, cnrtFuncTypeUnion1, queue>>>(
+        static_cast<const Bf16 *>(x), static_cast<const Bf16 *>(g), static_cast<Bf16 *>(y), n);
+  } else
 #endif
   if (bf16 && dense) {
     const cnrtDim3_t dense_grid{4, 8, 1};
