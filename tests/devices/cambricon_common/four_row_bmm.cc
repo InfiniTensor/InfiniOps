@@ -203,6 +203,26 @@ void regression(const sdk::Registry &r, Device d, const Policy &policy) {
     }
     test({op, 16, 16, 72, false, true});
     test({op, 33});
+    // Packed groups exceed both the physical IPU count and, for the
+    // larger shapes, the generic scalar work limit. Include an odd tail.
+    for (int batches : {3641, 3840, 4096}) test({op, batches});
+    for (int flags : {1, 2, 3}) {
+      Case packed{op, 65};
+      packed.flags = flags;
+      test(packed);
+    }
+    // Larger products can only use the packed ordered route. An altered
+    // binding must not fall through to the unbounded scalar loop.
+    auto rejected = [&](Case c) {
+      Sample x(d, c, 1, false);
+      require(!r.can_prepare<Gemm>(ctx, x.args, c.attrs(), policy), "invalid packed extension");
+    };
+    rejected({op, 4097});
+    rejected({op, 3840, 0, 72, false, true});
+    rejected({op, 3840, 0, 72, false, false, true});
+    Case scaled{op, 3840};
+    scaled.alpha = 0.5f;
+    rejected(scaled);
     for (int width : {71, 73}) test({op, 16, 0, width});
     for (float alpha : {0.f, -0.5f}) {
       Case c{op};
@@ -211,6 +231,9 @@ void regression(const sdk::Registry &r, Device d, const Policy &policy) {
     }
   }
   test({dKt, 16, 0, 72, true});
+  test({dKt, 4095, 0, 72, true});
+  test({square, 4096});
+  test({square, 4095, 0, 72, true});
   test({dP, 16, 32});
   test({dQ, 16, 32});
   for (int heads : {1, 3, 8, 16, 32, 33}) {
