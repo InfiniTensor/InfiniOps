@@ -13,6 +13,19 @@
 namespace infini::ops::nvidia_sum {
 namespace {
 #ifndef INFINIOPS_NVIDIA_SUM_FROZEN_PROFILE
+// When a short reduction is the entire output, keep the tree in one warp.
+// Widen partials before addition so cancellation is not dominated by the
+// order of FP32 additions. All lanes participate, including an uneven tail.
+__global__ void ShortScalarSum(const float *input, float *out,
+                               std::int64_t stride, int length) {
+  double total = 0.0;
+  for (int i = threadIdx.x; i < length; i += warpSize)
+    total += static_cast<double>(input[i * stride]);
+  for (int delta = warpSize / 2; delta; delta /= 2)
+    total += __shfl_down_sync(0xffffffffu, total, delta);
+  if (threadIdx.x == 0) *out = __double2float_rn(total);
+}
+
 // In the strided-reduction case, the innermost non-reduced dimension
 // must be unit stride so adjacent output lanes load adjacent input elements.
 bool has_contiguous_output_axis(const Layout &layout, std::size_t tile) {
@@ -74,6 +87,16 @@ void Launch(const void* input, void* out, DataType dtype, Layout layout,
       Submit<__nv_bfloat16>(input, out, layout, output_count, stream);
       break;
     case DataType::kFloat32:
+#ifndef INFINIOPS_NVIDIA_SUM_FROZEN_PROFILE
+      // Bound the work to eight loads per lane. All non-reduced extents
+      // are one, so only the reduced stride is needed to compute addresses.
+      if (output_count == 1 && layout.reduce_length > 1 && layout.reduce_length <= 256) {
+        ShortScalarSum<<<1, 32, 0, stream>>>(
+            static_cast<const float *>(input), static_cast<float *>(out),
+            layout.stride[layout.axis], static_cast<int>(layout.reduce_length));
+        break;
+      }
+#endif
       Submit<float>(input, out, layout, output_count, stream);
       break;
     default:
