@@ -1,0 +1,6 @@
+#define INFINIOPS_BANG_DEVICE 1
+#include "../ops/activation/silu_backward/cropped.h"
+
+void launch_ordered_silu_backward(BangSiluBackward args, cnrtQueue_t queue) {
+  launch_cropped<true>(args, queue);
+}
