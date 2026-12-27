@@ -46,3 +46,7 @@ python3 docs/competition/n0_parity.py --selftest      # 期望：合计 438 项�
 ```bash
 bash docs/competition/reproduce.sh   # 依次跑 py_compile + N0 对拍（+ 可选 SSA lowering）
 ```
+
+## 官方评测协议
+
+- `docs/competition/evaluation-protocol.md`：官方 MMLU 正确性命令、bench.py 性能命令（8 测试点）、评分公式。
