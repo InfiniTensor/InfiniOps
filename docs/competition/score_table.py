@@ -58,21 +58,37 @@ def score(base_rows, opt_rows):
         per_platform.setdefault(key[0], 0.0)
         per_platform[key[0]] += p + d
         detail.append(
-            (key[0], key[1], b["batch"], b["input"], b["output"],
-             b["prefill"], o["prefill"], p, b["decode"], o["decode"], d, p + d)
+            (
+                key[0],
+                key[1],
+                b["batch"],
+                b["input"],
+                b["output"],
+                b["prefill"],
+                o["prefill"],
+                p,
+                b["decode"],
+                o["decode"],
+                d,
+                p + d,
+            )
         )
     return per_platform, detail
 
 
 def render(per_platform, detail):
     out = []
-    out.append("| 平台 | 测试点 | Batch | Input | Output | baseline Prefill | 优化 Prefill | Prefill 得分 "
-               "| baseline Decode | 优化 Decode | Decode 得分 | 合计 |")
+    out.append(
+        "| 平台 | 测试点 | Batch | Input | Output | baseline Prefill | 优化 Prefill | Prefill 得分 "
+        "| baseline Decode | 优化 Decode | Decode 得分 | 合计 |"
+    )
     out.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for row in detail:
         plat, pt, b_, i_, o_, bp, op, ps, bd, od, ds, tot = row
-        out.append(f"| {plat} | {pt} | {b_} | {i_} | {o_} | {bp:.2f} | {op:.2f} | {ps:.1f} "
-                   f"| {bd:.2f} | {od:.2f} | {ds:.1f} | {tot:.1f} |")
+        out.append(
+            f"| {plat} | {pt} | {b_} | {i_} | {o_} | {bp:.2f} | {op:.2f} | {ps:.1f} "
+            f"| {bd:.2f} | {od:.2f} | {ds:.1f} | {tot:.1f} |"
+        )
     out.append("")
     out.append("| 平台 | 单平台得分（8 测试点之和） |")
     out.append("|---|---|")
@@ -90,11 +106,23 @@ def render(per_platform, detail):
 def selftest():
     """合成数据自检：验证 1% = 0.1 分、单点/单平台/总分加总与示例一致。"""
     base = {
-        ("nvidia", "1"): {"batch": 1, "input": 32, "output": 32, "prefill": 1000.0, "decode": 100.0},
+        ("nvidia", "1"): {
+            "batch": 1,
+            "input": 32,
+            "output": 32,
+            "prefill": 1000.0,
+            "decode": 100.0,
+        },
     }
     opt = {
         # Prefill +20% -> 2 分；Decode -10% -> -1 分；单点合计 1 分（官方示例）
-        ("nvidia", "1"): {"batch": 1, "input": 32, "output": 32, "prefill": 1200.0, "decode": 90.0},
+        ("nvidia", "1"): {
+            "batch": 1,
+            "input": 32,
+            "output": 32,
+            "prefill": 1200.0,
+            "decode": 90.0,
+        },
     }
     pp, detail = score(base, opt)
     tot = detail[0][-1]
@@ -104,8 +132,24 @@ def selftest():
     assert abs(pp["nvidia"] - 1.0) < 1e-9
 
     # 0.5% -> 0.05 分（官方示例：不足 1% 按比例计）
-    base2 = {("nvidia", "2"): {"batch": 1, "input": 32, "output": 32, "prefill": 1000.0, "decode": 100.0}}
-    opt2 = {("nvidia", "2"): {"batch": 1, "input": 32, "output": 32, "prefill": 1005.0, "decode": 100.0}}
+    base2 = {
+        ("nvidia", "2"): {
+            "batch": 1,
+            "input": 32,
+            "output": 32,
+            "prefill": 1000.0,
+            "decode": 100.0,
+        }
+    }
+    opt2 = {
+        ("nvidia", "2"): {
+            "batch": 1,
+            "input": 32,
+            "output": 32,
+            "prefill": 1005.0,
+            "decode": 100.0,
+        }
+    }
     pp2, detail2 = score(base2, opt2)
     assert abs(detail2[0][7] - 0.05) < 1e-9, detail2[0][7]
 
