@@ -39,3 +39,37 @@ jobs:
           CMAKE_GENERATOR: Ninja
           CMAKE_BUILD_PARALLEL_LEVEL: '4'
         run: python3 -B ops/tests/check_source_admission.py "$RUNNER_TEMP/ops-base/rt" --tuning
+  managed-rt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RT_REV: 810a170e574a11f5de944bde05201437ebbf25eb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ops
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: InfiniTensor/InfiniRT
+          ref: ${{ env.RT_REV }}
+          path: rt
+          persist-credentials: false
+      - name: Build the managed RT without legacy interfaces
+        run: |
+          cmake -S rt -B brt -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/sdk" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DINFINI_RT_SOURCE_REVISION="$RT_REV" -DWITH_CPU=ON -DAUTO_DETECT_DEVICES=OFF \
+            -DINFINI_RT_BUILD_LEGACY=OFF -DINFINI_RT_BUILD_TESTING=OFF
+          cmake --build brt -j4
+          cmake --install brt
+      - name: Test the managed and borrowed interfaces
+        run: |
+          cmake -S ops -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$PWD/sdk" -DINFINIOPS_ALL_CONTRACTS=ON \
+            -DINFINIOPS_ENABLE_LEGACY=OFF -DBUILD_TESTING=ON \
+            -DINFINIOPS_PINNED_RT_REVISION="$RT_REV" \
+            -DINFINIOPS_PINNED_RT_SHA256="$(sha256sum sdk/lib/libinfinirt.so | cut -c1-64)"
+          cmake --build build -j4 --target infiniops_managed_execution infiniops_output_layout infiniops_rt_memory
+          ctest --test-dir build --output-on-failure --no-tests=error \
+            -R '^(managed_execution|output_layout_and_real_add|rt_memory_ops)$'

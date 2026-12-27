@@ -115,7 +115,7 @@ public:
 
     using ascend::aclnn::bind;
     const auto phase_bytes = rows * width * sizeof(uint16_t);
-    const auto phase_buffer = ctx.acquire_workspace(phase_bytes);
+    const auto phase_buffer = ctx.lease(phase_bytes);
     auto *buffer = phase_buffer.data.get();
     if (!buffer || phase_buffer.size_in_bytes < phase_bytes ||
         reinterpret_cast<std::uintptr_t>(buffer) % 32)
@@ -127,7 +127,7 @@ public:
     check(aclnnIndexSelectGetWorkspaceSize(bind(source, args.cos_sin_cache), 0,
           bind(index, args.positions), bind(target, phase), &scratch_bytes, &executor),
           "query Ascend packed RoPE gather");
-    const auto scratch = scratch_bytes ? ctx.acquire_workspace(scratch_bytes) : WorkspaceLease{};
+    const auto scratch = scratch_bytes ? ctx.lease(scratch_bytes) : WorkspaceLease{};
     if (!executor || (scratch_bytes && (!scratch.data || scratch.size_in_bytes < scratch_bytes)))
       throw std::runtime_error("Ascend packed RoPE gather unavailable");
     const auto q_heads = args.query.size(1) / width;

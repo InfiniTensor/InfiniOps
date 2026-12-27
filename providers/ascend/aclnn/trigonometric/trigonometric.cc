@@ -126,7 +126,7 @@ public:
       check(aclSetInputTensorAddr(executor_, 0, x, const_cast<void *>(a.input.data())), "bind trigonometric input");
       check(aclSetOutputTensorAddr(executor_, 0, y, const_cast<void *>(a.out.data())), "bind trigonometric output");
       if (bytes_ > std::numeric_limits<std::size_t>::max()) throw std::overflow_error("trigonometric workspace overflow");
-      auto workspace = bytes_ ? c.acquire_workspace(static_cast<std::size_t>(bytes_)) : WorkspaceLease{};
+      auto workspace = bytes_ ? c.lease(static_cast<std::size_t>(bytes_)) : WorkspaceLease{};
       if (bytes_ && (!workspace.data || workspace.size_in_bytes < bytes_ ||
           reinterpret_cast<std::uintptr_t>(workspace.data.get()) % 256))
         throw std::runtime_error("trigonometric requires aligned workspace");

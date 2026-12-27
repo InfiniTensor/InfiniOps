@@ -92,7 +92,7 @@ public:
       throw std::runtime_error(std::string(name) + " did not return an executor");
     if (bytes > scratch_.size_in_bytes) {
       try {
-        scratch_ = ctx_.acquire_workspace(bytes);
+        scratch_ = ctx_.lease(bytes);
         if (!scratch_.data || scratch_.size_in_bytes < bytes)
           throw std::runtime_error("Ascend vocabulary cross entropy received a short lease");
       } catch (const std::exception &error) {

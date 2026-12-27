@@ -73,7 +73,7 @@ struct Window final : sdk::Implementation<contracts::FlashAttnWithKvcache> {
         throw std::invalid_argument("invalid attention page");
 
     const std::size_t pitch = (capacity * d * sizeof(float) + 255) & ~std::size_t{255};
-    WorkspaceLease lease = c.acquire_workspace(10 * pitch);
+    WorkspaceLease lease = c.lease(10 * pitch);
     if (!lease.data || lease.size_in_bytes < 10 * pitch)
       throw std::runtime_error("insufficient cached attention workspace");
     auto slot = [&](I i) { return static_cast<char *>(lease.data.get()) + i * pitch; };

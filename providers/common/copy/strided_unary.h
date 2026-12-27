@@ -53,7 +53,7 @@ public:
     if (!a.out.numel()) return;
     const auto size = (a.input.numel() * sizeof(float) + 255) & ~std::size_t(255);
     const auto total = size + a.out.numel() * sizeof(float);
-    auto lease = ctx.acquire_workspace(total);
+    auto lease = ctx.lease(total);
     if (!lease.data || lease.size_in_bytes < total)
       throw std::runtime_error("insufficient device scratch");
     auto *x = static_cast<char *>(lease.data.get()), *y = x + size;

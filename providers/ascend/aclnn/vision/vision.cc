@@ -302,7 +302,7 @@ public:
                const contracts::BatchNormBackward::Attrs &) override {
     if (!a.grad_input && !a.grad_weight && !a.grad_bias) return;
     const auto bytes = 4 * vector_bytes_ + sizeof(std::int32_t);
-    const auto scratch = context.acquire_workspace(bytes);
+    const auto scratch = context.lease(bytes);
     auto *buffer = static_cast<char *>(scratch.data.get());
     if (!buffer || scratch.size_in_bytes < bytes || reinterpret_cast<std::uintptr_t>(buffer) % 32)
       throw std::runtime_error("Ascend BatchNorm backward requires aligned device scratch");
@@ -385,7 +385,7 @@ public:
   void execute(const Context &context, const contracts::MaxPool2dBackward::Args &a,
                const contracts::MaxPool2dBackward::Attrs &attrs) override {
     const auto extent = a.indices.numel() * sizeof(std::int32_t);
-    const auto scratch = context.acquire_workspace(extent);
+    const auto scratch = context.lease(extent);
     if (!scratch.data || scratch.size_in_bytes < extent)
       throw std::runtime_error("Ascend MaxPool2d backward could not allocate index workspace");
     auto *staged = staged_indices_.get(scratch.data.get());

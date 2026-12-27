@@ -20,7 +20,7 @@ template<bool Upper>
 void mask_views(const Context &c, const Tensor &x, const Tensor &y, std::int64_t diagonal) {
   using namespace ascend::aclnn;
   const auto bytes = y.numel() * y.element_size();
-  auto scratch = c.acquire_workspace(bytes);
+  auto scratch = c.lease(bytes);
   if (!scratch.data || scratch.size_in_bytes < bytes)
     throw std::runtime_error("Ascend triangular mask requires stream-ordered scratch");
   auto *base = static_cast<char *>(scratch.data.get());

@@ -30,6 +30,7 @@ constexpr bool backward = std::is_same_v<C, SigmoidBackward> || std::is_same_v<C
 template <class C> class Plan final : public sdk::Implementation<C> {
   using Args = typename C::Args;
   using Attrs = typename C::Attrs;
+  PlanScratch scratch_;
   AclTensorCache input_, output_, grad_;
   float beta_ = 0, threshold_ = 0;
   std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)> b_{nullptr, aclDestroyScalar};
@@ -67,8 +68,14 @@ public:
       aclOpExecutor *exec = nullptr;
       check(query(parameters..., &bytes, &exec), label);
       if (!exec) throw std::runtime_error(std::string(label) + " returned no executor");
-      auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-      check(launch(scratch.buf, bytes, exec, stream), label);
+      // This family is eager-only. Keep the native capture-aware pool for
+      // raw callers. Managed callers charge scratch to their own RT client.
+      if (scratch_.bind(ctx, bytes, 32)) {
+        check(launch(bytes ? scratch_.data() : nullptr, bytes, exec, stream), label);
+      } else {
+        auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
+        check(launch(scratch.buf, bytes, exec, stream), label);
+      }
     };
     if constexpr (backward<C>) {
       auto *dy = bind(grad_, a.grad_output);

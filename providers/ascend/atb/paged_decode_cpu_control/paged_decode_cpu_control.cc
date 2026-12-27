@@ -232,7 +232,7 @@ public:
               pages[row * columns + col / factor] * factor + col % factor;
       }
       const auto table_bytes = lane.pages.size() * sizeof(int32_t);
-      if (lane.table.size_in_bytes < table_bytes) lane.table = ctx.acquire_workspace(table_bytes);
+      if (lane.table.size_in_bytes < table_bytes) lane.table = ctx.lease(table_bytes);
       validate_lease(lane.table, table_bytes, a);
       lane.pack.inTensors[0] = tensor(ACL_BF16, {int64_t(b), int64_t(h), int64_t(d)},
           const_cast<void *>(a.q.data()), a.q.numel() * 2);
@@ -252,7 +252,7 @@ public:
       check(lane.operation->Setup(lane.pack, bytes, s.context), "setup lane");
       if (bytes > std::numeric_limits<std::size_t>::max())
         throw std::overflow_error("ATB CPU-control workspace exceeds host range");
-      if (s.scratch->current.size_in_bytes < bytes) s.scratch->current = ctx.acquire_workspace(bytes);
+      if (s.scratch->current.size_in_bytes < bytes) s.scratch->current = ctx.lease(bytes);
       lane.scratch = s.scratch->current;
       validate_lease(lane.scratch, bytes, a);
       if (overlaps(lane.scratch.data.get(), bytes, lane.table.data.get(), table_bytes))

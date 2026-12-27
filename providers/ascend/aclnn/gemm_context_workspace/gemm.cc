@@ -98,7 +98,7 @@ class Plan final : public sdk::Implementation<Contract> {
     WorkspaceLease lease;
     void *workspace=ctx.workspace; std::size_t capacity=ctx.workspace_size_in_bytes;
     if (s.bytes && !workspace && ctx.acquire_workspace) {
-      lease=ctx.acquire_workspace(s.bytes); workspace=lease.data.get(); capacity=lease.size_in_bytes;
+      lease=ctx.lease(s.bytes); workspace=lease.data.get(); capacity=lease.size_in_bytes;
     }
     if (s.bytes && (!workspace || capacity<s.bytes))
       throw std::invalid_argument("context-workspace GEMM requires sufficient workspace");

@@ -68,6 +68,42 @@ inline void {fn}_args(const Context& ctx, const {cls}Args& args,
 '''
 
 
+def managed_interface(cls, fn, tensors):
+    # Dependent types keep the low-level contract usable with older RT SDKs.
+    # Bind while the Storage and its read/write capability are still available.
+    params, views = [], []
+    for t in tensors:
+        name = t["name"]
+        kind = "Input" if t["access"] == "read" else "Output"
+        if t.get("optional"):
+            kind = "Optional" + kind
+        elif t.get("list"):
+            kind += "List"
+        params.append(f"typename Execution::{kind} {name}")
+        host = 'true' if t.get("placement") else 'false'
+        method = "read" if t["access"] == "read" else "write"
+        views.append(f"binding.{method}({name}, {host})")
+    bind = ", ".join(views)
+    params = ", ".join(params)
+    return f'''namespace infini::ops::managed {{
+template<class Execution>
+inline auto prepare_{fn}(const Execution& ctx, {params},
+                         contracts::{cls}::Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  return ctx.template prepare<contracts::{cls}>([&](auto& binding) {{
+    return contracts::{cls}::Args{{{bind}}};
+  }}, attrs, policy);
+}}
+template<class Execution>
+inline void {fn}(const Execution& ctx, {params},
+                 contracts::{cls}::Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+  ctx.template invoke<contracts::{cls}>([&](auto& binding) {{
+    return contracts::{cls}::Args{{{bind}}};
+  }}, attrs, policy);
+}}
+}} // namespace infini::ops::managed
+'''
+
+
 def functional_interface(cls, fn, params, names, *, namespace="functional", contract=None):
     contract = contract or cls
     return f'''namespace infini::ops::{namespace} {{
@@ -621,7 +657,7 @@ public:
   }}
 }};
 }} // namespace infini::ops::contracts
-{functional_interface(cls, fn, params, names)}'''
+{functional_interface(cls, fn, params, names)}{managed_interface(cls, fn, spec["tensors"])}'''
     write_changed(output / f"{fn}.h", text)
     write_changed(output / f"{fn}.contract.json", serialized(spec) + "\n")
 

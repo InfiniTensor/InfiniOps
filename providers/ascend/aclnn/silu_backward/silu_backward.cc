@@ -173,7 +173,7 @@ class Plan final : public sdk::Implementation<Op<Backward>> {
     check(aclSetOutputTensorAddr(s.executor, 0, s.out, out_address), "bind SiLU output");
     if (s.bytes > std::numeric_limits<std::size_t>::max())
       throw std::overflow_error("SiLU workspace size overflow");
-    auto workspace = s.bytes ? c.acquire_workspace(static_cast<std::size_t>(s.bytes)) : WorkspaceLease{};
+    auto workspace = s.bytes ? c.lease(static_cast<std::size_t>(s.bytes)) : WorkspaceLease{};
     if (s.bytes && (!workspace.data || workspace.size_in_bytes < s.bytes ||
         reinterpret_cast<std::uintptr_t>(workspace.data.get()) % 256))
       throw std::runtime_error("SiLU requires aligned workspace");
@@ -252,7 +252,7 @@ public:
         const auto bytes = static_cast<std::size_t>(a.input.numel()) * sizeof(float);
         const auto stride = (bytes + 255) & ~std::size_t(255);
         const auto size = stride * (Backward ? 3 : 2);
-        auto staging = c.acquire_workspace(size);
+        auto staging = c.lease(size);
         if (!staging.data || staging.size_in_bytes < size ||
             reinterpret_cast<std::uintptr_t>(staging.data.get()) % 256)
           throw std::runtime_error("SiLU requires aligned FP32 staging");
