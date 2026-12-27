@@ -828,7 +828,13 @@ def _generate_pybind11(operator):
         call_params = _generate_params(call)
         call_args = _generate_arguments(call)
 
-        needs_workspace = op_name in ("moe_fused_dense", "moe_decode_dense")
+        needs_workspace = op_name in (
+            "i4_gemv",
+            "i8_gemv",
+            "moe_fused_dense",
+            "moe_decode_dense",
+            "moe_w8_a8",
+        )
         if not method or needs_workspace:
             first_tensor_arg = _first_tensor_arg(call)
             converted_first_tensor_name = None
@@ -858,7 +864,7 @@ def _generate_pybind11(operator):
                     "      auto buffer = TensorFromPybind11Handle(*workspace);\n"
                     f"      if (buffer.device() != {converted_first_tensor_name}.device() ||\n"
                     "          !buffer.IsContiguous() || buffer.dtype() != DataType::kUInt8)\n"
-                    '        { assert(false && "Invalid workspace"); std::abort(); }\n'
+                    '        throw py::value_error("Expected a contiguous uint8 workspace on the output device.");\n'
                     "      handle.set_workspace(buffer.data());\n"
                     "      handle.set_workspace_size_in_bytes(buffer.numel());\n"
                     "    }\n"
@@ -2317,6 +2323,12 @@ if __name__ == "__main__":
         help="Include the compiled NVIDIA Marlin providers.",
     )
     parser.add_argument(
+        "--extra-interfaces",
+        nargs="+",
+        default=[],
+        help="Export additional operator interfaces even without a provider.",
+    )
+    parser.add_argument(
         "--ops",
         nargs="+",
         default=[],
@@ -2355,6 +2367,11 @@ if __name__ == "__main__":
         with_native_flash=args.with_native_flash,
         with_native_w4=args.with_native_w4,
     )
+
+    for name in args.extra_interfaces:
+        if not name.isidentifier() or not (_BASE_DIR / f"{name}.h").is_file():
+            parser.error(f"Unknown extra operator interface: {name}")
+        ops.setdefault(name, [])
 
     if config_path is not None:
         config = ops_config.load_ops_config(config_path)

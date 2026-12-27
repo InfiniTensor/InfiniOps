@@ -14,6 +14,8 @@ class Operator<Add, Device::Type::kIluvatar>
     : public CudaAdd<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaAdd<Runtime<Device::Type::kIluvatar>>::CudaAdd;
+  // CudaAdd owns the layout metadata and only launches a kernel on replay.
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

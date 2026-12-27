@@ -197,7 +197,8 @@ __global__ void TopkSoftmaxKernel(const Input* __restrict__ gating_output,
 // 32-lane variant of TopkSoftmaxKernel<256> for num_experts <= 256, topk <= 16
 // and no bias. Lanes sum groups of eight experts before the warp reduction.
 // Rounding can differ from the block reduction. Ties favor the lower ID.
-template <Device::Type kDevice, typename Input, typename Index>
+template <Device::Type kDevice, typename Input, typename Index,
+          bool kEnablePacked = true>
 __global__ void TopkSoftmaxWarpKernel(
     const Input* __restrict__ gating_output, const float* __restrict__ bias,
     const uint8_t* __restrict__ is_padding, float* __restrict__ topk_weights,
@@ -255,21 +256,36 @@ __global__ void TopkSoftmaxWarpKernel(
     row_sum = local_sum;
   }
 
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#if (defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800) || \
+    (defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11)
   // Pack exact BF16 scores and inverse expert IDs for a single warp max.
   // Zero keys are reserved for previously selected entries.
   unsigned keys[kSlots];
-  bool packable = num_experts == 256 && topk == 8 && softcap == 0.0f;
+#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+  constexpr int kPackedExperts = 128;
+#else
+  constexpr int kPackedExperts = 256;
+#endif
+  bool packed = false;
+  if (kEnablePacked && num_experts == kPackedExperts && topk == 8 &&
+      softcap == 0.0f) {
+    bool packable = true;
 #pragma unroll
-  for (int j = 0; j < kSlots; ++j) {
-    const float v = vals[j];
-    const unsigned bits = v == 0.0f ? 0u : __float_as_uint(v);
-    packable &= isfinite(v) && (bits & 0xffffu) == 0;
-    const unsigned ordered =
-        (bits & 0x80000000u) ? ~bits : (bits ^ 0x80000000u);
-    keys[j] = (ordered & 0xffff0000u) | (255u - (kSlots * lane + j));
+    for (int j = 0; j < kSlots; ++j) {
+      const int id = kSlots * lane + j;
+      if (id >= kPackedExperts) {
+        keys[j] = 0;
+        continue;
+      }
+      const float v = vals[j];
+      const unsigned bits = v == 0.0f ? 0u : __float_as_uint(v);
+      packable &= isfinite(v) && (bits & 0xffffu) == 0;
+      const unsigned ordered =
+          (bits & 0x80000000u) ? ~bits : (bits ^ 0x80000000u);
+      keys[j] = (ordered & 0xffff0000u) | (255u - id);
+    }
+    packed = __all_sync(full, packable);
   }
-  const bool packed = __all_sync(full, packable);
 #endif
   float selected_weights[16];
   float selected_sum = 0.0f;
@@ -277,12 +293,20 @@ __global__ void TopkSoftmaxWarpKernel(
   for (int rank = 0; rank < topk; ++rank) {
     float best = -FLT_MAX;
     int32_t best_index = -1;
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#if (defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800) || \
+    (defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11)
     if (packed) {
       unsigned local = 0;
 #pragma unroll
       for (int j = 0; j < kSlots; ++j) local = max(local, keys[j]);
+#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+#pragma unroll
+      for (int d = 16; d; d >>= 1)
+        local = max(local, __shfl_xor_sync(full, local, d, 32));
+      const unsigned winner = local;
+#else
       const unsigned winner = __reduce_max_sync(full, local);
+#endif
       best_index = 255 - static_cast<int>(winner & 255u);
       const unsigned raw =
           (winner & 0x80000000u) ? (winner ^ 0x80000000u) : ~winner;

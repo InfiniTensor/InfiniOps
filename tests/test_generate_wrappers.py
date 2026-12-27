@@ -1425,3 +1425,14 @@ def test_moe_workspace_and_triton_config_coexist():
     assert "handle.set_workspace(" in binding
     assert "std::unique_ptr<Config> triton_config_ptr;" in binding
     assert "if (triton_config_ptr)" in binding
+
+
+@pytest.mark.parametrize("name", ["i4_gemv", "i8_gemv"])
+def test_gemv_workspace_reaches_both_python_entry_points(name):
+    module = _load_generator_module()
+    op = module._OperatorExtractor()(name)
+    binding = module._generate_pybind11(op)
+    assert binding.count('py::arg("workspace") = py::none()') == 2
+    assert binding.count("handle.set_workspace(buffer.data());") == 2
+    assert binding.count("handle.set_workspace_size_in_bytes(buffer.numel());") == 2
+    assert "throw py::value_error" in binding

@@ -14,6 +14,7 @@ class Operator<TopkSoftmax, Device::Type::kIluvatar, 0>
     : public CudaTopkSoftmax<Runtime<Device::Type::kIluvatar>> {
  public:
   using CudaTopkSoftmax<Runtime<Device::Type::kIluvatar>>::CudaTopkSoftmax;
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

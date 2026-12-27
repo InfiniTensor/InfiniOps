@@ -110,11 +110,8 @@ def test_native_cuda_cast_rejects_strided_layout(device):
         infini.ops.cast(input, out, implementation_index=0, stream=get_stream(device))
 
 
-# The check that rejects a call whose metadata or alias differs from the one
-# of `Make` is an assertion, so the violating call aborts the process: the
-# case runs in a child, and the parent reads the exit status and the message.
-# `change` is empty for a call that must succeed and selects what the second
-# call alters for one that must abort.
+# Some native providers may abort on an invalid invocation. Keep those
+# checks in a child process so the parent can inspect the diagnostic.
 _NATIVE_REUSE_SCRIPT = textwrap.dedent(
     r"""
     import sys
@@ -134,6 +131,8 @@ _NATIVE_REUSE_SCRIPT = textwrap.dedent(
         out = backing[:, ::2]
     elif change == "out_dtype":
         out = torch.empty(13, 4, device="cuda", dtype=torch.bfloat16)
+    elif change == "alias":
+        out = x.view(torch.float16).flatten()[:out.numel()].view_as(out)
     op(x, out)
     torch.cuda.synchronize()
     """
@@ -154,15 +153,11 @@ def _native_reuse_process(change):
         ("out_shape", "Cast: call metadata or alias changed after Make"),
         ("out_strides", "Cast: call metadata or alias changed after Make"),
         ("out_dtype", "Cast: call metadata or alias changed after Make"),
+        ("alias", "Cast: call metadata or alias changed after Make"),
     ),
 )
 def test_native_cuda_cast_rejects_changed_metadata(change, message, device):
-    """A call whose tensors differ from the ones of `Make` aborts.
-
-    The check is an assertion of the native provider. A build without
-    assertions cannot show it: the violating call then returns, and the case
-    is skipped.
-    """
+    """Reject a metadata change or a new overlap after Make."""
     if device != "cuda" or 0 not in infini.ops.Cast.active_implementation_indices(
         "cuda"
     ):
@@ -172,6 +167,8 @@ def test_native_cuda_cast_rejects_changed_metadata(change, message, device):
     assert accepted.returncode == 0, accepted.stderr
     rejected = _native_reuse_process(change)
     if rejected.returncode == 0:
+        if cuda_family_platform(infini.ops.Cast) == "iluvatar":
+            pytest.fail("invalid Cast inputs accepted after Make")
         pytest.skip("the metadata check requires an assertions-enabled build")
     assert message in rejected.stderr
 

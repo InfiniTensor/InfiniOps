@@ -8,7 +8,7 @@ import torch.utils.benchmark as benchmark
 
 from tests import host_range_profile
 from tests.report import register_reporter
-from tests.utils import clone_strided, get_available_devices
+from tests.utils import clone_strided, get_available_devices, iluvatar_selected
 
 
 def pytest_addoption(parser):
@@ -74,6 +74,9 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers",
         "auto_act_and_assert: automatically perform Act and Assert phases using the return values",
+    )
+    config.addinivalue_line(
+        "markers", "iluvatar: test checks the Iluvatar provider directly"
     )
     register_reporter(config)
 
@@ -150,6 +153,11 @@ def skip_op_without_platform_impl(request):
     `pytest_generate_tests` already prunes empty-impl pairs at collection
     time, making this check redundant (and wasteful) on those tests.
     """
+
+    if request.node.get_closest_marker("iluvatar"):
+        if not iluvatar_selected(request.config.getoption("--devices")):
+            pytest.skip("Iluvatar was not selected")
+        return
 
     if not hasattr(request.node, "callspec"):
         return

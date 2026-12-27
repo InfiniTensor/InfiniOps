@@ -1,11 +1,11 @@
 #ifndef INFINI_OPS_BASE_MOE_ALIGN_BLOCK_SIZE_H_
 #define INFINI_OPS_BASE_MOE_ALIGN_BLOCK_SIZE_H_
 
-#include <cassert>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 
 #include "operator.h"
 
@@ -45,17 +45,21 @@ class MoeAlignBlockSize : public Operator<MoeAlignBlockSize> {
   }
 
  protected:
+  static void Require(bool condition, const char* message) {
+    if (!condition) throw std::invalid_argument(message);
+  }
+
   void ValidateInvocation(const Tensor topk_ids,
                           const std::optional<Tensor> maybe_expert_map,
                           const int64_t num_experts, const int64_t block_size,
                           Tensor sorted_token_ids, Tensor experts_ids,
                           Tensor num_tokens_post_pad) const {
-    assert(num_experts == num_experts_ && block_size == block_size_ &&
-           "`MoeAlignBlockSize` attributes changed after descriptor creation");
+    Require(num_experts == num_experts_ && block_size == block_size_,
+            "`MoeAlignBlockSize` attributes changed after descriptor creation");
 
-    assert(CallMetadataMatches(topk_ids, maybe_expert_map, sorted_token_ids,
-                               experts_ids, num_tokens_post_pad) &&
-           "`MoeAlignBlockSize` tensor metadata differs from its descriptor");
+    Require(CallMetadataMatches(topk_ids, maybe_expert_map, sorted_token_ids,
+                                experts_ids, num_tokens_post_pad),
+            "`MoeAlignBlockSize` tensor metadata differs from its descriptor");
   }
 
   bool CallMetadataMatches(const Tensor topk_ids,
@@ -80,41 +84,40 @@ class MoeAlignBlockSize : public Operator<MoeAlignBlockSize> {
                 const std::optional<Tensor> maybe_expert_map,
                 Tensor sorted_token_ids, Tensor experts_ids,
                 Tensor num_tokens_post_pad) const {
-    assert(topk_ids.ndim() == 2 &&
-           "`MoeAlignBlockSize` requires 2D `topk_ids`");
-    assert(topk_ids.dtype() == DataType::kInt32 &&
-           "`MoeAlignBlockSize` currently requires int32 `topk_ids`");
-    assert(topk_ids.IsContiguous() &&
-           "`MoeAlignBlockSize` requires contiguous `topk_ids`");
-    assert(num_experts_ > 0 && num_experts_ < 1024 &&
-           "`MoeAlignBlockSize` requires `num_experts` in [1, 1023]");
-    assert(block_size_ > 0 &&
-           "`MoeAlignBlockSize` requires a positive `block_size`");
-    assert(block_size_ <= std::numeric_limits<int32_t>::max() &&
-           numel_ <=
-               static_cast<Tensor::Size>(std::numeric_limits<int32_t>::max()) &&
-           "`MoeAlignBlockSize` requires int32-addressable token indices");
+    Require(topk_ids.ndim() == 2, "`MoeAlignBlockSize` requires 2D `topk_ids`");
+    Require(topk_ids.dtype() == DataType::kInt32,
+            "`MoeAlignBlockSize` currently requires int32 `topk_ids`");
+    Require(topk_ids.IsContiguous(),
+            "`MoeAlignBlockSize` requires contiguous `topk_ids`");
+    Require(num_experts_ > 0 && num_experts_ < 1024,
+            "`MoeAlignBlockSize` requires `num_experts` in [1, 1023]");
+    Require(block_size_ > 0,
+            "`MoeAlignBlockSize` requires a positive `block_size`");
+    Require(block_size_ <= std::numeric_limits<int32_t>::max() &&
+                numel_ <= static_cast<Tensor::Size>(
+                              std::numeric_limits<int32_t>::max()),
+            "`MoeAlignBlockSize` requires int32-addressable token indices");
 
     const auto same_device_as_topk_ids = [&](const Tensor tensor) {
       return tensor.device().type() == topk_ids.device().type() &&
              tensor.device().index() == topk_ids.device().index();
     };
-    assert(same_device_as_topk_ids(sorted_token_ids) &&
-           same_device_as_topk_ids(experts_ids) &&
-           same_device_as_topk_ids(num_tokens_post_pad) &&
-           "`MoeAlignBlockSize` requires all tensors on the same device");
+    Require(same_device_as_topk_ids(sorted_token_ids) &&
+                same_device_as_topk_ids(experts_ids) &&
+                same_device_as_topk_ids(num_tokens_post_pad),
+            "`MoeAlignBlockSize` requires all tensors on the same device");
 
-    assert(sorted_token_ids.ndim() == 1 && experts_ids.ndim() == 1 &&
-           num_tokens_post_pad.ndim() == 1 &&
-           num_tokens_post_pad.numel() == 1 &&
-           "`MoeAlignBlockSize` requires 1D output tensors");
-    assert(sorted_token_ids.dtype() == DataType::kInt32 &&
-           experts_ids.dtype() == DataType::kInt32 &&
-           num_tokens_post_pad.dtype() == DataType::kInt32 &&
-           "`MoeAlignBlockSize` requires int32 output tensors");
-    assert(sorted_token_ids.IsContiguous() && experts_ids.IsContiguous() &&
-           num_tokens_post_pad.IsContiguous() &&
-           "`MoeAlignBlockSize` requires contiguous output tensors");
+    Require(sorted_token_ids.ndim() == 1 && experts_ids.ndim() == 1 &&
+                num_tokens_post_pad.ndim() == 1 &&
+                num_tokens_post_pad.numel() == 1,
+            "`MoeAlignBlockSize` requires 1D output tensors");
+    Require(sorted_token_ids.dtype() == DataType::kInt32 &&
+                experts_ids.dtype() == DataType::kInt32 &&
+                num_tokens_post_pad.dtype() == DataType::kInt32,
+            "`MoeAlignBlockSize` requires int32 output tensors");
+    Require(sorted_token_ids.IsContiguous() && experts_ids.IsContiguous() &&
+                num_tokens_post_pad.IsContiguous(),
+            "`MoeAlignBlockSize` requires contiguous output tensors");
 
     const auto num_experts = static_cast<Tensor::Size>(num_experts_);
     const auto block_size = static_cast<Tensor::Size>(block_size_);
@@ -127,25 +130,25 @@ class MoeAlignBlockSize : public Operator<MoeAlignBlockSize> {
     }
     const auto required_experts_size =
         (required_sorted_size + block_size - 1) / block_size;
-    assert(required_sorted_size <=
-               static_cast<Tensor::Size>(std::numeric_limits<int32_t>::max()) &&
-           "`MoeAlignBlockSize` requires int32-addressable padded indices");
-    assert(sorted_token_ids_size_ >= required_sorted_size &&
-           experts_ids_size_ >= required_experts_size &&
-           "`MoeAlignBlockSize` output tensors are too small");
+    Require(required_sorted_size <=
+                static_cast<Tensor::Size>(std::numeric_limits<int32_t>::max()),
+            "`MoeAlignBlockSize` requires int32-addressable padded indices");
+    Require(sorted_token_ids_size_ >= required_sorted_size &&
+                experts_ids_size_ >= required_experts_size,
+            "`MoeAlignBlockSize` output tensors are too small");
 
     if (maybe_expert_map) {
-      assert(
-          maybe_expert_map->ndim() == 1 && maybe_expert_map->numel() > 0 &&
-          maybe_expert_map->numel() <=
-              static_cast<Tensor::Size>(std::numeric_limits<int32_t>::max()) &&
-          "`MoeAlignBlockSize` requires an int32-addressable `expert_map`");
-      assert(maybe_expert_map->dtype() == DataType::kInt32 &&
-             "`MoeAlignBlockSize` currently requires int32 `expert_map`");
-      assert(maybe_expert_map->IsContiguous() &&
-             "`MoeAlignBlockSize` requires contiguous `expert_map`");
-      assert(same_device_as_topk_ids(*maybe_expert_map) &&
-             "`MoeAlignBlockSize` requires `expert_map` on the input device");
+      Require(maybe_expert_map->ndim() == 1 && maybe_expert_map->numel() > 0 &&
+                  maybe_expert_map->numel() <=
+                      static_cast<Tensor::Size>(
+                          std::numeric_limits<int32_t>::max()),
+              "`MoeAlignBlockSize` requires an int32-addressable `expert_map`");
+      Require(maybe_expert_map->dtype() == DataType::kInt32,
+              "`MoeAlignBlockSize` currently requires int32 `expert_map`");
+      Require(maybe_expert_map->IsContiguous(),
+              "`MoeAlignBlockSize` requires contiguous `expert_map`");
+      Require(same_device_as_topk_ids(*maybe_expert_map),
+              "`MoeAlignBlockSize` requires `expert_map` on the input device");
     }
   }
 

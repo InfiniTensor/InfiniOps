@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <type_traits>
 
 #include "base/paged_attention_prefill_infinilm.h"
 #include "data_type.h"
@@ -129,27 +130,45 @@ class CudaPagedAttentionPrefillInfinilm : public PagedAttentionPrefillInfinilm {
                     static_cast<unsigned>((total_q_tokens_ + 65534) / 65535);
               }
             }
-            op::paged_attention_prefill::cuda::
-                PagedAttentionPrefillWarpGlobalKernel<Backend::kDeviceType,
-                                                      TIndex, TData, kHeadSize>
-                <<<legacy_grid, 32, 0, cuda_stream>>>(
-                    reinterpret_cast<TData*>(out.data()),
-                    reinterpret_cast<const TData*>(q.data()),
-                    reinterpret_cast<const TData*>(k_cache.data()),
-                    reinterpret_cast<const TData*>(v_cache.data()),
-                    reinterpret_cast<const TIndex*>(block_tables.data()),
-                    total_kv_lengths,
-                    reinterpret_cast<const TIndex*>(cum_seq_lens_q.data()),
-                    alibi_slopes.has_value()
-                        ? reinterpret_cast<const float*>(alibi_slopes->data())
-                        : nullptr,
-                    num_heads_, num_seqs_, num_kv_heads_, total_q_tokens_,
-                    scale, max_num_blocks_per_seq_, block_size_,
-                    block_table_batch_stride_, q_stride_, q_head_stride_,
-                    k_cache_block_stride_, k_cache_slot_stride_,
-                    k_cache_head_stride_, v_cache_block_stride_,
-                    v_cache_slot_stride_, v_cache_head_stride_, out_stride_,
-                    out_head_stride_);
+            auto launch = [&](auto tag) {
+              constexpr int heads = decltype(tag)::value;
+              legacy_grid.x /= heads;
+              op::paged_attention_prefill::cuda::
+                  PagedAttentionPrefillWarpGlobalKernel<
+                      Backend::kDeviceType, TIndex, TData, kHeadSize,
+                      std::decay_t<decltype(total_kv_lengths)>, heads>
+                  <<<legacy_grid, heads * 32, 0, cuda_stream>>>(
+                      reinterpret_cast<TData*>(out.data()),
+                      reinterpret_cast<const TData*>(q.data()),
+                      reinterpret_cast<const TData*>(k_cache.data()),
+                      reinterpret_cast<const TData*>(v_cache.data()),
+                      reinterpret_cast<const TIndex*>(block_tables.data()),
+                      total_kv_lengths,
+                      reinterpret_cast<const TIndex*>(cum_seq_lens_q.data()),
+                      alibi_slopes.has_value()
+                          ? reinterpret_cast<const float*>(alibi_slopes->data())
+                          : nullptr,
+                      num_heads_, num_seqs_, num_kv_heads_, total_q_tokens_,
+                      scale, max_num_blocks_per_seq_, block_size_,
+                      block_table_batch_stride_, q_stride_, q_head_stride_,
+                      k_cache_block_stride_, k_cache_slot_stride_,
+                      k_cache_head_stride_, v_cache_block_stride_,
+                      v_cache_slot_stride_, v_cache_head_stride_, out_stride_,
+                      out_head_stride_);
+            };
+#if defined(WITH_ILUVATAR) && defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+            if constexpr (Backend::kDeviceType == Device::Type::kIluvatar &&
+                          kHeadSize == 128 &&
+                          std::is_same_v<TData, __nv_bfloat16> &&
+                          std::is_same_v<TIndex, int>) {
+              if (num_heads_ == 4 && num_kv_heads_ == 1 && block_size_ == 256 &&
+                  num_seqs_ == 1 && !alibi_slopes) {
+                launch(std::integral_constant<int, 2>{});
+                return;
+              }
+            }
+#endif
+            launch(std::integral_constant<int, 1>{});
           }
         },
         "CudaPagedAttentionPrefillInfinilm::operator()");

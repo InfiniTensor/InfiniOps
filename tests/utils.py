@@ -153,6 +153,10 @@ def clone_strided(input):
 _CUDA_TORCH_FAMILY = ("nvidia", "metax", "hygon", "iluvatar", "mars", "thead")
 
 
+def iluvatar_selected(devices):
+    return not devices or bool({"iluvatar", "cuda"}.intersection(devices))
+
+
 def cuda_family_platform(op):
     """Sole torch-cuda-family backend compiled into this build, or None.
 

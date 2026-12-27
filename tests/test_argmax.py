@@ -14,7 +14,7 @@ def test_argmax_flattened(dtype, device, implementation_index):
         pytest.skip("argmax requires a CUDA-family backend")
 
     input = torch.randn(32_003, dtype=dtype, device=device)
-    input[17_391] = 100
+    input[17_391] = input[29_872] = 100
     out = torch.full((), -1, dtype=torch.int64, device=device)
 
     result = infini.ops.argmax(

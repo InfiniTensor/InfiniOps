@@ -361,6 +361,123 @@ def test_flash_attn_with_kvcache_dense(
     torch.testing.assert_close(actual_v_cache, expected_v_cache, rtol=0, atol=0)
 
 
+@pytest.mark.iluvatar
+def test_iluvatar_ordered_gqa_decode(tmp_path, device, implementation_index):
+    if (
+        device != "cuda"
+        or implementation_index != 0
+        or cuda_family_platform(infini.ops.FlashAttnWithKvcache) != "iluvatar"
+    ):
+        pytest.skip("requires native Iluvatar paged decode")
+
+    # The Python binding does not supply the workspace required by ordered GQA.
+    from tests.test_cpp_api import _compile_cpp, _run
+
+    binary = _compile_cpp(tmp_path, "ordered_gqa", _ORDERED_GQA_SOURCE)
+    if "legacy decode" in _run([str(binary)]).stdout:
+        pytest.skip("ordered GQA requires an IVCore11 build")
+
+
+_ORDERED_GQA_SOURCE = r"""
+#include <infini/ops.h>
+#include <infini/rt/device_guard.h>
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstdio>
+#include <memory>
+#include <tuple>
+
+namespace rt = infini::rt::runtime;
+void Check(rt::Error status) { assert(status == rt::kSuccess); }
+
+int main() {
+  using namespace infini::ops;
+  const Device device{Device::Type::kIluvatar, 0};
+  infini::rt::DeviceGuard guard{device.type(), device.index(), true};
+  std::vector<std::unique_ptr<void, decltype(&rt::Free)>> buffers;
+  auto allocate = [&](size_t bytes) {
+    void* ptr{};
+    Check(rt::Malloc(&ptr, bytes));
+    buffers.emplace_back(ptr, rt::Free);
+    return ptr;
+  };
+
+  // Back unused (-1) page IDs with a poisoned guard page.
+  constexpr int page = 256 * 128;
+  std::vector<uint16_t> values(81 * page);
+  std::fill_n(values.begin(), page, 0x7fc0);
+  for (int i = 0; i < 80; ++i) values[(i + 1) * page + i] = BFloat16::FromFloat(1.f).bits;
+  auto* cache = static_cast<uint16_t*>(allocate(values.size() * 2));
+  Check(rt::Memcpy(cache, values.data(), values.size() * 2, rt::kMemcpyHostToDevice));
+
+  using Output = std::array<uint16_t, 4 * 128>;
+  const auto bf = DataType::kBFloat16;
+  Tensor q(allocate(sizeof(Output)), {1, 1, 4, 128}, bf, device);
+  Tensor out(allocate(sizeof(Output)), q.shape(), bf, device);
+  Tensor kv(cache + page, {80, 256, 1, 128}, bf, device);
+  Check(rt::Memset(q.data(), 0, sizeof(Output)));
+  using Metadata = std::array<int32_t, 81>;
+  auto* meta = static_cast<int32_t*>(allocate(sizeof(Metadata)));
+  std::optional<Tensor> length{Tensor(meta, {1}, DataType::kInt32, device)};
+  std::optional<Tensor> table{Tensor(meta + 1, {1, 80}, DataType::kInt32, device)};
+  const std::optional<Tensor> none;
+  const auto args = std::make_tuple(
+      q, kv, kv, none, none, none, none, length, none, none, table, none,
+      std::optional<double>{}, true, std::vector<int64_t>{-1, -1}, 0., true,
+      int64_t{0}, false, out, none);
+  auto op = std::apply([](const auto&... a) {
+    Config config;
+    config.set_implementation_index(0);
+    return FlashAttnWithKvcache::Make(config, a...);
+  }, args);
+  const auto bytes = op->workspace_size_in_bytes();
+  // Four heads, eight splits, each with a 128-element accumulator, max and sum.
+  constexpr size_t score_offset = 4 * 8 * (128 + 2);
+  constexpr size_t capacity = 80 * 256;
+  if (bytes < (score_offset + 4 * capacity) * sizeof(float)) {
+    std::puts("legacy decode");
+    return 0;
+  }
+  rt::Stream stream{};
+  Check(rt::StreamCreate(&stream));
+  auto* workspace = static_cast<float*>(allocate(bytes));
+  Check(rt::MemsetAsync(workspace, 0xff, bytes, stream));
+  op->set_stream(stream);
+  op->set_workspace(workspace);
+  op->set_workspace_size_in_bytes(bytes);
+
+  // Zero Q gives each page's first token BF16 weight 1/n in its own channel.
+  constexpr int sizes[] = {8193, 0, 1, 256, 257, 16384};
+  Metadata inputs[std::size(sizes)];
+  Output actual[std::size(sizes)], expected[std::size(sizes)]{};
+  for (size_t i = 0; i < std::size(sizes); ++i) {
+    inputs[i].fill(-1);
+    inputs[i][0] = sizes[i];
+    for (int p = 0; p * 256 < sizes[i]; ++p) {
+      const int id = (37 * p + 19) % 80;
+      inputs[i][1 + p] = id;
+      const auto weight = BFloat16::FromFloat(1.f / sizes[i]);
+      for (int h = 0; h < 4; ++h) expected[i][128 * h + id] = weight.bits;
+    }
+    Check(rt::MemcpyAsync(meta, inputs[i].data(), sizeof(Metadata),
+                          rt::kMemcpyHostToDevice, stream));
+    std::apply(*op, args);
+    Check(rt::MemcpyAsync(actual[i].data(), out.data(), sizeof(Output),
+                          rt::kMemcpyDeviceToHost, stream));
+  }
+  // Only ordered GQA writes scores beyond the legacy split workspace.
+  float score;
+  const auto* last_head = workspace + score_offset + 3 * capacity;
+  Check(rt::MemcpyAsync(&score, last_head, sizeof(score), rt::kMemcpyDeviceToHost, stream));
+  Check(rt::StreamSynchronize(stream));
+  assert(score == 0.f);
+  for (size_t i = 0; i < std::size(sizes); ++i) assert(actual[i] == expected[i]);
+  Check(rt::StreamDestroy(stream));
+}
+"""
+
+
 @pytest.mark.smoke
 @pytest.mark.parametrize("other_device", [False, True])
 def test_flash_attn_with_kvcache_paged(device, implementation_index, other_device):

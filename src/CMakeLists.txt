@@ -407,7 +407,7 @@ if(WITH_ILUVATAR)
     find_package(CUDAToolkit REQUIRED)
     # CoreX does not provide FindCUDAToolkit's CUDA::cuda_driver target. The
     # Iluvatar backend uses the runtime and BLAS APIs directly.
-    target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas)
+    target_link_libraries(infiniops PUBLIC CUDA::cudart CUDA::cublas PRIVATE ${CMAKE_DL_LIBS})
 
     list(APPEND DEVICE_LIST "iluvatar")
 endif()
@@ -1524,6 +1524,9 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS OR GENERATE_PYTHON_BINDINGS)
     # failures.
 
     set(GENERATOR_ARGS --devices ${DEVICE_LIST})
+    if(INFINI_OPS_EXTRA_INTERFACES)
+        list(APPEND GENERATOR_ARGS --extra-interfaces ${INFINI_OPS_EXTRA_INTERFACES})
+    endif()
     if(_infini_ops_ops_config)
         list(APPEND GENERATOR_ARGS
             --ops-config "${_infini_ops_ops_config}")

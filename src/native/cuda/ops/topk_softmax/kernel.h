@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 
 #include "base/topk_softmax.h"
 #include "data_type.h"
@@ -42,21 +43,31 @@ class CudaTopkSoftmax : public TopkSoftmax {
           // A warp handles one token. Compare weights with floating-point
           // tolerance.
           if (topk_ <= 16 && num_experts_ <= 256 && !bias.has_value()) {
-            topk_softmax_detail::TopkSoftmaxWarpKernel<Backend::kDeviceType,
-                                                       Input, Index>
-                <<<static_cast<unsigned int>(num_tokens_), 32, 0, stream>>>(
-                    reinterpret_cast<const Input*>(gating_output.data()),
-                    bias ? reinterpret_cast<const float*>(bias->data())
-                         : nullptr,
-                    is_padding
-                        ? reinterpret_cast<const uint8_t*>(is_padding->data())
-                        : nullptr,
-                    reinterpret_cast<float*>(topk_weights.data()),
-                    reinterpret_cast<Index*>(topk_indices.data()),
-                    reinterpret_cast<int32_t*>(token_expert_indices.data()),
-                    static_cast<int32_t>(num_tokens_),
-                    static_cast<int32_t>(num_experts_),
-                    static_cast<int32_t>(topk_), renormalize_, 0.0f);
+            auto launch = [&](auto packed) {
+              topk_softmax_detail::TopkSoftmaxWarpKernel<
+                  Backend::kDeviceType, Input, Index, decltype(packed)::value>
+                  <<<static_cast<unsigned int>(num_tokens_), 32, 0, stream>>>(
+                      reinterpret_cast<const Input*>(gating_output.data()),
+                      bias ? reinterpret_cast<const float*>(bias->data())
+                           : nullptr,
+                      is_padding
+                          ? reinterpret_cast<const uint8_t*>(is_padding->data())
+                          : nullptr,
+                      reinterpret_cast<float*>(topk_weights.data()),
+                      reinterpret_cast<Index*>(topk_indices.data()),
+                      reinterpret_cast<int32_t*>(token_expert_indices.data()),
+                      static_cast<int32_t>(num_tokens_),
+                      static_cast<int32_t>(num_experts_),
+                      static_cast<int32_t>(topk_), renormalize_, 0.0f);
+            };
+            // Avoid increasing register pressure for generic Iluvatar shapes.
+            if constexpr (Backend::kDeviceType == Device::Type::kIluvatar) {
+              if (num_experts_ != 128 || topk_ != 8) {
+                launch(std::false_type{});
+                return;
+              }
+            }
+            launch(std::true_type{});
             return;
           }
           topk_softmax_detail::TopkSoftmaxKernel<

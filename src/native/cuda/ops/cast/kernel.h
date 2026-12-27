@@ -2,10 +2,10 @@
 #define INFINI_OPS_CUDA_CAST_KERNEL_H_
 
 #include <algorithm>
-#include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -67,8 +67,9 @@ class CudaCast : public Cast {
     auto* device = metadata_.Allocate(bytes);
     const auto copied = Backend::Memcpy(device, metadata.data(), bytes,
                                         Backend::kMemcpyHostToDevice);
-    assert(copied == Backend::kSuccess &&
-           "Cast: copying the layout metadata to the device failed");
+    if (copied != Backend::kSuccess)
+      throw std::runtime_error(
+          "Cast: copying the layout metadata to the device failed");
     layout_.shape = reinterpret_cast<const std::size_t*>(device);
     layout_.input_strides =
         reinterpret_cast<const std::ptrdiff_t*>(device + shape_bytes);
@@ -77,12 +78,14 @@ class CudaCast : public Cast {
   }
 
   void operator()(const Tensor input, Tensor out) const override {
-    assert((input.dtype() == input_dtype_ && out.dtype() == out_dtype_ &&
-            input.shape() == input_shape_ && out.shape() == out_shape_ &&
-            input.strides() == input_strides_ &&
-            out.strides() == out_strides_ && input.device() == device_ &&
-            supports(input, out)) &&
-           "Cast: call metadata or alias changed after Make");
+    // Cached descriptors do not key on pointers. Recheck aliasing even
+    // when shapes, strides and dtypes have not changed.
+    if (input.dtype() != input_dtype_ || out.dtype() != out_dtype_ ||
+        input.shape() != input_shape_ || out.shape() != out_shape_ ||
+        input.strides() != input_strides_ || out.strides() != out_strides_ ||
+        input.device() != device_ || !supports(input, out))
+      throw std::invalid_argument(
+          "Cast: call metadata or alias changed after Make");
     if (output_size_ == 0 || SameView(input, out)) return;
     const auto stream = static_cast<typename Backend::Stream>(stream_);
     DispatchFunc<
@@ -204,8 +207,9 @@ class CudaCast : public Cast {
   }
 
   static Tensor Checked(const Tensor input, const Tensor out) {
-    assert(supports(input, out) &&
-           "Cast: unsupported dtype/device/layout or alias");
+    if (!supports(input, out))
+      throw std::invalid_argument(
+          "Cast: unsupported dtype/device/layout or alias");
     return input;
   }
 

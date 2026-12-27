@@ -1,5 +1,7 @@
 #ifndef INFINI_OPS_CUDA_SEPARATE_TABLE_ROPE_KERNEL_H_
 #define INFINI_OPS_CUDA_SEPARATE_TABLE_ROPE_KERNEL_H_
+#include <algorithm>
+
 #include "base/separate_table_rope.h"
 #include "layout.h"
 #include "native/cuda/ops/rotary_embedding_infinilm/kernel.h"
@@ -10,7 +12,8 @@ class CudaSeparateTableRope : public SeparateTableRope {
  public:
   static bool supports(const Tensor x, const Tensor p, const Tensor s,
                        const Tensor c, bool neox, const Tensor y) {
-    if (Backend::kDeviceType != Device::Type::kNvidia ||
+    if ((Backend::kDeviceType != Device::Type::kNvidia &&
+         Backend::kDeviceType != Device::Type::kIluvatar) ||
         !SeparateTableRope::supports(x, p, s, c, neox, y))
       return false;
     return separate_rope_nvidia::layout_supported(x, p, s, c, neox, y);
@@ -23,8 +26,7 @@ class CudaSeparateTableRope : public SeparateTableRope {
                   const Tensor c, bool neox, Tensor y) const override {
     // Positions must be in [0, s.size(0)).
     if (!separate_rope_nvidia::layout_supported(x, p, s, c, neox, y))
-      throw std::invalid_argument(
-          "SeparateTableRope: NVIDIA unsupported rebind");
+      throw std::invalid_argument("SeparateTableRope: CUDA unsupported rebind");
     if (x.numel() == 0) return;
     const auto rank = x.ndim();
     const bool batched = rank == 4;
@@ -64,15 +66,17 @@ class CudaSeparateTableRope : public SeparateTableRope {
           else
             launch(std::true_type{});
         },
-        "SeparateTableRope NVIDIA");
+        "SeparateTableRope CUDA");
   }
 
  private:
   static int prepare_block_size() {
-    const int block = RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
+    // Some devices expose more threads than this kernel instantiates.
+    const int block = std::min(
+        1024, RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize());
     if (block != 128 && block != 256 && block != 512 && block != 1024)
       throw std::runtime_error(
-          "SeparateTableRope: unsupported NVIDIA block size");
+          "SeparateTableRope: unsupported CUDA block size");
     return block;
   }
   const int block_size_;

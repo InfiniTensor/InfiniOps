@@ -23,8 +23,8 @@ namespace infini::ops {
 // scattered back to the original tokens.
 //
 // The `Backend` type must expose the CUDA-like runtime members
-// (`Stream`, `Malloc`, `Free`, `Memcpy`, `Memset`,
-// `DeviceSynchronize`, `kMemcpyDeviceToHost`) and the BLAS
+// (`Stream`, `Malloc`, `Free`, `MemcpyAsync`, `MemsetAsync`,
+// `StreamSynchronize`, `kMemcpyDeviceToHost`) and the BLAS
 // members used here (`BlasHandle`, `BlasCreate`, `BlasSetStream`,
 // `BlasGemmStridedBatchedEx`, `BLAS_OP_T`, `BLAS_OP_N`, `R_16F`,
 // `R_16BF`, `BLAS_COMPUTE_32F`, `BLAS_GEMM_DEFAULT`).
@@ -107,8 +107,6 @@ class CudaMoeFusedDense : public MoeFusedDense {
     const int intermediate_size = static_cast<int>(w2.size(2));
     const int topk = static_cast<int>(ids.size(1));
     const int num_tokens_padded = static_cast<int>(sorted_token_ids.numel());
-    const int max_num_tokens_padded =
-        static_cast<int>(sorted_token_ids.numel());
     const int pairs = num_tokens * topk;
     const int block_size_i = static_cast<int>(block_size);
     const std::size_t dtype_size = kDataTypeToSize.at(hidden_states.dtype());
@@ -149,29 +147,32 @@ class CudaMoeFusedDense : public MoeFusedDense {
                               hidden_size * dtype_size);
 
     auto& blas_handle = GetHandle();
-    Backend::BlasSetStream(blas_handle, stream);
+    CheckBlas(Backend::BlasSetStream(blas_handle, stream));
 
     const bool has_bias1 = bias1.has_value();
     const bool has_bias2 = bias2.has_value();
 
-    Backend::Memset(output_permutation, 0xFF, pairs * sizeof(int));
-    Backend::Memset(counts, 0, (num_experts + 1) * sizeof(int));
-    Backend::Memset(
-        expert_out, 0,
-        static_cast<std::size_t>(num_tokens_padded) * hidden_size * dtype_size);
-
-    // Read num_tokens_post_padded on the host before launching the
-    // counting / packing kernels.
-    int num_tokens_post_padded_host = 0;
-    Backend::Memcpy(&num_tokens_post_padded_host, num_tokens_post_padded.data(),
-                    sizeof(int), Backend::kMemcpyDeviceToHost);
-    int num_blocks_aligned =
-        (num_tokens_post_padded_host + block_size_i - 1) / block_size_i;
-
-    moe_fused_dense_detail::CountAlignedExpertsKernel<<<
-        (num_blocks_aligned + 255) / 256, 256, 0, stream>>>(
-        reinterpret_cast<const int*>(expert_ids.data()),
-        num_tokens_post_padded_host, counts, num_experts, block_size_i);
+    // This backend launches GEMMs on the host. Wait only for the caller's
+    // stream when reading the active row count and the expert offsets.
+    int active_rows = 0;
+    ReadBack(&active_rows, num_tokens_post_padded.data(), 1, stream);
+    moe_detail::Require(active_rows >= 0 && active_rows <= num_tokens_padded &&
+                        active_rows % block_size_i == 0);
+    if (!active_rows) {
+      Check(Backend::MemsetAsync(output.data(), 0, output.numel() * dtype_size,
+                                 stream));
+      return;
+    }
+    const int blocks = active_rows / block_size_i;
+    moe_detail::Require(static_cast<size_t>(blocks) <= expert_ids.numel());
+    Check(Backend::MemsetAsync(output_permutation, 0xFF, pairs * sizeof(int),
+                               stream));
+    Check(Backend::MemsetAsync(counts, 0, (num_experts + 1) * sizeof(int),
+                               stream));
+    moe_fused_dense_detail::CountAlignedExpertsKernel<Backend::kDeviceType>
+        <<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
+            reinterpret_cast<const int*>(expert_ids.data()), active_rows,
+            counts, num_experts, block_size_i);
     moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
         <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
 
@@ -181,25 +182,17 @@ class CudaMoeFusedDense : public MoeFusedDense {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
           moe_fused_dense_detail::PackHiddenAlignedKernel<Backend::kDeviceType,
                                                           T>
-              <<<num_tokens_padded, 256, 0, stream>>>(
+              <<<active_rows, 256, 0, stream>>>(
                   reinterpret_cast<const T*>(hidden_states.data()),
                   reinterpret_cast<const int*>(sorted_token_ids.data()),
                   output_permutation, reinterpret_cast<T*>(packed_hidden),
-                  pairs, topk, hidden_size, num_tokens_padded);
+                  pairs, topk, hidden_size, active_rows);
         },
         "CudaMoeFusedDense::PackHiddenAligned");
 
-    // Per-expert GEMMs launch from the host, so copy counts/offsets
-    // back and wait for the counting / packing kernels as well as the
-    // D2H copies.
-    std::vector<int> host_counts(num_experts + 1);
     std::vector<int> host_offsets(num_experts + 1);
-    Backend::Memcpy(host_counts.data(), counts, (num_experts + 1) * sizeof(int),
-                    Backend::kMemcpyDeviceToHost);
-    Backend::Memcpy(host_offsets.data(), offsets,
-                    (num_experts + 1) * sizeof(int),
-                    Backend::kMemcpyDeviceToHost);
-    Backend::DeviceSynchronize();
+    ReadBack(host_offsets.data(), offsets, host_offsets.size(), stream);
+    moe_detail::Require(host_offsets.back() == active_rows);
 
     const auto blas_dtype = (hidden_states.dtype() == DataType::kFloat16)
                                 ? Backend::R_16F
@@ -218,8 +211,7 @@ class CudaMoeFusedDense : public MoeFusedDense {
                 has_bias2 ? reinterpret_cast<T*>(expert_out) : nullptr,
                 has_bias1 ? reinterpret_cast<const T*>(bias1->data()) : nullptr,
                 has_bias2 ? reinterpret_cast<const T*>(bias2->data()) : nullptr,
-                host_counts.data(), host_offsets.data(), intermediate_size,
-                hidden_size);
+                counts, offsets, intermediate_size, hidden_size);
           },
           "CudaMoeFusedDense::FillBias");
     }
@@ -228,14 +220,14 @@ class CudaMoeFusedDense : public MoeFusedDense {
     // w13 is col-major, dimensions (H, 2*I) -> OP_T with lda = H.
     {
       const float alpha = 1.0f;
-      const float beta = 0.0f;
+      const float beta = has_bias1 ? 1.0f : 0.0f;
       for (int e = 0; e < num_experts; ++e) {
-        const int m = host_counts[e];
+        const int m = host_offsets[e + 1] - host_offsets[e];
         if (m <= 0) {
           continue;
         }
         const int off = host_offsets[e];
-        Backend::BlasGemmStridedBatchedEx(
+        CheckBlas(Backend::BlasGemmStridedBatchedEx(
             blas_handle, Backend::BLAS_OP_T, Backend::BLAS_OP_N,
             intermediate_size * 2, m, hidden_size, &alpha,
             reinterpret_cast<const std::uint8_t*>(w13.data()) +
@@ -249,7 +241,7 @@ class CudaMoeFusedDense : public MoeFusedDense {
                 static_cast<std::size_t>(off) * intermediate_size * 2 *
                     dtype_size,
             blas_dtype, intermediate_size * 2, 0, /*batch_count=*/1,
-            Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT);
+            Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT));
       }
     }
 
@@ -258,9 +250,9 @@ class CudaMoeFusedDense : public MoeFusedDense {
         [&](auto type_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
           moe_fused_dense_detail::SwigluKernel<Backend::kDeviceType, T>
-              <<<num_tokens_padded * intermediate_size / 256 + 1, 256, 0,
+              <<<(active_rows * intermediate_size - 1) / 256 + 1, 256, 0,
                  stream>>>(reinterpret_cast<const T*>(gate_up),
-                           reinterpret_cast<T*>(activated), num_tokens_padded,
+                           reinterpret_cast<T*>(activated), active_rows,
                            intermediate_size);
         },
         "CudaMoeFusedDense::Swiglu");
@@ -269,14 +261,14 @@ class CudaMoeFusedDense : public MoeFusedDense {
     // w2 is col-major, dimensions (I, H) -> OP_T with lda = I.
     {
       const float alpha = 1.0f;
-      const float beta = 0.0f;
+      const float beta = has_bias2 ? 1.0f : 0.0f;
       for (int e = 0; e < num_experts; ++e) {
-        const int m = host_counts[e];
+        const int m = host_offsets[e + 1] - host_offsets[e];
         if (m <= 0) {
           continue;
         }
         const int off = host_offsets[e];
-        Backend::BlasGemmStridedBatchedEx(
+        CheckBlas(Backend::BlasGemmStridedBatchedEx(
             blas_handle, Backend::BLAS_OP_T, Backend::BLAS_OP_N, hidden_size, m,
             intermediate_size, &alpha,
             reinterpret_cast<const std::uint8_t*>(w2.data()) +
@@ -289,7 +281,7 @@ class CudaMoeFusedDense : public MoeFusedDense {
             reinterpret_cast<std::uint8_t*>(expert_out) +
                 static_cast<std::size_t>(off) * hidden_size * dtype_size,
             blas_dtype, hidden_size, 0, /*batch_count=*/1,
-            Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT);
+            Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT));
       }
     }
 
@@ -329,13 +321,31 @@ class CudaMoeFusedDense : public MoeFusedDense {
   static typename Backend::BlasHandle& GetHandle() {
     thread_local typename Backend::BlasHandle handle = []() {
       typename Backend::BlasHandle h;
-      Backend::BlasCreate(&h);
+      CheckBlas(Backend::BlasCreate(&h));
       return h;
     }();
     return handle;
   }
 
  private:
+  static void Check(typename Backend::Error status) {
+    if (status != Backend::kSuccess)
+      throw std::runtime_error("MoE stream operation failed");
+  }
+
+  template <typename Status>
+  static void CheckBlas(Status status) {
+    if (static_cast<int>(status) != 0)
+      throw std::runtime_error("MoE BLAS operation failed");
+  }
+
+  static void ReadBack(int* dst, const void* src, size_t count,
+                       typename Backend::Stream stream) {
+    Check(Backend::MemcpyAsync(dst, src, count * sizeof(int),
+                               Backend::kMemcpyDeviceToHost, stream));
+    Check(Backend::StreamSynchronize(stream));
+  }
+
   std::size_t num_experts() const {
     return MoeFusedDense::metadata_[2].size(0);
   }

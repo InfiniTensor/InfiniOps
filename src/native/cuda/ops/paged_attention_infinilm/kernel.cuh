@@ -729,8 +729,15 @@ __device__ void FlashAttentionDecodeSplitKvCtaKernel(
     }
   } else if constexpr (std::is_same_v<TData, __nv_bfloat16>) {
     if constexpr (kPack == 2) {
+#if defined(INFINI_OPS_PAGED_ATTENTION_ILUVATAR) && defined(__IXCC__) && \
+    __IVCORE_ARCH_LIST__ == 11
+      // A BF16 slice can start at a two-byte offset.
+      __nv_bfloat162 qb2;
+      __builtin_memcpy(&qb2, qptr + dim, sizeof(qb2));
+#else
       const __nv_bfloat162 qb2 =
           *reinterpret_cast<const __nv_bfloat162*>(qptr + dim);
+#endif
       const float2 qf = __bfloat1622float2(qb2);
       q0 = qf.x;
       q1 = qf.y;
@@ -852,6 +859,28 @@ __device__ void FlashAttentionDecodeSplitKvCtaKernel(
 #pragma unroll
       for (int j = 0; j < kTokensPerTile; ++j) {
         if (j < tile_n) {
+#if defined(INFINI_OPS_PAGED_ATTENTION_ILUVATAR) && defined(__IXCC__) && \
+    __IVCORE_ARCH_LIST__ == 11
+          // Single-page BF16 GQA uses a four-element dot per lane. Keep
+          // both warps in the reductions and leave the V mapping unchanged.
+          if constexpr (kHeadSize == 128 && kCtaThreads == 64 &&
+                        std::is_same_v<TData, __nv_bfloat16>) {
+            if (gridDim.y == 1 && num_heads == 4 && num_kv_heads == 1 &&
+                !alibi_slopes && pbs == 256 && seqlen <= pbs) {
+              partial[j] = 0.0f;
+              if (warp_id == 0) {
+                // A sliced Q view may be aligned to just one BF16.
+                v2bf16 a[2];
+                __builtin_memcpy(a, qptr + lane * 4, sizeof(a));
+                const auto* b =
+                    reinterpret_cast<const v2bf16*>(&sh_k[buf][j][lane * 4]);
+                float lo = __ivcorex_bfdot2(a[0], b[0], 0.0f);
+                partial[j] = __ivcorex_bfdot2(a[1], b[1], lo);
+              }
+              continue;
+            }
+          }
+#endif
           float k0 = 0.0f, k1 = 0.0f, k2 = 0.0f, k3 = 0.0f;
 #if defined(__CUDA_ARCH__)
           if constexpr (std::is_same_v<TData, half>) {

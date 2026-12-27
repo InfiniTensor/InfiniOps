@@ -28,12 +28,13 @@ __global__ void ExclusivePrefixCountsKernel(const int* counts, int* offsets,
 // to the count of the expert that owns the block. Rows whose expert id is
 // out of range (padding rows) are skipped. `num_tokens_post_padded` is read
 // on the host before launch.
+template <Device::Type kDev>
 __global__ void CountAlignedExpertsKernel(const int* expert_ids,
                                           int num_tokens_post_padded,
                                           int* counts, int num_experts,
                                           int block_size) {
   int block = blockIdx.x * blockDim.x + threadIdx.x;
-  int num_blocks = (num_tokens_post_padded + block_size - 1) / block_size;
+  int num_blocks = num_tokens_post_padded / block_size;
   if (block >= num_blocks) {
     return;
   }

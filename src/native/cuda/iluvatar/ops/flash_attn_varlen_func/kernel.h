@@ -14,6 +14,10 @@
 namespace infini::ops {
 namespace flash_attn_varlen_func_iluvatar_detail {
 
+bool TryCuinfer(const Tensor& q, const Tensor& k, const Tensor& v,
+                const Tensor& cu_q, const Tensor& cu_k, const Tensor& pages,
+                float scale, Tensor& out, void* stream);
+
 inline Tensor LegacyCacheView(Tensor cache) {
   return {cache.data(),
           {cache.size(0), cache.size(2), cache.size(1), cache.size(3)},
@@ -56,13 +60,24 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kIluvatar>
     assert((q.size(2) == 64 || q.size(2) == 128) &&
            "Iluvatar native `FlashAttnVarlenFunc` supports only head "
            "dimensions 64 and 128.");
-    assert(block_table && dropout_p == 0.0 && causal &&
-           window_size == std::vector<int64_t>({-1, -1}) && softcap == 0.0 &&
-           !deterministic && !return_attn_probs && !softmax_lse && !s_dmask &&
-           (!alibi_slopes || alibi_slopes->ndim() == 1) &&
+    [[maybe_unused]] const bool causal_paged =
+        block_table && dropout_p == 0.0 && causal && window_size.size() == 2 &&
+        window_size[0] == -1 && window_size[1] == -1 && softcap == 0.0 &&
+        !deterministic && !return_attn_probs && !softmax_lse && !s_dmask;
+    assert(causal_paged && (!alibi_slopes || alibi_slopes->ndim() == 1) &&
            "Iluvatar native `FlashAttnVarlenFunc` supports only causal paged "
            "inference without dropout, local windows, softcap, deterministic "
            "mode, or auxiliary outputs.");
+    const float scale = static_cast<float>(softmax_scale.value_or(
+        1.0 / std::sqrt(static_cast<double>(q.size(2)))));
+
+#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+    if (causal_paged && !alibi_slopes &&
+        flash_attn_varlen_func_iluvatar_detail::TryCuinfer(
+            q, k, v, cu_seqlens_q, cu_seqlens_k, *block_table, scale, out,
+            stream_))
+      return;
+#endif
 
     auto legacy_k_cache =
         flash_attn_varlen_func_iluvatar_detail::LegacyCacheView(k);
@@ -71,9 +86,6 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kIluvatar>
     auto cumulative_lengths =
         flash_attn_varlen_func_iluvatar_detail::CumulativeLengthsView(
             cu_seqlens_k);
-    const float scale = static_cast<float>(softmax_scale.value_or(
-        1.0 / std::sqrt(static_cast<double>(q.size(2)))));
-
     CudaPagedAttentionPrefillInfinilm<Runtime<Device::Type::kIluvatar>, true>
         provider{q,
                  legacy_k_cache,

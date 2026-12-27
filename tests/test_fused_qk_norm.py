@@ -2,7 +2,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream
+from tests.utils import cuda_family_platform, get_stream
 
 
 @pytest.mark.parametrize("seq_len", (1, 17))
@@ -134,3 +134,23 @@ def test_fused_qk_norm_native(padded_batch, device, implementation_index):
         rtol=2e-2,
         atol=1e-2,
     )
+
+
+@pytest.mark.parametrize("tokens, padding", [(1, 0), (17, 11), (2048, 0)])
+def test_iluvatar_packed_qk_matches_split(tokens, padding, device):
+    op = getattr(infini.ops, "FusedQkNorm", None)
+    if device != "cuda" or op is None or cuda_family_platform(op) != "iluvatar":
+        pytest.skip("requires the Iluvatar packed QK norm provider")
+
+    width = 6 * 128
+    src = torch.randn(tokens, width + padding, device=device, dtype=torch.bfloat16)
+    qw, kw = torch.randn(2, 128, device=device, dtype=src.dtype)
+    expected = src.clone()
+    q, k, _ = src[:, :width].view(tokens, 6, 128).split((4, 1, 1), dim=1)
+    out_q, out_k, _ = expected[:, :width].view(tokens, 6, 128).split((4, 1, 1), dim=1)
+    stream = get_stream(device)
+    infini.ops.rms_norm(q, qw, 1e-6, out_q, stream=stream)
+    infini.ops.rms_norm(k, kw, 1e-6, out_k, stream=stream)
+    infini.ops.fused_qk_norm(src[:, :width], 4, 1, 1, 128, 1e-6, qw, kw, stream=stream)
+    # Compare the complete storage, including V and any row padding.
+    assert torch.equal(src.view(torch.int16), expected.view(torch.int16))

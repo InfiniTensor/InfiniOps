@@ -11,6 +11,7 @@ entry is `python -m pip install` with CMake options passed through
 | `WITH_CPU` | Enable the CPU backend. | `OFF` |
 | `WITH_NVIDIA` | Enable the NVIDIA CUDA backend. | `OFF` |
 | `WITH_ILUVATAR` | Enable the Iluvatar CUDA-compatible backend. | `OFF` |
+| `INFINI_OPS_EXTRA_INTERFACES` | Semicolon-separated operator names whose C++ interfaces should also be exported without a device provider, e.g. `matmul_weight_nz;trans_matmul_weight_nz`. This does not register kernels. Check `active_implementation_indices` before selecting them. | Empty |
 | `WITH_HYGON` | Enable the Hygon backend. | `OFF` |
 | `WITH_THEAD` | Enable the T-Head CUDA-compatible backend. | `OFF` |
 | `WITH_METAX` | Enable the MetaX backend. | `OFF` |

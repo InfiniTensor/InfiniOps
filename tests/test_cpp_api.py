@@ -53,14 +53,31 @@ def test_cpp_returning_call_smoke(tmp_path):
     _run([str(binary)])
 
 
+@pytest.mark.parametrize(
+    "devices,expected",
+    [
+        (None, True),
+        (["cuda"], True),
+        (["iluvatar"], True),
+        (["nvidia"], False),
+        (["cpu", "mars"], False),
+        (["nvidia", "iluvatar"], True),
+    ],
+)
+def test_iluvatar_device_selection(devices, expected):
+    from tests.utils import iluvatar_selected
+
+    assert iluvatar_selected(devices) is expected
+
+
 def test_iluvatar_gemm_graph_replay(tmp_path, pytestconfig):
     import infini.ops
 
     import torch
 
-    devices = pytestconfig.getoption("--devices")
+    from tests.utils import iluvatar_selected
 
-    if devices and not {"iluvatar", "cuda"}.intersection(devices):
+    if not iluvatar_selected(pytestconfig.getoption("--devices")):
         pytest.skip("Iluvatar was not selected")
 
     if not torch.cuda.is_available() or not getattr(infini.ops, "Gemm", None):
@@ -140,6 +157,32 @@ _GEMM_GRAPH_REPLAY_SOURCE = textwrap.dedent(
     }
     """
 )
+
+
+def test_cpp_dynamic_quant_cache_key(tmp_path):
+    source = textwrap.dedent(
+        r"""
+        #include <infini/ops.h>
+        #include <cassert>
+        #include <functional>
+
+        int main() {
+          using namespace infini::ops;
+          const auto legacy = Config::Automatic();
+          const PerChannelQuantI8Config native(false), dynamic(true);
+          const auto clone = dynamic.Clone();
+          assert(!native.requires_config_aware_provider());
+          assert(clone->requires_config_aware_provider());
+          assert(PerChannelQuantI8Config::DynamicBf16From(*clone));
+          const CacheKeyBuilder<PerChannelQuantI8> key;
+          const std::equal_to<detail::CacheKey> same;
+          assert(same(key(legacy), key(native)));
+          assert(!same(key(legacy), key(dynamic)));
+          assert(same(key(dynamic), key(*clone)));
+        }
+        """
+    )
+    _run([str(_compile_cpp(tmp_path, "dynamic_quant_key", source))])
 
 
 def test_cpp_rms_norm_validation_in_release(tmp_path):

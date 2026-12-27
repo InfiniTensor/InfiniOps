@@ -10,7 +10,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream
+from tests.utils import cuda_family_platform, get_stream
 
 if not hasattr(infini.ops, "moe_fused_dense"):
     pytest.skip(
@@ -126,11 +126,13 @@ def test_moe_fused_dense(dtype, rtol, atol, device):
 
     output = torch.empty(n, h, dtype=dtype, device=device)
 
+    # The shared CUDA implementation reads expert offsets on the host.
+    capture = torch.version.cuda and cuda_family_platform(
+        infini.ops.MoeFusedDense
+    ) not in ("iluvatar", "metax")
     # Keep the explicit scratch buffer alive across graph capture and replay.
     workspace = (
-        torch.empty(16384, dtype=torch.uint8, device=device)
-        if torch.version.cuda
-        else None
+        torch.empty(16384, dtype=torch.uint8, device=device) if capture else None
     )
 
     args = (
@@ -147,7 +149,7 @@ def test_moe_fused_dense(dtype, rtol, atol, device):
     )
     op = (
         infini.ops.MoeFusedDense(*args, None, None)
-        if torch.version.cuda and dtype == torch.bfloat16
+        if capture and dtype == torch.bfloat16
         else infini.ops.moe_fused_dense
     )
 
@@ -155,7 +157,7 @@ def test_moe_fused_dense(dtype, rtol, atol, device):
         op(*args, stream=get_stream(device), workspace=workspace)
 
     run()
-    if device == "cuda" and torch.version.cuda:
+    if capture:
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph):
             run()
@@ -316,3 +318,45 @@ def test_moe_fused_dense_clover(
             atol=atol,
             msg=lambda m: f"implementation {implementation}: {m}",
         )
+
+
+@pytest.mark.parametrize("dropped", [False, True])
+def test_moe_fused_dense_shared_bias(device, dropped):
+    if device != "cuda" or cuda_family_platform(infini.ops.MoeFusedDense) not in (
+        "iluvatar",
+        "metax",
+    ):
+        pytest.skip("requires the shared CUDA MoE implementation")
+
+    width = 128
+    eye = torch.eye(width, dtype=torch.float16, device=device)
+    x = eye[:2].contiguous()
+    out = torch.full_like(x, float("nan"))
+    w13 = torch.cat((eye, eye)).unsqueeze(0)
+    w2 = eye.unsqueeze(0)
+    weights = torch.ones(2, 1, device=device)
+    ids = torch.zeros_like(weights, dtype=torch.int32)
+    routing = _make_routing(ids, 1, 4, device)
+    if dropped:
+        ids.fill_(-1)
+        routing[0].fill_(ids.numel())
+        routing[1].fill_(-1)
+        routing[2].zero_()
+    bias1 = x.new_ones((1, 2 * width))
+    bias2 = x.new_full((1, width), 2.0)
+    infini.ops.moe_fused_dense(
+        out,
+        x,
+        w13,
+        w2,
+        weights,
+        ids,
+        *routing,
+        4,
+        bias1,
+        bias2,
+        stream=get_stream(device),
+    )
+    z = x.float() + 1
+    expected = torch.zeros_like(z) if dropped else torch.nn.functional.silu(z) * z + 2
+    torch.testing.assert_close(out.float(), expected, rtol=2e-3, atol=2e-3)

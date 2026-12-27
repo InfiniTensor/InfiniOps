@@ -268,7 +268,7 @@ __device__ void PagedAttentionPrefillWarpKernel(
 }
 
 template <infini::ops::Device::Type kDev, typename TIndex, typename TData,
-          int kHeadSize, typename TLengths>
+          int kHeadSize, typename TLengths, int kHeadsPerBlock = 1>
 __global__ void PagedAttentionPrefillWarpGlobalKernel(
     TData* out, const TData* q, const TData* k_cache, const TData* v_cache,
     const TIndex* block_tables, TLengths total_kv_lens,
@@ -286,8 +286,12 @@ __global__ void PagedAttentionPrefillWarpGlobalKernel(
                 "kHeadSize must be divisible by 32.");
   constexpr int kDimsPerThread = kHeadSize / kWarpSize;
 
-  const int lane = threadIdx.x;
-  const size_t head_idx = static_cast<size_t>(blockIdx.x);
+  constexpr bool kShuffle = kHeadsPerBlock > 1;
+  const int lane = kShuffle ? threadIdx.x % kWarpSize : threadIdx.x;
+  const size_t head_idx =
+      kShuffle ? static_cast<size_t>(blockIdx.x) * kHeadsPerBlock +
+                     threadIdx.x / kWarpSize
+               : static_cast<size_t>(blockIdx.x);
   const size_t global_token_idx = static_cast<size_t>(blockIdx.y) +
                                   static_cast<size_t>(blockIdx.z) * gridDim.y;
 
@@ -424,11 +428,20 @@ __global__ void PagedAttentionPrefillWarpGlobalKernel(
           qk += qreg[i] * static_cast<float>(k_ptr[dim]);
         }
       }
-      qk = op::paged_attention::cuda::WarpReduceSum(qk);
+      if constexpr (kShuffle) {
+        // Each logical warp owns one head. Keep the shared-memory tree's
+        // addition order and broadcast its root before the online update.
+#pragma unroll
+        for (int i = 16; i; i >>= 1)
+          qk += __shfl_down_sync(0xffffffff, qk, i, 32);
+        qk = __shfl_sync(0xffffffff, qk, 0, 32);
+      } else {
+        qk = op::paged_attention::cuda::WarpReduceSum(qk);
+      }
 
       float alpha = 1.0f;
       float beta = 0.0f;
-      if (lane == 0) {
+      if (kShuffle || lane == 0) {
         float score = qk * scale_log2;
         if (alibi_slope != 0.0f) {
           const int causal_limit = allowed_k_len - 1;
@@ -441,8 +454,10 @@ __global__ void PagedAttentionPrefillWarpGlobalKernel(
         l = l * alpha + beta;
         m = m_new;
       }
-      alpha = op::paged_attention::cuda::WarpBroadcast(alpha, 0);
-      beta = op::paged_attention::cuda::WarpBroadcast(beta, 0);
+      if constexpr (!kShuffle) {
+        alpha = op::paged_attention::cuda::WarpBroadcast(alpha, 0);
+        beta = op::paged_attention::cuda::WarpBroadcast(beta, 0);
+      }
 
 #if defined(__CUDA_ARCH__)
       if constexpr (std::is_same_v<TData, half>) {
@@ -478,11 +493,12 @@ __global__ void PagedAttentionPrefillWarpGlobalKernel(
   }
 
   float inv_l = 0.0f;
-  if (lane == 0) {
+  if (kShuffle || lane == 0) {
     inv_l = 1.0f / (l + 1e-6f);
   }
 #ifdef INFINI_OPS_PAGED_ATTENTION_ILUVATAR
-  inv_l = op::paged_attention::cuda::WarpBroadcast(inv_l, 0);
+  if constexpr (!kShuffle)
+    inv_l = op::paged_attention::cuda::WarpBroadcast(inv_l, 0);
 #else
   inv_l = __shfl_sync(0xffffffff, inv_l, 0);
 #endif
