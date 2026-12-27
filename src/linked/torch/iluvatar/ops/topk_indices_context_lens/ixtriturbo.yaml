@@ -1,0 +1,3 @@
+library: ixtriturbo
+required_symbols:
+  - pyinfer::perf::topk_indices_context_lens(at::Tensor&, at::Tensor const&)

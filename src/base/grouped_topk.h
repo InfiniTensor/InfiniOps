@@ -125,8 +125,9 @@ class GroupedTopk : public Operator<GroupedTopk> {
            topk_ <= topk_group_ * static_cast<int64_t>(num_experts_ /
                                                        num_expert_group_) &&
            "`GroupedTopk` requires `topk` in the selected-group capacity");
-    assert((scoring_func_ == 0 || scoring_func_ == 1) &&
-           "`GroupedTopk` requires `scoring_func` 0 (none) or 1 (sigmoid)");
+    assert((scoring_func_ >= 0 && scoring_func_ <= 2) &&
+           "`GroupedTopk` requires `scoring_func` 0 (none), 1 (sigmoid), or 2 "
+           "(sqrtsoftplus)");
 
     const Tensor::Shape output_shape{num_tokens_,
                                      static_cast<Tensor::Size>(topk_)};

@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::perf::concat_and_cache_mla(at::Tensor&, at::Tensor&, at::Tensor&, at::Tensor&, std::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, at::Tensor&)

@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::perf::silu_and_mul_quant(at::Tensor&, std::optional<at::Tensor>, at::Tensor const&, long)

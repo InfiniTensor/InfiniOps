@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::perf::dynamic_scaled_int8_quant(at::Tensor&, at::Tensor&, at::Tensor const&)

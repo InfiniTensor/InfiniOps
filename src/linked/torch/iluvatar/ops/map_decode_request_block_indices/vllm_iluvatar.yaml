@@ -1,0 +1,3 @@
+library: vllm_iluvatar
+required_symbols:
+  - pyinfer::perf::map_decode_request_block_indices_to_global_blocks(at::Tensor const&, at::Tensor const&, at::Tensor const&, long, std::optional<at::Tensor>)
