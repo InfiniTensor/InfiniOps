@@ -54,10 +54,23 @@ void exercise(size_t heads, Context ctx, mcStream_t other) {
   auto flat = [&](float *p) { return Tensor(p, {rows, width}, fp, ctx.device); };
   auto full = [&](float *p) { return Tensor(p, {1, heads, width, width}, fp, ctx.device); };
   const Policy id{std::string("metax.maca.safe_softmax.staged:") + Safe::hash};
+  const Policy original{std::string("metax.maca.safe_softmax:") + Safe::hash};
+#ifdef METAX_TEST_STAGED_DEFAULT
+  const Policy expected{std::string("metax.maca.safe_softmax.prefer_staged:") + Safe::hash};
+  require(reg.is_composed<Safe>(expected.provider_id, ctx.device.type()) &&
+              !reg.is_composed<Safe>(id.provider_id, ctx.device.type()) &&
+              !reg.replaceable<Safe>(ctx), "lost child qualification or standalone variant");
+  auto explicit_plan = reg.prepare<Safe>(ctx, {flat(x), flat(b)}, {-1}, id);
+  require(explicit_plan.provider_id() == id.provider_id, "explicit staged ID changed");
+  auto base = reg.prepare<Safe>(ctx, {flat(x), flat(a)}, {-1}, original);
+  auto test = reg.prepare<Safe>(ctx, {flat(x), flat(b)}, {-1});
+#else
+  const auto &expected = id;
   auto base = reg.prepare<Safe>(ctx, {flat(x), flat(a)}, {-1});
   auto test = reg.prepare<Safe>(ctx, {flat(x), flat(b)}, {-1}, id);
-  require(base.provider_id() == std::string("metax.maca.safe_softmax:") + Safe::hash, "default changed");
-  require(test.provider_id() == id.provider_id && !test.workspace_size_in_bytes(), "wrong variant");
+#endif
+  require(base.provider_id() == original.provider_id, "wrong reference provider");
+  require(test.provider_id() == expected.provider_id && !test.workspace_size_in_bytes(), "wrong variant");
   auto vjp = reg.prepare<Back>(ctx, {full(g), full(a), full(da)}, {3});
   require(!vjp.workspace_size_in_bytes(), "unexpected VJP workspace");
   require(!reg.can_prepare<Safe>(ctx, {flat(x), flat(b)}, {0}, id), "non-last axis");
