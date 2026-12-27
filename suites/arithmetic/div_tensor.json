@@ -11,6 +11,14 @@
   ],
   "shared_cases": [
     {
+      "name": "two_sided_broadcast_with_implicit_leading_axis",
+      "input": {"shape": [2, 1, 3], "values": [2, -4, 6, -8, 0, 12]},
+      "other": {"shape": [2, 1], "values": [2, -4]},
+      "out": {"shape": [2, 2, 3], "values": {"count": 12, "fill": -9, "updates": []},
+              "expected": [1, -2, 3, -0.5, 1, -1.5, -4, 0, 6, 2, 0, -3]},
+      "attributes": {}
+    },
+    {
       "name": "equal_shapes_negative_divisors_and_zero",
       "input": {"shape": [1, 3], "dtype": "float32", "values": [-3, 1, 0]},
       "other": {"shape": [1, 3], "dtype": "float32", "values": [2, -4, -1]},

@@ -121,15 +121,28 @@ def check_dtype_correction(path, old, new, change):
     """Only remove pinned, unreachable storage types from the existing declaration."""
     removed = change["removed_dtypes"]
     if (not isinstance(removed, list) or not removed or
-            not all(isinstance(dtype, str) and dtype in old["dtypes"] for dtype in removed) or
+            not all(isinstance(dtype, str) and dtype in contracts.RULE_DTYPES for dtype in removed) or
             len(set(removed)) != len(removed)):
         raise ValueError(f"invalid dtype removals: {path}")
-    retained = [dtype for dtype in old["dtypes"] if dtype not in removed]
-    expected = dict(old, dtypes=retained)
+    # Dtype-only migrations preserve the contract key. A later baseline can
+    # already contain the pinned target, which must now match exactly.
+    digest = surface_digest(old)
+    if digest == change.get("after"):
+        before = change.get("before")
+        if (not isinstance(before, list) or len(before) != 1 or
+                not isinstance(before[0], str) or not re.fullmatch("[0-9a-f]{64}", before[0]) or
+                digest in before or not set(removed).isdisjoint(old["dtypes"])):
+            raise ValueError(f"invalid dtype-only correction: {path}")
+        expected = old
+    else:
+        before = [digest]
+        if not set(removed).issubset(old["dtypes"]):
+            raise ValueError(f"invalid dtype removals: {path}")
+        expected = dict(old, dtypes=[dtype for dtype in old["dtypes"] if dtype not in removed])
     record = {"path": path.as_posix(), "target": path.as_posix(),
-              "before": [surface_digest(old)], "after": surface_digest(expected),
+              "before": before, "after": surface_digest(expected),
               "removed_dtypes": removed}
-    if not retained or change != record or contracts.serialized(new) != contracts.serialized(expected):
+    if not expected["dtypes"] or change != record or contracts.serialized(new) != contracts.serialized(expected):
         raise ValueError(f"invalid dtype-only correction: {path}")
 
 

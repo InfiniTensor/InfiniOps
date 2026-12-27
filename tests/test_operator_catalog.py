@@ -272,6 +272,24 @@ class StableReleaseTests(unittest.TestCase):
             with self.subTest(edit=edit), self.assertRaisesRegex(ValueError, "dtype"):
                 catalog.check_dtype_correction(path, old, new, dict(change, **edit))
 
+    def test_corrected_baseline_requires_the_pinned_target(self):
+        path = Path("contracts/demo/example.json")
+        source = {"dtypes": ["float32", "int32"], "semantics": "Packed words."}
+        target = dict(source, dtypes=["int32"])
+        change = {"path": path.as_posix(), "target": path.as_posix(),
+                  "removed_dtypes": ["float32"], "before": [catalog.surface_digest(source)],
+                  "after": catalog.surface_digest(target)}
+        catalog.check_dtype_correction(path, target, target, change)
+        other = dict(target, semantics="Other.")
+        for archived, current in ((target, source), (target, other), (other, other)):
+            with self.subTest(archived=archived, current=current), self.assertRaisesRegex(ValueError, "dtype"):
+                catalog.check_dtype_correction(path, archived, current, change)
+        for edit in ({"before": []}, {"before": [change["after"]]}, {"after": "0" * 64},
+                     {"path": "other.json"}, {"target": "other.json"},
+                     {"removed_dtypes": ["unknown"]}, {"removed_dtypes": ["int32"]}):
+            with self.subTest(edit=edit), self.assertRaisesRegex(ValueError, "dtype"):
+                catalog.check_dtype_correction(path, target, target, dict(change, **edit))
+
     def test_dtype_correction_preserves_release_checks(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -296,11 +314,26 @@ class StableReleaseTests(unittest.TestCase):
                           "after": catalog.surface_digest(catalog.contracts.read_contract(path))}
             digest = catalog.surface_digest({location: old})
 
-            def compare(change):
-                return catalog.compare_release("0" * 40, stable_digest=digest, migrations={key: change})
+            def compare(change, baseline=digest):
+                return catalog.compare_release("0" * 40, stable_digest=baseline, migrations={key: change})
+
+            corrected = io.BytesIO()
+            with tarfile.open(fileobj=corrected, mode="w") as archive:
+                for file in (path, suite):
+                    archive.add(file, arcname=file.relative_to(root))
+            corrected_digest = catalog.surface_digest({location: catalog.contracts.read_contract(path)})
 
             with patch.object(catalog, "ROOT", root), \
                     patch.object(catalog.subprocess, "check_output", return_value=buf.getvalue()):
+                self.assertEqual(compare(correction), 2)
+                with patch.object(catalog.subprocess, "check_output", return_value=corrected.getvalue()):
+                    self.assertEqual(compare(correction, corrected_digest), 2)
+                    with self.assertRaisesRegex(ValueError, "stable declaration expansion"):
+                        compare(correction, digest)
+                    suite.write_text(json.dumps(dict(cases, cases=[])))
+                    with self.assertRaisesRegex(ValueError, "released case"):
+                        compare(correction, corrected_digest)
+                    suite.write_text(json.dumps(cases))
                 self.assertEqual(compare(correction), 2)
                 with self.assertRaisesRegex(ValueError, "invalid source migration"):
                     compare({k: v for k, v in correction.items() if k != "removed_dtypes"})

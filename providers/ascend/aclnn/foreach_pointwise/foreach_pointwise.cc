@@ -257,12 +257,12 @@ template<class Contract> void add(sdk::Registry &registry, const char *id) {
       if constexpr (std::is_same_v<Contract, contracts::ForeachAdd>)
         if (attrs.alpha != 1.0 && attrs.alpha != -1.0)
           return Support::No("Ascend foreach add requires alpha +1 or -1");
-#endif
 #ifdef INFINIOPS_ASCEND_FOREACH_OPTIMIZER
       if constexpr (std::is_same_v<Contract, contracts::ForeachAddcmulScalar>) {
         if (static_cast<float>(attrs.alpha) == 1.0f)
-          return Support::No("CANN ForeachAddcmulScalarV2 does not preserve unit-coefficient FMA");
+          return Support::No("Unit-coefficient foreach addcmul requires the AscendC arithmetic kernel");
       }
+#endif
 #endif
       return Binding::current(ctx).owner
           ? Support::Yes() : Support::No("Ascend foreach requires qualified device, context and stream");
@@ -273,6 +273,13 @@ template<class Contract> void add(sdk::Registry &registry, const char *id) {
       if constexpr (std::is_same_v<Contract, contracts::ForeachAdd>)
         if (attrs.alpha != 1.0 && attrs.alpha != -1.0)
           return std::make_unique<ascend::cann91::ForeachPlan<Contract, 2>>(ctx);
+#ifdef INFINIOPS_ASCEND_FOREACH_OPTIMIZER
+      // ACLNN rounds the product separately. The unit-coefficient contract
+      // requires a single rounding of other * third + self.
+      if constexpr (std::is_same_v<Contract, contracts::ForeachAddcmulScalar>)
+        if (static_cast<float>(attrs.alpha) == 1.0f)
+          return std::make_unique<ascend::cann91::ForeachPlan<Contract, 3, true>>(ctx);
+#endif
 #endif
       return std::make_unique<Plan<Contract>>(ctx, args, attrs);
     }, device});

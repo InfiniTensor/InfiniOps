@@ -12,10 +12,11 @@
 namespace infini::ops::ascend::cann91 {
 using ForeachLaunch = decltype(&aclrtlaunch_infini_foreach_quotient);
 
-template <class Contract, int inputs>
+template <class Contract, int inputs, bool fused_product = false>
 class ForeachPlan final : public sdk::Implementation<Contract> {
  public:
   static_assert(inputs >= 1 && inputs <= 3);
+  static_assert(!fused_product || inputs == 3);
   explicit ForeachPlan(const Context &context)
       : binding_(Binding::require(context)), worker_(std::this_thread::get_id()),
         launch_(ascend::cann91::resolve<ForeachLaunch>("libinfiniops_ascend_foreach_quotient.so",
@@ -44,7 +45,8 @@ class ForeachPlan final : public sdk::Implementation<Contract> {
         rhs = const_cast<void *>(args.third[i].data());
       const auto blocks = static_cast<std::uint32_t>(std::min<std::size_t>((n + 1023) / 1024, 32));
       const auto status = launch_(blocks, binding_.stream, output, lhs, rhs,
-                                  static_cast<float>(attrs.alpha), static_cast<std::int64_t>(n), inputs);
+                                  static_cast<float>(attrs.alpha), static_cast<std::int64_t>(n), inputs,
+                                  static_cast<std::int32_t>(fused_product));
       if (status != ACL_SUCCESS) {
         failed_ = true;
         throw std::runtime_error("Ascend foreach arithmetic launch failed: " + std::to_string(status));
