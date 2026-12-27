@@ -6,6 +6,6 @@
   "attributes": [],
   "rule": {"file": "ordered_rms_v1", "function": "ordered_rms_norm_backward"},
   "dtypes": ["bfloat16", "float32"],
-  "semantics": "Use saved x (rounded sum for residual), r and g=float(dy). In FP32 compute p=g*(1+float(w)), dr=sum(p*x), q=((dr*(-0.5))*((r*r)*r))/C. Round p*r+q*(x*2) to BF16 before adding optional dsum. Write dx and optional dskip, and optional dw=bf16(sum(g*(x*r))) over rows. Preserve each rounding and the selected Sum order.",
-  "limits": "Dense BF16 [T,2560], 1<=T<=1024, BF16 channel weight and FP32 row statistics. dsum requires dskip. Disjoint outputs."
+  "semantics": "Use saved x (rounded sum for residual), r and g=float(dy). In FP32 compute p=g*(1+float(w)), dr=sum(p*x), q=((dr*(-0.5))*((r*r)*r))/C. Round p*r+q*(x*2) to BF16. If dsum is present, add it to this rounded value and round to BF16 again. Write the result to dx and optional dskip, and optional dw=bf16(sum(g*(x*r))) over rows. Preserve each rounding and the selected Sum order.",
+  "limits": "BF16 [T,C] with positive T and C, BF16 weight [C] and FP32 inverse RMS [T]. dsum requires dskip. Disjoint outputs."
 }

@@ -30,6 +30,11 @@ The metadata executable needs the SDK libraries but does not submit work.
 
 ## Binding
 
+The public contracts accept positive [T,C] shapes. The MLU590-M9D
+provider accepts only contiguous tensors, C = 2560 and 1 <= T <= 1024.
+Rebuild the SDK, provider and consumers together in a fresh prefix when
+upgrading from a prototype with different contract fingerprints.
+
 Use a native owned stream. Flatten dense [1,T,2560] to [T,2560].
 Only pass skip with a separate sum output. Save x or the rounded sum,
 the original BF16 w and the FP32 r. In backward, pass that saved matrix
@@ -38,6 +43,11 @@ is unused. A loss using only sum has no norm backward and no weight
 gradient. Optional dw controls whether column products are materialized.
 There is no graph capture support. Check both contracts before choosing
 the pair and recheck the actual gradients before submission.
+The backward contract requires dy and dx, and dsum requires dskip.
+If the requested combination cannot be bound, keep the expanded expression
+with its original order. Never retry after a partial submission. Keep the
+plan, tensors and workspace alive until all submitted work has completed,
+including on error.
 
 The provider pins the existing CNNL Sum package on the same logical
 axes as the expanded chain, and the CNNL Sqrt and DivTensor providers.

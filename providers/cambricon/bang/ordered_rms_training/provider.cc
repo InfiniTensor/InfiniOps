@@ -8,6 +8,7 @@
 #include <infini/rt/extensions.h>
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <optional>
 
 namespace {
@@ -83,7 +84,19 @@ class Ordered final : public sdk::Implementation<C> {
   }
 
 public:
-  static Support accepts(const Context &c, const Args &, const Attrs &) {
+  static Support accepts(const Context &c, const Args &a, const Attrs &) {
+    // The vector kernel pads to 64 rows. Bound every matrix offset and
+    // scratch extent before constructing the child plans or narrowing to int.
+    constexpr int max_rows = 1024;
+    static_assert(max_rows % 64 == 0 && max_rows <= std::numeric_limits<int>::max() / width);
+    if (a.x.size(1) != width || a.x.size(0) > max_rows)
+      return Support::No("ordered MLU RMSNorm requires width 2560 and at most 1024 rows");
+    bool dense = true;
+    C::visit_tensors(a, [&](const char *, const Tensor &t, const char *) {
+      dense = dense && t.IsContiguous();
+    });
+    if (!dense)
+      return Support::No("ordered MLU RMSNorm requires contiguous operands");
     int isa = 0, current = -1;
     cnrtDeviceProp_t prop{};
     if (!owner(c) || cnrtGetDevice(&current) != cnrtSuccess || current < 0 ||
