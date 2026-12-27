@@ -56,7 +56,7 @@ Support qualify(const Context &ctx,const typename C::Args &a,const typename C::A
 
 void *writable(const Tensor &t) {return const_cast<void *>(t.data());}
 
-template<class C, bool pairwise = false>
+template<class C, gd::Projection mode = gd::Projection::Direct>
 class Plan final : public sdk::Implementation<C> {
     int B_,T_,H_,K_,V_,W_,blocks_;
     float scale_;
@@ -88,7 +88,7 @@ public:
         cnrtRet_t rc;
         if constexpr(std::is_same_v<C,Forward>) {
             rc=gdr_forward_launch(a.q.data(),a.k.data(),a.v.data(),g,beta,writable(a.out),
-                                  B_,T_,H_,K_,V_,scale_,blocks_,queue,pairwise);
+                                  B_,T_,H_,K_,V_,scale_,blocks_,queue,mode);
         } else {
             constexpr auto alignment=gd::value_tile*sizeof(float);
             provider_detail::check_gated_delta_workspace(ctx,a,workspace_bytes_,alignment);
@@ -96,11 +96,45 @@ public:
             rc=gdr_backward_launch(a.q.data(),a.k.data(),a.v.data(),g,beta,a.grad_out.data(),
                                    writable(a.dq),writable(a.dk),writable(a.dv),
                                    static_cast<float *>(writable(a.dg)),static_cast<float *>(writable(a.dbeta)),
-                                   base,base+checkpoint_elements_,B_,T_,H_,K_,V_,W_,scale_,blocks_,queue,pairwise);
+                                   base,base+checkpoint_elements_,B_,T_,H_,K_,V_,W_,scale_,blocks_,queue,mode);
         }
         if(rc!=cnrtSuccess) throw std::runtime_error("BANG gated delta launch failed: "+std::to_string(rc));
     }
 };
+
+template<class C, gd::Projection mode>
+void add_staged(sdk::Registry &r, const char *name) {
+    static_assert(mode == gd::Projection::Pairwise || mode == gd::Projection::StagedAdjoint);
+    constexpr auto suffix = mode == gd::Projection::Pairwise ? ".pairwise_k128" : ".staged_adjoint_k128";
+    // Training callers must pin both IDs before submission. Backward
+    // rebuilds the state and has no way to infer the forward's arithmetic.
+    r.add_variant<C>({std::string("cambricon.bang.") + name + suffix, C::hash,
+        [](const Context &ctx, const typename C::Args &a, const typename C::Attrs &attrs) {
+            if (a.q.size(3) != gd::key_cap)
+                return Support::No(mode == gd::Projection::Pairwise
+                    ? "pairwise projection requires 128 keys"
+                    : "staged adjoint requires 128 keys");
+            auto support = qualify<C>(ctx, a, attrs);
+            if (!support) return support;
+            // PinnedKernel targets mtp_592. Recheck the live queue on rebind.
+            int isa = 0;
+            if (cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, int(ctx.device.index())) != cnrtSuccess ||
+                isa != 592)
+                return Support::No(mode == gd::Projection::Pairwise
+                    ? "pairwise projection requires MTP592"
+                    : "staged adjoint requires MTP592");
+            const auto owner = infini::rt::runtime::CurrentGraphContext(static_cast<cnrtQueue_t>(ctx.stream));
+            if (!owner.valid() || owner.scope != infini::rt::runtime::GraphContext::Scope::Native ||
+                !owner.context || owner.device != ctx.device)
+                return Support::No(mode == gd::Projection::Pairwise
+                    ? "pairwise projection requires a queue owned by the active context"
+                    : "staged adjoint requires a queue owned by the active context");
+            return Support::Yes();
+        },
+        [](const Context &ctx, const typename C::Args &a, const typename C::Attrs &) {
+            return std::make_unique<Plan<C, mode>>(ctx, a);
+        }, device});
+}
 
 template<class C>
 void add(sdk::Registry &r,const char *name) {
@@ -110,28 +144,8 @@ void add(sdk::Registry &r,const char *name) {
             return std::make_unique<Plan<C>>(ctx,a);
         },device});
     r.set_default<C>(device,id);
-    // Training callers must pin both IDs before submission. Backward
-    // rebuilds the state and has no way to infer the forward's arithmetic.
-    r.add_variant<C>({std::string("cambricon.bang.") + name + ".pairwise_k128", C::hash,
-        [](const Context &ctx, const typename C::Args &a, const typename C::Attrs &attrs) {
-            if (a.q.size(3) != gd::key_cap)
-                return Support::No("pairwise projection requires 128 keys");
-            auto support = qualify<C>(ctx, a, attrs);
-            if (!support) return support;
-            // PinnedKernel targets mtp_592. Recheck the live queue on rebind.
-            int isa = 0;
-            if (cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, int(ctx.device.index())) != cnrtSuccess ||
-                isa != 592)
-                return Support::No("pairwise projection requires MTP592");
-            const auto owner = infini::rt::runtime::CurrentGraphContext(static_cast<cnrtQueue_t>(ctx.stream));
-            if (!owner.valid() || owner.scope != infini::rt::runtime::GraphContext::Scope::Native ||
-                !owner.context || owner.device != ctx.device)
-                return Support::No("pairwise projection requires a queue owned by the active context");
-            return Support::Yes();
-        },
-        [](const Context &ctx, const typename C::Args &a, const typename C::Attrs &) {
-            return std::make_unique<Plan<C, true>>(ctx, a);
-        }, device});
+    add_staged<C, gd::Projection::Pairwise>(r, name);
+    add_staged<C, gd::Projection::StagedAdjoint>(r, name);
 }
 struct cambricon_bang_gated_delta_rule final {
   static void publish(sdk::Registry &r);
