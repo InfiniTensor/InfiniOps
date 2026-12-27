@@ -93,7 +93,11 @@ void exercise(const Context &prepare, const Context &run, std::size_t rows) {
   const auto x = view(input), y = view(reference), z = view(result);
   const auto &registry = sdk::global_registry();
   auto plan = registry.prepare<Safe>(prepare, {x, y}, {-1});
+#ifdef METAX_TEST_STAGED_DEFAULT
+  require(plan.provider_id() == std::string("metax.maca.safe_softmax.prefer_staged:") + Safe::hash, "wrong default");
+#else
   require(plan.provider_id() == std::string("metax.maca.safe_softmax:") + Safe::hash, "wrong provider");
+#endif
   require(!plan.workspace_size_in_bytes(), "unexpected workspace");
   require(bool(registry.can_prepare<Safe>(prepare, {x, z}, {1})), "last axis rejected");
   if (rows == 32768) boundaries(prepare, plan, {x, z});

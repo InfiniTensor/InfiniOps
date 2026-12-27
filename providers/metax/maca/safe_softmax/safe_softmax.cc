@@ -7,6 +7,7 @@
 #endif
 
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
@@ -74,33 +75,78 @@ public:
   }
 };
 
+#ifdef INFINIOPS_METAX_DEFAULT_STAGED_SAFE_SOFTMAX
+// The staged reduction follows the pinned dense Softmax tree. Other child
+// implementations and devices keep the original two submissions.
+bool prefer_staged(const Context &ctx, const sdk::Plan<Softmax> &child) {
+  mcDeviceProp_t prop{};
+  int version = 0;
+  return child.provider_id() == std::string("pilot.metax.softmax.0:") + Softmax::hash &&
+         !child.workspace_size_in_bytes() &&
+         mcRuntimeGetVersion(&version) == mcSuccess && version == 3050 &&
+         mcGetDeviceProperties(&prop, ctx.device.index()) == mcSuccess &&
+         std::strcmp(prop.name, "MetaX C500") == 0;
+}
+
+class PreferredPlan final : public sdk::Implementation<Contract> {
+  sdk::Plan<Softmax> child_;
+  metax::safe_rows::StagedPlan staged_;
+
+public:
+  explicit PreferredPlan(sdk::Plan<Softmax> child) : child_(std::move(child)) {}
+
+  Support binding_support(const Context &ctx) const override {
+    return staged_.binding_support(ctx);
+  }
+
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &attrs) override {
+    // Check the live binding without submitting the child or retaining its Registry.
+    child_.validate_execution(ctx, {args.input, args.out});
+    staged_.execute(ctx, args, attrs);
+  }
+};
+#endif
+
 struct metax_maca_safe_softmax final {
   static void publish(sdk::Registry &registry);
 };
 
 void metax_maca_safe_softmax::publish(sdk::Registry &registry) {
   const auto id = std::string("metax.maca.safe_softmax:") + Contract::hash;
+  const auto check_child = [](const sdk::Registry &local, const Context &ctx,
+                              const Contract::Args &args, const Contract::Attrs &attrs) {
+    if (!local.has_default(Softmax::key, Backend::device))
+      return Support::No("MetaX SafeSoftmax requires a default Softmax provider");
+    return local.can_prepare<Softmax>(ctx, {args.input, args.out}, {attrs.dim});
+  };
   registry.add_composed<Contract>(
-      id, Backend::device, supports,
-      [](const sdk::Registry &local, const Context &ctx, const Contract::Args &args,
-         const Contract::Attrs &attrs) {
-        if (!local.has_default(Softmax::key, Backend::device))
-          return Support::No("MetaX SafeSoftmax requires a default Softmax provider");
-        return local.can_prepare<Softmax>(ctx, {args.input, args.out}, {attrs.dim});
-      },
+      id, Backend::device, supports, check_child,
       [](const sdk::Registry &local, const Context &ctx, const Contract::Args &args,
          const Contract::Attrs &attrs) {
         return std::make_unique<Plan>(local.prepare<Softmax>(ctx, {args.input, args.out}, {attrs.dim}));
       });
-  registry.set_default<Contract>(Backend::device, id);
 #ifdef INFINIOPS_METAX_STAGED_SAFE_SOFTMAX
   static_assert(width == metax::safe_rows::columns);
-  // Explicit evaluation only. The composed path remains the sole default.
   registry.add_variant<Contract>({
       std::string("metax.maca.safe_softmax.staged:") + Contract::hash, Contract::hash, supports,
       [](const Context &, const Contract::Args &, const Contract::Attrs &) {
         return std::make_unique<metax::safe_rows::StagedPlan>();
       }, Backend::device});
+#endif
+#ifdef INFINIOPS_METAX_DEFAULT_STAGED_SAFE_SOFTMAX
+  // Neither explicit ID changes its admission or execution semantics.
+  const auto preferred = std::string("metax.maca.safe_softmax.prefer_staged:") + Contract::hash;
+  registry.add_composed<Contract>(
+      preferred, Backend::device, supports, check_child,
+      [](const sdk::Registry &local, const Context &ctx, const Contract::Args &args,
+         const Contract::Attrs &attrs) -> std::unique_ptr<sdk::Kernel<Contract>> {
+        auto child = local.prepare<Softmax>(ctx, {args.input, args.out}, {attrs.dim});
+        if (prefer_staged(ctx, child)) return std::make_unique<PreferredPlan>(std::move(child));
+        return std::make_unique<Plan>(std::move(child));
+      });
+  registry.set_default<Contract>(Backend::device, preferred);
+#else
+  registry.set_default<Contract>(Backend::device, id);
 #endif
 }
 } // namespace
