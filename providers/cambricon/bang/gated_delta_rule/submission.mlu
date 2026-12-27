@@ -1,6 +1,8 @@
 #include "submission.h"
 #include <bang.h>
 
+using infini::ops::cambricon_delta::Projection;
+
 namespace {
 using namespace infini::ops::cambricon_delta;
 constexpr int capacity = value_tile * key_cap;
@@ -47,9 +49,9 @@ __mlu_func__ void load_row(const bfloat16_t *q,const bfloat16_t *k,const bfloat1
     __bang_bfloat162float(vf,vb,value_tile);
 }
 
-template<bool pairwise>
+template<bool vectorized>
 __mlu_func__ void outer(float *dst, float *tmp, const float *x, const float *y, int key) {
-    if constexpr (pairwise) {
+    if constexpr (vectorized) {
         // Expand the value tile once so all 32 rows can share a single
         // vector multiplication. tmp is dead after the preceding dot.
         constexpr int bytes = value_tile * sizeof(float);
@@ -62,10 +64,10 @@ __mlu_func__ void outer(float *dst, float *tmp, const float *x, const float *y, 
     }
 }
 
-template<bool pairwise>
+template<bool vectorized>
 __mlu_func__ void sum_values(float *out, float *scratch, float *tmp, const float *matrix,
                             const float *weights, int key) {
-    if constexpr (pairwise) {
+    if constexpr (vectorized) {
         __bang_transpose(tmp, matrix, value_tile, key_cap);
         __bang_cycle_mul(tmp, tmp, weights, capacity, value_tile);
         __bang_transpose(scratch, tmp, key_cap, value_tile);
@@ -76,7 +78,7 @@ __mlu_func__ void sum_values(float *out, float *scratch, float *tmp, const float
     __bang_sumpool(out, scratch, key, value_tile, 1, value_tile, 1);
 }
 
-template<bool pairwise>
+template<bool pairwise, bool vectorized = pairwise>
 __mlu_func__ void step(float *state,float *tile_scratch,float *transposed,const float *k,const float *v,
                       float *p,float *delta,float decay,float beta,int K) {
     const int count=value_tile*K;
@@ -84,14 +86,15 @@ __mlu_func__ void step(float *state,float *tile_scratch,float *transposed,const 
     dot<pairwise>(p,tile_scratch,transposed,state,k,K);
     __bang_sub(delta,v,p,value_tile);
     __bang_mul_scalar(delta,delta,beta,value_tile);
-    outer<pairwise>(tile_scratch,transposed,k,delta,K);
+    outer<vectorized>(tile_scratch,transposed,k,delta,K);
     __bang_add(state,state,tile_scratch,count);
 }
 
 // Stage consecutive tokens for one (batch, head, value tile). Keep the
-// FP32 state across windows. K64 uses key-major state. The explicit
-// K128 variant shares value-major projection order with backward replay.
-template<int width, int K>
+// FP32 state across windows. K64 uses key-major state. K128 reuses
+// the selected projection order in backward replay. StagedAdjoint keeps
+// the direct expf and sumpool order for both primal projections.
+template<int width, int K, bool tree = true>
 __mlu_global__ void gdr_forward_staged(const bfloat16_t *q, const bfloat16_t *k,
                                       const bfloat16_t *v, const float *g, const float *beta,
                                      bfloat16_t *out, int B, int T, int H, int values, float scale) {
@@ -131,9 +134,9 @@ __mlu_global__ void gdr_forward_staged(const bfloat16_t *q, const bfloat16_t *k,
                 const float *key = kf + i*K;
                 if constexpr (K == key_cap) {
                     static_assert(width == value_tile);
-                    step<true>(state, scratch, transposed, key, vf + i*width, proj, delta,
-                               decay_factor<true>(gates[i]), weights[i], K);
-                    dot<true>(yf + i*width, scratch, transposed, state, qf + i*K, K);
+                    step<tree, true>(state, scratch, transposed, key, vf + i*width, proj, delta,
+                                     decay_factor<tree>(gates[i]), weights[i], K);
+                    dot<tree>(yf + i*width, scratch, transposed, state, qf + i*K, K);
                 } else {
                     __bang_mul_scalar(state, state, expf(gates[i]), count);
                     // Expand K once for both the pre-update projection and
@@ -189,7 +192,7 @@ __mlu_global__ void gdr_forward(const bfloat16_t *q, const bfloat16_t *k,
 extern "C" cnrtRet_t gdr_forward_launch(const void *q,const void *k,const void *v,
                                         const float *g,const float *beta,void *out,
                                         int B,int T,int H,int K,int V,float scale,
-                                        int blocks,cnrtQueue_t queue,bool pairwise) {
+                                        int blocks,cnrtQueue_t queue,Projection mode) {
     const cnrtDim3_t dim={static_cast<unsigned>(blocks),1,1};
     const bool multiple_waves = B * H * (V / value_tile) > blocks;
     if (K == 64 && V == 128 && (T > 1 || multiple_waves)) {
@@ -208,7 +211,12 @@ extern "C" cnrtRet_t gdr_forward_launch(const void *q,const void *k,const void *
         }
         return cnrtGetLastError();
     }
-    if (pairwise) {
+    if (mode == Projection::StagedAdjoint) {
+        gdr_forward_staged<value_tile, key_cap, false><<<dim,cnrtFuncTypeBlock,queue>>>(
+            static_cast<const bfloat16_t *>(q),static_cast<const bfloat16_t *>(k),
+            static_cast<const bfloat16_t *>(v),g,beta,static_cast<bfloat16_t *>(out),
+            B,T,H,V,scale);
+    } else if (mode == Projection::Pairwise) {
         gdr_forward_staged<value_tile, key_cap><<<dim,cnrtFuncTypeBlock,queue>>>(
             static_cast<const bfloat16_t *>(q),static_cast<const bfloat16_t *>(k),
             static_cast<const bfloat16_t *>(v),g,beta,static_cast<bfloat16_t *>(out),
@@ -224,11 +232,16 @@ extern "C" cnrtRet_t gdr_forward_launch(const void *q,const void *k,const void *
 namespace {
 using namespace infini::ops::cambricon_delta;
 
-template<bool pairwise>
+template<Projection mode>
 __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const bfloat16_t *v,
                                 const float *g,const float *beta,const bfloat16_t *grad,
                                 bfloat16_t *dv,float *checkpoints,float *parts,
                                 int B,int T,int H,int K,int V,int W,float scale) {
+    // Replay the selected primal arithmetic. Only the adjoint projection
+    // uses a tree in both staged variants, so an exact unit key cancels.
+    constexpr bool pairwise = mode == Projection::Pairwise;
+    constexpr bool vectorized = mode != Projection::Direct;
+    constexpr bool adjoint_tree = mode == Projection::StagedAdjoint || pairwise;
     __nram__ float state[capacity],adj[capacity],r[capacity],tile_scratch[capacity],transposed[capacity];
     __nram__ float replay[window_cap*capacity];
     __nram__ float qf[key_cap],kf[key_cap],partial_q[key_cap],partial_k[key_cap],key_tmp[key_cap];
@@ -245,7 +258,7 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
             if(t>0 && t%W==0) __memcpy(owned+static_cast<long long>(t/W-1)*count,state,count*sizeof(float),NRAM2GDRAM);
             const int row=(batch*T+t)*H+head;
             load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
-            step<pairwise>(state,tile_scratch,transposed,kf,vf,p,e,decay_factor<pairwise>(g[row]),beta[row],K);
+            step<pairwise, vectorized>(state,tile_scratch,transposed,kf,vf,p,e,decay_factor<pairwise>(g[row]),beta[row],K);
         }
         __bang_write_value(adj,count,0.0f);
         for(int begin=((T-1)/W)*W;begin>=0;begin-=W) {
@@ -257,7 +270,7 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
                 const int row=(batch*T+t)*H+head;
                 __memcpy(replay+(t-begin)*count,state,count*sizeof(float),NRAM2NRAM);
                 load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
-                step<pairwise>(state,tile_scratch,transposed,kf,vf,p,e,decay_factor<pairwise>(g[row]),beta[row],K);
+                step<pairwise, vectorized>(state,tile_scratch,transposed,kf,vf,p,e,decay_factor<pairwise>(g[row]),beta[row],K);
             }
             for(int t=end-1;t>=begin;--t) {
                 const int row=(batch*T+t)*H+head;
@@ -266,24 +279,24 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
                 __memcpy(gb,grad+row*V+col,value_tile*sizeof(bfloat16_t),GDRAM2NRAM);
                 __bang_bfloat162float(dy,gb,value_tile);
                 __bang_mul_scalar(dy,dy,scale,value_tile);
-                sum_values<pairwise>(partial_q,tile_scratch,transposed,state,dy,K);
-                outer<pairwise>(tile_scratch,transposed,qf,dy,K);
+                sum_values<vectorized>(partial_q,tile_scratch,transposed,state,dy,K);
+                outer<vectorized>(tile_scratch,transposed,qf,dy,K);
                 __bang_add(adj,adj,tile_scratch,count);
                 // R is the decayed pre-token state. Recompute the same FP32 residual.
                 __bang_mul_scalar(r,replay+(t-begin)*count,decay,count);
                 dot<pairwise>(p,tile_scratch,transposed,r,kf,K);
                 __bang_sub(e,vf,p,value_tile);
-                dot<pairwise>(at_k,tile_scratch,transposed,adj,kf,K);
+                dot<adjoint_tree>(at_k,tile_scratch,transposed,adj,kf,K);
                 __bang_mul_scalar(grad_v,at_k,b,value_tile);
                 __bang_float2bfloat16_rn(gb,grad_v,value_tile);
                 __memcpy(dv+row*V+col,gb,value_tile*sizeof(bfloat16_t),NRAM2GDRAM);
                 float grad_beta=0.0f;
                 for(int j=0;j<value_tile;++j) grad_beta+=e[j]*at_k[j];
                 __bang_mul_scalar(e,e,b,value_tile);
-                sum_values<pairwise>(partial_k,tile_scratch,transposed,adj,e,K);
-                sum_values<pairwise>(key_tmp,tile_scratch,transposed,r,grad_v,K);
+                sum_values<vectorized>(partial_k,tile_scratch,transposed,adj,e,K);
+                sum_values<vectorized>(key_tmp,tile_scratch,transposed,r,grad_v,K);
                 __bang_sub(partial_k,partial_k,key_tmp,K);
-                outer<pairwise>(tile_scratch,transposed,kf,grad_v,K);
+                outer<vectorized>(tile_scratch,transposed,kf,grad_v,K);
                 __bang_sub(adj,adj,tile_scratch,count);
                 __bang_mul(tile_scratch,adj,r,count);
                 __bang_sumpool(key_tmp,tile_scratch,K,value_tile,1,value_tile,1);
@@ -327,14 +340,18 @@ __mlu_global__ void gdr_reduce(const float *parts,bfloat16_t *dq,bfloat16_t *dk,
 extern "C" cnrtRet_t gdr_backward_launch(const void *q,const void *k,const void *v,const float *g,
     const float *beta,const void *grad,void *dq,void *dk,void *dv,float *dg,float *dbeta,
     float *checkpoints,float *parts,int B,int T,int H,int K,int V,int W,float scale,
-    int blocks,cnrtQueue_t queue,bool pairwise) {
+    int blocks,cnrtQueue_t queue,Projection mode) {
     const cnrtDim3_t dim={static_cast<unsigned>(blocks),1,1};
-    if (pairwise) {
-        gdr_backward<true><<<dim,cnrtFuncTypeBlock,queue>>>(
+    if (mode == Projection::StagedAdjoint) {
+        gdr_backward<Projection::StagedAdjoint><<<dim,cnrtFuncTypeBlock,queue>>>(
+            static_cast<const bfloat16_t*>(q),static_cast<const bfloat16_t*>(k),static_cast<const bfloat16_t*>(v),g,beta,
+            static_cast<const bfloat16_t*>(grad),static_cast<bfloat16_t*>(dv),checkpoints,parts,B,T,H,K,V,W,scale);
+    } else if (mode == Projection::Pairwise) {
+        gdr_backward<Projection::Pairwise><<<dim,cnrtFuncTypeBlock,queue>>>(
             static_cast<const bfloat16_t*>(q),static_cast<const bfloat16_t*>(k),static_cast<const bfloat16_t*>(v),g,beta,
             static_cast<const bfloat16_t*>(grad),static_cast<bfloat16_t*>(dv),checkpoints,parts,B,T,H,K,V,W,scale);
     } else {
-        gdr_backward<false><<<dim,cnrtFuncTypeBlock,queue>>>(
+        gdr_backward<Projection::Direct><<<dim,cnrtFuncTypeBlock,queue>>>(
             static_cast<const bfloat16_t*>(q),static_cast<const bfloat16_t*>(k),static_cast<const bfloat16_t*>(v),g,beta,
             static_cast<const bfloat16_t*>(grad),static_cast<bfloat16_t*>(dv),checkpoints,parts,B,T,H,K,V,W,scale);
     }

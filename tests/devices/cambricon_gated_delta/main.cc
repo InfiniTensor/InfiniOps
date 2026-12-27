@@ -33,6 +33,8 @@ void verify(Context ctx, Queue &other, std::size_t length, std::size_t heads) {
   auto &registry = sdk::global_registry();
   require(!registry.can_prepare<Op>(ctx, bind(1), {}, Policy{"cambricon.bang.gated_delta_rule.pairwise_k128"}),
           "K128 variant accepted K64");
+  require(!registry.can_prepare<Op>(ctx, bind(1), {}, Policy{"cambricon.bang.gated_delta_rule.staged_adjoint_k128"}),
+          "staged adjoint accepted K64");
   auto plan = registry.prepare<Op>(ctx, bind(1), {});
   require(plan.provider_id() == std::string("cambricon.bang.gated_delta_rule:") + Op::hash,
           "unexpected gated delta provider");
@@ -100,7 +102,7 @@ void verify(Context ctx, Queue &other, std::size_t length, std::size_t heads) {
 // 64 entries of 1/8 give a unit key. With beta=1 the first token
 // writes K V^T and subsequent residuals vanish. Only the last output
 // receives a gradient. Its state adjoint along K cancels in one step.
-void verify_pairwise(Context ctx, std::size_t length) {
+void verify_projection(Context ctx, std::size_t length, const std::string &suffix) {
   using Backward = contracts::GatedDeltaRuleBackward;
   constexpr std::size_t keys = 128;
   const std::size_t values = length == 134 ? 128 : 32;
@@ -121,8 +123,8 @@ void verify_pairwise(Context ctx, std::size_t length) {
   const Op::Args f{data(q, keys), data(k, keys), data(v, values), gate(g), gate(beta), data(out, values)};
   const Backward::Args b{f.q, f.k, f.v, f.g, f.beta, data(grad, values), data(dq, keys),
                          data(dk, keys), data(dv, values), gate(dg), gate(db)};
-  const Policy fw{"cambricon.bang.gated_delta_rule.pairwise_k128"};
-  const Policy bw{"cambricon.bang.gated_delta_rule_backward.pairwise_k128"};
+  const Policy fw{"cambricon.bang.gated_delta_rule." + suffix};
+  const Policy bw{"cambricon.bang.gated_delta_rule_backward." + suffix};
   auto &registry = sdk::global_registry();
   auto forward = registry.prepare<Op>(ctx, f, {}, fw);
   auto backward = registry.prepare<Backward>(ctx, b, {}, bw);
@@ -133,34 +135,36 @@ void verify_pairwise(Context ctx, std::size_t length) {
               std::string("cambricon.bang.gated_delta_rule:") + Op::hash &&
           registry.prepare<Backward>(ctx, b, {}).provider_id() ==
               std::string("cambricon.bang.gated_delta_rule_backward:") + Backward::hash,
-          "pairwise changed a K128 default");
+          "K128 changed a K128 default");
   auto no_queue = ctx;
   no_queue.stream = nullptr;
   require(!registry.can_prepare<Op>(no_queue, f, {}, fw) &&
           !registry.can_prepare<Backward>(no_queue, b, {}, bw) &&
-          !forward.run_if_supported(no_queue, f, {}), "accepted missing queue");
+          !forward.run_if_supported(no_queue, f, {}) && !backward.run_if_supported(no_queue, b, {}), "accepted missing queue");
   Buffer workspace(backward.workspace_size_in_bytes());
   ctx.workspace = workspace.data;
   ctx.workspace_size_in_bytes = workspace.bytes - 1;
   require(!backward.run_if_supported(ctx, b, {}), "accepted short workspace");
   ctx.workspace_size_in_bytes = workspace.bytes;
+  forward.validate_execution(ctx, f);
+  backward.validate_execution(ctx, b);
   forward.call(ctx, f);
   backward.call(ctx, b);
   check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
   const float scale = 1.f / std::sqrt(float(keys));
   const auto rounded = [](float z) { return BF::FromFloat(z).ToFloat(); };
-  for (auto z : out.get<BF>()) require(z.ToFloat() == rounded(scale), "pairwise output");
+  for (auto z : out.get<BF>()) require(z.ToFloat() == rounded(scale), "K128 output");
   const auto a = dq.get<BF>(), c = dk.get<BF>(), d = dv.get<BF>();
   for (std::size_t i = 0; i < x.size(); ++i) {
     const float expected = i / keys + 1 == length ? rounded(x[i].ToFloat() * scale) : 0.f;
-    require(a[i].ToFloat() == expected, "pairwise dq");
-    require(c[i].ToFloat() == (length == 1 ? expected : -expected), "pairwise dk");
+    require(a[i].ToFloat() == expected, "K128 dq");
+    require(c[i].ToFloat() == (length == 1 ? expected : -expected), "K128 dk");
   }
   for (std::size_t i = 0; i < d.size(); ++i)
-    require(d[i].ToFloat() == rounded(dy[i].ToFloat() * scale), "pairwise dv");
-  require(dg.get<float>() == zeros, "pairwise dg");
+    require(d[i].ToFloat() == rounded(dy[i].ToFloat() * scale), "K128 dv");
+  require(dg.get<float>() == zeros, "K128 dg");
   if (length == 1) zeros[0] = scale;
-  require(db.get<float>() == zeros, "pairwise dbeta");
+  require(db.get<float>() == zeros, "K128 dbeta");
 
   // W=12. Reset just before the last checkpoint, then carry the state
   // over it. Only the final lane of the fourth value tile seeds the adjoint.
@@ -185,7 +189,7 @@ void verify_pairwise(Context ctx, std::size_t length) {
       const float gate_grad = t > reset ? carried : 0.f;
       const float beta_grad = t < reset ? 0.f : (t == reset ? carried : scale - carried);
       require(std::abs(ggrad[t] - gate_grad) < 2e-6f && std::abs(bgrad[t] - beta_grad) < 2e-6f,
-              "pairwise gate adjoint across checkpoint");
+              "K128 gate adjoint across checkpoint");
       for (std::size_t j = 0; j < values; ++j) {
         const auto i = t * values + j;
         require(result[i].ToFloat() == rounded(t > reset ? carried : scale), "checkpoint output");
@@ -221,8 +225,64 @@ void verify_pairwise(Context ctx, std::size_t length) {
       log_weight += gates[t];
       const float expected = rounded(float(std::exp(log_weight) / std::sqrt(double(keys))));
       for (std::size_t j = 0; j < values; ++j)
-        require(decayed[t * values + j].ToFloat() == expected, "pairwise decay or reset");
+        require(decayed[t * values + j].ToFloat() == expected, "K128 decay or reset");
     }
+  }
+}
+// One nonzero key and a single nonzero output gradient. Reciprocal
+// powers of two keep the query and gate derivatives at unit scale
+// even when the value or upstream gradient is tiny.
+void verify_range(Context ctx, const std::string &suffix) {
+  using Backward = contracts::GatedDeltaRuleBackward;
+  constexpr std::size_t keys = 128, values = 96;
+  Buffer q(keys * sizeof(BF)), k(q.bytes), v(values * sizeof(BF)), grad(v.bytes);
+  Buffer g(sizeof(float)), beta(g.bytes), out(v.bytes);
+  Buffer dq(q.bytes), dk(k.bytes), dv(v.bytes), dg(g.bytes), db(g.bytes);
+  auto data = [&](Buffer &a) {
+    return Tensor(a.data, {1, 1, 1, a.bytes / sizeof(BF)}, DataType::kBFloat16, ctx.device);
+  };
+  auto gate = [&](Buffer &a) { return Tensor(a.data, {1, 1, 1}, DataType::kFloat32, ctx.device); };
+  const Op::Args f{data(q), data(k), data(v), gate(g), gate(beta), data(out)};
+  const Backward::Args b{f.q, f.k, f.v, f.g, f.beta, data(grad), data(dq), data(dk), data(dv), gate(dg), gate(db)};
+  auto &reg = sdk::global_registry();
+  const Policy fw{"cambricon.bang.gated_delta_rule." + suffix};
+  const Policy bw{"cambricon.bang.gated_delta_rule_backward." + suffix};
+  auto forward = reg.prepare<Op>(ctx, f, {}, fw);
+  auto backward = reg.prepare<Backward>(ctx, b, {}, bw);
+  require(forward.provider_id() == fw.provider_id && backward.provider_id() == bw.provider_id, "range provider");
+  Buffer memory(backward.workspace_size_in_bytes());
+  ctx.workspace = memory.data;
+  ctx.workspace_size_in_bytes = memory.bytes;
+  std::vector<BF> key(keys, BF::FromFloat(0)), value(values, BF::FromFloat(0)), dy(value);
+  key.back() = BF::FromFloat(1);
+  q.put(key);
+  k.put(key);
+  std::vector<float> weight{1}, decay{-std::numeric_limits<float>::infinity()};
+  beta.put(weight);
+  g.put(decay);
+  const float scale = 1.f / std::sqrt(float(keys));
+  const auto rounded = [](float a) { return BF::FromFloat(a).ToFloat(); };
+  for (int exponent : {-110, -24, 0, 24, 110}) {
+    const float x = -std::ldexp(1.f, exponent), y = std::ldexp(1.f, -exponent);
+    value.back() = BF::FromFloat(x);
+    dy.back() = BF::FromFloat(y);
+    v.put(value);
+    grad.put(dy);
+    forward.validate_execution(ctx, f);
+    backward.validate_execution(ctx, b);
+    forward.run(ctx, f);
+    backward.run(ctx, b);
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    const auto o = out.get<BF>(), d = dv.get<BF>(), a = dq.get<BF>(), c = dk.get<BF>();
+    for (std::size_t j = 0; j < values; ++j) {
+      require(o[j].ToFloat() == (j + 1 == values ? rounded(x * scale) : 0.f), "range output");
+      require(d[j].ToFloat() == (j + 1 == values ? rounded(y * scale) : 0.f), "range dv");
+    }
+    for (std::size_t j = 0; j < keys; ++j) {
+      const float expected = j + 1 == keys ? rounded(-scale) : 0.f;
+      require(a[j].ToFloat() == expected && c[j].ToFloat() == expected, "range dq or dk");
+    }
+    require(dg.get<float>()[0] == 0 && db.get<float>()[0] == -scale, "range gate gradient");
   }
 }
 } // namespace
@@ -235,7 +295,12 @@ int main() try {
   ctx.stream = first.value;
   for (auto heads : {1, 13, 48})
     for (auto n : {1, 2, 15, 16, 17, 18, 31, 32, 33, 65}) verify(ctx, other, n, heads);
-  for (auto n : {1, 17, 65, 134}) verify_pairwise(ctx, n);
+  for (const auto *suffix : {"pairwise_k128", "staged_adjoint_k128"}) {
+    for (auto n : {1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 134})
+      verify_projection(ctx, n, suffix);
+    verify_range(ctx, suffix);
+    std::cout << suffix << " strict projections and T1 range passed\n";
+  }
   std::cout << "Cambricon gated delta forward and pairwise backward passed\n";
   return 0;
 } catch (const std::exception &e) {
