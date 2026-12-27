@@ -111,12 +111,85 @@ void verify(std::size_t width, bool pitched) {
   Tensor overlapping(y.data, {rows, width}, args.out.dtype(), dev, {0, 1});
   require(!functional::can_prepare_cast(ctx, {args.input, overlapping}), "overlapping rows");
 }
+
+// Reduction backward can feed a zero-stride expansion to Cast. Compare
+// storage, including signed NaN payloads, pitched input and both guards.
+void verify_repeated(std::size_t n, std::size_t repeats, std::size_t width,
+                     std::size_t padding, bool split = false, bool gap = false) {
+  using namespace infini::ops;
+  const Device dev(Device::Type::kCambricon, 0);
+  Queue first, other;
+  Context ctx(dev);
+  ctx.stream = first.value;
+  const auto pitch = width + padding;
+  const auto block = repeats * width + (gap ? 3 : 0);
+  const auto xsize = n * pitch + 16, ysize = n * block + 16;
+  Buffer x(2 * xsize), y(4 * ysize), x2(x.bytes), y2(y.bytes);
+  auto bind = [&](Buffer &src, Buffer &dst, int shift) -> Cast::Args {
+    auto *in = static_cast<BF *>(src.data) + shift;
+    auto *out = static_cast<FP *>(dst.data) + 3 * shift;
+    if (split) {
+      const auto dims = {n / 2, std::size_t(2), repeats / 2, std::size_t(2), width};
+      return {Tensor(in, dims, DataType::kBFloat16, dev,
+                     {std::ptrdiff_t(2 * pitch), std::ptrdiff_t(pitch), 0, 0, 1}),
+              Tensor(out, dims, DataType::kFloat32, dev)};
+    }
+    return {Tensor(in, {n, repeats, width}, DataType::kBFloat16, dev,
+                   {std::ptrdiff_t(pitch), 0, 1}),
+            Tensor(out, {n, repeats, width}, DataType::kFloat32, dev,
+                   {std::ptrdiff_t(block), std::ptrdiff_t(width), 1})};
+  };
+  const auto args = bind(x, y, 0);
+  auto &registry = sdk::global_registry();
+  for (auto use : {sdk::Use::Immediate, sdk::Use::Retained, sdk::Use::Cached}) {
+    ctx.stream = first.value;
+    auto plan = registry.prepare_for<Cast>(ctx, args, {}, use);
+    require(plan.provider_id() == "cambricon_bang.cambricon.conversion.cast.strided",
+            "unexpected repeated provider");
+    require(!plan.workspace_size_in_bytes(), "unexpected repeated workspace");
+    for (int shift : {0, 1}) {
+      auto &src = shift ? x2 : x;
+      auto &dst = shift ? y2 : y;
+      auto &q = shift ? other : first;
+      ctx.stream = q.value;
+      std::vector<BF> input(xsize, 0xa55a);
+      std::vector<FP> expected(ysize, 0x5aa55aa5);
+      for (std::size_t r = 0; r < n; ++r) {
+        for (std::size_t j = 0; j < width; ++j) {
+          const BF word = BF((r * width + j) * 49157 + shift * 17);
+          input[shift + r * pitch + j] = word;
+          for (std::size_t k = 0; k < repeats; ++k)
+            expected[3 * shift + r * block + k * width + j] = FP(word) << 16;
+        }
+      }
+      std::vector<FP> initial(ysize, 0x5aa55aa5);
+      src.put(input);
+      dst.put(initial);
+      plan.call(ctx, bind(src, dst, shift));
+      check(cnrtQueueSync(q.value));
+      require(src.get<BF>() == input && dst.get<FP>() == expected,
+              "repeated Cast bits, padding, source or guards changed");
+      auto alias = bind(dst, dst, shift);
+      require(!functional::can_prepare_cast(ctx, alias) && !plan.run_if_supported(ctx, alias, {}),
+              "overlap accepted on prepare or rebind");
+    }
+  }
+  std::cout << "PASS repeated " << n << " x " << repeats << " x " << width
+            << " padding=" << padding << " split=" << split << " gap=" << gap << std::endl;
+}
 } // namespace
 
 int main() try {
   require(std::getenv("INFINIOPS_TEST_CAMBRICON_PCI"), "set the approved physical PCI address");
   use_isolated_card();
   infini::rt::set_runtime_device_type(infini::rt::Device::Type::kCambricon);
+  verify_repeated(240, 4, 1152, 0);
+  verify_repeated(252, 4, 1152, 0);
+  verify_repeated(66, 6, 1025, 13, true);
+  verify_repeated(33, 3, 65, 5);
+  verify_repeated(16, 2, 64, 0);
+  verify_repeated(16, 2, 63, 3);
+  verify_repeated(32, 3, 65, 0, false, true);
   verify<BF, FP>(0, false);
   for (bool pitched : {false, true}) {
     for (auto width : {16, 63, 64, 65, 512, 4095, 4096, 4097, 8193, 131072})
