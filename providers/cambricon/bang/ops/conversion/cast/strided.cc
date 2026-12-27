@@ -3,6 +3,7 @@
 struct BangCast {
   BangArray input, out;
   int count, width, input_pitch, output_pitch;
+  int repeats = 1;
 };
 void launch_bang_cast_strided(BangCast, cnrtQueue_t);
 
@@ -16,10 +17,14 @@ __mlu_global__ void compute(BangCast a) {
 void launch_bang_cast_strided(BangCast a, cnrtQueue_t queue) {
   const cnrtDim3_t grid = {4, 8, 1};
   if (a.width) {
-    expand_rows<<<grid, cnrtFuncTypeUnion1, queue>>>(
-        static_cast<const unsigned short *>(a.input.data),
-        static_cast<unsigned short *>(a.out.data), a.count / a.width, a.width,
-        a.input_pitch, a.output_pitch);
+    const auto *x = static_cast<const unsigned short *>(a.input.data);
+    auto *y = static_cast<unsigned short *>(a.out.data);
+    if (a.repeats > 1)
+      expand_rows<true><<<grid, cnrtFuncTypeUnion1, queue>>>(
+          x, y, a.count / a.width, a.width, a.input_pitch, a.output_pitch, a.repeats);
+    else
+      expand_rows<false><<<grid, cnrtFuncTypeUnion1, queue>>>(
+          x, y, a.count / a.width, a.width, a.input_pitch, a.output_pitch, 1);
   } else {
     compute<<<grid, cnrtFuncTypeUnion1, queue>>>(a);
   }
@@ -28,8 +33,9 @@ void launch_bang_cast_strided(BangCast a, cnrtQueue_t queue) {
 #else
 #include <infini/ops/contracts/cast.h>
 namespace {
-// Numeric checks the span and logical count. Collapse only when both
-// mappings are affine over rows. Ignore singleton strides as in array_of.
+// Numeric bounds all products by the logical count or physical span.
+// Fold dense suffixes, then adjacent input broadcast axes, then affine
+// outer rows. An expanded row always writes to distinct output storage.
 void select_rows(const Context &ctx, BangCast &a) {
   const auto &x = a.input;
   const auto &y = a.out;
@@ -37,18 +43,23 @@ void select_rows(const Context &ctx, BangCast &a) {
       x.rank != y.rank || reinterpret_cast<std::uintptr_t>(x.data) % 2 ||
       reinterpret_cast<std::uintptr_t>(y.data) % 4)
     return;
-  int width = 1, rows = 1, xp = 0, yp = 0;
+  int width = 1, rows = 1, repeats = 1, xp = 0, yp = 0;
   for (int d = x.rank - 1; d >= 0; --d) {
     if (x.shape[d] != y.shape[d]) return;
     if (x.shape[d] == 1) continue;
-    if (rows == 1 && x.stride[d] == width && y.stride[d] == width) {
+    if (rows == 1 && repeats == 1 && x.stride[d] == width && y.stride[d] == width) {
       width *= x.shape[d];
+      continue;
+    }
+    if (rows == 1 && x.stride[d] == 0 && y.stride[d] == width * repeats) {
+      repeats *= x.shape[d];
       continue;
     }
     if (rows == 1) {
       xp = x.stride[d];
       yp = y.stride[d];
       if (width < 64 || xp < width || yp < width) return;
+      if (repeats > 1 && yp != width * repeats) return;
     } else if (std::int64_t(xp) * rows != x.stride[d] ||
                std::int64_t(yp) * rows != y.stride[d]) {
       return;
@@ -63,7 +74,8 @@ void select_rows(const Context &ctx, BangCast &a) {
     return;
   a.width = width;
   a.input_pitch = xp;
-  a.output_pitch = yp;
+  a.output_pitch = yp / repeats;
+  a.repeats = repeats;
 }
 
 struct Native final : Numeric<contracts::Cast> {
