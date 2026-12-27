@@ -1,0 +1,39 @@
+{
+  "contract": "infini.ordered_rms_norm@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "plain",
+      "attributes": {"eps": 3},
+      "x": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "skip": null,
+      "w": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "sum": null,
+      "y": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": 1, "updates": []}, "atol": 0},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": -9, "updates": []}, "expected": {"count": 1, "fill": 0.5, "updates": []}, "atol": 0}
+    },
+    {
+      "name": "residual",
+      "attributes": {"eps": 3},
+      "x": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "skip": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 0.00390625, "updates": []}},
+      "w": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "sum": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": 1, "updates": []}, "atol": 0},
+      "y": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": 1, "updates": []}, "atol": 0},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": -9, "updates": []}, "expected": {"count": 1, "fill": 0.5, "updates": []}, "atol": 0}
+    }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_unpaired_residual",
+      "attributes": {"eps": 3},
+      "expect_reject": "contract",
+      "x": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "skip": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 0.00390625, "updates": []}},
+      "w": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "sum": null,
+      "y": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": -9, "updates": []}, "atol": 0},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": -9, "updates": []}, "expected": {"count": 1, "fill": -9, "updates": []}, "atol": 0}
+    }
+  ]
+}

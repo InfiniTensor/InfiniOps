@@ -1,0 +1,144 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon::ordered {
+namespace {
+using BF = __bang_bfloat16;
+constexpr int batch = 4;
+constexpr int lanes = batch * width;
+
+__mlu_func__ void load(float *out, BF *buf, const Word *ptr, int n) {
+  __memcpy(buf, ptr, n * sizeof(BF), GDRAM2NRAM);
+  __bang_bfloat162float(out, buf, n);
+}
+__mlu_func__ void weight(float *gain, BF *buf, const Word *w) {
+  load(gain, buf, w, width);
+  __bang_add_scalar(gain, gain, 1.f, width);
+}
+
+enum Stage { Square, Output, Products, Gradients };
+template<Stage stage>
+__mlu_global__ void matrix(Rows a) {
+  __nram__ BF buf[lanes];
+  __nram__ float x[lanes], p[lanes], tmp[lanes], gain[width], inv[batch], q[batch];
+  if constexpr (stage != Square) weight(gain, buf, a.w);
+  for (int row = taskId * batch; row < a.count; row += taskDim * batch) {
+    const int k = a.count - row < batch ? a.count - row : batch;
+    const int n = k * width, at = row * width;
+    load(x, buf, a.x + at, n);
+    if constexpr (stage == Square) {
+      if (a.second) {
+        load(p, buf, a.second + at, n);
+        __bang_add(x, x, p, n);
+        __bang_float2bfloat16_rn(buf, x, n);
+        __memcpy(a.residual + at, buf, n * sizeof(BF), NRAM2GDRAM);
+        __bang_bfloat162float(x, buf, n);
+      }
+      __bang_mul(tmp, x, x, n);
+      __memcpy(a.matrix + at, tmp, n * sizeof(float), NRAM2GDRAM);
+    } else {
+      __memcpy(inv, a.r + row, k * sizeof(float), GDRAM2NRAM);
+      if constexpr (stage == Output) {
+        for (int j = 0; j < k; ++j)
+          __bang_mul_scalar(x + j * width, x + j * width, inv[j], width);
+        __bang_cycle_mul(p, x, gain, n, width);
+      } else {
+        load(p, buf, a.second + at, n);
+        if constexpr (stage == Products) {
+          if (a.products) {
+            for (int j = 0; j < k; ++j)
+              __bang_mul_scalar(tmp + j * width, x + j * width, inv[j], width);
+            __bang_mul(tmp, p, tmp, n);
+            __memcpy(a.products + at, tmp, n * sizeof(float), NRAM2GDRAM);
+          }
+        }
+        __bang_cycle_mul(p, p, gain, n, width);
+        if constexpr (stage == Products) {
+          __bang_mul(tmp, p, x, n);
+          __memcpy(a.matrix + at, tmp, n * sizeof(float), NRAM2GDRAM);
+        } else {
+          __memcpy(q, a.rows + row, k * sizeof(float), GDRAM2NRAM);
+          __bang_mul_scalar(tmp, x, 2.f, n);
+          for (int j = 0; j < k; ++j) {
+            __bang_mul_scalar(p + j * width, p + j * width, inv[j], width);
+            __bang_mul_scalar(tmp + j * width, tmp + j * width, q[j], width);
+          }
+          __bang_add(p, p, tmp, n);
+        }
+      }
+      if constexpr (stage == Output || stage == Gradients) {
+        __bang_float2bfloat16_rn(buf, p, n);
+        if constexpr (stage == Gradients) {
+          if (a.dsum) {
+            __bang_bfloat162float(p, buf, n);
+            load(x, buf, a.dsum + at, n);
+            __bang_add(p, p, x, n);
+            __bang_float2bfloat16_rn(buf, p, n);
+          }
+          if (a.residual) __memcpy(a.residual + at, buf, n * sizeof(BF), NRAM2GDRAM);
+        }
+        __memcpy(a.out + at, buf, n * sizeof(BF), NRAM2GDRAM);
+      }
+    }
+  }
+}
+
+// Keep the quotient separate from the forward multiply by the rounded reciprocal.
+template<bool back>
+__mlu_global__ void vector(Rows a, float value, float *scaled, float *ones) {
+  __nram__ float v[1024], r[1024], c[1024], col[width];
+  __nram__ BF buf[width];
+  int n = (a.count + 63) / 64 * 64;
+  __bang_write_value(v, n, 0.f);
+  __memcpy(v, a.rows, a.count * sizeof(float), GDRAM2NRAM);
+  if constexpr (back) {
+    __bang_write_value(r, n, 0.f);
+    __memcpy(r, a.r, a.count * sizeof(float), GDRAM2NRAM);
+    __bang_mul(c, r, r, n);
+    __bang_mul(c, c, r, n);
+    __bang_mul_scalar(v, v, -0.5f, n);
+    __bang_mul(v, v, c, n);
+    __bang_div(c, v, value, n);
+    __memcpy(a.rows, c, a.count * sizeof(float), NRAM2GDRAM);
+    if (a.dw) {
+      __memcpy(col, a.cols, width * sizeof(float), GDRAM2NRAM);
+      __bang_float2bfloat16_rn(buf, col, width);
+      __memcpy(a.dw, buf, width * sizeof(BF), NRAM2GDRAM);
+    }
+  } else {
+    __bang_mul_scalar(v, v, 1.f / float(width), n);
+    __bang_add_scalar(v, v, value, n);
+    __memcpy(scaled, v, a.count * sizeof(float), NRAM2GDRAM);
+    __bang_write_value(v, n, 1.f);
+    __memcpy(ones, v, a.count * sizeof(float), NRAM2GDRAM);
+  }
+}
+void check() {
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("ordered RMSNorm submission failed");
+}
+template<Stage stage> void submit(cnrtQueue_t queue, Rows a) {
+  const cnrtDim3_t grid{32, 1, 1};
+  check();
+  matrix<stage><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  check();
+}
+} // namespace
+void square(cnrtQueue_t q, Rows a) { submit<Square>(q, a); }
+void output(cnrtQueue_t q, Rows a) { submit<Output>(q, a); }
+void products(cnrtQueue_t q, Rows a) { submit<Products>(q, a); }
+void scale(cnrtQueue_t q, Rows a, float eps, float *scaled, float *ones) {
+  const cnrtDim3_t grid{1, 1, 1};
+  check();
+  vector<false><<<grid, cnrtFuncTypeBlock, q>>>(a, eps, scaled, ones);
+  check();
+}
+void gradients(cnrtQueue_t q, Rows a) {
+  const cnrtDim3_t grid{1, 1, 1};
+  check();
+  vector<true><<<grid, cnrtFuncTypeBlock, q>>>(a, float(width), nullptr, nullptr);
+  check();
+  submit<Gradients>(q, a);
+}
+} // namespace infini::ops::cambricon::ordered
