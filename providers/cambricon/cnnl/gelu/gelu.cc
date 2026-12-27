@@ -2,6 +2,7 @@
 #include "../common/runtime.h"
 #include "../common/workspace.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -110,7 +111,13 @@ void cambricon_cnnl_gelu::publish(sdk::Registry &registry) {
       [](const Context &, const Gelu::Args &a, const Gelu::Attrs &attrs) {
         return std::make_unique<Forward>(a, attrs);
       }, device});
-#ifdef INFINIOPS_CAMBRICON_CNNL_GELU_AUTO
+#if defined(INFINIOPS_CAMBRICON_CNNL_GELU_SWITCH)
+  // The BANG selector accepts exactly "1". Leave unset, "0" and unknown
+  // values alone. Installation is per registry, never per invocation.
+  const char *route = std::getenv("INFINIOPS_CAMBRICON_ORDERED_GELU");
+  if (!route || std::strcmp(route, "cnnl") != 0) return;
+#endif
+#if defined(INFINIOPS_CAMBRICON_CNNL_GELU_AUTO) || defined(INFINIOPS_CAMBRICON_CNNL_GELU_SWITCH)
   registry.install_selector<Gelu>(device,
       [](const sdk::Registry &reg, const Context &ctx, const Gelu::Args &a,
          const Gelu::Attrs &attrs, sdk::Use, std::optional<bool> capture)

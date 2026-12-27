@@ -41,19 +41,23 @@ int main(int argc, char **argv) try {
   const auto &registry = sdk::global_registry();
   const Policy policy{"cambricon.bang.gelu.ordered_tanh_bf16"};
   const bool ordered = argc == 2 && std::string(argv[1]) == "--ordered";
-  require(ordered || argc == 1, "expected optional --ordered");
+  const bool cnnl = argc == 2 && std::string(argv[1]) == "--cnnl";
+  const Policy high_precision{"cambricon.cnnl.gelu.high_precision"};
+  require(ordered || cnnl || argc == 1, "expected optional --ordered or --cnnl");
   auto scalar = registry.prepare_fixed<Gelu>(ctx, {x, r}, {true});
   auto automatic = registry.prepare<Gelu>(ctx, {x, y}, {true});
-  require(automatic.provider_id() == (ordered ? policy.provider_id : scalar.provider_id()),
+  const auto selected_id = cnnl ? high_precision.provider_id
+                                : (ordered ? policy.provider_id : scalar.provider_id());
+  require(automatic.provider_id() == selected_id,
           "unexpected automatic provider");
-  require(registry.prepare<Gelu>(ctx, {x, y}, {false}).provider_id() == scalar.provider_id(),
-          "erf changed provider");
+  require(registry.prepare<Gelu>(ctx, {x, y}, {false}).provider_id() ==
+              (cnnl ? high_precision.provider_id : scalar.provider_id()), "erf changed provider");
   require(!registry.try_automatic<Gelu>(ctx, {x, y}, {true}, sdk::Use::Retained, true),
           "selected during capture");
   for (std::size_t count : {4095u, 4096u, 4097u}) {
     Tensor u(input.data, {count}, DataType::kBFloat16, ctx.device);
     Tensor v(trial.data, {count}, DataType::kBFloat16, ctx.device);
-    const auto &selected = ordered && count >= 4096 ? policy.provider_id : scalar.provider_id();
+    const auto &selected = count >= 4096 ? selected_id : scalar.provider_id();
     require(registry.prepare<Gelu>(ctx, {u, v}, {true}).provider_id() == selected,
             "wrong threshold");
   }
@@ -69,6 +73,32 @@ int main(int argc, char **argv) try {
   require(expected.front() == initial.front() && expected.back() == initial.back(), "guard");
   require(trial.get<Word>() == expected && input.get<Word>() == words, "BF16 domain");
   trial.put(initial);
+  // CNNL and ordered BANG have independent rounding. Compare the selector
+  // against its explicit provider over every BF16 encoding on both queues.
+  if (cnnl) {
+    auto fixed = registry.prepare_fixed<Gelu>(ctx, {x, r}, {true}, high_precision);
+    require(fixed.provider_id() == high_precision.provider_id, "fixed CNNL ID");
+    reference.put(initial);
+    fixed.run(ctx, {x, r});
+    automatic.run(ctx, {x, y});
+    check(cnrtQueueSync(first.value));
+    const auto first_result = trial.get<Word>();
+    require(first_result == reference.get<Word>() && input.get<Word>() == words &&
+                first_result.front() == initial.front() && first_result.back() == initial.back(),
+            "CNNL BF16 domain");
+    ctx.stream = second.value;
+    reference.put(initial);
+    input.put(initial);
+    automatic.run(ctx, {y, r});
+    fixed.run(ctx, {y, x});
+    check(cnrtQueueSync(second.value));
+    const auto second_result = reference.get<Word>();
+    require(second_result == input.get<Word>() && trial.get<Word>() == first_result &&
+                second_result.front() == initial.front() && second_result.back() == initial.back(),
+            "CNNL rebound result");
+    std::cout << "Cambricon CNNL tanh GELU PASS (65536 BF16 encodings, 2 queues)\n";
+    return 0;
+  }
   automatic.run(ctx, {x, y});
   check(cnrtQueueSync(first.value));
   require(trial.get<Word>() == expected && input.get<Word>() == words, "automatic BF16 domain");
