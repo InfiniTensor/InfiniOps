@@ -199,6 +199,14 @@ struct Native final : MatrixProduct<contracts::Gemm> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
     if (a.a.dtype() != DataType::kFloat16 && a.a.dtype() != DataType::kBFloat16)
       return Support::No("reduced GEMM requires FP16 or BF16 left operand");
+    // The scalar fallback has a work cap. Larger packed four-row
+    // products never enter it, and still obey all storage/offset bounds.
+    if (a.y.ndim() == 3 && a.y.size(0) > 32 && a.y.size(0) <= 4096 &&
+        a.a.ndim() == 3 && a.b.ndim() == 3 && (a.y.size(1) == 4 || a.y.size(2) == 4) &&
+        domain(ctx, a) &&
+        four_row_layout(describe(a.a, a.b, a.y, nullptr, v.alpha.value_or(1.f), 0.f,
+                                 v.trans_a.value_or(0), v.trans_b.value_or(0))).kind != FourRowBmm::none)
+      return Support::Yes();
     // Both flags grant permission. A single FP32 reduction is valid under
     // every reduced-storage policy, even when split-K is explicitly disabled.
     return accepts(ctx, a, a.a, a.y, v.trans_a.value_or(0));

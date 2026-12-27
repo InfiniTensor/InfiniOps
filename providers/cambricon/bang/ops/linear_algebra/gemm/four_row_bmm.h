@@ -16,8 +16,20 @@ inline FourRowBmm four_row_layout(const BangProduct &p) {
   const auto &a = p.left, &b = p.right, &y = p.out;
   if (p.alpha != 1.f || p.beta != 0.f || a.rank != 3 || b.rank != 3 || y.rank != 3 ||
       a.type != kBangBF16 || b.type != kBangBF16 || y.type != kBangBF16 ||
-      y.shape[0] < 1 || y.shape[0] > 32 || y.stride[2] != 1 || y.stride[1] != p.cols ||
+      y.shape[0] < 1 || y.shape[0] > 4096 || y.stride[2] != 1 || y.stride[1] != p.cols ||
       (y.shape[0] > 1 && y.stride[0] != p.rows * p.cols))
+    return {};
+
+  // Larger batches flatten multiple independent head groups. A task
+  // still owns one projection or a pair of scores. Only accept packed
+  // panels here, leaving the original small pitched domain unchanged.
+  if (y.shape[0] > 32 &&
+      (a.stride[0] != a.shape[1] * a.shape[2] ||
+       b.stride[0] != b.shape[1] * b.shape[2] ||
+       !((a.stride[2] == 1 && a.stride[1] == a.shape[2]) ||
+         (a.stride[1] == 1 && a.stride[2] == a.shape[1])) ||
+       !((b.stride[2] == 1 && b.stride[1] == b.shape[2]) ||
+         (b.stride[1] == 1 && b.stride[2] == b.shape[1]))))
     return {};
 
   // matrix_view normalized transposes and broadcasts. A slice can retain
