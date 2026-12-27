@@ -34,15 +34,16 @@ struct Scalars {
 static_assert(sizeof(Batch) + sizeof(Scalars) + 8 <= 4096);
 
 struct Bias {
-  float rate, scale;
+  float rate, divisor;
 };
 
 // Match the scalar FP64 bias factors used by non-capturable AdamW.
-// CUDA division by a CPU scalar multiplies by its FP32 rounded reciprocal.
+// The eager DivScalar provider rounds the divisor to FP32 before
+// dividing. Reciprocal multiplication can change BF16 writeback.
 __device__ Bias bias(const Scalars &c, std::int64_t step) {
   const double t = static_cast<double>(step);
   return {float(-c.lr / (1.0 - pow(c.beta1, t))),
-          float(1.0 / sqrt(1.0 - pow(c.beta2, t)))};
+          float(sqrt(1.0 - pow(c.beta2, t)))};
 }
 
 // Preserve the individual FP32 rounding sites of mul_, lerp_, mul_,
@@ -56,7 +57,7 @@ __device__ Bits update(Bits grad, float &w, float &m, float &v, Bias b, const Sc
   const float previous = __fmul_rn(v, c.beta);
   v = c.alpha == 1.f ? __fmaf_rn(g, g, previous)
                      : __fmaf_rn(c.alpha, __fmul_rn(g, g), previous);
-  const float denom = __fadd_rn(__fmul_rn(__fsqrt_rn(v), b.scale), c.eps);
+  const float denom = __fadd_rn(__fdiv_rn(__fsqrt_rn(v), b.divisor), c.eps);
   w = __fmaf_rn(b.rate, __fdiv_rn(m, denom), decayed);
   return __bfloat16_as_ushort(__float2bfloat16_rn(w));
 }

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <strings.h>
 #include <type_traits>
 
@@ -50,7 +51,8 @@ Word narrow(float x) {
   return Word((u + 0x7fff + ((u >> 16) & 1)) >> 16);
 }
 
-void exercise(Context ctx, Stream &second, CUstream foreign, std::size_t tail, Adam::Attrs c) {
+void exercise(Context ctx, Stream &second, CUstream foreign, std::size_t tail, Adam::Attrs c,
+              std::optional<Word> first_writeback = std::nullopt) {
   constexpr std::size_t count = 65, length = 1024;
   std::size_t offsets[count + 1]{};
   for (std::size_t j = 0; j < count; ++j) {
@@ -99,6 +101,13 @@ void exercise(Context ctx, Stream &second, CUstream foreign, std::size_t tail, A
     w.host[offset + 5] = -0.f;
     g.host[offset + 6] = 0x8000;
     m.host[offset + 6] = -1.f;
+    if (first_writeback) {
+      // At lr=1e-7 and the default betas, direct division gives master
+      // 0xb1848020. Reciprocal multiplication gives 0xb1847ffe (BF16 0xb184).
+      g.host[offset + 7] = 0xb898;
+      w.host[offset + 7] = -0x1.bep-24f;
+      m.host[offset + 7] = v.host[offset + 7] = 0.f;
+    }
     g.upload();
     p.upload();
     w.upload();
@@ -166,7 +175,7 @@ void exercise(Context ctx, Stream &second, CUstream foreign, std::size_t tail, A
       for (std::size_t j = 0; j < count; ++j) {
         const auto step = ++t.host[j];
         const float rate = float(-c.lr / (1. - std::pow(c.beta1, double(step))));
-        const float scale = float(1. / std::sqrt(1. - std::pow(c.beta2, double(step))));
+        const float divisor = float(std::sqrt(1. - std::pow(c.beta2, double(step))));
         for (auto i = offset + offsets[j]; i < offset + offsets[j + 1]; ++i) {
           std::uint32_t bits = unsigned(g.host[i]) << 16;
           float grad;
@@ -177,13 +186,15 @@ void exercise(Context ctx, Stream &second, CUstream foreign, std::size_t tail, A
                                     : std::fma(-delta, 1.f - weight, grad);
           const float prev = v.host[i] * float(c.beta2);
           v.host[i] = std::fma(float(1. - c.beta2), grad * grad, prev);
-          const volatile float scaled = std::sqrt(v.host[i]) * scale;
+          const volatile float scaled = std::sqrt(v.host[i]) / divisor;
           const float denom = scaled + float(c.eps);
           const float decayed = w.host[i] * float(1. - c.lr * c.wd);
           w.host[i] = std::fma(rate, m.host[i] / denom, decayed);
           p.host[i] = narrow(w.host[i]);
         }
       }
+      if (!iteration && first_writeback)
+        require(p.host[offset + 7] == *first_writeback, "AdamW division rounding changed");
       verify();
     }
     std::cout << "PASS " << plan.provider_id() << " tail=" << tail << " offset=" << offset
@@ -211,6 +222,7 @@ int main() try {
   ctx.stream = first.handle;
   for (auto tail : {1, 1023, 1024, 1025, 16383, 16384, 16385, 65537})
     exercise(ctx, second, foreign, tail, {1e-5, .9, .999, 1e-8, .01});
+  exercise(ctx, second, foreign, 257, {1e-7, .9, .999, 1e-8, .01}, 0xb185);
   exercise(ctx, second, foreign, 4097, {.5, .5, .75, 1., 0.});
   exercise(ctx, second, foreign, 4, {0., 0., 0., 1., 0.});
   // The complements remain nonzero even when both betas round to 1.f.
