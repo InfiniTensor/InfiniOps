@@ -20,6 +20,7 @@ cambricon/bang/rotary_embedding
 cambricon/bang/sampling
 cambricon/bang/silu_and_mul
 cambricon/bang/silu_and_mul_staged
+cambricon/bang/silu_backward_ordered
 cambricon/bang/threshold_backward
 cambricon/bang/triangular
 cambricon/bang/vision_pooling
