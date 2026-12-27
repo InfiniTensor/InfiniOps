@@ -69,3 +69,13 @@ python3 docs/competition/score_table.py baseline.csv optimized.csv
 ```
 
 CSV 表头：`platform,point,batch,input,output,prefill_tps,decode_tps`。
+
+## 6. 批量跑点 + 解析吞吐
+
+`docs/competition/bench_matrix.py`：按 `points.csv`（表头 `point,batch,input,output`）逐点调用 `examples/bench.py`，解析日志里的 Prefill / Decode 吞吐（格式来自 `python/infinilm/infer_engine.py:843/847`），输出 `score_table.py` 可读的 CSV。
+
+```bash
+python3 docs/competition/bench_matrix.py --selftest          # 解析器自检
+python3 docs/competition/bench_matrix.py points.csv --model M --device nvidia --tp 1 --dry-run   # 只打印命令
+python3 docs/competition/bench_matrix.py points.csv --model M --device nvidia --tp 1 --out bench_nvidia.csv
+```
