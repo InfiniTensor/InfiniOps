@@ -106,8 +106,9 @@ private:
 // For each token h owns [h * width, (h + 1) * width). The ordinary BLAS
 // layout check separates whole matrix spans and would pack both operands.
 // GemmSubmission already passes these leading and batch strides to mcBLAS.
+template<int heads>
 bool interleaved_qk(const Contract::Args &args, const Contract::Attrs &attrs) {
-  constexpr int heads = 8, tokens = 4096, width = 72;
+  constexpr int tokens = 4096, width = 72;
   const auto &a = args.a, &b = args.b, &y = args.y;
   // Training SDPA promotes BF16 Q and K before this same batched product.
   const auto storage = attrs.full_fp32 ? DataType::kFloat32 : DataType::kBFloat16;
@@ -127,7 +128,7 @@ bool interleaved_qk(const Contract::Args &args, const Contract::Attrs &attrs) {
 Support qualify_gemm(const Context &context, const Contract::Args &args,
                      const Contract::Attrs &attrs) {
   // Permission to reduce at lower precision still allows FP32 accumulation.
-  const bool qk = interleaved_qk(args, attrs);
+  const bool qk = interleaved_qk<8>(args, attrs);
   if (!attrs.allow_split_k || (attrs.allow_reduced_precision_reduction && !qk))
     return Support::No("GEMM implementation only qualifies the default reduction policy");
   if (attrs.full_fp32 && args.a.dtype() != DataType::kFloat32)
@@ -152,7 +153,11 @@ Support qualify_gemm(const Context &context, const Contract::Args &args,
   if (!metax::is_active_primary<GemmLibrary>(current, native_context))
     return Support::No("MetaX GEMM supports the runtime primary context");
   if (qk) return Support::Yes();
-  if (metax::vision_pv::matches(args, attrs) &&
+  // Only the strict FP32 T/N submission with a transposed B view was
+  // verified for 16 heads. Keep the reverse product (dKt) on its packed path.
+  const bool scores = attrs.full_fp32 && !attrs.trans_b.value_or(0) &&
+                      interleaved_qk<16>(args, attrs);
+  if ((scores || metax::vision_pv::matches(args, attrs)) &&
       metax::transposed_fp32::validated_runtime(current))
     return Support::Yes();
 #ifdef INFINIOPS_METAX_INTERLEAVED_DV

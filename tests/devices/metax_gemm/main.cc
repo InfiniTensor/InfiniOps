@@ -146,11 +146,11 @@ void check_rebind(const sdk::Registry &registry, const Context &ctx, std::size_t
 
 // Each query selects one feature, including the last 8 of the 72-wide row.
 // The keys encode the head, token and feature independently of device math.
-template<class T>
+template<class T, std::size_t h = 8>
 void check_interleaved_qk(const sdk::Registry &registry, const Context &ctx) {
   constexpr bool fp32 = std::is_same_v<T, float>;
   constexpr auto dtype = fp32 ? DataType::kFloat32 : bf16;
-  constexpr std::size_t h = 8, n = 4096, k = 72;
+  constexpr std::size_t n = 4096, k = 72;
   const auto value = [](std::size_t head, std::size_t token, std::size_t feature) -> T {
     const float x = float(1 + (head * 23 + token * 17 + feature) % 251);
     if constexpr (fp32) return x + 0.125f;
@@ -192,17 +192,42 @@ void check_interleaved_qk(const sdk::Registry &registry, const Context &ctx) {
   other.allow_split_k = false;
   require(!registry.can_prepare<Gemm>(ctx, {left, right, out}, other), "unexpected QK policy");
 
+  if constexpr (h == 16) {
+    const Tensor dk(a.get(), {h, k, n}, dtype, d);
+    require(!registry.can_prepare<Gemm>(ctx, {right, out, dk}, attrs), "direct dKt accepted");
+    const Tensor padded(b.get(), {h, k, n}, dtype, d, {k, 1, h * k + 1});
+    require(!registry.can_prepare<Gemm>(ctx, {left, padded, out}, attrs), "padded B accepted");
+    other = attrs;
+    other.full_fp32 = false;
+    require(!registry.can_prepare<Gemm>(ctx, {left, right, out}, other), "TF32 scores accepted");
+    other = attrs;
+    other.trans_a = 1;
+    require(!registry.can_prepare<Gemm>(ctx, {right, right, out}, other), "trans_a accepted");
+    mcDeviceProp_t props{};
+    int version = 0;
+    check(mcRuntimeGetVersion(&version));
+    check(mcGetDeviceProperties(&props, ctx.device.index()));
+    if (version != 3050 || std::string(props.name) != "MetaX C500") {
+      require(!registry.can_prepare<Gemm>(ctx, {left, right, out}, attrs), "unguarded scores");
+      return;
+    }
+  }
+
   std::vector<T> plane(n * n);
   for (bool transposed : {false, true}) {
     const Tensor bt(b.get(), {h, n, k}, dtype, d, {k, h * k, 1});
     const Gemm::Args args{left, transposed ? bt : right, out};
     attrs.trans_b = transposed;
     attrs.allow_reduced_precision_reduction = !fp32 && !transposed;
+    if (h == 16 && transposed) {
+      require(!registry.can_prepare<Gemm>(ctx, args, attrs), "trans_b accepted");
+      continue;
+    }
     auto plan = registry.prepare<Gemm>(ctx, args, attrs);
     require(plan.provider_id() == blas.provider_id && !plan.workspace_size_in_bytes(),
             "expected direct strided mcBLAS QK");
     const auto stream = static_cast<mcStream_t>(ctx.stream);
-    check(mcMemsetAsync(y.get(), 0, h * n * n * sizeof(T), stream));
+    check(mcMemsetAsync(y.get(), h == 16 ? 0xff : 0, h * n * n * sizeof(T), stream));
     plan.call(ctx, args);
     check(mcStreamSynchronize(stream));
     for (std::size_t j = 0; j < h; ++j) {
@@ -212,7 +237,8 @@ void check_interleaved_qk(const sdk::Registry &registry, const Context &ctx) {
         for (std::size_t col = 0; col < n; ++col)
           require(plane[i * n + col] == value(j, col, i % k), "wrong interleaved QK");
     }
-    std::cout << "PASS interleaved QK fp32=" << fp32 << " trans_b=" << transposed << std::endl;
+    std::cout << "PASS interleaved QK heads=" << h << " fp32=" << fp32
+              << " trans_b=" << transposed << std::endl;
   }
 }
 
@@ -525,6 +551,7 @@ int main() try {
   check_vision_down(registry, ctx, 4095, true);
   check_interleaved_qk<Bits>(registry, ctx);
   check_interleaved_qk<float>(registry, ctx);
+  check_interleaved_qk<float, 16>(registry, ctx);
   check_vision_pv(registry, ctx);
 #ifdef INFINIOPS_METAX_INTERLEAVED_DV
   check_vision_pv(registry, ctx, true);
