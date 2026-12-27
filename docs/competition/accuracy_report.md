@@ -36,7 +36,7 @@ N0 脚本按同一口径模拟（`gate = x[..., :H]`、`up = x[..., H:]`）。
 | `silu` / `silu_and_mul` kernel 编译 + 执行 | ⏳ 未验证 |
 | kernel 数值对拍（真机 vs N0 参考） | ⏳ 未验证 |
 | C++ dispatcher 真实签名核对（silu_and_mul 三张量 ABI） | ⏳ 未验证（降级已给出 `gate/up/output` 三公开张量） |
-| 端到端逐 token 正确性（greedy） | ⏳ 未验证 |
+| 端到端正确性（官方口径：MMLU 总准确率，绝对差 ≤ 1 个百分点） | ⏳ 未验证 |
 | TTFT / TPOT / 吞吐 / 显存 | ⏳ 未实测 |
 
 ## 4. 单位置声明
