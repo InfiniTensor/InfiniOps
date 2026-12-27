@@ -19,6 +19,7 @@ using Contract = contracts::CompareInt64Scalar;
 constexpr auto device = Device::Type::kAscend;
 
 class ComparePlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   ComparePlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : input_(args.input),
@@ -44,9 +45,9 @@ public:
     if (!executor)
       throw std::runtime_error("Ascend CompareInt64Scalar missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(attrs.less_than ? aclnnLtScalar(scratch.buf, bytes, executor, stream)
-                          : aclnnGeScalar(scratch.buf, bytes, executor, stream),
+    auto *scratch = eager_.get(context, bytes);
+    check(attrs.less_than ? aclnnLtScalar(scratch, bytes, executor, stream)
+                          : aclnnGeScalar(scratch, bytes, executor, stream),
           "Ascend CompareInt64Scalar submission");
   }
 

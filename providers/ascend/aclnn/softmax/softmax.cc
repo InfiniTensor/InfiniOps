@@ -21,10 +21,11 @@ public:
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
-    submission_.run(static_cast<aclrtStream>(context.stream), args.input, args.out);
+    submission_.run_with_workspace(static_cast<aclrtStream>(context.stream), scratch_slot_.on(context), args.input, args.out);
   }
 
 private:
+  ascend::aclnn::EagerWorkspace scratch_slot_;
   ascend::aclnn::DescriptorExecution<ascend::aclnn::SoftmaxSubmission, false> submission_;
 };
 
@@ -32,6 +33,7 @@ class MixedSoftmax final : public sdk::Implementation<Contract> {
   static Tensor half_view(const Tensor &t, void *data) {
     return Tensor(data, t.shape(), DataType::kFloat16, t.device());
   }
+  ascend::aclnn::EagerWorkspace scratch_slot_;
   ascend::aclnn::DescriptorExecution<ascend::aclnn::CastSubmission, false> cast_;
   SoftmaxPlan softmax_;
   std::size_t bytes_;
@@ -52,7 +54,7 @@ public:
   std::size_t workspace_size_in_bytes() const override { return bytes_; }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     auto scratch = half_view(a.input, ctx.workspace);
-    cast_.run(static_cast<aclrtStream>(ctx.stream), a.input, scratch);
+    cast_.run_with_workspace(static_cast<aclrtStream>(ctx.stream), scratch_slot_.on(ctx), a.input, scratch);
     softmax_.execute(ctx, {scratch, a.out}, v);
   }
 };

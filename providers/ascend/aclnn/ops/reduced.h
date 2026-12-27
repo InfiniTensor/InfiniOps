@@ -32,8 +32,9 @@ void submit(const Context &c, const char *name, Args... args) {
   aclnn::check(Query(args..., &bytes, &executor), name);
   if (!executor) throw std::runtime_error(std::string(name) + " returned no executor");
   const auto stream = static_cast<aclrtStream>(c.stream);
-  auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-  aclnn::check(Run(scratch.buf, bytes, executor, stream), name);
+  ascend::aclnn::EagerWorkspace eager_;
+  auto *scratch = eager_.get(c, bytes);
+  aclnn::check(Run(scratch, bytes, executor, stream), name);
 }
 
 inline auto axes(const Shape &v) {

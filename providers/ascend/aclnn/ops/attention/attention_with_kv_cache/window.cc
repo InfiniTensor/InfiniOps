@@ -18,13 +18,14 @@ using ascend::aclnn::check;
 using I = std::int64_t;
 
 template<auto Query, auto Launch, class... A>
-void submit(aclrtStream stream, const char *label, A... args) {
+void submit(ascend::aclnn::EagerWorkspace &eager_, const Context &c, const char *label, A... args) {
+  auto stream = static_cast<aclrtStream>(c.stream);
   std::uint64_t bytes = 0;
   aclOpExecutor *executor = nullptr;
   check(Query(args..., &bytes, &executor), label);
   if (!executor) throw std::runtime_error("missing attention executor");
-  auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
-  check(Launch(workspace.buf, bytes, executor, stream), label);
+  auto *workspace = eager_.get(c, bytes);
+  check(Launch(workspace, bytes, executor, stream), label);
 }
 
 std::vector<std::int32_t> metadata(const Tensor &t) {
@@ -36,6 +37,7 @@ std::vector<std::int32_t> metadata(const Tensor &t) {
 }
 
 struct Window final : sdk::Implementation<contracts::FlashAttnWithKvcache> {
+  ascend::aclnn::EagerWorkspace eager_;
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
     int current = -1;
     if (c.device.type() != Device::Type::kAscend || !c.stream || !c.acquire_workspace ||
@@ -113,17 +115,17 @@ struct Window final : sdk::Implementation<contracts::FlashAttnWithKvcache> {
             copy_bytes(c, slot(0) + (j-first)*bytes, at_offset(a.k_cache, source), bytes);
             copy_bytes(c, slot(1) + (j-first)*bytes, at_offset(a.v_cache, source), bytes);
           }
-          submit<aclnnCastGetWorkspaceSize,aclnnCast>(stream,"cast K",k.get(slot(0)),ACL_FLOAT,kf.get(slot(2)));
-          submit<aclnnCastGetWorkspaceSize,aclnnCast>(stream,"cast V",value.get(slot(1)),ACL_FLOAT,vf.get(slot(3)));
+          submit<aclnnCastGetWorkspaceSize,aclnnCast>(eager_,c,"cast K",k.get(slot(0)),ACL_FLOAT,kf.get(slot(2)));
+          submit<aclnnCastGetWorkspaceSize,aclnnCast>(eager_,c,"cast V",value.get(slot(1)),ACL_FLOAT,vf.get(slot(3)));
         }
-        submit<aclnnCastGetWorkspaceSize,aclnnCast>(stream,"cast Q",q.get(at_offset(a.q,offset)),ACL_FLOAT,qf.get(slot(4)));
-        submit<aclnnMulGetWorkspaceSize,aclnnMul>(stream,"QK",qf.get(slot(4)),kf.get(slot(2)),product.get(slot(5)));
-        submit<aclnnReduceSumGetWorkspaceSize,aclnnReduceSum>(stream,"dot",product.get(slot(5)),axis1.get(),true,ACL_FLOAT,scores.get(slot(6)));
-        submit<aclnnMulsGetWorkspaceSize,aclnnMuls>(stream,"scale",scores.get(slot(6)),factor.get(),scaled.get(slot(7)));
-        submit<aclnnSoftmaxGetWorkspaceSize,aclnnSoftmax>(stream,"softmax",scaled.get(slot(7)),zero,prob.get(slot(8)));
-        submit<aclnnMulGetWorkspaceSize,aclnnMul>(stream,"weighted V",prob.get(slot(8)),vf.get(slot(3)),product.get(slot(5)));
-        submit<aclnnReduceSumGetWorkspaceSize,aclnnReduceSum>(stream,"attention sum",product.get(slot(5)),axis0.get(),true,ACL_FLOAT,sum.get(slot(9)));
-        submit<aclnnCastGetWorkspaceSize,aclnnCast>(stream,"attention output",sum.get(slot(9)),ACL_BF16,out.get(at_offset(a.out,offset)));
+        submit<aclnnCastGetWorkspaceSize,aclnnCast>(eager_,c,"cast Q",q.get(at_offset(a.q,offset)),ACL_FLOAT,qf.get(slot(4)));
+        submit<aclnnMulGetWorkspaceSize,aclnnMul>(eager_,c,"QK",qf.get(slot(4)),kf.get(slot(2)),product.get(slot(5)));
+        submit<aclnnReduceSumGetWorkspaceSize,aclnnReduceSum>(eager_,c,"dot",product.get(slot(5)),axis1.get(),true,ACL_FLOAT,scores.get(slot(6)));
+        submit<aclnnMulsGetWorkspaceSize,aclnnMuls>(eager_,c,"scale",scores.get(slot(6)),factor.get(),scaled.get(slot(7)));
+        submit<aclnnSoftmaxGetWorkspaceSize,aclnnSoftmax>(eager_,c,"softmax",scaled.get(slot(7)),zero,prob.get(slot(8)));
+        submit<aclnnMulGetWorkspaceSize,aclnnMul>(eager_,c,"weighted V",prob.get(slot(8)),vf.get(slot(3)),product.get(slot(5)));
+        submit<aclnnReduceSumGetWorkspaceSize,aclnnReduceSum>(eager_,c,"attention sum",product.get(slot(5)),axis0.get(),true,ACL_FLOAT,sum.get(slot(9)));
+        submit<aclnnCastGetWorkspaceSize,aclnnCast>(eager_,c,"attention output",sum.get(slot(9)),ACL_BF16,out.get(at_offset(a.out,offset)));
       }
     }
   }

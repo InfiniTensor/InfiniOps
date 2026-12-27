@@ -46,14 +46,18 @@ public:
       : unary_(input, out), overlap_(input, out),
         snapshot_bytes_(out.numel() * out.element_size()) {}
 
-  void run(typename Backend::Stream stream, const Tensor &input, const Tensor &out) const {
+  void run(const Context &context, const Tensor &input, const Tensor &out) {
     CudaDeviceBuffer<Backend> scratch;
-    auto *snapshot = overlap_.needs_snapshot(input, out) ? scratch.Allocate(snapshot_bytes_)
-                                                       : nullptr;
-    unary_.run(stream, input, out, {snapshot});
+    std::byte *snapshot = nullptr;
+    if (overlap_.needs_snapshot(input, out))
+      snapshot = scratch_.bind(context, snapshot_bytes_, out.element_size())
+                     ? static_cast<std::byte *>(scratch_.data())
+                     : scratch.Allocate(snapshot_bytes_);
+    unary_.run(static_cast<typename Backend::Stream>(context.stream), input, out, {snapshot});
   }
 
 private:
+  PlanScratch scratch_;
   UnarySubmission<Backend, Launch, StorageTypes> unary_;
   ReluOverlap overlap_;
   std::size_t snapshot_bytes_;

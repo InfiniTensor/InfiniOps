@@ -88,6 +88,23 @@ public:
 
   void run(aclrtStream stream, const Tensor &input, const Tensor &other,
            const Tensor &out) const {
+    run_with_submission(stream, [this, stream](std::uint64_t bytes, aclOpExecutor *executor) {
+      return submission_.submit(stream, bytes, executor);
+    }, input, other, out);
+  }
+
+  template <class Workspace>
+  void run_with_workspace(aclrtStream stream, Workspace workspace, const Tensor &input,
+                          const Tensor &other, const Tensor &out) const {
+    run_with_submission(stream, [this, stream, workspace](std::uint64_t bytes, aclOpExecutor *executor) {
+      return submission_.submit_with_workspace(stream, workspace(bytes), bytes, executor);
+    }, input, other, out);
+  }
+
+private:
+  template <class Submit>
+  void run_with_submission(aclrtStream stream, Submit submit, const Tensor &input,
+                           const Tensor &other, const Tensor &out) const {
     if (const auto *error = binding_error(stream))
       throw std::invalid_argument(error);
     const bool first = !executor_;
@@ -138,7 +155,7 @@ public:
         aclSetOutputTensorAddr(executor_, 0, y, const_cast<void *>(out.data()));
       }
     }
-    [[maybe_unused]] const auto status = submission_.submit(stream, bytes_, executor_);
+    [[maybe_unused]] const auto status = submit(bytes_, executor_);
     if constexpr (Checked)
       check(status, "aclnnAdd");
   }

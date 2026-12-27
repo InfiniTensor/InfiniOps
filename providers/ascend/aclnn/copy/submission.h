@@ -17,11 +17,6 @@ struct CopySubmission {
     return aclnnInplaceCopyGetWorkspaceSize(out, input, bytes, executor);
   }
 
-  static int submit(aclrtStream stream, std::uint64_t bytes, aclOpExecutor *executor) {
-    auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
-    return aclnnInplaceCopy(workspace.buf, bytes, executor, stream);
-  }
-
   mutable AclTensorCache input, out;
 
 private:
@@ -39,10 +34,11 @@ private:
 // Keep query, workspace and submission in the provider for both public fronts.
 // Checked controls the frozen error/no-op policy, never executor reuse.
 template <bool Checked> class CopyExecution {
+  mutable EagerWorkspace eager_;
 public:
   CopyExecution(const Tensor &input, const Tensor &out) : submission_(input, out) {}
 
-  void run(aclrtStream stream, const Tensor &input, const Tensor &out) const {
+  void run(aclrtStream stream, const Tensor &input, const Tensor &out, const Context *ctx = nullptr) const {
     if constexpr (Checked) {
       if (!out.numel() ||
           (input.data() == out.data() && input.shape() == out.shape() &&
@@ -60,7 +56,8 @@ public:
       if (!executor)
         throw std::runtime_error("Ascend Copy returned no executor");
     }
-    [[maybe_unused]] const auto submit_status = submission_.submit(stream, bytes, executor);
+    [[maybe_unused]] const auto submit_status =
+        aclnnInplaceCopy(eager_.get(ctx, stream, bytes), bytes, executor, stream);
     if constexpr (Checked)
       check(submit_status, "aclnnInplaceCopy");
   }

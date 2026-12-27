@@ -28,11 +28,12 @@ public:
   }
 
   void execute(const Context &context, const Contract::Args &args, const Contract::Attrs &) override {
-    submission_.run(static_cast<aclrtStream>(context.stream), args.input, args.other, args.out);
+    submission_.run_with_workspace(static_cast<aclrtStream>(context.stream), scratch_slot_.on(context), args.input, args.other, args.out);
   }
 
 private:
   Binding binding_;
+  ascend::aclnn::EagerWorkspace scratch_slot_;
   ascend::aclnn::DescriptorExecution<ascend::aclnn::MulSubmission, false> submission_;
 };
 

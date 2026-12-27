@@ -16,7 +16,7 @@ public:
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
-    submission_.run(static_cast<Backend::Stream>(context.stream), args.input, args.out);
+    submission_.run(context, args.input, args.out);
   }
 
 private:

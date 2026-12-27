@@ -24,14 +24,14 @@ using ascend::aclnn::check;
 constexpr auto device = Device::Type::kAscend;
 
 template <auto Query, auto Execute, typename... Args>
-void submit(const Context &context, const char *operation, Args... args) {
+void submit(ascend::aclnn::EagerWorkspace &eager_, const Context &context, const char *operation, Args... args) {
   std::uint64_t bytes = 0;
   aclOpExecutor *executor = nullptr;
   check(Query(args..., &bytes, &executor), operation);
   if (!executor) throw std::runtime_error(std::string(operation) + " returned no executor");
   const auto stream = static_cast<aclrtStream>(context.stream);
-  auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
-  check(Execute(workspace.buf, bytes, executor, stream), operation);
+  auto *workspace = eager_.get(context, bytes);
+  check(Execute(workspace, bytes, executor, stream), operation);
 }
 
 bool eligible(const Context &context, std::initializer_list<const Tensor *> tensors) {
@@ -56,21 +56,23 @@ private:
 };
 
 class SqrtPlan final : public sdk::Implementation<contracts::Sqrt> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit SqrtPlan(const contracts::Sqrt::Args &a) : input_(a.input), out_(a.out) {}
   void execute(const Context &c, const contracts::Sqrt::Args &a, const contracts::Sqrt::Attrs &) override {
-    if (a.out.numel()) submit<aclnnSqrtGetWorkspaceSize, aclnnSqrt>(c, "ACLNN Sqrt", bind(input_, a.input), bind(out_, a.out));
+    if (a.out.numel()) submit<aclnnSqrtGetWorkspaceSize, aclnnSqrt>(eager_, c, "ACLNN Sqrt", bind(input_, a.input), bind(out_, a.out));
   }
 private:
   AclTensorCache input_, out_;
 };
 
 class DivPlan final : public sdk::Implementation<contracts::DivScalar> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   DivPlan(const contracts::DivScalar::Args &a, const contracts::DivScalar::Attrs &attrs)
       : input_(a.input), out_(a.out), divisor_(attrs.divisor) {}
   void execute(const Context &c, const contracts::DivScalar::Args &a, const contracts::DivScalar::Attrs &) override {
-    if (a.out.numel()) submit<aclnnDivsGetWorkspaceSize, aclnnDivs>(c, "ACLNN Divs", bind(input_, a.input), divisor_.get(), bind(out_, a.out));
+    if (a.out.numel()) submit<aclnnDivsGetWorkspaceSize, aclnnDivs>(eager_, c, "ACLNN Divs", bind(input_, a.input), divisor_.get(), bind(out_, a.out));
   }
 private:
   AclTensorCache input_, out_;
@@ -78,15 +80,16 @@ private:
 };
 
 class LerpPlan final : public sdk::Implementation<contracts::LerpScalar> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   LerpPlan(const contracts::LerpScalar::Args &a, const contracts::LerpScalar::Attrs &attrs)
       : input_(a.input), end_(a.end), out_(a.out), weight_(attrs.weight) {}
   void execute(const Context &c, const contracts::LerpScalar::Args &a, const contracts::LerpScalar::Attrs &) override {
     if (!a.out.numel()) return;
     if (a.input.data() == a.out.data())
-      submit<aclnnInplaceLerpsGetWorkspaceSize, aclnnInplaceLerps>(c, "ACLNN InplaceLerps", bind(out_, a.out), bind(end_, a.end), weight_.get());
+      submit<aclnnInplaceLerpsGetWorkspaceSize, aclnnInplaceLerps>(eager_, c, "ACLNN InplaceLerps", bind(out_, a.out), bind(end_, a.end), weight_.get());
     else
-      submit<aclnnLerpsGetWorkspaceSize, aclnnLerps>(c, "ACLNN Lerps", bind(input_, a.input), bind(end_, a.end), weight_.get(), bind(out_, a.out));
+      submit<aclnnLerpsGetWorkspaceSize, aclnnLerps>(eager_, c, "ACLNN Lerps", bind(input_, a.input), bind(end_, a.end), weight_.get(), bind(out_, a.out));
   }
 private:
   AclTensorCache input_, end_, out_;
@@ -95,6 +98,7 @@ private:
 
 template <class Contract, bool Divide>
 class TernaryPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   TernaryPlan(const typename Contract::Args &a, const typename Contract::Attrs &attrs)
       : input_(a.input), left_(a.left), right_(a.right), out_(a.out), value_(attrs.value) {}
@@ -102,14 +106,14 @@ public:
     if (!a.out.numel()) return;
     if constexpr (Divide) {
       if (a.input.data() == a.out.data())
-        submit<aclnnInplaceAddcdivGetWorkspaceSize, aclnnInplaceAddcdiv>(c, "ACLNN InplaceAddcdiv", bind(out_, a.out), bind(left_, a.left), bind(right_, a.right), value_.get());
+        submit<aclnnInplaceAddcdivGetWorkspaceSize, aclnnInplaceAddcdiv>(eager_, c, "ACLNN InplaceAddcdiv", bind(out_, a.out), bind(left_, a.left), bind(right_, a.right), value_.get());
       else
-        submit<aclnnAddcdivGetWorkspaceSize, aclnnAddcdiv>(c, "ACLNN Addcdiv", bind(input_, a.input), bind(left_, a.left), bind(right_, a.right), value_.get(), bind(out_, a.out));
+        submit<aclnnAddcdivGetWorkspaceSize, aclnnAddcdiv>(eager_, c, "ACLNN Addcdiv", bind(input_, a.input), bind(left_, a.left), bind(right_, a.right), value_.get(), bind(out_, a.out));
     } else {
       if (a.input.data() == a.out.data())
-        submit<aclnnInplaceAddcmulGetWorkspaceSize, aclnnInplaceAddcmul>(c, "ACLNN InplaceAddcmul", bind(out_, a.out), bind(left_, a.left), bind(right_, a.right), value_.get());
+        submit<aclnnInplaceAddcmulGetWorkspaceSize, aclnnInplaceAddcmul>(eager_, c, "ACLNN InplaceAddcmul", bind(out_, a.out), bind(left_, a.left), bind(right_, a.right), value_.get());
       else
-        submit<aclnnAddcmulGetWorkspaceSize, aclnnAddcmul>(c, "ACLNN Addcmul", bind(input_, a.input), bind(left_, a.left), bind(right_, a.right), value_.get(), bind(out_, a.out));
+        submit<aclnnAddcmulGetWorkspaceSize, aclnnAddcmul>(eager_, c, "ACLNN Addcmul", bind(input_, a.input), bind(left_, a.left), bind(right_, a.right), value_.get(), bind(out_, a.out));
     }
   }
 private:

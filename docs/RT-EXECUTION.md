@@ -42,7 +42,11 @@ plan.run();
 ```
 
 Preparation binds the exact tensors and reserves the declared workspace.
-Repeated runs register the strongest access per allocation on the bound stream.
+Repeated runs register the strongest nonempty access per allocation on the
+bound stream. A zero-capacity region keeps its owner alive without hiding
+a nonempty sibling. A writable access retains the writable projection.
+Long tensor lists use a temporary storage-ID index during preparation.
+The plan keeps only the ordered, deduplicated uses.
 Change the contents in place, or prepare another plan to change addresses.
 Use the low-level Plan with explicitly managed views for address rebinding.
 
@@ -101,9 +105,12 @@ the workspace in the plan and use the caller-supplied region in execution.
 An eager, non-reentrant provider with a dynamic query may own one
 `PlanScratch` per independent temporary. Its `bind` returns false for a raw
 allocator so the provider can use its native fallback. A warm slot keeps its
-high-water allocation until the plan is destroyed or rebound. The ACLNN
-gates and axis family demonstrates this path. Capture-aware native pools
-and resources with vendor-specific lifetimes remain provider-owned.
+high-water allocation until the plan is destroyed or rebound. For example, ACLNN
+providers bind ordinary eager workspace this way. Other examples include
+overlap buffers, embedding row markers, index validation flags and sampling
+control values. Raw contexts keep their native allocation paths. Named
+slots with concurrent lifetimes, address-bound executors and capture-aware
+pools remain provider-owned. Do not use one slot for two live temporaries.
 
 ## Device checks
 

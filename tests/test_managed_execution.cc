@@ -1,4 +1,5 @@
 #include <infini/ops/contracts/add.h>
+#include <infini/ops/contracts/cat.h>
 #include <infini/ops/managed.h>
 #include <infini/ops/rt.h>
 #include <stdexcept>
@@ -36,6 +37,90 @@ static void scratch() {
   };
   reject([&] { ctx.lease(32); });
 }
+
+static void regions(const ops::ManagedContext &ctx) {
+  namespace detail = ops::managed_detail;
+  auto x = ctx.empty({{4}, rt::DataType::kFloat32, {}});
+  auto empty = rt::Tensor::bind(x.storage().region(0, 0), 0,
+                                {{0}, rt::DataType::kFloat32, {}});
+  auto out = ctx.empty({{4}, rt::DataType::kFloat32, {}});
+  check(empty.storage().id() == x.storage().id());
+  detail::Binding binding(ctx.execution());
+  for (bool reverse : {false, true}) {
+    detail::UseBuilder builder;
+    detail::Arguments<true> args{binding, &builder};
+    std::vector<rt::Tensor> inputs{empty.read_only(), x.read_only()};
+    if (reverse)
+      std::swap(inputs[0], inputs[1]);
+    ops::contracts::Cat::Args cat{args.read(inputs, false),
+                                 args.write(out, false)};
+    check(bool(ops::contracts::Cat::validate(ctx.borrow(), cat, {0}, true)));
+    auto uses = std::move(builder).finish();
+    check(uses.size() == 2 && uses[0].storage.capacity() == x.nbytes());
+    check(uses[0].mode == rt::Access::ReadOnly);
+    check(uses[1].storage.id() == out.storage().id());
+    detail::order(uses, nullptr);
+  }
+
+  // Graphs fold previously validated per-plan uses in submission order.
+  const rt::Tensor aliases[]{empty.read_only(), empty, x.read_only(), x};
+  for (const auto &a : aliases) {
+    for (const auto &b : aliases) {
+      detail::UseBuilder builder;
+      builder.remember(a.storage(), a.access());
+      builder.remember(b.storage(), b.access());
+      auto uses = std::move(builder).finish();
+      check(uses.size() == 1);
+      const auto &u = uses.front();
+      check(u.storage.capacity() == (a.numel() || b.numel() ? x.nbytes() : 0));
+      if (u.storage.capacity()) {
+        const auto writes = [](const auto &t) {
+          return t.numel() && t.access() == rt::Access::ReadWrite;
+        };
+        check((u.mode == rt::Access::ReadWrite) == (writes(a) || writes(b)));
+      }
+      detail::order(uses, nullptr);
+    }
+  }
+  auto bad = empty.read_only();
+  detail::UseBuilder builder;
+  detail::Arguments<true> args{binding, &builder};
+  args.write(x, false);
+  reject([&] { args.write(bad, false); });
+}
+
+static void tensor_list(const ops::ManagedContext &ctx) {
+  namespace detail = ops::managed_detail;
+  detail::Binding binding(ctx.execution());
+  detail::UseBuilder builder;
+  detail::Arguments<true> args{binding, &builder};
+  std::vector<rt::Tensor> tensors;
+  for (int i = 0; i < 512; ++i)
+    tensors.push_back(ctx.empty({{1}, rt::DataType::kFloat32, {}}));
+  auto empty = rt::Tensor::bind(tensors.front().storage().region(0, 0), 0,
+                                {{0}, rt::DataType::kFloat32, {}});
+  args.write(empty, false);
+  for (const auto &t : tensors)
+    args.read(t.read_only(), false);
+  for (std::size_t i = tensors.size(); i > 0; --i)
+    if (i % 2 == 0)
+      args.write(tensors[i - 1], false);
+  check(args.read(tensors, false).size() == tensors.size());
+  auto uses = std::move(builder).finish();
+  check(uses.size() == tensors.size());
+  for (std::size_t i = 0; i < uses.size(); ++i) {
+    check(uses[i].storage.id() == tensors[i].storage().id());
+    check(uses[i].storage.capacity() == tensors[i].nbytes());
+    check(uses[i].mode == (i % 2 ? rt::Access::ReadWrite : rt::Access::ReadOnly));
+  }
+  std::weak_ptr<void> owner = tensors.back().storage().retain();
+  tensors.clear();
+  check(!owner.expired());
+  detail::order(uses, nullptr);
+  uses.clear();
+  check(owner.expired());
+}
+
 int main() {
   check(rt::header_abi == rt::library_abi());
   scratch();
@@ -46,6 +131,8 @@ int main() {
     auto other = m.bind("producer", nullptr);
     {
       auto ctx = ops::make_context(rt::ExecutionContext::on(client));
+      regions(ctx);
+      tensor_list(ctx);
       {
         ops::PlanScratch slot;
         check(!slot.bind(ops::make_context(client), 32));

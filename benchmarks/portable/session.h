@@ -2,6 +2,11 @@
 
 #include <infini/ops/testing/runner.h>
 #include <infini/rt.h>
+#ifdef INFINIOPS_BENCH_MANAGED
+#include <infini/ops/managed.h>
+#include <cstdlib>
+#include <string_view>
+#endif
 
 // Standalone test processes own their current device until exit.
 namespace baseline {
@@ -15,7 +20,7 @@ inline void check(rt::Error result, const char *operation) {
                              std::to_string(int(result)) + ")");
 }
 
-class RuntimeSession final : public Session {
+class RuntimeSession : public Session {
   Device device_;
   rt::Stream stream_{};
 
@@ -43,7 +48,32 @@ public:
   void synchronize() override { check(rt::StreamSynchronize(stream_), "sync"); }
 };
 
+#ifdef INFINIOPS_BENCH_MANAGED
+// Keep the fixture tensors, validation and timing identical. Change only
+// the source of per-provider workspace for this additional device pass.
+class WorkspaceSession final : public RuntimeSession {
+  infini::rt::MemoryManager memory_;
+  infini::ops::ManagedContext bound_;
+
+public:
+  explicit WorkspaceSession(int index)
+      : RuntimeSession(index),
+        memory_(device(), {infini::rt::MemoryPoolPolicy::OnDemand}),
+        bound_(infini::ops::bind(memory_.bind(
+            "workspace", static_cast<rt::Stream>(stream())))) {}
+  infini::ops::Context context() override { return bound_.borrow(); }
+};
+#endif
+
 inline std::unique_ptr<Session> open_session(int index) {
+#ifdef INFINIOPS_BENCH_MANAGED
+  if (const auto *mode = std::getenv("INFINIOPS_BENCH_MANAGED")) {
+    if (std::string_view(mode) == "1")
+      return std::make_unique<WorkspaceSession>(index);
+    if (std::string_view(mode) != "0")
+      throw std::invalid_argument("INFINIOPS_BENCH_MANAGED expects 0 or 1");
+  }
+#endif
   return std::make_unique<RuntimeSession>(index);
 }
 } // namespace baseline

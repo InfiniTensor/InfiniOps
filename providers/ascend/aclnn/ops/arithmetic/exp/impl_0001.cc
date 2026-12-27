@@ -18,6 +18,7 @@ using Op = contracts::Exp;
 constexpr auto device = Device::Type::kAscend;
 
 struct Impl final : sdk::Implementation<Op> {
+  ascend::aclnn::EagerWorkspace eager_;
   static std::string provider_id() { return std::string("ascend.aclnn.exp:").append(Op::hash); }
 
   static Support supports(const Context &context, const Args &args, const Attrs &) {
@@ -44,9 +45,9 @@ struct Impl final : sdk::Implementation<Op> {
     check(status, "Ascend Exp query");
     if (!executor) throw std::runtime_error("Ascend Exp missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(alias ? aclnnInplaceExp(scratch.buf, bytes, executor, stream)
-                : aclnnExp(scratch.buf, bytes, executor, stream),
+    auto *scratch = eager_.get(context, bytes);
+    check(alias ? aclnnInplaceExp(scratch, bytes, executor, stream)
+                : aclnnExp(scratch, bytes, executor, stream),
           "Ascend Exp submission");
   }
 

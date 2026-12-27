@@ -88,6 +88,7 @@ struct Stage {
 };
 template<bool Backward>
 class Plan final : public sdk::Implementation<Op<Backward>> {
+  ascend::aclnn::EagerWorkspace eager_;
   using Args = typename Op<Backward>::Args;
   using Attrs = typename Op<Backward>::Attrs;
   aclrtContext owner_ = nullptr;
@@ -128,11 +129,11 @@ class Plan final : public sdk::Implementation<Op<Backward>> {
         result = aclnnSiluGetWorkspaceSize(inputs[0], out, &bytes, &op);
       check(result, "query promoted SiLU stage");
       if (!op) throw std::runtime_error("missing promoted SiLU executor");
-      auto &workspace = GetWorkspacePool().Ensure(stream_, bytes);
+      auto *workspace = eager_.get(c, bytes);
       pending_ = true;
-      if (kind == Kind::Cast) check(aclnnCast(workspace.buf, bytes, op, stream_), "cast SiLU operands");
-      else if (kind == Kind::Backward) check(aclnnSiluBackward(workspace.buf, bytes, op, stream_), "promoted SiLU backward");
-      else check(aclnnSilu(workspace.buf, bytes, op, stream_), "promoted SiLU forward");
+      if (kind == Kind::Cast) check(aclnnCast(workspace, bytes, op, stream_), "cast SiLU operands");
+      else if (kind == Kind::Backward) check(aclnnSiluBackward(workspace, bytes, op, stream_), "promoted SiLU backward");
+      else check(aclnnSilu(workspace, bytes, op, stream_), "promoted SiLU forward");
       return;
     }
     auto &s = stages_.at(index);

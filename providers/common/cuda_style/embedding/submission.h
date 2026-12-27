@@ -46,7 +46,7 @@ template <class Backend, unsigned NarrowThreads = 512> class EmbeddingSubmission
 
 public:
   EmbeddingSubmission(const Tensor &input, const Tensor &weight,
-                      const Tensor &out, bool renorm)
+                      const Tensor &out, bool renorm, const Context *context = nullptr)
       : indices_(input.numel()), vocabulary_(weight.size(0)), width_(weight.size(1)),
         block_size_(width_ <= 64 ? NarrowThreads : (width_ >= 1024 ? 128 : 256)),
         index_dtype_(input.dtype()), weight_dtype_(weight.dtype()),
@@ -63,18 +63,20 @@ public:
         throw std::runtime_error("CudaEmbedding metadata copy failed");
     }
     if (renorm && vocabulary_)
-      visited_ = reinterpret_cast<int *>(visited_storage_.Allocate(vocabulary_ * sizeof(int)));
+      (void)visited(context);
   }
 
   void run(typename Backend::Stream stream, const Tensor &input, const Tensor &weight,
-           const std::optional<double> &max_norm, double norm_type, const Tensor &out) const {
+           const std::optional<double> &max_norm, double norm_type, const Tensor &out,
+           const Context *context = nullptr) const {
     if (!indices_)
       return;
+    auto *flags = max_norm ? visited(context) : nullptr;
     if (max_norm) {
-      assert(visited_ && "`CudaEmbedding` renorm state is not initialized");
+      assert(flags && "`CudaEmbedding` renorm state is not initialized");
       const auto blocks = utils::CeilDiv(vocabulary_, renorm_block_size);
       ClearEmbeddingVisitedKernel<renorm_block_size>
-          <<<blocks, renorm_block_size, 0, stream>>>(visited_, vocabulary_);
+          <<<blocks, renorm_block_size, 0, stream>>>(flags, vocabulary_);
     }
     const auto blocks = utils::CeilDiv(indices_, block_size_);
     using Floating = ConcatType<List<DataType::kFloat32>, ReducedFloatTypes>;
@@ -88,7 +90,7 @@ public:
             EmbeddingRenormKernel<renorm_block_size, device, Value, Index>
                 <<<indices_, renorm_block_size, 0, stream>>>(
                     static_cast<Value *>(const_cast<void *>(weight.data())),
-                    indices, visited_, indices_, input_.rank, input_.shape, input_.strides,
+                    indices, flags, indices_, input_.rank, input_.shape, input_.strides,
                     row_stride_, column_stride_, width_, vocabulary_, input_.contiguous,
                     *max_norm, norm_type);
           EmbeddingKernel<device, Value, Index><<<blocks, block_size_, 0, stream>>>(
@@ -105,8 +107,21 @@ private:
   DataType index_dtype_, weight_dtype_;
   Tensor::Stride row_stride_, column_stride_;
   Layout input_, out_;
-  CudaDeviceBuffer<Backend> metadata_, visited_storage_;
-  int *visited_ = nullptr;
+  CudaDeviceBuffer<Backend> metadata_;
+  mutable PlanScratch scratch_;
+  mutable CudaDeviceBuffer<Backend> visited_storage_;
+  mutable int *native_flags_ = nullptr;
+
+  // A raw SDK plan can be rebound. Check the live RT generation before
+  // clearing the visited flags, and keep raw allocations separately owned.
+  int *visited(const Context *context) const {
+    const auto bytes = vocabulary_ * sizeof(int);
+    if (context && scratch_.bind(*context, bytes, alignof(int)))
+      return static_cast<int *>(scratch_.data());
+    if (!native_flags_)
+      native_flags_ = reinterpret_cast<int *>(visited_storage_.Allocate(bytes));
+    return native_flags_;
+  }
 };
 
 } // namespace infini::ops::cuda_style

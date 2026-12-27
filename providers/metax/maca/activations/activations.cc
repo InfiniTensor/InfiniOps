@@ -28,6 +28,8 @@ public:
     const auto stream = static_cast<Backend::Stream>(context.stream);
     if constexpr (std::is_same_v<Contract, contracts::Gelu>)
       submission_.run(stream, args.input, args.out, {attrs.tanh_approximation});
+    else if constexpr (std::is_same_v<Contract, contracts::Relu>)
+      submission_.run(context, args.input, args.out);
     else
       submission_.run(stream, args.input, args.out);
   }

@@ -17,6 +17,7 @@ using Contract = contracts::SubInteger;
 constexpr auto device = Device::Type::kAscend;
 
 class SubIntegerPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit SubIntegerPlan(const Contract::Args &args)
       : input_(args.input), other_(args.other), output_(args.out),
@@ -38,8 +39,8 @@ public:
     if (!executor)
       throw std::runtime_error("Ascend SubInteger missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(aclnnSub(scratch.buf, bytes, executor, stream), "Ascend SubInteger submission");
+    auto *scratch = eager_.get(context, bytes);
+    check(aclnnSub(scratch, bytes, executor, stream), "Ascend SubInteger submission");
   }
 
 private:

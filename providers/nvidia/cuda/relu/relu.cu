@@ -36,7 +36,7 @@ public:
       if (input == out && exact_alias_layout_)
         return false;
       return input <= out ? out - input < input_bytes_ : input - out < out_bytes_;
-    });
+    }, &context);
   }
 
 private:

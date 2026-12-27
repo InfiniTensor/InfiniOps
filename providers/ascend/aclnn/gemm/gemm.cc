@@ -70,7 +70,7 @@ public:
     check(aclSetInputTensorAddr(executor_, 1, tensors.a, a), "bind GEMM left matrix");
     check(aclSetInputTensorAddr(executor_, 2, tensors.b, b), "bind GEMM right matrix");
     check(aclSetOutputTensorAddr(executor_, 0, tensors.out, y), "bind GEMM output");
-    check(submission_.launch(stream_, bytes_, executor_), "submit ACLNN GEMM");
+    check(submission_.launch(stream_, bytes_, executor_, &context), "submit ACLNN GEMM");
   }
 
 private:

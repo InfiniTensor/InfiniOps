@@ -4,11 +4,14 @@
 #include <infini/ops/rt.h>
 #include <infini/rt/execution.h>
 
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace infini::ops {
 namespace managed_detail {
@@ -36,18 +39,44 @@ struct Use {
 };
 using Uses = std::vector<Use>;
 
-// Registration is per allocation. A read-only projection must never grant
-// write access, even if another projection of that allocation is writable.
-inline void remember(Uses &uses, const rt::Storage &s, rt::Access mode) {
-  for (auto &u : uses) {
-    if (u.storage.id() != s.id())
-      continue;
-    if (mode == rt::Access::ReadWrite && u.mode != mode)
+// Build in first-use order. Index large lists only while assembling the
+// binding, so repeated submissions and graph launches just walk a vector.
+class UseBuilder {
+  // A short contiguous scan is cheaper than allocating a hash node per ID.
+  static constexpr std::size_t linear_limit = 96;
+  Uses uses_;
+  std::unordered_map<std::uint64_t, std::size_t> index_;
+
+  static void merge(Use &u, const rt::Storage &s, rt::Access mode) {
+    // A zero-byte region retains the allocation but record_stream skips it.
+    // Never let it displace a real access, even if the empty region is
+    // writable. A write must use the projection that supplied permission.
+    if (s.capacity() && (!u.storage.capacity() ||
+                         (mode == rt::Access::ReadWrite && u.mode != mode)))
       u = {s, mode};
-    return;
   }
-  uses.push_back({s, mode});
-}
+
+public:
+  void remember(const rt::Storage &s, rt::Access mode) {
+    if (uses_.size() < linear_limit) {
+      for (auto &u : uses_)
+        if (u.storage.id() == s.id())
+          return merge(u, s, mode);
+    } else {
+      if (index_.empty()) {
+        index_.reserve(linear_limit * 2);
+        for (std::size_t i = 0; i < uses_.size(); ++i)
+          index_.emplace(uses_[i].storage.id(), i);
+      }
+      const auto [it, inserted] = index_.try_emplace(s.id(), uses_.size());
+      if (!inserted)
+        return merge(uses_[it->second], s, mode);
+    }
+    uses_.push_back({s, mode});
+  }
+
+  Uses finish() && { return std::move(uses_); }
+};
 
 inline void order(const Uses &uses, rt::runtime::Stream stream) {
   for (const auto &u : uses)
@@ -60,7 +89,7 @@ inline void order(const Uses &uses, rt::runtime::Stream stream) {
 // prepared call owns its argument storage, including optional/list members.
 template <bool Retain> struct Arguments {
   const Binding &binding;
-  Uses *uses;
+  UseBuilder *uses;
 
   Tensor view(const rt::Tensor &x, rt::Access mode, bool host) const {
     if (x.device() != binding.execution.device() &&
@@ -68,7 +97,7 @@ template <bool Retain> struct Arguments {
       throw std::invalid_argument("tensor belongs to a different device");
     if constexpr (Retain) {
       x.require(mode);
-      remember(*uses, x.storage(), mode);
+      uses->remember(x.storage(), mode);
     } else {
       x.storage().record_stream(x.device().type() == Device::Type::kCpu
                                     ? nullptr
@@ -209,11 +238,12 @@ public:
   template <class C, class Build>
   ManagedPlan<C> prepare(Build build, const typename C::Attrs &attrs,
                          const Policy &policy) const {
-    managed_detail::Uses uses;
+    managed_detail::UseBuilder uses;
     managed_detail::Arguments<true> binding{*session_->binding, &uses};
     auto args = build(binding);
     auto state = std::make_shared<managed_detail::Invocation<C>>(
-        session_->binding, std::move(uses), std::move(args), attrs, policy);
+        session_->binding, std::move(uses).finish(), std::move(args), attrs,
+        policy);
     return ManagedPlan<C>(*this, std::move(state));
   }
 };
@@ -322,7 +352,7 @@ template <class... C> ManagedGraph capture(ManagedPlan<C> &&...plans) {
   const auto ctx = owner.execution().borrow();
   if (!rt::capabilities(ctx.device).graph)
     throw std::invalid_argument("device graph unavailable");
-  managed_detail::Uses uses;
+  managed_detail::UseBuilder builder;
   rt::Resources keep;
   std::set<const void *> seen;
   auto check = [&](auto &p) {
@@ -334,11 +364,12 @@ template <class... C> ManagedGraph capture(ManagedPlan<C> &&...plans) {
           "capture requires warmed plans on one binding");
     s.plan.validate_execution(s.context, s.args);
     for (auto &u : s.uses)
-      managed_detail::remember(uses, u.storage, u.mode);
+      builder.remember(u.storage, u.mode);
     s.retain(keep);
     keep.hold(p.state_);
   };
   (check(plans), ...);
+  auto uses = std::move(builder).finish();
   managed_detail::order(uses, ctx.stream);
   auto states = std::make_tuple(std::move(plans.state_)...);
   // From this point only fixed workspace is legal. Never silently lease

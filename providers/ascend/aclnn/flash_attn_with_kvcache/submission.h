@@ -16,6 +16,7 @@ namespace infini::ops::ascend::aclnn {
 // stream and validation policy. The typed plan checks CANN failures.
 template <bool Checked>
 class CachedAttentionSubmission {
+  mutable EagerWorkspace eager_;
  public:
   CachedAttentionSubmission(const Tensor q, const Tensor out,
                             const std::optional<Tensor>& block_table)
@@ -59,7 +60,7 @@ class CachedAttentionSubmission {
     Submit(q, k_cache, v_cache, block_table, softmax_scale, out, stream, live);
   }
 
-  void RunChecked(const Tensor &q, const Tensor &k_cache, const Tensor &v_cache,
+  void RunChecked(const Context &ctx, const Tensor &q, const Tensor &k_cache, const Tensor &v_cache,
                   const std::optional<Tensor> &cache_seqlens,
                   const std::optional<Tensor> &block_table,
                   std::vector<int32_t> &page_ids, int64_t logical_limit,
@@ -106,7 +107,7 @@ class CachedAttentionSubmission {
       if (!live.lengths)
         throw std::runtime_error("Ascend cached attention could not describe its lengths");
     }
-    Submit(q, k_cache, v_cache, block_table, softmax_scale, out, stream, live);
+    Submit(q, k_cache, v_cache, block_table, softmax_scale, out, stream, live, &ctx);
   }
 
  private:
@@ -127,7 +128,7 @@ class CachedAttentionSubmission {
 
   void Submit(const Tensor &q, const Tensor &k_cache, const Tensor &v_cache,
               const std::optional<Tensor> &block_table, std::optional<double> softmax_scale,
-              const Tensor &out, aclrtStream stream, InvocationDescriptors &live) const {
+              const Tensor &out, aclrtStream stream, InvocationDescriptors &live, const Context *ctx = nullptr) const {
     auto query_view = paged_ ? BnsdView(q) : q;
     auto key_view = paged_ ? BnsdView(k_cache) : k_cache;
     auto value_view = paged_ ? BnsdView(v_cache) : v_cache;
@@ -173,13 +174,13 @@ class CachedAttentionSubmission {
         block_size, 0, t_out, &workspace_size, &executor);
     vendor_status(ret, "Ascend `FlashAttnWithKvcache` workspace query failed");
 
-    auto& arena = GetWorkspacePool().Ensure(stream, workspace_size);
+    auto *arena = eager_.get(ctx, stream, workspace_size);
     if constexpr (Checked) {
-      if (!executor || (workspace_size && !arena.buf))
+      if (!executor || (workspace_size && !arena))
         throw std::runtime_error("Ascend cached attention workspace or executor unavailable");
     }
     ret =
-        aclnnIncreFlashAttentionV4(arena.buf, workspace_size, executor, stream);
+        aclnnIncreFlashAttentionV4(arena, workspace_size, executor, stream);
     vendor_status(ret, "Ascend `FlashAttnWithKvcache` execution failed");
   }
 

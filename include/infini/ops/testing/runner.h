@@ -27,7 +27,7 @@ public:
   virtual void upload(void *, const void *, std::size_t) = 0;
   virtual void download(void *, const void *, std::size_t) = 0;
   virtual void synchronize() = 0;
-  Context context() {
+  virtual Context context() {
     Context ctx(device()); ctx.stream = stream();
     ctx.acquire_workspace = [this](std::size_t bytes) {
       auto memory = allocate(bytes); retained_.push_back(memory);

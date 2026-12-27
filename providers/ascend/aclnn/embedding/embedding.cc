@@ -19,7 +19,7 @@ public:
                const Contract::Attrs &) override {
     if (!args.input.numel()) return;
     execution_.run(static_cast<aclrtStream>(context.stream), args.input,
-                   args.weight, args.out, std::nullopt, 2.0);
+                   args.weight, args.out, std::nullopt, 2.0, &context);
   }
 
 private:

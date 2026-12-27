@@ -51,6 +51,13 @@ public:
 
   template <class... Views>
   void run(aclrtStream stream, const Views &...views) const {
+    run_with_workspace(stream, [stream](std::uint64_t bytes) {
+      return Submission::workspace(stream, bytes).buf;
+    }, views...);
+  }
+
+  template <class Workspace, class... Views>
+  void run_with_workspace(aclrtStream stream, Workspace workspace, const Views &...views) const {
     if (failed_)
       throw std::runtime_error("Ascend ACLNN execution failed previously. Prepare a new plan.");
     // A partial bind must not go back through the unchecked fixed tensor cache.
@@ -67,9 +74,9 @@ public:
       submission_.rebind(state_.executor, tensors_, views...);
     }
     if constexpr (Repeatable)
-      execute(stream, state_);
+      execute(stream, workspace, state_);
     else
-      execute(stream, prepare(tensors_));
+      execute(stream, workspace, prepare(tensors_));
     failed_ = false;
   }
 
@@ -84,9 +91,9 @@ private:
     return pending;
   }
 
-  static void execute(aclrtStream stream, const detail::DescriptorExecutorState &state) {
-    auto &workspace = Submission::workspace(stream, state.bytes);
-    check(Submission::execute(workspace.buf, state.bytes, state.executor, stream), Submission::execute_name);
+  template <class Workspace>
+  static void execute(aclrtStream stream, Workspace workspace, const detail::DescriptorExecutorState &state) {
+    check(Submission::execute(workspace(state.bytes), state.bytes, state.executor, stream), Submission::execute_name);
   }
 
   Submission submission_;

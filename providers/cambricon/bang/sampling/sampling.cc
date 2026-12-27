@@ -9,13 +9,14 @@ constexpr auto device = Device::Type::kCambricon;
 
 class SamplingPlan final : public sdk::Implementation<Contract> {
 public:
-  explicit SamplingPlan(const Contract::Args &args) : submission_(args.logits, args.out) {}
+  SamplingPlan(const Context &context, const Contract::Args &args)
+      : submission_(args.logits, args.out, &context) {}
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
     submission_.run(static_cast<cnrtQueue_t>(context.stream), args.logits, args.top_k,
                     args.top_p, args.indices, !attrs.top_k_first, args.seed, args.offset,
-                    args.out);
+                    args.out, &context);
   }
 
 private:
@@ -43,8 +44,8 @@ void cambricon_bang_sampling::publish(sdk::Registry &registry) {
           return Support::No("Cambricon sampling requires deterministic mode, dense logits, output and device indices and bounded A16/F32 logits");
         return Support::Yes();
       },
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &) {
-        return std::make_unique<SamplingPlan>(args);
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &) {
+        return std::make_unique<SamplingPlan>(context, args);
       },
       device});
   registry.set_default<Contract>(device, id);

@@ -19,6 +19,7 @@ constexpr auto device = Device::Type::kAscend;
 using Scalar = std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)>;
 
 class ArangePlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   ArangePlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : output_(args.out), start_(attrs.start), end_(attrs.end), step_(attrs.step),
@@ -40,8 +41,8 @@ public:
           "Ascend Arange query");
     if (!executor) throw std::runtime_error("Ascend Arange missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(aclnnArange(scratch.buf, bytes, executor, stream), "Ascend Arange submission");
+    auto *scratch = eager_.get(context, bytes);
+    check(aclnnArange(scratch, bytes, executor, stream), "Ascend Arange submission");
   }
 
 private:

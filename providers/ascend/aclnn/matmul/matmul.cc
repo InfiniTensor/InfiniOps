@@ -45,11 +45,16 @@ public:
     aclrtContext current = nullptr;
     if (context.stream != stream_ || aclrtGetCurrentContext(&current) != ACL_SUCCESS || current != owner_)
       throw std::invalid_argument("Ascend Matmul plan requires its original stream and CANN context");
-    execution_->run(stream_, args.input, args.other, args.out);
+    execution_->run_with_workspace(stream_, [&](std::uint64_t bytes) -> void * {
+      if (!bytes) return nullptr;
+      if (eager_.bind(context, bytes, 32)) return eager_.data();
+      return Backend::workspace(stream_, bytes).buf;
+    }, args.input, args.other, args.out);
   }
 
 private:
   using Execution = ascend::aclnn::DescriptorExecution<ascend::aclnn::MatmulSubmission<Backend>, false>;
+  PlanScratch eager_;
   aclrtContext owner_;
   aclrtStream stream_;
   std::optional<Execution> execution_;

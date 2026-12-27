@@ -49,7 +49,7 @@ public:
 
   void execute(const Context &context, const contracts::Fill::Args &args,
                const contracts::Fill::Attrs &) override {
-    out_.scalar(static_cast<aclrtStream>(context.stream), scalar_.get(), args.out);
+    out_.scalar(static_cast<aclrtStream>(context.stream), scalar_.get(), args.out, &context);
   }
 
 private:
@@ -64,7 +64,7 @@ public:
 
   void execute(const Context &context, const contracts::FillFromTensor::Args &args,
                const contracts::FillFromTensor::Attrs &) override {
-    out_.tensor(static_cast<aclrtStream>(context.stream), value_, args.value, args.out);
+    out_.tensor(static_cast<aclrtStream>(context.stream), value_, args.value, args.out, &context);
   }
 
 private:

@@ -158,6 +158,29 @@ void handoff(rt::MemoryManager &m, Streams &s) {
   verify(y, 55, s.a);
 }
 
+void shared_regions(rt::MemoryManager &m, Streams &s) {
+  auto producer = ops::bind(m.bind(s.a)), consumer = ops::bind(m.bind(s.b));
+  auto x = producer.empty(layout(n));
+  auto empty = rt::Tensor::bind(x.storage().region(0, 0), 0, layout(0));
+  auto y = consumer.empty(layout(n));
+  for (bool reverse : {false, true}) {
+    auto inputs = reverse ? std::vector<rt::Tensor>{x.read_only(), empty}
+                          : std::vector<rt::Tensor>{empty, x.read_only()};
+    auto plan = ops::managed::prepare_cat(consumer, inputs, y, {0}, policy);
+    fill(x, 13, s.a);
+    plan.run();
+    fill(x, 0, s.a);
+    verify(y, 13, s.c);
+    auto graph = ops::capture(std::move(plan));
+    fill(x, 29, s.a);
+    graph.launch();
+    fill(x, 0, s.a);
+    verify(y, 29, s.c);
+    graph.release_async().wait();
+  }
+  consumer.drain();
+}
+
 void replay(rt::MemoryManager &m, Streams &s) {
   auto a = ops::bind(m.bind(s.a)), b = ops::bind(m.bind(s.b)),
        c = ops::bind(m.bind(s.c));
@@ -213,9 +236,10 @@ void exercise(rt::Device d, Policy p) {
   rt::MemoryManager m(d, {p, 16u << 20});
   scratch(m, s);
   handoff(m, s);
+  shared_regions(m, s);
   replay(m, s);
   s.retire(m);
-  std::printf("scratch=ok recovery=ok peak=%zu ", m.stats().peak_bytes);
+  std::printf("scratch=ok regions=ok recovery=ok peak=%zu ", m.stats().peak_bytes);
   std::printf("PASS policy=%d streams=3 fanout=32 graph=32 release=ok live=0\n",
               int(p));
 }

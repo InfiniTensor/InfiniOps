@@ -22,20 +22,23 @@ namespace infini::ops::cambricon {
 
 template <bool CheckedIndices> class SamplingSubmission {
 public:
-  SamplingSubmission(const Tensor &logits, const Tensor &out)
-      : rows_(out.size(0)), vocab_(logits.size(1)), source_rows_(logits.size(0)),
-        top_k_device_(cnrt_utils::AllocateDeviceBuffer(rows_ * sizeof(std::int32_t))),
-        top_p_device_(cnrt_utils::AllocateDeviceBuffer(rows_ * sizeof(float))),
-        indices_device_(cnrt_utils::AllocateDeviceBuffer(rows_ * sizeof(std::int32_t))) {
+  SamplingSubmission(const Tensor &logits, const Tensor &out, const Context *context = nullptr)
+      : rows_(out.size(0)), vocab_(logits.size(1)), source_rows_(logits.size(0)) {
+    if (rows_) (void)controls(context);
     cnrt_utils::GetLaunchConfig(logits.device(), &cores_, &clusters_);
   }
 
   void run(cnrtQueue_t queue, const Tensor &logits, const Tensor &top_k, const Tensor &top_p,
            const std::optional<Tensor> &indices, bool joint, std::optional<std::int64_t> seed,
-           std::optional<std::int64_t> offset, const Tensor &out) const {
+           std::optional<std::int64_t> offset, const Tensor &out,
+           const Context *context = nullptr) const {
     if (rows_ == 0)
       return;
-    prepare_controls(top_k, top_p, indices);
+    const auto buffers = controls(context);
+    // Control conversion uses blocking host copies. Honor pending RT handoffs
+    // and complete previous reads of the reused slot before overwriting it.
+    if (buffers.managed) CNRT_CHECK(cnrtQueueSync(queue));
+    prepare_controls(top_k, top_p, indices, buffers);
 
     const auto live_seed = static_cast<std::uint64_t>(
         seed.value_or(static_cast<std::int64_t>(std::random_device{}())));
@@ -52,9 +55,9 @@ public:
           using Index = typename decltype(index_tag)::type;
           TopKTopPSamplingFromLogitsUnion<T, Index>(
               queue, cores_, clusters_, static_cast<const T *>(logits.data()),
-              static_cast<const std::int32_t *>(top_k_device_.get()),
-              static_cast<const float *>(top_p_device_.get()),
-              static_cast<const std::int32_t *>(indices_device_.get()), indices.has_value(),
+              static_cast<const std::int32_t *>(buffers.k),
+              static_cast<const float *>(buffers.p),
+              static_cast<const std::int32_t *>(buffers.indices), indices.has_value(),
               joint, static_cast<Index *>(const_cast<void *>(out.data())),
               static_cast<std::int32_t>(rows_), static_cast<std::int32_t>(vocab_),
               fold(live_seed), fold(live_offset));
@@ -87,8 +90,32 @@ private:
     }
   }
 
+  struct Controls {
+    void *k, *p, *indices;
+    bool managed;
+  };
+  struct NativeControls {
+    explicit NativeControls(std::size_t rows)
+        : k(cnrt_utils::AllocateDeviceBuffer(rows * sizeof(std::int32_t))),
+          p(cnrt_utils::AllocateDeviceBuffer(rows * sizeof(float))),
+          indices(cnrt_utils::AllocateDeviceBuffer(rows * sizeof(std::int32_t))) {}
+    cnrt_utils::DeviceBuffer k, p, indices;
+  };
+
+  Controls controls(const Context *context) const {
+    // The launch domain limits the row count to INT32_MAX.
+    constexpr std::size_t alignment = 128;
+    const auto pitch = (rows_ * sizeof(std::int32_t) + alignment - 1) & ~(alignment - 1);
+    if (context && rows_ && scratch_.bind(*context, pitch * 3, alignment)) {
+      auto *data = static_cast<std::byte *>(scratch_.data());
+      return {data, data + pitch, data + 2 * pitch, true};
+    }
+    if (!native_) native_.emplace(rows_);
+    return {native_->k.get(), native_->p.get(), native_->indices.get(), false};
+  }
+
   void prepare_controls(const Tensor &top_k, const Tensor &top_p,
-                        const std::optional<Tensor> &indices) const {
+                        const std::optional<Tensor> &indices, const Controls &buffers) const {
     std::vector<std::int32_t> k_values(rows_);
     std::vector<float> p_values(rows_);
     for (Tensor::Size row = 0; row < rows_; ++row) {
@@ -100,9 +127,9 @@ private:
                           ? 1.0F
                           : static_cast<float>(std::max(p, double(std::numeric_limits<float>::min())));
     }
-    CNRT_CHECK(cnrtMemcpy(top_k_device_.get(), k_values.data(),
+    CNRT_CHECK(cnrtMemcpy(buffers.k, k_values.data(),
                           k_values.size() * sizeof(std::int32_t), cnrtMemcpyHostToDev));
-    CNRT_CHECK(cnrtMemcpy(top_p_device_.get(), p_values.data(),
+    CNRT_CHECK(cnrtMemcpy(buffers.p, p_values.data(),
                           p_values.size() * sizeof(float), cnrtMemcpyHostToDev));
     if (!indices)
       return;
@@ -132,12 +159,13 @@ private:
       }
       normalized[row] = static_cast<std::int32_t>(rows[row]);
     }
-    CNRT_CHECK(cnrtMemcpy(indices_device_.get(), normalized.data(),
+    CNRT_CHECK(cnrtMemcpy(buffers.indices, normalized.data(),
                           normalized.size() * sizeof(std::int32_t), cnrtMemcpyHostToDev));
   }
 
   Tensor::Size rows_, vocab_, source_rows_;
-  cnrt_utils::DeviceBuffer top_k_device_, top_p_device_, indices_device_;
+  mutable PlanScratch scratch_;
+  mutable std::optional<NativeControls> native_;
   int cores_ = 0;
   int clusters_ = 0;
 };

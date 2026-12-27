@@ -22,6 +22,7 @@ std::vector<std::int64_t> shape(const Tensor &tensor) {
 }
 
 class BoolOrPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit BoolOrPlan(const Contract::Args &args)
       : input_(shape(args.input), ACL_BOOL, nullptr),
@@ -41,8 +42,8 @@ public:
     if (!executor)
       throw std::runtime_error("Ascend BoolOr missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(aclnnLogicalOr(scratch.buf, bytes, executor, stream), "Ascend BoolOr submission");
+    auto *scratch = eager_.get(context, bytes);
+    check(aclnnLogicalOr(scratch, bytes, executor, stream), "Ascend BoolOr submission");
   }
 
 private:

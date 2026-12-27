@@ -18,6 +18,7 @@ using Op = contracts::Log;
 constexpr auto device = Device::Type::kAscend;
 
 struct Impl final : sdk::Implementation<Op> {
+  ascend::aclnn::EagerWorkspace eager_;
   static std::string provider_id() { return std::string("ascend.aclnn.log:").append(Op::hash); }
 
   static Support supports(const Context &context, const Args &args, const Attrs &) {
@@ -44,9 +45,9 @@ struct Impl final : sdk::Implementation<Op> {
     check(status, "Ascend Log query");
     if (!executor) throw std::runtime_error("Ascend Log missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(alias ? aclnnInplaceLog(scratch.buf, bytes, executor, stream)
-                : aclnnLog(scratch.buf, bytes, executor, stream),
+    auto *scratch = eager_.get(context, bytes);
+    check(alias ? aclnnInplaceLog(scratch, bytes, executor, stream)
+                : aclnnLog(scratch, bytes, executor, stream),
           "Ascend Log submission");
   }
 

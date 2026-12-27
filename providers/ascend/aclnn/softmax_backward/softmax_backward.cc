@@ -17,6 +17,7 @@ using Contract = contracts::SoftmaxBackward;
 constexpr auto device = Device::Type::kAscend;
 
 class SoftmaxBackwardPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit SoftmaxBackwardPlan(const Contract::Args &args)
       : grad_(args.grad_output), output_(args.output), result_(args.grad_input) {}
@@ -32,8 +33,8 @@ public:
         "Ascend SoftmaxBackward query");
     if (!executor) throw std::runtime_error("Ascend SoftmaxBackward missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(aclnnSoftmaxBackward(scratch.buf, bytes, executor, stream),
+    auto *scratch = eager_.get(context, bytes);
+    check(aclnnSoftmaxBackward(scratch, bytes, executor, stream),
           "Ascend SoftmaxBackward submission");
   }
 

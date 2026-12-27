@@ -75,7 +75,7 @@ public:
     if (!args.out.numel()) return;
     auto stream = static_cast<aclrtStream>(context.stream);
     if (!bytes_) {
-      submission_.run(stream, args.input, args.other, args.out);
+      submission_.run_with_workspace(stream, scratch_slot_.on(context), args.input, args.other, args.out);
       return;
     }
     // The parent owns one stream-ordered lease. Never expose staging space
@@ -102,13 +102,14 @@ public:
     if (other_copy_) other_copy_->run(child, {args.other, other});
     auto *staged = static_cast<char *>(context.workspace) + inputs_;
     auto out = bytes_ > inputs_ ? contiguous_view(args.out, staged) : args.out;
-    submission_.run(stream, input, other, out);
+    submission_.run_with_workspace(stream, scratch_slot_.on(context), input, other, out);
     if (bytes_ > inputs_) ascend::aclnn::transfer_view(context, args.out, staged, true);
   }
 
 private:
   std::size_t first_, inputs_, bytes_;
   std::optional<sdk::Plan<Copy>> input_copy_, other_copy_;
+  ascend::aclnn::EagerWorkspace scratch_slot_;
   ascend::aclnn::DescriptorExecution<MulSubmission, false> submission_;
 };
 

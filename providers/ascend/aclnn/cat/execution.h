@@ -48,6 +48,14 @@ public:
   }
 
   void run(aclrtStream stream, const std::vector<Tensor> &inputs, const Tensor &out) const {
+    run_with_workspace(stream, [stream](std::uint64_t bytes) {
+      return Backend::workspace(stream, bytes).buf;
+    }, inputs, out);
+  }
+
+  template <class Workspace>
+  void run_with_workspace(aclrtStream stream, Workspace workspace,
+                          const std::vector<Tensor> &inputs, const Tensor &out) const {
     if constexpr (Checked) {
       if (list_ && !repeatable_)
         throw std::runtime_error("Ascend Cat plan failed to prepare its executor");
@@ -82,8 +90,7 @@ public:
       if constexpr (Checked)
         check(status, "aclSetOutputTensorAddr");
     }
-    auto &workspace = Backend::workspace(stream, bytes_);
-    [[maybe_unused]] const auto status = aclnnCat(workspace.buf, bytes_, executor_, stream);
+    [[maybe_unused]] const auto status = aclnnCat(workspace(bytes_), bytes_, executor_, stream);
     if constexpr (Checked)
       check(status, "aclnnCat");
   }

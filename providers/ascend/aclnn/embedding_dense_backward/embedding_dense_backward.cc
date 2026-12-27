@@ -28,8 +28,8 @@ Desc descriptor(const Tensor &tensor) {
   std::uint64_t bytes = 0; aclOpExecutor *executor = nullptr; \
   check(op##GetWorkspaceSize(__VA_ARGS__, &bytes, &executor), #op " query"); \
   if (!executor) throw std::runtime_error(#op " missing executor"); \
-  auto &scratch = GetWorkspacePool().Ensure(stream, bytes); \
-  check(op(scratch.buf, bytes, executor, stream), #op " submission"); \
+  auto *scratch = eager_.get(ctx, bytes); \
+  check(op(scratch, bytes, executor, stream), #op " submission"); \
 } while (false)
 
 using Scalar = std::unique_ptr<aclScalar, decltype(&aclDestroyScalar)>;
@@ -43,6 +43,7 @@ Scalar scalar(T value, aclDataType type) {
 std::size_t aligned(std::size_t bytes) { return (bytes + 255) & ~std::size_t(255); }
 
 class Plan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
   std::size_t bytes_ = 0;
 public:
   explicit Plan(const Args &a) {
