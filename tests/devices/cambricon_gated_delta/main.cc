@@ -166,6 +166,24 @@ void verify_projection(Context ctx, std::size_t length, const std::string &suffi
   if (length == 1) zeros[0] = scale;
   require(db.get<float>() == zeros, "K128 dbeta");
 
+  // The singleton tail starts with projection 1. Its residual is 3-1=2,
+  // while its update is only 1. dbeta needs the unscaled residual.
+  if (length == 157) {
+    const auto last = (length - 1) * values;
+    y[last] = BF::FromFloat(3);
+    ones.back() = 0.5f;
+    v.put(y);
+    beta.put(ones);
+    forward.call(ctx, f);
+    backward.call(ctx, b);
+    check(cnrtQueueSync(static_cast<cnrtQueue_t>(ctx.stream)));
+    require(out.get<BF>()[last].ToFloat() == rounded(2 * scale), "tail update");
+    require(db.get<float>().back() == 2 * scale, "tail unscaled residual");
+    const auto vgrad = dv.get<BF>();
+    require(vgrad[last].ToFloat() == rounded(0.5f * scale) &&
+            vgrad[last - values].ToFloat() == rounded(0.5f * scale), "tail checkpoint adjoint");
+  }
+
   // W=12. Reset just before the last checkpoint, then carry the state
   // over it. Only the final lane of the fourth value tile seeds the adjoint.
   if (length == 134) {
@@ -298,6 +316,11 @@ int main() try {
   for (const auto *suffix : {"pairwise_k128", "staged_adjoint_k128"}) {
     for (auto n : {1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 134})
       verify_projection(ctx, n, suffix);
+    // Exercise the staged reverse sweep at complete and partial window
+    // boundaries, including a single-token tail (T=157, W=13).
+    if (std::string(suffix) == "staged_adjoint_k128")
+      for (auto n : {128, 137, 153, 155, 157, 169, 186, 221, 283})
+        verify_projection(ctx, n, suffix);
     verify_range(ctx, suffix);
     std::cout << suffix << " strict projections and T1 range passed\n";
   }

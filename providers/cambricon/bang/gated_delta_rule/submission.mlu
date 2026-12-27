@@ -247,6 +247,14 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
     __nram__ float qf[key_cap],kf[key_cap],partial_q[key_cap],partial_k[key_cap],key_tmp[key_cap];
     __nram__ float vf[value_tile],dy[value_tile],p[value_tile],e[value_tile],at_k[value_tile],grad_v[value_tile];
     __nram__ bfloat16_t qb[key_cap],kb[key_cap],vb[value_tile],gb[value_tile];
+    // Staged K128 only. Reuse one window of input rows for both directions.
+    constexpr bool staged = mode == Projection::StagedAdjoint;
+    constexpr int key_bytes = key_cap * sizeof(bfloat16_t);
+    constexpr int tile_bytes = value_tile * sizeof(bfloat16_t);
+    constexpr int rows = staged ? window_cap : 1;
+    __nram__ bfloat16_t keys[rows*key_cap], queries[rows*key_cap], values[rows*value_tile], grads[rows*value_tile];
+    __nram__ float krows[rows*key_cap], qrows[rows*key_cap], vrows[rows*value_tile], drows[rows*value_tile];
+    __nram__ float gates[rows], weights[rows];
     const int tiles=V/value_tile,count=value_tile*K,stride=2*K+32;
     const int checkpoint_count=(T-1)/W;
     float *owned=checkpoints+static_cast<long long>(taskId)*checkpoint_count*count;
@@ -254,38 +262,94 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
         const int batch=task/(H*tiles),head=(task/tiles)%H,tile=task%tiles,col=tile*value_tile;
         __bang_write_value(state,count,0.0f);
         // Checkpoint each window start; this per-task scratch is reused only after that tile completes.
-        for(int t=0;t<T;++t) {
-            if(t>0 && t%W==0) __memcpy(owned+static_cast<long long>(t/W-1)*count,state,count*sizeof(float),NRAM2GDRAM);
-            const int row=(batch*T+t)*H+head;
-            load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
-            step<pairwise, vectorized>(state,tile_scratch,transposed,kf,vf,p,e,decay_factor<pairwise>(g[row]),beta[row],K);
+        if constexpr (staged) {
+            // Only complete windows preceding the final replay need checkpoints.
+            for(int begin=0;begin<checkpoint_count*W;begin+=W) {
+                const int row=(batch*T+begin)*H+head;
+                const int pitch=W>1 ? H : 0;
+                __memcpy_async(keys,k+row*K,key_bytes,GDRAM2NRAM,key_bytes,pitch*key_bytes,W-1);
+                __memcpy_async(values,v+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*2,W-1);
+                __memcpy_async(gates,g+row,4,GDRAM2NRAM,4,pitch*4,W-1);
+                __memcpy_async(weights,beta+row,4,GDRAM2NRAM,4,pitch*4,W-1);
+                __sync_io();
+                __bang_bfloat162float(krows,keys,W*key_cap);
+                __bang_bfloat162float(vrows,values,W*value_tile);
+                for(int i=0;i<W;++i)
+                    step<false,true>(state,tile_scratch,transposed,krows+i*key_cap,vrows+i*value_tile,p,e,
+                                     expf(gates[i]),weights[i],key_cap);
+                __memcpy(owned+static_cast<long long>(begin/W)*count,state,count*sizeof(float),NRAM2GDRAM);
+            }
+        } else {
+            for(int t=0;t<T;++t) {
+                if(t>0 && t%W==0) __memcpy(owned+static_cast<long long>(t/W-1)*count,state,count*sizeof(float),NRAM2GDRAM);
+                const int row=(batch*T+t)*H+head;
+                load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
+                step<pairwise, vectorized>(state,tile_scratch,transposed,kf,vf,p,e,decay_factor<pairwise>(g[row]),beta[row],K);
+            }
         }
         __bang_write_value(adj,count,0.0f);
         for(int begin=((T-1)/W)*W;begin>=0;begin-=W) {
             const int end=begin+W<T?begin+W:T;
             if(begin==0) __bang_write_value(state,count,0.0f);
             else __memcpy(state,owned+static_cast<long long>(begin/W-1)*count,count*sizeof(float),GDRAM2NRAM);
-            // Replay states before each token in the current window.
+            if constexpr (staged) {
+                const int n=end-begin,row=(batch*T+begin)*H+head;
+                const int pitch=n>1 ? H : 0;
+                __memcpy_async(queries,q+row*K,key_bytes,GDRAM2NRAM,key_bytes,pitch*key_bytes,n-1);
+                __memcpy_async(keys,k+row*K,key_bytes,GDRAM2NRAM,key_bytes,pitch*key_bytes,n-1);
+                __memcpy_async(values,v+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*2,n-1);
+                __memcpy_async(grads,grad+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*2,n-1);
+                __memcpy_async(gates,g+row,4,GDRAM2NRAM,4,pitch*4,n-1);
+                __memcpy_async(weights,beta+row,4,GDRAM2NRAM,4,pitch*4,n-1);
+                __sync_io();
+                __bang_bfloat162float(krows,keys,n*key_cap);
+                __bang_bfloat162float(qrows,queries,n*key_cap);
+                __bang_bfloat162float(vrows,values,n*value_tile);
+                __bang_bfloat162float(drows,grads,n*value_tile);
+            }
+            // Record pre-token state. Staged replay retains the unscaled
+            // FP32 residual in the now dead V row for the reverse sweep.
             for(int t=begin;t<end;++t) {
                 const int row=(batch*T+t)*H+head;
                 __memcpy(replay+(t-begin)*count,state,count*sizeof(float),NRAM2NRAM);
-                load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
-                step<pairwise, vectorized>(state,tile_scratch,transposed,kf,vf,p,e,decay_factor<pairwise>(g[row]),beta[row],K);
+                if constexpr (staged) {
+                    const int i=t-begin;
+                    float *residual=vrows+i*value_tile;
+                    const float *key=krows+i*key_cap;
+                    __bang_mul_scalar(state,state,expf(gates[i]),capacity);
+                    dot<false>(p,tile_scratch,transposed,state,key,key_cap);
+                    __bang_sub(residual,residual,p,value_tile);
+                    __bang_mul_scalar(e,residual,weights[i],value_tile);
+                    outer<true>(tile_scratch,transposed,key,e,key_cap);
+                    __bang_add(state,state,tile_scratch,capacity);
+                } else {
+                    load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
+                    step<pairwise, vectorized>(state,tile_scratch,transposed,kf,vf,p,e,decay_factor<pairwise>(g[row]),beta[row],K);
+                }
             }
             for(int t=end-1;t>=begin;--t) {
-                const int row=(batch*T+t)*H+head;
-                const float decay=decay_factor<pairwise>(g[row]),b=beta[row];
-                load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
-                __memcpy(gb,grad+row*V+col,value_tile*sizeof(bfloat16_t),GDRAM2NRAM);
-                __bang_bfloat162float(dy,gb,value_tile);
+                const int row=(batch*T+t)*H+head,i=t-begin;
+                const float decay=decay_factor<pairwise>(staged ? gates[i] : g[row]),b=staged ? weights[i] : beta[row];
+                if constexpr (staged) {
+                    __memcpy(qf,qrows+i*key_cap,key_bytes*2,NRAM2NRAM);
+                    __memcpy(kf,krows+i*key_cap,key_bytes*2,NRAM2NRAM);
+                    __memcpy(e,vrows+i*value_tile,tile_bytes*2,NRAM2NRAM);
+                    __memcpy(dy,drows+i*value_tile,tile_bytes*2,NRAM2NRAM);
+                } else {
+                    load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
+                    __memcpy(gb,grad+row*V+col,value_tile*sizeof(bfloat16_t),GDRAM2NRAM);
+                    __bang_bfloat162float(dy,gb,value_tile);
+                }
                 __bang_mul_scalar(dy,dy,scale,value_tile);
                 sum_values<vectorized>(partial_q,tile_scratch,transposed,state,dy,K);
                 outer<vectorized>(tile_scratch,transposed,qf,dy,K);
                 __bang_add(adj,adj,tile_scratch,count);
-                // R is the decayed pre-token state. Recompute the same FP32 residual.
+                // R is the decayed pre-token state. Recover the same FP32 residual.
                 __bang_mul_scalar(r,replay+(t-begin)*count,decay,count);
-                dot<pairwise>(p,tile_scratch,transposed,r,kf,K);
-                __bang_sub(e,vf,p,value_tile);
+                if constexpr (!staged) {
+                    dot<pairwise>(p,tile_scratch,transposed,r,kf,K);
+                    __bang_sub(e,vf,p,value_tile);
+                }
                 dot<adjoint_tree>(at_k,tile_scratch,transposed,adj,kf,K);
                 __bang_mul_scalar(grad_v,at_k,b,value_tile);
                 __bang_float2bfloat16_rn(gb,grad_v,value_tile);
