@@ -58,3 +58,14 @@ python examples/bench.py \
 | 性能（8 测试点 × 六平台） | ⏳ 待实测 |
 | 得分汇总 | ⏳ 待实测 |
 | CPU 可复现项 | ✅ 见 `accuracy_report.md`（N0 对拍 / SSA 降级 / dispatcher 签名 / 门禁） |
+
+## 5. 得分计算器
+
+`docs/competition/score_table.py`：读 baseline/optimized 两份 bench CSV，按官方公式算出得分表。
+
+```bash
+python3 docs/competition/score_table.py --selftest   # 公式自检（+20%=>2.0分, -10%=>-1.0分, +0.5%=>0.05分）
+python3 docs/competition/score_table.py baseline.csv optimized.csv
+```
+
+CSV 表头：`platform,point,batch,input,output,prefill_tps,decode_tps`。
