@@ -2,17 +2,18 @@
 
 > 依据：InfiniOps `src/device.h:16-19` 的 `Device::Type` 枚举 + `src/native/<backend>/ops/` 目录实读；
 > `--device` 取值来自 InfiniLM `python/infinilm/_core/device.py` 的 `_TYPE_ALIASES`（实测存在的字符串）。
+> 注：三个子题的算子不同——**子题1/3** 交付 `silu` + `silu_and_mul`；**子题2** 交付 `layer_norm` + `gelu` + `fused_add_layer_norm`。
 > 结论：**本 PR 目前只有 NVIDIA 侧的 slot-9 实现**（wrapper 特化为 `Operator<X, Device::Type::kNvidia, 9>`），
 > 其余五平台**尚未接入**，因此六平台的正确性（MMLU）与性能数据**全部待实测**。
 
 | 赛制平台 | InfiniOps `Device::Type` | InfiniLM `--device` 取值 | 本 PR 的 slot-9 provider | native（slot-0）侧现状 | 真机状态 |
 |---|---|---|---|---|---|
-| 英伟达 | `kNvidia` | `nvidia`（别名 `cuda`） | ✅ 五个算子均已特化（layer_norm / gelu / fused_add_layer_norm / silu / silu_and_mul） | 齐全 | ⏳ 待实测 |
-| 昇腾 | `kAscend` | `ascend`（别名 `npu`） | ❌ 未特化 | 有 `silu_and_mul`、`rms_norm`、`fused_add_rms_norm`、`rotary_embedding`、flash attn 系；**缺 `layer_norm` / `gelu` / `silu` / `fused_add_layer_norm`** | ⏳ 待实测 |
-| 天数智芯 | `kIluvatar` | `iluvatar` | ❌ 未特化 | 按 `src/native/` 实际目录为准 | ⏳ 待实测 |
-| 沐曦 | `kMetax` | `metax` | ❌ 未特化 | 同上 | ⏳ 待实测 |
-| 摩尔线程 | `kMoore` | `moore`（别名 `musa`） | ❌ 未特化 | 同上 | ⏳ 待实测 |
-| 海光 | `kHygon` | `hygon` | ❌ 未特化 | 同上 | ⏳ 待实测 |
+| 英伟达 | `kNvidia` | `nvidia`（别名 `cuda`） | ✅ 本 PR 的算子均已特化（见上方注：子题1/3 为 silu+silu_and_mul；子题2 为 layer_norm+gelu+fused_add_layer_norm） | 齐全 | ⏳ 待实测 |
+| 昇腾 | `kAscend` | `ascend`（别名 `npu`） | ❌ 未特化 | `silu_and_mul` ✅；`layer_norm` / `gelu` / `silu` / `fused_add_layer_norm` ❌ 缺 | ⏳ 待实测 |
+| 天数智芯 | `kIluvatar` | `iluvatar` | ❌ 未特化 | `gelu` / `silu` / `silu_and_mul` ✅；`layer_norm` / `fused_add_layer_norm` ❌ 缺 | ⏳ 待实测 |
+| 沐曦 | `kMetax` | `metax` | ❌ 未特化 | `layer_norm` / `gelu` / `silu` / `silu_and_mul` ✅；`fused_add_layer_norm` ❌ 缺 | ⏳ 待实测 |
+| 摩尔线程 | `kMoore` | `moore`（别名 `musa`） | ❌ 未特化 | `gelu` / `silu` / `silu_and_mul` ✅；`layer_norm` / `fused_add_layer_norm` ❌ 缺 | ⏳ 待实测 |
+| 海光 | `kHygon` | `hygon` | ❌ 未特化 | `gelu` / `silu` / `silu_and_mul` ✅；`layer_norm` / `fused_add_layer_norm` ❌ 缺 | ⏳ 待实测 |
 
 ## 要接入其余五平台，需要做什么（待评估，未实施）
 
