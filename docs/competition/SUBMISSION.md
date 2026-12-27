@@ -44,3 +44,7 @@ bash docs/competition/reproduce.sh   # 依次跑 py_compile + N0 对拍（+ 可�
 ## 官方评测协议
 
 - `docs/competition/evaluation-protocol.md`：官方 MMLU 正确性命令、bench.py 性能命令（8 测试点）、评分公式。
+
+## 六平台适配状态
+
+- `docs/competition/platform-matrix.md`：六平台（英伟达/昇腾/天数/沐曦/摩尔/海光）本 PR 的接入状态与缺口，全部标 `NOTE(verify-on-gpu)`。
