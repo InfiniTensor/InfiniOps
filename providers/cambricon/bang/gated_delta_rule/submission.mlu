@@ -237,10 +237,10 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
                                 const float *g,const float *beta,const bfloat16_t *grad,
                                 bfloat16_t *dv,float *checkpoints,float *parts,
                                 int B,int T,int H,int K,int V,int W,float scale) {
-    // Replay the selected primal arithmetic. Only the adjoint projection
-    // uses a tree in both staged variants, so an exact unit key cancels.
+    // Window staging changes storage only. ReplayDirect keeps the Direct
+    // sumpool order in both projections and the scalar per-value outer products.
     constexpr bool pairwise = mode == Projection::Pairwise;
-    constexpr bool vectorized = mode != Projection::Direct;
+    constexpr bool vectorized = pairwise || mode == Projection::StagedAdjoint;
     constexpr bool adjoint_tree = mode == Projection::StagedAdjoint || pairwise;
     __nram__ float state[capacity],adj[capacity],r[capacity],tile_scratch[capacity],transposed[capacity];
     __nram__ float replay[window_cap*capacity];
@@ -248,7 +248,8 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
     __nram__ float vf[value_tile],dy[value_tile],p[value_tile],e[value_tile],at_k[value_tile],grad_v[value_tile];
     __nram__ bfloat16_t qb[key_cap],kb[key_cap],vb[value_tile],gb[value_tile];
     // Staged K128 only. Reuse one window of input rows for both directions.
-    constexpr bool staged = mode == Projection::StagedAdjoint;
+    constexpr bool staged = mode == Projection::StagedAdjoint || mode == Projection::ReplayDirect;
+    constexpr int gate_bytes = sizeof(float);
     constexpr int key_bytes = key_cap * sizeof(bfloat16_t);
     constexpr int tile_bytes = value_tile * sizeof(bfloat16_t);
     constexpr int rows = staged ? window_cap : 1;
@@ -268,14 +269,14 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
                 const int row=(batch*T+begin)*H+head;
                 const int pitch=W>1 ? H : 0;
                 __memcpy_async(keys,k+row*K,key_bytes,GDRAM2NRAM,key_bytes,pitch*key_bytes,W-1);
-                __memcpy_async(values,v+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*2,W-1);
-                __memcpy_async(gates,g+row,4,GDRAM2NRAM,4,pitch*4,W-1);
-                __memcpy_async(weights,beta+row,4,GDRAM2NRAM,4,pitch*4,W-1);
+                __memcpy_async(values,v+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*int(sizeof(bfloat16_t)),W-1);
+                __memcpy_async(gates,g+row,gate_bytes,GDRAM2NRAM,gate_bytes,pitch*gate_bytes,W-1);
+                __memcpy_async(weights,beta+row,gate_bytes,GDRAM2NRAM,gate_bytes,pitch*gate_bytes,W-1);
                 __sync_io();
                 __bang_bfloat162float(krows,keys,W*key_cap);
                 __bang_bfloat162float(vrows,values,W*value_tile);
                 for(int i=0;i<W;++i)
-                    step<false,true>(state,tile_scratch,transposed,krows+i*key_cap,vrows+i*value_tile,p,e,
+                    step<false,vectorized>(state,tile_scratch,transposed,krows+i*key_cap,vrows+i*value_tile,p,e,
                                      expf(gates[i]),weights[i],key_cap);
                 __memcpy(owned+static_cast<long long>(begin/W)*count,state,count*sizeof(float),NRAM2GDRAM);
             }
@@ -294,13 +295,15 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
             else __memcpy(state,owned+static_cast<long long>(begin/W-1)*count,count*sizeof(float),GDRAM2NRAM);
             if constexpr (staged) {
                 const int n=end-begin,row=(batch*T+begin)*H+head;
+                // For two or more rows, B*T*H*V <= INT_MAX bounds the
+                // BF16 byte pitch. A one-row transfer needs no pitch.
                 const int pitch=n>1 ? H : 0;
                 __memcpy_async(queries,q+row*K,key_bytes,GDRAM2NRAM,key_bytes,pitch*key_bytes,n-1);
                 __memcpy_async(keys,k+row*K,key_bytes,GDRAM2NRAM,key_bytes,pitch*key_bytes,n-1);
-                __memcpy_async(values,v+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*2,n-1);
-                __memcpy_async(grads,grad+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*2,n-1);
-                __memcpy_async(gates,g+row,4,GDRAM2NRAM,4,pitch*4,n-1);
-                __memcpy_async(weights,beta+row,4,GDRAM2NRAM,4,pitch*4,n-1);
+                __memcpy_async(values,v+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*int(sizeof(bfloat16_t)),n-1);
+                __memcpy_async(grads,grad+row*V+col,tile_bytes,GDRAM2NRAM,tile_bytes,pitch*V*int(sizeof(bfloat16_t)),n-1);
+                __memcpy_async(gates,g+row,gate_bytes,GDRAM2NRAM,gate_bytes,pitch*gate_bytes,n-1);
+                __memcpy_async(weights,beta+row,gate_bytes,GDRAM2NRAM,gate_bytes,pitch*gate_bytes,n-1);
                 __sync_io();
                 __bang_bfloat162float(krows,keys,n*key_cap);
                 __bang_bfloat162float(qrows,queries,n*key_cap);
@@ -320,7 +323,7 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
                     dot<false>(p,tile_scratch,transposed,state,key,key_cap);
                     __bang_sub(residual,residual,p,value_tile);
                     __bang_mul_scalar(e,residual,weights[i],value_tile);
-                    outer<true>(tile_scratch,transposed,key,e,key_cap);
+                    outer<vectorized>(tile_scratch,transposed,key,e,key_cap);
                     __bang_add(state,state,tile_scratch,capacity);
                 } else {
                     load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
@@ -331,10 +334,10 @@ __mlu_global__ void gdr_backward(const bfloat16_t *q,const bfloat16_t *k,const b
                 const int row=(batch*T+t)*H+head,i=t-begin;
                 const float decay=decay_factor<pairwise>(staged ? gates[i] : g[row]),b=staged ? weights[i] : beta[row];
                 if constexpr (staged) {
-                    __memcpy(qf,qrows+i*key_cap,key_bytes*2,NRAM2NRAM);
-                    __memcpy(kf,krows+i*key_cap,key_bytes*2,NRAM2NRAM);
-                    __memcpy(e,vrows+i*value_tile,tile_bytes*2,NRAM2NRAM);
-                    __memcpy(dy,drows+i*value_tile,tile_bytes*2,NRAM2NRAM);
+                    __memcpy(qf,qrows+i*key_cap,key_cap*sizeof(float),NRAM2NRAM);
+                    __memcpy(kf,krows+i*key_cap,key_cap*sizeof(float),NRAM2NRAM);
+                    __memcpy(e,vrows+i*value_tile,value_tile*sizeof(float),NRAM2NRAM);
+                    __memcpy(dy,drows+i*value_tile,value_tile*sizeof(float),NRAM2NRAM);
                 } else {
                     load_row(q,k,v,row,K,V,col,qf,kf,vf,qb,kb,vb);
                     __memcpy(gb,grad+row*V+col,value_tile*sizeof(bfloat16_t),GDRAM2NRAM);
@@ -406,7 +409,11 @@ extern "C" cnrtRet_t gdr_backward_launch(const void *q,const void *k,const void 
     float *checkpoints,float *parts,int B,int T,int H,int K,int V,int W,float scale,
     int blocks,cnrtQueue_t queue,Projection mode) {
     const cnrtDim3_t dim={static_cast<unsigned>(blocks),1,1};
-    if (mode == Projection::StagedAdjoint) {
+    if (mode == Projection::ReplayDirect) {
+        gdr_backward<Projection::ReplayDirect><<<dim,cnrtFuncTypeBlock,queue>>>(
+            static_cast<const bfloat16_t*>(q),static_cast<const bfloat16_t*>(k),static_cast<const bfloat16_t*>(v),g,beta,
+            static_cast<const bfloat16_t*>(grad),static_cast<bfloat16_t*>(dv),checkpoints,parts,B,T,H,K,V,W,scale);
+    } else if (mode == Projection::StagedAdjoint) {
         gdr_backward<Projection::StagedAdjoint><<<dim,cnrtFuncTypeBlock,queue>>>(
             static_cast<const bfloat16_t*>(q),static_cast<const bfloat16_t*>(k),static_cast<const bfloat16_t*>(v),g,beta,
             static_cast<const bfloat16_t*>(grad),static_cast<bfloat16_t*>(dv),checkpoints,parts,B,T,H,K,V,W,scale);
